@@ -436,25 +436,37 @@ impl DisplayList {
     /// it — so only a list rendered with the switch on pays for it.
     #[must_use]
     pub fn render(&self, options: &RenderOptions) -> Bitmap {
+        self.render_handing(options, false)
+    }
+
+    /// [`DisplayList::render`], handing back its composite's grey where
+    /// `grey` asks — what a 1-bit render screens
+    /// ([`DisplayList::render_bilevel`]) — each way the list draws alike.
+    pub(crate) fn render_handing(&self, options: &RenderOptions, grey: bool) -> Bitmap {
         let serial = RenderOptions {
             parallelism: Parallelism::Serial,
             ..options.clone()
         };
+        let handing = |op: crate::resources::Operation| if grey { op.greyed() } else { op };
         if !self.retained || options.usage != self.usage {
             // On the caller: a page asked for in bands asks its list for
             // them, and a list that keeps nothing, or another usage's
             // states, draws it the direct way.
-            return self.page.render(&serial);
+            return if grey {
+                self.page.render_grey(&serial)
+            } else {
+                self.page.render(&serial)
+            };
         }
         // A render through another soft proof than the one the calls' colours
         // were resolved through — or through one, or none, where the list
         // was recorded otherwise — replays the page recorded through its own.
         let proof = self.page.proofed(options).proof;
         if proof != self.proof {
-            return self.through(proof.as_ref()).render(options);
+            return self.through(proof.as_ref()).render_handing(options, grey);
         }
         if crate::simulates_overprint(options, proof.as_ref()) && !self.colorants {
-            return self.inked().render(options);
+            return self.inked().render_handing(options, grey);
         }
         // Another configuration, or another magnification where the list's
         // states read a `/Zoom` entry, replays the list where its states are
@@ -468,7 +480,8 @@ impl DisplayList {
         let alike = compared.as_ref().is_none_or(|(_, alike)| *alike);
         if !alike || !self.parts_replay_alike(options) {
             return match compared {
-                Some((op, _)) => self.page.render_reaching_in(&serial, op).0,
+                Some((op, _)) => self.page.render_reaching_in(&serial, handing(op)).0,
+                None if grey => self.page.render_grey(&serial),
                 None => self.page.render(&serial),
             };
         }
@@ -484,14 +497,16 @@ impl DisplayList {
                         .states(&self.page.doc)
                 })
             });
-        if let Some(bitmap) = self.render_in_bands(options, shared.as_ref()) {
-            return bitmap;
+        if !grey {
+            if let Some(bitmap) = self.render_in_bands(options, shared.as_ref()) {
+                return bitmap;
+            }
         }
         // An operation of its own, keeping what it computes in the document's
         // cache where the document has one, as a direct render does; drawn
         // whole on the caller, its decodes may spend the threads the options
         // name, which no band took.
-        let mut op = self.page.render_operation(options, self.usage);
+        let mut op = handing(self.page.render_operation(options, self.usage));
         if let Some(states) = shared {
             op = op.sharing(states);
         }

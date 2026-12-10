@@ -241,6 +241,67 @@ pub fn png_encode_counted(source: &PngSource<'_>) -> Result<(Vec<u8>, PngHeld), 
     ))
 }
 
+/// Writes a complete PNG file of a picture of one bit a pixel: greyscale of
+/// bit depth 1 (Table 11.1 admits it for colour type 0), `height` rows of
+/// `width` samples, each row the first `ceil(width / 8)` of `stride` bytes of
+/// `data`, the most significant bit the leftmost pixel and a set bit white —
+/// PNG's sample value, so a caller holding black as set inverts first. Each
+/// row is filtered as [`png_encode`] filters one, a byte its filter unit
+/// (9.2), and the bits past `width` in a row's last byte are written as they
+/// are.
+///
+/// # Errors
+/// Any [`PngEncodeError`], as [`png_encode`].
+pub fn png_encode_bilevel(
+    width: u32,
+    height: u32,
+    stride: usize,
+    data: &[u8],
+) -> Result<Vec<u8>, PngEncodeError> {
+    let layout = PngLayout {
+        width,
+        height,
+        colour: PngColour::Grey,
+    };
+    layout.check()?;
+    let mut out = Vec::new();
+    out.extend_from_slice(&super::PNG_SIGNATURE);
+    let mut header = ihdr(&layout);
+    // The bit depth, 1 in place of 8.
+    if let Some(depth) = header.get_mut(8) {
+        *depth = 1;
+    }
+    chunk(&mut out, super::IHDR, &header);
+    let row_bytes = u64::from(width).div_ceil(8);
+    let raw = u64::from(height).saturating_mul(row_bytes.saturating_add(1));
+    let mut writer = PngWriter {
+        height,
+        bpp: 1,
+        row_bytes,
+        written: 0,
+        zlib: ZlibDeflater::new(DeflateLevel::Fast),
+        prior: Vec::new(),
+        current: Vec::new(),
+        filtered: Vec::new(),
+        chunk: Vec::with_capacity(
+            usize::try_from(raw.saturating_mul(9).div_ceil(8).saturating_add(64))
+                .map_or(CHUNK_BOUND, |n| n.min(CHUNK_BOUND)),
+        ),
+        peak: 0,
+    };
+    open(&mut writer.chunk);
+    writer.rows(
+        &PngRows {
+            rows: height,
+            stride,
+            data,
+        },
+        &mut out,
+    )?;
+    writer.finish(&mut out)?;
+    Ok(out)
+}
+
 /// The picture a [`PngWriter`] writes: its size and its layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PngLayout {

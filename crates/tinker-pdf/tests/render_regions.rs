@@ -154,8 +154,8 @@ mod written_support;
 use std::sync::Barrier;
 
 use tinker_pdf::{
-    Color, Document, DocumentBuilder, ForcedColours, HardEdge, Page, PixelFormat, PixelRegion,
-    ProofDisplay, RenderOptions, RenderWarning, SoftProof,
+    Bilevel, Color, Document, DocumentBuilder, ForcedColours, HardEdge, Page, PixelFormat,
+    PixelRegion, ProofDisplay, RenderOptions, RenderWarning, Screening, SoftProof,
 };
 
 mod icc_support;
@@ -1633,6 +1633,102 @@ fn separation_tiles_are_the_page_s_plates() {
                 }
             }
         }
+    }
+}
+
+/// Asserts every tile of `tile` pixels a side of the halftone page at
+/// `scale`, screened as `screening`, drawn directly and through the page's
+/// display list, is the whole page's bits in its window — and a region
+/// running past the page's corner is the page's bits there, said clamped.
+#[track_caller]
+fn bilevel_tiles_are_the_page(scale: f64, tile: u32, screening: Screening) {
+    let document = Document::open(render_support::halftone_page()).expect("it opens");
+    let page = document.page(0).expect("a page");
+    let list = page.display_list();
+    let options = RenderOptions {
+        scale,
+        ..RenderOptions::default()
+    };
+    let whole = page.render_bilevel(&options, screening);
+    let what = format!("{screening:?} at {scale}x, tiles of {tile}");
+    let holds = |region: PixelRegion, drawn: &Bilevel, how: &str| {
+        let width = region.width.min(whole.width.saturating_sub(region.x));
+        let height = region.height.min(whole.height.saturating_sub(region.y));
+        assert_eq!(
+            (drawn.width, drawn.height),
+            (width, height),
+            "{what}, {how}: {region:?}"
+        );
+        for y in 0..height as usize {
+            for x in 0..width as usize {
+                assert_eq!(
+                    render_support::bit_at(&drawn.data, drawn.stride, x, y),
+                    render_support::bit_at(
+                        &whole.data,
+                        whole.stride,
+                        region.x as usize + x,
+                        region.y as usize + y
+                    ),
+                    "{what}, {how}: {region:?} at ({x}, {y})"
+                );
+            }
+        }
+    };
+    let mut y = 0;
+    while y < whole.height {
+        let mut x = 0;
+        while x < whole.width {
+            let region = PixelRegion::new(x, y, tile, tile);
+            let asked = RenderOptions {
+                region: Some(region),
+                ..options.clone()
+            };
+            holds(region, &page.render_bilevel(&asked, screening), "direct");
+            holds(region, &list.render_bilevel(&asked, screening), "replayed");
+            x += tile;
+        }
+        y += tile;
+    }
+    let past = PixelRegion::new(whole.width - 9, whole.height - 7, 40, 40);
+    let drawn = page.render_bilevel(
+        &RenderOptions {
+            region: Some(past),
+            ..options.clone()
+        },
+        screening,
+    );
+    holds(past, &drawn, "past the corner");
+    assert!(
+        drawn
+            .warnings
+            .iter()
+            .any(|warning| matches!(warning, RenderWarning::RegionClamped { .. })),
+        "{what}: a region past the page is said clamped: {:?}",
+        drawn.warnings
+    );
+}
+
+/// **A dithered page's tiles are the dithered page** (RC-06.3; ruling 5):
+/// the halftone page at 1x and 2x, in tiles of 37 and 23 pixels, each tile
+/// direct and replayed from the page's display list its window of the whole
+/// page's bits, since a pixel's threshold is its device pixel's, anchored at
+/// the page frame; a region past the page's corner the page's bits there,
+/// said clamped.
+#[test]
+fn dithered_tiles_are_the_dithered_page() {
+    for (scale, tile) in [(1.0, 37), (2.0, 23)] {
+        bilevel_tiles_are_the_page(scale, tile, Screening::OrderedDither);
+    }
+}
+
+/// **A diffused page's tiles are the diffused page** (RC-06.4; ruling 5):
+/// the same, by error diffusion, whose pixel depends on every pixel before
+/// it in raster order: a region is diffused from the page's first row
+/// across its full width down to its last row, and its window kept.
+#[test]
+fn diffused_tiles_are_the_diffused_page() {
+    for (scale, tile) in [(1.0, 37), (2.0, 23)] {
+        bilevel_tiles_are_the_page(scale, tile, Screening::ErrorDiffusion);
     }
 }
 

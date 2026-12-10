@@ -28,11 +28,13 @@
 mod render_support;
 mod written_support;
 
-use render_support::{blend_grid_page, curvy_font};
+use render_support::{
+    bit_at, blend_grid_page, curvy_font, dispersed_dot, floyd_steinberg, grey_of, halftone_page,
+};
 use tinker_pdf::{
-    Bitmap, BlendMode, Color, DeviceSpace, Document, DocumentBuilder, ExtGState, ForcedColours,
-    FormXObject, HardEdge, ImageData, MaskKind, PixelFormat, RenderOptions, StateMask,
-    TransparencyGroup,
+    Bilevel, Bitmap, BlendMode, Color, DeviceSpace, Document, DocumentBuilder, ExtGState,
+    ForcedColours, FormXObject, HardEdge, ImageData, MaskKind, PixelFormat, RenderOptions,
+    Screening, StateMask, TransparencyGroup,
 };
 use tinker_pdf_raster::canvas::rgb_to_cmyk;
 
@@ -2882,4 +2884,147 @@ fn built(label: &str, builder: tinker_pdf::DocumentBuilder) -> Vec<u8> {
     let bytes = builder.finish();
     written_support::authored(label, &bytes);
     bytes
+}
+
+// ---- one bit a pixel (RC-06.3, RC-06.4) ------------------------------------
+
+/// The halftone page's grey at `scale`, as its opaque `Rgba8` render's every
+/// pixel is stored in `Gray8`, row by row.
+fn halftone_grey(scale: f64) -> (Vec<u8>, usize, usize) {
+    let page = Document::open(halftone_page())
+        .expect("it opens")
+        .page(0)
+        .expect("a page");
+    let colour = page.render(&RenderOptions {
+        scale,
+        format: PixelFormat::Rgba8,
+        ..RenderOptions::default()
+    });
+    let (w, h) = (colour.width as usize, colour.height as usize);
+    let mut grey = Vec::with_capacity(w * h);
+    for y in 0..h {
+        for x in 0..w {
+            let at = y * colour.stride + x * 4;
+            let p = &colour.data[at..at + 4];
+            grey.push(grey_of(p[0], p[1], p[2]));
+        }
+    }
+    (grey, w, h)
+}
+
+/// Asserts `bilevel` is `w` × `h` and its bits are `black`'s, row by row,
+/// and the bits past its width clear; that it has black and white both;
+/// and that its PNG reads back as its bits, a set bit 0 and a clear one 255.
+#[track_caller]
+fn bits_are(bilevel: &Bilevel, black: &[bool], w: usize, h: usize, what: &str) {
+    assert_eq!(
+        (bilevel.width as usize, bilevel.height as usize),
+        (w, h),
+        "{what}"
+    );
+    assert_eq!(bilevel.stride, w.div_ceil(8), "{what}");
+    for y in 0..h {
+        for x in 0..w {
+            assert_eq!(
+                bit_at(&bilevel.data, bilevel.stride, x, y),
+                black[y * w + x],
+                "{what}: pixel ({x}, {y})"
+            );
+        }
+        for x in w..bilevel.stride * 8 {
+            assert!(
+                !bit_at(&bilevel.data, bilevel.stride, x, y),
+                "{what}: padding"
+            );
+        }
+    }
+    assert!(
+        black.iter().any(|&b| b) && black.iter().any(|&b| !b),
+        "{what}: both"
+    );
+    let png = bilevel.to_png().expect("a picture");
+    let read = Bitmap::from_png(&png).expect("it reads");
+    assert_eq!((read.width as usize, read.height as usize), (w, h));
+    for y in 0..h {
+        for x in 0..w {
+            let at = y * read.stride + x * read.format.components();
+            let want = if black[y * w + x] { 0 } else { 255 };
+            assert_eq!(read.data[at], want, "{what}: the PNG at ({x}, {y})");
+        }
+    }
+}
+
+/// **An ordered dither is the `Rgba8` render thresholded in the test**
+/// (RC-06.3): at two scales, every bit of the halftone page dithered — a
+/// grey ramp, a shading, an image and text in an embedded face — is the
+/// test's own comparison of the page's `Rgba8` render's grey with the
+/// dispersed-dot matrix the test builds from its recurrence, at that pixel's
+/// page-frame position: black where the grey is below
+/// `min(B₁₆(x mod 16, y mod 16) + 1, 255)`; a display list dithers the same
+/// bits, and the PNG holds them.
+#[test]
+fn an_ordered_dither_is_the_rgba8_render_thresholded_in_the_test() {
+    for scale in [1.0, 2.5] {
+        let (grey, w, h) = halftone_grey(scale);
+        let black: Vec<bool> = (0..h)
+            .flat_map(|y| (0..w).map(move |x| (x, y)))
+            .map(|(x, y)| {
+                let threshold = (dispersed_dot(x % 16, y % 16, 16) + 1).min(255);
+                u32::from(grey[y * w + x]) < threshold
+            })
+            .collect();
+        let page = Document::open(halftone_page())
+            .expect("it opens")
+            .page(0)
+            .expect("a page");
+        let options = RenderOptions {
+            scale,
+            ..RenderOptions::default()
+        };
+        let dithered = page.render_bilevel(&options, Screening::OrderedDither);
+        let what = format!("dithered at {scale}x");
+        bits_are(&dithered, &black, w, h, &what);
+        assert!(
+            dithered.warnings.is_empty(),
+            "{what}: {:?}",
+            dithered.warnings
+        );
+        let listed = page
+            .display_list()
+            .render_bilevel(&options, Screening::OrderedDither);
+        assert_eq!(listed.data, dithered.data, "{what}: a display list");
+    }
+}
+
+/// **An error diffusion is the `Rgba8` render diffused in the test**
+/// (RC-06.4): at two scales, every bit of the halftone page diffused is the
+/// test's own integer Floyd–Steinberg of the page's `Rgba8` render's grey, in
+/// raster order from the page's first row; a display list diffuses the same
+/// bits, and the PNG holds them.
+#[test]
+fn an_error_diffusion_is_the_rgba8_render_diffused_in_the_test() {
+    for scale in [1.0, 2.5] {
+        let (grey, w, h) = halftone_grey(scale);
+        let black = floyd_steinberg(&grey, w, h);
+        let page = Document::open(halftone_page())
+            .expect("it opens")
+            .page(0)
+            .expect("a page");
+        let options = RenderOptions {
+            scale,
+            ..RenderOptions::default()
+        };
+        let diffused = page.render_bilevel(&options, Screening::ErrorDiffusion);
+        let what = format!("diffused at {scale}x");
+        bits_are(&diffused, &black, w, h, &what);
+        assert!(
+            diffused.warnings.is_empty(),
+            "{what}: {:?}",
+            diffused.warnings
+        );
+        let listed = page
+            .display_list()
+            .render_bilevel(&options, Screening::ErrorDiffusion);
+        assert_eq!(listed.data, diffused.data, "{what}: a display list");
+    }
 }

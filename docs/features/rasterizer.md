@@ -751,6 +751,19 @@ better progressive frame than a missing one. The predicate decides only
 whether the sweep continues, never what a continued row computes, so the
 check interval cannot change a pixel.
 
+**Screening to one bit** (`tinker_pdf_raster::halftone`, RC-06.3, RC-06.4)
+takes a grey plane and knows no PDF: `screen` compares each grey with a
+`Cell`'s threshold at its device pixel — thresholds tiled from an origin,
+sixteen-bit, an 8-bit one widened by 257 and so the grey, a threshold of 0
+read as 1 (10.6.4) — and packs the bits, a set bit black; `Cell::default_screen`
+is the 16 × 16 dispersed-dot matrix, `min(B₁₆ + 1, 255)` anchored at the
+page frame, under which a flat grey `g` whitens `floor(g × 256 / 255)` of a
+period's 256 pixels (10.6.2). `Diffusion` is Floyd–Steinberg fed a page a
+strip at a time, the error in sixteenths of a level and its shares
+`(7E)`, `(3E)` and `(5E)` floor-divided by 16 with the rest below-right, so
+no sixteenth is lost inside the page, `dropped` counting those that leave it
+— `16 × 255 × whites = 16 × Σ grey − dropped` for any field.
+
 ## API
 
 Most hosts reach the rasterizer through the facade: `Page::render` takes a

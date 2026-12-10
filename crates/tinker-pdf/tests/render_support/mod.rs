@@ -2552,3 +2552,107 @@ pub fn spot_page_next_object(count: usize, spaces: SpotSpaces) -> usize {
     };
     8 + functions
 }
+
+/// The halftone page's size in points (RC-06.3, RC-06.4, RC-06.6).
+pub const HALFTONE_PAGE: (f64, f64) = (120.0, 80.0);
+
+/// **The halftone page**, what a 1-bit render is held to: across its top
+/// fifth a grey ramp, an axial shading in DeviceGray from black to white; a
+/// DeviceRGB axial shading over the middle's left half and a 16 × 12
+/// DeviceRGB image of a gradient over its right half; and at its foot a word
+/// in the embedded face of [`curvy_font_objects`] in a dark DeviceRGB.
+/// Written as the bytes of the file, every byte of it here.
+pub fn halftone_page() -> Vec<u8> {
+    let (w, h) = HALFTONE_PAGE;
+    let content = "q 0 64 120 16 re W n /Ramp sh Q\n\
+                   q 0 30 60 34 re W n /Sh0 sh Q\n\
+                   q 60 0 0 34 60 30 cm /Im0 Do Q\n\
+                   BT /F0 18 Tf 0.2 0.25 0.4 rg 4 6 Td (Halftone) Tj ET\n";
+    let image: Vec<u8> = (0..12u32)
+        .flat_map(|y| {
+            (0..16u32)
+                .flat_map(move |x| [(x * 16) as u8, (y * 21) as u8, (255 - x * 8 - y * 4) as u8])
+        })
+        .collect();
+    let page = format!(
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w} {h}] \
+         /Resources << /Font << /F0 5 0 R >> /XObject << /Im0 8 0 R >> \
+         /Shading << \
+         /Ramp << /ShadingType 2 /ColorSpace /DeviceGray /Coords [0 0 120 0] \
+         /Function << /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 1 >> >> \
+         /Sh0 << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 30 60 64] \
+         /Function << /FunctionType 2 /Domain [0 1] /C0 [0.9 0.1 0.2] /C1 [0.1 0.6 0.9] /N 1 >> \
+         /Extend [true true] >> >> >> \
+         /Contents 4 0 R >>"
+    );
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+        page.into_bytes(),
+        raw_stream("", content.as_bytes()),
+    ];
+    objects.extend(curvy_font_objects());
+    objects.push(raw_stream(
+        "/Type /XObject /Subtype /Image /Width 16 /Height 12 /ColorSpace /DeviceRGB \
+         /BitsPerComponent 8",
+        &image,
+    ));
+    raw_pdf(&objects)
+}
+
+/// The dispersed-dot matrix of side `side` (a power of two) at row `i`,
+/// column `j`, from its recurrence: `B₁ = [0 2; 3 1]` and
+/// `B₂ₙ = [4Bₙ 4Bₙ+2; 4Bₙ+3 4Bₙ+1]`.
+pub fn dispersed_dot(i: usize, j: usize, side: usize) -> u32 {
+    if side == 1 {
+        return 0;
+    }
+    let half = side / 2;
+    let corner = [[0, 2], [3, 1]][i / half][j / half];
+    4 * dispersed_dot(i % half, j % half, half) + corner
+}
+
+/// A colour's grey as a `Gray8` buffer stores it: Rec. 601's weights as
+/// integers summing to 1 000, rounded.
+pub fn grey_of(r: u8, g: u8, b: u8) -> u8 {
+    ((u32::from(r) * 299 + u32::from(g) * 587 + u32::from(b) * 114 + 500) / 1000) as u8
+}
+
+/// Floyd–Steinberg over `width` × `height` greys, in the test's own words
+/// (`docs/design/output-pixel-models.md`, "Error diffusion"): in raster
+/// order, the error in sixteenths of a level, a pixel white where
+/// `16 × grey + carried ≥ 16 × 128`, its error `E` that total less 16 times
+/// 255 or 0, `7E`, `3E` and `5E` floor-divided by 16 to the right, below-left
+/// and below, the rest below-right, a share off the page dropped. Hands back
+/// whether each pixel is black, row by row.
+pub fn floyd_steinberg(grey: &[u8], width: usize, height: usize) -> Vec<bool> {
+    let mut error = vec![vec![0i64; width]; height + 1];
+    let mut black = vec![false; width * height];
+    for y in 0..height {
+        for x in 0..width {
+            let total = 16 * i64::from(grey[y * width + x]) + error[y][x];
+            let white = total >= 16 * 128;
+            black[y * width + x] = !white;
+            let e = total - if white { 16 * 255 } else { 0 };
+            let right = (7 * e).div_euclid(16);
+            let below_left = (3 * e).div_euclid(16);
+            let below = (5 * e).div_euclid(16);
+            if x + 1 < width {
+                error[y][x + 1] += right;
+                error[y + 1][x + 1] += e - right - below_left - below;
+            }
+            if x > 0 {
+                error[y + 1][x - 1] += below_left;
+            }
+            error[y + 1][x] += below;
+        }
+    }
+    black
+}
+
+/// Whether pixel `(x, y)` of a packed 1-bit raster of `stride` bytes a row
+/// is set: black.
+pub fn bit_at(data: &[u8], stride: usize, x: usize, y: usize) -> bool {
+    data.get(y * stride + x / 8)
+        .is_some_and(|byte| byte & (0x80 >> (x % 8)) != 0)
+}

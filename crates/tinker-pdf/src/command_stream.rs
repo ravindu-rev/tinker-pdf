@@ -209,6 +209,7 @@ impl CommandStream {
             None,
             // A stream holds the page's colours as the screen shows them.
             None,
+            false,
             |renderer, source| self.replay_onto(options, renderer, source),
         )
         .into_bitmap()

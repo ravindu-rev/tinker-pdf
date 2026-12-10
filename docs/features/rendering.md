@@ -333,6 +333,25 @@ own, never kept in a scope's or the document's cache. Forced colours draw no
 colour and read no proof; a `CommandStream` holds the page's colours as the
 screen shows them and draws as a render with no proof.
 
+**A page rendered to one bit a pixel** (`Page::render_bilevel` and
+`DisplayList::render_bilevel`, by a `Screening`; RC-06.3, RC-06.4,
+[design/output-pixel-models.md](../design/output-pixel-models.md)) is a
+`Bilevel`: rows of packed bits, the most significant bit the leftmost pixel,
+a set bit black, the bits past the width clear. It takes the render's
+options — the scale, the region, anti-aliasing, the content and annotation
+switches, the usage and layers, a soft proof, cancellation and stats — and
+not the format, `allow_cmyk`, `transparent`, `premultiplied` or
+`parallelism`: the page is drawn on the caller as its opaque colour render,
+handed back as that render's grey, each pixel as `Gray8` stores it, the grey
+transfer function then applied, and screened. `Screening::OrderedDither`
+compares each grey with the 16 × 16 dispersed-dot matrix's threshold at its
+device pixel, anchored at the page frame, black where it is below;
+`Screening::ErrorDiffusion` is Floyd–Steinberg in raster order from the
+page's first row, in integers, a region diffused from the first row across
+the page's full width down to its last and its window kept, said
+`RegionClamped` where it runs past the page. `Bilevel::to_png` writes
+greyscale of bit depth 1.
+
 **A page proofed through its own output intent** (`RenderOptions::proof_intent`,
 an `IntentProof` naming the workflow's subtype — `GTS_PDFX`, `GTS_PDFA1`,
 `ISO_PDFE1` or another, or none for every entry — and the display intent)
@@ -2894,6 +2913,16 @@ under it, so the copy holds every canvas the walk closes onto.
 
 ## Verified
 
+- One bit a pixel: `render_options.rs`'s
+  `an_ordered_dither_is_the_rgba8_render_thresholded_in_the_test` and
+  `an_error_diffusion_is_the_rgba8_render_diffused_in_the_test` hold every bit
+  of the halftone page at two scales to the test's own screening of the
+  `Rgba8` render's grey — the matrix built from its recurrence, the diffusion
+  written out in integers — through a display list too, and its PNG to the
+  bits; `render_regions.rs`'s `dithered_tiles_are_the_dithered_page` and
+  `diffused_tiles_are_the_diffused_page` hold every tile, direct and
+  replayed, and a region past the page's corner, to the page's bits; both
+  builds.
 - Soft proofing: `crates/tinker-pdf/tests/soft_proof.rs`'s
   `a_proofed_page_shows_its_colours_through_the_proof_transform` holds a
   DeviceRGB, a DeviceGray, a DeviceCMYK and an `ICCBased` fill, a

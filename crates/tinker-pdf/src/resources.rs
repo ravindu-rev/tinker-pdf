@@ -1234,6 +1234,11 @@ pub(crate) struct Operation {
     /// of: `None` for a render with none and every operation that is not a
     /// render.
     proof: Option<SoftProof>,
+    /// Whether the render hands back its composite's grey, a `Gray8`
+    /// extraction of the light it composited and the grey transfer function
+    /// on it, rather than the format its options ask: what a 1-bit render
+    /// screens (`docs/design/output-pixel-models.md`, "1-bit monochrome").
+    grey: bool,
 }
 
 impl Operation {
@@ -1257,7 +1262,19 @@ impl Operation {
             parallelism: Parallelism::Serial,
             quiet_glyphs: false,
             proof: None,
+            grey: false,
         }
+    }
+
+    /// This operation, its render handing back its composite's grey
+    /// ([`Operation::hands_back_grey`]).
+    pub(crate) fn greyed(self) -> Operation {
+        Operation { grey: true, ..self }
+    }
+
+    /// Whether the render hands back its composite's grey.
+    pub(crate) fn hands_back_grey(&self) -> bool {
+        self.grey
     }
 
     /// This operation, drawing through `proof` where there is one
@@ -1327,6 +1344,7 @@ impl Operation {
             parallelism: Parallelism::Serial,
             quiet_glyphs: false,
             proof: None,
+            grey: false,
         }
     }
 

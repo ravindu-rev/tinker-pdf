@@ -121,10 +121,10 @@ pub use netpbm::{
     MAX_NETPBM_SAMPLES,
 };
 pub use png::{
-    colour_type_depth_is_legal, png_decode, png_decode_counted, png_encode, png_encode_counted,
-    png_scan, ChunkType, PngColour, PngEncodeError, PngError, PngHeader, PngHeld, PngImage,
-    PngLayout, PngRows, PngScan, PngSource, PngTransparency, PngWriter, MAX_PNG_SAMPLES,
-    PNG_SIGNATURE,
+    colour_type_depth_is_legal, png_decode, png_decode_counted, png_encode, png_encode_bilevel,
+    png_encode_counted, png_scan, ChunkType, PngColour, PngEncodeError, PngError, PngHeader,
+    PngHeld, PngImage, PngLayout, PngRows, PngScan, PngSource, PngTransparency, PngWriter,
+    MAX_PNG_SAMPLES, PNG_SIGNATURE,
 };
 pub use predictors::PredictorParams;
 pub use raster::ImagePixels;

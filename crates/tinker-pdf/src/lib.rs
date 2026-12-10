@@ -26,6 +26,7 @@ mod analysis;
 mod annotations;
 mod annots;
 mod associated_files;
+mod bilevel;
 mod cache;
 pub mod cbz;
 pub mod colour_glyphs;
@@ -289,6 +290,9 @@ pub use annotations::{
     AnnotationList, AnnotationPayload, Border, BorderEffect, FileSpec, Linked, RichText,
     MAX_ANNOTATION_BYTES,
 };
+/// A page rendered to one bit a pixel ([`Page::render_bilevel`]), and how
+/// its pixels are decided.
+pub use bilevel::{Bilevel, Screening};
 /// A page interpreted once and drawn at any scale: [`Page::display_list`].
 pub use command_stream::{
     CommandBudgets, CommandField, CommandKind, CommandRecord, CommandStream, CommandStreamError,
@@ -3695,6 +3699,7 @@ impl Page {
             self.locked_layers(options, resources),
             simulation,
             proofed.proof.as_ref(),
+            resources.operation().hands_back_grey(),
             paint,
         );
         layer.met.proof_unavailable = proofed.unavailable;
@@ -4128,10 +4133,18 @@ pub(crate) fn draw_sheet<S: Drawn>(
     locked: Vec<String>,
     simulation: Option<separations::Simulation>,
     proof: Option<&SoftProof>,
+    grey: bool,
     paint: impl FnOnce(&mut tinker_pdf_render::Renderer<'_>, &S),
 ) -> Layer {
     let forced = options.forced_colours;
-    let wanted = handed_back(options, proof);
+    // A render handing back its composite's grey (a 1-bit render's,
+    // `docs/design/output-pixel-models.md`) extracts the light it composited
+    // to `Gray8`, the grey transfer function then applying to it.
+    let wanted = if grey {
+        PixelFormat::Gray8
+    } else {
+        handed_back(options, proof)
+    };
     let (inks, colours, capped) = match (simulation, proof) {
         (Some(simulation), _) => (
             Inks::Simulated(simulation.plan),

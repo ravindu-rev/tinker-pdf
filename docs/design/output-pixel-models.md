@@ -254,11 +254,11 @@ pixel before it in raster order: the rows above it across the whole page, and
 the pixels left of it in its own row. So a region is diffused from the page's
 first row, across the page's full width, down to the region's last row, and
 its window is kept; nothing relaxes ruling 5's byte equality. The band is
-rendered in strips of the page's rows, each a region render and so byte-equal
-to the page there, and diffused as it comes, the two error rows carried from
-strip to strip: memory is a strip's, and time is the band's — a tile at the
-foot of the page pays for the page above it. A caller tiling a page for
-diffusion renders it whole, or in bands from the top, and pays once.
+rendered as one region render of the page's full width from its first row
+to the region's last — byte-equal to the page there — and diffused, so time
+and memory are the band's: a tile at the foot of the page pays for the page
+above it. A caller tiling a page for diffusion renders it whole, or in bands
+from the top, and pays once.
 
 ### A destination (RC-06.5)
 
@@ -332,7 +332,7 @@ ink from a caller who did not ask for it twice.
    `canvas.rs`'s `a_bgr_canvas_composites_as_the_rgb_canvas_reordered` for
    every blend mode; `render_regions.rs`'s `bgra_tiles_are_the_bgra_page`;
    both builds.
-2. **RC-06.3, ordered dither.** `tinker_pdf_raster::halftone` with `Cell` and
+2. **RC-06.3, landed: ordered dither.** `tinker_pdf_raster::halftone` with `Cell` and
    `screen`, the default screen, `Bilevel`, `Screening::OrderedDither`, the
    doors and the 1-bit PNG layout. Exit: `render_options.rs`'s
    `an_ordered_dither_is_the_rgba8_render_thresholded_in_the_test` — every
@@ -340,8 +340,9 @@ ink from a caller who did not ask for it twice.
    matrix at that pixel's page-frame position, packed as above;
    `halftone.rs`'s `a_flat_grey_dithers_to_its_own_share_of_black`;
    `render_regions.rs`'s `dithered_tiles_are_the_dithered_page`; both builds.
-3. **RC-06.4, error diffusion.** `Screening::ErrorDiffusion`, the band
-   rendered in strips. Exit: `render_options.rs`'s
+3. **RC-06.4, landed: error diffusion.** `Screening::ErrorDiffusion`, the
+   rows above a region rendered as one region of the page's full width.
+   Exit: `render_options.rs`'s
    `an_error_diffusion_is_the_rgba8_render_diffused_in_the_test` — every bit
    the test's own integer diffusion of the `Rgba8` render's grey by the
    kernel and order above; `halftone.rs`'s

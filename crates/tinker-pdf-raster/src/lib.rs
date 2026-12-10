@@ -12,6 +12,7 @@ pub mod fill;
 mod fill_reference;
 pub mod fragments;
 pub mod geom;
+pub mod halftone;
 pub mod image;
 pub mod mesh;
 pub mod stripes;

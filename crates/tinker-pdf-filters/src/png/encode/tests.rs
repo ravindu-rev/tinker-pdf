@@ -1048,3 +1048,52 @@ fn a_writer_holds_three_rows_its_deflater_and_one_chunk() {
         );
     }
 }
+
+/// **A one-bit picture is written as greyscale of bit depth 1**: IHDR says
+/// depth 1 and colour type 0 (Table 11.1), each row is `ceil(width / 8)`
+/// bytes filtered a byte at a time, and the raster read back is the bits'
+/// samples, 255 where a bit is set — 10 by 3 pixels, a row that ends inside
+/// its second byte, from a padded buffer whose padding is not written.
+#[test]
+fn a_bilevel_picture_is_greyscale_of_depth_one() {
+    let stride = 4;
+    let rows: [[u8; 4]; 3] = [
+        [0b1010_1010, 0b1100_0000, 0xEE, 0xEE],
+        [0b1111_1111, 0b0100_0000, 0xEE, 0xEE],
+        [0b0000_0001, 0b1000_0000, 0xEE, 0xEE],
+    ];
+    let data: Vec<u8> = rows.iter().flatten().copied().collect();
+    let file = png_encode_bilevel(10, 3, stride, &data).expect("a picture");
+    assert_eq!(&file[..8], &PNG_SIGNATURE);
+    // The IHDR's data starts at 16: width, height, then depth and type.
+    assert_eq!(&file[16..20], &10u32.to_be_bytes());
+    assert_eq!(&file[20..24], &3u32.to_be_bytes());
+    assert_eq!((file[24], file[25]), (1, 0), "bit depth 1, greyscale");
+    let image = png_decode(&file, &CAP).expect("valid");
+    assert_eq!(
+        (image.width, image.height, image.colour),
+        (10, 3, PngColour::Grey)
+    );
+    let expected: Vec<u8> = rows
+        .iter()
+        .flat_map(|row| {
+            (0..10).map(move |x| {
+                let bit = (row[x / 8] >> (7 - x % 8)) & 1;
+                if bit == 1 {
+                    255
+                } else {
+                    0
+                }
+            })
+        })
+        .collect();
+    assert_eq!(image.data, expected);
+    assert!(matches!(
+        png_encode_bilevel(0, 3, stride, &data),
+        Err(PngEncodeError::BadDimensions { .. })
+    ));
+    assert!(matches!(
+        png_encode_bilevel(40, 3, stride, &data),
+        Err(PngEncodeError::ShortStride { .. })
+    ));
+}
