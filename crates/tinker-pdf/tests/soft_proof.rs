@@ -943,3 +943,88 @@ fn a_page_proofed_through_its_output_intent_is_proofed_through_that_profile() {
     };
     assert_eq!(first(document).render(&both).data, proofed_rgb.data);
 }
+
+// ---- fingerprints (RC-05.5) ----------------------------------------------
+
+/// The SHA-256 of a bitmap's width, height and bytes, as `determinism.rs`
+/// hashes a page.
+fn fingerprint(bitmap: &Bitmap) -> String {
+    let mut input = Vec::with_capacity(bitmap.data.len() + 8);
+    input.extend_from_slice(&bitmap.width.to_be_bytes());
+    input.extend_from_slice(&bitmap.height.to_be_bytes());
+    input.extend_from_slice(&bitmap.data);
+    tinker_pdf_crypto::sha2::sha256(&input)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// The proofed pages' fingerprints: the page through the LUT CMYK proof
+/// handed over, through its own `GTS_PDFX` output intent carrying the same
+/// profile, through that proof showing its paper, and through the
+/// matrix/TRC RGB proof. A pair of targets that disagree is a determinism
+/// bug, never a table to update.
+const PROOFED: [(&str, &str); 4] = [
+    (
+        "cmyk",
+        "3a992d1581cd915082c32e00a30966ffaaa856ea5eadd2bf7568939dadc0502e",
+    ),
+    (
+        "intent",
+        "3a992d1581cd915082c32e00a30966ffaaa856ea5eadd2bf7568939dadc0502e",
+    ),
+    (
+        "paper",
+        "f25485a422b380d698b09fa65bf3f19e5e0f707f8ce223d8783bf62d9c73c59c",
+    ),
+    (
+        "rgb",
+        "4fbf466b16f590c90d7a3758f0c19a98354953d621f73d5d3f377360cc3c3275",
+    ),
+];
+
+/// **Proofed pages are stable across targets** (RC-05.5; ruling 4): the
+/// page drawn through each proof hashes to its pinned fingerprint on every
+/// target — the device leg's tables, the integer display leg and the
+/// composite on plates are the same bits on each.
+#[test]
+fn proofed_pages_are_stable_across_targets() {
+    let document = page_with(
+        &format!(
+            "/OutputIntents [{}]",
+            intent("GTS_PDFX", "Press", Some(CMYK))
+        ),
+        "",
+        profiles(),
+    );
+    let page = first(document);
+    let cmyk = SoftProof::new(&cmyk_proof_profile(), ProofDisplay::Relative).expect("CMYK");
+    let paper = SoftProof::new(&cmyk_proof_profile(), ProofDisplay::Paper).expect("paper");
+    let rgb = SoftProof::new(&rgb_profile(), ProofDisplay::Relative).expect("RGB");
+    let drawn = [
+        ("cmyk", page.render(&through(&cmyk))),
+        ("intent", page.render(&by_intent(Some("GTS_PDFX")))),
+        ("paper", page.render(&through(&paper))),
+        ("rgb", page.render(&through(&rgb))),
+    ];
+    let mut wrong = Vec::new();
+    for (name, bitmap) in &drawn {
+        assert!(bitmap.warnings.is_empty(), "{name}: {:?}", bitmap.warnings);
+        let actual = fingerprint(bitmap);
+        let want = PROOFED
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, hash)| *hash)
+            .unwrap_or_default();
+        if actual != want {
+            wrong.push(format!("    (\"{name}\", \"{actual}\"),"));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "a proofed page does not hash to its fingerprint. If two targets disagree, this is a \
+         determinism bug: find the arithmetic that is not target-stable, do not update the \
+         table. If the proof changed on purpose, paste these in:\n\n{}\n",
+        wrong.join("\n")
+    );
+}

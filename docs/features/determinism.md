@@ -223,6 +223,19 @@ floored by ink first and the render held to draw with no warning. The face is
 embedded and every byte of the page is written in the test's support, so one
 table serves both builds and nothing is read at run time.
 
+**A proofed page** is pinned through each proof:
+`crates/tinker-pdf/tests/soft_proof.rs`'s
+`proofed_pages_are_stable_across_targets` draws the soft-proofing page — fills
+in DeviceRGB, DeviceGray, DeviceCMYK and an `ICCBased` space, a `/DeviceRGB`
+group, an annotation, images and shadings of those colours — through a LUT
+CMYK proof handed over, through its own `GTS_PDFX` output intent carrying the
+same profile, through that proof showing its paper, and through a matrix/TRC
+RGB proof, and hashes each render as a render is hashed, the dimensions with
+it, to its own table (`PROOFED`): the device leg's tables, the display leg's
+integer arithmetic and the composite on a CMYK device's plates are the same
+bits on every target. Both profiles and every byte of the page are written in
+the test, so nothing is read at run time.
+
 **A page drawn in bands is the page.**
 `banded_rendering_reproduces_every_fingerprint` renders every page of the
 table as four horizontal bands through `RenderOptions::region`, stacks them
@@ -416,7 +429,8 @@ render of each compiling no transform and rasterising no cell;
 `render_options.rs`'s pinned ink, transparent and premultiplied, hard-edged,
 forced-colour and placed-annotation output and levels, rules and widths;
 `bitmap_toolbox.rs`'s
-toolbox outputs; `separations.rs`'s plates of the separations fixture; the
+toolbox outputs; `separations.rs`'s plates of the separations fixture;
+`soft_proof.rs`'s proofed pages; the
 shaper's three fingerprints — its shaping, its bidi
 levels and its columns of mixed orientation, the last shaped through faces
 `crates/tinker-pdf-shape/tests/column_face` builds byte by byte; and the

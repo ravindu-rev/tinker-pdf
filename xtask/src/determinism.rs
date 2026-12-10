@@ -197,6 +197,13 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/separations.rs",
         test: "separations_are_stable_across_targets",
     },
+    // A page proofed through a LUT CMYK profile handed over, through its own
+    // output intent, showing its paper, and through a matrix/TRC RGB profile
+    // (RC-05.5).
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/soft_proof.rs",
+        test: "proofed_pages_are_stable_across_targets",
+    },
     // MS-01's guard suite: its roster of guards, and the work counts it pins
     // for every target.
     Fingerprint {
