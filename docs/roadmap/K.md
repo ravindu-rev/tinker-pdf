@@ -26,18 +26,6 @@ K-08 extends the mechanism to every new rendered surface.
 | --- | --- | --- | --- | --- | --- |
 | K-02.5 | measure | Run the census locally over the fetched corpora, read it to its `RAN` line, and commit its first figures as the census's floors and in `docs/features/rendering.md`, so the row's census is recorded. *Note:* After K-02.2, so the same run measures the substituted rendering across the corpus; a bar that falls is a finding, not a re-recorded bar (H-78). `default_space_census.rs` is K-02.4's file. | `crates/tinker-pdf/tests/default_space_census.rs`, `docs/features/rendering.md` | The local run is green and prints `default-space-census: RAN`, recorded here; the counts it printed are committed as floors in `default_space_census.rs` and quoted in `docs/features/rendering.md`. | MS-11 |
 
-## K-03 — Validate on save, every writer path
-
-**Validate on save, every writer path** — every test that writes a document holds it to the strict validator and any profile it claims; the object grammar at the declared version (SD-20) joins the same helper in SD-20's own commit
-
-**Exit criterion.** a shared test helper every writing test file calls; `cargo xtask check` fails a writing test that does not
-
-**Doc:** [design/validate-on-save.md](../design/validate-on-save.md) · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| K-03.8c | test | `strict_validator.rs` through the expected-defects form in place of its `verdict` and `refused` (`strict_validator.rs:121`, `:133`): each injection held to exactly the defects it writes, its undamaged twin and the writer's layouts by `authored`; then `PENDING` emptied and deleted, so `cargo xtask check` fails any test that writes a document without the helper. *Note:* `README.md` and `docs/verification.md`'s strict-validator section then say the rule holds by test, not file by file. Split from K-03.8: each refusal is a list of its own. | `crates/tinker-pdf-cos/tests/strict_validator.rs`, `xtask/src/written.rs`, `README.md`, `docs/verification.md` | `written.rs` holds no pending list and its unit test `a_new_writing_test_without_the_helper_fails` passes; `cargo xtask check` passes on the tree; `cargo test --workspace` passes, and `cargo test -p tinker-pdf-cos` and `-p tinker-pdf` with `--no-default-features` pass. | K-03.8b |
-
 ## K-04 — Structure-aware and metamorphic fuzzing
 
 **Structure-aware and metamorphic fuzzing** — generators for COS syntax, content streams, CFF and `glyf`, JPX codestreams, CSS, HTML and XML; metamorphic targets asserting render equals rewrite-then-render, tile equals page, and native equals wasm on the same input

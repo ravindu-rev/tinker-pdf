@@ -838,8 +838,10 @@ decoder, written from the tables rather than from `linearize.rs`'s plan, and
 every number it reads back is compared against the file's own object extents.
 
 `crates/tinker-pdf-cos/tests/strict_validator.rs` holds each rule to a defect
-put into a document this engine wrote, which must be refused by the rule's
-name, and asserts the undamaged twin clean in the same file.
+put into a document this engine wrote: the helper's `expecting` door (below)
+holds each injection to exactly the defects it writes, the rule's own among
+them, and its `authored` door holds the undamaged twin and the writer's
+layouts clean, in the same file.
 `tpdf check --strict` exits by the verdict.
 
 A test that writes a document holds it to this validator, and to each
@@ -877,10 +879,10 @@ in `xtask/src/written.rs` — the builder's `finish`, the editor's `save`, the
 signer's and the sealer's saves, the facade's save door, the cos crate's
 lower entry points, the C ABI's two writers, the CLI's writing commands, and
 what only a conversion's tests name — matched in code with comments and
-literals blanked, so a writer named in a comment is not a write. Its
-`PENDING` list holds the files not migrated yet and only shrinks: a listed
-file that calls the helper fails too, as a `SPAWNERS` row whose file stopped
-spawning does.
+literals blanked, so a writer named in a comment is not a write. It excuses
+no file: the rule holds by test, for every test file and `src` test module
+of the tree, and `a_new_writing_test_without_the_helper_fails` holds a new
+one to it.
 
 ### XPS conservation
 
@@ -1176,8 +1178,8 @@ so the caps are properties of inputs, not of machines.
 - **`cargo xtask`**: `dag` (crate-graph enforcement), `libm`
   (transcendental ban on pixel paths), `oracles` (ruling 13's boundary: every
   program this repository spawns is written down with a reason), `written`
-  (a test that writes a document calls the validate-on-save helper, but the
-  files its pending list names), `vendor` (data-file provenance gate),
+  (every test that writes a document calls the validate-on-save helper),
+  `vendor` (data-file provenance gate),
   `versions`, `names` (the roadmap names no engine, viewer, validator or
   document tool), `tables` (the codec and raster crates build every table
   they derive at first use), `check`, `corpus-fetch` / `corpus-run` /

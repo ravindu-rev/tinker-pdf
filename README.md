@@ -35,9 +35,10 @@ nothing but `rustup`, on Windows, macOS, Linux and
 
 Under ruling 13 this engine's verification, like its implementation, is its
 own: nothing outside this repository renders, parses, validates or measures a
-document as evidence. [docs/verification.md](docs/verification.md) describes
-how the engine is tested, and names the properties a first-party suite cannot
-prove.
+document as evidence. Every test that writes a document holds it to the strict
+validator, and `cargo xtask check` fails one that does not.
+[docs/verification.md](docs/verification.md) describes how the engine is
+tested, and names the properties a first-party suite cannot prove.
 
 ## Quick tour
 

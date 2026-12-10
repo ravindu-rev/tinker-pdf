@@ -4,8 +4,8 @@
 //! The helper, `written_support`, holds a written document to the strict
 //! validator and to every profile it claims. This check makes calling it the
 //! rule rather than a habit: a test file, or a `src` test module, that names a
-//! writer entry point and calls none of the helper's doors fails, unless it is
-//! on [`PENDING`] — the files not migrated yet, a list that only shrinks.
+//! writer entry point and calls none of the helper's doors fails. No file is
+//! excused, so the rule holds for every test that writes a document.
 //!
 //! # The units
 //!
@@ -52,22 +52,11 @@
 //!
 //! # Outcomes
 //!
-//! A unit that writes, calls no door and is not pending fails, naming the
-//! entry point it matched and its line. A pending unit that calls the helper
-//! fails until it is taken off the list, as `SPAWNERS` fails a row whose file
-//! stopped spawning: an allowance that outlives its need is how the next one
-//! gets in. So does a pending entry that names no unit or a unit that no
-//! longer writes, and a list that is not sorted or names a file twice.
+//! A unit that writes and calls no door fails, naming the entry point it
+//! matched and its line. There is no list of units excused from it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-
-/// The units that write a document and do not call the helper yet, by path
-/// from the repository root, an inline `src` test module under its file's.
-///
-/// Every change to this list is a deletion: a file leaves it in the commit
-/// that migrates it, and nothing joins it.
-pub const PENDING: &[&str] = &["crates/tinker-pdf-cos/tests/strict_validator.rs"];
 
 /// The helper's own files, which are never a unit and never read into one.
 pub const HELPER: [&str; 3] = [
@@ -223,7 +212,7 @@ pub const WRITERS: &[Writer] = &[
 /// `cargo xtask written`, over the tree at `root`.
 pub fn check(root: &Path) -> Result<(), Vec<String>> {
     let (files, mut problems) = gather(root);
-    problems.extend(judge(&files, PENDING));
+    problems.extend(judge(&files));
     if problems.is_empty() {
         Ok(())
     } else {
@@ -302,8 +291,8 @@ fn collect(
 }
 
 /// The verdict over `files`, every source file by its path from the
-/// repository root, with `pending` as the list of units not migrated yet.
-pub fn judge(files: &BTreeMap<String, String>, pending: &[&str]) -> Vec<String> {
+/// repository root.
+pub fn judge(files: &BTreeMap<String, String>) -> Vec<String> {
     let mut problems = Vec::new();
     let sources: BTreeMap<&str, Source> = files
         .iter()
@@ -311,54 +300,25 @@ pub fn judge(files: &BTreeMap<String, String>, pending: &[&str]) -> Vec<String> 
         .collect();
     let units = units(&sources, &mut problems);
 
-    for window in pending.windows(2) {
-        if window[0] >= window[1] {
-            problems.push(format!(
-                "`PENDING` in xtask/src/written.rs is not sorted, or names a file twice: \
-                 `{}` then `{}`",
-                window[0], window[1]
-            ));
-        }
-    }
-
     for (path, unit) in &units {
-        let listed = pending.contains(&path.as_str());
-        let write = first_write(path, unit);
-        let calls = calls_helper(unit);
-        match (write, calls, listed) {
-            (Some((file, line, entry)), false, false) => {
-                let place = if file == *path {
-                    format!("{path}:{line}: writes a document through `{entry}`")
-                } else {
-                    format!(
-                        "{path}: writes a document through `{entry}` at {file}:{line}, \
-                         which it includes by `#[path]`,"
-                    )
-                };
-                problems.push(format!(
-                    "{place} and holds none of it to the validate-on-save helper: call a \
-                     door of `written_support` (docs/design/validate-on-save.md)"
-                ));
-            }
-            (_, true, true) => problems.push(format!(
-                "{path}: calls the validate-on-save helper and is still on `PENDING` in \
-                 xtask/src/written.rs: take it off, because an allowance that outlives its \
-                 need is how the next one gets in"
-            )),
-            (None, false, true) => problems.push(format!(
-                "{path}: is on `PENDING` in xtask/src/written.rs and writes no document: \
-                 take it off"
-            )),
-            _ => {}
+        if calls_helper(unit) {
+            continue;
         }
-    }
-    for entry in pending {
-        if !units.contains_key(*entry) {
-            problems.push(format!(
-                "{entry}: is on `PENDING` in xtask/src/written.rs and names no test file \
-                 or `src` test module"
-            ));
-        }
+        let Some((file, line, entry)) = first_write(path, unit) else {
+            continue;
+        };
+        let place = if file == *path {
+            format!("{path}:{line}: writes a document through `{entry}`")
+        } else {
+            format!(
+                "{path}: writes a document through `{entry}` at {file}:{line}, \
+                 which it includes by `#[path]`,"
+            )
+        };
+        problems.push(format!(
+            "{place} and holds none of it to the validate-on-save helper: call a \
+             door of `written_support` (docs/design/validate-on-save.md)"
+        ));
     }
     problems
 }
@@ -387,8 +347,9 @@ impl<'a> Segment<'a> {
     }
 }
 
-/// Every unit in the tree, by the path [`PENDING`] names it by, each the
-/// stretches of code it is judged on.
+/// Every unit in the tree, by its path from the repository root, an inline
+/// `src` test module under its file's, each the stretches of code it is
+/// judged on.
 fn units<'a>(
     sources: &'a BTreeMap<&'a str, Source>,
     problems: &mut Vec<String>,
@@ -1159,7 +1120,7 @@ mod tests {
     /// the module without calling a door.
     #[test]
     fn a_writing_test_that_skips_the_helper_fails() {
-        let problems = judge(&tree(&[("crates/x/tests/builds.rs", BUILDS)]), &[]);
+        let problems = judge(&tree(&[("crates/x/tests/builds.rs", BUILDS)]));
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(
             problems[0].starts_with(
@@ -1169,26 +1130,26 @@ mod tests {
             "{problems:?}"
         );
 
-        assert!(judge(&tree(&[("crates/x/tests/builds.rs", HOLDS)]), &[]).is_empty());
+        assert!(judge(&tree(&[("crates/x/tests/builds.rs", HOLDS)])).is_empty());
 
         let imported = "mod written_support;\n\
             use written_support::{authored, Expected};\n\
             use tinker_pdf::DocumentEditor;\n\
             fn t(editor: DocumentEditor) { authored(\"saved\", editor.save(&o)); }\n";
         let files = tree(&[("crates/x/tests/imported.rs", imported)]);
-        assert!(judge(&files, &[]).is_empty(), "{:?}", judge(&files, &[]));
+        assert!(judge(&files).is_empty(), "{:?}", judge(&files));
 
         let by_path = "#[path = \"../../tinker-pdf/tests/written_support/mod.rs\"]\n\
             mod reading;\n\
             use tinker_pdf::DocumentBuilder;\n\
             fn t() { reading::authored(\"x\", DocumentBuilder::new().finish()); }\n";
         let files = tree(&[("crates/x/tests/by_path.rs", by_path)]);
-        assert!(judge(&files, &[]).is_empty(), "{:?}", judge(&files, &[]));
+        assert!(judge(&files).is_empty(), "{:?}", judge(&files));
 
         let local = "use tinker_pdf::DocumentBuilder;\n\
             fn rewritten() -> Vec<u8> { DocumentBuilder::new().finish() }\n\
             fn t() { let _ = rewritten(); }\n";
-        let problems = judge(&tree(&[("crates/x/tests/local.rs", local)]), &[]);
+        let problems = judge(&tree(&[("crates/x/tests/local.rs", local)]));
         assert_eq!(
             problems.len(),
             1,
@@ -1199,24 +1160,38 @@ mod tests {
             use tinker_pdf::DocumentBuilder;\n\
             fn t() { let _ = DocumentBuilder::new().finish(); \
             let _ = written_support::Expected::Defect; }\n";
-        let problems = judge(&tree(&[("crates/x/tests/named.rs", named_only)]), &[]);
+        let problems = judge(&tree(&[("crates/x/tests/named.rs", named_only)]));
         assert_eq!(problems.len(), 1, "a module and no door: {problems:?}");
     }
 
-    /// A pending unit that calls the helper fails until it is taken off; one
-    /// that still writes without it is what the list is for.
+    /// With no list of files excused, a new test file that writes a document
+    /// and calls no door fails `cargo xtask written` by its entry point and
+    /// line, and the same file calling a door passes; and this repository,
+    /// every writing test of which calls one, passes with nothing excused.
     #[test]
-    fn a_listed_file_that_now_calls_the_helper_fails() {
-        let files = tree(&[("crates/x/tests/builds.rs", HOLDS)]);
-        let problems = judge(&files, &["crates/x/tests/builds.rs"]);
+    fn a_new_writing_test_without_the_helper_fails() {
+        let root = std::env::temp_dir().join(format!("tinker-written-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let tests = root.join("crates").join("x").join("tests");
+        std::fs::create_dir_all(&tests).expect("a directory");
+
+        std::fs::write(tests.join("new.rs"), BUILDS).expect("a file");
+        let problems = check(&root).expect_err("a new writing test without the helper");
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(
-            problems[0].contains("is still on `PENDING`"),
+            problems[0].starts_with(
+                "crates/x/tests/new.rs:5: writes a document through `DocumentBuilder::finish` \
+                 and holds none of it to the validate-on-save helper"
+            ),
             "{problems:?}"
         );
 
-        let files = tree(&[("crates/x/tests/builds.rs", BUILDS)]);
-        assert!(judge(&files, &["crates/x/tests/builds.rs"]).is_empty());
+        std::fs::write(tests.join("new.rs"), HOLDS).expect("a file");
+        let held = check(&root);
+        std::fs::remove_dir_all(&root).ok();
+        assert_eq!(held, Ok(()));
+
+        assert_eq!(check(&crate::repo_root()), Ok(()));
     }
 
     /// A writer named in a comment, a doc comment or a literal is not a write;
@@ -1235,7 +1210,7 @@ mod tests {
                 x\n\
             }\n";
         let files = tree(&[("crates/x/tests/quiet.rs", text)]);
-        assert!(judge(&files, &[]).is_empty(), "{:?}", judge(&files, &[]));
+        assert!(judge(&files).is_empty(), "{:?}", judge(&files));
 
         let (code, strings) = lex(text);
         assert!(code.contains("fn t<'a>(x: &'a str) -> &'a str {"), "{code}");
@@ -1285,11 +1260,11 @@ mod tests {
             ("cli", "fn t() { writing::merge(&o).unwrap(); }\n"),
         ] {
             let path = format!("crates/x/tests/{name}.rs");
-            let problems = judge(&tree(&[(path.as_str(), text)]), &[]);
+            let problems = judge(&tree(&[(path.as_str(), text)]));
             assert_eq!(problems.len(), 1, "{name}: {problems:?}");
         }
         let other = "fn t(zip: Zip) { let archive = zip.archive; let _ = d.archives(); }\n";
-        assert!(judge(&tree(&[("crates/x/tests/other.rs", other)]), &[]).is_empty());
+        assert!(judge(&tree(&[("crates/x/tests/other.rs", other)])).is_empty());
     }
 
     /// A unit that takes a fixture module for its parts and opens no document
@@ -1312,7 +1287,7 @@ mod tests {
             ),
         ] {
             let path = format!("crates/x/tests/{name}.rs");
-            let problems = judge(&tree(&[(path.as_str(), text)]), &[]);
+            let problems = judge(&tree(&[(path.as_str(), text)]));
             assert!(problems.is_empty(), "{name}: {problems:?}");
         }
     }
@@ -1332,7 +1307,7 @@ mod tests {
             }\n\
             pub fn save(e: DocumentEditor) -> Vec<u8> { e.save(&o) }\n";
         let files = tree(&[("crates/x/src/lib.rs", src)]);
-        assert!(judge(&files, &[]).is_empty(), "{:?}", judge(&files, &[]));
+        assert!(judge(&files).is_empty(), "{:?}", judge(&files));
 
         let writing = "pub fn helper() {}\n\
             #[cfg(test)]\n\
@@ -1341,7 +1316,7 @@ mod tests {
                 #[test]\n    \
                 fn t() { let _ = DocumentBuilder::new().finish(); }\n\
             }\n";
-        let problems = judge(&tree(&[("crates/x/src/write.rs", writing)]), &[]);
+        let problems = judge(&tree(&[("crates/x/src/write.rs", writing)]));
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(
             problems[0].starts_with("crates/x/src/write.rs:6:"),
@@ -1370,7 +1345,7 @@ mod tests {
                 "fn t() { let _ = DocumentBuilder::new().finish(); }\n",
             ),
         ]);
-        let problems = judge(&declared, &[]);
+        let problems = judge(&declared);
         assert_eq!(problems.len(), 2, "{problems:?}");
         assert!(
             problems[0].starts_with("crates/x/src/edit/tests.rs:2:"),
@@ -1382,7 +1357,7 @@ mod tests {
         );
 
         let missing = tree(&[("crates/x/src/lib.rs", "#[cfg(test)]\nmod gone;\n")]);
-        let problems = judge(&missing, &[]);
+        let problems = judge(&missing);
         assert!(
             problems.len() == 1 && problems[0].contains("could not be found"),
             "{problems:?}"
@@ -1414,7 +1389,7 @@ mod tests {
                 "pub fn authored(_: &str, _: Vec<u8>) {}\n",
             ),
         ]);
-        let problems = judge(&files, &[]);
+        let problems = judge(&files);
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(
             problems[0].starts_with(
@@ -1424,9 +1399,6 @@ mod tests {
             ),
             "{problems:?}"
         );
-        // The file it includes is not a unit of its own, and is pending under
-        // the unit that reads it.
-        assert!(judge(&files, &["crates/x/tests/counts.rs"]).is_empty());
     }
 
     /// A `#[path]` leads only through directories that exist, as rustc follows
@@ -1455,7 +1427,7 @@ mod tests {
             ),
             ("crates/x/src/edit_tests.rs", "fn t() {}\n"),
         ]);
-        let problems = judge(&files, &[]);
+        let problems = judge(&files);
         assert_eq!(problems.len(), 2, "{problems:?}");
         assert!(
             problems.iter().any(|problem| problem.starts_with(
@@ -1476,7 +1448,7 @@ mod tests {
         for dir in ["crates/x/src/write/tests", "crates/x/src/inner"] {
             present.insert(format!("{dir}/kept.rs"), String::new());
         }
-        let problems = judge(&present, &[]);
+        let problems = judge(&present);
         assert!(problems.is_empty(), "{problems:?}");
     }
 
@@ -1489,7 +1461,7 @@ mod tests {
         let (files, unreadable) = gather(&crate::repo_root());
         assert!(unreadable.is_empty(), "{unreadable:?}");
         assert!(files.contains_key("fuzz/src/hinting.rs"));
-        let problems = judge(&files, PENDING);
+        let problems = judge(&files);
         assert!(
             !problems
                 .iter()
@@ -1523,45 +1495,17 @@ mod tests {
             ("crates/tinker-pdf-ffi/src/lib.rs", holding.as_str()),
             ("crates/tinker-pdf/tests/written_support/mod.rs", reading),
         ]);
-        assert!(judge(&files, &[]).is_empty(), "{:?}", judge(&files, &[]));
+        assert!(judge(&files).is_empty(), "{:?}", judge(&files));
 
         let skipping = root("fn t(b: DocumentBuilder) { let _ = b.finish(); }");
         let files = tree(&[
             ("crates/tinker-pdf-ffi/src/lib.rs", skipping.as_str()),
             ("crates/tinker-pdf/tests/written_support/mod.rs", reading),
         ]);
-        let problems = judge(&files, &[]);
+        let problems = judge(&files);
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(
             problems[0].starts_with("crates/tinker-pdf-ffi/src/lib.rs:6:"),
-            "{problems:?}"
-        );
-    }
-
-    /// A pending entry that no longer writes fails, and so does one that names
-    /// no unit, and a list out of order.
-    #[test]
-    fn a_listed_file_that_no_longer_writes_fails() {
-        let quiet = "fn t() { let _ = 1; }\n";
-        let files = tree(&[("crates/x/tests/quiet.rs", quiet)]);
-        let problems = judge(&files, &["crates/x/tests/quiet.rs"]);
-        assert_eq!(problems.len(), 1, "{problems:?}");
-        assert!(problems[0].contains("writes no document"), "{problems:?}");
-
-        let problems = judge(&files, &["crates/x/tests/gone.rs"]);
-        assert!(
-            problems.len() == 1 && problems[0].contains("names no test file"),
-            "{problems:?}"
-        );
-
-        let files = tree(&[
-            ("crates/x/tests/a.rs", BUILDS),
-            ("crates/x/tests/b.rs", BUILDS),
-        ]);
-        assert!(judge(&files, &["crates/x/tests/a.rs", "crates/x/tests/b.rs"]).is_empty());
-        let problems = judge(&files, &["crates/x/tests/b.rs", "crates/x/tests/a.rs"]);
-        assert!(
-            problems.len() == 1 && problems[0].contains("is not sorted"),
             "{problems:?}"
         );
     }

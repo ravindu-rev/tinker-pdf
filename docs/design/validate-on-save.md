@@ -27,8 +27,8 @@ broke.
 - Profile claims — PDF/A by XMP `pdfaid`, PDF/UA by XMP `pdfuaid`, PDF/X by
   `/Info /GTS_PDFXVersion` — each read by its own validator's reading and
   held within the coverage this build implements.
-- `cargo xtask written`: what it counts as a writing test, what it counts as
-  calling the helper, and the pending list of files not migrated yet.
+- `cargo xtask written`: what it counts as a writing test and what it counts
+  as calling the helper, with no file excused.
 - Where SD-20's object grammar joins.
 
 ## Non-goals
@@ -54,7 +54,7 @@ broke.
   validator stages or abstains on.
 - **Fixing what the helper finds during a migration.** K-03.4's rule: a
   defect the helper surfaces is reproduced and fixed by class as a `fix` of
-  its own, and its file stays on the pending list until then.
+  its own, before the file that found it calls the helper.
 - **A proof per call.** The lint's unit is a file or a `src` test module, as
   the row's exit is; see the risks.
 - **An engine change.** The helper is test code over the public API. The
@@ -313,7 +313,7 @@ occurs, nothing found that is not listed, nothing listed that is not found.
 a test states a kind's fields (`StreamLengthNotExact { declared, actual }`)
 as well as its name. An empty list is `authored`. Nothing is exempt
 anywhere: no door skips a verdict, and the lint keeps no list of excused
-files — its pending list is of files not migrated yet, and it only shrinks.
+files.
 
 **`synthesised(label, document)`**, the facade's — a conversion's output.
 `document.archive()` must be `Some`; then `document.cos().bytes()` is held
@@ -467,22 +467,14 @@ imported from it. A fixture function that shares a door's name, as
 module, and an imported door and a local item of one name do not compile
 together.
 
-**Outcomes**, each a problem naming the file, and for a write the entry
-point it matched and its line:
+**Outcomes**: a unit that writes and does not call the helper fails, the
+problem naming the file, the entry point it matched and its line.
 
-- a unit that writes, does not call the helper, and is not pending fails;
-- a pending unit that calls the helper fails until it is taken off the
-  list — `SPAWNERS`' second direction (`xtask/src/main.rs:1324-1332`), for
-  its reason: an allowance that outlives its need is how the next one gets
-  in;
-- a pending entry that names no unit, or a unit that no longer writes,
-  fails;
-- the list is sorted and names no file twice.
-
-**The pending list** is `PENDING` in `written.rs`: the units that write and
-do not call the helper when K-03.3 lands, by path, an inline `src` module
-under its file's path. From then on every change to it is a deletion, and
-K-03.8 deletes it.
+**No pending list.** The migration's list of units that wrote without the
+helper, `PENDING` in `written.rs`, is gone with the last of them: every unit
+that writes calls a door, and the lint excuses none. `written.rs`'s
+`a_new_writing_test_without_the_helper_fails` holds a new writing test to it,
+and the tree to it with nothing excused.
 
 **A unit, not a call.** A unit that calls the helper once passes however
 many documents it writes. That is the row's exit, which is per file, and the

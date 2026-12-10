@@ -5,9 +5,16 @@
 //! has been injection-counted**. This file is the counting.
 //!
 //! Every rule here appears twice: once as a document this engine wrote, which
-//! must validate clean, and once as the same document with one defect put back
-//! into it, which must be refused *by name*. A rule that fires on the twin as
-//! well is not a rule, and a rule that fires on nothing is not one either.
+//! the validate-on-save helper holds as authored, every verdict empty, and once
+//! as the same document with one defect put back into it, which `expecting`
+//! holds to exactly the defects it writes — the rule's own among them, each a
+//! typed `DefectKind` with its fields, as often as it occurs. A rule that fires
+//! on the twin as well is not a rule, and a rule that fires on nothing is not
+//! one either.
+//!
+//! The helper reads the catalog and `/Info` for a profile claim before the
+//! validator runs, so a repair met in either is the reading's, `repaired`, and
+//! not the one an object's entry would report.
 //!
 //! # Where the injections aim
 //!
@@ -30,16 +37,17 @@
 //! Both were found by running the injections, not by reading the code.
 
 mod surface_support;
+mod written_support;
 
 use std::sync::Arc;
 
 use surface_support::whole_surface_document;
 use tinker_pdf_cos::dest::DestKind;
 use tinker_pdf_cos::{
-    CosDocument, Defect, DefectKind, Dict, DocumentBuilder, DocumentEditor, Encryption,
-    LadderLevel, ObjRef, Object, OutlineEntry, PdfString, Target, WarningKind, WriteMode,
-    WriteOptions,
+    CosDocument, DefectKind, Dict, DocumentBuilder, DocumentEditor, Encryption, LadderLevel,
+    ObjRef, Object, OutlineEntry, PdfString, Target, WarningKind, WriteMode, WriteOptions,
 };
+use written_support::{Expected, Key, Locked};
 
 // ---- the documents under test ----------------------------------------------
 
@@ -114,39 +122,6 @@ fn encrypted() -> Vec<u8> {
         }),
         ..WriteOptions::default()
     })
-}
-
-// ---- reading a verdict ------------------------------------------------------
-
-fn verdict(bytes: Vec<u8>) -> Vec<Defect> {
-    let doc = CosDocument::open(bytes).expect("it opens");
-    tinker_pdf_cos::validate(&doc)
-}
-
-fn labels(defects: &[Defect]) -> Vec<&'static str> {
-    defects.iter().map(|d| d.kind.as_str()).collect()
-}
-
-/// Asserts that the injection is refused by the named rule, and says what was
-/// found when it is not.
-#[track_caller]
-fn refused(bytes: Vec<u8>, rule: &str) {
-    let defects = verdict(bytes);
-    assert!(
-        labels(&defects).contains(&rule),
-        "expected `{rule}`, found {:?}",
-        defects.iter().map(Defect::to_string).collect::<Vec<_>>()
-    );
-}
-
-#[track_caller]
-fn clean(bytes: Vec<u8>) {
-    let defects = verdict(bytes);
-    assert!(
-        defects.is_empty(),
-        "expected no defects, found {:?}",
-        defects.iter().map(Defect::to_string).collect::<Vec<_>>()
-    );
 }
 
 // ---- byte surgery -----------------------------------------------------------
@@ -300,21 +275,36 @@ fn navigation() -> Vec<u8> {
 /// refused proves nothing unless the same document without it is accepted.
 #[test]
 fn every_layout_this_writer_produces_validates_clean() {
-    clean(document(3));
-    clean(rewritten());
-    clean(packed());
-    clean(saved(&WriteOptions {
-        mode: WriteMode::Rewrite,
-        compress: true,
-        object_streams: true,
-        ..WriteOptions::default()
-    }));
-    clean(saved(&WriteOptions {
-        mode: WriteMode::Rewrite,
-        linearize: true,
-        object_streams: false,
-        ..WriteOptions::default()
-    }));
+    written_support::authored(
+        "every layout this writer produces validates clean, clean 1",
+        document(3),
+    );
+    written_support::authored(
+        "every layout this writer produces validates clean, clean 2",
+        rewritten(),
+    );
+    written_support::authored(
+        "every layout this writer produces validates clean, clean 3",
+        packed(),
+    );
+    written_support::authored(
+        "every layout this writer produces validates clean, clean 4",
+        saved(&WriteOptions {
+            mode: WriteMode::Rewrite,
+            compress: true,
+            object_streams: true,
+            ..WriteOptions::default()
+        }),
+    );
+    written_support::authored(
+        "every layout this writer produces validates clean, clean 5",
+        saved(&WriteOptions {
+            mode: WriteMode::Rewrite,
+            linearize: true,
+            object_streams: false,
+            ..WriteOptions::default()
+        }),
+    );
 }
 
 /// An incremental update is two revisions chained by `/Prev`, and both of them
@@ -327,21 +317,29 @@ fn an_incremental_update_validates_clean() {
         mode: WriteMode::Incremental,
         ..WriteOptions::default()
     });
-    clean(updated);
+    written_support::authored("an incremental update validates clean", updated);
 }
 
 // ---- the file frame ---------------------------------------------------------
 
 #[test]
 fn a_file_that_does_not_begin_with_the_header_is_refused() {
-    refused(patch(&rewritten(), b"%PDF-", b"%PDX-"), "header-missing");
+    written_support::expecting(
+        "a file that does not begin with the header is refused",
+        patch(&rewritten(), b"%PDF-", b"%PDX-"),
+        &[
+            Expected::Defect(DefectKind::Repaired(WarningKind::HeaderMissing)),
+            Expected::Defect(DefectKind::HeaderMissing),
+        ],
+    );
 }
 
 #[test]
 fn a_header_that_states_no_version_is_refused() {
-    refused(
+    written_support::expecting(
+        "a header that states no version is refused",
         patch(&rewritten(), b"%PDF-1", b"%PDF-x"),
-        "header-version-unreadable",
+        &[Expected::Defect(DefectKind::HeaderVersionUnreadable)],
     );
 }
 
@@ -349,29 +347,45 @@ fn a_header_that_states_no_version_is_refused() {
 /// text and rewriting its line endings, which moves every offset in it.
 #[test]
 fn a_file_with_no_binary_comment_is_refused() {
-    refused(
+    written_support::expecting(
+        "a file with no binary comment is refused",
         patch(&rewritten(), &[b'%', 0xE2, 0xE3, 0xCF, 0xD3], b"%pdfx"),
-        "binary-comment-missing",
+        &[Expected::Defect(DefectKind::BinaryCommentMissing)],
     );
 }
 
 #[test]
 fn a_file_that_does_not_end_at_eof_is_refused() {
-    refused(patch(&rewritten(), b"%%EOF", b"%%EOG"), "eof-missing");
+    written_support::expecting(
+        "a file that does not end at eof is refused",
+        patch(&rewritten(), b"%%EOF", b"%%EOG"),
+        &[Expected::Defect(DefectKind::EofMissing)],
+    );
 }
 
 #[test]
 fn bytes_appended_after_eof_are_refused() {
     let mut bytes = rewritten();
     bytes.extend_from_slice(b"junk");
-    refused(bytes, "bytes-after-eof");
+    written_support::expecting(
+        "bytes appended after eof are refused",
+        bytes,
+        &[Expected::Defect(DefectKind::BytesAfterEof { count: 5 })],
+    );
 }
 
 #[test]
 fn a_file_with_no_startxref_is_refused() {
-    refused(
+    written_support::expecting(
+        "a file with no startxref is refused",
         patch(&rewritten(), b"startxref", b"startxrXf"),
-        "startxref-missing",
+        &[
+            Expected::Defect(DefectKind::OpenedLenient(LadderLevel::Rescan)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::StartxrefMissing)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::DocumentRescanned)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::TrailerSynthesized)),
+            Expected::Defect(DefectKind::StartxrefMissing),
+        ],
     );
 }
 
@@ -385,9 +399,16 @@ fn a_startxref_that_names_no_section_is_refused() {
         .take_while(u8::is_ascii_digit)
         .collect();
     let moved = format!("{:0width$}", 7, width = digits.len());
-    refused(
+    written_support::expecting(
+        "a startxref that names no section is refused",
         patch(&bytes, &digits, moved.as_bytes()),
-        "startxref-not-a-section",
+        &[
+            Expected::Defect(DefectKind::OpenedLenient(LadderLevel::Rescan)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::StartxrefUnusable)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::DocumentRescanned)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::TrailerSynthesized)),
+            Expected::Defect(DefectKind::StartxrefNotASection),
+        ],
     );
 }
 
@@ -407,7 +428,11 @@ fn an_offset_that_points_just_before_its_object_is_refused() {
     );
     assert!(doc.warnings().is_empty(), "and says nothing");
 
-    refused(bytes, "object-header-absent");
+    written_support::expecting(
+        "an offset that points just before its object is refused",
+        bytes,
+        &[Expected::Defect(DefectKind::ObjectHeaderAbsent)],
+    );
 }
 
 /// **Nor this one.** The table says generation 1, the header says 0, and the
@@ -424,14 +449,29 @@ fn a_generation_the_table_invented_is_refused() {
     assert_eq!(doc.ladder_level(), LadderLevel::Trust);
     assert!(doc.warnings().is_empty());
 
-    refused(damaged, "object-header-mismatch");
+    written_support::expecting(
+        "a generation the table invented is refused",
+        damaged,
+        &[Expected::Defect(DefectKind::ObjectHeaderMismatch {
+            found: ObjRef { num: 1, gen: 0 },
+        })],
+    );
 }
 
 #[test]
 fn an_offset_that_points_at_no_object_at_all_is_refused() {
     let bytes = rewritten();
     let past = bytes.len() as u64 - 4;
-    refused(entry_offset(&bytes, 2, past), "object-header-absent");
+    written_support::expecting(
+        "an offset that points at no object at all is refused",
+        entry_offset(&bytes, 2, past),
+        &[
+            Expected::Defect(DefectKind::OpenedLenient(LadderLevel::Patch)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::ObjectHeaderMismatch)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::ObjectRepaired)),
+            Expected::Defect(DefectKind::ObjectHeaderAbsent),
+        ],
+    );
 }
 
 /// The ladder is itself a rule: a file that only opened because the tables
@@ -441,23 +481,42 @@ fn a_document_that_needed_the_ladder_is_refused() {
     let bytes = patch(&rewritten(), b"startxref", b"startxrXf");
     let doc = CosDocument::open(bytes.clone()).expect("it opens");
     assert_eq!(doc.ladder_level(), LadderLevel::Rescan);
-    refused(bytes.clone(), "opened-lenient");
-    refused(bytes, "repaired");
+    written_support::expecting(
+        "a document that needed the ladder is refused",
+        bytes,
+        &[
+            Expected::Defect(DefectKind::OpenedLenient(LadderLevel::Rescan)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::StartxrefMissing)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::DocumentRescanned)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::TrailerSynthesized)),
+            Expected::Defect(DefectKind::StartxrefMissing),
+        ],
+    );
 }
 
 /// 7.3.10: `endobj` closes an object, and the reader repairs its absence.
+/// The object left open is the page tree's root: the catalog and `/Info` are
+/// read for a profile claim before the validator runs, and an object read
+/// then is repaired by that reading, `repaired`, not at its entry.
 #[test]
 fn an_object_that_is_never_closed_is_refused() {
-    refused(patch(&rewritten(), b"endobj", b"endobX"), "object-repaired");
+    written_support::expecting(
+        "an object that is never closed is refused",
+        patch(&rewritten(), b"/Count 3>>\nendobj", b"/Count 3>>\nendobX"),
+        &[Expected::Defect(DefectKind::ObjectRepaired(
+            WarningKind::MissingEndobj,
+        ))],
+    );
 }
 
 // ---- the trailer ------------------------------------------------------------
 
 #[test]
 fn a_trailer_with_no_size_is_refused() {
-    refused(
+    written_support::expecting(
+        "a trailer with no size is refused",
         patch(&rewritten(), b"/Size", b"/Siza"),
-        "trailer-size-missing",
+        &[Expected::Defect(DefectKind::TrailerSizeMissing)],
     );
 }
 
@@ -467,16 +526,32 @@ fn a_size_that_does_not_cover_every_object_is_refused() {
     let at = find(&bytes, b"/Size ").expect("a /Size") + 6;
     let smaller = format!("{:0width$}", 4, width = digits_at(&bytes, at).len());
     let damaged = patch_at(&bytes, at, smaller.as_bytes());
-    refused(damaged.clone(), "size-too-small");
-    refused(damaged, "entry-past-size");
+    written_support::expecting(
+        "a size that does not cover every object is refused",
+        damaged,
+        &[
+            Expected::Defect(DefectKind::SizeTooSmall {
+                declared: 4,
+                highest: 10,
+            }),
+            Expected::Defect(DefectKind::EntryPastSize { declared: 4 }),
+            Expected::Defect(DefectKind::EntryPastSize { declared: 4 }),
+            Expected::Defect(DefectKind::EntryPastSize { declared: 4 }),
+            Expected::Defect(DefectKind::EntryPastSize { declared: 4 }),
+            Expected::Defect(DefectKind::EntryPastSize { declared: 4 }),
+            Expected::Defect(DefectKind::EntryPastSize { declared: 4 }),
+            Expected::Defect(DefectKind::EntryPastSize { declared: 4 }),
+        ],
+    );
 }
 
 #[test]
 fn a_trailer_whose_root_is_not_a_catalog_is_refused() {
     // The catalog's own `/Type`, changed to something no reader recognises.
-    refused(
+    written_support::expecting(
+        "a trailer whose root is not a catalog is refused",
         patch(&rewritten(), b"/Type /Catalog", b"/Type /Catalop"),
-        "root-not-a-catalog",
+        &[Expected::Defect(DefectKind::RootNotACatalog)],
     );
 }
 
@@ -492,10 +567,29 @@ fn a_root_that_is_not_a_catalog_is_refused_with_no_section_to_name_it() {
     let damaged = patch(&unsectioned, b"/Type /Catalog", b"/Type /Catalop");
     let doc = CosDocument::open(damaged.clone()).expect("it opens");
     assert_eq!(doc.ladder_level(), LadderLevel::Rescan);
-    refused(damaged, "root-not-a-catalog");
-    assert!(
-        !labels(&verdict(unsectioned)).contains(&"root-not-a-catalog"),
-        "a catalog with no section to name it is still a catalog"
+    written_support::expecting(
+        "a root that is not a catalog is refused with no section to name it",
+        damaged,
+        &[
+            Expected::Defect(DefectKind::OpenedLenient(LadderLevel::Rescan)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::StartxrefMissing)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::DocumentRescanned)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::TrailerSynthesized)),
+            Expected::Defect(DefectKind::StartxrefMissing),
+            Expected::Defect(DefectKind::RootNotACatalog),
+        ],
+    );
+    // A catalog with no section to name it is still a catalog.
+    written_support::expecting(
+        "a root that is not a catalog, the catalog undamaged with no section",
+        unsectioned,
+        &[
+            Expected::Defect(DefectKind::OpenedLenient(LadderLevel::Rescan)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::StartxrefMissing)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::DocumentRescanned)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::TrailerSynthesized)),
+            Expected::Defect(DefectKind::StartxrefMissing),
+        ],
     );
 }
 
@@ -521,16 +615,17 @@ fn an_encrypted_linearized_file_validates_clean() {
         ..WriteOptions::default()
     });
 
-    let doc = CosDocument::open(sealed).expect("it opens");
+    let doc = CosDocument::open(sealed.clone()).expect("it opens");
     assert!(
         doc.authenticate("open-me").is_ok(),
         "it really is encrypted"
     );
-    let defects = tinker_pdf_cos::validate(&doc);
-    assert!(
-        defects.is_empty(),
-        "found {:?}",
-        defects.iter().map(Defect::to_string).collect::<Vec<_>>()
+    written_support::authored(
+        "an encrypted linearized file",
+        Locked {
+            bytes: sealed,
+            key: Key::Password("open-me"),
+        },
     );
 }
 
@@ -547,21 +642,24 @@ fn an_encrypted_file_with_no_id_is_refused() {
         doc.authenticate("open-me").is_ok(),
         "it really is encrypted"
     );
-    assert!(
-        tinker_pdf_cos::validate(&doc).is_empty(),
-        "an encrypted file validates clean"
+    written_support::authored(
+        "an encrypted file, as written",
+        Locked {
+            bytes: sealed.clone(),
+            key: Key::Password("open-me"),
+        },
     );
 
     // And with the identifier taken back out of the trailer, by a name change
     // that leaves every offset where it was.
     let damaged = patch(&sealed, b"/ID [", b"/IE [");
-    let doc = CosDocument::open(damaged).expect("it opens");
-    assert!(doc.authenticate("open-me").is_ok());
-    let defects = tinker_pdf_cos::validate(&doc);
-    assert!(
-        labels(&defects).contains(&"encrypt-without-id"),
-        "found {:?}",
-        defects.iter().map(Defect::to_string).collect::<Vec<_>>()
+    written_support::expecting(
+        "an encrypted file with no id",
+        Locked {
+            bytes: damaged,
+            key: Key::Password("open-me"),
+        },
+        &[Expected::Defect(DefectKind::EncryptWithoutId)],
     );
 }
 
@@ -584,7 +682,14 @@ fn an_id_that_is_not_two_strings_is_refused() {
             *byte = b'0';
         }
     }
-    refused(damaged, "id-malformed");
+    written_support::expecting(
+        "an id that is not two strings is refused",
+        damaged,
+        &[
+            Expected::Defect(DefectKind::Repaired(WarningKind::MalformedNumberPrefix)),
+            Expected::Defect(DefectKind::IdMalformed),
+        ],
+    );
 }
 
 /// The identifier is a property of the document, so the half 14.4 calls
@@ -647,9 +752,13 @@ fn an_encrypted_identifier_is_not_the_plaintexts() {
 
 #[test]
 fn a_stream_with_no_length_at_all_is_refused() {
-    refused(
+    written_support::expecting(
+        "a stream with no length at all is refused",
         patch(&rewritten(), b"/Length", b"/Lengtj"),
-        "stream-length-unresolved",
+        &[
+            Expected::Defect(DefectKind::ObjectRepaired(WarningKind::StreamLengthMissing)),
+            Expected::Defect(DefectKind::StreamLengthUnresolved),
+        ],
     );
 }
 
@@ -663,9 +772,21 @@ fn a_length_that_stops_short_of_endstream_is_refused() {
         "the fixture's first stream is long enough"
     );
     let shorter = format!("{:0width$}", 1, width = digits.len());
-    refused(
+    written_support::expecting(
+        "a length that stops short of endstream is refused",
         patch_at(&bytes, at, shorter.as_bytes()),
-        "stream-length-not-exact",
+        &[
+            Expected::Defect(DefectKind::StreamLengthNotExact {
+                declared: 1,
+                actual: Some(38),
+            }),
+            Expected::Defect(DefectKind::RepairedWhileReading(
+                WarningKind::StreamLengthRecovered {
+                    declared: Some(1),
+                    actual: 37,
+                },
+            )),
+        ],
     );
 }
 
@@ -739,21 +860,47 @@ fn a_stream_no_section_reaches_is_decoded_too() {
     let repaired = DefectKind::RepairedWhileReading(WarningKind::Filter(
         tinker_pdf_filters::Warning::NonHexByte,
     ));
-    fn holds(defects: &[Defect], kind: DefectKind, object: u32) -> bool {
-        defects
+    fn holds(items: &[written_support::held::Item], kind: DefectKind, object: u32) -> bool {
+        let exact = format!("{kind:?}");
+        items
             .iter()
-            .any(|defect| defect.kind == kind && defect.object == Some(ObjRef::new(object, 0)))
+            .any(|item| item.exact == exact && item.object == Some(object))
     }
+    let params = DefectKind::RepairedWhileReading(WarningKind::FilterParamsBad);
 
-    let listed = verdict(damaged_streams(true));
+    let listed = damaged_streams(true);
+    written_support::expecting(
+        "a stream no section reaches, its section listed",
+        &listed,
+        &[
+            Expected::Defect(DefectKind::StreamDoesNotDecode),
+            Expected::Defect(repaired),
+            Expected::Defect(params),
+        ],
+    );
+    let listed = written_support::items("a stream no section reaches, its section listed", listed);
     assert!(holds(&listed, repaired, 4), "{listed:?}");
     assert!(
         holds(&listed, DefectKind::StreamDoesNotDecode, 5),
         "{listed:?}"
     );
 
-    let scanned = verdict(damaged_streams(false));
-    assert!(labels(&scanned).contains(&"opened-lenient"), "{scanned:?}");
+    let scanned = damaged_streams(false);
+    written_support::expecting(
+        "a stream no section reaches, found by the scan",
+        &scanned,
+        &[
+            Expected::Defect(DefectKind::OpenedLenient(LadderLevel::Rescan)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::StartxrefMissing)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::DocumentRescanned)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::TrailerSynthesized)),
+            Expected::Defect(DefectKind::StartxrefMissing),
+            Expected::Defect(DefectKind::StreamDoesNotDecode),
+            Expected::Defect(repaired),
+            Expected::Defect(params),
+        ],
+    );
+    let scanned = written_support::items("a stream no section reaches, found by the scan", scanned);
     assert!(holds(&scanned, repaired, 4), "{scanned:?}");
     assert!(
         holds(&scanned, DefectKind::StreamDoesNotDecode, 5),
@@ -765,7 +912,23 @@ fn a_stream_no_section_reaches_is_decoded_too() {
     // it.
     let tabled = damaged_streams(true);
     let three = find(&tabled, b"3 0 obj").expect("object 3") as u64;
-    let moved = verdict(entry_offset(&tabled, 4, three));
+    let moved = entry_offset(&tabled, 4, three);
+    written_support::expecting(
+        "a stream no section reaches, its entry moved",
+        &moved,
+        &[
+            Expected::Defect(DefectKind::OpenedLenient(LadderLevel::Patch)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::ObjectHeaderMismatch)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::ObjectRepaired)),
+            Expected::Defect(DefectKind::ObjectHeaderMismatch {
+                found: ObjRef::new(3, 0),
+            }),
+            Expected::Defect(DefectKind::StreamDoesNotDecode),
+            Expected::Defect(params),
+            Expected::Defect(repaired),
+        ],
+    );
+    let moved = written_support::items("a stream no section reaches, its entry moved", moved);
     assert!(
         holds(
             &moved,
@@ -779,7 +942,7 @@ fn a_stream_no_section_reaches_is_decoded_too() {
     assert!(holds(&moved, repaired, 4), "{moved:?}");
 
     // A document whose sections reach every object reads as before.
-    clean(rewritten());
+    written_support::authored("a stream no section reaches is decoded too", rewritten());
 }
 
 // ---- object streams ---------------------------------------------------------
@@ -796,9 +959,17 @@ fn a_container_that_carries_the_wrong_object_number_is_refused() {
     // hold. Same width, so nothing moves.
     let digits = digits_at(&bytes, data);
     let other = format!("{:0width$}", 9, width = digits.len());
-    refused(
+    written_support::expecting(
+        "a container that carries the wrong object number is refused",
         patch_at(&bytes, data, other.as_bytes()),
-        "objstm-number-mismatch",
+        &[
+            Expected::Defect(DefectKind::Repaired(WarningKind::ObjStmIndexMismatch)),
+            Expected::Defect(DefectKind::RootNotACatalog),
+            Expected::Defect(DefectKind::ObjStmNumberMismatch {
+                container: 11,
+                found: 9,
+            }),
+        ],
     );
 }
 
@@ -810,9 +981,37 @@ fn a_container_that_understates_its_count_is_refused() {
     let at = find(&bytes, b"/Type /ObjStm").expect("a container");
     let n_at = find(&bytes[at..], b"/N ").expect("its /N") + at + 3;
     let fewer = format!("{:0width$}", 1, width = digits_at(&bytes, n_at).len());
-    refused(
+    written_support::expecting(
+        "a container that understates its count is refused",
         patch_at(&bytes, n_at, fewer.as_bytes()),
-        "objstm-index-out-of-range",
+        &[
+            Expected::Defect(DefectKind::Repaired(WarningKind::ObjStmIndexMismatch)),
+            Expected::Defect(DefectKind::ObjStmIndexOutOfRange {
+                container: 11,
+                index: 1,
+            }),
+            Expected::Defect(DefectKind::ObjStmIndexOutOfRange {
+                container: 11,
+                index: 2,
+            }),
+            Expected::Defect(DefectKind::ObjStmIndexOutOfRange {
+                container: 11,
+                index: 3,
+            }),
+            Expected::Defect(DefectKind::ObjStmIndexOutOfRange {
+                container: 11,
+                index: 4,
+            }),
+            Expected::Defect(DefectKind::ObjStmIndexOutOfRange {
+                container: 11,
+                index: 5,
+            }),
+            Expected::Defect(DefectKind::ObjStmIndexOutOfRange {
+                container: 11,
+                index: 6,
+            }),
+            Expected::Defect(DefectKind::PageNodeUntyped),
+        ],
     );
 }
 
@@ -827,24 +1026,56 @@ fn an_entry_type_that_does_not_exist_is_refused() {
     let data = find(&bytes[at..], b"stream\n").expect("its data") + at + 7;
     // The first row's type field. `/W [1 4 2]`, so one byte, and the first row
     // is object zero's free entry.
-    refused(patch_at(&bytes, data, &[9]), "xref-stream-type-unknown");
+    written_support::expecting(
+        "an entry type that does not exist is refused",
+        patch_at(&bytes, data, &[9]),
+        &[
+            Expected::Defect(DefectKind::Repaired(WarningKind::XrefStreamUnknownType)),
+            Expected::Defect(DefectKind::XrefStreamTypeUnknown { kind: 9 }),
+            Expected::Defect(DefectKind::FreeHeadMissing),
+        ],
+    );
 }
 
 #[test]
 fn a_cross_reference_stream_whose_widths_are_wrong_is_refused() {
     let bytes = packed();
-    refused(
+    written_support::expecting(
+        "a cross reference stream whose widths are wrong is refused",
         patch(&bytes, b"/W [1 4 2]", b"/W [1 4 3]"),
-        "xref-stream-rows-wrong",
+        &[
+            Expected::Defect(DefectKind::OpenedLenient(LadderLevel::Rescan)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::XrefStreamUnknownType)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::XrefStreamTruncated)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::DocumentRescanned)),
+            Expected::Defect(DefectKind::XrefStreamRowsWrong {
+                declared: 13,
+                actual: 11,
+            }),
+            Expected::Defect(DefectKind::XrefStreamTypeUnknown { kind: 11 }),
+            Expected::Defect(DefectKind::XrefStreamTypeUnknown { kind: 5 }),
+            Expected::Defect(DefectKind::ObjectHeaderMismatch {
+                found: ObjRef { num: 8, gen: 0 },
+            }),
+            Expected::Defect(DefectKind::ObjectHeaderAbsent),
+        ],
     );
 }
 
 #[test]
 fn a_cross_reference_stream_with_no_widths_is_refused() {
     let bytes = packed();
-    refused(
+    written_support::expecting(
+        "a cross reference stream with no widths is refused",
         patch(&bytes, b"/W [1 4 2]", b"/Q [1 4 2]"),
-        "xref-stream-widths-bad",
+        &[
+            Expected::Defect(DefectKind::OpenedLenient(LadderLevel::Rescan)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::StartxrefUnusable)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::DocumentRescanned)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::TrailerSynthesized)),
+            Expected::Defect(DefectKind::XrefStreamWidthsBad),
+            Expected::Defect(DefectKind::FreeHeadMissing),
+        ],
     );
 }
 
@@ -894,7 +1125,10 @@ const TRAILER: &str = "trailer\n<< /Size 4 /Root 1 0 R >>\n";
 /// The hand-built file is itself clean, or nothing below means anything.
 #[test]
 fn the_hand_built_fixture_validates_clean() {
-    clean(hand_built(correct_table, TRAILER));
+    written_support::authored(
+        "the hand built fixture validates clean",
+        hand_built(correct_table, TRAILER),
+    );
 }
 
 /// 7.5.4: entries are exactly twenty bytes. The reader resynchronises on the
@@ -916,7 +1150,17 @@ fn an_entry_of_the_wrong_length_is_refused() {
         },
         TRAILER,
     );
-    refused(bytes, "entry-not-twenty-bytes");
+    written_support::expecting(
+        "an entry of the wrong length is refused",
+        bytes,
+        &[
+            Expected::Defect(DefectKind::EntryNotTwentyBytes),
+            Expected::Defect(DefectKind::EntryNotTwentyBytes),
+            Expected::Defect(DefectKind::TableTrailerMissing),
+            Expected::Defect(DefectKind::TrailerRootMissing),
+            Expected::Defect(DefectKind::TrailerSizeMissing),
+        ],
+    );
 }
 
 #[test]
@@ -931,13 +1175,38 @@ fn a_subsection_header_that_is_not_two_numbers_is_refused() {
         },
         TRAILER,
     );
-    refused(bytes, "subsection-malformed");
+    written_support::expecting(
+        "a subsection header that is not two numbers is refused",
+        bytes,
+        &[
+            Expected::Defect(DefectKind::OpenedLenient(LadderLevel::Rescan)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::XrefSubsectionMalformed)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::DocumentRescanned)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::TrailerSynthesized)),
+            Expected::Defect(DefectKind::SubsectionMalformed),
+            Expected::Defect(DefectKind::TrailerRootMissing),
+            Expected::Defect(DefectKind::TrailerSizeMissing),
+            Expected::Defect(DefectKind::FreeHeadMissing),
+        ],
+    );
 }
 
 #[test]
 fn a_table_that_is_not_followed_by_a_trailer_is_refused() {
     let bytes = hand_built(correct_table, "<< /Size 4 /Root 1 0 R >>\n");
-    refused(bytes, "table-trailer-missing");
+    written_support::expecting(
+        "a table that is not followed by a trailer is refused",
+        bytes,
+        &[
+            Expected::Defect(DefectKind::OpenedLenient(LadderLevel::Rescan)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::XrefSubsectionMalformed)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::DocumentRescanned)),
+            Expected::Defect(DefectKind::Repaired(WarningKind::RootSynthesized)),
+            Expected::Defect(DefectKind::TableTrailerMissing),
+            Expected::Defect(DefectKind::TrailerRootMissing),
+            Expected::Defect(DefectKind::TrailerSizeMissing),
+        ],
+    );
 }
 
 /// 7.5.4: object zero heads the free list at generation 65535. A table that
@@ -955,7 +1224,11 @@ fn a_table_with_no_free_head_is_refused() {
         },
         TRAILER,
     );
-    refused(bytes, "free-head-missing");
+    written_support::expecting(
+        "a table with no free head is refused",
+        bytes,
+        &[Expected::Defect(DefectKind::FreeHeadMissing)],
+    );
 }
 
 #[test]
@@ -970,7 +1243,13 @@ fn a_free_head_at_the_wrong_generation_is_refused() {
         },
         TRAILER,
     );
-    refused(bytes, "free-head-generation");
+    written_support::expecting(
+        "a free head at the wrong generation is refused",
+        bytes,
+        &[Expected::Defect(DefectKind::FreeHeadGeneration {
+            gen: 65530,
+        })],
+    );
 }
 
 /// 7.5.4: the free list is a chain through free entries. One that points at a
@@ -987,7 +1266,11 @@ fn a_free_list_that_points_at_a_live_object_is_refused() {
         },
         TRAILER,
     );
-    refused(bytes, "free-next-not-free");
+    written_support::expecting(
+        "a free list that points at a live object is refused",
+        bytes,
+        &[Expected::Defect(DefectKind::FreeNextNotFree { next: 2 })],
+    );
 }
 
 #[test]
@@ -996,7 +1279,14 @@ fn a_prev_that_names_no_section_is_refused() {
         correct_table,
         "trailer\n<< /Size 4 /Root 1 0 R /Prev 7 >>\n",
     );
-    refused(bytes, "section-unreadable");
+    written_support::expecting(
+        "a prev that names no section is refused",
+        bytes,
+        &[
+            Expected::Defect(DefectKind::Repaired(WarningKind::XrefUnreadable)),
+            Expected::Defect(DefectKind::SectionUnreadable),
+        ],
+    );
 }
 
 // ---- what the document says (7.7.3, 12.3.3, 12.5) ---------------------------
@@ -1004,7 +1294,10 @@ fn a_prev_that_names_no_section_is_refused() {
 /// The navigation fixture is itself clean, or nothing below means anything.
 #[test]
 fn a_document_with_links_and_an_outline_validates_clean() {
-    clean(navigation());
+    written_support::authored(
+        "a document with links and an outline validates clean",
+        navigation(),
+    );
 }
 
 /// 7.7.3.2: the reader walks the page tree downwards and never asks a page
@@ -1013,9 +1306,12 @@ fn a_document_with_links_and_an_outline_validates_clean() {
 #[test]
 fn a_page_that_does_not_name_its_parent_is_refused() {
     let bytes = navigation();
-    refused(
+    written_support::expecting(
+        "a page that does not name its parent is refused",
         patch_after(&bytes, b"/Type /Page", b"/Parent", b"/Parenu"),
-        "page-parent-wrong",
+        &[Expected::Defect(DefectKind::PageParentWrong {
+            found: None,
+        })],
     );
 }
 
@@ -1025,30 +1321,40 @@ fn a_count_that_is_not_the_leaves_below_it_is_refused() {
     let at = find(&bytes, b"/Type /Pages").expect("a page tree node");
     let count = at + find(&bytes[at..], b"/Count ").expect("its /Count") + 7;
     let wider = format!("{:0width$}", 9, width = digits_at(&bytes, count).len());
-    refused(
+    written_support::expecting(
+        "a count that is not the leaves below it is refused",
         patch_at(&bytes, count, wider.as_bytes()),
-        "page-count-wrong",
+        &[Expected::Defect(DefectKind::PageCountWrong {
+            declared: 9,
+            actual: 4,
+        })],
     );
 }
 
 #[test]
 fn a_page_tree_node_with_no_kids_is_refused() {
-    refused(patch(&navigation(), b"/Kids", b"/Kidz"), "kids-malformed");
+    written_support::expecting(
+        "a page tree node with no kids is refused",
+        patch(&navigation(), b"/Kids", b"/Kidz"),
+        &[Expected::Defect(DefectKind::KidsMalformed)],
+    );
 }
 
 #[test]
 fn a_page_with_no_media_box_anywhere_is_refused() {
-    refused(
+    written_support::expecting(
+        "a page with no media box anywhere is refused",
         patch(&navigation(), b"/MediaBox", b"/MediaBoy"),
-        "media-box-absent",
+        &[Expected::Defect(DefectKind::MediaBoxAbsent)],
     );
 }
 
 #[test]
 fn a_media_box_that_encloses_nothing_is_refused() {
-    refused(
+    written_support::expecting(
+        "a media box that encloses nothing is refused",
         patch(&navigation(), b"[0 0 200 300]", b"[0 0 000 300]"),
-        "media-box-degenerate",
+        &[Expected::Defect(DefectKind::MediaBoxDegenerate)],
     );
 }
 
@@ -1058,27 +1364,30 @@ fn a_media_box_that_encloses_nothing_is_refused() {
 #[test]
 fn a_link_rectangle_written_backwards_is_refused() {
     let bytes = navigation();
-    refused(
+    written_support::expecting(
+        "a link rectangle written backwards is refused",
         patch_after(&bytes, b"/Link", b"[10 20 90 40]", b"[90 20 10 40]"),
-        "annot-rect-unordered",
+        &[Expected::Defect(DefectKind::AnnotRectUnordered)],
     );
 }
 
 #[test]
 fn an_annotation_with_no_subtype_is_refused() {
     let bytes = navigation();
-    refused(
+    written_support::expecting(
+        "an annotation with no subtype is refused",
         patch_after(&bytes, b"/Annots", b"/Subtype", b"/Subtypf"),
-        "annot-subtype-missing",
+        &[Expected::Defect(DefectKind::AnnotSubtypeMissing)],
     );
 }
 
 #[test]
 fn a_link_that_names_nothing_to_go_to_is_refused() {
     let bytes = navigation();
-    refused(
+    written_support::expecting(
+        "a link that names nothing to go to is refused",
         patch_after(&bytes, b"/Link", b"/Dest", b"/Desu"),
-        "link-without-target",
+        &[Expected::Defect(DefectKind::LinkWithoutTarget)],
     );
 }
 
@@ -1101,7 +1410,11 @@ fn an_outline_that_does_not_link_backwards_is_refused() {
     );
     assert!(doc.warnings().is_empty(), "and says nothing");
 
-    refused(damaged, "outline-prev-wrong");
+    written_support::expecting(
+        "an outline that does not link backwards is refused",
+        damaged,
+        &[Expected::Defect(DefectKind::OutlinePrevWrong)],
+    );
 }
 
 /// 12.3.3 Table 152: an open item states how many items it exposes and a
@@ -1112,17 +1425,22 @@ fn an_outline_count_of_the_wrong_size_is_refused() {
     let at = find(&bytes, b"/Type /Outlines").expect("an outline root");
     let count = at + find(&bytes[at..], b"/Count ").expect("its /Count") + 7;
     let wrong = format!("{:0width$}", 9, width = digits_at(&bytes, count).len());
-    refused(
+    written_support::expecting(
+        "an outline count of the wrong size is refused",
         patch_at(&bytes, count, wrong.as_bytes()),
-        "outline-count-wrong",
+        &[Expected::Defect(DefectKind::OutlineCountWrong {
+            declared: 9,
+            actual: 3,
+        })],
     );
 }
 
 #[test]
 fn an_outline_item_with_no_title_is_refused() {
-    refused(
+    written_support::expecting(
+        "an outline item with no title is refused",
         patch(&navigation(), b"/Title", b"/Titlf"),
-        "outline-title-missing",
+        &[Expected::Defect(DefectKind::OutlineTitleMissing)],
     );
 }
 
@@ -1131,9 +1449,16 @@ fn an_outline_item_with_no_title_is_refused() {
 #[test]
 fn an_outline_whose_ends_are_not_its_chain_is_refused() {
     let bytes = navigation();
-    refused(
+    written_support::expecting(
+        "an outline whose ends are not its chain is refused",
         patch_after(&bytes, b"/Title", b"/Next", b"/Nexu"),
-        "outline-ends-wrong",
+        &[
+            Expected::Defect(DefectKind::OutlineCountWrong {
+                declared: 3,
+                actual: 2,
+            }),
+            Expected::Defect(DefectKind::OutlineEndsWrong),
+        ],
     );
 }
 
@@ -1143,9 +1468,17 @@ fn an_outline_next_that_names_nothing_is_refused() {
     let bytes = navigation();
     let at = find(&bytes, b"/Next ").expect("a forward link") + 6;
     let absent = format!("{:0width$}", 0, width = digits_at(&bytes, at).len());
-    refused(
+    written_support::expecting(
+        "an outline next that names nothing is refused",
         patch_at(&bytes, at, absent.as_bytes()),
-        "outline-next-wrong",
+        &[
+            Expected::Defect(DefectKind::OutlineNextWrong),
+            Expected::Defect(DefectKind::OutlineCountWrong {
+                declared: 3,
+                actual: 2,
+            }),
+            Expected::Defect(DefectKind::OutlineEndsWrong),
+        ],
     );
 }
 
@@ -1161,38 +1494,50 @@ fn an_outline_next_that_names_nothing_is_refused() {
 /// anybody else.
 #[test]
 fn the_writers_whole_surface_validates_clean() {
-    clean(whole_surface_document());
+    written_support::authored(
+        "the writers whole surface validates clean",
+        whole_surface_document(),
+    );
 }
 
 #[test]
 fn an_alpha_outside_its_range_is_refused() {
-    refused(
+    written_support::expecting(
+        "an alpha outside its range is refused",
         patch(&whole_surface_document(), b"/ca 0.5", b"/ca 1.5"),
-        "ext-gstate-malformed",
+        &[Expected::Defect(DefectKind::ExtGStateMalformed {
+            entry: "/ca",
+        })],
     );
 }
 
 #[test]
 fn a_blend_mode_that_is_not_one_of_the_sixteen_is_refused() {
-    refused(
+    written_support::expecting(
+        "a blend mode that is not one of the sixteen is refused",
         patch(
             &whole_surface_document(),
             b"/BM /Multiply",
             b"/BM /Multiplx",
         ),
-        "ext-gstate-malformed",
+        &[Expected::Defect(DefectKind::ExtGStateMalformed {
+            entry: "/BM",
+        })],
     );
 }
 
 #[test]
 fn a_soft_mask_of_no_known_kind_is_refused() {
-    refused(
+    written_support::expecting(
+        "a soft mask of no known kind is refused",
         patch(
             &whole_surface_document(),
             b"/S /Luminosity",
             b"/S /Luminositx",
         ),
-        "ext-gstate-malformed",
+        &[Expected::Defect(DefectKind::ExtGStateMalformed {
+            entry: "/SMask /S",
+        })],
     );
 }
 
@@ -1200,13 +1545,17 @@ fn a_soft_mask_of_no_known_kind_is_refused() {
 /// reader composites as ordinary content.
 #[test]
 fn a_group_that_is_not_a_transparency_group_is_refused() {
-    refused(
+    written_support::expecting(
+        "a group that is not a transparency group is refused",
         patch(
             &whole_surface_document(),
             b"/S /Transparency",
             b"/S /Transparencx",
         ),
-        "group-malformed",
+        &[
+            Expected::Defect(DefectKind::GroupMalformed { entry: "/S" }),
+            Expected::Defect(DefectKind::GroupMalformed { entry: "/S" }),
+        ],
     );
 }
 
@@ -1214,13 +1563,16 @@ fn a_group_that_is_not_a_transparency_group_is_refused() {
 /// the arity is the whole difference between them.
 #[test]
 fn a_shading_with_the_wrong_number_of_coordinates_is_refused() {
-    refused(
+    written_support::expecting(
+        "a shading with the wrong number of coordinates is refused",
         patch(
             &whole_surface_document(),
             b"/Coords [0 0 300 0]",
             b"/Coords [0 0 300  ]",
         ),
-        "shading-malformed",
+        &[Expected::Defect(DefectKind::ShadingMalformed {
+            entry: "/Coords",
+        })],
     );
 }
 
@@ -1228,22 +1580,28 @@ fn a_shading_with_the_wrong_number_of_coordinates_is_refused() {
 /// `/Bounds` and draws a gradient either way.
 #[test]
 fn a_stitching_function_with_the_wrong_bounds_is_refused() {
-    refused(
+    written_support::expecting(
+        "a stitching function with the wrong bounds is refused",
         patch(
             &whole_surface_document(),
             b"/Bounds [0.35]",
             b"/Bounds [    ]",
         ),
-        "function-malformed",
+        &[Expected::Defect(DefectKind::FunctionMalformed {
+            entry: "/Bounds",
+        })],
     );
 }
 
 /// 7.10.3: `/C0` and `/C1` are one colour each, in the same space.
 #[test]
 fn an_exponential_function_whose_ends_disagree_is_refused() {
-    refused(
+    written_support::expecting(
+        "an exponential function whose ends disagree is refused",
         patch(&whole_surface_document(), b"/C0 [1 0 0]", b"/C0 [1 0  ]"),
-        "function-malformed",
+        &[Expected::Defect(DefectKind::FunctionMalformed {
+            entry: "/C0 and /C1",
+        })],
     );
 }
 
@@ -1251,31 +1609,44 @@ fn an_exponential_function_whose_ends_disagree_is_refused() {
 /// cell's own size, so it draws a pattern either way.
 #[test]
 fn a_tiling_pattern_that_never_repeats_is_refused() {
-    refused(
+    written_support::expecting(
+        "a tiling pattern that never repeats is refused",
         patch(&whole_surface_document(), b"/XStep 12", b"/XStep 00"),
-        "pattern-malformed",
+        &[Expected::Defect(DefectKind::PatternMalformed {
+            entry: "/XStep",
+        })],
     );
 }
 
 /// 9.7.1: a Type0 font has exactly one descendant, and the metrics live in it.
 #[test]
 fn a_composite_font_with_no_descendant_is_refused() {
-    refused(
+    written_support::expecting(
+        "a composite font with no descendant is refused",
         patch(
             &whole_surface_document(),
             b"/DescendantFonts",
             b"/DescendantFonty",
         ),
-        "font-malformed",
+        &[Expected::Defect(DefectKind::FontMalformed {
+            entry: "/DescendantFonts",
+        })],
     );
 }
 
 /// 9.7.4.3: `/W` is `c [w1 w2 ...]` or `first last w`, and nothing else.
 #[test]
 fn a_width_array_of_the_wrong_shape_is_refused() {
-    refused(
+    written_support::expecting(
+        "a width array of the wrong shape is refused",
         patch(&whole_surface_document(), b"/W [1 [700", b"/W [1 (700"),
-        "font-malformed",
+        &[
+            Expected::Defect(DefectKind::ObjectRepaired(WarningKind::UnterminatedString)),
+            Expected::Defect(DefectKind::ObjectRepaired(WarningKind::UnterminatedArray)),
+            Expected::Defect(DefectKind::ObjectRepaired(WarningKind::UnterminatedDict)),
+            Expected::Defect(DefectKind::ObjectRepaired(WarningKind::MissingEndobj)),
+            Expected::Defect(DefectKind::FontMalformed { entry: "/W" }),
+        ],
     );
 }
 
@@ -1283,9 +1654,12 @@ fn a_width_array_of_the_wrong_shape_is_refused() {
 /// hands back the codes instead of the characters without saying so.
 #[test]
 fn a_to_unicode_that_is_not_a_cmap_is_refused() {
-    refused(
+    written_support::expecting(
+        "a to unicode that is not a cmap is refused",
         patch(&whole_surface_document(), b"begincmap", b"beginXmap"),
-        "font-malformed",
+        &[Expected::Defect(DefectKind::FontMalformed {
+            entry: "/ToUnicode",
+        })],
     );
 }
 
@@ -1331,31 +1705,41 @@ fn font_page(font: &str) -> Vec<u8> {
 /// streams and whose dictionary has no `/BaseFont` to state (Table 110).
 #[test]
 fn a_type_3_font_names_no_face_and_any_other_simple_font_must() {
-    clean(font_page(
-        "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1000 1000] \
+    written_support::authored(
+        "a type 3 font names no face and any other simple font must, clean 1",
+        font_page(
+            "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1000 1000] \
          /FontMatrix [0.001 0 0 0.001 0 0] /CharProcs << /sq 5 0 R >> \
          /Encoding << /Type /Encoding /Differences [65 /sq] >> \
          /FirstChar 65 /LastChar 65 /Widths [1000] /Resources << >> >>",
-    ));
-    refused(
-        font_page("<< /Type /Font /Subtype /Type1 >>"),
-        "font-malformed",
+        ),
     );
-    clean(font_page(
-        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    ));
+    written_support::expecting(
+        "a type 3 font names no face and any other simple font must: the damage",
+        font_page("<< /Type /Font /Subtype /Type1 >>"),
+        &[Expected::Defect(DefectKind::FontMalformed {
+            entry: "/BaseFont",
+        })],
+    );
+    written_support::authored(
+        "a type 3 font names no face and any other simple font must, clean 3",
+        font_page("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"),
+    );
 }
 
 /// 8.10.1: a form states the box its content is clipped to.
 #[test]
 fn a_form_with_no_bounding_box_is_refused() {
-    refused(
+    written_support::expecting(
+        "a form with no bounding box is refused",
         patch(
             &whole_surface_document(),
             b"/BBox [0 0 150 200]",
             b"/BBox [0 0 150    ]",
         ),
-        "xobject-malformed",
+        &[Expected::Defect(DefectKind::XObjectMalformed {
+            entry: "/BBox",
+        })],
     );
 }
 
@@ -1367,7 +1751,11 @@ fn a_resource_name_that_resolves_to_nothing_is_refused() {
     let at = find(&bytes, b"/Font <</C0 ").expect("the font resource") + 12;
     let digits = digits_at(&bytes, at);
     let zero = format!("{:0width$}", 0, width = digits.len());
-    refused(patch_at(&bytes, at, zero.as_bytes()), "resource-unresolved");
+    written_support::expecting(
+        "a resource name that resolves to nothing is refused",
+        patch_at(&bytes, at, zero.as_bytes()),
+        &[Expected::Defect(DefectKind::ResourceUnresolved)],
+    );
 }
 
 // ---- Annex F, whose tables nothing had ever read ----------------------------
@@ -1444,15 +1832,24 @@ fn hint_field(bytes: &[u8], at: usize, value: u32) -> Vec<u8> {
 
 #[test]
 fn both_linearized_layouts_validate_clean() {
-    clean(linearized());
-    clean(shared_resource());
+    written_support::authored(
+        "both linearized layouts validate clean, clean 1",
+        linearized(),
+    );
+    written_support::authored(
+        "both linearized layouts validate clean, clean 2",
+        shared_resource(),
+    );
 }
 
 #[test]
 fn a_declared_file_length_that_is_not_the_files_is_refused() {
-    refused(
+    written_support::expecting(
+        "a declared file length that is not the files is refused",
         parameter(&linearized(), b"/L ", 99),
-        "linearized-parameter-wrong",
+        &[Expected::Defect(DefectKind::LinearizedParameterWrong {
+            entry: "/L",
+        })],
     );
 }
 
@@ -1472,18 +1869,24 @@ fn a_first_page_object_that_is_not_the_first_pages_is_refused() {
         .fold(0u64, |acc, b| acc * 10 + u64::from(b - b'0'));
     for wrong in [0, real + 1] {
         assert_ne!(wrong, real, "the injected value is not the right one");
-        refused(
+        written_support::expecting(
+            "a first page object that is not the first pages is refused",
             parameter(&bytes, b"/O ", wrong),
-            "linearized-parameter-wrong",
+            &[Expected::Defect(DefectKind::LinearizedParameterWrong {
+                entry: "/O",
+            })],
         );
     }
 }
 
 #[test]
 fn a_page_count_the_tree_does_not_agree_with_is_refused() {
-    refused(
+    written_support::expecting(
+        "a page count the tree does not agree with is refused",
         parameter(&linearized(), b"/N ", 5),
-        "linearized-parameter-wrong",
+        &[Expected::Defect(DefectKind::LinearizedParameterWrong {
+            entry: "/N",
+        })],
     );
 }
 
@@ -1493,9 +1896,12 @@ fn a_page_count_the_tree_does_not_agree_with_is_refused() {
 /// entry.
 #[test]
 fn a_main_table_offset_that_names_the_wrong_byte_is_refused() {
-    refused(
+    written_support::expecting(
+        "a main table offset that names the wrong byte is refused",
         parameter(&linearized(), b"/T ", 7),
-        "linearized-parameter-wrong",
+        &[Expected::Defect(DefectKind::LinearizedParameterWrong {
+            entry: "/T",
+        })],
     );
 }
 
@@ -1503,17 +1909,23 @@ fn a_main_table_offset_that_names_the_wrong_byte_is_refused() {
 /// before the first page's own objects end is one that cuts them off.
 #[test]
 fn a_first_page_end_before_the_first_page_is_refused() {
-    refused(
+    written_support::expecting(
+        "a first page end before the first page is refused",
         parameter(&linearized(), b"/E ", 1),
-        "linearized-parameter-wrong",
+        &[Expected::Defect(DefectKind::LinearizedParameterWrong {
+            entry: "/E",
+        })],
     );
 }
 
 #[test]
 fn a_hint_stream_that_is_not_where_h_says_is_refused() {
-    refused(
+    written_support::expecting(
+        "a hint stream that is not where h says is refused",
         parameter(&linearized(), b"/H [ ", 9),
-        "linearized-parameter-wrong",
+        &[Expected::Defect(DefectKind::LinearizedParameterWrong {
+            entry: "/H",
+        })],
     );
 }
 
@@ -1523,7 +1935,13 @@ fn a_hint_stream_that_is_not_where_h_says_is_refused() {
 #[test]
 fn a_first_page_offset_that_is_not_the_first_pages_is_refused() {
     let bytes = linearized();
-    refused(hint_field(&bytes, 4, 12), "hint-value-wrong");
+    written_support::expecting(
+        "a first page offset that is not the first pages is refused",
+        hint_field(&bytes, 4, 12),
+        &[Expected::Defect(DefectKind::HintValueWrong {
+            entry: "first page offset",
+        })],
+    );
 }
 
 /// Table F.3 item 1: every page's object count is stated as a delta from this,
@@ -1531,14 +1949,57 @@ fn a_first_page_offset_that_is_not_the_first_pages_is_refused() {
 #[test]
 fn page_object_counts_that_are_not_the_runs_are_refused() {
     let bytes = linearized();
-    refused(hint_field(&bytes, 0, 7), "hint-value-wrong");
+    written_support::expecting(
+        "page object counts that are not the runs are refused",
+        hint_field(&bytes, 0, 7),
+        &[
+            Expected::Defect(DefectKind::HintValueWrong {
+                entry: "page's own objects, which no table carries",
+            }),
+            Expected::Defect(DefectKind::HintValueWrong {
+                entry: "page's own objects, which no table carries",
+            }),
+            Expected::Defect(DefectKind::HintValueWrong {
+                entry: "page's own objects, which no table carries",
+            }),
+            Expected::Defect(DefectKind::HintValueWrong {
+                entry: "page's own objects, which no table carries",
+            }),
+            Expected::Defect(DefectKind::HintValueWrong {
+                entry: "page length",
+            }),
+            Expected::Defect(DefectKind::HintValueWrong {
+                entry: "page object count",
+            }),
+            Expected::Defect(DefectKind::HintValueWrong {
+                entry: "page length",
+            }),
+            Expected::Defect(DefectKind::HintValueWrong {
+                entry: "first page's shared entry count",
+            }),
+        ],
+    );
 }
 
 /// Item 4, the least page length, for the same reason.
 #[test]
 fn page_lengths_that_are_not_the_bytes_are_refused() {
     let bytes = linearized();
-    refused(hint_field(&bytes, 10, 4096), "hint-value-wrong");
+    written_support::expecting(
+        "page lengths that are not the bytes are refused",
+        hint_field(&bytes, 10, 4096),
+        &[
+            Expected::Defect(DefectKind::HintValueWrong {
+                entry: "page length",
+            }),
+            Expected::Defect(DefectKind::HintValueWrong {
+                entry: "page length",
+            }),
+            Expected::Defect(DefectKind::HintValueWrong {
+                entry: "page length",
+            }),
+        ],
+    );
 }
 
 /// Table F.6 item 1: a shared entry's group length is the span of the object
@@ -1557,7 +2018,24 @@ fn a_shared_group_length_that_is_not_the_objects_is_refused() {
     // byte eighteen of the table -- and patching byte twenty instead lands
     // half in it and half in the width that follows, which decodes as a
     // hundred-bit field and fails the whole read rather than one rule.
-    refused(hint_field(&bytes, shared_at + 18, 4096), "hint-value-wrong");
+    written_support::expecting(
+        "a shared group length that is not the objects is refused",
+        hint_field(&bytes, shared_at + 18, 4096),
+        &[
+            Expected::Defect(DefectKind::HintValueWrong {
+                entry: "shared group length",
+            }),
+            Expected::Defect(DefectKind::HintValueWrong {
+                entry: "shared group length",
+            }),
+            Expected::Defect(DefectKind::HintValueWrong {
+                entry: "shared group length",
+            }),
+            Expected::Defect(DefectKind::HintValueWrong {
+                entry: "shared group length",
+            }),
+        ],
+    );
 }
 
 /// F.4.2: part 8's first object and its offset are both zero when there is no
@@ -1571,7 +2049,13 @@ fn a_part_eight_that_is_not_there_is_refused() {
             .iter()
             .fold(0usize, |acc, b| acc * 10 + usize::from(b - b'0'))
     };
-    refused(hint_field(&bytes, shared_at, 6), "hint-value-wrong");
+    written_support::expecting(
+        "a part eight that is not there is refused",
+        hint_field(&bytes, shared_at, 6),
+        &[Expected::Defect(DefectKind::HintValueWrong {
+            entry: "part 8, which is not there",
+        })],
+    );
 }
 
 /// The shared table is addressed by the stream's own `/S`, so a reader that
@@ -1582,9 +2066,24 @@ fn a_hint_stream_that_cannot_be_walked_is_refused() {
     let at = find(&bytes, b"/S ").expect("the hint stream states where") + 3;
     let width = digits_at(&bytes, at).len();
     let past = format!("{:0width$}", 999, width = width);
-    refused(
+    written_support::expecting(
+        "a hint stream that cannot be walked is refused",
         patch_at(&bytes, at, past.as_bytes()),
-        "hint-stream-unreadable",
+        &[
+            Expected::Defect(DefectKind::ObjectRepaired(
+                WarningKind::MalformedNumberPrefix,
+            )),
+            Expected::Defect(DefectKind::ObjectRepaired(WarningKind::DictKeyNotName)),
+            Expected::Defect(DefectKind::ObjectRepaired(WarningKind::StreamLengthMissing)),
+            Expected::Defect(DefectKind::StreamLengthUnresolved),
+            Expected::Defect(DefectKind::HintStreamUnreadable),
+            Expected::Defect(DefectKind::RepairedWhileReading(
+                WarningKind::StreamLengthRecovered {
+                    declared: None,
+                    actual: 70,
+                },
+            )),
+        ],
     );
 }
 
@@ -1597,7 +2096,7 @@ fn an_ordinary_layout_is_not_held_to_annex_f() {
         find(&bytes, b"/Linearized").is_none(),
         "the ordinary layout claims nothing"
     );
-    clean(bytes);
+    written_support::authored("an ordinary layout is not held to annex f", bytes);
 }
 
 /// A document whose lowest object number is not one still gets a free head.
@@ -1646,7 +2145,10 @@ fn a_table_whose_objects_start_above_one_still_heads_its_free_list() {
     trailer.insert(Name::ROOT, Object::Ref(tinker_pdf_cos::ObjRef::new(2, 0)));
 
     let bytes = rewrite(&objects, &trailer, &WriteOptions::default(), &names);
-    clean(bytes);
+    written_support::authored(
+        "a table whose objects start above one still heads its free list",
+        bytes,
+    );
 }
 
 /// A rewrite of a linearized file does not claim to be linearized.
@@ -1675,7 +2177,10 @@ fn a_rewrite_of_a_linearized_file_makes_no_claim_about_annex_f() {
         find(&plain, b"/Linearized").is_none(),
         "and the rewrite does not"
     );
-    clean(plain);
+    written_support::authored(
+        "a rewrite of a linearized file makes no claim about annex f",
+        plain,
+    );
 }
 
 /// **An incremental save of an encrypted document decrypts.**
@@ -1721,7 +2226,7 @@ fn an_incremental_save_of_an_encrypted_document_decrypts() {
         "an incremental save must leave the original bytes untouched"
     );
 
-    let reopened = CosDocument::open(updated).expect("the update opens");
+    let reopened = CosDocument::open(updated.clone()).expect("the update opens");
     assert!(
         reopened.authenticate("open-me").is_ok(),
         "the update must still be the same encrypted document"
@@ -1741,11 +2246,12 @@ fn an_incremental_save_of_an_encrypted_document_decrypts() {
         "the string did not survive the round trip through the file's own key"
     );
 
-    let defects = tinker_pdf_cos::validate(&reopened);
-    assert!(
-        defects.is_empty(),
-        "found {:?}",
-        defects.iter().map(Defect::to_string).collect::<Vec<_>>()
+    written_support::authored(
+        "an incremental save of an encrypted document decrypts",
+        Locked {
+            bytes: updated,
+            key: Key::Password("open-me"),
+        },
     );
 }
 
@@ -1860,15 +2366,16 @@ trailer
         "the filled value is sitting in the clear inside an encrypted file"
     );
 
-    let reopened = CosDocument::open(updated).expect("the update opens");
+    let reopened = CosDocument::open(updated.clone()).expect("the update opens");
     assert!(
         reopened.authenticate("open-me").is_ok(),
         "the update must still be the same encrypted document"
     );
-    let defects = tinker_pdf_cos::validate(&reopened);
-    assert!(
-        defects.is_empty(),
-        "found {:?}",
-        defects.iter().map(Defect::to_string).collect::<Vec<_>>()
+    written_support::authored(
+        "a form filled in an encrypted file saves incrementally and validates",
+        Locked {
+            bytes: updated,
+            key: Key::Password("open-me"),
+        },
     );
 }
