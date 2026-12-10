@@ -1508,13 +1508,21 @@ area, as the count record in `docs/verification.md` gives them for the text
 page, so the group draws 24 quarter-size pages, one job's call inside the
 window by that record and three pages for each of eight jobs. No run has
 timed them, so the named machine's entry names all four unmeasured and their
-window is *counted*. They embed their face, so every glyph is drawn.
-The 300-dpi page in four bands is the render group's, beside the one-thread
-render it is held against there, so it is timed once. The scaling floors
-are relations `bench-check --machine` holds inside every plain run, the
-oversubscription one armed only where the group's run recorded four logical
-CPUs, and the 8 jobs' 6.5 times one only on the pinned machine where it
-recorded eight or more (`docs/verification.md`).
+window is *counted*. They embed their face, so every glyph is drawn. The
+facade's pool walks the same input on 1, 2, 4 and 8 threads,
+`Document::render_pages` with `Threads(n)` (`support::every_page_on`), each
+page drawn and no PNG written: the walk hands each page back on the
+caller's thread, where an encode would run one page at a time and the ratios
+would time it. The planning baseline's arm draws the pages on scoped threads
+of the caller's. No run has timed the four, so the named machine's entry
+names them unmeasured and their window is *untimed*: MS-04.10's fifteen runs
+size them as they size the set. The 300-dpi page in four bands is the render
+group's, beside the one-thread render it is held against there, so it is
+timed once. The scaling floors are relations `bench-check --machine` holds
+inside every plain run, the same for both pools, the oversubscription one
+armed only where the group's run recorded four logical CPUs, and the 8 jobs'
+and 8 threads' 6.5 times one only on the pinned machine where it recorded
+eight or more (`docs/verification.md`).
 
 | Id | Unit · an iteration | Input | Tier P | Window | Step |
 | --- | --- | --- | --- | --- | --- |
@@ -1522,6 +1530,10 @@ recorded eight or more (`docs/verification.md`).
 | `threads/24 quarter-size text pages to PNG at 150 dpi, 2 jobs, CLI` | pages · 24 | the same, `--jobs 2` | —; floor 1; inside one run ≥ 1.9 × 1 job | counted | built |
 | `threads/24 quarter-size text pages to PNG at 150 dpi, 4 jobs, CLI` | pages · 24 | the same, `--jobs 4` | —; floor 1; inside one run ≥ 3.6 × 1 job | counted | built |
 | `threads/24 quarter-size text pages to PNG at 150 dpi, 8 jobs, CLI` | pages · 24 | the same, `--jobs 8` | —; floor 1; inside one run ≥ 0.95 × 4 jobs, on four CPUs, and ≥ 6.5 × 1 job on the pinned machine with eight or more | counted | built |
+| `threads/24 quarter-size text pages at 150 dpi on 1 thread` | pages · 24 | `dense_part(24, 0, 4)`, `Document::render_pages` with `Threads(1)` | —; floor 1 | untimed | built |
+| `threads/24 quarter-size text pages at 150 dpi on 2 threads` | pages · 24 | the same, `Threads(2)` | —; floor 1; inside one run ≥ 1.9 × 1 thread | untimed | built |
+| `threads/24 quarter-size text pages at 150 dpi on 4 threads` | pages · 24 | the same, `Threads(4)` | —; floor 1; inside one run ≥ 3.6 × 1 thread | untimed | built |
+| `threads/24 quarter-size text pages at 150 dpi on 8 threads` | pages · 24 | the same, `Threads(8)` | —; floor 1; inside one run ≥ 0.95 × 4 threads, on four CPUs, and ≥ 6.5 × 1 thread on the pinned machine with eight or more | untimed | built |
 
 **scripts** and **OCR** have no operation of MS-04's own; their rows create
 their files (below). **calibration** holds one:

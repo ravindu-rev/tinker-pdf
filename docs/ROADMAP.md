@@ -290,7 +290,7 @@ P-20.1b, RC-01.8b, RC-03.9b, RC-04.17b, RC-05.6b, RC-06.7b, RC-07.16b,
 RC-08.12b, RC-09.7b, RC-10.7b, RC-11.7b, RC-12.7b, RC-15.5b, RC-16.6b,
 RC-17.6b, RC-18.10b, RC-20.15b, FT-04c.9b, FT-04d.8b, FT-05.17b, FT-06.17b,
 FT-07a.7b, FT-07b.9b, FT-07e.8b, FT-08.18b, FT-14.5b, FT-32.7b, ED-02.16b,
-ED-26.14b; then P-07.10, after MS-10's `b` pieces, and MS-09.5, after
+ED-26.14b; then P-07.10, after MS-10's `b` pieces, and MS-09.5b, after
 P-15's.
 
 **After them**, the capability tiers in the order of the table above, then

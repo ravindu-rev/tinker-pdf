@@ -1,5 +1,6 @@
 //! The threads group: the CLI's pool, `tpdf render --jobs`, rendering the
-//! same pages on 1, 2, 4 and 8 jobs (MS-09).
+//! same pages on 1, 2, 4 and 8 jobs, and the facade's, `Document::render_pages`
+//! with `Threads(n)`, rendering them on 1, 2, 4 and 8 threads (MS-09).
 //!
 //! The harness, the sampling and the rules every name here keeps are
 //! `support/mod.rs`'s; `baseline.json`'s `threads` list names these
@@ -14,15 +15,22 @@
 //! of them, so that each of eight jobs still takes three and a ratio measures
 //! how the pool scales rather than how a few pages fall between the jobs.
 //! They embed their face, as the text page does, so every glyph is drawn.
+//!
+//! The facade's four draw the same pages and write no PNG: its walk hands
+//! each page back in page order on the caller's thread, so an encode there
+//! would run one page at a time beside the pool and the ratios would time
+//! it. The planning baseline has no walk, and its arm draws the pages on
+//! scoped threads of the caller's (`support::every_page_on`).
 
 mod support;
 
 use std::cell::LazyCell;
+use std::hint::black_box;
 use std::path::Path;
 
 use criterion::{criterion_group, criterion_main, Criterion};
 use support::cli::Cli;
-use support::{inputs, Group, Op, Per};
+use support::{every_page_on, inputs, Group, Op, Per};
 use tinker_pdf::{Document, RenderOptions, RenderWarning};
 
 /// How many pages every operation renders.
@@ -81,7 +89,33 @@ fn threads(c: &mut Criterion) {
         |op| render_on(op, &pdf, "threads-jobs-8", "8", *size),
     );
 
+    let document = LazyCell::new(|| Document::open(pages.clone()).expect("the pages open"));
+    group.operation("24 quarter-size text pages at 150 dpi on 1 thread", |op| {
+        walk_on(op, &document, 1);
+    });
+    group.operation("24 quarter-size text pages at 150 dpi on 2 threads", |op| {
+        walk_on(op, &document, 2);
+    });
+    group.operation("24 quarter-size text pages at 150 dpi on 4 threads", |op| {
+        walk_on(op, &document, 4);
+    });
+    group.operation("24 quarter-size text pages at 150 dpi on 8 threads", |op| {
+        walk_on(op, &document, 8);
+    });
+
     group.finish();
+}
+
+/// Every page of `document` at 150 dpi on `threads` threads of the
+/// facade's pool, one walk a call, once checked to draw every page.
+fn walk_on<'d>(op: &mut Op<'d>, document: &'d Document, threads: usize) {
+    assert_eq!(
+        every_page_on(document, 150.0, threads),
+        PAGES as usize,
+        "every page draws on {threads} threads"
+    );
+    op.per(Per::Pages(u64::from(PAGES)));
+    op.iter(move || black_box(every_page_on(document, 150.0, threads)));
 }
 
 /// `tpdf render` of every page of `pdf` at 150 dpi on `jobs` jobs, one

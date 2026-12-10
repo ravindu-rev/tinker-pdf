@@ -42,12 +42,10 @@ mod support;
 use std::cell::LazyCell;
 use std::hint::black_box;
 use std::path::Path;
-#[cfg(tinker_planning_baseline)]
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use criterion::{criterion_group, criterion_main, BatchSize, Criterion};
 use support::cli::Cli;
-use support::{colour, inputs, Group, Per};
+use support::{colour, every_page_on, inputs, Group, Per};
 #[cfg(not(tinker_planning_baseline))]
 use tinker_pdf::{
     write::{self, AppendOptions},
@@ -610,52 +608,6 @@ fn rendered_size(bytes: &[u8], dpi: f64) -> (u32, u32) {
         .expect("a page")
         .render(&RenderOptions::at_dpi(dpi));
     (bitmap.width, bitmap.height)
-}
-
-/// Every page of `doc` at `dpi` on `threads` threads of the engine's own
-/// pool: the facade's page walk (`Document::render_pages`), each page drawn
-/// on the worker that takes it and handed back in page order.
-#[cfg(not(tinker_planning_baseline))]
-fn every_page_on(doc: &Document, dpi: f64, threads: usize) -> usize {
-    let options = RenderOptions {
-        parallelism: Parallelism::Threads(threads),
-        ..RenderOptions::at_dpi(dpi)
-    };
-    let mut drawn = 0usize;
-    doc.render_pages(0..doc.page_count(), &options, |_, bitmap| {
-        if let Some(bitmap) = bitmap {
-            black_box(bitmap);
-            drawn += 1;
-        }
-    });
-    drawn
-}
-
-/// The planning baseline has no page walk: its arm draws every page of `doc`
-/// at `dpi` on `jobs` scoped threads of the caller's, each taking the next
-/// page as it frees — the serial and caller-thread operations the tier's
-/// factors were measured on.
-#[cfg(tinker_planning_baseline)]
-fn every_page_on(doc: &Document, dpi: f64, jobs: usize) -> usize {
-    let pages = doc.page_count() as usize;
-    let next = AtomicUsize::new(0);
-    let drawn = AtomicUsize::new(0);
-    std::thread::scope(|scope| {
-        for _ in 0..jobs {
-            let (next, drawn) = (&next, &drawn);
-            scope.spawn(move || loop {
-                let slot = next.fetch_add(1, Ordering::Relaxed);
-                if slot >= pages {
-                    return;
-                }
-                if let Some(page) = doc.page(slot as u32) {
-                    black_box(page.render(&RenderOptions::at_dpi(dpi)));
-                    drawn.fetch_add(1, Ordering::Relaxed);
-                }
-            });
-        }
-    });
-    drawn.into_inner()
 }
 
 /// What a change of the annotated text page hands back: the update appended

@@ -6896,6 +6896,8 @@ fn render(c: &mut Criterion) {
         let jobs = |jobs: &str| {
             format!("threads/24 quarter-size text pages to PNG at 150 dpi, {jobs}, CLI")
         };
+        let threads =
+            |threads: &str| format!("threads/24 quarter-size text pages at 150 dpi on {threads}");
         assert_eq!(
             floors,
             [
@@ -6930,6 +6932,34 @@ fn render(c: &mut Criterion) {
                 (
                     jobs("8 jobs"),
                     jobs("1 job"),
+                    Bound::SpeedupAtLeast(6.5),
+                    Some(Cpus::AtLeast(8)),
+                    true
+                ),
+                (
+                    threads("2 threads"),
+                    threads("1 thread"),
+                    Bound::SpeedupAtLeast(1.9),
+                    None,
+                    false
+                ),
+                (
+                    threads("4 threads"),
+                    threads("1 thread"),
+                    Bound::SpeedupAtLeast(3.6),
+                    None,
+                    false
+                ),
+                (
+                    threads("8 threads"),
+                    threads("4 threads"),
+                    Bound::SpeedupAtLeast(0.95),
+                    Some(Cpus::Exactly(4)),
+                    false
+                ),
+                (
+                    threads("8 threads"),
+                    threads("1 thread"),
                     Bound::SpeedupAtLeast(6.5),
                     Some(Cpus::AtLeast(8)),
                     true

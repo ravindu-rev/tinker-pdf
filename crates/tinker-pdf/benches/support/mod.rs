@@ -171,11 +171,15 @@ pub mod list;
 
 use std::hint::black_box;
 use std::path::{Path, PathBuf};
+#[cfg(tinker_planning_baseline)]
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use criterion::measurement::WallTime;
 use criterion::{BatchSize, Bencher, BenchmarkGroup, Criterion, SamplingMode, Throughput};
-use tinker_pdf::Bitmap;
+#[cfg(not(tinker_planning_baseline))]
+use tinker_pdf::Parallelism;
+use tinker_pdf::{Bitmap, Document, RenderOptions};
 
 /// The sampling of every group but sign, fonts and scripts: ten samples, the
 /// fewest criterion takes, after a second's warm-up, over three seconds.
@@ -648,4 +652,52 @@ impl<'d> Op<'d> {
         );
         self.routine = Some(routine);
     }
+}
+
+/// Every page of `doc` at `dpi` on `threads` threads of the engine's own
+/// pool: the facade's page walk (`Document::render_pages`), each page drawn
+/// on the worker that takes it and handed back in page order; the pages
+/// drawn. The render group's eight half-size pages and the threads group's
+/// 24 quarter-size ones walk through it.
+#[cfg(not(tinker_planning_baseline))]
+pub fn every_page_on(doc: &Document, dpi: f64, threads: usize) -> usize {
+    let options = RenderOptions {
+        parallelism: Parallelism::Threads(threads),
+        ..RenderOptions::at_dpi(dpi)
+    };
+    let mut drawn = 0usize;
+    doc.render_pages(0..doc.page_count(), &options, |_, bitmap| {
+        if let Some(bitmap) = bitmap {
+            black_box(bitmap);
+            drawn += 1;
+        }
+    });
+    drawn
+}
+
+/// The planning baseline has no page walk: its arm draws every page of `doc`
+/// at `dpi` on `jobs` scoped threads of the caller's, each taking the next
+/// page as it frees — the serial and caller-thread operations the tier's
+/// factors were measured on.
+#[cfg(tinker_planning_baseline)]
+pub fn every_page_on(doc: &Document, dpi: f64, jobs: usize) -> usize {
+    let pages = doc.page_count() as usize;
+    let next = AtomicUsize::new(0);
+    let drawn = AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..jobs {
+            let (next, drawn) = (&next, &drawn);
+            scope.spawn(move || loop {
+                let slot = next.fetch_add(1, Ordering::Relaxed);
+                if slot >= pages {
+                    return;
+                }
+                if let Some(page) = doc.page(slot as u32) {
+                    black_box(page.render(&RenderOptions::at_dpi(dpi)));
+                    drawn.fetch_add(1, Ordering::Relaxed);
+                }
+            });
+        }
+    });
+    drawn.into_inner()
 }

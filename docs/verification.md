@@ -1265,14 +1265,16 @@ render group's eight quarter-size pages to PNG on 1 and 4 jobs among them —
 and the `threads` group's four, which time the CLI's page walk,
 `tpdf render --jobs`, on the engine's pool on 1, 2, 4 and 8 jobs over one
 input, so that how the pool scales is a ratio between operations of one run.
-Their figures include the process, and `tpdf` has no library half. The render
-group's in-process pool operations go through the facade: its eight
-half-size text pages at 150 dpi on 1 and 4 threads are a page walk,
-`Document::render_pages` with `Threads(n)`, and its 300-dpi text page in 4
-bands on 4 threads is a retained display list drawn in bands,
-`DisplayList::render` with `Threads(4)`. The planning baseline has neither,
-so its arms of the three draw on scoped threads of the caller's, the serial
-and caller-thread operations tier P's figures for them were measured on.
+Their figures include the process, and `tpdf` has no library half. The
+in-process pool operations go through the facade: the render group's eight
+half-size text pages at 150 dpi on 1 and 4 threads, and the `threads`
+group's 24 quarter-size ones on 1, 2, 4 and 8 threads beside its CLI four,
+are a page walk, `Document::render_pages` with `Threads(n)`, and the render
+group's 300-dpi text page in 4 bands on 4 threads is a retained display list
+drawn in bands, `DisplayList::render` with `Threads(4)`. The planning
+baseline has neither, so its arms of the seven draw on scoped threads of the
+caller's, the serial and caller-thread operations tier P's figures for the
+render group's were measured on.
 `benches/support/cli.rs` runs this revision's binary from beside the bench
 binary's profile directory, one child per call, its output kept in the
 operation's own directory and its exit status checked every time, and the
@@ -1602,12 +1604,13 @@ window with its mean and fails on none.
 whatever the machine and whether or not it has an entry, from that run's own
 estimates and with no band: its operation's per-call time over its other's,
 against its bound, each ratio printed beside its floor. They are MS-09's
-scaling floors — the `threads` group's 2 and 4 jobs at least 1.9 and 3.6
-times as fast as one job, its 8 jobs at least 0.95 times as fast as 4 on a
-run that recorded four logical CPUs and at least 6.5 times as fast as one
-job on the pinned machine with eight or more, and the render group's four
-bands at least 2.6 times as fast as its one-thread 300-dpi page — and only
-the owner lowers one (H-78). The paired run's rounds leave them to this check. When it
+scaling floors, held for the CLI's pool and the facade's alike — the
+`threads` group's 2 and 4 jobs, and its 2 and 4 threads, at least 1.9 and
+3.6 times as fast as one, its 8 jobs and 8 threads at least 0.95 times as
+fast as 4 on a run that recorded four logical CPUs and at least 6.5 times as
+fast as one on the pinned machine with eight or more, and the render group's
+four bands at least 2.6 times as fast as its one-thread 300-dpi page — and
+only the owner lowers one (H-78). The paired run's rounds leave them to this check. When it
 measures a group, the harness writes `host.json` into the group's directory
 beside the estimates criterion writes there: the logical CPUs
 `std::thread::available_parallelism` counts and the CPU as the OS names it,
@@ -1829,8 +1832,9 @@ compare when it is not the entry's: a run that lands on another host is
 refused by name rather than judged against figures it did not set. A fleet
 names no model, so `ubuntu-latest` compares on any host. A run on the pinned
 machine also arms the relations marked `pinned`: the `threads` group's 8
-jobs at least 6.5 times as fast as one where the group recorded eight
-logical CPUs or more (MS-09), printed as not armed where it recorded fewer.
+jobs and 8 threads at least 6.5 times as fast as one where the group
+recorded eight logical CPUs or more (MS-09), printed as not armed where it
+recorded fewer.
 
 **What this does not catch.** The widest band passes a change that makes its
 operation half again slower in silence; a several-fold regression would not.

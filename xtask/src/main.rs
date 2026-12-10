@@ -159,8 +159,8 @@ bindings-parity options:
                                          the relations baseline.json keeps
                                          inside one run, each ratio printed
                                          beside its floor: the threads group's 2
-                                         and 4 jobs at least 1.9x and 3.6x one
-                                         job, its 8 jobs at least 0.95x four on
+                                         and 4 jobs or threads at least 1.9x and
+                                         3.6x one, its 8 at least 0.95x four on
                                          a run that recorded four CPUs and,
                                          armed on the pinned machine alone,
                                          with eight CPUs or more, 6.5x one, and

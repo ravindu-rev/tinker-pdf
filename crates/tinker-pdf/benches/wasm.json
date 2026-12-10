@@ -53,7 +53,11 @@
     { "id": "threads/24 quarter-size text pages to PNG at 150 dpi, 1 job, CLI", "why": "a child process" },
     { "id": "threads/24 quarter-size text pages to PNG at 150 dpi, 2 jobs, CLI", "why": "a child process" },
     { "id": "threads/24 quarter-size text pages to PNG at 150 dpi, 4 jobs, CLI", "why": "a child process" },
-    { "id": "threads/24 quarter-size text pages to PNG at 150 dpi, 8 jobs, CLI", "why": "a child process" }
+    { "id": "threads/24 quarter-size text pages to PNG at 150 dpi, 8 jobs, CLI", "why": "a child process" },
+    { "id": "threads/24 quarter-size text pages at 150 dpi on 1 thread", "why": "threads" },
+    { "id": "threads/24 quarter-size text pages at 150 dpi on 2 threads", "why": "threads" },
+    { "id": "threads/24 quarter-size text pages at 150 dpi on 4 threads", "why": "threads" },
+    { "id": "threads/24 quarter-size text pages at 150 dpi on 8 threads", "why": "threads" }
   ],
   "figures": []
 }

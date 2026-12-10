@@ -576,6 +576,26 @@
               "speedup_at_least": 0.95, "in_one_run": true, "cpus": 4 },
             { "to": "24 quarter-size text pages to PNG at 150 dpi, 1 job, CLI",
               "speedup_at_least": 6.5, "in_one_run": true, "cpus_at_least": 8,
+              "pinned": true } ] } },
+        { "name": "24 quarter-size text pages at 150 dpi on 1 thread", "unit": "pages",
+          "per_iteration": 24, "calls": 1, "gate": { "floor": 1 } },
+        { "name": "24 quarter-size text pages at 150 dpi on 2 threads", "unit": "pages",
+          "per_iteration": 24, "calls": 1,
+          "gate": { "floor": 1, "relations": [
+            { "to": "24 quarter-size text pages at 150 dpi on 1 thread",
+              "speedup_at_least": 1.9, "in_one_run": true } ] } },
+        { "name": "24 quarter-size text pages at 150 dpi on 4 threads", "unit": "pages",
+          "per_iteration": 24, "calls": 1,
+          "gate": { "floor": 1, "relations": [
+            { "to": "24 quarter-size text pages at 150 dpi on 1 thread",
+              "speedup_at_least": 3.6, "in_one_run": true } ] } },
+        { "name": "24 quarter-size text pages at 150 dpi on 8 threads", "unit": "pages",
+          "per_iteration": 24, "calls": 1,
+          "gate": { "floor": 1, "relations": [
+            { "to": "24 quarter-size text pages at 150 dpi on 4 threads",
+              "speedup_at_least": 0.95, "in_one_run": true, "cpus": 4 },
+            { "to": "24 quarter-size text pages at 150 dpi on 1 thread",
+              "speedup_at_least": 6.5, "in_one_run": true, "cpus_at_least": 8,
               "pinned": true } ] } }
       ]
     }
@@ -779,7 +799,11 @@
         "threads/24 quarter-size text pages to PNG at 150 dpi, 1 job, CLI",
         "threads/24 quarter-size text pages to PNG at 150 dpi, 2 jobs, CLI",
         "threads/24 quarter-size text pages to PNG at 150 dpi, 4 jobs, CLI",
-        "threads/24 quarter-size text pages to PNG at 150 dpi, 8 jobs, CLI"
+        "threads/24 quarter-size text pages to PNG at 150 dpi, 8 jobs, CLI",
+        "threads/24 quarter-size text pages at 150 dpi on 1 thread",
+        "threads/24 quarter-size text pages at 150 dpi on 2 threads",
+        "threads/24 quarter-size text pages at 150 dpi on 4 threads",
+        "threads/24 quarter-size text pages at 150 dpi on 8 threads"
       ],
       "operations": [
         {
