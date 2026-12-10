@@ -1700,14 +1700,13 @@ pub fn cmyk_page(divisor: u32) -> Vec<u8> {
     builder.finish()
 }
 
-/// The ICC profiles the tests write byte by byte, `tests/icc_support/`'s:
-/// [`v5_page`] converts through its version 5 profile of multi-process
-/// elements, the bytes `determinism.rs`'s version 5 page draws a picture
-/// through. The planning baseline reads no version 5 profile and builds no
-/// such page, so its build leaves the file out.
+/// The ICC profiles of every other kind the tests write byte by byte,
+/// `tests/icc_support/transforms.rs`'s: [`v5_page`] converts through its
+/// version 5 profile of multi-process elements, the bytes `determinism.rs`'s
+/// version 5 page draws a picture through. The planning baseline reads no
+/// version 5 profile and builds no such page, so its build names none.
 #[cfg(not(tinker_planning_baseline))]
-#[path = "../../tests/icc_support/transforms.rs"]
-mod icc_transforms;
+use icc_proofs::transforms as icc_transforms;
 
 /// A page a `divisor`th of A4 each way covered by [`photo`] at
 /// [`scan_part`]'s size, seed 0 — [`cmyk_page`]'s samples before they are
@@ -3846,4 +3845,98 @@ pub fn embed_pages(pages: usize, seed: u64) -> Vec<u8> {
     ];
     objects.extend(page_objects);
     raw_document(&objects)
+}
+
+/// The ICC profiles the soft-proofing tests write byte by byte,
+/// `tests/icc_support/`'s: [`cmyk_proof_profile`] is its LUT CMYK proof
+/// profile and [`proof_page`]'s `ICCBased` fills its matrix/TRC RGB display
+/// profile.
+#[path = "../../tests/icc_support/mod.rs"]
+mod icc_proofs;
+
+/// The LUT CMYK printer profile the soft-proofing tests render through
+/// (`tests/icc_support/`'s `cmyk_proof_profile`): an `A2B0` and a `B2A0`,
+/// `B2A1` and `B2A2` of two points an axis over Lab, printed on a warm
+/// paper. What the render group's proofed row draws its page through
+/// (RC-05.6a).
+pub fn cmyk_proof_profile() -> Vec<u8> {
+    icc_proofs::cmyk_proof_profile()
+}
+
+/// A page of mixed fills and an image (RC-05.6a): A4, its top half four
+/// columns of twelve rectangles each — DeviceRGB, DeviceGray, DeviceCMYK and
+/// an `ICCBased` space over `tests/icc_support/`'s matrix/TRC RGB profile,
+/// each rectangle its own colour — and its bottom half [`photo`] at
+/// [`scan_part`]`(4)`'s size, seed 2, Flate-coded DeviceRGB. Written as the
+/// bytes of the file, which every revision reads alike.
+pub fn proof_page() -> Vec<u8> {
+    let (width, height) = scan_part(4);
+    let samples = tinker_pdf_filters::zlib_compress(&photo(width, height, 2));
+    let mut content = String::new();
+    for row in 0..12u32 {
+        let t = f64::from(row) / 11.0;
+        let y = 421.0 + 35.0 * f64::from(row);
+        let u = 1.0 - t;
+        content.push_str(&format!(
+            "{t:.4} {:.4} {u:.4} rg 0 {y} 148.75 35 re f\n\
+             {:.4} g 148.75 {y} 148.75 35 re f\n\
+             {:.4} {:.4} {:.4} {:.4} k 297.5 {y} 148.75 35 re f\n\
+             /Icc cs {u:.4} {t:.4} {:.4} sc 446.25 {y} 148.75 35 re f\n",
+            0.5 * t + 0.25,
+            0.15 + 0.7 * t,
+            0.8 * t,
+            0.6 * u,
+            0.3 + 0.4 * t,
+            0.1 * t,
+            0.5,
+        ));
+    }
+    content.push_str("q 595 0 0 421 0 0 cm /Im0 Do Q\n");
+    let stream = |entries: &str, data: &[u8]| {
+        let mut out = format!("<< {entries} /Length {} >>\nstream\n", data.len()).into_bytes();
+        out.extend_from_slice(data);
+        out.extend_from_slice(b"\nendstream");
+        out
+    };
+    let objects: Vec<Vec<u8>> = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842]\n   \
+          /Resources << /ColorSpace << /Icc [/ICCBased 5 0 R] >>\n     \
+          /XObject << /Im0 6 0 R >> >>\n   \
+          /Contents 4 0 R >>"
+            .to_vec(),
+        stream("", content.as_bytes()),
+        stream("/N 3", &icc_proofs::rgb_profile()),
+        stream(
+            &format!(
+                "/Type /XObject /Subtype /Image /Width {width} /Height {height} \
+                 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode"
+            ),
+            &samples,
+        ),
+    ];
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::with_capacity(objects.len());
+    for (index, object) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n", index + 1).as_bytes());
+        out.extend_from_slice(object);
+        out.extend_from_slice(b"\nendobj\n");
+    }
+    let xref = out.len();
+    out.extend_from_slice(
+        format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+    );
+    for offset in offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .as_bytes(),
+    );
+    out
 }

@@ -2188,9 +2188,10 @@ A document's intent whose profile is refused is the `Refused` warning above;
    `proofed_pages_are_stable_across_targets` pins the page through the LUT
    CMYK proof, through its own output intent, showing the paper, and
    through the matrix/TRC RGB proof, entered in K-07's roster.
-5. **RC-05.6a and RC-05.6b, the speed row**: a page of mixed fills and an
-   image at 150 dpi proofed through a LUT CMYK profile beside the same page
-   unproofed, in MS-04's render group; RC-05.6b takes its figure.
+5. **RC-05.6a, landed, and RC-05.6b, the speed row**: a page of mixed fills
+   and an image at 150 dpi proofed through a LUT CMYK profile beside the
+   same page unproofed, in MS-04's render group, landed unmeasured;
+   RC-05.6b takes its figures.
 
 ### Risks
 

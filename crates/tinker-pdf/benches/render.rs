@@ -616,6 +616,28 @@ fn overprinting(dpi: f64) -> RenderOptions {
     RenderOptions::at_dpi(dpi)
 }
 
+/// The options RC-05's proofed row is timed with: `dpi`, through the LUT
+/// CMYK proof profile the soft-proofing tests draw through
+/// (`docs/design/icc.md`, "Soft proofing (RC-05)").
+#[cfg(not(tinker_planning_baseline))]
+fn proofing(dpi: f64) -> RenderOptions {
+    let proof = tinker_pdf::SoftProof::new(
+        &inputs::cmyk_proof_profile(),
+        tinker_pdf::ProofDisplay::Relative,
+    )
+    .expect("the proof profile makes a proof");
+    RenderOptions {
+        proof: Some(proof),
+        ..RenderOptions::at_dpi(dpi)
+    }
+}
+
+/// The planning baseline proofs nothing: its arm draws the page plain.
+#[cfg(tinker_planning_baseline)]
+fn proofing(dpi: f64) -> RenderOptions {
+    RenderOptions::at_dpi(dpi)
+}
+
 /// The size `bytes`' first page renders to at `dpi`, which `tpdf render`
 /// writes its PNG at.
 fn rendered_size(bytes: &[u8], dpi: f64) -> (u32, u32) {
@@ -1254,6 +1276,34 @@ fn render(c: &mut Criterion) {
             assert!(
                 page.render(&options).data != page.render(&RenderOptions::at_dpi(150.0)).data,
                 "simulating overprint changes the overprint page"
+            );
+            op.per(renders(&page, 150.0, 1));
+            op.iter(move || black_box(page.render(&options)));
+        },
+    );
+    // RC-05.6a: a page of mixed fills and an image, unproofed and proofed
+    // through a LUT CMYK profile. The planning baseline proofs nothing, so
+    // its arm draws the page plain.
+    group.operation("a page of mixed fills and an image at 150 dpi", |op| {
+        let page = Document::open(stored("proof.pdf", inputs::proof_page))
+            .expect("the proof page opens")
+            .page(0)
+            .expect("a page");
+        op.per(renders(&page, 150.0, 1));
+        op.iter(move || black_box(page.render(&RenderOptions::at_dpi(150.0))));
+    });
+    group.operation(
+        "the mixed page proofed through a LUT CMYK profile at 150 dpi",
+        |op| {
+            let page = Document::open(stored("proof.pdf", inputs::proof_page))
+                .expect("the proof page opens")
+                .page(0)
+                .expect("a page");
+            let options = proofing(150.0);
+            #[cfg(not(tinker_planning_baseline))]
+            assert!(
+                page.render(&options).data != page.render(&RenderOptions::at_dpi(150.0)).data,
+                "the proof changes the page"
             );
             op.per(renders(&page, 150.0, 1));
             op.iter(move || black_box(page.render(&options)));
