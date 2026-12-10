@@ -379,9 +379,10 @@ ink from a caller who did not ask for it twice.
    `halftones_are_stable_across_targets`: the SHA-256 of a page of a grey
    ramp, a shading, an image and text in an embedded face, to 1 bit by each
    screening, on four targets, in K-07's roster.
-6. **RC-06.7a and RC-06.7b, the speed rows**: a text-and-image page at
-   150 dpi to `Bgra8` and to a LUT CMYK destination, and at 300 dpi to 1 bit
-   by each screening, beside its `Rgba8` render; RC-06.7b takes the figures.
+6. **RC-06.7a, landed, and RC-06.7b, the speed rows**: a text-and-image
+   page at 150 dpi to `Bgra8` and to a LUT CMYK destination, and at 300 dpi
+   to 1 bit by each screening, beside its `Rgba8` render at each resolution,
+   in the render group unmeasured; RC-06.7b takes the figures.
 
 ## Risks
 

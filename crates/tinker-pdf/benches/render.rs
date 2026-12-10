@@ -638,6 +638,79 @@ fn proofing(dpi: f64) -> RenderOptions {
     RenderOptions::at_dpi(dpi)
 }
 
+/// The options RC-06.7a's blue-first row is timed with: `dpi`, handed back
+/// as `Bgra8` (`docs/design/output-pixel-models.md`).
+#[cfg(not(tinker_planning_baseline))]
+fn blue_first(dpi: f64) -> RenderOptions {
+    RenderOptions {
+        format: tinker_pdf::PixelFormat::Bgra8,
+        ..RenderOptions::at_dpi(dpi)
+    }
+}
+
+/// The planning baseline has no blue-first order: its arm draws the page
+/// as `Rgba8`.
+#[cfg(tinker_planning_baseline)]
+fn blue_first(dpi: f64) -> RenderOptions {
+    RenderOptions::at_dpi(dpi)
+}
+
+/// The options RC-06.7a's destination row is timed with: `dpi`, handed back
+/// through the LUT CMYK profile the soft-proofing tests draw through, as an
+/// ICC destination (`docs/design/output-pixel-models.md`, "A destination").
+#[cfg(not(tinker_planning_baseline))]
+fn to_destination(dpi: f64) -> RenderOptions {
+    let destination = tinker_pdf::IccDestination::new(&inputs::cmyk_proof_profile())
+        .expect("the proof profile makes a destination");
+    RenderOptions {
+        destination: Some(destination),
+        ..RenderOptions::at_dpi(dpi)
+    }
+}
+
+/// The planning baseline has no destination: its arm draws the page plain.
+#[cfg(tinker_planning_baseline)]
+fn to_destination(dpi: f64) -> RenderOptions {
+    RenderOptions::at_dpi(dpi)
+}
+
+/// RC-06.7a's 1-bit rows: `page` at `dpi` screened by ordered dither where
+/// `dither` and by error diffusion where not, its packed rows.
+#[cfg(not(tinker_planning_baseline))]
+fn screened(page: &Page, dpi: f64, dither: bool) -> Vec<u8> {
+    let screening = if dither {
+        tinker_pdf::Screening::OrderedDither
+    } else {
+        tinker_pdf::Screening::ErrorDiffusion
+    };
+    page.render_bilevel(&RenderOptions::at_dpi(dpi), screening)
+        .data
+}
+
+/// The planning baseline renders no page to one bit: its arm draws the page
+/// plain.
+#[cfg(tinker_planning_baseline)]
+fn screened(page: &Page, dpi: f64, _dither: bool) -> Vec<u8> {
+    page.render(&RenderOptions::at_dpi(dpi)).data
+}
+
+/// An RC-06.7a 1-bit row: `page` at 300 dpi screened by ordered dither
+/// where `dither` and by error diffusion where not, an iteration a render,
+/// held before it is timed to screen to black bits and white ones.
+fn screened_row(op: &mut support::Op<'_>, page: Page, dither: bool) {
+    #[cfg(not(tinker_planning_baseline))]
+    {
+        let bits = screened(&page, 300.0, dither);
+        let black: u64 = bits.iter().map(|byte| u64::from(byte.count_ones())).sum();
+        assert!(
+            black > 0 && black < bits.len() as u64 * 8,
+            "the page screens to black bits and white ones"
+        );
+    }
+    op.per(renders(&page, 300.0, 1));
+    op.iter(move || black_box(screened(&page, 300.0, dither)));
+}
+
 /// The size `bytes`' first page renders to at `dpi`, which `tpdf render`
 /// writes its PNG at.
 fn rendered_size(bytes: &[u8], dpi: f64) -> (u32, u32) {
@@ -1308,6 +1381,59 @@ fn render(c: &mut Criterion) {
             op.per(renders(&page, 150.0, 1));
             op.iter(move || black_box(page.render(&options)));
         },
+    );
+    // RC-06.7a: the output models on a text-and-image page — `Bgra8` and a
+    // LUT CMYK destination at 150 dpi, one bit by each screening at 300 dpi
+    // — each beside the page's `Rgba8` render at that resolution. The
+    // planning baseline has none of them, so its arms draw the page plain.
+    let text_image = LazyCell::new(|| {
+        Document::open(stored("text-image.pdf", inputs::text_image_page))
+            .expect("the text-and-image page opens")
+    });
+    group.operation("the text-and-image page at 150 dpi", |op| {
+        let page = text_image.page(0).expect("a page");
+        op.per(renders(&page, 150.0, 1));
+        op.iter(move || black_box(page.render(&RenderOptions::at_dpi(150.0))));
+    });
+    group.operation("the text-and-image page as Bgra8 at 150 dpi", |op| {
+        let page = text_image.page(0).expect("a page");
+        let options = blue_first(150.0);
+        #[cfg(not(tinker_planning_baseline))]
+        assert_eq!(
+            page.render(&options).format,
+            tinker_pdf::PixelFormat::Bgra8,
+            "the page comes back blue first"
+        );
+        op.per(renders(&page, 150.0, 1));
+        op.iter(move || black_box(page.render(&options)));
+    });
+    group.operation(
+        "the text-and-image page to a LUT CMYK destination at 150 dpi",
+        |op| {
+            let page = text_image.page(0).expect("a page");
+            let options = to_destination(150.0);
+            #[cfg(not(tinker_planning_baseline))]
+            assert_eq!(
+                page.render(&options).format,
+                tinker_pdf::PixelFormat::CmykA8,
+                "the page comes back as the destination's inks"
+            );
+            op.per(renders(&page, 150.0, 1));
+            op.iter(move || black_box(page.render(&options)));
+        },
+    );
+    group.operation("the text-and-image page at 300 dpi", |op| {
+        let page = text_image.page(0).expect("a page");
+        op.per(renders(&page, 300.0, 1));
+        op.iter(move || black_box(page.render(&RenderOptions::at_dpi(300.0))));
+    });
+    group.operation(
+        "the text-and-image page to 1 bit by ordered dither at 300 dpi",
+        |op| screened_row(op, text_image.page(0).expect("a page"), true),
+    );
+    group.operation(
+        "the text-and-image page to 1 bit by error diffusion at 300 dpi",
+        |op| screened_row(op, text_image.page(0).expect("a page"), false),
     );
     group.operation("the half-size JPEG page at 72 dpi", |op| {
         let jpeg_half = image_page(

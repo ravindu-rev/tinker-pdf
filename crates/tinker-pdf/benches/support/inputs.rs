@@ -1588,6 +1588,48 @@ pub fn flate_page(divisor: u32) -> Vec<u8> {
     )
 }
 
+/// RC-06.7a's text-and-image page: A4, its top half the first 35 lines of
+/// [`dense`]'s first page, seed 0, in its embedded serif at its size and
+/// leading, and its bottom half [`photo`] at [`scan_part`]`(4)`'s size,
+/// seed 3, a Flate-coded DeviceRGB image — the page the output models' rows
+/// hand back as `Bgra8`, through a LUT CMYK destination and at one bit,
+/// beside its `Rgba8` render.
+pub fn text_image_page() -> Vec<u8> {
+    let (width, height) = scan_part(4);
+    let coded = tinker_pdf_filters::zlib_compress(&photo(width, height, 3));
+    let mut builder = DocumentBuilder::new();
+    builder.set_subset_fonts(false);
+    assert!(
+        builder.add_embedded_font(b"F0", b"LiberationSerif", &serif()),
+        "the face is embedded"
+    );
+    assert!(
+        builder.add_image(
+            b"Im0",
+            &ImageData::Compressed(CompressedImage {
+                width,
+                height,
+                bits_per_component: 8,
+                color_space: ImageColorSpace::DeviceRgb,
+                filter: Some(ImageFilter::Flate),
+                data: &coded,
+                color_key_mask: None,
+                soft_mask: None,
+            }),
+        ),
+        "the image is placed"
+    );
+    let text = dense_text(1, 0);
+    builder.add_page(595.0, 842.0, |page| {
+        for (at, line) in text[0].iter().take(35).enumerate() {
+            let y = 806.0 - 11.0 * at as f64;
+            page.encoded_text(b"F0", 9.0, 36.0, y, (0.0, 0.0), &win_ansi(line), line);
+        }
+        page.image(b"Im0", 0.0, 0.0, 595.0, 421.0)
+    });
+    builder.finish()
+}
+
 /// A page a `divisor`th of A4 each way covered by [`photo`] at
 /// [`scan_part`]'s size, seed 2, its rows run through PNG's five filters in
 /// turn — None, Sub, Up, Average and Paeth, each row tagged with its own
