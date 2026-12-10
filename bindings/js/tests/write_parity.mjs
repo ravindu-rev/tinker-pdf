@@ -66,7 +66,8 @@ const {
   PdfCommandField,
 } = module_;
 
-const wasmUrl = new URL('tinker_pdf_js_bg.wasm', entry);
+// The build the package's loader picks for this host (H-44).
+const wasmUrl = new URL(module_.wasmFile(), entry);
 await init({ module_or_path: readFileSync(fileURLToPath(wasmUrl)) });
 
 // The eight-by-eight grey image every surface builds, from the same formula.

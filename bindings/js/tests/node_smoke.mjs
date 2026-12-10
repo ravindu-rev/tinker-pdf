@@ -44,13 +44,23 @@ const entry = pathToFileURL(require.resolve('tinker-pdf-js')).href;
 console.log(`resolved tinker-pdf-js to ${entry}`);
 const module_ = await import(entry);
 const init = module_.default;
-const { PdfDocument, PdfSource, version } = module_;
+const { PdfDocument, PdfSource, version, simdSupported, wasmFile } = module_;
 
-// The `web` target's default init fetches `tinker_pdf_js_bg.wasm` relative to
-// its own URL. Node's fetch does not do file: URLs, so the bytes are handed
-// over directly — the same entry point, one argument different. This is why
-// the package needs no second CommonJS build: see bindings/js/README.md.
-const wasmUrl = new URL('tinker_pdf_js_bg.wasm', entry);
+// The package carries a `+simd128` build and a plain one, and its entry,
+// `loader.mjs`, picks the first where the host's WebAssembly validates a SIMD
+// instruction (H-44). Every Node this package supports runs SIMD, so the
+// probe must find it here; the plain build is drawn below, as a host whose
+// probe fails gets it.
+if (!simdSupported()) {
+  throw new Error('the SIMD probe failed on a Node whose WebAssembly runs SIMD');
+}
+console.log(`loading ${wasmFile()}`);
+
+// The `web` target's default init fetches its build relative to its own URL.
+// Node's fetch does not do file: URLs, so the bytes are handed over directly
+// — the same entry point, one argument different. This is why the package
+// needs no second CommonJS build: see bindings/js/README.md.
+const wasmUrl = new URL(wasmFile(), entry);
 await init({ module_or_path: readFileSync(fileURLToPath(wasmUrl)) });
 
 const ink = (bitmap, bytes) => {
@@ -174,4 +184,35 @@ for (let i = 0; i < streamedPixels.length; i += 1) {
 }
 console.log(`streamed render is byte-identical to the buffered one (${painted} ink)`);
 
-console.log('NODE-SMOKE: RAN, rendered, inked, and the view was invalidated');
+// ---- The plain build, as a host without SIMD gets it ----------------------
+//
+// The loader with its probe forced to fail names the plain build. The glue
+// keeps one instance per module, so the plain build is loaded through a
+// second instance of the same glue file, and both builds are live in this
+// process at once. One source and two target features draw the same page to
+// the same bytes (ruling 4).
+
+const plainGlue = await import(new URL('tinker_pdf_js.js?plain', entry).href);
+await plainGlue.default({
+  module_or_path: readFileSync(fileURLToPath(new URL(wasmFile(false), entry))),
+});
+const plainDoc = new plainGlue.PdfDocument(pdf);
+plainDoc.setFonts(face, undefined, undefined, undefined);
+const plainPage = plainDoc.renderPage(0, 1.0);
+const plainPixels = plainPage.data();
+if (plainPage.width !== drawn.width || plainPage.height !== drawn.height) {
+  throw new Error('the plain build drew the page at another size');
+}
+if (plainPixels.length !== copied.length) {
+  throw new Error('the plain build drew a different number of bytes');
+}
+for (let i = 0; i < plainPixels.length; i += 1) {
+  if (plainPixels[i] !== copied[i]) {
+    throw new Error(`the plain build differs from the +simd128 build at byte ${i}`);
+  }
+}
+console.log(`${wasmFile(false)} draws the page byte-identical to ${wasmFile(true)}`);
+
+console.log(
+  'NODE-SMOKE: RAN, rendered, inked, the view was invalidated, and both builds drew one page',
+);

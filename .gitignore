@@ -26,6 +26,8 @@ bindings/dotnet/runtimes/
 # cannot drift from the workspace and `cargo xtask versions` has one manifest
 # fewer to police.
 bindings/js/pkg/
+# The plain build `pack.mjs` takes its `.wasm` from (H-44).
+bindings/js/pkg-plain/
 # `maturin build --out` and `dotnet pack -o` land here.
 target/wheels/
 target/nuget/

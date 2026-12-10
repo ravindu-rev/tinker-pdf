@@ -5,13 +5,27 @@ which would add a second error translation for nothing. Scope, design and
 packaging: [`docs/features/bindings.md`](../../docs/features/bindings.md).
 
 ```bash
-wasm-pack build --release --target web --out-dir pkg bindings/js
+RUSTFLAGS="-C target-feature=+simd128" wasm-pack build --release --target web --out-dir pkg bindings/js
+wasm-pack build --release --target web --out-dir pkg-plain bindings/js
+node bindings/js/pack.mjs bindings/js/pkg bindings/js/pkg-plain
 ```
 
-## ESM only, one build, `--target web`
+## ESM only, one source, `--target web`
 
 **The package is ESM and there is no CommonJS build.** `package.json` carries
-`"type": "module"` and one entry point, built with wasm-pack's `web` target.
+`"type": "module"` and one entry point, `loader.mjs`, over wasm-pack's `web`
+target.
+
+**Two target-feature builds of one source (H-44).** The package carries the
+engine built with `-C target-feature=+simd128`, `tinker_pdf_js_bg.wasm`, and
+built without it, `tinker_pdf_js_plain_bg.wasm`. `loader.mjs` re-exports the
+glue and adds `simdSupported()`, which validates a 43-byte SIMD module,
+`wasmFile(simd)`, which names the build to load, and a default `init` that
+loads the `+simd128` build where the host's WebAssembly runs SIMD and the plain
+one elsewhere. They are not two engines: `pack.mjs` refuses two builds whose
+glue differs, and `tests/node_smoke.mjs` draws a page through each on the
+installed package and holds the two bitmaps byte-identical (ruling 4). No
+threaded build ships.
 
 A dual package is not two wrappers around one artefact — it is two artefacts.
 wasm-pack's `nodejs` target emits CommonJS that loads the `.wasm` with a
@@ -29,13 +43,14 @@ in front of it.
 
 **Node runs the same file.** Node ≥ 18 executes ESM natively, and the one thing
 the `web` target does that Node cannot follow — `fetch` on the `file:` URL of
-its own `.wasm` — is avoided by handing `init` the bytes instead:
+its own `.wasm` — is avoided by handing `init` the bytes of the build
+`wasmFile()` names instead:
 
 ```js
-import init, { PdfDocument } from 'tinker-pdf-js';
+import init, { PdfDocument, wasmFile } from 'tinker-pdf-js';
 import { readFileSync } from 'node:fs';
 
-await init({ module_or_path: readFileSync('node_modules/tinker-pdf-js/tinker_pdf_js_bg.wasm') });
+await init({ module_or_path: readFileSync(`node_modules/tinker-pdf-js/${wasmFile()}`) });
 ```
 
 One argument, not a second build. `bindings/js/tests/node_smoke.mjs` is that

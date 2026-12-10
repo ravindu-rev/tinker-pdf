@@ -54,6 +54,8 @@ if (!FACE) {
 const TYPES = {
   '.html': 'text/html',
   '.js': 'text/javascript',
+  // The package's entry, `loader.mjs`: a module script must come as script.
+  '.mjs': 'text/javascript',
   '.wasm': 'application/wasm',
   '.ts': 'text/plain',
 };

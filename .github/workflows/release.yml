@@ -27,8 +27,8 @@
 # exist.
 #
 # So every artefact job ends by asserting the artefact is there and is the
-# right shape -- an abi3 tag in the wheel's filename, a `.wasm` in the npm
-# tarball, a `runtimes/<rid>/native/` entry in the `.nupkg` -- and a final job
+# right shape -- an abi3 tag in the wheel's filename, the two `.wasm` builds in
+# the npm tarball, a `runtimes/<rid>/native/` entry in the `.nupkg` -- and a final job
 # collects all four and fails unless it can count them. `if-no-files-found:
 # error` on every upload, because the default is `warn`, which is a green tick.
 #
@@ -271,25 +271,38 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       - uses: jetli/wasm-pack-action@v0.4.0
-      - name: Build the wasm package, its paths remapped
+      # H-44 (ruling 23): the package carries a `+simd128` build and a plain
+      # one, one source built twice, and its entry, `loader.mjs`, loads the
+      # first where the host's WebAssembly runs SIMD and the second elsewhere.
+      # `pack.mjs` makes the package of the two and refuses two builds whose
+      # glue differs. The plain build goes first, so a `wasm-bindgen` that
+      # wasm-pack has to compile is built without the wasm target's feature.
+      - name: Build the wasm package's two builds, their paths remapped
         run: |
           remap=$(cargo run -q -p xtask -- remap-paths)
-          RUSTFLAGS="$RUSTFLAGS $remap" wasm-pack build --release --target web --out-dir pkg bindings/js
-      - name: The wasm carries no path of this machine
-        run: cargo run -q -p xtask -- remap-paths --check bindings/js/pkg/tinker_pdf_js_bg.wasm
+          RUSTFLAGS="$RUSTFLAGS $remap" wasm-pack build --release --target web --out-dir pkg-plain bindings/js
+          RUSTFLAGS="$RUSTFLAGS $remap -C target-feature=+simd128" wasm-pack build --release --target web --out-dir pkg bindings/js
+          node bindings/js/pack.mjs bindings/js/pkg bindings/js/pkg-plain
+      - name: Neither wasm carries a path of this machine
+        run: |
+          cargo run -q -p xtask -- remap-paths --check bindings/js/pkg/tinker_pdf_js_bg.wasm
+          cargo run -q -p xtask -- remap-paths --check bindings/js/pkg/tinker_pdf_js_plain_bg.wasm
       # Plan 13's budget, and it is a gate rather than a report: the whole
       # argument for externalising the substitute font programs was that a
-      # browser should not pay for what it does not use.
-      - name: Under plan 13's 2.5 MB gzipped budget
+      # browser should not pay for what it does not use. Each build is held to
+      # it, since a host loads one of them.
+      - name: Each build under plan 13's 2.5 MB gzipped budget
         run: |
           set -o pipefail
-          bytes=$(gzip -9 -c bindings/js/pkg/tinker_pdf_js_bg.wasm | wc -c)
           budget=$((5 * 1024 * 1024 / 2))
-          echo "wasm is $bytes bytes gzipped, budget is $budget"
-          if [ "$bytes" -gt "$budget" ]; then
-            echo "::error::the wasm is $bytes bytes gzipped, over plan 13's $budget"
-            exit 1
-          fi
+          for wasm in tinker_pdf_js_bg.wasm tinker_pdf_js_plain_bg.wasm; do
+            bytes=$(gzip -9 -c "bindings/js/pkg/$wasm" | wc -c)
+            echo "$wasm is $bytes bytes gzipped, budget is $budget"
+            if [ "$bytes" -gt "$budget" ]; then
+              echo "::error::$wasm is $bytes bytes gzipped, over plan 13's $budget"
+              exit 1
+            fi
+          done
       # `npm install` of a real tarball, not a link to the build directory:
       # the tarball is what a user gets, and its `files` list is a thing that
       # can be wrong. It has been -- the licence text was dropped from it,
@@ -451,11 +464,14 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       - uses: jetli/wasm-pack-action@v0.4.0
-      # The npm job's build, so the page renders through the wasm that ships.
-      - name: Build the wasm package, its paths remapped
+      # The npm job's two builds and its loader, so the page renders through
+      # what ships: the browser's probe finds SIMD and loads that build.
+      - name: Build the wasm package's two builds, their paths remapped
         run: |
           remap=$(cargo run -q -p xtask -- remap-paths)
-          RUSTFLAGS="$RUSTFLAGS $remap" wasm-pack build --release --target web --out-dir pkg bindings/js
+          RUSTFLAGS="$RUSTFLAGS $remap" wasm-pack build --release --target web --out-dir pkg-plain bindings/js
+          RUSTFLAGS="$RUSTFLAGS $remap -C target-feature=+simd128" wasm-pack build --release --target web --out-dir pkg bindings/js
+          node bindings/js/pack.mjs bindings/js/pkg bindings/js/pkg-plain
       - run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core
       - name: Render an uploaded PDF in a real browser
         working-directory: bindings/js/demo
@@ -493,7 +509,7 @@ jobs:
           echo "wheels=$wheels (abi3=$abi3) wasm=$wasm nupkg=$nupkg"
           test "$wheels" -eq 3 || { echo "::error::$wheels wheels, expected 3"; exit 1; }
           test "$abi3"   -eq 3 || { echo "::error::$abi3 abi3 wheels, expected 3"; exit 1; }
-          test "$wasm"   -eq 1 || { echo "::error::$wasm wasm files, expected 1"; exit 1; }
+          test "$wasm"   -eq 2 || { echo "::error::$wasm wasm files, expected 2: +simd128 and plain"; exit 1; }
           test "$nupkg"  -eq 1 || { echo "::error::$nupkg nupkg files, expected 1"; exit 1; }
           echo "RELEASE-ARTEFACTS: ALL FOUR PRESENT"
 

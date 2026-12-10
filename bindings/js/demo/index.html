@@ -4,10 +4,14 @@
   uploaded PDF.
 
   It is deliberately one file with no build step. `wasm-pack build --target
-  web` produces ESM that a plain `<script type="module">` can import, so the
-  whole demo is:
+  web` produces ESM that a plain `<script type="module">` can import, and the
+  page imports the package's entry, `loader.mjs`, which loads the `+simd128`
+  build where the browser runs SIMD and the plain one elsewhere (H-44). So
+  the whole demo is the package's two builds, packed, and a server:
 
-      wasm-pack build --release --target web --out-dir pkg bindings/js
+      RUSTFLAGS="-C target-feature=+simd128" wasm-pack build --release --target web --out-dir pkg bindings/js
+      wasm-pack build --release --target web --out-dir pkg-plain bindings/js
+      node bindings/js/pack.mjs bindings/js/pkg bindings/js/pkg-plain
       python -m http.server -d bindings/js 8080   # then open /demo/
 
   A file:// URL will not work — the module fetches its own `.wasm`, and
@@ -72,7 +76,7 @@
 <div id="pages"></div>
 
 <script type="module">
-import init, { PdfDocument, version } from '../pkg/tinker_pdf_js.js';
+import init, { PdfDocument, version } from '../pkg/loader.mjs';
 
 const status = document.getElementById('status');
 const pagesEl = document.getElementById('pages');
