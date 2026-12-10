@@ -840,14 +840,33 @@ better progressive frame than a missing one. The predicate decides only
 whether the sweep continues, never what a continued row computes, so the
 check interval cannot change a pixel.
 
-**Screening to one bit** (`tinker_pdf_raster::halftone`, RC-06.3, RC-06.4)
-takes a grey plane and knows no PDF: `screen` compares each grey with a
-`Cell`'s threshold at its device pixel — thresholds tiled from an origin,
-sixteen-bit, an 8-bit one widened by 257 and so the grey, a threshold of 0
-read as 1 (10.6.4) — and packs the bits, a set bit black; `Cell::default_screen`
-is the 16 × 16 dispersed-dot matrix, `min(B₁₆ + 1, 255)` anchored at the
-page frame, under which a flat grey `g` whitens `floor(g × 256 / 255)` of a
-period's 256 pixels (10.6.2). `Diffusion` is Floyd–Steinberg fed a page a
+**Screening to one bit** (`tinker_pdf_raster::halftone`, RC-06.3, RC-06.4,
+RC-08.8) takes a grey plane and knows no PDF: `screen` compares each grey
+with a `Cell`'s threshold at its device pixel — thresholds tiled from an
+origin, sixteen-bit, an 8-bit one widened by 257 and so the grey, a threshold
+of 0 read as 1 (10.6.4) — and packs the bits, a set bit black; `screen_each`
+screens each pixel against the cell a byte of its own names, so a plane whose
+pixels different screens painted screens as each would alone. A cell is the
+shape a threshold array can take: one rectangle (`Cell::new`), or two — the
+second's first row right under the first's last row, starting in its column
+(`Cell::two_rectangles`, 10.6.5.5's Figure 68, and `Cell::two_squares`,
+10.6.5.4's angled cell cut into two squares). Two rectangles, `w × h` above
+`w₂ × h₂`, tile device space by the lattice of `(w, −h₂)` and `(w₂, h)`, the
+copy one step along either filling the notch the narrower leaves beside the
+wider. Every shape is held as one brick — `gcd(h, h₂)` rows of
+`(w·h + w₂·h₂) / gcd(h, h₂)` thresholds, each band of rows the band above
+moved by the `x` of the lattice's vector whose `y` is the band — so a device
+pixel's threshold is two integer divisions away and a tile reads the page's
+(ruling 5); a rectangle is a brick of its own rows, unmoved, and a rectangle
+of no pixels leaves the other alone. `halftone.rs`'s
+`a_screened_plane_is_its_threshold_comparison_at_every_pixel` holds each
+shape, at 8 and 16 bits and from several origins, to the comparison the test
+makes with the threshold its own tiling lays at every pixel, and
+`a_screened_tile_is_the_screened_page_under_it` holds tiles whose corners no
+cell divides to the page. `Cell::default_screen` is the 16 × 16 dispersed-dot
+matrix, `min(B₁₆ + 1, 255)` anchored at the page frame, under which a flat
+grey `g` whitens `floor(g × 256 / 255)` of a period's 256 pixels (10.6.2).
+`Diffusion` is Floyd–Steinberg fed a page a
 strip at a time, the error in sixteenths of a level and its shares
 `(7E)`, `(3E)` and `(5E)` floor-divided by 16 with the rest below-right, so
 no sixteenth is lost inside the page, `dropped` counting those that leave it

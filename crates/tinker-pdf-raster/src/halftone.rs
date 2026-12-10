@@ -1,7 +1,8 @@
 //! Screening a grey plane to one bit a pixel (`docs/design/output-pixel-models.md`,
 //! "1-bit monochrome"): by a threshold array tiled over device space from an
-//! origin ([`Cell`], [`screen`]), and by Floyd–Steinberg error diffusion fed
-//! a page a strip at a time ([`Diffusion`]).
+//! origin ([`Cell`], [`screen`], and [`screen_each`] for a cell chosen pixel
+//! by pixel), and by Floyd–Steinberg error diffusion fed a page a strip at a
+//! time ([`Diffusion`]).
 //!
 //! A grey plane is bytes, a pixel each, 0 black and 255 white; the bits are
 //! packed rows from the top, in each pixels from the left, the most
@@ -9,19 +10,41 @@
 //! past the width in a row's last byte clear. Everything is integers (ruling
 //! 4), and nothing here knows a PDF (ruling 8): the default screen is a
 //! dispersed-dot matrix, and a document's halftone becomes a [`Cell`] in its
-//! caller.
+//! caller — 8- or 16-bit thresholds in one rectangle, in two, or in the two
+//! squares an angled cell is cut into.
 
-/// A screen: thresholds tiled over device space from an origin. The
-/// threshold at device pixel `(x, y)` is the one at
-/// `((x − ox) mod width, (y − oy) mod height)`, each remainder taken
-/// non-negative, so it is a function of the device pixel alone and a tile
-/// reads the page's (ruling 5).
+/// A screen: thresholds tiled over device space from an origin.
+///
+/// A cell is one rectangle of thresholds ([`Cell::new`]) or two, the
+/// second's first row right under the first's last row and starting in its
+/// column ([`Cell::two_rectangles`]; [`Cell::two_squares`], the two squares
+/// an angled cell is cut into), its first threshold at device pixel
+/// `origin`. Two rectangles, `w × h` above `w₂ × h₂`, tile device space by
+/// the lattice of `(w, −h₂)` and `(w₂, h)`: the copy one step along either
+/// fills the notch the narrower rectangle leaves beside the wider, and the
+/// two cover a period, `w·h + w₂·h₂` pixels, once.
+///
+/// Every shape is held one way, as a *brick*: `band` rows of `period`
+/// thresholds, the threshold at device pixel `(x, y)` the brick's at row `r`
+/// and column `(x − ox − q × shift) mod period`, where `y − oy = q × band + r`
+/// and `0 ≤ r < band` — each band of rows the band above moved `shift` pixels
+/// right. A rectangle is a brick of its own rows with no shift; two are a
+/// brick of `gcd(h, h₂)` rows of `(w·h + w₂·h₂) / gcd(h, h₂)` thresholds,
+/// `shift` the `x` of the lattice's vector whose `y` is the band, taken mod
+/// the period. So the threshold is a function of the device pixel alone, a
+/// few integer divisions away, and a tile reads the page's (ruling 5).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cell {
-    width: u32,
-    height: u32,
-    /// Row by row, `width` a row: sixteen-bit thresholds, an 8-bit one
-    /// widened by 257, none 0 (a threshold of 0 reads as 1, 10.6.4).
+    /// The thresholds a row of the brick holds, which repeat along a device
+    /// row.
+    period: u32,
+    /// The brick's rows.
+    band: u32,
+    /// How far right of the band above a band's thresholds stand, below
+    /// `period`.
+    shift: u32,
+    /// The brick, row by row, `period` a row: sixteen-bit thresholds, an
+    /// 8-bit one widened by 257, none 0 (a threshold of 0 reads as 1, 10.6.4).
     thresholds: Vec<u16>,
     origin: (i32, i32),
 }
@@ -30,9 +53,12 @@ pub struct Cell {
 const DEFAULT_SIDE: u32 = 16;
 
 impl Cell {
-    /// A cell of `width` by `height` thresholds, row by row, anchored at
-    /// device pixel `origin`; `None` for no thresholds or a count other than
-    /// `width × height`. A threshold of 0 is held as 1, as 10.6.4 reads it.
+    /// A cell of one rectangle, `width` by `height` thresholds row by row,
+    /// anchored at device pixel `origin`: the threshold at `(x, y)` is the
+    /// one at `((x − ox) mod width, (y − oy) mod height)`. `None` for no
+    /// thresholds or a count other than `width × height`. A threshold is
+    /// sixteen-bit, an 8-bit one passed widened by 257; one of 0 is held as
+    /// 1, as 10.6.4 reads it.
     #[must_use]
     pub fn new(width: u32, height: u32, thresholds: Vec<u16>, origin: (i32, i32)) -> Option<Cell> {
         let count = (width as usize).checked_mul(height as usize)?;
@@ -40,11 +66,89 @@ impl Cell {
             return None;
         }
         Some(Cell {
-            width,
-            height,
+            period: width,
+            band: height,
+            shift: 0,
             thresholds: thresholds.into_iter().map(|t| t.max(1)).collect(),
             origin,
         })
+    }
+
+    /// A cell of two rectangles: `first`, `(w, h)`, its first threshold at
+    /// device pixel `origin`, and below it `second`, `(w₂, h₂)`, its first
+    /// row right under the first's last row and starting in its column —
+    /// tiled by the lattice of `(w, −h₂)` and `(w₂, h)` ([`Cell`]).
+    /// `thresholds` holds the first rectangle's row by row and then the
+    /// second's, as [`Cell::new`] takes them. A rectangle with no pixels is
+    /// no rectangle: the cell is the other alone, as [`Cell::new`] makes it.
+    /// `None` for no thresholds or a count other than `w·h + w₂·h₂`.
+    #[must_use]
+    pub fn two_rectangles(
+        first: (u32, u32),
+        second: (u32, u32),
+        thresholds: Vec<u16>,
+        origin: (i32, i32),
+    ) -> Option<Cell> {
+        let (w, h) = first;
+        let (w2, h2) = second;
+        let upper = u64::from(w) * u64::from(h);
+        let lower = u64::from(w2) * u64::from(h2);
+        if lower == 0 {
+            return Cell::new(w, h, thresholds, origin);
+        }
+        if upper == 0 {
+            return Cell::new(w2, h2, thresholds, origin);
+        }
+        let area = upper + lower;
+        if thresholds.len() as u64 != area {
+            return None;
+        }
+        // The band is gcd(h, h₂), and Euclid's coefficients give the
+        // lattice's vector whose `y` it is: −a·h₂ + b·h = band.
+        let (band, b, c) = euclid(i128::from(h), i128::from(h2));
+        let a = -c;
+        let period = i128::from(area) / band;
+        let shift = (a * i128::from(w) + b * i128::from(w2)).rem_euclid(period);
+        let (w, upper) = (i128::from(w), i128::from(upper));
+        let (w2, h) = (i128::from(w2), i128::from(h));
+        let mut brick = vec![0u16; thresholds.len()];
+        for (index, threshold) in thresholds.into_iter().enumerate() {
+            let index = index as i128;
+            // The threshold's pixel `(u, v)` in the pair.
+            let (u, v) = if index < upper {
+                (index % w, index / w)
+            } else {
+                let k = index - upper;
+                (k % w2, h + k / w2)
+            };
+            let row = v % band;
+            let column = (u - (v / band) * shift).rem_euclid(period);
+            let slot = usize::try_from(row * period + column).ok()?;
+            match brick.get_mut(slot) {
+                // A slot written twice would mean the pair does not tile by
+                // the lattice, which it does; refused rather than trusted.
+                Some(held) if *held == 0 => *held = threshold.max(1),
+                _ => return None,
+            }
+        }
+        Some(Cell {
+            period: u32::try_from(period).ok()?,
+            band: u32::try_from(band).ok()?,
+            shift: u32::try_from(shift).ok()?,
+            thresholds: brick,
+            origin,
+        })
+    }
+
+    /// A cell of two squares, the first of side `x` and below it the second
+    /// of side `y`, its first row right under the first's last row and
+    /// starting in its column — [`Cell::two_rectangles`] of `(x, x)` and
+    /// `(y, y)`, tiled by the lattice of `(x, −y)` and its quarter turn
+    /// `(y, x)`: an angled cell of `x² + y²` pixels, turned `atan(y / x)`
+    /// from the device's axes.
+    #[must_use]
+    pub fn two_squares(x: u32, y: u32, thresholds: Vec<u16>, origin: (i32, i32)) -> Option<Cell> {
+        Cell::two_rectangles((x, x), (y, y), thresholds, origin)
     }
 
     /// **The default screen**: the 16 × 16 dispersed-dot matrix,
@@ -66,22 +170,42 @@ impl Cell {
             }
         }
         Cell {
-            width: DEFAULT_SIDE,
-            height: DEFAULT_SIDE,
+            period: DEFAULT_SIDE,
+            band: DEFAULT_SIDE,
+            shift: 0,
             thresholds,
             origin: (0, 0),
         }
     }
 
-    /// The threshold at device pixel `(x, y)`.
-    fn at(&self, x: i64, y: i64) -> u16 {
-        let i = (x - i64::from(self.origin.0)).rem_euclid(i64::from(self.width)) as usize;
-        let j = (y - i64::from(self.origin.1)).rem_euclid(i64::from(self.height)) as usize;
-        self.thresholds
-            .get(j * self.width as usize + i)
-            .copied()
-            .unwrap_or(1)
+    /// Where device row `y`'s thresholds start in the brick, and the column
+    /// of that brick row device pixel `x` reads: `y − oy = q × band + r`, the
+    /// row `r`, and the column `(x − ox − q × shift) mod period`. Both are
+    /// below the brick's length, so an index made of them is inside it.
+    fn row(&self, x: i64, y: i64) -> (usize, usize) {
+        let band = i128::from(self.band.max(1));
+        let period = i128::from(self.period.max(1));
+        let dy = i128::from(y) - i128::from(self.origin.1);
+        let (q, r) = (dy.div_euclid(band), dy.rem_euclid(band));
+        let dx = i128::from(x) - i128::from(self.origin.0) - q * i128::from(self.shift);
+        let column = dx.rem_euclid(period);
+        ((r * period) as usize, column as usize)
     }
+}
+
+/// Euclid's algorithm extended, for `a` and `b` not negative and not both
+/// zero: `(g, s, t)` with `g = gcd(a, b) = s·a + t·b`.
+fn euclid(a: i128, b: i128) -> (i128, i128, i128) {
+    let (mut r0, mut r1) = (a, b);
+    let (mut s0, mut s1) = (1i128, 0i128);
+    let (mut t0, mut t1) = (0i128, 1i128);
+    while r1 != 0 {
+        let q = r0 / r1;
+        (r0, r1) = (r1, r0 - q * r1);
+        (s0, s1) = (s1, s0 - q * s1);
+        (t0, t1) = (t1, t0 - q * t1);
+    }
+    (r0, s0, t0)
 }
 
 /// `B_side(i, j)`, the dispersed-dot matrix of side `side` (a power of two):
@@ -110,17 +234,51 @@ pub fn row_bytes(width: u32) -> usize {
 /// pixel `at` — into packed bits ([`row_bytes`] a row), each black where its
 /// grey is below the cell's threshold at that device pixel: `257 × g < t`,
 /// one comparison in integers whatever the thresholds' depth. A row or a
-/// pixel the plane is short of reads as white.
+/// pixel the plane is short of reads as white. [`screen_each`] with one cell.
 #[must_use]
 pub fn screen(grey: &[u8], width: u32, height: u32, at: (i32, i32), cell: &Cell) -> Vec<u8> {
+    screen_each(grey, width, height, at, core::slice::from_ref(cell), &[])
+}
+
+/// Screens `grey` as [`screen`] does, each pixel against the cell its byte
+/// of `choice` names in `cells` — `choice` a byte a pixel, row by row as
+/// `grey` — and against the first where `choice` is short of the pixel or
+/// names no cell: a plane each of whose pixels a different screen painted
+/// screens as each of them would screen it alone. With no cells every pixel
+/// is white.
+#[must_use]
+pub fn screen_each(
+    grey: &[u8],
+    width: u32,
+    height: u32,
+    at: (i32, i32),
+    cells: &[Cell],
+    choice: &[u8],
+) -> Vec<u8> {
     let stride = row_bytes(width);
     let mut bits = vec![0u8; stride.saturating_mul(height as usize)];
+    // Each cell's brick row and the column the row's first pixel reads,
+    // worked out once a row and only for a cell the row uses.
+    let mut rows: Vec<Option<(usize, usize)>> = vec![None; cells.len()];
     for row in 0..height as usize {
         let y = i64::from(at.1) + row as i64;
+        rows.fill(None);
         for col in 0..width as usize {
-            let g = grey.get(row * width as usize + col).copied().unwrap_or(255);
-            let x = i64::from(at.0) + col as i64;
-            if 257 * u32::from(g) < u32::from(cell.at(x, y)) {
+            let at_pixel = row * width as usize + col;
+            let g = grey.get(at_pixel).copied().unwrap_or(255);
+            let named = choice.get(at_pixel).map_or(0, |&c| usize::from(c));
+            let which = if named < cells.len() { named } else { 0 };
+            let (Some(cell), Some(slot)) = (cells.get(which), rows.get_mut(which)) else {
+                continue;
+            };
+            let (start, first) = *slot.get_or_insert_with(|| cell.row(i64::from(at.0), y));
+            let column = (first as u64 + col as u64) % u64::from(cell.period.max(1));
+            let threshold = cell
+                .thresholds
+                .get(start + column as usize)
+                .copied()
+                .unwrap_or(1);
+            if 257 * u32::from(g) < u32::from(threshold) {
                 if let Some(byte) = bits.get_mut(row * stride + col / 8) {
                     *byte |= 0x80 >> (col % 8);
                 }
@@ -314,5 +472,327 @@ mod tests {
             assert_eq!(by_rows, bits, "grey {g}: fed a row at a time");
             assert_eq!(fed.dropped(), whole.dropped());
         }
+    }
+
+    /// The test's values: a linear congruential generator, so every plane
+    /// and array below is the same on every run.
+    struct Lcg(u64);
+
+    impl Lcg {
+        fn next(&mut self) -> u32 {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (self.0 >> 33) as u32
+        }
+    }
+
+    /// A cell's shape, as the test lays it.
+    #[derive(Clone, Copy, Debug)]
+    enum Shape {
+        /// One rectangle, `(w, h)`.
+        One(u32, u32),
+        /// Two rectangles, the first above the second.
+        Two((u32, u32), (u32, u32)),
+        /// Two squares, of sides `x` and `y`.
+        Squares(u32, u32),
+    }
+
+    impl Shape {
+        /// The first rectangle and the second, `(0, 0)` for none.
+        fn rectangles(self) -> ((u32, u32), (u32, u32)) {
+            match self {
+                Shape::One(w, h) => ((w, h), (0, 0)),
+                Shape::Two(first, second) => (first, second),
+                Shape::Squares(x, y) => ((x, x), (y, y)),
+            }
+        }
+
+        /// How many thresholds the shape holds.
+        fn count(self) -> usize {
+            let ((w, h), (w2, h2)) = self.rectangles();
+            (w * h + w2 * h2) as usize
+        }
+
+        /// The cell of this shape, through the constructor its kind names.
+        fn cell(self, thresholds: Vec<u16>, origin: (i32, i32)) -> Cell {
+            match self {
+                Shape::One(w, h) => Cell::new(w, h, thresholds, origin),
+                Shape::Two(first, second) => {
+                    Cell::two_rectangles(first, second, thresholds, origin)
+                }
+                Shape::Squares(x, y) => Cell::two_squares(x, y, thresholds, origin),
+            }
+            .expect("a cell of the shape")
+        }
+    }
+
+    /// Every shape the tests screen with: one rectangle, two rectangles —
+    /// the second wider, narrower and of another height than the first — and
+    /// two squares, the larger first and second.
+    const SHAPES: [Shape; 10] = [
+        Shape::One(5, 3),
+        Shape::One(1, 1),
+        Shape::One(7, 2),
+        Shape::Two((4, 3), (2, 5)),
+        Shape::Two((3, 2), (5, 1)),
+        Shape::Two((1, 4), (6, 2)),
+        Shape::Two((6, 6), (6, 6)),
+        Shape::Squares(3, 2),
+        Shape::Squares(5, 4),
+        Shape::Squares(1, 3),
+    ];
+
+    /// The test's own tiling of `shape`: its rectangles — the first's first
+    /// pixel at `origin`, the second's first row right under the first's last
+    /// row, from its column — laid there and at every point
+    /// `a·(w, −h₂) + b·(w₂, h)` of the lattice from it. For each device pixel
+    /// of the window `[x0, x0 + w) × [y0, y0 + h)`, row by row, the index into
+    /// the thresholds — the first rectangle's row by row, then the second's —
+    /// of the copy's pixel lying on it. Asserts every pixel of the window lies
+    /// under exactly one copy: the copies tile.
+    fn tiled(shape: Shape, origin: (i32, i32), window: (i32, i32, u32, u32)) -> Vec<usize> {
+        let ((w, h), (w2, h2)) = shape.rectangles();
+        let (w, h, w2, h2) = (i64::from(w), i64::from(h), i64::from(w2), i64::from(h2));
+        let (ox, oy) = (i64::from(origin.0), i64::from(origin.1));
+        let (x0, y0) = (i64::from(window.0), i64::from(window.1));
+        let (ww, wh) = (i64::from(window.2), i64::from(window.3));
+        let mut under: Vec<Option<usize>> = vec![None; (ww * wh) as usize];
+        // Every coefficient of a copy over the window is within the window's
+        // reach from the origin and the copy's own extent.
+        let reach = [x0 - ox, x0 + ww - ox, y0 - oy, y0 + wh - oy]
+            .iter()
+            .map(|v| v.abs())
+            .max()
+            .unwrap_or(0)
+            + w
+            + h
+            + w2
+            + h2
+            + 2;
+        for a in -reach..=reach {
+            for b in -reach..=reach {
+                let (cx, cy) = (ox + a * w + b * w2, oy - a * h2 + b * h);
+                if cx + w.max(w2) <= x0 || cx >= x0 + ww || cy + h + h2 <= y0 || cy >= y0 + wh {
+                    continue;
+                }
+                let pixels = (0..h)
+                    .flat_map(|v| (0..w).map(move |u| (u, v)))
+                    .chain((0..h2).flat_map(|v| (0..w2).map(move |u| (u, h + v))));
+                for (index, (u, v)) in pixels.enumerate() {
+                    let (x, y) = (cx + u, cy + v);
+                    if x < x0 || x >= x0 + ww || y < y0 || y >= y0 + wh {
+                        continue;
+                    }
+                    let slot = &mut under[((y - y0) * ww + (x - x0)) as usize];
+                    assert!(slot.is_none(), "{shape:?}: ({x}, {y}) under two copies");
+                    *slot = Some(index);
+                }
+            }
+        }
+        under
+            .into_iter()
+            .enumerate()
+            .map(|(i, index)| index.unwrap_or_else(|| panic!("{shape:?}: pixel {i} under no copy")))
+            .collect()
+    }
+
+    /// Whether pixel `(x, y)` of packed bits `stride` bytes a row is black.
+    fn black_at(bits: &[u8], stride: usize, x: usize, y: usize) -> bool {
+        bits[y * stride + x / 8] & (0x80 >> (x % 8)) != 0
+    }
+
+    /// **A screened plane is its threshold comparison at every pixel**
+    /// (10.6.4, 10.6.5.3 to 10.6.5.5): each shape — one rectangle, two
+    /// rectangles, two squares — at 8 and 16 bits and from four origins
+    /// screens a plane of greys standing at three corners to the comparison
+    /// the test makes at each pixel with the threshold its own tiling lays
+    /// there: black where the grey is below it, a threshold of 0 read as 1,
+    /// an 8-bit array compared with the grey in 8 bits and a 16-bit one with
+    /// the grey at `257 × g`.
+    #[test]
+    fn a_screened_plane_is_its_threshold_comparison_at_every_pixel() {
+        let mut values = Lcg(7);
+        let (w, h) = (37u32, 29u32);
+        for shape in SHAPES {
+            for sixteen in [false, true] {
+                let top = if sixteen { 65_536 } else { 256 };
+                // Every array holds a 0 and its depth's white among the rest.
+                let array: Vec<u32> = (0..shape.count())
+                    .map(|i| match i % 7 {
+                        0 => 0,
+                        3 => top - 1,
+                        _ => values.next() % top,
+                    })
+                    .collect();
+                let thresholds: Vec<u16> = array
+                    .iter()
+                    .map(|&t| if sixteen { t as u16 } else { 257 * t as u16 })
+                    .collect();
+                for origin in [(0, 0), (3, -2), (-7, 11), (40, 25)] {
+                    let cell = shape.cell(thresholds.clone(), origin);
+                    for at in [(0, 0), (-5, 13), (17, -9)] {
+                        let grey: Vec<u8> = (0..w * h)
+                            .map(|i| match i % 11 {
+                                0 => 0,
+                                5 => 255,
+                                _ => (values.next() % 256) as u8,
+                            })
+                            .collect();
+                        let bits = screen(&grey, w, h, at, &cell);
+                        let laid = tiled(shape, origin, (at.0, at.1, w, h));
+                        let stride = row_bytes(w);
+                        for y in 0..h as usize {
+                            for x in 0..w as usize {
+                                let g = u32::from(grey[y * w as usize + x]);
+                                let t = array[laid[y * w as usize + x]].max(1);
+                                let black = if sixteen { 257 * g < t } else { g < t };
+                                assert_eq!(
+                                    black_at(&bits, stride, x, y),
+                                    black,
+                                    "{shape:?}, {} bits, origin {origin:?}, at {at:?}: \
+                                     pixel ({x}, {y}), grey {g}, threshold {t}",
+                                    if sixteen { 16 } else { 8 }
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// **A screened tile is the screened page under it** (ruling 5): each
+    /// shape, its cell standing at an origin no tile corner shares, screens a
+    /// page and then the page in tiles of 7 and of 11 pixels a side — sizes
+    /// no period of a cell here divides, the last tile of each row and
+    /// column partial — each standing at its corner of the page; every tile
+    /// is the page's bits in its window, and its bits past its width clear.
+    #[test]
+    fn a_screened_tile_is_the_screened_page_under_it() {
+        let mut values = Lcg(11);
+        let (w, h) = (61u32, 47u32);
+        for shape in SHAPES {
+            let thresholds: Vec<u16> = (0..shape.count())
+                .map(|_| (values.next() % 65_536) as u16)
+                .collect();
+            let cell = shape.cell(thresholds, (3, -4));
+            let grey: Vec<u8> = (0..w * h).map(|_| (values.next() % 256) as u8).collect();
+            let page = screen(&grey, w, h, (0, 0), &cell);
+            let page_stride = row_bytes(w);
+            for tile in [7u32, 11] {
+                for ty in (0..h).step_by(tile as usize) {
+                    for tx in (0..w).step_by(tile as usize) {
+                        let (tw, th) = (tile.min(w - tx), tile.min(h - ty));
+                        let window: Vec<u8> = (0..th)
+                            .flat_map(|y| (0..tw).map(move |x| (x, y)))
+                            .map(|(x, y)| grey[((ty + y) * w + tx + x) as usize])
+                            .collect();
+                        let bits = screen(&window, tw, th, (tx as i32, ty as i32), &cell);
+                        let stride = row_bytes(tw);
+                        for y in 0..th as usize {
+                            for x in 0..tw as usize {
+                                assert_eq!(
+                                    black_at(&bits, stride, x, y),
+                                    black_at(&page, page_stride, tx as usize + x, ty as usize + y),
+                                    "{shape:?}, tiles of {tile}: the tile at ({tx}, {ty}), \
+                                     pixel ({x}, {y})"
+                                );
+                            }
+                            for x in tw as usize..stride * 8 {
+                                assert!(!black_at(&bits, stride, x, y), "{shape:?}: padding");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// **Each pixel is screened against the cell it names**: a plane whose
+    /// pixels name, at random, the default screen, a rectangle, two
+    /// rectangles, or no cell at all — which screens against the first —
+    /// is at every pixel the screen of the cell its pixel names; a choice
+    /// shorter than the plane leaves the rest to the first cell, and no cells
+    /// leave every pixel white.
+    #[test]
+    fn each_pixel_is_screened_against_the_cell_it_names() {
+        let mut values = Lcg(23);
+        let (w, h) = (45u32, 31u32);
+        let mut array = |count: usize| -> Vec<u16> {
+            (0..count)
+                .map(|_| (values.next() % 65_536) as u16)
+                .collect()
+        };
+        let cells = [
+            Cell::default_screen(),
+            Cell::new(5, 3, array(15), (2, 9)).expect("a rectangle"),
+            Cell::two_rectangles((4, 3), (2, 5), array(22), (-6, 1)).expect("two rectangles"),
+        ];
+        let mut values = Lcg(29);
+        let grey: Vec<u8> = (0..w * h).map(|_| (values.next() % 256) as u8).collect();
+        let choice: Vec<u8> = (0..w * h).map(|_| (values.next() % 4) as u8).collect();
+        let at = (13, -7);
+        let alone: Vec<Vec<u8>> = cells
+            .iter()
+            .map(|cell| screen(&grey, w, h, at, cell))
+            .collect();
+        let stride = row_bytes(w);
+        let short = &choice[..choice.len() / 2];
+        let each = screen_each(&grey, w, h, at, &cells, &choice);
+        let shortened = screen_each(&grey, w, h, at, &cells, short);
+        for y in 0..h as usize {
+            for x in 0..w as usize {
+                let i = y * w as usize + x;
+                let named = usize::from(choice[i]);
+                let which = if named < cells.len() { named } else { 0 };
+                assert_eq!(
+                    black_at(&each, stride, x, y),
+                    black_at(&alone[which], stride, x, y),
+                    "pixel ({x}, {y}) names {named}"
+                );
+                let which = if i < short.len() { which } else { 0 };
+                assert_eq!(
+                    black_at(&shortened, stride, x, y),
+                    black_at(&alone[which], stride, x, y),
+                    "pixel ({x}, {y}) of a short choice"
+                );
+            }
+        }
+        assert!(
+            screen_each(&grey, w, h, at, &[], &choice)
+                .iter()
+                .all(|&byte| byte == 0),
+            "no cells: every pixel white"
+        );
+    }
+
+    /// **A rectangle with no pixels leaves the other alone**: two rectangles
+    /// or two squares of which one has no pixels make the cell of the other,
+    /// and a count of thresholds other than the pair's makes none.
+    #[test]
+    fn a_rectangle_with_no_pixels_leaves_the_other() {
+        let array = |count: u16| -> Vec<u16> { (1..=count).map(|t| t * 1_000).collect() };
+        let origin = (3, -1);
+        assert_eq!(
+            Cell::two_rectangles((5, 3), (0, 4), array(15), origin),
+            Cell::new(5, 3, array(15), origin)
+        );
+        assert_eq!(
+            Cell::two_rectangles((0, 2), (4, 3), array(12), origin),
+            Cell::new(4, 3, array(12), origin)
+        );
+        assert_eq!(
+            Cell::two_squares(4, 0, array(16), origin),
+            Cell::new(4, 4, array(16), origin)
+        );
+        assert_eq!(
+            Cell::two_squares(0, 3, array(9), origin),
+            Cell::new(3, 3, array(9), origin)
+        );
+        assert!(Cell::two_rectangles((2, 2), (3, 3), array(12), origin).is_none());
+        assert!(Cell::two_squares(0, 0, Vec::new(), origin).is_none());
+        assert!(Cell::new(0, 4, Vec::new(), origin).is_none());
     }
 }
