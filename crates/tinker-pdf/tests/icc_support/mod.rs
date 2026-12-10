@@ -152,3 +152,89 @@ pub fn cmyk_profile() -> Vec<u8> {
     }
     icc_profile(b"prtr", b"CMYK", &[(*b"A2B0", tag)])
 }
+
+/// The paper [`cmyk_proof_profile`] prints on: a warm white below the
+/// connection space's, so ICC-absolute colorimetry shows it.
+pub const PROOF_PAPER: [f64; 3] = [0.93, 0.96, 0.79];
+
+/// The `A2B0` of [`cmyk_proof_profile`] at the inks `ink`, each `0..=1`: the
+/// light each ink leaves, scaled by what the black leaves, as a lightness and
+/// two opponent axes, in `mft2`'s legacy Lab encoding over `0..=1` of the
+/// currency (`L* / 100 · 65280/65535`, `(a* + 128) / 255 · 65280/65535`).
+pub fn proof_ink_lab(ink: [f64; 4]) -> [f64; 3] {
+    let black = 1.0 - 0.92 * ink[3];
+    let red = (1.0 - 0.85 * ink[0]) * black;
+    let green = (1.0 - 0.8 * ink[1]) * black;
+    let blue = (1.0 - 0.75 * ink[2]) * black;
+    let l = 100.0 * (0.3 * red + 0.59 * green + 0.11 * blue);
+    let a = 90.0 * (red - green);
+    let b = 70.0 * (0.5 * (red + green) - blue);
+    let legacy = 65280.0 / 65535.0;
+    [
+        l / 100.0 * legacy,
+        (a + 128.0) / 255.0 * legacy,
+        (b + 128.0) / 255.0 * legacy,
+    ]
+}
+
+/// The `B2A{table}` of [`cmyk_proof_profile`] at the encoded Lab `p`: each
+/// ink rising with the darkness and leaning on its own opponent axis, the
+/// three tables a little apart so each intent answers its own, each held to
+/// `0..=1`.
+pub fn proof_separate(p: [f64; 3], table: usize) -> [f64; 4] {
+    let dark = 1.0 - p[0];
+    let t = table as f64;
+    [
+        (dark * (1.1 - p[1]) * 0.9 + 0.02 * t).clamp(0.0, 1.0),
+        (dark * (0.4 + p[1]) * 0.8).clamp(0.0, 1.0),
+        (dark * (0.3 + p[2]) * 0.85).clamp(0.0, 1.0),
+        (dark * dark * 0.9 - 0.01 * t).clamp(0.0, 1.0),
+    ]
+}
+
+/// The corner `node` of a grid of two points an axis over `inputs` inputs,
+/// the first input's axis slowest: each coordinate 0 or 1.
+pub fn grid_corner(node: usize, inputs: usize) -> Vec<f64> {
+    (0..inputs)
+        .map(|axis| ((node >> (inputs - 1 - axis)) & 1) as f64)
+        .collect()
+}
+
+/// A value held to `0..=1` as `mft2` stores it, a 16-bit node.
+pub fn node16(value: f64) -> u16 {
+    (value.clamp(0.0, 1.0) * 65535.0).round() as u16
+}
+
+/// A version 2 CMYK printer profile over a Lab connection space, the soft
+/// proof profile the proofing tests render through: an `A2B0` of two points
+/// an axis, each corner [`proof_ink_lab`] of its inks, and a `B2A0`, `B2A1`
+/// and `B2A2` of two points an axis, each corner [`proof_separate`] of its
+/// encoded Lab under its own table, printed on [`PROOF_PAPER`]. A grid of two
+/// points an axis is its corners' multilinear interpolation everywhere, so
+/// the profile's equations are a test's own interpolation of these nodes.
+pub fn cmyk_proof_profile() -> Vec<u8> {
+    use transforms::{mft2, profile, xyz, IDENTITY};
+    let a2b0 = mft2(4, 3, 2, IDENTITY, |node, channel| {
+        let ink = grid_corner(node, 4);
+        node16(proof_ink_lab([ink[0], ink[1], ink[2], ink[3]])[channel])
+    });
+    let b2a = |table: usize| {
+        mft2(3, 4, 2, IDENTITY, move |node, channel| {
+            let p = grid_corner(node, 3);
+            node16(proof_separate([p[0], p[1], p[2]], table)[channel])
+        })
+    };
+    profile(
+        0x0240_0000,
+        b"prtr",
+        b"CMYK",
+        b"Lab ",
+        &[
+            (*b"A2B0", a2b0),
+            (*b"B2A0", b2a(0)),
+            (*b"B2A1", b2a(1)),
+            (*b"B2A2", b2a(2)),
+            (*b"wtpt", xyz(PROOF_PAPER)),
+        ],
+    )
+}

@@ -188,7 +188,9 @@ impl CommandStream {
     /// magnification 1 places them, and there is no document to interpret
     /// for another. Nor is `options.simulate_overprint`: a stream holds no
     /// inventory of the page's spots nor where their colours are defined, so
-    /// it draws as a render with the switch off.
+    /// it draws as a render with the switch off. Nor is `options.proof`: a
+    /// stream holds the page's colours as the screen shows them, so it draws
+    /// as a render with no proof.
     #[must_use]
     pub fn render(&self, options: &RenderOptions) -> Bitmap {
         let source =
@@ -204,6 +206,8 @@ impl CommandStream {
             // A stream is drawn in the states it was written in, and a
             // render of it overrides no group.
             Vec::new(),
+            None,
+            // A stream holds the page's colours as the screen shows them.
             None,
             |renderer, source| self.replay_onto(options, renderer, source),
         )

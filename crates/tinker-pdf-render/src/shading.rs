@@ -233,6 +233,9 @@ pub struct ShadingScratch {
     /// intent"). The default is relative colorimetric, 8.6.5.8's initial
     /// intent.
     conversion: Conversion,
+    /// The soft proof each colour is taken to the device of
+    /// ([`ShadingScratch::proofing`]); `None` converts to sRGB as always.
+    proof: Option<std::sync::Arc<tinker_pdf_color::icc::Proof>>,
 }
 
 impl ShadingScratch {
@@ -245,6 +248,20 @@ impl ShadingScratch {
             conversion,
             ..ShadingScratch::default()
         }
+    }
+
+    /// The scratch converting each colour through `proof` where there is one
+    /// (`docs/design/icc.md`, "Where each leg runs", item 2): the colour as
+    /// the proof device's ([`tinker_pdf_color::icc::Proof::colour`]), in this
+    /// scratch's intent, handed back as the light it stands for on the
+    /// device's canvas ([`tinker_pdf_color::icc::Proof::light`]).
+    #[must_use]
+    pub fn proofing(
+        mut self,
+        proof: Option<std::sync::Arc<tinker_pdf_color::icc::Proof>>,
+    ) -> ShadingScratch {
+        self.proof = proof;
+        self
     }
 
     /// How this scratch converts its colours.
@@ -262,6 +279,15 @@ impl ShadingScratch {
     ) -> (u8, u8, u8) {
         self.evaluations = self.evaluations.saturating_add(1);
         function.eval_into(inputs, &mut self.outputs);
+        if let Some(proof) = &self.proof {
+            let colour = proof.colour_with(
+                space,
+                &self.outputs,
+                &mut self.converted,
+                self.conversion.intent,
+            );
+            return proof.light(&colour);
+        }
         space.to_rgb_with_in(&self.outputs, &mut self.converted, self.conversion)
     }
 
@@ -316,6 +342,15 @@ impl ShadingScratch {
 
     /// `components` of `space`, converted, with no function between.
     pub(crate) fn convert(&mut self, space: &ColorSpace, components: &[f64]) -> (u8, u8, u8) {
+        if let Some(proof) = &self.proof {
+            let colour = proof.colour_with(
+                space,
+                components,
+                &mut self.converted,
+                self.conversion.intent,
+            );
+            return proof.light(&colour);
+        }
         space.to_rgb_with_in(components, &mut self.converted, self.conversion)
     }
 

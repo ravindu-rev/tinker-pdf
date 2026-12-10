@@ -527,6 +527,9 @@ pub struct TileRequest {
     /// ([`Renderer::with_overprint`]): the page's answer for a coloured cell
     /// drawn on plates by its plan, false for every other.
     pub overprint: bool,
+    /// The soft proof the page is drawn through ([`Renderer::with_proof`]),
+    /// which the cell is drawn through too; `None` for a render with none.
+    pub proof: Option<Arc<tinker_pdf_color::icc::Proof>>,
 }
 
 /// One rasterized tiling-pattern cell.
@@ -1871,6 +1874,10 @@ pub struct Renderer<'g> {
     /// channels its colour names; false for every other render, every paint
     /// then marking every channel.
     overprint: bool,
+    /// The soft proof the render draws through ([`Renderer::with_proof`]):
+    /// what each colour a shading or a mesh evaluates is taken to, and on a
+    /// CMYK proof what light becomes ink by; `None` for every other render.
+    proof: Option<Arc<tinker_pdf_color::icc::Proof>>,
     /// Whether the last fill painted its path's stroke with it, as the one
     /// object `B` and its kind paint (11.7.4.4, [`Compound`]): the stroke the
     /// interpreter hands next for the same object is then painted already.
@@ -2253,6 +2260,7 @@ impl<'g> Renderer<'g> {
             forced: None,
             plan: None,
             overprint: false,
+            proof: None,
             stroked_with_fill: false,
             held_plates: 0,
             own_plates,
@@ -2642,6 +2650,57 @@ impl<'g> Renderer<'g> {
         self
     }
 
+    /// Draws through the soft proof `proof` (`docs/design/icc.md`, "Soft
+    /// proofing (RC-05)"), the colours the resource seam hands over being
+    /// the proof device's already: each colour a shading or a mesh evaluates
+    /// is taken to the proof device as the seam takes a fill's
+    /// ([`tinker_pdf_color::icc::Proof::colour`]) — as its light on a grey or
+    /// RGB proof's canvas, and on a CMYK proof's plates as its inks — and on
+    /// a CMYK proof every ink canvas, this one and each buffer of ink it
+    /// opens, turns light into ink by the proof's device leg
+    /// ([`InkTables::proofing`]) in place of black generation and
+    /// undercolour removal, which the proof's own separation replaces. A
+    /// tiling cell is drawn through the same proof
+    /// ([`TileRequest::proof`]).
+    #[must_use]
+    pub fn with_proof(mut self, proof: Arc<tinker_pdf_color::icc::Proof>) -> Self {
+        self.proof = Some(proof);
+        let tables = self.proof_ink();
+        if tables.is_some() && inks(self.canvas.format) {
+            self.canvas.set_ink_tables(tables);
+        }
+        self
+    }
+
+    /// The ink tables a CMYK proof turns light into ink by, at relative
+    /// colorimetric, 8.6.5.8's initial intent; `None` under any other proof
+    /// and with none.
+    fn proof_ink(&self) -> Option<Arc<InkTables>> {
+        let proof = self.proof.as_ref().filter(|proof| proof.channels() == 4)?;
+        Some(Arc::new(InkTables::proofing(
+            Arc::clone(proof),
+            tinker_pdf_color::icc::Intent::RelativeColorimetric,
+        )))
+    }
+
+    /// `buffer`, a buffer this renderer opens, turning light into ink as the
+    /// render's own ink canvas does: by a CMYK proof's device leg where one
+    /// is in force and the buffer holds ink.
+    fn proofed_buffer(&self, mut buffer: Canvas) -> Canvas {
+        if inks(buffer.format) {
+            if let Some(tables) = self.proof_ink() {
+                buffer.set_ink_tables(Some(tables));
+            }
+        }
+        buffer
+    }
+
+    /// A shading scratch converting as `conversion` says, through the render's
+    /// proof where one is in force.
+    fn shading_scratch(&self, conversion: Conversion) -> ShadingScratch {
+        ShadingScratch::converting(conversion).proofing(self.proof.clone())
+    }
+
     /// Says the render holds `bytes` of plates live outside this renderer's
     /// own canvas, so every plates buffer it opens is charged beside them
     /// against [`MAX_PLATE_BYTES`]: what a tiling cell's renderer is told of
@@ -2803,11 +2862,23 @@ impl<'g> Renderer<'g> {
     /// (RC-04.13, RC-04.14): on plates by a plan, the space's road to its
     /// tints ([`SpaceTints`]); `None` on every other canvas, and for a space
     /// naming no colorant, whose colours are their light turned into ink.
-    fn shading_plates(&self, space: &ColorSpace) -> Option<SpaceTints> {
+    fn shading_plates(&self, space: &ColorSpace, conversion: Conversion) -> Option<SpaceTints> {
         let (PixelFormat::Plates { spots }, Some(plan)) = (self.canvas.format, &self.plan) else {
             return None;
         };
-        SpaceTints::of(space, plan, spots)
+        match &self.proof {
+            // Under a CMYK proof, a colour reaching no plate of its own is
+            // the proof device's inks (`docs/design/icc.md`, "Where each leg
+            // runs", item 2).
+            Some(proof) if proof.channels() == 4 => Some(SpaceTints::proofing(
+                space,
+                plan,
+                spots,
+                Arc::clone(proof),
+                conversion.intent,
+            )),
+            _ => SpaceTints::of(space, plan, spots),
+        }
     }
 
     /// The state a paint is made with: `state` itself, or under forced
@@ -3166,6 +3237,12 @@ impl<'g> Renderer<'g> {
     /// (10.4.2.4), or `None` with neither set — the device's own, maximum
     /// removal. With one set, the other is `k` itself.
     fn removal_for(&mut self, stored: &StoredParameters) -> Option<Arc<InkTables>> {
+        // Under a soft proof the proof's own separation turns light into ink
+        // (`Renderer::with_proof`), and the page's device-dependent tables
+        // are for another device.
+        if self.proof.is_some() {
+            return None;
+        }
         let (black, removal) = (
             stored.black_generation.as_ref(),
             stored.undercolor_removal.as_ref(),
@@ -3186,6 +3263,7 @@ impl<'g> Renderer<'g> {
         let tables = Arc::new(InkTables {
             black: black.map(|v| (v * 255.0).round() as u8),
             removal: removal.map(|v| (v * 255.0).round() as i16),
+            proof: None,
         });
         if self.removals.len() < 64 {
             self.removals.push((key, Arc::clone(&tables)));
@@ -3550,7 +3628,9 @@ impl<'g> Renderer<'g> {
             Some(bytes) => (format, bytes),
             None => (PixelFormat::CmykA8, 0),
         };
-        let buffer = Canvas::new(width, height, format, Color::TRANSPARENT).at_origin(x0, y0);
+        let buffer = self.proofed_buffer(
+            Canvas::new(width, height, format, Color::TRANSPARENT).at_origin(x0, y0),
+        );
         self.count_group_buffer(&buffer);
         self.counts.group_bound_pixels = self
             .counts
@@ -3655,7 +3735,9 @@ impl<'g> Renderer<'g> {
             Some(bytes) => (format, bytes),
             None => (PixelFormat::CmykA8, 0),
         };
-        let buffer = Canvas::new(width, height, format, Color::TRANSPARENT).at_origin(x0, y0);
+        let buffer = self.proofed_buffer(
+            Canvas::new(width, height, format, Color::TRANSPARENT).at_origin(x0, y0),
+        );
         self.count_group_buffer(&buffer);
         self.counts.group_bound_pixels = self
             .counts
@@ -3855,7 +3937,8 @@ impl<'g> Renderer<'g> {
             PixelFormat::Plates { .. } => PixelFormat::CmykA8,
             format => format,
         };
-        let buffer = Canvas::new(width, height, format, background).at_origin(x0, y0);
+        let buffer =
+            self.proofed_buffer(Canvas::new(width, height, format, background).at_origin(x0, y0));
         self.count_group_buffer(&buffer);
         self.counts.group_bound_pixels = self
             .counts
@@ -4173,7 +4256,7 @@ impl<'g> Renderer<'g> {
         };
         // On plates by a plan, the colours' tints (RC-04.13); a space naming
         // only `/None` has no effect on the page.
-        let mut plates = self.shading_plates(shading.space());
+        let mut plates = self.shading_plates(shading.space(), conversion);
         if plates.as_ref().is_some_and(SpaceTints::paints_nothing) {
             return true;
         }
@@ -4195,7 +4278,7 @@ impl<'g> Renderer<'g> {
         let (ox, oy) = self.canvas.origin();
         let (x_start, y_start, x_end, y_end) =
             area.overlap_at((ox, oy), self.canvas.width, self.canvas.height);
-        let mut scratch = ShadingScratch::converting(conversion);
+        let mut scratch = self.shading_scratch(conversion);
         // P-14.5: through a table, where the shape's rectangle on the whole
         // page asks for more colours than the table holds — but not on plates,
         // whose tints are read off each colour's own evaluation.
@@ -4308,7 +4391,7 @@ impl<'g> Renderer<'g> {
         conversion: Conversion,
         overprint: Overprint,
     ) -> bool {
-        let plates = self.shading_plates(&mesh.space);
+        let plates = self.shading_plates(&mesh.space, conversion);
         if plates.as_ref().is_some_and(SpaceTints::paints_nothing) {
             return true;
         }
@@ -4356,7 +4439,7 @@ impl<'g> Renderer<'g> {
         // force at the paint, the table's entries among them. On plates the
         // tints are read off each colour's own evaluation, so there is no
         // table.
-        let mut kept = ShadingScratch::converting(conversion);
+        let mut kept = self.shading_scratch(conversion);
         if let (Some(function), 1, None) = (&mesh.function, mesh.components, &plates) {
             let (low, high) = tessellation
                 .values
@@ -4742,6 +4825,7 @@ impl<'g> Renderer<'g> {
             overprint: self.overprint && plates.is_some(),
             plates,
             plate_bytes,
+            proof: self.proof.clone(),
         };
         let Some(tile) = self.glyphs.tile(name, &request) else {
             return false;
@@ -6932,7 +7016,7 @@ impl Device for Renderer<'_> {
         tally(&mut self.counts.drawn_shadings);
         // On plates by a plan, the colours' tints (RC-04.13); a space naming
         // only `/None` has no effect on the page.
-        let mut plates = self.shading_plates(shading.space());
+        let mut plates = self.shading_plates(shading.space(), conversion);
         if plates.as_ref().is_some_and(SpaceTints::paints_nothing) {
             return;
         }
@@ -6955,7 +7039,7 @@ impl Device for Renderer<'_> {
                 .unwrap_or_else(|| Mask::uniform(ox, oy, width, height, 255));
             self.knockout_restore(&restore);
         }
-        let mut scratch = ShadingScratch::converting(conversion);
+        let mut scratch = self.shading_scratch(conversion);
         // P-14.5, decided on the clip's rectangle on the whole page, and not
         // on plates, as `fill_with_shading` says.
         if let (Some((space, function)), None) = (shading.parametric(), &plates) {

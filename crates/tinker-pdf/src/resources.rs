@@ -42,7 +42,7 @@ use crate::cache::{
 use crate::fonts::{self, FontProvider, FontRequest};
 use crate::optional::OptionalContent;
 use crate::stats::{self, Counter, Work};
-use crate::{LayerOptions, Usage};
+use crate::{LayerOptions, SoftProof, Usage};
 
 /// Extracted glyph outlines, keyed by font identity and character code.
 ///
@@ -342,6 +342,9 @@ struct DecodeAsk<'a> {
     /// whose plates its samples' tints are kept on beside their light
     /// (RC-04.12, [`ImagePlating`]); `None` for every other decode.
     plates: Option<&'a PlatePlan>,
+    /// The soft proof the image is drawn through, where the render draws
+    /// through one: never a soft mask's, whose samples are opacity.
+    proof: Option<&'a Arc<icc::Proof>>,
 }
 
 /// A JPEG 2000 codestream as its header and its dictionary give it, which
@@ -1226,6 +1229,11 @@ pub(crate) struct Operation {
     /// text says (`docs/design/extraction-options.md`). False for every
     /// other operation, a render reporting what it cannot draw.
     quiet_glyphs: bool,
+    /// The soft proof the render draws through (`crate::RenderOptions::proof`),
+    /// which every colour the operation's scopes read is taken to the device
+    /// of: `None` for a render with none and every operation that is not a
+    /// render.
+    proof: Option<SoftProof>,
 }
 
 impl Operation {
@@ -1248,7 +1256,25 @@ impl Operation {
             cache: None,
             parallelism: Parallelism::Serial,
             quiet_glyphs: false,
+            proof: None,
         }
+    }
+
+    /// This operation, drawing through `proof` where there is one
+    /// (`docs/design/icc.md`, "Where each leg runs"): every colour its scopes
+    /// read — a fill's, a stroke's, a glyph's, an image's samples — is the
+    /// proof device's.
+    pub(crate) fn proofing(self, proof: Option<&SoftProof>) -> Operation {
+        Operation {
+            proof: proof.cloned(),
+            ..self
+        }
+    }
+
+    /// The soft proof the operation draws through, where it draws through
+    /// one.
+    pub(crate) fn proof(&self) -> Option<&SoftProof> {
+        self.proof.as_ref()
     }
 
     /// This operation, reporting no glyph its font does not carry: a text
@@ -1300,6 +1326,7 @@ impl Operation {
             cache: None,
             parallelism: Parallelism::Serial,
             quiet_glyphs: false,
+            proof: None,
         }
     }
 
@@ -1508,6 +1535,28 @@ fn invert_if_decode_reverses(decode: &[(f64, f64)], rgb: &mut [u8]) {
     }
 }
 
+/// Each colour of `rgb`, light read as sRGB three bytes a sample, as the
+/// light it stands for on the canvas of `proof`'s device: its device leg at
+/// `intent`, then [`icc::Proof::light`] — a colour converted once however
+/// often the samples repeat it.
+fn proofed_light(rgb: &mut [u8], proof: &icc::Proof, intent: icc::Intent) {
+    let mut converted: HashMap<[u8; 3], [u8; 3]> = HashMap::new();
+    for sample in rgb.chunks_exact_mut(3) {
+        let light = [sample[0], sample[1], sample[2]];
+        let shown = match converted.get(&light) {
+            Some(shown) => *shown,
+            None => {
+                let (r, g, b) = proof.light(&proof.device(light, intent));
+                if converted.len() < REMEMBERED_COLOURS {
+                    converted.insert(light, [r, g, b]);
+                }
+                [r, g, b]
+            }
+        };
+        sample.copy_from_slice(&shown);
+    }
+}
+
 /// What an inline image is called in a warning. It has no resource name to be
 /// called anything else by, which is also why it is not cached.
 pub(crate) const INLINE_NAME: &str = "inline";
@@ -1563,6 +1612,7 @@ fn jpeg_components(color: JpegColor) -> u8 {
 /// samples written as a stream in the same space draw the same bytes — by the
 /// converter the image's space, depth and `/Decode` choose ([`Converter`]),
 /// what it asks of the conversion counted into `work`.
+#[allow(clippy::too_many_arguments)]
 fn samples_in_space(
     space: &ColorSpace,
     samples: &[u8],
@@ -1570,10 +1620,11 @@ fn samples_in_space(
     bpc: u32,
     decode: &[(f64, f64)],
     conversion: icc::Conversion,
+    proof: Option<&Arc<icc::Proof>>,
     work: Option<&Work>,
 ) -> Vec<u8> {
     let mut rgb = Vec::with_capacity(pixels.saturating_mul(3));
-    let mut converter = SpaceSamples::new(space, bpc, decode, conversion);
+    let mut converter = SpaceSamples::new(space, bpc, decode, conversion, proof);
     converter.extend(space, samples, pixels, &mut rgb);
     converter.count_into(work);
     rgb
@@ -1607,6 +1658,9 @@ struct SampleLayout<'a> {
     /// The tally the colours the loop converts are counted into
     /// ([`crate::Stats::image_colours_converted`]), when the operation counts.
     work: Option<&'a Work>,
+    /// The soft proof the image is drawn through, where the render draws
+    /// through one: each sample's colour is the proof device's.
+    proof: Option<&'a Arc<icc::Proof>>,
 }
 
 /// What an image's samples put on the plates of a separations render by
@@ -1630,7 +1684,8 @@ fn plate_samples(
         decode,
         ..
     } = *layout;
-    let mut tints = match ImagePlating::of(space, plan)? {
+    let plating = ImagePlating::drawn(space, plan, layout.proof, layout.conversion.intent)?;
+    let mut tints = match plating {
         ImagePlating::Nothing => return Some(ImagePlates::Nothing),
         ImagePlating::Tints(tints) => tints,
     };
@@ -1701,6 +1756,14 @@ fn identity_pixels(data: &[u8], layout: &SampleLayout<'_>) -> Option<Vec<u8>> {
         ColorSpace::DeviceRgb => false,
         _ => return None,
     };
+    // Through a soft proof a sample is its own colour only on a device of
+    // its own family: grey on a grey one, RGB on an RGB one.
+    if layout
+        .proof
+        .is_some_and(|proof| proof.channels() != layout.n)
+    {
+        return None;
+    }
     if layout.mask
         || layout.color_key.is_some()
         || layout.bpc != 8
@@ -1750,6 +1813,7 @@ fn one_bit_outcomes(layout: &SampleLayout<'_>) -> Option<[([u8; 3], u8); 2]> {
         color_key,
         conversion,
         work,
+        proof,
         ..
     } = *layout;
     if bpc != 1 || n != 1 {
@@ -1763,7 +1827,7 @@ fn one_bit_outcomes(layout: &SampleLayout<'_>) -> Option<[([u8; 3], u8); 2]> {
         if mask {
             return ([0, 0, 0], if value < 0.5 { 255 } else { 0 });
         }
-        let (r, g, b) = converted(space, &[value], conversion);
+        let (r, g, b) = converted(space, &[value], conversion, proof.map(|proof| &**proof));
         let keyed = color_key.is_some_and(|ranges| {
             // An absent range can never match, as in the general loop.
             let (lo, hi) = ranges.first().copied().unwrap_or((1, 0));
@@ -1953,6 +2017,7 @@ fn general_pixels(data: &[u8], layout: &SampleLayout<'_>) -> (Vec<u8>, Vec<u8>) 
         color_key,
         conversion,
         work,
+        proof,
     } = *layout;
     let pixels = (width as usize).saturating_mul(height as usize);
     let mut rgb = Vec::with_capacity(pixels.saturating_mul(3));
@@ -1960,7 +2025,15 @@ fn general_pixels(data: &[u8], layout: &SampleLayout<'_>) -> (Vec<u8>, Vec<u8>) 
     let row_bits = (width as usize) * n * (bpc as usize);
     let row_bytes = row_bits.div_ceil(8);
     let max = ((1u32 << bpc.min(16)) - 1) as f64;
-    let mut converter = Converter::new(space, n, bpc, decode, conversion, color_key.is_some());
+    let mut converter = Converter::new(
+        space,
+        n,
+        bpc,
+        decode,
+        conversion,
+        color_key.is_some(),
+        proof,
+    );
     // Samples of whole bytes run on from row to row with nothing between
     // them (8.9.3), so an image no mask or colour key reads a sample at a
     // time converts as one run.
@@ -2038,11 +2111,21 @@ thread_local! {
 }
 
 /// `space.to_rgb_in(components, conversion)` for the sample loops, counted
-/// under `cfg(test)`.
-fn converted(space: &ColorSpace, components: &[f64], conversion: icc::Conversion) -> (u8, u8, u8) {
+/// under `cfg(test)` — or, under a soft proof, the light the colour on the
+/// proof device stands for on its canvas ([`icc::Proof::colour`],
+/// [`icc::Proof::light`]).
+fn converted(
+    space: &ColorSpace,
+    components: &[f64],
+    conversion: icc::Conversion,
+    proof: Option<&icc::Proof>,
+) -> (u8, u8, u8) {
     #[cfg(test)]
     SAMPLE_CONVERSIONS.with(|count| count.set(count.get() + 1));
-    space.to_rgb_in(components, conversion)
+    match proof {
+        Some(proof) => proof.light(&proof.colour(space, components, conversion.intent)),
+        None => space.to_rgb_in(components, conversion),
+    }
 }
 
 /// [`converted`] through `scratch`, which the caller keeps: a `/Separation`
@@ -2053,10 +2136,16 @@ fn converted_with(
     components: &[f64],
     scratch: &mut Vec<f64>,
     conversion: icc::Conversion,
+    proof: Option<&icc::Proof>,
 ) -> (u8, u8, u8) {
     #[cfg(test)]
     SAMPLE_CONVERSIONS.with(|count| count.set(count.get() + 1));
-    space.to_rgb_with_in(components, scratch, conversion)
+    match proof {
+        Some(proof) => {
+            proof.light(&proof.colour_with(space, components, scratch, conversion.intent))
+        }
+        None => space.to_rgb_with_in(components, scratch, conversion),
+    }
 }
 
 /// An entry of a converter's table that holds no colour yet: no colour packs
@@ -2091,6 +2180,9 @@ struct Converter {
     max: f64,
     /// How a pixel's colour converts: in the intent the image's colours take.
     conversion: icc::Conversion,
+    /// The soft proof each colour is taken to the device of, where the
+    /// render draws through one.
+    proof: Option<Arc<icc::Proof>>,
     arm: Arm,
     /// What the converter has asked of the space's conversion.
     converted: u64,
@@ -2148,7 +2240,10 @@ enum Arm {
 impl Converter {
     /// The converter for an image of `n` values of `bpc` bits a pixel in
     /// `space` under `decode`, its colours converted as `conversion` says,
-    /// `keyed` where a colour key reads its samples (8.9.6.4).
+    /// `keyed` where a colour key reads its samples (8.9.6.4) — through
+    /// `proof` where there is one, by the arms whose colours are a function
+    /// of their own samples alone: a table over one component's values, and
+    /// the general one, remembering what it converted.
     fn new(
         space: &ColorSpace,
         n: usize,
@@ -2156,13 +2251,19 @@ impl Converter {
         decode: &[(f64, f64)],
         conversion: icc::Conversion,
         keyed: bool,
+        proof: Option<&Arc<icc::Proof>>,
     ) -> Converter {
+        let arm = match proof {
+            Some(_) => Arm::proofed(space, n, bpc),
+            None => Arm::choose(space, n, bpc, decode, keyed),
+        };
         Converter {
             n,
             bpc,
             max: ((1u32 << bpc.min(16)) - 1) as f64,
             conversion,
-            arm: Arm::choose(space, n, bpc, decode, keyed),
+            proof: proof.cloned(),
+            arm,
             converted: 0,
             values: Vec::with_capacity(n),
         }
@@ -2184,6 +2285,7 @@ impl Converter {
     ) -> (u8, u8, u8) {
         let value = |c: usize| values.get(c).copied().unwrap_or(0);
         let (max, conversion) = (self.max, self.conversion);
+        let proof = self.proof.as_deref();
         match &mut self.arm {
             Arm::Copy { grey: true } => {
                 let v = byte_of(value(0));
@@ -2213,6 +2315,7 @@ impl Converter {
                             &[component(space, decode, 0, value(0), max)],
                             scratch,
                             conversion,
+                            proof,
                         );
                         self.converted += 1;
                         if let Some(slot) = colours.get_mut(at) {
@@ -2232,7 +2335,7 @@ impl Converter {
                     }
                 }
                 let components = [0, 1, 2, 3].map(|c| f64::from(value(c) & 0xFF) / 255.0);
-                let (r, g, b) = converted(space, &components, conversion);
+                let (r, g, b) = converted(space, &components, conversion, proof);
                 self.converted += 1;
                 for (c, channel) in [r, g, b].into_iter().enumerate() {
                     if let Some(slot) = light.get_mut(at(value(c))) {
@@ -2257,14 +2360,14 @@ impl Converter {
                         let mut fresh = false;
                         let colour = table.convert(key, || {
                             fresh = true;
-                            converted_with(space, components, scratch, conversion)
+                            converted_with(space, components, scratch, conversion, proof)
                         });
                         self.converted += u64::from(fresh);
                         colour
                     }
                     None => {
                         self.converted += 1;
-                        converted_with(space, components, scratch, conversion)
+                        converted_with(space, components, scratch, conversion, proof)
                     }
                 }
             }
@@ -2357,6 +2460,25 @@ impl Converter {
 
 impl Arm {
     /// The arm for an image of `n` values of `bpc` bits a pixel in `space`
+    /// drawn through a soft proof: a table over the values of one component
+    /// of at most eight bits, and every other image the general arm,
+    /// remembering what it converted wherever the samples fit its key, since
+    /// a proofed colour is dear whatever its space.
+    fn proofed(space: &ColorSpace, n: usize, bpc: u32) -> Arm {
+        if n == 1 && bpc <= 8 {
+            return Arm::Values {
+                colours: vec![UNFILLED; 1usize << bpc.max(1)],
+                scratch: Vec::new(),
+            };
+        }
+        Arm::General {
+            remembered: Remembered::proofed(n, bpc),
+            components: Vec::with_capacity(n),
+            scratch: Vec::with_capacity(space.components()),
+        }
+    }
+
+    /// The arm for an image of `n` values of `bpc` bits a pixel in `space`
     /// under `decode`, `keyed` where a colour key reads its samples.
     fn choose(space: &ColorSpace, n: usize, bpc: u32, decode: &[(f64, f64)], keyed: bool) -> Arm {
         // Every `/Decode` pair the components read `[0 1]` or absent, so a
@@ -2436,10 +2558,19 @@ impl<'d> SpaceSamples<'d> {
         bpc: u32,
         decode: &'d [(f64, f64)],
         conversion: icc::Conversion,
+        proof: Option<&Arc<icc::Proof>>,
     ) -> SpaceSamples<'d> {
         SpaceSamples {
             decode,
-            converter: Converter::new(space, space.components(), bpc, decode, conversion, false),
+            converter: Converter::new(
+                space,
+                space.components(),
+                bpc,
+                decode,
+                conversion,
+                false,
+                proof,
+            ),
         }
     }
 
@@ -2481,6 +2612,9 @@ struct JpegInto<'r, 'd> {
     rgb: Vec<u8>,
     /// The plan of a separations render the image is decoded for (RC-04.12).
     plates: Option<&'d PlatePlan>,
+    /// The soft proof the image is drawn through, where the render draws
+    /// through one.
+    proof: Option<&'d Arc<icc::Proof>>,
     /// Each sample's tints on the plan's plates, worked out by the space
     /// the samples are drawn in — the dictionary's, or DeviceCMYK for a CMYK
     /// JPEG drawn in its own colour — where that space names colorants.
@@ -2510,11 +2644,22 @@ impl JpegSink for JpegInto<'_, '_> {
         let pixels = self.width.saturating_mul(layout.height as usize);
         self.rgb = Vec::with_capacity(pixels.saturating_mul(3));
         let components = usize::from(jpeg_components(layout.color));
+        // Through a soft proof the codec's own colour is drawn as the device
+        // space of its components, so each sample is taken to the proof
+        // device from its own components, `/Decode` read before the space
+        // as the loop reads it.
+        let own = self.proof.map(|_| match layout.color {
+            JpegColor::Gray => ColorSpace::DeviceGray,
+            JpegColor::Rgb => ColorSpace::DeviceRgb,
+            JpegColor::Cmyk | JpegColor::CmykInverted => ColorSpace::DeviceCmyk,
+        });
         self.space = self
             .resources
             .codec_space(self.named.take(), components, self.name)
+            .or(own)
             .map(|space| {
-                let converter = SpaceSamples::new(&space, 8, self.decode, self.conversion);
+                let converter =
+                    SpaceSamples::new(&space, 8, self.decode, self.conversion, self.proof);
                 (space, converter)
             });
         // The space the samples' tints are read in: the one they are drawn
@@ -2525,7 +2670,7 @@ impl JpegSink for JpegInto<'_, '_> {
             (None, JpegColor::Gray | JpegColor::Rgb) => None,
         };
         if let (Some(plan), Some(space)) = (self.plates, tinted) {
-            match ImagePlating::of(&space, plan) {
+            match ImagePlating::drawn(&space, plan, self.proof, self.conversion.intent) {
                 Some(ImagePlating::Tints(tints)) => {
                     self.plate_tints = Vec::with_capacity(pixels.saturating_mul(tints.channels()));
                     self.tints = Some((tints, space));
@@ -2544,6 +2689,7 @@ impl JpegSink for JpegInto<'_, '_> {
                 &[],
                 icc::Conversion::default(),
                 false,
+                None,
             )
         });
     }
@@ -3629,6 +3775,26 @@ impl PageResources {
         }
     }
 
+    /// What a colour of the space named `space` is on the device of the
+    /// render's soft proof, converted in `intent` (`docs/design/icc.md`,
+    /// "What a colour is on the proof device"): the space as painted — a
+    /// device space this scope remaps is its default — through the proof's
+    /// table, or `None` with no proof or no such space.
+    fn proofed_color(
+        &self,
+        space: &[u8],
+        components: &[f64],
+        intent: tinker_pdf_content::RenderingIntent,
+    ) -> Option<tinker_pdf_color::icc::ProofColour> {
+        let proof = self.op.proof()?.proof();
+        self.painted_color(
+            space,
+            components,
+            intent,
+            |space, components, conversion| proof.colour(space, components, conversion.intent),
+        )
+    }
+
     /// `read` of the colour space a resource name selects (8.6.6), as
     /// `answer` reads it, or `None` for a name that selects none. As painted,
     /// a device space this scope remaps is its default (8.6.5.6); as
@@ -4604,6 +4770,11 @@ impl FontSource for PageResources {
     /// may hold, where the document keeps forms' drawings; nothing without
     /// a budget, or with one of zero, which keeps none.
     fn form_recording_bytes(&self) -> usize {
+        // A form drawn through a soft proof is the draw's own: the document's
+        // cache keeps drawings of the page's own colours.
+        if self.op.proof().is_some() {
+            return 0;
+        }
         self.op.cache().map_or(0, |cache| {
             usize::try_from(cache.limits().bytes)
                 .unwrap_or(usize::MAX)
@@ -4725,6 +4896,12 @@ impl FontSource for PageResources {
         components: &[f64],
         intent: tinker_pdf_content::RenderingIntent,
     ) -> Option<Rgb> {
+        if let Some(proof) = self.op.proof() {
+            let (r, g, b) = proof
+                .proof()
+                .light(&self.proofed_color(space, components, intent)?);
+            return Some(Rgb { r, g, b });
+        }
         let (r, g, b) = self.painted_color(space, components, intent, ColorSpace::to_rgb_in)?;
         Some(Rgb { r, g, b })
     }
@@ -4735,6 +4912,13 @@ impl FontSource for PageResources {
         components: &[f64],
         intent: tinker_pdf_content::RenderingIntent,
     ) -> Option<(Rgb, Rgb16)> {
+        // A proofed colour is the device's bytes, which refine nothing: its
+        // light at sixteen bits is the bytes widened.
+        if self.op.proof().is_some() {
+            return self
+                .resolve_color(space, components, intent)
+                .map(|light| (light, Rgb16::widen(light)));
+        }
         // One evaluation: the colour crate's 16-bit answer tops out at the
         // bytes `to_rgb_in` gives, so the bytes are its top bytes
         // (`docs/design/sixteen-bit.md`, "Resolved colour").
@@ -4749,7 +4933,12 @@ impl FontSource for PageResources {
         self.named_space(space, Answer::Selected, ColorSpace::components)
     }
 
-    fn resolve_ink(&self, space: &[u8], components: &[f64]) -> Option<[u8; 4]> {
+    fn resolve_ink(
+        &self,
+        space: &[u8],
+        components: &[f64],
+        intent: tinker_pdf_content::RenderingIntent,
+    ) -> Option<[u8; 4]> {
         // 8.6.4.4: DeviceCMYK's own components, clamped as `to_rgb` clamps
         // them. Every other space — an ICC CMYK profile included, whose
         // components are a profile's to interpret — stays light.
@@ -4758,9 +4947,26 @@ impl FontSource for PageResources {
         // document's own ink under a `/DefaultCMYK` while its light is the
         // default's: H-135's default until the owner decides, and choosing
         // conversion instead is this one check.
-        if !self.named_space(space, Answer::Selected, |space| {
+        let own = self.named_space(space, Answer::Selected, |space| {
             *space == ColorSpace::DeviceCmyk
-        })? {
+        })?;
+        // Under a soft proof only a CMYK device composites in ink, and there
+        // every colour is ink: DeviceCMYK's own, as selected, and every other
+        // the proof device's (`docs/design/icc.md`, "What a colour is on the
+        // proof device"). A grey or RGB device's colours are its light, which
+        // a group of ink holds by 8.6.4.4 and gives back exactly.
+        if let Some(proof) = self.op.proof() {
+            if !proof.inks() {
+                return None;
+            }
+            if !own {
+                let colour = self.proofed_color(space, components, intent)?;
+                return match *colour.channels() {
+                    [c, m, y, k] => Some([c, m, y, k]),
+                    _ => None,
+                };
+            }
+        } else if !own {
             return None;
         }
         let byte = |i: usize| {
@@ -4808,10 +5014,17 @@ impl FontSource for PageResources {
         // The space as selected, as `resolve_ink` asks: a DeviceCMYK colour
         // under a `/DefaultCMYK` keeps its own components on the process
         // colorants, H-135's default, which the process plates inherit.
-        self.named_space(space, Answer::Selected, |selected| {
+        let mut tints = self.named_space(space, Answer::Selected, |selected| {
             colorant_tints(selected, components, (light.r, light.g, light.b))
-        })?
-        .map(Arc::new)
+        })??;
+        // Under a CMYK soft proof a colour reverting through its alternate
+        // paints the proof device's inks of its alternate's colour, as its
+        // ink slot does (`docs/design/icc.md`, "What a colour is on the
+        // proof device").
+        if tints.alternate.is_some() && self.op.proof().is_some_and(SoftProof::inks) {
+            tints.alternate = self.resolve_ink(space, components, intent);
+        }
+        Some(Arc::new(tints))
     }
 
     fn initial_color(&self, space: &[u8]) -> Option<Vec<f64>> {
@@ -4824,10 +5037,14 @@ impl FontSource for PageResources {
 
     fn device_defaults(&self) -> DeviceDefaults {
         let defaults = self.defaults();
+        // Under a soft proof every device colour is asked of the seam, which
+        // takes it to the proof device (`docs/design/icc.md`, "Where each leg
+        // runs", item 2), as a remapped one is.
+        let proofed = self.op.proof().is_some();
         DeviceDefaults {
-            gray: defaults.gray.is_some(),
-            rgb: defaults.rgb.is_some(),
-            cmyk: defaults.cmyk.is_some(),
+            gray: proofed || defaults.gray.is_some(),
+            rgb: proofed || defaults.rgb.is_some(),
+            cmyk: proofed || defaults.cmyk.is_some(),
         }
     }
 
@@ -5526,7 +5743,9 @@ impl GlyphSource for PageResources {
         // has no cell to draw, and declining here is what turns it back into
         // the reported gap it was.
         let reference = reference?;
-        let Some(cache) = self.op.cache() else {
+        // A cell drawn through a soft proof is the draw's own: the document's
+        // cache keeps cells of the page's own colours.
+        let (Some(cache), None) = (self.op.cache(), &request.proof) else {
             let drawn = self.drawn_cell(&dict, reference, request, None)?;
             drawn.say_again(self);
             return Some(drawn.tile);
@@ -5632,6 +5851,14 @@ impl GlyphSource for PageResources {
         request: &ImageRequest,
         intent: RenderingIntent,
     ) -> Result<Option<DecodedImage>, String> {
+        // A decode drawn through a soft proof is the draw's own, as a decode
+        // for plates is: the scope's and the document's caches keep the
+        // page's own colours, and a proof's are one render's.
+        if self.op.proof().is_some() {
+            self.count(Counter::ImagesDecoded);
+            let Decoded { image, .. } = self.decode_image(name, request, intent, None, None);
+            return image.map(Some);
+        }
         // A document with a budget keeps an image XObject's decodes across its
         // renders; an inline image has no object to key it by, and an
         // XObject that is no image is answered as it always was, below.
@@ -5729,6 +5956,11 @@ pub(crate) fn paint_cell<G: GlyphSource>(
         renderer = renderer
             .with_plates(Arc::clone(plan))
             .with_overprint(request.overprint);
+    }
+    // And through the page's soft proof, its shadings' colours and the light
+    // it turns into ink taken to the proof device as the page's are.
+    if let Some(proof) = &request.proof {
+        renderer = renderer.with_proof(Arc::clone(proof));
     }
 
     // 8.7.3.2: the cell is clipped to its `/BBox`. The buffer is already that
@@ -7437,6 +7669,7 @@ impl PageResources {
                 conversion,
                 room,
                 plates,
+                proof: self.op.proof().map(SoftProof::proof),
             }
         } else {
             DecodeAsk {
@@ -7444,6 +7677,7 @@ impl PageResources {
                 conversion,
                 room: None,
                 plates,
+                proof: self.op.proof().map(SoftProof::proof),
             }
         };
         let decoded = self
@@ -7739,6 +7973,7 @@ impl PageResources {
             conversion,
             room,
             plates,
+            proof,
         } = ask;
         let indexed = matches!(named, Some(ColorSpace::Indexed { .. }));
         let (request, room) = if indexed {
@@ -7758,6 +7993,7 @@ impl PageResources {
             width: 0,
             rgb: Vec::new(),
             plates,
+            proof,
             tints: None,
             nothing: false,
             plate_tints: Vec::new(),
@@ -7900,6 +8136,7 @@ impl PageResources {
             conversion,
             room,
             plates,
+            proof,
         } = ask;
         let smask_in_data = dict.get_int(self.name(b"SMaskInData")).unwrap_or(0);
         let image_mask = dict.get_bool(self.name(b"ImageMask")).unwrap_or(false);
@@ -7991,10 +8228,20 @@ impl PageResources {
                     bits,
                     &[],
                     conversion,
+                    proof,
                     self.op.work.as_deref(),
                 )
             }
-            None => Self::jpx_own_colour(&image, count)?,
+            // A codestream's own colour is read as sRGB, as the screen reads
+            // it, and through a soft proof taken to the proof device from
+            // that light.
+            None => {
+                let mut rgb = Self::jpx_own_colour(&image, count)?;
+                if let Some(proof) = proof {
+                    proofed_light(&mut rgb, proof, conversion.intent);
+                }
+                rgb
+            }
         };
 
         // `/SMaskInData` (Table 89): 0 means ignore any opacity the codestream
@@ -8054,47 +8301,49 @@ impl PageResources {
             (None, _) => None,
         };
         let plates = match (plates, tinted) {
-            (Some(plan), Some(space)) => match ImagePlating::of(&space, plan) {
-                Some(ImagePlating::Nothing) => Some(ImagePlates::Nothing),
-                Some(ImagePlating::Tints(mut tints)) => {
-                    let per = usize::from(image.components);
-                    let wide = image.precision > 8;
-                    let (bits, max) = if wide { (16, 65535) } else { (8, 255) };
-                    let mut out = Vec::with_capacity(count.saturating_mul(tints.channels()));
-                    let mut values = Vec::with_capacity(per);
-                    for i in 0..count {
-                        let a = alpha.get(i).copied().map_or(255, u32::from);
-                        values.clear();
-                        for c in 0..per {
-                            let at = i * per + c;
-                            let raw = if wide {
-                                let hi = image.samples.get(at * 2).copied().unwrap_or(0);
-                                let lo = image.samples.get(at * 2 + 1).copied().unwrap_or(0);
-                                u32::from(u16::from_be_bytes([hi, lo]))
-                            } else {
-                                u32::from(image.samples.get(at).copied().unwrap_or(0))
+            (Some(plan), Some(space)) => {
+                match ImagePlating::drawn(&space, plan, proof, conversion.intent) {
+                    Some(ImagePlating::Nothing) => Some(ImagePlates::Nothing),
+                    Some(ImagePlating::Tints(mut tints)) => {
+                        let per = usize::from(image.components);
+                        let wide = image.precision > 8;
+                        let (bits, max) = if wide { (16, 65535) } else { (8, 255) };
+                        let mut out = Vec::with_capacity(count.saturating_mul(tints.channels()));
+                        let mut values = Vec::with_capacity(per);
+                        for i in 0..count {
+                            let a = alpha.get(i).copied().map_or(255, u32::from);
+                            values.clear();
+                            for c in 0..per {
+                                let at = i * per + c;
+                                let raw = if wide {
+                                    let hi = image.samples.get(at * 2).copied().unwrap_or(0);
+                                    let lo = image.samples.get(at * 2 + 1).copied().unwrap_or(0);
+                                    u32::from(u16::from_be_bytes([hi, lo]))
+                                } else {
+                                    u32::from(image.samples.get(at).copied().unwrap_or(0))
+                                };
+                                let value = if premultiplied && a != 0 && a != 255 {
+                                    (raw * 255 / a).min(max)
+                                } else {
+                                    raw
+                                };
+                                values.push(value);
+                            }
+                            let light = match rgb.get(i * 3..i * 3 + 3) {
+                                Some(&[r, g, b]) => (r, g, b),
+                                _ => (255, 255, 255),
                             };
-                            let value = if premultiplied && a != 0 && a != 255 {
-                                (raw * 255 / a).min(max)
-                            } else {
-                                raw
-                            };
-                            values.push(value);
+                            tints.push(&space, &[], &values, bits, light, &mut out);
                         }
-                        let light = match rgb.get(i * 3..i * 3 + 3) {
-                            Some(&[r, g, b]) => (r, g, b),
-                            _ => (255, 255, 255),
-                        };
-                        tints.push(&space, &[], &values, bits, light, &mut out);
+                        Some(ImagePlates::Tints {
+                            channels: tints.channels(),
+                            marks: tints.marks(),
+                            tints: out,
+                        })
                     }
-                    Some(ImagePlates::Tints {
-                        channels: tints.channels(),
-                        marks: tints.marks(),
-                        tints: out,
-                    })
+                    None => None,
                 }
-                None => None,
-            },
+            }
             _ => None,
         };
 
@@ -8402,6 +8651,7 @@ impl PageResources {
             color_key: color_key.as_deref(),
             conversion,
             work: self.op.work.as_deref(),
+            proof: ask.proof,
         };
         let (rgb, alpha, two_colour) = decoded_pixels(&data, &layout, form);
         // For plates, each sample's tints beside its light (RC-04.12); a
@@ -8618,6 +8868,9 @@ impl PageResources {
         conversion: icc::Conversion,
         plates: Option<&PlatePlan>,
     ) -> Result<(DecodedImage, Option<Frame>), String> {
+        // An inline image is drawn, never a soft mask: through the render's
+        // proof, where it draws through one.
+        let proof = self.op.proof().map(SoftProof::proof);
         let int = |key: &[u8]| {
             self.doc
                 .resolve_key(dict, self.name(key))
@@ -8686,6 +8939,7 @@ impl PageResources {
                         conversion,
                         room: None,
                         plates,
+                        proof,
                     },
                 );
             }
@@ -8710,6 +8964,7 @@ impl PageResources {
                         conversion,
                         room: None,
                         plates,
+                        proof,
                     },
                 );
             }
@@ -8736,6 +8991,7 @@ impl PageResources {
             color_key: None,
             conversion,
             work: self.op.work.as_deref(),
+            proof,
         };
         let form = if plates.is_some() {
             SampleForm::Rgb
@@ -8811,6 +9067,7 @@ impl PageResources {
                 conversion: icc::Conversion::default(),
                 room: None,
                 plates: None,
+                proof: None,
             },
         )
         .ok()
@@ -9438,6 +9695,14 @@ pub(crate) struct ImageTints<'p> {
     channels: usize,
     /// Whether the space is DeviceCMYK, whose components are its tints.
     cmyk: bool,
+    /// The CMYK soft proof the image is drawn through and the intent its
+    /// colours convert in: a colour reverting through its alternate paints
+    /// the proof device's inks of it, and an image naming no colorant is
+    /// each sample's inks on the device ([`ImagePlating::proofing`]).
+    proof: Option<(&'p icc::Proof, icc::Intent)>,
+    /// Whether every sample is the proof device's inks: an image naming no
+    /// colorant, drawn through a CMYK proof.
+    device: bool,
     /// Each distinct sample's tints, by its raw values.
     remembered: HashMap<Vec<u32>, Vec<u8>>,
     /// One sample's components, kept between samples.
@@ -9474,9 +9739,62 @@ impl<'p> ImagePlating<'p> {
             marks: plan.marks(&tints, spots, false),
             channels: 4 + spots.count(),
             cmyk: *space == ColorSpace::DeviceCmyk,
+            proof: None,
+            device: false,
             remembered: HashMap::new(),
             components: Vec::new(),
         }))
+    }
+
+    /// The plating of an image in `space` on a render by `plan` through the
+    /// CMYK soft proof `proof` (`docs/design/icc.md`, "What a colour is on the
+    /// proof device"): an image naming colorants as [`ImagePlating::of`] has
+    /// it — the plan deciding which reach a plate of their own — a colour
+    /// reverting through its alternate painting the proof device's inks of
+    /// it; and an image naming none each sample's inks on the device at
+    /// `intent`, on the process plates, which it marks.
+    pub(crate) fn proofing(
+        space: &ColorSpace,
+        plan: &'p PlatePlan,
+        proof: &'p icc::Proof,
+        intent: icc::Intent,
+    ) -> ImagePlating<'p> {
+        match ImagePlating::of(space, plan) {
+            Some(ImagePlating::Nothing) => ImagePlating::Nothing,
+            Some(ImagePlating::Tints(tints)) => ImagePlating::Tints(ImageTints {
+                proof: Some((proof, intent)),
+                ..tints
+            }),
+            None => {
+                let spots = plan.spots();
+                ImagePlating::Tints(ImageTints {
+                    plan,
+                    spots,
+                    marks: tinker_pdf_raster::Channels::of(0..4),
+                    channels: 4 + spots.count(),
+                    cmyk: false,
+                    proof: Some((proof, intent)),
+                    device: true,
+                    remembered: HashMap::new(),
+                    components: Vec::new(),
+                })
+            }
+        }
+    }
+
+    /// [`ImagePlating::of`], or under `proof`, a CMYK soft proof,
+    /// [`ImagePlating::proofing`]; `None` only with no proof, for an image
+    /// whose samples are its light.
+    pub(crate) fn drawn(
+        space: &ColorSpace,
+        plan: &'p PlatePlan,
+        proof: Option<&'p Arc<icc::Proof>>,
+        intent: icc::Intent,
+    ) -> Option<ImagePlating<'p>> {
+        match proof.filter(|proof| proof.channels() == 4) {
+            Some(proof) => Some(ImagePlating::proofing(space, plan, proof, intent)),
+            None => ImagePlating::of(space, plan),
+        }
     }
 }
 
@@ -9525,9 +9843,25 @@ impl ImageTints<'_> {
             (0..values.len())
                 .map(|c| component(space, decode, c, values.get(c).copied().unwrap_or(0), max)),
         );
-        let colorants = colorant_tints(space, &self.components, light);
-        self.plan
-            .sample_tints(colorants.as_ref(), light, self.spots, slot);
+        if let (true, Some((proof, intent))) = (self.device, self.proof) {
+            slot.fill(0);
+            let inks = proof.colour(space, &self.components, intent);
+            for (tint, ink) in slot.iter_mut().zip(inks.channels()) {
+                *tint = *ink;
+            }
+        } else {
+            let mut colorants = colorant_tints(space, &self.components, light);
+            if let (Some(tints), Some((proof, intent))) = (colorants.as_mut(), self.proof) {
+                if tints.alternate.is_some() {
+                    if let [c, m, y, k] = *proof.colour(space, &self.components, intent).channels()
+                    {
+                        tints.alternate = Some([c, m, y, k]);
+                    }
+                }
+            }
+            self.plan
+                .sample_tints(colorants.as_ref(), light, self.spots, slot);
+        }
         if self.remembered.len() < REMEMBERED_COLOURS {
             self.remembered.insert(values.to_vec(), slot.to_vec());
         }
@@ -9811,6 +10145,14 @@ impl Remembered {
                 | ColorSpace::Pattern { .. }
         );
         (!cheap && n <= 8 && bpc <= 16).then(|| Self {
+            slots: vec![None; REMEMBERED_COLOURS],
+        })
+    }
+
+    /// A table for an image of `n` components of `bpc` bits each drawn
+    /// through a soft proof, or `None` where the samples do not fit one key.
+    fn proofed(n: usize, bpc: u32) -> Option<Self> {
+        (n <= 8 && bpc <= 16).then(|| Self {
             slots: vec![None; REMEMBERED_COLOURS],
         })
     }
@@ -11010,7 +11352,7 @@ mod tests {
     fn a_converter_is_chosen_by_space_depth_decode_and_key() {
         use super::{Arm, Converter};
         let choose = |space: &ColorSpace, n: usize, bpc: u32, decode: &[(f64, f64)], keyed| {
-            match Converter::new(space, n, bpc, decode, Default::default(), keyed).arm {
+            match Converter::new(space, n, bpc, decode, Default::default(), keyed, None).arm {
                 Arm::Copy { grey: true } => "copy grey",
                 Arm::Copy { grey: false } => "copy",
                 Arm::Row { .. } => "row",
@@ -11185,7 +11527,7 @@ mod tests {
                     [r, g, b]
                 })
                 .collect();
-            let mut alone = Converter::new(space, n, bpc, decode, Default::default(), false);
+            let mut alone = Converter::new(space, n, bpc, decode, Default::default(), false, None);
             let before = conversions();
             let one_at_a_time: Vec<u8> = pixels
                 .iter()
@@ -11204,7 +11546,7 @@ mod tests {
                 asked <= most,
                 "{space:?} at {bpc} bits: asked {asked}, at most {most}"
             );
-            let mut whole = Converter::new(space, n, bpc, decode, Default::default(), false);
+            let mut whole = Converter::new(space, n, bpc, decode, Default::default(), false, None);
             let mut rgb = Vec::new();
             whole.extend(space, decode, &samples, pixels.len(), &mut rgb);
             assert!(
@@ -11282,7 +11624,7 @@ mod tests {
         ] {
             let n = space.components();
             let pixels = 12;
-            let mut converter = Converter::new(&space, n, 8, &[], Default::default(), false);
+            let mut converter = Converter::new(&space, n, 8, &[], Default::default(), false, None);
             let mut rgb = Vec::new();
             converter.extend(&space, &[], &run, pixels, &mut rgb);
             let want: Vec<u8> = (0..pixels)
@@ -11329,6 +11671,7 @@ mod tests {
                 width: 0,
                 rgb: Vec::new(),
                 plates: None,
+                proof: None,
                 tints: None,
                 nothing: false,
                 plate_tints: Vec::new(),
@@ -11417,6 +11760,7 @@ mod tests {
                     color_key: None,
                     conversion: tinker_pdf_color::icc::Conversion::default(),
                     work: None,
+                    proof: None,
                 };
                 let before = conversions();
                 let (pixels, alpha) = image_pixels(samples, &layout);
@@ -11453,6 +11797,7 @@ mod tests {
             color_key: None,
             conversion: tinker_pdf_color::icc::Conversion::default(),
             work: None,
+            proof: None,
         };
         let short = &rgb[..100];
         assert_eq!(image_pixels(short, &layout), general_pixels(short, &layout));
@@ -11526,6 +11871,7 @@ mod tests {
                                 color_key,
                                 conversion: tinker_pdf_color::icc::Conversion::default(),
                                 work: None,
+                                proof: None,
                             };
                             let before = bits_read();
                             let table = image_pixels(&bytes, &layout);
@@ -11594,6 +11940,7 @@ mod tests {
                                 color_key,
                                 conversion: tinker_pdf_color::icc::Conversion::default(),
                                 work: None,
+                                proof: None,
                             };
                             let what = format!(
                                 "width {width}, {space:?}, /Decode {decode:?}, mask {mask}, \
@@ -11661,6 +12008,7 @@ mod tests {
                 color_key: None,
                 conversion: tinker_pdf_color::icc::Conversion::default(),
                 work: None,
+                proof: None,
             };
             assert!(
                 two_colour_pixels(&bytes, &layout).is_none(),

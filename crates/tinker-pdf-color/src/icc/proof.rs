@@ -49,7 +49,7 @@ use super::{
     interpolate, round_shift, Curve, IccError, Intent, LabScale, Lut, MatrixStage, Model, Output,
     Profile, Step, ONE, PCS_WHITE,
 };
-use crate::{SRGB_TO_XYZ_D50, XYZ_D50_TO_SRGB};
+use crate::{ColorSpace, SRGB_TO_XYZ_D50, XYZ_D50_TO_SRGB};
 
 /// What a proof's display leg shows the proof device's paper as
 /// (`docs/design/icc.md`, "Intents and the paper").
@@ -112,6 +112,19 @@ impl ProofColour {
         };
         for (slot, &value) in colour.values.iter_mut().zip(values) {
             *slot = ((u32::from(value) * 255 + 32_767) / 65_535) as u8;
+        }
+        colour
+    }
+
+    /// The colour of device values that are bytes already: the device's own
+    /// value of a colour of its own family.
+    fn bytes(values: &[u8]) -> ProofColour {
+        let mut colour = ProofColour {
+            values: [0; 4],
+            count: values.len().min(4),
+        };
+        for (slot, &value) in colour.values.iter_mut().zip(values) {
+            *slot = value;
         }
         colour
     }
@@ -431,6 +444,147 @@ impl Proof {
     #[must_use]
     pub fn apply(&self, rgb: [u8; 3], intent: Intent) -> (u8, u8, u8) {
         self.display(self.device(rgb, intent).channels())
+    }
+
+    /// **What a colour is on the proof device** (`docs/design/icc.md`, "What
+    /// a colour is on the proof device"): `components` of `space` as the
+    /// device's components, at `intent`, the intent in force for the colour.
+    ///
+    /// A device colour of the proof device's own family is the device's
+    /// value as it stands (10.3.2): DeviceGray on a grey proof, DeviceRGB on
+    /// an RGB one and DeviceCMYK on a CMYK one, and DeviceGray on a CMYK
+    /// proof is 10.4.2.3's `0 0 0 1−g`. Every other device colour is its sRGB
+    /// reading — DeviceRGB itself, DeviceGray's grey, DeviceCMYK's 8.6.4.4
+    /// light — through the device leg ([`Proof::device`]). A CIE-based or ICC
+    /// colour is its own connection-space value through the output direction
+    /// ([`Proof::device_from_connection`]): an ICC space's profile at
+    /// `intent`, or the device leg of its light where the profile has
+    /// nothing to convert through; `CalGray`'s and `CalRGB`'s closed forms
+    /// adapted to D50 as the screen reads them; `/Lab`'s value itself. An
+    /// `/Indexed` colour is its base's, a `/Separation` or `/DeviceN` colour
+    /// its alternate's and an uncoloured pattern's its underlying space's,
+    /// each by these same rules; a space read by its component count alone
+    /// is the device space of that count.
+    #[must_use]
+    pub fn colour(&self, space: &ColorSpace, components: &[f64], intent: Intent) -> ProofColour {
+        self.colour_with(space, components, &mut Vec::new(), intent)
+    }
+
+    /// [`Proof::colour`] for a caller converting once a pixel: a tint
+    /// transform's outputs and a palette's entry are read into `scratch`,
+    /// which the caller keeps, rather than into buffers of their own — the
+    /// same colour.
+    pub fn colour_with(
+        &self,
+        space: &ColorSpace,
+        components: &[f64],
+        scratch: &mut Vec<f64>,
+        intent: Intent,
+    ) -> ProofColour {
+        // A component that is no number is nought, as the screen reads it.
+        let at = |i: usize| {
+            let value = components.get(i).copied().unwrap_or(0.0);
+            if value.is_nan() {
+                0.0
+            } else {
+                value.clamp(0.0, 1.0)
+            }
+        };
+        match space {
+            ColorSpace::DeviceGray => match self.channels {
+                1 => ProofColour::bytes(&[crate::byte(at(0))]),
+                4 => ProofColour::bytes(&[0, 0, 0, crate::byte(1.0 - at(0))]),
+                _ => self.device([crate::byte(at(0)); 3], intent),
+            },
+            ColorSpace::DeviceRgb => {
+                let rgb = [at(0), at(1), at(2)].map(crate::byte);
+                if self.channels == 3 {
+                    ProofColour::bytes(&rgb)
+                } else {
+                    self.device(rgb, intent)
+                }
+            }
+            ColorSpace::DeviceCmyk => {
+                if self.channels == 4 {
+                    ProofColour::bytes(&[at(0), at(1), at(2), at(3)].map(crate::byte))
+                } else {
+                    let (r, g, b) = space.to_rgb(components);
+                    self.device([r, g, b], intent)
+                }
+            }
+            ColorSpace::Indexed { base, lookup, high } => {
+                crate::palette_entry_into(base, lookup, *high, components, scratch);
+                self.through(base, scratch, intent)
+            }
+            ColorSpace::Separation {
+                alternate, tint, ..
+            } => {
+                tint.eval_into(components, scratch);
+                self.through(alternate, scratch, intent)
+            }
+            ColorSpace::Icc { transforms, .. } => {
+                let profile = transforms.profile();
+                match profile.connection_value(intent, components) {
+                    Some(pcs) => self.device_from_connection(pcs, profile.pcs == *b"Lab ", intent),
+                    None => {
+                        let (r, g, b) = space.to_rgb_in(components, super::Conversion { intent });
+                        self.device([r, g, b], intent)
+                    }
+                }
+            }
+            ColorSpace::Approximated { components: n } => {
+                let device = match n {
+                    1 => ColorSpace::DeviceGray,
+                    4 => ColorSpace::DeviceCmyk,
+                    _ => ColorSpace::DeviceRgb,
+                };
+                self.colour_with(&device, components, scratch, intent)
+            }
+            ColorSpace::CalGray { white, gamma } => {
+                let xyz = crate::cal_gray_xyz(*white, *gamma, at(0));
+                self.device_from_connection(crate::adapted_d50(xyz, *white), false, intent)
+            }
+            ColorSpace::CalRgb {
+                white,
+                gamma,
+                matrix,
+            } => {
+                let xyz = crate::cal_rgb_xyz(*gamma, matrix, [at(0), at(1), at(2)]);
+                self.device_from_connection(crate::adapted_d50(xyz, *white), false, intent)
+            }
+            ColorSpace::Lab { range } => {
+                let lab = crate::lab_components(range, components);
+                self.device_from_connection(lab, true, intent)
+            }
+            ColorSpace::Pattern { base } => match base {
+                Some(base) => self.colour_with(base, components, scratch, intent),
+                None => self.device([0, 0, 0], intent),
+            },
+        }
+    }
+
+    /// The colour `space` gives the values `scratch` holds, read from a copy
+    /// so the colour's own conversion can take `scratch` in turn, which keeps
+    /// its allocation.
+    fn through(&self, space: &ColorSpace, scratch: &mut Vec<f64>, intent: Intent) -> ProofColour {
+        let values = std::mem::take(scratch);
+        let colour = self.colour_with(space, &values, scratch, intent);
+        *scratch = values;
+        colour
+    }
+
+    /// **The light a colour on the proof device stands for on its canvas**:
+    /// a grey proof's value in each channel and an RGB proof's three values,
+    /// which composite as light on today's canvases, and a CMYK proof's ink
+    /// through the display leg — what a buffer of light holds where the page
+    /// composites in ink.
+    #[must_use]
+    pub fn light(&self, colour: &ProofColour) -> (u8, u8, u8) {
+        match *colour.channels() {
+            [grey] => (grey, grey, grey),
+            [r, g, b] => (r, g, b),
+            ref channels => self.display(channels),
+        }
     }
 }
 

@@ -504,7 +504,8 @@ impl Color {
 /// What an ink canvas turns light into ink by while a caller holds it in
 /// force ([`Canvas::set_ink_tables`]); with none, the canvas takes maximum
 /// undercolour removal ([`rgb_to_cmyk`]). Plain numbers: the functions that
-/// fill them are the caller's (ruling 8).
+/// fill them are the caller's (ruling 8) — or, under a soft proof
+/// ([`InkTables::proofing`]), the proof's device leg in their place.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InkTables {
     /// `BG(k)`, the black ink, at each nominal black.
@@ -512,14 +513,60 @@ pub struct InkTables {
     /// `UCR(k)`, what each of cyan, magenta and yellow loses, at each
     /// nominal black.
     pub removal: [i16; 256],
+    /// A CMYK soft proof whose device leg turns light into ink in place of
+    /// the tables (`docs/design/icc.md`, "Where each leg runs", item 3);
+    /// `None` reads the tables.
+    pub proof: Option<InkProof>,
 }
 
+/// A CMYK soft proof's device leg as what an ink canvas turns light into
+/// ink by: the light read as sRGB, into the proof device's inks at `intent`
+/// ([`tinker_pdf_color::icc::Proof::device`]).
+#[derive(Clone, Debug)]
+pub struct InkProof {
+    /// The proof, whose device takes four inks.
+    pub proof: std::sync::Arc<tinker_pdf_color::icc::Proof>,
+    /// The rendering intent its device leg converts in.
+    pub intent: tinker_pdf_color::icc::Intent,
+}
+
+/// One proof is one conversion: the same compiled proof at the same intent.
+impl PartialEq for InkProof {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.proof, &other.proof) && self.intent == other.intent
+    }
+}
+
+impl Eq for InkProof {}
+
 impl InkTables {
+    /// The tables of a CMYK soft proof (`proof` takes four inks): light
+    /// turned into ink by its device leg at `intent`, black generation and
+    /// undercolour removal read nowhere — the proof's own separation is what
+    /// characterises its device.
+    #[must_use]
+    pub fn proofing(
+        proof: std::sync::Arc<tinker_pdf_color::icc::Proof>,
+        intent: tinker_pdf_color::icc::Intent,
+    ) -> InkTables {
+        InkTables {
+            black: [0; 256],
+            removal: [0; 256],
+            proof: Some(InkProof { proof, intent }),
+        }
+    }
+
     /// 10.4.2.4's conversion of one light: `c = 1 − red` and its siblings,
     /// `k = min(c, m, y)`, each ink `min(1, max(0, c − UCR(k)))` and the black
-    /// `min(1, max(0, BG(k)))`, in bytes.
+    /// `min(1, max(0, BG(k)))`, in bytes — or, under a proof, the proof's
+    /// device leg of the light.
     #[must_use]
     pub fn ink(&self, r: u8, g: u8, b: u8) -> (u8, u8, u8, u8) {
+        if let Some(by) = &self.proof {
+            if let [c, m, y, k] = *by.proof.device([r, g, b], by.intent).channels() {
+                return (c, m, y, k);
+            }
+        }
         let k = 255 - usize::from(r.max(g).max(b));
         let take = i32::from(self.removal.get(k).copied().unwrap_or(0));
         let ink = |v: u8| (255 - i32::from(v) - take).clamp(0, 255) as u8;
@@ -1942,6 +1989,98 @@ impl Canvas {
                     encode_in(format, color, None)
                 };
                 let target = row * out.stride + col * to;
+                if let (Some(slot), Some(word)) =
+                    (out.data.get_mut(target..target + to), word.get(..to))
+                {
+                    slot.copy_from_slice(word);
+                }
+            }
+        }
+        out
+    }
+
+    /// **This canvas shown through a soft proof** (`docs/design/icc.md`,
+    /// "Where each leg runs", item 5): each pixel's components on the proof
+    /// device through the proof's display leg, each pixel read alone
+    /// (ruling 5), into an `Rgba8` canvas at this canvas's origin — `Rgb8`
+    /// where this canvas carries no alpha — its alpha kept.
+    ///
+    /// A pixel of a canvas of the proof device's own family is the device's
+    /// components as they stand: grey on a grey proof, RGB on an RGB one, the
+    /// process channels of `CmykA8` or of plates on a CMYK one. A canvas of
+    /// another family — a page whose group composites in another space — is
+    /// read as light ([`Canvas::pixel`]) and taken to the device as 11.4.7
+    /// converts a page group: its grey on a grey proof, itself on an RGB one,
+    /// and on a CMYK one through the device leg at `intent` into ink. On
+    /// plates, each spot channel's tint is multiplied in after by its colour
+    /// alone, `spots` giving each spot channel's, as
+    /// [`Canvas::composite_plates_into`] multiplies it into light. `memo`
+    /// keeps a lookup-table proof's conversions for the caller and changes
+    /// no byte.
+    #[must_use]
+    pub fn proofed(
+        &self,
+        proof: &tinker_pdf_color::icc::Proof,
+        memo: &mut tinker_pdf_color::icc::ProofMemo,
+        intent: tinker_pdf_color::icc::Intent,
+        spots: &[SpotColour],
+    ) -> Canvas {
+        let format = if self.format.has_alpha() {
+            PixelFormat::Rgba8
+        } else {
+            PixelFormat::Rgb8
+        };
+        let mut out = Canvas::new(self.width, self.height, format, Color::TRANSPARENT)
+            .at_origin(self.origin.0, self.origin.1);
+        let from = self.format.components();
+        let to = format.components();
+        let carried = match self.format {
+            PixelFormat::Plates { spots } => spots.count(),
+            _ => 0,
+        };
+        let channels = proof.channels();
+        let own = matches!(
+            (channels, self.format),
+            (1, PixelFormat::Gray8 | PixelFormat::GrayA8)
+                | (3, PixelFormat::Rgb8 | PixelFormat::Rgba8)
+                | (4, PixelFormat::CmykA8 | PixelFormat::Plates { .. })
+        );
+        let mut device = [0u8; 4];
+        for row in 0..self.height {
+            for col in 0..self.width {
+                let base = row as usize * self.stride + col as usize * from;
+                let (Some(pixel), Some(light)) =
+                    (self.data.get(base..base + from), self.pixel(col, row))
+                else {
+                    continue;
+                };
+                let count = channels.min(4);
+                if own {
+                    for (slot, value) in device.iter_mut().zip(pixel).take(count) {
+                        *slot = *value;
+                    }
+                } else {
+                    match channels {
+                        1 => device[0] = light.luma(),
+                        3 => device[..3].copy_from_slice(&[light.r, light.g, light.b]),
+                        _ => {
+                            let ink = proof.device([light.r, light.g, light.b], intent);
+                            for (slot, value) in device.iter_mut().zip(ink.channels()) {
+                                *slot = *value;
+                            }
+                        }
+                    }
+                }
+                let (r, g, b) = proof.display_with(&device[..count], memo);
+                let mut shown = [r, g, b];
+                for (i, spot) in spots.iter().enumerate().take(carried) {
+                    let tint = usize::from(pixel.get(4 + i).copied().unwrap_or(0));
+                    for (slot, s) in shown.iter_mut().zip(spot.light[tint]) {
+                        *slot = mul255(u32::from(*slot), u32::from(s)).min(255) as u8;
+                    }
+                }
+                let word = [shown[0], shown[1], shown[2], light.a];
+                let target = row as usize * out.stride + col as usize * to;
                 if let (Some(slot), Some(word)) =
                     (out.data.get_mut(target..target + to), word.get(..to))
                 {
@@ -3509,6 +3648,81 @@ mod tests {
         }
     }
 
+    /// A grey display profile (ICC.1:2010), class `mntr` over `GRAY` with
+    /// an XYZ connection space: one `curv` gamma of 2.2 and a D50 white
+    /// point, header, tag table and tags written byte by byte.
+    fn grey_proof_profile() -> Vec<u8> {
+        let mut curve = b"curv\0\0\0\0".to_vec();
+        curve.extend_from_slice(&1u32.to_be_bytes());
+        curve.extend_from_slice(&((2.2f64 * 256.0).round() as u16).to_be_bytes());
+        curve.extend_from_slice(&[0, 0]);
+        let mut white = b"XYZ \0\0\0\0".to_vec();
+        for value in [0.9642f64, 1.0, 0.8249] {
+            white.extend_from_slice(&(((value * 65536.0).round() as i32) as u32).to_be_bytes());
+        }
+        let tags = [(*b"kTRC", curve), (*b"wtpt", white)];
+        let start = 128 + 4 + 12 * tags.len();
+        let mut data = Vec::new();
+        let mut entries = Vec::new();
+        for (signature, body) in &tags {
+            entries.push((*signature, start + data.len(), body.len()));
+            data.extend_from_slice(body);
+        }
+        let mut profile = vec![0u8; 128];
+        profile[0..4].copy_from_slice(&((start + data.len()) as u32).to_be_bytes());
+        profile[8..12].copy_from_slice(&0x0240_0000u32.to_be_bytes());
+        profile[12..16].copy_from_slice(b"mntr");
+        profile[16..20].copy_from_slice(b"GRAY");
+        profile[20..24].copy_from_slice(b"XYZ ");
+        profile[36..40].copy_from_slice(b"acsp");
+        profile.extend_from_slice(&(tags.len() as u32).to_be_bytes());
+        for (signature, offset, len) in entries {
+            profile.extend_from_slice(&signature);
+            profile.extend_from_slice(&(offset as u32).to_be_bytes());
+            profile.extend_from_slice(&(len as u32).to_be_bytes());
+        }
+        profile.extend_from_slice(&data);
+        profile
+    }
+
+    /// **A canvas shown through a proof is each pixel's device value through
+    /// the display leg**: a grey canvas's own values, alone, a pixel each;
+    /// an RGB and an ink canvas read as light and taken to the grey device by
+    /// their luma first; the alpha kept, and the origin; a canvas without
+    /// alpha shown in `Rgb8`, one with it in `Rgba8`.
+    #[test]
+    fn a_canvas_shown_through_a_proof_is_its_device_values_displayed() {
+        use tinker_pdf_color::icc::{Intent, Proof, ProofDisplay, ProofMemo};
+        let proof =
+            Proof::new(&grey_proof_profile(), ProofDisplay::Relative).expect("the grey proof");
+        let shown = |grey: u8| proof.display(&[grey]);
+        let mut memo = ProofMemo::default();
+        let intent = Intent::RelativeColorimetric;
+
+        let mut grey = Canvas::new(3, 1, PixelFormat::Gray8, Color::WHITE).at_origin(5, 7);
+        grey.data.copy_from_slice(&[0, 90, 200]);
+        let out = grey.proofed(&proof, &mut memo, intent, &[]);
+        assert_eq!((out.format, out.origin()), (PixelFormat::Rgb8, (5, 7)));
+        for (x, value) in [0u8, 90, 200].into_iter().enumerate() {
+            let (r, g, b) = shown(value);
+            assert_eq!(out.pixel(x as u32, 0), Some(Color { r, g, b, a: 255 }));
+        }
+
+        let mut rgba = Canvas::new(1, 1, PixelFormat::Rgba8, Color::WHITE);
+        rgba.data.copy_from_slice(&[10, 200, 30, 128]);
+        let out = rgba.proofed(&proof, &mut memo, intent, &[]);
+        let (r, g, b) = shown(Color::rgb(10, 200, 30).luma());
+        assert_eq!(out.format, PixelFormat::Rgba8);
+        assert_eq!(out.pixel(0, 0), Some(Color { r, g, b, a: 128 }));
+
+        let mut ink = Canvas::new(1, 1, PixelFormat::CmykA8, Color::WHITE);
+        ink.data.copy_from_slice(&[40, 0, 120, 30, 255]);
+        let out = ink.proofed(&proof, &mut memo, intent, &[]);
+        let (lr, lg, lb) = cmyk_to_rgb(40, 0, 120, 30);
+        let (r, g, b) = shown(Color::rgb(lr, lg, lb).luma());
+        assert_eq!(out.pixel(0, 0), Some(Color { r, g, b, a: 255 }));
+    }
+
     /// **The device relation round-trips exactly**, which is the lemma the
     /// whole CMYK path rests on.
     ///
@@ -3852,6 +4066,7 @@ mod tests {
             let mut t = InkTables {
                 black: [0; 256],
                 removal: [0; 256],
+                proof: None,
             };
             for k in 0..256 {
                 t.black[k] = k as u8;
@@ -3862,10 +4077,12 @@ mod tests {
         let none = InkTables {
             black: [0; 256],
             removal: [0; 256],
+            proof: None,
         };
         let adding = InkTables {
             black: [0; 256],
             removal: [-40; 256],
+            proof: None,
         };
         // (r, g, b): c = 255 − r and the rest, k = min(c, m, y).
         for (r, g, b) in [

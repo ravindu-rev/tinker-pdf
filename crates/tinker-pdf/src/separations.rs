@@ -290,6 +290,13 @@ impl crate::Page {
     }
 }
 
+/// The plan a render through a CMYK soft proof draws on: the four process
+/// plates and no spot (`docs/design/icc.md`, "Where each leg runs", item 1),
+/// a colour naming another colorant reverting through its alternate.
+pub(crate) fn process_plan() -> Arc<PlatePlan> {
+    plan(&[], &[], 0).plan
+}
+
 /// How [`Page::separations`](crate::Page::separations) draws a page's
 /// plates.
 #[derive(Clone, Debug, Default)]

@@ -280,6 +280,58 @@ byte. `Proof::apply` is the two composed. A profile that cannot proof is a
 `ProofError`: refused by `Profile::parse`; a device link, an abstract or a
 named-colour profile; a data space other than grey, RGB and CMYK; nothing
 out of the connection space; nothing from the device back to the display.
+`Proof::colour` is what a colour of any space is on the device (the design's
+table, "What a colour is on the proof device"): a device colour of the
+device's own family its own value — DeviceGray on a grey proof, DeviceRGB on
+an RGB one, DeviceCMYK on a CMYK one — DeviceGray on a CMYK proof 10.4.2.3's
+`0 0 0 1−g`, every other device colour its sRGB reading through the device
+leg; an ICC colour its profile's connection value at the colour's intent,
+`CalGray`'s and `CalRGB`'s closed forms adapted to D50, `/Lab`'s own value;
+`/Indexed`, `/Separation`, `/DeviceN` and an uncoloured pattern their base's,
+alternate's and underlying space's colour by the same rules.
+`Proof::light` is the light such a colour stands for on its device's canvas:
+a grey or RGB proof's value itself, a CMYK proof's ink through the display
+leg.
+
+**A render through a soft proof** (`RenderOptions::proof`, a
+`tinker_pdf::SoftProof` built once by `SoftProof::new(profile, display)`,
+which refuses a profile that makes no proof with its `ProofError`) draws the
+page as the device would reproduce it and shows it on the screen
+([design/icc.md](../design/icc.md), "Where each leg runs"). The resource seam
+answers every colour as the device's — the device operators `g`, `rg` and `k`
+asked of it as a remapped device space is — in the intent in force: on a grey
+or RGB proof as the light the page composites in, on a CMYK proof as its ink,
+which the interpreter asks again when the intent changes. Images decode to
+the device's values sample by sample, from each sample's own components
+through the converter's general arm and its memo; a codestream's own colour
+is read as sRGB first. Shadings and meshes take each colour they evaluate
+through the proof in the renderer. The page composites on a grey or RGB
+proof in `Gray8`/`GrayA8` or `Rgb8`/`Rgba8`, and on a CMYK proof on the four
+process plates of a plan with no spots: a DeviceCMYK colour, image and
+shading its own components there, a colorant the plan has a plate for —
+`Cyan`, `Magenta`, `Yellow` or `Black` — on it, and every other colour,
+sample and colour of a sweep the device's inks, a colour reverting through
+its alternate the device's inks of its alternate's colour. On a CMYK proof
+light becomes ink by the proof's device leg at relative colorimetric — at a
+group's close and wherever a buffer of light reaches ink — in place of black
+generation and undercolour removal, and a page group of another family is
+converted to the device so at the end; on a grey or RGB proof a group of
+another family composites as it does today, over the device's values. The
+page's background is the device's paper. Each finished pixel is then shown
+through the display leg, read alone, before the format handed back is made
+of it, which is light whatever was asked. Under a CMYK proof a render
+simulating overprint draws on its simulation's plates and its composite shows
+the process plates through the proof, each spot multiplied in by its colour;
+under a grey or RGB proof, a device without separations (8.6.7), the switch
+changes nothing. `Page::render`, `Page::render_form`,
+`Page::render_annotation` and `DisplayList::render` proof alike — a list
+records the page again through a render's proof where its own calls were
+resolved through another, and keeps that recording until another is asked
+for — and a band, a tile and a tiling cell draw what the page draws there.
+A decode, a form's drawing and a cell drawn through a proof are the draw's
+own, never kept in a scope's or the document's cache. Forced colours draw no
+colour and read no proof; a `CommandStream` holds the page's colours as the
+screen shows them and draws as a render with no proof.
 
 **`CalGray` and `CalRGB` convert through their own parameters** (8.6.5.2,
 8.6.5.3): the components go through `/Gamma`, `/Matrix` takes them into XYZ
@@ -2823,6 +2875,23 @@ under it, so the copy holds every canvas the walk closes onto.
 
 ## Verified
 
+- Soft proofing: `crates/tinker-pdf/tests/soft_proof.rs`'s
+  `a_proofed_page_shows_its_colours_through_the_proof_transform` holds a
+  DeviceRGB, a DeviceGray, a DeviceCMYK and an `ICCBased` fill, a
+  `/DeviceRGB` group's fill, an annotation's DeviceCMYK and the paper,
+  through a matrix/TRC RGB proof and a lookup-table CMYK proof whose paper is
+  white and then its own, to the composition recomputed from the profiles'
+  equations within the bound each sample's legs give it; images of three
+  spaces, an inline image and two shadings to their fills' bytes; a display
+  list, a render in bands, the form and the annotation alone to the page's
+  bytes; and the page with no proof to its render, after proofed ones.
+  `render_regions.rs`'s `proofed_tiles_are_the_proofed_page` holds every
+  tile, direct and replayed, of every fixture and the spot pages, through
+  each proof and simulating overprint, to the proofed page.
+  `tinker-pdf-color`'s `a_colour_is_on_the_proof_device_as_the_design_table_says`
+  holds `Proof::colour` to the table, and `tinker-pdf-raster`'s
+  `a_canvas_shown_through_a_proof_is_its_device_values_displayed` the display
+  pass.
 - Facade integration tests, one file per capability:
   `crates/tinker-pdf/tests/colour_spaces.rs`, `default_spaces.rs`, `blend_modes.rs`,
   `transparency_groups.rs`, `optional_content.rs`, `mesh_shadings.rs`,

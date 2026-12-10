@@ -155,9 +155,10 @@ use std::sync::Barrier;
 
 use tinker_pdf::{
     Color, Document, DocumentBuilder, ForcedColours, HardEdge, Page, PixelFormat, PixelRegion,
-    RenderOptions, RenderWarning,
+    ProofDisplay, RenderOptions, RenderWarning, SoftProof,
 };
 
+mod icc_support;
 mod region_support;
 mod render_support;
 use region_support::{
@@ -1630,6 +1631,77 @@ fn separation_tiles_are_the_page_s_plates() {
                         "{spaces:?} {kind}, {name}, at {scale}x: what the page adds drew"
                     );
                 }
+            }
+        }
+    }
+}
+
+/// **A proofed page's tiles are the proofed page** (RC-05.3; ruling 5):
+/// every fixture, and the separations pages of eight spots alone and with
+/// shadings and meshes in the spots' spaces over them, rendered through the
+/// matrix/TRC RGB proof and the LUT CMYK one — its paper the display's white
+/// and its own colour, and on the spots' pages simulating overprint too — at
+/// 1x and 2x: every tile, drawn directly and replayed from the page's display
+/// list, is the proofed page under it byte for byte. Each colour is taken to
+/// the device where it is read, a function of the colour alone, and the
+/// display leg reads each finished pixel alone.
+#[test]
+fn proofed_tiles_are_the_proofed_page() {
+    let proofs = [
+        (
+            SoftProof::new(&icc_support::rgb_profile(), ProofDisplay::Relative)
+                .expect("the RGB proof"),
+            "the RGB proof",
+        ),
+        (
+            SoftProof::new(&icc_support::cmyk_proof_profile(), ProofDisplay::Relative)
+                .expect("the CMYK proof"),
+            "the CMYK proof",
+        ),
+        (
+            SoftProof::new(&icc_support::cmyk_proof_profile(), ProofDisplay::Paper)
+                .expect("the CMYK proof, its paper shown"),
+            "the CMYK proof, its paper shown",
+        ),
+    ];
+    let check = |page: &Page, name: &str, overprint: bool| {
+        let list = page.display_list();
+        for (proof, through) in &proofs {
+            for (scale, tile) in [(1.0f64, 37u32), (2.0, 23)] {
+                let options = RenderOptions {
+                    scale,
+                    proof: Some(proof.clone()),
+                    simulate_overprint: overprint,
+                    ..RenderOptions::default()
+                };
+                let what = format!("{name} through {through} at {scale}x, overprint {overprint}");
+                tiles_are_the_page(page, &options, tile, &what);
+                if let Some(message) =
+                    tile_divergence_through(page, &options, tile, &what, &|asked| {
+                        list.render(asked)
+                    })
+                {
+                    panic!("{message}: a tile of the recording is not the page under it");
+                }
+            }
+        }
+    };
+    for fixture in fixtures() {
+        with_page(&fixture, |page| check(page, fixture.name, false));
+    }
+    for spaces in [
+        render_support::SpotSpaces::Separation,
+        render_support::SpotSpaces::DeviceN,
+    ] {
+        for (kind, fixture) in [
+            ("spots", render_support::spot_page(8, spaces)),
+            ("spots and shadings", spot_page_shaded(spaces)),
+            ("spots and meshes", spot_page_meshed(spaces)),
+        ] {
+            let document = Document::open(fixture.bytes.clone()).expect("it opens");
+            let page = document.page(0).expect("a page");
+            for overprint in [false, true] {
+                check(&page, &format!("{spaces:?} {kind}"), overprint);
             }
         }
     }

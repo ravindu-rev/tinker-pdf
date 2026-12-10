@@ -680,14 +680,22 @@ fn xyz_to_rgb16(xyz: [f64; 3], white: [f64; 3]) -> [u16; 3] {
 /// XYZ relative to `white` as linear sRGB, before it is encoded: the light
 /// [`xyz_to_rgb`] encodes, adapted to D50 von Kries' way.
 fn xyz_to_linear_srgb(xyz: [f64; 3], white: [f64; 3]) -> [f64; 3] {
+    let adapted = adapted_d50(xyz, white);
+    xyz_d50_to_linear_srgb(adapted[0], adapted[1], adapted[2])
+}
+
+/// XYZ relative to `white` adapted to D50 von Kries' way, each component
+/// scaled by D50's over the white's: what a `CalGray` or `CalRGB` colour is
+/// in the connection space, which the screen reads it in and a soft proof
+/// takes it to the proof device from.
+pub(crate) fn adapted_d50(xyz: [f64; 3], white: [f64; 3]) -> [f64; 3] {
     const D50: [f64; 3] = [0.964_212, 1.0, 0.825_188];
     let scale = |v: f64, from: f64, to: f64| if from > 0.0 { v * to / from } else { v };
-    let adapted = [
+    [
         scale(xyz[0], white[0], D50[0]),
         scale(xyz[1], white[1], D50[1]),
         scale(xyz[2], white[2], D50[2]),
-    ];
-    xyz_d50_to_linear_srgb(adapted[0], adapted[1], adapted[2])
+    ]
 }
 
 /// One linear-light channel as an sRGB byte (IEC 61966-2-1).

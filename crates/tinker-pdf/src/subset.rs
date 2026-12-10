@@ -1374,8 +1374,13 @@ impl FontSource for Recorded {
         self.inner.color_components(space)
     }
 
-    fn resolve_ink(&self, space: &[u8], components: &[f64]) -> Option<[u8; 4]> {
-        self.inner.resolve_ink(space, components)
+    fn resolve_ink(
+        &self,
+        space: &[u8],
+        components: &[f64],
+        intent: tinker_pdf_content::RenderingIntent,
+    ) -> Option<[u8; 4]> {
+        self.inner.resolve_ink(space, components, intent)
     }
 
     fn color_family(&self, space: &[u8]) -> tinker_pdf_content::ColorFamily {

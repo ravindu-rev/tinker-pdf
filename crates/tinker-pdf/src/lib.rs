@@ -63,6 +63,7 @@ mod resources;
 mod separations;
 pub mod shaping;
 pub mod signature;
+mod soft_proof;
 mod sort;
 pub mod standalone;
 mod stats;
@@ -321,9 +322,15 @@ pub use render_part::{NotDrawn, RenderPartError};
 /// and its plates, behind [`Page::separations`]
 /// (`docs/design/overprint-separations.md`).
 pub use separations::{Plate, PlateKind, SeparationOptions, Separations, SpotColorant};
+/// A soft proof a render draws through ([`RenderOptions::proof`]).
+pub use soft_proof::SoftProof;
 pub use stats::Stats;
 /// A page written as SVG 1.1: [`Page::to_svg`], and what it could not say.
 pub use svg_out::{Rasterised, Svg, SvgOptions, SvgWarning, MAX_SVG_BYTES};
+/// What a soft proof shows its device's paper as, and why profile bytes make
+/// no soft proof: [`SoftProof::new`]'s, the colour crate's own
+/// (`docs/design/icc.md`, "Refused by name").
+pub use tinker_pdf_color::icc::{IccError, ProofDisplay, ProofError};
 /// Why [`write::append`]'s reopen read the whole document again rather than
 /// its update alone ([`Appended::full_open`]).
 pub use tinker_pdf_cos::FullOpen;
@@ -892,7 +899,33 @@ pub struct RenderOptions {
     /// [`Page::render_annotation`] and [`DisplayList::render`] alike.
     /// [`ForcedColours`] draw coverage and no colour, so under them it changes
     /// nothing; a [`CommandStream`] carries no plates and does not read it.
+    ///
+    /// Under a [`RenderOptions::proof`] of a grey or an RGB device, which
+    /// produces no separations (8.6.7), it changes nothing either; under a
+    /// CMYK proof the plates are the proof device's.
     pub simulate_overprint: bool,
+    /// A soft proof to draw the page through (`docs/design/icc.md`, "Soft
+    /// proofing (RC-05)"), or `None`, the default, to draw it as the screen
+    /// shows it.
+    ///
+    /// With a proof the page is drawn as its device would reproduce it and
+    /// shown on the screen: each colour is taken to the device's components
+    /// where it is read — a device colour of the device's own family as it
+    /// stands, every other through the proof's device leg at the rendering
+    /// intent in force for it — the page composites in the device's space,
+    /// on a CMYK device on its ink plates, and each finished pixel is shown
+    /// through the profile's input direction, the device's paper as the
+    /// display's white or as its own colour ([`SoftProof::new`]). The page's
+    /// background is the device's paper, and black generation and
+    /// undercolour removal give way to the proof's own separation.
+    ///
+    /// Read by [`Page::render`], [`Page::render_form`],
+    /// [`Page::render_annotation`] and [`DisplayList::render`] alike, in every
+    /// format the bitmap is handed back in, which holds the light shown.
+    /// [`ForcedColours`] draw coverage and no colour, so under them it changes
+    /// nothing; a [`CommandStream`] holds the page's colours as the screen
+    /// shows them and does not read it.
+    pub proof: Option<SoftProof>,
     /// Whether edges are anti-aliased. On by default.
     ///
     /// Off, **every pixel of every shape is either wholly covered or not
@@ -1130,6 +1163,7 @@ impl Default for RenderOptions {
             region: None,
             allow_cmyk: false,
             simulate_overprint: false,
+            proof: None,
             antialias: true,
             graphics_bits: 8,
             text_bits: 8,
@@ -3223,17 +3257,32 @@ impl Layer {
 }
 
 /// Whether a render of `options` simulates overprint
-/// ([`RenderOptions::simulate_overprint`]): the switch is on, and forced
-/// colours, which draw coverage and no colour, are off.
+/// ([`RenderOptions::simulate_overprint`]): the switch is on, forced
+/// colours, which draw coverage and no colour, are off, and the render draws
+/// through no soft proof of a grey or an RGB device, which produces no
+/// separations (8.6.7).
 pub(crate) fn simulates_overprint(options: &RenderOptions) -> bool {
-    options.simulate_overprint && options.forced_colours.is_none()
+    options.simulate_overprint
+        && options.forced_colours.is_none()
+        && options.proof.as_ref().is_none_or(SoftProof::inks)
+}
+
+/// The soft proof a render of `options` draws through
+/// ([`RenderOptions::proof`]): none under forced colours, which draw
+/// coverage and no colour.
+pub(crate) fn proof_of(options: &RenderOptions) -> Option<&SoftProof> {
+    options
+        .proof
+        .as_ref()
+        .filter(|_| options.forced_colours.is_none())
 }
 
 /// The format a render of `options` hands its bitmap back in: `CmykA8` where
 /// the caller asked for ink by name and said they know it is ink, and
-/// otherwise a format that stores light (`tinker_pdf_render::page_format`).
+/// otherwise a format that stores light (`tinker_pdf_render::page_format`) —
+/// always light under a soft proof, which hands back what the screen shows.
 pub(crate) fn handed_back(options: &RenderOptions) -> PixelFormat {
-    if options.allow_cmyk && options.format == PixelFormat::CmykA8 {
+    if options.allow_cmyk && options.format == PixelFormat::CmykA8 && proof_of(options).is_none() {
         PixelFormat::CmykA8
     } else {
         tinker_pdf_render::page_format(options.format)
@@ -3389,6 +3438,7 @@ impl Page {
                     &options.layers,
                     options.magnification,
                     colorants,
+                    proof_of(options),
                 )
                 .render(options);
         }
@@ -3482,6 +3532,7 @@ impl Page {
             options.magnification,
         )
         .on(options.parallelism)
+        .proofing(proof_of(options))
     }
 
     /// [`Page::render_operation`], counting into `work`: a tally the parts of
@@ -3615,6 +3666,7 @@ impl Page {
             self.unreadable_configuration(options),
             self.locked_layers(options, resources),
             simulation,
+            proof_of(options),
             paint,
         )
     }
@@ -3639,6 +3691,7 @@ impl Page {
             self.unreadable_configuration(options),
             self.locked_layers(options, resources),
             Inks::Separations(plan),
+            None,
             paint,
         )
     }
@@ -4026,6 +4079,13 @@ impl Drawn for resources::PageResources {
 /// plan, and the plates are converted to the format handed back by the
 /// composite (`docs/design/overprint-separations.md`, "The composite"), pixel
 /// by pixel, each spot multiplied in by its colour alone.
+///
+/// With `proof`, a render through a soft proof ([`RenderOptions::proof`]):
+/// the page composites in the proof device's space — on a CMYK device on
+/// its process plates, or on its simulation's plates — and each finished
+/// pixel is shown through the proof's display leg, read alone
+/// (`docs/design/icc.md`, "Where each leg runs", item 5), before the format
+/// handed back is made of it.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_sheet<S: Drawn>(
     sheet: Sheet,
@@ -4037,24 +4097,31 @@ pub(crate) fn draw_sheet<S: Drawn>(
     unreadable: Option<usize>,
     locked: Vec<String>,
     simulation: Option<separations::Simulation>,
+    proof: Option<&SoftProof>,
     paint: impl FnOnce(&mut tinker_pdf_render::Renderer<'_>, &S),
 ) -> Layer {
     let forced = options.forced_colours;
     let wanted = handed_back(options);
-    let (inks, colours, capped) = match simulation {
-        Some(simulation) => (
+    let (inks, colours, capped) = match (simulation, proof) {
+        (Some(simulation), _) => (
             Inks::Simulated(simulation.plan),
             simulation.colours,
             simulation.capped,
         ),
-        None => (Inks::Asked, Arc::from(Vec::new()), None),
+        // A CMYK device composites on its process plates.
+        (None, Some(proof)) if proof.inks() => (
+            Inks::Proofed(separations::process_plan()),
+            Arc::from(Vec::new()),
+            None,
+        ),
+        (None, _) => (Inks::Asked, Arc::from(Vec::new()), None),
     };
     let Sheeted {
         canvas,
         mut met,
         parameters,
     } = draw_canvas(
-        sheet, group, options, frame, source, draws, unreadable, locked, inks, paint,
+        sheet, group, options, frame, source, draws, unreadable, locked, inks, proof, paint,
     );
     met.plates_capped = capped;
 
@@ -4092,6 +4159,17 @@ pub(crate) fn draw_sheet<S: Drawn>(
             }
         }
         None => {
+            // Through a soft proof, the device's pixels shown on the display,
+            // each spot of a simulation multiplied in by its colour alone.
+            let canvas = match proof {
+                Some(proof) => canvas.proofed(
+                    proof.proof(),
+                    &mut tinker_pdf_color::icc::ProofMemo::default(),
+                    soft_proof::BOUNDARY_INTENT,
+                    &colours,
+                ),
+                None => canvas,
+            };
             let mut canvas = if canvas.format == wanted {
                 canvas
             } else if matches!(canvas.format, PixelFormat::Plates { .. }) {
@@ -4153,6 +4231,9 @@ pub(crate) enum Inks {
     /// A render simulating overprint: plates by its plan, turned into the
     /// format asked for at the end by the composite.
     Simulated(Arc<tinker_pdf_render::PlatePlan>),
+    /// A render through a CMYK soft proof: the device's process plates by a
+    /// plan of no spots, shown through the proof at the end.
+    Proofed(Arc<tinker_pdf_render::PlatePlan>),
 }
 
 impl Inks {
@@ -4160,7 +4241,7 @@ impl Inks {
     fn plan(&self) -> Option<&Arc<tinker_pdf_render::PlatePlan>> {
         match self {
             Inks::Asked => None,
-            Inks::Separations(plan) | Inks::Simulated(plan) => Some(plan),
+            Inks::Separations(plan) | Inks::Simulated(plan) | Inks::Proofed(plan) => Some(plan),
         }
     }
 }
@@ -4190,6 +4271,7 @@ pub(crate) fn draw_canvas<S: Drawn>(
     unreadable: Option<usize>,
     locked: Vec<String>,
     inks: Inks,
+    proof: Option<&SoftProof>,
     paint: impl FnOnce(&mut tinker_pdf_render::Renderer<'_>, &S),
 ) -> Sheeted {
     let plates = inks.plan().cloned();
@@ -4243,7 +4325,18 @@ pub(crate) fn draw_canvas<S: Drawn>(
         None if forced.is_some() => PixelFormat::Gray8,
         None => page_space
             .map(tinker_pdf_render::group_format)
-            .unwrap_or_else(|| tinker_pdf_render::canvas_format(options.format)),
+            .unwrap_or_else(|| {
+                let asked = tinker_pdf_render::canvas_format(options.format);
+                // A grey or an RGB device composites on today's canvases of its
+                // own family (`docs/design/icc.md`, "Where each leg runs").
+                match (proof.map(SoftProof::channels), asked.has_alpha()) {
+                    (Some(1), false) => PixelFormat::Gray8,
+                    (Some(1), true) => PixelFormat::GrayA8,
+                    (Some(3), false) => PixelFormat::Rgb8,
+                    (Some(3), true) => PixelFormat::Rgba8,
+                    _ => asked,
+                }
+            }),
     };
     // What the caller is handed, decided before the canvas exists: a page
     // may start with nothing on it only if the format it comes back in can
@@ -4255,7 +4348,7 @@ pub(crate) fn draw_canvas<S: Drawn>(
         Inks::Separations(plan) => PixelFormat::Plates {
             spots: plan.spots(),
         },
-        Inks::Asked | Inks::Simulated(_) => handed_back(options),
+        Inks::Asked | Inks::Simulated(_) | Inks::Proofed(_) => handed_back(options),
     };
     let canvas = if options.transparent && wanted.has_alpha() && canvas_format.has_alpha() {
         tinker_pdf_render::region_canvas_clear(view, canvas_format)
@@ -4281,6 +4374,9 @@ pub(crate) fn draw_canvas<S: Drawn>(
         renderer = renderer
             .with_plates(plan)
             .with_overprint(matches!(inks, Inks::Simulated(_)));
+    }
+    if let Some(proof) = proof {
+        renderer = renderer.with_proof(Arc::clone(proof.proof()));
     }
     paint(&mut renderer, source);
     let (canvas, warnings, counts, parameters) = renderer.finish_with_parameters();

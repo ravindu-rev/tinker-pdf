@@ -626,12 +626,20 @@ pub trait FontSource {
     /// DeviceCMYK, and `None` for every other space — the default, which
     /// keeps every colour light.
     ///
-    /// Asked beside [`FontSource::resolve_color`] so that a device
-    /// compositing in ink can keep the document's own
-    /// ([`GraphicsState::fill_ink`]): light converted back into ink is not
-    /// the ink the file chose.
-    fn resolve_ink(&self, space: &[u8], components: &[f64]) -> Option<[u8; 4]> {
-        let _ = (space, components);
+    /// Asked beside [`FontSource::resolve_color`], in `intent`, the rendering
+    /// intent in force, so that a device compositing in ink can keep the
+    /// document's own ([`GraphicsState::fill_ink`]): light converted back
+    /// into ink is not the ink the file chose. Asked again with the light
+    /// when the intent changes after the colour was set: DeviceCMYK's own
+    /// components are the same in every intent, and a source whose ink is a
+    /// conversion — a soft proof's device inks — answers in the new one.
+    fn resolve_ink(
+        &self,
+        space: &[u8],
+        components: &[f64],
+        intent: RenderingIntent,
+    ) -> Option<[u8; 4]> {
+        let _ = (space, components, intent);
         None
     }
 
@@ -2693,7 +2701,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                     .and_then(|c| self.fonts.resolve_color_wide(&space, c, intent));
                 let ink = components
                     .as_ref()
-                    .and_then(|c| self.fonts.resolve_ink(&space, c));
+                    .and_then(|c| self.fonts.resolve_ink(&space, c, intent));
                 // And what that colour paints by colorant: a `/Separation`'s
                 // whole colorant, a `/DeviceN`'s every one (8.6.6.4, 8.6.6.5).
                 let colorants = components
@@ -2821,7 +2829,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                     Some(space) => {
                         let intent = self.intent();
                         let color = self.fonts.resolve_color_wide(space, &components, intent);
-                        let ink = self.fonts.resolve_ink(space, &components);
+                        let ink = self.fonts.resolve_ink(space, &components, intent);
                         let colorants = self.colorants_of(space, &components);
                         let source = Arc::new(ColorSource {
                             family: None,
@@ -3222,7 +3230,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
         let (color, wide) = self
             .fonts
             .resolve_color_wide(space, &components, self.intent())?;
-        let ink = self.fonts.resolve_ink(space, &components);
+        let ink = self.fonts.resolve_ink(space, &components, self.intent());
         let colorants = self.colorants_of(space, &components);
         let source = Arc::new(ColorSource {
             family: Some(space),
@@ -3257,9 +3265,9 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
     /// it is set, and an intent that changes after it was set — by `ri`, or by
     /// a `gs` whose `/RI` names another — paints it in the new one. A colour
     /// a device operator converted in place keeps it, since no intent changes
-    /// it, and so does one the seam cannot resolve again; the ink and the
-    /// pattern a slot holds are the space's and stay as they are. Setting the
-    /// intent in force again resolves nothing.
+    /// it, and so does one the seam cannot resolve again; the ink is asked
+    /// again beside the light, and the pattern a slot holds is the space's and
+    /// stays as it is. Setting the intent in force again resolves nothing.
     fn intent_changed(&mut self, before: RenderingIntent) {
         let intent = self.intent();
         if intent == before {
@@ -3285,6 +3293,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
             else {
                 continue;
             };
+            let ink = self.fonts.resolve_ink(space, &source.components, intent);
             // The process ink a colour paints through a light alternate is
             // that light's, so its colorants are asked again with it.
             let colorants = if self.colorants {
@@ -3295,12 +3304,14 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
             if fill {
                 self.gs.fill_color = color;
                 self.gs.fill_wide = wide;
+                self.gs.fill_ink = ink;
                 if let Some(colorants) = colorants {
                     self.gs.fill_colorants = colorants;
                 }
             } else {
                 self.gs.stroke_color = color;
                 self.gs.stroke_wide = wide;
+                self.gs.stroke_ink = ink;
                 if let Some(colorants) = colorants {
                     self.gs.stroke_colorants = colorants;
                 }
@@ -6054,7 +6065,12 @@ mod tests {
                 _ => None,
             }
         }
-        fn resolve_ink(&self, space: &[u8], c: &[f64]) -> Option<[u8; 4]> {
+        fn resolve_ink(
+            &self,
+            space: &[u8],
+            c: &[f64],
+            _intent: RenderingIntent,
+        ) -> Option<[u8; 4]> {
             match (space, c) {
                 (b"DeviceCMYK", [c, m, y, k]) => {
                     Some([to_byte(*c), to_byte(*m), to_byte(*y), to_byte(*k)])
@@ -6381,7 +6397,12 @@ mod tests {
                 _ => None,
             }
         }
-        fn resolve_ink(&self, space: &[u8], c: &[f64]) -> Option<[u8; 4]> {
+        fn resolve_ink(
+            &self,
+            space: &[u8],
+            c: &[f64],
+            _intent: RenderingIntent,
+        ) -> Option<[u8; 4]> {
             match (space, c) {
                 (b"DeviceCMYK", [c, m, y, k]) => {
                     Some([to_byte(*c), to_byte(*m), to_byte(*y), to_byte(*k)])

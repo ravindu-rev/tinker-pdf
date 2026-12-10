@@ -1933,7 +1933,8 @@ device by using some other raster output device)".
   named-colour profiles** (`link`, `abst`, `nmcl`): refused by name, below.
 - **Black-point compensation on either leg** is RC-02's parameter, which both
   legs take when it lands; **overprint simulation** is RC-03's switch, drawn
-  on the same ink canvas a CMYK proof uses.
+  on the same ink canvas a CMYK proof uses, and changing nothing under a grey
+  or RGB proof, a device that produces no separations (8.6.7).
 
 ### Design
 
@@ -1957,7 +1958,7 @@ light read as sRGB.
 | DeviceCMYK | its light, through `D` | its light, through `D` | its own components |
 | `ICCBased`, `CalGray`, `CalRGB`, `/Lab`, a default space (8.6.5.6) | its own connection-space value through the output direction | the same | the same |
 | `/Indexed` | its base's colour, by this table | the same | the same |
-| `/Separation`, `/DeviceN` | its alternate's colour, by this table | the same | the same, or its plates where RC-04 composites spots |
+| `/Separation`, `/DeviceN` | its alternate's colour, by this table | the same | its plates where the render's plan has one for each name it gives — a process colorant's, and a spot's where overprint is simulated — and otherwise the same |
 | An uncoloured pattern's colour | its base's colour, by this table | the same | the same |
 
 **A DeviceCMYK colour under a CMYK proof is the proof device's own ink**: its
@@ -1989,9 +1990,13 @@ runs where the colour is read and not on a composited sRGB page.
    The seam is asked for every colour — the interpreter's device operators
    take the path they take under a default space (`FontSource::device_defaults`
    answers that all three are remapped), so `g`, `rg` and `k` resolve through
-   `resolve_color` and `resolve_ink` like `sc`. Images decode to device values
-   at the seam, through the decoded-image cache keyed by the proof as it is by
-   the intent (RC-01.6); on a CMYK proof by RC-04.12's samples kept for plates.
+   `resolve_color` and `resolve_ink` like `sc`, the ink asked in the intent in
+   force and again when it changes, as the light is. Images decode to device
+   values at the seam, from each sample's own components, each decode the
+   draw's own as a decode for plates is — no scope's or document's cache keeps
+   a proof's colours, nor a form's drawing or a tiling cell drawn through one;
+   on a CMYK proof as tints, by RC-04.12's samples kept for plates where the
+   image's space names colorants and as the device's inks where it does not.
    Shadings and meshes are evaluated in the renderer (`shading.rs`, `mesh.rs`),
    which is handed the compiled proof — a PDF-free value of `tinker-pdf-color` —
    and converts each colour they evaluate through it, on a CMYK proof by
@@ -2002,8 +2007,12 @@ runs where the colour is read and not on a composited sRGB page.
    another family (11.4.7: the page group is composited and then converted to
    the device). The ink canvas carries its light-to-ink conversion as a value
    — the seam RC-08.2 gives black generation and undercolour removal — and a
-   proof sets it to `D` from sRGB light. A non-isolated group of another
-   family over device values starts from them through `V` (11.4.4).
+   proof sets it to `D` from sRGB light at relative colorimetric, in place of
+   black generation and undercolour removal, which are another device's. A
+   non-isolated group of another family over device values starts from them
+   through `V` (11.4.4). A soft mask's group is drawn through the seam as any
+   other, its luminosity read off the light its colours stand for on the
+   device.
 4. **On a grey or RGB proof a group of another family** — `/DeviceCMYK`,
    `/Lab` — composites as it does today, its boundary conversions 8.6.4.4's
    and Lab's relations applied to the device's values as light. They round
@@ -2150,9 +2159,10 @@ A document's intent whose profile is refused is the `Refused` warning above;
    nodes and between them, within the derived bound; each `ProofError`
    reached by a profile built for it; `cargo xtask libm` passes; the
    `icc_profile` fuzz target compiles and applies a proof.
-2. **RC-05.3, a caller's profile renders**: `RenderOptions` carries the
-   compiled proof, and `Page::render`, `render_form`, `render_annotation` and
-   a display list's render proof alike. Exit: `soft_proof.rs`'s
+2. **RC-05.3, landed: a caller's profile renders**: `RenderOptions::proof`
+   carries the compiled proof, a `SoftProof` built once by `SoftProof::new`,
+   and `Page::render`, `render_form`, `render_annotation` and a display
+   list's render proof alike; a command stream draws with none. Exit: `soft_proof.rs`'s
    `a_proofed_page_shows_its_colours_through_the_proof_transform` — fills in
    DeviceRGB, DeviceGray, DeviceCMYK and an `ICCBased` space through a
    matrix/TRC and a LUT CMYK profile, each sample the composition the test

@@ -11560,5 +11560,149 @@ profile\tinputs\tpoints\tinterpolation\tnodes\tbytes\tevaluations\tworst\tmean
                 }
             }
         }
+
+        /// **A colour is on the proof device as the design's table says**
+        /// (`docs/design/icc.md`, "What a colour is on the proof device"): a
+        /// device colour of the device's own family is its own value —
+        /// DeviceRGB on the RGB proof, DeviceGray on the grey one, DeviceCMYK
+        /// on the CMYK one — and DeviceGray on the CMYK proof is 10.4.2.3's
+        /// `0 0 0 1−g`; every other device colour is the device leg of its
+        /// sRGB reading; a `/Lab`, `CalRGB` or ICC colour is its own
+        /// connection-space value through the output direction; `/Indexed`,
+        /// `/Separation`, a space read by its count and an uncoloured pattern
+        /// are their base's, alternate's, device space's and underlying
+        /// space's colour. Each proof's light is its own values, and the CMYK
+        /// proof's its display.
+        #[test]
+        fn a_colour_is_on_the_proof_device_as_the_design_table_says() {
+            let rgb_bytes = rgb_proof();
+            let rgb = Proof::new(&rgb_bytes, ProofDisplay::Relative).expect("the RGB proof");
+            let grey = Proof::new(&grey_proof(), ProofDisplay::Relative).expect("the grey proof");
+            let (cmyk_bytes, _, _) = cmyk_proof();
+            let cmyk = Proof::new(&cmyk_bytes, ProofDisplay::Paper).expect("the CMYK proof");
+            let source = Arc::new(Transforms::compile_bytes(&rgb_bytes).expect("compiles"));
+            let icc = crate::ColorSpace::Icc {
+                transforms: Arc::clone(&source),
+                components: 3,
+            };
+            let white = [0.9505, 1.0, 1.089];
+            let cal = crate::ColorSpace::CalRgb {
+                white,
+                gamma: [1.8, 2.0, 2.2],
+                matrix: [0.41, 0.21, 0.02, 0.36, 0.72, 0.12, 0.18, 0.07, 0.95],
+            };
+            let lab = crate::ColorSpace::Lab {
+                range: [-100.0, 100.0, -100.0, 100.0],
+            };
+            let indexed = crate::ColorSpace::Indexed {
+                base: Box::new(crate::ColorSpace::DeviceRgb),
+                lookup: vec![10, 20, 30, 51, 102, 153],
+                high: 1,
+            };
+            let separation = crate::ColorSpace::Separation {
+                components: 1,
+                alternate: Box::new(crate::ColorSpace::DeviceRgb),
+                tint: Box::new(crate::Function::Exponential {
+                    domain: (0.0, 1.0),
+                    c0: vec![1.0, 1.0, 1.0],
+                    c1: vec![0.2, 0.4, 0.6],
+                    n: 1.0,
+                }),
+                colorants: crate::Colorants::default(),
+            };
+            let pattern = crate::ColorSpace::Pattern {
+                base: Some(Box::new(crate::ColorSpace::DeviceRgb)),
+            };
+            let rgb_value = [0.2, 0.4, 0.6];
+            let own = [51u8, 102, 153];
+            let cmyk_value = [0.1, 0.2, 0.3, 0.4];
+            let (lr, lg, lb) = crate::ColorSpace::DeviceCmyk.to_rgb(&cmyk_value);
+
+            for intent in Intent::ALL {
+                // The RGB proof: DeviceRGB, and every way to it, is its own.
+                for (space, components) in [
+                    (&crate::ColorSpace::DeviceRgb, &rgb_value[..]),
+                    (&indexed, &[1.0][..]),
+                    (&separation, &[1.0][..]),
+                    (
+                        &crate::ColorSpace::Approximated { components: 3 },
+                        &rgb_value[..],
+                    ),
+                    (&pattern, &rgb_value[..]),
+                ] {
+                    let colour = rgb.colour(space, components, intent);
+                    assert_eq!(colour.channels(), own, "{space:?} on the RGB proof");
+                    assert_eq!(rgb.light(&colour), (51, 102, 153));
+                }
+                assert_eq!(
+                    rgb.colour(&crate::ColorSpace::DeviceGray, &[0.5], intent),
+                    rgb.device([128; 3], intent),
+                    "DeviceGray's grey through the device leg"
+                );
+                assert_eq!(
+                    rgb.colour(&crate::ColorSpace::DeviceCmyk, &cmyk_value, intent),
+                    rgb.device([lr, lg, lb], intent),
+                    "DeviceCMYK's light through the device leg"
+                );
+                assert_eq!(
+                    rgb.colour(&lab, &[50.0, 20.0, -30.0], intent),
+                    rgb.device_from_connection([50.0, 20.0, -30.0], true, intent),
+                    "a Lab colour is its own value through the output direction"
+                );
+                let xyz = crate::cal_rgb_xyz(
+                    [1.8, 2.0, 2.2],
+                    &[0.41, 0.21, 0.02, 0.36, 0.72, 0.12, 0.18, 0.07, 0.95],
+                    rgb_value,
+                );
+                assert_eq!(
+                    rgb.colour(&cal, &rgb_value, intent),
+                    rgb.device_from_connection(crate::adapted_d50(xyz, white), false, intent),
+                    "a CalRGB colour is its closed form adapted to D50"
+                );
+                let pcs = source
+                    .profile()
+                    .connection_value(intent, &rgb_value)
+                    .expect("the profile converts");
+                assert_eq!(
+                    rgb.colour(&icc, &rgb_value, intent),
+                    rgb.device_from_connection(pcs, false, intent),
+                    "an ICC colour is its profile's connection value"
+                );
+                assert_eq!(
+                    rgb.colour(&crate::ColorSpace::Pattern { base: None }, &[], intent),
+                    rgb.device([0, 0, 0], intent)
+                );
+
+                // The grey proof: DeviceGray is its own, DeviceRGB through D.
+                let colour = grey.colour(&crate::ColorSpace::DeviceGray, &[0.5], intent);
+                assert_eq!(colour.channels(), [128]);
+                assert_eq!(grey.light(&colour), (128, 128, 128));
+                assert_eq!(
+                    grey.colour(&crate::ColorSpace::DeviceRgb, &rgb_value, intent),
+                    grey.device(own, intent)
+                );
+
+                // The CMYK proof: DeviceCMYK is its own ink, DeviceGray is
+                // black ink alone, and DeviceRGB goes through D.
+                let colour = cmyk.colour(&crate::ColorSpace::DeviceCmyk, &cmyk_value, intent);
+                assert_eq!(colour.channels(), [26, 51, 77, 102]);
+                assert_eq!(cmyk.light(&colour), cmyk.display(&[26, 51, 77, 102]));
+                assert_eq!(
+                    cmyk.colour(&crate::ColorSpace::DeviceGray, &[0.25], intent)
+                        .channels(),
+                    [0, 0, 0, 191]
+                );
+                assert_eq!(
+                    cmyk.colour(&crate::ColorSpace::DeviceGray, &[f64::NAN], intent)
+                        .channels(),
+                    [0, 0, 0, 255],
+                    "a grey that is no number is nought, black ink"
+                );
+                assert_eq!(
+                    cmyk.colour(&crate::ColorSpace::DeviceRgb, &rgb_value, intent),
+                    cmyk.device(own, intent)
+                );
+            }
+        }
     }
 }

@@ -128,7 +128,7 @@ use crate::resources::PageResources;
 use crate::stats::Counter;
 use crate::{
     handed_back, Bitmap, LayerOptions, Met, Page, Parallelism, PixelRegion, RenderOptions,
-    RenderWarning, Usage, View,
+    RenderWarning, SoftProof, Usage, View,
 };
 
 /// A page interpreted once, to be drawn as often and at as many scales as a
@@ -185,6 +185,15 @@ pub struct DisplayList {
     /// this list simulating overprint where the list carries none: made the
     /// first time one asks, and kept for the next.
     inked: OnceLock<Box<DisplayList>>,
+    /// The soft proof the recorded calls' colours were resolved through
+    /// ([`RenderOptions::proof`]): what a colour is on its device, which
+    /// only a render through the same proof replays. `None` for every list a
+    /// caller asks for.
+    proof: Option<SoftProof>,
+    /// The page recorded through the soft proof — or through none — of the
+    /// last render of this list that asked for another than the list's: made
+    /// when one asks, and kept until a render asks for yet another.
+    proofed: Mutex<Option<Arc<DisplayList>>>,
 }
 
 impl Page {
@@ -238,20 +247,22 @@ impl Page {
     /// interpreting the page again.
     #[must_use]
     pub fn display_list_with(&self, usage: Option<Usage>, layers: &LayerOptions) -> DisplayList {
-        self.display_list_at(usage, layers, 1.0, false)
+        self.display_list_at(usage, layers, 1.0, false, None)
     }
 
     /// [`Page::display_list_with`], its states bound at `magnification`, which
     /// a `/Zoom` auto-state reads (8.11.4.4): the recording a render at that
     /// magnification draws in bands, and the one its analysis reads. With
     /// `colorants`, each recorded state carries what its colours paint by
-    /// colorant, as a render simulating overprint draws by.
+    /// colorant, as a render simulating overprint draws by; with `proof`,
+    /// each colour is the proof device's, as a render through it draws them.
     pub(crate) fn display_list_at(
         &self,
         usage: Option<Usage>,
         layers: &LayerOptions,
         magnification: f64,
         colorants: bool,
+        proof: Option<&SoftProof>,
     ) -> DisplayList {
         let content = cos_pages::content_bytes(&self.doc, &self.inner);
         // The recording is an operation of its own, binding the usage's
@@ -262,7 +273,8 @@ impl Page {
             &self.doc,
             &self.inner,
             self.fonts.as_ref(),
-            self.operation(None, usage, layers, magnification),
+            self.operation(None, usage, layers, magnification)
+                .proofing(proof),
         );
         let mut recorder = DisplayRecorder::new().recording_colorants(colorants);
         interpret(&content, Matrix::IDENTITY, &mut recorder, &resources);
@@ -305,6 +317,8 @@ impl Page {
                 magnification: crate::optional::magnification(magnification),
                 colorants,
                 inked: OnceLock::new(),
+                proof: proof.cloned(),
+                proofed: Mutex::new(None),
             };
         }
         DisplayList {
@@ -322,6 +336,8 @@ impl Page {
             magnification: crate::optional::magnification(magnification),
             colorants,
             inked: OnceLock::new(),
+            proof: proof.cloned(),
+            proofed: Mutex::new(None),
         }
     }
 }
@@ -363,6 +379,8 @@ pub(crate) fn not_retained(page: &Page) -> DisplayList {
         magnification: 1.0,
         colorants: false,
         inked: OnceLock::new(),
+        proof: None,
+        proofed: Mutex::new(None),
     }
 }
 
@@ -428,6 +446,13 @@ impl DisplayList {
             // states, draws it the direct way.
             return self.page.render(&serial);
         }
+        // A render through another soft proof than the one the calls' colours
+        // were resolved through — or through one, or none, where the list
+        // was recorded otherwise — replays the page recorded through its own.
+        let proof = crate::proof_of(options);
+        if proof != self.proof.as_ref() {
+            return self.through(proof).render(options);
+        }
         if crate::simulates_overprint(options) && !self.colorants {
             return self.inked().render(options);
         }
@@ -483,11 +508,37 @@ impl DisplayList {
     /// time one asks and kept.
     fn inked(&self) -> &DisplayList {
         self.inked.get_or_init(|| {
-            Box::new(
-                self.page
-                    .display_list_at(self.usage, &self.layers, self.magnification, true),
-            )
+            Box::new(self.page.display_list_at(
+                self.usage,
+                &self.layers,
+                self.magnification,
+                true,
+                self.proof.as_ref(),
+            ))
         })
+    }
+
+    /// The page recorded through `proof`, or through none, the usage, layers,
+    /// magnification and colorants this list was recorded for: what a render
+    /// of the list through another proof than its own replays
+    /// ([`DisplayList::render`]), kept until a render asks for yet another.
+    fn through(&self, proof: Option<&SoftProof>) -> Arc<DisplayList> {
+        let mut kept = self
+            .proofed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(list) = kept.as_ref().filter(|list| list.proof.as_ref() == proof) {
+            return Arc::clone(list);
+        }
+        let list = Arc::new(self.page.display_list_at(
+            self.usage,
+            &self.layers,
+            self.magnification,
+            self.colorants,
+            proof,
+        ));
+        *kept = Some(Arc::clone(&list));
+        list
     }
 
     /// The list's calls onto `target`: the content, what its interpretation

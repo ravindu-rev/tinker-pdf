@@ -384,6 +384,10 @@ pub(crate) struct SpaceTints {
     /// The plates canvas's spot channels.
     spots: Spots,
     road: Road,
+    /// The CMYK soft proof the render draws through, whose device's inks a
+    /// colour reverting through its alternate paints; `None` for a render
+    /// with none.
+    proofing: Option<Proofing>,
     /// The channels the space's colours mark when they overprint
     /// ([`PlatePlan::marks`]), the non-zero mode never applying to a
     /// shading (8.6.7).
@@ -404,6 +408,31 @@ enum Road {
     General(Arc<PlatePlan>),
     /// A space naming only `/None`: no effect on the page (8.6.6.4).
     Nothing,
+    /// Under a CMYK soft proof, a space naming no colorant: each colour as
+    /// the proof device's inks ([`tinker_pdf_color::icc::Proof::colour`]) on
+    /// the process plates.
+    Proof,
+}
+
+/// The CMYK soft proof a [`SpaceTints`] takes colours to the device of: its
+/// intent, and a buffer for a tint transform's outputs and a palette's entry.
+struct Proofing {
+    proof: Arc<tinker_pdf_color::icc::Proof>,
+    intent: tinker_pdf_color::icc::Intent,
+    scratch: Vec<f64>,
+}
+
+impl Proofing {
+    /// The proof device's inks of `components` of `space`.
+    fn inks(&mut self, space: &ColorSpace, components: &[f64]) -> [u8; 4] {
+        let colour = self
+            .proof
+            .colour_with(space, components, &mut self.scratch, self.intent);
+        match *colour.channels() {
+            [c, m, y, k] => [c, m, y, k],
+            _ => [0; 4],
+        }
+    }
 }
 
 impl SpaceTints {
@@ -441,9 +470,42 @@ impl SpaceTints {
         Some(SpaceTints {
             spots,
             road,
+            proofing: None,
             marks: plan.marks(&tints, spots, false),
             out: vec![0; width],
         })
+    }
+
+    /// How colours of `space` reach a plates canvas of `spots` spot channels
+    /// by `plan` under a CMYK soft proof (`docs/design/icc.md`, "What a colour
+    /// is on the proof device"): a space naming colorants as
+    /// [`SpaceTints::of`] has it — the plan deciding which reach a plate of
+    /// their own — a colour reverting through its alternate painting the
+    /// proof device's inks of it, by the proof's table; and a space naming
+    /// none, each colour as the proof device's inks at `intent` on the
+    /// process plates, which it marks.
+    pub(crate) fn proofing(
+        space: &ColorSpace,
+        plan: &Arc<PlatePlan>,
+        spots: Spots,
+        proof: Arc<tinker_pdf_color::icc::Proof>,
+        intent: tinker_pdf_color::icc::Intent,
+    ) -> SpaceTints {
+        let proofing = Some(Proofing {
+            proof,
+            intent,
+            scratch: Vec::new(),
+        });
+        match SpaceTints::of(space, plan, spots) {
+            Some(tints) => SpaceTints { proofing, ..tints },
+            None => SpaceTints {
+                spots,
+                road: Road::Proof,
+                proofing,
+                marks: Channels::of(0..4),
+                out: vec![0; 4 + spots.count()],
+            },
+        }
     }
 
     /// The channels the space's colours mark when they overprint.
@@ -471,7 +533,7 @@ impl SpaceTints {
         light: (u8, u8, u8),
     ) -> Option<&[u8]> {
         let at = |i: usize| crate::tint_byte(components.get(i).copied().unwrap_or(0.0));
-        match &self.road {
+        match &mut self.road {
             Road::Nothing => return None,
             Road::Cmyk => {
                 self.out.fill(0);
@@ -488,9 +550,25 @@ impl SpaceTints {
                 }
             }
             Road::General(plan) => {
-                let colorants = crate::colorant_tints(space, components, light);
+                let mut colorants = crate::colorant_tints(space, components, light);
+                if let (Some(tints), Some(proofing)) = (colorants.as_mut(), self.proofing.as_mut())
+                {
+                    if tints.alternate.is_some() {
+                        tints.alternate = Some(proofing.inks(space, components));
+                    }
+                }
                 if !plan.sample_tints(colorants.as_ref(), light, self.spots, &mut self.out) {
                     return None;
+                }
+            }
+            Road::Proof => {
+                let inks = self
+                    .proofing
+                    .as_mut()
+                    .map_or([0; 4], |proofing| proofing.inks(space, components));
+                self.out.fill(0);
+                for (slot, ink) in self.out.iter_mut().zip(inks) {
+                    *slot = ink;
                 }
             }
         }
