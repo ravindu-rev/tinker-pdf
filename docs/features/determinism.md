@@ -236,6 +236,17 @@ integer arithmetic and the composite on a CMYK device's plates are the same
 bits on every target. Both profiles and every byte of the page are written in
 the test, so nothing is read at run time.
 
+**A halftone is pinned by each screening**: `render_options.rs`'s
+`halftones_are_stable_across_targets` screens the halftone page — a grey ramp,
+an axial shading, an image of a gradient and a word in an embedded face — to
+one bit by ordered dither and by error diffusion at 1x and 2.5x, and hashes
+each `Bilevel`'s width and height, big-endian, and its packed rows to its own
+table (`HALFTONES`), each page holding black bits and white ones and drawn with
+no warning: the threshold comparison and the integer diffusion are the same
+bits on every target. The face and every byte of the page are written in the
+test's support, so one table serves both builds and nothing is read at run
+time.
+
 **A page drawn in bands is the page.**
 `banded_rendering_reproduces_every_fingerprint` renders every page of the
 table as four horizontal bands through `RenderOptions::region`, stacks them
@@ -427,7 +438,8 @@ and the `icc` and `tiling` pages twice through one document, the second
 render of each compiling no transform and rasterising no cell;
 `pdfa_writer.rs`'s archival hash; `epub_shaped.rs`'s shaped page;
 `render_options.rs`'s pinned ink, transparent and premultiplied, hard-edged,
-forced-colour and placed-annotation output and levels, rules and widths;
+forced-colour and placed-annotation output and levels, rules and widths, and
+its halftones;
 `bitmap_toolbox.rs`'s
 toolbox outputs; `separations.rs`'s plates of the separations fixture;
 `soft_proof.rs`'s proofed pages; the

@@ -375,7 +375,7 @@ ink from a caller who did not ask for it twice.
    `DestinationError` reached; `render_regions.rs`'s
    `destination_tiles_are_the_destination_page`; the `icc_profile` fuzz
    target builds one.
-5. **RC-06.6, halftone fingerprints.** `render_options.rs`'s
+5. **RC-06.6, landed: halftone fingerprints.** `render_options.rs`'s
    `halftones_are_stable_across_targets`: the SHA-256 of a page of a grey
    ramp, a shading, an image and text in an embedded face, to 1 bit by each
    screening, on four targets, in K-07's roster.

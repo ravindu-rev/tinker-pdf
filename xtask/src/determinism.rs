@@ -204,6 +204,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/soft_proof.rs",
         test: "proofed_pages_are_stable_across_targets",
     },
+    // The halftone page screened to one bit by ordered dither and by error
+    // diffusion, at two scales (RC-06.6).
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/render_options.rs",
+        test: "halftones_are_stable_across_targets",
+    },
     // MS-01's guard suite: its roster of guards, and the work counts it pins
     // for every target.
     Fingerprint {

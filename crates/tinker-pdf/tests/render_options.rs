@@ -3385,3 +3385,95 @@ fn a_destination_render_is_the_rgba8_render_converted_in_the_test() {
         Some(DestinationError::NoOutputDirection)
     );
 }
+
+// ---- halftone fingerprints (RC-06.6) ---------------------------------------
+
+/// The halftone page's bits, by each screening at 1x and 2.5x. A pair of
+/// targets that disagree is a determinism bug, never a table to update.
+const HALFTONES: [(&str, &str); 4] = [
+    (
+        "dither 1x",
+        "7affda164af519f7c564d53e5cda7a9bdf69658a1f280f22fb903e5a0280404c",
+    ),
+    (
+        "diffusion 1x",
+        "bdda34fb57142c869b87931161fe171c9e199f5a8452da9d457860c67e0bde60",
+    ),
+    (
+        "dither 2.5x",
+        "4123097e1b7fe86e6ee90e457d7cbcb14e941415c677ad645aec4ea6aea871b1",
+    ),
+    (
+        "diffusion 2.5x",
+        "92c93e8571f40bce5b6a9e561f20862f3cd2d555a17bf1a0a38d7e97bea9708b",
+    ),
+];
+
+/// The SHA-256 of a bilevel page's width and height, big-endian, and its
+/// packed rows: a render's hash, of the bits.
+fn bilevel_fingerprint(bilevel: &Bilevel) -> String {
+    let mut input = Vec::with_capacity(bilevel.data.len() + 8);
+    input.extend_from_slice(&bilevel.width.to_be_bytes());
+    input.extend_from_slice(&bilevel.height.to_be_bytes());
+    input.extend_from_slice(&bilevel.data);
+    tinker_pdf_crypto::sha2::sha256(&input)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// **Halftones are stable across targets** (RC-06.6; ruling 4): the halftone
+/// page — a grey ramp, a shading, an image and text in an embedded face —
+/// screened to one bit by ordered dither and by error diffusion, at 1x and
+/// 2.5x, hashes to its pinned fingerprint on every target. Each page holds
+/// black bits and white ones and draws with no warning; the face and every
+/// byte of the page are written in the test's support, so one table serves
+/// both builds and nothing is read at run time.
+#[test]
+fn halftones_are_stable_across_targets() {
+    let page = Document::open(halftone_page())
+        .expect("it opens")
+        .page(0)
+        .expect("a page");
+    let mut wrong = Vec::new();
+    for scale in [1.0, 2.5] {
+        let options = RenderOptions {
+            scale,
+            ..RenderOptions::default()
+        };
+        for (screening, name) in [
+            (Screening::OrderedDither, "dither"),
+            (Screening::ErrorDiffusion, "diffusion"),
+        ] {
+            let name = format!("{name} {scale}x");
+            let bilevel = page.render_bilevel(&options, screening);
+            assert!(
+                bilevel.warnings.is_empty(),
+                "{name}: {:?}",
+                bilevel.warnings
+            );
+            let black: u32 = bilevel.data.iter().map(|byte| byte.count_ones()).sum();
+            let pixels = bilevel.width * bilevel.height;
+            assert!(
+                black > pixels / 20 && black < pixels - pixels / 20,
+                "{name}: {black} of {pixels} bits black, a page that is not the halftone page"
+            );
+            let actual = bilevel_fingerprint(&bilevel);
+            let want = HALFTONES
+                .iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, hash)| *hash)
+                .unwrap_or_default();
+            if actual != want {
+                wrong.push(format!("    (\"{name}\", \"{actual}\"),"));
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "a halftone does not hash to its fingerprint. If two targets disagree, this is a \
+         determinism bug: find the arithmetic that is not target-stable, do not update the \
+         table. If the screening changed on purpose, paste these in:\n\n{}\n",
+        wrong.join("\n")
+    );
+}
