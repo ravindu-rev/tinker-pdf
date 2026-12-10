@@ -343,7 +343,7 @@ are reached only from a 16-bit canvas.
    and backdrop, the straight-alpha branch over every effective alpha and
    backdrop alpha short of opaque on a grid of sources and backdrops a
    seventeenth apart, and coverage over every unit count.
-2. **RC-07.3, the formats and the core.** The table's formats, `Color16`,
+2. **RC-07.3, landed: the formats and the core.** The table's formats, `Color16`,
    `sample_bytes` and `pixel_bytes`; `Canvas` stores, clears, reads and
    composites them through `blend`'s `Normal` path and both backdrop
    branches. Exit: `canvas.rs`'s

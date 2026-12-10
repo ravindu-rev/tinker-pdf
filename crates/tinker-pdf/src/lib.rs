@@ -1775,7 +1775,20 @@ impl Bitmap {
             }
             // Plates are tints of colorants a bitmap does not name, so there
             // is no light to write: see `Bitmap::to_png`.
-            PixelFormat::Plates { .. } => return None,
+            PixelFormat::Plates { .. } | PixelFormat::Plates16 { .. } => return None,
+            // Sixteen bits a component: the top bytes, as the 8-bit format's
+            // file, until FO-05 writes the sixteen (`docs/design/sixteen-bit.md`).
+            PixelFormat::Gray16
+            | PixelFormat::GrayA16
+            | PixelFormat::Rgb16
+            | PixelFormat::Rgba16
+            | PixelFormat::CmykA16
+            | PixelFormat::LabA16
+            | PixelFormat::Bgr16
+            | PixelFormat::Bgra16 => {
+                let top = self.top_bytes()?;
+                return top.png_written(work, copies + top.data.capacity());
+            }
             PixelFormat::CmykA8 | PixelFormat::LabA8 => {
                 converted = self.to_rgba()?;
                 let source = PngSource {
@@ -1879,6 +1892,34 @@ impl Bitmap {
     fn to_rgba(&self) -> Option<Vec<u8>> {
         tinker_pdf_raster::toolbox::convert(&self.layout(), &self.data, PixelFormat::Rgba8, false)
             .map(|(_, data)| data)
+    }
+
+    /// A 16-bit bitmap's top bytes in its 8-bit format, packed, its
+    /// premultiplied flag and space kept: by (A) the 8-bit render's bytes
+    /// (`docs/design/sixteen-bit.md`). `None` where a row the fields promise
+    /// is not in the bytes.
+    fn top_bytes(&self) -> Option<Bitmap> {
+        let format = self.format.narrow();
+        let row = (self.width as usize).checked_mul(format.components())?;
+        let mut data = Vec::with_capacity(row.checked_mul(self.height as usize)?);
+        for y in 0..self.height as usize {
+            let start = y.checked_mul(self.stride)?;
+            let wide = self
+                .data
+                .get(start..start.checked_add(row.checked_mul(2)?)?)?;
+            data.extend(wide.iter().step_by(2));
+        }
+        Some(Bitmap {
+            width: self.width,
+            height: self.height,
+            format,
+            stride: row,
+            data,
+            warnings: Vec::new(),
+            premultiplied: self.premultiplied,
+            stats: None,
+            space: self.space.clone(),
+        })
     }
 }
 

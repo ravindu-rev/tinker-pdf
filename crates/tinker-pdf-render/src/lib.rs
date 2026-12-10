@@ -2103,7 +2103,13 @@ impl DeviceParameters {
     /// the way in and out ("converted to additive form"), and black alone
     /// through the fourth where the object was DeviceGray. Alpha is untouched.
     pub fn apply(&self, canvas: &mut Canvas) {
-        let n = canvas.format.components();
+        // A 16-bit canvas maps its top bytes as its 8-bit format maps its
+        // bytes, a sample whose byte moves becoming that byte widened: its
+        // top byte is the 8-bit render's (`docs/design/sixteen-bit.md`).
+        let format = canvas.format.narrow();
+        let wide = canvas.format.is_wide();
+        let n = format.components();
+        let pixel_bytes = canvas.format.pixel_bytes();
         let (ox, oy) = canvas.origin();
         let stride = canvas.stride;
         for row in 0..canvas.height {
@@ -2121,9 +2127,18 @@ impl DeviceParameters {
                 let Some(set) = entry.checked_sub(1).and_then(|i| self.sets.get(i)) else {
                     continue;
                 };
-                let base = row as usize * stride + col as usize * n;
-                let Some(pixel) = canvas.data.get_mut(base..base + n) else {
+                let base = row as usize * stride + col as usize * pixel_bytes;
+                let Some(stored) = canvas.data.get_mut(base..base + pixel_bytes) else {
                     continue;
+                };
+                let mut narrow = [0u8; 5];
+                let pixel: &mut [u8] = if wide {
+                    for (slot, byte) in narrow.iter_mut().zip(stored.iter().step_by(2)) {
+                        *slot = *byte;
+                    }
+                    narrow.get_mut(..n.min(5)).unwrap_or(&mut [])
+                } else {
+                    stored
                 };
                 let tables = &set.transfer;
                 let additive = |slot: &mut u8, table: &[u8; 256]| {
@@ -2132,7 +2147,7 @@ impl DeviceParameters {
                 let subtractive = |slot: &mut u8, table: &[u8; 256]| {
                     *slot = 255 - table[usize::from(255 - *slot)];
                 };
-                match canvas.format {
+                match format {
                     PixelFormat::Gray8 | PixelFormat::GrayA8 => {
                         if let Some(slot) = pixel.first_mut() {
                             additive(slot, &tables[3]);
@@ -2159,8 +2174,30 @@ impl DeviceParameters {
                             }
                         }
                     }
-                    // A page is never handed back in Lab, nor in plates.
-                    PixelFormat::LabA8 | PixelFormat::Plates { .. } => {}
+                    // A page is never handed back in Lab, nor in plates; a
+                    // 16-bit format is mapped as its 8-bit one, above.
+                    PixelFormat::LabA8
+                    | PixelFormat::Plates { .. }
+                    | PixelFormat::Gray16
+                    | PixelFormat::GrayA16
+                    | PixelFormat::Rgb16
+                    | PixelFormat::Rgba16
+                    | PixelFormat::CmykA16
+                    | PixelFormat::LabA16
+                    | PixelFormat::Bgr16
+                    | PixelFormat::Bgra16
+                    | PixelFormat::Plates16 { .. } => {}
+                }
+                if wide {
+                    for (i, byte) in narrow.iter().enumerate().take(n) {
+                        if stored.get(2 * i) != Some(byte) {
+                            if let Some(sample) = stored.get_mut(2 * i..2 * i + 2) {
+                                sample.copy_from_slice(
+                                    &tinker_pdf_raster::widen(*byte).to_be_bytes(),
+                                );
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -3580,6 +3617,13 @@ impl<'g> Renderer<'g> {
             // its order, which the canvas composites right.
             PixelFormat::Bgr8 | PixelFormat::Bgra8 => PixelFormat::Bgra8,
             plates @ PixelFormat::Plates { .. } => plates,
+            // Each 16-bit format as its 8-bit one, at sixteen bits.
+            PixelFormat::Gray16 | PixelFormat::GrayA16 => PixelFormat::GrayA16,
+            PixelFormat::Rgb16 | PixelFormat::Rgba16 => PixelFormat::Rgba16,
+            PixelFormat::CmykA16 => PixelFormat::CmykA16,
+            PixelFormat::LabA16 => PixelFormat::LabA16,
+            PixelFormat::Bgr16 | PixelFormat::Bgra16 => PixelFormat::Bgra16,
+            plates @ PixelFormat::Plates16 { .. } => plates,
         }
     }
 
@@ -7942,6 +7986,11 @@ pub fn group_format(space: tinker_pdf_content::GroupSpace) -> PixelFormat {
 pub fn page_format(format: PixelFormat) -> PixelFormat {
     match format {
         PixelFormat::CmykA8 | PixelFormat::LabA8 | PixelFormat::Plates { .. } => PixelFormat::Rgba8,
+        // Their 16-bit forms likewise, as `Rgba16`
+        // (`docs/design/sixteen-bit.md`).
+        PixelFormat::CmykA16 | PixelFormat::LabA16 | PixelFormat::Plates16 { .. } => {
+            PixelFormat::Rgba16
+        }
         other => other,
     }
 }
@@ -7960,13 +8009,22 @@ pub fn canvas_format(format: PixelFormat) -> PixelFormat {
     match format {
         PixelFormat::Bgr8 => PixelFormat::Rgb8,
         PixelFormat::Bgra8 => PixelFormat::Rgba8,
+        PixelFormat::Bgr16 => PixelFormat::Rgb16,
+        PixelFormat::Bgra16 => PixelFormat::Rgba16,
         PixelFormat::Gray8
         | PixelFormat::GrayA8
         | PixelFormat::Rgb8
         | PixelFormat::Rgba8
         | PixelFormat::CmykA8
         | PixelFormat::LabA8
-        | PixelFormat::Plates { .. } => format,
+        | PixelFormat::Plates { .. }
+        | PixelFormat::Gray16
+        | PixelFormat::GrayA16
+        | PixelFormat::Rgb16
+        | PixelFormat::Rgba16
+        | PixelFormat::CmykA16
+        | PixelFormat::LabA16
+        | PixelFormat::Plates16 { .. } => format,
     }
 }
 
@@ -7983,7 +8041,7 @@ mod tests {
         let spots = |count| PixelFormat::Plates {
             spots: tinker_pdf_raster::Spots::new(count).expect("under the cap"),
         };
-        for format in [
+        let narrow = [
             PixelFormat::Gray8,
             PixelFormat::GrayA8,
             PixelFormat::Rgb8,
@@ -7995,18 +8053,29 @@ mod tests {
             spots(0),
             spots(3),
             spots(tinker_pdf_raster::MAX_SPOT_PLATES),
-        ] {
+        ];
+        for format in narrow.into_iter().chain(narrow.map(PixelFormat::wide)) {
             // The blue-first orders store light, in another order: a page
-            // comes back in them as asked.
+            // comes back in them as asked. A 16-bit format is on its 8-bit
+            // format's side, at sixteen bits.
             let expected = match format {
                 PixelFormat::Gray8
                 | PixelFormat::GrayA8
                 | PixelFormat::Rgb8
                 | PixelFormat::Rgba8
                 | PixelFormat::Bgr8
-                | PixelFormat::Bgra8 => format,
+                | PixelFormat::Bgra8
+                | PixelFormat::Gray16
+                | PixelFormat::GrayA16
+                | PixelFormat::Rgb16
+                | PixelFormat::Rgba16
+                | PixelFormat::Bgr16
+                | PixelFormat::Bgra16 => format,
                 PixelFormat::CmykA8 | PixelFormat::LabA8 | PixelFormat::Plates { .. } => {
                     PixelFormat::Rgba8
+                }
+                PixelFormat::CmykA16 | PixelFormat::LabA16 | PixelFormat::Plates16 { .. } => {
+                    PixelFormat::Rgba16
                 }
             };
             assert_eq!(page_format(format), expected, "{format:?}");
@@ -8021,7 +8090,7 @@ mod tests {
     /// is all that parts them.
     #[test]
     fn a_blue_first_request_composites_red_first() {
-        for format in [
+        let narrow = [
             PixelFormat::Gray8,
             PixelFormat::GrayA8,
             PixelFormat::Rgb8,
@@ -8033,17 +8102,27 @@ mod tests {
             PixelFormat::Plates {
                 spots: tinker_pdf_raster::Spots::new(3).expect("under the cap"),
             },
-        ] {
+        ];
+        for format in narrow.into_iter().chain(narrow.map(PixelFormat::wide)) {
             let expected = match format {
                 PixelFormat::Bgr8 => PixelFormat::Rgb8,
                 PixelFormat::Bgra8 => PixelFormat::Rgba8,
+                PixelFormat::Bgr16 => PixelFormat::Rgb16,
+                PixelFormat::Bgra16 => PixelFormat::Rgba16,
                 PixelFormat::Gray8
                 | PixelFormat::GrayA8
                 | PixelFormat::Rgb8
                 | PixelFormat::Rgba8
                 | PixelFormat::CmykA8
                 | PixelFormat::LabA8
-                | PixelFormat::Plates { .. } => format,
+                | PixelFormat::Plates { .. }
+                | PixelFormat::Gray16
+                | PixelFormat::GrayA16
+                | PixelFormat::Rgb16
+                | PixelFormat::Rgba16
+                | PixelFormat::CmykA16
+                | PixelFormat::LabA16
+                | PixelFormat::Plates16 { .. } => format,
             };
             let composited = canvas_format(format);
             assert_eq!(composited, expected, "{format:?}");

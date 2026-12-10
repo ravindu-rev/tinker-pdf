@@ -1637,6 +1637,15 @@ fn tinted(coverage: &Bitmap, colours: ForcedColours, format: PixelFormat) -> Vec
                 }
                 PixelFormat::LabA8 => panic!("Lab is not a page format"),
                 PixelFormat::Plates { .. } => panic!("plates are not a page format"),
+                PixelFormat::Gray16
+                | PixelFormat::GrayA16
+                | PixelFormat::Rgb16
+                | PixelFormat::Rgba16
+                | PixelFormat::CmykA16
+                | PixelFormat::LabA16
+                | PixelFormat::Bgr16
+                | PixelFormat::Bgra16
+                | PixelFormat::Plates16 { .. } => panic!("a forced render is asked for in bytes"),
             }
         }
     }

@@ -20,8 +20,8 @@ pub mod stroke;
 pub mod toolbox;
 
 pub use canvas::{
-    Canvas, Channels, Color, InkTables, MaskKind, PixelFormat, PlateInk, SpotColour, Spots,
-    TooManySpots, Unmarked, MAX_SPOT_PLATES,
+    widen, Canvas, Channels, Color, Color16, InkTables, MaskKind, PixelFormat, PlateInk,
+    SpotColour, Spots, TooManySpots, Unmarked, MAX_SPOT_PLATES,
 };
 pub use fill::{
     fill, fill_hard, fill_hard_with, fill_outline, fill_outline_hard, fill_with, FillScratch,

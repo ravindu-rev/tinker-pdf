@@ -1,0 +1,689 @@
+//! RC-07.3's exit (`docs/design/sixteen-bit.md`, milestone 2): a 16-bit
+//! canvas's top bytes are the 8-bit canvas's bytes after the same
+//! operations, over the domain RC-07.2's census swept and over every
+//! operation and format; its low bytes are the design's closed forms,
+//! computed here from the design's table rather than borrowed from the
+//! module; and it extracts to every format.
+//!
+//! Today's byte comes from an 8-bit `Canvas` itself, never from a formula
+//! written here, and the 16-bit values the closed-form test expects from
+//! arithmetic written here.
+
+use super::{widen, Color16};
+use crate::blend::BlendMode;
+use crate::canvas::{Canvas, Channels, Color, MaskKind, PixelFormat, PlateInk, Spots, Unmarked};
+use crate::Mask;
+
+// ---- the design's table, written here -------------------------------------
+
+/// `widen(b)`: `257·b`.
+fn widened(byte: u8) -> u32 {
+    257 * u32::from(byte)
+}
+
+/// `hold(S, v)`: `S` clamped into `256·v ..= 256·v + 255`.
+fn held(value: u32, byte: u8) -> u32 {
+    value.clamp(256 * u32::from(byte), 256 * u32::from(byte) + 255)
+}
+
+/// `mul16(a, b)`: `(a·b + 32 767) / 65 535`.
+fn times16(a: u32, b: u32) -> u32 {
+    ((u64::from(a) * u64::from(b) + 32_767) / 65_535) as u32
+}
+
+/// `round(65 535·x)`.
+fn sixteen(x: f64) -> u32 {
+    (x * 65_535.0).round() as u32
+}
+
+// ---- helpers ------------------------------------------------------------
+
+/// A mask over the `width` by `height` pixels at the origin, each pixel's
+/// coverage `cover(x, y)`.
+fn mask_of(width: u32, height: u32, cover: impl Fn(u32, u32) -> u8) -> Mask {
+    Mask {
+        x0: 0,
+        y0: 0,
+        width,
+        height,
+        data: (0..height)
+            .flat_map(|y| (0..width).map(move |x| (x, y)))
+            .map(|(x, y)| cover(x, y))
+            .collect(),
+        outside: 0,
+    }
+}
+
+/// Sample `i` of pixel `(x, y)` of a 16-bit canvas.
+fn sample_of(canvas: &Canvas, x: u32, y: u32, i: usize) -> u32 {
+    let at = y as usize * canvas.stride + x as usize * canvas.format.pixel_bytes() + 2 * i;
+    u32::from(u16::from_be_bytes([canvas.data[at], canvas.data[at + 1]]))
+}
+
+/// Asserts the 16-bit canvas's top bytes are the 8-bit canvas's bytes,
+/// naming the first that is not.
+#[track_caller]
+fn tops_are(wide: &Canvas, narrow: &Canvas, what: &str) {
+    assert!(
+        wide.format.is_wide(),
+        "{what}: {:?} is not 16-bit",
+        wide.format
+    );
+    assert_eq!(wide.format.narrow(), narrow.format, "{what}");
+    assert_eq!(
+        (wide.width, wide.height, wide.origin()),
+        (narrow.width, narrow.height, narrow.origin()),
+        "{what}"
+    );
+    let tops = wide.narrowed();
+    if let Some(at) = tops.data.iter().zip(&narrow.data).position(|(a, b)| a != b) {
+        let pixel = at / narrow.format.components();
+        panic!(
+            "{what}: byte {at} (pixel ({}, {}), component {}) tops out at {} where the 8-bit \
+             canvas holds {}",
+            pixel % narrow.width as usize,
+            pixel / narrow.width as usize,
+            at % narrow.format.components(),
+            tops.data[at],
+            narrow.data[at],
+        );
+    }
+    assert_eq!(tops.data.len(), narrow.data.len(), "{what}");
+}
+
+/// Every 8-bit format, plates with no spot and with two among them.
+fn formats() -> Vec<PixelFormat> {
+    let plates = |count| PixelFormat::Plates {
+        spots: Spots::new(count).expect("under the cap"),
+    };
+    vec![
+        PixelFormat::Gray8,
+        PixelFormat::GrayA8,
+        PixelFormat::Rgb8,
+        PixelFormat::Rgba8,
+        PixelFormat::CmykA8,
+        PixelFormat::LabA8,
+        PixelFormat::Bgr8,
+        PixelFormat::Bgra8,
+        plates(0),
+        plates(2),
+    ]
+}
+
+/// The format a group's buffer opens in over a canvas of `format`: the same
+/// colours, carrying alpha.
+fn with_alpha(format: PixelFormat) -> PixelFormat {
+    match format.narrow() {
+        PixelFormat::Gray8 => PixelFormat::GrayA8,
+        PixelFormat::Rgb8 => PixelFormat::Rgba8,
+        PixelFormat::Bgr8 => PixelFormat::Bgra8,
+        other => other,
+    }
+}
+
+// ---- the exit tests --------------------------------------------------------
+
+/// **A 16-bit composite tops out at the 8-bit composite** over the domain
+/// RC-07.2's census swept, each 8-bit operand widened: the effective alpha
+/// — every coverage against every constant alpha, and alphas between the
+/// levels — over an opaque black backdrop; the opaque branch — every
+/// effective alpha, source and backdrop; and the straight-alpha branch —
+/// every effective alpha against every backdrop alpha short of opaque, on a
+/// grid of sources and backdrops a seventeenth apart.
+#[test]
+fn a_sixteen_bit_composite_tops_out_at_the_eight_bit_composite() {
+    let ramp = mask_of(256, 1, |x, _| x as u8);
+    let alphas = (0..=255u32).map(|level| f64::from(level) / 255.0).chain([
+        0.1981,
+        0.37,
+        1.0 / 3.0,
+        0.5,
+        0.999,
+        0.001,
+    ]);
+    for alpha in alphas {
+        let mut narrow = Canvas::new(256, 1, PixelFormat::Gray8, Color::BLACK);
+        let mut wide = Canvas::new(256, 1, PixelFormat::Gray16, Color::BLACK);
+        narrow.fill_mask(&ramp, Color::WHITE, alpha);
+        wide.fill_mask(&ramp, Color::WHITE, alpha);
+        tops_are(&wide, &narrow, &format!("the effective alpha at {alpha}"));
+    }
+
+    let coverage = mask_of(256, 256, |x, _| x as u8);
+    let mut backdrop = Canvas::new(256, 256, PixelFormat::Rgb8, Color::BLACK);
+    for y in 0..256usize {
+        for x in 0..256usize {
+            let at = y * backdrop.stride + x * 3;
+            let v = y as u8;
+            backdrop.data[at..at + 3].copy_from_slice(&[v, 255 - v, v.wrapping_mul(7)]);
+        }
+    }
+    let wide_backdrop = backdrop.widened();
+    for s in 0..=255u8 {
+        let colour = Color::rgb(s, 255 - s, s.wrapping_mul(13));
+        let mut narrow = backdrop.clone();
+        let mut wide = wide_backdrop.clone();
+        narrow.fill_mask(&coverage, colour, 1.0);
+        wide.fill_mask(&coverage, colour, 1.0);
+        tops_are(
+            &wide,
+            &narrow,
+            &format!("the opaque branch under source {s}"),
+        );
+    }
+
+    let coverage = mask_of(256, 255, |x, _| x as u8);
+    let grid = |i: u32| (17 * (i % 16)) as u8;
+    for group in 0..6u32 {
+        let mut backdrop = Canvas::new(256, 255, PixelFormat::Rgba8, Color::TRANSPARENT);
+        for y in 0..255usize {
+            for x in 0..256usize {
+                let at = y * backdrop.stride + x * 4;
+                backdrop.data[at..at + 4].copy_from_slice(&[
+                    grid(3 * group),
+                    grid(3 * group + 1),
+                    grid(3 * group + 2),
+                    y as u8,
+                ]);
+            }
+        }
+        let wide_backdrop = backdrop.widened();
+        for s in 0..16u32 {
+            let colour = Color::rgb(grid(s), grid(s + 5), grid(s + 11));
+            let mut narrow = backdrop.clone();
+            let mut wide = wide_backdrop.clone();
+            narrow.fill_mask(&coverage, colour, 1.0);
+            wide.fill_mask(&coverage, colour, 1.0);
+            tops_are(
+                &wide,
+                &narrow,
+                &format!("the straight-alpha branch, backdrops {group}, source {s}"),
+            );
+        }
+    }
+}
+
+/// **A 16-bit sample's low byte is the design's closed form**, computed here
+/// from its table: a half-alpha fill, a half-covered edge, an alpha whose
+/// 16-bit rounding falls outside today's interval and is held at its end,
+/// a half-alpha fill onto nothing, and a fill at a fractional alpha and
+/// coverage over a half-transparent backdrop through the straight-alpha
+/// branch, its alpha channel beside it — each over the byte an 8-bit
+/// canvas holds after the same fill.
+#[test]
+fn a_sixteen_bit_low_byte_is_the_design_s_closed_form() {
+    let full = mask_of(1, 1, |_, _| 255);
+
+    // White over opaque black at alpha one half: `q16(0.5)` is held to
+    // today's level 128, and the opaque branch is `mul16(65 535, a)`.
+    let today = {
+        let mut narrow = Canvas::new(1, 1, PixelFormat::Gray8, Color::BLACK);
+        narrow.fill_mask(&full, Color::WHITE, 0.5);
+        narrow.data[0]
+    };
+    let a = held(sixteen(0.5), 128);
+    let expected = held(times16(65_535, a) + times16(0, 65_535 - a), today);
+    let mut wide = Canvas::new(1, 1, PixelFormat::Gray16, Color::BLACK);
+    wide.fill_mask(&full, Color::WHITE, 0.5);
+    assert_eq!(sample_of(&wide, 0, 0, 0), expected, "a half-alpha fill");
+    assert_eq!(expected, 32_768, "a half-alpha fill, worked by hand");
+
+    // A half-covered edge: coverage 128 enters widened, `257·128`.
+    let edge = mask_of(1, 1, |_, _| 128);
+    let today = {
+        let mut narrow = Canvas::new(1, 1, PixelFormat::Gray8, Color::BLACK);
+        narrow.fill_mask(&edge, Color::WHITE, 1.0);
+        narrow.data[0]
+    };
+    let a = held(times16(times16(widened(128), 65_535), 65_535), today);
+    let mut wide = Canvas::new(1, 1, PixelFormat::Gray16, Color::BLACK);
+    wide.fill_mask(&edge, Color::WHITE, 1.0);
+    assert_eq!(
+        sample_of(&wide, 0, 0, 0),
+        held(times16(65_535, a), today),
+        "a half-covered edge"
+    );
+    assert_eq!(
+        sample_of(&wide, 0, 0, 0),
+        widened(128),
+        "a half-covered edge, by hand"
+    );
+
+    // 0.1981 is 51 at eight bits and 12 983 at sixteen, whose top byte is
+    // 50: held at the interval's foot, 256·51.
+    let mut narrow = Canvas::new(1, 1, PixelFormat::Gray8, Color::BLACK);
+    narrow.fill_mask(&full, Color::WHITE, 0.1981);
+    let mut wide = Canvas::new(1, 1, PixelFormat::Gray16, Color::BLACK);
+    wide.fill_mask(&full, Color::WHITE, 0.1981);
+    assert_eq!(narrow.data[0], 51);
+    assert_eq!(
+        sixteen(0.1981) >> 8,
+        50,
+        "the 16-bit rounding is a level below"
+    );
+    let a = held(sixteen(0.1981), 51);
+    assert_eq!(a, 256 * 51);
+    assert_eq!(sample_of(&wide, 0, 0, 0), held(times16(65_535, a), 51));
+
+    // A half-alpha fill onto nothing: the straight-alpha branch over a
+    // backdrop alpha of zero divides the colour back out to the source's.
+    let mut narrow = Canvas::new(1, 1, PixelFormat::Rgba8, Color::TRANSPARENT);
+    narrow.fill_mask(&full, Color::rgb(200, 100, 50), 0.5);
+    let mut wide = Canvas::new(1, 1, PixelFormat::Rgba16, Color::TRANSPARENT);
+    wide.fill_mask(&full, Color::rgb(200, 100, 50), 0.5);
+    let a = held(sixteen(0.5), 128);
+    for (i, source) in [200u8, 100, 50].into_iter().enumerate() {
+        let cs = widened(source);
+        let weighted = u64::from(times16(times16(65_535, cs), a));
+        let value = ((weighted * 65_535 + u64::from(a) / 2) / u64::from(a)).min(65_535) as u32;
+        assert_eq!(
+            sample_of(&wide, 0, 0, i),
+            held(value, narrow.data[i]),
+            "channel {i}"
+        );
+    }
+    assert_eq!(
+        sample_of(&wide, 0, 0, 3),
+        held(a, narrow.data[3]),
+        "the alpha"
+    );
+
+    // A fractional alpha and coverage over a half-transparent backdrop, the
+    // whole of the straight-alpha branch at sixteen bits.
+    let backdrop = [40u8, 120, 200, 128];
+    let mut narrow = Canvas::new(1, 1, PixelFormat::Rgba8, Color::TRANSPARENT);
+    narrow.data.copy_from_slice(&backdrop);
+    let mut wide = narrow.widened();
+    let cover = mask_of(1, 1, |_, _| 200);
+    let colour = Color::rgb(250, 10, 128);
+    narrow.fill_mask(&cover, colour, 0.7);
+    wide.fill_mask(&cover, colour, 0.7);
+    let level = (0.7f64 * 255.0).round() as u8;
+    let today_alpha = {
+        // The effective alpha's own byte, from a canvas: the same fill onto
+        // an opaque black grey reads `mul255(effective, 255)`, which is it.
+        let mut probe = Canvas::new(1, 1, PixelFormat::Gray8, Color::BLACK);
+        probe.fill_mask(&cover, Color::WHITE, 0.7);
+        probe.data[0]
+    };
+    let a = held(
+        times16(times16(widened(200), 65_535), held(sixteen(0.7), level)),
+        today_alpha,
+    );
+    let own = widened(backdrop[3]);
+    let union = a + times16(own, 65_535 - a);
+    for (i, source) in [250u8, 10, 128].into_iter().enumerate() {
+        let (cs, cb) = (widened(source), widened(backdrop[i]));
+        let blended = times16(65_535 - own, cs) + times16(own, cs);
+        let weighted =
+            u64::from(times16(blended, a)) + u64::from(times16(times16(cb, own), 65_535 - a));
+        let value =
+            ((weighted * 65_535 + u64::from(union) / 2) / u64::from(union)).min(65_535) as u32;
+        assert_eq!(
+            sample_of(&wide, 0, 0, i),
+            held(value, narrow.data[i]),
+            "the straight-alpha branch, channel {i}"
+        );
+    }
+    assert_eq!(
+        sample_of(&wide, 0, 0, 3),
+        held((a + times16(own, 65_535 - a)).min(65_535), narrow.data[3]),
+        "the straight-alpha branch's alpha"
+    );
+}
+
+/// **A 16-bit canvas extracts to every format**: to an 8-bit format its
+/// 8-bit twin's extract, byte for byte; to a 16-bit one, samples whose top
+/// bytes are that extract; to its own format its own samples; and where the
+/// two formats are one relation apart at sixteen bits — the blue-first order,
+/// an alpha dropped or made whole, a grey replicated — the samples moved as
+/// that relation says, every bit kept. A rectangle hanging off the canvas is
+/// transparent there at both depths.
+#[test]
+fn a_sixteen_bit_canvas_extracts_to_every_format() {
+    let ramp = mask_of(16, 16, |x, y| ((x * 16 + y) * 255 / 255) as u8);
+    let targets: Vec<PixelFormat> = formats()
+        .into_iter()
+        .flat_map(|format| [format, format.wide()])
+        .collect();
+    for source in formats().into_iter().map(PixelFormat::wide) {
+        let mut canvas = Canvas::new(16, 16, source, Color::rgb(30, 160, 220));
+        canvas.fill_mask(
+            &ramp,
+            Color {
+                r: 200,
+                g: 40,
+                b: 90,
+                a: 180,
+            },
+            0.63,
+        );
+        let twin = canvas.narrowed();
+        for &target in &targets {
+            let what = format!("{source:?} to {target:?}");
+            let got = canvas.extract((-3, 2), 16, 16, target);
+            let today = twin.extract((-3, 2), 16, 16, target.narrow());
+            if target.is_wide() {
+                tops_are(&got, &today, &what);
+            } else {
+                assert_eq!(got.data, today.data, "{what}");
+            }
+            if target == source {
+                let whole = canvas.extract((0, 0), 16, 16, target);
+                assert_eq!(whole.data, canvas.data, "{what}: its own samples");
+            }
+        }
+    }
+
+    // The relations that keep every bit.
+    let mut rgba = Canvas::new(8, 8, PixelFormat::Rgba16, Color::TRANSPARENT);
+    rgba.fill_mask(
+        &mask_of(8, 8, |x, y| (x * 32 + y * 3) as u8),
+        Color {
+            r: 7,
+            g: 99,
+            b: 201,
+            a: 77,
+        },
+        0.41,
+    );
+    let bgra = rgba.extract((0, 0), 8, 8, PixelFormat::Bgra16);
+    let rgb = rgba.extract((0, 0), 8, 8, PixelFormat::Rgb16);
+    let back = bgra.extract((0, 0), 8, 8, PixelFormat::Rgba16);
+    assert_eq!(back.data, rgba.data, "the blue-first order and back");
+    for y in 0..8 {
+        for x in 0..8 {
+            for (i, j) in [(0, 2), (1, 1), (2, 0), (3, 3)] {
+                assert_eq!(sample_of(&bgra, x, y, i), sample_of(&rgba, x, y, j));
+            }
+            for i in 0..3 {
+                assert_eq!(sample_of(&rgb, x, y, i), sample_of(&rgba, x, y, i));
+            }
+        }
+    }
+    let mut grey = Canvas::new(8, 8, PixelFormat::Gray16, Color::BLACK);
+    grey.fill_mask(
+        &mask_of(8, 8, |x, y| (x * 31 + y * 5) as u8),
+        Color::WHITE,
+        0.73,
+    );
+    let light = grey.extract((0, 0), 8, 8, PixelFormat::Rgba16);
+    for y in 0..8 {
+        for x in 0..8 {
+            let v = sample_of(&grey, x, y, 0);
+            for i in 0..3 {
+                assert_eq!(sample_of(&light, x, y, i), v, "a grey replicated");
+            }
+            assert_eq!(sample_of(&light, x, y, 3), 65_535, "made whole");
+        }
+    }
+    // Off the canvas: transparent.
+    let off = rgba.extract((6, 6), 8, 8, PixelFormat::Rgba16);
+    assert_eq!(sample_of(&off, 7, 7, 3), 0);
+    assert_eq!(
+        off.pixel16(7, 7),
+        Some(Color16 {
+            r: 0,
+            g: 0,
+            b: 0,
+            a: 0
+        })
+    );
+}
+
+/// **Every operation on a 16-bit canvas tops out at its 8-bit twin's**, in
+/// every format: fills under modes, alphas, channel sets and inks; a
+/// sampled pixel and a pixel of tints; a non-isolated group adopting its
+/// backdrop, painted, knocked out, its backdrop removed and composited back
+/// under a mode, a mask and an alpha; an isolated group; an uncoloured cell
+/// recoloured and composited in a colour and in an ink; a read as a mask of
+/// each kind; and a read of any pixel.
+#[test]
+fn every_operation_on_a_sixteen_bit_canvas_tops_out_at_its_eight_bit_twin() {
+    let ramp = mask_of(24, 24, |x, y| ((x * 11 + y * 7) % 256) as u8);
+    let square = Mask {
+        x0: 4,
+        y0: 5,
+        width: 10,
+        height: 9,
+        data: (0..90u32).map(|i| (i * 255 / 89) as u8).collect(),
+        outside: 0,
+    };
+    let colour = Color {
+        r: 210,
+        g: 40,
+        b: 90,
+        a: 200,
+    };
+    for format in formats() {
+        let mut narrow = Canvas::new(24, 24, format, Color::rgb(240, 230, 200));
+        let mut wide = Canvas::new(24, 24, format.wide(), Color::rgb(240, 230, 200));
+        tops_are(&wide, &narrow, &format!("{format:?} as made"));
+        let channels = narrow.channel(0).map(|_| ()).is_some();
+        assert!(channels, "{format:?}");
+
+        for (mode, alpha) in [
+            (BlendMode::Normal, 1.0),
+            (BlendMode::Normal, 0.37),
+            (BlendMode::Multiply, 0.8),
+            (BlendMode::Screen, 0.5),
+            (BlendMode::Difference, 1.0),
+            (BlendMode::Hue, 0.9),
+            (BlendMode::Luminosity, 0.6),
+        ] {
+            narrow.fill_mask_inked(&ramp, colour, Some([20, 200, 60, 10]), alpha, mode);
+            wide.fill_mask_inked(&ramp, colour, Some([20, 200, 60, 10]), alpha, mode);
+            tops_are(
+                &wide,
+                &narrow,
+                &format!("{format:?} filled under {mode:?} at {alpha}"),
+            );
+        }
+        for unmarked in [Unmarked::Kept, Unmarked::Grouped] {
+            for target in [&mut narrow, &mut wide] {
+                target.set_marked(Channels::of([0, 2]));
+                target.set_unmarked(unmarked);
+            }
+            for mode in [BlendMode::Normal, BlendMode::Multiply] {
+                narrow.fill_mask(&square, Color::rgb(10, 250, 120), 0.7);
+                wide.fill_mask(&square, Color::rgb(10, 250, 120), 0.7);
+                narrow.fill_mask_with(&square, Color::rgb(90, 20, 220), 0.55, mode);
+                wide.fill_mask_with(&square, Color::rgb(90, 20, 220), 0.55, mode);
+                tops_are(
+                    &wide,
+                    &narrow,
+                    &format!("{format:?} under a set, {unmarked:?}, {mode:?}"),
+                );
+            }
+            for target in [&mut narrow, &mut wide] {
+                target.set_marked(Channels::ALL);
+                target.set_unmarked(Unmarked::Kept);
+            }
+        }
+        for target in [&mut narrow, &mut wide] {
+            target.blend_pixel_inked(3, 4, colour, None, 0.45, BlendMode::Normal);
+            target.blend_pixel_inked(5, 4, colour, Some([1, 2, 3, 4]), 1.0, BlendMode::Darken);
+            target.blend_tints(7, 9, &[30, 60, 90, 120, 200, 40], 0.65, BlendMode::Normal);
+            target.blend_pixel_level(9, 9, colour, None, 131, BlendMode::Normal);
+        }
+        tops_are(&wide, &narrow, &format!("{format:?} with sampled pixels"));
+
+        // A non-isolated knockout group over the canvas, composited back.
+        let group = |parent: Canvas| {
+            let mut buffer =
+                Canvas::new(14, 12, with_alpha(parent.format), Color::TRANSPARENT).at_origin(3, 4);
+            if parent.format.is_wide() {
+                buffer = Canvas::new(14, 12, with_alpha(parent.format).wide(), Color::TRANSPARENT)
+                    .at_origin(3, 4);
+            }
+            buffer.adopt_backdrop(parent);
+            buffer.fill_mask(
+                &square,
+                Color {
+                    r: 5,
+                    g: 140,
+                    b: 250,
+                    a: 230,
+                },
+                0.8,
+            );
+            buffer.knock_out(&mask_of(24, 24, |x, _| (x * 10).min(255) as u8));
+            buffer.fill_mask_with(&square, Color::rgb(250, 250, 20), 0.6, BlendMode::Overlay);
+            let mut parent = buffer.release_parent().expect("the parent");
+            buffer.remove_backdrop(&parent);
+            parent.composite(&buffer, (3, 4), 0.85, BlendMode::Normal, Some(&ramp), None);
+            (parent, buffer)
+        };
+        let (n, n_buffer) = group(narrow);
+        let (w, w_buffer) = group(wide);
+        tops_are(&w_buffer, &n_buffer, &format!("{format:?}'s group buffer"));
+        narrow = n;
+        wide = w;
+        tops_are(
+            &wide,
+            &narrow,
+            &format!("{format:?} under a non-isolated group"),
+        );
+
+        // An isolated group under a mode.
+        let isolated = |mut parent: Canvas| {
+            let buffer_format = if parent.format.is_wide() {
+                with_alpha(parent.format).wide()
+            } else {
+                with_alpha(parent.format)
+            };
+            let mut buffer = Canvas::new(10, 10, buffer_format, Color::TRANSPARENT).at_origin(8, 8);
+            buffer.fill_mask(
+                &ramp,
+                Color {
+                    r: 0,
+                    g: 90,
+                    b: 180,
+                    a: 255,
+                },
+                0.9,
+            );
+            parent.composite(&buffer, (8, 8), 0.7, BlendMode::Multiply, None, None);
+            parent
+        };
+        narrow = isolated(narrow);
+        wide = isolated(wide);
+        tops_are(
+            &wide,
+            &narrow,
+            &format!("{format:?} under an isolated group"),
+        );
+
+        // An uncoloured cell, in a colour and in an ink.
+        let cell = |wide: bool| {
+            let format = if wide {
+                PixelFormat::GrayA16
+            } else {
+                PixelFormat::GrayA8
+            };
+            let mut cell = Canvas::new(6, 6, format, Color::TRANSPARENT);
+            cell.fill_mask(
+                &mask_of(6, 6, |x, y| ((x + y) * 40) as u8),
+                Color::BLACK,
+                1.0,
+            );
+            cell
+        };
+        let ink = PlateInk::process(Spots::new(2).expect("under the cap"), [200, 10, 30, 0]);
+        narrow.composite_tinted(
+            &cell(false),
+            Color::rgb(0, 128, 255),
+            (1, 15),
+            0.9,
+            BlendMode::Normal,
+            None,
+            None,
+        );
+        wide.composite_tinted(
+            &cell(true),
+            Color::rgb(0, 128, 255),
+            (1, 15),
+            0.9,
+            BlendMode::Normal,
+            None,
+            None,
+        );
+        narrow.composite_inked(
+            &cell(false),
+            &ink,
+            (15, 1),
+            0.75,
+            BlendMode::Normal,
+            None,
+            None,
+        );
+        wide.composite_inked(
+            &cell(true),
+            &ink,
+            (15, 1),
+            0.75,
+            BlendMode::Normal,
+            None,
+            None,
+        );
+        tops_are(
+            &wide,
+            &narrow,
+            &format!("{format:?} under an uncoloured cell"),
+        );
+        let mut cell8 = cell(false);
+        let mut cell16 = cell(true);
+        cell8.recolor(Color::rgb(77, 66, 55));
+        cell16.recolor(Color::rgb(77, 66, 55));
+        tops_are(&cell16, &cell8, "a recoloured cell");
+        narrow.fill_mask_plates(&square, &ink, 0.5, BlendMode::Normal);
+        wide.fill_mask_plates(&square, &ink, 0.5, BlendMode::Normal);
+        tops_are(&wide, &narrow, &format!("{format:?} filled in an ink"));
+
+        for kind in [MaskKind::Luminosity, MaskKind::Alpha] {
+            let a = narrow.to_mask((0, 0), kind, None);
+            let b = wide.to_mask((0, 0), kind, None);
+            assert_eq!(a.data, b.data, "{format:?} read as a {kind:?} mask");
+        }
+        for y in 0..24 {
+            for x in 0..24 {
+                assert_eq!(
+                    wide.pixel(x, y),
+                    narrow.pixel(x, y),
+                    "{format:?} ({x}, {y})"
+                );
+                let wide_colour = wide.pixel16(x, y).expect("on the canvas");
+                assert_eq!(
+                    Some(wide_colour.top()),
+                    narrow.pixel(x, y),
+                    "{format:?} ({x}, {y})"
+                );
+            }
+        }
+    }
+}
+
+/// A widened colour is its byte in both halves, and its top bytes are the
+/// colour; `widen` is `257·b`.
+#[test]
+fn a_widened_colour_tops_out_at_itself() {
+    for b in 0..=255u8 {
+        assert_eq!(u32::from(widen(b)), widened(b));
+    }
+    let colour = Color {
+        r: 1,
+        g: 128,
+        b: 255,
+        a: 77,
+    };
+    assert_eq!(Color16::widen(colour).top(), colour);
+    assert_eq!(
+        Color16::widen(colour),
+        Color16 {
+            r: 257,
+            g: 32_896,
+            b: 65_535,
+            a: 19_789
+        }
+    );
+}

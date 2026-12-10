@@ -50,9 +50,11 @@ impl Layout {
     /// nothing and a reduction answers `None`, and plates are anything else:
     /// their spot channels are tints of colorants whose colours the bytes do
     /// not carry, so they have no tone to map, as they have no light to write.
+    /// A 16-bit format is not one either: every format here is a byte a
+    /// channel (`docs/design/bitmap-toolbox.md`).
     #[must_use]
     pub fn is_picture(&self, len: usize) -> bool {
-        if matches!(self.format, PixelFormat::Plates { .. }) {
+        if matches!(self.format, PixelFormat::Plates { .. }) || self.format.is_wide() {
             return false;
         }
         let Some(row) = self.row_bytes() else {
@@ -85,6 +87,16 @@ fn colours(format: PixelFormat) -> usize {
         | PixelFormat::LabA8 => 3,
         PixelFormat::CmykA8 => 4,
         PixelFormat::Plates { spots } => 4 + spots.count(),
+        // Not a picture: the 8-bit format's count.
+        PixelFormat::Gray16
+        | PixelFormat::GrayA16
+        | PixelFormat::Rgb16
+        | PixelFormat::Rgba16
+        | PixelFormat::CmykA16
+        | PixelFormat::LabA16
+        | PixelFormat::Bgr16
+        | PixelFormat::Bgra16
+        | PixelFormat::Plates16 { .. } => colours(format.narrow()),
     }
 }
 
@@ -234,6 +246,16 @@ pub fn decode(format: PixelFormat, px: &[u8]) -> Option<Color> {
                 a: *px.get(4 + spots.count())?,
             }
         }
+        // A 16-bit pixel's samples are two bytes: no byte colour to decode.
+        PixelFormat::Gray16
+        | PixelFormat::GrayA16
+        | PixelFormat::Rgb16
+        | PixelFormat::Rgba16
+        | PixelFormat::CmykA16
+        | PixelFormat::LabA16
+        | PixelFormat::Bgr16
+        | PixelFormat::Bgra16
+        | PixelFormat::Plates16 { .. } => return None,
     })
 }
 
@@ -261,6 +283,16 @@ pub fn encode(format: PixelFormat, color: Color) -> ([u8; 4], usize) {
             let (c, m, y, k) = rgb_to_cmyk(color.r, color.g, color.b);
             ([c, m, y, k], 4)
         }
+        // A 16-bit format's bytes are its 8-bit format's.
+        PixelFormat::Gray16
+        | PixelFormat::GrayA16
+        | PixelFormat::Rgb16
+        | PixelFormat::Rgba16
+        | PixelFormat::CmykA16
+        | PixelFormat::LabA16
+        | PixelFormat::Bgr16
+        | PixelFormat::Bgra16
+        | PixelFormat::Plates16 { .. } => encode(format.narrow(), color),
     }
 }
 
@@ -331,7 +363,16 @@ pub fn gamma(layout: &Layout, data: &mut [u8], gamma: f64) -> bool {
             }
         }
         // Not a picture (`Layout::is_picture`), so never reached.
-        PixelFormat::Plates { .. } => {}
+        PixelFormat::Plates { .. }
+        | PixelFormat::Gray16
+        | PixelFormat::GrayA16
+        | PixelFormat::Rgb16
+        | PixelFormat::Rgba16
+        | PixelFormat::CmykA16
+        | PixelFormat::LabA16
+        | PixelFormat::Bgr16
+        | PixelFormat::Bgra16
+        | PixelFormat::Plates16 { .. } => {}
     })
 }
 
@@ -376,7 +417,16 @@ pub fn invert_luminance(layout: &Layout, data: &mut [u8]) -> bool {
             );
         }
         // Not a picture (`Layout::is_picture`), so never reached.
-        PixelFormat::Plates { .. } => {}
+        PixelFormat::Plates { .. }
+        | PixelFormat::Gray16
+        | PixelFormat::GrayA16
+        | PixelFormat::Rgb16
+        | PixelFormat::Rgba16
+        | PixelFormat::CmykA16
+        | PixelFormat::LabA16
+        | PixelFormat::Bgr16
+        | PixelFormat::Bgra16
+        | PixelFormat::Plates16 { .. } => {}
     })
 }
 
@@ -488,7 +538,16 @@ pub fn grayscale(layout: &Layout, data: &mut [u8]) -> bool {
             }
         }
         // Not a picture (`Layout::is_picture`), so never reached.
-        PixelFormat::Plates { .. } => {}
+        PixelFormat::Plates { .. }
+        | PixelFormat::Gray16
+        | PixelFormat::GrayA16
+        | PixelFormat::Rgb16
+        | PixelFormat::Rgba16
+        | PixelFormat::CmykA16
+        | PixelFormat::LabA16
+        | PixelFormat::Bgr16
+        | PixelFormat::Bgra16
+        | PixelFormat::Plates16 { .. } => {}
     })
 }
 

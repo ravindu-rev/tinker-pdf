@@ -529,6 +529,38 @@ or a shading's pixel at a full level; and a nested group's composite. A pixel
 partly covered that is not opaque, and every other case — an alpha below 255,
 another mode — goes through the general blend, whose rounding they need.
 
+**Sixteen bits a component** (RC-07.3, [design/sixteen-bit.md](../design/sixteen-bit.md)).
+Each format has a 16-bit counterpart — `Gray16`, `GrayA16`, `Rgb16`,
+`Rgba16`, `CmykA16`, `LabA16`, `Bgr16`, `Bgra16` and `Plates16` — storing
+each component as two bytes, big-endian, in its 8-bit format's order, so a
+16-bit row's even bytes are the 8-bit row. `PixelFormat::components` counts
+components, `sample_bytes` is one or two, `pixel_bytes` their product and
+every stride, and `narrow` and `wide` name each format's counterpart.
+`Color16` is `Color` at sixteen bits, and `widen` a byte there, `257·b`. A
+16-bit canvas computes by **twin arithmetic**, H-140's answer (ruling 23): at
+each pixel an operation runs today's 8-bit function on the top bytes, the
+same formula at sixteen bits — `mul16` for `mul255`, 65 535 for 255 — and
+holds the 16-bit answer inside the 8-bit answer's interval, so after any
+operations a 16-bit canvas's top bytes are the bytes an 8-bit canvas holds
+after the same ones. An operation's alpha is `q16`, its rounding at sixteen
+bits held to today's level; the effective alpha of a fill, a sampled pixel
+and a composite multiplies at sixteen bits; `blend`'s `Normal` path and both
+backdrop branches, the alpha channel, a non-isolated group's backdrop alpha,
+adoption and 11.4.7.2's removal of a backdrop, knockout and recolouring are
+the design's forms at sixteen bits, over every format plates included. A read
+of one format into another is stated at sixteen bits where its relation is:
+the same format's samples, grey replicated or read by luma, light, 8.6.4.4's
+ink and its inverse by maximum undercolour removal, and Lab through
+`tinker-pdf-color`'s 16-bit conversions. Today's byte widened stands for what
+is not yet stated at sixteen bits: a blend mode other than `Normal`, a read
+where plates meet another format, black generation's tables, a coverage, a
+sampled level and a resolved colour. A mask read off a 16-bit canvas, a
+composite of plates into light and a soft proof's display are today's read
+of the top bytes, widened where the result is 16-bit. `Canvas::narrowed` and
+`Canvas::widened` give a canvas's 8-bit twin and its 16-bit widening, and
+`Canvas::pixel16` a pixel at sixteen bits. The bitmap toolbox is a byte a
+channel and takes no 16-bit layout.
+
 **A canvas is a rectangle of a page.** `Canvas::origin` is the device pixel
 its top-left is — `(0, 0)` for a canvas that is the whole page, a tile's
 corner for a tile, a group's corner for a group's buffer — and every mask,
@@ -850,6 +882,22 @@ tiny pattern over a long line cannot generate millions of pieces.
 
 ## Verified
 
+- **Sixteen bits**: `canvas/wide/tests.rs`'s
+  `a_sixteen_bit_composite_tops_out_at_the_eight_bit_composite` holds a
+  16-bit canvas's top bytes to the 8-bit canvas's over the domain RC-07.2's
+  census swept — every coverage against every constant alpha, the opaque
+  branch over every effective alpha, source and backdrop, the straight-alpha
+  branch over every effective alpha and backdrop alpha short of opaque on a
+  grid a seventeenth apart; `a_sixteen_bit_low_byte_is_the_design_s_closed_form`
+  holds the low bytes to the design's forms computed in the test, a value
+  held at its interval's end among them;
+  `a_sixteen_bit_canvas_extracts_to_every_format` holds an extract to every
+  format to the 8-bit twin's and the relations that keep every bit to their
+  samples; and
+  `every_operation_on_a_sixteen_bit_canvas_tops_out_at_its_eight_bit_twin`
+  holds fills under modes, sets and inks, sampled pixels, groups isolated and
+  not with knockout, uncoloured cells, mask reads and pixel reads to the 8-bit
+  twin in every format.
 - **Unit tests inside the crate**: `geom.rs` proves a
   quadratic flattens point-for-point like its exact cubic equivalent across
   seven curve shapes and five tolerances, and that flattening is

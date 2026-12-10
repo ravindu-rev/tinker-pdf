@@ -84,7 +84,37 @@ pub enum PixelFormat {
         /// How many spot channels.
         spots: Spots,
     },
+    /// [`PixelFormat::Gray8`] at sixteen bits a component
+    /// (`docs/design/sixteen-bit.md`): two bytes a sample, big-endian, its
+    /// top byte the 8-bit format's byte.
+    Gray16,
+    /// [`PixelFormat::GrayA8`] at sixteen bits a component.
+    GrayA16,
+    /// [`PixelFormat::Rgb8`] at sixteen bits a component.
+    Rgb16,
+    /// [`PixelFormat::Rgba8`] at sixteen bits a component.
+    Rgba16,
+    /// [`PixelFormat::CmykA8`] at sixteen bits a component.
+    CmykA16,
+    /// [`PixelFormat::LabA8`] at sixteen bits a component: its encoding,
+    /// `L/100`, `(a + 128)/255`, `(b + 128)/255`, taken at sixteen bits.
+    LabA16,
+    /// [`PixelFormat::Bgr8`] at sixteen bits a component: an output order,
+    /// each sample's two bytes moving together.
+    Bgr16,
+    /// [`PixelFormat::Bgra8`] at sixteen bits a component.
+    Bgra16,
+    /// [`PixelFormat::Plates`] at sixteen bits a component: two bytes a tint,
+    /// `2·(5 + spots)` a pixel.
+    Plates16 {
+        /// How many spot channels.
+        spots: Spots,
+    },
 }
+
+mod wide;
+
+pub use wide::{widen, Color16};
 
 /// The most spot channels a [`PixelFormat::Plates`] canvas carries beside its
 /// four process channels: sixty-eight colour channels and an alpha, sixty-nine
@@ -375,19 +405,102 @@ impl SpotColour {
 }
 
 impl PixelFormat {
-    /// Bytes per pixel.
+    /// Components per pixel, the alpha among them: as many bytes at eight
+    /// bits a component, twice as many at sixteen ([`PixelFormat::pixel_bytes`]).
     #[must_use]
     pub fn components(self) -> usize {
         match self {
-            PixelFormat::Gray8 => 1,
-            PixelFormat::GrayA8 => 2,
-            PixelFormat::Rgb8 => 3,
-            PixelFormat::Rgba8 => 4,
-            PixelFormat::CmykA8 => 5,
-            PixelFormat::LabA8 => 4,
-            PixelFormat::Bgr8 => 3,
-            PixelFormat::Bgra8 => 4,
-            PixelFormat::Plates { spots } => 5 + spots.count(),
+            PixelFormat::Gray8 | PixelFormat::Gray16 => 1,
+            PixelFormat::GrayA8 | PixelFormat::GrayA16 => 2,
+            PixelFormat::Rgb8 | PixelFormat::Rgb16 => 3,
+            PixelFormat::Rgba8 | PixelFormat::Rgba16 => 4,
+            PixelFormat::CmykA8 | PixelFormat::CmykA16 => 5,
+            PixelFormat::LabA8 | PixelFormat::LabA16 => 4,
+            PixelFormat::Bgr8 | PixelFormat::Bgr16 => 3,
+            PixelFormat::Bgra8 | PixelFormat::Bgra16 => 4,
+            PixelFormat::Plates { spots } | PixelFormat::Plates16 { spots } => 5 + spots.count(),
+        }
+    }
+
+    /// Bytes a component: one, or two for the 16-bit formats.
+    #[must_use]
+    pub const fn sample_bytes(self) -> usize {
+        if self.is_wide() {
+            2
+        } else {
+            1
+        }
+    }
+
+    /// Bytes a pixel: [`PixelFormat::components`] times
+    /// [`PixelFormat::sample_bytes`]. Every stride and every index into a
+    /// canvas is in it.
+    #[must_use]
+    pub fn pixel_bytes(self) -> usize {
+        self.components() * self.sample_bytes()
+    }
+
+    /// Whether the format stores sixteen bits a component.
+    ///
+    /// A `match` for [`PixelFormat::has_alpha`]'s reason: a format added later
+    /// must say its depth.
+    #[must_use]
+    pub const fn is_wide(self) -> bool {
+        match self {
+            PixelFormat::Gray16
+            | PixelFormat::GrayA16
+            | PixelFormat::Rgb16
+            | PixelFormat::Rgba16
+            | PixelFormat::CmykA16
+            | PixelFormat::LabA16
+            | PixelFormat::Bgr16
+            | PixelFormat::Bgra16
+            | PixelFormat::Plates16 { .. } => true,
+            PixelFormat::Gray8
+            | PixelFormat::GrayA8
+            | PixelFormat::Rgb8
+            | PixelFormat::Rgba8
+            | PixelFormat::CmykA8
+            | PixelFormat::LabA8
+            | PixelFormat::Bgr8
+            | PixelFormat::Bgra8
+            | PixelFormat::Plates { .. } => false,
+        }
+    }
+
+    /// The 8-bit format of the same components: a 16-bit format's
+    /// counterpart, and an 8-bit format itself.
+    #[must_use]
+    pub const fn narrow(self) -> PixelFormat {
+        match self {
+            PixelFormat::Gray16 => PixelFormat::Gray8,
+            PixelFormat::GrayA16 => PixelFormat::GrayA8,
+            PixelFormat::Rgb16 => PixelFormat::Rgb8,
+            PixelFormat::Rgba16 => PixelFormat::Rgba8,
+            PixelFormat::CmykA16 => PixelFormat::CmykA8,
+            PixelFormat::LabA16 => PixelFormat::LabA8,
+            PixelFormat::Bgr16 => PixelFormat::Bgr8,
+            PixelFormat::Bgra16 => PixelFormat::Bgra8,
+            PixelFormat::Plates16 { spots } => PixelFormat::Plates { spots },
+            narrow => narrow,
+        }
+    }
+
+    /// The 16-bit format of the same components: an 8-bit format's
+    /// counterpart, and a 16-bit format itself.
+    #[must_use]
+    pub const fn wide(self) -> PixelFormat {
+        match self {
+            PixelFormat::Gray8 => PixelFormat::Gray16,
+            PixelFormat::GrayA8 => PixelFormat::GrayA16,
+            PixelFormat::Rgb8 => PixelFormat::Rgb16,
+            PixelFormat::Rgba8 => PixelFormat::Rgba16,
+            PixelFormat::CmykA8 => PixelFormat::CmykA16,
+            PixelFormat::LabA8 => PixelFormat::LabA16,
+            PixelFormat::Bgr8 => PixelFormat::Bgr16,
+            PixelFormat::Bgra8 => PixelFormat::Bgra16,
+            PixelFormat::Plates { spots } => PixelFormat::Plates16 { spots },
+            wide => wide,
         }
     }
 
@@ -408,8 +521,19 @@ impl PixelFormat {
             | PixelFormat::CmykA8
             | PixelFormat::LabA8
             | PixelFormat::Bgra8
-            | PixelFormat::Plates { .. } => true,
-            PixelFormat::Gray8 | PixelFormat::Rgb8 | PixelFormat::Bgr8 => false,
+            | PixelFormat::Plates { .. }
+            | PixelFormat::GrayA16
+            | PixelFormat::Rgba16
+            | PixelFormat::CmykA16
+            | PixelFormat::LabA16
+            | PixelFormat::Bgra16
+            | PixelFormat::Plates16 { .. } => true,
+            PixelFormat::Gray8
+            | PixelFormat::Rgb8
+            | PixelFormat::Bgr8
+            | PixelFormat::Gray16
+            | PixelFormat::Rgb16
+            | PixelFormat::Bgr16 => false,
         }
     }
 
@@ -422,14 +546,23 @@ impl PixelFormat {
     #[must_use]
     pub const fn is_blue_first(self) -> bool {
         match self {
-            PixelFormat::Bgr8 | PixelFormat::Bgra8 => true,
+            PixelFormat::Bgr8 | PixelFormat::Bgra8 | PixelFormat::Bgr16 | PixelFormat::Bgra16 => {
+                true
+            }
             PixelFormat::Gray8
             | PixelFormat::GrayA8
             | PixelFormat::Rgb8
             | PixelFormat::Rgba8
             | PixelFormat::CmykA8
             | PixelFormat::LabA8
-            | PixelFormat::Plates { .. } => false,
+            | PixelFormat::Plates { .. }
+            | PixelFormat::Gray16
+            | PixelFormat::GrayA16
+            | PixelFormat::Rgb16
+            | PixelFormat::Rgba16
+            | PixelFormat::CmykA16
+            | PixelFormat::LabA16
+            | PixelFormat::Plates16 { .. } => false,
         }
     }
 }
@@ -696,8 +829,7 @@ impl Canvas {
     /// until someone composites the tile over something dark.
     #[must_use]
     pub fn new(width: u32, height: u32, format: PixelFormat, background: Color) -> Canvas {
-        let components = format.components();
-        let stride = (width as usize).saturating_mul(components);
+        let stride = (width as usize).saturating_mul(format.pixel_bytes());
         let len = stride.saturating_mul(height as usize);
 
         let mut canvas = Canvas {
@@ -748,11 +880,15 @@ impl Canvas {
     /// carry, its alpha among them.
     ///
     /// A plate is a one-channel image of ink, not of light: read as grey it
-    /// is its own negative.
+    /// is its own negative. On a 16-bit canvas each sample is two bytes,
+    /// big-endian.
     #[must_use]
     pub fn channel(&self, index: usize) -> Option<Vec<u8>> {
         if index >= color_channels(self.format) {
             return None;
+        }
+        if self.format.is_wide() {
+            return self.channel_wide(index);
         }
         let components = self.format.components();
         let mut out =
@@ -806,6 +942,10 @@ impl Canvas {
     /// A plates canvas takes `color` as `CmykA8` does — its light turned into
     /// ink on the process channels — with no ink on any spot.
     pub fn clear(&mut self, color: Color) {
+        if self.format.is_wide() {
+            self.clear_wide(color);
+            return;
+        }
         if let PixelFormat::Plates { spots } = self.format {
             let word = plate_word(color, spots, self.ink_tables.as_deref());
             for chunk in self.data.chunks_exact_mut(word.len()) {
@@ -986,6 +1126,10 @@ impl Canvas {
         alpha: f64,
         mode: BlendMode,
     ) {
+        if self.format.is_wide() {
+            self.fill_mask_inked_wide(mask, color, ink, alpha, mode);
+            return;
+        }
         let alpha = if alpha.is_finite() {
             operation_level(alpha)
         } else {
@@ -1058,6 +1202,10 @@ impl Canvas {
     /// its light everywhere else — and its spots, which no other format
     /// carries, are not.
     pub fn fill_mask_plates(&mut self, mask: &Mask, ink: &PlateInk, alpha: f64, mode: BlendMode) {
+        if self.format.is_wide() {
+            self.fill_mask_plates_wide(mask, ink, alpha, mode);
+            return;
+        }
         if !matches!(self.format, PixelFormat::Plates { .. }) {
             let [c, m, y, k] = ink.process_tints();
             let (r, g, b) = cmyk_to_rgb(c, m, y, k);
@@ -1246,8 +1394,18 @@ impl Canvas {
             PixelFormat::Rgba8 | PixelFormat::Bgra8 | PixelFormat::LabA8 => opaque_row::<4, true>,
             PixelFormat::CmykA8 => opaque_row::<5, true>,
             // Plates are not a format of this path: `fill_mask_inked` hands
-            // them to `fill_plates` before it is chosen.
-            PixelFormat::Plates { .. } => return,
+            // them to `fill_plates` before it is chosen, and a 16-bit format
+            // to its own walk.
+            PixelFormat::Plates { .. }
+            | PixelFormat::Gray16
+            | PixelFormat::GrayA16
+            | PixelFormat::Rgb16
+            | PixelFormat::Rgba16
+            | PixelFormat::CmykA16
+            | PixelFormat::LabA16
+            | PixelFormat::Bgr16
+            | PixelFormat::Bgra16
+            | PixelFormat::Plates16 { .. } => return,
         };
         for (index, row) in (y0..y1).enumerate() {
             let start = (line + index) * (mask.width as usize) + column;
@@ -1307,6 +1465,10 @@ impl Canvas {
         if !alpha.is_finite() {
             return;
         }
+        if self.format.is_wide() {
+            self.blend_pixel_inked_wide(x, y, color, ink, alpha, mode);
+            return;
+        }
         let level = nearest_level(alpha.clamp(0.0, 1.0) * 255.0);
         self.blend_pixel_level(x, y, color, ink, level, mode);
     }
@@ -1322,6 +1484,11 @@ impl Canvas {
             return;
         }
         let level = nearest_level(alpha.clamp(0.0, 1.0) * 255.0);
+        if self.format.is_wide() {
+            let wide = wide::q16(alpha, level.min(255) as u8);
+            self.blend_tints_levels_wide(x, y, tints, 255, (level, wide), mode);
+            return;
+        }
         self.blend_tints_level(x, y, tints, 255, level, mode);
     }
 
@@ -1337,6 +1504,11 @@ impl Canvas {
         level: u32,
         mode: BlendMode,
     ) {
+        if self.format.is_wide() {
+            let wide = u32::from(widen(level.min(255) as u8));
+            self.blend_pixel_levels_wide(x, y, color, ink, (level, wide), mode);
+            return;
+        }
         if x >= self.width || y >= self.height {
             return;
         }
@@ -1454,6 +1626,11 @@ impl Canvas {
         level: u32,
         mode: BlendMode,
     ) {
+        if self.format.is_wide() {
+            let wide = u32::from(widen(level.min(255) as u8));
+            self.blend_tints_levels_wide(x, y, tints, alpha, (level, wide), mode);
+            return;
+        }
         if !matches!(self.format, PixelFormat::Plates { .. }) {
             let at = |i: usize| tints.get(i).copied().unwrap_or(0);
             let [c, m, yellow, k] = [at(0), at(1), at(2), at(3)];
@@ -1522,6 +1699,12 @@ impl Canvas {
             return 0;
         }
         let components = self.format.components();
+        if self.format.is_wide() {
+            let index = (y as usize) * self.stride
+                + (x as usize) * self.format.pixel_bytes()
+                + 2 * color_channels(self.format);
+            return self.data.get(index).map_or(0, |v| u32::from(*v));
+        }
         let index =
             (y as usize) * self.stride + (x as usize) * components + color_channels(self.format);
         self.data.get(index).map_or(0, |v| u32::from(*v))
@@ -1553,6 +1736,10 @@ impl Canvas {
         mask: Option<&Mask>,
         stop: Option<&dyn Fn() -> bool>,
     ) {
+        if self.format.is_wide() {
+            self.composite_wide(src, None, at, alpha, mode, mask, stop);
+            return;
+        }
         self.composite_through(src, None, at, alpha, mode, mask, stop);
     }
 
@@ -1584,6 +1771,10 @@ impl Canvas {
         mask: Option<&Mask>,
         stop: Option<&dyn Fn() -> bool>,
     ) {
+        if self.format.is_wide() {
+            self.composite_tinted_wide(src, color, at, alpha, mode, mask, stop);
+            return;
+        }
         if !src.format.has_alpha() {
             self.composite_through(src, None, at, alpha, mode, mask, stop);
             return;
@@ -1626,6 +1817,10 @@ impl Canvas {
         mask: Option<&Mask>,
         stop: Option<&dyn Fn() -> bool>,
     ) {
+        if self.format.is_wide() {
+            self.composite_inked_wide(src, ink, at, alpha, mode, mask, stop);
+            return;
+        }
         if !matches!(self.format, PixelFormat::Plates { .. }) || !src.format.has_alpha() {
             let [c, m, y, k] = ink.process_tints();
             let (r, g, b) = cmyk_to_rgb(c, m, y, k);
@@ -1655,6 +1850,12 @@ impl Canvas {
         mask: Option<&Mask>,
         stop: Option<&dyn Fn() -> bool>,
     ) {
+        // A 16-bit source onto an 8-bit canvas is its top bytes.
+        if src.format.is_wide() {
+            let narrowed = src.narrowed();
+            self.composite_through(&narrowed, tint, at, alpha, mode, mask, stop);
+            return;
+        }
         if matches!(self.format, PixelFormat::Plates { .. })
             || matches!(src.format, PixelFormat::Plates { .. })
         {
@@ -1750,6 +1951,11 @@ impl Canvas {
         mask: Option<&Mask>,
         stop: Option<&dyn Fn() -> bool>,
     ) {
+        if src.format.is_wide() {
+            let narrowed = src.narrowed();
+            self.composite_plates(&narrowed, tint, at, alpha, mode, mask, stop);
+            return;
+        }
         let alpha = if alpha.is_finite() {
             operation_level(alpha)
         } else {
@@ -1851,6 +2057,9 @@ impl Canvas {
     /// nothing here knows it.
     #[must_use]
     pub fn extract(&self, at: (i32, i32), width: u32, height: u32, format: PixelFormat) -> Canvas {
+        if self.format.is_wide() || format.is_wide() {
+            return self.extract_wide(at, width, height, format);
+        }
         let mut out = Canvas::new(width, height, format, Color::TRANSPARENT).at_origin(at.0, at.1);
         if matches!(format, PixelFormat::Plates { .. })
             || matches!(self.format, PixelFormat::Plates { .. })
@@ -1941,6 +2150,16 @@ impl Canvas {
     /// [`Canvas::extract`]'s copy.
     #[must_use]
     pub fn composite_plates_into(&self, format: PixelFormat, spots: &[SpotColour]) -> Canvas {
+        if self.format.is_wide() || format.is_wide() {
+            let composite = self
+                .narrowed()
+                .composite_plates_into(format.narrow(), spots);
+            return if format.is_wide() {
+                composite.widened()
+            } else {
+                composite
+            };
+        }
         let PixelFormat::Plates { spots: carried } = self.format else {
             return self.extract(self.origin, self.width, self.height, format);
         };
@@ -2025,6 +2244,12 @@ impl Canvas {
         intent: tinker_pdf_color::icc::Intent,
         spots: &[SpotColour],
     ) -> Canvas {
+        if self.format.is_wide() {
+            return self
+                .narrowed()
+                .proofed(proof, memo, intent, spots)
+                .widened();
+        }
         let format = if self.format.has_alpha() {
             PixelFormat::Rgba8
         } else {
@@ -2079,6 +2304,22 @@ impl Canvas {
         layout: PixelFormat,
         alpha: bool,
     ) -> Canvas {
+        if self.format.is_wide() || layout.is_wide() {
+            let shown = self.narrowed().proofed_onto(
+                proof,
+                destination,
+                memo,
+                intent,
+                spots,
+                layout.narrow(),
+                alpha,
+            );
+            return if layout.is_wide() {
+                shown.widened()
+            } else {
+                shown
+            };
+        }
         let mut out = Canvas::new(self.width, self.height, layout, Color::TRANSPARENT)
             .at_origin(self.origin.0, self.origin.1);
         let to = layout.components();
@@ -2194,6 +2435,18 @@ impl Canvas {
     /// another — and `a0` its alpha. A pixel of the buffer off the parent
     /// stays transparent: there is no backdrop out there to blend against.
     pub fn adopt_backdrop(&mut self, parent: Canvas) {
+        if self.format.is_wide() {
+            self.adopt_backdrop_wide(parent);
+            return;
+        }
+        if parent.format.is_wide() {
+            // An 8-bit group over a 16-bit parent reads its top bytes and
+            // holds the parent as it stands.
+            let narrowed = parent.narrowed();
+            self.adopt_backdrop(narrowed);
+            self.parent = Some(Box::new(parent));
+            return;
+        }
         let channels = color_channels(self.format);
         let components = self.format.components();
         if matches!(self.format, PixelFormat::Plates { .. }) {
@@ -2277,6 +2530,15 @@ impl Canvas {
         if !self.format.has_alpha() {
             return;
         }
+        if self.format.is_wide() {
+            self.remove_backdrop_wide(parent);
+            return;
+        }
+        if parent.format.is_wide() {
+            self.backdrop = true;
+            self.remove_backdrop(&parent.narrowed());
+            return;
+        }
         if matches!(self.format, PixelFormat::Plates { .. }) {
             self.remove_plate_backdrop(parent);
             return;
@@ -2298,7 +2560,7 @@ impl Canvas {
                 // division is safe; it can be large when the group barely
                 // painted, which is the known instability of the removal step
                 // and is why every channel clamps.
-                let factor = (i64::from(initial) * 255 / i64::from(own)) - i64::from(initial);
+                let factor = removal_factor(initial, own);
                 let base = (row as usize) * self.stride + (col as usize) * components;
                 // `C0` in this buffer's format, as `adopt_backdrop` wrote it:
                 // the parent's own bytes when the two share a format, so no
@@ -2312,8 +2574,7 @@ impl Canvas {
                     };
                     let cn = i64::from(*slot);
                     let c0 = i64::from(base0.get(i).copied().unwrap_or(0));
-                    let value = cn + (cn - c0) * factor / 255;
-                    *slot = value.clamp(0, 255) as u8;
+                    *slot = removed(cn, c0, factor);
                 }
             }
         }
@@ -2337,7 +2598,7 @@ impl Canvas {
                 if own == 0 || initial == 0 {
                     continue;
                 }
-                let factor = (i64::from(initial) * 255 / i64::from(own)) - i64::from(initial);
+                let factor = removal_factor(initial, own);
                 if !plate_pixel_into(parent, px, py, self.format, None, &mut base0) {
                     continue;
                 }
@@ -2347,8 +2608,7 @@ impl Canvas {
                         continue;
                     };
                     let cn = i64::from(*slot);
-                    let value = cn + (cn - i64::from(*c0)) * factor / 255;
-                    *slot = value.clamp(0, 255) as u8;
+                    *slot = removed(cn, i64::from(*c0), factor);
                 }
             }
         }
@@ -2412,6 +2672,10 @@ impl Canvas {
     /// colour at no alpha, read from the parent it holds, so a knockout
     /// group keeps no second buffer.
     pub fn knock_out(&mut self, mask: &Mask) {
+        if self.format.is_wide() {
+            self.knock_out_wide(mask);
+            return;
+        }
         if let PixelFormat::Plates { spots } = self.format {
             self.knock_out_plates(mask, spots);
             return;
@@ -2435,9 +2699,7 @@ impl Canvas {
                     let Some(slot) = self.data.get_mut(base + i) else {
                         continue;
                     };
-                    *slot = (mul255(u32::from(*from), coverage)
-                        + mul255(u32::from(*slot), 255 - coverage))
-                    .min(255) as u8;
+                    *slot = knocked(u32::from(*from), u32::from(*slot), coverage);
                 }
             }
         }
@@ -2478,9 +2740,7 @@ impl Canvas {
                     let Some(slot) = self.data.get_mut(base + i) else {
                         continue;
                     };
-                    *slot = (mul255(u32::from(*from), coverage)
-                        + mul255(u32::from(*slot), 255 - coverage))
-                    .min(255) as u8;
+                    *slot = knocked(u32::from(*from), u32::from(*slot), coverage);
                 }
             }
         }
@@ -2505,6 +2765,9 @@ impl Canvas {
     /// each format to the long way round.
     #[must_use]
     pub fn to_mask(&self, at: (i32, i32), kind: MaskKind, transfer: Option<&[u8; 256]>) -> Mask {
+        if self.format.is_wide() {
+            return self.to_mask_wide(at, kind, transfer);
+        }
         let mut mask = Mask::empty(at.0, at.1, self.width, self.height);
         let components = self.format.components();
         let width = self.width as usize;
@@ -2547,6 +2810,10 @@ impl Canvas {
         if !self.format.has_alpha() {
             return;
         }
+        if self.format.is_wide() {
+            self.recolor_wide(color);
+            return;
+        }
         let components = self.format.components();
         let channels = color_channels(self.format);
         if let PixelFormat::Plates { spots } = self.format {
@@ -2574,74 +2841,94 @@ impl Canvas {
         }
     }
 
-    /// The pixel at `(x, y)` as a colour, for tests and readback.
+    /// The pixel at `(x, y)` as a colour, for tests and readback: a 16-bit
+    /// canvas's top bytes read as its 8-bit format reads them.
     #[must_use]
     pub fn pixel(&self, x: u32, y: u32) -> Option<Color> {
         if x >= self.width || y >= self.height {
             return None;
         }
+        if self.format.is_wide() {
+            return self.pixel_wide(x, y);
+        }
         let components = self.format.components();
         let base = (y as usize) * self.stride + (x as usize) * components;
         let px = self.data.get(base..base + components)?;
-        Some(match self.format {
-            PixelFormat::Gray8 => {
-                let v = *px.first()?;
-                Color::rgb(v, v, v)
-            }
-            PixelFormat::GrayA8 => {
-                let v = *px.first()?;
-                Color {
-                    r: v,
-                    g: v,
-                    b: v,
-                    a: *px.get(1)?,
-                }
-            }
-            PixelFormat::Rgb8 => Color::rgb(*px.first()?, *px.get(1)?, *px.get(2)?),
-            PixelFormat::Rgba8 => Color {
-                r: *px.first()?,
-                g: *px.get(1)?,
-                b: *px.get(2)?,
-                a: *px.get(3)?,
-            },
-            PixelFormat::CmykA8 => {
-                let (r, g, b) = cmyk_to_rgb(*px.first()?, *px.get(1)?, *px.get(2)?, *px.get(3)?);
-                Color {
-                    r,
-                    g,
-                    b,
-                    a: *px.get(4)?,
-                }
-            }
-            PixelFormat::LabA8 => {
-                let (r, g, b) = lab_to_rgb(*px.first()?, *px.get(1)?, *px.get(2)?);
-                Color {
-                    r,
-                    g,
-                    b,
-                    a: *px.get(3)?,
-                }
-            }
-            PixelFormat::Bgr8 => Color::rgb(*px.get(2)?, *px.get(1)?, *px.first()?),
-            PixelFormat::Bgra8 => Color {
-                r: *px.get(2)?,
-                g: *px.get(1)?,
-                b: *px.first()?,
-                a: *px.get(3)?,
-            },
-            // The process channels' light, as a `CmykA8` pixel's: a spot's
-            // colour is its caller's to say, and nothing here knows it.
-            PixelFormat::Plates { spots } => {
-                let (r, g, b) = cmyk_to_rgb(*px.first()?, *px.get(1)?, *px.get(2)?, *px.get(3)?);
-                Color {
-                    r,
-                    g,
-                    b,
-                    a: *px.get(4 + spots.count())?,
-                }
-            }
-        })
+        pixel_of(self.format, px)
     }
+}
+
+/// A pixel of `format`'s bytes, `px`, as a colour: what [`Canvas::pixel`]
+/// reads, for a caller holding the bytes rather than a canvas. A 16-bit
+/// format reads none: its samples are two bytes.
+fn pixel_of(format: PixelFormat, px: &[u8]) -> Option<Color> {
+    Some(match format {
+        PixelFormat::Gray8 => {
+            let v = *px.first()?;
+            Color::rgb(v, v, v)
+        }
+        PixelFormat::GrayA8 => {
+            let v = *px.first()?;
+            Color {
+                r: v,
+                g: v,
+                b: v,
+                a: *px.get(1)?,
+            }
+        }
+        PixelFormat::Rgb8 => Color::rgb(*px.first()?, *px.get(1)?, *px.get(2)?),
+        PixelFormat::Rgba8 => Color {
+            r: *px.first()?,
+            g: *px.get(1)?,
+            b: *px.get(2)?,
+            a: *px.get(3)?,
+        },
+        PixelFormat::CmykA8 => {
+            let (r, g, b) = cmyk_to_rgb(*px.first()?, *px.get(1)?, *px.get(2)?, *px.get(3)?);
+            Color {
+                r,
+                g,
+                b,
+                a: *px.get(4)?,
+            }
+        }
+        PixelFormat::LabA8 => {
+            let (r, g, b) = lab_to_rgb(*px.first()?, *px.get(1)?, *px.get(2)?);
+            Color {
+                r,
+                g,
+                b,
+                a: *px.get(3)?,
+            }
+        }
+        PixelFormat::Bgr8 => Color::rgb(*px.get(2)?, *px.get(1)?, *px.first()?),
+        PixelFormat::Bgra8 => Color {
+            r: *px.get(2)?,
+            g: *px.get(1)?,
+            b: *px.first()?,
+            a: *px.get(3)?,
+        },
+        // The process channels' light, as a `CmykA8` pixel's: a spot's
+        // colour is its caller's to say, and nothing here knows it.
+        PixelFormat::Plates { spots } => {
+            let (r, g, b) = cmyk_to_rgb(*px.first()?, *px.get(1)?, *px.get(2)?, *px.get(3)?);
+            Color {
+                r,
+                g,
+                b,
+                a: *px.get(4 + spots.count())?,
+            }
+        }
+        PixelFormat::Gray16
+        | PixelFormat::GrayA16
+        | PixelFormat::Rgb16
+        | PixelFormat::Rgba16
+        | PixelFormat::CmykA16
+        | PixelFormat::LabA16
+        | PixelFormat::Bgr16
+        | PixelFormat::Bgra16
+        | PixelFormat::Plates16 { .. } => return None,
+    })
 }
 
 /// The pixel of `parent` under pixel `(x, y)` of a canvas standing at
@@ -2693,6 +2980,19 @@ fn mask_value(kind: MaskKind, format: PixelFormat) -> fn(&[u8]) -> u8 {
             let (r, g, b) = lab_to_rgb(byte(pixel, 0), byte(pixel, 1), byte(pixel, 2));
             luminosity(r, g, b)
         },
+        // A 16-bit format's top bytes read as its 8-bit format's bytes.
+        (
+            _,
+            PixelFormat::Gray16
+            | PixelFormat::GrayA16
+            | PixelFormat::Rgb16
+            | PixelFormat::Rgba16
+            | PixelFormat::CmykA16
+            | PixelFormat::LabA16
+            | PixelFormat::Bgr16
+            | PixelFormat::Bgra16
+            | PixelFormat::Plates16 { .. },
+        ) => mask_value(kind, format.narrow()),
     }
 }
 
@@ -2735,12 +3035,29 @@ fn plate_pixel_into(
     let Some(raw) = src.data.get(base..base + src_components) else {
         return false;
     };
-    if src.format == format {
+    let alpha = src.alpha_at(sx, sy).min(255) as u8;
+    plate_pixel_from(src.format, raw, alpha, format, tables, out)
+}
+
+/// [`plate_pixel_into`] for a caller holding the source pixel's bytes,
+/// `raw` of `from`'s storage, and its `alpha`, rather than a canvas: the
+/// conversion itself, which a 16-bit canvas's twin calls on its top bytes.
+fn plate_pixel_from(
+    from: PixelFormat,
+    raw: &[u8],
+    alpha: u8,
+    format: PixelFormat,
+    tables: Option<&InkTables>,
+    out: &mut [u8],
+) -> bool {
+    if out.len() != format.components() || raw.len() != from.components() {
+        return false;
+    }
+    if from == format {
         out.copy_from_slice(raw);
         return true;
     }
-    let inked = matches!(src.format, PixelFormat::CmykA8 | PixelFormat::Plates { .. });
-    let alpha = src.alpha_at(sx, sy).min(255) as u8;
+    let inked = matches!(from, PixelFormat::CmykA8 | PixelFormat::Plates { .. });
     match format {
         PixelFormat::Plates { spots } => {
             let process = if inked {
@@ -2751,13 +3068,13 @@ fn plate_pixel_into(
                     raw.get(3).copied().unwrap_or(0),
                 ]
             } else {
-                let Some(color) = src.pixel(sx, sy) else {
+                let Some(color) = pixel_of(from, raw) else {
                     return false;
                 };
                 let (c, m, y, k) = light_ink(color, tables);
                 [c, m, y, k]
             };
-            let source_spots = match src.format {
+            let source_spots = match from {
                 PixelFormat::Plates { spots } => spots.count(),
                 _ => 0,
             };
@@ -2782,7 +3099,7 @@ fn plate_pixel_into(
             }
         }
         _ => {
-            let Some(color) = src.pixel(sx, sy) else {
+            let Some(color) = pixel_of(from, raw) else {
                 return false;
             };
             let word = encode_in(format, color, tables);
@@ -2792,6 +3109,25 @@ fn plate_pixel_into(
         }
     }
     true
+}
+
+/// 11.4.7.2's `a0/agn − a0` in 255ths, the initial backdrop's alpha `initial`
+/// and the group's own `own` (non-zero), in integer as the removal takes it.
+fn removal_factor(initial: u32, own: u32) -> i64 {
+    (i64::from(initial) * 255 / i64::from(own)) - i64::from(initial)
+}
+
+/// One channel with its backdrop taken out (11.4.7.2):
+/// `Cn + (Cn − C0)·factor / 255`, clamped to a byte.
+fn removed(cn: i64, c0: i64, factor: i64) -> u8 {
+    (cn + (cn - c0) * factor / 255).clamp(0, 255) as u8
+}
+
+/// One component of a knockout (11.4.5): the initial state `from` and the
+/// buffer's `slot` weighted by the coverage, `mul255(from, c) + mul255(slot,
+/// 255 − c)`, held to a byte.
+fn knocked(from: u32, slot: u32, coverage: u32) -> u8 {
+    (mul255(from, coverage) + mul255(slot, 255 - coverage)).min(255) as u8
 }
 
 /// Where a `width` by `height` source placed at `at` lands on a `dst_width` by
@@ -2881,6 +3217,17 @@ fn encode_in(format: PixelFormat, color: Color, tables: Option<&InkTables>) -> [
             let (c, m, y, k) = light_ink(color, tables);
             [c, m, y, k, color.a]
         }
+        // A 16-bit format's bytes are its 8-bit format's: its samples are
+        // the wide module's to make.
+        PixelFormat::Gray16
+        | PixelFormat::GrayA16
+        | PixelFormat::Rgb16
+        | PixelFormat::Rgba16
+        | PixelFormat::CmykA16
+        | PixelFormat::LabA16
+        | PixelFormat::Bgr16
+        | PixelFormat::Bgra16
+        | PixelFormat::Plates16 { .. } => encode_in(format.narrow(), color, tables),
     }
 }
 
@@ -3262,14 +3609,19 @@ fn level_of(opacity: f64) -> u32 {
 /// How many colour channels a format carries, before any alpha.
 fn color_channels(format: PixelFormat) -> usize {
     match format {
-        PixelFormat::Gray8 | PixelFormat::GrayA8 => 1,
+        PixelFormat::Gray8 | PixelFormat::GrayA8 | PixelFormat::Gray16 | PixelFormat::GrayA16 => 1,
         PixelFormat::Rgb8
         | PixelFormat::Rgba8
         | PixelFormat::LabA8
         | PixelFormat::Bgr8
-        | PixelFormat::Bgra8 => 3,
-        PixelFormat::CmykA8 => 4,
-        PixelFormat::Plates { spots } => 4 + spots.count(),
+        | PixelFormat::Bgra8
+        | PixelFormat::Rgb16
+        | PixelFormat::Rgba16
+        | PixelFormat::LabA16
+        | PixelFormat::Bgr16
+        | PixelFormat::Bgra16 => 3,
+        PixelFormat::CmykA8 | PixelFormat::CmykA16 => 4,
+        PixelFormat::Plates { spots } | PixelFormat::Plates16 { spots } => 4 + spots.count(),
     }
 }
 

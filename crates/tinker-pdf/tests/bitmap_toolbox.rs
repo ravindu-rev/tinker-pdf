@@ -92,6 +92,17 @@ fn colours(format: PixelFormat) -> usize {
         | PixelFormat::LabA8 => 3,
         PixelFormat::CmykA8 => 4,
         PixelFormat::Plates { spots } => 4 + spots.count(),
+        // The toolbox is a byte a channel; a 16-bit format counts as its
+        // 8-bit one.
+        PixelFormat::Gray16
+        | PixelFormat::GrayA16
+        | PixelFormat::Rgb16
+        | PixelFormat::Rgba16
+        | PixelFormat::CmykA16
+        | PixelFormat::LabA16
+        | PixelFormat::Bgr16
+        | PixelFormat::Bgra16
+        | PixelFormat::Plates16 { .. } => colours(format.narrow()),
     }
 }
 
@@ -137,6 +148,17 @@ fn variant(golden: &Bitmap, format: PixelFormat, premultiplied: bool) -> Bitmap 
                     pixel.resize(4 + spots.count(), 0);
                     pixel.push(a);
                     pixel
+                }
+                PixelFormat::Gray16
+                | PixelFormat::GrayA16
+                | PixelFormat::Rgb16
+                | PixelFormat::Rgba16
+                | PixelFormat::CmykA16
+                | PixelFormat::LabA16
+                | PixelFormat::Bgr16
+                | PixelFormat::Bgra16
+                | PixelFormat::Plates16 { .. } => {
+                    panic!("the toolbox is a byte a channel")
                 }
             };
             if premultiplied && format.has_alpha() {
@@ -184,6 +206,15 @@ fn srgb(format: PixelFormat, px: &[u8]) -> (u8, u8, u8) {
         PixelFormat::Bgr8 | PixelFormat::Bgra8 => (px[2], px[1], px[0]),
         PixelFormat::CmykA8 | PixelFormat::Plates { .. } => cmyk_to_rgb(px[0], px[1], px[2], px[3]),
         PixelFormat::LabA8 => lab_to_rgb(px[0], px[1], px[2]),
+        PixelFormat::Gray16
+        | PixelFormat::GrayA16
+        | PixelFormat::Rgb16
+        | PixelFormat::Rgba16
+        | PixelFormat::CmykA16
+        | PixelFormat::LabA16
+        | PixelFormat::Bgr16
+        | PixelFormat::Bgra16
+        | PixelFormat::Plates16 { .. } => panic!("the toolbox is a byte a channel"),
     }
 }
 
@@ -201,6 +232,15 @@ fn write(format: PixelFormat, px: &mut [u8], (r, g, b): (u8, u8, u8)) {
             let (l, a, bb) = lab_bytes(Color::rgb(r, g, b));
             px[..3].copy_from_slice(&[l, a, bb]);
         }
+        PixelFormat::Gray16
+        | PixelFormat::GrayA16
+        | PixelFormat::Rgb16
+        | PixelFormat::Rgba16
+        | PixelFormat::CmykA16
+        | PixelFormat::LabA16
+        | PixelFormat::Bgr16
+        | PixelFormat::Bgra16
+        | PixelFormat::Plates16 { .. } => panic!("the toolbox is a byte a channel"),
     }
 }
 
@@ -281,6 +321,15 @@ fn gamma_pixel(table: &[u8; 256], format: PixelFormat, px: &mut [u8]) {
         }
         // Plates are not a picture, and no map changes them.
         PixelFormat::Plates { .. } => {}
+        PixelFormat::Gray16
+        | PixelFormat::GrayA16
+        | PixelFormat::Rgb16
+        | PixelFormat::Rgba16
+        | PixelFormat::CmykA16
+        | PixelFormat::LabA16
+        | PixelFormat::Bgr16
+        | PixelFormat::Bgra16
+        | PixelFormat::Plates16 { .. } => panic!("the toolbox is a byte a channel"),
     }
 }
 
@@ -307,6 +356,15 @@ fn invert_luminance_pixel(format: PixelFormat, px: &mut [u8]) {
         }
         // Plates are not a picture, and no map changes them.
         PixelFormat::Plates { .. } => {}
+        PixelFormat::Gray16
+        | PixelFormat::GrayA16
+        | PixelFormat::Rgb16
+        | PixelFormat::Rgba16
+        | PixelFormat::CmykA16
+        | PixelFormat::LabA16
+        | PixelFormat::Bgr16
+        | PixelFormat::Bgra16
+        | PixelFormat::Plates16 { .. } => panic!("the toolbox is a byte a channel"),
     }
 }
 
@@ -351,6 +409,15 @@ fn grayscale_pixel(format: PixelFormat, px: &mut [u8]) {
         }
         // Plates are not a picture, and no map changes them.
         PixelFormat::Plates { .. } => {}
+        PixelFormat::Gray16
+        | PixelFormat::GrayA16
+        | PixelFormat::Rgb16
+        | PixelFormat::Rgba16
+        | PixelFormat::CmykA16
+        | PixelFormat::LabA16
+        | PixelFormat::Bgr16
+        | PixelFormat::Bgra16
+        | PixelFormat::Plates16 { .. } => panic!("the toolbox is a byte a channel"),
     }
 }
 
@@ -538,6 +605,18 @@ fn bilevel(golden: &Bitmap, format: PixelFormat) -> Bitmap {
                 bytes.push(255);
                 bytes
             }
+            (
+                PixelFormat::Gray16
+                | PixelFormat::GrayA16
+                | PixelFormat::Rgb16
+                | PixelFormat::Rgba16
+                | PixelFormat::CmykA16
+                | PixelFormat::LabA16
+                | PixelFormat::Bgr16
+                | PixelFormat::Bgra16
+                | PixelFormat::Plates16 { .. },
+                _,
+            ) => panic!("the toolbox is a byte a channel"),
         };
         pixel.copy_from_slice(&bytes);
     }
