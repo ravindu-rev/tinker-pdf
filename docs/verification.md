@@ -1932,6 +1932,26 @@ figures twice, an entry with neither figure, and a ratio above 1.94x that
 carries no approval — an `approved` beside it, the H-78 record that admits
 it. Only H-78 raises a committed ratio or lowers a committed gain.
 
+**The host leg times the npm package where a browser's engine runs it.**
+`bindings/js/bench/host_bench.mjs` (P-19.3) runs, in Node, whose
+WebAssembly engine is a browser's, the operations of the set the JavaScript
+binding reaches — opening the three-page document, extracting a page of text,
+the text of five dense pages, the text page at 150 dpi and rewriting 100
+pages — through the installed package, its `+simd128` build and, with
+`--plain`, its plain one, each reading the input the native leg's group file
+stored under the run's `TINKER_BENCH_FIXTURES` and making the calls one
+iteration of the native operation makes. It writes each mean as criterion
+does, into `target/criterion-js-host` and `target/criterion-js-host-plain`;
+`--once` runs each operation once and writes nothing. The host runs the code
+and judges nothing (ruling 13). `cargo xtask baseline` holds every operation
+the harness declares to one the lists hold and `wasm.json` does not exclude,
+and refuses one declared twice and a harness that declares none.
+`bench-check --wasm`, where a run wrote the host trees, refuses either one
+short of the harness's operations or holding another's, and prints each
+operation's host plain build over native and over its `+simd128` build beside
+the standalone runtime's two, held to no figure yet: P-19.4 records the
+first.
+
 ## Counted work, guarded
 
 A speed claim that can hold on a shared runner and under every target is a

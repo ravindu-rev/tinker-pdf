@@ -2410,6 +2410,16 @@ pub fn check(root: &Path) -> Result<(), Vec<String>> {
                 if let Some(lists) = &lists {
                     problems.extend(exclusion_problems(&excluded, lists));
                     problems.extend(figure_problems(&figures, &excluded, lists));
+                    // The host leg's operations, each one the wasm legs time.
+                    match std::fs::read_to_string(root.join(HOST_BENCH)) {
+                        Err(error) => problems.push(format!(
+                            "cannot read {HOST_BENCH}: {error}; the host leg times the \
+                             operations it declares, each held to the set"
+                        )),
+                        Ok(source) => {
+                            problems.extend(host_problems(&host_set(&source), lists, &excluded));
+                        }
+                    }
                 }
             }
         },
@@ -2538,6 +2548,117 @@ pub fn wasm_leg(
         }
     }
     problems
+}
+
+/// The Node host leg's harness (P-19.3): the operations of the set the
+/// JavaScript binding reaches, timed through the installed npm package in a
+/// host whose WebAssembly engine is a browser's.
+pub const HOST_BENCH: &str = "bindings/js/bench/host_bench.mjs";
+
+/// Where the host leg writes its run of the package's `+simd128` build, as
+/// criterion writes a tree.
+pub const HOST_TREE: &str = "target/criterion-js-host";
+
+/// Where the host leg writes its run of the package's plain build.
+pub const HOST_PLAIN_TREE: &str = "target/criterion-js-host-plain";
+
+/// The operations the host leg times, by id and in the order its harness
+/// declares them: the literals its source hands to `.operation(`.
+#[must_use]
+pub fn host_set(source: &str) -> Vec<String> {
+    literals_passed_to(source, "operation")
+}
+
+/// What is wrong with the host leg's `set` against `lists` and `excluded`:
+/// no operation at all, one named twice, one no list holds, and one the wasm
+/// legs exclude, which no standalone leg times beside the host's.
+#[must_use]
+pub fn host_problems(set: &[String], lists: &[Group], excluded: &[Excluded]) -> Vec<String> {
+    if set.is_empty() {
+        return vec![format!(
+            "{HOST_BENCH} declares no operation; the host leg times the operations of the set \
+             the JavaScript binding reaches"
+        )];
+    }
+    let ids: Vec<String> = lists
+        .iter()
+        .flat_map(|list| list.operations.iter().map(|o| list.id(&o.name)))
+        .collect();
+    let mut problems = Vec::new();
+    for (index, id) in set.iter().enumerate() {
+        if set[..index].contains(id) {
+            problems.push(format!("{HOST_BENCH} declares `{id}` twice"));
+        } else if !ids.contains(id) {
+            problems.push(format!(
+                "{HOST_BENCH} declares `{id}`, which no list in {BASELINE_PATH} holds"
+            ));
+        } else if let Some(exclusion) = excluded.iter().find(|exclusion| &exclusion.id == id) {
+            problems.push(format!(
+                "{HOST_BENCH} declares `{id}`, which {WASM_PATH} excludes ({}), so no \
+                 standalone wasm leg times it beside the host's",
+                exclusion.why
+            ));
+        }
+    }
+    problems
+}
+
+/// What keeps `now`, the estimates of one host tree, from being one run of
+/// `set`: each operation of it the tree holds no estimate for, and each
+/// estimate of an operation outside it, which the harness does not time, so
+/// the tree holds another run's. `leg` names the leg in each.
+#[must_use]
+pub fn host_leg(leg: &str, set: &[String], now: &BTreeMap<String, f64>) -> Vec<String> {
+    let mut problems: Vec<String> = set
+        .iter()
+        .filter(|id| !now.contains_key(*id))
+        .map(|id| {
+            format!(
+                "the {leg} leg holds no estimate for `{id}`, which {HOST_BENCH} times; a leg \
+                 runs every operation its harness declares"
+            )
+        })
+        .collect();
+    for id in now.keys() {
+        if !set.contains(id) {
+            problems.push(format!(
+                "the {leg} leg holds an estimate for `{id}`, which {HOST_BENCH} does not time, \
+                 so its tree holds another run's: a leg starts from an empty tree"
+            ));
+        }
+    }
+    problems
+}
+
+/// The line `bench-check --wasm` prints for each operation of the host leg:
+/// the host's plain build over native and over its `+simd128` build, beside
+/// the standalone runtime's two figures for the operation, each a comparison
+/// of one iteration's mean in one run. A figure with an estimate missing
+/// reads `-`.
+#[must_use]
+pub fn host_lines(
+    set: &[String],
+    native: &BTreeMap<String, f64>,
+    plain: &BTreeMap<String, f64>,
+    simd: &BTreeMap<String, f64>,
+    host_plain: &BTreeMap<String, f64>,
+    host_simd: &BTreeMap<String, f64>,
+) -> Vec<String> {
+    let over = |own: Option<&f64>, other: Option<&f64>| match (own, other) {
+        (Some(own), Some(other)) if *other > 0.0 => format!("{:.3}", own / other),
+        _ => "-".to_string(),
+    };
+    set.iter()
+        .map(|id| {
+            format!(
+                "  {id}: host {} x native, {} x gain; standalone {} x native, {} x gain",
+                over(host_plain.get(id), native.get(id)),
+                over(host_plain.get(id), host_simd.get(id)),
+                over(plain.get(id), native.get(id)),
+                over(plain.get(id), simd.get(id)),
+            )
+        })
+        .collect()
 }
 
 /// One operation's committed wasm figures: what one run of the legs holds
@@ -2805,6 +2926,46 @@ fn run_wasm(root: &Path) -> Result<(), String> {
             readings.len()
         );
     }
+
+    // The Node host leg (P-19.3), where a run wrote it: the operations the
+    // JavaScript binding reaches, through the installed package's two builds,
+    // printed beside the standalone runtime's figures and held to nothing yet.
+    match (
+        root.join(HOST_TREE).is_dir(),
+        root.join(HOST_PLAIN_TREE).is_dir(),
+    ) {
+        (false, false) => println!(
+            "bench-check: no host leg in {HOST_TREE} or {HOST_PLAIN_TREE}; the standalone \
+             runtime's figures alone"
+        ),
+        _ => {
+            let source = std::fs::read_to_string(root.join(HOST_BENCH))
+                .map_err(|error| format!("cannot read {HOST_BENCH}: {error}"))?;
+            let host = host_set(&source);
+            let (host_simd, host_plain) = (tree(HOST_TREE), tree(HOST_PLAIN_TREE));
+            let mut refused = host_leg(&format!("host +simd128 ({HOST_TREE})"), &host, &host_simd);
+            refused.extend(host_leg(
+                &format!("host plain ({HOST_PLAIN_TREE})"),
+                &host,
+                &host_plain,
+            ));
+            if !refused.is_empty() {
+                return Err(format!(
+                    "the two host trees are not one run of {HOST_BENCH}'s operations:\n{}",
+                    refused.join("\n")
+                ));
+            }
+            println!(
+                "bench-check: the host leg, each operation the binding reaches: its plain \
+                 build over native and over its +simd128 build, beside the standalone \
+                 runtime's"
+            );
+            for line in host_lines(&host, &native, &plain, &simd, &host_plain, &host_simd) {
+                println!("{line}");
+            }
+        }
+    }
+
     let failing: Vec<String> = readings
         .iter()
         .filter(|reading| reading.fails())
@@ -4160,7 +4321,13 @@ mod tests {
         files: Vec<(String, String)>,
         baseline: String,
         wasm: String,
+        host: String,
     }
+
+    /// The host leg's harness in a tree that agrees: one operation, which the
+    /// lists hold and the wasm legs time.
+    const HOST: &str = "host.operation(\"open/open a 3-page document\", \"three-pages.pdf\", \
+                        (engine, bytes) => new engine.PdfDocument(bytes));\n";
 
     /// The wasm legs' facts in a tree that agrees: one of its three
     /// operations excluded, as a CLI-marked one would be, and figures for
@@ -4269,6 +4436,7 @@ fn render(c: &mut Criterion) {
                 ],
                 baseline: LISTS.to_string(),
                 wasm: WASM.to_string(),
+                host: HOST.to_string(),
             }
         }
 
@@ -4289,6 +4457,7 @@ fn render(c: &mut Criterion) {
             }
             self.baseline = self.baseline.replace(from, to);
             self.wasm = self.wasm.replace(from, to);
+            self.host = self.host.replace(from, to);
         }
 
         /// This tree written out under a root of its own, named for `tag` and
@@ -4305,6 +4474,9 @@ fn render(c: &mut Criterion) {
             }
             std::fs::write(root.join(BASELINE_PATH), &self.baseline).expect("a file");
             std::fs::write(root.join(WASM_PATH), &self.wasm).expect("a file");
+            let host = root.join(HOST_BENCH);
+            std::fs::create_dir_all(host.parent().expect("a parent")).expect("a directory");
+            std::fs::write(host, &self.host).expect("a file");
             root
         }
 
@@ -4643,6 +4815,138 @@ fn render(c: &mut Criterion) {
         assert!(
             slow.contains("wasm/native 2.000x (at most 1.500x, FAILS)"),
             "{slow}"
+        );
+    }
+
+    /// The host leg is one run of its harness's operations, whole: a tree
+    /// short of one is refused by its name, and so is one holding an estimate
+    /// the harness does not time. Each operation's line is the host's plain
+    /// build over native and over its `+simd128` build, beside the standalone
+    /// runtime's two, a missing estimate read as `-`. The committed harness
+    /// declares operations the lists hold and the wasm legs time.
+    #[test]
+    fn a_host_leg_missing_an_operation_is_refused() {
+        let source = "host.operation(\"open/open a 3-page document\", \"three-pages.pdf\", f);\n\
+                      host.operation(\"render/render text at 150 dpi\", \"dense-1.pdf\", g);\n";
+        let set = host_set(source);
+        assert_eq!(
+            set,
+            [
+                "open/open a 3-page document",
+                "render/render text at 150 dpi"
+            ]
+        );
+        let full: BTreeMap<String, f64> = set.iter().map(|id| (id.clone(), 100.0)).collect();
+        assert!(host_leg("host +simd128", &set, &full).is_empty());
+
+        let mut short = full.clone();
+        short.remove("render/render text at 150 dpi");
+        let problems = host_leg("host +simd128", &set, &short);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            problems[0].starts_with(
+                "the host +simd128 leg holds no estimate for `render/render text at 150 dpi`"
+            ),
+            "{problems:?}"
+        );
+
+        let mut other = full.clone();
+        other.insert("write/rewrite 100 pages".to_string(), 1.0);
+        let problems = host_leg("host plain", &set, &other);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            problems[0].contains("`write/rewrite 100 pages`, which")
+                && problems[0].contains("does not time"),
+            "{problems:?}"
+        );
+
+        let one = |nanos: f64| BTreeMap::from([("open/open a 3-page document".to_string(), nanos)]);
+        let lines = host_lines(
+            &set[..1],
+            &one(100.0),
+            &one(150.0),
+            &one(120.0),
+            &one(180.0),
+            &one(150.0),
+        );
+        assert_eq!(
+            lines,
+            [
+                "  open/open a 3-page document: host 1.800 x native, 1.200 x gain; standalone \
+              1.500 x native, 1.250 x gain"
+            ]
+        );
+        let unread = host_lines(
+            &set[..1],
+            &one(100.0),
+            &one(150.0),
+            &one(120.0),
+            &BTreeMap::new(),
+            &one(150.0),
+        );
+        assert!(
+            unread[0].contains("host - x native, - x gain"),
+            "{unread:?}"
+        );
+
+        let root = repo_root();
+        let text = std::fs::read_to_string(root.join(BASELINE_PATH)).expect("the committed lists");
+        let lists = groups(&text, BASELINE_PATH).expect("they parse");
+        let excluded =
+            wasm_excluded(&std::fs::read_to_string(root.join(WASM_PATH)).expect("wasm.json"))
+                .expect("it parses");
+        let committed =
+            host_set(&std::fs::read_to_string(root.join(HOST_BENCH)).expect("the harness"));
+        assert!(committed.len() >= 4, "{committed:?}");
+        assert_eq!(
+            host_problems(&committed, &lists, &excluded),
+            Vec::<String>::new()
+        );
+    }
+
+    /// Each way the host harness can stand outside the set, refused by what
+    /// is wrong with it: an operation no list holds, one the wasm legs
+    /// exclude, one named twice, and none at all.
+    #[test]
+    fn a_host_operation_outside_the_set_is_refused() {
+        refuses(
+            "host-set",
+            &[
+                (
+                    "a host operation no list holds",
+                    |tree| {
+                        tree.host = tree
+                            .host
+                            .replace("open/open a 3-page document", "open/open nothing");
+                    },
+                    "declares `open/open nothing`, which no list",
+                ),
+                (
+                    "a host operation the wasm legs exclude",
+                    |tree| {
+                        tree.host.push_str(
+                            "host.operation(\"render/render a full-page axial shading at 150 \
+                             dpi\", \"axial.pdf\", f);\n",
+                        );
+                    },
+                    "which crates/tinker-pdf/benches/wasm.json excludes",
+                ),
+                (
+                    "a host operation named twice",
+                    |tree| {
+                        let line = tree.host.clone();
+                        tree.host.push_str(&line);
+                    },
+                    "declares `open/open a 3-page document` twice",
+                ),
+                (
+                    "a harness that declares none",
+                    |tree| {
+                        tree.host = "// nothing\n".to_string();
+                    },
+                    "declares no operation",
+                ),
+            ],
         );
     }
 
