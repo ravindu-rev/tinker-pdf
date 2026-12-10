@@ -95,6 +95,13 @@ fuzz_target!(|data: &[u8]| {
         simulate_overprint: true,
         ..RenderOptions::at_dpi(12.0)
     });
+    // Proofed through the page's own output intent (RC-05.4): whatever
+    // profile the input's intents carry, compiled, or the page drawn
+    // unproofed with the reason.
+    let _ = page.render(&RenderOptions {
+        proof_intent: Some(tinker_pdf::IntentProof::default()),
+        ..RenderOptions::at_dpi(12.0)
+    });
     // Every optional-content configuration the input lists (8.11.4.3), and
     // the first index past them, which renders as `/D`: each entry's
     // `/BaseState`, `/ON`, `/OFF`, `/AS` and `/Intent` the input shapes.

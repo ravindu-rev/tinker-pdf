@@ -449,11 +449,11 @@ impl DisplayList {
         // A render through another soft proof than the one the calls' colours
         // were resolved through — or through one, or none, where the list
         // was recorded otherwise — replays the page recorded through its own.
-        let proof = crate::proof_of(options);
-        if proof != self.proof.as_ref() {
-            return self.through(proof).render(options);
+        let proof = self.page.proofed(options).proof;
+        if proof != self.proof {
+            return self.through(proof.as_ref()).render(options);
         }
-        if crate::simulates_overprint(options) && !self.colorants {
+        if crate::simulates_overprint(options, proof.as_ref()) && !self.colorants {
             return self.inked().render(options);
         }
         // Another configuration, or another magnification where the list's
@@ -696,7 +696,7 @@ impl DisplayList {
         }
 
         let work = crate::stats::tally(options.stats);
-        let format = handed_back(options);
+        let format = handed_back(options, self.proof.as_ref());
         let stride = (view.width as usize).saturating_mul(format.components());
         let mut data = vec![0u8; stride.saturating_mul(view.height as usize)];
         // Each band's rows of the one bitmap, its own to write.
@@ -1188,6 +1188,9 @@ fn merged(
             .unwrap_or_default(),
         // Every band draws by the render's one simulation.
         plates_capped: parts.iter().find_map(|part| part.met.plates_capped),
+        proof_unavailable: parts
+            .iter()
+            .find_map(|part| part.met.proof_unavailable.clone()),
     }
     .warnings()
 }
@@ -2186,6 +2189,7 @@ trailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF\n",
                 unreadable_configuration: None,
                 locked: Vec::new(),
                 plates_capped: None,
+                proof_unavailable: None,
             },
             stamps: Stamps {
                 met,

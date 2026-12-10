@@ -77,7 +77,7 @@ mod word_boxes;
 pub mod write;
 pub mod xps;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use tinker_pdf_content::{interpret, Matrix, TextDevice};
 use tinker_pdf_cos::{outline as cos_outline, pages as cos_pages};
@@ -322,8 +322,9 @@ pub use render_part::{NotDrawn, RenderPartError};
 /// and its plates, behind [`Page::separations`]
 /// (`docs/design/overprint-separations.md`).
 pub use separations::{Plate, PlateKind, SeparationOptions, Separations, SpotColorant};
-/// A soft proof a render draws through ([`RenderOptions::proof`]).
-pub use soft_proof::SoftProof;
+/// A soft proof a render draws through ([`RenderOptions::proof`]), and the
+/// output intent one may be read from ([`RenderOptions::proof_intent`]).
+pub use soft_proof::{IntentProof, SoftProof};
 pub use stats::Stats;
 /// A page written as SVG 1.1: [`Page::to_svg`], and what it could not say.
 pub use svg_out::{Rasterised, Svg, SvgOptions, SvgWarning, MAX_SVG_BYTES};
@@ -610,6 +611,9 @@ pub use tinker_pdf_filters::PngError;
 pub use tinker_pdf_font::variation::{Instance as FontInstance, UserCoordinate as FontCoordinate};
 pub use tinker_pdf_raster::canvas::{Color, PixelFormat, Spots, TooManySpots, MAX_SPOT_PLATES};
 pub use tinker_pdf_raster::HardEdge;
+/// Why a page to be proofed through its output intent was drawn unproofed
+/// ([`RenderWarning::ProofUnavailable`]).
+pub use tinker_pdf_render::ProofUnavailable;
 pub use tinker_pdf_render::{CancelToken, PixelRegion, PlateUse, RenderWarning, MAX_PLATE_BYTES};
 /// Signature verdicts (12.8), behind [`Document::verify_signatures`].
 pub use verdict::{
@@ -926,6 +930,19 @@ pub struct RenderOptions {
     /// nothing; a [`CommandStream`] holds the page's colours as the screen
     /// shows them and does not read it.
     pub proof: Option<SoftProof>,
+    /// Proof the page through its own output intent, where
+    /// [`RenderOptions::proof`] names no proof (`docs/design/icc.md`, "Which
+    /// output intent proofs a page"): the intent of the workflow's subtype
+    /// [`IntentProof`] names — the page's own `/OutputIntents` (PDF 2.0)
+    /// where they hold one, the catalog's otherwise, the first carrying a
+    /// `/DestOutputProfile` — its profile compiled once a document through
+    /// its cache where it keeps one, and the page drawn through it as through
+    /// a caller's proof. Where no intent of the subtype is listed, none
+    /// carries a profile, or the profile makes no proof, the page is drawn
+    /// unproofed and the render says why
+    /// ([`RenderWarning::ProofUnavailable`]). `None`, the default, proofs
+    /// nothing.
+    pub proof_intent: Option<IntentProof>,
     /// Whether edges are anti-aliased. On by default.
     ///
     /// Off, **every pixel of every shape is either wholly covered or not
@@ -1164,6 +1181,7 @@ impl Default for RenderOptions {
             allow_cmyk: false,
             simulate_overprint: false,
             proof: None,
+            proof_intent: None,
             antialias: true,
             graphics_bits: 8,
             text_bits: 8,
@@ -2647,6 +2665,7 @@ impl Document {
                 inner,
                 fonts: self.fonts.clone(),
                 cache: self.cache.clone(),
+                proofs: Arc::default(),
             })
             .collect()
     }
@@ -2687,6 +2706,7 @@ impl Document {
             inner,
             fonts: self.fonts.clone(),
             cache: self.cache.clone(),
+            proofs: Arc::default(),
         })
     }
 
@@ -3158,6 +3178,9 @@ pub(crate) struct Met {
     /// How many spots a render simulating overprint asked a plate for and
     /// how many kept one, where its caps drew the rest as composites.
     pub(crate) plates_capped: Option<(usize, usize)>,
+    /// [`RenderWarning::ProofUnavailable`], where the page was to be proofed
+    /// through its own output intent and was drawn unproofed.
+    pub(crate) proof_unavailable: Option<RenderWarning>,
 }
 
 impl Met {
@@ -3234,6 +3257,11 @@ impl Met {
                 warnings.push(capped);
             }
         }
+        if let Some(unavailable) = &self.proof_unavailable {
+            if !warnings.contains(unavailable) {
+                warnings.push(unavailable.clone());
+            }
+        }
         warnings
     }
 }
@@ -3256,33 +3284,24 @@ impl Layer {
     }
 }
 
-/// Whether a render of `options` simulates overprint
+/// Whether a render of `options` drawing through `proof` simulates overprint
 /// ([`RenderOptions::simulate_overprint`]): the switch is on, forced
 /// colours, which draw coverage and no colour, are off, and the render draws
 /// through no soft proof of a grey or an RGB device, which produces no
 /// separations (8.6.7).
-pub(crate) fn simulates_overprint(options: &RenderOptions) -> bool {
+pub(crate) fn simulates_overprint(options: &RenderOptions, proof: Option<&SoftProof>) -> bool {
     options.simulate_overprint
         && options.forced_colours.is_none()
-        && options.proof.as_ref().is_none_or(SoftProof::inks)
+        && proof.is_none_or(SoftProof::inks)
 }
 
-/// The soft proof a render of `options` draws through
-/// ([`RenderOptions::proof`]): none under forced colours, which draw
-/// coverage and no colour.
-pub(crate) fn proof_of(options: &RenderOptions) -> Option<&SoftProof> {
-    options
-        .proof
-        .as_ref()
-        .filter(|_| options.forced_colours.is_none())
-}
-
-/// The format a render of `options` hands its bitmap back in: `CmykA8` where
-/// the caller asked for ink by name and said they know it is ink, and
-/// otherwise a format that stores light (`tinker_pdf_render::page_format`) —
-/// always light under a soft proof, which hands back what the screen shows.
-pub(crate) fn handed_back(options: &RenderOptions) -> PixelFormat {
-    if options.allow_cmyk && options.format == PixelFormat::CmykA8 && proof_of(options).is_none() {
+/// The format a render of `options` drawing through `proof` hands its bitmap
+/// back in: `CmykA8` where the caller asked for ink by name and said they
+/// know it is ink, and otherwise a format that stores light
+/// (`tinker_pdf_render::page_format`) — always light under a soft proof,
+/// which hands back what the screen shows.
+pub(crate) fn handed_back(options: &RenderOptions, proof: Option<&SoftProof>) -> PixelFormat {
+    if options.allow_cmyk && options.format == PixelFormat::CmykA8 && proof.is_none() {
         PixelFormat::CmykA8
     } else {
         tinker_pdf_render::page_format(options.format)
@@ -3298,6 +3317,10 @@ pub struct Page {
     /// The document's cache, where it has one: every render of the page
     /// keeps what it computes there.
     cache: Option<Arc<cache::DocumentCache>>,
+    /// What the last render asking for an output intent's proof drew
+    /// through, by what it asked ([`Page::proofed`]): shared by every copy of
+    /// the page, so its renders compile the intent's profile once.
+    proofs: Arc<Mutex<Option<(IntentProof, soft_proof::Proofed)>>>,
 }
 
 impl Page {
@@ -3431,14 +3454,15 @@ impl Page {
         if matches!(options.parallelism, Parallelism::Threads(threads) if threads >= 2) {
             // Recorded with its colours' colorants where the render simulates
             // overprint, which draws by them.
-            let colorants = simulates_overprint(options);
+            let proofed = self.proofed(options);
+            let colorants = simulates_overprint(options, proofed.proof.as_ref());
             return self
                 .display_list_at(
                     options.usage,
                     &options.layers,
                     options.magnification,
                     colorants,
-                    proof_of(options),
+                    proofed.proof.as_ref(),
                 )
                 .render(options);
         }
@@ -3532,7 +3556,7 @@ impl Page {
             options.magnification,
         )
         .on(options.parallelism)
-        .proofing(proof_of(options))
+        .proofing(self.proofed(options).proof.as_ref())
     }
 
     /// [`Page::render_operation`], counting into `work`: a tally the parts of
@@ -3638,7 +3662,8 @@ impl Page {
         &self,
         options: &RenderOptions,
     ) -> Option<separations::Simulation> {
-        simulates_overprint(options).then(|| self.simulation(options))
+        simulates_overprint(options, self.proofed(options).proof.as_ref())
+            .then(|| self.simulation(options))
     }
 
     /// [`Page::render_layer_with`]'s render, its pixels in the format handed
@@ -3656,7 +3681,10 @@ impl Page {
         simulation: Option<separations::Simulation>,
         paint: impl FnOnce(&mut tinker_pdf_render::Renderer<'_>, &resources::PageResources),
     ) -> Layer {
-        draw_sheet(
+        // The proof the page draws through, and where its output intent was
+        // asked for and gave none, the warning the render says it with.
+        let proofed = self.proofed(options);
+        let mut layer = draw_sheet(
             self.sheet(),
             resources.page_group_space(&self.inner),
             options,
@@ -3666,9 +3694,11 @@ impl Page {
             self.unreadable_configuration(options),
             self.locked_layers(options, resources),
             simulation,
-            proof_of(options),
+            proofed.proof.as_ref(),
             paint,
-        )
+        );
+        layer.met.proof_unavailable = proofed.unavailable;
+        layer
     }
 
     /// [`Page::draw_layer`]'s drawing on plates by `plan`, for
@@ -4101,7 +4131,7 @@ pub(crate) fn draw_sheet<S: Drawn>(
     paint: impl FnOnce(&mut tinker_pdf_render::Renderer<'_>, &S),
 ) -> Layer {
     let forced = options.forced_colours;
-    let wanted = handed_back(options);
+    let wanted = handed_back(options, proof);
     let (inks, colours, capped) = match (simulation, proof) {
         (Some(simulation), _) => (
             Inks::Simulated(simulation.plan),
@@ -4348,7 +4378,7 @@ pub(crate) fn draw_canvas<S: Drawn>(
         Inks::Separations(plan) => PixelFormat::Plates {
             spots: plan.spots(),
         },
-        Inks::Asked | Inks::Simulated(_) | Inks::Proofed(_) => handed_back(options),
+        Inks::Asked | Inks::Simulated(_) | Inks::Proofed(_) => handed_back(options, proof),
     };
     let canvas = if options.transparent && wanted.has_alpha() && canvas_format.has_alpha() {
         tinker_pdf_render::region_canvas_clear(view, canvas_format)
@@ -4399,6 +4429,8 @@ pub(crate) fn draw_canvas<S: Drawn>(
         locked,
         // The caller's, which knows the plan it drew by.
         plates_capped: None,
+        // The page's, which knows the intent it was asked to proof by.
+        proof_unavailable: None,
     };
     Sheeted {
         canvas,

@@ -11,7 +11,12 @@
 
 use std::sync::Arc;
 
-use tinker_pdf_color::icc::{Intent, Proof, ProofDisplay, ProofError};
+use tinker_pdf_color::icc::{IccError, Intent, Proof, ProofDisplay, ProofError};
+use tinker_pdf_cos::ObjRef;
+use tinker_pdf_render::ProofUnavailable;
+
+use crate::cache::{Fill, IccKey, ProfileKey, ProofKey};
+use crate::{Page, RenderOptions, RenderWarning};
 
 /// A soft proof compiled from an output device's ICC profile: a grey, an RGB
 /// or a CMYK device, its device leg at each rendering intent and its display
@@ -64,6 +69,129 @@ impl SoftProof {
     /// Whether the device composites in ink: a CMYK proof.
     pub(crate) fn inks(&self) -> bool {
         self.channels() == 4
+    }
+}
+
+/// Proofing a page through its own output intent
+/// ([`crate::RenderOptions::proof_intent`]; `docs/design/icc.md`, "Which
+/// output intent proofs a page"): the workflow whose intent proofs it, and
+/// what the proof shows the device's paper as.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct IntentProof {
+    /// The workflow's output intent subtype, as an intent's `/S` names it —
+    /// `GTS_PDFX`, `GTS_PDFA1`, `ISO_PDFE1` or another — or `None`, the
+    /// default, which takes every intent for a candidate (14.11.5 leaves the
+    /// choice to the workflow).
+    pub subtype: Option<String>,
+    /// What the proof shows the device's paper as.
+    pub display: ProofDisplay,
+}
+
+/// What a render draws through ([`Page::proofed`]): the soft proof, where
+/// there is one, and where the page was to be proofed through its own output
+/// intent and could not be, the warning that says why.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Proofed {
+    /// The proof.
+    pub(crate) proof: Option<SoftProof>,
+    /// [`RenderWarning::ProofUnavailable`], where the render asked for its
+    /// output intent's proof and draws unproofed.
+    pub(crate) unavailable: Option<RenderWarning>,
+}
+
+impl Proofed {
+    /// Drawn unproofed, the intent named by `condition` refused for `reason`.
+    fn unavailable(condition: Option<String>, reason: ProofUnavailable) -> Proofed {
+        Proofed {
+            proof: None,
+            unavailable: Some(RenderWarning::ProofUnavailable { condition, reason }),
+        }
+    }
+}
+
+impl Page {
+    /// What a render of this page at `options` draws through: nothing under
+    /// forced colours, which draw no colour; the caller's proof
+    /// ([`RenderOptions::proof`]); or, asked for one
+    /// ([`RenderOptions::proof_intent`]), the proof of the output intent the
+    /// design's rule picks, compiled once a document through its cache where
+    /// it keeps one, and once a page otherwise — or no proof, with the
+    /// warning that says why.
+    pub(crate) fn proofed(&self, options: &RenderOptions) -> Proofed {
+        if options.forced_colours.is_some() {
+            return Proofed::default();
+        }
+        if let Some(proof) = &options.proof {
+            return Proofed {
+                proof: Some(proof.clone()),
+                unavailable: None,
+            };
+        }
+        let Some(asked) = &options.proof_intent else {
+            return Proofed::default();
+        };
+        if let Ok(kept) = self.proofs.lock() {
+            if let Some((_, proofed)) = kept.as_ref().filter(|(key, _)| key == asked) {
+                return proofed.clone();
+            }
+        }
+        let proofed = match crate::output_intents::proofing(self, asked.subtype.as_deref()) {
+            Err((condition, reason)) => Proofed::unavailable(condition, reason),
+            Ok((profile, condition)) => match self.compile_proof(profile, asked.display) {
+                Ok(proof) => Proofed {
+                    proof: Some(SoftProof { proof }),
+                    unavailable: None,
+                },
+                Err(error) => Proofed::unavailable(condition, ProofUnavailable::Refused(error)),
+            },
+        };
+        if let Ok(mut kept) = self.proofs.lock() {
+            *kept = Some((asked.clone(), proofed.clone()));
+        }
+        proofed
+    }
+
+    /// The proof the ICC profile stream `profile` compiles to at `display`:
+    /// through the document's cache where it keeps one, its bytes digested
+    /// and the proof compiled once a document; a stream that will not decode
+    /// holds no profile.
+    fn compile_proof(
+        &self,
+        profile: ObjRef,
+        display: ProofDisplay,
+    ) -> Result<Arc<Proof>, ProofError> {
+        let read = || self.doc.stream_decoded_counted(profile, None).ok();
+        let Some(cache) = self.cache.as_ref() else {
+            let bytes = read().ok_or(ProofError::Profile(IccError::NotAProfile))?;
+            return Proof::new(&bytes, display).map(Arc::new);
+        };
+        let (key, _) = cache.profile(ProfileKey(profile), None, || match read() {
+            Some(bytes) => {
+                let key = IccKey::srgb(Arc::new(bytes));
+                let held = key.held();
+                Fill::Keep(Some(key), held)
+            }
+            None => Fill::Keep(None, 0),
+        });
+        let key = key.ok_or(ProofError::Profile(IccError::NotAProfile))?;
+        let (proof, _) = cache.proof(
+            ProofKey {
+                profile: key.clone(),
+                display,
+            },
+            None,
+            || {
+                let proof = Proof::new(&key.shared(), display).map(Arc::new);
+                let bytes = proof.as_ref().map_or(0, |proof| proof.bytes_bound());
+                Fill::Keep(
+                    proof,
+                    u64::try_from(bytes)
+                        .unwrap_or(u64::MAX)
+                        .saturating_add(key.held()),
+                )
+            },
+        );
+        proof
     }
 }
 

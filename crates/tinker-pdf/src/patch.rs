@@ -385,7 +385,7 @@ fn changed_annotations(
 /// hands it back, and carries no warnings.
 fn fits(page: &Page, previous: &Bitmap, options: &RenderOptions) -> Result<(), PatchFallback> {
     let (width, height) = page.pixel_size(options);
-    let format = handed_back(options);
+    let format = handed_back(options, page.proofed(options).proof.as_ref());
     let premultiplied = options.premultiplied && format.has_alpha();
     let row = (width as usize).checked_mul(format.components());
     let needed = row.and_then(|row| {

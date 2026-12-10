@@ -341,6 +341,41 @@ impl Proof {
         &self.profile
     }
 
+    /// The most bytes the proof holds once every intent's output direction
+    /// is compiled: its own size; its profile's model, named colours and
+    /// tables as [`super::Transforms::bytes_bound`] counts them; its display
+    /// leg's tables — a grey proof's 256 colours, a matrix/TRC proof's 256
+    /// curve entries a channel, a lookup-table proof's curves of the 256
+    /// bytes a channel beside the grid it reads — and an output direction for
+    /// each of the four intents at the most any source of the profile
+    /// compiles. What a cache that keeps a proof charges for it, so that an
+    /// intent compiled after it is kept never takes it past what it was
+    /// charged.
+    #[must_use]
+    pub fn bytes_bound(&self) -> usize {
+        use std::mem::size_of;
+        let profile = &self.profile;
+        let model = profile.model.as_ref().map_or(0, Model::held_bytes);
+        let named = profile
+            .named
+            .as_ref()
+            .map_or(0, super::NamedColours::held_bytes);
+        let compiled = profile
+            .model
+            .as_ref()
+            .map_or(0, Model::compiled_bytes)
+            .max(profile.tables.grid_bound());
+        let view = size_of::<[[u8; 3]; 256]>()
+            .max(size_of::<[[i64; 256]; 3]>())
+            .max(size_of::<[[u32; 256]; 4]>().saturating_add(profile.tables.grid_bound()));
+        size_of::<Proof>()
+            .saturating_add(model)
+            .saturating_add(named)
+            .saturating_add(profile.tables.held_bound())
+            .saturating_add(view)
+            .saturating_add(super::transform_bound(0, compiled).saturating_mul(4))
+    }
+
     /// The output direction under `intent`, compiled now if no colour has
     /// asked for it yet: shared with an intent whose transform is the same
     /// one, and relative colorimetric's where `intent`'s order reaches

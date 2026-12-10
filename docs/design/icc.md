@@ -2171,7 +2171,11 @@ A document's intent whose profile is refused is the `Refused` warning above;
    group under the CMYK proof taken through `D` at its close, the paper shown
    under absolute colorimetric; the same page unproofed byte-identical to
    today's render; `render_regions.rs`'s `proofed_tiles_are_the_proofed_page`.
-3. **RC-05.4, the document's output intent.** Exit: `soft_proof.rs`'s
+3. **RC-05.4, landed: the document's output intent**:
+   `RenderOptions::proof_intent` names the workflow's subtype, the choice is
+   `output_intents::proofing`, and the intent's profile is compiled once a
+   document through the document's cache where it keeps one and once a page
+   otherwise. Exit: `soft_proof.rs`'s
    `a_page_proofed_through_its_output_intent_is_proofed_through_that_profile`
    — a `GTS_PDFX` intent's page byte-identical to its twin proofed through
    the same profile by the caller; a PDF 2.0 page's own candidate chosen over

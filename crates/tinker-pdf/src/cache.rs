@@ -67,7 +67,7 @@ use tinker_pdf_cos::{
     fill_open, limits, Accountant, Counter, Dict, Entries, Ledger, ObjRef, Object, OpenFill, Work,
 };
 
-use tinker_pdf_color::icc::{Conversion, Transforms};
+use tinker_pdf_color::icc::{Conversion, Proof, ProofDisplay, ProofError, Transforms};
 use tinker_pdf_content::{FormInvocation, FormRecording};
 use tinker_pdf_raster::fill::Mask;
 
@@ -167,6 +167,9 @@ pub(crate) struct Table {
     masks: HashMap<MaskKey, Slot<Arc<Mask>>>,
     /// Tiling patterns' cells, and the patterns whose cell would not draw.
     cells: HashMap<CellKey, Slot<Option<Arc<KeptCell>>>>,
+    /// Soft proofs compiled from output intents' profiles, and the profiles
+    /// that make none, by why.
+    proofs: HashMap<ProofKey, Slot<Result<Arc<Proof>, ProofError>>>,
     /// A kind of plain values, for the tests of the machinery itself.
     #[cfg(test)]
     tests: HashMap<u32, Slot<Arc<Vec<u8>>>>,
@@ -186,6 +189,7 @@ impl Entries for Table {
             Key::Form(key) => remove_ready(&mut self.forms, &**key),
             Key::Mask(key) => remove_ready(&mut self.masks, key),
             Key::Cell(key) => remove_ready(&mut self.cells, &**key),
+            Key::Proof(key) => remove_ready(&mut self.proofs, key),
             #[cfg(test)]
             Key::Test(key) => remove_ready(&mut self.tests, key),
         }
@@ -228,6 +232,7 @@ pub(crate) enum Key {
     Form(Box<FormKey>),
     Mask(MaskKey),
     Cell(Box<CellKey>),
+    Proof(ProofKey),
     #[cfg(test)]
     Test(u32),
 }
@@ -286,6 +291,18 @@ impl Kind for IccKey {
 
     fn key(&self) -> Key {
         Key::Icc(self.clone())
+    }
+}
+
+impl Kind for ProofKey {
+    type Value = Result<Arc<Proof>, ProofError>;
+
+    fn slots(table: &mut Table) -> &mut HashMap<Self, Slot<Self::Value>> {
+        &mut table.proofs
+    }
+
+    fn key(&self) -> Key {
+        Key::Proof(self.clone())
     }
 }
 
@@ -426,6 +443,20 @@ impl DocumentCache {
         work: Option<&Work>,
         fill: impl FnOnce() -> Fill<Option<Arc<Transforms>>>,
     ) -> (Option<Arc<Transforms>>, bool) {
+        self.read(key, work, fill)
+    }
+
+    /// The soft proof the profile under `key` compiles to at its display
+    /// intent, or the profile's refusal, and whether the request found it
+    /// kept, filled as [`DocumentCache::image`] fills an image: so an output
+    /// intent's profile is compiled once a document while it is kept, and
+    /// refused once (RC-05.4).
+    pub(crate) fn proof(
+        &self,
+        key: ProofKey,
+        work: Option<&Work>,
+        fill: impl FnOnce() -> Fill<Result<Arc<Proof>, ProofError>>,
+    ) -> (Result<Arc<Proof>, ProofError>, bool) {
         self.read(key, work, fill)
     }
 
@@ -782,6 +813,15 @@ pub(crate) struct FrameKey {
 /// digested once while it is kept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct ProfileKey(pub(crate) ObjRef);
+
+/// What a soft proof compiled from an output intent's profile is kept under
+/// (RC-05.4): the profile's bytes, as the transforms of them are kept under
+/// ([`IccKey`]), and what the proof shows the device's paper as.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct ProofKey {
+    pub(crate) profile: IccKey,
+    pub(crate) display: ProofDisplay,
+}
 
 /// What a compiled ICC transform is kept under (`docs/design/icc.md`, P-22,
 /// "The document cache: its key and its charge"): the profile's bytes, their

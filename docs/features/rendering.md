@@ -333,6 +333,25 @@ own, never kept in a scope's or the document's cache. Forced colours draw no
 colour and read no proof; a `CommandStream` holds the page's colours as the
 screen shows them and draws as a render with no proof.
 
+**A page proofed through its own output intent** (`RenderOptions::proof_intent`,
+an `IntentProof` naming the workflow's subtype — `GTS_PDFX`, `GTS_PDFA1`,
+`ISO_PDFE1` or another, or none for every entry — and the display intent)
+draws through the intent the design's rule picks ("Which output intent proofs
+a page"): the page's own `/OutputIntents` (PDF 2.0) where they hold an intent
+of that subtype, the catalog's otherwise, and in the list used the first such
+intent carrying a `/DestOutputProfile`. Its profile is compiled into a proof
+once a document through the document's cache where it keeps one — under the
+profile's bytes and the display intent, charged what the proof can hold
+(`Proof::bytes_bound`) — and once a page otherwise, and the page is drawn
+through it as through a caller's proof, byte for byte. Where no intent of the
+subtype is listed, none in the list used carries a profile, or the first that
+carries one makes no proof — the next is another output condition and is not
+tried — the page is drawn unproofed and the render says why:
+`RenderWarning::ProofUnavailable`, with the intent's
+`/OutputConditionIdentifier` where there is one and its reason,
+`NoOutputIntent`, `NoDestinationProfile` or `Refused` with the `ProofError`.
+A caller's own proof is drawn through before any intent's.
+
 **`CalGray` and `CalRGB` convert through their own parameters** (8.6.5.2,
 8.6.5.3): the components go through `/Gamma`, `/Matrix` takes them into XYZ
 relative to `/WhitePoint`, and the white point is adapted to D50 before the
@@ -2885,6 +2904,11 @@ under it, so the copy holds every canvas the walk closes onto.
   spaces, an inline image and two shadings to their fills' bytes; a display
   list, a render in bands, the form and the annotation alone to the page's
   bytes; and the page with no proof to its render, after proofed ones.
+  `a_page_proofed_through_its_output_intent_is_proofed_through_that_profile`
+  holds a page proofed through its `GTS_PDFX` intent to its twin proofed
+  through the same profile by the caller, through the document's cache and
+  without it, each step of the choice, and each way the page is drawn
+  unproofed to the unproofed page and its warning.
   `render_regions.rs`'s `proofed_tiles_are_the_proofed_page` holds every
   tile, direct and replayed, of every fixture and the spot pages, through
   each proof and simulating overprint, to the proofed page.

@@ -3698,6 +3698,7 @@ fn render_warning_label(warning: &tinker_pdf::RenderWarning) -> String {
         W::RegionClamped { .. } => "RegionClamped".to_string(),
         W::LockedLayer { .. } => "LockedLayer".to_string(),
         W::PlatesCapped { .. } => "PlatesCapped".to_string(),
+        W::ProofUnavailable { .. } => "ProofUnavailable".to_string(),
     }
 }
 

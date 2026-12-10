@@ -160,3 +160,56 @@ fn intents_in(doc: &CosDocument, holder: &Dict) -> Vec<OutputIntent> {
         })
         .collect()
 }
+
+/// Which output intent proofs `page` for a workflow of `subtype`, or every
+/// intent's workflow where none is named (`docs/design/icc.md`, "Which
+/// output intent proofs a page"; 14.11.5), and its
+/// `/OutputConditionIdentifier`.
+///
+/// The candidates of a list are its entries of that subtype, in array order.
+/// The page's own `/OutputIntents` (PDF 2.0) are read first, and where they
+/// hold a candidate they are the list used, the catalog's not read: "that
+/// page-level output intent shall be used". A page whose intents are all of
+/// other subtypes has none for this workflow, and the catalog's list is
+/// used. In the list used, the first candidate carrying a
+/// `/DestOutputProfile` proofs the page.
+///
+/// # Errors
+///
+/// With the first candidate's condition where there is one: no candidate in
+/// either list ([`ProofUnavailable::NoOutputIntent`]), or none in the list
+/// used carrying a profile ([`ProofUnavailable::NoDestinationProfile`]).
+pub(crate) fn proofing(
+    page: &Page,
+    subtype: Option<&str>,
+) -> Result<(ObjRef, Option<String>), (Option<String>, tinker_pdf_render::ProofUnavailable)> {
+    let candidate = |intent: &OutputIntent| {
+        subtype.is_none_or(|asked| intent.subtype.as_deref() == Some(asked))
+    };
+    let own = page.output_intents();
+    let list = if own.iter().any(candidate) {
+        own
+    } else {
+        let doc = &*page.doc;
+        doc.catalog()
+            .map(|catalog| intents_in(doc, &catalog))
+            .unwrap_or_default()
+    };
+    let candidates: Vec<&OutputIntent> = list.iter().filter(|intent| candidate(intent)).collect();
+    let Some(first) = candidates.first() else {
+        return Err((None, tinker_pdf_render::ProofUnavailable::NoOutputIntent));
+    };
+    candidates
+        .iter()
+        .find_map(|intent| {
+            intent
+                .destination_profile
+                .map(|profile| (profile, intent.output_condition_identifier.clone()))
+        })
+        .ok_or_else(|| {
+            (
+                first.output_condition_identifier.clone(),
+                tinker_pdf_render::ProofUnavailable::NoDestinationProfile,
+            )
+        })
+}

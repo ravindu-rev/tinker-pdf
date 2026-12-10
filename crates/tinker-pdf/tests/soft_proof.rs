@@ -23,7 +23,8 @@ use icc_support::{
     PROOF_PAPER,
 };
 use tinker_pdf::{
-    Bitmap, Document, Parallelism, ProofDisplay, ProofError, RenderOptions, SoftProof,
+    Bitmap, Document, IntentProof, Parallelism, ProofDisplay, ProofError, ProofUnavailable,
+    RenderOptions, RenderWarning, SoftProof,
 };
 
 // ---- IEC 61966-2-1, 8.6.5.4 and ICC.1, in `f64` --------------------------
@@ -443,6 +444,13 @@ fn components(bytes: &[u8]) -> String {
 /// axial shading of the DeviceRGB colour and one of the DeviceCMYK colour,
 /// each of one colour, and an inline one-sample DeviceGray image.
 fn page() -> Vec<u8> {
+    page_with("", "", Vec::new())
+}
+
+/// [`page`], its catalog's entries and its page's entries ending with
+/// `catalog` and `on_page`, and `more` objects after its own, the first
+/// object 12.
+fn page_with(catalog: &str, on_page: &str, more: Vec<Vec<u8>>) -> Vec<u8> {
     let mut content = format!(
         "0.2 0.6 0.4 rg 0 0 20 20 re f\n\
          0.55 g 20 0 20 20 re f\n\
@@ -478,10 +486,10 @@ fn page() -> Vec<u8> {
          /Function << /FunctionType 2 /Domain [0 1] /C0 [0.2 0.6 0.4] /C1 [0.2 0.6 0.4] /N 1 >> >> \
          /ShCmyk << /ShadingType 2 /ColorSpace /DeviceCMYK /Coords [210 0 230 0] \
          /Function << /FunctionType 2 /Domain [0 1] /C0 [{cmyk}] /C1 [{cmyk}] /N 1 >> >> >> >> \
-         /Contents 4 0 R /Annots [7 0 R] >>"
+         /Contents 4 0 R /Annots [7 0 R] {on_page} >>"
     );
-    pdf(&[
-        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+    let mut objects = vec![
+        format!("<< /Type /Catalog /Pages 2 0 R {catalog} >>").into_bytes(),
         b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
         page.into_bytes(),
         stream("", &content),
@@ -500,7 +508,9 @@ fn page() -> Vec<u8> {
         image("/DeviceRGB", &[51, 153, 102]),
         image("/DeviceCMYK", &CMYK_BYTES),
         image("[/ICCBased 5 0 R]", &ICC_BYTES),
-    ])
+    ];
+    objects.extend(more);
+    pdf(&objects)
 }
 
 /// The page's first page, opened.
@@ -751,4 +761,185 @@ fn a_profile_that_makes_no_proof_is_refused_by_name() {
         Some(ProofError::NoOutputDirection),
         "a printer profile of an A2B0 alone has nothing taking colours to its device"
     );
+}
+
+// ---- proofing through the document's own output intent (RC-05.4) --------
+
+/// An output intent dictionary of subtype `subtype`, condition
+/// `condition`, and its `/DestOutputProfile` the object `profile` where
+/// there is one.
+fn intent(subtype: &str, condition: &str, profile: Option<u32>) -> String {
+    let profile = profile.map_or(String::new(), |object| {
+        format!("/DestOutputProfile {object} 0 R")
+    });
+    format!(
+        "<< /Type /OutputIntent /S /{subtype} /OutputConditionIdentifier ({condition}) {profile} >>"
+    )
+}
+
+/// The objects the intents name, from object 12: the CMYK proof profile,
+/// and bytes that are no profile. The RGB proof profile is object 5.
+fn profiles() -> Vec<Vec<u8>> {
+    vec![
+        stream("/N 4", &cmyk_proof_profile()),
+        stream("/N 3", b"not a profile at all"),
+    ]
+}
+
+/// The object numbers [`profiles`] and the page give each profile.
+const CMYK: u32 = 12;
+const BROKEN: u32 = 13;
+const RGB: u32 = 5;
+
+/// The first page of `bytes`.
+fn first(bytes: Vec<u8>) -> tinker_pdf::Page {
+    Document::open(bytes)
+        .expect("it opens")
+        .page(0)
+        .expect("a page")
+}
+
+/// A render asking for the output intent of `subtype`'s proof.
+fn by_intent(subtype: Option<&str>) -> RenderOptions {
+    RenderOptions {
+        proof_intent: Some(IntentProof {
+            subtype: subtype.map(str::to_string),
+            display: ProofDisplay::Relative,
+        }),
+        ..RenderOptions::default()
+    }
+}
+
+/// **A page proofed through its output intent is proofed through that
+/// profile** (RC-05.4; `docs/design/icc.md`, "Which output intent proofs a
+/// page"): a page carrying a `GTS_PDFX` intent renders byte for byte what it
+/// renders proofed through the same profile handed over by the caller, with
+/// no warning, through the document's cache as without it; a PDF 2.0 page's
+/// own candidate is chosen over the catalog's, the catalog's for a page
+/// whose intents are all of another subtype, every entry a candidate where no
+/// subtype is named, and the first candidate with a profile over one
+/// without; no candidate, no profile and a refused profile — not passed over
+/// for the next — each render the page unproofed, saying why; and the
+/// caller's own proof is drawn through before any intent's.
+#[test]
+fn a_page_proofed_through_its_output_intent_is_proofed_through_that_profile() {
+    let cmyk = SoftProof::new(&cmyk_proof_profile(), ProofDisplay::Relative).expect("CMYK");
+    let rgb = SoftProof::new(&rgb_profile(), ProofDisplay::Relative).expect("RGB");
+    let proofed_cmyk = opened().render(&through(&cmyk));
+    let proofed_rgb = opened().render(&through(&rgb));
+    let unproofed = opened().render(&RenderOptions::default());
+    let pdfx = |profile: Option<u32>, condition: &str| intent("GTS_PDFX", condition, profile);
+    let catalog = |intents: &[String]| format!("/OutputIntents [{}]", intents.join(" "));
+
+    // The catalog's intent, by name and by every entry; through the cache.
+    let document = page_with(&catalog(&[pdfx(Some(CMYK), "Press")]), "", profiles());
+    for (subtype, what) in [(Some("GTS_PDFX"), "named"), (None, "every entry")] {
+        let drawn = first(document.clone()).render(&by_intent(subtype));
+        assert_eq!(
+            drawn.data, proofed_cmyk.data,
+            "the catalog's intent, {what}"
+        );
+        assert!(drawn.warnings.is_empty(), "{what}: {:?}", drawn.warnings);
+    }
+    let cached = Document::open(document.clone())
+        .expect("it opens")
+        .with_cache_limits(tinker_pdf::CacheLimits::new(64 << 20));
+    for _ in 0..2 {
+        let drawn = cached
+            .page(0)
+            .expect("a page")
+            .render(&by_intent(Some("GTS_PDFX")));
+        assert_eq!(
+            drawn.data, proofed_cmyk.data,
+            "through the document's cache"
+        );
+    }
+
+    // A PDF 2.0 page's own candidate over the catalog's; the catalog's for a
+    // page whose own are all of another subtype.
+    let own = intent("GTS_PDFX", "Screen", Some(RGB));
+    let other = intent("GTS_PDFA1", "Archive", Some(RGB));
+    let document = page_with(
+        &catalog(&[pdfx(Some(CMYK), "Press")]),
+        &format!("/OutputIntents [{own}]"),
+        profiles(),
+    );
+    let drawn = first(document).render(&by_intent(Some("GTS_PDFX")));
+    assert_eq!(drawn.data, proofed_rgb.data, "the page's own intent");
+    let document = page_with(
+        &catalog(&[pdfx(Some(CMYK), "Press")]),
+        &format!("/OutputIntents [{other}]"),
+        profiles(),
+    );
+    assert_eq!(
+        first(document.clone())
+            .render(&by_intent(Some("GTS_PDFX")))
+            .data,
+        proofed_cmyk.data,
+        "the catalog's, the page's own being of another subtype"
+    );
+    assert_eq!(
+        first(document).render(&by_intent(None)).data,
+        proofed_rgb.data,
+        "the page's own, every entry a candidate"
+    );
+
+    // The first candidate carrying a profile.
+    let document = page_with(
+        &catalog(&[pdfx(None, "Bare"), pdfx(Some(CMYK), "Press")]),
+        "",
+        profiles(),
+    );
+    assert_eq!(
+        first(document).render(&by_intent(Some("GTS_PDFX"))).data,
+        proofed_cmyk.data,
+        "the first candidate with a profile"
+    );
+
+    // No candidate, no profile and a refused profile: unproofed, and said.
+    for (intents, asked, condition, reason) in [
+        (
+            vec![pdfx(Some(CMYK), "Press")],
+            Some("ISO_PDFE1"),
+            None,
+            ProofUnavailable::NoOutputIntent,
+        ),
+        (
+            vec![pdfx(None, "Bare")],
+            Some("GTS_PDFX"),
+            Some("Bare"),
+            ProofUnavailable::NoDestinationProfile,
+        ),
+        (
+            vec![pdfx(Some(BROKEN), "Broken"), pdfx(Some(CMYK), "Press")],
+            Some("GTS_PDFX"),
+            Some("Broken"),
+            ProofUnavailable::Refused(ProofError::Profile(tinker_pdf::IccError::TooShort)),
+        ),
+    ] {
+        let document = page_with(&catalog(&intents), "", profiles());
+        let plain = first(document.clone()).render(&RenderOptions::default());
+        assert_eq!(
+            plain.data, unproofed.data,
+            "the intents draw nothing of their own"
+        );
+        let drawn = first(document).render(&by_intent(asked));
+        assert_eq!(drawn.data, unproofed.data, "{reason:?}: the page unproofed");
+        assert_eq!(
+            drawn.warnings,
+            [RenderWarning::ProofUnavailable {
+                condition: condition.map(str::to_string),
+                reason,
+            }],
+            "and said"
+        );
+    }
+
+    // The caller's own proof before any intent's.
+    let document = page_with(&catalog(&[pdfx(Some(CMYK), "Press")]), "", profiles());
+    let both = RenderOptions {
+        proof: Some(rgb.clone()),
+        ..by_intent(Some("GTS_PDFX"))
+    };
+    assert_eq!(first(document).render(&both).data, proofed_rgb.data);
 }

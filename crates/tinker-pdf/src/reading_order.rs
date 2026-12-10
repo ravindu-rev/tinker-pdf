@@ -647,6 +647,7 @@ impl Batch {
             // Read for its text and rules, never rendered, so nothing it
             // computes is a render's to keep.
             cache: None,
+            proofs: std::sync::Arc::default(),
         })
     }
 

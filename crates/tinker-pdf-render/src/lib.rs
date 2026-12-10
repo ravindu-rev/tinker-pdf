@@ -407,6 +407,31 @@ pub enum RenderWarning {
         /// How many of them kept one.
         kept: usize,
     },
+    /// The page was to be proofed through its own output intent and was
+    /// drawn unproofed (`docs/design/icc.md`, "Which output intent proofs a
+    /// page"; rulings 2 and 10): no intent of the subtype asked for, none
+    /// carrying a profile, or the first that carried one refusing it.
+    ProofUnavailable {
+        /// The intent's `/OutputConditionIdentifier`, where there is one.
+        condition: Option<String>,
+        /// Why the page was drawn unproofed.
+        reason: ProofUnavailable,
+    },
+}
+
+/// Why a page to be proofed through its own output intent was drawn
+/// unproofed ([`RenderWarning::ProofUnavailable`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProofUnavailable {
+    /// Neither the page nor the catalog lists an output intent of the
+    /// subtype asked for.
+    NoOutputIntent,
+    /// The intents of that subtype in the list used carry no
+    /// `/DestOutputProfile`.
+    NoDestinationProfile,
+    /// The first that carried one carries a profile that makes no proof, for
+    /// its reason: the next is another output condition, and not tried.
+    Refused(tinker_pdf_color::icc::ProofError),
 }
 
 /// What a pattern name paints with (8.7.3).
