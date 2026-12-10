@@ -32,9 +32,10 @@
 //! family and no other, every refused one into none, and no page's listing is
 //! cut by either bound. **The per-family counts have not been measured**: the
 //! fetched corpora were not available in the container that wrote them, so
-//! there are no floors on them yet, and the roadmap row says the corpus count
-//! per family is owed. The first local corpus run prints them; the floors follow
-//! from it.
+//! [`FAMILY_FLOORS`] holds no floor yet, and the roadmap row says the corpus
+//! count per family is owed. The first local corpus run prints them, and the
+//! floors it measures go into that table, which the census holds each
+//! family's two counts to ([`family_floors_held`]).
 //!
 //! # What adjudicates what
 //!
@@ -191,6 +192,48 @@ struct FamilyCount {
     required_missing: usize,
     /// Where the first few that do not came from.
     missing_from: Vec<String>,
+}
+
+/// Floors on each 12.5.6 family's payloads, as `(family, annotations,
+/// carrying)`: of the annotations the census counts under the family, at
+/// least `annotations`, and of those, at least `carrying` that carry what the
+/// family's table marks required (`AnnotationPayload::carries_required`).
+///
+/// **Empty, because nothing has been measured**: the first local corpus run
+/// prints the per-family counts, and they are recorded here by the commit
+/// that reads them.
+const FAMILY_FLOORS: &[(&str, usize, usize)] = &[];
+
+/// What the census holds of the per-family counts, as the floors they broke,
+/// each by name: a floor on a family the run counted none of, an annotation
+/// count under its floor, and a count carrying what the table requires under
+/// its floor.
+fn family_floors_held(
+    families: &BTreeMap<&'static str, FamilyCount>,
+    floors: &[(&str, usize, usize)],
+) -> Vec<String> {
+    let mut broken = Vec::new();
+    for (family, annotations, carrying) in floors {
+        let Some(count) = families.get(*family) else {
+            broken.push(format!(
+                "{family}: a floor on a family the run counted none of"
+            ));
+            continue;
+        };
+        if count.total < *annotations {
+            broken.push(format!(
+                "{family}: {} annotations, under its floor of {annotations}",
+                count.total
+            ));
+        }
+        if count.required_present < *carrying {
+            broken.push(format!(
+                "{family}: {} carry what the table requires, under its floor of {carrying}",
+                count.required_present
+            ));
+        }
+    }
+    broken
 }
 
 /// How the refusals are labelled when the subtype gave no name to use.
@@ -421,9 +464,10 @@ fn census_of_the_corpus_annotations() {
          and {popups_taking_parent_text} report text through it (12.5.6.14)"
     );
 
-    // The payloads, per family. Printed for the roadmap row's measurement
-    // and not yet held to floors: this half of the census was written where
-    // the corpus could not be reached, so no number here has been taken.
+    // The payloads, per family, printed for the roadmap row's measurement
+    // and held to `FAMILY_FLOORS`, which holds no floor until a run has
+    // measured them: this half of the census was written where the corpus
+    // could not be reached, so no number here has been taken.
     println!("payload families ({} distinct)", families.len());
     for (family, count) in &families {
         println!(
@@ -462,6 +506,8 @@ fn census_of_the_corpus_annotations() {
             "{family}: more required-entry answers than annotations"
         );
     }
+    let broken = family_floors_held(&families, FAMILY_FLOORS);
+    assert!(broken.is_empty(), "{broken:#?}");
     // Neither bound touches a real page: the busiest carries 122 entries, and
     // the copy budget is sixty-four mebibytes.
     assert_eq!(entries_dropped, 0, "a corpus page past the 4 096-entry cap");
@@ -505,6 +551,53 @@ fn census_of_the_corpus_annotations() {
         link_disagreements.is_empty(),
         "{} files where links() found a /Link this model did not",
         link_disagreements.len()
+    );
+}
+
+/// **The per-family floors are held, not printed.** A tally one annotation
+/// under a family's floor fails it, and so does one carrying what the
+/// family's table requires one under its floor, each by name; a floor on a
+/// family the run counted none of fails; and the same tally exactly at its
+/// floors passes, as no floor at all does.
+#[test]
+fn the_census_holds_its_family_floors() {
+    let mut families: BTreeMap<&'static str, FamilyCount> = BTreeMap::new();
+    families.insert(
+        "text",
+        FamilyCount {
+            total: 10,
+            required_present: 8,
+            required_missing: 2,
+            missing_from: Vec::new(),
+        },
+    );
+    families.insert(
+        "link",
+        FamilyCount {
+            total: 5,
+            required_present: 5,
+            ..FamilyCount::default()
+        },
+    );
+    assert!(family_floors_held(&families, &[]).is_empty());
+    assert!(family_floors_held(&families, &[("text", 10, 8), ("link", 5, 5)]).is_empty());
+
+    let under = family_floors_held(&families, &[("text", 11, 8), ("link", 5, 5)]);
+    assert_eq!(
+        under,
+        ["text: 10 annotations, under its floor of 11".to_string()]
+    );
+    let carrying = family_floors_held(&families, &[("text", 10, 9)]);
+    assert_eq!(
+        carrying,
+        ["text: 8 carry what the table requires, under its floor of 9".to_string()]
+    );
+    let both = family_floors_held(&families, &[("link", 6, 6)]);
+    assert_eq!(both.len(), 2, "{both:?}");
+    let absent = family_floors_held(&families, &[("ink", 1, 0)]);
+    assert_eq!(
+        absent,
+        ["ink: a floor on a family the run counted none of".to_string()]
     );
 }
 

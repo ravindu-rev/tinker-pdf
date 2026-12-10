@@ -503,7 +503,10 @@ a question about targets rather than about annotations (ruling 6).
   annotation census also counts the payloads per family, asserts
   that each covered subtype reads into its own family (a second transcription
   of 12.5.6's grouping) and that neither listing bound touches a corpus page;
-  the per-family counts are printed and hold no floors.
+  the per-family counts are printed and held to `FAMILY_FLOORS` — each
+  family's annotations and those carrying what its table requires at least
+  their floors, and no floor on a family the run counted none of — which
+  holds no floor until the first corpus run has measured them.
 - `crates/tinker-pdf/tests/tinker_parity.rs` — the ported parity tests
   ([ruling 12](../rulings.md)): `pdf_version()` returns exactly `"PDF 1.7"`, the three-level
   outline nests with zero-based page indices, and a document without an

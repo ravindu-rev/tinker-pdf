@@ -273,7 +273,7 @@ failure traced to the step that wrote it and each moved pin decided by
 correctness (ruling 24); K-03.8c lands from that run, its exact defect lists
 read off it. Then the long proofs, several lanes at once:
 
-MS-18.2, K-06.2, K-02.5, MS-13.2, MS-13.3, MS-13.4, MS-13.5, K-04.12,
+MS-18.2, K-06.2, K-02.5, MS-13.2, MS-13.3, MS-13.4, MS-13.5b, K-04.12,
 RC-20.16, FT-01.7, FT-01.12, FT-11.10, FT-14.9, FT-30.7, FT-30.9,
 FT-31.2, FT-31.3, ED-04.5, ED-25.5, ED-38.4, ED-44.7, AN-01.2, K-04.11b,
 MS-22.2b, MS-25.2b, MS-27.2b, K-05.3b, RC-01.9b.
