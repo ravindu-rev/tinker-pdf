@@ -161,8 +161,10 @@ bindings-parity options:
                                          beside its floor: the threads group's 2
                                          and 4 jobs at least 1.9x and 3.6x one
                                          job, its 8 jobs at least 0.95x four on
-                                         a run that recorded four CPUs, and the
-                                         render group's four bands at least
+                                         a run that recorded four CPUs and,
+                                         armed on the pinned machine alone,
+                                         with eight CPUs or more, 6.5x one, and
+                                         the render group's four bands at least
                                          2.6x one thread
   cargo xtask bench-check --wasm
                                          hold one run's three trees, {native},
@@ -2438,15 +2440,16 @@ mod tests {
     }
 
     /// `bench-check`'s usage text names every relation the committed
-    /// baseline holds inside one run, by its floor, and the CPU count the
-    /// one armed on a count is armed on.
+    /// baseline holds inside one run, by its floor, the CPU count the one
+    /// armed on a count is armed on, and the pinned machine where it is
+    /// armed there alone.
     #[test]
     fn the_usage_text_names_every_relation_held_inside_one_run() {
         let root = repo_root();
         let text = std::fs::read_to_string(root.join(bench::BASELINE_PATH))
             .expect("the committed baseline");
         let lists = bench::groups(&text, bench::BASELINE_PATH).expect("it parses");
-        let held = bench::in_one_run(&lists, &BTreeMap::new(), &BTreeMap::new());
+        let held = bench::in_one_run(&lists, &BTreeMap::new(), &BTreeMap::new(), false);
         assert!(!held.is_empty(), "no relation is held inside one run");
         let text = usage();
         for relation in &held {
@@ -2459,12 +2462,21 @@ mod tests {
             );
             if let Some(cpus) = relation.cpus {
                 let named = match cpus {
-                    4 => "four CPUs".to_string(),
-                    other => format!("{other} CPUs"),
+                    bench::Cpus::Exactly(4) => "four CPUs".to_string(),
+                    bench::Cpus::Exactly(other) => format!("{other} CPUs"),
+                    bench::Cpus::AtLeast(8) => "eight CPUs or more".to_string(),
+                    bench::Cpus::AtLeast(other) => format!("{other} CPUs or more"),
                 };
                 assert!(
                     text.contains(&named),
-                    "the usage text does not name the {cpus} CPUs that arm `{}`",
+                    "the usage text does not name the {named} that arm `{}`",
+                    relation.id
+                );
+            }
+            if relation.pinned {
+                assert!(
+                    text.contains("the pinned machine alone"),
+                    "the usage text does not name the pinned machine that arms `{}`",
                     relation.id
                 );
             }

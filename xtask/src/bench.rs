@@ -276,10 +276,34 @@ pub enum Within {
     /// Inside one plain run, by `bench-check --machine`, from that run's own
     /// estimates and with no band: MS-09's scaling floors.
     OneRun {
-        /// The logical CPU count a run's group must have recorded for it to
-        /// be armed, or `None` for every run.
-        cpus: Option<u32>,
+        /// The logical CPUs a run's group must have recorded for it to be
+        /// armed, or `None` for every run.
+        cpus: Option<Cpus>,
+        /// Whether it is armed only on the pinned machine: a run held to an
+        /// entry that names its host ([`Pinned`]), on that host.
+        pinned: bool,
     },
+}
+
+/// The logical CPUs a group's run must have recorded for a relation held
+/// inside one run to be armed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cpus {
+    /// Exactly this many (`cpus`): the oversubscription floor's four.
+    Exactly(u32),
+    /// This many or more (`cpus_at_least`): the pinned machine's eight.
+    AtLeast(u32),
+}
+
+impl Cpus {
+    /// Whether a run whose group recorded `recorded` logical CPUs arms it.
+    #[must_use]
+    pub fn arms(self, recorded: u32) -> bool {
+        match self {
+            Cpus::Exactly(cpus) => recorded == cpus,
+            Cpus::AtLeast(cpus) => recorded >= cpus,
+        }
+    }
 }
 
 /// A relation: the other operation of the group, the bound, and where it is
@@ -851,8 +875,9 @@ const AGAINST: [&str; 4] = ["floor", "held", "calibrated_ms", "calibrated_per_se
 /// operation in `to` and one bound above 0, `at_most` or
 /// `speedup_at_least`, and held over the paired run's rounds unless it says
 /// `in_one_run`, `true`, beside which `cpus`, a whole number of one or more,
-/// arms it only on a run that recorded that many. Why it is outside the
-/// format, otherwise.
+/// arms it only on a run that recorded that many, or `cpus_at_least` on one
+/// that recorded at least that many, and `pinned`, `true`, only on the
+/// pinned machine. Why it is outside the format, otherwise.
 fn gate_in(object: &str, per_call: Option<f64>) -> Result<Gate, String> {
     // The relations' own keys never reach the gate's, wherever the array
     // stands among them.
@@ -973,27 +998,63 @@ fn gate_in(object: &str, per_call: Option<f64>) -> Result<Gate, String> {
                     ))
                 }
             };
-            let cpus = if relation.contains(CPUS) {
-                match integer_after(relation, "cpus").and_then(|cpus| u32::try_from(cpus).ok()) {
-                    Some(cpus) if cpus >= 1 => Some(cpus),
-                    _ => {
-                        return Err(format!(
-                            "the relation to `{to}` is armed on `cpus` that are no whole \
+            let count = |key: &str| -> Result<u32, String> {
+                integer_after(relation, key)
+                    .and_then(|cpus| u32::try_from(cpus).ok())
+                    .filter(|cpus| *cpus >= 1)
+                    .ok_or_else(|| {
+                        format!(
+                            "the relation to `{to}` is armed on `{key}` that are no whole \
                              number of one or more"
-                        ))
-                    }
-                }
-            } else {
-                None
+                        )
+                    })
             };
-            let within = match (in_one_run, cpus) {
-                (true, cpus) => Within::OneRun { cpus },
-                (false, None) => Within::Rounds,
-                (false, Some(_)) => {
+            let cpus = match (relation.contains(CPUS), relation.contains(CPUS_AT_LEAST)) {
+                (false, false) => None,
+                (true, false) => Some(Cpus::Exactly(count("cpus")?)),
+                (false, true) => Some(Cpus::AtLeast(count("cpus_at_least")?)),
+                (true, true) => {
                     return Err(format!(
-                        "the relation to `{to}` is armed on the run's `cpus` and not held \
+                        "the relation to `{to}` names both `cpus` and `cpus_at_least`, and a \
+                         relation is armed on one count"
+                    ))
+                }
+            };
+            let pinned = match relation.find(PINNED) {
+                None => false,
+                Some(at)
+                    if relation[at + PINNED.len()..]
+                        .trim_start()
+                        .starts_with("true") =>
+                {
+                    true
+                }
+                Some(_) => {
+                    return Err(format!(
+                        "the relation to `{to}` gives `pinned` other than `true`; one armed \
+                         on every machine names none"
+                    ))
+                }
+            };
+            let within = match (in_one_run, cpus, pinned) {
+                (true, cpus, pinned) => Within::OneRun { cpus, pinned },
+                (false, None, false) => Within::Rounds,
+                (false, Some(cpus), _) => {
+                    let key = match cpus {
+                        Cpus::Exactly(_) => "cpus",
+                        Cpus::AtLeast(_) => "cpus_at_least",
+                    };
+                    return Err(format!(
+                        "the relation to `{to}` is armed on the run's `{key}` and not held \
                          `in_one_run`: a group's run records its CPUs, and the paired \
                          run's rounds hold a relation on any"
+                    ));
+                }
+                (false, None, true) => {
+                    return Err(format!(
+                        "the relation to `{to}` is armed on the pinned machine and not held \
+                         `in_one_run`: a plain run is held to the pinned machine's entry, \
+                         and the paired run's rounds hold a relation on any"
                     ))
                 }
             };
@@ -1034,6 +1095,13 @@ const IN_ONE_RUN: &str = "\"in_one_run\":";
 
 /// The key that arms a relation held inside one run on a CPU count.
 const CPUS: &str = "\"cpus\":";
+
+/// The key that arms a relation held inside one run on a CPU count or more.
+const CPUS_AT_LEAST: &str = "\"cpus_at_least\":";
+
+/// The key that arms a relation held inside one run on the pinned machine
+/// alone.
+const PINNED: &str = "\"pinned\":";
 
 /// The text inside the braces of the object that opens `text`, whitespace
 /// before it allowed, and what follows its closing brace; `None` when no
@@ -1514,6 +1582,13 @@ pub enum Reading {
         /// The ratio, where both figures were read.
         ratio: Option<f64>,
     },
+    /// Armed on the pinned machine alone, in a run that is not on it: one
+    /// held to a fleet's entry or to none, or on another host. The ratio,
+    /// where both figures were read. Reported, never failed.
+    NotPinned {
+        /// The ratio, where both figures were read.
+        ratio: Option<f64>,
+    },
     /// The group ran and the run holds no estimate for these ids.
     Missing(Vec<String>),
     /// Armed on a CPU count, and the group's run recorded none.
@@ -1532,7 +1607,9 @@ pub struct InRun {
     /// What the two per-call times are held to.
     pub bound: Bound,
     /// The CPU count that arms it, or `None` for every run.
-    pub cpus: Option<u32>,
+    pub cpus: Option<Cpus>,
+    /// Whether it is armed on the pinned machine alone.
+    pub pinned: bool,
     /// What the run made of it.
     pub reading: Reading,
 }
@@ -1546,7 +1623,7 @@ impl InRun {
         match &self.reading {
             Reading::Ratio(ratio) => *ratio > self.bound.limit(),
             Reading::Missing(_) | Reading::NoCpus => true,
-            Reading::NotArmed { .. } | Reading::NotRun => false,
+            Reading::NotArmed { .. } | Reading::NotPinned { .. } | Reading::NotRun => false,
         }
     }
 
@@ -1562,10 +1639,16 @@ impl InRun {
             Bound::SpeedupAtLeast(floor) => format!("floor {floor}"),
             Bound::AtMost(most) => format!("at most {most}"),
         };
-        let armed = self
-            .cpus
-            .map(|cpus| format!(" on {cpus} CPUs"))
-            .unwrap_or_default();
+        let cpus = self.cpus.map(|cpus| match cpus {
+            Cpus::Exactly(cpus) => format!("{cpus} CPUs"),
+            Cpus::AtLeast(cpus) => format!("{cpus} or more CPUs"),
+        });
+        let armed = match (self.pinned, cpus) {
+            (false, None) => String::new(),
+            (false, Some(cpus)) => format!(" on {cpus}"),
+            (true, None) => " on the pinned machine".to_string(),
+            (true, Some(cpus)) => format!(" on the pinned machine with {cpus}"),
+        };
         let (ratio, said) = match &self.reading {
             Reading::Ratio(ratio) => (
                 read(*ratio),
@@ -1574,6 +1657,10 @@ impl InRun {
             Reading::NotArmed { cpus, ratio } => (
                 ratio.map(read).unwrap_or_default(),
                 format!(", not armed: the run recorded {cpus}"),
+            ),
+            Reading::NotPinned { ratio } => (
+                ratio.map(read).unwrap_or_default(),
+                ", not armed: not the pinned machine".to_string(),
             ),
             Reading::Missing(ids) => (
                 String::new(),
@@ -1611,18 +1698,32 @@ fn ran(list: &Group, now: &BTreeMap<String, f64>, hosts: &BTreeMap<String, Host>
             .any(|operation| now.contains_key(&list.id(&operation.name)))
 }
 
+/// Whether a run held to `machine`'s entry, or to none, on a host whose
+/// `/proc/cpuinfo` reads `cpuinfo`, is on the pinned machine: the entry names
+/// its host and this host is that one. A fleet's entry names none, so the
+/// relations armed on the pinned machine alone are reported there and not
+/// held.
+#[must_use]
+pub fn pinned_here(machine: Option<&Machine>, cpuinfo: Option<&str>) -> bool {
+    machine.is_some_and(|machine| machine.pinned.is_some() && host_allows(machine, cpuinfo).is_ok())
+}
+
 /// Every relation `lists` holds inside one run, in the lists' order, read
 /// from one run's estimates by listed id, `now`, each figure a call's — an
 /// iteration's mean over its operation's `calls` — and armed by `hosts`,
-/// what each group's run recorded of its host.
+/// what each group's run recorded of its host, and by `on_pinned`, whether
+/// the run is on the pinned machine ([`pinned_here`]).
 ///
 /// A relation of a group that did not run is reported; one of a group that
-/// ran is read, and an estimate it reads that the run lacks is named.
+/// ran is read, and an estimate it reads that the run lacks is named. One
+/// armed on the pinned machine alone is reported on any other run, before
+/// its CPU count is asked.
 #[must_use]
 pub fn in_one_run(
     lists: &[Group],
     now: &BTreeMap<String, f64>,
     hosts: &BTreeMap<String, Host>,
+    on_pinned: bool,
 ) -> Vec<InRun> {
     let mut out = Vec::new();
     for list in lists {
@@ -1640,7 +1741,7 @@ pub fn in_one_run(
                 continue;
             };
             for relation in &gate.relations {
-                let Within::OneRun { cpus } = relation.within else {
+                let Within::OneRun { cpus, pinned } = relation.within else {
                     continue;
                 };
                 let id = list.id(&operation.name);
@@ -1657,8 +1758,9 @@ pub fn in_one_run(
                 let recorded = hosts.get(&list.name).and_then(|host| host.cpus);
                 let reading = match (ran, cpus, recorded) {
                     (false, _, _) => Reading::NotRun,
+                    _ if pinned && !on_pinned => Reading::NotPinned { ratio: ratio.ok() },
                     (true, Some(_), None) => Reading::NoCpus,
-                    (true, Some(wanted), Some(cpus)) if wanted != cpus => Reading::NotArmed {
+                    (true, Some(wanted), Some(cpus)) if !wanted.arms(cpus) => Reading::NotArmed {
                         cpus,
                         ratio: ratio.ok(),
                     },
@@ -1672,6 +1774,7 @@ pub fn in_one_run(
                     to,
                     bound: relation.bound,
                     cpus,
+                    pinned,
                     reading,
                 });
             }
@@ -3506,8 +3609,16 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
         }
     }
 
+    // Nothing is spawned: the host's model name is read from the file itself.
+    let cpuinfo = std::fs::read_to_string("/proc/cpuinfo").ok();
+    let entry = machines.iter().find(|m| m.name == machine_name);
     let hosts = hosts(&criterion, &listed);
-    let relations = in_one_run(&listed, &now, &hosts);
+    let relations = in_one_run(
+        &listed,
+        &now,
+        &hosts,
+        pinned_here(entry, cpuinfo.as_deref()),
+    );
     if !relations.is_empty() {
         println!("bench-check: relations held inside this run, each ratio beside its floor");
         for list in &listed {
@@ -3541,7 +3652,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
         }
     };
 
-    let Some(machine) = machines.iter().find(|m| m.name == machine_name) else {
+    let Some(machine) = entry else {
         // Reported, not failed: a machine with no entry has no bar, which is
         // how `ratchet.rs` treats a corpus with no recorded bar.
         println!("bench-check: no baseline for `{machine_name}`; measured only");
@@ -3555,11 +3666,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
         return settled(failures);
     };
 
-    // Nothing is spawned: the host's model name is read from the file itself.
-    host_allows(
-        machine,
-        std::fs::read_to_string("/proc/cpuinfo").ok().as_deref(),
-    )?;
+    host_allows(machine, cpuinfo.as_deref())?;
     let (outside, inside, unrecorded) = compare(machine, &now);
     println!(
         "bench-check: `{}`, widest measured swing {} %, no band wider than {} % \
@@ -6247,6 +6354,57 @@ fn render(c: &mut Criterion) {
                     "is armed on `cpus` that are no whole number of one or more",
                 ),
                 (
+                    "a relation held over the rounds and armed on a CPU count or more",
+                    |tree| {
+                        tree.baseline = tree.baseline.replace(
+                            ", \"at_most\": 25 }",
+                            ", \"at_most\": 25, \"cpus_at_least\": 8 }",
+                        );
+                    },
+                    "is armed on the run's `cpus_at_least` and not held `in_one_run`",
+                ),
+                (
+                    "a relation held over the rounds and armed on the pinned machine",
+                    |tree| {
+                        tree.baseline = tree.baseline.replace(
+                            ", \"at_most\": 25 }",
+                            ", \"at_most\": 25, \"pinned\": true }",
+                        );
+                    },
+                    "is armed on the pinned machine and not held `in_one_run`",
+                ),
+                (
+                    "a relation armed on the pinned machine other than by `true`",
+                    |tree| {
+                        tree.baseline = tree.baseline.replace(
+                            ", \"at_most\": 25 }",
+                            ", \"at_most\": 25, \"in_one_run\": true, \"pinned\": false }",
+                        );
+                    },
+                    "gives `pinned` other than `true`",
+                ),
+                (
+                    "a relation armed on two CPU counts",
+                    |tree| {
+                        tree.baseline = tree.baseline.replace(
+                            ", \"at_most\": 25 }",
+                            ", \"at_most\": 25, \"in_one_run\": true, \"cpus\": 4, \
+                             \"cpus_at_least\": 8 }",
+                        );
+                    },
+                    "names both `cpus` and `cpus_at_least`",
+                ),
+                (
+                    "a relation armed on no CPUs or more",
+                    |tree| {
+                        tree.baseline = tree.baseline.replace(
+                            ", \"at_most\": 25 }",
+                            ", \"at_most\": 25, \"in_one_run\": true, \"cpus_at_least\": 0 }",
+                        );
+                    },
+                    "is armed on `cpus_at_least` that are no whole number of one or more",
+                ),
+                (
                     "a rate for an operation whose unit counts nothing",
                     |tree| {
                         tree.baseline = tree.baseline.replace(
@@ -6612,7 +6770,12 @@ fn render(c: &mut Criterion) {
 
     /// What [`ONE_RUN`]'s relations held inside one run make of `now`.
     fn held(now: &BTreeMap<String, f64>, hosts: &BTreeMap<String, Host>) -> Vec<InRun> {
-        in_one_run(&groups(ONE_RUN, "x").expect("the lists parse"), now, hosts)
+        in_one_run(
+            &groups(ONE_RUN, "x").expect("the lists parse"),
+            now,
+            hosts,
+            false,
+        )
     }
 
     /// The one relation of `id` held inside one run.
@@ -6716,10 +6879,19 @@ fn render(c: &mut Criterion) {
             &groups(&text, BASELINE_PATH).expect("it parses"),
             &BTreeMap::new(),
             &BTreeMap::new(),
+            false,
         );
-        let floors: Vec<(String, String, Bound, Option<u32>)> = committed
+        let floors: Vec<(String, String, Bound, Option<Cpus>, bool)> = committed
             .into_iter()
-            .map(|relation| (relation.id, relation.to, relation.bound, relation.cpus))
+            .map(|relation| {
+                (
+                    relation.id,
+                    relation.to,
+                    relation.bound,
+                    relation.cpus,
+                    relation.pinned,
+                )
+            })
             .collect();
         let jobs = |jobs: &str| {
             format!("threads/24 quarter-size text pages to PNG at 150 dpi, {jobs}, CLI")
@@ -6731,25 +6903,36 @@ fn render(c: &mut Criterion) {
                     IN_BANDS.to_string(),
                     ONE_THREAD.to_string(),
                     Bound::SpeedupAtLeast(2.6),
-                    None
+                    None,
+                    false
                 ),
                 (
                     jobs("2 jobs"),
                     jobs("1 job"),
                     Bound::SpeedupAtLeast(1.9),
-                    None
+                    None,
+                    false
                 ),
                 (
                     jobs("4 jobs"),
                     jobs("1 job"),
                     Bound::SpeedupAtLeast(3.6),
-                    None
+                    None,
+                    false
                 ),
                 (
                     jobs("8 jobs"),
                     jobs("4 jobs"),
                     Bound::SpeedupAtLeast(0.95),
-                    Some(4)
+                    Some(Cpus::Exactly(4)),
+                    false
+                ),
+                (
+                    jobs("8 jobs"),
+                    jobs("1 job"),
+                    Bound::SpeedupAtLeast(6.5),
+                    Some(Cpus::AtLeast(8)),
+                    true
                 ),
             ]
         );
@@ -6768,7 +6951,7 @@ fn render(c: &mut Criterion) {
         let slower = run_with(&[(JOBS_8, Some(52_702_702.7 * 1.10))]);
         let armed = held(&slower, &on_cpus(4));
         let eight = held_by(&armed, JOBS_8);
-        assert_eq!(eight.cpus, Some(4));
+        assert_eq!(eight.cpus, Some(Cpus::Exactly(4)));
         assert!(eight.fails(), "{}", eight.line());
         assert!(
             eight
@@ -6839,11 +7022,29 @@ fn render(c: &mut Criterion) {
                 })
                 .unwrap_or_default()
         };
-        assert_eq!(within(0, 3), [Within::OneRun { cpus: Some(4) }]);
-        assert_eq!(within(0, 1), [Within::OneRun { cpus: None }]);
+        assert_eq!(
+            within(0, 3),
+            [Within::OneRun {
+                cpus: Some(Cpus::Exactly(4)),
+                pinned: false
+            }]
+        );
+        assert_eq!(
+            within(0, 1),
+            [Within::OneRun {
+                cpus: None,
+                pinned: false
+            }]
+        );
         assert_eq!(
             within(1, 1),
-            [Within::Rounds, Within::OneRun { cpus: None }]
+            [
+                Within::Rounds,
+                Within::OneRun {
+                    cpus: None,
+                    pinned: false
+                }
+            ]
         );
 
         let harness =
@@ -6853,6 +7054,148 @@ fn render(c: &mut Criterion) {
             harness.contains(&format!("const HOST_RECORD: &str = \"{HOST_RECORD}\";")),
             "the harness writes the record `bench-check` reads"
         );
+    }
+
+    /// [`ONE_RUN`] with the pinned machine's floor beside the 8 jobs'
+    /// oversubscription one: 8 jobs at least 6.5 times as fast as one job,
+    /// held inside one run on the pinned machine with eight CPUs or more.
+    fn pinned_one_run() -> String {
+        let lists = ONE_RUN.replace(
+            "\"cpus\": 4 } ] } } ] },",
+            "\"cpus\": 4 },\n          { \"to\": \"1 job\", \"speedup_at_least\": 6.5, \
+             \"in_one_run\": true,\n            \"cpus_at_least\": 8, \"pinned\": true } ] } } ] },",
+        );
+        assert_ne!(lists, ONE_RUN, "the fixture's 8 jobs gain the pinned floor");
+        lists
+    }
+
+    /// The one relation of `id` to `to` held inside one run.
+    fn held_to<'a>(held: &'a [InRun], id: &str, to: &str) -> &'a InRun {
+        let found: Vec<&InRun> = held
+            .iter()
+            .filter(|relation| relation.id == id && relation.to == to)
+            .collect();
+        assert_eq!(found.len(), 1, "{id} against {to}: {held:?}");
+        found[0]
+    }
+
+    /// The pinned machine's floor, 8 jobs at least 6.5 times as fast as one,
+    /// is armed only in a run on the pinned machine whose group recorded
+    /// eight logical CPUs or more: there 6.4 times fails it, by name, and 6.6
+    /// times passes, on eight CPUs and on sixteen; on four it is reported as
+    /// not armed, and a run that recorded no CPU count fails it, since whether
+    /// it is armed cannot be told. Off the pinned machine — a fleet's entry,
+    /// no entry, or the pinned entry on another host — it is reported and
+    /// never failed, whatever the run recorded, while the floors armed on
+    /// every run are read beside it, and `bench-check` passes such a run. The
+    /// lists read the arming as written.
+    #[test]
+    fn the_pinned_floor_is_armed_only_on_the_pinned_machine_with_eight_cores() {
+        let lists = groups(&pinned_one_run(), "x").expect("the lists parse");
+        let at = |speedup: f64| run_with(&[(JOBS_8, Some(195_000_000.0 / speedup))]);
+        let held_on = |now: &BTreeMap<String, f64>, hosts: &BTreeMap<String, Host>, here: bool| {
+            in_one_run(&lists, now, hosts, here)
+        };
+
+        for cpus in [8, 16] {
+            let slow = held_on(&at(6.4), &on_cpus(cpus), true);
+            let floor = held_to(&slow, JOBS_8, JOB_1);
+            assert_eq!((floor.cpus, floor.pinned), (Some(Cpus::AtLeast(8)), true));
+            assert!(floor.fails(), "{}", floor.line());
+            assert!(
+                floor.line().contains(
+                    "6.400 x as fast, floor 6.5 on the pinned machine with 8 or more CPUs, FAILS"
+                ),
+                "{}",
+                floor.line()
+            );
+            let fast = held_on(&at(6.6), &on_cpus(cpus), true);
+            let floor = held_to(&fast, JOBS_8, JOB_1);
+            assert!(matches!(floor.reading, Reading::Ratio(_)), "{floor:?}");
+            assert!(!floor.fails(), "{}", floor.line());
+        }
+
+        let four = held_on(&at(6.4), &on_cpus(4), true);
+        let floor = held_to(&four, JOBS_8, JOB_1);
+        assert!(
+            matches!(
+                floor.reading,
+                Reading::NotArmed {
+                    cpus: 4,
+                    ratio: Some(_)
+                }
+            ),
+            "{:?}",
+            floor.reading
+        );
+        assert!(!floor.fails(), "{}", floor.line());
+        assert!(
+            floor.line().contains("not armed: the run recorded 4"),
+            "{}",
+            floor.line()
+        );
+
+        let unrecorded = held_on(&at(6.6), &BTreeMap::new(), true);
+        let floor = held_to(&unrecorded, JOBS_8, JOB_1);
+        assert_eq!(floor.reading, Reading::NoCpus);
+        assert!(floor.fails(), "{}", floor.line());
+
+        for hosts in [on_cpus(8), on_cpus(4), BTreeMap::new()] {
+            let elsewhere = held_on(&at(6.4), &hosts, false);
+            let floor = held_to(&elsewhere, JOBS_8, JOB_1);
+            assert!(
+                matches!(floor.reading, Reading::NotPinned { ratio: Some(_) }),
+                "{:?}",
+                floor.reading
+            );
+            assert!(!floor.fails(), "{}", floor.line());
+            assert!(
+                floor.line().contains("not armed: not the pinned machine"),
+                "{}",
+                floor.line()
+            );
+            assert!(!held_to(&elsewhere, JOBS_2, JOB_1).fails());
+        }
+        assert_eq!(
+            checked("pinned-elsewhere", &pinned_one_run(), &at(6.4), Some(8)),
+            Ok(())
+        );
+
+        let pinned = parse(&pinned_lists(), BASELINE_PATH).expect("it parses");
+        let fleet = parse(LISTS, BASELINE_PATH).expect("it parses");
+        let own = cpuinfo("AMD EPYC 7763 64-Core Processor");
+        let other = cpuinfo("Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz");
+        assert!(pinned_here(Some(&pinned[0]), Some(&own)));
+        assert!(!pinned_here(Some(&pinned[0]), Some(&other)));
+        assert!(!pinned_here(Some(&pinned[0]), None));
+        assert!(!pinned_here(Some(&fleet[0]), Some(&own)));
+        assert!(!pinned_here(None, Some(&own)));
+
+        let within: Vec<Within> = lists[0].operations[3]
+            .gate
+            .as_ref()
+            .map(|gate| {
+                gate.relations
+                    .iter()
+                    .map(|relation| relation.within)
+                    .collect()
+            })
+            .unwrap_or_default();
+        assert_eq!(
+            within,
+            [
+                Within::OneRun {
+                    cpus: Some(Cpus::Exactly(4)),
+                    pinned: false
+                },
+                Within::OneRun {
+                    cpus: Some(Cpus::AtLeast(8)),
+                    pinned: true
+                }
+            ]
+        );
+        assert!(Cpus::AtLeast(8).arms(8) && Cpus::AtLeast(8).arms(64));
+        assert!(!Cpus::AtLeast(8).arms(7) && !Cpus::Exactly(4).arms(8));
     }
 
     /// A relation of a group that ran is read whole or fails: with the
@@ -6956,7 +7299,7 @@ fn render(c: &mut Criterion) {
         );
         assert_eq!(read.get("threads/2 jobs, cli"), Some(&100_000_000.0));
         assert_eq!(read.get("elsewhere/an operation nobody lists"), Some(&5.0));
-        let two = in_one_run(&listed, &read, &on_cpus(4))
+        let two = in_one_run(&listed, &read, &on_cpus(4), false)
             .into_iter()
             .find(|relation| relation.id == "threads/2 jobs, CLI")
             .expect("the 2-job floor");

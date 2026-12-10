@@ -32,7 +32,10 @@
     "`bench-check --machine` holds inside every plain run, from that run's",
     "estimates, and the paired run's rounds leave it alone; one that also",
     "names `cpus` is armed only on a run whose group recorded that many",
-    "logical CPUs in its `host.json`.",
+    "logical CPUs in its `host.json`, one that names `cpus_at_least` only on",
+    "a run whose group recorded at least that many, and one marked `pinned`",
+    "only on the pinned machine: a run held to an entry that carries `cpu`",
+    "and `held`, on that host.",
     "",
     "`nanos` is the FASTEST mean of the stated runs, not their average: the",
     "comparison is one-sided, faster is never a failure, so the bar worth",
@@ -570,7 +573,10 @@
           "per_iteration": 24, "calls": 1,
           "gate": { "floor": 1, "relations": [
             { "to": "24 quarter-size text pages to PNG at 150 dpi, 4 jobs, CLI",
-              "speedup_at_least": 0.95, "in_one_run": true, "cpus": 4 } ] } }
+              "speedup_at_least": 0.95, "in_one_run": true, "cpus": 4 },
+            { "to": "24 quarter-size text pages to PNG at 150 dpi, 1 job, CLI",
+              "speedup_at_least": 6.5, "in_one_run": true, "cpus_at_least": 8,
+              "pinned": true } ] } }
       ]
     }
   ],

@@ -1604,9 +1604,10 @@ estimates and with no band: its operation's per-call time over its other's,
 against its bound, each ratio printed beside its floor. They are MS-09's
 scaling floors — the `threads` group's 2 and 4 jobs at least 1.9 and 3.6
 times as fast as one job, its 8 jobs at least 0.95 times as fast as 4 on a
-run that recorded four logical CPUs, and the render group's four bands at
-least 2.6 times as fast as its one-thread 300-dpi page — and only the owner
-lowers one (H-78). The paired run's rounds leave them to this check. When it
+run that recorded four logical CPUs and at least 6.5 times as fast as one
+job on the pinned machine with eight or more, and the render group's four
+bands at least 2.6 times as fast as its one-thread 300-dpi page — and only
+the owner lowers one (H-78). The paired run's rounds leave them to this check. When it
 measures a group, the harness writes `host.json` into the group's directory
 beside the estimates criterion writes there: the logical CPUs
 `std::thread::available_parallelism` counts and the CPU as the OS names it,
@@ -1614,6 +1615,12 @@ beside the estimates criterion writes there: the logical CPUs
 `bench-check` prints both beside the group's relations. A relation that names
 `cpus` is armed only on a run whose group recorded that many: on another
 count it is reported as not armed, and in a run that recorded none it fails.
+One that names `cpus_at_least` is armed on a run whose group recorded that
+many or more, and read the same way. One marked `pinned` is armed only on the
+pinned machine — a run `bench-check --machine NAME` holds to an entry that
+names its host, on that host (below) — and on any other run, one held to a
+fleet's entry or to none, it is reported as not armed, whatever its group
+recorded.
 A relation of a group that ran fails when an estimate it reads is missing;
 one whose group did not run at all, no estimate of its and no `host.json`,
 is reported.
@@ -1820,7 +1827,10 @@ frequency and core isolation it is held at, and `bench-check --machine NAME`
 reads this host's model name from `/proc/cpuinfo` and refuses to
 compare when it is not the entry's: a run that lands on another host is
 refused by name rather than judged against figures it did not set. A fleet
-names no model, so `ubuntu-latest` compares on any host.
+names no model, so `ubuntu-latest` compares on any host. A run on the pinned
+machine also arms the relations marked `pinned`: the `threads` group's 8
+jobs at least 6.5 times as fast as one where the group recorded eight
+logical CPUs or more (MS-09), printed as not armed where it recorded fewer.
 
 **What this does not catch.** The widest band passes a change that makes its
 operation half again slower in silence; a several-fold regression would not.
@@ -1835,7 +1845,8 @@ group file, the file defines the group's operations, and `baseline.json` lists
 them, in the file's order and each with its unit and its gate, and records a
 figure for each or names it unmeasured. It refuses an operation with no gate, a
 gate outside the format — a floor under 1 among them, and a relation armed on
-a CPU count that is not held inside one run — a relation naming no
+a CPU count or on the pinned machine that is not held inside one run — a
+relation naming no
 other operation of its group, and a calibrated target with no calibration
 operation the lists hold to be a fraction of. It refuses a name criterion would
 record under another key — one holding any of the ten characters it writes as

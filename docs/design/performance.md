@@ -1513,14 +1513,15 @@ The 300-dpi page in four bands is the render group's, beside the one-thread
 render it is held against there, so it is timed once. The scaling floors
 are relations `bench-check --machine` holds inside every plain run, the
 oversubscription one armed only where the group's run recorded four logical
-CPUs (`docs/verification.md`).
+CPUs, and the 8 jobs' 6.5 times one only on the pinned machine where it
+recorded eight or more (`docs/verification.md`).
 
 | Id | Unit · an iteration | Input | Tier P | Window | Step |
 | --- | --- | --- | --- | --- | --- |
 | `threads/24 quarter-size text pages to PNG at 150 dpi, 1 job, CLI` | pages · 24 | `dense_part(24, 0, 4)`, `tpdf render --jobs 1` | —; floor 1 | counted | built |
 | `threads/24 quarter-size text pages to PNG at 150 dpi, 2 jobs, CLI` | pages · 24 | the same, `--jobs 2` | —; floor 1; inside one run ≥ 1.9 × 1 job | counted | built |
 | `threads/24 quarter-size text pages to PNG at 150 dpi, 4 jobs, CLI` | pages · 24 | the same, `--jobs 4` | —; floor 1; inside one run ≥ 3.6 × 1 job | counted | built |
-| `threads/24 quarter-size text pages to PNG at 150 dpi, 8 jobs, CLI` | pages · 24 | the same, `--jobs 8` | —; floor 1; inside one run ≥ 0.95 × 4 jobs, on four CPUs | counted | built |
+| `threads/24 quarter-size text pages to PNG at 150 dpi, 8 jobs, CLI` | pages · 24 | the same, `--jobs 8` | —; floor 1; inside one run ≥ 0.95 × 4 jobs, on four CPUs, and ≥ 6.5 × 1 job on the pinned machine with eight or more | counted | built |
 
 **scripts** and **OCR** have no operation of MS-04's own; their rows create
 their files (below). **calibration** holds one:
