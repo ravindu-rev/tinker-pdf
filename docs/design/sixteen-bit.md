@@ -352,7 +352,7 @@ are reached only from a 16-bit canvas.
    computed in the test from the forms above, and
    `a_sixteen_bit_canvas_extracts_to_every_format`; every 8-bit `canvas.rs`
    test, `transparency_groups.rs` and `determinism.rs` pass unchanged.
-3. **RC-07.4, the blend modes.** Exit: `blend.rs`'s
+3. **RC-07.4, landed: the blend modes.** Exit: `blend.rs`'s
    `every_mode_at_sixteen_bits_tops_out_at_its_eight_bit_value` over every
    pair of 8-bit operands widened, and
    `the_sixteen_bit_modes_follow_11_3_5_s_formulas` against the clause's

@@ -687,3 +687,87 @@ fn a_widened_colour_tops_out_at_itself() {
         }
     );
 }
+
+/// **A 16-bit canvas blends by the modes at sixteen bits**: an opaque source
+/// at full coverage and alpha over an opaque backdrop whose samples refine
+/// their bytes leaves each channel the mode's answer at sixteen bits —
+/// `apply16` on light, complemented on ink, `apply_nonseparable16` over a
+/// light pixel's three channels — and each top byte the 8-bit canvas's.
+#[test]
+fn a_sixteen_bit_canvas_blends_by_the_modes_at_sixteen_bits() {
+    let full = mask_of(1, 1, |_, _| 255);
+    let backdrop = [12_345u32, 40_000, 61_000];
+    let source = Color::rgb(200, 30, 120);
+    let cs = [200u8, 30, 120].map(widened);
+    let separable = [
+        BlendMode::Multiply,
+        BlendMode::Screen,
+        BlendMode::Overlay,
+        BlendMode::Darken,
+        BlendMode::Lighten,
+        BlendMode::ColorDodge,
+        BlendMode::ColorBurn,
+        BlendMode::HardLight,
+        BlendMode::SoftLight,
+        BlendMode::Difference,
+        BlendMode::Exclusion,
+    ];
+    let light = |samples: &[u32]| {
+        let mut canvas = Canvas::new(1, 1, PixelFormat::Rgb16, Color::BLACK);
+        for (i, value) in samples.iter().enumerate() {
+            canvas.data[2 * i..2 * i + 2].copy_from_slice(&(*value as u16).to_be_bytes());
+        }
+        canvas
+    };
+    for mode in separable {
+        let mut wide = light(&backdrop);
+        let mut narrow = wide.narrowed();
+        wide.fill_mask_with(&full, source, 1.0, mode);
+        narrow.fill_mask_with(&full, source, 1.0, mode);
+        tops_are(&wide, &narrow, &format!("{mode:?}"));
+        for i in 0..3 {
+            assert_eq!(
+                sample_of(&wide, 0, 0, i),
+                mode.apply16(backdrop[i], cs[i]),
+                "{mode:?}, channel {i}"
+            );
+        }
+    }
+    for mode in [
+        BlendMode::Hue,
+        BlendMode::Saturation,
+        BlendMode::Color,
+        BlendMode::Luminosity,
+    ] {
+        let mut wide = light(&backdrop);
+        let mut narrow = wide.narrowed();
+        wide.fill_mask_with(&full, source, 1.0, mode);
+        narrow.fill_mask_with(&full, source, 1.0, mode);
+        tops_are(&wide, &narrow, &format!("{mode:?}"));
+        let expected = mode.apply_nonseparable16(backdrop, cs);
+        for (i, value) in expected.into_iter().enumerate() {
+            assert_eq!(sample_of(&wide, 0, 0, i), value, "{mode:?}, channel {i}");
+        }
+    }
+    // Ink enters and leaves a separable mode complemented.
+    let inks = [5_000u32, 30_000, 47_000, 2_000];
+    let ink = [180u8, 20, 90, 10];
+    for mode in [BlendMode::Multiply, BlendMode::Screen, BlendMode::ColorBurn] {
+        let mut wide = Canvas::new(1, 1, PixelFormat::CmykA16, Color::WHITE);
+        for (i, value) in inks.iter().enumerate() {
+            wide.data[2 * i..2 * i + 2].copy_from_slice(&(*value as u16).to_be_bytes());
+        }
+        let mut narrow = wide.narrowed();
+        wide.fill_mask_inked(&full, Color::BLACK, Some(ink), 1.0, mode);
+        narrow.fill_mask_inked(&full, Color::BLACK, Some(ink), 1.0, mode);
+        tops_are(&wide, &narrow, &format!("{mode:?} on ink"));
+        for i in 0..4 {
+            let expected = 65_535 - mode.apply16(65_535 - inks[i], 65_535 - widened(ink[i]));
+            assert_eq!(
+                sample_of(&wide, 0, 0, i),
+                expected,
+                "{mode:?} on ink, channel {i}"
+            );
+        }
+    }
+}

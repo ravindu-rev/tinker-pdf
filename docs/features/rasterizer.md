@@ -547,13 +547,23 @@ bits held to today's level; the effective alpha of a fill, a sampled pixel
 and a composite multiplies at sixteen bits; `blend`'s `Normal` path and both
 backdrop branches, the alpha channel, a non-isolated group's backdrop alpha,
 adoption and 11.4.7.2's removal of a backdrop, knockout and recolouring are
-the design's forms at sixteen bits, over every format plates included. A read
+the design's forms at sixteen bits, over every format plates included. Every
+blend mode is 11.3.5's formula over `0..=65 535` — `BlendMode::apply16` for
+the separable modes, `HardLight` branching at `cs ≤ 32 767`, `ColorDodge` and
+`ColorBurn` dividing in `u64`, `SoftLight`'s cubic and integer square root at
+65 535; `BlendMode::apply_nonseparable16` with `Lum`'s 0.3, 0.59 and 0.11 and
+`ClipColor`, `SetLum`, `Sat` and `SetSat` in `i64` — each held to the 8-bit
+mode's answer over the top bytes. An ink buffer's channel enters and leaves a
+separable mode complemented, a plates spot takes a mode only where it
+preserves white, a non-separable mode over ink goes through light at sixteen
+bits and back, and a grouped source composites as its implicit group, as at
+eight bits. A read
 of one format into another is stated at sixteen bits where its relation is:
 the same format's samples, grey replicated or read by luma, light, 8.6.4.4's
 ink and its inverse by maximum undercolour removal, and Lab through
 `tinker-pdf-color`'s 16-bit conversions. Today's byte widened stands for what
-is not yet stated at sixteen bits: a blend mode other than `Normal`, a read
-where plates meet another format, black generation's tables, a coverage, a
+is not yet stated at sixteen bits: a read where plates meet another format,
+black generation's tables, a coverage, a
 sampled level and a resolved colour. A mask read off a 16-bit canvas, a
 composite of plates into light and a soft proof's display are today's read
 of the top bytes, widened where the result is 16-bit. `Canvas::narrowed` and
@@ -897,7 +907,16 @@ tiny pattern over a long line cannot generate millions of pieces.
   `every_operation_on_a_sixteen_bit_canvas_tops_out_at_its_eight_bit_twin`
   holds fills under modes, sets and inks, sampled pixels, groups isolated and
   not with knockout, uncoloured cells, mask reads and pixel reads to the 8-bit
-  twin in every format.
+  twin in every format; `a_sixteen_bit_canvas_blends_by_the_modes_at_sixteen_bits`
+  holds a canvas's mixing to the 16-bit modes on light and on ink.
+  `blend.rs`'s `every_mode_at_sixteen_bits_tops_out_at_its_eight_bit_value`
+  holds every separable mode over every pair of widened operands, other low
+  bytes beneath them, and the non-separable modes over a grid of colours, to
+  the 8-bit modes' answers; and
+  `the_sixteen_bit_modes_follow_11_3_5_s_formulas` holds each mode at 16-bit
+  operands to the clause's formulas evaluated in `f64`, rounded and held,
+  within a unit, two for `SoftLight`, and for a non-separable mode the
+  integer roundings carried through `ClipColor` at the sample.
 - **Unit tests inside the crate**: `geom.rs` proves a
   quadratic flattens point-for-point like its exact cubic equivalent across
   seven curve shapes and five tolerances, and that flattening is

@@ -13,6 +13,13 @@
 //!
 //! This crate knows no PDF types (ruling 8), so the names here are its own
 //! and the mapping from `/BM` lives in the content layer.
+//!
+//! **At sixteen bits** (`docs/design/sixteen-bit.md`, "The sixteen blend
+//! modes") each mode is the same formula over 0..=65 535 — `mul16` for `mul`,
+//! 65 535 for 255, the same branches and the same integer square root — and
+//! its answer is held into the interval of the 8-bit mode's answer over the
+//! top bytes ([`BlendMode::apply16`], [`BlendMode::apply_nonseparable16`]),
+//! so its top byte is that answer and its low byte refines it.
 
 /// How a source colour combines with its backdrop.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -57,6 +64,24 @@ pub enum BlendMode {
 fn mul(a: u32, b: u32) -> u32 {
     let product = a * b + 128;
     (product + (product >> 8)) >> 8
+}
+
+/// `a * b / 65 535`, rounded to nearest: [`mul`] at sixteen bits. 65 535 is
+/// odd and `2·a·b` even, so the quotient is never a half. In `u64`.
+fn mul16(a: u32, b: u32) -> u32 {
+    ((u64::from(a) * u64::from(b) + 32_767) / 65_535) as u32
+}
+
+/// `value` held into the interval of the byte `today`,
+/// `256·today ..= 256·today + 255`: the design's (A) at one answer.
+fn hold(value: u32, today: u32) -> u32 {
+    let low = 256 * today.min(255);
+    value.clamp(low, low + 255)
+}
+
+/// A 16-bit value's top byte.
+fn top(value: u32) -> u32 {
+    value.min(65_535) >> 8
 }
 
 impl BlendMode {
@@ -133,6 +158,169 @@ impl BlendMode {
             _ => cs,
         }
     }
+
+    /// One channel of a separable mode at sixteen bits
+    /// (`docs/design/sixteen-bit.md`, "The sixteen blend modes"): 11.3.5.2's
+    /// formula over `0..=65 535` — `mul16` for `mul`, 65 535 for 255,
+    /// `HardLight` branching at `cs ≤ 32 767` where [`BlendMode::apply`]
+    /// branches at `cs ≤ 127`, both the clause's `cs ≤ 0.5`, `ColorDodge`
+    /// and `ColorBurn` dividing in `u64` with a zero divisor the formula's own
+    /// limit — held to [`BlendMode::apply`] over the top bytes.
+    #[must_use]
+    pub fn apply16(self, cb: u32, cs: u32) -> u32 {
+        let (cb, cs) = (cb.min(65_535), cs.min(65_535));
+        hold(self.separable16(cb, cs), self.apply(top(cb), top(cs)))
+    }
+
+    /// [`BlendMode::apply16`]'s formula, before it is held.
+    fn separable16(self, cb: u32, cs: u32) -> u32 {
+        match self {
+            BlendMode::Normal => cs,
+            BlendMode::Multiply => mul16(cb, cs),
+            BlendMode::Screen => cb + cs - mul16(cb, cs),
+            BlendMode::Overlay => BlendMode::HardLight.separable16(cs, cb),
+            BlendMode::Darken => cb.min(cs),
+            BlendMode::Lighten => cb.max(cs),
+            BlendMode::ColorDodge => {
+                if cb == 0 {
+                    0
+                } else if cs >= 65_535 {
+                    65_535
+                } else {
+                    (u64::from(cb) * 65_535 / u64::from(65_535 - cs)).min(65_535) as u32
+                }
+            }
+            BlendMode::ColorBurn => {
+                if cb >= 65_535 {
+                    65_535
+                } else {
+                    let quotient = (u64::from(65_535 - cb) * 65_535)
+                        .checked_div(u64::from(cs))
+                        .unwrap_or(65_535)
+                        .min(65_535);
+                    65_535 - quotient as u32
+                }
+            }
+            BlendMode::HardLight => {
+                if cs <= 32_767 {
+                    mul16(cb, 2 * cs)
+                } else {
+                    let s = 2 * cs - 65_535;
+                    cb + s - mul16(cb, s)
+                }
+            }
+            BlendMode::SoftLight => soft_light16(cb, cs),
+            BlendMode::Difference => cb.abs_diff(cs),
+            BlendMode::Exclusion => cb + cs - 2 * mul16(cb, cs),
+            _ => cs,
+        }
+    }
+
+    /// All three channels of a non-separable mode at sixteen bits
+    /// (11.3.5.3): `Lum` with the clause's 0.3, 0.59 and 0.11 as 300, 590
+    /// and 110 over 1 000, never `Color::luma`'s weights; `ClipColor`,
+    /// `SetLum`, `Sat` and `SetSat` in `i64`, bounded by 65 535 — each
+    /// channel held to [`BlendMode::apply_nonseparable`] over the top bytes.
+    #[must_use]
+    pub fn apply_nonseparable16(self, cb: [u32; 3], cs: [u32; 3]) -> [u32; 3] {
+        let (cb, cs) = (cb.map(|v| v.min(65_535)), cs.map(|v| v.min(65_535)));
+        let today = self.apply_nonseparable(cb.map(top), cs.map(top));
+        let wide = match self {
+            BlendMode::Hue => set_lum16(set_sat16(cs, sat16(cb)), lum16(cb)),
+            BlendMode::Saturation => set_lum16(set_sat16(cb, sat16(cs)), lum16(cb)),
+            BlendMode::Color => set_lum16(cs, lum16(cb)),
+            BlendMode::Luminosity => set_lum16(cb, lum16(cs)),
+            _ => cs,
+        };
+        [
+            hold(wide[0], today[0]),
+            hold(wide[1], today[1]),
+            hold(wide[2], today[2]),
+        ]
+    }
+}
+
+/// [`soft_light`] at sixteen bits: `D(x)`'s cubic with its constants at
+/// 65 535, below a quarter, and `isqrt(x·65 535)` above it, integer Newton
+/// as at eight bits. In `u64`: the cubic's product is under `2^51`.
+fn soft_light16(cb: u32, cs: u32) -> u32 {
+    let d = |x: u32| -> u32 {
+        if x <= 16_383 {
+            let (x, one) = (u64::from(x), 65_535u64);
+            let quadratic = 16 * x * x + 4 * one * one - 12 * one * x;
+            ((quadratic * x + one * one / 2) / (one * one)) as u32
+        } else {
+            isqrt64(u64::from(x) * 65_535) as u32
+        }
+    };
+    if cs <= 32_767 {
+        let s = 65_535 - 2 * cs;
+        cb.saturating_sub(mul16(mul16(s, cb), 65_535 - cb))
+    } else {
+        let s = 2 * cs - 65_535;
+        cb + mul16(s, d(cb).saturating_sub(cb))
+    }
+}
+
+/// [`isqrt`] over `u64`.
+fn isqrt64(value: u64) -> u64 {
+    if value == 0 {
+        return 0;
+    }
+    let mut guess = value;
+    let mut next = guess.div_ceil(2);
+    while next < guess {
+        guess = next;
+        next = (guess + value / guess) / 2;
+    }
+    guess
+}
+
+/// [`lum`] at sixteen bits.
+fn lum16(c: [u32; 3]) -> u32 {
+    ((300 * u64::from(c[0]) + 590 * u64::from(c[1]) + 110 * u64::from(c[2]) + 500) / 1000) as u32
+}
+
+/// [`clip_color`] at sixteen bits, in `i64`.
+fn clip_color16(mut c: [i64; 3]) -> [u32; 3] {
+    let l = (300 * c[0] + 590 * c[1] + 110 * c[2] + 500) / 1000;
+    let n = c[0].min(c[1]).min(c[2]);
+    let x = c[0].max(c[1]).max(c[2]);
+    if n < 0 && l != n {
+        for v in &mut c {
+            *v = l + (*v - l) * l / (l - n);
+        }
+    }
+    if x > 65_535 && x != l {
+        for v in &mut c {
+            *v = l + (*v - l) * (65_535 - l) / (x - l);
+        }
+    }
+    c.map(|v| v.clamp(0, 65_535) as u32)
+}
+
+/// [`set_lum`] at sixteen bits.
+fn set_lum16(c: [u32; 3], l: u32) -> [u32; 3] {
+    let d = i64::from(l) - i64::from(lum16(c));
+    clip_color16(c.map(|v| i64::from(v) + d))
+}
+
+/// [`sat`] at sixteen bits.
+fn sat16(c: [u32; 3]) -> u32 {
+    c[0].max(c[1]).max(c[2]) - c[0].min(c[1]).min(c[2])
+}
+
+/// [`set_sat`] at sixteen bits, the middle channel's quotient in `u64`.
+fn set_sat16(c: [u32; 3], s: u32) -> [u32; 3] {
+    let mut order = [0usize, 1, 2];
+    order.sort_by_key(|&i| c[i]);
+    let (min, mid, max) = (order[0], order[1], order[2]);
+    let mut out = [0u32; 3];
+    if c[max] > c[min] {
+        out[mid] = (u64::from(c[mid] - c[min]) * u64::from(s) / u64::from(c[max] - c[min])) as u32;
+        out[max] = s;
+    }
+    out
 }
 
 /// 11.3.5.2's `B(cb, cs)` for SoftLight.
@@ -436,6 +624,251 @@ mod tests {
                 (root + 1) * (root + 1) > value,
                 "and ({root}+1)^2 > {value}"
             );
+        }
+    }
+
+    /// The twelve separable modes.
+    const SEPARABLE: [BlendMode; 12] = [
+        BlendMode::Normal,
+        BlendMode::Multiply,
+        BlendMode::Screen,
+        BlendMode::Overlay,
+        BlendMode::Darken,
+        BlendMode::Lighten,
+        BlendMode::ColorDodge,
+        BlendMode::ColorBurn,
+        BlendMode::HardLight,
+        BlendMode::SoftLight,
+        BlendMode::Difference,
+        BlendMode::Exclusion,
+    ];
+
+    /// The four non-separable modes.
+    const NONSEPARABLE: [BlendMode; 4] = [
+        BlendMode::Hue,
+        BlendMode::Saturation,
+        BlendMode::Color,
+        BlendMode::Luminosity,
+    ];
+
+    /// **Every mode at sixteen bits tops out at its 8-bit value**
+    /// (`docs/design/sixteen-bit.md`, RC-07.4): over every pair of 8-bit
+    /// operands, widened as the design widens a byte (`257·b`) and with
+    /// other low bytes beneath them, each separable mode's top byte is
+    /// [`BlendMode::apply`]'s answer; and over a grid of colours a fifth of
+    /// the range apart, each non-separable mode's top bytes are
+    /// [`BlendMode::apply_nonseparable`]'s.
+    #[test]
+    fn every_mode_at_sixteen_bits_tops_out_at_its_eight_bit_value() {
+        let widen = |v: u32| 257 * v;
+        for mode in SEPARABLE {
+            for cb in 0..=255u32 {
+                for cs in 0..=255u32 {
+                    let today = mode.apply(cb, cs);
+                    for (low_b, low_s) in [(cb, cs), (0, 255), (255, 0), (128, 77)] {
+                        let wide = mode.apply16(256 * cb + low_b, 256 * cs + low_s);
+                        assert_eq!(
+                            wide >> 8,
+                            today,
+                            "{mode:?} at {cb}, {cs} (low bytes {low_b}, {low_s})"
+                        );
+                    }
+                    assert_eq!(mode.apply16(widen(cb), widen(cs)) >> 8, today);
+                }
+            }
+        }
+        let grid = [0u32, 1, 51, 102, 127, 128, 153, 204, 254, 255];
+        let mut colours: Vec<[u32; 3]> = Vec::new();
+        for &r in &grid {
+            for &g in &grid {
+                for &b in &grid {
+                    colours.push([r, g, b]);
+                }
+            }
+        }
+        for mode in NONSEPARABLE {
+            for cb in &colours {
+                for cs in colours.iter().step_by(7) {
+                    let today = mode.apply_nonseparable(*cb, *cs);
+                    let wide = mode.apply_nonseparable16(cb.map(widen), cs.map(widen));
+                    assert_eq!(wide.map(|v| v >> 8), today, "{mode:?} at {cb:?}, {cs:?}");
+                }
+            }
+        }
+    }
+
+    /// 11.3.5.2's separable `B(cb, cs)` over `0..=1`, in `f64`, as the
+    /// clause writes it.
+    fn clause(mode: BlendMode, cb: f64, cs: f64) -> f64 {
+        let hard_light = |cb: f64, cs: f64| {
+            if cs <= 0.5 {
+                cb * 2.0 * cs
+            } else {
+                let s = 2.0 * cs - 1.0;
+                cb + s - cb * s
+            }
+        };
+        match mode {
+            BlendMode::Normal => cs,
+            BlendMode::Multiply => cb * cs,
+            BlendMode::Screen => cb + cs - cb * cs,
+            BlendMode::Overlay => hard_light(cs, cb),
+            BlendMode::Darken => cb.min(cs),
+            BlendMode::Lighten => cb.max(cs),
+            BlendMode::ColorDodge => {
+                if cb == 0.0 {
+                    0.0
+                } else if cs >= 1.0 {
+                    1.0
+                } else {
+                    (cb / (1.0 - cs)).min(1.0)
+                }
+            }
+            BlendMode::ColorBurn => {
+                if cb >= 1.0 {
+                    1.0
+                } else if cs == 0.0 {
+                    0.0
+                } else {
+                    1.0 - ((1.0 - cb) / cs).min(1.0)
+                }
+            }
+            BlendMode::HardLight => hard_light(cb, cs),
+            BlendMode::SoftLight => {
+                let d = |x: f64| {
+                    if x <= 0.25 {
+                        ((16.0 * x - 12.0) * x + 4.0) * x
+                    } else {
+                        x.sqrt()
+                    }
+                };
+                if cs <= 0.5 {
+                    cb - (1.0 - 2.0 * cs) * cb * (1.0 - cb)
+                } else {
+                    cb + (2.0 * cs - 1.0) * (d(cb) - cb)
+                }
+            }
+            BlendMode::Difference => (cb - cs).abs(),
+            BlendMode::Exclusion => cb + cs - 2.0 * cb * cs,
+            _ => cs,
+        }
+    }
+
+    /// 11.3.5.3's non-separable modes over `0..=1`, in `f64`, as the clause
+    /// writes them, `SetLum`'s difference moved by `shift`: the common shift
+    /// an integer evaluation's roundings before `ClipColor` amount to.
+    fn clause_nonseparable(mode: BlendMode, cb: [f64; 3], cs: [f64; 3], shift: f64) -> [f64; 3] {
+        let lum = |c: [f64; 3]| 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+        let clip = |c: [f64; 3]| {
+            let l = lum(c);
+            let n = c[0].min(c[1]).min(c[2]);
+            let x = c[0].max(c[1]).max(c[2]);
+            let mut c = c;
+            if n < 0.0 {
+                c = c.map(|v| l + (v - l) * l / (l - n));
+            }
+            if x > 1.0 {
+                c = c.map(|v| l + (v - l) * (1.0 - l) / (x - l));
+            }
+            c
+        };
+        let set_lum = |c: [f64; 3], l: f64| {
+            let d = l - lum(c) + shift;
+            clip(c.map(|v| v + d))
+        };
+        let sat = |c: [f64; 3]| c[0].max(c[1]).max(c[2]) - c[0].min(c[1]).min(c[2]);
+        let set_sat = |c: [f64; 3], s: f64| {
+            let mut order = [0usize, 1, 2];
+            order.sort_by(|&a, &b| c[a].total_cmp(&c[b]));
+            let (min, mid, max) = (order[0], order[1], order[2]);
+            let mut out = [0.0; 3];
+            if c[max] > c[min] {
+                out[mid] = (c[mid] - c[min]) * s / (c[max] - c[min]);
+                out[max] = s;
+            }
+            out
+        };
+        match mode {
+            BlendMode::Hue => set_lum(set_sat(cs, sat(cb)), lum(cb)),
+            BlendMode::Saturation => set_lum(set_sat(cb, sat(cs)), lum(cb)),
+            BlendMode::Color => set_lum(cs, lum(cb)),
+            BlendMode::Luminosity => set_lum(cb, lum(cs)),
+            _ => cs,
+        }
+    }
+
+    /// **The 16-bit modes follow 11.3.5's formulas**: at 16-bit operands —
+    /// the ends, the branch points of `HardLight`, `SoftLight` and its
+    /// `D(x)`, and a sweep across the range — each mode's answer is the
+    /// clause's formula evaluated here in `f64`, rounded to sixteen bits and
+    /// held to the 8-bit mode's answer over the top bytes, within the
+    /// rounding its integer steps take: a unit for the products and
+    /// quotients and two for `SoftLight`'s cubic and square root. A
+    /// non-separable mode's roundings before `ClipColor` — `Lum`'s, each half
+    /// a unit, and `SetSat`'s quotient, under one — move the colour it clips
+    /// by at most three units together, and `ClipColor` scales such a shift
+    /// by `(C − L)/(L − n)` or `(C − L)/(x − L)` at that colour: the bound is
+    /// that shift carried through the clause at the sample, evaluated here,
+    /// and a unit for each of `ClipColor`'s two quotients.
+    #[test]
+    fn the_sixteen_bit_modes_follow_11_3_5_s_formulas() {
+        let mut operands: Vec<u32> = vec![
+            0, 1, 255, 256, 4_097, 16_383, 16_384, 32_767, 32_768, 40_000, 65_279, 65_534, 65_535,
+        ];
+        operands.extend((0..=65_535).step_by(1_021));
+        let held = |value: f64, today: u32| {
+            let low = 256 * today;
+            (value.round().clamp(0.0, 65_535.0) as u32).clamp(low, low + 255)
+        };
+        for mode in SEPARABLE {
+            let tolerance = if mode == BlendMode::SoftLight { 2 } else { 1 };
+            for &cb in &operands {
+                for &cs in &operands {
+                    let exact = clause(mode, f64::from(cb) / 65_535.0, f64::from(cs) / 65_535.0);
+                    let expected = held(exact * 65_535.0, mode.apply(cb >> 8, cs >> 8));
+                    let got = mode.apply16(cb, cs);
+                    assert!(
+                        got.abs_diff(expected) <= tolerance,
+                        "{mode:?} at {cb}, {cs}: {got}, the clause {expected}"
+                    );
+                }
+            }
+        }
+        let levels = [0u32, 5_000, 16_384, 32_767, 40_000, 52_000, 65_535];
+        let mut colours: Vec<[u32; 3]> = Vec::new();
+        for &r in &levels {
+            for &g in &levels {
+                for &b in &levels {
+                    colours.push([r, g, b]);
+                }
+            }
+        }
+        for mode in NONSEPARABLE {
+            for cb in &colours {
+                for cs in &colours {
+                    let unit = |c: [u32; 3]| c.map(|v| f64::from(v) / 65_535.0);
+                    let exact = clause_nonseparable(mode, unit(*cb), unit(*cs), 0.0);
+                    let carried = [-3.0, 3.0].map(|units: f64| {
+                        clause_nonseparable(mode, unit(*cb), unit(*cs), units / 65_535.0)
+                    });
+                    let today = mode.apply_nonseparable(cb.map(|v| v >> 8), cs.map(|v| v >> 8));
+                    let got = mode.apply_nonseparable16(*cb, *cs);
+                    for c in 0..3 {
+                        let expected = held(exact[c] * 65_535.0, today[c]);
+                        let shift = carried
+                            .iter()
+                            .map(|moved| (moved[c] - exact[c]).abs() * 65_535.0)
+                            .fold(0.0, f64::max);
+                        let bound = (shift + 2.0).ceil() as u32;
+                        assert!(
+                            got[c].abs_diff(expected) <= bound,
+                            "{mode:?} at {cb:?}, {cs:?}: channel {c} is {}, the clause {expected}, \
+                             past the bound of {bound}",
+                            got[c]
+                        );
+                    }
+                }
+            }
         }
     }
 }

@@ -18,21 +18,23 @@
 //! fill, a sampled pixel and a composite, `blend`'s `Normal` path through both
 //! of its backdrop branches over every format (plates included), a
 //! non-isolated group's backdrop alpha, adoption and removal of a backdrop,
-//! knockout, recolouring, and every read of one format into another whose
-//! relation is stated at sixteen bits — the same format's samples, grey,
-//! light, 8.6.4.4's ink and its inverse, and Lab through `tinker-pdf-color`'s
-//! 16-bit conversions. A blend mode other than `Normal` takes today's byte,
-//! widened, until the modes are stated at sixteen bits (RC-07.4), and so does
-//! a read across where plates meet another format; a coverage, a sampled
-//! level and a resolved colour enter widened, until RC-07.5, RC-07.6 and
-//! RC-07.10 hand them over at sixteen bits. Each of those is today's byte in
-//! its top byte, as every other sample is.
+//! knockout, recolouring, every blend mode — 11.3.5's formulas over
+//! `0..=65 535` (`BlendMode::apply16`, `apply_nonseparable16`), an ink
+//! buffer's modes complemented and its non-separable modes through light at
+//! sixteen bits — and every read of one format into another whose relation
+//! is stated at sixteen bits: the same format's samples, grey, light,
+//! 8.6.4.4's ink and its inverse, and Lab through `tinker-pdf-color`'s 16-bit
+//! conversions. A read across where plates meet another format takes today's
+//! byte, widened; a coverage, a sampled level and a resolved colour enter
+//! widened, until RC-07.5, RC-07.6 and RC-07.10 hand them over at sixteen
+//! bits. Each of those is today's byte in its top byte, as every other
+//! sample is.
 
 use super::{
-    blend_marked, blend_plates, color_channels, encode_in, knocked, light_ink, mask_value, mul255,
-    nearest_level, operation_level, pixel_of, place, plate_pixel_from, plate_word, removal_factor,
-    removed, under, BlendMode, Canvas, Color, InkTables, Marks, Mask, MaskKind, PixelFormat,
-    PlateInk, MAX_SPOT_PLATES, STOP_EVERY,
+    blend_marked, blend_plates, color_channels, encode_in, grouped_channel, knocked, light_ink,
+    mask_value, mul255, nearest_level, operation_level, pixel_of, place, plate_pixel_from,
+    plate_word, removal_factor, removed, under, BlendMode, Canvas, Channels, Color, InkTables,
+    Marks, Mask, MaskKind, PixelFormat, PlateInk, MAX_SPOT_PLATES, STOP_EVERY,
 };
 
 /// The most components a pixel carries: sixty-eight colour channels and an
@@ -403,8 +405,8 @@ pub(super) fn read_across(
 /// branch `mul16(mixed, a) + mul16(cb, 1 − a)` where today's backdrop alpha
 /// is 255 and the straight-alpha branch `(w·65 535 + u/2) / u` where it is
 /// not — and the alpha `a + mul16(own, 1 − a)`, each held to today's byte.
-/// Under any other mode a sample today's composite changes is today's byte
-/// widened, until the modes are stated at sixteen bits (RC-07.4).
+/// Under any other mode `mixed` is the mode at sixteen bits ([`mixed16`]),
+/// and a grouped source composites as its implicit group.
 fn blend_wide(
     pixel: &mut [u8],
     source: &[u32],
@@ -447,14 +449,6 @@ fn blend_wide(
             marked,
         );
     }
-    if mode != BlendMode::Normal {
-        for (i, (now, was)) in today.iter().zip(before.iter()).enumerate().take(components) {
-            if now != was {
-                set_sample(pixel, i, u32::from(widen(*now)));
-            }
-        }
-        return;
-    }
     let has_alpha = format.has_alpha();
     let own = if has_alpha {
         sample(pixel, channels)
@@ -472,10 +466,35 @@ fn blend_wide(
     let inverse = 65_535 - alpha.min(65_535);
     let union = alpha + mul16(backdrop, inverse);
     let own_out = alpha + mul16(own, inverse);
+    // 11.7.4.3's implicit group of a grouped source: each channel outside the
+    // set its `(1 − αb)·Cs + αb·Cb` at sixteen bits, held to today's.
+    let mut src = [0u32; MAX_COMPONENTS];
+    for (slot, wide) in src.iter_mut().zip(source).take(channels) {
+        *slot = (*wide).min(65_535);
+    }
+    let set = if marked.grouped(mode, channels) {
+        for (channel, slot) in src.iter_mut().enumerate().take(channels) {
+            if !marked.set.contains(channel) {
+                let cb = sample(pixel, channel);
+                let today = grouped_channel(
+                    (*slot >> 8) as u8,
+                    before.get(channel).copied().unwrap_or(0),
+                    backdrop8,
+                );
+                let wide =
+                    (mul16(65_535 - backdrop.min(65_535), *slot) + mul16(backdrop, cb)).min(65_535);
+                *slot = hold(wide, today);
+            }
+        }
+        Channels::ALL
+    } else {
+        marked.set
+    };
+    let mixed = mixed16(pixel, src.get(..channels).unwrap_or(&[]), format, mode, set);
     for i in 0..channels {
         let cb = sample(pixel, i);
-        let cs = source.get(i).copied().unwrap_or(0).min(65_535);
-        let mixed = if marked.set.contains(i) { cs } else { cb };
+        let cs = src.get(i).copied().unwrap_or(0);
+        let mixed = mixed.get(i).copied().unwrap_or(cb);
         let blended = mul16(65_535 - backdrop.min(65_535), cs) + mul16(backdrop, mixed);
         let value = if backdrop8 == 255 {
             (mul16(blended, alpha) + mul16(cb, inverse)).min(65_535)
@@ -499,6 +518,92 @@ fn blend_wide(
             ),
         );
     }
+}
+
+/// Each colour channel's blend function at sixteen bits, `B(cb, cs)` as
+/// [`blend_marked`] and [`blend_plates`] take it at eight: a channel outside
+/// `set` its backdrop; a separable mode's [`BlendMode::apply16`], an ink
+/// channel entering and leaving it complemented and a plates spot taking the
+/// mode only where it preserves white; a non-separable mode's
+/// [`BlendMode::apply_nonseparable16`] over red, green and blue — a grey
+/// replicated into three, a blue-first pixel handed over red first — and over
+/// ink through light, 8.6.4.4's relation out at sixteen bits and maximum
+/// undercolour removal back, each held to today's through the same round
+/// trip, a plates spot taking `Normal`.
+fn mixed16(
+    pixel: &[u8],
+    source: &[u32],
+    format: PixelFormat,
+    mode: BlendMode,
+    set: Channels,
+) -> [u32; MAX_COMPONENTS] {
+    let channels = source.len();
+    let cb = |i: usize| sample(pixel, i);
+    let cs = |i: usize| source.get(i).copied().unwrap_or(0);
+    let plates = matches!(format, PixelFormat::Plates { .. });
+    let subtractive = plates || format == PixelFormat::CmykA8;
+    let complemented =
+        |mode: BlendMode, i: usize| 65_535 - mode.apply16(65_535 - cb(i), 65_535 - cs(i));
+    let mut out = [0u32; MAX_COMPONENTS];
+    if mode.is_nonseparable() && subtractive {
+        let lit = mode.apply_nonseparable16(
+            cmyk_to_rgb16([cb(0), cb(1), cb(2), cb(3)]),
+            cmyk_to_rgb16([cs(0), cs(1), cs(2), cs(3)]),
+        );
+        let ink = rgb_to_cmyk16(lit);
+        for (i, slot) in out.iter_mut().enumerate().take(channels) {
+            *slot = if !set.contains(i) {
+                cb(i)
+            } else if i < 4 {
+                ink.get(i).copied().unwrap_or(0)
+            } else {
+                complemented(BlendMode::Normal, i)
+            };
+        }
+        return out;
+    }
+    if mode.is_nonseparable() {
+        let order: [usize; 3] = if format.is_blue_first() {
+            [2, 1, 0]
+        } else {
+            [0, 1, 2]
+        };
+        let pick = |read: &dyn Fn(usize) -> u32, at: usize| {
+            if channels == 1 {
+                read(0)
+            } else {
+                read(at)
+            }
+        };
+        let rgb =
+            mode.apply_nonseparable16(order.map(|at| pick(&cb, at)), order.map(|at| pick(&cs, at)));
+        let stored = order.map(|at| rgb.get(at).copied().unwrap_or(0));
+        for (i, slot) in out.iter_mut().enumerate().take(channels) {
+            *slot = if set.contains(i) {
+                stored.get(i).copied().unwrap_or(0)
+            } else {
+                cb(i)
+            };
+        }
+        return out;
+    }
+    let spot_mode = if matches!(mode, BlendMode::Difference | BlendMode::Exclusion) {
+        BlendMode::Normal
+    } else {
+        mode
+    };
+    for (i, slot) in out.iter_mut().enumerate().take(channels) {
+        *slot = if !set.contains(i) {
+            cb(i)
+        } else if plates && i >= 4 {
+            complemented(spot_mode, i)
+        } else if subtractive {
+            complemented(mode, i)
+        } else {
+            mode.apply16(cb(i), cs(i))
+        };
+    }
+    out
 }
 
 impl Canvas {
