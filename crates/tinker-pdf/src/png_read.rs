@@ -205,6 +205,7 @@ impl Bitmap {
             warnings,
             premultiplied: false,
             stats: None,
+            space: crate::BitmapSpace::Srgb,
         })
     }
 }

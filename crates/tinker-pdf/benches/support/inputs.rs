@@ -431,6 +431,7 @@ fn bitmap(
         warnings: Vec::new(),
         premultiplied,
         stats: None,
+        space: tinker_pdf::BitmapSpace::Srgb,
     }
 }
 

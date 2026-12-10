@@ -157,6 +157,7 @@ fn variant(golden: &Bitmap, format: PixelFormat, premultiplied: bool) -> Bitmap 
         warnings: Vec::new(),
         premultiplied: premultiplied && format.has_alpha(),
         stats: None,
+        space: tinker_pdf::BitmapSpace::Srgb,
     }
 }
 
@@ -793,6 +794,7 @@ fn the_ends_of_every_map_are_where_the_design_puts_them() {
         warnings: Vec::new(),
         premultiplied,
         stats: None,
+        space: tinker_pdf::BitmapSpace::Srgb,
     };
     let mut black = pixel(PixelFormat::Rgb8, &[0, 0, 0], false);
     black.tint(DARK, LIGHT);

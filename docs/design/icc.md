@@ -2126,10 +2126,15 @@ within its `E`, `V`'s carrying `D`'s error through `V`'s slope.
 
 `V`'s display space is sRGB, or RC-06.5's destination when the render has
 one: then `V` is the proof's input direction composed with the destination's
-output direction, through the connection space once, compiled once per proof
-and destination, rather than `V` to sRGB and the destination after it, which
-would clip the proof to sRGB. The BGR orders (RC-06.2) reorder `V`'s result;
-a 1-bit render (RC-06.3, RC-06.4) screens the grey of `V`'s result.
+output direction, through the connection space once (`Proof::shown_on`), each
+compiled once — `V`'s stages up to the connection space in s15.16, a grey
+proof's 256 values, a matrix/TRC proof's curves and columns, a lookup-table
+proof's table — rather than `V` to sRGB and the destination after it, which
+would clip the proof to sRGB. A pixel a simulation's spot plate carries a
+tint on is the exception: the spots multiply into `V`'s sRGB as they do
+without a destination, and that light goes through the destination. The BGR
+orders (RC-06.2) reorder `V`'s result; a 1-bit render (RC-06.3, RC-06.4)
+screens the grey of `V`'s result and reads no destination.
 
 #### Refused by name
 

@@ -120,7 +120,8 @@ impl DisplayList {
 }
 
 /// The render a bilevel page's grey is drawn as: `options` opaque in `Rgb8`,
-/// on the caller.
+/// on the caller, and through no destination — a 1-bit render screens its
+/// grey and does not read one.
 fn colour_render(options: &RenderOptions) -> RenderOptions {
     RenderOptions {
         format: PixelFormat::Rgb8,
@@ -128,6 +129,7 @@ fn colour_render(options: &RenderOptions) -> RenderOptions {
         transparent: false,
         premultiplied: false,
         parallelism: Parallelism::Serial,
+        destination: None,
         ..options.clone()
     }
 }

@@ -287,6 +287,7 @@ pub fn ppm_bitmap(bytes: &[u8]) -> Option<Bitmap> {
         warnings: Vec::new(),
         premultiplied: false,
         stats: None,
+        space: tinker_pdf::BitmapSpace::Srgb,
     })
 }
 

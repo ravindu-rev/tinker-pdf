@@ -25,16 +25,23 @@
 //! rule applies: two targets disagreeing is a determinism bug and the table is
 //! not to be edited to make it go away.
 
+mod icc_support;
 mod render_support;
 mod written_support;
 
+use icc_support::reference::{
+    corners, decode, inverse, lab_of, legacy, srgb_xyz, GreyProof, MatrixProof, Model, TableProof,
+    D50, SRGB_TO_XYZ,
+};
+use icc_support::transforms::{mft2, IDENTITY};
+use icc_support::{cmyk_proof_profile, grey_profile, icc_profile, proof_separate, rgb_profile};
 use render_support::{
     bit_at, blend_grid_page, curvy_font, dispersed_dot, floyd_steinberg, grey_of, halftone_page,
 };
 use tinker_pdf::{
-    Bilevel, Bitmap, BlendMode, Color, DeviceSpace, Document, DocumentBuilder, ExtGState,
-    ForcedColours, FormXObject, HardEdge, ImageData, MaskKind, PixelFormat, RenderOptions,
-    Screening, StateMask, TransparencyGroup,
+    Bilevel, Bitmap, BitmapSpace, BlendMode, Color, DestinationError, DeviceSpace, Document,
+    DocumentBuilder, ExtGState, ForcedColours, FormXObject, HardEdge, IccDestination, IccError,
+    ImageData, MaskKind, PixelFormat, RenderOptions, Screening, StateMask, TransparencyGroup,
 };
 use tinker_pdf_raster::canvas::rgb_to_cmyk;
 
@@ -3027,4 +3034,354 @@ fn an_error_diffusion_is_the_rgba8_render_diffused_in_the_test() {
             .render_bilevel(&options, Screening::ErrorDiffusion);
         assert_eq!(listed.data, diffused.data, "{what}: a display list");
     }
+}
+
+// ---- ICC destinations (RC-06.5) -------------------------------------------
+
+/// One step of the engine's s15.16 fixed point, the design's table's.
+const S15: f64 = 1.0 / 65536.0;
+
+/// How many entries a curve is compiled into and inverted into: the
+/// design's table's `CURVE_ENTRIES`, a step of `1/4 095` between them.
+const CURVE_STEP: f64 = 1.0 / 4095.0;
+
+/// Half a step of sixteen bits, in `0..=1`.
+const HALF16: f64 = 0.5 / 65535.0;
+
+/// How far `f` moves from `at` when its input moves by `by` either way, the
+/// larger side: an error of `by` carried through `f`'s slope there.
+fn moved(f: &dyn Fn(f64) -> f64, at: f64, by: f64) -> f64 {
+    (f((at + by).min(1.0)) - f(at)).max(f(at) - f((at - by).max(0.0)))
+}
+
+/// How far the chord between the entries either side of `at`, a step of
+/// [`CURVE_STEP`] apart, is from `f` at `at`.
+fn chord(f: &dyn Fn(f64) -> f64, at: f64) -> f64 {
+    let a = ((at / CURVE_STEP).floor() * CURVE_STEP).min(1.0 - CURVE_STEP);
+    let t = (at - a) / CURVE_STEP;
+    (f(at) - ((1.0 - t) * f(a) + t * f(a + CURVE_STEP))).abs()
+}
+
+/// **The error a gamma curve inverted into 4 096 entries and read linearly
+/// leaves** at linear light `y`, which the engine holds within `delta` of
+/// the test's value, in `0..=1` (`docs/design/icc.md`, "The proof's integer
+/// form, its tables, and the bound"): `delta` carried through the inverse
+/// `y^(1/γ)`'s slope there; the chord between the inverse's two entries
+/// either side of `y`, away from the curve; and each of those entries' own
+/// error — the forward table's half step of sixteen bits and its own chord,
+/// carried through the inverse there, and the entry's half step. Away from
+/// black each term is a small part of a level; near black the inverse's
+/// slope makes them the bound.
+fn inverted_curve_error(gamma: f64, y: f64, delta: f64) -> f64 {
+    let inverse = move |y: f64| y.clamp(0.0, 1.0).powf(1.0 / gamma);
+    let forward = move |x: f64| x.clamp(0.0, 1.0).powf(gamma);
+    let y = y.clamp(0.0, 1.0);
+    let chords = [(y - delta).max(0.0), y, (y + delta).min(1.0)]
+        .iter()
+        .map(|&at| chord(&inverse, at))
+        .fold(0.0, f64::max);
+    let a = ((y / CURVE_STEP).floor() * CURVE_STEP).min(1.0 - CURVE_STEP);
+    let entry = |node: f64| {
+        let forward_error = HALF16 + chord(&forward, inverse(node));
+        moved(&inverse, node, forward_error) + HALF16
+    };
+    moved(&inverse, y, delta) + chords + entry(a).max(entry(a + CURVE_STEP))
+}
+
+/// How far the engine's connection value of the sRGB bytes `rgb` may be
+/// from the test's, a D50 XYZ component at a time: each byte's decode a
+/// half step of s15.16, carried through the matrix; each of the matrix's
+/// entries a half step, times its light; and the product's own half step.
+fn connection_error(rgb: [u8; 3]) -> [f64; 3] {
+    let linear = rgb.map(|v| decode(f64::from(v) / 255.0));
+    [0, 1, 2].map(|row| {
+        let carried: f64 = SRGB_TO_XYZ[row].iter().map(|m| m.abs() * 0.5 * S15).sum();
+        let entries: f64 = linear.iter().map(|l| 0.5 * S15 * l).sum();
+        carried + entries + 0.5 * S15
+    })
+}
+
+/// [`cmyk_proof_profile`]'s `B2A1`, two nodes an axis, at the encoded Lab
+/// `p`: its nodes, multilinear between them.
+fn separated(p: [f64; 3]) -> Vec<f64> {
+    corners(
+        3,
+        4,
+        |at| proof_separate([at[0], at[1], at[2]], 1).to_vec(),
+        &p,
+    )
+}
+
+/// The error the LUT CMYK destination's way from D50 XYZ to its inks leaves
+/// at `xyz`, its connection value within `error`, each ink in `0..=1`: the
+/// encoded Lab's own error — `error` carried through 8.6.5.4, the sampled
+/// cube root's chord at each component's ratio to the white, each `L*a*b*`
+/// component's half step of s15.16 — and the grid's: each input's
+/// coordinate a half step of sixteen bits, its fraction in the cell a half
+/// step of a 256th, each carried through the difference across the cell
+/// along that axis; and its sum taken down to a whole step, an output curve
+/// read to the nearest and the ink held to sixteen bits.
+fn table_error(xyz: [f64; 3], error: [f64; 3]) -> Vec<f64> {
+    let p = legacy(lab_of(xyz));
+    let mut lab_error = [0.0f64; 3];
+    for i in 0..3 {
+        let mut worst = [0.0f64; 3];
+        for sign in [-1.0, 1.0] {
+            let mut moved = xyz;
+            moved[i] += sign * error[i];
+            let q = legacy(lab_of(moved));
+            for a in 0..3 {
+                worst[a] = worst[a].max((q[a] - p[a]).abs());
+            }
+        }
+        for a in 0..3 {
+            lab_error[a] += worst[a];
+        }
+    }
+    let root_step = 1.0 / 4096.0;
+    let lab_break = (6.0f64 / 29.0).powi(3);
+    let root =
+        |t: f64| root_step * root_step / 8.0 * (2.0 / 9.0) * t.max(lab_break).powf(-5.0 / 3.0);
+    let [fx, fy, fz] = [0, 1, 2].map(|i| root(xyz[i] / D50[i]));
+    let scale = 65280.0 / 65535.0;
+    lab_error[0] += (116.0 * fy + 0.5 * S15) / 100.0 * scale;
+    lab_error[1] += (500.0 * (fx + fy) + 0.5 * S15) / 255.0 * scale;
+    lab_error[2] += (200.0 * (fy + fz) + 0.5 * S15) / 255.0 * scale;
+    let across: Vec<Vec<f64>> = (0..3)
+        .map(|a| {
+            let (mut low, mut high) = (p, p);
+            low[a] = 0.0;
+            high[a] = 1.0;
+            let (low, high) = (separated(low), separated(high));
+            high.iter().zip(&low).map(|(h, l)| (h - l).abs()).collect()
+        })
+        .collect();
+    (0..4)
+        .map(|c| {
+            let grid: f64 = (0..3)
+                .map(|a| across[a][c] * (lab_error[a] + HALF16 + 0.5 / 256.0))
+                .sum();
+            grid + 2.0 * HALF16 + HALF16 + HALF16
+        })
+        .collect()
+}
+
+/// Each device component's bound at the sRGB bytes `rgb` for a destination
+/// the reference `kind` models, in levels of 255: `½ + E`, the rounding to a
+/// byte beside each stage's error carried through the stages after it at
+/// this sample (`docs/design/icc.md`, "The proof's integer form, its
+/// tables, and the bound").
+fn destination_bound(kind: &Destination, rgb: [u8; 3]) -> Vec<f64> {
+    let xyz = srgb_xyz(rgb);
+    let error = connection_error(rgb);
+    let errors: Vec<f64> = match kind {
+        Destination::Matrix(model) => {
+            let inverted = inverse(&model.columns);
+            (0..3)
+                .map(|c| {
+                    let linear: f64 = (0..3).map(|i| inverted[c][i] * xyz[i]).sum();
+                    let delta: f64 = (0..3)
+                        .map(|i| inverted[c][i].abs() * error[i] + 0.5 * S15 * xyz[i].abs())
+                        .sum::<f64>()
+                        + 0.5 * S15;
+                    inverted_curve_error(model.gamma, linear, delta) + HALF16
+                })
+                .collect()
+        }
+        Destination::Grey(model) => {
+            vec![inverted_curve_error(model.gamma, xyz[1], error[1] + 0.5 * S15) + HALF16]
+        }
+        Destination::Table(_) => table_error(xyz, error),
+    };
+    errors.iter().map(|e| 0.5 + 255.0 * e).collect()
+}
+
+/// The destinations the test builds, each beside its reference model.
+enum Destination {
+    Matrix(MatrixProof),
+    Grey(GreyProof),
+    Table(TableProof),
+}
+
+impl Destination {
+    fn model(&self) -> &dyn Model {
+        match self {
+            Destination::Matrix(model) => model,
+            Destination::Grey(model) => model,
+            Destination::Table(model) => model,
+        }
+    }
+}
+
+/// The chunk `kind` of a PNG `file` and its data, the first of its kind, by
+/// ISO/IEC 15948 5.3's walk; its place among the chunks beside it.
+fn png_chunk(file: &[u8], kind: &[u8; 4]) -> Option<(usize, Vec<u8>)> {
+    let mut at = 8usize;
+    let mut index = 0;
+    while at + 12 <= file.len() {
+        let len = u32::from_be_bytes(file[at..at + 4].try_into().ok()?) as usize;
+        if &file[at + 4..at + 8] == kind {
+            return Some((index, file.get(at + 8..at + 8 + len)?.to_vec()));
+        }
+        at += 12 + len;
+        index += 1;
+    }
+    None
+}
+
+/// **A destination render is the `Rgba8` render converted in the test**
+/// (RC-06.5; `docs/design/output-pixel-models.md`, "A destination"): for a
+/// matrix/TRC RGB, a grey and a LUT CMYK destination built in the test,
+/// every pixel of the halftone page handed back through the destination —
+/// asked with alpha and without, and transparent — is that render's `Rgba8`
+/// or `Rgb8` light converted by the test from the profile's equations:
+/// IEC 61966-2-1's decode and the sRGB matrix into D50 XYZ, then the matrix
+/// inverted and the curves in closed form, or the lookup table at its nodes
+/// and multilinear between them, within the bound the design derives for a
+/// leg. Its alpha is the light's; its layout and its label are the
+/// destination's; a display list hands back the same bytes; and its PNG
+/// holds the device values with the profile beside them, or there is none
+/// for CMYK. Each refusal is reached by a profile built for it.
+#[test]
+fn a_destination_render_is_the_rgba8_render_converted_in_the_test() {
+    let page = Document::open(halftone_page())
+        .expect("it opens")
+        .page(0)
+        .expect("a page");
+    let destinations = [
+        (
+            rgb_profile(),
+            Destination::Matrix(MatrixProof::new()),
+            *b"RGB ",
+            [PixelFormat::Rgba8, PixelFormat::Rgb8],
+        ),
+        (
+            grey_profile(),
+            Destination::Grey(GreyProof::new()),
+            *b"GRAY",
+            [PixelFormat::GrayA8, PixelFormat::Gray8],
+        ),
+        (
+            cmyk_proof_profile(),
+            Destination::Table(TableProof { paper: false }),
+            *b"CMYK",
+            [PixelFormat::CmykA8, PixelFormat::CmykA8],
+        ),
+    ];
+    for (profile, kind, data_space, layouts) in &destinations {
+        let destination = IccDestination::new(profile).expect("a destination");
+        assert_eq!(destination.data_space(), *data_space);
+        assert_eq!(destination.profile(), &profile[..]);
+        let channels = destination.channels();
+        for (asked, layout, transparent) in [
+            (PixelFormat::Rgba8, layouts[0], false),
+            (PixelFormat::Rgb8, layouts[1], false),
+            (PixelFormat::Rgba8, layouts[0], true),
+        ] {
+            let what = format!(
+                "{} asked as {asked:?}, transparent {transparent}",
+                String::from_utf8_lossy(data_space)
+            );
+            let light_options = RenderOptions {
+                format: asked,
+                transparent,
+                ..RenderOptions::default()
+            };
+            let light = page.render(&light_options);
+            let options = RenderOptions {
+                destination: Some(destination.clone()),
+                ..light_options
+            };
+            let device = page.render(&options);
+            assert_eq!(device.format, layout, "{what}");
+            assert_eq!(
+                device.space,
+                BitmapSpace::Device {
+                    data_space: *data_space,
+                    profile: profile.clone().into(),
+                },
+                "{what}"
+            );
+            assert!(device.warnings.is_empty(), "{what}: {:?}", device.warnings);
+            let from = light.components();
+            let to = device.components();
+            let mut worst = 0.0f64;
+            for y in 0..light.height as usize {
+                for x in 0..light.width as usize {
+                    let lit = &light.data[y * light.stride + x * from..][..from];
+                    let got = &device.data[y * device.stride + x * to..][..to];
+                    let rgb = [lit[0], lit[1], lit[2]];
+                    let expected = kind.model().device(srgb_xyz(rgb));
+                    let bound = destination_bound(kind, rgb);
+                    for c in 0..channels {
+                        let off = (f64::from(got[c]) - expected[c] * 255.0).abs();
+                        worst = worst.max(off - bound[c]);
+                        assert!(
+                            off <= bound[c],
+                            "{what}: pixel ({x}, {y}), light {rgb:?}, component {c} is {} \
+                             where the profile's equations give {:.3}, {off:.3} levels off, \
+                             past the bound of {:.3}",
+                            got[c],
+                            expected[c] * 255.0,
+                            bound[c],
+                        );
+                    }
+                    if layout.has_alpha() {
+                        let alpha = if from == 4 { lit[3] } else { 255 };
+                        assert_eq!(got[channels], alpha, "{what}: pixel ({x}, {y})'s alpha");
+                    }
+                }
+            }
+            let listed = page.display_list().render(&options);
+            assert_eq!(listed.data, device.data, "{what}: a display list");
+            assert_eq!(listed.space, device.space, "{what}: a display list");
+            let png = device.to_png();
+            if data_space == b"CMYK" {
+                assert_eq!(png, None, "{what}: PNG has no CMYK");
+                continue;
+            }
+            let png = png.expect("a PNG");
+            let (index, payload) = png_chunk(&png, b"iCCP").expect("an iCCP chunk");
+            assert_eq!(index, 1, "{what}: the profile is right after IHDR");
+            let name = b"ICC profile\0\0";
+            assert_eq!(&payload[..name.len()], name, "{what}");
+            let inflated = tinker_pdf_filters::flate_decode(
+                &payload[name.len()..],
+                &tinker_pdf_filters::Limits::new(1 << 20),
+                None,
+            )
+            .expect("it inflates");
+            assert_eq!(inflated.data, *profile, "{what}: the profile in the PNG");
+            let read = Bitmap::from_png(&png).expect("it reads back");
+            assert_eq!(read.data, device.data, "{what}: the PNG's samples");
+        }
+    }
+    // Each refusal, by a profile that parses and is refused for that reason
+    // alone: a table of three inputs is what each carries.
+    let refused = |profile: &[u8]| IccDestination::new(profile).err();
+    let table = || {
+        mft2(3, 3, 2, IDENTITY, |node, channel| {
+            (node * 6000 + channel * 900) as u16
+        })
+    };
+    assert_eq!(
+        refused(b"not a profile"),
+        Some(DestinationError::Profile(IccError::TooShort))
+    );
+    assert_eq!(
+        refused(&icc_profile(b"link", b"RGB ", &[(*b"A2B0", table())])),
+        Some(DestinationError::Class(*b"link"))
+    );
+    assert_eq!(
+        refused(&icc_profile(
+            b"prtr",
+            b"CMY ",
+            &[(*b"A2B0", table()), (*b"B2A0", table())]
+        )),
+        Some(DestinationError::DataSpace(*b"CMY "))
+    );
+    assert_eq!(
+        refused(&icc_profile(b"scnr", b"RGB ", &[(*b"A2B0", table())])),
+        Some(DestinationError::NoOutputDirection)
+    );
 }

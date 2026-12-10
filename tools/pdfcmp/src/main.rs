@@ -639,6 +639,7 @@ mod tests {
             warnings: Vec::new(),
             premultiplied: false,
             stats: None,
+            space: tinker_pdf::BitmapSpace::Srgb,
         }
     }
 

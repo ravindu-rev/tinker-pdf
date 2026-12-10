@@ -302,6 +302,37 @@ pub fn png_encode_bilevel(
     Ok(out)
 }
 
+/// **A PNG file carrying an ICC profile**: `file`, a complete PNG this module
+/// wrote, with an `iCCP` chunk (ISO/IEC 15948 11.3.3.3) put right after its
+/// IHDR — the profile's name `name`, a null, compression method 0 and the
+/// profile zlib-compressed — so a reader that manages colour reads the
+/// samples as the profile's device values. `None` for a file that does not
+/// open with the signature and a 13-byte IHDR, or a name outside 11.3.3.3's
+/// one to 79 printable Latin-1 bytes.
+#[must_use]
+pub fn png_with_profile(file: &[u8], name: &[u8], profile: &[u8]) -> Option<Vec<u8>> {
+    let header_end = 8 + 4 + 4 + 13 + 4;
+    if file.len() < header_end
+        || file.get(..8) != Some(&super::PNG_SIGNATURE[..])
+        || file.get(12..16) != Some(&super::IHDR.0[..])
+        || file.get(8..12) != Some(&13u32.to_be_bytes()[..])
+    {
+        return None;
+    }
+    if name.is_empty() || name.len() > 79 || name.iter().any(|&b| !(32..=126).contains(&b)) {
+        return None;
+    }
+    let mut data = Vec::with_capacity(name.len() + 2 + profile.len() / 2);
+    data.extend_from_slice(name);
+    data.extend_from_slice(&[0, 0]);
+    data.extend_from_slice(&crate::zlib_compress(profile));
+    let mut out = Vec::with_capacity(file.len() + data.len() + 12);
+    out.extend_from_slice(&file[..header_end]);
+    chunk(&mut out, ChunkType(*b"iCCP"), &data);
+    out.extend_from_slice(&file[header_end..]);
+    Some(out)
+}
+
 /// The picture a [`PngWriter`] writes: its size and its layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PngLayout {

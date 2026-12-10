@@ -154,8 +154,8 @@ mod written_support;
 use std::sync::Barrier;
 
 use tinker_pdf::{
-    Bilevel, Color, Document, DocumentBuilder, ForcedColours, HardEdge, Page, PixelFormat,
-    PixelRegion, ProofDisplay, RenderOptions, RenderWarning, Screening, SoftProof,
+    Bilevel, Color, Document, DocumentBuilder, ForcedColours, HardEdge, IccDestination, Page,
+    PixelFormat, PixelRegion, ProofDisplay, RenderOptions, RenderWarning, Screening, SoftProof,
 };
 
 mod icc_support;
@@ -1729,6 +1729,80 @@ fn dithered_tiles_are_the_dithered_page() {
 fn diffused_tiles_are_the_diffused_page() {
     for (scale, tile) in [(1.0, 37), (2.0, 23)] {
         bilevel_tiles_are_the_page(scale, tile, Screening::ErrorDiffusion);
+    }
+}
+
+/// **A destination page's tiles are the destination page** (RC-06.5;
+/// ruling 5): every fixture, and the separations pages of eight spots with
+/// and without overprint simulated, handed back through the matrix/TRC RGB
+/// destination with alpha, the grey and the LUT CMYK one without, and
+/// through the CMYK proof onto the RGB destination, at 1x and 2x: every
+/// tile, drawn directly and replayed from the page's display list, is the
+/// page under it byte for byte. Each pixel's light, or its proof device's
+/// components, is taken to the destination's device alone.
+#[test]
+fn destination_tiles_are_the_destination_page() {
+    let destination = |profile: Vec<u8>, what: &str| {
+        IccDestination::new(&profile).unwrap_or_else(|error| panic!("{what}: {error:?}"))
+    };
+    let rgb = destination(icc_support::rgb_profile(), "the RGB destination");
+    let grey = destination(icc_support::grey_profile(), "the grey destination");
+    let cmyk = destination(icc_support::cmyk_proof_profile(), "the CMYK destination");
+    let proof = SoftProof::new(&icc_support::cmyk_proof_profile(), ProofDisplay::Relative)
+        .expect("the CMYK proof");
+    let cases = [
+        (
+            PixelFormat::Rgba8,
+            Some(rgb.clone()),
+            None,
+            "the RGB destination",
+        ),
+        (PixelFormat::Rgb8, Some(grey), None, "the grey destination"),
+        (PixelFormat::Rgb8, Some(cmyk), None, "the CMYK destination"),
+        (
+            PixelFormat::Rgba8,
+            Some(rgb),
+            Some(proof),
+            "the CMYK proof onto the RGB destination",
+        ),
+    ];
+    let check = |page: &Page, name: &str, overprint: bool| {
+        let list = page.display_list();
+        for (format, destination, proof, through) in &cases {
+            for (scale, tile) in [(1.0f64, 37u32), (2.0, 23)] {
+                let options = RenderOptions {
+                    scale,
+                    format: *format,
+                    destination: destination.clone(),
+                    proof: proof.clone(),
+                    simulate_overprint: overprint,
+                    ..RenderOptions::default()
+                };
+                let what = format!("{name} through {through} at {scale}x, overprint {overprint}");
+                tiles_are_the_page(page, &options, tile, &what);
+                if let Some(message) =
+                    tile_divergence_through(page, &options, tile, &what, &|asked| {
+                        list.render(asked)
+                    })
+                {
+                    panic!("{message}: a tile of the recording is not the page under it");
+                }
+            }
+        }
+    };
+    for fixture in fixtures() {
+        with_page(&fixture, |page| check(page, fixture.name, false));
+    }
+    for spaces in [
+        render_support::SpotSpaces::Separation,
+        render_support::SpotSpaces::DeviceN,
+    ] {
+        let fixture = render_support::spot_page(8, spaces);
+        let document = Document::open(fixture.bytes.clone()).expect("it opens");
+        let page = document.page(0).expect("a page");
+        for overprint in [false, true] {
+            check(&page, &format!("{spaces:?} spots"), overprint);
+        }
     }
 }
 

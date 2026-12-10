@@ -2032,12 +2032,94 @@ impl Canvas {
         };
         let mut out = Canvas::new(self.width, self.height, format, Color::TRANSPARENT)
             .at_origin(self.origin.0, self.origin.1);
-        let from = self.format.components();
         let to = format.components();
+        self.each_on_proof(proof, intent, |col, row, pixel, light, device| {
+            let shown = proof.display_with(device, memo);
+            let shown = self.spotted([shown.0, shown.1, shown.2], pixel, spots);
+            let word = [shown[0], shown[1], shown[2], light.a];
+            let target = row as usize * out.stride + col as usize * to;
+            if let (Some(slot), Some(word)) =
+                (out.data.get_mut(target..target + to), word.get(..to))
+            {
+                slot.copy_from_slice(word);
+            }
+        });
+        out
+    }
+
+    /// **This canvas shown through a soft proof on a destination's device**
+    /// (`docs/design/icc.md`, "With RC-06's output pixel models"): each
+    /// pixel's components on the proof device, taken as [`Canvas::proofed`]
+    /// takes them, through the proof's display leg into the connection space
+    /// and on through `destination`'s output direction
+    /// ([`tinker_pdf_color::icc::Proof::shown_on`]) — the connection space
+    /// once, so the proof is not clipped to sRGB on the way — into a canvas
+    /// of `layout` at this canvas's origin: `Gray8`, `GrayA8`, `Rgb8`,
+    /// `Rgba8` or `CmykA8`, as many components as the destination's device
+    /// beside an alpha where `layout` has one, the pixel's own where `alpha`
+    /// is set and 255 where it is not. Each pixel is read alone (ruling 5).
+    ///
+    /// A pixel on which a spot plate of `spots` carries a tint is the light
+    /// [`Canvas::proofed`] shows there, the spots multiplied into it, taken
+    /// through the destination: the spots compose in light as they do
+    /// without one. `memo` keeps the conversions for the caller and changes
+    /// no byte.
+    #[must_use]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the proof pass's own arguments and the destination's layout"
+    )]
+    pub fn proofed_onto(
+        &self,
+        proof: &tinker_pdf_color::icc::Proof,
+        destination: &tinker_pdf_color::icc::Destination,
+        memo: &mut tinker_pdf_color::icc::DestinationMemo,
+        intent: tinker_pdf_color::icc::Intent,
+        spots: &[SpotColour],
+        layout: PixelFormat,
+        alpha: bool,
+    ) -> Canvas {
+        let mut out = Canvas::new(self.width, self.height, layout, Color::TRANSPARENT)
+            .at_origin(self.origin.0, self.origin.1);
+        let to = layout.components();
         let carried = match self.format {
             PixelFormat::Plates { spots } => spots.count(),
             _ => 0,
         };
+        self.each_on_proof(proof, intent, |col, row, pixel, light, device| {
+            let inked = (0..carried).any(|i| pixel.get(4 + i).is_some_and(|&tint| tint != 0));
+            let colour = if inked {
+                let (r, g, b) = proof.display(device);
+                destination.apply(self.spotted([r, g, b], pixel, spots))
+            } else {
+                proof.shown_on_with(device, destination, memo)
+            };
+            let channels = colour.channels();
+            let mut word = [0u8; 5];
+            word[..channels.len()].copy_from_slice(channels);
+            if layout.has_alpha() {
+                word[channels.len()] = if alpha { light.a } else { 255 };
+            }
+            let target = row as usize * out.stride + col as usize * to;
+            if let (Some(slot), Some(word)) =
+                (out.data.get_mut(target..target + to), word.get(..to))
+            {
+                slot.copy_from_slice(word);
+            }
+        });
+        out
+    }
+
+    /// Each pixel of this canvas with its components on the proof device, as
+    /// [`Canvas::proofed`] takes them: `visit` is handed the pixel's column
+    /// and row, its bytes, its light and the device's components.
+    fn each_on_proof(
+        &self,
+        proof: &tinker_pdf_color::icc::Proof,
+        intent: tinker_pdf_color::icc::Intent,
+        mut visit: impl FnMut(u32, u32, &[u8], Color, &[u8]),
+    ) {
+        let from = self.format.components();
         let channels = proof.channels();
         let own = matches!(
             (channels, self.format),
@@ -2045,6 +2127,7 @@ impl Canvas {
                 | (3, PixelFormat::Rgb8 | PixelFormat::Rgba8)
                 | (4, PixelFormat::CmykA8 | PixelFormat::Plates { .. })
         );
+        let count = channels.min(4);
         let mut device = [0u8; 4];
         for row in 0..self.height {
             for col in 0..self.width {
@@ -2054,7 +2137,6 @@ impl Canvas {
                 else {
                     continue;
                 };
-                let count = channels.min(4);
                 if own {
                     for (slot, value) in device.iter_mut().zip(pixel).take(count) {
                         *slot = *value;
@@ -2071,24 +2153,26 @@ impl Canvas {
                         }
                     }
                 }
-                let (r, g, b) = proof.display_with(&device[..count], memo);
-                let mut shown = [r, g, b];
-                for (i, spot) in spots.iter().enumerate().take(carried) {
-                    let tint = usize::from(pixel.get(4 + i).copied().unwrap_or(0));
-                    for (slot, s) in shown.iter_mut().zip(spot.light[tint]) {
-                        *slot = mul255(u32::from(*slot), u32::from(s)).min(255) as u8;
-                    }
-                }
-                let word = [shown[0], shown[1], shown[2], light.a];
-                let target = row as usize * out.stride + col as usize * to;
-                if let (Some(slot), Some(word)) =
-                    (out.data.get_mut(target..target + to), word.get(..to))
-                {
-                    slot.copy_from_slice(word);
-                }
+                visit(col, row, pixel, light, &device[..count]);
             }
         }
-        out
+    }
+
+    /// `shown`, light, with each spot plate's tint in `pixel` multiplied in
+    /// by its colour alone, `spots` giving each plate's: as
+    /// [`Canvas::composite_plates_into`] multiplies a spot into light.
+    fn spotted(&self, mut shown: [u8; 3], pixel: &[u8], spots: &[SpotColour]) -> [u8; 3] {
+        let carried = match self.format {
+            PixelFormat::Plates { spots } => spots.count(),
+            _ => 0,
+        };
+        for (i, spot) in spots.iter().enumerate().take(carried) {
+            let tint = usize::from(pixel.get(4 + i).copied().unwrap_or(0));
+            for (slot, s) in shown.iter_mut().zip(spot.light[tint]) {
+                *slot = mul255(u32::from(*slot), u32::from(s)).min(255) as u8;
+            }
+        }
+        shown
     }
 
     /// Starts this group's buffer from its parent, the canvas it will be

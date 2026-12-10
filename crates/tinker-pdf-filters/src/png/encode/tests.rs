@@ -1097,3 +1097,44 @@ fn a_bilevel_picture_is_greyscale_of_depth_one() {
         Err(PngEncodeError::ShortStride { .. })
     ));
 }
+
+/// **A profile is carried in an `iCCP` chunk right after IHDR**
+/// (ISO/IEC 15948 11.3.3.3): its name, a null, compression method 0 and the
+/// profile as a zlib stream that inflates to the bytes given; every other
+/// chunk as the file had it, and the samples unchanged; and no file for
+/// bytes that are no PNG this module wrote, or a name 11.3.3.3 does not
+/// allow.
+#[test]
+fn a_profile_is_carried_in_an_iccp_chunk_after_the_header() {
+    let data = [10u8, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120];
+    let file = png_encode(&packed(2, 2, PngColour::Rgb, &data)).expect("a picture");
+    let profile: Vec<u8> = (0..600u32).map(|i| (i * 7 % 251) as u8).collect();
+    let carried = png_with_profile(&file, b"ICC profile", &profile).expect("a file");
+    let chunks = walk(&carried);
+    let before = walk(&file);
+    assert_eq!(&chunks[0].0, b"IHDR");
+    assert_eq!(chunks[0].1, before[0].1);
+    assert_eq!(&chunks[1].0, b"iCCP");
+    let payload = &chunks[1].1;
+    let name_end = payload.iter().position(|&b| b == 0).expect("a null");
+    assert_eq!(&payload[..name_end], b"ICC profile");
+    assert_eq!(payload[name_end + 1], 0, "compression method 0");
+    let (inflated, complete) = crate::inflate::flate_bytes(
+        &payload[name_end + 2..],
+        &CAP,
+        crate::Tail::Nothing,
+        &mut crate::Warnings::default(),
+    );
+    assert!(complete);
+    assert_eq!(inflated, profile);
+    assert_eq!(&chunks[2..], &before[1..], "every other chunk as it was");
+    let image = png_decode(&carried, &CAP).expect("valid");
+    assert_eq!(image.data, data);
+    assert_eq!(
+        png_with_profile(b"not a png", b"ICC profile", &profile),
+        None
+    );
+    assert_eq!(png_with_profile(&file, b"", &profile), None);
+    assert_eq!(png_with_profile(&file, &[b'a'; 80], &profile), None);
+    assert_eq!(png_with_profile(&file, b"tab\there", &profile), None);
+}

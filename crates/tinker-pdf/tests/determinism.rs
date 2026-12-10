@@ -3382,6 +3382,7 @@ fn banded_fingerprint(fixture: &Fixture) -> String {
             warnings,
             premultiplied,
             stats: None,
+            space: tinker_pdf::BitmapSpace::Srgb,
         },
     )
 }

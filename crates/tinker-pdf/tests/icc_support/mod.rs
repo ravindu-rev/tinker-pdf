@@ -17,6 +17,7 @@
     reason = "shared by the binaries that draw through a profile; each uses a part"
 )]
 
+pub mod reference;
 pub mod transforms;
 
 /// A profile of `class` over the data colour space `space`, its PCS XYZ,

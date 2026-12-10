@@ -822,6 +822,13 @@ impl DisplayList {
                 .into_inner()
                 .unwrap_or_else(PoisonError::into_inner),
             stats: work.as_ref().map(|work| work.stats()),
+            space: match &options.destination {
+                Some(destination) => crate::BitmapSpace::Device {
+                    data_space: destination.data_space(),
+                    profile: destination.shared_profile(),
+                },
+                None => crate::BitmapSpace::of_format(format),
+            },
         })
     }
 

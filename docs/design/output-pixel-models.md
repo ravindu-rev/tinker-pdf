@@ -60,7 +60,9 @@ in this order:
    composites in — `Rgb8` or `Rgba8` for the BGR orders.
 2. **The canvas is extracted** to the light format the request is handed back
    in, or to ink with `allow_cmyk` (`Canvas::extract`), as today.
-3. **A destination converts** that light to its device values (RC-06.5).
+3. **A destination converts** that light to its device values (RC-06.5);
+   under a soft proof, the proof device's components go to the destination
+   through the connection space instead (below).
 4. **Transfer functions** map the output's device components (RC-08.2): the
    destination's, or the light's.
 5. **The byte order** is the asked one: `Bgr8` and `Bgra8` reorder.
@@ -271,8 +273,11 @@ DestinationError>`: `Profile(IccError)` for bytes the parser refuses,
 `NoOutputDirection` for a profile RC-20 cannot invert or that carries no
 `B2A*`, `DataSpace([u8; 4])` for a data space other than `GRAY`, `RGB ` and
 `CMYK`, and `Class([u8; 4])` for a device link, an abstract or a
-named-colour profile. `RenderOptions::destination` holds an
-`Option<Arc<Destination>>`, so one compiled profile serves every page.
+named-colour profile. The facade has no intent of its own until RC-01 offers
+a choice, so `tinker_pdf::IccDestination::new(bytes)` builds one at relative
+colorimetric, the default, and `RenderOptions::destination` holds an
+`Option<IccDestination>`, a shared handle, so one compiled profile serves
+every page.
 
 **Applied per pixel at the end of `render_layer_with`** (step 3 above): each
 pixel's light through the destination, alpha kept, through a 4 096-slot memo
@@ -280,7 +285,14 @@ keyed by the pixel — the `/DeviceN` image path's table — which holds what th
 conversion returns and so changes no byte. Integer per pixel (ruling 4); one
 pixel in, one out (ruling 5). With a proof (RC-05) the display leg targets
 the destination directly, through the connection space once, rather than
-through sRGB.
+through sRGB (`Proof::shown_on`, `Canvas::proofed_onto`): the display leg's
+XYZ in s15.16 — a grey proof's table of the 256 bytes, a matrix/TRC proof's
+curves and columns, a lookup-table proof's table up to its connection space
+— into the destination's connection space and through its output
+direction, remembered in the same memo keyed by the device's bytes. A pixel
+a simulation's spot plate carries a tint on is the light the proof shows
+there, the spots multiplied in as they are without a destination, taken
+through the destination.
 
 **The layout and the label.** A destination decides the layout: `GRAY` is
 `Gray8`, or `GrayA8` when the asked format has alpha; `RGB ` is `Rgb8` or
@@ -349,8 +361,10 @@ ink from a caller who did not ask for it twice.
    `a_flat_grey_diffuses_to_its_own_share_of_black`; `render_regions.rs`'s
    `diffused_tiles_are_the_diffused_page`, a tile at the page's foot among
    them; both builds.
-4. **RC-06.5, a destination.** `icc::Destination`, `RenderOptions::destination`,
-   `BitmapSpace`, the `iCCP` chunk. Exit: `render_options.rs`'s
+4. **RC-06.5, landed: a destination.** `icc::Destination`, `IccDestination`,
+   `RenderOptions::destination`, `BitmapSpace`, the `iCCP` chunk, and a
+   proof composed with a destination through the connection space. Exit:
+   `render_options.rs`'s
    `a_destination_render_is_the_rgba8_render_converted_in_the_test` — for a
    matrix/TRC RGB, a grey and a LUT CMYK destination built in the test, every
    pixel the `Rgba8` render's converted in the test from the profile's

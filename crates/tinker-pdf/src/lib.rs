@@ -42,6 +42,7 @@ pub mod fontlist;
 pub mod fonts;
 pub mod form_data;
 pub mod html;
+mod icc_destination;
 mod images;
 pub mod layers;
 pub mod markdown;
@@ -307,6 +308,9 @@ pub use document_search::{
     SearchHit, SearchPosition, SearchSources, Unsearched, UnsearchedReason, HIT_CONTEXT,
     MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_DEPTH, MAX_SEARCHED_ATTACHMENTS,
 };
+/// An ICC destination a render hands its page back in
+/// ([`RenderOptions::destination`]), and why profile bytes make none.
+pub use icc_destination::IccDestination;
 /// Images a page draws, with their samples before any colour conversion and
 /// the space they are in, behind [`Page::images`].
 pub use images::{ImageMask, ImageSpace, PageImage, SampleCodec};
@@ -332,6 +336,7 @@ pub use soft_proof::{IntentProof, SoftProof};
 pub use stats::Stats;
 /// A page written as SVG 1.1: [`Page::to_svg`], and what it could not say.
 pub use svg_out::{Rasterised, Svg, SvgOptions, SvgWarning, MAX_SVG_BYTES};
+pub use tinker_pdf_color::icc::DestinationError;
 /// What a soft proof shows its device's paper as, and why profile bytes make
 /// no soft proof: [`SoftProof::new`]'s, the colour crate's own
 /// (`docs/design/icc.md`, "Refused by name").
@@ -947,6 +952,20 @@ pub struct RenderOptions {
     /// ([`RenderWarning::ProofUnavailable`]). `None`, the default, proofs
     /// nothing.
     pub proof_intent: Option<IntentProof>,
+    /// An ICC destination to hand the page back in
+    /// (`docs/design/output-pixel-models.md`, "A destination"), or `None`,
+    /// the default, for sRGB light.
+    ///
+    /// Built once from a profile's bytes ([`IccDestination::new`]) and shared,
+    /// it takes each finished pixel's light — after the page composites and
+    /// is extracted, before transfer functions and premultiplication — to the
+    /// profile's device values through its output direction, alpha kept. It
+    /// decides the layout: `Gray8` for a `GRAY` profile, or `GrayA8` where
+    /// the asked format has alpha; `Rgb8` or `Rgba8` for `RGB `; `CmykA8` for
+    /// `CMYK`; `allow_cmyk` and the blue-first orders do not apply. The
+    /// bitmap says what its components are ([`Bitmap::space`]). A 1-bit
+    /// render screens its grey and does not read it.
+    pub destination: Option<IccDestination>,
     /// Whether edges are anti-aliased. On by default.
     ///
     /// Off, **every pixel of every shape is either wholly covered or not
@@ -1186,6 +1205,7 @@ impl Default for RenderOptions {
             simulate_overprint: false,
             proof: None,
             proof_intent: None,
+            destination: None,
             antialias: true,
             graphics_bits: 8,
             text_bits: 8,
@@ -1354,6 +1374,44 @@ pub struct Bitmap {
     /// `None` when it was not asked, and for every bitmap made any other way
     /// — [`Bitmap::from_png`]'s, and one a caller builds by hand.
     pub stats: Option<Stats>,
+    /// What the colour components are ([`BitmapSpace`]): sRGB light for
+    /// every render without a destination and every bitmap
+    /// [`Bitmap::from_png`] reads, 8.6.4.4's ink for a page asked for in
+    /// `CmykA8` with [`RenderOptions::allow_cmyk`], and a destination's
+    /// device values for a render through one.
+    pub space: BitmapSpace,
+}
+
+/// What a bitmap's colour components are ([`Bitmap::space`];
+/// `docs/design/output-pixel-models.md`, "The layout and the label"): a
+/// layout says how many there are, and nothing about what they mean.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum BitmapSpace {
+    /// sRGB light, or its grey: every render without a destination.
+    Srgb,
+    /// 8.6.4.4's ink: a page asked for in `CmykA8` with `allow_cmyk`.
+    Ink,
+    /// A destination's device values: its data space (`GRAY`, `RGB `,
+    /// `CMYK`) and the profile they are values of.
+    Device {
+        /// The profile's data colour space, as its signature.
+        data_space: [u8; 4],
+        /// The profile's bytes.
+        profile: Arc<[u8]>,
+    },
+}
+
+impl BitmapSpace {
+    /// What a bitmap of `format` a render handed back without a destination
+    /// holds: ink for `CmykA8`, sRGB light for every other format.
+    pub(crate) fn of_format(format: PixelFormat) -> BitmapSpace {
+        if format == PixelFormat::CmykA8 {
+            BitmapSpace::Ink
+        } else {
+            BitmapSpace::Srgb
+        }
+    }
 }
 
 impl Bitmap {
@@ -1530,6 +1588,13 @@ impl Bitmap {
     /// A bitmap of the toolbox's `layout` and `data`, carrying this one's
     /// warnings: the picture is still the render they describe.
     fn with_pixels(&self, layout: tinker_pdf_raster::toolbox::Layout, data: Vec<u8>) -> Bitmap {
+        // The toolbox reads components as light: a layout it keeps keeps
+        // what they mean, and one it converts to is what that layout holds.
+        let space = if layout.format == self.format {
+            self.space.clone()
+        } else {
+            BitmapSpace::of_format(layout.format)
+        };
         Bitmap {
             width: layout.width,
             height: layout.height,
@@ -1539,6 +1604,7 @@ impl Bitmap {
             warnings: self.warnings.clone(),
             premultiplied: layout.premultiplied,
             stats: None,
+            space,
         }
     }
 
@@ -1640,8 +1706,30 @@ impl Bitmap {
     }
 
     /// The PNG file, `copies` bytes of copies of the image held beside it,
-    /// what it held counted into `work` when it is counting.
+    /// what it held counted into `work` when it is counting: a destination's
+    /// grey or RGB device values written as they are with their profile in
+    /// an `iCCP` chunk (ISO/IEC 15948 11.3.3.3), so a reader that manages
+    /// colour reads them as the light they are, and its CMYK device values
+    /// not at all — PNG has no colour type for them, and writing them as
+    /// light would be a conversion through the profile this does not make.
     fn png(&self, work: Option<&stats::Work>, copies: usize) -> Option<Vec<u8>> {
+        match &self.space {
+            BitmapSpace::Device {
+                data_space,
+                profile,
+            } => {
+                if data_space == b"CMYK" {
+                    return None;
+                }
+                let file = self.png_written(work, copies)?;
+                tinker_pdf_filters::png_with_profile(&file, b"ICC profile", profile)
+            }
+            BitmapSpace::Srgb | BitmapSpace::Ink => self.png_written(work, copies),
+        }
+    }
+
+    /// [`Bitmap::png`]'s file of the samples as they stand.
+    fn png_written(&self, work: Option<&stats::Work>, copies: usize) -> Option<Vec<u8>> {
         use tinker_pdf_filters::{png_encode_counted, PngColour, PngSource};
 
         // PNG's alpha is straight, so premultiplied colour is divided back
@@ -1649,7 +1737,7 @@ impl Bitmap {
         // that keeps.
         if self.premultiplied {
             let straight = self.straightened()?;
-            return straight.png(work, copies + straight.data.capacity());
+            return straight.png_written(work, copies + straight.data.capacity());
         }
 
         // The four formats PNG already has a colour type for: no copy, and the
@@ -3305,11 +3393,75 @@ pub(crate) fn simulates_overprint(options: &RenderOptions, proof: Option<&SoftPr
 /// (`tinker_pdf_render::page_format`) — always light under a soft proof,
 /// which hands back what the screen shows.
 pub(crate) fn handed_back(options: &RenderOptions, proof: Option<&SoftProof>) -> PixelFormat {
+    if let Some(destination) = &options.destination {
+        return destination_layout(destination, options.format);
+    }
     if options.allow_cmyk && options.format == PixelFormat::CmykA8 && proof.is_none() {
         PixelFormat::CmykA8
     } else {
         tinker_pdf_render::page_format(options.format)
     }
+}
+
+/// The layout a destination's device values are handed back in: `Gray8`,
+/// `Rgb8` or `CmykA8` by its data space, the first two with alpha where the
+/// `asked` format has it, `CmykA8` always.
+pub(crate) fn destination_layout(destination: &IccDestination, asked: PixelFormat) -> PixelFormat {
+    let alpha = asked.has_alpha();
+    match (destination.channels(), alpha) {
+        (1, false) => PixelFormat::Gray8,
+        (1, true) => PixelFormat::GrayA8,
+        (4, _) => PixelFormat::CmykA8,
+        (_, false) => PixelFormat::Rgb8,
+        (_, true) => PixelFormat::Rgba8,
+    }
+}
+
+/// `canvas`, light in `Rgb8` or `Rgba8`, through `destination` into `layout`
+/// (`docs/design/output-pixel-models.md`, "Applied per pixel"): each pixel's
+/// light to the device's values, a pixel read alone, its alpha kept — 255 in
+/// a `CmykA8` pixel of a canvas without alpha.
+fn through_destination(
+    canvas: &tinker_pdf_raster::canvas::Canvas,
+    destination: &IccDestination,
+    layout: PixelFormat,
+) -> tinker_pdf_raster::canvas::Canvas {
+    let mut out = tinker_pdf_raster::canvas::Canvas::new(
+        canvas.width,
+        canvas.height,
+        layout,
+        tinker_pdf_raster::canvas::Color::TRANSPARENT,
+    )
+    .at_origin(canvas.origin().0, canvas.origin().1);
+    let from = canvas.format.components();
+    let to = layout.components();
+    let alpha_in = canvas.format.has_alpha();
+    let mut memo = tinker_pdf_color::icc::DestinationMemo::default();
+    for row in 0..canvas.height as usize {
+        for col in 0..canvas.width as usize {
+            let at = row * canvas.stride + col * from;
+            let Some(pixel) = canvas.data.get(at..at + from) else {
+                continue;
+            };
+            let alpha = if alpha_in { pixel[3] } else { 255 };
+            let device = destination
+                .destination()
+                .apply_with([pixel[0], pixel[1], pixel[2]], &mut memo);
+            let mut word = [0u8; 5];
+            let channels = device.channels();
+            word[..channels.len()].copy_from_slice(channels);
+            if layout.has_alpha() {
+                word[channels.len()] = alpha;
+            }
+            let target = row * out.stride + col * to;
+            if let (Some(slot), Some(word)) =
+                (out.data.get_mut(target..target + to), word.get(..to))
+            {
+                slot.copy_from_slice(word);
+            }
+        }
+    }
+    out
 }
 
 /// One page.
@@ -4140,8 +4292,18 @@ pub(crate) fn draw_sheet<S: Drawn>(
     // A render handing back its composite's grey (a 1-bit render's,
     // `docs/design/output-pixel-models.md`) extracts the light it composited
     // to `Gray8`, the grey transfer function then applying to it.
+    // A destination is handed its light — `Rgb8`, or `Rgba8` where the
+    // asked format has alpha — and turns it into the device's values in its
+    // own layout (`docs/design/output-pixel-models.md`, "A destination").
+    let destination = options.destination.as_ref().filter(|_| !grey);
     let wanted = if grey {
         PixelFormat::Gray8
+    } else if destination.is_some() {
+        if options.format.has_alpha() {
+            PixelFormat::Rgba8
+        } else {
+            PixelFormat::Rgb8
+        }
     } else {
         handed_back(options, proof)
     };
@@ -4192,35 +4354,87 @@ pub(crate) fn draw_sheet<S: Drawn>(
                 forced.background,
                 wanted,
             ) {
-                Some((layout, data)) => (wanted, layout.stride, data),
+                Some((layout, data)) => match destination {
+                    // The tinted light, through the destination.
+                    Some(destination) => {
+                        let mut light = tinker_pdf_raster::canvas::Canvas::new(
+                            width,
+                            height,
+                            wanted,
+                            tinker_pdf_raster::canvas::Color::TRANSPARENT,
+                        );
+                        light.data = data;
+                        light.stride = layout.stride;
+                        let device = through_destination(
+                            &light,
+                            destination,
+                            destination_layout(destination, options.format),
+                        );
+                        (device.format, device.stride, device.data)
+                    }
+                    None => (wanted, layout.stride, data),
+                },
                 // A region off the page has no pixels to tint.
-                None => (
-                    wanted,
-                    (width as usize).saturating_mul(wanted.components()),
-                    Vec::new(),
-                ),
+                None => {
+                    let format = destination.map_or(wanted, |destination| {
+                        destination_layout(destination, options.format)
+                    });
+                    (
+                        format,
+                        (width as usize).saturating_mul(format.components()),
+                        Vec::new(),
+                    )
+                }
             }
         }
         None => {
-            // Through a soft proof, the device's pixels shown on the display,
-            // each spot of a simulation multiplied in by its colour alone.
-            let canvas = match proof {
-                Some(proof) => canvas.proofed(
+            let layout = destination
+                .map(|destination| (destination, destination_layout(destination, options.format)));
+            let mut canvas = match (proof, layout) {
+                // Through a soft proof onto a destination: the proof device's
+                // pixels taken through the connection space once, onto the
+                // destination's device (`docs/design/icc.md`, "With RC-06's
+                // output pixel models").
+                (Some(proof), Some((destination, layout))) => canvas.proofed_onto(
                     proof.proof(),
-                    &mut tinker_pdf_color::icc::ProofMemo::default(),
+                    destination.destination(),
+                    &mut tinker_pdf_color::icc::DestinationMemo::default(),
                     soft_proof::BOUNDARY_INTENT,
                     &colours,
+                    layout,
+                    options.format.has_alpha(),
                 ),
-                None => canvas,
-            };
-            let mut canvas = if canvas.format == wanted {
-                canvas
-            } else if matches!(canvas.format, PixelFormat::Plates { .. }) {
-                // Overprint simulated: the composite of the plates, each
-                // pixel from its own channels alone (ruling 5).
-                canvas.composite_plates_into(wanted, &colours)
-            } else {
-                canvas.extract(canvas.origin(), width, height, wanted)
+                _ => {
+                    // Through a soft proof, the device's pixels shown on the
+                    // display, each spot of a simulation multiplied in by its
+                    // colour alone.
+                    let canvas = match proof {
+                        Some(proof) => canvas.proofed(
+                            proof.proof(),
+                            &mut tinker_pdf_color::icc::ProofMemo::default(),
+                            soft_proof::BOUNDARY_INTENT,
+                            &colours,
+                        ),
+                        None => canvas,
+                    };
+                    let canvas = if canvas.format == wanted {
+                        canvas
+                    } else if matches!(canvas.format, PixelFormat::Plates { .. }) {
+                        // Overprint simulated: the composite of the plates,
+                        // each pixel from its own channels alone (ruling 5).
+                        canvas.composite_plates_into(wanted, &colours)
+                    } else {
+                        canvas.extract(canvas.origin(), width, height, wanted)
+                    };
+                    // The light through a destination, into its device's
+                    // values.
+                    match layout {
+                        Some((destination, layout)) => {
+                            through_destination(&canvas, destination, layout)
+                        }
+                        None => canvas,
+                    }
+                }
             };
             // 10.5 and 11.7.5.2: the transfer functions of each point's
             // topmost fully opaque object, on the output's own components,
@@ -4233,6 +4447,13 @@ pub(crate) fn draw_sheet<S: Drawn>(
         }
     };
 
+    let space = match destination {
+        Some(destination) => BitmapSpace::Device {
+            data_space: destination.data_space(),
+            profile: destination.shared_profile(),
+        },
+        None => BitmapSpace::of_format(format),
+    };
     let mut pixels = Bitmap {
         width,
         height,
@@ -4242,6 +4463,7 @@ pub(crate) fn draw_sheet<S: Drawn>(
         warnings: Vec::new(),
         premultiplied: false,
         stats: source.work().map(|work| work.stats()),
+        space,
     };
     if options.premultiplied {
         pixels.premultiply();

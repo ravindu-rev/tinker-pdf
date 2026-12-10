@@ -352,6 +352,40 @@ the page's full width down to its last and its window kept, said
 `RegionClamped` where it runs past the page. `Bilevel::to_png` writes
 greyscale of bit depth 1.
 
+**A page handed back through an ICC destination** (`RenderOptions::destination`,
+a `tinker_pdf::IccDestination` built once by `IccDestination::new(profile)`,
+which refuses a profile that makes none with its `DestinationError`; RC-06.5,
+[design/output-pixel-models.md](../design/output-pixel-models.md), "A
+destination") comes back as the device's own values. The destination is
+`tinker_pdf_color::icc::Destination` compiled at relative colorimetric, the
+default intent: sRGB through IEC 61966-2-1's decode, a 256-entry table in
+s15.16, `SRGB_TO_XYZ_D50` in s15.16 and, for a Lab connection space,
+8.6.5.4's sampled cube root, then the profile's transform out of the
+connection space to the device's components rounded to bytes — a soft
+proof's device leg. A profile that makes none is refused by `Profile::parse`,
+is a device link, an abstract or a named-colour profile, has a data space
+other than grey, RGB and CMYK, or has nothing out of the connection space.
+Each finished pixel's light — after the page composites and is extracted,
+before transfer functions and premultiplication — is taken through it alone,
+its alpha kept, through a memo of 4 096 slots keyed by the colour that
+changes no byte. The destination decides the layout: `Gray8` for a `GRAY`
+profile, or `GrayA8` where the asked format has alpha; `Rgb8` or `Rgba8` for
+`RGB `; `CmykA8` for `CMYK`, its alpha 255 where the asked format has none;
+`allow_cmyk` and the blue-first orders do not apply. `Bitmap::space` says
+what the components are: `BitmapSpace::Device` with the data space and the
+profile's bytes, and otherwise `Srgb` for light and `Ink` for 8.6.4.4's ink.
+`to_png` writes a grey or RGB destination's values as they are with the
+profile in an `iCCP` chunk right after IHDR (ISO/IEC 15948 11.3.3.3), and a
+CMYK destination's not at all. Through a soft proof as well, each finished
+pixel's components on the proof device go through the proof's display leg
+into the connection space and on through the destination — the connection
+space once, so the proof is not clipped to sRGB on the way — save where a
+simulation's spot plate carries a tint, whose light, the spots multiplied
+in, goes through the destination. Forced colours' tinted light goes through
+it; a 1-bit render screens its grey and reads none. `Page::render`,
+`Page::render_form`, `Page::render_annotation` and `DisplayList::render` hand
+back alike, and a band and a tile are the page there.
+
 **A page proofed through its own output intent** (`RenderOptions::proof_intent`,
 an `IntentProof` naming the workflow's subtype — `GTS_PDFX`, `GTS_PDFA1`,
 `ISO_PDFE1` or another, or none for every entry — and the display intent)
@@ -2326,8 +2360,9 @@ on counts the render's work, below) and `parallelism` (`Parallelism::Serial`;
 the threads a page walk spends, below) — and returns a `Bitmap`: `width`,
 `height`, `format`, `stride`, `data`, `warnings`, the `Vec<RenderWarning>`
 that carries every named degradation, `premultiplied`, which says whether
-`data` is, and `stats`, what the render counted when it was asked to.
-Rendering never fails; it degrades and reports.
+`data` is, `stats`, what the render counted when it was asked to, and
+`space`, what its components are (`BitmapSpace`: sRGB light, ink, or an ICC
+destination's device values). Rendering never fails; it degrades and reports.
 
 **Counted work.** With `RenderOptions::stats` on, a render counts the steps it
 takes and hands them back as `Bitmap::stats`, an `Option<Stats>` that is
@@ -2923,6 +2958,28 @@ under it, so the copy holds every canvas the walk closes onto.
   `diffused_tiles_are_the_diffused_page` hold every tile, direct and
   replayed, and a region past the page's corner, to the page's bits; both
   builds.
+- ICC destinations: `render_options.rs`'s
+  `a_destination_render_is_the_rgba8_render_converted_in_the_test` holds
+  every pixel of the halftone page handed back through a matrix/TRC RGB, a
+  grey and a lookup-table CMYK destination — asked with alpha and without,
+  and transparent — to its light converted in the test from the profile's
+  equations within the bound each sample's stages give it, its alpha to the
+  light's, its layout and label to the destination's, a display list to the
+  same bytes, its PNG to the samples with the profile beside them or to none
+  for CMYK, and each `DestinationError` to a profile built for it;
+  `render_regions.rs`'s `destination_tiles_are_the_destination_page` holds
+  every tile, direct and replayed, of every fixture and the spot pages,
+  through each destination and through the CMYK proof onto the RGB one, to
+  the page; `soft_proof.rs`'s
+  `a_proof_onto_a_destination_passes_through_the_connection_space_once`
+  holds a wide-gamut proof onto a destination of its own profile to the
+  fills' own values, its green past sRGB's among them; `tinker-pdf-color`'s
+  `srgb_composed_with_the_output_direction_is_one_table` holds a destination
+  to the proof's device leg at every intent, and
+  `a_proof_shown_on_a_destination_passes_through_the_connection_space_once`
+  the composition to a round trip within a level; `tinker-pdf-filters`'
+  `a_profile_is_carried_in_an_iccp_chunk_after_the_header` holds the chunk
+  to 11.3.3.3.
 - Soft proofing: `crates/tinker-pdf/tests/soft_proof.rs`'s
   `a_proofed_page_shows_its_colours_through_the_proof_transform` holds a
   DeviceRGB, a DeviceGray, a DeviceCMYK and an `ICCBased` fill, a

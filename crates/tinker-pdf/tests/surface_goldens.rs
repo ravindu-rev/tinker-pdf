@@ -1240,6 +1240,7 @@ fn a_surface_golden_without_a_reviewer_is_refused() {
         warnings: Vec::new(),
         premultiplied: false,
         stats: None,
+        space: tinker_pdf::BitmapSpace::Srgb,
     };
     let committed = to_ppm(&bitmap, golden, UNREVIEWED_MARK, UNREVIEWED_MARK);
     assert!(read_header(&committed).is_ok(), "a written header reads");

@@ -47,7 +47,11 @@
 //! device leg at every intent and back, connection-space values past either
 //! end handed to its device leg, and every byte value in every channel
 //! handed to its display leg, through a memo and without
-//! (`docs/design/icc.md`, "Soft proofing (RC-05)").
+//! (`docs/design/icc.md`, "Soft proofing (RC-05)"). The bytes are compiled
+//! as an ICC destination at every intent too, sRGB colours taken through it
+//! with and without its memo, and each soft proof's display leg composed
+//! with it through the connection space
+//! (`docs/design/output-pixel-models.md`, "A destination").
 //!
 //! # What this target checks, and what it does not
 //!
@@ -69,15 +73,29 @@
 use libfuzzer_sys::fuzz_target;
 
 use tinker_pdf_color::icc::{
-    Intent, Link, Output, Profile, Proof, ProofDisplay, ProofMemo, Transform, Transforms,
+    Destination, DestinationMemo, Intent, Link, Output, Profile, Proof, ProofDisplay, ProofMemo,
+    Transform, Transforms,
 };
 
 fuzz_target!(|data: &[u8]| {
+    // An ICC destination of the bytes at every intent, where they make one:
+    // a refusal is a typed `DestinationError`, never a panic.
+    let destinations: Vec<Destination> = Intent::ALL
+        .into_iter()
+        .filter_map(|intent| Destination::new(data, intent).ok())
+        .collect();
+    for destination in &destinations {
+        destination_all(destination);
+    }
     // A soft proof of the bytes, where they make one, either way of showing
-    // its paper: a refusal is a typed `ProofError`, never a panic.
+    // its paper: a refusal is a typed `ProofError`, never a panic. Each is
+    // shown on each destination too.
     for display in [ProofDisplay::Relative, ProofDisplay::Paper] {
         if let Ok(proof) = Proof::new(data, display) {
             proof_all(&proof);
+            for destination in &destinations {
+                shown_all(&proof, destination);
+            }
         }
     }
     let Ok(profile) = Profile::parse(data) else {
@@ -168,6 +186,33 @@ fn proof_all(proof: &Proof) {
     for device in [&[][..], &[7][..], &[1, 2, 3, 4, 5, 6][..]] {
         let _ = proof.display(device);
         let _ = proof.display_with(device, &mut memo);
+    }
+}
+
+/// A destination must answer for any sRGB colour, through its memo and
+/// without, the same colour twice.
+fn destination_all(destination: &Destination) {
+    let mut memo = DestinationMemo::default();
+    for byte in 0..=u8::MAX {
+        let rgb = [byte, !byte, byte.wrapping_mul(37)];
+        let _ = destination.apply(rgb);
+        let _ = destination.apply_with(rgb, &mut memo);
+        let _ = destination.apply_with(rgb, &mut memo);
+    }
+}
+
+/// A proof shown on a destination must answer for any device components:
+/// every byte value in every channel, and too few or too many of them.
+fn shown_all(proof: &Proof, destination: &Destination) {
+    let mut memo = DestinationMemo::default();
+    for byte in 0..=u8::MAX {
+        let device = [byte, !byte, byte, !byte];
+        let _ = proof.shown_on(&device, destination);
+        let _ = proof.shown_on_with(&device, destination, &mut memo);
+    }
+    for device in [&[][..], &[7][..], &[1, 2, 3, 4, 5, 6][..]] {
+        let _ = proof.shown_on(device, destination);
+        let _ = proof.shown_on_with(device, destination, &mut memo);
     }
 }
 

@@ -99,7 +99,10 @@ pub use calc::{
 pub use mpe::MAX_MPE_ELEMENTS;
 pub use named::{NamedColour, NamedColours, MAX_NAMED_COLOURS};
 pub use output::{lab_to_xyz, xyz_to_lab, DeviceColour, Link, Output, MAX_DEVICE_CHANNELS};
-pub use proof::{Proof, ProofColour, ProofDisplay, ProofError, ProofMemo};
+pub use proof::{
+    Destination, DestinationError, DestinationMemo, Proof, ProofColour, ProofDisplay, ProofError,
+    ProofMemo,
+};
 pub use spectral::{SpectralRefusal, ViewingConditions, MAX_SPECTRAL_STEPS};
 
 /// A rendering intent: ICC.1's four (6.1), the ones a transform is compiled
@@ -11559,6 +11562,154 @@ profile\tinputs\tpoints\tinterpolation\tnodes\tbytes\tevaluations\tworst\tmean
                     }
                 }
             }
+        }
+
+        /// **sRGB composed with the output direction is one table**
+        /// (RC-06.5): a destination of the matrix/TRC RGB, the grey and the
+        /// LUT CMYK profile, at each intent, takes every sRGB colour of a
+        /// lattice — and every grey — to the device values the profile's
+        /// output direction gives that colour's connection value, as a soft
+        /// proof's device leg does, each its device's count of components;
+        /// its memo changes no byte; and each refusal is reached by a profile
+        /// built for it.
+        #[test]
+        fn srgb_composed_with_the_output_direction_is_one_table() {
+            let (cmyk_bytes, _, _) = cmyk_proof();
+            for bytes in [rgb_proof(), grey_proof(), cmyk_bytes] {
+                let proof = Proof::new(&bytes, ProofDisplay::Relative).expect("a proof");
+                for intent in Intent::ALL {
+                    let destination = Destination::new(&bytes, intent).expect("a destination");
+                    assert_eq!(destination.channels(), proof.channels());
+                    assert_eq!(destination.space(), proof.space());
+                    assert_eq!(destination.intent(), intent);
+                    let mut memo = DestinationMemo::default();
+                    let lattice = (0..=255u8).step_by(17);
+                    let colours = lattice.clone().flat_map(|r| {
+                        let lattice = lattice.clone();
+                        lattice
+                            .clone()
+                            .flat_map(move |g| lattice.clone().map(move |b| [r, g, b]))
+                    });
+                    for rgb in colours.chain((0..=255u8).map(|v| [v; 3])) {
+                        let device = destination.apply(rgb);
+                        assert_eq!(device, proof.device(rgb, intent), "{rgb:?} at {intent:?}");
+                        assert_eq!(destination.apply_with(rgb, &mut memo), device);
+                        assert_eq!(destination.apply_with(rgb, &mut memo), device);
+                    }
+                }
+            }
+            assert_eq!(
+                Destination::new(b"not a profile", Intent::RelativeColorimetric).err(),
+                Some(DestinationError::Profile(IccError::TooShort))
+            );
+            let link = build_as(
+                b"link",
+                b"RGB ",
+                b"CMYK",
+                &[(
+                    *b"A2B0",
+                    graded_mft2(3, 4, |node, channel| (node * 4000 + channel * 900) as u16),
+                )],
+            );
+            assert_eq!(
+                Destination::new(&link, Intent::RelativeColorimetric).err(),
+                Some(DestinationError::Class(*b"link"))
+            );
+            let three_inks = build_as(
+                b"prtr",
+                b"CMY ",
+                b"Lab ",
+                &[
+                    (
+                        *b"A2B0",
+                        graded_mft2(3, 3, |node, channel| {
+                            (0xFF00 - node * 0x1000 + channel * 16) as u16
+                        }),
+                    ),
+                    (
+                        *b"B2A0",
+                        graded_mft2(3, 3, |node, channel| (node * 5000 + channel * 700) as u16),
+                    ),
+                ],
+            );
+            assert_eq!(
+                Destination::new(&three_inks, Intent::RelativeColorimetric).err(),
+                Some(DestinationError::DataSpace(*b"CMY "))
+            );
+            let input_only = build_as(
+                b"scnr",
+                b"RGB ",
+                b"Lab ",
+                &[(
+                    *b"A2B0",
+                    graded_mft2(3, 3, |node, channel| {
+                        (0x4000 + node * 0x1000 + channel * 32) as u16
+                    }),
+                )],
+            );
+            assert_eq!(
+                Destination::new(&input_only, Intent::RelativeColorimetric).err(),
+                Some(DestinationError::NoOutputDirection)
+            );
+        }
+
+        /// **A proof shown on a destination passes through the connection
+        /// space once** (`docs/design/icc.md`, "With RC-06's output pixel
+        /// models"): through a destination of its own profile, a matrix/TRC
+        /// or grey proof's device colour comes back as itself within a level
+        /// — the RGB proof's full green, past sRGB's gamut, among them, which
+        /// the route through the display's sRGB and the destination after it
+        /// clips — and the memo changes no byte.
+        #[test]
+        fn a_proof_shown_on_a_destination_passes_through_the_connection_space_once() {
+            let lattice: Vec<u8> = (0..=255u8).step_by(15).collect();
+            for bytes in [rgb_proof(), grey_proof()] {
+                let proof = Proof::new(&bytes, ProofDisplay::Relative).expect("a proof");
+                let destination =
+                    Destination::new(&bytes, Intent::RelativeColorimetric).expect("a destination");
+                let mut memo = DestinationMemo::default();
+                let mut colours: Vec<Vec<u8>> = Vec::new();
+                if proof.channels() == 1 {
+                    colours.extend(lattice.iter().map(|&grey| vec![grey]));
+                } else {
+                    for &r in &lattice {
+                        for &g in &lattice {
+                            for &b in &lattice {
+                                colours.push(vec![r, g, b]);
+                            }
+                        }
+                    }
+                }
+                for device in colours {
+                    let shown = proof.shown_on(&device, &destination);
+                    assert_eq!(shown.channels().len(), device.len());
+                    for (got, want) in shown.channels().iter().zip(&device) {
+                        assert!(
+                            got.abs_diff(*want) <= 1,
+                            "{device:?} came back as {:?}",
+                            shown.channels()
+                        );
+                    }
+                    assert_eq!(proof.shown_on_with(&device, &destination, &mut memo), shown);
+                    assert_eq!(proof.shown_on_with(&device, &destination, &mut memo), shown);
+                }
+            }
+            let bytes = rgb_proof();
+            let proof = Proof::new(&bytes, ProofDisplay::Relative).expect("a proof");
+            let destination =
+                Destination::new(&bytes, Intent::RelativeColorimetric).expect("a destination");
+            let green = [0u8, 255, 0];
+            let kept = proof.shown_on(&green, &destination);
+            assert!(
+                kept.channels()[0] <= 1 && kept.channels()[2] <= 1,
+                "{kept:?}"
+            );
+            let (r, g, b) = proof.display(&green);
+            let clipped = destination.apply([r, g, b]);
+            assert!(
+                clipped.channels()[0] > 30 || clipped.channels()[2] > 30,
+                "sRGB holds the proof's green, {clipped:?}: the test shows nothing"
+            );
         }
 
         /// **A colour is on the proof device as the design's table says**

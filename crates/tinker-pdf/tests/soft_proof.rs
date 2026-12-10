@@ -18,259 +18,14 @@
 
 mod icc_support;
 
-use icc_support::{
-    cmyk_proof_profile, grid_corner, node16, proof_ink_lab, proof_separate, rgb_profile,
-    PROOF_PAPER,
+use icc_support::reference::{
+    decode, srgb_xyz, times, MatrixProof, Model, TableProof, LEG, SRGB_TO_XYZ,
 };
+use icc_support::{cmyk_proof_profile, gamma_tag, icc_profile, rgb_profile, xyz_tag};
 use tinker_pdf::{
-    Bitmap, Document, IntentProof, Parallelism, ProofDisplay, ProofError, ProofUnavailable,
-    RenderOptions, RenderWarning, SoftProof,
+    Bitmap, Document, IccDestination, IntentProof, Parallelism, PixelFormat, ProofDisplay,
+    ProofError, ProofUnavailable, RenderOptions, RenderWarning, SoftProof,
 };
-
-// ---- IEC 61966-2-1, 8.6.5.4 and ICC.1, in `f64` --------------------------
-
-/// Linear sRGB to D50 XYZ, Bradford-adapted: the engine's matrix.
-const SRGB_TO_XYZ: [[f64; 3]; 3] = [
-    [0.436_035_143, 0.385_067_848, 0.143_066_613],
-    [0.222_481_132, 0.716_877_077, 0.060_610_132],
-    [0.013_926_979, 0.097_091_202, 0.714_099_436],
-];
-
-/// D50 XYZ to linear sRGB, its inverse.
-const XYZ_TO_SRGB: [[f64; 3]; 3] = [
-    [3.134_136, -1.617_036, -0.490_662],
-    [-0.978_755, 1.916_143, 0.033_454],
-    [0.071_95, -0.228_988, 1.405_386],
-];
-
-/// The D50 white 8.6.5.4's relation reads against, `Y` at one.
-const D50: [f64; 3] = [0.964_212, 1.0, 0.825_188];
-
-/// The connection space's white an ICC-absolute conversion scales against
-/// (ICC.1 6.2.3), as a profile stores it.
-const PCS_WHITE: [f64; 3] = [0.9642, 1.0, 0.8249];
-
-/// A level of 255: what a leg's own error is held to — half for its
-/// rounding to a byte, under half more for its tables away from black.
-const LEG: f64 = 1.0;
-
-/// IEC 61966-2-1's decode of an encoded value in `0..=1`.
-fn decode(encoded: f64) -> f64 {
-    if encoded <= 0.040_45 {
-        encoded / 12.92
-    } else {
-        ((encoded + 0.055) / 1.055).powf(2.4)
-    }
-}
-
-/// IEC 61966-2-1's encode of linear light, held to `0..=1`.
-fn encode(linear: f64) -> f64 {
-    let v = linear.clamp(0.0, 1.0);
-    if v <= 0.003_130_8 {
-        12.92 * v
-    } else {
-        1.055 * v.powf(1.0 / 2.4) - 0.055
-    }
-}
-
-/// `matrix` times `v`.
-fn times(matrix: &[[f64; 3]; 3], v: [f64; 3]) -> [f64; 3] {
-    matrix.map(|row| row.iter().zip(v).map(|(m, x)| m * x).sum())
-}
-
-/// The inverse of a 3×3 matrix, by its cofactors.
-fn inverse(m: &[[f64; 3]; 3]) -> [[f64; 3]; 3] {
-    let cofactor = |r: usize, c: usize| {
-        let (r0, r1) = ((r + 1) % 3, (r + 2) % 3);
-        let (c0, c1) = ((c + 1) % 3, (c + 2) % 3);
-        m[r0][c0] * m[r1][c1] - m[r0][c1] * m[r1][c0]
-    };
-    let det: f64 = (0..3).map(|c| m[0][c] * cofactor(0, c)).sum();
-    let mut out = [[0.0; 3]; 3];
-    for (r, row) in out.iter_mut().enumerate() {
-        for (c, slot) in row.iter_mut().enumerate() {
-            *slot = cofactor(c, r) / det;
-        }
-    }
-    out
-}
-
-/// The D50 XYZ of an sRGB colour of bytes `rgb`.
-fn srgb_xyz(rgb: [u8; 3]) -> [f64; 3] {
-    times(&SRGB_TO_XYZ, rgb.map(|v| decode(f64::from(v) / 255.0)))
-}
-
-/// D50 XYZ shown on the display: encoded sRGB in `0..=1`.
-fn shown(xyz: [f64; 3]) -> [f64; 3] {
-    times(&XYZ_TO_SRGB, xyz).map(encode)
-}
-
-/// D50 XYZ as CIE L*a*b* (8.6.5.4).
-fn lab_of(xyz: [f64; 3]) -> [f64; 3] {
-    let delta = 6.0f64 / 29.0;
-    let f = |t: f64| {
-        if t > delta * delta * delta {
-            t.cbrt()
-        } else {
-            t / (3.0 * delta * delta) + 4.0 / 29.0
-        }
-    };
-    let [fx, fy, fz] = [0, 1, 2].map(|i| f(xyz[i] / D50[i]));
-    [116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz)]
-}
-
-/// CIE L*a*b* as D50 XYZ, 8.6.5.4's relation run backwards.
-fn xyz_of(lab: [f64; 3]) -> [f64; 3] {
-    let delta = 6.0f64 / 29.0;
-    let inv = |t: f64| {
-        if t > delta {
-            t * t * t
-        } else {
-            3.0 * delta * delta * (t - 4.0 / 29.0)
-        }
-    };
-    let fy = (lab[0] + 16.0) / 116.0;
-    let f = [fy + lab[1] / 500.0, fy, fy - lab[2] / 200.0];
-    [0, 1, 2].map(|i| inv(f[i]) * D50[i])
-}
-
-/// Lab in `mft2`'s legacy encoding, over `0..=1` of the currency.
-fn legacy(lab: [f64; 3]) -> [f64; 3] {
-    let scale = 65280.0 / 65535.0;
-    [
-        lab[0] / 100.0 * scale,
-        (lab[1] + 128.0) / 255.0 * scale,
-        (lab[2] + 128.0) / 255.0 * scale,
-    ]
-}
-
-/// [`legacy`] run backwards.
-fn unlegacy(p: [f64; 3]) -> [f64; 3] {
-    let scale = 65535.0 / 65280.0;
-    [
-        p[0] * scale * 100.0,
-        p[1] * scale * 255.0 - 128.0,
-        p[2] * scale * 255.0 - 128.0,
-    ]
-}
-
-/// A grid of two points an axis over `inputs` inputs at `x`, each held to
-/// `0..=1`: its corners as `node` gives them, stored at sixteen bits, each
-/// weighted by the product of its fractions — ICC.1's lookup table at two
-/// points an axis, which is every point's multilinear interpolation.
-fn corners(
-    inputs: usize,
-    outputs: usize,
-    node: impl Fn(&[f64]) -> Vec<f64>,
-    x: &[f64],
-) -> Vec<f64> {
-    let mut out = vec![0.0; outputs];
-    for corner in 0..1usize << inputs {
-        let at = grid_corner(corner, inputs);
-        let weight: f64 = at
-            .iter()
-            .zip(x)
-            .map(|(&high, &v)| {
-                let v = v.clamp(0.0, 1.0);
-                if high == 1.0 {
-                    v
-                } else {
-                    1.0 - v
-                }
-            })
-            .product();
-        let values = node(&at);
-        for (slot, value) in out.iter_mut().zip(values) {
-            *slot += weight * f64::from(node16(value)) / 65535.0;
-        }
-    }
-    out
-}
-
-/// A proof's two legs in `f64`, from its profile's equations.
-trait Model {
-    /// The device's components, each `0..=1`, of D50 XYZ `xyz` at relative
-    /// colorimetric.
-    fn device(&self, xyz: [f64; 3]) -> Vec<f64>;
-    /// The display's encoded sRGB, each `0..=1`, of device components each
-    /// `0..=1`.
-    fn display(&self, device: &[f64]) -> [f64; 3];
-}
-
-/// The matrix/TRC RGB proof, `rgb_profile`'s columns and gamma as stored.
-struct MatrixProof {
-    columns: [[f64; 3]; 3],
-    gamma: f64,
-}
-
-impl MatrixProof {
-    fn new() -> MatrixProof {
-        let s15 = |v: f64| (v * 65536.0).round() / 65536.0;
-        let [r, g, b] = [
-            [0.436_065, 0.222_488, 0.013_916],
-            [0.385_147, 0.716_873, 0.097_076],
-            [0.143_066, 0.060_607, 0.714_096],
-        ]
-        .map(|column| column.map(s15));
-        MatrixProof {
-            columns: [[r[0], g[0], b[0]], [r[1], g[1], b[1]], [r[2], g[2], b[2]]],
-            gamma: (1.8f64 * 256.0).round() / 256.0,
-        }
-    }
-
-    /// The connection value of a colour of the profile's own space:
-    /// `components` through its curves and columns.
-    fn connection(&self, components: [f64; 3]) -> [f64; 3] {
-        times(&self.columns, components.map(|v| v.powf(self.gamma)))
-    }
-}
-
-impl Model for MatrixProof {
-    fn device(&self, xyz: [f64; 3]) -> Vec<f64> {
-        times(&inverse(&self.columns), xyz)
-            .iter()
-            .map(|v| v.clamp(0.0, 1.0).powf(1.0 / self.gamma))
-            .collect()
-    }
-
-    fn display(&self, device: &[f64]) -> [f64; 3] {
-        shown(self.connection([device[0], device[1], device[2]]))
-    }
-}
-
-/// The LUT CMYK proof, [`cmyk_proof_profile`]: `B2A1` at relative
-/// colorimetric, the `A2B0` back, the paper shown where `paper`.
-struct TableProof {
-    paper: bool,
-}
-
-impl Model for TableProof {
-    fn device(&self, xyz: [f64; 3]) -> Vec<f64> {
-        let p = legacy(lab_of(xyz));
-        corners(
-            3,
-            4,
-            |at| proof_separate([at[0], at[1], at[2]], 1).to_vec(),
-            &p,
-        )
-    }
-
-    fn display(&self, device: &[f64]) -> [f64; 3] {
-        let p = corners(
-            4,
-            3,
-            |at| proof_ink_lab([at[0], at[1], at[2], at[3]]).to_vec(),
-            device,
-        );
-        let mut xyz = xyz_of(unlegacy([p[0], p[1], p[2]]));
-        if self.paper {
-            for i in 0..3 {
-                xyz[i] *= PROOF_PAPER[i] / PCS_WHITE[i];
-            }
-        }
-        shown(xyz)
-    }
-}
 
 // ---- the expected samples and their bounds -------------------------------
 
@@ -1026,5 +781,113 @@ fn proofed_pages_are_stable_across_targets() {
          determinism bug: find the arithmetic that is not target-stable, do not update the \
          table. If the proof changed on purpose, paste these in:\n\n{}\n",
         wrong.join("\n")
+    );
+}
+
+// ---- onto a destination (RC-06.5) ------------------------------------------
+
+/// A wide-gamut matrix/TRC RGB display profile: Adobe RGB (1998)'s
+/// primaries adapted to D50 and a gamma of 2.2, its green well past sRGB's.
+fn wide_rgb_profile() -> Vec<u8> {
+    icc_profile(
+        b"mntr",
+        b"RGB ",
+        &[
+            (*b"rXYZ", xyz_tag(0.6097, 0.3111, 0.0195)),
+            (*b"gXYZ", xyz_tag(0.2053, 0.6257, 0.0609)),
+            (*b"bXYZ", xyz_tag(0.1492, 0.0632, 0.7446)),
+            (*b"rTRC", gamma_tag(2.2)),
+            (*b"gTRC", gamma_tag(2.2)),
+            (*b"bTRC", gamma_tag(2.2)),
+            (*b"wtpt", xyz_tag(0.9642, 1.0, 0.8249)),
+        ],
+    )
+}
+
+/// The fills of [`fills_page`], each a DeviceRGB colour's bytes over a
+/// 40-point square: the full green, red and blue and a mixed colour.
+const FILLS: [[u8; 3]; 4] = [[0, 255, 0], [255, 0, 0], [0, 0, 255], [128, 64, 191]];
+
+/// A 160 × 40 page of [`FILLS`], each square on whole pixels at 1x.
+fn fills_page() -> Vec<u8> {
+    let mut content = String::new();
+    for (i, fill) in FILLS.iter().enumerate() {
+        content.push_str(&format!(
+            "{} rg {} 0 40 40 re f\n",
+            components(fill),
+            i * 40
+        ));
+    }
+    pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 40] /Contents 4 0 R >>".to_vec(),
+        stream("", content.as_bytes()),
+    ])
+}
+
+/// **A proof onto a destination passes through the connection space once**
+/// (`docs/design/icc.md`, "With RC-06's output pixel models"): a page of
+/// DeviceRGB fills drawn through a wide-gamut RGB proof — each fill the
+/// device's own value as it stands — and handed back through a destination
+/// of the same profile comes back as those values within a level, its full
+/// green among them; the same green proofed onto the display's sRGB and
+/// taken through the destination after it comes back clipped, which is the
+/// route the composition does not take.
+#[test]
+fn a_proof_onto_a_destination_passes_through_the_connection_space_once() {
+    let wide = wide_rgb_profile();
+    let proof = SoftProof::new(&wide, ProofDisplay::Relative).expect("a proof");
+    let destination = IccDestination::new(&wide).expect("a destination");
+    let page = Document::open(fills_page())
+        .expect("it opens")
+        .page(0)
+        .expect("a page");
+    let options = RenderOptions {
+        format: PixelFormat::Rgb8,
+        proof: Some(proof.clone()),
+        destination: Some(destination.clone()),
+        ..RenderOptions::default()
+    };
+    let composed = page.render(&options);
+    assert_eq!(composed.format, PixelFormat::Rgb8);
+    for (i, fill) in FILLS.iter().enumerate() {
+        let got = pixel(&composed, i as u32 * 40 + 20, 20);
+        for c in 0..3 {
+            assert!(
+                got[c].abs_diff(fill[c]) <= 1,
+                "the fill {fill:?} came back as {got:?} through its own profile"
+            );
+        }
+    }
+    // The display's sRGB of the green, taken through the destination alone.
+    let shown = page.render(&RenderOptions {
+        format: PixelFormat::Rgb8,
+        proof: Some(proof),
+        ..RenderOptions::default()
+    });
+    let green = pixel(&shown, 20, 20);
+    let srgb_page = pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 40] /Contents 4 0 R >>".to_vec(),
+        stream(
+            "",
+            format!("{} rg 0 0 40 40 re f\n", components(&green)).as_bytes(),
+        ),
+    ]);
+    let through_srgb = Document::open(srgb_page)
+        .expect("it opens")
+        .page(0)
+        .expect("a page")
+        .render(&RenderOptions {
+            format: PixelFormat::Rgb8,
+            destination: Some(destination),
+            ..RenderOptions::default()
+        });
+    let clipped = pixel(&through_srgb, 20, 20);
+    assert!(
+        clipped[0] > 30 || clipped[2] > 30,
+        "sRGB holds the wide green, {clipped:?}: the test shows nothing"
     );
 }

@@ -13,6 +13,12 @@
 //! colorimetric, so the paper shows as the display's white, or ICC-absolute
 //! colorimetric where the paper is shown ([`ProofDisplay`]).
 //!
+//! Where a render hands its page back through a [`Destination`], `V` stops
+//! at the connection space and the destination's output direction takes it
+//! on to the destination's device ([`Proof::shown_on`]): through the
+//! connection space once, so the proof is not clipped to sRGB on the way
+//! (`docs/design/icc.md`, "With RC-06's output pixel models").
+//!
 //! # Integers per colour
 //!
 //! [`Proof`] is compiled once from profile bytes, and each stage is a table
@@ -365,7 +371,7 @@ impl Proof {
             .as_ref()
             .map_or(0, Model::compiled_bytes)
             .max(profile.tables.grid_bound());
-        let view = size_of::<[[u8; 3]; 256]>()
+        let view = (size_of::<[[u8; 3]; 256]>() + size_of::<[[i64; 3]; 256]>())
             .max(size_of::<[[i64; 256]; 3]>())
             .max(size_of::<[[u32; 256]; 4]>().saturating_add(profile.tables.grid_bound()));
         size_of::<Proof>()
@@ -447,15 +453,71 @@ impl Proof {
     pub fn display(&self, device: &[u8]) -> (u8, u8, u8) {
         let at = |index: usize| device.get(index).copied().unwrap_or(0);
         match &self.view {
-            View::Grey(table) => {
-                let [r, g, b] = table[usize::from(at(0))];
+            View::Grey { shown, .. } => {
+                let [r, g, b] = shown[usize::from(at(0))];
                 (r, g, b)
             }
-            View::Matrix { curves, matrix } => {
+            View::Matrix { curves, matrix, .. } => {
                 matrix_display(curves, matrix, [at(0), at(1), at(2)])
             }
             View::Table(view) => view.display([at(0), at(1), at(2), at(3)]),
         }
+    }
+
+    /// The display leg up to the connection space: the device's components
+    /// `device` as D50 XYZ in s15.16, at the display intent and showing the
+    /// paper as [`Proof::display`] shows it. A component the slice does not
+    /// hold is zero.
+    fn display_connection(&self, device: &[u8]) -> [i64; 3] {
+        let at = |index: usize| device.get(index).copied().unwrap_or(0);
+        match &self.view {
+            View::Grey { xyz, .. } => xyz[usize::from(at(0))],
+            View::Matrix {
+                curves, columns, ..
+            } => {
+                let linear = [0, 1, 2].map(|channel| curves[channel][usize::from(at(channel))]);
+                columns.map(|row| {
+                    let sum: i64 = row
+                        .iter()
+                        .zip(linear)
+                        .map(|(entry, value)| entry * value)
+                        .sum();
+                    round_shift(sum, 16)
+                })
+            }
+            View::Table(view) => view
+                .xyz([at(0), at(1), at(2), at(3)])
+                .map(|component| round_shift(component, FRACTION - 16)),
+        }
+    }
+
+    /// **The proof device's components on a destination's device**
+    /// (`docs/design/icc.md`, "With RC-06's output pixel models"): `device`
+    /// through the display leg into the connection space and on through
+    /// `destination`'s output direction — the composition through the
+    /// connection space once, rather than [`Proof::display`]'s sRGB and the
+    /// destination after it, which would clip the proof to sRGB.
+    #[must_use]
+    pub fn shown_on(&self, device: &[u8], destination: &Destination) -> ProofColour {
+        destination.device_of_xyz(self.display_connection(device))
+    }
+
+    /// [`Proof::shown_on`], what it converted remembered in `memo` by the
+    /// device bytes that asked for it: the same colour, once a colour rather
+    /// than once a pixel.
+    pub fn shown_on_with(
+        &self,
+        device: &[u8],
+        destination: &Destination,
+        memo: &mut DestinationMemo,
+    ) -> ProofColour {
+        let mut key = 0u32;
+        for index in 0..self.channels.min(4) {
+            key = (key << 8) | u32::from(device.get(index).copied().unwrap_or(0));
+        }
+        memo.convert((destination.id, Some(self.id)), key, || {
+            self.shown_on(device, destination)
+        })
     }
 
     /// [`Proof::display`], a lookup-table proof's conversions remembered in
@@ -620,6 +682,221 @@ impl Proof {
             [r, g, b] => (r, g, b),
             ref channels => self.display(channels),
         }
+    }
+}
+
+/// Why profile bytes make no destination ([`Destination::new`];
+/// `docs/design/output-pixel-models.md`, "A destination"): refused when the
+/// destination is built, so a caller hears it once (ruling 2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DestinationError {
+    /// [`Profile::parse`] refuses the bytes, for its reason.
+    Profile(IccError),
+    /// Nothing takes the connection space to the device: no `B2A*` table or
+    /// `B2D*` tag, and no matrix or curve that inverts.
+    NoOutputDirection,
+    /// A data space other than `GRAY`, `RGB ` and `CMYK`, by its signature:
+    /// no layout holds its components.
+    DataSpace([u8; 4]),
+    /// A device link, an abstract or a named-colour profile, by its class,
+    /// which has no device side to render to.
+    Class([u8; 4]),
+}
+
+/// **An ICC destination**: sRGB compiled into a profile's device space —
+/// IEC 61966-2-1's decode a 256-entry table a channel in s15.16,
+/// `SRGB_TO_XYZ_D50` in s15.16, a Lab connection space through 8.6.5.4's
+/// sampled cube root, and RC-20's output direction at one rendering intent,
+/// as a soft proof's device leg takes sRGB light ([`Proof::device`]) — so
+/// one compiled profile turns a render's every pixel into the device's
+/// values (`docs/design/output-pixel-models.md`, "A destination"). Integers
+/// per colour (ruling 4); one colour in, one out (ruling 5).
+#[derive(Clone)]
+pub struct Destination {
+    profile: Profile,
+    /// The bytes the profile was read from, which a bitmap of the device's
+    /// values names and a PNG of them carries.
+    bytes: Arc<[u8]>,
+    /// The device's components: 1, 3 or 4.
+    channels: usize,
+    intent: Intent,
+    output: Arc<Output>,
+    /// Which destination this is, among every one this process has built:
+    /// what a [`DestinationMemo`] knows its colours by.
+    id: u64,
+}
+
+/// The data space and the intent, not the tables.
+impl std::fmt::Debug for Destination {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Destination")
+            .field("space", &String::from_utf8_lossy(&self.profile.space))
+            .field("pcs", &String::from_utf8_lossy(&self.profile.pcs))
+            .field("intent", &self.intent)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Two destinations are one where their profiles' bytes and their intents
+/// are.
+impl PartialEq for Destination {
+    fn eq(&self, other: &Self) -> bool {
+        self.bytes == other.bytes && self.intent == other.intent
+    }
+}
+
+impl Destination {
+    /// The destination the profile `bytes` make at `intent` (relative
+    /// colorimetric unless the caller names another).
+    ///
+    /// # Errors
+    ///
+    /// [`DestinationError`]: in order, the profile's own refusal, its class,
+    /// its data space, and no transform out of the connection space at
+    /// `intent` or, failing that, at relative colorimetric.
+    pub fn new(bytes: &[u8], intent: Intent) -> Result<Destination, DestinationError> {
+        let profile = Profile::parse(bytes).map_err(DestinationError::Profile)?;
+        if matches!(&profile.class, b"link" | b"abst" | b"nmcl") {
+            return Err(DestinationError::Class(profile.class));
+        }
+        let channels = match &profile.space {
+            b"GRAY" => 1,
+            b"RGB " => 3,
+            b"CMYK" => 4,
+            _ => return Err(DestinationError::DataSpace(profile.space)),
+        };
+        let compiled = |intent: Intent| {
+            Output::compile(&profile, intent)
+                .ok()
+                .filter(|output| output.channels() == channels)
+        };
+        let output = compiled(intent)
+            .or_else(|| compiled(Intent::RelativeColorimetric))
+            .map(Arc::new)
+            .ok_or(DestinationError::NoOutputDirection)?;
+        static DESTINATIONS: AtomicU64 = AtomicU64::new(0);
+        Ok(Destination {
+            profile,
+            bytes: Arc::from(bytes),
+            channels,
+            intent,
+            output,
+            id: DESTINATIONS.fetch_add(1, Ordering::Relaxed),
+        })
+    }
+
+    /// How many components the device takes: 1, 3 or 4.
+    #[must_use]
+    pub fn channels(&self) -> usize {
+        self.channels
+    }
+
+    /// The device's data colour space, as its signature: `GRAY`, `RGB ` or
+    /// `CMYK`.
+    #[must_use]
+    pub fn space(&self) -> [u8; 4] {
+        self.profile.space
+    }
+
+    /// The rendering intent the destination converts in.
+    #[must_use]
+    pub fn intent(&self) -> Intent {
+        self.intent
+    }
+
+    /// The profile's bytes.
+    #[must_use]
+    pub fn profile_bytes(&self) -> &Arc<[u8]> {
+        &self.bytes
+    }
+
+    /// **An sRGB colour on the device**: `rgb` decoded to linear light, into
+    /// D50 XYZ, into the profile's connection space and through its output
+    /// direction, each component rounded to a byte.
+    #[must_use]
+    pub fn apply(&self, rgb: [u8; 3]) -> ProofColour {
+        self.device_of_xyz(srgb_to_xyz(rgb))
+    }
+
+    /// [`Destination::apply`], what it converted remembered in `memo` by the
+    /// colour that asked for it: the same colour, once a colour rather than
+    /// once a pixel.
+    pub fn apply_with(&self, rgb: [u8; 3], memo: &mut DestinationMemo) -> ProofColour {
+        let key = (u32::from(rgb[0]) << 16) | (u32::from(rgb[1]) << 8) | u32::from(rgb[2]);
+        memo.convert((self.id, None), key, || self.apply(rgb))
+    }
+
+    /// D50 XYZ in s15.16 into the profile's connection space and through its
+    /// output direction, each component rounded to a byte.
+    fn device_of_xyz(&self, xyz: [i64; 3]) -> ProofColour {
+        let pcs = if self.profile.pcs == *b"Lab " {
+            xyz_to_lab_fixed(xyz)
+        } else {
+            xyz
+        };
+        let value = pcs.map(|component| component as f64 / ONE as f64);
+        ProofColour::of(self.output.apply(value).channels())
+    }
+}
+
+/// What a destination has converted, remembered by the colour that asked
+/// for it — an sRGB colour's three bytes, or a proof device's components
+/// shown on the destination ([`Proof::shown_on_with`]) — in a slot that
+/// colour chooses: 4 096 slots, each the colour beside its device values, so
+/// two colours that share a slot convert again rather than answer for each
+/// other. Every colour is the one the conversion gives; only the work is
+/// shared. Handed to another destination, or another proof, it forgets what
+/// it held first.
+pub struct DestinationMemo {
+    slots: Box<[Option<(u32, ProofColour)>]>,
+    /// The destination the slots hold colours of, by its `id`, and the proof
+    /// they are shown through, where one is.
+    owner: Option<(u64, Option<u64>)>,
+}
+
+impl Default for DestinationMemo {
+    fn default() -> DestinationMemo {
+        DestinationMemo {
+            slots: vec![None; MEMO_SLOTS].into_boxed_slice(),
+            owner: None,
+        }
+    }
+}
+
+impl std::fmt::Debug for DestinationMemo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let held = self.slots.iter().filter(|slot| slot.is_some()).count();
+        f.debug_struct("DestinationMemo")
+            .field("held", &held)
+            .finish_non_exhaustive()
+    }
+}
+
+impl DestinationMemo {
+    /// The device values of the colour `key` under `owner`, converted by
+    /// `convert` unless this memo holds them.
+    fn convert(
+        &mut self,
+        owner: (u64, Option<u64>),
+        key: u32,
+        convert: impl FnOnce() -> ProofColour,
+    ) -> ProofColour {
+        if self.owner != Some(owner) {
+            self.slots.fill(None);
+            self.owner = Some(owner);
+        }
+        let shift = 64 - MEMO_SLOTS.trailing_zeros();
+        let at = (u64::from(key).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> shift) as usize;
+        if let Some(Some((held, colour))) = self.slots.get(at) {
+            if *held == key {
+                return *colour;
+            }
+        }
+        let colour = convert();
+        if let Some(slot) = self.slots.get_mut(at) {
+            *slot = Some((key, colour));
+        }
+        colour
     }
 }
 
@@ -870,8 +1147,12 @@ fn encode32(linear: i64) -> u8 {
 /// What a proof's display leg converts through.
 #[derive(Clone)]
 enum View {
-    /// A grey proof: each of the 256 device bytes' sRGB.
-    Grey(Box<[[u8; 3]; 256]>),
+    /// A grey proof: each of the 256 device bytes' sRGB, and its D50 XYZ in
+    /// s15.16.
+    Grey {
+        shown: Box<[[u8; 3]; 256]>,
+        xyz: Box<[[i64; 3]; 256]>,
+    },
     /// A matrix/TRC proof.
     Matrix {
         /// Each channel's curve at the 256 bytes, linear light in s15.16.
@@ -879,6 +1160,9 @@ enum View {
         /// The profile's columns, scaled by the media white where the paper
         /// is shown, times XYZ-to-sRGB, in s15.16.
         matrix: [[i64; 3]; 3],
+        /// The same columns alone, in s15.16, a row an XYZ component: the
+        /// way into the connection space.
+        columns: [[i64; 3]; 3],
     },
     /// A lookup-table proof of three or four channels.
     Table(Box<TableView>),
@@ -888,7 +1172,7 @@ impl View {
     /// The kind of view, for a proof's `Debug`.
     fn kind(&self) -> &'static str {
         match self {
-            View::Grey(_) => "grey",
+            View::Grey { .. } => "grey",
             View::Matrix { .. } => "matrix",
             View::Table(_) => "table",
         }
@@ -918,7 +1202,13 @@ impl View {
                     // A version 5 profile's `A2B3` is ICC-absolute already.
                     let view = TableView::new(lut, profile.scale_for(intent, tag == 3));
                     return Some(if channels == 1 {
-                        View::Grey(grey_table(|grey| view.display([grey, 0, 0, 0])))
+                        View::Grey {
+                            shown: grey_table(|grey| view.display([grey, 0, 0, 0])),
+                            xyz: grey_connection(|grey| {
+                                view.xyz([grey, 0, 0, 0])
+                                    .map(|component| round_shift(component, FRACTION - 16))
+                            }),
+                        }
                     } else {
                         View::Table(Box::new(view))
                     });
@@ -930,9 +1220,18 @@ impl View {
                             return Some(matrix_view(columns, curves, media))
                         }
                         (Some(Model::Grey { lab, curve }), 1) => {
-                            return Some(View::Grey(grey_table(|grey| {
-                                grey_model(*lab, curve, media, grey)
-                            })))
+                            return Some(View::Grey {
+                                shown: grey_table(|grey| {
+                                    let xyz = grey_model(*lab, curve, media, grey);
+                                    let linear =
+                                        crate::xyz_d50_to_linear_srgb(xyz[0], xyz[1], xyz[2]);
+                                    let [r, g, b] = linear.map(crate::srgb_encode);
+                                    (r, g, b)
+                                }),
+                                xyz: grey_connection(|grey| {
+                                    grey_model(*lab, curve, media, grey).map(quantize)
+                                }),
+                            })
                         }
                         _ => {}
                     }
@@ -953,10 +1252,19 @@ fn grey_table(colour: impl Fn(u8) -> (u8, u8, u8)) -> Box<[[u8; 3]; 256]> {
     table
 }
 
-/// A grey model's colour at the device byte `grey`, exactly: its curve's
-/// value on the PCS white under XYZ, or as `L*` under Lab, scaled by `media`
-/// in XYZ where the paper is shown, as sRGB.
-fn grey_model(lab: bool, curve: &Curve, media: Option<[f64; 3]>, grey: u8) -> (u8, u8, u8) {
+/// A grey proof's 256 connection-space values, each `xyz` of its byte.
+fn grey_connection(xyz: impl Fn(u8) -> [i64; 3]) -> Box<[[i64; 3]; 256]> {
+    let mut table = Box::new([[0i64; 3]; 256]);
+    for (grey, slot) in (0..=u8::MAX).zip(table.iter_mut()) {
+        *slot = xyz(grey);
+    }
+    table
+}
+
+/// A grey model's colour at the device byte `grey`, exactly, as D50 XYZ:
+/// its curve's value on the PCS white under XYZ, or as `L*` under Lab,
+/// scaled by `media` where the paper is shown.
+fn grey_model(lab: bool, curve: &Curve, media: Option<[f64; 3]>, grey: u8) -> [f64; 3] {
     let value = curve.eval(f64::from(grey) / 255.0);
     let xyz = if lab {
         crate::lab_to_xyz(value * 100.0, 0.0, 0.0)
@@ -964,10 +1272,7 @@ fn grey_model(lab: bool, curve: &Curve, media: Option<[f64; 3]>, grey: u8) -> (u
         PCS_WHITE.map(|white| white * value)
     };
     let scale = media.unwrap_or([1.0; 3]);
-    let linear =
-        crate::xyz_d50_to_linear_srgb(xyz[0] * scale[0], xyz[1] * scale[1], xyz[2] * scale[2]);
-    let [r, g, b] = linear.map(crate::srgb_encode);
-    (r, g, b)
+    [xyz[0] * scale[0], xyz[1] * scale[1], xyz[2] * scale[2]]
 }
 
 /// A matrix/TRC model's display leg: each curve sampled at the 256 bytes in
@@ -984,6 +1289,12 @@ fn matrix_view(columns: &[[f64; 3]; 3], curves: &[Curve; 3], media: Option<[f64;
             *slot = (entry * ONE as f64).round() as i64;
         }
     }
+    let mut connection = [[0i64; 3]; 3];
+    for (axis, out) in connection.iter_mut().enumerate() {
+        for (channel, slot) in out.iter_mut().enumerate() {
+            *slot = (scale[axis] * columns[channel][axis] * ONE as f64).round() as i64;
+        }
+    }
     let mut sampled = Box::new([[0i64; 256]; 3]);
     for (curve, table) in curves.iter().zip(sampled.iter_mut()) {
         for (byte, slot) in table.iter_mut().enumerate() {
@@ -994,6 +1305,7 @@ fn matrix_view(columns: &[[f64; 3]; 3], curves: &[Curve; 3], media: Option<[f64;
     View::Matrix {
         curves: sampled,
         matrix,
+        columns: connection,
     }
 }
 
@@ -1055,10 +1367,26 @@ impl TableView {
     }
 
     /// The table's colour at the device bytes `bytes`, its first
-    /// [`Lut::inputs`] read: input curves, grid, M curves and matrix where the
-    /// table carries them, output curves, the connection space to XYZ, the
-    /// media where it is given, and the matrix into sRGB.
+    /// [`Lut::inputs`] read, as sRGB: [`TableView::xyz`], then the matrix
+    /// into sRGB.
     fn display(&self, bytes: [u8; 4]) -> (u8, u8, u8) {
+        let xyz = self.xyz(bytes);
+        let [r, g, b] = xyz_to_srgb_matrix().map(|row| {
+            let sum: i128 = row
+                .iter()
+                .zip(xyz)
+                .map(|(entry, value)| i128::from(*entry) * i128::from(value))
+                .sum();
+            encode32((sum >> FRACTION) as i64)
+        });
+        (r, g, b)
+    }
+
+    /// The table's colour at the device bytes `bytes` as D50 XYZ in
+    /// [`FRACTION`] bits: input curves, grid, M curves and matrix where the
+    /// table carries them, output curves, the connection space to XYZ, and
+    /// the media where it is given.
+    fn xyz(&self, bytes: [u8; 4]) -> [i64; 3] {
         let lut = &self.lut;
         let mut coords = [0u32; 4];
         for (channel, slot) in coords.iter_mut().enumerate().take(lut.inputs.min(4)) {
@@ -1105,15 +1433,7 @@ impl TableView {
                 *component = ((i128::from(*component) * i128::from(*factor)) >> FRACTION) as i64;
             }
         }
-        let [r, g, b] = xyz_to_srgb_matrix().map(|row| {
-            let sum: i128 = row
-                .iter()
-                .zip(xyz)
-                .map(|(entry, value)| i128::from(*entry) * i128::from(value))
-                .sum();
-            encode32((sum >> FRACTION) as i64)
-        });
-        (r, g, b)
+        xyz
     }
 }
 
