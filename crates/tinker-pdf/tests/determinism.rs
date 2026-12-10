@@ -80,12 +80,27 @@ use render_support::{
     intents_page, jpeg_minified_page, jpx_minified_page, pen_page, radial_page, symbol_face,
     symbols_page,
 };
+/// The pages the render group times as well, written byte by byte: the
+/// overprint page is one picture here and one operation there.
+#[allow(dead_code, reason = "the bench reads inputs this file does not")]
+#[path = "../benches/support/plates.rs"]
+mod plates;
+use plates::overprint_page;
 // The predefined CMaps the substituted CJK page reads its collection through
 // are the `cmap-predefined` feature's; a build without them reports and never
 // guesses (FT-01.3), so that fixture, its face and the way it opens are that
 // build's.
 #[cfg(feature = "cmap-predefined")]
 use render_support::{fallback_face, substituted_cjk_page};
+
+/// The options the `overprint` page is hashed with: the defaults, with
+/// overprint simulated (`docs/design/overprint-separations.md`).
+fn simulating_overprint() -> RenderOptions {
+    RenderOptions {
+        simulate_overprint: true,
+        ..RenderOptions::default()
+    }
+}
 
 /// How a fixture's document is opened, and which of its pages is hashed.
 ///
@@ -143,6 +158,11 @@ struct Fixture {
     build: fn() -> Vec<u8>,
     /// How it is opened. See [`Open`].
     open: Open,
+    /// The options its page is rendered with wherever it is hashed: the
+    /// defaults for every page but one whose path needs a switch, such as
+    /// `overprint`, drawn with overprint simulated. A fixture with the
+    /// defaults hashes as it always has.
+    options: fn() -> RenderOptions,
     /// The fewest non-background pixels this page may paint.
     ///
     /// A floor, not a measurement — roughly half of what the page draws
@@ -248,11 +268,13 @@ fn opened(fixture: &Fixture) -> (Document, u32) {
 
 /// The rendered bytes of one page, hashed.
 fn fingerprint(fixture: &Fixture) -> String {
+    fingerprint_with(fixture, &(fixture.options)())
+}
+
+/// The rendered bytes of one page drawn with `options`, hashed.
+fn fingerprint_with(fixture: &Fixture, options: &RenderOptions) -> String {
     let (document, at) = opened(fixture);
-    let bitmap = document
-        .page(at)
-        .expect("a page")
-        .render(&RenderOptions::default());
+    let bitmap = document.page(at).expect("a page").render(options);
     hashed(fixture, &bitmap)
 }
 
@@ -2510,6 +2532,7 @@ const GOLDEN: &[Fixture] = &[
         name: "text",
         build: text_page,
         open: Open::Closed,
+        options: RenderOptions::default,
         least_ink: 700,
     },
     // The `text` page, its font selected by graphics states: the same ink.
@@ -2517,30 +2540,35 @@ const GOLDEN: &[Fixture] = &[
         name: "gs_text",
         build: gs_text_page,
         open: Open::Closed,
+        options: RenderOptions::default,
         least_ink: 700,
     },
     Fixture {
         name: "curves",
         build: curves_page,
         open: Open::Closed,
+        options: RenderOptions::default,
         least_ink: 1100,
     },
     Fixture {
         name: "shading",
         build: shading_page,
         open: Open::Closed,
+        options: RenderOptions::default,
         least_ink: 4500,
     },
     Fixture {
         name: "blend",
         build: blend_page,
         open: Open::Closed,
+        options: RenderOptions::default,
         least_ink: 1700,
     },
     Fixture {
         name: "pattern",
         build: pattern_page,
         open: Open::Closed,
+        options: RenderOptions::default,
         least_ink: 1600,
     },
     // 4922 today, and most of it is inside layers that are *on*, so this
@@ -2552,6 +2580,7 @@ const GOLDEN: &[Fixture] = &[
         name: "optional",
         build: optional_content_page,
         open: Open::Closed,
+        options: RenderOptions::default,
         least_ink: 2400,
     },
     // 5262 today, out of 19 200. The five placements are disjoint, so this
@@ -2562,6 +2591,7 @@ const GOLDEN: &[Fixture] = &[
         name: "image",
         build: image_page,
         open: Open::Closed,
+        options: RenderOptions::default,
         least_ink: 2600,
     },
     // 8066 today, of 9600. The floor guards over-suppression: a soft mask
@@ -2574,6 +2604,7 @@ const GOLDEN: &[Fixture] = &[
         name: "transparency",
         build: transparency_page,
         open: Open::Closed,
+        options: RenderOptions::default,
         least_ink: 4000,
     },
     // 4488 today, of 9600, and most of it is the wedge's lattice. The floor
@@ -2586,6 +2617,7 @@ const GOLDEN: &[Fixture] = &[
         name: "tiling",
         build: tiling_page,
         open: Open::Closed,
+        options: RenderOptions::default,
         least_ink: 2200,
     },
     // The frame is thin, so this page paints little relative to its area and
@@ -2598,6 +2630,7 @@ const GOLDEN: &[Fixture] = &[
         name: "jbig2",
         build: jbig2_page,
         open: Open::Closed,
+        options: RenderOptions::default,
         least_ink: 900,
     },
     // 9 311 today, of 9 600: the three `sh` bands cover the page between them
@@ -2610,6 +2643,7 @@ const GOLDEN: &[Fixture] = &[
         name: "mesh",
         build: mesh_page,
         open: Open::Closed,
+        options: RenderOptions::default,
         least_ink: 4600,
     },
     // 5 180 today, of 9 600: three disjoint 1 728-pixel rectangles, less the
@@ -2631,6 +2665,7 @@ const GOLDEN: &[Fixture] = &[
         name: "jpx",
         build: jpx_page,
         open: Open::Closed,
+        options: RenderOptions::default,
         least_ink: 3600,
     },
     // 1 403 today, of 1 600: the indexed picture covers the whole page and the
@@ -2650,6 +2685,7 @@ const GOLDEN: &[Fixture] = &[
         name: "cbz",
         build: cbz_page,
         open: Open::Closed,
+        options: RenderOptions::default,
         least_ink: 700,
     },
     // 20 333 today, of 484 704: a 612 x 792 page, most of it white.
@@ -2676,6 +2712,7 @@ const GOLDEN: &[Fixture] = &[
         name: "xps",
         build: xps_package,
         open: Open::Closed,
+        options: RenderOptions::default,
         least_ink: 10_000,
     },
     // 44 483 today, of 279 936: page **3** of seven, which is the first page of
@@ -2701,6 +2738,7 @@ const GOLDEN: &[Fixture] = &[
             page: (432.0, 648.0),
             at: 3,
         },
+        options: RenderOptions::default,
         least_ink: 22_000,
     },
     // ---- the analytic pages (milestone 2 of design/render-verification.md) --
@@ -2715,24 +2753,28 @@ const GOLDEN: &[Fixture] = &[
         name: "analytic_axial",
         build: axial_page,
         open: Open::Closed,
+        options: RenderOptions::default,
         least_ink: 128,
     },
     Fixture {
         name: "analytic_radial",
         build: radial_page,
         open: Open::Closed,
+        options: RenderOptions::default,
         least_ink: 100,
     },
     Fixture {
         name: "analytic_blend",
         build: blend_grid_page,
         open: Open::Closed,
+        options: RenderOptions::default,
         least_ink: 800,
     },
     Fixture {
         name: "analytic_image",
         build: analytic_image_page,
         open: Open::Closed,
+        options: RenderOptions::default,
         least_ink: 64,
     },
     // The page paints every one of its 9 600 pixels; the floor is half.
@@ -2740,6 +2782,7 @@ const GOLDEN: &[Fixture] = &[
         name: "default_spaces",
         build: default_spaces_page,
         open: Open::Closed,
+        options: RenderOptions::default,
         least_ink: 4800,
     },
     // The stroker's whole pen: every cap and join, a miter past its limit,
@@ -2749,6 +2792,7 @@ const GOLDEN: &[Fixture] = &[
         name: "strokes",
         build: pen_page,
         open: Open::Closed,
+        options: RenderOptions::default,
         least_ink: 1500,
     },
     // 5 759 today, of 15 345: one raster of one-bit samples five ways, each at
@@ -2761,6 +2805,7 @@ const GOLDEN: &[Fixture] = &[
         name: "bilevel",
         build: bilevel_page,
         open: Open::Closed,
+        options: RenderOptions::default,
         least_ink: 2_800,
     },
     // Every pixel of the 9 600 is a converted sample or the fill, none of
@@ -2772,6 +2817,7 @@ const GOLDEN: &[Fixture] = &[
         name: "icc",
         build: icc_page,
         open: Open::Closed,
+        options: RenderOptions::default,
         least_ink: 5_000,
     },
     // A baseline and a progressive 4:2:0 JPEG, both odd-sized, each drawn at
@@ -2784,6 +2830,7 @@ const GOLDEN: &[Fixture] = &[
         name: "jpeg_minified",
         build: jpeg_minified_page,
         open: Open::Closed,
+        options: RenderOptions::default,
         least_ink: 2_000,
     },
     // Six JPEG 2000 codestreams of both wavelets, two of them odd-sized and
@@ -2798,6 +2845,7 @@ const GOLDEN: &[Fixture] = &[
         name: "jpx_minified",
         build: jpx_minified_page,
         open: Open::Closed,
+        options: RenderOptions::default,
         least_ink: 550,
     },
     // Each rendering intent's transform (8.6.5.8): in each of four columns,
@@ -2812,6 +2860,7 @@ const GOLDEN: &[Fixture] = &[
         name: "intents",
         build: intents_page,
         open: Open::Closed,
+        options: RenderOptions::default,
         least_ink: 4_800,
     },
     // Unembedded Adobe-Japan1 fonts drawn by a substituted face, read by
@@ -2830,6 +2879,7 @@ const GOLDEN: &[Fixture] = &[
         name: "substituted_cjk",
         build: substituted_cjk_page,
         open: Open::Substituted,
+        options: RenderOptions::default,
         least_ink: 1_000,
     },
     // Unembedded Symbol and ZapfDingbats fonts drawn by a substituted face,
@@ -2844,6 +2894,7 @@ const GOLDEN: &[Fixture] = &[
         name: "substituted_symbols",
         build: symbols_page,
         open: Open::Symbolic,
+        options: RenderOptions::default,
         least_ink: 19_000,
     },
     // An `/MMType1` font embedding a two-axis, four-master Type 1 program,
@@ -2857,6 +2908,7 @@ const GOLDEN: &[Fixture] = &[
         name: "multiple_master",
         build: multiple_master_page,
         open: Open::Closed,
+        options: RenderOptions::default,
         least_ink: 300,
     },
     // A page of a generated book set in `hyphens: auto` in British English
@@ -2877,6 +2929,7 @@ const GOLDEN: &[Fixture] = &[
             page: (288.0, 360.0),
             at: 0,
         },
+        options: RenderOptions::default,
         least_ink: 4_000,
     },
     // A colour face's glyphs written as Type 3 procedures (FT-06.16): a
@@ -2892,7 +2945,20 @@ const GOLDEN: &[Fixture] = &[
         name: "colour_glyphs",
         build: colour_support::colour_glyphs_page,
         open: Open::Closed,
+        options: RenderOptions::default,
         least_ink: 1_000,
+    },
+    // A fill, a glyph, an image, a shading and a group overprinting process
+    // and spot inks (RC-03), rendered with overprint simulated: the one page
+    // hashed with options of its own.
+    Fixture {
+        name: "overprint",
+        build: overprint_page,
+        open: Open::Closed,
+        options: simulating_overprint,
+        // All 2 400 of its pixels are inked today: the process backdrop
+        // covers the page.
+        least_ink: 1_200,
     },
 ];
 
@@ -3190,6 +3256,14 @@ const FINGERPRINTS: &[(&str, &str)] = &[
         "colour_glyphs",
         "749e7432242e35a68fac2b920d6db2b0e30e7665b026796db543b7a2ad90dbee",
     ),
+    // A fill, a glyph, an image, a shading and a group overprinting process
+    // and spot inks, rendered with overprint simulated (RC-03), on every
+    // target: the composite of each paint by the overprint model and its
+    // conversion to the output space.
+    (
+        "overprint",
+        "2cc96f4128a50ffb7bf943495e6e065e7a43786ff2bf41238bbad881bcb62851",
+    ),
 ];
 
 #[test]
@@ -3204,6 +3278,8 @@ fn rendering_is_stable_across_targets() {
     );
 
     let mut wrong = Vec::new();
+    let mut inert = Vec::new();
+    let defaults = RenderOptions::default();
     for fixture in GOLDEN {
         let actual = fingerprint(fixture);
         let want = FINGERPRINTS
@@ -3215,6 +3291,15 @@ fn rendering_is_stable_across_targets() {
             let name = fixture.name;
             wrong.push(format!("        (\"{name}\", \"{actual}\"),"));
         }
+        // A page hashed with options of its own pins the path they switch
+        // on only if they change its pixels; drawn with the defaults, it
+        // must hash otherwise.
+        let options = (fixture.options)();
+        if format!("{options:?}") != format!("{defaults:?}")
+            && fingerprint_with(fixture, &defaults) == actual
+        {
+            inert.push(fixture.name);
+        }
     }
 
     assert!(
@@ -3225,6 +3310,12 @@ fn rendering_is_stable_across_targets() {
          If this is a deliberate rendering change, render the page and \
          compare it with `pdfcmp` first, then paste these in:\n\n{}\n",
         wrong.join("\n")
+    );
+    assert!(
+        inert.is_empty(),
+        "these pages render the same with their own options as with the \
+         defaults, so their fingerprints pin nothing the options switch on: \
+         {inert:?}"
     );
 }
 
@@ -3243,7 +3334,7 @@ fn bands(height: u32) -> [(u32, u32); 4] {
 fn banded_fingerprint(fixture: &Fixture) -> String {
     let (document, at) = opened(fixture);
     let page = document.page(at).expect("a page");
-    let options = RenderOptions::default();
+    let options = (fixture.options)();
     let (width, height) = page.pixel_size(&options);
 
     let mut data = Vec::new();
@@ -3364,7 +3455,7 @@ fn parallel_and_banded_renders_are_the_fingerprints() {
         for threads in [2usize, 3, 4, 7] {
             let options = RenderOptions {
                 parallelism: Parallelism::Threads(threads),
-                ..RenderOptions::default()
+                ..(fixture.options)()
             };
             let mut walked = Vec::new();
             document.render_pages(vec![at; threads], &options, |index, bitmap| {
@@ -3609,6 +3700,10 @@ fn svg_output_is_stable_across_targets() {
         (
             "colour_glyphs",
             "bba20320a6bef2b760022e8cf103cac1f6ca8f193f159b89a079a86b28d4c4fa",
+        ),
+        (
+            "overprint",
+            "4496820aee3e30e0f51ccc6da6dc8b44a38784662209e74dfb4e23d6aec3ef50",
         ),
     ];
     assert_eq!(
@@ -4246,6 +4341,7 @@ fn a_v5_profiled_page_renders_the_same_on_every_target() {
         name: "v5",
         build: v5_page,
         open: Open::Closed,
+        options: RenderOptions::default,
         // Every one of the page's 4 800 pixels is painted, none white.
         least_ink: 2_400,
     };
@@ -4962,6 +5058,7 @@ const MARK_BOXES: &[(&str, &str)] = &[
         "colour_glyphs",
         "(24.0, 22.0, 136.0, 56.0) (24, 24, 112, 34)",
     ),
+    ("overprint", "(0.0, 0.0, 60.0, 40.0) (0, 0, 60, 40)"),
 ];
 
 /// **The page analysis's box is the same number on every target.** The box is
@@ -4984,7 +5081,7 @@ fn the_mark_boxes_are_the_same_on_every_target() {
     for fixture in GOLDEN {
         let (document, at) = opened(fixture);
         let page = document.page(at).expect("a page");
-        let actual = match page.analysis(&RenderOptions::default()).marks {
+        let actual = match page.analysis(&(fixture.options)()).marks {
             Some(marks) => format!(
                 "{:?} {:?}",
                 marks.points,
@@ -5062,7 +5159,7 @@ fn a_display_list_replays_every_fingerprinted_page_byte_for_byte() {
                 let options = RenderOptions {
                     scale,
                     annotations,
-                    ..RenderOptions::default()
+                    ..(fixture.options)()
                 };
                 let direct = page.render(&options);
                 let replayed = list.render(&options);
@@ -5128,6 +5225,9 @@ fn a_command_stream_replays_every_fingerprinted_page_byte_for_byte() {
         // 1.0 is the scale every fingerprint above is taken at.
         for scale in [1.0, 0.5, 1.5, 2.25] {
             for annotations in [true, false] {
+                // The defaults whatever the fixture's options: a stream draws
+                // as a render with overprint simulation off, which is what
+                // it is held to here (`CommandStream::render`).
                 let options = RenderOptions {
                     scale,
                     annotations,
@@ -5306,6 +5406,10 @@ const COMMAND_STREAMS: &[(&str, &str)] = &[
         "colour_glyphs",
         "1c6da533672b04f84e7472ffc0844e34e3f6dd54ba841114f8d6848cff637ecd",
     ),
+    (
+        "overprint",
+        "17b4443ebee9cbd457fdb0ef37e740f856e50e249037b222c0d11cf729949c8a",
+    ),
 ];
 
 /// **The command stream is the same bytes on every target** (RC-18.4): every
@@ -5367,13 +5471,13 @@ fn warm_and_starved_caches_render_the_fingerprints() {
         ("warm", CacheLimits::new(256 << 20)),
         ("starved", CacheLimits::new(0)),
     ];
-    let counting = RenderOptions {
-        stats: true,
-        ..RenderOptions::default()
-    };
     let mut wrong = Vec::new();
     let mut hits = [0u64; 2];
     for fixture in GOLDEN {
+        let counting = RenderOptions {
+            stats: true,
+            ..(fixture.options)()
+        };
         let want = FINGERPRINTS
             .iter()
             .find(|(n, _)| *n == fixture.name)
@@ -5383,7 +5487,7 @@ fn warm_and_starved_caches_render_the_fingerprints() {
         let plain = document
             .page(at)
             .expect("a page")
-            .render(&RenderOptions::default());
+            .render(&(fixture.options)());
         for (which, (label, limits)) in budgets.iter().enumerate() {
             let budgeted = document.clone().with_cache_limits(*limits);
             let page = budgeted.page(at).expect("a page");
@@ -5633,7 +5737,7 @@ fn budgets_stated_at_open_render_the_fingerprints() {
         let plain = document
             .page(at)
             .expect("a page")
-            .render(&RenderOptions::default());
+            .render(&(fixture.options)());
         for (label, limits) in &budgets {
             let (budgeted, page_at) = opened_under(fixture, *limits);
             assert_eq!(page_at, at);
@@ -5646,7 +5750,7 @@ fn budgets_stated_at_open_render_the_fingerprints() {
                 let bitmap = budgeted
                     .page(at)
                     .expect("a page")
-                    .render(&RenderOptions::default());
+                    .render(&(fixture.options)());
                 let actual = hashed(fixture, &bitmap);
                 if actual != want {
                     wrong.push(format!(
@@ -5977,6 +6081,7 @@ fn a_book_is_stable_at_each_page_box_and_the_two_boxes_differ() {
             name: "epub",
             build: epub_book,
             open: Open::Book { page, at: 3 },
+            options: RenderOptions::default,
             least_ink: 22_000,
         };
         fingerprint(&fixture)
@@ -6179,6 +6284,7 @@ fn a_patched_render_reproduces_the_edited_pages_fingerprint() {
         name: "patched",
         build: annotated_page,
         open: Open::Closed,
+        options: RenderOptions::default,
         least_ink: 9_000,
     };
     let (patched, full) = (hashed(&fixture, &previous), hashed(&fixture, &whole));

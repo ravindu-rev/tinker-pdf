@@ -85,7 +85,7 @@ pub use samples::{
 mod plates;
 
 #[allow(unused_imports, reason = "the render group reads them and no other")]
-pub use plates::{separations_page, spots_page};
+pub use plates::{overprint_page, separations_page, spots_page};
 
 /// The tests' EPUB support, for its OCF writer: the generated books go
 /// through the same writer as the tests' own.

@@ -389,6 +389,85 @@ pub fn separations_page() -> Vec<u8> {
     pdf(&objects)
 }
 
+/// [`overprint_page`]'s size in points: a pixel a point at the default
+/// scale, so its fingerprint is a small page's.
+pub const OVERPRINT_PAGE: (u32, u32) = (60, 40);
+
+/// The overprint page (RC-03): `determinism.rs` fingerprints it and the
+/// render group times it, each with overprint simulated
+/// (`docs/design/overprint-separations.md`).
+///
+/// Over a backdrop of process ink, two `/Separation` spots, Gold and Plum,
+/// fill a square each, and two lines of text in Liberation Sans, embedded
+/// whole, draw in process ink and in Gold. Then, under one graphics state
+/// that sets `/OP`, `/op` and `/OPM 1` (8.6.7, 11.7.4), every path that
+/// composites by the overprint model draws on them: a process fill whose zero
+/// components leave the plates beneath it, a Plum fill that leaves the process
+/// plates, a glyph in process ink, a two-by-two DeviceCMYK image whose samples
+/// hold one ink each and one none, an axial shading of magenta under a clip,
+/// and a transparency group of two process fills under the same state.
+pub fn overprint_page() -> Vec<u8> {
+    let (width, height) = OVERPRINT_PAGE;
+    let overprinting = "<< /Type /ExtGState /OP true /op true /OPM 1 >>";
+    let content = "0.1 0.2 0 0 k 0 0 60 40 re f\n\
+                   0 0 0.3 0.1 k 0 0 30 20 re f\n\
+                   /G cs 0.2 scn 2 4 6 6 re f\n\
+                   /P cs 0.4 scn 9 4 6 6 re f\n\
+                   BT /F0 10 Tf 0 0.6 0.4 0 k 2 26 Td (AB) Tj ET\n\
+                   BT /F0 10 Tf /G cs 0.8 scn 30 26 Td (CD) Tj ET\n\
+                   q /OP0 gs\n\
+                   0 0.7 0 0 k 8 10 18 8 re f\n\
+                   /P cs 0.7 scn 26 10 10 8 re f\n\
+                   BT /F0 12 Tf 0 0 0.8 0 k 36 28 Td (E) Tj ET\n\
+                   q 8 0 0 8 46 30 cm /Im0 Do Q\n\
+                   q 2 30 16 8 re W n /Sh0 sh Q\n\
+                   /Fm0 Do\n\
+                   Q\n";
+    let page = format!(
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} {height}] \
+         /Resources << /ColorSpace << /G {GOLD} /P {PLUM} >> /Font << /F0 5 0 R >> \
+         /ExtGState << /OP0 {overprinting} >> \
+         /Shading << /Sh0 << /ShadingType 2 /ColorSpace /DeviceCMYK /Coords [2 0 18 0] \
+         /Function << /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 0.9 0 0] /N 1 >> >> >> \
+         /XObject << /Im0 8 0 R /Fm0 9 0 R >> >> \
+         /Contents 4 0 R >>"
+    );
+    let widths = vec!["556"; 95].join(" ");
+    let font = format!(
+        "<< /Type /Font /Subtype /TrueType /BaseFont /LiberationSans \
+         /Encoding /WinAnsiEncoding /FirstChar 32 /LastChar 126 /Widths [{widths}] \
+         /FontDescriptor 6 0 R >>"
+    );
+    let descriptor = "<< /Type /FontDescriptor /FontName /LiberationSans /Flags 32 \
+                      /FontBBox [-1000 -300 2000 1000] /ItalicAngle 0 /Ascent 905 \
+                      /Descent -212 /CapHeight 716 /StemV 80 /FontFile2 7 0 R >>";
+    // Yellow, black and cyan at their own depths, and one sample of no ink.
+    let samples: [u8; 16] = [0, 0, 200, 0, 0, 0, 0, 180, 160, 0, 0, 0, 0, 0, 0, 0];
+    let group = format!(
+        "/Type /XObject /Subtype /Form /BBox [0 0 {width} {height}] \
+         /Group << /S /Transparency /CS /DeviceCMYK >> \
+         /Resources << /ExtGState << /OP0 {overprinting} >> >>"
+    );
+    pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+        page.into_bytes(),
+        stream("", content.as_bytes()),
+        font.into_bytes(),
+        descriptor.as_bytes().to_vec(),
+        stream(&format!("/Length1 {}", FACE.len()), FACE),
+        stream(
+            "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceCMYK \
+             /BitsPerComponent 8",
+            &samples,
+        ),
+        stream(
+            &group,
+            b"/OP0 gs 0.6 0 0 0 k 44 4 12 12 re f 0 0 0 0.5 k 48 8 6 6 re f",
+        ),
+    ])
+}
+
 /// `level` 255ths as a content stream writes a tint: six decimals, which
 /// `round(255 × t)` takes back to the level.
 fn fraction(level: u8) -> String {

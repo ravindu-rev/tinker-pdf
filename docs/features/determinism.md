@@ -57,8 +57,8 @@ each page of its table — `text`, `curves`, `shading`, `pattern`, `optional`,
 `xps`, `epub`, `analytic_axial`, `analytic_radial`, `analytic_blend`,
 `analytic_image`, `default_spaces`, `gs_text`, `strokes`, `bilevel`, `icc`,
 `jpeg_minified`, `jpx_minified`, `intents`, `substituted_cjk`,
-`substituted_symbols`, `multiple_master`, `colour_glyphs`, and in a build
-with the `hyphenation` feature `hyphenation` — each a hash of
+`substituted_symbols`, `multiple_master`, `colour_glyphs`, `overprint`, and
+in a build with the `hyphenation` feature `hyphenation` — each a hash of
 rendered pixels
 plus the page dimensions and
 ink counts it is computed from. `strokes` is the stroker's whole pen: the
@@ -132,6 +132,21 @@ element of a path, a gradient and a `<use>` through the book's scene writer,
 so the shadings' programs, the transparency they need and the scene's
 operators are one picture on every target; `colour_fonts.rs` holds each kind
 to its formulas.
+`overprint` is a page of two `/Separation` spots, built in
+`benches/support/plates.rs` so the render bench draws the same bytes, over
+whose process and spot inks a fill, a spot fill, a glyph, an image, a shading
+and a transparency group are drawn under one graphics state setting `/OP`,
+`/op` and `/OPM 1`, and it is the one page of the table rendered with options
+of its own: each fixture names the `RenderOptions` it is hashed with, the
+defaults for every other, and this one
+simulates overprint ([design/overprint-separations.md](../design/overprint-separations.md)),
+so each paint's composite by the overprint model and the composite's
+conversion to the output space are one picture on every target, through the
+bands, the threads, the caches and a display list's replay alike;
+`overprint.rs` holds the model to its closed form. A page with options of its
+own must hash otherwise when drawn with the defaults, or its fingerprint would
+pin nothing the options switch on. A command stream draws as a render with the
+switch off, so its replay of the page is held to that render.
 `hyphenation` is the first page of a book generated in the test, one
 chapter in British English whose paragraph of long words is set in
 `hyphens: auto`, opened at 288 × 360 points: its lines break at the vendored

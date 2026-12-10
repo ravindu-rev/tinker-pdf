@@ -358,11 +358,13 @@ the keys, and on RC-04, whose canvas and colorants it draws on.
    and an overprinting `Darken` fill against the same fill under `Normal`
    where every channel it leaves is opaque.
 7. **RC-03.8 — fingerprints.** `determinism.rs`'s fixture table gains a
-   render-options field, and pages overprinting a fill, a glyph, an image, a
-   shading and a group over process and spot channels join
-   `rendering_is_stable_across_targets` with the switch on, and
+   render-options field, and `overprint`, a page overprinting a fill, a
+   glyph, an image, a shading and a group over process and spot channels
+   (`benches/support/plates.rs`, shared with the speed row), joins
+   `rendering_is_stable_across_targets` with the switch on, which also holds
+   it to hash otherwise with the switch off, and
    `a_display_list_replays_every_fingerprinted_page_byte_for_byte` replays
-   them; a fixture with default options hashes as before.
+   it; a fixture with default options hashes as before.
 8. **RC-03.9a and RC-03.9b — the speed row.** `render an overprinted
    CMYK-plus-spot page at 150 dpi`, one of RC-03.8's pages, in MS-04's render
    group, landed unmeasured and timed in the end phase.

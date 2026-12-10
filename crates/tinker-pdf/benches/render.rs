@@ -599,6 +599,23 @@ fn in_bands(page: &Page, dpi: f64, width: u32, height: u32) -> Vec<u8> {
     bands.into_iter().flat_map(|band| band.data).collect()
 }
 
+/// The options RC-03's overprint page is timed with: `dpi`, overprint
+/// simulated (`docs/design/overprint-separations.md`).
+#[cfg(not(tinker_planning_baseline))]
+fn overprinting(dpi: f64) -> RenderOptions {
+    RenderOptions {
+        simulate_overprint: true,
+        ..RenderOptions::at_dpi(dpi)
+    }
+}
+
+/// The planning baseline simulates no overprint: its arm draws the page
+/// plain.
+#[cfg(tinker_planning_baseline)]
+fn overprinting(dpi: f64) -> RenderOptions {
+    RenderOptions::at_dpi(dpi)
+}
+
 /// The size `bytes`' first page renders to at `dpi`, which `tpdf render`
 /// writes its PNG at.
 fn rendered_size(bytes: &[u8], dpi: f64) -> (u32, u32) {
@@ -1220,6 +1237,28 @@ fn render(c: &mut Criterion) {
         op.per(renders(&spots, 72.0, 1));
         op.iter(move || black_box(plates_at(&spots, 72.0)));
     });
+    // RC-03's overprint page (`inputs::overprint_page`), the page
+    // `determinism.rs` fingerprints: a fill, a glyph, an image, a shading and
+    // a group overprinting process and spot inks, drawn with overprint
+    // simulated. The planning baseline simulates none, so its arm draws the
+    // page plain.
+    group.operation(
+        "render an overprinted CMYK-plus-spot page at 150 dpi",
+        |op| {
+            let page = Document::open(stored("overprint.pdf", inputs::overprint_page))
+                .expect("the overprint page opens")
+                .page(0)
+                .expect("a page");
+            let options = overprinting(150.0);
+            #[cfg(not(tinker_planning_baseline))]
+            assert!(
+                page.render(&options).data != page.render(&RenderOptions::at_dpi(150.0)).data,
+                "simulating overprint changes the overprint page"
+            );
+            op.per(renders(&page, 150.0, 1));
+            op.iter(move || black_box(page.render(&options)));
+        },
+    );
     group.operation("the half-size JPEG page at 72 dpi", |op| {
         let jpeg_half = image_page(
             stored("jpeg-half.pdf", || inputs::jpeg_page_part(2)),
