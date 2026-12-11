@@ -2711,25 +2711,43 @@ type 5's `/Gray` entry or else its `/Default` (10.6.5.6). A type 6 is its
 then `/Ysquare²`, the second under the first; a type 16 its rectangle of
 sixteen-bit thresholds, high byte first, or its two, the second under the
 first — each array its stream's first bytes, decoded once a render, an 8-bit
-threshold widened by 257, two rectangles laid as the rasterizer lays them. Its
+threshold widened by 257, two rectangles laid as the rasterizer lays them. A
+type 1 is the cell of its frequency, angle and spot function
+(`tinker_pdf_raster::halftone::Cell::spot`, 10.6.5.2): its side
+`72 × scale / frequency` device pixels, turned `/Angle` degrees
+counterclockwise in device space and quantised to the step
+`(round(s cos θ), round(s sin θ))`, the sine and cosine `tinker-pdf-math`'s,
+its lattice that step and its quarter turn held as two squares; each pixel's
+place in the cell, `(2u − 1, 2v − 1)` of its centre's projections worked out
+in integers, ranked by the spot function there, ties in the squares' order,
+rank `r` of `n` at the threshold `ceil((r + 1) × 65 535 / n)`. The spot function is a
+function as read, or the first of its names Table 126 predefines, evaluated
+as the type 4 program the table writes for it, so all twenty-one are one
+calculator's; `/AccurateScreens` asks nothing more of ordinary screening. Its
 first threshold stands at `/HTO`'s point — kept in default user space through
 the CTM in force at its `gs`, so a later `cm` does not move it, and taken
 through the page's transform to the nearest pixel corner — or at the page
 frame's origin; an `/HTO` with no halftone set places nothing, the default
 screen standing at the page frame. A halftone's `/TransferFunction` takes the
 grey function's place where it screens (10.5), `/Identity` passing the grey
-through. A threshold array that cannot screen — a dimension below 1, two
-squares of no pixels, a stream short of the cell's thresholds — screens as the
-default and is named, `RenderWarning::UnsupportedHalftone` with its type and
-reason, and so does a type 1 (`SpotFunctionScreen`); a halftone dictionary
-missing a key the reader requires is no halftone. A threshold is its device
-pixel's and an entry the page frame's plane there, so a tile is the page's
-bits (`device_state.rs`'s `a_threshold_array_s_dot_pattern_is_the_test_s`,
+through. A halftone that cannot screen — a threshold array with a dimension
+below 1, two squares of no pixels or a stream short of the cell's thresholds;
+a type 1 of a frequency that is not positive, of a cell holding no pixel or
+more than 2²⁰ at the render's resolution, or naming no predefined spot
+function — screens as the default and is named,
+`RenderWarning::UnsupportedHalftone` with its type and reason; a halftone
+dictionary missing a key the reader requires is no halftone. A threshold is
+its device pixel's and an entry the page frame's plane there, so a tile is
+the page's bits (`device_state.rs`'s
+`a_threshold_array_s_dot_pattern_is_the_test_s`,
 `a_point_is_screened_by_its_topmost_fully_opaque_object_s_halftone`,
-`a_halftone_s_transfer_function_takes_the_grey_one_s_place_where_it_screens`
-and `a_halftone_that_cannot_screen_screens_as_the_default_and_is_named`;
+`a_halftone_s_transfer_function_takes_the_grey_one_s_place_where_it_screens`,
+`a_halftone_that_cannot_screen_screens_as_the_default_and_is_named`,
+`a_spot_function_screen_is_the_cell_the_test_builds` and
+`a_type_1_halftone_no_cell_is_built_for_screens_as_the_default`;
 `render_regions.rs`'s `screened_tiles_are_the_screened_page`; `ext_gstate.rs`'s
-`a_threshold_halftone_screens_the_one_bit_page`).
+`a_threshold_halftone_screens_the_one_bit_page`; and `resources.rs`'s
+`each_predefined_spot_function_is_its_table_126_definition`).
 
 **Black generation and undercolour removal** (`/BG2` over `/BG`, `/UCR2` over
 `/UCR`) apply only where DeviceRGB becomes DeviceCMYK (11.7.5.3): a colour of
@@ -2974,7 +2992,7 @@ under it, so the copy holds every canvas the walk closes onto.
 | A form, a soft mask's group or a Type 3 glyph procedure asked for by content already sixteen streams below the page (`MAX_FORM_DEPTH`), not drawn | `RenderWarning::NestedTooDeep`, once a render, and `SvgWarning::Render` of it from `to_svg` | The depth cap keeps nesting off the stack; what a stream past it would have drawn is missing from the page, and named, so the page is not taken for the one its writer drew | [content and text](content-and-text.md) |
 | More than 2 000 transparency-group buffers on one page, or more than 2 000 groups and soft masks' groups run in one stream, past which the interpreter runs no more of either | `RenderWarning::GroupBudgetSpent`, and `SvgWarning::Render` of it from `to_svg` | A budget, not a depth: branching group and soft-mask recursion stays inside any depth cap, and every reading of the page — text, images, SVG — is bounded by the same walk | [rulings](../rulings.md) |
 | A render on plates whose plates would pass a cap: a page naming more spots than `MAX_SPOT_PLATES` (64), or more than its plates keep inside `MAX_PLATE_BYTES` (1 GiB) at its size; a group or a coloured tiling cell whose plates buffer would take the plates live at once past `MAX_PLATE_BYTES` | `RenderWarning::PlatesCapped { named, kept }`, once a render: for the page, `named` spots asked for a plate and the first `kept` in inventory order kept one; for a group or a cell, `kept` 0 of the `named` spot plates the page carries | The spots past the cap are drawn as composites, through their alternates on the process plates, rather than refused (ruling 2), and named, since a spot drawn on the process plates looks like process ink (ruling 10) | [design/overprint-separations.md](../design/overprint-separations.md) |
-| A document halftone a 1-bit render cannot screen with: a threshold array with a dimension below 1, two squares of no pixels, or a stream that decodes short of its cell's thresholds; and a type 1 | `RenderWarning::UnsupportedHalftone { kind, reason }`, `reason` `NoCell`, `ThresholdsShort`, `CellTooLarge` or `SpotFunctionScreen`, once a render for each halftone and reason | The points it would screen take the default screen rather than none (ruling 2), and the halftone is named by its type (ruling 10) | [design/device-dependent-state.md](../design/device-dependent-state.md) |
+| A document halftone a 1-bit render cannot screen with: a threshold array with a dimension below 1, two squares of no pixels, or a stream that decodes short of its cell's thresholds; a type 1 whose frequency is not positive, whose cell holds no pixel or more than 2²⁰ at the render's resolution, or that names no spot function Table 126 predefines | `RenderWarning::UnsupportedHalftone { kind, reason }`, `reason` `NoCell`, `ThresholdsShort`, `CellTooLarge` or `UnknownSpotFunction`, once a render for each halftone and reason | The points it would screen take the default screen rather than none (ruling 2), and the halftone is named by its type (ruling 10) | [design/device-dependent-state.md](../design/device-dependent-state.md) |
 | A text object that clips and shows no glyphs | `RenderWarning::EmptyTextClip` | Spec-correct and almost never intended | [content and text](content-and-text.md) |
 | A render stopped by its `CancelToken` | `RenderWarning::Cancelled` | Reported only when work was actually skipped | — |
 | A `RenderOptions::region` reaching past the page edge | `RenderWarning::RegionClamped` | The part on the page is rendered rather than refused (ruling 2), and a bitmap smaller than the rectangle asked for is named rather than left to arithmetic (ruling 10). A region that misses the page entirely trims to no pixels | [rulings](../rulings.md) |
@@ -3003,7 +3021,10 @@ under it, so the copy holds every canvas the walk closes onto.
   ramp under a type 6, a type 10 and a type 16 array of one rectangle and of
   two, each set directly, from `/HTO`, through a type 5 and under a `cm`, to
   the test's own tiling of the array at every pixel, and a page without `/HT`
-  to the ordered dither; `render_regions.rs`'s
+  to the ordered dither; `a_spot_function_screen_is_the_cell_the_test_builds`
+  holds a ramp under type 1 halftones of the round dot, the line screen and a
+  type 4 spot function, at two angles and two frequencies, to the cell the
+  test builds by the design's rule at every pixel; `render_regions.rs`'s
   `screened_tiles_are_the_screened_page` holds every tile of a page under
   four halftones, direct and replayed, to the page's bits.
 - ICC destinations: `render_options.rs`'s

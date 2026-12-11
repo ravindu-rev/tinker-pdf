@@ -2307,3 +2307,205 @@ fn a_halftone_that_cannot_screen_screens_as_the_default_and_is_named() {
         assert_eq!(bilevel.warnings, named, "{entry}");
     }
 }
+
+// ---- type 1 halftones (RC-08.10) -------------------------------------------
+
+/// The ramp stretched over the whole 40 by 30 point page, after `/H gs`.
+const RAMP: &str = "/H gs q 40 0 0 30 0 0 cm /Ramp Do Q";
+
+/// A spot function of a cell's coordinates.
+type Spot = fn(f64, f64) -> f64;
+
+/// Table 126's round dot, in the table's mathematics.
+fn round_dot(x: f64, y: f64) -> f64 {
+    let (ax, ay) = (x.abs(), y.abs());
+    if ax + ay <= 1.0 {
+        1.0 - (x * x + y * y)
+    } else {
+        (ax - 1.0) * (ax - 1.0) + (ay - 1.0) * (ay - 1.0) - 1.0
+    }
+}
+
+/// Table 126's line screen.
+fn line(_: f64, y: f64) -> f64 {
+    -y.abs()
+}
+
+/// The spot function object 13 writes, `{ dup mul 0.5 mul exch 0.5 mul add }`.
+fn half_square(x: f64, y: f64) -> f64 {
+    y * y * 0.5 + x * 0.5
+}
+
+/// **The cell the test builds by the design's rule** for a type 1 halftone
+/// of `frequency` cells an inch at `angle` degrees, at 72 dpi (10.6.5.2;
+/// `docs/design/device-dependent-state.md`, "Halftones and their origin"):
+/// its side `s = 72 / frequency`, its step `(X, Y) = (round(s cos θ),
+/// round(s sin θ))`, the angle counterclockwise in device space; the two
+/// squares of its lattice — the step turned by quarter turns to `(p, q)` with
+/// `p ≥ 0` and `q > 0`, the first of side `q`, the second of side `p` under
+/// it — and each of their pixels, the first's row by row and then the
+/// second's, at the cell coordinates of its centre, `(2u − 1, 2v − 1)` of its
+/// projections on the step and its quarter turn; ranked by `spot` there,
+/// ties in that order, rank `r` of `n` at `ceil((r + 1) × 65 535 / n)`. The
+/// squares as the test tiles them, and their thresholds.
+fn spot_cell(frequency: f64, angle: f64, spot: Spot) -> (Rectangles, Vec<u32>) {
+    let side = 72.0 / frequency;
+    let theta = angle.to_radians();
+    let (x, y) = (side * theta.cos(), side * theta.sin());
+    // Far from a half, so the rounding is the engine's whatever the sine.
+    for v in [x, y] {
+        assert!(
+            (v - v.floor() - 0.5).abs() > 0.01,
+            "{v} rounds alike anywhere"
+        );
+    }
+    let (x, y) = (x.round() as i64, y.round() as i64);
+    let (p, q) = [(x, y), (-y, x), (-x, -y), (y, -x)]
+        .into_iter()
+        .find(|&(p, q)| p >= 0 && q > 0)
+        .expect("a step");
+    let d = x * x + y * y;
+    let pixels: Vec<(i64, i64)> = (0..q)
+        .flat_map(|j| (0..q).map(move |i| (i, j)))
+        .chain((0..p).flat_map(|j| (0..p).map(move |i| (i, q + j))))
+        .collect();
+    let values: Vec<f64> = pixels
+        .iter()
+        .map(|&(i, j)| {
+            let along = ((2 * i + 1) * x + (2 * j + 1) * y).rem_euclid(2 * d);
+            let across = ((2 * j + 1) * x - (2 * i + 1) * y).rem_euclid(2 * d);
+            let value = spot(
+                (along - d) as f64 / d as f64,
+                (across - d) as f64 / d as f64,
+            );
+            value.clamp(-1.0, 1.0) + 0.0
+        })
+        .collect();
+    let mut order: Vec<usize> = (0..pixels.len()).collect();
+    order.sort_by(|&a, &b| values[a].total_cmp(&values[b]).then(a.cmp(&b)));
+    let n = order.len() as u32;
+    let mut thresholds = vec![0u32; order.len()];
+    for (rank, &index) in order.iter().enumerate() {
+        thresholds[index] = ((rank as u32 + 1) * 65_535).div_ceil(n);
+    }
+    (
+        Rectangles {
+            first: (q, q),
+            second: (p, p),
+        },
+        thresholds,
+    )
+}
+
+/// **A spot-function screen is the cell the test builds** (10.6.3,
+/// 10.6.5.2): a grey ramp under a type 1 halftone of the predefined round
+/// dot, of the line screen and of a spot function written as a type 4
+/// function, each at 30 and 75 degrees and at 12 and 9 cells an inch,
+/// screens at every pixel to the comparison of its grey with the threshold
+/// the test's own tiling lays there of the cell the test builds by the
+/// design's rule; the round dot from an `/HTO` point too; an array of names
+/// screens by the first Table 126 holds; a display list screens the same
+/// bits.
+#[test]
+fn a_spot_function_screen_is_the_cell_the_test_builds() {
+    let arrays = arrays();
+    let mut objects = halftone_objects(&arrays);
+    // Object 13: the spot function written out.
+    objects.push(stream(
+        "/FunctionType 4 /Domain [-1 1 -1 1] /Range [-1 1]",
+        "{ dup mul 0.5 mul exch 0.5 mul add }",
+    ));
+    let grey = page_grey(halftone_page("", RAMP, &objects));
+    let (w, h) = (40u32, 30u32);
+    let spots: [(&str, Spot); 3] = [
+        ("/Round", round_dot),
+        ("/Line", line),
+        ("13 0 R", half_square),
+    ];
+    for (named, spot) in spots {
+        for angle in [30.0, 75.0] {
+            for frequency in [12.0, 9.0] {
+                let (cell, thresholds) = spot_cell(frequency, angle, spot);
+                let screen = format!(
+                    "<< /HalftoneType 1 /Frequency {frequency} /Angle {angle} \
+                     /SpotFunction {named} >>"
+                );
+                let mut cases = vec![(format!("<< /HT {screen} >>"), (0, 0))];
+                if named == "/Round" {
+                    cases.push((format!("<< /HT {screen} /HTO [7 9] >>"), (7, 21)));
+                }
+                for (state, origin) in cases {
+                    let what = state.clone();
+                    let bilevel = one_bit(
+                        halftone_page(&format!("/H {state}"), RAMP, &objects),
+                        tinker_pdf::Screening::Halftones,
+                    );
+                    assert!(
+                        bilevel.warnings.is_empty(),
+                        "{what}: {:?}",
+                        bilevel.warnings
+                    );
+                    let laid = tiling(cell, origin, w, h);
+                    let black: Vec<bool> = (0..(w * h) as usize)
+                        .map(|i| 257 * u32::from(grey[i]) < thresholds[laid[i]])
+                        .collect();
+                    screened_bits_are(&bilevel, &black, &what);
+                }
+            }
+        }
+    }
+    let by = |spot: &str| {
+        let state = format!(
+            "/H << /HT << /HalftoneType 1 /Frequency 12 /Angle 30 /SpotFunction {spot} >> >>"
+        );
+        one_bit(
+            halftone_page(&state, RAMP, &objects),
+            tinker_pdf::Screening::Halftones,
+        )
+    };
+    assert_eq!(
+        by("[/Vivid /Round /Line]").data,
+        by("/Round").data,
+        "an array of names screens by the first Table 126 holds"
+    );
+}
+
+/// **A type 1 halftone no cell is built for screens as the default, and is
+/// named** (rulings 2 and 10): a spot function no name of which Table 126
+/// holds, a frequency of 0, one so high that the cell holds no pixel at 72
+/// dpi, and one so low that it holds more than 2²⁰, each screen the page by
+/// the default screen, named by type 1 and the reason.
+#[test]
+fn a_type_1_halftone_no_cell_is_built_for_screens_as_the_default() {
+    let arrays = arrays();
+    let objects = halftone_objects(&arrays);
+    let grey = page_grey(halftone_page("", RAMP, &objects));
+    let (w, h) = (40u32, 30u32);
+    let black: Vec<bool> = (0..(w * h) as usize)
+        .map(|i| default_black(grey[i], i % w as usize, i / w as usize))
+        .collect();
+    for (frequency, spot, reason) in [
+        (12.0, "[/Vivid /Bold]", "UnknownSpotFunction"),
+        (0.0, "/Round", "NoCell"),
+        (500.0, "/Round", "NoCell"),
+        (0.01, "/Round", "CellTooLarge"),
+    ] {
+        let state = format!(
+            "/H << /HT << /HalftoneType 1 /Frequency {frequency} /Angle 45 \
+             /SpotFunction {spot} >> >>"
+        );
+        let bilevel = one_bit(
+            halftone_page(&state, RAMP, &objects),
+            tinker_pdf::Screening::Halftones,
+        );
+        screened_bits_are(&bilevel, &black, &state);
+        assert_eq!(
+            bilevel.warnings,
+            vec![tinker_pdf::RenderWarning::UnsupportedHalftone {
+                kind: 1,
+                reason: reason.to_string(),
+            }],
+            "{state}"
+        );
+    }
+}

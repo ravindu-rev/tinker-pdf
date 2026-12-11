@@ -52,6 +52,19 @@ pub struct Cell {
 /// The side of the default screen's matrix.
 const DEFAULT_SIDE: u32 = 16;
 
+/// The most pixels a spot-function cell may hold ([`Cell::spot`]).
+pub const MAX_SPOT_PIXELS: u64 = 1 << 20;
+
+/// Why [`Cell::spot`] made no cell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpotRefusal {
+    /// A side that is not a positive number, an angle that is not finite, or
+    /// a cell that, turned and quantised to whole pixels, holds none.
+    NoCell,
+    /// A cell of more than [`MAX_SPOT_PIXELS`] pixels.
+    TooLarge,
+}
+
 impl Cell {
     /// A cell of one rectangle, `width` by `height` thresholds row by row,
     /// anchored at device pixel `origin`: the threshold at `(x, y)` is the
@@ -149,6 +162,94 @@ impl Cell {
     #[must_use]
     pub fn two_squares(x: u32, y: u32, thresholds: Vec<u16>, origin: (i32, i32)) -> Option<Cell> {
         Cell::two_rectangles((x, x), (y, y), thresholds, origin)
+    }
+
+    /// **A spot-function screen's cell** (10.6.3): a square cell `side`
+    /// device pixels a side, turned `angle` degrees from the device's `x`
+    /// axis towards its `y` axis, its corner at device pixel `origin`, its
+    /// pixels whitened in the order `spot` gives.
+    ///
+    /// The cell is quantised to whole pixels: the step to the next cell is
+    /// `(X, Y) = (round(side × cos θ), round(side × sin θ))`, the sine and
+    /// cosine `tinker_pdf_math`'s (ruling 4), and the cells lie on the
+    /// lattice of it and its quarter turn `(−Y, X)`, `X² + Y²` pixels each.
+    /// They are held as two squares ([`Cell::two_squares`]) of the same
+    /// lattice: with `(p, q)` the step turned by quarter turns to `p ≥ 0` and
+    /// `q > 0`, the first of side `q` and the second of side `p`.
+    ///
+    /// Each pixel of the two — the first's row by row, then the second's —
+    /// stands in the cell at `(2u − 1, 2v − 1)`, where `u` and `v` are the
+    /// fractional parts of its centre's projections on the step and its
+    /// quarter turn, over `X² + Y²`: worked out in integers and divided once,
+    /// so each lies in −1 to 1 as 10.6.3's cell coordinates do. `spot` there
+    /// gives the pixel's place, the lowest value whitened first; a value
+    /// outside −1 to 1 counts as its nearer end, one that is not a number as
+    /// 0, and equal values whiten in the pixels' order. The pixel of rank `r`
+    /// of `n` takes the threshold `ceil((r + 1) × 65 535 / n)`, so a flat grey
+    /// `g` whitens `floor(g × n / 255)` of them (10.6.2).
+    ///
+    /// Refused as [`SpotRefusal::NoCell`] for a side that is not a positive
+    /// number, an angle that is not finite, or a step that rounds to none;
+    /// and as [`SpotRefusal::TooLarge`] for a cell of more than
+    /// [`MAX_SPOT_PIXELS`] pixels.
+    pub fn spot(
+        side: f64,
+        angle: f64,
+        mut spot: impl FnMut(f64, f64) -> f64,
+        origin: (i32, i32),
+    ) -> Result<Cell, SpotRefusal> {
+        if side.is_nan() || side <= 0.0 || !angle.is_finite() {
+            return Err(SpotRefusal::NoCell);
+        }
+        if side.is_infinite() {
+            return Err(SpotRefusal::TooLarge);
+        }
+        let theta = tinker_pdf_math::to_radians(angle);
+        let x = (side * tinker_pdf_math::cos(theta)).round();
+        let y = (side * tinker_pdf_math::sin(theta)).round();
+        if x * x + y * y > MAX_SPOT_PIXELS as f64 {
+            return Err(SpotRefusal::TooLarge);
+        }
+        // Whole numbers no larger than 1 024 in magnitude, so exact.
+        let (x, y) = (x as i64, y as i64);
+        let d = x * x + y * y;
+        let (p, q) = [(x, y), (-y, x), (-x, -y), (y, -x)]
+            .into_iter()
+            .find(|&(p, q)| p >= 0 && q > 0)
+            .ok_or(SpotRefusal::NoCell)?;
+        let pixels = (0..q)
+            .flat_map(|j| (0..q).map(move |i| (i, j)))
+            .chain((0..p).flat_map(|j| (0..p).map(move |i| (i, q + j))));
+        let mut ranked: Vec<(f64, usize)> = pixels
+            .enumerate()
+            .map(|(index, (i, j))| {
+                let along = ((2 * i + 1) * x + (2 * j + 1) * y).rem_euclid(2 * d);
+                let across = ((2 * j + 1) * x - (2 * i + 1) * y).rem_euclid(2 * d);
+                let value = spot(
+                    (along - d) as f64 / d as f64,
+                    (across - d) as f64 / d as f64,
+                );
+                // −0 and +0 are one place.
+                let value = if value.is_nan() {
+                    0.0
+                } else {
+                    value.clamp(-1.0, 1.0) + 0.0
+                };
+                (value, index)
+            })
+            .collect();
+        // Every key differs in its index, so the order is the one order.
+        ranked.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let count = ranked.len() as u64;
+        let mut thresholds = vec![0u16; ranked.len()];
+        for (rank, (_, index)) in ranked.into_iter().enumerate() {
+            let threshold = ((rank as u64 + 1) * 65_535).div_ceil(count);
+            if let Some(slot) = thresholds.get_mut(index) {
+                *slot = u16::try_from(threshold).unwrap_or(u16::MAX);
+            }
+        }
+        let side = |v: i64| u32::try_from(v).map_err(|_| SpotRefusal::TooLarge);
+        Cell::two_squares(side(q)?, side(p)?, thresholds, origin).ok_or(SpotRefusal::TooLarge)
     }
 
     /// **The default screen**: the 16 × 16 dispersed-dot matrix,
@@ -794,5 +895,210 @@ mod tests {
         assert!(Cell::two_rectangles((2, 2), (3, 3), array(12), origin).is_none());
         assert!(Cell::two_squares(0, 0, Vec::new(), origin).is_none());
         assert!(Cell::new(0, 4, Vec::new(), origin).is_none());
+    }
+
+    /// A spot function of the cell's coordinates.
+    type Spot = fn(f64, f64) -> f64;
+
+    /// The test's spot functions: a round dot, a line and a skewed one.
+    const SPOTS: [(&str, Spot); 3] = [
+        ("round", |x, y| 1.0 - (x * x + y * y)),
+        ("line", |_, y| -y.abs()),
+        ("skew", |x, y| x * 0.6 + y * y * 0.3),
+    ];
+
+    /// The sides and angles the spot-cell tests turn: whole and not, at no
+    /// angle, a right one, between, past a right angle and below none.
+    const TURNS: [(f64, f64); 8] = [
+        (6.0, 0.0),
+        (6.0, 30.0),
+        (8.0, 45.0),
+        (7.3, 75.0),
+        (6.0, 90.0),
+        (5.5, 135.0),
+        (6.2, -20.0),
+        (9.0, 200.0),
+    ];
+
+    /// The test's own reading of a turned cell: its step
+    /// `(round(side cos θ), round(side sin θ))`; the two squares of its
+    /// lattice, the step turned by quarter turns to `(p, q)` with `p ≥ 0` and
+    /// `q > 0`, the first of side `q`, their pixels the first's row by row and
+    /// then the second's; and each pixel's threshold, ranked by `spot` at its
+    /// place in the cell, ties in that order, rank `r` of `n` at
+    /// `ceil((r + 1) × 65 535 / n)`.
+    struct Turned {
+        step: (i64, i64),
+        squares: (u32, u32),
+        pixels: Vec<(i64, i64)>,
+        thresholds: Vec<u32>,
+    }
+
+    impl Turned {
+        fn new(side: f64, angle: f64, spot: Spot) -> Turned {
+            let theta = tinker_pdf_math::to_radians(angle);
+            let (x, y) = (
+                (side * tinker_pdf_math::cos(theta)).round() as i64,
+                (side * tinker_pdf_math::sin(theta)).round() as i64,
+            );
+            let (p, q) = [(x, y), (-y, x), (-x, -y), (y, -x)]
+                .into_iter()
+                .find(|&(p, q)| p >= 0 && q > 0)
+                .expect("a step of some length");
+            let pixels: Vec<(i64, i64)> = (0..q)
+                .flat_map(|j| (0..q).map(move |i| (i, j)))
+                .chain((0..p).flat_map(|j| (0..p).map(move |i| (i, q + j))))
+                .collect();
+            let turned = Turned {
+                step: (x, y),
+                squares: (q as u32, p as u32),
+                pixels,
+                thresholds: Vec::new(),
+            };
+            let value = |pixel: (i64, i64)| {
+                let (u, v) = turned.place(pixel);
+                let d = turned.area();
+                let value = spot((u - d) as f64 / d as f64, (v - d) as f64 / d as f64);
+                value.clamp(-1.0, 1.0) + 0.0
+            };
+            let mut order: Vec<usize> = (0..turned.pixels.len()).collect();
+            order.sort_by(|&a, &b| {
+                value(turned.pixels[a])
+                    .total_cmp(&value(turned.pixels[b]))
+                    .then(a.cmp(&b))
+            });
+            let n = order.len() as u32;
+            let mut thresholds = vec![0u32; order.len()];
+            for (rank, &index) in order.iter().enumerate() {
+                thresholds[index] = ((rank as u32 + 1) * 65_535).div_ceil(n);
+            }
+            Turned {
+                thresholds,
+                ..turned
+            }
+        }
+
+        /// The pixels a cell holds, `X² + Y²`.
+        fn area(&self) -> i64 {
+            self.step.0 * self.step.0 + self.step.1 * self.step.1
+        }
+
+        /// Where the pixel `(i, j)` from the origin stands in its cell: its
+        /// centre's projections on the step and its quarter turn, twice over
+        /// and reduced mod twice the area, so that `(2u − 1, 2v − 1)` is
+        /// `(a − D, b − D) / D`.
+        fn place(&self, (i, j): (i64, i64)) -> (i64, i64) {
+            let (x, y) = self.step;
+            let d = self.area();
+            (
+                ((2 * i + 1) * x + (2 * j + 1) * y).rem_euclid(2 * d),
+                ((2 * j + 1) * x - (2 * i + 1) * y).rem_euclid(2 * d),
+            )
+        }
+    }
+
+    /// **A spot cell ranks its pixels by their place in the turned cell**
+    /// (10.6.3, 10.6.5.2): at each side and angle, each spot function, a
+    /// plane screens to the comparison the test makes with the threshold of
+    /// the pixel of its own two squares that its own tiling lays at each
+    /// pixel — and that pixel stands at the same place in its cell as the
+    /// pixel it lies on, so the two squares tile the turned cell's lattice.
+    #[test]
+    fn a_spot_cell_ranks_its_pixels_by_their_place_in_the_turned_cell() {
+        let mut values = Lcg(31);
+        let (w, h, at) = (41u32, 37u32, (-9, 4));
+        let origin = (5, -3);
+        for (side, angle) in TURNS {
+            for (name, spot) in SPOTS {
+                let turned = Turned::new(side, angle, spot);
+                let cell = Cell::spot(side, angle, spot, origin).expect("a cell");
+                let (q, p) = turned.squares;
+                let laid = tiled(Shape::Squares(q, p), origin, (at.0, at.1, w, h));
+                let grey: Vec<u8> = (0..w * h).map(|_| (values.next() % 256) as u8).collect();
+                let bits = screen(&grey, w, h, at, &cell);
+                let stride = row_bytes(w);
+                for row in 0..h as usize {
+                    for col in 0..w as usize {
+                        let k = row * w as usize + col;
+                        let here = (
+                            i64::from(at.0) + col as i64 - i64::from(origin.0),
+                            i64::from(at.1) + row as i64 - i64::from(origin.1),
+                        );
+                        assert_eq!(
+                            turned.place(turned.pixels[laid[k]]),
+                            turned.place(here),
+                            "{name} at {side} and {angle}: the squares' pixel on ({col}, {row})"
+                        );
+                        let black = 257 * u32::from(grey[k]) < turned.thresholds[laid[k]];
+                        assert_eq!(
+                            black_at(&bits, stride, col, row),
+                            black,
+                            "{name} at {side} and {angle}: pixel ({col}, {row})"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// **A flat grey whitens its share of a spot cell** (10.6.2): over the
+    /// two squares of a cell of `n` pixels, a grey `g` whitens
+    /// `floor(g × n / 255)` of them, whichever spot function orders them.
+    #[test]
+    fn a_flat_grey_whitens_its_share_of_a_spot_cell() {
+        for (side, angle) in TURNS {
+            for (name, spot) in SPOTS {
+                let cell = Cell::spot(side, angle, spot, (0, 0)).expect("a cell");
+                let (q, p) = Turned::new(side, angle, spot).squares;
+                let n = q * q + p * p;
+                for g in [0u8, 1, 64, 127, 128, 200, 254, 255] {
+                    // The first square, and the second under it.
+                    let whites: u32 = [(q, 0), (p, q)]
+                        .iter()
+                        .map(|&(s, top)| {
+                            let plane = vec![g; (s * s) as usize];
+                            let bits = screen(&plane, s, s, (0, top as i32), &cell);
+                            s * s - bits.iter().map(|b| b.count_ones()).sum::<u32>()
+                        })
+                        .sum();
+                    assert_eq!(
+                        whites,
+                        u32::from(g) * n / 255,
+                        "{name} at {side} and {angle}: grey {g} over {n} pixels"
+                    );
+                }
+            }
+        }
+    }
+
+    /// **A spot cell that cannot be made is refused by name**: no side, a
+    /// side that is not a number, an angle that is not finite and a side
+    /// rounding to no step make no cell; one past `MAX_SPOT_PIXELS` is too
+    /// large, and one of exactly that many is made.
+    #[test]
+    fn a_spot_cell_that_cannot_be_made_is_refused_by_name() {
+        let round = SPOTS[0].1;
+        for (side, angle) in [
+            (0.0, 0.0),
+            (-3.0, 0.0),
+            (f64::NAN, 0.0),
+            (6.0, f64::NAN),
+            (6.0, f64::INFINITY),
+            (0.3, 20.0),
+        ] {
+            assert_eq!(
+                Cell::spot(side, angle, round, (0, 0)),
+                Err(SpotRefusal::NoCell),
+                "{side} at {angle}"
+            );
+        }
+        for side in [1024.6, 5000.0, f64::INFINITY] {
+            assert_eq!(
+                Cell::spot(side, 0.0, round, (0, 0)),
+                Err(SpotRefusal::TooLarge),
+                "{side}"
+            );
+        }
+        assert!(Cell::spot(1024.4, 0.0, round, (0, 0)).is_ok());
     }
 }

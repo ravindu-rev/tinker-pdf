@@ -354,10 +354,12 @@ pub enum RenderWarning {
     /// entry for grey, or its `/Default`, by its own type — and `reason` a
     /// stable identifier: `ThresholdsShort`, a threshold array whose stream
     /// did not decode to as many thresholds as its cell holds; `NoCell`, a
-    /// dimension below 1, or two squares of no pixels; `CellTooLarge`, a cell
-    /// too large to hold; `SpotFunctionScreen`, a type 1, whose frequency,
-    /// angle and spot function no cell is built from. Reported once a render
-    /// for each halftone and reason.
+    /// dimension below 1, two squares of no pixels, or a type 1 whose
+    /// frequency is not positive or whose cell holds no pixel at the render's
+    /// resolution; `CellTooLarge`, a cell too large to hold, or a type 1
+    /// cell of more than 2²⁰ pixels at the render's resolution;
+    /// `UnknownSpotFunction`, a type 1 naming no spot function the standard
+    /// predefines. Reported once a render for each halftone and reason.
     UnsupportedHalftone {
         /// The halftone's type.
         kind: i64,

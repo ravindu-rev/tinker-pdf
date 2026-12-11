@@ -282,15 +282,16 @@ pub(crate) struct Grey<'a> {
 /// ([`Screening::Halftones`]; `docs/design/device-dependent-state.md`,
 /// "Halftones and their origin"): each pixel against the cell of the
 /// halftone `parameters` keep at its point (11.7.5.2), built once a render
-/// for each halftone and origin by `source`, and against the default screen
-/// where they keep none or the halftone is refused, each refusal named once
-/// in `warnings` (`RenderWarning::UnsupportedHalftone`). Handed back in the
-/// grey's own layout, 0 where the screen paints black and 255 where it
-/// paints white.
+/// for each halftone and origin by `source` at the render's `resolution`,
+/// device pixels an inch, and against the default screen where they keep
+/// none or the halftone is refused, each refusal named once in `warnings`
+/// (`RenderWarning::UnsupportedHalftone`). Handed back in the grey's own
+/// layout, 0 where the screen paints black and 255 where it paints white.
 pub(crate) fn screen_by_halftones<S: Drawn>(
     source: &S,
     grey: Grey<'_>,
     parameters: Option<&tinker_pdf_render::DeviceParameters>,
+    resolution: f64,
     warnings: &mut Vec<RenderWarning>,
 ) -> Vec<u8> {
     let Grey {
@@ -320,7 +321,8 @@ pub(crate) fn screen_by_halftones<S: Drawn>(
                 });
                 let cell = match earlier.and_then(|at| chosen.get(at).copied()) {
                     Some(cell) => cell,
-                    None => match source.halftone_cell(&placed.halftone, placed.origin) {
+                    None => match source.halftone_cell(&placed.halftone, placed.origin, resolution)
+                    {
                         Ok(cell) if cells.len() <= usize::from(u8::MAX) => {
                             cells.push(cell);
                             u8::try_from(cells.len() - 1).unwrap_or(0)

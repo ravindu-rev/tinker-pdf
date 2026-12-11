@@ -5484,19 +5484,35 @@ impl PageResources {
     /// high byte first, or its two (10.6.5.5). An 8-bit threshold is widened
     /// by 257, and each array is its stream's first bytes.
     ///
+    /// A type 1 is the cell of its frequency, angle and spot function
+    /// (10.6.5.2, `tinker_pdf_raster::halftone::Cell::spot`): its side
+    /// `resolution / frequency` device pixels, `resolution` the render's
+    /// pixels an inch, turned `/Angle` degrees counterclockwise in device
+    /// space, its pixels whitened in the order its spot function gives — a
+    /// function as read, or the first of its names Table 126 predefines,
+    /// evaluated as the type 4 program the table writes for it
+    /// ([`predefined_spot_function`]). `/AccurateScreens` asks for nothing
+    /// more: ordinary screening quantises the cell to whole pixels, which
+    /// is what is drawn.
+    ///
     /// Refused with the halftone's type and the reason
     /// `RenderWarning::UnsupportedHalftone` names, to screen as the default:
-    /// a dimension below 1, a square's below 0, or two squares of no pixels
-    /// (`NoCell`); a stream that does not decode to as many thresholds as
-    /// the cell holds (`ThresholdsShort`); a cell too large to hold
-    /// (`CellTooLarge`); and a type 1 (`SpotFunctionScreen`).
+    /// a dimension below 1, a square's below 0, two squares of no pixels, or
+    /// a type 1 whose frequency is not positive or whose cell holds no pixel
+    /// at the render's resolution (`NoCell`); a stream that does not decode
+    /// to as many thresholds as the cell holds (`ThresholdsShort`); a cell
+    /// too large to hold, or a type 1 cell past
+    /// `tinker_pdf_raster::halftone::MAX_SPOT_PIXELS` (`CellTooLarge`); and a
+    /// type 1 naming no spot function Table 126 predefines
+    /// (`UnknownSpotFunction`).
     pub(crate) fn halftone_cell(
         &self,
         halftone: &tinker_pdf_content::Halftone,
         origin: (i32, i32),
+        resolution: f64,
     ) -> Result<tinker_pdf_raster::halftone::Cell, (i64, &'static str)> {
-        use tinker_pdf_content::Halftone;
-        use tinker_pdf_raster::halftone::Cell as Screen;
+        use tinker_pdf_content::{Halftone, SpotFunction};
+        use tinker_pdf_raster::halftone::{Cell as Screen, SpotRefusal};
         let side = |v: i64| u32::try_from(v).ok().filter(|&v| v >= 1);
         let wide =
             |bytes: Vec<u8>| -> Vec<u16> { bytes.iter().map(|&t| 257 * u16::from(t)).collect() };
@@ -5564,7 +5580,39 @@ impl PageResources {
                     .collect();
                 Screen::two_rectangles((w, h), second, values, origin).ok_or((16, "CellTooLarge"))
             }
-            Halftone::Screen { .. } => Err((1, "SpotFunctionScreen")),
+            Halftone::Screen {
+                frequency,
+                angle,
+                spot,
+                ..
+            } => {
+                let predefined;
+                let function: &Function = match spot {
+                    SpotFunction::Function(function) => function,
+                    SpotFunction::Names(names) => {
+                        predefined = names
+                            .iter()
+                            .find_map(|name| predefined_spot_function(name))
+                            .ok_or((1, "UnknownSpotFunction"))?;
+                        &predefined
+                    }
+                };
+                if frequency.is_nan() || *frequency <= 0.0 {
+                    return Err((1, "NoCell"));
+                }
+                let mut out = Vec::new();
+                let spot = |x: f64, y: f64| {
+                    function.eval_into(&[x, y], &mut out);
+                    out.first().copied().unwrap_or(0.0)
+                };
+                Screen::spot(resolution / frequency, *angle, spot, origin).map_err(|refused| {
+                    let reason = match refused {
+                        SpotRefusal::NoCell => "NoCell",
+                        SpotRefusal::TooLarge => "CellTooLarge",
+                    };
+                    (1, reason)
+                })
+            }
             // A type 5 with neither `/Gray` nor `/Default`, which the reader
             // stores as no halftone.
             Halftone::Colorants(_) => Err((5, "NoCell")),
@@ -10842,6 +10890,191 @@ fn scale(outline: &Outline, factor: f64) -> Outline {
                 Segment::Close => Segment::Close,
             })
             .collect(),
+    }
+}
+
+/// Table 126's predefined spot functions (10.6.3), by name, each the type 4
+/// program the table writes for it: every one can be written as a type 4
+/// function (7.10.5), so a halftone naming one screens as a halftone writing
+/// its program does, through the one calculator.
+const PREDEFINED_SPOT_FUNCTIONS: [(&[u8], &str); 21] = [
+    (b"SimpleDot", "{ dup mul exch dup mul add 1 exch sub }"),
+    (b"InvertedSimpleDot", "{ dup mul exch dup mul add 1 sub }"),
+    (
+        b"DoubleDot",
+        "{ 360 mul sin 2 div exch 360 mul sin 2 div add }",
+    ),
+    (
+        b"InvertedDoubleDot",
+        "{ 360 mul sin 2 div exch 360 mul sin 2 div add neg }",
+    ),
+    (b"CosineDot", "{ 180 mul cos exch 180 mul cos add 2 div }"),
+    (
+        b"Double",
+        "{ 360 mul sin 2 div exch 2 div 360 mul sin 2 div add }",
+    ),
+    (
+        b"InvertedDouble",
+        "{ 360 mul sin 2 div exch 2 div 360 mul sin 2 div add neg }",
+    ),
+    (b"Line", "{ exch pop abs neg }"),
+    (b"LineX", "{ pop }"),
+    (b"LineY", "{ exch pop }"),
+    (
+        b"Round",
+        "{ abs exch abs 2 copy add 1 le { dup mul exch dup mul add 1 exch sub } \
+         { 1 sub dup mul exch 1 sub dup mul add 1 sub } ifelse }",
+    ),
+    (
+        b"Ellipse",
+        "{ abs exch abs 2 copy 3 mul exch 4 mul add 3 sub dup 0 lt \
+         { pop dup mul exch 0.75 div dup mul add 4 div 1 exch sub } \
+         { dup 1 gt { pop 1 exch sub dup mul exch 1 exch sub 0.75 div dup mul add \
+         4 div 1 sub } { 0.5 exch sub exch pop exch pop } ifelse } ifelse }",
+    ),
+    (
+        b"EllipseA",
+        "{ dup mul 0.9 mul exch dup mul add 1 exch sub }",
+    ),
+    (
+        b"InvertedEllipseA",
+        "{ dup mul 0.9 mul exch dup mul add 1 sub }",
+    ),
+    (
+        b"EllipseB",
+        "{ dup 5 mul 8 div mul exch dup mul exch add sqrt 1 exch sub }",
+    ),
+    (
+        b"EllipseC",
+        "{ dup mul exch dup mul 0.9 mul add 1 exch sub }",
+    ),
+    (
+        b"InvertedEllipseC",
+        "{ dup mul exch dup mul 0.9 mul add 1 sub }",
+    ),
+    (b"Square", "{ abs exch abs 2 copy lt { exch } if pop neg }"),
+    (b"Cross", "{ abs exch abs 2 copy gt { exch } if pop neg }"),
+    (b"Rhomboid", "{ abs exch abs 0.9 mul add 2 div }"),
+    (
+        b"Diamond",
+        "{ abs exch abs 2 copy add 0.75 le { dup mul exch dup mul add 1 exch sub } \
+         { 2 copy add 1.23 le { 0.85 mul add 1 exch sub } \
+         { 1 sub dup mul exch 1 sub dup mul add 1 sub } ifelse } ifelse }",
+    ),
+];
+
+/// The spot function Table 126 predefines as `name` (10.6.3), as the type 4
+/// function of two inputs and one output, each in −1 to 1, its program
+/// writes ([`PREDEFINED_SPOT_FUNCTIONS`]); `None` for a name the table does
+/// not hold.
+fn predefined_spot_function(name: &[u8]) -> Option<Function> {
+    let (_, program) = PREDEFINED_SPOT_FUNCTIONS
+        .iter()
+        .find(|(known, _)| *known == name)?;
+    let program = tinker_pdf_color::function::parse_postscript(program.as_bytes()).ok()?;
+    Some(Function::PostScript {
+        domain: vec![(-1.0, 1.0); 2],
+        range: vec![(-1.0, 1.0)],
+        program,
+    })
+}
+
+#[cfg(test)]
+mod spot_function_tests {
+    use super::predefined_spot_function;
+
+    /// Table 126's definition of each predefined spot function, in the
+    /// table's own mathematics, its angles in degrees: not its program.
+    fn definition(name: &str, x: f64, y: f64) -> f64 {
+        let (ax, ay) = (x.abs(), y.abs());
+        let sine = |degrees: f64| degrees.to_radians().sin();
+        let cosine = |degrees: f64| degrees.to_radians().cos();
+        let outside = (ax - 1.0) * (ax - 1.0) + (ay - 1.0) * (ay - 1.0) - 1.0;
+        match name {
+            "SimpleDot" => 1.0 - (x * x + y * y),
+            "InvertedSimpleDot" => x * x + y * y - 1.0,
+            "DoubleDot" => sine(360.0 * x) / 2.0 + sine(360.0 * y) / 2.0,
+            "InvertedDoubleDot" => -(sine(360.0 * x) / 2.0 + sine(360.0 * y) / 2.0),
+            "CosineDot" => cosine(180.0 * x) / 2.0 + cosine(180.0 * y) / 2.0,
+            "Double" => sine(360.0 * x / 2.0) / 2.0 + sine(360.0 * y) / 2.0,
+            "InvertedDouble" => -(sine(360.0 * x / 2.0) / 2.0 + sine(360.0 * y) / 2.0),
+            "Line" => -ay,
+            "LineX" => x,
+            "LineY" => y,
+            "Round" if ax + ay <= 1.0 => 1.0 - (x * x + y * y),
+            "Round" => outside,
+            "Ellipse" => {
+                let w = 3.0 * ax + 4.0 * ay - 3.0;
+                if w < 0.0 {
+                    1.0 - (x * x + (ay / 0.75) * (ay / 0.75)) / 4.0
+                } else if w > 1.0 {
+                    ((1.0 - ax) * (1.0 - ax) + ((1.0 - ay) / 0.75) * ((1.0 - ay) / 0.75)) / 4.0
+                        - 1.0
+                } else {
+                    0.5 - w
+                }
+            }
+            "EllipseA" => 1.0 - (x * x + 0.9 * y * y),
+            "InvertedEllipseA" => x * x + 0.9 * y * y - 1.0,
+            "EllipseB" => 1.0 - (x * x + 5.0 / 8.0 * y * y).sqrt(),
+            "EllipseC" => 1.0 - (0.9 * x * x + y * y),
+            "InvertedEllipseC" => 0.9 * x * x + y * y - 1.0,
+            "Square" => -ax.max(ay),
+            "Cross" => -ax.min(ay),
+            "Rhomboid" => (0.9 * ax + ay) / 2.0,
+            "Diamond" if ax + ay <= 0.75 => 1.0 - (x * x + y * y),
+            "Diamond" if ax + ay <= 1.23 => 1.0 - (0.85 * ax + ay),
+            "Diamond" => outside,
+            _ => unreachable!("{name} is no predefined spot function"),
+        }
+    }
+
+    /// **Each predefined spot function is its Table 126 definition**: the
+    /// program kept for each of the table's twenty-one names, run by the
+    /// calculator over a grid of the cell, is the table's mathematics there;
+    /// a name the table does not hold is none.
+    #[test]
+    fn each_predefined_spot_function_is_its_table_126_definition() {
+        let names = [
+            "SimpleDot",
+            "InvertedSimpleDot",
+            "DoubleDot",
+            "InvertedDoubleDot",
+            "CosineDot",
+            "Double",
+            "InvertedDouble",
+            "Line",
+            "LineX",
+            "LineY",
+            "Round",
+            "Ellipse",
+            "EllipseA",
+            "InvertedEllipseA",
+            "EllipseB",
+            "EllipseC",
+            "InvertedEllipseC",
+            "Square",
+            "Cross",
+            "Rhomboid",
+            "Diamond",
+        ];
+        let grid: Vec<f64> = (0..21).map(|i| f64::from(i) / 10.0 - 1.0).collect();
+        for name in names {
+            let function = predefined_spot_function(name.as_bytes())
+                .unwrap_or_else(|| panic!("{name} is predefined"));
+            for &x in &grid {
+                for &y in &grid {
+                    let got = function.eval(&[x, y]).first().copied().unwrap_or(f64::NAN);
+                    let want = definition(name, x, y).clamp(-1.0, 1.0);
+                    assert!(
+                        (got - want).abs() < 1e-9,
+                        "{name} at ({x}, {y}): {got}, the table's {want}"
+                    );
+                }
+            }
+        }
+        assert!(predefined_spot_function(b"Vivid").is_none());
+        assert!(predefined_spot_function(b"round").is_none());
     }
 }
 

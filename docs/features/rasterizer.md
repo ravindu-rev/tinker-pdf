@@ -863,7 +863,27 @@ of no pixels leaves the other alone. `halftone.rs`'s
 shape, at 8 and 16 bits and from several origins, to the comparison the test
 makes with the threshold its own tiling lays at every pixel, and
 `a_screened_tile_is_the_screened_page_under_it` holds tiles whose corners no
-cell divides to the page. `Cell::default_screen` is the 16 × 16 dispersed-dot
+cell divides to the page. `Cell::spot` builds the cell of a screen of a side
+and an angle whose pixels whiten in the order a spot function gives (10.6.3,
+RC-08.10): the step to the next cell is `(round(s cos θ), round(s sin θ))`,
+the sine and cosine `tinker-pdf-math`'s, the angle turning the device's `x`
+axis towards its `y` axis; its lattice, the step and its quarter turn, is held
+as two squares — the step turned by quarter turns to `(p, q)` with `p ≥ 0` and
+`q > 0`, the first of side `q` and the second of side `p` — and each of their
+pixels stands in the cell at `(2u − 1, 2v − 1)`, `u` and `v` the fractional
+parts of its centre's projections on the step and its quarter turn, worked
+out in integers and divided once. The spot function there ranks the pixels,
+a value outside −1 to 1 at its nearer end and one that is not a number at 0,
+ties in the squares' order, and rank `r` of `n` takes the threshold
+`ceil((r + 1) × 65 535 / n)`, so a flat grey `g` whitens `floor(g × n / 255)`
+of them (10.6.2). A side that is not a positive number, or a step rounding to
+none, is `SpotRefusal::NoCell`, and a cell past `MAX_SPOT_PIXELS`, 2²⁰,
+`SpotRefusal::TooLarge`. `halftone.rs`'s
+`a_spot_cell_ranks_its_pixels_by_their_place_in_the_turned_cell` holds the
+screen at every pixel to the test's own squares, ranking and tiling, and the
+place of the tiling's pixel to the place of the pixel it lies on;
+`a_flat_grey_whitens_its_share_of_a_spot_cell` holds 10.6.2's count.
+`Cell::default_screen` is the 16 × 16 dispersed-dot
 matrix, `min(B₁₆ + 1, 255)` anchored at the page frame, under which a flat
 grey `g` whitens `floor(g × 256 / 255)` of a period's 256 pixels (10.6.2).
 `Diffusion` is Floyd–Steinberg fed a page a

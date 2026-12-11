@@ -4273,15 +4273,16 @@ pub(crate) trait Drawn: tinker_pdf_render::GlyphSource + Sized {
     fn screens_by_halftones(&self) -> bool {
         false
     }
-    /// The cell a 1-bit render screens with where `halftone` is in force,
-    /// its first threshold at device pixel `origin` of the page, or the
-    /// halftone's type and why it screens as the default
-    /// ([`resources::PageResources::halftone_cell`]); a source that never
-    /// screens refuses every one.
+    /// The cell a 1-bit render at `resolution` device pixels an inch
+    /// screens with where `halftone` is in force, its first threshold at
+    /// device pixel `origin` of the page, or the halftone's type and why it
+    /// screens as the default ([`resources::PageResources::halftone_cell`]);
+    /// a source that never screens refuses every one.
     fn halftone_cell(
         &self,
         _halftone: &tinker_pdf_content::Halftone,
         _origin: (i32, i32),
+        _resolution: f64,
     ) -> Result<tinker_pdf_raster::halftone::Cell, (i64, &'static str)> {
         Err((0, "NoCell"))
     }
@@ -4296,8 +4297,9 @@ impl Drawn for resources::PageResources {
         &self,
         halftone: &tinker_pdf_content::Halftone,
         origin: (i32, i32),
+        resolution: f64,
     ) -> Result<tinker_pdf_raster::halftone::Cell, (i64, &'static str)> {
-        resources::PageResources::halftone_cell(self, halftone, origin)
+        resources::PageResources::halftone_cell(self, halftone, origin, resolution)
     }
 
     fn met_missing_fonts(&self) -> bool {
@@ -4395,6 +4397,7 @@ pub(crate) fn draw_sheet<S: Drawn>(
         canvas,
         mut met,
         parameters,
+        scale,
     } = draw_canvas(
         sheet, group, options, frame, source, draws, unreadable, locked, inks, proof, paint,
     );
@@ -4532,6 +4535,7 @@ pub(crate) fn draw_sheet<S: Drawn>(
                 at,
             },
             parameters.as_ref().filter(|_| forced.is_none()),
+            72.0 * scale,
             &mut met.renderer,
         )
     } else {
@@ -4572,6 +4576,9 @@ pub(crate) struct Sheeted {
     pub(crate) met: Met,
     /// 11.7.5.2's parameters per point, where a paint set one.
     pub(crate) parameters: Option<tinker_pdf_render::DeviceParameters>,
+    /// The scale the page was drawn at, the one asked or, for a page too
+    /// large at it, the smaller one applied: device pixels a point.
+    pub(crate) scale: f64,
 }
 
 /// What a render draws a page's inks on ([`draw_canvas`];
@@ -4763,6 +4770,7 @@ pub(crate) fn draw_canvas<S: Drawn>(
         canvas,
         met,
         parameters,
+        scale: applied,
     }
 }
 

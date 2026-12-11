@@ -232,17 +232,28 @@ per object:
   (10.6.4).
 - **Type 1's cell** (10.6.5.2): its side `s = resolution / frequency` device
   pixels at the render's resolution (72 × the scale), turned by `/Angle`
-  counterclockwise in device space, quantised to whole pixels as type 10's cell:
-  `X = round(s cos θ)`, `Y = round(s sin θ)`, the sine and cosine from
-  `tinker-pdf-math` (the facade is not on `PIXEL_PATHS`, ruling 4). Each pixel of
-  the two squares is mapped to the cell's own coordinates in −1 to 1 (10.6.3),
-  the spot function evaluated there — a Table 126 name, the first a `/SpotFunction`
-  array names that Table 126 holds, or a function — and the pixels ranked by
-  value, ties in raster order (10.6.3 leaves their order "arbitrarily", which is
-  not an order a fingerprint can hold). Rank `r` of `n` takes the threshold
-  `ceil((r + 1) × 65 535 / n)`, so a flat grey `g` whitens `floor(g × n)` of
-  them, 10.6.2's count. A cell past 2²⁰ pixels is refused for the default screen
-  and named (`RenderWarning::UnsupportedHalftone`).
+  counterclockwise in device space — from the device's `x` axis towards its
+  `y` axis — and quantised to whole pixels as type 10's cell: the step to the
+  next cell is `(X, Y) = (round(s cos θ), round(s sin θ))`, and the cells lie on
+  the lattice of that step and its quarter turn `(−Y, X)`. Type 10's two
+  squares of sides `X` and `Y` lie on the lattice of `(X, −Y)`, the mirror, so
+  the cell is held as the two squares of its own lattice: the step turned by
+  quarter turns to `(p, q)` with `p ≥ 0` and `q > 0`, the first square of side
+  `q` and the second of side `p`. The PDF-free leaf builds it
+  (`tinker_pdf_raster::halftone::Cell::spot`), so the sine and cosine are
+  `tinker-pdf-math`'s on a crate `cargo xtask libm` holds (ruling 4). Each pixel
+  of the two squares, the first's row by row and then the second's, is mapped to
+  the cell's own coordinates in −1 to 1 (10.6.3) — `(2u − 1, 2v − 1)`, `u` and
+  `v` the fractional parts of its centre's projections on the step and its
+  quarter turn over `X² + Y²`, worked out in integers and divided once — the
+  spot function evaluated there — a Table 126 name as the type 4 program the
+  table writes for it, the first a `/SpotFunction` array names that Table 126
+  holds, or a function — and the pixels ranked by value, ties in that order
+  (10.6.3 leaves their order "arbitrarily", which is not an order a fingerprint
+  can hold). Rank `r` of `n` takes the threshold `ceil((r + 1) × 65 535 / n)`,
+  so a flat grey `g` whitens `floor(g × n)` of them, 10.6.2's count. A cell past
+  2²⁰ pixels is refused for the default screen and named
+  (`RenderWarning::UnsupportedHalftone`).
 - **`/HTO`** (PDF 2.0): "specified in the current coordinate system … changes to
   the current coordinate system … do not move the halftone origin relative to the
   underlying device coordinate system". So it is mapped through the CTM in force
