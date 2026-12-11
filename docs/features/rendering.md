@@ -885,6 +885,30 @@ never handed back in Lab (`a_page_asked_for_in_lab_comes_back_in_rgb`), and in
 CMYK only when asked for twice, because a `Bitmap` says how many components it
 has and nothing about what they mean.
 
+**A page of sixteen bits a component** (RC-07.8,
+[design](../design/sixteen-bit.md)). A `Renderer` over a 16-bit canvas
+renders at that width. Every buffer it opens is the 16-bit counterpart of
+the one an 8-bit page opens: `alpha_format` maps each 16-bit format as its
+8-bit one, and `group_format(space, wide)` takes the page's depth beside the
+group's space, so a `/DeviceCMYK` group of a 16-bit page composites in
+`CmykA16` and a `/Lab` one in `LabA16`. A group, a soft mask's group and a
+tiling cell therefore composite at sixteen bits, and a knockout or
+non-isolated group keeps its backdrop at sixteen bits in the buffer that
+holds it. A fill's and a stroke's coverage is swept at sixteen bits
+(`fill_wide_with`, `fill_outline_wide`) and multiplied by the clip and the
+soft mask at sixteen bits: a clip keeps its coverage at sixteen bits beside
+its bytes from the sweep that made it, and a soft mask from
+`Canvas::to_wide_mask`. A glyph's cached mask is widened and multiplied the
+same way; a group's result composites through the soft mask at its `Do`, and
+a pattern's cells through the fill's coverage, at sixteen bits. A hard edge
+is its mask widened, since it discards the precision on purpose. A shading's
+and an image's area, the knockout restore and the plane's shapes read the
+bytes, which are the top bytes of the coverage at sixteen bits. A soft mask's
+`/TR` maps the mask's byte and is widened, and flat colours are resolved at
+eight bits and widened. Separations are drawn by a plan on an 8-bit plates
+canvas only. Every top byte of a 16-bit page is the byte the 8-bit render
+writes (`a_sixteen_bit_page_tops_out_at_the_eight_bit_page`).
+
 **CMYK page output** is the one way past that, and it takes two fields rather
 than one: `format: PixelFormat::CmykA8` *and* `RenderOptions::allow_cmyk`, so a
 caller has said they know the bytes are ink. The page composites over ink on a

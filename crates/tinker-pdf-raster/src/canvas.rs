@@ -1737,7 +1737,15 @@ impl Canvas {
         stop: Option<&dyn Fn() -> bool>,
     ) {
         if self.format.is_wide() {
-            self.composite_wide(src, None, at, alpha, mode, mask, stop);
+            self.composite_wide(
+                src,
+                None,
+                at,
+                alpha,
+                mode,
+                mask.map(wide::Cover::Bytes),
+                stop,
+            );
             return;
         }
         self.composite_through(src, None, at, alpha, mode, mask, stop);
@@ -1772,6 +1780,7 @@ impl Canvas {
         stop: Option<&dyn Fn() -> bool>,
     ) {
         if self.format.is_wide() {
+            let mask = mask.map(wide::Cover::Bytes);
             self.composite_tinted_wide(src, color, at, alpha, mode, mask, stop);
             return;
         }
@@ -1818,6 +1827,7 @@ impl Canvas {
         stop: Option<&dyn Fn() -> bool>,
     ) {
         if self.format.is_wide() {
+            let mask = mask.map(wide::Cover::Bytes);
             self.composite_inked_wide(src, ink, at, alpha, mode, mask, stop);
             return;
         }

@@ -379,7 +379,7 @@ are reached only from a 16-bit canvas.
    `device_spaces_at_sixteen_bits_are_their_relations` (8.6.4.4 for CMYK, the
    components themselves for grey and RGB) computed in the test; the crate's
    tests and `colour_spaces.rs` pass unchanged.
-7. **RC-07.8, the renderer on a 16-bit page.** Exit: `tinker-pdf-render`'s
+7. **RC-07.8, landed: the renderer on a 16-bit page.** Exit: `tinker-pdf-render`'s
    `a_sixteen_bit_page_tops_out_at_the_eight_bit_page` over an isolated and a
    non-isolated group, a knockout group, a luminosity and an alpha soft mask
    and a tiling pattern, each rendered at both depths; every render-crate

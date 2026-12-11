@@ -808,3 +808,186 @@ fn a_sixteen_bit_canvas_composites_an_edge_at_the_sweep_s_precision() {
         "an 8-bit canvas through the wide mask"
     );
 }
+
+/// Bytes scattered over `data` by a xorshift from `seed`, the same each run.
+fn scatter(data: &mut [u8], mut seed: u32) {
+    for byte in data {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        *byte = (seed >> 24) as u8;
+    }
+}
+
+/// **A soft mask read at sixteen bits tops out at the 8-bit mask**
+/// (`docs/design/sixteen-bit.md`, "Groups, soft masks and knockout"): over
+/// every format, a luminosity and an alpha mask of a 16-bit canvas of
+/// scattered samples have [`Canvas::to_mask`]'s bytes as their top bytes,
+/// and an 8-bit canvas's wide mask is its mask widened. On `Rgba16` each
+/// sample is computed here: `Lum` of its light at sixteen bits — 0.30, 0.59
+/// and 0.11 — held to the mask's byte, or its alpha; and a transfer maps the
+/// byte and is widened.
+#[test]
+fn a_sixteen_bit_soft_mask_tops_out_at_the_eight_bit_mask() {
+    let at = (4, 9);
+    let scattered = |format: PixelFormat| {
+        let mut canvas = Canvas::new(23, 5, format, Color::TRANSPARENT).at_origin(at.0, at.1);
+        scatter(&mut canvas.data, 0x2545_F491);
+        canvas
+    };
+    for format in formats() {
+        for kind in [MaskKind::Luminosity, MaskKind::Alpha] {
+            let what = format!("{kind:?} of {format:?}");
+            let wide = scattered(format.wide());
+            let bytes = wide.to_mask(at, kind, None);
+            let read = wide.to_wide_mask(at, kind, None);
+            assert_eq!(
+                (read.x0, read.y0, read.width, read.height),
+                (bytes.x0, bytes.y0, bytes.width, bytes.height),
+                "{what}"
+            );
+            assert_eq!(read.narrow().data, bytes.data, "{what}: the top bytes");
+            let narrow = wide.narrowed();
+            assert_eq!(narrow.to_mask(at, kind, None).data, bytes.data, "{what}");
+            let widened_read: Vec<u16> = bytes.data.iter().map(|b| widen(*b)).collect();
+            assert_eq!(
+                narrow.to_wide_mask(at, kind, None).data,
+                widened_read,
+                "{what}: an 8-bit canvas's, widened"
+            );
+        }
+    }
+
+    let canvas = scattered(PixelFormat::Rgba16);
+    let bytes = canvas.to_mask(at, MaskKind::Luminosity, None);
+    let lum = canvas.to_wide_mask(at, MaskKind::Luminosity, None);
+    let alpha = canvas.to_wide_mask(at, MaskKind::Alpha, None);
+    for y in 0..5 {
+        for x in 0..23 {
+            let i = (y * 23 + x) as usize;
+            let s = |c: usize| u64::from(sample_of(&canvas, x, y, c));
+            let light = ((s(0) * 300 + s(1) * 590 + s(2) * 110 + 500) / 1000) as u32;
+            assert_eq!(
+                u32::from(lum.data[i]),
+                held(light, bytes.data[i]),
+                "Lum at ({x}, {y})"
+            );
+            assert_eq!(u64::from(alpha.data[i]), s(3), "the alpha at ({x}, {y})");
+        }
+    }
+    assert!(
+        lum.data
+            .iter()
+            .zip(&bytes.data)
+            .any(|(wide, byte)| *wide != widen(*byte)),
+        "a luminosity that refines no byte shows nothing"
+    );
+    let mut inverse = [0u8; 256];
+    for (i, slot) in inverse.iter_mut().enumerate() {
+        *slot = 255 - i as u8;
+    }
+    let mapped = canvas.to_mask(at, MaskKind::Luminosity, Some(&inverse));
+    let mapped_wide: Vec<u16> = mapped.data.iter().map(|b| widen(*b)).collect();
+    assert_eq!(
+        canvas
+            .to_wide_mask(at, MaskKind::Luminosity, Some(&inverse))
+            .data,
+        mapped_wide,
+        "a transfer maps the byte"
+    );
+}
+
+/// **A composite through a mask at sixteen bits tops out at the composite
+/// through its bytes** ([`Canvas::composite_wide_mask`] and its tinted and
+/// inked forms): over every format, a 16-bit group of scattered samples
+/// composited at a fraction of opacity through a mask of scattered 16-bit
+/// coverage tops out at its 8-bit twin composited through the mask's top
+/// bytes, and refines below a byte somewhere; an 8-bit canvas composites
+/// through the top bytes.
+#[test]
+fn a_composite_through_a_sixteen_bit_mask_tops_out_at_its_eight_bit_twin() {
+    use crate::WideMask;
+    let mut mask = WideMask::empty(0, 0, 12, 10);
+    let mut coverage = vec![0u8; mask.data.len() * 2];
+    scatter(&mut coverage, 0x0BAD_5EED);
+    for (slot, pair) in mask.data.iter_mut().zip(coverage.chunks_exact(2)) {
+        *slot = u16::from_be_bytes([pair[0], pair[1]]);
+    }
+    let bytes = mask.narrow();
+    let page = Color::rgb(30, 140, 220);
+    let tint = Color::rgb(250, 90, 10);
+    let ink = |format: PixelFormat| match format {
+        PixelFormat::Plates { spots } => PlateInk::process(spots, [200, 10, 30, 0]),
+        _ => PlateInk::process(Spots::new(0).expect("under the cap"), [200, 10, 30, 0]),
+    };
+    for format in formats() {
+        let mut src =
+            Canvas::new(9, 7, with_alpha(format).wide(), Color::TRANSPARENT).at_origin(2, 1);
+        scatter(&mut src.data, 0x1357_9BDF);
+        let twin = src.narrowed();
+        for how in ["own", "tinted", "inked"] {
+            let what = format!("{how} onto {format:?}");
+            let mut wide = Canvas::new(12, 10, format.wide(), page);
+            let mut narrow = Canvas::new(12, 10, format, page);
+            let mut through = Canvas::new(12, 10, format, page);
+            let (alpha, mode) = (0.8, BlendMode::Normal);
+            match how {
+                "own" => {
+                    wide.composite_wide_mask(&src, (2, 1), alpha, mode, Some(&mask), None);
+                    narrow.composite(&twin, (2, 1), alpha, mode, Some(&bytes), None);
+                    through.composite_wide_mask(&twin, (2, 1), alpha, mode, Some(&mask), None);
+                }
+                "tinted" => {
+                    wide.composite_tinted_wide_mask(
+                        &src,
+                        tint,
+                        (2, 1),
+                        alpha,
+                        mode,
+                        Some(&mask),
+                        None,
+                    );
+                    narrow.composite_tinted(&twin, tint, (2, 1), alpha, mode, Some(&bytes), None);
+                    through.composite_tinted_wide_mask(
+                        &twin,
+                        tint,
+                        (2, 1),
+                        alpha,
+                        mode,
+                        Some(&mask),
+                        None,
+                    );
+                }
+                _ => {
+                    let ink = ink(format);
+                    wide.composite_inked_wide_mask(
+                        &src,
+                        &ink,
+                        (2, 1),
+                        alpha,
+                        mode,
+                        Some(&mask),
+                        None,
+                    );
+                    narrow.composite_inked(&twin, &ink, (2, 1), alpha, mode, Some(&bytes), None);
+                    through.composite_inked_wide_mask(
+                        &twin,
+                        &ink,
+                        (2, 1),
+                        alpha,
+                        mode,
+                        Some(&mask),
+                        None,
+                    );
+                }
+            }
+            tops_are(&wide, &narrow, &what);
+            assert_ne!(
+                wide.data,
+                narrow.widened().data,
+                "{what}: nothing refined below a byte"
+            );
+            assert_eq!(through.data, narrow.data, "{what}: an 8-bit canvas");
+        }
+    }
+}

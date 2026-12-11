@@ -246,6 +246,45 @@ fn luma16(color: Color16, today: u8) -> u32 {
     hold(value.min(65_535) as u32, today)
 }
 
+/// `Lum` of 11.3.5.3 at sixteen bits, 0.30, 0.59 and 0.11 as
+/// [`luminosity`](super::luminosity) weighs the bytes, held to `today`, that
+/// read of the top bytes.
+fn luminosity16(light: [u32; 3], today: u8) -> u32 {
+    let value =
+        (u64::from(light[0]) * 300 + u64::from(light[1]) * 590 + u64::from(light[2]) * 110 + 500)
+            / 1000;
+    hold(value.min(65_535) as u32, today)
+}
+
+/// A 16-bit pixel of `format`, its 8-bit format, read as a soft mask at
+/// sixteen bits ([`Canvas::to_wide_mask`]): its alpha sample, or `Lum` of its
+/// light, each held to `byte`, what [`mask_value`] reads off its top bytes.
+fn mask_value16(kind: MaskKind, format: PixelFormat, pixel: &[u8], byte: u8) -> u32 {
+    let at = |i: usize| sample(pixel, i);
+    let value = match (kind, format) {
+        (MaskKind::Alpha, PixelFormat::Gray8 | PixelFormat::Rgb8 | PixelFormat::Bgr8) => 65_535,
+        (MaskKind::Alpha, PixelFormat::GrayA8) => at(1),
+        (MaskKind::Alpha, PixelFormat::Rgba8 | PixelFormat::Bgra8 | PixelFormat::LabA8) => at(3),
+        (MaskKind::Alpha, PixelFormat::CmykA8) => at(4),
+        (MaskKind::Alpha, PixelFormat::Plates { .. }) => at((pixel.len() / 2).saturating_sub(1)),
+        (MaskKind::Luminosity, PixelFormat::Gray8 | PixelFormat::GrayA8) => at(0),
+        (MaskKind::Luminosity, PixelFormat::Rgb8 | PixelFormat::Rgba8) => {
+            return luminosity16([at(0), at(1), at(2)], byte);
+        }
+        (MaskKind::Luminosity, PixelFormat::Bgr8 | PixelFormat::Bgra8) => {
+            return luminosity16([at(2), at(1), at(0)], byte);
+        }
+        (MaskKind::Luminosity, PixelFormat::CmykA8 | PixelFormat::Plates { .. }) => {
+            return luminosity16(cmyk_to_rgb16([at(0), at(1), at(2), at(3)]), byte);
+        }
+        (MaskKind::Luminosity, PixelFormat::LabA8) => {
+            return luminosity16(lab_to_rgb16([at(0), at(1), at(2)]), byte);
+        }
+        _ => u32::from(widen(byte)),
+    };
+    hold(value, byte)
+}
+
 /// A [`PixelFormat::LabA16`] pixel's three samples as sRGB at sixteen bits:
 /// the encoding `L/100`, `(a + 128)/255`, `(b + 128)/255` read at sixteen
 /// bits through `tinker-pdf-color`'s 16-bit evaluation, each channel held to
@@ -862,6 +901,116 @@ impl Canvas {
         }
     }
 
+    /// [`Canvas::composite`] through a mask at sixteen bits
+    /// (`docs/design/sixteen-bit.md`, "Coverage"): on a 16-bit canvas each
+    /// pixel's coverage enters at sixteen bits, so a clip's or a soft mask's
+    /// edge composites a group or a cell at the precision it was made at; on
+    /// an 8-bit canvas, the composite through its top bytes.
+    pub fn composite_wide_mask(
+        &mut self,
+        src: &Canvas,
+        at: (i32, i32),
+        alpha: f64,
+        mode: BlendMode,
+        mask: Option<&WideMask>,
+        stop: Option<&dyn Fn() -> bool>,
+    ) {
+        if self.format.is_wide() {
+            self.composite_wide(src, None, at, alpha, mode, mask.map(Cover::Wide), stop);
+        } else {
+            let narrow = mask.map(WideMask::narrow);
+            self.composite(src, at, alpha, mode, narrow.as_ref(), stop);
+        }
+    }
+
+    /// [`Canvas::composite_tinted`] through a mask at sixteen bits, as
+    /// [`Canvas::composite_wide_mask`] takes one.
+    #[allow(clippy::too_many_arguments)]
+    pub fn composite_tinted_wide_mask(
+        &mut self,
+        src: &Canvas,
+        color: Color,
+        at: (i32, i32),
+        alpha: f64,
+        mode: BlendMode,
+        mask: Option<&WideMask>,
+        stop: Option<&dyn Fn() -> bool>,
+    ) {
+        if self.format.is_wide() {
+            self.composite_tinted_wide(src, color, at, alpha, mode, mask.map(Cover::Wide), stop);
+        } else {
+            let narrow = mask.map(WideMask::narrow);
+            self.composite_tinted(src, color, at, alpha, mode, narrow.as_ref(), stop);
+        }
+    }
+
+    /// [`Canvas::composite_inked`] through a mask at sixteen bits, as
+    /// [`Canvas::composite_wide_mask`] takes one.
+    #[allow(clippy::too_many_arguments)]
+    pub fn composite_inked_wide_mask(
+        &mut self,
+        src: &Canvas,
+        ink: &PlateInk,
+        at: (i32, i32),
+        alpha: f64,
+        mode: BlendMode,
+        mask: Option<&WideMask>,
+        stop: Option<&dyn Fn() -> bool>,
+    ) {
+        if self.format.is_wide() {
+            self.composite_inked_wide(src, ink, at, alpha, mode, mask.map(Cover::Wide), stop);
+        } else {
+            let narrow = mask.map(WideMask::narrow);
+            self.composite_inked(src, ink, at, alpha, mode, narrow.as_ref(), stop);
+        }
+    }
+
+    /// [`Canvas::to_mask`] at sixteen bits (`docs/design/sixteen-bit.md`,
+    /// "Groups, soft masks and knockout"): on a 16-bit canvas a luminosity
+    /// mask is `Lum` of each pixel's light at sixteen bits, and an alpha mask
+    /// its 16-bit alpha, each held to the byte [`Canvas::to_mask`] reads
+    /// there, so the wide mask's top bytes are that mask. A `transfer` maps
+    /// the byte, its 256 entries being all it states, and the result is
+    /// widened. On an 8-bit canvas, [`Canvas::to_mask`] widened.
+    #[must_use]
+    pub fn to_wide_mask(
+        &self,
+        at: (i32, i32),
+        kind: MaskKind,
+        transfer: Option<&[u8; 256]>,
+    ) -> WideMask {
+        let bytes = self.to_mask(at, kind, transfer);
+        let mut wide = WideMask::widen(&bytes);
+        if !self.format.is_wide() || transfer.is_some() {
+            return wide;
+        }
+        let format = self.format.narrow();
+        let pixel_bytes = self.format.pixel_bytes();
+        let width = self.width as usize;
+        if width == 0 {
+            return wide;
+        }
+        for (row, (out, read)) in wide
+            .data
+            .chunks_exact_mut(width)
+            .zip(bytes.data.chunks_exact(width))
+            .enumerate()
+        {
+            let start = row * self.stride;
+            let Some(pixels) = self.data.get(start..start + width * pixel_bytes) else {
+                continue;
+            };
+            for ((slot, byte), pixel) in out
+                .iter_mut()
+                .zip(read)
+                .zip(pixels.chunks_exact(pixel_bytes))
+            {
+                *slot = mask_value16(kind, format, pixel, *byte) as u16;
+            }
+        }
+        wide
+    }
+
     /// [`Canvas::fill_mask_plates`] on a 16-bit canvas.
     pub(super) fn fill_mask_plates_wide(
         &mut self,
@@ -1146,7 +1295,8 @@ impl Canvas {
     /// depth: each pixel read across at both depths ([`read_across`]), or
     /// `tint` — its bytes and its samples — beside `src`'s alpha; the
     /// effective alpha `mul255(mul255(own, alpha), coverage)`, and at sixteen
-    /// bits held to it.
+    /// bits, the mask's coverage at sixteen bits where it has it, held to
+    /// it.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn composite_wide(
         &mut self,
@@ -1155,7 +1305,7 @@ impl Canvas {
         at: (i32, i32),
         alpha: f64,
         mode: BlendMode,
-        mask: Option<&Mask>,
+        mask: Option<Cover<'_>>,
         stop: Option<&dyn Fn() -> bool>,
     ) {
         let (level8, level16) = operation_levels(alpha);
@@ -1214,15 +1364,15 @@ impl Canvas {
                         None => continue,
                     },
                 };
-                let coverage = mask.map_or(255, |mask| {
+                let (coverage8, coverage16) = mask.map_or((255, 65_535), |mask| {
                     mask.at(ox.saturating_add(col as i32), oy.saturating_add(row as i32))
                 });
-                if coverage == 0 {
+                if coverage16 == 0 {
                     continue;
                 }
-                let effective8 = mul255(mul255(own.0, level8), u32::from(coverage));
+                let effective8 = mul255(mul255(own.0, level8), u32::from(coverage8));
                 let effective16 = hold(
-                    mul16(mul16(own.1, level16), u32::from(widen(coverage))),
+                    mul16(mul16(own.1, level16), coverage16),
                     effective8.min(255) as u8,
                 );
                 if effective16 == 0 {
@@ -1255,7 +1405,7 @@ impl Canvas {
         at: (i32, i32),
         alpha: f64,
         mode: BlendMode,
-        mask: Option<&Mask>,
+        mask: Option<Cover<'_>>,
         stop: Option<&dyn Fn() -> bool>,
     ) {
         if !src.format.has_alpha() {
@@ -1301,7 +1451,7 @@ impl Canvas {
         at: (i32, i32),
         alpha: f64,
         mode: BlendMode,
-        mask: Option<&Mask>,
+        mask: Option<Cover<'_>>,
         stop: Option<&dyn Fn() -> bool>,
     ) {
         let format = self.format.narrow();

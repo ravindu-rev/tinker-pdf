@@ -564,9 +564,14 @@ ink and its inverse by maximum undercolour removal, and Lab through
 `tinker-pdf-color`'s 16-bit conversions. Today's byte widened stands for what
 is not yet stated at sixteen bits: a read where plates meet another format,
 black generation's tables, an 8-bit mask's coverage, a plates image's tints
-and level, and a resolved colour. A mask read off a 16-bit canvas, a
-composite of plates into light and a soft proof's display are today's read
-of the top bytes, widened where the result is 16-bit. `Canvas::narrowed` and
+and level, and a resolved colour. `to_mask` of a 16-bit canvas reads its top
+bytes, and `to_wide_mask` reads a soft mask at sixteen bits: a luminosity
+mask is `Lum` of each pixel's light, 0.30, 0.59 and 0.11 over `0..=65 535`,
+and an alpha mask the 16-bit alpha, each held to the byte `to_mask` reads
+there; a transfer maps that byte and is widened, and an 8-bit canvas's wide
+mask is `to_mask` widened. A composite of plates into light and a soft
+proof's display are today's read of the top bytes, widened where the result
+is 16-bit. `Canvas::narrowed` and
 `Canvas::widened` give a canvas's 8-bit twin and its 16-bit widening, and
 `Canvas::pixel16` a pixel at sixteen bits. The bitmap toolbox is a byte a
 channel and takes no 16-bit layout.
@@ -586,7 +591,10 @@ reduction discards the precision on purpose; `narrow` is the 8-bit mask and
 `fill_wide_mask_plates` composite through one: on a 16-bit canvas each
 pixel's coverage enters at sixteen bits, so an edge composites at the
 precision the sweep measured, and on an 8-bit canvas the fill is the 8-bit
-mask's. The units are the page frame's, so a tile measures what the page
+mask's. `composite_wide_mask`, `composite_tinted_wide_mask` and
+`composite_inked_wide_mask` composite a group or a cell through one in the
+same way, each pixel's coverage at sixteen bits on a 16-bit canvas and its
+top byte on an 8-bit one. The units are the page frame's, so a tile measures what the page
 measures (ruling 5).
 
 **The sampled paints at sixteen bits** (RC-07.6). An `ImageSource` may carry

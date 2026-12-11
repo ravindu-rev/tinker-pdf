@@ -23,6 +23,7 @@ mod plates;
 mod run_shadows;
 pub mod shading;
 
+use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -45,7 +46,8 @@ use tinker_pdf_font::Outline;
 use tinker_pdf_raster::{
     canvas::{Canvas, Channels, Color, InkTables, MaskKind, PixelFormat, PlateInk, Unmarked},
     fill::{
-        fill_hard_with, fill_outline, fill_outline_hard, fill_with, FillScratch, HardEdge, Mask,
+        fill_hard_with, fill_outline, fill_outline_hard, fill_outline_wide, fill_wide_with,
+        fill_with, FillScratch, HardEdge, Mask, WideMask,
     },
     fragments::Fragments,
     geom::{FillRule, Path},
@@ -1260,10 +1262,80 @@ struct Forced {
 /// their addresses, which is what lets an image run opened under them go on
 /// across it (`ImageRun::masks`).
 struct Held {
-    clip: Option<Arc<Mask>>,
-    soft: Option<Arc<Mask>>,
+    clip: Option<Arc<Coverage>>,
+    soft: Option<Arc<Coverage>>,
     clip_bounds: Option<Bounds>,
     soft_bounds: Option<Bounds>,
+}
+
+/// A paint's, a clip's or a soft mask's coverage: its bytes, and on a 16-bit
+/// canvas the same coverage at sixteen bits, whose top bytes are the bytes
+/// (`docs/design/sixteen-bit.md`, "Coverage"). Whatever reads bytes reads it
+/// as the [`Mask`] it derefs to; a paint, a group's result and a pattern's
+/// cells on a 16-bit canvas composite through the coverage at sixteen bits.
+#[derive(Debug)]
+struct Coverage {
+    bytes: Mask,
+    wide: Option<WideMask>,
+}
+
+impl Coverage {
+    /// Coverage measured at eight bits.
+    fn narrow(bytes: Mask) -> Coverage {
+        Coverage { bytes, wide: None }
+    }
+
+    /// Coverage measured at sixteen bits, its bytes the top bytes.
+    fn of_wide(wide: WideMask) -> Coverage {
+        Coverage {
+            bytes: wide.narrow(),
+            wide: Some(wide),
+        }
+    }
+
+    /// The coverage at sixteen bits: its own, or its bytes widened where it
+    /// was measured at eight.
+    fn wide(&self) -> Cow<'_, WideMask> {
+        match &self.wide {
+            Some(wide) => Cow::Borrowed(wide),
+            None => Cow::Owned(WideMask::widen(&self.bytes)),
+        }
+    }
+}
+
+impl std::ops::Deref for Coverage {
+    type Target = Mask;
+
+    fn deref(&self) -> &Mask {
+        &self.bytes
+    }
+}
+
+/// A clip's or a soft mask's bytes, borrowing the field alone, as `as_deref`
+/// would.
+trait MaskBytes {
+    fn bytes(&self) -> Option<&Mask>;
+}
+
+impl MaskBytes for Option<Arc<Coverage>> {
+    fn bytes(&self) -> Option<&Mask> {
+        self.as_deref().map(|coverage| &coverage.bytes)
+    }
+}
+
+/// Composites a group's result onto `parent` through the soft mask in force
+/// at its `Do` (11.6.6), at sixteen bits where the mask has them.
+fn composite_result(
+    parent: &mut Canvas,
+    buffer: &Canvas,
+    (at, alpha, blend): ((i32, i32), f64, RasterBlend),
+    soft: Option<&Coverage>,
+    stop: Option<&dyn Fn() -> bool>,
+) {
+    match soft.and_then(|soft| soft.wide.as_ref()) {
+        Some(wide) => parent.composite_wide_mask(buffer, at, alpha, blend, Some(wide), stop),
+        None => parent.composite(buffer, at, alpha, blend, soft.map(|soft| &soft.bytes), stop),
+    }
 }
 
 /// A transparency group being rendered: everything the parent needs back.
@@ -1279,14 +1351,14 @@ struct GroupFrame {
     /// `/BM` at the `Do`, likewise.
     blend: RasterBlend,
     /// The clip in force at the `Do`, in device pixels.
-    clip: Option<Arc<Mask>>,
+    clip: Option<Arc<Coverage>>,
     /// The soft mask in force at the `Do`, in device pixels.
     ///
     /// 11.6.6 resets it to None inside the group, so it masks the group's
     /// *result* rather than each element -- which is the whole drop-shadow
     /// idiom: a mask applied element by element shows the seams the group
     /// exists to remove.
-    soft: Option<Arc<Mask>>,
+    soft: Option<Arc<Coverage>>,
     /// The page-frame rectangles of the two masks above, and of the parent's
     /// canvas. See [`Bounds`].
     clip_bounds: Option<Bounds>,
@@ -1348,8 +1420,8 @@ struct MaskFrame<'g> {
     transfer: Option<[u8; 256]>,
     /// The clip and soft mask to put back afterwards, with their page-frame
     /// rectangles and the parent canvas's.
-    clip: Option<Arc<Mask>>,
-    soft: Option<Arc<Mask>>,
+    clip: Option<Arc<Coverage>>,
+    soft: Option<Arc<Coverage>>,
     clip_bounds: Option<Bounds>,
     soft_bounds: Option<Bounds>,
     frame: Bounds,
@@ -1717,7 +1789,7 @@ pub struct Renderer<'g> {
     /// [`Renderer::run_reach`].
     unseen: Option<Bounds>,
     cut: Option<Bounds>,
-    clip: Option<Arc<Mask>>,
+    clip: Option<Arc<Coverage>>,
     /// The clip's rectangle on a render of the whole page. See [`Bounds`].
     clip_bounds: Option<Bounds>,
     /// The soft mask's rectangle on a render of the whole page.
@@ -1852,7 +1924,7 @@ pub struct Renderer<'g> {
     /// and the graphics state is PDF-level (ruling 8). It follows the clip
     /// stack's precedent exactly: `save_state` pushes it and `restore_state`
     /// pops it, so an `/SMask` set inside `q ... Q` does not survive the `Q`.
-    soft: Option<Arc<Mask>>,
+    soft: Option<Arc<Coverage>>,
     /// Soft-mask groups being rendered, innermost last.
     mask_frames: Vec<MaskFrame<'g>>,
     /// How many tiling-pattern cells this renderer is drawing inside
@@ -2539,8 +2611,8 @@ impl<'g> Renderer<'g> {
     /// neither.
     fn restore_held(&mut self, held: Held) {
         let restored = (
-            held.clip.as_deref().map(mask_id),
-            held.soft.as_deref().map(mask_id),
+            held.clip.bytes().map(mask_id),
+            held.soft.bytes().map(mask_id),
         );
         if self.run.is_some() && restored != self.mask_ids() {
             self.flush_run();
@@ -2966,7 +3038,7 @@ impl<'g> Renderer<'g> {
                 plates @ PixelFormat::Plates { .. },
                 Some(_),
             ) => plates,
-            _ => Self::group_format_of(space),
+            _ => group_format(space, self.canvas.format.is_wide()),
         }
     }
 
@@ -3152,8 +3224,8 @@ impl<'g> Renderer<'g> {
     /// How the clip and the soft mask in force can be told apart cheaply.
     fn mask_ids(&self) -> (Option<MaskId>, Option<MaskId>) {
         (
-            self.clip.as_deref().map(mask_id),
-            self.soft.as_deref().map(mask_id),
+            self.clip.bytes().map(mask_id),
+            self.soft.bytes().map(mask_id),
         )
     }
 
@@ -3256,8 +3328,8 @@ impl<'g> Renderer<'g> {
         let combined = self.combined_mask();
         let clip = combined
             .as_ref()
-            .or(self.clip.as_deref())
-            .or(self.soft.as_deref());
+            .or(self.clip.bytes())
+            .or(self.soft.bytes());
         let marked = put_marks(&mut self.canvas, run.marks);
         run.fragments.composite_region_inked(
             &mut self.canvas,
@@ -3581,7 +3653,7 @@ impl<'g> Renderer<'g> {
             return;
         }
         let soft = self.soft.take();
-        let unmasked = self.coverage(shape, None);
+        let unmasked = self.coverage_bytes(shape, None);
         self.soft = soft;
         self.record(&unmasked, entry);
     }
@@ -3594,7 +3666,7 @@ impl<'g> Renderer<'g> {
             return None;
         }
         let soft = self.soft.take();
-        let unmasked = self.coverage(shape, None);
+        let unmasked = self.coverage_bytes(shape, None);
         self.soft = soft;
         Some(unmasked)
     }
@@ -3717,8 +3789,8 @@ impl<'g> Renderer<'g> {
             let combined = self.combined_mask();
             let clip = combined
                 .as_ref()
-                .or(self.clip.as_deref())
-                .or(self.soft.as_deref());
+                .or(self.clip.bytes())
+                .or(self.soft.bytes());
             run.fragments.composite_region_inked(
                 &mut canvas,
                 run.covered,
@@ -3756,11 +3828,10 @@ impl<'g> Renderer<'g> {
                 // black generation and undercolour removal at its `Do`.
                 let held = (frame.removal.is_some() && inks(parent.format))
                     .then(|| parent.set_ink_tables(frame.removal.clone()));
-                parent.composite(
+                composite_result(
+                    &mut parent,
                     &buffer,
-                    frame.at,
-                    frame.alpha,
-                    frame.blend,
+                    (frame.at, frame.alpha, frame.blend),
                     frame.soft.as_deref(),
                     None,
                 );
@@ -3813,22 +3884,6 @@ impl<'g> Renderer<'g> {
             PixelFormat::Bgr16 | PixelFormat::Bgra16 => PixelFormat::Bgra16,
             plates @ PixelFormat::Plates16 { .. } => plates,
         }
-    }
-
-    /// The buffer a transparency group declaring `space` composites in
-    /// (11.6.6).
-    ///
-    /// Keyed by the shape of the space rather than by its identity, which is
-    /// all a blend formula needs: how many components, whether they are
-    /// subtractive, and — for `/Lab` — whether they need encoding into 0..1
-    /// before 11.3.5's formulas can say anything about them at all.
-    ///
-    /// **Every space `GroupSpace` can name now has a buffer**, which is why
-    /// this returns a format rather than an `Option` and why
-    /// `RenderWarning::UnsupportedGroupSpace` no longer exists: a variant
-    /// nothing can reach is a claim rather than a check.
-    fn group_format_of(space: tinker_pdf_content::GroupSpace) -> PixelFormat {
-        group_format(space)
     }
 
     fn open_group(&mut self, group: tinker_pdf_content::Group, state: &GraphicsState) -> bool {
@@ -3918,7 +3973,7 @@ impl<'g> Renderer<'g> {
         let opaque = state.fill_alpha >= 1.0
             && state.blend == tinker_pdf_content::BlendMode::Normal
             && self.soft.is_none();
-        let removal = if format == PixelFormat::Rgba8 {
+        let removal = if format.narrow() == PixelFormat::Rgba8 {
             self.removal_for(state.stored_parameters())
         } else {
             None
@@ -3984,8 +4039,7 @@ impl<'g> Renderer<'g> {
         alpha: f64,
         blend: tinker_pdf_content::BlendMode,
     ) {
-        let (x0, y0, width, height) =
-            paint_region(bounds, self.clip.as_deref(), None, self.device());
+        let (x0, y0, width, height) = paint_region(bounds, self.clip.bytes(), None, self.device());
         let framed = region_within(bounds, &[self.clip_bounds], self.frame);
         let format = Self::alpha_format(self.canvas.format);
         let (format, plate_bytes) = match self.plates_within_bound(format, framed.area()) {
@@ -4110,11 +4164,10 @@ impl<'g> Renderer<'g> {
         // shows through every seam the group exists to remove.
         let stop = self.stop_predicate();
         let held = self.hold_removal(&frame.removal);
-        self.canvas.composite(
+        composite_result(
+            &mut self.canvas,
             &buffer,
-            frame.at,
-            frame.alpha,
-            frame.blend,
+            (frame.at, frame.alpha, frame.blend),
             soft.as_deref(),
             Some(&stop),
         );
@@ -4272,9 +4325,19 @@ impl<'g> Renderer<'g> {
         // it; carried as the mask's outside value rather than as a field of it
         // the size of the canvas, so a pale mask costs its box as a black one
         // does (`docs/design/performance.md`, P-25).
-        let mask = buffer
-            .to_mask(frame.at, frame.kind, frame.transfer.as_ref())
-            .with_outside(frame.outside);
+        let mask = if buffer.format.is_wide() {
+            Coverage::of_wide(
+                buffer
+                    .to_wide_mask(frame.at, frame.kind, frame.transfer.as_ref())
+                    .with_outside(257 * u16::from(frame.outside)),
+            )
+        } else {
+            Coverage::narrow(
+                buffer
+                    .to_mask(frame.at, frame.kind, frame.transfer.as_ref())
+                    .with_outside(frame.outside),
+            )
+        };
         self.counts.soft_mask_pixels = self
             .counts
             .soft_mask_pixels
@@ -4476,7 +4539,7 @@ impl<'g> Renderer<'g> {
         // placed in the default space of the stream the fill is in (8.7.2).
         let to_device = shading.placed(matrix.then(&state.pattern_space).then(&self.base));
         let stop = self.stop_predicate();
-        let area = self.coverage(shape, Some(&stop));
+        let area = self.coverage_bytes(shape, Some(&stop));
         let alpha = alpha.clamp(0.0, 1.0);
         let mode = blend_mode(state.blend);
         let set = self.device_set(state, alpha, shading_family(shading), true);
@@ -5159,9 +5222,21 @@ impl<'g> Renderer<'g> {
                     x.round().clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32,
                     y.round().clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32,
                 );
-                match (tint, &plating) {
+                // On a 16-bit canvas each cell composites through the fill's
+                // coverage at sixteen bits.
+                let canvas = &mut self.canvas;
+                match (tint, &plating, coverage.wide.as_ref()) {
                     // The colorants the colour names, by plate.
-                    (Some(_), Plating::Ink(ink)) => self.canvas.composite_inked(
+                    (Some(_), Plating::Ink(ink), Some(wide)) => canvas.composite_inked_wide_mask(
+                        &tile,
+                        ink,
+                        at,
+                        alpha,
+                        mode,
+                        Some(wide),
+                        Some(&stop),
+                    ),
+                    (Some(_), Plating::Ink(ink), None) => canvas.composite_inked(
                         &tile,
                         ink,
                         at,
@@ -5170,7 +5245,16 @@ impl<'g> Renderer<'g> {
                         Some(&coverage),
                         Some(&stop),
                     ),
-                    (Some(tint), _) => self.canvas.composite_tinted(
+                    (Some(tint), _, Some(wide)) => canvas.composite_tinted_wide_mask(
+                        &tile,
+                        tint,
+                        at,
+                        alpha,
+                        mode,
+                        Some(wide),
+                        Some(&stop),
+                    ),
+                    (Some(tint), _, None) => canvas.composite_tinted(
                         &tile,
                         tint,
                         at,
@@ -5179,9 +5263,11 @@ impl<'g> Renderer<'g> {
                         Some(&coverage),
                         Some(&stop),
                     ),
-                    (None, _) => {
-                        self.canvas
-                            .composite(&tile, at, alpha, mode, Some(&coverage), Some(&stop));
+                    (None, _, Some(wide)) => {
+                        canvas.composite_wide_mask(&tile, at, alpha, mode, Some(wide), Some(&stop));
+                    }
+                    (None, _, None) => {
+                        canvas.composite(&tile, at, alpha, mode, Some(&coverage), Some(&stop));
                     }
                 }
                 if self.records(set.entry) {
@@ -5251,7 +5337,7 @@ impl<'g> Renderer<'g> {
         path: &Path,
         rule: FillRule,
         stop: Option<&dyn Fn() -> bool>,
-    ) -> (Mask, Bounds) {
+    ) -> (Coverage, Bounds) {
         let soft = self.soft.take();
         let soft_bounds = self.soft_bounds.take();
         let bounds = self.page_region(Shape::Fill(path, rule));
@@ -5270,11 +5356,11 @@ impl<'g> Renderer<'g> {
     /// stroked text. It now costs its own bounding box. A path is filled; a
     /// stroke's outline, which the pen wrote into the scratch as edges, is
     /// swept as it stands, over the region its path would have had.
-    fn coverage(&mut self, shape: Shape<'_>, stop: Option<&dyn Fn() -> bool>) -> Mask {
+    fn coverage_bytes(&mut self, shape: Shape<'_>, stop: Option<&dyn Fn() -> bool>) -> Mask {
         let (x0, y0, width, height) = paint_region(
             self.bounds_of(shape),
-            self.clip.as_deref(),
-            self.soft.as_deref(),
+            self.clip.bytes(),
+            self.soft.bytes(),
             self.device(),
         );
         #[cfg(test)]
@@ -5334,6 +5420,75 @@ impl<'g> Renderer<'g> {
             mask.intersect_in_place(soft);
         }
         mask
+    }
+
+    /// [`Renderer::coverage_bytes`] at the canvas's depth: on a 16-bit canvas
+    /// the shape is swept at sixteen bits (`fill_wide_with`,
+    /// `fill_outline_wide`) and multiplied by the clip and the soft mask at
+    /// sixteen bits, its top bytes the mask `coverage_bytes` makes; a hard
+    /// edge, which discards the precision on purpose, is its mask widened.
+    fn coverage(&mut self, shape: Shape<'_>, stop: Option<&dyn Fn() -> bool>) -> Coverage {
+        if !self.canvas.format.is_wide() {
+            return Coverage::narrow(self.coverage_bytes(shape, stop));
+        }
+        let (x0, y0, width, height) = paint_region(
+            self.bounds_of(shape),
+            self.clip.bytes(),
+            self.soft.bytes(),
+            self.device(),
+        );
+        #[cfg(test)]
+        {
+            self.mask_pixels = self
+                .mask_pixels
+                .saturating_add(u64::from(width) * u64::from(height));
+        }
+        let level = self.level();
+        let mut mask = match (shape, self.hard_rule(level)) {
+            (Shape::Fill(path, rule), None) => fill_wide_with(
+                &mut self.scratch,
+                path,
+                rule,
+                x0,
+                y0,
+                width,
+                height,
+                self.tolerance,
+                stop,
+            ),
+            (Shape::Fill(path, rule), Some(edge)) => WideMask::widen(&fill_hard_with(
+                &mut self.scratch,
+                path,
+                rule,
+                x0,
+                y0,
+                width,
+                height,
+                self.tolerance,
+                stop,
+                edge,
+            )),
+            (Shape::Stroke, None) => {
+                fill_outline_wide(&mut self.scratch, x0, y0, width, height, stop)
+            }
+            (Shape::Stroke, Some(edge)) => WideMask::widen(&fill_outline_hard(
+                &mut self.scratch,
+                x0,
+                y0,
+                width,
+                height,
+                stop,
+                edge,
+            )),
+        };
+        mask.quantise(level);
+        if let Some(clip) = &self.clip {
+            mask.intersect_in_place(&clip.wide());
+        }
+        if let Some(soft) = &self.soft {
+            mask.intersect_in_place(&soft.wide());
+        }
+        Coverage::of_wide(mask)
     }
 
     /// Rasterizes a path and composites it, unless the render has been
@@ -5406,7 +5561,7 @@ impl<'g> Renderer<'g> {
     /// everywhere else.
     fn composite_paint(
         &mut self,
-        mask: &Mask,
+        mask: &Coverage,
         paint: Paint<'_>,
         plating: &Plating,
         alpha: f64,
@@ -5416,13 +5571,20 @@ impl<'g> Renderer<'g> {
         let held = self.hold_removal(&set.removal);
         let marks = self.marks(paint, plating);
         let marked = put_marks(&mut self.canvas, marks);
-        match plating {
-            Plating::Ink(ink) => self.canvas.fill_mask_plates(mask, ink, alpha, mode),
-            Plating::Light => {
+        match (plating, &mask.wide) {
+            (Plating::Ink(ink), Some(wide)) => {
+                self.canvas.fill_wide_mask_plates(wide, ink, alpha, mode);
+            }
+            (Plating::Ink(ink), None) => self.canvas.fill_mask_plates(mask, ink, alpha, mode),
+            (Plating::Light, Some(wide)) => {
+                self.canvas
+                    .fill_wide_mask_inked(wide, paint.light, paint.ink, alpha, mode);
+            }
+            (Plating::Light, None) => {
                 self.canvas
                     .fill_mask_inked(mask, paint.light, paint.ink, alpha, mode);
             }
-            Plating::Nothing => {}
+            (Plating::Nothing, _) => {}
         }
         put_back_marks(&mut self.canvas, marked);
         self.release_removal(held);
@@ -5474,7 +5636,7 @@ impl<'g> Renderer<'g> {
     /// asked `fill` for. So a tile composites exactly the page's pixels under
     /// it (ruling 5), and the clip multiplies into a mask already hardened
     /// when anti-aliasing is off, as it does on the path route.
-    fn placed_glyph(&self, local: &Mask, origin: [i32; 2], soft: bool) -> Mask {
+    fn placed_glyph(&self, local: &Mask, origin: [i32; 2], soft: bool) -> Coverage {
         let soft = if soft { self.soft.as_deref() } else { None };
         let left = i64::from(origin[0]) + i64::from(local.x0);
         let top = i64::from(origin[1]) + i64::from(local.y0);
@@ -5485,7 +5647,7 @@ impl<'g> Renderer<'g> {
             bottom: top + i64::from(local.height),
         };
         let mut region = placed.meet(Bounds::of_rect(self.device()));
-        for limit in [self.clip.as_deref(), soft]
+        for limit in [self.clip.bytes(), soft.map(|soft| &soft.bytes)]
             .into_iter()
             .flatten()
             .filter_map(Bounds::limit_of)
@@ -5514,13 +5676,25 @@ impl<'g> Renderer<'g> {
                 target.copy_from_slice(source);
             }
         }
+        // On a 16-bit canvas the glyph's bytes, its cache's, are widened and
+        // the clip and the soft mask multiply in at sixteen bits.
+        if self.canvas.format.is_wide() {
+            let mut wide = WideMask::widen(&mask);
+            if let Some(clip) = &self.clip {
+                wide.intersect_in_place(&clip.wide());
+            }
+            if let Some(soft) = soft {
+                wide.intersect_in_place(&soft.wide());
+            }
+            return Coverage::of_wide(wide);
+        }
         if let Some(clip) = &self.clip {
             mask.intersect_in_place(clip);
         }
         if let Some(soft) = soft {
             mask.intersect_in_place(soft);
         }
-        mask
+        Coverage::narrow(mask)
     }
 
     /// The question the rasterizer asks while it is working.
@@ -5656,7 +5830,7 @@ impl<'g> Renderer<'g> {
                     interpolate: image.interpolate,
                     alpha: 1.0,
                     blend: RasterBlend::Normal,
-                    clip: self.clip.as_deref(),
+                    clip: self.clip.bytes(),
                     tint: image.stencil.then_some(Color::WHITE),
                     ink: None,
                     plates: None,
@@ -5677,7 +5851,7 @@ impl<'g> Renderer<'g> {
         // Black generation on an ink buffer takes each sample's light into
         // ink as it is drawn, so such an image composites on its own rather
         // than through a run, which holds no tables.
-        let removing = set.removal.is_some() && self.canvas.format == PixelFormat::CmykA8;
+        let removing = set.removal.is_some() && self.canvas.format.narrow() == PixelFormat::CmykA8;
         // 8.9.6.2: a stencil selects where the *current fill colour* is
         // painted; it has no colour of its own. That colour is a flat fill
         // like any other, so a canvas compositing in ink is handed its own
@@ -5693,7 +5867,7 @@ impl<'g> Renderer<'g> {
             },
             _ if image.stencil
                 && matches!(
-                    self.canvas.format,
+                    self.canvas.format.narrow(),
                     PixelFormat::CmykA8 | PixelFormat::Plates { .. }
                 ) =>
             {
@@ -5718,7 +5892,7 @@ impl<'g> Renderer<'g> {
                 }
             }
             quad.close();
-            let area = self.coverage(Shape::Fill(&quad, FillRule::NonZero), None);
+            let area = self.coverage_bytes(Shape::Fill(&quad, FillRule::NonZero), None);
             self.knockout_restore(&area);
         }
         // Whether this draw joins the run held back so that abutting images do
@@ -5805,8 +5979,8 @@ impl<'g> Renderer<'g> {
         let combined = self.combined_mask();
         let clip = combined
             .as_ref()
-            .or(self.clip.as_deref())
-            .or(self.soft.as_deref());
+            .or(self.clip.bytes())
+            .or(self.soft.bytes());
         let draw = ImageDraw {
             image: ImageSource {
                 wide: None,
@@ -7250,7 +7424,7 @@ impl Device for Renderer<'_> {
                 mesh,
                 to_device,
                 area.as_ref(),
-                shape_area.as_deref(),
+                shape_area.bytes(),
                 limit,
                 alpha,
                 mode,
@@ -7284,7 +7458,7 @@ impl Device for Renderer<'_> {
             Overprint::fill(state),
             plates.as_ref().map(SpaceTints::marks),
         );
-        self.record_shading(&shading, &inverse, shape_area.as_deref(), set.entry);
+        self.record_shading(&shading, &inverse, shape_area.bytes(), set.entry);
         let (ox, oy, width, height) = self.device();
         let (x_start, y_start, x_end, y_end) =
             area.as_ref().map_or((0, 0, width, height), |mask| {
@@ -8013,7 +8187,10 @@ pub fn spots_within_bytes(pixels: u64) -> usize {
 /// the black generation and undercolour removal in force (10.4.2.4):
 /// `CmykA8`, and plates, whose process plates are `CmykA8`'s.
 fn inks(format: PixelFormat) -> bool {
-    matches!(format, PixelFormat::CmykA8 | PixelFormat::Plates { .. })
+    matches!(
+        format.narrow(),
+        PixelFormat::CmykA8 | PixelFormat::Plates { .. }
+    )
 }
 
 /// The bytes a buffer of `format` holds over `pixels` pixels where it is
@@ -8134,14 +8311,26 @@ pub fn page_canvas_in(width_pt: f64, height_pt: f64, scale: f64, format: PixelFo
 }
 
 /// The buffer a transparency group declaring `space` composites in (11.6.6),
-/// or `None` for a space this build does not blend in.
+/// on a page of sixteen bits a component where `wide` says so
+/// (`docs/design/sixteen-bit.md`, "Groups, soft masks and knockout").
+///
+/// Keyed by the shape of the space rather than by its identity, which is all
+/// a blend formula needs: how many components, whether they are subtractive,
+/// and — for `/Lab` — whether they need encoding into 0..1 before 11.3.5's
+/// formulas can say anything about them at all. Every space `GroupSpace` can
+/// name has a buffer, so this returns a format rather than an `Option`.
 #[must_use]
-pub fn group_format(space: tinker_pdf_content::GroupSpace) -> PixelFormat {
-    match space {
+pub fn group_format(space: tinker_pdf_content::GroupSpace, wide: bool) -> PixelFormat {
+    let format = match space {
         tinker_pdf_content::GroupSpace::Gray => PixelFormat::GrayA8,
         tinker_pdf_content::GroupSpace::Rgb => PixelFormat::Rgba8,
         tinker_pdf_content::GroupSpace::Cmyk => PixelFormat::CmykA8,
         tinker_pdf_content::GroupSpace::Lab => PixelFormat::LabA8,
+    };
+    if wide {
+        format.wide()
+    } else {
+        format
     }
 }
 
@@ -11986,7 +12175,7 @@ mod tests {
             );
             assert_eq!(
                 r.clip_bounds,
-                r.clip.as_deref().map(Bounds::of_mask),
+                r.clip.bytes().map(Bounds::of_mask),
                 "{step}: the clip's rectangle"
             );
             assert_eq!(r.clip.as_ref().map_or(0, |clip| clip.outside), 0, "{step}");
@@ -12130,6 +12319,132 @@ mod tests {
             b: grey,
         };
         state
+    }
+
+    /// **A 16-bit page tops out at its 8-bit page** (RC-07.8). Eight pages —
+    /// an isolated and a non-isolated group, a knockout group, groups in
+    /// `/DeviceCMYK` and in `/Lab`, a luminosity and an alpha soft mask, and
+    /// a tiling pattern — each painting edges at
+    /// fractions of a pixel and at fractions of opacity, rendered on each
+    /// 16-bit format beside its 8-bit one: every sample's top byte is the
+    /// 8-bit page's byte, and every page refines below a byte somewhere, so
+    /// its groups, masks and cells composited at sixteen bits rather than as
+    /// bytes widened.
+    #[test]
+    fn a_sixteen_bit_page_tops_out_at_the_eight_bit_page() {
+        use tinker_pdf_content::GroupSpace;
+        let normal = tinker_pdf_content::BlendMode::Normal;
+        let with = |grey: u8, alpha: f64, blend: tinker_pdf_content::BlendMode| {
+            let mut state = filled(grey);
+            state.fill_alpha = alpha;
+            state.blend = blend;
+            state
+        };
+        let in_group = |r: &mut Renderer<'_>,
+                        isolated: bool,
+                        knockout: bool,
+                        space: Option<tinker_pdf_content::GroupSpace>| {
+            r.fill_path(
+                &rect_path(2.5, 3.25, 30.75, 20.5),
+                &with(90, 1.0, normal),
+                false,
+            );
+            let group = tinker_pdf_content::Group {
+                isolated,
+                knockout,
+                space,
+            };
+            assert!(r.begin_group(group, &with(0, 0.6, normal)));
+            let multiply = with(40, 0.55, tinker_pdf_content::BlendMode::Multiply);
+            r.fill_path(&rect_path(6.3, 5.7, 24.9, 27.2), &multiply, false);
+            r.fill_path(
+                &rect_path(14.1, 9.4, 35.6, 33.3),
+                &with(200, 0.7, normal),
+                false,
+            );
+            r.end_group();
+        };
+        let masked = |r: &mut Renderer<'_>, luminosity: bool| {
+            let mut mask = luminosity_mask(None);
+            mask.luminosity = luminosity;
+            assert!(r.begin_soft_mask(&mask, &rect_path(1.0, 1.0, 38.0, 38.0), &initial()));
+            r.fill_path(
+                &rect_path(4.4, 6.6, 27.7, 31.1),
+                &with(170, 0.65, normal),
+                false,
+            );
+            r.end_soft_mask();
+            r.fill_path(
+                &rect_path(0.5, 0.5, 36.5, 36.5),
+                &with(20, 1.0, normal),
+                false,
+            );
+        };
+        let pages = [
+            "an isolated group",
+            "a non-isolated group",
+            "a knockout group",
+            "a /DeviceCMYK group",
+            "a /Lab group",
+            "a luminosity soft mask",
+            "an alpha soft mask",
+            "a tiling pattern",
+        ];
+        let draw = |page: usize, format: PixelFormat| {
+            let tiles = Tiles::new([0.0, 0.0, 5.0, 5.0], 7.0, 7.0);
+            let canvas = Canvas::new(40, 40, format, Color::WHITE);
+            let mut r = Renderer::new(canvas, page_transform(40.0, 1.0), &tiles);
+            match page {
+                0 => in_group(&mut r, true, false, None),
+                1 => in_group(&mut r, false, false, None),
+                2 => in_group(&mut r, true, true, None),
+                3 => in_group(&mut r, true, false, Some(GroupSpace::Cmyk)),
+                4 => in_group(&mut r, false, false, Some(GroupSpace::Lab)),
+                5 => masked(&mut r, true),
+                6 => masked(&mut r, false),
+                _ => interpret(
+                    b"/Pattern cs /T0 scn 3.3 4.7 25.1 20.6 re f",
+                    Matrix::IDENTITY,
+                    &mut r,
+                    &OneChar,
+                ),
+            }
+            r.finish().0
+        };
+        for (page, what) in pages.iter().enumerate() {
+            for format in [
+                PixelFormat::Rgba8,
+                PixelFormat::Rgb8,
+                PixelFormat::Gray8,
+                PixelFormat::CmykA8,
+            ] {
+                let narrow = draw(page, format);
+                let wide = draw(page, format.wide());
+                assert_eq!(wide.format, format.wide(), "{what} on {format:?}");
+                assert_eq!(
+                    wide.narrowed().data,
+                    narrow.data,
+                    "{what} on {format:?}: the top bytes"
+                );
+                assert_ne!(
+                    wide.data,
+                    narrow.widened().data,
+                    "{what} on {format:?}: nothing refined below a byte"
+                );
+            }
+        }
+        // A group of each space composites in its format's 16-bit form on a
+        // 16-bit page, and in its 8-bit form on an 8-bit one.
+        for space in [
+            GroupSpace::Gray,
+            GroupSpace::Rgb,
+            GroupSpace::Cmyk,
+            GroupSpace::Lab,
+        ] {
+            let narrow = group_format(space, false);
+            assert!(!narrow.is_wide(), "{space:?}");
+            assert_eq!(group_format(space, true), narrow.wide(), "{space:?}");
+        }
     }
 
     /// **A soft mask with a pale backdrop is kept at its box and masks the

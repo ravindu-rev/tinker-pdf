@@ -4683,11 +4683,11 @@ pub(crate) fn draw_canvas<S: Drawn>(
             None | Some(tinker_pdf_content::GroupSpace::Cmyk) => PixelFormat::Plates {
                 spots: plan.spots(),
             },
-            Some(space) => tinker_pdf_render::group_format(space),
+            Some(space) => tinker_pdf_render::group_format(space, false),
         },
         None if forced.is_some() => PixelFormat::Gray8,
         None => page_space
-            .map(tinker_pdf_render::group_format)
+            .map(|space| tinker_pdf_render::group_format(space, options.format.is_wide()))
             .unwrap_or_else(|| {
                 let asked = tinker_pdf_render::canvas_format(options.format);
                 // A grey or an RGB device composites on today's canvases of its
