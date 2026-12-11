@@ -37,6 +37,7 @@ use super::{
     Marks, Mask, MaskKind, PixelFormat, PlateInk, MAX_SPOT_PLATES, STOP_EVERY,
 };
 use crate::fill::WideMask;
+use crate::stripes::{mean_coverage, StripeMask};
 
 /// The most components a pixel carries: sixty-eight colour channels and an
 /// alpha, a plates pixel at the spot cap.
@@ -681,6 +682,52 @@ fn mixed16(
     out
 }
 
+/// One pixel of [`Canvas::fill_stripes_inked`] on a 16-bit canvas of red,
+/// green and blue: each colour channel's sample the one [`blend_wide`] writes
+/// there at the channel's own effective alpha — `levels`, in the order the
+/// pixel stores its channels — and the alpha's sample the one it writes at
+/// `mean`, the mean coverage's. Each composite starts from the pixel as it
+/// was; where all three levels are the mean, they are one composite, taken
+/// once.
+#[allow(clippy::too_many_arguments)]
+fn stripe_pixel_wide(
+    pixel: &mut [u8],
+    source: &[u32],
+    levels: [u32; 3],
+    mean: u32,
+    format: PixelFormat,
+    mode: BlendMode,
+    backdrop: u32,
+    marked: Marks,
+) {
+    if levels.iter().all(|&level| level == mean) {
+        blend_wide(pixel, source, mean, format, mode, backdrop, marked);
+        return;
+    }
+    // Red, green, blue and an alpha, two bytes each.
+    let mut before = [0u8; 8];
+    let width = pixel.len().min(before.len());
+    if let (Some(to), Some(from)) = (before.get_mut(..width), pixel.get(..width)) {
+        to.copy_from_slice(from);
+    }
+    let mut take = |level: u32, sample: usize| {
+        let mut word = before;
+        if let Some(word) = word.get_mut(..width) {
+            blend_wide(word, source, level, format, mode, backdrop, marked);
+        }
+        let bytes = 2 * sample..2 * sample + 2;
+        if let (Some(to), Some(from)) = (pixel.get_mut(bytes.clone()), word.get(bytes)) {
+            to.copy_from_slice(from);
+        }
+    };
+    for (sample, level) in levels.into_iter().enumerate() {
+        take(level, sample);
+    }
+    if format.has_alpha() {
+        take(mean, color_channels(format));
+    }
+}
+
 impl Canvas {
     /// The 8-bit canvas this 16-bit one refines: each sample's top byte, in
     /// the 8-bit counterpart of its format, at the same origin — and a copy
@@ -1093,6 +1140,61 @@ impl Canvas {
             .map(|channel| u32::from(widen(tints.get(channel).copied().unwrap_or(0))))
             .collect();
         self.fill_wide(mask, &source, color_alpha, levels, mode);
+    }
+
+    /// [`Canvas::fill_stripes_inked`] on a 16-bit canvas of red, green and
+    /// blue, `stored` the coverage each of its first three channels takes:
+    /// each colour channel's sample the 16-bit composite at its own coverage,
+    /// widened as an 8-bit mask's is, and the alpha's at the mean coverage's,
+    /// each at the effective alpha [`Canvas::fill_mask_inked`]'s 16-bit
+    /// composite gives that coverage — coverage, the colour's alpha and the
+    /// operation's multiplied at sixteen bits and held to their 8-bit product.
+    /// [`blend_wide`] holds each sample to the 8-bit composite at the same
+    /// coverage over the top bytes, so the top bytes are the 8-bit stripe
+    /// composite's.
+    pub(super) fn fill_stripes_wide(
+        &mut self,
+        mask: &StripeMask,
+        color: Color,
+        alpha: f64,
+        mode: BlendMode,
+        stored: [usize; 3],
+    ) {
+        let (level8, level16) = operation_levels(alpha);
+        if level16 == 0 {
+            return;
+        }
+        let format = self.format.narrow();
+        let word = encode_in(format, color, self.ink_tables.as_deref());
+        let source: Vec<u32> = word.iter().map(|byte| u32::from(widen(*byte))).collect();
+        let color_alpha16 = u32::from(widen(color.a));
+        // A coverage's effective alpha at sixteen bits, as `fill_wide`
+        // multiplies an 8-bit mask's.
+        let level = |coverage: u8| {
+            let effective8 = mul255(mul255(u32::from(coverage), u32::from(color.a)), level8);
+            hold(
+                mul16(mul16(u32::from(widen(coverage)), color_alpha16), level16),
+                effective8.min(255) as u8,
+            )
+        };
+        let marked = self.marks();
+        let (x0, y0, x1, y1) = mask.overlap_at(self.origin, self.width, self.height);
+        let (ox, oy) = self.origin;
+        for row in y0..y1 {
+            for col in x0..x1 {
+                let coverage =
+                    mask.at(ox.saturating_add(col as i32), oy.saturating_add(row as i32));
+                if coverage == [0; 3] {
+                    continue;
+                }
+                let levels = stored.map(|i| level(coverage.get(i).copied().unwrap_or(0)));
+                let mean = level(mean_coverage(coverage));
+                let backdrop = self.backdrop_alpha16(col, row);
+                if let Some(pixel) = self.wide_pixel_mut(col, row) {
+                    stripe_pixel_wide(pixel, &source, levels, mean, format, mode, backdrop, marked);
+                }
+            }
+        }
     }
 
     /// [`Canvas::blend_pixel_inked`] on a 16-bit canvas: the level as today

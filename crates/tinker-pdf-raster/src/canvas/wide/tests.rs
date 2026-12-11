@@ -991,3 +991,150 @@ fn a_composite_through_a_sixteen_bit_mask_tops_out_at_its_eight_bit_twin() {
         }
     }
 }
+
+/// **A 16-bit stripe composite tops out at the 8-bit one** (RC-10.3,
+/// `docs/design/lcd-text.md`): on every format, through a stripe mask of
+/// coverages apart and alike, under modes, alphas and a set in force, and in
+/// a non-isolated group's buffer, a 16-bit canvas's top bytes are the 8-bit
+/// canvas's after the same composites. And on a 16-bit canvas of red, green
+/// and blue each colour channel's samples are the 16-bit fill's through a
+/// mask of that channel's coverage alone, and the alpha's the fill's through
+/// a mask of the mean coverage, `(r + g + b + 1) / 3`, so the low bytes
+/// refine as a grey fill's do.
+#[test]
+fn a_sixteen_bit_stripe_composite_tops_out_at_the_eight_bit_one() {
+    use crate::stripes::StripeMask;
+    let mut stripes = StripeMask::empty(-2, 1, 20, 18);
+    for (i, pixel) in (0u32..).zip(stripes.data.iter_mut()) {
+        *pixel = match i % 6 {
+            0 => [(i * 41 % 256) as u8; 3],
+            1 => [255, (i * 7 % 256) as u8, 0],
+            _ => [
+                (i * 37 % 256) as u8,
+                ((i * 91 + 13) % 256) as u8,
+                ((i * 53 + 200) % 256) as u8,
+            ],
+        };
+    }
+    let picked = |pick: &dyn Fn([u8; 3]) -> u8| Mask {
+        x0: stripes.x0,
+        y0: stripes.y0,
+        width: stripes.width,
+        height: stripes.height,
+        data: stripes.data.iter().map(|&pixel| pick(pixel)).collect(),
+        outside: 0,
+    };
+    let colour = Color {
+        r: 210,
+        g: 40,
+        b: 90,
+        a: 200,
+    };
+    let ink = Some([20, 200, 60, 10]);
+    let ramp = mask_of(16, 16, |x, y| ((x * 11 + y * 7) % 256) as u8);
+    for format in formats() {
+        let mut narrow = Canvas::new(16, 16, format, Color::rgb(240, 230, 200));
+        let mut wide = Canvas::new(16, 16, format.wide(), Color::rgb(240, 230, 200));
+        for target in [&mut narrow, &mut wide] {
+            target.fill_mask(&ramp, Color::rgb(90, 20, 220), 0.6);
+        }
+        for (mode, colour, alpha) in [
+            (BlendMode::Normal, Color::rgb(30, 200, 120), 1.0),
+            (BlendMode::Normal, colour, 0.37),
+            (BlendMode::Multiply, colour, 0.8),
+            (BlendMode::Hue, colour, 0.9),
+        ] {
+            narrow.fill_stripes_inked(&stripes, colour, ink, alpha, mode);
+            wide.fill_stripes_inked(&stripes, colour, ink, alpha, mode);
+            tops_are(
+                &wide,
+                &narrow,
+                &format!("{format:?} in stripes under {mode:?} at {alpha}"),
+            );
+        }
+        for target in [&mut narrow, &mut wide] {
+            target.set_marked(Channels::of([0, 2]));
+            target.set_unmarked(Unmarked::Grouped);
+            target.fill_stripes_inked(&stripes, colour, ink, 0.55, BlendMode::Screen);
+        }
+        tops_are(
+            &wide,
+            &narrow,
+            &format!("{format:?} in stripes under a set"),
+        );
+
+        let group = |parent: Canvas| {
+            let buffer_format = if parent.format.is_wide() {
+                with_alpha(parent.format).wide()
+            } else {
+                with_alpha(parent.format)
+            };
+            let mut buffer = Canvas::new(12, 10, buffer_format, Color::TRANSPARENT).at_origin(2, 3);
+            buffer.adopt_backdrop(parent);
+            buffer.fill_stripes_inked(&stripes, colour, ink, 0.8, BlendMode::Normal);
+            buffer
+        };
+        tops_are(
+            &group(wide),
+            &group(narrow),
+            &format!("{format:?} in stripes in a non-isolated group"),
+        );
+    }
+
+    for (format, starts) in [
+        (PixelFormat::Rgb16, Color::rgb(250, 235, 90)),
+        (PixelFormat::Rgba16, Color::rgb(250, 235, 90)),
+        (PixelFormat::Rgba16, Color::TRANSPARENT),
+        (PixelFormat::Bgr16, Color::rgb(250, 235, 90)),
+        (PixelFormat::Bgra16, Color::TRANSPARENT),
+    ] {
+        let mut start = Canvas::new(16, 16, format, starts);
+        start.fill_mask(&ramp, Color::rgb(90, 20, 220), 0.6);
+        let (red_at, blue_at) = if format.is_blue_first() {
+            (2, 0)
+        } else {
+            (0, 2)
+        };
+        for alpha in [1.0, 0.5] {
+            let alone = |pick: &dyn Fn([u8; 3]) -> u8| {
+                let mut canvas = start.clone();
+                canvas.fill_mask(&picked(pick), colour, alpha);
+                canvas
+            };
+            let red = alone(&|[r, _, _]| r);
+            let green = alone(&|[_, g, _]| g);
+            let blue = alone(&|[_, _, b]| b);
+            let grey =
+                alone(&|[r, g, b]| ((u32::from(r) + u32::from(g) + u32::from(b) + 1) / 3) as u8);
+            let mut striped = start.clone();
+            striped.fill_stripes_inked(&stripes, colour, None, alpha, BlendMode::Normal);
+            let mut refined = 0;
+            for y in 0..16 {
+                for x in 0..16 {
+                    let what = format!("{format:?} over {starts:?} at {alpha}: ({x}, {y})");
+                    let red_sample = sample_of(&striped, x, y, red_at);
+                    assert_eq!(red_sample, sample_of(&red, x, y, red_at), "{what}, red");
+                    assert_eq!(
+                        sample_of(&striped, x, y, 1),
+                        sample_of(&green, x, y, 1),
+                        "{what}, green"
+                    );
+                    assert_eq!(
+                        sample_of(&striped, x, y, blue_at),
+                        sample_of(&blue, x, y, blue_at),
+                        "{what}, blue"
+                    );
+                    if format.has_alpha() {
+                        assert_eq!(
+                            sample_of(&striped, x, y, 3),
+                            sample_of(&grey, x, y, 3),
+                            "{what}, alpha"
+                        );
+                    }
+                    refined += usize::from(red_sample & 255 != red_sample >> 8);
+                }
+            }
+            assert!(refined > 0, "{format:?} at {alpha}: no low byte refines");
+        }
+    }
+}

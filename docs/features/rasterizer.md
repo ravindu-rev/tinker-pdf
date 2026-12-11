@@ -315,6 +315,33 @@ tile's edge pixel reads the stripes the page reads for it (ruling 5). A
 region whose stripe columns would not fit the fill's coordinates holds no
 coverage.
 
+**Compositing three coverages a pixel.** `Canvas::fill_stripes_inked` takes
+what `fill_mask_inked` takes, with a `StripeMask` for the `Mask`
+([design](../design/lcd-text.md)). On a canvas of red, green and blue —
+`Rgb8`, `Rgba8`, and the blue-first `Bgr8` and `Bgra8`, each coverage on its
+own colour wherever the format stores it — each colour channel is the byte
+`fill_mask_inked` writes there through a mask of that channel's coverage
+alone, under the same colour, alpha and mode, by the general blend or the
+opaque composite as that fill takes it, and the alpha is the byte it writes
+through the mean of the three, `(r + g + b + 1) / 3`: 255 over an opaque
+pixel whatever the coverages, and over a transparent one the alpha a grey
+pixel of that mean coverage gets. So a pixel whose three coverages are one
+`c` is the grey composite at `c`, every byte, and a solid interior or a
+horizontal edge draws in stripes what it draws in grey. Under the opaque
+composite's conditions an opaque pixel takes `min(mul255(cs, c) + mul255(cb,
+255 − c), 255)` a channel at its own `c`; any other pixel whose coverages
+differ takes one general composite a channel and one for the alpha, each
+from the pixel as it was. A canvas with no red, green and blue channels —
+`Gray8`, `GrayA8`, `CmykA8`, `LabA8` and plates — composites the grey mask of
+each pixel's mean coverage through `fill_mask_inked`, the colour's ink read
+as that fill reads it. A 16-bit canvas of red, green and blue composites each
+channel at sixteen bits at its own coverage, widened, and the alpha at the
+mean's, so its top bytes are the 8-bit stripe composite's; the other 16-bit
+formats composite the mean's grey mask, as their 8-bit formats do.
+`StripeMask::intersect_in_place` multiplies a clip or a soft mask into all
+three coverages alike, before the composite, each product rounded as
+`Mask::intersect_in_place` rounds one, so three equal coverages stay equal.
+
 **Clipping.** A clip is a `Mask` like any other, and a clip stack composes by
 multiplication: `Mask::intersect_in_place` multiplies coverages, which is
 what keeps a clipped anti-aliased edge looking right rather than doubly
@@ -563,8 +590,8 @@ the same format's samples, grey replicated or read by luma, light, 8.6.4.4's
 ink and its inverse by maximum undercolour removal, and Lab through
 `tinker-pdf-color`'s 16-bit conversions. Today's byte widened stands for what
 is not yet stated at sixteen bits: a read where plates meet another format,
-black generation's tables, an 8-bit mask's coverage, a plates image's tints
-and level, and a resolved colour. `to_mask` of a 16-bit canvas reads its top
+black generation's tables, an 8-bit mask's coverage and a stripe mask's
+three, a plates image's tints and level, and a resolved colour. `to_mask` of a 16-bit canvas reads its top
 bytes, and `to_wide_mask` reads a soft mask at sixteen bits: a luminosity
 mask is `Lum` of each pixel's light, 0.30, 0.59 and 0.11 over `0..=65 535`,
 and an alpha mask the 16-bit alpha, each held to the byte `to_mask` reads
@@ -1021,6 +1048,32 @@ tiny pattern over a long line cannot generate millions of pieces.
   operands to the clause's formulas evaluated in `f64`, rounded and held,
   within a unit, two for `SoftLight`, and for a non-separable mode the
   integer roundings carried through `ClipColor` at the sample.
+- **Three coverages a pixel**: `canvas.rs`'s
+  `a_stripe_composite_is_three_single_channel_composites` holds each colour
+  channel of a stripe composite on `Rgb8` and `Rgba8` to `fill_mask` through a
+  mask of that channel's coverage alone, and the alpha to it through the
+  mean's, each computed in the test, at an alpha of one and one half, over an
+  opaque backdrop and a transparent one, and under a colour's own alpha,
+  separable and non-separable modes, a set of channels in force and a
+  non-isolated group's backdrop; `bgr_order_swaps_the_outer_channels` holds a
+  shape measured in `Bgr` stripes to its `Rgb` stripes with red and blue
+  exchanged, each the single-channel composite at that coverage;
+  `a_blue_first_canvas_takes_each_coverage_on_its_own_colour` holds `Bgr8` and
+  `Bgra8` to the red-first composite reordered;
+  `a_canvas_without_red_green_and_blue_composites_the_mean_coverage` holds
+  grey, ink, Lab and plates to `fill_mask_inked` through the mean's grey mask;
+  and `equal_coverages_composite_as_the_grey_mask_in_every_format` holds three
+  equal coverages to the grey fill byte for byte on every format at both
+  depths, through a soft mask multiplied into both and in a non-isolated
+  group. `canvas/wide/tests.rs`'s
+  `a_sixteen_bit_stripe_composite_tops_out_at_the_eight_bit_one` holds a 16-bit
+  canvas's top bytes to the 8-bit canvas's after the same stripe composites on
+  every format, and each channel's samples on a 16-bit canvas of red, green and
+  blue to the 16-bit fill of its coverage alone. `stripes.rs`'s
+  `a_clip_multiplies_all_three_coverages_alike` holds a clip's product, a soft
+  mask's among them, to `Mask::intersect_in_place`'s channel by channel, and
+  `a_stripe_mask_s_mean_and_reach_are_its_grey_mask_s` the mean to the nearest
+  third of every sum.
 - **Unit tests inside the crate**: `geom.rs` proves a
   quadratic flattens point-for-point like its exact cubic equivalent across
   seven curve shapes and five tolerances, and that flattening is

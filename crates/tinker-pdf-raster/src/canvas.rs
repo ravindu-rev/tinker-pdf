@@ -8,6 +8,7 @@
 use crate::blend::BlendMode;
 
 use crate::fill::Mask;
+use crate::stripes::{mean_coverage, StripeMask};
 
 /// How pixels are stored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -1417,6 +1418,117 @@ impl Canvas {
                 continue;
             };
             row_of(pixels, coverage, source, solid, format);
+        }
+    }
+
+    /// Composites `color` through a stripe mask, three coverages a pixel
+    /// (`docs/design/lcd-text.md`): what [`Canvas::fill_mask_inked`] takes,
+    /// with a [`StripeMask`] for the [`Mask`].
+    ///
+    /// **On a canvas of red, green and blue** — `Rgb8`, `Rgba8`, the
+    /// blue-first `Bgr8` and `Bgra8`, and their 16-bit counterparts — each
+    /// colour channel is the single-coverage composite at its own coverage:
+    /// red is the red byte `fill_mask_inked` writes over the pixel through a
+    /// mask of the red coverage, under the same colour, alpha and blend mode,
+    /// by the general blend or the opaque composite as that fill takes it;
+    /// green and blue likewise, each coverage on its own colour wherever the
+    /// format stores it. The alpha channel is that composite's alpha at the
+    /// mean of the three coverages, `(r + g + b + 1) / 3`: 255 over an opaque
+    /// pixel whatever the coverages, and over a transparent one the alpha a
+    /// grey pixel of that mean coverage gets. So a pixel whose three
+    /// coverages are one `c` composites to the bytes `fill_mask_inked` writes
+    /// at `c`, alpha included: where a shape's stripes agree — a solid
+    /// interior, a horizontal edge — the stripes draw what grey draws.
+    ///
+    /// **On any other canvas** — grey, ink, Lab and plates, none of which has
+    /// red, green and blue channels — the composite is `fill_mask_inked`
+    /// through the grey mask of each pixel's mean coverage, `ink` read as that
+    /// fill reads it; a canvas of red, green and blue never reads `ink`.
+    ///
+    /// A 16-bit canvas of red, green and blue composites each channel at
+    /// sixteen bits at its own coverage, widened, by twin arithmetic, so its
+    /// top bytes are the 8-bit canvas's after the same composite. A clip or a
+    /// soft mask multiplies all three coverages alike, before the composite
+    /// ([`StripeMask::intersect_in_place`]).
+    pub fn fill_stripes_inked(
+        &mut self,
+        mask: &StripeMask,
+        color: Color,
+        ink: Option<[u8; 4]>,
+        alpha: f64,
+        mode: BlendMode,
+    ) {
+        let Some(stored) = stripe_channels(self.format) else {
+            self.fill_mask_inked(&mask.mean(), color, ink, alpha, mode);
+            return;
+        };
+        if self.format.is_wide() {
+            self.fill_stripes_wide(mask, color, alpha, mode, stored);
+            return;
+        }
+        let alpha = if alpha.is_finite() {
+            operation_level(alpha)
+        } else {
+            255
+        };
+        if alpha == 0 {
+            return;
+        }
+        let source = self.encode(color);
+        let color_alpha = u32::from(color.a);
+        // A coverage's effective alpha, as `fill_blended` multiplies it.
+        let level = |coverage: u8| mul255(mul255(u32::from(coverage), color_alpha), alpha);
+        let format = self.format;
+        let components = format.components();
+        let has_alpha = format.has_alpha();
+        let whole = self.marks_every_channel();
+        let marked = self.marks();
+        // `fill_mask_inked`'s opaque composite, where its conditions hold: a
+        // channel's effective alpha is its coverage `c`, and over an opaque
+        // pixel `blend` collapses to `min(mul255(cs, c) + mul255(cb, 255 −
+        // c), 255)` at every `c`, none and full included, the alpha staying
+        // 255 (`fill_opaque`).
+        let opaque = mode == BlendMode::Normal
+            && color_alpha == 255
+            && alpha == 255
+            && !self.backdrop
+            && whole;
+        let (x0, y0, x1, y1) = mask.overlap_at(self.origin, self.width, self.height);
+        let (ox, oy) = self.origin;
+        for row in y0..y1 {
+            for col in x0..x1 {
+                let coverage =
+                    mask.at(ox.saturating_add(col as i32), oy.saturating_add(row as i32));
+                if coverage == [0; 3] {
+                    continue;
+                }
+                // Each stored colour channel's own coverage.
+                let held = stored.map(|i| coverage.get(i).copied().unwrap_or(0));
+                let backdrop = self.backdrop_alpha(col, row);
+                let base = (row as usize) * self.stride + (col as usize) * components;
+                let Some(pixel) = self.data.get_mut(base..base + components) else {
+                    continue;
+                };
+                if opaque && (!has_alpha || pixel.get(STRIPE_ALPHA) == Some(&255)) {
+                    for ((slot, cs), c) in pixel.iter_mut().zip(&source).zip(held) {
+                        let c = u32::from(c);
+                        *slot = (mul255(u32::from(*cs), c) + mul255(u32::from(*slot), 255 - c))
+                            .min(255) as u8;
+                    }
+                    continue;
+                }
+                stripe_pixel(
+                    pixel,
+                    &source,
+                    held.map(level),
+                    level(mean_coverage(coverage)),
+                    format,
+                    mode,
+                    backdrop,
+                    whole,
+                    marked,
+                );
+            }
         }
     }
 
@@ -3468,6 +3580,110 @@ fn over_opaque(pixel: &mut [u8], source: &[u8; 5], c: u32, channels: usize) {
     let inverse = 255 - c;
     for (slot, cs) in pixel.iter_mut().zip(source.iter()).take(channels) {
         *slot = (mul255(u32::from(*cs), c) + mul255(u32::from(*slot), inverse)).min(255) as u8;
+    }
+}
+
+/// Where a format keeps red, green and blue, for a stripe mask
+/// ([`Canvas::fill_stripes_inked`]): for each of its first three channels,
+/// which of the mask's coverages it takes — red 0, green 1, blue 2. `None`
+/// for a format whose channels are not light's three, which composites the
+/// mean coverage instead.
+///
+/// A `match` for [`PixelFormat::has_alpha`]'s reason: a format added later
+/// must say whether it stores red, green and blue, and in which order.
+fn stripe_channels(format: PixelFormat) -> Option<[usize; 3]> {
+    match format {
+        PixelFormat::Rgb8 | PixelFormat::Rgba8 | PixelFormat::Rgb16 | PixelFormat::Rgba16 => {
+            Some([0, 1, 2])
+        }
+        PixelFormat::Bgr8 | PixelFormat::Bgra8 | PixelFormat::Bgr16 | PixelFormat::Bgra16 => {
+            Some([2, 1, 0])
+        }
+        PixelFormat::Gray8
+        | PixelFormat::GrayA8
+        | PixelFormat::CmykA8
+        | PixelFormat::LabA8
+        | PixelFormat::Plates { .. }
+        | PixelFormat::Gray16
+        | PixelFormat::GrayA16
+        | PixelFormat::CmykA16
+        | PixelFormat::LabA16
+        | PixelFormat::Plates16 { .. } => None,
+    }
+}
+
+/// The alpha's place in a pixel of red, green and blue that carries one:
+/// after its three colour channels.
+const STRIPE_ALPHA: usize = 3;
+
+/// [`Canvas::fill_mask_inked`]'s general composite at one pixel, at an
+/// effective alpha `level`, as `fill_blended` takes it: nothing at zero, the
+/// colour and 255 at 255 under `Normal` with every channel marked
+/// ([`opaque_normal`]), and [`blend_marked`] otherwise, `backdrop` the alpha
+/// of the initial backdrop under the pixel.
+#[allow(clippy::too_many_arguments)]
+fn composite_level(
+    pixel: &mut [u8],
+    source: &[u8; 5],
+    level: u32,
+    format: PixelFormat,
+    mode: BlendMode,
+    backdrop: u32,
+    whole: bool,
+    marked: Marks,
+) {
+    if level == 0 {
+        return;
+    }
+    if level == 255 && mode == BlendMode::Normal && whole {
+        opaque_normal(pixel, source, format);
+        return;
+    }
+    blend_marked(Some(pixel), source, level, format, mode, backdrop, marked);
+}
+
+/// One pixel of [`Canvas::fill_stripes_inked`] on an 8-bit canvas of red,
+/// green and blue, away from its opaque composite: each colour channel the
+/// byte [`composite_level`] writes there at the channel's own effective
+/// alpha — `levels`, in the order the pixel stores its channels — and the
+/// alpha the byte it writes at `mean`, the mean coverage's. Each composite
+/// starts from the pixel as it was; where all three levels are the mean, they
+/// are one composite, taken once.
+#[allow(clippy::too_many_arguments)]
+fn stripe_pixel(
+    pixel: &mut [u8],
+    source: &[u8; 5],
+    levels: [u32; 3],
+    mean: u32,
+    format: PixelFormat,
+    mode: BlendMode,
+    backdrop: u32,
+    whole: bool,
+    marked: Marks,
+) {
+    if levels.iter().all(|&level| level == mean) {
+        composite_level(pixel, source, mean, format, mode, backdrop, whole, marked);
+        return;
+    }
+    let mut before = [0u8; STRIPE_ALPHA + 1];
+    let width = pixel.len().min(before.len());
+    if let (Some(to), Some(from)) = (before.get_mut(..width), pixel.get(..width)) {
+        to.copy_from_slice(from);
+    }
+    let mut take = |level: u32, slot: usize| {
+        let mut word = before;
+        if let Some(word) = word.get_mut(..width) {
+            composite_level(word, source, level, format, mode, backdrop, whole, marked);
+        }
+        if let (Some(to), Some(from)) = (pixel.get_mut(slot), word.get(slot)) {
+            *to = *from;
+        }
+    };
+    for (slot, level) in levels.into_iter().enumerate() {
+        take(level, slot);
+    }
+    if format.has_alpha() {
+        take(mean, STRIPE_ALPHA);
     }
 }
 
@@ -8696,5 +8912,475 @@ mod tests {
             Some(vec![255; 16]),
             "and composited when not"
         );
+    }
+
+    // ---- compositing three coverages a pixel (RC-10.3) ----------------------
+
+    /// A stripe mask of `width` by `height` pixels standing at `(x0, y0)`
+    /// that holds every kind of pixel a stripe composite meets: three
+    /// coverages apart, two alike and one apart, three alike, a channel
+    /// whole or empty beside partial ones, none at all and whole.
+    fn stripe_lattice(x0: i32, y0: i32, width: u32, height: u32) -> StripeMask {
+        let mut mask = StripeMask::empty(x0, y0, width, height);
+        let mut state = 0x2545_f491_u32;
+        for (i, pixel) in mask.data.iter_mut().enumerate() {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            let [a, b, c, d] = state.to_le_bytes();
+            *pixel = match i % 7 {
+                0 | 1 => [a, b, c],
+                2 => [a; 3],
+                3 => [a, a, d],
+                4 => [255, b, 0],
+                5 => [0; 3],
+                _ => [d, 255, 255],
+            };
+        }
+        mask
+    }
+
+    /// A mask of `stripes`' rectangle holding `pick` of each pixel's three
+    /// coverages, reading zero outside itself.
+    fn picked(stripes: &StripeMask, pick: impl Fn([u8; 3]) -> u8) -> Mask {
+        Mask {
+            x0: stripes.x0,
+            y0: stripes.y0,
+            width: stripes.width,
+            height: stripes.height,
+            data: stripes.data.iter().map(|&pixel| pick(pixel)).collect(),
+            outside: 0,
+        }
+    }
+
+    /// The mean of three coverages as the design writes it,
+    /// `(r + g + b + 1) / 3`.
+    fn mean_of([r, g, b]: [u8; 3]) -> u8 {
+        ((u32::from(r) + u32::from(g) + u32::from(b) + 1) / 3) as u8
+    }
+
+    /// Composites `stripes` onto a copy of `start`, an 8-bit canvas of red,
+    /// green and blue, and asserts at every pixel that each colour channel is
+    /// the byte `fill_mask_inked` writes there, from `start`, through a mask
+    /// of that channel's coverage alone, under the same colour, alpha and
+    /// mode; that the alpha is the byte it writes through a mask of the mean
+    /// coverage; and that a pixel whose three coverages are equal is that
+    /// grey composite, every byte. Hands back the composite and how many
+    /// pixels part from the grey composite.
+    #[track_caller]
+    fn single_channel_composites(
+        start: &Canvas,
+        stripes: &StripeMask,
+        colour: Color,
+        alpha: f64,
+        mode: BlendMode,
+        what: &str,
+    ) -> (Canvas, usize) {
+        let format = start.format;
+        let alone = |pick: &dyn Fn([u8; 3]) -> u8| {
+            let mut canvas = start.clone();
+            canvas.fill_mask_inked(&picked(stripes, pick), colour, None, alpha, mode);
+            canvas
+        };
+        let red = alone(&|[r, _, _]| r);
+        let green = alone(&|[_, g, _]| g);
+        let blue = alone(&|[_, _, b]| b);
+        let grey = alone(&mean_of);
+        let mut striped = start.clone();
+        striped.fill_stripes_inked(stripes, colour, None, alpha, mode);
+        let (r_at, b_at) = if format.is_blue_first() {
+            (2, 0)
+        } else {
+            (0, 2)
+        };
+        let n = format.components();
+        let (ox, oy) = start.origin();
+        let mut apart = 0;
+        for y in 0..start.height {
+            for x in 0..start.width {
+                let at = y as usize * start.stride + x as usize * n;
+                let pixel = &striped.data[at..at + n];
+                let here = format!("{what}: ({x}, {y})");
+                assert_eq!(pixel[r_at], red.data[at + r_at], "{here}, red");
+                assert_eq!(pixel[1], green.data[at + 1], "{here}, green");
+                assert_eq!(pixel[b_at], blue.data[at + b_at], "{here}, blue");
+                if format.has_alpha() {
+                    assert_eq!(pixel[3], grey.data[at + 3], "{here}, alpha");
+                }
+                let [r, g, b] = stripes.at(ox + x as i32, oy + y as i32);
+                if r == g && g == b {
+                    assert_eq!(pixel, &grey.data[at..at + n], "{here}, coverages alike");
+                }
+                apart += usize::from(pixel != &grey.data[at..at + n]);
+            }
+        }
+        (striped, apart)
+    }
+
+    /// **A stripe composite is three single-channel composites** (RC-10.3,
+    /// `docs/design/lcd-text.md`): each colour channel of every pixel is the
+    /// byte `fill_mask` writes there through a mask of that channel's
+    /// coverage alone, computed here by `fill_mask` itself, and the alpha
+    /// the byte it writes through the coverages' mean — at an alpha of one
+    /// and one half, over an opaque backdrop and a transparent one, on
+    /// `Rgb8` and `Rgba8` — and a pixel whose coverages are alike is the grey
+    /// composite whole. The same holds under the rest of what a fill takes:
+    /// a colour's own alpha, separable and non-separable modes, a set of
+    /// channels in force, and a non-isolated group's backdrop.
+    #[test]
+    fn a_stripe_composite_is_three_single_channel_composites() {
+        let stripes = stripe_lattice(-3, 2, 21, 13);
+        let colour = Color::rgb(30, 200, 120);
+        let backdrop = Color::rgb(250, 235, 90);
+        // A backdrop of more than one value, and over a transparent canvas
+        // of more than one alpha: a ramp of another colour at partial alpha.
+        let ramp = Mask {
+            x0: 0,
+            y0: 0,
+            width: 16,
+            height: 16,
+            data: (0..256u32).map(|i| (i * 7 % 256) as u8).collect(),
+            outside: 0,
+        };
+        let start = |format: PixelFormat, starts: Color| {
+            let mut canvas = Canvas::new(16, 16, format, starts);
+            canvas.fill_mask(&ramp, Color::rgb(90, 20, 220), 0.6);
+            canvas
+        };
+        for (format, starts) in [
+            (PixelFormat::Rgb8, backdrop),
+            (PixelFormat::Rgba8, backdrop),
+            (PixelFormat::Rgba8, Color::TRANSPARENT),
+        ] {
+            for alpha in [1.0, 0.5] {
+                let what = format!("{format:?} over {starts:?} at {alpha}");
+                let (_, apart) = single_channel_composites(
+                    &start(format, starts),
+                    &stripes,
+                    colour,
+                    alpha,
+                    BlendMode::Normal,
+                    &what,
+                );
+                assert!(apart > 0, "{what}: every pixel is its grey composite");
+            }
+        }
+
+        let translucent = Color {
+            r: 220,
+            g: 15,
+            b: 160,
+            a: 170,
+        };
+        for starts in [backdrop, Color::TRANSPARENT] {
+            for (mode, colour, alpha) in [
+                (BlendMode::Normal, translucent, 1.0),
+                (BlendMode::Multiply, translucent, 0.8),
+                (BlendMode::Overlay, colour, 1.0),
+                (BlendMode::Luminosity, colour, 0.9),
+                (BlendMode::Hue, translucent, 1.0),
+            ] {
+                single_channel_composites(
+                    &start(PixelFormat::Rgba8, starts),
+                    &stripes,
+                    colour,
+                    alpha,
+                    mode,
+                    &format!("{mode:?} over {starts:?} at {alpha}"),
+                );
+            }
+        }
+
+        // A set of channels in force, kept or grouped outside it.
+        for unmarked in [Unmarked::Kept, Unmarked::Grouped] {
+            let mut marked = start(PixelFormat::Rgba8, backdrop);
+            marked.set_marked(Channels::of([0, 2]));
+            marked.set_unmarked(unmarked);
+            for mode in [BlendMode::Normal, BlendMode::Multiply] {
+                single_channel_composites(
+                    &marked,
+                    &stripes,
+                    colour,
+                    1.0,
+                    mode,
+                    &format!("under a set, {unmarked:?}, {mode:?}"),
+                );
+            }
+        }
+
+        // Inside a non-isolated group's buffer, standing away from the
+        // origin, whose backdrop's alpha every composite reads.
+        let mut buffer =
+            Canvas::new(12, 10, PixelFormat::Rgba8, Color::TRANSPARENT).at_origin(2, 3);
+        buffer.adopt_backdrop(start(PixelFormat::Rgba8, Color::TRANSPARENT));
+        buffer.fill_mask(&ramp, Color::rgb(5, 140, 250), 0.7);
+        for alpha in [1.0, 0.6] {
+            let what = format!("in a non-isolated group at {alpha}");
+            let (_, apart) = single_channel_composites(
+                &buffer,
+                &stripes,
+                colour,
+                alpha,
+                BlendMode::Normal,
+                &what,
+            );
+            assert!(apart > 0, "{what}: every pixel is its grey composite");
+        }
+    }
+
+    /// **The panel's other order swaps the outer channels.** A shape measured
+    /// in `Bgr` stripes composites each pixel's red at the coverage its `Rgb`
+    /// stripes give blue, and its blue at their red, green alike — each the
+    /// single-channel composite at that coverage — so a grey over a grey
+    /// comes out the `Rgb` composite with its red and blue bytes exchanged,
+    /// and a shape whose vertical edges fall inside pixels parts the two
+    /// orders.
+    #[test]
+    fn bgr_order_swaps_the_outer_channels() {
+        use crate::stripes::{fill_stripes, SubpixelOrder};
+        let mut path = Path::new();
+        path.rect(2.0 + 1.0 / 3.0, 1.25, 6.5, 4.5);
+        path.move_to(10.2, 0.4);
+        path.line_to(15.6, 2.0);
+        path.line_to(11.1, 7.7);
+        path.close();
+        let measured =
+            |order| fill_stripes(&path, FillRule::NonZero, 0, 0, 16, 8, 0.1, order, None);
+        let rgb = measured(SubpixelOrder::Rgb);
+        let bgr = measured(SubpixelOrder::Bgr);
+        let channel = |k: usize| picked(&rgb, |pixel| pixel[k]);
+        let grey_pair = (Color::rgb(60, 60, 60), Color::rgb(230, 230, 230));
+        let colour_pair = (Color::rgb(200, 40, 90), Color::rgb(20, 160, 240));
+        for format in [PixelFormat::Rgb8, PixelFormat::Rgba8] {
+            let n = format.components();
+            for alpha in [1.0, 0.5] {
+                for (colour, backdrop) in [grey_pair, colour_pair] {
+                    let start = Canvas::new(16, 8, format, backdrop);
+                    let what = format!("{format:?}, {colour:?} over {backdrop:?} at {alpha}");
+                    let striped = |mask: &StripeMask| {
+                        let mut canvas = start.clone();
+                        canvas.fill_stripes_inked(mask, colour, None, alpha, BlendMode::Normal);
+                        canvas
+                    };
+                    let alone = |mask: &Mask| {
+                        let mut canvas = start.clone();
+                        canvas.fill_mask(mask, colour, alpha);
+                        canvas
+                    };
+                    let (by_rgb, by_bgr) = (striped(&rgb), striped(&bgr));
+                    let (red_at_blue, green, blue_at_red) =
+                        (alone(&channel(2)), alone(&channel(1)), alone(&channel(0)));
+                    let mut parted = 0;
+                    for (at, pixel) in by_bgr.data.chunks_exact(n).enumerate() {
+                        let base = at * n;
+                        assert_eq!(pixel[0], red_at_blue.data[base], "{what}: red at {at}");
+                        assert_eq!(pixel[1], green.data[base + 1], "{what}: green at {at}");
+                        assert_eq!(pixel[2], blue_at_red.data[base + 2], "{what}: blue at {at}");
+                        let other = &by_rgb.data[base..base + n];
+                        if (colour, backdrop) == grey_pair {
+                            let mut exchanged = other.to_vec();
+                            exchanged.swap(0, 2);
+                            assert_eq!(pixel, &exchanged[..], "{what}: exchanged at {at}");
+                        }
+                        parted += usize::from(pixel != other);
+                    }
+                    assert!(parted > 0, "{what}: the orders agree everywhere");
+                }
+            }
+        }
+    }
+
+    /// **A blue-first canvas takes each coverage on its own colour**: a
+    /// stripe composite onto `Bgr8` and `Bgra8` is the one onto `Rgb8` and
+    /// `Rgba8` with each pixel's red and blue bytes exchanged, over an opaque
+    /// backdrop and a transparent one, at full and half alpha and under a
+    /// separable and a non-separable mode, which reads the three in their
+    /// colour order.
+    #[test]
+    fn a_blue_first_canvas_takes_each_coverage_on_its_own_colour() {
+        let stripes = stripe_lattice(-1, -2, 14, 15);
+        let opaque = Color::rgb(200, 70, 20);
+        let translucent = Color {
+            r: 15,
+            g: 240,
+            b: 90,
+            a: 200,
+        };
+        let backdrop = Color::rgb(30, 160, 220);
+        for (red_first, blue_first, starts) in [
+            (PixelFormat::Rgb8, PixelFormat::Bgr8, backdrop),
+            (PixelFormat::Rgba8, PixelFormat::Bgra8, backdrop),
+            (PixelFormat::Rgba8, PixelFormat::Bgra8, Color::TRANSPARENT),
+        ] {
+            for (mode, colour, alpha) in [
+                (BlendMode::Normal, opaque, 1.0),
+                (BlendMode::Normal, opaque, 0.5),
+                (BlendMode::Multiply, translucent, 0.8),
+                (BlendMode::Hue, translucent, 1.0),
+            ] {
+                let mut rgb = Canvas::new(12, 12, red_first, starts);
+                let mut bgr = Canvas::new(12, 12, blue_first, starts);
+                rgb.fill_stripes_inked(&stripes, colour, None, alpha, mode);
+                bgr.fill_stripes_inked(&stripes, colour, None, alpha, mode);
+                let n = red_first.components();
+                let reordered: Vec<u8> = rgb
+                    .data
+                    .chunks_exact(n)
+                    .flat_map(|pixel| {
+                        let mut pixel = pixel.to_vec();
+                        pixel.swap(0, 2);
+                        pixel
+                    })
+                    .collect();
+                assert_eq!(
+                    bgr.data, reordered,
+                    "{blue_first:?} over {starts:?}, {mode:?} at {alpha}"
+                );
+                assert_ne!(rgb.data, Canvas::new(12, 12, red_first, starts).data);
+            }
+        }
+    }
+
+    /// **A canvas with no red, green and blue channels composites the mean
+    /// coverage**: on `Gray8`, `GrayA8`, `CmykA8` — the colour's own ink
+    /// kept — `LabA8` and plates, a stripe composite is `fill_mask_inked`
+    /// through the grey mask of each pixel's `(r + g + b + 1) / 3`, byte for
+    /// byte, a non-separable mode over ink counted alike.
+    #[test]
+    fn a_canvas_without_red_green_and_blue_composites_the_mean_coverage() {
+        let stripes = stripe_lattice(2, -1, 11, 12);
+        let mean = picked(&stripes, mean_of);
+        let colour = Color {
+            r: 210,
+            g: 40,
+            b: 90,
+            a: 220,
+        };
+        let ink = Some([20, 200, 60, 10]);
+        for format in [
+            PixelFormat::Gray8,
+            PixelFormat::GrayA8,
+            PixelFormat::CmykA8,
+            PixelFormat::LabA8,
+            PixelFormat::Plates { spots: spots(2) },
+        ] {
+            for (starts, mode, alpha) in [
+                (Color::rgb(240, 230, 200), BlendMode::Normal, 1.0),
+                (Color::rgb(240, 230, 200), BlendMode::Luminosity, 0.7),
+                (Color::TRANSPARENT, BlendMode::Screen, 0.6),
+            ] {
+                let mut striped = Canvas::new(12, 10, format, starts);
+                let mut grey = striped.clone();
+                striped.fill_stripes_inked(&stripes, colour, ink, alpha, mode);
+                grey.fill_mask_inked(&mean, colour, ink, alpha, mode);
+                let what = format!("{format:?} over {starts:?}, {mode:?} at {alpha}");
+                assert_eq!(striped.data, grey.data, "{what}");
+                assert_eq!(
+                    striped.approximated_blends(),
+                    grey.approximated_blends(),
+                    "{what}"
+                );
+                assert_ne!(striped.data, Canvas::new(12, 10, format, starts).data);
+            }
+        }
+    }
+
+    /// **Equal coverages are grey, in every format** — the guard that grey
+    /// text cannot move: a stripe mask whose three coverages are one `c` at
+    /// every pixel, a fill's own mask in all three channels, composites to
+    /// the bytes `fill_mask_inked` writes through that mask, on every format
+    /// at both depths, under modes and alphas, through a clip multiplied into
+    /// both, and into a non-isolated group's buffer.
+    #[test]
+    fn equal_coverages_composite_as_the_grey_mask_in_every_format() {
+        let grey = square_mask(1.3, 2.6, 9.2, 7.1, 14);
+        let alike = StripeMask {
+            x0: grey.x0,
+            y0: grey.y0,
+            width: grey.width,
+            height: grey.height,
+            data: grey.data.iter().map(|&c| [c; 3]).collect(),
+        };
+        // A soft mask: a value of its own outside its box.
+        let clip = Mask {
+            x0: 3,
+            y0: 0,
+            width: 6,
+            height: 14,
+            data: (0..84u32).map(|i| (i * 3) as u8).collect(),
+            outside: 90,
+        };
+        let mut clipped_grey = grey.clone();
+        clipped_grey.intersect_in_place(&clip);
+        let mut clipped = alike.clone();
+        clipped.intersect_in_place(&clip);
+        assert_eq!(
+            (clipped.x0, clipped.y0, clipped.width, clipped.height),
+            (
+                clipped_grey.x0,
+                clipped_grey.y0,
+                clipped_grey.width,
+                clipped_grey.height
+            )
+        );
+        let colour = Color {
+            r: 210,
+            g: 40,
+            b: 90,
+            a: 230,
+        };
+        let ink = Some([20, 200, 60, 10]);
+        let plates = PixelFormat::Plates { spots: spots(2) };
+        let mut formats = vec![
+            PixelFormat::Gray8,
+            PixelFormat::GrayA8,
+            PixelFormat::Rgb8,
+            PixelFormat::Rgba8,
+            PixelFormat::CmykA8,
+            PixelFormat::LabA8,
+            PixelFormat::Bgr8,
+            PixelFormat::Bgra8,
+            plates,
+        ];
+        formats.extend(formats.clone().into_iter().map(PixelFormat::wide));
+        for format in formats {
+            for (starts, mode, alpha) in [
+                (Color::rgb(240, 230, 200), BlendMode::Normal, 1.0),
+                (Color::rgb(240, 230, 200), BlendMode::Normal, 0.45),
+                (Color::TRANSPARENT, BlendMode::Normal, 1.0),
+                (Color::rgb(240, 230, 200), BlendMode::Screen, 0.8),
+                (Color::TRANSPARENT, BlendMode::Color, 1.0),
+            ] {
+                for (stripes, mask, which) in [
+                    (&alike, &grey, "whole"),
+                    (&clipped, &clipped_grey, "clipped"),
+                ] {
+                    let mut by_stripes = Canvas::new(14, 14, format, starts);
+                    let mut by_grey = by_stripes.clone();
+                    by_stripes.fill_stripes_inked(stripes, colour, ink, alpha, mode);
+                    by_grey.fill_mask_inked(mask, colour, ink, alpha, mode);
+                    assert_eq!(
+                        by_stripes.data, by_grey.data,
+                        "{format:?} over {starts:?}, {mode:?} at {alpha}, {which}"
+                    );
+                }
+            }
+        }
+        for (page, group) in [
+            (PixelFormat::Rgb8, PixelFormat::Rgba8),
+            (PixelFormat::Rgb16, PixelFormat::Rgba16),
+        ] {
+            let mut parent = Canvas::new(14, 14, page, Color::rgb(240, 230, 200));
+            parent.fill_mask(&square_mask(0.5, 0.5, 6.0, 12.0, 14), Color::BLACK, 0.5);
+            let mut by_stripes = Canvas::new(10, 9, group, Color::TRANSPARENT).at_origin(2, 3);
+            by_stripes.adopt_backdrop(parent);
+            let mut by_grey = by_stripes.clone();
+            by_stripes.fill_stripes_inked(&alike, colour, None, 0.8, BlendMode::Normal);
+            by_grey.fill_mask_inked(&grey, colour, None, 0.8, BlendMode::Normal);
+            assert_eq!(
+                by_stripes.data, by_grey.data,
+                "{group:?} in a non-isolated group"
+            );
+        }
     }
 }

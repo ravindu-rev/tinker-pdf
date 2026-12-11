@@ -327,7 +327,7 @@ fn quantised(bits: u8) -> [u8; 256] {
 
 /// Two coverages multiplied, rounded rather than truncated so that full
 /// coverage stays full.
-fn product(a: u8, b: u8) -> u8 {
+pub(crate) fn product(a: u8, b: u8) -> u8 {
     ((u32::from(a) * u32::from(b) + 127) / 255) as u8
 }
 
