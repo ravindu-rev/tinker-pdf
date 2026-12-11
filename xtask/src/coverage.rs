@@ -35,7 +35,8 @@
 //!   (C#'s and Ruby's `extern` lines, Java's `Native.java`) are not calls.
 //! - **Python**: the classes of `bindings/python/src` (`#[pyclass]`, by their
 //!   Python name), the methods of their `#[pymethods]` blocks, by their Rust
-//!   name and any `#[pyo3(name = …)]`, and the `#[pyfunction]`s.
+//!   name and any `#[pyo3(name = …)]`, the `#[pyfunction]`s, and the
+//!   module's attributes, each `module.add("NAME", …)` by its name.
 //! - **JavaScript**: the classes of `bindings/js/src` (`#[wasm_bindgen]`
 //!   structs, by their Rust name and any `js_name`), the methods of their
 //!   `#[wasm_bindgen]` `impl` blocks, by their Rust name and any `js_name`, and
@@ -54,8 +55,12 @@
 //! declaration names that type. Python and JavaScript have a method when the
 //! class the type crosses as has it — the type's own name, `Pdf` and the name
 //! on JavaScript, or the classes the table gives — and a function when the
-//! module exports it. A table row's cell overrides the join for its surface:
-//! the names it lists must all be there, and `—` says the item is not.
+//! module exports it. A constant joins nothing by name: its row names what it
+//! crosses as, a function or, in Python, an attribute of the module. A row's
+//! names are its own item's, by the item's path: two types defined under one
+//! name and re-exported as two items keep apart. A table row's cell overrides
+//! the join for its surface: the names it lists must all be there, and `—`
+//! says the item is not.
 //!
 //! # The ledger, and the outcomes
 //!
@@ -1124,12 +1129,17 @@ pub fn facade(tree: &Tree) -> Items {
 
 // ---- the surfaces ----------------------------------------------------------------
 
-/// A binding's classes and module functions, by the names the join reads.
+/// A binding's classes, module functions and module attributes, by the names
+/// the join reads.
 #[derive(Debug, Default, Clone)]
 pub struct Binding {
     /// Each class, under every name it is known by, with its methods' names.
     pub classes: BTreeMap<String, BTreeSet<String>>,
     pub functions: BTreeSet<String>,
+    /// The module's attributes that are neither a class nor a function:
+    /// Python's constants, which `module.add` sets. A Projections row names
+    /// one; the join by name reads none.
+    pub attributes: BTreeSet<String>,
 }
 
 /// What each surface exports.
@@ -1309,8 +1319,22 @@ fn python_exports(texts: &[&str], binding: &mut Binding) {
     }
 }
 
-/// One PyO3 file's methods and functions, its classes named by `classes`.
+/// One PyO3 file's methods, functions and module attributes, its classes
+/// named by `classes`.
 fn python_items(src: &Source, classes: &BTreeMap<String, String>, binding: &mut Binding) {
+    // `module.add("NAME", value)`: an attribute of the module by the name its
+    // first argument spells, which only a string literal there makes one.
+    for at in 0..src.toks.len() {
+        if src.is(at, '.')
+            && src.ident(at + 1) == Some("add")
+            && src.is(at + 2, '(')
+            && src.is(at + 3, '"')
+        {
+            if let Some(name) = src.string_in(at + 3, at + 4) {
+                binding.attributes.insert(name.to_string());
+            }
+        }
+    }
     let listed = module_items(src);
     for (item, _) in &listed {
         match item.keyword.as_str() {
@@ -1752,7 +1776,8 @@ pub fn join(
     }
 
     // The names the Projections table gives a type, by surface and the
-    // type's own name, for the join by name.
+    // type's path, for the join by name: two types defined under one name,
+    // re-exported as two items, each keep their own.
     let mut given: BTreeMap<(Surface, String), Vec<String>> = BTreeMap::new();
     for item in items.items.values().filter(|item| item.kind == Kind::Type) {
         let Some(row) = rows.get(item.path.as_str()) else {
@@ -1765,15 +1790,15 @@ pub fn join(
         ] {
             if let Cell::Names(names) = cell {
                 given
-                    .entry((surface, item.name.clone()))
+                    .entry((surface, item.path.clone()))
                     .or_default()
                     .extend(names.iter().cloned());
             }
         }
     }
-    let aliases = |surface: Surface, type_name: &str| -> Vec<String> {
+    let aliases = |surface: Surface, type_path: &str| -> Vec<String> {
         given
-            .get(&(surface, type_name.to_string()))
+            .get(&(surface, type_path.to_string()))
             .cloned()
             .unwrap_or_default()
     };
@@ -1870,14 +1895,19 @@ fn has_name(surfaces: &Surfaces, surface: Surface, name: &str) -> bool {
     }
 }
 
-/// Whether a binding has `Class.method`, a function, or a class.
+/// Whether a binding has `Class.method`, a function, a class, or an
+/// attribute of its module.
 fn binding_has(binding: &Binding, name: &str) -> bool {
     match name.split_once('.') {
         Some((class, method)) => binding
             .classes
             .get(class)
             .is_some_and(|methods| methods.contains(method)),
-        None => binding.functions.contains(name) || binding.classes.contains_key(name),
+        None => {
+            binding.functions.contains(name)
+                || binding.classes.contains_key(name)
+                || binding.attributes.contains(name)
+        }
     }
 }
 
@@ -1896,7 +1926,18 @@ fn methods_of<'a>(items: &'a Items, path: &str) -> impl Iterator<Item = &'a Item
         .filter(|item| item.kind == Kind::Method)
 }
 
-/// The C ABI's names for `item`, or `None` where it has none.
+/// The path of the type a method is of: the method's path without its own
+/// name.
+fn owner_path(method: &Item) -> &str {
+    method
+        .path
+        .strip_suffix(method.name.as_str())
+        .and_then(|path| path.strip_suffix("::"))
+        .unwrap_or_default()
+}
+
+/// The C ABI's names for `item`, or `None` where it has none; `aliases`
+/// gives the names a type's row gives it, by the type's path.
 fn c_projection(
     item: &Item,
     rows: &Rows<'_>,
@@ -1918,7 +1959,7 @@ fn c_projection(
         Kind::Method => {
             let owner = item.owner.as_deref()?;
             let mut prefixes = vec![snake(owner)];
-            for alias in aliases(Surface::CAbi, owner) {
+            for alias in aliases(Surface::CAbi, owner_path(item)) {
                 if let Some(rest) = alias.strip_prefix("Tpdf") {
                     prefixes.push(snake(rest));
                 }
@@ -1942,7 +1983,7 @@ fn c_projection(
                 return Some(methods);
             }
             let mut names = vec![format!("Tpdf{}", item.name)];
-            names.extend(aliases(Surface::CAbi, &item.name));
+            names.extend(aliases(Surface::CAbi, &item.path));
             names
                 .into_iter()
                 .find(|name| surfaces.types.contains(name))
@@ -1974,7 +2015,8 @@ fn wrapper_has(names: &[String], calls: &BTreeSet<String>, surfaces: &Surfaces, 
     }
 }
 
-/// Python's or JavaScript's names for `item`, or `None` where it has none.
+/// Python's or JavaScript's names for `item`, or `None` where it has none;
+/// `aliases` gives the names a type's row gives it, by the type's path.
 fn binding_projection(
     item: &Item,
     rows: &Rows<'_>,
@@ -1998,30 +2040,32 @@ fn binding_projection(
         }
         Some(Cell::Join) | None => {}
     }
-    let classes = |type_name: &str| -> Vec<String> {
+    let classes = |type_name: &str, type_path: &str| -> Vec<String> {
         let mut names = vec![type_name.to_string()];
         if surface == Surface::JavaScript {
             names.push(format!("Pdf{type_name}"));
         }
-        names.extend(aliases(surface, type_name));
+        names.extend(aliases(surface, type_path));
         names
     };
     match item.kind {
         Kind::Method => {
             let owner = item.owner.as_deref()?;
-            classes(owner).into_iter().find_map(|class| {
-                let methods = binding.classes.get(&class)?;
-                methods
-                    .contains(&item.name)
-                    .then(|| vec![format!("{class}.{}", item.name)])
-            })
+            classes(owner, owner_path(item))
+                .into_iter()
+                .find_map(|class| {
+                    let methods = binding.classes.get(&class)?;
+                    methods
+                        .contains(&item.name)
+                        .then(|| vec![format!("{class}.{}", item.name)])
+                })
         }
         Kind::Function => binding
             .functions
             .contains(&item.name)
             .then(|| vec![item.name.clone()]),
         Kind::Type => {
-            if let Some(class) = classes(&item.name)
+            if let Some(class) = classes(&item.name, &item.path)
                 .into_iter()
                 .find(|class| binding.classes.contains_key(class))
             {

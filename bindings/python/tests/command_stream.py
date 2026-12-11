@@ -15,12 +15,21 @@ What is held:
 
 - the stream decoded into `CommandRecord`s, each field a `CommandField` of its
   tag, and written back through the binding's own types -- each field rebuilt
-  from its tag and its Python value, each record from its kind and fields --
-  is the facade's bytes, byte for byte;
+  from its tag and its Python value, each record from its kind and fields,
+  and again field by field through `CommandRecord.with_` -- is the facade's
+  bytes, byte for byte;
+- every field of every record, read through the facade's typed reader
+  (`CommandRecord.read`) by each accessor its tag answers, is its value, and
+  an accessor of another tag, a place past the record's last, a bound or a
+  length the field passes and bytes that are no UTF-8 raise `ValueError` with
+  the facade's sentence, which `CommandFields.wrong` hands back;
 - a recording device receives every record, every kind among them, in the
   order the facade's decoder gives them, and a device that names only some
   methods hears only those kinds;
-- the replay through the engine draws what a render of the page draws;
+- the replay through the engine draws what a render of the page draws, at the
+  pixel size the stream gives;
+- a parse under a caller's budgets reads what a parse under the design's
+  reads, and a stream past one of them is refused naming it;
 - bytes that are no stream are refused with the reader's sentence.
 
 The script prints `COMMAND-STREAM: RAN` on success, because a script that
@@ -28,6 +37,7 @@ imports nothing and exits 0 looks exactly like a passing one.
 """
 
 import pathlib
+import struct
 import sys
 
 import tinker_pdf
@@ -192,6 +202,153 @@ def through_python(records):
     ]
 
 
+def built(record):
+    """`record` built field by field: its kind's number and no fields, each
+    field appended through `with_`."""
+    out = tinker_pdf.CommandRecord(record.kind, [])
+    for field in record.fields:
+        out = out.with_(rebuilt(field))
+    return out
+
+
+def sentence(record, what):
+    """The facade's sentence for `record` malformed (`CommandError::Malformed`
+    as it displays): `what` is wrong with it."""
+    return f"a malformed {record.name or 'unknown'} record (kind {record.kind}): {what}"
+
+
+def raises(call, message, what):
+    """`call` raises `ValueError` saying exactly `message`."""
+    try:
+        call()
+    except ValueError as error:
+        check(str(error) == message, f"{what}: {str(error)!r}, not {message!r}")
+    else:
+        raise SystemExit(f"FAILED: {what} must raise ValueError")
+
+
+def bits(reals):
+    """Reals by their bits, so a NaN's payload and a negative zero compare."""
+    return [struct.pack("<d", real) for real in reals]
+
+
+# What an accessor of each tag calls a field it cannot read, by the tag whose
+# accessor asks: the facade's `field {at} is not {wanted}`.
+WANTED = {
+    "unsigned": ("unsigned", "unsigned"),
+    "signed": ("signed", "signed"),
+    "real": ("real", "a real"),
+    "bytes": ("bytes", "bytes"),
+    "reals": ("reals", "reals"),
+    "naturals": ("naturals", "naturals"),
+    "strings": ("strings", "strings"),
+}
+
+
+def read_through_the_typed_reader(record):
+    """Holds every field of `record`, read through `CommandRecord.read` by
+    each accessor its tag answers, to its value, and the accessors that cannot
+    read it to the facade's refusal."""
+    fields = record.read()
+    for at, field in enumerate(record.fields):
+        tag, value = field.tag_name, field.value
+        what = f"{record!r}'s field {at}"
+        check(fields.field(at) == field, f"{what} is the field")
+        if tag == "nothing":
+            for read in (
+                fields.optional_signed,
+                fields.optional_real,
+                fields.optional_bytes,
+                fields.optional_text,
+                fields.optional_naturals,
+                fields.reference,
+                fields.optional_unsigned,
+                fields.optional_flag,
+            ):
+                check(read(at) is None, f"{what} is none to {read.__name__}")
+            check(fields.optional_reals(at, 2) is None, f"{what} is no reals")
+        elif tag == "unsigned":
+            check(fields.unsigned(at) == value, f"{what} is unsigned")
+            check(fields.bounded(at, value) == value, f"{what} is within itself")
+            check(fields.reference(at) == value, f"{what} is a reference")
+            check(fields.optional_unsigned(at) == value, f"{what} is an optional unsigned")
+            check(fields.appended_unsigned(at) == value, f"{what} is an appended unsigned")
+            if value < 1 << 32:
+                check(fields.unsigned32(at) == value, f"{what} fits 32 bits")
+            else:
+                raises(lambda: fields.unsigned32(at), sentence(record, f"field {at} past 32 bits"), what)
+            if value in (0, 1):
+                flag = value == 1
+                check(fields.flag(at) is flag, f"{what} is a flag")
+                check(fields.optional_flag(at) is flag, f"{what} is an optional flag")
+                check(fields.appended_flag(at) is flag, f"{what} is an appended flag")
+            else:
+                raises(lambda: fields.flag(at), sentence(record, f"field {at} is {value}, not a flag"), what)
+            if value > 0:
+                raises(
+                    lambda: fields.bounded(at, value - 1),
+                    sentence(record, f"field {at} is {value}, past {value - 1}"),
+                    f"{what} past its bound",
+                )
+        elif tag == "signed":
+            check(fields.signed(at) == value, f"{what} is signed")
+            check(fields.optional_signed(at) == value, f"{what} is an optional signed")
+        elif tag == "real":
+            check(bits([fields.real(at)]) == bits([value]), f"{what} is a real")
+            check(bits([fields.optional_real(at)]) == bits([value]), f"{what} is an optional real")
+        elif tag == "bytes":
+            check(fields.bytes(at) == value, f"{what} is bytes")
+            check(fields.exact_bytes(at, len(value)) == value, f"{what} is its length of bytes")
+            check(fields.optional_bytes(at) == value, f"{what} is optional bytes")
+            raises(
+                lambda: fields.exact_bytes(at, len(value) + 1),
+                sentence(record, f"field {at} holds {len(value)} bytes, not {len(value) + 1}"),
+                f"{what} at another length",
+            )
+            try:
+                text = value.decode("utf-8")
+            except UnicodeDecodeError:
+                raises(lambda: fields.text(at), sentence(record, f"field {at} is not UTF-8"), what)
+            else:
+                check(fields.text(at) == text, f"{what} is text")
+                check(fields.optional_text(at) == text, f"{what} is optional text")
+        elif tag == "reals":
+            count = len(value)
+            check(bits(fields.reals(at)) == bits(value), f"{what} is reals")
+            check(bits(fields.exact_reals(at, count)) == bits(value), f"{what} is its count of reals")
+            check(bits(fields.optional_reals(at, count)) == bits(value), f"{what} is optional reals")
+            check(bits(fields.appended_reals(at, count)) == bits(value), f"{what} is appended reals")
+            raises(
+                lambda: fields.exact_reals(at, count + 1),
+                sentence(record, f"field {at} holds {count} reals, not {count + 1}"),
+                f"{what} at another count",
+            )
+        elif tag == "naturals":
+            check(fields.naturals(at) == value, f"{what} is naturals")
+            check(fields.appended_naturals(at) == value, f"{what} is appended naturals")
+            check(fields.optional_naturals(at) == value, f"{what} is optional naturals")
+        elif tag == "strings":
+            check(fields.strings(at) == value, f"{what} is strings")
+        for other, (accessor, wanted) in WANTED.items():
+            if other != tag:
+                raises(
+                    lambda: getattr(fields, accessor)(at),
+                    sentence(record, f"field {at} is not {wanted}"),
+                    f"{what} read as {other}",
+                )
+    past = len(record.fields)
+    raises(lambda: fields.field(past), sentence(record, f"no field {past}"), f"{record!r} past its last")
+    check(fields.appended_naturals(past) == [], "an appended field past the last is none")
+    check(fields.appended_flag(past) is False, "an appended flag past the last is false")
+    check(fields.appended_unsigned(past) is None, "an appended unsigned past the last is none")
+    check(fields.appended_reals(past, 2) is None, "appended reals past the last are none")
+    error = fields.wrong("a test of the sentence")
+    check(
+        isinstance(error, ValueError) and str(error) == sentence(record, "a test of the sentence"),
+        f"wrong hands back the facade's sentence: {error!r}",
+    )
+
+
 def recorder():
     """A device with a method for every kind this build knows and for an
     unknown one, each noting the kind's number it was handed."""
@@ -257,11 +414,21 @@ def main():
             if at < len(record.field_names):
                 named = record.field(record.field_names[at])
                 check(named == field, f"{record!r}'s field {at} is read by its name")
+        check(built(record) == record, f"{record!r} built field by field is the record")
+        read_through_the_typed_reader(record)
     check(
         tinker_pdf.CommandStream.from_records(through_python(records)).to_bytes() == written,
         "the stream decoded and written back through the binding's types is the "
         "facade's bytes",
     )
+    check(
+        tinker_pdf.CommandStream.from_records([built(record) for record in records]).to_bytes()
+        == written,
+        "the stream built field by field through with_ is the facade's bytes",
+    )
+    empty = tinker_pdf.CommandRecord(records[0].kind, [])
+    grown = empty.with_(tinker_pdf.CommandField.unsigned(7))
+    check(len(empty) == 0 and len(grown) == 1, "with_ hands back a new record and keeps its own")
 
     on_the_page = {record.kind for record in records}
     by_hand = {"Colorants", "GroupBudgetSpent", "NestedBudgetSpent", "DepthRefused"}
@@ -293,6 +460,9 @@ def main():
     hand_bytes = pushed.to_bytes()
     reread = tinker_pdf.CommandStream(hand_bytes)
     check(reread.records == hand, "the records pushed by hand read back as pushed")
+    for record in reread.records:
+        check(built(record) == record, f"{record!r} built field by field is the record")
+        read_through_the_typed_reader(record)
     check(
         tinker_pdf.CommandStream.from_records(through_python(reread.records)).to_bytes()
         == hand_bytes,

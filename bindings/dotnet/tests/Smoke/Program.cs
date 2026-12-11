@@ -282,8 +282,12 @@ OnDemand();
 // through a recording that composites colorants, pushed by hand. Between the
 // two, every kind but the end. A recording device hears every kind in the
 // stream's order, the tables' accessors are their records' fields, the replay
-// through the engine draws what the page's render draws, and bytes that are
-// no stream are refused with the reader's sentence.
+// through the engine draws what the page's render draws at the pixel size the
+// stream gives, the stream is at this build's version and written for the
+// usage its page record names, a parse under the design's budgets or the
+// largest reads what a parse reads and one under a budget below what a stream
+// needs is refused naming it, and bytes that are no stream are refused with
+// the reader's sentence.
 
 static void Check(bool ok, string what)
 {
@@ -488,6 +492,10 @@ static void CommandStreams(string root)
     Check(stream.ToBytes().AsSpan().SequenceEqual(written), "the stream writes back its own bytes");
     Check(stream.PageIndex == 0, $"the stream is page 0's, not {stream.PageIndex}");
     Check(stream.Size == pageSize, "the stream's page is the page's size");
+    Check(
+        stream.Version == (CommandStream.Major, CommandStream.Minor),
+        $"the page's stream is at this build's version: {stream.Version}, not {CommandStream.Major}.{CommandStream.Minor}");
+    Check(stream.Usage is null, $"a page's stream is written for no usage, not {stream.Usage}");
 
     var records = stream.Records();
     Check(records.Count == stream.Count, "every record, counted");
@@ -727,6 +735,75 @@ static void CommandStreams(string root)
                 && replayed.Height == directSize.Height
                 && replayed.Pixels.SequenceEqual(direct),
             "the replay draws what a render of the page draws");
+    }
+    Check(stream.PixelSize(1.0) == directSize, $"the pixel size is the page's render's: {stream.PixelSize(1.0)}");
+    foreach (var scale in new[] { 1.5, 0.37 })
+    {
+        using var drawn = stream.Render(scale, PixelFormat.Rgb8);
+        Check(
+            stream.PixelSize(scale) == (drawn.Width, drawn.Height),
+            $"the pixel size at {scale} is its render's: {stream.PixelSize(scale)}");
+    }
+
+    // The page record pushed with each usage's number on the wire reads back
+    // as the facade reads it.
+    var pageFields = new List<CommandField>(records[0].Fields);
+    foreach (var (number, usage) in new[] { (0UL, Usage.View), (1UL, Usage.Print), (2UL, Usage.Export) })
+    {
+        pageFields[3] = CommandField.Unsigned(number);
+        using var encoder = new CommandEncoder();
+        encoder.Push(CommandKind.Page, pageFields);
+        using var writtenFor = CommandStream.Parse(encoder.Finish());
+        Check(writtenFor.Usage == usage, $"a page record of usage {number} reads as {usage}, not {writtenFor.Usage}");
+    }
+
+    // A parse under a caller's budgets: the design's read as a parse reads,
+    // and each budget below what a stream needs refused naming it -- the
+    // page's stream past its records, its bytes and its depth (a tiling
+    // cell's stream inside it), and its page record pushed by hand with an
+    // array holding an identity function and a pattern space over RGB past
+    // its functions and its spaces.
+    var defaults = CommandBudgets.Default;
+    Check(defaults == new CommandBudgets(1UL << 24, 1UL << 30, 8, 32, 8), $"the design's budgets: {defaults}");
+    byte[] nested;
+    using (var encoder = new CommandEncoder())
+    {
+        encoder.Push(records[0]);
+        encoder.Push(CommandKind.Function, new[] { CommandField.Unsigned(6) });
+        encoder.Push(CommandKind.Function, new[] { CommandField.Unsigned(5), CommandField.Naturals(new ulong[] { 0 }) });
+        encoder.Push(CommandKind.ColorSpace, new[] { CommandField.Unsigned(1) });
+        encoder.Push(CommandKind.ColorSpace, new[] { CommandField.Unsigned(10), CommandField.Unsigned(0) });
+        nested = encoder.Finish();
+    }
+    var largest = new CommandBudgets(ulong.MaxValue, ulong.MaxValue, uint.MaxValue, uint.MaxValue, uint.MaxValue);
+    foreach (var each in new[] { written, nested })
+    {
+        foreach (var budgets in new[] { defaults, largest })
+        {
+            using var read = CommandStream.ParseWith(each, budgets);
+            Check(read.ToBytes().AsSpan().SequenceEqual(each), $"a stream read under {budgets}");
+        }
+    }
+    foreach (var (budget, each, budgets) in new[]
+    {
+        ("records", written, defaults with { Records = 4 }),
+        ("bytes", written, defaults with { Bytes = 64 }),
+        ("depth", written, defaults with { Depth = 0 }),
+        ("functions", nested, defaults with { Functions = 0 }),
+        ("spaces", nested, defaults with { Spaces = 0 }),
+    })
+    {
+        try
+        {
+            CommandStream.ParseWith(each, budgets).Dispose();
+            throw new Exception($"command stream: a stream past its {budget} must be refused");
+        }
+        catch (PdfException e) when (e.Status == Status.BadArgument)
+        {
+            Check(
+                e.Message.Contains($"passes the reader's `{budget}` budget", StringComparison.Ordinal),
+                $"a stream past its {budget} is refused naming it: {e.Message}");
+        }
     }
 
     foreach (var refused in new[] { Array.Empty<byte>(), Ascii("not a command stream"), written[..^1] })

@@ -343,7 +343,11 @@ Handle-based and engine-owned, as `TpdfBitmap` is (`docs/design/bindings-write.m
 - `tpdf_page_command_stream(page, out)` hands back the bytes as a
   `TpdfBuffer`.
 - `tpdf_command_stream_parse(bytes, len, out)` reads them into a
-  `TpdfCommandStream`; its **cursor**, `tpdf_command_stream_next(stream,
+  `TpdfCommandStream`, and `tpdf_command_stream_parse_with(bytes, len,
+  budgets, out)` reads them under a caller's `TpdfCommandBudgets`, the
+  facade's `CommandBudgets` field for field, which
+  `tpdf_command_budgets_default` fills with the design's; its **cursor**,
+  `tpdf_command_stream_next(stream,
   TpdfCommand *out)`, fills one `TpdfCommand` per call — its kind an `int`
   checked against `TpdfCommandKind`, its record's index and its field count —
   and `tpdf_command_stream_field(stream, index, field, TpdfCommandField *out)`
@@ -365,9 +369,12 @@ numbered for the bindings that pass an enum by its ordinal, so a command
 carries its kind's number on the wire beside it, and -1 for a kind a newer
 minor version added. `tpdf_command_stream_count`, `_rewind` and `_record`
 count, rewind and read by place beside the cursor; `_to_bytes`, `_version`,
-`_page_index` and `_size` project the facade's own. Bytes the reader refuses,
-and commands whose stream it would refuse, are `BadArgument` with the
-reader's sentence.
+`_usage`, `_page_index`, `_size` and `_pixel_size` project the facade's own,
+the usage as a `TpdfUsage` beside a flag that says whether the stream was
+written for one; and `tpdf_command_stream_major` and `_minor` answer
+`COMMAND_STREAM_MAJOR` and `COMMAND_STREAM_MINOR`. Bytes the reader refuses,
+a stream past a budget among them, and commands whose stream it would
+refuse, are `BadArgument` with the reader's sentence.
 
 A command is read through a pointer the caller passes, so Ruby's Fiddle,
 which passes no struct by value, can call every function. No callback crosses
@@ -376,9 +383,12 @@ the boundary (H-28 untouched).
 ### Each binding's surface
 
 Ruling 11 keeps a binding a projection: each projects the facade's decoder —
-the records, their kinds and fields, the encoder and the render — and a
-device interface fed from it, one method a command kind, which the binding
-calls in the stream's order. A replay to a platform's 2D canvas is an example
+the read under the design's budgets or a caller's, the records, their kinds
+and fields, the encoder and the render — and a device interface fed from it,
+one method a command kind, which the binding calls in the stream's order.
+Python and JavaScript, over the facade itself, also build a record field by
+field and read its fields through the facade's typed reader; over the C ABI,
+the field accessor hands back each field's tag beside its value. A replay to a platform's 2D canvas is an example
 over that projection, written in the binding's README — or, for Java, which
 has none, in its smoke program, where it runs — and never binding API.
 
@@ -438,7 +448,7 @@ has none, in its smoke program, where it runs — and never binding API.
    `bindings/dotnet/tests/Smoke/Program.cs`, `bindings/java/test/Smoke.java`,
    `bindings/go/cmd/smoke/main.go` and `bindings/ruby/test/smoke.rb` — and
    the FFI's `the_command_stream_enums_have_the_numbers_the_bindings_transcribe`
-   pins the three enums .NET and Ruby transcribe and Java passes by position,
+   pins the enums .NET and Ruby transcribe and Java passes by position,
    while Go names the header's constants.
 8. **RC-18.9a, landed: parity.** The *command-stream* script in the
    facade's `crates/tinker-pdf/examples/write_parity.rs` and in every
@@ -450,22 +460,30 @@ has none, in its smoke program, where it runs — and never binding API.
    each field from its tag and each record from its kind, writes the records
    back and prints `READ sha256=` of the bytes, and `cargo xtask
    bindings-parity --require-all` holds every surface to the one hash
-   `xtask/src/parity.rs` records. **RC-18.9b** projects what no surface
-   carries yet, so `cargo xtask bindings-coverage` passes with no refusal
-   line left for the stream.
-9. **RC-18.10a, landed: the speed rows**, unmeasured, in MS-04's render
-   group (`crates/tinker-pdf/benches/render.rs`):
-   `render/write the 150-dpi text page's command stream`, two writes an
-   iteration, and `render/the text page at 150 dpi from its parsed command
-   stream`, two renders an iteration of the stream written and parsed once,
-   each held before it is timed to a stream that reads back to its own
-   bytes and draws the page's render pixel for pixel, and each paired with
-   the planning baseline's direct render of the same page, which that
-   build draws in its place; `xtask/src/bench.rs`
-   `the_committed_baseline_agrees_with_the_tree` holds the bench file and
-   `baseline.json` to one list. **RC-18.10b** takes their figures in the
-   timing phase, committed in `baseline.json` and held by `cargo xtask
-   baseline`.
+   `xtask/src/parity.rs` records.
+9. **RC-18.9b, landed: coverage.** Every item of the stream crosses on the
+   seven surfaces `cargo xtask bindings-coverage` reads, each joined by name
+   or by its row in `docs/features/bindings.md`'s **Projections** table,
+   with no refusal line left for the stream: the C ABI's parse under a
+   caller's budgets, usage, pixel size and the build's version, in the .NET,
+   Java, Go and Ruby wrappers too, and Python's and JavaScript's record built
+   field by field and typed reader. `DisplayList::command_stream` is owed
+   with the rest of the display list to SU-12.19. The C crate's
+   `src/commands/tests.rs` holds each against the facade's answer, and each
+   surface's command stream test holds what it gained.
+10. **RC-18.10a, landed: the speed rows**, unmeasured, in MS-04's render
+    group (`crates/tinker-pdf/benches/render.rs`):
+    `render/write the 150-dpi text page's command stream`, two writes an
+    iteration, and `render/the text page at 150 dpi from its parsed command
+    stream`, two renders an iteration of the stream written and parsed once,
+    each held before it is timed to a stream that reads back to its own
+    bytes and draws the page's render pixel for pixel, and each paired with
+    the planning baseline's direct render of the same page, which that
+    build draws in its place; `xtask/src/bench.rs`
+    `the_committed_baseline_agrees_with_the_tree` holds the bench file and
+    `baseline.json` to one list. **RC-18.10b** takes their figures in the
+    timing phase, committed in `baseline.json` and held by `cargo xtask
+    baseline`.
 
 ## Risks
 

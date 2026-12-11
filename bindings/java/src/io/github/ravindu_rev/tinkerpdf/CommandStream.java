@@ -8,6 +8,7 @@ import static io.github.ravindu_rev.tinkerpdf.Native.LONG;
 import static io.github.ravindu_rev.tinkerpdf.Native.SHORT;
 
 import io.github.ravindu_rev.tinkerpdf.TinkerPdf.Command;
+import io.github.ravindu_rev.tinkerpdf.TinkerPdf.CommandBudgets;
 import io.github.ravindu_rev.tinkerpdf.TinkerPdf.CommandField;
 import io.github.ravindu_rev.tinkerpdf.TinkerPdf.CommandFieldTag;
 import io.github.ravindu_rev.tinkerpdf.TinkerPdf.CommandImage;
@@ -16,6 +17,7 @@ import io.github.ravindu_rev.tinkerpdf.TinkerPdf.CommandOutline;
 import io.github.ravindu_rev.tinkerpdf.TinkerPdf.CommandRecord;
 import io.github.ravindu_rev.tinkerpdf.TinkerPdf.ImageAnswer;
 import io.github.ravindu_rev.tinkerpdf.TinkerPdf.PixelFormat;
+import io.github.ravindu_rev.tinkerpdf.TinkerPdf.Usage;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
@@ -28,11 +30,13 @@ import java.util.List;
  * by the engine as {@code TpdfCommandStream}.
  *
  * <p>Every method is a call of crates/tinker-pdf-ffi's {@code src/commands.rs},
- * or a loop of them: the cursor ({@link #next()}, {@link #rewind()}), a record
- * read by its place ({@link #command(int)}, {@link #field(int, int)}), the two
- * tables a host draws from ({@link #outline(int)}, {@link #image(int)}), the
- * stream's own facts and its render, and {@link Encoder}, which writes records
- * back as bytes. {@link #replay(Device)} hands each record, in the stream's
+ * or a loop of them: a read under the design's budgets or a caller's
+ * ({@link #parse(byte[])}, {@link #parseWith(byte[], CommandBudgets)}), the
+ * cursor ({@link #next()}, {@link #rewind()}), a record read by its place
+ * ({@link #command(int)}, {@link #field(int, int)}), the two tables a host
+ * draws from ({@link #outline(int)}, {@link #image(int)}), the stream's own
+ * facts and its render, and {@link Encoder}, which writes records back as
+ * bytes. {@link #replay(Device)} hands each record, in the stream's
  * order, to the {@link Device} method named for its kind. A replay to a 2D
  * canvas is a device written over this, never part of it:
  * bindings/java/test/Smoke.java carries one to {@code java.awt.Graphics2D}.
@@ -75,6 +79,16 @@ public final class CommandStream implements AutoCloseable {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment out = Native.slot(arena, ADDRESS);
             Native.check(Native.tpdf_command_stream_parse, Native.bytes(arena, bytes), (long) bytes.length, out);
+            return new CommandStream(out.get(ADDRESS, 0));
+        }
+    }
+
+    /** Reads a stream's bytes under {@code budgets}; a stream past one of them is refused naming it. */
+    public static CommandStream parseWith(byte[] bytes, CommandBudgets budgets) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment out = Native.slot(arena, ADDRESS);
+            Native.check(Native.tpdf_command_stream_parse_with, Native.bytes(arena, bytes), (long) bytes.length,
+                    budgets.laid(arena), out);
             return new CommandStream(out.get(ADDRESS, 0));
         }
     }
@@ -204,6 +218,33 @@ public final class CommandStream implements AutoCloseable {
             MemorySegment height = Native.slot(arena, DOUBLE);
             Native.check(Native.tpdf_command_stream_size, pointer, width, height);
             return new double[] {width.get(DOUBLE, 0), height.get(DOUBLE, 0)};
+        }
+    }
+
+    /**
+     * The usage whose optional-content states the stream's calls carry, the
+     * one it was written for; null for none, which a page's stream is written
+     * for.
+     */
+    public Usage usage() {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment hasUsage = Native.slot(arena, INT);
+            MemorySegment usage = Native.slot(arena, INT);
+            Native.check(Native.tpdf_command_stream_usage, pointer, hasUsage, usage);
+            return hasUsage.get(INT, 0) == 0 ? null : Usage.values()[usage.get(INT, 0)];
+        }
+    }
+
+    /**
+     * {width, height}: the size in pixels of the bitmap {@link #render} draws
+     * at {@code scale}, whatever its format; a scale of 1.0 is 72 dpi.
+     */
+    public int[] pixelSize(double scale) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment width = Native.slot(arena, INT);
+            MemorySegment height = Native.slot(arena, INT);
+            Native.check(Native.tpdf_command_stream_pixel_size, pointer, scale, width, height);
+            return new int[] {width.get(INT, 0), height.get(INT, 0)};
         }
     }
 

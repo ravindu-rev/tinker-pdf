@@ -5184,11 +5184,11 @@ endobj
         assert_eq!(TpdfWidgetDefect::RectMissing as i32, 0);
     }
 
-    /// The command stream's three enums, pinned for the same reason:
+    /// The command stream's four enums, pinned for the same reason:
     /// `bindings/dotnet/TinkerPdf.cs` and `bindings/ruby/lib/tinker_pdf.rb`
     /// write every arm's number out by hand and Java passes `ordinal()`, so
     /// an arm moved here would compile on every side and name another kind,
-    /// tag or answer on each. The kinds'
+    /// tag, answer or usage on each. The kinds'
     /// and the tags' lists are counted against every arm their enums declare,
     /// so an arm added without a line here fails.
     #[test]
@@ -5266,6 +5266,10 @@ endobj
         assert_eq!(TpdfImageAnswer::Absent as i32, 0);
         assert_eq!(TpdfImageAnswer::Image as i32, 1);
         assert_eq!(TpdfImageAnswer::Refused as i32, 2);
+
+        assert_eq!(TpdfUsage::View as i32, 0);
+        assert_eq!(TpdfUsage::Print as i32, 1);
+        assert_eq!(TpdfUsage::Export as i32, 2);
     }
 
     /// The signature enums' numbers are transcribed by hand into

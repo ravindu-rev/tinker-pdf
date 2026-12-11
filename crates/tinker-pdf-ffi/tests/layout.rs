@@ -17,10 +17,10 @@
 use std::mem::{offset_of, size_of};
 
 use tinker_pdf_ffi::{
-    TpdfCommand, TpdfCommandBytes, TpdfCommandField, TpdfCommandImage, TpdfCommandOutline,
-    TpdfDate, TpdfDestination, TpdfDestinationRead, TpdfEmbeddedFile, TpdfEncryption,
-    TpdfExtGState, TpdfImage, TpdfPageLabelRange, TpdfRadioButton, TpdfSanitise, TpdfSourceVtable,
-    TpdfTarget, TpdfTransparencyGroup, TpdfWriteOptions,
+    TpdfCommand, TpdfCommandBudgets, TpdfCommandBytes, TpdfCommandField, TpdfCommandImage,
+    TpdfCommandOutline, TpdfDate, TpdfDestination, TpdfDestinationRead, TpdfEmbeddedFile,
+    TpdfEncryption, TpdfExtGState, TpdfImage, TpdfPageLabelRange, TpdfRadioButton, TpdfSanitise,
+    TpdfSourceVtable, TpdfTarget, TpdfTransparencyGroup, TpdfWriteOptions,
 };
 
 #[test]
@@ -82,6 +82,16 @@ fn an_image_decode_pads_before_its_samples_and_ends_on_its_colours() {
     assert_eq!(offset_of!(TpdfCommandImage, alpha), 88);
     assert_eq!(offset_of!(TpdfCommandImage, two_colour), 104);
     assert_eq!(offset_of!(TpdfCommandImage, colours), 120);
+}
+
+#[test]
+fn the_budgets_are_two_counts_then_three_depths_padded_to_eight() {
+    assert_eq!(size_of::<TpdfCommandBudgets>(), 32);
+    assert_eq!(offset_of!(TpdfCommandBudgets, records), 0);
+    assert_eq!(offset_of!(TpdfCommandBudgets, bytes), 8);
+    assert_eq!(offset_of!(TpdfCommandBudgets, depth), 16);
+    assert_eq!(offset_of!(TpdfCommandBudgets, functions), 20);
+    assert_eq!(offset_of!(TpdfCommandBudgets, spaces), 24);
 }
 
 #[test]

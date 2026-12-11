@@ -1,16 +1,18 @@
 //! The command stream on the C ABI (`docs/design/command-stream.md`, "The C
 //! ABI"): a page's drawing handed back as bytes, those bytes read into a
-//! handle whose cursor fills one [`TpdfCommand`] per call and whose fields
-//! read as plain values, accessors for the two tables a host draws from —
-//! glyph outlines and image decodes — an encoder that takes commands back to
-//! bytes, and the replay.
+//! handle — under the design's budgets or a caller's — whose cursor fills one
+//! [`TpdfCommand`] per call and whose fields read as plain values, accessors
+//! for the two tables a host draws from — glyph outlines and image decodes —
+//! an encoder that takes commands back to bytes, and the replay.
 //!
-//! Every function is a projection of a facade call (ruling 11):
-//! `Page::command_stream`, `CommandStream::parse`, `records`, `to_bytes`,
-//! `version`, `page_index`, `size`, `render` and `from_records`. The cursor,
-//! the fields and the accessors read the records `CommandStream::records`
-//! hands back, by the places `CommandKind::fields` names; nothing here reads
-//! the format's bytes itself.
+//! Every function is a projection of a facade call or constant (ruling 11):
+//! `Page::command_stream`, `CommandStream::parse`, `parse_with` with
+//! `CommandBudgets`, `records`, `to_bytes`, `version`, `usage`, `page_index`,
+//! `size`, `pixel_size`, `render` and `from_records`, and
+//! `COMMAND_STREAM_MAJOR` and `COMMAND_STREAM_MINOR`. The cursor, the fields
+//! and the accessors read the records `CommandStream::records` hands back, by
+//! the places `CommandKind::fields` names; nothing here reads the format's
+//! bytes itself.
 //!
 //! The handles are engine-owned, as `TpdfBitmap` is: every pointer a field
 //! or an accessor hands out borrows the stream handle's storage and is valid
@@ -28,7 +30,8 @@ use std::ffi::{c_int, c_void};
 use std::ptr;
 
 use tinker_pdf::{
-    CommandField, CommandKind, CommandRecord, CommandStream, CommandStreamError, RenderOptions,
+    CommandBudgets, CommandField, CommandKind, CommandRecord, CommandStream, CommandStreamError,
+    RenderOptions, Usage, COMMAND_STREAM_MAJOR, COMMAND_STREAM_MINOR,
 };
 
 use crate::{count, required_bytes, set_error, TpdfBitmap, TpdfBuffer, TpdfDocument};
@@ -313,6 +316,31 @@ pub enum TpdfImageAnswer {
     Refused = 2,
 }
 
+/// How a render will be used, the facade's `Usage` (ISO 32000-2 8.11.4.4,
+/// Table 101): the event whose optional-content states a stream's calls
+/// carry ([`tpdf_command_stream_usage`]).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TpdfUsage {
+    /// Viewed on a screen: `/Event /View`.
+    View = 0,
+    /// Printed: `/Event /Print`.
+    Print = 1,
+    /// Saved to a format that does not support optional content, a raster
+    /// image among them: `/Event /Export`.
+    Export = 2,
+}
+
+impl From<Usage> for TpdfUsage {
+    fn from(usage: Usage) -> TpdfUsage {
+        match usage {
+            Usage::View => TpdfUsage::View,
+            Usage::Print => TpdfUsage::Print,
+            Usage::Export => TpdfUsage::Export,
+        }
+    }
+}
+
 /// One record, as the cursor reads it.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -451,6 +479,51 @@ pub struct TpdfCommandImage {
     pub two_colour: TpdfCommandBytes,
     /// Red, green, blue and alpha of a sample of zero, then of any other.
     pub colours: [u8; 8],
+}
+
+/// The most a stream may make a reader hold, the facade's `CommandBudgets`
+/// (`docs/design/command-stream.md`, "The reader's budgets"), field for
+/// field: [`tpdf_command_budgets_default`] fills the design's, and
+/// [`tpdf_command_stream_parse_with`] reads under the ones a caller sets. A
+/// stream past any of them is refused naming it.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TpdfCommandBudgets {
+    /// Records in a stream, nested streams' included.
+    pub records: u64,
+    /// Bytes the read holds: every field's values, every record, and every
+    /// command's state and path as a display list counts them.
+    pub bytes: u64,
+    /// Streams nested in streams: a tiling cell's.
+    pub depth: u32,
+    /// Functions nested in functions, and a calculator's blocks in blocks.
+    pub functions: u32,
+    /// Colour spaces nested in colour spaces, and halftones in halftones.
+    pub spaces: u32,
+}
+
+impl From<CommandBudgets> for TpdfCommandBudgets {
+    fn from(budgets: CommandBudgets) -> TpdfCommandBudgets {
+        TpdfCommandBudgets {
+            records: budgets.records,
+            bytes: budgets.bytes,
+            depth: budgets.depth,
+            functions: budgets.functions,
+            spaces: budgets.spaces,
+        }
+    }
+}
+
+impl From<TpdfCommandBudgets> for CommandBudgets {
+    fn from(budgets: TpdfCommandBudgets) -> CommandBudgets {
+        CommandBudgets {
+            records: budgets.records,
+            bytes: budgets.bytes,
+            depth: budgets.depth,
+            functions: budgets.functions,
+            spaces: budgets.spaces,
+        }
+    }
 }
 
 /// A command stream read. Opaque to callers.
@@ -715,7 +788,66 @@ pub unsafe extern "C" fn tpdf_command_stream_parse(
         Ok(bytes) => bytes,
         Err(status) => return status,
     };
-    match CommandStream::parse(bytes) {
+    unsafe { hand_over_stream(out, CommandStream::parse(bytes)) }
+}
+
+/// Fills `out` with the design's budgets, `CommandBudgets::DEFAULT`: what
+/// [`tpdf_command_stream_parse`] reads under, for a caller to change the ones
+/// it trusts its streams more, or less, with.
+///
+/// # Safety
+///
+/// `out` must be a valid pointer.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_command_budgets_default(out: *mut TpdfCommandBudgets) -> TpdfStatus {
+    let Some(slot) = (unsafe { out.as_mut() }) else {
+        set_error("null pointer");
+        return TpdfStatus::BadArgument;
+    };
+    *slot = CommandBudgets::DEFAULT.into();
+    TpdfStatus::Ok
+}
+
+/// Reads a command stream under `budgets`: `CommandStream::parse_with`.
+///
+/// Bytes are refused as [`tpdf_command_stream_parse`] refuses them, and a
+/// stream past one of `budgets` is refused naming it. The budgets are read,
+/// not kept. The caller frees the result with [`tpdf_command_stream_free`].
+///
+/// # Safety
+///
+/// `bytes` must point to at least `len` readable bytes, `budgets` to a
+/// [`TpdfCommandBudgets`], and `out` must be a valid pointer.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_command_stream_parse_with(
+    bytes: *const u8,
+    len: usize,
+    budgets: *const TpdfCommandBudgets,
+    out: *mut *mut TpdfCommandStream,
+) -> TpdfStatus {
+    let (Some(budgets), false) = (unsafe { budgets.as_ref() }, out.is_null()) else {
+        set_error("null pointer");
+        return TpdfStatus::BadArgument;
+    };
+    let bytes = match unsafe { required_bytes(bytes, len, "the stream's bytes") } {
+        Ok(bytes) => bytes,
+        Err(status) => return status,
+    };
+    let budgets = CommandBudgets::from(*budgets);
+    unsafe { hand_over_stream(out, CommandStream::parse_with(bytes, &budgets)) }
+}
+
+/// Hands a stream read over as a handle, or the reader's refusal as
+/// [`TpdfStatus::BadArgument`] with its sentence.
+///
+/// # Safety
+///
+/// `out` must be a valid pointer.
+unsafe fn hand_over_stream(
+    out: *mut *mut TpdfCommandStream,
+    read: Result<CommandStream, CommandStreamError>,
+) -> TpdfStatus {
+    match read {
         Ok(stream) => {
             let handle = Box::new(TpdfCommandStream::new(stream));
             unsafe { *out = Box::into_raw(handle) };
@@ -1046,6 +1178,21 @@ pub unsafe extern "C" fn tpdf_command_stream_version(
     TpdfStatus::Ok
 }
 
+/// The major version of the command stream this build writes and reads:
+/// `COMMAND_STREAM_MAJOR`. A stream of a newer major is refused.
+#[no_mangle]
+pub extern "C" fn tpdf_command_stream_major() -> u16 {
+    COMMAND_STREAM_MAJOR
+}
+
+/// The minor version this build writes, and the newest whose every kind it
+/// knows: `COMMAND_STREAM_MINOR`. A record of a kind a newer minor added
+/// reads as a kind this build does not know.
+#[no_mangle]
+pub extern "C" fn tpdf_command_stream_minor() -> u16 {
+    COMMAND_STREAM_MINOR
+}
+
 /// Which page of its document the stream is of.
 ///
 /// # Safety
@@ -1090,6 +1237,70 @@ pub unsafe extern "C" fn tpdf_command_stream_size(
         return TpdfStatus::BadArgument;
     };
     (*width, *height) = stream.inner.size();
+    TpdfStatus::Ok
+}
+
+/// The usage whose optional-content states the stream's calls carry, the one
+/// it was written for: `CommandStream::usage`. Fills `has_usage` with 1 and
+/// `usage` with it where the stream was written for a usage, and `has_usage`
+/// with 0 where it was written for none, `usage` then left as it was. A
+/// page's stream ([`tpdf_page_command_stream`]) is written for none.
+///
+/// # Safety
+///
+/// `stream` must be a live handle; `has_usage` and `usage` valid pointers.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_command_stream_usage(
+    stream: *const TpdfCommandStream,
+    has_usage: *mut c_int,
+    usage: *mut TpdfUsage,
+) -> TpdfStatus {
+    let stream = match unsafe { stream_ref(stream) } {
+        Ok(stream) => stream,
+        Err(status) => return status,
+    };
+    let (Some(has_usage), Some(usage)) = (unsafe { has_usage.as_mut() }, unsafe { usage.as_mut() })
+    else {
+        set_error("null pointer");
+        return TpdfStatus::BadArgument;
+    };
+    match stream.inner.usage() {
+        Some(written) => {
+            *has_usage = 1;
+            *usage = written.into();
+        }
+        None => *has_usage = 0,
+    }
+    TpdfStatus::Ok
+}
+
+/// The size in pixels of the bitmap [`tpdf_command_stream_render`] draws at
+/// `scale`, whatever its format: `CommandStream::pixel_size`, the page's
+/// answer, the scale clamped for an enormous page as the render clamps it.
+///
+/// # Safety
+///
+/// `stream` must be a live handle; `width` and `height` valid pointers.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_command_stream_pixel_size(
+    stream: *const TpdfCommandStream,
+    scale: f64,
+    width: *mut u32,
+    height: *mut u32,
+) -> TpdfStatus {
+    let stream = match unsafe { stream_ref(stream) } {
+        Ok(stream) => stream,
+        Err(status) => return status,
+    };
+    let (Some(width), Some(height)) = (unsafe { width.as_mut() }, unsafe { height.as_mut() })
+    else {
+        set_error("null pointer");
+        return TpdfStatus::BadArgument;
+    };
+    (*width, *height) = stream.inner.pixel_size(&RenderOptions {
+        scale,
+        ..RenderOptions::default()
+    });
     TpdfStatus::Ok
 }
 

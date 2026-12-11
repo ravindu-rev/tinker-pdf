@@ -920,6 +920,44 @@ public sealed record CommandImage(
     byte[] Colours);
 
 /// <summary>
+/// <c>TpdfCommandBudgets</c>: the most a command stream may make a reader hold
+/// (docs/design/command-stream.md, "The reader's budgets"). A stream past any
+/// of them is refused naming it.
+/// </summary>
+/// <remarks>
+/// <see cref="Default"/> is the design's, which
+/// <see cref="CommandStream.Parse"/> reads under;
+/// <see cref="CommandStream.ParseWith"/> reads under the ones a caller sets,
+/// <c>CommandBudgets.Default with { Records = ... }</c>.
+/// </remarks>
+/// <param name="Records">Records in a stream, nested streams' included.</param>
+/// <param name="Bytes">Bytes the read holds.</param>
+/// <param name="Depth">Streams nested in streams: a tiling cell's.</param>
+/// <param name="Functions">Functions nested in functions, and a calculator's blocks in blocks.</param>
+/// <param name="Spaces">Colour spaces nested in colour spaces, and halftones in halftones.</param>
+public sealed record CommandBudgets(ulong Records, ulong Bytes, uint Depth, uint Functions, uint Spaces)
+{
+    /// <summary>The design's budgets.</summary>
+    public static CommandBudgets Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_command_budgets_default(out var raw));
+            return new CommandBudgets(raw.Records, raw.Bytes, raw.Depth, raw.Functions, raw.Spaces);
+        }
+    }
+
+    internal CommandBudgetsRaw Raw => new()
+    {
+        Records = Records,
+        Bytes = Bytes,
+        Depth = Depth,
+        Functions = Functions,
+        Spaces = Spaces,
+    };
+}
+
+/// <summary>
 /// A device a replay hands records to: one method a kind, each handed the
 /// record, and <see cref="Unknown"/> for a kind this build does not know.
 /// </summary>
@@ -1145,6 +1183,17 @@ internal unsafe struct CommandImageRaw
     internal fixed byte Colours[8];
 }
 
+/// <summary><c>TpdfCommandBudgets</c>, field for field: 32 bytes, padded after its last.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct CommandBudgetsRaw
+{
+    internal ulong Records;
+    internal ulong Bytes;
+    internal uint Depth;
+    internal uint Functions;
+    internal uint Spaces;
+}
+
 internal static partial class Native
 {
     // ---- the command stream -------------------------------------------------
@@ -1158,6 +1207,13 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_command_stream_parse(byte[] bytes, nuint len, out IntPtr stream);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_command_budgets_default(out CommandBudgetsRaw budgets);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_command_stream_parse_with(
+        byte[] bytes, nuint len, in CommandBudgetsRaw budgets, out IntPtr stream);
 
     [DllImport(Library)]
     internal static extern uint tpdf_command_stream_count(IntPtr stream);
@@ -1191,11 +1247,24 @@ internal static partial class Native
         IntPtr stream, out ushort major, out ushort minor);
 
     [DllImport(Library)]
+    internal static extern ushort tpdf_command_stream_major();
+
+    [DllImport(Library)]
+    internal static extern ushort tpdf_command_stream_minor();
+
+    [DllImport(Library)]
     internal static extern int tpdf_command_stream_page_index(IntPtr stream, out uint index);
 
     [DllImport(Library)]
     internal static extern int tpdf_command_stream_size(
         IntPtr stream, out double width, out double height);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_command_stream_usage(IntPtr stream, out int hasUsage, out int usage);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_command_stream_pixel_size(
+        IntPtr stream, double scale, out uint width, out uint height);
 
     [DllImport(Library)]
     internal static extern int tpdf_command_stream_render(
@@ -1244,6 +1313,31 @@ public sealed class CommandStream : IDisposable
         Native.Check(Native.tpdf_command_stream_parse(bytes, (nuint)bytes.Length, out var raw));
         return new CommandStream(raw);
     }
+
+    /// <summary>
+    /// Reads a stream's bytes under <paramref name="budgets"/>; a stream past
+    /// one of them is refused naming it.
+    /// </summary>
+    public static CommandStream ParseWith(byte[] bytes, CommandBudgets budgets)
+    {
+        ArgumentNullException.ThrowIfNull(bytes);
+        ArgumentNullException.ThrowIfNull(budgets);
+        Native.Check(Native.tpdf_command_stream_parse_with(bytes, (nuint)bytes.Length, budgets.Raw, out var raw));
+        return new CommandStream(raw);
+    }
+
+    /// <summary>
+    /// The major version of the command stream this build writes and reads
+    /// (<c>COMMAND_STREAM_MAJOR</c>). A stream of a newer major is refused.
+    /// </summary>
+    public static ushort Major => Native.tpdf_command_stream_major();
+
+    /// <summary>
+    /// The minor version this build writes, and the newest whose every kind it
+    /// knows (<c>COMMAND_STREAM_MINOR</c>). A record of a kind a newer minor
+    /// added reads as a kind this build does not know.
+    /// </summary>
+    public static ushort Minor => Native.tpdf_command_stream_minor();
 
     /// <summary>How many records the stream holds before its end.</summary>
     public uint Count => Native.tpdf_command_stream_count(Raw);
@@ -1390,6 +1484,30 @@ public sealed class CommandStream : IDisposable
             Native.Check(Native.tpdf_command_stream_size(Raw, out var width, out var height));
             return (width, height);
         }
+    }
+
+    /// <summary>
+    /// The usage whose optional-content states the stream's calls carry, the
+    /// one it was written for; null for none, which a page's stream is
+    /// written for.
+    /// </summary>
+    public Usage? Usage
+    {
+        get
+        {
+            Native.Check(Native.tpdf_command_stream_usage(Raw, out var hasUsage, out var usage));
+            return hasUsage != 0 ? (Usage)usage : null;
+        }
+    }
+
+    /// <summary>
+    /// The size in pixels of the bitmap <see cref="Render"/> draws at
+    /// <paramref name="scale"/>, whatever its format. A scale of 1.0 is 72 dpi.
+    /// </summary>
+    public (uint Width, uint Height) PixelSize(double scale = 1.0)
+    {
+        Native.Check(Native.tpdf_command_stream_pixel_size(Raw, scale, out var width, out var height));
+        return (width, height);
     }
 
     /// <summary>Draws the stream as a render draws its page, through the engine's renderer. A scale of 1.0 is 72 dpi.</summary>

@@ -8,6 +8,7 @@ import io.github.ravindu_rev.tinkerpdf.PageBuilder;
 import io.github.ravindu_rev.tinkerpdf.Source;
 import io.github.ravindu_rev.tinkerpdf.TinkerPdf;
 import io.github.ravindu_rev.tinkerpdf.TinkerPdf.Command;
+import io.github.ravindu_rev.tinkerpdf.TinkerPdf.CommandBudgets;
 import io.github.ravindu_rev.tinkerpdf.TinkerPdf.CommandField;
 import io.github.ravindu_rev.tinkerpdf.TinkerPdf.CommandFieldTag;
 import io.github.ravindu_rev.tinkerpdf.TinkerPdf.CommandImage;
@@ -15,6 +16,7 @@ import io.github.ravindu_rev.tinkerpdf.TinkerPdf.CommandKind;
 import io.github.ravindu_rev.tinkerpdf.TinkerPdf.CommandOutline;
 import io.github.ravindu_rev.tinkerpdf.TinkerPdf.CommandRecord;
 import io.github.ravindu_rev.tinkerpdf.TinkerPdf.ImageAnswer;
+import io.github.ravindu_rev.tinkerpdf.TinkerPdf.Usage;
 import io.github.ravindu_rev.tinkerpdf.TinkerPdfException;
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -614,8 +616,10 @@ public final class Smoke {
      * cap or through a recording that composites colorants, pushed by hand; a
      * recording device that hears every kind in the stream's order; the tables'
      * accessors against their records' fields; the replay through the engine
-     * against the page's render; the reader's refusals; and a replay to
-     * {@code Graphics2D}.
+     * against the page's render, at the pixel size the stream gives; the
+     * build's version and the usage a page record names; a parse under a
+     * caller's budgets, refused naming each it passes; the reader's refusals;
+     * and a replay to {@code Graphics2D}.
      */
     static void commandStream(Path root) throws IOException {
         byte[] face = Files.readAllBytes(root.resolve("crates/tinker-pdf-font/data/liberation/LiberationSerif-Regular.ttf"));
@@ -638,6 +642,10 @@ public final class Smoke {
             check(Arrays.equals(stream.toBytes(), written), "the stream writes back its own bytes");
             check(stream.pageIndex() == 0, "the stream is page 0's, not " + stream.pageIndex());
             check(Arrays.equals(stream.size(), pageSize), "the stream's page is the page's size");
+            check(Arrays.equals(stream.version(),
+                    new int[] {TinkerPdf.commandStreamMajor(), TinkerPdf.commandStreamMinor()}),
+                    "the page's stream is at this build's version: " + Arrays.toString(stream.version()));
+            check(stream.usage() == null, "a page's stream is written for no usage, not " + stream.usage());
 
             List<CommandRecord> records = stream.records();
             check(records.size() == stream.count(), "every record, counted");
@@ -815,6 +823,77 @@ public final class Smoke {
             try (Bitmap drawn = stream.render(1.0, TinkerPdf.PixelFormat.RGB8)) {
                 check(drawn.width() == directSize[0] && drawn.height() == directSize[1]
                         && Arrays.equals(drawn.pixels(), direct), "the replay draws what a render of the page draws");
+            }
+            check(Arrays.equals(stream.pixelSize(1.0), directSize), "the pixel size is the page's render's");
+            for (double scale : new double[] {1.5, 0.37}) {
+                try (Bitmap drawn = stream.render(scale, TinkerPdf.PixelFormat.RGB8)) {
+                    check(Arrays.equals(stream.pixelSize(scale), new int[] {drawn.width(), drawn.height()}),
+                            "the pixel size at " + scale + " is its render's");
+                }
+            }
+
+            // The page record pushed with each usage's number on the wire
+            // reads back as the facade reads it.
+            List<CommandField> pageFields = new ArrayList<>(records.get(0).fields());
+            Usage[] usages = {Usage.VIEW, Usage.PRINT, Usage.EXPORT};
+            for (int number = 0; number < usages.length; number++) {
+                pageFields.set(3, CommandField.unsigned(number));
+                try (CommandStream.Encoder encoder = new CommandStream.Encoder()) {
+                    encoder.push(CommandKind.PAGE, pageFields);
+                    try (CommandStream writtenFor = CommandStream.parse(encoder.finish())) {
+                        check(writtenFor.usage() == usages[number], "a page record of usage " + number + " reads as "
+                                + usages[number] + ", not " + writtenFor.usage());
+                    }
+                }
+            }
+
+            // A parse under a caller's budgets: the design's read as a parse
+            // reads, and each budget below what a stream needs refused naming
+            // it -- the page's stream past its records, its bytes and its
+            // depth (a tiling cell's stream inside it), and its page record
+            // pushed by hand with an array holding an identity function and a
+            // pattern space over RGB past its functions and its spaces.
+            CommandBudgets defaults = CommandBudgets.defaults();
+            check(defaults.equals(new CommandBudgets(1L << 24, 1L << 30, 8, 32, 8)), "the design's budgets: " + defaults);
+            byte[] nested;
+            try (CommandStream.Encoder encoder = new CommandStream.Encoder()) {
+                encoder.push(records.get(0));
+                encoder.push(CommandKind.FUNCTION, List.of(CommandField.unsigned(6)));
+                encoder.push(CommandKind.FUNCTION,
+                        List.of(CommandField.unsigned(5), CommandField.naturals(new long[] {0})));
+                encoder.push(CommandKind.COLOR_SPACE, List.of(CommandField.unsigned(1)));
+                encoder.push(CommandKind.COLOR_SPACE, List.of(CommandField.unsigned(10), CommandField.unsigned(0)));
+                nested = encoder.finish();
+            }
+            // Every bit set: the largest unsigned budget of each width.
+            CommandBudgets largest = new CommandBudgets(-1L, -1L, -1, -1, -1);
+            for (byte[] each : List.of(written, nested)) {
+                for (CommandBudgets budgets : List.of(defaults, largest)) {
+                    try (CommandStream read = CommandStream.parseWith(each, budgets)) {
+                        check(Arrays.equals(read.toBytes(), each), "a stream read under " + budgets);
+                    }
+                }
+            }
+            record Past(String budget, byte[] bytes, CommandBudgets budgets) {}
+            List<Past> past = List.of(
+                    new Past("records", written, new CommandBudgets(4, defaults.bytes(), defaults.depth(),
+                            defaults.functions(), defaults.spaces())),
+                    new Past("bytes", written, new CommandBudgets(defaults.records(), 64, defaults.depth(),
+                            defaults.functions(), defaults.spaces())),
+                    new Past("depth", written, new CommandBudgets(defaults.records(), defaults.bytes(), 0,
+                            defaults.functions(), defaults.spaces())),
+                    new Past("functions", nested, new CommandBudgets(defaults.records(), defaults.bytes(),
+                            defaults.depth(), 0, defaults.spaces())),
+                    new Past("spaces", nested, new CommandBudgets(defaults.records(), defaults.bytes(),
+                            defaults.depth(), defaults.functions(), 0)));
+            for (Past each : past) {
+                try (CommandStream never = CommandStream.parseWith(each.bytes(), each.budgets())) {
+                    check(false, "a stream past its " + each.budget() + " must be refused");
+                } catch (TinkerPdfException e) {
+                    check(e.status() == TinkerPdf.Status.BAD_ARGUMENT
+                            && e.getMessage().contains("passes the reader's `" + each.budget() + "` budget"),
+                            "a stream past its " + each.budget() + " is refused naming it: " + e.getMessage());
+                }
             }
 
             double scale = 2;

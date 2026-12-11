@@ -192,6 +192,8 @@ final class Native {
     static final MethodHandle tpdf_builder_finish = function("tpdf_builder_finish", INT, ADDRESS, ADDRESS);
     static final MethodHandle tpdf_page_command_stream = function("tpdf_page_command_stream", INT, ADDRESS, INT, ADDRESS);
     static final MethodHandle tpdf_command_stream_parse = function("tpdf_command_stream_parse", INT, ADDRESS, LONG, ADDRESS);
+    static final MethodHandle tpdf_command_budgets_default = function("tpdf_command_budgets_default", INT, ADDRESS);
+    static final MethodHandle tpdf_command_stream_parse_with = function("tpdf_command_stream_parse_with", INT, ADDRESS, LONG, ADDRESS, ADDRESS);
     static final MethodHandle tpdf_command_stream_count = function("tpdf_command_stream_count", INT, ADDRESS);
     static final MethodHandle tpdf_command_stream_next = function("tpdf_command_stream_next", INT, ADDRESS, ADDRESS);
     static final MethodHandle tpdf_command_stream_rewind = function("tpdf_command_stream_rewind", INT, ADDRESS);
@@ -201,8 +203,12 @@ final class Native {
     static final MethodHandle tpdf_command_stream_image = function("tpdf_command_stream_image", INT, ADDRESS, INT, ADDRESS);
     static final MethodHandle tpdf_command_stream_to_bytes = function("tpdf_command_stream_to_bytes", INT, ADDRESS, ADDRESS);
     static final MethodHandle tpdf_command_stream_version = function("tpdf_command_stream_version", INT, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle tpdf_command_stream_major = function("tpdf_command_stream_major", SHORT);
+    static final MethodHandle tpdf_command_stream_minor = function("tpdf_command_stream_minor", SHORT);
     static final MethodHandle tpdf_command_stream_page_index = function("tpdf_command_stream_page_index", INT, ADDRESS, ADDRESS);
     static final MethodHandle tpdf_command_stream_size = function("tpdf_command_stream_size", INT, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle tpdf_command_stream_usage = function("tpdf_command_stream_usage", INT, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle tpdf_command_stream_pixel_size = function("tpdf_command_stream_pixel_size", INT, ADDRESS, DOUBLE, ADDRESS, ADDRESS);
     static final MethodHandle tpdf_command_stream_render = function("tpdf_command_stream_render", INT, ADDRESS, DOUBLE, INT, ADDRESS);
     static final MethodHandle tpdf_command_stream_free = procedure("tpdf_command_stream_free", ADDRESS);
     static final MethodHandle tpdf_command_encoder_new = function("tpdf_command_encoder_new", INT, ADDRESS);

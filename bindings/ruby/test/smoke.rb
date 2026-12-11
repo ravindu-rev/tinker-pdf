@@ -187,8 +187,12 @@ fail!('the engine fits by default') unless TinkerPdf::View.fit.kind == TinkerPdf
 # through a recording that composites colorants, pushed by hand. Between the
 # two, every kind but the end. A recording device hears every kind in the
 # stream's order, the tables' accessors are their records' fields, the replay
-# through the engine draws what the page's render draws, and bytes that are
-# no stream are refused with the reader's sentence.
+# through the engine draws what the page's render draws at the pixel size the
+# stream gives, the stream is at this build's version and written for the
+# usage its page record names, a parse under the design's budgets or the
+# largest reads what a parse reads and one under a budget below what a stream
+# needs is refused naming it, and bytes that are no stream are refused with
+# the reader's sentence.
 
 def check!(ok, message)
   fail!("command stream: #{message}") unless ok
@@ -410,6 +414,9 @@ def command_streams(root)
   check!(stream.to_bytes == written, 'the stream writes back its own bytes')
   check!(stream.page_index.zero?, "the stream is page 0's, not #{stream.page_index}")
   check!(stream.size == page_size, "the stream's page is the page's size")
+  check!(stream.version == [TinkerPdf::COMMAND_STREAM_MAJOR, TinkerPdf::COMMAND_STREAM_MINOR],
+         "the page's stream is at this build's version: #{stream.version}")
+  check!(stream.usage.nil?, "a page's stream is written for no usage, not #{stream.usage}")
 
   records = stream.records
   check!(records.size == stream.count, 'every record, counted')
@@ -552,6 +559,65 @@ def command_streams(root)
   check!([replayed.width, replayed.height, replayed.pixels] == direct,
          'the replay draws what a render of the page draws')
   replayed.close
+  check!(stream.pixel_size == direct[0, 2], "the pixel size is the page's render's: #{stream.pixel_size}")
+  [1.5, 0.37].each do |scale|
+    drawn = stream.render(scale: scale)
+    check!(stream.pixel_size(scale: scale) == [drawn.width, drawn.height],
+           "the pixel size at #{scale} is its render's: #{stream.pixel_size(scale: scale)}")
+    drawn.close
+  end
+
+  # The page record pushed with each usage's number on the wire reads back as
+  # the facade reads it.
+  page_fields = records[0].fields.dup
+  [TinkerPdf::Usage::VIEW, TinkerPdf::Usage::PRINT, TinkerPdf::Usage::EXPORT].each_with_index do |usage, number|
+    page_fields[3] = field.unsigned(number)
+    pusher = TinkerPdf::CommandEncoder.new
+    pusher.push(kinds::PAGE, page_fields)
+    written_for = TinkerPdf::CommandStream.parse(pusher.finish)
+    pusher.close
+    check!(written_for.usage == usage, "a page record of usage #{number} reads as #{usage}, not #{written_for.usage}")
+    written_for.close
+  end
+
+  # A parse under a caller's budgets: the design's read as a parse reads, and
+  # each budget below what a stream needs refused naming it -- the page's
+  # stream past its records, its bytes and its depth (a tiling cell's stream
+  # inside it), and its page record pushed by hand with an array holding an
+  # identity function and a pattern space over RGB past its functions and its
+  # spaces.
+  defaults = TinkerPdf::CommandBudgets.default
+  check!(defaults == TinkerPdf::CommandBudgets.new(records: 1 << 24, bytes: 1 << 30, depth: 8, functions: 32,
+                                                   spaces: 8),
+         "the design's budgets: #{defaults.to_h}")
+  nester = TinkerPdf::CommandEncoder.new
+  nester.push_record(records[0])
+  nester.push(kinds::FUNCTION, [field.unsigned(6)])
+  nester.push(kinds::FUNCTION, [field.unsigned(5), field.naturals([0])])
+  nester.push(kinds::COLOR_SPACE, [field.unsigned(1)])
+  nester.push(kinds::COLOR_SPACE, [field.unsigned(10), field.unsigned(0)])
+  nested = nester.finish
+  nester.close
+  largest = TinkerPdf::CommandBudgets.new(records: (2**64) - 1, bytes: (2**64) - 1, depth: (2**32) - 1,
+                                          functions: (2**32) - 1, spaces: (2**32) - 1)
+  [written, nested].each do |each|
+    [defaults, largest].each do |budgets|
+      read = TinkerPdf::CommandStream.parse_with(each, budgets)
+      check!(read.to_bytes == each, "a stream read under #{budgets.to_h}")
+      read.close
+    end
+  end
+  [['records', written, { records: 4 }], ['bytes', written, { bytes: 64 }], ['depth', written, { depth: 0 }],
+   ['functions', nested, { functions: 0 }], ['spaces', nested, { spaces: 0 }]].each do |budget, each, change|
+    budgets = TinkerPdf::CommandBudgets.new(**defaults.to_h.merge(change))
+    begin
+      TinkerPdf::CommandStream.parse_with(each, budgets).close
+      fail!("command stream: a stream past its #{budget} must be refused")
+    rescue TinkerPdf::Error => e
+      check!(e.status == TinkerPdf::Status::BAD_ARGUMENT && e.message.include?("passes the reader's `#{budget}` budget"),
+             "a stream past its #{budget} is refused naming it: #{e.message}")
+    end
+  end
 
   [''.b, 'not a command stream'.b, written[0...-1]].each do |refused|
     expect_status(TinkerPdf::Status::BAD_ARGUMENT, 'bytes that are no stream') do

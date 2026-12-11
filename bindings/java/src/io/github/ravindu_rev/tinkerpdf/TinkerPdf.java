@@ -166,6 +166,67 @@ public final class TinkerPdf {
     public enum ImageAnswer { ABSENT, IMAGE, REFUSED }
 
     /**
+     * {@code TpdfUsage}: how a render will be used, the event whose
+     * optional-content states a command stream's calls carry (ISO 32000-2
+     * 8.11.4.4).
+     */
+    public enum Usage { VIEW, PRINT, EXPORT }
+
+    /**
+     * {@code TpdfCommandBudgets}: the most a command stream may make a reader
+     * hold (docs/design/command-stream.md, "The reader's budgets"), each
+     * unsigned and held in its Java type's bits -- records and bytes in a
+     * {@code long}, how deep streams, functions and colour spaces nest in an
+     * {@code int}. A stream past any of them is refused naming it.
+     * {@link #defaults()} is the design's, which
+     * {@link CommandStream#parse(byte[])} reads under, and
+     * {@link CommandStream#parseWith(byte[], CommandBudgets)} reads under the
+     * ones a caller sets.
+     */
+    public record CommandBudgets(long records, long bytes, int depth, int functions, int spaces) {
+        /** Records @0, bytes @8, depth @16, functions @20, spaces @24, padded to 32. */
+        static final long SIZE = 32;
+
+        /** The design's budgets. */
+        public static CommandBudgets defaults() {
+            try (Arena arena = Arena.ofConfined()) {
+                MemorySegment out = Native.slot(arena, SIZE);
+                Native.check(Native.tpdf_command_budgets_default, out);
+                return new CommandBudgets(out.get(Native.LONG, 0), out.get(Native.LONG, 8), out.get(Native.INT, 16),
+                        out.get(Native.INT, 20), out.get(Native.INT, 24));
+            }
+        }
+
+        /** The budgets as the C ABI reads them, in {@code arena}. */
+        MemorySegment laid(Arena arena) {
+            MemorySegment out = Native.slot(arena, SIZE);
+            out.set(Native.LONG, 0, records);
+            out.set(Native.LONG, 8, bytes);
+            out.set(Native.INT, 16, depth);
+            out.set(Native.INT, 20, functions);
+            out.set(Native.INT, 24, spaces);
+            return out;
+        }
+    }
+
+    /**
+     * {@code COMMAND_STREAM_MAJOR}: the major version of the command stream
+     * this build writes and reads. A stream of a newer major is refused.
+     */
+    public static int commandStreamMajor() {
+        return Short.toUnsignedInt((short) Native.call(Native.tpdf_command_stream_major));
+    }
+
+    /**
+     * {@code COMMAND_STREAM_MINOR}: the minor version this build writes, and
+     * the newest whose every kind it knows. A record of a kind a newer minor
+     * added reads as a kind this build does not know.
+     */
+    public static int commandStreamMinor() {
+        return Short.toUnsignedInt((short) Native.call(Native.tpdf_command_stream_minor));
+    }
+
+    /**
      * {@code TpdfCommand}: one record as the cursor reads it. {@code kind} is
      * null for a kind this build does not know, which a stream of a newer
      * minor version holds, and {@code number} is the kind's number on the

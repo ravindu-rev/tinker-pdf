@@ -594,6 +594,12 @@ func commandStreams(root string) {
 	check(err == nil && index == 0, "the stream is page 0's, not %d (%v)", index, err)
 	width, height, err := stream.Size()
 	check(err == nil && width == pageWidth && height == pageHeight, "the stream's page is the page's size")
+	streamMajor, streamMinor, err := stream.Version()
+	must(err)
+	check(streamMajor == tp.CommandStreamMajor() && streamMinor == tp.CommandStreamMinor(),
+		"the page's stream is at this build's version: %d.%d", streamMajor, streamMinor)
+	_, hasUsage, err := stream.Usage()
+	check(err == nil && !hasUsage, "a page's stream is written for no usage (%v)", err)
 
 	records, err := stream.Records()
 	must(err)
@@ -794,6 +800,91 @@ func commandStreams(root string) {
 	check(replayed.Width() == directWidth && replayed.Height() == directHeight &&
 		bytes.Equal(replayed.Pixels(), direct), "the replay draws what a render of the page draws")
 	replayed.Close()
+	pixelWidth, pixelHeight, err := stream.PixelSize(1.0)
+	check(err == nil && pixelWidth == directWidth && pixelHeight == directHeight,
+		"the pixel size is the page's render's: %dx%d (%v)", pixelWidth, pixelHeight, err)
+	for _, scale := range []float64{1.5, 0.37} {
+		drawn, err := stream.Render(scale, tp.Rgb8)
+		must(err)
+		atWidth, atHeight, err := stream.PixelSize(scale)
+		check(err == nil && atWidth == drawn.Width() && atHeight == drawn.Height(),
+			"the pixel size at %v is its render's: %dx%d (%v)", scale, atWidth, atHeight, err)
+		drawn.Close()
+	}
+
+	// The page record pushed with each usage's number on the wire reads back
+	// as the facade reads it.
+	pageFields := append([]tp.CommandField{}, records[0].Fields...)
+	for number, usage := range []tp.Usage{tp.UsageView, tp.UsagePrint, tp.UsageExport} {
+		pageFields[3] = tp.UnsignedField(uint64(number))
+		pusher, err := tp.NewCommandEncoder()
+		must(err)
+		must(pusher.Push(tp.CommandPage, pageFields))
+		data, err := pusher.Finish()
+		must(err)
+		pusher.Close()
+		writtenFor, err := tp.ParseCommandStream(data)
+		must(err)
+		read, has, err := writtenFor.Usage()
+		check(err == nil && has && read == usage, "a page record of usage %d reads as %v, not %v (%v)",
+			number, usage, read, err)
+		writtenFor.Close()
+	}
+
+	// A parse under a caller's budgets: the design's read as a parse reads,
+	// and each budget below what a stream needs refused naming it -- the
+	// page's stream past its records, its bytes and its depth (a tiling cell's
+	// stream inside it), and its page record pushed by hand with an array
+	// holding an identity function and a pattern space over RGB past its
+	// functions and its spaces.
+	defaults, err := tp.DefaultCommandBudgets()
+	must(err)
+	check(defaults == tp.CommandBudgets{Records: 1 << 24, Bytes: 1 << 30, Depth: 8, Functions: 32, Spaces: 8},
+		"the design's budgets: %+v", defaults)
+	nester, err := tp.NewCommandEncoder()
+	must(err)
+	must(nester.PushRecord(records[0]))
+	must(nester.Push(tp.CommandFunction, []tp.CommandField{tp.UnsignedField(6)}))
+	must(nester.Push(tp.CommandFunction, []tp.CommandField{tp.UnsignedField(5), tp.NaturalsField([]uint64{0})}))
+	must(nester.Push(tp.CommandColorSpace, []tp.CommandField{tp.UnsignedField(1)}))
+	must(nester.Push(tp.CommandColorSpace, []tp.CommandField{tp.UnsignedField(10), tp.UnsignedField(0)}))
+	nested, err := nester.Finish()
+	must(err)
+	nester.Close()
+	largest := tp.CommandBudgets{Records: math.MaxUint64, Bytes: math.MaxUint64, Depth: math.MaxUint32,
+		Functions: math.MaxUint32, Spaces: math.MaxUint32}
+	for _, each := range [][]byte{written, nested} {
+		for _, budgets := range []tp.CommandBudgets{defaults, largest} {
+			read, err := tp.ParseCommandStreamWith(each, budgets)
+			must(err)
+			again, err := read.ToBytes()
+			must(err)
+			check(bytes.Equal(again, each), "a stream read under %+v", budgets)
+			read.Close()
+		}
+	}
+	under := func(change func(*tp.CommandBudgets)) tp.CommandBudgets {
+		budgets := defaults
+		change(&budgets)
+		return budgets
+	}
+	for _, past := range []struct {
+		budget  string
+		data    []byte
+		budgets tp.CommandBudgets
+	}{
+		{"records", written, under(func(b *tp.CommandBudgets) { b.Records = 4 })},
+		{"bytes", written, under(func(b *tp.CommandBudgets) { b.Bytes = 64 })},
+		{"depth", written, under(func(b *tp.CommandBudgets) { b.Depth = 0 })},
+		{"functions", nested, under(func(b *tp.CommandBudgets) { b.Functions = 0 })},
+		{"spaces", nested, under(func(b *tp.CommandBudgets) { b.Spaces = 0 })},
+	} {
+		_, err := tp.ParseCommandStreamWith(past.data, past.budgets)
+		var refusal *tp.Error
+		check(errors.As(err, &refusal) && refusal.Status == tp.StatusBadArgument &&
+			strings.Contains(refusal.Message, "passes the reader's `"+past.budget+"` budget"),
+			"a stream past its %s is refused naming it: %v", past.budget, err)
+	}
 
 	for _, refused := range [][]byte{{}, []byte("not a command stream"), written[:len(written)-1]} {
 		expectStatus(func() error {

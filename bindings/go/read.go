@@ -563,6 +563,75 @@ const (
 	AnswerRefused ImageAnswer = C.TPDF_IMAGE_ANSWER_REFUSED
 )
 
+// Usage is how a render will be used, the header's TpdfUsage: the event whose
+// optional-content states a command stream's calls carry (ISO 32000-2
+// 8.11.4.4).
+type Usage int
+
+// The usages: the header's own TpdfUsage constants, so cgo checks each number.
+const (
+	UsageView   Usage = C.TPDF_USAGE_VIEW
+	UsagePrint  Usage = C.TPDF_USAGE_PRINT
+	UsageExport Usage = C.TPDF_USAGE_EXPORT
+)
+
+func (u Usage) String() string {
+	names := [...]string{"View", "Print", "Export"}
+	if u < 0 || int(u) >= len(names) {
+		return fmt.Sprintf("Usage(%d)", int(u))
+	}
+	return names[u]
+}
+
+// CommandStreamMajor is the major version of the command stream this build
+// writes and reads, COMMAND_STREAM_MAJOR. A stream of a newer major is
+// refused.
+func CommandStreamMajor() uint16 {
+	return uint16(C.tpdf_command_stream_major())
+}
+
+// CommandStreamMinor is the minor version this build writes, and the newest
+// whose every kind it knows, COMMAND_STREAM_MINOR. A record of a kind a newer
+// minor added reads as a kind this build does not know.
+func CommandStreamMinor() uint16 {
+	return uint16(C.tpdf_command_stream_minor())
+}
+
+// CommandBudgets is the most a command stream may make a reader hold
+// (docs/design/command-stream.md, "The reader's budgets"), the header's
+// TpdfCommandBudgets. A stream past any of them is refused naming it.
+// DefaultCommandBudgets is the design's, which ParseCommandStream reads under,
+// and ParseCommandStreamWith reads under the ones a caller sets.
+type CommandBudgets struct {
+	// Records is the records in a stream, nested streams' included.
+	Records uint64
+	// Bytes is the bytes the read holds.
+	Bytes uint64
+	// Depth is how deep streams nest in streams: a tiling cell's.
+	Depth uint32
+	// Functions is how deep functions nest in functions, and a calculator's
+	// blocks in blocks.
+	Functions uint32
+	// Spaces is how deep colour spaces nest in colour spaces, and halftones in
+	// halftones.
+	Spaces uint32
+}
+
+// DefaultCommandBudgets is the design's budgets.
+func DefaultCommandBudgets() (CommandBudgets, error) {
+	var raw C.TpdfCommandBudgets
+	if err := call(func() C.enum_TpdfStatus { return C.tpdf_command_budgets_default(&raw) }); err != nil {
+		return CommandBudgets{}, err
+	}
+	return CommandBudgets{
+		Records:   uint64(raw.records),
+		Bytes:     uint64(raw.bytes),
+		Depth:     uint32(raw.depth),
+		Functions: uint32(raw.functions),
+		Spaces:    uint32(raw.spaces),
+	}, nil
+}
+
 // Command is one record as the cursor reads it, the header's TpdfCommand.
 type Command struct {
 	// Kind is the record's kind, or -1 for one this build does not know.
@@ -796,6 +865,26 @@ func ParseCommandStream(data []byte) (*CommandStream, error) {
 	return &CommandStream{ptr: out}, nil
 }
 
+// ParseCommandStreamWith reads a stream's bytes under budgets; a stream past
+// one of them is refused naming it.
+func ParseCommandStreamWith(data []byte, budgets CommandBudgets) (*CommandStream, error) {
+	raw := C.TpdfCommandBudgets{
+		records:   C.uint64_t(budgets.Records),
+		bytes:     C.uint64_t(budgets.Bytes),
+		depth:     C.uint32_t(budgets.Depth),
+		functions: C.uint32_t(budgets.Functions),
+		spaces:    C.uint32_t(budgets.Spaces),
+	}
+	var out *C.TpdfCommandStream
+	if err := call(func() C.enum_TpdfStatus {
+		bytes, length := bytesArg(data)
+		return C.tpdf_command_stream_parse_with(bytes, length, &raw, &out)
+	}); err != nil {
+		return nil, err
+	}
+	return &CommandStream{ptr: out}, nil
+}
+
 // Close releases the stream. What was read from it stays valid.
 func (s *CommandStream) Close() {
 	if s != nil && s.ptr != nil {
@@ -999,6 +1088,33 @@ func (s *CommandStream) Size() (float64, float64, error) {
 	var width, height C.double
 	err := call(func() C.enum_TpdfStatus { return C.tpdf_command_stream_size(s.ptr, &width, &height) })
 	return float64(width), float64(height), err
+}
+
+// Usage is the usage whose optional-content states the stream's calls carry,
+// the one it was written for, and true; false where it was written for none,
+// as a page's stream is.
+func (s *CommandStream) Usage() (Usage, bool, error) {
+	var hasUsage C.int
+	var usage C.enum_TpdfUsage
+	if err := call(func() C.enum_TpdfStatus {
+		return C.tpdf_command_stream_usage(s.ptr, &hasUsage, &usage)
+	}); err != nil {
+		return 0, false, err
+	}
+	if hasUsage == 0 {
+		return 0, false, nil
+	}
+	return Usage(usage), true, nil
+}
+
+// PixelSize is the size in pixels of the bitmap Render draws at scale,
+// whatever its format; a scale of 1.0 is 72 dots per inch.
+func (s *CommandStream) PixelSize(scale float64) (uint32, uint32, error) {
+	var width, height C.uint32_t
+	err := call(func() C.enum_TpdfStatus {
+		return C.tpdf_command_stream_pixel_size(s.ptr, C.double(scale), &width, &height)
+	})
+	return uint32(width), uint32(height), err
 }
 
 // Render draws the stream as a render draws its page, through the engine's

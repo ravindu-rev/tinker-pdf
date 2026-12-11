@@ -873,7 +873,9 @@ impl PdfCommandField {
 /// One record of a command stream: its kind's number and its fields, in the
 /// places its kind names. A record of a kind this build does not know — one
 /// a newer minor version added — keeps its number and fields, and names no
-/// kind.
+/// kind. `with` builds one field by field (`CommandRecord::with`), borrowing
+/// the field and the record and handing back a new record, and `read` reads
+/// its fields through the facade's typed reader ([`PdfCommandFields`]).
 #[wasm_bindgen]
 #[derive(Clone)]
 pub struct PdfCommandRecord {
@@ -952,11 +954,367 @@ impl PdfCommandRecord {
         })
     }
 
+    /// A new record of this one's kind and fields with `field` appended:
+    /// `CommandRecord::with`, a record built field by field.
+    #[wasm_bindgen]
+    pub fn with(&self, field: &PdfCommandField) -> PdfCommandRecord {
+        PdfCommandRecord {
+            inner: self.inner.clone().with(field.inner.clone()),
+        }
+    }
+
+    /// The record's fields, read as its kind's: `CommandRecord::read`, the
+    /// facade's typed reader.
+    #[wasm_bindgen]
+    pub fn read(&self) -> PdfCommandFields {
+        PdfCommandFields {
+            record: self.inner.clone(),
+        }
+    }
+
     /// Whether the two write the same bytes.
     #[wasm_bindgen]
     pub fn equals(&self, other: &PdfCommandRecord) -> bool {
         self.inner == other.inner
     }
+}
+
+/// A record's fields read as its kind's (`PdfCommandRecord.read`): the
+/// facade's typed reader. Each accessor takes a field by its place, `at`, and
+/// hands back its value as JavaScript holds it — a `BigInt` for an unsigned
+/// or a signed integer, a `number` for a real or a 32-bit unsigned, a
+/// `boolean`, a `Uint8Array`, a `string`, a `Float64Array`, a
+/// `BigUint64Array` or an array of `Uint8Array`s, or `undefined` where the
+/// accessor reads an absent value as none — or throws an `Error` with the
+/// reader's sentence, which names the record's kind and the field it could
+/// not read: a record with fewer fields than the place, a field of another
+/// tag, a flag that is neither 0 nor 1, a number past its bound, bytes or
+/// reals of another length, or bytes that are no UTF-8. An `appended`
+/// accessor reads a field a later minor version appended to its kind, and
+/// reads a record that ends before it as the field's default.
+#[wasm_bindgen]
+pub struct PdfCommandFields {
+    record: CommandRecord,
+}
+
+#[wasm_bindgen]
+impl PdfCommandFields {
+    /// The `Error` the reader throws for this record: a malformed record of
+    /// its kind, `what` saying what is wrong. Returned, not thrown, for a
+    /// reader of the fields to throw.
+    #[wasm_bindgen]
+    pub fn wrong(&self, what: &str) -> JsValue {
+        unread(self.record.read().wrong(what)).into()
+    }
+
+    /// The field at `at`.
+    ///
+    /// # Errors
+    ///
+    /// The reader's sentence, as every accessor here throws it.
+    #[wasm_bindgen]
+    pub fn field(&self, at: usize) -> Result<PdfCommandField, JsError> {
+        let field = self.record.read().field(at).map_err(unread)?;
+        Ok(PdfCommandField {
+            inner: field.clone(),
+        })
+    }
+
+    /// An unsigned field: a `BigInt`.
+    ///
+    /// # Errors
+    ///
+    /// The reader's sentence.
+    #[wasm_bindgen]
+    pub fn unsigned(&self, at: usize) -> Result<u64, JsError> {
+        self.record.read().unsigned(at).map_err(unread)
+    }
+
+    /// An unsigned field of at most `max`, a `BigInt`.
+    ///
+    /// # Errors
+    ///
+    /// The reader's sentence.
+    #[wasm_bindgen]
+    pub fn bounded(&self, at: usize, max: u64) -> Result<u64, JsError> {
+        self.record.read().bounded(at, max).map_err(unread)
+    }
+
+    /// An unsigned field that fits 32 bits: a `number`.
+    ///
+    /// # Errors
+    ///
+    /// The reader's sentence.
+    #[wasm_bindgen]
+    pub fn unsigned32(&self, at: usize) -> Result<u32, JsError> {
+        self.record.read().unsigned32(at).map_err(unread)
+    }
+
+    /// A flag: an unsigned field of 0 or 1.
+    ///
+    /// # Errors
+    ///
+    /// The reader's sentence.
+    #[wasm_bindgen]
+    pub fn flag(&self, at: usize) -> Result<bool, JsError> {
+        self.record.read().flag(at).map_err(unread)
+    }
+
+    /// A signed field: a `BigInt`.
+    ///
+    /// # Errors
+    ///
+    /// The reader's sentence.
+    #[wasm_bindgen]
+    pub fn signed(&self, at: usize) -> Result<i64, JsError> {
+        self.record.read().signed(at).map_err(unread)
+    }
+
+    /// A signed field, or `undefined` for an absent one.
+    ///
+    /// # Errors
+    ///
+    /// The reader's sentence.
+    #[wasm_bindgen(js_name = optionalSigned)]
+    pub fn optional_signed(&self, at: usize) -> Result<Option<i64>, JsError> {
+        self.record.read().optional_signed(at).map_err(unread)
+    }
+
+    /// A real field.
+    ///
+    /// # Errors
+    ///
+    /// The reader's sentence.
+    #[wasm_bindgen]
+    pub fn real(&self, at: usize) -> Result<f64, JsError> {
+        self.record.read().real(at).map_err(unread)
+    }
+
+    /// A real field, or `undefined` for an absent one.
+    ///
+    /// # Errors
+    ///
+    /// The reader's sentence.
+    #[wasm_bindgen(js_name = optionalReal)]
+    pub fn optional_real(&self, at: usize) -> Result<Option<f64>, JsError> {
+        self.record.read().optional_real(at).map_err(unread)
+    }
+
+    /// A bytes field: a `Uint8Array`.
+    ///
+    /// # Errors
+    ///
+    /// The reader's sentence.
+    #[wasm_bindgen]
+    pub fn bytes(&self, at: usize) -> Result<Vec<u8>, JsError> {
+        let bytes = self.record.read().bytes(at).map_err(unread)?;
+        Ok(bytes.to_vec())
+    }
+
+    /// A bytes field of exactly `len` bytes.
+    ///
+    /// # Errors
+    ///
+    /// The reader's sentence.
+    #[wasm_bindgen(js_name = exactBytes)]
+    pub fn exact_bytes(&self, at: usize, len: usize) -> Result<Vec<u8>, JsError> {
+        let bytes = self.record.read().exact_bytes(at, len).map_err(unread)?;
+        Ok(bytes.to_vec())
+    }
+
+    /// A bytes field, or `undefined` for an absent one.
+    ///
+    /// # Errors
+    ///
+    /// The reader's sentence.
+    #[wasm_bindgen(js_name = optionalBytes)]
+    pub fn optional_bytes(&self, at: usize) -> Result<Option<Vec<u8>>, JsError> {
+        let bytes = self.record.read().optional_bytes(at).map_err(unread)?;
+        Ok(bytes.map(|bytes| bytes.to_vec()))
+    }
+
+    /// A bytes field of UTF-8, as a `string`.
+    ///
+    /// # Errors
+    ///
+    /// The reader's sentence.
+    #[wasm_bindgen]
+    pub fn text(&self, at: usize) -> Result<String, JsError> {
+        self.record.read().text(at).map_err(unread)
+    }
+
+    /// A bytes field of UTF-8, or `undefined` for an absent one.
+    ///
+    /// # Errors
+    ///
+    /// The reader's sentence.
+    #[wasm_bindgen(js_name = optionalText)]
+    pub fn optional_text(&self, at: usize) -> Result<Option<String>, JsError> {
+        self.record.read().optional_text(at).map_err(unread)
+    }
+
+    /// A reals field: a `Float64Array`.
+    ///
+    /// # Errors
+    ///
+    /// The reader's sentence.
+    #[wasm_bindgen]
+    pub fn reals(&self, at: usize) -> Result<Vec<f64>, JsError> {
+        let reals = self.record.read().reals(at).map_err(unread)?;
+        Ok(reals.to_vec())
+    }
+
+    /// A reals field of exactly `len` reals.
+    ///
+    /// # Errors
+    ///
+    /// The reader's sentence.
+    #[wasm_bindgen(js_name = exactReals)]
+    pub fn exact_reals(&self, at: usize, len: usize) -> Result<Vec<f64>, JsError> {
+        let reals = self.record.read().exact_reals(at, len).map_err(unread)?;
+        Ok(reals.to_vec())
+    }
+
+    /// A reals field of exactly `len` reals, or `undefined` for an absent
+    /// one.
+    ///
+    /// # Errors
+    ///
+    /// The reader's sentence.
+    #[wasm_bindgen(js_name = optionalReals)]
+    pub fn optional_reals(&self, at: usize, len: usize) -> Result<Option<Vec<f64>>, JsError> {
+        let reals = self.record.read().optional_reals(at, len).map_err(unread)?;
+        Ok(reals.map(<[f64]>::to_vec))
+    }
+
+    /// A naturals field: a `BigUint64Array`.
+    ///
+    /// # Errors
+    ///
+    /// The reader's sentence.
+    #[wasm_bindgen]
+    pub fn naturals(&self, at: usize) -> Result<Vec<u64>, JsError> {
+        let naturals = self.record.read().naturals(at).map_err(unread)?;
+        Ok(naturals.to_vec())
+    }
+
+    /// A naturals field a later minor appended: none for a record that ends
+    /// before it.
+    ///
+    /// # Errors
+    ///
+    /// The reader's sentence.
+    #[wasm_bindgen(js_name = appendedNaturals)]
+    pub fn appended_naturals(&self, at: usize) -> Result<Vec<u64>, JsError> {
+        let naturals = self.record.read().appended_naturals(at).map_err(unread)?;
+        Ok(naturals.to_vec())
+    }
+
+    /// A flag a later minor appended: false for a record that ends before
+    /// it.
+    ///
+    /// # Errors
+    ///
+    /// The reader's sentence.
+    #[wasm_bindgen(js_name = appendedFlag)]
+    pub fn appended_flag(&self, at: usize) -> Result<bool, JsError> {
+        self.record.read().appended_flag(at).map_err(unread)
+    }
+
+    /// An unsigned field a later minor appended: `undefined` for a record
+    /// that ends before it.
+    ///
+    /// # Errors
+    ///
+    /// The reader's sentence.
+    #[wasm_bindgen(js_name = appendedUnsigned)]
+    pub fn appended_unsigned(&self, at: usize) -> Result<Option<u64>, JsError> {
+        self.record.read().appended_unsigned(at).map_err(unread)
+    }
+
+    /// A reals field of exactly `len` reals a later minor appended:
+    /// `undefined` for a record that ends before it.
+    ///
+    /// # Errors
+    ///
+    /// The reader's sentence.
+    #[wasm_bindgen(js_name = appendedReals)]
+    pub fn appended_reals(&self, at: usize, len: usize) -> Result<Option<Vec<f64>>, JsError> {
+        let reals = self.record.read().appended_reals(at, len).map_err(unread)?;
+        Ok(reals.map(<[f64]>::to_vec))
+    }
+
+    /// A naturals field, or `undefined` for an absent one.
+    ///
+    /// # Errors
+    ///
+    /// The reader's sentence.
+    #[wasm_bindgen(js_name = optionalNaturals)]
+    pub fn optional_naturals(&self, at: usize) -> Result<Option<Vec<u64>>, JsError> {
+        let naturals = self.record.read().optional_naturals(at).map_err(unread)?;
+        Ok(naturals.map(<[u64]>::to_vec))
+    }
+
+    /// A strings field: an array of `Uint8Array`s.
+    ///
+    /// # Errors
+    ///
+    /// The reader's sentence.
+    #[wasm_bindgen]
+    pub fn strings(&self, at: usize) -> Result<Array, JsError> {
+        let strings = self.record.read().strings(at).map_err(unread)?;
+        Ok(strings
+            .iter()
+            .map(|string| JsValue::from(Uint8Array::from(&string[..])))
+            .collect())
+    }
+
+    /// A reference to a record: an unsigned field, a `BigInt`, or
+    /// `undefined` for none.
+    ///
+    /// # Errors
+    ///
+    /// The reader's sentence.
+    #[wasm_bindgen]
+    pub fn reference(&self, at: usize) -> Result<Option<u64>, JsError> {
+        self.record.read().reference(at).map_err(unread)
+    }
+
+    /// An unsigned field, or `undefined` for an absent one.
+    ///
+    /// # Errors
+    ///
+    /// The reader's sentence.
+    #[wasm_bindgen(js_name = optionalUnsigned)]
+    pub fn optional_unsigned(&self, at: usize) -> Result<Option<u64>, JsError> {
+        self.record.read().optional_unsigned(at).map_err(unread)
+    }
+
+    /// A flag, or `undefined` for an absent one.
+    ///
+    /// # Errors
+    ///
+    /// The reader's sentence.
+    #[wasm_bindgen(js_name = optionalFlag)]
+    pub fn optional_flag(&self, at: usize) -> Result<Option<bool>, JsError> {
+        self.record.read().optional_flag(at).map_err(unread)
+    }
+}
+
+/// The major version of the command stream this build writes and reads:
+/// `COMMAND_STREAM_MAJOR`.
+#[wasm_bindgen(js_name = commandStreamMajor)]
+#[must_use]
+pub fn command_stream_major() -> u16 {
+    tinker_pdf::COMMAND_STREAM_MAJOR
+}
+
+/// The minor version this build writes, and the newest whose every kind it
+/// knows: `COMMAND_STREAM_MINOR`.
+#[wasm_bindgen(js_name = commandStreamMinor)]
+#[must_use]
+pub fn command_stream_minor() -> u16 {
+    tinker_pdf::COMMAND_STREAM_MINOR
 }
 
 /// The most a command stream may make a reader hold

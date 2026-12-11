@@ -480,6 +480,7 @@ pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyCommandKind>()?;
     module.add_class::<PyCommandField>()?;
     module.add_class::<PyCommandRecord>()?;
+    module.add_class::<PyCommandFields>()?;
     module.add_class::<PyCommandBudgets>()?;
     module.add_class::<PyCommandStream>()?;
     module.add("COMMAND_STREAM_MAJOR", tinker_pdf::COMMAND_STREAM_MAJOR)?;
@@ -716,7 +717,10 @@ impl PyCommandField {
 /// One record of a command stream: its kind's number and its fields, in the
 /// places its kind names. A record of a kind this build does not know — one
 /// a newer minor version added — keeps its number and fields, and names no
-/// kind.
+/// kind. `with_` builds one field by field (`CommandRecord::with`; `with` is
+/// a Python keyword, so the method takes PEP 8's trailing underscore), and
+/// `read` reads its fields through the facade's typed reader
+/// ([`CommandFields`](PyCommandFields)).
 #[pyclass(name = "CommandRecord", frozen, from_py_object)]
 #[derive(Clone)]
 pub struct PyCommandRecord {
@@ -788,6 +792,22 @@ impl PyCommandRecord {
         })
     }
 
+    /// A new record of this one's kind and fields with `field` appended:
+    /// `CommandRecord::with`, a record built field by field.
+    fn with_(&self, field: PyCommandField) -> PyCommandRecord {
+        PyCommandRecord {
+            inner: self.inner.clone().with(field.inner),
+        }
+    }
+
+    /// The record's fields, read as its kind's: `CommandRecord::read`, the
+    /// facade's typed reader.
+    fn read(&self) -> PyCommandFields {
+        PyCommandFields {
+            record: self.inner.clone(),
+        }
+    }
+
     /// Equal where the two write the same bytes.
     fn __eq__(&self, other: &PyCommandRecord) -> bool {
         self.inner == other.inner
@@ -807,6 +827,219 @@ impl PyCommandRecord {
             "<tinker_pdf.CommandRecord {name} ({}) of {} fields>",
             self.inner.kind,
             self.inner.fields.len()
+        )
+    }
+}
+
+/// A record's fields read as its kind's (`CommandRecord.read`): the facade's
+/// typed reader. Each accessor takes a field by its place, `at`, and hands
+/// back its value as Python holds it — an `int`, a `float`, a `bool`,
+/// `bytes`, a `str`, a list of them, or `None` where the accessor reads an
+/// absent value as none — or raises `ValueError` with the reader's sentence,
+/// which names the record's kind and the field it could not read: a record
+/// with fewer fields than the place, a field of another tag, a flag that is
+/// neither 0 nor 1, a number past its bound, bytes or reals of another
+/// length, or bytes that are no UTF-8. An `appended_` accessor reads a field
+/// a later minor version appended to its kind, and reads a record that ends
+/// before it as the field's default.
+#[pyclass(name = "CommandFields", frozen)]
+pub struct PyCommandFields {
+    record: CommandRecord,
+}
+
+#[pymethods]
+impl PyCommandFields {
+    /// The `ValueError` the reader raises for this record: a malformed record
+    /// of its kind, `what` saying what is wrong. Returned, not raised, for a
+    /// reader of the fields to raise.
+    fn wrong(&self, py: Python<'_>, what: &str) -> Py<PyAny> {
+        unread(self.record.read().wrong(what))
+            .into_value(py)
+            .into_any()
+    }
+
+    /// The field at `at`.
+    fn field(&self, at: usize) -> PyResult<PyCommandField> {
+        let field = self.record.read().field(at).map_err(unread)?;
+        Ok(PyCommandField {
+            inner: field.clone(),
+        })
+    }
+
+    /// An unsigned field.
+    fn unsigned(&self, at: usize) -> PyResult<u64> {
+        self.record.read().unsigned(at).map_err(unread)
+    }
+
+    /// An unsigned field of at most `max`.
+    fn bounded(&self, at: usize, max: u64) -> PyResult<u64> {
+        self.record.read().bounded(at, max).map_err(unread)
+    }
+
+    /// An unsigned field that fits 32 bits.
+    fn unsigned32(&self, at: usize) -> PyResult<u32> {
+        self.record.read().unsigned32(at).map_err(unread)
+    }
+
+    /// A flag: an unsigned field of 0 or 1.
+    fn flag(&self, at: usize) -> PyResult<bool> {
+        self.record.read().flag(at).map_err(unread)
+    }
+
+    /// A signed field.
+    fn signed(&self, at: usize) -> PyResult<i64> {
+        self.record.read().signed(at).map_err(unread)
+    }
+
+    /// A signed field, or `None` for an absent one.
+    fn optional_signed(&self, at: usize) -> PyResult<Option<i64>> {
+        self.record.read().optional_signed(at).map_err(unread)
+    }
+
+    /// A real field.
+    fn real(&self, at: usize) -> PyResult<f64> {
+        self.record.read().real(at).map_err(unread)
+    }
+
+    /// A real field, or `None` for an absent one.
+    fn optional_real(&self, at: usize) -> PyResult<Option<f64>> {
+        self.record.read().optional_real(at).map_err(unread)
+    }
+
+    /// A bytes field.
+    fn bytes<'py>(&self, py: Python<'py>, at: usize) -> PyResult<Bound<'py, PyBytes>> {
+        let bytes = self.record.read().bytes(at).map_err(unread)?;
+        Ok(PyBytes::new(py, bytes))
+    }
+
+    /// A bytes field of exactly `len` bytes.
+    fn exact_bytes<'py>(
+        &self,
+        py: Python<'py>,
+        at: usize,
+        len: usize,
+    ) -> PyResult<Bound<'py, PyBytes>> {
+        let bytes = self.record.read().exact_bytes(at, len).map_err(unread)?;
+        Ok(PyBytes::new(py, bytes))
+    }
+
+    /// A bytes field, or `None` for an absent one.
+    fn optional_bytes<'py>(
+        &self,
+        py: Python<'py>,
+        at: usize,
+    ) -> PyResult<Option<Bound<'py, PyBytes>>> {
+        let bytes = self.record.read().optional_bytes(at).map_err(unread)?;
+        Ok(bytes.map(|bytes| PyBytes::new(py, bytes)))
+    }
+
+    /// A bytes field of UTF-8, as a `str`.
+    fn text(&self, at: usize) -> PyResult<String> {
+        self.record.read().text(at).map_err(unread)
+    }
+
+    /// A bytes field of UTF-8, or `None` for an absent one.
+    fn optional_text(&self, at: usize) -> PyResult<Option<String>> {
+        self.record.read().optional_text(at).map_err(unread)
+    }
+
+    /// A reals field.
+    fn reals(&self, at: usize) -> PyResult<Vec<f64>> {
+        self.record
+            .read()
+            .reals(at)
+            .map(<[f64]>::to_vec)
+            .map_err(unread)
+    }
+
+    /// A reals field of exactly `len` reals.
+    fn exact_reals(&self, at: usize, len: usize) -> PyResult<Vec<f64>> {
+        self.record
+            .read()
+            .exact_reals(at, len)
+            .map(<[f64]>::to_vec)
+            .map_err(unread)
+    }
+
+    /// A reals field of exactly `len` reals, or `None` for an absent one.
+    fn optional_reals(&self, at: usize, len: usize) -> PyResult<Option<Vec<f64>>> {
+        let reals = self.record.read().optional_reals(at, len).map_err(unread)?;
+        Ok(reals.map(<[f64]>::to_vec))
+    }
+
+    /// A naturals field.
+    fn naturals(&self, at: usize) -> PyResult<Vec<u64>> {
+        self.record
+            .read()
+            .naturals(at)
+            .map(<[u64]>::to_vec)
+            .map_err(unread)
+    }
+
+    /// A naturals field a later minor appended: none for a record that ends
+    /// before it.
+    fn appended_naturals(&self, at: usize) -> PyResult<Vec<u64>> {
+        self.record
+            .read()
+            .appended_naturals(at)
+            .map(<[u64]>::to_vec)
+            .map_err(unread)
+    }
+
+    /// A flag a later minor appended: false for a record that ends before
+    /// it.
+    fn appended_flag(&self, at: usize) -> PyResult<bool> {
+        self.record.read().appended_flag(at).map_err(unread)
+    }
+
+    /// An unsigned field a later minor appended: `None` for a record that
+    /// ends before it.
+    fn appended_unsigned(&self, at: usize) -> PyResult<Option<u64>> {
+        self.record.read().appended_unsigned(at).map_err(unread)
+    }
+
+    /// A reals field of exactly `len` reals a later minor appended: `None`
+    /// for a record that ends before it.
+    fn appended_reals(&self, at: usize, len: usize) -> PyResult<Option<Vec<f64>>> {
+        let reals = self.record.read().appended_reals(at, len).map_err(unread)?;
+        Ok(reals.map(<[f64]>::to_vec))
+    }
+
+    /// A naturals field, or `None` for an absent one.
+    fn optional_naturals(&self, at: usize) -> PyResult<Option<Vec<u64>>> {
+        let naturals = self.record.read().optional_naturals(at).map_err(unread)?;
+        Ok(naturals.map(<[u64]>::to_vec))
+    }
+
+    /// A strings field, a list of `bytes`.
+    fn strings<'py>(&self, py: Python<'py>, at: usize) -> PyResult<Vec<Bound<'py, PyBytes>>> {
+        let strings = self.record.read().strings(at).map_err(unread)?;
+        Ok(strings.iter().map(|s| PyBytes::new(py, s)).collect())
+    }
+
+    /// A reference to a record: an unsigned field, or `None` for none.
+    fn reference(&self, at: usize) -> PyResult<Option<u64>> {
+        self.record.read().reference(at).map_err(unread)
+    }
+
+    /// An unsigned field, or `None` for an absent one.
+    fn optional_unsigned(&self, at: usize) -> PyResult<Option<u64>> {
+        self.record.read().optional_unsigned(at).map_err(unread)
+    }
+
+    /// A flag, or `None` for an absent one.
+    fn optional_flag(&self, at: usize) -> PyResult<Option<bool>> {
+        self.record.read().optional_flag(at).map_err(unread)
+    }
+
+    fn __repr__(&self) -> String {
+        let name = self
+            .record
+            .command_kind()
+            .map_or("unknown", CommandKind::name);
+        format!(
+            "<tinker_pdf.CommandFields of a {name} record ({})>",
+            self.record.kind
         )
     }
 }

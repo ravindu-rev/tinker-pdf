@@ -342,6 +342,8 @@ module TinkerPdf
 
     extern 'int tpdf_page_command_stream(const void *doc, uint32_t index, void **out)'
     extern 'int tpdf_command_stream_parse(const uint8_t *bytes, size_t len, void **out)'
+    extern 'int tpdf_command_budgets_default(void *out)'
+    extern 'int tpdf_command_stream_parse_with(const uint8_t *bytes, size_t len, const void *budgets, void **out)'
     extern 'uint32_t tpdf_command_stream_count(const void *stream)'
     extern 'int tpdf_command_stream_next(void *stream, void *out)'
     extern 'int tpdf_command_stream_rewind(void *stream)'
@@ -351,8 +353,12 @@ module TinkerPdf
     extern 'int tpdf_command_stream_image(const void *stream, uint32_t index, void *out)'
     extern 'int tpdf_command_stream_to_bytes(const void *stream, void **out)'
     extern 'int tpdf_command_stream_version(const void *stream, uint16_t *major, uint16_t *minor)'
+    extern 'uint16_t tpdf_command_stream_major()'
+    extern 'uint16_t tpdf_command_stream_minor()'
     extern 'int tpdf_command_stream_page_index(const void *stream, uint32_t *out)'
     extern 'int tpdf_command_stream_size(const void *stream, double *width, double *height)'
+    extern 'int tpdf_command_stream_usage(const void *stream, int *has_usage, int *usage)'
+    extern 'int tpdf_command_stream_pixel_size(const void *stream, double scale, uint32_t *width, uint32_t *height)'
     extern 'int tpdf_command_stream_render(const void *stream, double scale, int format, void **out)'
     extern 'void tpdf_command_stream_free(void *stream)'
     extern 'int tpdf_command_encoder_new(void **out)'
@@ -1648,8 +1654,15 @@ module TinkerPdf
   # of those reads, handing each record to the device method its kind names.
   # The structs cross as packed strings at the offsets
   # crates/tinker-pdf-ffi/tests/layout.rs pins: TpdfCommand 16 bytes,
-  # TpdfCommandField 48, TpdfCommandBytes 16, TpdfCommandOutline 56 and
-  # TpdfCommandImage 128.
+  # TpdfCommandField 48, TpdfCommandBytes 16, TpdfCommandOutline 56,
+  # TpdfCommandImage 128 and TpdfCommandBudgets 32.
+
+  # COMMAND_STREAM_MAJOR and COMMAND_STREAM_MINOR, read from the library as
+  # it loads: the version of the command stream this build writes. A stream of
+  # a newer major is refused, and a record of a kind a newer minor added reads
+  # as a kind this build does not know.
+  COMMAND_STREAM_MAJOR = Native.tpdf_command_stream_major
+  COMMAND_STREAM_MINOR = Native.tpdf_command_stream_minor
 
   # TpdfCommandKind, transcribed: numbered from zero in the order the kinds
   # were added, which is not a kind's number on the wire. The end is END_,
@@ -1723,6 +1736,33 @@ module TinkerPdf
     ABSENT = 0
     IMAGE = 1
     REFUSED = 2
+  end
+
+  # TpdfUsage, transcribed: how a render will be used, the event whose
+  # optional-content states a stream's calls carry (ISO 32000-2 8.11.4.4).
+  module Usage
+    VIEW = 0
+    PRINT = 1
+    EXPORT = 2
+  end
+
+  # TpdfCommandBudgets: the most a stream may make a reader hold
+  # (docs/design/command-stream.md, "The reader's budgets") -- records and
+  # bytes, and how deep streams, functions and colour spaces nest. A stream
+  # past any of them is refused naming it. CommandBudgets.default is the
+  # design's, which CommandStream.parse reads under, and
+  # CommandStream.parse_with reads under the ones a caller sets.
+  CommandBudgets = Struct.new(:records, :bytes, :depth, :functions, :spaces, keyword_init: true) do
+    # The design's budgets.
+    def self.default
+      out = Raw.slot(32)
+      Raw.check(Native.tpdf_command_budgets_default(out))
+      records, bytes, depth, functions, spaces = out[0, 32].unpack('QQLLL')
+      new(records: records, bytes: bytes, depth: depth, functions: functions, spaces: spaces)
+    end
+
+    # The budgets packed as the C ABI reads them.
+    def packed = [records, bytes, depth, functions, spaces].pack('QQLLLx4')
   end
 
   # The device method each kind names, by the kind's number: the facade's
@@ -1859,6 +1899,13 @@ module TinkerPdf
       new(Raw.handle { |out| Native.tpdf_command_stream_parse(bytes, bytes.bytesize, out) })
     end
 
+    # Reads a stream's bytes under `budgets`, a CommandBudgets; a stream past
+    # one of them raises Error naming it.
+    def self.parse_with(bytes, budgets)
+      packed = budgets.packed
+      new(Raw.handle { |out| Native.tpdf_command_stream_parse_with(bytes, bytes.bytesize, packed, out) })
+    end
+
     def initialize(pointer)
       @pointer = pointer
     end
@@ -1973,6 +2020,25 @@ module TinkerPdf
       height = Raw.slot
       Raw.check(Native.tpdf_command_stream_size(@pointer, width, height))
       [Raw.f64(width), Raw.f64(height)]
+    end
+
+    # The usage whose optional-content states the stream's calls carry, the
+    # one it was written for -- a Usage -- or nil for none, which a page's
+    # stream is written for.
+    def usage
+      has_usage = Raw.slot(4)
+      usage = Raw.slot(4)
+      Raw.check(Native.tpdf_command_stream_usage(@pointer, has_usage, usage))
+      Raw.i32(has_usage).zero? ? nil : Raw.i32(usage)
+    end
+
+    # The size in pixels of the bitmap #render draws at a scale, whatever its
+    # format: [width, height].
+    def pixel_size(scale: 1.0)
+      width = Raw.slot(4)
+      height = Raw.slot(4)
+      Raw.check(Native.tpdf_command_stream_pixel_size(@pointer, scale, width, height))
+      [Raw.u32(width), Raw.u32(height)]
     end
 
     # Draws the stream as a render draws its page, through the engine's own

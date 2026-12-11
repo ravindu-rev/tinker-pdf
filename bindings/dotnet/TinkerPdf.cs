@@ -531,6 +531,26 @@ public enum ImageAnswer
     Refused = 2,
 }
 
+/// <summary>
+/// How a render will be used (<c>TpdfUsage</c>): the event whose
+/// optional-content states a command stream's calls carry (ISO 32000-2
+/// 8.11.4.4).
+/// </summary>
+public enum Usage
+{
+    /// <summary>Viewed on a screen: <c>/Event /View</c>.</summary>
+    View = 0,
+
+    /// <summary>Printed: <c>/Event /Print</c>.</summary>
+    Print = 1,
+
+    /// <summary>
+    /// Saved to a format that does not support optional content, a raster
+    /// image among them: <c>/Event /Export</c>.
+    /// </summary>
+    Export = 2,
+}
+
 /// <summary>Thrown when the engine reports a failure.</summary>
 public sealed class PdfException : Exception
 {

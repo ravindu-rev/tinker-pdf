@@ -1,8 +1,9 @@
 //! The command stream on the C ABI is pinned by equality with the facade:
 //! every record the cursor reads, every field as plain values and every table
-//! an accessor hands back is the record `CommandStream::records` holds, and
-//! the commands read, pushed back through the encoder, are the facade's
-//! bytes.
+//! an accessor hands back is the record `CommandStream::records` holds, the
+//! commands read, pushed back through the encoder, are the facade's bytes,
+//! and a parse under a caller's budgets, a stream's usage and pixel size and
+//! the build's version answer as the facade answers.
 
 use std::collections::BTreeSet;
 use std::ffi::{c_int, CStr};
@@ -973,16 +974,23 @@ fn bytes_the_reader_refuses_are_a_bad_argument_naming_why() {
 }
 
 /// **A stream says what its page is and draws it**: its version is this
-/// build's, its page index and size the page's, its bytes written back the
-/// bytes it was read from, and its render at 1.5 times in RGB the page's own
-/// render through the C ABI, byte for byte; a format `TpdfPixelFormat` does
-/// not declare is refused naming it.
+/// build's — `COMMAND_STREAM_MAJOR` and `COMMAND_STREAM_MINOR`, which
+/// `tpdf_command_stream_major` and `_minor` answer — its page index and size
+/// the page's, its bytes written back the bytes it was read from, and its
+/// render at 1.5 times in RGB the page's own render through the C ABI, byte
+/// for byte; a format `TpdfPixelFormat` does not declare is refused naming
+/// it.
 #[test]
 fn a_stream_says_what_its_page_is_and_draws_it() {
     let doc = open(&every_kind_page());
     let bytes = page_stream(doc, 0);
     let stream = parse(&bytes);
 
+    assert_eq!(
+        (tpdf_command_stream_major(), tpdf_command_stream_minor()),
+        (COMMAND_STREAM_MAJOR, COMMAND_STREAM_MINOR),
+        "the build's version is the facade's constants"
+    );
     let (mut major, mut minor) = (0, 0);
     assert_eq!(
         unsafe { tpdf_command_stream_version(stream, &mut major, &mut minor) },
@@ -1045,6 +1053,303 @@ fn a_stream_says_what_its_page_is_and_draws_it() {
     assert!(refused.is_null());
     unsafe { tpdf_command_stream_free(stream) };
     unsafe { tpdf_document_free(doc) };
+}
+
+/// Reads `bytes` under `budgets` through the C ABI: the status, and the
+/// handle where one was handed over.
+fn parse_with(bytes: &[u8], budgets: &TpdfCommandBudgets) -> (TpdfStatus, *mut TpdfCommandStream) {
+    let mut stream = ptr::null_mut();
+    let status = unsafe {
+        tpdf_command_stream_parse_with(bytes.as_ptr(), bytes.len(), budgets, &mut stream)
+    };
+    (status, stream)
+}
+
+/// The every-kind page's stream, its page record, and a stream of that
+/// page record pushed by hand with two functions and two colour spaces: an
+/// identity (function type 6) and an array holding it (type 5), whose piece
+/// nests one function deep, and RGB (space type 1) and a pattern space over
+/// it (type 10), which nests one space deep.
+fn budget_streams() -> (Vec<u8>, (TpdfCommand, Vec<Owned>), Vec<u8>) {
+    let doc = open(&every_kind_page());
+    let bytes = page_stream(doc, 0);
+    unsafe { tpdf_document_free(doc) };
+    let stream = parse(&bytes);
+    let (records, _) = read_all(stream);
+    unsafe { tpdf_command_stream_free(stream) };
+    let page = records[0].clone();
+    let nested = encode(&[
+        page.clone(),
+        of_kind(TpdfCommandKind::Function, vec![Owned::Unsigned(6)]),
+        of_kind(
+            TpdfCommandKind::Function,
+            vec![Owned::Unsigned(5), Owned::Naturals(vec![0])],
+        ),
+        of_kind(TpdfCommandKind::ColorSpace, vec![Owned::Unsigned(1)]),
+        of_kind(
+            TpdfCommandKind::ColorSpace,
+            vec![Owned::Unsigned(10), Owned::Unsigned(0)],
+        ),
+    ]);
+    (bytes, page, nested)
+}
+
+/// **A parse under a caller's budgets is the facade's** (RC-18.9b):
+/// `tpdf_command_budgets_default` fills `CommandBudgets::DEFAULT`, the
+/// design's numbers, and a parse under them reads what a plain parse reads.
+/// Each budget set below what a stream needs is refused naming it, with the
+/// sentence `CommandStream::parse_with` gives under the same budgets, and
+/// nothing is handed over: the every-kind page's stream past its records, its
+/// bytes and its depth (a tiling cell's stream inside it), and the stream
+/// pushed by hand past its functions and its spaces. Every budget at its
+/// largest reads both. Null budgets are refused as a null pointer.
+#[test]
+fn a_parse_under_a_callers_budgets_is_the_facades() {
+    let (bytes, _, nested) = budget_streams();
+
+    let mut defaults = TpdfCommandBudgets {
+        records: 0,
+        bytes: 0,
+        depth: 0,
+        functions: 0,
+        spaces: 0,
+    };
+    assert_eq!(
+        unsafe { tpdf_command_budgets_default(&mut defaults) },
+        TpdfStatus::Ok
+    );
+    assert_eq!(CommandBudgets::from(defaults), CommandBudgets::DEFAULT);
+    assert_eq!(
+        defaults,
+        TpdfCommandBudgets {
+            records: 1 << 24,
+            bytes: 1 << 30,
+            depth: 8,
+            functions: 32,
+            spaces: 8,
+        },
+        "the design's budgets"
+    );
+
+    let largest = TpdfCommandBudgets {
+        records: u64::MAX,
+        bytes: u64::MAX,
+        depth: u32::MAX,
+        functions: u32::MAX,
+        spaces: u32::MAX,
+    };
+    for each in [&bytes, &nested] {
+        for budgets in [&defaults, &largest] {
+            let (status, stream) = parse_with(each, budgets);
+            assert_eq!(status, TpdfStatus::Ok, "{}", last_error());
+            let plain = parse(each);
+            assert_eq!(
+                spelled(&read_all(stream).0),
+                spelled(&read_all(plain).0),
+                "read under {budgets:?} as a plain parse reads"
+            );
+            unsafe { tpdf_command_stream_free(stream) };
+            unsafe { tpdf_command_stream_free(plain) };
+        }
+    }
+
+    let past = [
+        (
+            "records",
+            &bytes,
+            TpdfCommandBudgets {
+                records: 4,
+                ..defaults
+            },
+        ),
+        (
+            "bytes",
+            &bytes,
+            TpdfCommandBudgets {
+                bytes: 64,
+                ..defaults
+            },
+        ),
+        (
+            "depth",
+            &bytes,
+            TpdfCommandBudgets {
+                depth: 0,
+                ..defaults
+            },
+        ),
+        (
+            "spaces",
+            &nested,
+            TpdfCommandBudgets {
+                spaces: 0,
+                ..defaults
+            },
+        ),
+        (
+            "functions",
+            &nested,
+            TpdfCommandBudgets {
+                functions: 0,
+                ..defaults
+            },
+        ),
+    ];
+    for (budget, each, budgets) in past {
+        let Err(facade) = CommandStream::parse_with(each, &budgets.into()) else {
+            panic!("the facade refuses a stream past its {budget}");
+        };
+        assert_eq!(facade, CommandStreamError::OverBudget { budget });
+        let (status, stream) = parse_with(each, &budgets);
+        refused_naming(status, &facade.to_string(), &format!("past its {budget}"));
+        assert!(stream.is_null(), "{budget}: nothing handed over");
+    }
+
+    let mut stream = ptr::null_mut();
+    refused_naming(
+        unsafe {
+            tpdf_command_stream_parse_with(bytes.as_ptr(), bytes.len(), ptr::null(), &mut stream)
+        },
+        "null",
+        "no budgets",
+    );
+    assert!(stream.is_null());
+}
+
+/// The usage `stream` says it was written for, through the C ABI.
+fn usage_of(stream: *const TpdfCommandStream) -> Option<TpdfUsage> {
+    let (mut has_usage, mut usage) = (-1, TpdfUsage::Export);
+    assert_eq!(
+        unsafe { tpdf_command_stream_usage(stream, &mut has_usage, &mut usage) },
+        TpdfStatus::Ok
+    );
+    match has_usage {
+        0 => None,
+        1 => Some(usage),
+        other => panic!("has_usage is {other}"),
+    }
+}
+
+/// **A stream's usage is the one it was written for** (RC-18.9b): a page's
+/// stream is written for none, and `tpdf_command_stream_usage` says none, as
+/// `CommandStream::usage` does; the page's display list recorded for each
+/// usage writes a stream the C ABI reads as the facade reads it; and the page
+/// record pushed with each usage's number on the wire reads back as the
+/// facade reads it. Null out pointers are refused.
+#[test]
+fn a_streams_usage_is_the_one_it_was_written_for() {
+    let document = Document::open(every_kind_page()).expect("it opens");
+    let page = document.page(0).expect("a page");
+    let read = |bytes: &[u8]| {
+        let stream = parse(bytes);
+        let usage = usage_of(stream);
+        unsafe { tpdf_command_stream_free(stream) };
+        usage
+    };
+
+    let plain = page.command_stream();
+    assert_eq!(
+        CommandStream::parse(&plain).expect("it reads").usage(),
+        None
+    );
+    assert_eq!(
+        read(&plain),
+        None,
+        "a page's stream is written for no usage"
+    );
+    for usage in [Usage::View, Usage::Print, Usage::Export] {
+        let written = page.display_list_for(Some(usage)).command_stream();
+        let facade = CommandStream::parse(&written).expect("it reads").usage();
+        assert_eq!(facade, Some(usage));
+        assert_eq!(read(&written), facade.map(TpdfUsage::from), "{usage:?}");
+    }
+
+    let (_, (command, mut fields), _) = budget_streams();
+    for (number, usage) in [
+        (0, TpdfUsage::View),
+        (1, TpdfUsage::Print),
+        (2, TpdfUsage::Export),
+    ] {
+        fields[3] = Owned::Unsigned(number);
+        let bytes = encode(&[(command, fields.clone())]);
+        let facade = CommandStream::parse(&bytes).expect("it reads").usage();
+        assert_eq!(facade.map(TpdfUsage::from), Some(usage), "usage {number}");
+        assert_eq!(read(&bytes), Some(usage), "usage {number}");
+    }
+
+    let stream = parse(&plain);
+    let (mut has_usage, mut usage) = (0, TpdfUsage::View);
+    refused_naming(
+        unsafe { tpdf_command_stream_usage(stream, ptr::null_mut(), &mut usage) },
+        "null",
+        "no place for whether there is one",
+    );
+    refused_naming(
+        unsafe { tpdf_command_stream_usage(stream, &mut has_usage, ptr::null_mut()) },
+        "null",
+        "no place for the usage",
+    );
+    unsafe { tpdf_command_stream_free(stream) };
+}
+
+/// **A stream's pixel size is its render's and the page's** (RC-18.9b): at
+/// every scale, a scale no render takes and one an enormous canvas clamps
+/// among them, `tpdf_command_stream_pixel_size` answers
+/// `CommandStream::pixel_size` and the page's own `Page::pixel_size`; at the
+/// scales a render here draws, it is the size of the bitmap
+/// `tpdf_command_stream_render` hands back. Null out pointers are refused.
+#[test]
+fn a_streams_pixel_size_is_its_renders_and_the_pages() {
+    let document = Document::open(every_kind_page()).expect("it opens");
+    let page = document.page(0).expect("a page");
+    let bytes = page.command_stream();
+    let facade = CommandStream::parse(&bytes).expect("it reads");
+    let stream = parse(&bytes);
+    for scale in [1.0, 0.5, 1.5, 2.25, 0.37, 0.0, -1.0, f64::NAN, 1e9] {
+        let options = RenderOptions {
+            scale,
+            ..RenderOptions::default()
+        };
+        let (mut width, mut height) = (0, 0);
+        assert_eq!(
+            unsafe { tpdf_command_stream_pixel_size(stream, scale, &mut width, &mut height) },
+            TpdfStatus::Ok
+        );
+        assert_eq!((width, height), facade.pixel_size(&options), "{scale}");
+        assert_eq!((width, height), page.pixel_size(&options), "{scale}");
+        if scale < 3.0 || scale.is_nan() {
+            let mut bitmap = ptr::null_mut();
+            assert_eq!(
+                unsafe {
+                    tpdf_command_stream_render(
+                        stream,
+                        scale,
+                        TpdfPixelFormat::Rgb8 as c_int,
+                        &mut bitmap,
+                    )
+                },
+                TpdfStatus::Ok
+            );
+            assert_eq!(
+                unsafe { (tpdf_bitmap_width(bitmap), tpdf_bitmap_height(bitmap)) },
+                (width, height),
+                "the render at {scale}"
+            );
+            unsafe { tpdf_bitmap_free(bitmap) };
+        }
+    }
+    let (mut width, mut height) = (0, 0);
+    refused_naming(
+        unsafe { tpdf_command_stream_pixel_size(stream, 1.0, ptr::null_mut(), &mut height) },
+        "null",
+        "no place for the width",
+    );
+    refused_naming(
+        unsafe { tpdf_command_stream_pixel_size(stream, 1.0, &mut width, ptr::null_mut()) },
+        "null",
+        "no place for the height",
+    );
+    unsafe { tpdf_command_stream_free(stream) };
 }
 
 /// **A newer minor's record reads as a kind this build does not know**: the
@@ -1159,9 +1464,34 @@ fn null_is_refused_on_every_entry_point_and_freed_as_nothing() {
         unsafe { tpdf_command_stream_size(null, &mut width, &mut height) },
         "size",
     );
+    let (mut has_usage, mut usage) = (0, TpdfUsage::View);
+    null_refused(
+        unsafe { tpdf_command_stream_usage(null, &mut has_usage, &mut usage) },
+        "usage",
+    );
+    let (mut pixel_width, mut pixel_height) = (0, 0);
+    null_refused(
+        unsafe { tpdf_command_stream_pixel_size(null, 1.0, &mut pixel_width, &mut pixel_height) },
+        "pixel_size",
+    );
     null_refused(
         unsafe { tpdf_command_stream_render(null, 1.0, 0, &mut bitmap) },
         "render",
+    );
+    null_refused(
+        unsafe { tpdf_command_budgets_default(ptr::null_mut()) },
+        "budgets_default",
+    );
+    let mut budgets = std::mem::MaybeUninit::<TpdfCommandBudgets>::zeroed();
+    assert_eq!(
+        unsafe { tpdf_command_budgets_default(budgets.as_mut_ptr()) },
+        TpdfStatus::Ok
+    );
+    let budgets = unsafe { budgets.assume_init() };
+    let mut parsed = ptr::null_mut();
+    null_refused(
+        unsafe { tpdf_command_stream_parse_with(ptr::null(), 4, &budgets, &mut parsed) },
+        "parse_with of no bytes",
     );
     null_refused(
         unsafe { tpdf_command_encoder_new(ptr::null_mut()) },
@@ -1212,6 +1542,12 @@ fn null_is_refused_on_every_entry_point_and_freed_as_nothing() {
     null_refused(
         unsafe { tpdf_command_stream_render(stream, 1.0, 0, ptr::null_mut()) },
         "render into nothing",
+    );
+    null_refused(
+        unsafe {
+            tpdf_command_stream_parse_with(bytes.as_ptr(), bytes.len(), &budgets, ptr::null_mut())
+        },
+        "parse_with into nothing",
     );
     unsafe { tpdf_command_stream_free(stream) };
     unsafe { tpdf_command_stream_free(ptr::null_mut()) };

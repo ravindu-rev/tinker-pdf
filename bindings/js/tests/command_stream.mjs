@@ -19,11 +19,22 @@
 // - the stream decoded into `PdfCommandRecord`s, each field a
 //   `PdfCommandField` of its tag, and written back through the binding's own
 //   types -- each field rebuilt from its tag and its JavaScript value, each
-//   record from its kind and fields -- is the facade's bytes, byte for byte;
+//   record from its kind and fields, and again field by field through
+//   `PdfCommandRecord.with` -- is the facade's bytes, byte for byte;
+// - every field of every record, read through the facade's typed reader
+//   (`PdfCommandRecord.read`) by each accessor its tag answers, is its value,
+//   and an accessor of another tag, a place past the record's last, a bound
+//   or a length the field passes and bytes that are no UTF-8 throw an `Error`
+//   with the facade's sentence, which `PdfCommandFields.wrong` hands back;
+// - `commandStreamMajor()` and `commandStreamMinor()` are the version a
+//   page's stream is written at;
 // - a recording device receives every record, every kind among them, in the
 //   order the facade's decoder gives them, and a device that names only some
 //   methods hears only those kinds;
-// - the replay through the engine draws what a render of the page draws;
+// - the replay through the engine draws what a render of the page draws, at
+//   the pixel size the stream gives;
+// - a parse under a caller's budgets reads what a parse under the design's
+//   reads, and a stream past one of them is refused naming it;
 // - bytes that are no stream are refused with the reader's sentence.
 //
 // The script prints `COMMAND-STREAM: RAN` on success.
@@ -43,8 +54,11 @@ const {
   PdfCommandStream,
   PdfCommandRecord,
   PdfCommandField,
+  PdfCommandFields,
   PdfCommandKind,
   PdfCommandBudgets,
+  commandStreamMajor,
+  commandStreamMinor,
 } = module_;
 // The build the package's loader picks for this host (H-44).
 const wasmUrl = new URL(module_.wasmFile(), entry);
@@ -238,6 +252,187 @@ const rebuilt = (field) => {
 const throughJs = (records) =>
   records.map((record) => new PdfCommandRecord(record.kind, record.fields.map(rebuilt)));
 
+/** `record` built field by field: its kind's number and no fields, each field appended through `with`. */
+const built = (record) =>
+  record.fields.reduce((out, field) => out.with(rebuilt(field)), new PdfCommandRecord(record.kind, []));
+
+/** The facade's sentence for `record` malformed (`CommandError::Malformed` as it displays). */
+const malformed = (record, what) =>
+  `a malformed ${record.name ?? 'unknown'} record (kind ${record.kind}): ${what}`;
+
+/** `call` throws an `Error` saying exactly `message`. */
+const throwsExactly = (call, message, what) => {
+  let thrown;
+  try {
+    call();
+  } catch (error) {
+    thrown = error;
+  }
+  check(thrown instanceof Error, `${what} must throw`);
+  check(thrown.message === message, `${what}: ${thrown.message}, not ${message}`);
+};
+
+/** Reals by their bits, so a NaN's payload and a negative zero compare. */
+const bitsOf = (reals) => Array.from(new BigUint64Array(Float64Array.from(reals).buffer));
+
+const sameList = (a, b) => a.length === b.length && a.every((value, at) => value === b[at]);
+
+/** Whether `text` is UTF-8, decoded, or undefined. */
+const utf8 = (bytes) => {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return undefined;
+  }
+};
+
+// What an accessor of each tag calls a field it cannot read, by the tag whose
+// accessor asks: the facade's `field {at} is not {wanted}`.
+const WANTED = [
+  ['unsigned', 'unsigned'],
+  ['signed', 'signed'],
+  ['real', 'a real'],
+  ['bytes', 'bytes'],
+  ['reals', 'reals'],
+  ['naturals', 'naturals'],
+  ['strings', 'strings'],
+];
+
+/**
+ * Holds every field of `record`, read through `PdfCommandRecord.read` by each
+ * accessor its tag answers, to its value, and the accessors that cannot read it
+ * to the facade's refusal.
+ */
+const readThroughTheTypedReader = (record) => {
+  const fields = record.read();
+  check(fields instanceof PdfCommandFields, 'read hands back the typed reader');
+  record.fields.forEach((field, at) => {
+    const tag = field.tagName;
+    const value = field.value;
+    const what = `${record.name}'s field ${at}`;
+    check(fields.field(at).equals(field), `${what} is the field`);
+    switch (tag) {
+      case 'nothing':
+        for (const read of [
+          'optionalSigned',
+          'optionalReal',
+          'optionalBytes',
+          'optionalText',
+          'optionalNaturals',
+          'reference',
+          'optionalUnsigned',
+          'optionalFlag',
+        ]) {
+          check(fields[read](at) === undefined, `${what} is none to ${read}`);
+        }
+        check(fields.optionalReals(at, 2) === undefined, `${what} is no reals`);
+        break;
+      case 'unsigned':
+        check(fields.unsigned(at) === value, `${what} is unsigned`);
+        check(fields.bounded(at, value) === value, `${what} is within itself`);
+        check(fields.reference(at) === value, `${what} is a reference`);
+        check(fields.optionalUnsigned(at) === value, `${what} is an optional unsigned`);
+        check(fields.appendedUnsigned(at) === value, `${what} is an appended unsigned`);
+        if (value < 2n ** 32n) {
+          check(fields.unsigned32(at) === Number(value), `${what} fits 32 bits`);
+        } else {
+          throwsExactly(() => fields.unsigned32(at), malformed(record, `field ${at} past 32 bits`), what);
+        }
+        if (value === 0n || value === 1n) {
+          const flag = value === 1n;
+          check(fields.flag(at) === flag, `${what} is a flag`);
+          check(fields.optionalFlag(at) === flag, `${what} is an optional flag`);
+          check(fields.appendedFlag(at) === flag, `${what} is an appended flag`);
+        } else {
+          throwsExactly(() => fields.flag(at), malformed(record, `field ${at} is ${value}, not a flag`), what);
+        }
+        if (value > 0n) {
+          throwsExactly(
+            () => fields.bounded(at, value - 1n),
+            malformed(record, `field ${at} is ${value}, past ${value - 1n}`),
+            `${what} past its bound`,
+          );
+        }
+        break;
+      case 'signed':
+        check(fields.signed(at) === value, `${what} is signed`);
+        check(fields.optionalSigned(at) === value, `${what} is an optional signed`);
+        break;
+      case 'real':
+        check(sameList(bitsOf([fields.real(at)]), bitsOf([value])), `${what} is a real`);
+        check(sameList(bitsOf([fields.optionalReal(at)]), bitsOf([value])), `${what} is an optional real`);
+        break;
+      case 'bytes': {
+        check(sameBytes(fields.bytes(at), value), `${what} is bytes`);
+        check(sameBytes(fields.exactBytes(at, value.length), value), `${what} is its length of bytes`);
+        check(sameBytes(fields.optionalBytes(at), value), `${what} is optional bytes`);
+        throwsExactly(
+          () => fields.exactBytes(at, value.length + 1),
+          malformed(record, `field ${at} holds ${value.length} bytes, not ${value.length + 1}`),
+          `${what} at another length`,
+        );
+        const text = utf8(value);
+        if (text === undefined) {
+          throwsExactly(() => fields.text(at), malformed(record, `field ${at} is not UTF-8`), what);
+        } else {
+          check(fields.text(at) === text, `${what} is text`);
+          check(fields.optionalText(at) === text, `${what} is optional text`);
+        }
+        break;
+      }
+      case 'reals': {
+        const count = value.length;
+        const expected = bitsOf(value);
+        check(sameList(bitsOf(fields.reals(at)), expected), `${what} is reals`);
+        check(sameList(bitsOf(fields.exactReals(at, count)), expected), `${what} is its count of reals`);
+        check(sameList(bitsOf(fields.optionalReals(at, count)), expected), `${what} is optional reals`);
+        check(sameList(bitsOf(fields.appendedReals(at, count)), expected), `${what} is appended reals`);
+        throwsExactly(
+          () => fields.exactReals(at, count + 1),
+          malformed(record, `field ${at} holds ${count} reals, not ${count + 1}`),
+          `${what} at another count`,
+        );
+        break;
+      }
+      case 'naturals':
+        check(sameList(Array.from(fields.naturals(at)), Array.from(value)), `${what} is naturals`);
+        check(sameList(Array.from(fields.appendedNaturals(at)), Array.from(value)), `${what} is appended naturals`);
+        check(sameList(Array.from(fields.optionalNaturals(at)), Array.from(value)), `${what} is optional naturals`);
+        break;
+      case 'strings': {
+        const strings = fields.strings(at);
+        check(
+          strings.length === value.length && strings.every((string, i) => sameBytes(string, value[i])),
+          `${what} is strings`,
+        );
+        break;
+      }
+      default:
+        throw new Error(`FAILED: ${what} is of tag ${tag}`);
+    }
+    for (const [other, wanted] of WANTED) {
+      if (other !== tag) {
+        throwsExactly(
+          () => fields[other](at),
+          malformed(record, `field ${at} is not ${wanted}`),
+          `${what} read as ${other}`,
+        );
+      }
+    }
+  });
+  const past = record.fields.length;
+  throwsExactly(() => fields.field(past), malformed(record, `no field ${past}`), `${record.name} past its last`);
+  check(fields.appendedNaturals(past).length === 0, 'an appended field past the last is none');
+  check(fields.appendedFlag(past) === false, 'an appended flag past the last is false');
+  check(fields.appendedUnsigned(past) === undefined, 'an appended unsigned past the last is none');
+  check(fields.appendedReals(past, 2) === undefined, 'appended reals past the last are none');
+  const error = fields.wrong('a test of the sentence');
+  check(
+    error instanceof Error && error.message === malformed(record, 'a test of the sentence'),
+    `wrong hands back the facade's sentence: ${error}`,
+  );
+};
+
 /** A device with a method for every kind this build knows and for an unknown one, each noting the kind's number it was handed. */
 const recorder = () => {
   const device = { seen: [] };
@@ -264,7 +459,12 @@ check(
   "the stream's page is the page's size",
 );
 check(stream.usage === undefined, 'the stream is of no usage');
-check(stream.version.length === 2, 'a major and a minor version');
+check(
+  stream.version.length === 2 &&
+    stream.version[0] === commandStreamMajor() &&
+    stream.version[1] === commandStreamMinor(),
+  `the stream is this build's version: ${stream.version}`,
+);
 
 const records = stream.records();
 check(records.length === stream.length, 'every record, counted');
@@ -284,11 +484,20 @@ for (const record of records) {
       check(named !== undefined && named.equals(field), `${record.name}'s field ${at} by its name`);
     }
   });
+  check(built(record).equals(record), `${record.name} built field by field is the record`);
+  readThroughTheTypedReader(record);
 }
 check(
   sameBytes(PdfCommandStream.fromRecords(throughJs(records)).toBytes(), written),
   "the stream decoded and written back through the binding's types is the facade's bytes",
 );
+check(
+  sameBytes(PdfCommandStream.fromRecords(records.map(built)).toBytes(), written),
+  'the stream built field by field through with is the facade\'s bytes',
+);
+const empty = new PdfCommandRecord(records[0].kind, []);
+const grown = empty.with(PdfCommandField.unsigned(7n));
+check(empty.fields.length === 0 && grown.fields.length === 1, 'with hands back a new record and keeps its own');
 
 const onThePage = new Set(records.map((record) => record.kind));
 const byHand = new Set(['Colorants', 'GroupBudgetSpent', 'NestedBudgetSpent', 'DepthRefused']);
@@ -324,6 +533,10 @@ const readBack = reread.records();
 const hand = handRecords();
 check(readBack.length === hand.length, 'the records pushed by hand, every one');
 readBack.forEach((record, at) => check(record.equals(hand[at]), `pushed record ${at} reads back`));
+for (const record of readBack) {
+  check(built(record).equals(record), `${record.name} built field by field is the record`);
+  readThroughTheTypedReader(record);
+}
 check(
   sameBytes(PdfCommandStream.fromRecords(throughJs(readBack)).toBytes(), handBytes),
   "and writes back through the binding's types",

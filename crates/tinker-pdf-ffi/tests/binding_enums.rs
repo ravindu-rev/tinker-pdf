@@ -355,9 +355,10 @@ fn compare(
 /// the report (0 removed, 1 deleted). Neither is checked here; both arms of
 /// each cross in a parity script -- `build-a-document` links a page and a
 /// URI, `sanitise-report` lists removed entries and deleted objects -- so a
-/// swapped pair changes a recorded hash. The command stream's three --
-/// `TpdfCommandKind`, `TpdfCommandFieldTag` and `TpdfImageAnswer` -- every
-/// binding carries, each held to the header here like every other enum:
+/// swapped pair changes a recorded hash. The command stream's four --
+/// `TpdfCommandKind`, `TpdfCommandFieldTag`, `TpdfImageAnswer` and
+/// `TpdfUsage` -- every binding carries, each held to the header here like
+/// every other enum:
 /// Ruby's end is `CommandKind::END_`, since `END` is a Ruby keyword, and this
 /// reader takes it for the arm `END`, as it takes every name with its
 /// underscores ignored.

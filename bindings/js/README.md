@@ -218,11 +218,19 @@ and `PdfCommandStream.parse` reads them: `records()` is every record in order,
 a `PdfCommandRecord` of a kind number and `PdfCommandField`s, each its tag
 beside a value — a `BigInt`, a `number`, a `Uint8Array`, a `Float64Array`, a
 `BigUint64Array` or an array of `Uint8Array`s — and `field(name)` reads one by
-the name its kind gives the place (`PdfCommandKind.fields`).
-`PdfCommandStream.fromRecords` writes records back, `toBytes` hands over the
-bytes, and `render(scale)` replays the stream through the engine. A record
-handed to `fromRecords` or to `new PdfCommandRecord` moves into the engine, as
-wasm-bindgen moves every object a `Vec` takes, so make each list for the call.
+the name its kind gives the place (`PdfCommandKind.fields`). `read()` reads a
+record's fields through the engine's typed reader, a `PdfCommandFields` whose
+accessors — `unsigned`, `flag`, `real`, `bytes`, `text`, `reals`,
+`naturals`, `strings`, `reference` and their bounded, exact, optional and
+appended kin — take a field by its place and throw the engine's sentence,
+naming the kind and the field, for one they cannot read.
+`new PdfCommandRecord(kind, [])` and `with(field)` build a record field by
+field, each `with` a new record. `PdfCommandStream.fromRecords` writes records
+back at the version `commandStreamMajor()` and `commandStreamMinor()` give,
+`toBytes` hands over the bytes, and `render(scale)` replays the stream through
+the engine. A record handed to `fromRecords` or to `new PdfCommandRecord`
+moves into the engine, as wasm-bindgen moves every object a `Vec` takes, so
+make each list for the call; `with` borrows its field and its record.
 
 `replay(device)` hands each record, in the stream's order, to the device's
 method named for its kind (`glyphRun`, `fillPath`, `beginGroup`; a kind the

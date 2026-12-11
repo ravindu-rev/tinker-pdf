@@ -276,6 +276,19 @@ typedef enum TpdfImageAnswer {
   TPDF_IMAGE_ANSWER_REFUSED = 2,
 } TpdfImageAnswer;
 
+// How a render will be used, the facade's `Usage` (ISO 32000-2 8.11.4.4,
+// Table 101): the event whose optional-content states a stream's calls
+// carry ([`tpdf_command_stream_usage`]).
+typedef enum TpdfUsage {
+  // Viewed on a screen: `/Event /View`.
+  TPDF_USAGE_VIEW = 0,
+  // Printed: `/Event /Print`.
+  TPDF_USAGE_PRINT = 1,
+  // Saved to a format that does not support optional content, a raster
+  // image among them: `/Event /Export`.
+  TPDF_USAGE_EXPORT = 2,
+} TpdfUsage;
+
 // What a metadata write did to the other statement of the same metadata.
 typedef enum TpdfMetadataSync {
   // The other half does not exist, so nothing can disagree.
@@ -1058,6 +1071,25 @@ typedef struct TpdfTarget {
   // [`TpdfTargetKind::Uri`].
   const char *uri;
 } TpdfTarget;
+
+// The most a stream may make a reader hold, the facade's `CommandBudgets`
+// (`docs/design/command-stream.md`, "The reader's budgets"), field for
+// field: [`tpdf_command_budgets_default`] fills the design's, and
+// [`tpdf_command_stream_parse_with`] reads under the ones a caller sets. A
+// stream past any of them is refused naming it.
+typedef struct TpdfCommandBudgets {
+  // Records in a stream, nested streams' included.
+  uint64_t records;
+  // Bytes the read holds: every field's values, every record, and every
+  // command's state and path as a display list counts them.
+  uint64_t bytes;
+  // Streams nested in streams: a tiling cell's.
+  uint32_t depth;
+  // Functions nested in functions, and a calculator's blocks in blocks.
+  uint32_t functions;
+  // Colour spaces nested in colour spaces, and halftones in halftones.
+  uint32_t spaces;
+} TpdfCommandBudgets;
 
 // One record, as the cursor reads it.
 typedef struct TpdfCommand {
@@ -2860,6 +2892,30 @@ enum TpdfStatus tpdf_command_stream_parse(const uint8_t *bytes,
                                           size_t len,
                                           struct TpdfCommandStream **out);
 
+// Fills `out` with the design's budgets, `CommandBudgets::DEFAULT`: what
+// [`tpdf_command_stream_parse`] reads under, for a caller to change the ones
+// it trusts its streams more, or less, with.
+//
+// # Safety
+//
+// `out` must be a valid pointer.
+enum TpdfStatus tpdf_command_budgets_default(struct TpdfCommandBudgets *out);
+
+// Reads a command stream under `budgets`: `CommandStream::parse_with`.
+//
+// Bytes are refused as [`tpdf_command_stream_parse`] refuses them, and a
+// stream past one of `budgets` is refused naming it. The budgets are read,
+// not kept. The caller frees the result with [`tpdf_command_stream_free`].
+//
+// # Safety
+//
+// `bytes` must point to at least `len` readable bytes, `budgets` to a
+// [`TpdfCommandBudgets`], and `out` must be a valid pointer.
+enum TpdfStatus tpdf_command_stream_parse_with(const uint8_t *bytes,
+                                               size_t len,
+                                               const struct TpdfCommandBudgets *budgets,
+                                               struct TpdfCommandStream **out);
+
 // How many records the stream holds before its end: the records the
 // cursor reads, and 0 for a null handle.
 //
@@ -2949,6 +3005,15 @@ enum TpdfStatus tpdf_command_stream_version(const struct TpdfCommandStream *stre
                                             uint16_t *major,
                                             uint16_t *minor);
 
+// The major version of the command stream this build writes and reads:
+// `COMMAND_STREAM_MAJOR`. A stream of a newer major is refused.
+uint16_t tpdf_command_stream_major(void);
+
+// The minor version this build writes, and the newest whose every kind it
+// knows: `COMMAND_STREAM_MINOR`. A record of a kind a newer minor added
+// reads as a kind this build does not know.
+uint16_t tpdf_command_stream_minor(void);
+
 // Which page of its document the stream is of.
 //
 // # Safety
@@ -2966,6 +3031,31 @@ enum TpdfStatus tpdf_command_stream_page_index(const struct TpdfCommandStream *s
 enum TpdfStatus tpdf_command_stream_size(const struct TpdfCommandStream *stream,
                                          double *width,
                                          double *height);
+
+// The usage whose optional-content states the stream's calls carry, the one
+// it was written for: `CommandStream::usage`. Fills `has_usage` with 1 and
+// `usage` with it where the stream was written for a usage, and `has_usage`
+// with 0 where it was written for none, `usage` then left as it was. A
+// page's stream ([`tpdf_page_command_stream`]) is written for none.
+//
+// # Safety
+//
+// `stream` must be a live handle; `has_usage` and `usage` valid pointers.
+enum TpdfStatus tpdf_command_stream_usage(const struct TpdfCommandStream *stream,
+                                          int *has_usage,
+                                          enum TpdfUsage *usage);
+
+// The size in pixels of the bitmap [`tpdf_command_stream_render`] draws at
+// `scale`, whatever its format: `CommandStream::pixel_size`, the page's
+// answer, the scale clamped for an enormous page as the render clamps it.
+//
+// # Safety
+//
+// `stream` must be a live handle; `width` and `height` valid pointers.
+enum TpdfStatus tpdf_command_stream_pixel_size(const struct TpdfCommandStream *stream,
+                                               double scale,
+                                               uint32_t *width,
+                                               uint32_t *height);
 
 // Draws the stream as [`crate::tpdf_page_render`] draws its page, at
 // `scale` in `format` (a [`TpdfPixelFormat`]; any other number is

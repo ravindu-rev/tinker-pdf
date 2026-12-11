@@ -334,16 +334,22 @@ fn a_wrapper_has_what_its_code_calls() {
 
 /// **Python and JavaScript have their classes, methods and functions**: a
 /// PyO3 class by its Python name with its methods from another file, a
-/// rename and a constructor; a wasm-bindgen class by its Rust name and its
-/// `js_name`, its public methods by their Rust names and `js_name`s, and an
-/// exported function.
+/// rename and a constructor, and a module attribute `module.add` sets by the
+/// name its string literal spells, where an `add` of anything else sets
+/// none; a wasm-bindgen class by its Rust name and its `js_name`, its public
+/// methods by their Rust names and `js_name`s, and an exported function.
 #[test]
 fn python_and_javascript_have_their_classes_methods_and_functions() {
     let mut python = Binding::default();
     python_exports(
         &[
             "#[pyclass(name = \"Document\")]\npub struct PyDocument { inner: u8 }\n\
-             #[pyfunction]\nfn version() -> &'static str { \"1\" }\n",
+             #[pyfunction]\nfn version() -> &'static str { \"1\" }\n\
+             pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {\n    \
+                 module.add(\"LIMIT\", 3)?;\n    \
+                 anchors.add(der);\n    \
+                 Ok(())\n\
+             }\n",
             "#[pymethods]\nimpl PyDocument {\n    \
                  #[new]\n    fn new(data: &[u8]) -> Self { todo!() }\n    \
                  #[getter]\n    fn page_count(&self) -> u32 { 0 }\n    \
@@ -362,6 +368,9 @@ fn python_and_javascript_have_their_classes_methods_and_functions() {
     );
     assert!(!python.classes.contains_key("PyDocument"));
     assert!(python.functions.contains("version"));
+    let attributes: Vec<&str> = python.attributes.iter().map(String::as_str).collect();
+    assert_eq!(attributes, vec!["LIMIT"]);
+    assert!(!python.functions.contains("LIMIT"));
 
     let mut javascript = Binding::default();
     javascript_exports(
@@ -594,6 +603,151 @@ fn the_join_reads_names_and_the_table() {
         .problems
         .iter()
         .any(|problem| problem.starts_with("`Document::page_count` is not on the Python,")));
+}
+
+/// **A row's names are its own type's**: two types defined under one name
+/// and re-exported as two items, `CommandField` and `Field`, each a `Field`
+/// where it stands, keep apart. The row that gives the first its names on
+/// every surface projects it and, through those names, its method; the
+/// second, of the same name with a method of the same name, takes none of
+/// them and is missing on every surface.
+#[test]
+fn a_rows_names_are_its_own_types() {
+    let mut items = join_items();
+    for (path, kind, name, owner) in [
+        ("CommandField", Kind::Type, "Field", None),
+        ("CommandField::tag", Kind::Method, "tag", Some("Field")),
+        ("Field", Kind::Type, "Field", None),
+        ("Field::tag", Kind::Method, "tag", Some("Field")),
+    ] {
+        items.items.insert(
+            path.to_string(),
+            Item {
+                path: path.to_string(),
+                kind,
+                name: name.to_string(),
+                owner: owner.map(str::to_string),
+            },
+        );
+    }
+    let mut surfaces = join_surfaces();
+    let (functions, types) =
+        header_exports("uint8_t tpdf_command_field_tag(const TpdfCommandField *field);\n");
+    surfaces.functions.extend(functions);
+    surfaces.types.extend(types);
+    for calls in surfaces.wrappers.values_mut() {
+        calls.insert("tpdf_command_field_tag".to_string());
+    }
+    let tag: BTreeSet<String> = std::iter::once("tag".to_string()).collect();
+    surfaces
+        .python
+        .classes
+        .insert("CommandField".to_string(), tag.clone());
+    surfaces
+        .javascript
+        .classes
+        .insert("PdfCommandField".to_string(), tag);
+    let mut read = ledger(
+        "## Projections\n\n| Facade | C ABI | Python | JavaScript |\n| --- | --- | --- | --- |\n\
+         | `CommandField` | `TpdfCommandField` | `CommandField` | `PdfCommandField` |\n",
+    );
+    read.owed.clear();
+    let joined = join(&items, &surfaces, &read, &open_steps_of(&["SU-12.3"]));
+    for surface in SURFACES {
+        for path in ["CommandField", "CommandField::tag"] {
+            assert!(
+                matches!(joined.standings[path][&surface], Standing::Projected(_)),
+                "{path} on the {}",
+                surface.name()
+            );
+        }
+        for path in ["Field", "Field::tag"] {
+            assert_eq!(
+                joined.standings[path][&surface],
+                Standing::Missing,
+                "{path} takes no name of CommandField's row on the {}",
+                surface.name()
+            );
+        }
+    }
+    assert_eq!(
+        joined.standings["CommandField::tag"][&Surface::CAbi],
+        Standing::Projected(vec!["tpdf_command_field_tag".into()])
+    );
+}
+
+/// **A constant crosses by its row alone**: one the C ABI answers with a
+/// function, Python with a module attribute of its own name and JavaScript
+/// with a function is missing on every surface without a row, since a
+/// constant joins nothing by name, and projected on every one with the row
+/// that names the three; a row naming an attribute Python lacks is a
+/// problem.
+#[test]
+fn a_constant_crosses_by_its_row_alone() {
+    let mut items = join_items();
+    items.items.insert(
+        "LIMIT".to_string(),
+        Item {
+            path: "LIMIT".to_string(),
+            kind: Kind::Constant,
+            name: "LIMIT".to_string(),
+            owner: None,
+        },
+    );
+    let mut surfaces = join_surfaces();
+    surfaces
+        .functions
+        .insert("tpdf_limit".to_string(), BTreeSet::new());
+    for calls in surfaces.wrappers.values_mut() {
+        calls.insert("tpdf_limit".to_string());
+    }
+    surfaces.python.attributes.insert("LIMIT".to_string());
+    surfaces.javascript.functions.insert("limit".to_string());
+    let open = open_steps_of(&["SU-12.3"]);
+
+    let mut bare = ledger(LEDGER_TEXT);
+    bare.owed.clear();
+    let joined = join(&items, &surfaces, &bare, &open);
+    for surface in SURFACES {
+        assert_eq!(
+            joined.standings["LIMIT"][&surface],
+            Standing::Missing,
+            "no row, so nothing on the {}",
+            surface.name()
+        );
+    }
+
+    let row =
+        "## Projections\n\n| Facade | C ABI | Python | JavaScript |\n| --- | --- | --- | --- |\n";
+    let mut named = ledger(&format!(
+        "{row}| `LIMIT` | `tpdf_limit` | `LIMIT` | `limit` |\n"
+    ));
+    named.owed.clear();
+    let joined = join(&items, &surfaces, &named, &open);
+    for surface in SURFACES {
+        assert!(
+            matches!(joined.standings["LIMIT"][&surface], Standing::Projected(_)),
+            "the row's names on the {}",
+            surface.name()
+        );
+    }
+    assert_eq!(
+        joined.standings["LIMIT"][&Surface::Python],
+        Standing::Projected(vec!["LIMIT".into()])
+    );
+
+    let mut wrong = ledger(&format!(
+        "{row}| `LIMIT` | `tpdf_limit` | `CEILING` | `limit` |\n"
+    ));
+    wrong.owed.clear();
+    let joined = join(&items, &surfaces, &wrong, &open);
+    assert!(
+        joined
+            .problems
+            .contains(&"Projections row `LIMIT`: `CEILING` is not on the Python".to_string()),
+        "{:?}",
+        joined.problems
+    );
 }
 
 /// **An item added with no projection, owed row or refusal fails**, naming

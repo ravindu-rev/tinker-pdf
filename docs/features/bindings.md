@@ -321,9 +321,16 @@ are not here: each takes or returns a shape of its own.
 `src/commands.rs`, each function a projection of a facade call.
 `tpdf_page_command_stream` hands back `Page::command_stream`'s bytes as a
 `TpdfBuffer`, and `tpdf_command_stream_parse` reads bytes into a
-`TpdfCommandStream` (`CommandStream::parse`, under the design's budgets);
-bytes the reader refuses are `BadArgument` with its sentence, naming the
-refusal and where. The handle's cursor, `tpdf_command_stream_next`, fills one
+`TpdfCommandStream` (`CommandStream::parse`, under the design's budgets).
+`tpdf_command_stream_parse_with` reads them under a caller's
+(`CommandStream::parse_with`): a `TpdfCommandBudgets`, the facade's
+`CommandBudgets` field for field — records, bytes, and how deep streams,
+functions and colour spaces nest — which `tpdf_command_budgets_default` fills
+with the design's for a caller to change. Bytes the reader refuses, a stream
+past a budget among them, are `BadArgument` with its sentence, naming the
+refusal and where or the budget. `tpdf_command_stream_major` and `_minor`
+answer `COMMAND_STREAM_MAJOR` and `COMMAND_STREAM_MINOR`, the version this
+build writes. The handle's cursor, `tpdf_command_stream_next`, fills one
 `TpdfCommand` per call — its kind a `TpdfCommandKind`, or -1 for a kind a
 newer minor version added, its kind's number on the wire, its place and its
 field count — and after the last record fills `End` at the number of records
@@ -341,9 +348,12 @@ fills a `TpdfCommandOutline` with a glyph's scope, font, code and segments,
 and `tpdf_command_stream_image` a `TpdfCommandImage` with a decode's answer
 (`TpdfImageAnswer`), size, window, samples and colours; asked about a record
 of another kind, each refuses naming both kinds. `tpdf_command_stream_to_bytes`,
-`_version`, `_page_index`, `_size` and `_render` project the facade's own —
-the render at a scale and a `TpdfPixelFormat`, as `tpdf_page_render` takes
-them — and `tpdf_command_stream_free` releases the handle. The encoder,
+`_version`, `_usage`, `_page_index`, `_size`, `_pixel_size` and `_render`
+project the facade's own — the usage the stream was written for as a
+`TpdfUsage` beside a flag, 0 for a stream written for none, as a page's is;
+the pixel size at a scale, whatever the format; the render at a scale and a
+`TpdfPixelFormat`, as `tpdf_page_render` takes them — and
+`tpdf_command_stream_free` releases the handle. The encoder,
 `TpdfCommandEncoder` (`tpdf_command_encoder_new`, `_push`, `_finish`,
 `_free`), takes commands back: each pushed as its kind and an array of
 `TpdfCommandField`s, copied, and the finish writes them as a stream at this
@@ -373,11 +383,23 @@ the wire's number, `tag_name`/`tagName` its constructor's name — and its
 value: `None`/`undefined`, an `int`/`BigInt`, a `float`/`number`, bytes, a
 list of floats or a `Float64Array`, a list of `int`s or a `BigUint64Array`,
 a list of bytes or an array of `Uint8Array`s, a real by its bits. `field(name)`
-reads a field by the name its kind gives its place. A field is made again by
-its tag's constructor, a record from its kind's number and its fields, and
+reads a field by the name its kind gives its place, and `read()` reads every
+field through the facade's typed reader (`CommandRecord::read`), a
+`CommandFields`/`PdfCommandFields` whose accessor of each tag — `unsigned`,
+`flag`, `real`, `bytes`, `text`, `reals`, `naturals`, `strings`,
+`reference`, and the bounded, exact, optional and appended ones beside them
+— takes a field by its place and hands back its value, or raises a
+`ValueError` or throws an `Error` with the facade's sentence naming the kind
+and the field it could not read, which `wrong(what)` hands back for a reader
+to raise. A field is made again by its tag's constructor, a record from its
+kind's number and its fields, or from its kind's number and no fields and
+then field by field (`CommandRecord::with`: `with_` in Python, where `with`
+is a keyword, and `with` in JavaScript), each a new record, and
 `from_records`/`fromRecords` writes them as a stream at this build's version,
 read back as a parse reads it, so a stream decoded into a binding's own types
-and written back is the facade's bytes. `to_bytes`/`toBytes`, `version`,
+and written back is the facade's bytes. `COMMAND_STREAM_MAJOR` and
+`COMMAND_STREAM_MINOR` are Python module attributes and JavaScript's
+`commandStreamMajor()` and `commandStreamMinor()`. `to_bytes`/`toBytes`, `version`,
 `usage`, `page_index`/`pageIndex`, `size`, `pixel_size`/`pixelSize` and
 `render` project the facade's own, the render at a resolution in Python and a
 scale in JavaScript, as each binding's page render takes it. `replay(device)`
@@ -388,7 +410,8 @@ JavaScript (`CommandKind.method`), a kind the build does not know to
 `unknown` — a kind the device has no method for is passed over, and an
 exception a method raises ends the replay and is raised. In JavaScript a
 record handed to `fromRecords` or a field to `new PdfCommandRecord` moves into
-the engine, as wasm-bindgen moves every exported object a `Vec` takes. A
+the engine, as wasm-bindgen moves every exported object a `Vec` takes, and
+`with` borrows its field and its record. A
 replay to a platform canvas is an example over the projection, never its API:
 JavaScript's README replays a stream to a `CanvasRenderingContext2D`; Python's
 standard library has no canvas that clips, blends or draws a cubic, so its
@@ -396,9 +419,11 @@ surface is the protocol alone. `bindings/python/tests/command_stream.py` and
 `bindings/js/tests/command_stream.mjs` decode and write back the stream of a
 page holding every kind of record, beside a stream of the four a page reaches
 only past a budget or the depth cap or through a recording that composites
-colorants, to the facade's bytes, and drive a recording device that hears
-every kind in the order the facade's decoder gives them; each prints
-`COMMAND-STREAM: RAN`.
+colorants, to the facade's bytes — each record also built field by field —
+hold every field of both, read by each accessor of the typed reader its tag
+answers, to its value and every other accessor to the facade's sentence, and
+drive a recording device that hears every kind in the order the facade's
+decoder gives them; each prints `COMMAND-STREAM: RAN`.
 
 **The command stream in .NET and Java** projects the C ABI's calls one for
 one (`bindings/dotnet/TinkerPdf.Read.cs`,
@@ -406,7 +431,13 @@ one (`bindings/dotnet/TinkerPdf.Read.cs`,
 `Document.CommandStream(index)` and `Document.commandStream(index)` hand back
 the page's bytes, and `CommandStream.Parse`/`parse` reads them into a handle
 whose refusal is the reader's sentence on a `PdfException` or
-`TinkerPdfException` of `BadArgument`. The cursor, `Next`/`next`, reads one
+`TinkerPdfException` of `BadArgument`; `ParseWith`/`parseWith` reads them
+under a `CommandBudgets`, a record of the five budgets (records and bytes a
+`ulong` or a `long` holding its 64 bits, the depths a `uint` or an `int`)
+whose `Default`/`defaults()` is the design's, a stream past one refused
+naming it. `CommandStream.Major` and `Minor` in .NET and
+`TinkerPdf.commandStreamMajor()` and `commandStreamMinor()` in Java are
+`COMMAND_STREAM_MAJOR` and `COMMAND_STREAM_MINOR`. The cursor, `Next`/`next`, reads one
 `Command` a call — its `CommandKind`, null for a kind the build does not
 know, its number on the wire, its place and its field count — and the end
 after the last until `Rewind`/`rewind`; `CommandAt`/`command`,
@@ -419,14 +450,15 @@ another of the same tag and value, a real by its bits, and made again by its
 tag's constructor. `Records()`/`records()` is every record in order,
 `OutlineAt`/`outline` and `ImageAt`/`image` the two tables a host draws from
 as `CommandOutline` and `CommandImage` (an `ImageAnswer`, the size, the
-window, the samples and the colours), and `ToBytes`, `Version`,
-`PageIndex`, `Size` and `Render` project the facade's own. `CommandEncoder`
+window, the samples and the colours), and `ToBytes`, `Version`, `Usage`
+(a `Usage`, null for a stream written for none), `PageIndex`, `Size`,
+`PixelSize` and `Render` project the facade's own. `CommandEncoder`
 and `CommandStream.Encoder` push records by kind and fields and finish them
 into bytes. `Replay`/`replay` hands each record, in the stream's order, to
 the method of an `ICommandDevice` or a `CommandStream.Device` named for its
 kind, a kind the build does not know to `Unknown`/`unknown`; every method
 does nothing until a device implements it, and an exception a method throws
-ends the replay. The three enums are transcribed by hand — .NET writes each
+ends the replay. The four enums are transcribed by hand — .NET writes each
 arm's number, Java declares the arms in the C order and passes `ordinal()` —
 the C crate's
 `the_command_stream_enums_have_the_numbers_the_bindings_transcribe` pins
@@ -440,15 +472,26 @@ facade's bytes, beside the stream of the four kinds pushed by hand; drives
 a recording device that hears every kind in the stream's order, a device
 naming one method and one that throws; holds each outline and decode
 accessor to its record's fields, the cursor's end and rewind, the replay's
-render to the page's render, and the encoder's and the reader's refusals;
-and exits non-zero on any difference.
+render to the page's render and its pixel size to the render's at three
+scales, the stream's version to the build's, its usage to the one the page
+record pushed with each usage's number names, a parse under the design's
+budgets and the largest to a parse, a parse under each budget set below what
+the page's stream or a stream of its page record, an array of functions and
+a pattern space pushed by hand needs to a refusal naming it, and the
+encoder's and the reader's refusals; and exits non-zero on any difference.
 
 **The command stream in Go and Ruby** projects the same calls one for one
 (`bindings/go/read.go`, `bindings/ruby/lib/tinker_pdf.rb`).
 `Document.CommandStream(index)` and `Document#command_stream(index)` hand back
 the page's bytes, and `ParseCommandStream` and `CommandStream.parse` read them
 into a handle whose refusal is an `*Error` or a `TinkerPdf::Error` of
-`BadArgument` carrying the reader's sentence. The cursor, `Next`/`next`, reads
+`BadArgument` carrying the reader's sentence; `ParseCommandStreamWith` and
+`CommandStream.parse_with` read them under a `CommandBudgets`, a struct of the
+five budgets whose `DefaultCommandBudgets()` and `CommandBudgets.default` are
+the design's, a stream past one refused naming it. `CommandStreamMajor()` and
+`CommandStreamMinor()` in Go and `TinkerPdf::COMMAND_STREAM_MAJOR` and
+`COMMAND_STREAM_MINOR`, read from the library as it loads, in Ruby are
+`COMMAND_STREAM_MAJOR` and `COMMAND_STREAM_MINOR`. The cursor, `Next`/`next`, reads
 one `Command` a call — its kind, the C ABI's -1 in Go and `nil` in Ruby for a
 kind the build does not know, its number on the wire, its place and its field
 count — and the end after the last until `Rewind`/`rewind`;
@@ -462,8 +505,10 @@ value, a real by its bits, and made again by its tag's constructor
 (`UnsignedField`, `CommandField.unsigned`, and so on). `OutlineAt`/`outline_at`
 and `ImageAt`/`image_at` read the two tables a host draws from as a
 `GlyphOutline` and a `DecodedImage` (an `ImageAnswer`, the size, the window,
-the samples and the colours), and `ToBytes`, `Version`, `PageIndex`, `Size`
-and `Render` project the facade's own. `NewCommandEncoder` and
+the samples and the colours), and `ToBytes`, `Version`, `Usage`/`usage` (a
+`Usage` and whether there is one in Go, a `Usage` or `nil` in Ruby),
+`PageIndex`, `Size`, `PixelSize`/`pixel_size` and `Render` project the
+facade's own. `NewCommandEncoder` and
 `CommandEncoder.new` push records by kind and fields — Go writing each field
 and its arrays into C memory for the length of the call, since Go memory
 handed to C may hold no Go pointer — and finish them into bytes.
@@ -474,7 +519,7 @@ embedding `IgnoreCommands`, whose every method does nothing, and an error a
 method returns ends the replay and is returned; Ruby's device includes
 `TinkerPdf::CommandDevice`, whose every method does nothing, or responds to the
 kinds it draws alone, the rest passed over, and an exception a method raises
-ends the replay. Go names the header's own constants for the three enums
+ends the replay. Go names the header's own constants for the four enums
 (`CommandGlyphRun CommandKind = C.TPDF_COMMAND_KIND_GLYPH_RUN`), so cgo checks
 each number; Ruby writes them out, its end `CommandKind::END_` since `END` is
 a Ruby keyword, and the C crate's
@@ -728,10 +773,10 @@ constant it names, which must be its own arm and never a literal — and
 Swift's statuses each to its own constant. The two enums no binding
 keeps as a table, `TpdfTargetKind` and `TpdfSanitiseList`, are a literal 0
 or 1 at the one place each crosses, and both arms of each cross in a parity
-script; the command stream's three, `TpdfCommandKind`,
-`TpdfCommandFieldTag` and `TpdfImageAnswer`, are carried by all four and held
-to the header as every other enum is, Ruby's end spelled `END_` because `END`
-is a Ruby keyword. Python and JavaScript name arms by string over the facade, so no
+script; the command stream's four, `TpdfCommandKind`,
+`TpdfCommandFieldTag`, `TpdfImageAnswer` and `TpdfUsage`, are carried by all
+four and held to the header as every other enum is, Ruby's end spelled `END_`
+because `END` is a Ruby keyword. Python and JavaScript name arms by string over the facade, so no
 number crosses there; the same file holds each of their string-to-arm
 lines, both directions, to the rule that the string is the arm's own name
 (the page boundaries' `"trim"` for `TrimBox` the one stated exception).
@@ -1237,7 +1282,8 @@ and `Tpdf*` types from the header, each function with the types its
 declaration names; the functions each of .NET, Go, Ruby and Java calls —
 `Native.tpdf_*`, or `C.tpdf_*` in Go — outside the declarations each
 transcribes; Python's `#[pyclass]` classes by their Python names, their
-`#[pymethods]` and the `#[pyfunction]`s; JavaScript's `#[wasm_bindgen]` classes,
+`#[pymethods]`, the `#[pyfunction]`s and the module's attributes, each
+`module.add("NAME", …)` by its name; JavaScript's `#[wasm_bindgen]` classes,
 methods and functions.
 
 The join is by name where the names agree and by the **Projections** table
@@ -1249,7 +1295,11 @@ when it calls every function the C ABI crosses it by — any one, for a type —
 or, for a type the C ABI crosses alone, a function whose declaration names it.
 Python and JavaScript have a method when the class of its type's name has it
 — `Pdf` and the name on JavaScript, or the classes a row gives — and a
-function when the module exports it. A row's cell overrides the join on its
+function when the module exports it. A constant joins nothing by name: its
+row names what it crosses as, a function or, in Python, an attribute of the
+module. A row's names are its own item's: two types defined under one name
+and re-exported as two items (`CommandField` and the forms' `Field`) keep
+apart. A row's cell overrides the join on its
 surface: the names it lists must all be there, an empty cell keeps the join,
 and `—` says the item is not on that surface.
 
@@ -1280,6 +1330,21 @@ cargo xtask bindings-coverage
 | `Page::text` | `tpdf_page_text` | `Document.page_text` | `PdfDocument.page_text` |
 | `Page::size` | `tpdf_page_size` | `Document.page_size` | `PdfDocument.page_width`, `PdfDocument.page_height` |
 | `Page::command_stream` | | `Document.command_stream` | `PdfDocument.command_stream` |
+| `CommandStream::records` | `tpdf_command_stream_count`, `tpdf_command_stream_next`, `tpdf_command_stream_record`, `tpdf_command_stream_field` | | |
+| `CommandStream::from_records` | `tpdf_command_encoder_new`, `tpdf_command_encoder_push`, `tpdf_command_encoder_finish` | | |
+| `CommandRecord` | `TpdfCommand`, `tpdf_command_stream_record` | `CommandRecord` | `PdfCommandRecord` |
+| `CommandRecord::new` | `tpdf_command_encoder_push` | | |
+| `CommandRecord::with` | `tpdf_command_encoder_push` | `CommandRecord.with_` | `PdfCommandRecord.with` |
+| `CommandRecord::command_kind` | `tpdf_command_stream_record` | | |
+| `CommandRecord::read` | `tpdf_command_stream_field`, `tpdf_command_stream_outline`, `tpdf_command_stream_image` | | |
+| `CommandField` | `TpdfCommandField` | `CommandField` | `PdfCommandField` |
+| `CommandField::tag` | `tpdf_command_stream_field` | | |
+| `CommandField::bytes` | `tpdf_command_encoder_push` | | |
+| `CommandKind` | `TpdfCommandKind`, `TpdfCommand`, `tpdf_command_encoder_push` | | |
+| `CommandBudgets` | `TpdfCommandBudgets` | `CommandBudgets` | `PdfCommandBudgets` |
+| `CommandStreamError` | `TpdfStatus`, `tpdf_last_error_message` | `CommandStream.parse`, `CommandStream.parse_with`, `CommandStream.from_records`, `CommandFields` | `PdfCommandStream.parse`, `PdfCommandStream.parseWith`, `PdfCommandStream.fromRecords`, `PdfCommandFields` |
+| `COMMAND_STREAM_MAJOR` | `tpdf_command_stream_major` | `COMMAND_STREAM_MAJOR` | `commandStreamMajor` |
+| `COMMAND_STREAM_MINOR` | `tpdf_command_stream_minor` | `COMMAND_STREAM_MINOR` | `commandStreamMinor` |
 | `DocumentEditor::set_title` | `tpdf_editor_set_info` | | |
 | `DocumentEditor::set_author` | `tpdf_editor_set_info` | | |
 | `DocumentEditor::set_subject` | `tpdf_editor_set_info` | | |
@@ -1396,7 +1461,6 @@ cargo xtask bindings-coverage
 | --- | --- | --- | --- |
 | Signing: `DocumentEditor::save_signed`, `Signer`, and the request a signer is handed and its refusals, `SigningRequest::*`, `SignRefused::*` and `SignError::*` | no `tpdf_*` entry point takes a callback | a signer is a host callback; in-engine keys, deferred two-phase signing and a signing callback are a roadmap row | [ROADMAP](../ROADMAP.md) SG-09 (design/bindings-write.md) |
 | The payloads inside a signature enum — which revision, which defect, whose certificate, how many bits | the enum arm crosses, the payload does not | a C enum has no payload, and a struct invented here to carry one would be this crate spelling something the facade already spells (ruling 11) | [signatures](../design/signatures.md) |
-| The command stream: `Page::command_stream` and `DisplayList::command_stream`, which write a page's drawing as versioned bytes, and `CommandStream::*`, `CommandRecord::*`, `CommandField::*`, `CommandKind::*`, `CommandBudgets::*`, `CommandStreamError::*`, `COMMAND_STREAM_MAJOR` and `COMMAND_STREAM_MINOR`, which read, draw and write it back | on the C ABI as `src/commands.rs`'s bytes, cursor, fields, accessors, encoder and render, with no display list and no budgets of a caller's; in Python and JavaScript as their `CommandStream` classes, records, fields, kinds, budgets and device protocol, with no display list and no record built field by field (`CommandRecord::with`) or read by the facade's typed reader (`CommandRecord::read`); in .NET, Java, Go and Ruby as their `CommandStream`, commands, records, fields, tables, encoder and device interface over the C ABI's calls | what a surface lacks of these stands here until RC-18.9b projects every one of them on every surface and takes this row off | [design](../design/command-stream.md) |
 | CommonJS build | none; ESM only | two builds of the engine can diverge; a CommonJS entry that re-exports the one ESM build cannot | [ROADMAP](../ROADMAP.md) SU-14 |
 | Holding a wasm `view()` across an engine call | the view becomes zero-length | wasm memory growth detaches the buffer; use `data()` | — |
 | A security handler the engine lacks | `TpdfStatus::UnsupportedHandler` | public-key encryption is absent | [encryption](encryption.md) |
@@ -1556,9 +1620,23 @@ cargo xtask bindings-coverage
   encoder's refusals and a finish twice, bytes the reader refuses, a newer
   minor's record read as -1, the stream's version, page, size and bytes, its
   render against the page's, and null on every entry point.
+  `a_parse_under_a_callers_budgets_is_the_facades` holds
+  `tpdf_command_budgets_default` to `CommandBudgets::DEFAULT` and a parse
+  under the defaults and the largest budgets to a plain parse, and each
+  budget set below what the page's stream, or a stream of its page record
+  with an array of functions and a pattern space pushed by hand, needs to
+  the refusal and sentence `CommandStream::parse_with` gives;
+  `a_streams_usage_is_the_one_it_was_written_for` reads the usage of the
+  page's stream, of the page's display list recorded for each usage and of
+  the page record pushed with each usage's number as the facade reads it;
+  `a_streams_pixel_size_is_its_renders_and_the_pages` holds the pixel size
+  at nine scales, the ones no render takes and one a canvas clamps among
+  them, to `CommandStream::pixel_size` and `Page::pixel_size`, and at each
+  but the clamped one to the render's bitmap; and
+  `tpdf_command_stream_major` and `_minor` answer the facade's constants.
   `src/raw_enum_tests.rs` pins `TpdfCommandKind`'s arms to the facade's
   kinds by name and its refusal of a number it does not declare, and
-  `tests/layout.rs` the five structs' layouts.
+  `tests/layout.rs` the six structs' layouts.
 - **Tagged writing is pinned by byte equality with the facade**
   (`src/tagging/tests.rs`): the *tagged* script's document built through the
   C ABI equals the facade's, passes the strict validator and reads back
