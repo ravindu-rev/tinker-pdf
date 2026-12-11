@@ -486,8 +486,9 @@ fn smoothness_draws_as_applied() {
     println!("ext-gstate-smoothness: RAN a patch under two /SM values and a stroke");
 }
 
-/// **Every halftone key draws as the page without it**, until the row that
-/// applies it does: a halftone of each type, `/Default` and `/HTO`.
+/// **Every halftone key draws as the page without it** on a continuous-tone
+/// render, which uses no halftone (10.6.1): a halftone of each type,
+/// `/Default` and `/HTO`.
 #[test]
 fn every_halftone_key_draws_as_the_page_without_it() {
     let stream = |dict: &str, data: &str| {
@@ -523,6 +524,70 @@ fn every_halftone_key_draws_as_the_page_without_it() {
         );
     }
     println!("ext-gstate-halftones: RAN {} keys", keys.len());
+}
+
+/// **On the 1-bit output a threshold halftone screens the page**
+/// (`Screening::Halftones`, 10.6): a type 6, a type 10 and a type 16
+/// halftone each screen the page otherwise than the page without it, while
+/// `/Default` and an `/HTO` with no halftone set screen it as the page
+/// without them; an ordered dither reads none of them.
+#[test]
+fn a_threshold_halftone_screens_the_one_bit_page() {
+    use tinker_pdf::Screening;
+    let stream = |dict: &str, data: &str| {
+        format!(
+            "<< {dict} /Filter /ASCIIHexDecode /Length {} >>\nstream\n{data}\nendstream",
+            data.len()
+        )
+    };
+    let extra = [
+        stream("/HalftoneType 6 /Width 2 /Height 2", "004080C0>"),
+        stream("/HalftoneType 10 /Xsquare 1 /Ysquare 1", "0080>"),
+        stream("/HalftoneType 16 /Width 1 /Height 1", "0000>"),
+    ];
+    let states = "/Type6 << /HT 5 0 R >> /Type10 << /HT 6 0 R >> /Type16 << /HT 7 0 R >> \
+                  /Default << /HT /Default >> /Origin << /HTO [3 4] >>";
+    let keys = [
+        ("Type6", true),
+        ("Type10", true),
+        ("Type16", true),
+        ("Default", false),
+        ("Origin", false),
+    ];
+    let fill = "0.2 0.4 0.6 0.1 k 5 5 30 30 re f 0.5 g 10 10 m 30 30 l S";
+    let mut pages: Vec<String> = keys
+        .iter()
+        .map(|(key, _)| format!("/{key} gs {fill}"))
+        .collect();
+    pages.push(fill.to_string());
+    let contents: Vec<&str> = pages.iter().map(String::as_str).collect();
+    let doc = Document::open(document_with(states, &extra, &contents)).expect("the document opens");
+    let screen = |at: usize, screening: Screening| {
+        doc.page(u32::try_from(at).expect("a page index"))
+            .expect("a page")
+            .render_bilevel(&RenderOptions::default(), screening)
+    };
+    let without = screen(keys.len(), Screening::Halftones);
+    let dithered = screen(keys.len(), Screening::OrderedDither);
+    assert_eq!(
+        without.data, dithered.data,
+        "with no halftone set, the default screen"
+    );
+    for (at, (key, screens)) in keys.iter().enumerate() {
+        let page = screen(at, Screening::Halftones);
+        assert!(page.warnings.is_empty(), "/{key}: {:?}", page.warnings);
+        assert_eq!(
+            page.data != without.data,
+            *screens,
+            "/{key}: whether it screens the page otherwise than the page without it"
+        );
+        assert_eq!(
+            screen(at, Screening::OrderedDither).data,
+            dithered.data,
+            "/{key}: an ordered dither reads no halftone"
+        );
+    }
+    println!("ext-gstate-halftones-one-bit: RAN {} keys", keys.len());
 }
 
 /// A face whose glyphs draw, embedded whole.

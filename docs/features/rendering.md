@@ -349,8 +349,10 @@ device pixel, anchored at the page frame, black where it is below;
 `Screening::ErrorDiffusion` is Floyd–Steinberg in raster order from the
 page's first row, in integers, a region diffused from the first row across
 the page's full width down to its last and its window kept, said
-`RegionClamped` where it runs past the page. `Bilevel::to_png` writes
-greyscale of bit depth 1.
+`RegionClamped` where it runs past the page. `Screening::Halftones` screens
+by the document's own halftones, each point by its topmost fully opaque
+object's (*Halftones*, below), and by the default screen where none is.
+`Bilevel::to_png` writes greyscale of bit depth 1.
 
 **A page handed back through an ICC destination** (`RenderOptions::destination`,
 a `tinker_pdf::IccDestination` built once by `IccDestination::new(profile)`,
@@ -2605,9 +2607,11 @@ colours, images and shadings apply, `None` while every one has its initial value
 `q` copies one word more and a copy allocates nothing. The transfer functions,
 black generation and undercolour removal, flatness, smoothness and stroke
 adjustment are applied
-([design/device-dependent-state.md](../design/device-dependent-state.md)), and
-overprint and its mode where a render simulates overprint (*Flat colours
-overprint there*, above); the rest move no pixel until their rows apply them.
+([design/device-dependent-state.md](../design/device-dependent-state.md)), the
+halftone and its origin on the 1-bit output screened by them (*Halftones*,
+below), and overprint and its mode where a render simulates overprint (*Flat
+colours overprint there*, above); the rest move no pixel until their rows
+apply them.
 
 **Flatness** (`/FL` and `i`, 10.7.2) is the tolerance each paint's curves are
 flattened to, in device pixels, from the paint's own state: a fill, a stroke
@@ -2690,6 +2694,42 @@ and a page that sets no transfer keeps no plane and moves no byte
 `a_transferred_tile_is_the_page_under_it`). Past 255 distinct sets on one page
 a further set is kept as the device's own and named,
 `RenderWarning::DeviceParametersSpent`.
+
+**Halftones** (`/HT`, ISO 32000-2's `/HTO`, 10.6) screen the 1-bit output by
+`Screening::Halftones` and no other render: a device that reproduces
+continuous tone uses none (10.6.1), so a light, ink or destination render, and
+RC-06's ordered dither and error diffusion, read none. The plane keeps each
+point's halftone beside its transfer functions (`Renderer::with_halftones`),
+written as a transfer is, by the topmost fully opaque object, and at the end
+of the render, after the grey's transfer, each pixel is compared with the
+threshold of its entry's halftone at its device pixel
+(`tinker_pdf_raster::halftone::screen_each`) — with the default screen where
+the entry is the device's own: no halftone set, the topmost object not fully
+opaque, nothing painted. The halftone is the one a grey device screens with, a
+type 5's `/Gray` entry or else its `/Default` (10.6.5.6). A type 6 is its
+`/Width` by `/Height` bytes; a type 10 its two squares, `/Xsquare²` bytes and
+then `/Ysquare²`, the second under the first; a type 16 its rectangle of
+sixteen-bit thresholds, high byte first, or its two, the second under the
+first — each array its stream's first bytes, decoded once a render, an 8-bit
+threshold widened by 257, two rectangles laid as the rasterizer lays them. Its
+first threshold stands at `/HTO`'s point — kept in default user space through
+the CTM in force at its `gs`, so a later `cm` does not move it, and taken
+through the page's transform to the nearest pixel corner — or at the page
+frame's origin; an `/HTO` with no halftone set places nothing, the default
+screen standing at the page frame. A halftone's `/TransferFunction` takes the
+grey function's place where it screens (10.5), `/Identity` passing the grey
+through. A threshold array that cannot screen — a dimension below 1, two
+squares of no pixels, a stream short of the cell's thresholds — screens as the
+default and is named, `RenderWarning::UnsupportedHalftone` with its type and
+reason, and so does a type 1 (`SpotFunctionScreen`); a halftone dictionary
+missing a key the reader requires is no halftone. A threshold is its device
+pixel's and an entry the page frame's plane there, so a tile is the page's
+bits (`device_state.rs`'s `a_threshold_array_s_dot_pattern_is_the_test_s`,
+`a_point_is_screened_by_its_topmost_fully_opaque_object_s_halftone`,
+`a_halftone_s_transfer_function_takes_the_grey_one_s_place_where_it_screens`
+and `a_halftone_that_cannot_screen_screens_as_the_default_and_is_named`;
+`render_regions.rs`'s `screened_tiles_are_the_screened_page`; `ext_gstate.rs`'s
+`a_threshold_halftone_screens_the_one_bit_page`).
 
 **Black generation and undercolour removal** (`/BG2` over `/BG`, `/UCR2` over
 `/UCR`) apply only where DeviceRGB becomes DeviceCMYK (11.7.5.3): a colour of
@@ -2934,6 +2974,7 @@ under it, so the copy holds every canvas the walk closes onto.
 | A form, a soft mask's group or a Type 3 glyph procedure asked for by content already sixteen streams below the page (`MAX_FORM_DEPTH`), not drawn | `RenderWarning::NestedTooDeep`, once a render, and `SvgWarning::Render` of it from `to_svg` | The depth cap keeps nesting off the stack; what a stream past it would have drawn is missing from the page, and named, so the page is not taken for the one its writer drew | [content and text](content-and-text.md) |
 | More than 2 000 transparency-group buffers on one page, or more than 2 000 groups and soft masks' groups run in one stream, past which the interpreter runs no more of either | `RenderWarning::GroupBudgetSpent`, and `SvgWarning::Render` of it from `to_svg` | A budget, not a depth: branching group and soft-mask recursion stays inside any depth cap, and every reading of the page — text, images, SVG — is bounded by the same walk | [rulings](../rulings.md) |
 | A render on plates whose plates would pass a cap: a page naming more spots than `MAX_SPOT_PLATES` (64), or more than its plates keep inside `MAX_PLATE_BYTES` (1 GiB) at its size; a group or a coloured tiling cell whose plates buffer would take the plates live at once past `MAX_PLATE_BYTES` | `RenderWarning::PlatesCapped { named, kept }`, once a render: for the page, `named` spots asked for a plate and the first `kept` in inventory order kept one; for a group or a cell, `kept` 0 of the `named` spot plates the page carries | The spots past the cap are drawn as composites, through their alternates on the process plates, rather than refused (ruling 2), and named, since a spot drawn on the process plates looks like process ink (ruling 10) | [design/overprint-separations.md](../design/overprint-separations.md) |
+| A document halftone a 1-bit render cannot screen with: a threshold array with a dimension below 1, two squares of no pixels, or a stream that decodes short of its cell's thresholds; and a type 1 | `RenderWarning::UnsupportedHalftone { kind, reason }`, `reason` `NoCell`, `ThresholdsShort`, `CellTooLarge` or `SpotFunctionScreen`, once a render for each halftone and reason | The points it would screen take the default screen rather than none (ruling 2), and the halftone is named by its type (ruling 10) | [design/device-dependent-state.md](../design/device-dependent-state.md) |
 | A text object that clips and shows no glyphs | `RenderWarning::EmptyTextClip` | Spec-correct and almost never intended | [content and text](content-and-text.md) |
 | A render stopped by its `CancelToken` | `RenderWarning::Cancelled` | Reported only when work was actually skipped | — |
 | A `RenderOptions::region` reaching past the page edge | `RenderWarning::RegionClamped` | The part on the page is rendered rather than refused (ruling 2), and a bitmap smaller than the rectangle asked for is named rather than left to arithmetic (ruling 10). A region that misses the page entirely trims to no pixels | [rulings](../rulings.md) |
@@ -2957,7 +2998,14 @@ under it, so the copy holds every canvas the walk closes onto.
   bits; `render_regions.rs`'s `dithered_tiles_are_the_dithered_page` and
   `diffused_tiles_are_the_diffused_page` hold every tile, direct and
   replayed, and a region past the page's corner, to the page's bits; both
-  builds.
+  builds. By the document's halftones: `device_state.rs`'s
+  `a_threshold_array_s_dot_pattern_is_the_test_s` holds flat greys and a
+  ramp under a type 6, a type 10 and a type 16 array of one rectangle and of
+  two, each set directly, from `/HTO`, through a type 5 and under a `cm`, to
+  the test's own tiling of the array at every pixel, and a page without `/HT`
+  to the ordered dither; `render_regions.rs`'s
+  `screened_tiles_are_the_screened_page` holds every tile of a page under
+  four halftones, direct and replayed, to the page's bits.
 - ICC destinations: `render_options.rs`'s
   `a_destination_render_is_the_rgba8_render_converted_in_the_test` holds
   every pixel of the halftone page handed back through a matrix/TRC RGB, a

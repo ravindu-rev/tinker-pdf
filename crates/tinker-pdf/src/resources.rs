@@ -1240,6 +1240,12 @@ pub(crate) struct Operation {
     /// on it, rather than the format its options ask: what a 1-bit render
     /// screens (`docs/design/output-pixel-models.md`, "1-bit monochrome").
     grey: bool,
+    /// Whether the render screens that grey by the document's halftones,
+    /// each point by the halftone in force at its topmost fully opaque paint
+    /// (`Screening::Halftones`, `docs/design/device-dependent-state.md`):
+    /// handed back as `Gray8` of 0 where the screen paints black and 255
+    /// where it paints white.
+    halftones: bool,
 }
 
 impl Operation {
@@ -1264,6 +1270,7 @@ impl Operation {
             quiet_glyphs: false,
             proof: None,
             grey: false,
+            halftones: false,
         }
     }
 
@@ -1276,6 +1283,21 @@ impl Operation {
     /// Whether the render hands back its composite's grey.
     pub(crate) fn hands_back_grey(&self) -> bool {
         self.grey
+    }
+
+    /// This operation, its render handing back its composite's grey screened
+    /// by the document's halftones ([`Operation::screens_by_halftones`]).
+    pub(crate) fn screened(self) -> Operation {
+        Operation {
+            grey: true,
+            halftones: true,
+            ..self
+        }
+    }
+
+    /// Whether the render screens its grey by the document's halftones.
+    pub(crate) fn screens_by_halftones(&self) -> bool {
+        self.halftones
     }
 
     /// This operation, drawing through `proof` where there is one
@@ -1346,6 +1368,7 @@ impl Operation {
             quiet_glyphs: false,
             proof: None,
             grey: false,
+            halftones: false,
         }
     }
 
@@ -5447,6 +5470,117 @@ impl PageResources {
             read_resolved(&self.doc, x, Object::as_number)?,
             read_resolved(&self.doc, y, Object::as_number)?,
         ])
+    }
+
+    /// **The threshold cell a 1-bit render screens with where `halftone` is
+    /// in force** (`docs/design/device-dependent-state.md`, "Halftones and
+    /// their origin"), its first threshold at device pixel `origin` of the
+    /// page: the halftone a grey device screens with — a type 5's `/Gray`
+    /// entry or its `/Default` (10.6.5.6, `tinker_pdf_render::grey_halftone`)
+    /// — as `tinker_pdf_raster::halftone` holds one. A type 6 is its `/Width`
+    /// by `/Height` thresholds (10.6.5.3); a type 10 its two squares,
+    /// `/Xsquare²` thresholds and then `/Ysquare²`, the second under the
+    /// first (10.6.5.4); a type 16 its rectangle of sixteen-bit thresholds,
+    /// high byte first, or its two (10.6.5.5). An 8-bit threshold is widened
+    /// by 257, and each array is its stream's first bytes.
+    ///
+    /// Refused with the halftone's type and the reason
+    /// `RenderWarning::UnsupportedHalftone` names, to screen as the default:
+    /// a dimension below 1, a square's below 0, or two squares of no pixels
+    /// (`NoCell`); a stream that does not decode to as many thresholds as
+    /// the cell holds (`ThresholdsShort`); a cell too large to hold
+    /// (`CellTooLarge`); and a type 1 (`SpotFunctionScreen`).
+    pub(crate) fn halftone_cell(
+        &self,
+        halftone: &tinker_pdf_content::Halftone,
+        origin: (i32, i32),
+    ) -> Result<tinker_pdf_raster::halftone::Cell, (i64, &'static str)> {
+        use tinker_pdf_content::Halftone;
+        use tinker_pdf_raster::halftone::Cell as Screen;
+        let side = |v: i64| u32::try_from(v).ok().filter(|&v| v >= 1);
+        let wide =
+            |bytes: Vec<u8>| -> Vec<u16> { bytes.iter().map(|&t| 257 * u16::from(t)).collect() };
+        match tinker_pdf_render::grey_halftone(halftone) {
+            Halftone::Threshold {
+                width,
+                height,
+                thresholds,
+                ..
+            } => {
+                let (Some(w), Some(h)) = (side(*width), side(*height)) else {
+                    return Err((6, "NoCell"));
+                };
+                let count = u64::from(w) * u64::from(h);
+                let bytes = self
+                    .thresholds(*thresholds, count)
+                    .ok_or((6, "ThresholdsShort"))?;
+                Screen::new(w, h, wide(bytes), origin).ok_or((6, "CellTooLarge"))
+            }
+            Halftone::Squares {
+                xsquare,
+                ysquare,
+                thresholds,
+                ..
+            } => {
+                let (Ok(x), Ok(y)) = (u32::try_from(*xsquare), u32::try_from(*ysquare)) else {
+                    return Err((10, "NoCell"));
+                };
+                let count = u64::from(x) * u64::from(x) + u64::from(y) * u64::from(y);
+                if count == 0 {
+                    return Err((10, "NoCell"));
+                }
+                let bytes = self
+                    .thresholds(*thresholds, count)
+                    .ok_or((10, "ThresholdsShort"))?;
+                Screen::two_squares(x, y, wide(bytes), origin).ok_or((10, "CellTooLarge"))
+            }
+            Halftone::Threshold16 {
+                width,
+                height,
+                second,
+                thresholds,
+                ..
+            } => {
+                let (Some(w), Some(h)) = (side(*width), side(*height)) else {
+                    return Err((16, "NoCell"));
+                };
+                let second = match second {
+                    None => (0, 0),
+                    Some((w2, h2)) => match (side(*w2), side(*h2)) {
+                        (Some(w2), Some(h2)) => (w2, h2),
+                        _ => return Err((16, "NoCell")),
+                    },
+                };
+                let count = u64::from(w) * u64::from(h) + u64::from(second.0) * u64::from(second.1);
+                let bytes = self
+                    .thresholds(*thresholds, 2 * count)
+                    .ok_or((16, "ThresholdsShort"))?;
+                let values = bytes
+                    .chunks_exact(2)
+                    .map(|pair| match pair {
+                        [high, low] => u16::from_be_bytes([*high, *low]),
+                        _ => 0,
+                    })
+                    .collect();
+                Screen::two_rectangles((w, h), second, values, origin).ok_or((16, "CellTooLarge"))
+            }
+            Halftone::Screen { .. } => Err((1, "SpotFunctionScreen")),
+            // A type 5 with neither `/Gray` nor `/Default`, which the reader
+            // stores as no halftone.
+            Halftone::Colorants(_) => Err((5, "NoCell")),
+        }
+    }
+
+    /// The first `count` bytes of the threshold array `stream` names —
+    /// packed `num << 16 | gen` as the reader keeps it — through its filter
+    /// chain once the operation; `None` where it does not decode to as many.
+    fn thresholds(&self, stream: u64, count: u64) -> Option<Vec<u8>> {
+        let num = u32::try_from(stream >> 16).ok()?;
+        let decoded = self
+            .decoded(ObjRef::new(num, (stream & 0xFFFF) as u16))
+            .ok()?;
+        let count = usize::try_from(count).ok()?;
+        decoded.get(..count).map(<[u8]>::to_vec)
     }
 
     /// `/BM` (11.3.5): a name, or an array of names offering fallbacks.

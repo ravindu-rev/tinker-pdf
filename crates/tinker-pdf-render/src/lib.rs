@@ -36,7 +36,7 @@ pub use plates::{PlatePaint, PlatePlan, PlateUse};
 pub use shading::{ColorTable, Shading, ShadingScratch, TABLE_ENTRIES};
 use tinker_pdf_color::{ColorSpace, Function};
 use tinker_pdf_content::{
-    ColorFamily, ColorantTints, Device, EventKind, Glyph, GraphicsState, ImageRef,
+    ColorFamily, ColorantTints, Device, EventKind, Glyph, GraphicsState, Halftone, ImageRef,
     LineCap as ContentCap, LineJoin as ContentJoin, Matrix, PathSegment, RenderingIntent,
     StoredParameters, Transfer,
 };
@@ -341,10 +341,29 @@ pub enum RenderWarning {
     NestedTooDeep,
     /// The render stopped because it was cancelled.
     Cancelled,
-    /// More distinct sets of transfer functions than one page keeps per
-    /// point (11.7.5.2): past 255, a further set's paints are kept, and
-    /// drawn, as the device's own (ruling 2).
+    /// More distinct sets of transfer functions and halftones than one page
+    /// keeps per point (11.7.5.2): past 255, a further set's paints are kept,
+    /// and drawn, as the device's own (ruling 2).
     DeviceParametersSpent,
+    /// A document's halftone that a 1-bit render could not screen with, so
+    /// the points it would have screened took the default screen
+    /// (`docs/design/device-dependent-state.md`, "Halftones and their
+    /// origin"; rulings 2 and 10).
+    ///
+    /// `kind` is the halftone's type, `1`, `6`, `10` or `16` — a type 5's
+    /// entry for grey, or its `/Default`, by its own type — and `reason` a
+    /// stable identifier: `ThresholdsShort`, a threshold array whose stream
+    /// did not decode to as many thresholds as its cell holds; `NoCell`, a
+    /// dimension below 1, or two squares of no pixels; `CellTooLarge`, a cell
+    /// too large to hold; `SpotFunctionScreen`, a type 1, whose frequency,
+    /// angle and spot function no cell is built from. Reported once a render
+    /// for each halftone and reason.
+    UnsupportedHalftone {
+        /// The halftone's type.
+        kind: i64,
+        /// Why it was not screened with.
+        reason: String,
+    },
     /// A [`PixelRegion`] reached past the edge of the page, so the part that
     /// is on the page was rendered and the rest was trimmed away.
     ///
@@ -1884,6 +1903,10 @@ pub struct Renderer<'g> {
     removals: Vec<((usize, usize), Arc<InkTables>)>,
     /// Whether a page met more parameter sets than the plane names.
     parameters_spent: bool,
+    /// Whether the plane keeps each point's halftone too
+    /// ([`Renderer::with_halftones`]): a render its caller screens to one
+    /// bit by the document's halftones.
+    halftones: bool,
     /// Whether every paint was fully opaque (11.7.5.2), for a tiling cell's
     /// [`Tile::opaque`].
     every_paint_opaque: bool,
@@ -1930,12 +1953,64 @@ type TransferTables = [[u8; 256]; 4];
 
 /// One set of the rendering parameters 11.7.5.2 keeps per point: the
 /// transfer functions, red or cyan, green or magenta, blue or yellow, grey or
-/// black (10.5), and whether the topmost object was DeviceGray, which on a
-/// CMYK output takes the grey function alone.
+/// black (10.5) — `None` for the device's own, the identity — whether the
+/// topmost object was DeviceGray, which on a CMYK output takes the grey
+/// function alone, and the halftone that screens the point, where the render
+/// keeps one ([`Renderer::with_halftones`]).
 #[derive(Clone, Debug)]
 struct ParameterSet {
-    transfer: Arc<TransferTables>,
+    transfer: Option<Arc<TransferTables>>,
     gray: bool,
+    halftone: Option<PlacedHalftone>,
+}
+
+/// A document's halftone placed on the page (10.6): the halftone a paint's
+/// state holds, as `/HT` set it, and the device pixel of the page its first
+/// threshold stands at — ISO 32000-2's `/HTO`, its point in default user
+/// space taken through the page's transform to the nearest pixel corner, or
+/// the page frame's `(0, 0)` where none is set.
+#[derive(Clone, Debug)]
+pub struct PlacedHalftone {
+    /// The halftone.
+    pub halftone: Arc<Halftone>,
+    /// Where its first threshold stands, in device pixels of the page.
+    pub origin: (i32, i32),
+}
+
+impl PlacedHalftone {
+    /// Whether the two screen alike: one origin, and one halftone, by its
+    /// identity or its value.
+    fn same(&self, other: &PlacedHalftone) -> bool {
+        self.origin == other.origin
+            && (Arc::ptr_eq(&self.halftone, &other.halftone) || self.halftone == other.halftone)
+    }
+}
+
+/// The halftone a grey device screens with (10.6.5.6): a type 5's entry for
+/// `/Gray`, or its `/Default`, and a halftone of any other type itself. The
+/// 1-bit output is a grey device, so this is the halftone that screens it.
+#[must_use]
+pub fn grey_halftone(halftone: &Halftone) -> &Halftone {
+    match halftone {
+        Halftone::Colorants(entries) => entries
+            .iter()
+            .find(|(colorant, _)| colorant == b"Gray")
+            .or_else(|| entries.iter().find(|(colorant, _)| colorant == b"Default"))
+            .map_or(halftone, |(_, entry)| entry),
+        other => other,
+    }
+}
+
+/// The `/TransferFunction` of the halftone a grey device screens with,
+/// which overrides the state's grey function where it screens (10.5).
+fn halftone_transfer(halftone: &Halftone) -> Option<&Transfer> {
+    match grey_halftone(halftone) {
+        Halftone::Screen { transfer, .. }
+        | Halftone::Threshold { transfer, .. }
+        | Halftone::Squares { transfer, .. }
+        | Halftone::Threshold16 { transfer, .. } => transfer.as_ref(),
+        Halftone::Colorants(_) => None,
+    }
 }
 
 /// What a paint takes from the device-dependent state: the plane entry it
@@ -2083,7 +2158,8 @@ enum Compound {
 /// fully opaque"; elsewhere, the page's defaults. Each paint writes its set
 /// where its shape is not zero, so this holds the topmost object's at every
 /// device pixel of the page canvas (`docs/design/device-dependent-state.md`).
-/// A render whose paints set no transfer function keeps none.
+/// A render whose paints set no transfer function, and no halftone where the
+/// render keeps them ([`Renderer::with_halftones`]), keeps none.
 #[derive(Clone, Debug)]
 pub struct DeviceParameters {
     x0: i32,
@@ -2095,6 +2171,45 @@ pub struct DeviceParameters {
 }
 
 impl DeviceParameters {
+    /// The halftone each entry of the plane screens with, entry `i` at index
+    /// `i`: `None` for entry 0, the device's own, and for an entry whose
+    /// paints set no halftone.
+    #[must_use]
+    pub fn halftones(&self) -> Vec<Option<&PlacedHalftone>> {
+        core::iter::once(None)
+            .chain(self.sets.iter().map(|set| set.halftone.as_ref()))
+            .collect()
+    }
+
+    /// The plane's entry at each pixel of a canvas `width` by `height`
+    /// standing at device pixel `origin` of the page, row by row: the topmost
+    /// fully opaque object's set there, 0 where the plane does not reach.
+    #[must_use]
+    pub fn entries(&self, origin: (i32, i32), width: u32, height: u32) -> Vec<u8> {
+        let mut entries = vec![0u8; (width as usize).saturating_mul(height as usize)];
+        for row in 0..height {
+            let y = i64::from(origin.1) + i64::from(row) - i64::from(self.y0);
+            if y < 0 || y >= i64::from(self.height) {
+                continue;
+            }
+            for col in 0..width {
+                let x = i64::from(origin.0) + i64::from(col) - i64::from(self.x0);
+                if x < 0 || x >= i64::from(self.width) {
+                    continue;
+                }
+                let entry = self
+                    .plane
+                    .get(y as usize * self.width as usize + x as usize)
+                    .copied()
+                    .unwrap_or(0);
+                if let Some(slot) = entries.get_mut(row as usize * width as usize + col as usize) {
+                    *slot = entry;
+                }
+            }
+        }
+        entries
+    }
+
     /// Maps every pixel of `canvas` — the page's output, standing where the
     /// page canvas stood — through its topmost object's transfer functions,
     /// on the output's own components (10.5): red, green and blue through the
@@ -2127,6 +2242,10 @@ impl DeviceParameters {
                 let Some(set) = entry.checked_sub(1).and_then(|i| self.sets.get(i)) else {
                     continue;
                 };
+                // A set of a halftone alone passes every component through.
+                let Some(tables) = &set.transfer else {
+                    continue;
+                };
                 let base = row as usize * stride + col as usize * pixel_bytes;
                 let Some(stored) = canvas.data.get_mut(base..base + pixel_bytes) else {
                     continue;
@@ -2140,7 +2259,6 @@ impl DeviceParameters {
                 } else {
                     stored
                 };
-                let tables = &set.transfer;
                 let additive = |slot: &mut u8, table: &[u8; 256]| {
                     *slot = table[usize::from(*slot)];
                 };
@@ -2318,6 +2436,7 @@ impl<'g> Renderer<'g> {
             transfers: Vec::new(),
             removals: Vec::new(),
             parameters_spent: false,
+            halftones: false,
             every_paint_opaque: true,
             forced: None,
             plan: None,
@@ -2709,6 +2828,22 @@ impl<'g> Renderer<'g> {
     #[must_use]
     pub fn with_overprint(mut self, overprint: bool) -> Self {
         self.overprint = overprint;
+        self
+    }
+
+    /// Keeps each point's halftone in the plane beside its transfer
+    /// functions (11.7.5.2), for a render its caller screens to one bit by
+    /// the document's halftones ([`DeviceParameters::halftones`];
+    /// `docs/design/device-dependent-state.md`, "Halftones and their
+    /// origin"): the halftone in force at each fully opaque paint, placed at
+    /// `/HTO`'s point or the page frame's origin ([`PlacedHalftone`]), and
+    /// the `/TransferFunction` of the halftone a grey device screens with in
+    /// place of the state's grey function where it has one (10.5). Off, the
+    /// default, a halftone is not read, as a device that reproduces
+    /// continuous tone uses none (10.6.1).
+    #[must_use]
+    pub fn with_halftones(mut self, halftones: bool) -> Self {
+        self.halftones = halftones;
         self
     }
 
@@ -3242,7 +3377,7 @@ impl<'g> Renderer<'g> {
         }
         let stored = state.stored_parameters();
         let entry = if opaque {
-            self.entry_for(stored.transfer.as_ref(), family)
+            self.entry_for(stored, family)
         } else {
             0
         };
@@ -3254,34 +3389,48 @@ impl<'g> Renderer<'g> {
         DeviceSet { entry, removal }
     }
 
-    /// The plane entry of a transfer, 0 for the device's own: `/Identity`,
-    /// `/Default` and an unset key alike (10.5).
-    fn entry_for(&mut self, transfer: Option<&Transfer>, family: ColorFamily) -> u8 {
-        let functions: [&Arc<Function>; 4] = match transfer {
-            None | Some(Transfer::Identity) => return 0,
-            Some(Transfer::One(one)) => [one, one, one, one],
-            Some(Transfer::Four([red, green, blue, gray])) => [red, green, blue, gray],
-        };
-        let key = functions.map(|function| Arc::as_ptr(function) as usize);
-        let tables = match self.transfers.iter().find(|(known, _)| *known == key) {
-            Some((_, tables)) => Arc::clone(tables),
-            None => {
-                let tables = Arc::new(functions.map(|function| transfer_table(function)));
-                // A function written into the dictionary itself is read anew
-                // at every `gs`, so the identities are bounded rather than the
-                // tables, which the sets below share by value.
-                if self.transfers.len() < 64 {
-                    self.transfers.push((key, Arc::clone(&tables)));
-                }
-                tables
+    /// The plane entry of the transfer functions and, where the render keeps
+    /// them ([`Renderer::with_halftones`]), the halftone `stored` holds; 0
+    /// for the device's own: no halftone, and a transfer of `/Identity`,
+    /// `/Default` or an unset key alike (10.5). A halftone's own
+    /// `/TransferFunction` takes the grey function's place (10.5), the
+    /// component the 1-bit output it screens has.
+    fn entry_for(&mut self, stored: &StoredParameters, family: ColorFamily) -> u8 {
+        let halftone = self.placed_halftone(stored);
+        let mut functions: [Option<&Arc<Function>>; 4] = match stored.transfer.as_ref() {
+            None | Some(Transfer::Identity) => [None; 4],
+            Some(Transfer::One(one)) => [Some(one); 4],
+            Some(Transfer::Four([red, green, blue, gray])) => {
+                [Some(red), Some(green), Some(blue), Some(gray)]
             }
         };
-        let gray = family == ColorFamily::Gray;
-        if let Some(at) = self
-            .sets
-            .iter()
-            .position(|set| set.gray == gray && *set.transfer == *tables)
+        if let Some(own) = halftone
+            .as_ref()
+            .and_then(|placed| halftone_transfer(&placed.halftone))
         {
+            functions[3] = match own {
+                Transfer::Identity => None,
+                Transfer::One(one) => Some(one),
+                Transfer::Four([.., gray]) => Some(gray),
+            };
+        }
+        let transfer = if functions.iter().any(Option::is_some) {
+            Some(self.transfer_tables(functions))
+        } else if halftone.is_none() {
+            return 0;
+        } else {
+            None
+        };
+        let gray = family == ColorFamily::Gray;
+        if let Some(at) = self.sets.iter().position(|set| {
+            set.gray == gray
+                && set.transfer == transfer
+                && match (&set.halftone, &halftone) {
+                    (Some(known), Some(placed)) => known.same(placed),
+                    (None, None) => true,
+                    _ => false,
+                }
+        }) {
             return u8::try_from(at + 1).unwrap_or(0);
         }
         if self.sets.len() >= usize::from(u8::MAX) {
@@ -3289,10 +3438,47 @@ impl<'g> Renderer<'g> {
             return 0;
         }
         self.sets.push(ParameterSet {
-            transfer: tables,
+            transfer,
             gray,
+            halftone,
         });
         u8::try_from(self.sets.len()).unwrap_or(0)
+    }
+
+    /// `functions` sampled, each once a render, the identity where one is
+    /// `None`.
+    fn transfer_tables(&mut self, functions: [Option<&Arc<Function>>; 4]) -> Arc<TransferTables> {
+        let key = functions.map(|function| function.map_or(0, |f| Arc::as_ptr(f) as usize));
+        if let Some((_, tables)) = self.transfers.iter().find(|(known, _)| *known == key) {
+            return Arc::clone(tables);
+        }
+        let tables = Arc::new(functions.map(|function| {
+            function.map_or_else(|| core::array::from_fn(|i| i as u8), |f| transfer_table(f))
+        }));
+        // A function written into the dictionary itself is read anew at
+        // every `gs`, so the identities are bounded rather than the tables,
+        // which the sets share by value.
+        if self.transfers.len() < 64 {
+            self.transfers.push((key, Arc::clone(&tables)));
+        }
+        tables
+    }
+
+    /// The halftone `stored` holds, placed on the page, where the render
+    /// keeps halftones ([`Renderer::with_halftones`]): its origin `/HTO`'s
+    /// point, in default user space, through the page's transform to the
+    /// nearest pixel corner, or the page frame's `(0, 0)` with none.
+    fn placed_halftone(&self, stored: &StoredParameters) -> Option<PlacedHalftone> {
+        if !self.halftones {
+            return None;
+        }
+        let halftone = Arc::clone(stored.halftone.as_ref()?);
+        let origin = stored.halftone_origin.map_or((0, 0), |[x, y]| {
+            let (x, y) = self.base.apply(x, y);
+            // `round` is exact (ruling 4), and `as` saturates, a NaN to 0.
+            (x.round() as i32, y.round() as i32)
+        });
+        Some(PlacedHalftone { halftone, origin })
     }
 
     /// The ink tables black generation and undercolour removal in force make

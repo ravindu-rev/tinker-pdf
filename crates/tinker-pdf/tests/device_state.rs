@@ -1829,3 +1829,481 @@ fn an_adjusted_tile_is_the_page_under_it() {
         }
     }
 }
+
+// ---- halftones on the 1-bit output (RC-08.9) -------------------------------
+
+/// A threshold array's rectangles as the test lays them: the first, `(w, h)`,
+/// and under it the second, `(w2, h2)` — its first row right under the
+/// first's last row, from its column (10.6.5.4, 10.6.5.5) — `(0, 0)` for
+/// none.
+#[derive(Clone, Copy, Debug)]
+struct Rectangles {
+    first: (i64, i64),
+    second: (i64, i64),
+}
+
+/// **The test's own tiling** of `cell` over a page `width` by `height`
+/// pixels: its first pixel at device pixel `origin` and a copy at every point
+/// `a·(w, −h2) + b·(w2, h)` of the lattice from there, the copy one step
+/// along either filling the notch beside the narrower rectangle. For each
+/// pixel, row by row, the index into the array — the first rectangle's
+/// thresholds row by row, then the second's — of the copy's pixel lying on
+/// it. Asserts every pixel lies under exactly one copy.
+fn tiling(cell: Rectangles, origin: (i64, i64), width: u32, height: u32) -> Vec<usize> {
+    let ((w, h), (w2, h2)) = (cell.first, cell.second);
+    let (pw, ph) = (i64::from(width), i64::from(height));
+    let mut under: Vec<Option<usize>> = vec![None; (pw * ph) as usize];
+    let reach = [origin.0, pw - origin.0, origin.1, ph - origin.1]
+        .iter()
+        .map(|v| v.abs())
+        .max()
+        .unwrap_or(0)
+        + w
+        + h
+        + w2
+        + h2
+        + 2;
+    for a in -reach..=reach {
+        for b in -reach..=reach {
+            let (cx, cy) = (origin.0 + a * w + b * w2, origin.1 - a * h2 + b * h);
+            if cx + w.max(w2) <= 0 || cx >= pw || cy + h + h2 <= 0 || cy >= ph {
+                continue;
+            }
+            let pixels = (0..h)
+                .flat_map(|v| (0..w).map(move |u| (u, v)))
+                .chain((0..h2).flat_map(|v| (0..w2).map(move |u| (u, h + v))));
+            for (index, (u, v)) in pixels.enumerate() {
+                let (x, y) = (cx + u, cy + v);
+                if x < 0 || x >= pw || y < 0 || y >= ph {
+                    continue;
+                }
+                let slot = &mut under[(y * pw + x) as usize];
+                assert!(slot.is_none(), "{cell:?}: ({x}, {y}) under two copies");
+                *slot = Some(index);
+            }
+        }
+    }
+    under
+        .into_iter()
+        .enumerate()
+        .map(|(i, index)| index.unwrap_or_else(|| panic!("{cell:?}: pixel {i} under no copy")))
+        .collect()
+}
+
+/// A threshold array the test screens with: its halftone's entries, its
+/// thresholds as written — bytes, or sixteen-bit values, the high byte first
+/// (10.6.5.5) — and how they are laid.
+struct Array {
+    entries: &'static str,
+    thresholds: Vec<u32>,
+    sixteen: bool,
+    cell: Rectangles,
+}
+
+impl Array {
+    /// The array's stream, `more` entries beside its own, its thresholds in
+    /// hexadecimal.
+    fn object_with(&self, more: &str) -> String {
+        let hex: String = self
+            .thresholds
+            .iter()
+            .map(|t| {
+                if self.sixteen {
+                    format!("{t:04X}")
+                } else {
+                    format!("{t:02X}")
+                }
+            })
+            .collect();
+        stream(
+            &format!("{} {more} /Filter /ASCIIHexDecode", self.entries),
+            &format!("{hex}>"),
+        )
+    }
+
+    /// Whether grey `g` is black under threshold `t` of this array: 10.6.4's
+    /// comparison, a threshold of 0 read as 1, an 8-bit array's in 8 bits
+    /// and a 16-bit one's with the grey at its level of 65 535.
+    fn black(&self, g: u8, t: u32) -> bool {
+        let t = t.max(1);
+        if self.sixteen {
+            257 * u32::from(g) < t
+        } else {
+            u32::from(g) < t
+        }
+    }
+}
+
+/// The arrays, objects 9 to 12: a type 6 of 5 by 3; a type 10 of squares of
+/// 3 and 2; a type 16 of one rectangle, 4 by 3; and a type 16 of two, 3 by 2
+/// over 4 by 3. Each holds a threshold of 0 and its depth's white, the rest
+/// spread over its depth.
+fn arrays() -> [Array; 4] {
+    let spread = |count: u32, top: u32, step: u32| -> Vec<u32> {
+        (0..count)
+            .map(|i| match i {
+                0 => 0,
+                1 => top,
+                _ => (i * step + 37) % (top + 1),
+            })
+            .collect()
+    };
+    [
+        Array {
+            entries: "/HalftoneType 6 /Width 5 /Height 3",
+            thresholds: spread(15, 255, 239),
+            sixteen: false,
+            cell: Rectangles {
+                first: (5, 3),
+                second: (0, 0),
+            },
+        },
+        Array {
+            entries: "/HalftoneType 10 /Xsquare 3 /Ysquare 2",
+            thresholds: spread(13, 255, 151),
+            sixteen: false,
+            cell: Rectangles {
+                first: (3, 3),
+                second: (2, 2),
+            },
+        },
+        Array {
+            entries: "/HalftoneType 16 /Width 4 /Height 3",
+            thresholds: spread(12, 65_535, 40_503),
+            sixteen: true,
+            cell: Rectangles {
+                first: (4, 3),
+                second: (0, 0),
+            },
+        },
+        Array {
+            entries: "/HalftoneType 16 /Width 3 /Height 2 /Width2 4 /Height2 3",
+            thresholds: spread(18, 65_535, 25_013),
+            sixteen: true,
+            cell: Rectangles {
+                first: (3, 2),
+                second: (4, 3),
+            },
+        },
+    ]
+}
+
+/// What every halftone page paints: flat greys of 0.2, 0.5 and 0.85 in bands
+/// 10, 10 and 8 points wide, and over the last 12 points a ramp — a
+/// DeviceGray image of 12 samples from black up, each a pixel wide at 72 dpi.
+const GREYS: &str = "0.2 g 0 0 10 30 re f 0.5 g 10 0 10 30 re f 0.85 g 20 0 8 30 re f \
+                     q 12 0 0 30 28 0 cm /Ramp Do Q";
+
+/// Object 6, the ramp; 7 and 8, the inverting and halving curves; 9 to 12,
+/// the arrays.
+fn halftone_objects(arrays: &[Array]) -> Vec<String> {
+    let ramp: String = (0..12u32).map(|i| format!("{:02X}", i * 23)).collect();
+    let mut objects = vec![
+        stream(
+            "/Type /XObject /Subtype /Image /Width 12 /Height 1 /ColorSpace /DeviceGray \
+             /BitsPerComponent 8 /Filter /ASCIIHexDecode",
+            &format!("{ramp}>"),
+        ),
+        calculator(INVERT),
+        calculator(HALF),
+    ];
+    objects.extend(arrays.iter().map(|array| array.object_with("")));
+    objects
+}
+
+/// A 40 by 30 point page drawing `content`, its graphics states `states` and
+/// the ramp in its resources, over `objects`.
+fn halftone_page(states: &str, content: &str, objects: &[String]) -> Vec<u8> {
+    page(
+        40,
+        30,
+        &format!("<< /ExtGState << {states} >> /XObject << /Ramp 6 0 R >> >>"),
+        content,
+        objects,
+    )
+}
+
+/// The grey a 1-bit render reads at every pixel of `bytes`'s page: its
+/// opaque `Rgba8` render, each pixel as `Gray8` stores it, row by row. A
+/// halftone moves no pixel of it, a continuous-tone render using none.
+fn page_grey(bytes: Vec<u8>) -> Vec<u8> {
+    let bitmap = render(bytes, &options(PixelFormat::Rgba8));
+    let (w, h) = (bitmap.width as usize, bitmap.height as usize);
+    (0..w * h)
+        .map(|i| {
+            let at = (i / w) * bitmap.stride + (i % w) * 4;
+            render_support::grey_of(bitmap.data[at], bitmap.data[at + 1], bitmap.data[at + 2])
+        })
+        .collect()
+}
+
+/// `bytes`'s page rendered to one bit at 72 dpi by `screening`, asserting
+/// its display list screens the same bits.
+fn one_bit(bytes: Vec<u8>, screening: tinker_pdf::Screening) -> tinker_pdf::Bilevel {
+    let doc = Document::open(bytes).expect("the document opens");
+    let page = doc.page(0).expect("a page");
+    let options = RenderOptions::default();
+    let direct = page.render_bilevel(&options, screening);
+    let listed = page.display_list().render_bilevel(&options, screening);
+    assert_eq!(
+        listed.data, direct.data,
+        "a display list screens the same bits"
+    );
+    direct
+}
+
+/// Asserts `bilevel`'s bits are `black`'s, pixel by pixel, row by row, and
+/// that they hold black and white both.
+#[track_caller]
+fn screened_bits_are(bilevel: &tinker_pdf::Bilevel, black: &[bool], what: &str) {
+    let w = bilevel.width as usize;
+    assert_eq!(black.len(), w * bilevel.height as usize, "{what}: the size");
+    for (i, &want) in black.iter().enumerate() {
+        let (x, y) = (i % w, i / w);
+        assert_eq!(
+            render_support::bit_at(&bilevel.data, bilevel.stride, x, y),
+            want,
+            "{what}: pixel ({x}, {y})"
+        );
+    }
+    assert!(
+        black.iter().any(|&b| b) && black.iter().any(|&b| !b),
+        "{what}: black and white both"
+    );
+}
+
+/// Whether grey `g` at device pixel `(x, y)` is black under the default
+/// screen: the dispersed-dot matrix from its recurrence, `min(B₁₆ + 1, 255)`,
+/// anchored at the page frame.
+fn default_black(g: u8, x: usize, y: usize) -> bool {
+    u32::from(g) < (render_support::dispersed_dot(x % 16, y % 16, 16) + 1).min(255)
+}
+
+/// **A threshold array's dot pattern is the test's** (10.6.4, 10.6.5.3 to
+/// 10.6.5.6, ISO 32000-2's `/HTO`): flat greys and a ramp under a type 6, a
+/// type 10, and a type 16 halftone of one rectangle and of two — each set
+/// directly, from an `/HTO` point, as a type 5's `/Gray` entry beside
+/// another `/Default`, as a type 5's `/Default` beside a `/Cyan`, and from an
+/// `/HTO` set under a `cm` that a later `cm` does not move — screen to the
+/// bits the test computes at every pixel from the threshold its own tiling
+/// of the array lays there and the page's grey; a display list screens the
+/// same bits; and a page without `/HT` screens as RC-06's ordered dither,
+/// byte for byte.
+#[test]
+fn a_threshold_array_s_dot_pattern_is_the_test_s() {
+    let arrays = arrays();
+    let objects = halftone_objects(&arrays);
+    let grey = page_grey(halftone_page("", GREYS, &objects));
+    let (w, h) = (40u32, 30u32);
+    for (index, array) in arrays.iter().enumerate() {
+        let object = 9 + index;
+        let other = 9 + (index + 1) % arrays.len();
+        // The state, the `cm` before the `gs` and the one undoing it after,
+        // and the origin in device pixels the test places the array at.
+        let cases = [
+            (
+                format!("<< /HT {object} 0 R >>"),
+                ("", ""),
+                (0, 0),
+                "set directly",
+            ),
+            (
+                format!("<< /HT {object} 0 R /HTO [7 9] >>"),
+                ("", ""),
+                (7, 21),
+                "from /HTO",
+            ),
+            (
+                format!(
+                    "<< /HT << /HalftoneType 5 /Gray {object} 0 R /Default {other} 0 R >> \
+                     /HTO [7 9] >>"
+                ),
+                ("", ""),
+                (7, 21),
+                "a type 5's /Gray",
+            ),
+            (
+                format!("<< /HT << /HalftoneType 5 /Cyan {other} 0 R /Default {object} 0 R >> >>"),
+                ("", ""),
+                (0, 0),
+                "a type 5's /Default",
+            ),
+            (
+                format!("<< /HT {object} 0 R /HTO [7 9] >>"),
+                ("1 0 0 1 3 4 cm", "1 0 0 1 -3 -4 cm"),
+                (10, 17),
+                "an /HTO under a cm",
+            ),
+        ];
+        for (state, (before, after), origin, how) in cases {
+            let bytes = halftone_page(
+                &format!("/H {state}"),
+                &format!("{before} /H gs {after} {GREYS}"),
+                &objects,
+            );
+            let bilevel = one_bit(bytes, tinker_pdf::Screening::Halftones);
+            let what = format!("{}, {how}", array.entries);
+            assert!(
+                bilevel.warnings.is_empty(),
+                "{what}: {:?}",
+                bilevel.warnings
+            );
+            let laid = tiling(array.cell, origin, w, h);
+            let black: Vec<bool> = (0..(w * h) as usize)
+                .map(|i| array.black(grey[i], array.thresholds[laid[i]]))
+                .collect();
+            screened_bits_are(&bilevel, &black, &what);
+        }
+    }
+    let plain = halftone_page("", GREYS, &objects);
+    let by_halftones = one_bit(plain.clone(), tinker_pdf::Screening::Halftones);
+    let dithered = one_bit(plain, tinker_pdf::Screening::OrderedDither);
+    assert_eq!(
+        by_halftones.data, dithered.data,
+        "a page without /HT screens as RC-06's ordered dither"
+    );
+    let black: Vec<bool> = (0..(w * h) as usize)
+        .map(|i| default_black(grey[i], i % w as usize, i / w as usize))
+        .collect();
+    screened_bits_are(&by_halftones, &black, "a page without /HT");
+}
+
+/// **Each point is screened by its topmost fully opaque object's halftone**
+/// (11.7.5.2): a band painted under the type 6 array and the rest under the
+/// type 16 pair, a square over the band painted at `ca 0.5` under the type
+/// 10 array, and a strip at the right left unpainted. Each band's pixels
+/// screen by its own array; the translucent square's, whose topmost object
+/// is not fully opaque, and the strip's, which no object paints, by the
+/// default screen. An ordered dither of the same page reads none of the
+/// three.
+#[test]
+fn a_point_is_screened_by_its_topmost_fully_opaque_object_s_halftone() {
+    let arrays = arrays();
+    let objects = halftone_objects(&arrays);
+    let states = "/A << /HT 9 0 R >> /B << /HT 12 0 R >> /C << /HT 10 0 R /ca 0.5 >>";
+    let content = "/A gs 0.4 g 0 0 20 30 re f /B gs 0.6 g 20 0 16 30 re f /C gs 0.3 g 8 8 8 8 re f";
+    let bytes = halftone_page(states, content, &objects);
+    let grey = page_grey(bytes.clone());
+    let bilevel = one_bit(bytes.clone(), tinker_pdf::Screening::Halftones);
+    let (w, h) = (40u32, 30u32);
+    let (band, pair) = (&arrays[0], &arrays[3]);
+    let band_laid = tiling(band.cell, (0, 0), w, h);
+    let pair_laid = tiling(pair.cell, (0, 0), w, h);
+    let square = pixels(8, 8, 8, 8, 30);
+    let black: Vec<bool> = (0..(w * h) as usize)
+        .map(|i| {
+            let (x, y) = ((i % w as usize) as u32, (i / w as usize) as u32);
+            let g = grey[i];
+            if inside(square, x, y) || x >= 36 {
+                default_black(g, x as usize, y as usize)
+            } else if x < 20 {
+                band.black(g, band.thresholds[band_laid[i]])
+            } else {
+                pair.black(g, pair.thresholds[pair_laid[i]])
+            }
+        })
+        .collect();
+    screened_bits_are(&bilevel, &black, "each point by its own halftone");
+    let dithered = one_bit(bytes, tinker_pdf::Screening::OrderedDither);
+    let black: Vec<bool> = (0..(w * h) as usize)
+        .map(|i| default_black(grey[i], i % w as usize, i / w as usize))
+        .collect();
+    screened_bits_are(&dithered, &black, "an ordered dither reads no /HT");
+}
+
+/// **A halftone's transfer function takes the grey function's place where
+/// it screens** (10.5): under a `/TR` of the halving curve, the type 6 array
+/// with a `/TransferFunction` of the inverting curve screens the page's grey
+/// through the inverting curve alone; with `/TransferFunction /Identity`,
+/// through neither; and with none, through the halving curve, the state's.
+#[test]
+fn a_halftone_s_transfer_function_takes_the_grey_one_s_place_where_it_screens() {
+    let arrays = arrays();
+    let mut objects = halftone_objects(&arrays);
+    let six = &arrays[0];
+    // Objects 13 and 14: the type 6 array with a transfer function of its own.
+    objects.push(six.object_with("/TransferFunction 7 0 R"));
+    objects.push(six.object_with("/TransferFunction /Identity"));
+    let grey = page_grey(halftone_page("", GREYS, &objects));
+    let (w, h) = (40u32, 30u32);
+    let laid = tiling(six.cell, (0, 0), w, h);
+    // The halftone's object and the curve the grey passes through under it.
+    type Curve = Option<fn(f64) -> f64>;
+    let curves: [(usize, Curve, &str); 3] = [
+        (13, Some(invert), "its own curve"),
+        (14, None, "/Identity"),
+        (9, Some(half), "the state's curve"),
+    ];
+    for (object, curve, what) in curves {
+        let bytes = halftone_page(
+            &format!("/H << /TR 8 0 R /HT {object} 0 R >>"),
+            &format!("/H gs {GREYS}"),
+            &objects,
+        );
+        let bilevel = one_bit(bytes, tinker_pdf::Screening::Halftones);
+        let mapped = curve.map(table);
+        let black: Vec<bool> = (0..(w * h) as usize)
+            .map(|i| {
+                let g = mapped.map_or(grey[i], |table| table[usize::from(grey[i])]);
+                six.black(g, six.thresholds[laid[i]])
+            })
+            .collect();
+        screened_bits_are(&bilevel, &black, what);
+    }
+}
+
+/// **A halftone that cannot screen screens as the default, and is named**
+/// (rulings 2 and 10): a type 6 array whose stream holds fewer thresholds
+/// than its cell, a type 16 of width 0 and a type 10 of two squares of no
+/// pixels each screen the page by the default screen, named once by type and
+/// reason though four objects paint under it; a halftone dictionary missing
+/// a key the reader requires is no halftone, and the page screens by the
+/// default screen with no word.
+#[test]
+fn a_halftone_that_cannot_screen_screens_as_the_default_and_is_named() {
+    let arrays = arrays();
+    let mut objects = halftone_objects(&arrays);
+    // Objects 13 to 15.
+    objects.push(stream(
+        "/HalftoneType 6 /Width 5 /Height 3 /Filter /ASCIIHexDecode",
+        "00112233445566778899>",
+    ));
+    objects.push(stream(
+        "/HalftoneType 16 /Width 0 /Height 3 /Filter /ASCIIHexDecode",
+        "0000>",
+    ));
+    objects.push(stream(
+        "/HalftoneType 10 /Xsquare 0 /Ysquare 0 /Filter /ASCIIHexDecode",
+        "00>",
+    ));
+    let grey = page_grey(halftone_page("", GREYS, &objects));
+    let (w, h) = (40u32, 30u32);
+    let black: Vec<bool> = (0..(w * h) as usize)
+        .map(|i| default_black(grey[i], i % w as usize, i / w as usize))
+        .collect();
+    let cases: [(&str, Option<(i64, &str)>); 4] = [
+        ("/HT 13 0 R", Some((6, "ThresholdsShort"))),
+        ("/HT 14 0 R", Some((16, "NoCell"))),
+        ("/HT 15 0 R", Some((10, "NoCell"))),
+        ("/HT << /HalftoneType 6 /Width 2 >>", None),
+    ];
+    for (entry, refused) in cases {
+        let bytes = halftone_page(
+            &format!("/H << {entry} >>"),
+            &format!("/H gs {GREYS}"),
+            &objects,
+        );
+        let bilevel = one_bit(bytes, tinker_pdf::Screening::Halftones);
+        screened_bits_are(&bilevel, &black, entry);
+        let named: Vec<tinker_pdf::RenderWarning> = refused
+            .into_iter()
+            .map(
+                |(kind, reason)| tinker_pdf::RenderWarning::UnsupportedHalftone {
+                    kind,
+                    reason: reason.to_string(),
+                },
+            )
+            .collect();
+        assert_eq!(bilevel.warnings, named, "{entry}");
+    }
+}

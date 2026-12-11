@@ -1732,6 +1732,156 @@ fn diffused_tiles_are_the_diffused_page() {
     }
 }
 
+/// The page the document's halftones screen in tiles (RC-08.9): over a 120
+/// by 80 point page, a grey rectangle off the pixel grid under a type 6
+/// array, a triangle under a type 10 one placed by `/HTO`, a grey ramp — an
+/// axial shading clipped to a band — under a type 16 pair, and a stroke over
+/// them under a type 5 whose `/Default` is a type 16 rectangle, the rest of
+/// the page unpainted.
+fn screened_page() -> Vec<u8> {
+    let hex = |count: u32, step: u32, sixteen: bool| -> String {
+        (0..count)
+            .map(|i| {
+                if sixteen {
+                    format!("{:04X}", (i * step + 11) % 65_536)
+                } else {
+                    format!("{:02X}", (i * step + 11) % 256)
+                }
+            })
+            .collect()
+    };
+    let content = "q /T6 gs 0.3 g 3.5 4.5 50.25 30.5 re f Q\n\
+                   q /T10 gs 0.55 g 40 20 m 90 70 l 110 10 l f Q\n\
+                   q /T16 gs 0 60 120 14 re W n /Ramp sh Q\n\
+                   q /T5 gs 0.2 G 3 w 10 50 m 100 40 l S Q\n";
+    let threshold = |entries: &str, data: String| {
+        render_support::raw_stream(
+            &format!("{entries} /Filter /ASCIIHexDecode"),
+            format!("{data}>").as_bytes(),
+        )
+    };
+    render_support::raw_pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 120 80] /Resources << \
+          /ExtGState << /T6 << /HT 5 0 R >> /T10 << /HT 6 0 R /HTO [11 7] >> \
+          /T16 << /HT 7 0 R >> \
+          /T5 << /HT << /HalftoneType 5 /Cyan 5 0 R /Default 8 0 R >> >> >> \
+          /Shading << /Ramp << /ShadingType 2 /ColorSpace /DeviceGray /Coords [0 0 120 0] \
+          /Function << /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 1 >> >> >> >> \
+          /Contents 4 0 R >>"
+            .to_vec(),
+        render_support::raw_stream("", content.as_bytes()),
+        threshold("/HalftoneType 6 /Width 5 /Height 3", hex(15, 239, false)),
+        threshold(
+            "/HalftoneType 10 /Xsquare 3 /Ysquare 2",
+            hex(13, 151, false),
+        ),
+        threshold(
+            "/HalftoneType 16 /Width 3 /Height 2 /Width2 4 /Height2 3",
+            hex(18, 25_013, true),
+        ),
+        threshold("/HalftoneType 16 /Width 4 /Height 3", hex(12, 40_503, true)),
+    ])
+}
+
+/// **A page screened by its halftones tiles as the page** (RC-08.9; ruling
+/// 5): the halftone page, which sets no `/HT`, through the tiles ordered
+/// dither is held to; and a page whose objects screen by a type 6, a type 10
+/// placed by `/HTO`, a type 16 pair and a type 5, at 1x and 2x, in tiles of
+/// 37 and 23 pixels, each tile drawn directly and replayed from the page's
+/// display list its window of the whole page's bits, since a pixel's
+/// threshold is its device pixel's and its halftone the plane's there, both
+/// in the page frame; a region past the page's corner the page's bits
+/// there, said clamped.
+#[test]
+fn screened_tiles_are_the_screened_page() {
+    let document = Document::open(screened_page()).expect("it opens");
+    let page = document.page(0).expect("a page");
+    let list = page.display_list();
+    for (scale, tile) in [(1.0, 37u32), (2.0, 23)] {
+        bilevel_tiles_are_the_page(scale, tile, Screening::Halftones);
+        let options = RenderOptions {
+            scale,
+            ..RenderOptions::default()
+        };
+        let whole = page.render_bilevel(&options, Screening::Halftones);
+        assert!(
+            whole.warnings.is_empty(),
+            "the screened page at {scale}x: {:?}",
+            whole.warnings
+        );
+        assert_ne!(
+            whole.data,
+            page.render_bilevel(&options, Screening::OrderedDither).data,
+            "the page's halftones screen it at {scale}x"
+        );
+        let holds = |region: PixelRegion, drawn: &Bilevel, how: &str| {
+            let width = region.width.min(whole.width.saturating_sub(region.x));
+            let height = region.height.min(whole.height.saturating_sub(region.y));
+            assert_eq!(
+                (drawn.width, drawn.height),
+                (width, height),
+                "{how} at {scale}x: {region:?}"
+            );
+            for y in 0..height as usize {
+                for x in 0..width as usize {
+                    assert_eq!(
+                        render_support::bit_at(&drawn.data, drawn.stride, x, y),
+                        render_support::bit_at(
+                            &whole.data,
+                            whole.stride,
+                            region.x as usize + x,
+                            region.y as usize + y
+                        ),
+                        "{how} at {scale}x, tiles of {tile}: {region:?} at ({x}, {y})"
+                    );
+                }
+            }
+        };
+        let mut y = 0;
+        while y < whole.height {
+            let mut x = 0;
+            while x < whole.width {
+                let region = PixelRegion::new(x, y, tile, tile);
+                let asked = RenderOptions {
+                    region: Some(region),
+                    ..options.clone()
+                };
+                holds(
+                    region,
+                    &page.render_bilevel(&asked, Screening::Halftones),
+                    "direct",
+                );
+                holds(
+                    region,
+                    &list.render_bilevel(&asked, Screening::Halftones),
+                    "replayed",
+                );
+                x += tile;
+            }
+            y += tile;
+        }
+        let past = PixelRegion::new(whole.width - 9, whole.height - 7, 40, 40);
+        let drawn = page.render_bilevel(
+            &RenderOptions {
+                region: Some(past),
+                ..options.clone()
+            },
+            Screening::Halftones,
+        );
+        holds(past, &drawn, "past the corner");
+        assert!(
+            drawn
+                .warnings
+                .iter()
+                .any(|warning| matches!(warning, RenderWarning::RegionClamped { .. })),
+            "a region past the page is said clamped: {:?}",
+            drawn.warnings
+        );
+    }
+}
+
 /// **A destination page's tiles are the destination page** (RC-06.5;
 /// ruling 5): every fixture, and the separations pages of eight spots with
 /// and without overprint simulated, handed back through the matrix/TRC RGB

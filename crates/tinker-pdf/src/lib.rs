@@ -4268,9 +4268,38 @@ pub(crate) trait Drawn: tinker_pdf_render::GlyphSource + Sized {
     fn reduced_images(&self) -> Vec<(String, u32)>;
     /// The tally they count into, when the render is counting.
     fn work(&self) -> Option<&Arc<stats::Work>>;
+    /// Whether the render screens its grey by the document's halftones
+    /// (`Screening::Halftones`): false for a source that never does.
+    fn screens_by_halftones(&self) -> bool {
+        false
+    }
+    /// The cell a 1-bit render screens with where `halftone` is in force,
+    /// its first threshold at device pixel `origin` of the page, or the
+    /// halftone's type and why it screens as the default
+    /// ([`resources::PageResources::halftone_cell`]); a source that never
+    /// screens refuses every one.
+    fn halftone_cell(
+        &self,
+        _halftone: &tinker_pdf_content::Halftone,
+        _origin: (i32, i32),
+    ) -> Result<tinker_pdf_raster::halftone::Cell, (i64, &'static str)> {
+        Err((0, "NoCell"))
+    }
 }
 
 impl Drawn for resources::PageResources {
+    fn screens_by_halftones(&self) -> bool {
+        self.operation().screens_by_halftones()
+    }
+
+    fn halftone_cell(
+        &self,
+        halftone: &tinker_pdf_content::Halftone,
+        origin: (i32, i32),
+    ) -> Result<tinker_pdf_raster::halftone::Cell, (i64, &'static str)> {
+        resources::PageResources::halftone_cell(self, halftone, origin)
+    }
+
     fn met_missing_fonts(&self) -> bool {
         !self.missing_fonts().is_empty()
     }
@@ -4379,6 +4408,7 @@ pub(crate) fn draw_sheet<S: Drawn>(
     // rounding is the tint's alone — and no transfer function applies to
     // it: the page's colours are what forced colours replace.
     let (width, height) = (canvas.width, canvas.height);
+    let at = canvas.origin();
     let (format, stride, data) = match forced {
         Some(forced) => {
             let grey = tinker_pdf_raster::toolbox::Layout {
@@ -4486,6 +4516,26 @@ pub(crate) fn draw_sheet<S: Drawn>(
             }
             (canvas.format, canvas.stride, canvas.data)
         }
+    };
+    // A 1-bit render screened by the document's halftones is screened here,
+    // where each point's halftone is known (10.6, 11.7.5.2), its grey handed
+    // back as the screen's black and white. Forced colours draw no colour of
+    // the page's and read none of its halftones.
+    let data = if grey && source.screens_by_halftones() {
+        bilevel::screen_by_halftones(
+            source,
+            bilevel::Grey {
+                data: &data,
+                width,
+                height,
+                stride,
+                at,
+            },
+            parameters.as_ref().filter(|_| forced.is_none()),
+            &mut met.renderer,
+        )
+    } else {
+        data
     };
 
     let space = match destination {
@@ -4667,7 +4717,8 @@ pub(crate) fn draw_canvas<S: Drawn>(
         .with_antialias(options.antialias)
         .with_levels(options.graphics_bits, options.text_bits)
         .with_hard_edge(options.hard_edge)
-        .with_thinnest_line(options.thinnest_line);
+        .with_thinnest_line(options.thinnest_line)
+        .with_halftones(source.screens_by_halftones());
     if let Some(cancel) = &options.cancel {
         renderer = renderer.with_cancel(cancel.clone());
     }

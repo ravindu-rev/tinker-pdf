@@ -793,7 +793,9 @@ pub struct StoredParameters {
     pub transfer: Option<Transfer>,
     /// `/HT`.
     pub halftone: Option<Arc<Halftone>>,
-    /// `/HTO`, ISO 32000-2's halftone origin.
+    /// `/HTO`, ISO 32000-2's halftone origin, in default user space: the
+    /// point as written, through the CTM in force at the `gs` that set it,
+    /// so a later change to the CTM does not move it.
     pub halftone_origin: Option<[f64; 2]>,
 }
 

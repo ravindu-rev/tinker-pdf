@@ -2213,6 +2213,10 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
         }
         let finite = |v: Option<f64>| v.filter(|v| v.is_finite());
         let before = self.intent();
+        // ISO 32000-2's `/HTO` is written in the current coordinate system,
+        // and a later change to it does not move the halftone: it is kept in
+        // default user space, through the CTM in force at this `gs`.
+        let ctm = self.gs.ctm;
         self.gs.set_stored(|s| {
             if let Some(intent) = set.rendering_intent {
                 s.rendering_intent = intent;
@@ -2256,9 +2260,10 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
             if let Some(halftone) = &set.halftone {
                 s.halftone.clone_from(halftone);
             }
-            if let Some(origin) = set.halftone_origin {
-                if origin.iter().all(|v| v.is_finite()) {
-                    s.halftone_origin = Some(origin);
+            if let Some([x, y]) = set.halftone_origin {
+                let (x, y) = ctm.apply(x, y);
+                if x.is_finite() && y.is_finite() {
+                    s.halftone_origin = Some([x, y]);
                 }
             }
         });
@@ -4507,6 +4512,56 @@ mod tests {
         fn vertical_metrics(&self, _font: &[u8], _code: u32) -> (f64, f64, f64) {
             (0.0, 880.0, -1000.0)
         }
+    }
+
+    /// A source answering `/O` with an `/HTO` of `[3 4]`, and `/Far` with
+    /// one whose point a CTM takes past every finite number.
+    struct Origins;
+
+    impl FontSource for Origins {
+        fn decode(&self, _font: &[u8], _bytes: &[u8]) -> Vec<(u32, String, f64)> {
+            Vec::new()
+        }
+        fn vertical_metrics(&self, _font: &[u8], _code: u32) -> (f64, f64, f64) {
+            (0.0, 880.0, -1000.0)
+        }
+        fn ext_g_state(&self, name: &[u8]) -> Option<Arc<StateParameters>> {
+            let origin = match name {
+                b"O" => [3.0, 4.0],
+                b"Far" => [f64::MAX, 0.0],
+                _ => return None,
+            };
+            Some(Arc::new(StateParameters {
+                halftone_origin: Some(origin),
+                ..StateParameters::default()
+            }))
+        }
+    }
+
+    /// **`/HTO` is kept in default user space** (ISO 32000-2, Table 57): the
+    /// point a `gs` sets goes through the CTM in force at the `gs`, so a `cm`
+    /// after it moves no halftone; one the CTM takes past every finite number
+    /// is not set.
+    #[test]
+    fn a_halftone_origin_is_kept_through_the_ctm_at_its_gs() {
+        let mut device = RecordingDevice::new();
+        interpret(
+            b"2 0 0 2 10 20 cm /O gs 1 0 0 1 5 5 cm 0 0 1 1 re f /Far gs 0 0 1 1 re f",
+            Matrix::IDENTITY,
+            &mut device,
+            &Origins,
+        );
+        let origins: Vec<Option<[f64; 2]>> = device
+            .of_kind(EventKind::FillPath)
+            .map(|event| {
+                event
+                    .state()
+                    .expect("the state was captured")
+                    .stored_parameters()
+                    .halftone_origin
+            })
+            .collect();
+        assert_eq!(origins, vec![Some([16.0, 28.0]), Some([16.0, 28.0])]);
     }
 
     // -----------------------------------------------------------------------

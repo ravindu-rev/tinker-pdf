@@ -3691,6 +3691,7 @@ fn render_warning_label(warning: &tinker_pdf::RenderWarning) -> String {
         W::GroupBudgetSpent { .. } => "GroupBudgetSpent".to_string(),
         W::RecursiveContent => "RecursiveContent".to_string(),
         W::DeviceParametersSpent => "DeviceParametersSpent".to_string(),
+        W::UnsupportedHalftone { kind, reason } => format!("UnsupportedHalftone({kind}, {reason})"),
         W::NestedBudgetSpent => "NestedBudgetSpent".to_string(),
         W::NestedTooDeep => "NestedTooDeep".to_string(),
         W::ApproximatedGroupBlend => "ApproximatedGroupBlend".to_string(),

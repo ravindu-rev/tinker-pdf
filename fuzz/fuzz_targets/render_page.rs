@@ -95,6 +95,14 @@ fuzz_target!(|data: &[u8]| {
         simulate_overprint: true,
         ..RenderOptions::at_dpi(12.0)
     });
+    // One bit a pixel screened by the page's own halftones (RC-08.9): every
+    // `/HT` the input's graphics states set read into a threshold cell —
+    // its dimensions, its threshold stream decoded and laid, a type 5's
+    // entries — or refused with the reason.
+    let _ = page.render_bilevel(
+        &RenderOptions::at_dpi(12.0),
+        tinker_pdf::Screening::Halftones,
+    );
     // Proofed through the page's own output intent (RC-05.4): whatever
     // profile the input's intents carry, compiled, or the page drawn
     // unproofed with the reason.
