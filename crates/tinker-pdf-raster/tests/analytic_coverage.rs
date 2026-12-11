@@ -1488,3 +1488,93 @@ fn a_sliver_between_sub_scanlines_is_not_lost() {
         }
     }
 }
+
+// ---- sixteen bits (RC-07.5) --------------------------------------------------
+
+fn rect_wide(x: f64, y: f64, w: f64, h: f64) -> tinker_pdf_raster::WideMask {
+    let mut path = Path::new();
+    path.rect(x, y, w, h);
+    tinker_pdf_raster::fill_wide(&path, FillRule::NonZero, 0, 0, W, H, 0.1, None)
+}
+
+fn at_wide(mask: &tinker_pdf_raster::WideMask, x: u32, y: u32) -> u16 {
+    mask.data[(y * mask.width + x) as usize]
+}
+
+/// The grid's own answer at sixteen bits for a pixel the shape covers `hx`
+/// units across on `n` of its sixteen sub-scanlines: the units it holds,
+/// `n·hx`, as `min(16·units, 65 535)` (`docs/design/sixteen-bit.md`,
+/// "Coverage").
+fn wide_quantised(sub_scanlines: i64, units: i64) -> u16 {
+    u16::try_from((16 * sub_scanlines * units).min(65_535)).unwrap_or(u16::MAX)
+}
+
+/// The whole expected wide mask of an axis-aligned rectangle.
+fn expected_wide_rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<u16> {
+    let mut out = Vec::with_capacity((W * H) as usize);
+    for row in 0..H {
+        for column in 0..W {
+            out.push(wide_quantised(
+                sub_scanlines(row, y0, y1),
+                units(column, x0, x1),
+            ));
+        }
+    }
+    out
+}
+
+/// **A half-covered edge at sixteen bits is the units the grid states**:
+/// half a pixel across and half a pixel down are 2 048 units each, 32 768 at
+/// sixteen bits, and at every sixteenth of a pixel on either axis every pixel
+/// of the rectangle is the grid's units at sixteen bits, its top byte the
+/// 8-bit mask's byte.
+#[test]
+fn a_half_covered_edge_at_sixteen_bits_is_the_units_the_grid_states() {
+    let across = rect_wide(1.5, 1.0, 2.0, 2.0);
+    let down = rect_wide(1.0, 1.5, 2.0, 2.0);
+    assert_eq!(at_wide(&across, 1, 1), 32_768, "half a pixel across");
+    assert_eq!(at_wide(&down, 1, 1), 32_768, "half a pixel down");
+    assert_eq!(at_wide(&across, 2, 1), 65_535, "a whole pixel, capped");
+    for step in 1..16 {
+        let offset = f64::from(step) / 16.0;
+        for (x, y) in [(1.0 + offset, 1.0), (1.0, 1.0 + offset)] {
+            let wide = rect_wide(x, y, 3.0, 3.0);
+            assert_eq!(
+                wide.data,
+                expected_wide_rect(x, y, x + 3.0, y + 3.0),
+                "a rectangle at ({x}, {y})"
+            );
+            assert_eq!(
+                wide.narrow().data,
+                rect_mask(x, y, 3.0, 3.0, FillRule::NonZero).data,
+                "its top bytes at ({x}, {y})"
+            );
+        }
+    }
+}
+
+/// **A corner at sixteen bits is the product of its fractions**: a quarter of
+/// a pixel is 1 024 units, 16 384 at sixteen bits, half of one 32 768, and at
+/// sixteenths on both axes at once every corner is the product of its two
+/// fractions in units, at sixteen bits.
+#[test]
+fn a_corner_at_sixteen_bits_is_the_product_of_its_fractions() {
+    let mask = rect_wide(1.5, 1.5, 2.0, 2.0);
+    assert_eq!(at_wide(&mask, 1, 1), 16_384, "a quarter of a pixel");
+    assert_eq!(at_wide(&mask, 1, 2), 32_768, "half, cut across only");
+    assert_eq!(at_wide(&mask, 2, 1), 32_768, "half, cut down only");
+    assert_eq!(at_wide(&mask, 2, 2), 65_535, "and the middle is whole");
+    for step in 1..16 {
+        let offset = f64::from(step) / 16.0;
+        let (x, y) = (1.0 + offset, 2.0 - offset);
+        let wide = rect_wide(x, y, 2.0, 2.0);
+        let fraction_down = sub_scanlines(1, y, y + 2.0);
+        let fraction_across = units(1, x, x + 2.0);
+        assert_eq!(
+            at_wide(&wide, 1, 1),
+            wide_quantised(fraction_down, fraction_across),
+            "the corner at ({x}, {y})"
+        );
+        assert_eq!(wide.data, expected_wide_rect(x, y, x + 2.0, y + 2.0));
+    }
+}

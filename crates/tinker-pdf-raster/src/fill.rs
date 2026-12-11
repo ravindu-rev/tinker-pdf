@@ -333,11 +333,19 @@ fn product(a: u8, b: u8) -> u8 {
 
 /// The rectangle two masks have in common, as `(x0, y0, width, height)`.
 fn common_rect(a: &Mask, b: &Mask) -> (i32, i32, u32, u32) {
+    common_of(
+        (a.x0, a.y0, a.width, a.height),
+        (b.x0, b.y0, b.width, b.height),
+    )
+}
+
+/// [`common_rect`] of two rectangles, each `(x0, y0, width, height)`.
+fn common_of(a: (i32, i32, u32, u32), b: (i32, i32, u32, u32)) -> (i32, i32, u32, u32) {
     let span = |x0: i32, width: u32| (i64::from(x0), i64::from(x0) + i64::from(width));
-    let (ax0, ax1) = span(a.x0, a.width);
-    let (bx0, bx1) = span(b.x0, b.width);
-    let (ay0, ay1) = span(a.y0, a.height);
-    let (by0, by1) = span(b.y0, b.height);
+    let (ax0, ax1) = span(a.0, a.2);
+    let (bx0, bx1) = span(b.0, b.2);
+    let (ay0, ay1) = span(a.1, a.3);
+    let (by0, by1) = span(b.1, b.3);
 
     let x0 = ax0.max(bx0);
     let y0 = ay0.max(by0);
@@ -351,18 +359,24 @@ fn common_rect(a: &Mask, b: &Mask) -> (i32, i32, u32, u32) {
 /// height)`: a rectangle of no pixels holds nothing and is passed over, so two
 /// of them give the first one's corner and no pixels.
 fn joint_rect(a: &Mask, b: &Mask) -> (i32, i32, u32, u32) {
-    let blank = |mask: &Mask| mask.width == 0 || mask.height == 0;
+    joint_of(
+        (a.x0, a.y0, a.width, a.height),
+        (b.x0, b.y0, b.width, b.height),
+    )
+}
+
+/// [`joint_rect`] of two rectangles, each `(x0, y0, width, height)`.
+fn joint_of(a: (i32, i32, u32, u32), b: (i32, i32, u32, u32)) -> (i32, i32, u32, u32) {
+    let blank = |rect: (i32, i32, u32, u32)| rect.2 == 0 || rect.3 == 0;
     match (blank(a), blank(b)) {
-        (true, true) => (a.x0, a.y0, 0, 0),
-        (true, false) => (b.x0, b.y0, b.width, b.height),
-        (false, true) => (a.x0, a.y0, a.width, a.height),
+        (true, true) => (a.0, a.1, 0, 0),
+        (true, false) => b,
+        (false, true) => a,
         (false, false) => {
-            let x0 = i64::from(a.x0).min(i64::from(b.x0));
-            let y0 = i64::from(a.y0).min(i64::from(b.y0));
-            let x1 =
-                (i64::from(a.x0) + i64::from(a.width)).max(i64::from(b.x0) + i64::from(b.width));
-            let y1 =
-                (i64::from(a.y0) + i64::from(a.height)).max(i64::from(b.y0) + i64::from(b.height));
+            let x0 = i64::from(a.0).min(i64::from(b.0));
+            let y0 = i64::from(a.1).min(i64::from(b.1));
+            let x1 = (i64::from(a.0) + i64::from(a.2)).max(i64::from(b.0) + i64::from(b.2));
+            let y1 = (i64::from(a.1) + i64::from(a.3)).max(i64::from(b.1) + i64::from(b.3));
             // Both origins came from an `i32`, so the minimum of the two fits;
             // the extent is clamped to what a `u32` holds.
             let extent = |lo: i64, hi: i64| (hi - lo).clamp(0, i64::from(u32::MAX)) as u32;
@@ -542,6 +556,39 @@ pub enum HardEdge {
     AnyPart,
 }
 
+mod wide;
+
+pub use wide::{fill_outline_wide, fill_wide, fill_wide_with, WideMask};
+
+/// A pixel's coverage as a sweep writes it: a [`Mask`]'s byte, or a
+/// [`WideMask`]'s sample at sixteen bits (`docs/design/sixteen-bit.md`,
+/// "Coverage"). The two are the same 4 096 units a pixel's sixteen
+/// sub-scanlines hold, reduced at two widths.
+trait Coverage: Copy + Default + PartialEq {
+    /// A whole pixel: 255, or 65 535.
+    const WHOLE: Self;
+    /// A pixel holding `units` of its 4 096: `min(units / 16, 255)` as a
+    /// byte, and `min(16·units, 65 535)` at sixteen bits, whose top byte is
+    /// the byte for every count, the cap included.
+    fn of_units(units: i32) -> Self;
+}
+
+impl Coverage for u8 {
+    const WHOLE: u8 = 255;
+
+    fn of_units(units: i32) -> u8 {
+        (units / 16).min(255) as u8
+    }
+}
+
+impl Coverage for u16 {
+    const WHOLE: u16 = 65_535;
+
+    fn of_units(units: i32) -> u16 {
+        (16 * units.max(0)).min(65_535) as u16
+    }
+}
+
 /// What a sweep makes of each pixel of its region.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Measure {
@@ -666,8 +713,10 @@ pub fn fill_outline_hard(
     let held = scratch.capacities();
     let FillScratch { outline, work, .. } = &mut *scratch;
     let measure = Measure::of(edge);
+    let rect = (mask.x0, mask.y0, mask.width, mask.height);
     let cut = work.sweep(
-        &mut mask,
+        rect,
+        &mut mask.data,
         &outline.edges,
         outline.open,
         FillRule::NonZero,
@@ -713,8 +762,10 @@ pub fn fill_outline(
     #[cfg(test)]
     let held = scratch.capacities();
     let FillScratch { outline, work, .. } = &mut *scratch;
+    let rect = (mask.x0, mask.y0, mask.width, mask.height);
     work.sweep(
-        &mut mask,
+        rect,
+        &mut mask.data,
         &outline.edges,
         outline.open,
         FillRule::NonZero,
@@ -818,7 +869,8 @@ impl FillScratch {
             }
             begin = *end;
         }
-        let cut = work.sweep(mask, edges, open, rule, stop, measure);
+        let rect = (mask.x0, mask.y0, mask.width, mask.height);
+        let cut = work.sweep(rect, &mut mask.data, edges, open, rule, stop, measure);
         if measure == Measure::AnyPart {
             touch_edges(mask, points, ends, cut, stop);
         }
@@ -939,22 +991,25 @@ struct Work {
 }
 
 impl Work {
-    /// Sweeps `edges` into `mask`'s rectangle, which is not empty, under
-    /// `rule`, measuring each pixel as `measure` says; `open` says whether
-    /// [`build_edges`] dropped an edge that may cover a sub-scanline.
+    /// Sweeps `edges` into the rectangle `(x0, y0, width, height)`, which is
+    /// not empty, its pixels `data` row by row — a [`Mask`]'s bytes or a
+    /// [`WideMask`]'s samples — under `rule`, measuring each pixel as
+    /// `measure` says; `open` says whether [`build_edges`] dropped an edge
+    /// that may cover a sub-scanline.
     ///
     /// Returns the device row a stop ended the sweep before, which no row at
     /// or below holds anything of, or `None` where the sweep ran to its end.
-    fn sweep(
+    #[allow(clippy::too_many_arguments)]
+    fn sweep<C: Coverage>(
         &mut self,
-        mask: &mut Mask,
+        (x0, y0, width, height): (i32, i32, u32, u32),
+        data: &mut [C],
         edges: &[Edge],
         open: bool,
         rule: FillRule,
         stop: Option<&dyn Fn() -> bool>,
         measure: Measure,
     ) -> Option<i64> {
-        let (x0, y0, width, height) = (mask.x0, mask.y0, mask.width, mask.height);
         let Work {
             starts,
             next,
@@ -1013,7 +1068,7 @@ impl Work {
             // is the sweep's `(y0 + row) × 16` with nothing to saturate.
             let top = (i64::from(y0) + i64::from(row)) * samples;
             let base = (row as usize) * (width as usize);
-            let out = mask.data.get_mut(base..base + width as usize)?;
+            let out = data.get_mut(base..base + width as usize)?;
             if measure == Measure::Centre {
                 // The centre rule reads the row's middle sub-scanline alone,
                 // lane `CENTRE_LANE` of the cells, and only it is deposited.
@@ -1059,9 +1114,9 @@ impl Work {
                     });
                 }
                 if measure == Measure::AnyPart {
-                    cells.convert::<true>(rule, out);
+                    cells.convert::<true, C>(rule, out);
                 } else {
-                    cells.convert::<false>(rule, out);
+                    cells.convert::<false, C>(rule, out);
                 }
             }
 
@@ -1364,7 +1419,7 @@ impl Row {
     /// pixel of one to fifteen units among them — and 0 where it is not: the
     /// samples' half of [`HardEdge::AnyPart`]. A constant, so the coverage's
     /// walk is compiled as it was.
-    fn convert<const TOUCH: bool>(&mut self, rule: FillRule, out: &mut [u8]) {
+    fn convert<const TOUCH: bool, C: Coverage>(&mut self, rule: FillRule, out: &mut [C]) {
         let Row {
             cells,
             touched,
@@ -1384,7 +1439,7 @@ impl Row {
             while held != 0 {
                 let index = word * 64 + held.trailing_zeros() as usize;
                 held &= held - 1;
-                solid::<TOUCH>(out, at, index, inside);
+                solid::<TOUCH, C>(out, at, index, inside);
                 at = index + 1;
                 let (Some(cell), Some(byte)) = (cells.get_mut(index), out.get_mut(index)) else {
                     continue;
@@ -1432,17 +1487,17 @@ impl Row {
                 }
                 *byte = if TOUCH {
                     if total > 0 {
-                        255
+                        C::WHOLE
                     } else {
-                        0
+                        C::default()
                     }
                 } else {
-                    (total / 16).min(255) as u8
+                    C::of_units(total)
                 };
                 *cell = Cell::CLEAR;
             }
         }
-        solid::<TOUCH>(out, at, out.len(), inside);
+        solid::<TOUCH, C>(out, at, out.len(), inside);
         *left = [0; 16];
         heads.clear();
         later.clear();
@@ -1461,7 +1516,7 @@ impl Row {
     /// before it. A sum, so the order the crossings came in decides nothing
     /// and none is compared. Between two cells holding a crossing the
     /// winding does not change, and the run between is written at once.
-    fn convert_centres(&mut self, rule: FillRule, out: &mut [u8]) {
+    fn convert_centres<C: Coverage>(&mut self, rule: FillRule, out: &mut [C]) {
         let Row {
             cells,
             touched,
@@ -1510,7 +1565,7 @@ impl Row {
                 }
                 winding += before;
                 if inside_by(winding, mask) != 0 {
-                    *byte = 255;
+                    *byte = C::WHOLE;
                 }
                 winding += after;
                 *cell = Cell::CLEAR;
@@ -1526,10 +1581,10 @@ impl Row {
 /// Writes the run of pixels `from..to` of a row [`HardEdge::Centre`] reads,
 /// none of which holds a crossing: whole where the winding across it is
 /// inside, and no write at all where it is not, the mask being zero already.
-fn whole(out: &mut [u8], from: usize, to: usize, inside: bool) {
+fn whole<C: Coverage>(out: &mut [C], from: usize, to: usize, inside: bool) {
     if inside && from < to {
         if let Some(run) = out.get_mut(from..to) {
-            run.fill(255);
+            run.fill(C::WHOLE);
         }
     }
 }
@@ -1539,21 +1594,21 @@ fn whole(out: &mut [u8], from: usize, to: usize, inside: bool) {
 /// slice fill of `min(16 × inside, 255)` — 255 where every lane is inside — and
 /// no write at all where none is, the mask being zero already. With `TOUCH`,
 /// 255 where any lane is inside, as [`Row::convert`] reads a cell.
-fn solid<const TOUCH: bool>(out: &mut [u8], from: usize, to: usize, inside: i32) {
+fn solid<const TOUCH: bool, C: Coverage>(out: &mut [C], from: usize, to: usize, inside: i32) {
     if from >= to {
         return;
     }
     count::converted(1);
     let value = if TOUCH {
         if inside > 0 {
-            255
+            C::WHOLE
         } else {
-            0
+            C::default()
         }
     } else {
-        (16 * inside).min(255) as u8
+        C::of_units(256 * inside)
     };
-    if value != 0 {
+    if value != C::default() {
         if let Some(run) = out.get_mut(from..to) {
             run.fill(value);
         }
@@ -1615,14 +1670,14 @@ impl Sweep {
     /// span — and every pixel whose centre unit a span holds painted whole.
     /// The span opened last and never closed adds nothing, as it adds no
     /// coverage there.
-    fn centres(
+    fn centres<C: Coverage>(
         &mut self,
         edges: &[Edge],
         active: &[u32],
         sub: i64,
         rule: FillRule,
         (x0, width): (i32, u32),
-        out: &mut [u8],
+        out: &mut [C],
     ) {
         self.crossings.clear();
         for index in active {
@@ -1660,14 +1715,14 @@ impl Sweep {
     /// pixel's coverage, or with `touch` 255 where a span holds any unit of
     /// it and 0 where none does.
     #[allow(clippy::too_many_arguments)]
-    fn row(
+    fn row<C: Coverage>(
         &mut self,
         edges: &[Edge],
         active: &[u32],
         top: i64,
         rule: FillRule,
         (x0, width): (i32, u32),
-        out: &mut [u8],
+        out: &mut [C],
         touch: bool,
     ) {
         self.accumulator.clear();
@@ -1707,12 +1762,12 @@ impl Sweep {
         for (slot, total) in out.iter_mut().zip(self.accumulator.iter()) {
             *slot = if touch {
                 if *total > 0 {
-                    255
+                    C::WHOLE
                 } else {
-                    0
+                    C::default()
                 }
             } else {
-                (*total / SAMPLES as u16).min(255) as u8
+                C::of_units(i32::from(*total))
             };
         }
     }
@@ -1829,7 +1884,7 @@ fn inside(winding: i32, rule: FillRule) -> bool {
 /// Paints whole every pixel of a row whose centre unit the span `[from, to)`
 /// holds, `from` and `to` in 1/256 pixel, absolute: pixel `i` of a region
 /// whose left edge is pixel `x0` has its centre at unit `256·(x0 + i) + 128`.
-fn paint_centres(out: &mut [u8], x0: i32, width: u32, from: i64, to: i64) {
+fn paint_centres<C: Coverage>(out: &mut [C], x0: i32, width: u32, from: i64, to: i64) {
     let first_centre = i64::from(x0)
         .saturating_mul(256)
         .saturating_add(i64::from(CENTRE_UNIT));
@@ -1843,7 +1898,7 @@ fn paint_centres(out: &mut [u8], x0: i32, width: u32, from: i64, to: i64) {
     let (start, end) = (first_at(from), first_at(to));
     if start < end {
         if let Some(run) = out.get_mut(start..end) {
-            run.fill(255);
+            run.fill(C::WHOLE);
         }
     }
 }
@@ -4232,5 +4287,106 @@ mod tests {
             cut as usize * 30 + 3,
             "the rows above the cut: the bar's thirty columns and the sliver's three pixels"
         );
+    }
+
+    /// A mask's fields, to compare two.
+    fn fields(mask: &Mask) -> (i32, i32, u32, u32, &[u8], u8) {
+        (
+            mask.x0,
+            mask.y0,
+            mask.width,
+            mask.height,
+            &mask.data,
+            mask.outside,
+        )
+    }
+
+    /// The path of a pixel `units` of whose 4 096 a shape holds: `b` whole
+    /// sub-scanlines and `a` units of the next, `units = 256·b + a`.
+    fn units_shape(units: u32) -> Path {
+        let (b, a) = (units / 256, units % 256);
+        let mut path = Path::new();
+        if b > 0 {
+            path.rect(0.0, 0.0, 1.0, f64::from(b) / 16.0);
+        }
+        if a > 0 {
+            path.rect(0.0, f64::from(b) / 16.0, f64::from(a) / 256.0, 1.0 / 16.0);
+        }
+        path
+    }
+
+    /// **Wide coverage tops out at the 8-bit mask** (RC-07.5): for every unit
+    /// count a pixel's sweep can hold, 0 to 4 096, each made by a shape whose
+    /// units the grid states, [`fill_wide`] writes `min(16·units, 65 535)` and
+    /// [`fill`] `min(units / 16, 255)`, the first's top byte the second; and
+    /// over every pair of those counts the product a clip or a soft mask
+    /// takes, [`WideMask::intersect`], is `mul16` held to [`Mask::intersect`]'s
+    /// byte, which is its top byte.
+    #[test]
+    fn wide_coverage_tops_out_at_the_eight_bit_mask() {
+        let mut wide_values = Vec::new();
+        for units in 0..=4096u32 {
+            let path = units_shape(units);
+            let narrow = fill(&path, FillRule::NonZero, 0, 0, 1, 1, 0.1, None);
+            let wide = fill_wide(&path, FillRule::NonZero, 0, 0, 1, 1, 0.1, None);
+            let expected = (16 * units).min(65_535) as u16;
+            assert_eq!(wide.data[0], expected, "{units} units at sixteen bits");
+            assert_eq!(narrow.data[0], (units / 16).min(255) as u8, "{units} units");
+            assert_eq!(
+                (wide.data[0] >> 8) as u8,
+                narrow.data[0],
+                "{units} units' top byte"
+            );
+            assert_eq!(
+                fields(&wide.narrow()),
+                fields(&narrow),
+                "{units} units narrowed"
+            );
+            wide_values.push(wide.data[0]);
+        }
+
+        let width = wide_values.len() as u32;
+        let every = WideMask {
+            x0: 0,
+            y0: 0,
+            width,
+            height: 1,
+            data: wide_values.clone(),
+            outside: 0,
+        };
+        let every_narrow = every.narrow();
+        for &other in &wide_values {
+            let by = WideMask::uniform(0, 0, width, 1, other);
+            let product = every.intersect(&by);
+            let today = every_narrow.intersect(&by.narrow());
+            assert_eq!(fields(&product.narrow()), fields(&today), "times {other}");
+            for (value, (a, today)) in product.data.iter().zip(wide_values.iter().zip(&today.data))
+            {
+                let exact = ((u64::from(*a) * u64::from(other) + 32_767) / 65_535) as u32;
+                let low = 256 * u32::from(*today);
+                assert_eq!(
+                    u32::from(*value),
+                    exact.clamp(low, low + 255),
+                    "{a} times {other}"
+                );
+            }
+            let mut in_place = every.clone();
+            in_place.intersect_in_place(&by);
+            assert_eq!(in_place, product, "in place, times {other}");
+        }
+
+        // A hardened or quantised wide mask is its 8-bit reduction widened.
+        for bits in [0u8, 1, 4, 7] {
+            let mut wide = every.clone();
+            let mut narrow = every.narrow();
+            if bits == 0 {
+                wide.harden();
+                narrow.harden();
+            } else {
+                wide.quantise(bits);
+                narrow.quantise(bits);
+            }
+            assert_eq!(wide, WideMask::widen(&narrow), "at {bits} bits");
+        }
     }
 }

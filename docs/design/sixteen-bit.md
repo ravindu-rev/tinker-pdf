@@ -358,7 +358,7 @@ are reached only from a 16-bit canvas.
    `the_sixteen_bit_modes_follow_11_3_5_s_formulas` against the clause's
    formulas evaluated in the test at 16-bit operands; `blend_modes.rs` and
    the `blend` and `analytic_blend` fingerprints pass unchanged.
-4. **RC-07.5, coverage.** Exit: `fill.rs`'s
+4. **RC-07.5, landed: coverage.** Exit: `fill.rs`'s
    `wide_coverage_tops_out_at_the_eight_bit_mask` over every unit count from
    0 to 4 096 and the products of two; `analytic_coverage.rs`'s
    `a_half_covered_edge_at_sixteen_bits_is_the_units_the_grid_states` and

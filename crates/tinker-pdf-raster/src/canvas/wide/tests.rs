@@ -771,3 +771,40 @@ fn a_sixteen_bit_canvas_blends_by_the_modes_at_sixteen_bits() {
         }
     }
 }
+
+/// **A 16-bit canvas composites an edge at the precision the sweep
+/// measured** (RC-07.5): white filled over black through [`fill_wide`]'s
+/// mask of a slanted shape leaves every pixel its coverage at sixteen bits,
+/// `min(16·units, 65 535)`, its top byte the 8-bit fill's byte; and an 8-bit
+/// canvas filled through the wide mask is the 8-bit fill.
+#[test]
+fn a_sixteen_bit_canvas_composites_an_edge_at_the_sweep_s_precision() {
+    use crate::{fill, fill_wide, FillRule, Path};
+    let mut path = Path::new();
+    path.move_to(1.3, 0.7);
+    path.line_to(14.6, 3.2);
+    path.line_to(9.1, 15.4);
+    path.close();
+    let wide_mask = fill_wide(&path, FillRule::NonZero, 0, 0, 16, 16, 0.1, None);
+    let mask = fill(&path, FillRule::NonZero, 0, 0, 16, 16, 0.1, None);
+    let mut wide = Canvas::new(16, 16, PixelFormat::Gray16, Color::BLACK);
+    let mut narrow = Canvas::new(16, 16, PixelFormat::Gray8, Color::BLACK);
+    wide.fill_wide_mask_inked(&wide_mask, Color::WHITE, None, 1.0, BlendMode::Normal);
+    narrow.fill_mask_inked(&mask, Color::WHITE, None, 1.0, BlendMode::Normal);
+    tops_are(&wide, &narrow, "a slanted edge");
+    let mut refined = 0;
+    for y in 0..16 {
+        for x in 0..16 {
+            let coverage = u32::from(wide_mask.data[(y * 16 + x) as usize]);
+            assert_eq!(sample_of(&wide, x, y, 0), coverage, "({x}, {y})");
+            refined += usize::from(coverage & 255 != coverage >> 8);
+        }
+    }
+    assert!(refined > 0, "an edge that refines no byte shows nothing");
+    let mut through = Canvas::new(16, 16, PixelFormat::Gray8, Color::BLACK);
+    through.fill_wide_mask_inked(&wide_mask, Color::WHITE, None, 1.0, BlendMode::Normal);
+    assert_eq!(
+        through.data, narrow.data,
+        "an 8-bit canvas through the wide mask"
+    );
+}

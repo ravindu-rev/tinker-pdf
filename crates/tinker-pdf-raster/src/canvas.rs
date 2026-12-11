@@ -1127,7 +1127,7 @@ impl Canvas {
         mode: BlendMode,
     ) {
         if self.format.is_wide() {
-            self.fill_mask_inked_wide(mask, color, ink, alpha, mode);
+            self.fill_mask_inked_wide(wide::Cover::Bytes(mask), color, ink, alpha, mode);
             return;
         }
         let alpha = if alpha.is_finite() {
@@ -1203,7 +1203,7 @@ impl Canvas {
     /// carries, are not.
     pub fn fill_mask_plates(&mut self, mask: &Mask, ink: &PlateInk, alpha: f64, mode: BlendMode) {
         if self.format.is_wide() {
-            self.fill_mask_plates_wide(mask, ink, alpha, mode);
+            self.fill_mask_plates_wide(wide::Cover::Bytes(mask), ink, alpha, mode);
             return;
         }
         if !matches!(self.format, PixelFormat::Plates { .. }) {

@@ -36,6 +36,7 @@ use super::{
     plate_word, removal_factor, removed, under, BlendMode, Canvas, Channels, Color, InkTables,
     Marks, Mask, MaskKind, PixelFormat, PlateInk, MAX_SPOT_PLATES, STOP_EVERY,
 };
+use crate::fill::WideMask;
 
 /// The most components a pixel carries: sixty-eight colour channels and an
 /// alpha, a plates pixel at the spot cap.
@@ -82,6 +83,41 @@ pub(crate) fn q16(x: f64, byte: u8) -> u32 {
         (x.clamp(0.0, 1.0) * 65_535.0).round() as u32
     };
     hold(wide, byte)
+}
+
+/// A fill's coverage, read at both depths: a [`Mask`]'s bytes, each widened
+/// at sixteen bits, or a [`WideMask`]'s samples, each its top byte at eight
+/// (`docs/design/sixteen-bit.md`, "Coverage").
+#[derive(Clone, Copy)]
+pub(super) enum Cover<'a> {
+    /// An 8-bit mask.
+    Bytes(&'a Mask),
+    /// A 16-bit mask.
+    Wide(&'a WideMask),
+}
+
+impl Cover<'_> {
+    /// The canvas pixels the coverage reaches, as [`Mask::overlap_at`].
+    fn overlap_at(self, origin: (i32, i32), width: u32, height: u32) -> (u32, u32, u32, u32) {
+        match self {
+            Cover::Bytes(mask) => mask.overlap_at(origin, width, height),
+            Cover::Wide(mask) => mask.overlap_at(origin, width, height),
+        }
+    }
+
+    /// The coverage at a device pixel: its byte, and its sixteen bits.
+    fn at(self, x: i32, y: i32) -> (u8, u32) {
+        match self {
+            Cover::Bytes(mask) => {
+                let byte = mask.at(x, y);
+                (byte, u32::from(widen(byte)))
+            }
+            Cover::Wide(mask) => {
+                let wide = mask.at(x, y);
+                ((wide >> 8) as u8, u32::from(wide))
+            }
+        }
+    }
 }
 
 /// An operation's alpha at both depths: today's level, and `q16` of the
@@ -757,7 +793,7 @@ impl Canvas {
     /// [`Canvas::fill_mask_inked`] on a 16-bit canvas.
     pub(super) fn fill_mask_inked_wide(
         &mut self,
-        mask: &Mask,
+        mask: Cover<'_>,
         color: Color,
         ink: Option<[u8; 4]>,
         alpha: f64,
@@ -791,10 +827,45 @@ impl Canvas {
         self.fill_wide(mask, &source, color.a, levels, mode);
     }
 
+    /// [`Canvas::fill_mask_inked`] through a coverage at sixteen bits
+    /// ([`WideMask`]): on a 16-bit canvas each pixel's coverage enters at
+    /// sixteen bits, its top byte the coverage an 8-bit fill composites by;
+    /// on an 8-bit canvas, the fill of its top bytes ([`WideMask::narrow`]).
+    pub fn fill_wide_mask_inked(
+        &mut self,
+        mask: &WideMask,
+        color: Color,
+        ink: Option<[u8; 4]>,
+        alpha: f64,
+        mode: BlendMode,
+    ) {
+        if self.format.is_wide() {
+            self.fill_mask_inked_wide(Cover::Wide(mask), color, ink, alpha, mode);
+        } else {
+            self.fill_mask_inked(&mask.narrow(), color, ink, alpha, mode);
+        }
+    }
+
+    /// [`Canvas::fill_mask_plates`] through a coverage at sixteen bits, as
+    /// [`Canvas::fill_wide_mask_inked`] takes one.
+    pub fn fill_wide_mask_plates(
+        &mut self,
+        mask: &WideMask,
+        ink: &PlateInk,
+        alpha: f64,
+        mode: BlendMode,
+    ) {
+        if self.format.is_wide() {
+            self.fill_mask_plates_wide(Cover::Wide(mask), ink, alpha, mode);
+        } else {
+            self.fill_mask_plates(&mask.narrow(), ink, alpha, mode);
+        }
+    }
+
     /// [`Canvas::fill_mask_plates`] on a 16-bit canvas.
     pub(super) fn fill_mask_plates_wide(
         &mut self,
-        mask: &Mask,
+        mask: Cover<'_>,
         ink: &PlateInk,
         alpha: f64,
         mode: BlendMode,
@@ -820,7 +891,7 @@ impl Canvas {
     /// held to it.
     fn fill_wide(
         &mut self,
-        mask: &Mask,
+        mask: Cover<'_>,
         source: &[u32],
         color_alpha: u8,
         (level8, level16): (u32, u32),
@@ -833,15 +904,15 @@ impl Canvas {
         let color_alpha16 = u32::from(widen(color_alpha));
         for row in y0..y1 {
             for col in x0..x1 {
-                let coverage =
+                let (coverage, coverage16) =
                     mask.at(ox.saturating_add(col as i32), oy.saturating_add(row as i32));
-                if coverage == 0 {
+                if coverage16 == 0 {
                     continue;
                 }
                 let effective8 =
                     mul255(mul255(u32::from(coverage), u32::from(color_alpha)), level8);
                 let effective16 = hold(
-                    mul16(mul16(u32::from(widen(coverage)), color_alpha16), level16),
+                    mul16(mul16(coverage16, color_alpha16), level16),
                     effective8.min(255) as u8,
                 );
                 if effective16 == 0 {
@@ -859,7 +930,7 @@ impl Canvas {
     /// tints widened, a channel it names none for taking no ink.
     fn fill_plates_wide(
         &mut self,
-        mask: &Mask,
+        mask: Cover<'_>,
         tints: &[u8],
         color_alpha: u8,
         levels: (u32, u32),

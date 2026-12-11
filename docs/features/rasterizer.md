@@ -563,13 +563,31 @@ the same format's samples, grey replicated or read by luma, light, 8.6.4.4's
 ink and its inverse by maximum undercolour removal, and Lab through
 `tinker-pdf-color`'s 16-bit conversions. Today's byte widened stands for what
 is not yet stated at sixteen bits: a read where plates meet another format,
-black generation's tables, a coverage, a
+black generation's tables, an 8-bit mask's coverage, a
 sampled level and a resolved colour. A mask read off a 16-bit canvas, a
 composite of plates into light and a soft proof's display are today's read
 of the top bytes, widened where the result is 16-bit. `Canvas::narrowed` and
 `Canvas::widened` give a canvas's 8-bit twin and its 16-bit widening, and
 `Canvas::pixel16` a pixel at sixteen bits. The bitmap toolbox is a byte a
 channel and takes no 16-bit layout.
+
+**Coverage at sixteen bits** (RC-07.5). `fill_wide`, `fill_wide_with` and
+`fill_outline_wide` sweep exactly as `fill`, `fill_with` and `fill_outline`
+do — one sweep, its row writers generic over the sample they write — and
+keep each pixel's 4 096 units as `min(16·units, 65 535)` in a `WideMask`,
+where a `Mask` keeps `min(units / 16, 255)`: the first's top byte is the
+second for every count, the cap included, so a wide mask holds nothing.
+`WideMask::intersect` and `intersect_in_place` multiply at sixteen bits,
+each product `mul16` held to `Mask::intersect`'s byte, over the rectangle and
+with the outside value it takes; `uniform` takes a 16-bit value; `harden` and
+`quantise` are the 8-bit reduction of the top bytes widened, since the
+reduction discards the precision on purpose; `narrow` is the 8-bit mask and
+`widen` a mask's bytes at sixteen bits. `Canvas::fill_wide_mask_inked` and
+`fill_wide_mask_plates` composite through one: on a 16-bit canvas each
+pixel's coverage enters at sixteen bits, so an edge composites at the
+precision the sweep measured, and on an 8-bit canvas the fill is the 8-bit
+mask's. The units are the page frame's, so a tile measures what the page
+measures (ruling 5).
 
 **A canvas is a rectangle of a page.** `Canvas::origin` is the device pixel
 its top-left is — `(0, 0)` for a canvas that is the whole page, a tile's
@@ -909,6 +927,16 @@ tiny pattern over a long line cannot generate millions of pieces.
   not with knockout, uncoloured cells, mask reads and pixel reads to the 8-bit
   twin in every format; `a_sixteen_bit_canvas_blends_by_the_modes_at_sixteen_bits`
   holds a canvas's mixing to the 16-bit modes on light and on ink.
+  `fill.rs`'s `wide_coverage_tops_out_at_the_eight_bit_mask` holds every
+  unit count from 0 to 4 096, each made by a shape whose units the grid
+  states, to `min(16·units, 65 535)` with the 8-bit byte its top byte, every
+  product of two to `mul16` held to the 8-bit product, and a hardened or
+  quantised wide mask to its 8-bit reduction widened; `analytic_coverage.rs`'s
+  `a_half_covered_edge_at_sixteen_bits_is_the_units_the_grid_states` and
+  `a_corner_at_sixteen_bits_is_the_product_of_its_fractions` hold rectangles
+  at every sixteenth of a pixel to the grid's units at sixteen bits; and
+  `a_sixteen_bit_canvas_composites_an_edge_at_the_sweep_s_precision` holds a
+  slanted edge on a 16-bit canvas to its wide coverage.
   `blend.rs`'s `every_mode_at_sixteen_bits_tops_out_at_its_eight_bit_value`
   holds every separable mode over every pair of widened operands, other low
   bytes beneath them, and the non-separable modes over a grid of colours, to
