@@ -970,9 +970,59 @@ impl Canvas {
         y: u32,
         color: Color,
         ink: Option<[u8; 4]>,
+        levels: (u32, u32),
+        mode: BlendMode,
+    ) {
+        self.blend_pixel_light16(x, y, color, None, ink, levels, mode);
+    }
+
+    /// As [`Canvas::blend_pixel_with`], with the colour's light at sixteen
+    /// bits beside it, as [`crate::MeshBuffer::at16`] hands a mesh's pixel
+    /// over (`docs/design/sixteen-bit.md`, "Meshes and shadings"): a 16-bit
+    /// canvas composites the light, each channel held to `color`'s byte, at
+    /// `alpha`'s level at both depths; an 8-bit canvas composites `color` as
+    /// [`Canvas::blend_pixel_with`] does.
+    pub fn blend_pixel_light_with(
+        &mut self,
+        x: u32,
+        y: u32,
+        (color, light): (Color, [u32; 3]),
+        alpha: f64,
+        mode: BlendMode,
+    ) {
+        if !alpha.is_finite() {
+            return;
+        }
+        if !self.format.is_wide() {
+            self.blend_pixel_with(x, y, color, alpha, mode);
+            return;
+        }
+        let levels = pixel_levels(alpha);
+        self.blend_pixel_light16(x, y, color, Some(light), None, levels, mode);
+    }
+
+    /// A sampled pixel at both depths (`docs/design/sixteen-bit.md`, "Images
+    /// and image runs"): `color`'s light, and where `light` holds it, that
+    /// light at sixteen bits, each channel's top byte `color`'s; the level at
+    /// both depths. On a 16-bit canvas the light becomes the canvas's
+    /// storage at sixteen bits, held to today's, and composites as
+    /// [`Canvas::blend_pixel_level`] composites at eight; an 8-bit canvas
+    /// composites `color` at the level's byte.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn blend_pixel_light16(
+        &mut self,
+        x: u32,
+        y: u32,
+        color: Color,
+        light: Option<[u32; 3]>,
+        ink: Option<[u8; 4]>,
         (level8, level16): (u32, u32),
         mode: BlendMode,
     ) {
+        if !self.format.is_wide() {
+            self.blend_pixel_level(x, y, color, ink, level8, mode);
+            return;
+        }
         if x >= self.width || y >= self.height {
             return;
         }
@@ -1011,11 +1061,26 @@ impl Canvas {
         if mode.is_nonseparable() && format == PixelFormat::CmykA8 {
             self.approximated_blends = self.approximated_blends.saturating_add(1);
         }
-        let word = match (ink, format) {
-            (Some([c, m, yellow, k]), PixelFormat::CmykA8) => [c, m, yellow, k, color.a],
-            _ => encode_in(format, color, self.ink_tables.as_deref()),
+        let tables = self.ink_tables.clone();
+        let source: Vec<u32> = match (ink, format, light) {
+            (Some([c, m, yellow, k]), PixelFormat::CmykA8, _) => [c, m, yellow, k, color.a]
+                .iter()
+                .map(|byte| u32::from(widen(*byte)))
+                .collect(),
+            (_, _, Some(light)) => {
+                let wide = Color16 {
+                    r: hold(light[0], color.r) as u16,
+                    g: hold(light[1], color.g) as u16,
+                    b: hold(light[2], color.b) as u16,
+                    a: widen(color.a),
+                };
+                encode16_in(format, wide, color, tables.as_deref()).to_vec()
+            }
+            _ => encode_in(format, color, tables.as_deref())
+                .iter()
+                .map(|byte| u32::from(widen(*byte)))
+                .collect(),
         };
-        let source: Vec<u32> = word.iter().map(|byte| u32::from(widen(*byte))).collect();
         let backdrop = self.backdrop_alpha16(x, y);
         let marked = self.marks();
         if let Some(pixel) = self.wide_pixel_mut(x, y) {

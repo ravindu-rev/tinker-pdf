@@ -3595,6 +3595,45 @@ impl Opacity {
     fn expression_two(&self, a: u8, b: u8) -> u32 {
         level_of(self.alpha * f64::from(a) / 255.0 * f64::from(b) / 255.0)
     }
+
+    /// [`Opacity::level_three`] at sixteen bits (`docs/design/sixteen-bit.md`,
+    /// "The compositing core"): at an alpha of one the three 16-bit factors'
+    /// product over `65 535²`, rounded, and at any other the expression in
+    /// its order with each factor over 65 535, rounded at 65 535 — held to
+    /// `today`, the level [`Opacity::level_three`] gives their top bytes.
+    pub(crate) fn level_three16(&self, a: u32, b: u32, c: u32, today: u32) -> u32 {
+        let wide = if self.unit {
+            let product = u128::from(a) * u128::from(b) * u128::from(c);
+            let whole = 65_535u128 * 65_535;
+            ((product + whole / 2) / whole).min(65_535) as u32
+        } else {
+            level16_of(
+                self.alpha * f64::from(a) / 65_535.0 * f64::from(b) / 65_535.0 * f64::from(c)
+                    / 65_535.0,
+            )
+        };
+        wide::hold(wide, today.min(255) as u8)
+    }
+
+    /// [`Opacity::level_two`] at sixteen bits, as
+    /// [`Opacity::level_three16`] is the three-factor level's.
+    pub(crate) fn level_two16(&self, a: u32, b: u32, today: u32) -> u32 {
+        let wide = if self.unit {
+            ((u64::from(a) * u64::from(b) + 32_767) / 65_535).min(65_535) as u32
+        } else {
+            level16_of(self.alpha * f64::from(a) / 65_535.0 * f64::from(b) / 65_535.0)
+        };
+        wide::hold(wide, today.min(255) as u8)
+    }
+}
+
+/// An opacity in `f64` as a level at sixteen bits, rounded at 65 535 as
+/// [`level_of`] rounds at 255, with nothing for one that is not finite.
+fn level16_of(opacity: f64) -> u32 {
+    if !opacity.is_finite() {
+        return 0;
+    }
+    nearest_level(opacity.clamp(0.0, 1.0) * 65_535.0)
 }
 
 /// An opacity in `f64` as the level [`Canvas::blend_pixel_inked`] makes it,

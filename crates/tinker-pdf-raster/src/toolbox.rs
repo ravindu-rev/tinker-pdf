@@ -694,6 +694,7 @@ pub fn scale(layout: &Layout, data: &[u8], width: u32, height: u32) -> Option<(L
 
     for (group, plane) in planes.iter().enumerate() {
         let source = ImageSource {
+            wide: None,
             width: layout.width,
             height: layout.height,
             rgb: plane,

@@ -239,7 +239,9 @@ sample to its high byte the 16-bit sample is held to that byte.
 
 - The sampler's integer weights — bilinear's two taps a dimension, the box
   filter's coverage of each sample — are today's, applied to 16-bit samples
-  in `u64` and divided as today divides, each channel held to today's.
+  in `u64`, the box filter's sums in `u128` since its 8-bit sums are argued
+  under `2^63` only at its widest, and divided as today divides, each channel
+  held to today's.
 - `Pyramid` halves 16-bit levels as it halves 8-bit ones, holding each level
   to today's level, which it keeps beside.
 - `Fragments` accumulates a run at sixteen bits: premultiplied colour and
@@ -251,9 +253,11 @@ sample to its high byte the 16-bit sample is held to that byte.
 
 ### Meshes and shadings
 
-`draw_mesh` interpolates a vertex colour across a triangle by today's integer
-barycentric weights over 16-bit vertex colours and composites a 16-bit
-colour, held to today's at each pixel. `Shading::color_at` evaluates types 1
+`draw_mesh_over_wide` interpolates a triangle's vertex inputs as `draw_mesh`
+does and paints each pixel's inputs by a 16-bit colour closure beside the
+8-bit one, each channel held to today's byte, and
+`Canvas::blend_pixel_light_with` composites that 16-bit colour, held to
+today's at each pixel. `Shading::color_at` evaluates types 1
 to 3 through the same `tinker-pdf-math` evaluation as today and quantises its
 components by `q16` (RC-07.11); a mesh's colour closure hands the sampler
 `q16` of the same values. Ruling 22 bounds a shaded pixel's top byte, which
@@ -364,7 +368,7 @@ are reached only from a 16-bit canvas.
    `a_half_covered_edge_at_sixteen_bits_is_the_units_the_grid_states` and
    `a_corner_at_sixteen_bits_is_the_product_of_its_fractions`; every 8-bit
    mask test passes unchanged.
-5. **RC-07.6, the sampled paints.** Exit: `analytic_sampling.rs`'s
+5. **RC-07.6, landed: the sampled paints.** Exit: `analytic_sampling.rs`'s
    `minification_at_sixteen_bits_is_the_box_average` at the file's six ratios
    and `abutting_strips_at_sixteen_bits_leave_no_backdrop`; `mesh.rs`'s
    `a_sixteen_bit_mesh_tops_out_at_the_eight_bit_mesh`; every 8-bit

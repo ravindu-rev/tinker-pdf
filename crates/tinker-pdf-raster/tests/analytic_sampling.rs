@@ -144,6 +144,7 @@ fn box_average(source: &[u8], width: u32, ratio: f64, x: u32, y: u32) -> f64 {
 /// The square source drawn over a `side` by `side` canvas.
 fn render(source: &[u8], size: u32, side: u32) -> Canvas {
     let image = ImageSource {
+        wide: None,
         width: size,
         height: size,
         rgb: source,
@@ -327,6 +328,7 @@ fn a_downscale_agrees_with_itself_at_twice_the_scale() {
 fn a_magnified_image_keeps_its_samples_whole() {
     let source = noise(4, 4);
     let image = ImageSource {
+        wide: None,
         width: 4,
         height: 4,
         rgb: &source,
@@ -406,6 +408,7 @@ fn units(column: u32, x0: f64, x1: f64) -> i64 {
 fn black_over_white(x0: f64, y0: f64, x1: f64, y1: f64) -> Canvas {
     let rgb = [0u8; 12];
     let image = ImageSource {
+        wide: None,
         width: 2,
         height: 2,
         rgb: &rgb,
@@ -542,6 +545,7 @@ fn an_image_corner_is_the_product_of_its_two_fractions() {
 fn an_integer_aligned_image_keeps_every_edge_pixel_whole() {
     let source = noise(SIDE, SIDE);
     let image = ImageSource {
+        wide: None,
         width: SIDE,
         height: SIDE,
         rgb: &source,
@@ -597,6 +601,7 @@ fn two_strips(a: u8, b: u8, conflation_free: bool) -> Vec<u8> {
     let (right, rt) = strip(b, 2.5, 1.0, 4.0, 6.0);
     fn source(rgb: &[u8]) -> ImageSource<'_> {
         ImageSource {
+            wide: None,
             width: 2,
             height: 2,
             rgb,
@@ -682,4 +687,251 @@ fn a_shared_boundary_is_the_average_of_the_two_draws() {
     );
     assert_eq!(run[pixel(3, 1)], 0, "the black strip is black");
     assert_eq!(run[pixel(3, 3)], 255, "the white one is white");
+}
+
+// ---- sixteen bits (RC-07.6) -------------------------------------------------
+
+/// The square source drawn over a `side` by `side` canvas of `format`.
+fn render_in(source: &[u8], size: u32, side: u32, format: PixelFormat) -> Canvas {
+    let image = ImageSource {
+        width: size,
+        height: size,
+        rgb: source,
+        alpha: &[],
+        two_colour: None,
+        window: None,
+        wide: None,
+    };
+    let placement = Transform {
+        a: f64::from(side),
+        b: 0.0,
+        c: 0.0,
+        d: -f64::from(side),
+        e: 0.0,
+        f: f64::from(side),
+    };
+    let mut canvas = Canvas::new(side, side, format, Color::WHITE);
+    draw_image(
+        &mut canvas,
+        &ImageDraw::new(image, placement),
+        &mut Pyramid::new(),
+        &mut FillScratch::new(),
+    );
+    canvas
+}
+
+/// Sample `channel` of pixel `(x, y)` of a 16-bit light canvas of three
+/// channels.
+fn sample16(canvas: &Canvas, x: u32, y: u32, channel: usize) -> u32 {
+    let at = (y as usize) * canvas.stride + (x as usize) * 6 + 2 * channel;
+    u32::from(u16::from_be_bytes([canvas.data[at], canvas.data[at + 1]]))
+}
+
+/// **Minification at sixteen bits is the box average**, at the file's six
+/// ratios: every interior pixel of the source drawn on an `Rgb16` canvas is
+/// the average of what it covers, computed here from the geometry and scaled
+/// to sixteen bits, within the error the 8-bit test allows a level of —
+/// the same filter, its quotient kept to sixteen bits — and its top byte is
+/// the 8-bit draw's byte. The mean error at sixteen bits is no larger than
+/// the 8-bit draw's, in the same units: the low byte refines.
+#[test]
+fn minification_at_sixteen_bits_is_the_box_average() {
+    const SIZE: u32 = 512;
+    let source = noise(SIZE, SIZE);
+    for side in [341u32, 256, 171, 128, 85, 43] {
+        let narrow = render_in(&source, SIZE, side, PixelFormat::Rgb8);
+        let wide = render_in(&source, SIZE, side, PixelFormat::Rgb16);
+        assert_eq!(
+            wide.narrowed().data,
+            narrow.data,
+            "{SIZE}/{side}: the top bytes"
+        );
+        let ratio = f64::from(SIZE) / f64::from(side);
+        let (mut total16, mut total8, mut worst, mut counted) = (0.0f64, 0.0f64, 0.0f64, 0u32);
+        for y in 1..side - 1 {
+            for x in 1..side - 1 {
+                let want = box_average(&source, SIZE, ratio, x, y);
+                let got16 = f64::from(sample16(&wide, x, y, 0)) / 257.0;
+                let at = (y as usize) * narrow.stride + (x as usize) * 3;
+                let got8 = f64::from(narrow.data[at]);
+                let error = (got16 - want).abs();
+                total16 += error;
+                total8 += (got8 - want).abs();
+                worst = worst.max(error);
+                counted += 1;
+            }
+        }
+        let (mean16, mean8) = (total16 / f64::from(counted), total8 / f64::from(counted));
+        assert!(
+            mean16 < 1.0 && worst < 24.0,
+            "{ratio:.2}:1 at sixteen bits: mean {mean16:.3}, worst {worst:.1} levels"
+        );
+        assert!(
+            mean16 <= mean8 + 1e-9,
+            "{ratio:.2}:1: sixteen bits {mean16:.4} is further than eight {mean8:.4}"
+        );
+    }
+}
+
+/// **Abutting strips at sixteen bits leave no backdrop**: two black strips
+/// meeting at a half pixel, accumulated as one 16-bit run and composited
+/// onto a white `Rgb16` canvas, leave the boundary pixel black, 0, as a run
+/// does at eight bits; a black strip meeting a white one leaves it the
+/// average of the two at sixteen bits, 32 767 or 32 768 as the roundings
+/// fall, each top byte the 8-bit run's.
+#[test]
+fn abutting_strips_at_sixteen_bits_leave_no_backdrop() {
+    let run16 = |a: u8, b: u8| -> (Canvas, Canvas) {
+        let (left, lt) = strip(a, 1.0, 1.0, 2.5, 6.0);
+        let (right, rt) = strip(b, 2.5, 1.0, 4.0, 6.0);
+        fn source(rgb: &[u8]) -> ImageSource<'_> {
+            ImageSource {
+                width: 2,
+                height: 2,
+                rgb,
+                alpha: &[],
+                two_colour: None,
+                window: None,
+                wide: None,
+            }
+        }
+        let mut wide = Canvas::new(SIDE, SIDE, PixelFormat::Rgb16, Color::WHITE);
+        let mut narrow = Canvas::new(SIDE, SIDE, PixelFormat::Rgb8, Color::WHITE);
+        let mut run = Fragments::wide(0, 0, SIDE, SIDE);
+        let mut bytes = Fragments::new(0, 0, SIDE, SIDE);
+        for (rgb, t) in [(&left, lt), (&right, rt)] {
+            for target in [&mut run, &mut bytes] {
+                accumulate_image(
+                    target,
+                    &ImageDraw::new(source(rgb), t),
+                    &mut Pyramid::new(),
+                    (0, 0, SIDE, SIDE),
+                    &mut FillScratch::new(),
+                );
+            }
+        }
+        run.composite(&mut wide, 1.0, BlendMode::Normal, None, None);
+        bytes.composite(&mut narrow, 1.0, BlendMode::Normal, None, None);
+        (wide, narrow)
+    };
+    let (wide, narrow) = run16(0, 0);
+    assert_eq!(
+        wide.narrowed().data,
+        narrow.data,
+        "two black strips: the top bytes"
+    );
+    assert_eq!(
+        sample16(&wide, 2, 3, 0),
+        0,
+        "the boundary is black at sixteen bits"
+    );
+    assert_eq!(sample16(&wide, 1, 3, 0), 0, "inside the left strip");
+    assert_eq!(sample16(&wide, 3, 3, 0), 0, "inside the right strip");
+
+    let (wide, narrow) = run16(0, 255);
+    assert_eq!(
+        wide.narrowed().data,
+        narrow.data,
+        "black and white: the top bytes"
+    );
+    let boundary = sample16(&wide, 2, 3, 0);
+    assert!(
+        (32_767..=32_768).contains(&boundary),
+        "black and white meeting at a half pixel average to {boundary} at sixteen bits"
+    );
+    assert_eq!(sample16(&wide, 3, 3, 0), 65_535, "the white strip is white");
+}
+
+/// **An image on a 16-bit canvas tops out at the 8-bit draw** under every
+/// filter the policy chooses — samples kept whole when magnified, bilinear
+/// when `/Interpolate` asks, the area filter when minified, the pyramid past
+/// 128:1 — and for an image of two colours and one with an alpha, at an
+/// alpha that is not a level, through a clip.
+#[test]
+fn an_image_on_a_sixteen_bit_canvas_tops_out_at_the_eight_bit_draw() {
+    let source = noise(64, 64);
+    let alpha: Vec<u8> = (0..64 * 64u32).map(|i| ((i * 37) % 256) as u8).collect();
+    let picks: Vec<u8> = (0..64 * 64u32).map(|i| u8::from(i % 3 == 0)).collect();
+    let cases: Vec<(&str, u32, f64, bool)> = vec![
+        ("magnified", 96, 0.83, false),
+        ("magnified, interpolated", 96, 0.61, true),
+        ("minified", 23, 1.0, false),
+        ("minified past 128:1", 1, 0.47, false),
+    ];
+    for (name, side, opacity, interpolate) in cases {
+        for (kind, image) in [
+            (
+                "light",
+                ImageSource {
+                    width: 64,
+                    height: 64,
+                    rgb: &source,
+                    alpha: &[],
+                    two_colour: None,
+                    window: None,
+                    wide: None,
+                },
+            ),
+            (
+                "with alpha",
+                ImageSource {
+                    width: 64,
+                    height: 64,
+                    rgb: &source,
+                    alpha: &alpha,
+                    two_colour: None,
+                    window: None,
+                    wide: None,
+                },
+            ),
+            (
+                "two colours",
+                ImageSource {
+                    width: 64,
+                    height: 64,
+                    rgb: &[],
+                    alpha: &[],
+                    two_colour: Some(tinker_pdf_raster::image::TwoColour {
+                        samples: &picks,
+                        colours: [[10, 200, 90, 255], [250, 30, 120, 180]],
+                    }),
+                    window: None,
+                    wide: None,
+                },
+            ),
+        ] {
+            let placement = Transform {
+                a: f64::from(side) * 0.93,
+                b: 0.0,
+                c: 0.0,
+                d: -f64::from(side) * 0.88,
+                e: 0.3,
+                f: f64::from(side) * 0.95,
+            };
+            let mut draw = ImageDraw::new(image, placement);
+            draw.alpha = opacity;
+            draw.interpolate = interpolate;
+            let canvas_side = side.max(2);
+            let mut wide = Canvas::new(
+                canvas_side,
+                canvas_side,
+                PixelFormat::Rgba16,
+                Color::rgb(30, 60, 90),
+            );
+            let mut narrow = Canvas::new(
+                canvas_side,
+                canvas_side,
+                PixelFormat::Rgba8,
+                Color::rgb(30, 60, 90),
+            );
+            for canvas in [&mut wide, &mut narrow] {
+                draw_image(canvas, &draw, &mut Pyramid::new(), &mut FillScratch::new());
+            }
+            assert_eq!(
+                wide.narrowed().data,
+                narrow.data,
+                "{name}, {kind}: the top bytes are the 8-bit draw"
+            );
+        }
+    }
 }

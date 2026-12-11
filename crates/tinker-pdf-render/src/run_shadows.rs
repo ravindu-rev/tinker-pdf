@@ -138,6 +138,7 @@ impl Member {
     fn draw(&self) -> ImageDraw<'_> {
         ImageDraw {
             image: ImageSource {
+                wide: None,
                 width: self.width,
                 height: self.height,
                 rgb: &self.rgb,

@@ -145,9 +145,34 @@ pub struct MeshBuffer {
     /// have coverage and no colour, which is what the fringe spread is for,
     /// and a pixel can have colour and no coverage, which composites nothing.
     pub color: Vec<[u8; 4]>,
+    /// The same pixels' light at sixteen bits, red, green and blue, each
+    /// channel's top byte [`Self::color`]'s, where the mesh was drawn at that
+    /// width ([`draw_mesh_over_wide`]); `None` otherwise
+    /// (`docs/design/sixteen-bit.md`, "Meshes and shadings").
+    pub wide: Option<Vec<[u16; 3]>>,
 }
 
 impl MeshBuffer {
+    /// The colour at a device pixel at sixteen bits beside its bytes: the
+    /// 16-bit plane's light where the mesh was drawn at that width, and the
+    /// bytes widened where it was not; `None` where nothing was painted.
+    #[must_use]
+    pub fn at16(&self, x: i32, y: i32) -> Option<(Color, [u32; 3])> {
+        let color = self.at(x, y)?;
+        let widened = [color.r, color.g, color.b].map(|c| 257 * u32::from(c));
+        let Some(wide) = &self.wide else {
+            return Some((color, widened));
+        };
+        let column = (x - self.coverage.x0) as usize;
+        let row = (y - self.coverage.y0) as usize;
+        let index = row * (self.coverage.width as usize) + column;
+        Some((
+            color,
+            wide.get(index)
+                .map_or(widened, |light| light.map(u32::from)),
+        ))
+    }
+
     /// The colour at a device pixel, or `None` where nothing was painted.
     #[must_use]
     pub fn at(&self, x: i32, y: i32) -> Option<Color> {
@@ -278,6 +303,7 @@ pub fn draw_mesh_over(
         Silhouette::Empty { coverage, pixels } => MeshBuffer {
             coverage,
             color: vec![[0; 4]; pixels],
+            wide: None,
         },
         Silhouette::Drawn {
             mut coverage,
@@ -293,7 +319,11 @@ pub fn draw_mesh_over(
             // coverage reaches before it is quantised: what hardening the
             // buffer after the draw reaches.
             coverage.quantise(draw.edge_bits);
-            MeshBuffer { coverage, color }
+            MeshBuffer {
+                coverage,
+                color,
+                wide: None,
+            }
         }
     })
 }
@@ -342,6 +372,81 @@ pub fn draw_mesh_tints_over(
                 coverage,
                 channels: tints.channels,
                 tints: bytes,
+            }
+        }
+    })
+}
+
+/// [`draw_mesh_over`] at sixteen bits beside its bytes
+/// (`docs/design/sixteen-bit.md`, "Meshes and shadings"): the same
+/// silhouette, budget and colour pass, each pixel's interpolated inputs
+/// painted by `draw.color` into [`MeshBuffer::color`] as `draw_mesh_over`
+/// paints them, and by `light16` at sixteen bits into [`MeshBuffer::wide`],
+/// each channel held to the byte beside it; the fringe spread moves both
+/// planes together, so the 16-bit plane's top bytes are the colour plane.
+#[must_use]
+pub fn draw_mesh_over_wide(
+    draw: &MeshDraw<'_>,
+    light16: &dyn Fn(&[f64]) -> [u16; 3],
+    wanted: (i32, i32, u32, u32),
+    whole: (i32, i32, u32, u32),
+    scratch: &mut FillScratch,
+) -> Option<MeshBuffer> {
+    // Each pixel nine bytes and its `painted` byte: the colour's three, then
+    // the 16-bit light big-endian, so one spread moves both.
+    const STRIDE: usize = 10;
+    let paint = |mixed: &[f64], out: &mut [u8]| {
+        let color = (draw.color)(mixed);
+        let light = light16(mixed);
+        let bytes = [color.r, color.g, color.b];
+        let mut at = 3;
+        if let Some(head) = out.get_mut(..3) {
+            head.copy_from_slice(&bytes);
+        }
+        for (wide, byte) in light.iter().zip(bytes) {
+            let low = 256 * u32::from(byte);
+            let value = u32::from(*wide).clamp(low, low + 255) as u16;
+            if let Some(pair) = out.get_mut(at..at + 2) {
+                pair.copy_from_slice(&value.to_be_bytes());
+            }
+            at += 2;
+        }
+    };
+    Some(match silhouette(draw, wanted, whole, scratch)? {
+        Silhouette::Empty { coverage, pixels } => MeshBuffer {
+            coverage,
+            color: vec![[0; 4]; pixels],
+            wide: Some(vec![[0; 3]; pixels]),
+        },
+        Silhouette::Drawn {
+            mut coverage,
+            region,
+            width,
+            height,
+            pixels,
+        } => {
+            let mut bytes = vec![0u8; pixels.checked_mul(STRIDE)?];
+            let mut sink = TintPixels {
+                bytes: &mut bytes,
+                channels: STRIDE - 1,
+                paint: &paint,
+                colour: vec![0; STRIDE - 1],
+            };
+            paint_into(draw, &region, width, &mut sink);
+            spread_fringe(&coverage, width, height, &mut bytes, STRIDE);
+            coverage.quantise(draw.edge_bits);
+            let mut color = Vec::with_capacity(pixels);
+            let mut wide = Vec::with_capacity(pixels);
+            for pixel in bytes.chunks_exact(STRIDE) {
+                let painted = if pixel[9] != 0 { 0xFF } else { 0 };
+                color.push([pixel[0], pixel[1], pixel[2], painted]);
+                let sample = |at: usize| u16::from_be_bytes([pixel[at], pixel[at + 1]]);
+                wide.push([sample(3), sample(5), sample(7)]);
+            }
+            MeshBuffer {
+                coverage,
+                color,
+                wide: Some(wide),
             }
         }
     })
@@ -1192,6 +1297,8 @@ fn spread_fringe(coverage: &Mask, width: u32, height: u32, pixels: &mut [u8], st
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::blend::BlendMode;
+    use crate::{Canvas, Color16, PixelFormat};
 
     /// Grey from one input, so a colour is a number and an assertion can be
     /// read.
@@ -1224,6 +1331,117 @@ mod tests {
             edge_rule: HardEdge::Half,
         };
         draw_mesh(&draw, 0, 0, size, size, &mut FillScratch::new()).expect("it fits the budget")
+    }
+
+    /// **A 16-bit mesh tops out at the 8-bit mesh** (RC-07.6): a mesh of
+    /// triangles over a ramp drawn at both depths, a pixel's light at sixteen
+    /// bits from its interpolated input as the 8-bit grey takes it — the
+    /// input times 65 535, rounded, here — has the 8-bit draw's coverage and
+    /// colours exactly, every 16-bit channel's top byte the colour plane's,
+    /// the fringe spread into the same pixels on both planes, and a channel
+    /// whose input falls between two bytes refined below its byte.
+    #[test]
+    fn a_sixteen_bit_mesh_tops_out_at_the_eight_bit_mesh() {
+        let positions = [
+            (0.4, 0.7),
+            (23.2, 1.3),
+            (22.6, 21.9),
+            (1.1, 23.4),
+            (12.3, 11.8),
+        ];
+        let values = [0.0, 0.37, 1.0, 0.61, 0.52];
+        let triangles = [[0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4]];
+        let color = grey;
+        let light16 = |inputs: &[f64]| {
+            let level = (inputs.first().copied().unwrap_or(0.0) * 65_535.0)
+                .round()
+                .clamp(0.0, 65_535.0) as u16;
+            [level; 3]
+        };
+        let draw = MeshDraw {
+            positions: &positions,
+            values: &values,
+            components: 1,
+            triangles: &triangles,
+            color: &color,
+            stop: None,
+            scale: 1.0,
+            edge_bits: 8,
+            edge_rule: HardEdge::Half,
+        };
+        let region = (0, 0, 24, 24);
+        let narrow = draw_mesh_over(&draw, region, region, &mut FillScratch::new())
+            .expect("it fits the budget");
+        let wide = draw_mesh_over_wide(&draw, &light16, region, region, &mut FillScratch::new())
+            .expect("it fits the budget");
+        assert_eq!(wide.coverage.data, narrow.coverage.data, "the silhouette");
+        assert_eq!(wide.color, narrow.color, "the colour plane");
+        let planes = wide.wide.as_ref().expect("the 16-bit plane");
+        let mut refined = 0;
+        for (light, color) in planes.iter().zip(&narrow.color) {
+            for (channel, byte) in light.iter().zip(&color[..3]) {
+                assert_eq!(
+                    (channel >> 8) as u8,
+                    *byte,
+                    "a 16-bit channel tops out at its byte"
+                );
+                refined += usize::from((channel & 255) as u8 != *byte);
+            }
+        }
+        assert!(refined > 0, "a ramp that refines no byte shows nothing");
+        for y in 0..24 {
+            for x in 0..24 {
+                let (color, light) = wide
+                    .at16(x, y)
+                    .map_or((None, None), |(c, l)| (Some(c), Some(l)));
+                assert_eq!(color, narrow.at(x, y), "({x}, {y})");
+                if let (Some(color), Some(light)) = (color, light) {
+                    assert_eq!((light[0] >> 8) as u8, color.r, "({x}, {y})");
+                }
+            }
+        }
+
+        // Composited as the renderer composites a mesh, each pixel at its
+        // coverage over white: the 16-bit canvas's top bytes are the 8-bit
+        // canvas, and a pixel covered whole holds the mesh's light exactly.
+        let mut eight = Canvas::new(24, 24, PixelFormat::Rgba8, Color::WHITE);
+        let mut sixteen = Canvas::new(24, 24, PixelFormat::Rgba16, Color::WHITE);
+        let mut whole = 0;
+        for y in 0..24 {
+            for x in 0..24 {
+                let coverage = wide.coverage.at(x, y);
+                let Some(pixel) = wide.at16(x, y).filter(|_| coverage > 0) else {
+                    continue;
+                };
+                let weight = f64::from(coverage) / 255.0;
+                let (column, row) = (x as u32, y as u32);
+                eight.blend_pixel_with(column, row, pixel.0, weight, BlendMode::Normal);
+                sixteen.blend_pixel_light_with(column, row, pixel, weight, BlendMode::Normal);
+                if coverage == 255 {
+                    let light = pixel.1.map(|channel| channel as u16);
+                    assert_eq!(
+                        sixteen.pixel16(column, row),
+                        Some(Color16 {
+                            r: light[0],
+                            g: light[1],
+                            b: light[2],
+                            a: 65_535,
+                        }),
+                        "({x}, {y}) covered whole"
+                    );
+                    whole += 1;
+                }
+            }
+        }
+        assert!(
+            whole > 0,
+            "a mesh with no pixel covered whole tests nothing"
+        );
+        assert_eq!(
+            sixteen.narrowed().data,
+            eight.data,
+            "the composite's top bytes"
+        );
     }
 
     /// **Milestone 2's exit criterion.** Two triangles sharing an edge

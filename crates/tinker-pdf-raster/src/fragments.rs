@@ -27,6 +27,16 @@
 //! each tint and one of coverage a pixel by the same argument
 //! ([`Fragments::with_channels`]).
 //!
+//! **At sixteen bits** (`docs/design/sixteen-bit.md`, "Images and image
+//! runs") a run of light keeps a second plane beside its bytes
+//! ([`Fragments::wide`]): premultiplied colour and coverage totals of two
+//! bytes each, added as the bytes are. The bound carries over in form:
+//! coverage totals are held to 65 535, so the sum of
+//! `colour × coverage / 65 535` over a pixel's fragments is at most 65 535 as
+//! well, and the two planes never overflow their width. The run reaches a
+//! 16-bit canvas once, each pixel's colour and level at sixteen bits held to
+//! the ones its bytes give.
+//!
 //! # What it deliberately does not do
 //!
 //! Fragments are *added*, so this is only correct for draws that do not
@@ -35,6 +45,11 @@
 //! caller asks before accumulating, and a true overlap ends the run instead.
 
 use crate::blend::BlendMode;
+
+/// `a·b / 65 535`, rounded to nearest.
+fn mul16(a: u32, b: u32) -> u32 {
+    ((u64::from(a) * u64::from(b) + 32_767) / 65_535) as u32
+}
 use crate::canvas::{mul255, Canvas, Color, Opacity};
 use crate::fill::Mask;
 
@@ -56,6 +71,9 @@ pub struct Fragments {
     /// Premultiplied colour then coverage, `channels + 1` bytes a pixel,
     /// row-major.
     data: Vec<u8>,
+    /// The same totals at sixteen bits, four a pixel, for a run of light
+    /// opened by [`Fragments::wide`]; `None` otherwise.
+    wide: Option<Vec<u16>>,
 }
 
 impl Fragments {
@@ -82,7 +100,25 @@ impl Fragments {
             height,
             channels,
             data: vec![0; len],
+            wide: None,
         }
+    }
+
+    /// An empty run of light over a device rectangle at both depths: its
+    /// bytes as [`Fragments::new`]'s, and beside them the same totals at
+    /// sixteen bits, which a draw into it adds and a 16-bit canvas
+    /// composites (`docs/design/sixteen-bit.md`, "Images and image runs").
+    #[must_use]
+    pub fn wide(x0: i32, y0: i32, width: u32, height: u32) -> Fragments {
+        let mut run = Fragments::new(x0, y0, width, height);
+        run.wide = Some(vec![0; run.data.len()]);
+        run
+    }
+
+    /// Whether the run keeps its totals at sixteen bits too.
+    #[must_use]
+    pub fn is_wide(&self) -> bool {
+        self.wide.is_some()
     }
 
     /// The colour channels a pixel holds beside its coverage.
@@ -188,6 +224,45 @@ impl Fragments {
             slot[channel] = (u32::from(slot[channel]) + added).min(255) as u8;
         }
         slot[3] = (u32::from(slot[3]) + taken).min(255) as u8;
+    }
+
+    /// Adds one fragment at both depths: [`Fragments::add`]'s on the bytes,
+    /// and on a run opened by [`Fragments::wide`] the same addition at
+    /// sixteen bits — `light` the colour, each channel's top byte `color`'s,
+    /// and the fragment's coverage the product of its edge's and its
+    /// sample's, `(covered, own)`, held to `coverage`.
+    pub fn add_wide(
+        &mut self,
+        x: i32,
+        y: i32,
+        color: Color,
+        light: [u32; 3],
+        coverage: u8,
+        (covered, own): (u32, u32),
+    ) {
+        self.add(x, y, color, coverage);
+        let Some(index) = self.at(x, y) else {
+            return;
+        };
+        let Some(slot) = self
+            .wide
+            .as_mut()
+            .and_then(|wide| wide.get_mut(index..index + 4))
+        else {
+            return;
+        };
+        let low = 256 * u32::from(coverage);
+        let coverage16 = mul16(covered, own).clamp(low, low + 255);
+        let room = 65_535 - u32::from(slot[3]);
+        let taken = coverage16.min(room);
+        if taken == 0 {
+            return;
+        }
+        for (channel, value) in light.into_iter().enumerate() {
+            let added = mul16(taken, value.min(65_535));
+            slot[channel] = (u32::from(slot[channel]) + added).min(65_535) as u16;
+        }
+        slot[3] = (u32::from(slot[3]) + taken).min(65_535) as u16;
     }
 
     /// Adds one fragment of tints at device pixel `(x, y)` to a run of plate
@@ -330,7 +405,43 @@ impl Fragments {
                 let Some((x, y)) = canvas.local(px, py) else {
                     continue;
                 };
-                canvas.blend_pixel_level(x, y, color, ink, level, blend);
+                // At sixteen bits, from the totals kept at that width, each
+                // held to what the bytes give.
+                let wide = self
+                    .wide
+                    .as_ref()
+                    .filter(|_| canvas.format.is_wide())
+                    .and_then(|wide| wide.get(index..index + 4));
+                match wide {
+                    Some(totals) if totals[3] != 0 => {
+                        let covered16 = u64::from(totals[3]);
+                        let straight16 = |channel: u16, byte: u8| {
+                            let value = ((u64::from(channel) * 65_535 + covered16 / 2) / covered16)
+                                .min(65_535) as u32;
+                            value.clamp(256 * u32::from(byte), 256 * u32::from(byte) + 255)
+                        };
+                        let light = [
+                            straight16(totals[0], color.r),
+                            straight16(totals[1], color.g),
+                            straight16(totals[2], color.b),
+                        ];
+                        let level16 = opacity.level_two16(
+                            u32::from(totals[3]),
+                            257 * u32::from(clipped),
+                            level,
+                        );
+                        canvas.blend_pixel_light16(
+                            x,
+                            y,
+                            color,
+                            Some(light),
+                            ink,
+                            (level, level16),
+                            blend,
+                        );
+                    }
+                    _ => canvas.blend_pixel_level(x, y, color, ink, level, blend),
+                }
             }
         }
     }

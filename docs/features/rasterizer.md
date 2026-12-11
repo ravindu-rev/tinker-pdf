@@ -563,8 +563,8 @@ the same format's samples, grey replicated or read by luma, light, 8.6.4.4's
 ink and its inverse by maximum undercolour removal, and Lab through
 `tinker-pdf-color`'s 16-bit conversions. Today's byte widened stands for what
 is not yet stated at sixteen bits: a read where plates meet another format,
-black generation's tables, an 8-bit mask's coverage, a
-sampled level and a resolved colour. A mask read off a 16-bit canvas, a
+black generation's tables, an 8-bit mask's coverage, a plates image's tints
+and level, and a resolved colour. A mask read off a 16-bit canvas, a
 composite of plates into light and a soft proof's display are today's read
 of the top bytes, widened where the result is 16-bit. `Canvas::narrowed` and
 `Canvas::widened` give a canvas's 8-bit twin and its 16-bit widening, and
@@ -588,6 +588,35 @@ pixel's coverage enters at sixteen bits, so an edge composites at the
 precision the sweep measured, and on an 8-bit canvas the fill is the 8-bit
 mask's. The units are the page frame's, so a tile measures what the page
 measures (ruling 5).
+
+**The sampled paints at sixteen bits** (RC-07.6). An `ImageSource` may carry
+`WideSamples`, its samples at two bytes a channel beside its bytes, each
+sample's top byte its byte; a sample without them is its byte widened, so an
+8-bit image still refines wherever a pixel weighs more than one sample. On a
+16-bit canvas `draw_image` samples by the same filter over the same taps with
+the same integer weights — the nearest sample, bilinear's two taps a
+dimension, the two-colour mix, the area filter's share of each sample, its
+sums in `u128` — divides as the 8-bit filter divides, and holds each channel
+to the byte the 8-bit filter gives over the same taps' bytes. A `Pyramid`
+level keeps 16-bit samples beside its bytes, each pair averaged, round half
+up, and held to the byte the 8-bit halving gives the pair. The image's edge
+is the unit square's coverage at sixteen bits (`fill_wide_with`) where the
+edge keeps eight bits, its top bytes the 8-bit edge, and the 8-bit edge
+widened where a hard edge or a reduced level discards the precision on
+purpose. A pixel's level is the draw's alpha, the edge's coverage and the
+sample's own alpha multiplied at sixteen bits and held to the 8-bit level,
+and the light composites through the canvas at it. `accumulate_image` into a
+run opened by `Fragments::wide` adds each fragment at both depths:
+premultiplied totals of two bytes beside the four, coverage held to 65 535
+as the bytes hold it to 255, so `fragments.rs`'s bound carries over, and a
+16-bit canvas composites the 16-bit totals once — abutting images do not
+conflate at either depth. A run opened by `Fragments::new` composites onto a
+16-bit canvas as its bytes widened. `draw_mesh_over_wide` paints each pixel's
+interpolated inputs by the colour closure into the colour plane and by a
+16-bit closure into `MeshBuffer::wide`, each channel held to its byte, and
+the fringe spread moves both planes together; `MeshBuffer::at16` reads a
+pixel at both depths, and `Canvas::blend_pixel_light_with` composites it, the
+light on a 16-bit canvas and the colour on an 8-bit one.
 
 **A canvas is a rectangle of a page.** `Canvas::origin` is the device pixel
 its top-left is — `(0, 0)` for a canvas that is the whole page, a tile's

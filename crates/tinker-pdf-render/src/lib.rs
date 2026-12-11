@@ -5451,6 +5451,7 @@ impl<'g> Renderer<'g> {
                 });
                 let probe_draw = ImageDraw {
                     image: ImageSource {
+                        wide: None,
                         width: image.width,
                         height: image.height,
                         rgb: &image.rgb,
@@ -5620,6 +5621,7 @@ impl<'g> Renderer<'g> {
             .or(self.soft.as_deref());
         let draw = ImageDraw {
             image: ImageSource {
+                wide: None,
                 width: image.width,
                 height: image.height,
                 rgb: &image.rgb,

@@ -481,6 +481,7 @@ impl JpxFrame {
             f: 0.0,
         };
         let whole = ImageSource {
+            wide: None,
             width: columns,
             height: rows,
             rgb: &[],

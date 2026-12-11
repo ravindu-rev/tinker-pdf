@@ -32,12 +32,12 @@ pub use geom::{flatten, FillRule, Path, Point, Verb};
 pub use image::{
     accumulate_image, accumulate_plate_image, draw_image, draw_plate_image, image_bounds,
     image_bounds_in, image_coverage, resample, sampling_for_size, Filter, ImageDraw, ImageSource,
-    PlatePyramid, PlateSource, Pyramid, Sampling, SourceWindow, Transform, TwoColour,
+    PlatePyramid, PlateSource, Pyramid, Sampling, SourceWindow, Transform, TwoColour, WideSamples,
     MAX_PLATE_CHANNELS,
 };
 pub use mesh::{
-    draw_mesh, draw_mesh_over, draw_mesh_tints_over, MeshBuffer, MeshDraw, MeshTintBuffer,
-    MeshTints,
+    draw_mesh, draw_mesh_over, draw_mesh_over_wide, draw_mesh_tints_over, MeshBuffer, MeshDraw,
+    MeshTintBuffer, MeshTints,
 };
 pub use stripes::{fill_stripes, fill_stripes_with, StripeMask, SubpixelOrder};
 pub use stroke::{

@@ -19,6 +19,10 @@ use crate::fill::{fill_hard_with, fill_with, FillScratch, HardEdge, Mask};
 use crate::fragments::Fragments;
 use crate::geom::{FillRule, Path};
 
+mod wide;
+
+pub use wide::WideSamples;
+
 /// A decoded image: its samples, and how many of them there are.
 ///
 /// Three bytes of colour per sample and an optional byte of coverage — or, for
@@ -58,6 +62,14 @@ pub struct ImageSource<'a> {
     /// the whole image. Rows of the buffers are the window's, `width` samples
     /// each.
     pub window: Option<SourceWindow>,
+    /// The samples at sixteen bits, where they are finer than bytes
+    /// (`docs/design/sixteen-bit.md`, "Images and image runs"): each
+    /// sample's top byte is the byte [`Self::rgb`] and [`Self::alpha`] hold
+    /// for it. `None` for an image of bytes, whose samples at sixteen bits
+    /// are its bytes widened. Read only by a draw onto a 16-bit canvas or
+    /// into a 16-bit run, and not where [`Self::two_colour`] holds the
+    /// samples.
+    pub wide: Option<WideSamples<'a>>,
 }
 
 /// A rectangle of an image's samples: `width` by `height` of them from column
@@ -529,6 +541,9 @@ struct Level {
     /// The rectangle of the level its samples hold, a windowed image's
     /// window halved ([`halve`]); `None` for a level of a whole image.
     window: Option<SourceWindow>,
+    /// The level at sixteen bits, its samples and their alphas, where a
+    /// 16-bit draw asked for it: each held to the byte beside it.
+    wide: Option<(Vec<u16>, Vec<u16>)>,
 }
 
 impl Level {
@@ -540,6 +555,10 @@ impl Level {
             alpha: &self.alpha,
             two_colour: None,
             window: self.window,
+            wide: self
+                .wide
+                .as_ref()
+                .map(|(rgb, alpha)| WideSamples { rgb, alpha }),
         }
     }
 }
@@ -586,8 +605,14 @@ impl Pyramid {
     }
 
     /// Builds whatever is missing to reach `halvings`, and answers with the
-    /// image to sample.
-    fn reduce<'a>(&'a mut self, source: &ImageSource<'a>, halvings: (u32, u32)) -> ImageSource<'a> {
+    /// image to sample; with `wide`, each level at sixteen bits beside its
+    /// bytes, a level held without them built again.
+    fn reduce<'a>(
+        &'a mut self,
+        source: &ImageSource<'a>,
+        halvings: (u32, u32),
+        wide: bool,
+    ) -> ImageSource<'a> {
         if self.source != (source.width, source.height) || self.window != source.window {
             self.levels.clear();
             self.source = (source.width, source.height);
@@ -607,7 +632,7 @@ impl Pyramid {
             .levels
             .iter()
             .zip(wanted.iter())
-            .take_while(|(held, want)| held.halvings == **want)
+            .take_while(|(held, want)| held.halvings == **want && (!wide || held.wide.is_some()))
             .count();
         self.levels.truncate(keep);
 
@@ -618,7 +643,7 @@ impl Pyramid {
                 } else {
                     self.levels[index - 1].source()
                 };
-                halve(&previous, *step)
+                halve(&previous, *step, wide)
             };
             self.levels.push(level);
         }
@@ -646,7 +671,7 @@ impl Pyramid {
 /// whose edges lie on a multiple of two is the same samples as the whole
 /// image's level over it, and one whose edge cuts a pair takes the pair's far
 /// sample from the nearest held, as every read of a window does.
-fn halve(source: &ImageSource<'_>, halvings: (u32, u32)) -> Level {
+fn halve(source: &ImageSource<'_>, halvings: (u32, u32), wide: bool) -> Level {
     let horizontal = halvings.1 == 0;
     let width = if horizontal {
         source.width.div_ceil(2).max(1)
@@ -686,6 +711,8 @@ fn halve(source: &ImageSource<'_>, halvings: (u32, u32)) -> Level {
     let samples = (columns as usize).saturating_mul(rows as usize);
     let mut rgb = Vec::with_capacity(samples.saturating_mul(3));
     let mut alpha = Vec::with_capacity(samples);
+    // Each sample's pair, kept for its halving at sixteen bits.
+    let mut pairs = Vec::with_capacity(if wide { samples } else { 0 });
 
     for y in (0..rows).map(|row| y0 + row) {
         for x in (0..columns).map(|column| x0 + column) {
@@ -694,6 +721,9 @@ fn halve(source: &ImageSource<'_>, halvings: (u32, u32)) -> Level {
             } else {
                 ((x, y * 2), (x, y * 2 + 1))
             };
+            if wide {
+                pairs.push((first, second));
+            }
             let pair = (
                 source.texel(first.0, first.1),
                 source.texel(second.0, second.1),
@@ -714,6 +744,7 @@ fn halve(source: &ImageSource<'_>, halvings: (u32, u32)) -> Level {
         }
     }
 
+    let wide = wide.then(|| wide::halve16(source, &pairs, &rgb, &alpha));
     Level {
         halvings,
         width,
@@ -721,6 +752,7 @@ fn halve(source: &ImageSource<'_>, halvings: (u32, u32)) -> Level {
         rgb,
         alpha,
         window,
+        wide,
     }
 }
 
@@ -841,12 +873,16 @@ pub fn draw_image(
     let rect = canvas.device_rect();
     let ink = draw.tint.and(draw.ink);
     let plates = draw.tint.and(draw.plates);
+    // A 16-bit canvas takes each pixel at both depths: its light at sixteen
+    // bits, and the level of its 16-bit factors held to today's.
+    let wide = canvas.format.is_wide();
     walk(
         draw,
         pyramid,
         scratch,
         rect,
-        |px, py, color, covered, own| {
+        wide,
+        |px, py, color, covered, own, sixteen| {
             let clip = draw.clip.map_or(255, |mask| mask.at(px, py));
             if clip == 0 {
                 return;
@@ -855,11 +891,28 @@ pub fn draw_image(
                 return;
             };
             let level = opacity.level_three(covered, own, clip);
-            match plates {
-                Some(plates) => {
+            match (plates, sixteen) {
+                (Some(plates), _) => {
                     canvas.blend_plates_level(x, y, plates, color.a, level, draw.blend);
                 }
-                None => canvas.blend_pixel_level(x, y, color, ink, level, draw.blend),
+                (None, Some(pixel)) => {
+                    let level16 = opacity.level_three16(
+                        pixel.covered,
+                        pixel.own,
+                        257 * u32::from(clip),
+                        level,
+                    );
+                    canvas.blend_pixel_light16(
+                        x,
+                        y,
+                        color,
+                        Some(pixel.light),
+                        ink,
+                        (level, level16),
+                        draw.blend,
+                    );
+                }
+                (None, None) => canvas.blend_pixel_level(x, y, color, ink, level, draw.blend),
             }
         },
     );
@@ -883,18 +936,28 @@ pub fn accumulate_image(
     canvas: (i32, i32, u32, u32),
     scratch: &mut FillScratch,
 ) {
+    let wide = fragments.is_wide();
     walk(
         draw,
         pyramid,
         scratch,
         canvas,
-        |px, py, color, covered, own| {
-            fragments.add(
-                px,
-                py,
-                color,
-                mul255(u32::from(covered), u32::from(own)) as u8,
-            );
+        wide,
+        |px, py, color, covered, own, sixteen| {
+            let coverage = mul255(u32::from(covered), u32::from(own)) as u8;
+            match sixteen {
+                Some(pixel) => {
+                    fragments.add_wide(
+                        px,
+                        py,
+                        color,
+                        pixel.light,
+                        coverage,
+                        (pixel.covered, pixel.own),
+                    );
+                }
+                None => fragments.add(px, py, color, coverage),
+            }
         },
     );
 }
@@ -1482,7 +1545,8 @@ fn walk(
     pyramid: &mut Pyramid,
     scratch: &mut FillScratch,
     rect: (i32, i32, u32, u32),
-    mut emit: impl FnMut(i32, i32, Color, u8, u8),
+    wide: bool,
+    mut emit: impl FnMut(i32, i32, Color, u8, u8, Option<wide::WidePixel>),
 ) {
     let image = &draw.image;
     if image.width == 0 || image.height == 0 {
@@ -1515,14 +1579,17 @@ fn walk(
     // measured a second time here, so an image edge anti-aliases exactly as a
     // filled path does — same sub-scanline grid, same fixed point, same
     // cancellation. `docs/design/image-edges.md` records what this trades.
-    let shape = edge_shape(draw, scratch, (x0, y0, x1.abs_diff(x0), y1.abs_diff(y0)));
+    let region = (x0, y0, x1.abs_diff(x0), y1.abs_diff(y0));
+    let shape = edge_shape(draw, scratch, region);
+    // The edge at sixteen bits, for a 16-bit consumer.
+    let shape16 = wide.then(|| wide::edge_shape16(draw, scratch, region, &shape));
 
     let sampling = sampling_for(image, &draw.unit_to_device, draw.interpolate);
     // Borrowed for the rest of the draw: the level, or the image itself when
     // the policy asked for no reduction. A two-colour image is sampled in its
     // one channel only here, where nothing was reduced; its levels are RGB
     // (`halve`).
-    let image = &pyramid.reduce(image, sampling.halvings);
+    let image = &pyramid.reduce(image, sampling.halvings, wide);
     let plan = Plan::new(
         (image.width, image.height),
         &inverse,
@@ -1542,11 +1609,15 @@ fn walk(
         let row = py.abs_diff(y0) as usize;
         for px in x0..x1 {
             let covered = shape.at(px, py);
-            if covered == 0 {
+            let covered16 = shape16
+                .as_ref()
+                .map_or(0, |shape| u32::from(shape.at(px, py)));
+            if covered == 0 && covered16 == 0 {
                 continue;
             }
             let column = px.abs_diff(x0) as usize;
 
+            let centre_uv = matches!(plan, Plan::PerPixel).then(|| centre(&inverse, px, py));
             let sample = match &plan {
                 Plan::Area { columns, rows } => {
                     area_taps(image, columns.line(column), rows.line(row))
@@ -1556,7 +1627,7 @@ fn walk(
                     _ => None,
                 },
                 Plan::PerPixel => {
-                    let (u, v) = centre(&inverse, px, py);
+                    let (u, v) = centre_uv.unwrap_or_default();
                     match sampling.filter {
                         Filter::Nearest => nearest(image, u, v),
                         Filter::Bilinear => bilinear(image, u, v),
@@ -1564,10 +1635,52 @@ fn walk(
                     }
                 }
             };
-            let Some((r, g, b, own)) = sample else {
+            let Some(today) = sample else {
                 continue;
             };
-            if own == 0 {
+            let (r, g, b, own) = today;
+            // The same sample at sixteen bits, over the same taps.
+            let sixteen = if wide {
+                let sample16 = match &plan {
+                    Plan::Area { columns, rows } => {
+                        wide::area_taps16(image, columns.line(column), rows.line(row), today)
+                    }
+                    Plan::Bilinear { columns, rows } => {
+                        match (columns.get(column), rows.get(row)) {
+                            (Some(across), Some(down)) => {
+                                wide::bilinear_taps16(image, *across, *down, today)
+                            }
+                            _ => None,
+                        }
+                    }
+                    Plan::PerPixel => {
+                        let (u, v) = centre_uv.unwrap_or_default();
+                        match sampling.filter {
+                            Filter::Nearest => wide::nearest16(image, u, v),
+                            Filter::Bilinear => wide::bilinear16(image, u, v, today),
+                            Filter::Area => wide::area16(image, u, v, sampling.footprint, today),
+                        }
+                    }
+                };
+                let [wr, wg, wb, wa] = sample16.unwrap_or([
+                    257 * u32::from(r),
+                    257 * u32::from(g),
+                    257 * u32::from(b),
+                    257 * u32::from(own),
+                ]);
+                let light = match draw.tint {
+                    Some(tint) => [tint.r, tint.g, tint.b].map(|c| 257 * u32::from(c)),
+                    None => [wr, wg, wb],
+                };
+                Some(wide::WidePixel {
+                    light,
+                    covered: covered16,
+                    own: wa,
+                })
+            } else {
+                None
+            };
+            if own == 0 && sixteen.is_none_or(|pixel| pixel.own == 0) {
                 continue;
             }
             emit(
@@ -1576,6 +1689,7 @@ fn walk(
                 draw.tint.unwrap_or(Color::rgb(r, g, b)),
                 covered,
                 own,
+                sixteen,
             );
         }
     }
@@ -1822,22 +1936,7 @@ fn unit_quad(
     // IEEE 754 pins exactly, so this costs no determinism (ruling 4). The
     // `crop` relation requires a cropped page to be the sub-rectangle of
     // the whole one *exactly*, and `pclm-in.pdf` is where it showed.
-    let snap = |value: f64| (value * 256.0).round() / 256.0;
-
-    let mut quad = Path::new();
-    for (index, (x, y)) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
-        .iter()
-        .enumerate()
-    {
-        let (x, y) = t.apply(*x, *y);
-        let (x, y) = (snap(x), snap(y));
-        if index == 0 {
-            quad.move_to(x, y);
-        } else {
-            quad.line_to(x, y);
-        }
-    }
-    quad.close();
+    let quad = quad_path(t);
 
     match hard {
         None => fill_with(
@@ -1864,6 +1963,28 @@ fn unit_quad(
             edge,
         ),
     }
+}
+
+/// The unit square under `t`, its corners snapped to the fill's 1/256 grid
+/// as [`unit_quad`] explains: the path a draw's edge is filled from, at
+/// either depth.
+fn quad_path(t: &Transform) -> Path {
+    let snap = |value: f64| (value * 256.0).round() / 256.0;
+    let mut quad = Path::new();
+    for (index, (x, y)) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
+        .iter()
+        .enumerate()
+    {
+        let (x, y) = t.apply(*x, *y);
+        let (x, y) = (snap(x), snap(y));
+        if index == 0 {
+            quad.move_to(x, y);
+        } else {
+            quad.line_to(x, y);
+        }
+    }
+    quad.close();
+    quad
 }
 
 /// The destination pixels the unit square can reach, clipped to the canvas's
@@ -2330,6 +2451,7 @@ mod tests {
     fn an_image_entirely_off_the_canvas_costs_nothing() {
         let rgb = ramp(8);
         let image = ImageSource {
+            wide: None,
             width: 8,
             height: 8,
             rgb: &rgb,
@@ -2368,6 +2490,7 @@ mod tests {
     fn a_cut_draw_samples_its_square_and_covers_the_cut() {
         let rgb: Vec<u8> = (0..3u32 * 2 * 3).map(|i| (i * 37 % 256) as u8).collect();
         let image = ImageSource {
+            wide: None,
             width: 3,
             height: 2,
             rgb: &rgb,
@@ -2468,6 +2591,7 @@ mod tests {
     fn a_hard_edged_image_covers_each_pixel_wholly_or_not_at_all() {
         let rgb = [0u8, 160, 40].repeat(4);
         let image = ImageSource {
+            wide: None,
             width: 2,
             height: 2,
             rgb: &rgb,
@@ -2534,6 +2658,7 @@ mod tests {
     fn an_image_edge_quantises_as_a_path_edge() {
         let rgb = [0u8, 0, 0].repeat(4);
         let image = ImageSource {
+            wide: None,
             width: 2,
             height: 2,
             rgb: &rgb,
@@ -2620,6 +2745,7 @@ mod tests {
     fn an_image_edge_under_the_centre_rule_paints_the_pixels_whose_centres_it_holds() {
         let rgb = [0u8, 0, 0].repeat(4);
         let image = ImageSource {
+            wide: None,
             width: 2,
             height: 2,
             rgb: &rgb,
@@ -2725,6 +2851,7 @@ mod tests {
     fn an_image_edge_under_the_any_part_rule_paints_every_pixel_its_square_meets() {
         let rgb = [0u8, 0, 0].repeat(4);
         let image = ImageSource {
+            wide: None,
             width: 2,
             height: 2,
             rgb: &rgb,
@@ -2802,6 +2929,7 @@ mod tests {
     fn a_one_to_one_blit_preserves_every_byte() {
         let rgb = ramp(8);
         let image = ImageSource {
+            wide: None,
             width: 8,
             height: 8,
             rgb: &rgb,
@@ -2825,6 +2953,7 @@ mod tests {
     fn a_degenerate_transform_draws_nothing() {
         let rgb = ramp(4);
         let image = ImageSource {
+            wide: None,
             width: 4,
             height: 4,
             rgb: &rgb,
@@ -2852,6 +2981,7 @@ mod tests {
     fn a_transparent_sample_leaves_the_page_alone() {
         let rgb = vec![0u8; 4 * 3];
         let image = ImageSource {
+            wide: None,
             width: 2,
             height: 2,
             rgb: &rgb,
@@ -2870,6 +3000,7 @@ mod tests {
     fn a_tint_replaces_the_image_colour_and_keeps_its_coverage() {
         let rgb = vec![0u8; 4 * 3];
         let image = ImageSource {
+            wide: None,
             width: 2,
             height: 2,
             rgb: &rgb,
@@ -2899,6 +3030,7 @@ mod tests {
     fn an_ink_canvas_composites_a_tint_s_own_ink() {
         let rgb = vec![0u8; 3];
         let image = ImageSource {
+            wide: None,
             width: 1,
             height: 1,
             rgb: &rgb,
@@ -2977,6 +3109,7 @@ mod tests {
         let spots = Spots::new(2).expect("under the cap");
         let rgb = vec![0u8; 4 * 3];
         let stencil = ImageSource {
+            wide: None,
             width: 2,
             height: 2,
             rgb: &rgb,
@@ -3110,6 +3243,7 @@ mod tests {
         // Ruling 1: the dimensions claim sixteen samples and there are four.
         let rgb = vec![7u8; 4 * 3];
         let image = ImageSource {
+            wide: None,
             width: 4,
             height: 4,
             rgb: &rgb,
@@ -3131,6 +3265,7 @@ mod tests {
     fn drawing_stops_when_asked() {
         let rgb = ramp(8);
         let image = ImageSource {
+            wide: None,
             width: 8,
             height: 8,
             rgb: &rgb,
@@ -3174,6 +3309,7 @@ mod tests {
     fn magnification_smooths_only_when_the_file_asks() {
         let rgb = ramp(2);
         let image = ImageSource {
+            wide: None,
             width: 2,
             height: 2,
             rgb: &rgb,
@@ -3206,6 +3342,7 @@ mod tests {
         // Black and white on one diagonal, mid grey on the other.
         let rgb = vec![0, 0, 0, 255, 255, 255, 128, 128, 128, 128, 128, 128];
         let image = ImageSource {
+            wide: None,
             width: 2,
             height: 2,
             rgb: &rgb,
@@ -3244,6 +3381,7 @@ mod tests {
     fn bilinear_at_one_to_one_is_still_byte_preserving() {
         let rgb = ramp(8);
         let image = ImageSource {
+            wide: None,
             width: 8,
             height: 8,
             rgb: &rgb,
@@ -3275,6 +3413,7 @@ mod tests {
     fn bilinear_weights_sum_to_one() {
         let rgb = vec![255u8; 4 * 3];
         let image = ImageSource {
+            wide: None,
             width: 2,
             height: 2,
             rgb: &rgb,
@@ -3320,6 +3459,7 @@ mod tests {
     fn magnifying_a_gradient_leaves_no_stair_steps() {
         let rgb = gradient(8, 32);
         let image = ImageSource {
+            wide: None,
             width: 8,
             height: 1,
             rgb: &rgb,
@@ -3379,6 +3519,7 @@ mod tests {
             }
         }
         let image = ImageSource {
+            wide: None,
             width: 16,
             height: 16,
             rgb: &rgb,
@@ -3427,6 +3568,7 @@ mod tests {
     fn a_downscale_ignores_the_interpolate_flag() {
         let rgb = gradient(16, 16);
         let image = ImageSource {
+            wide: None,
             width: 16,
             height: 1,
             rgb: &rgb,
@@ -3476,6 +3618,7 @@ mod tests {
     fn a_sixteen_to_one_downscale_is_flat_grey_rather_than_moire() {
         let rgb = checkerboard(256);
         let image = ImageSource {
+            wide: None,
             width: 256,
             height: 256,
             rgb: &rgb,
@@ -3532,6 +3675,7 @@ mod tests {
     fn pyramid_levels_are_handed_back_and_reused() {
         let rgb = checkerboard(512);
         let image = ImageSource {
+            wide: None,
             width: 512,
             height: 512,
             rgb: &rgb,
@@ -3571,6 +3715,7 @@ mod tests {
         // another picture's levels.
         let other = checkerboard(256);
         let smaller = ImageSource {
+            wide: None,
             width: 256,
             height: 256,
             rgb: &other,
@@ -3630,6 +3775,7 @@ mod tests {
     fn halving_an_odd_extent_keeps_the_last_sample() {
         let rgb = vec![10, 10, 10, 20, 20, 20, 30, 30, 30];
         let image = ImageSource {
+            wide: None,
             width: 3,
             height: 1,
             rgb: &rgb,
@@ -3637,7 +3783,7 @@ mod tests {
             two_colour: None,
             window: None,
         };
-        let level = halve(&image, (1, 0));
+        let level = halve(&image, (1, 0), false);
         assert_eq!((level.width, level.height), (2, 1));
         // (10 + 20 + 1) / 2 = 15, and the odd one averages with itself.
         assert_eq!(&level.rgb[..], &[15, 15, 15, 30, 30, 30]);
@@ -3690,7 +3836,7 @@ mod tests {
             let shape = edge_shape(draw, scratch, (x0, y0, x1.abs_diff(x0), y1.abs_diff(y0)));
             let sampling = sampling_for(image, &draw.unit_to_device, draw.interpolate);
             let filter = sampling.filter;
-            let image = &pyramid.reduce(image, sampling.halvings);
+            let image = &pyramid.reduce(image, sampling.halvings, false);
             for py in y0..y1 {
                 if draw.stop.is_some_and(|stop| stop()) {
                     return;
@@ -3830,7 +3976,8 @@ mod tests {
             &mut Pyramid::new(),
             &mut FillScratch::new(),
             rect,
-            |px, py, color, covered, own| {
+            false,
+            |px, py, color, covered, own, _| {
                 out.push((px, py, color, covered, own));
             },
         );
@@ -3927,6 +4074,7 @@ mod tests {
             let alpha = noise(samples, 100 + index as u32);
             let sources = [
                 ImageSource {
+                    wide: None,
                     width,
                     height,
                     rgb: &rgb,
@@ -3936,6 +4084,7 @@ mod tests {
                 },
                 // Two thirds of the samples the dimensions claim.
                 ImageSource {
+                    wide: None,
                     width,
                     height,
                     rgb: &rgb[..rgb.len() * 2 / 3],
@@ -3945,6 +4094,7 @@ mod tests {
                 },
                 // Alpha for the first half of them, opaque after.
                 ImageSource {
+                    wide: None,
                     width,
                     height,
                     rgb: &rgb,
@@ -4030,6 +4180,7 @@ mod tests {
             let rgb = noise(samples * 3, 200 + index as u32);
             let alpha = noise(samples, 300 + index as u32);
             let source = ImageSource {
+                wide: None,
                 width,
                 height,
                 rgb: &rgb,
@@ -4076,6 +4227,7 @@ mod tests {
     fn a_draw_plans_its_weights_once_per_column_and_row() {
         let rgb = noise(40 * 30 * 3, 9);
         let image = ImageSource {
+            wide: None,
             width: 40,
             height: 30,
             rgb: &rgb,
@@ -4106,7 +4258,8 @@ mod tests {
                 &mut Pyramid::new(),
                 &mut FillScratch::new(),
                 rect,
-                |_, _, _, _, _| pixels += 1,
+                false,
+                |_, _, _, _, _, _| pixels += 1,
             );
             let planned = PLANNED_LINES.with(core::cell::Cell::get);
 
@@ -4137,6 +4290,7 @@ mod tests {
         let rgb = noise(12 * 9 * 3, 4);
         let alpha = noise(12 * 9, 5);
         let image = ImageSource {
+            wide: None,
             width: 12,
             height: 9,
             rgb: &rgb,
@@ -4232,6 +4386,7 @@ mod tests {
         colours: [[u8; 4]; 2],
     ) -> ImageSource<'a> {
         ImageSource {
+            wide: None,
             width,
             height,
             rgb: &[],
@@ -4410,6 +4565,7 @@ mod tests {
                             }
                             let draw_rgb = ImageDraw {
                                 image: ImageSource {
+                                    wide: None,
                                     width,
                                     height,
                                     rgb: &rgb,
@@ -4486,6 +4642,7 @@ mod tests {
                         }
                         let draw_rgb = ImageDraw {
                             image: ImageSource {
+                                wide: None,
                                 width,
                                 height,
                                 rgb: &rgb,
@@ -4531,6 +4688,7 @@ mod tests {
                     let (rgb, alpha) = expanded(&two);
                     let source = two_colour_source(width, height, samples, colours);
                     let expansion = ImageSource {
+                        wide: None,
                         width,
                         height,
                         rgb: &rgb,
@@ -4588,6 +4746,7 @@ mod tests {
         let (rgb, alpha) = expanded(&two);
         let coverage = two_colour_source(40, 30, &samples, colours);
         let expansion = ImageSource {
+            wide: None,
             width: 40,
             height: 30,
             rgb: &rgb,
@@ -4605,7 +4764,8 @@ mod tests {
                 &mut Pyramid::new(),
                 &mut FillScratch::new(),
                 (0, 0, 128, 128),
-                |_, _, _, _, _| pixels += 1,
+                false,
+                |_, _, _, _, _, _| pixels += 1,
             );
             let (taps, sums) = SUMMED.with(core::cell::Cell::get);
             (taps, sums, pixels)
@@ -4775,6 +4935,7 @@ mod tests {
         let alpha = noise((sw * sh) as usize, 11);
         for with_alpha in [false, true] {
             let image = ImageSource {
+                wide: None,
                 width: sw,
                 height: sh,
                 rgb: &rgb,
@@ -4819,6 +4980,7 @@ mod tests {
     fn a_resample_refuses_what_it_cannot_sum() {
         let rgb = [1u8, 2, 3];
         let one = ImageSource {
+            wide: None,
             width: 1,
             height: 1,
             rgb: &rgb,
@@ -4832,6 +4994,7 @@ mod tests {
         let empty = ImageSource { width: 0, ..one };
         assert!(!resample(&empty, 4, 4, |_, _, _| emitted += 1));
         let vast = ImageSource {
+            wide: None,
             width: u32::MAX,
             height: u32::MAX,
             rgb: &[],
@@ -4875,6 +5038,7 @@ mod tests {
         let (width, height) = (9u32, 7u32);
         let rgb: Vec<u8> = (0..width * height * 3).map(|i| (i % 251) as u8).collect();
         let whole = ImageSource {
+            wide: None,
             width,
             height,
             rgb: &rgb,
@@ -4944,6 +5108,7 @@ mod tests {
         let rgb = noise((width * height * 3) as usize, 7);
         let alpha = noise((width * height) as usize, 8);
         let whole = ImageSource {
+            wide: None,
             width,
             height,
             rgb: &rgb,
@@ -4980,8 +5145,8 @@ mod tests {
                 ..whole
             };
             for halvings in [(1, 0), (0, 1)] {
-                let all = halve(&whole, halvings);
-                let part = halve(&windowed, halvings);
+                let all = halve(&whole, halvings, false);
+                let part = halve(&windowed, halvings, false);
                 assert_eq!(
                     (part.width, part.height),
                     (all.width, all.height),
@@ -5098,6 +5263,7 @@ mod tests {
         for (index, ((width, height), scales, windows)) in cases.into_iter().enumerate() {
             let rgb = noise((width * height * 3) as usize, 40 + index as u32);
             let whole = ImageSource {
+                wide: None,
                 width,
                 height,
                 rgb: &rgb,
@@ -5301,6 +5467,7 @@ mod tests {
                 }
                 let mut draw = ImageDraw::new(
                     ImageSource {
+                        wide: None,
                         width,
                         height,
                         rgb: &[],
@@ -5331,6 +5498,7 @@ mod tests {
                     let mut light = Canvas::new(48, 40, PixelFormat::Rgba8, under);
                     let mut one = ImageDraw::new(
                         ImageSource {
+                            wide: None,
                             width,
                             height,
                             rgb: &grey,
@@ -5418,6 +5586,7 @@ mod tests {
             }
         }
         let light = ImageSource {
+            wide: None,
             width: 2,
             height: 2,
             rgb: &[],
@@ -5496,6 +5665,7 @@ mod tests {
     fn an_image_composites_through_the_channels_in_force() {
         let rgb: Vec<u8> = (0..4u8).flat_map(|i| [250 - 40 * i, 30 * i, 90]).collect();
         let light = ImageSource {
+            wide: None,
             width: 2,
             height: 2,
             rgb: &rgb,
@@ -5708,6 +5878,7 @@ mod tests {
             window: None,
         };
         let light = ImageSource {
+            wide: None,
             width: 520,
             height: 390,
             rgb: &[],
