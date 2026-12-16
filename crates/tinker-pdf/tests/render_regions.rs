@@ -2637,3 +2637,210 @@ fn an_lcd_text_tile_is_the_page_under_it() {
         });
     }
 }
+
+// ---- culling to rectangles ------------------------------------------------------
+
+/// A lattice of rectangles over a `width` by `height` page: squares of a
+/// seventh of its shorter side every two sides, from half a side in, cut at
+/// the page's edge.
+fn lattice(width: u32, height: u32) -> Vec<PixelRegion> {
+    let side = (width.min(height) / 7).max(2);
+    let mut rects = Vec::new();
+    let mut y = side / 2;
+    while y < height {
+        let mut x = side / 2;
+        while x < width {
+            rects.push(PixelRegion::new(
+                x,
+                y,
+                side.min(width - x),
+                side.min(height - y),
+            ));
+            x += 2 * side;
+        }
+        y += 2 * side;
+    }
+    rects
+}
+
+/// The first pixel inside one of `rects` where `culled` and `whole` part, as
+/// `(x, y)`, or `None` where they agree inside every one.
+fn parting_inside(
+    culled: &tinker_pdf::Bitmap,
+    whole: &tinker_pdf::Bitmap,
+    rects: &[PixelRegion],
+) -> Option<(u32, u32)> {
+    let n = whole.components();
+    for rect in rects {
+        for y in rect.y..rect.y + rect.height {
+            let row = y as usize * whole.stride;
+            let span = row + rect.x as usize * n..row + (rect.x + rect.width) as usize * n;
+            if culled.data[span.clone()] != whole.data[span] {
+                return Some((rect.x, y));
+            }
+        }
+    }
+    None
+}
+
+/// The page whose marks lie wholly outside the rectangle a render is culled
+/// to, 120 points square: over its left half a fill, a stroke, a word in the
+/// embedded face of [`render_support::curvy_font_objects`], an image alone and
+/// a run of two abutting ones, an `sh` under a clip and a fill painted with a
+/// tiling pattern; over its right half a fill, an image and a word.
+fn marks_page() -> Vec<u8> {
+    let content = "0.8 0.1 0.1 rg 5 100 15 15 re f\n\
+                   0.1 0.5 0.1 RG 3 w 25 100 m 45 115 l S\n\
+                   BT /F0 16 Tf 0.1 0.1 0.6 rg 5 80 Td (Mark) Tj ET\n\
+                   q 20 0 0 15 5 57 cm /Im0 Do Q\n\
+                   q 12 0 0 15 28.5 57 cm /Im0 Do Q q 12 0 0 15 40.5 57 cm /Im0 Do Q\n\
+                   q 5 32 45 18 re W n /Sh0 sh Q\n\
+                   q /Pattern cs /P0 scn 5 5 45 20 re f Q\n\
+                   0.2 0.2 0.8 rg 70 70 40 40 re f\n\
+                   q 30 0 0 30 75 10 cm /Im0 Do Q\n\
+                   BT /F0 14 Tf 0 g 66 50 Td (In) Tj ET\n";
+    let image: Vec<u8> = (0..12u32)
+        .flat_map(|i| [(i * 20) as u8, (240 - i * 15) as u8, 90])
+        .collect();
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 120 120] \
+          /Resources << /Font << /F0 5 0 R >> /XObject << /Im0 8 0 R >> \
+          /Shading << /Sh0 << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [5 0 50 0] \
+          /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> \
+          /Extend [true true] >> >> /Pattern << /P0 9 0 R >> >> /Contents 4 0 R >>"
+            .to_vec(),
+        render_support::raw_stream("", content.as_bytes()),
+    ];
+    objects.extend(render_support::curvy_font_objects());
+    objects.extend([
+        render_support::raw_stream(
+            "/Type /XObject /Subtype /Image /Width 4 /Height 3 /ColorSpace /DeviceRGB \
+             /BitsPerComponent 8",
+            &image,
+        ),
+        render_support::raw_stream(
+            "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 10 10] /XStep 10 \
+             /YStep 10 /Resources << >>",
+            b"0.9 0.6 0 rg 0 0 5 5 re f",
+        ),
+    ]);
+    render_support::raw_pdf(&objects)
+}
+
+/// **A page culled to rectangles is the page inside them** (RC-12.5,
+/// `docs/design/render-controls.md`, ruling 5): every region fixture and every
+/// shape of ruling 5's image runs, culled to a lattice of rectangles at seven
+/// scales, is the whole render byte for byte inside each rectangle, and its
+/// display list's replay under the cull is the direct render under it; a tile
+/// culled to its own rectangle is the tile. And on a page whose left half
+/// holds a mark of every kind — a fill, a stroke, glyphs, an image alone and
+/// a run of two, an `sh` and a pattern fill — culled to its right half,
+/// nothing is painted on the left half and the right half is the page's,
+/// while the page screened to one bit by error diffusion is drawn whole.
+#[test]
+fn a_page_culled_to_rectangles_is_the_page_inside_them() {
+    const SCALES: [f64; 7] = [0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0];
+    for fixture in fixtures().into_iter().chain(run_shapes()) {
+        with_page(&fixture, |page| {
+            let list = page.display_list();
+            for scale in SCALES {
+                let what = format!("{} at {scale}x", fixture.name);
+                let options = RenderOptions {
+                    scale,
+                    ..RenderOptions::default()
+                };
+                let whole = page.render(&options);
+                let rects = lattice(whole.width, whole.height);
+                let culled_options = RenderOptions {
+                    cull_to: Some(rects.clone()),
+                    ..options.clone()
+                };
+                let culled = page.render(&culled_options);
+                assert_eq!(
+                    (culled.width, culled.height),
+                    (whole.width, whole.height),
+                    "{what}"
+                );
+                if let Some((x, y)) = parting_inside(&culled, &whole, &rects) {
+                    panic!("{what}: the culled page parts from the page at ({x}, {y})");
+                }
+                assert!(
+                    list.render(&culled_options).data == culled.data,
+                    "{what}: a display list's replay under the cull is the direct render"
+                );
+                let tile = PixelRegion::new(
+                    whole.width / 5,
+                    whole.height / 4,
+                    (whole.width / 2).max(1),
+                    (whole.height / 3).max(1),
+                );
+                let tiled = page.render(&RenderOptions {
+                    region: Some(tile),
+                    ..options.clone()
+                });
+                let culled_tile = page.render(&RenderOptions {
+                    region: Some(tile),
+                    cull_to: Some(vec![tile]),
+                    ..options.clone()
+                });
+                assert!(
+                    culled_tile.data == tiled.data,
+                    "{what}: a tile culled to its own rectangle is the tile"
+                );
+            }
+        });
+    }
+
+    let document = Document::open(marks_page()).expect("it opens");
+    let page = document.page(0).expect("a page");
+    for scale in SCALES {
+        let options = RenderOptions {
+            scale,
+            ..RenderOptions::default()
+        };
+        let whole = page.render(&options);
+        assert!(whole.warnings.is_empty(), "{:?}", whole.warnings);
+        let half = whole.width / 2;
+        let right = PixelRegion::new(half, 0, whole.width - half, whole.height);
+        let culled_options = RenderOptions {
+            cull_to: Some(vec![right]),
+            ..options.clone()
+        };
+        let culled = page.render(&culled_options);
+        // Diffusion carries each pixel's error to its neighbours, so a page
+        // screened by it is drawn whole whatever it is culled to.
+        assert!(
+            page.render_bilevel(&culled_options, Screening::ErrorDiffusion)
+                .data
+                == page
+                    .render_bilevel(&options, Screening::ErrorDiffusion)
+                    .data,
+            "at {scale}x a diffused page is the whole page's"
+        );
+        if let Some((x, y)) = parting_inside(&culled, &whole, &[right]) {
+            panic!("at {scale}x the right half parts from the page's at ({x}, {y})");
+        }
+        let left = |bitmap: &tinker_pdf::Bitmap| -> usize {
+            (0..bitmap.height)
+                .map(|y| {
+                    let row = y as usize * bitmap.stride;
+                    bitmap.data[row..row + half as usize * 3]
+                        .chunks_exact(3)
+                        .filter(|pixel| *pixel != [255, 255, 255])
+                        .count()
+                })
+                .sum()
+        };
+        assert!(
+            left(&whole) > 500,
+            "at {scale}x the page's left half holds its marks"
+        );
+        assert_eq!(
+            left(&culled),
+            0,
+            "at {scale}x no mark wholly outside the rectangle is painted"
+        );
+    }
+}

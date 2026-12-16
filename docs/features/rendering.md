@@ -1716,6 +1716,28 @@ as by the page's (the render crate's `a_layout_only_render_asks_for_no_decode`,
 `with_the_no_interpolation_hint_an_interpolated_image_draws_as_one_without_it`,
 `render_options.rs`'s `layout_only_output_is_pinned`).
 
+**Culling to rectangles** ([design](../design/render-controls.md), "Culling
+to rectangles"). `RenderOptions::cull_to`, `None` by default, takes rectangles
+of the page's pixels, in `RenderOptions::region`'s coordinates
+(`Renderer::with_cull_to`): a fill, a stroke, a glyph, an image or an `sh`
+whose bounds in the page frame miss every rectangle is not painted. A fill's
+bounds are its region — its path's box with a pixel of slack, cut by the
+clip's and the soft mask's rectangles — a stroke's its outline's, a glyph's
+its placed mask's or its path's region, an image's its unit square's pixels
+with a pixel of slack, and `sh`'s what the clip and the soft mask leave of the
+page; all of them the page frame's, so a tile and the page skip the same
+calls (ruling 5). The skip comes after the call's image-run decision: a fill
+or a glyph still ends the run, and an image still ends or joins one, its
+coverage joining the run's so every later image is asked about overlap as on
+the page, and taken back (`Fragments::clear`) before the run composites.
+Clips, `q` and `Q`, marked content, forms, groups, soft masks and a glyph's
+share of a text clip always run, and a tiling cell's content is drawn whole,
+its fill culled by the fill's bounds. Inside the rectangles the render is the
+whole render byte for byte and nothing wholly outside them is painted; a page
+screened to one bit by error diffusion, whose bits carry their neighbours'
+error, is drawn whole (`render_regions.rs`'s
+`a_page_culled_to_rectangles_is_the_page_inside_them`).
+
 **Optional content** (8.11). The render's configuration — the catalog's
 `/OCProperties` `/D`, or the entry of `/Configs` `RenderOptions::layers`
 chooses — and the overrides it names are resolved once a render, by the
@@ -2588,6 +2610,8 @@ class keeps), `hard_edge` (`HardEdge::Half`; the rule at 0 bits),
 or draws in black, above),
 `layout_only` and `no_interpolation` (each off; every image its placeholder
 undecoded, and every image unsmoothed, above),
+`cull_to` (`None`; the rectangles of the page's pixels outside which no call
+is painted, above),
 `transparent` (off; on starts a page whose format has alpha with
 nothing painted rather than white), `premultiplied` (off), `stats` (off;
 on counts the render's work, below) and `parallelism` (`Parallelism::Serial`;

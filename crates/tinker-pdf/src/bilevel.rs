@@ -224,7 +224,16 @@ fn screened(
                 stats: drawn.stats,
             }
         }
-        Screening::ErrorDiffusion => diffused(options, &base, page, grey),
+        // Diffusion carries each pixel's error on to its neighbours, so a
+        // pixel outside the rectangles a render is culled to would carry the
+        // culled page's error into them: the page is drawn whole.
+        Screening::ErrorDiffusion => {
+            let whole = RenderOptions {
+                cull_to: None,
+                ..base
+            };
+            diffused(options, &whole, page, grey)
+        }
     }
 }
 

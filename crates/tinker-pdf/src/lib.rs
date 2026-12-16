@@ -1278,6 +1278,18 @@ pub struct RenderOptions {
     /// `/Interpolate` were false (8.9.5.3), so an image that asked to be
     /// smoothed when magnified is drawn as one that did not. Off by default.
     pub no_interpolation: bool,
+    /// Culls the render to rectangles of the page's pixels
+    /// (`docs/design/render-controls.md`, "Culling to rectangles"), in the
+    /// coordinates [`RenderOptions::region`] takes: a fill, a stroke, a glyph,
+    /// an image or an `sh` whose bounds miss every rectangle is not painted,
+    /// so a viewer drawing what changed pays for what is inside it. Inside
+    /// the rectangles the render is the render without them byte for byte,
+    /// and nothing wholly outside them is painted; between, a mark that
+    /// reaches into one is drawn whole. Clips, groups, soft masks and a
+    /// tiling cell's content always run, and a 1-bit page screened by error
+    /// diffusion, whose bits carry their neighbours' error, is drawn whole.
+    /// `None`, the default, paints everything.
+    pub cull_to: Option<Vec<PixelRegion>>,
 }
 
 /// A page drawn in two colours by the coverage of what it paints, for high
@@ -1362,6 +1374,7 @@ impl Default for RenderOptions {
             black: Black::NONE,
             layout_only: false,
             no_interpolation: false,
+            cull_to: None,
         }
     }
 }
@@ -5049,6 +5062,7 @@ pub(crate) fn draw_canvas<S: Drawn>(
         .with_controls(options.cull, options.black)
         .with_layout_only(options.layout_only)
         .with_no_interpolation(options.no_interpolation)
+        .with_cull_to(options.cull_to.as_deref())
         .with_halftones(source.screens_by_halftones());
     if let Some(cancel) = &options.cancel {
         renderer = renderer.with_cancel(cancel.clone());

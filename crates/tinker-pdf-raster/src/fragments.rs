@@ -145,6 +145,38 @@ impl Fragments {
         self.data.iter().all(|byte| *byte == 0)
     }
 
+    /// Takes back everything accumulated over the device rectangle
+    /// `(x0, y0, width, height)`, at both depths, so the run composites
+    /// nothing there: the draws a render culled to rectangles joined the run
+    /// with, for its decisions, and does not paint
+    /// (`docs/design/render-controls.md`, "Culling to rectangles").
+    pub fn clear(&mut self, (x0, y0, width, height): (i32, i32, u32, u32)) {
+        let per = self.channels.saturating_add(1);
+        let right = x0.saturating_add(i32::try_from(width).unwrap_or(i32::MAX));
+        let bottom = y0.saturating_add(i32::try_from(height).unwrap_or(i32::MAX));
+        let (left, top) = (x0.max(self.x0), y0.max(self.y0));
+        let right = right.min(
+            self.x0
+                .saturating_add(i32::try_from(self.width).unwrap_or(i32::MAX)),
+        );
+        let bottom = bottom.min(
+            self.y0
+                .saturating_add(i32::try_from(self.height).unwrap_or(i32::MAX)),
+        );
+        for y in top..bottom {
+            let (Some(start), Some(end)) = (self.at(left, y), self.at(right - 1, y)) else {
+                continue;
+            };
+            let end = end.saturating_add(per);
+            if let Some(row) = self.data.get_mut(start..end) {
+                row.fill(0);
+            }
+            if let Some(row) = self.wide.as_mut().and_then(|wide| wide.get_mut(start..end)) {
+                row.fill(0);
+            }
+        }
+    }
+
     /// The index of a device pixel, or `None` outside the run.
     fn at(&self, x: i32, y: i32) -> Option<usize> {
         let col = i64::from(x) - i64::from(self.x0);
@@ -510,5 +542,49 @@ impl Fragments {
                 canvas.blend_tints_level(x, y, &tints, 255, level, blend);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A rectangle cleared holds nothing at either depth, the pixels beside
+    /// it keep what they held, and a rectangle reaching past the run clears
+    /// only the run's own pixels.
+    #[test]
+    fn a_cleared_rectangle_holds_nothing_and_the_rest_is_kept() {
+        let colour = Color {
+            r: 10,
+            g: 20,
+            b: 30,
+            a: 255,
+        };
+        let mut run = Fragments::wide(0, 0, 4, 2);
+        for y in 0..2 {
+            for x in 0..4 {
+                run.add_wide(x, y, colour, [2570, 5140, 7710], 200, (65_535, 51_400));
+            }
+        }
+        run.clear((1, 0, 2, 2));
+        let pixel = |run: &Fragments, x, y| {
+            let at = run.at(x, y).expect("inside the run");
+            let wide = run.wide.as_ref().expect("a wide run");
+            (run.data[at..at + 4].to_vec(), wide[at..at + 4].to_vec())
+        };
+        for (x, y) in [(1, 0), (2, 0), (1, 1), (2, 1)] {
+            assert_eq!(pixel(&run, x, y), (vec![0; 4], vec![0; 4]), "({x}, {y})");
+        }
+        for (x, y) in [(0, 0), (3, 0), (0, 1), (3, 1)] {
+            let (bytes, wide) = pixel(&run, x, y);
+            assert_eq!(bytes[3], 200, "({x}, {y}) keeps its coverage");
+            assert!(wide[3] > 0, "({x}, {y}) keeps it at sixteen bits");
+        }
+        run.clear((-5, -5, 20, 20));
+        assert!(run.is_empty());
+        assert!(run
+            .wide
+            .as_ref()
+            .is_some_and(|wide| wide.iter().all(|v| *v == 0)));
     }
 }

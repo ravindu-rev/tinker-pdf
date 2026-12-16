@@ -1680,6 +1680,10 @@ struct ImageRun {
     /// smaller than the frame does not cut: where a render of the whole page
     /// would ask whether a new draw overlaps the run ([`RunReach`]).
     framed: Bounds,
+    /// The page-frame rectangles of the draws a render culled to rectangles
+    /// joined the run with and does not paint ([`Renderer::with_cull_to`]):
+    /// taken back from the fragments before the run composites.
+    culled: Vec<Bounds>,
 }
 
 /// Whichever resource dictionary is in force: the caller's, or a form's own.
@@ -1988,6 +1992,9 @@ pub struct Renderer<'g> {
     /// Whether every image is sampled as if its `/Interpolate` were false.
     /// See [`Renderer::with_no_interpolation`].
     no_interpolation: bool,
+    /// The page-frame rectangles the render is culled to, or `None` for the
+    /// whole page. See [`Renderer::with_cull_to`].
+    cull_to: Option<Arc<[Bounds]>>,
     /// Glyphs being shown: what they paint is text however it is painted.
     showing: u32,
     /// The count of open text objects at each save, innermost last: what its
@@ -2657,6 +2664,7 @@ impl<'g> Renderer<'g> {
             black: tinker_pdf_content::Black::NONE,
             layout_only: false,
             no_interpolation: false,
+            cull_to: None,
             showing: 0,
             text_saves: Vec::new(),
             text_streams: Vec::new(),
@@ -3187,6 +3195,54 @@ impl<'g> Renderer<'g> {
     pub fn with_no_interpolation(mut self, no_interpolation: bool) -> Self {
         self.no_interpolation = no_interpolation;
         self
+    }
+
+    /// Culls the render to `rects`, rectangles of the page's pixels
+    /// (`docs/design/render-controls.md`, "Culling to rectangles"): a fill, a
+    /// stroke, a glyph, an image or an `sh` whose bounds in the page frame
+    /// miss every one of them is not painted. The bounds are the page
+    /// frame's, never the canvas's, so a tile and the page skip the same
+    /// calls (ruling 5): a fill's are its region, its path's box with a
+    /// pixel of slack, cut by the clip's and the soft mask's rectangles; a
+    /// stroke's its outline's, which its pen widens; a glyph's its placed
+    /// mask's or, drawn as a path, its path's region; an image's its unit
+    /// square's pixels with a pixel of slack; `sh`'s what the clip and the
+    /// soft mask leave of the page. The skip comes after a call's image-run
+    /// decision: a fill, a stroke, a glyph or `sh` still ends the run it
+    /// ends, and an image still ends or joins one, its coverage joining the
+    /// run's so that every later image is asked about overlap as on the
+    /// page, and is taken back before the run composites. Clips, `q` and
+    /// `Q`, marked content, forms, groups and soft masks always run, and so
+    /// does a glyph's share of a text clip. So inside the rectangles the
+    /// render is the whole render byte for byte, and nothing wholly outside
+    /// them is painted. A tiling cell's content is drawn whole, its fill
+    /// culled by the fill's bounds. `None`, the default, paints everything.
+    #[must_use]
+    pub fn with_cull_to(mut self, rects: Option<&[PixelRegion]>) -> Self {
+        self.cull_to = rects.map(|rects| {
+            rects
+                .iter()
+                .map(|rect| Bounds {
+                    left: i64::from(rect.x),
+                    top: i64::from(rect.y),
+                    right: i64::from(rect.x) + i64::from(rect.width),
+                    bottom: i64::from(rect.y) + i64::from(rect.height),
+                })
+                .collect()
+        });
+        self
+    }
+
+    /// Whether a paint that can put ink on the page-frame pixels `region`
+    /// gives is culled: the render is culled to rectangles and the region
+    /// meets none of them ([`Renderer::with_cull_to`]). The region is worked
+    /// out only for a render that is culled.
+    fn culls(&self, region: impl FnOnce(&Self) -> Bounds) -> bool {
+        let Some(rects) = &self.cull_to else {
+            return false;
+        };
+        let region = region(self);
+        rects.iter().all(|rect| rect.meet(region).is_empty())
     }
 
     /// The contrast curve the coverage made now takes: the render's, while a
@@ -3751,9 +3807,12 @@ impl<'g> Renderer<'g> {
     /// Composites the run held back so far, if any: [`Renderer::flush_run`]
     /// less the shadows, for the one call site that has told them already.
     fn composite_run(&mut self) {
-        let Some(run) = self.run.take() else {
+        let Some(mut run) = self.run.take() else {
             return;
         };
+        for culled in &run.culled {
+            run.fragments.clear(culled.rect());
+        }
         let stop = self.stop_predicate();
         let combined = self.combined_mask();
         let clip = combined
@@ -5087,6 +5146,9 @@ impl<'g> Renderer<'g> {
         paint: Paint<'_>,
         family: ColorFamily,
     ) {
+        if self.culls(|this| this.page_region(shape)) {
+            return;
+        }
         match self.glyphs.pattern(name) {
             Some(PatternPaint::Shading(shading, matrix)) => {
                 // A mesh too large to paint is reported as the unpainted
@@ -6249,6 +6311,9 @@ impl<'g> Renderer<'g> {
         if self.stopping() {
             return;
         }
+        if self.culls(|this| this.page_region(shape)) {
+            return;
+        }
         let plating = self.plating(paint);
         if matches!(plating, Plating::Nothing) {
             return;
@@ -6362,6 +6427,9 @@ impl<'g> Renderer<'g> {
         mode: RasterBlend,
         set: &DeviceSet,
     ) {
+        if self.culls(|_| placed_bounds(origin, (local.x0, local.y0, local.width, local.height))) {
+            return;
+        }
         let plating = self.plating(paint);
         if matches!(plating, Plating::Nothing) {
             return;
@@ -6462,6 +6530,9 @@ impl<'g> Renderer<'g> {
         mode: RasterBlend,
         set: &DeviceSet,
     ) {
+        if self.culls(|_| placed_bounds(origin, (local.x0, local.y0, local.width, local.height))) {
+            return;
+        }
         let plating = self.plating(paint);
         if matches!(plating, Plating::Nothing) {
             return;
@@ -6545,6 +6616,9 @@ impl<'g> Renderer<'g> {
     /// records is the coverage through the clip, without the soft mask.
     fn fill_stripes_in_slot(&mut self, path: &Path, state: &GraphicsState, order: SubpixelOrder) {
         if self.stopping() {
+            return;
+        }
+        if self.culls(|this| this.page_region(Shape::Fill(path, FillRule::NonZero))) {
             return;
         }
         let paint = Paint::fill(state);
@@ -6892,6 +6966,21 @@ impl<'g> Renderer<'g> {
         if ends || overlaps {
             self.composite_run();
         }
+        // Culled to rectangles, after the decision, which is the page's: a
+        // draw on its own paints nothing, and one that joins the run joins
+        // it, so later draws are asked about overlap as on the page, and is
+        // taken back before the run composites. Its unit square's pixels with
+        // a pixel of slack, every one of them outside every rectangle.
+        let reach = framed.map_or(Bounds::NONE, |framed| Bounds {
+            left: framed.left - SLACK,
+            top: framed.top - SLACK,
+            right: framed.right + SLACK,
+            bottom: framed.bottom + SLACK,
+        });
+        let culled = self.culls(|_| reach);
+        if culled && direct {
+            return;
+        }
         // The image is one element (11.4.6, 11.4.8): its shape added to what
         // it paints into, and in a knockout group, where it draws on its own,
         // the initial state put back under it — after the run it ends is
@@ -7024,6 +7113,7 @@ impl<'g> Renderer<'g> {
             plate_bytes: run_bytes,
             covered: (i32::MAX, i32::MAX, i32::MIN, i32::MIN),
             framed: Bounds::NONE,
+            culled: Vec::new(),
         });
         match &source {
             Some(source) => accumulate_plate_image(
@@ -7052,6 +7142,9 @@ impl<'g> Renderer<'g> {
         }
         if let Some(framed) = framed {
             run.framed = run.framed.hull(framed);
+        }
+        if culled {
+            run.culled.push(reach);
         }
         #[cfg(test)]
         if let Some(shadows) = self.shadows.as_mut() {
@@ -7444,6 +7537,20 @@ impl Bounds {
             span(self.left, self.right),
             span(self.top, self.bottom),
         )
+    }
+}
+
+/// The page-frame pixels a glyph's mask of `(x0, y0, width, height)` in its
+/// own frame covers placed with its pixel (0, 0) at `origin`: what
+/// [`Renderer::placed_glyph`] windows.
+fn placed_bounds(origin: [i32; 2], (x0, y0, width, height): (i32, i32, u32, u32)) -> Bounds {
+    let left = i64::from(origin[0]) + i64::from(x0);
+    let top = i64::from(origin[1]) + i64::from(y0);
+    Bounds {
+        left,
+        top,
+        right: left + i64::from(width),
+        bottom: top + i64::from(height),
     }
 }
 
@@ -8623,6 +8730,9 @@ impl Device for Renderer<'_> {
         // which is what keeps its clip, soft mask and alpha constant.
         self.flush_run();
         if self.skips_paint() {
+            return;
+        }
+        if self.culls(Self::page_limit) {
             return;
         }
         let painting = self.painting(state);
