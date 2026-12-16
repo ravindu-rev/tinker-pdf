@@ -255,7 +255,13 @@ impl crate::Page {
     /// nothing and report nothing: a colour a render reads to composite is
     /// not one it met painting.
     pub(crate) fn simulation(&self, options: &RenderOptions) -> Simulation {
-        let (width, height) = self.pixel_size(options);
+        self.simulation_sized(self.pixel_size(options))
+    }
+
+    /// [`crate::Page::simulation`] for a page `width` by `height` pixels: the
+    /// size a render in bands draws it at, whose plates its plan holds within
+    /// `MAX_PLATE_BYTES` as a render drawn whole holds its own.
+    pub(crate) fn simulation_sized(&self, (width, height): (u32, u32)) -> Simulation {
         let defined = defined_on_page(&self.doc, &self.inner);
         let inventory: Vec<SpotColorant> = defined.iter().map(|(spot, _)| spot.clone()).collect();
         let planned = plan(&inventory, &[], u64::from(width) * u64::from(height));

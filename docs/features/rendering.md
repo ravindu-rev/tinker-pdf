@@ -2748,6 +2748,23 @@ frame's first for a page, as `to_netpbm` counts a bitmap's rows, and an error
 diffusion's carried error, a plane each, goes on from the row above. What
 `to_netpbm` writes no file of, `begin` refuses as the PNG sink does.
 
+**Past the pixel cap** (RC-16.5). A render in bands allocates a band, not the
+page, so its bands are drawn at the asked scale whatever the page's area:
+`Page::scales` holds a page by its area — `MAX_PAGE_PIXELS`, as
+`Page::render`, a region and `Page::pixel_size` hold it, which keep that
+answer — and the banded doors' sheet (`Sheet::in_bands`) by each side alone,
+up to `MAX_BANDED_SIDE`, 134 217 727 pixels: the farthest device row the
+filler reaches, its sixteen sub-scanlines a row counted in 32 bits, which is
+under PNG's own limit, so the PNG and the Netpbm sinks draw one page. A page
+whose side passes it at the asked scale is scaled down to fit, keeping its
+aspect, and says so with `PageScaledDown`, as the area clamp does; a page
+under the area cap is drawn exactly as `Page::render` draws it. Each band is
+a region of the page at that scale through the one pipeline, its canvas at
+the band's corner of the page frame; a render simulating overprint plans its
+plates for the page at that size. A page drawn whole and handed over in bands
+— one the list does not retain, and the other cases above — keeps the area
+clamp, since it holds the page.
+
 `Page::display_list()` returns a `DisplayList` — the page interpreted once —
 whose `render(&RenderOptions)` returns what `Page::render` returns for the
 same options, at any scale and for any region, without interpreting the page
@@ -3519,7 +3536,16 @@ under it, so the copy holds every canvas the walk closes onto.
   RGB, RGB with alpha transparent and premultiplied, ink, and sixteen bits —
   in bands of 1, 37 and 256 rows into a `NetpbmSink` of every member, PBM and
   the inkmap by each screening, and holds each file to the page's own
-  `to_netpbm` byte for byte. `determinism.rs`'s
+  `to_netpbm` byte for byte.
+  `a_page_past_the_pixel_cap_renders_in_bands_at_the_asked_scale` draws a
+  page of pixel-aligned rectangles at 8 200 pixels a side, past
+  `MAX_PAGE_PIXELS`, in bands through a sink that holds every band's rows to
+  the greys it computes from the rectangles and keeps none, and holds the PNG
+  written to a header of that size and the render to no `PageScaledDown`,
+  `Page::pixel_size` and a region of the page to the clamp, and the page under
+  the cap in bands to `Page::render`'s PNG; `lib.rs`'s
+  `the_banded_side_clamp_scales_a_side_past_it_down` holds the side clamp's
+  arithmetic. `determinism.rs`'s
   `a_page_rendered_in_bands_to_png_is_the_same_bytes_on_every_target` pins
   the `text` page's PNG at 300 dpi in 37-row bands (`BANDED_PNG`).
 - The bitmap toolbox: `crates/tinker-pdf/tests/bitmap_toolbox.rs` holds every

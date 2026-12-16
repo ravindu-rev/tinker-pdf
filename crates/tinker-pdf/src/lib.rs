@@ -302,7 +302,9 @@ pub use command_stream::{
 };
 /// A page rendered in bands into a sink ([`Page::render_into`]), and the
 /// sink that writes a PNG as the bands arrive.
-pub use display::banded::{Band, BandSink, BandedPage, BandedRender, PngSink, DEFAULT_BAND_ROWS};
+pub use display::banded::{
+    Band, BandSink, BandedPage, BandedRender, PngSink, DEFAULT_BAND_ROWS, MAX_BANDED_SIDE,
+};
 pub use display::DisplayList;
 /// A whole document searched — its page text joined across lines, blocks and
 /// pages — through a cursor that finds the next or previous hit:
@@ -3677,11 +3679,12 @@ impl Page {
     }
 
     /// What a render reads of this page's geometry: its crop box and its
-    /// rotation ([`Sheet`]).
+    /// rotation ([`Sheet`]), its size held by its area.
     pub(crate) fn sheet(&self) -> Sheet {
         Sheet {
             crop: self.crop_box(),
             rotation: self.rotation(),
+            clamp: Clamp::Area,
         }
     }
 
@@ -3946,11 +3949,36 @@ impl Page {
         simulation: Option<separations::Simulation>,
         paint: impl FnOnce(&mut tinker_pdf_render::Renderer<'_>, &resources::PageResources),
     ) -> Layer {
+        self.draw_layer_on(
+            self.sheet(),
+            options,
+            frame,
+            resources,
+            draws,
+            simulation,
+            paint,
+        )
+    }
+
+    /// [`Page::draw_layer`] on `sheet`, this page's [`Page::sheet`] with its
+    /// size held as `sheet` holds it: by its area, or, for a band of a render
+    /// in bands, by each side ([`Sheet::in_bands`]).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn draw_layer_on(
+        &self,
+        sheet: Sheet,
+        options: &RenderOptions,
+        frame: Option<(f64, f64, f64, f64)>,
+        resources: &resources::PageResources,
+        draws: stats::Draws,
+        simulation: Option<separations::Simulation>,
+        paint: impl FnOnce(&mut tinker_pdf_render::Renderer<'_>, &resources::PageResources),
+    ) -> Layer {
         // The proof the page draws through, and where its output intent was
         // asked for and gave none, the warning the render says it with.
         let proofed = self.proofed(options);
         let mut layer = draw_sheet(
-            self.sheet(),
+            sheet,
             resources.page_group_space(&self.inner),
             options,
             frame,
@@ -4230,6 +4258,22 @@ pub(crate) struct Sheet {
     pub(crate) crop: (f64, f64, f64, f64),
     /// `/Rotate`, normalized to 0, 90, 180 or 270.
     pub(crate) rotation: u16,
+    /// How the page's size is held: by its area, as every render drawn whole
+    /// and [`Page::pixel_size`] hold it, or by each side, as a render in bands
+    /// holds it ([`Sheet::in_bands`]).
+    pub(crate) clamp: Clamp,
+}
+
+/// How a render holds a page's size ([`Sheet::scales`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Clamp {
+    /// By its area: a page whose area at the asked scale would pass
+    /// `MAX_PAGE_PIXELS` is scaled down to fit, because a render drawn whole
+    /// allocates the page.
+    Area,
+    /// By each side alone, held to [`MAX_BANDED_SIDE`]: a render in bands
+    /// allocates a band (RC-16.5, `docs/design/banded-output.md`).
+    Side,
 }
 
 impl Sheet {
@@ -4244,10 +4288,39 @@ impl Sheet {
         }
     }
 
-    /// [`Page::pixel_size`]'s answer.
+    /// This sheet with its size held by each side, as a render in bands
+    /// holds it: the page drawn at the asked scale whatever its area, each
+    /// side up to [`MAX_BANDED_SIDE`].
+    pub(crate) fn in_bands(self) -> Sheet {
+        Sheet {
+            clamp: Clamp::Side,
+            ..self
+        }
+    }
+
+    /// [`Page::pixel_size`]'s answer, for a sheet held by its area.
     pub(crate) fn pixel_size(&self, options: &RenderOptions) -> (u32, u32) {
         let (w, h) = self.size();
-        tinker_pdf_render::page_pixels(w, h, self.scales(options).1)
+        self.pixels(w, h, self.scales(options).1)
+    }
+
+    /// The page's pixels at `applied`, its sides `w` by `h` points, each
+    /// rounded outward and held as the sheet holds them.
+    fn pixels(&self, w: f64, h: f64, applied: f64) -> (u32, u32) {
+        match self.clamp {
+            Clamp::Area => tinker_pdf_render::page_pixels(w, h, applied),
+            Clamp::Side => {
+                let side = |v: f64| {
+                    if !v.is_finite() || v <= 0.0 {
+                        return 1u32;
+                    }
+                    // Within `1..=MAX_BANDED_SIDE` by the clamp, so the cast
+                    // is exact.
+                    (v * applied).ceil().clamp(1.0, f64::from(MAX_BANDED_SIDE)) as u32
+                };
+                (side(w), side(h))
+            }
+        }
     }
 
     /// The scale asked for and the scale that will be used, in that order.
@@ -4267,7 +4340,11 @@ impl Sheet {
         // The canvas is clamped for an enormous page; the transform has to be
         // clamped by the same factor or the content is drawn full-size onto a
         // smaller surface, which crops instead of scaling.
-        (scale, tinker_pdf_render::page_scale(w, h, scale))
+        let applied = match self.clamp {
+            Clamp::Area => tinker_pdf_render::page_scale(w, h, scale),
+            Clamp::Side => side_scale(w, h, scale),
+        };
+        (scale, applied)
     }
 
     /// The rectangle of the page's pixels a render of `options` draws, and
@@ -4291,7 +4368,7 @@ impl Sheet {
         // covering the whole page, whose translation is zero — so a tile and a
         // page take one code path here as well as in the renderer, and there is
         // no un-tiled spelling left for a defect to hide in.
-        let (full_width, full_height) = tinker_pdf_render::page_pixels(w, h, applied);
+        let (full_width, full_height) = self.pixels(w, h, applied);
         let full = PixelRegion::new(0, 0, full_width, full_height);
         // A part's own rectangle, as the page's pixels it covers, when the
         // caller named no region. Already trimmed to the page, so it is never
@@ -4318,6 +4395,29 @@ impl Sheet {
     /// (ruling 5).
     pub(crate) fn base_at(&self, applied: f64) -> Matrix {
         tinker_pdf_render::page_view_transform(self.crop, self.rotation, applied)
+    }
+}
+
+/// The scale a render in bands draws a page `w` by `h` points at, asked
+/// `scale` (finite and positive): `scale` where each side, rounded outward as
+/// `page_pixels` rounds it, is within [`MAX_BANDED_SIDE`], and otherwise
+/// scaled down by the longer side's share of it, keeping the page's aspect.
+/// `sqrt`-free and in IEEE 754's four operations, which are correctly rounded
+/// on every target (ruling 4).
+fn side_scale(w: f64, h: f64, scale: f64) -> f64 {
+    let side = |v: f64| {
+        if !v.is_finite() || v <= 0.0 {
+            1.0
+        } else {
+            (v * scale).ceil().max(1.0)
+        }
+    };
+    let longest = side(w).max(side(h));
+    let most = f64::from(MAX_BANDED_SIDE);
+    if longest <= most {
+        scale
+    } else {
+        scale * (most / longest)
     }
 }
 
@@ -4947,5 +5047,55 @@ mod tests {
         let info = build_info();
         assert_eq!(info.version, VERSION);
         assert!(info.spec.contains("32000"));
+    }
+
+    /// **A render in bands holds a page by each side**: a page whose sides at
+    /// the asked scale are within `MAX_BANDED_SIDE` is drawn at that scale,
+    /// whatever its area, where a render drawn whole scales it down; and one
+    /// whose longer side passes it is scaled down by that side's share,
+    /// keeping its aspect, its sides at most the clamp.
+    #[test]
+    fn the_banded_side_clamp_scales_a_side_past_it_down() {
+        let at = |scale: f64| RenderOptions {
+            scale,
+            ..RenderOptions::default()
+        };
+        let square = Sheet {
+            crop: (0.0, 0.0, 100.0, 100.0),
+            rotation: 0,
+            clamp: Clamp::Area,
+        };
+        let banded = square.in_bands();
+        assert_eq!(banded.scales(&at(82.0)), (82.0, 82.0));
+        assert_eq!(banded.pixel_size(&at(82.0)), (8_200, 8_200));
+        let (_, whole) = square.scales(&at(82.0));
+        assert!(
+            whole < 82.0,
+            "drawn whole, the page is scaled down: {whole}"
+        );
+        let (width, height) = square.pixel_size(&at(82.0));
+        assert!(u64::from(width) * u64::from(height) <= tinker_pdf_render::MAX_PAGE_PIXELS);
+
+        let tall = Sheet {
+            crop: (0.0, 0.0, 1.0, 1000.0),
+            ..banded
+        };
+        let (asked, applied) = tall.scales(&at(200_000.0));
+        assert_eq!(asked, 200_000.0);
+        assert!(
+            applied < asked,
+            "past the side clamp, the page is scaled down"
+        );
+        let (width, height) = tall.pixel_size(&at(200_000.0));
+        assert!(
+            height <= MAX_BANDED_SIDE && height + 1 >= MAX_BANDED_SIDE,
+            "the longer side at the clamp: {height}"
+        );
+        assert_eq!(
+            width,
+            (applied).ceil() as u32,
+            "the other side by the same factor"
+        );
+        assert_eq!(MAX_BANDED_SIDE, 134_217_727);
     }
 }

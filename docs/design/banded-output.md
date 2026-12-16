@@ -254,13 +254,15 @@ allocation that fails aborts the process. A banded render allocates a band, so
 its doors render at the asked scale whatever the page's area: `Page::scales`
 takes the clamp it applies — the page's area for `Page::render`, a region and
 `Page::pixel_size`, which keep today's answer, and for the banded doors each
-side held to 2 147 483 647 pixels, PNG's limit (11.2.2), which Netpbm shares
-here so the two sinks draw one page. A page whose side passes it at the asked
-scale is scaled down to fit, keeping its aspect, and reports
+side held to `MAX_BANDED_SIDE`, 134 217 727 pixels: the farthest device row
+the filler reaches, which counts sixteen sub-scanlines a row in an `i32`, so
+`i32::MAX / 16`. It is under PNG's limit (11.2.2), 2 147 483 647, and Netpbm
+shares it here so the two sinks draw one page. A page whose side passes it at
+the asked scale is scaled down to fit, keeping its aspect, and reports
 `PageScaledDown`, as the area clamp does; a page under the area cap is drawn
 exactly as `Page::render` draws it. Each band is a region of the unclamped
 page through the one pipeline, its canvas at the band's corner: the row index
-fits the canvas's `i32` origin, since a side is under `2^31`.
+fits the canvas's `i32` origin, since a side is under `2^27`.
 
 ### The memory account (RC-16.6a)
 
@@ -341,6 +343,6 @@ Where SU-12's coverage check has landed, the new API is projected or named in
 | **Decoded images are held for the whole page**: an image is decoded once, at the size it is drawn, and kept in the list's caches for every band, so a page of large images holds them all by its last band, and a full-page scan at 300 dpi is a whole page of pixels whatever the band height | Named, not folded into the bound: the account's pages draw no image; P-10's levels never decode an image larger than it is drawn; a caller with a page of large images renders it no larger than a whole render would hold |
 | **A page past the cap costs time in proportion to its area**, and each band replays the whole list | It renders only on the banded doors, at the scale the caller asked for, so the time is the caller's to spend; the cancel token stops the drawing between bands and inside one, and every band is still handed over |
 | A run of image draws across a cut parts a banded page from the whole one (ruling 5's named exception) | The cuts keep every run of two or more image draws in one band, as P-15's planner does; a band may be taller than asked, and a page one run covers draws as one band |
-| A wide page's one row is large: a band is at least one row, and a page 2 147 483 647 pixels wide is gigabytes a row | A band's bytes are `width × rows ×` bytes a pixel, stated here; the caller chooses the rows with the width in mind, and a side past PNG's limit is scaled down |
+| A wide page's one row is large: a band is at least one row, and a page 134 217 727 pixels wide is hundreds of megabytes a row | A band's bytes are `width × rows ×` bytes a pixel, stated here; the caller chooses the rows with the width in mind, and a side past `MAX_BANDED_SIDE` is scaled down |
 | Error diffusion in bands drifts from the whole page | The carried row and the dropped count are the whole page's diffusion state at that row; RC-16.4's test at band heights 1, 37 and 256 |
 | The writer's open chunk grows without bound | One write's output is bounded by the deflater's constants above; nothing the writer holds is sized from the image's height |

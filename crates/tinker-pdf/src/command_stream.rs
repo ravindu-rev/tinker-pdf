@@ -222,6 +222,7 @@ impl CommandStream {
         Sheet {
             crop: page.crop,
             rotation: page.rotation,
+            clamp: crate::Clamp::Area,
         }
     }
 

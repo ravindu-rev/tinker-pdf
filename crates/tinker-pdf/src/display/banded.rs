@@ -37,6 +37,17 @@ use crate::{
 /// A4 page's 3 509 rows in fourteen bands.
 pub const DEFAULT_BAND_ROWS: u32 = 256;
 
+/// The most pixels a side of a page rendered in bands may have: 134 217 727,
+/// `i32::MAX / 16`, the farthest device row the filler reaches, counting its
+/// sixteen sub-scanlines a row in 32 bits. A render in bands draws the page at
+/// the asked scale whatever its area, as no band holds the page; a page whose
+/// side would pass this at that scale is scaled down to fit, keeping its
+/// aspect, and says so with `RenderWarning::PageScaledDown`, as a render
+/// drawn whole does past `MAX_PAGE_PIXELS`. It is under PNG's own limit,
+/// `2^31 − 1` (ISO/IEC 15948 11.2.2), and the Netpbm family states none, so
+/// every sink draws one page.
+pub const MAX_BANDED_SIDE: u32 = (i32::MAX / 16) as u32;
+
 /// **Where a page rendered in bands goes** ([`Page::render_into`]): told the
 /// page's size and layout, then handed each band as soon as it is drawn, top
 /// to bottom, every row of the page in exactly one band, then told it has
@@ -134,6 +145,14 @@ impl Page {
     /// warnings and stats it carries come back here. After the cancel token
     /// fires each band is drawn as a cancelled render draws, and every band
     /// is still handed over.
+    ///
+    /// **The page is held by its sides, not its area** (RC-16.5): no band
+    /// holds the page, so a page whose area at the asked scale passes
+    /// `MAX_PAGE_PIXELS`, which [`Page::render`] scales down to fit, is drawn
+    /// here at the asked scale, each side up to [`MAX_BANDED_SIDE`]; a side
+    /// past that is scaled down, keeping the page's aspect, and says so with
+    /// `RenderWarning::PageScaledDown`. [`Page::pixel_size`] keeps the area's
+    /// answer.
     ///
     /// # Errors
     /// The first error the sink returns, which stops the render there.
@@ -238,6 +257,8 @@ impl DisplayList {
         sink: &mut dyn BandSink,
     ) -> io::Result<BandedRender> {
         let page = &self.page;
+        // Held by each side, not by its area: no band holds the page.
+        let sheet = page.sheet().in_bands();
         let View {
             scale,
             applied,
@@ -245,7 +266,7 @@ impl DisplayList {
             full_height,
             view,
             asked,
-        } = page.view(options, None);
+        } = sheet.view(options, None);
         if view.width == 0 || view.height == 0 {
             let serial = RenderOptions {
                 parallelism: Parallelism::Serial,
@@ -255,12 +276,14 @@ impl DisplayList {
         }
         let format = handed_back(options, self.proof.as_ref());
         sink.begin(&banded_page(options, view, format))?;
-        let base = page.base_at(applied);
+        let base = sheet.base_at(applied);
         let runs = self.image_runs(options, &base, (full_width, full_height));
         let bands = bands_of(view, &band_cuts(&runs, view, rows));
         let work = stats::tally(options.stats);
-        // One simulation of overprint for every band, made once.
-        let simulation = page.simulation_for(options);
+        // One simulation of overprint for every band, made once, its plates
+        // planned for the page at the size the bands draw it.
+        let simulation = simulates_overprint(options, self.proof.as_ref())
+            .then(|| page.simulation_sized((full_width, full_height)));
         let mut parts = Vec::with_capacity(bands.len());
         for (index, band) in bands.iter().enumerate() {
             let mut op = page.operation(
@@ -286,7 +309,8 @@ impl DisplayList {
                 stats::Draws::Elsewhere
             };
             let mut stamps = Stamps::default();
-            let layer = page.draw_layer(
+            let layer = page.draw_layer_on(
+                sheet,
                 &band_options,
                 None,
                 &resources,

@@ -17,8 +17,8 @@
 mod written_support;
 
 use tinker_pdf::{
-    Band, BandSink, BandedPage, Document, NetpbmKind, NetpbmSink, PixelFormat, PngSink,
-    RenderOptions, Screening, DEFAULT_BAND_ROWS,
+    Band, BandSink, BandedPage, Document, NetpbmKind, NetpbmSink, PixelFormat, PixelRegion,
+    PngSink, RenderOptions, RenderWarning, Screening, DEFAULT_BAND_ROWS,
 };
 
 mod region_support;
@@ -387,4 +387,223 @@ fn a_page_rendered_in_bands_to_netpbm_is_the_whole_page_file() {
         compared
     });
     println!("banded-output: RAN {compared} banded Netpbm files, each the whole page's");
+}
+
+// ---- Past the pixel cap (RC-16.5) ----------------------------------------------
+
+/// The page past the cap: rectangles on a 100-point square, each
+/// `(x, y, width, height, grey)` in whole points from the page's top-left
+/// corner, its grey a byte whose share of 255 is a fifth, painted in order
+/// over the white page. At a whole scale every edge is on a pixel's edge, so
+/// every pixel is one rectangle's grey, or white, exactly.
+const RECTANGLES: [(u32, u32, u32, u32, u8); 5] = [
+    (10, 10, 60, 30, 0),
+    (40, 20, 50, 70, 51),
+    (5, 50, 30, 45, 102),
+    (60, 60, 35, 35, 153),
+    (0, 95, 100, 5, 204),
+];
+
+/// The page drawing [`RECTANGLES`] in `DeviceGray`, its user space's `y`
+/// upward from the bottom.
+fn rectangles_page() -> Vec<u8> {
+    let mut content = String::new();
+    for (x, y, width, height, grey) in RECTANGLES {
+        content.push_str(&format!(
+            "{} g {x} {} {width} {height} re f\n",
+            f64::from(grey) / 255.0,
+            100 - y - height
+        ));
+    }
+    format!(
+        "%PDF-1.7\n\
+1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n\
+3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R >>\nendobj\n\
+4 0 obj\n<< /Length {} >>\nstream\n{content}endstream\nendobj\n\
+trailer\n<< /Size 5 /Root 1 0 R >>\n%%EOF\n",
+        content.len()
+    )
+    .into_bytes()
+}
+
+/// The grey the rectangles give the point row `y` (from the top) at `scale`
+/// pixels a point: a byte a pixel across the page's `100 * scale` pixels.
+fn expected_row(y: u32, scale: u32) -> Vec<u8> {
+    let mut row = vec![255u8; (100 * scale) as usize];
+    for (x0, y0, width, height, grey) in RECTANGLES {
+        if (y0..y0 + height).contains(&y) {
+            let from = (x0 * scale) as usize;
+            let to = ((x0 + width) * scale) as usize;
+            row[from..to].fill(grey);
+        }
+    }
+    row
+}
+
+/// A writer keeping a file's first 33 bytes — its signature and IHDR — and
+/// counting the rest.
+#[derive(Default)]
+struct Head {
+    kept: Vec<u8>,
+    written: u64,
+}
+
+impl std::io::Write for Head {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let room = 33usize.saturating_sub(self.kept.len()).min(buf.len());
+        self.kept.extend_from_slice(&buf[..room]);
+        self.written += buf.len() as u64;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A sink holding each band of the rectangles page to the greys
+/// [`expected_row`] gives, keeping nothing of it, and handing it to a PNG
+/// sink that keeps the file's header alone.
+struct Rectangles {
+    scale: u32,
+    png: PngSink<Head>,
+    rows: u64,
+}
+
+impl BandSink for Rectangles {
+    fn begin(&mut self, page: &BandedPage) -> std::io::Result<()> {
+        assert_eq!(
+            (page.width, page.height, page.format),
+            (100 * self.scale, 100 * self.scale, PixelFormat::Gray8),
+            "the page at the asked scale"
+        );
+        self.png.begin(page)
+    }
+
+    fn band(&mut self, band: &Band<'_>) -> std::io::Result<()> {
+        let width = (100 * self.scale) as usize;
+        let mut point_row = u32::MAX;
+        let mut expected = Vec::new();
+        for row in 0..band.rows {
+            let y = (band.top + row) / self.scale;
+            if y != point_row {
+                point_row = y;
+                expected = expected_row(y, self.scale);
+            }
+            let at = row as usize * band.stride;
+            assert!(
+                band.data[at..at + width] == expected[..],
+                "row {} is not the rectangles' greys",
+                band.top + row
+            );
+        }
+        self.rows += u64::from(band.rows);
+        self.png.band(band)
+    }
+
+    fn end(&mut self) -> std::io::Result<()> {
+        self.png.end()
+    }
+}
+
+/// **RC-16.5's exit**: a page of pixel-aligned rectangles at a scale whose
+/// area passes `MAX_PAGE_PIXELS` — 8 200 pixels a side, 67 240 000 pixels —
+/// renders in bands at the asked scale: a PNG header of that size and no
+/// `PageScaledDown`, every band's rows the greys the test computes from the
+/// rectangles, through a sink that checks each band and keeps none of it.
+/// `Page::pixel_size` and a region of the page keep the clamp, and the page
+/// under the cap draws in bands exactly as `Page::render` draws it.
+#[test]
+fn a_page_past_the_pixel_cap_renders_in_bands_at_the_asked_scale() {
+    let document = Document::open(rectangles_page()).expect("the page opens");
+    let page = document.page(0).expect("a page");
+    let scale = 82u32;
+    let options = RenderOptions {
+        scale: f64::from(scale),
+        format: PixelFormat::Gray8,
+        ..RenderOptions::default()
+    };
+    let side = 100 * scale;
+    assert!(
+        u64::from(side) * u64::from(side) > tinker_pdf_render::MAX_PAGE_PIXELS,
+        "the scale passes the cap"
+    );
+
+    let mut sink = Rectangles {
+        scale,
+        png: PngSink::new(Head::default()),
+        rows: 0,
+    };
+    let banded = page
+        .render_into(&options, DEFAULT_BAND_ROWS, &mut sink)
+        .expect("the sink takes every band");
+    assert_eq!(sink.rows, u64::from(side), "every row was handed over");
+    assert!(
+        !banded
+            .warnings
+            .iter()
+            .any(|warning| matches!(warning, RenderWarning::PageScaledDown { .. })),
+        "the page was scaled down in bands: {:?}",
+        banded.warnings
+    );
+    let head = sink.png.into_inner();
+    assert_eq!(head.kept.get(..8), Some(&b"\x89PNG\r\n\x1a\n"[..]));
+    assert_eq!(head.kept.get(12..16), Some(&b"IHDR"[..]));
+    assert_eq!(
+        head.kept.get(16..24),
+        Some(&[side.to_be_bytes(), side.to_be_bytes()].concat()[..]),
+        "the IHDR's width and height are the asked scale's"
+    );
+    assert_eq!(head.kept.get(24..26), Some(&[8u8, 0][..]), "eight-bit grey");
+    assert!(head.written > 33, "the rows were written after the header");
+
+    // The doors that draw the page whole keep the clamp.
+    let (width, height) = page.pixel_size(&options);
+    assert!(
+        u64::from(width) * u64::from(height) <= tinker_pdf_render::MAX_PAGE_PIXELS && width < side,
+        "pixel_size keeps the clamp: {width} x {height}"
+    );
+    let corner = page.render(&RenderOptions {
+        region: Some(PixelRegion::new(0, 0, 16, 16)),
+        ..options.clone()
+    });
+    assert!(
+        corner
+            .warnings
+            .iter()
+            .any(|warning| matches!(warning, RenderWarning::PageScaledDown { .. })),
+        "a region keeps the clamp: {:?}",
+        corner.warnings
+    );
+
+    // Under the cap, the page in bands is the page.
+    let under = RenderOptions {
+        scale: 10.0,
+        ..options
+    };
+    let whole = page.render(&under);
+    assert!(
+        !whole
+            .warnings
+            .iter()
+            .any(|warning| matches!(warning, RenderWarning::PageScaledDown { .. })),
+        "the page under the cap is drawn at its scale"
+    );
+    for y in 0..whole.height {
+        let at = y as usize * whole.stride;
+        assert!(
+            whole.data[at..at + whole.width as usize] == expected_row(y / 10, 10)[..],
+            "row {y} of the page under the cap"
+        );
+    }
+    let mut sink = Held::new(PngSink::new(Vec::new()));
+    let banded = page
+        .render_into(&under, 37, &mut sink)
+        .expect("the sink takes every band");
+    assert!(
+        sink.inner.into_inner() == whole.to_png().expect("a picture"),
+        "the page under the cap in bands is not the page"
+    );
+    assert_eq!(banded.warnings, whole.warnings);
 }
