@@ -414,6 +414,11 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/guards.rs",
         test: "a9_band_renders_are_the_serial_page_at_2_3_4_and_7_threads",
     },
+    // RC-16.3: the text page's PNG drawn in bands, its bytes pinned.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "a_page_rendered_in_bands_to_png_is_the_same_bytes_on_every_target",
+    },
     // MS-08's counted guard: the requests page one of the linearized fixture
     // and of its unlinearized twin makes, measured once and held on every
     // target beside the row's ceilings.

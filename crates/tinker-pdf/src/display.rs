@@ -113,6 +113,8 @@ use std::sync::Arc;
 
 use std::sync::{Mutex, OnceLock, PoisonError};
 
+pub(crate) mod banded;
+
 use tinker_pdf_content::{
     interpret, replay, Device, Event, Glyph, GraphicsState, Group, ImageRef, MarkedProps,
     MaskGroup, Matrix, PathSegment,

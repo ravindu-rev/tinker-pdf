@@ -300,6 +300,9 @@ pub use command_stream::{
     CommandBudgets, CommandField, CommandKind, CommandRecord, CommandStream, CommandStreamError,
     COMMAND_STREAM_MAJOR, COMMAND_STREAM_MINOR,
 };
+/// A page rendered in bands into a sink ([`Page::render_into`]), and the
+/// sink that writes a PNG as the bands arrive.
+pub use display::banded::{Band, BandSink, BandedPage, BandedRender, PngSink, DEFAULT_BAND_ROWS};
 pub use display::DisplayList;
 /// A whole document searched — its page text joined across lines, blocks and
 /// pages — through a cursor that finds the next or previous hit:

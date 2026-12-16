@@ -2693,6 +2693,52 @@ into the render's one tally, where it ran included
 (`parallelism.rs`'s `a_four_band_render_runs_no_band_on_the_caller`); a
 render through `Page::render` counts the bands' replay, not the recording.
 
+**A page rendered in bands into a sink** (RC-16.3,
+[design/banded-output.md](../design/banded-output.md)).
+`Page::render_into(&RenderOptions, rows, &mut dyn BandSink)` and
+`DisplayList::render_into` draw the view — the page, or the region asked for
+— a band at a time and hand each band to the sink as soon as it is drawn,
+keeping none, so a render holds one band and what its sink keeps rather than
+the page. The sink is told `begin` with a `BandedPage` — the width, the
+height, where the view's `left` edge and `top` row stand in the page's
+pixels, and the format, `premultiplied` and `BitmapSpace` the bitmap of the
+same render drawn whole has — then `band` with each `Band`, its `top` the
+page row its first row is, its `rows`, `stride` and `data`, top to bottom and
+every row in exactly one band, then `end`. A band is `rows` rows,
+`DEFAULT_BAND_ROWS` (256) for zero, and the last takes what is left; a cut
+that would fall inside a sequence of two image draws or more moves to the
+nearest row the sequence leaves, the lower of two as near, or is dropped and
+the band runs to the view's end — the planner above, each band's nominal cut
+at its top plus `rows` rather than an even split. Each band is the list
+replayed as a region of the page in its one frame over the list's caches, so
+the bands make up `Page::render`'s bitmap for the same options byte for
+byte, and they are drawn one after another on the caller whatever
+`parallelism` asks. The render hands back a `BandedRender`: the warnings,
+stamped and merged as above into the page's list, and the stats of its one
+tally. After the cancel token fires each band is drawn as a cancelled render
+draws, and every band is still handed over; an error the sink returns stops
+the render at once, unended. `Page::render_into` records the page's list for
+the call. A render the list does not replay as it stands — another usage, or
+layer options or a magnification whose states are not the list's — is drawn
+from the page recorded for it; one through another soft proof, or simulating
+overprint where the list carries no colorants, from the recording
+`DisplayList::render` keeps for it; and a list that is not retained, a render
+leaving out a part recorded before one it draws on a page whose recording
+spent its group budget, an empty view, and a page drawing an annotation
+placed at render time are drawn whole, as `DisplayList::render` draws them,
+and handed over in bands of their rows. `PngSink<W: Write>` writes the file
+`Bitmap::to_png` writes as the bands arrive, through
+`tinker_pdf_filters::PngWriter`: the signature and IHDR at `begin`, with the
+profile's `iCCP` chunk after IHDR for a grey or RGB destination's values;
+each band converted as `to_png` converts a page, a pixel at a time —
+sixteen bits as their top bytes, premultiplied colour straightened, a
+blue-first order red first, ink and Lab as RGBA — into a copy of its rows
+where it converts and handed through as it stands where it is one of PNG's
+layouts; each IDAT chunk written as it closes; and the last and IEND at
+`end`. What `to_png` writes no file for — plates, a CMYK destination's
+values, a page with no pixels — `begin` refuses with an `io::Error` of kind
+`InvalidInput`.
+
 `Page::display_list()` returns a `DisplayList` — the page interpreted once —
 whose `render(&RenderOptions)` returns what `Page::render` returns for the
 same options, at any scale and for any region, without interpreting the page
@@ -3446,6 +3492,21 @@ under it, so the copy holds every canvas the walk closes onto.
   their own model only; and no file of plates or of a bitmap that is not a
   picture. `tpdf`'s `render_writes_each_format_through_the_facades_writer`
   holds `--format` and `--screening` to the facade's files.
+- A page rendered in bands: `banded_output.rs`'s
+  `a_page_rendered_in_bands_to_png_is_the_whole_page_png` draws every
+  `region_support` page — `render_regions.rs`'s fixtures, the stroked frame,
+  the page of annotations, ruling 5's named exception and the eleven pages of
+  its class — at 300 dpi and at 0.5, 0.75, 1, 1.5, 2, 3 and 4 times, in every
+  format a page comes back in, opaque, transparent and premultiplied, in bands
+  of 1, 37 and 256 rows and of the page's height into a `PngSink`, through a
+  sink that holds each band to arriving once and in order, and holds each file
+  to `page.render(&options).to_png()` byte for byte and the warnings to the
+  page's; `a_page_drawn_in_bands_through_the_page_is_its_lists` holds
+  `Page::render_into` to the list's bands at 300 dpi, zero reading as the
+  default height; and `display/banded.rs`'s unit tests hold the cuts to the
+  rows asked for and past every run of images. `determinism.rs`'s
+  `a_page_rendered_in_bands_to_png_is_the_same_bytes_on_every_target` pins
+  the `text` page's PNG at 300 dpi in 37-row bands (`BANDED_PNG`).
 - The bitmap toolbox: `crates/tinker-pdf/tests/bitmap_toolbox.rs` holds every
   map and every reduction to its closed form over every reviewed raster
   golden, read through `golden_support`'s PPM reader, in each of the eight

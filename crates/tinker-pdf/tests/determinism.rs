@@ -6828,3 +6828,50 @@ fn document_search_is_stable_across_targets() {
          const DOCUMENT_SEARCH: &str = \"{hash}\";\n"
     );
 }
+
+/// **A page rendered in bands to PNG is the same bytes on every target**
+/// (RC-16.3, `docs/design/banded-output.md`): the `text` page at 300 dpi,
+/// drawn in 37-row bands through `Page::render_into` into a
+/// `tinker_pdf::PngSink`, is the page's own `to_png` byte for byte, with the
+/// page's warnings, and its file's SHA-256 is pinned. So the banded writer's
+/// bytes — each band a region of the page drawn through its glyphs, each
+/// band's rows handed to one deflater across the bands — are held on every
+/// target the roster runs on, `wasm32-wasip1` among them.
+#[test]
+fn a_page_rendered_in_bands_to_png_is_the_same_bytes_on_every_target() {
+    let fixture = GOLDEN
+        .iter()
+        .find(|fixture| fixture.name == "text")
+        .expect("the text page");
+    let (document, at) = opened(fixture);
+    let page = document.page(at).expect("a page");
+    let options = RenderOptions {
+        scale: 300.0 / 72.0,
+        ..(fixture.options)()
+    };
+    let whole = page.render(&options);
+    // The ink floor and the face, before anything about this page is evidence.
+    hashed(fixture, &whole);
+    let mut sink = tinker_pdf::PngSink::new(Vec::new());
+    let banded = page
+        .render_into(&options, 37, &mut sink)
+        .expect("a vector takes every band");
+    let file = sink.into_inner();
+    assert!(
+        Some(&file) == whole.to_png().as_ref(),
+        "the page drawn in bands is not the page's PNG"
+    );
+    assert_eq!(banded.warnings, whole.warnings);
+    let hash = sha(&file);
+    assert_eq!(
+        hash, BANDED_PNG,
+        "the text page's PNG drawn in bands is not the bytes it was. If two \
+         targets disagree, this is a determinism bug; if the render or the \
+         writer changed on purpose, look at the page first, then paste:\n\n\
+         const BANDED_PNG: &str = \"{hash}\";\n"
+    );
+}
+
+/// The SHA-256 of the `text` page's PNG at 300 dpi, drawn in 37-row bands
+/// ([`a_page_rendered_in_bands_to_png_is_the_same_bytes_on_every_target`]).
+const BANDED_PNG: &str = "e1cd53e17365396c7b9c4f7df4def1388f858a5f868293f7fa50c94d3eddb554";

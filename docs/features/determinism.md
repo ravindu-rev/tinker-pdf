@@ -363,6 +363,15 @@ to a committed value: the cut program, the descriptor computed from the
 face's tables, the widths written and the subset tag are bytes a render does
 not see all of.
 
+**A page rendered in bands is pinned as a file.**
+`a_page_rendered_in_bands_to_png_is_the_same_bytes_on_every_target` draws
+the `text` page at 300 dpi in 37-row bands through `Page::render_into` into a
+`PngSink`, holds the file to the page's own `to_png` byte for byte and the
+warnings to the page's, and holds its SHA-256 to a committed value
+(`BANDED_PNG`): each band a region of the page drawn through its glyphs, and
+the rows of every band handed to one deflater, on every target the roster
+runs on.
+
 **A document search is pinned by its hits.**
 `document_search_is_stable_across_targets` searches a built three-page
 document for a dozen needles under each keep- option and the page search's

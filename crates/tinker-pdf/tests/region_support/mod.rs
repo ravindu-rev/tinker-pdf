@@ -744,3 +744,29 @@ fn built(label: &str, builder: DocumentBuilder) -> Vec<u8> {
     written_support::authored(label, &bytes);
     bytes
 }
+
+/// Every page this module builds, each with the least ink it must draw:
+/// [`fixtures`], the stroked frame whose corners sit on a sub-scanline, the
+/// page whose ink is all annotation, the three images of ruling 5's named
+/// exception, and the eleven pages of its class ([`run_shapes`]) — what a
+/// page rendered in bands is held to whole (`banded_output.rs`).
+pub fn every_fixture() -> Vec<Fixture> {
+    let mut out = fixtures();
+    out.push(Fixture {
+        name: "the stroked frame",
+        bytes: framed_page(),
+        least_ink: 600,
+    });
+    out.push(Fixture {
+        name: "annotations",
+        bytes: annotated_page(),
+        least_ink: 2_000,
+    });
+    out.push(Fixture {
+        name: "the named exception's three images",
+        bytes: image_run_page(),
+        least_ink: 4_000,
+    });
+    out.extend(run_shapes());
+    out
+}

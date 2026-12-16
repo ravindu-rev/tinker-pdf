@@ -326,7 +326,7 @@ impl NetpbmRows {
 /// A sixteen-bit picture's top bytes in its 8-bit format, packed, its
 /// premultiplied flag kept: the 8-bit render's bytes
 /// (`docs/design/sixteen-bit.md`).
-fn top_bytes(layout: &Layout, data: &[u8]) -> Option<(Layout, Vec<u8>)> {
+pub(crate) fn top_bytes(layout: &Layout, data: &[u8]) -> Option<(Layout, Vec<u8>)> {
     let format = layout.format.narrow();
     let row = (layout.width as usize).checked_mul(format.components())?;
     let mut out = Vec::new();
