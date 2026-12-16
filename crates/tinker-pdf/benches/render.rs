@@ -109,6 +109,51 @@ fn stripes_at_150() -> RenderOptions {
     RenderOptions::at_dpi(150.0)
 }
 
+/// The square of 256 pixels in the middle of an A4 page at 300 dpi
+/// (2480 × 3509), which the culled row draws (RC-12.7a).
+#[cfg(not(tinker_planning_baseline))]
+const MIDDLE_SQUARE: tinker_pdf::PixelRegion = tinker_pdf::PixelRegion {
+    x: 1112,
+    y: 1626,
+    width: 256,
+    height: 256,
+};
+
+/// 300 dpi culled to [`MIDDLE_SQUARE`] (RC-12.7a,
+/// `docs/design/render-controls.md`, "Culling to rectangles").
+#[cfg(not(tinker_planning_baseline))]
+fn culled_at_300() -> RenderOptions {
+    RenderOptions {
+        cull_to: Some(vec![MIDDLE_SQUARE]),
+        ..RenderOptions::at_dpi(300.0)
+    }
+}
+
+/// The planning baseline culls nothing: its arm draws the whole render in
+/// its place, the operation the gate pairs this one with.
+#[cfg(tinker_planning_baseline)]
+fn culled_at_300() -> RenderOptions {
+    RenderOptions::at_dpi(300.0)
+}
+
+/// 300 dpi laid out, every image its placeholder and none decoded (RC-12.7a,
+/// `docs/design/render-controls.md`, "Images a layout-only pass does not
+/// decode").
+#[cfg(not(tinker_planning_baseline))]
+fn laid_out_at_300() -> RenderOptions {
+    RenderOptions {
+        layout_only: true,
+        ..RenderOptions::at_dpi(300.0)
+    }
+}
+
+/// The planning baseline has no layout-only render: its arm draws the whole
+/// render in its place, the operation the gate pairs this one with.
+#[cfg(tinker_planning_baseline)]
+fn laid_out_at_300() -> RenderOptions {
+    RenderOptions::at_dpi(300.0)
+}
+
 /// `page`'s command stream, written (`Page::command_stream`): what the
 /// stream write row times.
 #[cfg(not(tinker_planning_baseline))]
@@ -1003,6 +1048,50 @@ fn render(c: &mut Criterion) {
         op.per(renders(&text_page, 300.0, 1));
         op.iter(|| black_box(text_page.render(&RenderOptions::at_dpi(300.0))));
     });
+    // RC-12.7a: the 300-dpi text page culled to a square of 256 pixels in
+    // its middle, beside its whole render, which the planning baseline's arm
+    // draws in its place: every call interpreted, and only those reaching the
+    // square painted, two renders an iteration.
+    group.operation("the 300-dpi text page culled to a 256-pixel square", |op| {
+        let text_page: &Page = &text_page;
+        let options = culled_at_300();
+        #[cfg(not(tinker_planning_baseline))]
+        {
+            let whole = text_page.render(&RenderOptions::at_dpi(300.0));
+            let culled = text_page.render(&options);
+            assert_eq!((culled.width, culled.height), (whole.width, whole.height));
+            assert!(culled.warnings.is_empty(), "{:?}", culled.warnings);
+            let n = whole.components();
+            let square = |bitmap: &Bitmap| -> Vec<u8> {
+                (MIDDLE_SQUARE.y..MIDDLE_SQUARE.y + MIDDLE_SQUARE.height)
+                    .flat_map(|y| {
+                        let at = y as usize * bitmap.stride + MIDDLE_SQUARE.x as usize * n;
+                        bitmap.data[at..at + MIDDLE_SQUARE.width as usize * n].to_vec()
+                    })
+                    .collect()
+            };
+            let dark = |bytes: &[u8]| {
+                bytes
+                    .chunks_exact(n)
+                    .filter(|pixel| pixel.iter().take(3).any(|&v| v < 128))
+                    .count()
+            };
+            assert!(
+                square(&culled) == square(&whole) && dark(&square(&whole)) > 0,
+                "the culled render is the page inside the square, which holds text"
+            );
+            assert!(
+                inked(&culled) * 10 < inked(&whole),
+                "the culled render paints little outside the square"
+            );
+        }
+        op.per(renders(text_page, 300.0, 2));
+        op.iter(move || {
+            for _ in 0..2 {
+                black_box(text_page.render(&options));
+            }
+        });
+    });
     group.operation("record the text page's display list", |op| {
         op.per(Per::Pages(5));
         op.iter(|| {
@@ -1690,6 +1779,31 @@ fn render(c: &mut Criterion) {
             );
         },
     );
+    // RC-12.7a: the quarter-size JPEG page laid out at 300 dpi, its image the
+    // placeholder and never decoded, beside its whole render, which the
+    // planning baseline's arm draws in its place, eight renders an iteration.
+    group.operation("the quarter-size JPEG page at 300 dpi, layout only", |op| {
+        let jpeg_quarter: &Page = &jpeg_quarter;
+        let options = laid_out_at_300();
+        #[cfg(not(tinker_planning_baseline))]
+        {
+            let laid = jpeg_quarter.render(&options);
+            assert!(laid.warnings.is_empty(), "{:?}", laid.warnings);
+            let n = laid.components();
+            let middle = (laid.height / 2) as usize * laid.stride + (laid.width / 2) as usize * n;
+            assert_eq!(
+                &laid.data[middle..middle + 3],
+                &[0xBF; 3],
+                "the image is its placeholder"
+            );
+        }
+        op.per(renders(jpeg_quarter, 300.0, 8));
+        op.iter(move || {
+            for _ in 0..8 {
+                black_box(jpeg_quarter.render(&options));
+            }
+        });
+    });
     group.operation("the quarter-size JPEG 2000 page at 72 dpi", |op| {
         let jpx_page = image_page(
             stored("jpx-quarter.pdf", inputs::jpx_page_part),
