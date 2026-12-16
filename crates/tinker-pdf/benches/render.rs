@@ -1205,6 +1205,43 @@ fn render(c: &mut Criterion) {
         });
     });
 
+    // RC-15.5a: the text page drawn from its display list, recorded once
+    // untimed, in budgets of 256 events with a partial result taken at every
+    // pause, a render an iteration, beside its direct render, which the
+    // planning baseline's arm draws in its place.
+    group.operation("the 150-dpi text page drawn in 256-event steps", |op| {
+        let text_page: &Page = &text_page;
+        let options = RenderOptions::at_dpi(150.0);
+        #[cfg(not(tinker_planning_baseline))]
+        let list = {
+            let list = text_page.display_list();
+            let mut render = list.render_progressively(&options);
+            let mut pauses = 0;
+            while !render.is_finished() {
+                render.step(256);
+                pauses += 1;
+            }
+            assert!(pauses > 4, "the page is drawn in {pauses} steps");
+            assert!(
+                render.finish().data == text_page.render(&options).data,
+                "a progressive render finishes as the direct render"
+            );
+            list
+        };
+        op.per(renders(text_page, 150.0, 1));
+        #[cfg(not(tinker_planning_baseline))]
+        op.iter(move || {
+            let mut render = list.render_progressively(&options);
+            while !render.is_finished() {
+                render.step(256);
+                black_box(render.partial());
+            }
+            black_box(render.finish())
+        });
+        #[cfg(tinker_planning_baseline)]
+        op.iter(move || black_box(text_page.render(&options)));
+    });
+
     // RC-10.7a: the text page beside its grey render, which the planning
     // baseline's arm draws in its place: its glyphs drawn in a panel's RGB
     // stripes, three times the sub-pixels a grey glyph fills and a filter
