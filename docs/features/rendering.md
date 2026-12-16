@@ -2737,7 +2737,16 @@ where it converts and handed through as it stands where it is one of PNG's
 layouts; each IDAT chunk written as it closes; and the last and IEND at
 `end`. What `to_png` writes no file for — plates, a CMYK destination's
 values, a page with no pixels — `begin` refuses with an `io::Error` of kind
-`InvalidInput`.
+`InvalidInput`. `NetpbmSink<W: Write>` writes a member of the Netpbm family as
+the bands arrive (RC-16.4), through `tinker_pdf_filters::NetpbmWriter`: the
+header at `begin`, and each band made and written a row at a time, each row
+re-expressed as `Bitmap::to_netpbm` re-expresses a bitmap's, so the file is
+`to_netpbm`'s for the page drawn whole, byte for byte. PBM's and the
+inkmap's halftone carries its state from band to band: an ordered dither's
+phase is each row's count from the first row the sink is handed, the page
+frame's first for a page, as `to_netpbm` counts a bitmap's rows, and an error
+diffusion's carried error, a plane each, goes on from the row above. What
+`to_netpbm` writes no file of, `begin` refuses as the PNG sink does.
 
 `Page::display_list()` returns a `DisplayList` — the page interpreted once —
 whose `render(&RenderOptions)` returns what `Page::render` returns for the
@@ -3504,7 +3513,13 @@ under it, so the copy holds every canvas the walk closes onto.
   page's; `a_page_drawn_in_bands_through_the_page_is_its_lists` holds
   `Page::render_into` to the list's bands at 300 dpi, zero reading as the
   default height; and `display/banded.rs`'s unit tests hold the cuts to the
-  rows asked for and past every run of images. `determinism.rs`'s
+  rows asked for and past every run of images.
+  `a_page_rendered_in_bands_to_netpbm_is_the_whole_page_file` draws every one
+  of those pages at 300 dpi — grey, grey with alpha on a transparent page,
+  RGB, RGB with alpha transparent and premultiplied, ink, and sixteen bits —
+  in bands of 1, 37 and 256 rows into a `NetpbmSink` of every member, PBM and
+  the inkmap by each screening, and holds each file to the page's own
+  `to_netpbm` byte for byte. `determinism.rs`'s
   `a_page_rendered_in_bands_to_png_is_the_same_bytes_on_every_target` pins
   the `text` page's PNG at 300 dpi in 37-row bands (`BANDED_PNG`).
 - The bitmap toolbox: `crates/tinker-pdf/tests/bitmap_toolbox.rs` holds every

@@ -318,8 +318,9 @@ pub use icc_destination::IccDestination;
 /// Images a page draws, with their samples before any colour conversion and
 /// the space they are in, behind [`Page::images`].
 pub use images::{ImageMask, ImageSpace, PageImage, SampleCodec};
-/// Which member of the Netpbm family [`Bitmap::to_netpbm`] writes.
-pub use netpbm::NetpbmKind;
+/// Which member of the Netpbm family [`Bitmap::to_netpbm`] writes, and the
+/// sink that writes one as a page's bands arrive.
+pub use netpbm::{NetpbmKind, NetpbmSink};
 /// What an operation counted, when it was asked to: [`Bitmap::stats`], for a
 /// render whose [`RenderOptions::stats`] was on.
 pub use parallel::Parallelism;

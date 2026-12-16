@@ -1133,3 +1133,127 @@ fn a_raster_that_does_not_describe_a_picture_is_refused() {
         assert!(!error.to_string().is_empty());
     }
 }
+
+/// **A Netpbm file written in bands is the file written whole**: every
+/// member, from a padded raster, handed over in bands of one row, of every
+/// prime height up to 13 and of all rows at once, writes `netpbm_encode`'s
+/// bytes.
+#[test]
+fn a_netpbm_file_written_in_bands_is_the_file_written_whole() {
+    for samples in WRITTEN {
+        for (width, height) in [(1u32, 1u32), (13, 29), (17, 30)] {
+            let (stride, data) = raster(samples, width, height, 2);
+            let whole = netpbm_encode(&NetpbmSource {
+                width,
+                height,
+                samples,
+                stride,
+                data: &data,
+            })
+            .expect("a picture");
+            for band in [1u32, 2, 3, 5, 7, 11, 13, height] {
+                let layout = NetpbmLayout {
+                    width,
+                    height,
+                    samples,
+                };
+                let mut out = Vec::new();
+                let mut writer = NetpbmWriter::new(&layout, &mut out).expect("a picture");
+                let mut top = 0u32;
+                while top < height {
+                    let rows = band.min(height - top);
+                    let at = top as usize * stride;
+                    writer
+                        .rows(
+                            &NetpbmRows {
+                                rows,
+                                stride,
+                                data: &data[at..],
+                            },
+                            &mut out,
+                        )
+                        .expect("a band of the picture");
+                    top += rows;
+                }
+                assert_eq!(writer.rows_left(), 0);
+                writer.finish().expect("every row");
+                assert_eq!(
+                    out, whole,
+                    "{samples:?} {width}x{height} in bands of {band}"
+                );
+            }
+        }
+    }
+}
+
+/// A writer refuses a band past its height and a finish short of it, and a
+/// band that does not describe its rows, appending nothing for any.
+#[test]
+fn a_writer_holds_its_rows_to_the_header() {
+    let layout = NetpbmLayout {
+        width: 4,
+        height: 2,
+        samples: NetpbmSamples::Pgm,
+    };
+    let mut out = Vec::new();
+    let mut writer = NetpbmWriter::new(&layout, &mut out).expect("a picture");
+    let header = out.len();
+    assert_eq!(
+        writer.rows(
+            &NetpbmRows {
+                rows: 3,
+                stride: 4,
+                data: &[0; 12]
+            },
+            &mut out
+        ),
+        Err(NetpbmEncodeError::RowCount { height: 2, rows: 3 })
+    );
+    assert_eq!(
+        writer.rows(
+            &NetpbmRows {
+                rows: 1,
+                stride: 3,
+                data: &[0; 4]
+            },
+            &mut out
+        ),
+        Err(NetpbmEncodeError::ShortStride {
+            stride: 3,
+            row_bytes: 4
+        })
+    );
+    assert_eq!(out.len(), header, "nothing appended for a refused band");
+    writer
+        .rows(
+            &NetpbmRows {
+                rows: 1,
+                stride: 4,
+                data: &[9; 4],
+            },
+            &mut out,
+        )
+        .expect("a row");
+    assert_eq!(
+        writer.clone().finish(),
+        Err(NetpbmEncodeError::RowCount { height: 2, rows: 1 })
+    );
+    assert_eq!(
+        NetpbmWriter::new(
+            &NetpbmLayout {
+                width: 0,
+                height: 2,
+                samples: NetpbmSamples::Pgm
+            },
+            &mut Vec::new()
+        )
+        .err(),
+        Some(NetpbmEncodeError::BadDimensions {
+            width: 0,
+            height: 2
+        })
+    );
+    assert!(!NetpbmEncodeError::RowCount { height: 2, rows: 1 }
+        .to_string()
+        .is_empty());
+}

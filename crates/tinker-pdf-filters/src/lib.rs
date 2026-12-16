@@ -121,7 +121,8 @@ pub use jxr::{
 pub use mq::{encoder::MqEncoder, MqContext, MqContexts, MqDecoder};
 pub use netpbm::{
     netpbm_decode, netpbm_decode_counted, netpbm_encode, NetpbmColour, NetpbmEncodeError,
-    NetpbmError, NetpbmFormat, NetpbmImage, NetpbmSamples, NetpbmSource, MAX_NETPBM_SAMPLES,
+    NetpbmError, NetpbmFormat, NetpbmImage, NetpbmLayout, NetpbmRows, NetpbmSamples, NetpbmSource,
+    NetpbmWriter, MAX_NETPBM_SAMPLES,
 };
 pub use png::{
     colour_type_depth_is_legal, png_decode, png_decode_counted, png_encode, png_encode_bilevel,

@@ -954,7 +954,15 @@ one newline. A padded stride's padding is not written. A zero width or height,
 a stride short of a row and a buffer short of its rows are refused by name
 (`NetpbmEncodeError`), the last row charged at its own length; everything the
 writer writes the reader reads back to the samples written, which the
-module's tests hold for every member.
+module's tests hold for every member. The rows can come in bands, as the PNG
+writer's do: `NetpbmWriter::new` takes a `NetpbmLayout` — the width, the
+height and the samples — and appends the header, `NetpbmWriter::rows` takes
+the next `NetpbmRows` and appends them as the file stores them, and
+`NetpbmWriter::finish` holds the rows handed over to the header's height
+(`NetpbmEncodeError::RowCount`, as a band past the height is). A row is
+written from its own bytes alone and the family has no trailer, so
+`netpbm_encode` is this writer handed every row at once and a raster handed
+over in bands of any height writes the same bytes.
 
 ## API
 
@@ -1044,8 +1052,9 @@ whole-input `deflate_at` and `zlib_compress_at`, each at a `DeflateLevel`,
 `Jbig2GenericSource`, return the MQ bytes or the whole segment data, or a
 `Jbig2EncodeError`), with `MqEncoder` public beneath those two,
 `jpeg_encode` (takes a `JpegSource` and a `JpegOptions`, returns the whole
-interchange datastream or a `JpegEncodeError`) and `netpbm_encode` (takes a
-`NetpbmSource`, returns the file or a `NetpbmEncodeError`); the container
+interchange datastream or a `JpegEncodeError`), `netpbm_encode` (takes a
+`NetpbmSource`, returns the file or a `NetpbmEncodeError`) and `NetpbmWriter`
+(takes a `NetpbmLayout`, then `NetpbmRows` a band at a time); the container
 half is `png_decode`, `png_scan`, `tiff_decode`, `tiff_scan`, `packbits_decode`,
 `inflate_raw`, `crc32`, `gzip_member` and `gzip_decode` (return a
 `GzipMember` or the file's data, or a `GzipError`), `xxh64`, `jxr_decode`

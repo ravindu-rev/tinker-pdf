@@ -212,14 +212,18 @@ as it arrives. Whichever module FO-01 puts its writer in takes rows the same
 way; the whole-page file is that writer fed every row at once, so no byte of it
 changes.
 
-**The halftone carries its state across bands.** PBM is RC-06's 1-bit page:
-each band rendered as its `Rgba8` render, opaque, its grey the `Gray8`
-extraction's, through the grey transfer function, then screened:
+**The halftone carries its state across bands.** PBM is FO-01's halftone of
+a bitmap's grey, by the screens RC-06's 1-bit page uses: each band's grey
+re-expressed as `Bitmap::to_netpbm` re-expresses a bitmap's, then screened,
+the picture's top-left pixel taken as the page frame's origin as `to_netpbm`
+takes a bitmap's — for a page, the page frame's own. RC-06's 1-bit page
+itself, its grey under the grey transfer function and screened by the
+document's halftones where it is asked to be, is `Bilevel::to_pbm`'s:
 
-- **Ordered dither carries nothing.** The threshold at device pixel `(x, y)` is
-  the cell's at `((x − ox) mod 16, (y − oy) mod 16)` in the page frame, so a
-  band starting at row `top` reads the page's thresholds there and its phase is
-  its rows' own.
+- **Ordered dither carries nothing but the row.** The threshold at pixel
+  `(x, y)` of the picture is the cell's at `(x mod 16, y mod 16)`, so a band
+  starting at the picture's row `top` reads the thresholds there and its phase
+  is its rows' own.
 - **Error diffusion carries its row.** Floyd–Steinberg runs in raster order
   from the page's first row (RC-06.1), so the band below continues the band
   above: the error carried into the next row — sixteenths of a level, `i32`, a
@@ -229,7 +233,9 @@ extraction's, through the grey transfer function, then screened:
   takes.
 
 PKM, FO-01's 1-bit CMYK, screens each of its four planes as PBM screens its
-one, each plane carrying what PBM's carries.
+one, a plane's grey `255 − ink`, each plane carrying what PBM's carries. The
+sink makes and writes a band a row at a time, so what it holds while a row is
+written is that row.
 
 **What each kind keeps between bands**, at the probe's 2 480 pixels:
 

@@ -105,12 +105,16 @@
 //!
 //! [`netpbm_encode`] writes the raw form of PBM, PGM, PPM and PAM, and the
 //! inkmap as the PAM of one-bit CMYK, each at a byte a sample from a raster
-//! of [`NetpbmSamples`] (`encode`'s note gives the headers and the rows).
+//! of [`NetpbmSamples`] (`encode`'s note gives the headers and the rows), and
+//! [`NetpbmWriter`] writes the same file from rows handed over in bands.
 //! Everything this module writes it reads back to the samples written.
 
 mod encode;
 
-pub use encode::{netpbm_encode, NetpbmEncodeError, NetpbmSamples, NetpbmSource};
+pub use encode::{
+    netpbm_encode, NetpbmEncodeError, NetpbmLayout, NetpbmRows, NetpbmSamples, NetpbmSource,
+    NetpbmWriter,
+};
 
 use crate::raster::{scale_to_16, scale_to_8};
 use crate::{Limits, Warning, Warnings};

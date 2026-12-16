@@ -33,6 +33,16 @@
 //! Every member is written at a maxval of 255, or of 1 for the inkmap, so a
 //! sample is a byte: a sixteen-bit raster has no layout here, as it has none
 //! in `png::encode` (`docs/design/sixteen-bit.md`, "Non-goals").
+//!
+//! # Rows in bands
+//!
+//! [`NetpbmWriter`] takes a raster's rows a band at a time
+//! (`docs/design/banded-output.md`): the header first, then each band's rows
+//! as the file stores them. A row is written from its own bytes alone and the
+//! family has no trailer, so a raster handed over in bands of any height
+//! writes what [`netpbm_encode`] writes for it whole — which is that writer
+//! fed every row at once — and the writer holds nothing between bands but
+//! how many rows it has had.
 
 use super::NetpbmColour;
 
@@ -88,6 +98,11 @@ pub enum NetpbmEncodeError {
     /// Fewer bytes than `stride x (height - 1) + row_bytes`; the last row is
     /// charged at its own length, since a caller may stop at its last pixel.
     ShortData { have: usize, need: u64 },
+    /// A [`NetpbmWriter`] handed more rows than its height has, or finished
+    /// with fewer: `rows` is how many it had been handed, counting the ones
+    /// that went past. A raster of another number of rows than its header
+    /// declares is not the picture the header describes.
+    RowCount { height: u32, rows: u64 },
 }
 
 impl core::fmt::Display for NetpbmEncodeError {
@@ -101,6 +116,9 @@ impl core::fmt::Display for NetpbmEncodeError {
             }
             Self::ShortData { have, need } => {
                 write!(f, "{have} bytes of raster, {need} needed")
+            }
+            Self::RowCount { height, rows } => {
+                write!(f, "{rows} rows for an image {height} rows high")
             }
         }
     }
@@ -122,36 +140,159 @@ pub struct NetpbmSource<'a> {
     pub data: &'a [u8],
 }
 
-/// Writes a whole Netpbm file: the header, then every row.
+/// Writes a whole Netpbm file: the header, then every row — a
+/// [`NetpbmWriter`] handed every row at once.
 ///
 /// # Errors
 /// Any [`NetpbmEncodeError`]; nothing is written then.
 pub fn netpbm_encode(source: &NetpbmSource<'_>) -> Result<Vec<u8>, NetpbmEncodeError> {
-    let NetpbmSource {
-        width,
-        height,
-        samples,
-        stride,
-        data,
-    } = *source;
-    if width == 0 || height == 0 {
-        return Err(NetpbmEncodeError::BadDimensions { width, height });
-    }
-    check_rows(samples, width, height, stride, data)?;
-    let head = header(width, height, samples);
+    let layout = NetpbmLayout {
+        width: source.width,
+        height: source.height,
+        samples: source.samples,
+    };
     let mut out = Vec::new();
     // The file is the header and the rows, exactly: reserved once where it
     // can be, grown as it is written where it cannot.
-    let total = samples
-        .row_bytes(width)
-        .saturating_mul(u64::from(height))
-        .saturating_add(head.len() as u64);
+    let total = source
+        .samples
+        .row_bytes(source.width)
+        .saturating_mul(u64::from(source.height))
+        .saturating_add(64);
     if let Ok(total) = usize::try_from(total) {
         let _ = out.try_reserve_exact(total);
     }
-    out.extend_from_slice(&head);
-    write_rows(samples, width, height, stride, data, &mut out);
+    let mut writer = NetpbmWriter::new(&layout, &mut out)?;
+    writer.rows(
+        &NetpbmRows {
+            rows: source.height,
+            stride: source.stride,
+            data: source.data,
+        },
+        &mut out,
+    )?;
+    writer.finish()?;
     Ok(out)
+}
+
+/// The picture a [`NetpbmWriter`] writes: its size and what its rows hold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NetpbmLayout {
+    pub width: u32,
+    pub height: u32,
+    /// What the rows hold, as [`NetpbmSource::samples`].
+    pub samples: NetpbmSamples,
+}
+
+/// The next rows of a picture: `rows` of them, the first at the start of
+/// `data` and each `stride` bytes after the one before — [`NetpbmSource`]'s
+/// raster, for a band of it.
+#[derive(Clone, Copy, Debug)]
+pub struct NetpbmRows<'a> {
+    pub rows: u32,
+    /// Bytes from the start of one row to the start of the next, at least the
+    /// row's; more means the buffer is padded, and the padding is not written.
+    pub stride: usize,
+    pub data: &'a [u8],
+}
+
+/// A Netpbm file written a band of rows at a time
+/// (`docs/design/banded-output.md`): [`NetpbmWriter::new`] appends the
+/// header to the caller's output, [`NetpbmWriter::rows`] each band's rows as
+/// the file stores them, and [`NetpbmWriter::finish`] holds the rows to the
+/// header's height. The caller drains its output after any call; the writer
+/// keeps nothing of a band.
+#[derive(Clone, Debug)]
+pub struct NetpbmWriter {
+    width: u32,
+    height: u32,
+    samples: NetpbmSamples,
+    /// Rows handed over so far.
+    written: u32,
+}
+
+impl NetpbmWriter {
+    /// A writer for `layout`, its header appended to `out`.
+    ///
+    /// # Errors
+    /// [`NetpbmEncodeError::BadDimensions`] for a zero width or height;
+    /// nothing is appended then.
+    pub fn new(
+        layout: &NetpbmLayout,
+        out: &mut Vec<u8>,
+    ) -> Result<NetpbmWriter, NetpbmEncodeError> {
+        let NetpbmLayout {
+            width,
+            height,
+            samples,
+        } = *layout;
+        if width == 0 || height == 0 {
+            return Err(NetpbmEncodeError::BadDimensions { width, height });
+        }
+        out.extend_from_slice(&header(width, height, samples));
+        Ok(NetpbmWriter {
+            width,
+            height,
+            samples,
+            written: 0,
+        })
+    }
+
+    /// The rows of the picture the writer has not been handed yet.
+    #[must_use]
+    pub fn rows_left(&self) -> u32 {
+        self.height - self.written
+    }
+
+    /// Appends the next `rows.rows` rows to `out` as the file stores them.
+    ///
+    /// # Errors
+    /// [`NetpbmEncodeError::RowCount`] for more rows than are left, and
+    /// [`NetpbmEncodeError::ShortStride`] and [`NetpbmEncodeError::ShortData`]
+    /// for a band that does not describe its rows, as [`netpbm_encode`]
+    /// refuses a raster; nothing is appended then.
+    pub fn rows(
+        &mut self,
+        rows: &NetpbmRows<'_>,
+        out: &mut Vec<u8>,
+    ) -> Result<(), NetpbmEncodeError> {
+        if rows.rows == 0 {
+            return Ok(());
+        }
+        if rows.rows > self.rows_left() {
+            return Err(NetpbmEncodeError::RowCount {
+                height: self.height,
+                rows: u64::from(self.written) + u64::from(rows.rows),
+            });
+        }
+        check_rows(self.samples, self.width, rows.rows, rows.stride, rows.data)?;
+        write_rows(
+            self.samples,
+            self.width,
+            rows.rows,
+            rows.stride,
+            rows.data,
+            out,
+        );
+        self.written += rows.rows;
+        Ok(())
+    }
+
+    /// The end of the picture: the family has no trailer, so this appends
+    /// nothing and holds the rows handed over to the header's height.
+    ///
+    /// # Errors
+    /// [`NetpbmEncodeError::RowCount`] when fewer rows than the height were
+    /// handed over.
+    pub fn finish(self) -> Result<(), NetpbmEncodeError> {
+        if self.written < self.height {
+            return Err(NetpbmEncodeError::RowCount {
+                height: self.height,
+                rows: u64::from(self.written),
+            });
+        }
+        Ok(())
+    }
 }
 
 /// The header of a `width` by `height` raster of `samples`: the minimal

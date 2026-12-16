@@ -17,7 +17,8 @@
 mod written_support;
 
 use tinker_pdf::{
-    Band, BandSink, BandedPage, Document, PixelFormat, PngSink, RenderOptions, DEFAULT_BAND_ROWS,
+    Band, BandSink, BandedPage, Document, NetpbmKind, NetpbmSink, PixelFormat, PngSink,
+    RenderOptions, Screening, DEFAULT_BAND_ROWS,
 };
 
 mod region_support;
@@ -282,4 +283,108 @@ fn a_page_drawn_in_bands_through_the_page_is_its_lists() {
         compared
     });
     println!("banded-output: RAN {compared} pages drawn in bands through Page::render_into");
+}
+
+// ---- Netpbm in bands (RC-16.4) -------------------------------------------------
+
+/// Every member FO-01 writes, PBM and the inkmap by each screening.
+fn netpbm_kinds() -> Vec<NetpbmKind> {
+    let mut out = vec![NetpbmKind::Pgm, NetpbmKind::Ppm, NetpbmKind::Pam];
+    for screening in [
+        Screening::OrderedDither,
+        Screening::ErrorDiffusion,
+        Screening::Halftones,
+    ] {
+        out.push(NetpbmKind::Pbm(screening));
+        out.push(NetpbmKind::Pkm(screening));
+    }
+    out
+}
+
+/// A sink handing every call on to a Netpbm sink of each kind: one render in
+/// bands writing every member at once.
+struct EveryMember(Vec<NetpbmSink<Vec<u8>>>);
+
+impl BandSink for EveryMember {
+    fn begin(&mut self, page: &BandedPage) -> std::io::Result<()> {
+        self.0.iter_mut().try_for_each(|sink| sink.begin(page))
+    }
+
+    fn band(&mut self, band: &Band<'_>) -> std::io::Result<()> {
+        self.0.iter_mut().try_for_each(|sink| sink.band(band))
+    }
+
+    fn end(&mut self) -> std::io::Result<()> {
+        self.0.iter_mut().try_for_each(BandSink::end)
+    }
+}
+
+/// The renders the files are written from, at 300 dpi: grey, grey with
+/// alpha on a transparent page, RGB, RGB with alpha on a transparent and
+/// premultiplied page, ink, and sixteen bits — so each member meets a band
+/// it holds as it stands and bands it converts, PAM under each of its tuple
+/// types.
+fn netpbm_renders() -> Vec<RenderOptions> {
+    let at = |format: PixelFormat, transparent: bool, premultiplied: bool| RenderOptions {
+        format,
+        transparent,
+        premultiplied,
+        allow_cmyk: format.narrow() == PixelFormat::CmykA8,
+        ..RenderOptions::at_dpi(300.0)
+    };
+    vec![
+        at(PixelFormat::Gray8, false, false),
+        at(PixelFormat::GrayA8, true, false),
+        at(PixelFormat::Rgb8, false, false),
+        at(PixelFormat::Rgba8, true, true),
+        at(PixelFormat::CmykA8, false, false),
+        at(PixelFormat::Rgba16, true, true),
+    ]
+}
+
+/// **RC-16.4's exit**: every Netpbm member FO-01 writes — PGM, PPM, PAM, and
+/// PBM and the inkmap by each screening — of each region fixture at 300 dpi,
+/// rendered in bands of 1, 37 and 256 rows into a `NetpbmSink`, is the file
+/// `Bitmap::to_netpbm` writes for the page drawn whole, byte for byte: the
+/// halftone's state carried from band to band is the whole page's.
+#[test]
+fn a_page_rendered_in_bands_to_netpbm_is_the_whole_page_file() {
+    let kinds = netpbm_kinds();
+    let compared = on_every_fixture(|fixture| {
+        let mut compared = 0;
+        with_page(fixture, |page| {
+            let list = page.display_list();
+            for options in netpbm_renders() {
+                let whole = page.render(&options);
+                let files: Vec<Vec<u8>> = kinds
+                    .iter()
+                    .map(|&kind| whole.to_netpbm(kind).expect("a rendered page is a picture"))
+                    .collect();
+                for rows in [1, 37, 256] {
+                    let mut sink = Held::new(EveryMember(
+                        kinds
+                            .iter()
+                            .map(|&kind| NetpbmSink::new(kind, Vec::new()))
+                            .collect(),
+                    ));
+                    list.render_into(&options, rows, &mut sink)
+                        .unwrap_or_else(|e| panic!("{} in {rows}-row bands: {e}", fixture.name));
+                    for ((kind, file), banded) in kinds.iter().zip(&files).zip(sink.inner.0) {
+                        let banded = banded.into_inner();
+                        assert!(
+                            banded == *file,
+                            "{} in {:?} as {kind:?} in {rows}-row bands is not the page's \
+                             file: {}",
+                            fixture.name,
+                            options.format,
+                            parted(&banded, file)
+                        );
+                        compared += 1;
+                    }
+                }
+            }
+        });
+        compared
+    });
+    println!("banded-output: RAN {compared} banded Netpbm files, each the whole page's");
 }

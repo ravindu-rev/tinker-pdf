@@ -8,16 +8,23 @@
 //! them, a pixel at a time, and the halftone of PBM and the inkmap is
 //! `tinker_pdf_raster::halftone`'s, the screens a 1-bit render uses: so every
 //! row a picture is made of is made the same way whatever rows come before it
-//! in a call, and [`NetpbmRows`] carries the one state that does read them,
-//! the halftone's, from one call to the next.
+//! in a call, and [`Converter`] carries the one state that does read them,
+//! the halftone's, from one call to the next. [`NetpbmSink`] is that, a band
+//! at a time: a page rendered in bands ([`crate::Page::render_into`]) written
+//! as a member through `tinker_pdf_filters::NetpbmWriter` as the bands
+//! arrive, the file [`Bitmap::to_netpbm`] writes for the page drawn whole.
 
 use std::borrow::Cow;
+use std::io::{self, Write};
 
-use tinker_pdf_filters::{netpbm_encode, NetpbmColour, NetpbmSamples, NetpbmSource};
+use tinker_pdf_filters::{
+    netpbm_encode, NetpbmColour, NetpbmLayout, NetpbmRows, NetpbmSamples, NetpbmSource,
+    NetpbmWriter,
+};
 use tinker_pdf_raster::halftone::{self, Cell, Diffusion};
 use tinker_pdf_raster::toolbox::{self, Layout};
 
-use crate::{Bilevel, Bitmap, BitmapSpace, PixelFormat, Screening};
+use crate::{Band, BandSink, BandedPage, Bilevel, Bitmap, BitmapSpace, PixelFormat, Screening};
 
 /// A member of the Netpbm family ([`Bitmap::to_netpbm`]): the raw form of
 /// each, a byte a sample.
@@ -92,7 +99,7 @@ impl Bitmap {
     #[must_use]
     pub fn to_netpbm(&self, kind: NetpbmKind) -> Option<Vec<u8>> {
         let layout = self.layout();
-        let mut rows = NetpbmRows::new(kind, &layout, &self.space)?;
+        let mut rows = Converter::new(kind, &layout, &self.space)?;
         let made = rows.next(&layout, &self.data)?;
         netpbm_encode(&NetpbmSource {
             width: self.width,
@@ -125,12 +132,164 @@ impl Bilevel {
     }
 }
 
+/// **A sink writing a Netpbm file** of `kind` into `W` as the bands of a page
+/// rendered in bands arrive ([`crate::Page::render_into`]), through
+/// `tinker_pdf_filters::NetpbmWriter`: the header at [`BandSink::begin`] and
+/// each band's rows as the member holds them as the band is handed over. The
+/// file is [`Bitmap::to_netpbm`]'s for the page the bands make up, byte for
+/// byte: each band is re-expressed as `to_netpbm` re-expresses a bitmap, a
+/// pixel at a time, into a copy of its rows where it converts and handed
+/// through as it stands where it is the member's layout already, and the
+/// halftone of PBM and the inkmap carries its state from band to band — an
+/// ordered dither's phase, each row's counted from the first row the sink is
+/// handed, which for a page is the page frame's first, as `to_netpbm` counts
+/// a bitmap's; and an error diffusion's carried error, a plane each — so
+/// every row is screened once, in the order and with the state the whole
+/// picture's screening has.
+/// What `to_netpbm` writes no file of — plates, a destination's values in
+/// another model, a page with no pixels — `begin` refuses with an
+/// `io::Error` of kind `InvalidInput`.
+///
+/// A band is made and written a row at a time, so what it keeps is one row
+/// where it converts, and between bands the halftone's state alone
+/// (`docs/design/banded-output.md`, "Netpbm in bands").
+pub struct NetpbmSink<W: Write> {
+    kind: NetpbmKind,
+    out: W,
+    writer: Option<NetpbmWriter>,
+    rows: Option<Converter>,
+    /// The page `begin` was told of: each band's layout.
+    page: Option<BandedPage>,
+    /// What a call appends, written to `out` before it returns.
+    chunk: Vec<u8>,
+}
+
+impl<W: Write> NetpbmSink<W> {
+    /// A sink writing the page as `kind` into `out`.
+    pub fn new(kind: NetpbmKind, out: W) -> NetpbmSink<W> {
+        NetpbmSink {
+            kind,
+            out,
+            writer: None,
+            rows: None,
+            page: None,
+            chunk: Vec::new(),
+        }
+    }
+
+    /// The writer the file went into.
+    pub fn into_inner(self) -> W {
+        self.out
+    }
+
+    /// Writes what the last call appended to `out`.
+    fn drain(&mut self) -> io::Result<()> {
+        self.out.write_all(&self.chunk)?;
+        self.chunk.clear();
+        Ok(())
+    }
+}
+
+impl<W: Write> core::fmt::Debug for NetpbmSink<W> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("NetpbmSink")
+            .field("kind", &self.kind)
+            .field("page", &self.page)
+            .field("writing", &self.writer.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl<W: Write> BandSink for NetpbmSink<W> {
+    fn begin(&mut self, page: &BandedPage) -> io::Result<()> {
+        let layout = Layout {
+            format: page.format,
+            width: page.width,
+            height: page.height,
+            stride: page.width as usize * page.format.pixel_bytes(),
+            premultiplied: page.premultiplied,
+        };
+        let rows = Converter::new(self.kind, &layout, &page.space).ok_or_else(|| {
+            refused("the page's components are none this member holds as they are")
+        })?;
+        let writer = NetpbmWriter::new(
+            &NetpbmLayout {
+                width: page.width,
+                height: page.height,
+                samples: rows.samples(),
+            },
+            &mut self.chunk,
+        )
+        .map_err(refused)?;
+        self.drain()?;
+        self.writer = Some(writer);
+        self.rows = Some(rows);
+        self.page = Some(page.clone());
+        Ok(())
+    }
+
+    fn band(&mut self, band: &Band<'_>) -> io::Result<()> {
+        let (Some(writer), Some(rows), Some(page)) =
+            (self.writer.as_mut(), self.rows.as_mut(), self.page.as_ref())
+        else {
+            return Err(refused("a band before the page began"));
+        };
+        // A row at a time, each written out before the next: the sink holds
+        // one row of its member's samples where it converts, and the
+        // halftone's state, and nothing of a band.
+        let layout = Layout {
+            format: page.format,
+            width: page.width,
+            height: 1,
+            stride: band.stride,
+            premultiplied: page.premultiplied,
+        };
+        for row in 0..band.rows as usize {
+            let at = row.saturating_mul(band.stride);
+            let made = rows
+                .next(&layout, band.data.get(at..).unwrap_or(&[]))
+                .ok_or_else(|| refused("the band does not hold the rows it says"))?;
+            writer
+                .rows(
+                    &NetpbmRows {
+                        rows: 1,
+                        stride: made.stride,
+                        data: &made.data,
+                    },
+                    &mut self.chunk,
+                )
+                .map_err(refused)?;
+            let (out, chunk) = (&mut self.out, &mut self.chunk);
+            out.write_all(chunk)?;
+            chunk.clear();
+        }
+        Ok(())
+    }
+
+    fn end(&mut self) -> io::Result<()> {
+        let writer = self
+            .writer
+            .take()
+            .ok_or_else(|| refused("the end of a page that did not begin"))?;
+        writer.finish().map_err(refused)?;
+        self.rows = None;
+        self.page = None;
+        self.drain()?;
+        self.out.flush()
+    }
+}
+
+/// An error a sink returns for a page or a band it cannot write.
+fn refused(reason: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, reason)
+}
+
 /// The rows of a picture made into a member's samples: handed the picture's
 /// rows from its first, in any number of calls, it makes each row as a call
 /// handed every row at once would, carrying the halftone's state — an
 /// ordered dither's phase and an error diffusion's carried error — from one
 /// call to the next.
-pub(crate) struct NetpbmRows {
+pub(crate) struct Converter {
     kind: NetpbmKind,
     /// The layout the pixels are re-expressed in before they are written.
     target: PixelFormat,
@@ -152,7 +311,7 @@ pub(crate) struct Made<'a> {
     pub(crate) data: Cow<'a, [u8]>,
 }
 
-impl NetpbmRows {
+impl Converter {
     /// Rows of `kind` from a picture of `layout`'s format and width whose
     /// components are `space`'s; `None` where the member cannot hold it — a
     /// plates layout, or a device's values the member would have to convert.
@@ -210,7 +369,7 @@ impl NetpbmRows {
             Some(_) => (Some(Cell::default_screen()), Vec::new()),
             None => (None, Vec::new()),
         };
-        Some(NetpbmRows {
+        Some(Converter {
             kind,
             target,
             samples,
@@ -268,7 +427,7 @@ impl NetpbmRows {
 
     /// `rows` rows of grey (`planes` 1, `Gray8`) or ink (`planes` 4,
     /// `CmykA8`), `stride` bytes apart, halftoned a plane at a time from the
-    /// picture row [`NetpbmRows::row`]: packed bits for PBM, and a byte a
+    /// picture row [`Converter::row`]: packed bits for PBM, and a byte a
     /// sample, 0 or 1, for the inkmap.
     fn screened(&mut self, rows: &Made<'_>, height: u32, planes: usize) -> Option<Made<'static>> {
         let width = self.width as usize;
