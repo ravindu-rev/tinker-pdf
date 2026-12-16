@@ -1630,6 +1630,66 @@ pub fn text_image_page() -> Vec<u8> {
     builder.finish()
 }
 
+/// RC-08.12a's device-state page under a type 1 halftone, a 60-line round
+/// dot at 45 degrees: the state [`device_state_page`] sets.
+pub const TYPE_1_HALFTONE: &str =
+    "/HT << /HalftoneType 1 /Frequency 60 /Angle 45 /SpotFunction /Round >>";
+
+/// RC-08.12a's device-state page through four transfer functions, objects 5
+/// to 8 of [`device_state_page`]: the state it sets.
+pub const FOUR_TRANSFERS: &str = "/TR [5 0 R 6 0 R 7 0 R 8 0 R]";
+
+/// RC-08.12a's device-state page: A4, under the graphics state `state` sets
+/// (empty for the page without a key), twenty grey and coloured bands of
+/// fills over its top third, an axial shading over its middle third and
+/// [`photo`] at [`scan_part`]`(4)`'s size, seed 4, a Flate-coded DeviceRGB
+/// image, over its bottom third — every kind of paint a transfer function
+/// and a halftone reach. Objects 5 to 8 are four type 2 functions a state
+/// may name, and 9 the image.
+pub fn device_state_page(state: &str) -> Vec<u8> {
+    let (width, height) = scan_part(4);
+    let coded = tinker_pdf_filters::zlib_compress(&photo(width, height, 4));
+    let mut content = String::from("/K gs\n");
+    for band in 0..20u32 {
+        let t = f64::from(band) / 19.0;
+        content.push_str(&format!(
+            "{:.3} {:.3} {:.3} rg {} 562 29 280 re f\n",
+            t,
+            1.0 - t * 0.6,
+            0.3 + t * 0.5,
+            band * 30,
+        ));
+    }
+    content.push_str("q 0 281 595 281 re W n /Sh sh Q\n");
+    content.push_str("q 595 0 0 281 0 0 cm /Im0 Do Q\n");
+    let resources = format!(
+        "/ExtGState << /K << {state} >> >> /XObject << /Im0 9 0 R >> \
+         /Shading << /Sh << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 281 595 562] \
+         /Function << /FunctionType 2 /Domain [0 1] /C0 [0.9 0.2 0.1] /C1 [0.1 0.3 0.8] /N 1 >> \
+         /Extend [true true] >> >>"
+    );
+    let (kids, pages) = raw_pages(3, &resources, &[content.into_bytes()]);
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        format!("<< /Type /Pages /Count 1 /Kids [{kids}] >>").into_bytes(),
+    ];
+    objects.extend(pages);
+    for exponent in ["0.45", "2.2", "1.5", "0.8"] {
+        objects.push(
+            format!("<< /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N {exponent} >>")
+                .into_bytes(),
+        );
+    }
+    objects.push(raw_stream(
+        &format!(
+            "/Type /XObject /Subtype /Image /Width {width} /Height {height} \
+             /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode"
+        ),
+        &coded,
+    ));
+    raw_document(&objects)
+}
+
 /// A page a `divisor`th of A4 each way covered by [`photo`] at
 /// [`scan_part`]'s size, seed 2, its rows run through PNG's five filters in
 /// turn — None, Sub, Up, Average and Paeth, each row tagged with its own

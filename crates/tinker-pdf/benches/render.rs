@@ -713,6 +713,42 @@ fn screened(page: &Page, dpi: f64, _dither: bool) -> Vec<u8> {
     page.render(&RenderOptions::at_dpi(dpi)).data
 }
 
+/// RC-08.12a's halftone rows: `page` at `dpi` screened by the halftones
+/// its graphics states set (`Screening::Halftones`), the default screen
+/// where it sets none, its packed rows.
+#[cfg(not(tinker_planning_baseline))]
+fn halftoned(page: &Page, dpi: f64) -> Vec<u8> {
+    page.render_bilevel(
+        &RenderOptions::at_dpi(dpi),
+        tinker_pdf::Screening::Halftones,
+    )
+    .data
+}
+
+/// The planning baseline screens by no halftone: its arm draws the page
+/// plain.
+#[cfg(tinker_planning_baseline)]
+fn halftoned(page: &Page, dpi: f64) -> Vec<u8> {
+    page.render(&RenderOptions::at_dpi(dpi)).data
+}
+
+/// An RC-08.12a halftone row: `page` at 150 dpi screened by its halftones, an
+/// iteration a render, held before it is timed to screen to black bits and
+/// white ones.
+fn halftoned_row(op: &mut support::Op<'_>, page: Page) {
+    #[cfg(not(tinker_planning_baseline))]
+    {
+        let bits = halftoned(&page, 150.0);
+        let black: u64 = bits.iter().map(|byte| u64::from(byte.count_ones())).sum();
+        assert!(
+            black > 0 && black < bits.len() as u64 * 8,
+            "the page screens to black bits and white ones"
+        );
+    }
+    op.per(renders(&page, 150.0, 1));
+    op.iter(move || black_box(halftoned(&page, 150.0)));
+}
+
 /// An RC-06.7a 1-bit row: `page` at 300 dpi screened by ordered dither
 /// where `dither` and by error diffusion where not, an iteration a render,
 /// held before it is timed to screen to black bits and white ones.
@@ -1490,6 +1526,54 @@ fn render(c: &mut Criterion) {
     group.operation(
         "the text-and-image page to 1 bit by error diffusion at 300 dpi",
         |op| screened_row(op, text_image.page(0).expect("a page"), false),
+    );
+    // RC-08.12a: the device-state page under each key the renderer applies
+    // that costs most, beside the same page without it — a type 1 halftone
+    // screening the 1-bit output, and four transfer functions over every
+    // fill, image and shading. The planning baseline screens by no halftone
+    // and applies no transfer function, so its arms draw the page plain.
+    let device_state = |name: &str, state: &'static str| {
+        Document::open(stored(name, move || inputs::device_state_page(state)))
+            .expect("the device-state page opens")
+    };
+    group.operation("the device-state page to 1 bit at 150 dpi", |op| {
+        let document = device_state("device-state.pdf", "");
+        halftoned_row(op, document.page(0).expect("a page"));
+    });
+    group.operation(
+        "the device-state page under a type 1 halftone, 1 bit, 150 dpi",
+        |op| {
+            let document = device_state("device-state-halftone.pdf", inputs::TYPE_1_HALFTONE);
+            halftoned_row(op, document.page(0).expect("a page"));
+        },
+    );
+    group.operation("the device-state page at 150 dpi", |op| {
+        let page = device_state("device-state.pdf", "")
+            .page(0)
+            .expect("a page");
+        op.per(renders(&page, 150.0, 1));
+        op.iter(move || black_box(page.render(&RenderOptions::at_dpi(150.0))));
+    });
+    group.operation(
+        "the device-state page under four transfer functions at 150 dpi",
+        |op| {
+            let page = device_state("device-state-transfers.pdf", inputs::FOUR_TRANSFERS)
+                .page(0)
+                .expect("a page");
+            #[cfg(not(tinker_planning_baseline))]
+            {
+                let plain = device_state("device-state.pdf", "")
+                    .page(0)
+                    .expect("a page");
+                assert_ne!(
+                    page.render(&RenderOptions::at_dpi(150.0)).data,
+                    plain.render(&RenderOptions::at_dpi(150.0)).data,
+                    "the transfer functions move the page"
+                );
+            }
+            op.per(renders(&page, 150.0, 1));
+            op.iter(move || black_box(page.render(&RenderOptions::at_dpi(150.0))));
+        },
     );
     group.operation("the half-size JPEG page at 72 dpi", |op| {
         let jpeg_half = image_page(

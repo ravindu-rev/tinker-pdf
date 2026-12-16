@@ -466,7 +466,11 @@ per object:
    `a_spot_function_screen_is_the_cell_the_test_builds`.
 10. **RC-08.11, landed: fingerprints.** Exit: `device_state.rs`'s
     `device_dependent_rendering_is_stable_across_targets`, in K-07's roster.
-11. **RC-08.12a and RC-08.12b, the speed rows.**
+11. **RC-08.12a, landed, and RC-08.12b, the speed rows.** The render
+    group's `the device-state page under a type 1 halftone, 1 bit, 150 dpi`
+    and `the device-state page under four transfer functions at 150 dpi`,
+    each beside the same page without the key, unmeasured; RC-08.12b takes
+    the figures.
 
 ## Risks
 
