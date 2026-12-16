@@ -1494,19 +1494,37 @@ impl GroupPixel {
         next
     }
 
-    /// 11.4.5's knockout under coverage `c`: every channel and the alpha
-    /// weighted back toward the group's initial state, the backdrop at no
-    /// alpha.
-    fn knock(self, c: u8) -> GroupPixel {
-        if c == 0 {
+    /// 11.4.6's knockout element of shape `f` and opacity `q`: `tints`,
+    /// marking `marks`, painted at `f·q` over the group's initial state — the
+    /// backdrop at no alpha — then `(1 − f)` of what the pixel held before it
+    /// added back against that state, `C = Ct + (1 − f)·(Cprev − C0)` in
+    /// every channel and `α = αt + (1 − f)·αprev`, each union alpha 1 over
+    /// the opaque backdrop: rounded as the canvas rounds it, once, half up,
+    /// and the alpha's product half away from zero. A whole shape is the
+    /// paint over the initial state; none leaves the pixel.
+    fn element(self, tints: [u8; 6], marks: [bool; 6], f: u8, q: u8) -> GroupPixel {
+        if f == 0 {
             return self;
         }
-        let backdrop = BACKDROP_TINTS.map(byte);
-        let mut next = self;
-        for ((tint, &under), &own) in next.tints.iter_mut().zip(&backdrop).zip(&self.tints) {
-            *tint = times(under, c) + times(own, 255 - c);
+        let initial = GroupPixel::start();
+        let after = initial.paint(tints, marks, times(f, q));
+        if f == 255 {
+            return after;
         }
-        next.alpha = times(self.alpha, 255 - c);
+        let keep = i64::from(255 - f);
+        let mut next = after;
+        for channel in 0..6 {
+            let (a, b, i) = (
+                i64::from(after.tints[channel]),
+                i64::from(self.tints[channel]),
+                i64::from(initial.tints[channel]),
+            );
+            let premultiplied = (65_025 * a + 255 * keep * (b - i)).max(0);
+            next.tints[channel] = ((premultiplied + 32_512) / 65_025).min(255) as u8;
+        }
+        let product = keep * i64::from(self.alpha);
+        let carried = (product + 127) / 255;
+        next.alpha = (i64::from(after.alpha) + carried).clamp(0, 255) as u8;
         next
     }
 
@@ -1570,10 +1588,8 @@ fn compound_plates(fill: &[u8], stroke: &[u8], equal: bool) -> Vec<[u8; 6]> {
                     .composited(byte(0.5))
             } else {
                 GroupPixel::start()
-                    .knock(f)
-                    .paint(gold, gold_marks, f)
-                    .knock(s)
-                    .paint(teal, teal_marks, times(s, byte(0.5)))
+                    .element(gold, gold_marks, f, 255)
+                    .element(teal, teal_marks, s, byte(0.5))
                     .composited(255)
             }
         })
