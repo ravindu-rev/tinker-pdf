@@ -1264,6 +1264,20 @@ pub struct RenderOptions {
     /// every paint is black already. It reaches what [`RenderOptions::cull`]
     /// reaches.
     pub black: Black,
+    /// A layout-only render (`docs/design/render-controls.md`, "Images a
+    /// layout-only pass does not decode"): every image, named or inline, is
+    /// drawn as ruling 2's placeholder — the neutral grey `0xBF` over the
+    /// image's unit square, clipped as the image would have been, which
+    /// covers every pixel its decode would — and none is decoded, so the
+    /// render reports no [`RenderWarning::UnsupportedImage`] and no
+    /// [`RenderWarning::DamagedImage`]. For where things are rather than what
+    /// they show, without the cost of a page's images. Off by default;
+    /// [`RenderOptions::cull`]'s images class drops the placeholder too.
+    pub layout_only: bool,
+    /// The no-interpolation hint: every image is sampled as if its
+    /// `/Interpolate` were false (8.9.5.3), so an image that asked to be
+    /// smoothed when magnified is drawn as one that did not. Off by default.
+    pub no_interpolation: bool,
 }
 
 /// A page drawn in two colours by the coverage of what it paints, for high
@@ -1346,6 +1360,8 @@ impl Default for RenderOptions {
             forced_colours: None,
             cull: Cull::NONE,
             black: Black::NONE,
+            layout_only: false,
+            no_interpolation: false,
         }
     }
 }
@@ -5031,6 +5047,8 @@ pub(crate) fn draw_canvas<S: Drawn>(
         .with_subpixel(options.subpixel.filter(|_| !clear))
         .with_text_contrast(options.text_contrast)
         .with_controls(options.cull, options.black)
+        .with_layout_only(options.layout_only)
+        .with_no_interpolation(options.no_interpolation)
         .with_halftones(source.screens_by_halftones());
     if let Some(cancel) = &options.cancel {
         renderer = renderer.with_cancel(cancel.clone());

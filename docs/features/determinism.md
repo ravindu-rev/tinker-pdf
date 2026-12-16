@@ -271,6 +271,14 @@ without the control. The face and every byte of the page are written in the
 test and its support, so one table serves both builds and nothing is read at
 run time.
 
+**A layout-only render is pinned**: `render_options.rs`'s
+`layout_only_output_is_pinned` renders a page of an image drawn whole, turned
+and clipped, an image mask, a JPX codestream no decoder takes, a JPEG cut
+short, an inline image, a tiling cell drawing an image and a word in the
+synthetic face at 1.5x with every image its placeholder
+([design](../design/render-controls.md)), and pins its hash, the render
+warning of nothing and its display list's replay painting the same bytes.
+
 **A page drawn in bands is the page.**
 `banded_rendering_reproduces_every_fingerprint` renders every page of the
 table as four horizontal bands through `RenderOptions::region`, stacks them
@@ -508,7 +516,7 @@ render of each compiling no transform and rasterising no cell;
 `pdfa_writer.rs`'s archival hash; `epub_shaped.rs`'s shaped page;
 `render_options.rs`'s pinned ink, transparent and premultiplied, hard-edged,
 forced-colour and placed-annotation output and levels, rules and widths, its
-halftones and its render controls; `lcd_text.rs`'s text in a panel's stripes;
+halftones, its render controls and its layout-only render; `lcd_text.rs`'s text in a panel's stripes;
 `bitmap_toolbox.rs`'s
 toolbox outputs; `separations.rs`'s plates of the separations fixture;
 `soft_proof.rs`'s proofed pages; `device_state.rs`'s device-dependent

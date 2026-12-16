@@ -6243,6 +6243,8 @@ pub(crate) fn paint_cell<G: GlyphSource>(
         .with_thinnest_line(request.thinnest_line)
         .with_text_contrast(request.text_contrast)
         .with_controls(request.cull, request.black)
+        .with_layout_only(request.layout_only)
+        .with_no_interpolation(request.no_interpolation)
         .with_held_plates(request.plate_bytes);
     // A coloured cell drawn on plates paints its colorants by the page's plan,
     // so a spot inside it reaches its own plate, and overprints as the page's
@@ -6616,6 +6618,8 @@ impl PageResources {
             text_contrast: request.text_contrast,
             cull: request.cull,
             black: request.black,
+            layout_only: request.layout_only,
+            no_interpolation: request.no_interpolation,
             depth: request.depth,
             scope: (!owns).then(|| self.written().clone()),
             usage: self.op.usage(),

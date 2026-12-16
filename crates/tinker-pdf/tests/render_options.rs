@@ -3676,3 +3676,132 @@ fn render_controls_are_stable_across_targets() {
         wrong.join("\n")
     );
 }
+
+// ---- the layout-only render -------------------------------------------------------
+
+/// **The layout-only page** (RC-12.4), 120 × 80 points: a 16 × 12 image of a
+/// gradient drawn whole, turned, and under a clip; an image mask in a fill
+/// colour; a JPX codestream of four zero bytes, which no decoder takes; a
+/// JPEG cut short after its first marker segments; an inline image; a tiling
+/// pattern whose cell draws the gradient; and a word in the embedded face of
+/// [`render_support::curvy_font_objects`]. Written as the bytes of the file,
+/// every byte of it here.
+fn layout_page() -> Vec<u8> {
+    let mut content = b"q 40 0 0 30 4 44 cm /Im0 Do Q\n\
+                        q 0.8 0.2 0.1 rg 20 0 0 20 50 54 cm /Mask Do Q\n\
+                        q 20 8 -8 20 92 44 cm /Im0 Do Q\n\
+                        q 4 22 30 18 re W n 40 0 0 30 0 16 cm /Im0 Do Q\n\
+                        q 16 0 0 16 40 22 cm /Odd Do Q\n\
+                        q 16 0 0 16 62 22 cm /Cut Do Q\n\
+                        q /Pattern cs /P0 scn 104 4 14 16 re f Q\n\
+                        BT /F0 14 Tf 0.2 0.25 0.4 rg 4 4 Td (Layout) Tj ET\n\
+                        q 16 0 0 12 84 24 cm BI /W 2 /H 2 /CS /G /BPC 8 ID "
+        .to_vec();
+    content.extend_from_slice(&[0x20, 0x60, 0xa0, 0xe0]);
+    content.extend_from_slice(b" EI Q\n");
+    let image: Vec<u8> = (0..12u32)
+        .flat_map(|y| {
+            (0..16u32)
+                .flat_map(move |x| [(x * 16) as u8, (y * 21) as u8, (255 - x * 8 - y * 4) as u8])
+        })
+        .collect();
+    // A baseline JPEG's start of image, its JFIF segment and the first bytes
+    // of a quantisation table, and nothing after.
+    let cut: &[u8] = &[
+        0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00,
+        0x01, 0x00, 0x01, 0x00, 0x00, 0xff, 0xdb, 0x00, 0x43, 0x00, 0x08, 0x06, 0x06,
+    ];
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 120 80] \
+          /Resources << /Font << /F0 5 0 R >> \
+          /XObject << /Im0 8 0 R /Mask 9 0 R /Odd 10 0 R /Cut 11 0 R >> \
+          /Pattern << /P0 12 0 R >> >> /Contents 4 0 R >>"
+            .to_vec(),
+        render_support::raw_stream("", &content),
+    ];
+    objects.extend(render_support::curvy_font_objects());
+    objects.extend([
+        render_support::raw_stream(
+            "/Type /XObject /Subtype /Image /Width 16 /Height 12 /ColorSpace /DeviceRGB \
+             /BitsPerComponent 8",
+            &image,
+        ),
+        render_support::raw_stream(
+            "/Type /XObject /Subtype /Image /Width 8 /Height 8 /ImageMask true \
+             /BitsPerComponent 1",
+            &[0x81, 0x42, 0x24, 0x18, 0x18, 0x24, 0x42, 0x81],
+        ),
+        render_support::raw_stream(
+            "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB \
+             /BitsPerComponent 8 /Filter /JPXDecode",
+            &[0, 0, 0, 0],
+        ),
+        render_support::raw_stream(
+            "/Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceRGB \
+             /BitsPerComponent 8 /Filter /DCTDecode",
+            cut,
+        ),
+        render_support::raw_stream(
+            "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 7 8] /XStep 7 /YStep 8 \
+             /Resources << /XObject << /Im0 8 0 R >> >>",
+            b"q 7 0 0 8 0 0 cm /Im0 Do Q",
+        ),
+    ]);
+    render_support::raw_pdf(&objects)
+}
+
+/// The layout-only page's render at 1.5x.
+const LAYOUT_ONLY: &str = "9d3abe37d60ea69634c6eaf1cd6d954a41734b6501610890ab144bc1846e13e6";
+
+/// **Layout-only output is pinned** (RC-12.4; ruling 4): the layout-only
+/// page, which warns of the JPX it cannot decode and the JPEG cut short when
+/// rendered at 1.5x, rendered layout-only warns of nothing — no image is
+/// decoded, so none is refused or damaged — paints, is what its display
+/// list's replay under the switch paints, and hashes to its pinned
+/// fingerprint on every target. The face and every byte of the page are
+/// written here and in the test's support, so one value serves both builds.
+#[test]
+fn layout_only_output_is_pinned() {
+    let document = Document::open(layout_page()).expect("it opens");
+    let page = document.page(0).expect("a page");
+    let options = RenderOptions {
+        scale: 1.5,
+        ..RenderOptions::default()
+    };
+    let decoded = page.render(&options);
+    for (kind, met) in [
+        (
+            "UnsupportedImage",
+            decoded
+                .warnings
+                .iter()
+                .any(|w| matches!(w, tinker_pdf::RenderWarning::UnsupportedImage { .. })),
+        ),
+        (
+            "DamagedImage",
+            decoded
+                .warnings
+                .iter()
+                .any(|w| matches!(w, tinker_pdf::RenderWarning::DamagedImage { .. })),
+        ),
+    ] {
+        assert!(
+            met,
+            "the decoded render warns {kind}: {:?}",
+            decoded.warnings
+        );
+    }
+    let layout = RenderOptions {
+        layout_only: true,
+        ..options
+    };
+    let bitmap = page.render(&layout);
+    assert!(bitmap.warnings.is_empty(), "{:?}", bitmap.warnings);
+    assert!(
+        page.display_list().render(&layout).data == bitmap.data,
+        "a display list's replay under the switch is the direct render"
+    );
+    pinned("layout only", &bitmap, 2_000, LAYOUT_ONLY);
+}

@@ -236,6 +236,11 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/render_options.rs",
         test: "render_controls_are_stable_across_targets",
     },
+    // The layout-only page drawn with every image its placeholder (RC-12.4).
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/render_options.rs",
+        test: "layout_only_output_is_pinned",
+    },
     // MS-01's guard suite: its roster of guards, and the work counts it pins
     // for every target.
     Fingerprint {

@@ -969,6 +969,11 @@ pub(crate) struct CellKey {
     pub(crate) cull: tinker_pdf_content::Cull,
     /// See [`CellKey::cull`].
     pub(crate) black: tinker_pdf_content::Black,
+    /// Whether the cell's images are drawn as placeholders, decoding none.
+    pub(crate) layout_only: bool,
+    /// Whether the cell's images are sampled as if their `/Interpolate`
+    /// were false.
+    pub(crate) no_interpolation: bool,
     /// How many tiling patterns are open above the cell.
     pub(crate) depth: u32,
     /// The invoking scope's resources, where the pattern resolves its names

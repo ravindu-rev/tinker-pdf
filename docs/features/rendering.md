@@ -664,7 +664,10 @@ masks that take the current fill colour (8.9.6.2) and inline images (8.9.7)
 all draw. `/Interpolate` (Table 89) selects bilinear sampling on
 magnification; minification averages every sample a pixel covers, through a
 box pyramid that bounds the footprint ([rasterizer](rasterizer.md)). A codec this build
-does not decode draws a placeholder and is named; an image that decoded with
+does not decode draws a placeholder and is named — the neutral grey `0xBF` over
+the image's unit square, its corners snapped to the fill's 1/256 grid as a
+drawn image's edge snaps them, so it covers every pixel the image's edge
+would; an image that decoded with
 damage tolerated is drawn *and* reported, so a half-decoded fax stays
 distinguishable from a blank one. What an image's own filters tolerated — a
 Flate stream cut short, a checksum that did not match — is its damage too,
@@ -1697,6 +1700,22 @@ list filtered and replayed, through the three doors and to a tiling cell
 written already filtered, and `a_cell_inside_a_cell_keeps_the_controls`;
 `render_options.rs`'s `render_controls_are_stable_across_targets`).
 
+**The image switches** ([design](../design/render-controls.md), "Images a
+layout-only pass does not decode"). `RenderOptions::layout_only` draws every
+image, named or inline, as the placeholder above and asks for no decode
+(`Renderer::with_layout_only`): no image is refused or damaged, so the render
+warns of none, and every image being a fill, it holds no run of images; the
+images class of `RenderOptions::cull` drops the placeholder too.
+`RenderOptions::no_interpolation` samples every image as if its
+`/Interpolate` were false (`Renderer::with_no_interpolation`). Both are off by
+default, reach a tiling cell's renderer through `TileRequest::layout_only` and
+`TileRequest::no_interpolation`, which the cell's key in the document's cache
+holds, and are read by a display list's replay and a command stream's render
+as by the page's (the render crate's `a_layout_only_render_asks_for_no_decode`,
+`images.rs`'s
+`with_the_no_interpolation_hint_an_interpolated_image_draws_as_one_without_it`,
+`render_options.rs`'s `layout_only_output_is_pinned`).
+
 **Optional content** (8.11). The render's configuration — the catalog's
 `/OCProperties` `/D`, or the entry of `/Configs` `RenderOptions::layers`
 chooses — and the overrides it names are resolved once a render, by the
@@ -2567,6 +2586,8 @@ class keeps), `hard_edge` (`HardEdge::Half`; the rule at 0 bits),
 `text_contrast` (0; up to 8 darkens glyph coverage through one curve, above),
 `cull` and `black` (`Cull::NONE` and `Black::NONE`; the classes a render drops
 or draws in black, above),
+`layout_only` and `no_interpolation` (each off; every image its placeholder
+undecoded, and every image unsmoothed, above),
 `transparent` (off; on starts a page whose format has alpha with
 nothing painted rather than white), `premultiplied` (off), `stats` (off;
 on counts the render's work, below) and `parallelism` (`Parallelism::Serial`;

@@ -1298,3 +1298,64 @@ fn the_svg_writer_and_the_image_list_take_a_jpeg_whole() {
     assert_eq!((image.width, image.height), (512, 384));
     assert_eq!(image.samples.len(), 512 * 384 * 3, "every sample");
 }
+
+/// **With the no-interpolation hint an interpolated image draws as one without
+/// it** (RC-12.4, `docs/design/render-controls.md`): the page of
+/// `interpolate_reaches_the_sampler` — two black samples and two mid-grey
+/// ones magnified ten times — and its inline twin, each asking for
+/// `/Interpolate true`, render under `RenderOptions::no_interpolation` byte
+/// for byte as the page without the key does, and differ from it without the
+/// hint; a display list's replay under the hint is the direct render under
+/// it.
+#[test]
+fn with_the_no_interpolation_hint_an_interpolated_image_draws_as_one_without_it() {
+    let named = |key: &str| -> Vec<u8> {
+        format!(
+            "%PDF-1.7\n\
+1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n\
+3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 20 20]\n\
+   /Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R >>\nendobj\n\
+4 0 obj\n<< /Length 27 >>\nstream\nq 20 0 0 20 0 0 cm /Im0 Do Q\nendstream\nendobj\n\
+5 0 obj\n<< /Type /XObject /Subtype /Image /Width 2 /Height 2\n\
+   /ColorSpace /DeviceGray /BitsPerComponent 8 {key} /Length 4 >>\n\
+stream\n\x00\x7f\x7f\x00\nendstream\nendobj\n\
+trailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF\n"
+        )
+        .into_bytes()
+    };
+    let inline = |key: &[u8]| -> Vec<u8> {
+        let mut content = b"q 20 0 0 20 0 0 cm BI /W 2 /H 2 /CS /G /BPC 8 ".to_vec();
+        content.extend_from_slice(key);
+        content.extend_from_slice(b" ID ");
+        content.extend_from_slice(&[0x00, 0x7F, 0x7F, 0x00]);
+        content.extend_from_slice(b" EI Q");
+        page_with_content(&content)
+    };
+    let hinted = RenderOptions {
+        no_interpolation: true,
+        ..RenderOptions::default()
+    };
+    for (name, smooth, hard) in [
+        ("named", named("/Interpolate true"), named("")),
+        ("inline", inline(b"/I true"), inline(b"")),
+    ] {
+        let document = Document::open(smooth).expect("it opens");
+        let page = document.page(0).expect("a page");
+        let without = render(hard);
+        let under = page.render(&hinted);
+        assert!(under.warnings.is_empty(), "{name}: {:?}", under.warnings);
+        assert!(
+            under.data == without.data,
+            "{name}: under the hint the image draws as the one without the key"
+        );
+        assert!(
+            page.render(&RenderOptions::default()).data != without.data,
+            "{name}: without the hint the key smooths it"
+        );
+        assert!(
+            page.display_list().render(&hinted).data == under.data,
+            "{name}: a display list's replay under the hint is the direct render"
+        );
+    }
+}

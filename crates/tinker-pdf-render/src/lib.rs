@@ -571,6 +571,14 @@ pub struct TileRequest {
     pub cull: tinker_pdf_content::Cull,
     /// The classes the page's render forces black, which the cell's do too.
     pub black: tinker_pdf_content::Black,
+    /// Whether the page's render is layout-only, drawing every image as its
+    /// placeholder without asking for its decode, which the cell's images are
+    /// too ([`Renderer::with_layout_only`]).
+    pub layout_only: bool,
+    /// Whether the page's render samples every image as if its
+    /// `/Interpolate` were false, which the cell's images are too
+    /// ([`Renderer::with_no_interpolation`]).
+    pub no_interpolation: bool,
     /// The page's rule at level 0 ([`Renderer::with_hard_edge`]).
     pub hard_edge: HardEdge,
     /// The page's thinnest stroke, in device pixels, which a cell drawn at
@@ -1974,6 +1982,12 @@ pub struct Renderer<'g> {
     cull: tinker_pdf_content::Cull,
     /// The classes the render forces black, handed to a tiling cell.
     black: tinker_pdf_content::Black,
+    /// Whether every image is drawn as its placeholder, decoding none. See
+    /// [`Renderer::with_layout_only`].
+    layout_only: bool,
+    /// Whether every image is sampled as if its `/Interpolate` were false.
+    /// See [`Renderer::with_no_interpolation`].
+    no_interpolation: bool,
     /// Glyphs being shown: what they paint is text however it is painted.
     showing: u32,
     /// The count of open text objects at each save, innermost last: what its
@@ -2641,6 +2655,8 @@ impl<'g> Renderer<'g> {
             clipping: false,
             cull: tinker_pdf_content::Cull::NONE,
             black: tinker_pdf_content::Black::NONE,
+            layout_only: false,
+            no_interpolation: false,
             showing: 0,
             text_saves: Vec::new(),
             text_streams: Vec::new(),
@@ -3145,6 +3161,31 @@ impl<'g> Renderer<'g> {
     ) -> Self {
         self.cull = cull;
         self.black = black;
+        self
+    }
+
+    /// A layout-only render (`docs/design/render-controls.md`, "Images a
+    /// layout-only pass does not decode"): every image, named or inline, is
+    /// drawn as ruling 2's placeholder — the neutral grey `0xBF` over its unit
+    /// square through the current transform, clipped as the image would have
+    /// been — and the [`GlyphSource`] is asked for no decode. So no image is
+    /// refused or damaged, and the render warns of none; and every image
+    /// being a fill, the render holds no run of images. A tiling cell's
+    /// images are drawn so too ([`TileRequest::layout_only`]). Off by default.
+    #[must_use]
+    pub fn with_layout_only(mut self, layout_only: bool) -> Self {
+        self.layout_only = layout_only;
+        self
+    }
+
+    /// The no-interpolation hint (`docs/design/render-controls.md`): every
+    /// image is sampled as if its `/Interpolate` were false (8.9.5.3), so an
+    /// image that asked to be smoothed is drawn as one that did not. A tiling
+    /// cell's images are too ([`TileRequest::no_interpolation`]). Off by
+    /// default.
+    #[must_use]
+    pub fn with_no_interpolation(mut self, no_interpolation: bool) -> Self {
+        self.no_interpolation = no_interpolation;
         self
     }
 
@@ -4970,14 +5011,17 @@ impl<'g> Renderer<'g> {
     ///
     /// 8.9.5.2: the image occupies the unit square of the current transform,
     /// so the placeholder is that square — exactly the area the real image
-    /// would have covered.
+    /// would have covered: its corners snapped to the fill's 1/256 grid as a
+    /// drawn image's edge snaps them (`docs/design/image-edges.md`), so the
+    /// placeholder covers every pixel the image's edge does.
     fn draw_image_placeholder(&mut self, state: &GraphicsState) {
         let unit_to_device = state.ctm.then(&self.base);
+        let snap = |(x, y): (f64, f64)| ((x * 256.0).round() / 256.0, (y * 256.0).round() / 256.0);
         let corners = [
-            unit_to_device.apply(0.0, 0.0),
-            unit_to_device.apply(1.0, 0.0),
-            unit_to_device.apply(1.0, 1.0),
-            unit_to_device.apply(0.0, 1.0),
+            snap(unit_to_device.apply(0.0, 0.0)),
+            snap(unit_to_device.apply(1.0, 0.0)),
+            snap(unit_to_device.apply(1.0, 1.0)),
+            snap(unit_to_device.apply(0.0, 1.0)),
         ];
         if corners
             .iter()
@@ -5748,6 +5792,8 @@ impl<'g> Renderer<'g> {
             text_contrast: self.text_contrast,
             cull: self.cull,
             black: self.black,
+            layout_only: self.layout_only,
+            no_interpolation: self.no_interpolation,
             hard_edge: self.hard_edge,
             thinnest_line: self.thinnest_line,
             overprint: self.overprint && plates.is_some(),
@@ -6724,7 +6770,7 @@ impl<'g> Renderer<'g> {
                     // samples over their own square, cut at the unit square.
                     unit_to_device: samples_to_device.unwrap_or(unit_to_device),
                     cut: samples_to_device.map(|_| unit_to_device),
-                    interpolate: image.interpolate,
+                    interpolate: image.interpolate && !self.no_interpolation,
                     alpha: if ais { state.fill_alpha } else { 1.0 },
                     blend: RasterBlend::Normal,
                     clip,
@@ -6900,7 +6946,7 @@ impl<'g> Renderer<'g> {
             },
             unit_to_device: samples_to_device.unwrap_or(unit_to_device),
             cut: samples_to_device.map(|_| unit_to_device),
-            interpolate: image.interpolate,
+            interpolate: image.interpolate && !self.no_interpolation,
             alpha: state.fill_alpha,
             blend: blend_mode(state.blend),
             clip,
@@ -8494,6 +8540,15 @@ impl Device for Renderer<'_> {
         }
         let painting = self.painting(state);
         let state: &GraphicsState = &painting;
+
+        // A layout-only render asks for no decode, named or inline: the image
+        // is its placeholder, which covers every pixel its decode would, and
+        // is never refused or damaged (`docs/design/render-controls.md`).
+        if self.layout_only {
+            tally(&mut self.counts.drawn_images);
+            self.draw_image_placeholder(state);
+            return;
+        }
 
         // The size the page draws it at, in the page frame whatever canvas
         // this is (ruling 5), so a tile, a band and a replay ask alike; the
@@ -15899,5 +15954,162 @@ mod plate_tests {
             0,
             "ink is not plates"
         );
+    }
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use std::cell::Cell;
+
+    use super::*;
+    use tinker_pdf_content::{interpret, FontSource};
+
+    /// Fonts nothing on the pages below shows.
+    struct NoFonts;
+
+    impl FontSource for NoFonts {
+        fn decode(&self, _font: &[u8], _bytes: &[u8]) -> Vec<(u32, String, f64)> {
+            Vec::new()
+        }
+
+        fn vertical_metrics(&self, _font: &[u8], _code: u32) -> (f64, f64, f64) {
+            (0.0, 880.0, -1000.0)
+        }
+    }
+
+    /// A source that counts the decodes it is asked for: `Im0`, an opaque
+    /// 3 by 2 RGB image none of whose samples is white; `Im1`, a stencil of
+    /// the same size painting four of its six samples; and every inline image
+    /// `Im0`'s samples again.
+    #[derive(Default)]
+    struct Counting {
+        named: Cell<u32>,
+        inline: Cell<u32>,
+    }
+
+    impl Counting {
+        fn decoded(stencil: bool) -> DecodedImage {
+            let (rgb, alpha) = if stencil {
+                (vec![0; 18], vec![255, 0, 255, 255, 0, 255])
+            } else {
+                (
+                    vec![
+                        200, 30, 40, 20, 180, 60, 10, 20, 230, 90, 90, 0, 0, 120, 120, 160, 0, 160,
+                    ],
+                    vec![255; 6],
+                )
+            };
+            DecodedImage {
+                width: 3,
+                height: 2,
+                rgb,
+                alpha,
+                two_colour: None,
+                stencil,
+                interpolate: false,
+                reduced: None,
+                family: if stencil {
+                    ColorFamily::Other
+                } else {
+                    ColorFamily::Rgb
+                },
+                soft_masked: false,
+                window: None,
+                plates: None,
+            }
+        }
+    }
+
+    impl GlyphSource for Counting {
+        fn outline(&self, _font_id: u64, _code: u32) -> Option<Outline> {
+            None
+        }
+
+        fn image(
+            &self,
+            name: &[u8],
+            _request: &ImageRequest,
+            _intent: RenderingIntent,
+        ) -> Result<Option<DecodedImage>, String> {
+            self.named.set(self.named.get() + 1);
+            Ok(match name {
+                b"Im0" => Some(Counting::decoded(false)),
+                b"Im1" => Some(Counting::decoded(true)),
+                _ => None,
+            })
+        }
+
+        fn inline_image(
+            &self,
+            _dict: &[u8],
+            _data: &[u8],
+            _request: &ImageRequest,
+            _intent: RenderingIntent,
+        ) -> Result<Option<DecodedImage>, String> {
+            self.inline.set(self.inline.get() + 1);
+            Ok(Some(Counting::decoded(false)))
+        }
+    }
+
+    /// **A layout-only render asks for no decode** (RC-12.4,
+    /// `docs/design/render-controls.md`): each image — an image drawn whole,
+    /// one turned, a stencil, one under a clip, an inline one and a run of two
+    /// abutting ones — drawn by a layout-only renderer asks its source for no
+    /// `image` and no `inline_image`, warns of nothing, paints only the
+    /// placeholder's grey, and paints every pixel the decoded draw paints. On
+    /// black, where the least coverage of either shows.
+    #[test]
+    fn a_layout_only_render_asks_for_no_decode() {
+        let draws: [&[u8]; 6] = [
+            b"q 30 0 0 20 5.3 60.7 cm /Im0 Do Q",
+            b"q 20 11 -11 20 50 40 cm /Im0 Do Q",
+            b"0 0 1 rg q 25 0 0 15 10.5 10.25 cm /Im1 Do Q",
+            b"q 40 30 30 30 re W n 40 0 0 40 35.4 5.6 cm /Im0 Do Q",
+            b"q 18 0 0 12 70.2 70.7 cm BI /W 3 /H 2 /CS /RGB /BPC 8 ID \
+              \x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f\x20\x21 EI Q",
+            b"q 15 0 0 10 20.5 30.5 cm /Im0 Do Q q 15 0 0 10 35.5 30.5 cm /Im0 Do Q",
+        ];
+        let render = |content: &[u8], layout_only: bool| {
+            let source = Counting::default();
+            let canvas = Canvas::new(96, 96, PixelFormat::Rgb8, Color::BLACK);
+            let mut renderer = Renderer::new(canvas, page_transform(96.0, 1.0), &source)
+                .with_layout_only(layout_only);
+            interpret(content, Matrix::IDENTITY, &mut renderer, &NoFonts);
+            let (canvas, warnings) = renderer.finish();
+            (
+                canvas.data,
+                warnings,
+                source.named.get(),
+                source.inline.get(),
+            )
+        };
+        for content in draws {
+            let shown = String::from_utf8_lossy(&content[..20]).into_owned();
+            let (decoded, warned, named, inline) = render(content, false);
+            assert!(warned.is_empty(), "{shown}: {warned:?}");
+            assert!(named + inline > 0, "{shown}: the decoded draw asks");
+            let (placed, warnings, named, inline) = render(content, true);
+            assert_eq!((named, inline), (0, 0), "{shown}: no decode is asked for");
+            assert!(warnings.is_empty(), "{shown}: {warnings:?}");
+            let mut grey = 0;
+            for (pixel, (drawn, held)) in decoded
+                .chunks_exact(3)
+                .zip(placed.chunks_exact(3))
+                .enumerate()
+            {
+                assert!(
+                    held[0] == held[1] && held[1] == held[2] && held[0] <= 0xBF,
+                    "{shown}: pixel {pixel} is {held:?}, not the placeholder's grey over black"
+                );
+                grey += usize::from(held == [0xBF; 3]);
+                if drawn != [0; 3] {
+                    assert!(
+                        held != [0; 3],
+                        "{shown}: pixel {pixel} the decoded draw paints, the placeholder misses"
+                    );
+                }
+            }
+            assert!(grey > 20, "{shown}: the placeholder paints its grey");
+        }
     }
 }
