@@ -36,10 +36,10 @@ macro_rules! say {
 
 use tinker_pdf::{
     BilevelCodec, Bitmap, CosDocument, Dict, Document, FontPolicy, HeaderEvidence,
-    InferenceOptions, InferredOrder, LadderLevel, ObjRef, Object, OrderedText, Page, PageTables,
-    Parallelism, ReadingOrder, RenderOptions, Sanitise, SearchSources, SimpleFontProvider,
-    StreamObj, StructureTree, TableEvidence, TableSource, TextFormat, TextWriter, Tier, WriteMode,
-    WriteOptions, XrefEntry,
+    InferenceOptions, InferredOrder, LadderLevel, NetpbmKind, ObjRef, Object, OrderedText, Page,
+    PageTables, Parallelism, PixelFormat, ReadingOrder, RenderOptions, Sanitise, Screening,
+    SearchSources, SimpleFontProvider, StreamObj, StructureTree, TableEvidence, TableSource,
+    TextFormat, TextWriter, Tier, WriteMode, WriteOptions, XrefEntry,
 };
 
 const USAGE: &str = "\
@@ -51,6 +51,7 @@ usage:
                           [--json | --xml | --html | --order ORDER | --tables]
   tpdf render  <file.pdf> --out DIR [--page N | --pages LIST] [--dpi D]
                                     [--jobs N] [--no-annotations] [--overprint]
+                                    [--format FORMAT [--screening S]]
   tpdf fields  <file.pdf> [--password P]
   tpdf fonts   <file.pdf> [--out DIR] [--password P]
   tpdf images  <file.pdf> [--out DIR] [--page N | --pages LIST] [--password P]
@@ -87,7 +88,18 @@ options:
   --overprint  with render, each page drawn with overprint simulated: on its
                plates, cyan, magenta, yellow, black and each spot colorant it
                names, and their composite written as the PNG
-  --out DIR    where render writes its PNGs
+  --out DIR    where render writes its pages
+  --format png|pbm|pgm|ppm|pam|pkm
+               with render, the file each page is written as (default png):
+               PNG; PBM, the page rendered to one bit; PGM, rendered in grey;
+               PPM and PAM, rendered as for PNG; or PKM, the portable inkmap,
+               rendered as ink with each of its four planes halftoned to one
+               bit
+  --screening dither|diffusion|halftones
+               with --format pbm or pkm, how a pixel is halftoned: the 16 x 16
+               dispersed-dot screen (the default), Floyd-Steinberg error
+               diffusion, or the document's own halftones, which a PKM's ink
+               planes screen as the default screen
   --fonts PATH a face, or a directory of faces, for documents that embed none
   --fonts bundled
                the faces this build carries; refused unless it carries any
@@ -186,7 +198,7 @@ history. There is no file, environment or prompt alternative yet.
 `--jobs` is the one flag that is meant to change nothing but the clock. The
 pages of one document are independent — each writes its own file — so
 `render` walks them on the engine's own pool, `Document::walk_pages` with
-`--jobs` threads: each page is rendered and written to its PNG on a worker,
+`--jobs` threads: each page is rendered and written to its file on a worker,
 which writes its page before it takes the next, so at most `--jobs` bitmaps
 are in flight, and its lines are handed back in page order and printed after
 the walk, so `--jobs 8` and `--jobs 1` write the same bytes to the same files
@@ -425,6 +437,12 @@ struct Options {
     /// (`RenderOptions::simulate_overprint`). Off unless asked, so no
     /// existing invocation changes.
     overprint: bool,
+    /// `--format`, for `render`: the file each page is written as. PNG unless
+    /// asked, so no existing invocation changes.
+    raster: Raster,
+    /// `--screening`, with `--format pbm` or `pkm`: how a pixel is halftoned
+    /// to one bit; the default screen unless asked.
+    screening: Option<Screening>,
     /// `--case-sensitive`, for `grep`: match case exactly.
     case_sensitive: bool,
     /// `--whole-word`, for `grep`: a hit begins and ends on a word boundary.
@@ -568,6 +586,8 @@ impl Options {
             order: ReadingOrder::Stream,
             tables: false,
             overprint: false,
+            raster: Raster::Png,
+            screening: None,
             case_sensitive: false,
             whole_word: false,
             ignore_diacritics: false,
@@ -687,6 +707,40 @@ impl Options {
                     options.format = Some(format);
                 }
                 "--pages" => options.page_ranges = Some(page_ranges(&value()?)?),
+                // The members `Raster` names, and refused otherwise: a typo
+                // that fell back to PNG would write files under the wrong
+                // name.
+                "--format" => {
+                    let raw = value()?;
+                    options.raster = match raw.as_str() {
+                        "png" => Raster::Png,
+                        "pbm" => Raster::Pbm,
+                        "pgm" => Raster::Pgm,
+                        "ppm" => Raster::Ppm,
+                        "pam" => Raster::Pam,
+                        "pkm" => Raster::Pkm,
+                        _ => {
+                            return Err(format!(
+                                "`--format {raw}`: the formats are `png`, `pbm`, `pgm`, \
+                                 `ppm`, `pam` and `pkm`"
+                            ))
+                        }
+                    };
+                }
+                "--screening" => {
+                    let raw = value()?;
+                    options.screening = Some(match raw.as_str() {
+                        "dither" => Screening::OrderedDither,
+                        "diffusion" => Screening::ErrorDiffusion,
+                        "halftones" => Screening::Halftones,
+                        _ => {
+                            return Err(format!(
+                                "`--screening {raw}`: the screenings are `dither`, \
+                                 `diffusion` and `halftones`"
+                            ))
+                        }
+                    });
+                }
                 // The three orders `ReadingOrder` names. Anything else is
                 // refused: a typo that fell back to the stream would print a
                 // page in the one order the caller asked to be spared.
@@ -837,6 +891,14 @@ impl Options {
         }
         if options.tables && options.order != ReadingOrder::Stream {
             return Err("choose one of --order and --tables".to_string());
+        }
+        // A screening halftones a page to one bit; asked of a format that
+        // keeps every level, it would be ignored.
+        if options.screening.is_some() && !matches!(options.raster, Raster::Pbm | Raster::Pkm) {
+            return Err(
+                "--screening halftones a page to one bit: give it with --format pbm or pkm"
+                    .to_string(),
+            );
         }
         Ok(options)
     }
@@ -1475,7 +1537,7 @@ type Walked = (Result<String, String>, Option<tinker_pdf::Stats>);
 
 /// Renders the pages on the facade's page walk (`Document::walk_pages`) with
 /// `--jobs` threads of the engine's own pool, each page rendered and written
-/// to its PNG on the worker that takes it — which writes its page before it
+/// to its file on the worker that takes it — which writes its page before it
 /// takes the next, so at most `--jobs` bitmaps are in flight — and its lines
 /// handed back in page order, whichever worker finished first. With `counted`
 /// each page's render counts its work, and its stats say where it ran.
@@ -1505,26 +1567,117 @@ fn walk_to_files(
             // it was serially: `pages()` counts what the catalog claims, and
             // a page tree that stops short is already a warning on the
             // document.
-            let bitmap = page?.render(&render);
-            let out = format!("{dir}/{stem}-{:04}.png", index + 1);
+            let drawn = drawn(options, &page?, &render);
+            let out = format!(
+                "{dir}/{stem}-{:04}.{}",
+                index + 1,
+                options.raster.extension()
+            );
             let report = sound_of(reading.as_ref())
-                .and_then(|()| write_png(&out, &bitmap))
+                .and_then(|()| write_page(&out, drawn.file))
                 .map(|()| {
-                    let mut lines = format!("{out} {}x{}\n", bitmap.width, bitmap.height);
-                    for warning in &bitmap.warnings {
+                    let mut lines = format!("{out} {}x{}\n", drawn.width, drawn.height);
+                    for warning in &drawn.warnings {
                         lines.push_str(&format!("  {warning:?}\n"));
                     }
                     lines
                 });
-            Some((report, bitmap.stats))
+            Some((report, drawn.stats))
         },
         |_, page| walked.extend(page),
     );
     walked
 }
 
-/// Writes the page as a PNG, through the facade's own
-/// [`tinker_pdf::Bitmap::to_png`].
+/// What `render` writes each page as (`--format`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Raster {
+    /// PNG, [`tinker_pdf::Bitmap::to_png`] of the page.
+    Png,
+    /// PBM, the page rendered to one bit ([`Page::render_bilevel`]).
+    Pbm,
+    /// PGM, the page rendered in `Gray8`.
+    Pgm,
+    /// PPM, the page rendered as for PNG.
+    Ppm,
+    /// PAM, the page rendered as for PNG.
+    Pam,
+    /// The portable inkmap: the page rendered as ink, `CmykA8` with
+    /// `allow_cmyk`, each plane halftoned to one bit.
+    Pkm,
+}
+
+impl Raster {
+    /// The extension a page's file is named with.
+    fn extension(self) -> &'static str {
+        match self {
+            Raster::Png => "png",
+            Raster::Pbm => "pbm",
+            Raster::Pgm => "pgm",
+            Raster::Ppm => "ppm",
+            Raster::Pam => "pam",
+            Raster::Pkm => "pkm",
+        }
+    }
+}
+
+/// A page drawn for its file: its size, the file's bytes or `None` for a page
+/// that is no picture, what the render met, and its stats where it counted.
+struct Drawn {
+    width: u32,
+    height: u32,
+    file: Option<Vec<u8>>,
+    warnings: Vec<tinker_pdf::RenderWarning>,
+    stats: Option<tinker_pdf::Stats>,
+}
+
+/// Renders `page` at `render` as `--format` asks and writes its file's
+/// bytes: a PNG or a PPM or PAM of the render, a PGM of the render in grey,
+/// a PBM of the page rendered to one bit, and an inkmap of the page rendered
+/// as ink, each through the facade's own writer.
+fn drawn(options: &Options, page: &Page, render: &RenderOptions) -> Drawn {
+    let screening = options.screening.unwrap_or(Screening::OrderedDither);
+    if options.raster == Raster::Pbm {
+        let bilevel = page.render_bilevel(render, screening);
+        return Drawn {
+            width: bilevel.width,
+            height: bilevel.height,
+            file: bilevel.to_pbm(),
+            warnings: bilevel.warnings,
+            stats: bilevel.stats,
+        };
+    }
+    let asked = match options.raster {
+        Raster::Pgm => RenderOptions {
+            format: PixelFormat::Gray8,
+            ..render.clone()
+        },
+        Raster::Pkm => RenderOptions {
+            format: PixelFormat::CmykA8,
+            allow_cmyk: true,
+            ..render.clone()
+        },
+        _ => render.clone(),
+    };
+    let bitmap = page.render(&asked);
+    let file = match options.raster {
+        Raster::Pgm => bitmap.to_netpbm(NetpbmKind::Pgm),
+        Raster::Ppm => bitmap.to_netpbm(NetpbmKind::Ppm),
+        Raster::Pam => bitmap.to_netpbm(NetpbmKind::Pam),
+        Raster::Pkm => bitmap.to_netpbm(NetpbmKind::Pkm(screening)),
+        Raster::Png | Raster::Pbm => bitmap.to_png(),
+    };
+    Drawn {
+        width: bitmap.width,
+        height: bitmap.height,
+        file,
+        warnings: bitmap.warnings,
+        stats: bitmap.stats,
+    }
+}
+
+/// Writes a page's file, made by the facade's own writers:
+/// [`tinker_pdf::Bitmap::to_png`], `to_netpbm` and `Bilevel::to_pbm`.
 ///
 /// This used to write a binary PNM under a comment that said "a PNG writer
 /// would mean a deflate encoder in a test tool, and the engine already has one
@@ -1535,23 +1688,20 @@ fn walk_to_files(
 /// else — and the tool calls it, which is the direction everything else here
 /// already runs in. See `crates/tinker-pdf-filters/src/png/encode.rs`.
 ///
-/// **PNG always, and no flag to ask for anything else.** The case for a
-/// `--format` switch is the one consumer in this repository that reads what
-/// this writes, `tools/pdfcmp`; the case against is that a debug tool with two
-/// output paths has one that is rarely taken and eventually wrong, and that
-/// PNM was only ever here because there was no encoder. `pdfcmp` reads what
-/// this writes through `Bitmap::from_png`, as well as a `.pnm` from any source
-/// and a `.pdf` directly.
+/// **PNG by default**, and the Netpbm family where `--format` asks for it,
+/// each through the facade's writer rather than a writer of this tool's: a
+/// second output path kept here would be one rarely taken and eventually
+/// wrong, which is how the binary PNM this tool once wrote ended. `pdfcmp`
+/// reads what this writes through `Bitmap::from_png`, as well as a `.pnm` from
+/// any source and a `.pdf` directly.
 ///
 /// Alpha is **kept** rather than dropped, which the PNM path could not do:
 /// `Bitmap::to_png` maps `Rgba8` onto colour type 6 and `Gray8` onto type 0.
 /// A page comes back `Rgb8` by default, so the ordinary invocation writes the
 /// same pixels it always did and the one that asks for alpha stops throwing it
 /// away.
-fn write_png(path: &str, bitmap: &tinker_pdf::Bitmap) -> Result<(), String> {
-    let bytes = bitmap
-        .to_png()
-        .ok_or_else(|| format!("writing {path}: the page is not a picture"))?;
+fn write_page(path: &str, file: Option<Vec<u8>>) -> Result<(), String> {
+    let bytes = file.ok_or_else(|| format!("writing {path}: the page is not a picture"))?;
     std::fs::write(path, bytes).map_err(|e| format!("writing {path}: {e}"))
 }
 
@@ -5888,5 +6038,124 @@ trailer\n<< /Size 3 /Root 1 0 R >>\nstartxref\n110\n%%EOF\n"
         assert_eq!(defects(&doc), defects(&buffered));
         assert_eq!(checked(&path, &doc).0, checked(&path, &buffered).0);
         let _ = std::fs::remove_file(&path);
+    }
+
+    /// **`--format` writes each page through the facade's own writer**: a
+    /// PNG, a PBM of the page rendered to one bit by each screening, a PGM of
+    /// the page rendered in grey, a PPM and a PAM of the PNG's render, and an
+    /// inkmap of the page rendered as ink by each screening, each file the
+    /// bytes the facade writes for that page and named by its member; and a
+    /// screening asked of a format that keeps every level, or a format or a
+    /// screening this tool does not know, is refused.
+    #[test]
+    fn render_writes_each_format_through_the_facades_writer() {
+        let doc = many_pages(2);
+        let page = doc.page(1).expect("a second page");
+        let args = |list: &[&str]| -> Vec<String> { list.iter().map(|s| s.to_string()).collect() };
+        let base = Options::parse(&args(&["a.pdf"]))
+            .expect("parses")
+            .render_options(false);
+        let grey = RenderOptions {
+            format: PixelFormat::Gray8,
+            ..base.clone()
+        };
+        let ink = RenderOptions {
+            format: PixelFormat::CmykA8,
+            allow_cmyk: true,
+            ..base.clone()
+        };
+        let screenings = [
+            ("dither", Screening::OrderedDither),
+            ("diffusion", Screening::ErrorDiffusion),
+            ("halftones", Screening::Halftones),
+        ];
+        // The flags, the extension the file is named with, and the facade's
+        // own file for the page.
+        type Case<'a> = (Vec<&'a str>, &'a str, Option<Vec<u8>>);
+        let mut cases: Vec<Case<'_>> = vec![
+            (vec![], "png", page.render(&base).to_png()),
+            (
+                vec!["--format", "pgm"],
+                "pgm",
+                page.render(&grey).to_netpbm(NetpbmKind::Pgm),
+            ),
+            (
+                vec!["--format", "ppm"],
+                "ppm",
+                page.render(&base).to_netpbm(NetpbmKind::Ppm),
+            ),
+            (
+                vec!["--format", "pam"],
+                "pam",
+                page.render(&base).to_netpbm(NetpbmKind::Pam),
+            ),
+        ];
+        for (name, screening) in screenings {
+            cases.push((
+                vec!["--format", "pbm", "--screening", name],
+                "pbm",
+                page.render_bilevel(&base, screening).to_pbm(),
+            ));
+            cases.push((
+                vec!["--format", "pkm", "--screening", name],
+                "pkm",
+                page.render(&ink).to_netpbm(NetpbmKind::Pkm(screening)),
+            ));
+        }
+        cases.push((
+            vec!["--format", "pbm"],
+            "pbm",
+            page.render_bilevel(&base, Screening::OrderedDither)
+                .to_pbm(),
+        ));
+        for (flags, extension, expected) in cases {
+            let dir = scratch(&format!("format-{}", flags.join("-")));
+            let mut given = args(&flags);
+            given.extend(args(&["--out", &dir, "--page", "2", "doc.pdf"]));
+            let options = Options::parse(&given).expect("parses");
+            let walked = render_walk(&options, &dir, "doc", &doc);
+            assert_eq!(walked.len(), 1, "{flags:?}");
+            let line = walked[0].as_ref().expect("the page is written");
+            let path = format!("{dir}/doc-0002.{extension}");
+            assert!(line.contains(&path), "{flags:?}: {line}");
+            let written = std::fs::read(&path).expect("the file is there");
+            assert_eq!(
+                Some(written),
+                expected,
+                "{flags:?}: the facade's file for the page"
+            );
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        for (flags, refusal) in [
+            (
+                &["--screening", "dither"][..],
+                "--screening halftones a page to one bit: give it with --format pbm or pkm",
+            ),
+            (
+                &["--format", "ppm", "--screening", "dither"][..],
+                "--screening halftones a page to one bit: give it with --format pbm or pkm",
+            ),
+            (
+                &["--format", "tiff"][..],
+                "`--format tiff`: the formats are `png`, `pbm`, `pgm`, `ppm`, `pam` and `pkm`",
+            ),
+            (
+                &["--format", "pbm", "--screening", "stochastic"][..],
+                "`--screening stochastic`: the screenings are `dither`, `diffusion` and \
+                 `halftones`",
+            ),
+        ] {
+            let mut given = args(flags);
+            given.push("a.pdf".to_string());
+            assert_eq!(
+                Options::parse(&given).err().as_deref(),
+                Some(refusal),
+                "{flags:?}"
+            );
+        }
+        assert!(
+            USAGE.contains("[--format FORMAT [--screening S]]"),
+            "render's line names them"
+        );
     }
 }

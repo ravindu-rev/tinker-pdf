@@ -936,6 +936,26 @@ not decoded, with `Warning::NetpbmImagesIgnored`; a PAM depth past its tuple
 type's is `Warning::NetpbmPlanesIgnored`; and a PAM header line the reader does
 not read is passed over with `Warning::NetpbmHeaderLineIgnored`.
 
+**And a Netpbm *writer*** beside the reader, from the same descriptions.
+`netpbm_encode` takes a `NetpbmSource` — the width, the height, the
+`NetpbmSamples` its rows hold, a stride and the bytes — and writes the raw
+form at a byte a sample: `Pbm` as `P4`, rows of `ceil(width / 8)` bytes, most
+significant bit first, a set bit black and the bits past the width written
+clear; `Pgm` and `Ppm` as `P5` and `P6` at a maxval of 255; `Pam(colour)` as
+`P7` with the colour's depth at a maxval of 255 under `GRAYSCALE`, `RGB`,
+`CMYK`, each with or without `_ALPHA`, the tuple types the reader reads; and
+`Pkm`, the inkmap, as the PAM of one-bit CMYK, depth 4 under `CMYK` at a
+maxval of 1, each nonzero byte written as the sample 1. A header is the
+description's minimal subset — the magic number, a newline, the width and
+the height separated by a space, a newline, and the maxval and a newline
+where the member has one — and a PAM's lines are `WIDTH`, `HEIGHT`, `DEPTH`,
+`MAXVAL`, `TUPLTYPE` and `ENDHDR` in that order, so the raster starts after
+one newline. A padded stride's padding is not written. A zero width or height,
+a stride short of a row and a buffer short of its rows are refused by name
+(`NetpbmEncodeError`), the last row charged at its own length; everything the
+writer writes the reader reads back to the samples written, which the
+module's tests hold for every member.
+
 ## API
 
 The filters never appear on the facade — ruling 11 makes `tinker_pdf` the
@@ -1022,9 +1042,10 @@ whole-input `deflate_at` and `zlib_compress_at`, each at a `DeflateLevel`,
 (takes a `CcittSource`, returns the coded bits or a `CcittEncodeError`),
 `jbig2_generic_encode` / `jbig2_generic_region_segment` (take a
 `Jbig2GenericSource`, return the MQ bytes or the whole segment data, or a
-`Jbig2EncodeError`), with `MqEncoder` public beneath those two, and
+`Jbig2EncodeError`), with `MqEncoder` public beneath those two,
 `jpeg_encode` (takes a `JpegSource` and a `JpegOptions`, returns the whole
-interchange datastream or a `JpegEncodeError`); the container
+interchange datastream or a `JpegEncodeError`) and `netpbm_encode` (takes a
+`NetpbmSource`, returns the file or a `NetpbmEncodeError`); the container
 half is `png_decode`, `png_scan`, `tiff_decode`, `tiff_scan`, `packbits_decode`,
 `inflate_raw`, `crc32`, `gzip_member` and `gzip_decode` (return a
 `GzipMember` or the file's data, or a `GzipError`), `xxh64`, `jxr_decode`
@@ -1054,7 +1075,9 @@ is the inverse projection: each of the four decoded layouts is one
 `PixelFormat`, sixteen bits round to eight there rather than here, and a raster
 this decoder returns incomplete — a degradation, correctly, for a comic page —
 is refused there, because the caller it exists for compares pictures and would
-score missing rows as a difference.
+score missing rows as a difference. `netpbm_encode` is projected the same way:
+`tinker_pdf::Bitmap::to_netpbm` re-expresses a bitmap's pixels in the member's
+layout and halftones PBM and the inkmap there, and hands this the rows.
 
 `ccitt_g4_encode`, `jbig2_generic_encode` and `jpeg_encode` have **no** facade
 counterpart, and

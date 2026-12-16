@@ -46,7 +46,9 @@
 //! [`netpbm_decode`] is the formats-in tier's: the Netpbm family carries
 //! sixteen-bit, CMYK and floating-point samples, none of which `ImagePixels`
 //! can hold, so it hands back [`PngImage`]'s and [`TiffImage`]'s shape instead,
-//! a colour layout at eight or sixteen bits.
+//! a colour layout at eight or sixteen bits. [`netpbm_encode`] is its writer,
+//! beside it for the reason [`png_encode`] is beside `png_decode`: the formats
+//! out tier's Netpbm output, `tinker_pdf::Bitmap::to_netpbm`, projects over it.
 
 #![forbid(unsafe_code)]
 
@@ -118,8 +120,8 @@ pub use jxr::{
 };
 pub use mq::{encoder::MqEncoder, MqContext, MqContexts, MqDecoder};
 pub use netpbm::{
-    netpbm_decode, netpbm_decode_counted, NetpbmColour, NetpbmError, NetpbmFormat, NetpbmImage,
-    MAX_NETPBM_SAMPLES,
+    netpbm_decode, netpbm_decode_counted, netpbm_encode, NetpbmColour, NetpbmEncodeError,
+    NetpbmError, NetpbmFormat, NetpbmImage, NetpbmSamples, NetpbmSource, MAX_NETPBM_SAMPLES,
 };
 pub use png::{
     colour_type_depth_is_legal, png_decode, png_decode_counted, png_encode, png_encode_bilevel,

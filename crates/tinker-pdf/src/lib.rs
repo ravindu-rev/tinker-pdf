@@ -47,6 +47,7 @@ mod images;
 pub mod layers;
 pub mod markdown;
 pub mod mdp;
+mod netpbm;
 mod observe;
 pub mod ocr;
 mod optional;
@@ -314,6 +315,8 @@ pub use icc_destination::IccDestination;
 /// Images a page draws, with their samples before any colour conversion and
 /// the space they are in, behind [`Page::images`].
 pub use images::{ImageMask, ImageSpace, PageImage, SampleCodec};
+/// Which member of the Netpbm family [`Bitmap::to_netpbm`] writes.
+pub use netpbm::NetpbmKind;
 /// What an operation counted, when it was asked to: [`Bitmap::stats`], for a
 /// render whose [`RenderOptions::stats`] was on.
 pub use parallel::Parallelism;

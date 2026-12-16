@@ -352,7 +352,8 @@ the page's full width down to its last and its window kept, said
 `RegionClamped` where it runs past the page. `Screening::Halftones` screens
 by the document's own halftones, each point by its topmost fully opaque
 object's (*Halftones*, below), and by the default screen where none is.
-`Bilevel::to_png` writes greyscale of bit depth 1.
+`Bilevel::to_png` writes greyscale of bit depth 1, and `Bilevel::to_pbm` a
+PBM of the bits as the page holds them (*Netpbm output*, below).
 
 **A page handed back through an ICC destination** (`RenderOptions::destination`,
 a `tinker_pdf::IccDestination` built once by `IccDestination::new(profile)`,
@@ -2952,7 +2953,7 @@ picture for every page at every scale and for every `region` that meets the
 page; the one way to get a bitmap that is not one is to ask for a region
 wholly off the page, which trims to nothing and says so. `Bitmap`'s fields
 are public besides, so a caller may always build one by hand. `tpdf render`
-writes `.png` through it, and so does `examples/render.rs`.
+writes `.png` through it by default, and so does `examples/render.rs`.
 
 `Bitmap::from_png` is the other direction, over the same
 `tinker_pdf_filters::png_decode` CBZ pages go through. The decoder has already
@@ -2977,6 +2978,42 @@ bad CRC, is named on `warnings` as `RenderWarning::DamagedImage` with the name
 asymmetry: the largest page this engine renders writes a PNG this will not
 read back, because a reader's budget against a thirteen-byte header asking for
 2^63 samples is not a writer's.
+
+**Netpbm output** (FO-01). `Bitmap::to_netpbm(NetpbmKind)` writes the raw form
+of a member of the family through `tinker_pdf_filters::netpbm_encode`, a byte
+a sample: `Pgm`, `P5`, the bitmap's grey; `Ppm`, `P6`, its light; `Pam`, `P7`,
+its own components under the tuple type that names them — `GRAYSCALE`,
+`GRAYSCALE_ALPHA`, `RGB` and `RGB_ALPHA` for light, `CMYK_ALPHA` for ink kept
+as ink — `Pbm(Screening)`, `P4`, its grey halftoned to one bit; and
+`Pkm(Screening)`, the portable inkmap as the PAM of one-bit CMYK, its ink's
+four planes each halftoned. Each pixel is re-expressed as `converted` would
+re-express it, a pixel at a time: straightened, since the descriptions' alpha
+is an opacity over a foreground colour; grey by `Color::luma`; the blue-first
+orders red first; ink's light by 8.6.4.4 and light's ink by the
+maximum-undercolour-removal inverse; and a `LabA8` bitmap's PAM is the
+`RGB_ALPHA` light `to_png` writes for it. The alpha is dropped by the members
+that have none. A sixteen-bit bitmap is written as its top bytes, so its file
+is the 8-bit render's, as its PNG is. The halftone is a 1-bit render's screen
+taken over the bitmap as a page whose top-left pixel is the page frame's
+origin: `OrderedDither` the 16 × 16 dispersed-dot screen, `ErrorDiffusion`
+Floyd–Steinberg from the first row, and `Halftones` the default screen, since
+a bitmap carries none of its document's halftones; an inkmap's plane is
+screened as a grey of `255 − ink`, set where it screens black. A destination's
+device values are written as they are by the members whose layout is the
+device's — `Pgm`, `Pbm` and `Pam` of a grey device, `Ppm` and `Pam` of an RGB
+one, `Pam` and `Pkm` of a CMYK one — and `None` comes back for the others,
+which would have to convert them through a profile a Netpbm file cannot
+carry. `None` also comes back for plates and for a bitmap that is not a
+picture, as from `to_png`. `Bilevel::to_pbm` writes a 1-bit page as `P4`, its
+bits as the page holds them. Each header is the description's minimal subset
+— `P4`, `P5` or `P6`, a newline, the width and the height separated by a
+space, a newline, and `255` and a newline where the member has a maxval — and
+a PAM's is its `WIDTH`, `HEIGHT`, `DEPTH`, `MAXVAL`, `TUPLTYPE` and `ENDHDR`
+lines. `tpdf render --format pbm|pgm|ppm|pam|pkm` writes each page through
+these: a PBM of the page rendered to one bit by `--screening dither`,
+`diffusion` or `halftones`, a PGM of the page rendered in `Gray8`, a PPM and
+a PAM of the PNG's render, and an inkmap of the page rendered as ink,
+`CmykA8` with `allow_cmyk`, by the screening asked.
 
 **The bitmap toolbox** works on a rendered `Bitmap` in place, every closed
 form the one [bitmap toolbox](../design/bitmap-toolbox.md) states and every
@@ -3398,7 +3435,17 @@ under it, so the copy holds every canvas the walk closes onto.
   format, 16-bit rounding at the samples where truncation would differ, every
   decoded layout, both refusals, and a fixed-seed campaign of random and
   mutated files that must never panic and must reach both a picture and a
-  refusal more than five hundred times each.
+  refusal more than five hundred times each. `raster_outputs.rs` holds
+  `Bitmap::to_netpbm`: every member, PBM and the inkmap by each screening, of
+  four pages drawn in every format a page comes back in, opaque, transparent
+  and premultiplied, read back through the family's reader, each file's
+  samples the bitmap's — its bytes, or `converted`'s, halftoned by the test's
+  own transcription of the two screens — under the description's header, a
+  sixteen-bit render's file the 8-bit render's; a `LabA8` bitmap's light;
+  `Bilevel::to_pbm` bit for bit by each screening; a destination's values in
+  their own model only; and no file of plates or of a bitmap that is not a
+  picture. `tpdf`'s `render_writes_each_format_through_the_facades_writer`
+  holds `--format` and `--screening` to the facade's files.
 - The bitmap toolbox: `crates/tinker-pdf/tests/bitmap_toolbox.rs` holds every
   map and every reduction to its closed form over every reviewed raster
   golden, read through `golden_support`'s PPM reader, in each of the eight

@@ -100,6 +100,17 @@
 //! neither needs to: the first decodes as the PPM it is, to the RGB it holds,
 //! and the second as a PAM, read here where its tuple type is `CMYK`, its
 //! samples at a maxval of 1 scaled to 0 and 255 like any other.
+//!
+//! # The writer
+//!
+//! [`netpbm_encode`] writes the raw form of PBM, PGM, PPM and PAM, and the
+//! inkmap as the PAM of one-bit CMYK, each at a byte a sample from a raster
+//! of [`NetpbmSamples`] (`encode`'s note gives the headers and the rows).
+//! Everything this module writes it reads back to the samples written.
+
+mod encode;
+
+pub use encode::{netpbm_encode, NetpbmEncodeError, NetpbmSamples, NetpbmSource};
 
 use crate::raster::{scale_to_16, scale_to_8};
 use crate::{Limits, Warning, Warnings};

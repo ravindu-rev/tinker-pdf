@@ -900,3 +900,236 @@ fn the_formats_and_colours_answer_their_questions() {
         assert_eq!(colour.has_alpha(), alpha, "{colour:?}");
     }
 }
+
+// ---- the writer ----------------------------------------------------------
+
+/// A raster of `samples` for a `width` by `height` picture, every byte a
+/// different value where it can be, `pad` bytes past each row that the
+/// writer must not write.
+fn raster(samples: NetpbmSamples, width: u32, height: u32, pad: usize) -> (usize, Vec<u8>) {
+    let row = samples.row_bytes(width) as usize;
+    let stride = row + pad;
+    let mut data = vec![0xA5u8; stride * height as usize];
+    for y in 0..height as usize {
+        for x in 0..row {
+            data[y * stride + x] = ((y * 131 + x * 37 + 11) % 256) as u8;
+        }
+    }
+    (stride, data)
+}
+
+/// What [`netpbm_decode`] hands back for a sample of each written row: the
+/// row's bytes, or a PBM's bits as grey and an inkmap's samples scaled from
+/// its maxval of 1.
+fn read_back(samples: NetpbmSamples, width: u32, row: &[u8]) -> Vec<u8> {
+    match samples {
+        NetpbmSamples::Pbm => (0..width as usize)
+            .map(|x| {
+                if row[x / 8] & (0x80 >> (x % 8)) != 0 {
+                    0
+                } else {
+                    255
+                }
+            })
+            .collect(),
+        NetpbmSamples::Pkm => row
+            .iter()
+            .map(|&ink| if ink != 0 { 255 } else { 0 })
+            .collect(),
+        _ => row.to_vec(),
+    }
+}
+
+const WRITTEN: [NetpbmSamples; 10] = [
+    NetpbmSamples::Pbm,
+    NetpbmSamples::Pgm,
+    NetpbmSamples::Ppm,
+    NetpbmSamples::Pam(NetpbmColour::Grey),
+    NetpbmSamples::Pam(NetpbmColour::GreyAlpha),
+    NetpbmSamples::Pam(NetpbmColour::Rgb),
+    NetpbmSamples::Pam(NetpbmColour::Rgba),
+    NetpbmSamples::Pam(NetpbmColour::Cmyk),
+    NetpbmSamples::Pam(NetpbmColour::CmykAlpha),
+    NetpbmSamples::Pkm,
+];
+
+/// **Every member written reads back as written**: each layout at widths
+/// that fill a PBM's last byte and that do not, from a padded raster, decoded
+/// by this module's reader to the samples the rows hold, as the member and
+/// colour written, at the maxval written, complete and with nothing
+/// tolerated.
+#[test]
+fn every_member_written_reads_back_as_written() {
+    for samples in WRITTEN {
+        for (width, height) in [(1u32, 1u32), (8, 3), (13, 5), (17, 2)] {
+            let (stride, data) = raster(samples, width, height, 3);
+            let file = netpbm_encode(&NetpbmSource {
+                width,
+                height,
+                samples,
+                stride,
+                data: &data,
+            })
+            .unwrap_or_else(|e| panic!("{samples:?} {width}x{height}: {e}"));
+            let image = decode(&file);
+            let what = format!("{samples:?} {width}x{height}");
+            assert_eq!((image.width, image.height), (width, height), "{what}");
+            let (format, colour, maxval) = match samples {
+                NetpbmSamples::Pbm => (NetpbmFormat::Pbm, NetpbmColour::Grey, 1),
+                NetpbmSamples::Pgm => (NetpbmFormat::Pgm, NetpbmColour::Grey, 255),
+                NetpbmSamples::Ppm => (NetpbmFormat::Ppm, NetpbmColour::Rgb, 255),
+                NetpbmSamples::Pam(colour) => (NetpbmFormat::Pam, colour, 255),
+                NetpbmSamples::Pkm => (NetpbmFormat::Pam, NetpbmColour::Cmyk, 1),
+            };
+            assert_eq!(
+                (image.format, image.colour, image.maxval),
+                (format, colour, Some(maxval)),
+                "{what}"
+            );
+            assert_eq!(image.bits_per_component, 8, "{what}");
+            assert!(image.complete, "{what}");
+            assert!(image.warnings.is_empty(), "{what}: {:?}", image.warnings);
+            let row = samples.row_bytes(width) as usize;
+            let mut expected = Vec::new();
+            for y in 0..height as usize {
+                expected.extend(read_back(
+                    samples,
+                    width,
+                    &data[y * stride..y * stride + row],
+                ));
+            }
+            assert_eq!(image.data, expected, "{what}");
+        }
+    }
+}
+
+/// **The headers are the descriptions' minimal subset**, and a PAM's lines
+/// are in the description's order, its tuple type the one that names the
+/// samples; the raster follows the header's last newline at once.
+#[test]
+fn the_headers_are_the_minimal_subset() {
+    for (samples, header) in [
+        (NetpbmSamples::Pbm, "P4\n13 2\n"),
+        (NetpbmSamples::Pgm, "P5\n13 2\n255\n"),
+        (NetpbmSamples::Ppm, "P6\n13 2\n255\n"),
+        (
+            NetpbmSamples::Pam(NetpbmColour::Grey),
+            "P7\nWIDTH 13\nHEIGHT 2\nDEPTH 1\nMAXVAL 255\nTUPLTYPE GRAYSCALE\nENDHDR\n",
+        ),
+        (
+            NetpbmSamples::Pam(NetpbmColour::GreyAlpha),
+            "P7\nWIDTH 13\nHEIGHT 2\nDEPTH 2\nMAXVAL 255\nTUPLTYPE GRAYSCALE_ALPHA\nENDHDR\n",
+        ),
+        (
+            NetpbmSamples::Pam(NetpbmColour::Rgb),
+            "P7\nWIDTH 13\nHEIGHT 2\nDEPTH 3\nMAXVAL 255\nTUPLTYPE RGB\nENDHDR\n",
+        ),
+        (
+            NetpbmSamples::Pam(NetpbmColour::Rgba),
+            "P7\nWIDTH 13\nHEIGHT 2\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n",
+        ),
+        (
+            NetpbmSamples::Pam(NetpbmColour::Cmyk),
+            "P7\nWIDTH 13\nHEIGHT 2\nDEPTH 4\nMAXVAL 255\nTUPLTYPE CMYK\nENDHDR\n",
+        ),
+        (
+            NetpbmSamples::Pam(NetpbmColour::CmykAlpha),
+            "P7\nWIDTH 13\nHEIGHT 2\nDEPTH 5\nMAXVAL 255\nTUPLTYPE CMYK_ALPHA\nENDHDR\n",
+        ),
+        (
+            NetpbmSamples::Pkm,
+            "P7\nWIDTH 13\nHEIGHT 2\nDEPTH 4\nMAXVAL 1\nTUPLTYPE CMYK\nENDHDR\n",
+        ),
+    ] {
+        let (stride, data) = raster(samples, 13, 2, 0);
+        let file = netpbm_encode(&NetpbmSource {
+            width: 13,
+            height: 2,
+            samples,
+            stride,
+            data: &data,
+        })
+        .expect("a picture");
+        assert_eq!(
+            file.get(..header.len()),
+            Some(header.as_bytes()),
+            "{samples:?}"
+        );
+        assert_eq!(
+            file.len() as u64,
+            header.len() as u64 + 2 * samples.row_bytes(13),
+            "{samples:?}: the header and the rows, nothing else"
+        );
+    }
+}
+
+/// A PBM row's last byte keeps its pixels and clears the rest, and an
+/// inkmap writes each sample as 0 or 1 whatever byte stood for ink.
+#[test]
+fn the_bits_past_a_pbm_row_and_an_inkmaps_bytes_are_written_as_the_file_holds_them() {
+    let pbm = netpbm_encode(&NetpbmSource {
+        width: 11,
+        height: 1,
+        samples: NetpbmSamples::Pbm,
+        stride: 2,
+        data: &[0xFF, 0xFF],
+    })
+    .expect("a picture");
+    assert_eq!(pbm, b"P4\n11 1\n\xFF\xE0");
+    let pkm = netpbm_encode(&NetpbmSource {
+        width: 2,
+        height: 1,
+        samples: NetpbmSamples::Pkm,
+        stride: 8,
+        data: &[0, 1, 128, 255, 255, 0, 7, 0],
+    })
+    .expect("a picture");
+    assert_eq!(
+        pkm.get(pkm.len() - 8..),
+        Some(&[0u8, 1, 1, 1, 1, 0, 1, 0][..])
+    );
+}
+
+/// A raster that does not describe a picture is refused, and named.
+#[test]
+fn a_raster_that_does_not_describe_a_picture_is_refused() {
+    let source = |width: u32, height: u32, stride: usize, data: &'static [u8]| NetpbmSource {
+        width,
+        height,
+        samples: NetpbmSamples::Ppm,
+        stride,
+        data,
+    };
+    for (width, height) in [(0u32, 4u32), (4, 0)] {
+        assert_eq!(
+            netpbm_encode(&source(width, height, 12, &[0; 48])),
+            Err(NetpbmEncodeError::BadDimensions { width, height })
+        );
+    }
+    assert_eq!(
+        netpbm_encode(&source(4, 2, 11, &[0; 48])),
+        Err(NetpbmEncodeError::ShortStride {
+            stride: 11,
+            row_bytes: 12
+        })
+    );
+    assert_eq!(
+        netpbm_encode(&source(4, 2, 16, &[0; 27])),
+        Err(NetpbmEncodeError::ShortData { have: 27, need: 28 })
+    );
+    // The last row charged at its own length, not the stride.
+    assert!(netpbm_encode(&source(4, 2, 16, &[0; 28])).is_ok());
+    for error in [
+        NetpbmEncodeError::BadDimensions {
+            width: 0,
+            height: 1,
+        },
+        NetpbmEncodeError::ShortStride {
+            stride: 1,
+            row_bytes: 3,
+        },
+        NetpbmEncodeError::ShortData { have: 1, need: 2 },
+    ] {
+        assert!(!error.to_string().is_empty());
+    }
+}

@@ -7,18 +7,6 @@ streams a printer takes, the container and office formats a reader takes
 away, and the print-production work — flattening, separations, trapping,
 preflight — that the standards tier's conversions need.
 
-## FO-01 — Netpbm output
-
-**Netpbm output**: PBM (halftoned 1-bit), PGM, PPM, PAM with alpha and CMYK, and PKM (1-bit CMYK)
-
-**Exit criterion.** each file's samples equal the bitmap's; headers held to the format description
-
-**Doc:** — · **Depends on:** RC-06
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| FO-01.1 | build | Netpbm output from a bitmap: PBM halftoned to 1 bit, PGM, PPM, PAM with alpha and CMYK, and PKM's 1-bit CMYK, beside `Bitmap::to_png`, and `tpdf render`'s formats. *Note:* The writer joins FI-05.1's reader in `netpbm.rs`, and the test re-reads each file through that reader. | `crates/tinker-pdf-filters/src/netpbm.rs` (new), `crates/tinker-pdf/src/lib.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/raster_outputs.rs` (new) | `raster_outputs.rs` (new): each file's samples equal the bitmap's and its header holds to the format description. | RC-06.5, RC-06.6, FI-05.1 |
-
 ## FO-02 — JPEG raster output
 
 **JPEG raster output** and image-to-buffer helpers (data URIs)
@@ -29,7 +17,7 @@ preflight — that the standards tier's conversions need.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FO-02.1 | build | JPEG raster output through the baseline encoder with ED-28's tables or presets, and helpers that give an image as bytes or a data URI. | `crates/tinker-pdf/src/lib.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/raster_outputs.rs` (new) | Outputs decode through the in-tree decoder within the bound computed from the caller's tables; a data URI decodes to the same bytes. | ED-28 |
+| FO-02.1 | build | JPEG raster output through the baseline encoder with ED-28's tables or presets, and helpers that give an image as bytes or a data URI. | `crates/tinker-pdf/src/lib.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/raster_outputs.rs` | Outputs decode through the in-tree decoder within the bound computed from the caller's tables; a data URI decodes to the same bytes. | ED-28 |
 
 ## FO-03 — TIFF output
 
@@ -41,7 +29,7 @@ preflight — that the standards tier's conversions need.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FO-03.1 | build | TIFF output: multi-page, uncompressed, PackBits, LZW, Deflate and JPEG, CMYK and one plane per ink from RC-04's separations, BigTIFF, and resolution and ICC tags. | `crates/tinker-pdf-filters/src/tiff_write.rs` (new), `crates/tinker-pdf-filters/src/lib.rs`, `crates/tinker-pdf/tests/raster_outputs.rs` (new) | Every file re-read by the in-tree TIFF reader yields the samples written. | RC-04.16 |
+| FO-03.1 | build | TIFF output: multi-page, uncompressed, PackBits, LZW, Deflate and JPEG, CMYK and one plane per ink from RC-04's separations, BigTIFF, and resolution and ICC tags. | `crates/tinker-pdf-filters/src/tiff_write.rs` (new), `crates/tinker-pdf-filters/src/lib.rs`, `crates/tinker-pdf/tests/raster_outputs.rs` | Every file re-read by the in-tree TIFF reader yields the samples written. | RC-04.16 |
 | FO-03.2 | build | Fax output: G3 1D and 2D encoders beside the G4 one, and TIFF Class F's tags. | `crates/tinker-pdf-filters/src/ccitt.rs`, `crates/tinker-pdf-filters/src/tiff_write.rs` (new) | G3 and G4 files re-read to their samples; a Class F file carries the tags and values Class F's description requires. | FO-03.1 |
 
 ## FO-04 — PSD output
@@ -54,7 +42,7 @@ preflight — that the standards tier's conversions need.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FO-04.1 | build | PSD output with spot channels: the composite and one channel per separation RC-04 renders, named in the image resources. | `crates/tinker-pdf-filters/src/psd.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/raster_outputs.rs` (new) | Read back through FI-05's PSD reader, each channel equals the separation RC-04 renders. | RC-04.16, FI-05 |
+| FO-04.1 | build | PSD output with spot channels: the composite and one channel per separation RC-04 renders, named in the image resources. | `crates/tinker-pdf-filters/src/psd.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/raster_outputs.rs` | Read back through FI-05's PSD reader, each channel equals the separation RC-04 renders. | RC-04.16, FI-05 |
 | FO-04.2 | build | `tpdf render --format psd`. | `tools/tpdf/src/main.rs` | A CLI test writes a PSD whose channels match the facade's. | FO-04.1 |
 
 ## FO-05 — PNG options
@@ -67,7 +55,7 @@ preflight — that the standards tier's conversions need.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FO-05.1 | build | PNG options: 16-bit samples from RC-07's render, an embedded ICC profile, physical resolution and P-04's fast level. | `crates/tinker-pdf-filters/src/png.rs`, `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/raster_outputs.rs` (new) | Each chunk re-reads as written; 16-bit samples equal the RC-07 render. | P-04, RC-07.14 |
+| FO-05.1 | build | PNG options: 16-bit samples from RC-07's render, an embedded ICC profile, physical resolution and P-04's fast level. | `crates/tinker-pdf-filters/src/png.rs`, `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/raster_outputs.rs` | Each chunk re-reads as written; 16-bit samples equal the RC-07 render. | P-04, RC-07.14 |
 
 ## FO-06 — JPEG 2000 raster output
 
@@ -79,7 +67,7 @@ preflight — that the standards tier's conversions need.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FO-06.1 | build | JPEG 2000 raster output through ED-26's encoder, lossless and lossy. | `crates/tinker-pdf/src/lib.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/raster_outputs.rs` (new) | Outputs decode within the bound computed in the test, lossless exactly. | ED-26.15 |
+| FO-06.1 | build | JPEG 2000 raster output through ED-26's encoder, lossless and lossy. | `crates/tinker-pdf/src/lib.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/raster_outputs.rs` | Outputs decode within the bound computed in the test, lossless exactly. | ED-26.15 |
 
 ## FO-07a — A WebP encoder
 
