@@ -30,6 +30,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "rendering_is_stable_across_targets",
     },
+    // The same pages rendered at sixteen bits a component, each sample high
+    // byte first (RC-07.15).
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "sixteen_bit_rendering_is_stable_across_targets",
+    },
     Fingerprint {
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "the_synthesised_document_is_the_same_bytes_on_every_target",

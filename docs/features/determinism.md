@@ -263,6 +263,16 @@ and holds each sample's top byte to the byte the 8-bit render holds at the
 same place, that 8-bit render to the page's committed fingerprint, and the
 16-bit render to the page's ink floor and its font check, so it adds no hash.
 
+**A page at sixteen bits is pinned too.**
+`sixteen_bit_rendering_is_stable_across_targets` renders every page of the
+table the same way and hashes each 16-bit render as a render is hashed, the
+dimensions with it and each sample two bytes high byte first, to its own
+table (`FINGERPRINTS16`), each floored by ink and checked for `UnreadableFont`
+first: the low bytes the design computes below each byte
+([design/sixteen-bit.md](../design/sixteen-bit.md)) are the same bytes on
+every target, and the byte order is pinned with them. Like the 8-bit table's,
+its `hyphenation` entry exists only in a build with the feature.
+
 **A page drawn on threads is the page.**
 `parallel_and_banded_renders_are_the_fingerprints` draws every page of the
 table on 2, 3, 4 and 7 threads of the engine's pool — named that many times
@@ -432,7 +442,8 @@ file. That is
 not green".
 
 **The determinism roster** (`xtask/src/determinism.rs`) names them:
-`determinism.rs`'s render fingerprints and the same pages drawn in bands, the
+`determinism.rs`'s render fingerprints, at eight bits and at sixteen, and the
+same pages drawn in bands, the
 patched page's, its SVG output's hashes, its three synthesised documents' byte
 hashes and its rewrite with embedded faces, the bytes the default save
 writes for a page over a Type 1 font it cuts down and the bytes a save asked

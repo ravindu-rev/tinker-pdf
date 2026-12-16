@@ -418,7 +418,7 @@ are reached only from a 16-bit canvas.
     `every_fingerprint_s_sixteen_bit_render_tops_out_at_its_eight_bit_render`
     in the default and `bundled-fonts` builds, each fixture's ink floor and
     `UnreadableFont` check applied to the 16-bit render too.
-14. **RC-07.15, determinism at sixteen bits.** Exit: `determinism.rs`'s
+14. **RC-07.15, landed: determinism at sixteen bits.** Exit: `determinism.rs`'s
     `sixteen_bit_rendering_is_stable_across_targets`, the SHA-256 of each
     fixture's 16-bit render in the byte order above, pinned on four targets
     and entered in `xtask/src/determinism.rs`'s roster.

@@ -3412,6 +3412,208 @@ fn every_fingerprint_s_sixteen_bit_render_tops_out_at_its_eight_bit_render() {
     );
 }
 
+/// The committed fingerprint of every page in [`GOLDEN`] rendered at sixteen
+/// bits a component, by name: the page drawn with its own options in the
+/// 16-bit format of the one they name, hashed as [`hashed`] hashes the 8-bit
+/// page — its width and height, big-endian, then its bytes, each sample two
+/// of them high byte first (`docs/design/sixteen-bit.md`, "The formats and
+/// their byte order"), so the order is pinned with the values.
+///
+/// `sixteen_bit_rendering_is_stable_across_targets` holds each page to it.
+/// Each 16-bit page tops out at its 8-bit page, which [`FINGERPRINTS`] pins
+/// (`every_fingerprint_s_sixteen_bit_render_tops_out_at_its_eight_bit_render`),
+/// so a value here moves only with its 8-bit twin or with the low bytes the
+/// design computes below it. The values were produced on
+/// `x86_64-unknown-linux-gnu` and reproduced under `wasm32-wasip1`.
+const FINGERPRINTS16: &[(&str, &str)] = &[
+    (
+        "text",
+        "919e82ea71c1949ce429a8787ddc555792c14f229ca5b2c17fe74102b0f6dd4b",
+    ),
+    (
+        "curves",
+        "5333cd6576c5c7c214e413b14071ff5161dfae162c05bb6af2fab56ccb47d321",
+    ),
+    (
+        "shading",
+        "55156c091d304460c75a375bdcf4620573b98c00e7f1ff01b443705c6950dfc3",
+    ),
+    (
+        "blend",
+        "c330b11e2fb42e4c5cfca4fd430eba7ac31edbf0a2d83c20dfe2fe8eb4afd68c",
+    ),
+    (
+        "pattern",
+        "6bb8cac139e87fe5d3f0cffcb94de9d8496254a8814e51ffe7362dd8d0733a93",
+    ),
+    (
+        "optional",
+        "455c2e4a2d4898e0961c6bb61c1a61cba38fc0cd86af3296291f217d2a86467e",
+    ),
+    (
+        "image",
+        "4b19104ff4a0fe16290ee822220370b205282f4736e3e9ecc0ce5c9b47e538ab",
+    ),
+    (
+        "transparency",
+        "faa28dbfbdb8a58b775ab7a8b38ad3dcfe6ea921984c5bf01cf2e18316df3253",
+    ),
+    (
+        "tiling",
+        "ef812dd58187de93e851b55611b2be7310d58d7cd056b74f0e3cbc1d305e4559",
+    ),
+    (
+        "jbig2",
+        "5c0a823444f76d5c0a8a3bc396710d64650eecaad1c5c29068e85f488b0d281d",
+    ),
+    (
+        "mesh",
+        "d39d7667f532b4f010863c415593d2b0fe6917cf7458e78ed98c5c19a34be155",
+    ),
+    (
+        "jpx",
+        "0d35ad936127bc6c88a2fda218ed20309cc5ac1688744a5d13db41608672eedd",
+    ),
+    (
+        "cbz",
+        "d8c68eb2e6b7261409d9bb421742a4d760a1b853a3cff4972c3e0be3e6f53e5c",
+    ),
+    (
+        "xps",
+        "aff5b63bfecb27b77ec6b3536cd8921461c0f312739346d16c6b03d19c13e0d4",
+    ),
+    (
+        "epub",
+        "85e8365ae933bb5eb6cc140c84718cba1435651c1af7aa7e882fd78650adcc39",
+    ),
+    (
+        "analytic_axial",
+        "e7405e4a930ed4d4a6ae7c10bba0681b3b408f1195a6e6f5bae8ba3d83997b34",
+    ),
+    (
+        "analytic_radial",
+        "4cb7e6cbd9d2163f0c83766cf6c0d5a8c50c64737e45d9f33dc4bbd4bcb58779",
+    ),
+    (
+        "analytic_blend",
+        "5f93512eb9e7702b8de7fe1dca44ba25bc46209d806c12bb222210463af37f96",
+    ),
+    (
+        "analytic_image",
+        "50b0e941103750411ce3156bd908d9c42b4f93ab84587d1e41f4d9ad4e4016f5",
+    ),
+    (
+        "default_spaces",
+        "1211c868daa84ffa3c00f91e937cdd30c459355743c02673210c8af9b41f9e61",
+    ),
+    (
+        "gs_text",
+        "919e82ea71c1949ce429a8787ddc555792c14f229ca5b2c17fe74102b0f6dd4b",
+    ),
+    (
+        "strokes",
+        "ced914b84acc7b57d591f8b8d9b8ac66d347958451afe48a3ac64789fbddfbbe",
+    ),
+    (
+        "bilevel",
+        "5640ac3dc60e3792472b6e51b8b901e252f15ede6a4e67c339ee585dfa8fa795",
+    ),
+    (
+        "icc",
+        "208dbf80ae7c2a6443f47b7faf91841f16da7d4012ee202378ab430ec5a60367",
+    ),
+    (
+        "jpeg_minified",
+        "eac12d12cfa035c4790177354a98ae0ed4005795ebfca5f954a6efbf4d34fbf9",
+    ),
+    (
+        "jpx_minified",
+        "2381616ffecd04d5329dd1f5d1adc1c32d9de4bb788752d47d1e1357a17f1a6e",
+    ),
+    (
+        "intents",
+        "46d1d8c401f8a4dde6a511489955670024caade4606fba02c784393e8067b42d",
+    ),
+    #[cfg(feature = "cmap-predefined")]
+    (
+        "substituted_cjk",
+        "2875715abcb9bf868f758c49f746c919cb1e014f85fbba6a5f5cf2ac59a609cc",
+    ),
+    (
+        "substituted_symbols",
+        "5d9068f81b7999063c5669f864935b1a7d847dad4b6279e84b0b61672621f6d0",
+    ),
+    (
+        "multiple_master",
+        "63c31c5c0a2c163e8961b70bbe8240011d06aa9c7a6208d6a0af0cab715742c2",
+    ),
+    #[cfg(feature = "hyphenation")]
+    (
+        "hyphenation",
+        "e3cdac657ba49ed2d8f473f3fb6f75b984201388dbf1b5ab72cd3ccfe624105e",
+    ),
+    (
+        "colour_glyphs",
+        "4771cf79b8d55def9f536a7a88f4ebb128e670d0ff7b95db153d5a2a69e5a9bd",
+    ),
+    (
+        "overprint",
+        "8651b2c9c77d55b0555db88545921890cb309e3e58db2c6add6a249ed840d5df",
+    ),
+];
+
+/// **Rendering at sixteen bits is stable across targets** (RC-07.15): every
+/// page [`GOLDEN`] holds, drawn with its own options in the 16-bit format of
+/// the one they name, hashes to its committed [`FINGERPRINTS16`] value, so
+/// the low bytes the design computes are the same bytes on every target, as
+/// [`FINGERPRINTS`] holds the high ones. A mismatch prints the replacement
+/// lines; if two targets disagree it is a determinism bug, never a table
+/// edit.
+#[test]
+fn sixteen_bit_rendering_is_stable_across_targets() {
+    assert_eq!(
+        FINGERPRINTS16.len(),
+        GOLDEN.len(),
+        "every page has a 16-bit fingerprint, or the test passes by not looking"
+    );
+
+    let mut wrong = Vec::new();
+    for fixture in GOLDEN {
+        let (document, at) = opened(fixture);
+        let options = (fixture.options)();
+        let format = options.format.wide();
+        let bitmap = document
+            .page(at)
+            .expect("a page")
+            .render(&RenderOptions { format, ..options });
+        assert_eq!(
+            bitmap.format, format,
+            "{}: the format asked for",
+            fixture.name
+        );
+        let actual = hashed(fixture, &bitmap);
+        let want = FINGERPRINTS16
+            .iter()
+            .find(|(n, _)| *n == fixture.name)
+            .map(|(_, h)| *h)
+            .unwrap_or_default();
+        if actual != want {
+            let name = fixture.name;
+            wrong.push(format!(
+                "    (\n        \"{name}\",\n        \"{actual}\",\n    ),"
+            ));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "rendering at sixteen bits does not match the committed fingerprints.\n\n\
+         If two targets disagree, this is a determinism bug — find the \
+         arithmetic that is not target-stable, do not update the table.\n\
+         If this is a deliberate rendering change, paste these in:\n\n{}\n",
+        wrong.join("\n")
+    );
+}
+
 /// The four horizontal bands a page `height` rows tall is cut into, each as
 /// its first row and its number of rows: band `i` starts at row
 /// `height * i / 4`, so the bands are as even as the rows allow and none is
