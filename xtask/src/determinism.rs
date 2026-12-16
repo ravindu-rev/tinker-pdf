@@ -114,6 +114,14 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "svg_output_is_stable_across_targets",
     },
+    // A page under each device-dependent key applied — the transfer
+    // functions, black generation and undercolour removal on ink, flatness,
+    // smoothness, stroke adjustment, the alpha source and text knockout — and
+    // each halftone type screening the 1-bit output (RC-08.11).
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/device_state.rs",
+        test: "device_dependent_rendering_is_stable_across_targets",
+    },
     // The engine's own sRGB profile, computed on the build host by
     // `tinker-pdf-color/build.rs`: its bytes on every target (RC-19).
     Fingerprint {

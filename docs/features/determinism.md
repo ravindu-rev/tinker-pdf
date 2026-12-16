@@ -311,6 +311,23 @@ both bitmaps hash, as the table's pages hash, to one committed value of their
 own, `PATCHED_PAGE`, on every target the roster runs on. It is the edited
 page's alone, so it joins no table and moves no other fingerprint.
 
+**The device-dependent state is pinned page by page**:
+`crates/tinker-pdf/tests/device_state.rs`'s
+`device_dependent_rendering_is_stable_across_targets` draws a page under each
+key the renderer applies — four transfer functions over a fill, an image and
+a shading; black generation and undercolour removal on ink; a flatness of
+20; a smoothness of 0.05 over a Coons patch; stroke adjustment over a thin
+line on a fractional offset; an element under a soft mask in a knockout group
+with the alpha source on; and translucent overlapping glyphs of one text
+object knocked out — and screens the 1-bit output by a type 1 round-dot
+screen, by the type 6, type 10 and both type 16 threshold arrays, and by a
+type 5 whose grey is a type 1 line screen, and hashes each as a render is
+hashed, the dimensions with it, to its own table (`DEVICE_FINGERPRINTS`),
+each render held to have painted something and warned of nothing. The
+spot-function cells and the screened pages are where a platform
+transcendental would show first. Every byte of each page, its faces and its
+functions included, is written in the test, so one table serves both builds.
+
 **The SVG writer's output** is pinned beside the render fingerprints:
 `svg_output_is_stable_across_targets` writes every page of the table with the
 default `SvgOptions` and holds the SHA-256 of its markup to a committed value.
@@ -461,7 +478,8 @@ forced-colour and placed-annotation output and levels, rules and widths, and
 its halftones;
 `bitmap_toolbox.rs`'s
 toolbox outputs; `separations.rs`'s plates of the separations fixture;
-`soft_proof.rs`'s proofed pages; the
+`soft_proof.rs`'s proofed pages; `device_state.rs`'s device-dependent
+pages; the
 shaper's three fingerprints — its shaping, its bidi
 levels and its columns of mixed orientation, the last shaped through faces
 `crates/tinker-pdf-shape/tests/column_face` builds byte by byte; and the

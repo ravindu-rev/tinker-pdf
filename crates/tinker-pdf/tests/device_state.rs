@@ -2839,3 +2839,265 @@ fn text_knockout_composites_a_text_object_as_one_element() {
     }
 }
 
+// ---- fingerprints (RC-08.11) ----------------------------------------------------
+
+/// The SHA-256 of `width`, `height` (big-endian) and `data`, as
+/// `determinism.rs` hashes a render, in hex.
+fn fingerprint(width: u32, height: u32, data: &[u8]) -> String {
+    let mut input = Vec::with_capacity(data.len() + 8);
+    input.extend_from_slice(&width.to_be_bytes());
+    input.extend_from_slice(&height.to_be_bytes());
+    input.extend_from_slice(data);
+    tinker_pdf_crypto::sha2::sha256(&input)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// A render's fingerprint, the render first held to have painted something
+/// and to have warned of nothing.
+fn hashed_render(bitmap: &Bitmap, what: &str) -> String {
+    assert!(bitmap.warnings.is_empty(), "{what}: {:?}", bitmap.warnings);
+    let pixel = bitmap.format.pixel_bytes();
+    let first = &bitmap.data[..pixel];
+    assert!(
+        bitmap.data.chunks_exact(pixel).any(|p| p != first),
+        "{what}: the page is one colour"
+    );
+    fingerprint(bitmap.width, bitmap.height, &bitmap.data)
+}
+
+/// Every device-dependent path's page, each named, as its fingerprint: a
+/// page under each applied key — the transfer functions, black generation
+/// and undercolour removal on ink, flatness, smoothness, stroke adjustment,
+/// the alpha source and text knockout — and each halftone type screening the
+/// 1-bit output.
+fn device_dependent_pages() -> Vec<(&'static str, String)> {
+    let rgb = options(PixelFormat::Rgb8);
+    let mut out = Vec::new();
+
+    out.push((
+        "transfer",
+        hashed_render(
+            &render(objects_page("/TR [6 0 R 7 0 R 8 0 R 9 0 R]"), &rgb),
+            "transfer",
+        ),
+    ));
+    let ink = page(
+        40,
+        20,
+        "<< /ExtGState << /G << /BG2 6 0 R /UCR2 7 0 R >> >> >>",
+        "/G gs 0.2 0.6 0.9 rg 2 2 16 16 re f 0.8 0.3 0.1 rg 22 2 16 16 re f",
+        &[calculator(BLACK_HALF), signed_calculator(REMOVE_LESS)],
+    );
+    out.push((
+        "black generation and undercolour removal",
+        hashed_render(&render(ink, &options(PixelFormat::CmykA8)), "ink"),
+    ));
+    out.push((
+        "flatness",
+        hashed_render(
+            &render(flatness_page("/FL 20", &filled_shapes()), &rgb),
+            "flatness",
+        ),
+    ));
+    out.push((
+        "smoothness",
+        hashed_render(
+            &render(
+                smooth_page("/SM 0.05", &[patch_shading(6, None, &whole_patch(false))]),
+                &rgb,
+            ),
+            "smoothness",
+        ),
+    ));
+    out.push((
+        "stroke adjustment",
+        hashed_render(
+            &render(
+                adjusted_page(
+                    "/SA true",
+                    "1.3 w 8.3 20.3 m 56.3 20.3 l S 0.3 w 20.45 8 m 20.45 56 l S",
+                ),
+                &rgb,
+            ),
+            "stroke adjustment",
+        ),
+    ));
+    let mask = stream(
+        "/Type /XObject /Subtype /Form /BBox [0 0 8 4] \
+         /Group << /S /Transparency /CS /DeviceGray >>",
+        "0.5 g 0 0 8 4 re f",
+    );
+    out.push((
+        "alpha source",
+        hashed_render(
+            &render(
+                knockout_page(
+                    "<< /Type /ExtGState /ca 0.75 \
+                     /SMask << /Type /Mask /S /Luminosity /G 8 0 R >> /AIS true >>",
+                    &[mask],
+                ),
+                &rgb,
+            ),
+            "alpha source",
+        ),
+    ));
+    let text = page(
+        60,
+        40,
+        "<< /ExtGState << /S << /ca 0.5 >> >> /Font << /F0 6 0 R >> >>",
+        "/S gs BT /F0 30 Tf 4 8 Td 1 0 0 rg <0003> Tj 8 0 Td 0 0 1 rg <0003> Tj ET",
+        &curvy_type0(6),
+    );
+    out.push((
+        "text knockout",
+        hashed_render(&render(text, &rgb), "text knockout"),
+    ));
+
+    let arrays = arrays();
+    let objects = halftone_objects(&arrays);
+    let bits = |state: &str, content: &str, what: &str| {
+        let bilevel = one_bit(
+            halftone_page(&format!("/H {state}"), content, &objects),
+            tinker_pdf::Screening::Halftones,
+        );
+        assert!(
+            bilevel.warnings.is_empty(),
+            "{what}: {:?}",
+            bilevel.warnings
+        );
+        fingerprint(bilevel.width, bilevel.height, &bilevel.data)
+    };
+    out.push((
+        "halftone type 1",
+        bits(
+            "<< /HT << /HalftoneType 1 /Frequency 12 /Angle 30 /SpotFunction /Round >> >>",
+            RAMP,
+            "type 1",
+        ),
+    ));
+    for (index, name) in [
+        "halftone type 6",
+        "halftone type 10",
+        "halftone type 16",
+        "halftone type 16, two rectangles",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let object = 9 + index;
+        out.push((
+            name,
+            bits(
+                &format!("<< /HT {object} 0 R >>"),
+                &format!("/H gs {GREYS}"),
+                name,
+            ),
+        ));
+    }
+    out.push((
+        "halftone type 5",
+        bits(
+            "<< /HT << /HalftoneType 5 /Gray << /HalftoneType 1 /Frequency 10 /Angle 45 \
+             /SpotFunction /Line >> /Default 9 0 R >> >>",
+            &format!("/H gs {GREYS}"),
+            "type 5",
+        ),
+    ));
+    out
+}
+
+/// The committed fingerprint of every page [`device_dependent_pages`] draws.
+/// A value two targets disagree on is a determinism bug — the spot-function
+/// cell and the screened pages are where a platform transcendental would show
+/// first — never a table edit.
+const DEVICE_FINGERPRINTS: &[(&str, &str)] = &[
+    (
+        "transfer",
+        "a81693ffa8061d82e013bafe1039024c735aa7409a791cb0615006d4275ff1fd",
+    ),
+    (
+        "black generation and undercolour removal",
+        "9aab38f823609dd7b0b465c51a5a21b93671ca9bfd89ce5ad0064cbedbd7a9a4",
+    ),
+    (
+        "flatness",
+        "b5f0ac068ba1e1b45b6e8a40eb1c51b5b588fee78c8caff462c9f47d9899c0bc",
+    ),
+    (
+        "smoothness",
+        "487efb37a48b0d4bf1f6df755b6baa5ae8793f335fefb04970f8e97bb02dba0f",
+    ),
+    (
+        "stroke adjustment",
+        "0d806c479ad1ceeb3cfe8e6297b4a0a1edd756928d1673cbfdc7a42401271ab0",
+    ),
+    (
+        "alpha source",
+        "050241b04c32d82ba298803af34abd941f679cec1019d480ba40f28be059c746",
+    ),
+    (
+        "text knockout",
+        "55a58f76dc3b2cf328476390549578be717cd268ef358e1d6a089859a88ca534",
+    ),
+    (
+        "halftone type 1",
+        "336cd8c1faefe115c5a13e7109aa7df8625fd8b6f9212eb1adc6d2023f017920",
+    ),
+    (
+        "halftone type 6",
+        "2c01e58214b888d8963636215d31d9b6c7bd64ea5372504962a342849342f050",
+    ),
+    (
+        "halftone type 10",
+        "29db0e2e7c58a5b999387c30b357f486ad642a4aa69c6f1f5cd84d9e783eec8f",
+    ),
+    (
+        "halftone type 16",
+        "6da9583bdb3db95584166c567caa8b19b35be1440d9a92c58e5b6c7853c1cc29",
+    ),
+    (
+        "halftone type 16, two rectangles",
+        "4d7b4c178f2af219e95fa61a65c613f8e7bef2cb99b3a2d1434064003a02856c",
+    ),
+    (
+        "halftone type 5",
+        "fc2dc6dbab1152363caeece3bc3009fd346b5152fd79067a89505d476d5150ec",
+    ),
+];
+
+/// **Device-dependent rendering is stable across targets** (RC-08.11): each
+/// page of [`device_dependent_pages`] hashes to its committed
+/// [`DEVICE_FINGERPRINTS`] value, as `determinism.rs` holds the page
+/// fingerprints; a mismatch prints the replacement lines.
+#[test]
+fn device_dependent_rendering_is_stable_across_targets() {
+    let pages = device_dependent_pages();
+    let mut wrong = Vec::new();
+    for (name, actual) in &pages {
+        let want = DEVICE_FINGERPRINTS
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, h)| *h)
+            .unwrap_or_default();
+        if *actual != want {
+            wrong.push(format!(
+                "    (\n        \"{name}\",\n        \"{actual}\",\n    ),"
+            ));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "device-dependent rendering does not match the committed fingerprints.\n\n\
+         If two targets disagree, this is a determinism bug — find the \
+         arithmetic that is not target-stable, do not update the table.\n\
+         If this is a deliberate rendering change, paste these in:\n\n{}\n",
+        wrong.join("\n")
+    );
+    assert_eq!(
+        DEVICE_FINGERPRINTS.len(),
+        pages.len(),
+        "every page has a fingerprint, or the test passes by not looking"
+    );
+}

@@ -464,7 +464,7 @@ per object:
    `a_threshold_array_s_dot_pattern_is_the_test_s`.
 9. **RC-08.10, landed: type 1.** Exit: `device_state.rs`'s
    `a_spot_function_screen_is_the_cell_the_test_builds`.
-10. **RC-08.11, fingerprints.** Exit: `device_state.rs`'s
+10. **RC-08.11, landed: fingerprints.** Exit: `device_state.rs`'s
     `device_dependent_rendering_is_stable_across_targets`, in K-07's roster.
 11. **RC-08.12a and RC-08.12b, the speed rows.**
 
