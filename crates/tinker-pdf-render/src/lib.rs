@@ -16181,6 +16181,7 @@ mod layout_tests {
                 )
             };
             DecodedImage {
+                wide: None,
                 width: 3,
                 height: 2,
                 rgb,
