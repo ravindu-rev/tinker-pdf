@@ -2880,6 +2880,9 @@ impl EventReader {
             fill_source: source(27)?,
             stroke_source: source(28)?,
             fill_and_stroke: fields.appended_flag(29)?,
+            // Not carried: a stream's soft masks are events of their own, and
+            // the pair one shapes is told by `fill_and_stroke`.
+            soft_masked: false,
             pattern_space: fields
                 .appended_reals(30, 6)?
                 .map_or(Matrix::IDENTITY, |v| Matrix {

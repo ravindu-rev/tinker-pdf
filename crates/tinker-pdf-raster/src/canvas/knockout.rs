@@ -160,6 +160,72 @@ impl Backdrop {
     }
 }
 
+/// One element of an implicit knockout group made of several paints
+/// ([`Canvas::extend_knockout`]): the canvas pixels as they stood before the
+/// element, kept square by square as its paints first reach them, and the
+/// union of its paints' shapes so far, square by square.
+#[derive(Clone, Debug, Default)]
+pub struct ElementScope {
+    before: Backdrop,
+    /// The canvas the shape is over: its origin and size.
+    canvas: ((i32, i32), u32, u32),
+    /// Each square's shape, `SIDE × SIDE` levels row by row, where a paint
+    /// has reached it.
+    shape: Vec<Option<Box<[u8]>>>,
+}
+
+impl ElementScope {
+    /// An element that has no paint yet.
+    #[must_use]
+    pub fn new() -> ElementScope {
+        ElementScope::default()
+    }
+
+    /// Sizes the shape's squares to `canvas`, the one `before` keeps; handed
+    /// another, the element starts again on that one, as `before` does.
+    fn fit(&mut self, canvas: &Canvas) {
+        let this = (canvas.origin, canvas.width, canvas.height);
+        if self.canvas != this || self.shape.is_empty() {
+            let across = canvas.width.div_ceil(SIDE) as usize;
+            let down = canvas.height.div_ceil(SIDE) as usize;
+            self.canvas = this;
+            self.shape = vec![None; across.saturating_mul(down)];
+        }
+    }
+
+    /// The square holding canvas pixel `(col, row)` and the pixel's place in
+    /// it.
+    fn place(&self, col: u32, row: u32) -> (usize, usize) {
+        let across = self.before.across.max(1) as usize;
+        let square = (row / SIDE) as usize * across + (col / SIDE) as usize;
+        let at = (row % SIDE) as usize * SIDE as usize + (col % SIDE) as usize;
+        (square, at)
+    }
+
+    /// The element's shape so far at canvas pixel `(col, row)`.
+    fn at(&self, col: u32, row: u32) -> u8 {
+        let (square, at) = self.place(col, row);
+        self.shape
+            .get(square)
+            .and_then(Option::as_deref)
+            .and_then(|levels| levels.get(at))
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// Sets the element's shape at canvas pixel `(col, row)`.
+    fn set(&mut self, col: u32, row: u32, value: u8) {
+        let (square, at) = self.place(col, row);
+        if let Some(slot) = self.shape.get_mut(square) {
+            let levels =
+                slot.get_or_insert_with(|| vec![0u8; (SIDE * SIDE) as usize].into_boxed_slice());
+            if let Some(level) = levels.get_mut(at) {
+                *level = value;
+            }
+        }
+    }
+}
+
 impl Canvas {
     /// Begins one element of a knockout group of shape `shape` (11.4.6), this
     /// canvas the group's buffer: keeps the pixels the shape reaches and puts
@@ -200,18 +266,9 @@ impl Canvas {
             before,
             initial,
         } = knockout;
-        let wide = self.format.is_wide();
-        let format = self.format.narrow();
-        let channels = color_channels(format);
-        let components = format.components();
-        let has_alpha = format.has_alpha();
         let pixel_bytes = self.format.pixel_bytes();
         let span = (x1.saturating_sub(x0)) as usize;
         let (ox, oy) = self.origin;
-        let mut after8 = [0u8; MAX_COMPONENTS];
-        let mut before8 = [0u8; MAX_COMPONENTS];
-        let mut initial8 = [0u8; MAX_COMPONENTS];
-        let mut out8 = [0u8; MAX_COMPONENTS];
         for row in y0..y1 {
             for col in x0..x1 {
                 let f = u32::from(
@@ -221,76 +278,188 @@ impl Canvas {
                     continue;
                 }
                 let at = ((row - y0) as usize * span + (col - x0) as usize) * pixel_bytes;
-                let (Some(was), Some(from)) = (
+                if let (Some(was), Some(from)) = (
                     before.get(at..at + pixel_bytes),
                     initial.get(at..at + pixel_bytes),
-                ) else {
-                    continue;
-                };
-                let backdrop = self.backdrop_alpha(col, row);
-                let backdrop16 = if wide {
-                    self.backdrop_alpha16(col, row)
-                } else {
-                    0
-                };
-                let base = (row as usize) * self.stride + (col as usize) * pixel_bytes;
-                let Some(pixel) = self.data.get_mut(base..base + pixel_bytes) else {
-                    continue;
-                };
-                let (Some(after8), Some(before8), Some(initial8), Some(out8)) = (
-                    after8.get_mut(..components),
-                    before8.get_mut(..components),
-                    initial8.get_mut(..components),
-                    out8.get_mut(..components),
-                ) else {
-                    continue;
-                };
-                if wide {
-                    tops(pixel, after8);
-                    tops(was, before8);
-                    tops(from, initial8);
-                } else {
-                    after8.copy_from_slice(pixel);
-                    before8.copy_from_slice(was);
-                    initial8.copy_from_slice(from);
+                ) {
+                    self.knock_pixel(col, row, f, was, from);
                 }
-                knocked(
-                    [after8, before8, initial8],
-                    out8,
-                    channels,
-                    has_alpha,
-                    f,
-                    backdrop,
+            }
+        }
+    }
+
+    /// 11.4.6 at canvas pixel `(col, row)`, which the element of shape `f`
+    /// (in 255ths, neither none nor whole) has composited over the initial
+    /// state `from`, the pixel having held `was` before it: [`knocked`], or
+    /// at sixteen bits [`knocked16`] held to the bytes [`knocked`] gives on
+    /// the top bytes.
+    fn knock_pixel(&mut self, col: u32, row: u32, f: u32, was: &[u8], from: &[u8]) {
+        let wide = self.format.is_wide();
+        let format = self.format.narrow();
+        let channels = color_channels(format);
+        let components = format.components();
+        let has_alpha = format.has_alpha();
+        let pixel_bytes = self.format.pixel_bytes();
+        let backdrop = self.backdrop_alpha(col, row);
+        let backdrop16 = if wide {
+            self.backdrop_alpha16(col, row)
+        } else {
+            0
+        };
+        let base = (row as usize) * self.stride + (col as usize) * pixel_bytes;
+        let Some(pixel) = self.data.get_mut(base..base + pixel_bytes) else {
+            return;
+        };
+        let mut after8 = [0u8; MAX_COMPONENTS];
+        let mut before8 = [0u8; MAX_COMPONENTS];
+        let mut initial8 = [0u8; MAX_COMPONENTS];
+        let mut out8 = [0u8; MAX_COMPONENTS];
+        let (Some(after8), Some(before8), Some(initial8), Some(out8)) = (
+            after8.get_mut(..components),
+            before8.get_mut(..components),
+            initial8.get_mut(..components),
+            out8.get_mut(..components),
+        ) else {
+            return;
+        };
+        if was.len() != pixel_bytes || from.len() != pixel_bytes {
+            return;
+        }
+        if wide {
+            tops(pixel, after8);
+            tops(was, before8);
+            tops(from, initial8);
+        } else {
+            after8.copy_from_slice(pixel);
+            before8.copy_from_slice(was);
+            initial8.copy_from_slice(from);
+        }
+        knocked(
+            [after8, before8, initial8],
+            out8,
+            channels,
+            has_alpha,
+            f,
+            backdrop,
+        );
+        if !wide {
+            pixel.copy_from_slice(out8);
+            return;
+        }
+        let mut samples = [[0u32; MAX_COMPONENTS]; 3];
+        for (i, slot) in samples[0].iter_mut().enumerate().take(components) {
+            *slot = sample(pixel, i);
+        }
+        for (i, slot) in samples[1].iter_mut().enumerate().take(components) {
+            *slot = sample(was, i);
+        }
+        for (i, slot) in samples[2].iter_mut().enumerate().take(components) {
+            *slot = sample(from, i);
+        }
+        let mut out16 = [0u32; MAX_COMPONENTS];
+        knocked16(
+            &samples,
+            &mut out16,
+            channels,
+            has_alpha,
+            u32::from(widen(f as u8)),
+            backdrop16,
+        );
+        for (i, (value, today)) in out16.iter().zip(out8.iter()).enumerate() {
+            if i >= components {
+                break;
+            }
+            set_sample(pixel, i, hold(*value, *today));
+        }
+    }
+
+    /// Adds a paint of shape `shape` to the element `scope` gathers, an
+    /// element of the implicit knockout group `backdrop` keeps the initial
+    /// state of: what [`Canvas::begin_knockout_over`] does for a paint that
+    /// is an element alone, for an element made of several paints — a Type 3
+    /// glyph's procedure (9.3.8) — which composite among themselves as any
+    /// paints do. Where the shape reaches a pixel the element has not, the
+    /// pixel is kept and the initial state put back; where the element has
+    /// painted already, the paint composites over what it painted. The paint
+    /// is then composited as any paint is, and [`Canvas::end_knockout_scope`]
+    /// finishes the element by the union of its paints' shapes (11.4.8).
+    pub fn extend_knockout(
+        &mut self,
+        scope: &mut ElementScope,
+        backdrop: &mut Backdrop,
+        shape: &Mask,
+    ) {
+        let rect = shape.overlap_at(self.origin, self.width, self.height);
+        backdrop.keep(self, rect);
+        scope.before.keep(self, rect);
+        scope.fit(self);
+        let (x0, y0, x1, y1) = rect;
+        let pixel_bytes = self.format.pixel_bytes();
+        let (ox, oy) = self.origin;
+        for row in y0..y1 {
+            for col in x0..x1 {
+                let f = u32::from(
+                    shape.at(ox.saturating_add(col as i32), oy.saturating_add(row as i32)),
                 );
-                if !wide {
-                    pixel.copy_from_slice(out8);
+                if f == 0 {
                     continue;
                 }
-                let mut samples = [[0u32; MAX_COMPONENTS]; 3];
-                for (i, slot) in samples[0].iter_mut().enumerate().take(components) {
-                    *slot = sample(pixel, i);
-                }
-                for (i, slot) in samples[1].iter_mut().enumerate().take(components) {
-                    *slot = sample(was, i);
-                }
-                for (i, slot) in samples[2].iter_mut().enumerate().take(components) {
-                    *slot = sample(from, i);
-                }
-                let mut out16 = [0u32; MAX_COMPONENTS];
-                knocked16(
-                    &samples,
-                    &mut out16,
-                    channels,
-                    has_alpha,
-                    u32::from(widen(f as u8)),
-                    backdrop16,
-                );
-                for (i, (value, today)) in out16.iter().zip(out8.iter()).enumerate() {
-                    if i >= components {
-                        break;
+                let held = u32::from(scope.at(col, row));
+                if held == 0 {
+                    let base = (row as usize) * self.stride + (col as usize) * pixel_bytes;
+                    if let (Some(initial), Some(pixel)) = (
+                        backdrop.pixel(col, row),
+                        self.data.get_mut(base..base + pixel_bytes),
+                    ) {
+                        if initial.len() == pixel_bytes {
+                            pixel.copy_from_slice(initial);
+                        }
                     }
-                    set_sample(pixel, i, hold(*value, *today));
                 }
+                scope.set(col, row, (held + mul255(f, 255 - held)).min(255) as u8);
+            }
+        }
+    }
+
+    /// Finishes the element `scope` gathered ([`Canvas::extend_knockout`]),
+    /// once its last paint has composited: at each pixel the union of its
+    /// paints' shapes covers in part, 11.4.6's weighing against what was
+    /// there before the element, as [`Canvas::end_knockout`] weighs a paint
+    /// that is an element alone.
+    pub fn end_knockout_scope(&mut self, scope: ElementScope, backdrop: &Backdrop) {
+        if scope.before.squares.is_empty() || scope.shape.is_empty() {
+            return;
+        }
+        let pixel_bytes = self.format.pixel_bytes();
+        let mut was = vec![0u8; pixel_bytes];
+        let mut from = vec![0u8; pixel_bytes];
+        for (index, square) in scope.shape.iter().enumerate() {
+            let Some(square) = square else {
+                continue;
+            };
+            let across = scope.before.across.max(1) as usize;
+            let left = (index % across) as u32 * SIDE;
+            let top = (index / across) as u32 * SIDE;
+            for (at, &f) in square.iter().enumerate() {
+                let f = u32::from(f);
+                if f == 0 || f == 255 {
+                    continue;
+                }
+                let (col, row) = (left + at as u32 % SIDE, top + at as u32 / SIDE);
+                if col >= self.width || row >= self.height {
+                    continue;
+                }
+                let (Some(before), Some(initial)) =
+                    (scope.before.pixel(col, row), backdrop.pixel(col, row))
+                else {
+                    continue;
+                };
+                if before.len() != pixel_bytes || initial.len() != pixel_bytes {
+                    continue;
+                }
+                was.copy_from_slice(before);
+                from.copy_from_slice(initial);
+                self.knock_pixel(col, row, f, &was, &from);
             }
         }
     }
@@ -552,7 +721,7 @@ fn knocked16(
 #[cfg(test)]
 mod tests {
     use super::super::{Canvas, Color, PixelFormat, Spots};
-    use super::{Backdrop, SIDE};
+    use super::{Backdrop, ElementScope, SIDE};
     use crate::blend::BlendMode;
     use crate::fill::Mask;
 
@@ -749,6 +918,95 @@ mod tests {
             }
         }
         assert_eq!(cases, 2 * 2 * 4, "every case ran");
+    }
+
+    /// **An element of several paints composites them and knocks out as one**
+    /// (9.3.8's Type 3 glyph): over an opaque page, a red element of one
+    /// paint, then an element of two paints — blue and then green, each at
+    /// half alpha — gathered by an [`ElementScope`]. Where the second
+    /// element's shape is whole, the red is knocked out and the green
+    /// composites over the blue over white, `0.5·G + 0.25·B + 0.25·W`; where
+    /// only the blue reaches, it is the blue over white; where it covers
+    /// part of a pixel, the pixel is 11.4.6's weighing of that by the union of
+    /// the two shapes against the red, computed here in `f64` and held within
+    /// two levels; where it misses, the red stays. In every format, a 16-bit
+    /// one among them, whose top bytes are the 8-bit result's.
+    #[test]
+    fn an_element_of_several_paints_composites_them_and_knocks_out_as_one() {
+        for format in [PixelFormat::Rgb8, PixelFormat::Rgba8, PixelFormat::Rgba16] {
+            let white = Color::rgb(255, 255, 255);
+            let narrow = Canvas::new(6, 1, format.narrow(), white);
+            let mut canvas = if format.is_wide() {
+                narrow.widened()
+            } else {
+                narrow
+            };
+            let mut backdrop = Backdrop::new();
+            // Columns 0 to 3: red, whole.
+            let red = Mask::uniform(0, 0, 4, 1, 255);
+            let element = canvas.begin_knockout_over(&red, &mut backdrop);
+            canvas.fill_mask_inked(&red, Color::rgb(255, 0, 0), None, 1.0, BlendMode::Normal);
+            canvas.end_knockout(element);
+            // The two paints: blue over columns 1 to 4, column 4 half
+            // covered; green over columns 1 and 2.
+            let mut blue = Mask::uniform(1, 0, 4, 1, 255);
+            blue.data[3] = 128;
+            let green = Mask::uniform(1, 0, 2, 1, 255);
+            let mut scope = ElementScope::new();
+            canvas.extend_knockout(&mut scope, &mut backdrop, &blue);
+            canvas.fill_mask_inked(&blue, Color::rgb(0, 0, 255), None, 0.5, BlendMode::Normal);
+            canvas.extend_knockout(&mut scope, &mut backdrop, &green);
+            canvas.fill_mask_inked(&green, Color::rgb(0, 255, 0), None, 0.5, BlendMode::Normal);
+            canvas.end_knockout_scope(scope, &backdrop);
+
+            let level = |x: u32, c: usize| {
+                let pixel = format.pixel_bytes() * x as usize;
+                f64::from(if format.is_wide() {
+                    canvas.data[pixel + 2 * c]
+                } else {
+                    canvas.data[pixel + c]
+                })
+            };
+            // [r, g, b] each column should hold, in levels: green, then blue,
+            // then white, a quarter, a half and a quarter of the pixel's light.
+            let whole_two = [0.25 * 255.0, 0.75 * 255.0, 0.5 * 255.0];
+            let blue_only = [0.5 * 255.0, 0.5 * 255.0, 255.0];
+            let red_whole = [255.0, 0.0, 0.0];
+            // Column 4: the blue at half alpha over the initial white through
+            // a coverage `f`, `T = f·q·B + (1 − f·q)·W`; 11.4.6 adds
+            // `(1 − f)·(prev − I)`, and the pixel held white before too.
+            let f = 128.0 / 255.0;
+            let edge: [f64; 3] =
+                core::array::from_fn(|c| f * 0.5 * [0.0, 0.0, 255.0][c] + (1.0 - f * 0.5) * 255.0);
+            let want = [red_whole, whole_two, whole_two, blue_only, edge, [255.0; 3]];
+            for (x, columns) in want.iter().enumerate() {
+                for (c, value) in columns.iter().enumerate() {
+                    let got = level(x as u32, c);
+                    assert!(
+                        (got - value).abs() <= 2.0,
+                        "{format:?}: column {x} component {c} is {got}, not {value}"
+                    );
+                }
+            }
+            if format.is_wide() {
+                let mut tops = Canvas::new(6, 1, PixelFormat::Rgba8, white);
+                let mut backdrop = Backdrop::new();
+                let element = tops.begin_knockout_over(&red, &mut backdrop);
+                tops.fill_mask_inked(&red, Color::rgb(255, 0, 0), None, 1.0, BlendMode::Normal);
+                tops.end_knockout(element);
+                let mut scope = ElementScope::new();
+                tops.extend_knockout(&mut scope, &mut backdrop, &blue);
+                tops.fill_mask_inked(&blue, Color::rgb(0, 0, 255), None, 0.5, BlendMode::Normal);
+                tops.extend_knockout(&mut scope, &mut backdrop, &green);
+                tops.fill_mask_inked(&green, Color::rgb(0, 255, 0), None, 0.5, BlendMode::Normal);
+                tops.end_knockout_scope(scope, &backdrop);
+                let top_bytes: Vec<u8> = canvas.data.iter().step_by(2).copied().collect();
+                assert_eq!(
+                    top_bytes, tops.data,
+                    "the 16-bit element tops out at the 8-bit one"
+                );
+            }
+        }
     }
 
     /// **Elements over a kept backdrop knock out to the canvas as it stood**

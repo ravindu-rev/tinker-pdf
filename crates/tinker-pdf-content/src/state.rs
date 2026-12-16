@@ -952,9 +952,17 @@ pub struct GraphicsState {
     /// a path's fill and its stroke make together, `B`, `B*`, `b` or `b*`
     /// (11.7.4.4): set on the state the fill and then the stroke are handed
     /// with, where the device composites colorants
-    /// ([`crate::Device::composites_colorants`]), and on no other state, so
-    /// a device that does not composite them is handed no state with it.
+    /// ([`crate::Device::composites_colorants`]) and where the two paint
+    /// translucently, blended or under a soft mask, the knockout they form
+    /// parting from a stroke painted over its fill; and on no other state, so
+    /// a device compositing no colorants is handed it only for such a pair.
     pub fill_and_stroke: bool,
+    /// Whether a soft mask is in force (11.6.5.1), as `gs` installed it: set
+    /// by an `/SMask` group, cleared by `/None` and inside a transparency
+    /// group, whose result the mask at its `Do` shapes (11.6.6), and carried
+    /// by `q` and `Q`. The mask is pixels, which the device keeps (ruling 8);
+    /// this says only that one is there.
+    pub soft_masked: bool,
 }
 
 /// The components a colour was set with and the space they were read in, kept
@@ -1012,6 +1020,7 @@ impl GraphicsState {
             fill_source: None,
             stroke_source: None,
             fill_and_stroke: false,
+            soft_masked: false,
         }
     }
 

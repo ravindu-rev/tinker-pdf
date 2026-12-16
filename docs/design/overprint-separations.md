@@ -189,7 +189,8 @@ the flag of the operation they fill or stroke.
   set, inside a non-isolated knockout group in which each is painted with its
   own alpha, the prevailing blend mode and its own overprint flag, the group
   then composited at alpha 1 under `Normal`. With neither flag set the pair is
-  the knockout pair `device-dependent-state.md` composites.
+  the knockout pair `device-dependent-state.md` composites, where either paints
+  translucently, blended or under a soft mask.
 
 ### Overprint under transparency
 

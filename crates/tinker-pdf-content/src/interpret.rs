@@ -1093,6 +1093,7 @@ impl Exact {
             fill_colorants,
             stroke_colorants,
             fill_and_stroke,
+            soft_masked,
         } = state;
         self.matrix(ctm);
         let crate::state::TextState {
@@ -1233,6 +1234,7 @@ impl Exact {
             }
         }
         self.flag(*fill_and_stroke);
+        self.flag(*soft_masked);
         Some(())
     }
 }
@@ -1995,6 +1997,9 @@ struct Interpreter<'d, F: FontSource> {
     /// reported as Type 3 glyphs: what tells a Type 3 procedure that showed
     /// text of its own from one that did not ([`Device::show_type3_glyph`]).
     texts_handed: u64,
+    /// Whether a text object of the stream running is open, between its `BT`
+    /// and its `ET`, where a `gs` sets no text knockout (9.3.8).
+    in_text_object: bool,
 }
 
 impl<'d, F: FontSource> Interpreter<'d, F> {
@@ -2037,10 +2042,21 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
             steps: Steps::default(),
             runs: Vec::new(),
             texts_handed: 0,
+            in_text_object: false,
         }
     }
 
     fn run(&mut self, content: &[u8]) {
+        // A stream is its own: a text object open where it is invoked — a
+        // Type 3 glyph's, shown inside one — is not one of its own, and one
+        // it leaves open ends with it.
+        let outer = std::mem::replace(&mut self.in_text_object, false);
+        self.run_stream(content);
+        self.in_text_object = outer;
+    }
+
+    /// [`Interpreter::run`]'s tokens, operator by operator.
+    fn run_stream(&mut self, content: &[u8]) {
         let mut tokens = Tokenizer::new(content);
 
         while let Some(token) = tokens.next_token() {
@@ -2222,6 +2238,10 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
         // and a later change to it does not move the halftone: it is kept in
         // default user space, through the CTM in force at this `gs`.
         let ctm = self.gs.ctm;
+        // 9.3.8: a text knockout a `gs` installs between `BT` and `ET` is
+        // ignored, so every glyph of a text object carries the value in force
+        // at its `BT`.
+        let in_text_object = self.in_text_object;
         self.gs.set_stored(|s| {
             if let Some(intent) = set.rendering_intent {
                 s.rendering_intent = intent;
@@ -2250,7 +2270,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
             if let Some(shape) = set.alpha_is_shape {
                 s.alpha_is_shape = shape;
             }
-            if let Some(knockout) = set.text_knockout {
+            if let Some(knockout) = set.text_knockout.filter(|_| !in_text_object) {
                 s.text_knockout = knockout;
             }
             if let Some(generation) = &set.black_generation {
@@ -2277,8 +2297,14 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
         // 11.6.5.1. The group is rendered *here*, at this CTM, rather than
         // recorded for the paint that will use it.
         match &set.soft_mask {
-            Some(SoftMask::None) => self.device.clear_soft_mask(),
-            Some(SoftMask::Group(mask)) => self.run_soft_mask(mask),
+            Some(SoftMask::None) => {
+                self.gs.soft_masked = false;
+                self.device.clear_soft_mask();
+            }
+            Some(SoftMask::Group(mask)) => {
+                self.gs.soft_masked = true;
+                self.run_soft_mask(mask);
+            }
             None => {}
         }
     }
@@ -2322,9 +2348,13 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                 self.text_matrix = Matrix::IDENTITY;
                 self.line_matrix = Matrix::IDENTITY;
                 self.set_text(true);
+                self.in_text_object = true;
                 self.device.begin_text();
             }
-            b"ET" => self.device.end_text(),
+            b"ET" => {
+                self.in_text_object = false;
+                self.device.end_text();
+            }
 
             // 9.3 text state
             b"Tf" => {
@@ -2547,9 +2577,16 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                 let path = std::mem::take(&mut self.path);
                 // 11.7.4.4: the fill and the stroke of `B` and its kind are
                 // one object, which a device compositing colorants is told on
-                // the state it is handed both with.
+                // the state it is handed both with, as is every device where
+                // the two paint translucently, blended or under a soft mask —
+                // where the knockout they form parts from a stroke painted over
+                // its fill.
                 let both = matches!(op, b"B" | b"B*" | b"b" | b"b*");
-                self.gs.fill_and_stroke = both && self.colorants;
+                let translucent = self.gs.fill_alpha < 1.0
+                    || self.gs.stroke_alpha < 1.0
+                    || self.gs.blend != crate::state::BlendMode::Normal
+                    || self.gs.soft_masked;
+                self.gs.fill_and_stroke = both && (self.colorants || translucent);
                 self.device.fill_path(&path, &self.gs, even_odd);
                 if both {
                     self.device.stroke_path(&path, &self.gs);
@@ -3582,6 +3619,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                 self.gs.fill_alpha = 1.0;
                 self.gs.stroke_alpha = 1.0;
                 self.gs.blend = crate::state::BlendMode::Normal;
+                self.gs.soft_masked = false;
                 true
             }
             _ => false,
@@ -4000,6 +4038,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
             self.gs.fill_alpha = 1.0;
             self.gs.stroke_alpha = 1.0;
             self.gs.blend = crate::state::BlendMode::Normal;
+            self.gs.soft_masked = false;
 
             self.depth += 1;
             self.run(&mask.form.content);
@@ -6613,6 +6652,99 @@ mod tests {
             want.extend([(fill, false), (stroke, false)]);
             assert_eq!(paints, want, "compositing colorants: {colorants}");
         }
+    }
+
+    /// A source answering `/Half` with `ca 0.5`, `/Mul` with `/BM
+    /// /Multiply`, `/TKoff` with `/TK false`, and `/None` with `/SMask
+    /// /None`.
+    struct Pairing;
+
+    impl FontSource for Pairing {
+        fn decode(&self, _font: &[u8], bytes: &[u8]) -> Vec<(u32, String, f64)> {
+            bytes
+                .iter()
+                .map(|&b| (u32::from(b), char::from(b).to_string(), 500.0))
+                .collect()
+        }
+        fn vertical_metrics(&self, _font: &[u8], _code: u32) -> (f64, f64, f64) {
+            (0.0, 880.0, -1000.0)
+        }
+        fn ext_g_state(&self, name: &[u8]) -> Option<Arc<StateParameters>> {
+            let set = match name {
+                b"Half" => StateParameters {
+                    fill_alpha: Some(0.5),
+                    ..StateParameters::default()
+                },
+                b"Mul" => StateParameters {
+                    blend: Some(crate::state::BlendMode::Multiply),
+                    ..StateParameters::default()
+                },
+                b"TKoff" => StateParameters {
+                    text_knockout: Some(false),
+                    ..StateParameters::default()
+                },
+                b"None" => StateParameters {
+                    soft_mask: Some(SoftMask::None),
+                    ..StateParameters::default()
+                },
+                _ => return None,
+            };
+            Some(Arc::new(set))
+        }
+    }
+
+    /// **A translucent `B` is one object to every device** (11.7.4.4,
+    /// RC-08.7): on a device compositing no colorants, `B` painted at `ca
+    /// 0.5` and under `/BM /Multiply` hands its fill and its stroke a state
+    /// saying the two paint one object, an opaque `Normal` one does not, a
+    /// `Q` takes the translucency back, and `/SMask /None` leaves a pair
+    /// unmasked.
+    #[test]
+    fn a_translucent_fill_and_stroke_are_one_object_to_every_device() {
+        let content = b"0 0 1 1 re B q /Half gs 0 0 1 1 re B Q 0 0 1 1 re b \
+            q /Mul gs 0 0 1 1 re b* Q /None gs 0 0 1 1 re B*";
+        let mut d = RecordingDevice::new().recording_colorants(false);
+        interpret(content, Matrix::IDENTITY, &mut d, &Pairing);
+        let paired: Vec<bool> = d
+            .events()
+            .iter()
+            .filter(|event| matches!(event.kind(), EventKind::FillPath | EventKind::StrokePath))
+            .map(|event| event.state().is_some_and(|state| state.fill_and_stroke))
+            .collect();
+        assert_eq!(
+            paired,
+            [false, false, true, true, false, false, true, true, false, false],
+            "opaque, half alpha, restored, multiplied, unmasked"
+        );
+    }
+
+    /// **A `/TK` a `gs` sets inside a text object is ignored** (9.3.8): the
+    /// glyphs of a text object carry the text knockout in force at its `BT`,
+    /// one set between `BT` and `ET` is never installed, so the next object
+    /// carries the old value too, and one set outside a text object is in
+    /// force for the next.
+    #[test]
+    fn a_text_knockout_set_inside_a_text_object_is_ignored() {
+        let mut d = RecordingDevice::new();
+        interpret(
+            b"/F 10 Tf BT /TKoff gs (a) Tj ET BT (b) Tj ET /TKoff gs BT (c) Tj ET",
+            Matrix::IDENTITY,
+            &mut d,
+            &Pairing,
+        );
+        let knockouts: Vec<bool> = d
+            .of_kind(EventKind::ShowGlyph)
+            .map(|event| {
+                event
+                    .state()
+                    .is_some_and(|state| state.stored_parameters().text_knockout)
+            })
+            .collect();
+        assert_eq!(
+            knockouts,
+            [true, true, false],
+            "ignored inside its object and after it, in force set outside one"
+        );
     }
 
     /// **A colour carries the colorants its space answers** (RC-04.6), beside

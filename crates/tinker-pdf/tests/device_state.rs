@@ -2620,3 +2620,222 @@ fn alpha_is_shape_splits_shape_from_opacity() {
         }
     }
 }
+
+/// The coverage of each pixel of an RGB render of black on white: `1 − v/255`
+/// of its red, by row.
+fn coverage_of(bitmap: &Bitmap) -> Vec<f64> {
+    let mut out = Vec::with_capacity((bitmap.width * bitmap.height) as usize);
+    for y in 0..bitmap.height as usize {
+        for x in 0..bitmap.width as usize {
+            out.push(1.0 - f64::from(bitmap.data[y * bitmap.stride + x * 3]) / 255.0);
+        }
+    }
+    out
+}
+
+/// The light of each pixel of an RGB render, by row, as fractions.
+fn light_of(bitmap: &Bitmap) -> Vec<[f64; 3]> {
+    let mut out = Vec::with_capacity((bitmap.width * bitmap.height) as usize);
+    for y in 0..bitmap.height as usize {
+        for x in 0..bitmap.width as usize {
+            let at = y * bitmap.stride + x * 3;
+            out.push(core::array::from_fn(|c| {
+                f64::from(bitmap.data[at + c]) / 255.0
+            }));
+        }
+    }
+    out
+}
+
+/// A paint of colour `c` at shape `f` and opacity `q` over `prev`, with the
+/// initial white backdrop of an implicit knockout group where `knockout`
+/// (11.4.6: `(1 − f)·prev + f·(q·B(W, c) + (1 − q)·W)`), or composited over
+/// `prev` as one paint at `f·q` (11.3.6) where not; `multiply` blends by
+/// 11.3.5's `Multiply`.
+fn painted(
+    prev: [f64; 3],
+    c: [f64; 3],
+    f: f64,
+    q: f64,
+    multiply: bool,
+    knockout: bool,
+) -> [f64; 3] {
+    core::array::from_fn(|i| {
+        if knockout {
+            // Over the white the group began on, `B(W, c)` is `c` under
+            // `Normal` and `Multiply` alike.
+            (1.0 - f) * prev[i] + f * (q * c[i] + (1.0 - q))
+        } else {
+            let source = if multiply { prev[i] * c[i] } else { c[i] };
+            f * q * source + (1.0 - f * q) * prev[i]
+        }
+    })
+}
+
+/// Asserts each pixel of `got` is `want` within `levels` of 255, and returns
+/// how many pixels `want` and `other` part by more than ten levels.
+#[track_caller]
+fn composites(
+    got: &[[f64; 3]],
+    want: &[[f64; 3]],
+    other: &[[f64; 3]],
+    levels: f64,
+    what: &str,
+) -> usize {
+    let mut parted = 0;
+    for (at, ((g, w), o)) in got.iter().zip(want).zip(other).enumerate() {
+        for c in 0..3 {
+            assert!(
+                (g[c] - w[c]).abs() * 255.0 <= levels,
+                "{what}: pixel {at} component {c} is {} against {}",
+                g[c] * 255.0,
+                w[c] * 255.0
+            );
+        }
+        if (0..3).any(|c| (w[c] - o[c]).abs() * 255.0 > 10.0) {
+            parted += 1;
+        }
+    }
+    parted
+}
+
+/// **Text knockout composites a text object as one element** (RC-08.7,
+/// 9.3.8): two overlapping glyphs of one text object, red then blue, at
+/// `ca 0.5` and under `/BM /Multiply`, with `/TK` true composite as two
+/// elements of a non-isolated knockout group over the page — the blue
+/// against the white the object began on — and with `/TK` false the blue over
+/// the red, each pixel computed here from the glyphs' coverages, read off
+/// opaque black renders of each alone. A `/TK` set between `BT` and `ET` is
+/// ignored. Opaque `Normal` text draws the same bytes either way. And
+/// 11.7.4.4's pair: a `b` path at `ca 0.5` and `CA 0.5` is a knockout group
+/// of its fill and its stroke, the stroke against the white rather than over
+/// the fill, and a translucent mode 2 glyph's whole stroke pixels are its
+/// stroke over the white.
+#[test]
+fn text_knockout_composites_a_text_object_as_one_element() {
+    let extra = curvy_type0(6);
+    let (width, height) = (60u32, 40u32);
+    let doc = |states: &str, content: &str| {
+        page(
+            width,
+            height,
+            &format!(
+                "<< /ExtGState << {states} /On << /TK true >> /Off << /TK false >> >> \
+                 /Font << /F0 6 0 R >> >>"
+            ),
+            content,
+            &extra,
+        )
+    };
+    let rgb = options(PixelFormat::Rgb8);
+    // The face's solid wedge, twice, the second eight points on.
+    let first = "BT /F0 30 Tf 4 8 Td <0003> Tj ET";
+    let second = "BT /F0 30 Tf 12 8 Td <0003> Tj ET";
+    let a = coverage_of(&render(doc("", &format!("0 g {first}")), &rgb));
+    let b = coverage_of(&render(doc("", &format!("0 g {second}")), &rgb));
+    assert!(
+        a.iter().zip(&b).any(|(a, b)| *a > 0.5 && *b > 0.5),
+        "the glyphs overlap"
+    );
+    let object = |prefix: &str, inside: &str| {
+        format!(
+            "{prefix} BT /F0 30 Tf {inside} 4 8 Td 1 0 0 rg <0003> Tj 8 0 Td 0 0 1 rg <0003> Tj ET"
+        )
+    };
+    let red = [1.0, 0.0, 0.0];
+    let blue = [0.0, 0.0, 1.0];
+    for (what, states, multiply) in [
+        ("ca 0.5", "/S << /ca 0.5 >>", false),
+        ("Multiply", "/S << /BM /Multiply >>", true),
+    ] {
+        let q = if multiply { 1.0 } else { 0.5 };
+        let expect = |knockout: bool| -> Vec<[f64; 3]> {
+            a.iter()
+                .zip(&b)
+                .map(|(&fa, &fb)| {
+                    let after_red = painted([1.0; 3], red, fa, q, multiply, false);
+                    painted(after_red, blue, fb, q, multiply, knockout)
+                })
+                .collect()
+        };
+        let (on, off) = (expect(true), expect(false));
+        let knocked = light_of(&render(doc(states, &object("/S gs /On gs", "")), &rgb));
+        let parted = composites(&knocked, &on, &off, 3.0, &format!("{what}, /TK true"));
+        assert!(parted > 0, "{what}: knocking out and not part somewhere");
+        let plain = light_of(&render(doc(states, &object("/S gs /Off gs", "")), &rgb));
+        composites(&plain, &off, &on, 3.0, &format!("{what}, /TK false"));
+        // Set between `BT` and `ET`, the flag is ignored: the object knocks
+        // out as `/TK` was at its `BT`.
+        let inside = light_of(&render(
+            doc(states, &object("/S gs /On gs", "/Off gs")),
+            &rgb,
+        ));
+        composites(
+            &inside,
+            &on,
+            &off,
+            3.0,
+            &format!("{what}, /TK false inside"),
+        );
+    }
+
+    // Opaque `Normal` text: the same bytes with the flag on and off.
+    let on = render(doc("", &object("/On gs", "")), &rgb);
+    let off = render(doc("", &object("/Off gs", "")), &rgb);
+    assert_eq!(on.data, off.data, "opaque Normal text knocks nothing out");
+
+    // 11.7.4.4: `b` at half alpha, a red fill and a thick blue stroke.
+    let path = "10 10 30 20 re";
+    let fill = coverage_of(&render(doc("", &format!("0 g {path} f")), &rgb));
+    let stroke = coverage_of(&render(doc("", &format!("0 G 6 w {path} S")), &rgb));
+    let pair = light_of(&render(
+        doc(
+            "/S << /ca 0.5 /CA 0.5 >>",
+            &format!("/S gs 1 0 0 rg 0 0 1 RG 6 w {path} b"),
+        ),
+        &rgb,
+    ));
+    let expect = |knockout: bool| -> Vec<[f64; 3]> {
+        fill.iter()
+            .zip(&stroke)
+            .map(|(&ff, &fs)| {
+                let after_fill = painted([1.0; 3], red, ff, 0.5, false, false);
+                painted(after_fill, blue, fs, 0.5, false, knockout)
+            })
+            .collect()
+    };
+    let parted = composites(&pair, &expect(true), &expect(false), 3.0, "b at half alpha");
+    assert!(
+        parted > 0,
+        "the stroke over its fill and against the white part"
+    );
+
+    // A mode 2 glyph at half alpha, `/TK` false: its whole stroke pixels are
+    // the stroke over the white, not over the fill.
+    let glyph = "BT /F0 30 Tf 4 8 Td <0003> Tj ET";
+    let edge = coverage_of(&render(doc("", &format!("0 G 2 w 1 Tr {glyph}")), &rgb));
+    let shown = light_of(&render(
+        doc(
+            "/S << /ca 0.5 /CA 0.5 >>",
+            &format!("/S gs /Off gs 1 0 0 rg 0 0 1 RG 2 w 2 Tr {glyph}"),
+        ),
+        &rgb,
+    ));
+    let whole = edge.iter().filter(|&&f| f >= 1.0).count();
+    assert!(whole > 0, "the glyph's stroke covers whole pixels");
+    for (at, (&f, got)) in edge.iter().zip(&shown).enumerate() {
+        if f < 1.0 {
+            continue;
+        }
+        let want = painted([1.0; 3], blue, 1.0, 0.5, false, true);
+        for c in 0..3 {
+            assert!(
+                (got[c] - want[c]).abs() * 255.0 <= 3.0,
+                "mode 2: pixel {at} component {c} is {} against the stroke over white's {}",
+                got[c] * 255.0,
+                want[c] * 255.0
+            );
+        }
+    }
+}
+

@@ -889,6 +889,28 @@ weigh that shape. Outside a knockout group shape and opacity only ever meet
 as their product, so `/AIS` moves no pixel there
 (`device_state.rs`'s `alpha_is_shape_splits_shape_from_opacity`).
 
+**Text knockout, and a path's fill and stroke** (RC-08.7, 9.3.8, 11.7.4.4).
+With `/TK` on, a text object is a non-isolated knockout group whose elements
+are its glyphs: from its first paint that is translucent, blended or under a
+soft mask, each glyph composites against the canvas as it stood rather than
+over the glyphs before it, and an object painted opaque under `Normal`
+composites glyph after glyph, where the two agree, keeping its bytes. The
+group keeps no buffer: the canvas as it stood is kept square by square as
+its elements first reach it (`Canvas::begin_knockout_over`), from the
+`Device::begin_text` the object began at, and the group ends at its `ET`. A
+glyph filled and stroked is two elements, the stroke knocking out the fill;
+a Type 3 glyph's procedure, between the save and restore the interpreter
+brackets it with, is one element whose paints composite among themselves
+(`Canvas::extend_knockout`, `end_knockout_scope`). Inside a knockout group
+the group's knockout makes each glyph its element already, and forced
+colours knock nothing out. With overprinting off, `B`, `B*`, `b` and `b*`
+and a glyph in mode 2 or 6 make a knockout group of the fill and the stroke
+where either paints translucently, blended or under a soft mask, the state
+the interpreter hands both with saying so (`GraphicsState::fill_and_stroke`),
+so a translucent stroke replaces its fill rather than doubling over it; an
+opaque `Normal` pair is the stroke over the fill, as it always was
+(`device_state.rs`'s `text_knockout_composites_a_text_object_as_one_element`).
+
 A group composites in the space it declared: its buffer holds that space's
 components, and conversion happens at the group's boundaries rather than per
 element. `/DeviceCMYK` gets a `CmykA8` buffer, and because 11.3.5's separable
@@ -2707,7 +2729,7 @@ one shared `StoredParameters` value with the rendering intent, which flat
 colours, images and shadings apply, `None` while every one has its initial value, so a
 `q` copies one word more and a copy allocates nothing. The transfer functions,
 black generation and undercolour removal, flatness, smoothness, stroke
-adjustment and the alpha source are applied
+adjustment, the alpha source and text knockout are applied
 ([design/device-dependent-state.md](../design/device-dependent-state.md)), the
 halftone and its origin on the 1-bit output screened by them (*Halftones*,
 below), and overprint and its mode where a render simulates overprint (*Flat

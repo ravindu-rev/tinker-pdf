@@ -45,7 +45,8 @@ use tinker_pdf_content::{
 use tinker_pdf_font::Outline;
 use tinker_pdf_raster::{
     canvas::{
-        Canvas, Channels, Color, InkTables, Knockout, MaskKind, PixelFormat, PlateInk, Unmarked,
+        Backdrop, Canvas, Channels, Color, ElementScope, InkTables, Knockout, MaskKind,
+        PixelFormat, PlateInk, Unmarked,
     },
     fill::{
         fill_hard_with, fill_outline, fill_outline_hard, fill_outline_wide, fill_wide_with,
@@ -1297,6 +1298,25 @@ struct Held {
     soft_bounds: Option<Bounds>,
 }
 
+/// An implicit knockout group that keeps no buffer of its own (11.4.6): a
+/// text object's under `/TK` (9.3.8), or a path's fill and stroke (11.7.4.4).
+/// Its elements composite onto the canvas the group began on, each against
+/// that canvas as it stood then, which [`Backdrop`] keeps as the elements
+/// first reach it; a Type 3 glyph's procedure is one element of several
+/// paints, which [`ElementScope`] gathers.
+#[derive(Debug)]
+struct Implicit {
+    /// The canvas as it stood when the group began.
+    backdrop: Backdrop,
+    /// The bracket its elements paint in ([`Renderer::bracket`]).
+    bracket: (usize, usize),
+    /// The text object's depth, for a text object's; none for a path's.
+    text: Option<u32>,
+    /// A Type 3 glyph's procedure gathered as one element, and the number of
+    /// saves its restore ends it at.
+    procedure: Option<(ElementScope, usize)>,
+}
+
 /// A paint's, a clip's or a soft mask's coverage: its bytes, and on a 16-bit
 /// canvas the same coverage at sixteen bits, whose top bytes are the bytes
 /// (`docs/design/sixteen-bit.md`, "Coverage"). Whatever reads bytes reads it
@@ -2085,6 +2105,11 @@ pub struct Renderer<'g> {
     /// leaves open ends with its stream, and a restore ends every one opened
     /// since its save, as `tinker_pdf_content::cull` counts them.
     text_depth: u32,
+    /// Where each text object open began: the bracket and the saves open at
+    /// its `BT`, outermost first.
+    text_began: Vec<((usize, usize), usize)>,
+    /// The implicit knockout groups open (11.4.6), innermost last.
+    implicit: Vec<Implicit>,
 }
 
 /// Four transfer functions (10.5), each sampled at every byte: red or cyan,
@@ -2597,6 +2622,8 @@ impl<'g> Renderer<'g> {
             held_plates: 0,
             own_plates,
             text_depth: 0,
+            text_began: Vec::new(),
+            implicit: Vec::new(),
         }
     }
 
@@ -2844,7 +2871,97 @@ impl<'g> Renderer<'g> {
     fn left_stream(&mut self) {
         if let Some(at) = self.text_streams.pop() {
             self.text_depth = at;
+            self.text_objects_end_at(at);
         }
+    }
+
+    /// Ends every text object deeper than `depth`, with its knockout: what a
+    /// stream or a restore that closes them leaves.
+    fn text_objects_end_at(&mut self, depth: u32) {
+        while self
+            .implicit
+            .last()
+            .is_some_and(|implicit| implicit.text.is_some_and(|at| at > depth))
+        {
+            if let Some(implicit) = self.implicit.pop() {
+                self.end_implicit(implicit);
+            }
+        }
+        self.text_began.truncate(depth as usize);
+    }
+
+    /// The bracket paints are made in now: the groups and the soft masks'
+    /// groups open, which an implicit knockout group's elements share.
+    fn bracket(&self) -> (usize, usize) {
+        (self.groups.len(), self.mask_frames.len())
+    }
+
+    /// Whether the paints made now are elements of an implicit knockout
+    /// group: one began in their bracket.
+    fn implicit_here(&self) -> bool {
+        let bracket = self.bracket();
+        self.implicit
+            .last()
+            .is_some_and(|implicit| implicit.bracket == bracket)
+    }
+
+    /// Ends an implicit knockout group: a Type 3 glyph's procedure it was
+    /// gathering finished as one element, on the canvas the group began on.
+    fn end_implicit(&mut self, implicit: Implicit) {
+        let Implicit {
+            backdrop,
+            bracket,
+            procedure,
+            ..
+        } = implicit;
+        if let Some((scope, _)) = procedure {
+            if bracket == self.bracket() {
+                self.canvas.end_knockout_scope(scope, &backdrop);
+            }
+        }
+    }
+
+    /// Begins the knockout of the text object open (9.3.8): a non-isolated
+    /// knockout group whose elements are its glyphs, over the canvas as it
+    /// stood. Begun at the object's first paint that is translucent or
+    /// blended, in the bracket the object began in, so an object painted
+    /// opaque under `Normal` composites glyph after glyph and keeps its bytes;
+    /// begun inside a Type 3 glyph's procedure, the procedure is its first
+    /// element.
+    fn begin_text_knockout(&mut self) {
+        let depth = self.text_depth;
+        if self
+            .implicit
+            .iter()
+            .any(|implicit| implicit.text == Some(depth))
+        {
+            return;
+        }
+        let Some(&(bracket, saves)) = self.text_began.last() else {
+            return;
+        };
+        if bracket != self.bracket() {
+            return;
+        }
+        // A glyph's fill and stroke knocking out as a pair (11.7.4.4) when its
+        // stroke begins the object's knockout: the pair's backdrop is the
+        // canvas as it stood before the glyph, which the object's goes on
+        // from.
+        if let Some(pair) = self
+            .implicit
+            .last_mut()
+            .filter(|implicit| implicit.text.is_none() && implicit.bracket == bracket)
+        {
+            pair.text = Some(depth);
+            return;
+        }
+        let procedure = (self.clip_stack.len() > saves).then(|| (ElementScope::new(), saves + 1));
+        self.implicit.push(Implicit {
+            backdrop: Backdrop::new(),
+            bracket,
+            text: Some(depth),
+            procedure,
+        });
     }
 
     /// The thinnest stroke this render draws, in device pixels, in the page's
@@ -3530,6 +3647,21 @@ impl<'g> Renderer<'g> {
             self.every_paint_opaque = false;
         }
         let stored = state.stored_parameters();
+        // 9.3.8: with text knockout on, a text object's first paint that is
+        // translucent or blended begins the object's knockout, its paints its
+        // elements from there — not inside a knockout group, whose elements
+        // they are already, and not under forced colours, which knock
+        // nothing out.
+        if self.text_depth > 0
+            && stored.text_knockout
+            && self.forced.is_none()
+            && !self.in_knockout()
+            && (alpha < 1.0
+                || state.blend != tinker_pdf_content::BlendMode::Normal
+                || self.soft.is_some())
+        {
+            self.begin_text_knockout();
+        }
         let entry = if opaque {
             self.entry_for(stored, family)
         } else {
@@ -4218,6 +4350,7 @@ impl<'g> Renderer<'g> {
             || self
                 .innermost_group()
                 .is_some_and(|frame| frame.shape.is_some())
+            || self.implicit_here()
     }
 
     /// Adds a paint's shape to the shape of what it paints into, where that
@@ -4244,8 +4377,28 @@ impl<'g> Renderer<'g> {
     /// inside the composite is what makes "each element" mean an operator.
     fn begin_element(&mut self, shape: &Mask) -> Option<Knockout> {
         self.add_shape(shape);
-        self.in_knockout()
-            .then(|| self.canvas.begin_knockout(shape))
+        if self.in_knockout() {
+            return Some(self.canvas.begin_knockout(shape));
+        }
+        // An implicit knockout group's element (9.3.8, 11.7.4.4): against
+        // the canvas as it stood when the group began, or a paint of a Type 3
+        // glyph's procedure gathered into the procedure's one element.
+        let bracket = self.bracket();
+        let implicit = self
+            .implicit
+            .last_mut()
+            .filter(|implicit| implicit.bracket == bracket)?;
+        match implicit.procedure.as_mut() {
+            Some((scope, _)) => {
+                self.canvas
+                    .extend_knockout(scope, &mut implicit.backdrop, shape);
+                None
+            }
+            None => Some(
+                self.canvas
+                    .begin_knockout_over(shape, &mut implicit.backdrop),
+            ),
+        }
     }
 
     /// Finishes the element [`Renderer::begin_element`] began, once it has
@@ -7280,8 +7433,35 @@ impl Renderer<'_> {
         floor: f64,
     ) {
         let Some(compound) = self.compound(state) else {
+            // 11.7.4.4: with overprinting off, the fill and the stroke are one
+            // object, a non-isolated knockout group of the two, so the stroke
+            // knocks out its fill. Where both paint opaque under `Normal` that
+            // is the stroke painted over the fill, as every render paints it,
+            // so the group is made only where either is translucent or
+            // blended — and not where a knockout around them makes each its
+            // own element already.
+            let pair = self.knocks_out_pair(state);
+            if pair {
+                self.implicit.push(Implicit {
+                    backdrop: Backdrop::new(),
+                    bracket: self.bracket(),
+                    text: None,
+                    procedure: None,
+                });
+            }
             self.fill_in_slot(path, rule, state);
             self.stroke_in_slot(path, state, style, floor);
+            // Ended unless a glyph's text object took it over as its own.
+            if pair
+                && self
+                    .implicit
+                    .last()
+                    .is_some_and(|implicit| implicit.text.is_none())
+            {
+                if let Some(implicit) = self.implicit.pop() {
+                    self.end_implicit(implicit);
+                }
+            }
             return;
         };
         // The box both paint: the path's, and its stroke's outline's, which
@@ -7323,6 +7503,21 @@ impl Renderer<'_> {
         self.fill_in_slot(path, rule, &inner);
         self.stroke_in_slot(path, &inner, style, floor);
         self.close_group();
+    }
+
+    /// Whether a path's fill and stroke painted on `state` make a knockout
+    /// group of the two that parts from the stroke painted over the fill
+    /// (11.7.4.4): either paints translucently, blended or under a soft mask,
+    /// no forced colours knock it out, and no knockout around them makes each
+    /// its own element already.
+    fn knocks_out_pair(&self, state: &GraphicsState) -> bool {
+        self.forced.is_none()
+            && !self.in_knockout()
+            && !self.implicit_here()
+            && (state.fill_alpha < 1.0
+                || state.stroke_alpha < 1.0
+                || state.blend != tinker_pdf_content::BlendMode::Normal
+                || self.soft.is_some())
     }
 
     /// A glyph shown ([`Device::show_glyph`]), with the count of glyphs being
@@ -7650,8 +7845,11 @@ impl Device for Renderer<'_> {
 
         // 11.7.4.4: `B` and its kind paint the fill and the stroke as one
         // object where the render simulates overprint and either overprints,
-        // so the stroke the interpreter hands next is painted here with it.
-        if state.fill_and_stroke && self.compound(state).is_some() {
+        // and where the two make a knockout group that parts from the stroke
+        // painted over the fill, so the stroke the interpreter hands next is
+        // painted here with it.
+        if state.fill_and_stroke && (self.compound(state).is_some() || self.knocks_out_pair(state))
+        {
             tally(&mut self.counts.drawn_strokes);
             let floor = self.thinnest(false);
             self.fill_and_stroke(&built, rule, state, stroke_style(state), floor);
@@ -7699,10 +7897,15 @@ impl Device for Renderer<'_> {
 
     fn begin_text(&mut self) {
         self.text_depth = self.text_depth.saturating_add(1);
+        self.text_objects_end_at(self.text_depth.saturating_sub(1));
+        let began = (self.bracket(), self.clip_stack.len());
+        self.text_began.push(began);
     }
 
     fn end_text(&mut self) {
         self.text_depth = self.text_depth.saturating_sub(1);
+        // The object's knockout ends with it (9.3.8).
+        self.text_objects_end_at(self.text_depth);
         // Ends the image run: a run only holds while nothing else draws,
         // which is what keeps its clip, soft mask and alpha constant.
         self.flush_run();
@@ -7754,6 +7957,22 @@ impl Device for Renderer<'_> {
         let held = self.held();
         self.clip_stack.push(held);
         self.text_saves.push(self.text_depth);
+        // The first save inside a knocked-out text object opens a Type 3
+        // glyph's procedure (a `q` inside `BT` is no operator of a text
+        // object's, 8.2): its paints are gathered into one element, which
+        // the matching restore ends (9.3.8).
+        let saves = self.clip_stack.len();
+        let depth = self.text_depth;
+        let began = self.text_began.last().map(|&(_, at)| at);
+        let bracket = self.bracket();
+        if let Some(implicit) = self.implicit.last_mut().filter(|implicit| {
+            implicit.text == Some(depth)
+                && implicit.bracket == bracket
+                && implicit.procedure.is_none()
+                && began.is_some_and(|at| saves == at + 1)
+        }) {
+            implicit.procedure = Some((ElementScope::new(), saves));
+        }
     }
 
     fn restore_state(&mut self) {
@@ -7767,6 +7986,21 @@ impl Device for Renderer<'_> {
         if let Some(held) = self.clip_stack.pop() {
             self.restore_held(held);
         }
+        // The restore a Type 3 glyph's procedure ends at finishes its one
+        // element.
+        let saves = self.clip_stack.len();
+        let bracket = self.bracket();
+        if let Some(implicit) = self.implicit.last_mut() {
+            let ends = matches!(&implicit.procedure, Some((_, at)) if saves < *at);
+            if ends {
+                if let Some((scope, _)) = implicit.procedure.take() {
+                    if implicit.bracket == bracket {
+                        self.canvas.end_knockout_scope(scope, &implicit.backdrop);
+                    }
+                }
+            }
+        }
+        self.text_objects_end_at(self.text_depth);
     }
 
     fn stroke_path(&mut self, path: &[PathSegment], state: &GraphicsState) {

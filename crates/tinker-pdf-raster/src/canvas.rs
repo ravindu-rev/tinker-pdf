@@ -116,7 +116,7 @@ pub enum PixelFormat {
 mod knockout;
 mod wide;
 
-pub use knockout::{Backdrop, Knockout};
+pub use knockout::{Backdrop, ElementScope, Knockout};
 pub use wide::{widen, Color16};
 
 /// The most spot channels a [`PixelFormat::Plates`] canvas carries beside its

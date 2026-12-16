@@ -417,7 +417,7 @@ per object:
 
 ## Milestones
 
-1. **RC-08.2, the function keys.** The plane, the transfer functions on every
+1. **RC-08.2, landed: the function keys.** The plane, the transfer functions on every
    output, `ColorFamily`, `InkTables` and 10.4.2.4. Exit:
    `device_state.rs`'s `a_transfer_function_maps_each_component_through_its_curve`
    — a fill, an image and a shading under one function and under four render as
@@ -434,7 +434,7 @@ per object:
    `a_glyph_takes_the_transfer_and_the_ink_tables` — a glyph drawn from its
    own mask transferred and inked as a path is; `ext_gstate.rs`'s pins for
    these keys take their pixel halves.
-2. **RC-08.3, flatness.** Exit: `device_state.rs`'s
+2. **RC-08.3, landed: flatness.** Exit: `device_state.rs`'s
    `flatness_sets_the_tolerance_a_curve_is_flattened_to` — a circle and an
    ellipse, filled, stroked, as a clip and as a glyph, under three `/FL` values,
    each byte-identical to its twin drawing the polygons the test derives from
@@ -443,26 +443,26 @@ per object:
    byte moves and `determinism.rs` passes unchanged; `render_regions.rs` holds a
    tile to the page; both builds; `a_glyph_mask_is_kept_per_flatness` — one
    glyph shown at two flatnesses in one render is two masks.
-3. **RC-08.4, smoothness.** Exit: `device_state.rs`'s
+3. **RC-08.4, landed: smoothness.** Exit: `device_state.rs`'s
    `smoothness_bounds_a_patch_s_colour_error`.
-4. **RC-08.5, stroke adjustment.** Exit: `device_state.rs`'s
+4. **RC-08.5, landed: stroke adjustment.** Exit: `device_state.rs`'s
    `stroke_adjustment_gives_a_thin_line_one_width`.
 5. **RC-08.6, landed: the alpha source and exact knockout.** Exit:
    `device_state.rs`'s `alpha_is_shape_splits_shape_from_opacity`, the
    measurement of the committed knockout fixtures' partly covered pixels put to
    the owner.
-6. **RC-08.7, text knockout and 11.7.4.4's pair.** Exit: `device_state.rs`'s
+6. **RC-08.7, landed: text knockout and 11.7.4.4's pair.** Exit: `device_state.rs`'s
    `text_knockout_composites_a_text_object_as_one_element` — overlapping glyphs
    at `ca 0.5` and under `/BM /Multiply`, with `/TK` true and false, and a
    translucent mode 2 glyph and `b` path whose stroke knocks out its fill, each
    the composite the test computes per pixel; a `/TK` set between `BT` and `ET`
    ignored; opaque `Normal` text moving no byte; both builds.
-7. **RC-08.8, the cell shapes.** Exit: `halftone.rs`'s
+7. **RC-08.8, landed: the cell shapes.** Exit: `halftone.rs`'s
    `a_screened_plane_is_its_threshold_comparison_at_every_pixel` and
    `a_screened_tile_is_the_screened_page_under_it`.
-8. **RC-08.9, the document's halftones.** Exit: `device_state.rs`'s
+8. **RC-08.9, landed: the document's halftones.** Exit: `device_state.rs`'s
    `a_threshold_array_s_dot_pattern_is_the_test_s`.
-9. **RC-08.10, type 1.** Exit: `device_state.rs`'s
+9. **RC-08.10, landed: type 1.** Exit: `device_state.rs`'s
    `a_spot_function_screen_is_the_cell_the_test_builds`.
 10. **RC-08.11, fingerprints.** Exit: `device_state.rs`'s
     `device_dependent_rendering_is_stable_across_targets`, in K-07's roster.

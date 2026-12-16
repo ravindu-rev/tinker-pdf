@@ -103,9 +103,19 @@ read once when interpretation starts; a `RecordingDevice` answers it as
 resources are asked nothing, so a light render pays nothing for them
 (`a_colour_carries_the_colorants_its_space_answers`). On such a device `B`,
 `B*`, `b` and `b*` hand the fill and then the stroke a state whose
-`fill_and_stroke` is set, the two being one object to 11.7.4.4, and every
-other state, and every state on any other device, has it clear
-(`a_fill_and_its_stroke_are_one_object_to_a_device_compositing_colorants`).
+`fill_and_stroke` is set, the two being one object to 11.7.4.4; on every
+device they do where either paints translucently, under a blend mode or
+under a soft mask, where the knockout group the two make parts from a stroke
+painted over its fill; and every other state has it clear
+(`a_fill_and_its_stroke_are_one_object_to_a_device_compositing_colorants`,
+`a_translucent_fill_and_stroke_are_one_object_to_every_device`). The state
+says whether a soft mask is in force (`GraphicsState::soft_masked`): set by
+`/SMask`, cleared by `/None` and inside a transparency group, carried by `q`
+and `Q`; the mask itself is the device's. A `/TK` a `gs` sets between `BT`
+and `ET` is ignored (9.3.8), so every glyph of a text object carries the text
+knockout in force at its `BT`; each nested stream, a form's or a Type 3
+glyph's, opens and closes text objects of its own
+(`a_text_knockout_set_inside_a_text_object_is_ignored`).
 
 **A colour carries sixteen bits beside its bytes**
 (`docs/design/sixteen-bit.md`, ruling 23). The state keeps `fill_wide` and
