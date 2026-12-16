@@ -224,6 +224,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/render_options.rs",
         test: "halftones_are_stable_across_targets",
     },
+    // Text drawn in a panel's RGB and BGR stripes, at the default contrast
+    // and at level 4 (RC-10.6).
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/lcd_text.rs",
+        test: "lcd_text_is_stable_across_targets",
+    },
     // MS-01's guard suite: its roster of guards, and the work counts it pins
     // for every target.
     Fingerprint {

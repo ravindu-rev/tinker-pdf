@@ -586,3 +586,106 @@ fn contrast_maps_each_glyph_coverage_through_its_curve() {
         }
     }
 }
+
+// ---- LCD text's fingerprints (RC-10.6) ---------------------------------------
+
+/// The fingerprint page: two lines of the synthetic face set by their own
+/// advances, the second half a point over so its glyphs fall at other phases,
+/// and one glyph large enough to be drawn as a path at 1.5x.
+fn fingerprint_page() -> Vec<u8> {
+    let mut builder = DocumentBuilder::new();
+    builder.set_subset_fonts(false);
+    assert!(builder.add_embedded_font(b"F0", b"Curvy", &curvy_font()));
+    builder.add_page(PAGE.0, PAGE.1, |page| {
+        page.text(b"F0", 14.0, 10.0, 270.0, "Determinism, and the");
+        page.text(b"F0", 9.0, 10.5, 250.0, "quick brown fox jumps 0123456789");
+        page.text(b"F0", 300.0, 40.25, 20.5, "&");
+    });
+    let bytes = builder.finish();
+    written_support::authored("the LCD fingerprint page", &bytes);
+    bytes
+}
+
+/// The fingerprint page at 1.5x in each stripe order at the default contrast
+/// and at level 4. A pair of targets that disagree is a determinism bug, never
+/// a table to update.
+const LCD_TEXT: [(&str, &str); 4] = [
+    (
+        "Rgb, level 0",
+        "f0e175fbd184804fb004528df951b2061b40c5081105432796ebb8d7ede2490c",
+    ),
+    (
+        "Bgr, level 0",
+        "c9a6effa14cd97898d6e2fc1443989a5f5a2302acbb1fb876405132171208a87",
+    ),
+    (
+        "Rgb, level 4",
+        "c9caf7c1711507cff094a50363d787db72cf2521eff67bdb40bf25c86d1d9219",
+    ),
+    (
+        "Bgr, level 4",
+        "7239f4e10cc803cc77882c17c557f7794975363b33c73cb7e924414276277adb",
+    ),
+];
+
+/// The SHA-256 of a render's width and height, big-endian, and its bytes, as
+/// `determinism.rs` hashes a render.
+fn render_fingerprint(bitmap: &tinker_pdf::Bitmap) -> String {
+    let mut input = Vec::with_capacity(bitmap.data.len() + 8);
+    input.extend_from_slice(&bitmap.width.to_be_bytes());
+    input.extend_from_slice(&bitmap.height.to_be_bytes());
+    input.extend_from_slice(&bitmap.data);
+    tinker_pdf_crypto::sha2::sha256(&input)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// **LCD text is stable across targets** (RC-10.6; ruling 4): the
+/// fingerprint page — two lines of the synthetic face and a glyph drawn as a
+/// path — rendered at 1.5x in RGB and in BGR stripes, at the default contrast
+/// and at level 4, hashes to its pinned fingerprint on every target. Each
+/// render draws with no warning and holds pixels whose three channels part,
+/// so its text is in stripes; the face and every byte of the page are
+/// written here, so one table serves both builds and nothing is read at run
+/// time.
+#[test]
+fn lcd_text_is_stable_across_targets() {
+    let document = Document::open(fingerprint_page()).expect("it opens");
+    let page = document.page(0).expect("a page");
+    let mut wrong = Vec::new();
+    for level in [0u8, 4] {
+        for order in [SubpixelOrder::Rgb, SubpixelOrder::Bgr] {
+            let name = format!("{order:?}, level {level}");
+            let bitmap = page.render(&RenderOptions {
+                scale: 1.5,
+                subpixel: Some(order),
+                text_contrast: level,
+                ..RenderOptions::default()
+            });
+            assert!(bitmap.warnings.is_empty(), "{name}: {:?}", bitmap.warnings);
+            let parted = bitmap
+                .data
+                .chunks_exact(3)
+                .filter(|pixel| pixel[0] != pixel[2])
+                .count();
+            assert!(parted > 500, "{name}: {parted} pixels in stripes");
+            let actual = render_fingerprint(&bitmap);
+            let want = LCD_TEXT
+                .iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, hash)| *hash)
+                .unwrap_or_default();
+            if actual != want {
+                wrong.push(format!("    (\"{name}\", \"{actual}\"),"));
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "LCD text does not hash to its fingerprint. If two targets disagree, this is a \
+         determinism bug: find the arithmetic that is not target-stable, do not update the \
+         table. If the drawing changed on purpose, paste these in:\n\n{}\n",
+        wrong.join("\n")
+    );
+}

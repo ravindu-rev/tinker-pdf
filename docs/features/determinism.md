@@ -247,6 +247,18 @@ bits on every target. The face and every byte of the page are written in the
 test's support, so one table serves both builds and nothing is read at run
 time.
 
+**LCD text is pinned in each stripe order**: `lcd_text.rs`'s
+`lcd_text_is_stable_across_targets` renders a page of the synthetic face —
+two lines set by their own advances, the second at other sub-pixel phases,
+and a glyph large enough to be drawn as a path — at 1.5x in RGB and in BGR
+stripes ([design](../design/lcd-text.md)), at the default contrast and at
+level 4, and hashes each render's width and height, big-endian, and its bytes
+to its own table (`LCD_TEXT`), each drawn with no warning and holding pixels
+whose channels part: the three-times fill, the integer filter, the
+per-channel composite and the contrast table are the same bits on every
+target. The face and every byte of the page are written in the test, so one
+table serves both builds and nothing is read at run time.
+
 **A page drawn in bands is the page.**
 `banded_rendering_reproduces_every_fingerprint` renders every page of the
 table as four horizontal bands through `RenderOptions::region`, stacks them
@@ -484,7 +496,7 @@ render of each compiling no transform and rasterising no cell;
 `pdfa_writer.rs`'s archival hash; `epub_shaped.rs`'s shaped page;
 `render_options.rs`'s pinned ink, transparent and premultiplied, hard-edged,
 forced-colour and placed-annotation output and levels, rules and widths, and
-its halftones;
+its halftones; `lcd_text.rs`'s text in a panel's stripes;
 `bitmap_toolbox.rs`'s
 toolbox outputs; `separations.rs`'s plates of the separations fixture;
 `soft_proof.rs`'s proofed pages; `device_state.rs`'s device-dependent
