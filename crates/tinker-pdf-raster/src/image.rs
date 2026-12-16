@@ -788,6 +788,11 @@ pub struct ImageDraw<'a> {
     /// What a one-bit stencil needs, expressed without naming one: the image
     /// says *where*, the caller says *what*.
     pub tint: Option<Color>,
+    /// The tint's light at sixteen bits, red, green and blue, where the
+    /// caller resolved it there: what a 16-bit canvas composites, each
+    /// channel held to the tint's byte; the tint widened where `None`
+    /// (`docs/design/sixteen-bit.md`, "Resolved colour").
+    pub tint_wide: Option<[u16; 3]>,
     /// The tint's own ink — cyan, magenta, yellow and black as bytes, the
     /// components it was chosen in — which a [`crate::PixelFormat::CmykA8`]
     /// canvas composites in place of the tint turned back into ink, as
@@ -830,6 +835,7 @@ impl<'a> ImageDraw<'a> {
     #[must_use]
     pub fn new(image: ImageSource<'a>, unit_to_device: Transform) -> ImageDraw<'a> {
         ImageDraw {
+            tint_wide: None,
             image,
             unit_to_device,
             cut: None,
@@ -1668,9 +1674,19 @@ fn walk(
                     257 * u32::from(b),
                     257 * u32::from(own),
                 ]);
-                let light = match draw.tint {
-                    Some(tint) => [tint.r, tint.g, tint.b].map(|c| 257 * u32::from(c)),
-                    None => [wr, wg, wb],
+                let light = match (draw.tint, draw.tint_wide) {
+                    (Some(tint), Some(wide)) => {
+                        let held = |w: u16, b: u8| {
+                            u32::from(w).clamp(256 * u32::from(b), 256 * u32::from(b) + 255)
+                        };
+                        [
+                            held(wide[0], tint.r),
+                            held(wide[1], tint.g),
+                            held(wide[2], tint.b),
+                        ]
+                    }
+                    (Some(tint), None) => [tint.r, tint.g, tint.b].map(|c| 257 * u32::from(c)),
+                    (None, _) => [wr, wg, wb],
                 };
                 Some(wide::WidePixel {
                     light,

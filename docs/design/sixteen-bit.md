@@ -397,7 +397,7 @@ are reached only from a 16-bit canvas.
    `rg`, `k`, `sc` and `scn` through a test resolver record the 16-bit colour
    and the bytes they record today; `display_list.rs`, `colour_spaces.rs` and
    `determinism.rs` pass unchanged.
-10. **RC-07.11, colour painted at its precision.** Exit: `sixteen_bit.rs`'s
+10. **RC-07.11, landed: colour painted at its precision.** Exit: `sixteen_bit.rs`'s
     `a_flat_colour_keeps_its_low_byte` (DeviceGray, DeviceRGB, DeviceCMYK, ICC
     and `/Lab` fills, each 16-bit value computed from the components in the
     test) and `a_gradient_ramps_at_sixteen_bits` (`render_support`'s axial

@@ -1128,7 +1128,7 @@ impl Canvas {
         mode: BlendMode,
     ) {
         if self.format.is_wide() {
-            self.fill_mask_inked_wide(wide::Cover::Bytes(mask), color, ink, alpha, mode);
+            self.fill_mask_inked_wide(wide::Cover::Bytes(mask), color, None, ink, alpha, mode);
             return;
         }
         let alpha = if alpha.is_finite() {

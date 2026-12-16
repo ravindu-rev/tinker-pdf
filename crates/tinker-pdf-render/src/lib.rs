@@ -56,7 +56,10 @@ use tinker_pdf_raster::{
         image_coverage, ImageDraw, ImageSource, PlatePyramid, PlateSource, Pyramid, SourceWindow,
         Transform, TwoColour,
     },
-    mesh::{draw_mesh_over, draw_mesh_tints_over, MeshBuffer, MeshDraw, MeshTintBuffer, MeshTints},
+    mesh::{
+        draw_mesh_over, draw_mesh_over_wide, draw_mesh_tints_over, MeshBuffer, MeshDraw,
+        MeshTintBuffer, MeshTints,
+    },
     stroke::{
         adjusted_to_pixels, stretches, stroke_mapped_with, stroke_with, whole_pixel_width, LineCap,
         LineJoin, StrokeStyle,
@@ -2131,6 +2134,10 @@ struct DeviceSet {
 #[derive(Clone, Copy, Debug)]
 struct Paint<'a> {
     light: Color,
+    /// The same colour's light at sixteen bits where it was resolved there
+    /// (`GraphicsState::fill_wide`, `stroke_wide`), which a 16-bit canvas
+    /// composites (`docs/design/sixteen-bit.md`, "Resolved colour").
+    wide: Option<[u32; 3]>,
     ink: Option<[u8; 4]>,
     colorants: Option<&'a ColorantTints>,
     overprint: Overprint,
@@ -2171,6 +2178,7 @@ impl<'a> Paint<'a> {
     fn fill(state: &'a GraphicsState) -> Paint<'a> {
         Paint {
             light: fill_color(state),
+            wide: Some(light16(state.fill_wide)),
             ink: state.fill_ink,
             colorants: state.fill_colorants.as_deref(),
             overprint: Overprint::fill(state),
@@ -2181,6 +2189,7 @@ impl<'a> Paint<'a> {
     fn stroke(state: &'a GraphicsState) -> Paint<'a> {
         Paint {
             light: stroke_color(state),
+            wide: Some(light16(state.stroke_wide)),
             ink: state.stroke_ink,
             colorants: state.stroke_colorants.as_deref(),
             overprint: Overprint::stroke(state),
@@ -2192,6 +2201,7 @@ impl<'a> Paint<'a> {
     fn light(light: Color) -> Paint<'static> {
         Paint {
             light,
+            wide: None,
             ink: None,
             colorants: None,
             overprint: Overprint::default(),
@@ -2995,9 +3005,12 @@ impl<'g> Renderer<'g> {
     }
 
     /// A shading scratch converting as `conversion` says, through the render's
-    /// proof where one is in force.
+    /// proof where one is in force, and resolving each colour at sixteen bits
+    /// beside its bytes on a 16-bit canvas.
     fn shading_scratch(&self, conversion: Conversion) -> ShadingScratch {
-        ShadingScratch::converting(conversion).proofing(self.proof.clone())
+        ShadingScratch::converting(conversion)
+            .proofing(self.proof.clone())
+            .at_sixteen_bits(self.canvas.format.is_wide())
     }
 
     /// Says the render holds `bytes` of plates live outside this renderer's
@@ -4704,10 +4717,12 @@ impl<'g> Renderer<'g> {
                         }
                     }
                     None => {
-                        self.canvas.blend_pixel_with(
+                        // On a 16-bit canvas the colour's light at sixteen
+                        // bits; an 8-bit canvas composites the bytes.
+                        self.canvas.blend_pixel_light_with(
                             col,
                             row,
-                            Color { r, g, b, a: 0xFF },
+                            (Color { r, g, b, a: 0xFF }, scratch.wide().map(u32::from)),
                             weight,
                             mode,
                         );
@@ -4838,11 +4853,37 @@ impl<'g> Renderer<'g> {
             kept.tabulate(&mesh.space, function, low, high, whole.area());
         }
         let shading = core::cell::Cell::new(kept);
+        // On a 16-bit canvas each colour's light at sixteen bits, from the
+        // one evaluation that gave its bytes: the inputs it was for and the
+        // light, which the 16-bit pass reads back for the same inputs.
+        let wide = self.canvas.format.is_wide();
+        let last16 = core::cell::RefCell::new((Vec::<f64>::new(), [0u16; 3]));
         let convert = |inputs: &[f64]| {
             let mut taken = shading.take();
             let (r, g, b) = mesh.color(inputs, &mut taken);
+            if wide {
+                let mut last = last16.borrow_mut();
+                last.0.clear();
+                last.0.extend_from_slice(inputs);
+                last.1 = taken.wide();
+            }
             shading.set(taken);
             Color { r, g, b, a: 0xFF }
+        };
+        let light16 = |inputs: &[f64]| {
+            {
+                let last = last16.borrow();
+                if last.0.as_slice() == inputs {
+                    return last.1;
+                }
+            }
+            let mut taken = shading.take();
+            // The bytes are the colour plane's, painted already; this pass
+            // reads the light at sixteen bits the evaluation leaves behind.
+            let _bytes = mesh.color(inputs, &mut taken);
+            let light = taken.wide();
+            shading.set(taken);
+            light
         };
         let channels = plates.as_ref().map(SpaceTints::channels);
         let road = core::cell::RefCell::new(plates);
@@ -4879,6 +4920,14 @@ impl<'g> Renderer<'g> {
             edge_rule: self.hard_edge,
         };
         let drawn = match channels {
+            None if wide => draw_mesh_over_wide(
+                &draw,
+                &light16,
+                wanted.rect(),
+                whole.rect(),
+                &mut self.scratch,
+            )
+            .map(MeshPixels::Light),
             None => draw_mesh_over(&draw, wanted.rect(), whole.rect(), &mut self.scratch)
                 .map(MeshPixels::Light),
             Some(channels) => draw_mesh_tints_over(
@@ -4947,11 +4996,14 @@ impl<'g> Renderer<'g> {
                         if coverage == 0 {
                             continue;
                         }
-                        let Some(color) = light.at(px, py) else {
+                        // Its light at sixteen bits on a 16-bit canvas, as
+                        // the mesh painted it there; the bytes elsewhere.
+                        let Some(pixel) = light.at16(px, py) else {
                             continue;
                         };
                         let weight = alpha * f64::from(coverage) / 255.0;
-                        self.canvas.blend_pixel_with(col, row, color, weight, mode);
+                        self.canvas
+                            .blend_pixel_light_with(col, row, pixel, weight, mode);
                     }
                     MeshPixels::Tints(tinted) => {
                         let coverage = tinted.coverage.at(px, py);
@@ -5645,8 +5697,14 @@ impl<'g> Renderer<'g> {
             }
             (Plating::Ink(ink), None) => self.canvas.fill_mask_plates(mask, ink, alpha, mode),
             (Plating::Light, Some(wide)) => {
-                self.canvas
-                    .fill_wide_mask_inked(wide, paint.light, paint.ink, alpha, mode);
+                self.canvas.fill_wide_mask_inked(
+                    wide,
+                    paint.light,
+                    paint.wide,
+                    paint.ink,
+                    alpha,
+                    mode,
+                );
             }
             (Plating::Light, None) => {
                 self.canvas
@@ -5880,6 +5938,7 @@ impl<'g> Renderer<'g> {
                     },
                 });
                 let probe_draw = ImageDraw {
+                    tint_wide: None,
                     image: ImageSource {
                         wide: None,
                         width: image.width,
@@ -6050,6 +6109,8 @@ impl<'g> Renderer<'g> {
             .or(self.clip.bytes())
             .or(self.soft.bytes());
         let draw = ImageDraw {
+            // A stencil's colour at sixteen bits, as a fill's is.
+            tint_wide: tint.map(|_| light16(state.fill_wide).map(|c| c as u16)),
             image: ImageSource {
                 wide: None,
                 width: image.width,
@@ -6128,6 +6189,11 @@ impl<'g> Renderer<'g> {
                     extent.3,
                     source.channels,
                 ),
+                // A run on a 16-bit canvas accumulates at sixteen bits beside
+                // its bytes, and composites its 16-bit totals there.
+                None if self.canvas.format.is_wide() => {
+                    Fragments::wide(extent.0, extent.1, extent.2, extent.3)
+                }
                 None => Fragments::new(extent.0, extent.1, extent.2, extent.3),
             },
             alpha: state.fill_alpha,
@@ -6699,6 +6765,11 @@ fn lattice_range(lo: f64, hi: f64, cell_lo: f64, cell_hi: f64, step: f64) -> Opt
 
 fn fill_color(state: &GraphicsState) -> Color {
     Color::rgb(state.fill_color.r, state.fill_color.g, state.fill_color.b)
+}
+
+/// A resolved colour's light at sixteen bits, as the raster crate takes it.
+fn light16(color: tinker_pdf_content::Rgb16) -> [u32; 3] {
+    [color.r, color.g, color.b].map(u32::from)
 }
 
 fn stroke_color(state: &GraphicsState) -> Color {
@@ -7579,10 +7650,10 @@ impl Device for Renderer<'_> {
                         }
                     }
                     None => {
-                        self.canvas.blend_pixel_with(
+                        self.canvas.blend_pixel_light_with(
                             col,
                             row,
-                            Color::rgb(r, g, b),
+                            (Color::rgb(r, g, b), scratch.wide().map(u32::from)),
                             effective,
                             mode,
                         );

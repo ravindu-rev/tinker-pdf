@@ -14,16 +14,20 @@
 
 mod written_support;
 
+mod icc_support;
 mod render_support;
 
+use icc_support::grey_profile;
+use icc_support::reference::{shown, xyz_of, GreyProof, Model, D50};
 use render_support::{
-    axial_page, blend_cell_origin, blend_grid_page, byte, image_page, intents_page,
-    jpeg_minified_page, jpx_minified_page, pen_page, radial_page, BLEND_BACKDROPS, BLEND_CELL,
-    BLEND_SOURCE, MODES, SIZE,
+    axial_page, blend_cell_origin, blend_grid_page, byte, centre, image_page, intents_page,
+    jpeg_minified_page, jpx_minified_page, pen_page, radial_page, AXIAL_AXIS, AXIAL_STOPS,
+    BLEND_BACKDROPS, BLEND_CELL, BLEND_SOURCE, MODES, RADIAL_CENTRE, RADIAL_R0, RADIAL_R1,
+    RADIAL_STOPS, SIZE,
 };
 use tinker_pdf::{
-    Bitmap, BlendMode, DeviceSpace, Document, DocumentBuilder, ExtGState, FormXObject, Function,
-    MaskKind, PixelFormat, RenderOptions, StateMask, TransparencyGroup,
+    Bitmap, BlendMode, CieSpace, DeviceSpace, Document, DocumentBuilder, ExtGState, FormXObject,
+    Function, MaskKind, PixelFormat, RenderOptions, StateMask, TransparencyGroup,
 };
 
 // ---- the design's arithmetic, written here ------------------------------------
@@ -40,16 +44,17 @@ fn coverage16(units: u32) -> u32 {
     (16 * units).min(65_535)
 }
 
-/// An operation's alpha at sixteen bits: `q16(a) = hold(round(65 535·a),
-/// q8(a))`, `q8(a)` the 8-bit level `round(255·a)`.
-fn q16(alpha: f64) -> u32 {
-    hold((alpha * 65_535.0).round() as u32, byte(alpha))
+/// A value in `0..=1` at sixteen bits, an operation's alpha or a component's
+/// light: `q16(x) = hold(round(65 535·x), q8(x))`, `q8(x)` the byte
+/// `round(255·x)`.
+fn q16(value: f64) -> u32 {
+    hold((value * 65_535.0).round() as u32, byte(value))
 }
 
 /// A flat colour component as the renderer resolves it at sixteen bits, as a
-/// fraction of 65 535: today its byte widened, `257·b`.
+/// fraction of 65 535: `q16` of it (RC-07.11).
 fn resolved16(value: f64) -> f64 {
-    f64::from(257 * u32::from(byte(value))) / 65_535.0
+    f64::from(q16(value)) / 65_535.0
 }
 
 /// 11.3.5's separable blend functions, transcribed from the clause.
@@ -382,5 +387,184 @@ fn the_low_byte_of_each_arithmetic_fixture_is_its_closed_form() {
         sample(&wide, 8, 8, 0),
         257 * u32::from(component(&narrow, 8, 8, 0)),
         "a transfer that refines no byte shows nothing"
+    );
+}
+
+/// Asserts every sample of a 16-bit page is `light`'s channel at sixteen
+/// bits held to the 8-bit page's byte, `hold(round(65 535·light), byte)`,
+/// within `within`, and that some sample refines its byte.
+#[track_caller]
+fn light_everywhere(narrow: &Bitmap, wide: &Bitmap, what: &str, light: [f64; 3], within: u32) {
+    let mut refined = 0;
+    for y in 0..wide.height {
+        for x in 0..wide.width {
+            for (i, value) in light.iter().enumerate() {
+                let today = component(narrow, x, y, i);
+                let expected = hold((value * 65_535.0).round() as u32, today);
+                let got = sample(wide, x, y, i);
+                assert!(
+                    got.abs_diff(expected) <= within,
+                    "{what}: component {i} at ({x}, {y}) is {got}, the colour {expected}"
+                );
+                refined += usize::from(got != 257 * u32::from(today));
+            }
+        }
+    }
+    assert!(
+        refined > 0,
+        "{what}: a colour that refines no byte shows nothing"
+    );
+}
+
+/// **A flat colour keeps its low byte** (RC-07.11): a page filled in
+/// DeviceGray, DeviceRGB, DeviceCMYK, an ICC-based grey and `/Lab`, stroked,
+/// and painted through a stencil mask comes back at sixteen bits as the
+/// colour's light at sixteen bits, computed here from its components and held
+/// to the 8-bit page's byte.
+///
+/// - The device spaces exactly: the components, and 8.6.4.4's ink to light
+///   `(1 − c)(1 − k)` for DeviceCMYK, each `q16`.
+/// - The ICC grey through its profile's curve, as stored, onto D50's white
+///   and shown in sRGB, within the fixed point the design compiles a
+///   matrix/TRC transform to (`docs/design/icc.md`): its linear light is
+///   whole 65 536ths, and the curve's entry, the matrix's entries and its
+///   three truncated products move it by six of them at most, which the
+///   encode's slope at that light carries to the shown value.
+/// - `/Lab` through 8.6.5.4's relation over a D50 white and the same display,
+///   within the two units an `f64` evaluation in another order moves by.
+#[test]
+fn a_flat_colour_keeps_its_low_byte() {
+    let page = |content: &[u8], add: &dyn Fn(&mut DocumentBuilder), label: &str| {
+        let mut builder = DocumentBuilder::new();
+        add(&mut builder);
+        let content = content.to_vec();
+        builder.add_page(SIZE, SIZE, move |page| page.raw(&content));
+        both(&built(label, builder))
+    };
+    let none = |_: &mut DocumentBuilder| {};
+
+    let (narrow, wide) = page(b"0.3 g 0 0 16 16 re f", &none, "a DeviceGray fill");
+    light_everywhere(&narrow, &wide, "DeviceGray", [0.3; 3], 0);
+
+    let (narrow, wide) = page(b"0.2 0.45 0.7 rg 0 0 16 16 re f", &none, "a DeviceRGB fill");
+    light_everywhere(&narrow, &wide, "DeviceRGB", [0.2, 0.45, 0.7], 0);
+
+    // The same colour stroked over the whole page, and through a stencil
+    // mask, an inline image of one painted sample, spread over it.
+    let (narrow, wide) = page(
+        b"0.2 0.45 0.7 RG 32 w 0 8 m 16 8 l S",
+        &none,
+        "a DeviceRGB stroke",
+    );
+    light_everywhere(&narrow, &wide, "a stroke", [0.2, 0.45, 0.7], 0);
+    let (narrow, wide) = page(
+        b"0.2 0.45 0.7 rg q 16 0 0 16 0 0 cm BI /W 1 /H 1 /IM true ID \x00\nEI Q",
+        &none,
+        "a stencil",
+    );
+    light_everywhere(&narrow, &wide, "a stencil", [0.2, 0.45, 0.7], 0);
+
+    let (c, m, y, k) = (0.1, 0.3, 0.5, 0.2);
+    let (narrow, wide) = page(
+        b"0.1 0.3 0.5 0.2 k 0 0 16 16 re f",
+        &none,
+        "a DeviceCMYK fill",
+    );
+    let ink = [
+        (1.0 - c) * (1.0 - k),
+        (1.0 - m) * (1.0 - k),
+        (1.0 - y) * (1.0 - k),
+    ];
+    light_everywhere(&narrow, &wide, "DeviceCMYK", ink, 0);
+
+    let icc = |builder: &mut DocumentBuilder| {
+        assert!(builder.add_icc_color_space(b"G", &grey_profile(), 1));
+    };
+    let (narrow, wide) = page(b"/G cs 0.4 sc 0 0 16 16 re f", &icc, "an ICC grey fill");
+    let grey = GreyProof::new();
+    let linear = 0.4f64.powf(grey.gamma);
+    let slope = 1.055 / 2.4 * linear.powf(1.0 / 2.4 - 1.0);
+    let fixed_point = (6.0 * slope * 65_535.0 / 65_536.0).ceil() as u32 + 1;
+    light_everywhere(
+        &narrow,
+        &wide,
+        "the ICC grey",
+        grey.display(&[0.4]),
+        fixed_point,
+    );
+
+    let lab = |builder: &mut DocumentBuilder| {
+        assert!(builder.add_cie_color_space(
+            b"L",
+            &CieSpace::Lab {
+                white: D50,
+                black: [0.0; 3],
+                range: [-100.0, 100.0, -100.0, 100.0],
+            }
+        ));
+    };
+    let (narrow, wide) = page(b"/L cs 60 20 -30 sc 0 0 16 16 re f", &lab, "a /Lab fill");
+    light_everywhere(
+        &narrow,
+        &wide,
+        "/Lab",
+        shown(xyz_of([60.0, 20.0, -30.0])),
+        2,
+    );
+}
+
+/// **A gradient ramps at sixteen bits** (RC-07.11): every pixel of
+/// `render_support`'s axial and radial pages, at sixteen bits, is `q16` of
+/// the colour the clause gives at the pixel's centre, computed here as
+/// `render_analytic.rs` computes the 8-bit page: the projection onto the
+/// axis, or the distance between the circles. It is within the one unit by
+/// which a parameter at a byte's boundary moves it.
+#[test]
+fn a_gradient_ramps_at_sixteen_bits() {
+    let check =
+        |what: &str, wide: &Bitmap, t_at: &dyn Fn(f64, f64) -> f64, stops: ([f64; 3], [f64; 3])| {
+            let (c0, c1) = stops;
+            let mut refined = 0;
+            for y in 0..wide.height {
+                for x in 0..wide.width {
+                    let (px, py) = centre(x, y);
+                    let t = t_at(px, py).clamp(0.0, 1.0);
+                    for i in 0..3 {
+                        let expected = q16(c0[i] + t * (c1[i] - c0[i]));
+                        let got = sample(wide, x, y, i);
+                        assert!(
+                        got.abs_diff(expected) <= 1,
+                        "{what}: component {i} at ({x}, {y}), t = {t}: {got}, the clause {expected}"
+                    );
+                        refined += usize::from(got % 257 != 0);
+                    }
+                }
+            }
+            assert!(
+                refined > 0,
+                "{what}: a gradient that refines no byte shows nothing"
+            );
+        };
+
+    let (_, wide) = both(&axial_page());
+    let axis = AXIAL_AXIS;
+    let (dx, dy) = (axis[2] - axis[0], axis[3] - axis[1]);
+    let length_squared = dx * dx + dy * dy;
+    check(
+        "the axial shading",
+        &wide,
+        &|px, py| ((px - axis[0]) * dx + (py - axis[1]) * dy) / length_squared,
+        AXIAL_STOPS,
+    );
+
+    let (_, wide) = both(&radial_page());
+    check(
+        "the radial shading",
+        &wide,
+        &|px, py| {
+            let distance = ((px - RADIAL_CENTRE.0).powi(2) + (py - RADIAL_CENTRE.1).powi(2)).sqrt();
+            (distance - RADIAL_R0) / (RADIAL_R1 - RADIAL_R0)
+        },
+        RADIAL_STOPS,
     );
 }

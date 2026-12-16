@@ -876,11 +876,14 @@ impl Canvas {
         Some(out)
     }
 
-    /// [`Canvas::fill_mask_inked`] on a 16-bit canvas.
+    /// [`Canvas::fill_mask_inked`] on a 16-bit canvas: `color`, or where
+    /// `light` holds it, that light at sixteen bits, each channel held to
+    /// `color`'s byte (`docs/design/sixteen-bit.md`, "Resolved colour").
     pub(super) fn fill_mask_inked_wide(
         &mut self,
         mask: Cover<'_>,
         color: Color,
+        light: Option<[u32; 3]>,
         ink: Option<[u8; 4]>,
         alpha: f64,
         mode: BlendMode,
@@ -905,28 +908,46 @@ impl Canvas {
         if mode.is_nonseparable() && format == PixelFormat::CmykA8 {
             self.approximated_blends = self.approximated_blends.saturating_add(1);
         }
-        let word = match (ink, format) {
-            (Some([c, m, y, k]), PixelFormat::CmykA8) => [c, m, y, k, color.a],
-            _ => encode_in(format, color, tables.as_deref()),
+        let source: Vec<u32> = match (ink, format, light) {
+            (Some([c, m, y, k]), PixelFormat::CmykA8, _) => [c, m, y, k, color.a]
+                .iter()
+                .map(|byte| u32::from(widen(*byte)))
+                .collect(),
+            (_, _, Some(light)) => {
+                let wide = Color16 {
+                    r: hold(light[0], color.r) as u16,
+                    g: hold(light[1], color.g) as u16,
+                    b: hold(light[2], color.b) as u16,
+                    a: widen(color.a),
+                };
+                encode16_in(format, wide, color, tables.as_deref()).to_vec()
+            }
+            _ => encode_in(format, color, tables.as_deref())
+                .iter()
+                .map(|byte| u32::from(widen(*byte)))
+                .collect(),
         };
-        let source: Vec<u32> = word.iter().map(|byte| u32::from(widen(*byte))).collect();
         self.fill_wide(mask, &source, color.a, levels, mode);
     }
 
     /// [`Canvas::fill_mask_inked`] through a coverage at sixteen bits
     /// ([`WideMask`]): on a 16-bit canvas each pixel's coverage enters at
-    /// sixteen bits, its top byte the coverage an 8-bit fill composites by;
-    /// on an 8-bit canvas, the fill of its top bytes ([`WideMask::narrow`]).
+    /// sixteen bits, its top byte the coverage an 8-bit fill composites by,
+    /// and the colour is `light` at sixteen bits where the caller resolved
+    /// it there, each channel held to `color`'s byte, or `color` widened; on
+    /// an 8-bit canvas, the fill of the top bytes ([`WideMask::narrow`]) in
+    /// `color`.
     pub fn fill_wide_mask_inked(
         &mut self,
         mask: &WideMask,
         color: Color,
+        light: Option<[u32; 3]>,
         ink: Option<[u8; 4]>,
         alpha: f64,
         mode: BlendMode,
     ) {
         if self.format.is_wide() {
-            self.fill_mask_inked_wide(Cover::Wide(mask), color, ink, alpha, mode);
+            self.fill_mask_inked_wide(Cover::Wide(mask), color, light, ink, alpha, mode);
         } else {
             self.fill_mask_inked(&mask.narrow(), color, ink, alpha, mode);
         }
@@ -1086,7 +1107,8 @@ impl Canvas {
         if !matches!(self.format.narrow(), PixelFormat::Plates { .. }) {
             let [c, m, y, k] = ink.process_tints();
             let (r, g, b) = super::cmyk_to_rgb(c, m, y, k);
-            self.fill_mask_inked_wide(mask, Color::rgb(r, g, b), Some([c, m, y, k]), alpha, mode);
+            let color = Color::rgb(r, g, b);
+            self.fill_mask_inked_wide(mask, color, None, Some([c, m, y, k]), alpha, mode);
             return;
         }
         let levels = operation_levels(alpha);

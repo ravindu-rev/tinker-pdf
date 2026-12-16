@@ -619,7 +619,10 @@ reduction discards the precision on purpose; `narrow` is the 8-bit mask and
 `fill_wide_mask_plates` composite through one: on a 16-bit canvas each
 pixel's coverage enters at sixteen bits, so an edge composites at the
 precision the sweep measured, and on an 8-bit canvas the fill is the 8-bit
-mask's. `composite_wide_mask`, `composite_tinted_wide_mask` and
+mask's. `fill_wide_mask_inked` takes the colour's light at sixteen bits
+beside its bytes, where the caller resolved it there, and composites it, each
+channel held to the colour's byte; an `ImageDraw`'s `tint_wide` is a
+stencil's tint at sixteen bits in the same way. `composite_wide_mask`, `composite_tinted_wide_mask` and
 `composite_inked_wide_mask` composite a group or a cell through one in the
 same way, each pixel's coverage at sixteen bits on a 16-bit canvas and its
 top byte on an 8-bit one. The units are the page frame's, so a tile measures what the page

@@ -789,7 +789,7 @@ fn a_sixteen_bit_canvas_composites_an_edge_at_the_sweep_s_precision() {
     let mask = fill(&path, FillRule::NonZero, 0, 0, 16, 16, 0.1, None);
     let mut wide = Canvas::new(16, 16, PixelFormat::Gray16, Color::BLACK);
     let mut narrow = Canvas::new(16, 16, PixelFormat::Gray8, Color::BLACK);
-    wide.fill_wide_mask_inked(&wide_mask, Color::WHITE, None, 1.0, BlendMode::Normal);
+    wide.fill_wide_mask_inked(&wide_mask, Color::WHITE, None, None, 1.0, BlendMode::Normal);
     narrow.fill_mask_inked(&mask, Color::WHITE, None, 1.0, BlendMode::Normal);
     tops_are(&wide, &narrow, "a slanted edge");
     let mut refined = 0;
@@ -802,7 +802,7 @@ fn a_sixteen_bit_canvas_composites_an_edge_at_the_sweep_s_precision() {
     }
     assert!(refined > 0, "an edge that refines no byte shows nothing");
     let mut through = Canvas::new(16, 16, PixelFormat::Gray8, Color::BLACK);
-    through.fill_wide_mask_inked(&wide_mask, Color::WHITE, None, 1.0, BlendMode::Normal);
+    through.fill_wide_mask_inked(&wide_mask, Color::WHITE, None, None, 1.0, BlendMode::Normal);
     assert_eq!(
         through.data, narrow.data,
         "an 8-bit canvas through the wide mask"

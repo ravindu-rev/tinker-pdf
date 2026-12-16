@@ -908,10 +908,24 @@ bytes, which are the top bytes of the coverage at sixteen bits. A soft mask's
 16-bit mask takes, entry `S` being `round(65 535·f(S/65 535))` held to the
 256-entry table's entry for `S`'s top byte; the resources keep the function
 beside that table (`MaskGroup::transfer_function`), and a command stream,
-which carries the table alone, maps the mask's byte and widens it. Flat
-colours are resolved at eight bits and widened. Separations are drawn by a
-plan on an 8-bit plates canvas only. Every top byte of a 16-bit page is the
-byte the 8-bit render writes (`a_sixteen_bit_page_tops_out_at_the_eight_bit_page`).
+which carries the table alone, maps the mask's byte and widens it.
+Separations are drawn by a plan on an 8-bit plates canvas only. Every top
+byte of a 16-bit page is the byte the 8-bit render writes
+(`a_sixteen_bit_page_tops_out_at_the_eight_bit_page`).
+
+**Colour at the precision it was resolved at** (RC-07.11). On a 16-bit
+canvas a fill, a stroke and a glyph composite the colour slot's light at
+sixteen bits (`GraphicsState::fill_wide`, `stroke_wide`), each channel held
+to its byte, and a stencil mask composites the fill's the same way. An image
+run accumulates at sixteen bits beside its bytes (`Fragments::wide`). A
+shading's sweep resolves each colour at sixteen bits through the same
+evaluation that gives its bytes (`ShadingScratch::at_sixteen_bits`), so
+types 1 to 3 are `q16` of the function's colour. A table standing in for the
+function (P-14.5) carries entries at sixteen bits beside its bytes, mixed by
+the same fraction and held to the bytes it mixes. A mesh paints its light at
+sixteen bits beside its colour plane, from the evaluation that gave the
+colour. An uncoloured pattern's tint and a destination's or a proof's colours
+stay at eight bits and are widened (`sixteen_bit.rs`).
 
 **The facade at sixteen bits** (RC-07.9). `RenderOptions::format` takes
 `Gray16`, `GrayA16`, `Rgb16`, `Rgba16`, `Bgr16`, `Bgra16`, and `CmykA16` with

@@ -137,6 +137,7 @@ impl Member {
     /// The draw that accumulates this member, as the run accumulated it.
     fn draw(&self) -> ImageDraw<'_> {
         ImageDraw {
+            tint_wide: None,
             image: ImageSource {
                 wide: None,
                 width: self.width,

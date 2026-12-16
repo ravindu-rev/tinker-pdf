@@ -236,6 +236,12 @@ pub struct ShadingScratch {
     /// The soft proof each colour is taken to the device of
     /// ([`ShadingScratch::proofing`]); `None` converts to sRGB as always.
     proof: Option<std::sync::Arc<tinker_pdf_color::icc::Proof>>,
+    /// Whether the sweep paints a 16-bit canvas, so that each colour is
+    /// resolved at sixteen bits beside its bytes ([`ShadingScratch::wide`]).
+    sixteen: bool,
+    /// The light at sixteen bits of the colour answered last, where
+    /// `sixteen` is set.
+    wide: [u16; 3],
 }
 
 impl ShadingScratch {
@@ -264,6 +270,43 @@ impl ShadingScratch {
         self
     }
 
+    /// The scratch for a sweep of a 16-bit canvas, where `sixteen` says it is
+    /// one (`docs/design/sixteen-bit.md`, "Meshes and shadings"): each colour
+    /// it answers is also resolved at sixteen bits, through the same
+    /// evaluation, and read by [`ShadingScratch::wide`]; a table it builds
+    /// carries entries at sixteen bits beside its bytes.
+    #[must_use]
+    pub fn at_sixteen_bits(mut self, sixteen: bool) -> ShadingScratch {
+        self.sixteen = sixteen;
+        self
+    }
+
+    /// The light at sixteen bits of the colour this scratch answered last,
+    /// each channel's top byte that colour's byte: the colour space's
+    /// 16-bit answer for the function's outputs, or a table's 16-bit entries
+    /// mixed. Only a scratch [`ShadingScratch::at_sixteen_bits`] keeps it; a
+    /// proofed colour, whose device bytes refine nothing, is its bytes
+    /// widened.
+    #[must_use]
+    pub fn wide(&self) -> [u16; 3] {
+        self.wide
+    }
+
+    /// Records the 16-bit light of `components` of `space`, whose bytes are
+    /// `bytes`, where the sweep is at sixteen bits.
+    fn resolve_wide(&mut self, space: &ColorSpace, components: &[f64], bytes: (u8, u8, u8)) {
+        if !self.sixteen {
+            return;
+        }
+        let bytes = [bytes.0, bytes.1, bytes.2];
+        self.wide = if self.proof.is_some() {
+            bytes.map(|b| 257 * u16::from(b))
+        } else {
+            let wide = space.to_rgb16_in(components, self.conversion);
+            [0, 1, 2].map(|c| held16(wide[c], bytes[c]))
+        };
+    }
+
     /// How this scratch converts its colours.
     #[must_use]
     pub fn conversion(&self) -> Conversion {
@@ -279,16 +322,23 @@ impl ShadingScratch {
     ) -> (u8, u8, u8) {
         self.evaluations = self.evaluations.saturating_add(1);
         function.eval_into(inputs, &mut self.outputs);
-        if let Some(proof) = &self.proof {
+        let bytes = if let Some(proof) = &self.proof {
             let colour = proof.colour_with(
                 space,
                 &self.outputs,
                 &mut self.converted,
                 self.conversion.intent,
             );
-            return proof.light(&colour);
+            proof.light(&colour)
+        } else {
+            space.to_rgb_with_in(&self.outputs, &mut self.converted, self.conversion)
+        };
+        if self.sixteen {
+            let outputs = std::mem::take(&mut self.outputs);
+            self.resolve_wide(space, &outputs, bytes);
+            self.outputs = outputs;
         }
-        space.to_rgb_with_in(&self.outputs, &mut self.converted, self.conversion)
+        bytes
     }
 
     /// `function` at the one input `t`, converted from `space`: read from the
@@ -300,8 +350,13 @@ impl ShadingScratch {
         function: &Function,
         t: f64,
     ) -> (u8, u8, u8) {
-        if let Some(color) = self.table.as_ref().and_then(|table| table.color(t)) {
-            return color;
+        if let Some(table) = &self.table {
+            if let Some(color) = table.color(t) {
+                if self.sixteen {
+                    self.wide = table.color16(t, color);
+                }
+                return color;
+            }
         }
         self.color(space, function, &[t])
     }
@@ -342,16 +397,19 @@ impl ShadingScratch {
 
     /// `components` of `space`, converted, with no function between.
     pub(crate) fn convert(&mut self, space: &ColorSpace, components: &[f64]) -> (u8, u8, u8) {
-        if let Some(proof) = &self.proof {
+        let bytes = if let Some(proof) = &self.proof {
             let colour = proof.colour_with(
                 space,
                 components,
                 &mut self.converted,
                 self.conversion.intent,
             );
-            return proof.light(&colour);
-        }
-        space.to_rgb_with_in(components, &mut self.converted, self.conversion)
+            proof.light(&colour)
+        } else {
+            space.to_rgb_with_in(components, &mut self.converted, self.conversion)
+        };
+        self.resolve_wide(space, components, bytes);
+        bytes
     }
 
     /// The function's outputs at the colour last evaluated through this
@@ -393,6 +451,9 @@ pub struct ColorTable {
     /// thirty-sixths: the input's fixed-point position is `(t − low) · scale`.
     scale: f64,
     entries: Vec<[u8; 3]>,
+    /// The same entries at sixteen bits, each held to its bytes, where the
+    /// table was built for a 16-bit sweep; empty otherwise.
+    entries16: Vec<[u16; 3]>,
     /// For each pair of intervals, whether a lookup there is vouched for.
     vouched: Vec<bool>,
 }
@@ -409,6 +470,7 @@ impl ColorTable {
     ) -> ColorTable {
         let last = (TABLE_ENTRIES - 1) as f64;
         let span = high - low;
+        let mut entries16 = Vec::with_capacity(if scratch.sixteen { TABLE_ENTRIES } else { 0 });
         let entries: Vec<[u8; 3]> = (0..TABLE_ENTRIES)
             .map(|entry| {
                 // The last entry is `high` itself, which a sum can miss.
@@ -418,6 +480,9 @@ impl ColorTable {
                     low + span * (entry as f64 / last)
                 };
                 let (r, g, b) = scratch.color(space, function, &[t]);
+                if scratch.sixteen {
+                    entries16.push(scratch.wide);
+                }
                 [r, g, b]
             })
             .collect();
@@ -439,6 +504,7 @@ impl ColorTable {
             low,
             scale: last * 65_536.0 / span,
             entries,
+            entries16,
             vouched,
         }
     }
@@ -449,15 +515,7 @@ impl ColorTable {
     #[must_use]
     pub fn color(&self, t: f64) -> Option<(u8, u8, u8)> {
         let last = self.entries.len().checked_sub(1)?;
-        let top = last as f64 * 65_536.0;
-        let position = ((t - self.low) * self.scale).round();
-        if position.is_nan() {
-            return None;
-        }
-        // In `0..=top`, a whole number under 2^27: exact as an integer.
-        let position = position.clamp(0.0, top) as u64;
-        let index = (position >> 16) as usize;
-        let fraction = (position & 0xFFFF) as u32;
+        let (index, fraction) = self.position(t)?;
         if index >= last {
             let [r, g, b] = *self.entries.get(last)?;
             return Some((r, g, b));
@@ -475,6 +533,59 @@ impl ColorTable {
             mix(below[2], above[2]),
         ))
     }
+
+    /// Input `t`'s place among the entries: the entry at or below it, and
+    /// its fraction of the way to the next in 65 536ths; `None` for an input
+    /// that is not a number.
+    fn position(&self, t: f64) -> Option<(usize, u32)> {
+        let last = self.entries.len().checked_sub(1)?;
+        let top = last as f64 * 65_536.0;
+        let position = ((t - self.low) * self.scale).round();
+        if position.is_nan() {
+            return None;
+        }
+        // In `0..=top`, a whole number under 2^27: exact as an integer.
+        let position = position.clamp(0.0, top) as u64;
+        Some(((position >> 16) as usize, (position & 0xFFFF) as u32))
+    }
+
+    /// The colour at input `t` at sixteen bits, where [`ColorTable::color`]
+    /// gave `bytes` (`docs/design/sixteen-bit.md`, "Meshes and shadings"):
+    /// the two entries either side of it at sixteen bits mixed by the same
+    /// fraction, held to `bytes`; `bytes` widened where the table carries no
+    /// 16-bit entries.
+    #[must_use]
+    pub fn color16(&self, t: f64, bytes: (u8, u8, u8)) -> [u16; 3] {
+        let bytes = [bytes.0, bytes.1, bytes.2];
+        let widened = bytes.map(|b| 257 * u16::from(b));
+        let (Some(last), Some((index, fraction))) =
+            (self.entries16.len().checked_sub(1), self.position(t))
+        else {
+            return widened;
+        };
+        let (below, above) = if index >= last {
+            (self.entries16.get(last), self.entries16.get(last))
+        } else {
+            (self.entries16.get(index), self.entries16.get(index + 1))
+        };
+        let (Some(below), Some(above)) = (below, above) else {
+            return widened;
+        };
+        let fraction = u64::from(fraction);
+        [0, 1, 2].map(|c| {
+            let mixed = (u64::from(below[c]) * (65_536 - fraction)
+                + u64::from(above[c]) * fraction
+                + 32_768)
+                >> 16;
+            held16(mixed.min(65_535) as u16, bytes[c])
+        })
+    }
+}
+
+/// `value` held into the 16-bit interval of `byte`.
+fn held16(value: u16, byte: u8) -> u16 {
+    let low = u16::from(byte) << 8;
+    value.clamp(low, low | 0xFF)
 }
 
 /// A shading, reduced to what painting needs.
@@ -1670,6 +1781,54 @@ mod tests {
             let _ = scratch.tabled(&ColorSpace::DeviceRgb, &spread_ramp(), t);
         }
         assert_eq!(scratch.evaluations(), TABLE_ENTRIES as u64);
+    }
+
+    /// **A table at sixteen bits tops out at its bytes** (RC-07.11): over
+    /// every tabled function, a scratch at sixteen bits answers each colour
+    /// with its light at sixteen bits beside the bytes, read through the
+    /// table as the 16-bit entries mixed by the lookup's fraction, and every
+    /// channel's top byte is the byte the 8-bit table reads; at an entry the
+    /// light is that entry's colour evaluated at sixteen bits, exactly.
+    #[test]
+    fn a_table_at_sixteen_bits_tops_out_at_its_bytes() {
+        let last = (TABLE_ENTRIES - 1) as f64;
+        for (space, function) in tabled_functions() {
+            let mut wide = ShadingScratch::default().at_sixteen_bits(true);
+            wide.tabulate(&space, &function, 0.0, 1.0, u64::MAX);
+            let mut narrow = ShadingScratch::default();
+            narrow.tabulate(&space, &function, 0.0, 1.0, u64::MAX);
+            let mut fresh = ShadingScratch::default().at_sixteen_bits(true);
+            let mut refined = 0;
+            for step in 0..=20_000u32 {
+                let t = f64::from(step) / 20_000.0;
+                let bytes = wide.tabled(&space, &function, t);
+                assert_eq!(
+                    bytes,
+                    narrow.tabled(&space, &function, t),
+                    "{function:?} at {t}: the bytes"
+                );
+                let light = wide.wide();
+                for (c, byte) in [bytes.0, bytes.1, bytes.2].into_iter().enumerate() {
+                    assert_eq!(
+                        (light[c] >> 8) as u8,
+                        byte,
+                        "{function:?} in {space:?} at {t}: channel {c}"
+                    );
+                    refined += usize::from(light[c] != 257 * u16::from(byte));
+                }
+            }
+            assert!(refined > 0, "{function:?}: a table that refines nothing");
+            for entry in (0..TABLE_ENTRIES).step_by(7) {
+                let t = entry as f64 / last;
+                let _ = wide.tabled(&space, &function, t);
+                let _ = fresh.color(&space, &function, &[t]);
+                assert_eq!(
+                    wide.wide(),
+                    fresh.wide(),
+                    "{function:?} at entry {entry}: the colour at sixteen bits"
+                );
+            }
+        }
     }
 
     /// No table where none should stand in: a type 4 program, a sweep asking
