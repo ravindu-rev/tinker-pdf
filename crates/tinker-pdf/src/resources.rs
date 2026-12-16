@@ -32,8 +32,9 @@ use tinker_pdf_raster::canvas::{Canvas, Color};
 use tinker_pdf_raster::fill::Mask;
 use tinker_pdf_raster::image::{sampling_for, ImageSource, SourceWindow, Transform};
 use tinker_pdf_render::{
-    colorant_tints, tint_byte, DecodedImage, FontIdentity, GlyphSource, ImagePlates, ImageRequest,
-    Mesh, MeshParams, PatternPaint, PlatePlan, Reduced, Shading, TilingPattern, TwoColourSamples,
+    colorant_tints, tint_byte, DecodedImage, DecodedWide, FontIdentity, GlyphSource, ImagePlates,
+    ImageRequest, Mesh, MeshParams, PatternPaint, PlatePlan, Reduced, Shading, TilingPattern,
+    TwoColourSamples,
 };
 
 use crate::cache::{
@@ -152,7 +153,7 @@ impl CachedImage {
     fn asked(&self) -> Asked {
         match &self.image {
             Ok(image) => Asked::of(image),
-            Err(_) => Asked::WHOLE,
+            Err(_) => Asked::whole(false),
         }
     }
 }
@@ -192,25 +193,34 @@ const MAX_DECODES_OF_ONE_IMAGE: usize = 64;
 /// 1 at full size, 2, 4 and 8 for a JPEG at a half, a quarter and an eighth,
 /// `2^d` for a codestream with `d` levels dropped, which is
 /// [`Reduced::factor`] — and the rectangle of the decoded image it holds,
-/// where it holds less than all of it ([`DecodedImage::window`]).
+/// where it holds less than all of it ([`DecodedImage::window`]) — and
+/// whether it was made for a 16-bit canvas, which keeps the samples' light at
+/// sixteen bits beside the bytes ([`DecodedImage::wide`]), so a 16-bit page
+/// is never handed an 8-bit decode (`docs/design/sixteen-bit.md`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Asked {
     reduction: u32,
     window: Option<SourceWindow>,
+    sixteen: bool,
 }
 
 impl Asked {
-    /// Every sample at full size.
-    const WHOLE: Asked = Asked {
-        reduction: 1,
-        window: None,
-    };
+    /// Every sample at full size, for a canvas of sixteen bits where
+    /// `sixteen` says it is one.
+    const fn whole(sixteen: bool) -> Asked {
+        Asked {
+            reduction: 1,
+            window: None,
+            sixteen,
+        }
+    }
 
     /// What `image` was decoded as.
     fn of(image: &DecodedImage) -> Asked {
         Asked {
             reduction: image.reduced.map_or(1, |grid| grid.factor),
             window: image.window,
+            sixteen: image.wide.is_some(),
         }
     }
 }
@@ -253,6 +263,7 @@ impl Frame {
     /// takes a draw to one of these.
     pub(crate) fn reductions(self) -> Vec<(u32, ImageRequest)> {
         let asking = |across: f64, down: f64| ImageRequest {
+            sixteen: false,
             drawn: (across, down),
             reach: None,
             visible: None,
@@ -292,12 +303,14 @@ impl Frame {
             Frame::Jpeg { width, height } => Asked {
                 reduction: reduction(jpeg_scale_within((width, height), request, room)),
                 window: None,
+                sixteen: request.sixteen,
             },
             Frame::Jpx(frame) => {
                 let (discard, window) = frame.ask_within(request, room);
                 Asked {
                     reduction: 1 << discard.min(31),
                     window,
+                    sixteen: request.sixteen,
                 }
             }
         }
@@ -336,6 +349,10 @@ impl Room {
 #[derive(Clone, Copy)]
 struct DecodeAsk<'a> {
     request: &'a ImageRequest,
+    /// Whether the draw is on a 16-bit canvas ([`ImageRequest::sixteen`]):
+    /// the draw's own, kept apart from `request`, which an image decoded at
+    /// its full size replaces.
+    sixteen: bool,
     conversion: icc::Conversion,
     room: Option<Room>,
     /// The plate plan of a separations render the image is decoded for,
@@ -2128,6 +2145,48 @@ fn general_pixels(data: &[u8], layout: &SampleLayout<'_>) -> (Vec<u8>, Vec<u8>) 
 /// reads it: scaled into 0..1 by `max`, the depth's largest value — an indexed
 /// space's component is the index itself — then through `/Decode`, or Table
 /// 90's default where the array stops short of it.
+/// `value` held into the 16-bit interval of `byte`.
+fn held_wide(value: u16, byte: u8) -> u16 {
+    let low = u16::from(byte) << 8;
+    value.clamp(low, low | 0xFF)
+}
+
+/// The light at sixteen bits of `pixels` samples of `n` sixteen-bit
+/// components, big-endian, in `space` under `decode`
+/// (`docs/design/sixteen-bit.md`, "Images and image runs"): each pixel's
+/// components read as the sample loop reads them ([`component`]) and
+/// converted by [`ColorSpace::to_rgb16_in`] as `conversion` says, each
+/// channel held to the byte `rgb`, the image's light, holds for it.
+fn light16(
+    space: &ColorSpace,
+    samples: &[u8],
+    pixels: usize,
+    n: usize,
+    decode: &[(f64, f64)],
+    conversion: icc::Conversion,
+    rgb: &[u8],
+) -> Vec<u16> {
+    let mut out = Vec::with_capacity(pixels.saturating_mul(3));
+    let mut components = Vec::with_capacity(n);
+    for pixel in 0..pixels {
+        components.clear();
+        for c in 0..n {
+            let at = (pixel * n + c) * 2;
+            let value = match samples.get(at..at + 2) {
+                Some(&[high, low]) => u32::from(u16::from_be_bytes([high, low])),
+                _ => 0,
+            };
+            components.push(component(space, decode, c, value, 65_535.0));
+        }
+        let wide = space.to_rgb16_in(&components, conversion);
+        for (channel, value) in wide.into_iter().enumerate() {
+            let byte = rgb.get(pixel * 3 + channel).copied().unwrap_or(0);
+            out.push(held_wide(value, byte));
+        }
+    }
+    out
+}
+
 fn component(space: &ColorSpace, decode: &[(f64, f64)], c: usize, value: u32, max: f64) -> f64 {
     let indexed = matches!(space, ColorSpace::Indexed { .. });
     let raw = if indexed {
@@ -6098,9 +6157,9 @@ impl GlyphSource for PageResources {
         });
         // A render's own cache keeps nothing past it, so no budget reaches
         // what it decodes.
-        let at = entry
-            .frame
-            .map_or(Asked::WHOLE, |frame| frame.asked(request, None));
+        let at = entry.frame.map_or(Asked::whole(request.sixteen), |frame| {
+            frame.asked(request, None)
+        });
         let key = (at, entry.colour.key(intent));
         let cached = entry.decoded.read(key, || {
             made.set(true);
@@ -6441,10 +6500,10 @@ impl PageResources {
                     let own = frame.asked(request, None);
                     (at, (at.reduction > own.reduction).then_some(at.reduction))
                 }
-                None => (Asked::WHOLE, None),
+                None => (Asked::whole(request.sixteen), None),
             }
         } else {
-            (Asked::WHOLE, None)
+            (Asked::whole(request.sixteen), None)
         };
         let key = ImageKey {
             object: reference,
@@ -7869,6 +7928,7 @@ impl PageResources {
         let reducible = self.reducible(&dict);
         let ask = if reducible {
             DecodeAsk {
+                sixteen: request.sixteen,
                 request,
                 conversion,
                 room,
@@ -7877,6 +7937,7 @@ impl PageResources {
             }
         } else {
             DecodeAsk {
+                sixteen: request.sixteen,
                 request: &ImageRequest::FULL,
                 conversion,
                 room: None,
@@ -7894,6 +7955,11 @@ impl PageResources {
                 if let Some(mask) = self.soft_mask(&dict) {
                     apply_soft_mask(&mut image, &mask);
                     image.soft_masked = true;
+                }
+                // A decode for a 16-bit canvas says so whatever its codec,
+                // since what it was asked for keys it ([`Asked`]).
+                if request.sixteen && image.wide.is_none() {
+                    image.wide = Some(DecodedWide::default());
                 }
                 (image, frame)
             });
@@ -8178,6 +8244,7 @@ impl PageResources {
             room,
             plates,
             proof,
+            sixteen: _,
         } = ask;
         let indexed = matches!(named, Some(ColorSpace::Indexed { .. }));
         let (request, room) = if indexed {
@@ -8256,6 +8323,7 @@ impl PageResources {
             height: layout.full_height,
         });
         let image = DecodedImage {
+            wide: None,
             width: layout.width,
             height: layout.height,
             rgb,
@@ -8341,6 +8409,7 @@ impl PageResources {
             room,
             plates,
             proof,
+            sixteen,
         } = ask;
         let smask_in_data = dict.get_int(self.name(b"SMaskInData")).unwrap_or(0);
         let image_mask = dict.get_bool(self.name(b"ImageMask")).unwrap_or(false);
@@ -8551,9 +8620,32 @@ impl PageResources {
             _ => None,
         };
 
+        // For a 16-bit canvas, a codestream above eight bits at its own
+        // precision, held to the bytes above; a premultiplied opacity's are
+        // divided out of the bytes, and a proof's are the device's, so those
+        // keep their bytes widened.
+        let wide = sixteen.then(|| DecodedWide {
+            rgb: if image.precision > 8 && proof.is_none() && !premultiplied {
+                match &drawn {
+                    Some(space) => light16(
+                        space,
+                        &image.samples,
+                        count,
+                        usize::from(image.components),
+                        &[],
+                        conversion,
+                        &rgb,
+                    ),
+                    None => Self::jpx_own_colour16(&image, count, &rgb),
+                }
+            } else {
+                Vec::new()
+            },
+        });
         // `/SMaskInData`'s opacity is the only alpha a codestream brings.
         let soft_masked = !alpha.is_empty();
         let decoded = DecodedImage {
+            wide,
             width: whole.0,
             height: whole.1,
             rgb,
@@ -8568,6 +8660,46 @@ impl PageResources {
             plates,
         };
         Ok((decoded, frame.map(Frame::Jpx)))
+    }
+
+    /// [`Self::jpx_own_colour`] at sixteen bits, for a codestream above eight
+    /// bits: each sample at its own precision, CMYK by the same relation,
+    /// each channel held to the byte `rgb`, the high bytes' read, gives
+    /// (`docs/design/sixteen-bit.md`, "Images and image runs").
+    fn jpx_own_colour16(
+        image: &tinker_pdf_filters::JpxImage,
+        count: usize,
+        rgb: &[u8],
+    ) -> Vec<u16> {
+        let per = usize::from(image.components);
+        let sample = |i: usize, channel: usize| -> f64 {
+            let at = (i * per + channel) * 2;
+            match image.samples.get(at..at + 2) {
+                Some(&[high, low]) => f64::from(u16::from_be_bytes([high, low])),
+                _ => 0.0,
+            }
+        };
+        let mut out = Vec::with_capacity(count.saturating_mul(3));
+        for i in 0..count {
+            let light = match image.components {
+                1 => [sample(i, 0); 3],
+                3 => [sample(i, 0), sample(i, 1), sample(i, 2)],
+                4 => {
+                    let k = sample(i, 3) / 65_535.0;
+                    let to = |v: f64| (1.0 - (v / 65_535.0 + k).min(1.0)) * 65_535.0;
+                    [to(sample(i, 0)), to(sample(i, 1)), to(sample(i, 2))]
+                }
+                _ => [0.0; 3],
+            };
+            for (channel, value) in light.into_iter().enumerate() {
+                let byte = rgb.get(i * 3 + channel).copied().unwrap_or(0);
+                #[allow(clippy::cast_possible_truncation, reason = "clamped to 0..=65535")]
+                #[allow(clippy::cast_sign_loss, reason = "clamped to 0..=65535")]
+                let wide = value.round().clamp(0.0, 65_535.0) as u16;
+                out.push(held_wide(wide, byte));
+            }
+        }
+        out
     }
 
     /// A JPEG 2000 image's samples in the codestream's own colour, by how
@@ -8865,7 +8997,18 @@ impl PageResources {
             .filter(|_| !is_mask)
             .and_then(|plan| plate_samples(&data, &layout, &rgb, plan));
 
+        // For a 16-bit canvas, an image of sixteen bits a component at its own
+        // precision, held to the bytes above; a proof's are the device's.
+        let pixels = (width as usize).saturating_mul(height as usize);
+        let wide = ask.sixteen.then(|| DecodedWide {
+            rgb: if bpc == 16 && !is_mask && ask.proof.is_none() && rgb.len() == pixels * 3 {
+                light16(&space, &data, pixels, n, &decode, conversion, &rgb)
+            } else {
+                Vec::new()
+            },
+        });
         let image = DecodedImage {
+            wide,
             width,
             height,
             rgb,
@@ -9139,6 +9282,7 @@ impl PageResources {
                     named,
                     INLINE_NAME.as_bytes(),
                     DecodeAsk {
+                        sixteen: false,
                         request,
                         conversion,
                         room: None,
@@ -9164,6 +9308,7 @@ impl PageResources {
                     named,
                     INLINE_NAME.as_bytes(),
                     DecodeAsk {
+                        sixteen: false,
                         request,
                         conversion,
                         room: None,
@@ -9209,6 +9354,7 @@ impl PageResources {
 
         Ok((
             DecodedImage {
+                wide: None,
                 width,
                 height,
                 rgb,
@@ -9267,6 +9413,7 @@ impl PageResources {
             "SMask",
             SampleForm::Rgb,
             DecodeAsk {
+                sixteen: false,
                 request: &ImageRequest::FULL,
                 conversion: icc::Conversion::default(),
                 room: None,
@@ -11248,6 +11395,7 @@ mod tests {
             assert_eq!(
                 frame.asked(&request, None),
                 Asked {
+                    sixteen: false,
                     reduction: want,
                     window: None
                 },
@@ -11375,6 +11523,7 @@ mod tests {
             assert_eq!(
                 jpeg.asked(&whole, Some(Room(room))),
                 Asked {
+                    sixteen: false,
                     reduction: want,
                     window: None
                 },
@@ -11472,6 +11621,7 @@ mod tests {
         assert_eq!(
             Frame::Jpx(frame).asked(&whole, Some(Room(408_269))),
             Asked {
+                sixteen: false,
                 reduction: 4,
                 window: None
             }
@@ -11483,6 +11633,7 @@ mod tests {
     fn showing(across: f64, down: f64, visible: (f64, f64, f64, f64)) -> ImageRequest {
         let (u0, v0, u1, v1) = visible;
         ImageRequest {
+            sixteen: false,
             drawn: (across, down),
             reach: Some(UnitArea {
                 u0: 0.0,

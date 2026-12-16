@@ -404,7 +404,7 @@ are reached only from a 16-bit canvas.
     and radial pages, every pixel computed in the test);
     `render_analytic.rs`, `mesh_shadings.rs` and the shading fingerprints
     pass unchanged; both builds.
-11. **RC-07.12, images keep their precision.** Exit: `sixteen_bit.rs`'s
+11. **RC-07.12, landed: images keep their precision.** Exit: `sixteen_bit.rs`'s
     `a_sixteen_bit_image_keeps_its_samples` and
     `a_high_precision_jpx_keeps_its_samples`, each drawn 1:1 on a 16-bit page
     and returning its samples through its colour space; `images.rs`,

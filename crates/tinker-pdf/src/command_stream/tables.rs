@@ -705,6 +705,7 @@ fn read_decoded(fields: &Fields<'_>) -> Result<DecodedImage, CommandError> {
         Some(_) => return Err(fields.wrong("a reduced grid of other than five numbers")),
     };
     Ok(DecodedImage {
+        wide: None,
         width,
         height,
         rgb,

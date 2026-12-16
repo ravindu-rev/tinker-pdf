@@ -927,6 +927,25 @@ sixteen bits beside its colour plane, from the evaluation that gave the
 colour. An uncoloured pattern's tint and a destination's or a proof's colours
 stay at eight bits and are widened (`sixteen_bit.rs`).
 
+**Images at their precision** (RC-07.12). A draw on a 16-bit canvas says so
+in its request (`ImageRequest::sixteen`), and its decode is kept by that
+beside its size, so a display list rendered at both depths never hands a
+16-bit page an 8-bit decode. Such a decode carries the samples' light at
+sixteen bits beside its bytes (`DecodedImage::wide`), which the sampler
+draws (`ImageSource::wide`):
+
+- an image of `/BitsPerComponent 16`, each pixel's components read through
+  `/Decode` as the sample loop reads them and converted by
+  `ColorSpace::to_rgb16_in`, held to the byte its 8-bit read gives;
+- a JPEG 2000 codestream above eight bits, at its own precision: in its own
+  colour, or a device space of its components, held to the high byte an
+  8-bit render keeps; in any other space, through that space as a stream's
+  samples are.
+
+An image no deeper than its bytes, a soft mask's opacity, a premultiplied
+opacity's division, a proof's device values, and an image a command stream
+carries, which holds its bytes alone, are their bytes widened.
+
 **The facade at sixteen bits** (RC-07.9). `RenderOptions::format` takes
 `Gray16`, `GrayA16`, `Rgb16`, `Rgba16`, `Bgr16`, `Bgra16`, and `CmykA16` with
 `allow_cmyk`; `LabA16`, `Plates16` and `CmykA16` without it come back as

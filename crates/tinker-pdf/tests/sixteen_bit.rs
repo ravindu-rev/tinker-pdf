@@ -568,3 +568,195 @@ fn a_gradient_ramps_at_sixteen_bits() {
         RADIAL_STOPS,
     );
 }
+
+/// A one-page document of `width` by `height` points drawing one image
+/// XObject over the whole page, 1:1 at 72 dpi: its dictionary's keys past
+/// its kind and size `keys`, and its stream `data`.
+fn page_with_image(width: u32, height: u32, keys: &str, data: &[u8]) -> Vec<u8> {
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    let mut object = |out: &mut Vec<u8>, body: &[u8]| {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n", offsets.len()).as_bytes());
+        out.extend_from_slice(body);
+        out.extend_from_slice(b"\nendobj\n");
+    };
+    object(&mut out, b"<< /Type /Catalog /Pages 2 0 R >>");
+    object(&mut out, b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>");
+    object(
+        &mut out,
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} {height}] \
+             /Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R >>"
+        )
+        .as_bytes(),
+    );
+    let content = format!("q {width} 0 0 {height} 0 0 cm /Im0 Do Q");
+    object(
+        &mut out,
+        format!(
+            "<< /Length {} >>\nstream\n{content}\nendstream",
+            content.len()
+        )
+        .as_bytes(),
+    );
+    let mut image = format!(
+        "<< /Type /XObject /Subtype /Image /Width {width} /Height {height} {keys} \
+         /Length {} >>\nstream\n",
+        data.len()
+    )
+    .into_bytes();
+    image.extend_from_slice(data);
+    image.extend_from_slice(b"\nendstream");
+    object(&mut out, &image);
+    let start = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n", offsets.len() + 1).as_bytes());
+    out.extend_from_slice(b"0000000000 65535 f \n");
+    for at in &offsets {
+        out.extend_from_slice(format!("{at:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n",
+            offsets.len() + 1
+        )
+        .as_bytes(),
+    );
+    out
+}
+
+/// Sixteen-bit samples, big-endian, as a stream holds them.
+fn big_endian(samples: &[u32]) -> Vec<u8> {
+    samples
+        .iter()
+        .flat_map(|&s| (s as u16).to_be_bytes())
+        .collect()
+}
+
+/// **A sixteen-bit image keeps its samples** (RC-07.12): an image of
+/// `/BitsPerComponent 16`, in DeviceRGB and in DeviceCMYK, drawn 1:1 on a
+/// 16-bit page comes back as its samples through its colour space, each
+/// pixel `q16` of the light its components give — the components
+/// themselves, and 8.6.4.4's `(1 − c)(1 − k)` — computed here from the
+/// samples; an 8-bit render reads them as it always has.
+#[test]
+fn a_sixteen_bit_image_keeps_its_samples() {
+    let raw = |x: u32, y: u32, c: u32| (x * 13_001 + y * 4_099 + c * 21_871 + 1_234) % 65_536;
+    let fraction = |s: u32| f64::from(s) / 65_535.0;
+
+    let rgb: Vec<u32> = (0..4)
+        .flat_map(|y| (0..4).flat_map(move |x| (0..3).map(move |c| raw(x, y, c))))
+        .collect();
+    let (_, wide) = both(&page_with_image(
+        4,
+        4,
+        "/ColorSpace /DeviceRGB /BitsPerComponent 16",
+        &big_endian(&rgb),
+    ));
+    let mut refined = 0;
+    for y in 0..4 {
+        for x in 0..4 {
+            for c in 0..3 {
+                let expected = q16(fraction(raw(x, y, c)));
+                let got = sample(&wide, x, y, c as usize);
+                assert_eq!(got, expected, "DeviceRGB at ({x}, {y}), channel {c}");
+                refined += usize::from(got % 257 != 0);
+            }
+        }
+    }
+    assert!(refined > 0, "an image that refines no byte shows nothing");
+
+    let cmyk: Vec<u32> = (0..4)
+        .flat_map(|y| (0..4).flat_map(move |x| (0..4).map(move |c| raw(x, y, c) / 3)))
+        .collect();
+    let (_, wide) = both(&page_with_image(
+        4,
+        4,
+        "/ColorSpace /DeviceCMYK /BitsPerComponent 16",
+        &big_endian(&cmyk),
+    ));
+    for y in 0..4 {
+        for x in 0..4 {
+            let ink = |c: u32| fraction(raw(x, y, c) / 3);
+            let k = ink(3);
+            for c in 0..3 {
+                let expected = q16((1.0 - ink(c)) * (1.0 - k));
+                assert_eq!(
+                    sample(&wide, x, y, c as usize),
+                    expected,
+                    "DeviceCMYK at ({x}, {y}), channel {c}"
+                );
+            }
+        }
+    }
+}
+
+/// The samples `sixteen_bit/deep_ramp.j2k` holds, row-major: a byte of
+/// position on top of a byte of scramble, so every high byte and every low
+/// byte differs from its neighbours'.
+fn deep_ramp() -> Vec<u32> {
+    (0..16u32)
+        .flat_map(|y| (0..16u32).map(move |x| 256 * (x * 16 + y) + (x * 37 + y * 11 + 5) % 256))
+        .collect()
+}
+
+/// **A high-precision JPEG 2000 image keeps its samples** (RC-07.12): a
+/// codestream of sixteen bits a sample drawn 1:1 on a 16-bit page comes back
+/// as its samples, where an 8-bit render keeps the high byte alone. In the
+/// codestream's own grey each pixel is its sample exactly, held to that high
+/// byte. Through a `/Separation`, whose tint transform reads `1 − t` onto
+/// DeviceGray, each pixel is `q16` of that light: a space other than the
+/// device space of the codestream's components reads the samples at their
+/// own precision.
+///
+/// The codestream, `sixteen_bit/deep_ramp.j2k`, was written once from
+/// [`deep_ramp`]'s samples by Pillow 13.0.0's JPEG 2000 writer over OpenJPEG
+/// 2.5.4, reversibly: `Image.frombytes("I;16", (16, 16), samples).save(path,
+/// "JPEG2000", irreversible=False, no_jp2=True)`, the samples little-endian.
+/// The test holds the render to `deep_ramp`, so the tool supplied an input
+/// and decides nothing (ruling 13).
+#[test]
+fn a_high_precision_jpx_keeps_its_samples() {
+    let codestream = include_bytes!("sixteen_bit/deep_ramp.j2k");
+    let samples = deep_ramp();
+
+    let (narrow, wide) = both(&page_with_image(16, 16, "/Filter /JPXDecode", codestream));
+    let mut refined = 0;
+    for y in 0..16u32 {
+        for x in 0..16u32 {
+            let s = samples[(y * 16 + x) as usize];
+            assert_eq!(
+                u32::from(component(&narrow, x, y, 0)),
+                s >> 8,
+                "the 8-bit render's high byte at ({x}, {y})"
+            );
+            for c in 0..3 {
+                assert_eq!(
+                    sample(&wide, x, y, c),
+                    s,
+                    "its own grey at ({x}, {y}), channel {c}"
+                );
+            }
+            refined += usize::from(s % 257 != 0);
+        }
+    }
+    assert!(refined > 0, "a ramp that refines no byte shows nothing");
+
+    let (_, wide) = both(&page_with_image(
+        16,
+        16,
+        "/ColorSpace [/Separation /Ink /DeviceGray \
+         << /FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0] /N 1 >>] /Filter /JPXDecode",
+        codestream,
+    ));
+    for y in 0..16u32 {
+        for x in 0..16u32 {
+            let s = samples[(y * 16 + x) as usize];
+            assert_eq!(
+                sample(&wide, x, y, 0),
+                q16(1.0 - f64::from(s) / 65_535.0),
+                "through the /Separation at ({x}, {y})"
+            );
+        }
+    }
+}

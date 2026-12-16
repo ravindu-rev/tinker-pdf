@@ -563,6 +563,7 @@ mod tests {
     /// An opaque RGB image of `rgb`.
     fn opaque(rgb: Vec<u8>, width: u32, height: u32) -> DecodedImage {
         DecodedImage {
+            wide: None,
             width,
             height,
             rgb,

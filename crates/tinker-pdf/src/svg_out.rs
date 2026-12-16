@@ -2265,6 +2265,7 @@ mod tests {
             for stencil in [false, true] {
                 for interpolate in [false, true] {
                     let two = DecodedImage {
+                        wide: None,
                         width,
                         height,
                         rgb: Vec::new(),
@@ -2286,6 +2287,7 @@ mod tests {
                         plates: None,
                     };
                     let expanded = DecodedImage {
+                        wide: None,
                         width,
                         height,
                         rgb: rgb.clone(),
@@ -2322,6 +2324,7 @@ mod tests {
         }
 
         let short = DecodedImage {
+            wide: None,
             width,
             height,
             rgb: Vec::new(),

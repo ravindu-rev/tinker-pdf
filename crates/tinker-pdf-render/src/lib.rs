@@ -54,7 +54,7 @@ use tinker_pdf_raster::{
     image::{
         accumulate_image, accumulate_plate_image, draw_image, draw_plate_image, image_bounds_in,
         image_coverage, ImageDraw, ImageSource, PlatePyramid, PlateSource, Pyramid, SourceWindow,
-        Transform, TwoColour,
+        Transform, TwoColour, WideSamples,
     },
     mesh::{
         draw_mesh_over, draw_mesh_over_wide, draw_mesh_tints_over, MeshBuffer, MeshDraw,
@@ -668,6 +668,22 @@ pub struct DecodedImage {
     /// other image and every other draw, which then reaches plates as its
     /// light turned into ink.
     pub plates: Option<ImagePlates>,
+    /// For a draw on a 16-bit canvas ([`ImageRequest::sixteen`]), the
+    /// samples' light at sixteen bits beside `rgb`; `None` for a decode an
+    /// 8-bit canvas asked for (`docs/design/sixteen-bit.md`, "Images and
+    /// image runs").
+    pub wide: Option<DecodedWide>,
+}
+
+/// A decoded image's light at sixteen bits, as [`DecodedImage::wide`] holds it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DecodedWide {
+    /// Red, green and blue a sample, in `rgb`'s order, each channel's top
+    /// byte `rgb`'s byte: the samples above eight bits a `/BitsPerComponent
+    /// 16` image or a JPEG 2000 codestream holds, through its colour space.
+    /// Empty for an image no deeper than its bytes, whose samples are their
+    /// bytes widened.
+    pub rgb: Vec<u16>,
 }
 
 /// What an image's samples put on the plates of a render by a plate plan
@@ -828,6 +844,12 @@ pub struct ImageRequest {
     /// a stand-in's opacity would not settle for an image with opacity of its
     /// own. `None` shows all of it.
     pub visible: Option<UnitArea>,
+    /// Whether the draw is on a 16-bit canvas, which composites an image's
+    /// samples at sixteen bits where the decode keeps them deeper than a byte
+    /// ([`DecodedImage::wide`]); a decode is kept by this beside its size, so
+    /// a 16-bit page is never handed an 8-bit decode
+    /// (`docs/design/sixteen-bit.md`, "Images and image runs").
+    pub sixteen: bool,
 }
 
 impl ImageRequest {
@@ -838,6 +860,7 @@ impl ImageRequest {
         drawn: (f64::INFINITY, f64::INFINITY),
         reach: None,
         visible: None,
+        sixteen: false,
     };
 
     /// The request a draw makes whose unit square `to_device` maps into the
@@ -852,6 +875,7 @@ impl ImageRequest {
             drawn: (across, down),
             reach: None,
             visible: None,
+            sixteen: false,
         }
     }
 }
@@ -4481,6 +4505,7 @@ impl<'g> Renderer<'g> {
         ImageRequest {
             reach: area(if alone { shown } else { canvas }),
             visible: area(shown),
+            sixteen: self.canvas.format.is_wide(),
             ..ImageRequest::drawn_under(to_device)
         }
     }
@@ -6112,7 +6137,16 @@ impl<'g> Renderer<'g> {
             // A stencil's colour at sixteen bits, as a fill's is.
             tint_wide: tint.map(|_| light16(state.fill_wide).map(|c| c as u16)),
             image: ImageSource {
-                wide: None,
+                // The samples' light at sixteen bits, where the decode for a
+                // 16-bit canvas kept them deeper than a byte.
+                wide: image
+                    .wide
+                    .as_ref()
+                    .filter(|wide| !wide.rgb.is_empty())
+                    .map(|wide| WideSamples {
+                        rgb: &wide.rgb,
+                        alpha: &[],
+                    }),
                 width: image.width,
                 height: image.height,
                 rgb: &image.rgb,
@@ -9388,6 +9422,7 @@ mod tests {
             }
             self.cancel.cancel();
             Ok(Some(DecodedImage {
+                wide: None,
                 stencil: false,
                 family: ColorFamily::Rgb,
                 soft_masked: false,
@@ -9633,6 +9668,7 @@ mod tests {
             }
             let (r, g, b) = self.color;
             Ok(Some(DecodedImage {
+                wide: None,
                 stencil: false,
                 family: ColorFamily::Rgb,
                 soft_masked: false,
@@ -9669,6 +9705,7 @@ mod tests {
                 return Ok(None);
             }
             Ok(Some(DecodedImage {
+                wide: None,
                 stencil: false,
                 family: ColorFamily::Rgb,
                 soft_masked: false,
@@ -9742,6 +9779,7 @@ mod tests {
                 asked.push((name.to_vec(), *request, intent));
             }
             Some(DecodedImage {
+                wide: None,
                 width: 1,
                 height: 1,
                 rgb: vec![90, 90, 90],
@@ -10083,6 +10121,7 @@ mod tests {
                 _ => return Ok(None),
             };
             Ok(Some(DecodedImage {
+                wide: None,
                 width,
                 height,
                 rgb: (0..width * height * 3)
@@ -10656,6 +10695,7 @@ mod tests {
             let (stencil, interpolate) = (self.stencil, self.interpolate);
             if self.two_colour {
                 return Ok(Some(DecodedImage {
+                    wide: None,
                     width,
                     height,
                     rgb: Vec::new(),
@@ -10685,6 +10725,7 @@ mod tests {
                 alpha.push(a);
             }
             Ok(Some(DecodedImage {
+                wide: None,
                 width,
                 height,
                 rgb,
@@ -12844,6 +12885,7 @@ mod tests {
             _intent: RenderingIntent,
         ) -> Result<Option<DecodedImage>, String> {
             Ok(Some(DecodedImage {
+                wide: None,
                 stencil: false,
                 family: ColorFamily::Rgb,
                 soft_masked: false,
@@ -13238,6 +13280,7 @@ mod snapshot_tests {
                 _ => return Ok(None),
             };
             Ok(Some(DecodedImage {
+                wide: None,
                 stencil: false,
                 family: ColorFamily::Rgb,
                 soft_masked: false,
@@ -13946,6 +13989,7 @@ mod plate_tests {
                 _ => return Ok(None),
             };
             Ok(Some(DecodedImage {
+                wide: None,
                 stencil,
                 family: if stencil {
                     ColorFamily::Other
