@@ -19,9 +19,9 @@ use tinker_pdf_cos::{
     ObjRef, Object, WarningKind,
 };
 use tinker_pdf_filters::{
-    ccitt_decode, jbig2_decode, jpeg_decode, jpeg_decode_strips_sized, CcittParams, Jbig2Params,
-    JpegColor, JpegLayout, JpegScale, JpegSink, Warning as FilterWarning, MAX_JBIG2_SYMBOL_PIXELS,
-    MAX_JBIG2_WORK_MULTIPLE,
+    ccitt_decode, jbig2_decode, jpeg_decode, jpeg_decode_strips_sized, jpeg_decode_wide,
+    CcittParams, Jbig2Params, JpegColor, JpegLayout, JpegScale, JpegSink, Warning as FilterWarning,
+    MAX_JBIG2_SYMBOL_PIXELS, MAX_JBIG2_WORK_MULTIPLE,
 };
 use tinker_pdf_font::cmap::collection_character;
 use tinker_pdf_font::{
@@ -1586,12 +1586,19 @@ pub struct PageResources {
 /// output is exactly equivalent for those. Any other range is left alone
 /// rather than approximated.
 fn invert_if_decode_reverses(decode: &[(f64, f64)], rgb: &mut [u8]) {
-    if decode.is_empty() || !decode.iter().all(|(a, b)| *a > *b) {
+    if !decode_reverses(decode) {
         return;
     }
     for value in rgb.iter_mut() {
         *value = 255 - *value;
     }
+}
+
+/// Whether every pair of a `/Decode` array runs downward, which
+/// [`invert_if_decode_reverses`] reads as an image drawn in its codec's own
+/// colour turned negative.
+fn decode_reverses(decode: &[(f64, f64)]) -> bool {
+    !decode.is_empty() && decode.iter().all(|(a, b)| *a > *b)
 }
 
 /// Each colour of `rgb`, light read as sRGB three bytes a sample, as the
@@ -2152,11 +2159,8 @@ fn held_wide(value: u16, byte: u8) -> u16 {
 }
 
 /// The light at sixteen bits of `pixels` samples of `n` sixteen-bit
-/// components, big-endian, in `space` under `decode`
-/// (`docs/design/sixteen-bit.md`, "Images and image runs"): each pixel's
-/// components read as the sample loop reads them ([`component`]) and
-/// converted by [`ColorSpace::to_rgb16_in`] as `conversion` says, each
-/// channel held to the byte `rgb`, the image's light, holds for it.
+/// components, big-endian, in `space` under `decode`: [`light_of`] over
+/// samples whose largest value is 65 535.
 fn light16(
     space: &ColorSpace,
     samples: &[u8],
@@ -2166,17 +2170,35 @@ fn light16(
     conversion: icc::Conversion,
     rgb: &[u8],
 ) -> Vec<u16> {
+    let raw = |at: usize| match samples.get(at * 2..at * 2 + 2) {
+        Some(&[high, low]) => u32::from(u16::from_be_bytes([high, low])),
+        _ => 0,
+    };
+    light_of(space, pixels, n, decode, conversion, rgb, (65_535.0, raw))
+}
+
+/// The light at sixteen bits of `pixels` samples of `n` components above
+/// eight bits, in `space` under `decode` (`docs/design/sixteen-bit.md`,
+/// "Images and image runs"): `raw` reads the image's `i`th component, of
+/// which `max` is the depth's largest value; each pixel's components are
+/// read as the sample loop reads them ([`component`]) and converted by
+/// [`ColorSpace::to_rgb16_in`] as `conversion` says, each channel held to
+/// the byte `rgb`, the image's light, holds for it.
+fn light_of(
+    space: &ColorSpace,
+    pixels: usize,
+    n: usize,
+    decode: &[(f64, f64)],
+    conversion: icc::Conversion,
+    rgb: &[u8],
+    (max, raw): (f64, impl Fn(usize) -> u32),
+) -> Vec<u16> {
     let mut out = Vec::with_capacity(pixels.saturating_mul(3));
     let mut components = Vec::with_capacity(n);
     for pixel in 0..pixels {
         components.clear();
         for c in 0..n {
-            let at = (pixel * n + c) * 2;
-            let value = match samples.get(at..at + 2) {
-                Some(&[high, low]) => u32::from(u16::from_be_bytes([high, low])),
-                _ => 0,
-            };
-            components.push(component(space, decode, c, value, 65_535.0));
+            components.push(component(space, decode, c, raw(pixel * n + c), max));
         }
         let wide = space.to_rgb16_in(&components, conversion);
         for (channel, value) in wide.into_iter().enumerate() {
@@ -8244,7 +8266,7 @@ impl PageResources {
             room,
             plates,
             proof,
-            sixteen: _,
+            sixteen,
         } = ask;
         let indexed = matches!(named, Some(ColorSpace::Indexed { .. }));
         let (request, room) = if indexed {
@@ -8322,8 +8344,27 @@ impl PageResources {
             width: layout.full_width,
             height: layout.full_height,
         });
+        // For a 16-bit canvas, a frame above eight bits at its own precision,
+        // held to the bytes above; a reduced decode's are averaged, an
+        // indexed image's are indices, and a proof's are the device's, so
+        // those keep their bytes widened, as a separations render, on its
+        // 8-bit plates, never asks.
+        let deep = sixteen
+            && layout.precision > 8
+            && layout.scale == JpegScale::Full
+            && !indexed
+            && proof.is_none()
+            && plates.is_none();
+        let wide = sixteen.then(|| DecodedWide {
+            rgb: if deep {
+                let drawn = into.space.as_ref().map(|(space, _)| space);
+                Self::jpeg_light16(raw, drawn, decode, conversion, &rgb)
+            } else {
+                Vec::new()
+            },
+        });
         let image = DecodedImage {
-            wide: None,
+            wide,
             width: layout.width,
             height: layout.height,
             rgb,
@@ -8338,6 +8379,68 @@ impl PageResources {
             plates,
         };
         Ok((image, frame))
+    }
+
+    /// A JPEG frame above eight bits, at its own precision, as the light at
+    /// sixteen bits of the image whose bytes `rgb` holds: the frame decoded
+    /// again whole and unnarrowed ([`jpeg_decode_wide`]), each sample read in
+    /// `drawn`, the space the strips were drawn in, under `/Decode`, or in its
+    /// own colour's device space with `/Decode` turning the light negative as
+    /// [`invert_if_decode_reverses`] turns the bytes — each channel held to
+    /// its byte (`docs/design/sixteen-bit.md`, "Images and image runs").
+    /// Empty, the bytes widened, where the frame does not decode again to
+    /// the bytes' size.
+    fn jpeg_light16(
+        raw: &[u8],
+        drawn: Option<&ColorSpace>,
+        decode: &[(f64, f64)],
+        conversion: icc::Conversion,
+        rgb: &[u8],
+    ) -> Vec<u16> {
+        let Ok(frame) = jpeg_decode_wide(raw, JPEG_CEILING) else {
+            return Vec::new();
+        };
+        let pixels = (frame.width as usize).saturating_mul(frame.height as usize);
+        let n = usize::from(jpeg_components(frame.color));
+        if rgb.len() != pixels.saturating_mul(3) || frame.samples.len() != pixels.saturating_mul(n)
+        {
+            return Vec::new();
+        }
+        let max = f64::from((1u32 << frame.precision) - 1);
+        let raw = |at: usize| u32::from(frame.samples.get(at).copied().unwrap_or(0));
+        match drawn {
+            Some(space) => light_of(space, pixels, n, decode, conversion, rgb, (max, raw)),
+            None => {
+                let own = match frame.color {
+                    JpegColor::Gray => ColorSpace::DeviceGray,
+                    JpegColor::Rgb => ColorSpace::DeviceRgb,
+                    JpegColor::Cmyk | JpegColor::CmykInverted => ColorSpace::DeviceCmyk,
+                };
+                // The bytes were turned after their conversion, so the light
+                // is held to the bytes as they were before it, then turned.
+                let reverses = decode_reverses(decode);
+                let before: Vec<u8> = if reverses {
+                    rgb.iter().map(|&b| 255 - b).collect()
+                } else {
+                    rgb.to_vec()
+                };
+                let mut light = light_of(
+                    &own,
+                    pixels,
+                    n,
+                    &[],
+                    icc::Conversion::default(),
+                    &before,
+                    (max, raw),
+                );
+                if reverses {
+                    for value in &mut light {
+                        *value = 65_535 - *value;
+                    }
+                }
+                light
+            }
+        }
     }
 
     /// A JPEG 2000 image's pixels, ready to blit (8.9.5.4), in `named`, the

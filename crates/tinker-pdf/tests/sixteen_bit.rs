@@ -760,3 +760,85 @@ fn a_high_precision_jpx_keeps_its_samples() {
         }
     }
 }
+
+/// An 8×8 grey JPEG of twelve bits a sample (T.81 B.2.2, an SOF1 frame), made
+/// here byte by byte: quantisation by ones, one DC code standing for category
+/// 6 and one AC code for the end of block, and a block whose DC is 56 and
+/// whose AC terms are all zero. Its sample is the middle level 2 048 plus the
+/// transform's two floored products of that DC, 6, so 2 054 at every pixel:
+/// a value whose low four bits narrowing to eight drops, `2 054 >> 4` being
+/// the byte 128 an 8-bit render draws.
+fn twelve_bit_jpeg() -> Vec<u8> {
+    let mut out = vec![0xFF, 0xD8];
+    out.extend_from_slice(&[0xFF, 0xDB, 0x00, 0x43, 0x00]);
+    out.extend_from_slice(&[1; 64]);
+    out.extend_from_slice(&[
+        0xFF, 0xC1, 0x00, 0x0B, 0x0C, 0x00, 0x08, 0x00, 0x08, 0x01, 0x01, 0x11, 0x00,
+    ]);
+    for (class, symbol) in [(0x00, 6), (0x10, 0)] {
+        out.extend_from_slice(&[0xFF, 0xC4, 0x00, 0x14, class]);
+        let mut counts = [0u8; 16];
+        counts[1] = 1;
+        out.extend_from_slice(&counts);
+        out.push(symbol);
+    }
+    out.extend_from_slice(&[0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3F, 0x00]);
+    // The DC code `00`, its six bits `111000`, the end of block `00`, and
+    // ones to the byte.
+    out.extend_from_slice(&[0b0011_1000, 0b0011_1111]);
+    out.extend_from_slice(&[0xFF, 0xD9]);
+    out
+}
+
+/// **A twelve-bit JPEG keeps its precision on a 16-bit page** (RC-07.13):
+/// the frame's sample, 2 054 of 4 095, drawn in its own grey comes back as
+/// `q16(2 054 / 4 095)` held to the 8-bit render's byte rather than that byte
+/// widened; under a reversing `/Decode` as its negative; and through a
+/// `/Separation` whose tint `t` gives the grey `1 − t` as `q16(1 − t)` held
+/// to its byte. The 8-bit render draws the narrowed byte as it always has.
+#[test]
+fn a_twelve_bit_jpeg_keeps_its_precision_on_a_sixteen_bit_page() {
+    let jpeg = twelve_bit_jpeg();
+    let level = 2_054.0 / 4_095.0;
+    let keys = |more: &str| format!("/BitsPerComponent 8 /Filter /DCTDecode {more}");
+
+    let (narrow, wide) = both(&page_with_image(
+        8,
+        8,
+        &keys("/ColorSpace /DeviceGray"),
+        &jpeg,
+    ));
+    assert_eq!(component(&narrow, 3, 3, 0), 128, "the narrowed byte");
+    held_everywhere(&narrow, &wide, "its own grey", |_, _| q16(level));
+    assert_eq!(sample(&wide, 3, 3, 0), 32_872, "q16(2 054 / 4 095)");
+    assert_ne!(sample(&wide, 3, 3, 0), 257 * 128, "not the byte widened");
+
+    let (narrow, wide) = both(&page_with_image(
+        8,
+        8,
+        &keys("/ColorSpace /DeviceGray /Decode [1 0]"),
+        &jpeg,
+    ));
+    assert_eq!(component(&narrow, 3, 3, 0), 127, "the byte turned");
+    held_everywhere(&narrow, &wide, "its own grey turned", |_, _| {
+        65_535 - q16(level)
+    });
+
+    let (narrow, wide) = both(&page_with_image(
+        8,
+        8,
+        &keys(
+            "/ColorSpace [/Separation /Ink /DeviceGray \
+             << /FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0] /N 1 >>]",
+        ),
+        &jpeg,
+    ));
+    held_everywhere(&narrow, &wide, "through the /Separation", |_, _| {
+        q16(1.0 - level)
+    });
+    assert_ne!(
+        sample(&wide, 3, 3, 0),
+        257 * u32::from(component(&narrow, 3, 3, 0)),
+        "not the byte widened"
+    );
+}

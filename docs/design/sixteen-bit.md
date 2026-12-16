@@ -410,7 +410,7 @@ are reached only from a 16-bit canvas.
     and returning its samples through its colour space; `images.rs`,
     `jpx_images.rs`, `inline_images.rs` and the `image` and `jpx`
     fingerprints pass unchanged.
-12. **RC-07.13, twelve-bit JPEG.** Exit: `jpeg.rs`'s
+12. **RC-07.13, landed: twelve-bit JPEG.** Exit: `jpeg.rs`'s
     `a_twelve_bit_frame_hands_back_twelve_bits_when_asked`; `sixteen_bit.rs`'s
     `a_twelve_bit_jpeg_keeps_its_precision_on_a_sixteen_bit_page`;
     `jpeg_census.rs` and the decoder's tests pass unchanged.

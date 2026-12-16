@@ -51,8 +51,9 @@ names what would move it.
   `/BitsPerComponent` as 1, 2, 4, 8 or 16 and nothing wider, so a widened
   sample would be narrowed again one stage later, where the narrowing is
   less visible rather than absent. It is **not the same bargain as JPEG's
-  twelve-bit frames**, which decode and are narrowed to eight on the way out
-  with `JpegPrecisionNarrowed` recorded: a JPEG coefficient path is fixed at
+  twelve-bit frames**, which decode at twelve, narrowed to eight on the way
+  out of an 8-bit render with `JpegPrecisionNarrowed` recorded and kept for a
+  16-bit one: a JPEG coefficient path is fixed at
   the frame's own precision and only the *sample* needed narrowing, while a
   JPEG 2000 coefficient's magnitude grows with `R_b` by E.1, so there is no
   stage at which the wide value does not have to exist. T.800 says the same

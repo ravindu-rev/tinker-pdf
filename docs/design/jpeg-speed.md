@@ -42,8 +42,10 @@ rule, guard A7's JPEG half, and the memory plan for 1.3 times the output.
 - **The lossless and differential frames.** SOF3, SOF7, SOF11 and SOF15 stay
   refused as `JpegError::Lossless`, and SOF5, SOF6, SOF13 and SOF14 as
   `JpegError::Differential`.
-- **A 16-bit sample path.** A twelve-bit frame is narrowed to eight bits and
-  says so (`Warning::JpegPrecisionNarrowed`), at every scale.
+- **A 16-bit strip decode.** The strip decodes narrow a twelve-bit frame to
+  eight bits and say so (`Warning::JpegPrecisionNarrowed`), at every scale;
+  `jpeg_decode_wide` keeps its precision at full size alone, the image
+  painted whole rather than a strip at a time.
 - **ICC and CMYK conversion throughput**, P-22's: a CMYK image is converted as
   it is today, a strip at a time.
 - **`unsafe` and SIMD intrinsics.** H-16's default: safe code shaped for the

@@ -940,11 +940,17 @@ draws (`ImageSource::wide`):
 - a JPEG 2000 codestream above eight bits, at its own precision: in its own
   colour, or a device space of its components, held to the high byte an
   8-bit render keeps; in any other space, through that space as a stream's
-  samples are.
+  samples are;
+- a JPEG frame of twelve bits decoded at full size, decoded again whole at
+  its own precision (`jpeg_decode_wide`): each sample read over 4 095 in the
+  space its strips were drawn in, under `/Decode`, or in its own colour's
+  device space, a reversing `/Decode` turning the light negative as it turns
+  the bytes, and held to the byte the narrowed decode gives.
 
-An image no deeper than its bytes, a soft mask's opacity, a premultiplied
-opacity's division, a proof's device values, and an image a command stream
-carries, which holds its bytes alone, are their bytes widened.
+An image no deeper than its bytes, a JPEG decoded at a reduced scale or
+under an `/Indexed` space, a soft mask's opacity, a premultiplied opacity's
+division, a proof's device values, and an image a command stream carries,
+which holds its bytes alone, are their bytes widened.
 
 **The facade at sixteen bits** (RC-07.9). `RenderOptions::format` takes
 `Gray16`, `GrayA16`, `Rgb16`, `Rgba16`, `Bgr16`, `Bgra16`, and `CmykA16` with

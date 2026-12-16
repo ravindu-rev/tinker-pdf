@@ -120,12 +120,10 @@ pub struct JpegImage {
     /// Interleaved samples, one byte each.
     ///
     /// **Eight bits whatever the frame's precision was.** A 12-bit frame is
-    /// decoded at twelve and narrowed here, because every `PixelFormat` this
-    /// engine rasters into is eight bits deep and a 16-bit sample path would
-    /// be a change to the raster rather than to this decoder. The narrowing is
-    /// reported as [`Warning::JpegPrecisionNarrowed`] and [`JpegImage::precision`]
-    /// says what it came from, so a later caller that grows a wider path knows
-    /// where to look.
+    /// decoded at twelve and narrowed here, `>> (P − 8)`; the narrowing is
+    /// reported as [`Warning::JpegPrecisionNarrowed`] and
+    /// [`JpegImage::precision`] says what it came from. [`decode_wide`] hands
+    /// the frame back unnarrowed, for a page of sixteen bits a component.
     pub data: Vec<u8>,
     /// T.81 B.2.2's `P`: the frame's sample precision, 8 or 12.
     pub precision: u8,
@@ -962,6 +960,163 @@ fn colour_of(components: usize, adobe_seen: bool) -> Option<JpegColor> {
 /// Decodes a JPEG, at full size.
 pub fn decode(data: &[u8], max_output: usize) -> Result<JpegImage, JpegError> {
     decode_counted(data, max_output).0
+}
+
+/// A JPEG decoded at its frame's own precision ([`decode_wide`]).
+#[derive(Clone, Debug)]
+pub struct JpegWide {
+    /// Width in pixels.
+    pub width: u32,
+    /// Height in pixels.
+    pub height: u32,
+    /// What the components mean.
+    pub color: JpegColor,
+    /// T.81 B.2.2's `P`, 8 or 12: each sample is in `0..2^P`.
+    pub precision: u8,
+    /// Interleaved samples, as [`JpegImage::data`] interleaves its bytes. A
+    /// sample narrowed as [`decode`] narrows, `>> (P − 8)`, is the byte it
+    /// hands out wherever no conversion between components stands between
+    /// the transform and the image: every sample of a grey frame.
+    pub samples: Vec<u16>,
+    /// What the decoder tolerated; never [`Warning::JpegPrecisionNarrowed`],
+    /// since nothing was narrowed.
+    pub warnings: Vec<Warning>,
+}
+
+/// Decodes a JPEG at full size and at its frame's own precision: a B.2.2
+/// twelve-bit frame's samples unnarrowed, which [`decode`] narrows to eight
+/// bits and reports ([`Warning::JpegPrecisionNarrowed`]). Each sample is the
+/// transform's own level, each component's replicated over the image columns
+/// and rows it covers as [`decode`]'s are, and YCbCr converted to RGB by the
+/// same expressions about the frame's own level shift `2^(P−1)` and ceiling
+/// `2^P − 1` (`docs/design/sixteen-bit.md`, "Images and image runs").
+pub fn decode_wide(data: &[u8], max_output: usize) -> Result<JpegWide, JpegError> {
+    let scanned = scan_frame(data, max_output, JpegScale::Full, None)?;
+    finish_wide(scanned, max_output)
+}
+
+/// Paints a frame's coefficients at full size and at its own precision, the
+/// image whole: [`decode_wide`]'s end.
+fn finish_wide(scanned: Scanned, max_output: usize) -> Result<JpegWide, JpegError> {
+    let Scanned {
+        components,
+        quant,
+        width,
+        height,
+        adobe_seen,
+        adobe_transform,
+        precision,
+        warnings,
+        ..
+    } = scanned;
+    if width == 0 || height == 0 || components.is_empty() {
+        return Err(JpegError::Truncated);
+    }
+    let Some(color) = colour_of(components.len(), adobe_seen) else {
+        return Err(JpegError::UnsupportedComponents);
+    };
+    if width
+        .saturating_mul(height)
+        .saturating_mul(components.len())
+        > max_output
+    {
+        return Err(JpegError::Truncated);
+    }
+    let half = 1u16 << (precision - 1);
+    let h_max = components.iter().map(|c| c.h).max().unwrap_or(1).max(1);
+    let v_max = components.iter().map(|c| c.v).max().unwrap_or(1).max(1);
+    // Each component's samples over the image, a sample replicated over the
+    // columns and rows it covers; a pixel no block covers keeps the middle
+    // level, as a plane's 128 is at eight bits.
+    let planes: Vec<Vec<u16>> = components
+        .iter()
+        .map(|component| {
+            let mut plane = vec![half; width * height];
+            let (sx, sy) = (h_max / component.h.max(1), v_max / component.v.max(1));
+            let table = quant.get(component.quant).copied().unwrap_or([1; 64]);
+            let mut block = [0i32; 64];
+            let mut pixels = [0u16; 64];
+            for by in 0..component.blocks_y {
+                for bx in 0..component.blocks_x {
+                    match component.block(bx, by) {
+                        Some(source) => {
+                            dequantise(source, &table, &mut block);
+                            idct_block_wide(&block, precision, &mut pixels);
+                        }
+                        None => pixels = [half; 64],
+                    }
+                    for (py, line) in pixels.chunks_exact(8).enumerate() {
+                        let top = (by * 8 + py) * sy;
+                        for (px, &value) in line.iter().enumerate() {
+                            let left = (bx * 8 + px) * sx;
+                            for y in top..(top + sy).min(height) {
+                                let row = y * width;
+                                if let Some(run) = plane
+                                    .get_mut(row + left.min(width)..row + (left + sx).min(width))
+                                {
+                                    run.fill(value);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            plane
+        })
+        .collect();
+
+    let ceiling = f32::from(((1u32 << precision) - 1) as u16);
+    let middle = f32::from(half);
+    let ycc = |y: u16, cb: u16, cr: u16| -> [u16; 3] {
+        let y = f32::from(y);
+        let cb = f32::from(cb) - middle;
+        let cr = f32::from(cr) - middle;
+        [
+            (y + 1.402 * cr).clamp(0.0, ceiling) as u16,
+            (y - 0.344_136 * cb - 0.714_136 * cr).clamp(0.0, ceiling) as u16,
+            (y + 1.772 * cb).clamp(0.0, ceiling) as u16,
+        ]
+    };
+    let transform = adobe_transform.unwrap_or(0);
+    let top = ((1u32 << precision) - 1) as u16;
+    let at = |plane: usize, i: usize| {
+        planes
+            .get(plane)
+            .and_then(|p| p.get(i))
+            .copied()
+            .unwrap_or(half)
+    };
+    let mut samples = Vec::with_capacity(width * height * color.components());
+    for i in 0..width * height {
+        match color {
+            JpegColor::Gray => samples.push(at(0, i)),
+            JpegColor::Rgb => samples.extend_from_slice(&ycc(at(0, i), at(1, i), at(2, i))),
+            JpegColor::Cmyk | JpegColor::CmykInverted => {
+                // Transform 2 is YCCK; Adobe writes CMYK inverted.
+                let values = if transform == 2 {
+                    let [r, g, b] = ycc(at(0, i), at(1, i), at(2, i));
+                    [r, g, b, at(3, i)]
+                } else {
+                    [at(0, i), at(1, i), at(2, i), at(3, i)]
+                };
+                for value in values {
+                    samples.push(if color == JpegColor::CmykInverted {
+                        top - value
+                    } else {
+                        value
+                    });
+                }
+            }
+        }
+    }
+    Ok(JpegWide {
+        width: width as u32,
+        height: height as u32,
+        color,
+        precision,
+        samples,
+        warnings,
+    })
 }
 
 /// [`decode`], and the steps it took (`docs/design/resource-exhaustion.md`,
@@ -2871,14 +3026,36 @@ fn column_shape(rows: u8) -> (bool, bool) {
 /// holds this to it. Determinism matters more here than the last unit of
 /// precision (ruling 4).
 fn idct_block(input: &[i32; 64], precision: u8, out: &mut [u8; 64]) {
-    // A.3.1's level shift is `2^(P-1)`, and the clamp is to the frame's own
-    // range. A 12-bit sample is then narrowed to the eight this crate hands
-    // out -- see [`JpegImage::data`] -- which for `P = 8` is a shift of zero
-    // and leaves the byte untouched.
+    // A 12-bit sample is narrowed to the eight this crate hands out -- see
+    // [`JpegImage::data`] -- which for `P = 8` is a shift of zero and leaves
+    // the byte untouched.
+    let narrow = precision - 8;
+    idct_block_as(
+        input,
+        precision,
+        &|sample: i64| (sample >> narrow) as u8,
+        out,
+    );
+}
+
+/// [`idct_block`] at the frame's own precision, unnarrowed: each sample the
+/// level [`idct_block`] narrows, as [`decode_wide`] hands it out.
+fn idct_block_wide(input: &[i32; 64], precision: u8, out: &mut [u16; 64]) {
+    idct_block_as(input, precision, &|sample: i64| sample as u16, out);
+}
+
+/// The inverse transform of one block, each sample A.3.1's level — the sum
+/// floored by `>> 14`, shifted by `2^(P-1)` and clamped to the frame's own
+/// range — written through `store`.
+fn idct_block_as<T: Copy>(
+    input: &[i32; 64],
+    precision: u8,
+    store: &impl Fn(i64) -> T,
+    out: &mut [T; 64],
+) {
     let half = 1i64 << (precision - 1);
     let ceiling = (1i64 << precision) - 1;
-    let narrow = precision - 8;
-    let level = |sum: i64| (((sum >> 14) + half).clamp(0, ceiling) >> narrow) as u8;
+    let level = |sum: i64| store(((sum >> 14) + half).clamp(0, ceiling));
 
     let profile = Profile::of(input);
     let kernel = &*KERNEL;
@@ -2889,7 +3066,10 @@ fn idct_block(input: &[i32; 64], precision: u8, out: &mut [u8; 64]) {
     if profile.rows == 1 && profile.ac & 1 == 0 {
         // No AC term: one row of one product, then one column of one.
         multiplied(2);
-        out.fill(dc_level(input.first().copied().unwrap_or(0), precision));
+        out.fill(store(dc_wide(
+            input.first().copied().unwrap_or(0),
+            precision,
+        )));
         return;
     }
     if profile.largest <= LANE_BOUND {
@@ -2913,12 +3093,12 @@ fn row_sums<T: Sum>(v: &[T; 8], kernel: &Kernel, ac: bool, high: bool) -> [T; 8]
 
 /// [`idct_block`] for a block within [`LANE_BOUND`]: rows in `i32`, then the
 /// eight columns as lanes.
-fn lane_transform(
+fn lane_transform<T>(
     input: &[i32; 64],
     profile: Profile,
     kernel: &Kernel,
-    level: &impl Fn(i64) -> u8,
-    out: &mut [u8; 64],
+    level: &impl Fn(i64) -> T,
+    out: &mut [T; 64],
 ) {
     let mut rows = [Lanes::default(); 8];
     for (index, (row, coefficients)) in rows.iter_mut().zip(input.chunks_exact(8)).enumerate() {
@@ -2949,12 +3129,12 @@ fn lane_transform(
 /// [`idct_block`] for a block past [`LANE_BOUND`]: the same shapes in `i64`,
 /// the row pass's floored sums truncated to `i32` as the direct transform's
 /// are.
-fn wide_transform(
+fn wide_transform<T>(
     input: &[i32; 64],
     profile: Profile,
     kernel: &Kernel,
-    level: &impl Fn(i64) -> u8,
-    out: &mut [u8; 64],
+    level: &impl Fn(i64) -> T,
+    out: &mut [T; 64],
 ) {
     let mut rows = [[0i32; 8]; 8];
     for (index, (row, coefficients)) in rows.iter_mut().zip(input.chunks_exact(8)).enumerate() {
@@ -3002,11 +3182,16 @@ fn wide_transform(
 /// block at 1/8 has none: so a flat block is the same level at every scale
 /// (`docs/design/jpeg-speed.md`, "The reduced transforms").
 fn dc_level(dc: i32, precision: u8) -> u8 {
+    (dc_wide(dc, precision) >> (precision - 8)) as u8
+}
+
+/// [`dc_level`] at the frame's own precision, unnarrowed.
+fn dc_wide(dc: i32, precision: u8) -> i64 {
     let k0 = i64::from(KERNEL.k0);
     let half = 1i64 << (precision - 1);
     let ceiling = (1i64 << precision) - 1;
     let row = (i64::from(dc) * k0) >> 14;
-    ((((row * k0) >> 14) + half).clamp(0, ceiling) >> (precision - 8)) as u8
+    (((row * k0) >> 14) + half).clamp(0, ceiling)
 }
 
 /// The largest magnitude a kept coefficient enters a reduced transform with:
@@ -3213,6 +3398,83 @@ mod tests {
         out[at + 1] = marker;
         out[at + 4] = precision;
         out
+    }
+
+    /// [`tiny_gray_at`] whose one block's DC difference is 56, so its sample
+    /// is the middle level plus six, 56 times the transform's DC constant
+    /// floored by `>> 14` once a pass ([`dc_wide`]): 2 054 at twelve bits,
+    /// whose low four bits a narrowing to eight drops.
+    fn tiny_gray_dc56(marker: u8, precision: u8) -> Vec<u8> {
+        let mut out = tiny_gray_at(marker, precision);
+        // The DC table's one code, `00`, stands for category 6 rather than 0.
+        let dht = out
+            .windows(4)
+            .position(|w| w == [0xFF, 0xC4, 0x00, 0x14])
+            .expect("the fixture has a DC table");
+        out[dht + 4 + 1 + 16] = 6;
+        // The entropy data: the DC code and its six bits, 56, then the EOB.
+        let eoi = out.len() - 2;
+        out.splice(eoi - 1..eoi, [0b0011_1000, 0b0011_1111]);
+        out
+    }
+
+    /// **A twelve-bit frame hands back twelve bits when asked** (RC-07.13):
+    /// [`decode_wide`] answers a twelve-bit frame's sample at twelve bits,
+    /// unnarrowed and with nothing reported narrowed, and narrowing it as
+    /// [`decode`] narrows, `>> 4`, gives the byte `decode` hands out, which
+    /// still says it narrowed; an eight-bit frame's samples are its bytes.
+    #[test]
+    fn a_twelve_bit_frame_hands_back_twelve_bits_when_asked() {
+        for (frame, what) in [
+            (tiny_gray_at(0xC1, 12), "a flat frame"),
+            (tiny_gray_dc56(0xC1, 12), "a frame of DC 56"),
+        ] {
+            let wide = decode_wide(&frame, 1 << 20).expect("SOF1 at twelve bits decodes");
+            let today = decode(&frame, 1 << 20).expect("and decodes narrowed");
+            assert_eq!(
+                (wide.width, wide.height, wide.precision),
+                (1, 1, 12),
+                "{what}"
+            );
+            assert!(
+                wide.samples.iter().all(|&s| s < 4096),
+                "{what}: twelve-bit samples"
+            );
+            assert!(
+                !wide.warnings.contains(&Warning::JpegPrecisionNarrowed),
+                "{what}: nothing narrowed"
+            );
+            assert_eq!(
+                today.warnings,
+                vec![Warning::JpegPrecisionNarrowed],
+                "{what}"
+            );
+            let narrowed: Vec<u8> = wide.samples.iter().map(|&s| (s >> 4) as u8).collect();
+            assert_eq!(narrowed, today.data, "{what}: narrowed, today's bytes");
+        }
+        let flat = decode_wide(&tiny_gray_at(0xC1, 12), 1 << 20).expect("it decodes");
+        assert_eq!(
+            flat.samples,
+            vec![2048],
+            "A.3.1's level shift at twelve bits"
+        );
+        let deep = decode_wide(&tiny_gray_dc56(0xC1, 12), 1 << 20).expect("it decodes");
+        let k0 = i64::from(KERNEL.k0);
+        let six = (((56 * k0) >> 14) * k0) >> 14;
+        assert_eq!(six, 6, "the DC's two floored products");
+        assert_eq!(deep.samples, vec![2054], "six above the middle level");
+        assert_eq!(i64::from(deep.samples[0]), dc_wide(56, 12));
+        assert_ne!(deep.samples[0] & 0xF, 0, "low bits a narrowing drops");
+
+        let eight = tiny_gray_dc56(0xC1, 8);
+        let wide = decode_wide(&eight, 1 << 20).expect("SOF1 at eight bits decodes");
+        let today = decode(&eight, 1 << 20).expect("it decodes");
+        let bytes: Vec<u8> = wide.samples.iter().map(|&s| s as u8).collect();
+        assert_eq!(
+            bytes, today.data,
+            "an eight-bit frame's samples are its bytes"
+        );
+        assert_eq!(wide.precision, 8);
     }
 
     /// **B.2.2 allows twelve bits, and only outside the baseline frame.**

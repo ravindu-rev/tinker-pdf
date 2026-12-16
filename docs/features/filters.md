@@ -95,11 +95,17 @@ and EOB runs (T.81 G.1.1.1.1) all decode — and the **arithmetic** frames
 beside them: **SOF9 and SOF10**, which are those same two
 DCT processes with Annex D's entropy coder in place of Annex C's. **B.2.2's
 twelve-bit precision decodes too**, outside the baseline frame where the clause allows it:
-A.3.1's level shift is `2^(P-1)` rather than 128, and the samples are narrowed
-to eight on the way out with `JpegPrecisionNarrowed` recorded, because every
-`PixelFormat` this engine rasters into is eight bits deep and a wider sample
-path is a change to the raster rather than to this codec. `JpegImage::precision`
-says what the frame declared. Pixels are made a
+A.3.1's level shift is `2^(P-1)` rather than 128. `jpeg_decode` and the strip
+decodes narrow the samples to eight on the way out, `>> (P − 8)`, with
+`JpegPrecisionNarrowed` recorded, and `JpegImage::precision` says what the
+frame declared. **`jpeg_decode_wide` keeps them**: the frame at full size and
+at its own precision, `u16` samples in `0..2^P` with nothing narrowed or
+reported narrowed — each component's transform level replicated over the
+columns and rows it covers, YCbCr and YCCK converted by the eight-bit
+expressions about the frame's own level shift and ceiling `2^P − 1`, Adobe's
+inverted CMYK turned against that ceiling — so a grey frame's sample narrowed
+as the strips narrow is the byte they hand out. A render on a page of sixteen
+bits a component asks for it (`docs/features/rendering.md`). Pixels are made a
 strip at a time: one MCU row of each component dequantised, transformed by an
 integer separable IDCT, replicated across the image's width and
 colour-converted into the strip, so no whole-image plane is held beside the
