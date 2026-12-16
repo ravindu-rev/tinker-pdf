@@ -1645,6 +1645,28 @@ and forced colours draw grey coverage, so neither reads the order
 `render_regions.rs`'s `an_lcd_text_tile_is_the_page_under_it`,
 `glyph_cache.rs`'s `a_grey_mask_and_a_stripe_mask_are_two_keys`).
 
+**Text contrast** ([design](../design/lcd-text.md), "The contrast control").
+`RenderOptions::text_contrast`, 0 to 8 and 0 by default, reaches the renderer
+through `render_layer_with` (`Renderer::with_text_contrast`), and a tiling
+cell's renderer through `TileRequest::text_contrast`. At a level `L` above 0
+every glyph's coverage — grey, or each of a stripe pixel's three — is taken
+through `T_L(c) = c + (L·c·(255 − c) + 1020) / 2040`, a table built once a
+render, after it is measured and before the text level quantises it and the
+clip and the soft mask multiply into it: in the glyph's mask, whose keys in
+the render's cache, the document's and a tiling cell's hold the level
+(`MaskKey::contrast`), and in the coverage of a glyph drawn as a path, filled,
+stroked or through a pattern. The curve keeps 0 and 255, never decreases and
+never lightens, and darkens a half-covered pixel to 144, 160, 176 and 192 at
+levels 2, 4, 6 and 8; level 0 is the identity and moves no byte. On a 16-bit
+canvas a glyph drawn as a path takes the curve's formula over `0..=65 535`,
+held to the byte curve's answer for its top byte. Only coverage takes it: a
+constant alpha, a soft mask and the colour stay the document's, and fills,
+strokes, images, shadings, a text clip made at `ET` and the paints of a Type 3
+glyph's procedure keep theirs (`lcd_text.rs`'s
+`contrast_maps_each_glyph_coverage_through_its_curve`, `glyph.rs`'s
+`the_contrast_curve_is_the_design_s_formula` and
+`the_contrast_curve_at_sixteen_bits_tops_out_at_the_byte_curve`).
+
 **Optional content** (8.11). The render's configuration — the catalog's
 `/OCProperties` `/D`, or the entry of `/Configs` `RenderOptions::layers`
 chooses — and the overrides it names are resolved once a render, by the
@@ -2512,6 +2534,7 @@ empty), `graphics_bits` and `text_bits` (8 each; the bits of coverage each
 class keeps), `hard_edge` (`HardEdge::Half`; the rule at 0 bits),
 `thinnest_line` (`None`; the thinnest stroke, in device pixels), `subpixel`
 (`None`; a `SubpixelOrder` draws text in a panel's stripes, above),
+`text_contrast` (0; up to 8 darkens glyph coverage through one curve, above),
 `transparent` (off; on starts a page whose format has alpha with
 nothing painted rather than white), `premultiplied` (off), `stats` (off;
 on counts the render's work, below) and `parallelism` (`Parallelism::Serial`;

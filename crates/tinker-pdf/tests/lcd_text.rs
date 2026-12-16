@@ -433,3 +433,156 @@ fn a_document_keeps_its_stripe_masks_apart_from_its_grey_ones() {
         }
     }
 }
+
+/// The text contrast curve at `level`, as the design writes it:
+/// `T_L(c) = c + (L·c·(255 − c) + 1020) / 2040`, in integers.
+fn curve(level: u8, c: u8) -> u8 {
+    let (level, c) = (u32::from(level), u32::from(c));
+    u8::try_from(c + (level * c * (255 - c) + 1020) / 2040).expect("a byte")
+}
+
+/// The page rendered at `scale` with `subpixel` and the text contrast
+/// `level`.
+fn contrasted(
+    document: &Document,
+    scale: f64,
+    subpixel: Option<SubpixelOrder>,
+    level: u8,
+) -> tinker_pdf::Bitmap {
+    let bitmap = document.page(0).expect("a page").render(&RenderOptions {
+        scale,
+        subpixel,
+        text_contrast: level,
+        ..RenderOptions::default()
+    });
+    assert!(bitmap.warnings.is_empty(), "{:?}", bitmap.warnings);
+    bitmap
+}
+
+/// One glyph cut by a clip whose edge runs through it at a fraction of a
+/// pixel at every scale here.
+fn clipped_page() -> Vec<u8> {
+    let mut builder = DocumentBuilder::new();
+    builder.set_subset_fonts(false);
+    assert!(builder.add_embedded_font(b"F0", b"Curvy", &curvy_font()));
+    builder.add_page(PAGE.0, PAGE.1, |page| {
+        page.raw(b"q 0 0 28.3125 300 re W n\n");
+        page.text(b"F0", 40.0, 20.0, 250.0, "!");
+        page.raw(b"Q\n");
+    });
+    let bytes = builder.finish();
+    written_support::authored("the clipped LCD text page", &bytes);
+    bytes
+}
+
+/// **Contrast maps each glyph coverage through its curve** (RC-10.5): on the
+/// page of the synthetic face at 1x and 3x — every glyph from its mask, and
+/// at 3x the large one as a path — at levels 2, 5 and 8, every byte of the
+/// render is white less the curve of the coverage the render without
+/// contrast gives it, in grey and in both stripe orders, and the default
+/// level is that render. The curve comes before the clip: a glyph a clip
+/// cuts is white less the clip times the curve of its coverage, its coverage
+/// and the clip's computed here from the outline and the rectangle. And
+/// fills, strokes, images and a shading move no byte at any level.
+#[test]
+fn contrast_maps_each_glyph_coverage_through_its_curve() {
+    let document = Document::open(lcd_page()).expect("it opens");
+    for scale in [1.0f64, 3.0] {
+        for subpixel in [None, Some(SubpixelOrder::Rgb), Some(SubpixelOrder::Bgr)] {
+            let plain = rendered(&document, scale, subpixel);
+            assert!(
+                contrasted(&document, scale, subpixel, 0).data == plain.data,
+                "the default level moves a byte"
+            );
+            for level in [2u8, 5, 8] {
+                let dark = contrasted(&document, scale, subpixel, level);
+                let what = format!("level {level}, {subpixel:?} at {scale}x");
+                if let Some(at) = dark
+                    .data
+                    .iter()
+                    .zip(&plain.data)
+                    .position(|(&d, &p)| d != 255 - curve(level, 255 - p))
+                {
+                    panic!(
+                        "{what}: byte {at} is {} where the curve of {} gives {}",
+                        dark.data[at],
+                        255 - plain.data[at],
+                        255 - curve(level, 255 - plain.data[at])
+                    );
+                }
+                assert!(dark.data != plain.data, "{what}: nothing darkened");
+            }
+        }
+    }
+
+    // The clip multiplies into the curve's coverage.
+    let clipped = Document::open(clipped_page()).expect("it opens");
+    let product = |a: u8, b: u8| ((u32::from(a) * u32::from(b) + 127) / 255) as u8;
+    for scale in [1.0f64, 1.5] {
+        let (width, height) = ((PAGE.0 * scale) as u32, (PAGE.1 * scale) as u32);
+        let mut rect = Path::new();
+        rect.rect(0.0, 0.0, 28.3125 * scale, PAGE.1 * scale);
+        let clip = fill(
+            &rect,
+            FillRule::NonZero,
+            0,
+            0,
+            width,
+            height,
+            TOLERANCE,
+            None,
+        );
+        let glyph = drawn('!', 40.0, 20.0, 250.0, scale);
+        assert_ne!(glyph.moved, (0, 0), "drawn from its mask");
+        for subpixel in [None, Some(SubpixelOrder::Rgb), Some(SubpixelOrder::Bgr)] {
+            let coverage = match subpixel {
+                None => grey(&glyph),
+                Some(order) => stripes(&glyph, order),
+            };
+            let level = 8;
+            let mut want = vec![255u8; (width * height * 3) as usize];
+            let mut other_order = false;
+            let (left, top, region_width, _) = glyph.region;
+            for (i, three) in coverage.into_iter().enumerate() {
+                let i = i as i64;
+                let x = glyph.moved.0 + left + i % region_width;
+                let y = glyph.moved.1 + top + i / region_width;
+                let k = clip.data[(y * i64::from(width) + x) as usize];
+                let at = ((y * i64::from(width) + x) * 3) as usize;
+                for (slot, c) in want[at..at + 3].iter_mut().zip(three) {
+                    *slot = 255 - product(curve(level, c), k);
+                    other_order |= *slot != 255 - curve(level, product(c, k));
+                }
+            }
+            let what = format!("the clipped glyph, {subpixel:?} at {scale}x");
+            let dark = contrasted(&clipped, scale, subpixel, level);
+            same_pixels(&dark, &(width, height, want), &what);
+            assert!(
+                other_order,
+                "{what}: the order of the curve and the clip shows"
+            );
+        }
+    }
+
+    for (name, bytes) in [
+        ("pen", render_support::pen_page()),
+        ("image", render_support::image_page()),
+        ("blend grid", render_support::blend_grid_page()),
+        ("axial", render_support::axial_page()),
+    ] {
+        let document = Document::open(bytes).expect("it opens");
+        let page = document.page(0).expect("a page");
+        let plain = page.render(&RenderOptions::default());
+        assert!(render_support::ink(&plain) > 0, "{name} draws");
+        for level in [2u8, 5, 8] {
+            let dark = page.render(&RenderOptions {
+                text_contrast: level,
+                ..RenderOptions::default()
+            });
+            assert!(
+                dark.data == plain.data,
+                "{name} at level {level} moved a byte"
+            );
+        }
+    }
+}

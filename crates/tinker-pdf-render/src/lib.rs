@@ -561,6 +561,9 @@ pub struct TileRequest {
     pub graphics_bits: u8,
     /// The page's text level, for text in the cell.
     pub text_bits: u8,
+    /// The page's text contrast level, for text in the cell
+    /// ([`Renderer::with_text_contrast`]).
+    pub text_contrast: u8,
     /// The page's rule at level 0 ([`Renderer::with_hard_edge`]).
     pub hard_edge: HardEdge,
     /// The page's thinnest stroke, in device pixels, which a cell drawn at
@@ -1181,6 +1184,9 @@ pub struct MaskKey {
     /// ([`Renderer::with_subpixel`]): a [`GlyphMask::Stripes`] in that order,
     /// or `None` for a [`GlyphMask::Grey`].
     pub subpixel: Option<SubpixelOrder>,
+    /// The text contrast level its coverage is taken through
+    /// ([`Renderer::with_text_contrast`]), 0 for none.
+    pub contrast: u8,
 }
 
 /// What a glyph-mask cache keys a font by: one font wherever a scope names
@@ -1948,6 +1954,14 @@ pub struct Renderer<'g> {
     /// The order of a panel's stripes glyphs are drawn in where the design
     /// allows, or `None` for grey text. See [`Renderer::with_subpixel`].
     subpixel: Option<SubpixelOrder>,
+    /// The text contrast level, 0 to 8. See [`Renderer::with_text_contrast`].
+    text_contrast: u8,
+    /// The contrast curve at `text_contrast`, built once a render, and
+    /// `None` at level 0, the identity.
+    contrast: Option<Box<[u8; 256]>>,
+    /// Whether the coverage made now is a clip's, which keeps the coverage
+    /// its shape has whatever it is the shape of.
+    clipping: bool,
     /// Glyphs being shown: what they paint is text however it is painted.
     showing: u32,
     /// The count of open text objects at each save, innermost last: what its
@@ -2610,6 +2624,9 @@ impl<'g> Renderer<'g> {
             hard_edge: HardEdge::Half,
             thinnest_line: None,
             subpixel: None,
+            text_contrast: 0,
+            contrast: None,
+            clipping: false,
             showing: 0,
             text_saves: Vec::new(),
             text_streams: Vec::new(),
@@ -3070,6 +3087,40 @@ impl<'g> Renderer<'g> {
     pub fn with_subpixel(mut self, order: Option<SubpixelOrder>) -> Self {
         self.subpixel = order;
         self
+    }
+
+    /// The text contrast level, 0 to 8, a number above 8 reading as 8
+    /// (`docs/design/lcd-text.md`, "The contrast control"): every glyph's
+    /// coverage, grey or each of a stripe pixel's three, is taken through
+    /// `T_L(c) = c + (L·c·(255 − c) + 1020) / 2040`, an integer table built
+    /// here once, after it is measured and before the text level quantises it
+    /// and the clip and the soft mask multiply into it. Level 0, the default,
+    /// is the identity and moves no byte.
+    ///
+    /// A glyph is one shown, however it is painted — from its mask, whose key
+    /// holds the level ([`MaskKey::contrast`]), as a path, stroked or through
+    /// a pattern. Only coverage passes through the curve: a constant alpha, a
+    /// soft mask and the colour stay the document's, and fills, strokes,
+    /// images, a clip a text object makes at `ET` and the paints of a Type 3
+    /// glyph's procedure keep the coverage they have. On a 16-bit canvas a
+    /// glyph drawn as a path takes the curve at sixteen bits, held to the
+    /// 8-bit curve's byte. A tiling cell is drawn by a renderer of its own,
+    /// handed the level through [`TileRequest::text_contrast`].
+    #[must_use]
+    pub fn with_text_contrast(mut self, level: u8) -> Self {
+        self.text_contrast = level.min(glyph::MAX_CONTRAST);
+        self.contrast =
+            (self.text_contrast > 0).then(|| Box::new(glyph::contrast_table(self.text_contrast)));
+        self
+    }
+
+    /// The contrast curve the coverage made now takes: the render's, while a
+    /// glyph is shown and the coverage is a paint's; `None` otherwise, and at
+    /// level 0.
+    fn contrasting(&self) -> Option<&[u8; 256]> {
+        self.contrast
+            .as_deref()
+            .filter(|_| self.showing > 0 && !self.clipping)
     }
 
     /// The order a glyph shown now in `state`, painted by `mode`, is drawn
@@ -3560,6 +3611,7 @@ impl<'g> Renderer<'g> {
             edge: self.mask_rule(),
             tolerance: self.tolerance.to_bits(),
             subpixel,
+            contrast: self.text_contrast,
         }
     }
 
@@ -3599,6 +3651,7 @@ impl<'g> Renderer<'g> {
             bits: self.level(),
             edge: self.mask_rule(),
             subpixel,
+            contrast: self.text_contrast,
         })
     }
 
@@ -5658,6 +5711,7 @@ impl<'g> Renderer<'g> {
             antialias: self.antialias,
             graphics_bits: self.graphics_bits,
             text_bits: self.text_bits,
+            text_contrast: self.text_contrast,
             hard_edge: self.hard_edge,
             thinnest_line: self.thinnest_line,
             overprint: self.overprint && plates.is_some(),
@@ -5894,7 +5948,9 @@ impl<'g> Renderer<'g> {
         let soft = self.soft.take();
         let soft_bounds = self.soft_bounds.take();
         let bounds = self.page_region(Shape::Fill(path, rule));
+        self.clipping = true;
         let mask = self.coverage(Shape::Fill(path, rule), stop);
+        self.clipping = false;
         self.soft = soft;
         self.soft_bounds = soft_bounds;
         (mask, bounds)
@@ -5952,6 +6008,14 @@ impl<'g> Renderer<'g> {
                 fill_outline_hard(&mut self.scratch, x0, y0, width, height, stop, edge)
             }
         };
+        // A glyph's coverage takes the text contrast curve before the level
+        // quantises it (`with_text_contrast`); a hard rule's whole-or-empty
+        // mask is a fixed point of the curve.
+        if let Some(table) = self.contrasting() {
+            for coverage in &mut mask.data {
+                *coverage = table[usize::from(*coverage)];
+            }
+        }
         // Before the clip, so the clip multiplies into a shape at its level
         // and the product of two hard masks stays hard: 8 leaves the
         // coverage, 1 to 7 quantise it, and 0 hardens it, which a mask the
@@ -6034,6 +6098,13 @@ impl<'g> Renderer<'g> {
                 edge,
             )),
         };
+        // The text contrast curve at sixteen bits, held to its byte, before
+        // the level, as `coverage_bytes` takes it at eight.
+        if let Some(table) = self.contrasting() {
+            for coverage in &mut mask.data {
+                *coverage = glyph::contrast_wide(self.text_contrast, table, *coverage);
+            }
+        }
         mask.quantise(level);
         if let Some(clip) = &self.clip {
             mask.intersect_in_place(&clip.wide());
@@ -6425,6 +6496,9 @@ impl<'g> Renderer<'g> {
             order,
             Some(&stop),
         );
+        if let Some(table) = self.contrasting() {
+            glyph::contrast_stripes(&mut stripes, table);
+        }
         if let Some(clip) = self.clip.bytes() {
             stripes.intersect_in_place(clip);
         }
@@ -7932,6 +8006,7 @@ impl Renderer<'_> {
                                 self.tolerance,
                                 self.level(),
                                 self.mask_rule(),
+                                self.contrasting(),
                                 Some(&stop),
                             )
                             .map(GlyphMask::Grey),
@@ -7940,6 +8015,7 @@ impl Renderer<'_> {
                                 &placement,
                                 self.tolerance,
                                 order,
+                                self.contrasting(),
                                 Some(&stop),
                             )
                             .map(GlyphMask::Stripes),

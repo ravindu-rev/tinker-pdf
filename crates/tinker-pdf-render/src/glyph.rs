@@ -49,6 +49,44 @@ pub(crate) const MAX_GLYPH_MASK_PIXELS: u64 = 1 << 16;
 /// boundary is the common case for a glyph.
 const SLACK: i64 = 1;
 
+/// The highest text contrast level (`docs/design/lcd-text.md`, "The contrast
+/// control"); a level above it reads as it.
+pub(crate) const MAX_CONTRAST: u8 = 8;
+
+/// The text contrast curve at `level`, 0 to [`MAX_CONTRAST`], as a table of
+/// the 256 coverages: `T_L(c) = c + (L·c·(255 − c) + 1020) / 2040`, in
+/// integers (`docs/design/lcd-text.md`, "The contrast control").
+///
+/// `T_0` is the identity, and every level keeps 0 at 0 and 255 at 255. The
+/// curve is non-decreasing at every level — its slope, `1 + L(255 − 2c) /
+/// 2040`, is at least `1 − 8·255/2040 = 0` at the highest — and darkens a
+/// partly covered pixel as a gamma above one would, with no power function:
+/// a half-covered 128 is 128, 144, 160, 176 and 192 at levels 0, 2, 4, 6
+/// and 8. The largest product, `8·128·127 + 1020`, is far inside `u32`.
+pub(crate) fn contrast_table(level: u8) -> [u8; 256] {
+    let level = u32::from(level.min(MAX_CONTRAST));
+    let mut table = [0u8; 256];
+    for (c, slot) in (0u32..).zip(table.iter_mut()) {
+        let darker = c + (level * c * (255 - c) + 1020) / 2040;
+        *slot = u8::try_from(darker).unwrap_or(u8::MAX);
+    }
+    table
+}
+
+/// The text contrast curve at sixteen bits (`docs/design/sixteen-bit.md`'s
+/// twin arithmetic): `C + (L·C·(65 535 − C) + 4·65 535) / (8·65 535)` for a
+/// 16-bit coverage `C` — the 8-bit curve's formula over `0..=65 535` — held
+/// into the interval of `table`'s byte for `C`'s top byte, so the top byte is
+/// the 8-bit curve's. In `u64`: the product is at most `8·65 535²/4`.
+pub(crate) fn contrast_wide(level: u8, table: &[u8; 256], coverage: u16) -> u16 {
+    let level = u64::from(level.min(MAX_CONTRAST));
+    let c = u64::from(coverage);
+    let darker = c + (level * c * (65_535 - c) + 4 * 65_535) / (8 * 65_535);
+    let byte = u64::from(table[usize::from(coverage >> 8)]);
+    let held = darker.clamp(256 * byte, 256 * byte + 255);
+    u16::try_from(held).unwrap_or(u16::MAX)
+}
+
 /// A glyph's shape and where it stands, quantised.
 ///
 /// The 2x2 and the phase are everything a mask depends on besides its outline;
@@ -128,9 +166,13 @@ impl Placement {
 /// A glyph's coverage, rasterised in its own frame: the mask's pixel (0, 0)
 /// is the page-frame pixel at [`Placement::origin`].
 ///
-/// Filled non-zero, as 9.3.6 fills a glyph, and kept at `bits` of coverage as
-/// the path route's `coverage` keeps a glyph, before any clip multiplies into
-/// it: 8 anti-aliased, 1 to 7 quantised, 0 whole or empty by `edge`.
+/// Filled non-zero, as 9.3.6 fills a glyph, its coverage taken through the
+/// text contrast curve `contrast` where there is one ([`contrast_table`]),
+/// and kept at `bits` of coverage as the path route's `coverage` keeps a
+/// glyph, before any clip multiplies into it: 8 anti-aliased, 1 to 7
+/// quantised, 0 whole or empty by `edge`. The curve comes before the level,
+/// so the level quantises the shaped coverage, and a rule that reads the
+/// shape rather than its coverage is not reached by it.
 /// `None` when the mask would hold more than [`MAX_GLYPH_MASK_PIXELS`] or
 /// stand outside `i32`, which leaves the glyph to the path route; a function
 /// of the outline and the placement alone, so a tile and the page under it
@@ -141,6 +183,7 @@ pub(crate) fn rasterise(
     tolerance: f64,
     bits: u8,
     edge: HardEdge,
+    contrast: Option<&[u8; 256]>,
     stop: Option<&dyn Fn() -> bool>,
 ) -> Option<Mask> {
     let (path, region) = local_shape(outline, placement)?;
@@ -160,7 +203,7 @@ pub(crate) fn rasterise(
             edge,
         )
     } else {
-        fill(
+        let mut mask = fill(
             &path,
             FillRule::NonZero,
             left,
@@ -169,7 +212,13 @@ pub(crate) fn rasterise(
             height,
             tolerance,
             stop,
-        )
+        );
+        if let Some(table) = contrast {
+            for coverage in &mut mask.data {
+                *coverage = table[usize::from(*coverage)];
+            }
+        }
+        mask
     };
     mask.quantise(bits);
     Some(mask)
@@ -188,19 +237,22 @@ pub(crate) fn rasterise(
 /// stripes are the page's moved by a multiple of three, and the filter, a
 /// convolution, commutes with that move. `None` where [`rasterise`] would
 /// decline the glyph, which leaves it to the path route in stripes, so the
-/// route is the grey glyph's.
+/// route is the grey glyph's. Each of a pixel's three coverages goes through
+/// the text contrast curve `contrast` where there is one, as a grey glyph's
+/// one does.
 pub(crate) fn rasterise_stripes(
     outline: &Outline,
     placement: &Placement,
     tolerance: f64,
     order: SubpixelOrder,
+    contrast: Option<&[u8; 256]>,
     stop: Option<&dyn Fn() -> bool>,
 ) -> Option<StripeMask> {
     let (path, region) = local_shape(outline, placement)?;
     let Some((left, top, width, height)) = region else {
         return Some(StripeMask::empty(0, 0, 0, 0));
     };
-    Some(fill_stripes(
+    let mut stripes = fill_stripes(
         &path,
         FillRule::NonZero,
         left,
@@ -210,7 +262,21 @@ pub(crate) fn rasterise_stripes(
         tolerance,
         order,
         stop,
-    ))
+    );
+    if let Some(table) = contrast {
+        contrast_stripes(&mut stripes, table);
+    }
+    Some(stripes)
+}
+
+/// Each of a stripe mask's coverages taken through the text contrast curve
+/// `table`.
+pub(crate) fn contrast_stripes(stripes: &mut StripeMask, table: &[u8; 256]) {
+    for pixel in &mut stripes.data {
+        for coverage in pixel.iter_mut() {
+            *coverage = table[usize::from(*coverage)];
+        }
+    }
 }
 
 /// The pixels a glyph's mask covers in its own frame, as `(left, top, width,
@@ -380,18 +446,20 @@ mod tests {
         big.d = -400.0;
         let placement = Placement::of(&big).expect("a placement");
         assert!(
-            rasterise(&square(), &placement, 0.2, 8, HardEdge::Half, None).is_none(),
+            rasterise(&square(), &placement, 0.2, 8, HardEdge::Half, None, None).is_none(),
             "a 400-pixel square is past the bound and keeps the path route"
         );
         let placement = Placement::of(&at(0.0, 0.0)).expect("a placement");
-        let mask = rasterise(&square(), &placement, 0.2, 8, HardEdge::Half, None).expect("a mask");
+        let mask =
+            rasterise(&square(), &placement, 0.2, 8, HardEdge::Half, None, None).expect("a mask");
         assert_eq!((mask.width, mask.height), (15, 15));
     }
 
     #[test]
     fn hardening_leaves_every_pixel_whole_or_empty() {
         let placement = Placement::of(&at(0.25, 0.5)).expect("a placement");
-        let mask = rasterise(&square(), &placement, 0.2, 0, HardEdge::Half, None).expect("a mask");
+        let mask =
+            rasterise(&square(), &placement, 0.2, 0, HardEdge::Half, None, None).expect("a mask");
         assert!(mask.data.iter().all(|v| *v == 0 || *v == 255));
         assert!(mask.data.contains(&255));
     }
@@ -404,26 +472,27 @@ mod tests {
     #[test]
     fn a_glyph_mask_keeps_its_level_and_its_rule() {
         let placement = Placement::of(&at(0.25, 0.5)).expect("a placement");
-        let soft = rasterise(&square(), &placement, 0.2, 8, HardEdge::Half, None).expect("a mask");
+        let soft =
+            rasterise(&square(), &placement, 0.2, 8, HardEdge::Half, None, None).expect("a mask");
         assert!(soft.data.iter().any(|v| *v != 0 && *v != 255));
         for bits in 0..=8u8 {
             let mut want = soft.clone();
             want.quantise(bits);
-            let got =
-                rasterise(&square(), &placement, 0.2, bits, HardEdge::Half, None).expect("a mask");
+            let got = rasterise(&square(), &placement, 0.2, bits, HardEdge::Half, None, None)
+                .expect("a mask");
             assert_eq!(got.data, want.data, "{bits} bits");
             for edge in [HardEdge::Centre, HardEdge::AnyPart] {
                 if bits != 0 {
-                    let read =
-                        rasterise(&square(), &placement, 0.2, bits, edge, None).expect("a mask");
+                    let read = rasterise(&square(), &placement, 0.2, bits, edge, None, None)
+                        .expect("a mask");
                     assert_eq!(read.data, want.data, "{bits} bits: {edge:?} is not read");
                 }
             }
         }
         let centred =
-            rasterise(&square(), &placement, 0.2, 0, HardEdge::Centre, None).expect("a mask");
-        let touched =
-            rasterise(&square(), &placement, 0.2, 0, HardEdge::AnyPart, None).expect("a mask");
+            rasterise(&square(), &placement, 0.2, 0, HardEdge::Centre, None, None).expect("a mask");
+        let touched = rasterise(&square(), &placement, 0.2, 0, HardEdge::AnyPart, None, None)
+            .expect("a mask");
         for (edge, mask) in [(HardEdge::Centre, &centred), (HardEdge::AnyPart, &touched)] {
             assert_eq!(
                 (mask.x0, mask.y0, mask.width, mask.height),
@@ -439,5 +508,65 @@ mod tests {
             centred.data, touched.data,
             "the square's rim parts the two rules"
         );
+    }
+
+    /// **The contrast curve is the design's formula** (RC-10.5): at every
+    /// level, each of the 256 coverages is `c + (L·c·(255 − c) + 1020) /
+    /// 2040`, computed here in `u64`; level 0 is the identity, every level
+    /// keeps the ends, never decreases from one coverage to the next and
+    /// never lightens; a half-covered 128 is 144, 160, 176 and 192 at levels
+    /// 2, 4, 6 and 8; and a level above 8 reads as 8.
+    #[test]
+    fn the_contrast_curve_is_the_design_s_formula() {
+        for level in 0..=MAX_CONTRAST {
+            let table = contrast_table(level);
+            for c in 0..=255u64 {
+                let want = c + (u64::from(level) * c * (255 - c) + 1020) / 2040;
+                assert_eq!(u64::from(table[c as usize]), want, "level {level}, {c}");
+            }
+            assert_eq!((table[0], table[255]), (0, 255), "level {level}");
+            assert!(
+                table.windows(2).all(|pair| pair[0] <= pair[1]),
+                "level {level}"
+            );
+            assert!(
+                (0..=255u8).all(|c| table[usize::from(c)] >= c),
+                "level {level}"
+            );
+        }
+        assert_eq!(contrast_table(0), core::array::from_fn(|c| c as u8));
+        let halves: Vec<u8> = [2, 4, 6, 8]
+            .map(|level| contrast_table(level)[128])
+            .to_vec();
+        assert_eq!(halves, [144, 160, 176, 192]);
+        assert_eq!(contrast_table(9), contrast_table(8));
+    }
+
+    /// **The curve at sixteen bits tops out at the byte curve** (RC-10.5,
+    /// `docs/design/sixteen-bit.md`): at every level and every 16-bit
+    /// coverage, its top byte is the byte curve's of the coverage's top
+    /// byte, it is the formula over `0..=65 535` wherever that falls inside
+    /// the byte's interval, and the ends stay where they are.
+    #[test]
+    fn the_contrast_curve_at_sixteen_bits_tops_out_at_the_byte_curve() {
+        for level in 0..=MAX_CONTRAST {
+            let table = contrast_table(level);
+            for c in 0..=u16::MAX {
+                let got = contrast_wide(level, &table, c);
+                let byte = table[usize::from(c >> 8)];
+                assert_eq!((got >> 8) as u8, byte, "level {level}, {c}");
+                let c64 = u64::from(c);
+                let formula =
+                    c64 + (u64::from(level) * c64 * (65_535 - c64) + 4 * 65_535) / (8 * 65_535);
+                let low = 256 * u64::from(byte);
+                if (low..=low + 255).contains(&formula) {
+                    assert_eq!(u64::from(got), formula, "level {level}, {c}");
+                }
+            }
+            assert_eq!(contrast_wide(level, &table, 0), 0);
+            assert_eq!(contrast_wide(level, &table, u16::MAX), u16::MAX);
+        }
+        let identity = contrast_table(0);
+        assert!((0..=u16::MAX).all(|c| contrast_wide(0, &identity, c) == c));
     }
 }

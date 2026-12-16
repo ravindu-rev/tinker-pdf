@@ -1082,6 +1082,25 @@ pub struct RenderOptions {
     /// and [`Page::render_bilevel`] screens a page drawn in grey, so neither
     /// reads it; nor do `to_svg` and text extraction.
     pub subpixel: Option<SubpixelOrder>,
+    /// How much heavier text is drawn, 0 to 8, a number above 8 reading as 8
+    /// (`docs/design/lcd-text.md`, "The contrast control"). 0, the default,
+    /// draws text as it has always been drawn.
+    ///
+    /// Every glyph's coverage — grey, or each of the three a glyph drawn in
+    /// [`RenderOptions::subpixel`]'s stripes has — is taken through one curve,
+    /// `T_L(c) = c + (L·c·(255 − c) + 1020) / 2040` in integers, before the
+    /// text level quantises it ([`RenderOptions::text_bits`]) and before the
+    /// clip and a soft mask multiply into it: empty stays empty, whole stays
+    /// whole, and a half-covered pixel, 128, is 144, 160, 176 and 192 at
+    /// levels 2, 4, 6 and 8, so thin stems darken as a gamma above one would
+    /// darken them. A glyph is one shown, however it is painted — filled,
+    /// stroked or through a pattern, on the page, in a group or in a tiling
+    /// cell. Only coverage takes the curve: a constant alpha, a soft mask and
+    /// the colour stay the document's, as for [`RenderOptions::antialias`],
+    /// and fills, strokes, images, a text clip and a Type 3 glyph's
+    /// procedure, which paints graphics, keep their coverage. A tile is the
+    /// page under it.
+    pub text_contrast: u8,
     /// Whether the page starts with nothing painted on it rather than white.
     /// Off by default.
     ///
@@ -1258,6 +1277,7 @@ impl Default for RenderOptions {
             hard_edge: HardEdge::Half,
             thinnest_line: None,
             subpixel: None,
+            text_contrast: 0,
             transparent: false,
             premultiplied: false,
             stats: false,
@@ -4941,6 +4961,7 @@ pub(crate) fn draw_canvas<S: Drawn>(
         .with_hard_edge(options.hard_edge)
         .with_thinnest_line(options.thinnest_line)
         .with_subpixel(options.subpixel.filter(|_| !clear))
+        .with_text_contrast(options.text_contrast)
         .with_halftones(source.screens_by_halftones());
     if let Some(cancel) = &options.cancel {
         renderer = renderer.with_cancel(cancel.clone());

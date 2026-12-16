@@ -11,9 +11,9 @@
 //! its origin's phase (`glyph.rs`), flattened at the flatness in force
 //! (10.7.2), so it is a function of five things — the font, the code, the
 //! 2x2, the phase and the flattening tolerance — and those are its [`Key`],
-//! beside the render's coverage settings and the order of the stripes it is
-//! measured in, where a render draws text a stripe at a time
-//! (`docs/design/lcd-text.md`).
+//! beside the render's coverage settings, the order of the stripes it is
+//! measured in, where a render draws text a stripe at a time, and the text
+//! contrast level its coverage is taken through (`docs/design/lcd-text.md`).
 //! The origin is not in it: the same glyph at the same phase is the same pixels
 //! wherever it stands. **A hit is the mask a miss rasterises**: the renderer
 //! keeps a mask only when its rasterisation ran to the end, so whether a
@@ -93,6 +93,9 @@ pub(crate) struct Key {
     /// coverage a pixel (`docs/design/lcd-text.md`): a mask made in grey is
     /// never composited as stripes, nor one made in one order in the other.
     pub(crate) subpixel: Option<SubpixelOrder>,
+    /// The text contrast level its coverage is taken through, 0 for none: a
+    /// mask made at one level is never drawn at another.
+    pub(crate) contrast: u8,
 }
 
 /// One kept mask.
@@ -222,6 +225,7 @@ mod tests {
             bits: 8,
             edge: tinker_pdf_raster::HardEdge::Half,
             subpixel: None,
+            contrast: 0,
         }
     }
 

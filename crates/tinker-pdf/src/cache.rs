@@ -962,6 +962,8 @@ pub(crate) struct CellKey {
     pub(crate) hard_edge: tinker_pdf_raster::HardEdge,
     /// The thinnest stroke, in device pixels, by its bits.
     pub(crate) thinnest_line: Option<u64>,
+    /// The text contrast level the cell's text is drawn at.
+    pub(crate) text_contrast: u8,
     /// How many tiling patterns are open above the cell.
     pub(crate) depth: u32,
     /// The invoking scope's resources, where the pattern resolves its names
@@ -1098,6 +1100,8 @@ pub(crate) struct MaskKey {
     /// The order of the stripes it is measured in, or `None` for a grey mask
     /// (`docs/design/lcd-text.md`).
     pub(crate) subpixel: Option<tinker_pdf_raster::SubpixelOrder>,
+    /// The text contrast level its coverage is taken through, 0 for none.
+    pub(crate) contrast: u8,
 }
 
 impl MaskKey {
@@ -1112,6 +1116,7 @@ impl MaskKey {
             edge: asked.edge,
             tolerance: asked.tolerance,
             subpixel: asked.subpixel,
+            contrast: asked.contrast,
         }
     }
 
