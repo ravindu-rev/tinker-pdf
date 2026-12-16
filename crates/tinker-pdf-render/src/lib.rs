@@ -579,6 +579,10 @@ pub struct TileRequest {
     /// `/Interpolate` were false, which the cell's images are too
     /// ([`Renderer::with_no_interpolation`]).
     pub no_interpolation: bool,
+    /// Whether the page's render carries the no-cache hint, under which the
+    /// cell's renderer keeps no glyph mask either
+    /// ([`Renderer::with_no_cache`]).
+    pub no_cache: bool,
     /// The page's rule at level 0 ([`Renderer::with_hard_edge`]).
     pub hard_edge: HardEdge,
     /// The page's thinnest stroke, in device pixels, which a cell drawn at
@@ -1995,6 +1999,9 @@ pub struct Renderer<'g> {
     /// The page-frame rectangles the render is culled to, or `None` for the
     /// whole page. See [`Renderer::with_cull_to`].
     cull_to: Option<Arc<[Bounds]>>,
+    /// Whether the render keeps no glyph mask. See
+    /// [`Renderer::with_no_cache`].
+    no_cache: bool,
     /// Glyphs being shown: what they paint is text however it is painted.
     showing: u32,
     /// The count of open text objects at each save, innermost last: what its
@@ -2665,6 +2672,7 @@ impl<'g> Renderer<'g> {
             layout_only: false,
             no_interpolation: false,
             cull_to: None,
+            no_cache: false,
             showing: 0,
             text_saves: Vec::new(),
             text_streams: Vec::new(),
@@ -3230,6 +3238,18 @@ impl<'g> Renderer<'g> {
                 })
                 .collect()
         });
+        self
+    }
+
+    /// The no-cache hint (`docs/design/render-controls.md`, "The no-cache
+    /// hint"): every glyph's mask is rasterised for the glyph alone — the
+    /// render's own cache (P-06) and the source's
+    /// ([`GlyphSource::kept_mask`]) neither read nor filled — so the render
+    /// counts no `glyph_mask_hits` and draws the same pixels. A tiling cell's
+    /// renderer takes it too ([`TileRequest::no_cache`]). Off by default.
+    #[must_use]
+    pub fn with_no_cache(mut self, no_cache: bool) -> Self {
+        self.no_cache = no_cache;
         self
     }
 
@@ -5856,6 +5876,7 @@ impl<'g> Renderer<'g> {
             black: self.black,
             layout_only: self.layout_only,
             no_interpolation: self.no_interpolation,
+            no_cache: self.no_cache,
             hard_edge: self.hard_edge,
             thinnest_line: self.thinnest_line,
             overprint: self.overprint && plates.is_some(),
@@ -8170,7 +8191,12 @@ impl Renderer<'_> {
                     return;
                 }
                 let shared = self.mask_key(glyph, &placement, stripes);
-                let asked = match self.glyph_key(glyph, &placement, stripes) {
+                let key = if self.no_cache {
+                    None
+                } else {
+                    self.glyph_key(glyph, &placement, stripes)
+                };
+                let asked = match key {
                     None => Err(MaskMiss::Unkept),
                     Some(key) => match self.glyphs.kept_mask(&shared) {
                         Some(Ok(kept)) => Ok(kept),

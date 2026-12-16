@@ -681,3 +681,126 @@ fn a_list_draws_another_usage_the_direct_way() {
         "SVG draws no usage's states"
     );
 }
+
+/// The no-cache hint's page: one 4 × 3 image drawn four times, one glyph of
+/// the embedded face of [`render_support::curvy_font_objects`] shown forty
+/// times, and one `ICCBased` profile, the engine's own sRGB profile, selected
+/// under two names.
+fn no_cache_page() -> Vec<u8> {
+    let mut content = String::from(
+        "q 20 0 0 15 5 5 cm /Im0 Do Q q 20 0 0 15 30 5 cm /Im0 Do Q \
+         q 20 0 0 15 55 5 cm /Im0 Do Q q 20 0 0 15 80 5 cm /Im0 Do Q \
+         /CS0 cs 0.8 0.3 0.2 sc 5 25 40 8 re f /CS1 cs 0.2 0.3 0.8 sc 55 25 40 8 re f \
+         BT /F0 10 Tf 5 90 Td",
+    );
+    for _ in 0..4 {
+        content.push_str(" (aaaaaaaaaa) Tj 0 -12 Td");
+    }
+    content.push_str(" ET");
+    let image: Vec<u8> = (0..12u32)
+        .flat_map(|i| [(i * 20) as u8, (240 - i * 15) as u8, 90])
+        .collect();
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 110 100] \
+          /Resources << /Font << /F0 5 0 R >> /XObject << /Im0 8 0 R >> \
+          /ColorSpace << /CS0 [/ICCBased 9 0 R] /CS1 [/ICCBased 9 0 R] >> >> \
+          /Contents 4 0 R >>"
+            .to_vec(),
+        render_support::raw_stream("", content.as_bytes()),
+    ];
+    objects.extend(render_support::curvy_font_objects());
+    objects.extend([
+        render_support::raw_stream(
+            "/Type /XObject /Subtype /Image /Width 4 /Height 3 /ColorSpace /DeviceRGB \
+             /BitsPerComponent 8",
+            &image,
+        ),
+        render_support::raw_stream("/N 3", tinker_pdf::SRGB_PROFILE),
+    ]);
+    render_support::raw_pdf(&objects)
+}
+
+/// Every cache hit a render's stats count: the glyph masks, the font
+/// programs, the images, the ICC transforms, the glyph outlines and the
+/// document's cache.
+fn hits(bitmap: &tinker_pdf::Bitmap) -> [u64; 6] {
+    let stats = bitmap.stats.expect("the render counted");
+    [
+        stats.glyph_mask_hits,
+        stats.font_program_hits,
+        stats.image_hits,
+        stats.icc_transform_hits,
+        stats.glyph_outline_hits,
+        stats.cache_hits,
+    ]
+}
+
+/// **With the no-cache hint no cache is hit** (RC-12.6,
+/// `docs/design/render-controls.md`): the page drawing one image four times,
+/// one glyph forty times and one ICC-based space twice, rendered directly and
+/// from a display list with the hint, counts no hit of any cache where the
+/// same renders without it count hits — of the images, the transforms and
+/// the glyph masks among them — and gives their pixels and warnings. The
+/// hinted replay leaves the list's caches as they were: a list replayed with
+/// the hint and then without it counts what a list replayed without it alone
+/// counts. And on the document opened with a budget, whose second render
+/// without the hint is served from the document's cache, a render with it
+/// is served nothing.
+#[test]
+fn with_the_no_cache_hint_no_cache_is_hit() {
+    let counted = RenderOptions {
+        stats: true,
+        ..RenderOptions::default()
+    };
+    let hinted = RenderOptions {
+        no_cache: true,
+        ..counted.clone()
+    };
+    let document = Document::open(no_cache_page()).expect("it opens");
+    let page = document.page(0).expect("a page");
+    let plain = page.render(&counted);
+    assert!(plain.warnings.is_empty(), "{:?}", plain.warnings);
+    let [masks, _, images, transforms, _, _] = hits(&plain);
+    assert!(
+        masks > 0 && images > 0 && transforms > 0,
+        "the render without the hint counts hits: {:?}",
+        hits(&plain)
+    );
+    let direct = page.render(&hinted);
+    assert_eq!(hits(&direct), [0; 6], "a direct render with the hint");
+    assert!(direct.data == plain.data, "the hint changes no pixel");
+    assert_eq!(direct.warnings, plain.warnings);
+
+    let list = page.display_list();
+    let replayed = list.render(&hinted);
+    assert_eq!(hits(&replayed), [0; 6], "a replay with the hint");
+    assert!(replayed.data == plain.data, "a hinted replay is the page");
+    assert_eq!(replayed.warnings, plain.warnings);
+    let after = list.render(&counted);
+    assert!(
+        hits(&after).iter().sum::<u64>() > 0,
+        "a replay without the hint counts hits"
+    );
+    assert_eq!(
+        after.stats,
+        page.display_list().render(&counted).stats,
+        "the hinted replay left the list's caches as they were"
+    );
+
+    let budgeted = Document::open(no_cache_page())
+        .expect("it opens")
+        .with_cache_limits(tinker_pdf::CacheLimits::new(64 << 20));
+    let page = budgeted.page(0).expect("a page");
+    let first = page.render(&counted);
+    let second = page.render(&counted);
+    assert!(
+        hits(&second)[5] > 0,
+        "the document's cache serves a second render"
+    );
+    let served = page.render(&hinted);
+    assert_eq!(hits(&served), [0; 6], "a budgeted render with the hint");
+    assert!(served.data == first.data && served.data == plain.data);
+    assert_eq!(served.warnings, plain.warnings);
+}

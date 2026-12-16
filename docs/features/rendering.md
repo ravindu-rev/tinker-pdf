@@ -1738,6 +1738,24 @@ screened to one bit by error diffusion, whose bits carry their neighbours'
 error, is drawn whole (`render_regions.rs`'s
 `a_page_culled_to_rectangles_is_the_page_inside_them`).
 
+**The no-cache hint** ([design](../design/render-controls.md), "The no-cache
+hint"). A render with `RenderOptions::no_cache` neither reads nor fills the
+caches whose hits `Stats` counts: its operation (`Operation::uncached`)
+decodes each image, compiles each ICC transform, reads each font program and
+extracts each outline for the one lookup, and sees the document's cache
+passing (`DocumentCache::passing`) — its budget, which what a draw asks of a
+decode reads, and no entry — and its renderer (`Renderer::with_no_cache`, and
+a tiling cell's through `TileRequest::no_cache`) rasterises every glyph's mask
+for the glyph alone. So it counts no hit, keeps nothing, and draws the pixels
+and warnings of the render without it. A display list's replay with the hint
+reads none of the caches the list keeps and leaves them as they were; one
+that would replay another recording of the page, for a soft proof or for
+overprint, draws the direct way instead, and a page drawn in bands is
+recorded under the hint. The form scopes, what a scope reads once a name and
+the operation's decoded streams stay in force, since each bounds work rather
+than keeping a result (`display_list.rs`'s
+`with_the_no_cache_hint_no_cache_is_hit`).
+
 **Optional content** (8.11). The render's configuration — the catalog's
 `/OCProperties` `/D`, or the entry of `/Configs` `RenderOptions::layers`
 chooses — and the overrides it names are resolved once a render, by the
@@ -2612,6 +2630,8 @@ or draws in black, above),
 undecoded, and every image unsmoothed, above),
 `cull_to` (`None`; the rectangles of the page's pixels outside which no call
 is painted, above),
+`no_cache` (off; on reads and fills no cache whose hits a render counts,
+above),
 `transparent` (off; on starts a page whose format has alpha with
 nothing painted rather than white), `premultiplied` (off), `stats` (off;
 on counts the render's work, below) and `parallelism` (`Parallelism::Serial`;

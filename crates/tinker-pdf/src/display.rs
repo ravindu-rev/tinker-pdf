@@ -266,6 +266,22 @@ impl Page {
         colorants: bool,
         proof: Option<&SoftProof>,
     ) -> DisplayList {
+        self.display_list_in(usage, layers, magnification, colorants, proof, false)
+    }
+
+    /// [`Page::display_list_at`], recorded under the no-cache hint where
+    /// `uncached` is true (`crate::RenderOptions::no_cache`): what a render
+    /// carrying the hint draws in bands from, its recording reading and
+    /// filling none of the caches the hint covers.
+    pub(crate) fn display_list_in(
+        &self,
+        usage: Option<Usage>,
+        layers: &LayerOptions,
+        magnification: f64,
+        colorants: bool,
+        proof: Option<&SoftProof>,
+        uncached: bool,
+    ) -> DisplayList {
         let content = cos_pages::content_bytes(&self.doc, &self.inner);
         // The recording is an operation of its own, binding the usage's
         // states and keeping what it computes in the document's cache where
@@ -276,7 +292,8 @@ impl Page {
             &self.inner,
             self.fonts.as_ref(),
             self.operation(None, usage, layers, magnification)
-                .proofing(proof),
+                .proofing(proof)
+                .uncached(uncached),
         );
         let mut recorder = DisplayRecorder::new().recording_colorants(colorants);
         interpret(&content, Matrix::IDENTITY, &mut recorder, &resources);
@@ -471,6 +488,17 @@ impl DisplayList {
         // were resolved through — or through one, or none, where the list
         // was recorded otherwise — replays the page recorded through its own.
         let proof = self.page.proofed(options).proof;
+        let other = proof != self.proof
+            || (crate::simulates_overprint(options, proof.as_ref()) && !self.colorants);
+        // A render under the no-cache hint that would replay another
+        // recording than this one draws the direct way, so the list keeps no
+        // recording for it.
+        if other && options.no_cache {
+            return match handing {
+                Some(handing) => self.page.render_grey(&serial, handing),
+                None => self.page.render(&serial),
+            };
+        }
         if proof != self.proof {
             return self
                 .through(proof.as_ref())
@@ -765,12 +793,15 @@ impl DisplayList {
             }
             // Each band's operation keeps what it computes in the document's
             // cache, as the whole list's render does.
-            let mut op = self.page.operation(
-                work.clone(),
-                self.usage,
-                &options.layers,
-                options.magnification,
-            );
+            let mut op = self
+                .page
+                .operation(
+                    work.clone(),
+                    self.usage,
+                    &options.layers,
+                    options.magnification,
+                )
+                .uncached(options.no_cache);
             if let Some(states) = shared {
                 op = op.sharing(Arc::clone(states));
             }

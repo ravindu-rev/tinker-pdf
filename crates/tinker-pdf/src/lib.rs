@@ -1290,6 +1290,18 @@ pub struct RenderOptions {
     /// diffusion, whose bits carry their neighbours' error, is drawn whole.
     /// `None`, the default, paints everything.
     pub cull_to: Option<Vec<PixelRegion>>,
+    /// The no-cache hint (`docs/design/render-controls.md`, "The no-cache
+    /// hint"): the render neither reads nor fills the caches whose hits
+    /// [`Stats`] counts — the font programs, the decoded images, the compiled
+    /// ICC transforms and the glyph outlines a resource scope keeps, the
+    /// glyph masks a render keeps, and the document's cache under
+    /// [`Document::with_cache_limits`], whose budget it still reads — so it
+    /// counts no hit of any of them and leaves each as it was, a display
+    /// list's among them. The form scopes, what a scope reads once a name and
+    /// a render's decoded streams stay in force, since each bounds work
+    /// rather than keeping a result. The pixels and the warnings are the
+    /// render's without the hint. Off by default.
+    pub no_cache: bool,
 }
 
 /// A page drawn in two colours by the coverage of what it paints, for high
@@ -1375,6 +1387,7 @@ impl Default for RenderOptions {
             layout_only: false,
             no_interpolation: false,
             cull_to: None,
+            no_cache: false,
         }
     }
 }
@@ -3864,12 +3877,13 @@ impl Page {
             let proofed = self.proofed(options);
             let colorants = simulates_overprint(options, proofed.proof.as_ref());
             return self
-                .display_list_at(
+                .display_list_in(
                     options.usage,
                     &options.layers,
                     options.magnification,
                     colorants,
                     proofed.proof.as_ref(),
+                    options.no_cache,
                 )
                 .render(options);
         }
@@ -3971,6 +3985,7 @@ impl Page {
         )
         .on(options.parallelism)
         .proofing(self.proofed(options).proof.as_ref())
+        .uncached(options.no_cache)
     }
 
     /// [`Page::render_operation`], counting into `work`: a tally the parts of
@@ -5063,6 +5078,7 @@ pub(crate) fn draw_canvas<S: Drawn>(
         .with_layout_only(options.layout_only)
         .with_no_interpolation(options.no_interpolation)
         .with_cull_to(options.cull_to.as_deref())
+        .with_no_cache(options.no_cache)
         .with_halftones(source.screens_by_halftones());
     if let Some(cancel) = &options.cancel {
         renderer = renderer.with_cancel(cancel.clone());

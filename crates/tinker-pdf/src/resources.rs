@@ -1231,6 +1231,9 @@ pub(crate) struct Operation {
     /// renders in place of keeping it for the render alone. `None` keeps
     /// everything the render's own, as it always was.
     cache: Option<Arc<DocumentCache>>,
+    /// Whether the operation is under the no-cache hint
+    /// ([`Operation::uncached`]).
+    uncached: bool,
     /// The threads a decode the operation makes may hand its independent
     /// parts to — a JPEG 2000 codestream's code-blocks, tiles, components and
     /// wavelet levels (`docs/design/parallelism.md`, "JPEG 2000: P-10's
@@ -1282,6 +1285,7 @@ impl Operation {
             magnification: 1.0,
             optional: Arc::default(),
             cache: None,
+            uncached: false,
             parallelism: Parallelism::Serial,
             quiet_glyphs: false,
             proof: None,
@@ -1380,6 +1384,7 @@ impl Operation {
             magnification: 1.0,
             optional: Arc::default(),
             cache: None,
+            uncached: false,
             parallelism: Parallelism::Serial,
             quiet_glyphs: false,
             proof: None,
@@ -1437,6 +1442,29 @@ impl Operation {
     pub(crate) fn with_cache(mut self, cache: Option<&Arc<DocumentCache>>) -> Operation {
         self.cache = cache.cloned();
         self
+    }
+
+    /// This operation under the no-cache hint where `uncached` is true
+    /// (`crate::RenderOptions::no_cache`, `docs/design/render-controls.md`):
+    /// it neither reads nor fills the caches whose hits a render counts —
+    /// the font programs, the decoded images, the compiled ICC transforms and
+    /// the glyph outlines its scopes keep, and the document's cache, which it
+    /// sees passing ([`DocumentCache::passing`]): its budget, and no entry.
+    /// The form scopes, what a scope reads once a name and the operation's
+    /// decoded streams stay in force, since each bounds work rather than
+    /// keeping a result.
+    pub(crate) fn uncached(mut self, uncached: bool) -> Operation {
+        if uncached && !self.uncached {
+            self.uncached = true;
+            self.cache = self.cache.map(|cache| Arc::new(cache.passing()));
+        }
+        self
+    }
+
+    /// Whether the operation is under the no-cache hint
+    /// ([`Operation::uncached`]).
+    pub(crate) fn keeps_nothing(&self) -> bool {
+        self.uncached
     }
 
     /// The tally, when the operation is counting.
@@ -3518,6 +3546,10 @@ impl PageResources {
                 Counter::IccTransformMisses
             });
             return compiled;
+        }
+        // Under the no-cache hint, compiled for this lookup alone.
+        if self.op.keeps_nothing() {
+            return self.compile_icc(reference);
         }
         let key = (reference.num, reference.gen);
         let made = Cell::new(false);
@@ -5941,6 +5973,10 @@ impl GlyphSource for PageResources {
     }
 
     fn outline(&self, font_id: u64, code: u32) -> Option<Outline> {
+        // Under the no-cache hint, extracted for this lookup alone.
+        if self.op.keeps_nothing() {
+            return self.extract_outline(font_id, code);
+        }
         let made = Cell::new(false);
         let (outline, unresolved) = self.caches.outlines.read((font_id, code), || {
             made.set(true);
@@ -6160,6 +6196,13 @@ impl GlyphSource for PageResources {
                 return kept;
             }
         }
+        // Under the no-cache hint, decoded for this draw alone, as a draw
+        // through a soft proof is.
+        if self.op.keeps_nothing() {
+            self.count(Counter::ImagesDecoded);
+            let Decoded { image, .. } = self.decode_image(name, request, intent, None, None);
+            return image.map(Some);
+        }
 
         // Whether this read decoded the image itself, rather than meeting a
         // decode another render made or is making.
@@ -6245,6 +6288,7 @@ pub(crate) fn paint_cell<G: GlyphSource>(
         .with_controls(request.cull, request.black)
         .with_layout_only(request.layout_only)
         .with_no_interpolation(request.no_interpolation)
+        .with_no_cache(request.no_cache)
         .with_held_plates(request.plate_bytes);
     // A coloured cell drawn on plates paints its colorants by the page's plan,
     // so a spot inside it reaches its own plate, and overprints as the page's
@@ -7281,6 +7325,13 @@ impl PageResources {
     /// The font program behind a font id, read once a scope and decoded once
     /// an operation, and whether a provider substituted it.
     fn program(&self, font_id: u64) -> Option<FontProgram> {
+        // Under the no-cache hint, read for this lookup alone, through the
+        // operation's decoded streams, which stay in force.
+        if self.op.keeps_nothing() {
+            return self.font_by_id(font_id).and_then(|found| {
+                program_for(&self.doc, &found, self.provider.as_deref(), &self.op)
+            });
+        }
         let made = Cell::new(false);
         let program = self.caches.programs.read(font_id, || {
             made.set(true);

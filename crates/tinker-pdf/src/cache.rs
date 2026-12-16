@@ -146,6 +146,10 @@ pub(crate) struct DocumentCache {
     accountant: Arc<Accountant<Table>>,
     /// Signalled whenever a slot is published or released.
     settled: Condvar,
+    /// Whether this is what a render carrying the no-cache hint sees of the
+    /// document's cache ([`DocumentCache::passing`]): every request computes
+    /// its entry, finds nothing and keeps nothing.
+    passing: bool,
 }
 
 /// The cache's entries, kept in the ledger behind its one lock.
@@ -373,6 +377,21 @@ impl DocumentCache {
             limits,
             accountant: Arc::new(Accountant::new(limits.bytes, Table::default())),
             settled: Condvar::new(),
+            passing: false,
+        }
+    }
+
+    /// What a render carrying the no-cache hint sees of this cache
+    /// (`crate::RenderOptions::no_cache`, `docs/design/render-controls.md`):
+    /// the same budget, which what a draw asks of a decode reads, and nothing
+    /// else — every request computes its entry, is counted neither a hit nor
+    /// a miss, and keeps nothing, so this cache is left as it was.
+    pub(crate) fn passing(&self) -> DocumentCache {
+        DocumentCache {
+            limits: self.limits,
+            accountant: Arc::new(Accountant::new(self.limits.bytes, Table::default())),
+            settled: Condvar::new(),
+            passing: true,
         }
     }
 
@@ -586,6 +605,10 @@ impl DocumentCache {
         work: Option<&Work>,
         fill: impl FnOnce() -> Fill<K::Value>,
     ) -> (K::Value, bool) {
+        if self.passing {
+            let (Fill::Keep(value, _) | Fill::Once(value)) = fill();
+            return (value, false);
+        }
         let me = thread::current().id();
         let mut ledger = self.ledger();
         loop {
