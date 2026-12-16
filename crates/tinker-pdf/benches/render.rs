@@ -92,6 +92,23 @@ fn forced_at_150() -> RenderOptions {
     RenderOptions::at_dpi(150.0)
 }
 
+/// 150 dpi with text drawn in a panel's RGB stripes (RC-10.7a,
+/// `docs/design/lcd-text.md`).
+#[cfg(not(tinker_planning_baseline))]
+fn stripes_at_150() -> RenderOptions {
+    RenderOptions {
+        subpixel: Some(tinker_pdf::SubpixelOrder::Rgb),
+        ..RenderOptions::at_dpi(150.0)
+    }
+}
+
+/// The planning baseline draws no text in stripes: its arm draws the default
+/// render in their place, the operation the gate pairs this one with.
+#[cfg(tinker_planning_baseline)]
+fn stripes_at_150() -> RenderOptions {
+    RenderOptions::at_dpi(150.0)
+}
+
 /// `page`'s command stream, written (`Page::command_stream`): what the
 /// stream write row times.
 #[cfg(not(tinker_planning_baseline))]
@@ -1091,6 +1108,33 @@ fn render(c: &mut Criterion) {
             text_page.render(&options).format.is_wide(),
             "the text page comes back at sixteen bits"
         );
+        op.per(renders(text_page, 150.0, 2));
+        op.iter(move || {
+            for _ in 0..2 {
+                black_box(text_page.render(&options));
+            }
+        });
+    });
+
+    // RC-10.7a: the text page beside its grey render, which the planning
+    // baseline's arm draws in its place: its glyphs drawn in a panel's RGB
+    // stripes, three times the sub-pixels a grey glyph fills and a filter
+    // pass, two renders an iteration as that one makes.
+    group.operation("the text page at 150 dpi in RGB stripes", |op| {
+        let text_page: &Page = &text_page;
+        let options = stripes_at_150();
+        #[cfg(not(tinker_planning_baseline))]
+        {
+            holds_the_page(text_page, &options, "the text page in RGB stripes");
+            assert!(
+                text_page
+                    .render(&options)
+                    .data
+                    .chunks_exact(3)
+                    .any(|pixel| pixel[0] != pixel[2]),
+                "the text is drawn in stripes"
+            );
+        }
         op.per(renders(text_page, 150.0, 2));
         op.iter(move || {
             for _ in 0..2 {
