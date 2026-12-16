@@ -527,8 +527,9 @@ fn every_operation_on_a_sixteen_bit_canvas_tops_out_at_its_eight_bit_twin() {
                 },
                 0.8,
             );
-            buffer.knock_out(&mask_of(24, 24, |x, _| (x * 10).min(255) as u8));
+            let element = buffer.begin_knockout(&mask_of(24, 24, |x, _| (x * 10).min(255) as u8));
             buffer.fill_mask_with(&square, Color::rgb(250, 250, 20), 0.6, BlendMode::Overlay);
+            buffer.end_knockout(element);
             let mut parent = buffer.release_parent().expect("the parent");
             buffer.remove_backdrop(&parent);
             parent.composite(&buffer, (3, 4), 0.85, BlendMode::Normal, Some(&ramp), None);

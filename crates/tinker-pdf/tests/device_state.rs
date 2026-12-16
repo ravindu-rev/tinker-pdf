@@ -2509,3 +2509,114 @@ fn a_type_1_halftone_no_cell_is_built_for_screens_as_the_default() {
         );
     }
 }
+
+/// An 8 × 4 page drawing one isolated knockout group (11.4.6) over white: an
+/// opaque red fill over the whole group, then a blue fill of `0 0 4.5 4` under
+/// the graphics state `state` (object 7), its right edge halfway across
+/// column 4 — whole pixels in columns 0 to 3, a partly covered edge in column
+/// 4 and nothing past it. `more` is object 8 onward, for the state to name.
+fn knockout_page(state: &str, more: &[String]) -> Vec<u8> {
+    let group = stream(
+        "/Type /XObject /Subtype /Form /BBox [0 0 8 4] \
+         /Group << /S /Transparency /I true /K true >> \
+         /Resources << /ExtGState << /E 7 0 R >> >>",
+        "1 0 0 rg 0 0 8 4 re f /E gs 0 0 1 rg 0 0 4.5 4 re f",
+    );
+    let mut extra = vec![group, state.to_string()];
+    extra.extend(more.iter().cloned());
+    page(8, 4, "<< /XObject << /G 6 0 R >> >>", "/G Do", &extra)
+}
+
+/// **The alpha source splits shape from opacity** (RC-08.6): in an isolated
+/// knockout group, a blue element over an opaque red one, at `ca 0.5` and
+/// under a soft mask of luminosity 0.5, with `/AIS` false and true, renders
+/// at a whole pixel and at a partly covered edge as 11.4.6's composite
+/// computed here. The element's shape `f` is its coverage `c` and its
+/// opacity `q` the constant alpha or the mask, or under the alpha source
+/// both are shape, `f = c·a` and `q = 1` (11.6.4.3, 11.6.4.4); the group
+/// starts transparent, so the result is `αg = (1 − f) + f·q` over the red's
+/// alpha of one, its colour `(1 − f)·red + f·q·blue` premultiplied, and the
+/// page each channel `(1 − f)·red + f·q·blue + (1 − αg)·white`. The coverage
+/// of the edge is read off the same rectangle painted opaque; the one-number
+/// restore this replaced weights the red by the coverage before the paint,
+/// and is held to differ from the clause at the edge.
+#[test]
+fn alpha_is_shape_splits_shape_from_opacity() {
+    // The edge's coverage, as the rectangle paints it.
+    let opaque = render(
+        page(8, 4, "<< >>", "0 0 0 rg 0 0 4.5 4 re f", &[]),
+        &options(PixelFormat::Rgb8),
+    );
+    let level = |bitmap: &Bitmap, x: u32, y: u32, c: usize| {
+        f64::from(bitmap.data[y as usize * bitmap.stride + x as usize * 3 + c]) / 255.0
+    };
+    let edge = 1.0 - level(&opaque, 4, 1, 0);
+    assert!(
+        (0.4..0.6).contains(&edge),
+        "the edge is about half covered: {edge}"
+    );
+    let coverage = |x: u32| match x {
+        0..=3 => 1.0,
+        4 => edge,
+        _ => 0.0,
+    };
+
+    let mask = stream(
+        "/Type /XObject /Subtype /Form /BBox [0 0 8 4] \
+         /Group << /S /Transparency /CS /DeviceGray >>",
+        "0.5 g 0 0 8 4 re f",
+    );
+    let cases = [
+        ("ca 0.5", "/ca 0.5", false),
+        ("ca 0.5", "/ca 0.5", true),
+        (
+            "a soft mask of 0.5",
+            "/SMask << /Type /Mask /S /Luminosity /G 8 0 R >>",
+            false,
+        ),
+        (
+            "a soft mask of 0.5",
+            "/SMask << /Type /Mask /S /Luminosity /G 8 0 R >>",
+            true,
+        ),
+    ];
+    for (what, keys, ais) in cases {
+        let state = format!("<< /Type /ExtGState {keys} /AIS {ais} >>");
+        let bitmap = render(
+            knockout_page(&state, std::slice::from_ref(&mask)),
+            &options(PixelFormat::Rgb8),
+        );
+        let a = 0.5;
+        for y in 0..4u32 {
+            for x in 0..8u32 {
+                let c = coverage(x);
+                let (f, q) = if ais { (c * a, 1.0) } else { (c, a) };
+                let alpha = (1.0 - f) + f * q;
+                let red = [1.0, 0.0, 0.0];
+                let blue = [0.0, 0.0, 1.0];
+                for channel in 0..3 {
+                    let want = (1.0 - f) * red[channel] + f * q * blue[channel] + (1.0 - alpha);
+                    let got = level(&bitmap, x, y, channel);
+                    assert!(
+                        (got - want).abs() * 255.0 <= 2.0,
+                        "{what}, /AIS {ais}: channel {channel} at ({x}, {y}) is {} \
+                         against 11.4.6's {}",
+                        got * 255.0,
+                        want * 255.0
+                    );
+                }
+                if x == 4 && !ais {
+                    // The one-number restore: the red weighted out by the
+                    // coverage first, then the blue at coverage times alpha.
+                    let kept = 1.0 - c;
+                    let e = c * q;
+                    let green = e * 0.0 + (1.0 - e) * kept * 0.0 + (1.0 - (e + (1.0 - e) * kept));
+                    assert!(
+                        (level(&bitmap, x, y, 1) - green).abs() * 255.0 > 8.0,
+                        "{what}: the edge is not the one-number restore's"
+                    );
+                }
+            }
+        }
+    }
+}

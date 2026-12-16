@@ -447,7 +447,7 @@ per object:
    `smoothness_bounds_a_patch_s_colour_error`.
 4. **RC-08.5, stroke adjustment.** Exit: `device_state.rs`'s
    `stroke_adjustment_gives_a_thin_line_one_width`.
-5. **RC-08.6, the alpha source and exact knockout.** Exit:
+5. **RC-08.6, landed: the alpha source and exact knockout.** Exit:
    `device_state.rs`'s `alpha_is_shape_splits_shape_from_opacity`, the
    measurement of the committed knockout fixtures' partly covered pixels put to
    the owner.

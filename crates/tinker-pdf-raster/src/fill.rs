@@ -2622,12 +2622,12 @@ mod tests {
     /// - `harden` hardens the outside value with the rest;
     /// - `Fragments::would_overlap` gives a run inside the canvas the field's
     ///   answer, whatever coverage the run holds;
-    /// - `Canvas::fill_mask_inked`, `Canvas::composite` and
-    ///   `Canvas::knock_out` write through the mask exactly the bytes they
-    ///   write through the field, in every format, under `Normal` and
-    ///   `Multiply`, at a whole and a partial alpha — the opaque path, which
-    ///   slices the mask's rows, is never taken for a mask that reads outside
-    ///   itself;
+    /// - `Canvas::fill_mask_inked`, `Canvas::composite` and a knockout
+    ///   element, `Canvas::begin_knockout` and `Canvas::end_knockout` around a
+    ///   fill, write through the mask exactly the bytes they write through the
+    ///   field, in every format, under `Normal` and `Multiply`, at a whole and
+    ///   a partial alpha — the opaque path, which slices the mask's rows, is
+    ///   never taken for a mask that reads outside itself;
     /// - and a mask reading zero outside itself, every clip, reads zero there
     ///   still.
     #[test]
@@ -2808,8 +2808,12 @@ mod tests {
                         }
                         if format.has_alpha() {
                             let (mut through, mut by_field) = (canvas.clone(), canvas.clone());
-                            through.knock_out(&mask);
-                            by_field.knock_out(&field);
+                            let element = through.begin_knockout(&mask);
+                            through.fill_mask_inked(&mask, colour, None, 0.6, BlendMode::Normal);
+                            through.end_knockout(element);
+                            let element = by_field.begin_knockout(&field);
+                            by_field.fill_mask_inked(&field, colour, None, 0.6, BlendMode::Normal);
+                            by_field.end_knockout(element);
                             assert_eq!(
                                 through.data, by_field.data,
                                 "{what}, {format:?}: a knockout"

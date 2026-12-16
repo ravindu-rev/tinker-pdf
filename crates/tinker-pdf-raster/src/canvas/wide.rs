@@ -31,10 +31,10 @@
 //! sample is.
 
 use super::{
-    blend_marked, blend_plates, color_channels, encode_in, grouped_channel, knocked, light_ink,
-    mask_value, mul255, nearest_level, operation_level, pixel_of, place, plate_pixel_from,
-    plate_word, removal_factor, removed, under, BlendMode, Canvas, Channels, Color, InkTables,
-    Marks, Mask, MaskKind, PixelFormat, PlateInk, MAX_SPOT_PLATES, STOP_EVERY,
+    blend_marked, blend_plates, color_channels, encode_in, grouped_channel, light_ink, mask_value,
+    mul255, nearest_level, operation_level, pixel_of, place, plate_pixel_from, plate_word,
+    removal_factor, removed, under, BlendMode, Canvas, Channels, Color, InkTables, Marks, Mask,
+    MaskKind, PixelFormat, PlateInk, MAX_SPOT_PLATES, STOP_EVERY,
 };
 use crate::fill::WideMask;
 use crate::stripes::{mean_coverage, StripeMask};
@@ -139,7 +139,7 @@ fn pixel_levels(alpha: f64) -> (u32, u32) {
 }
 
 /// Sample `i` of a 16-bit pixel's bytes, big-endian; zero past them.
-fn sample(pixel: &[u8], i: usize) -> u32 {
+pub(super) fn sample(pixel: &[u8], i: usize) -> u32 {
     match (pixel.get(2 * i), pixel.get(2 * i + 1)) {
         (Some(&high), Some(&low)) => u32::from(u16::from_be_bytes([high, low])),
         _ => 0,
@@ -147,7 +147,7 @@ fn sample(pixel: &[u8], i: usize) -> u32 {
 }
 
 /// Writes `value`, held to `0..=65 535`, as sample `i` of a 16-bit pixel.
-fn set_sample(pixel: &mut [u8], i: usize, value: u32) {
+pub(super) fn set_sample(pixel: &mut [u8], i: usize, value: u32) {
     let bytes = (value.min(65_535) as u16).to_be_bytes();
     if let Some(slot) = pixel.get_mut(2 * i..2 * i + 2) {
         slot.copy_from_slice(&bytes);
@@ -155,7 +155,7 @@ fn set_sample(pixel: &mut [u8], i: usize, value: u32) {
 }
 
 /// The 8-bit twin of a 16-bit pixel: each sample's top byte, into `out`.
-fn tops(pixel: &[u8], out: &mut [u8]) {
+pub(super) fn tops(pixel: &[u8], out: &mut [u8]) {
     for (i, slot) in out.iter_mut().enumerate() {
         *slot = pixel.get(2 * i).copied().unwrap_or(0);
     }
@@ -820,7 +820,7 @@ impl Canvas {
 
     /// [`Canvas::backdrop_alpha`] at sixteen bits: the parent's alpha at the
     /// same device pixel, zero without a backdrop and off the parent.
-    fn backdrop_alpha16(&self, x: u32, y: u32) -> u32 {
+    pub(super) fn backdrop_alpha16(&self, x: u32, y: u32) -> u32 {
         if !self.backdrop {
             return 0;
         }
@@ -1723,72 +1723,6 @@ impl Canvas {
                     };
                     let c0 = i64::from(word16.get(i).copied().unwrap_or(0));
                     let value = (cn16 + (cn16 - c0) * factor16 / 65_535).clamp(0, 65_535) as u32;
-                    set_sample(pixel, i, hold(value, today));
-                }
-            }
-        }
-    }
-
-    /// [`Canvas::knock_out`] on a 16-bit canvas: the initial state at both
-    /// depths — the cleared word widened, or a non-isolated group's backdrop
-    /// read across at no alpha — and each sample today's knockout of the top
-    /// bytes, by today's function, with the same weighting at sixteen bits
-    /// held to it.
-    pub(super) fn knock_out_wide(&mut self, mask: &Mask) {
-        let format = self.format.narrow();
-        let components = format.components();
-        let channels = color_channels(format);
-        let clear8: Vec<u8> = match format {
-            PixelFormat::Plates { spots } => plate_word(Color::TRANSPARENT, spots, None),
-            _ => encode_in(format, Color::TRANSPARENT, None)
-                .get(..components)
-                .map(<[u8]>::to_vec)
-                .unwrap_or_default(),
-        };
-        let clear16: Vec<u32> = clear8.iter().map(|byte| u32::from(widen(*byte))).collect();
-        let mut word8 = vec![0u8; components];
-        let mut word16 = vec![0u32; components];
-        let (x0, y0, x1, y1) = mask.overlap_at(self.origin, self.width, self.height);
-        let (ox, oy) = self.origin;
-        for row in y0..y1 {
-            for col in x0..x1 {
-                let coverage =
-                    mask.at(ox.saturating_add(col as i32), oy.saturating_add(row as i32));
-                if coverage == 0 {
-                    continue;
-                }
-                let read = self.backdrop
-                    && self.beneath(col, row).is_some_and(|(parent, px, py)| {
-                        read_across(parent, px, py, format, None, &mut word8, &mut word16).is_some()
-                    });
-                if read {
-                    if format.has_alpha() {
-                        if let (Some(a8), Some(a16)) =
-                            (word8.get_mut(channels), word16.get_mut(channels))
-                        {
-                            *a8 = 0;
-                            *a16 = 0;
-                        }
-                    }
-                } else {
-                    word8.copy_from_slice(&clear8);
-                    word16.copy_from_slice(&clear16);
-                }
-                let coverage16 = u32::from(widen(coverage));
-                let Some(pixel) = self.wide_pixel_mut(col, row) else {
-                    continue;
-                };
-                for i in 0..components {
-                    let slot16 = sample(pixel, i);
-                    let slot8 = pixel.get(2 * i).copied().unwrap_or(0);
-                    let today = knocked(
-                        u32::from(word8.get(i).copied().unwrap_or(0)),
-                        u32::from(slot8),
-                        u32::from(coverage),
-                    );
-                    let from16 = word16.get(i).copied().unwrap_or(0);
-                    let value = (mul16(from16, coverage16) + mul16(slot16, 65_535 - coverage16))
-                        .min(65_535);
                     set_sample(pixel, i, hold(value, today));
                 }
             }

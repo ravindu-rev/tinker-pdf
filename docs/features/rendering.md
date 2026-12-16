@@ -859,7 +859,7 @@ same treatment by a different route: it is reached by reference rather than by
 name, so `Page::render` announces it instead of the interpreter.
 
 **Transparency.** `/Group /S /Transparency` on a form XObject composites as
-a unit (11.6.6), with isolation (11.4.4), knockout (11.4.5) and backdrop
+a unit (11.6.6), with isolation (11.4.4), knockout (11.4.6) and backdrop
 removal at close (11.4.7.2), read from Table 147's `/I` and `/K`. A group's
 buffer is the clip's overlap with the canvas, held once: while the group is
 open the canvas beneath it moves into the buffer, nothing paints into it, and
@@ -870,6 +870,24 @@ hands the canvas back before anything else at close, a cancelled render and
 a group left open at the end of one included (`group_buffers.rs`). `/CS` is read and
 **honoured** — on a form's group and on the **page's own** group (11.4.7),
 which reaches no `Do` and so is read off the page dictionary.
+
+**Knockout is exact, and the alpha source applies** (RC-08.6, 11.4.6,
+11.6.4.3, 11.6.4.4). Each element of a knockout group — a fill, a stroke, a
+glyph, an image, a shading, a mesh, a pattern's fill or a nested group's
+result — composites against the group's initial state at its opacity and is
+then weighed against what the elements before it left by its shape
+(`Canvas::begin_knockout`, `end_knockout`), so a partly covered pixel keeps
+`1 − f` of what was there rather than of the initial state. A paint's shape
+is its coverage, the clip in it; with `/AIS` false its opacity is the
+constant alpha times the soft mask, and with `/AIS` true those are shape and
+the opacity is one, an image's `/SMask` following the same flag (Table 57). A shading's shape is where it defines a colour, a
+mesh's its own coverage, a pattern's where its cells paint, and a group's
+the union of its elements' shapes (11.4.8), kept beside its buffer only
+where it is an element of a knockout group or nested in one, the one place a
+shape is read; under `/AIS` at its `Do` the group's alpha and soft mask
+weigh that shape. Outside a knockout group shape and opacity only ever meet
+as their product, so `/AIS` moves no pixel there
+(`device_state.rs`'s `alpha_is_shape_splits_shape_from_opacity`).
 
 A group composites in the space it declared: its buffer holds that space's
 components, and conversion happens at the group's boundaries rather than per
@@ -902,8 +920,8 @@ its bytes from the sweep that made it, and a soft mask from
 same way; a group's result composites through the soft mask at its `Do`, and
 a pattern's cells through the fill's coverage, at sixteen bits. A hard edge
 is its mask widened, since it discards the precision on purpose. A shading's
-and an image's area, the knockout restore and the plane's shapes read the
-bytes, which are the top bytes of the coverage at sixteen bits. A soft mask's
+and an image's area, a knockout element's shape and the plane's shapes read
+the bytes, which are the top bytes of the coverage at sixteen bits. A soft mask's
 `/TR` is sampled once a render for each function at the 65 536 entries a
 16-bit mask takes, entry `S` being `round(65 535·f(S/65 535))` held to the
 256-entry table's entry for `S`'s top byte; the resources keep the function
@@ -1446,7 +1464,7 @@ so its contents overprint them as they would outside it; an isolated group's
 starts from nothing, so a paint over nothing the group painted takes every
 channel's source, erasing the backdrop when the group composites; and a
 knockout group puts every channel back under each paint before it composites
-(`Canvas::knock_out`), so a paint overprints the group's initial backdrop and
+(`Canvas::begin_knockout`), so a paint overprints the group's initial backdrop and
 not the paint before it. A group composites onto its parent through every
 channel. `B`, `B*`, `b`, `b*` and a glyph in text mode 2 or 6 fill and stroke
 as one object (11.7.4.4) where either overprint flag is set: the interpreter
@@ -2688,8 +2706,8 @@ transfer functions, and the halftone and its origin — travel in the state as
 one shared `StoredParameters` value with the rendering intent, which flat
 colours, images and shadings apply, `None` while every one has its initial value, so a
 `q` copies one word more and a copy allocates nothing. The transfer functions,
-black generation and undercolour removal, flatness, smoothness and stroke
-adjustment are applied
+black generation and undercolour removal, flatness, smoothness, stroke
+adjustment and the alpha source are applied
 ([design/device-dependent-state.md](../design/device-dependent-state.md)), the
 halftone and its origin on the 1-bit output screened by them (*Halftones*,
 below), and overprint and its mode where a render simulates overprint (*Flat

@@ -409,10 +409,30 @@ composited onto while the group is open, moved in rather than copied:
 backdrop's colour in from it and reads its alpha there at every pixel a paint
 composites, and `hold_parent` for an isolated one, which reads nothing of it;
 `release_parent` hands it back, `remove_backdrop` takes 11.4.7.2's backdrop
-out reading the same pixels again, and `knock_out` puts 11.4.5's initial state
-back — transparent, or the parent's colour at no alpha — with no snapshot of
-it kept. Each read is at the same device pixel of the parent, in its own
-format where it shares the buffer's, so an ink backdrop is the document's ink.
+out reading the same pixels again, and `begin_knockout` puts 11.4.6's initial
+state back under an element's shape — transparent, or the parent's colour at
+no alpha — with no snapshot of the state kept. Each read is at the same device
+pixel of the parent, in its own format where it shares the buffer's, so an
+ink backdrop is the document's ink.
+
+**Knockout is 11.4.6's composite** (`canvas/knockout.rs`). An element of
+shape `f` and opacity `q` is composited in three steps: `begin_knockout`
+keeps the pixels its shape reaches and puts the initial state back wherever
+the shape is not zero; the element composites as any paint does, through its
+coverage at its alpha, which over the initial state leaves
+`T = f·Ct + (1 − f)·I`; and `end_knockout` adds `(1 − f)·(prev − I)` back
+at each pixel the shape covers in part, so the pixel is the clause's
+`(1 − f)·prev + f·Ct`. The colours are weighed by their union alphas,
+`αg + α0·(1 − αg)` with the parent's alpha beneath, as `blend` takes them,
+and the own alpha is `αT + (1 − f)·(αprev − αI)`, each rounded once. A pixel
+the shape covers whole is the paint over the initial state, as before; one
+it misses is untouched. A 16-bit buffer computes the same at sixteen bits,
+held to the 8-bit result's bytes. `begin_knockout_over` does the same for an
+implicit knockout group that keeps no buffer (9.3.8's text object): its
+initial state is the canvas as it stood when the group began, kept in a
+`Backdrop` square by square as its elements first reach it
+(`an_element_composites_by_the_clause_s_formula`,
+`elements_over_a_kept_backdrop_knock_out_to_the_canvas_as_it_stood`).
 
 *Plates.* `PixelFormat::Plates { spots }` is the plates a press prints: cyan,
 magenta, yellow and black, then `spots` spot channels, then alpha, `5 + spots`
@@ -438,8 +458,8 @@ plates buffer onto its parent channel for channel; a non-isolated group's
 `adopt_backdrop` reads its parent's tints, spots among them, where the parent
 lies, whole pixels at a time since a plates pixel is wider than the five-byte
 word, and `remove_backdrop` takes them out again by 11.4.7.2's step; and a
-knockout group's `knock_out` restores its initial state under each element
-(11.4.5), the backdrop's tints at no alpha or the transparent pixel it was
+knockout group's `begin_knockout` restores its initial state under each
+element (11.4.6), the backdrop's tints at no alpha or the transparent pixel it was
 made as — so process ink in isolated, non-isolated and knockout groups is a
 `CmykA8` page's bytes, and a spot under a non-isolated group comes back as it
 went in. A `CmykA8` group over a plates parent adopts, restores and takes out
@@ -504,7 +524,7 @@ ink is still taken through light, and counted, a channel outside the set
 keeping its backdrop. The opaque shortcuts, which write every channel, are
 taken only where the set covers every channel the format carries, and a
 light format takes a set over its own channels by the same rule.
-`knock_out` restores every channel. `Channels::ALL`, what every canvas
+`begin_knockout` restores every channel. `Channels::ALL`, what every canvas
 starts with, gives every format its bytes as before
 (`a_source_paints_only_its_channels`, worked out from 11.3.6 for each
 separable mode at two source and two backdrop alphas on `CmykA8` and on
@@ -769,7 +789,7 @@ run first, under the masks its draws were made under, so a clipped image drawn
 in its own `q`/`Q` reaches the canvas clipped. Past `MAX_IMAGE_RUN_PIXELS`, a
 quarter of `MAX_PAGE_PIXELS`, images composite one at a time and abutting ones
 conflate; that is bounded memory rather than a page that will not render.
-A knockout group composites image by image too, because 11.4.5 gives every
+A knockout group composites image by image too, because 11.4.6 gives every
 element its own shape.
 
 *Determinism, throughout.* The level count branches on 16.16 fixed-point

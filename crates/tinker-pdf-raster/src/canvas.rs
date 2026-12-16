@@ -113,8 +113,10 @@ pub enum PixelFormat {
     },
 }
 
+mod knockout;
 mod wide;
 
+pub use knockout::{Backdrop, Knockout};
 pub use wide::{widen, Color16};
 
 /// The most spot channels a [`PixelFormat::Plates`] canvas carries beside its
@@ -1052,8 +1054,8 @@ impl Canvas {
     /// as before, and so does every channel with [`Channels::ALL`], the set
     /// a canvas starts with, so every format's bytes are what they were. A
     /// non-separable mode over ink is still taken through light, a channel
-    /// outside the set then keeping its backdrop. [`Canvas::knock_out`]
-    /// restores every channel, marked or not. The light formats take a set
+    /// outside the set then keeping its backdrop.
+    /// [`Canvas::begin_knockout`] restores every channel, marked or not. The light formats take a set
     /// as plates do, over their own channels.
     pub fn set_marked(&mut self, channels: Channels) -> Channels {
         std::mem::replace(&mut self.marked, channels)
@@ -2778,96 +2780,6 @@ impl Canvas {
         word
     }
 
-    /// Puts the state this group's buffer started in back where `mask`
-    /// covers (11.4.5).
-    ///
-    /// A knockout group's elements do not accumulate: each one composites
-    /// against the group's *initial* backdrop, so whatever earlier elements
-    /// left behind is discarded exactly where the new one paints. Full
-    /// coverage is an exact replacement; partial coverage weights between the
-    /// two, which is the usual approximation — the spec separates an object's
-    /// shape from its alpha and this engine, like the buffers it inherits,
-    /// carries only the one number.
-    ///
-    /// **The initial state is a function, not a snapshot**: an isolated
-    /// group starts transparent, and a non-isolated one with its backdrop's
-    /// colour at no alpha, read from the parent it holds, so a knockout
-    /// group keeps no second buffer.
-    pub fn knock_out(&mut self, mask: &Mask) {
-        if self.format.is_wide() {
-            self.knock_out_wide(mask);
-            return;
-        }
-        if let PixelFormat::Plates { spots } = self.format {
-            self.knock_out_plates(mask, spots);
-            return;
-        }
-        let components = self.format.components();
-        // The bytes `Canvas::new` cleared the buffer to, with no tables.
-        let clear = self.encode_by(Color::TRANSPARENT, None);
-        let (x0, y0, x1, y1) = mask.overlap_at(self.origin, self.width, self.height);
-        let (ox, oy) = self.origin;
-        for row in y0..y1 {
-            for col in x0..x1 {
-                let coverage = u32::from(
-                    mask.at(ox.saturating_add(col as i32), oy.saturating_add(row as i32)),
-                );
-                if coverage == 0 {
-                    continue;
-                }
-                let initial = self.initial_state(col, row, &clear);
-                let base = (row as usize) * self.stride + (col as usize) * components;
-                for (i, from) in initial.iter().enumerate().take(components) {
-                    let Some(slot) = self.data.get_mut(base + i) else {
-                        continue;
-                    };
-                    *slot = knocked(u32::from(*from), u32::from(*slot), coverage);
-                }
-            }
-        }
-    }
-
-    /// [`Canvas::knock_out`] on a plates buffer: the initial state read whole
-    /// — a non-isolated group's backdrop tints at no alpha, read across from
-    /// the parent as adoption read them, and otherwise the transparent pixel
-    /// the buffer was made as — since a plates pixel is wider than
-    /// `initial_state`'s word.
-    fn knock_out_plates(&mut self, mask: &Mask, spots: Spots) {
-        let components = self.format.components();
-        let clear = plate_word(Color::TRANSPARENT, spots, None);
-        let mut initial = vec![0u8; components];
-        let (x0, y0, x1, y1) = mask.overlap_at(self.origin, self.width, self.height);
-        let (ox, oy) = self.origin;
-        for row in y0..y1 {
-            for col in x0..x1 {
-                let coverage = u32::from(
-                    mask.at(ox.saturating_add(col as i32), oy.saturating_add(row as i32)),
-                );
-                if coverage == 0 {
-                    continue;
-                }
-                let read = self.backdrop
-                    && self.beneath(col, row).is_some_and(|(parent, px, py)| {
-                        plate_pixel_into(parent, px, py, self.format, None, &mut initial)
-                    });
-                if read {
-                    if let Some(alpha) = initial.last_mut() {
-                        *alpha = 0;
-                    }
-                } else {
-                    initial.copy_from_slice(&clear);
-                }
-                let base = (row as usize) * self.stride + (col as usize) * components;
-                for (i, from) in initial.iter().enumerate() {
-                    let Some(slot) = self.data.get_mut(base + i) else {
-                        continue;
-                    };
-                    *slot = knocked(u32::from(*from), u32::from(*slot), coverage);
-                }
-            }
-        }
-    }
-
     /// Reads this buffer as a coverage mask over device pixels (11.6.5.2).
     ///
     /// `at` is where the buffer's top-left sits in device space, so the mask
@@ -3243,13 +3155,6 @@ fn removal_factor(initial: u32, own: u32) -> i64 {
 /// `Cn + (Cn − C0)·factor / 255`, clamped to a byte.
 fn removed(cn: i64, c0: i64, factor: i64) -> u8 {
     (cn + (cn - c0) * factor / 255).clamp(0, 255) as u8
-}
-
-/// One component of a knockout (11.4.5): the initial state `from` and the
-/// buffer's `slot` weighted by the coverage, `mul255(from, c) + mul255(slot,
-/// 255 − c)`, held to a byte.
-fn knocked(from: u32, slot: u32, coverage: u32) -> u8 {
-    (mul255(from, coverage) + mul255(slot, 255 - coverage)).min(255) as u8
 }
 
 /// Where a `width` by `height` source placed at `at` lands on a `dst_width` by
@@ -5979,24 +5884,20 @@ mod tests {
         out
     }
 
-    /// 11.4.5's restore against `snapshot`, the bytes `buffer` started in: the
-    /// arithmetic `knock_out` makes, spelled over a kept copy of them.
+    /// 11.4.6's restore against `snapshot`, the bytes `buffer` started in:
+    /// what `begin_knockout` puts back, spelled over a kept copy of them —
+    /// the bytes the buffer started in wherever `mask` is not zero.
     fn knocked_against(buffer: &Canvas, snapshot: &[u8], mask: &Mask) -> Vec<u8> {
         let mut out = buffer.data.clone();
         let components = buffer.format.components();
         let (ox, oy) = buffer.origin();
         for row in 0..buffer.height {
             for col in 0..buffer.width {
-                let coverage = u32::from(mask.at(ox + col as i32, oy + row as i32));
-                if coverage == 0 {
+                if mask.at(ox + col as i32, oy + row as i32) == 0 {
                     continue;
                 }
                 let base = (row as usize) * buffer.stride + (col as usize) * components;
-                for i in 0..components {
-                    let (from, slot) = (u32::from(snapshot[base + i]), u32::from(out[base + i]));
-                    out[base + i] =
-                        (mul255(from, coverage) + mul255(slot, 255 - coverage)).min(255) as u8;
-                }
+                out[base..base + components].copy_from_slice(&snapshot[base..base + components]);
             }
         }
         out
@@ -6102,9 +6003,10 @@ mod tests {
                     };
                     group.fill_mask_inked(&cover, colour, None, 0.6, BlendMode::Multiply);
                     let knocked = knocked_against(&group, &snapshot, &cover);
-                    group.knock_out(&cover);
+                    let element = group.begin_knockout(&cover);
                     assert_eq!(group.data, knocked, "{what}: the knockout's initial state");
                     group.fill_mask_inked(&cover, colour, None, 0.35, BlendMode::Screen);
+                    group.end_knockout(element);
 
                     let held = group.release_parent().expect("the group holds its parent");
                     assert!(
@@ -6134,8 +6036,9 @@ mod tests {
                     let snapshot = isolated.data.clone();
                     isolated.fill_mask_inked(&cover, colour, None, 0.6, BlendMode::Multiply);
                     let knocked = knocked_against(&isolated, &snapshot, &cover);
-                    isolated.knock_out(&cover);
+                    let element = isolated.begin_knockout(&cover);
                     assert_eq!(isolated.data, knocked, "{what}, isolated: back to nothing");
+                    isolated.end_knockout(element);
                     let held = isolated.release_parent().expect("held");
                     let painted = isolated.data.clone();
                     isolated.remove_backdrop(&held);
@@ -6524,7 +6427,8 @@ mod tests {
             0.7,
             BlendMode::Normal,
         );
-        knocked.knock_out(&cover);
+        let element = knocked.begin_knockout(&cover);
+        knocked.end_knockout(element);
         vec![
             ("an isolated group", isolated),
             ("a non-isolated group", non_isolated),
@@ -6695,8 +6599,9 @@ mod tests {
 
                 let mut knocked = group.clone();
                 blends::take();
-                knocked.knock_out(&whole);
+                let element = knocked.begin_knockout(&whole);
                 knocked.fill_mask_inked(&whole, colour, ink, 1.0, BlendMode::Normal);
+                knocked.end_knockout(element);
                 assert_eq!(blends::take(), 0, "{case}: restored and painted");
                 assert_eq!(
                     knocked.data, painted.data,
@@ -7892,7 +7797,7 @@ mod tests {
     /// cell's colour (`composite_tinted`, `composite_inked`) — each under a set
     /// marking cyan alone leaves every other channel of an opaque backdrop as
     /// it was, and writes cyan as the same entry does with every channel
-    /// marked; `knock_out` restores every channel whatever the set.
+    /// marked; `begin_knockout` restores every channel whatever the set.
     #[test]
     fn every_entry_that_composites_reads_the_set_in_force() {
         let backdrop = [30u8, 140, 60, 20, 90, 200];
@@ -8019,7 +7924,8 @@ mod tests {
         let mut group = Canvas::plates(1, 1, 2, Color::TRANSPARENT).expect("under the cap");
         group.fill_mask_plates(&solid(0, 0, 1, 1, 255), &ink, 1.0, BlendMode::Normal);
         group.set_marked(Channels::of([0]));
-        group.knock_out(&solid(0, 0, 1, 1, 255));
+        let element = group.begin_knockout(&solid(0, 0, 1, 1, 255));
+        group.end_knockout(element);
         let clear = Canvas::plates(1, 1, 2, Color::TRANSPARENT).expect("under the cap");
         assert_eq!(group.data, clear.data, "knocked out whatever the set");
     }
@@ -8356,8 +8262,9 @@ mod tests {
             (square_mask(3.5, 4.5, 6.0, 5.0, 12), [200, 0, 0, 0]),
             (square_mask(5.2, 6.1, 5.0, 5.3, 12), [0, 0, 180, 60]),
         ] {
-            knockout.knock_out(&mask);
+            let element = knockout.begin_knockout(&mask);
             ink(&mut knockout, &mask, cmyk, 0.9, mode);
+            knockout.end_knockout(element);
         }
         let mut page = knockout.release_parent().expect("the group holds its page");
         knockout.remove_backdrop(&page);
@@ -8370,8 +8277,9 @@ mod tests {
             (square_mask(6.5, 6.5, 4.0, 4.0, 12), [0, 255, 0, 0]),
             (square_mask(7.5, 7.0, 3.5, 4.5, 12), [30, 0, 0, 90]),
         ] {
-            isolated.knock_out(&mask);
+            let element = isolated.begin_knockout(&mask);
             ink(&mut isolated, &mask, cmyk, 0.7, mode);
+            isolated.end_knockout(element);
         }
         let mut page = isolated.release_parent().expect("the group holds its page");
         page.composite(&isolated, (6, 6), alpha, mode, None, None);
@@ -8515,12 +8423,13 @@ mod tests {
             1.0,
             BlendMode::Normal,
         );
-        group.knock_out(&solid(0, 0, 1, 1, 255));
+        let element = group.begin_knockout(&solid(0, 0, 1, 1, 255));
         assert_eq!(
             group.data[..5],
             [200, 150, 100, 250, 0],
             "a knockout restores the inks it adopted"
         );
+        group.end_knockout(element);
 
         let mut group = Canvas::new(4, 4, PixelFormat::CmykA8, Color::TRANSPARENT);
         group.adopt_backdrop(page());

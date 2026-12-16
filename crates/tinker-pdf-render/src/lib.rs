@@ -44,7 +44,9 @@ use tinker_pdf_content::{
 
 use tinker_pdf_font::Outline;
 use tinker_pdf_raster::{
-    canvas::{Canvas, Channels, Color, InkTables, MaskKind, PixelFormat, PlateInk, Unmarked},
+    canvas::{
+        Canvas, Channels, Color, InkTables, Knockout, MaskKind, PixelFormat, PlateInk, Unmarked,
+    },
     fill::{
         fill_hard_with, fill_outline, fill_outline_hard, fill_outline_wide, fill_wide_with,
         fill_with, FillScratch, HardEdge, Mask, WideMask,
@@ -1411,11 +1413,21 @@ struct GroupFrame {
     soft_bounds: Option<Bounds>,
     frame: Bounds,
     /// `/K`: each element composites against the buffer as it started rather
-    /// than against the elements before it (11.4.5). The buffer reads that
+    /// than against the elements before it (11.4.6). The buffer reads that
     /// state where it lies — nothing for an isolated group, its parent's
     /// colour at no alpha for a non-isolated one — so a knockout group keeps
-    /// no second buffer (`Canvas::knock_out`).
+    /// no second buffer (`Canvas::begin_knockout`).
     knockout: bool,
+    /// The group's shape (11.4.8's `fg`): the union of the shapes of what it
+    /// painted, over its buffer's rectangle — kept only where what it
+    /// composites into reads it, as one element of a knockout group, or as a
+    /// part of the shape of a group whose own shape is read
+    /// ([`Renderer::reads_shape`]).
+    shape: Option<Mask>,
+    /// `/AIS` at the `Do`: whether the alpha constant and the soft mask the
+    /// group's result composites through are shape rather than opacity
+    /// (11.6.4.3, 11.6.4.4).
+    alpha_is_shape: bool,
     /// Whether the group was invoked fully opaque — `ca` 1, `Normal`, no soft
     /// mask at the `Do` — which 11.7.5.2 asks of every group enclosing an
     /// object before the object counts as fully opaque.
@@ -2142,12 +2154,15 @@ fn halftone_transfer(halftone: &Halftone) -> Option<&Transfer> {
 }
 
 /// What a paint takes from the device-dependent state: the plane entry it
-/// writes (0 where it is not fully opaque, or keeps the device's own) and the
-/// ink tables its light becomes ink by on an ink buffer.
+/// writes (0 where it is not fully opaque, or keeps the device's own), the
+/// ink tables its light becomes ink by on an ink buffer, and whether its
+/// alpha constant and soft mask are shape rather than opacity (`/AIS`,
+/// 11.6.4.3, 11.6.4.4).
 #[derive(Clone, Debug, Default)]
 struct DeviceSet {
     entry: u8,
     removal: Option<Arc<InkTables>>,
+    alpha_is_shape: bool,
 }
 
 /// A colour slot's paint, as the state holds it: the colour's light, its
@@ -3525,7 +3540,11 @@ impl<'g> Renderer<'g> {
         } else {
             None
         };
-        DeviceSet { entry, removal }
+        DeviceSet {
+            entry,
+            removal,
+            alpha_is_shape: stored.alpha_is_shape,
+        }
     }
 
     /// The plane entry of the transfer functions and, where the render keeps
@@ -3706,28 +3725,12 @@ impl<'g> Renderer<'g> {
         }
     }
 
-    /// Records a path's or a stroke's shape: the coverage it composites
-    /// through, or, under a soft mask, the coverage again without it — the
-    /// mask is opacity, not shape (11.6.4.3).
-    fn record_shape(&mut self, shape: Shape<'_>, painted: &Mask, entry: u8) {
-        if !self.records(entry) {
-            return;
-        }
-        if self.soft.is_none() {
-            self.record(painted, entry);
-            return;
-        }
-        let soft = self.soft.take();
-        let unmasked = self.coverage_bytes(shape, None);
-        self.soft = soft;
-        self.record(&unmasked, entry);
-    }
-
-    /// The coverage of `shape` without the soft mask, for the plane, where a
-    /// soft mask is in force and the paint records; `None` otherwise, when
-    /// the coverage the paint composites through is its shape.
+    /// The coverage of `shape` without the soft mask, its shape where a soft
+    /// mask is in force and the plane or the paint's being an element reads
+    /// it ([`Renderer::reads_shape`]); `None` otherwise, when the coverage
+    /// the paint composites through is its shape.
     fn unmasked(&mut self, shape: Shape<'_>, entry: u8) -> Option<Mask> {
-        if !self.records(entry) || self.soft.is_none() {
+        if !(self.records(entry) || self.reads_shape()) || self.soft.is_none() {
             return None;
         }
         let soft = self.soft.take();
@@ -3736,18 +3739,19 @@ impl<'g> Renderer<'g> {
         Some(unmasked)
     }
 
-    /// Records where a shading defines a colour over `area`, its shape for
-    /// the plane (11.6.4.2: `sh`'s shape is its painting geometry).
-    fn record_shading(
+    /// A shading's shape over `area` (11.6.4.2: `sh`'s shape is its painting
+    /// geometry): `area`'s coverage, or a whole pixel with none, wherever the
+    /// shading defines a colour, and none elsewhere; with `alpha`, the level
+    /// each pixel composites at, `alpha` times that coverage, the alpha
+    /// constant and the soft mask `area` holds being shape under the alpha
+    /// source (11.6.4.3, 11.6.4.4).
+    fn shading_shape(
         &mut self,
         shading: &Shading,
         inverse: &Matrix,
         area: Option<&Mask>,
-        entry: u8,
-    ) {
-        if !self.records(entry) {
-            return;
-        }
+        alpha: Option<f64>,
+    ) -> Mask {
         let (ox, oy, width, height) = self.device();
         let (x0, y0, x1, y1) = area.map_or((0, 0, width, height), |mask| {
             mask.overlap_at((ox, oy), width, height)
@@ -3764,19 +3768,20 @@ impl<'g> Renderer<'g> {
             let mut walk = shading.row(inverse, f64::from(py) + 0.5);
             for col in x0..x1 {
                 let px = ox.saturating_add(col as i32);
-                if area.is_some_and(|mask| mask.at(px, py) == 0) {
+                let covered = area.map_or(255, |mask| mask.at(px, py));
+                if covered == 0 {
                     continue;
                 }
                 if walk.color_at(i64::from(px), &mut scratch).is_some() {
                     let at = (row - y0) as usize * (x1 - x0) as usize + (col - x0) as usize;
                     if let Some(slot) = shape.data.get_mut(at) {
-                        *slot = 255;
+                        *slot = alpha.map_or(covered, |alpha| sampled_level(alpha, covered));
                     }
                 }
             }
         }
         self.count_evaluations(&scratch);
-        self.record(&shape, entry);
+        shape
     }
 
     /// The canvas and everything the render had to tolerate.
@@ -3867,6 +3872,10 @@ impl<'g> Renderer<'g> {
             );
         }
         let (mut groups, mut masks) = (self.groups.len(), self.mask_frames.len());
+        // The shape of the group closed last, which adds to the shape of the
+        // group it closed into where that keeps one (11.4.8): the next to be
+        // closed.
+        let mut added: Option<Mask> = None;
         loop {
             // The innermost bracket: the last group, where every soft mask's
             // group open now was open when it opened, and the last soft
@@ -3882,13 +3891,37 @@ impl<'g> Renderer<'g> {
                 };
                 let mut buffer = canvas;
                 buffer.remove_backdrop(&parent);
-                // 11.4.5, as `close_group` takes it: the group outside this
-                // one, where it knocks out, restored where this one painted.
-                let outer = groups.checked_sub(1).and_then(|at| self.groups.get(at));
-                if outer.is_some_and(|outer| outer.knockout) {
-                    let area = buffer.to_mask(frame.at, MaskKind::Alpha, None);
-                    parent.knock_out(&area);
-                }
+                // 11.4.6 and 11.4.8, as `close_group` takes them: the group
+                // outside this one, where it is the bracket this closes into
+                // and reads its shape, takes this one as an element.
+                let outer = groups
+                    .checked_sub(1)
+                    .and_then(|at| self.groups.get(at))
+                    .filter(|outer| outer.masks_open == masks);
+                let own = frame.shape.clone().map(|mut own| {
+                    if let Some(added) = &added {
+                        unite(&mut own, added);
+                    }
+                    own
+                });
+                let shape = outer
+                    .filter(|outer| outer.knockout || outer.shape.is_some())
+                    .map(|_| {
+                        let own =
+                            own.unwrap_or_else(|| buffer.to_mask(frame.at, MaskKind::Alpha, None));
+                        if frame.alpha_is_shape {
+                            group_shape(&own, frame.alpha, frame.soft.bytes())
+                        } else {
+                            own
+                        }
+                    });
+                let element = match (&shape, outer) {
+                    (Some(shape), Some(outer)) if outer.knockout => {
+                        Some(parent.begin_knockout(shape))
+                    }
+                    _ => None,
+                };
+                added = shape.filter(|_| outer.is_some_and(|outer| outer.shape.is_some()));
                 // An RGB group's result reaches an ink parent through the
                 // black generation and undercolour removal at its `Do`.
                 let held = (frame.removal.is_some() && inks(parent.format))
@@ -3903,11 +3936,15 @@ impl<'g> Renderer<'g> {
                 if let Some(previous) = held {
                     parent.set_ink_tables(previous);
                 }
+                if let Some(element) = element {
+                    parent.end_knockout(element);
+                }
                 canvas = parent;
             } else if let Some(frame) = masks.checked_sub(1).and_then(|at| self.mask_frames.get(at))
             {
                 masks -= 1;
                 canvas = frame.parent.clone();
+                added = None;
             } else {
                 break;
             }
@@ -4043,6 +4080,11 @@ impl<'g> Renderer<'g> {
         } else {
             None
         };
+        // The group's shape, where what it composites into reads it: as one
+        // element of a knockout group, or a part of a shape that is read.
+        let shape = self
+            .reads_shape()
+            .then(|| Mask::empty(x0, y0, width, height));
 
         let frame = GroupFrame {
             at: (x0, y0),
@@ -4056,6 +4098,8 @@ impl<'g> Renderer<'g> {
             // No knockout under forced colours: every element's coverage adds
             // to what is under it, inside a group as on the page.
             knockout: group.knockout && self.forced.is_none(),
+            shape,
+            alpha_is_shape: state.stored_parameters().alpha_is_shape,
             opaque,
             removal,
             plate_bytes,
@@ -4103,6 +4147,7 @@ impl<'g> Renderer<'g> {
         knockout: bool,
         alpha: f64,
         blend: tinker_pdf_content::BlendMode,
+        alpha_is_shape: bool,
     ) {
         let (x0, y0, width, height) = paint_region(bounds, self.clip.bytes(), None, self.device());
         let framed = region_within(bounds, &[self.clip_bounds], self.frame);
@@ -4119,6 +4164,9 @@ impl<'g> Renderer<'g> {
             .counts
             .group_bound_pixels
             .saturating_add(pixels_of(&buffer));
+        let shape = self
+            .reads_shape()
+            .then(|| Mask::empty(x0, y0, width, height));
         let parent = std::mem::replace(&mut self.canvas, buffer);
         self.canvas.adopt_backdrop(parent);
         let soft = self.soft.take();
@@ -4135,6 +4183,8 @@ impl<'g> Renderer<'g> {
             soft_bounds: self.soft_bounds.take(),
             frame: self.frame,
             knockout,
+            shape,
+            alpha_is_shape,
             removal: None,
             plate_bytes,
             clip_depth: self.clip_stack.len(),
@@ -4145,21 +4195,65 @@ impl<'g> Renderer<'g> {
         self.groups.push(frame);
     }
 
-    /// Whether the innermost open group is a knockout one (11.4.5).
-    fn in_knockout(&self) -> bool {
-        self.groups.last().is_some_and(|frame| frame.knockout)
+    /// The innermost open group, where it is the innermost bracket open: no
+    /// soft mask's group was opened after it and is open still.
+    fn innermost_group(&self) -> Option<&GroupFrame> {
+        self.groups
+            .last()
+            .filter(|frame| frame.masks_open == self.mask_frames.len())
     }
 
-    /// Discards what earlier elements left where this one is about to paint
-    /// (11.4.5).
+    /// Whether the innermost open group is a knockout one (11.4.6).
+    fn in_knockout(&self) -> bool {
+        self.innermost_group().is_some_and(|frame| frame.knockout)
+    }
+
+    /// Whether a paint made now has its shape read apart from its opacity
+    /// (11.4.6, 11.4.8): as one element of a knockout group, or as a part of
+    /// the shape of what it paints into where that shape is read — a group
+    /// composited as an element of a knockout group, or nested in such a
+    /// group. Nowhere else is a shape computed.
+    fn reads_shape(&self) -> bool {
+        self.in_knockout()
+            || self
+                .innermost_group()
+                .is_some_and(|frame| frame.shape.is_some())
+    }
+
+    /// Adds a paint's shape to the shape of what it paints into, where that
+    /// keeps one: 11.4.8's `fg = Union(fg, fs)`.
+    fn add_shape(&mut self, shape: &Mask) {
+        let masks = self.mask_frames.len();
+        let plane = match self.groups.last_mut() {
+            Some(frame) if frame.masks_open == masks => frame.shape.as_mut(),
+            _ => None,
+        };
+        if let Some(plane) = plane {
+            unite(plane, shape);
+        }
+    }
+
+    /// Begins a paint of shape `shape` as an element (11.4.6, 11.4.8): its
+    /// shape added to what it paints into where that keeps one, and inside a
+    /// knockout group the group's initial state put back wherever the shape
+    /// is not zero, the pixels there kept for [`Renderer::end_element`].
     ///
-    /// Called by every paint that can reach a group buffer, with the coverage
-    /// it is about to composite through. Doing it here rather than inside the
-    /// composite is what makes "each element" mean an operator: a fill, a
-    /// stroke, a glyph, an image, a shading, or a nested group's result.
-    fn knockout_restore(&mut self, mask: &Mask) {
-        if self.in_knockout() {
-            self.canvas.knock_out(mask);
+    /// Called by every paint whose shape is read ([`Renderer::reads_shape`]),
+    /// before it composites: a fill, a stroke, a glyph, an image, a shading,
+    /// a pattern's fill and a nested group's result. Doing it here rather than
+    /// inside the composite is what makes "each element" mean an operator.
+    fn begin_element(&mut self, shape: &Mask) -> Option<Knockout> {
+        self.add_shape(shape);
+        self.in_knockout()
+            .then(|| self.canvas.begin_knockout(shape))
+    }
+
+    /// Finishes the element [`Renderer::begin_element`] began, once it has
+    /// composited: each pixel its shape covers in part weighted against what
+    /// was there before it (11.4.6).
+    fn end_element(&mut self, element: Option<Knockout>) {
+        if let Some(element) = element {
+            self.canvas.end_knockout(element);
         }
     }
 
@@ -4215,13 +4309,23 @@ impl<'g> Renderer<'g> {
         // group, which has no backdrop.
         buffer.remove_backdrop(&self.canvas);
 
-        // 11.4.5: a nested group is one element of whatever encloses it, and
-        // its shape is its own accumulated alpha. This is the only element
-        // whose coverage comes from a buffer rather than from a path.
-        if self.in_knockout() {
-            let area = buffer.to_mask(frame.at, tinker_pdf_raster::MaskKind::Alpha, None);
-            self.knockout_restore(&area);
-        }
+        // 11.4.8: a nested group is one element of what encloses it, its
+        // shape the union of its elements' shapes, which it kept where this
+        // reads it — under the alpha source at the `Do` its alpha constant
+        // and soft mask shape too (11.6.4.3, 11.6.4.4).
+        let element = if self.reads_shape() {
+            let own = frame
+                .shape
+                .unwrap_or_else(|| buffer.to_mask(frame.at, MaskKind::Alpha, None));
+            let shape = if frame.alpha_is_shape {
+                group_shape(&own, frame.alpha, soft.bytes())
+            } else {
+                own
+            };
+            self.begin_element(&shape)
+        } else {
+            None
+        };
 
         // 11.6.6: the soft mask in force at the `Do` shapes the group's
         // *result*. Applying it to each element instead is what a drop shadow
@@ -4237,6 +4341,7 @@ impl<'g> Renderer<'g> {
             Some(&stop),
         );
         self.release_removal(held);
+        self.end_element(element);
         self.soft = soft;
         self.soft_bounds = frame.soft_bounds;
     }
@@ -4687,15 +4792,19 @@ impl<'g> Renderer<'g> {
             return true;
         }
         let marks = self.sampled_marks(overprint, plates.as_ref().map(SpaceTints::marks));
-        self.record_shading(
-            shading,
-            &inverse,
-            unmasked.as_ref().or(Some(&area)),
-            set.entry,
-        );
-        if self.in_knockout() {
-            self.knockout_restore(&area);
-        }
+        // The fill's shape where the shading paints (11.6.4.2, 11.6.7): its
+        // coverage without the soft mask, or under the alpha source the level
+        // each pixel composites at.
+        let element = if self.records(set.entry) || self.reads_shape() {
+            let shaped = if set.alpha_is_shape {
+                self.shading_shape(shading, &inverse, Some(&area), Some(alpha))
+            } else {
+                self.shading_shape(shading, &inverse, unmasked.as_ref().or(Some(&area)), None)
+            };
+            self.shaped_element(Some(&shaped), set.entry)
+        } else {
+            None
+        };
         let held = self.hold_removal(&set.removal);
         let marked = put_marks(&mut self.canvas, marks);
         // The shape's own rectangle. A shading is evaluated per pixel, so a
@@ -4716,6 +4825,7 @@ impl<'g> Renderer<'g> {
                 put_back_marks(&mut self.canvas, marked);
                 self.release_removal(held);
                 self.count_evaluations(&scratch);
+                self.end_element(element);
                 return true;
             }
             // The device pixel, in the page's frame: the one number a tile
@@ -4758,6 +4868,7 @@ impl<'g> Renderer<'g> {
         put_back_marks(&mut self.canvas, marked);
         self.release_removal(held);
         self.count_evaluations(&scratch);
+        self.end_element(element);
         true
     }
 
@@ -4980,25 +5091,27 @@ impl<'g> Renderer<'g> {
                 .saturating_add(u64::from(coverage.width) * u64::from(coverage.height));
         }
 
-        // The mesh's shape for the plane: its coverage over the area the
-        // paint is shaped by, without the soft mask.
-        if self.records(set.entry) {
+        // The mesh's shape: its coverage over the area the paint is shaped
+        // by, without the soft mask — the mesh's own, not the clip's, since
+        // `sh` with a mesh does not paint the whole clip the way `sh` with a
+        // gradient does (11.6.4.2).
+        let shaped = (self.records(set.entry) || self.reads_shape()).then(|| {
             let mut shape = buffer.coverage().clone();
             if let Some(shape_area) = shape_area {
                 shape.intersect_in_place(shape_area);
             }
-            self.record(&shape, set.entry);
-        }
-        // The element's coverage is the mesh's own, not the clip's: 11.4.5's
-        // restore has to know where this element actually painted, and `sh`
-        // with a mesh does not paint the whole clip the way `sh` with a
-        // gradient does.
+            shape
+        });
         if let Some(area) = area {
             buffer.coverage_mut().intersect_in_place(area);
         }
-        if self.in_knockout() {
-            self.knockout_restore(buffer.coverage());
-        }
+        // Under the alpha source the alpha constant and the soft mask are
+        // shape too: the level each pixel composites at.
+        let shaped = match shaped {
+            Some(_) if set.alpha_is_shape => Some(sampled(buffer.coverage(), alpha)),
+            shaped => shaped,
+        };
+        let element = self.shaped_element(shaped.as_ref(), set.entry);
 
         let (ox, oy) = self.canvas.origin();
         let (x_start, y_start, x_end, y_end) =
@@ -5011,6 +5124,7 @@ impl<'g> Renderer<'g> {
             if self.stopping() {
                 put_back_marks(&mut self.canvas, marked);
                 self.release_removal(held);
+                self.end_element(element);
                 return true;
             }
             for col in x_start..x_end {
@@ -5046,6 +5160,7 @@ impl<'g> Renderer<'g> {
         }
         put_back_marks(&mut self.canvas, marked);
         self.release_removal(held);
+        self.end_element(element);
         true
     }
 
@@ -5308,9 +5423,52 @@ impl<'g> Renderer<'g> {
         let stop = self.stop_predicate();
         let coverage = self.coverage(shape, Some(&stop));
         let unmasked = self.unmasked(shape, set.entry);
-        if self.in_knockout() {
-            self.knockout_restore(&coverage);
-        }
+        // Each cell's place on the page, the lattice step as a device
+        // *vector*: a translation in pattern space, so the matrix's
+        // translation cancels and only its linear part survives.
+        let origin = to_device.apply(0.0, 0.0);
+        let place = |i: i64, j: i64| -> Option<(i32, i32)> {
+            let (dx, dy) = to_device.apply(i as f64 * xstep, j as f64 * ystep);
+            let (x, y) = (tx0 + dx - origin.0, ty0 + dy - origin.1);
+            if !x.is_finite() || !y.is_finite() {
+                return None;
+            }
+            Some((
+                x.round().clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32,
+                y.round().clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32,
+            ))
+        };
+        // The fill's shape (11.6.7): its coverage times the shape the cells
+        // painted, the union of each placed cell's — without the soft mask,
+        // or under the alpha source with it and the alpha constant.
+        let records = self.records(set.entry);
+        let reads = self.reads_shape();
+        let shaped = (reads || (records && set.alpha_is_shape)).then(|| {
+            let cells: Vec<(i32, i32)> = (j0..=j1)
+                .flat_map(|j| (i0..=i1).filter_map(move |i| place(i, j)))
+                .collect();
+            let mut shape = lattice_shape(&cell_shape(&tile), &cells, &coverage);
+            if set.alpha_is_shape {
+                shape = scaled(&shape, alpha);
+                shape.intersect_in_place(&coverage);
+            } else {
+                shape.intersect_in_place(unmasked.as_ref().unwrap_or(&coverage));
+            }
+            shape
+        });
+        let element = match &shaped {
+            Some(shaped) => {
+                if records && set.alpha_is_shape {
+                    self.record(shaped, set.entry);
+                }
+                if reads {
+                    self.begin_element(shaped)
+                } else {
+                    None
+                }
+            }
+            None => None,
+        };
         let mode = blend_mode(state.blend);
         // 8.7.3.3: a `PaintType 2` cell is a shape and the `SCN` operands its
         // colour, so whatever the cell's content stream said about colour is
@@ -5344,10 +5502,6 @@ impl<'g> Renderer<'g> {
         // (11.6.4.2, 11.6.7), gathered as they are placed.
         let mut cells = Vec::new();
 
-        // The lattice step as a device *vector*: a translation in pattern
-        // space, so the matrix's translation cancels and only its linear part
-        // survives.
-        let origin = to_device.apply(0.0, 0.0);
         for j in j0..=j1 {
             // Gap 15's hook. A large lattice is precisely the long-running
             // work it exists for, and `composite` is asked again every sixteen
@@ -5355,18 +5509,13 @@ impl<'g> Renderer<'g> {
             if self.stopping() {
                 put_back_marks(&mut self.canvas, marked);
                 self.release_removal(held);
+                self.end_element(element);
                 return true;
             }
             for i in i0..=i1 {
-                let (dx, dy) = to_device.apply(i as f64 * xstep, j as f64 * ystep);
-                let (x, y) = (tx0 + dx - origin.0, ty0 + dy - origin.1);
-                if !x.is_finite() || !y.is_finite() {
+                let Some(at) = place(i, j) else {
                     continue;
-                }
-                let at = (
-                    x.round().clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32,
-                    y.round().clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32,
-                );
+                };
                 // On a 16-bit canvas each cell composites through the fill's
                 // coverage at sixteen bits.
                 let canvas = &mut self.canvas;
@@ -5415,14 +5564,15 @@ impl<'g> Renderer<'g> {
                         canvas.composite(&tile, at, alpha, mode, Some(&coverage), Some(&stop));
                     }
                 }
-                if self.records(set.entry) {
+                if records && !set.alpha_is_shape {
                     cells.push(at);
                 }
             }
         }
         put_back_marks(&mut self.canvas, marked);
         self.release_removal(held);
-        if self.records(set.entry) {
+        self.end_element(element);
+        if records && !set.alpha_is_shape {
             let shape_area = unmasked.as_ref().unwrap_or(&coverage);
             let mut painted = Mask::empty(
                 shape_area.x0,
@@ -5694,11 +5844,55 @@ impl<'g> Renderer<'g> {
         }
         let stop = self.stop_predicate();
         let mask = self.coverage(shape, Some(&stop));
-        self.record_shape(shape, &mask, set.entry);
-        if self.in_knockout() {
-            self.knockout_restore(&mask);
-        }
+        let shaped = self.shape_of(&mask, alpha, set, |renderer| {
+            let soft = renderer.soft.take();
+            let unmasked = renderer.coverage_bytes(shape, None);
+            renderer.soft = soft;
+            unmasked
+        });
+        let element = self.shaped_element(shaped.as_deref(), set.entry);
         self.composite_paint(&mask, paint, &plating, alpha, mode, set);
+        self.end_element(element);
+    }
+
+    /// The shape of a paint that composites through `painted` at `alpha`
+    /// (11.6.4), where something reads it — the plane (11.7.5.2) or the
+    /// paint's being an element ([`Renderer::reads_shape`]) — and `None`
+    /// where nothing does: `painted` itself where no soft mask is in force,
+    /// `unmasked` — the coverage again without the mask, which is opacity
+    /// (11.6.4.3) — where one is, and under the alpha source `painted`
+    /// weighed by the alpha constant, the mask and the constant being shape
+    /// too (11.6.4.3, 11.6.4.4).
+    fn shape_of<'m>(
+        &mut self,
+        painted: &'m Mask,
+        alpha: f64,
+        set: &DeviceSet,
+        unmasked: impl FnOnce(&mut Self) -> Mask,
+    ) -> Option<std::borrow::Cow<'m, Mask>> {
+        if !self.reads_shape() && !self.records(set.entry) {
+            return None;
+        }
+        Some(if set.alpha_is_shape {
+            std::borrow::Cow::Owned(scaled(painted, alpha))
+        } else if self.soft.is_some() {
+            std::borrow::Cow::Owned(unmasked(self))
+        } else {
+            std::borrow::Cow::Borrowed(painted)
+        })
+    }
+
+    /// Records `shape` in the plane under `entry` and begins the paint as an
+    /// element where its shape is read ([`Renderer::begin_element`]); with
+    /// no shape, nothing.
+    fn shaped_element(&mut self, shape: Option<&Mask>, entry: u8) -> Option<Knockout> {
+        let shape = shape?;
+        self.record(shape, entry);
+        if self.reads_shape() {
+            self.begin_element(shape)
+        } else {
+            None
+        }
     }
 
     /// Composites `paint` through `mask`, under the ink tables `set` holds:
@@ -5762,18 +5956,12 @@ impl<'g> Renderer<'g> {
             return;
         }
         let mask = self.placed_glyph(local, origin, true);
-        if self.records(set.entry) {
-            if self.soft.is_some() {
-                let shape = self.placed_glyph(local, origin, false);
-                self.record(&shape, set.entry);
-            } else {
-                self.record(&mask, set.entry);
-            }
-        }
-        if self.in_knockout() {
-            self.knockout_restore(&mask);
-        }
+        let shaped = self.shape_of(&mask, alpha, set, |renderer| {
+            renderer.placed_glyph(local, origin, false).bytes
+        });
+        let element = self.shaped_element(shaped.as_deref(), set.entry);
         self.composite_paint(&mask, paint, &plating, alpha, mode, set);
+        self.end_element(element);
     }
 
     /// A glyph's mask placed with its pixel (0, 0) at the page-frame pixel
@@ -5944,24 +6132,39 @@ impl<'g> Renderer<'g> {
             image.family
         };
         let set = self.device_set(state, state.fill_alpha, family, !image.soft_masked);
-        // The image's shape for the plane, drawn once more through the
-        // sampler over nothing: its square, a `/Mask` or a stencil's samples,
-        // and the clip — not a soft mask, which is opacity.
-        if self.records(set.entry) {
-            if let Some((bx, by, bw, bh)) = image_bounds_in(&unit_to_device, self.device()) {
+        // The image's shape (11.6.4.2), for the plane and for its being an
+        // element, drawn once more through the sampler over nothing: its
+        // square, a `/Mask` or a stencil's samples, and the clip — not a soft
+        // mask, its own or the state's, nor its alpha constant, which are
+        // opacity; under the alpha source all of them, which are shape there
+        // (Table 57's `/AIS` "also governs the interpretation of the SMask
+        // entry ... in an image dictionary", 11.6.4.3, 11.6.4.4).
+        let ais = set.alpha_is_shape;
+        let shaped = if self.records(set.entry) || self.reads_shape() {
+            image_bounds_in(&unit_to_device, self.device()).map(|(bx, by, bw, bh)| {
                 let mut probe =
                     Canvas::new(bw, bh, PixelFormat::GrayA8, Color::TRANSPARENT).at_origin(bx, by);
-                let shape_alpha: &[u8] = if image.soft_masked { &[] } else { &image.alpha };
+                let apart = image.soft_masked && !ais;
+                let shape_alpha: &[u8] = if apart { &[] } else { &image.alpha };
                 // A two-colour image's colours carry its alpha, which is its
                 // shape unless it is a soft mask's opacity.
                 let shape_two = image.two_colour.as_ref().map(|two| TwoColour {
                     samples: &two.samples,
-                    colours: if image.soft_masked {
+                    colours: if apart {
                         two.colours.map(|[r, g, b, _]| [r, g, b, 255])
                     } else {
                         two.colours
                     },
                 });
+                let combined = if ais { self.combined_mask() } else { None };
+                let clip = if ais {
+                    combined
+                        .as_ref()
+                        .or(self.clip.bytes())
+                        .or(self.soft.bytes())
+                } else {
+                    self.clip.bytes()
+                };
                 let probe_draw = ImageDraw {
                     tint_wide: None,
                     image: ImageSource {
@@ -5980,9 +6183,9 @@ impl<'g> Renderer<'g> {
                     unit_to_device: samples_to_device.unwrap_or(unit_to_device),
                     cut: samples_to_device.map(|_| unit_to_device),
                     interpolate: image.interpolate,
-                    alpha: 1.0,
+                    alpha: if ais { state.fill_alpha } else { 1.0 },
                     blend: RasterBlend::Normal,
-                    clip: self.clip.bytes(),
+                    clip,
                     tint: image.stencil.then_some(Color::WHITE),
                     ink: None,
                     plates: None,
@@ -5996,9 +6199,13 @@ impl<'g> Renderer<'g> {
                     &mut Pyramid::new(),
                     &mut self.scratch,
                 );
-                let shape = probe.to_mask((bx, by), MaskKind::Alpha, None);
-                self.record(&shape, set.entry);
-            }
+                probe.to_mask((bx, by), MaskKind::Alpha, None)
+            })
+        } else {
+            None
+        };
+        if let Some(shape) = &shaped {
+            self.record(shape, set.entry);
         }
         // Black generation on an ink buffer takes each sample's light into
         // ink as it is drawn, so such an image composites on its own rather
@@ -6027,26 +6234,6 @@ impl<'g> Renderer<'g> {
             }
             _ => (None, None),
         };
-        // 11.4.5: an image is one element, and its shape is the unit square of
-        // its transform (8.9.5.2). Rasterised only inside a knockout group,
-        // where it is the coverage the restore needs; everywhere else this
-        // costs nothing at all.
-        if self.in_knockout() {
-            let mut quad = Path::new();
-            let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
-            let to_device = state.ctm.then(&self.base);
-            for (i, (x, y)) in corners.iter().enumerate() {
-                let (x, y) = to_device.apply(*x, *y);
-                if i == 0 {
-                    quad.move_to(x, y);
-                } else {
-                    quad.line_to(x, y);
-                }
-            }
-            quad.close();
-            let area = self.coverage_bytes(Shape::Fill(&quad, FillRule::NonZero), None);
-            self.knockout_restore(&area);
-        }
         // Whether this draw joins the run held back so that abutting images do
         // not conflate, or goes straight to the canvas. Decided here, before
         // the clip is borrowed, because ending a run needs `&mut self`.
@@ -6117,6 +6304,14 @@ impl<'g> Renderer<'g> {
         if ends || overlaps {
             self.composite_run();
         }
+        // The image is one element (11.4.6, 11.4.8): its shape added to what
+        // it paints into, and in a knockout group, where it draws on its own,
+        // the initial state put back under it — after the run it ends is
+        // composited, which is what came before it.
+        let element = match &shaped {
+            Some(shape) if self.reads_shape() => self.begin_element(shape),
+            _ => None,
+        };
 
         // The same predicate the fill and the stroker are given. It was a
         // second hand-rolled closure here until gap 15 gave the other two
@@ -6202,6 +6397,7 @@ impl<'g> Renderer<'g> {
                     &mut self.scratch,
                 );
                 put_back_marks(&mut self.canvas, marked);
+                self.end_element(element);
                 return;
             }
             let held = removing.then(|| self.canvas.set_ink_tables(set.removal.clone()));
@@ -6210,6 +6406,7 @@ impl<'g> Renderer<'g> {
                 self.canvas.set_ink_tables(previous);
             }
             put_back_marks(&mut self.canvas, marked);
+            self.end_element(element);
             return;
         }
 
@@ -6797,6 +6994,150 @@ fn lattice_range(lo: f64, hi: f64, cell_lo: f64, cell_hi: f64, step: f64) -> Opt
     Some((first, last.max(first - 1)))
 }
 
+/// `a·b / 255`, rounded, in integers: the canvas's own product of two
+/// coverages or of a coverage and a level, so a shape computed here weighs
+/// a pixel exactly as the composite beside it does.
+fn mul255(a: u32, b: u32) -> u32 {
+    let product = a * b + 128;
+    (product + (product >> 8)) >> 8
+}
+
+/// An operation's alpha as the canvas makes it a level:
+/// `round(clamp(alpha, 0, 1) × 255)`, a whole alpha where it is not finite.
+fn alpha_level(alpha: f64) -> u32 {
+    if alpha.is_finite() {
+        (alpha.clamp(0.0, 1.0) * 255.0).round() as u32
+    } else {
+        255
+    }
+}
+
+/// The level a sampled pixel composites at, as the canvas rounds a pixel's
+/// alpha: `alpha` times `coverage` in 255ths, clamped and rounded, as
+/// [`Canvas::blend_pixel_with`] makes the level of the weight a shading's or
+/// a mesh's pixel is handed.
+fn sampled_level(alpha: f64, coverage: u8) -> u8 {
+    let weight = alpha * f64::from(coverage) / 255.0;
+    if weight.is_finite() {
+        (weight.clamp(0.0, 1.0) * 255.0).round() as u8
+    } else {
+        0
+    }
+}
+
+/// `mask` with each coverage, and the value it reads outside itself, times
+/// the level of `alpha`, as the canvas weighs a paint's coverage by its
+/// alpha constant: a paint's shape under the alpha source (11.6.4.4), where
+/// its constant alpha is shape and not opacity.
+fn scaled(mask: &Mask, alpha: f64) -> Mask {
+    let level = alpha_level(alpha);
+    let mut out = mask.clone();
+    for value in &mut out.data {
+        *value = mul255(u32::from(*value), level) as u8;
+    }
+    out.outside = mul255(u32::from(out.outside), level) as u8;
+    out
+}
+
+/// `mask` with each coverage, and the value it reads outside itself, the
+/// level a sampled pixel of that coverage composites at under `alpha`
+/// ([`sampled_level`]): a shading's or a mesh's shape under the alpha source,
+/// where its constant alpha is shape and not opacity (11.6.4.4).
+fn sampled(mask: &Mask, alpha: f64) -> Mask {
+    let mut out = mask.clone();
+    for value in &mut out.data {
+        *value = sampled_level(alpha, *value);
+    }
+    out.outside = sampled_level(alpha, out.outside);
+    out
+}
+
+/// A tiling cell's shape in its own pixels: its alpha, which is its shape
+/// where every paint of the cell was opaque (11.4.8: the union of shapes of
+/// an opacity of one is their alpha).
+fn cell_shape(tile: &Canvas) -> Mask {
+    let mut shape = Mask::empty(0, 0, tile.width, tile.height);
+    for y in 0..tile.height {
+        for x in 0..tile.width {
+            let alpha = tile.pixel(x, y).map_or(0, |pixel| pixel.a);
+            if let Some(slot) = shape
+                .data
+                .get_mut(y as usize * tile.width as usize + x as usize)
+            {
+                *slot = alpha;
+            }
+        }
+    }
+    shape
+}
+
+/// The union of `cell`, a shape in a cell's own pixels, placed at each of
+/// `cells` (11.6.7: a pattern's shape is what its cells paint, and where two
+/// overlap, their union, 11.4.8), over `area`'s rectangle.
+fn lattice_shape(cell: &Mask, cells: &[(i32, i32)], area: &Mask) -> Mask {
+    let mut united = Mask::empty(area.x0, area.y0, area.width, area.height);
+    let width = united.width as usize;
+    for &(cx, cy) in cells {
+        let placed = Mask {
+            x0: cx,
+            y0: cy,
+            width: cell.width,
+            height: cell.height,
+            data: Vec::new(),
+            outside: 0,
+        };
+        let (x0, y0, x1, y1) =
+            placed.overlap_at((united.x0, united.y0), united.width, united.height);
+        for row in y0..y1 {
+            let y = united.y0.saturating_add(row as i32);
+            for col in x0..x1 {
+                let x = united.x0.saturating_add(col as i32);
+                let added = u32::from(cell.at(x.saturating_sub(cx), y.saturating_sub(cy)));
+                if added == 0 {
+                    continue;
+                }
+                if let Some(slot) = united.data.get_mut(row as usize * width + col as usize) {
+                    let held = u32::from(*slot);
+                    *slot = (held + mul255(added, 255 - held)).min(255) as u8;
+                }
+            }
+        }
+    }
+    united
+}
+
+/// A group's shape as an element under the alpha source at its `Do`
+/// (11.6.4.3, 11.6.4.4): its own shape `own` times the alpha constant's level
+/// and the soft mask, as its result composites through them.
+fn group_shape(own: &Mask, alpha: f64, soft: Option<&Mask>) -> Mask {
+    let mut shape = scaled(own, alpha);
+    if let Some(soft) = soft {
+        shape.intersect_in_place(soft);
+    }
+    shape
+}
+
+/// 11.4.8's `Union(fg, fs)` of `shape` into `plane`, `fg + fs·(1 − fg)` in
+/// 255ths, at each pixel of the plane's rectangle the shape reaches.
+fn unite(plane: &mut Mask, shape: &Mask) {
+    let (x0, y0, x1, y1) = shape.overlap_at((plane.x0, plane.y0), plane.width, plane.height);
+    let width = plane.width as usize;
+    for row in y0..y1 {
+        let y = plane.y0.saturating_add(row as i32);
+        for col in x0..x1 {
+            let x = plane.x0.saturating_add(col as i32);
+            let added = u32::from(shape.at(x, y));
+            if added == 0 {
+                continue;
+            }
+            if let Some(slot) = plane.data.get_mut(row as usize * width + col as usize) {
+                let held = u32::from(*slot);
+                *slot = (held + mul255(added, 255 - held)).min(255) as u8;
+            }
+        }
+    }
+}
+
 fn fill_color(state: &GraphicsState) -> Color {
     Color::rgb(state.fill_color.r, state.fill_color.g, state.fill_color.b)
 }
@@ -6954,7 +7295,13 @@ impl Renderer<'_> {
         };
         let inner = match compound {
             Compound::Overprinting => {
-                self.open_compound(bounds, false, state.fill_alpha, state.blend);
+                self.open_compound(
+                    bounds,
+                    false,
+                    state.fill_alpha,
+                    state.blend,
+                    state.stored_parameters().alpha_is_shape,
+                );
                 std::borrow::Cow::Owned(GraphicsState {
                     fill_alpha: 1.0,
                     stroke_alpha: 1.0,
@@ -6963,7 +7310,13 @@ impl Renderer<'_> {
                 })
             }
             Compound::Knockout => {
-                self.open_compound(bounds, true, 1.0, tinker_pdf_content::BlendMode::Normal);
+                self.open_compound(
+                    bounds,
+                    true,
+                    1.0,
+                    tinker_pdf_content::BlendMode::Normal,
+                    state.stored_parameters().alpha_is_shape,
+                );
                 std::borrow::Cow::Borrowed(state)
             }
         };
@@ -7580,9 +7933,10 @@ impl Device for Renderer<'_> {
         };
 
         let set = self.device_set(state, alpha, shading_family(&shading), true);
-        // `sh`'s shape for the plane is its geometry within the clip, the soft
-        // mask aside (11.6.4.2, 11.6.4.3).
-        let shape_area = if self.records(set.entry) {
+        // `sh`'s shape is its geometry within the clip, the soft mask aside
+        // (11.6.4.2, 11.6.4.3), where the plane or its being an element reads
+        // it.
+        let shape_area = if self.records(set.entry) || self.reads_shape() {
             self.clip.clone()
         } else {
             None
@@ -7631,20 +7985,24 @@ impl Device for Renderer<'_> {
             Overprint::fill(state),
             plates.as_ref().map(SpaceTints::marks),
         );
-        self.record_shading(&shading, &inverse, shape_area.bytes(), set.entry);
+        // 11.6.4.2: `sh` paints the whole clip where the shading defines a
+        // colour — and with no clip in force the whole buffer — so that is its
+        // shape; under the alpha source the level each pixel composites at.
+        let element = if self.records(set.entry) || self.reads_shape() {
+            let shaped = if set.alpha_is_shape {
+                self.shading_shape(&shading, &inverse, area.as_ref(), Some(alpha))
+            } else {
+                self.shading_shape(&shading, &inverse, shape_area.bytes(), None)
+            };
+            self.shaped_element(Some(&shaped), set.entry)
+        } else {
+            None
+        };
         let (ox, oy, width, height) = self.device();
         let (x_start, y_start, x_end, y_end) =
             area.as_ref().map_or((0, 0, width, height), |mask| {
                 mask.overlap_at((ox, oy), width, height)
             });
-        // 11.4.5: `sh` paints the whole clip, so the clip *is* this element's
-        // coverage — and with no clip in force it really is the whole buffer.
-        if self.in_knockout() {
-            let restore = area
-                .clone()
-                .unwrap_or_else(|| Mask::uniform(ox, oy, width, height, 255));
-            self.knockout_restore(&restore);
-        }
         let mut scratch = self.shading_scratch(conversion);
         // P-14.5, decided on the clip's rectangle on the whole page, and not
         // on plates, as `fill_with_shading` says.
@@ -7658,6 +8016,7 @@ impl Device for Renderer<'_> {
                 put_back_marks(&mut self.canvas, marked);
                 self.release_removal(held);
                 self.count_evaluations(&scratch);
+                self.end_element(element);
                 return;
             }
             // The device pixel, in the page's frame: see
@@ -7698,6 +8057,7 @@ impl Device for Renderer<'_> {
         put_back_marks(&mut self.canvas, marked);
         self.release_removal(held);
         self.count_evaluations(&scratch);
+        self.end_element(element);
     }
 
     /// The property list is ignored here on purpose. 14.7.4.2's `/MCID` ties
