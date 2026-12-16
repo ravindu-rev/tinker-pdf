@@ -143,8 +143,10 @@ use crate::{
 pub struct DisplayList {
     page: Page,
     resources: PageResources,
-    content: Vec<Event>,
-    annotations: Vec<Recorded>,
+    /// The content's calls, shared with every progressive render of the list.
+    content: Arc<[Event]>,
+    /// The annotations' appearances, shared as the content's calls are.
+    annotations: Arc<[Recorded]>,
     /// Font names the recording's interpretation could not resolve — what a
     /// direct render's interpreter reports, met once rather than per render.
     interpreted_missing: Vec<String>,
@@ -324,8 +326,8 @@ impl Page {
             return DisplayList {
                 page: self.clone(),
                 resources,
-                content: Vec::new(),
-                annotations: Vec::new(),
+                content: Arc::from(Vec::new()),
+                annotations: Arc::from(Vec::new()),
                 interpreted_missing: Vec::new(),
                 interpreted_repairs: Vec::new(),
                 retained: false,
@@ -343,8 +345,8 @@ impl Page {
         DisplayList {
             page: self.clone(),
             resources,
-            content,
-            annotations,
+            content: Arc::from(content),
+            annotations: Arc::from(annotations),
             interpreted_missing,
             interpreted_repairs,
             retained: true,
@@ -386,8 +388,8 @@ pub(crate) fn not_retained(page: &Page) -> DisplayList {
     DisplayList {
         page: page.clone(),
         resources: resources.kept(),
-        content: Vec::new(),
-        annotations: Vec::new(),
+        content: Arc::from(Vec::new()),
+        annotations: Arc::from(Vec::new()),
         interpreted_missing: Vec::new(),
         interpreted_repairs: Vec::new(),
         retained: false,
@@ -628,7 +630,7 @@ impl DisplayList {
         let kinds = Kinds::of(options);
         let placement = self.placement(options.magnification);
         through_controls!(options.cull, options.black, target, |device| {
-            for annotation in &self.annotations {
+            for annotation in self.annotations.iter() {
                 if !kinds.draws(annotation.widget) {
                     continue;
                 }
@@ -695,7 +697,7 @@ impl DisplayList {
         }
         let kinds = Kinds::of(options);
         let mut left_out = !options.content;
-        for annotation in &self.annotations {
+        for annotation in self.annotations.iter() {
             let drawn = kinds.draws(annotation.widget);
             if drawn && left_out {
                 return false;
@@ -1542,6 +1544,519 @@ impl core::fmt::Debug for DisplayList {
             .field("calls", &self.content.len())
             .field("annotations", &self.annotations.len())
             .finish()
+    }
+}
+
+/// How far a progressive render has come ([`ProgressiveRender::progress`]):
+/// the events of its display list drawn or passed, of all it draws.
+///
+/// The events are the list's content's calls and its annotations' — each
+/// annotation `/NoZoom` or `/NoRotate` places at render time one — of the
+/// parts the options draw; a list that is not retained, or a render the
+/// list draws the direct way, counts one, the page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Progress {
+    /// The events drawn or passed so far.
+    pub done: usize,
+    /// The events the render draws in all.
+    pub total: usize,
+}
+
+/// A render of a page drawn a budget of events at a time
+/// (`docs/design/progressive-render.md`): [`DisplayList::render_progressively`]
+/// starts one, [`ProgressiveRender::step`] draws at most a budget of the
+/// list's events, [`ProgressiveRender::partial`] hands back the page so far,
+/// and [`ProgressiveRender::finish`] draws what is left and ends as
+/// [`DisplayList::render`] ends — the same bitmap and the same warnings, byte
+/// for byte, however the steps were budgeted.
+///
+/// It owns what it draws through — the list's calls, which it shares with
+/// the list, resources of its own over the list's, the page and a renderer —
+/// so it borrows nothing, can be kept between a viewer's frames, and is
+/// dropped like any value. A host that stops wanting the page stops stepping
+/// and drops it; [`RenderOptions::cancel`] stops it as it stops a direct
+/// render.
+pub struct ProgressiveRender {
+    state: Progressive,
+}
+
+/// What a progressive render draws.
+enum Progressive {
+    /// A list that keeps its calls, drawn from them.
+    Stepped(Box<Stepping>),
+    /// A page drawn whole at the first step: a list that keeps no calls, or
+    /// a render the list draws the direct way.
+    Whole(Box<Whole>),
+}
+
+/// A page a progressive render draws whole at its first step.
+struct Whole {
+    page: Page,
+    options: RenderOptions,
+    drawn: Option<Bitmap>,
+}
+
+/// Which of a list's streams a stepped render is walking.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    /// The content's calls.
+    Content,
+    /// The annotation of this index's.
+    Annotation(usize),
+    /// None: the walk is done.
+    Done,
+}
+
+/// A stepped render: the one pipeline's beginning, made, and the walk over
+/// the list's calls where it stands.
+struct Stepping {
+    page: Page,
+    options: RenderOptions,
+    resources: Arc<PageResources>,
+    renderer: Renderer<'static>,
+    opened: crate::Opened,
+    colours: Arc<[tinker_pdf_raster::SpotColour]>,
+    capped: Option<(usize, usize)>,
+    proof: Option<SoftProof>,
+    proof_unavailable: Option<RenderWarning>,
+    grey: bool,
+    unreadable: Option<usize>,
+    locked: Vec<String>,
+    content: Arc<[Event]>,
+    annotations: Arc<[Recorded]>,
+    interpreted_missing: Vec<String>,
+    interpreted_repairs: Vec<(String, String)>,
+    placement: Placement,
+    kinds: Kinds,
+    part: Part,
+    cursor: tinker_pdf_content::Cursor,
+    /// The render controls' filter where it stands in the stream walked.
+    filter: tinker_pdf_content::CullState,
+    /// Whether the annotation walked now has its scope pushed.
+    pushed: bool,
+    done: usize,
+    total: usize,
+}
+
+impl DisplayList {
+    /// Starts a render of the page as [`DisplayList::render`] would draw it
+    /// with the same `options`, to be drawn a budget of events at a time
+    /// ([`ProgressiveRender`]). Drawn whole on the caller, whatever
+    /// `options.parallelism` asks.
+    ///
+    /// A render the list draws the direct way — a list that is not retained,
+    /// another usage, layer options whose states are not the list's — is one
+    /// event, the page, which the first step draws as [`Page::render`] does.
+    /// One through another soft proof than the list's, or simulating
+    /// overprint where the list records no colorants, is stepped over the
+    /// recording [`DisplayList::render`] replays for it, or under the
+    /// no-cache hint drawn whole.
+    #[must_use]
+    pub fn render_progressively(&self, options: &RenderOptions) -> ProgressiveRender {
+        let serial = RenderOptions {
+            parallelism: Parallelism::Serial,
+            ..options.clone()
+        };
+        let whole = || ProgressiveRender {
+            state: Progressive::Whole(Box::new(Whole {
+                page: self.page.clone(),
+                options: serial.clone(),
+                drawn: None,
+            })),
+        };
+        if !self.retained || options.usage != self.usage {
+            return whole();
+        }
+        let proof = self.page.proofed(options).proof;
+        let inked = crate::simulates_overprint(options, proof.as_ref()) && !self.colorants;
+        if (proof != self.proof || inked) && options.no_cache {
+            return whole();
+        }
+        if proof != self.proof {
+            return self.through(proof.as_ref()).render_progressively(options);
+        }
+        if inked {
+            return self.inked().render_progressively(options);
+        }
+        let compared =
+            (options.layers != self.layers || self.magnification_moves(options)).then(|| {
+                let op = self.page.render_operation(&serial, self.usage);
+                let alike = self.states.get() == Some(op.optional(&self.page.doc));
+                (op, alike)
+            });
+        if !compared.as_ref().is_none_or(|(_, alike)| *alike) || !self.parts_replay_alike(options) {
+            return whole();
+        }
+        let shared = compared
+            .map(|(op, _)| op.states(&self.page.doc))
+            .or_else(|| {
+                (!options.layers.overrides.is_empty()).then(|| {
+                    self.page
+                        .render_operation(&serial, self.usage)
+                        .states(&self.page.doc)
+                })
+            });
+        let mut op = self.page.render_operation(&serial, self.usage);
+        if let Some(states) = shared {
+            op = op.sharing(states);
+        }
+        let resources = Arc::new(self.resources.for_operation(op));
+        ProgressiveRender {
+            state: Progressive::Stepped(Box::new(Stepping::begin(self, serial, resources))),
+        }
+    }
+}
+
+impl Page {
+    /// Records the page's display list as [`Page::render`] would draw it with
+    /// `options` and starts a progressive render of it
+    /// ([`DisplayList::render_progressively`]): the same render.
+    #[must_use]
+    pub fn render_progressively(&self, options: &RenderOptions) -> ProgressiveRender {
+        let proofed = self.proofed(options);
+        let colorants = crate::simulates_overprint(options, proofed.proof.as_ref());
+        self.display_list_in(
+            options.usage,
+            &options.layers,
+            options.magnification,
+            colorants,
+            proofed.proof.as_ref(),
+            options.no_cache,
+        )
+        .render_progressively(options)
+    }
+}
+
+impl ProgressiveRender {
+    /// Draws at most `budget` events and hands back the progress after them;
+    /// a step after the last event draws nothing. A cancelled render's next
+    /// step draws nothing, counts every event left passed and ends the walk.
+    pub fn step(&mut self, budget: usize) -> Progress {
+        match &mut self.state {
+            Progressive::Stepped(stepping) => stepping.step(budget),
+            Progressive::Whole(whole) => {
+                if budget > 0 && whole.drawn.is_none() {
+                    whole.drawn = Some(whole.page.render(&whole.options));
+                }
+                self.progress()
+            }
+        }
+    }
+
+    /// How far the render has come.
+    #[must_use]
+    pub fn progress(&self) -> Progress {
+        match &self.state {
+            Progressive::Stepped(stepping) => Progress {
+                done: stepping.done,
+                total: stepping.total,
+            },
+            Progressive::Whole(whole) => Progress {
+                done: usize::from(whole.drawn.is_some()),
+                total: 1,
+            },
+        }
+    }
+
+    /// Whether every event is drawn or passed.
+    #[must_use]
+    pub fn is_finished(&self) -> bool {
+        let progress = self.progress();
+        progress.done >= progress.total
+    }
+
+    /// The page drawn so far, taken through the end a finished render takes
+    /// — its format, size and premultiplication — with the warnings met so
+    /// far: the renderer's snapshot (`Renderer::snapshot`), a run of images
+    /// held back composited onto a copy and every open group closed onto
+    /// one. A page drawn whole is its background until the step that draws
+    /// it.
+    #[must_use]
+    pub fn partial(&self) -> Bitmap {
+        match &self.state {
+            Progressive::Stepped(stepping) => stepping.partial(),
+            Progressive::Whole(whole) => whole.drawn.clone().unwrap_or_else(|| {
+                whole.page.render(&RenderOptions {
+                    content: false,
+                    annotations: false,
+                    ..whole.options.clone()
+                })
+            }),
+        }
+    }
+
+    /// Draws whatever is left and ends exactly as a direct render ends: the
+    /// bitmap and warnings [`DisplayList::render`] hands back for the same
+    /// options, and so [`Page::render`]'s.
+    #[must_use]
+    pub fn finish(mut self) -> Bitmap {
+        self.step(usize::MAX);
+        match self.state {
+            Progressive::Stepped(stepping) => stepping.finish(),
+            Progressive::Whole(whole) => {
+                let Whole {
+                    page,
+                    options,
+                    drawn,
+                } = *whole;
+                drawn.unwrap_or_else(|| page.render(&options))
+            }
+        }
+    }
+}
+
+impl Stepping {
+    /// The one pipeline's beginning for `list` at `options`, over
+    /// `resources`, and a walk before the first event.
+    fn begin(
+        list: &DisplayList,
+        options: RenderOptions,
+        resources: Arc<PageResources>,
+    ) -> Stepping {
+        let page = list.page.clone();
+        let simulation = page.simulation_for(&options);
+        let proofed = page.proofed(&options);
+        let (inks, colours, capped) = crate::sheet_inks(simulation, proofed.proof.as_ref());
+        let grey = resources.operation().hands_back_grey();
+        let unreadable = page.unreadable_configuration(&options);
+        let locked = page.locked_layers(&options, &resources);
+        let shared: Arc<dyn tinker_pdf_render::GlyphSource> = Arc::clone(&resources) as _;
+        let (renderer, opened) = crate::open_canvas(
+            page.sheet(),
+            resources.page_group_space(&page.inner),
+            &options,
+            None,
+            &*resources,
+            &inks,
+            proofed.proof.as_ref(),
+            |canvas, base| Renderer::new_owned(canvas, base, shared),
+        );
+        let kinds = Kinds::of(&options);
+        let content: usize = if options.content {
+            list.content.len()
+        } else {
+            0
+        };
+        let annotations: usize = list
+            .annotations
+            .iter()
+            .filter(|annotation| kinds.draws(annotation.widget))
+            .map(|annotation| match &annotation.kept {
+                Kept::Calls { events, .. } => events.len(),
+                Kept::Placed(_) => 1,
+            })
+            .sum();
+        let placement = list.placement(options.magnification);
+        Stepping {
+            page,
+            resources,
+            renderer,
+            opened,
+            colours,
+            capped,
+            proof: proofed.proof,
+            proof_unavailable: proofed.unavailable,
+            grey,
+            unreadable,
+            locked,
+            content: Arc::clone(&list.content),
+            annotations: Arc::clone(&list.annotations),
+            interpreted_missing: list.interpreted_missing.clone(),
+            interpreted_repairs: list.interpreted_repairs.clone(),
+            placement,
+            kinds,
+            part: if options.content {
+                Part::Content
+            } else {
+                Part::Annotation(0)
+            },
+            options,
+            cursor: tinker_pdf_content::Cursor::new(),
+            filter: tinker_pdf_content::CullState::default(),
+            pushed: false,
+            done: 0,
+            total: content + annotations,
+        }
+    }
+
+    /// Walks at most `budget` events, through the render controls' filter
+    /// where the options set one, as [`DisplayList::render`]'s replay walks
+    /// them: the content's through a filter of its own, then the
+    /// annotations' through one, each annotation in its scope.
+    fn step(&mut self, budget: usize) -> Progress {
+        let mut left = budget;
+        while left > 0 {
+            let annotation = match self.part {
+                Part::Done => break,
+                Part::Content => None,
+                Part::Annotation(index) => match self.annotations.get(index) {
+                    None => {
+                        self.part = Part::Done;
+                        break;
+                    }
+                    Some(annotation) if !self.kinds.draws(annotation.widget) => {
+                        self.part = Part::Annotation(index + 1);
+                        continue;
+                    }
+                    Some(_) => Some(index),
+                },
+            };
+            let events: &[Event] = match annotation {
+                None => &self.content,
+                Some(index) => match &self.annotations[index].kept {
+                    Kept::Calls { scope, events } => {
+                        if !self.pushed {
+                            self.renderer.push_resources(self.resources.bind(scope));
+                            self.pushed = true;
+                        }
+                        events
+                    }
+                    Kept::Placed(appearance) => {
+                        // 12.5.3: placed for this render's magnification and
+                        // the page's turn, as the direct render places it.
+                        let (cull, black) = (self.options.cull, self.options.black);
+                        let mut filter = tinker_pdf_content::Culled::resume(
+                            &mut self.renderer,
+                            cull,
+                            black,
+                            std::mem::take(&mut self.filter),
+                        );
+                        annots::draw_prepared(
+                            &self.page.doc,
+                            appearance,
+                            self.page.fonts.as_ref(),
+                            &mut filter,
+                            self.resources.operation(),
+                            self.placement,
+                        );
+                        self.filter = filter.pause();
+                        self.done += 1;
+                        left -= 1;
+                        self.part = Part::Annotation(annotation.unwrap_or(0) + 1);
+                        continue;
+                    }
+                },
+            };
+            let (cull, black) = (self.options.cull, self.options.black);
+            let replayed = if cull.is_none() && black.is_none() {
+                self.cursor.step(events, &mut self.renderer, left)
+            } else {
+                let mut filter = tinker_pdf_content::Culled::resume(
+                    &mut self.renderer,
+                    cull,
+                    black,
+                    std::mem::take(&mut self.filter),
+                );
+                let replayed = self.cursor.step(events, &mut filter, left);
+                self.filter = filter.pause();
+                replayed
+            };
+            let walked = replayed.delivered + replayed.skipped;
+            self.done += walked;
+            left = left.saturating_sub(walked);
+            if replayed.cancelled {
+                // Nothing more is drawn: the rest is passed, and the walk is
+                // done, as a cancelled replay's is.
+                if self.pushed {
+                    self.renderer.pop_resources();
+                    self.pushed = false;
+                }
+                self.done = self.total;
+                self.part = Part::Done;
+                break;
+            }
+            if self.cursor.is_finished(events) {
+                match annotation {
+                    None => {
+                        // What the recording's interpretation met, noted by a
+                        // walk of the content that ran to its end.
+                        self.resources.note_missing_fonts(&self.interpreted_missing);
+                        self.resources
+                            .note_repaired_spaces(&self.interpreted_repairs);
+                        self.filter = tinker_pdf_content::CullState::default();
+                        self.part = Part::Annotation(0);
+                    }
+                    Some(index) => {
+                        if self.pushed {
+                            self.renderer.pop_resources();
+                            self.pushed = false;
+                        }
+                        self.part = Part::Annotation(index + 1);
+                    }
+                }
+                self.cursor = tinker_pdf_content::Cursor::new();
+            }
+        }
+        Progress {
+            done: self.done,
+            total: self.total,
+        }
+    }
+
+    /// The page drawn so far, through the one pipeline's end.
+    fn partial(&self) -> Bitmap {
+        let (canvas, warnings, parameters) = self.renderer.snapshot_with_parameters();
+        let mut sheeted = crate::sheeted(
+            canvas,
+            warnings,
+            parameters,
+            self.opened,
+            &*self.resources,
+            self.unreadable,
+            self.locked.clone(),
+        );
+        sheeted.met.plates_capped = self.capped;
+        let mut layer = crate::end_sheet(
+            sheeted,
+            &self.options,
+            &*self.resources,
+            self.proof.as_ref(),
+            self.grey,
+            Arc::clone(&self.colours),
+        );
+        layer.met.proof_unavailable = self.proof_unavailable.clone();
+        layer.into_bitmap()
+    }
+
+    /// The render ended through the one pipeline's end.
+    fn finish(self) -> Bitmap {
+        let Stepping {
+            options,
+            resources,
+            mut renderer,
+            opened,
+            colours,
+            capped,
+            proof,
+            proof_unavailable,
+            grey,
+            unreadable,
+            locked,
+            pushed,
+            ..
+        } = self;
+        if pushed {
+            renderer.pop_resources();
+        }
+        let mut sheeted = crate::close_canvas(
+            renderer,
+            opened,
+            &*resources,
+            crate::stats::Draws::Counted,
+            unreadable,
+            locked,
+        );
+        sheeted.met.plates_capped = capped;
+        let mut layer = crate::end_sheet(
+            sheeted,
+            &options,
+            &*resources,
+            proof.as_ref(),
+            grey,
+            colours,
+        );
+        layer.met.proof_unavailable = proof_unavailable;
+        layer.into_bitmap()
     }
 }
 

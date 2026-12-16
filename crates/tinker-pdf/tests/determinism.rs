@@ -6875,3 +6875,168 @@ fn a_page_rendered_in_bands_to_png_is_the_same_bytes_on_every_target() {
 /// The SHA-256 of the `text` page's PNG at 300 dpi, drawn in 37-row bands
 /// ([`a_page_rendered_in_bands_to_png_is_the_same_bytes_on_every_target`]).
 const BANDED_PNG: &str = "e1cd53e17365396c7b9c4f7df4def1388f858a5f868293f7fa50c94d3eddb554";
+
+// ---- progressive rendering --------------------------------------------------
+
+/// A page whose forms fan out four deep, each invoking the one below it four
+/// times, and the page invoking the top one so: 256 blue one-point squares,
+/// each leaf beside sixteen red fills of four hundred segments off the page —
+/// a recording past `tinker_pdf_render::MAX_DISPLAY_LIST_BYTES`, so a list
+/// of it keeps no calls (`display_list.rs`'s fan-out page).
+fn fan_out_page() -> Vec<u8> {
+    let heavy = format!(
+        "1 0 0 rg 91 1 m {}f\n",
+        "92 1 l 92 2 l 91 2 l 91 1 l ".repeat(100)
+    );
+    let leaf = format!("0 0 1 rg 1 1 1 1 re f\n{}", heavy.repeat(16));
+    let fan = |step: u32, name: &str| {
+        [(0, 0), (step, 0), (0, step), (step, step)]
+            .iter()
+            .map(|(x, y)| format!("q 1 0 0 1 {x} {y} cm /{name} Do Q "))
+            .collect::<String>()
+    };
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 40] \
+          /Resources << /XObject << /F4 8 0 R >> >> /Contents 4 0 R >>"
+            .to_vec(),
+        render_support::raw_stream("", fan(16, "F4").as_bytes()),
+    ];
+    // Object 4 + k is form F(k): F1 the leaf, F(k) stepping by 2^(k-1).
+    for k in 1..=4u32 {
+        let (content, resources) = if k == 1 {
+            (leaf.clone(), "<< >>".to_string())
+        } else {
+            (
+                fan(1 << (k - 1), &format!("F{}", k - 1)),
+                format!("<< /XObject << /F{} {} 0 R >> >>", k - 1, k + 3),
+            )
+        };
+        objects.push(render_support::raw_stream(
+            &format!("/Type /XObject /Subtype /Form /BBox [0 0 40 40] /Resources {resources}"),
+            content.as_bytes(),
+        ));
+    }
+    render_support::raw_pdf(&objects)
+}
+
+/// **A render paused every k events is the direct render** (RC-15.4,
+/// `docs/design/progressive-render.md`): every fingerprint fixture, with and
+/// without its annotations, drawn from its display list in steps of 1, 2, 3,
+/// 7 and 64 events with a partial result taken at every pause, finishes as
+/// the direct render does — its pixels, size, format and warnings — each
+/// step advancing the progress by exactly the budget until the last reaches
+/// the list's total, which without annotations is the list's length, and
+/// every partial the finished bitmap's size and format. A page started from
+/// the page itself is the same render, and so is one under the render
+/// controls, its filter paused within its streams. A list that is not
+/// retained is one event, the page, drawn by the first step.
+#[test]
+fn a_render_paused_every_k_events_is_the_direct_render() {
+    use tinker_pdf::Progress;
+
+    for fixture in GOLDEN {
+        let (document, at) = opened(fixture);
+        let page = document.page(at).expect("a page");
+        let list = page.display_list();
+        for annotations in [true, false] {
+            let options = RenderOptions {
+                annotations,
+                ..(fixture.options)()
+            };
+            let direct = page.render(&options);
+            for budget in [1usize, 2, 3, 7, 64] {
+                let what = format!(
+                    "{} in steps of {budget}{}",
+                    fixture.name,
+                    if annotations {
+                        ""
+                    } else {
+                        " without annotations"
+                    }
+                );
+                let mut render = list.render_progressively(&options);
+                let total = render.progress().total;
+                assert_eq!(render.progress(), Progress { done: 0, total }, "{what}");
+                if !annotations && list.is_retained() {
+                    assert_eq!(total, list.len(), "{what}: the list's length");
+                }
+                while !render.is_finished() {
+                    let before = render.progress().done;
+                    let after = render.step(budget);
+                    assert_eq!(
+                        after,
+                        Progress {
+                            done: (before + budget).min(total),
+                            total
+                        },
+                        "{what}"
+                    );
+                    let partial = render.partial();
+                    assert_eq!(
+                        (partial.width, partial.height, partial.format),
+                        (direct.width, direct.height, direct.format),
+                        "{what}: a partial is the bitmap's shape"
+                    );
+                }
+                let finished = render.finish();
+                assert_eq!(
+                    (finished.width, finished.height, finished.format),
+                    (direct.width, direct.height, direct.format),
+                    "{what}"
+                );
+                assert!(finished.data == direct.data, "{what}: the pixels");
+                assert_eq!(finished.warnings, direct.warnings, "{what}: the warnings");
+            }
+        }
+        let options = (fixture.options)();
+        assert!(
+            page.render_progressively(&options).finish().data == page.render(&options).data,
+            "{}: started from the page",
+            fixture.name
+        );
+        // Through the render controls' filter, paused within its streams.
+        for (cull, black) in [
+            (tinker_pdf::Cull::TEXT_ONLY, tinker_pdf::Black::NONE),
+            (
+                tinker_pdf::Cull::NONE,
+                tinker_pdf::Black {
+                    text: true,
+                    paths: true,
+                },
+            ),
+        ] {
+            let options = RenderOptions {
+                cull,
+                black,
+                ..(fixture.options)()
+            };
+            let mut render = list.render_progressively(&options);
+            while !render.is_finished() {
+                render.step(3);
+            }
+            let finished = render.finish();
+            let direct = page.render(&options);
+            assert!(
+                finished.data == direct.data && finished.warnings == direct.warnings,
+                "{}: under {cull:?} and {black:?}",
+                fixture.name
+            );
+        }
+    }
+
+    let document = Document::open(fan_out_page()).expect("it opens");
+    let page = document.page(0).expect("a page");
+    let list = page.display_list();
+    assert!(!list.is_retained(), "the fan-out page is past the budget");
+    let options = RenderOptions::default();
+    let mut render = list.render_progressively(&options);
+    assert_eq!(render.progress(), Progress { done: 0, total: 1 });
+    assert_eq!(render.step(1), Progress { done: 1, total: 1 });
+    assert!(render.is_finished());
+    let finished = render.finish();
+    let direct = page.render(&options);
+    assert!(finished.data == direct.data, "the page drawn whole");
+    assert_eq!(finished.warnings, direct.warnings);
+}

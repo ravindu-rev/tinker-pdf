@@ -24,7 +24,7 @@ pub mod tokenizer;
 pub mod word_boxes;
 pub mod words;
 
-pub use cull::{Black, Cull, Culled};
+pub use cull::{Black, Cull, CullState, Culled};
 pub use device::{Device, Glyph, GlyphExtent, GlyphQueries, ImageRef, MarkedProps, PathSegment};
 pub use interpret::{
     interpret, interpret_counted, DeviceDefaults, FontSource, Form, FormDrawn, FormInvocation,

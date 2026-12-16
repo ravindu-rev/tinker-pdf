@@ -3355,6 +3355,34 @@ it stood at its `gs`. It walks them in the order they opened, which each
 frame records as how many of the other kind were open when it opened — the
 order `finish` closes any still open in — and a group's buffer holds what is
 under it, so the copy holds every canvas the walk closes onto.
+`Renderer::snapshot_with_parameters` hands back beside it the warnings met so
+far and each painted point's device-dependent parameters, copied.
+
+**Progressive rendering** ([design](../design/progressive-render.md)).
+`DisplayList::render_progressively` starts a render of the page as
+`DisplayList::render` draws it, and `Page::render_progressively` records the
+page's list and starts it from that. The `ProgressiveRender` owns what it
+draws through — the list's calls, behind `Arc`s it shares with the list,
+resources of its own over the list's, the page, and a renderer over them
+(`Renderer::new_owned`, which shares its scope as a pushed scope is shared) —
+so it borrows nothing. `step` walks at most a budget of events through the
+replay cursor (`tinker_pdf_content::Cursor`) — the content's calls, then each
+annotation's in its scope, through the render controls' filter where the
+options set one, its place kept between steps (`Culled::pause`,
+`Culled::resume`) — and hands back the `Progress`, `done` of `total`, the
+events of the parts the options draw, a placed annotation one. `partial` is
+the renderer's snapshot taken through the one pipeline's end (`end_sheet`),
+so it is the finished bitmap's size and format with the warnings met so far;
+`finish` walks what is left and ends through the same end as a direct render,
+`Page::render_layer_with` being split at the paint into its beginning
+(`open_canvas`) and its end (`close_canvas`, `end_sheet`), which a direct
+render, a replay and a progressive render share. A render the list draws the
+direct way — a list that is not retained, another usage, other layer states —
+is one event, drawn whole at the first step, its partial before that the
+page's background; one through another proof or simulating overprint steps
+over the recording `DisplayList::render` replays for it. Cancellation stops a
+walk as it stops a replay, and a host may stop stepping and drop the render
+(`determinism.rs`'s `a_render_paused_every_k_events_is_the_direct_render`).
 
 ## Refused by name
 

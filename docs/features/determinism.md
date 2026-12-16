@@ -279,6 +279,15 @@ synthetic face at 1.5x with every image its placeholder
 ([design](../design/render-controls.md)), and pins its hash, the render
 warning of nothing and its display list's replay painting the same bytes.
 
+**A render paused every k events is the page**: `determinism.rs`'s
+`a_render_paused_every_k_events_is_the_direct_render` draws every fingerprint
+fixture from its display list in steps of 1, 2, 3, 7 and 64 events, with and
+without its annotations, a partial result taken at every pause, and holds the
+finished bitmap to the direct render's pixels, size, format and warnings, each
+step's progress to exactly its budget, and a list that is not retained to one
+step ([design](../design/progressive-render.md)); its fixtures are the
+fingerprints', so its bytes are theirs on every target.
+
 **A page drawn in bands is the page.**
 `banded_rendering_reproduces_every_fingerprint` renders every page of the
 table as four horizontal bands through `RenderOptions::region`, stacks them
@@ -508,7 +517,8 @@ writes for a page over a Type 1 font it cuts down and the bytes a save asked
 to convert Type 1 programs writes for the same page, its program a cut CFF,
 the first-party sRGB
 profile's bytes, the ICC transforms' answers and the version 5 page, its
-display list's replay of every fingerprinted page and the same pages drawn
+display list's replay of every fingerprinted page, the same pages drawn
+progressively and paused every k events, and the same pages drawn
 through a warm and a starved document cache, and under a warm and a starved
 budget stated at open,
 and the `icc` and `tiling` pages twice through one document, the second

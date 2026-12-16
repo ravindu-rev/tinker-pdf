@@ -241,6 +241,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/render_options.rs",
         test: "layout_only_output_is_pinned",
     },
+    // Every fingerprint fixture drawn progressively, paused every k events,
+    // finishing as the direct render (RC-15.4).
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "a_render_paused_every_k_events_is_the_direct_render",
+    },
     // MS-01's guard suite: its roster of guards, and the work counts it pins
     // for every target.
     Fingerprint {

@@ -2638,12 +2638,31 @@ impl<'g> Renderer<'g> {
     /// PDF counts upward from the bottom-left, a raster counts downward from
     /// the top-left.
     pub fn new(canvas: Canvas, base: Matrix, glyphs: &'g dyn GlyphSource) -> Renderer<'g> {
+        Renderer::over(canvas, base, Scope::Borrowed(glyphs))
+    }
+
+    /// [`Renderer::new`], resolving names in `glyphs`, which the renderer
+    /// shares rather than borrows — the scope it keeps for a pushed scope
+    /// ([`Renderer::push_resources`]) — so it borrows nothing and outlives
+    /// the call that made it: what a render stepped across calls draws
+    /// through (`docs/design/progressive-render.md`).
+    pub fn new_owned(
+        canvas: Canvas,
+        base: Matrix,
+        glyphs: Arc<dyn GlyphSource>,
+    ) -> Renderer<'static> {
+        Renderer::over(canvas, base, Scope::Owned(glyphs))
+    }
+
+    /// A renderer drawing into `canvas` through `base`, resolving names in
+    /// `glyphs`.
+    fn over(canvas: Canvas, base: Matrix, glyphs: Scope<'g>) -> Renderer<'g> {
         let frame = Bounds::of_rect(canvas.device_rect());
         let canvas_rect = canvas.device_rect();
         let own_plates = plate_bytes_of(canvas.format, frame.area());
         Renderer {
             canvas,
-            glyphs: Scope::Borrowed(glyphs),
+            glyphs,
             base,
             frame,
             region: frame,
@@ -4394,6 +4413,32 @@ impl<'g> Renderer<'g> {
             }
         }
         canvas
+    }
+
+    /// [`Renderer::snapshot`], with the rest of what
+    /// [`Renderer::finish_with_parameters`] would hand back were the render
+    /// to stop here: the warnings met so far, and the device-dependent
+    /// parameters of each point painted so far, copied — what a partial
+    /// result is taken through the end a finished render takes with
+    /// (`docs/design/progressive-render.md`, "The API").
+    #[must_use]
+    pub fn snapshot_with_parameters(
+        &self,
+    ) -> (Canvas, Vec<RenderWarning>, Option<DeviceParameters>) {
+        let mut warnings = self.warnings.clone();
+        if self.parameters_spent && !warnings.contains(&RenderWarning::DeviceParametersSpent) {
+            warnings.push(RenderWarning::DeviceParametersSpent);
+        }
+        let (x0, y0, width, height) = self.page_rect;
+        let parameters = self.plane.clone().map(|plane| DeviceParameters {
+            x0,
+            y0,
+            width,
+            height,
+            plane,
+            sets: self.sets.clone(),
+        });
+        (self.snapshot(), warnings, parameters)
     }
 
     /// Opens a transparency group: a buffer of its own, bounded to the

@@ -326,7 +326,7 @@ pub use command_stream::{
 pub use display::banded::{
     Band, BandSink, BandedPage, BandedRender, PngSink, DEFAULT_BAND_ROWS, MAX_BANDED_SIDE,
 };
-pub use display::DisplayList;
+pub use display::{DisplayList, Progress, ProgressiveRender};
 /// A whole document searched — its page text joined across lines, blocks and
 /// pages — through a cursor that finds the next or previous hit:
 /// [`Document::search`] (`docs/design/document-search.md`).
@@ -4689,6 +4689,56 @@ pub(crate) fn draw_sheet<S: Drawn>(
     grey: bool,
     paint: impl FnOnce(&mut tinker_pdf_render::Renderer<'_>, &S),
 ) -> Layer {
+    let (inks, colours, capped) = sheet_inks(simulation, proof);
+    let mut sheeted = draw_canvas(
+        sheet, group, options, frame, source, draws, unreadable, locked, inks, proof, paint,
+    );
+    sheeted.met.plates_capped = capped;
+    end_sheet(sheeted, options, source, proof, grey, colours)
+}
+
+/// What [`draw_sheet`] draws a page's inks on, the spot colours a
+/// simulation's composite turns its plates into, and the plates it capped:
+/// by `simulation`, where the render simulates overprint, and by a CMYK
+/// `proof`.
+pub(crate) fn sheet_inks(
+    simulation: Option<separations::Simulation>,
+    proof: Option<&SoftProof>,
+) -> (
+    Inks,
+    Arc<[tinker_pdf_raster::SpotColour]>,
+    Option<(usize, usize)>,
+) {
+    match (simulation, proof) {
+        (Some(simulation), _) => (
+            Inks::Simulated(simulation.plan),
+            simulation.colours,
+            simulation.capped,
+        ),
+        // A CMYK device composites on its process plates.
+        (None, Some(proof)) if proof.inks() => (
+            Inks::Proofed(separations::process_plan()),
+            Arc::from(Vec::new()),
+            None,
+        ),
+        (None, _) => (Inks::Asked, Arc::from(Vec::new()), None),
+    }
+}
+
+/// The end of [`draw_sheet`], the one pipeline's: what [`draw_canvas`] drew,
+/// `sheeted`, handed back as `options` asks — its format, a destination's
+/// values, a soft proof's display, forced colours' tint, the transfer
+/// functions, a halftone screen and premultiplication — beside what the
+/// render met. A finished render ends here, and a partial result of a render
+/// in progress is taken through it too (`docs/design/progressive-render.md`).
+pub(crate) fn end_sheet<S: Drawn>(
+    sheeted: Sheeted,
+    options: &RenderOptions,
+    source: &S,
+    proof: Option<&SoftProof>,
+    grey: bool,
+    colours: Arc<[tinker_pdf_raster::SpotColour]>,
+) -> Layer {
     let forced = options.forced_colours;
     // A render handing back its composite's grey (a 1-bit render's,
     // `docs/design/output-pixel-models.md`) extracts the light it composited
@@ -4708,29 +4758,12 @@ pub(crate) fn draw_sheet<S: Drawn>(
     } else {
         handed_back(options, proof)
     };
-    let (inks, colours, capped) = match (simulation, proof) {
-        (Some(simulation), _) => (
-            Inks::Simulated(simulation.plan),
-            simulation.colours,
-            simulation.capped,
-        ),
-        // A CMYK device composites on its process plates.
-        (None, Some(proof)) if proof.inks() => (
-            Inks::Proofed(separations::process_plan()),
-            Arc::from(Vec::new()),
-            None,
-        ),
-        (None, _) => (Inks::Asked, Arc::from(Vec::new()), None),
-    };
     let Sheeted {
         canvas,
         mut met,
         parameters,
         scale,
-    } = draw_canvas(
-        sheet, group, options, frame, source, draws, unreadable, locked, inks, proof, paint,
-    );
-    met.plates_capped = capped;
+    } = sheeted;
 
     // Back to something a caller can read. A page group composited over
     // ink comes back as light, which is 11.4.7's own last step — unless
@@ -4980,6 +5013,49 @@ pub(crate) fn draw_canvas<S: Drawn>(
     proof: Option<&SoftProof>,
     paint: impl FnOnce(&mut tinker_pdf_render::Renderer<'_>, &S),
 ) -> Sheeted {
+    let (mut renderer, opened) = open_canvas(
+        sheet,
+        group,
+        options,
+        frame,
+        source,
+        &inks,
+        proof,
+        |canvas, base| tinker_pdf_render::Renderer::new(canvas, base, source),
+    );
+    paint(&mut renderer, source);
+    close_canvas(renderer, opened, source, draws, unreadable, locked)
+}
+
+/// What [`close_canvas`] reads of the render [`open_canvas`] opened.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Opened {
+    /// The scale asked for.
+    scale: f64,
+    /// The scale applied, smaller where the page was too large at `scale`.
+    applied: f64,
+    /// The pixels drawn.
+    view: PixelRegion,
+    /// The region the caller asked for, if any.
+    asked: Option<PixelRegion>,
+}
+
+/// The beginning of [`draw_canvas`], the one pipeline's: `sheet`'s view at
+/// `options`, the canvas in the format `group` composites in, and the
+/// renderer over it — made by `make`, over a borrowed source or a shared one
+/// — carrying every option. A direct render, a replay and a progressive
+/// render all begin here (`docs/design/progressive-render.md`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn open_canvas<'g, S: Drawn>(
+    sheet: Sheet,
+    group: Option<tinker_pdf_content::GroupSpace>,
+    options: &RenderOptions,
+    frame: Option<(f64, f64, f64, f64)>,
+    source: &S,
+    inks: &Inks,
+    proof: Option<&SoftProof>,
+    make: impl FnOnce(tinker_pdf_raster::canvas::Canvas, Matrix) -> tinker_pdf_render::Renderer<'g>,
+) -> (tinker_pdf_render::Renderer<'g>, Opened) {
     let plates = inks.plan().cloned();
     let View {
         scale,
@@ -4989,10 +5065,6 @@ pub(crate) fn draw_canvas<S: Drawn>(
         view,
         asked,
     } = sheet.view(options, frame);
-
-    // Ruling 2: the caller gets a whole page rather than a fragment, and
-    // is told the resolution is not the one they asked for.
-    let scaled_down = applied < scale;
 
     // The rotation and the crop-box origin belong in the transform, not
     // only in the canvas size: sizing for a rotated page and then drawing
@@ -5066,7 +5138,7 @@ pub(crate) fn draw_canvas<S: Drawn>(
     // LCD text (`docs/design/lcd-text.md`) needs a backdrop under every pixel
     // to be judged against, so a page that starts transparent keeps its text
     // grey; the renderer says where else text gives way to grey.
-    let mut renderer = tinker_pdf_render::Renderer::new(canvas, base, source)
+    let mut renderer = make(canvas, base)
         .with_page_size(full_width, full_height)
         .with_antialias(options.antialias)
         .with_levels(options.graphics_bits, options.text_bits)
@@ -5096,9 +5168,57 @@ pub(crate) fn draw_canvas<S: Drawn>(
     if let Some(proof) = proof {
         renderer = renderer.with_proof(Arc::clone(proof.proof()));
     }
-    paint(&mut renderer, source);
+    (
+        renderer,
+        Opened {
+            scale,
+            applied,
+            view,
+            asked,
+        },
+    )
+}
+
+/// The end of [`draw_canvas`], the one pipeline's: `renderer` finished, and
+/// its canvas with what the render met — the renderer's warnings and
+/// `source`'s — counted into `source`'s tally by `draws`.
+pub(crate) fn close_canvas<S: Drawn>(
+    renderer: tinker_pdf_render::Renderer<'_>,
+    opened: Opened,
+    source: &S,
+    draws: stats::Draws,
+    unreadable: Option<usize>,
+    locked: Vec<String>,
+) -> Sheeted {
     let (canvas, warnings, counts, parameters) = renderer.finish_with_parameters();
     stats::add_render(source.work().map(|work| &**work), counts, draws);
+    sheeted(
+        canvas, warnings, parameters, opened, source, unreadable, locked,
+    )
+}
+
+/// A canvas a render drew, with what the render met: the renderer's
+/// `warnings` beside `source`'s, and the leniencies of how `opened` opened
+/// it. What a finished render's [`close_canvas`] hands on, and what a partial
+/// result of a render in progress is (`docs/design/progressive-render.md`).
+pub(crate) fn sheeted<S: Drawn>(
+    canvas: tinker_pdf_raster::canvas::Canvas,
+    warnings: Vec<RenderWarning>,
+    parameters: Option<tinker_pdf_render::DeviceParameters>,
+    opened: Opened,
+    source: &S,
+    unreadable: Option<usize>,
+    locked: Vec<String>,
+) -> Sheeted {
+    let Opened {
+        scale,
+        applied,
+        view,
+        asked,
+    } = opened;
+    // Ruling 2: the caller gets a whole page rather than a fragment, and
+    // is told the resolution is not the one they asked for.
+    let scaled_down = applied < scale;
     let met = Met {
         renderer: warnings,
         missing_fonts: source.met_missing_fonts(),

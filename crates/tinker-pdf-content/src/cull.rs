@@ -250,6 +250,29 @@ impl<'d, D: Device + ?Sized> Culled<'d, D> {
         self.inner
     }
 
+    /// A filter put back in front of `inner` where [`Culled::pause`] left
+    /// one: the text objects, saves and streams it counted, so a walk of one
+    /// stream paused between two calls and resumed files every call as one
+    /// walk would (`docs/design/progressive-render.md`).
+    pub fn resume(inner: &'d mut D, cull: Cull, black: Black, state: CullState) -> Culled<'d, D> {
+        let mut culled = Culled::new(inner, cull, black);
+        culled.text_objects = state.text_objects;
+        culled.saves = state.saves;
+        culled.streams = state.streams;
+        culled
+    }
+
+    /// Where the filter stands, for [`Culled::resume`]: it lets go of the
+    /// device it stands in front of.
+    #[must_use]
+    pub fn pause(self) -> CullState {
+        CullState {
+            text_objects: self.text_objects,
+            saves: self.saves,
+            streams: self.streams,
+        }
+    }
+
     /// The class of a call that draws or clips arriving now, whose class
     /// outside a text object is `outside`.
     fn class_of(&self, outside: Class) -> Class {
@@ -288,6 +311,17 @@ impl<'d, D: Device + ?Sized> Culled<'d, D> {
             self.text_objects = at;
         }
     }
+}
+
+/// Where a [`Culled`] filter stands between two walks of one stream
+/// ([`Culled::pause`], [`Culled::resume`]): the text objects it counts open,
+/// and the count at each save and each stream the device behind it entered.
+/// The default is a filter before its stream's first call.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CullState {
+    text_objects: u32,
+    saves: Vec<u32>,
+    streams: Vec<u32>,
 }
 
 /// The state a forwarded call carries: the call's own, or its forced copy.
