@@ -2703,4 +2703,92 @@ trailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF\n",
             );
         }
     }
+
+    /// The page a tiling cell inside a tiling cell is put to, 60 points
+    /// square: a fill painted with `/P0`, whose cell fills with `/P1`, whose
+    /// cell draws `inner` with resources of its own.
+    fn nested_cells_page(inner: &str) -> Vec<u8> {
+        let widths: Vec<String> = (32..=126).map(|_| "500".to_string()).collect();
+        let objects: Vec<Vec<u8>> = vec![
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 60 60] \
+              /Resources << /Pattern << /P0 5 0 R >> >> /Contents 4 0 R >>"
+                .to_vec(),
+            controls_stream("", b"/Pattern cs /P0 scn 0 0 60 60 re f"),
+            controls_stream(
+                "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 30 30] /XStep 30 \
+                 /YStep 30 /Resources << /Pattern << /P1 6 0 R >> >>",
+                b"/Pattern cs /P1 scn 0 0 30 30 re f",
+            ),
+            controls_stream(
+                "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 15 15] /XStep 15 \
+                 /YStep 15 /Resources << /Font << /FP 7 0 R >> >>",
+                inner.as_bytes(),
+            ),
+            format!(
+                "<< /Type /Font /Subtype /TrueType /BaseFont /LiberationSerif /FirstChar 32 \
+                 /LastChar 126 /Widths [{}] /FontDescriptor 8 0 R /Encoding /WinAnsiEncoding >>",
+                widths.join(" ")
+            )
+            .into_bytes(),
+            b"<< /Type /FontDescriptor /FontName /LiberationSerif /Flags 32 \
+              /FontBBox [-200 -300 1200 1000] /ItalicAngle 0 /Ascent 900 /Descent -200 \
+              /CapHeight 700 /StemV 80 /FontFile2 9 0 R >>"
+                .to_vec(),
+            controls_stream(&format!("/Length1 {}", SERIF.len()), SERIF),
+        ];
+        controls_file(&objects)
+    }
+
+    /// **A cell inside a cell keeps the controls** (RC-12.3): a tiling cell's
+    /// renderer hands the render controls on to the cells it draws, so text
+    /// in a cell two patterns deep is culled and blackened as the page's is —
+    /// the page renders under *no text* and under text forced black as the
+    /// page whose innermost cell is written already culled and blackened
+    /// does, and unlike the page under no control.
+    #[test]
+    fn a_cell_inside_a_cell_keeps_the_controls() {
+        let inner = |cull: Cull, black: Black| {
+            let text = if black.text { "0 g" } else { "0.9 0.2 0.2 rg" };
+            let shown = if cull.text {
+                ""
+            } else {
+                "BT /FP 9 Tf 1 4 Td (k) Tj ET"
+            };
+            format!("{text} {shown} 0 0 1 rg 9 9 5 5 re f")
+        };
+        let render = |cull: Cull, black: Black, options: &RenderOptions| {
+            Document::open(nested_cells_page(&inner(cull, black)))
+                .expect("it opens")
+                .page(0)
+                .expect("a page")
+                .render(options)
+        };
+        let plain = render(Cull::NONE, Black::NONE, &RenderOptions::default());
+        assert!(plain.warnings.is_empty(), "{:?}", plain.warnings);
+        let black_text = Black {
+            text: true,
+            paths: false,
+        };
+        for (name, cull, black) in [
+            ("no text", Cull::NO_TEXT, Black::NONE),
+            ("text black", Cull::NONE, black_text),
+        ] {
+            let options = RenderOptions {
+                cull,
+                black,
+                ..RenderOptions::default()
+            };
+            let drawn = render(Cull::NONE, Black::NONE, &options);
+            assert!(
+                drawn.data != plain.data,
+                "{name}: the control reaches the cell"
+            );
+            assert!(
+                drawn.data == render(cull, black, &options).data,
+                "{name}: the innermost cell is drawn as the cell written under the control"
+            );
+        }
+    }
 }

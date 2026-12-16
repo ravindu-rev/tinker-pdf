@@ -6242,6 +6242,7 @@ pub(crate) fn paint_cell<G: GlyphSource>(
         .with_hard_edge(request.hard_edge)
         .with_thinnest_line(request.thinnest_line)
         .with_text_contrast(request.text_contrast)
+        .with_controls(request.cull, request.black)
         .with_held_plates(request.plate_bytes);
     // A coloured cell drawn on plates paints its colorants by the page's plan,
     // so a spot inside it reaches its own plate, and overprints as the page's

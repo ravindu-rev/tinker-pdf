@@ -1686,16 +1686,16 @@ control; and `CommandStream::render`. The content and the annotations go
 through a filter each, so a text object the content never ends makes no
 appearance drawn after it text. A tiling cell's renderer is wrapped as the
 page's, the controls carried in `TileRequest::cull` and `TileRequest::black`
-(`Renderer::with_controls`) and held in the cell's key in the document's
-cache. A dropped call never reaches the renderer: it paints nothing, ends no
+(`Renderer::with_controls`), handed on to the cells it draws in turn, and held
+in the cell's key in the document's cache. A dropped call never reaches the renderer: it paints nothing, ends no
 image run and raises no warning, so an abutting image pair with a dropped call
 between them is one run. At `Cull::NONE` and `Black::NONE`, the defaults, no
 filter is installed (`display.rs`'s
 `a_culled_render_is_the_display_list_without_that_class`, which holds each
 class culled, each preset and each class forced black to the page's display
 list filtered and replayed, through the three doors and to a tiling cell
-written already filtered; `render_options.rs`'s
-`render_controls_are_stable_across_targets`).
+written already filtered, and `a_cell_inside_a_cell_keeps_the_controls`;
+`render_options.rs`'s `render_controls_are_stable_across_targets`).
 
 **Optional content** (8.11). The render's configuration — the catalog's
 `/OCProperties` `/D`, or the entry of `/Configs` `RenderOptions::layers`
