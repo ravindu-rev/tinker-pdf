@@ -1615,6 +1615,36 @@ in the scope asked and the render's anti-aliasing beside it, and handed each
 mask a render that is not cancelled rasterised to the end
 (`GlyphSource::keep_mask`).
 
+**LCD text** ([design](../design/lcd-text.md)). `RenderOptions::subpixel`,
+`None` by default, names the order of a liquid-crystal panel's stripes, `Rgb`
+or `Bgr`, and `render_layer_with` hands it to the renderer
+(`Renderer::with_subpixel`) for a page drawn over its white; a transparent
+page keeps its text grey. With it, a glyph is drawn a stripe at a time where
+every condition of the design holds: text mode 0 and nothing else, a solid
+colour and no pattern, `Normal`, no part of a Type 3 glyph's procedure, on the
+page's own canvas in no transparency group or soft mask's group — a tiling
+cell's renderer is handed no order — that canvas `Rgb8` or `Rgba8` or their
+16-bit forms (a blue-first page composites red first), forced colours off,
+and text at eight bits with anti-aliasing on. Everywhere else it is grey
+exactly as without the order. Both routes take stripes: a glyph's mask is
+`fill_stripes` of its outline in its own frame over the pixels its grey mask
+covers, kept under the order (`MaskKey::subpixel`, `GlyphMask::Stripes`) in
+the render's cache and the document's, charged three bytes a pixel, so a mask
+made in grey is never composited as stripes; and a glyph too large for a mask
+is `fill_stripes` of its path over the region a grey fill asks for. Either is
+placed, windowed and multiplied by the clip and the soft mask, all three
+coverages alike, and composited by `Canvas::fill_stripes_inked`; the plane
+records every pixel any of the three covers through the clip. The stripes
+stand on the page's lattice — a mask moves by whole pixels, three stripes,
+and the filter reads a pixel either side as geometry — so a tile is the page
+under it. `Page::render_bilevel` screens a page whose text it draws in grey,
+and forced colours draw grey coverage, so neither reads the order
+(`lcd_text.rs`'s
+`stripe_coverage_equals_three_times_horizontal_coverage_filtered` and
+`a_document_keeps_its_stripe_masks_apart_from_its_grey_ones`,
+`render_regions.rs`'s `an_lcd_text_tile_is_the_page_under_it`,
+`glyph_cache.rs`'s `a_grey_mask_and_a_stripe_mask_are_two_keys`).
+
 **Optional content** (8.11). The render's configuration — the catalog's
 `/OCProperties` `/D`, or the entry of `/Configs` `RenderOptions::layers`
 chooses — and the overrides it names are resolved once a render, by the
@@ -2480,7 +2510,9 @@ default), `region` (an optional `PixelRegion`, `None` for the whole page) and
 light), `antialias` (on; off makes every pixel of every shape whole or
 empty), `graphics_bits` and `text_bits` (8 each; the bits of coverage each
 class keeps), `hard_edge` (`HardEdge::Half`; the rule at 0 bits),
-`thinnest_line` (`None`; the thinnest stroke, in device pixels), `transparent` (off; on starts a page whose format has alpha with
+`thinnest_line` (`None`; the thinnest stroke, in device pixels), `subpixel`
+(`None`; a `SubpixelOrder` draws text in a panel's stripes, above),
+`transparent` (off; on starts a page whose format has alpha with
 nothing painted rather than white), `premultiplied` (off), `stats` (off;
 on counts the render's work, below) and `parallelism` (`Parallelism::Serial`;
 the threads a page walk spends, below) — and returns a `Bitmap`: `width`,

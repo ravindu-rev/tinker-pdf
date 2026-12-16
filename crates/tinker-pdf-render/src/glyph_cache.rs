@@ -10,7 +10,10 @@
 //! A mask is the coverage of one glyph's outline under its quantised 2x2 and
 //! its origin's phase (`glyph.rs`), flattened at the flatness in force
 //! (10.7.2), so it is a function of five things — the font, the code, the
-//! 2x2, the phase and the flattening tolerance — and those are its [`Key`].
+//! 2x2, the phase and the flattening tolerance — and those are its [`Key`],
+//! beside the render's coverage settings and the order of the stripes it is
+//! measured in, where a render draws text a stripe at a time
+//! (`docs/design/lcd-text.md`).
 //! The origin is not in it: the same glyph at the same phase is the same pixels
 //! wherever it stands. **A hit is the mask a miss rasterises**: the renderer
 //! keeps a mask only when its rasterisation ran to the end, so whether a
@@ -29,7 +32,9 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use tinker_pdf_raster::fill::Mask;
+use tinker_pdf_raster::stripes::SubpixelOrder;
+
+use crate::GlyphMask;
 
 /// The bytes one render's masks may hold.
 ///
@@ -84,11 +89,15 @@ pub(crate) struct Key {
     pub(crate) bits: u8,
     /// The rule it is whole or empty by at 0 bits, `Half` at any other.
     pub(crate) edge: tinker_pdf_raster::HardEdge,
+    /// The order of the stripes it is measured in, or `None` for one
+    /// coverage a pixel (`docs/design/lcd-text.md`): a mask made in grey is
+    /// never composited as stripes, nor one made in one order in the other.
+    pub(crate) subpixel: Option<SubpixelOrder>,
 }
 
 /// One kept mask.
 struct Entry {
-    mask: Arc<Mask>,
+    mask: Arc<GlyphMask>,
     /// The number of the request that last asked for it.
     asked: u64,
     /// What it is charged against the bound.
@@ -126,15 +135,16 @@ impl GlyphCache {
         }
     }
 
-    /// What one entry of `mask` is charged.
-    fn charge(mask: &Mask) -> u64 {
-        (u64::from(mask.width) * u64::from(mask.height)).saturating_add(ENTRY_BYTES)
+    /// What one entry of `mask` is charged: its coverage's bytes, one a pixel
+    /// or three, and [`ENTRY_BYTES`].
+    fn charge(mask: &GlyphMask) -> u64 {
+        mask.coverage_bytes().saturating_add(ENTRY_BYTES)
     }
 
     /// The mask kept under `key`, recorded as asked at this request; or, on a
     /// miss, the request's number, for [`GlyphCache::insert`] to keep the
     /// mask the miss rasterises under.
-    pub(crate) fn get(&mut self, key: &Key) -> Result<Arc<Mask>, u64> {
+    pub(crate) fn get(&mut self, key: &Key) -> Result<Arc<GlyphMask>, u64> {
         self.requests = self.requests.saturating_add(1);
         let request = self.requests;
         let Some(entry) = self.entries.get_mut(key) else {
@@ -149,7 +159,7 @@ impl GlyphCache {
     /// Keeps `mask` under `key`, asked at the request `asked` that missed it,
     /// evicting the entries least recently asked until it fits. A mask that
     /// could not fit an empty cache is not kept.
-    pub(crate) fn insert(&mut self, key: Key, mask: Arc<Mask>, asked: u64) {
+    pub(crate) fn insert(&mut self, key: Key, mask: Arc<GlyphMask>, asked: u64) {
         let bytes = Self::charge(&mask);
         if bytes > self.limit {
             return;
@@ -199,6 +209,7 @@ mod tests {
     };
     use tinker_pdf_content::{GraphicsState, Matrix};
     use tinker_pdf_font::{Outline, Segment};
+    use tinker_pdf_raster::fill::Mask;
 
     /// A key for code `code` of font object `font` at phase `(x, y)`.
     fn key(font: u64, code: u32, x: u8, y: u8) -> Key {
@@ -210,14 +221,15 @@ mod tests {
             tolerance: 0.2f64.to_bits(),
             bits: 8,
             edge: tinker_pdf_raster::HardEdge::Half,
+            subpixel: None,
         }
     }
 
     /// A mask of `width` by `height`, every pixel `value`.
-    fn mask(width: u32, height: u32, value: u8) -> Arc<Mask> {
+    fn mask(width: u32, height: u32, value: u8) -> Arc<GlyphMask> {
         let mut mask = Mask::empty(0, 0, width, height);
         mask.data.iter_mut().for_each(|v| *v = value);
-        Arc::new(mask)
+        Arc::new(GlyphMask::Grey(mask))
     }
 
     /// Asks for `key`, keeping a fresh mask of `pixels` pixels on a miss, and
@@ -360,7 +372,7 @@ mod tests {
     /// requests it was asked counted, and every key it was asked recorded.
     #[derive(Default)]
     struct Store {
-        masks: std::sync::Mutex<HashMap<MaskKey, Arc<Mask>>>,
+        masks: std::sync::Mutex<HashMap<MaskKey, Arc<GlyphMask>>>,
         asked: std::sync::Mutex<Vec<MaskKey>>,
     }
 
@@ -378,7 +390,7 @@ mod tests {
             Some(form)
         }
 
-        fn kept_mask(&self, key: &MaskKey) -> Option<Result<Arc<Mask>, u64>> {
+        fn kept_mask(&self, key: &MaskKey) -> Option<Result<Arc<GlyphMask>, u64>> {
             let store = self.store.as_ref()?;
             let mut asked = store.asked.lock().expect("unpoisoned");
             asked.push(*key);
@@ -387,7 +399,7 @@ mod tests {
             Some(masks.get(key).cloned().ok_or(request))
         }
 
-        fn keep_mask(&self, key: &MaskKey, mask: &Arc<Mask>, _asked: u64) {
+        fn keep_mask(&self, key: &MaskKey, mask: &Arc<GlyphMask>, _asked: u64) {
             if let Some(store) = &self.store {
                 store
                     .masks
@@ -629,5 +641,61 @@ mod tests {
             .all(|key| key.bits == 8 && key.font_id == 7));
         assert!(asked[6..].iter().all(|key| key.bits == 0));
         assert_eq!(asked[0].tolerance, asked[6].tolerance);
+    }
+
+    /// **A mask made in grey is never composited as stripes** (RC-10.4): in a
+    /// render drawing text in RGB stripes, one glyph at one phase shown under
+    /// `Normal`, which takes stripes, and under `Multiply`, which keeps grey,
+    /// is two masks, neither found for the other, and a second glyph of each
+    /// finds its own — in the render's cache, and in a source that keeps
+    /// masks, which is asked by keys naming the order and naming none. The
+    /// striped glyph's edge at a pixel's boundary reaches the pixel before it
+    /// in its blue and green stripes; the grey glyph's leaves it white.
+    #[test]
+    fn a_grey_mask_and_a_stripe_mask_are_two_keys() {
+        for store in [None, Some(Store::default())] {
+            let source = Source {
+                shape: square(0.1),
+                identity: Some(FontIdentity::Object(9 << 16)),
+                form: None,
+                store,
+            };
+            let canvas = Canvas::new(100, 40, PixelFormat::Rgb8, Color::WHITE);
+            let mut renderer = Renderer::new(canvas, page_transform(40.0, 1.0), &source)
+                .with_subpixel(Some(SubpixelOrder::Rgb));
+            let striped = initial();
+            let mut multiplied = initial();
+            multiplied.blend = tinker_pdf_content::BlendMode::Multiply;
+            for (x, state) in [
+                (10.0, &striped),
+                (30.0, &multiplied),
+                (50.0, &striped),
+                (70.0, &multiplied),
+            ] {
+                renderer.show_glyph(&glyph(x, 10.0), state);
+            }
+            let (canvas, _, counts) = renderer.finish_counted();
+            assert_eq!(
+                (counts.glyph_masks_rasterised, counts.glyph_mask_hits),
+                (2, 2),
+                "one mask of each kind, each found once"
+            );
+            // The square's left edge is at x + 2, on a pixel's boundary.
+            assert_eq!(canvas.pixel(11, 20), Some(Color::rgb(255, 227, 170)));
+            assert_eq!(canvas.pixel(31, 20), Some(Color::WHITE));
+            assert_eq!(canvas.pixel(32, 20), Some(Color::BLACK));
+            if let Some(store) = &source.store {
+                let asked: Vec<_> = store
+                    .asked
+                    .lock()
+                    .expect("unpoisoned")
+                    .iter()
+                    .map(|key| key.subpixel)
+                    .collect();
+                let rgb = Some(SubpixelOrder::Rgb);
+                assert_eq!(asked, [rgb, None, rgb, None]);
+                assert_eq!(store.masks.lock().expect("unpoisoned").len(), 2);
+            }
+        }
     }
 }

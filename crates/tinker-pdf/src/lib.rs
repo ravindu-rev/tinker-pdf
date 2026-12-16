@@ -629,6 +629,7 @@ pub use tinker_pdf_filters::PngError;
 pub use tinker_pdf_font::variation::{Instance as FontInstance, UserCoordinate as FontCoordinate};
 pub use tinker_pdf_raster::canvas::{Color, PixelFormat, Spots, TooManySpots, MAX_SPOT_PLATES};
 pub use tinker_pdf_raster::HardEdge;
+pub use tinker_pdf_raster::SubpixelOrder;
 /// Why a page to be proofed through its output intent was drawn unproofed
 /// ([`RenderWarning::ProofUnavailable`]).
 pub use tinker_pdf_render::ProofUnavailable;
@@ -1054,6 +1055,33 @@ pub struct RenderOptions {
     /// width that is not a finite number above zero reads as `None`. A tile
     /// draws the page's strokes.
     pub thinnest_line: Option<f64>,
+    /// The order of a liquid-crystal panel's red, green and blue stripes, to
+    /// draw text a stripe at a time for it (`docs/design/lcd-text.md`), or
+    /// `None`, the default, for grey text.
+    ///
+    /// With an order, a glyph's coverage is measured at three times the
+    /// horizontal resolution and filtered into three coverages a pixel —
+    /// five integer taps, `[1, 2, 3, 2, 1]` over nine — each colour channel
+    /// composited at its own and the alpha at their mean. It applies where a
+    /// glyph is filled and nothing else (text mode 0), in a solid colour
+    /// under `Normal`, drawn on the page itself and in no transparency group,
+    /// soft mask's group, tiling cell or Type 3 glyph, with text at eight
+    /// bits ([`RenderOptions::text_bits`], [`RenderOptions::antialias`]), on
+    /// a page of light that is not [`RenderOptions::transparent`]: `Rgb8`,
+    /// `Rgba8`, their blue-first orders, which composite red first, and their
+    /// 16-bit forms. Everywhere else text is grey exactly as without it, and
+    /// so is every fill, stroke, image and shading. A glyph's fill alpha, the
+    /// clip and a soft mask apply to all three coverages alike. Where a
+    /// glyph's stripes are all one coverage — a solid interior, a horizontal
+    /// edge — it draws exactly what grey text draws.
+    ///
+    /// Read by [`Page::render`], [`Page::render_form`],
+    /// [`Page::render_annotation`] and [`DisplayList::render`] alike, and a
+    /// tile is the page under it (ruling 5): the filter reads a pixel either
+    /// side, from the page's frame. [`ForcedColours`] draw coverage in grey,
+    /// and [`Page::render_bilevel`] screens a page drawn in grey, so neither
+    /// reads it; nor do `to_svg` and text extraction.
+    pub subpixel: Option<SubpixelOrder>,
     /// Whether the page starts with nothing painted on it rather than white.
     /// Off by default.
     ///
@@ -1229,6 +1257,7 @@ impl Default for RenderOptions {
             text_bits: 8,
             hard_edge: HardEdge::Half,
             thinnest_line: None,
+            subpixel: None,
             transparent: false,
             premultiplied: false,
             stats: false,
@@ -4895,18 +4924,23 @@ pub(crate) fn draw_canvas<S: Drawn>(
         },
         Inks::Asked | Inks::Simulated(_) | Inks::Proofed(_) => handed_back(options, proof),
     };
-    let canvas = if options.transparent && wanted.has_alpha() && canvas_format.has_alpha() {
+    let clear = options.transparent && wanted.has_alpha() && canvas_format.has_alpha();
+    let canvas = if clear {
         tinker_pdf_render::region_canvas_clear(view, canvas_format)
     } else {
         tinker_pdf_render::region_canvas_in(view, canvas_format)
     };
 
+    // LCD text (`docs/design/lcd-text.md`) needs a backdrop under every pixel
+    // to be judged against, so a page that starts transparent keeps its text
+    // grey; the renderer says where else text gives way to grey.
     let mut renderer = tinker_pdf_render::Renderer::new(canvas, base, source)
         .with_page_size(full_width, full_height)
         .with_antialias(options.antialias)
         .with_levels(options.graphics_bits, options.text_bits)
         .with_hard_edge(options.hard_edge)
         .with_thinnest_line(options.thinnest_line)
+        .with_subpixel(options.subpixel.filter(|_| !clear))
         .with_halftones(source.screens_by_halftones());
     if let Some(cancel) = &options.cancel {
         renderer = renderer.with_cancel(cancel.clone());

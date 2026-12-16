@@ -2581,3 +2581,59 @@ fn built(label: &str, builder: tinker_pdf::DocumentBuilder) -> Vec<u8> {
     written_support::authored(label, &bytes);
     bytes
 }
+
+/// **An LCD text tile is the page under it** (RC-10.4, ruling 5): every
+/// fixture drawn with its text in RGB and in BGR stripes — upright, turned
+/// and cropped text, and the text a group and a tiling cell keep grey — at 1x
+/// over lattices of 64, 37 and 23 pixels, at 1.5x over 41 and at 3x over 97,
+/// none of which divides the page: every tile, drawn directly and at 1x
+/// replayed from the page's display list, is the page under it byte for byte.
+/// A stripe's filter reads the stripes of the pixel either side, and a tile
+/// reads them from the page's frame, so a glyph a tile's edge cuts is the
+/// page's on both sides of the edge.
+#[test]
+fn an_lcd_text_tile_is_the_page_under_it() {
+    use tinker_pdf::SubpixelOrder;
+    for fixture in fixtures() {
+        with_page(&fixture, |page| {
+            let list = page.display_list();
+            for order in [SubpixelOrder::Rgb, SubpixelOrder::Bgr] {
+                for (scale, tiles) in [
+                    (1.0f64, &[64u32, 37, 23][..]),
+                    (1.5, &[41][..]),
+                    (3.0, &[97][..]),
+                ] {
+                    let options = RenderOptions {
+                        scale,
+                        subpixel: Some(order),
+                        ..RenderOptions::default()
+                    };
+                    let what = format!("{} in {order:?} stripes at {scale}x", fixture.name);
+                    for &tile in tiles {
+                        tiles_are_the_page(page, &options, tile, &what);
+                    }
+                    if scale == 1.0 {
+                        if let Some(message) =
+                            tile_divergence_through(page, &options, 37, &what, &|asked| {
+                                list.render(asked)
+                            })
+                        {
+                            panic!("{message}: a tile of the recording is not the page under it");
+                        }
+                    }
+                }
+            }
+            if fixture.name == "text" {
+                let grey = page.render(&RenderOptions::default());
+                let striped = page.render(&RenderOptions {
+                    subpixel: Some(SubpixelOrder::Rgb),
+                    ..RenderOptions::default()
+                });
+                assert_ne!(
+                    striped.data, grey.data,
+                    "the text fixture is drawn in stripes"
+                );
+            }
+        });
+    }
+}

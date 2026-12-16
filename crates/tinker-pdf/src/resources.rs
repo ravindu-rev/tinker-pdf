@@ -29,7 +29,6 @@ use tinker_pdf_font::{
 };
 use tinker_pdf_pool::{Executor, Parallelism};
 use tinker_pdf_raster::canvas::{Canvas, Color};
-use tinker_pdf_raster::fill::Mask;
 use tinker_pdf_raster::image::{sampling_for, ImageSource, SourceWindow, Transform};
 use tinker_pdf_render::{
     colorant_tints, tint_byte, DecodedImage, DecodedWide, FontIdentity, GlyphSource, ImagePlates,
@@ -5909,20 +5908,29 @@ impl GlyphSource for PageResources {
     /// A document with a budget keeps its glyph masks with everything else
     /// it keeps, under P-06's key with the font as the document names it
     /// ([`cache::MaskKey`]); without one the render keeps its own.
-    fn kept_mask(&self, key: &tinker_pdf_render::MaskKey) -> Option<Result<Arc<Mask>, u64>> {
+    fn kept_mask(
+        &self,
+        key: &tinker_pdf_render::MaskKey,
+    ) -> Option<Result<Arc<tinker_pdf_render::GlyphMask>, u64>> {
         let cache = self.op.cache()?;
         let kept = cache::MaskKey::of(key, self.mask_font(key.font_id)?);
         Some(cache.mask(&kept, self.op.work.as_deref()))
     }
 
-    /// Charged the mask's pixels and its key's resources beside the cache's
-    /// 64 bytes, as P-06 charges a mask its pixels and 64.
-    fn keep_mask(&self, key: &tinker_pdf_render::MaskKey, mask: &Arc<Mask>, asked: u64) {
+    /// Charged the mask's coverage — a byte a pixel, three in stripes — and
+    /// its key's resources beside the cache's 64 bytes, as P-06 charges a
+    /// mask its coverage and 64.
+    fn keep_mask(
+        &self,
+        key: &tinker_pdf_render::MaskKey,
+        mask: &Arc<tinker_pdf_render::GlyphMask>,
+        asked: u64,
+    ) {
         let (Some(cache), Some(font)) = (self.op.cache(), self.mask_font(key.font_id)) else {
             return;
         };
         let kept = cache::MaskKey::of(key, font);
-        let bytes = (u64::from(mask.width) * u64::from(mask.height)).saturating_add(kept.held());
+        let bytes = mask.coverage_bytes().saturating_add(kept.held());
         cache.offer_mask(
             kept,
             Arc::clone(mask),

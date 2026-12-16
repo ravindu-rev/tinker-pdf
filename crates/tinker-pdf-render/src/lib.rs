@@ -63,6 +63,7 @@ use tinker_pdf_raster::{
         draw_mesh_over, draw_mesh_over_wide, draw_mesh_tints_over, MeshBuffer, MeshDraw,
         MeshTintBuffer, MeshTints,
     },
+    stripes::{fill_stripes_with, StripeMask, SubpixelOrder},
     stroke::{
         adjusted_to_pixels, stretches, stroke_mapped_with, stroke_with, whole_pixel_width, LineCap,
         LineJoin, StrokeStyle,
@@ -1112,7 +1113,7 @@ pub trait GlyphSource {
     /// itself (`glyph_cache`), as it does without one. The renderer asks only
     /// for a glyph whose font has an identity ([`GlyphSource::font_identity`]),
     /// and asks the scope it reads that identity in.
-    fn kept_mask(&self, key: &MaskKey) -> Option<Result<Arc<Mask>, u64>> {
+    fn kept_mask(&self, key: &MaskKey) -> Option<Result<Arc<GlyphMask>, u64>> {
         let _ = key;
         None
     }
@@ -1120,8 +1121,34 @@ pub trait GlyphSource {
     /// Keeps `mask`, rasterised to the end for `key` by a render that is not
     /// cancelled, after [`GlyphSource::kept_mask`] missed it at request
     /// `asked`. A hit is therefore the mask a miss rasterises.
-    fn keep_mask(&self, key: &MaskKey, mask: &Arc<Mask>, asked: u64) {
+    fn keep_mask(&self, key: &MaskKey, mask: &Arc<GlyphMask>, asked: u64) {
         let _ = (key, mask, asked);
+    }
+}
+
+/// A glyph's mask as a render or its source keeps it: one coverage a pixel,
+/// or three for a liquid-crystal panel's stripes (`docs/design/lcd-text.md`).
+/// Which one a key holds is its own to say: a [`MaskKey`] whose
+/// [`MaskKey::subpixel`] names an order keeps stripes in that order, and one
+/// naming none a grey mask, so a mask made in grey is never composited as
+/// stripes.
+#[derive(Clone, Debug)]
+pub enum GlyphMask {
+    /// One coverage a pixel.
+    Grey(Mask),
+    /// Three coverages a pixel, red, green and blue.
+    Stripes(StripeMask),
+}
+
+impl GlyphMask {
+    /// The bytes its coverage holds: one a pixel, or three.
+    #[must_use]
+    pub fn coverage_bytes(&self) -> u64 {
+        let (width, height, per_pixel) = match self {
+            GlyphMask::Grey(mask) => (mask.width, mask.height, 1),
+            GlyphMask::Stripes(mask) => (mask.width, mask.height, 3),
+        };
+        (u64::from(width) * u64::from(height)).saturating_mul(per_pixel)
     }
 }
 
@@ -1129,8 +1156,8 @@ pub trait GlyphSource {
 /// one render is asked for it ([`GlyphSource::kept_mask`]): P-06's key — the
 /// font, the code, the quantised 2x2, the phase and the flattening tolerance —
 /// with the font as the id its glyphs carry in the scope asked, which reads
-/// the font's identity, and the render's anti-aliasing beside them, which one
-/// render holds fixed and two renders need not.
+/// the font's identity, and the render's anti-aliasing and its stripe order
+/// beside them, which one render holds fixed and two renders need not.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct MaskKey {
     /// The id the glyph's font carries in the scope asked.
@@ -1150,6 +1177,10 @@ pub struct MaskKey {
     /// The bits of the tolerance the glyph's outline is flattened to: the
     /// flatness in force when it is shown (10.7.2).
     pub tolerance: u64,
+    /// The order of the panel's stripes the mask is measured in
+    /// ([`Renderer::with_subpixel`]): a [`GlyphMask::Stripes`] in that order,
+    /// or `None` for a [`GlyphMask::Grey`].
+    pub subpixel: Option<SubpixelOrder>,
 }
 
 /// What a glyph-mask cache keys a font by: one font wherever a scope names
@@ -1914,6 +1945,9 @@ pub struct Renderer<'g> {
     /// The thinnest stroke, in device pixels, in place of the table's. See
     /// [`Renderer::with_thinnest_line`].
     thinnest_line: Option<f64>,
+    /// The order of a panel's stripes glyphs are drawn in where the design
+    /// allows, or `None` for grey text. See [`Renderer::with_subpixel`].
+    subpixel: Option<SubpixelOrder>,
     /// Glyphs being shown: what they paint is text however it is painted.
     showing: u32,
     /// The count of open text objects at each save, innermost last: what its
@@ -2575,6 +2609,7 @@ impl<'g> Renderer<'g> {
             text_bits: 8,
             hard_edge: HardEdge::Half,
             thinnest_line: None,
+            subpixel: None,
             showing: 0,
             text_saves: Vec::new(),
             text_streams: Vec::new(),
@@ -3004,6 +3039,62 @@ impl<'g> Renderer<'g> {
     pub fn with_thinnest_line(mut self, width: Option<f64>) -> Self {
         self.thinnest_line = width.filter(|width| width.is_finite() && *width > 0.0);
         self
+    }
+
+    /// Draws glyphs a stripe at a time for a liquid-crystal panel whose
+    /// stripes stand in `order`, where the design allows, and in grey
+    /// elsewhere (`docs/design/lcd-text.md`); `None`, the default, draws all
+    /// text in grey.
+    ///
+    /// A glyph is drawn in stripes — measured three times across and filtered
+    /// ([`tinker_pdf_raster::fill_stripes`]), each colour channel composited
+    /// at its own coverage ([`Canvas::fill_stripes_inked`]) — where every one
+    /// of these holds, and exactly as without the order otherwise: it is
+    /// filled and nothing else (9.3.6's mode 0), in a solid colour rather
+    /// than a pattern, under `Normal`; it is no part of a Type 3 glyph's
+    /// procedure; it is drawn on this renderer's own canvas, outside every
+    /// transparency group and soft mask's group, a canvas of red, green and
+    /// blue at eight or sixteen bits; forced colours are off; and text keeps
+    /// eight bits of coverage with anti-aliasing on. Its fill alpha, the clip
+    /// and the soft mask multiply all three coverages alike. A tiling cell is
+    /// drawn by a renderer of its own, which is handed no order, so its text
+    /// is grey.
+    ///
+    /// A light canvas with a backdrop under every pixel is the caller's to
+    /// say: the facade hands an order only to a page drawn over its white,
+    /// never to one that starts transparent, whose text has no backdrop to be
+    /// judged against. A glyph's mask is kept under its order
+    /// ([`MaskKey::subpixel`]), so a mask made in grey is never composited as
+    /// stripes.
+    #[must_use]
+    pub fn with_subpixel(mut self, order: Option<SubpixelOrder>) -> Self {
+        self.subpixel = order;
+        self
+    }
+
+    /// The order a glyph shown now in `state`, painted by `mode`, is drawn
+    /// in stripes in, or `None` where it is drawn in grey
+    /// ([`Renderer::with_subpixel`]).
+    fn stripes_for(
+        &self,
+        state: &GraphicsState,
+        mode: tinker_pdf_content::TextRenderMode,
+    ) -> Option<SubpixelOrder> {
+        let order = self.subpixel?;
+        let light = matches!(
+            self.canvas.format,
+            PixelFormat::Rgb8 | PixelFormat::Rgba8 | PixelFormat::Rgb16 | PixelFormat::Rgba16
+        );
+        (light
+            && matches!(mode, tinker_pdf_content::TextRenderMode::Fill)
+            && state.fill_pattern.is_none()
+            && state.blend == tinker_pdf_content::BlendMode::Normal
+            && self.type3_scopes.is_empty()
+            && self.groups.is_empty()
+            && self.mask_frames.is_empty()
+            && self.forced.is_none()
+            && self.level() == 8)
+            .then_some(order)
     }
 
     /// Installs a cancellation token.
@@ -3452,8 +3543,14 @@ impl<'g> Renderer<'g> {
     }
 
     /// What a glyph's mask is asked for by in a source that keeps masks
-    /// beyond this render ([`GlyphSource::kept_mask`]).
-    fn mask_key(&self, glyph: &Glyph, placement: &glyph::Placement) -> MaskKey {
+    /// beyond this render ([`GlyphSource::kept_mask`]), measured in grey or
+    /// in `subpixel`'s stripes.
+    fn mask_key(
+        &self,
+        glyph: &Glyph,
+        placement: &glyph::Placement,
+        subpixel: Option<SubpixelOrder>,
+    ) -> MaskKey {
         MaskKey {
             font_id: glyph.font_id,
             code: glyph.code,
@@ -3462,6 +3559,7 @@ impl<'g> Renderer<'g> {
             bits: self.level(),
             edge: self.mask_rule(),
             tolerance: self.tolerance.to_bits(),
+            subpixel,
         }
     }
 
@@ -3476,9 +3574,15 @@ impl<'g> Renderer<'g> {
         }
     }
 
-    /// The key a glyph's mask is kept under, or `None` when its font has no
-    /// identity in the current scope and its masks are not kept.
-    fn glyph_key(&self, glyph: &Glyph, placement: &glyph::Placement) -> Option<glyph_cache::Key> {
+    /// The key a glyph's mask, measured in grey or in `subpixel`'s stripes, is
+    /// kept under, or `None` when its font has no identity in the current
+    /// scope and its masks are not kept.
+    fn glyph_key(
+        &self,
+        glyph: &Glyph,
+        placement: &glyph::Placement,
+        subpixel: Option<SubpixelOrder>,
+    ) -> Option<glyph_cache::Key> {
         let font = match self.glyphs.font_identity(glyph.font_id)? {
             FontIdentity::Object(object) => glyph_cache::KeyFont::Object(object),
             FontIdentity::Scoped => glyph_cache::KeyFont::Scoped {
@@ -3494,6 +3598,7 @@ impl<'g> Renderer<'g> {
             tolerance: self.tolerance.to_bits(),
             bits: self.level(),
             edge: self.mask_rule(),
+            subpixel,
         })
     }
 
@@ -6189,6 +6294,180 @@ impl<'g> Renderer<'g> {
         Coverage::narrow(mask)
     }
 
+    /// Composites a glyph's stripe mask, rasterised in its own frame
+    /// (`glyph::rasterise_stripes`), with its pixel (0, 0) at the page-frame
+    /// pixel `origin`: [`Renderer::paint_glyph_mask`] for three coverages a
+    /// pixel (`docs/design/lcd-text.md`). The clip and the soft mask multiply
+    /// all three alike, and the glyph's shape for the plane is every pixel
+    /// any of the three covers through the clip, without the soft mask.
+    fn paint_glyph_stripes(
+        &mut self,
+        local: &StripeMask,
+        origin: [i32; 2],
+        paint: Paint<'_>,
+        alpha: f64,
+        mode: RasterBlend,
+        set: &DeviceSet,
+    ) {
+        let plating = self.plating(paint);
+        if matches!(plating, Plating::Nothing) {
+            return;
+        }
+        let stripes = self.placed_stripes(local, origin, true);
+        if self.records(set.entry) {
+            if self.soft.is_some() {
+                let shape = self.placed_stripes(local, origin, false);
+                self.record(&stripe_shape(&shape), set.entry);
+            } else {
+                self.record(&stripe_shape(&stripes), set.entry);
+            }
+        }
+        self.composite_stripes(&stripes, paint, &plating, alpha, mode, set);
+    }
+
+    /// A glyph's stripe mask placed with its pixel (0, 0) at the page-frame
+    /// pixel `origin`, multiplied by the clip and, with `soft`, by the soft
+    /// mask, all three coverages alike: [`Renderer::placed_glyph`]'s window
+    /// over the pixels the canvas, the clip and the soft mask can show, by an
+    /// integer offset, so a tile composites the page's stripes under it
+    /// (ruling 5). The products are at eight bits; a 16-bit canvas takes
+    /// them widened ([`Canvas::fill_stripes_inked`]).
+    fn placed_stripes(&self, local: &StripeMask, origin: [i32; 2], soft: bool) -> StripeMask {
+        let soft = if soft { self.soft.as_deref() } else { None };
+        let left = i64::from(origin[0]) + i64::from(local.x0);
+        let top = i64::from(origin[1]) + i64::from(local.y0);
+        let placed = Bounds {
+            left,
+            top,
+            right: left + i64::from(local.width),
+            bottom: top + i64::from(local.height),
+        };
+        let mut region = placed.meet(Bounds::of_rect(self.device()));
+        for limit in [self.clip.bytes(), soft.map(|soft| &soft.bytes)]
+            .into_iter()
+            .flatten()
+            .filter_map(Bounds::limit_of)
+        {
+            region = region.meet(limit);
+        }
+        let (x0, y0, width, height) = region.rect();
+        let mut stripes = StripeMask::empty(x0, y0, width, height);
+        if width > 0 {
+            // `region` lies inside `placed`, so every row and column below is
+            // one of the local mask's.
+            let column = usize::try_from(i64::from(x0) - left).unwrap_or(0);
+            let stride = local.width as usize;
+            let span = width as usize;
+            for row in 0..height as usize {
+                let Ok(source) = usize::try_from(i64::from(y0) + row as i64 - top) else {
+                    continue;
+                };
+                let from = source * stride + column;
+                let (Some(source), Some(target)) = (
+                    local.data.get(from..from + span),
+                    stripes.data.get_mut(row * span..(row + 1) * span),
+                ) else {
+                    continue;
+                };
+                target.copy_from_slice(source);
+            }
+        }
+        if let Some(clip) = self.clip.bytes() {
+            stripes.intersect_in_place(clip);
+        }
+        if let Some(soft) = soft {
+            stripes.intersect_in_place(&soft.bytes);
+        }
+        stripes
+    }
+
+    /// A glyph drawn as a path in stripes (`docs/design/lcd-text.md`): what
+    /// [`Renderer::fill_in_slot`] paints in a solid colour, the path's
+    /// coverage measured a stripe at a time in `order`
+    /// ([`fill_stripes_with`]) over the region a grey fill asks for, whose
+    /// slack holds the pixel either side the filter reaches into. The fill
+    /// reads the stripes a pixel past that region as geometry, so a tile's
+    /// edge pixel reads the page's (ruling 5); the clip and the soft mask
+    /// multiply all three coverages alike after it, and the shape the plane
+    /// records is the coverage through the clip, without the soft mask.
+    fn fill_stripes_in_slot(&mut self, path: &Path, state: &GraphicsState, order: SubpixelOrder) {
+        if self.stopping() {
+            return;
+        }
+        let paint = Paint::fill(state);
+        let plating = self.plating(paint);
+        if matches!(plating, Plating::Nothing) {
+            return;
+        }
+        let set = self.device_set(state, state.fill_alpha, state.fill_family, true);
+        let (x0, y0, width, height) = paint_region(
+            path.bounds(),
+            self.clip.bytes(),
+            self.soft.bytes(),
+            self.device(),
+        );
+        #[cfg(test)]
+        {
+            self.mask_pixels = self
+                .mask_pixels
+                .saturating_add(u64::from(width) * u64::from(height));
+        }
+        let stop = self.stop_predicate();
+        let mut stripes = fill_stripes_with(
+            &mut self.scratch,
+            path,
+            FillRule::NonZero,
+            x0,
+            y0,
+            width,
+            height,
+            self.tolerance,
+            order,
+            Some(&stop),
+        );
+        if let Some(clip) = self.clip.bytes() {
+            stripes.intersect_in_place(clip);
+        }
+        let shape = self.records(set.entry).then(|| stripe_shape(&stripes));
+        if let Some(soft) = self.soft.bytes() {
+            stripes.intersect_in_place(soft);
+        }
+        if let Some(shape) = shape {
+            self.record(&shape, set.entry);
+        }
+        self.composite_stripes(
+            &stripes,
+            paint,
+            &plating,
+            state.fill_alpha,
+            blend_mode(state.blend),
+            &set,
+        );
+    }
+
+    /// Composites `paint` through a stripe mask under the ink tables `set`
+    /// holds and the channels the paint marks, as
+    /// [`Renderer::composite_paint`] composites a coverage: on a canvas of
+    /// red, green and blue each channel at its own coverage
+    /// ([`Canvas::fill_stripes_inked`]).
+    fn composite_stripes(
+        &mut self,
+        stripes: &StripeMask,
+        paint: Paint<'_>,
+        plating: &Plating,
+        alpha: f64,
+        mode: RasterBlend,
+        set: &DeviceSet,
+    ) {
+        let held = self.hold_removal(&set.removal);
+        let marks = self.marks(paint, plating);
+        let marked = put_marks(&mut self.canvas, marks);
+        self.canvas
+            .fill_stripes_inked(stripes, paint.light, paint.ink, alpha, mode);
+        put_back_marks(&mut self.canvas, marked);
+        self.release_removal(held);
+    }
+
     /// The question the rasterizer asks while it is working.
     ///
     /// Both handles are **cloned** rather than borrowed, because every
@@ -7102,6 +7381,24 @@ fn paint_region(
     .rect()
 }
 
+/// A stripe mask's shape as one coverage a pixel, the largest of its three:
+/// every pixel any of them covers, which is every pixel a stripe composite
+/// can change, for the plane (11.7.5.2).
+fn stripe_shape(stripes: &StripeMask) -> Mask {
+    Mask {
+        x0: stripes.x0,
+        y0: stripes.y0,
+        width: stripes.width,
+        height: stripes.height,
+        data: stripes
+            .data
+            .iter()
+            .map(|&[r, g, b]| r.max(g).max(b))
+            .collect(),
+        outside: 0,
+    }
+}
+
 /// What a paint covers: a path filled under a rule, or a stroke's outline.
 ///
 /// A stroke's outline is never a path. [`Renderer::pen`] writes it into the
@@ -7590,6 +7887,11 @@ impl Renderer<'_> {
             tally(&mut self.counts.drawn_glyphs);
         }
 
+        // In a panel's stripes where the design allows, in grey otherwise
+        // (`docs/design/lcd-text.md`); a glyph in stripes takes either route
+        // below as a grey one would.
+        let stripes = self.stripes_for(state, mode);
+
         // 9.3.6 mode 0 in a solid colour: drawn from a mask rasterised in the
         // glyph's own frame and placed at the whole pixel its origin falls in
         // (`glyph`), kept for the rest of the render under the key it is a
@@ -7604,8 +7906,8 @@ impl Renderer<'_> {
                 if self.stopping() {
                     return;
                 }
-                let shared = self.mask_key(glyph, &placement);
-                let asked = match self.glyph_key(glyph, &placement) {
+                let shared = self.mask_key(glyph, &placement, stripes);
+                let asked = match self.glyph_key(glyph, &placement, stripes) {
                     None => Err(MaskMiss::Unkept),
                     Some(key) => match self.glyphs.kept_mask(&shared) {
                         Some(Ok(kept)) => Ok(kept),
@@ -7623,21 +7925,36 @@ impl Renderer<'_> {
                     }
                     Err(miss) => {
                         let stop = self.stop_predicate();
-                        let made = glyph::rasterise(
-                            &outline,
-                            &placement,
-                            self.tolerance,
-                            self.level(),
-                            self.mask_rule(),
-                            Some(&stop),
-                        )
+                        let made = match stripes {
+                            None => glyph::rasterise(
+                                &outline,
+                                &placement,
+                                self.tolerance,
+                                self.level(),
+                                self.mask_rule(),
+                                Some(&stop),
+                            )
+                            .map(GlyphMask::Grey),
+                            Some(order) => glyph::rasterise_stripes(
+                                &outline,
+                                &placement,
+                                self.tolerance,
+                                order,
+                                Some(&stop),
+                            )
+                            .map(GlyphMask::Stripes),
+                        }
                         .map(Arc::new);
                         if let Some(made) = &made {
                             #[cfg(test)]
                             {
+                                let (width, height) = match &**made {
+                                    GlyphMask::Grey(mask) => (mask.width, mask.height),
+                                    GlyphMask::Stripes(mask) => (mask.width, mask.height),
+                                };
                                 self.mask_pixels = self
                                     .mask_pixels
-                                    .saturating_add(u64::from(made.width) * u64::from(made.height));
+                                    .saturating_add(u64::from(width) * u64::from(height));
                             }
                             self.counts.outlines_filled =
                                 self.counts.outlines_filled.saturating_add(1);
@@ -7663,14 +7980,24 @@ impl Renderer<'_> {
                 };
                 if let Some(local) = local {
                     let set = self.device_set(state, state.fill_alpha, state.fill_family, true);
-                    self.paint_glyph_mask(
-                        &local,
-                        placement.origin,
-                        Paint::fill(state),
-                        state.fill_alpha,
-                        blend_mode(state.blend),
-                        &set,
-                    );
+                    match &*local {
+                        GlyphMask::Grey(mask) => self.paint_glyph_mask(
+                            mask,
+                            placement.origin,
+                            Paint::fill(state),
+                            state.fill_alpha,
+                            blend_mode(state.blend),
+                            &set,
+                        ),
+                        GlyphMask::Stripes(mask) => self.paint_glyph_stripes(
+                            mask,
+                            placement.origin,
+                            Paint::fill(state),
+                            state.fill_alpha,
+                            blend_mode(state.blend),
+                            &set,
+                        ),
+                    }
                     return;
                 }
             }
@@ -7738,7 +8065,10 @@ impl Renderer<'_> {
             (true, true) => {
                 self.fill_and_stroke(&path, FillRule::NonZero, state, style(), floor);
             }
-            (true, false) => self.fill_in_slot(&path, FillRule::NonZero, state),
+            (true, false) => match stripes {
+                Some(order) => self.fill_stripes_in_slot(&path, state, order),
+                None => self.fill_in_slot(&path, FillRule::NonZero, state),
+            },
             (false, true) => self.stroke_in_slot(&path, state, style(), floor),
             (false, false) => {}
         }

@@ -69,7 +69,7 @@ use tinker_pdf_cos::{
 
 use tinker_pdf_color::icc::{Conversion, Proof, ProofDisplay, ProofError, Transforms};
 use tinker_pdf_content::{FormInvocation, FormRecording};
-use tinker_pdf_raster::fill::Mask;
+use tinker_pdf_render::GlyphMask;
 
 use crate::resources::{Asked, CachedImage, Frame};
 use crate::stats;
@@ -163,8 +163,8 @@ pub(crate) struct Table {
     icc: HashMap<IccKey, Slot<Option<Arc<Transforms>>>>,
     /// Forms' drawings, recorded.
     forms: HashMap<FormKey, Slot<Arc<KeptForm>>>,
-    /// Glyph masks.
-    masks: HashMap<MaskKey, Slot<Arc<Mask>>>,
+    /// Glyph masks, grey or in a panel's stripes.
+    masks: HashMap<MaskKey, Slot<Arc<GlyphMask>>>,
     /// Tiling patterns' cells, and the patterns whose cell would not draw.
     cells: HashMap<CellKey, Slot<Option<Arc<KeptCell>>>>,
     /// Soft proofs compiled from output intents' profiles, and the profiles
@@ -319,7 +319,7 @@ impl Kind for FormKey {
 }
 
 impl Kind for MaskKey {
-    type Value = Arc<Mask>;
+    type Value = Arc<GlyphMask>;
 
     fn slots(table: &mut Table) -> &mut HashMap<Self, Slot<Self::Value>> {
         &mut table.masks
@@ -504,7 +504,7 @@ impl DocumentCache {
     /// missed it, for [`DocumentCache::offer_mask`]; filled as a form's
     /// drawing is, not single-flight, since a mask is rasterised by the render
     /// that draws the glyph, as it draws it.
-    pub(crate) fn mask(&self, key: &MaskKey, work: Option<&Work>) -> Result<Arc<Mask>, u64> {
+    pub(crate) fn mask(&self, key: &MaskKey, work: Option<&Work>) -> Result<Arc<GlyphMask>, u64> {
         self.get(key, work)
     }
 
@@ -514,7 +514,7 @@ impl DocumentCache {
     pub(crate) fn offer_mask(
         &self,
         key: MaskKey,
-        mask: Arc<Mask>,
+        mask: Arc<GlyphMask>,
         bytes: u64,
         asked: u64,
         work: Option<&Work>,
@@ -1077,8 +1077,8 @@ impl KeptCell {
 /// quantised 2x2, the phase and the flattening tolerance
 /// (`tinker_pdf_render::MaskKey`) — with the font as the document names it
 /// across renders ([`MaskFont`]), and the anti-aliasing a render rasterises a
-/// mask with, so that a hit is the mask a miss rasterises whichever render
-/// asks.
+/// mask with and the order of the stripes it measures one in, so that a hit
+/// is the mask a miss rasterises whichever render asks.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct MaskKey {
     /// The font.
@@ -1095,6 +1095,9 @@ pub(crate) struct MaskKey {
     pub(crate) edge: tinker_pdf_raster::HardEdge,
     /// The bits of the tolerance the glyph's outline is flattened to.
     pub(crate) tolerance: u64,
+    /// The order of the stripes it is measured in, or `None` for a grey mask
+    /// (`docs/design/lcd-text.md`).
+    pub(crate) subpixel: Option<tinker_pdf_raster::SubpixelOrder>,
 }
 
 impl MaskKey {
@@ -1108,6 +1111,7 @@ impl MaskKey {
             bits: asked.bits,
             edge: asked.edge,
             tolerance: asked.tolerance,
+            subpixel: asked.subpixel,
         }
     }
 

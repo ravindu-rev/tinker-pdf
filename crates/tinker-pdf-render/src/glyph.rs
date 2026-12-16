@@ -22,6 +22,7 @@ use tinker_pdf_font::{Outline, Segment};
 use tinker_pdf_raster::{
     fill::{fill, fill_hard, HardEdge, Mask},
     geom::{FillRule, Path},
+    stripes::{fill_stripes, StripeMask, SubpixelOrder},
 };
 
 /// Sub-pixel phases a pixel holds, on each axis: an origin's fraction of a
@@ -142,6 +143,86 @@ pub(crate) fn rasterise(
     edge: HardEdge,
     stop: Option<&dyn Fn() -> bool>,
 ) -> Option<Mask> {
+    let (path, region) = local_shape(outline, placement)?;
+    let Some((left, top, width, height)) = region else {
+        return Some(Mask::empty(0, 0, 0, 0));
+    };
+    let mut mask = if bits == 0 && edge != HardEdge::Half {
+        fill_hard(
+            &path,
+            FillRule::NonZero,
+            left,
+            top,
+            width,
+            height,
+            tolerance,
+            stop,
+            edge,
+        )
+    } else {
+        fill(
+            &path,
+            FillRule::NonZero,
+            left,
+            top,
+            width,
+            height,
+            tolerance,
+            stop,
+        )
+    };
+    mask.quantise(bits);
+    Some(mask)
+}
+
+/// A glyph's coverage a stripe at a time (`docs/design/lcd-text.md`),
+/// rasterised in its own frame as [`rasterise`] rasterises its grey mask —
+/// the same outline under the same placement, over the same pixels, filled
+/// non-zero at `tolerance` — by [`fill_stripes`], whose stripes are the path
+/// mapped three times across and filtered into three coverages a pixel in
+/// `order`. The slack round the outline's bounds holds the pixel either side
+/// the filter reaches into.
+///
+/// **The placed mask is the page's stripes.** Its pixel (0, 0) is placed at
+/// a whole pixel of the page's frame, which is three whole stripes, so its
+/// stripes are the page's moved by a multiple of three, and the filter, a
+/// convolution, commutes with that move. `None` where [`rasterise`] would
+/// decline the glyph, which leaves it to the path route in stripes, so the
+/// route is the grey glyph's.
+pub(crate) fn rasterise_stripes(
+    outline: &Outline,
+    placement: &Placement,
+    tolerance: f64,
+    order: SubpixelOrder,
+    stop: Option<&dyn Fn() -> bool>,
+) -> Option<StripeMask> {
+    let (path, region) = local_shape(outline, placement)?;
+    let Some((left, top, width, height)) = region else {
+        return Some(StripeMask::empty(0, 0, 0, 0));
+    };
+    Some(fill_stripes(
+        &path,
+        FillRule::NonZero,
+        left,
+        top,
+        width,
+        height,
+        tolerance,
+        order,
+        stop,
+    ))
+}
+
+/// The pixels a glyph's mask covers in its own frame, as `(left, top, width,
+/// height)`.
+type Region = (i32, i32, u32, u32);
+
+/// A glyph's outline in its own frame — under [`Placement::local`], the
+/// origin's whole pixel taken off — and the pixels its mask covers there: the
+/// outline's bounds rounded out with [`SLACK`] on every side, or `None` for
+/// an outline with no points. `None` for the whole where the mask would hold
+/// more than [`MAX_GLYPH_MASK_PIXELS`] or stand outside `i32`.
+fn local_shape(outline: &Outline, placement: &Placement) -> Option<(Path, Option<Region>)> {
     let local = placement.local();
     let mut path = Path::new();
     for segment in &outline.segments {
@@ -176,7 +257,7 @@ pub(crate) fn rasterise(
         }
     }
     let Some((x0, y0, x1, y1)) = path.bounds() else {
-        return Some(Mask::empty(0, 0, 0, 0));
+        return Some((path, None));
     };
     // Saturating, because a point a hostile font puts at 1e300 saturates to
     // `i64::MAX` and the slack has to be added past it without wrapping.
@@ -197,32 +278,7 @@ pub(crate) fn rasterise(
     // Both are at most `MAX_GLYPH_MASK_PIXELS`, so both fit.
     let width = u32::try_from(width).ok()?;
     let height = u32::try_from(height).ok()?;
-    let mut mask = if bits == 0 && edge != HardEdge::Half {
-        fill_hard(
-            &path,
-            FillRule::NonZero,
-            left,
-            top,
-            width,
-            height,
-            tolerance,
-            stop,
-            edge,
-        )
-    } else {
-        fill(
-            &path,
-            FillRule::NonZero,
-            left,
-            top,
-            width,
-            height,
-            tolerance,
-            stop,
-        )
-    };
-    mask.quantise(bits);
-    Some(mask)
+    Some((path, Some((left, top, width, height))))
 }
 
 #[cfg(test)]
