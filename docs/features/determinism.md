@@ -255,6 +255,14 @@ adds no hash. `render_regions.rs` holds ruling 5's tiles to the whole page
 they come from; this holds the bands to the committed value itself, on every
 target the roster runs on, `wasm32-wasip1` among them.
 
+**A page at sixteen bits tops out at the page.**
+`every_fingerprint_s_sixteen_bit_render_tops_out_at_its_eight_bit_render`
+renders every page of the table with its own options in the 16-bit format of
+the one they name ([rendering](rendering.md), "The facade at sixteen bits"),
+and holds each sample's top byte to the byte the 8-bit render holds at the
+same place, that 8-bit render to the page's committed fingerprint, and the
+16-bit render to the page's ink floor and its font check, so it adds no hash.
+
 **A page drawn on threads is the page.**
 `parallel_and_banded_renders_are_the_fingerprints` draws every page of the
 table on 2, 3, 4 and 7 threads of the engine's pool — named that many times

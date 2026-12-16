@@ -278,9 +278,29 @@ fn fingerprint_with(fixture: &Fixture, options: &RenderOptions) -> String {
     hashed(fixture, &bitmap)
 }
 
-/// A fixture's page as one bitmap, checked for ink and faces and hashed with
-/// its dimensions.
+/// A fixture's page as one bitmap, checked for ink and faces ([`checked`])
+/// and hashed with its dimensions.
 fn hashed(fixture: &Fixture, bitmap: &Bitmap) -> String {
+    checked(fixture, bitmap);
+
+    // The dimensions go into the hash as well: two renders that differ only
+    // in size would otherwise have to differ in content to be caught, and a
+    // rounding change at the page-size boundary is exactly the kind of thing
+    // that does not.
+    let mut input = Vec::with_capacity(bitmap.data.len() + 8);
+    input.extend_from_slice(&bitmap.width.to_be_bytes());
+    input.extend_from_slice(&bitmap.height.to_be_bytes());
+    input.extend_from_slice(&bitmap.data);
+
+    tinker_pdf_crypto::sha2::sha256(&input)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Asserts a fixture's page painted at least its floor of ink and named no
+/// font this build cannot draw.
+fn checked(fixture: &Fixture, bitmap: &Bitmap) {
     let drawn = ink(bitmap);
     assert!(
         drawn >= fixture.least_ink,
@@ -298,20 +318,6 @@ fn hashed(fixture: &Fixture, bitmap: &Bitmap) -> String {
          are missing from the fingerprint",
         fixture.name,
     );
-
-    // The dimensions go into the hash as well: two renders that differ only
-    // in size would otherwise have to differ in content to be caught, and a
-    // rounding change at the page-size boundary is exactly the kind of thing
-    // that does not.
-    let mut input = Vec::with_capacity(bitmap.data.len() + 8);
-    input.extend_from_slice(&bitmap.width.to_be_bytes());
-    input.extend_from_slice(&bitmap.height.to_be_bytes());
-    input.extend_from_slice(&bitmap.data);
-
-    tinker_pdf_crypto::sha2::sha256(&input)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
 }
 
 /// Text, which exercises glyph rasterisation — the densest source of
@@ -3316,6 +3322,93 @@ fn rendering_is_stable_across_targets() {
         "these pages render the same with their own options as with the \
          defaults, so their fingerprints pin nothing the options switch on: \
          {inert:?}"
+    );
+}
+
+/// **Every fingerprint's 16-bit render tops out at its 8-bit render**
+/// (RC-07.14; H-140's answer, ruling 23): every page [`GOLDEN`] holds, drawn
+/// with its own options in the 16-bit format of the one they name, comes back
+/// in that format and shape with each sample's top byte the byte its 8-bit
+/// render holds at the same place, and that 8-bit render hashes to its
+/// committed fingerprint, so what the 16-bit page tops out at is what this
+/// file pins. Every shape of page the table holds is reached: text, curves,
+/// shadings, patterns, groups, a mesh, JBIG2, JPEG 2000, a comic page, a fixed
+/// document and a book. The 16-bit render is held to the fixture's ink floor
+/// and its `UnreadableFont` check as the 8-bit one is, since a page that drew
+/// nothing at sixteen bits would agree with nothing it is compared with.
+#[test]
+fn every_fingerprint_s_sixteen_bit_render_tops_out_at_its_eight_bit_render() {
+    let mut wrong = Vec::new();
+    for fixture in GOLDEN {
+        let (document, at) = opened(fixture);
+        let page = document.page(at).expect("a page");
+        let options = (fixture.options)();
+        let narrow = page.render(&options);
+        let want = FINGERPRINTS
+            .iter()
+            .find(|(n, _)| *n == fixture.name)
+            .map(|(_, h)| *h)
+            .expect("every page has a fingerprint");
+        let actual = hashed(fixture, &narrow);
+        if actual != want {
+            wrong.push(format!(
+                "{}: the 8-bit render hashes {actual}, committed {want}",
+                fixture.name
+            ));
+        }
+
+        let format = options.format.wide();
+        let wide = page.render(&RenderOptions {
+            format,
+            ..options.clone()
+        });
+        checked(fixture, &wide);
+        assert_eq!(
+            (wide.format, wide.width, wide.height, wide.premultiplied),
+            (
+                narrow.format.wide(),
+                narrow.width,
+                narrow.height,
+                narrow.premultiplied
+            ),
+            "{}: the 16-bit render is the 8-bit render's format at two bytes \
+             a component, and its size",
+            fixture.name,
+        );
+        let pixel = narrow.format.pixel_bytes();
+        let row = narrow.width as usize * pixel;
+        let mut differing = 0usize;
+        let mut first = None;
+        for y in 0..narrow.height as usize {
+            let bytes = &narrow.data[y * narrow.stride..][..row];
+            let samples = &wide.data[y * wide.stride..][..2 * row];
+            for (i, (&byte, pair)) in bytes.iter().zip(samples.chunks_exact(2)).enumerate() {
+                if pair[0] != byte {
+                    differing += 1;
+                    first.get_or_insert((
+                        i / pixel,
+                        y,
+                        i % pixel,
+                        byte,
+                        u16::from_be_bytes([pair[0], pair[1]]),
+                    ));
+                }
+            }
+        }
+        if let Some((x, y, c, byte, sample)) = first {
+            wrong.push(format!(
+                "{}: {differing} samples whose top byte is not the 8-bit \
+                 render's, the first component {c} at ({x}, {y}): {sample} \
+                 against the byte {byte}",
+                fixture.name
+            ));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "a 16-bit render does not top out at its 8-bit render, or that render \
+         left its fingerprint (`docs/design/sixteen-bit.md`, H-140's answer):\n\n{}\n",
+        wrong.join("\n")
     );
 }
 

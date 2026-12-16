@@ -414,7 +414,7 @@ are reached only from a 16-bit canvas.
     `a_twelve_bit_frame_hands_back_twelve_bits_when_asked`; `sixteen_bit.rs`'s
     `a_twelve_bit_jpeg_keeps_its_precision_on_a_sixteen_bit_page`;
     `jpeg_census.rs` and the decoder's tests pass unchanged.
-13. **RC-07.14, the row's exit over the fingerprints.** Exit: `determinism.rs`'s
+13. **RC-07.14, landed: the row's exit over the fingerprints.** Exit: `determinism.rs`'s
     `every_fingerprint_s_sixteen_bit_render_tops_out_at_its_eight_bit_render`
     in the default and `bundled-fonts` builds, each fixture's ink floor and
     `UnreadableFont` check applied to the 16-bit render too.
