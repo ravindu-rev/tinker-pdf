@@ -1956,6 +1956,41 @@ fn destination_tiles_are_the_destination_page() {
     }
 }
 
+/// **A 16-bit page's tiles are the 16-bit page** (RC-07.9; ruling 5): every
+/// fixture in `Rgb16`, and in `Rgba16` on a transparent page, at 1x and 2x:
+/// every tile, drawn directly and replayed from the page's display list, is
+/// the page under it byte for byte, both bytes of every sample. A tile is the
+/// same pipeline over a smaller canvas in the page's frame, at sixteen bits
+/// as at eight (`docs/design/sixteen-bit.md`).
+#[test]
+fn a_sixteen_bit_tile_is_the_sixteen_bit_page_under_it() {
+    let check = |page: &Page, name: &str| {
+        let list = page.display_list();
+        for (format, transparent) in [(PixelFormat::Rgb16, false), (PixelFormat::Rgba16, true)] {
+            for (scale, tile) in [(1.0f64, 37u32), (2.0, 23)] {
+                let options = RenderOptions {
+                    scale,
+                    format,
+                    transparent,
+                    ..RenderOptions::default()
+                };
+                let what = format!("{name} in {format:?} at {scale}x");
+                tiles_are_the_page(page, &options, tile, &what);
+                if let Some(message) =
+                    tile_divergence_through(page, &options, tile, &what, &|asked| {
+                        list.render(asked)
+                    })
+                {
+                    panic!("{message}: a tile of the recording is not the page under it");
+                }
+            }
+        }
+    };
+    for fixture in fixtures() {
+        with_page(&fixture, |page| check(page, fixture.name));
+    }
+}
+
 /// **A proofed page's tiles are the proofed page** (RC-05.3; ruling 5):
 /// every fixture, and the separations pages of eight spots alone and with
 /// shadings and meshes in the spots' spaces over them, rendered through the

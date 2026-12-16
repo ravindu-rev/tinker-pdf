@@ -387,7 +387,7 @@ fn fits(page: &Page, previous: &Bitmap, options: &RenderOptions) -> Result<(), P
     let (width, height) = page.pixel_size(options);
     let format = handed_back(options, page.proofed(options).proof.as_ref());
     let premultiplied = options.premultiplied && format.has_alpha();
-    let row = (width as usize).checked_mul(format.components());
+    let row = (width as usize).checked_mul(format.pixel_bytes());
     let needed = row.and_then(|row| {
         previous
             .stride
@@ -497,7 +497,7 @@ fn render_over(
         }
         round = round.saturating_add(1);
     };
-    let components = previous.format.components();
+    let components = previous.format.pixel_bytes();
     let row = (bitmap.width as usize).saturating_mul(components);
     for y in 0..bitmap.height as usize {
         let from = y.saturating_mul(bitmap.stride);

@@ -1016,21 +1016,28 @@ impl Canvas {
     /// "Groups, soft masks and knockout"): on a 16-bit canvas a luminosity
     /// mask is `Lum` of each pixel's light at sixteen bits, and an alpha mask
     /// its 16-bit alpha, each held to the byte [`Canvas::to_mask`] reads
-    /// there, so the wide mask's top bytes are that mask. A `transfer` maps
-    /// the byte, its 256 entries being all it states, and the result is
-    /// widened. On an 8-bit canvas, [`Canvas::to_mask`] widened.
+    /// there. A `transfer` maps it through `transfer16`, the same function's
+    /// 65 536 entries, held to the byte `transfer` maps the mask's byte to, or
+    /// without them is that byte widened; so the wide mask's top bytes are
+    /// [`Canvas::to_mask`]'s with `transfer`. On an 8-bit canvas, that mask
+    /// widened.
     #[must_use]
     pub fn to_wide_mask(
         &self,
         at: (i32, i32),
         kind: MaskKind,
         transfer: Option<&[u8; 256]>,
+        transfer16: Option<&[u16]>,
     ) -> WideMask {
         let bytes = self.to_mask(at, kind, transfer);
         let mut wide = WideMask::widen(&bytes);
-        if !self.format.is_wide() || transfer.is_some() {
+        if !self.format.is_wide() || (transfer.is_some() && transfer16.is_none()) {
             return wide;
         }
+        let raw = match transfer {
+            Some(_) => self.to_mask(at, kind, None),
+            None => bytes,
+        };
         let format = self.format.narrow();
         let pixel_bytes = self.format.pixel_bytes();
         let width = self.width as usize;
@@ -1040,7 +1047,7 @@ impl Canvas {
         for (row, (out, read)) in wide
             .data
             .chunks_exact_mut(width)
-            .zip(bytes.data.chunks_exact(width))
+            .zip(raw.data.chunks_exact(width))
             .enumerate()
         {
             let start = row * self.stride;
@@ -1052,7 +1059,17 @@ impl Canvas {
                 .zip(read)
                 .zip(pixels.chunks_exact(pixel_bytes))
             {
-                *slot = mask_value16(kind, format, pixel, *byte) as u16;
+                let value = mask_value16(kind, format, pixel, *byte);
+                *slot = match (transfer, transfer16) {
+                    (Some(table), Some(table16)) => {
+                        let mapped = table.get(usize::from(*byte)).copied().unwrap_or(*byte);
+                        let entry = table16
+                            .get(value as usize)
+                            .map_or(u32::from(widen(mapped)), |entry| u32::from(*entry));
+                        hold(entry, mapped) as u16
+                    }
+                    _ => value as u16,
+                };
             }
         }
         wide

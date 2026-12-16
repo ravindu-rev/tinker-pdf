@@ -595,8 +595,9 @@ three, a plates image's tints and level, and a resolved colour. `to_mask` of a 1
 bytes, and `to_wide_mask` reads a soft mask at sixteen bits: a luminosity
 mask is `Lum` of each pixel's light, 0.30, 0.59 and 0.11 over `0..=65 535`,
 and an alpha mask the 16-bit alpha, each held to the byte `to_mask` reads
-there; a transfer maps that byte and is widened, and an 8-bit canvas's wide
-mask is `to_mask` widened. A composite of plates into light and a soft
+there. A transfer maps the 16-bit value through its 65 536 entries, held to
+the byte its 256 entries map the mask's byte to, and without them maps that
+byte and widens it; an 8-bit canvas's wide mask is `to_mask` widened. A composite of plates into light and a soft
 proof's display are today's read of the top bytes, widened where the result
 is 16-bit. `Canvas::narrowed` and
 `Canvas::widened` give a canvas's 8-bit twin and its 16-bit widening, and

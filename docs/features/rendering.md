@@ -904,10 +904,30 @@ a pattern's cells through the fill's coverage, at sixteen bits. A hard edge
 is its mask widened, since it discards the precision on purpose. A shading's
 and an image's area, the knockout restore and the plane's shapes read the
 bytes, which are the top bytes of the coverage at sixteen bits. A soft mask's
-`/TR` maps the mask's byte and is widened, and flat colours are resolved at
-eight bits and widened. Separations are drawn by a plan on an 8-bit plates
-canvas only. Every top byte of a 16-bit page is the byte the 8-bit render
-writes (`a_sixteen_bit_page_tops_out_at_the_eight_bit_page`).
+`/TR` is sampled once a render for each function at the 65 536 entries a
+16-bit mask takes, entry `S` being `round(65 535·f(S/65 535))` held to the
+256-entry table's entry for `S`'s top byte; the resources keep the function
+beside that table (`MaskGroup::transfer_function`), and a command stream,
+which carries the table alone, maps the mask's byte and widens it. Flat
+colours are resolved at eight bits and widened. Separations are drawn by a
+plan on an 8-bit plates canvas only. Every top byte of a 16-bit page is the
+byte the 8-bit render writes (`a_sixteen_bit_page_tops_out_at_the_eight_bit_page`).
+
+**The facade at sixteen bits** (RC-07.9). `RenderOptions::format` takes
+`Gray16`, `GrayA16`, `Rgb16`, `Rgba16`, `Bgr16`, `Bgra16`, and `CmykA16` with
+`allow_cmyk`; `LabA16`, `Plates16` and `CmykA16` without it come back as
+`Rgba16`. `Page::render`, `render_form`, `render_annotation`, a display
+list's render, a banded render and a patch all go through the one pipeline,
+and hand back a `Bitmap` of two bytes a component, big-endian, in the 8-bit
+format's order, whose `components` counts a pixel's bytes. Each sample's top
+byte is the byte the 8-bit format's render holds, a tile is the 16-bit page
+under it, and `premultiplied` multiplies at sixteen bits, `(C·A + 32 767) /
+65 535` held to today's `round(c·a/255)` of the top bytes. `Bitmap::to_png`
+writes the top bytes as the 8-bit format's file, straightened first where
+they are premultiplied, until FO-05 writes the sixteen bits. Forced colours
+tint the page's grey at eight bits and widen it; a soft proof composites on
+its device's 8-bit canvases, and a destination's values are 8-bit, each
+widened where the format asked for is 16-bit (`sixteen_bit.rs`).
 
 **CMYK page output** is the one way past that, and it takes two fields rather
 than one: `format: PixelFormat::CmykA8` *and* `RenderOptions::allow_cmyk`, so a

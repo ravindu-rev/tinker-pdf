@@ -1323,6 +1323,25 @@ impl MaskBytes for Option<Arc<Coverage>> {
     }
 }
 
+/// A soft mask's `/TR` at 65 536 entries (`docs/design/sixteen-bit.md`,
+/// "Groups, soft masks and knockout"): entry `S` is
+/// `hold(round(65 535·f(S / 65 535)), table[S >> 8])`, `f` evaluated as the
+/// 256 entries of `table` were, so the transfer is exact at every 16-bit
+/// input and tops out at `table`.
+fn sample_transfer16(function: &Function, table: &[u8; 256]) -> Arc<[u16]> {
+    (0..=65_535u32)
+        .map(|sample| {
+            let input = f64::from(sample) / 65_535.0;
+            let value = function.eval(&[input]).first().copied().unwrap_or(input);
+            // A function may return anything; the mask cannot.
+            let value = if value.is_finite() { value } else { input };
+            let wide = (value.clamp(0.0, 1.0) * 65_535.0).round() as u32;
+            let byte = u32::from(table.get((sample >> 8) as usize).copied().unwrap_or(0));
+            wide.clamp(256 * byte, 256 * byte + 255) as u16
+        })
+        .collect()
+}
+
 /// Composites a group's result onto `parent` through the soft mask in force
 /// at its `Do` (11.6.6), at sixteen bits where the mask has them.
 fn composite_result(
@@ -1418,6 +1437,11 @@ struct MaskFrame<'g> {
     outside: u8,
     /// `/TR`, pre-sampled.
     transfer: Option<[u8; 256]>,
+    /// On a 16-bit buffer, the same outside value at sixteen bits, and `/TR`
+    /// at the 65 536 entries a mask read at that width takes
+    /// (`docs/design/sixteen-bit.md`, "Groups, soft masks and knockout").
+    outside16: u16,
+    transfer16: Option<Arc<[u16]>>,
     /// The clip and soft mask to put back afterwards, with their page-frame
     /// rectangles and the parent canvas's.
     clip: Option<Arc<Coverage>>,
@@ -1796,6 +1820,9 @@ pub struct Renderer<'g> {
     soft_bounds: Option<Bounds>,
     /// The clip and the soft mask, saved together by `q` (8.5.4, 11.6.5).
     clip_stack: Vec<Held>,
+    /// Each soft mask's `/TR` sampled at sixteen bits, once a render for
+    /// each function a 16-bit buffer reads a mask through.
+    transfers16: Vec<(Arc<Function>, Arc<[u16]>)>,
     warnings: Vec<RenderWarning>,
     cancel: CancelToken,
     /// Whether a cancellation check has ever answered yes — that is, whether
@@ -2464,6 +2491,7 @@ impl<'g> Renderer<'g> {
             clip_bounds: None,
             soft_bounds: None,
             clip_stack: Vec::new(),
+            transfers16: Vec::new(),
             warnings: Vec::new(),
             cancel: CancelToken::new(),
             skipped: Arc::new(AtomicBool::new(false)),
@@ -4247,6 +4275,20 @@ impl<'g> Renderer<'g> {
             PixelFormat::Plates { .. } => PixelFormat::CmykA8,
             format => format,
         };
+        // On a 16-bit buffer `/TR` at sixteen bits, and the outside value
+        // read off a pixel of the backdrop as the box's own pixels are read,
+        // so that the two cannot part at the box's edge either.
+        let transfer16 = if format.is_wide() {
+            self.transfer16(mask)
+        } else {
+            None
+        };
+        let outside16 = Canvas::new(1, 1, format, background)
+            .to_wide_mask((0, 0), kind, mask.transfer.as_ref(), transfer16.as_deref())
+            .data
+            .first()
+            .copied()
+            .unwrap_or(257 * u16::from(outside));
         let buffer =
             self.proofed_buffer(Canvas::new(width, height, format, background).at_origin(x0, y0));
         self.count_group_buffer(&buffer);
@@ -4261,6 +4303,8 @@ impl<'g> Renderer<'g> {
             kind,
             outside,
             transfer: mask.transfer,
+            outside16,
+            transfer16,
             clip: self.clip.take(),
             soft: self.soft.take(),
             clip_bounds: self.clip_bounds.take(),
@@ -4328,8 +4372,13 @@ impl<'g> Renderer<'g> {
         let mask = if buffer.format.is_wide() {
             Coverage::of_wide(
                 buffer
-                    .to_wide_mask(frame.at, frame.kind, frame.transfer.as_ref())
-                    .with_outside(257 * u16::from(frame.outside)),
+                    .to_wide_mask(
+                        frame.at,
+                        frame.kind,
+                        frame.transfer.as_ref(),
+                        frame.transfer16.as_deref(),
+                    )
+                    .with_outside(frame.outside16),
             )
         } else {
             Coverage::narrow(
@@ -4358,6 +4407,25 @@ impl<'g> Renderer<'g> {
         // `/SMask` a graphics-state parameter that one `gs` overwrites for
         // the next, and only `Q` puts an older one back.
         let _ = (frame.soft, frame.soft_bounds);
+    }
+
+    /// A soft mask's `/TR` at sixteen bits, sampled once a render for each
+    /// function; `None` where the mask has no table or no function beside it.
+    fn transfer16(&mut self, mask: &tinker_pdf_content::MaskGroup) -> Option<Arc<[u16]>> {
+        let (Some(table), Some(function)) = (&mask.transfer, &mask.transfer_function) else {
+            return None;
+        };
+        if let Some((_, sampled)) = self
+            .transfers16
+            .iter()
+            .find(|(kept, _)| Arc::ptr_eq(kept, function))
+        {
+            return Some(Arc::clone(sampled));
+        }
+        let sampled = sample_transfer16(function, table);
+        self.transfers16
+            .push((Arc::clone(function), Arc::clone(&sampled)));
+        Some(sampled)
     }
 
     /// The clip and the soft mask as one mask, for a consumer that can take
@@ -10190,6 +10258,7 @@ mod tests {
         };
         let mask = || Event::BeginSoftMask {
             mask: Box::new(MaskGroup {
+                transfer_function: None,
                 form: Form {
                     content: Vec::new(),
                     matrix: Matrix::IDENTITY,
@@ -10420,6 +10489,7 @@ mod tests {
             Event::SaveState,
             Event::BeginSoftMask {
                 mask: Box::new(MaskGroup {
+                    transfer_function: None,
                     form: Form {
                         content: Vec::new(),
                         matrix: Matrix::IDENTITY,
@@ -12197,6 +12267,7 @@ mod tests {
             ]
         };
         let mask = |backdrop: Option<tinker_pdf_content::Rgb>| tinker_pdf_content::MaskGroup {
+            transfer_function: None,
             form: tinker_pdf_content::Form {
                 content: Vec::new(),
                 matrix: Matrix::IDENTITY,
@@ -12290,6 +12361,7 @@ mod tests {
     /// A luminosity mask group whose backdrop is `backdrop`, with no `/TR`.
     fn luminosity_mask(backdrop: Option<tinker_pdf_content::Rgb>) -> tinker_pdf_content::MaskGroup {
         tinker_pdf_content::MaskGroup {
+            transfer_function: None,
             form: tinker_pdf_content::Form {
                 content: Vec::new(),
                 matrix: Matrix::IDENTITY,
@@ -12959,6 +13031,7 @@ mod forced_colour_tests {
     #[test]
     fn a_paint_forced_colours_skip_is_not_counted_as_drawn() {
         let mask = MaskGroup {
+            transfer_function: None,
             form: Form {
                 content: Vec::new(),
                 matrix: Matrix::IDENTITY,
@@ -13016,6 +13089,7 @@ mod forced_colour_tests {
             space: Some(GroupSpace::Cmyk),
         };
         let mask = MaskGroup {
+            transfer_function: None,
             form: Form {
                 content: Vec::new(),
                 matrix: Matrix::IDENTITY,
@@ -13188,6 +13262,7 @@ mod snapshot_tests {
             state.blend = ContentBlend::Multiply;
         }
         let mask = MaskGroup {
+            transfer_function: None,
             form: Form {
                 content: Vec::new(),
                 matrix: Matrix::IDENTITY,
@@ -13651,6 +13726,7 @@ mod plate_tests {
                 })),
                 b"Masked" => Some(Arc::new(StateParameters {
                     soft_mask: Some(SoftMask::Group(Box::new(MaskGroup {
+                        transfer_function: None,
                         form: Form {
                             content: b"0.7 g 0 0 20 40 re f /Gold cs 0.5 scn 20 0 20 20 re f"
                                 .to_vec(),

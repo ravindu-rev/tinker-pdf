@@ -3046,6 +3046,7 @@ impl EventReader {
                 Event::BeginSoftMask {
                     state: self.state_at(fields, 0, meter)?,
                     mask: Box::new(MaskGroup {
+                        transfer_function: None,
                         form: Form {
                             content: fields.bytes(1)?.to_vec(),
                             matrix: matrix_at(fields, 2)?,
@@ -3750,6 +3751,7 @@ mod tests {
             },
             Event::BeginSoftMask {
                 mask: Box::new(MaskGroup {
+                    transfer_function: None,
                     form: Form {
                         content: b"0 g 0 0 1 1 re f".to_vec(),
                         matrix: Matrix {
@@ -3775,6 +3777,7 @@ mod tests {
             Event::EndSoftMask,
             Event::BeginSoftMask {
                 mask: Box::new(MaskGroup {
+                    transfer_function: None,
                     form: Form {
                         content: Vec::new(),
                         matrix: Matrix::IDENTITY,

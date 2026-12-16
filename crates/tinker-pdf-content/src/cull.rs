@@ -603,6 +603,7 @@ mod tests {
             (name == b"SM").then(|| {
                 Arc::new(StateParameters {
                     soft_mask: Some(SoftMask::Group(Box::new(MaskGroup {
+                        transfer_function: None,
                         form: Form {
                             content: b"1 g 0 0 50 50 re f".to_vec(),
                             matrix: Matrix::IDENTITY,

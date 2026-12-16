@@ -5729,10 +5729,10 @@ impl PageResources {
         // sampled or a calculator function — a stream — is reached through its
         // reference; sampled to 256 entries, since the mask applies it per
         // pixel.
-        let transfer = mask
+        let function = mask
             .get(self.name(b"TR"))
-            .and_then(|raw| self.state_function(raw))
-            .map(|function| sample_transfer(&function));
+            .and_then(|raw| self.state_function(raw));
+        let transfer = function.as_deref().map(sample_transfer);
 
         Some(tinker_pdf_content::SoftMask::Group(Box::new(
             tinker_pdf_content::MaskGroup {
@@ -5740,6 +5740,9 @@ impl PageResources {
                 luminosity,
                 backdrop,
                 transfer,
+                // Kept beside its table for a mask read at sixteen bits,
+                // which samples it there at 65 536 entries.
+                transfer_function: function,
             },
         )))
     }

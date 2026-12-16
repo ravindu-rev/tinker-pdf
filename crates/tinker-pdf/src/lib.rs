@@ -700,6 +700,15 @@ pub struct RenderOptions {
     /// annotation and every page draws as it does at any magnification.
     pub magnification: f64,
     /// How the bitmap stores its pixels.
+    ///
+    /// Each 16-bit format — `Gray16`, `GrayA16`, `Rgb16`, `Rgba16`, `Bgr16`,
+    /// `Bgra16`, and `CmykA16` with [`RenderOptions::allow_cmyk`] — renders
+    /// the page at sixteen bits a component and hands it back at two bytes a
+    /// component, big-endian, in its 8-bit format's order: each sample's top
+    /// byte is the byte the 8-bit format's render holds, and the low byte
+    /// refines it (`docs/design/sixteen-bit.md`). `LabA16`, `Plates16` and
+    /// `CmykA16` without `allow_cmyk` come back as `Rgba16`, as their 8-bit
+    /// forms come back as `Rgba8`.
     pub format: PixelFormat,
     /// Lets a caller stop a long render.
     pub cancel: Option<CancelToken>,
@@ -1415,10 +1424,11 @@ impl BitmapSpace {
 }
 
 impl Bitmap {
-    /// How many bytes each pixel occupies.
+    /// How many bytes each pixel occupies: a byte a component, and two at
+    /// sixteen bits.
     #[must_use]
     pub fn components(&self) -> usize {
-        self.format.components()
+        self.format.pixel_bytes()
     }
 
     /// The toolbox's view of this bitmap: its fields, beside its bytes.
@@ -1648,6 +1658,15 @@ impl Bitmap {
     /// | `CmykA8` | 6 | 8.6.4.4's device relation, ink to light; alpha kept |
     /// | `LabA8` | 6 | `L*a*b*` decoded back to sRGB; alpha kept |
     /// | `Plates` | — | `None`: tints of colorants whose colours the bitmap does not carry |
+    /// | `Gray16` | 0 | the top bytes: the `Gray8` render's file |
+    /// | `Rgb16` | 2 | the top bytes: the `Rgb8` render's file |
+    /// | `GrayA16` | 4 | the top bytes: the `GrayA8` render's file |
+    /// | `Rgba16` | 6 | the top bytes: the `Rgba8` render's file |
+    /// | `Bgr16` | 2 | the top bytes reordered red first: the `Rgb8` render's file |
+    /// | `Bgra16` | 6 | the top bytes reordered red first: the `Rgba8` render's file |
+    /// | `CmykA16` | 6 | the top bytes, ink to light as `CmykA8`'s are |
+    /// | `LabA16` | 6 | the top bytes, decoded back to sRGB as `LabA8`'s are |
+    /// | `Plates16` | — | `None`, as `Plates` |
     ///
     /// `tinker_pdf_render::page_format`'s own doc already argues why this must
     /// happen rather than being refused or passed through: a `Bitmap` says how
@@ -1658,7 +1677,7 @@ impl Bitmap {
     /// *and* sets [`RenderOptions::allow_cmyk`]. It is constructible besides —
     /// the fields are public, and a transparency group compositing over ink
     /// (11.6.6) is a real buffer of this shape — so this method has to be
-    /// total over all nine, and writing four components under colour type 6
+    /// total over all eighteen, and writing four components under colour type 6
     /// would put cyan, magenta and yellow into a file labelled RGB. An ink page
     /// written here is the light it stands for, byte for byte what the same
     /// render without `allow_cmyk` would have returned.
@@ -1666,10 +1685,11 @@ impl Bitmap {
     /// # Eight bits, and what the round trip is therefore at
     ///
     /// Table 11.1 permits 16-bit components for four of the five colour types
-    /// and this writes none: every `PixelFormat` is a byte a channel, so a
-    /// 16-bit file would carry eight bits of information in each pair of
-    /// bytes. **A 16-bit PNG read into a `Bitmap` and written back out comes
-    /// back at 8-bit precision**, which is the precision the `Bitmap` had.
+    /// and this writes none: a 16-bit bitmap is written as its top bytes,
+    /// which are the 8-bit render's bytes, so its file is that render's file
+    /// until FO-05 writes the sixteen bits (`docs/design/sixteen-bit.md`).
+    /// **A 16-bit PNG read into a `Bitmap` and written back out comes back at
+    /// 8-bit precision**, which is the precision [`Bitmap::from_png`] reads.
     ///
     /// [`Bitmap::from_png`] is the other direction, and for the four formats
     /// written byte for byte it is an exact inverse: dimensions, stride and
@@ -1735,7 +1755,9 @@ impl Bitmap {
         // PNG's alpha is straight, so premultiplied colour is divided back
         // out first, into a copy; see `RenderOptions::premultiplied` for what
         // that keeps.
-        if self.premultiplied {
+        // A 16-bit bitmap is written below as its top bytes, which are
+        // straightened there.
+        if self.premultiplied && !self.format.is_wide() {
             let straight = self.straightened()?;
             return straight.png_written(work, copies + straight.data.capacity());
         }
@@ -1817,6 +1839,10 @@ impl Bitmap {
         if self.premultiplied || !self.format.has_alpha() {
             return;
         }
+        if self.format.is_wide() {
+            self.premultiply_wide();
+            return;
+        }
         let components = self.format.components();
         let colours = components - 1;
         let row_bytes = (self.width as usize).saturating_mul(components);
@@ -1836,6 +1862,41 @@ impl Bitmap {
                     // round(c·a/255): `c·a` is an integer and 255 is odd, so
                     // the fraction is never exactly a half.
                     *c = ((u32::from(*c) * a + 127) / 255) as u8;
+                }
+            }
+        }
+        self.premultiplied = true;
+    }
+
+    /// [`Bitmap::premultiply`] at sixteen bits (`docs/design/sixteen-bit.md`):
+    /// each colour sample `C` of a pixel with alpha `A` becomes `mul16(C, A)`,
+    /// `(C·A + 32 767) / 65 535`, held to today's `round(c·a/255)` of the top
+    /// bytes, so the top bytes are the 8-bit render's premultiplied bytes.
+    fn premultiply_wide(&mut self) {
+        let pixel_bytes = self.format.pixel_bytes();
+        let colours = self.format.components() - 1;
+        let row_bytes = (self.width as usize).saturating_mul(pixel_bytes);
+        let sample = |bytes: &[u8]| match bytes {
+            [high, low, ..] => u32::from(u16::from_be_bytes([*high, *low])),
+            _ => 0,
+        };
+        for y in 0..self.height as usize {
+            let Some(row) = y
+                .checked_mul(self.stride)
+                .and_then(|at| self.data.get_mut(at..at.checked_add(row_bytes)?))
+            else {
+                break;
+            };
+            for pixel in row.chunks_exact_mut(pixel_bytes) {
+                let (colour, alpha) = pixel.split_at_mut(2 * colours);
+                let a = sample(alpha);
+                for c in colour.chunks_exact_mut(2) {
+                    let value = sample(c);
+                    // `c·a` is an integer and 255 is odd: never a tie.
+                    let today = ((value >> 8) * (a >> 8) + 127) / 255;
+                    let product = ((u64::from(value) * u64::from(a) + 32_767) / 65_535) as u32;
+                    let held = product.clamp(256 * today, 256 * today + 255);
+                    c.copy_from_slice(&(held as u16).to_be_bytes());
                 }
             }
         }
@@ -3437,8 +3498,8 @@ pub(crate) fn handed_back(options: &RenderOptions, proof: Option<&SoftProof>) ->
     if let Some(destination) = &options.destination {
         return destination_layout(destination, options.format);
     }
-    if options.allow_cmyk && options.format == PixelFormat::CmykA8 && proof.is_none() {
-        PixelFormat::CmykA8
+    if options.allow_cmyk && options.format.narrow() == PixelFormat::CmykA8 && proof.is_none() {
+        options.format
     } else {
         tinker_pdf_render::page_format(options.format)
     }
@@ -4421,12 +4482,14 @@ pub(crate) fn draw_sheet<S: Drawn>(
                 stride: canvas.stride,
                 premultiplied: false,
             };
+            // The toolbox tints a byte a channel: a 16-bit format is handed
+            // the tint widened, as a flat colour is.
             match tinker_pdf_raster::toolbox::tint_grey(
                 &grey,
                 &canvas.data,
                 forced.foreground,
                 forced.background,
-                wanted,
+                wanted.narrow(),
             ) {
                 Some((layout, data)) => match destination {
                     // The tinted light, through the destination.
@@ -4446,6 +4509,18 @@ pub(crate) fn draw_sheet<S: Drawn>(
                         );
                         (device.format, device.stride, device.data)
                     }
+                    None if wanted.is_wide() => {
+                        let mut tinted = tinker_pdf_raster::canvas::Canvas::new(
+                            width,
+                            height,
+                            wanted.narrow(),
+                            tinker_pdf_raster::canvas::Color::TRANSPARENT,
+                        );
+                        tinted.data = data;
+                        tinted.stride = layout.stride;
+                        let wide = tinted.widened();
+                        (wide.format, wide.stride, wide.data)
+                    }
                     None => (wanted, layout.stride, data),
                 },
                 // A region off the page has no pixels to tint.
@@ -4455,7 +4530,7 @@ pub(crate) fn draw_sheet<S: Drawn>(
                     });
                     (
                         format,
-                        (width as usize).saturating_mul(format.components()),
+                        (width as usize).saturating_mul(format.pixel_bytes()),
                         Vec::new(),
                     )
                 }

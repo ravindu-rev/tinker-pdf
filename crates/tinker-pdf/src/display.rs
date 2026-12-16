@@ -723,7 +723,7 @@ impl DisplayList {
 
         let work = crate::stats::tally(options.stats);
         let format = handed_back(options, self.proof.as_ref());
-        let stride = (view.width as usize).saturating_mul(format.components());
+        let stride = (view.width as usize).saturating_mul(format.pixel_bytes());
         let mut data = vec![0u8; stride.saturating_mul(view.height as usize)];
         // Each band's rows of the one bitmap, its own to write.
         let mut slots: Vec<Mutex<&mut [u8]>> = Vec::with_capacity(bands.len());

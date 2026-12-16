@@ -299,6 +299,11 @@ pub struct MaskGroup {
     /// pixel, and a function on a pixel path is both ruinously slow and a
     /// route back to the platform's `libm` (ruling 4).
     pub transfer: Option<[u8; 256]>,
+    /// `/TR`'s function beside its table, which a mask read at sixteen bits
+    /// samples once at 65 536 entries (`docs/design/sixteen-bit.md`, "Groups,
+    /// soft masks and knockout"). `None` where the table is, and where the
+    /// table came from a command stream, which carries the table alone.
+    pub transfer_function: Option<Arc<Function>>,
 }
 
 /// An optional-content layer, as the resource seam resolved it (8.11).
@@ -4738,6 +4743,7 @@ mod tests {
             (name == b"M").then(|| {
                 Arc::new(StateParameters {
                     soft_mask: Some(SoftMask::Group(Box::new(MaskGroup {
+                        transfer_function: None,
                         form: Form {
                             content: b"/M gs /M gs".to_vec(),
                             matrix: Matrix::IDENTITY,
@@ -4977,6 +4983,7 @@ mod tests {
             let (stream, content) = self.mask.as_ref().filter(|_| name == b"M")?;
             Some(Arc::new(StateParameters {
                 soft_mask: Some(SoftMask::Group(Box::new(MaskGroup {
+                    transfer_function: None,
                     form: Form {
                         content: content.clone(),
                         matrix: Matrix::IDENTITY,
@@ -7601,6 +7608,7 @@ mod tests {
                 })),
                 b"Mask" => Some(Arc::new(StateParameters {
                     soft_mask: Some(SoftMask::Group(Box::new(MaskGroup {
+                        transfer_function: None,
                         form: kept_form_of(b"1 g 0 0 4 4 re f", 11, None),
                         luminosity: true,
                         backdrop: None,

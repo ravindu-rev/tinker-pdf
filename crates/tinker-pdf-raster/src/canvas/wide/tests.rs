@@ -840,7 +840,7 @@ fn a_sixteen_bit_soft_mask_tops_out_at_the_eight_bit_mask() {
             let what = format!("{kind:?} of {format:?}");
             let wide = scattered(format.wide());
             let bytes = wide.to_mask(at, kind, None);
-            let read = wide.to_wide_mask(at, kind, None);
+            let read = wide.to_wide_mask(at, kind, None, None);
             assert_eq!(
                 (read.x0, read.y0, read.width, read.height),
                 (bytes.x0, bytes.y0, bytes.width, bytes.height),
@@ -851,7 +851,7 @@ fn a_sixteen_bit_soft_mask_tops_out_at_the_eight_bit_mask() {
             assert_eq!(narrow.to_mask(at, kind, None).data, bytes.data, "{what}");
             let widened_read: Vec<u16> = bytes.data.iter().map(|b| widen(*b)).collect();
             assert_eq!(
-                narrow.to_wide_mask(at, kind, None).data,
+                narrow.to_wide_mask(at, kind, None, None).data,
                 widened_read,
                 "{what}: an 8-bit canvas's, widened"
             );
@@ -860,8 +860,8 @@ fn a_sixteen_bit_soft_mask_tops_out_at_the_eight_bit_mask() {
 
     let canvas = scattered(PixelFormat::Rgba16);
     let bytes = canvas.to_mask(at, MaskKind::Luminosity, None);
-    let lum = canvas.to_wide_mask(at, MaskKind::Luminosity, None);
-    let alpha = canvas.to_wide_mask(at, MaskKind::Alpha, None);
+    let lum = canvas.to_wide_mask(at, MaskKind::Luminosity, None, None);
+    let alpha = canvas.to_wide_mask(at, MaskKind::Alpha, None, None);
     for y in 0..5 {
         for x in 0..23 {
             let i = (y * 23 + x) as usize;
@@ -890,11 +890,24 @@ fn a_sixteen_bit_soft_mask_tops_out_at_the_eight_bit_mask() {
     let mapped_wide: Vec<u16> = mapped.data.iter().map(|b| widen(*b)).collect();
     assert_eq!(
         canvas
-            .to_wide_mask(at, MaskKind::Luminosity, Some(&inverse))
+            .to_wide_mask(at, MaskKind::Luminosity, Some(&inverse), None)
             .data,
         mapped_wide,
-        "a transfer maps the byte"
+        "a transfer of 256 entries maps the byte"
     );
+    // The same inversion at 65 536 entries: each sample of the mask maps at
+    // sixteen bits, `65 535 − S`, held to the byte the table maps its byte to.
+    let inverse16: Vec<u16> = (0..=65_535u32).map(|s| (65_535 - s) as u16).collect();
+    let through = canvas.to_wide_mask(at, MaskKind::Luminosity, Some(&inverse), Some(&inverse16));
+    for (i, (got, value)) in through.data.iter().zip(&lum.data).enumerate() {
+        let byte = mapped.data[i];
+        assert_eq!(
+            u32::from(*got),
+            held(65_535 - u32::from(*value), byte),
+            "a transfer of 65 536 entries at sample {i}"
+        );
+        assert_eq!((*got >> 8) as u8, byte, "its top byte at sample {i}");
+    }
 }
 
 /// **A composite through a mask at sixteen bits tops out at the composite

@@ -384,7 +384,7 @@ are reached only from a 16-bit canvas.
    non-isolated group, a knockout group, a luminosity and an alpha soft mask
    and a tiling pattern, each rendered at both depths; every render-crate
    test passes unchanged.
-8. **RC-07.9, the facade at sixteen bits.** Exit: `sixteen_bit.rs`'s
+8. **RC-07.9, landed: the facade at sixteen bits.** Exit: `sixteen_bit.rs`'s
    `a_sixteen_bit_render_tops_out_at_the_eight_bit_render` over
    `render_support`'s analytic pages and blend grid, and
    `the_low_byte_of_each_arithmetic_fixture_is_its_closed_form` (a

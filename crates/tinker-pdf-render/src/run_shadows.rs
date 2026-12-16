@@ -697,6 +697,7 @@ mod tests {
             (name == b"GM").then(|| {
                 Arc::new(StateParameters {
                     soft_mask: Some(SoftMask::Group(Box::new(MaskGroup {
+                        transfer_function: None,
                         form: Form {
                             content: three("W", "W", "W").into_bytes(),
                             matrix: Matrix::IDENTITY,
