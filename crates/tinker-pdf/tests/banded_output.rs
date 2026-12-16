@@ -607,3 +607,76 @@ fn a_page_past_the_pixel_cap_renders_in_bands_at_the_asked_scale() {
     );
     assert_eq!(banded.warnings, whole.warnings);
 }
+
+// ---- a sink's error ------------------------------------------------------------
+
+/// A sink that refuses its page, or the band it is handed `at`, counting the
+/// bands it was handed and whether it was told the end.
+struct Stopping {
+    at: usize,
+    refuse_the_page: bool,
+    bands: usize,
+    ended: bool,
+}
+
+impl BandSink for Stopping {
+    fn begin(&mut self, _: &BandedPage) -> std::io::Result<()> {
+        if self.refuse_the_page {
+            return Err(std::io::Error::other("no page"));
+        }
+        Ok(())
+    }
+
+    fn band(&mut self, _: &Band<'_>) -> std::io::Result<()> {
+        self.bands += 1;
+        if self.bands == self.at {
+            return Err(std::io::Error::other("full"));
+        }
+        Ok(())
+    }
+
+    fn end(&mut self) -> std::io::Result<()> {
+        self.ended = true;
+        Ok(())
+    }
+}
+
+/// **A sink's error stops the render where it is returned**: the render
+/// hands back that error, no band is drawn after it, and the sink is not told
+/// the end; a page the sink refuses at `begin` hands over no band. MS-05's
+/// one-band cases stop a render so.
+#[test]
+fn a_sinks_error_stops_the_render_where_it_is_returned() {
+    let fixture = every_fixture()
+        .into_iter()
+        .find(|fixture| fixture.name == "text")
+        .expect("the text page");
+    with_page(&fixture, |page| {
+        let options = RenderOptions::at_dpi(300.0);
+        for at in [1usize, 3] {
+            let mut sink = Stopping {
+                at,
+                refuse_the_page: false,
+                bands: 0,
+                ended: false,
+            };
+            let error = page
+                .render_into(&options, 37, &mut sink)
+                .expect_err("the sink stopped the render");
+            assert_eq!(error.to_string(), "full");
+            assert_eq!(sink.bands, at, "a band after the sink's error");
+            assert!(!sink.ended, "the end told after an error");
+        }
+        let mut sink = Stopping {
+            at: 0,
+            refuse_the_page: true,
+            bands: 0,
+            ended: false,
+        };
+        let error = page
+            .render_into(&options, 37, &mut sink)
+            .expect_err("the sink refused the page");
+        assert_eq!(error.to_string(), "no page");
+        assert_eq!((sink.bands, sink.ended), (0, false));
+    });
+}

@@ -766,6 +766,24 @@ fn screened_row(op: &mut support::Op<'_>, page: Page, dither: bool) {
     op.iter(move || black_box(screened(&page, 300.0, dither)));
 }
 
+/// RC-16.6a's banded row: `page` at 300 dpi rendered in bands of 256 rows
+/// into a `PngSink`, each band handed to the PNG writer as it is drawn, and
+/// the file it wrote.
+#[cfg(not(tinker_planning_baseline))]
+fn banded_png(page: &Page) -> Option<Vec<u8>> {
+    let mut sink = tinker_pdf::PngSink::new(Vec::new());
+    page.render_into(&RenderOptions::at_dpi(300.0), 256, &mut sink)
+        .ok()?;
+    Some(sink.into_inner())
+}
+
+/// The planning baseline renders no page in bands: its arm renders the page
+/// whole and writes its PNG, the work the banded row is paired with.
+#[cfg(tinker_planning_baseline)]
+fn banded_png(page: &Page) -> Option<Vec<u8>> {
+    page.render(&RenderOptions::at_dpi(300.0)).to_png()
+}
+
 /// The size `bytes`' first page renders to at `dpi`, which `tpdf render`
 /// writes its PNG at.
 fn rendered_size(bytes: &[u8], dpi: f64) -> (u32, u32) {
@@ -1252,6 +1270,20 @@ fn render(c: &mut Criterion) {
         );
         op.per(renders(text_page, 300.0, 1));
         op.iter(move || black_box(in_bands(&source, 300.0, width, height)));
+    });
+
+    // RC-16.6a: the same page in bands of 256 rows into a PNG sink, held
+    // before it is timed to write the page's own PNG byte for byte; the
+    // planning baseline's arm renders the page whole and writes its PNG.
+    group.operation("the 300-dpi text page in 256-row bands to PNG", |op| {
+        let text_page: &Page = &text_page;
+        #[cfg(not(tinker_planning_baseline))]
+        assert!(
+            banded_png(text_page) == text_page.render(&RenderOptions::at_dpi(300.0)).to_png(),
+            "the page in bands writes the page's PNG byte for byte"
+        );
+        op.per(renders(text_page, 300.0, 1));
+        op.iter(|| black_box(banded_png(text_page)));
     });
 
     group.operation("8 half-size text pages at 150 dpi on 1 thread", |op| {

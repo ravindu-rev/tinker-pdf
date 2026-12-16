@@ -96,10 +96,15 @@ const BUILDS: [&str; 2] = ["default", "bundled-fonts"];
 /// `png-20-on-4-one-arena` is `png-20-on-4` again with the platform
 /// allocator held to one arena besides ([`allocator`]), so the threaded
 /// render is held both where its threads allocate from arenas of their own
-/// and where they share one. The eight after the first eight are those eight
-/// again, each under [`BUDGET`] stated at open ([`operation`]), so a case
-/// and its budgeted twin are read in one run.
-const CASES: [&str; 16] = [
+/// and where they share one. The six banded cases render `png-300`'s page in
+/// bands (RC-16.6a, `docs/design/banded-output.md`, "The memory account"):
+/// opened and its page taken alone, the open-only baseline every banded case
+/// is read over; its first 256-row band drawn alone; and the page in 256-row
+/// bands to PNG and to PPM — at 300 dpi, and at 900 dpi, past
+/// `MAX_PAGE_PIXELS`, to PNG ([`over_band`]). The cases after the first
+/// fourteen are those fourteen again, each under [`BUDGET`] stated at open
+/// ([`operation`]), so a case and its budgeted twin are read in one run.
+const CASES: [&str; 28] = [
     "png-300",
     "jpeg-300",
     "jpx-72",
@@ -108,6 +113,12 @@ const CASES: [&str; 16] = [
     "text-10000",
     "merge-4x100",
     OPEN,
+    OPEN_ONLY,
+    "png-300-one-band",
+    "png-300-in-bands",
+    "ppm-300-in-bands",
+    "png-900-one-band",
+    "png-900-in-bands",
     "png-300-under-64-mib",
     "jpeg-300-under-64-mib",
     "jpx-72-under-64-mib",
@@ -116,7 +127,70 @@ const CASES: [&str; 16] = [
     "text-10000-under-64-mib",
     "merge-4x100-under-64-mib",
     "open-23mb-under-64-mib",
+    "png-300-open-only-under-64-mib",
+    "png-300-one-band-under-64-mib",
+    "png-300-in-bands-under-64-mib",
+    "ppm-300-in-bands-under-64-mib",
+    "png-900-one-band-under-64-mib",
+    "png-900-in-bands-under-64-mib",
 ];
+
+/// The open-only baseline the banded cases are read over: `png-300`'s
+/// input opened into the buffer the cases open, and its page taken, drawing
+/// nothing.
+const OPEN_ONLY: &str = "png-300-open-only";
+
+/// What the names of the banded cases end in, and the rows their bands hold.
+const IN_BANDS: &str = "-in-bands";
+
+/// The rows a banded case's bands hold: the default height.
+const BAND_ROWS: u32 = 256;
+
+/// The banded cases, each with the case drawing its first band alone, read in
+/// the same run, and the bytes its writer keeps between bands
+/// (`docs/design/banded-output.md`): a PNG's three rows of `w` bytes and its
+/// deflater's and open chunk's 596 283, at the page's width in `Rgb8`, and a
+/// PPM's nothing. 2 480 pixels across at 300 dpi and 7 438 at 900.
+const BANDED: [(&str, &str, u64); 3] = [
+    (
+        "png-300-in-bands",
+        "png-300-one-band",
+        3 * 2_480 * 3 + 596_283,
+    ),
+    ("ppm-300-in-bands", "png-300-one-band", 0),
+    (
+        "png-900-in-bands",
+        "png-900-one-band",
+        3 * 7_438 * 3 + 596_283,
+    ),
+];
+
+/// What holding each banded case of `measured` to its bound finds
+/// (`docs/design/banded-output.md`, "The memory account"): a line for each
+/// whose peak passes the peak of the case drawing its first band alone, read
+/// in the same run, by more than its writer's state — over the open-only
+/// baseline both, so the baseline falls out of the comparison — and one for
+/// each whose one-band case was not measured beside it. Empty when every
+/// banded case holds. A peak past the bound is a finding against the banded
+/// render, never a wider bound.
+fn over_band(measured: &[(&str, u64)]) -> Vec<String> {
+    BANDED
+        .iter()
+        .filter_map(|&(case, one_band, writer)| {
+            let &(_, bytes) = measured.iter().find(|(other, _)| *other == case)?;
+            let Some(&(_, band)) = measured.iter().find(|(other, _)| *other == one_band) else {
+                return Some(format!(
+                    "{case}: {one_band} was not measured beside it, so its bound holds nothing"
+                ));
+            };
+            (bytes > band.saturating_add(writer)).then(|| {
+                format!(
+                    "{case}: a peak of {bytes} bytes, past {one_band}'s {band} and the {writer}                      bytes its writer keeps: a finding against the banded render, never a                      wider bound"
+                )
+            })
+        })
+        .collect()
+}
 
 /// The cache budget every budgeted case states at open: P-16's for MS-05,
 /// one for every case, as MS-04's second render states it
@@ -175,6 +249,12 @@ fn over_budget(measured: &[(&str, u64)]) -> Vec<String> {
             })
         })
         .collect()
+}
+
+/// Whether `case` is one of the banded cases or their baselines: read over
+/// the open-only one and bound by the one-band ones ([`over_band`]).
+fn banded_case(case: &str) -> bool {
+    case == OPEN_ONLY || case.ends_with(IN_BANDS) || case.ends_with("-one-band")
 }
 
 /// The case that opens the 23 MB image file as `tpdf info` opens it.
@@ -354,7 +434,10 @@ fn write_inputs(case: &str, dir: &Path) {
         write_input(dir, name, bytes);
     };
     match operation(case).0 {
-        "png-300" => write("png-300.pdf", &inputs::dense(1, 0)),
+        "png-300" | OPEN_ONLY | "png-300-one-band" | "png-300-in-bands" | "ppm-300-in-bands"
+        | "png-900-one-band" | "png-900-in-bands" => {
+            write("png-300.pdf", &inputs::dense(1, 0));
+        }
         "jpeg-300" => write("jpeg-300.pdf", &inputs::jpeg_page()),
         "jpx-72" => write("jpx-72.pdf", &inputs::jpx_page()),
         "png-20-on-4" | "png-20-on-4-one-arena" => {
@@ -501,6 +584,56 @@ fn perform(case: &str, dir: &Path) {
         "png-300" => {
             black_box(png(&open("png-300.pdf"), 0, 300.0));
         }
+        // The banded cases' baseline: the input opened and its page taken,
+        // drawing nothing.
+        OPEN_ONLY => {
+            black_box(open("png-300.pdf").page(0).expect("the page"));
+        }
+        // The page's first band alone, drawn through the banded render's own
+        // path — the list recorded, the band replayed as a region — and
+        // dropped: the sink stops the render once it has it.
+        "png-300-one-band" | "png-900-one-band" => {
+            let dpi = if case == "png-300-one-band" {
+                300.0
+            } else {
+                900.0
+            };
+            let page = open("png-300.pdf").page(0).expect("the page");
+            let mut first = FirstBand::default();
+            let stopped = page.render_into(&RenderOptions::at_dpi(dpi), BAND_ROWS, &mut first);
+            assert!(
+                stopped.is_err() && first.rows == BAND_ROWS,
+                "one band of {BAND_ROWS} rows was drawn, and no other"
+            );
+        }
+        "png-300-in-bands" | "png-900-in-bands" => {
+            let dpi = if case == "png-300-in-bands" {
+                300.0
+            } else {
+                900.0
+            };
+            let page = open("png-300.pdf").page(0).expect("the page");
+            let mut sink = tinker_pdf::PngSink::new(std::io::sink());
+            let banded = page
+                .render_into(&RenderOptions::at_dpi(dpi), BAND_ROWS, &mut sink)
+                .expect("the sink writes every band");
+            assert!(
+                !banded.warnings.iter().any(|warning| matches!(
+                    warning,
+                    tinker_pdf::RenderWarning::PageScaledDown { .. }
+                )),
+                "the page is drawn at the asked scale"
+            );
+        }
+        "ppm-300-in-bands" => {
+            let page = open("png-300.pdf").page(0).expect("the page");
+            let mut sink =
+                tinker_pdf::NetpbmSink::new(tinker_pdf::NetpbmKind::Ppm, std::io::sink());
+            black_box(
+                page.render_into(&RenderOptions::at_dpi(300.0), BAND_ROWS, &mut sink)
+                    .expect("the sink writes every band"),
+            );
+        }
         "jpeg-300" => {
             let doc = open("jpeg-300.pdf");
             black_box(
@@ -561,6 +694,30 @@ fn perform(case: &str, dir: &Path) {
     }
 }
 
+/// A sink that takes a page's first band and then stops the render, an
+/// error the render stops at once on, so a render in bands draws one band:
+/// what the banded cases' one-band baseline holds.
+#[derive(Default)]
+struct FirstBand {
+    rows: u32,
+}
+
+impl tinker_pdf::BandSink for FirstBand {
+    fn begin(&mut self, _: &tinker_pdf::BandedPage) -> std::io::Result<()> {
+        Ok(())
+    }
+
+    fn band(&mut self, band: &tinker_pdf::Band<'_>) -> std::io::Result<()> {
+        self.rows += band.rows;
+        std::hint::black_box(band.data);
+        Err(std::io::Error::other("one band is all this case draws"))
+    }
+
+    fn end(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 /// The child's side: nothing unless a parent named a case, and then that
 /// case performed and its peak printed.
 #[test]
@@ -581,8 +738,8 @@ fn peak_memory_child() {
 /// budgeted case to its budget ([`over_budget`]) or, with the record switch
 /// set, printed for the table.
 #[test]
-#[ignore = "sixteen processes, two rendering at 300 dpi and two reading ten thousand pages: a \
-            release binary's run"]
+#[ignore = "twenty-eight processes, a dozen rendering at 300 or 900 dpi and two reading ten \
+            thousand pages: a release binary's run"]
 fn peak_memory_of_every_case() {
     if !cfg!(target_os = "linux") {
         println!("SKIPPED: peak memory, read from /proc, which only Linux has");
@@ -606,6 +763,7 @@ fn peak_memory_of_every_case() {
     let committed = figures(TABLE).unwrap_or_else(|error| panic!("{error}"));
     let mut problems = judge(&committed, BUILD, &measured);
     problems.extend(over_budget(&measured));
+    problems.extend(over_band(&measured));
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
@@ -863,8 +1021,8 @@ fn a_case_named_unheld_is_held_to_nothing() {
 }
 
 /// The committed table reads and names every case in both builds, leaving
-/// unheld only the threaded cases and the budgeted ones, whose first runs
-/// have not been read.
+/// unheld only the threaded cases, the budgeted ones and the banded ones,
+/// whose first runs have not been read.
 #[test]
 fn the_committed_table_names_every_case_in_both_builds() {
     let committed = figures(TABLE).unwrap_or_else(|error| panic!("{error}"));
@@ -876,7 +1034,7 @@ fn the_committed_table_names_every_case_in_both_builds() {
                 .unwrap_or_else(|| panic!("{case}: no line for the {build} build"));
             assert_eq!(
                 line.bytes.is_none(),
-                case.starts_with(THREADED) || operation(case).1.is_some(),
+                case.starts_with(THREADED) || operation(case).1.is_some() || banded_case(case),
                 "{case} in the {build} build"
             );
         }
@@ -968,6 +1126,38 @@ fn the_committed_table_names_only_builds_and_cases() {
             figure.case
         );
     }
+}
+
+/// **A banded case holds one band and its writer's state**: a peak at
+/// exactly its one-band case's plus the writer's holds, a byte more fails
+/// that case alone, and a banded case whose one-band case the run did not
+/// read is named, since its bound would hold nothing.
+#[test]
+fn a_banded_case_holds_one_band_and_its_writers_state() {
+    let (png, one, writer) = BANDED[0];
+    let measured = [
+        (OPEN_ONLY, 100),
+        (one, 1_000),
+        (png, 1_000 + writer),
+        ("ppm-300-in-bands", 1_001),
+    ];
+    let problems = over_band(&measured);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(
+        problems[0].starts_with("ppm-300-in-bands: a peak of 1001"),
+        "{problems:?}"
+    );
+    let unread = over_band(&[("png-900-in-bands", 1)]);
+    assert_eq!(unread.len(), 1, "{unread:?}");
+    assert!(
+        unread[0].starts_with("png-900-in-bands: png-900-one-band was not measured"),
+        "{unread:?}"
+    );
+    for (case, one_band, _) in BANDED {
+        assert!(CASES.contains(&case) && CASES.contains(&one_band), "{case}");
+        assert!(banded_case(case) && banded_case(one_band), "{case}");
+    }
+    assert!(CASES.contains(&OPEN_ONLY) && banded_case(OPEN_ONLY));
 }
 
 /// `tpdf merge`'s shape, as the write group times it, over the four parts the

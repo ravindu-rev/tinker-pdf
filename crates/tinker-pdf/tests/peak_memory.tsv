@@ -32,6 +32,13 @@
 # cache budget stated at open (P-16): held to nothing here until its first
 # runs are read, and held in every run to the peak of the case it extends,
 # read in the same run, plus the 64 MiB (`over_budget` in peak_memory.rs).
+#
+# The banded cases (RC-16.6a) — png-300's page opened alone, its first
+# 256-row band drawn alone, and the page in 256-row bands to PNG and to PPM at
+# 300 dpi and to PNG at 900 dpi, past MAX_PAGE_PIXELS, with the 900-dpi page's
+# first band — are held to nothing here until their first runs are read
+# (RC-16.6b), and held in every run to the peak of their one-band case, read
+# in the same run, plus their writer's state (`over_band` in peak_memory.rs).
 
 default	png-300	88739840
 default	jpeg-300	138256384
@@ -41,6 +48,12 @@ default	png-20-on-4-one-arena	unheld
 default	text-10000	31047680
 default	merge-4x100	528793600
 default	open-23mb	28991488
+default	png-300-open-only	unheld
+default	png-300-one-band	unheld
+default	png-300-in-bands	unheld
+default	ppm-300-in-bands	unheld
+default	png-900-one-band	unheld
+default	png-900-in-bands	unheld
 default	png-300-under-64-mib	unheld
 default	jpeg-300-under-64-mib	unheld
 default	jpx-72-under-64-mib	unheld
@@ -49,6 +62,12 @@ default	png-20-on-4-one-arena-under-64-mib	unheld
 default	text-10000-under-64-mib	unheld
 default	merge-4x100-under-64-mib	unheld
 default	open-23mb-under-64-mib	unheld
+default	png-300-open-only-under-64-mib	unheld
+default	png-300-one-band-under-64-mib	unheld
+default	png-300-in-bands-under-64-mib	unheld
+default	ppm-300-in-bands-under-64-mib	unheld
+default	png-900-one-band-under-64-mib	unheld
+default	png-900-in-bands-under-64-mib	unheld
 bundled-fonts	png-300	88317952
 bundled-fonts	jpeg-300	138153984
 bundled-fonts	jpx-72	231383040
@@ -57,6 +76,12 @@ bundled-fonts	png-20-on-4-one-arena	unheld
 bundled-fonts	text-10000	30760960
 bundled-fonts	merge-4x100	528838656
 bundled-fonts	open-23mb	29278208
+bundled-fonts	png-300-open-only	unheld
+bundled-fonts	png-300-one-band	unheld
+bundled-fonts	png-300-in-bands	unheld
+bundled-fonts	ppm-300-in-bands	unheld
+bundled-fonts	png-900-one-band	unheld
+bundled-fonts	png-900-in-bands	unheld
 bundled-fonts	png-300-under-64-mib	unheld
 bundled-fonts	jpeg-300-under-64-mib	unheld
 bundled-fonts	jpx-72-under-64-mib	unheld
@@ -65,3 +90,9 @@ bundled-fonts	png-20-on-4-one-arena-under-64-mib	unheld
 bundled-fonts	text-10000-under-64-mib	unheld
 bundled-fonts	merge-4x100-under-64-mib	unheld
 bundled-fonts	open-23mb-under-64-mib	unheld
+bundled-fonts	png-300-open-only-under-64-mib	unheld
+bundled-fonts	png-300-one-band-under-64-mib	unheld
+bundled-fonts	png-300-in-bands-under-64-mib	unheld
+bundled-fonts	ppm-300-in-bands-under-64-mib	unheld
+bundled-fonts	png-900-one-band-under-64-mib	unheld
+bundled-fonts	png-900-in-bands-under-64-mib	unheld

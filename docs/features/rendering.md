@@ -3537,6 +3537,14 @@ under it, so the copy holds every canvas the walk closes onto.
   in bands of 1, 37 and 256 rows into a `NetpbmSink` of every member, PBM and
   the inkmap by each screening, and holds each file to the page's own
   `to_netpbm` byte for byte.
+  `a_sinks_error_stops_the_render_where_it_is_returned` holds a sink's error
+  to stopping the render there, unended, and a page refused at `begin` to no
+  band. MS-05's peak-memory probe holds a page rendered in bands to one band
+  and its writer's state, at 300 dpi to PNG and to PPM and at 900 dpi, past
+  `MAX_PAGE_PIXELS`, to PNG (`peak_memory.rs`'s banded cases,
+  [verification](../verification.md)), and the render group times
+  `render/the 300-dpi text page in 256-row bands to PNG` beside the planning
+  baseline's whole-page render and `to_png`.
   `a_page_past_the_pixel_cap_renders_in_bands_at_the_asked_scale` draws a
   page of pixel-aligned rectangles at 8 200 pixels a side, past
   `MAX_PAGE_PIXELS`, in bands through a sink that holds every band's rows to

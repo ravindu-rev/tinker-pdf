@@ -200,6 +200,8 @@
           "gate": { "floor": 1, "relations": [
             { "to": "the text page at 300 dpi", "speedup_at_least": 3 },
             { "to": "the text page at 300 dpi", "speedup_at_least": 2.6, "in_one_run": true } ] } },
+        { "name": "the 300-dpi text page in 256-row bands to PNG", "unit": "pixels",
+          "per_iteration": 8702320, "calls": 1, "gate": { "floor": 1 } },
         { "name": "8 half-size text pages at 150 dpi on 1 thread", "unit": "pages",
           "per_iteration": 8, "calls": 1, "gate": { "floor": 1 } },
         { "name": "8 half-size text pages at 150 dpi on 4 threads", "unit": "pages",
@@ -695,6 +697,7 @@
         "render/a page tiled by one pattern fill at 150 dpi",
         "render/a page tiled by 50 pattern fills at 150 dpi",
         "render/the 300-dpi text page in 4 bands on 4 threads",
+        "render/the 300-dpi text page in 256-row bands to PNG",
         "render/8 half-size text pages at 150 dpi on 1 thread",
         "render/8 half-size text pages at 150 dpi on 4 threads",
         "render/the annotated text page at 150 dpi",

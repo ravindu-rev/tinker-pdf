@@ -2045,12 +2045,12 @@ determinism roster and run with the guard suite on its three targets.
 ## Peak memory, a process a case
 
 A peak resident set belongs to a whole process, so
-`crates/tinker-pdf/tests/peak_memory.rs` measures each of its seven operations
-in a process of its own: a page rendered at 300 dpi to PNG, the JPEG page at
-300 dpi, the JPEG 2000 page at 72, twenty pages at 150 dpi to PNG on four
-scoped threads, the text of 10 000 small pages, a merge of four 100-page files
-and the open of the 23 MB image file. The test binary re-executes itself once a
-case. The parent writes each case's input from the benchmark set's own
+`crates/tinker-pdf/tests/peak_memory.rs` measures each of its operations in a
+process of its own: a page rendered at 300 dpi to PNG, the JPEG page at 300
+dpi, the JPEG 2000 page at 72, twenty pages at 150 dpi to PNG on four scoped
+threads, the text of 10 000 small pages, a merge of four 100-page files, the
+open of the 23 MB image file, and the first page rendered in bands (below).
+The test binary re-executes itself once a case. The parent writes each case's input from the benchmark set's own
 generators (`benches/support/inputs.rs`, reached by path); the child reads it
 once, into the buffer it opens, performs the one operation and prints the
 `VmHWM` the kernel tracked since exec, read as `tpdf`'s `peak_bytes` reads it,
@@ -2100,6 +2100,25 @@ one that passes it as a finding against what held the bytes
 (`a_budgeted_case_holds_its_case_plus_its_budget` holds the rule on every
 target).
 
+Six cases render the first case's page in bands (RC-16,
+[banded output](design/banded-output.md), "The memory account"):
+`png-300-open-only` opens its input into the buffer the others open and takes
+its page, drawing nothing, the baseline every banded case is read over;
+`png-300-one-band` draws its first 256-row band alone, through the banded
+render's own path — the list recorded, the band replayed as a region — a sink
+stopping the render once it has the band; `png-300-in-bands` and
+`ppm-300-in-bands` draw the page at 300 dpi in 256-row bands to a `PngSink`
+and a `NetpbmSink` writing to nowhere; and `png-900-one-band` and
+`png-900-in-bands` do the same at 900 dpi, past `MAX_PAGE_PIXELS`, to PNG.
+Each runs again under the budget, as every case does. The parent holds each
+in-bands case, in the same run, to the peak of its one-band case plus what its
+writer keeps between bands — a PNG's three rows of `w` bytes and its
+deflater's and open chunk's 596 283, at the page's width in `Rgb8`, and a
+PPM's nothing — and names one that passes it as a finding against the banded
+render, never a wider bound (`a_banded_case_holds_one_band_and_its_writers_state`
+holds the rule on every target). Both sides of that comparison stand over the
+open-only baseline, which falls out of it.
+
 The parent holds each case to its build's figure in `peak_memory.tsv`, the
 default and `bundled-fonts` builds each with their own, plus the 2 % the corpus
 bars give their peaks, and fails a case the table has no line for. Each figure
@@ -2109,7 +2128,8 @@ reads its peaks beside that machine. A case named `unheld`, by the owner's word
 (H-78), is measured and printed and held to nothing: one whose two runs spread
 by 2 % or more, or one whose two runs have not been read, as the two threaded
 cases' have not under their waves and their allocator, nor any budgeted
-case's; a budgeted case is held to its budget all the same.
+case's, nor any banded case's; a budgeted case is held to its budget and an
+in-bands case to its bound all the same.
 `TINKER_PEAK_RECORD` prints each case's line for the table instead of holding
 it:
 
