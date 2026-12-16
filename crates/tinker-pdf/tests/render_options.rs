@@ -3486,3 +3486,193 @@ fn halftones_are_stable_across_targets() {
         wrong.join("\n")
     );
 }
+
+// ---- the render controls -------------------------------------------------------
+
+/// **The render controls' page** (RC-12.3), 120 × 80 points: a stroke, a ramp
+/// under a clip, a fill, an image under a clip, a fill painted with a tiling
+/// pattern whose cell — with resources of its own — shows a glyph, fills and
+/// draws the image under a clip, a word in the embedded face of
+/// [`render_support::curvy_font_objects`], and two glyphs of a Type 3 font
+/// whose procedure fills and draws the image under a clip. Written as the
+/// bytes of the file, every byte of it here.
+fn controls_page() -> Vec<u8> {
+    let content = "q 0.9 0.4 0.1 RG 3 w 4 75 m 116 75 l S Q\n\
+                   q 4 62 56 8 re W n /Ramp sh Q\n\
+                   q 0.2 0.5 0.8 rg 64 62 52 8 re f Q\n\
+                   q 4 30 52 28 re W n 60 0 0 34 0 26 cm /Im0 Do Q\n\
+                   q /Pattern cs /P0 scn 62 30 54 28 re f Q\n\
+                   BT /F0 16 Tf 0.2 0.25 0.4 rg 4 8 Td (Cull) Tj ET\n\
+                   BT /T3 14 Tf 76 8 Td (gg) Tj ET\n";
+    let image: Vec<u8> = (0..12u32)
+        .flat_map(|y| {
+            (0..16u32)
+                .flat_map(move |x| [(x * 16) as u8, (y * 21) as u8, (255 - x * 8 - y * 4) as u8])
+        })
+        .collect();
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 120 80] \
+          /Resources << /Font << /F0 5 0 R /T3 9 0 R >> /XObject << /Im0 8 0 R >> \
+          /Shading << /Ramp << /ShadingType 2 /ColorSpace /DeviceGray /Coords [0 0 120 0] \
+          /Function << /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 1 >> >> >> \
+          /Pattern << /P0 11 0 R >> >> /Contents 4 0 R >>"
+            .to_vec(),
+        render_support::raw_stream("", content.as_bytes()),
+    ];
+    objects.extend(render_support::curvy_font_objects());
+    objects.extend([
+        render_support::raw_stream(
+            "/Type /XObject /Subtype /Image /Width 16 /Height 12 /ColorSpace /DeviceRGB \
+             /BitsPerComponent 8",
+            &image,
+        ),
+        b"<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1000 1000] \
+          /FontMatrix [0.001 0 0 0.001 0 0] /CharProcs << /g 10 0 R >> \
+          /Encoding << /Type /Encoding /Differences [103 /g] >> /FirstChar 103 \
+          /LastChar 103 /Widths [1000] /Resources << /XObject << /Im0 8 0 R >> >> >>"
+            .to_vec(),
+        render_support::raw_stream(
+            "",
+            b"1000 0 d0 0.1 0.6 0.3 rg 0 0 400 800 re f \
+              q 500 0 500 800 re W n 600 0 0 800 450 0 cm /Im0 Do Q",
+        ),
+        render_support::raw_stream(
+            "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 16 16] /XStep 16 \
+             /YStep 16 /Resources << /Font << /F0 5 0 R >> /XObject << /Im0 8 0 R >> >>",
+            b"BT /F0 7 Tf 0.6 0 0 rg 1 2 Td (k) Tj ET 0 0.5 0 rg 9 9 6 6 re f \
+              q 0 8 8 8 re W n 12 0 0 12 -2 6 cm /Im0 Do Q",
+        ),
+    ]);
+    render_support::raw_pdf(&objects)
+}
+
+/// Every render control by name (`docs/design/render-controls.md`): each class
+/// culled, the two presets, and each class forced black.
+fn render_controls() -> Vec<(&'static str, tinker_pdf::Cull, tinker_pdf::Black)> {
+    use tinker_pdf::{Black, Cull};
+    let culled = |name, set: fn(&mut Cull)| {
+        let mut cull = Cull::NONE;
+        set(&mut cull);
+        (name, cull, Black::NONE)
+    };
+    vec![
+        culled("text culled", |cull| cull.text = true),
+        culled("paths culled", |cull| cull.paths = true),
+        culled("clips culled", |cull| cull.clips = true),
+        culled("images culled", |cull| cull.images = true),
+        culled("shadings culled", |cull| cull.shadings = true),
+        ("text only", Cull::TEXT_ONLY, Black::NONE),
+        ("no text", Cull::NO_TEXT, Black::NONE),
+        (
+            "text black",
+            Cull::NONE,
+            Black {
+                text: true,
+                paths: false,
+            },
+        ),
+        (
+            "paths black",
+            Cull::NONE,
+            Black {
+                text: false,
+                paths: true,
+            },
+        ),
+    ]
+}
+
+/// Each render control's render of [`controls_page`] at 1.5x, by
+/// [`render_controls`]' names.
+const CONTROLS: &[(&str, &str)] = &[
+    (
+        "text culled",
+        "7f90e96afff94b0edc437b3b52b803e86759ffaa51abf717787b5adcb5016f3e",
+    ),
+    (
+        "paths culled",
+        "5ba2042c0f99e15c81ce1c150821a4a1266c6f0be8a5fb52700c40afff1cbd3c",
+    ),
+    (
+        "clips culled",
+        "b9982cddf1be6be14eef9e0d631ccd499d91eb49a97f92402f270a88597c34ea",
+    ),
+    (
+        "images culled",
+        "85c4601de01d8f6d4a1468e117787f37e687177831adf2b6e96f088bfcd15b21",
+    ),
+    (
+        "shadings culled",
+        "8f669059a4a2bd15bc33cf804a7872d5620e12ec5402321bd61e545855563d71",
+    ),
+    (
+        "text only",
+        "b5e5346a37ae68049d9581285da73a5bcd08c97305592a7ef17db5b91ff9a679",
+    ),
+    (
+        "no text",
+        "7f90e96afff94b0edc437b3b52b803e86759ffaa51abf717787b5adcb5016f3e",
+    ),
+    (
+        "text black",
+        "fb55c8835a32b56fbc187c5475e59ae79733c4f3a5ccdb0ed9a4f3670e21764c",
+    ),
+    (
+        "paths black",
+        "268325c9a65c23b1b76d691b6194e46cca69f730144f88c40f0d9b61ebff2d9a",
+    ),
+];
+
+/// **The render controls are stable across targets** (RC-12.3; ruling 4): the
+/// controls' page rendered at 1.5x under each class culled, each preset and
+/// each class forced black hashes to its pinned fingerprint on every target.
+/// Each render draws with no warning, paints, and is not the page's render
+/// without the control. The face and every byte of the page are written in
+/// the test's support and here, so one table serves both builds and nothing
+/// is read at run time.
+#[test]
+fn render_controls_are_stable_across_targets() {
+    let page = Document::open(controls_page())
+        .expect("it opens")
+        .page(0)
+        .expect("a page");
+    let plain = page.render(&RenderOptions {
+        scale: 1.5,
+        ..RenderOptions::default()
+    });
+    assert!(plain.warnings.is_empty(), "{:?}", plain.warnings);
+    let mut wrong = Vec::new();
+    for (name, cull, black) in render_controls() {
+        let bitmap = page.render(&RenderOptions {
+            scale: 1.5,
+            cull,
+            black,
+            ..RenderOptions::default()
+        });
+        assert!(bitmap.warnings.is_empty(), "{name}: {:?}", bitmap.warnings);
+        let drawn = painted(&bitmap);
+        assert!(drawn >= 150, "{name}: {drawn} pixels painted");
+        assert!(
+            bitmap.data != plain.data,
+            "{name}: the control changes the page"
+        );
+        let actual = fingerprint(&bitmap);
+        let want = CONTROLS
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, hash)| *hash)
+            .unwrap_or_default();
+        if actual != want {
+            wrong.push(format!("    (\"{name}\", \"{actual}\"),"));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "a control's render does not hash to its fingerprint. If two targets disagree, this is \
+         a determinism bug: find the arithmetic that is not target-stable, do not update the \
+         table. If the render changed on purpose, paste these in:\n\n{}\n",
+        wrong.join("\n")
+    );
+}

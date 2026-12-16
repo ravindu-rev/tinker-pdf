@@ -564,6 +564,13 @@ pub struct TileRequest {
     /// The page's text contrast level, for text in the cell
     /// ([`Renderer::with_text_contrast`]).
     pub text_contrast: u8,
+    /// The classes of content the page's render drops
+    /// (`docs/design/render-controls.md`): the cell's content is drawn
+    /// through the same filter, so a cell is culled as the page is
+    /// ([`Renderer::with_controls`]).
+    pub cull: tinker_pdf_content::Cull,
+    /// The classes the page's render forces black, which the cell's do too.
+    pub black: tinker_pdf_content::Black,
     /// The page's rule at level 0 ([`Renderer::with_hard_edge`]).
     pub hard_edge: HardEdge,
     /// The page's thinnest stroke, in device pixels, which a cell drawn at
@@ -1962,6 +1969,11 @@ pub struct Renderer<'g> {
     /// Whether the coverage made now is a clip's, which keeps the coverage
     /// its shape has whatever it is the shape of.
     clipping: bool,
+    /// The classes of content the render drops, handed to a tiling cell. See
+    /// [`Renderer::with_controls`].
+    cull: tinker_pdf_content::Cull,
+    /// The classes the render forces black, handed to a tiling cell.
+    black: tinker_pdf_content::Black,
     /// Glyphs being shown: what they paint is text however it is painted.
     showing: u32,
     /// The count of open text objects at each save, innermost last: what its
@@ -2627,6 +2639,8 @@ impl<'g> Renderer<'g> {
             text_contrast: 0,
             contrast: None,
             clipping: false,
+            cull: tinker_pdf_content::Cull::NONE,
+            black: tinker_pdf_content::Black::NONE,
             showing: 0,
             text_saves: Vec::new(),
             text_streams: Vec::new(),
@@ -3111,6 +3125,26 @@ impl<'g> Renderer<'g> {
         self.text_contrast = level.min(glyph::MAX_CONTRAST);
         self.contrast =
             (self.text_contrast > 0).then(|| Box::new(glyph::contrast_table(self.text_contrast)));
+        self
+    }
+
+    /// The render controls the content this renderer draws is filtered by
+    /// (`docs/design/render-controls.md`): the classes `cull` drops and those
+    /// `black` forces black. The filter stands in front of the renderer —
+    /// [`tinker_pdf_content::Culled`], installed by whoever drives it — so the
+    /// renderer is not told what was culled and draws what reaches it; it
+    /// keeps the controls only to hand them to a tiling cell's renderer
+    /// ([`TileRequest::cull`], [`TileRequest::black`]), whose content is
+    /// filtered as the page's is. [`tinker_pdf_content::Cull::NONE`] and
+    /// [`tinker_pdf_content::Black::NONE`], the defaults, filter nothing.
+    #[must_use]
+    pub fn with_controls(
+        mut self,
+        cull: tinker_pdf_content::Cull,
+        black: tinker_pdf_content::Black,
+    ) -> Self {
+        self.cull = cull;
+        self.black = black;
         self
     }
 
@@ -5712,6 +5746,8 @@ impl<'g> Renderer<'g> {
             graphics_bits: self.graphics_bits,
             text_bits: self.text_bits,
             text_contrast: self.text_contrast,
+            cull: self.cull,
+            black: self.black,
             hard_edge: self.hard_edge,
             thinnest_line: self.thinnest_line,
             overprint: self.overprint && plates.is_some(),

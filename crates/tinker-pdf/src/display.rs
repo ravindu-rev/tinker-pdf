@@ -574,6 +574,11 @@ impl DisplayList {
     /// annotations after them where `options` draws them, each in the scope
     /// its appearance resolves in. See the module documentation for why a
     /// cancelled replay notes none of what the interpretation met.
+    ///
+    /// The content and the annotations are each replayed through the render
+    /// controls' filter where `options` asks for one, as [`Page::render`]
+    /// draws them: the list records unfiltered, so one list serves every
+    /// control (`docs/design/render-controls.md`).
     fn replay_onto(
         &self,
         options: &RenderOptions,
@@ -583,37 +588,41 @@ impl DisplayList {
         // The content's calls and what their interpretation met, where the
         // render draws the content.
         if options.content {
-            let replayed = replay(&self.content, target);
-            if !replayed.cancelled {
-                resources.note_missing_fonts(&self.interpreted_missing);
-                resources.note_repaired_spaces(&self.interpreted_repairs);
-            }
+            through_controls!(options.cull, options.black, &mut *target, |device| {
+                let replayed = replay(&self.content, device);
+                if !replayed.cancelled {
+                    resources.note_missing_fonts(&self.interpreted_missing);
+                    resources.note_repaired_spaces(&self.interpreted_repairs);
+                }
+            });
         }
         target.settle();
         let kinds = Kinds::of(options);
         let placement = self.placement(options.magnification);
-        for annotation in &self.annotations {
-            if !kinds.draws(annotation.widget) {
-                continue;
-            }
-            match &annotation.kept {
-                Kept::Calls { scope, events } => {
-                    target.push(resources.bind(scope));
-                    replay(events, target);
-                    target.pop();
+        through_controls!(options.cull, options.black, target, |device| {
+            for annotation in &self.annotations {
+                if !kinds.draws(annotation.widget) {
+                    continue;
                 }
-                // 12.5.3: placed for this render's magnification and the
-                // page's turn, as the direct render places it.
-                Kept::Placed(appearance) => annots::draw_prepared(
-                    &self.page.doc,
-                    appearance,
-                    self.page.fonts.as_ref(),
-                    target,
-                    resources.operation(),
-                    placement,
-                ),
+                match &annotation.kept {
+                    Kept::Calls { scope, events } => {
+                        device.push(resources.bind(scope));
+                        replay(events, device);
+                        device.pop();
+                    }
+                    // 12.5.3: placed for this render's magnification and the
+                    // page's turn, as the direct render places it.
+                    Kept::Placed(appearance) => annots::draw_prepared(
+                        &self.page.doc,
+                        appearance,
+                        self.page.fonts.as_ref(),
+                        device,
+                        resources.operation(),
+                        placement,
+                    ),
+                }
             }
-        }
+        });
     }
 
     /// Where 12.5.3's `/NoZoom` and `/NoRotate` place an annotation in a
@@ -1280,6 +1289,19 @@ impl Target for Renderer<'_> {
 
     fn pop(&mut self) {
         self.pop_resources();
+    }
+}
+
+/// A replay through the render controls' filter
+/// (`docs/design/render-controls.md`): a scope is no class of content, and
+/// reaches the target behind it as it comes.
+impl<D: Target> Target for tinker_pdf_content::Culled<'_, D> {
+    fn push(&mut self, scope: Arc<PageResources>) {
+        self.inner_mut().push(scope);
+    }
+
+    fn pop(&mut self) {
+        self.inner_mut().pop();
     }
 }
 
@@ -2356,5 +2378,329 @@ trailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF\n",
                 said("Photo", 2),
             ]
         );
+    }
+
+    // ---- the render controls on every door (RC-12.3) ------------------------
+
+    use tinker_pdf_content::{Answers, Black, Cull, Culled, RecordingDevice};
+
+    /// Liberation Serif, the face [`controls_page`]'s text is embedded in.
+    const SERIF: &[u8] =
+        include_bytes!("../../tinker-pdf-font/data/liberation/LiberationSerif-Regular.ttf");
+
+    /// A stream object of `dict` holding `data`.
+    fn controls_stream(dict: &str, data: &[u8]) -> Vec<u8> {
+        let mut out = format!("<< {dict} /Length {} >>\nstream\n", data.len()).into_bytes();
+        out.extend_from_slice(data);
+        out.extend_from_slice(b"\nendstream");
+        out
+    }
+
+    /// A file of `objects`, numbered from 1, the first the catalog.
+    fn controls_file(objects: &[Vec<u8>]) -> Vec<u8> {
+        let mut out = b"%PDF-1.7\n".to_vec();
+        let mut offsets = Vec::with_capacity(objects.len());
+        for (index, object) in objects.iter().enumerate() {
+            offsets.push(out.len());
+            out.extend_from_slice(format!("{} 0 obj\n", index + 1).as_bytes());
+            out.extend_from_slice(object);
+            out.extend_from_slice(b"\nendobj\n");
+        }
+        let xref = out.len();
+        out.extend_from_slice(
+            format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+        );
+        for offset in offsets {
+            out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+        }
+        out.extend_from_slice(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+                objects.len() + 1
+            )
+            .as_bytes(),
+        );
+        out
+    }
+
+    /// One piece of [`CELL`]: an operator that draws nothing, a call of a
+    /// class, or the colour a class's calls are painted in.
+    enum Piece {
+        Op(&'static str),
+        Call(tinker_pdf_content::cull::Class, &'static str),
+        Colour(tinker_pdf_content::cull::Class, &'static str),
+    }
+
+    /// The tiling cell of [`controls_page`], 20 points square: a glyph, a
+    /// fill, an image under a clip and a shading under another.
+    const CELL: &[Piece] = {
+        use tinker_pdf_content::cull::Class;
+        &[
+            Piece::Colour(Class::Text, "0.9 0.2 0.2 rg"),
+            Piece::Call(Class::Text, "BT /FP 9 Tf 1 11 Td (k) Tj ET"),
+            Piece::Colour(Class::Paths, "0 0 1 rg"),
+            Piece::Call(Class::Paths, "11 11 8 8 re f"),
+            Piece::Op("q"),
+            Piece::Call(Class::Clips, "0 0 10 10 re W n"),
+            Piece::Call(Class::Images, "20 0 0 20 -5 -5 cm /ImP Do"),
+            Piece::Op("Q"),
+            Piece::Op("q"),
+            Piece::Call(Class::Clips, "10 0 10 10 re W n"),
+            Piece::Call(Class::Shadings, "/ShP sh"),
+            Piece::Op("Q"),
+        ]
+    };
+
+    /// [`CELL`]'s content as written, less the calls `cull` drops, each class
+    /// `black` forces painted in `0 g`: what the cell draws under those
+    /// controls, written into the cell itself.
+    fn cell(cull: Cull, black: Black) -> String {
+        CELL.iter()
+            .filter_map(|piece| match piece {
+                Piece::Op(op) => Some(*op),
+                Piece::Call(class, call) => (!cull.drops(*class)).then_some(*call),
+                Piece::Colour(class, colour) => {
+                    Some(if black.forces(*class) { "0 g" } else { *colour })
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    /// The page every control is put to, 200 points square, its tiling
+    /// pattern's cell drawing `cell`: text in an embedded face and in a Type 3
+    /// font whose glyph fills, strokes, clips and draws an image and a
+    /// shading; four pairs of abutting images, a call of one class between
+    /// each pair's two — a fill, a glyph, a clip and a shading; a shading
+    /// under a clip; a fill and text painted with the tiling pattern, whose
+    /// cell, with resources of its own, holds every class ([`CELL`]); a last
+    /// text object the content never ends; and an annotation whose
+    /// appearance fills, clips, shows text and draws an image, drawn as
+    /// everything but text whatever the content left open.
+    fn controls_page(cell: &str) -> Vec<u8> {
+        let widths: Vec<String> = (32..=126).map(|_| "500".to_string()).collect();
+        let content = "q 0.8 0.1 0.1 rg BT /F0 18 Tf 10 175 Td (Hello) Tj ET Q\n\
+             BT /T3 24 Tf 120 165 Td (gg) Tj ET\n\
+             q 20 0 0 20 10.5 130.5 cm /Im0 Do Q\n\
+             q 0 0 1 rg 10 120 6 6 re f Q\n\
+             q 20 0 0 20 30.5 130.5 cm /Im0 Do Q\n\
+             q 20 0 0 20 55.5 130.5 cm /Im0 Do Q\n\
+             BT /F0 8 Tf 55 120 Td (t) Tj ET\n\
+             q 20 0 0 20 75.5 130.5 cm /Im0 Do Q\n\
+             q 20 0 0 20 100.5 130.5 cm /Im0 Do Q\n\
+             q 0 0 200 145 re W n\n\
+             q 20 0 0 20 120.5 130.5 cm /Im0 Do Q\n\
+             Q\n\
+             q 145 112 50 42 re W n\n\
+             q 20 0 0 20 145.5 130.5 cm /Im0 Do Q\n\
+             /Sh0 sh\n\
+             q 20 0 0 20 165.5 130.5 cm /Im0 Do Q\n\
+             Q\n\
+             q 10 65 80 40 re W n /Sh0 sh Q\n\
+             q /Pattern cs /P0 scn 100 65 90 40 re f Q\n\
+             q /Pattern cs /P0 scn BT /F0 30 Tf 10 15 Td (Pat) Tj ET Q\n\
+             BT /F0 8 Tf 150 100 Td (open) Tj\n";
+        let image: Vec<u8> = (0..16u32)
+            .flat_map(|i| {
+                let (x, y) = (i % 4, i / 4);
+                [(x * 60) as u8, (y * 60) as u8, (255 - (x + y) * 25) as u8]
+            })
+            .collect();
+        let axial = |coords: &str, c0: &str, c1: &str| {
+            format!(
+                "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [{coords}] \
+                 /Function << /FunctionType 2 /Domain [0 1] /C0 [{c0}] /C1 [{c1}] /N 1 >> \
+                 /Extend [true true] >>"
+            )
+            .into_bytes()
+        };
+        let objects: Vec<Vec<u8>> = vec![
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources 4 0 R \
+              /Contents 5 0 R /Annots [17 0 R] >>"
+                .to_vec(),
+            b"<< /Font << /F0 6 0 R /T3 9 0 R >> /XObject << /Im0 11 0 R >> \
+              /Shading << /Sh0 12 0 R >> /Pattern << /P0 13 0 R >> >>"
+                .to_vec(),
+            controls_stream("", content.as_bytes()),
+            format!(
+                "<< /Type /Font /Subtype /TrueType /BaseFont /LiberationSerif /FirstChar 32 \
+                 /LastChar 126 /Widths [{}] /FontDescriptor 7 0 R /Encoding /WinAnsiEncoding >>",
+                widths.join(" ")
+            )
+            .into_bytes(),
+            b"<< /Type /FontDescriptor /FontName /LiberationSerif /Flags 32 \
+              /FontBBox [-200 -300 1200 1000] /ItalicAngle 0 /Ascent 900 /Descent -200 \
+              /CapHeight 700 /StemV 80 /FontFile2 8 0 R >>"
+                .to_vec(),
+            controls_stream(&format!("/Length1 {}", SERIF.len()), SERIF),
+            b"<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1000 1000] \
+              /FontMatrix [0.001 0 0 0.001 0 0] /CharProcs << /g 10 0 R >> \
+              /Encoding << /Type /Encoding /Differences [103 /g] >> /FirstChar 103 \
+              /LastChar 103 /Widths [1000] \
+              /Resources << /XObject << /ImT 11 0 R >> /Shading << /ShT 15 0 R >> >> >>"
+                .to_vec(),
+            controls_stream(
+                "",
+                b"1000 0 d0 0 0.5 0 rg 0 0 300 800 re f 0 0 1 RG 60 w 350 0 m 650 800 l S \
+                  q 700 0 300 400 re W n 600 0 0 800 700 0 cm /ImT Do Q \
+                  q 700 400 300 400 re W n /ShT sh Q",
+            ),
+            controls_stream(
+                "/Type /XObject /Subtype /Image /Width 4 /Height 4 /ColorSpace /DeviceRGB \
+                 /BitsPerComponent 8",
+                &image,
+            ),
+            axial("10 0 90 0", "1 0 0", "0 0 1"),
+            controls_stream(
+                "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 20 20] /XStep 20 \
+                 /YStep 20 /Resources << /Font << /FP 6 0 R >> /XObject << /ImP 11 0 R >> \
+                 /Shading << /ShP 14 0 R >> >>",
+                cell.as_bytes(),
+            ),
+            axial("0 0 20 0", "0 1 0", "1 0 1"),
+            axial("700 0 1000 0", "1 1 0", "0 1 1"),
+            controls_stream(
+                "/Type /XObject /Subtype /Form /BBox [0 0 90 40] \
+                 /Resources << /Font << /FA 6 0 R >> /XObject << /ImA 11 0 R >> >>",
+                b"0.2 0.6 0.2 rg 5 5 25 25 re f q 35 5 28 30 re W n 0.1 0.1 0.6 rg \
+                  BT /FA 14 Tf 35 15 Td (An) Tj ET Q q 20 0 0 20 65 10 cm /ImA Do Q",
+            ),
+            b"<< /Type /Annot /Subtype /Square /Rect [100 5 190 45] /F 4 \
+              /AP << /N 16 0 R >> >>"
+                .to_vec(),
+        ];
+        controls_file(&objects)
+    }
+
+    /// Every control RC-12.3 puts on a render, by name: each class culled,
+    /// the two presets, and each class forced black.
+    fn controls() -> Vec<(&'static str, Cull, Black)> {
+        let culled = |name, set: fn(&mut Cull)| {
+            let mut cull = Cull::NONE;
+            set(&mut cull);
+            (name, cull, Black::NONE)
+        };
+        vec![
+            culled("text culled", |cull| cull.text = true),
+            culled("paths culled", |cull| cull.paths = true),
+            culled("clips culled", |cull| cull.clips = true),
+            culled("images culled", |cull| cull.images = true),
+            culled("shadings culled", |cull| cull.shadings = true),
+            ("text only", Cull::TEXT_ONLY, Black::NONE),
+            ("no text", Cull::NO_TEXT, Black::NONE),
+            (
+                "text black",
+                Cull::NONE,
+                Black {
+                    text: true,
+                    paths: false,
+                },
+            ),
+            (
+                "paths black",
+                Cull::NONE,
+                Black {
+                    text: false,
+                    paths: true,
+                },
+            ),
+        ]
+    }
+
+    /// `events`, a stream's calls — a page's content's or an annotation's —
+    /// as RC-12.2's filter hands them on under `cull` and `black`: replayed
+    /// through a filter of their own into a recorder that enters every
+    /// bracket the recording entered.
+    fn filtered(events: &[Event], cull: Cull, black: Black) -> Vec<Event> {
+        let mut recorder = RecordingDevice::new().answering(Answers {
+            forms: true,
+            groups: true,
+            soft_masks: true,
+            cancelled: false,
+        });
+        let replayed = replay(events, &mut Culled::new(&mut recorder, cull, black));
+        assert_eq!(replayed.disagreed, 0, "the recording is the page's own");
+        recorder.into_events()
+    }
+
+    /// **A culled render is the display list without that class** (RC-12.3,
+    /// `docs/design/render-controls.md`): for each class culled, each preset
+    /// and each class forced black, the page — text in an embedded face and
+    /// in a Type 3 font, abutting image pairs each with a call of a class
+    /// between its two, a clip, `sh`, a tiling cell holding every class and an
+    /// annotation — renders byte for byte as its display list's events
+    /// filtered as RC-12.2 filters them, replayed through `render_layer_with`;
+    /// through [`Page::render`], [`DisplayList::render`] and its command
+    /// stream's render alike. The tiling cell is drawn by a renderer of its
+    /// own, so it is held a second way: the page renders under each control
+    /// as the page whose cell is written already culled and blackened does.
+    #[test]
+    fn a_culled_render_is_the_display_list_without_that_class() {
+        let whole = cell(Cull::NONE, Black::NONE);
+        let document = Document::open(controls_page(&whole)).expect("it opens");
+        let page = document.page(0).expect("a page");
+        let list = page.display_list();
+        assert!(list.is_retained());
+        let annotations: Vec<(&Arc<PageResources>, &[Event])> = list
+            .annotations
+            .iter()
+            .map(|annotation| match &annotation.kept {
+                Kept::Calls { scope, events } => (scope, events.as_slice()),
+                Kept::Placed(_) => panic!("the annotation is not placed at render time"),
+            })
+            .collect();
+        assert_eq!(annotations.len(), 1, "the page's one annotation is kept");
+        let stream = crate::CommandStream::parse(&list.command_stream()).expect("it reads");
+        let plain = page.render(&RenderOptions {
+            scale: 1.5,
+            ..RenderOptions::default()
+        });
+        assert!(plain.warnings.is_empty(), "{:?}", plain.warnings);
+        for (name, cull, black) in controls() {
+            let options = RenderOptions {
+                scale: 1.5,
+                cull,
+                black,
+                ..RenderOptions::default()
+            };
+            let content = filtered(&list.content, cull, black);
+            let resources = list
+                .resources
+                .for_operation(page.render_operation(&options, None));
+            let expected =
+                page.render_layer_with(&options, None, &resources, |renderer, resources| {
+                    replay(&content, renderer);
+                    for (scope, events) in &annotations {
+                        renderer.push_resources(resources.bind(scope));
+                        replay(&filtered(events, cull, black), renderer);
+                        renderer.pop_resources();
+                    }
+                });
+            assert_ne!(
+                expected.data, plain.data,
+                "{name}: the control changes the page"
+            );
+            let direct = page.render(&options);
+            assert_eq!(direct.width, expected.width, "{name}");
+            assert_eq!(direct.height, expected.height, "{name}");
+            assert!(direct.data == expected.data, "{name}: Page::render");
+            assert!(direct.warnings.is_empty(), "{name}: {:?}", direct.warnings);
+            assert!(
+                list.render(&options).data == expected.data,
+                "{name}: DisplayList::render"
+            );
+            assert!(
+                stream.render(&options).data == expected.data,
+                "{name}: CommandStream::render"
+            );
+            let written = Document::open(controls_page(&cell(cull, black))).expect("it opens");
+            let written = written.page(0).expect("a page").render(&options);
+            assert!(
+                written.data == expected.data,
+                "{name}: the tiling cell is drawn as the cell written under the control"
+            );
+        }
     }
 }

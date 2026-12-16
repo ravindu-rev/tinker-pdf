@@ -235,7 +235,9 @@ impl Page {
         content.extend_from_slice(b" Do");
         Ok(
             self.render_layer(options, frame, op, |renderer, resources| {
-                interpret(&content, Matrix::IDENTITY, renderer, resources);
+                through_controls!(options.cull, options.black, renderer, |device| {
+                    interpret(&content, Matrix::IDENTITY, device, resources);
+                });
             }),
         )
     }
@@ -292,14 +294,16 @@ impl Page {
         let rect = appearance.placed_rect(placement);
         Ok(
             self.render_layer(options, Some(rect), op, |renderer, resources| {
-                annots::draw_prepared(
-                    &self.doc,
-                    &appearance,
-                    self.fonts.as_ref(),
-                    renderer,
-                    resources.operation(),
-                    placement,
-                );
+                through_controls!(options.cull, options.black, renderer, |device| {
+                    annots::draw_prepared(
+                        &self.doc,
+                        &appearance,
+                        self.fonts.as_ref(),
+                        device,
+                        resources.operation(),
+                        placement,
+                    );
+                });
             }),
         )
     }

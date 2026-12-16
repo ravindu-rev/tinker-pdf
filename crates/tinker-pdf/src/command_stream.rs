@@ -175,10 +175,13 @@ impl CommandStream {
     /// Draws the page as [`crate::DisplayList::render`] draws it with the same
     /// `options`, through the same pipeline over the stream's tables: the
     /// scale and its clamp, the region, the format, anti-aliasing and its
-    /// levels and rule, the thinnest line, forced colours, a transparent or
-    /// premultiplied page, cancellation, the content and the annotations by
-    /// their kind, and statistics — the same bitmap and the same warnings a
-    /// render of the page returns.
+    /// levels and rule, the thinnest line, text in a panel's stripes and its
+    /// contrast, forced colours, the classes the render culls and forces
+    /// black — each layer of the stream replayed through the filter a render
+    /// draws through, a tiling cell's too — a transparent or premultiplied
+    /// page, cancellation, the content and the annotations by their kind, and
+    /// statistics — the same bitmap and the same warnings a render of the page
+    /// returns.
     ///
     /// Drawn whole on the caller, whatever `options.parallelism` asks: the
     /// same bitmap a render in bands draws. `options.usage`, `options.layers`
@@ -238,7 +241,9 @@ impl CommandStream {
     ) {
         let parsed = &self.stream.parsed;
         if options.content {
-            replay_layer(&parsed.content, renderer, source);
+            through_controls!(options.cull, options.black, &mut *renderer, |device| {
+                replay_layer(&parsed.content, device, source);
+            });
         }
         let kinds = Kinds::of(options);
         for layer in &parsed.annotations {
@@ -247,7 +252,11 @@ impl CommandStream {
             }
             let scope = Arc::new(source.scoped(layer.scope));
             renderer.push_resources(scope.clone());
-            replay_layer(layer, renderer, &scope);
+            // Each appearance is a stream of its own, so the filter a layer is
+            // replayed through counts no text object another left open.
+            through_controls!(options.cull, options.black, &mut *renderer, |device| {
+                replay_layer(layer, device, &scope);
+            });
             renderer.pop_resources();
         }
     }

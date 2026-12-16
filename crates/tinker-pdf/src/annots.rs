@@ -54,6 +54,24 @@ impl AppearanceDevice for Renderer<'_> {
     }
 }
 
+/// An appearance drawn through the render controls' filter
+/// (`docs/design/render-controls.md`) resolves its names in the scopes of the
+/// device behind it, and is told of as that device is: a scope is no class
+/// of content.
+impl<D: AppearanceDevice> AppearanceDevice for tinker_pdf_content::Culled<'_, D> {
+    fn push_scope(&mut self, scope: Arc<PageResources>) {
+        self.inner_mut().push_scope(scope);
+    }
+
+    fn pop_scope(&mut self) {
+        self.inner_mut().pop_scope();
+    }
+
+    fn annotation(&mut self, widget: bool) {
+        self.inner_mut().annotation(widget);
+    }
+}
+
 /// Which annotations a render draws by their kind: widget annotations
 /// (12.5.6.19), and every other kind beside them
 /// (`crate::RenderOptions::widgets` and `other_annotations`,

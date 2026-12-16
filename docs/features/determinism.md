@@ -259,6 +259,18 @@ per-channel composite and the contrast table are the same bits on every
 target. The face and every byte of the page are written in the test, so one
 table serves both builds and nothing is read at run time.
 
+**Each render control is pinned**: `render_options.rs`'s
+`render_controls_are_stable_across_targets` renders a page of a stroke, a fill,
+a ramp and an image each under a clip, a tiling pattern whose cell shows a
+glyph, fills and clips an image, a word in the synthetic face and two glyphs of
+a Type 3 font at 1.5x under each class culled, the two presets and each class
+forced black ([design](../design/render-controls.md)), and hashes each
+render's width and height, big-endian, and its bytes to its own table
+(`CONTROLS`), each drawn with no warning, painting, and unlike the page drawn
+without the control. The face and every byte of the page are written in the
+test and its support, so one table serves both builds and nothing is read at
+run time.
+
 **A page drawn in bands is the page.**
 `banded_rendering_reproduces_every_fingerprint` renders every page of the
 table as four horizontal bands through `RenderOptions::region`, stacks them
@@ -495,8 +507,8 @@ and the `icc` and `tiling` pages twice through one document, the second
 render of each compiling no transform and rasterising no cell;
 `pdfa_writer.rs`'s archival hash; `epub_shaped.rs`'s shaped page;
 `render_options.rs`'s pinned ink, transparent and premultiplied, hard-edged,
-forced-colour and placed-annotation output and levels, rules and widths, and
-its halftones; `lcd_text.rs`'s text in a panel's stripes;
+forced-colour and placed-annotation output and levels, rules and widths, its
+halftones and its render controls; `lcd_text.rs`'s text in a panel's stripes;
 `bitmap_toolbox.rs`'s
 toolbox outputs; `separations.rs`'s plates of the separations fixture;
 `soft_proof.rs`'s proofed pages; `device_state.rs`'s device-dependent

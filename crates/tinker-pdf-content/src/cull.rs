@@ -243,6 +243,13 @@ impl<'d, D: Device + ?Sized> Culled<'d, D> {
         }
     }
 
+    /// The device this filter stands in front of, for what a caller asks of
+    /// it beside the [`Device`] calls the filter hands on: a render's resource
+    /// scopes, pushed and popped around an appearance, which are no class's.
+    pub fn inner_mut(&mut self) -> &mut D {
+        self.inner
+    }
+
     /// The class of a call that draws or clips arriving now, whose class
     /// outside a text object is `outside`.
     fn class_of(&self, outside: Class) -> Class {

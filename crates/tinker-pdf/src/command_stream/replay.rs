@@ -427,7 +427,9 @@ impl GlyphSource for StreamScope {
             work: self.work.clone(),
         };
         let (canvas, warnings, counts, opaque) = paint_cell(request, &root, |renderer| {
-            replay_layer(&root.stream.parsed.content, renderer, &root);
+            through_controls!(request.cull, request.black, renderer, |device| {
+                replay_layer(&root.stream.parsed.content, device, &root);
+            });
         });
         // The cell's renderer is one of this render's own, so the work it did
         // is; the calls it drew are a paint of the fill that names the

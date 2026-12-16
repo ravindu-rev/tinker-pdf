@@ -6613,6 +6613,8 @@ impl PageResources {
             hard_edge: request.hard_edge,
             thinnest_line: request.thinnest_line.map(f64::to_bits),
             text_contrast: request.text_contrast,
+            cull: request.cull,
+            black: request.black,
             depth: request.depth,
             scope: (!owns).then(|| self.written().clone()),
             usage: self.op.usage(),
@@ -6669,7 +6671,9 @@ impl PageResources {
         };
 
         let (canvas, warnings, counts, opaque) = paint_cell(request, resources, |renderer| {
-            tinker_pdf_content::interpret(&content, Matrix::IDENTITY, renderer, resources);
+            through_controls!(request.cull, request.black, renderer, |device| {
+                tinker_pdf_content::interpret(&content, Matrix::IDENTITY, device, resources);
+            });
         });
         // The cell's renderer is one of this render's own, so the work it did
         // is; the calls it drew are a paint of the fill that names the

@@ -1667,6 +1667,36 @@ glyph's procedure keep theirs (`lcd_text.rs`'s
 `the_contrast_curve_is_the_design_s_formula` and
 `the_contrast_curve_at_sixteen_bits_tops_out_at_the_byte_curve`).
 
+**Render controls** ([design](../design/render-controls.md)).
+`RenderOptions::cull`, a `Cull`, drops classes of content from a render —
+`text`, `paths`, `clips`, `images` and `shadings`, each `true` to drop it, and
+the presets `Cull::TEXT_ONLY` (paths, images and shadings dropped, so text
+shows clipped as the page clips it) and `Cull::NO_TEXT` — and
+`RenderOptions::black`, a `Black`, draws its `text` or its `paths` in black:
+`0 0 0 1 k`'s colour, light's black and the `K` plate alone, with no pattern,
+its alpha and blend mode kept. A class is a kind of call, as
+`tinker_pdf_content::cull` files it: text is every glyph and everything a text
+object draws or clips, a Type 3 glyph's paints among it; a pattern fill is a
+path; a form's or a mask group's `/BBox` is a clip. Every render door draws
+through the filter (`Culled`) in front of the renderer: `Page::render`, and so
+every page of a page walk and every region render; `Page::render_form`;
+`Page::render_annotation`; `DisplayList::render` and its bands, which replay
+the list's unfiltered recording through the filter, so one list serves every
+control; and `CommandStream::render`. The content and the annotations go
+through a filter each, so a text object the content never ends makes no
+appearance drawn after it text. A tiling cell's renderer is wrapped as the
+page's, the controls carried in `TileRequest::cull` and `TileRequest::black`
+(`Renderer::with_controls`) and held in the cell's key in the document's
+cache. A dropped call never reaches the renderer: it paints nothing, ends no
+image run and raises no warning, so an abutting image pair with a dropped call
+between them is one run. At `Cull::NONE` and `Black::NONE`, the defaults, no
+filter is installed (`display.rs`'s
+`a_culled_render_is_the_display_list_without_that_class`, which holds each
+class culled, each preset and each class forced black to the page's display
+list filtered and replayed, through the three doors and to a tiling cell
+written already filtered; `render_options.rs`'s
+`render_controls_are_stable_across_targets`).
+
 **Optional content** (8.11). The render's configuration — the catalog's
 `/OCProperties` `/D`, or the entry of `/Configs` `RenderOptions::layers`
 chooses — and the overrides it names are resolved once a render, by the
@@ -2535,6 +2565,8 @@ class keeps), `hard_edge` (`HardEdge::Half`; the rule at 0 bits),
 `thinnest_line` (`None`; the thinnest stroke, in device pixels), `subpixel`
 (`None`; a `SubpixelOrder` draws text in a panel's stripes, above),
 `text_contrast` (0; up to 8 darkens glyph coverage through one curve, above),
+`cull` and `black` (`Cull::NONE` and `Black::NONE`; the classes a render drops
+or draws in black, above),
 `transparent` (off; on starts a page whose format has alpha with
 nothing painted rather than white), `premultiplied` (off), `stats` (off;
 on counts the render's work, below) and `parallelism` (`Parallelism::Serial`;

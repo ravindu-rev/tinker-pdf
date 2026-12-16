@@ -230,6 +230,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/lcd_text.rs",
         test: "lcd_text_is_stable_across_targets",
     },
+    // The render controls' page under each class culled, each preset and
+    // each class forced black (RC-12.3).
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/render_options.rs",
+        test: "render_controls_are_stable_across_targets",
+    },
     // MS-01's guard suite: its roster of guards, and the work counts it pins
     // for every target.
     Fingerprint {

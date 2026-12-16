@@ -811,7 +811,11 @@ interpreter runs through the filter exactly what it runs without it, a kept
 drawing of a form replayed where the inner device would answer as it records:
 the recording is of the calls the filter was handed, and its replay is
 filtered as they were; `Cull::TEXT_ONLY` and `Cull::NO_TEXT` are the two
-presets.
+presets. `Culled::inner_mut` hands a caller the device behind the filter, for
+what it asks of it beside the device calls: a render's resource scopes, pushed
+and popped around an appearance, which are no class's. Every render door
+installs the filter (`RenderOptions::cull` and `RenderOptions::black`,
+[rendering](rendering.md)).
 
 ## API
 

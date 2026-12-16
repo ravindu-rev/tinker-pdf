@@ -964,6 +964,11 @@ pub(crate) struct CellKey {
     pub(crate) thinnest_line: Option<u64>,
     /// The text contrast level the cell's text is drawn at.
     pub(crate) text_contrast: u8,
+    /// The classes of content the cell's drawing drops, and those it forces
+    /// black (`docs/design/render-controls.md`).
+    pub(crate) cull: tinker_pdf_content::Cull,
+    /// See [`CellKey::cull`].
+    pub(crate) black: tinker_pdf_content::Black,
     /// How many tiling patterns are open above the cell.
     pub(crate) depth: u32,
     /// The invoking scope's resources, where the pattern resolves its names

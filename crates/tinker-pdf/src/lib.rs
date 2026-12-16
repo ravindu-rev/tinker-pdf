@@ -22,6 +22,27 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+/// Runs `$body` with `$device` the device a render draws through: `$target`
+/// itself, or the render controls' filter in front of it
+/// ([`tinker_pdf_content::Culled`]) where `$cull` drops a class or `$black`
+/// forces one black (`docs/design/render-controls.md`). At the controls'
+/// defaults no filter is installed, so the render is the one it has always
+/// been. Every render door draws its content through here: the page and its
+/// annotations, a form, an annotation alone, a display list's replay and its
+/// bands, a command stream's, and a tiling cell's.
+macro_rules! through_controls {
+    ($cull:expr, $black:expr, $target:expr, |$device:ident| $body:block) => {{
+        let (cull, black): (tinker_pdf_content::Cull, tinker_pdf_content::Black) = ($cull, $black);
+        if cull.is_none() && black.is_none() {
+            let $device = $target;
+            $body
+        } else {
+            let $device = &mut tinker_pdf_content::Culled::new($target, cull, black);
+            $body
+        }
+    }};
+}
+
 mod analysis;
 mod annotations;
 mod annots;
@@ -350,6 +371,9 @@ pub use tinker_pdf_color::icc::DestinationError;
 /// no soft proof: [`SoftProof::new`]'s, the colour crate's own
 /// (`docs/design/icc.md`, "Refused by name").
 pub use tinker_pdf_color::icc::{IccError, ProofDisplay, ProofError};
+/// The render controls' classes (`docs/design/render-controls.md`):
+/// [`RenderOptions::cull`] and [`RenderOptions::black`].
+pub use tinker_pdf_content::{Black, Cull};
 /// Why [`write::append`]'s reopen read the whole document again rather than
 /// its update alone ([`Appended::full_open`]).
 pub use tinker_pdf_cos::FullOpen;
@@ -1205,6 +1229,41 @@ pub struct RenderOptions {
     /// Draws the page in two colours for high contrast, or `None`, the
     /// default, for its own colours. See [`ForcedColours`].
     pub forced_colours: Option<ForcedColours>,
+    /// The classes of content the render leaves out
+    /// (`docs/design/render-controls.md`): text, paths, clips, images and
+    /// shadings, each `true` to drop it, and the presets [`Cull::TEXT_ONLY`]
+    /// and [`Cull::NO_TEXT`]. [`Cull::NONE`], the default, draws everything.
+    ///
+    /// A class is a kind of call, not what it depicts: text is every glyph
+    /// shown, in every rendering mode, and everything a text object draws or
+    /// clips — so a Type 3 glyph's paints are text; paths are every fill and
+    /// stroke outside a text object, a pattern fill among them; clips are `W`,
+    /// `W*` and a form's or a soft mask group's `/BBox`; images are image
+    /// XObjects, image masks and inline images; shadings are `sh`. A dropped
+    /// call never reaches the renderer — it paints nothing, ends no image run
+    /// and raises no warning — and everything else is drawn as the page draws
+    /// it, so a text-only render shows its text clipped as the page clips it.
+    /// It reaches every scope a render draws: the page, its forms, groups and
+    /// soft masks' groups, its tiling cells and its annotations' appearances.
+    /// Read by [`Page::render`], [`Page::render_form`],
+    /// [`Page::render_annotation`], [`DisplayList::render`] and
+    /// [`CommandStream::render`] alike; `to_svg` and text extraction read the
+    /// page as it is.
+    pub cull: Cull,
+    /// The classes of content the render draws in black
+    /// (`docs/design/render-controls.md`): text and paths, each `true` to
+    /// force it. [`Black::NONE`], the default, keeps every colour.
+    ///
+    /// A forced call's colour becomes `0 0 0 1 k`'s — light's black, the `K`
+    /// plate alone on ink — with no pattern, and nothing else of it changes:
+    /// its alpha still fades it and its blend mode still applies. Text forced
+    /// black is every glyph and everything a text object paints, a Type 3
+    /// glyph's paints and a stencil drawn inside text among them; paths forced
+    /// black are every fill and stroke outside one. An image keeps its samples
+    /// and a shading its colours. Under [`RenderOptions::forced_colours`]
+    /// every paint is black already. It reaches what [`RenderOptions::cull`]
+    /// reaches.
+    pub black: Black,
 }
 
 /// A page drawn in two colours by the coverage of what it paints, for high
@@ -1285,6 +1344,8 @@ impl Default for RenderOptions {
             layers: LayerOptions::default(),
             parallelism: Parallelism::Serial,
             forced_colours: None,
+            cull: Cull::NONE,
+            black: Black::NONE,
         }
     }
 }
@@ -3835,21 +3896,28 @@ impl Page {
         renderer: &mut tinker_pdf_render::Renderer<'_>,
         resources: &resources::PageResources,
     ) {
+        // The content and the annotations through a filter each: a text object
+        // the content leaves open ends with its stream, and makes no
+        // appearance drawn after it text (`docs/design/render-controls.md`).
         if options.content {
-            interpret(content, Matrix::IDENTITY, renderer, resources);
+            through_controls!(options.cull, options.black, &mut *renderer, |device| {
+                interpret(content, Matrix::IDENTITY, device, resources);
+            });
         }
         if options.annotations {
             // After the content, because an annotation sits on top of the
             // page rather than under it.
-            annots::draw(
-                &self.doc,
-                &self.inner,
-                self.fonts.as_ref(),
-                renderer,
-                resources.operation(),
-                annots::Placement::new(options.magnification, self.inner.rotation),
-                annots::Kinds::of(options),
-            );
+            through_controls!(options.cull, options.black, renderer, |device| {
+                annots::draw(
+                    &self.doc,
+                    &self.inner,
+                    self.fonts.as_ref(),
+                    device,
+                    resources.operation(),
+                    annots::Placement::new(options.magnification, self.inner.rotation),
+                    annots::Kinds::of(options),
+                );
+            });
         }
     }
 
@@ -4962,6 +5030,7 @@ pub(crate) fn draw_canvas<S: Drawn>(
         .with_thinnest_line(options.thinnest_line)
         .with_subpixel(options.subpixel.filter(|_| !clear))
         .with_text_contrast(options.text_contrast)
+        .with_controls(options.cull, options.black)
         .with_halftones(source.screens_by_halftones());
     if let Some(cancel) = &options.cancel {
         renderer = renderer.with_cancel(cancel.clone());
