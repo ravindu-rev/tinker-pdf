@@ -42,6 +42,7 @@ use super::{
     color_channels, encode_in, mul255, plate_pixel_into, plate_word, Canvas, Color, Mask,
     PixelFormat, MAX_SPOT_PLATES,
 };
+use crate::stripes::{mean_coverage, StripeMask};
 
 /// The most components a pixel carries: a plates pixel at the spot cap.
 const MAX_COMPONENTS: usize = 5 + MAX_SPOT_PLATES;
@@ -61,6 +62,10 @@ pub struct Knockout {
     /// The initial state at those pixels, as stored bytes, where the shape
     /// is not zero.
     initial: Vec<u8>,
+    /// A paint drawn in stripes (`docs/design/lcd-text.md`): its three
+    /// coverages a pixel, each colour channel's own shape, `shape` the
+    /// reach of the three.
+    stripes: Option<StripeMask>,
 }
 
 /// The side of the squares a [`Backdrop`] keeps a canvas's pixels in.
@@ -265,27 +270,84 @@ impl Canvas {
             shape,
             before,
             initial,
+            stripes,
         } = knockout;
         let pixel_bytes = self.format.pixel_bytes();
         let span = (x1.saturating_sub(x0)) as usize;
         let (ox, oy) = self.origin;
+        let channels = color_channels(self.format.narrow());
         for row in y0..y1 {
             for col in x0..x1 {
-                let f = u32::from(
-                    shape.at(ox.saturating_add(col as i32), oy.saturating_add(row as i32)),
-                );
-                if f == 0 || f == 255 {
-                    continue;
-                }
+                let (x, y) = (ox.saturating_add(col as i32), oy.saturating_add(row as i32));
                 let at = ((row - y0) as usize * span + (col - x0) as usize) * pixel_bytes;
-                if let (Some(was), Some(from)) = (
+                let (Some(was), Some(from)) = (
                     before.get(at..at + pixel_bytes),
                     initial.get(at..at + pixel_bytes),
-                ) {
-                    self.knock_pixel(col, row, f, was, from);
+                ) else {
+                    continue;
+                };
+                match &stripes {
+                    // Each colour channel weighed by its own coverage, and the
+                    // alpha by their mean, as a stripe composites them.
+                    Some(stripes) => {
+                        let coverages = stripes.at(x, y);
+                        if coverages.iter().all(|&c| c == 255) || coverages.iter().all(|&c| c == 0)
+                        {
+                            continue;
+                        }
+                        let mean = u32::from(mean_coverage(coverages));
+                        self.knock_pixel_by(
+                            col,
+                            row,
+                            &|component| {
+                                coverages
+                                    .get(component)
+                                    .filter(|_| component < channels)
+                                    .map_or(mean, |&c| u32::from(c))
+                            },
+                            was,
+                            from,
+                        );
+                    }
+                    None => {
+                        let f = u32::from(shape.at(x, y));
+                        if f == 0 || f == 255 {
+                            continue;
+                        }
+                        self.knock_pixel(col, row, f, was, from);
+                    }
                 }
             }
         }
+    }
+
+    /// [`Canvas::begin_knockout_over`] for a paint drawn in stripes
+    /// (`docs/design/lcd-text.md`), an element of an implicit knockout group:
+    /// its shape is three coverages a pixel, each colour channel's own, so
+    /// the initial state is put back wherever any of the three is not zero,
+    /// and [`Canvas::end_knockout`] weighs each colour channel by its own
+    /// coverage and the alpha by their mean, as a stripe composites them.
+    #[must_use]
+    pub fn begin_knockout_over_stripes(
+        &mut self,
+        stripes: &StripeMask,
+        backdrop: &mut Backdrop,
+    ) -> Knockout {
+        let reach = Mask {
+            x0: stripes.x0,
+            y0: stripes.y0,
+            width: stripes.width,
+            height: stripes.height,
+            data: stripes
+                .data
+                .iter()
+                .map(|coverages| coverages.iter().copied().max().unwrap_or(0))
+                .collect(),
+            outside: 0,
+        };
+        let mut knockout = self.begin_knockout_over(&reach, backdrop);
+        knockout.stripes = Some(stripes.clone());
+        knockout
     }
 
     /// 11.4.6 at canvas pixel `(col, row)`, which the element of shape `f`
@@ -294,6 +356,21 @@ impl Canvas {
     /// at sixteen bits [`knocked16`] held to the bytes [`knocked`] gives on
     /// the top bytes.
     fn knock_pixel(&mut self, col: u32, row: u32, f: u32, was: &[u8], from: &[u8]) {
+        self.knock_pixel_by(col, row, &|_| f, was, from);
+    }
+
+    /// [`Canvas::knock_pixel`] with a shape of its own for each component,
+    /// `f_of(i)` the shape of component `i` — a striped paint's colour
+    /// channels each their coverage, its alpha their mean: each component is
+    /// the one 11.4.6's composite at its shape gives.
+    fn knock_pixel_by(
+        &mut self,
+        col: u32,
+        row: u32,
+        f_of: &dyn Fn(usize) -> u32,
+        was: &[u8],
+        from: &[u8],
+    ) {
         let wide = self.format.is_wide();
         let format = self.format.narrow();
         let channels = color_channels(format);
@@ -334,14 +411,29 @@ impl Canvas {
             before8.copy_from_slice(was);
             initial8.copy_from_slice(from);
         }
-        knocked(
-            [after8, before8, initial8],
-            out8,
-            channels,
-            has_alpha,
-            f,
-            backdrop,
-        );
+        // Each distinct shape composited once, each component taken from the
+        // composite at its own.
+        let mut whole8 = [0u8; MAX_COMPONENTS];
+        let mut done: Option<u32> = None;
+        for component in 0..components {
+            let f = f_of(component);
+            if done != Some(f) {
+                if let Some(whole8) = whole8.get_mut(..components) {
+                    knocked(
+                        [after8, before8, initial8],
+                        whole8,
+                        channels,
+                        has_alpha,
+                        f,
+                        backdrop,
+                    );
+                }
+                done = Some(f);
+            }
+            if let (Some(slot), Some(&value)) = (out8.get_mut(component), whole8.get(component)) {
+                *slot = value;
+            }
+        }
         if !wide {
             pixel.copy_from_slice(out8);
             return;
@@ -357,14 +449,25 @@ impl Canvas {
             *slot = sample(from, i);
         }
         let mut out16 = [0u32; MAX_COMPONENTS];
-        knocked16(
-            &samples,
-            &mut out16,
-            channels,
-            has_alpha,
-            u32::from(widen(f as u8)),
-            backdrop16,
-        );
+        let mut whole16 = [0u32; MAX_COMPONENTS];
+        let mut done: Option<u32> = None;
+        for component in 0..components {
+            let f = f_of(component);
+            if done != Some(f) {
+                knocked16(
+                    &samples,
+                    &mut whole16,
+                    channels,
+                    has_alpha,
+                    u32::from(widen(f.min(255) as u8)),
+                    backdrop16,
+                );
+                done = Some(f);
+            }
+            if let (Some(slot), Some(&value)) = (out16.get_mut(component), whole16.get(component)) {
+                *slot = value;
+            }
+        }
         for (i, (value, today)) in out16.iter().zip(out8.iter()).enumerate() {
             if i >= components {
                 break;
@@ -515,6 +618,7 @@ impl Canvas {
             shape: shape.clone(),
             before,
             initial,
+            stripes: None,
         }
     }
 

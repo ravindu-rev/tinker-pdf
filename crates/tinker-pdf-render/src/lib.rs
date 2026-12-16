@@ -6755,6 +6755,18 @@ impl<'g> Renderer<'g> {
         mode: RasterBlend,
         set: &DeviceSet,
     ) {
+        // An element of the text object's knockout (9.3.8): stripes are
+        // drawn on the page's own canvas alone, outside every group and Type 3
+        // procedure, so only the object's implicit group can hold it.
+        let bracket = self.bracket();
+        let element = self
+            .implicit
+            .last_mut()
+            .filter(|implicit| implicit.bracket == bracket && implicit.procedure.is_none())
+            .map(|implicit| {
+                self.canvas
+                    .begin_knockout_over_stripes(stripes, &mut implicit.backdrop)
+            });
         let held = self.hold_removal(&set.removal);
         let marks = self.marks(paint, plating);
         let marked = put_marks(&mut self.canvas, marks);
@@ -6762,6 +6774,7 @@ impl<'g> Renderer<'g> {
             .fill_stripes_inked(stripes, paint.light, paint.ink, alpha, mode);
         put_back_marks(&mut self.canvas, marked);
         self.release_removal(held);
+        self.end_element(element);
     }
 
     /// The question the rasterizer asks while it is working.

@@ -174,7 +174,10 @@ in grey exactly as today otherwise:
 | Text at eight bits, with `antialias` on | A quantised or thresholded coverage has lost the fractions the filter distributes ([anti-aliasing](anti-aliasing.md)) |
 
 A glyph's fill alpha, a clip and a soft mask are all allowed: each multiplies
-the three coverages alike. Both routes take stripes — a glyph drawn from its
+the three coverages alike. In a text object that knocks out (9.3.8), a glyph
+drawn in stripes is an element whose shape is its three coverages, each
+colour channel weighed by its own and the alpha by their mean, as a stripe
+composites them. Both routes take stripes — a glyph drawn from its
 cached mask (P-06) and one drawn as a path because its mask would be too
 large — and `Page::render`, `render_form`, `render_annotation` and
 `DisplayList::render` all honour the option, since each draws through the

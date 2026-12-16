@@ -3101,3 +3101,133 @@ fn device_dependent_rendering_is_stable_across_targets() {
         "every page has a fingerprint, or the test passes by not looking"
     );
 }
+
+/// **Glyphs drawn in stripes knock out by each channel's coverage**
+/// (RC-08.7 with RC-10.4, 9.3.8, `docs/design/lcd-text.md`): two overlapping
+/// glyphs of one text object, red then blue at `ca 0.5`, drawn in RGB
+/// stripes, are two elements of the object's knockout group, each colour
+/// channel weighed by its own coverage as a stripe composites it — computed
+/// here per channel from each glyph's three coverages, read off opaque black
+/// striped renders of each alone — and with `/TK` false the blue over the
+/// red.
+#[test]
+fn glyphs_in_stripes_knock_out_by_each_channel_s_coverage() {
+    let extra = curvy_type0(6);
+    let doc = |states: &str, content: &str| {
+        page(
+            60,
+            40,
+            &format!("<< /ExtGState << {states} /Off << /TK false >> >> /Font << /F0 6 0 R >> >>"),
+            content,
+            &extra,
+        )
+    };
+    let striped = RenderOptions {
+        subpixel: Some(tinker_pdf::SubpixelOrder::Rgb),
+        ..options(PixelFormat::Rgb8)
+    };
+    let channels = |bitmap: &Bitmap| -> Vec<[f64; 3]> {
+        light_of(bitmap)
+            .into_iter()
+            .map(|light| light.map(|v| 1.0 - v))
+            .collect()
+    };
+    let a = channels(&render(
+        doc("", "0 g BT /F0 30 Tf 4 8 Td <0003> Tj ET"),
+        &striped,
+    ));
+    let b = channels(&render(
+        doc("", "0 g BT /F0 30 Tf 12 8 Td <0003> Tj ET"),
+        &striped,
+    ));
+    assert!(
+        a.iter().any(|c| c[0] != c[2]),
+        "the glyphs are drawn in stripes"
+    );
+    let object = |prefix: &str| {
+        format!("{prefix} BT /F0 30 Tf 4 8 Td 1 0 0 rg <0003> Tj 8 0 Td 0 0 1 rg <0003> Tj ET")
+    };
+    let red = [1.0, 0.0, 0.0];
+    let blue = [0.0, 0.0, 1.0];
+    let expect = |knockout: bool| -> Vec<[f64; 3]> {
+        a.iter()
+            .zip(&b)
+            .map(|(fa, fb)| {
+                core::array::from_fn(|c| {
+                    let after_red = painted([1.0; 3], red, fa[c], 0.5, false, false)[c];
+                    painted([after_red; 3], blue, fb[c], 0.5, false, knockout)[c]
+                })
+            })
+            .collect()
+    };
+    let (on, off) = (expect(true), expect(false));
+    let states = "/S << /ca 0.5 >>";
+    let knocked = light_of(&render(doc(states, &object("/S gs")), &striped));
+    let parted = composites(&knocked, &on, &off, 3.0, "stripes, /TK true");
+    assert!(parted > 0, "knocking out and not part somewhere");
+    let plain = light_of(&render(doc(states, &object("/S gs /Off gs")), &striped));
+    composites(&plain, &off, &on, 3.0, "stripes, /TK false");
+}
+
+/// **A Type 3 glyph drawn by an image knocks out as one element** (RC-08.7,
+/// 9.3.8): two overlapping glyphs of a Type 3 font whose procedure draws an
+/// 8 × 8 image mask, red then blue at `ca 0.5` in one text object, leave
+/// where they overlap the blue over the white the object began on, and
+/// where the red alone reaches the red over white: each glyph's procedure is
+/// one element of the object's knockout, gathered between the save and the
+/// restore the interpreter brackets it with. With `/TK` false the blue lies
+/// over the red.
+#[test]
+fn a_type_3_glyph_drawn_by_an_image_knocks_out_as_one_element() {
+    let glyph = stream(
+        "",
+        "8 0 0 0 8 8 d1 q 8 0 0 8 0 0 cm BI /W 1 /H 1 /IM true /BPC 1 ID \u{0} EI Q",
+    );
+    let font = "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 8 8] /FontMatrix [1 0 0 1 0 0] \
+                /CharProcs << /a 7 0 R >> /Encoding << /Type /Encoding /Differences [97 /a] >> \
+                /FirstChar 97 /LastChar 97 /Widths [8] /Resources << >> >>"
+        .to_string();
+    let doc = |prefix: &str| {
+        page(
+            20,
+            16,
+            "<< /ExtGState << /S << /ca 0.5 >> /Off << /TK false >> >> /Font << /T3 6 0 R >> >>",
+            &format!("{prefix} BT /T3 1 Tf 4 4 Td 1 0 0 rg (a) Tj 4 0 Td 0 0 1 rg (a) Tj ET"),
+            &[font.clone(), glyph.clone()],
+        )
+    };
+    let rgb = options(PixelFormat::Rgb8);
+    let at = |bitmap: &Bitmap, x: u32, y: u32| -> [u8; 3] {
+        let i = y as usize * bitmap.stride + x as usize * 3;
+        [bitmap.data[i], bitmap.data[i + 1], bitmap.data[i + 2]]
+    };
+    let knocked = render(doc("/S gs"), &rgb);
+    let plain = render(doc("/S gs /Off gs"), &rgb);
+    // Rows 4 to 11 from the top; the red alone at columns 4 to 7, both at
+    // 8 to 11.
+    for y in 4..12u32 {
+        for x in 4..8u32 {
+            for bitmap in [&knocked, &plain] {
+                let red = at(bitmap, x, y);
+                assert!(
+                    red[0] == 255 && red[1].abs_diff(128) <= 1 && red[2].abs_diff(128) <= 1,
+                    "the red alone at ({x}, {y}): {red:?}"
+                );
+            }
+        }
+        for x in 8..12u32 {
+            let blue = at(&knocked, x, y);
+            assert!(
+                blue[0].abs_diff(128) <= 1 && blue[1].abs_diff(128) <= 1 && blue[2] == 255,
+                "/TK true, the blue over white at ({x}, {y}): {blue:?}"
+            );
+            let over = at(&plain, x, y);
+            assert!(
+                over[0].abs_diff(128) <= 1
+                    && over[1].abs_diff(64) <= 1
+                    && over[2].abs_diff(191) <= 1,
+                "/TK false, the blue over the red at ({x}, {y}): {over:?}"
+            );
+        }
+    }
+}

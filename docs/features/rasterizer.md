@@ -430,8 +430,14 @@ it misses is untouched. A 16-bit buffer computes the same at sixteen bits,
 held to the 8-bit result's bytes. `begin_knockout_over` does the same for an
 implicit knockout group that keeps no buffer (9.3.8's text object): its
 initial state is the canvas as it stood when the group began, kept in a
-`Backdrop` square by square as its elements first reach it
-(`an_element_composites_by_the_clause_s_formula`,
+`Backdrop` square by square as its elements first reach it, a paint drawn in
+stripes taking its three coverages as each colour channel's shape and their
+mean as the alpha's (`begin_knockout_over_stripes`), and an element of several
+paints — a Type 3 glyph's procedure — is gathered by an `ElementScope`, its
+paints compositing among themselves and the union of their shapes weighing
+it at its end (`extend_knockout`, `end_knockout_scope`;
+`an_element_composites_by_the_clause_s_formula`,
+`an_element_of_several_paints_composites_them_and_knocks_out_as_one`,
 `elements_over_a_kept_backdrop_knock_out_to_the_canvas_as_it_stood`).
 
 *Plates.* `PixelFormat::Plates { spots }` is the plates a press prints: cyan,

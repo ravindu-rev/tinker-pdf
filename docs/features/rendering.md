@@ -903,9 +903,14 @@ group keeps no buffer: the canvas as it stood is kept square by square as
 its elements first reach it (`Canvas::begin_knockout_over`), from the
 `Device::begin_text` the object began at, and the group ends at its `ET`. A
 glyph filled and stroked is two elements, the stroke knocking out the fill;
-a Type 3 glyph's procedure, between the save and restore the interpreter
-brackets it with, is one element whose paints composite among themselves
-(`Canvas::extend_knockout`, `end_knockout_scope`). Inside a knockout group
+a glyph drawn in stripes is an element whose shape is its three coverages,
+each colour channel weighed by its own and the alpha by their mean, as a
+stripe composites them (`Canvas::begin_knockout_over_stripes`); a Type 3
+glyph's procedure, between the save and restore the interpreter brackets it
+with, is one element whose paints composite among themselves
+(`Canvas::extend_knockout`, `end_knockout_scope`;
+`glyphs_in_stripes_knock_out_by_each_channel_s_coverage`,
+`a_type_3_glyph_drawn_by_an_image_knocks_out_as_one_element`). Inside a knockout group
 the group's knockout makes each glyph its element already, and forced
 colours knock nothing out. With overprinting off, `B`, `B*`, `b` and `b*`
 and a glyph in mode 2 or 6 make a knockout group of the fill and the stroke
