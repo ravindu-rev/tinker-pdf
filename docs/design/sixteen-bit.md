@@ -422,10 +422,11 @@ are reached only from a 16-bit canvas.
     `sixteen_bit_rendering_is_stable_across_targets`, the SHA-256 of each
     fixture's 16-bit render in the byte order above, pinned on four targets
     and entered in `xtask/src/determinism.rs`'s roster.
-15. **RC-07.16a and RC-07.16b, the speed rows.** MS-04's text page with an
-    embedded face at 150 dpi and its transparency fixture, each at sixteen
-    bits, join the render group beside their 8-bit operations; RC-07.16b
-    takes the figures.
+15. **RC-07.16a, landed, and RC-07.16b, the speed rows.** MS-04's text page
+    with an embedded face at 150 dpi and its transparency fixture, each at
+    sixteen bits, are the render group's `the text page at 150 dpi at 16 bits`
+    and `the transparency fixture at 150 dpi at 16 bits`, beside their 8-bit
+    operations and unmeasured; RC-07.16b takes the figures.
 
 ## Risks
 

@@ -655,6 +655,25 @@ fn blue_first(dpi: f64) -> RenderOptions {
     RenderOptions::at_dpi(dpi)
 }
 
+/// The options RC-07.16a's rows are timed with: `dpi`, handed back at sixteen
+/// bits a component in the default format's order
+/// (`docs/design/sixteen-bit.md`).
+#[cfg(not(tinker_planning_baseline))]
+fn sixteen_bits(dpi: f64) -> RenderOptions {
+    let options = RenderOptions::at_dpi(dpi);
+    RenderOptions {
+        format: options.format.wide(),
+        ..options
+    }
+}
+
+/// The planning baseline has no 16-bit format: its arm draws the page at
+/// eight bits.
+#[cfg(tinker_planning_baseline)]
+fn sixteen_bits(dpi: f64) -> RenderOptions {
+    RenderOptions::at_dpi(dpi)
+}
+
 /// The options RC-06.7a's destination row is timed with: `dpi`, handed back
 /// through the LUT CMYK profile the soft-proofing tests draw through, as an
 /// ICC destination (`docs/design/output-pixel-models.md`, "A destination").
@@ -1007,6 +1026,25 @@ fn render(c: &mut Criterion) {
         });
     });
 
+    // RC-07.16a: the text page beside its default render at sixteen bits a
+    // component, two renders an iteration as that one makes; the planning
+    // baseline, which has no 16-bit format, draws it at eight.
+    group.operation("the text page at 150 dpi at 16 bits", |op| {
+        let text_page: &Page = &text_page;
+        let options = sixteen_bits(150.0);
+        #[cfg(not(tinker_planning_baseline))]
+        assert!(
+            text_page.render(&options).format.is_wide(),
+            "the text page comes back at sixteen bits"
+        );
+        op.per(renders(text_page, 150.0, 2));
+        op.iter(move || {
+            for _ in 0..2 {
+                black_box(text_page.render(&options));
+            }
+        });
+    });
+
     // ---- the command stream -----------------------------------------------
 
     // RC-18's stream of the text page: the page interpreted and written as
@@ -1123,6 +1161,24 @@ fn render(c: &mut Criterion) {
         op.iter(move || {
             for _ in 0..9 {
                 black_box(glass_page.render(&RenderOptions::at_dpi(150.0)));
+            }
+        });
+    });
+    // RC-07.16a: the same nine renders at sixteen bits a component, its groups
+    // and soft masks composited at that depth; at eight in the planning
+    // baseline.
+    group.operation("the transparency fixture at 150 dpi at 16 bits", |op| {
+        let glass_page = fixture("transparency.pdf").page(0).expect("a page");
+        let options = sixteen_bits(150.0);
+        #[cfg(not(tinker_planning_baseline))]
+        assert!(
+            glass_page.render(&options).format.is_wide(),
+            "the transparency fixture comes back at sixteen bits"
+        );
+        op.per(renders(&glass_page, 150.0, 9));
+        op.iter(move || {
+            for _ in 0..9 {
+                black_box(glass_page.render(&options));
             }
         });
     });
