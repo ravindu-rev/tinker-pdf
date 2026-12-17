@@ -1444,9 +1444,7 @@ impl<'a> Shaper<'a> {
                 // The OpenType Indic model's final reordering, after the
                 // basic shaping forms and before the presentation forms.
                 if plan == Plan::Indic && index == INDIC_FINAL_AFTER {
-                    for range in buffer.syllable_ranges() {
-                        move_repha(&mut buffer, range);
-                    }
+                    reorder_finally(&mut buffer, run.script);
                     #[cfg(test)]
                     crate::trace::stage("final reordering", &buffer);
                 }
@@ -2203,7 +2201,7 @@ enum Plan {
     /// The OpenType Indic model: its syllables ([`indic::syllables`]), each
     /// put in place before `GSUB` ([`indic::initial`]),
     /// [`INDIC_GSUB_STAGES`] with the positional features masked, and final
-    /// reordering after the basic shaping forms.
+    /// reordering after the basic shaping forms ([`indic::final_order`]).
     Indic,
     /// A caller who named their own features, taken at their word.
     AsAsked,
@@ -2662,7 +2660,36 @@ fn mark_pref(buffer: &mut Buffer) {
     }
 }
 
-/// Moves a reph to the end of its syllable.
+/// The OpenType Indic model's final reordering of every syllable of
+/// `buffer` ([`indic::final_order`]): its pre-base matras, its reph and its
+/// pre-base reordering form moved where the specification puts them, read
+/// off the place initial reordering gave each glyph, whether `rphf` made it a
+/// reph ([`mark_repha`]) and whether a basic form made it a ligature. A
+/// syllable anything moves in has its clusters merged ([`Buffer::reorder`]).
+fn reorder_finally(buffer: &mut Buffer, script: Script) {
+    for range in buffer.syllable_ranges() {
+        let glyphs: Vec<indic::Settled> = range
+            .clone()
+            .map(|at| {
+                let props = buffer.props(at);
+                indic::Settled {
+                    place: props.indic,
+                    repha: props.repha,
+                    ligature: props.num_comps > 1,
+                }
+            })
+            .collect();
+        let order = indic::final_order(&glyphs, script);
+        if order.iter().enumerate().any(|(n, at)| n != *at) {
+            buffer.reorder(range, &order);
+        }
+    }
+}
+
+/// Moves a reph to the end of its syllable: the Universal Shaping Engine's
+/// plan, whose specification gives the reph no other place. The OpenType
+/// Indic model puts its reph where its script's class does
+/// ([`reorder_finally`]).
 ///
 /// # One case says this, and it says it exactly
 ///
@@ -2674,17 +2701,14 @@ fn mark_pref(buffer: &mut Buffer) {
 /// gid172. Moving the reph to the end is what puts those two next to each
 /// other for it.
 ///
-/// # What is claimed, and what is a guess
+/// # What the Universal Shaping Engine says, and what the Indic model does
 ///
-/// The Indic model gives a face several places a reph may be repositioned to —
-/// after the base, after the first matra, before a post-base matra, at the end
-/// of the syllable — and reads which from the face's own tables. **This
-/// implements one of them and does not read anything.** `SHKNDA-2/12` is the
-/// only case in either vendored corpus with a reph in it, so "the end of the
-/// syllable" is what one fixture says and not a position this crate chose
-/// between alternatives it could see. A face wanting one of the others has no
-/// fixture here and would fail here first, which is the honest state to leave
-/// it in.
+/// *Glyph reordering* moves a reph "to the end of the syllable" where it is
+/// not a pre-base one, and that is this. `SHKNDA-2/12`, the one case in
+/// either vendored corpus with a reph in it, is Kannada and shaped by the
+/// OpenType Indic model, whose script class for RA, `After Postscript`, puts
+/// the reph at the same end there: `indic::final_order` reads the class, the
+/// matras and signs after the main consonant, and the forms the face made.
 fn move_repha(buffer: &mut Buffer, range: Range<usize>) {
     let Some(at) = range.clone().find(|at| buffer.props_repha(*at)) else {
         return;

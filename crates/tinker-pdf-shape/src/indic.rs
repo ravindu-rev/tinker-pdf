@@ -493,7 +493,8 @@ fn broken(mut walk: Walk<'_>) -> Option<usize> {
 /// Matras* puts each matra and sign by its script's *Character reordering
 /// classes*: before the first half form, after the main consonant, after the
 /// subjoined consonants, after the post-base ones. A matra's class is its
-/// position here.
+/// position here, and a reph's class ([`reph_position`]) is read at final
+/// reordering ([`final_order`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Position {
     /// The reph: RA and its halant opening the syllable, or a typed dot reph.
@@ -516,6 +517,9 @@ pub(crate) enum Position {
     BelowBase,
     /// A matra or sign of class `AfterSubscript`.
     AfterSubscript,
+    /// The class `BeforePostscript`, which only a reph takes
+    /// ([`reph_position`]).
+    BeforePostscript,
     /// A post-base consonant, with the halant before it, and a pre-base
     /// reordering one where it has no below-base form.
     PostBase,
@@ -530,8 +534,7 @@ pub(crate) enum Position {
 /// Each script's *Character reordering classes*, transcribed from its
 /// document: the matras and signs it lists, by the position their class puts
 /// them in. A character a table does not list is placed by [`class`]. RA,
-/// the reph, has a class of its own in each table, which final reordering
-/// reads.
+/// the reph, is [`reph_position`]'s.
 static CLASSES: &[(u32, u32, Position)] = {
     use Position::{AfterMain, AfterPostscript, AfterSubscript, BeforeSubscript, PreBaseMatra};
     &[
@@ -1046,11 +1049,249 @@ pub(crate) fn initial(
     }
 }
 
+// --- final reordering (FT-08.14) ------------------------------------------
+
+/// Where each script's reph goes, its document's *Character reordering
+/// classes* row for RA: Devanagari's and Gujarati's `BeforePostscript`,
+/// Bengali's `AfterSubscript`, Gurmukhi's `BeforeSubscript`, Odia's and
+/// Malayalam's `AfterMain`, and Kannada's, Tamil's and Telugu's
+/// `AfterPostscript`.
+pub(crate) fn reph_position(script: Script) -> Position {
+    match script {
+        Script::Devanagari | Script::Gujarati => Position::BeforePostscript,
+        Script::Bengali => Position::AfterSubscript,
+        Script::Gurmukhi => Position::BeforeSubscript,
+        Script::Oriya | Script::Malayalam => Position::AfterMain,
+        _ => Position::AfterPostscript,
+    }
+}
+
+/// What final reordering reads of a glyph of a syllable once the basic
+/// shaping forms have run.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Settled {
+    /// Its place: a substitution's output keeps its input's, a ligature its
+    /// first component's.
+    pub(crate) place: Place,
+    /// Whether it is the syllable's reph, what `rphf` made or a typed dot
+    /// reph.
+    pub(crate) repha: bool,
+    /// Whether it is a ligature of more than one glyph; a halant that is one
+    /// is no standalone halant.
+    pub(crate) ligature: bool,
+}
+
+impl Settled {
+    /// A glyph the main consonant can be: a consonant, an independent vowel
+    /// or a placeholder, or a ligature that starts with one.
+    const fn based(self) -> bool {
+        matches!(
+            self.place.category,
+            Category::Consonant | Category::Vowel | Category::Placeholder
+        )
+    }
+
+    /// A halant that is a glyph of its own: one no basic form took into a
+    /// ligature, which says its consonant took no half form.
+    const fn standalone_halant(self) -> bool {
+        matches!(self.place.category, Category::Halant) && !self.ligature
+    }
+
+    /// A joiner.
+    const fn joiner(self) -> bool {
+        matches!(self.place.category, Category::Zwj | Category::Zwnj)
+    }
+
+    /// A matra, a syllable modifier or a Vedic sign.
+    const fn sign(self) -> bool {
+        matches!(
+            self.place.category,
+            Category::Matra | Category::Modifier | Category::Vedic | Category::Anudatta
+        )
+    }
+}
+
+/// *Reorder characters*, step 4, final reordering, over one syllable's glyphs
+/// after the basic shaping forms: the order they are put in before the
+/// presentation forms run, the glyph drawn `n`th being `order[n]`.
+///
+/// The main consonant is the last glyph that initial reordering put at the
+/// base or before it and that a consonant, vowel or placeholder starts — a
+/// conjunct of half forms and the base is one glyph standing at the first
+/// one's place — the reph aside. A standalone halant is one no basic form
+/// took into a ligature: its consonant took no half form.
+///
+/// - **Reorder matras.** A pre-base matra is moved "after last standalone
+///   halant glyph, after initial matra position and before the main
+///   consonant", and after a `ZWJ` or `ZWNJ` that follows that halant; with
+///   no such halant it stays where initial reordering put it.
+/// - **Reorder reph**, to its script's class ([`reph_position`]): where the
+///   class is not after the post-base forms, after the first standalone
+///   halant between the first consonant after the reph and the main one, and
+///   after a joiner that follows it; else, for a class after the main
+///   consonant, before the first consonant after it not ligated with it and
+///   not a pre-base reordering one, and for a class before the post-base
+///   forms, before the first post-base one; else "immediately before the
+///   first post-base matra, syllable modifier sign or vedic sign that has a
+///   reordering class *after* the intended reph position", so that a matra
+///   of the reph's own class is passed over; "otherwise, ... to the end of
+///   the syllable".
+/// - **Reorder pre-base reordering consonants.** Only a glyph `pref` made
+///   ([`Place::pref`]) is moved: after the last standalone halant before the
+///   main consonant and after the pre-base matra and reph positions, and
+///   after a joiner that follows it, or "immediately before main consonant"
+///   where there is no such halant.
+///
+/// A syllable with no main consonant — a broken one where the face has no
+/// dotted circle — is left as it is.
+pub(crate) fn final_order(glyphs: &[Settled], script: Script) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..glyphs.len()).collect();
+    let settled = |order: &[usize], n: usize| -> Settled {
+        order
+            .get(n)
+            .and_then(|at| glyphs.get(*at))
+            .copied()
+            .unwrap_or_default()
+    };
+    let main = |order: &[usize]| {
+        (0..order.len()).rev().find(|n| {
+            let glyph = settled(order, *n);
+            glyph.place.position <= Position::Base && !glyph.repha && glyph.based()
+        })
+    };
+    // Past a halant at `n`, and past a joiner straight after it.
+    let past = |order: &[usize], n: usize| {
+        let next = n.saturating_add(1);
+        if settled(order, next).joiner() {
+            next.saturating_add(1)
+        } else {
+            next
+        }
+    };
+
+    // Reorder matras.
+    if let Some(base) = main(&order) {
+        let matras: Vec<usize> = (0..base)
+            .filter(|n| settled(&order, *n).place.position == Position::PreBaseMatra)
+            .collect();
+        if let Some(last) = matras.last().copied() {
+            let halant = (last.saturating_add(1)..base)
+                .rev()
+                .find(|n| settled(&order, *n).standalone_halant());
+            if let Some(halant) = halant {
+                let target = past(&order, halant);
+                let moving: Vec<usize> = matras
+                    .iter()
+                    .filter_map(|n| order.get(*n).copied())
+                    .collect();
+                order.retain(|at| !moving.contains(at));
+                let at = target.saturating_sub(moving.len()).min(order.len());
+                order.splice(at..at, moving);
+            }
+        }
+    }
+
+    // Reorder reph.
+    let reph = (0..order.len()).find(|n| settled(&order, *n).repha);
+    if let (Some(reph), Some(base)) = (reph, main(&order)) {
+        let class = reph_position(script);
+        let target = reph_target(&order, &settled, &past, reph, base, class);
+        move_before(&mut order, reph, target);
+    }
+
+    // Reorder pre-base reordering consonants.
+    let pref = (0..order.len()).find(|n| settled(&order, *n).place.pref);
+    if let (Some(pref), Some(base)) = (pref, main(&order)) {
+        if pref > base {
+            let from = (0..base)
+                .rev()
+                .find(|n| {
+                    matches!(
+                        settled(&order, *n).place.position,
+                        Position::Reph | Position::PreBaseMatra
+                    )
+                })
+                .map_or(0, |n| n.saturating_add(1));
+            let target = (from..base)
+                .rev()
+                .find(|n| settled(&order, *n).standalone_halant())
+                .map_or(base, |halant| past(&order, halant));
+            move_before(&mut order, pref, target);
+        }
+    }
+    order
+}
+
+/// Where final reordering puts the reph at `reph`, the main consonant at
+/// `base`: the index of the glyph it goes before, or the syllable's length.
+/// See [`final_order`].
+fn reph_target(
+    order: &[usize],
+    settled: &dyn Fn(&[usize], usize) -> Settled,
+    past: &dyn Fn(&[usize], usize) -> usize,
+    reph: usize,
+    base: usize,
+    class: Position,
+) -> usize {
+    let count = order.len();
+    if class != Position::AfterPostscript {
+        // After the first standalone halant between the first consonant after
+        // the reph and the main one.
+        let first = (reph.saturating_add(1)..=base).find(|n| settled(order, *n).based());
+        let halant =
+            first.and_then(|first| (first..base).find(|n| settled(order, *n).standalone_halant()));
+        if let Some(halant) = halant {
+            return past(order, halant);
+        }
+        // Before the first consonant after the main one that the class puts
+        // the reph before.
+        let wanted = |glyph: Settled| {
+            !glyph.place.pref
+                && match class {
+                    Position::AfterMain | Position::BeforeSubscript => matches!(
+                        glyph.place.position,
+                        Position::BelowBase | Position::PostBase
+                    ),
+                    Position::AfterSubscript | Position::BeforePostscript => {
+                        glyph.place.position == Position::PostBase
+                    }
+                    _ => false,
+                }
+        };
+        if let Some(consonant) =
+            (base.saturating_add(1)..count).find(|n| wanted(settled(order, *n)))
+        {
+            return consonant;
+        }
+    }
+    (base.saturating_add(1)..count)
+        .find(|n| {
+            let glyph = settled(order, *n);
+            glyph.sign() && glyph.place.position > class
+        })
+        .unwrap_or(count)
+}
+
+/// Moves the member at `from` of `order` to stand before the one at
+/// `before`, `before` read as the order stood.
+fn move_before(order: &mut Vec<usize>, from: usize, before: usize) {
+    if from >= order.len() {
+        return;
+    }
+    let moved = order.remove(from);
+    let before = if before > from {
+        before.saturating_sub(1)
+    } else {
+        before
+    };
+    order.insert(before.min(order.len()), moved);
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        category, class, initial, is_ra, syllables, takes, Category, Form, Initial, Offered, Place,
-        Position, Syllable,
+        category, class, final_order, initial, is_ra, reph_position, syllables, takes, Category,
+        Form, Initial, Offered, Place, Position, Settled, Syllable,
     };
     use crate::common::Tag;
     use crate::limits::Limits;
@@ -1584,5 +1825,237 @@ mod tests {
         ] {
             assert_eq!(class(c, category(c)), expected, "U+{:04X}", c as u32);
         }
+    }
+
+    /// A glyph of a syllable after the basic shaping forms, of `category` at
+    /// `position`.
+    fn glyph(category: Category, position: Position) -> Settled {
+        Settled {
+            place: Place {
+                category,
+                position,
+                ..Place::default()
+            },
+            ..Settled::default()
+        }
+    }
+
+    /// The reph `rphf` made, where initial reordering left it.
+    fn reph() -> Settled {
+        Settled {
+            repha: true,
+            ..glyph(Category::Consonant, Position::Reph)
+        }
+    }
+
+    /// A ligature a basic form made of a halant and a consonant after the
+    /// base, at `position`.
+    fn form(position: Position) -> Settled {
+        Settled {
+            ligature: true,
+            ..glyph(Category::Halant, position)
+        }
+    }
+
+    /// FT-08.14: for every reph position the specifications give — after the
+    /// main consonant (Malayalam and Odia), before the subscripts (Gurmukhi),
+    /// after them (Bengali), before the post-base forms (Devanagari and
+    /// Gujarati), after them (Kannada, Tamil, Telugu) — a syllable built for
+    /// it puts the reph there, through each sub-step that reaches it.
+    #[test]
+    fn each_reph_position_is_the_specifications() {
+        use Category::{Consonant, Halant, Matra, Modifier as Sign, Zwj};
+        use Position::{
+            AfterMain, AfterPostscript, AfterSubscript, Base, BeforePostscript, BeforeSubscript,
+            BelowBase, Half, Modifier, PostBase,
+        };
+        // Each script's class.
+        for (script, class) in [
+            (Script::Malayalam, AfterMain),
+            (Script::Oriya, AfterMain),
+            (Script::Gurmukhi, BeforeSubscript),
+            (Script::Bengali, AfterSubscript),
+            (Script::Devanagari, BeforePostscript),
+            (Script::Gujarati, BeforePostscript),
+            (Script::Kannada, AfterPostscript),
+            (Script::Tamil, AfterPostscript),
+            (Script::Telugu, AfterPostscript),
+        ] {
+            assert_eq!(reph_position(script), class, "{script:?}");
+        }
+
+        // The reph, the main consonant, a matra of each class after it, a
+        // below-base and a post-base form, and a modifier.
+        let full = [
+            reph(),                        // 0
+            glyph(Consonant, Base),        // 1, the main consonant
+            glyph(Matra, AfterMain),       // 2
+            form(BelowBase),               // 3
+            glyph(Matra, AfterSubscript),  // 4
+            form(PostBase),                // 5
+            glyph(Matra, AfterPostscript), // 6
+            glyph(Sign, Modifier),         // 7
+        ];
+        // After the main consonant and before the subscripts: before the
+        // first consonant after it (sub-step 3).
+        for script in [Script::Malayalam, Script::Gurmukhi] {
+            assert_eq!(
+                final_order(&full, script),
+                [1, 2, 0, 3, 4, 5, 6, 7],
+                "{script:?}"
+            );
+        }
+        // After the subscripts and before the post-base forms: before the
+        // first post-base one (sub-step 4).
+        for script in [Script::Bengali, Script::Devanagari] {
+            assert_eq!(
+                final_order(&full, script),
+                [1, 2, 3, 4, 0, 5, 6, 7],
+                "{script:?}"
+            );
+        }
+        // After the post-base forms: before the first sign of a later class,
+        // the modifier (sub-step 5).
+        assert_eq!(
+            final_order(&full, Script::Kannada),
+            [1, 2, 3, 4, 5, 6, 0, 7]
+        );
+
+        // With no consonant after the main one, each class goes before the
+        // first matra or sign of a later class than its own, a matra of its
+        // own class passed over (sub-step 5).
+        let signs = [
+            reph(),
+            glyph(Consonant, Base),
+            glyph(Matra, AfterMain),
+            glyph(Matra, AfterSubscript),
+            glyph(Matra, AfterPostscript),
+            glyph(Sign, Modifier),
+        ];
+        for (script, expected) in [
+            (Script::Malayalam, [1, 2, 0, 3, 4, 5]),
+            (Script::Gurmukhi, [1, 2, 0, 3, 4, 5]),
+            (Script::Bengali, [1, 2, 3, 0, 4, 5]),
+            (Script::Devanagari, [1, 2, 3, 0, 4, 5]),
+            (Script::Kannada, [1, 2, 3, 4, 0, 5]),
+        ] {
+            assert_eq!(final_order(&signs, script), expected, "{script:?}");
+        }
+
+        // Nothing after the main consonant but its halant: the end of the
+        // syllable (sub-step 6), `SHKNDA-2/12`'s RA VIRAMA CHA VIRAMA.
+        let dead = [reph(), glyph(Consonant, Base), glyph(Halant, Base)];
+        for script in [Script::Kannada, Script::Devanagari, Script::Malayalam] {
+            assert_eq!(final_order(&dead, script), [1, 2, 0], "{script:?}");
+        }
+
+        // A consonant before the main one that took no half form keeps its
+        // halant: a reph whose class is not after the post-base forms goes
+        // after that halant, and after a joiner that follows it (sub-step 2);
+        // Kannada's goes on to sub-step 5.
+        let explicit = [
+            reph(),
+            glyph(Consonant, Half),
+            glyph(Halant, Half),
+            glyph(Consonant, Base),
+            glyph(Sign, Modifier),
+        ];
+        assert_eq!(final_order(&explicit, Script::Devanagari), [1, 2, 0, 3, 4]);
+        assert_eq!(final_order(&explicit, Script::Kannada), [1, 2, 3, 0, 4]);
+        let joined = [
+            reph(),
+            glyph(Consonant, Half),
+            glyph(Halant, Half),
+            glyph(Zwj, Half),
+            glyph(Consonant, Base),
+        ];
+        assert_eq!(final_order(&joined, Script::Bengali), [1, 2, 3, 0, 4]);
+    }
+
+    /// A pre-base matra moves after the last standalone halant before the
+    /// main consonant, and stays before a half form.
+    #[test]
+    fn a_pre_base_matra_moves_to_the_last_standalone_halant() {
+        use Category::{Consonant, Halant, Matra};
+        use Position::{Base, Half, PreBaseMatra};
+        let explicit = [
+            glyph(Matra, PreBaseMatra),
+            glyph(Consonant, Half),
+            glyph(Halant, Half),
+            glyph(Consonant, Base),
+        ];
+        assert_eq!(final_order(&explicit, Script::Devanagari), [1, 2, 0, 3]);
+        // The half form made: one ligature, no standalone halant, and the
+        // matra stays in front of it.
+        let half = [
+            glyph(Matra, PreBaseMatra),
+            Settled {
+                ligature: true,
+                ..glyph(Consonant, Half)
+            },
+            glyph(Consonant, Base),
+        ];
+        assert_eq!(final_order(&half, Script::Devanagari), [0, 1, 2]);
+        // With a reph: the matra moves first, then the reph after the halant.
+        let both = [
+            reph(),
+            glyph(Matra, PreBaseMatra),
+            glyph(Consonant, Half),
+            glyph(Halant, Half),
+            glyph(Consonant, Base),
+        ];
+        assert_eq!(final_order(&both, Script::Devanagari), [2, 3, 0, 1, 4]);
+    }
+
+    /// Only the glyph `pref` made moves, before the main consonant, after a
+    /// pre-base matra, or after the last standalone halant before it.
+    #[test]
+    fn a_pre_base_reordering_form_moves_before_the_main_consonant() {
+        use Category::{Consonant, Halant, Matra};
+        use Position::{Base, Half, PostBase, PreBaseMatra};
+        let pref = Settled {
+            place: Place {
+                pref: true,
+                ..form(PostBase).place
+            },
+            ..form(PostBase)
+        };
+        assert_eq!(
+            final_order(&[glyph(Consonant, Base), pref], Script::Malayalam),
+            [1, 0]
+        );
+        // Malayalam E, KA and a pre-base RA: E, the RA, KA.
+        assert_eq!(
+            final_order(
+                &[glyph(Matra, PreBaseMatra), glyph(Consonant, Base), pref],
+                Script::Malayalam
+            ),
+            [0, 2, 1]
+        );
+        // After the halant a consonant before the main one kept.
+        assert_eq!(
+            final_order(
+                &[
+                    glyph(Consonant, Half),
+                    glyph(Halant, Half),
+                    glyph(Consonant, Base),
+                    pref
+                ],
+                Script::Telugu
+            ),
+            [0, 1, 3, 2]
+        );
+        // The same pair that `pref` left two glyphs is not moved.
+        assert_eq!(
+            final_order(
+                &[
+                    glyph(Consonant, Base),
+                    glyph(Halant, PostBase),
+                    glyph(Consonant, PostBase)
+                ],
+                Script::Malayalam
+            ),
+            [0, 1, 2]
+        );
     }
 }

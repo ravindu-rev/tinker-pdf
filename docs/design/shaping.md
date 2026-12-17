@@ -1133,7 +1133,7 @@ loses no passing case, so it is **not** applied: FT-08.16 records the gap in
     of 16 with `SHKNDA-1` at 34 and `SHKNDA-3` at 31, every `SHBALI` and
     `SHLANA` row held; `indic.rs`'s base-finding tests over `NotoSansKannada`
     syllables; a Kannada `shape_text` fuzz seed.
-13. **FT-08.14, final reordering.** `indic.rs`'s
+13. **FT-08.14, final reordering** (landed). `indic.rs`'s
     `each_reph_position_is_the_specifications`; `SHKNDA-2/12` still passes.
 14. **FT-08.15, Hangul.** `unicode.rs`'s
     `a_hangul_syllable_decomposes_by_arithmetic`; `shaped_creation.rs`'s

@@ -1416,8 +1416,9 @@ What it does:
   specification applies one cluster at a time applied inside one syllable and
   never across two and its presentation features across them
   (`tests/synthetic.rs`'s `a_confined_feature_does_not_reach_across_a_cluster`
-  holds both), the canonical decomposition of a Brahmic character that has
-  one, and
+  holds both), a reph moved to the end of its syllable after the
+  orthographic unit group, as *Glyph reordering* has it, the canonical
+  decomposition of a Brahmic character that has one, and
   one reordering pause that moves a pre-base glyph to the front of its
   syllable — over the glyphs, through a category each one carries from the
   character it came from, so a conjunct formed before the pause is still
@@ -1498,9 +1499,31 @@ What it does:
   then `nukt`, `akhn`, `rphf`, `rkrf`, `pref`, `blwf`, `half`, `pstf`, `vatu`
   and `cjct`, each its own stage; final reordering; then `init`, `pres`,
   `abvs`, `blws`, `psts`, `haln` and `calt` together; and `rlig`, `liga` and
-  `clig` last. Final reordering moves the reph to the end of its syllable,
-  as the Universal Shaping Engine's pause does (below). A spacing matra keeps
-  the advance its face gives it, as the Universal Shaping Engine's do.
+  `clig` last. A spacing matra keeps the advance its face gives it, as the
+  Universal Shaping Engine's do.
+
+  Final reordering, after the basic shaping forms, reads what they made. The
+  main consonant is the last glyph standing at the base or before it that a
+  consonant, vowel or placeholder starts, so a conjunct of half forms and the
+  base is it; a standalone halant is one no basic form took into a ligature,
+  so its consonant took no half form. A pre-base matra moves after the last
+  standalone halant before the main consonant, and after a joiner after
+  that halant, or stays in front of the half forms. The reph moves to its
+  script's class for RA — after the main consonant in Malayalam and Odia,
+  before the subscripts in Gurmukhi, after them in Bengali, before the
+  post-base forms in Devanagari and Gujarati, after them in Kannada, Tamil
+  and Telugu: after the first standalone halant between the first consonant
+  after it and the main one where the class is not after the post-base
+  forms; else before the first consonant its class puts it before; else
+  before the first matra, modifier or Vedic sign after the main consonant of
+  a later class than its own, a matra of its own class passed over; else to
+  the end of the syllable. A glyph `pref` made, and only such a glyph, moves
+  after the last standalone halant before the main consonant, or right
+  before it. `SHKNDA-2/12`'s reph, Kannada's `After Postscript` with nothing
+  after its main consonant but the halant, goes to the syllable's end, where
+  its fixture draws it; the reph positions of the other eight scripts have
+  no fixture, and `indic.rs`'s `each_reph_position_is_the_specifications`
+  holds each to the specification's statements.
 - **Plans and coverage indexes kept per face.** A caller that keeps a
   `tinker_pdf_shape::Plans` beside a face and makes its shapers with it
   (`Shaper::with_plans`) has each stage's lookups resolved once per
@@ -2218,12 +2241,6 @@ What it does **not** do, each named so it is a backlog and not a mystery:
   word-final `RA` + halant is a dead consonant and not a reph (`SHKNDA-2/7`),
   in a syllable the Universal Shaping Engine's plan shapes as in one the
   OpenType Indic model does.
-- **A reph is moved to the end of its syllable.** `SHKNDA-2/12` is the one
-  case in either corpus with a reph in it, and what it says is that the reph
-  goes last, so that `haln` can reach the consonant and virama it left behind.
-  The Indic model gives a face several positions to choose between and reads
-  which from the face's own tables; this implements one of them and reads
-  nothing.
 - **Canonical ordering.** What is done above is decomposition and not NFD: the
   `Canonical_Combining_Class` sort that would follow it is not applied. No
   case in the corpus is known to need it, so it is a gap rather than a cause.
