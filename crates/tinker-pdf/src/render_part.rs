@@ -41,11 +41,11 @@
 //! for silently drawing nothing — a hidden flag, a pop-up, no appearance, a
 //! collapsed box — is a named [`NotDrawn`] here.
 
-use tinker_pdf_content::{interpret, FontSource, Matrix};
-use tinker_pdf_cos::Object;
+use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage, TextWarning};
+use tinker_pdf_cos::{Dict, Object};
 
 use crate::annotations::MAX_ANNOTS;
-use crate::{annots, Bitmap, Page, RenderOptions};
+use crate::{annots, resources, Bitmap, Page, RenderOptions};
 
 /// Why [`Page::render_form`] or [`Page::render_annotation`] drew nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -270,20 +270,8 @@ impl Page {
         index: usize,
         options: &RenderOptions,
     ) -> Result<Bitmap, RenderPartError> {
-        let entries = self.annots_entries();
-        let count = entries.len().min(MAX_ANNOTS);
-        let entry = entries
-            .get(index)
-            .filter(|_| index < count)
-            .ok_or(RenderPartError::NoSuchAnnotation { index, count })?;
+        let dict = self.annotation_dict(index)?;
         let not_drawn = |why| RenderPartError::AnnotationNotDrawn { index, why };
-
-        let dict = match entry {
-            Object::Ref(r) => self.doc.get(*r).ok().and_then(|o| o.as_dict().cloned()),
-            Object::Dict(d) => Some(d.clone()),
-            _ => None,
-        }
-        .ok_or(not_drawn(NotDrawn::NotADictionary))?;
 
         // The operation is made before the appearance is decoded, so the
         // decode counts too.
@@ -306,6 +294,68 @@ impl Page {
                 });
             }),
         )
+    }
+
+    /// The text one of the page's annotations draws, read as
+    /// [`Page::text`] reads the page's own.
+    ///
+    /// `index` is its position in `/Annots`, as for
+    /// [`Page::render_annotation`], and what is read is exactly what that
+    /// draws with the default [`RenderOptions`]: its flags and `/OC` read for
+    /// a render with no usage (12.5.3), the normal appearance in its `/AS`
+    /// state, 12.5.5's fit onto `/Rect`, its `/BBox` clip, its names resolved
+    /// in its own `/Resources`, and `/NoZoom` and `/NoRotate` placed for a
+    /// magnification of 1 and the page's `/Rotate`. The characters are in
+    /// page user space, y upward, as [`Page::text`]'s are, and each line is in
+    /// logical order (ruling 14). A sequence the appearance opens is in the
+    /// appearance stream, so its characters carry that stream's reference,
+    /// packed `num << 16 | gen`, as [`TextChar::stream`](crate::TextChar)
+    /// (14.7.4.2), and a structure element naming it there finds them. A font
+    /// the appearance names and cannot resolve is a
+    /// [`TextWarning::UnknownFont`]. [`Page::text`] reads none of it.
+    ///
+    /// # Errors
+    ///
+    /// [`Page::render_annotation`]'s: [`RenderPartError::NoSuchAnnotation`]
+    /// for an index past the list, and [`RenderPartError::AnnotationNotDrawn`]
+    /// with the [`NotDrawn`] reason for an entry that draws nothing.
+    pub fn annotation_text(&self, index: usize) -> Result<TextPage, RenderPartError> {
+        let dict = self.annotation_dict(index)?;
+        // A text extraction's operation, as `Page::text`'s: no glyph a font
+        // does not carry is reported, and no provider is consulted.
+        let op = resources::Operation::new(None).reporting_no_glyphs();
+        let appearance = annots::prepare(&self.doc, &dict, &op)
+            .map_err(|why| RenderPartError::AnnotationNotDrawn { index, why })?;
+        let placement = annots::Placement::new(1.0, self.inner.rotation);
+        let mut device = TextDevice::new();
+        let missing =
+            annots::read_prepared(&self.doc, &appearance, None, &mut device, &op, placement);
+        for name in missing {
+            device.warn(TextWarning::UnknownFont { name });
+        }
+        let mut page = device.finish();
+        self.put_in_logical_order(&mut page);
+        Ok(page)
+    }
+
+    /// The annotation dictionary at `index` of `/Annots`, as
+    /// [`Page::render_annotation`] and [`Page::annotation_text`] look it up.
+    fn annotation_dict(&self, index: usize) -> Result<Dict, RenderPartError> {
+        let entries = self.annots_entries();
+        let count = entries.len().min(MAX_ANNOTS);
+        let entry = entries
+            .get(index)
+            .filter(|_| index < count)
+            .ok_or(RenderPartError::NoSuchAnnotation { index, count })?;
+        match entry {
+            Object::Ref(r) => self.doc.get(*r).ok().and_then(|o| o.as_dict().cloned()),
+            Object::Dict(d) => Some(d.clone()),
+            _ => None,
+        }
+        .ok_or(RenderPartError::AnnotationNotDrawn {
+            index,
+            why: NotDrawn::NotADictionary,
+        })
     }
 
     /// The page's `/Annots` array, resolved, or nothing.

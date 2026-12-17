@@ -70,6 +70,11 @@ fuzz_target!(|data: &[u8]| {
     // uses — so a colour space, a mask or a palette the renderer never reads
     // this way is parsed here.
     let _ = page.images();
+    // Each annotation's appearance read as text, prepared as its render
+    // prepares it: the flags, the `/AS` state and 12.5.5's fit.
+    for index in 0..page.annotations().len() {
+        let _ = page.annotation_text(index);
+    }
     // The spot-colorant inventory: every scope a render enters and every
     // space in it, names read and nothing evaluated, over resources the input
     // shapes — cycles, depth and `/DeviceN` attributes included.

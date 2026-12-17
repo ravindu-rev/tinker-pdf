@@ -13,7 +13,7 @@
 
 use std::sync::Arc;
 
-use tinker_pdf_content::{interpret, Device, Event, Matrix};
+use tinker_pdf_content::{interpret, interpret_stream, Device, Event, Matrix};
 use tinker_pdf_cos::{pages as cos_pages, CosDocument, Dict, Object, Rect};
 use tinker_pdf_render::{DisplayRecorder, Renderer};
 
@@ -499,6 +499,10 @@ pub(crate) struct Appearance {
     resources: Dict,
     no_zoom: bool,
     no_rotate: bool,
+    /// The appearance stream's own reference, packed `num << 16 | gen` as a
+    /// form's identity is ([`tinker_pdf_content::Form::stream`]): the stream
+    /// a sequence it opens is in (14.7.4.2).
+    stream: u64,
 }
 
 impl Appearance {
@@ -627,6 +631,7 @@ pub(crate) fn prepare(
         resources,
         no_zoom: flags.no_zoom(),
         no_rotate: flags.no_rotate(),
+        stream: (u64::from(form.num) << 16) | u64::from(form.gen),
     })
 }
 
@@ -749,6 +754,32 @@ pub(crate) fn draw_prepared(
         &resources,
     );
     device.pop_scope();
+}
+
+/// What [`draw_prepared`] draws, read by `device`, which resolves no image,
+/// shading or pattern and so is handed no scope: the same content, its
+/// `/BBox` clip before it, through the same transform under `placement`, its
+/// names resolved in the appearance's own resources and each sequence it
+/// opens in the appearance stream (14.7.4.2, [`interpret_stream`]). Returns
+/// the fonts those resources name and could not resolve.
+pub(crate) fn read_prepared(
+    doc: &Arc<CosDocument>,
+    appearance: &Appearance,
+    provider: Option<&Arc<dyn FontProvider>>,
+    device: &mut impl Device,
+    op: &Operation,
+    placement: Placement,
+) -> Vec<String> {
+    let resources =
+        PageResources::from_dict_in(doc, appearance.resources.clone(), provider, op.clone());
+    interpret_stream(
+        &appearance.content,
+        appearance.transform_at(placement),
+        device,
+        &resources,
+        appearance.stream,
+    );
+    resources.missing_fonts()
 }
 
 /// The `/AP` `/N` stream, following `/AS` when the appearance has states.

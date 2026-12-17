@@ -880,7 +880,31 @@ page's text, warnings included, is its serial text
 ([rendering](rendering.md)'s page walks; `Document::walk_pages` is the walk
 for a caller that wants each page's `text_counted` stats, which say where the
 page was read). `Page::text_with` reads on the calling thread whatever
-`parallelism` says. `TextPage`
+`parallelism` says.
+
+**An annotation's text.** `Page::annotation_text(index)` reads what
+`Page::render_annotation` draws with the default options, as `Page::text`
+reads the page: the annotation at `index` of `/Annots`, looked up as the
+render looks it up, prepared by the same `annots::prepare` — its flags and
+`/OC` read for a render with no usage, the normal appearance in its `/AS`
+state, 12.5.5's fit onto `/Rect`, the `/BBox` clip — and interpreted by
+`annots::read_prepared` through that fit, `/NoZoom` and `/NoRotate` placed
+for a magnification of 1 and the page's `/Rotate`, its names resolved in the
+appearance's own `/Resources`, into the text device. The `TextPage` is in
+page user space, its lines in logical order (ruling 14); a font the
+appearance names and cannot resolve is a `TextWarning::UnknownFont`. The
+appearance is run by `interpret_stream` with the appearance stream's own
+reference, packed `num << 16 | gen` as a form's is, so a sequence it opens
+is in that stream (`TextChar::stream`, 14.7.4.2) and a form it runs that is
+the appearance again is not run. The errors are the render's:
+`RenderPartError::NoSuchAnnotation` past the list, and
+`AnnotationNotDrawn` with its `NotDrawn` for an entry that draws nothing — a
+pop-up, a hidden annotation, one with no appearance. `Page::text` reads no
+annotation (`annotation_text.rs`'s
+`each_subtype_reads_the_text_its_appearance_draws` and
+`the_writers_own_appearances_read_back`).
+
+`TextPage`
 offers `plain_text()` (one line per line), `lines()` (flattened), and
 `search(needle)` — literal, case-insensitive, one `Quad` per match, mapped
 back to the glyphs it covers. `Quad` carries four corners and
@@ -1639,7 +1663,7 @@ crate has an API of its own; see [architecture](../architecture.md).
 | An `/MCR` whose `/Stm` does not name a content stream | `StructureWarning::ContentStreamNotAStream { element, stream }` | a stream is always indirect (7.3.8), so the value names nothing that could hold a sequence; read as though `/Stm` were absent rather than keyed on an object with no content, which would make the sequence findable nowhere | 14.7.4.2 |
 | An `/MCR` carrying `/StmOwn` without the `/Stm` it qualifies | `StructureWarning::StreamOwnerWithoutStream { element, owner }` | Table 324 permits the owner only beside a stream; an owner alone names the owner of a stream nobody named, so it is dropped | 14.7.4.2 |
 | An `/MCR` with no `/Stm` whose `/MCID` is in no page-stream sequence but in exactly one other stream on the page | `StructureWarning::ContentStreamAssumed { page, mcid }` | a producer that tags content inside a form and omits `/Stm` writes something 14.7.4.2 does not define; where one reading exists it is taken and named, and where two streams share the identifier it is refused, because that is the collision `/Stm` exists to resolve | 14.7.4.2 |
-| A marked-content sequence in a stream `/StmOwn` says another object owns — an annotation's `/AP` | — | page text extraction runs the page's stream and the forms it invokes, never an annotation's appearance, so such a reference matches nothing here rather than taking whatever else shares its number; extracting appearance-stream text is separate work | 14.7.4.2, 12.5.5; [ROADMAP](../ROADMAP.md) FT-27 |
+| A marked-content sequence in a stream `/StmOwn` says another object owns — an annotation's `/AP` | — | page text extraction runs the page's stream and the forms it invokes, never an annotation's appearance, so such a reference matches nothing here rather than taking whatever else shares its number; `Page::annotation_text` reads an appearance's text apart, its sequences in the appearance stream, and the structured view joining it is roadmap | 14.7.4.2, 12.5.5; [ROADMAP](../ROADMAP.md) FT-27 |
 | Images inside a tiling pattern's cell, a soft-mask group or an annotation appearance | `Page::images()` does not list them | none is a drawing of the page's content: the renderer reaches a pattern cell and a mask group through its own device, not through the interpreter's `Do`, and an appearance belongs to the annotation | 8.7.3, 11.6.5, 12.5.5 |
 | A JPEG 2000 image's own opacity channel in extraction | `PageImage::samples` holds the colour channels only | `/SMaskInData` decides what the channel means (8.9.5.4), and a soft mask carried out of the codestream is not an `/SMask` image the type can name; the renderer applies it | 8.9.5.4 |
 | A table attribute with a value Table 349 does not define — a `/Scope` that is not `/Row`, `/Column` or `/Both`, a span below one, a `/Headers` entry that is not a string | `StructureWarning::AttributeIgnored { element, owner, key }` | read as absent rather than guessed at; the element and its other attributes are read as usual, so a table whose headers head nothing stays distinguishable from one that said something this reader could not read | 14.8.5.7 |

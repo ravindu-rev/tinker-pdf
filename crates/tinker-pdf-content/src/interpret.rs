@@ -1460,7 +1460,22 @@ pub fn interpret<D: Device, F: FontSource>(
     device: &mut D,
     fonts: &F,
 ) {
-    interpret_steps(content, initial, device, fonts);
+    interpret_steps(content, initial, device, fonts, 0);
+}
+
+/// [`interpret`] for a stream reached by reference, with no name to run it
+/// by — an annotation's appearance (12.5.5) — whose own indirect reference,
+/// packed as [`Form::stream`] packs a form's, is `stream`: each marked-content
+/// sequence it opens carries it as [`MarkedProps::stream`] (14.7.4.2), and a
+/// form it runs that is this stream again is not run. `0` is [`interpret`].
+pub fn interpret_stream<D: Device, F: FontSource>(
+    content: &[u8],
+    initial: Matrix,
+    device: &mut D,
+    fonts: &F,
+    stream: u64,
+) {
+    interpret_steps(content, initial, device, fonts, stream);
 }
 
 /// [`interpret`], counting what the run read into `work`: every token the
@@ -1479,7 +1494,7 @@ pub fn interpret_counted<D: Device, F: FontSource>(
     fonts: &F,
     work: &Work,
 ) {
-    let steps = interpret_steps(content, initial, device, fonts);
+    let steps = interpret_steps(content, initial, device, fonts, 0);
     work.add(Counter::ContentTokensRead, steps.tokens);
     work.add(Counter::OperatorsRun, steps.operators);
 }
@@ -1502,8 +1517,12 @@ fn interpret_steps<F: FontSource>(
     initial: Matrix,
     device: &mut dyn Device,
     fonts: &F,
+    stream: u64,
 ) -> Steps {
     let mut interp = Interpreter::new(device, fonts, initial, content.len());
+    if stream != 0 {
+        interp.streams.push(stream);
+    }
     interp.run(content);
     // 14.6.2: a stream may end with scopes still open, and a device left
     // inside one would treat everything after it as part of that layer.

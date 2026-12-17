@@ -331,6 +331,11 @@ fn exercise(bytes: Vec<u8>) {
         // — its space, palette, masks and samples — which the renderer reads
         // only as far as drawing needs.
         let _ = page.images();
+        // And each annotation's appearance read as text, through the
+        // preparation its render takes: flags, `/AS`, the fit onto `/Rect`.
+        for index in 0..page.annotations().len() {
+            let _ = page.annotation_text(index);
+        }
 
         // Deliberately coarse: a mutated file may claim a vast page box, and
         // the interesting failures are in the operators rather than in how
