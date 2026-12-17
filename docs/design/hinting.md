@@ -1392,11 +1392,18 @@ composite glyph's assembled from its components.
   least half the shorter's, the distance between them is above zero and at
   most `upem / 4`, and each is the other's nearest such partner — of two as
   near, the one found first. An edge in no pair stays a single edge.
-  `autohint::GlyphAnalysis` holds a glyph's segments and its stems, each stem
-  its two edges and its width.
 - **Zones.** A horizontal edge is linked to a zone of its glyph's writing
   system — a top edge to a top zone, a bottom edge to a bottom zone — where
-  it lies within the zone or within `upem / 100` of it.
+  its position lies within the zone, from its flat position to where its
+  round characters reach, or within `upem / 100` of it; where two would take
+  it, the nearer, and of two as near, the first of baseline, x-height, cap
+  height, ascender and descender. A vertical edge, and an edge of a glyph of
+  no writing system, is linked to none.
+
+`autohint::GlyphAnalysis` holds a glyph's segments, each with the zone it is
+linked to, and its stems, each its two edges and its width;
+`FaceAnalysis::glyph` analyses a glyph of the face with its writing system's
+zones.
 
 #### Fitting across the baseline
 

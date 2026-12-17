@@ -3,7 +3,8 @@
 //! writing system's baseline, x-height, capitals, ascenders and descenders
 //! stand, and how wide its standard stems are ([`FaceAnalysis`]) — and a
 //! glyph's polygon split into segments, its opposite segments paired into
-//! stems ([`GlyphAnalysis`]).
+//! stems and its horizontal edges linked to the zones of its writing system
+//! they fall in ([`GlyphAnalysis`]).
 //!
 //! No specification states an autohinter, so every rule and threshold here is
 //! this engine's, stated in the design document and held to it by
@@ -134,6 +135,24 @@ impl Zone {
             self.flat + self.overshoot
         } else {
             self.flat - self.overshoot
+        }
+    }
+
+    /// How far `y` lies outside the zone — the span from its flat position
+    /// to where its round characters reach — in font units: zero within it.
+    #[must_use]
+    pub fn distance(&self, y: f64) -> f64 {
+        let (low, high) = if self.kind.is_top() {
+            (self.flat, self.reach())
+        } else {
+            (self.reach(), self.flat)
+        };
+        if y < low {
+            low - y
+        } else if y > high {
+            y - high
+        } else {
+            0.0
         }
     }
 }
@@ -379,6 +398,18 @@ impl FaceAnalysis {
             .filter(|&&(g, _)| g == glyph)
             .map(|&(_, system)| system)
     }
+
+    /// Glyph `glyph` of this face analysed, from its `outline` in font units
+    /// (`docs/design/hinting.md`, "Glyph analysis"): its segments and stems,
+    /// and its horizontal edges linked to the zones of its writing system. A
+    /// glyph of no writing system measured has no edge linked.
+    #[must_use]
+    pub fn glyph(&self, glyph: u16, outline: &Outline) -> GlyphAnalysis {
+        let zones = self
+            .system_of(glyph)
+            .map_or(&[][..], |system| &self.metrics(system).zones);
+        GlyphAnalysis::new(outline, self.units_per_em, zones)
+    }
 }
 
 /// Whether a units-per-em is one the thresholds can be taken from.
@@ -465,7 +496,7 @@ impl<F: FnMut(u16) -> Option<Outline>> Reader<'_, F> {
             let Some(shape) = self.shape(c) else {
                 continue;
             };
-            let analysis = GlyphAnalysis::of_shape(shape, units_per_em);
+            let analysis = GlyphAnalysis::of_shape(shape, units_per_em, &[]);
             let narrowest = analysis
                 .stems
                 .iter()
@@ -505,7 +536,7 @@ fn median(mut values: Vec<f64>) -> Option<f64> {
 
 /// Which edge of the ink a segment is: its axis, and the side of it its ink
 /// lies on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Edge {
     /// A horizontal segment with ink above it.
     Bottom,
@@ -544,6 +575,12 @@ pub struct Segment {
     pub high: f64,
     /// Whether it holds an edge to or from an off-curve point.
     pub round: bool,
+    /// The zone it is linked to: for a top edge a top zone and for a bottom
+    /// edge a bottom zone of its glyph's writing system, that it lies within
+    /// or within a hundredth of an em of — of two, the nearer, and of two as
+    /// near, the first in [`ZoneKind`]'s order. A vertical edge is linked to
+    /// none.
+    pub zone: Option<ZoneKind>,
 }
 
 impl Segment {
@@ -582,21 +619,46 @@ pub struct GlyphAnalysis {
 }
 
 impl GlyphAnalysis {
-    /// Analyses `outline`, in font units of a face of `units_per_em`: a
+    /// Analyses `outline`, in font units of a face of `units_per_em`, linking
+    /// its horizontal edges to `zones`, its writing system's in
+    /// [`ZoneKind`]'s order as [`Metrics::zones`] holds them: a
     /// `units_per_em` that is not a finite number above zero finds nothing.
     #[must_use]
-    pub fn new(outline: &Outline, units_per_em: f64) -> GlyphAnalysis {
-        GlyphAnalysis::of_shape(&Shape::read(outline), units_per_em)
+    pub fn new(outline: &Outline, units_per_em: f64, zones: &[Zone]) -> GlyphAnalysis {
+        GlyphAnalysis::of_shape(&Shape::read(outline), units_per_em, zones)
     }
 
-    fn of_shape(shape: &Shape, units_per_em: f64) -> GlyphAnalysis {
+    fn of_shape(shape: &Shape, units_per_em: f64, zones: &[Zone]) -> GlyphAnalysis {
         if !usable(units_per_em) {
             return GlyphAnalysis::default();
         }
-        let segments = segments(shape, units_per_em);
+        let mut segments = segments(shape, units_per_em);
+        let fuzz = units_per_em / 100.0;
+        for segment in &mut segments {
+            segment.zone = zone_of(segment, zones, fuzz);
+        }
         let stems = stems(&segments, units_per_em);
         GlyphAnalysis { segments, stems }
     }
+}
+
+/// The zone a horizontal edge is linked to: of `zones` that hold its kind of
+/// extreme — tops for a top edge, bottoms for a bottom edge — the nearest
+/// that it lies within or within `fuzz` of, the first of two as near.
+fn zone_of(segment: &Segment, zones: &[Zone], fuzz: f64) -> Option<ZoneKind> {
+    let top = match segment.edge {
+        Edge::Top => true,
+        Edge::Bottom => false,
+        Edge::Left | Edge::Right => return None,
+    };
+    let mut nearest: Option<(f64, ZoneKind)> = None;
+    for zone in zones.iter().filter(|zone| zone.kind.is_top() == top) {
+        let distance = zone.distance(segment.position);
+        if distance <= fuzz && nearest.is_none_or(|(near, _)| distance < near) {
+            nearest = Some((distance, zone.kind));
+        }
+    }
+    nearest.map(|(_, kind)| kind)
 }
 
 /// A point of a polygon, in font units, and whether it is on the curve.
@@ -831,6 +893,7 @@ fn segment(run: &[Step], ink_left: bool, least: f64) -> Option<Segment> {
         low,
         high,
         round,
+        zone: None,
     })
 }
 

@@ -69,10 +69,13 @@ writing system of the lowest character that reaches it.
 `FaceAnalysis::of_truetype` reads a TrueType face's `cmap` and `glyf`.
 `GlyphAnalysis` reads a glyph's contours as the polygons through their points,
 splits them into horizontal and vertical segments by direction and length,
-takes the ink's side from the winding and pairs opposite segments into stems,
-reading no outline of more than 65 536 segments and keeping at most 256
-segments a glyph (ruling 1). Nothing in a render calls it: under
-`Hinting::FontOrAuto` a face that carries no hints draws unhinted.
+takes the ink's side from the winding, pairs opposite segments into stems and
+links each horizontal edge to the zone of its glyph's writing system it lies
+within or a hundredth of an em of, reading no outline of more than 65 536
+segments and keeping at most 256 segments a glyph (ruling 1);
+`FaceAnalysis::glyph` analyses a glyph with its own system's zones. Nothing in
+a render calls it: under `Hinting::FontOrAuto` a face that carries no hints
+draws unhinted.
 
 A CFF or Type 1 glyph's declared hints are fitted by `stem_hints::fit`
 ([design](../design/hinting.md), *CFF and Type 1 hint application*), by the
@@ -2642,7 +2645,18 @@ corpora already vendored here. So every name stays on the list.
   narrowest stem of the first stem character with one, an `l`'s foot serif
   passed over for its stem; a missing or empty reference character giving no
   zone; and Latin, Greek and Cyrillic each measured apart, a glyph two
-  systems' characters reach taking the lower's.
+  systems' characters reach taking the lower's. And its glyph analysis, over
+  outlines drawn segment by segment: segments where quadratic and cubic
+  contours drew them, in either winding, each straight or round, an edge one
+  in fourteen off its axis on it and one in thirteen not, a fiftieth of an em
+  the least length; stems where opposite segments overlap by half the
+  shorter, are a quarter em apart at most and more than nothing, and are each
+  other's nearest, the first of two as near; an edge linked to the zone it
+  lies within or a hundredth of an em of, the nearer of two and the first of
+  two as near; a diagonal stroke, a ring whose points sit off its extremes and
+  a disc wider than a quarter em making no stem; and a hostile glyph held to
+  256 segments, an outline of more than 65 536 segments unread and a contour
+  past 2^24 units or not finite passed over.
 - `crates/tinker-pdf/src/fonts.rs` — a face described from its own tables:
   the typographic names preferred, weight, PANOSE, family class, ranges,
   italic and fixed pitch from each table that says them, the characters a

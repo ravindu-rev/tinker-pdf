@@ -1,10 +1,10 @@
 //! The autohinter's analysis, held to `docs/design/hinting.md`'s "Face
-//! analysis" (FT-04d.2).
+//! analysis" (FT-04d.2) and "Glyph analysis" (FT-04d.3).
 //!
-//! Every face here is a TrueType face built byte by byte, each reference
-//! glyph drawn from the metrics its test states, so every zone and stem a test
-//! expects is one it drew: a top or a bottom where the test put it, a stem as
-//! wide as the test made it.
+//! Every face here is a TrueType face built byte by byte, and every other
+//! outline is drawn segment by segment, each from the metrics its test
+//! states, so every zone, segment and stem a test expects is one it drew: a
+//! top or a bottom where the test put it, a stem as wide as the test made it.
 
 use super::*;
 
@@ -156,7 +156,7 @@ fn measured(units_per_em: u16, glyphs: &[Glyph]) -> FaceAnalysis {
 }
 
 /// A contour run the other way round, from the same first point.
-fn reversed(mut contour: Contour) -> Contour {
+fn reversed<T>(mut contour: Vec<T>) -> Vec<T> {
     contour.reverse();
     contour.rotate_right(1);
     contour
@@ -694,4 +694,643 @@ fn cyrillic_zones_and_stems_are_measured() {
     assert_eq!(analysis.system_of(id(O)), Some(WritingSystem::Latin));
     assert_eq!(analysis.system_of(id(HA)), Some(WritingSystem::Cyrillic));
     assert_eq!(analysis.system_of(id('\u{05D0}')), None);
+}
+
+/// A point of an outline drawn segment by segment: across and up in font
+/// units, and on the curve.
+type Q = (f64, f64, bool);
+
+/// The outline of `contours`, each from its first point, which is on the
+/// curve: a line to each point on the curve that follows one, a quadratic
+/// through one point off the curve and a cubic through two, the last back to
+/// the first, and a close.
+fn drawn(contours: &[Vec<Q>]) -> Outline {
+    let mut drawn = Outline::default();
+    for contour in contours {
+        let (x, y, _) = contour[0];
+        drawn.push(outline::Segment::MoveTo { x, y });
+        let mut off: Vec<(f64, f64)> = Vec::new();
+        for &(x, y, on) in contour[1..].iter().chain(&contour[..1]) {
+            if !on {
+                off.push((x, y));
+                continue;
+            }
+            drawn.push(match off[..] {
+                [] => outline::Segment::LineTo { x, y },
+                [(cx, cy)] => outline::Segment::QuadTo { cx, cy, x, y },
+                [(c1x, c1y), (c2x, c2y)] => outline::Segment::CurveTo {
+                    c1x,
+                    c1y,
+                    c2x,
+                    c2y,
+                    x,
+                    y,
+                },
+                _ => panic!("a test contour has at most two points off the curve in a row"),
+            });
+            off.clear();
+        }
+        drawn.push(outline::Segment::Close);
+    }
+    drawn
+}
+
+/// A segment as a test states it: its edge, its position, the extent along
+/// it from `low` to `high`, and whether it is round.
+type Found = (Edge, f64, f64, f64, bool);
+
+/// `analysis`'s segments as tests state them, in a fixed order.
+fn found(analysis: &GlyphAnalysis) -> Vec<Found> {
+    sorted(
+        analysis
+            .segments
+            .iter()
+            .map(|s| (s.edge, s.position, s.low, s.high, s.round))
+            .collect(),
+    )
+}
+
+/// Segments as tests state them, by edge, then position, then extent.
+fn sorted(mut segments: Vec<Found>) -> Vec<Found> {
+    segments.sort_by(|a, b| {
+        a.0.cmp(&b.0)
+            .then(a.1.total_cmp(&b.1))
+            .then(a.2.total_cmp(&b.2))
+    });
+    segments
+}
+
+/// A stem as a test states it: whether it is horizontal, its low and high
+/// edges' positions and its width.
+type Paired = (bool, f64, f64, f64);
+
+/// `analysis`'s stems as tests state them, in a fixed order.
+fn paired(analysis: &GlyphAnalysis) -> Vec<Paired> {
+    let mut stems: Vec<Paired> = analysis
+        .stems
+        .iter()
+        .map(|stem| {
+            let position = |at: usize| analysis.segments[at].position;
+            (
+                stem.horizontal,
+                position(stem.low),
+                position(stem.high),
+                stem.width,
+            )
+        })
+        .collect();
+    stems.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then(a.1.total_cmp(&b.1))
+            .then(a.2.total_cmp(&b.2))
+    });
+    stems
+}
+
+/// The D most glyph tests analyse, its outer contour anticlockwise: a stem
+/// from 0 to 100 across, bars from 0 to 100 and 600 to 700 up, and a bowl
+/// whose outside reaches 600 and inside 500, through two quadratic curves
+/// whose control points are its corners.
+fn quadratic_d() -> Vec<Contour> {
+    vec![
+        vec![
+            (0, 0, true),
+            (300, 0, true),
+            (600, 0, false),
+            (600, 350, true),
+            (600, 700, false),
+            (300, 700, true),
+            (0, 700, true),
+        ],
+        vec![
+            (100, 100, true),
+            (100, 600, true),
+            (300, 600, true),
+            (500, 600, false),
+            (500, 350, true),
+            (500, 100, false),
+            (300, 100, true),
+        ],
+    ]
+}
+
+/// The same D's bowl drawn with cubic curves, as a CFF or Type 1 program
+/// draws it: each handle level or plumb, 165 long outside and 110 inside, its
+/// end 165 or 160 from the extreme it leaves.
+fn cubic_d() -> Vec<Vec<Q>> {
+    vec![
+        vec![
+            (0.0, 0.0, true),
+            (300.0, 0.0, true),
+            (465.0, 0.0, false),
+            (600.0, 185.0, false),
+            (600.0, 350.0, true),
+            (600.0, 515.0, false),
+            (465.0, 700.0, false),
+            (300.0, 700.0, true),
+            (0.0, 700.0, true),
+        ],
+        vec![
+            (100.0, 100.0, true),
+            (100.0, 600.0, true),
+            (300.0, 600.0, true),
+            (410.0, 600.0, false),
+            (500.0, 510.0, false),
+            (500.0, 350.0, true),
+            (500.0, 190.0, false),
+            (410.0, 100.0, false),
+            (300.0, 100.0, true),
+        ],
+    ]
+}
+
+/// The first glyph of a face of `contours` at 1 000 units an em, read through
+/// `glyf` as the format states it.
+fn truetype_outline(contours: Vec<Contour>) -> Outline {
+    let bytes = face(1_000, &[glyph(&['D'], contours)], &[]);
+    let sfnt = Sfnt::parse(&bytes).expect("the test face parses");
+    glyf::outline(&sfnt, 1).expect("glyf reads every glyph")
+}
+
+#[test]
+fn segments_are_found_where_the_test_drew_them() {
+    // Through `glyf`: the D's straight edges are not round, and the runs its
+    // curves' control points lie on are.
+    let quadratic = sorted(vec![
+        (Edge::Bottom, 0.0, 0.0, 600.0, true),
+        (Edge::Top, 700.0, 0.0, 600.0, true),
+        (Edge::Left, 0.0, 0.0, 700.0, false),
+        (Edge::Right, 600.0, 0.0, 700.0, true),
+        // The counter: the bars' inner sides, the stem's right side and the
+        // bowl's inside.
+        (Edge::Top, 100.0, 100.0, 500.0, true),
+        (Edge::Bottom, 600.0, 100.0, 500.0, true),
+        (Edge::Right, 100.0, 100.0, 600.0, false),
+        (Edge::Left, 500.0, 100.0, 600.0, true),
+    ]);
+    let d = quadratic_d();
+    for contours in [d.clone(), d.into_iter().map(reversed).collect()] {
+        let analysis = GlyphAnalysis::new(&truetype_outline(contours), 1_000.0, &[]);
+        assert_eq!(found(&analysis), quadratic);
+    }
+
+    // Drawn with cubics: the runs stop where the handles slant away.
+    let cubic = sorted(vec![
+        (Edge::Bottom, 0.0, 0.0, 465.0, true),
+        (Edge::Top, 700.0, 0.0, 465.0, true),
+        (Edge::Left, 0.0, 0.0, 700.0, false),
+        (Edge::Right, 600.0, 185.0, 515.0, true),
+        (Edge::Top, 100.0, 100.0, 410.0, true),
+        (Edge::Bottom, 600.0, 100.0, 410.0, true),
+        (Edge::Right, 100.0, 100.0, 600.0, false),
+        (Edge::Left, 500.0, 190.0, 510.0, true),
+    ]);
+    let d = cubic_d();
+    for contours in [d.clone(), d.into_iter().map(reversed).collect()] {
+        let analysis = GlyphAnalysis::new(&drawn(&contours), 1_000.0, &[]);
+        assert_eq!(found(&analysis), cubic);
+    }
+
+    // An edge one in fourteen off its axis is on it; one in thirteen is not.
+    // A segment of one edge stands at its edge's midpoint.
+    for (run, level) in [(280.0, true), (260.0, false)] {
+        let slab = drawn(&[vec![
+            (0.0, 0.0, true),
+            (run, 20.0, true),
+            (run, 120.0, true),
+            (0.0, 100.0, true),
+        ]]);
+        let analysis = GlyphAnalysis::new(&slab, 1_000.0, &[]);
+        let horizontal: Vec<&Segment> = analysis
+            .segments
+            .iter()
+            .filter(|s| s.edge.is_horizontal())
+            .collect();
+        if level {
+            assert_eq!(horizontal.len(), 2);
+            for (segment, (edge, middle)) in horizontal
+                .iter()
+                .zip([(Edge::Bottom, 10.0), (Edge::Top, 110.0)])
+            {
+                assert_eq!(segment.edge, edge);
+                assert!((segment.position - middle).abs() < 1e-9, "{segment:?}");
+                assert_eq!((segment.low, segment.high), (0.0, run));
+            }
+        } else {
+            assert!(horizontal.is_empty(), "{horizontal:?}");
+        }
+        // Its upright sides are segments either way.
+        assert_eq!(analysis.segments.len() - horizontal.len(), 2);
+    }
+
+    // Lengths are against the em: 20 units is a segment at 1 000 units an
+    // em, and not at 2 048, where the least is 40.96.
+    let notch = drawn(&[vec![
+        (0.0, 0.0, true),
+        (600.0, 0.0, true),
+        (600.0, 20.0, true),
+        (0.0, 20.0, true),
+    ]]);
+    let at = |units_per_em: f64| {
+        GlyphAnalysis::new(&notch, units_per_em, &[])
+            .segments
+            .iter()
+            .filter(|s| !s.edge.is_horizontal())
+            .count()
+    };
+    assert_eq!((at(1_000.0), at(2_048.0)), (2, 0));
+}
+
+#[test]
+fn overlapping_opposite_segments_pair_into_stems() {
+    // The D: its bars, its stem and its bowl, each 100 wide.
+    let d = vec![
+        (true, 0.0, 100.0, 100.0),
+        (true, 600.0, 700.0, 100.0),
+        (false, 0.0, 100.0, 100.0),
+        (false, 500.0, 600.0, 100.0),
+    ];
+    let analysis = GlyphAnalysis::new(&truetype_outline(quadratic_d()), 1_000.0, &[]);
+    assert_eq!(paired(&analysis), d);
+    let analysis = GlyphAnalysis::new(&drawn(&cubic_d()), 1_000.0, &[]);
+    assert_eq!(paired(&analysis), d);
+
+    // A bar 80 thick sheared so its top overlaps its bottom by exactly half
+    // their length is a stem; sheared one unit further it is not.
+    let sheared = |shift: f64| {
+        drawn(&[vec![
+            (0.0, 0.0, true),
+            (200.0, 0.0, true),
+            (200.0 + shift, 80.0, true),
+            (shift, 80.0, true),
+        ]])
+    };
+    let analysis = GlyphAnalysis::new(&sheared(100.0), 1_000.0, &[]);
+    assert_eq!(paired(&analysis), vec![(true, 0.0, 80.0, 80.0)]);
+    let analysis = GlyphAnalysis::new(&sheared(101.0), 1_000.0, &[]);
+    assert_eq!(paired(&analysis), vec![]);
+
+    // A bar a quarter em thick is a stem, one unit thicker is not.
+    let bar = |top: f64| {
+        drawn(&[vec![
+            (0.0, 0.0, true),
+            (600.0, 0.0, true),
+            (600.0, top, true),
+            (0.0, top, true),
+        ]])
+    };
+    let analysis = GlyphAnalysis::new(&bar(250.0), 1_000.0, &[]);
+    assert_eq!(paired(&analysis), vec![(true, 0.0, 250.0, 250.0)]);
+    let analysis = GlyphAnalysis::new(&bar(251.0), 1_000.0, &[]);
+    assert_eq!(paired(&analysis), vec![]);
+
+    // Two bars stacked edge to edge: the top of one and the bottom of the
+    // other are no distance apart and make no stem; each bar is one.
+    let rectangle = |x0: f64, x1: f64, y0: f64, y1: f64| {
+        vec![
+            (x0, y0, true),
+            (x1, y0, true),
+            (x1, y1, true),
+            (x0, y1, true),
+        ]
+    };
+    let stacked = drawn(&[
+        rectangle(0.0, 600.0, 0.0, 100.0),
+        rectangle(0.0, 600.0, 100.0, 200.0),
+    ]);
+    let analysis = GlyphAnalysis::new(&stacked, 1_000.0, &[]);
+    assert_eq!(
+        paired(&analysis),
+        vec![(true, 0.0, 100.0, 100.0), (true, 100.0, 200.0, 100.0)]
+    );
+
+    // Each must be the other's nearest. A bar from 20 to 120 overlapping one
+    // from 0 to 50: the lower bar's bottom is nearest the top at 50, but that
+    // top is nearer the bottom at 20, and those two pair; the bottom at 0 and
+    // the top at 120 stay single edges.
+    let crossed = drawn(&[
+        rectangle(0.0, 400.0, 0.0, 50.0),
+        rectangle(100.0, 300.0, 20.0, 120.0),
+    ]);
+    let analysis = GlyphAnalysis::new(&crossed, 1_000.0, &[]);
+    let horizontal: Vec<Paired> = paired(&analysis).into_iter().filter(|s| s.0).collect();
+    assert_eq!(horizontal, vec![(true, 20.0, 50.0, 30.0)]);
+
+    // Of two as near, the one found first. A π's bar, 62 thick, has the
+    // underside of its bar three times over, left of, between and right of
+    // its legs, each 62 below its top: the first the contour reaches pairs,
+    // and the others stay single edges.
+    let analysis = GlyphAnalysis::new(
+        &truetype_outline(pi(30, 470, 0, 500, 62, 74, 70)),
+        1_000.0,
+        &[],
+    );
+    let undersides: Vec<usize> = (0..analysis.segments.len())
+        .filter(|&at| {
+            let s = analysis.segments[at];
+            s.edge == Edge::Bottom && s.position == 438.0
+        })
+        .collect();
+    assert_eq!(undersides.len(), 3);
+    let bar: Vec<&Stem> = analysis.stems.iter().filter(|s| s.horizontal).collect();
+    assert_eq!(bar.len(), 1);
+    assert_eq!(bar[0].low, undersides[0]);
+    assert_eq!(bar[0].width, 62.0);
+}
+
+#[test]
+fn an_edge_inside_a_zone_is_linked_to_it() {
+    // The face's Latin zones: the baseline from -12 to 0, the x-height from
+    // 500 to 512, the cap height from 700 to 714, the ascender at 722 and the
+    // descender at -200; a hundredth of an em is 10.
+    let probe = || {
+        let mut contours = Vec::new();
+        for (i, (bottom, top)) in [
+            (-6, 506),
+            (8, 521),
+            (-23, 523),
+            (-209, 716),
+            (-191, 719),
+            (5, 718),
+            (500, 600),
+            (10, 522),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let x0 = 400 * i as i16;
+            contours.extend(block(x0, x0 + 300, bottom, top));
+        }
+        contours
+    };
+    let bytes = face(
+        1_000,
+        &[
+            glyph(&['x'], block(40, 460, 0, 500)),
+            glyph(&['H'], block(60, 640, 0, 700)),
+            glyph(&['o'], ring(40, 460, -12, 512, 80)),
+            glyph(&['O'], ring(40, 660, -12, 714, 90)),
+            glyph(&['l'], block(80, 180, 0, 722)),
+            glyph(&['p'], block(60, 480, -200, 500)),
+            glyph(&['n'], probe()),
+            glyph(&['\u{05D0}'], probe()),
+        ],
+        &[],
+    );
+    let sfnt = Sfnt::parse(&bytes).expect("the test face parses");
+    let analysis = FaceAnalysis::of_truetype(&sfnt);
+    let latin = analysis.metrics(WritingSystem::Latin);
+    assert_eq!(
+        latin.zones,
+        vec![
+            zone(ZoneKind::Baseline, 0, 12),
+            zone(ZoneKind::XHeight, 500, 12),
+            zone(ZoneKind::CapHeight, 700, 14),
+            zone(ZoneKind::Ascender, 722, 0),
+            zone(ZoneKind::Descender, -200, 0),
+        ]
+    );
+    let id = |c: char| sfnt.glyph_for_char(c).expect("the face maps it");
+    let links = |glyph: u16| {
+        let outline = glyf::outline(&sfnt, glyph).expect("glyf reads every glyph");
+        let glyph = analysis.glyph(glyph, &outline);
+        assert!(
+            glyph
+                .segments
+                .iter()
+                .all(|s| s.edge.is_horizontal() || s.zone.is_none()),
+            "no vertical edge is linked"
+        );
+        let mut links: Vec<(Edge, f64, Option<ZoneKind>)> = glyph
+            .segments
+            .iter()
+            .filter(|s| s.edge.is_horizontal())
+            .map(|s| (s.edge, s.position, s.zone))
+            .collect();
+        links.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        links
+    };
+    use ZoneKind::*;
+    let expected = |linked: bool| {
+        let to = |zone: ZoneKind| linked.then_some(zone);
+        vec![
+            // A bottom 9 below the descender, one 9 above it.
+            (Edge::Bottom, -209.0, to(Descender)),
+            (Edge::Bottom, -191.0, to(Descender)),
+            // A bottom 11 below the baseline zone is out of it.
+            (Edge::Bottom, -23.0, None),
+            // A bottom inside the baseline zone, and three within 10 above
+            // it, the last exactly 10.
+            (Edge::Bottom, -6.0, to(Baseline)),
+            (Edge::Bottom, 5.0, to(Baseline)),
+            (Edge::Bottom, 8.0, to(Baseline)),
+            (Edge::Bottom, 10.0, to(Baseline)),
+            // A bottom at the x-height: no bottom zone is near.
+            (Edge::Bottom, 500.0, None),
+            // A top inside the x-height zone, and 9, 10 and 11 above it.
+            (Edge::Top, 506.0, to(XHeight)),
+            (Edge::Top, 521.0, to(XHeight)),
+            (Edge::Top, 522.0, to(XHeight)),
+            (Edge::Top, 523.0, None),
+            (Edge::Top, 600.0, None),
+            // Within reach of the cap height and the ascender: 716 is 2
+            // past the one and 6 short of the other, 719 is 5 and 3, and 718
+            // is 4 from each, where the first in order takes it.
+            (Edge::Top, 716.0, to(CapHeight)),
+            (Edge::Top, 718.0, to(CapHeight)),
+            (Edge::Top, 719.0, to(Ascender)),
+        ]
+    };
+    assert_eq!(links(id('n')), expected(true));
+    // The same outline in a glyph of no writing system has no edge linked.
+    assert_eq!(analysis.system_of(id('\u{05D0}')), None);
+    assert_eq!(links(id('\u{05D0}')), expected(false));
+}
+
+#[test]
+fn a_diagonal_or_a_round_makes_no_stem() {
+    // A stroke slanting 200 up over 200 across, its ends a fifth of an em
+    // apart: its slanting sides are no segment, and its level ends, which do
+    // not overlap, are no stem.
+    let diagonal = drawn(&[vec![
+        (0.0, 0.0, true),
+        (100.0, 0.0, true),
+        (300.0, 200.0, true),
+        (200.0, 200.0, true),
+    ]]);
+    let analysis = GlyphAnalysis::new(&diagonal, 1_000.0, &[]);
+    assert_eq!(
+        found(&analysis),
+        sorted(vec![
+            (Edge::Bottom, 0.0, 0.0, 100.0, false),
+            (Edge::Top, 200.0, 200.0, 300.0, false),
+        ])
+    );
+    assert_eq!(paired(&analysis), vec![]);
+
+    // A ring drawn with its points on the curve at the diagonals and its
+    // control points at its extremes: every edge of its polygon slants at
+    // 45 degrees, so it has no segment, and no stem.
+    let diamond = |c: f64, a: f64| {
+        vec![
+            (c + a, c + a, true),
+            (c, c + 2.0 * a, false),
+            (c - a, c + a, true),
+            (c - 2.0 * a, c, false),
+            (c - a, c - a, true),
+            (c, c - 2.0 * a, false),
+            (c + a, c - a, true),
+            (c + 2.0 * a, c, false),
+        ]
+    };
+    let ring = drawn(&[diamond(500.0, 200.0), reversed(diamond(500.0, 120.0))]);
+    let analysis = GlyphAnalysis::new(&ring, 1_000.0, &[]);
+    assert_eq!(analysis, GlyphAnalysis::default());
+
+    // A disc 600 across, drawn through its extremes: its four sides are
+    // round segments, more than a quarter em apart, so no stem.
+    let disc = drawn(&[vec![
+        (200.0, 400.0, true),
+        (200.0, 100.0, false),
+        (500.0, 100.0, true),
+        (800.0, 100.0, false),
+        (800.0, 400.0, true),
+        (800.0, 700.0, false),
+        (500.0, 700.0, true),
+        (200.0, 700.0, false),
+    ]]);
+    let analysis = GlyphAnalysis::new(&disc, 1_000.0, &[]);
+    assert_eq!(
+        found(&analysis),
+        sorted(vec![
+            (Edge::Bottom, 100.0, 200.0, 800.0, true),
+            (Edge::Top, 700.0, 200.0, 800.0, true),
+            (Edge::Left, 200.0, 100.0, 700.0, true),
+            (Edge::Right, 800.0, 100.0, 700.0, true),
+        ])
+    );
+    assert_eq!(paired(&analysis), vec![]);
+}
+
+#[test]
+fn a_hostile_contour_is_bounded() {
+    // One contour of 2 000 steps, each 30 across and 30 up, back along the
+    // diagonal: 4 000 runs long enough to be segments, of which the first
+    // 256 are kept, in the order the contour runs.
+    let mut stairs = vec![(0.0, 0.0, true)];
+    for step in 0..2_000 {
+        let (x, y) = (30.0 * f64::from(step), 30.0 * f64::from(step));
+        stairs.push((x + 30.0, y, true));
+        stairs.push((x + 30.0, y + 30.0, true));
+    }
+    let analysis = GlyphAnalysis::new(&drawn(&[stairs]), 1_000.0, &[]);
+    assert_eq!(analysis.segments.len(), MAX_SEGMENTS);
+    for (k, segment) in analysis.segments.iter().enumerate() {
+        let step = 30.0 * (k / 2) as f64;
+        let expected = if k % 2 == 0 {
+            (Edge::Bottom, step, step, step + 30.0, false)
+        } else {
+            (Edge::Right, step + 30.0, step, step + 30.0, false)
+        };
+        assert_eq!(
+            (
+                segment.edge,
+                segment.position,
+                segment.low,
+                segment.high,
+                segment.round
+            ),
+            expected,
+            "segment {k}"
+        );
+    }
+    assert!(analysis.stems.is_empty(), "no top or left edge to pair");
+
+    // 2 000 squares 30 wide, 30 apart: the first 64 make the 256 segments
+    // kept, and their 128 stems are all that pair.
+    let squares: Vec<Vec<Q>> = (0..2_000)
+        .map(|i| {
+            let x = 60.0 * f64::from(i);
+            vec![
+                (x, 0.0, true),
+                (x + 30.0, 0.0, true),
+                (x + 30.0, 30.0, true),
+                (x, 30.0, true),
+            ]
+        })
+        .collect();
+    let analysis = GlyphAnalysis::new(&drawn(&squares), 1_000.0, &[]);
+    assert_eq!(analysis.segments.len(), MAX_SEGMENTS);
+    assert_eq!(analysis.stems.len(), 128);
+    assert!(analysis.stems.iter().all(|stem| stem.width == 30.0));
+    // Every segment kept is one of the first 64 squares': its `x` is short
+    // of the 65th.
+    assert!(analysis.segments.iter().all(|s| {
+        let x = if s.edge.is_horizontal() {
+            s.low
+        } else {
+            s.position
+        };
+        x < 60.0 * 64.0
+    }));
+
+    // An outline of more segments than an outline keeps is not read: one of
+    // 65 536 is, one of 65 537 is not.
+    let padded = |segments: usize| {
+        let mut segments_of = vec![
+            outline::Segment::MoveTo { x: 0.0, y: 0.0 },
+            outline::Segment::LineTo { x: 600.0, y: 0.0 },
+        ];
+        // Each a line to the point already reached: an edge of no length.
+        segments_of.resize(segments - 3, outline::Segment::LineTo { x: 600.0, y: 0.0 });
+        segments_of.extend([
+            outline::Segment::LineTo { x: 600.0, y: 100.0 },
+            outline::Segment::LineTo { x: 0.0, y: 100.0 },
+            outline::Segment::Close,
+        ]);
+        Outline {
+            segments: segments_of,
+        }
+    };
+    let read = GlyphAnalysis::new(&padded(1 << 16), 1_000.0, &[]);
+    assert_eq!(read.segments.len(), 4);
+    assert_eq!(paired(&read), vec![(true, 0.0, 100.0, 100.0)]);
+    let unread = GlyphAnalysis::new(&padded((1 << 16) + 1), 1_000.0, &[]);
+    assert_eq!(unread, GlyphAnalysis::default());
+
+    // A contour reaching past 2^24 units, or to a coordinate that is not a
+    // number, is passed over; the glyph's other contours are read.
+    let square = vec![
+        (0.0, 0.0, true),
+        (600.0, 0.0, true),
+        (600.0, 100.0, true),
+        (0.0, 100.0, true),
+    ];
+    for wild in [16_777_217.0, f64::INFINITY, f64::NAN] {
+        let far = vec![
+            (0.0, 0.0, true),
+            (wild, 0.0, true),
+            (wild, 100.0, true),
+            (0.0, 100.0, true),
+        ];
+        let analysis = GlyphAnalysis::new(&drawn(&[far, square.clone()]), 1_000.0, &[]);
+        assert_eq!(
+            found(&analysis),
+            found(&GlyphAnalysis::new(
+                &drawn(std::slice::from_ref(&square)),
+                1_000.0,
+                &[]
+            )),
+            "past the bound at {wild}"
+        );
+    }
+    // At 2^24 itself the contour is read.
+    let edge = vec![
+        (0.0, 0.0, true),
+        (16_777_216.0, 0.0, true),
+        (16_777_216.0, 100.0, true),
+        (0.0, 100.0, true),
+    ];
+    let analysis = GlyphAnalysis::new(&drawn(&[edge]), 1_000.0, &[]);
+    assert_eq!(analysis.segments.len(), 4);
 }
