@@ -1717,3 +1717,232 @@ fn the_fuzzy_walk_enters_only_prefixes_it_can_accept() {
     }
     println!("guard-fuzzy-walk: RAN {walked} prefixes entered within {bound}");
 }
+
+// ---- The committed fixtures (FT-22.5) ----------------------------------------
+
+/// The user passwords `testdata/README.md` gives the encrypted fixtures.
+const PASSWORDS: [(&str, &str); 2] = [
+    ("encrypted-aes256.pdf", "open-sesame"),
+    ("permissions-noprint.pdf", "user"),
+];
+
+/// Every committed fixture, named by its file, in the order of the names:
+/// the PDFs in `testdata/`, each encrypted one opened with the user password
+/// `testdata/README.md` gives it ([`PASSWORDS`]), and then the books in
+/// `tests/epub/`, opened through the EPUB path, what the conversion
+/// synthesised held to the validate-on-save helper.
+fn committed_fixtures() -> Vec<(String, Document)> {
+    let pdfs = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata");
+    let books = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/epub");
+    let mut out = Vec::new();
+    for (dir, extension) in [(pdfs, "pdf"), (books, "epub")] {
+        let mut paths: Vec<std::path::PathBuf> = std::fs::read_dir(dir)
+            .expect("the committed fixtures are present")
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|found| found == extension))
+            .collect();
+        paths.sort();
+        for path in paths {
+            let name = path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let bytes = std::fs::read(&path).expect("a committed fixture is readable");
+            let document =
+                Document::open(bytes).unwrap_or_else(|error| panic!("{name}: {error:?}"));
+            let password = PASSWORDS
+                .iter()
+                .find(|(file, _)| *file == name)
+                .map(|(_, password)| *password);
+            assert_eq!(
+                document.is_encrypted(),
+                password.is_some(),
+                "{name}: the README gives a password to each encrypted fixture and no other"
+            );
+            if let Some(password) = password {
+                document
+                    .authenticate(password)
+                    .unwrap_or_else(|error| panic!("{name}: {error:?}"));
+            }
+            let document = if document.archive().is_some() {
+                written_support::synthesised(&name, document)
+            } else {
+                document
+            };
+            out.push((name, document));
+        }
+    }
+    out
+}
+
+/// The committed query table: what each row asks of the committed fixtures,
+/// and whether they hold an answer to it. A row that has one is held to a
+/// non-empty answer, and a row that has none to an empty one, so an index of
+/// nothing fails, and so does one that answers everything.
+fn query_table() -> Vec<(&'static str, Query, bool)> {
+    vec![
+        ("a term the PDFs hold", term("fixture"), true),
+        ("a term in another case", term("TINKER"), true),
+        ("a term the books hold", term("container"), true),
+        ("a term no fixture holds", term("xylophone"), false),
+        ("a phrase", phrase(&["Tinker", "fixture"]), true),
+        (
+            "a phrase of a book's heading",
+            phrase(&["what", "a", "container", "is"]),
+            true,
+        ),
+        (
+            "a phrase the encrypted fixture opens to",
+            phrase(&["encrypted", "with", "AES", "256"]),
+            true,
+        ),
+        (
+            "a phrase the other encrypted fixture opens to",
+            phrase(&["printing", "is", "denied"]),
+            true,
+        ),
+        (
+            "a phrase across a page break",
+            phrase(&["3", "Tinker", "fixture"]),
+            true,
+        ),
+        (
+            "a phrase in the wrong order",
+            phrase(&["fixture", "Tinker"]),
+            false,
+        ),
+        (
+            "AND on a page",
+            Query::And(vec![term("page"), term("fixture")]),
+            true,
+        ),
+        (
+            "AND in a book",
+            Query::And(vec![term("central"), term("directory")]),
+            true,
+        ),
+        (
+            "AND of words no page holds together",
+            Query::And(vec![term("fixture"), term("container")]),
+            false,
+        ),
+        (
+            "OR",
+            Query::Or(vec![term("outline"), term("plate"), term("xylophone")]),
+            true,
+        ),
+        ("NOT", not(term("fixture"), term("outline")), true),
+        (
+            "NOT of every page its words are on",
+            not(term("outline"), term("fixture")),
+            false,
+        ),
+        (
+            "NOT of an OR",
+            not(Query::Or(vec![term("page"), term("plate")]), term("tinker")),
+            true,
+        ),
+        (
+            "NEAR, adjacent",
+            near(term("central"), term("directory"), 1),
+            true,
+        ),
+        (
+            "NEAR, a word between",
+            near(term("tinker"), term("page"), 2),
+            true,
+        ),
+        (
+            "NEAR, too far",
+            near(term("tinker"), term("page"), 1),
+            false,
+        ),
+        (
+            "NEAR of a phrase and a term",
+            near(phrase(&["central", "directory"]), term("lists"), 3),
+            true,
+        ),
+        ("a term a letter out", fuzzy("contaner", 1), true),
+        ("a transposition, two edits", fuzzy("fixtrue", 2), true),
+        (
+            "a transposition within one edit",
+            fuzzy("fixtrue", 1),
+            false,
+        ),
+        ("an exact error-tolerant term", fuzzy("spine", 0), true),
+        (
+            "an error-tolerant term with AND",
+            Query::And(vec![fuzzy("archve", 1), term("order")]),
+            true,
+        ),
+    ]
+}
+
+/// **The committed fixtures answer the query table** (FT-22.5): one index of
+/// every committed fixture ([`committed_fixtures`]) — the PDFs in
+/// `testdata/`, the encrypted ones opened with the passwords
+/// `testdata/README.md` gives, and the nine committed books — answers every
+/// row of [`query_table`], terms, phrases, each boolean operator, proximity
+/// and error-tolerant terms, alone and composed, exactly as the brute force
+/// answers it over the same extracted words, hit for hit and in its order;
+/// and each row holds an answer where the table says the fixtures have one
+/// and none where they have none.
+#[test]
+fn the_committed_fixtures_answer_the_query_table() {
+    let fixtures = committed_fixtures();
+    let names: Vec<&str> = fixtures.iter().map(|(name, _)| name.as_str()).collect();
+    let count = |extension: &str| {
+        names
+            .iter()
+            .filter(|name| name.ends_with(extension))
+            .count()
+    };
+    // A directory read as empty would leave nothing to index, so the
+    // committed fixtures are counted: a fixture added moves this.
+    assert_eq!(
+        (count(".pdf"), count(".epub")),
+        (5, 9),
+        "the committed fixtures: {names:?}"
+    );
+    let documents: Vec<Document> = fixtures
+        .iter()
+        .map(|(_, document)| document.clone())
+        .collect();
+    let table = query_table();
+    let queries: Vec<Query> = table.iter().map(|(_, query, _)| query.clone()).collect();
+    let answers = agreed(&documents, &IndexOptions::default(), &queries);
+
+    let wrong: Vec<String> = table
+        .iter()
+        .zip(&answers)
+        .filter(|((_, _, answered), answer)| answer.is_empty() == *answered)
+        .map(|((what, query, answered), answer)| {
+            format!(
+                "{what}: {query:?} answered {} hits, and the table says {}",
+                answer.len(),
+                if *answered { "some" } else { "none" }
+            )
+        })
+        .collect();
+    assert!(
+        wrong.is_empty(),
+        "{} of {} rows:\n{}",
+        wrong.len(),
+        table.len(),
+        wrong.join("\n")
+    );
+    // The answers reach a book's pages and each encrypted fixture's, which
+    // only its password opens.
+    let answered: BTreeSet<&str> = answers
+        .iter()
+        .flatten()
+        .map(|(document, _)| names[*document as usize])
+        .collect();
+    assert!(
+        answered.iter().any(|name| name.ends_with(".epub"))
+            && answered.contains("encrypted-aes256.pdf")
+            && answered.contains("permissions-noprint.pdf"),
+        "the fixtures answered: {answered:?}"
+    );
+}

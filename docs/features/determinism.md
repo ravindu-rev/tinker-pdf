@@ -578,6 +578,21 @@ hashes, it holds each file to its kind, the JPEG and the JP2 to their
 codec's input, the TIFF, the JBIG2 file and each PNG to their signatures and
 every placement to a resolution.
 
+**A full-text index is pinned by its answers.**
+`text_index_answers_are_stable_across_targets` indexes the five PDFs of
+`testdata/`, included by their bytes and the two encrypted ones opened with
+their user passwords, and the document search's built three pages, and asks
+the index a table of terms, phrases — one across a page break, one through a
+word a hyphen join mends across one — each boolean operator, proximity and
+error-tolerant terms, composed (`docs/design/text-index.md`). It hashes the
+dictionary, each document's word count and every hit — its document and
+page, and each word's position, page, text and quads, every corner by its
+bits — to a committed value (`TEXT_INDEX_ANSWERS`). The index hashes nothing
+and merges sorted lists, and its boxes are text extraction's. Before it
+hashes, it holds each row to find something or nothing as its table says, a
+word to be boxed on two pages and every document to answer a row, so an
+index that stops finding fails rather than becoming the pin.
+
 **The engine's own sRGB profile** is pinned as bytes too:
 `the_first_party_srgb_profile_is_one_byte_string_on_every_target` holds the
 SHA-256 of `tinker_pdf::SRGB_PROFILE` to a committed value. The profile is
@@ -672,7 +687,9 @@ writes for a page over a Type 1 font it cuts down and the bytes a save asked
 to convert Type 1 programs writes for the same page, its program a cut CFF,
 the first-party sRGB
 profile's bytes, the ICC transforms' answers and the version 5 page, a
-document search's hits, a search pattern's hits under every switch, a
+document search's hits,
+a full-text index's dictionary and answers,
+a search pattern's hits under every switch, a
 selection's hits, quads and copied text, the five word-box formats' bytes,
 the links written from a page's detected links, every annotation's text, the
 inferred reading order with its regions, a page's vector data with its

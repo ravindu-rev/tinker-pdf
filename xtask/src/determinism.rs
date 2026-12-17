@@ -580,6 +580,13 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "image_files_are_stable_across_targets",
     },
+    // FT-22.5: a full-text index's dictionary and its answers to a query
+    // table over the committed PDFs and a built document, every hit's words
+    // with their pages and quads.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "text_index_answers_are_stable_across_targets",
+    },
 ];
 
 /// `cargo xtask determinism`: the roster against its files.

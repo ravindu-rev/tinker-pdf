@@ -3017,6 +3017,19 @@ hold the trie's order and its postings' and a word table's places, the
 queries' distance, merge and one-word fold, and a row of the automaton.
 `bounds_ledger.rs` holds `MAX_DOCUMENT_WORDS`, `MAX_PROXIMITY` and
 `MAX_EDIT_DISTANCE` to their rows.
+`the_committed_fixtures_answer_the_query_table` indexes every committed
+fixture — the PDFs in `testdata/`, the encrypted ones opened with the
+passwords `testdata/README.md` gives, and the nine committed books, opened
+through the EPUB path — and holds the index's answer to each row of a
+committed query table, terms, phrases, one across a page break, each boolean
+operator, proximity and error-tolerant terms, alone and composed, to the
+brute force's over the same extracted words, hit for hit, in the default and
+`bundled-fonts` builds; each row is held to an answer where the table says
+the fixtures have one and to none where they have none, so an index of
+nothing fails. `determinism.rs`'s
+`text_index_answers_are_stable_across_targets` holds the dictionary and the
+answers of an index of the committed PDFs and a built document to one hash
+on every target ([determinism](determinism.md)).
 
 The `text` and `optional` determinism render fingerprints in
 `crates/tinker-pdf/tests/determinism.rs` exercise this path directly. The

@@ -8905,3 +8905,185 @@ fn image_files_are_stable_across_targets() {
          const IMAGE_FILES: &str = \"{hash}\";\n"
     );
 }
+
+// ---- the full-text index (FT-22.5) -------------------------------------------
+
+/// What `text_index_answers_are_stable_across_targets` hashes: the index's
+/// dictionary and every answer of its query table, recorded from the first
+/// target it runs on, which prints the line to paste, and held on every other.
+const TEXT_INDEX_ANSWERS: &str = "03780e64ca9ecb6afbead34051ef821ce416df3400b5b94a3d9cbba85a3c8043";
+
+/// The documents the index fingerprint reads, included by their bytes so the
+/// `wasm32-wasip1` leg reads no file: the five PDFs of `testdata/`, the two
+/// encrypted ones opened with the user passwords `testdata/README.md` gives,
+/// and the document search's built three pages ([`searched_document`]). All
+/// draw Helvetica, whose metrics are the engine's own, so the default and
+/// `bundled-fonts` builds read one text.
+fn indexed_documents() -> Vec<Document> {
+    let committed: [(&[u8], Option<&str>); 5] = [
+        (include_bytes!("../../../testdata/simple-text.pdf"), None),
+        (include_bytes!("../../../testdata/outline-3level.pdf"), None),
+        (include_bytes!("../../../testdata/form-fields.pdf"), None),
+        (
+            include_bytes!("../../../testdata/encrypted-aes256.pdf"),
+            Some("open-sesame"),
+        ),
+        (
+            include_bytes!("../../../testdata/permissions-noprint.pdf"),
+            Some("user"),
+        ),
+    ];
+    let mut documents = Vec::new();
+    for (bytes, password) in committed {
+        let document = Document::open(bytes.to_vec()).expect("a committed fixture opens");
+        if let Some(password) = password {
+            document
+                .authenticate(password)
+                .expect("the README's user password");
+        }
+        documents.push(document);
+    }
+    documents.push(searched_document());
+    documents
+}
+
+/// **A full-text index answers the same on every target** (FT-22.5,
+/// `docs/design/text-index.md`): an index of [`indexed_documents`] asked a
+/// table of terms, phrases — one across a page break, one through a word a
+/// hyphen join mends across one — each boolean operator, proximity and
+/// error-tolerant terms, composed, and its dictionary and every hit hashed:
+/// each term and each document's word count, then each query's hits, every
+/// hit's document and page and each word's position, page, text and quads,
+/// every corner by its bits. The index hashes nothing and merges sorted
+/// lists, and its boxes are text extraction's, so a last-place difference
+/// between targets is another hash. Before it hashes, it holds each row to
+/// find what it finds, a word boxed on two pages and every document
+/// answered, so an index that stops finding fails rather than becomes the
+/// pin.
+#[test]
+fn text_index_answers_are_stable_across_targets() {
+    use tinker_pdf::{IndexOptions, Query, TextIndex};
+
+    let documents = indexed_documents();
+    let mut index = TextIndex::new(&IndexOptions::default());
+    for document in &documents {
+        index.add(document).expect("a readable document");
+    }
+
+    let term = |text: &str| Query::Term(text.to_string());
+    let phrase =
+        |texts: &[&str]| Query::Phrase(texts.iter().map(|text| text.to_string()).collect());
+    let fuzzy = |text: &str, distance: u8| Query::Fuzzy {
+        term: text.to_string(),
+        distance,
+    };
+    let near = |left: Query, right: Query, within: u32| Query::Near {
+        left: Box::new(left),
+        right: Box::new(right),
+        within,
+    };
+    let not = |include: Query, exclude: Query| Query::Not {
+        include: Box::new(include),
+        exclude: Box::new(exclude),
+    };
+    // Each row and whether it finds anything.
+    let table: Vec<(Query, bool)> = vec![
+        (term("fixture"), true),
+        (term("THE"), true),
+        (term("zebra"), false),
+        (phrase(&["Tinker", "fixture"]), true),
+        (phrase(&["3", "Tinker", "fixture"]), true),
+        (phrase(&["the", "pagebreak", "where"]), true),
+        (phrase(&["encrypted", "with", "AES"]), true),
+        (phrase(&["printing", "is", "denied"]), true),
+        (Query::And(vec![term("page"), term("fixture")]), true),
+        (Query::And(vec![term("this"), term("document")]), true),
+        (Query::And(vec![term("the"), term("cat")]), true),
+        (
+            Query::Or(vec![term("outline"), term("abab"), term("zebra")]),
+            true,
+        ),
+        (not(term("fixture"), term("outline")), true),
+        (not(term("the"), term("resume")), true),
+        (near(term("quick"), term("fox"), 2), true),
+        (near(term("tinker"), term("page"), 1), false),
+        (near(phrase(&["the", "lazy"]), term("jumps"), 3), true),
+        (fuzzy("resume", 2), true),
+        (fuzzy("fixtrue", 2), true),
+        (fuzzy("categry", 1), true),
+        (Query::And(vec![fuzzy("resum", 1), term("and")]), true),
+        (not(fuzzy("tinkr", 1), term("form")), true),
+    ];
+
+    let mut record = Vec::new();
+    let text = |record: &mut Vec<u8>, text: &str| {
+        record.extend_from_slice(&(text.len() as u64).to_be_bytes());
+        record.extend_from_slice(text.as_bytes());
+    };
+    let terms = index.terms();
+    record.extend_from_slice(&(terms.len() as u64).to_be_bytes());
+    for term in &terms {
+        text(&mut record, term);
+    }
+    for at in 0..index.documents() {
+        let words = index
+            .word_count(tinker_pdf::DocumentId(at))
+            .expect("an indexed document");
+        record.extend_from_slice(&words.to_be_bytes());
+    }
+
+    let mut answered = std::collections::BTreeSet::new();
+    let mut across = 0usize;
+    for (row, (query, finds)) in table.iter().enumerate() {
+        let hits = index
+            .query(query)
+            .unwrap_or_else(|error| panic!("{query:?} refused: {error}"));
+        assert_eq!(
+            !hits.is_empty(),
+            *finds,
+            "row {row}, {query:?}: {} hits",
+            hits.len()
+        );
+        record.extend_from_slice(&(row as u64).to_be_bytes());
+        record.extend_from_slice(&(hits.len() as u64).to_be_bytes());
+        for hit in &hits {
+            answered.insert(hit.document.0);
+            record.extend_from_slice(&hit.document.0.to_be_bytes());
+            record.extend_from_slice(&hit.page.to_be_bytes());
+            record.extend_from_slice(&(hit.words.len() as u64).to_be_bytes());
+            for word in &hit.words {
+                record.extend_from_slice(&word.position.to_be_bytes());
+                record.extend_from_slice(&word.page.to_be_bytes());
+                text(&mut record, &word.text);
+                if word.quads.len() > 1 {
+                    across += 1;
+                }
+                record.extend_from_slice(&(word.quads.len() as u64).to_be_bytes());
+                for on in &word.quads {
+                    record.extend_from_slice(&on.page.to_be_bytes());
+                    record.extend_from_slice(&(on.quads.len() as u64).to_be_bytes());
+                    for quad in &on.quads {
+                        for (x, y) in [quad.ul, quad.ur, quad.ll, quad.lr] {
+                            record.extend_from_slice(&x.to_bits().to_be_bytes());
+                            record.extend_from_slice(&y.to_bits().to_be_bytes());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(across >= 1, "a word boxed on two pages: {across}");
+    assert_eq!(
+        answered.len(),
+        documents.len(),
+        "every document answers a row: {answered:?}"
+    );
+    let hash = sha(&record);
+    assert_eq!(
+        hash, TEXT_INDEX_ANSWERS,
+        "the index's answers are not what they were. If two targets \
+         disagree, this is a determinism bug; if the index changed on \
+         purpose, read its answers first, then paste:\n\n\
+         const TEXT_INDEX_ANSWERS: &str = \"{hash}\";\n"
+    );
+}
