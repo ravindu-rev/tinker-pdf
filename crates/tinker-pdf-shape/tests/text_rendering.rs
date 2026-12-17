@@ -1003,7 +1003,9 @@ fn verdict(ours: &[(u16, i32, i32)], expected: &[(Option<u16>, i32, i32)]) -> Wr
 /// - **No row is `order`.** Wherever the glyphs are right, so is their
 ///   sequence.
 /// - **Five `advance` and one `offset`** are all in Tai Tham, one or two to a
-///   section, so none of them is a cause worth a commit on its own.
+///   section, and they are one mechanism: a mark the fixture draws
+///   unattached, which the face's own `GPOS` attaches (*The six positions*,
+///   below).
 ///
 /// # Tai Tham's residue is one glyph, and it is not a feature that is missing
 ///
@@ -1041,15 +1043,38 @@ fn verdict(ours: &[(u16, i32, i32)], expected: &[(Option<u16>, i32, i32)]) -> Wr
 /// `abvs` lookup 68 moving gid314 after the vowel that follows it, a rule
 /// gid311 would not match.
 ///
+/// # The six positions, which the face's `GPOS` cannot draw
+///
+/// `SHLANA-1/35`, `SHLANA-2/7`, `SHLANA-2/35`, `SHLANA-10/28` and
+/// `SHLANA-10/29` are `advance` and `SHLANA-10/4` is `offset`, and the trace
+/// finds one mechanism behind all six. Their glyphs and their order are the
+/// fixture's. Each mark the fixture places elsewhere is where it is drawn
+/// **unattached** — at the pen, with no offset — and each mark stacked on it
+/// moves with it. The face's lookup 1 under `mark` is the only lookup that
+/// attaches it to its base; it applies as ISO/IEC 14496-22 states, the mark
+/// covered, the base the nearest glyph before it that is not a mark and
+/// covered, no lookup flag; and no mark lookup of the face attaches the mark
+/// where the fixture draws it. Each such syllable has a pre-base character
+/// typed after another of its marks, but cases of the same shape attach in
+/// their fixtures (`SHLANA-1/26`, `SHLANA-2/36`), so no rule the syllable's
+/// shape states separates them. `SHLANA-10/28` is `SHLANA-10/29`'s text with a
+/// `CGJ` typed in it, which stays inside its cluster and leaves after `GSUB`,
+/// so the two are drawn alike ([`a_grapheme_joiner_changes_nothing_but_itself`]).
+/// **No positioning change draws them**: the face's `GPOS`, applied as the
+/// standard states, cannot draw the fixtures' positions.
+///
 /// # A case the face cannot produce stays here (H-146)
 ///
 /// The owner's ruling on such a case is that **nothing is declined**: it
 /// stays in this table, with the trace's reason beside it, and in
 /// [`PASSING`]'s shortfall (`docs/rulings.md`, ruling 23, H-146). The fifteen
-/// are therefore neither closed nor set aside. Each keeps its row, marked
-/// `H-146` beside it with what the trace found, and `SHLANA-2`, `SHLANA-7`,
-/// `SHLANA-8` and `SHLANA-10` keep the cases they do not reproduce in
-/// `PASSING`'s shortfall, so none of the four is claimed whole ([`WHOLE`]).
+/// and the six are therefore neither closed nor set aside. Each keeps its
+/// row, marked `H-146` beside it with what the trace found, and `SHLANA-1`,
+/// `SHLANA-2`, `SHLANA-7`, `SHLANA-8` and `SHLANA-10` keep the cases they do
+/// not reproduce in `PASSING`'s shortfall, so none of the five is claimed
+/// whole ([`WHOLE`]). Nor is a position the face cannot draw spent from
+/// upstream's tolerance: [`WITHIN_TOLERANCE`] holds one-unit rounding
+/// differences of cases that agree, and none of the six.
 const TRIAGE: &[(&str, Wrong)] = &[
     ("SHKNDA-2/1", Wrong::Set),
     ("SHKNDA-2/2", Wrong::Set),
@@ -1057,21 +1082,21 @@ const TRIAGE: &[(&str, Wrong)] = &[
     ("SHKNDA-2/4", Wrong::Set),
     ("SHKNDA-2/8", Wrong::Set),
     ("SHKNDA-2/9", Wrong::Set),
-    ("SHLANA-1/35", Wrong::Advance),
-    ("SHLANA-2/2", Wrong::Set), // H-146: gid311 for U+1A7B, which the face cannot make
+    ("SHLANA-1/35", Wrong::Advance), // H-146: drawn unattached; the face's lookup 1 attaches it
+    ("SHLANA-2/2", Wrong::Set),      // H-146: gid311 for U+1A7B, which the face cannot make
     // H-146: gid311 for U+1A7B, which the face cannot make; `abvs` lookup 68
     // moves gid314 after the vowel that follows it, which gid311 would not
     ("SHLANA-2/3", Wrong::Set),
     ("SHLANA-2/4", Wrong::Set), // H-146: gid311 for U+1A7B, which the face cannot make
-    ("SHLANA-2/7", Wrong::Advance),
-    ("SHLANA-2/35", Wrong::Advance),
+    ("SHLANA-2/7", Wrong::Advance), // H-146: drawn unattached; the face's lookup 1 attaches it
+    ("SHLANA-2/35", Wrong::Advance), // H-146: drawn unattached; the face's lookup 1 attaches it
     ("SHLANA-7/17", Wrong::Set), // H-146: gid311 for U+1A7B, which the face cannot make
-    ("SHLANA-8/5", Wrong::Set),  // H-146: gid311 for U+1A7B, which the face cannot make
-    ("SHLANA-8/6", Wrong::Set),  // H-146: gid311 for U+1A7B, which the face cannot make
-    ("SHLANA-10/4", Wrong::Offset),
+    ("SHLANA-8/5", Wrong::Set), // H-146: gid311 for U+1A7B, which the face cannot make
+    ("SHLANA-8/6", Wrong::Set), // H-146: gid311 for U+1A7B, which the face cannot make
+    ("SHLANA-10/4", Wrong::Offset), // H-146: drawn unattached; the face's lookup 1 attaches it
     ("SHLANA-10/8", Wrong::Set), // H-146: gid311 for U+1A7B, which the face cannot make
-    ("SHLANA-10/28", Wrong::Advance),
-    ("SHLANA-10/29", Wrong::Advance),
+    ("SHLANA-10/28", Wrong::Advance), // H-146: /29's text and a CGJ, drawn as /29 is
+    ("SHLANA-10/29", Wrong::Advance), // H-146: drawn unattached; the face's lookup 1 attaches it
     ("SHLANA-10/30", Wrong::Set), // H-146: gid311 for U+1A7B, which the face cannot make
     ("SHLANA-10/38", Wrong::Set), // H-146: gid311 for U+1A7B, which the face cannot make
     ("SHLANA-10/39", Wrong::Set), // H-146: gid311 for U+1A7B, which the face cannot make

@@ -2190,18 +2190,26 @@ What it does **not** do, each named so it is a backlog and not a mystery:
   §3.12) and `UnicodeData.txt` lists none, so a Hangul syllable is not
   decomposed. Hangul does not reach the Brahmic plan anyway; the row is here
   so the absence is a decision.
-- **Tai Tham's residue is mostly one glyph, and the face cannot make it.**
-  `TestShapeLana`'s gid311 (`uni1A78`) is expected where this crate produces
-  gid314, the glyph `cmap` gives U+1A7B, in fifteen cases, and the fixtures
-  draw gid311's outline there. No sequence of the face's lookups — under any
-  script, language system or feature, every alternate taken and every context
-  set aside — puts gid311 in a buffer that starts as those texts' glyphs.
-  The owner's ruling on a case the vendored face cannot produce is that
-  nothing is declined (H-146, [rulings.md](../rulings.md) ruling 23): the
-  fifteen stay in `TRIAGE` in
+- **Tai Tham's residue is one glyph and six positions, and the face cannot
+  draw either.** `TestShapeLana`'s gid311 (`uni1A78`) is expected where this
+  crate produces gid314, the glyph `cmap` gives U+1A7B, in fifteen cases, and
+  the fixtures draw gid311's outline there. No sequence of the face's lookups
+  — under any script, language system or feature, every alternate taken and
+  every context set aside — puts gid311 in a buffer that starts as those
+  texts' glyphs. Six more cases — `SHLANA-1/35`, `SHLANA-2/7`, `SHLANA-2/35`,
+  `SHLANA-10/28`, `SHLANA-10/29` and `SHLANA-10/4` — have the fixture's
+  glyphs in the fixture's order, and draw a mark the fixture draws
+  unattached, at the pen with no offset, where the face's lookup 1 under
+  `mark`, the only lookup that attaches it, attaches it to its base; that
+  lookup applies as ISO/IEC 14496-22 states, no mark lookup of the face
+  attaches the mark where the fixture draws it, and cases of the same shape
+  attach in their own fixtures, so no positioning change draws the six. The owner's ruling on a case the vendored face cannot
+  produce is that nothing is declined (H-146, [rulings.md](../rulings.md)
+  ruling 23): the twenty-one stay in `TRIAGE` in
   `crates/tinker-pdf-shape/tests/text_rendering.rs`, each with the trace's
-  reason beside it, and in `PASSING`'s shortfall, so `SHLANA-2`, `SHLANA-7`,
-  `SHLANA-8` and `SHLANA-10` are not whole.
+  reason beside it, and in `PASSING`'s shortfall, so `SHLANA-1`, `SHLANA-2`,
+  `SHLANA-7`, `SHLANA-8` and `SHLANA-10` are not whole, and none of the six
+  is spent from `WITHIN_TOLERANCE`'s one unit.
   [design/shaping.md](../design/shaping.md)'s *FT-08.1's causes, and what
   closes each* holds the trace.
 - **UAX #29 in a column.** The grapheme cluster UAX #50 orients is read as a
