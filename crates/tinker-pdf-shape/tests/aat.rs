@@ -6631,3 +6631,552 @@ fn a_run_shaped_without_a_size_is_tracked_as_the_design_states() {
         }]
     );
 }
+
+// --- the fuzz corpus (FT-07c.17) -------------------------------------------
+//
+// `fuzz/fuzz_targets/shape.rs` reads two control bytes, a glyph run and a
+// face, and drives the face's AAT tables two ways: the `morx`, `kerx`,
+// `trak`, `feat` and `ankr` its sfnt directory names, its `kerx` reading
+// points from the face, and the same bytes read as each of the five tables.
+// Its AAT seeds are written here — one for each `morx` subtable type, the
+// noncontextual one through every lookup format, one for each `kerx` format,
+// one each for `trak`, `feat` and `ankr`, and a face carrying them all — each
+// checked for what it was written to reach before it is written; and the
+// committed corpus is held to the writer's bytes and to reaching it again.
+
+use tinker_pdf_shape::aat::Ankr;
+
+/// The seeds' first control byte: roomy, as `tests/synthetic.rs`'s are —
+/// nesting and extensions 3, a context of 4 096 and 500 000 operations, which
+/// put the target's transition, subtable and feature-entry ceilings at their
+/// defaults. The second is 65 536 glyphs and `GDEF`'s mark widths under the
+/// glyph count's five bits.
+const SEED_KNOBS: u8 = 0xFF;
+
+/// What an AAT seed is written to reach.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Reach {
+    /// A `morx` subtable of this type, the seed's face read as the table.
+    Morx(u8),
+    /// A `kerx` subtable of this format, likewise.
+    Kerx(u8),
+    /// A `trak`'s normal track.
+    Trak,
+    /// A `feat`'s feature names and their settings.
+    Feat,
+    /// An `ankr`'s anchor points.
+    Ankr,
+    /// A face whose directory names a `morx`, a `kerx`, an `ankr`, a `trak`
+    /// and a `feat`: its chain run, and its `kerx` attaching by the face's
+    /// anchor points.
+    Face,
+}
+
+/// A seed of `glyphs` and `face`, laid out as the target reads it.
+fn aat_seed(glyphs: &[u16], face: &[u8]) -> Vec<u8> {
+    let count = u8::try_from(glyphs.len()).expect("a short run");
+    assert!(count < 32, "the glyph count is five bits wide");
+    let mut out = vec![SEED_KNOBS, 3 | (count << 3)];
+    out.extend(u16s(glyphs));
+    out.extend_from_slice(face);
+    out
+}
+
+/// A seed's glyph run and face, carved as the target carves them.
+fn carve(seed: &[u8]) -> (Vec<u16>, &[u8]) {
+    let count = usize::from(seed.get(1).copied().unwrap_or(0) >> 3);
+    let body = seed.get(2..).unwrap_or(&[]);
+    let glyphs = body
+        .chunks_exact(2)
+        .take(count)
+        .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
+        .collect();
+    (glyphs, body.get(count * 2..).unwrap_or(&[]))
+}
+
+/// The face seed's chain: its `x` made the base, so the chain runs before
+/// the attachment it feeds.
+fn x_made_the_base() -> Vec<u8> {
+    morx_table(2, &[chain(1, &[], &[noncontextual(1, &[(AX, AB)])])])
+}
+
+/// Every AAT seed: its file name under `fuzz/corpus/shape`, what it reaches
+/// and its bytes.
+fn aat_seeds() -> Vec<(&'static str, Reach, Vec<u8>)> {
+    let one_subtable = |subtable: Vec<u8>| morx_table(2, &[chain(1, &[], &[subtable])]);
+    // One noncontextual subtable for each lookup format, each mapping one
+    // glyph of the run, in a version-3 table.
+    let every_format = morx_table(
+        3,
+        &[chain(
+            0b11_1111,
+            &[],
+            &[
+                noncontextual_with(ANY_ORIENTATION, 1, &lookup_simple(&[0, 21])),
+                noncontextual_with(ANY_ORIENTATION, 2, &lookup_segments(2, &[(2, 2, 22)])),
+                noncontextual_with(ANY_ORIENTATION, 4, &lookup_segment_array(&[(3, vec![23])])),
+                noncontextual_with(ANY_ORIENTATION, 8, &lookup_single(&[(4, 24)])),
+                noncontextual_with(ANY_ORIENTATION, 16, &lookup_trimmed(5, &[25])),
+                noncontextual_with(ANY_ORIENTATION, 32, &lookup_extended(2, 6, &[26])),
+            ],
+        )],
+    );
+    let index_array = |long: bool| {
+        kerx_subtable(
+            6,
+            0,
+            &kerx_index_array(
+                &[(KA, 1), (KT, 2)],
+                &[(KV, 1), (KO, 2)],
+                &[&[0, 0, 0], &[0, -80, 0], &[0, 0, -50]],
+                long,
+            ),
+        )
+    };
+    let class_array = kerx_subtable(
+        2,
+        0,
+        &kerx_class_array(
+            &[(KA, 1), (KT, 2)],
+            &[(KV, 1), (KO, 2)],
+            &[&[0, 0, 0], &[0, -80, 0], &[0, 0, -50]],
+        ),
+    );
+    let pairs = kerx_subtable(0, 0, &kerx_pairs(&[(KA, KV, -80), (KT, KO, -50)]));
+    let coordinates = base_and_marks(0, COORDINATES, &fwords(&[300, 650, 40, 10]));
+    let face = attachment_face(
+        kerx_table(2, &[base_and_marks(0, ANCHOR_POINTS, &[0, 1])]),
+        true,
+    )
+    .with(b"ankr", attachment_anchors())
+    .with(b"morx", x_made_the_base())
+    .with(b"trak", tracked_at_two_sizes())
+    .with(b"feat", feat_example());
+    vec![
+        (
+            "aat-morx-rearrangement",
+            Reach::Morx(REARRANGEMENT),
+            aat_seed(&[1, 2, 3, 4, 5], &one_subtable(verb_machine(15))),
+        ),
+        (
+            "aat-morx-contextual",
+            Reach::Morx(CONTEXTUAL),
+            aat_seed(&[7, 80, 202, 80, 51], &one_subtable(swash_example())),
+        ),
+        (
+            "aat-morx-ligature",
+            Reach::Morx(LIGATURE),
+            aat_seed(&[20, 23, 25, 21, 24, 28], &one_subtable(ligature_example())),
+        ),
+        (
+            "aat-morx-noncontextual",
+            Reach::Morx(NONCONTEXTUAL),
+            aat_seed(&[1, 2, 3, 4, 5, 6], &every_format),
+        ),
+        (
+            "aat-morx-insertion",
+            Reach::Morx(INSERTION),
+            aat_seed(
+                &letters("PMQA"),
+                &one_subtable(twenty_nine(MARKED_KASHIDA, CURRENT_KASHIDA)),
+            ),
+        ),
+        (
+            "aat-kerx-format-0",
+            Reach::Kerx(0),
+            aat_seed(&[KA, KV, KT, KO], &kerx_table(2, &[pairs])),
+        ),
+        (
+            "aat-kerx-format-1",
+            Reach::Kerx(1),
+            aat_seed(&[KA, KV, KA], &kerx_table(3, &[triple_machine(0)])),
+        ),
+        (
+            "aat-kerx-format-2",
+            Reach::Kerx(2),
+            aat_seed(&[KA, KV, KT, KO], &kerx_table(2, &[class_array])),
+        ),
+        (
+            "aat-kerx-format-4",
+            Reach::Kerx(4),
+            aat_seed(&[AB, AM, AN], &kerx_table(4, &[coordinates])),
+        ),
+        (
+            "aat-kerx-format-6",
+            Reach::Kerx(6),
+            aat_seed(
+                &[KA, KV, KT, KO],
+                &kerx_table(4, &[index_array(false), index_array(true)]),
+            ),
+        ),
+        (
+            "aat-trak",
+            Reach::Trak,
+            aat_seed(&[KA, KV], &tracked_at_two_sizes()),
+        ),
+        ("aat-feat", Reach::Feat, aat_seed(&[], &feat_example())),
+        (
+            "aat-ankr",
+            Reach::Ankr,
+            aat_seed(&[AB, AM, AN], &attachment_anchors()),
+        ),
+        ("aat-face", Reach::Face, aat_seed(&[AX, AM], &face.build())),
+    ]
+}
+
+/// Where the `shape` target's corpus is committed.
+fn shape_corpus() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus/shape")
+}
+
+/// A face's AAT tables, read as the target reads them.
+#[derive(Clone, Copy)]
+struct SeedTables<'a> {
+    morx: Option<Morx<'a>>,
+    kerx: Option<Kerx<'a>>,
+    trak: Option<Trak<'a>>,
+    feat: Option<Feat<'a>>,
+    ankr: Option<Ankr<'a>>,
+}
+
+impl<'a> SeedTables<'a> {
+    /// The same bytes read as each of the five tables.
+    fn from_bytes(bytes: &'a [u8]) -> Self {
+        Self {
+            morx: Morx::parse(bytes),
+            kerx: Kerx::parse(bytes),
+            trak: Trak::parse(bytes),
+            feat: Feat::parse(bytes),
+            ankr: Ankr::parse(bytes),
+        }
+    }
+
+    /// The tables a face's directory names, its `kerx` reading its points
+    /// from the face.
+    fn from_face(sfnt: &'a Sfnt<'a>) -> Self {
+        let table = |tag: &[u8; 4]| sfnt.table(u32::from_be_bytes(*tag));
+        Self {
+            morx: table(b"morx").and_then(Morx::parse),
+            kerx: table(b"kerx")
+                .and_then(Kerx::parse)
+                .map(|kerx| kerx.with_face(sfnt)),
+            trak: table(b"trak").and_then(Trak::parse),
+            feat: table(b"feat").and_then(Feat::parse),
+            ankr: table(b"ankr").and_then(Ankr::parse),
+        }
+    }
+}
+
+/// The OpenType features the target names to an AAT run.
+const SEED_FEATURES: [Tag; 4] = [
+    Tag::new(b"liga"),
+    Tag::new(b"smcp"),
+    Tag::new(b"kern"),
+    Tag::new(b"zzzz"),
+];
+
+/// The settings the target sets over a face's defaults.
+const SEED_SETTINGS: [(Tag, u32); 3] = [
+    (Tag::new(b"liga"), 0),
+    (Tag::new(b"onum"), 1),
+    (Tag::new(b"ss01"), 3),
+];
+
+/// What the target holds a run to after each table: each warning once, the
+/// glyph ceiling never exceeded, and clusters never backwards and never
+/// invented.
+fn hold_seed_run(name: &str, buffer: &Buffer, glyphs: &[u16], limits: &Limits, said: &[Warning]) {
+    for (at, warning) in said.iter().enumerate() {
+        assert!(
+            !said[..at].contains(warning),
+            "{name}: {warning:?} recorded twice"
+        );
+    }
+    assert!(
+        buffer.len() <= limits.max_glyphs.max(glyphs.len()),
+        "{name}: {} glyphs past the ceiling",
+        buffer.len()
+    );
+    let clusters: Vec<u32> = buffer.glyphs().iter().map(|g| g.cluster).collect();
+    assert!(
+        clusters.windows(2).all(|pair| pair[0] <= pair[1]),
+        "{name}: clusters went backwards: {clusters:?}"
+    );
+    assert!(
+        clusters
+            .iter()
+            .all(|cluster| usize::try_from(*cluster).is_ok_and(|at| at < glyphs.len())),
+        "{name}: a cluster never in the input: {clusters:?}"
+    );
+}
+
+/// One run through `tables` as the target makes it: the chain asked for
+/// `selection`, every advance 1 000, `kerx`, and the normal track at twelve
+/// points.
+fn seed_run(
+    name: &str,
+    tables: &SeedTables<'_>,
+    selection: &Selection,
+    glyphs: &[u16],
+    direction: Direction,
+    limits: &Limits,
+) -> (Vec<ShapedGlyph>, Vec<Warning>) {
+    let mut buffer = run_of(glyphs, direction);
+    let mut warnings = Vec::new();
+    if let Some(morx) = &tables.morx {
+        let said = morx.run(&mut buffer, selection, limits);
+        hold_seed_run(name, &buffer, glyphs, limits, &said);
+        warnings.extend(said);
+    }
+    for at in 0..buffer.len() {
+        buffer.glyph_mut(at).expect("in the run").x_advance = 1000;
+    }
+    if let Some(kerx) = &tables.kerx {
+        let said = kerx.run(&mut buffer, limits);
+        hold_seed_run(name, &buffer, glyphs, limits, &said);
+        warnings.extend(said);
+    }
+    if let Some(Ok(Some(value))) = tables.trak.map(|trak| trak.normal(points(12))) {
+        for at in 0..buffer.len() {
+            let glyph = buffer.glyph_mut(at).expect("in the run");
+            glyph.x_advance = glyph.x_advance.saturating_add(value);
+        }
+    }
+    (buffer.glyphs().to_vec(), warnings)
+}
+
+/// Drives a seed as the target does — its face through the directory where
+/// it parses as one, and read as each of the five tables — asking every
+/// accessor and running every direction and selection twice.
+fn drive_seed(name: &str, glyphs: &[u16], face: &[u8], limits: &Limits) {
+    let sfnt = Sfnt::parse(face);
+    let mut paths = vec![SeedTables::from_bytes(face)];
+    if let Some(sfnt) = &sfnt {
+        paths.push(SeedTables::from_face(sfnt));
+    }
+    for tables in &paths {
+        if let Some(morx) = &tables.morx {
+            for chain in morx.chains(limits).0 {
+                let _ = chain.flags(&Selection::defaults());
+                for subtable in chain.subtables() {
+                    let _ = (subtable.kind(), subtable.applies(true));
+                }
+            }
+        }
+        if let Some(kerx) = &tables.kerx {
+            for subtable in kerx.subtables(limits).0 {
+                let _ = (subtable.format(), subtable.bytes().len());
+            }
+        }
+        if let Some(trak) = &tables.trak {
+            for size in [i32::MIN, 0, points(9), points(18) | 0x8000, i32::MAX] {
+                let _ = (trak.normal(size), trak.value(i32::MIN, size));
+            }
+        }
+        if let Some(feat) = &tables.feat {
+            for n in 0..feat.feature_count().min(64) {
+                if let Some(feature) = feat.feature_at(n) {
+                    let _ = (feature.default_setting(), feat.exclusive(feature.feature));
+                }
+            }
+        }
+        if let Some(ankr) = &tables.ankr {
+            for glyph in glyphs {
+                let _ = (ankr.count(*glyph), ankr.point(*glyph, 0));
+            }
+        }
+        let feat = tables.feat.as_ref();
+        let named = Selection::from_opentype(Some(&SEED_FEATURES), &[], feat).0;
+        let set = Selection::from_opentype(None, &SEED_SETTINGS, feat).0;
+        for selection in [Selection::defaults(), named, set] {
+            for direction in [
+                Direction::LeftToRight,
+                Direction::RightToLeft,
+                Direction::TopToBottom,
+            ] {
+                let once = seed_run(name, tables, &selection, glyphs, direction, limits);
+                let twice = seed_run(name, tables, &selection, glyphs, direction, limits);
+                assert_eq!(once, twice, "{name}: AAT shaping is not deterministic");
+            }
+        }
+    }
+}
+
+/// Holds a seed to reaching what it was written for, under the default
+/// ceilings: the table the seed's face is, or a face's tables through its
+/// directory, runs over its glyph run along a line with nothing refused, and
+/// changes the run — every glyph, for the noncontextual seed's six lookup
+/// formats.
+fn assert_reaches(name: &str, reach: Reach, seed: &[u8]) {
+    let (glyphs, face) = carve(seed);
+    let limits = Limits::DEFAULT;
+    let ltr = Direction::LeftToRight;
+    match reach {
+        Reach::Morx(kind) => {
+            let morx = Morx::parse(face).unwrap_or_else(|| panic!("{name} reads as a morx"));
+            let (chains, warnings) = morx.chains(&limits);
+            assert!(warnings.is_empty(), "{name}: {warnings:?}");
+            assert!(
+                chains
+                    .iter()
+                    .flat_map(|chain| chain.subtables())
+                    .any(|subtable| subtable.kind() == kind),
+                "{name} holds no subtable of type {kind}"
+            );
+            let mut buffer = run_of(&glyphs, ltr);
+            let warnings = morx.run(&mut buffer, &Selection::defaults(), &limits);
+            assert!(warnings.is_empty(), "{name}: {warnings:?}");
+            let out: Vec<u16> = buffer.glyphs().iter().map(|g| g.glyph).collect();
+            assert_ne!(out, glyphs, "{name}'s chain changed nothing");
+            if kind == NONCONTEXTUAL {
+                assert!(
+                    out.iter()
+                        .zip(&glyphs)
+                        .all(|(after, before)| after != before),
+                    "{name}: a lookup format mapped nothing: {out:?}"
+                );
+            }
+        }
+        Reach::Kerx(format) => {
+            let kerx = Kerx::parse(face).unwrap_or_else(|| panic!("{name} reads as a kerx"));
+            let (subtables, warnings) = kerx.subtables(&limits);
+            assert!(warnings.is_empty(), "{name}: {warnings:?}");
+            assert!(
+                subtables.iter().any(|subtable| subtable.format() == format),
+                "{name} holds no subtable of format {format}"
+            );
+            let mut buffer = run_of(&glyphs, ltr);
+            for at in 0..buffer.len() {
+                buffer.glyph_mut(at).expect("in the run").x_advance = 1000;
+            }
+            let warnings = kerx.run(&mut buffer, &limits);
+            assert!(warnings.is_empty(), "{name}: {warnings:?}");
+            assert!(
+                buffer
+                    .glyphs()
+                    .iter()
+                    .any(|g| (g.x_advance, g.x_offset, g.y_offset) != (1000, 0, 0)),
+                "{name}'s kerx moved nothing"
+            );
+        }
+        Reach::Trak => {
+            let trak = Trak::parse(face).unwrap_or_else(|| panic!("{name} reads as a trak"));
+            let value = trak.normal(points(12));
+            assert!(
+                matches!(value, Ok(Some(value)) if value != 0),
+                "{name} tracks nothing at twelve points: {value:?}"
+            );
+        }
+        Reach::Feat => {
+            let feat = Feat::parse(face).unwrap_or_else(|| panic!("{name} reads as a feat"));
+            assert!(feat.feature_count() > 0, "{name} names no feature");
+            for n in 0..feat.feature_count() {
+                let feature = feat
+                    .feature_at(n)
+                    .unwrap_or_else(|| panic!("{name}'s feature {n} reads"));
+                assert!(
+                    feature.default_setting().is_some(),
+                    "{name}'s feature {n} has no default setting"
+                );
+            }
+            assert!(
+                (0..feat.feature_count())
+                    .filter_map(|n| feat.feature_at(n))
+                    .any(|feature| feat.exclusive(feature.feature) == Some(true)),
+                "{name} marks no feature exclusive"
+            );
+        }
+        Reach::Ankr => {
+            let ankr = Ankr::parse(face).unwrap_or_else(|| panic!("{name} reads as an ankr"));
+            assert!(
+                glyphs.iter().any(|glyph| ankr.point(*glyph, 0).is_some()),
+                "{name} anchors no glyph of its run"
+            );
+        }
+        Reach::Face => {
+            let sfnt = Sfnt::parse(face).unwrap_or_else(|| panic!("{name} parses as a face"));
+            let tables = SeedTables::from_face(&sfnt);
+            assert!(
+                tables.morx.is_some()
+                    && tables.kerx.is_some()
+                    && tables.trak.is_some()
+                    && tables.feat.is_some()
+                    && tables.ankr.is_some(),
+                "{name}'s directory names the five tables"
+            );
+            let (out, warnings) =
+                seed_run(name, &tables, &Selection::defaults(), &glyphs, ltr, &limits);
+            assert!(warnings.is_empty(), "{name}: {warnings:?}");
+            assert_ne!(out[0].glyph, glyphs[0], "{name}'s chain changed nothing");
+            assert_ne!(
+                (out[1].x_offset, out[1].y_offset),
+                (0, 0),
+                "{name}'s mark is attached by nothing"
+            );
+            assert_ne!(out[0].x_advance, 1000, "{name} is tracked by nothing");
+        }
+    }
+}
+
+/// Writes the AAT seeds `fuzz/corpus/shape/` carries, so the seeds and the
+/// tables the tests above assert against cannot drift apart.
+///
+/// Run with `--ignored` when a table changes; the corpus is committed, and a
+/// run that rewrites it is a diff to look at rather than to apply blindly —
+/// the arrangement `tests/synthetic.rs`'s `write_the_fuzz_seeds` keeps for
+/// the OpenType seeds. Each seed is checked for what it was written to reach
+/// before it is written.
+#[test]
+#[ignore = "writes into fuzz/corpus/shape, which is committed"]
+fn write_the_aat_fuzz_seeds() {
+    let base = shape_corpus();
+    std::fs::create_dir_all(&base).expect("the corpus directory is creatable");
+    for (name, reach, bytes) in aat_seeds() {
+        assert_reaches(name, reach, &bytes);
+        std::fs::write(base.join(name), &bytes).expect("the seed is writable");
+    }
+}
+
+/// Drives every committed AAT seed through both of the target's paths under
+/// small ceilings and the default ones, as the target asserts — each warning
+/// once, the glyph ceiling, clusters, determinism — and holds each to its
+/// writer's bytes and to reaching the subtable or table it was written for.
+/// libFuzzer does not run on every host this suite does, so this is the part
+/// of the target that needs no fuzzer.
+#[test]
+fn every_aat_fuzz_seed_shapes_without_panicking() {
+    let base = shape_corpus();
+    let seeds = aat_seeds();
+    let committed = std::fs::read_dir(&base)
+        .expect("the seed corpus is committed")
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|name| name.starts_with("aat-"))
+        .count();
+    assert_eq!(committed, seeds.len(), "the AAT seeds committed moved");
+    let tight = Limits {
+        max_glyphs: 1,
+        max_transitions: 1,
+        max_subtables: 1,
+        max_feature_entries: 0,
+        ..Limits::DEFAULT
+    };
+    let none = Limits {
+        max_glyphs: 0,
+        max_transitions: 0,
+        max_subtables: 0,
+        ..tight
+    };
+    for (name, reach, written) in &seeds {
+        let bytes = std::fs::read(base.join(name))
+            .unwrap_or_else(|error| panic!("{name} is committed: {error}"));
+        assert_eq!(
+            &bytes, written,
+            "{name} is not the bytes its writer writes: `write_the_aat_fuzz_seeds` rewrites it"
+        );
+        let (glyphs, face) = carve(&bytes);
+        for limits in [tight, none, Limits::DEFAULT] {
+            drive_seed(name, &glyphs, face, &limits);
+        }
+        assert_reaches(name, *reach, &bytes);
+    }
+}

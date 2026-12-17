@@ -1730,7 +1730,18 @@ What it does:
   in an upright run is refused by name (`Warning::VerticalTrackingNotRun`),
   and a `trak` this crate cannot read is named in a run shaped at a size
   (`Warning::TableNotRun`). No consumer passes a size yet, so no page is
-  tracked.
+  tracked. The `shape` fuzz target drives `morx`, `kerx`, `trak`, `feat` and
+  `ankr` two ways — the tables a face's directory names, its `kerx` reading
+  points from the face, and the same bytes read as each of the five — over
+  its glyph run along a line either way and down a column, holding each run
+  to the glyph ceiling, clusters that never go backwards, determinism and
+  each warning once. `tests/aat.rs` writes its AAT seeds, `aat-*` under
+  `fuzz/corpus/shape`: one for each `morx` subtable type, the noncontextual
+  one through all six lookup formats, one for each `kerx` format, one each
+  for `trak`, `feat` and `ankr`, and a face carrying all five; and
+  `every_aat_fuzz_seed_shapes_without_panicking` drives each committed seed
+  through both paths under small ceilings and the default ones, and holds it
+  to its writer's bytes and to reaching what it was written for.
 
 - **A layout seam, and one path owning a run.** `Shaper` sits beside `Metrics`
   in `crates/tinker-pdf-layout/src/metrics.rs` as plain structs and `f64`, so

@@ -1,4 +1,5 @@
-//! OpenType Layout: `GDEF`, `GSUB` and `GPOS` executed against a glyph run.
+//! OpenType Layout — `GDEF`, `GSUB` and `GPOS` — and AAT's `morx`, `kerx`,
+//! `trak`, `feat` and `ankr`, executed against a glyph run.
 //!
 //! The repository's **twenty-fifth** target, and the one
 //! `docs/design/shaping.md` names as the mitigation for its own untrusted-
@@ -28,11 +29,26 @@
 //!    twelve-byte directory with a plausible checksum, and a mutator would
 //!    spend its whole session on the container.
 //!
+//! The AAT tables are driven the same two ways (`docs/design/shaping.md`,
+//! *AAT shaping*): the `morx`, `kerx`, `trak`, `feat` and `ankr` a face's
+//! directory names, its `kerx` reading its attachment points from the face —
+//! its `glyf` and its `ankr` — and the same bytes read as each of the five
+//! tables. Each face's tables run over the glyph run as the shaper runs
+//! them: the `morx` chain asked for the face's defaults, for OpenType
+//! features named and for features set over them, then the advances, then
+//! `kerx`, then the normal track at twelve points; along a line either way
+//! and down a column. Every accessor is asked first: each chain, feature
+//! entry and subtable, each `kerx` subtable, `trak` at sizes past either end
+//! and between, each `feat` record and setting, and each glyph's anchors.
+//!
 //! The control byte picks the **limits** rather than the input, for the reason
 //! `css` and `layout` already record: a target whose ceilings are all at
 //! their shipped defaults never explores a refusal, because a 500 000-
 //! operation budget cannot be crossed inside one iteration of anything a
-//! mutator will build.
+//! mutator will build. The AAT ceilings ride on the same bits — the machine
+//! transitions on the operations', the chains and subtables a table reads on
+//! the context length's, and a chain's feature entries on the extension
+//! depth's — since two bytes hold no more.
 //!
 //! ## What is asserted beyond "it did not panic"
 //!
@@ -44,7 +60,9 @@
 //!   milestone 7's `/ToUnicode` is built on: after a ligature there is
 //!   nothing left but the cluster to say which characters went in, and a
 //!   shaper that renumbered would produce text extraction that is plausible
-//!   and wrong.
+//!   and wrong. An AAT rearrangement reorders glyphs, and merges the span it
+//!   reordered to its least cluster as `Buffer::reorder` does, so the
+//!   property holds of it as stated.
 //! - **Shaping is deterministic**, which is ruling 4 asserted on an
 //!   algorithm. Not free: the warning list is built by scanning for
 //!   duplicates, and the lookup list is sorted.
@@ -161,8 +179,12 @@
 use libfuzzer_sys::fuzz_target;
 
 use tinker_pdf_font::Sfnt;
+use tinker_pdf_shape::aat::{
+    Ankr, Feat, Kerx, Morx, Selection, Trak, ANKR, FEAT, KERX, MORX, TRAK,
+};
 use tinker_pdf_shape::{
-    Buffer, Change, Jstf, JstfLangSys, Layout, Limits, MarkWidths, Mode, ShapedGlyph, Table, Tag,
+    Buffer, Change, Direction, Jstf, JstfLangSys, Layout, Limits, MarkWidths, Mode, ShapedGlyph,
+    Table, Tag, Warning,
 };
 
 /// The feature tags asked for, in an order that is not sorted, so that
@@ -240,7 +262,8 @@ fn check_buffer(buffer: &Buffer, input: &[u16], limits: Limits) {
         if let Some(previous) = previous {
             assert!(
                 glyph.cluster >= previous,
-                "clusters went backwards: no lookup in this milestone reorders"
+                "clusters went backwards: no lookup reorders, and an AAT \
+                 rearrangement merges the span it reorders"
             );
         }
         previous = Some(glyph.cluster);
@@ -399,6 +422,227 @@ fn interrogate_jstf(jstf: &Jstf<'_>) {
     }
 }
 
+/// The OpenType features an AAT run names, by `docs/design/shaping.md`'s
+/// table: two that ask AAT features, `kern`, which asks `morx` nothing, and
+/// one no AAT feature answers.
+const AAT_FEATURES: [Tag; 4] = [
+    Tag::new(b"liga"),
+    Tag::new(b"smcp"),
+    Tag::new(b"kern"),
+    Tag::new(b"zzzz"),
+];
+
+/// Settings over a face's defaults: a tag set to 0, which asks a
+/// non-exclusive feature's off-setting and nothing of an exclusive one, and
+/// two set above 0.
+const AAT_SETTINGS: [(Tag, u32); 3] = [
+    (Tag::new(b"liga"), 0),
+    (Tag::new(b"onum"), 1),
+    (Tag::new(b"ss01"), 3),
+];
+
+/// The directions an AAT table runs over a run in: along a line either way,
+/// and down a column, where a vertical subtable runs and a horizontal one
+/// does not.
+const AAT_DIRECTIONS: [Direction; 3] = [
+    Direction::LeftToRight,
+    Direction::RightToLeft,
+    Direction::TopToBottom,
+];
+
+/// The sizes `trak` is asked at, points as 16.16: either end of the range,
+/// a negative size, none, and sizes between and on a half point.
+const TRAK_SIZES: [i32; 6] = [
+    i32::MIN,
+    -(12 << 16),
+    0,
+    9 << 16,
+    (18 << 16) | 0x8000,
+    i32::MAX,
+];
+
+/// The track values `trak` is asked for, 16.16: the normal track, either
+/// side of it, and either end of the range.
+const TRAK_TRACKS: [i32; 5] = [i32::MIN, -(1 << 16), 0, 1 << 16, i32::MAX];
+
+/// The size a run's normal track is added at: twelve points.
+const RUN_SIZE: i32 = 12 << 16;
+
+/// A face's AAT tables, wherever they were read from.
+#[derive(Clone, Copy)]
+struct Aat<'a> {
+    morx: Option<Morx<'a>>,
+    kerx: Option<Kerx<'a>>,
+    trak: Option<Trak<'a>>,
+    feat: Option<Feat<'a>>,
+    ankr: Option<Ankr<'a>>,
+}
+
+impl<'a> Aat<'a> {
+    /// The same bytes read as each of the five tables, so a malformed chain
+    /// is reachable without a valid directory in front of it; its `kerx`
+    /// reads no face, so an attachment action names no point.
+    fn from_bytes(bytes: &'a [u8]) -> Self {
+        Self {
+            morx: Morx::parse(bytes),
+            kerx: Kerx::parse(bytes),
+            trak: Trak::parse(bytes),
+            feat: Feat::parse(bytes),
+            ankr: Ankr::parse(bytes),
+        }
+    }
+
+    /// The tables the face's directory names, its `kerx` reading its glyphs'
+    /// points from the face — its `glyf` and its `ankr` — as the shaper's
+    /// does.
+    fn from_face(sfnt: &'a Sfnt<'a>) -> Self {
+        let table = |tag: Tag| sfnt.table(tag.0);
+        Self {
+            morx: table(MORX).and_then(Morx::parse),
+            kerx: table(KERX)
+                .and_then(Kerx::parse)
+                .map(|kerx| kerx.with_face(sfnt)),
+            trak: table(TRAK).and_then(Trak::parse),
+            feat: table(FEAT).and_then(Feat::parse),
+            ankr: table(ANKR).and_then(Ankr::parse),
+        }
+    }
+}
+
+/// Asks every AAT accessor about the tables and every glyph the run
+/// mentions, so the refusal paths are walked as often as the acceptance
+/// paths.
+fn interrogate_aat(aat: &Aat<'_>, glyphs: &[u16], limits: &Limits) {
+    if let Some(morx) = &aat.morx {
+        let _ = (morx.version(), morx.chain_count());
+        let (chains, warnings) = morx.chains(limits);
+        check_warnings(&warnings);
+        for chain in &chains {
+            let _ = (
+                chain.index(),
+                chain.default_flags(),
+                chain.flags(&Selection::defaults()),
+                chain.features().len(),
+            );
+            for subtable in chain.subtables() {
+                let _ = (
+                    subtable.index(),
+                    subtable.kind(),
+                    subtable.body().len(),
+                    subtable.applies(false),
+                    subtable.applies(true),
+                    subtable.traversal(false),
+                    subtable.traversal(true),
+                );
+            }
+        }
+    }
+    if let Some(kerx) = &aat.kerx {
+        let _ = (kerx.version(), kerx.subtable_count());
+        let (subtables, warnings) = kerx.subtables(limits);
+        check_warnings(&warnings);
+        for subtable in &subtables {
+            let _ = (subtable.index(), subtable.format(), subtable.bytes().len());
+        }
+    }
+    if let Some(trak) = &aat.trak {
+        let _ = (trak.has_horizontal(), trak.has_vertical());
+        for size in TRAK_SIZES {
+            let _ = trak.normal(size);
+            for track in TRAK_TRACKS {
+                let _ = trak.value(track, size);
+            }
+        }
+    }
+    if let Some(feat) = &aat.feat {
+        for n in 0..feat.feature_count().min(64) {
+            let Some(feature) = feat.feature_at(n) else {
+                continue;
+            };
+            let _ = (
+                feature.exclusive(),
+                feature.default_index(),
+                feature.default_setting(),
+            );
+            for setting in 0..feature.setting_count.min(64) {
+                let _ = feature.setting(setting);
+            }
+            let _ = (
+                feat.feature(feature.feature),
+                feat.exclusive(feature.feature),
+            );
+        }
+        let _ = feat.feature(u16::MAX);
+    }
+    if let Some(ankr) = &aat.ankr {
+        for glyph in glyphs {
+            let count = ankr.count(*glyph).unwrap_or(0).min(64);
+            for index in 0..count {
+                let _ = ankr.point(*glyph, u16::try_from(index).unwrap_or(u16::MAX));
+            }
+            let _ = ankr.point(*glyph, u16::MAX);
+        }
+    }
+}
+
+/// Runs a face's AAT tables over the glyph run as the shaper runs them, in
+/// each direction and under each selection, twice each, and holds the run
+/// to the invariants after every table.
+fn drive_aat(aat: &Aat<'_>, glyphs: &[u16], limits: Limits) {
+    interrogate_aat(aat, glyphs, &limits);
+    let feat = aat.feat.as_ref();
+    let (named, refused) = Selection::from_opentype(Some(&AAT_FEATURES), &[], feat);
+    check_warnings(&refused);
+    let (set, refused) = Selection::from_opentype(None, &AAT_SETTINGS, feat);
+    check_warnings(&refused);
+    for selection in [Selection::defaults(), named, set] {
+        for direction in AAT_DIRECTIONS {
+            let once = shape_aat(aat, &selection, glyphs, direction, limits);
+            let twice = shape_aat(aat, &selection, glyphs, direction, limits);
+            assert!(once == twice, "AAT shaping is not deterministic");
+        }
+    }
+}
+
+/// One run through a face's AAT tables: `morx` asked for `selection`, the
+/// advances filled after it, `kerx`, and the normal track at [`RUN_SIZE`].
+fn shape_aat(
+    aat: &Aat<'_>,
+    selection: &Selection,
+    glyphs: &[u16],
+    direction: Direction,
+    limits: Limits,
+) -> (Vec<ShapedGlyph>, Vec<Warning>) {
+    let mut buffer = Buffer::from_glyphs(glyphs);
+    buffer.set_direction(direction);
+    let mut warnings = Vec::new();
+    if let Some(morx) = &aat.morx {
+        let refused = morx.run(&mut buffer, selection, &limits);
+        check_warnings(&refused);
+        check_buffer(&buffer, glyphs, limits);
+        warnings.extend(refused);
+    }
+    for at in 0..buffer.len() {
+        if let Some(glyph) = buffer.glyph_mut(at) {
+            glyph.x_advance = 1000;
+        }
+    }
+    if let Some(kerx) = &aat.kerx {
+        let refused = kerx.run(&mut buffer, &limits);
+        check_warnings(&refused);
+        check_buffer(&buffer, glyphs, limits);
+        warnings.extend(refused);
+    }
+    if let Some(Ok(Some(value))) = aat.trak.map(|trak| trak.normal(RUN_SIZE)) {
+        for at in 0..buffer.len() {
+            if let Some(glyph) = buffer.glyph_mut(at) {
+                glyph.x_advance = glyph.x_advance.saturating_add(value);
+            }
+        }
+    }
+    (buffer.glyphs().to_vec(), warnings)
+}
+
 fuzz_target!(|data: &[u8]| {
     let (control, rest) = data.split_at(data.len().min(2));
     let knobs = control.first().copied().unwrap_or(0);
@@ -432,9 +676,24 @@ fuzz_target!(|data: &[u8]| {
         max_attribute_runs: Limits::DEFAULT.max_attribute_runs,
         max_passes: Limits::DEFAULT.max_passes,
         max_rule_candidates: Limits::DEFAULT.max_rule_candidates,
-        max_transitions: Limits::DEFAULT.max_transitions,
-        max_subtables: Limits::DEFAULT.max_subtables,
-        max_feature_entries: Limits::DEFAULT.max_feature_entries,
+        max_transitions: match (knobs >> 6) & 3 {
+            0 => 1,
+            1 => 16,
+            2 => 256,
+            _ => Limits::DEFAULT.max_transitions,
+        },
+        max_subtables: match (knobs >> 4) & 3 {
+            0 => 1,
+            1 => 4,
+            2 => 64,
+            _ => Limits::DEFAULT.max_subtables,
+        },
+        max_feature_entries: match (knobs >> 2) & 3 {
+            0 => 0,
+            1 => 1,
+            2 => 16,
+            _ => Limits::DEFAULT.max_feature_entries,
+        },
         max_collision_work: Limits::DEFAULT.max_collision_work,
         max_attachment_depth: Limits::DEFAULT.max_attachment_depth,
         max_stack_depth: Limits::DEFAULT.max_stack_depth,
@@ -457,7 +716,8 @@ fuzz_target!(|data: &[u8]| {
         .collect();
     let face = rest.get(count.saturating_mul(2)..).unwrap_or(&[]);
 
-    // 1. The bytes as a face, which is the path a real font takes.
+    // 1. The bytes as a face, which is the path a real font takes: its
+    //    OpenType Layout tables, and its AAT tables, which read its points.
     if let Some(sfnt) = Sfnt::parse(face) {
         let layout = Layout::parse(&sfnt);
         interrogate(&layout, &glyphs);
@@ -466,14 +726,17 @@ fuzz_target!(|data: &[u8]| {
             let twice = shape(&layout, &glyphs, limits, script, marks);
             assert!(once == twice, "shaping is not deterministic");
         }
+        drive_aat(&Aat::from_face(&sfnt), &glyphs, limits);
     }
 
     // 2. The same bytes as each of the three tables, and as `JSTF`, so a
     //    malformed lookup list is reachable without a valid directory in
-    //    front of it.
+    //    front of it; and as each of the five AAT tables, for a malformed
+    //    chain likewise.
     let layout = Layout::from_tables(Some(face), Some(face), Some(face)).with_jstf(Some(face));
     interrogate(&layout, &glyphs);
     let once = shape(&layout, &glyphs, limits, SCRIPTS[0], marks);
     let twice = shape(&layout, &glyphs, limits, SCRIPTS[0], marks);
     assert!(once == twice, "shaping is not deterministic");
+    drive_aat(&Aat::from_bytes(face), &glyphs, limits);
 });
