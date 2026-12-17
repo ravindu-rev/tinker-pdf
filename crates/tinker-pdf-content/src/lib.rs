@@ -5,8 +5,9 @@
 //! that writes a recording as a command stream and reads it back
 //! (`docs/design/command-stream.md`), the parser and matcher of search
 //! patterns (`docs/design/regex-search.md`), the grid layout-preserving
-//! plain text is laid out on (`docs/design/layout-text.md`), and selection
-//! between two points (`docs/design/selection.md`).
+//! plain text is laid out on and the tables it transliterates a character an
+//! encoding lacks by (`docs/design/layout-text.md`), and selection between two
+//! points (`docs/design/selection.md`).
 //!
 //! Feature documentation: `docs/features/content-and-text.md`.
 
@@ -27,6 +28,7 @@ pub mod serialize;
 pub mod state;
 pub mod text;
 pub mod tokenizer;
+pub mod transliterate;
 pub mod word_boxes;
 pub mod words;
 

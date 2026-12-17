@@ -1039,7 +1039,10 @@ fn utf16(text: &str, order: fn(u16) -> [u8; 2]) -> Vec<u8> {
 /// in UTF-16 little- and big-endian as the bytes built here, the byte-order
 /// mark first and the last character a surrogate pair; a document of three
 /// pages carries one byte-order mark, at its start. A single-byte encoding
-/// writes each character's byte and a `?` for each it lacks, counted; a
+/// writes each character's byte and a `?` for each it lacks that the
+/// transliteration tables give no replacement it holds, counted — the e
+/// acute in windows-1251 is its `e`, counted as transliterated, and a `?`
+/// where the tables are not asked; a
 /// multi-byte one is unavailable and writes nothing; and a page with no text
 /// is no bytes in any encoding. The labels are the Encoding Standard's.
 #[test]
@@ -1159,13 +1162,27 @@ fn the_layout_text_is_written_in_each_encoding() {
     let western = laid(TextEncoding::SingleByte(SingleByte::Windows1252));
     assert_eq!(western.bytes, b"caf\xE9 \x805 ? ? ?\n");
     assert_eq!(
-        western.unencodable, 3,
+        (western.transliterated, western.unencodable),
+        (0, 3),
         "the check mark, the zhe and U+1F600"
     );
     let cyrillic = laid(TextEncoding::SingleByte(SingleByte::Windows1251));
-    assert_eq!(cyrillic.bytes, b"caf? \x885 ? \xC6 ?\n");
+    assert_eq!(cyrillic.bytes, b"cafe \x885 ? \xC6 ?\n");
     assert_eq!(
-        cyrillic.unencodable, 3,
+        (cyrillic.transliterated, cyrillic.unencodable),
+        (1, 2),
+        "the e acute its letter; the check mark and U+1F600 `?`"
+    );
+    // Not asked, the tables give nothing.
+    let untried = page.layout_text(&LayoutOptions {
+        encoding: TextEncoding::SingleByte(SingleByte::Windows1251),
+        transliterate: false,
+        ..LayoutOptions::default()
+    });
+    assert_eq!(untried.bytes, b"caf? \x885 ? \xC6 ?\n");
+    assert_eq!(
+        (untried.transliterated, untried.unencodable),
+        (0, 3),
         "the e acute, the check mark and U+1F600"
     );
 
@@ -1215,4 +1232,323 @@ fn the_layout_text_is_written_in_each_encoding() {
         TextEncoding::SingleByte(SingleByte::Windows1252).name(),
         "windows-1252"
     );
+}
+
+/// A vendored file of the tree, read by a test: `path` from the crates
+/// directory.
+fn vendored(path: &str) -> String {
+    let full = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join(path);
+    std::fs::read_to_string(&full).unwrap_or_else(|e| panic!("{}: {e}", full.display()))
+}
+
+/// What `UnicodeData.txt` says of a code point, read here from the vendored
+/// file: field 2, its `General_Category`, and field 5, its decomposition
+/// mapping with any `<tag>` dropped.
+struct Ucd {
+    category: BTreeMap<u32, String>,
+    mapping: BTreeMap<u32, Vec<u32>>,
+}
+
+impl Ucd {
+    fn read() -> Ucd {
+        let text = vendored("tinker-pdf-content/data/ucd/UnicodeData.txt");
+        let (mut category, mut mapping) = (BTreeMap::new(), BTreeMap::new());
+        for line in text.lines() {
+            let fields: Vec<&str> = line.split(';').collect();
+            let code = u32::from_str_radix(fields[0], 16).expect("a code point");
+            category.insert(code, fields[2].to_string());
+            let parts: Vec<u32> = fields[5]
+                .split_whitespace()
+                .filter(|part| !part.starts_with('<'))
+                .map(|part| u32::from_str_radix(part, 16).expect("a code point"))
+                .collect();
+            if !parts.is_empty() {
+                mapping.insert(code, parts);
+            }
+        }
+        Ucd { category, mapping }
+    }
+
+    /// `c`'s full decomposition: its mapping, each part's own applied in
+    /// turn until none applies; `c` itself where it has none.
+    fn decomposed(&self, c: u32) -> Vec<u32> {
+        match self.mapping.get(&c) {
+            Some(parts) => parts
+                .iter()
+                .flat_map(|&part| self.decomposed(part))
+                .collect(),
+            None => vec![c],
+        }
+    }
+
+    /// Whether `c` is a mark, `Mn` or `Me`.
+    fn mark(&self, c: u32) -> bool {
+        matches!(self.category.get(&c).map(String::as_str), Some("Mn" | "Me"))
+    }
+}
+
+/// CLDR's `Latin-ASCII` transform, read here from the vendored file: each
+/// rule of its one rule set that gives one code point what it writes, with
+/// no context. The file writes one rule a line, `source → target ;`, a
+/// source escaped with `\` or `\uXXXX`, a target of quoted strings, escaped
+/// characters and bare ones, and a comment after `#`; a `::` line names
+/// another transform and a source in brackets or with a `{` is a set or a
+/// context, none of which gives one code point anything.
+fn latin_ascii() -> BTreeMap<char, String> {
+    let text = vendored("tinker-pdf-content/data/cldr/Latin-ASCII.xml");
+    let body = text
+        .split_once("<![CDATA[")
+        .and_then(|(_, rest)| rest.split_once("]]>"))
+        .map(|(body, _)| body)
+        .expect("the rules are a CDATA section");
+    // One character of a source or a target, as its escape writes it.
+    let escaped = |chars: &mut std::iter::Peekable<std::str::Chars<'_>>| -> char {
+        match chars.next() {
+            Some('u') => {
+                let hex: String = chars.by_ref().take(4).collect();
+                char::from_u32(u32::from_str_radix(&hex, 16).expect("hexadecimal"))
+                    .expect("a character")
+            }
+            Some(c) => c,
+            None => panic!("an escape of nothing"),
+        }
+    };
+    let mut rules = BTreeMap::new();
+    for line in body.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') || line.starts_with("::") {
+            continue;
+        }
+        let (source, target) = line.split_once(" → ").expect("a rule");
+        if source.starts_with('[') || source.contains('{') || source.contains('}') {
+            continue;
+        }
+        let mut chars = source.chars().peekable();
+        let from = match chars.next() {
+            Some('\\') => escaped(&mut chars),
+            Some(c) => c,
+            None => continue,
+        };
+        if chars.next().is_some() {
+            continue;
+        }
+        let mut to = String::new();
+        let mut chars = target.chars().peekable();
+        while let Some(c) = chars.next() {
+            match c {
+                ';' => break,
+                '\'' => to.extend(chars.by_ref().take_while(|&q| q != '\'')),
+                '\\' => to.push(escaped(&mut chars)),
+                c if c.is_whitespace() => {}
+                c => to.push(c),
+            }
+        }
+        rules.entry(from).or_insert(to);
+    }
+    rules
+}
+
+/// A single-byte encoding's index, read here from the vendored file the
+/// Encoding Standard publishes — ISO-8859-8-I reads ISO-8859-8's — as each
+/// code point it maps with the first pointer that maps to it.
+fn single_byte_index(encoding: SingleByte) -> BTreeMap<u32, u32> {
+    let name = match encoding.name() {
+        "ISO-8859-8-I" => "ISO-8859-8",
+        other => other,
+    };
+    let text = vendored(&format!(
+        "tinker-pdf-xml/data/encoding-indexes/index-{}.txt",
+        name.to_ascii_lowercase()
+    ));
+    let mut first = BTreeMap::new();
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let mut fields = line.split('\t');
+        let pointer: u32 = fields
+            .next()
+            .and_then(|p| p.trim().parse().ok())
+            .expect("a pointer");
+        let code = fields
+            .next()
+            .and_then(|c| c.trim().strip_prefix("0x"))
+            .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+            .expect("a code point");
+        first.entry(code).or_insert(pointer);
+    }
+    first
+}
+
+/// The characters of the transliterated page's one row, in the order drawn:
+/// a letter every encoding holds; characters the UCD decomposes — an accented
+/// letter, a ligature, a superscript, an ellipsis, a compatibility digraph, a
+/// fraction, a trademark, a no-break space, OHM SIGN and ANGSTROM SIGN;
+/// characters `Latin-ASCII` gives a rule — letters with strokes, a sharp s,
+/// ligatures, a dotless i, quotation marks, dashes, guillemets and the
+/// copyright sign; and characters neither gives anything — a check mark, a
+/// Cyrillic letter, the euro sign, a bullet and a combining acute alone.
+const TRANSLITERATED: &str = "a\u{E9}\u{151}\u{FB01}\u{B2}\u{2026}\u{1C4}\u{BD}\u{2122}\u{A0}\
+                              \u{2126}\u{212B}\u{141}\u{F8}\u{DF}\u{C6}\u{153}\u{111}\u{131}\
+                              \u{2018}\u{2019}\u{201C}\u{201D}\u{2013}\u{2014}\u{AB}\u{BB}\
+                              \u{A9}\u{2713}\u{416}\u{20AC}\u{2022}\u{301}";
+
+/// **Characters an encoding lacks are transliterated by the table.** A built
+/// page whose one row holds the characters [`TRANSLITERATED`] lists is
+/// written in each of the twenty-eight single-byte encodings, and each
+/// character comes out as the design computes it here from the vendored
+/// files — `UnicodeData.txt`'s decompositions and categories, the
+/// `Latin-ASCII` rules and the encoding's index, each read by this test: its
+/// own byte where the encoding holds it; otherwise its full decomposition a
+/// character at a time, one the encoding holds kept, a mark dropped and any
+/// other replaced by its rule where every character of it is held, in that
+/// encoding's bytes and counted as transliterated; and `?`, counted as
+/// unencodable, where that leaves a character without one or nothing at all.
+/// Not asked, the tables give nothing, and every character an encoding lacks
+/// is `?`. windows-1252's row is also held to the bytes the published tables
+/// give it, written out.
+#[test]
+fn characters_an_encoding_lacks_are_transliterated_by_the_table() {
+    let ucd = Ucd::read();
+    let rules = latin_ascii();
+    assert_eq!(rules.get(&'\u{141}').map(String::as_str), Some("L"));
+    assert_eq!(rules.get(&'\u{201C}').map(String::as_str), Some("\""));
+    assert_eq!(rules.get(&'\u{FE14}').map(String::as_str), Some(";"));
+    assert_eq!(rules.get(&'\u{2192}').map(String::as_str), Some("->"));
+
+    // The page: one glyph of a synthesised face a character, an advance
+    // apart, but the combining acute, drawn over the bullet before it.
+    let covered: String = TRANSLITERATED.chars().collect();
+    let face = Face::new("Fixture Transliteration", &covered);
+    let program = face.build();
+    let mut builder = DocumentBuilder::new();
+    assert!(builder.add_cid_font(b"F1", b"FixtureTransliteration", &program));
+    let texts: Vec<String> = TRANSLITERATED.chars().map(String::from).collect();
+    let mut along = 0.0;
+    let glyphs: Vec<PlacedGlyph<'_>> = texts
+        .iter()
+        .map(|text| {
+            let c = text.chars().next().expect("a character");
+            if c != '\u{301}' {
+                along += ADVANCE;
+            }
+            PlacedGlyph {
+                glyph: Glyph {
+                    id: face.glyph_of(c).expect("the face covers the page"),
+                    text,
+                },
+                x: along - ADVANCE,
+                rise: 0.0,
+            }
+        })
+        .collect();
+    let mut content = Vec::new();
+    assert!(builder.glyph_run(
+        &mut content,
+        b"F1",
+        20.0,
+        [1.0, 0.0, 0.0, 1.0, 72.0, 700.0],
+        &glyphs
+    ));
+    builder.add_page(612.0, 792.0, |page| page.raw(&content));
+    let bytes = builder.finish();
+    let doc = written_support::authored("characters an encoding lacks", &bytes);
+    let page = doc.page(0).expect("a page");
+    assert_eq!(
+        page.text().plain_text(),
+        format!("{TRANSLITERATED}\n"),
+        "one line, as drawn"
+    );
+
+    let (mut transliterated, mut unencodable) = (0, 0);
+    for encoding in SingleByte::ALL {
+        let index = single_byte_index(encoding);
+        let byte = |c: u32| -> Option<u8> {
+            if c < 0x80 {
+                u8::try_from(c).ok()
+            } else {
+                index.get(&c).and_then(|p| u8::try_from(p + 0x80).ok())
+            }
+        };
+        // The design's transliteration, over the tables as read here.
+        let replaced = |c: char| -> Option<Vec<u8>> {
+            let mut out = Vec::new();
+            for part in ucd.decomposed(u32::from(c)) {
+                if let Some(b) = byte(part) {
+                    out.push(b);
+                } else if !ucd.mark(part) {
+                    let rule = char::from_u32(part).and_then(|part| rules.get(&part))?;
+                    let written: Option<Vec<u8>> =
+                        rule.chars().map(|r| byte(u32::from(r))).collect();
+                    out.extend(written?);
+                }
+            }
+            (!out.is_empty()).then_some(out)
+        };
+        let mut want = Vec::new();
+        let mut untried = Vec::new();
+        let (mut given, mut lacked) = (0, 0);
+        for c in TRANSLITERATED.chars() {
+            if let Some(b) = byte(u32::from(c)) {
+                want.push(b);
+                untried.push(b);
+                continue;
+            }
+            untried.push(b'?');
+            match replaced(c) {
+                Some(bytes) => {
+                    want.extend(bytes);
+                    given += 1;
+                }
+                None => {
+                    want.push(b'?');
+                    lacked += 1;
+                }
+            }
+        }
+        want.push(b'\n');
+        untried.push(b'\n');
+        let laid = page.layout_text(&LayoutOptions {
+            encoding: TextEncoding::SingleByte(encoding),
+            ..LayoutOptions::default()
+        });
+        assert_eq!(laid.bytes, want, "{}", encoding.name());
+        assert_eq!(
+            (laid.transliterated, laid.unencodable),
+            (given, lacked),
+            "{}",
+            encoding.name()
+        );
+        assert!(laid.warnings.is_empty(), "{:?}", laid.warnings);
+        let not_asked = page.layout_text(&LayoutOptions {
+            encoding: TextEncoding::SingleByte(encoding),
+            transliterate: false,
+            ..LayoutOptions::default()
+        });
+        assert_eq!(not_asked.bytes, untried, "{}", encoding.name());
+        assert_eq!(
+            (not_asked.transliterated, not_asked.unencodable),
+            (0, given + lacked),
+            "{}",
+            encoding.name()
+        );
+        transliterated += given;
+        unencodable += lacked;
+    }
+    assert!(transliterated > 0 && unencodable > 0);
+
+    // windows-1252, written out from the published tables: `ő` its `o`,
+    // `ﬁ` its letters, `Ǆ` its `DZ` — its caron's letter decomposed too —
+    // ANGSTROM SIGN its `A`, `Ł`, `đ` and `ı` their rules; OHM SIGN, the
+    // check mark, the zhe and the acute alone `?`; the rest their bytes.
+    let western = page.layout_text(&LayoutOptions {
+        encoding: TextEncoding::SingleByte(SingleByte::Windows1252),
+        ..LayoutOptions::default()
+    });
+    assert_eq!(
+        western.bytes,
+        b"a\xE9ofi\xB2\x85DZ\xBD\x99\xA0?AL\xF8\xDF\xC6\x9Cdi\x91\x92\x93\x94\x96\x97\xAB\xBB\xA9??\x80\x95?\n"
+    );
+    assert_eq!((western.transliterated, western.unencodable), (7, 4));
 }

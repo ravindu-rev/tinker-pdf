@@ -50,6 +50,7 @@ fails the same allowlist a crate licence would.
 | `crates/tinker-pdf-font-cjk-cn/data/source-han-sans` | The same release, `SubsetOTF/CN/SourceHanSansCN-Regular.otf`, made WOFF2 by the same encoder | `OFL-1.1` |
 | `crates/tinker-pdf-font-cjk-tw/data/source-han-sans` | The same release, `SubsetOTF/TW/SourceHanSansTW-Regular.otf`, made WOFF2 by the same encoder | `OFL-1.1` |
 | `crates/tinker-pdf-font-cjk-kr/data/source-han-sans` | The same release, `SubsetOTF/KR/SourceHanSansKR-Regular.otf`, made WOFF2 by the same encoder | `OFL-1.1` |
+| `crates/tinker-pdf-content/data/cldr` | CLDR's `Latin-ASCII` transform, `common/transforms/Latin-ASCII.xml` from [unicode-org/cldr](https://github.com/unicode-org/cldr) at tag `release-49`, commit `96e54b2` (2026-10-21) | `Unicode-3.0` |
 
 ### `crates/tinker-pdf-font/data/cmap-resources`
 
@@ -1128,6 +1129,40 @@ reason `LineBreakTest.txt` is: a skipped oracle exits 0 and reads exactly like
 a pass. The two sentence files are served byte for byte by the pinned commit
 and by `https://www.unicode.org/Public/17.0.0/ucd/auxiliary/<file>` alike. `Unicode-3.0` is
 already on `deny.toml`'s allowlist, and its text is reproduced above.
+
+### `crates/tinker-pdf-content/data/cldr`
+
+The Unicode Common Locale Data Repository's `Latin-ASCII` transform: the
+letters and punctuation of the Latin and common scripts the UCD gives no
+decomposition, each with the ASCII it is written as — `Ł` to `L`, `Ø` to `O`,
+`ß` to `ss`, `“` and `”` to `"`, the dashes to `-`. Layout text reads it,
+beside the content tree's `UnicodeData.txt` decompositions, to transliterate
+a character an output encoding lacks (`docs/design/layout-text.md`,
+*Transliteration*). `build.rs` compiles the rules whose source is one code
+point and which carry no context into a static table and refuses a rule of a
+shape it does not read; nothing here is opened at run time.
+
+Fetched on 17 December 2026 from the repository's release tag `release-49`,
+which names commit `96e54b273d2da4ec6fbad350ba19ff23fa24a588` (committed
+2026-10-21): `https://raw.githubusercontent.com/unicode-org/cldr/release-49/<path>`,
+byte for byte what
+`https://raw.githubusercontent.com/unicode-org/cldr/96e54b273d2da4ec6fbad350ba19ff23fa24a588/<path>`
+serves.
+
+| File | Upstream path | Bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| `Latin-ASCII.xml` | `common/transforms/Latin-ASCII.xml` | 48 701 | `4686f5643c75039583281cf3a91688ef7dfb665420f185c03982664740e66523` |
+| `LICENSE` | `LICENSE` | 3 193 | `65eb33419e22a297550a811b5b535f5e532f9a7e0114b516c0ea18afd53c3804` |
+
+**The licence.** The repository's `LICENSE`, vendored here verbatim, holds
+two grants. Its first paragraph keeps the LDML specification, UTS #35, under
+the Unicode Terms of Use; no part of the specification is here. Its second
+reads *"All other content in this repo is released under UNICODE LICENSE
+V3"*, followed by that licence's text and `SPDX-License-Identifier:
+Unicode-3.0` — the licence the UCD trees carry, which `deny.toml`'s allowlist
+already admits. The transform is data of the repository and not the
+specification, so it is that grant's, and its permission notice travels with
+it in `LICENSE`, as the licence's condition (a) asks.
 
 ### `crates/tinker-pdf-archive/data/zstd-golden`
 

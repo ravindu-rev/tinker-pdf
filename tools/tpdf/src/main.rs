@@ -170,7 +170,9 @@ options:
                Encoding Standard label: utf-8 (the default), utf-16le or
                utf-16be after a byte-order mark, or a single-byte encoding
                such as windows-1252 or koi8-r, a character it lacks written
-               as `?` and counted on standard error
+               as the replacement the UCD's decompositions and CLDR's
+               Latin-ASCII transform give it where the encoding holds one,
+               and otherwise as `?`, each counted on standard error
   --no-diagonal
                with --layout, lines leaning five degrees or more from both
                of the page's axes, a watermark set across it, left out
@@ -1488,6 +1490,13 @@ fn text(options: &Options, _path: &str, doc: &Document) -> Result<(), String> {
             for warning in &laid.warnings {
                 eprintln!("layout: {warning:?}");
             }
+            if laid.transliterated > 0 {
+                eprintln!(
+                    "layout: {} characters {} lacks transliterated",
+                    laid.transliterated,
+                    options.encoding.name()
+                );
+            }
             if laid.unencodable > 0 {
                 eprintln!(
                     "layout: {} characters {} lacks written as `?`",
@@ -1596,6 +1605,7 @@ fn layout_text(options: &Options, doc: &Document) -> LayoutText {
         line_ending: options.eol,
         page_break: options.page_break,
         encoding: options.encoding,
+        ..LayoutOptions::default()
     };
     let listed = options
         .ranges()

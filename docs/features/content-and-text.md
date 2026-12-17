@@ -1835,12 +1835,14 @@ text on a line of its own in the page's line order, with no grid.
 `LayoutOptions` holds the mode, the `TextOptions` the page is read with, a
 `pitch` and a `leading` in points, each computed from the page where `None`,
 whether diagonal lines are dropped, `drop_diagonal`, the `line_ending` that
-ends every row, the `page_break` that follows every page of a document and
-the `encoding` the text is written in; it is `Copy`,
+ends every row, the `page_break` that follows every page of a document, the
+`encoding` the text is written in and whether a character it lacks is
+transliterated first, `transliterate`; it is `Copy`,
 and its `Default` is the grid over `Page::text`'s reading, a line feed after
-each row, a form feed after each page and UTF-8. The returned `LayoutText`
-holds the `bytes`, the count of characters the encoding lacks,
-`unencodable`, and the `warnings`; a page with no text is no bytes.
+each row, a form feed after each page, UTF-8 and transliteration. The
+returned `LayoutText` holds the `bytes`, the counts of characters the
+encoding lacks that were transliterated, `transliterated`, and written as
+`?`, `unencodable`, and the `warnings`; a page with no text is no bytes.
 
 **Which text enters the layout.** A region is the extraction options' clip,
 `TextOptions::clip` with `TextClip::Rectangle` (or `TextClip::CropBox`), so a
@@ -1893,8 +1895,10 @@ single-byte encoder over the indexes `tinker-pdf-xml` vendors and compiles —
 an ASCII code point is its byte and any other the first index pointer that
 maps to it plus 0x80, the arithmetic `SingleByte::char` decodes by,
 `SingleByte::encode` (`tinker_pdf_xml::encoding`). A character a single-byte
-encoding lacks is written as `?`, which every one of them maps to itself, and
-counted in `LayoutText::unencodable`. `MultiByte(…)` — gb18030, GBK, Big5,
+encoding lacks is transliterated where `LayoutOptions::transliterate` asks,
+as it does by default, and is otherwise, or where no replacement is found,
+written as `?`, which every one of them maps to itself, and counted in
+`LayoutText::unencodable`. `MultiByte(…)` — gb18030, GBK, Big5,
 EUC-JP, ISO-2022-JP, Shift_JIS, EUC-KR — is answered
 `LayoutWarning::EncodingUnavailable { name }` and no bytes, never approximated
 by a single-byte one: this build carries none of their indexes. An empty
@@ -1904,6 +1908,31 @@ trimmed and case ignored, `iso-8859-1`, `latin1`, `ascii` and `us-ascii`
 naming windows-1252, as every reader of the same bytes decodes them, `utf-16`
 naming UTF-16LE, and `replacement`, `x-user-defined` and a label the standard
 does not give naming none. `SingleByte` and `MultiByte` are re-exported.
+
+**Transliteration.** Two published tables give a character an encoding lacks
+its replacement, both under the Unicode Licence v3 and compiled by
+`tinker-pdf-content`'s `build.rs`, nothing read at run time
+(`tinker_pdf_content::transliterate::replacement`): the decomposition
+mappings of the `UnicodeData.txt` the content tree vendors, a character's
+canonical and compatibility mappings applied until none applies — `ﬁ` to
+`fi`, `²` to `2`, `…` to `...`, `é` to `e` and U+0301 — and CLDR's
+`Latin-ASCII` transform, vendored in `crates/tinker-pdf-content/data/cldr`
+(`THIRDPARTY.md`), whose rules with one code point for a source and no context
+give the letters and punctuation the UCD does not decompose — `Ł` to `L`, `Ø`
+to `O`, `ß` to `ss`, `“` and `”` to `"`, the dashes to `-`; a rule with a
+context is read as its context-free twin where the file states one and not
+at all where it does not. A character's full decomposition — the character
+itself where it has none — is read a character at a time: one the encoding
+holds is kept, a mark (`Mn`, `Me`) dropped, and any other replaced by its
+`Latin-ASCII` rule where the encoding holds every character of the rule; the
+result is written, and counted in `LayoutText::transliterated`, where no
+character was left without one and it is not empty, and the character is
+`?` otherwise. The decomposition is the full one, so ANGSTROM SIGN writes `A`
+even in windows-1252, which holds `Å`, and OHM SIGN writes the Greek capital
+omega where an encoding holds it and `?` where none does. No table
+transliterates between scripts: a Cyrillic letter in a Latin encoding is `?`.
+`tpdf text --layout` says on standard error how many characters it
+transliterated and how many it wrote as `?`.
 
 The grid is `tinker_pdf_content::layout_text::grid`, a function of a
 `TextPage` and `GridOptions`:
@@ -2908,8 +2937,19 @@ refusing what is not four finite numbers.
 accented letter, the euro sign, a check mark, a Cyrillic letter and a
 character past U+FFFF to the bytes the test builds in UTF-8 and in both UTF-16
 forms, the byte-order mark first and once a document, a single-byte encoding
-to each character's byte and a counted `?`, a multi-byte one to no bytes and
-its warning, and the labels to the standard's.
+to each character's byte and a counted `?` or its counted transliteration, a
+multi-byte one to no bytes and its warning, and the labels to the standard's.
+`characters_an_encoding_lacks_are_transliterated_by_the_table` writes a row of
+accented letters, ligatures, compatibility characters, letters and
+punctuation `Latin-ASCII` replaces and characters neither table replaces in
+each of the twenty-eight single-byte encodings and holds every character to
+the design's transliteration computed in the test from the vendored files —
+`UnicodeData.txt`, `Latin-ASCII.xml` and the encoding's index, each read
+there — with both counts, and to `?` for each character an encoding lacks
+where the tables are not asked; windows-1252's row is also held to bytes
+written out. `crates/tinker-pdf-content/src/transliterate.rs`'s unit tests
+hold the compiled tables to their files and the reading a character at a
+time.
 `crates/tinker-pdf-xml/tests/encode_indexes.rs`'s
 `every_single_byte_index_encodes_as_published` reads each vendored
 `index-*.txt` itself and holds every single-byte encoding to it: each code

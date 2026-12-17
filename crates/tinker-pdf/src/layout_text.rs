@@ -67,6 +67,14 @@
 //! U+FEFF in it, so the bytes say their own order; or one of the Encoding
 //! Standard's single-byte encodings through §9's encoder over the indexes
 //! `tinker-pdf-xml` vendors. A character a single-byte encoding lacks is
+//! transliterated where [`LayoutOptions::transliterate`] asks, as it does by
+//! default: two published tables give its replacement — the UCD's
+//! decomposition mappings and CLDR's `Latin-ASCII` transform
+//! (`tinker_pdf_content::transliterate`), so `ﬁ` writes `fi`, `é` in an
+//! encoding with no `é` writes `e` and `Ł` writes `L` — kept only where the
+//! encoding holds every character of it, and counted in
+//! [`LayoutText::transliterated`]. A character with no such replacement, or
+//! every character the encoding lacks where the tables are not asked, is
 //! written as `?`, which every one of them maps to itself, and counted in
 //! [`LayoutText::unencodable`]. A multi-byte encoding is answered
 //! [`LayoutWarning::EncodingUnavailable`] and no bytes, never approximated by
@@ -80,6 +88,7 @@ use core::ops::Range;
 use tinker_pdf_xml::encoding::{lookup, Label, MultiByte, SingleByte};
 
 use tinker_pdf_content::layout_text::{diagonal, grid, GridOptions, GridSegment};
+use tinker_pdf_content::transliterate::replacement;
 use tinker_pdf_content::{CharBoxes, TextLine};
 use tinker_pdf_shape::bidi::{logical_order, BaseDirection};
 
@@ -103,8 +112,9 @@ pub enum LayoutMode {
 /// How [`Page::layout_text`] lays a page out (`docs/design/layout-text.md`).
 ///
 /// `Default` is the grid, the page read as [`Page::text`] reads it, the pitch
-/// and the leading computed from the page.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+/// and the leading computed from the page, a line feed after each row, a form
+/// feed after each page, UTF-8 and the transliteration tables tried.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LayoutOptions {
     /// The grid, or the stream's order.
     pub mode: LayoutMode,
@@ -134,6 +144,27 @@ pub struct LayoutOptions {
     pub page_break: PageBreak,
     /// The bytes the text is written in: UTF-8 by default.
     pub encoding: TextEncoding,
+    /// Whether a character [`Self::encoding`] lacks is first given the
+    /// replacement the transliteration tables give it, where the encoding
+    /// holds every character of one, before it is written as `?`: `true` by
+    /// default.
+    pub transliterate: bool,
+}
+
+impl Default for LayoutOptions {
+    fn default() -> LayoutOptions {
+        LayoutOptions {
+            mode: LayoutMode::default(),
+            text: TextOptions::default(),
+            pitch: None,
+            leading: None,
+            drop_diagonal: false,
+            line_ending: LineEnding::default(),
+            page_break: PageBreak::default(),
+            encoding: TextEncoding::default(),
+            transliterate: true,
+        }
+    }
 }
 
 /// The bytes layout text is written in (`docs/design/layout-text.md`,
@@ -188,15 +219,16 @@ impl TextEncoding {
         }
     }
 
-    /// `text` in this encoding, and how many of its characters the encoding
-    /// lacks and were written as `?`; `None` for a multi-byte encoding. An
-    /// empty text is no bytes.
-    fn encode(self, text: &str) -> Option<(Vec<u8>, usize)> {
+    /// `text` in this encoding, how many of its characters the encoding
+    /// lacks and were written as the transliteration tables' replacement,
+    /// tried where `transliterate` asks, and how many were written as `?`;
+    /// `None` for a multi-byte encoding. An empty text is no bytes.
+    fn encode(self, text: &str, transliterate: bool) -> Option<(Vec<u8>, usize, usize)> {
         if let TextEncoding::MultiByte(_) = self {
             return None;
         }
         if text.is_empty() {
-            return Some((Vec::new(), 0));
+            return Some((Vec::new(), 0, 0));
         }
         let utf16 = |order: fn(u16) -> [u8; 2]| {
             let mut out = Vec::with_capacity(2 * text.len() + 2);
@@ -207,19 +239,38 @@ impl TextEncoding {
             out
         };
         Some(match self {
-            TextEncoding::Utf8 => (text.as_bytes().to_vec(), 0),
-            TextEncoding::Utf16Le => (utf16(u16::to_le_bytes), 0),
-            TextEncoding::Utf16Be => (utf16(u16::to_be_bytes), 0),
+            TextEncoding::Utf8 => (text.as_bytes().to_vec(), 0, 0),
+            TextEncoding::Utf16Le => (utf16(u16::to_le_bytes), 0, 0),
+            TextEncoding::Utf16Be => (utf16(u16::to_be_bytes), 0, 0),
             TextEncoding::SingleByte(single) => {
                 let mut out = Vec::with_capacity(text.len());
-                let mut lacked = 0;
+                let (mut replaced, mut lacked) = (0, 0);
+                let holds = |c: char| single.encode(c).is_some();
                 for c in text.chars() {
-                    out.push(single.encode(c).unwrap_or_else(|| {
-                        lacked += 1;
-                        b'?'
-                    }));
+                    if let Some(byte) = single.encode(c) {
+                        out.push(byte);
+                        continue;
+                    }
+                    // Every character of a replacement is one the encoding
+                    // holds, which is what makes it one.
+                    let written: Option<Vec<u8>> = if transliterate {
+                        replacement(c, holds)
+                            .map(|to| to.chars().filter_map(|r| single.encode(r)).collect())
+                    } else {
+                        None
+                    };
+                    match written {
+                        Some(bytes) => {
+                            out.extend(bytes);
+                            replaced += 1;
+                        }
+                        None => {
+                            out.push(b'?');
+                            lacked += 1;
+                        }
+                    }
                 }
-                (out, lacked)
+                (out, replaced, lacked)
             }
             TextEncoding::MultiByte(_) => return None,
         })
@@ -283,6 +334,10 @@ pub struct LayoutText {
     /// [`LayoutOptions::line_ending`], and each page of a document's followed
     /// by its [`LayoutOptions::page_break`].
     pub bytes: Vec<u8>,
+    /// How many characters the encoding lacks were written as the
+    /// replacement the transliteration tables give them
+    /// ([`LayoutOptions::transliterate`]).
+    pub transliterated: usize,
     /// How many characters the encoding lacks, each written as `?`.
     pub unencodable: usize,
     /// What the layout could not write exactly.
@@ -311,12 +366,15 @@ pub enum LayoutWarning {
 }
 
 impl LayoutText {
-    /// `text` in `encoding`, with `warnings`: or no bytes and the warning
-    /// that the encoding is unavailable.
-    fn encoded(text: &str, encoding: TextEncoding, warnings: Vec<LayoutWarning>) -> LayoutText {
-        match encoding.encode(text) {
-            Some((bytes, unencodable)) => LayoutText {
+    /// `text` in the encoding `options` names, transliterated where they
+    /// ask, with `warnings`: or no bytes and the warning that the encoding is
+    /// unavailable.
+    fn encoded(text: &str, options: &LayoutOptions, warnings: Vec<LayoutWarning>) -> LayoutText {
+        let encoding = options.encoding;
+        match encoding.encode(text, options.transliterate) {
+            Some((bytes, transliterated, unencodable)) => LayoutText {
                 bytes,
+                transliterated,
                 unencodable,
                 warnings,
             },
@@ -347,10 +405,10 @@ impl Page {
     #[must_use]
     pub fn layout_text(&self, options: &LayoutOptions) -> LayoutText {
         if let TextEncoding::MultiByte(_) = options.encoding {
-            return LayoutText::encoded("", options.encoding, Vec::new());
+            return LayoutText::encoded("", options, Vec::new());
         }
         let (text, warnings) = self.layout_string(options);
-        LayoutText::encoded(&text, options.encoding, warnings)
+        LayoutText::encoded(&text, options, warnings)
     }
 
     /// The page's layout text before it is encoded, and its warnings.
@@ -429,7 +487,7 @@ impl Document {
     #[must_use]
     pub fn layout_text_ranges(&self, ranges: &[Range<u32>], options: &LayoutOptions) -> LayoutText {
         if let TextEncoding::MultiByte(_) = options.encoding {
-            return LayoutText::encoded("", options.encoding, Vec::new());
+            return LayoutText::encoded("", options, Vec::new());
         }
         let count = self.page_count();
         let mut text = String::new();
@@ -444,7 +502,7 @@ impl Document {
                 text.push_str(options.page_break.as_str());
             }
         }
-        LayoutText::encoded(&text, options.encoding, warnings)
+        LayoutText::encoded(&text, options, warnings)
     }
 }
 
