@@ -1,0 +1,366 @@
+# Markdown and chunked JSON export
+
+A document's text, read for reuse, wants its structure with it: which lines
+are headings and at what level, which are list items and how they nest, which
+are tables, where the links, the emphasis and the images are, and where each
+page starts; and, for a reader that takes text a piece at a time, the text cut
+into pieces of a caller's size that never split a sentence, each saying where
+on which page it came from. This design fixes that export (ROADMAP row FT-25):
+one public model of blocks and inline marks, filled from the structure tree
+where a page is tagged and from FT-30's inferred order and FT-31's tables where
+it is not; written as CommonMark; and cut into JSON chunks. The rules that
+infer headings and lists on an untagged page are stated here once, for this
+export and for SD-07's auto-tagging, which classifies the same blocks.
+
+## Scope
+
+- **The model** (FT-25.3 to FT-25.7): its blocks and inline marks, and each
+  block's provenance.
+- **The tagged reading** (FT-25.3) and **the untagged reading** (FT-25.4).
+- **Heading and list inference** (FT-25.5) and **emphasis from font
+  evidence** (FT-25.6), each rule stated once.
+- **Links** (FT-25.7).
+- **The CommonMark writing** (FT-25.8): each block's form, tables as HTML
+  blocks, the escaping that keeps text from becoming syntax, page markers and
+  image references.
+- **The chunks** (FT-25.2, FT-25.9): UAX #29 sentences, the budget's unit, a
+  sentence longer than the budget, and the chunk schema.
+- **The suite, the fingerprint and the speed rows** (FT-25.10, FT-25.11).
+
+## Non-goals
+
+- **A PDF reflowed from the export**, which is FI-29's, and **table export
+  formats** — CSV, JSON, Markdown pipe tables — which are FT-32's. A table here
+  is a block of the model, written as HTML.
+- **Teaching the CommonMark reader a table syntax.** `Document::open_markdown`
+  reads CommonMark 0.31.2, which has none, and a table extension would change
+  how existing Markdown documents lay out.
+- **Running heads, running feet and page numbers** in the output: they are
+  page furniture, and the export drops them where the page says or the
+  inference finds them.
+- **A score or a judgement of the export.** It writes what the tree states or
+  what the stated rules infer; the inferred parts are labelled as such in the
+  model.
+- **Image files.** An image is a reference; writing its bytes is FT-29's.
+
+## Design
+
+### The model
+
+`crates/tinker-pdf/src/export/`. `Document::export(&ExportOptions) ->
+Export`, over a range of pages (`ExportOptions::pages`, every page by
+default), with `ExportOptions::inference: InferenceOptions` and
+`ExportOptions::tables: TableOptions` handed to FT-30 and FT-31 unchanged.
+`Export { blocks: Vec<ExportBlock>, warnings: Vec<ExportWarning> }`, every
+type public, each block one of:
+
+| Block | Holds |
+| --- | --- |
+| `PageStart { page }` | the page's index, before its first block |
+| `Heading { level, content }` | a level 1 to 6 and inline content |
+| `Paragraph { content }` | inline content |
+| `List { ordered, start, items }` | each item a label as drawn (`Option<String>`) and its blocks, nested lists among them |
+| `Table { cells, rows, columns }` | each cell's row, column, row span, column span, whether it is a header and its inline content |
+| `Image { alt, page, placement }` | the alternate text, and the `Page::images()` position and placement it names |
+
+Inline content is a sequence of `Inline::Text(String)`,
+`Inline::Emphasis { strong, emphasis, content }` and `Inline::Link { target,
+content }`, `target` a `LinkTarget`: `Uri(String)`, or `Page { page, named:
+Option<String> }` for a destination in the document, its name kept where the
+page states one, so a named destination is never collapsed to its page in the
+model (ruling 6 keeps the three apart); a destination in another file is
+`Remote { file, page }`.
+
+Each block but `PageStart` carries its **provenance**: `(page, quad)` pairs,
+one for each line whose characters it covers, each the quad
+`TextLine::span_quad` gives those characters, and `inferred: bool`, true where
+an inference made the block — a heading or a list item read from typography, a
+table read from rules or alignment — and false where the tree stated it.
+
+### The tagged reading
+
+A page whose document carries a structure tree is read from it
+(`Page::structured_text`), in structure order:
+
+- `H1` to `H6` are headings of their level; `H` is a heading of one more than
+  the number of `Sect` elements enclosing it, capped at 6: in a strongly
+  structured tree (14.8.4) an `H` heads the division that holds it, so its
+  depth is its level.
+- `P` is a paragraph; any other block-level element holding text is one too.
+- `L` is a list, `LI` an item, its `Lbl` the item's label and its `LBody` its
+  blocks; a list inside an `LBody` nests. A list is ordered where the `L`'s
+  `/ListNumbering` attribute (14.8.5.5) names a numbering — `Decimal`, the
+  roman and alphabetic ones, or 2.0's `Ordered` — and unordered where it names
+  a bullet, `None`, or 2.0's `Unordered`; where it states none, the list is
+  ordered when its first label reads as a number by the inference's rule
+  (below). FT-25.3 reads the attribute from the element's attribute objects as
+  `StructElement::table` reads a table's.
+- `Table` is `Page::stated_tables()`'s grid with its spans and its `TH` cells
+  as headers; a table whose spans do not add up exports what the tree says,
+  with the `TableWarning::SpanInconsistent` or `RaggedRows` the stated reading
+  gives, carried into `ExportWarning::Table`, never a repaired guess.
+- `Figure` is an image reference whose `alt` is its `/Alt`, else its
+  `/ActualText`, else none; it names the placements its element claims, found
+  as a glyph's sequence is: FT-25.3 records, beside each placement of
+  `Page::images()`, the innermost marked-content sequence `(stream, /MCID)` its
+  `Do` ran in (`PageImage::sequences`, one per placement), and the structure
+  join that gives an element its characters gives it its placements. A
+  `Figure` that claims no placement is written with no destination and named,
+  `ExportWarning::FigureUnplaced`.
+- `Em` and `Strong` (ISO 32000-2's inline types) mark their content; in a tree
+  that uses neither, emphasis is read from font evidence (below).
+- Artifacts stay out, as the structure view leaves them out.
+
+### The untagged reading
+
+A page with no tree is read from `Page::inferred_order` and FT-30's regions:
+its `RunningHead`, `RunningFoot` and `PageNumber` blocks are dropped; its
+`Footnote` blocks are kept where FT-30 puts them, after the body; each `Table`
+block is replaced by FT-31's `InferredTable` it was made from, as a table
+block; each image region (FT-30.3) is an image reference where the region
+stands in the reading order; `Unplaced` blocks are paragraphs where the
+inference read them; every other block is a paragraph until the
+classification below. A page FT-30 declines — mostly table, vertical or
+rotated — exports its `Page::text()` lines in stream order as paragraphs and
+says so, `ExportWarning::OrderDeclined { page, reason }`, never an empty page
+(ruling 10). `InferenceOptions::hide_structure` reads a tagged document this
+way, which is how FT-25.4 and FT-25.5 compare the two readings of one
+document.
+
+A block's text is its lines joined as `plain_text_with` joins them with
+`rejoin_hyphens` (`plain::assemble`): a soft hyphen removed, a word broken at
+a hyphen before a lower-case letter rejoined, every other line break one
+space — so a word a column broke is one word in the export and in its chunks.
+
+### Headings and lists inferred
+
+The rules read the characters' sizes and FT-18's flags and the lines' first
+characters; they classify blocks and lines of the body and nothing else. SD-07
+reads the same functions, `export::classify`, so the export and auto-tagging
+never disagree about a block.
+
+- **The body size** `B` is the size, to a tenth of a point, in which the most
+  characters of the document's `Body` blocks are set, the smaller on a tie. It
+  is the document's, not the page's, so a heading keeps its level on a page
+  that is mostly headings.
+- **A heading** is a block of one to three lines, holding a letter, whose last
+  character that is not white space is none of `.` `,` `;` `:` `!` `?` and
+  their full-width forms, and whose characters are either all set at a size
+  `S` of at least `1.15·B` — the smallest step a typographic scale makes above
+  its text size — or all bold (FT-18's `BOLD` or `SYNTHETIC_BOLD`) at a size
+  within a tenth of a point of `B`, in a block of one line.
+- **Its level**: the sizes of the document's headings, rounded to a tenth of a
+  point, are grouped where each is within 5 % of the next, and sorted largest
+  first; a heading's level is its group's place, from 1, and a bold heading at
+  the body size takes the level after the last group's. A level past 6 is 6.
+- **A list marker** is a line's first characters, followed by white space —
+  a drawn space or a gap of more than 0.15 em, FT-17's inserted-space
+  threshold — and then a letter, a digit or punctuation:
+  - a **bullet**: U+2022, U+25E6, U+25AA, U+25B8 and U+25BE, the marks CSS
+    Counter Styles' predefined `disc`, `circle`, `square` and `disclosure`
+    styles draw, and `-`, `*`, `+`, U+2013, U+2014, U+00B7, U+2023, U+2043,
+    U+25CF, U+25CB, U+25A0, U+25A1 and U+25BA, the marks producers set as
+    bullets;
+  - a **number**: one to nine decimal digits, one letter, or a roman numeral
+    of up to seven letters, followed by `.` or `)`, or wrapped in `(` and `)`.
+- **A list** is a run of consecutive lines of one or more consecutive blocks
+  each of which either opens with a marker or continues the item above it,
+  starting at or past the column its text starts at. A bulleted run is a list
+  however short, since a bullet is never prose. A numbered run is a list only
+  where it holds two items or more numbered in sequence — `1` then `2`, `a`
+  then `b`, `i` then `ii` — so a paragraph that opens with `1984.` or a lone
+  `1. Introduction` is not one; its kind (decimal, alphabetic, roman) is its
+  first label's, `i` read as roman where the next label is `ii`.
+- **Nesting**: an item whose marker starts at least an em of its own size
+  further in than the item above it — to the right for a left-to-right line,
+  to the left for a right-to-left one — opens a list nested in that item; one
+  back at an earlier item's indent continues that item's list.
+- **Order and start**: a numbered list is ordered, its start its first
+  label's value; a bulleted one is not.
+
+### Emphasis
+
+Where the tree marks it (`Em`, `Strong`), the tree's marks are taken.
+Otherwise a character is:
+
+- **strong** where FT-18 flags it `BOLD` or `SYNTHETIC_BOLD`;
+- **emphasis** where its font is italic — `FontRequest::italic`, the Italic
+  flag of 9.8.2 or a name saying `Italic` or `Oblique`, or a non-zero
+  `/ItalicAngle` in its descriptor (9.8.1) — read once a document for each
+  font `Document::fonts` lists, keyed by the `/BaseFont` each character
+  carries (`TextChar::font`), so the text model gains no field for it; or
+  where its glyph is drawn sheared: the angle between its em
+  box's baseline edge and its side edge (`Quad` `ll` to `lr`, and `ll` to `ul`)
+  is more than 5 degrees from a right angle, a producer slanting an upright
+  face, tested on the cosine with no transcendental (ruling 4).
+
+The marks cover exactly the characters drawn so, in runs, with white space at
+a run's ends left outside it. A heading's characters are not marked strong for
+the boldness that made the block a heading.
+
+### Links
+
+Each `Page::links` annotation's areas are its `/QuadPoints` quadrilaterals
+where it states them (12.5.6.5) and its `/Rect` otherwise, and a character is
+the link's where the centre of its quad's enclosing rectangle lies inside one
+of them, edges included — the rectangle rule of
+[extraction-options](extraction-options.md) (option 8), a quadrilateral read as
+the convex area it is. On a tagged page a `Link` element's `/OBJR` names its
+annotations and its claimed characters are the link's. A link whose areas hold
+no character is reported, `ExportWarning::LinkHoldsNoText { page, index }`,
+never dropped in silence (ruling 10). A URI action is `LinkTarget::Uri`, a
+`/GoTo` or a named destination `LinkTarget::Page`, a `/GoToR`
+`LinkTarget::Remote`; any other action marks nothing.
+
+### Writing CommonMark
+
+`Export::markdown() -> String` writes CommonMark 0.31.2, which
+`tinker_pdf::markdown::to_html` reads back. Blocks are separated by one blank
+line.
+
+- **A page marker** is `<div id="page-N"></div>` on a line of its own, `N`
+  the page's index plus one: an HTML block (§4.6, whose condition 6 opens one
+  at a `div`) that draws nothing and gives a link in the document something to
+  point at. A page's marker is written once,
+  before its first block in the export's order; a page with no block has its
+  marker before the next page's.
+- **A heading** is an ATX heading: `N` `#` and a space, then its content.
+- **A paragraph** is its content on one line.
+- **A list** is `-` items, or `N.` items numbered from its start, each item's
+  continuation and nested blocks indented to its content's column, so CommonMark
+  nests them as the model does; a list whose items hold one paragraph each is
+  tight, otherwise loose.
+- **A table** is an HTML block: `<table>`, a `<tr>` a row, `<th>` or `<td>` a
+  cell with `rowspan` and `colspan` where they are not 1, written on
+  consecutive lines with no blank line inside, since a blank line ends an HTML
+  block (§4.6, condition 6). Cell text is escaped as HTML (`&`, `<`, `>`, and
+  `"` inside an attribute), and marks inside a cell are written as `<em>`,
+  `<strong>` and `<a href="…">`, because an HTML block's content is passed
+  through rather than read as Markdown.
+- **An image reference** is `![alt](pNNNN-NNN)`: the page from 1 in four digits
+  and the placement's position in `Page::images()` from 0 in three, the name
+  `tpdf images` gives a page's image after the document's stem, so a caller
+  that writes the images maps each reference to its file; an empty destination
+  for a figure that names none.
+- **Emphasis** is `*…*`, strong `**…**` and both `***…***` where CommonMark's
+  flanking rules (§6.2) make the runs open and close exactly the marked
+  characters, and `<em>` and `<strong>` where they would not — a mark beside
+  punctuation that a letter touches outside it.
+- **A link** is `[content](destination)`: a URI written in the
+  `<…>` form with `<`, `>` and a line feed escaped; a page in the document as
+  `#page-N`, the page marker's anchor; a remote file as its name with RFC
+  8118's `#page=N`.
+- **Escaping.** Text is escaped so that it reads back as text (§2.4: any ASCII
+  punctuation may be escaped with a backslash): everywhere, `\`, `` ` ``, `*`,
+  `_`, `[`, `]`, `<` and `&`; at a line's start, `#`, `>`, `-`, `+`, `=` and
+  `~`, and the `.` or `)` after a run of up to nine digits; a heading's
+  trailing `#`. White space at a line's ends is not written, a tab is a space,
+  and a character XML cannot carry is U+FFFD, as the reader's document path
+  reads it. So a line that opens `# `, `1. `, `- ` or `>`, and a run of `*`,
+  `_`, `[`, `<` or backticks, reads back as the characters it is.
+
+### Sentences, and the chunks
+
+FT-25.2 vendors UAX #29's `SentenceBreakProperty.txt` and `SentenceBreakTest.txt`
+of UCD 17.0.0 into the content crate's tree and adds `sentence_boundaries`,
+the default sentence boundaries, beside `word_boundaries`. A **sentence** is
+the text between two of them; the end of a block is always a boundary, since
+the blocks are joined by a paragraph separator (SB4).
+
+`Export::chunks(&ChunkOptions) -> Chunks`, `ChunkOptions { budget: usize }`:
+
+- **The budget's unit** is Unicode scalar values of a chunk's `text`, as
+  written: a count every reader computes alike and no model's tokenizer
+  defines; a caller with a token budget divides by its own ratio.
+- **Sections**: the document is cut before every heading; a chunk holds text of
+  one section and carries its **heading path**, the texts of the headings
+  above it from the outermost, its own heading first in the section's first
+  chunk.
+- **Cutting**: a section's sentences are taken in order into a chunk while the
+  next fits within the budget, and the chunk is cut at the sentence boundary
+  before the one that does not. Every cut is a sentence boundary. A table is
+  cut only between rows no span crosses, its header rows repeated in each piece.
+- **A sentence longer than the budget**, or a table row, is a chunk of its own,
+  whole, flagged `oversize`; nothing is split inside a sentence.
+- **A chunk's text** is the Markdown of its blocks as `markdown()` writes them,
+  a mark open at a cut closed before it and opened again after it, so every
+  chunk's text is CommonMark on its own.
+- **The schema** is RFC 8259 JSON, escaped as `serialize.rs` escapes (§7,
+  U+2028 and U+2029 included):
+
+```json
+{"format":"tinker-pdf/chunks","version":1,"chunks":[
+ {"index":0,"headings":["Introduction"],"text":"# Introduction\n\nThe …",
+  "oversize":false,"pages":[0],
+  "boxes":[{"page":0,"quad":[x,y,x,y,x,y,x,y]}]}]}
+```
+
+`pages` the pages its characters are on, in order, and `boxes` one quad for
+each line's covered characters (`TextLine::span_quad`), in default user space
+at three decimal places as the text writers write numbers.
+
+### Determinism and cost
+
+Everything is read from `Page::text`, the structure view, FT-30's order and
+FT-31's tables, each the same on every target, with no hashing; the
+classification makes two passes over the document's blocks, one for the body
+size and the heading sizes and one to classify, each linear. FT-25.10
+fingerprints a built book's Markdown and chunks.
+
+## Milestones
+
+1. **FT-25.2, sentence boundaries.** Exit: `uax29_conformance.rs`
+   `sentence_boundaries_match_the_conformance_file`, its case count pinned;
+   `ucd_version.rs`'s `each_tree_holds_the_files_its_algorithms_need` and
+   version pins hold the two files; `cargo xtask vendor` passes.
+2. **FT-25.3, the tagged reading.** Exit: `markdown_export.rs` (new)
+   `a_tagged_document_exports_the_blocks_its_source_states`: documents built
+   from Markdown through `Document::open_markdown` and from XHTML through the
+   EPUB path, with headings, nested ordered and unordered lists, a table with
+   row and column spans, and an image with its alternate text, export exactly
+   the blocks their source states, the image naming its placement; both builds.
+3. **FT-25.4, the untagged reading.** Exit: `markdown_export.rs`
+   `an_untagged_page_exports_its_body_tables_and_images_without_its_furniture`;
+   a declined page exports its stream-order text and says so; both builds.
+4. **FT-25.5, headings and lists.** Exit: `markdown_export.rs`
+   `an_untagged_document_infers_the_headings_and_lists_its_tagged_twin_states`
+   and `a_paragraph_opening_with_a_number_is_not_a_list` (`1984. The year…`, a
+   lone `1. Introduction`, `3.5 million`); both builds.
+5. **FT-25.6, emphasis.** Exit: `markdown_export.rs`
+   `emphasis_marks_exactly_the_characters_drawn_emphasised`: bold, italic and
+   bold italic runs in faces named and flagged so, a run made bold by a stroke,
+   one slanted by its text matrix, and a regular run left unmarked, tagged and
+   untagged; both builds.
+6. **FT-25.7, links.** Exit: `markdown_export.rs`
+   `links_mark_exactly_their_characters`: a URI link, an internal and a named
+   destination, one crossing a line break by its `/QuadPoints`, tagged and
+   untagged, and a link holding no character reported; both builds.
+7. **FT-25.8, the Markdown.** Exit: `markdown_export.rs`
+   `the_markdown_re_reads_to_the_same_headings_lists_and_tables` (through
+   `to_html` and `tinker_pdf_xml::html::parse`) and
+   `text_that_looks_like_markdown_stays_text`; both builds.
+8. **FT-25.9, the chunks.** Exit: `markdown_export.rs`
+   `no_chunk_boundary_splits_a_sentence`,
+   `every_chunk_is_within_the_budget_but_a_lone_long_sentence`,
+   `provenance_boxes_cover_exactly_the_chunk_s_characters` and
+   `the_chunks_are_well_formed_json`; both builds.
+9. **FT-25.10, the suite and the fingerprint.** Exit: `markdown_export.rs`
+   `every_committed_fixture_and_book_round_trips`, a non-zero block count for
+   each document; `determinism.rs` `markdown_export_is_stable_across_targets`,
+   a built book's Markdown and chunks hashed, in the roster, on Linux, Windows
+   and `wasm32-wasip1`.
+10. **FT-25.11, the speed rows.** Exit: `xtask/src/bench.rs`'s
+    `the_committed_baseline_agrees_with_the_tree` holds MS-04's analysis
+    group's two new operations, the export and chunking of 100 generated
+    tagged pages and of 100 untagged ones.
+
+## Risks
+
+| Risk | Mitigation |
+| --- | --- |
+| A large first line of body text is read as a heading, or a heading set at body size in a regular face is missed | The rules are stated with their thresholds and their guards, each with fixtures on both sides; inferred blocks are labelled `inferred` in the model |
+| A numbered paragraph is read as a list | A numbered list needs two items in sequence, and the marker needs white space after it; FT-25.5 holds the neighbouring shapes |
+| A hard hyphen rejoined where the word was a compound | The rule is `plain::assemble`'s, shared with the document search's default, and named in `content-and-text.md`; a soft hyphen is certain |
+| Text in the output reads as Markdown syntax | Every character that opens syntax is escaped where it would; FT-25.8 holds a line of each shape |
+| A chunk's text is not valid CommonMark where a cut falls inside a mark | A mark open at a cut is closed and reopened, and a table piece repeats its header |
+| A figure names the wrong image | It names the placements its element claims by marked content, as characters are claimed; one that claims none is written without a destination and named |
