@@ -1586,6 +1586,20 @@ cannot avoid; HTML with markup as references and every control character but
 tab and line feed, and every noncharacter, as U+FFFD. `tpdf text --json`
 (`--xml`, `--html`) writes the same through the same writer and adds nothing.
 
+**The table's fields are version 1's, and pinned.** `text_format_fields.rs`
+writes every page of the committed fixtures — `testdata` and the committed
+books — in all three formats, reads each back, the JSON with
+`tests/text_support`'s strict reader and the XML and the HTML with
+`tinker-pdf-xml`'s readers, and holds each field of the table, alone, to its
+digest in `text_format_fields.tsv`, kept per build because the books are laid
+out with the faces the build bundles. HTML writes a page's box as its `width`
+and `height`, a line's box as its `left` and `top` and its size as its
+`font-size`, a span's text as its element's whole text content, and none of
+the warnings, a block's or a span's box, a line's text or the characters.
+What a field added later writes — a key, an attribute, an element beside the
+blocks, a run nested in a span — is read past, so the version-1 fields stay
+byte for byte, and a change that moves one is decided by ruling 24.
+
 **Reading order is named, and an inferred one is a type of its own.**
 `Page::text_in(ReadingOrder)` answers with an `OrderedText` labelled by the
 order it is: `Stream` is `Page::text()`, `Stated` is the structure tree's

@@ -1,6 +1,6 @@
 //! Structured text serialisation, held to its own output.
 //!
-//! The JSON is read back by the small parser at the bottom of this file —
+//! The JSON is read back by the small strict parser in `text_support` —
 //! hand-written, like the writer, because the tree carries no JSON crate and
 //! none is wanted — so what is asserted is the *parsed* structure rather than
 //! substrings of the text: a writer that forgot a comma or an escape fails to
@@ -10,8 +10,11 @@
 //! The fixture is `testdata/simple-text.pdf`: three pages, one line each,
 //! Helvetica at 18 points on a 595 × 842 page.
 
+mod text_support;
+
 use std::sync::Arc;
 
+use text_support::{parse, Json};
 use tinker_pdf::{
     Document, PageFrame, Quad, TextBlock, TextChar, TextFormat, TextLine, TextPage, TextWarning,
     TextWriter, WritingMode, TEXT_FORMAT_VERSION,
@@ -285,274 +288,6 @@ fn numbers(value: Option<&Json>) -> Vec<f64> {
         .unwrap_or_default()
 }
 
-// ---------------------------------------------------------------------------
-// A JSON parser (RFC 8259), small and strict, for reading the writer back.
-// ---------------------------------------------------------------------------
-
-#[derive(Clone, Debug, PartialEq)]
-enum Json {
-    Null,
-    Bool(bool),
-    Number(f64),
-    String(String),
-    Array(Vec<Json>),
-    Object(Vec<(String, Json)>),
-}
-
-impl Json {
-    fn get(&self, key: &str) -> Option<&Json> {
-        match self {
-            Json::Object(members) => members.iter().find(|(k, _)| k == key).map(|(_, v)| v),
-            _ => None,
-        }
-    }
-    fn str(&self) -> Option<&str> {
-        match self {
-            Json::String(s) => Some(s),
-            _ => None,
-        }
-    }
-    fn num(&self) -> Option<f64> {
-        match self {
-            Json::Number(n) => Some(*n),
-            _ => None,
-        }
-    }
-    fn arr(&self) -> Option<&[Json]> {
-        match self {
-            Json::Array(items) => Some(items),
-            _ => None,
-        }
-    }
-}
-
-fn parse(text: &str) -> Result<Json, String> {
-    let mut parser = Parser {
-        bytes: text.as_bytes(),
-        at: 0,
-    };
-    let value = parser.value(0)?;
-    parser.space();
-    if parser.at != parser.bytes.len() {
-        return Err(format!("trailing bytes at {}", parser.at));
-    }
-    Ok(value)
-}
-
-struct Parser<'a> {
-    bytes: &'a [u8],
-    at: usize,
-}
-
-impl Parser<'_> {
-    fn peek(&self) -> Option<u8> {
-        self.bytes.get(self.at).copied()
-    }
-
-    fn space(&mut self) {
-        while matches!(self.peek(), Some(b' ' | b'\t' | b'\n' | b'\r')) {
-            self.at += 1;
-        }
-    }
-
-    fn expect(&mut self, byte: u8) -> Result<(), String> {
-        if self.peek() == Some(byte) {
-            self.at += 1;
-            Ok(())
-        } else {
-            Err(format!("expected {:?} at {}", char::from(byte), self.at))
-        }
-    }
-
-    fn literal(&mut self, word: &str, value: Json) -> Result<Json, String> {
-        if self.bytes.get(self.at..self.at + word.len()) == Some(word.as_bytes()) {
-            self.at += word.len();
-            Ok(value)
-        } else {
-            Err(format!("bad literal at {}", self.at))
-        }
-    }
-
-    fn value(&mut self, depth: usize) -> Result<Json, String> {
-        if depth > 64 {
-            return Err("nested too deep".to_string());
-        }
-        self.space();
-        match self.peek() {
-            Some(b'{') => {
-                self.at += 1;
-                let mut members = Vec::new();
-                self.space();
-                if self.peek() == Some(b'}') {
-                    self.at += 1;
-                    return Ok(Json::Object(members));
-                }
-                loop {
-                    self.space();
-                    let key = self.string()?;
-                    self.space();
-                    self.expect(b':')?;
-                    let value = self.value(depth + 1)?;
-                    members.push((key, value));
-                    self.space();
-                    match self.peek() {
-                        Some(b',') => self.at += 1,
-                        Some(b'}') => {
-                            self.at += 1;
-                            return Ok(Json::Object(members));
-                        }
-                        _ => return Err(format!("expected , or }} at {}", self.at)),
-                    }
-                }
-            }
-            Some(b'[') => {
-                self.at += 1;
-                let mut items = Vec::new();
-                self.space();
-                if self.peek() == Some(b']') {
-                    self.at += 1;
-                    return Ok(Json::Array(items));
-                }
-                loop {
-                    items.push(self.value(depth + 1)?);
-                    self.space();
-                    match self.peek() {
-                        Some(b',') => self.at += 1,
-                        Some(b']') => {
-                            self.at += 1;
-                            return Ok(Json::Array(items));
-                        }
-                        _ => return Err(format!("expected , or ] at {}", self.at)),
-                    }
-                }
-            }
-            Some(b'"') => self.string().map(Json::String),
-            Some(b't') => self.literal("true", Json::Bool(true)),
-            Some(b'f') => self.literal("false", Json::Bool(false)),
-            Some(b'n') => self.literal("null", Json::Null),
-            Some(b'-' | b'0'..=b'9') => self.number(),
-            _ => Err(format!("unexpected byte at {}", self.at)),
-        }
-    }
-
-    /// RFC 8259 §6's grammar, checked, then read by the standard library.
-    fn number(&mut self) -> Result<Json, String> {
-        let start = self.at;
-        if self.peek() == Some(b'-') {
-            self.at += 1;
-        }
-        let digits = |p: &mut Parser<'_>| {
-            let from = p.at;
-            while matches!(p.peek(), Some(b'0'..=b'9')) {
-                p.at += 1;
-            }
-            p.at - from
-        };
-        let int_start = self.at;
-        let int = digits(self);
-        if int == 0 || (int > 1 && self.bytes.get(int_start) == Some(&b'0')) {
-            return Err(format!("bad integer part at {start}"));
-        }
-        if self.peek() == Some(b'.') {
-            self.at += 1;
-            if digits(self) == 0 {
-                return Err(format!("bad fraction at {start}"));
-            }
-        }
-        if matches!(self.peek(), Some(b'e' | b'E')) {
-            self.at += 1;
-            if matches!(self.peek(), Some(b'+' | b'-')) {
-                self.at += 1;
-            }
-            if digits(self) == 0 {
-                return Err(format!("bad exponent at {start}"));
-            }
-        }
-        let lexeme = std::str::from_utf8(&self.bytes[start..self.at]).map_err(|e| e.to_string())?;
-        lexeme
-            .parse::<f64>()
-            .map(Json::Number)
-            .map_err(|e| e.to_string())
-    }
-
-    fn hex4(&mut self) -> Result<u32, String> {
-        let digits = self
-            .bytes
-            .get(self.at..self.at + 4)
-            .and_then(|d| std::str::from_utf8(d).ok())
-            .ok_or_else(|| format!("short \\u escape at {}", self.at))?;
-        let value = u32::from_str_radix(digits, 16).map_err(|e| e.to_string())?;
-        self.at += 4;
-        Ok(value)
-    }
-
-    fn string(&mut self) -> Result<String, String> {
-        self.expect(b'"')?;
-        let mut out = String::new();
-        loop {
-            let Some(byte) = self.peek() else {
-                return Err("unterminated string".to_string());
-            };
-            match byte {
-                b'"' => {
-                    self.at += 1;
-                    return Ok(out);
-                }
-                b'\\' => {
-                    self.at += 1;
-                    let escape = self.peek().ok_or("unterminated escape")?;
-                    self.at += 1;
-                    match escape {
-                        b'"' => out.push('"'),
-                        b'\\' => out.push('\\'),
-                        b'/' => out.push('/'),
-                        b'b' => out.push('\u{8}'),
-                        b'f' => out.push('\u{c}'),
-                        b'n' => out.push('\n'),
-                        b'r' => out.push('\r'),
-                        b't' => out.push('\t'),
-                        b'u' => {
-                            let first = self.hex4()?;
-                            let code = if (0xD800..0xDC00).contains(&first) {
-                                self.expect(b'\\')?;
-                                self.expect(b'u')?;
-                                let second = self.hex4()?;
-                                if !(0xDC00..0xE000).contains(&second) {
-                                    return Err("unpaired surrogate".to_string());
-                                }
-                                0x10000 + ((first - 0xD800) << 10) + (second - 0xDC00)
-                            } else {
-                                first
-                            };
-                            out.push(char::from_u32(code).ok_or("lone surrogate")?);
-                        }
-                        other => return Err(format!("bad escape \\{}", char::from(other))),
-                    }
-                }
-                // §7: every control character must be escaped.
-                0x00..=0x1F => return Err(format!("raw control byte at {}", self.at)),
-                _ => {
-                    // One whole UTF-8 sequence; the input is a `str`, so it is
-                    // well formed and its length is in its first byte.
-                    let len = match byte {
-                        0x00..=0x7F => 1,
-                        0xC0..=0xDF => 2,
-                        0xE0..=0xEF => 3,
-                        _ => 4,
-                    };
-                    let piece = self
-                        .bytes
-                        .get(self.at..self.at + len)
-                        .and_then(|p| std::str::from_utf8(p).ok())
-                        .ok_or_else(|| format!("bad UTF-8 at {}", self.at))?;
-                    out.push_str(piece);
-                    self.at += len;
-                }
-            }
-        }
-    }
-}
-
 /// The parser rejects what RFC 8259 rejects, so that "it parsed" means
 /// something about the writer.
 #[test]
@@ -575,8 +310,8 @@ fn the_parser_is_strict_where_the_writer_could_go_wrong() {
         Ok(Json::Object(vec![(
             "a".to_string(),
             Json::Array(vec![
-                Json::Number(1.0),
-                Json::Number(-2.5),
+                Json::Number("1".to_string()),
+                Json::Number("-2.5".to_string()),
                 Json::Bool(true),
                 Json::Null,
                 Json::String("é\u{1F600}".to_string()),
