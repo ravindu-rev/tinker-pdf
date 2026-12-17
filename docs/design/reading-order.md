@@ -66,6 +66,9 @@ inferred" for the untagged majority. This design does not touch that path.
 - **The measurement** (the section below): `reading_order_census.rs`, its
   floors in `INFERRED_FLOORS` ([ROADMAP](../ROADMAP.md) row FT-30).
 - **Surfacing**: `tpdf text --order stream|stated|inferred`.
+- **Region segmentation** (*Region segmentation*, below): the inferred order
+  as rectangles of the page, `Page::regions`, with its own scope, design,
+  milestones and risks.
 
 ## Non-goals
 
@@ -427,3 +430,170 @@ column-crossings score is computed over the rest.
 | Thresholds tuned to the corpora are wrong for the world | Every constant is in ems of the page's own median size and named in one place; a real page that moves one is a fixture with its number, not a tweak |
 | Cross-page repetition needs pages the caller has not asked for | `RUNNING_WINDOW` bounds the pages read, so an inferred order costs at most that many other pages' text whatever the document's length; with too few, margin blocks are `Unplaced` with `NoCrossPageEvidence` |
 | The inference runs on a tagged page because a caller asked for `Inferred` without checking `Stated` | `Page::text_in(ReadingOrder::Inferred)` on a tagged page answers `Stated`, and `Page::inferred_order` declines with `DeclineReason::TreePresent` unless `InferenceOptions::hide_structure` is set — a guess is never preferred to a statement |
+
+## Region segmentation
+
+The inferred order says in which order a page's blocks are read and with what
+role; a caller laying the page out again, cropping it or pointing at it wants
+the same answer as **places**: the page's bands, the columns in each, the
+running furniture, the footnote area, each ruled table's frame, each block the
+inference could not place, and each image the page draws, every one a
+rectangle with its role and what it holds, in reading order. `PageRegions`
+(ROADMAP row FT-30, FT-30.2 to FT-30.5) is that answer, derived from the
+`InferredOrder` and nothing else, so the regions and the order cannot
+disagree.
+
+### Scope
+
+- **`PageRegions`** and **`Page::regions(&InferenceOptions)`** (FT-30.2):
+  each region's role, rectangle, band and column, and the blocks and regions it
+  holds, in reading order.
+- **Image regions** (FT-30.3), recorded by the one interpretation the
+  inference already makes.
+- **`tpdf text --regions`** (FT-30.4).
+- **The fingerprint** (FT-30.5), with the inferred order's own.
+
+### Non-goals
+
+- **Another inference.** Every region is read off the `InferredOrder` and the
+  tee's records; nothing here decides a column, a role or an order the
+  inference did not.
+- **The default.** `Page::text()`, `plain_text()` and the stream order are
+  untouched, as the inference leaves them; the regions are asked for or are
+  not computed.
+- **Pixels.** A region is a rectangle in page space, not a mask; a caller who
+  wants a picture of one renders it with `RenderOptions::region`.
+- **Captions, figures and their text.** An image region is the image a page
+  draws, as the tee records it; which text captions it is a structure
+  question, SD-07's.
+- **Table cells**, which are [table-reconstruction](table-reconstruction.md)'s;
+  a table region is its frame.
+
+### Design
+
+`Page::regions(&InferenceOptions) -> PageRegions` runs `Page::inferred_order`
+— the same interpretation into the tee, the same options, the same declines —
+and reads its answer once:
+
+```rust
+pub struct PageRegions {
+    pub regions: Vec<Region>,          // every region, in the order the walk below first meets it
+    pub root: Vec<RegionItem>,         // the page's top level, in reading order
+    pub order: InferredOrder,          // the order the regions were read from
+}
+pub struct Region {
+    pub role: RegionRole,
+    pub rect: (f64, f64, f64, f64),    // default user space, the order's own
+    pub section: Option<usize>,        // the band, InferredBlock::section
+    pub column: Option<usize>,
+    pub content: Vec<RegionItem>,      // what it holds, in reading order
+}
+pub enum RegionItem { Block(usize), Region(usize) }
+pub enum RegionRole {
+    Band, Column, Spanner, RunningHead, RunningFoot, PageNumber,
+    Footnotes, Table, Unplaced, Artifact, Image,
+}
+```
+
+- **The tree** is built in one pass over the order's blocks, in the order's
+  order, each block opening the regions it belongs to and closing the ones it
+  leaves. So the page's root holds, in reading order: the regions of the head
+  band's furniture, `RunningHead` and `PageNumber`, as the inference reads
+  their blocks; its `Band` regions, one a section (`InferredBlock::section`);
+  its `Footnotes` regions; and the foot band's `RunningFoot` and `PageNumber`.
+  A band holds the `Spanner` region of the blocks that run across its columns
+  and head it, then its `Column` regions in the inference's order — right to
+  left where its lines run right to left. A column holds its blocks and the
+  `Table` and `Image` regions standing in it, by their tops, as the inference
+  orders a column's blocks. An `Unplaced` or `Artifact` block is a region of
+  its own, an item of whichever band or column the order reads it among, or of
+  the root. A walk of the root, each region's content in turn, therefore meets
+  every block of the `InferredOrder` exactly once and in its order — the
+  property FT-30.2 holds, and the reason a region holds block indices rather
+  than copies.
+- **The rectangles.** A region's rectangle is the union of the bounds of the
+  quads of the blocks it holds, its child regions' rectangles included, in
+  default user space, `y` up, `/Rotate` not applied — the space of every quad
+  the order carries. A `Table` region's is its table's frame,
+  `InferredTable::bounds`, rules and the white of its cells included, which is
+  the extent the column finder already treats as the table's. A band's columns
+  do not overlap, because a column is the text on one side of a gap the
+  inference found free of text.
+- **The furniture and the notes.** The running-head, running-foot and
+  page-number regions each hold the page's blocks of that role in that band;
+  the notes at the foot of each column, and those set below the columns across
+  the page, are each a `Footnotes` region, in the order the inference reads
+  them.
+- **A declined page** (`DeclineReason`) has no bands: each of its blocks is an
+  `Unplaced` region of its own, in stream order, so a caller of the regions
+  meets the decline as a caller of the order does.
+
+**Images.** The tee (`observe.rs`) records, beside its rules and fills, the
+unit square of every image the page draws (8.9.5.2) carried through the CTM at
+its `Do` — an XObject or an inline image, inside a form or not — as the bounds
+of that parallelogram. An image in a hidden layer is not on the page and is
+not kept, as a rule there is not. At most `MAX_TABLE_RULES` are kept, the cap
+the observer holds its fills to, none past it, and the page says so
+(`InferenceWarning::TooManyImages`). Each becomes an `Image` region holding no
+block:
+
+- one whose box lies within a band's height and between a column's gaps
+  stands in that column, by its top among the column's blocks;
+- one whose box crosses a gap of its band is a `Band` of its own holding only
+  it, set among the bands by its top, so a figure across two columns reads
+  between the text above it and the text below it;
+- one outside every band — above the first, below the last, or on a page with
+  no columns — stands in the root by its top among the root's regions.
+
+**No second interpretation.** The tee records the image boxes whenever the
+inference runs, and the regions are one linear pass over the order's blocks
+and those boxes. So MS-04's `reading order inferred over 5 pages` times the
+interpretation the regions need, and the regions add no speed row of their
+own.
+
+**`tpdf text --regions`** prints each region of each page in the walk's order,
+indented by its depth: its role, its rectangle at three decimals, its band and
+column, and the blocks it holds; on standard error, that the regions are
+inferred and which pages declined. It is refused beside `--order` and
+`--tables`, as those two refuse each other, and is a wrapper over
+`Page::regions` with no logic of its own (ruling 11).
+
+### Milestones
+
+1. **FT-30.2, the regions.** Exit: `reading_order.rs`
+   `regions_partition_the_inferred_blocks`: on the two-column, spanning,
+   three-column, right-to-left, furnished, footnoted and table fixtures every
+   inferred block lies in exactly one region whose rectangle holds its quad, a
+   walk of the root meets the blocks in the inferred order, a band's columns do
+   not overlap and come in the inference's order, a table region is its
+   table's frame, and a declined page is one unplaced region a block; every
+   existing test passes unchanged, in the default and `bundled-fonts` builds.
+2. **FT-30.3, the images.** Exit: `reading_order.rs`
+   `an_image_is_a_region_where_it_is_drawn`: an image in one column of a
+   two-column page and one across both are image regions in that column and in
+   a band of their own, each box its placement's; an image in a hidden layer
+   and a page with no image give no region; a page of `MAX_TABLE_RULES` + 1
+   images keeps none and says so;
+   `the_inference_reads_the_same_page_text_reads` still holds over every
+   committed untagged document; both builds.
+3. **FT-30.4, the command line.** Exit: `tools/tpdf/src/main.rs`'s
+   `text_regions_prints_each_region_it_was_handed`: on a built two-column page
+   with an image the printed regions are the facade's own, line for line, with
+   the inferred label on standard error; the option-parsing test refuses
+   `--regions` with `--order` and with `--tables`.
+4. **FT-30.5, the fingerprint.** Exit: `determinism.rs`
+   `the_inferred_order_is_stable_across_targets`: the permutation, roles,
+   columns and sections of the inferred order and the rectangles of its
+   regions over the two-column, footnoted, furnished and table fixtures, hashed
+   and pinned, in the roster, on Linux, Windows and `wasm32-wasip1`, in both
+   builds.
+
+### Risks
+
+| Risk | Mitigation |
+| --- | --- |
+| The regions and the order disagree | The regions are read off the order, and FT-30.2 holds that a walk of them meets every block once, in the order's order |
+| A region's rectangle reads as a column the page does not have | A column region is the union of the blocks the inference put in it, between the gaps it found; a band's columns are held not to overlap |
+| A figure across the columns is placed in the wrong band | It is a band of its own, ordered by its top; FT-30.3 holds one across both columns |
+| A page of many images costs without bound | The tee keeps at most `MAX_TABLE_RULES` boxes and none past it, and says so |
+| The regions add a second interpretation | They are one pass over what the inference already read; the existing speed row times the interpretation |
