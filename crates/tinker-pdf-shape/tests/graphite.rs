@@ -371,6 +371,11 @@ const SHIFT: (i16, i16) = (30, 100);
 /// slot deleted into the first — and makes an alpha a beta, and whose
 /// positioning pass shifts `x` by [`SHIFT`].
 fn passes_face() -> Face {
+    graphite_face().with(b"Silf", silf_table(4, &[passes_description()]))
+}
+
+/// [`passes_face`]'s description.
+fn passes_description() -> DescriptionSpec {
     let ligate = RuleSpec {
         pre: 0,
         slots: vec![vec![GF], vec![GI]],
@@ -378,7 +383,7 @@ fn passes_face() -> Face {
         ..RuleSpec::default()
     };
     let beta = put_rule(0, &[&[GALPHA]], 1);
-    let description = DescriptionSpec {
+    DescriptionSpec {
         class_map: class_map(&[vec![GFI], vec![GBETA]], &[], true),
         passes: vec![
             compile(&[ligate, beta], 7, 5, 0),
@@ -386,8 +391,7 @@ fn passes_face() -> Face {
         ],
         order: [0, 1, 1, 255],
         ..DescriptionSpec::default()
-    };
-    graphite_face().with(b"Silf", silf_table(4, &[description]))
+    }
 }
 
 /// The two glyphs [`passes_face`] shapes `fix` to: the ligature, standing for
@@ -6855,4 +6859,576 @@ fn a_slot_with_no_room_keeps_its_place_and_is_named() {
     let (_, refusals, fixes, _) = fixed(&face_of(room), &[3, 5], false, &starved);
     assert_eq!(fixes[0], (0, 0));
     assert_eq!(refusals, vec![Refusal::CollisionWorkExceeded]);
+}
+
+// --- the fuzz corpus (FT-07d.14) -------------------------------------------
+//
+// `fuzz/fuzz_targets/shape.rs` reads two control bytes, a glyph run and a
+// face, and drives a Graphite description two ways: the tables a face's
+// directory names, run against its metrics, and the same bytes read as each
+// of `Silf`, `Glat`, `Gloc`, `Feat` and `Sill`, run against a face of no
+// tables. Its Graphite seeds are written here: a bare `Silf` for each pass
+// kind — line-break, substitution, justification, positioning and a
+// reversed pass — for code that fails its check and for an attachment cycle,
+// and faces for what a bare `Silf` cannot reach, a bidi pass's mirroring and
+// collision avoidance, which read glyph attributes and boxes, and a
+// compressed `Silf`. Each is checked for what it was written to reach before
+// it is written, and the committed corpus is held to the writer's bytes and
+// to reaching it again.
+
+/// The seeds' control bytes: roomy, the target's Graphite ceilings at their
+/// defaults or 500 000 instructions and collision pairs, then 65 536 glyphs
+/// under the glyph count's five bits.
+const GRAPHITE_KNOBS: u8 = 0xFF;
+
+/// A face of no tables, which the target runs a bare description against.
+const NO_TABLES: [u8; 12] = [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+/// What a Graphite seed is written to reach.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum GraphiteReach {
+    /// A line-break pass setting a break weight a substitution pass reads.
+    LineBreak,
+    /// A substitution pass's ligature.
+    Substitution,
+    /// A justification pass, read and not run: no justify call asks for it.
+    Justification,
+    /// A positioning pass's shift.
+    Positioning,
+    /// A reversed pass, matching the stream turned end to end.
+    Reversed,
+    /// An action that fails its check, refused by name, the next rule firing.
+    CodeRefused,
+    /// Two slots attached to each other, the cycle cut and named.
+    AttachmentCycle,
+    /// A bidi pass's mirroring, at an odd level and not at an even one.
+    Bidi,
+    /// Collision avoidance moving a slot clear.
+    Collision,
+    /// A compressed `Silf`, decoded through the face's directory.
+    Compressed,
+}
+
+/// A seed of `glyphs` and `face`, laid out as the target reads it.
+fn graphite_seed(glyphs: &[u16], face: &[u8]) -> Vec<u8> {
+    let count = u8::try_from(glyphs.len()).expect("a short run");
+    assert!(count < 32, "the glyph count is five bits wide");
+    let mut out = vec![GRAPHITE_KNOBS, 3 | (count << 3)];
+    out.extend(u16s(glyphs));
+    out.extend_from_slice(face);
+    out
+}
+
+/// A seed's glyph run and face, carved as the target carves them.
+fn carve_graphite(seed: &[u8]) -> (Vec<u16>, &[u8]) {
+    let count = usize::from(seed.get(1).copied().unwrap_or(0) >> 3);
+    let body = seed.get(2..).unwrap_or(&[]);
+    let glyphs = body
+        .chunks_exact(2)
+        .take(count)
+        .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
+        .collect();
+    (glyphs, body.get(count * 2..).unwrap_or(&[]))
+}
+
+/// A `Silf` 4.0 of one description: `passes`, positioning from `positioning`
+/// and justification from `justification`, its linear classes `classes`.
+fn bare_silf(
+    passes: Vec<PassSpec>,
+    classes: &[Vec<u16>],
+    justification: u8,
+    positioning: u8,
+) -> Vec<u8> {
+    silf_table(
+        4,
+        &[DescriptionSpec {
+            class_map: class_map(classes, &[], true),
+            passes,
+            order: [0, positioning, justification, 255],
+            ..DescriptionSpec::default()
+        }],
+    )
+}
+
+/// Every Graphite seed: its file name under `fuzz/corpus/shape`, what it
+/// reaches and its bytes.
+fn graphite_seeds() -> Vec<(&'static str, GraphiteReach, Vec<u8>)> {
+    // A line-break pass giving glyph 1 the break weight 30, and a
+    // substitution pass making glyph 1 glyph 3 where its break weight is 30.
+    let set_weight = rule_of(
+        0,
+        &[&[1]],
+        vec![],
+        vec![0x1E, 0, 0x01, 30, 0x23, 14, 0x19, 0x31],
+    );
+    let weighed = rule_of(
+        0,
+        &[&[1]],
+        vec![0x28, 14, 0, 0x01, 30, 0x13],
+        vec![0x1C, 0, 0x19, 0x31],
+    );
+    let line_break = silf_table(
+        4,
+        &[DescriptionSpec {
+            class_map: class_map(&[vec![3]], &[], true),
+            passes: vec![
+                compile(&[set_weight], 8, 5, 0),
+                compile(&[weighed], 8, 5, 0),
+            ],
+            order: [1, 2, 2, 255],
+            ..DescriptionSpec::default()
+        }],
+    );
+    let ligature = |first: u16, second: u16| RuleSpec {
+        slots: vec![vec![first], vec![second]],
+        action: vec![0x1C, 0, 0x21, 2, 0, 1, 0x19, 0x20, 0x19, 0x31],
+        ..RuleSpec::default()
+    };
+    let substitution = bare_silf(vec![compile(&[ligature(1, 2)], 8, 5, 0)], &[vec![4]], 1, 1);
+    // Pass 0 substitutes, pass 1 is a justification pass: its rule would
+    // make glyph 1 glyph 3.
+    let justification = bare_silf(
+        vec![
+            compile(&[put_rule(0, &[&[2]], 0)], 8, 5, 0),
+            compile(&[put_rule(0, &[&[1]], 0)], 8, 5, 0),
+        ],
+        &[vec![3]],
+        1,
+        2,
+    );
+    let positioning = bare_silf(
+        vec![compile(&[shift_rule(3, 30, 100)], 8, 5, 0)],
+        &[vec![0]],
+        0,
+        0,
+    );
+    let mut backwards = compile(&[ligature(2, 1)], 8, 5, 0);
+    backwards.flags = 0x20;
+    let reversed = bare_silf(vec![backwards], &[vec![4]], 1, 1);
+    // The longer rule's action is `NextN`, which the GTF marks
+    // unimplemented: it never fires, and the shorter rule does.
+    let refused = bare_silf(
+        vec![compile(
+            &[
+                RuleSpec {
+                    slots: vec![vec![1], vec![2]],
+                    action: vec![0x1A, 1],
+                    ..RuleSpec::default()
+                },
+                put_rule(0, &[&[1]], 1),
+            ],
+            8,
+            5,
+            0,
+        )],
+        &[vec![3], vec![4]],
+        1,
+        1,
+    );
+    let each_other = vec![
+        0x1E, 0, 0x01, 1, 0x26, 2, 0x19, 0x1E, 0, 0x01, 0xFF, 0x26, 2, 0x19, 0x31,
+    ];
+    let cycle = bare_silf(
+        vec![compile(
+            &[rule_of(0, &[&[5], &[6]], vec![], each_other)],
+            8,
+            5,
+            0,
+        )],
+        &[vec![0]],
+        0,
+        0,
+    );
+    // The bidi pass before pass 0, and glyph attribute 3, the mirroring
+    // attribute, naming 20 and 21 each other's mirror.
+    let mut mirroring = passing_description(
+        vec![compile(&[ligature(1, 2)], 32, 5, 0)],
+        &[vec![3]],
+        &[],
+        4,
+    );
+    mirroring.order[3] = 0;
+    let maps: Vec<BTreeMap<u16, i16>> = vec![BTreeMap::new(); 20]
+        .into_iter()
+        .chain([BTreeMap::from([(3, 21)]), BTreeMap::from([(3, 20)])])
+        .collect();
+    let bidi = passing_face(32, 4, mirroring, &maps, None);
+    // Mark 3 flagged to move and mark 5 shifted into it, with room either
+    // side: FT-07d.11's pair.
+    let room: &[(u16, i16)] = &[(1, -300), (2, -300), (3, 300), (4, 300)];
+    let collision = colliding_face(
+        &[(3, 0), (5, 0)],
+        &[(3, [0, 0, 100, 100]), (5, [0, 0, 100, 100])],
+        &[(3, room)],
+        vec![
+            compile(&[shift_rule(5, 50, 0)], 16, 5, 0),
+            collision_pass(&[flag_rule(&[3], 1)], 1, false, 0),
+        ],
+    );
+    let compressed = graphite_face()
+        .with(
+            b"Silf",
+            lz4_literals(&silf_table(5, &[passes_description()])),
+        )
+        .build();
+    vec![
+        (
+            "graphite-line-break",
+            GraphiteReach::LineBreak,
+            graphite_seed(&[1], &line_break),
+        ),
+        (
+            "graphite-substitution",
+            GraphiteReach::Substitution,
+            graphite_seed(&[1, 2, 3], &substitution),
+        ),
+        (
+            "graphite-justification",
+            GraphiteReach::Justification,
+            graphite_seed(&[1, 2], &justification),
+        ),
+        (
+            "graphite-positioning",
+            GraphiteReach::Positioning,
+            graphite_seed(&[3], &positioning),
+        ),
+        (
+            "graphite-reversed",
+            GraphiteReach::Reversed,
+            graphite_seed(&[1, 2], &reversed),
+        ),
+        (
+            "graphite-code-refused",
+            GraphiteReach::CodeRefused,
+            graphite_seed(&[1, 2], &refused),
+        ),
+        (
+            "graphite-attachment-cycle",
+            GraphiteReach::AttachmentCycle,
+            graphite_seed(&[5, 6], &cycle),
+        ),
+        (
+            "graphite-bidi",
+            GraphiteReach::Bidi,
+            graphite_seed(&[20, 1, 2, 21], &bidi),
+        ),
+        (
+            "graphite-collision",
+            GraphiteReach::Collision,
+            graphite_seed(&[3, 5], &collision),
+        ),
+        (
+            "graphite-compressed",
+            GraphiteReach::Compressed,
+            graphite_seed(&[GF, GI, GX], &compressed),
+        ),
+    ]
+}
+
+/// The run the target maps a glyph run to: each glyph standing for the
+/// character its index spells, its cluster its place.
+fn graphite_mapped(glyphs: &[u16]) -> Vec<(u16, char, u32)> {
+    glyphs
+        .iter()
+        .enumerate()
+        .map(|(at, glyph)| {
+            let character = char::from_u32(u32::from(*glyph)).unwrap_or('\u{FFFD}');
+            (*glyph, character, u32::try_from(at).expect("a short run"))
+        })
+        .collect()
+}
+
+/// The feature values the target shapes a description's run at: none, the
+/// defaults, and what a language and settings resolve to.
+fn graphite_values(tables: &Tables<'_>) -> Vec<FeatureValues> {
+    let mut values = vec![FeatureValues::default()];
+    if let Some(Ok(features)) = tables.features() {
+        values.push(FeatureValues::defaults(&features));
+        let languages = tables.languages().and_then(Result::ok);
+        let (resolved, refused) = FeatureValues::resolve(
+            &features,
+            languages.as_ref(),
+            Some(Tag::new(b"urd ")),
+            &[Tag::new(b"liga"), Tag::new(b"ss01")],
+            &[(Tag::new(b"cv01"), 2), (Tag::new(b"ss01"), 0)],
+        );
+        for (at, refusal) in refused.iter().enumerate() {
+            assert!(!refused[..at].contains(refusal), "{refusal:?} twice");
+        }
+        values.push(resolved);
+    }
+    values
+}
+
+/// Runs a seed's tables as the target does, against `face`: every value set,
+/// both directions, twice each, holding each run to the target's invariants.
+fn run_graphite_seed(
+    name: &str,
+    face: &Sfnt<'_>,
+    tables: &Tables<'_>,
+    glyphs: &[u16],
+    limits: &Limits,
+) {
+    if let Ok(silf) = graphite::Silf::parse(tables.silf()) {
+        for index in 0..silf.len().min(8) {
+            if let Ok(description) = silf.description(index) {
+                for at in 0..usize::from(description.passes) {
+                    let _ = description.pass(at, limits).map(|pass| pass.rules);
+                }
+            }
+        }
+    }
+    let mapped = graphite_mapped(glyphs);
+    for values in graphite_values(tables) {
+        for (script, right_to_left) in [(Tag::new(b"latn"), false), (Tag::new(b"arab"), true)] {
+            let run = || {
+                graphite::shape_tables(
+                    face,
+                    tables,
+                    &[script],
+                    &mapped,
+                    &values,
+                    right_to_left,
+                    limits,
+                )
+            };
+            let (out, refusals) = run();
+            for (at, refusal) in refusals.iter().enumerate() {
+                assert!(
+                    !refusals[..at].contains(refusal),
+                    "{name}: {refusal:?} twice"
+                );
+            }
+            assert!(
+                out.len() <= limits.max_glyphs.max(glyphs.len()),
+                "{name}: {} glyphs past the ceiling",
+                out.len()
+            );
+            let clusters: Vec<u32> = out.iter().map(|g| g.cluster).collect();
+            assert!(
+                clusters.windows(2).all(|pair| pair[0] <= pair[1]),
+                "{name}: clusters went backwards: {clusters:?}"
+            );
+            assert!(
+                clusters
+                    .iter()
+                    .all(|cluster| usize::try_from(*cluster).is_ok_and(|at| at < glyphs.len())),
+                "{name}: a cluster never in the input: {clusters:?}"
+            );
+            assert_eq!(
+                (out, refusals),
+                run(),
+                "{name}: Graphite shaping is not deterministic"
+            );
+        }
+    }
+}
+
+/// Drives a seed as the target does: through its directory, against its
+/// metrics, where it parses as a face, and read as each of the five tables
+/// against a face of no tables.
+fn drive_graphite_seed(name: &str, glyphs: &[u16], face: &[u8], limits: &Limits) {
+    if let Some(sfnt) = Sfnt::parse(face) {
+        if let Some(tables) = Tables::parse(&sfnt, limits) {
+            run_graphite_seed(name, &sfnt, &tables, glyphs, limits);
+        }
+    }
+    let no_tables = Sfnt::parse(&NO_TABLES).expect("a face of no tables parses");
+    let bare = Some(face);
+    if let Some(tables) = Tables::from_tables(bare, bare, bare, bare, bare, limits) {
+        run_graphite_seed(name, &no_tables, &tables, glyphs, limits);
+    }
+}
+
+/// What a seed's run comes to on the path it was written for, under the
+/// default ceilings: through its directory where it is a face, and read as
+/// each table where it is a bare `Silf`; at its features' defaults.
+fn graphite_seed_run(
+    face: &[u8],
+    glyphs: &[u16],
+    right_to_left: bool,
+) -> (Vec<u16>, Vec<ShapedGlyph>, Vec<Refusal>) {
+    let limits = Limits::DEFAULT;
+    let mapped = graphite_mapped(glyphs);
+    let latin = [Tag::new(b"latn")];
+    let (out, refusals) = match Sfnt::parse(face) {
+        Some(sfnt) => {
+            let tables = Tables::parse(&sfnt, &limits).expect("a description");
+            let values = graphite_values(&tables).pop().unwrap_or_default();
+            graphite::shape_tables(
+                &sfnt,
+                &tables,
+                &latin,
+                &mapped,
+                &values,
+                right_to_left,
+                &limits,
+            )
+        }
+        None => {
+            let no_tables = Sfnt::parse(&NO_TABLES).expect("a face of no tables parses");
+            let bare = Some(face);
+            let tables =
+                Tables::from_tables(bare, bare, bare, bare, bare, &limits).expect("a description");
+            graphite::shape_tables(
+                &no_tables,
+                &tables,
+                &latin,
+                &mapped,
+                &FeatureValues::default(),
+                right_to_left,
+                &limits,
+            )
+        }
+    };
+    (out.iter().map(|g| g.glyph).collect(), out, refusals)
+}
+
+/// Holds a seed to reaching what it was written for.
+fn assert_graphite_reaches(name: &str, reach: GraphiteReach, seed: &[u8]) {
+    let (glyphs, face) = carve_graphite(seed);
+    let (ids, out, refusals) = graphite_seed_run(face, &glyphs, false);
+    match reach {
+        GraphiteReach::LineBreak => {
+            assert_eq!(ids, vec![3], "{name}: the weight set and read");
+        }
+        GraphiteReach::Substitution => assert_eq!(ids, vec![4, 3], "{name}: ligated"),
+        GraphiteReach::Justification => {
+            let silf = graphite::Silf::parse(face).expect("its Silf reads");
+            let description = silf.description(0).expect("its description");
+            assert_eq!(
+                (description.justification, description.positioning),
+                (1, 2),
+                "{name}: pass 1 is a justification pass"
+            );
+            assert!(description.pass(1, &Limits::DEFAULT).is_ok(), "{name}");
+            assert_eq!(ids, vec![1, 3], "{name}: substituted, and not justified");
+        }
+        GraphiteReach::Positioning => assert_eq!(
+            (out[0].x_offset, out[0].y_offset),
+            (30, 100),
+            "{name}: shifted"
+        ),
+        GraphiteReach::Reversed => assert_eq!(ids, vec![4], "{name}: matched turned"),
+        GraphiteReach::CodeRefused => {
+            assert_eq!(ids, vec![4, 2], "{name}: the next rule fired");
+            assert!(
+                refusals.iter().any(|refusal| matches!(
+                    refusal,
+                    Refusal::CodeRefused {
+                        block: Block::Action(0),
+                        fault: Fault::Unimplemented(0x1A),
+                        ..
+                    }
+                )),
+                "{name}: {refusals:?}"
+            );
+        }
+        GraphiteReach::AttachmentCycle => assert!(
+            refusals.contains(&Refusal::AttachmentCycle { glyph: 5 }),
+            "{name}: {refusals:?}"
+        ),
+        GraphiteReach::Bidi => {
+            assert_eq!(ids, vec![20, 3, 21], "{name}: no mirror at an even level");
+            let (mirrored, _, _) = graphite_seed_run(face, &glyphs, true);
+            assert_eq!(mirrored, vec![21, 3, 20], "{name}: mirrored at an odd one");
+        }
+        GraphiteReach::Collision => assert_eq!(out[0].x_offset, -50, "{name}: moved clear"),
+        GraphiteReach::Compressed => {
+            let sfnt = Sfnt::parse(face).expect("the face parses");
+            let tables = Tables::parse(&sfnt, &Limits::DEFAULT).expect("a description");
+            assert!(
+                tables.refusals().is_empty(),
+                "{name}: {:?}",
+                tables.refusals()
+            );
+            assert_ne!(
+                sfnt.table(tag(b"Silf")).map(<[u8]>::len),
+                Some(tables.silf().len()),
+                "{name}: its Silf is compressed"
+            );
+            assert_eq!(ids, vec![GFI, GX], "{name}: ligated");
+            assert_eq!(
+                (out[1].x_offset, out[1].y_offset),
+                (i32::from(SHIFT.0), i32::from(SHIFT.1)),
+                "{name}: shifted"
+            );
+            assert!(refusals.is_empty(), "{name}: {refusals:?}");
+        }
+    }
+}
+
+/// Where the `shape` target's corpus is committed.
+fn graphite_corpus() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus/shape")
+}
+
+/// Writes the Graphite seeds `fuzz/corpus/shape/` carries, so the seeds and
+/// the descriptions the tests above assert against cannot drift apart.
+///
+/// Run with `--ignored` when a description changes; the corpus is committed,
+/// and a run that rewrites it is a diff to look at rather than to apply
+/// blindly. Each seed is checked for what it was written to reach before it
+/// is written.
+#[test]
+#[ignore = "writes into fuzz/corpus/shape, which is committed"]
+fn write_the_graphite_fuzz_seeds() {
+    let base = graphite_corpus();
+    std::fs::create_dir_all(&base).expect("the corpus directory is creatable");
+    for (name, reach, bytes) in graphite_seeds() {
+        assert_graphite_reaches(name, reach, &bytes);
+        std::fs::write(base.join(name), &bytes).expect("the seed is writable");
+    }
+}
+
+/// Drives every committed Graphite seed through both of the target's paths
+/// under small ceilings and the default ones, as the target asserts — each
+/// refusal once, the glyph ceiling, clusters, determinism — and holds each
+/// to its writer's bytes and to reaching what it was written for.
+#[test]
+fn every_graphite_fuzz_seed_shapes_without_panicking() {
+    let base = graphite_corpus();
+    let seeds = graphite_seeds();
+    let committed = std::fs::read_dir(&base)
+        .expect("the seed corpus is committed")
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|name| name.starts_with("graphite-"))
+        .count();
+    assert_eq!(committed, seeds.len(), "the Graphite seeds committed moved");
+    let tight = Limits {
+        max_glyphs: 1,
+        max_context_length: 1,
+        max_table_bytes: 64,
+        max_attribute_runs: 1,
+        max_passes: 1,
+        max_rule_candidates: 1,
+        max_stack_depth: 1,
+        max_instructions: 16,
+        max_attachment_depth: 1,
+        max_collision_work: 16,
+        ..Limits::DEFAULT
+    };
+    let none = Limits {
+        max_glyphs: 0,
+        max_attribute_runs: 0,
+        max_passes: 0,
+        max_rule_candidates: 0,
+        max_instructions: 0,
+        max_attachment_depth: 0,
+        max_collision_work: 0,
+        ..tight
+    };
+    for (name, reach, written) in &seeds {
+        let bytes = std::fs::read(base.join(name))
+            .unwrap_or_else(|error| panic!("{name} is committed: {error}"));
+        assert_eq!(
+            &bytes, written,
+            "{name} is not the bytes its writer writes: `write_the_graphite_fuzz_seeds` rewrites it"
+        );
+        let (glyphs, face) = carve_graphite(&bytes);
+        for limits in [tight, none, Limits::DEFAULT] {
+            drive_graphite_seed(name, &glyphs, face, &limits);
+        }
+        assert_graphite_reaches(name, *reach, &bytes);
+    }
 }

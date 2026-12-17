@@ -478,20 +478,48 @@ pub fn shape_run(
     right_to_left: bool,
     limits: &Limits,
 ) -> (Vec<ShapedGlyph>, Vec<Refusal>) {
-    let unshaped = || -> Vec<ShapedGlyph> {
-        mapped
-            .iter()
-            .map(|(glyph, _, cluster)| ShapedGlyph {
-                glyph: *glyph,
-                cluster: *cluster,
-                x_advance: i32::from(face.advance(*glyph).unwrap_or(0)),
-                ..ShapedGlyph::default()
-            })
-            .collect()
-    };
-    let Some(tables) = Tables::parse(face, limits) else {
-        return (unshaped(), Vec::new());
-    };
+    match Tables::parse(face, limits) {
+        Some(tables) => shape_tables(
+            face,
+            &tables,
+            scripts,
+            mapped,
+            values,
+            right_to_left,
+            limits,
+        ),
+        None => (unshaped(face, mapped), Vec::new()),
+    }
+}
+
+/// `mapped` as a face with no layout tables shapes it: each glyph with its
+/// `hmtx` advance.
+fn unshaped(face: &Sfnt<'_>, mapped: &[(u16, char, u32)]) -> Vec<ShapedGlyph> {
+    mapped
+        .iter()
+        .map(|(glyph, _, cluster)| ShapedGlyph {
+            glyph: *glyph,
+            cluster: *cluster,
+            x_advance: i32::from(face.advance(*glyph).unwrap_or(0)),
+            ..ShapedGlyph::default()
+        })
+        .collect()
+}
+
+/// [`shape_run`] through `tables`, which a caller holds: the face's own, or,
+/// as the `shape` fuzz target drives them, tables read from bytes with no
+/// directory in front of them ([`Tables::from_tables`]). `face` gives the
+/// glyphs' advances and boxes.
+#[must_use]
+pub fn shape_tables(
+    face: &Sfnt<'_>,
+    tables: &Tables<'_>,
+    scripts: &[Tag],
+    mapped: &[(u16, char, u32)],
+    values: &FeatureValues,
+    right_to_left: bool,
+    limits: &Limits,
+) -> (Vec<ShapedGlyph>, Vec<Refusal>) {
     let mut refusals: Vec<Refusal> = Vec::new();
     for refusal in tables.refusals() {
         pass::refuse(&mut refusals, *refusal);
@@ -500,18 +528,18 @@ pub fn shape_run(
         Ok(silf) => silf,
         Err(refusal) => {
             pass::refuse(&mut refusals, refusal);
-            return (unshaped(), refusals);
+            return (unshaped(face, mapped), refusals);
         }
     };
     let description = match description_for(&silf, scripts) {
         Some(Ok(description)) => description,
         Some(Err(refusal)) => {
             pass::refuse(&mut refusals, refusal);
-            return (unshaped(), refusals);
+            return (unshaped(face, mapped), refusals);
         }
         None => {
             pass::refuse(&mut refusals, Refusal::TableMalformed { table: SILF });
-            return (unshaped(), refusals);
+            return (unshaped(face, mapped), refusals);
         }
     };
     let attributes = match tables.attributes(limits) {

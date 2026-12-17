@@ -1,5 +1,6 @@
-//! OpenType Layout — `GDEF`, `GSUB` and `GPOS` — and AAT's `morx`, `kerx`,
-//! `trak`, `feat` and `ankr`, executed against a glyph run.
+//! OpenType Layout — `GDEF`, `GSUB` and `GPOS` — AAT's `morx`, `kerx`,
+//! `trak`, `feat` and `ankr`, and a Graphite description's `Silf`, `Glat`,
+//! `Gloc`, `Feat` and `Sill`, executed against a glyph run.
 //!
 //! The repository's **twenty-fifth** target, and the one
 //! `docs/design/shaping.md` names as the mitigation for its own untrusted-
@@ -41,14 +42,29 @@
 //! entry and subtable, each `kerx` subtable, `trak` at sizes past either end
 //! and between, each `feat` record and setting, and each glyph's anchors.
 //!
+//! The Graphite tables are driven the same two ways (*Graphite shaping*):
+//! the description a face's directory names, run through
+//! `graphite::shape_run` against the face's own metrics, and the same bytes
+//! read as each of the five tables (`Tables::from_tables`), run through
+//! `graphite::shape_tables` against a face of no tables. Each glyph stands
+//! for the character its index spells, so a code the pseudo-glyph map names
+//! is reachable, and the run is shaped at the features' defaults, at the
+//! values a language and settings resolve to, and with none, along a line
+//! either way. Every accessor is asked first: each description's
+//! pseudo-glyphs, classes and passes, each rule's code, each glyph's
+//! attributes and octabox, and each feature and language.
+//!
 //! The control byte picks the **limits** rather than the input, for the reason
 //! `css` and `layout` already record: a target whose ceilings are all at
 //! their shipped defaults never explores a refusal, because a 500 000-
 //! operation budget cannot be crossed inside one iteration of anything a
-//! mutator will build. The AAT ceilings ride on the same bits — the machine
-//! transitions on the operations', the chains and subtables a table reads on
-//! the context length's, and a chain's feature entries on the extension
-//! depth's — since two bytes hold no more.
+//! mutator will build. The AAT and Graphite ceilings ride on the same bits —
+//! the machine transitions, the instructions and the collision work on the
+//! operations', the chains and subtables a table reads and a stack's depth on
+//! the context length's, a chain's feature entries, the rule candidates and
+//! the attachment depth on the extension depth's, the passes and attribute
+//! runs on the nesting depth's, and a compressed table's size on the glyph
+//! ceiling's — since two bytes hold no more.
 //!
 //! ## What is asserted beyond "it did not panic"
 //!
@@ -182,6 +198,7 @@ use tinker_pdf_font::Sfnt;
 use tinker_pdf_shape::aat::{
     Ankr, Feat, Kerx, Morx, Selection, Trak, ANKR, FEAT, KERX, MORX, TRAK,
 };
+use tinker_pdf_shape::graphite::{self, FeatureValues, Refusal, Tables};
 use tinker_pdf_shape::{
     Buffer, Change, Direction, Jstf, JstfLangSys, Layout, Limits, MarkWidths, Mode, ShapedGlyph,
     Table, Tag, Warning,
@@ -643,6 +660,174 @@ fn shape_aat(
     (buffer.glyphs().to_vec(), warnings)
 }
 
+/// A face of no tables: the metrics a Graphite description read from bare
+/// bytes runs against, every advance 0 and no glyph's box.
+const NO_TABLES: [u8; 12] = [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+/// The language a Graphite run's feature values are resolved for, and the
+/// features it turns on and sets: tags its `Feat` may or may not declare.
+const GRAPHITE_LANGUAGE: Tag = Tag::new(b"urd ");
+/// See [`GRAPHITE_LANGUAGE`].
+const GRAPHITE_ON: [Tag; 2] = [Tag::new(b"liga"), Tag::new(b"ss01")];
+/// See [`GRAPHITE_LANGUAGE`].
+const GRAPHITE_SETTINGS: [(Tag, u32); 2] = [(Tag::new(b"cv01"), 2), (Tag::new(b"ss01"), 0)];
+
+/// Each refusal once: a description's refusals are a run's warnings.
+fn check_refusals(refusals: &[Refusal]) {
+    for (index, refusal) in refusals.iter().enumerate() {
+        assert!(
+            !refusals[..index].contains(refusal),
+            "a Graphite refusal was recorded twice instead of once"
+        );
+    }
+}
+
+/// What a caller of a Graphite run is entitled to rely on: the glyph
+/// ceiling bounds growth, and clusters never go backwards and are never
+/// invented.
+fn check_slots(glyphs: &[ShapedGlyph], input: usize, limits: Limits) {
+    assert!(
+        glyphs.len() <= limits.max_glyphs.max(input),
+        "the glyph ceiling was exceeded rather than refused"
+    );
+    let mut previous = None::<u32>;
+    for glyph in glyphs {
+        if let Some(previous) = previous {
+            assert!(glyph.cluster >= previous, "clusters went backwards");
+        }
+        previous = Some(glyph.cluster);
+        assert!(
+            usize::try_from(glyph.cluster).is_ok_and(|at| at < input),
+            "a cluster that was never in the input"
+        );
+    }
+}
+
+/// Asks every Graphite accessor about the tables and every glyph the run
+/// mentions.
+fn interrogate_graphite(tables: &Tables<'_>, glyphs: &[u16], limits: &Limits) {
+    let _ = (
+        tables.silf().len(),
+        tables.glat().map(<[u8]>::len),
+        tables.gloc().map(<[u8]>::len),
+        tables.refusals().len(),
+    );
+    if let Some(Ok(attributes)) = tables.attributes(limits) {
+        for glyph in glyphs {
+            for number in 0..8 {
+                let _ = attributes.lookup(*glyph, number);
+            }
+            let _ = attributes.octabox(*glyph);
+        }
+    }
+    if let Some(Ok(features)) = tables.features() {
+        for index in 0..features.len().min(64) {
+            let _ = (
+                features.feature(index),
+                features.settings(index).len(),
+                features.default_value(index),
+                features.max_value(index),
+                features.declares(index, 1),
+            );
+        }
+    }
+    if let Some(Ok(languages)) = tables.languages() {
+        for index in 0..languages.len().min(64) {
+            let _ = (languages.code(index), languages.settings(index).len());
+        }
+    }
+    let Ok(silf) = graphite::Silf::parse(tables.silf()) else {
+        return;
+    };
+    let _ = (silf.version(), silf.compiler_version());
+    for index in 0..silf.len().min(8) {
+        let Ok(description) = silf.description(index) else {
+            continue;
+        };
+        for at in 0..usize::from(description.pseudo_count()).min(64) {
+            let _ = description.pseudo_mapping(at);
+        }
+        let classes = description.classes();
+        for class in 0..classes.len().min(64) {
+            let _ = (
+                classes.kind(class),
+                classes.class_len(class),
+                classes.glyph(class, 0),
+            );
+            for glyph in glyphs {
+                let _ = classes.index(class, *glyph);
+            }
+        }
+        for at in 0..usize::from(description.passes).min(64) {
+            let Ok(pass) = description.pass(at, limits) else {
+                continue;
+            };
+            let _ = (
+                pass.number(),
+                pass.has_machine(),
+                pass.collision_runs(),
+                pass.is_reversed(),
+                pass.pass_constraint().map(<[u8]>::len),
+            );
+            for rule in 0..pass.rules.min(64) {
+                let _ = (
+                    pass.constraint(rule).map(<[u8]>::len),
+                    pass.action(rule).map(<[u8]>::len),
+                );
+            }
+        }
+    }
+}
+
+/// Runs a description's tables over the glyph run, against `face`'s
+/// metrics: at no feature values, at the features' defaults and at what a
+/// language and settings resolve, along a line either way, twice each.
+fn drive_graphite(face: &Sfnt<'_>, tables: &Tables<'_>, glyphs: &[u16], limits: Limits) {
+    interrogate_graphite(tables, glyphs, &limits);
+    let mapped: Vec<(u16, char, u32)> = glyphs
+        .iter()
+        .enumerate()
+        .map(|(at, glyph)| {
+            let character = char::from_u32(u32::from(*glyph)).unwrap_or('\u{FFFD}');
+            (*glyph, character, u32::try_from(at).unwrap_or(u32::MAX))
+        })
+        .collect();
+    let mut values = vec![FeatureValues::default()];
+    if let Some(Ok(features)) = tables.features() {
+        values.push(FeatureValues::defaults(&features));
+        let languages = tables.languages().and_then(Result::ok);
+        let (resolved, refused) = FeatureValues::resolve(
+            &features,
+            languages.as_ref(),
+            Some(GRAPHITE_LANGUAGE),
+            &GRAPHITE_ON,
+            &GRAPHITE_SETTINGS,
+        );
+        check_refusals(&refused);
+        values.push(resolved);
+    }
+    for values in &values {
+        for (script, right_to_left) in [(Tag::new(b"latn"), false), (Tag::new(b"arab"), true)] {
+            let run = || {
+                graphite::shape_tables(
+                    face,
+                    tables,
+                    &[script],
+                    &mapped,
+                    values,
+                    right_to_left,
+                    &limits,
+                )
+            };
+            let once = run();
+            check_refusals(&once.1);
+            check_slots(&once.0, glyphs.len(), limits);
+            let twice = run();
+            assert!(once == twice, "Graphite shaping is not deterministic");
+        }
+    }
+}
+
 fuzz_target!(|data: &[u8]| {
     let (control, rest) = data.split_at(data.len().min(2));
     let knobs = control.first().copied().unwrap_or(0);
@@ -672,10 +857,30 @@ fuzz_target!(|data: &[u8]| {
             _ => 65_536,
         },
         max_index_bytes: Limits::DEFAULT.max_index_bytes,
-        max_table_bytes: Limits::DEFAULT.max_table_bytes,
-        max_attribute_runs: Limits::DEFAULT.max_attribute_runs,
-        max_passes: Limits::DEFAULT.max_passes,
-        max_rule_candidates: Limits::DEFAULT.max_rule_candidates,
+        max_table_bytes: match more & 3 {
+            0 => 64,
+            1 => 4_096,
+            2 => 1 << 20,
+            _ => Limits::DEFAULT.max_table_bytes,
+        },
+        max_attribute_runs: match knobs & 3 {
+            0 => 0,
+            1 => 1,
+            2 => 16,
+            _ => Limits::DEFAULT.max_attribute_runs,
+        },
+        max_passes: match knobs & 3 {
+            0 => 0,
+            1 => 1,
+            2 => 4,
+            _ => Limits::DEFAULT.max_passes,
+        },
+        max_rule_candidates: match (knobs >> 2) & 3 {
+            0 => 0,
+            1 => 1,
+            2 => 16,
+            _ => Limits::DEFAULT.max_rule_candidates,
+        },
         max_transitions: match (knobs >> 6) & 3 {
             0 => 1,
             1 => 16,
@@ -694,10 +899,30 @@ fuzz_target!(|data: &[u8]| {
             2 => 16,
             _ => Limits::DEFAULT.max_feature_entries,
         },
-        max_collision_work: Limits::DEFAULT.max_collision_work,
-        max_attachment_depth: Limits::DEFAULT.max_attachment_depth,
-        max_stack_depth: Limits::DEFAULT.max_stack_depth,
-        max_instructions: Limits::DEFAULT.max_instructions,
+        max_collision_work: match (knobs >> 6) & 3 {
+            0 => 0,
+            1 => 16,
+            2 => 4_096,
+            _ => 500_000,
+        },
+        max_attachment_depth: match (knobs >> 2) & 3 {
+            0 => 0,
+            1 => 1,
+            2 => 8,
+            _ => Limits::DEFAULT.max_attachment_depth,
+        },
+        max_stack_depth: match (knobs >> 4) & 3 {
+            0 => 1,
+            1 => 4,
+            2 => 64,
+            _ => Limits::DEFAULT.max_stack_depth,
+        },
+        max_instructions: match (knobs >> 6) & 3 {
+            0 => 0,
+            1 => 16,
+            2 => 4_096,
+            _ => 500_000,
+        },
     };
     let marks = if more & 4 == 0 {
         MarkWidths::ZeroByGdef
@@ -717,7 +942,8 @@ fuzz_target!(|data: &[u8]| {
     let face = rest.get(count.saturating_mul(2)..).unwrap_or(&[]);
 
     // 1. The bytes as a face, which is the path a real font takes: its
-    //    OpenType Layout tables, and its AAT tables, which read its points.
+    //    OpenType Layout tables, its AAT tables, which read its points, and
+    //    its Graphite description, against its metrics.
     if let Some(sfnt) = Sfnt::parse(face) {
         let layout = Layout::parse(&sfnt);
         interrogate(&layout, &glyphs);
@@ -727,16 +953,25 @@ fuzz_target!(|data: &[u8]| {
             assert!(once == twice, "shaping is not deterministic");
         }
         drive_aat(&Aat::from_face(&sfnt), &glyphs, limits);
+        if let Some(tables) = Tables::parse(&sfnt, &limits) {
+            drive_graphite(&sfnt, &tables, &glyphs, limits);
+        }
     }
 
     // 2. The same bytes as each of the three tables, and as `JSTF`, so a
     //    malformed lookup list is reachable without a valid directory in
-    //    front of it; and as each of the five AAT tables, for a malformed
-    //    chain likewise.
+    //    front of it; and as each of the five AAT tables, and each of the
+    //    five Graphite ones, for a malformed chain or description likewise.
     let layout = Layout::from_tables(Some(face), Some(face), Some(face)).with_jstf(Some(face));
     interrogate(&layout, &glyphs);
     let once = shape(&layout, &glyphs, limits, SCRIPTS[0], marks);
     let twice = shape(&layout, &glyphs, limits, SCRIPTS[0], marks);
     assert!(once == twice, "shaping is not deterministic");
     drive_aat(&Aat::from_bytes(face), &glyphs, limits);
+    let bare = Some(face);
+    if let Some(tables) = Tables::from_tables(bare, bare, bare, bare, bare, &limits) {
+        if let Some(no_tables) = Sfnt::parse(&NO_TABLES) {
+            drive_graphite(&no_tables, &tables, &glyphs, limits);
+        }
+    }
 });

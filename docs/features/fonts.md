@@ -1600,7 +1600,22 @@ What it does:
   and a Graphite description's other AAT tables are not run. An upright run
   is shaped as one of a face with no layout tables, Graphite having no
   column, and a sideways one through the passes along a line. The
-  justification passes do not run, no justify call reaching a shaper.
+  justification passes do not run, no justify call reaching a shaper. The
+  `shape` fuzz target drives `Silf`, `Glat`, `Gloc`, `Feat` and `Sill` two
+  ways — the description a face's directory names, against its metrics
+  (`graphite::shape_run`), and the same bytes read as each of the five
+  tables, against a face of no tables (`graphite::shape_tables`) — at no
+  feature values, the defaults and what a language and settings resolve to,
+  along a line either way, holding each run to the glyph ceiling, clusters
+  that never go backwards, determinism and each refusal once.
+  `tests/graphite.rs` writes its Graphite seeds, `graphite-*` under
+  `fuzz/corpus/shape`: a bare `Silf` for each pass kind — line-break,
+  substitution, justification, positioning, a reversed pass — for code that
+  fails its check and for an attachment cycle, and faces for a bidi pass's
+  mirroring, collision avoidance and a compressed `Silf`; and
+  `every_graphite_fuzz_seed_shapes_without_panicking` drives each committed
+  seed through both paths under small ceilings and the default ones, and
+  holds it to its writer's bytes and to reaching what it was written for.
 - **AAT shaping.** `tinker_pdf_shape::aat` holds the structures Apple's
   *TrueType Reference Manual* builds its AAT tables of, and the tables
   themselves (*AAT shaping* in the design). `aat::Lookup` reads a lookup table in each
