@@ -41,6 +41,7 @@ use tinker_pdf::{
     SearchSources, SimpleFontProvider, StreamObj, StructureTree, TableEvidence, TableSource,
     TextFormat, TextWriter, Tier, WriteMode, WriteOptions, XrefEntry,
 };
+use tinker_pdf::{LayoutMode, LayoutOptions, LayoutText, LineEnding, PageBreak};
 
 const USAGE: &str = "\
 tpdf — inspect and convert PDFs with the tinker-pdf engine
@@ -49,6 +50,8 @@ usage:
   tpdf info    <file.pdf> [--password P]
   tpdf text    <file.pdf> [--page N | --pages LIST] [--password P]
                           [--json | --xml | --html | --order ORDER | --tables]
+                          [--layout [--raw] [--pitch P] [--leading L] [--eol E]
+                           [--no-page-break]]
   tpdf render  <file.pdf> --out DIR [--page N | --pages LIST] [--dpi D]
                                     [--jobs N] [--no-annotations] [--overprint]
                                     [--format FORMAT [--screening S]]
@@ -82,7 +85,8 @@ options:
   --pages LIST pages and ranges, 1-based: `1-3,5`, acted on in that order
   --object N   one object, by number; the default is a summary of all
   --stream     with --object, write that object's stream data to stdout
-  --raw        with --stream, before the filters rather than after
+  --raw        with --stream, before the filters rather than after; with
+               --layout, each line's text in the content stream's order
   --dpi D      resolution for render (default 150)
   --jobs N     render N pages at once (default 1)
   --overprint  with render, each page drawn with overprint simulated: on its
@@ -132,6 +136,17 @@ options:
                structure tree states, or else ones inferred from what the page
                draws, labelled as such; a line for each table, then one for
                each cell
+  --layout     with text, each page laid out as a grid of fixed-width cells,
+               so its columns and tables line up again in a monospace face,
+               each page followed by a form feed
+  --pitch P    with --layout, a column's width in points (default: the
+               page's median advance)
+  --leading L  with --layout, a row's height in points (default: the page's
+               median baseline step)
+  --eol lf|crlf|cr
+               with --layout, what ends each row (default lf)
+  --no-page-break
+               with --layout, nothing between one page and the next
   --case-sensitive
                with grep, match case exactly
   --whole-word with grep, a hit begins and ends on a word boundary
@@ -433,6 +448,17 @@ struct Options {
     order: ReadingOrder,
     /// `--tables`, for `text`: the page's tables rather than its text.
     tables: bool,
+    /// `--layout`, for `text`: `Document::layout_text`'s bytes rather than
+    /// the plain text, `--raw` its raw mode.
+    layout: bool,
+    /// `--pitch P`, with `--layout`: a column's width in points.
+    pitch: Option<f64>,
+    /// `--leading L`, with `--layout`: a row's height in points.
+    leading: Option<f64>,
+    /// `--eol`, with `--layout`: what ends each row.
+    eol: LineEnding,
+    /// `--no-page-break`, with `--layout`: nothing after each page.
+    page_break: PageBreak,
     /// `--overprint`, for `render`: each page drawn with overprint simulated
     /// (`RenderOptions::simulate_overprint`). Off unless asked, so no
     /// existing invocation changes.
@@ -578,6 +604,11 @@ impl Options {
             quiet: false,
             raw: false,
             stream: false,
+            layout: false,
+            pitch: None,
+            leading: None,
+            eol: LineEnding::Lf,
+            page_break: PageBreak::FormFeed,
             strict: false,
             pdfa: false,
             pdfua: false,
@@ -758,6 +789,38 @@ impl Options {
                     };
                 }
                 "--tables" => options.tables = true,
+                "--layout" => options.layout = true,
+                // A pitch or a leading the facade would compute instead — not
+                // a finite positive number — is refused here: a person who
+                // typed one asked for something.
+                "--pitch" | "--leading" => {
+                    let raw = value()?;
+                    let points: f64 = raw
+                        .parse()
+                        .ok()
+                        .filter(|p: &f64| p.is_finite() && *p > 0.0)
+                        .ok_or_else(|| format!("`{arg} {raw}` is not a length in points"))?;
+                    if arg == "--pitch" {
+                        options.pitch = Some(points);
+                    } else {
+                        options.leading = Some(points);
+                    }
+                }
+                // The three endings `LineEnding` names, refused otherwise.
+                "--eol" => {
+                    let raw = value()?;
+                    options.eol = match raw.as_str() {
+                        "lf" => LineEnding::Lf,
+                        "crlf" => LineEnding::CrLf,
+                        "cr" => LineEnding::Cr,
+                        _ => {
+                            return Err(format!(
+                                "`--eol {raw}`: the line endings are `lf`, `crlf` and `cr`"
+                            ))
+                        }
+                    };
+                }
+                "--no-page-break" => options.page_break = PageBreak::None,
                 "--overprint" => options.overprint = true,
                 "--case-sensitive" => options.case_sensitive = true,
                 "--whole-word" => options.whole_word = true,
@@ -891,6 +954,27 @@ impl Options {
         }
         if options.tables && options.order != ReadingOrder::Stream {
             return Err("choose one of --order and --tables".to_string());
+        }
+        // Layout text is a plain text of its own: no structured format, no
+        // other order and no tables beside it, as those refuse each other.
+        if options.layout
+            && (options.format.is_some() || options.order != ReadingOrder::Stream || options.tables)
+        {
+            return Err(
+                "--layout writes the page laid out as a grid: --json, --xml, --html, --order \
+                 and --tables are other texts"
+                    .to_string(),
+            );
+        }
+        // The layout's own flags, asked of anything else, would be ignored.
+        let layout_only = options.pitch.is_some()
+            || options.leading.is_some()
+            || options.eol != LineEnding::Lf
+            || options.page_break != PageBreak::FormFeed;
+        if layout_only && !options.layout {
+            return Err(
+                "--pitch, --leading, --eol and --no-page-break are for --layout".to_string(),
+            );
         }
         // A screening halftones a page to one bit; asked of a format that
         // keeps every level, it would be ignored.
@@ -1280,6 +1364,19 @@ fn info_lines(path: &str, doc: &Document) -> Vec<String> {
 }
 
 fn text(options: &Options, _path: &str, doc: &Document) -> Result<(), String> {
+    if options.layout {
+        let laid = layout_text(options, doc);
+        sound()?;
+        if !options.quiet {
+            for warning in &laid.warnings {
+                eprintln!("layout: {warning:?}");
+            }
+        }
+        use std::io::Write as _;
+        return std::io::stdout()
+            .write_all(&laid.bytes)
+            .map_err(|e| format!("writing the layout text: {e}"));
+    }
     // The model and every escape are the library's (`TextWriter`); this loop
     // only chooses the pages and prints what it is handed, a page at a time.
     if let Some(format) = options.format {
@@ -1321,6 +1418,35 @@ fn text(options: &Options, _path: &str, doc: &Document) -> Result<(), String> {
         print_page(options, &text, label);
     }
     Ok(())
+}
+
+/// `text --layout`: `Document::layout_text`'s bytes and warnings for the
+/// pages listed, a range at a time in the order listed, or for every page —
+/// a wrapper over the call (ruling 11), which lays each page out, ends its
+/// rows and follows it with its break.
+fn layout_text(options: &Options, doc: &Document) -> LayoutText {
+    let layout = LayoutOptions {
+        mode: if options.raw {
+            LayoutMode::Raw
+        } else {
+            LayoutMode::Grid
+        },
+        pitch: options.pitch,
+        leading: options.leading,
+        line_ending: options.eol,
+        page_break: options.page_break,
+        ..LayoutOptions::default()
+    };
+    let ranges = options
+        .ranges()
+        .unwrap_or_else(|| vec![(0, doc.page_count().saturating_sub(1))]);
+    let mut out = LayoutText::default();
+    for (first, last) in ranges {
+        let laid = doc.layout_text(first..last.saturating_add(1), &layout);
+        out.bytes.extend_from_slice(&laid.bytes);
+        out.warnings.extend(laid.warnings);
+    }
+    out
 }
 
 /// One page's plain text, after its label on standard error unless
@@ -5053,6 +5179,166 @@ mod tests {
                 .as_deref(),
             Some("choose one of --order and --tables")
         );
+    }
+
+    /// `--layout` and its flags, and what it is refused beside: no structured
+    /// format, no other order and no tables, which are other texts; and its
+    /// own flags refused without it, a value it would not take refused by
+    /// name.
+    #[test]
+    fn text_layout_takes_its_flags_and_refuses_the_other_texts() {
+        let args = |list: &[&str]| -> Vec<String> { list.iter().map(|s| s.to_string()).collect() };
+        let plain = Options::parse(&args(&["a.pdf"])).expect("parses");
+        assert!(!plain.layout);
+        let asked = Options::parse(&args(&[
+            "--layout",
+            "--raw",
+            "--pitch",
+            "6",
+            "--leading",
+            "12.5",
+            "--eol",
+            "crlf",
+            "--no-page-break",
+            "a.pdf",
+        ]))
+        .expect("parses");
+        assert!(asked.layout && asked.raw);
+        assert_eq!((asked.pitch, asked.leading), (Some(6.0), Some(12.5)));
+        assert_eq!(
+            (asked.eol, asked.page_break),
+            (LineEnding::CrLf, PageBreak::None)
+        );
+        for (raw, ending) in [
+            ("lf", LineEnding::Lf),
+            ("crlf", LineEnding::CrLf),
+            ("cr", LineEnding::Cr),
+        ] {
+            let parsed =
+                Options::parse(&args(&["--layout", "--eol", raw, "a.pdf"])).expect("parses");
+            assert_eq!(parsed.eol, ending, "{raw}");
+        }
+        for refused in [
+            &["--layout", "--json", "a.pdf"][..],
+            &["--html", "--layout", "a.pdf"][..],
+            &["--layout", "--tables", "a.pdf"][..],
+            &["--tables", "--layout", "a.pdf"][..],
+            &["--layout", "--order", "inferred", "a.pdf"][..],
+        ] {
+            assert!(
+                Options::parse(&args(refused))
+                    .err()
+                    .is_some_and(|e| e.contains("are other texts")),
+                "{refused:?}"
+            );
+        }
+        for refused in [
+            &["--eol", "crlf", "a.pdf"][..],
+            &["--no-page-break", "a.pdf"][..],
+            &["--pitch", "6", "a.pdf"][..],
+        ] {
+            assert_eq!(
+                Options::parse(&args(refused)).err().as_deref(),
+                Some("--pitch, --leading, --eol and --no-page-break are for --layout"),
+                "{refused:?}"
+            );
+        }
+        assert_eq!(
+            Options::parse(&args(&["--layout", "--eol", "nl", "a.pdf"]))
+                .err()
+                .as_deref(),
+            Some("`--eol nl`: the line endings are `lf`, `crlf` and `cr`")
+        );
+        for bad in ["0", "-3", "inf", "six"] {
+            assert_eq!(
+                Options::parse(&args(&["--layout", "--pitch", bad, "a.pdf"]))
+                    .err()
+                    .as_deref(),
+                Some(format!("`--pitch {bad}` is not a length in points").as_str())
+            );
+        }
+    }
+
+    /// **`text --layout` prints the facade's bytes**: for every page, for the
+    /// pages a `--pages` list names in the order it names them, and for one
+    /// `--page`, with each flag, what `text --layout` writes is
+    /// `Document::layout_text`'s bytes for those ranges under the options the
+    /// flags name, and nothing of its own (ruling 11).
+    #[test]
+    fn text_layout_prints_the_facades_bytes() {
+        let mut builder = DocumentBuilder::new();
+        builder.add_base_font(b"F0", b"Courier");
+        for (first, second) in [("one", "uno"), ("two", "dos"), ("three", "tres")] {
+            builder.add_page(612.0, 792.0, |page| {
+                page.text(b"F0", 10.0, 72.0, 700.0, &format!("page {first}"));
+                page.text(b"F0", 10.0, 300.0, 700.0, second);
+                page.text(b"F0", 10.0, 72.0, 688.0, "a second line");
+            });
+        }
+        let bytes = builder.finish();
+        authored("three pages laid out", &bytes);
+        let doc = Document::open(bytes).expect("it opens");
+        let args = |list: &[&str]| -> Vec<String> { list.iter().map(|s| s.to_string()).collect() };
+        // Each range as its first page and the page after its last.
+        let facade = |ranges: &[(u32, u32)], options: &LayoutOptions| -> Vec<u8> {
+            ranges
+                .iter()
+                .flat_map(|&(first, end)| doc.layout_text(first..end, options).bytes)
+                .collect()
+        };
+        let default = LayoutOptions::default();
+        for (flags, ranges, layout) in [
+            (&["--layout"][..], vec![(0, 3)], default),
+            (
+                &["--layout", "--pages", "3,1-2"][..],
+                vec![(2, 3), (0, 2)],
+                default,
+            ),
+            (&["--layout", "--page", "2"][..], vec![(1, 2)], default),
+            (
+                &["--layout", "--eol", "crlf", "--no-page-break"][..],
+                vec![(0, 3)],
+                LayoutOptions {
+                    line_ending: LineEnding::CrLf,
+                    page_break: PageBreak::None,
+                    ..default
+                },
+            ),
+            (
+                &["--layout", "--raw", "--eol", "cr", "--pages", "2-3"][..],
+                vec![(1, 3)],
+                LayoutOptions {
+                    mode: LayoutMode::Raw,
+                    line_ending: LineEnding::Cr,
+                    ..default
+                },
+            ),
+            (
+                &["--layout", "--pitch", "12", "--leading", "6"][..],
+                vec![(0, 3)],
+                LayoutOptions {
+                    pitch: Some(12.0),
+                    leading: Some(6.0),
+                    ..default
+                },
+            ),
+        ] {
+            let mut list = flags.to_vec();
+            list.push("a.pdf");
+            let parsed = Options::parse(&args(&list)).expect("parses");
+            let printed = layout_text(&parsed, &doc);
+            assert_eq!(printed.bytes, facade(&ranges, &layout), "{flags:?}");
+            assert!(!printed.bytes.is_empty(), "{flags:?}");
+        }
+        // The default is a form feed after each page, as plain text writes.
+        let every = layout_text(
+            &Options::parse(&args(&["--layout", "a.pdf"])).expect("parses"),
+            &doc,
+        );
+        assert_eq!(every.bytes.iter().filter(|&&b| b == 0x0C).count(), 3);
+        assert!(String::from_utf8(every.bytes)
+            .expect("UTF-8")
+            .starts_with("page one"));
     }
 
     /// Two columns of twelve lines drawn across the page, line by line, and a

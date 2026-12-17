@@ -1627,11 +1627,29 @@ fixed-width cells, so that its columns and tables line up again in a
 monospace face, and with `LayoutMode::Raw` the order the content stream drew
 — the page read by `Page::text_with` with `content_order` set, each line's
 text on a line of its own in the page's line order, with no grid.
-`LayoutOptions` holds the mode, the `TextOptions` the page is read with, and a
-`pitch` and a `leading` in points, each computed from the page where `None`;
-it is `Copy`, and its `Default` is the grid over `Page::text`'s reading. The
-returned `LayoutText` holds the `bytes`, UTF-8 with a line feed after every
-row, and the `warnings`; a page with no text is no bytes.
+`LayoutOptions` holds the mode, the `TextOptions` the page is read with, a
+`pitch` and a `leading` in points, each computed from the page where `None`,
+the `line_ending` that ends every row and the `page_break` that follows every
+page of a document; it is `Copy`, and its `Default` is the grid over
+`Page::text`'s reading, a line feed after each row and a form feed after each
+page. The returned `LayoutText` holds the `bytes`, UTF-8, and the `warnings`;
+a page with no text is no bytes.
+
+**Lines and pages.** Every row, a blank one included, ends with
+`LineEnding::Lf` (U+000A), `CrLf` or `Cr`, in the grid and in the raw mode.
+`Document::layout_text(pages, &LayoutOptions)` writes each page of the range
+in document order — its `Page::layout_text` — followed by its
+`PageBreak::FormFeed`, U+000C, after each page, the last included, so a
+document's text splits back into its pages, or by nothing with
+`PageBreak::None`; a range past the last page is cut to it, a page with no text
+writes no row and its break, and the warnings are each page's in order. One
+page's `Page::layout_text` writes no break. `tpdf text --layout` writes
+`Document::layout_text`'s bytes for the pages listed, a range at a time in the
+order listed, a wrapper with no logic of its own (ruling 11): `--raw` for the
+raw mode, `--pitch` and `--leading` in points, `--eol lf|crlf|cr` and
+`--no-page-break`. It is refused beside `--json`, `--xml`, `--html`, `--order`
+and `--tables`, which are other texts, and its own flags are refused without
+it.
 
 The grid is `tinker_pdf_content::layout_text::grid`, a function of a
 `TextPage` and `GridOptions`:
@@ -2407,7 +2425,16 @@ order `Page::text` reads them and the picture in content order, the half-turned
 line along its own baseline, wide characters two columns and the mark none, a
 box option moving no column — and the raw mode to the stream's order and the
 caps to one space and one blank line with their warning, in both build
-configurations. `crates/tinker-pdf-content/src/layout_text.rs`'s unit tests
+configurations. `line_endings_and_page_breaks_frame_the_pages` holds
+`Document::layout_text` over a built three-page document, one page of it with
+no text, in each line-ending style and with each page break — and over ranges
+cut, empty and past the end, and in the raw mode — to the bytes the test
+assembles from each page's own rows. `tools/tpdf/src/main.rs`'s
+`text_layout_prints_the_facades_bytes` holds `tpdf text --layout`, with each of
+its flags and over every page, a `--pages` list and a `--page`, to
+`Document::layout_text`'s bytes, and
+`text_layout_takes_its_flags_and_refuses_the_other_texts` to its option
+parsing. `crates/tinker-pdf-content/src/layout_text.rs`'s unit tests
 hold the width tables to their files, the axes, the pitch, the leading, the
 segments, the caps and the order a segment is written in on hand-built pages,
 and a `cfg(test)` count holds the grid to one placement a character however a

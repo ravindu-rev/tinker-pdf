@@ -150,9 +150,12 @@ pub use fonts::{
 pub use html::{FromHtml, HtmlError, HtmlReport, PageBox};
 pub use layers::{LayerConfiguration, LayerNode, LayerTree, OptionalGroup};
 /// Layout-preserving plain text, behind [`Page::layout_text`]: the page as a
-/// grid of fixed-width cells, or the content stream's order
-/// (`docs/design/layout-text.md`).
-pub use layout_text::{LayoutMode, LayoutOptions, LayoutText, LayoutWarning};
+/// grid of fixed-width cells, or the content stream's order, its rows ended
+/// and a document's pages broken by [`Document::layout_text`] as the options
+/// ask (`docs/design/layout-text.md`).
+pub use layout_text::{
+    LayoutMode, LayoutOptions, LayoutText, LayoutWarning, LineEnding, PageBreak,
+};
 /// Links a page's text writes — URLs and e-mail addresses — behind
 /// [`Page::detected_links`], and [`create_links`], which writes them as link
 /// annotations through a [`DocumentEditor`].

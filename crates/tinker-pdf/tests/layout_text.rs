@@ -17,7 +17,10 @@ mod written_support;
 use std::collections::BTreeMap;
 
 use epub_support::typeface::Face;
-use tinker_pdf::{CharBoxes, Document, LayoutMode, LayoutOptions, LayoutWarning, TextOptions};
+use tinker_pdf::{
+    CharBoxes, Document, LayoutMode, LayoutOptions, LayoutWarning, LineEnding, PageBreak,
+    TextOptions,
+};
 use tinker_pdf_cos::build::{DocumentBuilder, Glyph, PlacedGlyph};
 
 /// A Courier glyph's advance at ten points.
@@ -601,4 +604,146 @@ fn a_mark_takes_no_column_and_rides_on_its_letter() {
     assert_eq!(text, expected(&drawn, COURIER, 12.0));
     assert_eq!(text, "cafe\u{301}\ncafe\n");
     assert!(warnings.is_empty());
+}
+
+/// A document of one page for each list of `pages`, its words in Courier at
+/// ten points as [`courier`] draws them; an empty list is a page with no
+/// text.
+fn courier_pages(label: &str, pages: &[Vec<Word>]) -> Document {
+    let mut builder = DocumentBuilder::new();
+    assert!(builder.add_base_font(b"F0", b"Courier"));
+    for words in pages {
+        let mut content = String::new();
+        for w in words {
+            content.push_str(&format!(
+                "BT /F0 10 Tf 1 0 0 1 {} {} Tm ({}) Tj ET\n",
+                w.x,
+                w.y,
+                escape(w.text)
+            ));
+        }
+        builder.add_page(612.0, 792.0, |page| page.raw(content.as_bytes()));
+    }
+    let bytes = builder.finish();
+    written_support::authored(label, &bytes)
+}
+
+/// **Line endings and page breaks frame the pages.** A built three-page
+/// document — three lines twelve points apart, two columns fourteen points
+/// apart, and a page with no text — written in each line-ending style and
+/// with each page break gives exactly the bytes assembled here from the
+/// pages' own rows, each computed from the page's geometry: every row, a
+/// blank one included, ended in the style asked for, and every page followed
+/// by its break, the last included, a page with no text writing its break
+/// alone. One page writes no break; a range past the last page is cut to it,
+/// and one that names no page is no bytes. The raw mode is framed the same
+/// way.
+#[test]
+fn line_endings_and_page_breaks_frame_the_pages() {
+    let pages = vec![
+        vec![
+            word(72.0, 700.0, "The first page,"),
+            word(72.0, 688.0, "three lines"),
+            word(72.0, 676.0, "of Courier."),
+        ],
+        vec![
+            word(72.0, 700.0, "left one"),
+            word(300.0, 700.0, "right one"),
+            word(72.0, 686.0, "left two"),
+            word(300.0, 686.0, "right two"),
+        ],
+        Vec::new(),
+    ];
+    let doc = courier_pages("three pages to frame", &pages);
+    assert_eq!(doc.page_count(), 3);
+    // Each page's rows, from its own geometry: twelve points between the
+    // first page's baselines and fourteen between the second's.
+    let rows: Vec<Vec<String>> = pages
+        .iter()
+        .zip([12.0, 14.0, 12.0])
+        .map(|(words, leading)| {
+            if words.is_empty() {
+                return Vec::new();
+            }
+            expected(&characters(words), COURIER, leading)
+                .lines()
+                .map(str::to_string)
+                .collect()
+        })
+        .collect();
+    assert_eq!(rows[0], ["The first page,", "three lines", "of Courier."]);
+    assert_eq!(rows[1].len(), 2);
+    let assemble = |range: std::ops::Range<usize>, eol: &str, page_break: &str| -> String {
+        rows[range]
+            .iter()
+            .map(|page| {
+                let mut out: String = page.iter().map(|row| format!("{row}{eol}")).collect();
+                out.push_str(page_break);
+                out
+            })
+            .collect()
+    };
+    for (ending, eol) in [
+        (LineEnding::Lf, "\n"),
+        (LineEnding::CrLf, "\r\n"),
+        (LineEnding::Cr, "\r"),
+    ] {
+        assert_eq!(ending.as_str(), eol);
+        for (page_break, after) in [(PageBreak::FormFeed, "\u{c}"), (PageBreak::None, "")] {
+            assert_eq!(page_break.as_str(), after);
+            let options = LayoutOptions {
+                line_ending: ending,
+                page_break,
+                ..LayoutOptions::default()
+            };
+            let text = |range: std::ops::Range<u32>| {
+                let laid = doc.layout_text(range, &options);
+                assert!(laid.warnings.is_empty(), "{:?}", laid.warnings);
+                String::from_utf8(laid.bytes).expect("layout text is UTF-8")
+            };
+            assert_eq!(
+                text(0..3),
+                assemble(0..3, eol, after),
+                "{ending:?} {page_break:?}"
+            );
+            assert_eq!(text(1..3), assemble(1..3, eol, after));
+            assert_eq!(
+                text(0..40),
+                assemble(0..3, eol, after),
+                "cut to the last page"
+            );
+            assert_eq!(text(2..2), "");
+            assert_eq!(text(5..9), "");
+            // One page writes its rows and no break.
+            let one = doc.page(1).expect("a page").layout_text(&options);
+            assert_eq!(
+                String::from_utf8(one.bytes).expect("UTF-8"),
+                assemble(1..2, eol, "")
+            );
+            // The raw mode: each line's text, ended the same way.
+            let raw = doc.layout_text(
+                0..3,
+                &LayoutOptions {
+                    mode: LayoutMode::Raw,
+                    ..options
+                },
+            );
+            let drawn: String = pages
+                .iter()
+                .map(|words| {
+                    let mut out: String =
+                        words.iter().map(|w| format!("{}{eol}", w.text)).collect();
+                    out.push_str(after);
+                    out
+                })
+                .collect();
+            assert_eq!(String::from_utf8(raw.bytes).expect("UTF-8"), drawn);
+        }
+    }
+    // The defaults: a line feed after each row and a form feed after each
+    // page.
+    assert_eq!(
+        String::from_utf8(doc.layout_text(0..3, &LayoutOptions::default()).bytes).expect("UTF-8"),
+        assemble(0..3, "\n", "\u{c}")
+    );
 }

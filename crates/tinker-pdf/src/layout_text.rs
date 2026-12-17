@@ -33,13 +33,25 @@
 //! UAX #9 does not describe, and every segment of a page read with
 //! [`TextOptions::content_order`], the opt-out from ruling 14, is written as
 //! its cells stand.
+//!
+//! # Lines and pages
+//!
+//! Every row, a blank one included, ends with [`LayoutOptions::line_ending`]:
+//! a line feed by default, or a carriage return and a line feed, or a
+//! carriage return. [`Document::layout_text`] writes the pages of a range in
+//! document order, each followed by [`LayoutOptions::page_break`]: a form
+//! feed after each page, the last included — so a document's text splits
+//! back into its pages — or nothing. A page with no text writes no row, and
+//! its break.
+
+use core::ops::Range;
 
 use tinker_pdf_content::layout_text::{grid, GridOptions, GridSegment};
 use tinker_pdf_content::{CharBoxes, TextLine};
 use tinker_pdf_shape::bidi::{logical_order, BaseDirection};
 
 use crate::text_order::right_to_left;
-use crate::{Page, TextOptions};
+use crate::{Document, Page, TextOptions};
 
 /// Which text [`Page::layout_text`] writes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -77,13 +89,69 @@ pub struct LayoutOptions {
     /// median size where no block has two. A value that is not a finite
     /// positive number is `None`, and a leading is at least one point.
     pub leading: Option<f64>,
+    /// What ends each row, a blank one included: a line feed by default.
+    pub line_ending: LineEnding,
+    /// What follows each page [`Document::layout_text`] writes: a form feed
+    /// by default. [`Page::layout_text`] writes one page and no break.
+    pub page_break: PageBreak,
 }
 
-/// A page's layout text: its bytes and what laying it out had to do.
+/// What ends each row of layout text (`docs/design/layout-text.md`, *Lines
+/// and pages*).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LineEnding {
+    /// U+000A LINE FEED.
+    #[default]
+    Lf,
+    /// U+000D CARRIAGE RETURN, then U+000A LINE FEED.
+    CrLf,
+    /// U+000D CARRIAGE RETURN.
+    Cr,
+}
+
+impl LineEnding {
+    /// The characters it writes.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LineEnding::Lf => "\n",
+            LineEnding::CrLf => "\r\n",
+            LineEnding::Cr => "\r",
+        }
+    }
+}
+
+/// What follows each page of a document's layout text
+/// (`docs/design/layout-text.md`, *Lines and pages*).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PageBreak {
+    /// U+000C FORM FEED after each page, the last included: the convention
+    /// `tpdf text` writes, so a document's text splits back into its pages.
+    #[default]
+    FormFeed,
+    /// Nothing: one page's rows run straight on into the next's.
+    None,
+}
+
+impl PageBreak {
+    /// The characters it writes.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PageBreak::FormFeed => "\u{c}",
+            PageBreak::None => "",
+        }
+    }
+}
+
+/// A page's or a document's layout text: its bytes and what laying it out
+/// had to do.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct LayoutText {
-    /// The text in UTF-8, each row ended by a line feed.
+    /// The text in UTF-8, each row ended by [`LayoutOptions::line_ending`],
+    /// and each page of a document's followed by its
+    /// [`LayoutOptions::page_break`].
     pub bytes: Vec<u8>,
     /// What the layout could not write exactly.
     pub warnings: Vec<LayoutWarning>,
@@ -106,8 +174,10 @@ pub enum LayoutWarning {
 impl Page {
     /// The page's text laid out as `options` asks (`docs/design/layout-text.md`):
     /// by default a grid of fixed-width cells whose columns and tables line up
-    /// again in a monospace face, each row ended by a line feed, or the order
-    /// the content stream drew ([`LayoutMode::Raw`]).
+    /// again in a monospace face, each row ended by
+    /// [`LayoutOptions::line_ending`], or the order the content stream drew
+    /// ([`LayoutMode::Raw`]). One page writes no page break; that is
+    /// [`Document::layout_text`]'s.
     ///
     /// The grid reads [`Page::text_with`]; a row holds each line in the order
     /// the page's text reads it (ruling 14), a right-to-left line's segment in
@@ -125,7 +195,8 @@ impl Page {
                 });
                 for line in page.lines() {
                     out.bytes.extend_from_slice(line.text.as_bytes());
-                    out.bytes.push(b'\n');
+                    out.bytes
+                        .extend_from_slice(options.line_ending.as_str().as_bytes());
                 }
             }
             LayoutMode::Grid => {
@@ -151,13 +222,37 @@ impl Page {
                         }
                     });
                     out.bytes.extend_from_slice(text.as_bytes());
-                    out.bytes.push(b'\n');
+                    out.bytes
+                        .extend_from_slice(options.line_ending.as_str().as_bytes());
                 }
                 if laid.compressed {
                     out.warnings
                         .push(LayoutWarning::Compressed { page: self.index() });
                 }
             }
+        }
+        out
+    }
+}
+
+impl Document {
+    /// The layout text of the pages `pages` names (`docs/design/layout-text.md`,
+    /// *Lines and pages*): each page's [`Page::layout_text`] under `options`,
+    /// in document order, each followed by [`LayoutOptions::page_break`] — the
+    /// last included. A range past the last page is cut to it; a page with no
+    /// text, or one that does not open, writes no row, and its break. The
+    /// warnings are each page's, in the pages' order.
+    #[must_use]
+    pub fn layout_text(&self, pages: Range<u32>, options: &LayoutOptions) -> LayoutText {
+        let mut out = LayoutText::default();
+        for index in pages.start..pages.end.min(self.page_count()) {
+            if let Some(page) = self.page(index) {
+                let laid = page.layout_text(options);
+                out.bytes.extend_from_slice(&laid.bytes);
+                out.warnings.extend(laid.warnings);
+            }
+            out.bytes
+                .extend_from_slice(options.page_break.as_str().as_bytes());
         }
         out
     }
