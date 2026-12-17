@@ -1351,6 +1351,7 @@ const ZERO_QUAD: Quad = Quad {
 fn char_unit(c: char) -> TextChar {
     TextChar {
         inserted: false,
+        show: None,
         text: c.to_string(),
         quad: ZERO_QUAD,
         size: 0.0,

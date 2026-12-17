@@ -22,7 +22,10 @@
 //! font name and a size (to the thousandth of a unit the numbers are written
 //! at). It is the level [`TextPage`] does not have and a consumer asking
 //! "which font is this word in" needs; the font name rides on it rather than
-//! on every character, which is where the row asked for it.
+//! on every character, which is where the row asked for it. A writer that
+//! keeps spans unmerged ([`WriterOptions::unmerged_spans`]) also cuts one
+//! where the text-showing operator that drew its characters changes
+//! ([`TextChar::show`]), so that a span is what one operator drew.
 //!
 //! Every coordinate is **PDF user space, y upward** — the space the page's own
 //! boxes are in, and the one [`crate::Quad`] reports — and is written to three
@@ -97,6 +100,19 @@ pub struct PageFrame {
 /// goes away; a new field does not change it.
 pub const TEXT_FORMAT_VERSION: u32 = 1;
 
+/// How [`TextWriter`] writes a page (`docs/design/extraction-options.md`,
+/// the writer's options). [`WriterOptions::default`] writes every page as it
+/// has always been written.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct WriterOptions {
+    /// Whether a span is also cut where the text-showing operator that drew
+    /// its characters changes ([`TextChar::show`]), a character no operator
+    /// drew continuing the span before it, so that a span is what one
+    /// operator drew (option 11). `false` cuts a span at a font or a size
+    /// change alone.
+    pub unmerged_spans: bool,
+}
+
 /// Writes pages of text in one [`TextFormat`], a page at a time.
 ///
 /// A document's worth of pages need not be held at once: [`TextWriter::take`]
@@ -105,14 +121,23 @@ pub const TEXT_FORMAT_VERSION: u32 = 1;
 #[derive(Debug)]
 pub struct TextWriter {
     format: TextFormat,
+    options: WriterOptions,
     out: String,
     pages: usize,
 }
 
 impl TextWriter {
-    /// A writer with the format's opening markup already written.
+    /// A writer with the format's opening markup already written, writing
+    /// as [`WriterOptions::default`] asks.
     #[must_use]
     pub fn new(format: TextFormat) -> TextWriter {
+        TextWriter::with_options(format, WriterOptions::default())
+    }
+
+    /// A writer with the format's opening markup already written, writing
+    /// as `options` asks.
+    #[must_use]
+    pub fn with_options(format: TextFormat, options: WriterOptions) -> TextWriter {
         let mut out = String::new();
         match format {
             TextFormat::Json => {
@@ -144,6 +169,7 @@ impl TextWriter {
         }
         TextWriter {
             format,
+            options,
             out,
             pages: 0,
         }
@@ -151,16 +177,17 @@ impl TextWriter {
 
     /// Writes one page.
     pub fn page(&mut self, frame: &PageFrame, page: &TextPage) {
+        let options = &self.options;
         match self.format {
             TextFormat::Json => {
                 if self.pages > 0 {
                     self.out.push(',');
                 }
                 self.out.push('\n');
-                json_page(&mut self.out, frame, page);
+                json_page(&mut self.out, frame, page, options);
             }
-            TextFormat::Xml => xml_page(&mut self.out, frame, page),
-            TextFormat::Html => html_page(&mut self.out, frame, page),
+            TextFormat::Xml => xml_page(&mut self.out, frame, page, options),
+            TextFormat::Html => html_page(&mut self.out, frame, page, options),
         }
         self.pages += 1;
     }
@@ -200,14 +227,27 @@ struct Span<'a> {
     chars: &'a [TextChar],
 }
 
-/// A line's spans, in the line's own order.
-fn spans(line: &TextLine) -> Vec<Span<'_>> {
+/// A line's spans, in the line's own order: cut where the font or the size
+/// changes, and, where `options` keeps spans unmerged, where the operator
+/// that drew the span's characters changes — the last a character of the
+/// span carries ([`TextChar::show`]), a character with none continuing it.
+fn spans<'a>(line: &'a TextLine, options: &WriterOptions) -> Vec<Span<'a>> {
     let mut out = Vec::new();
     let mut start = 0usize;
+    // The operator that drew the span so far, where one did.
+    let mut drawn_by: Option<u32> = None;
     let chars = &line.chars;
     for i in 1..=chars.len() {
+        if let Some(show) = chars.get(i - 1).and_then(|c| c.show) {
+            drawn_by = Some(show);
+        }
         let breaks = match (chars.get(i - 1), chars.get(i)) {
-            (Some(a), Some(b)) => a.font != b.font || !same_number(a.size, b.size),
+            (Some(a), Some(b)) => {
+                a.font != b.font
+                    || !same_number(a.size, b.size)
+                    || (options.unmerged_spans
+                        && matches!((drawn_by, b.show), (Some(span), Some(next)) if span != next))
+            }
             _ => true,
         };
         if breaks {
@@ -219,6 +259,7 @@ fn spans(line: &TextLine) -> Vec<Span<'_>> {
                 });
             }
             start = i;
+            drawn_by = None;
         }
     }
     out
@@ -496,7 +537,7 @@ fn json_quad(out: &mut String, quad: &Quad) {
     );
 }
 
-fn json_page(out: &mut String, frame: &PageFrame, page: &TextPage) {
+fn json_page(out: &mut String, frame: &PageFrame, page: &TextPage, options: &WriterOptions) {
     let _ = write!(out, "{{\"index\":{},\"box\":", frame.index);
     let (x0, y0, x1, y1) = frame.bounds;
     json_numbers(out, &[x0, y0, x1, y1]);
@@ -524,7 +565,7 @@ fn json_page(out: &mut String, frame: &PageFrame, page: &TextPage) {
             out.push_str(",\"text\":");
             json_string(out, &line.text);
             out.push_str(",\"spans\":[");
-            for (s, span) in spans(line).iter().enumerate() {
+            for (s, span) in spans(line, options).iter().enumerate() {
                 if s > 0 {
                     out.push(',');
                 }
@@ -628,7 +669,7 @@ fn xml_numbers(out: &mut String, name: &str, values: &[f64]) {
     out.push('"');
 }
 
-fn xml_page(out: &mut String, frame: &PageFrame, page: &TextPage) {
+fn xml_page(out: &mut String, frame: &PageFrame, page: &TextPage, options: &WriterOptions) {
     let (x0, y0, x1, y1) = frame.bounds;
     let _ = write!(out, "<page index=\"{}\"", frame.index);
     xml_numbers(out, "box", &[x0, y0, x1, y1]);
@@ -651,7 +692,7 @@ fn xml_page(out: &mut String, frame: &PageFrame, page: &TextPage) {
             out.push_str(" text=\"");
             xml_escape(out, &line.text);
             out.push_str("\">\n");
-            for span in spans(line) {
+            for span in spans(line, options) {
                 out.push_str("<span");
                 if let Some(font) = span.font {
                     out.push_str(" font=\"");
@@ -740,7 +781,7 @@ fn css_points(out: &mut String, value: f64) {
     out.push_str("pt");
 }
 
-fn html_page(out: &mut String, frame: &PageFrame, page: &TextPage) {
+fn html_page(out: &mut String, frame: &PageFrame, page: &TextPage, options: &WriterOptions) {
     let (x0, y0, x1, y1) = frame.bounds;
     let _ = write!(
         out,
@@ -773,7 +814,7 @@ fn html_page(out: &mut String, frame: &PageFrame, page: &TextPage) {
             out.push_str(";font-size:");
             css_points(out, line.size);
             out.push_str("\">");
-            for span in spans(line) {
+            for span in spans(line, options) {
                 out.push_str("<span");
                 if let Some(font) = span.font {
                     out.push_str(" data-font=\"");
@@ -1031,6 +1072,7 @@ mod tests {
     fn ch(text: &str, x: f64, size: f64, font: Option<&Arc<str>>) -> TextChar {
         TextChar {
             inserted: false,
+            show: None,
             text: text.to_string(),
             quad: quad(x, 5.0),
             size,
@@ -1067,7 +1109,7 @@ mod tests {
             ch("d", 15.0, 9.0, Some(&bold)),
             ch("e", 20.0, 9.0, None),
         ]);
-        let found: Vec<(Option<&str>, String)> = spans(&l)
+        let found: Vec<(Option<&str>, String)> = spans(&l, &WriterOptions::default())
             .iter()
             .map(|s| {
                 (
@@ -1085,6 +1127,56 @@ mod tests {
                 (None, "e".to_string()),
             ]
         );
+    }
+
+    /// **Unmerged, a span is what one operator drew** (option 11): a line in
+    /// one font and size drawn by three operators, a space inserted between
+    /// the first two and a stated character after the last, is one span by
+    /// default and three unmerged — the inserted space with the operator
+    /// before it, the stated character with the last — and a font change
+    /// inside one operator still cuts.
+    #[test]
+    fn unmerged_spans_are_cut_where_the_operator_changes() {
+        let regular: Arc<str> = Arc::from("Times-Roman");
+        let bold: Arc<str> = Arc::from("Times-Bold");
+        let drawn = |text: &str, x: f64, show: Option<u32>, font: &Arc<str>| TextChar {
+            show,
+            ..ch(text, x, 12.0, Some(font))
+        };
+        let l = line(vec![
+            drawn("a", 0.0, Some(0), &regular),
+            drawn("b", 5.0, Some(0), &regular),
+            drawn(" ", 10.0, None, &regular),
+            drawn("c", 15.0, Some(1), &regular),
+            drawn("d", 20.0, Some(2), &regular),
+            drawn("e", 25.0, Some(2), &regular),
+            drawn("f", 30.0, None, &regular),
+            drawn("g", 35.0, Some(2), &bold),
+        ]);
+        let texts = |options: &WriterOptions| -> Vec<String> {
+            spans(&l, options)
+                .iter()
+                .map(|s| s.chars.iter().map(|c| c.text.as_str()).collect())
+                .collect()
+        };
+        assert_eq!(texts(&WriterOptions::default()), ["ab cdef", "g"]);
+        let unmerged = WriterOptions {
+            unmerged_spans: true,
+        };
+        assert_eq!(texts(&unmerged), ["ab ", "c", "def", "g"]);
+
+        // A span that opens with a character no operator drew takes the
+        // operator of the first character after it that one did.
+        let opening = line(vec![
+            drawn("x", 0.0, None, &regular),
+            drawn("y", 5.0, Some(4), &regular),
+            drawn("z", 10.0, Some(5), &regular),
+        ]);
+        let found: Vec<String> = spans(&opening, &unmerged)
+            .iter()
+            .map(|s| s.chars.iter().map(|c| c.text.as_str()).collect())
+            .collect();
+        assert_eq!(found, ["xy", "z"]);
     }
 
     fn hostile_page() -> TextPage {

@@ -76,6 +76,7 @@ fn page_of(text: &str) -> TextPage {
             stated: None,
             artifact: false,
             glyph: None,
+            show: None,
         })
         .collect();
     let line = TextLine {

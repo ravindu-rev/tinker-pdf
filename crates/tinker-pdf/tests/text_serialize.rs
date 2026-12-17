@@ -17,7 +17,7 @@ use std::sync::Arc;
 use text_support::{parse, Json};
 use tinker_pdf::{
     Document, PageFrame, Quad, TextBlock, TextChar, TextFormat, TextLine, TextPage, TextWarning,
-    TextWriter, WritingMode, TEXT_FORMAT_VERSION,
+    TextWriter, WriterOptions, WritingMode, TEXT_FORMAT_VERSION,
 };
 
 fn fixture() -> Document {
@@ -158,6 +158,7 @@ fn hostile_text_round_trips_through_json_exactly() {
             lines: vec![TextLine {
                 chars: vec![TextChar {
                     inserted: false,
+                    show: None,
                     text: hostile.to_string(),
                     quad,
                     size: 12.0,
@@ -278,6 +279,185 @@ fn a_forms_own_font_is_the_one_its_text_reports() {
             (Some("Helvetica".to_string()), Some(10.0)),
             (Some("Cour\"ier<>".to_string()), Some(12.0)),
         ]
+    );
+}
+
+/// A one-page document drawing `content` with Helvetica as `/F0`, written
+/// out by hand.
+fn helvetica_page(content: &str) -> Document {
+    let bytes = format!(
+        "%PDF-1.7\n\
+         1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+         2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n\
+         3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] \
+         /Resources << /Font << /F0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n\
+         4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n\
+         5 0 obj\n<< /Length {} >>\nstream\n{content}\nendstream\nendobj\n\
+         trailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF\n",
+        content.len()
+    );
+    Document::open(bytes.into_bytes()).expect("it opens")
+}
+
+/// The value of the attribute `name` in `tag`, the text of a start tag from
+/// after its element's name: its first attribute, or one after a space.
+fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    let open = tag.split('>').next()?;
+    let key = format!("{name}=\"");
+    let (at, _) = open
+        .match_indices(&key)
+        .find(|(at, _)| *at == 0 || open.get(..*at).is_some_and(|before| before.ends_with(' ')))?;
+    let rest = open.get(at + key.len()..)?;
+    rest.get(..rest.find('"')?)
+}
+
+/// Whether two boxes agree to the thousandth the writers write at.
+fn same_box(written: &[f64], (x0, y0, x1, y1): (f64, f64, f64, f64)) -> bool {
+    written.len() == 4
+        && written
+            .iter()
+            .zip([x0, y0, x1, y1])
+            .all(|(a, b)| (a - b).abs() <= 0.000_5 + 1e-9)
+}
+
+/// **Spans are one per showing operator when unmerged** (FT-17.10,
+/// `docs/design/extraction-options.md`'s option 11): a line drawn by three
+/// `Tj` in one font and size is one span by default and three with
+/// `WriterOptions::unmerged_spans`, each the characters one operator drew,
+/// with their box and their text, in JSON and XML, and their text in the
+/// HTML, which writes no box for a span. Every character says which
+/// operator drew it (`TextChar::show`), and the default writer is
+/// `TextWriter::new`'s, to the byte.
+#[test]
+fn spans_are_one_per_showing_operator_when_unmerged() {
+    let doc = helvetica_page("BT /F0 10 Tf 10 150 Td (One ) Tj (two ) Tj (three) Tj ET");
+    let page = doc.page(0).expect("a page");
+    let text = page.text();
+    assert_eq!(text.plain_text(), "One two three\n", "one line");
+    let line = text.lines()[0];
+    let shows: Vec<Option<u32>> = line.chars.iter().map(|c| c.show).collect();
+    let mut want = vec![Some(0); 4];
+    want.extend([Some(1); 4]);
+    want.extend([Some(2); 5]);
+    assert_eq!(shows, want);
+
+    // What each operator drew, and the box around it, from the page itself.
+    let drawn: Vec<(String, (f64, f64, f64, f64))> = (0..3)
+        .map(|operator| {
+            let chars: Vec<&TextChar> = line
+                .chars
+                .iter()
+                .filter(|c| c.show == Some(operator))
+                .collect();
+            let text: String = chars.iter().map(|c| c.text.as_str()).collect();
+            let union = chars.iter().map(|c| c.quad.bounds()).fold(
+                (
+                    f64::INFINITY,
+                    f64::INFINITY,
+                    f64::NEG_INFINITY,
+                    f64::NEG_INFINITY,
+                ),
+                |(a, b, c, d), (x0, y0, x1, y1)| (a.min(x0), b.min(y0), c.max(x1), d.max(y1)),
+            );
+            (text, union)
+        })
+        .collect();
+    let texts: Vec<&str> = drawn.iter().map(|(text, _)| text.as_str()).collect();
+    assert_eq!(texts, ["One ", "two ", "three"]);
+
+    let write = |format: TextFormat, options: WriterOptions| {
+        let mut writer = TextWriter::with_options(format, options);
+        writer.page(&page.text_frame(), &text);
+        writer.finish()
+    };
+    let unmerged = WriterOptions {
+        unmerged_spans: true,
+    };
+    for format in [TextFormat::Json, TextFormat::Xml, TextFormat::Html] {
+        assert_eq!(
+            write(format, WriterOptions::default()),
+            text.serialize(format, &page.text_frame()),
+            "{format:?}: the default is the writer's own"
+        );
+    }
+
+    // JSON: the spans parsed back.
+    for (options, spans) in [
+        (WriterOptions::default(), vec![("One two three", None)]),
+        (
+            unmerged,
+            drawn
+                .iter()
+                .map(|(text, union)| (text.as_str(), Some(*union)))
+                .collect(),
+        ),
+    ] {
+        let json = write(TextFormat::Json, options);
+        let root = parse(&json).unwrap_or_else(|e| panic!("the JSON does not parse: {e}\n{json}"));
+        let line = &root.get("pages").and_then(Json::arr).expect("pages")[0]
+            .get("blocks")
+            .and_then(Json::arr)
+            .expect("blocks")[0]
+            .get("lines")
+            .and_then(Json::arr)
+            .expect("lines")[0];
+        let written = line.get("spans").and_then(Json::arr).expect("spans");
+        assert_eq!(written.len(), spans.len(), "{options:?}");
+        for (span, (want, union)) in written.iter().zip(&spans) {
+            assert_eq!(span.get("text").and_then(Json::str), Some(*want));
+            assert_eq!(span.get("font").and_then(Json::str), Some("Helvetica"));
+            assert_eq!(span.get("size").and_then(Json::num), Some(10.0));
+            if let Some(union) = union {
+                let bbox = numbers(span.get("bbox"));
+                assert!(
+                    same_box(&bbox, *union),
+                    "{want:?}: {bbox:?} against {union:?}"
+                );
+            }
+        }
+    }
+
+    // XML: each span's start tag, its text and its box.
+    let xml = write(TextFormat::Xml, WriterOptions::default());
+    assert_eq!(xml.matches("<span ").count(), 1, "{xml}");
+    let xml = write(TextFormat::Xml, unmerged);
+    let tags: Vec<&str> = xml.split("<span ").skip(1).collect();
+    assert_eq!(tags.len(), 3, "{xml}");
+    for (tag, (want, union)) in tags.iter().zip(&drawn) {
+        assert_eq!(attribute(tag, "text"), Some(want.as_str()), "{tag}");
+        assert_eq!(attribute(tag, "font"), Some("Helvetica"), "{tag}");
+        let bbox: Vec<f64> = attribute(tag, "bbox")
+            .expect("a box")
+            .split(' ')
+            .map(|n| n.parse().expect("a number"))
+            .collect();
+        assert!(
+            same_box(&bbox, *union),
+            "{want:?}: {bbox:?} against {union:?}"
+        );
+    }
+
+    // HTML: the spans' texts, in order.
+    let spans_of = |html: &str| -> Vec<String> {
+        html.split("<span ")
+            .skip(1)
+            .map(|span| {
+                let inner = span.split_once('>').map_or("", |(_, rest)| rest);
+                inner
+                    .split("</span>")
+                    .next()
+                    .unwrap_or_default()
+                    .to_string()
+            })
+            .collect()
+    };
+    assert_eq!(
+        spans_of(&write(TextFormat::Html, WriterOptions::default())),
+        ["One two three"]
+    );
+    assert_eq!(
+        spans_of(&write(TextFormat::Html, unmerged)),
+        ["One ", "two ", "three"]
     );
 }
 

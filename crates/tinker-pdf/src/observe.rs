@@ -14,7 +14,8 @@
 //! to a `TextDevice` unchanged, and keeps paths and clips for itself. It
 //! answers the interpreter's three questions (`begin_form`, `begin_group`,
 //! `begin_soft_mask`) with `TextDevice`'s own answers — every form, no group,
-//! no mask — so the interpreter does exactly what it does for
+//! no mask — and asks of each glyph what it asks (`glyph_queries`), so the
+//! interpreter does exactly what it does for
 //! [`crate::Page::text`] and the page it builds is that page, character for
 //! character. `crates/tinker-pdf/tests/reading_order.rs` holds the equality
 //! over every committed fixture rather than leaving it to this argument.
@@ -65,8 +66,8 @@
 use std::sync::Arc;
 
 use tinker_pdf_content::{
-    interpret, Device, Glyph, GraphicsState, ImageRef, MarkedProps, Matrix, PathSegment,
-    TextDevice, TextPage, TextWarning,
+    interpret, Device, Glyph, GlyphQueries, GraphicsState, ImageRef, MarkedProps, Matrix,
+    PathSegment, TextDevice, TextPage, TextWarning,
 };
 
 use crate::stats::{self, Work};
@@ -452,6 +453,12 @@ fn white(state: &GraphicsState) -> bool {
 impl Device for Observer {
     fn show_glyph(&mut self, glyph: &Glyph, state: &GraphicsState) {
         self.text.show_glyph(glyph, state);
+    }
+
+    // What the text device asks of each glyph, asked for it, so its
+    // characters are `Page::text`'s field for field.
+    fn glyph_queries(&self) -> GlyphQueries {
+        self.text.glyph_queries()
     }
 
     fn show_type3_glyph(&mut self, glyph: &Glyph, state: &GraphicsState) {

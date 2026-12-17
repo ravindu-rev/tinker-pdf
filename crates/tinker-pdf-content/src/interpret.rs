@@ -2019,6 +2019,10 @@ struct Interpreter<'d, F: FontSource> {
     /// Whether a text object of the stream running is open, between its `BT`
     /// and its `ET`, where a `gs` sets no text knockout (9.3.8).
     in_text_object: bool,
+    /// How many text-showing operators — `Tj`, `TJ`, `'` and `"` — this
+    /// interpretation has run, in every stream it ran them in: the next
+    /// one's place ([`Glyph::show`]).
+    shows: u32,
 }
 
 impl<'d, F: FontSource> Interpreter<'d, F> {
@@ -2062,6 +2066,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
             runs: Vec::new(),
             texts_handed: 0,
             in_text_object: false,
+            shows: 0,
         }
     }
 
@@ -2452,29 +2457,36 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
             }
             b"T*" => self.next_line(),
 
-            // 9.4.3 text showing
+            // 9.4.3 text showing; each operator is counted as it runs, so a
+            // glyph says which one showed it ([`Glyph::show`]).
             b"Tj" => {
+                let operator = self.next_show();
                 if let Some(Token::String(s)) = self.stack.last().cloned() {
-                    self.show(&s);
+                    self.show(&s, operator);
                 }
             }
             b"'" => {
+                let operator = self.next_show();
                 self.next_line();
                 if let Some(Token::String(s)) = self.stack.last().cloned() {
-                    self.show(&s);
+                    self.show(&s, operator);
                 }
             }
             b"\"" => {
+                let operator = self.next_show();
                 if let (Some(aw), Some(ac)) = (self.num(2), self.num(1)) {
                     self.gs.text.word_spacing = aw;
                     self.gs.text.char_spacing = ac;
                 }
                 self.next_line();
                 if let Some(Token::String(s)) = self.stack.last().cloned() {
-                    self.show(&s);
+                    self.show(&s, operator);
                 }
             }
-            b"TJ" => self.show_array(),
+            b"TJ" => {
+                let operator = self.next_show();
+                self.show_array(operator);
+            }
 
             // 8.5.2 path construction, accumulated in user space and
             // transformed as it is built.
@@ -4086,7 +4098,16 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
         self.runs.pop();
     }
 
-    fn show_array(&mut self) {
+    /// The place of the text-showing operator about to run among those this
+    /// interpretation has run ([`Glyph::show`]), counted.
+    fn next_show(&mut self) -> u32 {
+        let place = self.shows;
+        self.shows = self.shows.saturating_add(1);
+        place
+    }
+
+    /// `TJ`, the text-showing operator at place `operator`.
+    fn show_array(&mut self, operator: u32) {
         // TJ's operand is an array of strings and numbers; the numbers move
         // the pen backwards in thousandths of text space (9.4.3).
         let items: Vec<Token> = self
@@ -4115,7 +4136,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
 
         for item in items {
             match item {
-                Token::String(s) => self.show(&s),
+                Token::String(s) => self.show(&s, operator),
                 Token::Number(adjust) if adjust.is_finite() => {
                     self.read_text();
                     self.set_text(false);
@@ -4136,7 +4157,10 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
         }
     }
 
-    fn show(&mut self, bytes: &[u8]) {
+    /// Shows `bytes` for the text-showing operator at place `operator`, which
+    /// every glyph it shows carries ([`Glyph::show`]), a Type 3 glyph
+    /// reported after its procedure among them.
+    fn show(&mut self, bytes: &[u8], operator: u32) {
         let Some(font_name) = self.gs.text.font.clone() else {
             return;
         };
@@ -4318,6 +4342,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                         font_name: font_label.clone(),
                         glyph_id: None,
                         extent: None,
+                        show: self.queries.shows.then_some(operator),
                     };
                     if !reported.text.is_empty() {
                         self.texts_handed = self.texts_handed.saturating_add(1);
@@ -4360,6 +4385,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                 font_name: font_label.clone(),
                 glyph_id,
                 extent,
+                show: self.queries.shows.then_some(operator),
             };
             if !glyph.text.is_empty() {
                 self.texts_handed = self.texts_handed.saturating_add(1);
@@ -8160,6 +8186,7 @@ mod tests {
                 GlyphQueries {
                     unmapped_glyph_ids: true,
                     extents: true,
+                    shows: true,
                 }
             }
         }
@@ -8342,5 +8369,88 @@ mod tests {
         interp.replay_form(&grouped);
         assert_eq!(interp.group_runs, 1);
         assert_eq!((interp.current, interp.start), ((7.0, 8.0), (7.0, 8.0)));
+    }
+
+    /// Each glyph a device is told of, and of a Type 3 glyph reported after
+    /// its procedure, with the operator that showed it.
+    struct Operators {
+        asks: bool,
+        seen: Vec<(String, Option<u32>)>,
+    }
+
+    impl Device for Operators {
+        fn show_glyph(&mut self, glyph: &Glyph, _state: &GraphicsState) {
+            self.seen.push((glyph.text.clone(), glyph.show));
+        }
+        fn show_type3_glyph(&mut self, glyph: &Glyph, _state: &GraphicsState) {
+            self.seen
+                .push((format!("type 3 {}", glyph.text), glyph.show));
+        }
+        fn glyph_queries(&self) -> GlyphQueries {
+            GlyphQueries {
+                shows: self.asks,
+                ..GlyphQueries::default()
+            }
+        }
+    }
+
+    /// **Each glyph carries the operator that showed it**
+    /// (`docs/design/extraction-options.md`, option 11), where the device
+    /// asks: the `Tj`, `TJ`, `'` and `"` the interpretation runs, a form's and
+    /// a Type 3 procedure's among them, counted from 0 in the order they
+    /// run — every string of one `TJ` the one operator's, a Type 3 glyph
+    /// reported after its procedure the operator that showed it, and a
+    /// procedure's own operators counted where it runs them. A device that
+    /// does not ask is told nothing.
+    #[test]
+    fn each_glyph_carries_the_operator_that_showed_it() {
+        let read = |fonts: &Nested, content: &[u8], asks: bool| {
+            let mut device = Operators {
+                asks,
+                seen: Vec::new(),
+            };
+            interpret(content, Matrix::IDENTITY, &mut device, fonts);
+            device.seen
+        };
+        let seen = |pairs: &[(&str, Option<u32>)]| -> Vec<(String, Option<u32>)> {
+            pairs
+                .iter()
+                .map(|(t, at)| ((*t).to_string(), *at))
+                .collect()
+        };
+        let drawing = Nested {
+            form: b"BT /F1 12 Tf (x) Tj ET",
+            glyph: b"0 0 1 1 re f",
+        };
+        let page: &[u8] = b"BT /F1 12 Tf (ab) Tj [(c) -50 (d)] TJ (e) ' 1 2 (f) \" ET \
+            /F Do BT /T3 12 Tf (z) Tj (w) Tj ET";
+        assert_eq!(
+            read(&drawing, page, true),
+            seen(&[
+                ("a", Some(0)),
+                ("b", Some(0)),
+                ("c", Some(1)),
+                ("d", Some(1)),
+                ("e", Some(2)),
+                ("f", Some(3)),
+                ("x", Some(4)),
+                ("type 3 z", Some(5)),
+                ("type 3 w", Some(6)),
+            ])
+        );
+        assert!(read(&drawing, page, false)
+            .iter()
+            .all(|(_, at)| at.is_none()));
+
+        // A procedure that shows text of its own runs a `Tj` each time it
+        // runs, counted where it runs it, and its glyph is not reported.
+        let showing = Nested {
+            form: b"",
+            glyph: b"BT /F1 1 Tf (p) Tj ET",
+        };
+        assert_eq!(
+            read(&showing, b"BT /T3 12 Tf (zw) Tj (y) Tj ET", true),
+            seen(&[("p", Some(1)), ("p", Some(2)), ("p", Some(4))])
+        );
     }
 }

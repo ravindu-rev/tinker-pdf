@@ -3157,9 +3157,11 @@ impl EventReader {
                     font_id,
                     font_name: font_name.clone(),
                     // A command stream is a drawing's, and a drawing asks
-                    // nothing of its glyphs (`Device::glyph_queries`).
+                    // nothing of its glyphs (`Device::glyph_queries`) and
+                    // records no operator that showed one.
                     glyph_id: None,
                     extent: None,
+                    show: None,
                 },
                 state: state.clone(),
             };
@@ -3610,6 +3612,7 @@ mod tests {
             font_name: (font != 0).then(|| Arc::from("ABCDEF+Liberation Serif")),
             glyph_id: None,
             extent: None,
+            show: None,
         }
     }
 

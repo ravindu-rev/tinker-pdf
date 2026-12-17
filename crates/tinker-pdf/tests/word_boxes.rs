@@ -264,6 +264,7 @@ fn space() -> tinker_pdf::TextChar {
     let nowhere = (0.0, 0.0);
     tinker_pdf::TextChar {
         inserted: false,
+        show: None,
         text: " ".to_owned(),
         quad: Quad {
             ul: nowhere,

@@ -130,6 +130,13 @@ pub struct TextChar {
     /// inserted where the pen moved on past a word's width with no white
     /// space drawn. `false` on every character a glyph draws.
     pub inserted: bool,
+    /// Which text-showing operator drew it: its glyph's [`Glyph::show`], the
+    /// operator's place among the `Tj`, `TJ`, `'` and `"` the page ran,
+    /// counted from 0 — shared by the pieces of a split ligature — or `None`
+    /// for a character no operator drew, an inserted space or an
+    /// `/ActualText`'s character placed on its span's box. What a writer's
+    /// unmerged spans are cut by ([`crate::serialize::WriterOptions`]).
+    pub show: Option<u32>,
 }
 
 /// Which way a line runs.
@@ -1662,6 +1669,7 @@ fn inserted_space(
         artifact: last.artifact,
         glyph: None,
         inserted: true,
+        show: None,
     })
 }
 
@@ -2062,18 +2070,23 @@ impl Device for TextDevice {
                 stated,
                 artifact: self.artifacts > 0,
                 glyph: Some(ordinal),
+                show: glyph.show,
             });
         }
     }
 
     /// The glyph a code with no text selects, where a fallback stands for
     /// it ([`Unmapped::Glyph`]), and each glyph's extent, where a box option
-    /// builds a box from it ([`CharBoxes`]); nothing otherwise, so the
-    /// default reading parses no font program.
+    /// builds a box from it ([`CharBoxes`]), so the default reading parses no
+    /// font program; and always the operator that showed each glyph, which
+    /// the interpreter counts and reads nothing for.
     fn glyph_queries(&self) -> GlyphQueries {
         GlyphQueries {
             unmapped_glyph_ids: self.options.unmapped == Unmapped::Glyph,
             extents: self.options.boxes != CharBoxes::EmBox,
+            // Every character says which operator drew it
+            // ([`TextChar::show`]), what a writer's unmerged spans read.
+            shows: true,
         }
     }
 
@@ -2125,6 +2138,7 @@ mod tests {
             font_name: None,
             glyph_id: None,
             extent: None,
+            show: None,
         }
     }
 
@@ -3417,14 +3431,16 @@ mod tests {
     }
 
     /// The device asks for glyph indices only where its mode stands a glyph
-    /// for its index: the default reading asks nothing of a font program.
+    /// for its index: the default reading asks nothing of a font program,
+    /// only which operator showed each glyph, which the interpreter counts.
     #[test]
     fn the_device_asks_for_glyph_ids_only_for_the_glyph_fallback() {
-        assert_eq!(TextDevice::new().glyph_queries(), GlyphQueries::default());
-        assert_eq!(
-            falling_back(Unmapped::Code).glyph_queries(),
-            GlyphQueries::default()
-        );
+        let operators = GlyphQueries {
+            shows: true,
+            ..GlyphQueries::default()
+        };
+        assert_eq!(TextDevice::new().glyph_queries(), operators);
+        assert_eq!(falling_back(Unmapped::Code).glyph_queries(), operators);
         assert!(
             falling_back(Unmapped::Glyph)
                 .glyph_queries()
@@ -3903,6 +3919,7 @@ mod tests {
             stated: Some(2),
             artifact: false,
             glyph: Some(9),
+            show: Some(3),
         }
     }
 
@@ -4013,9 +4030,10 @@ mod tests {
                     c.font.as_deref(),
                     c.stated,
                     c.glyph,
+                    c.show,
                     c.size
                 ),
-                (Some(4), 7, Some("Lig"), Some(2), Some(9), 10.0),
+                (Some(4), 7, Some("Lig"), Some(2), Some(9), Some(3), 10.0),
                 "{:?} keeps its fields",
                 c.text
             );

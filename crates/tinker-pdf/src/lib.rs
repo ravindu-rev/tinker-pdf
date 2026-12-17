@@ -228,6 +228,9 @@ pub use tinker_pdf_content::CharBoxes;
 /// A page's text in a search's fold, as [`TextPage::folded_lines`] hands it
 /// over: re-exported so a caller can name what it is handed (ruling 11).
 pub use tinker_pdf_content::FoldedLine;
+/// How a [`TextWriter`] writes a page: spans kept unmerged, one per
+/// text-showing operator (`docs/design/extraction-options.md`, option 11).
+pub use tinker_pdf_content::WriterOptions;
 /// Search patterns: [`SearchPattern::parse`] reads the documented
 /// linear-time syntax into its tree and compiles it, or names the byte a
 /// pattern is malformed at, under the caps on its length, its nesting, its

@@ -1950,6 +1950,23 @@ element of `page` elements with the model in attributes, and HTML a page of
 absolutely positioned lines with the model in `data-` attributes — the font
 name only ever in `data-font`, never in CSS.
 
+**Spans kept unmerged** (the design's option 11). `TextWriter::new(format)`
+is `TextWriter::with_options(format, WriterOptions::default())`, the writing
+above. Every character records which text-showing operator drew it,
+`TextChar::show`: the operator's place among the `Tj`, `TJ`, `'` and `"` the
+interpreter ran on the page, a form's and a Type 3 procedure's among them,
+counted from 0 in the order it ran them, every string of one `TJ` the one
+operator's (`Glyph::show`, which the interpreter fills only for a device that
+asks, `GlyphQueries::shows`, as the text device does). A Type 3 glyph reported
+after its procedure carries the operator that showed it, and the pieces of a
+split ligature share their character's; a character no operator drew — an
+inserted space, a stated character on its span's box — has none. With
+`WriterOptions::unmerged_spans` a span is also cut where that changes, a
+character with none continuing the span before it, so a span is what one
+operator drew, in all three formats; the default spans, cut at a font or a
+size change alone, are written as they always were (`text_serialize.rs`'s
+`spans_are_one_per_showing_operator_when_unmerged`).
+
 Escaping is per format: JSON per RFC 8259 §7, every control character escaped
 (and U+2028/U+2029 for JavaScript's sake), and lossless; XML with markup as
 entities and tab, line feed and carriage return as references, and the

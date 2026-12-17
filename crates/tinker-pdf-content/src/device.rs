@@ -167,6 +167,16 @@ pub struct Glyph {
     /// Boxed, so that a glyph no device asks this of — every glyph a
     /// recording of a drawing keeps — carries a word for it and no more.
     pub extent: Option<Box<GlyphExtent>>,
+    /// The text-showing operator that showed it, where the device asked
+    /// ([`GlyphQueries::shows`]): the operator's place among the `Tj`, `TJ`,
+    /// `'` and `"` the interpreter ran in its interpretation, a form's and a
+    /// Type 3 glyph procedure's among them, counted from 0 in the order it
+    /// ran them (`docs/design/extraction-options.md`, option 11). A Type 3
+    /// glyph reported after its procedure carries the operator that showed
+    /// it. `None` everywhere else: for a device that did not ask, and for a
+    /// glyph no interpretation showed — one a command stream reads back, or
+    /// one a caller builds.
+    pub show: Option<u32>,
 }
 
 /// What [`crate::FontSource`] says of a glyph's extent, in the glyph's own
@@ -198,6 +208,8 @@ pub struct GlyphQueries {
     /// The font's ascent and descent and each glyph's outline bounds
     /// ([`Glyph::extent`]).
     pub extents: bool,
+    /// Which text-showing operator showed each glyph ([`Glyph::show`]).
+    pub shows: bool,
 }
 
 /// What a content stream asks to be drawn.

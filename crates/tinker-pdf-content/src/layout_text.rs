@@ -632,6 +632,7 @@ mod tests {
             artifact: false,
             glyph: None,
             inserted: false,
+            show: None,
         }
     }
 

@@ -802,6 +802,7 @@ mod tests {
                         font_name: None,
                         glyph_id: None,
                         extent: None,
+                        show: None,
                     },
                     &state,
                 );

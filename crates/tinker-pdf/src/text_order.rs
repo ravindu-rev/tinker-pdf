@@ -708,6 +708,7 @@ pub(crate) fn stated_chars(text: &str, glyphs: &[&TextChar], span: Option<u32>) 
             None => {
                 out.push(TextChar {
                     inserted: false,
+                    show: None,
                     text: next.to_string(),
                     quad: whole,
                     size: first.size,
@@ -1551,6 +1552,7 @@ mod tests {
     fn ch(text: &str, x: f64, width: f64) -> TextChar {
         TextChar {
             inserted: false,
+            show: None,
             text: text.to_string(),
             quad: Quad {
                 ll: (x, -2.0),
@@ -2038,6 +2040,7 @@ mod tests {
                         |s: f64, up: f64| (s * ux - (rise + up) * uy, s * uy + (rise + up) * ux);
                     chars.push(TextChar {
                         inserted: false,
+                        show: None,
                         text: TEXTS[next(5) as usize].to_string(),
                         quad: Quad {
                             ll: at(along, -2.0),
