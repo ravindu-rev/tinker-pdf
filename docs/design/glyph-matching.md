@@ -1,0 +1,211 @@
+# Text from fonts with no usable Unicode
+
+A font that embeds its program and states no `/ToUnicode`, with an encoding
+that names nothing a reader can map, draws its text and gives none back:
+`Page::text()` reports each such code once as `TextWarning::UnmappedCode` and
+drops the glyph, and FT-17's fallback keeps it as a private-use stand-in
+([extraction-options](extraction-options.md), option 5). The glyph's outline is
+still on the page. This design reads the character back from it (ROADMAP row
+FT-35): the outline put in a normal form, compared with the outlines of faces
+whose `cmap` or `/ToUnicode` says what each glyph is, a match taken only where
+it is unambiguous, carried into extraction with a warning naming it, and
+written back into the document as a corrected `/ToUnicode` so the saved file
+reads without matching.
+
+## Scope
+
+- **The normal form** of an outline (FT-35.2): scale, origin, curves, contour
+  order and direction, composite glyphs flattened.
+- **The distance** and the thresholds that call two outlines one glyph, and the
+  refusal of an ambiguous match (FT-35.2).
+- **The known faces** and the index over them (FT-35.3).
+- **How a match reaches extraction** (FT-35.4) and **a saved `/ToUnicode`**
+  (FT-35.5).
+- **The false-match risk** and the fixture that holds it.
+
+## Non-goals
+
+- **A glyph no known face draws.** A font of a design no known face carries
+  is not read; its codes stay `UnmappedCode`. Recognising an arbitrary design
+  is OCR's, the last tier's, and a guess from a near design would be a wrong
+  character presented as the page's.
+- **Type 3 glyphs**, which have no outline but a procedure, and bitmap glyphs
+  (`CBDT`, `sbix`) with no outline at all.
+- **Changing the default extraction.** Matching reads font programs the
+  default never reads and makes an inference; it is asked for.
+- **Ligatures and contextual forms** beyond what a known face's `cmap` maps: a
+  glyph only a `GSUB` substitution reaches has no character in a `cmap`, and
+  reading one back is shaping in reverse, which is not done here.
+
+## Design
+
+### The normal form (FT-35.2)
+
+`tinker-pdf-font`'s `outline_match` module, PDF-free (ruling 8), takes a
+glyph's `Outline` as the font crate reads it — `glyf` with its composite
+glyphs already resolved into their components' contours, CFF with its
+subroutines run, Type 1 with `seac` composed — and the face's units per em
+(the `head` table's, or the reciprocal of a CFF or Type 1 `FontMatrix`'s first
+entry), and makes a `GlyphForm`:
+
+- **Scale**: every coordinate divided by the units per em, so the form is in
+  ems and a design at 1 000 units and at 2 048 is one form. No other scaling:
+  a glyph's size within the em is part of what it is — `o` against `O`, a small
+  capital against a capital.
+- **Origin**: translated along `x` so the outline's left edge is 0 and left
+  where it is along `y`, so a side bearing a subset or a conversion moved
+  changes nothing and the glyph's place on the baseline still tells a comma
+  from an apostrophe and a hyphen from an underscore.
+- **Curves**: each quadratic and cubic segment flattened into eight straight
+  pieces by de Casteljau's subdivision at fixed parameters, so a TrueType
+  design and its CFF form, whose control points differ, flatten to polylines a
+  hair apart.
+- **Contours, their order and their direction** do not enter: the form is
+  read through the nonzero winding rule (below), which every outline format
+  here fills by and which no contour order, starting point or direction moves.
+- **The box**: `(w, y0, y1)`, the flattened outline's width and its lowest
+  and highest `y`, in ems.
+- **The shape**: a 16 × 16 bit grid over the flattened outline's own box, a
+  cell set where its centre is inside by the nonzero rule — found row by row
+  from the crossings of the row's centre line with the polylines, so the cost
+  is the rows times the edges, with no rasterizer and no transcendental
+  (ruling 4).
+
+An outline that draws nothing (a space) has no form and is never matched, and
+an outline of more segments than the font crate's own cap is read no further
+than the cap, as every outline is.
+
+### The distance, and when two forms are one glyph
+
+Two forms are **one glyph** where both hold:
+
+- their boxes agree to **0.01 em** in each of `w`, `y0` and `y1`;
+- their shapes differ in at most **6** of the 256 cells.
+
+*Why these numbers.* A design's TrueType and CFF forms, and two subsets of one
+face, differ by curve approximation and rounding of well under a hundredth of
+an em, which moves a box by less than 0.01 em and flips only cells an edge
+crosses — a handful along the outline's length. Two distinct glyphs of a text
+face differ by more: in their boxes, by the difference between a capital's and
+an ascender's height or a figure's width, a few hundredths of an em at least;
+or in their shapes, by a stroke, about 0.08 em, which is a column or a row of
+cells or more of a glyph's grid.
+
+**An ambiguous match is no match.** A glyph is matched to the nearest known
+form within the thresholds — nearest by the larger of its box difference over
+0.01 em and its cell difference over 6 — only where no known form standing for
+another character is also within them; otherwise it is left unmapped and the
+ambiguity is reported (`TextWarning::OutlineAmbiguous { code }`). A wrong
+character is worse than none (ruling 10), so where two drawings could each be
+it, neither is taken.
+
+### The known faces (FT-35.3)
+
+A **known glyph** is a form and the character its face says it stands for.
+The known faces are read in this order, and a match is taken from the first
+that gives one:
+
+1. **The document's own fonts that map their codes**: every embedded font of
+   the document whose glyphs a `/ToUnicode` or an encoding maps to text, each
+   glyph it draws with the character extraction reads for it. A document that
+   embeds one face twice — a subset with a `/ToUnicode` and one without — reads
+   the second from the first, in every build.
+2. **The caller's faces**: font programs handed in with the request
+   (`MatchOptions::faces`), each glyph its `cmap` maps.
+3. **The bundled faces**, with `bundled-fonts`: the twelve Liberation faces,
+   and the CJK region faces for a composite font whose character collection
+   names a region (`docs/design/fallback-faces.md`).
+
+A glyph several characters map to stands for the lowest of them that is not a
+control or default-ignorable character, so a hyphen is `-` and not U+00AD and a
+space is U+0020 and not U+00A0. Glyphs of one face whose forms are one glyph by
+the test above are one drawing, keyed once with that rule.
+
+**The index** is built a face at a time, the first time a glyph is matched
+against it: each form keyed by its box rounded to hundredths of an em in a
+`BTreeMap`, so a lookup reads the 27 keys around its own and compares the
+forms there, and the build and every lookup are the same on every target. The
+bundled faces' and the caller's indexes are built once a process and shared;
+the document's once a document, over at most `MAX_MATCH_FONTS`, 256, of its
+fonts, a font past that not indexed and the document saying so
+(`TextWarning::OutlineFontsCapped`). FT-35.3's `cfg(test)` count holds each
+index to one build.
+
+### How a match reaches extraction (FT-35.4)
+
+Matching is opt-in: `TextOptions::match_outlines`, `false` by default, so
+`Page::text()` reads no program it does not read today. With it, the text
+device asks for each glyph whose code maps to no text
+(`GlyphQueries::outline_matches`), and the interpreter asks
+`FontSource::glyph_match(font, code) -> Option<GlyphMatch>` for such a glyph
+alone, in the scope it is shown in, as it asks `glyph_id`. The facade's
+`PageResources` answers through `glyph_match.rs`: the outline a render draws
+(`extract_outline`, through the glyph selection 9.6.6.4 and 9.7.4.2 give),
+its form, and the indexes above, each answer kept by font object and code so
+a code is matched once a document.
+
+A matched glyph is a character like any other, its text the matched
+character, and the page says so once a code,
+`TextWarning::MatchedByOutline { code, text }`, in place of the
+`UnmappedCode` it would have raised; a glyph no known face matches still
+raises `UnmappedCode`, and FT-17's `unmapped` option then decides what it
+becomes. `Document::outline_matches(&MatchOptions) -> OutlineMatches` reads
+every page with matching on and collects each font's matched codes by font
+object, which is what the editor writes.
+
+### Writing the correction (FT-35.5)
+
+`DocumentEditor::write_matched_to_unicode(&OutlineMatches)` writes, for each
+font a match was made in, a `/ToUnicode` CMap (9.10.3) through
+`tinker-pdf-cos`'s CMap writer (`build.rs`'s `to_unicode_cmap`): the font's
+existing mapping, where it has one, kept entry for entry, and each matched
+code added as a `bfchar` entry; a simple font's codes are one byte, a
+composite font's the CMap's own codes. Nothing else of the font changes, so
+the saved file renders as before and reads its text with no matching and no
+`UnmappedCode`, and passes the strict validator.
+
+### The false-match risk, and its fixture
+
+A match presents a character as the page's, so a false one is the failure that
+matters. The guards are the two thresholds, the ambiguity refusal, the order of
+the known faces — a document's own faces first, whose glyphs are the page's
+own design — and that no face is matched that no known face draws. The fixture
+is a face built in the test with two glyphs drawn alike but for a few
+hundredths of an em — an `l` and an `I` of one stem, at an ascender's and a
+capital's height — and a third drawn as one of them shifted by less than the
+threshold: the first two stay distinct, the third is matched to its twin, and
+a glyph within the thresholds of both is refused as ambiguous.
+
+## Milestones
+
+1. **FT-35.2, the form and the distance.** Exit: `outline_match` unit tests:
+   one glyph at several units per em and horizontal offsets, and as TrueType
+   and CFF from one design, compares within the thresholds; every pair of a
+   committed face's glyphs that are not one drawing compares outside them;
+   `a_near_miss_is_not_a_match`, the fixture above.
+2. **FT-35.3, the index.** Exit: a unit test: each glyph of a committed face,
+   handed in as a caller's face in the default build and read from the bundled
+   faces with `bundled-fonts`, looked up by its outline, returns the character
+   its `cmap` gives, by the lowest-code-point rule where several do; a
+   `cfg(test)` count over many lookups shows each index built once.
+3. **FT-35.4, extraction.** Exit: `outline_text.rs` (new)
+   `a_face_with_its_cmap_stripped_reads_its_text`: fixtures embedding a
+   committed face with no `cmap` and no `/ToUnicode` extract the original text
+   with `match_outlines` on, in both builds, and nothing with it off; a face
+   matching nothing still warns `UnmappedCode`; a second subset of one face
+   with a `/ToUnicode` reads the first's text in the default build.
+4. **FT-35.5, the correction.** Exit: `outline_text.rs`
+   `the_corrected_tounicode_is_saved`: the saved fixture re-opens and extracts
+   the original text with no match and no `UnmappedCode`, passes the strict
+   validator, and its bytes are fingerprinted on every target in the roster;
+   both builds.
+
+## Risks
+
+| Risk | Mitigation |
+| --- | --- |
+| A false match puts a wrong character in the text | Two thresholds, an ambiguity refusal, the page's own faces read first, no guess at an unknown design, and a typed warning on every match; matching is opt-in |
+| Two drawings of one face are alike, `l` and `I` | Their boxes differ in height; the fixture holds such a pair apart, and a glyph near both is refused |
+| The index of every CJK glyph is slow to build | A face's index is built only when a glyph is matched against it, once a process, and a CJK face only for a composite font of its region |
+| A hostile document's fonts make the document's index huge | `MAX_MATCH_FONTS` and the font crate's own caps on glyphs and segments bound it, and a capped document says so |
+| A saved `/ToUnicode` changes what renders | Only the `/ToUnicode` is written; the font's program, encoding and widths are untouched, and the strict validator reads the result |
