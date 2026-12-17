@@ -213,6 +213,15 @@ UTF-16 document, which XML permits, and `css/repeated-class` carries raw
 exception list is a check that has been talked out of firing. `svg` has a
 replay of its own in `crates/tinker-pdf-svg/src/tests.rs`.
 
+`regex` is text too: a knob byte, a search pattern and a text after its first
+NUL. `crates/tinker-pdf-content/tests/regex_seeds.rs`'s
+`every_seed_reaches_the_matcher` restates the target's carving and holds
+**every** seed to reaching the matcher — a pattern the parser accepts and a
+text after it, run through the target's own assertions — since a seed the
+parser refuses or that carries no text reaches nothing past the carving; the
+corpus holds a seed for each construct of the syntax and for each hostile
+family.
+
 `cff_charstrings`, `content_stream`, `cos_syntax`, `crypt`, `crypt_ciphers`,
 `css_structured`, `form_script`, `glyf_outlines`, `html_structured`,
 `jpx_codestream`, `layout`, `render_page`, `render_rewrite`, `render_tile`,

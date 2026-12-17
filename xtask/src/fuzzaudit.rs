@@ -257,6 +257,10 @@ const UNSIGNED: &[(&str, &str)] = &[
     ),
     ("pki_cms", "DER: a SEQUENCE tag, which any DER shares"),
     ("pki_der", "DER: a SEQUENCE tag, which any DER shares"),
+    (
+        "regex",
+        "a search pattern and a text, which have no header",
+    ),
     ("render_page", "a generator over page content, not a file"),
     (
         "render_rewrite",

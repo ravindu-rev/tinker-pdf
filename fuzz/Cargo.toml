@@ -447,3 +447,9 @@ name = "render_tile"
 path = "fuzz_targets/render_tile.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "regex"
+path = "fuzz_targets/regex.rs"
+test = false
+doc = false

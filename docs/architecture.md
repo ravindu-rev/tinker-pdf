@@ -210,7 +210,7 @@ Convenient shortcuts between crates are how seams die.
 | `tinker-pdf-shape` | text shaping: OpenType Layout (GDEF, GSUB, GPOS) and AAT (`morx`, `kerx`) | [design/shaping.md](design/shaping.md) | `shape`, `shape_text` |
 | `tinker-pdf-font` | font and CMap parsing, subsetting | [fonts](features/fonts.md) | `cff`, `cff_subset`, `cmap`, `sfnt`, `truetype`, `type1`, `woff` |
 | `tinker-pdf-font-cjk-jp`, `-cn`, `-tw`, `-kr` | one CJK fallback face each, Source Han Sans in WOFF2, and the licence it travels with | [fonts](features/fonts.md), [design/fallback-faces.md](design/fallback-faces.md) | — (no code; `woff` reads the bytes) |
-| `tinker-pdf-content` | interpreter + `Device` seam, text device, recording device | [content-and-text](features/content-and-text.md) | `content_tokenizer` |
+| `tinker-pdf-content` | interpreter + `Device` seam, text device, recording device | [content-and-text](features/content-and-text.md) | `content_tokenizer`, `regex` |
 | `tinker-pdf-raster` | deterministic AA rasterizer | [rasterizer](features/rasterizer.md) | — (driven via `render_page`) |
 | `tinker-pdf-render` | the rasterizing `Device` | [rendering](features/rendering.md) | — (driven via `render_page`) |
 | `tinker-pdf-color` | colour spaces and functions | [rendering](features/rendering.md) | `icc_profile` |

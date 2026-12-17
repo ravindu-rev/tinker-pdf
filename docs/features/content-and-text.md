@@ -2507,5 +2507,12 @@ holds `MAX_DOCUMENT_WORDS` to its row.
 The `text` and `optional` determinism render fingerprints in
 `crates/tinker-pdf/tests/determinism.rs` exercise this path directly. The
 `content_tokenizer` and `render_page` fuzz targets have committed seed
-corpora; `hostile_input.rs` sweeps the same shapes on stable. Nothing
-compares this extractor against another one (ruling 13).
+corpora; `hostile_input.rs` sweeps the same shapes on stable. The `regex`
+fuzz target carves a knob byte, a search pattern and a text from its input,
+parses, compiles and matches — the matcher over the text and the page search
+over a page holding it, in the fold the knobs name — and asserts that every
+refusal is a `PatternError` naming a byte of the pattern and that the states
+entered stay within `states()` times one more than the length of what is read;
+`regex_seeds.rs`'s `every_seed_reaches_the_matcher` replays every committed
+seed through the same carving and assertions on stable. Nothing compares this
+extractor against another one (ruling 13).

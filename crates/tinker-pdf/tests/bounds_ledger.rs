@@ -4907,6 +4907,49 @@ fn fuzz_paths() -> Vec<FuzzPath> {
                 "the headers listed; a stored entry is read in place",
             )],
         ),
+        path(
+            "regex",
+            vec![
+                buffer(
+                    Input,
+                    3,
+                    2,
+                    "the pattern and the text read as UTF-8, a malformed byte the three of \
+                     U+FFFD",
+                ),
+                buffer(Row("MAX_PATTERN_BYTES"), PARSED, 1, "the pattern's tree"),
+                buffer(
+                    Row("MAX_PATTERN_BYTES"),
+                    8 << 10,
+                    1,
+                    "the classes' images in the three folds that fold: a class of a range \
+                     over every character, seventeen bytes of pattern, an image range for \
+                     each character a fold changes, some seventy kilobytes across the three, \
+                     listed twice while they are merged",
+                ),
+                buffer(
+                    Row("MAX_PATTERN_STATES"),
+                    192,
+                    1,
+                    "the four programs' states and what marks them, and the two positions' \
+                     sets and threads a run keeps",
+                ),
+                buffer(
+                    Input,
+                    std::mem::size_of::<tinker_pdf_content::TextChar>() as u128 + 32,
+                    1,
+                    "the page: a glyph for each character of the text, its text an \
+                     allocation of its own",
+                ),
+                buffer(
+                    Input,
+                    160,
+                    1,
+                    "for each character: its folded text and offset, its word boundaries \
+                     on the line and on the page, a hit, the search behind it and a quad",
+                ),
+            ],
+        ),
         written(
             "render_page",
             vec![
