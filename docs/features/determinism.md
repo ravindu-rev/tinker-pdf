@@ -624,9 +624,11 @@ writes for a page over a Type 1 font it cuts down and the bytes a save asked
 to convert Type 1 programs writes for the same page, its program a cut CFF,
 the first-party sRGB
 profile's bytes, the ICC transforms' answers and the version 5 page, a
-document search's hits, the five word-box formats' bytes, the links
-written from a page's detected links, the inferred reading order with its
-regions and a template's values, its
+document search's hits, a search pattern's hits under every switch, a
+selection's hits, quads and copied text, the five word-box formats' bytes,
+the links written from a page's detected links, every annotation's text, the
+inferred reading order with its regions, a page's vector data with its
+drawings and a template's values, its
 display list's replay of every fingerprinted page, the same pages drawn
 progressively and paused every k events, and the same pages drawn
 through a warm and a starved document cache, and under a warm and a starved
