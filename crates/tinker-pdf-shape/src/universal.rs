@@ -1315,10 +1315,14 @@ fn permissive(text: &[char]) -> Vec<(u16, ClusterType)> {
 /// **No property this crate reads separates the two.** Both matras are
 /// `Vowel_Dependent`; `Indic_Positional_Category` calls U+0CBE `Right` and
 /// U+1A66 the same. What separates them is which shaping *engine* the script
-/// belongs to, and choosing one per script is a second cluster model — the
-/// thing `docs/design/shaping.md` calls effectively unbounded and the reason
-/// milestone 5 is the roadmap's largest item. So the six cases stay unclaimed
-/// and this is the record of what they would cost.
+/// belongs to, and that is how it is settled: a Kannada run whose face
+/// declares `knd2` or `knda` is shaped by the second cluster model, the
+/// OpenType Indic model (`crate::indic`), whose initial reordering puts each
+/// matra where Kannada's `BeforeSubscript` class puts it, next to its base,
+/// and this function, which the Universal Shaping Engine's runs keep, moves no
+/// such matra. The six are bought there for none: `SHKNDA-2` is whole, and
+/// every `SHBALI` and `SHLANA` row holds, `SHLANA-2/6` with them. The table
+/// above is what the same move costs applied to every Brahmic run.
 pub(crate) fn reorder(categories: &[Category]) -> Option<Vec<usize>> {
     if !categories
         .iter()

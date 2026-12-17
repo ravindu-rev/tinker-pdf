@@ -199,6 +199,11 @@ pub(crate) struct Props {
     /// [`Buffer::propagate_attachments`] turns every one of them into a
     /// number, once, at the end.
     pub(crate) attached_to: Option<i32>,
+    /// What the OpenType Indic model reads of this glyph: its character's
+    /// class, whether it is its script's RA, and the position initial
+    /// reordering put it in, carried as [`Props::category`] is and for the
+    /// same reason. See [`Buffer::set_indic`].
+    pub(crate) indic: crate::indic::Place,
     /// Whether this glyph is the reph its syllable's `rphf` lookup produced.
     ///
     /// Unlike every other field here it is set from the **buffer** rather than
@@ -477,6 +482,31 @@ impl Buffer {
     /// What the cluster model calls the glyph at `at`, or `None` past the end.
     pub(crate) fn props_category(&self, at: usize) -> Option<Category> {
         self.props.get(at).map(|props| props.category)
+    }
+
+    /// Records what the OpenType Indic model reads of the glyph at `at`
+    /// (`crate::indic`).
+    ///
+    /// Set from the character before any lookup runs, as the category is, and
+    /// carried on the glyph from then on: a substitution's output keeps the
+    /// props of what it replaced, and a ligature its first component's. Final
+    /// reordering happens after the basic shaping features, when a conjunct
+    /// is one glyph standing for several characters, and it is the position
+    /// initial reordering gave each glyph that says where the main consonant
+    /// is and what a matra was.
+    pub(crate) fn set_indic(&mut self, at: usize, place: crate::indic::Place) {
+        if let Some(props) = self.props.get_mut(at) {
+            props.indic = place;
+        }
+    }
+
+    /// What the OpenType Indic model reads of the glyph at `at`, or the
+    /// default past the end. See [`Buffer::set_indic`].
+    pub(crate) fn props_indic(&self, at: usize) -> crate::indic::Place {
+        self.props
+            .get(at)
+            .map(|props| props.indic)
+            .unwrap_or_default()
     }
 
     /// Records that the glyph at `at` is the reph its syllable's `rphf`

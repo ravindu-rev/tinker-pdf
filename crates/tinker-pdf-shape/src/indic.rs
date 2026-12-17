@@ -54,8 +54,10 @@
 //! moves past what the longest took. A broken syllable's dotted circle is
 //! spent from `Limits::max_glyphs`, as the Universal Shaping Engine's is.
 
+use crate::common::Tag;
 use crate::unicode::{
-    general_class, indic_syllabic, mark_category, GeneralClass, IndicSyllabic, MarkCategory, Script,
+    canonical_decomposition, general_class, indic_positional, indic_syllabic, mark_category,
+    GeneralClass, IndicPositional, IndicSyllabic, MarkCategory, Script,
 };
 use crate::universal::ClusterType;
 
@@ -259,7 +261,7 @@ fn recognise(text: &[char], categories: &[Category], at: usize) -> (usize, Sylla
 
 /// Whether the character before `at` leaves `at` at a word's start: there is
 /// none, or it is no letter, mark or Indic character.
-fn starts_word(text: &[char], at: usize) -> bool {
+pub(crate) fn starts_word(text: &[char], at: usize) -> bool {
     let Some(previous) = at.checked_sub(1).and_then(|before| text.get(before)) else {
         return true;
     };
@@ -479,10 +481,587 @@ fn broken(mut walk: Walk<'_>) -> Option<usize> {
     Some(walk.end())
 }
 
+// --- initial reordering (FT-08.13) ----------------------------------------
+
+/// Where a member of a syllable stands once initial reordering has put it in
+/// place, in the order members are drawn.
+///
+/// *Identify key positions inside syllable* gives the structure — `Reph +
+/// HalfConsonant(s) + MainConsonant(s) + BelowBaseConsonant(s) +
+/// PostBaseConsonant(s) + PreBaseReorderingRa + MatrasAndSigns`, each
+/// consonant part with its halants and nuktas — and *Decompose and reorder
+/// Matras* puts each matra and sign by its script's *Character reordering
+/// classes*: before the first half form, after the main consonant, after the
+/// subjoined consonants, after the post-base ones. A matra's class is its
+/// position here.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Position {
+    /// The reph: RA and its halant opening the syllable, or a typed dot reph.
+    /// It stays first until final reordering moves it.
+    Reph,
+    /// A pre-base matra: class `BeforeHalf`, and Tamil's and Malayalam's
+    /// `BeforeMain`, both "before first half form in the syllable".
+    PreBaseMatra,
+    /// A consonant before the main one, with its nukta, its halant and a
+    /// joiner after it.
+    Half,
+    /// The main consonant — or the independent vowel or placeholder a
+    /// syllable stands on — and its nukta.
+    Base,
+    /// A matra of class `AfterMain`.
+    AfterMain,
+    /// A matra or sign of class `BeforeSubscript`.
+    BeforeSubscript,
+    /// A below-base consonant, with the halant before it.
+    BelowBase,
+    /// A matra or sign of class `AfterSubscript`.
+    AfterSubscript,
+    /// A post-base consonant, with the halant before it, and a pre-base
+    /// reordering one where it has no below-base form.
+    PostBase,
+    /// A matra or sign of class `AfterPostscript`.
+    AfterPostscript,
+    /// A syllable modifier or Vedic sign that no class moves: last, where the
+    /// grammar puts it.
+    #[default]
+    Modifier,
+}
+
+/// Each script's *Character reordering classes*, transcribed from its
+/// document: the matras and signs it lists, by the position their class puts
+/// them in. A character a table does not list is placed by [`class`]. RA,
+/// the reph, has a class of its own in each table, which final reordering
+/// reads.
+static CLASSES: &[(u32, u32, Position)] = {
+    use Position::{AfterMain, AfterPostscript, AfterSubscript, BeforeSubscript, PreBaseMatra};
+    &[
+        // Devanagari: 093F BeforeHalf; 0945-0948, 0941-0944, 0962, 0963,
+        // 093E, 0940, 0949-094C AfterSubscript.
+        (0x093E, 0x093E, AfterSubscript),
+        (0x093F, 0x093F, PreBaseMatra),
+        (0x0940, 0x094C, AfterSubscript),
+        (0x0962, 0x0963, AfterSubscript),
+        // Bengali: 09BF, 09C7, 09C8 BeforeHalf; 09C1-09C4, 09E2, 09E3
+        // AfterSubscript; 09BE, 09C0, 09D7 and 0981 AfterPostscript.
+        (0x0981, 0x0981, AfterPostscript),
+        (0x09BE, 0x09BE, AfterPostscript),
+        (0x09BF, 0x09BF, PreBaseMatra),
+        (0x09C0, 0x09C0, AfterPostscript),
+        (0x09C1, 0x09C4, AfterSubscript),
+        (0x09C7, 0x09C8, PreBaseMatra),
+        (0x09D7, 0x09D7, AfterPostscript),
+        (0x09E2, 0x09E3, AfterSubscript),
+        // Gurmukhi: 0A3F BeforeHalf; 0A47, 0A48, 0A4B, 0A4C AfterSubscript;
+        // 0A41, 0A42, 0A3E, 0A40 and 0A01, 0A02, 0A70, 0A71 AfterPostscript.
+        (0x0A01, 0x0A02, AfterPostscript),
+        (0x0A3E, 0x0A3E, AfterPostscript),
+        (0x0A3F, 0x0A3F, PreBaseMatra),
+        (0x0A40, 0x0A42, AfterPostscript),
+        (0x0A47, 0x0A48, AfterSubscript),
+        (0x0A4B, 0x0A4C, AfterSubscript),
+        (0x0A70, 0x0A71, AfterPostscript),
+        // Gujarati: 0ABF BeforeHalf; 0AC5, 0AC7, 0AC8 AfterSubscript (the
+        // document's table prints the middle one as "0AC"); 0AC1-0AC4, 0AE2,
+        // 0AE3, 0ABE, 0AC0, 0AC9, 0ACB, 0ACC AfterPostscript.
+        (0x0ABE, 0x0ABE, AfterPostscript),
+        (0x0ABF, 0x0ABF, PreBaseMatra),
+        (0x0AC0, 0x0AC4, AfterPostscript),
+        (0x0AC5, 0x0AC5, AfterSubscript),
+        (0x0AC7, 0x0AC8, AfterSubscript),
+        (0x0AC9, 0x0AC9, AfterPostscript),
+        (0x0ACB, 0x0ACC, AfterPostscript),
+        (0x0AE2, 0x0AE3, AfterPostscript),
+        // Odia: 0B47 BeforeHalf; 0B3F, 0B56 AfterMain; 0B41-0B43
+        // AfterSubscript; 0B3E, 0B40, 0B57 AfterPostscript; 0B01
+        // BeforeSubscript.
+        (0x0B01, 0x0B01, BeforeSubscript),
+        (0x0B3E, 0x0B3E, AfterPostscript),
+        (0x0B3F, 0x0B3F, AfterMain),
+        (0x0B40, 0x0B40, AfterPostscript),
+        (0x0B41, 0x0B43, AfterSubscript),
+        (0x0B47, 0x0B47, PreBaseMatra),
+        (0x0B56, 0x0B56, AfterMain),
+        (0x0B57, 0x0B57, AfterPostscript),
+        // Tamil: 0BC6-0BC8 BeforeMain; 0BC0 AfterSubscript; 0BBF, 0BC1, 0BC2,
+        // 0BBE, 0BD7 AfterPostscript.
+        (0x0BBE, 0x0BBF, AfterPostscript),
+        (0x0BC0, 0x0BC0, AfterSubscript),
+        (0x0BC1, 0x0BC2, AfterPostscript),
+        (0x0BC6, 0x0BC8, PreBaseMatra),
+        (0x0BD7, 0x0BD7, AfterPostscript),
+        // Telugu: 0C3E, 0C3F, 0C40, 0C46, 0C47, 0C4A-0C4C, 0C55, 0C56, 0C41,
+        // 0C42 BeforeSubscript; 0C43, 0C44 AfterSubscript.
+        (0x0C3E, 0x0C42, BeforeSubscript),
+        (0x0C43, 0x0C44, AfterSubscript),
+        (0x0C46, 0x0C47, BeforeSubscript),
+        (0x0C4A, 0x0C4C, BeforeSubscript),
+        (0x0C55, 0x0C56, BeforeSubscript),
+        // Kannada: 0CBF, 0CC6, 0CCC, 0CBE, 0CE2, 0CE3, 0CC1, 0CC2
+        // BeforeSubscript; 0CC3, 0CC4, 0CD5, 0CD6 AfterSubscript.
+        (0x0CBE, 0x0CBF, BeforeSubscript),
+        (0x0CC1, 0x0CC2, BeforeSubscript),
+        (0x0CC3, 0x0CC4, AfterSubscript),
+        (0x0CC6, 0x0CC6, BeforeSubscript),
+        (0x0CCC, 0x0CCC, BeforeSubscript),
+        (0x0CD5, 0x0CD6, AfterSubscript),
+        (0x0CE2, 0x0CE3, BeforeSubscript),
+        // Malayalam: 0D46, 0D47, 0D48 BeforeMain; 0D3E-0D43, 0D57
+        // AfterPostscript.
+        (0x0D3E, 0x0D43, AfterPostscript),
+        (0x0D46, 0x0D48, PreBaseMatra),
+        (0x0D57, 0x0D57, AfterPostscript),
+    ]
+};
+
+/// The position a table of [`CLASSES`] lists `c` at.
+fn listed(c: char) -> Option<Position> {
+    let code = c as u32;
+    CLASSES
+        .iter()
+        .find(|(first, last, _)| (*first..=*last).contains(&code))
+        .map(|(_, _, position)| *position)
+}
+
+/// Where initial reordering puts a matra or a sign of `category`: its
+/// script's class; for a two- or three-part matra the face could not
+/// decompose, the class of its first part, since *Indic clusters are subject
+/// to the following constraints* treats "a composite matra ... as belonging
+/// to all the classes from which its components belong" and the first is
+/// drawn first; for a matra no table lists, before the half forms where
+/// `Indic_Positional_Category` draws it left of its base, and where it was
+/// typed otherwise. Every other member is placed by [`initial`], and a sign
+/// no table lists stays last.
+fn class(c: char, category: Category) -> Position {
+    if !matches!(
+        category,
+        Category::Matra | Category::Modifier | Category::Vedic
+    ) {
+        return Position::Modifier;
+    }
+    if let Some(position) = listed(c) {
+        return position;
+    }
+    let first_part = canonical_decomposition(c).and_then(|parts| parts.first().copied());
+    if let Some(position) = first_part.and_then(listed) {
+        return position;
+    }
+    match category {
+        Category::Matra if indic_positional(c) == IndicPositional::Left => Position::PreBaseMatra,
+        Category::Matra => Position::AfterPostscript,
+        _ => Position::Modifier,
+    }
+}
+
+/// What the OpenType Indic model reads of a member of a syllable, carried on
+/// its glyph through every substitution (`crate::buffer::Buffer::set_indic`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Place {
+    /// Its character's class.
+    pub(crate) category: Category,
+    /// Whether its character is its script's RA ([`is_ra`]).
+    pub(crate) ra: bool,
+    /// Its position: a matra's or a sign's class until [`initial`] places
+    /// the syllable, and after it the position it gave.
+    pub(crate) position: Position,
+    /// Whether its syllable starts a word ([`starts_word`]), which is where
+    /// Bengali's `init` reaches a pre-base matra.
+    pub(crate) opens_word: bool,
+    /// Whether the glyph is what the face's `pref` made of a pre-base
+    /// reordering consonant and its halant, which final reordering moves.
+    pub(crate) pref: bool,
+}
+
+impl Place {
+    /// The place of `c`, in a syllable that starts a word or not.
+    pub(crate) fn of(c: char, opens_word: bool) -> Place {
+        let category = category(c);
+        Place {
+            category,
+            ra: is_ra(c),
+            position: class(c, category),
+            opens_word,
+            pref: false,
+        }
+    }
+}
+
+/// A form a consonant may take, which the face's features say it does or
+/// not: *Retrieving dynamic character properties*.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Form {
+    /// A reph, `rphf`.
+    Reph,
+    /// A pre-base reordering form, `pref`.
+    PreBase,
+    /// A below-base form, `blwf`.
+    BelowBase,
+    /// A post-base form, `pstf`.
+    PostBase,
+}
+
+impl Form {
+    /// The feature that forms it.
+    pub(crate) const fn feature(self) -> Tag {
+        match self {
+            Form::Reph => Tag::new(b"rphf"),
+            Form::PreBase => Tag::new(b"pref"),
+            Form::BelowBase => Tag::new(b"blwf"),
+            Form::PostBase => Tag::new(b"pstf"),
+        }
+    }
+
+    /// Whether the feature is asked of a consonant and the halant after it,
+    /// as `rphf` is, rather than of a halant and the consonant after it, as
+    /// `pref`, `blwf` and `pstf` are — in the version-2 model; "for fonts that
+    /// support the old implementation, all features are applied to Consonant
+    /// + Halant sequences".
+    pub(crate) const fn consonant_first(self) -> bool {
+        matches!(self, Form::Reph)
+    }
+}
+
+/// The positional features a member of a syllable is offered, each a mask
+/// bit `crate::shape` gives its glyph, so that a feature reaches one position
+/// of a syllable and not all of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Offered {
+    /// `rphf`: the syllable-initial RA and its halant, where they are a reph.
+    pub(crate) reph: bool,
+    /// `half`: the consonants before the main one, with their halants,
+    /// unless a `ZWNJ` follows the halant.
+    pub(crate) half: bool,
+    /// `blwf`: the halant and consonant pairs after the main consonant.
+    pub(crate) below: bool,
+    /// `pstf`: the same pairs.
+    pub(crate) post: bool,
+    /// `pref`: the pre-base reordering consonant and its halant.
+    pub(crate) pref: bool,
+    /// `init`: a Bengali pre-base matra in a syllable that starts a word.
+    pub(crate) initial: bool,
+}
+
+/// What initial reordering decides for one syllable.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Initial {
+    /// Each member's position, in the order the members came.
+    pub(crate) positions: Vec<Position>,
+    /// The features each member is offered, in the same order.
+    pub(crate) offered: Vec<Offered>,
+    /// The order the members are put in: the member drawn `n`th is
+    /// `order[n]`.
+    pub(crate) order: Vec<usize>,
+    /// Whether the syllable opens with a typed dot reph, a reph already.
+    pub(crate) typed_reph: bool,
+}
+
+/// *Reorder characters*, steps 1 to 3, over one syllable's members, each
+/// with its glyph: the reph, the base consonant, each member's position, the
+/// features each is offered, and the order the syllable is put in.
+///
+/// `forms` answers whether a consonant's glyph takes a form, given the halant
+/// glyph beside it — the face's answer, which `crate::shape` asks through
+/// `Layout::would_substitute`. `old_model` is a face that declares only the
+/// original script tag, whose below- and post-base features are written for a
+/// consonant and then its halant, so each such pair is put in that order.
+///
+/// - **The reph** is RA and a halant opening the syllable, no joiner after
+///   them, a consonant, vowel or placeholder later in it, and the face giving
+///   RA a reph form; or a typed dot reph. A joiner after the halant "should
+///   prevent formation and re-ordering of reph".
+/// - **The base**, step 1: the independent vowel or placeholder a vowel-based
+///   or stand-alone syllable stands on, or a broken one's dotted circle;
+///   otherwise "starting from the end of the syllable, move backwards until a
+///   consonant is found that does not have a below-base or post-base form
+///   (post-base forms have to follow below-base forms), or that is not a
+///   pre-base reordering Ra, or arrive at the first consonant", the reph's RA
+///   no candidate. A consonant has a below-base, post-base or pre-base form
+///   only where a halant stands right before it, the halant and consonant
+///   pair the features are written for.
+/// - **The positions**, step 2: the consonants before the base are half
+///   forms, those after it below-base or post-base by their forms; a halant
+///   goes with the consonant after it where it opens a pair after the base
+///   and with what is before it otherwise; a nukta, a joiner and the
+///   anudatta go with what is before them; each matra and sign at its class.
+///   The members are sorted by position, those of one position keeping their
+///   order, and step 3 then puts a nukta before a halant or a Vedic sign it
+///   follows.
+/// - **The offers**: see [`Offered`].
+///
+/// A syllable with no base — a broken one where the face has no dotted
+/// circle — is left as it came, offered nothing.
+pub(crate) fn initial(
+    members: &[(Place, u16)],
+    script: Script,
+    old_model: bool,
+    forms: &mut dyn FnMut(Form, u16, u16) -> bool,
+) -> Initial {
+    let count = members.len();
+    let category = |at: usize| members.get(at).map(|(place, _)| place.category);
+    let glyph = |at: usize| members.get(at).map_or(0, |(_, glyph)| *glyph);
+    let based = |at: usize| {
+        matches!(
+            category(at),
+            Some(Category::Consonant | Category::Vowel | Category::Placeholder)
+        )
+    };
+    let mut positions: Vec<Position> = members.iter().map(|(place, _)| place.position).collect();
+    let mut offered = vec![Offered::default(); count];
+    let unmoved: Vec<usize> = (0..count).collect();
+
+    // The reph.
+    let typed_reph = category(0) == Some(Category::Repha);
+    let formed_reph = !typed_reph
+        && members
+            .first()
+            .is_some_and(|(place, _)| place.category == Category::Consonant && place.ra)
+        && category(1) == Some(Category::Halant)
+        && !matches!(category(2), Some(Category::Zwj | Category::Zwnj))
+        && (2..count).any(based)
+        && forms(Form::Reph, glyph(0), glyph(1));
+    let start = if typed_reph {
+        1
+    } else if formed_reph {
+        2
+    } else {
+        0
+    };
+    for slot in positions.iter_mut().take(start) {
+        *slot = Position::Reph;
+    }
+    if formed_reph {
+        for offer in offered.iter_mut().take(2) {
+            offer.reph = true;
+        }
+    }
+
+    // The base, and the forms of the consonants after it. A consonant has a
+    // below-base, post-base or pre-base form only where a halant stands right
+    // before it.
+    let ask = |at: usize, forms: &mut dyn FnMut(Form, u16, u16) -> bool| -> (bool, bool, bool) {
+        let halant = at.saturating_sub(1);
+        if at <= start || category(halant) != Some(Category::Halant) {
+            return (false, false, false);
+        }
+        let (consonant, halant) = (glyph(at), glyph(halant));
+        (
+            forms(Form::BelowBase, consonant, halant),
+            forms(Form::PostBase, consonant, halant),
+            forms(Form::PreBase, consonant, halant),
+        )
+    };
+    let mut after: Vec<(usize, Position)> = Vec::new();
+    let mut pref: Option<usize> = None;
+    let consonants: Vec<usize> = (start..count)
+        .filter(|at| category(*at) == Some(Category::Consonant))
+        .collect();
+    let stands_on = (start..count)
+        .find(|at| matches!(category(*at), Some(Category::Vowel | Category::Placeholder)));
+    let base = if let Some(base) = stands_on {
+        for &at in consonants.iter().filter(|at| **at > base) {
+            let (below, _, is_pref) = ask(at, forms);
+            after.push((
+                at,
+                if below {
+                    Position::BelowBase
+                } else {
+                    Position::PostBase
+                },
+            ));
+            if is_pref && pref.is_none() {
+                pref = Some(at);
+            }
+        }
+        Some(base)
+    } else if let Some(&first) = consonants.first() {
+        let mut base = first;
+        let mut seen_below = false;
+        for &at in consonants.iter().rev() {
+            if at == first {
+                break;
+            }
+            let (below, post, is_pref) = ask(at, forms);
+            let position = if below {
+                seen_below = true;
+                Position::BelowBase
+            } else if (post && !seen_below) || is_pref {
+                Position::PostBase
+            } else {
+                base = at;
+                break;
+            };
+            after.push((at, position));
+            if is_pref && pref.is_none() {
+                pref = Some(at);
+            }
+        }
+        Some(base)
+    } else {
+        None
+    };
+    let Some(base) = base else {
+        return Initial {
+            positions,
+            offered,
+            order: unmoved,
+            typed_reph,
+        };
+    };
+
+    // Each member's position: the consonants, vowels and placeholders first,
+    // then the halants, which take the consonant after them, then what goes
+    // with whatever is before it.
+    let of_consonant = |at: usize| {
+        after
+            .iter()
+            .find(|(consonant, _)| *consonant == at)
+            .map_or(Position::PostBase, |(_, position)| *position)
+    };
+    for (at, slot) in positions.iter_mut().enumerate().skip(start) {
+        if based(at) {
+            *slot = match at.cmp(&base) {
+                core::cmp::Ordering::Less => Position::Half,
+                core::cmp::Ordering::Equal => Position::Base,
+                core::cmp::Ordering::Greater => of_consonant(at),
+            };
+        }
+    }
+    for at in start..count {
+        let previous = at
+            .checked_sub(1)
+            .filter(|before| *before >= start)
+            .and_then(|before| positions.get(before).copied())
+            .unwrap_or(Position::Base);
+        let placed = match category(at) {
+            Some(Category::Halant) => {
+                let next = (at.saturating_add(1)..count).find(|next| {
+                    !matches!(
+                        category(*next),
+                        Some(Category::Zwj | Category::Zwnj | Category::Transparent)
+                    )
+                });
+                match next {
+                    Some(next) if at > base && category(next) == Some(Category::Consonant) => {
+                        positions.get(next).copied()
+                    }
+                    _ => Some(previous),
+                }
+            }
+            Some(
+                Category::Nukta
+                | Category::Zwj
+                | Category::Zwnj
+                | Category::Transparent
+                | Category::Anudatta
+                | Category::Repha
+                | Category::Other,
+            ) => Some(previous),
+            _ => None,
+        };
+        if let (Some(placed), Some(slot)) = (placed, positions.get_mut(at)) {
+            *slot = placed;
+        }
+    }
+
+    // The offers.
+    for (at, offer) in offered.iter_mut().enumerate().take(base).skip(start) {
+        offer.half = positions.get(at) == Some(&Position::Half);
+    }
+    // A half form is refused a consonant whose halant a `ZWNJ` follows: the
+    // whole group, from its consonant to the joiner.
+    for at in start..base {
+        if category(at) != Some(Category::Zwnj) {
+            continue;
+        }
+        let mut back = at;
+        loop {
+            if let Some(offer) = offered.get_mut(back) {
+                offer.half = false;
+            }
+            if back <= start || category(back) == Some(Category::Consonant) {
+                break;
+            }
+            back -= 1;
+        }
+    }
+    for (at, offer) in offered.iter_mut().enumerate().skip(base.saturating_add(1)) {
+        if matches!(
+            positions.get(at),
+            Some(Position::BelowBase | Position::PostBase)
+        ) {
+            offer.below = true;
+            offer.post = true;
+        }
+    }
+    if let Some(at) = pref {
+        let halant = at.saturating_sub(1);
+        let pair = if category(halant) == Some(Category::Halant) {
+            halant..at.saturating_add(1)
+        } else {
+            at..at.saturating_add(1)
+        };
+        for offer in offered.get_mut(pair).into_iter().flatten() {
+            offer.pref = true;
+        }
+    }
+    if script == Script::Bengali && members.first().is_some_and(|(place, _)| place.opens_word) {
+        for (offer, position) in offered.iter_mut().zip(&positions) {
+            offer.initial = *position == Position::PreBaseMatra;
+        }
+    }
+
+    // The order: sorted by position, a position's members in the order they
+    // came; then a nukta before the halant or Vedic sign it follows, and an
+    // original-model face's halant after the below- or post-base consonant it
+    // precedes.
+    let mut order = unmoved;
+    crate::sort::by_key(&mut order, |at| {
+        positions.get(*at).copied().unwrap_or_default()
+    });
+    for n in 1..count {
+        let Some(pair) = order.get_mut(n - 1..=n) else {
+            continue;
+        };
+        let (first, second) = match pair {
+            [first, second] => (*first, *second),
+            _ => continue,
+        };
+        let nukta_late = category(second) == Some(Category::Nukta)
+            && matches!(category(first), Some(Category::Halant | Category::Vedic));
+        let pair_after_base = old_model
+            && category(first) == Some(Category::Halant)
+            && category(second) == Some(Category::Consonant)
+            && matches!(
+                positions.get(second),
+                Some(Position::BelowBase | Position::PostBase)
+            );
+        if nukta_late || pair_after_base {
+            pair.reverse();
+        }
+    }
+    Initial {
+        positions,
+        offered,
+        order,
+        typed_reph,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{category, is_ra, syllables, takes, Category, Syllable};
+    use super::{
+        category, class, initial, is_ra, syllables, takes, Category, Form, Initial, Offered, Place,
+        Position, Syllable,
+    };
+    use crate::common::Tag;
+    use crate::limits::Limits;
     use crate::unicode::Script;
+    use crate::Layout;
+    use tinker_pdf_font::Sfnt;
+
+    /// The Kannada face `SHKNDA-2` and `SHKNDA-3` shape against, which
+    /// declares `knd2`.
+    const KANNADA_FACE: &[u8] =
+        include_bytes!("../data/text-rendering-tests/fonts/NotoSansKannada-Regular.ttf");
 
     /// `text`'s syllables.
     fn cut(text: &str) -> Vec<(u16, Syllable)> {
@@ -694,5 +1273,316 @@ mod tests {
             cut("\u{0C95}\u{034F}\u{0CCD}\u{0C95}\u{FE00}"),
             [(1, Consonant); 5]
         );
+    }
+
+    /// One syllable of `text` placed through `NotoSansKannada`, the face
+    /// answering each form as `crate::shape` asks it.
+    fn kannada(text: &str) -> Initial {
+        let face = Sfnt::parse(KANNADA_FACE).expect("the face parses");
+        let layout = Layout::parse(&face);
+        let members: Vec<(Place, u16)> = text
+            .chars()
+            .map(|c| (Place::of(c, true), face.glyph_for_char(c).unwrap_or(0)))
+            .collect();
+        let mut forms = |form: Form, consonant: u16, halant: u16| {
+            let pair = if form.consonant_first() {
+                [consonant, halant]
+            } else {
+                [halant, consonant]
+            };
+            layout.would_substitute(
+                Tag::new(b"knd2"),
+                None,
+                &[Tag::new(b"locl"), form.feature()],
+                &pair,
+                Limits::DEFAULT,
+            )
+        };
+        initial(&members, Script::Kannada, false, &mut forms)
+    }
+
+    /// The members of `text`, glyph `n + 1` for its `n`th character, placed
+    /// with the forms `has` states.
+    fn stated(text: &str, script: Script, old_model: bool, has: &[(Form, u16)]) -> Initial {
+        let members: Vec<(Place, u16)> = text
+            .chars()
+            .zip(1u16..)
+            .map(|(c, glyph)| (Place::of(c, true), glyph))
+            .collect();
+        let mut forms = |form: Form, consonant: u16, _halant: u16| {
+            has.iter()
+                .any(|(stated, glyph)| *stated == form && *glyph == consonant)
+        };
+        initial(&members, script, old_model, &mut forms)
+    }
+
+    /// Who is offered a feature, as the indices of the members offered it.
+    fn offered(placed: &Initial, which: fn(&Offered) -> bool) -> Vec<usize> {
+        (0..placed.offered.len())
+            .filter(|at| placed.offered.get(*at).is_some_and(which))
+            .collect()
+    }
+
+    /// FT-08.13: the base, found from the end of the syllable through
+    /// `NotoSansKannada`'s `blwf`, which gives every Kannada consonant after a
+    /// halant a below-base form, so the first consonant is the base.
+    /// `SHKNDA-2/1`'s NA VIRAMA NA AA puts the matra next to its base, as
+    /// Kannada's `BeforeSubscript` has it, and `SHKNDA-2/8`'s second syllable,
+    /// NA VIRAMA PHA VIRAMA LA E, likewise.
+    #[test]
+    fn the_base_is_the_first_consonant_where_the_rest_take_below_base_forms() {
+        use Position::{Base, BeforeSubscript, BelowBase};
+        let placed = kannada("\u{0CA8}\u{0CCD}\u{0CA8}\u{0CBE}");
+        assert_eq!(
+            placed.positions,
+            [Base, BelowBase, BelowBase, BeforeSubscript]
+        );
+        assert_eq!(placed.order, [0, 3, 1, 2]);
+        assert_eq!(offered(&placed, |offer| offer.below), [1, 2]);
+        assert_eq!(offered(&placed, |offer| offer.post), [1, 2]);
+        assert!(offered(&placed, |offer| offer.half).is_empty());
+
+        let placed = kannada("\u{0CA8}\u{0CCD}\u{0CAB}\u{0CCD}\u{0CB2}\u{0CC6}");
+        assert_eq!(
+            placed.positions,
+            [
+                Base,
+                BelowBase,
+                BelowBase,
+                BelowBase,
+                BelowBase,
+                BeforeSubscript
+            ]
+        );
+        assert_eq!(placed.order, [0, 5, 1, 2, 3, 4]);
+        assert_eq!(offered(&placed, |offer| offer.below), [1, 2, 3, 4]);
+    }
+
+    /// `SHKNDA-3/31`'s KA VIRAMA SSA I: the akhand pair's SSA has a below-base
+    /// form, KA is the base, and the matra goes between them, where the
+    /// face's `akhn` reads past it; a syllable with no consonant after its
+    /// base moves nothing, `SHKNDA-2/5`'s DDA and the three parts of OO.
+    #[test]
+    fn each_matra_goes_where_its_class_puts_it() {
+        use Position::{AfterSubscript, Base, BeforeSubscript, BelowBase, Modifier};
+        let placed = kannada("\u{0C95}\u{0CCD}\u{0CB7}\u{0CBF}");
+        assert_eq!(
+            placed.positions,
+            [Base, BelowBase, BelowBase, BeforeSubscript]
+        );
+        assert_eq!(placed.order, [0, 3, 1, 2]);
+        let placed = kannada("\u{0CA1}\u{0CC6}\u{0CC2}\u{0CD5}\u{0C82}");
+        assert_eq!(
+            placed.positions,
+            [
+                Base,
+                BeforeSubscript,
+                BeforeSubscript,
+                AfterSubscript,
+                Modifier
+            ]
+        );
+        assert_eq!(placed.order, [0, 1, 2, 3, 4]);
+    }
+
+    /// The reph: RA and its halant opening a syllable with a consonant after
+    /// them, `SHKNDA-2/12`'s second syllable, where the face's `rphf` forms
+    /// one; with nothing after them, `SHKNDA-2/7`'s end, they are the base and
+    /// its halant; a joiner after the halant forbids it.
+    #[test]
+    fn a_reph_is_ra_and_its_halant_before_a_base() {
+        use Position::{Base, BelowBase, Half, Reph};
+        let placed = kannada("\u{0CB0}\u{0CCD}\u{0C9A}\u{0CCD}");
+        assert_eq!(placed.positions, [Reph, Reph, Base, Base]);
+        assert_eq!(offered(&placed, |offer| offer.reph), [0, 1]);
+        assert_eq!(placed.order, [0, 1, 2, 3]);
+
+        let placed = kannada("\u{0CB0}\u{0CCD}");
+        assert_eq!(placed.positions, [Base, Base]);
+        assert!(offered(&placed, |offer| offer.reph).is_empty());
+
+        let placed = kannada("\u{0CB0}\u{0CCD}\u{200D}\u{0C95}");
+        assert!(offered(&placed, |offer| offer.reph).is_empty());
+        assert_eq!(placed.positions, [Half, Half, Half, Base]);
+
+        // RA, VIRAMA, KA, VIRAMA, NA: the reph, the base after it, and a
+        // below-base NA.
+        let placed = kannada("\u{0CB0}\u{0CCD}\u{0C95}\u{0CCD}\u{0CA8}");
+        assert_eq!(placed.positions, [Reph, Reph, Base, BelowBase, BelowBase]);
+    }
+
+    /// A vowel-based syllable stands on its vowel: `SHKNDA-3/31`'s AA VIRAMA
+    /// YA, YA below it.
+    #[test]
+    fn a_vowel_based_syllable_stands_on_its_vowel() {
+        use Position::{Base, BelowBase};
+        let placed = kannada("\u{0C86}\u{0CCD}\u{0CAF}");
+        assert_eq!(placed.positions, [Base, BelowBase, BelowBase]);
+        assert_eq!(offered(&placed, |offer| offer.below), [1, 2]);
+    }
+
+    /// "Post-base forms have to follow below-base forms": walking back from
+    /// the end, a consonant that has only a post-base form before one that
+    /// has a below-base form is the base; after it, it is post-base.
+    #[test]
+    fn post_base_forms_have_to_follow_below_base_ones() {
+        use Position::{Base, BelowBase, Half, PostBase};
+        // KA VIRAMA KHA VIRAMA GA: KHA (glyph 3) post-base, GA (5) below-base.
+        let text = "\u{0C95}\u{0CCD}\u{0C96}\u{0CCD}\u{0C97}";
+        let has = [(Form::PostBase, 3), (Form::BelowBase, 5)];
+        let placed = stated(text, Script::Kannada, false, &has);
+        assert_eq!(placed.positions, [Half, Half, Base, BelowBase, BelowBase]);
+        assert_eq!(offered(&placed, |offer| offer.half), [0, 1]);
+        // The other way round: KHA below-base, GA post-base after it.
+        let has = [(Form::BelowBase, 3), (Form::PostBase, 5)];
+        let placed = stated(text, Script::Kannada, false, &has);
+        assert_eq!(
+            placed.positions,
+            [Base, BelowBase, BelowBase, PostBase, PostBase]
+        );
+    }
+
+    /// A pre-base reordering consonant is no base and is offered `pref` with
+    /// its halant; a consonant with none of the three forms is the base.
+    #[test]
+    fn a_pre_base_reordering_consonant_is_no_base() {
+        use Position::{Base, Half, PostBase};
+        // KA VIRAMA RA, RA (glyph 3) with a pre-base reordering form.
+        let placed = stated(
+            "\u{0C95}\u{0CCD}\u{0CB0}",
+            Script::Kannada,
+            false,
+            &[(Form::PreBase, 3)],
+        );
+        assert_eq!(placed.positions, [Base, PostBase, PostBase]);
+        assert_eq!(offered(&placed, |offer| offer.pref), [1, 2]);
+        // With no form at all the last consonant is the base.
+        let placed = stated("\u{0C95}\u{0CCD}\u{0CB0}", Script::Kannada, false, &[]);
+        assert_eq!(placed.positions, [Half, Half, Base]);
+    }
+
+    /// "The shaping engine must take specific actions to prevent half forms
+    /// for a sequence of Consonant + Halant + ZWNJ": no `half` there, and
+    /// `half` with a `ZWJ`, which asks for one. A consonant a joiner keeps
+    /// from its halant has no below-base form, and is the base.
+    #[test]
+    fn a_non_joiner_after_a_halant_refuses_a_half_form() {
+        use Position::{Base, Half};
+        let below = [(Form::BelowBase, 4)];
+        let placed = stated(
+            "\u{0915}\u{094D}\u{200C}\u{0937}",
+            Script::Devanagari,
+            false,
+            &below,
+        );
+        assert_eq!(placed.positions, [Half, Half, Half, Base]);
+        assert!(offered(&placed, |offer| offer.half).is_empty());
+        let placed = stated(
+            "\u{0915}\u{094D}\u{200D}\u{0937}",
+            Script::Devanagari,
+            false,
+            &below,
+        );
+        assert_eq!(placed.positions, [Half, Half, Half, Base]);
+        assert_eq!(offered(&placed, |offer| offer.half), [0, 1, 2]);
+    }
+
+    /// A face that declares only the original tag has its pairs after the
+    /// base put consonant first, as its features are written.
+    #[test]
+    fn an_original_model_face_takes_its_pairs_consonant_first() {
+        let text = "\u{0C95}\u{0CCD}\u{0CA8}";
+        let has = [(Form::BelowBase, 3)];
+        assert_eq!(stated(text, Script::Kannada, false, &has).order, [0, 1, 2]);
+        assert_eq!(stated(text, Script::Kannada, true, &has).order, [0, 2, 1]);
+    }
+
+    /// A pre-base matra goes before the half forms, after the reph; Bengali's
+    /// `init` reaches it where its syllable starts a word.
+    #[test]
+    fn a_pre_base_matra_goes_before_the_half_forms() {
+        use Position::{Base, Half, PreBaseMatra, Reph};
+        // RA VIRAMA KA VIRAMA TA I, in Devanagari, KA with no form: the reph,
+        // KA a half form, TA the base, I before KA.
+        let placed = stated(
+            "\u{0930}\u{094D}\u{0915}\u{094D}\u{0924}\u{093F}",
+            Script::Devanagari,
+            false,
+            &[(Form::Reph, 1)],
+        );
+        assert_eq!(
+            placed.positions,
+            [Reph, Reph, Half, Half, Base, PreBaseMatra]
+        );
+        assert_eq!(placed.order, [0, 1, 5, 2, 3, 4]);
+        assert!(offered(&placed, |offer| offer.initial).is_empty());
+        // Bengali KA E, at a word's start and not.
+        let placed = stated("\u{0995}\u{09C7}", Script::Bengali, false, &[]);
+        assert_eq!(placed.order, [1, 0]);
+        assert_eq!(offered(&placed, |offer| offer.initial), [1]);
+        let members: Vec<(Place, u16)> = "\u{0995}\u{09C7}"
+            .chars()
+            .zip(1u16..)
+            .map(|(c, glyph)| (Place::of(c, false), glyph))
+            .collect();
+        let placed = initial(&members, Script::Bengali, false, &mut |_, _, _| false);
+        assert!(offered(&placed, |offer| offer.initial).is_empty());
+    }
+
+    /// A typed dot reph is the reph, and a nukta goes before a halant it
+    /// follows; a broken syllable with no dotted circle has no base and is
+    /// left as it came.
+    #[test]
+    fn a_typed_reph_is_one_and_a_nukta_precedes_its_halant() {
+        use Position::{Base, Reph};
+        let placed = stated("\u{0D4E}\u{0D15}", Script::Malayalam, false, &[]);
+        assert!(placed.typed_reph);
+        assert_eq!(placed.positions, [Reph, Base]);
+        let members: Vec<(Place, u16)> = "\u{0C95}\u{0CCD}\u{0CBC}"
+            .chars()
+            .zip(1u16..)
+            .map(|(c, glyph)| (Place::of(c, true), glyph))
+            .collect();
+        let placed = initial(&members, Script::Kannada, false, &mut |_, _, _| false);
+        assert_eq!(placed.order, [0, 2, 1]);
+        let placed = stated("\u{0CBF}\u{0C82}", Script::Kannada, false, &[]);
+        assert_eq!(placed.order, [0, 1]);
+        assert_eq!(placed.offered, [Offered::default(); 2]);
+    }
+
+    /// Each script's reordering classes, a row of each table, and what a
+    /// character no table lists takes.
+    #[test]
+    fn each_matra_takes_its_scripts_class() {
+        use Position::{
+            AfterMain, AfterPostscript, AfterSubscript, BeforeSubscript, Modifier, PreBaseMatra,
+        };
+        for (c, expected) in [
+            ('\u{093F}', PreBaseMatra),    // DEVANAGARI I
+            ('\u{0940}', AfterSubscript),  // DEVANAGARI II
+            ('\u{09BE}', AfterPostscript), // BENGALI AA
+            ('\u{0981}', AfterPostscript), // BENGALI CANDRABINDU
+            ('\u{0A3F}', PreBaseMatra),    // GURMUKHI I
+            ('\u{0A47}', AfterSubscript),  // GURMUKHI EE
+            ('\u{0AC7}', AfterSubscript),  // GUJARATI E
+            ('\u{0AC1}', AfterPostscript), // GUJARATI U
+            ('\u{0B3F}', AfterMain),       // ORIYA I
+            ('\u{0B01}', BeforeSubscript), // ORIYA CANDRABINDU
+            ('\u{0BC6}', PreBaseMatra),    // TAMIL E
+            ('\u{0BC0}', AfterSubscript),  // TAMIL II
+            ('\u{0C43}', AfterSubscript),  // TELUGU VOCALIC R
+            ('\u{0C41}', BeforeSubscript), // TELUGU U
+            ('\u{0CC6}', BeforeSubscript), // KANNADA E
+            ('\u{0CD5}', AfterSubscript),  // KANNADA LENGTH MARK
+            ('\u{0D46}', PreBaseMatra),    // MALAYALAM E
+            ('\u{0D57}', AfterPostscript), // MALAYALAM AU LENGTH MARK
+            ('\u{0CCA}', BeforeSubscript), // KANNADA O, undecomposed: its E
+            ('\u{094E}', PreBaseMatra),    // DEVANAGARI PRISHTHAMATRA E, Left
+            ('\u{0955}', AfterPostscript), // DEVANAGARI CANDRA LONG E, unlisted
+            ('\u{0902}', Modifier),        // DEVANAGARI ANUSVARA, unlisted
+            ('\u{0915}', Modifier),        // a consonant: initial reordering's
+        ] {
+            assert_eq!(class(c, category(c)), expected, "U+{:04X}", c as u32);
+        }
     }
 }

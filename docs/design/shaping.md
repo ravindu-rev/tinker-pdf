@@ -1129,7 +1129,7 @@ loses no passing case, so it is **not** applied: FT-08.16 records the gap in
     `SHAPING` do not move.
 11. **FT-08.12, the query** (landed). `synthetic.rs`'s
     `would_substitute_answers_without_substituting`.
-12. **FT-08.13, base finding and initial reordering.** `SHKNDA-2` reaches 16
+12. **FT-08.13, base finding and initial reordering** (landed). `SHKNDA-2` reaches 16
     of 16 with `SHKNDA-1` at 34 and `SHKNDA-3` at 31, every `SHBALI` and
     `SHLANA` row held; `indic.rs`'s base-finding tests over `NotoSansKannada`
     syllables; a Kannada `shape_text` fuzz seed.

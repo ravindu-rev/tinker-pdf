@@ -86,6 +86,11 @@ pub(crate) struct Runner<'a, 'g> {
     /// (`docs/design/shaping.md`, *What a cluster confines*). See
     /// [`Runner::per_syllable`].
     confined: bool,
+    /// Whether this run is a question asked of the face rather than a stage
+    /// of a run ([`would_substitute`]), which the tests' records of a run's
+    /// probes and of its lookups leave out.
+    #[cfg(test)]
+    asking: bool,
 }
 
 /// What a lookup's subtables could apply at, so a position none of them
@@ -526,6 +531,8 @@ impl<'a, 'g> Runner<'a, 'g> {
             mask: !0,
             covered: &[],
             confined: true,
+            #[cfg(test)]
+            asking: false,
         }
     }
 
@@ -724,7 +731,7 @@ impl<'a, 'g> Runner<'a, 'g> {
                 .and_then(Option::as_deref)
                 .filter(|held| held.answers_under(&self.limits));
             #[cfg(test)]
-            let before = crate::trace::recording().then(|| buffer.clone());
+            let before = (crate::trace::recording() && !self.asking).then(|| buffer.clone());
             self.run_lookup(buffer, *index, *mask, held);
             #[cfg(test)]
             if let Some(before) = before {
@@ -781,14 +788,16 @@ impl<'a, 'g> Runner<'a, 'g> {
         }
         self.charge(held.subtables.max(1));
         #[cfg(test)]
-        probes::record(probes::Probe {
-            table: self.table,
-            lookup: index,
-            glyph: glyph.unwrap_or(0),
-            resolved: 0,
-            probed: 0,
-            holding: Some(0),
-        });
+        if !self.asking {
+            probes::record(probes::Probe {
+                table: self.table,
+                lookup: index,
+                glyph: glyph.unwrap_or(0),
+                resolved: 0,
+                probed: 0,
+                holding: Some(0),
+            });
+        }
         #[cfg(not(test))]
         let _ = index;
         true
@@ -961,6 +970,7 @@ impl<'a, 'g> Runner<'a, 'g> {
                 holding: held.zip(glyph).map(|(held, glyph)| held.holding(glyph)),
             },
             depth,
+            asking: self.asking,
         };
         if !self.spend() {
             return None;
@@ -1831,6 +1841,10 @@ pub(crate) fn would_substitute(
     }
     let mut buffer = Buffer::from_glyphs(glyphs);
     let mut runner = Runner::new(Table::Gsub, gsub.lookups(), gdef, limits);
+    #[cfg(test)]
+    {
+        runner.asking = true;
+    }
     runner.run(&mut buffer, &lookups);
     let out: Vec<u16> = buffer.glyphs().iter().map(|glyph| glyph.glyph).collect();
     out != glyphs && (glyphs.len() == 1 || out.len() == 1)
@@ -1916,15 +1930,17 @@ pub(crate) mod probes {
     }
 
     /// Records its probe when the attempt returns, by whichever return, if
-    /// the attempt was a run's own rather than a nested lookup's.
+    /// the attempt was a run's own rather than a nested lookup's, or one of a
+    /// question asked of the face.
     pub(crate) struct Recorder {
         pub(crate) probe: Probe,
         pub(crate) depth: u32,
+        pub(crate) asking: bool,
     }
 
     impl Drop for Recorder {
         fn drop(&mut self) {
-            if self.depth == 0 {
+            if self.depth == 0 && !self.asking {
                 record(self.probe);
             }
         }

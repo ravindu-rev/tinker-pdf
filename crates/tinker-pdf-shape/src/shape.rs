@@ -1368,6 +1368,14 @@ impl<'a> Shaper<'a> {
             #[cfg(test)]
             crate::trace::stage("dotted circles", &buffer);
         }
+        // The OpenType Indic model puts each syllable in place before any
+        // lookup runs: its reph and base found, each member positioned and
+        // offered its positional features. See [`Shaper::place_syllables`].
+        if opentype && plan == Plan::Indic {
+            self.place_syllables(&mut buffer, run.script, limits);
+            #[cfg(test)]
+            crate::trace::stage("initial reordering", &buffer);
+        }
         if let Some((morx, feat)) = chain {
             self.run_chain(&morx, feat.as_ref(), &mut buffer, &limits, &mut warnings);
         } else if let Some(gsub) = self.layout.gsub() {
@@ -1381,11 +1389,15 @@ impl<'a> Shaper<'a> {
             for (index, stage) in stages.iter().enumerate() {
                 // The pair `rphf` was offered has to still be a pair. See
                 // [`withdraw_broken_repha_pairs`].
-                if plan.is_brahmic() && index == USE_RPHF_STAGE {
+                if plan.rphf_stage() == Some(index) {
                     withdraw_broken_repha_pairs(&mut buffer);
                 }
+                // And the pair `pref` is offered. See [`withdraw_broken_pref_pairs`].
+                if plan == Plan::Indic && index == INDIC_PREF_STAGE {
+                    withdraw_broken_pref_pairs(&mut buffer);
+                }
                 let wanted: Vec<(Tag, u32)> =
-                    stage.iter().map(|tag| (*tag, feature_mask(*tag))).collect();
+                    stage.iter().map(|tag| (*tag, plan.mask(*tag))).collect();
                 let lookups = self.lookups_for(gsub, script, wanted, &limits);
                 // Each stage confines its rules to a cluster or lets them
                 // reach across, as the feature group it runs is applied; see
@@ -1412,17 +1424,31 @@ impl<'a> Shaper<'a> {
                 // Which syllables actually got a reph, asked here and nowhere
                 // else because here is the only moment the answer is
                 // unambiguous; see [`Buffer::set_repha`] and [`mark_repha`].
-                if plan.is_brahmic() && index == USE_RPHF_STAGE {
+                if plan.rphf_stage() == Some(index) {
                     mark_repha(&mut buffer);
+                }
+                // Which syllables' `pref` made a pre-base reordering form,
+                // asked where `mark_repha` asks of `rphf`. See [`mark_pref`].
+                if plan == Plan::Indic && index == INDIC_PREF_STAGE {
+                    mark_pref(&mut buffer);
                 }
                 // The Universal Shaping Engine's one reordering pause. It sits
                 // where it does because the basic features build the conjuncts
                 // and the presentation features expect them already in visual
                 // order; see `crate::universal`.
-                if plan.is_brahmic() && index == USE_REORDER_AFTER {
+                if plan == Plan::Universal && index == USE_REORDER_AFTER {
                     reorder_syllables(&mut buffer);
                     #[cfg(test)]
                     crate::trace::stage("reorder", &buffer);
+                }
+                // The OpenType Indic model's final reordering, after the
+                // basic shaping forms and before the presentation forms.
+                if plan == Plan::Indic && index == INDIC_FINAL_AFTER {
+                    for range in buffer.syllable_ranges() {
+                        move_repha(&mut buffer, range);
+                    }
+                    #[cfg(test)]
+                    crate::trace::stage("final reordering", &buffer);
                 }
             }
         }
@@ -1797,7 +1823,28 @@ impl<'a> Shaper<'a> {
         let syllables: Vec<u16> = clusters.iter().map(|(number, _)| *number).collect();
         let categories: Vec<universal::Category> =
             letters.iter().map(|c| universal::category(*c)).collect();
-        let rphf = repha_positions(&syllables, &categories);
+        // The OpenType Indic model offers `rphf` where it finds a reph, at
+        // [`Shaper::place_syllables`]; the Universal Shaping Engine's offer is
+        // made here, from the text.
+        let rphf = if plan == Plan::Indic {
+            vec![false; letters.len()]
+        } else {
+            repha_positions(&syllables, &categories)
+        };
+        // Where each syllable starts, which is where whether it starts a word
+        // is read: Bengali's `init` reaches a pre-base matra there.
+        let mut opens = vec![false; letters.len()];
+        if plan == Plan::Indic {
+            let mut first = 0usize;
+            for at in 0..letters.len() {
+                if at == 0 || syllables.get(at) != syllables.get(at - 1) {
+                    first = at;
+                }
+                if let Some(slot) = opens.get_mut(at) {
+                    *slot = indic::starts_word(&letters, first);
+                }
+            }
+        }
         for (at, index) in from.iter().enumerate() {
             if let Some((syllable, kind)) = clusters.get(*index) {
                 buffer.set_syllable(at, *syllable);
@@ -1808,6 +1855,11 @@ impl<'a> Shaper<'a> {
             }
             if rphf.get(*index) == Some(&true) {
                 buffer.set_mask(at, Buffer::GLOBAL | MASK_RPHF);
+            }
+            if plan == Plan::Indic {
+                if let (Some(c), Some(opens)) = (letters.get(*index), opens.get(*index)) {
+                    buffer.set_indic(at, indic::Place::of(*c, *opens));
+                }
             }
         }
     }
@@ -1864,6 +1916,92 @@ impl<'a> Shaper<'a> {
             before.push(at);
         }
         buffer.insert_before(&before, circle, universal::category(DOTTED_CIRCLE));
+    }
+
+    /// The OpenType Indic model's *Reorder characters*, steps 1 to 3, over
+    /// every syllable of `buffer` ([`indic::initial`]): each glyph given its
+    /// position and the mask of each positional feature it is offered —
+    /// [`MASK_RPHF`] at a reph, [`MASK_HALF`] before the base, [`MASK_BLWF`]
+    /// and [`MASK_PSTF`] at the halant and consonant pairs after it,
+    /// [`MASK_PREF`] at a pre-base reordering one, [`MASK_INIT`] at a Bengali
+    /// pre-base matra opening a word — and the syllable put in order, its
+    /// clusters merged where anything moved ([`Buffer::reorder`]). A typed
+    /// dot reph is the syllable's reph from the start ([`Buffer::set_repha`]).
+    ///
+    /// Whether a consonant takes a form is the face's answer,
+    /// [`Layout::would_substitute`] over the consonant and its halant with
+    /// the form's feature and `locl` under the run's script tag and the
+    /// shaper's language, each answer asked once a run and bounded by the
+    /// run's `limits` (ruling 1). A face that declares only the original
+    /// script tag, `knda` and not `knd2`, is asked of the consonant and then
+    /// the halant for every form, and its pairs after the base are put in that
+    /// order. A broken syllable's dotted circle is its base.
+    fn place_syllables(&self, buffer: &mut Buffer, script: Script, limits: Limits) {
+        for at in 0..buffer.len() {
+            if buffer.glyph(at).is_some_and(|glyph| glyph.inserted) {
+                buffer.set_indic(at, indic::Place::of(DOTTED_CIRCLE, false));
+            }
+        }
+        let tag = self.layout.gsub().map(|gsub| self.script_tag(gsub, script));
+        let old_model = tag.is_some() && script.opentype_tags().get(1) == tag.as_ref();
+        let mut known: BTreeMap<(indic::Form, u16, u16), bool> = BTreeMap::new();
+        let mut forms = |form: indic::Form, consonant: u16, halant: u16| -> bool {
+            let Some(tag) = tag else {
+                return false;
+            };
+            if let Some(answer) = known.get(&(form, consonant, halant)) {
+                return *answer;
+            }
+            let pair = if old_model || form.consonant_first() {
+                [consonant, halant]
+            } else {
+                [halant, consonant]
+            };
+            let answer = self.layout.would_substitute(
+                tag,
+                self.language,
+                &[Tag::new(b"locl"), form.feature()],
+                &pair,
+                limits,
+            );
+            known.insert((form, consonant, halant), answer);
+            answer
+        };
+        for range in buffer.syllable_ranges() {
+            let members: Vec<(indic::Place, u16)> = range
+                .clone()
+                .map(|at| (buffer.props_indic(at), buffer.glyph_id(at).unwrap_or(0)))
+                .collect();
+            let placed = indic::initial(&members, script, old_model, &mut forms);
+            for (offset, at) in range.clone().enumerate() {
+                let Some((mut place, _)) = members.get(offset).copied() else {
+                    continue;
+                };
+                place.position = placed.positions.get(offset).copied().unwrap_or_default();
+                buffer.set_indic(at, place);
+                let offer = placed.offered.get(offset).copied().unwrap_or_default();
+                let mut mask = Buffer::GLOBAL;
+                for (offered, bit) in [
+                    (offer.reph, MASK_RPHF),
+                    (offer.half, MASK_HALF),
+                    (offer.below, MASK_BLWF),
+                    (offer.post, MASK_PSTF),
+                    (offer.pref, MASK_PREF),
+                    (offer.initial, MASK_INIT),
+                ] {
+                    if offered {
+                        mask |= bit;
+                    }
+                }
+                buffer.set_mask(at, mask);
+            }
+            if placed.typed_reph {
+                buffer.set_repha(range.start, true);
+            }
+            if placed.order.iter().enumerate().any(|(n, at)| n != *at) {
+                buffer.reorder(range, &placed.order);
+            }
+        }
     }
 
     /// Puts each glyph in the joining form its character is in.
@@ -2062,8 +2200,10 @@ enum Plan {
     Joining,
     /// [`USE_GSUB_STAGES`], syllables, and one reordering pause.
     Universal,
-    /// The OpenType Indic model's syllables ([`indic::syllables`]), over the
-    /// stages and the reordering pause [`Plan::Universal`] runs.
+    /// The OpenType Indic model: its syllables ([`indic::syllables`]), each
+    /// put in place before `GSUB` ([`indic::initial`]),
+    /// [`INDIC_GSUB_STAGES`] with the positional features masked, and final
+    /// reordering after the basic shaping forms.
     Indic,
     /// A caller who named their own features, taken at their word.
     AsAsked,
@@ -2074,6 +2214,30 @@ impl Plan {
     /// the OpenType Indic model's.
     const fn is_brahmic(self) -> bool {
         matches!(self, Plan::Universal | Plan::Indic)
+    }
+
+    /// The stage `rphf` runs in, where the plan has one.
+    const fn rphf_stage(self) -> Option<usize> {
+        match self {
+            Plan::Universal => Some(USE_RPHF_STAGE),
+            Plan::Indic => Some(INDIC_RPHF_STAGE),
+            Plan::Default | Plan::Joining | Plan::AsAsked => None,
+        }
+    }
+
+    /// The mask a feature is requested under in this plan: [`feature_mask`]'s,
+    /// and for the OpenType Indic model the positional features each at the
+    /// positions [`Shaper::place_syllables`] offered it — `half`, `blwf`,
+    /// `pstf` and `pref` reach only those glyphs, where every other plan
+    /// requests them over the whole run.
+    const fn mask(self, tag: Tag) -> u32 {
+        match (self, tag.0) {
+            (Plan::Indic, t) if t == Tag::new(b"half").0 => MASK_HALF,
+            (Plan::Indic, t) if t == Tag::new(b"blwf").0 => MASK_BLWF,
+            (Plan::Indic, t) if t == Tag::new(b"pstf").0 => MASK_PSTF,
+            (Plan::Indic, t) if t == Tag::new(b"pref").0 => MASK_PREF,
+            _ => feature_mask(tag),
+        }
     }
 
     /// Whether this plan zeroes the advance of a glyph `GDEF` calls a mark.
@@ -2115,19 +2279,22 @@ impl Plan {
     /// Whether stage `index` of this plan keeps a rule's input inside the
     /// cluster it starts in.
     ///
-    /// The Universal plan, and the Indic one over the same stages, answer per
-    /// stage, from [`USE_STAGE_CONFINED`]: the
+    /// The Universal plan answers per stage, from [`USE_STAGE_CONFINED`]: the
     /// groups the Universal Shaping Engine applies "one cluster at a time" are
     /// confined, and its standard typographic presentation group, applied
     /// "all together to the entire run", is not. A stage past the table's
-    /// end is not confined, which no plan reaches. Every other plan sets no
-    /// clusters, so its answer restricts nothing either way; it is the
-    /// buffer's own, as a caller of [`Layout::substitute_masked`] has it.
+    /// end is not confined, which no plan reaches. The OpenType Indic model
+    /// confines every stage to its syllable, as its specifications shape one
+    /// syllable at a time. Every other plan sets no clusters, so its answer
+    /// restricts nothing either way; it is the buffer's own, as a caller of
+    /// [`Layout::substitute_masked`] has it.
     fn confines(self, index: usize) -> bool {
         match self {
-            Plan::Universal | Plan::Indic => {
-                USE_STAGE_CONFINED.get(index).copied().unwrap_or(false)
-            }
+            Plan::Universal => USE_STAGE_CONFINED.get(index).copied().unwrap_or(false),
+            // "All shaping operations are done on a syllable-by-syllable
+            // basis", and "transformations ... do not cross syllable
+            // boundaries": every stage, the presentation forms included.
+            Plan::Indic => true,
             Plan::Default | Plan::Joining | Plan::AsAsked => true,
         }
     }
@@ -2138,7 +2305,8 @@ impl Plan {
             Plan::AsAsked => vec![asked.unwrap_or(DEFAULT_GSUB_FEATURES)],
             Plan::Default => vec![DEFAULT_GSUB_FEATURES],
             Plan::Joining => JOINING_GSUB_STAGES.to_vec(),
-            Plan::Universal | Plan::Indic => USE_GSUB_STAGES.to_vec(),
+            Plan::Universal => USE_GSUB_STAGES.to_vec(),
+            Plan::Indic => INDIC_GSUB_STAGES.to_vec(),
         }
     }
 }
@@ -2220,6 +2388,59 @@ const USE_STAGE_CONFINED: [bool; 7] = [true, true, true, true, false, true, fals
 
 // One flag per stage, or a stage would be confined by another's answer.
 const _: () = assert!(USE_STAGE_CONFINED.len() == USE_GSUB_STAGES.len());
+
+/// The `GSUB` features a run of the OpenType Indic model turns on, in stages:
+/// the specifications' *Shape glyph sequences*.
+///
+/// `locl`, with `ccmp`, which the feature registry applies by default to
+/// every script; then each of the *basic shaping forms* "applied one at a
+/// time to the cluster or a relevant portion of the cluster", in the order
+/// every one of the nine documents gives the ones it lists — `nukt`, `akhn`,
+/// `rphf`, `rkrf` (Devanagari's and Gujarati's), `pref`, `blwf`, `half`,
+/// `pstf`, `vatu` (Devanagari's, Bengali's, Gujarati's and Gurmukhi's) and
+/// `cjct` — each its own stage; final reordering after them, at
+/// [`INDIC_FINAL_AFTER`]; then the *presentation forms* "applied to the entire
+/// cluster simultaneously", Bengali's `init` first, with `calt`; and the
+/// registry's default ligatures last. A face declares the features its
+/// script uses, and a feature it does not declare names no lookup.
+///
+/// `rphf`, `half`, `blwf`, `pstf`, `pref` and `init` are requested under the
+/// masks [`Plan::mask`] gives them, so each reaches the positions
+/// [`Shaper::place_syllables`] offered it; the rest reach every glyph of the
+/// syllable. Every stage is confined to its syllable ([`Plan::confines`]).
+pub const INDIC_GSUB_STAGES: &[&[Tag]] = &[
+    &[Tag::new(b"locl"), Tag::new(b"ccmp")],
+    &[Tag::new(b"nukt")],
+    &[Tag::new(b"akhn")],
+    &[Tag::new(b"rphf")],
+    &[Tag::new(b"rkrf")],
+    &[Tag::new(b"pref")],
+    &[Tag::new(b"blwf")],
+    &[Tag::new(b"half")],
+    &[Tag::new(b"pstf")],
+    &[Tag::new(b"vatu")],
+    &[Tag::new(b"cjct")],
+    &[
+        Tag::new(b"init"),
+        Tag::new(b"pres"),
+        Tag::new(b"abvs"),
+        Tag::new(b"blws"),
+        Tag::new(b"psts"),
+        Tag::new(b"haln"),
+        Tag::new(b"calt"),
+    ],
+    &[Tag::new(b"rlig"), Tag::new(b"liga"), Tag::new(b"clig")],
+];
+
+/// Which stage of [`INDIC_GSUB_STAGES`] is `rphf`'s.
+const INDIC_RPHF_STAGE: usize = 3;
+
+/// Which stage of [`INDIC_GSUB_STAGES`] is `pref`'s.
+const INDIC_PREF_STAGE: usize = 5;
+
+/// Which stage of [`INDIC_GSUB_STAGES`] final reordering follows: `cjct`'s,
+/// the last of the basic shaping forms.
+const INDIC_FINAL_AFTER: usize = 10;
 
 /// Moves every pre-base glyph of every syllable in front of its base.
 ///
@@ -2398,6 +2619,49 @@ fn mark_repha(buffer: &mut Buffer) {
     }
 }
 
+/// Takes [`MASK_PREF`] back from a syllable whose pre-base reordering pair is
+/// no longer a pair: a stage before `pref` — `akhn`, `rkrf` — ligated its
+/// halant or its consonant into something else. As
+/// [`withdraw_broken_repha_pairs`] does for `rphf`, so that one glyph carrying
+/// the bit after the stage means `pref` fired.
+fn withdraw_broken_pref_pairs(buffer: &mut Buffer) {
+    for range in buffer.syllable_ranges() {
+        let offered: Vec<usize> = range
+            .clone()
+            .filter(|at| buffer.props_mask(*at) & MASK_PREF != 0)
+            .collect();
+        let intact = offered.len() == 2
+            && offered
+                .first()
+                .zip(offered.last())
+                .is_some_and(|(first, last)| last.saturating_sub(*first) == 1);
+        if intact || offered.is_empty() {
+            continue;
+        }
+        for at in offered {
+            let mask = buffer.props_mask(at) & !MASK_PREF;
+            buffer.set_mask(at, mask);
+        }
+    }
+}
+
+/// Records, per syllable, the glyph `pref` made, which final reordering moves:
+/// the pair went in as two glyphs carrying [`MASK_PREF`], and *Only reorder a
+/// glyph produced by substitution during application of the 'pref' feature*
+/// is one glyph carrying it after the stage.
+fn mark_pref(buffer: &mut Buffer) {
+    for range in buffer.syllable_ranges() {
+        let mut offered = range
+            .clone()
+            .filter(|at| buffer.props_mask(*at) & MASK_PREF != 0);
+        if let (Some(at), None) = (offered.next(), offered.next()) {
+            let mut place = buffer.props_indic(at);
+            place.pref = true;
+            buffer.set_indic(at, place);
+        }
+    }
+}
+
 /// Moves a reph to the end of its syllable.
 ///
 /// # One case says this, and it says it exactly
@@ -2446,6 +2710,22 @@ const MASK_FINA: u32 = 1 << 2;
 const MASK_MEDI: u32 = 1 << 3;
 /// See [`MASK_ISOL`].
 const MASK_INIT: u32 = 1 << 4;
+
+/// The mask bit of a position `half` is offered: the OpenType Indic model's
+/// consonants before the base. See [`Shaper::place_syllables`].
+///
+/// Bits 6 to 9 are the Indic model's alone, and [`Plan::mask`] requests the
+/// four features under them only in a run of that plan, so no other run's
+/// glyphs are kept from them.
+const MASK_HALF: u32 = 1 << 6;
+/// The mask bit of a position `blwf` is offered: a halant and consonant pair
+/// after the base.
+const MASK_BLWF: u32 = 1 << 7;
+/// The mask bit of a position `pstf` is offered: the same pairs.
+const MASK_PSTF: u32 = 1 << 8;
+/// The mask bit of a position `pref` is offered: a pre-base reordering
+/// consonant and its halant.
+const MASK_PREF: u32 = 1 << 9;
 
 /// The mask bit of a position `rphf` is offered. See [`repha_positions`].
 ///
@@ -2892,6 +3172,18 @@ mod tests {
             "USE_REORDER_AFTER no longer indexes the orthographic-unit group"
         );
         const { assert!(super::USE_RPHF_STAGE < super::USE_REORDER_AFTER) };
+        // And the three into the OpenType Indic model's stages.
+        for (index, tag) in [
+            (super::INDIC_RPHF_STAGE, b"rphf"),
+            (super::INDIC_PREF_STAGE, b"pref"),
+            (super::INDIC_FINAL_AFTER, b"cjct"),
+        ] {
+            assert_eq!(
+                super::INDIC_GSUB_STAGES.get(index),
+                Some(&[Tag::new(tag)].as_slice()),
+                "an Indic stage index no longer names its stage"
+            );
+        }
     }
 
     /// FT-08.6: each stage is confined as the group of features it runs is
@@ -2925,6 +3217,10 @@ mod tests {
         // The plans that set no clusters keep the buffer's own answer.
         for plan in [Plan::Default, Plan::Joining, Plan::AsAsked] {
             assert!(plan.confines(0), "{plan:?}");
+        }
+        // The OpenType Indic model shapes one syllable at a time, every stage.
+        for index in 0..super::INDIC_GSUB_STAGES.len() {
+            assert!(Plan::Indic.confines(index), "Indic stage {index}");
         }
     }
 

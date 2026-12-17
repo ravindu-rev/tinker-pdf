@@ -1444,7 +1444,7 @@ What it does:
   `Limits::max_glyphs`, so past the ceiling a broken cluster goes without and
   the run's `GlyphBudgetExceeded` says so.
   The table below says how much of it is adjudicated.
-- **The OpenType Indic model, its frame.** A run of one of the nine scripts
+- **The OpenType Indic model.** A run of one of the nine scripts
   Microsoft's Indic specifications define — Bengali, Devanagari, Gujarati,
   Gurmukhi, Kannada, Malayalam, Odia, Tamil and Telugu — whose face declares
   the script in its `GSUB` or `GPOS` under the version-2 tag or the original
@@ -1459,15 +1459,48 @@ What it does:
   base is a broken syllable and stands on the face's dotted circle, as a
   broken cluster of the published grammar does, spent from
   `Limits::max_glyphs` alike. A joiner in such a run does not make it a
-  joining one. The syllables are shaped through the Universal Shaping
-  Engine's stages and its reordering pause, above; a face that declares
-  neither tag shapes the run under `DFLT` through the Universal Shaping
-  Engine's plan. `Layout::would_substitute` answers the question the model
-  asks of a face to find a syllable's base — whether the lookups a feature
-  names, under a script and language, would substitute a sequence standing
-  alone, making one glyph of the whole of it — on a buffer of its own, a
-  contextual rule through the lookups it names and a rule whose context is
-  not in the sequence answering no, bounded by the run's `Limits`.
+  joining one; a face that declares neither tag shapes the run under `DFLT`
+  through the Universal Shaping Engine's plan.
+
+  Each syllable is put in place before any lookup runs, by *Reorder
+  characters*, steps 1 to 3. RA and a halant opening it are a reph where a
+  consonant, vowel or placeholder follows, no joiner after the halant, and the
+  face gives RA a reph form; a typed dot reph is one already. The base is the
+  vowel or placeholder a vowel-based or stand-alone syllable stands on, a
+  broken one's dotted circle, or, walking back from the syllable's end, the
+  first consonant that has no below-base form, no post-base form where it
+  stands after every below-base one (post-base forms follow below-base ones)
+  and no pre-base reordering form, or else the first consonant, the reph's
+  RA no candidate. Whether
+  a consonant has a form is the face's answer: `Layout::would_substitute`
+  asks whether the form's feature and `locl` ligate the halant and the
+  consonant — RA and its halant for a reph — standing alone, each answer once
+  a run, on a buffer of its own, a contextual rule answered through the
+  lookups it names and a rule whose context is not in the sequence answering
+  no, bounded by the run's `Limits`. A consonant has a form only where a
+  halant stands right before it. The consonants before the base are half
+  forms and those after it below-base or post-base by their forms, each with
+  its halant; each matra and sign goes where its script's *Character
+  reordering classes* put it — before the half forms, after the main
+  consonant, after the subjoined consonants, after the post-base ones — and
+  the syllable is sorted by those positions, a nukta then put before a halant
+  it follows. A face that declares only the original tag, `knda` and not
+  `knd2`, is asked each form of the consonant and then its halant, and its
+  pairs after the base are put in that order.
+
+  `rphf`, `half`, `blwf`, `pstf` and `pref` then reach one position of a
+  syllable and not all of it: each is a mask bit on the glyphs it is offered
+  — the reph pair; the consonants before the base and their halants, unless a
+  `ZWNJ` follows the halant; the halant and consonant pairs after it, `pref`
+  only the pre-base reordering one — and Bengali's `init` reaches a pre-base
+  matra in a syllable that opens a word. The features run in the
+  specifications' stages, each confined to its syllable: `locl` and `ccmp`;
+  then `nukt`, `akhn`, `rphf`, `rkrf`, `pref`, `blwf`, `half`, `pstf`, `vatu`
+  and `cjct`, each its own stage; final reordering; then `init`, `pres`,
+  `abvs`, `blws`, `psts`, `haln` and `calt` together; and `rlig`, `liga` and
+  `clig` last. Final reordering moves the reph to the end of its syllable,
+  as the Universal Shaping Engine's pause does (below). A spacing matra keeps
+  the advance its face gives it, as the Universal Shaping Engine's do.
 - **Plans and coverage indexes kept per face.** A caller that keeps a
   `tinker_pdf_shape::Plans` beside a face and makes its shapers with it
   (`Shaper::with_plans`) has each stage's lookups resolved once per
@@ -2181,26 +2214,10 @@ above:
 
 What it does **not** do, each named so it is a backlog and not a mystery:
 
-- **The Indic shaper's base-finding.** Kannada, Devanagari and their seven
-  relatives form conjuncts by a different model from USE's, in which `rphf`,
-  `half` and `blwf` apply at *one position* of a syllable rather than to the
-  whole of it. This crate applies them to the syllable.
-
-  In `SHKNDA-2` that is one cause. A Kannada matra has to be next to its base
-  before the presentation features run: `NA` + `AA` rewrites the base and
-  `NA` + `E` ligates, and neither matches with a subjoined consonant in
-  between. Moving every dependent mark back onto its base gains those cases
-  and loses more across `SHBALI` and `SHLANA`, because Tai Tham's
-  `SHLANA-2/6` expects base, subjoined consonant, mark and Kannada's
-  `SHKNDA-2/1` expects base, mark, subjoined consonant for the same shape.
-  **No property this crate reads separates them**: both matras are
-  `Vowel_Dependent` and `Right`. What separates them is which shaping engine
-  the script belongs to, and choosing one per script is a second cluster
-  model. `crates/tinker-pdf-shape/src/universal.rs` holds the per-section
-  numbers.
-- **`rphf` asks whether the syllable has a base for the repha**, which is the
-  one piece of that model this crate does implement: a word-final `RA` +
-  halant is a dead consonant and not a reph (`SHKNDA-2/7`).
+- **`rphf` asks whether the syllable has a base for the repha**: a
+  word-final `RA` + halant is a dead consonant and not a reph (`SHKNDA-2/7`),
+  in a syllable the Universal Shaping Engine's plan shapes as in one the
+  OpenType Indic model does.
 - **A reph is moved to the end of its syllable.** `SHKNDA-2/12` is the one
   case in either corpus with a reph in it, and what it says is that the reph
   goes last, so that `haln` can reach the consonant and virama it left behind.

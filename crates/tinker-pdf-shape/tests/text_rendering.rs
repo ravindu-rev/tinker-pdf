@@ -752,8 +752,8 @@ const MAX_DELTA: i32 = 1;
 ///
 /// The sixteen Brahmic ones do not, and this is where that is said. They are
 /// milestone 5's, whose exit criterion in `docs/design/shaping.md` is *"every
-/// text-rendering-tests USE section, counted"* — and it is **not met**. Ten of
-/// the sixteen pass whole; the rest do not. Running them anyway, with the
+/// text-rendering-tests USE section, counted"* — and it is **not met**. Eleven
+/// of the sixteen pass whole; the rest do not. Running them anyway, with the
 /// number pinned, is deliberate and is the alternative to two worse options:
 /// declining them, which would hide that most of their cases already pass, and
 /// asserting only that they do not crash, which would let the number fall
@@ -799,11 +799,14 @@ const MAX_DELTA: i32 = 1;
 /// `SHKNDA-3` at 0 of 31 and `SHKNDA-2` at 4 of 16. `SHKNDA-3` was a mark
 /// advance and is now 30 of 31.
 ///
-/// - **`GSUB` accounts for twenty-one of the twenty-seven**, spread over
-///   `SHLANA-10` (nine), `SHKNDA-2` (six), `SHLANA-2` (three), `SHLANA-8`
-///   (two) and `SHLANA-7` (one). Whether that is a feature not firing, a
-///   stage in the wrong place, or a syllable boundary cut where there is none
-///   is per-case and [`TRIAGE`] does not claim to say which.
+/// - **`GSUB` accounts for fifteen of the twenty-one**, spread over
+///   `SHLANA-10` (nine), `SHLANA-2` (three), `SHLANA-8` (two) and `SHLANA-7`
+///   (one): one glyph the vendored face cannot produce, which [`TRIAGE`]
+///   keeps by the owner's ruling (H-146).
+/// - **Kannada accounts for none.** The three Kannada sections are whole:
+///   `SHKNDA-2`'s matra that has to be next to its base before the
+///   presentation features run is put there by the OpenType Indic model's
+///   initial reordering (`crate::indic`), which Tai Tham's plan does not run.
 /// - **Reordering accounts for none.** Wherever the glyphs are right, so is
 ///   their sequence.
 /// - **Positioning accounts for six**, five in `x` and one in `y`, all of
@@ -829,7 +832,7 @@ const PASSING: &[(&str, usize)] = &[
     ("SHBALI-2", 12),
     ("SHBALI-3", 9),
     ("SHKNDA-1", 34),
-    ("SHKNDA-2", 10),
+    ("SHKNDA-2", 16),
     ("SHKNDA-3", 31),
     ("SHLANA-1", 51),
     ("SHLANA-2", 32),
@@ -986,20 +989,19 @@ fn verdict(ours: &[(u16, i32, i32)], expected: &[(Option<u16>, i32, i32)]) -> Wr
 ///
 /// # What it says, measured and not expected
 ///
-/// Twenty-seven rows: **21 `set`, 5 `advance`, 1 `offset`**, and no `order`.
-/// The shape of what is left is the finding, and it is not the shape the docs
-/// predicted.
+/// Twenty-one rows, all Tai Tham's: **15 `set`, 5 `advance`, 1 `offset`**,
+/// and no `order`. The shape of what is left is the finding, and it is not the
+/// shape the docs predicted.
 ///
-/// - **The residue is overwhelmingly `GSUB`.** Twenty-one of twenty-seven are
-///   the wrong glyphs, not the wrong places — a feature that did not fire, one
-///   that fired where it should not have, or one that fired over a span the
-///   cluster model cut in the wrong place.
-/// - **`SHKNDA-2`'s six are one cause and it is priced.** All six are the same
-///   thing: a matra that has to be next to its base before the presentation
-///   features run. Moving it there gains those six and costs **sixty-nine**
-///   across `SHBALI` and `SHLANA`, because Tai Tham wants the opposite order
-///   and no Unicode property this crate reads separates the two. The
-///   measurement is in `universal::reorder`; the six stay unclaimed.
+/// - **The residue is mostly `GSUB`.** Fifteen of twenty-one are the wrong
+///   glyphs, not the wrong places, and they are one glyph (below).
+/// - **Kannada has no row.** A Kannada matra has to be next to its base before
+///   the presentation features run, and Tai Tham wants the opposite order for
+///   the same shape; no Unicode property separates the two, and the engine the
+///   script belongs to does. The OpenType Indic model shapes Kannada
+///   (`crate::indic`) and puts the matra there, and the Universal Shaping
+///   Engine's plan, which Tai Tham keeps, does not: `universal::reorder`
+///   records the price the single model put on the same move.
 /// - **No row is `order`.** Wherever the glyphs are right, so is their
 ///   sequence.
 /// - **Five `advance` and one `offset`** are all in Tai Tham, one or two to a
@@ -1009,13 +1011,13 @@ fn verdict(ours: &[(u16, i32, i32)], expected: &[(Option<u16>, i32, i32)]) -> Wr
 ///
 /// # Tai Tham's residue is one glyph, and it is not a feature that is missing
 ///
-/// **Fifteen of the twenty-seven are the same substitution not happening**:
+/// **Fifteen of the twenty-one are the same substitution not happening**:
 /// `TestShapeLana`'s gid311 (`uni1A78`) is expected where this crate produces
 /// gid314 (`uni1A7B`), the glyph `cmap` gives U+1A7B outright. `SHLANA-2/2`,
 /// `/3`, `/4`; `SHLANA-7/17`; `SHLANA-8/5`, `/6`; and nine of `SHLANA-10`'s
 /// twelve. **Ten of those differ in nothing else at all** — same glyph count,
 /// same order, every position identical — so one substitution would close
-/// more than a third of what is left.
+/// nearly half of what is left.
 ///
 /// Two explanations were tested and both are refuted, which is why this is
 /// recorded rather than fixed:
@@ -1076,12 +1078,6 @@ fn verdict(ours: &[(u16, i32, i32)], expected: &[(Option<u16>, i32, i32)]) -> Wr
 /// upstream's tolerance: [`WITHIN_TOLERANCE`] holds one-unit rounding
 /// differences of cases that agree, and none of the six.
 const TRIAGE: &[(&str, Wrong)] = &[
-    ("SHKNDA-2/1", Wrong::Set),
-    ("SHKNDA-2/2", Wrong::Set),
-    ("SHKNDA-2/3", Wrong::Set),
-    ("SHKNDA-2/4", Wrong::Set),
-    ("SHKNDA-2/8", Wrong::Set),
-    ("SHKNDA-2/9", Wrong::Set),
     ("SHLANA-1/35", Wrong::Advance), // H-146: drawn unattached; the face's lookup 1 attaches it
     ("SHLANA-2/2", Wrong::Set),      // H-146: gid311 for U+1A7B, which the face cannot make
     // H-146: gid311 for U+1A7B, which the face cannot make; `abvs` lookup 68
@@ -1338,7 +1334,7 @@ fn every_section_this_crate_claims_is_whole() {
         })
         .count();
     assert_eq!(
-        whole, 10,
+        whole, 11,
         "the number of Brahmic sections that pass outright moved. \
          `docs/design/shaping.md`'s milestone 5 wants all sixteen."
     );
