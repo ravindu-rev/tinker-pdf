@@ -104,13 +104,17 @@ takes bytes.
 
 - **`describe_faces(bytes)`** gives one description for each face the file
   holds: the one face of an sfnt, each member of a TrueType or OpenType
-  collection, a WOFF or WOFF2 unpacked first. Each carries its member index;
+  collection, at most 256 of them, since a collection's header can name a
+  directory per four bytes of the file and each can name the same large
+  tables, a WOFF or WOFF2 unpacked first. Each carries its member index;
   its family, subfamily, full and PostScript names, the typographic family
   and subfamily (`name` IDs 16 and 17) preferred where the face has them;
   `OS/2`'s `usWeightClass`, PANOSE, `sFamilyClass`, code-page and Unicode
   ranges; whether it is italic (`fsSelection` bit 0, or `head`'s `macStyle`
   where `OS/2` is absent) and fixed-pitch (`post`'s `isFixedPitch`, or PANOSE
-  proportion 9); and the characters it **draws**, as ranges: those its
+  proportion 9, which is Monospaced in the Latin Text family, kind 2, the
+  one whose fourth digit is a proportion); and the characters it **draws**,
+  as ranges: those its
   `cmap` maps to a glyph other than `.notdef` that has an outline in `glyf`,
   `CFF ` or `CFF2`. Drawing is what the engine does with a substituted face
   — it never draws a substituted face's colour tables, as it never draws an
@@ -121,8 +125,11 @@ takes bytes.
 - **`face_of_member(bytes, n)`** writes member `n` of a collection out as a
   face of its own — its table directory and the tables it names — so the
   engine, whose `Sfnt::parse` takes a collection's first member as a
-  document's embedded collection needs, reads the member chosen. `Sfnt` gains
-  a parse of member `n` for both.
+  document's embedded collection needs, reads the member chosen.
+  `Sfnt::parse_face` reads member `n` for both, and `Sfnt::write_face` writes
+  the member out, its tables in tag order and `head`'s `checkSumAdjustment`
+  computed again for the lone face, which the `head` chapter has a
+  collection's member ignore.
 
 ### The policy
 

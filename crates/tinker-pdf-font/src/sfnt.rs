@@ -17,7 +17,11 @@
 //! ([`Sfnt::char_map`]), a glyph's `post` name ([`Sfnt::glyph_name`]), a
 //! glyph's and the face's boxes ([`Sfnt::glyph_box`], [`Sfnt::font_box`]),
 //! the style facts of `OS/2`, `post` and `head` ([`Sfnt::style`]), and a
-//! collection's other faces ([`Sfnt::parse_face`]).
+//! collection's other faces ([`Sfnt::parse_face`]). And what a face is
+//! described by to a host choosing among faces (`docs/design/system-fonts.md`):
+//! its `name` records ([`Sfnt::name`]), and the face written out as one of
+//! its own, a collection's member as much as a lone face
+//! ([`Sfnt::write_face`]).
 //!
 //! Every read is bounds-checked against the buffer the caller supplied,
 //! because a font program is document-controlled data like any other.
@@ -97,6 +101,7 @@ const TAG_GLYF: u32 = 0x676C_7966;
 const TAG_CFF: u32 = 0x4346_4620;
 const TAG_OS2: u32 = 0x4F53_2F32;
 const TAG_LOCA: u32 = 0x6C6F_6361;
+const TAG_NAME: u32 = 0x6E61_6D65;
 
 /// The highest Unicode scalar value.
 const MAX_SCALAR: u32 = 0x10_FFFF;
@@ -924,8 +929,136 @@ impl<'a> Sfnt<'a> {
                 None
             },
             mac_style: head.and_then(|t| be16(t, 44)),
+            unicode_ranges: os2.and_then(|t| t.get(42..58)).map(|b| {
+                [0, 4, 8, 12].map(|at| u32::from_be_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]))
+            }),
+            code_page_ranges: if os2_u16(0).is_some_and(|version| version >= 1) {
+                os2.and_then(|t| t.get(78..86)).map(|b| {
+                    [0, 4].map(|at| u32::from_be_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]))
+                })
+            } else {
+                None
+            },
         }
     }
+
+    /// A `name` record's string, by its name ID (the `name` chapter's *Name
+    /// IDs*: 1 the family, 2 the subfamily, 4 the full name, 6 the PostScript
+    /// name, 16 and 17 the typographic family and subfamily).
+    ///
+    /// Of the records naming the ID, a Windows record in Unicode — platform
+    /// 3, encoding 0, 1 or 10, UTF-16BE — in US English (language `0x0409`)
+    /// is taken first, then such a record in another language, then a
+    /// Unicode-platform record (platform 0, UTF-16BE), then a Macintosh one
+    /// in Roman and English (platform 1, encoding 0, language 0) whose bytes
+    /// are ASCII, the one character set of Macintosh Roman this reads
+    /// without a table; within one rank, the first record in table order
+    /// whose string decodes and is not empty. `None` where the face has no
+    /// `name` table, no record of the ID, or none of them decodes: a string
+    /// read past its storage, or UTF-16 with an unpaired surrogate, is no
+    /// name, never part of one.
+    #[must_use]
+    pub fn name(&self, id: u16) -> Option<String> {
+        let table = self.table(TAG_NAME)?;
+        let count = usize::from(be16(table, 2)?);
+        let storage = usize::from(be16(table, 4)?);
+        let mut best: Option<(u8, String)> = None;
+        for record in 0..count {
+            let at = 6 + record * 12;
+            let (
+                Some(platform),
+                Some(encoding),
+                Some(language),
+                Some(name),
+                Some(length),
+                Some(start),
+            ) = (
+                be16(table, at),
+                be16(table, at + 2),
+                be16(table, at + 4),
+                be16(table, at + 6),
+                be16(table, at + 8),
+                be16(table, at + 10),
+            )
+            else {
+                break;
+            };
+            if name != id {
+                continue;
+            }
+            let rank = match (platform, encoding, language) {
+                (3, 0 | 1 | 10, 0x0409) => 0,
+                (3, 0 | 1 | 10, _) => 1,
+                (0, _, _) => 2,
+                (1, 0, 0) => 3,
+                _ => continue,
+            };
+            if best.as_ref().is_some_and(|(held, _)| *held <= rank) {
+                continue;
+            }
+            let from = storage + usize::from(start);
+            let Some(bytes) = table.get(from..from + usize::from(length)) else {
+                continue;
+            };
+            let text = if platform == 1 {
+                bytes
+                    .is_ascii()
+                    .then(|| bytes.iter().map(|b| char::from(*b)).collect::<String>())
+            } else {
+                utf16_be(bytes)
+            };
+            if let Some(text) = text.filter(|text| !text.is_empty()) {
+                best = Some((rank, text));
+            }
+        }
+        best.map(|(_, text)| text)
+    }
+
+    /// The face written out as a face of its own: a table directory declaring
+    /// the face's own `sfntVersion` ([`Sfnt::version`]), then each table the
+    /// face's directory names, once and as [`Sfnt::table`] reads it, in tag
+    /// order, byte for byte — but for `head`'s `checkSumAdjustment`, computed
+    /// again for the file it now is, which a collection's member does not
+    /// hold: "If the font is used as a component in a font collection file,
+    /// the value of this field will be invalidated by changes to the file
+    /// structure and font table directory, and must be ignored" (the `head`
+    /// chapter). Each table's checksum is written, and the binary-search
+    /// fields, as `subset` writes a face.
+    ///
+    /// So member `n` of a collection, parsed by [`Sfnt::parse_face`], is
+    /// written out as the face [`Sfnt::parse`] reads, its tables the
+    /// member's. `None` where a table the directory names runs past the
+    /// bytes: a face missing a table is another face.
+    #[must_use]
+    pub fn write_face(&self) -> Option<Vec<u8>> {
+        let mut tags: Vec<u32> = self.tables.iter().map(|(tag, ..)| *tag).collect();
+        tags.sort_unstable();
+        tags.dedup();
+        let mut tables = Vec::with_capacity(tags.len());
+        for tag in tags {
+            let mut bytes = self.table(tag)?.to_vec();
+            if tag == TAG_HEAD {
+                if let Some(adjustment) = bytes.get_mut(8..12) {
+                    adjustment.fill(0);
+                }
+            }
+            tables.push((tag, bytes));
+        }
+        Some(crate::subset::assemble(self.version, &tables))
+    }
+}
+
+/// UTF-16BE, refused where it is an odd number of bytes or a unit pair does
+/// not decode.
+fn utf16_be(bytes: &[u8]) -> Option<String> {
+    if bytes.len() % 2 != 0 {
+        return None;
+    }
+    let units: Vec<u16> = bytes
+        .chunks_exact(2)
+        .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
+        .collect();
+    String::from_utf16(&units).ok()
 }
 
 /// The style facts of an sfnt's `post`, `OS/2` and `head` tables
@@ -960,6 +1093,12 @@ pub struct Style {
     pub cap_height: Option<i16>,
     /// `head`'s `macStyle`: bit 0 bold, bit 1 italic.
     pub mac_style: Option<u16>,
+    /// `OS/2`'s `ulUnicodeRange1` to `ulUnicodeRange4`: the Unicode blocks the
+    /// face says it is functional for, a bit each.
+    pub unicode_ranges: Option<[u32; 4]>,
+    /// `OS/2`'s `ulCodePageRange1` and `ulCodePageRange2`, which version 1
+    /// added: the code pages the face says it is functional for, a bit each.
+    pub code_page_ranges: Option<[u32; 2]>,
 }
 
 /// Where each of a version 2.0 `post` table's own Pascal strings starts and
@@ -3248,6 +3387,8 @@ mod tests {
                 x_height: Some(-1),
                 cap_height: Some(1409),
                 mac_style: Some(3),
+                unicode_ranges: Some([0; 4]),
+                code_page_ranges: Some([0; 2]),
             }
         );
 
@@ -3338,6 +3479,251 @@ mod tests {
         assert_eq!(Sfnt::faces(b"not a font"), 0);
         assert_eq!(Sfnt::faces(b"ttcf"), 0);
         assert!(Sfnt::parse_face(b"ttcf", 0).is_none());
+    }
+
+    /// A `name` table of format 0 holding `records`, each a platform, an
+    /// encoding, a language, a name ID and the string's bytes, stored after
+    /// the records in order.
+    fn name_table(records: &[(u16, u16, u16, u16, Vec<u8>)]) -> Vec<u8> {
+        let count = records.len() as u16;
+        let mut out = Vec::new();
+        out.extend_from_slice(&0u16.to_be_bytes());
+        out.extend_from_slice(&count.to_be_bytes());
+        out.extend_from_slice(&(6 + 12 * count).to_be_bytes());
+        let mut strings = Vec::new();
+        for (platform, encoding, language, id, bytes) in records {
+            for field in [*platform, *encoding, *language, *id, bytes.len() as u16] {
+                out.extend_from_slice(&field.to_be_bytes());
+            }
+            out.extend_from_slice(&(strings.len() as u16).to_be_bytes());
+            strings.extend_from_slice(bytes);
+        }
+        out.extend_from_slice(&strings);
+        out
+    }
+
+    /// `text` in UTF-16BE, as a Windows or Unicode `name` record holds it.
+    fn utf16(text: &str) -> Vec<u8> {
+        text.encode_utf16().flat_map(u16::to_be_bytes).collect()
+    }
+
+    /// A collection of `members`, each its tables: the `ttcf` header, every
+    /// member's directory, then the tables' bytes, a table two members name
+    /// alike — the same tag and bytes — stored once and named by both.
+    fn collection(members: &[Vec<([u8; 4], Vec<u8>)>]) -> Vec<u8> {
+        let header = 12 + 4 * members.len();
+        let mut directories_at = Vec::new();
+        let mut at = header;
+        for member in members {
+            directories_at.push(at);
+            at += 12 + 16 * member.len();
+        }
+        let body_at = at;
+        let mut body: Vec<u8> = Vec::new();
+        let mut stored: Vec<(&[u8; 4], &[u8], usize)> = Vec::new();
+        let mut out = b"ttcf".to_vec();
+        out.extend_from_slice(&0x0001_0000u32.to_be_bytes());
+        out.extend_from_slice(&(members.len() as u32).to_be_bytes());
+        for at in &directories_at {
+            out.extend_from_slice(&(*at as u32).to_be_bytes());
+        }
+        for member in members {
+            out.extend_from_slice(&0x0001_0000u32.to_be_bytes());
+            out.extend_from_slice(&(member.len() as u16).to_be_bytes());
+            out.extend_from_slice(&[0; 6]);
+            for (tag, data) in member {
+                let offset = match stored.iter().find(|(t, d, _)| *t == tag && *d == data) {
+                    Some((_, _, offset)) => *offset,
+                    None => {
+                        while body.len() % 4 != 0 {
+                            body.push(0);
+                        }
+                        let offset = body_at + body.len();
+                        body.extend_from_slice(data);
+                        stored.push((tag, data, offset));
+                        offset
+                    }
+                };
+                out.extend_from_slice(tag);
+                out.extend_from_slice(&0u32.to_be_bytes());
+                out.extend_from_slice(&(offset as u32).to_be_bytes());
+                out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+            }
+        }
+        out.extend_from_slice(&body);
+        out
+    }
+
+    /// An `OS/2` of `version`, 96 bytes, whose `usWeightClass` is `weight`,
+    /// its Unicode ranges `1..=4` and its code-page ranges `5` and `6`.
+    fn os2_ranged(version: u16, weight: u16) -> Vec<u8> {
+        let mut os2 = vec![0u8; 96];
+        os2[0..2].copy_from_slice(&version.to_be_bytes());
+        os2[4..6].copy_from_slice(&weight.to_be_bytes());
+        for (n, at) in [42usize, 46, 50, 54, 78, 82].iter().enumerate() {
+            os2[*at..*at + 4].copy_from_slice(&(n as u32 + 1).to_be_bytes());
+        }
+        os2
+    }
+
+    /// **FT-13.2.** Each member of a collection parses as its own face,
+    /// reading the tables its own directory names — a table the two share
+    /// read by both — by its index in the `ttcf` header; one past the count
+    /// is none, and [`Sfnt::parse`] still takes the first member, as a
+    /// document's embedded collection needs. Each member written out is a
+    /// lone face whose tables are the member's, byte for byte but for
+    /// `head`'s `checkSumAdjustment`, which makes the whole file sum to
+    /// `0xB1B0AFBA`, and whose `sfntVersion` is the member's.
+    #[test]
+    fn every_member_of_a_collection_parses() {
+        let head_of = |units: u16| {
+            let mut head = head();
+            head[18..20].copy_from_slice(&units.to_be_bytes());
+            head[8..12].copy_from_slice(&0x1234_5678u32.to_be_bytes());
+            head
+        };
+        let names = |family: &str| {
+            name_table(&[
+                (3, 1, 0x0409, 1, utf16(family)),
+                (3, 1, 0x0409, 2, utf16("Regular")),
+            ])
+        };
+        let shared = maxp(4);
+        let members = vec![
+            vec![
+                (*b"OS/2", os2_ranged(4, 400)),
+                (*b"head", head_of(1000)),
+                (*b"maxp", shared.clone()),
+                (*b"name", names("Fixture Sans")),
+            ],
+            vec![
+                (*b"OS/2", os2_ranged(4, 700)),
+                (*b"head", head_of(2048)),
+                (*b"maxp", shared.clone()),
+                (*b"name", names("Fixture Serif")),
+            ],
+        ];
+        let data = collection(&members);
+        assert_eq!(Sfnt::faces(&data), 2);
+        for (index, member) in members.iter().enumerate() {
+            let face = Sfnt::parse_face(&data, index as u32).expect("each member parses");
+            assert_eq!(face.version(), 0x0001_0000);
+            for (tag, bytes) in member {
+                assert_eq!(
+                    face.table(u32::from_be_bytes(*tag)),
+                    Some(bytes.as_slice()),
+                    "member {index}, {}",
+                    String::from_utf8_lossy(tag)
+                );
+            }
+            let written = face.write_face().expect("every table reads");
+            assert_eq!(Sfnt::faces(&written), 1);
+            assert_eq!(&written[..4], &0x0001_0000u32.to_be_bytes());
+            let alone = Sfnt::parse(&written).expect("the written face parses");
+            let mut tags: Vec<[u8; 4]> = member.iter().map(|(tag, _)| *tag).collect();
+            tags.sort_unstable();
+            assert_eq!(
+                alone.tags(),
+                tags,
+                "member {index}: every table, in tag order"
+            );
+            for (tag, bytes) in member {
+                let read = alone.table(u32::from_be_bytes(*tag)).expect("the table");
+                if tag == b"head" {
+                    assert_eq!(&read[..8], &bytes[..8]);
+                    assert_eq!(&read[12..], &bytes[12..]);
+                } else {
+                    assert_eq!(read, bytes.as_slice(), "member {index}");
+                }
+            }
+            let sum = written.chunks(4).fold(0u32, |sum, word| {
+                let mut padded = [0u8; 4];
+                padded[..word.len()].copy_from_slice(word);
+                sum.wrapping_add(u32::from_be_bytes(padded))
+            });
+            assert_eq!(
+                sum, 0xB1B0_AFBA,
+                "member {index}: the whole face's checksum"
+            );
+            assert_eq!(alone.units_per_em, face.units_per_em);
+            assert_eq!(alone.name(1), face.name(1));
+            assert_eq!(alone.style(), face.style());
+        }
+        let read = |index: u32| {
+            Sfnt::parse_face(&data, index).map(|face| (face.units_per_em, face.name(1)))
+        };
+        assert_eq!(read(0), Some((1000, Some("Fixture Sans".to_string()))));
+        assert_eq!(read(1), Some((2048, Some("Fixture Serif".to_string()))));
+        assert_eq!(read(2), None);
+        assert_eq!(
+            Sfnt::parse(&data).map(|face| face.units_per_em),
+            Some(1000),
+            "parse takes the first member"
+        );
+        let weights: Vec<Option<u16>> = (0..2)
+            .map(|index| Sfnt::parse_face(&data, index).and_then(|face| face.style().weight_class))
+            .collect();
+        assert_eq!(weights, [Some(400), Some(700)]);
+
+        // A member whose table runs past the bytes is written out as none.
+        let mut cut = collection(&members[..1]);
+        cut.truncate(cut.len() - 4);
+        let face = Sfnt::parse(&cut).expect("the directory reads");
+        assert!(face.write_face().is_none());
+    }
+
+    /// A name is read from the records this engine decodes, in their order of
+    /// preference — Windows Unicode in US English, then another language,
+    /// then the Unicode platform, then ASCII Macintosh Roman in English — a
+    /// record that does not decode or is empty passed over; and the `OS/2`
+    /// ranges are read where the version holds them.
+    #[test]
+    fn a_name_is_read_from_the_records_this_engine_decodes() {
+        let mut odd = utf16("Odd");
+        odd.pop();
+        let table = name_table(&[
+            (1, 0, 0, 1, b"Mac Family".to_vec()),
+            (0, 3, 0, 1, utf16("Unicode Family")),
+            (3, 1, 0x0407, 1, utf16("Familie")),
+            (3, 1, 0x0409, 1, odd),
+            (3, 1, 0x0409, 1, Vec::new()),
+            (3, 10, 0x0409, 1, utf16("Windows Family")),
+            (1, 0, 0, 2, b"Mac Style".to_vec()),
+            (0, 3, 0, 2, utf16("Unicode Style")),
+            (3, 1, 0x0407, 2, utf16("Normal")),
+            (1, 0, 0, 4, b"Mac Full".to_vec()),
+            (0, 3, 0, 4, vec![0xD8, 0x00]),
+            (1, 0, 0, 6, b"Mac\xAAName".to_vec()),
+            (1, 1, 0, 16, b"Japanese".to_vec()),
+        ]);
+        let data = face(&[(b"name", &table)]);
+        let sfnt = Sfnt::parse(&data).expect("a directory");
+        assert_eq!(sfnt.name(1).as_deref(), Some("Windows Family"));
+        assert_eq!(sfnt.name(2).as_deref(), Some("Normal"));
+        assert_eq!(
+            sfnt.name(4).as_deref(),
+            Some("Mac Full"),
+            "the surrogate is no name"
+        );
+        assert_eq!(sfnt.name(6), None, "Macintosh Roman past ASCII");
+        assert_eq!(sfnt.name(16), None, "Macintosh Japanese");
+        assert_eq!(sfnt.name(17), None);
+        // Past its storage: no name.
+        let mut short = table.clone();
+        short.truncate(short.len() - 2);
+        let data = face(&[(b"name", &short)]);
+        let sfnt = Sfnt::parse(&data).expect("a directory");
+        assert_eq!(sfnt.name(16), None);
+
+        for (version, code_pages) in [(0u16, None), (1, Some([5, 6]))] {
+            let data = face(&[(b"OS/2", &os2_ranged(version, 400))]);
+            let style = Sfnt::parse(&data).expect("a directory").style();
+            assert_eq!(style.unicode_ranges, Some([1, 2, 3, 4]));
+            assert_eq!(style.code_page_ranges, code_pages, "version {version}");
+        }
+        let data = face(&[(b"OS/2", &os2_ranged(4, 400)[..50])]);
+        let style = Sfnt::parse(&data).expect("a directory").style();
+        assert_eq!((style.unicode_ranges, style.code_page_ranges), (None, None));
     }
 
     /// Every reader FT-16.2 adds, over one input.

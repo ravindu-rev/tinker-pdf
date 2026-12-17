@@ -138,7 +138,10 @@ pub use cbz::{
 /// [`DocumentFont::metrics`], a document's embedded program.
 pub use font_metrics::{FontFlags, FontFormat, FontMetrics, FontMetricsError};
 pub use fontlist::{DocumentFont, FontProgram};
-pub use fonts::{FontProvider, FontRequest, SimpleFontProvider};
+pub use fonts::{
+    describe_faces, face_of_member, FaceDescription, FontProvider, FontRequest, SimpleFontProvider,
+    MAX_DESCRIBED_FACES,
+};
 /// HTML and CSS to PDF as a creation API (tier 5): with [`FromHtml`] in scope,
 /// `DocumentBuilder::from_html(markup, stylesheet, page)` lays markup out
 /// through the EPUB reader's cascade, layout and painter.

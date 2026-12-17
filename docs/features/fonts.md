@@ -1210,6 +1210,42 @@ boxes are read 256 glyphs at a time, at the first question about one of them,
 and kept, and a clone shares what has been read. Every offset and count a
 program states is bounded where `tinker-pdf-font` reads it.
 
+## Describing a face
+
+A host that chooses among faces of its own — a provider of the system's fonts
+(`docs/design/system-fonts.md`) — describes each through the facade, bytes in
+and values out, never a path. `describe_faces` gives a `FaceDescription` for
+each face the bytes hold: the one face of an sfnt, each member of a TrueType
+or OpenType collection in header order, at most `MAX_DESCRIBED_FACES` (256)
+of them, and a WOFF or WOFF 2.0 container's after it is unpacked within the
+16 MiB the font measurement API holds one to. Each carries its member's
+index; its family and subfamily, the typographic ones (`name` IDs 16 and 17)
+where the face has them and IDs 1 and 2 otherwise; its full and PostScript
+names (IDs 4 and 6); `OS/2`'s `usWeightClass`, PANOSE, `sFamilyClass`,
+code-page ranges (version 1 and up) and Unicode ranges; whether it is italic,
+by `OS/2`'s `fsSelection` bit 0, or by `head`'s `macStyle` bit 1 where the
+face has no `OS/2` at all; whether it is fixed pitch, by `post`'s
+`isFixedPitch` or a PANOSE of the Latin Text family whose proportion is
+Monospaced; and the characters it draws, as ranges (`FaceDescription::draws`
+asks one): those its `cmap` maps to a glyph other than `.notdef` whose outline
+in `glyf`, `CFF ` or `CFF2` is not empty, each glyph's outline read once, so a
+blank glyph's character, and one drawn only by `sbix` or `CBDT`, is not among
+them. A name is `Sfnt::name`'s: of the records naming the ID, a Windows
+Unicode record in US English first, then one in another language, then a
+Unicode-platform record, then an ASCII Macintosh Roman record in English, the
+first whose string decodes and is not empty. A table that is absent, or cut
+before a field, gives `None` for what it holds — `macStyle` is not read in
+the place of an `OS/2` cut short — and a member whose table directory does
+not read is not described; bytes that are no font describe nothing.
+`face_of_member` writes member `n` out as a face of its own, as
+`Sfnt::write_face` writes one: a directory declaring the member's own
+`sfntVersion`, and each table the member names, once, in tag order, byte for
+byte but for `head`'s `checkSumAdjustment`, computed again for the lone face,
+the `head` chapter having a collection's member's ignored — so a reader that
+takes a collection's first member, as `Sfnt::parse` does for a document's
+embedded collection, reads the member chosen. A member past the file's, or
+one of whose tables runs past the bytes, is written as nothing.
+
 ## What the missing faces cost
 
 This engine bundles no font programs by default, so a document that names
@@ -2285,9 +2321,21 @@ corpora already vendored here. So every name stays on the list.
   top of the range; a subtable that claims more than it holds read as far as
   it holds; `post` names in versions 1.0, 2.0, 2.5 and 3.0, cut short and not
   UTF-8; glyph boxes through both `loca` forms; `head`'s box; the style facts
-  of `OS/2` versions 0 to 2, `post` and `head`; a collection's faces by index;
-  and a proptest that none of them panics on arbitrary bytes or on a directory
-  of arbitrary tables. The `sfnt` fuzz target calls each.
+  of `OS/2` versions 0 to 2, `post` and `head`, the Unicode and code-page
+  ranges among them; a collection's faces by index, and every member of a
+  two-member collection that shares a table parsing as its own face and
+  written out as a lone one, its tables the member's and the whole file
+  summing to `0xB1B0AFBA`; `name` records chosen by platform, encoding and
+  language, one that does not decode passed over; and a proptest that none of
+  them panics on arbitrary bytes or on a directory of arbitrary tables. The
+  `sfnt` fuzz target calls each.
+- `crates/tinker-pdf/src/fonts.rs` — a face described from its own tables:
+  the typographic names preferred, weight, PANOSE, family class, ranges,
+  italic and fixed pitch from each table that says them, the characters a
+  glyph with an outline draws, a WOFF 1.0 container described as the face
+  inside it, a table cut short giving nothing for what it held, and a
+  two-member collection's members each described and written out as the face
+  it was, a member whose directory does not read described as nothing.
 - `crates/tinker-pdf-font/src/cff.rs` and `type1.rs` — the style entries: a
   Top DICT and Private DICT written in the test, a real `ItalicAngle` among
   them, read back; every absent one its default; a box of three numbers, a
