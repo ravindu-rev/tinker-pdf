@@ -32,7 +32,8 @@
 //!
 //! Every member is written at a maxval of 255, or of 1 for the inkmap, so a
 //! sample is a byte: a sixteen-bit raster has no layout here, as it has none
-//! in `png::encode` (`docs/design/sixteen-bit.md`, "Non-goals").
+//! in `png::encode`'s eight-bit door, the one a `tinker_pdf::Bitmap` takes
+//! (`docs/design/sixteen-bit.md`, "Non-goals").
 //!
 //! # Rows in bands
 //!

@@ -29,7 +29,9 @@
 //! **without inflating it**, which is what an embedder needs and what a decoder
 //! must not be asked to do first. [`PngScan::idat_matches_header`] is the
 //! embedder's check before it places those bytes: one streamed inflate that
-//! holds the data to the header and keeps no raster.
+//! holds the data to the header and keeps no raster. An `iCCP` profile
+//! (11.3.3.3) comes back the same way, its name and its compressed bytes,
+//! inflated only when a caller asks ([`PngIccp::inflate`]).
 //!
 //! # What is reused, and why none of it is reimplemented here
 //!
@@ -87,11 +89,12 @@
 //!
 //! # The writer, and the one budget it does not share
 //!
-//! [`png_encode`] is in `png/encode.rs` and is the other direction: an
-//! interleaved 8-bit raster in, a whole file out. It reuses this module's
-//! chunk constants and `predictors.rs`'s Paeth predictor, and its argument for
-//! living in this crate rather than in the tool that wanted it is its own
-//! header.
+//! [`png_encode`] and [`png_encode_samples`] are in `png/encode.rs` and are
+//! the other direction: a raster in — an interleaved eight-bit one, or an
+//! image's own samples in any pair Table 11.1 permits — and a whole file out.
+//! They reuse this module's chunk constants, Table 11.1 and `predictors.rs`'s
+//! Paeth predictor, and their argument for living in this crate rather than in
+//! the tool that wanted them is the writer's own header.
 //!
 //! It does **not** charge [`MAX_PNG_SAMPLES`], and that asymmetry is
 //! deliberate. This cap is a *reader's* budget against a thirteen-byte IHDR
@@ -109,8 +112,8 @@ use crate::{inflate, predictor_decode_counted, Limits, PredictorParams, Tail, Wa
 mod encode;
 
 pub use encode::{
-    png_encode, png_encode_bilevel, png_encode_counted, png_with_profile, PngEncodeError, PngHeld,
-    PngLayout, PngRows, PngSource, PngWriter,
+    png_encode, png_encode_bilevel, png_encode_counted, png_encode_samples, png_with_profile,
+    PngEncodeError, PngFormat, PngHeld, PngLayout, PngProfile, PngRows, PngSource, PngWriter,
 };
 
 // --- the budget ---------------------------------------------------------
@@ -302,6 +305,7 @@ const PLTE: ChunkType = ChunkType(*b"PLTE");
 const IDAT: ChunkType = ChunkType(*b"IDAT");
 const IEND: ChunkType = ChunkType(*b"IEND");
 const TRNS: ChunkType = ChunkType(*b"tRNS");
+const ICCP: ChunkType = ChunkType(*b"iCCP");
 
 // --- what the chunk walk found ------------------------------------------
 
@@ -325,13 +329,7 @@ impl PngHeader {
     /// components a reader sees come from the palette rather than the data.
     #[must_use]
     pub const fn channels(&self) -> u32 {
-        match self.colour_type {
-            2 => 3,
-            4 => 2,
-            6 => 4,
-            // 0 and 3. Nothing else can exist here: `parse_header` refuses it.
-            _ => 1,
-        }
+        channels(self.colour_type)
     }
 
     /// Bytes in one unfiltered scanline of `width` pixels — 7.2's formula,
@@ -358,6 +356,43 @@ pub enum PngTransparency {
     Palette(Vec<u8>),
 }
 
+/// `iCCP` (11.3.3.3) as a file carries it: the ICC profile the samples are
+/// in, named, and compressed with compression method 0 — a zlib datastream
+/// (10.3).
+///
+/// Kept compressed, for [`png_scan`]'s reason: the walk inflates nothing, and
+/// a caller that wants the profile asks for it under its own ceiling
+/// ([`PngIccp::inflate`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PngIccp {
+    /// The profile's name: one to 79 bytes of printable Latin-1, no space at
+    /// either end or beside another.
+    pub name: Vec<u8>,
+    /// The compressed profile, the bytes after the name's null and the
+    /// compression method.
+    pub compressed: Vec<u8>,
+}
+
+impl PngIccp {
+    /// The profile: [`Self::compressed`] inflated, or `None` where it is not
+    /// one zlib stream that reads clean — no preset dictionary, its Adler-32
+    /// matching, nothing after it in the chunk — or inflates past
+    /// `limits.max_output`. A profile is read whole or not at all: a colour
+    /// space read from part of one would be a different space.
+    #[must_use]
+    pub fn inflate(&self, limits: &Limits) -> Option<Vec<u8>> {
+        let mut profile = Vec::new();
+        let clean = inflate::zlib_reads_clean(&self.compressed, Tail::Nothing, &mut |piece| {
+            if profile.len().saturating_add(piece.len()) > limits.max_output {
+                return false;
+            }
+            profile.extend_from_slice(piece);
+            true
+        });
+        clean.then_some(profile)
+    }
+}
+
 /// The chunk walk's result: everything but the pixels.
 ///
 /// Handed back whole so that the *pass-through* path — gap 29's default — can
@@ -371,6 +406,13 @@ pub struct PngScan {
     /// PLTE, three bytes an entry, in file order. Empty when there was none.
     pub palette: Vec<u8>,
     pub transparency: Option<PngTransparency>,
+    /// `iCCP`, the ICC profile the samples are in, still compressed. `None`
+    /// where the file carries none, and where the one it carries is dropped
+    /// with [`Warning::PngChunkDropped`]: a second `iCCP`, one after PLTE or
+    /// IDAT, where 5.6 does not allow it, or one 11.3.3.3 does not lay out —
+    /// no null within 80 bytes, a name it does not allow, a compression method
+    /// other than 0.
+    pub profile: Option<PngIccp>,
     /// Every IDAT chunk's data concatenated in file order.
     ///
     /// One zlib stream spans them: 10.3 lets an encoder cut the compressed
@@ -451,6 +493,33 @@ pub fn colour_type_depth_is_legal(colour_type: u8, bit_depth: u8) -> bool {
         .any(|&(t, depths)| t == colour_type && depths.contains(&bit_depth))
 }
 
+/// Table 11.1's samples per pixel for a colour type: one for greyscale and
+/// for indexed, whose sample is an index, two for greyscale with alpha, three
+/// for truecolour and four for truecolour with alpha. The reader's
+/// [`PngHeader::channels`] and the writer's rows both read it here.
+const fn channels(colour_type: u8) -> u32 {
+    match colour_type {
+        2 => 3,
+        4 => 2,
+        6 => 4,
+        // 0 and 3, and nothing else reaches here: the reader refuses any
+        // other colour type at the header and the writer at its format.
+        _ => 1,
+    }
+}
+
+/// 11.3.3.3's profile name: one to 79 bytes, each a printable Latin-1
+/// character or a space — 32 to 126, 161 to 255 — with no space leading,
+/// trailing or beside another. The writer refuses any other name and the
+/// reader drops an `iCCP` that carries one.
+fn profile_name_is_legal(name: &[u8]) -> bool {
+    (1..=79).contains(&name.len())
+        && name.iter().all(|&b| matches!(b, 32..=126 | 161..=255))
+        && name.first() != Some(&b' ')
+        && name.last() != Some(&b' ')
+        && !name.windows(2).any(|pair| pair == b"  ")
+}
+
 /// The widest output the colour type can produce — see [`MAX_PNG_SAMPLES`].
 const fn widest_components(colour_type: u8) -> u64 {
     match colour_type {
@@ -517,6 +586,8 @@ pub fn png_scan(input: &[u8]) -> Result<PngScan, PngError> {
     let mut header: Option<PngHeader> = None;
     let mut palette: Vec<u8> = Vec::new();
     let mut transparency: Option<PngTransparency> = None;
+    let mut profile: Option<PngIccp> = None;
+    let mut saw_iccp = false;
     let mut idat: Vec<u8> = Vec::new();
     let mut saw_idat = false;
     let mut saw_iend = false;
@@ -585,6 +656,17 @@ pub fn png_scan(input: &[u8]) -> Result<PngScan, PngError> {
                     None => w.push(Warning::PngChunkDropped),
                 }
             }
+            ICCP => {
+                // 5.6: one at most, and before PLTE and IDAT. A second one,
+                // or one after either, is out of place however well formed,
+                // so the first well-placed profile is the file's.
+                let placed = !saw_iccp && palette.is_empty() && !saw_idat;
+                saw_iccp = true;
+                match read_iccp(chunk.data).filter(|_| placed) {
+                    Some(p) => profile = Some(p),
+                    None => w.push(Warning::PngChunkDropped),
+                }
+            }
             IDAT => {
                 saw_idat = true;
                 idat.extend_from_slice(chunk.data);
@@ -622,8 +704,25 @@ pub fn png_scan(input: &[u8]) -> Result<PngScan, PngError> {
         header,
         palette,
         transparency,
+        profile,
         idat,
         warnings: w.into_vec(),
+    })
+}
+
+/// 11.3.3.3's layout: the profile's name, a null, the compression method and
+/// the compressed profile. `None` for a chunk with no null within the first
+/// 80 bytes, a name 11.3.3.3 does not allow, or a compression method other
+/// than 0, the only one 10.3 defines.
+fn read_iccp(data: &[u8]) -> Option<PngIccp> {
+    let null = data.iter().take(80).position(|&b| b == 0)?;
+    let name = data.get(..null)?;
+    if !profile_name_is_legal(name) || *data.get(null + 1)? != 0 {
+        return None;
+    }
+    Some(PngIccp {
+        name: name.to_vec(),
+        compressed: data.get(null + 2..)?.to_vec(),
     })
 }
 

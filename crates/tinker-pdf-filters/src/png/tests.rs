@@ -1249,6 +1249,87 @@ fn the_scan_hands_back_everything_but_the_pixels() {
     assert_eq!(scan.header.channels(), 1);
 }
 
+/// **`iCCP` (11.3.3.3), as the walk reads it**: a profile before PLTE and
+/// IDAT comes back as its name and its compressed bytes, and inflates to the
+/// profile on request; one that is not where 5.6 puts it — a second one, one
+/// after PLTE, one after IDAT — or not laid out as 11.3.3.3 lays it out — a
+/// compression method other than 0, a name the clause does not allow, no null
+/// within 80 bytes, no method after the null — is dropped with
+/// `PngChunkDropped` and the picture read as before; and a stream that does
+/// not read clean, or is not zlib at all, is no profile.
+#[test]
+fn an_iccp_chunk_out_of_place_or_out_of_shape_is_dropped() {
+    let profile = b"the profile's bytes, whatever they are".to_vec();
+    let iccp = |name: &[u8], method: u8, stream: &[u8]| {
+        let mut data = name.to_vec();
+        data.push(0);
+        data.push(method);
+        data.extend_from_slice(stream);
+        chunk(b"iCCP", &data)
+    };
+    let good = iccp(b"ICC profile", 0, &zlib_compress(&profile));
+    let row = idat(&[vec![7, 8]]);
+    let header = ihdr_data(2, 1, 8, 0, 0);
+
+    let scan = png_scan(&png(&header, &[good.clone(), row.clone()])).expect("scan");
+    assert!(scan.warnings.is_empty(), "{:?}", scan.warnings);
+    let found = scan.profile.clone().expect("the profile");
+    assert_eq!(found.name, b"ICC profile");
+    assert_eq!(found.inflate(&CAP), Some(profile.clone()));
+    assert_eq!(scan.decode(&CAP).expect("decodes").data, vec![7, 8]);
+
+    let dropped = |middle: &[Vec<u8>]| {
+        let scan = png_scan(&png(&header, middle)).expect("the picture still scans");
+        assert!(
+            scan.warnings.contains(&Warning::PngChunkDropped),
+            "{:?}",
+            scan.warnings
+        );
+        assert_eq!(scan.decode(&CAP).expect("decodes").data, vec![7, 8]);
+        scan.profile
+    };
+    let second = iccp(b"Another", 0, &zlib_compress(b"another"));
+    assert_eq!(
+        dropped(&[good.clone(), second, row.clone()]).map(|p| p.name),
+        Some(b"ICC profile".to_vec()),
+        "the first is the file's"
+    );
+    assert_eq!(dropped(&[row.clone(), good.clone()]), None, "after IDAT");
+    for bad in [
+        iccp(b"ICC profile", 1, &zlib_compress(&profile)),
+        iccp(b" leading", 0, &zlib_compress(&profile)),
+        iccp(b"", 0, &zlib_compress(&profile)),
+        chunk(b"iCCP", &[b'n'; 90]),
+        chunk(b"iCCP", b"name\0"),
+    ] {
+        assert_eq!(dropped(&[bad, row.clone()]), None);
+    }
+
+    let indexed = png(
+        &ihdr_data(2, 1, 8, 3, 0),
+        &[chunk(b"PLTE", &[0; 27]), good, idat(&[vec![1, 2]])],
+    );
+    let scan = png_scan(&indexed).expect("scan");
+    assert_eq!(scan.profile, None, "after PLTE");
+    assert!(scan.warnings.contains(&Warning::PngChunkDropped));
+
+    let mut damaged = zlib_compress(&profile);
+    let last = damaged.len() - 1;
+    damaged[last] ^= 0xFF;
+    let raw = crate::deflate::deflate(&profile);
+    for stream in [damaged, raw] {
+        let scan = png_scan(&png(
+            &header,
+            &[iccp(b"ICC profile", 0, &stream), row.clone()],
+        ))
+        .expect("scan");
+        let kept = scan
+            .profile
+            .expect("a chunk laid out as 11.3.3.3 lays it out");
+        assert_eq!(kept.inflate(&CAP), None, "not one zlib stream read clean");
+    }
+}
+
 /// The channel counts of Table 11.1, which is what `/Colors` becomes on the
 /// pass-through path.
 #[test]

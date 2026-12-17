@@ -500,7 +500,12 @@ concatenated IDAT without inflating it, and `PngScan::idat_matches_header` is
 the check the path makes before it places those bytes: one streamed inflate,
 keeping only the inflater's window, that holds the data to every row the
 header describes, each led by a filter type 9.2 defines, in a zlib stream that
-reads as `/FlateDecode` reads it with no repair. Beside it sit `inflate_raw` (RFC 1951
+reads as `/FlateDecode` reads it with no repair. An `iCCP` chunk (11.3.3.3)
+comes back as `PngScan::profile`, a `PngIccp` of the profile's name and its
+compressed bytes, which `PngIccp::inflate` turns into the profile under the
+caller's `Limits` — one zlib stream read clean, or nothing; a second `iCCP`,
+one after PLTE or IDAT, and one whose name, null or compression method
+11.3.3.3 does not allow are dropped with `PngChunkDropped`. Beside it sit `inflate_raw` (RFC 1951
 with no wrapper, for ZIP entries) and `crc32` — the reflected-polynomial
 CRC-32 that ZIP (APPNOTE 4.4.7) and PNG (5.3) both carry, with a resumable
 `Crc32` for checksums over non-adjacent slices; and `xxh64`, XXH64 with a
@@ -526,7 +531,9 @@ which are drawn whole or not at all
 
 **And a PNG *encoder*.**
 `png_encode` takes an interleaved 8-bit raster and returns a whole file:
-signature, IHDR, IDAT, IEND, each chunk's CRC over its type and its data. It
+signature, IHDR, IDAT, IEND, each chunk's CRC over its type and its data;
+`png_encode_samples` takes an image's own samples in any pair Table 11.1
+permits, with a palette, a `tRNS` and an ICC profile beside them (below). It
 is here rather than in the tool that wanted it because a PNG file *is* the
 three things that already lived here and nowhere else — a zlib stream (10.3 is
 RFC 1950, which `ZlibDeflater` writes), 9.2's row filters (`predictors.rs`,
@@ -582,17 +589,38 @@ filter and therefore every compressed byte is identical on every target
 for some row, because an encoder emitting type 0 everywhere would round-trip
 perfectly and exercise 9.2's other four formulas on neither side.
 
-Four colour types are written — 0, 2, 4 and 6 — at **eight bits a component**.
-There is no indexed output, because a palette is a compression decision that
-costs a second pass over the raster to sometimes save bytes and the row filters
-already take the flat regions it would; no interlace, because Adam7 exists so
-that a partial download shows a blurry whole image and nothing here writes to a
-socket; and no 16-bit, because `tinker_pdf::Bitmap` — the thing the encoder
-exists to serialise — stores a byte a channel. **A 16-bit PNG decoded and
-re-encoded therefore comes back at 8-bit precision**, which is stated at the
-assertion that compares them. All three are read by `png_decode`, which is the
-direction that matters: a file somebody else wrote may be anything Table 11.1
-permits; a file this engine writes is one of four things it chose.
+**Two doors, one writer.** `png_encode`'s `PngSource` and `PngWriter::new`'s
+`PngLayout` are a rendered page's door: four colour types — 0, 2, 4 and 6 — at
+**eight bits a component**, because `tinker_pdf::Bitmap` stores a byte a
+channel, so **a 16-bit PNG decoded and re-encoded through it comes back at
+8-bit precision**, which is stated at the assertion that compares them.
+`png_encode_samples` and `PngWriter::with_format` take a `PngFormat`, an
+image's own door (`docs/design/image-files.md`): any of Table 11.1's fifteen
+pairs — greyscale at 1, 2, 4, 8 and 16 bits, truecolour and both alpha types
+at 8 and 16, indexed at 1, 2, 4 and 8 — its rows the samples as an image holds
+them, packed most significant first below eight bits and big-endian at
+sixteen, written at their own depth and filtered with 9.2's unit for the pair,
+a pixel's bytes or one; with `PLTE` (11.2.3) — required for an indexed image,
+no longer than its depth indexes, allowed for truecolour with or without alpha,
+refused for greyscale — `tRNS` (11.3.2.1) in its colour type's form, a key
+within the depth's range and no more alphas than entries, and `iCCP`
+(11.3.3.3), a `PngProfile`'s name and its profile as a zlib stream, in 5.6's
+order: `iCCP`, `PLTE`, `tRNS`, then the data. A format a PNG cannot carry is
+refused by name before a byte is written (`PngEncodeError::BadColourTypeDepth`,
+`PaletteLength`, `MissingPalette`, `PaletteNotAllowed`, `PaletteTooLarge`,
+`BadTransparency`, `BadProfile` for a name 11.3.3.3 does not allow or a profile
+too long for a chunk). The eight-bit door is the other's four layouts at depth
+8 with nothing beside them, so the two write one file for one eight-bit
+picture; `png_encode_bilevel` is greyscale at one bit through it, and
+`png_with_profile`, which puts the same `iCCP` after an eight-bit file's IHDR,
+writes the bytes the samples door writes for that picture and profile. The
+writer never *chooses* a palette for a truecolour raster, because that is a
+compression decision that costs a second pass over the raster to sometimes save
+bytes and the row filters already take the flat regions it would, and it writes
+no interlace, because Adam7 exists so that a partial download shows a blurry
+whole image and nothing here writes to a socket. Both are read by
+`png_decode`, which is the direction that matters: a file somebody else wrote
+may be interlaced; a file this engine writes is one raster.
 
 One asymmetry is deliberate and worth knowing about: `png_encode` does **not**
 charge `MAX_PNG_SAMPLES`. That cap is a reader's budget against a thirteen-byte
@@ -1045,8 +1073,11 @@ to agree with the decode it stands in for. The encoder half is `deflate`,
 `zlib_compress`, the streaming `Deflater` and `ZlibDeflater` and their
 whole-input `deflate_at` and `zlib_compress_at`, each at a `DeflateLevel`,
 `png_encode` and `png_encode_counted` (the file and a `PngHeld`)
-(takes a `PngSource`, returns the file or a `PngEncodeError`), `PngWriter`
-(takes a `PngLayout`, then `PngRows` a band at a time), `ccitt_g4_encode`
+(takes a `PngSource`, returns the file or a `PngEncodeError`),
+`png_encode_samples` (takes a `PngFormat`, a stride and the rows, returns the
+file or a `PngEncodeError`), `PngWriter` (takes a `PngLayout`, or a
+`PngFormat` through `with_format`, then `PngRows` a band at a time),
+`png_encode_bilevel`, `png_with_profile`, `ccitt_g4_encode`
 (takes a `CcittSource`, returns the coded bits or a `CcittEncodeError`),
 `jbig2_generic_encode` / `jbig2_generic_region_segment` (take a
 `Jbig2GenericSource`, return the MQ bytes or the whole segment data, or a
@@ -1331,7 +1362,21 @@ wants the reason to survive it.
   bytes whole chunks), with its refusals
   (`a_writer_refuses_rows_its_picture_does_not_have`), its chunk's bound
   (`the_open_chunk_is_reserved_at_its_bound`) and what it holds
-  (`a_writer_holds_three_rows_its_deflater_and_one_chunk`).
+  (`a_writer_holds_three_rows_its_deflater_and_one_chunk`). The samples door is
+  held there too, and PngSuite's two legs run the eight-bit door, so its
+  evidence is the clauses: `every_table_11_1_pair_round_trips_at_its_own_depth`
+  writes a raster of each of the fifteen pairs, rows ending inside a byte and
+  padded by the stride, with a palette and each `tRNS` form, and reads it back
+  through `png_scan`, inflate and 9.2's reconstruction transcribed in the
+  test rather than called from the crate — the same samples, palette and
+  transparency, IHDR carrying the pair and the chunks in 5.6's order;
+  `an_iccp_chunk_carries_the_profile` holds the chunk to 11.3.3.3's fields and
+  10.3's zlib header, `png_scan` returning the profile under a ceiling and not
+  past it, the two doors writing one file, and every name 11.3.3.3 refuses
+  refused; and `a_format_a_png_cannot_carry_is_refused_by_name` reaches every
+  refusal before a byte is written. `png/tests.rs`'s
+  `an_iccp_chunk_out_of_place_or_out_of_shape_is_dropped` holds the reader to
+  5.6's place and 11.3.3.3's layout.
 - `crates/tinker-pdf/tests/png_input.rs` — `Bitmap::from_png`, the other
   direction of the same mapping: the round trip through `to_png` exact for
   every page format, and every expectation named from the bytes the test wrote

@@ -29,55 +29,94 @@
 //! band a row arrives in, and a file written in bands is the file written
 //! whole, byte for byte.
 //!
-//! # Eight bits, and the round trip says so
+//! # Two doors, one writer
 //!
-//! [`PngSource`] carries 8-bit components only. Table 11.1 permits 16 for four
-//! of the five colour types and this writer never emits one, because the thing
-//! it was built to write is a `tinker_pdf::Bitmap` and **`PixelFormat` has no
-//! 16-bit variant**: every buffer in `tinker-pdf-raster` is a byte a channel.
-//! Encoding at 16 would mean widening samples that carry eight bits of
-//! information into two bytes that carry eight bits of information, doubling
-//! every file to say nothing new.
+//! [`PngSource`] is the door a rendered page comes through: an interleaved
+//! raster at **eight bits a component** in one of the four layouts a
+//! `tinker_pdf::Bitmap` has a colour type for — grey, grey with alpha, RGB
+//! and RGBA, Table 11.1's types 0, 4, 2 and 6 — since every buffer in
+//! `tinker-pdf-raster` is a byte a channel. [`png_encode`] and
+//! [`PngWriter::new`] take it.
 //!
-//! The consequence is stated here rather than left for a reader to discover in
-//! a failing assertion: **a 16-bit PNG decoded and re-encoded through this
-//! module comes back at 8-bit precision.** `tests/png_suite.rs` narrows the
-//! first decode to eight bits before it compares, and says so at the assertion.
-//! The round trip is at `Bitmap` precision, which is the precision the caller
-//! that asked for it has.
+//! [`PngFormat`] is the door an image's own samples come through
+//! (`docs/design/image-files.md`): **any of Table 11.1's fifteen pairs** of
+//! colour type and bit depth — greyscale at 1, 2, 4, 8 and 16 bits,
+//! truecolour and both alpha types at 8 and 16, indexed at 1, 2, 4 and 8 —
+//! with the chunks that say what the samples are: `PLTE`, the palette
+//! (11.2.3), `tRNS`, a colour key or a palette's alphas (11.3.2.1), and
+//! `iCCP`, the ICC profile they are in (11.3.3.3). Its rows are the samples
+//! as an image holds them — packed most significant first below eight bits,
+//! big-endian at sixteen, each row its own whole bytes — which is 7.2's
+//! scanline, so [`png_encode_samples`] and [`PngWriter::with_format`] write
+//! them as they are, at their own depth. The bits past the last sample of a
+//! row's last byte are written as they are too: 7.2 leaves them unspecified.
 //!
-//! # No palette, no interlace, and why neither is a gap
+//! The first door is the second's four layouts at depth 8 with no chunk
+//! beside them, through the same writer, so the two write one file for one
+//! eight-bit picture. A 16-bit PNG decoded into a raster and re-encoded through
+//! [`PngSource`] comes back at that door's eight bits: `tests/png_suite.rs`
+//! narrows the first decode before it compares, and says so at the
+//! assertion.
 //!
-//! Colour types 0, 2, 4 and 6 are written; type 3 is not. A palette is a
-//! *compression* decision — it makes a file smaller when the image has at most
-//! 256 distinct colours — and choosing one means counting colours over the
-//! whole raster and giving up when the count passes 256, which is a second
-//! pass over the image to sometimes save bytes. The row filters below already
-//! take the flat regions an indexed image would, and a decoder sees the same
-//! pixels either way. Interlace is the same shape of decision one layer up: it
-//! exists so a partial download shows a blurry whole image, and nothing here
-//! writes to a socket.
+//! # No palette chosen, no interlace, and why neither is a gap
 //!
-//! Both are read by [`super::png_decode`], which is the direction that matters:
-//! a file somebody else wrote may be anything Table 11.1 permits, and a file
-//! this engine writes is one of four things it chose.
+//! A palette is written where the image the caller hands over has one; the
+//! writer never *chooses* one. Choosing is a compression decision — it makes
+//! a file smaller when a truecolour image has at most 256 distinct colours —
+//! and it means counting colours over the whole raster and giving up when the
+//! count passes 256, which is a second pass over the image to sometimes save
+//! bytes. The row filters below already take the flat regions an indexed
+//! image would, and a decoder sees the same pixels either way. Interlace is
+//! the same shape of decision one layer up: it exists so a partial download
+//! shows a blurry whole image, and nothing here writes to a socket.
+//!
+//! Both are read by [`super::png_decode`], which is the direction that
+//! matters: a file somebody else wrote may be interlaced, and a file this
+//! engine writes is one raster.
 
-use super::{ChunkType, PngColour, MAX_CHUNK_LEN, MAX_DIMENSION};
+use super::{
+    channels, colour_type_depth_is_legal, profile_name_is_legal, ChunkType, PngColour,
+    PngTransparency, ICCP, MAX_CHUNK_LEN, MAX_DIMENSION, PLTE, TRNS,
+};
 use crate::crc32::Crc32;
 use crate::deflate::{DeflateLevel, ZlibDeflater, BLOCK_SYMBOLS, LOOKAHEAD};
 use crate::predictors::paeth;
 
 /// Why a raster could not be written as a PNG.
 ///
-/// All four are a *caller's* description of its own buffer failing to describe
-/// a picture — not damage in data read from somewhere, which is what ruling 2
-/// degrades for. There is nothing to degrade to here: a PNG with no pixels is
-/// not a smaller PNG, and [`super::PngError::BadDimensions`] is what this
-/// crate's own decoder answers a file claiming one.
+/// Every one is a *caller's* description of its own picture failing to
+/// describe one a PNG can hold — not damage in data read from somewhere,
+/// which is what ruling 2 degrades for. There is nothing to degrade to here: a
+/// PNG with no pixels is not a smaller PNG, and [`super::PngError::BadDimensions`]
+/// is what this crate's own decoder answers a file claiming one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PngEncodeError {
     /// A zero width or height, or one past 11.2.2's `2^31 - 1`.
     BadDimensions { width: u32, height: u32 },
+    /// A colour type and bit depth Table 11.1 does not pair — which includes
+    /// every colour type outside {0, 2, 3, 4, 6}, as the reader's
+    /// [`super::PngError::BadColourTypeDepth`] says of a file.
+    BadColourTypeDepth { colour_type: u8, bit_depth: u8 },
+    /// A palette whose length is not three bytes an entry (11.2.3).
+    PaletteLength(usize),
+    /// Colour type 3 with no palette: its samples index one (11.2.3).
+    MissingPalette,
+    /// A palette for colour type 0 or 4, which 11.2.3 gives none.
+    PaletteNotAllowed { colour_type: u8 },
+    /// More palette entries than the bit depth indexes, for colour type 3,
+    /// or than PLTE's 256, for the suggested palette of type 2 or 6
+    /// (11.2.3).
+    PaletteTooLarge { entries: usize, max: usize },
+    /// A `tRNS` the colour type does not take (11.3.2.1): a form that is not
+    /// its own — a grey level for greyscale, a colour for truecolour, alphas
+    /// for indexed, nothing for a type with alpha — a key past the bit
+    /// depth's range, or more alphas than the palette has entries.
+    BadTransparency { colour_type: u8 },
+    /// An `iCCP` 11.3.3.3 does not allow: a profile name outside one to 79
+    /// bytes of printable Latin-1, or with a space at either end or beside
+    /// another — or a profile whose compressed stream passes 5.3's
+    /// `2^31 - 1` bytes, which no chunk holds.
+    BadProfile,
     /// The row stride does not reach the end of a row. A stride *larger* than
     /// the row is normal — it is a padded buffer, and the padding is skipped —
     /// but a smaller one means the rows overlap, and an encoder that wrote
@@ -99,6 +138,30 @@ impl core::fmt::Display for PngEncodeError {
         match self {
             Self::BadDimensions { width, height } => {
                 write!(f, "image dimensions {width} x {height}")
+            }
+            Self::BadColourTypeDepth {
+                colour_type,
+                bit_depth,
+            } => write!(
+                f,
+                "colour type {colour_type} with bit depth {bit_depth} is not in Table 11.1"
+            ),
+            Self::PaletteLength(n) => write!(f, "palette of {n} bytes is not a multiple of three"),
+            Self::MissingPalette => f.write_str("colour type 3 with no palette"),
+            Self::PaletteNotAllowed { colour_type } => {
+                write!(
+                    f,
+                    "a palette for colour type {colour_type}, which takes none"
+                )
+            }
+            Self::PaletteTooLarge { entries, max } => {
+                write!(f, "palette of {entries} entries, at most {max} allowed")
+            }
+            Self::BadTransparency { colour_type } => {
+                write!(f, "a tRNS that colour type {colour_type} does not take")
+            }
+            Self::BadProfile => {
+                f.write_str("an iCCP profile name 11.3.3.3 does not allow, or a profile too long")
             }
             Self::ShortStride { stride, row_bytes } => {
                 write!(f, "stride of {stride} bytes for a row of {row_bytes}")
@@ -124,8 +187,9 @@ impl std::error::Error for PngEncodeError {}
 pub struct PngSource<'a> {
     pub width: u32,
     pub height: u32,
-    /// Which of the four colour types [`png_encode`] writes. There is no
-    /// indexed variant here for the reason the module header gives.
+    /// Which of the four eight-bit layouts [`png_encode`] writes; an image's
+    /// samples in any other pair Table 11.1 permits go through [`PngFormat`],
+    /// as the module header says.
     pub colour: PngColour,
     /// Bytes from the start of one row to the start of the next. At least
     /// `width x colour.components()`; more means the buffer is padded and the
@@ -193,8 +257,9 @@ pub struct PngHeld {
 /// Writes a complete PNG file: signature, IHDR, IDAT, IEND.
 ///
 /// # Errors
-/// Any [`PngEncodeError`] — all three are a raster that does not describe a
-/// picture.
+/// A [`PngEncodeError`] for a raster that does not describe a picture: its
+/// dimensions, its stride or its buffer. An eight-bit layout is a format a PNG
+/// always carries, so no other refusal arises here.
 pub fn png_encode(source: &PngSource<'_>) -> Result<Vec<u8>, PngEncodeError> {
     png_encode_counted(source).map(|(file, _)| file)
 }
@@ -245,10 +310,10 @@ pub fn png_encode_counted(source: &PngSource<'_>) -> Result<(Vec<u8>, PngHeld), 
 /// bit depth 1 (Table 11.1 admits it for colour type 0), `height` rows of
 /// `width` samples, each row the first `ceil(width / 8)` of `stride` bytes of
 /// `data`, the most significant bit the leftmost pixel and a set bit white —
-/// PNG's sample value, so a caller holding black as set inverts first. Each
-/// row is filtered as [`png_encode`] filters one, a byte its filter unit
-/// (9.2), and the bits past `width` in a row's last byte are written as they
-/// are.
+/// PNG's sample value, so a caller holding black as set inverts first. It is
+/// [`png_encode_samples`] at that pair: each row is filtered a byte its filter
+/// unit (9.2), and the bits past `width` in a row's last byte are written as
+/// they are.
 ///
 /// # Errors
 /// Any [`PngEncodeError`], as [`png_encode`].
@@ -258,57 +323,30 @@ pub fn png_encode_bilevel(
     stride: usize,
     data: &[u8],
 ) -> Result<Vec<u8>, PngEncodeError> {
-    let layout = PngLayout {
-        width,
-        height,
-        colour: PngColour::Grey,
-    };
-    layout.check()?;
-    let mut out = Vec::new();
-    out.extend_from_slice(&super::PNG_SIGNATURE);
-    let mut header = ihdr(&layout);
-    // The bit depth, 1 in place of 8.
-    if let Some(depth) = header.get_mut(8) {
-        *depth = 1;
-    }
-    chunk(&mut out, super::IHDR, &header);
-    let row_bytes = u64::from(width).div_ceil(8);
-    let raw = u64::from(height).saturating_mul(row_bytes.saturating_add(1));
-    let mut writer = PngWriter {
-        height,
-        bpp: 1,
-        row_bytes,
-        written: 0,
-        zlib: ZlibDeflater::new(DeflateLevel::Fast),
-        prior: Vec::new(),
-        current: Vec::new(),
-        filtered: Vec::new(),
-        chunk: Vec::with_capacity(
-            usize::try_from(raw.saturating_mul(9).div_ceil(8).saturating_add(64))
-                .map_or(CHUNK_BOUND, |n| n.min(CHUNK_BOUND)),
-        ),
-        peak: 0,
-    };
-    open(&mut writer.chunk);
-    writer.rows(
-        &PngRows {
-            rows: height,
-            stride,
-            data,
+    png_encode_samples(
+        &PngFormat {
+            width,
+            height,
+            colour_type: 0,
+            bit_depth: 1,
+            palette: &[],
+            transparency: None,
+            profile: None,
         },
-        &mut out,
-    )?;
-    writer.finish(&mut out)?;
-    Ok(out)
+        stride,
+        data,
+    )
 }
 
 /// **A PNG file carrying an ICC profile**: `file`, a complete PNG this module
 /// wrote, with an `iCCP` chunk (ISO/IEC 15948 11.3.3.3) put right after its
 /// IHDR — the profile's name `name`, a null, compression method 0 and the
 /// profile zlib-compressed — so a reader that manages colour reads the
-/// samples as the profile's device values. `None` for a file that does not
-/// open with the signature and a 13-byte IHDR, or a name outside 11.3.3.3's
-/// one to 79 printable Latin-1 bytes.
+/// samples as the profile's device values. It is the chunk
+/// [`png_encode_samples`] writes for a [`PngFormat`] carrying the profile, in
+/// the same place, so the two files are the same bytes. `None` for a file
+/// that does not open with the signature and a 13-byte IHDR, a name 11.3.3.3
+/// does not allow, or a profile too long for a chunk.
 #[must_use]
 pub fn png_with_profile(file: &[u8], name: &[u8], profile: &[u8]) -> Option<Vec<u8>> {
     let header_end = 8 + 4 + 4 + 13 + 4;
@@ -319,44 +357,135 @@ pub fn png_with_profile(file: &[u8], name: &[u8], profile: &[u8]) -> Option<Vec<
     {
         return None;
     }
-    if name.is_empty() || name.len() > 79 || name.iter().any(|&b| !(32..=126).contains(&b)) {
+    if !profile_name_is_legal(name) {
         return None;
     }
-    let mut data = Vec::with_capacity(name.len() + 2 + profile.len() / 2);
-    data.extend_from_slice(name);
-    data.extend_from_slice(&[0, 0]);
-    data.extend_from_slice(&crate::zlib_compress(profile));
+    let data = iccp_data(name, profile)?;
     let mut out = Vec::with_capacity(file.len() + data.len() + 12);
-    out.extend_from_slice(&file[..header_end]);
-    chunk(&mut out, ChunkType(*b"iCCP"), &data);
-    out.extend_from_slice(&file[header_end..]);
+    out.extend_from_slice(file.get(..header_end)?);
+    chunk(&mut out, ICCP, &data);
+    out.extend_from_slice(file.get(header_end..)?);
     Some(out)
 }
 
-/// The picture a [`PngWriter`] writes: its size and its layout.
+/// An ICC profile for an `iCCP` chunk (11.3.3.3): the samples are its device
+/// values, so a reader that manages colour reads them through it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PngLayout {
-    pub width: u32,
-    pub height: u32,
-    /// Which of the four colour types is written, as [`PngSource::colour`].
-    pub colour: PngColour,
+pub struct PngProfile<'a> {
+    /// The profile's name: one to 79 bytes of printable Latin-1 — 32 to 126
+    /// and 161 to 255 — with no space at either end or beside another.
+    pub name: &'a [u8],
+    /// The profile's bytes, which the chunk carries as a zlib datastream
+    /// (compression method 0, 10.3).
+    pub profile: &'a [u8],
 }
 
-impl PngLayout {
-    /// [`PngEncodeError::BadDimensions`] for a zero width or height, or one
-    /// past 11.2.2's `2^31 - 1`.
+/// What a PNG says about its picture before its rows: IHDR's numbers (11.2.2)
+/// and the chunks that say what the samples are — the door an image's own
+/// samples come through, at any pair of colour type and bit depth Table 11.1
+/// permits (the module header).
+///
+/// A row is `width` pixels of Table 11.1's samples a pixel for the colour type
+/// — one for greyscale and for indexed, two for greyscale with alpha, three
+/// for truecolour and four for truecolour with alpha — each `bit_depth` bits:
+/// packed most significant first below eight, big-endian at sixteen, the row
+/// `ceil(width × samples × bit_depth / 8)` whole bytes (7.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PngFormat<'a> {
+    pub width: u32,
+    pub height: u32,
+    /// Table 11.1's colour type: 0 greyscale, 2 truecolour, 3 indexed, 4
+    /// greyscale with alpha, 6 truecolour with alpha.
+    pub colour_type: u8,
+    /// A bit depth Table 11.1 pairs with the colour type: 1, 2, 4, 8 or 16
+    /// for greyscale, 1, 2, 4 or 8 for indexed, 8 or 16 for the rest.
+    pub bit_depth: u8,
+    /// `PLTE` (11.2.3): three bytes an entry, red, green and blue, from entry
+    /// zero. Required for colour type 3, whose samples index it, with at most
+    /// as many entries as the bit depth indexes; allowed for 2 and 6 as a
+    /// suggested palette of at most 256; and empty for 0 and 4, which take
+    /// none.
+    pub palette: &'a [u8],
+    /// `tRNS` (11.3.2.1), in its colour type's form: a grey level for 0 and a
+    /// colour for 2, each sample within the bit depth's range, or for 3 the
+    /// alphas of the first entries of the palette, no more of them than it
+    /// has. Types 4 and 6 carry their alpha in their samples and take none.
+    pub transparency: Option<&'a PngTransparency>,
+    /// `iCCP` (11.3.3.3): the ICC profile the samples are in.
+    pub profile: Option<PngProfile<'a>>,
+}
+
+impl PngFormat<'_> {
+    /// Refuses, by name, a format a PNG cannot carry: dimensions 11.2.2 does
+    /// not allow, a pair Table 11.1 does not permit, a palette 11.2.3 does not
+    /// give the colour type, a `tRNS` 11.3.2.1 does not, and a profile name
+    /// 11.3.3.3 does not.
     fn check(&self) -> Result<(), PngEncodeError> {
         let (width, height) = (self.width, self.height);
         if width == 0 || height == 0 || width > MAX_DIMENSION || height > MAX_DIMENSION {
             return Err(PngEncodeError::BadDimensions { width, height });
         }
+        let (colour_type, bit_depth) = (self.colour_type, self.bit_depth);
+        if !colour_type_depth_is_legal(colour_type, bit_depth) {
+            return Err(PngEncodeError::BadColourTypeDepth {
+                colour_type,
+                bit_depth,
+            });
+        }
+        if self.palette.len() % 3 != 0 {
+            return Err(PngEncodeError::PaletteLength(self.palette.len()));
+        }
+        let entries = self.palette.len() / 3;
+        match colour_type {
+            3 if entries == 0 => return Err(PngEncodeError::MissingPalette),
+            0 | 4 if entries > 0 => return Err(PngEncodeError::PaletteNotAllowed { colour_type }),
+            _ => {}
+        }
+        // Table 11.1 holds an indexed depth to 8 at most, so the shift fits.
+        let max = if colour_type == 3 {
+            1usize << bit_depth
+        } else {
+            256
+        };
+        if entries > max {
+            return Err(PngEncodeError::PaletteTooLarge { entries, max });
+        }
+        if let Some(transparency) = self.transparency {
+            // A key is a sample, so it lies in the depth's range; Table 11.1
+            // holds a depth to 16 at most, so the shift fits.
+            let top = (1u32 << bit_depth) - 1;
+            let fits = |sample: u16| u32::from(sample) <= top;
+            let takes = match (colour_type, transparency) {
+                (0, PngTransparency::Grey(grey)) => fits(*grey),
+                (2, PngTransparency::Rgb(r, g, b)) => fits(*r) && fits(*g) && fits(*b),
+                (3, PngTransparency::Palette(alphas)) => alphas.len() <= entries,
+                _ => false,
+            };
+            if !takes {
+                return Err(PngEncodeError::BadTransparency { colour_type });
+            }
+        }
+        if self
+            .profile
+            .is_some_and(|profile| !profile_name_is_legal(profile.name))
+        {
+            return Err(PngEncodeError::BadProfile);
+        }
         Ok(())
     }
 
-    /// The bytes of one row, `width × components`, in `u64` so that a width
-    /// 11.2.2 permits cannot overflow it on a 32-bit target.
+    /// The bytes of one row, `ceil(width × samples × bit_depth / 8)` (7.2),
+    /// in `u64` so that a width 11.2.2 permits cannot overflow it on a 32-bit
+    /// target.
     fn row_bytes(&self) -> u64 {
-        u64::from(self.width) * u64::from(self.colour.components())
+        (u64::from(self.width) * u64::from(channels(self.colour_type)) * u64::from(self.bit_depth))
+            .div_ceil(8)
+    }
+
+    /// 9.2's filter unit: the bytes of a pixel, and one where a pixel is less
+    /// than a byte.
+    fn filter_unit(&self) -> usize {
+        (channels(self.colour_type) as usize * usize::from(self.bit_depth) / 8).max(1)
     }
 
     /// What the open chunk is reserved at, once: [`CHUNK_BOUND`], or for a
@@ -376,6 +505,68 @@ impl PngLayout {
     }
 }
 
+/// Writes a complete PNG file of an image's samples at their own depth:
+/// signature, IHDR, the `iCCP`, `PLTE` and `tRNS` chunks `format` carries in
+/// the order 5.6 gives them, IDAT and IEND — `format.height` rows, the first
+/// at the start of `data` and each `stride` bytes after the one before, each
+/// row's bytes as [`PngFormat`] lays them out and the stride's padding past
+/// them not written. It is a [`PngWriter::with_format`] handed every row at
+/// once.
+///
+/// # Errors
+/// Any [`PngEncodeError`]: a format a PNG cannot carry, refused by name before
+/// a byte is written, or rows that do not describe the picture, as
+/// [`png_encode`] refuses a raster.
+pub fn png_encode_samples(
+    format: &PngFormat<'_>,
+    stride: usize,
+    data: &[u8],
+) -> Result<Vec<u8>, PngEncodeError> {
+    let mut out = Vec::new();
+    let mut writer = PngWriter::with_format(format, &mut out)?;
+    writer.rows(
+        &PngRows {
+            rows: format.height,
+            stride,
+            data,
+        },
+        &mut out,
+    )?;
+    writer.finish(&mut out)?;
+    Ok(out)
+}
+
+/// The picture a [`PngWriter`] writes: its size and its layout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PngLayout {
+    pub width: u32,
+    pub height: u32,
+    /// Which of the four colour types is written, as [`PngSource::colour`].
+    pub colour: PngColour,
+}
+
+impl PngLayout {
+    /// The layout as a [`PngFormat`]: its colour type at eight bits, with no
+    /// chunk beside it.
+    fn format(&self) -> PngFormat<'static> {
+        PngFormat {
+            width: self.width,
+            height: self.height,
+            colour_type: colour_type(self.colour),
+            bit_depth: 8,
+            palette: &[],
+            transparency: None,
+            profile: None,
+        }
+    }
+
+    /// What the open chunk is reserved at, as [`PngFormat`]'s is.
+    #[cfg(test)]
+    fn chunk_capacity(&self) -> usize {
+        self.format().chunk_capacity()
+    }
+}
+
 /// The next rows of a picture: `rows` of them, the first at the start of
 /// `data` and each `stride` bytes after the one before — [`PngSource`]'s
 /// raster, for a band of it.
@@ -390,7 +581,8 @@ pub struct PngRows<'a> {
 
 /// A PNG written a band of rows at a time (`docs/design/banded-output.md`).
 ///
-/// [`PngWriter::new`] appends the signature and IHDR to the caller's output,
+/// [`PngWriter::new`] — or [`PngWriter::with_format`] — appends the signature,
+/// IHDR and the chunks before the image data to the caller's output,
 /// [`PngWriter::rows`] takes the next rows and appends every IDAT chunk they
 /// close, and [`PngWriter::finish`] appends the last chunk and IEND. What
 /// each call appends is whole chunks, so the caller may drain its output
@@ -402,10 +594,11 @@ pub struct PngRows<'a> {
 /// a chunk closes after the write that brings its data to `IDAT_SIZE` or more,
 /// and at the end. The deflater's output depends on its input alone, never on
 /// how it arrived (`deflate.rs`), so a raster handed over in bands of any
-/// height writes what [`png_encode`] writes for it whole.
+/// height writes what [`png_encode`] or [`png_encode_samples`] writes for it
+/// whole.
 pub struct PngWriter {
     height: u32,
-    /// Bytes a pixel: 9.2's filter unit.
+    /// Bytes a pixel, and one below eight bits a pixel: 9.2's filter unit.
     bpp: usize,
     /// Bytes a row.
     row_bytes: u64,
@@ -427,24 +620,58 @@ pub struct PngWriter {
 
 impl PngWriter {
     /// A writer for `layout`, the file's signature and IHDR appended to
-    /// `out`.
+    /// `out`: [`PngWriter::with_format`] for the layout's colour type at eight
+    /// bits, with no chunk beside it.
     ///
     /// # Errors
     /// [`PngEncodeError::BadDimensions`]; nothing is appended then.
     pub fn new(layout: &PngLayout, out: &mut Vec<u8>) -> Result<PngWriter, PngEncodeError> {
-        layout.check()?;
+        Self::with_format(&layout.format(), out)
+    }
+
+    /// A writer for `format`, the file's signature, IHDR and the `iCCP`,
+    /// `PLTE` and `tRNS` chunks it carries appended to `out`, in 5.6's order:
+    /// `iCCP` before `PLTE`, `tRNS` after it, all three before IDAT. Each row
+    /// is then filtered with 9.2's filter unit for the format — the bytes of a
+    /// pixel, or one below eight bits a pixel.
+    ///
+    /// # Errors
+    /// A format a PNG cannot carry, refused by name ([`PngEncodeError`]);
+    /// nothing is appended then.
+    pub fn with_format(
+        format: &PngFormat<'_>,
+        out: &mut Vec<u8>,
+    ) -> Result<PngWriter, PngEncodeError> {
+        format.check()?;
+        // Compressed before a byte is appended, so a profile too long for a
+        // chunk is refused with nothing written.
+        let iccp = match format.profile {
+            Some(profile) => {
+                Some(iccp_data(profile.name, profile.profile).ok_or(PngEncodeError::BadProfile)?)
+            }
+            None => None,
+        };
         out.extend_from_slice(&super::PNG_SIGNATURE);
-        chunk(out, super::IHDR, &ihdr(layout));
+        chunk(out, super::IHDR, &ihdr(format));
+        if let Some(data) = &iccp {
+            chunk(out, ICCP, data);
+        }
+        if !format.palette.is_empty() {
+            chunk(out, PLTE, format.palette);
+        }
+        if let Some(transparency) = format.transparency {
+            chunk(out, TRNS, &trns(transparency));
+        }
         let mut writer = PngWriter {
-            height: layout.height,
-            bpp: layout.colour.components() as usize,
-            row_bytes: layout.row_bytes(),
+            height: format.height,
+            bpp: format.filter_unit(),
+            row_bytes: format.row_bytes(),
             written: 0,
             zlib: ZlibDeflater::new(DeflateLevel::Fast),
             prior: Vec::new(),
             current: Vec::new(),
             filtered: Vec::new(),
-            chunk: Vec::with_capacity(layout.chunk_capacity()),
+            chunk: Vec::with_capacity(format.chunk_capacity()),
             peak: 0,
         };
         open(&mut writer.chunk);
@@ -626,12 +853,12 @@ fn close(chunk: &mut [u8], out: &mut Vec<u8>) {
 }
 
 /// 11.2.2's thirteen bytes.
-fn ihdr(layout: &PngLayout) -> Vec<u8> {
+fn ihdr(format: &PngFormat<'_>) -> Vec<u8> {
     let mut d = Vec::with_capacity(13);
-    d.extend_from_slice(&layout.width.to_be_bytes());
-    d.extend_from_slice(&layout.height.to_be_bytes());
-    d.push(8);
-    d.push(colour_type(layout.colour));
+    d.extend_from_slice(&format.width.to_be_bytes());
+    d.extend_from_slice(&format.height.to_be_bytes());
+    d.push(format.bit_depth);
+    d.push(format.colour_type);
     // Compression method 0 (the zlib deflate of 10.3), filter method 0 (the
     // five adaptive filters of 9.2), interlace method 0 (one raster). No
     // other value of any of the three has ever been defined, and `png.rs`
@@ -640,7 +867,7 @@ fn ihdr(layout: &PngLayout) -> Vec<u8> {
     d
 }
 
-/// Table 11.1's colour-type column, for the four layouts this writes.
+/// Table 11.1's colour-type column, for the four eight-bit layouts.
 ///
 /// A `match` rather than arithmetic on the component count, which is the
 /// plausible version that gets it wrong: grey+alpha has two components and is
@@ -653,6 +880,31 @@ const fn colour_type(colour: PngColour) -> u8 {
         PngColour::Rgb => 2,
         PngColour::GreyAlpha => 4,
         PngColour::Rgba => 6,
+    }
+}
+
+/// 11.3.3.3's chunk data: the profile's name, a null, compression method 0
+/// and the profile as a zlib datastream (10.3). `None` where that passes 5.3's
+/// `2^31 - 1` bytes, which no chunk holds.
+fn iccp_data(name: &[u8], profile: &[u8]) -> Option<Vec<u8>> {
+    let compressed = crate::zlib_compress(profile);
+    let mut data = Vec::with_capacity(name.len() + 2 + compressed.len());
+    data.extend_from_slice(name);
+    data.extend_from_slice(&[0, 0]);
+    data.extend_from_slice(&compressed);
+    (data.len() <= MAX_CHUNK_LEN as usize).then_some(data)
+}
+
+/// 11.3.2.1's chunk data, in each colour type's form: a grey level or a
+/// colour's three samples as two bytes each, big-endian, or a palette's
+/// alphas as a byte each.
+fn trns(transparency: &PngTransparency) -> Vec<u8> {
+    match transparency {
+        PngTransparency::Grey(grey) => grey.to_be_bytes().to_vec(),
+        PngTransparency::Rgb(r, g, b) => {
+            [r.to_be_bytes(), g.to_be_bytes(), b.to_be_bytes()].concat()
+        }
+        PngTransparency::Palette(alphas) => alphas.clone(),
     }
 }
 
@@ -808,11 +1060,12 @@ fn cost_of(filtered: &[u8]) -> u64 {
 /// module's injection matrix: it makes every file this engine writes
 /// unreadable, including by this engine.
 fn chunk(out: &mut Vec<u8>, kind: ChunkType, data: &[u8]) {
-    // Every caller is a fixed 13 bytes or an empty IEND, so the conversion
-    // cannot fail; `unwrap_or` rather
-    // than an `unwrap` all the same (ruling 1), and the fallback is the
-    // ceiling 5.3 names so a hypothetical over-long chunk is refused by a
-    // reader rather than mis-parsed by one.
+    // Every caller's data is IHDR's 13 bytes, a palette of at most 768, a
+    // `tRNS` of at most 256, an `iCCP` `iccp_data` held to 5.3's ceiling or
+    // IEND's none, so the conversion cannot fail; `unwrap_or` rather than an
+    // `unwrap` all the same (ruling 1), and the fallback is the ceiling 5.3
+    // names so a hypothetical over-long chunk is refused by a reader rather
+    // than mis-parsed by one.
     let len = u32::try_from(data.len()).unwrap_or(MAX_CHUNK_LEN);
     out.extend_from_slice(&len.to_be_bytes());
     out.extend_from_slice(&kind.0);

@@ -126,9 +126,10 @@ pub use netpbm::{
 };
 pub use png::{
     colour_type_depth_is_legal, png_decode, png_decode_counted, png_encode, png_encode_bilevel,
-    png_encode_counted, png_scan, png_with_profile, ChunkType, PngColour, PngEncodeError, PngError,
-    PngHeader, PngHeld, PngImage, PngLayout, PngRows, PngScan, PngSource, PngTransparency,
-    PngWriter, MAX_PNG_SAMPLES, PNG_SIGNATURE,
+    png_encode_counted, png_encode_samples, png_scan, png_with_profile, ChunkType, PngColour,
+    PngEncodeError, PngError, PngFormat, PngHeader, PngHeld, PngIccp, PngImage, PngLayout,
+    PngProfile, PngRows, PngScan, PngSource, PngTransparency, PngWriter, MAX_PNG_SAMPLES,
+    PNG_SIGNATURE,
 };
 pub use predictors::PredictorParams;
 pub use raster::ImagePixels;
@@ -432,7 +433,8 @@ pub enum Warning {
     /// PNG: a chunk whose CRC was fine was dropped for a structural reason — a
     /// second IHDR or PLTE, a PLTE where the colour type forbids one, a `tRNS`
     /// of the wrong length for its colour type, or one that arrived before the
-    /// palette it indexes.
+    /// palette it indexes, or an `iCCP` that is a second one, comes after PLTE
+    /// or IDAT, or is not laid out as 11.3.3.3 lays it out.
     PngChunkDropped,
     /// PNG: a sample indexed past the end of PLTE. 11.2.3 makes that an error;
     /// ruling 2 makes it a black pixel here, because refusing the image would

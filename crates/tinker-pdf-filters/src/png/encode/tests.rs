@@ -1138,3 +1138,529 @@ fn a_profile_is_carried_in_an_iccp_chunk_after_the_header() {
     assert_eq!(png_with_profile(&file, &[b'a'; 80], &profile), None);
     assert_eq!(png_with_profile(&file, b"tab\there", &profile), None);
 }
+
+// --- every pair Table 11.1 permits ----------------------------------------
+
+/// ISO/IEC 15948 Table 11.1, transcribed here rather than read from the crate:
+/// each colour type with every bit depth it permits — fifteen pairs.
+const TABLE_11_1: [(u8, &[u8]); 5] = [
+    (0, &[1, 2, 4, 8, 16]),
+    (2, &[8, 16]),
+    (3, &[1, 2, 4, 8]),
+    (4, &[8, 16]),
+    (6, &[8, 16]),
+];
+
+/// Table 11.1's samples a pixel for a colour type, transcribed likewise.
+fn samples_a_pixel(colour_type: u8) -> usize {
+    match colour_type {
+        0 | 3 => 1,
+        4 => 2,
+        2 => 3,
+        6 => 4,
+        other => panic!("colour type {other} is not in Table 11.1"),
+    }
+}
+
+/// Sets the `index`-th sample of a scanline at `depth` bits: 7.2's packing,
+/// most significant first below eight bits, big-endian at sixteen.
+fn put_sample(row: &mut [u8], index: usize, depth: u8, value: u16) {
+    match depth {
+        16 => row[index * 2..index * 2 + 2].copy_from_slice(&value.to_be_bytes()),
+        8 => row[index] = value as u8,
+        d => {
+            let per = 8 / usize::from(d);
+            let shift = 8 - usize::from(d) * (index % per + 1);
+            row[index / per] |= (value as u8) << shift;
+        }
+    }
+}
+
+/// ISO/IEC 15948 9.2's **reconstruction** formulas, transcribed from the
+/// clause and not called from the crate, over rows of `row_bytes` and a filter
+/// unit of `bpp` — "the number of bytes per complete pixel, rounding up to
+/// one" — so a filter emitted under the wrong unit for a depth fails here.
+fn unfilter_by_clause_9_2(stream: &[u8], row_bytes: usize, height: usize, bpp: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(row_bytes * height);
+    let mut prior = vec![0u8; row_bytes];
+    let mut at = 0usize;
+    for _ in 0..height {
+        let kind = stream[at];
+        let filt = &stream[at + 1..at + 1 + row_bytes];
+        at += 1 + row_bytes;
+        let mut recon = vec![0u8; row_bytes];
+        for i in 0..row_bytes {
+            let a = if i >= bpp { recon[i - bpp] } else { 0 };
+            let b = prior[i];
+            let c = if i >= bpp { prior[i - bpp] } else { 0 };
+            recon[i] = match kind {
+                0 => filt[i],
+                1 => filt[i].wrapping_add(a),
+                2 => filt[i].wrapping_add(b),
+                3 => filt[i].wrapping_add(((u16::from(a) + u16::from(b)) / 2) as u8),
+                4 => {
+                    let (ai, bi, ci) = (i32::from(a), i32::from(b), i32::from(c));
+                    let p = ai + bi - ci;
+                    let (pa, pb, pc) = ((p - ai).abs(), (p - bi).abs(), (p - ci).abs());
+                    let predictor = if pa <= pb && pa <= pc {
+                        a
+                    } else if pb <= pc {
+                        b
+                    } else {
+                        c
+                    };
+                    filt[i].wrapping_add(predictor)
+                }
+                other => panic!("filter type {other}, which 9.2 does not define"),
+            };
+        }
+        out.extend_from_slice(&recon);
+        prior = recon;
+    }
+    assert_eq!(at, stream.len(), "the filtered stream has bytes left over");
+    out
+}
+
+/// **Every pair Table 11.1 permits round-trips at its own depth** (FT-29.2):
+/// a raster of each of the fifteen pairs, 13 pixels wide so that a row below
+/// eight bits ends inside a byte, from a buffer whose stride pads each row
+/// with bytes that are not samples, is written by [`png_encode_samples`] —
+/// IHDR carrying the pair, `PLTE` for an indexed image and a suggested one
+/// for truecolour with alpha, `tRNS` in each form a colour type takes, in
+/// 5.6's order — and read back through [`png_scan`], inflate and 9.2's
+/// reconstruction transcribed here, which returns the same samples, the same
+/// palette and the same transparency; and this crate's decoder takes each
+/// file with no leniency (ruling 10).
+#[test]
+fn every_table_11_1_pair_round_trips_at_its_own_depth() {
+    let mut next = seeded(0x2902);
+    let (width, height) = (13u32, 7u32);
+    let mut pairs = 0;
+    for (colour_type, depths) in TABLE_11_1 {
+        for &bit_depth in depths {
+            pairs += 1;
+            let label = format!("colour type {colour_type} at {bit_depth} bits");
+            assert!(
+                crate::colour_type_depth_is_legal(colour_type, bit_depth),
+                "{label}"
+            );
+            let channels = samples_a_pixel(colour_type);
+            let bits = width as usize * channels * usize::from(bit_depth);
+            let row_bytes = bits.div_ceil(8);
+            let stride = row_bytes + 3;
+            // An indexed image's palette as long as its depth indexes, and at
+            // eight bits shorter than that, so every index stays inside it.
+            let entries = match colour_type {
+                3 => (1usize << bit_depth).min(200),
+                6 => 4,
+                _ => 0,
+            };
+            let palette: Vec<u8> = (0..entries * 3).map(|_| next() as u8).collect();
+            let mut rows = Vec::new();
+            let mut data = Vec::new();
+            for _ in 0..height {
+                let mut row = vec![0u8; row_bytes];
+                let samples = width as usize * channels;
+                for index in 0..samples {
+                    let value = if colour_type == 3 {
+                        (next() % entries as u64) as u16
+                    } else {
+                        (next() as u16) & (((1u32 << bit_depth) - 1) as u16)
+                    };
+                    put_sample(&mut row, index, bit_depth, value);
+                }
+                data.extend_from_slice(&row);
+                data.extend_from_slice(&[0xA5, 0x5A, 0xC3]);
+                rows.push(row);
+            }
+            let top = ((1u32 << bit_depth) - 1) as u16;
+            let transparency = match colour_type {
+                0 => Some(PngTransparency::Grey(top / 3)),
+                2 => Some(PngTransparency::Rgb(top, top / 2, 0)),
+                3 => Some(PngTransparency::Palette(
+                    (0..entries.min(5)).map(|k| (k * 60) as u8).collect(),
+                )),
+                _ => None,
+            };
+            let format = PngFormat {
+                width,
+                height,
+                colour_type,
+                bit_depth,
+                palette: &palette,
+                transparency: transparency.as_ref(),
+                profile: None,
+            };
+            let file = png_encode_samples(&format, stride, &data)
+                .unwrap_or_else(|e| panic!("{label}: {e}"));
+
+            // The container: IHDR's thirteen bytes carry the pair, and the
+            // chunks before the data come in 5.6's order.
+            let chunks = walk(&file);
+            let (_, ihdr) = &chunks[0];
+            assert_eq!(&ihdr[0..4], &width.to_be_bytes(), "{label}");
+            assert_eq!(&ihdr[4..8], &height.to_be_bytes(), "{label}");
+            assert_eq!(&ihdr[8..13], &[bit_depth, colour_type, 0, 0, 0], "{label}");
+            let mut expected: Vec<&[u8]> = vec![b"IHDR"];
+            if entries > 0 {
+                expected.push(b"PLTE");
+            }
+            if transparency.is_some() {
+                expected.push(b"tRNS");
+            }
+            let kinds: Vec<&[u8]> = chunks.iter().map(|(kind, _)| kind.as_slice()).collect();
+            assert_eq!(&kinds[..expected.len()], expected.as_slice(), "{label}");
+            assert!(
+                kinds[expected.len()..kinds.len() - 1]
+                    .iter()
+                    .all(|kind| *kind == b"IDAT"),
+                "{label}: {kinds:?}"
+            );
+            assert_eq!(kinds.last(), Some(&b"IEND".as_slice()), "{label}");
+
+            // Read back: the header, the palette and the transparency through
+            // the scan, and the samples through inflate and 9.2.
+            let scan = png_scan(&file).unwrap_or_else(|e| panic!("{label}: {e}"));
+            assert_eq!(
+                (
+                    scan.header.width,
+                    scan.header.height,
+                    scan.header.colour_type,
+                    scan.header.bit_depth
+                ),
+                (width, height, colour_type, bit_depth),
+                "{label}"
+            );
+            assert_eq!(scan.palette, palette, "{label}: the palette");
+            assert_eq!(scan.transparency, transparency, "{label}: tRNS");
+            assert!(scan.warnings.is_empty(), "{label}: {:?}", scan.warnings);
+            let (stream, complete) = crate::inflate::flate_bytes(
+                &scan.idat,
+                &CAP,
+                crate::Tail::Nothing,
+                &mut crate::Warnings::default(),
+            );
+            assert!(complete, "{label}: the IDAT did not inflate whole");
+            let unit = (channels * usize::from(bit_depth) / 8).max(1);
+            assert_eq!(
+                unfilter_by_clause_9_2(&stream, row_bytes, height as usize, unit),
+                rows.concat(),
+                "{label}: the samples"
+            );
+
+            let image = png_decode(&file, &CAP).unwrap_or_else(|e| panic!("{label}: {e}"));
+            assert!(image.complete, "{label}");
+            assert!(image.warnings.is_empty(), "{label}: {:?}", image.warnings);
+        }
+    }
+    assert_eq!(pairs, 15, "Table 11.1 has fifteen pairs");
+}
+
+/// **An `iCCP` chunk carries the profile** (FT-29.2, ISO/IEC 15948
+/// 11.3.3.3): the chunk comes after IHDR and before `PLTE` and IDAT (5.6), and
+/// holds the profile name — one to 79 bytes, printable Latin-1 with single
+/// spaces between its words — a null separator, compression method 0 and the
+/// profile as a zlib datastream (10.3) that inflates to the bytes handed over;
+/// [`png_scan`] returns the profile, inflated under the caller's ceiling and
+/// not past it; the samples door and [`png_with_profile`] over the eight-bit
+/// door write one file; and a name 11.3.3.3 does not allow is refused by
+/// both.
+#[test]
+fn an_iccp_chunk_carries_the_profile() {
+    let profile: Vec<u8> = (0..900u32).map(|i| (i * 13 % 251) as u8).collect();
+    let name: &[u8] = b"Wide \xA1gamut \xFF";
+    let palette = [0u8, 0, 0, 255, 255, 255, 200, 30, 40];
+    let alphas = PngTransparency::Palette(vec![0, 128]);
+    // Two rows of four 2-bit indices.
+    let rows = [0b0001_1000u8, 0b1001_0000];
+    let indexed = PngFormat {
+        width: 4,
+        height: 2,
+        colour_type: 3,
+        bit_depth: 2,
+        palette: &palette,
+        transparency: Some(&alphas),
+        profile: Some(PngProfile {
+            name,
+            profile: &profile,
+        }),
+    };
+    let file = png_encode_samples(&indexed, 1, &rows).expect("an indexed picture");
+    let chunks = walk(&file);
+    let kinds: Vec<&[u8]> = chunks.iter().map(|(kind, _)| kind.as_slice()).collect();
+    assert_eq!(
+        kinds,
+        [
+            b"IHDR".as_slice(),
+            b"iCCP",
+            b"PLTE",
+            b"tRNS",
+            b"IDAT",
+            b"IEND"
+        ],
+        "5.6: iCCP before PLTE, tRNS after it, both before IDAT"
+    );
+
+    // 11.3.3.3's fields, in order.
+    let iccp = &chunks[1].1;
+    let null = iccp.iter().position(|&b| b == 0).expect("a null separator");
+    assert!((1..=79).contains(&null), "a name of one to 79 bytes");
+    assert_eq!(&iccp[..null], name, "the profile name");
+    assert_eq!(iccp[null + 1], 0, "compression method 0");
+    // 10.3's zlib datastream (RFC 1950): CM 8, a window CINFO allows, the
+    // check bits, and no preset dictionary.
+    let stream = &iccp[null + 2..];
+    assert_eq!(stream[0] & 0x0F, 8, "CM 8, deflate");
+    assert!(stream[0] >> 4 <= 7, "CINFO at most 7");
+    assert_eq!(
+        (u16::from(stream[0]) * 256 + u16::from(stream[1])) % 31,
+        0,
+        "FCHECK"
+    );
+    assert_eq!(stream[1] & 0x20, 0, "no preset dictionary");
+    let (inflated, complete) = crate::inflate::flate_bytes(
+        stream,
+        &CAP,
+        crate::Tail::Nothing,
+        &mut crate::Warnings::default(),
+    );
+    assert!(complete);
+    assert_eq!(inflated, profile, "the profile, whole");
+
+    // The scan hands it back, compressed, and inflates it on request.
+    let scan = png_scan(&file).expect("valid");
+    assert!(scan.warnings.is_empty(), "{:?}", scan.warnings);
+    let found = scan.profile.as_ref().expect("the scan returns the profile");
+    assert_eq!(found.name, name);
+    assert_eq!(found.compressed, stream);
+    assert_eq!(found.inflate(&CAP), Some(profile.clone()));
+    assert_eq!(
+        found.inflate(&Limits::new(profile.len())),
+        Some(profile.clone())
+    );
+    assert_eq!(
+        found.inflate(&Limits::new(profile.len() - 1)),
+        None,
+        "a profile past the caller's ceiling is not read in part"
+    );
+    assert_eq!(scan.palette, palette);
+    assert_eq!(scan.transparency, Some(alphas.clone()));
+    let image = png_decode(&file, &CAP).expect("valid");
+    assert!(image.warnings.is_empty(), "{:?}", image.warnings);
+
+    // The two doors write one file for one picture and one profile.
+    let rgb = [10u8, 20, 30, 40, 50, 60];
+    let plain = png_encode(&packed(2, 1, PngColour::Rgb, &rgb)).expect("an RGB picture");
+    let truecolour = PngFormat {
+        width: 2,
+        height: 1,
+        colour_type: 2,
+        bit_depth: 8,
+        palette: &[],
+        transparency: None,
+        profile: Some(PngProfile {
+            name,
+            profile: &profile,
+        }),
+    };
+    assert_eq!(
+        png_encode_samples(&truecolour, 6, &rgb),
+        Ok(png_with_profile(&plain, name, &profile).expect("a name 11.3.3.3 allows")),
+    );
+    assert_eq!(
+        png_encode_samples(
+            &PngFormat {
+                profile: None,
+                ..truecolour
+            },
+            6,
+            &rgb
+        ),
+        Ok(plain.clone()),
+        "with no chunk beside it, the samples door is the eight-bit door"
+    );
+
+    // Names 11.3.3.3 does not allow, refused by both.
+    let long = [b'n'; 80];
+    let refused: [&[u8]; 9] = [
+        b"",
+        &long,
+        b" leading",
+        b"trailing ",
+        b"two  spaces",
+        b"tab\there",
+        b"\x7Fdelete",
+        b"no\xA0break",
+        b"control\x1f",
+    ];
+    for bad in refused {
+        let format = PngFormat {
+            profile: Some(PngProfile {
+                name: bad,
+                profile: &profile,
+            }),
+            ..truecolour
+        };
+        assert_eq!(
+            png_encode_samples(&format, 6, &rgb),
+            Err(PngEncodeError::BadProfile),
+            "{bad:?}"
+        );
+        assert_eq!(png_with_profile(&plain, bad, &profile), None, "{bad:?}");
+    }
+    let longest = [b'n'; 79];
+    let format = PngFormat {
+        profile: Some(PngProfile {
+            name: &longest,
+            profile: &profile,
+        }),
+        ..truecolour
+    };
+    assert!(png_encode_samples(&format, 6, &rgb).is_ok(), "79 bytes");
+}
+
+/// **A format a PNG cannot carry is refused by name, before a byte is
+/// written**: a pair Table 11.1 does not permit, a palette 11.2.3 does not
+/// give the colour type — of a length that is not entries, missing for an
+/// indexed image, on a greyscale one, longer than the depth indexes or than
+/// 256 — and a `tRNS` 11.3.2.1 does not: another colour type's form, a key
+/// past the depth's range, more alphas than entries, any on a type with
+/// alpha; and each refusal says what it is.
+#[test]
+fn a_format_a_png_cannot_carry_is_refused_by_name() {
+    let base = PngFormat {
+        width: 2,
+        height: 1,
+        colour_type: 0,
+        bit_depth: 8,
+        palette: &[],
+        transparency: None,
+        profile: None,
+    };
+    let refused = |format: PngFormat<'_>| {
+        let mut out = Vec::new();
+        let refusal = PngWriter::with_format(&format, &mut out).err();
+        assert_eq!(
+            out.is_empty(),
+            refusal.is_some(),
+            "a refusal appended bytes"
+        );
+        assert_eq!(png_encode_samples(&format, 64, &[0u8; 64]).err(), refusal);
+        refusal
+    };
+    for (colour_type, bit_depth) in [(0u8, 3u8), (1, 8), (2, 4), (3, 16), (4, 1), (6, 2), (7, 8)] {
+        assert_eq!(
+            refused(PngFormat {
+                colour_type,
+                bit_depth,
+                ..base
+            }),
+            Some(PngEncodeError::BadColourTypeDepth {
+                colour_type,
+                bit_depth
+            })
+        );
+    }
+
+    let two = [1u8, 2, 3, 4, 5, 6];
+    let big = [7u8; 3 * 257];
+    let indexed = |bit_depth: u8, palette: &'static [u8]| PngFormat {
+        colour_type: 3,
+        bit_depth,
+        palette,
+        ..base
+    };
+    assert_eq!(
+        refused(PngFormat {
+            palette: &two[..5],
+            ..indexed(8, &[])
+        }),
+        Some(PngEncodeError::PaletteLength(5))
+    );
+    assert_eq!(
+        refused(indexed(8, &[])),
+        Some(PngEncodeError::MissingPalette)
+    );
+    for colour_type in [0u8, 4] {
+        assert_eq!(
+            refused(PngFormat {
+                colour_type,
+                palette: &[9, 9, 9],
+                ..base
+            }),
+            Some(PngEncodeError::PaletteNotAllowed { colour_type })
+        );
+    }
+    let three = [0u8; 9];
+    assert_eq!(
+        refused(PngFormat {
+            palette: &three,
+            ..indexed(1, &[])
+        }),
+        Some(PngEncodeError::PaletteTooLarge { entries: 3, max: 2 })
+    );
+    assert_eq!(
+        refused(PngFormat {
+            colour_type: 2,
+            palette: &big,
+            ..base
+        }),
+        Some(PngEncodeError::PaletteTooLarge {
+            entries: 257,
+            max: 256
+        })
+    );
+    assert!(refused(PngFormat {
+        palette: &two,
+        ..indexed(1, &[])
+    })
+    .is_none());
+
+    let wrong = [
+        (0u8, 8u8, PngTransparency::Rgb(1, 2, 3)),
+        (0, 4, PngTransparency::Grey(16)),
+        (2, 8, PngTransparency::Grey(1)),
+        (2, 8, PngTransparency::Rgb(1, 256, 3)),
+        (3, 1, PngTransparency::Palette(vec![1, 2, 3])),
+        (3, 1, PngTransparency::Grey(0)),
+        (4, 8, PngTransparency::Grey(0)),
+        (6, 16, PngTransparency::Rgb(0, 0, 0)),
+    ];
+    for (colour_type, bit_depth, transparency) in &wrong {
+        let palette: &[u8] = if *colour_type == 3 { &two } else { &[] };
+        assert_eq!(
+            refused(PngFormat {
+                colour_type: *colour_type,
+                bit_depth: *bit_depth,
+                palette,
+                transparency: Some(transparency),
+                ..base
+            }),
+            Some(PngEncodeError::BadTransparency {
+                colour_type: *colour_type
+            }),
+            "{transparency:?} on colour type {colour_type} at {bit_depth} bits"
+        );
+    }
+    assert!(refused(PngFormat {
+        bit_depth: 4,
+        transparency: Some(&PngTransparency::Grey(15)),
+        ..base
+    })
+    .is_none());
+
+    for refusal in [
+        PngEncodeError::BadColourTypeDepth {
+            colour_type: 1,
+            bit_depth: 8,
+        },
+        PngEncodeError::PaletteLength(5),
+        PngEncodeError::MissingPalette,
+        PngEncodeError::PaletteNotAllowed { colour_type: 0 },
+        PngEncodeError::PaletteTooLarge { entries: 3, max: 2 },
+        PngEncodeError::BadTransparency { colour_type: 4 },
+        PngEncodeError::BadProfile,
+    ] {
+        assert!(!refusal.to_string().is_empty());
+    }
+}

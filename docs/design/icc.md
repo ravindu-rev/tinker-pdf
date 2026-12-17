@@ -1491,9 +1491,10 @@ cap fires before the `acsp` signature is read, and the tag cap before the
 `12 * count` table it describes is walked, so a 132-byte profile declaring
 four billion tags is refused rather than indexed into.
 
-Nothing in this engine reads a PNG `iCCP` chunk or a JPEG `APP2` profile, so
-a comic page and a book picture carry their profiles past this parser without
-them ever being opened. A fixed document is different, and the reason is not
+Nothing in this engine parses a PNG `iCCP` profile or a JPEG `APP2` one —
+`png_scan` hands an `iCCP` back compressed and no reader of a page takes it —
+so a comic page and a book picture carry their profiles past this parser
+without them ever being opened. A fixed document is different, and the reason is not
 obvious from `xps/profiles.rs`, which reads only §7.2's header through
 `icc::data_space` and never calls `Profile::parse` at all: a `ContextColor`
 profile part is embedded **verbatim** into the synthesised PDF as an
