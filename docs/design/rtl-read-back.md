@@ -548,6 +548,133 @@ reads in two, as a Latin word so cut does (ruling 14).
 `a_word_of_an_overflow_script_an_inline_block_cuts_reads_as_a_latin_word_does`,
 holding that reading in both builds.
 
+### A right-to-left paragraph read across its lines
+
+**The case.** ROADMAP's Bugs: a line of an Arabic paragraph that opens with
+`25٪`, on a page that does not state its text, reads `25 ٪يوم`. UAX #9
+resolves a paragraph before it breaks it into lines (§3, rules P through I
+over the paragraph, L1 and L2 over each line), so the line's `25` follows the
+paragraph's Arabic letters on the line above: W2 makes it `AN`, W5 then leaves
+the `٪` an `ET` that becomes a neutral, and the page draws the sign left of
+the digits. Read alone, the line has no strong character before its `25`, so
+W2 leaves it `EN`, W5 joins the sign to it, and no reading of the drawn line
+as a paragraph of its own keeps the two together. The writer's book states the
+line (*A page that says how it reads*), and its twin under a half turn reads
+whole (*A line under a half turn*); a page that states nothing reads it apart.
+
+**The mechanism.** `text_order::into_logical_order` reads each line of a block
+by itself: `logical_line` asks `tinker_pdf_shape::bidi::logical_order` for the
+line's units alone, in the direction ruling 14 reads the line in, and the
+forward check, `order_units`, resolves the candidate as a paragraph of one line
+(`Paragraph::new` over the line's text, then `Paragraph::line` over all of it).
+Nothing before or after the line reaches its W and N rules.
+
+**Which lines are one paragraph.** A reader takes a line `B` as continuing the
+paragraph of the line `A` above it where every one of these holds; the
+evidence is all on the page, in the text device's lines and blocks:
+
+- **One block**: `A` and `B` are lines of one `TextBlock`, so no vertical gap
+  of more than one and a half line heights lies between them.
+- **One column**: `A` is the nearest line above `B` in the block whose extent
+  along the baseline overlaps `B`'s by at least half the shorter line's; the
+  lines of the block that so overlap are the paragraph's **column**, its start
+  and far edges the furthest its lines reach at each end. Lines side by side
+  overlap nothing, so two columns of one block — a producer drawing a row
+  across both at once — are two chains of lines, never one.
+- **One direction**: both are read in the same paragraph direction — declared
+  by their structure (ruling 14's *What a page says*) or read off each line
+  alone as today — so a left-to-right line between right-to-left ones ends one
+  paragraph and the line after it starts another.
+- **One size and one baseline**: their sizes (`TextLine::size`) are within a
+  tenth of each other, and their baselines are parallel, `B`'s below `A`'s by
+  the paragraph's step, the first step between two of its lines, to a tenth.
+- **`A` ends because `B`'s first word did not fit**: the distance from `A`'s
+  far end to the column's far edge, in the reading direction — its left end for
+  a right-to-left paragraph — is less than the width of `B`'s first word in
+  reading order (UAX #29's, from `B`'s start end: its right end for a
+  right-to-left paragraph) and a quarter of an em. A justified line meets its
+  edge; a ragged line ends short of it by less than the word that went to the
+  next line; a paragraph's last line ends shorter than that, and a heading
+  shorter still.
+- **`B` is not indented**: its start end is within an em of the column's start
+  edge, the threshold FT-17's paragraph-break option reads
+  ([extraction-options](extraction-options.md), option 9).
+
+A line no other line continues, and the lines it continues, are one
+**paragraph**, top to bottom.
+
+**What it must not join.** Two columns (no overlap); two table cells side by
+side (no overlap) or one under the other (the cell above does not end for want
+of room, and a cell's lines are their own column); a heading and the text after
+it (another size, a short line); two paragraphs set apart by a first-line
+indent or a gap; and lines of two blocks. Each is a guard the rule states, and
+FT-37.3 holds the first three.
+
+**How the paragraph reaches each line.** A line of a paragraph is read in the
+paragraph's direction — its first line's — with the paragraph's text around it:
+
+- **Before it**, the logical text of the paragraph's lines read before it, as
+  they were read, from its last strong character (`L`, `R` or `AL`) on — the
+  last place W2, W7 and N1 look back to — and no more than 256 characters.
+- **After it**, the next line of the paragraph's units, from its start end
+  inwards, up to and including its first strong character, and no more than
+  256: the look-ahead W4, W5 and N1 make. The next line is not yet read, so its
+  units are taken in the order its paragraph's direction starts it in, which
+  gives the classes the rules look ahead at, if not every unit's place.
+
+`logical_order` and `order_units` gain a context, `bidi::Context { before:
+&str, after: &str }`, empty by default: the forward check resolves
+`before + line + after` as one paragraph with `Paragraph::new` and draws the
+line's part of it with `Paragraph::line`, which is UAX #9's order — resolve the
+paragraph, then break it — over the part of the paragraph the line's rules can
+see. With an empty context both are today's functions, to the unit.
+
+**What it does not reach.** A bracket pair a line break parts (N0 pairs
+brackets over the whole paragraph, and the context holds neither the pair's
+other bracket nor the text between them); explicit formatting characters
+across a line break; a line whose paragraph the rule does not join (it reads
+alone, as today); and a line set alone, which is a paragraph of its own. The
+bracket tie-break's rule that passes over a pair the line above resolved stays
+for a line read alone; for a line read in its paragraph the line above's
+strong character is in the context, and FT-37.2 measures whether the rule then
+changes any line.
+
+**What must not change.** A line with no right-to-left character is untouched,
+whatever its paragraph (ruling 14; `no_left_to_right_page_moves`), and still
+gives the lines after it their context. `bidi_conformance.rs` holds
+`logical_order` and `order_units` with an empty context to Unicode's files as
+today. A line a page states (`/ActualText`) reads as stated; a line a
+structure element declares reads in its declared direction, with its context;
+`TextOptions::content_order` reads nothing in logical order. The first line of
+a paragraph has no context before it and reads as today but for what its next
+line's first characters change through N1 at its end.
+
+**What measures it (FT-37.2).** The rule prototyped in
+`crates/tinker-pdf/src/text_order.rs` and priced as *Scope* weighs a change:
+each case of `epub_fallback.rs` and `epub_conservation.rs` it reads better and
+worse, in the default and `bundled-fonts` builds, by its `CASE` line; the lines
+of the documents and books `no_left_to_right_page_moves` reads, and of
+`text_logical_order.rs`'s pages, whose text it changes; `bidi_conformance.rs`'s
+counts; and the suites' time in release and debug against the tree without it.
+The figures go in this section and in H-164's row; by H-164's rule the change is
+taken where it reads no case worse and more lines better than worse, whatever
+its time, and a case it reads worse goes to the owner.
+
+**What holds it (FT-37.3).** `text_logical_order.rs`:
+`a_paragraphs_second_line_opening_with_a_number_and_its_sign_reads_as_its_paragraph`
+— two lines of one Arabic paragraph, the second opening with `25٪`, read as the
+paragraph resolves them, `25٪` whole — with the guards
+`two_columns_side_by_side_are_two_paragraphs` (the same lines set in two
+columns drawn row by row, each read alone),
+`a_heading_and_the_text_after_it_are_two_paragraphs` and
+`an_indented_line_starts_a_paragraph`; `bidi.rs`'s
+`an_empty_context_is_todays_reading`, over every case of
+`BidiCharacterTest.txt`; and `epub_fallback.rs`'s
+`a_line_drawn_under_a_transform_is_read_back_on_the_page_it_is_drawn_on`, the
+`25٪` line conserving and reading whole in both builds. The first of these is
+a plain PDF built with no `/ActualText`, so it is the reader, not a statement,
+that reads the line whole.
+
 ## Risks
 
 | Risk | Mitigation |
@@ -557,3 +684,5 @@ holding that reading in both builds.
 | Which elements are atomic inlines is decided twice, by layout and by the writer, and the two drift | Decided once: layout records each atomic inline on its page (`Page::atomics`), and the writer sets its stand-ins from that record |
 | A left-to-right page moves | `visual_lines` touches no line without a right-to-left character; `no_left_to_right_page_moves` and the determinism fingerprints hold that |
 | A block's own transform paints over its neighbours, so `apart` never holds for a widened block | The case pins each paragraph at the glyphs over others its transforms paint (`Expect::Drawing`), so a glyph drawn over another for any other reason fails it |
+| A paragraph's context joins two columns or two cells | A line continues only the nearest line above it that overlaps it, ends for want of room and shares its size, direction and step; FT-37.3 holds two columns drawn row by row apart |
+| A line read in its paragraph reads a case worse | FT-37.2 measures every case of both suites in both builds and the plain PDFs' lines; H-164's rule takes the change only where nothing reads worse |
