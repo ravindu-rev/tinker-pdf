@@ -475,7 +475,22 @@ and stroked in one colour, `GraphicsState::fill_color` equal to
 `stroke_color`, with a stroke at least `SYNTHETIC_BOLD_STROKE`, 0.015 of an
 em, wide — the line width carried into device space by the CTM's expansion,
 over the character's size there — so a line width of 0, a thinner stroke or a
-stroke in another colour, which outlines the glyph, is none. `BOLD` is the
+stroke in another colour, which outlines the glyph, is none. A character drawn
+again a hair to one side is `SYNTHETIC_BOLD` too, with its copy: after the
+device, the facade's `text_order::flag_overprinted_copies` flags every
+character a glyph drew that has a copy in its block — the same text, the same
+font name, the same size to a thousandth as the writers print it
+(`serialize::same_number`), a baseline parallel to its own (their directions'
+dot product at least 0.999), and an origin more than 0.001 and at most 0.05 of
+an em from its own, the em the larger size's — whether the copy landed in its
+original's line, drawn by moving the pen back inside one text object, or in a
+line of its own, which the rejoining of split lines declines to join to its
+original as text drawn over itself; a shadow further off, a copy drawn in
+place and two different words drawn over each other are none, and both copies
+stay in the text. Each block's characters are swept in order of their origins
+along its first baseline, each compared with at most eight after it within
+the reach, nearest first, so a page drawing thousands of glyphs at one place
+compares eight a glyph. `BOLD` is the
 font's: the interpreter asks `FontSource::font_bold` once a text-showing
 operator, in the scope it runs in, as it asks `font_name`, and carries the
 answer on each glyph (`Glyph::bold`); the facade answers from the font
@@ -504,8 +519,10 @@ character no glyph draws is painted by none: an inserted space carries its
 font's `BOLD` and the clip flag of its own box, and an `/ActualText`
 character with no glyph of its own its span's first glyph's flags
 (`tests/text_model.rs`'s `render_modes_flag_filled_and_stroked`,
-`fill_and_stroke_flags_synthetic_bold`, `a_bold_face_flags_real_bold` and
-`a_glyph_outside_the_clip_is_flagged_clipped`; `reading_order.rs`'s
+`fill_and_stroke_flags_synthetic_bold`, `a_bold_face_flags_real_bold`,
+`a_glyph_outside_the_clip_is_flagged_clipped` and
+`an_overprinted_copy_flags_synthetic_bold`; `text_order.rs`'s
+`the_copy_pass_compares_at_most_eight_a_character`; `reading_order.rs`'s
 `the_inference_reads_the_same_page_text_reads`, which holds the tee's
 characters to `Page::text`'s, flags and all).
 

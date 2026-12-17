@@ -4489,6 +4489,7 @@ impl Page {
         // Each `/ActualText` span's text is placed where its glyphs stand,
         // unless the caller reads the glyphs (14.9.4).
         if options.content_order {
+            text_order::flag_overprinted_copies(&mut page);
             if !options.ignore_actual_text {
                 text_order::state_in_content_order(&mut page);
             }
@@ -4519,6 +4520,8 @@ impl Page {
     /// `/ActualText` placed where `as_drawn` says so
     /// ([`TextOptions::ignore_actual_text`]).
     fn put_in_logical_order_reading(&self, page: &mut TextPage, as_drawn: bool) {
+        // Read before the order, off the characters as the device drew them.
+        text_order::flag_overprinted_copies(page);
         let sequences = text_order::sequences_read(page);
         let declared = structure::declared_directions(&self.doc, self.inner.reference, &sequences);
         let declared = Some(text_order::Declared::BySequence(&declared));

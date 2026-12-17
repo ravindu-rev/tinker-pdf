@@ -347,3 +347,86 @@ fn a_glyph_outside_the_clip_is_flagged_clipped() {
         "a clip moves no text"
     );
 }
+
+/// **An overprinted copy flags synthetic bold** (`docs/design/structured-text.md`,
+/// "Synthetic bold from an overprinted copy"): a word drawn twice a quarter
+/// point apart at 12 points — 0.021 of an em, inside 0.05 and past 0.001 —
+/// flags every character of both copies, whether the copy lands in a line of
+/// its own, as a long word drawn again in a text object of its own does, or
+/// in its original's line, as a short word drawn again by moving the pen back
+/// inside one does. A shadow two points away (0.24 em), a copy drawn in place,
+/// and two different words drawn over each other flag nothing. The plain text
+/// keeps both copies, as it did.
+#[test]
+fn an_overprinted_copy_flags_synthetic_bold() {
+    // `Bold` at 12 points in Helvetica is 2001 thousandths of an em, 24.012
+    // points: moving the pen back by 2001 less a quarter point's 20.833
+    // thousandths starts the copy a quarter point on.
+    let cases: [(&str, &str, &str, bool, usize); 5] = [
+        (
+            "a long word drawn again in a text object of its own",
+            "BT /F1 12 Tf 10 100 Td (Emboldened) Tj ET\n\
+             BT /F1 12 Tf 10.25 100 Td (Emboldened) Tj ET",
+            "EmboldenedEmboldened",
+            true,
+            2,
+        ),
+        (
+            "a short word drawn again by moving the pen back",
+            "BT /F1 12 Tf 10 100 Td [(Bold) 1980.167 (Bold)] TJ ET",
+            "BoldBold",
+            true,
+            1,
+        ),
+        (
+            "a shadow two points away",
+            "BT /F1 12 Tf 10 100 Td (Bold) Tj ET\nBT /F1 12 Tf 12 98 Td (Bold) Tj ET",
+            "BoldBold",
+            false,
+            0,
+        ),
+        (
+            "a copy drawn in place",
+            "BT /F1 12 Tf 10 100 Td (Bold) Tj ET\nBT /F1 12 Tf 10 100 Td (Bold) Tj ET",
+            "BoldBold",
+            false,
+            0,
+        ),
+        (
+            "two different words drawn over each other",
+            "BT /F1 12 Tf 10 100 Td (Bold) Tj ET\nBT /F1 12 Tf 10.25 100 Td (Dolb) Tj ET",
+            "BoldDolb",
+            false,
+            0,
+        ),
+    ];
+    for (what, content, both, bold, lines) in cases {
+        let bytes = page("<< /Font << /F1 5 0 R >> >>", content, &[helvetica()]);
+        let doc = Document::open(bytes).expect("it opens");
+        let text = doc.page(0).expect("a page").text();
+        let read: Vec<&TextChar> = text
+            .lines()
+            .into_iter()
+            .flat_map(|l| l.chars.iter())
+            .collect();
+        assert_eq!(
+            read.len(),
+            both.chars().count(),
+            "{what}: both copies are read"
+        );
+        for c in &read {
+            assert_eq!(
+                c.flags.contains(CharFlags::SYNTHETIC_BOLD),
+                bold,
+                "{what}: {:?} at {:?}",
+                c.text,
+                c.origin
+            );
+        }
+        let plain: String = text.plain_text().split_whitespace().collect();
+        assert_eq!(plain, both, "{what}: the text keeps both copies");
+        if lines > 0 {
+            assert_eq!(text.lines().len(), lines, "{what}: the copy's line");
+        }
+    }
+}

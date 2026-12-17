@@ -355,12 +355,14 @@ fn spans<'a>(line: &'a TextLine, options: &WriterOptions) -> Vec<Span<'a>> {
     out
 }
 
-/// Whether two numbers print the same at the precision they are written at.
+/// Whether two numbers print the same at the precision they are written at:
+/// the same to a thousandth, as the writers say two sizes are one.
 ///
 /// Two values whose thousandths [`thousandths`] decides print alike exactly
 /// when those are equal, `-0` with `0`; any other pair is written, each into a
 /// buffer of its own, and the text compared. Nothing is allocated.
-fn same_number(a: f64, b: f64) -> bool {
+#[must_use]
+pub fn same_number(a: f64, b: f64) -> bool {
     if let (Some(a), Some(b)) = (signed_thousandths(a), signed_thousandths(b)) {
         return a == b;
     }

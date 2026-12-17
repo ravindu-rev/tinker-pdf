@@ -117,10 +117,11 @@
 //! `TextDevice` collected them.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use tinker_pdf_content::serialize::same_number;
 use tinker_pdf_content::text::INSERTED_SPACE_GAP;
 use tinker_pdf_content::{
-    CharBoxes, ExtractionOptions, Quad, TextBlock, TextChar, TextLine, TextPage, Unmapped,
-    WritingMode,
+    CharBoxes, CharFlags, ExtractionOptions, Quad, TextBlock, TextChar, TextLine, TextPage,
+    Unmapped, WritingMode,
 };
 use tinker_pdf_shape::bidi::{
     drawn_reading, faces_outward, logical_order, BaseDirection, DrawnReading,
@@ -1945,6 +1946,128 @@ fn logical_line_reading(
     true
 }
 
+// ---- synthetic bold from an overprinted copy (FT-18.5) ----------------------
+
+/// How far from a character's origin a copy of it stands and still emboldens
+/// it, in ems of the larger of their sizes (`docs/design/structured-text.md`,
+/// "Synthetic bold from an overprinted copy"): a bold face's stems are about
+/// 0.05 em wider than its regular's, and a copy further off doubles each stem
+/// rather than thickening it — a shadow or a misregistration, not a weight.
+const COPY_REACH: f64 = 0.05;
+
+/// How near a copy stands that is drawn in place, in ems: one this near
+/// thickens nothing, a producer showing one text twice, and is no weight.
+const COPY_IN_PLACE: f64 = 0.001;
+
+/// The most characters [`flag_overprinted_copies`] compares each with,
+/// nearest first along its block's first baseline: a fake bold draws two to
+/// four copies, and a page drawing thousands of glyphs at one place compares
+/// this many a glyph, not all of them.
+const COPY_COMPARISONS: usize = 8;
+
+#[cfg(test)]
+thread_local! {
+    /// The characters [`flag_overprinted_copies`] compared, pair by pair, on
+    /// this thread.
+    static COPIES_COMPARED: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
+}
+
+/// Flags as [`CharFlags::SYNTHETIC_BOLD`] every character of `page` that has
+/// a copy (`docs/design/structured-text.md`, "Synthetic bold from an
+/// overprinted copy"): a character of its block that a glyph drew with the
+/// same text, the same font name, the same size to a thousandth as the
+/// writers print it, a baseline parallel to its own and an origin more than
+/// [`COPY_IN_PLACE`] and at most [`COPY_REACH`] of an em from its own, the em
+/// the larger size. Both copies are flagged, and both stay in the text.
+///
+/// The pass reads characters, not lines: a copy drawn in a text object of its
+/// own lands in a line of its own, which [`continues_on_page`] declines to
+/// join to its original as text drawn over itself, and one drawn by moving
+/// the pen back inside one object lands in its original's line; both are
+/// found. Each block's drawn characters are swept in order of their origins
+/// along its first baseline, each compared with those after it within the
+/// reach along that baseline, at most [`COPY_COMPARISONS`] of them, so a
+/// block makes at most that many comparisons a character.
+pub(crate) fn flag_overprinted_copies(page: &mut TextPage) {
+    for block in page.blocks_mut().iter_mut() {
+        flag_copies_in(block);
+    }
+}
+
+/// [`flag_overprinted_copies`] of one block.
+fn flag_copies_in(block: &mut TextBlock) {
+    let axis = match block.lines.first() {
+        Some(first) => baseline(&first.chars),
+        None => return,
+    };
+    // Where each drawn character stands along the block's first baseline, and
+    // where it is in the block.
+    let mut places: Vec<(f64, usize, usize)> = Vec::new();
+    for (l, line) in block.lines.iter().enumerate() {
+        for (i, c) in line.chars.iter().enumerate() {
+            let along = c.origin.0 * axis.0 + c.origin.1 * axis.1;
+            if c.glyph.is_some() && !c.inserted && along.is_finite() {
+                places.push((along, l, i));
+            }
+        }
+    }
+    crate::sort::by(&mut places, |a, b| a.0.total_cmp(&b.0));
+    let mut copies: Vec<(usize, usize)> = Vec::new();
+    for (k, &(along, l, i)) in places.iter().enumerate() {
+        let Some(c) = block.lines.get(l).and_then(|line| line.chars.get(i)) else {
+            continue;
+        };
+        // A copy is the same size to a thousandth, so its em is at most a
+        // thousandth larger than this one's.
+        let reach = COPY_REACH * (c.size.abs() + 0.001);
+        for &(further, m, j) in places.iter().skip(k + 1).take(COPY_COMPARISONS) {
+            if further - along > reach {
+                break;
+            }
+            let Some(other) = block.lines.get(m).and_then(|line| line.chars.get(j)) else {
+                continue;
+            };
+            #[cfg(test)]
+            COPIES_COMPARED.with(|compared| compared.set(compared.get().saturating_add(1)));
+            if is_copy(c, other) {
+                copies.push((l, i));
+                copies.push((m, j));
+            }
+        }
+    }
+    for (l, i) in copies {
+        if let Some(c) = block
+            .lines
+            .get_mut(l)
+            .and_then(|line| line.chars.get_mut(i))
+        {
+            c.flags.insert(CharFlags::SYNTHETIC_BOLD);
+        }
+    }
+}
+
+/// Whether `b` is a copy of `a`: see [`flag_overprinted_copies`].
+fn is_copy(a: &TextChar, b: &TextChar) -> bool {
+    if a.text != b.text || a.font != b.font || !same_number(a.size, b.size) {
+        return false;
+    }
+    let direction = |c: &TextChar| {
+        let (dx, dy) = (c.quad.lr.0 - c.quad.ll.0, c.quad.lr.1 - c.quad.ll.1);
+        let length = (dx * dx + dy * dy).sqrt();
+        (length.is_finite() && length > 1e-9).then(|| (dx / length, dy / length))
+    };
+    let (Some(da), Some(db)) = (direction(a), direction(b)) else {
+        return false;
+    };
+    if da.0 * db.0 + da.1 * db.1 < 0.999 {
+        return false;
+    }
+    let em = a.size.abs().max(b.size.abs());
+    let (dx, dy) = (a.origin.0 - b.origin.0, a.origin.1 - b.origin.1);
+    let apart = (dx * dx + dy * dy).sqrt();
+    apart.is_finite() && apart > COPY_IN_PLACE * em && apart <= COPY_REACH * em
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1983,6 +2106,52 @@ mod tests {
             rtl,
             size: 10.0,
         }
+    }
+
+    /// **The copy pass compares at most eight a character** (FT-18.5): a
+    /// block of a thousand glyphs drawn at one place makes at most eight
+    /// comparisons a glyph, counted under `cfg(test)`, and flags none, a copy
+    /// drawn in place being no weight; and a glyph and its copy a quarter
+    /// point on, at ten points, are flagged together and nothing beside them.
+    #[test]
+    fn the_copy_pass_compares_at_most_eight_a_character() {
+        let drawn = |text: &str, x: f64, at: u32| TextChar {
+            glyph: Some(at),
+            ..ch(text, x, 6.0)
+        };
+        let block = |chars: Vec<TextChar>| TextBlock {
+            quad: chars[0].quad,
+            lines: vec![line(chars, false)],
+        };
+        let flagged = |page: &TextPage| -> Vec<bool> {
+            page.blocks()[0].lines[0]
+                .chars
+                .iter()
+                .map(|c| c.flags.contains(CharFlags::SYNTHETIC_BOLD))
+                .collect()
+        };
+
+        let mut page = TextPage::default();
+        page.blocks_mut()
+            .push(block((0..1000).map(|at| drawn("A", 50.0, at)).collect()));
+        COPIES_COMPARED.with(|compared| compared.set(0));
+        flag_overprinted_copies(&mut page);
+        let compared = COPIES_COMPARED.with(core::cell::Cell::get);
+        assert!(
+            (1..=8 * 1000).contains(&compared),
+            "{compared} comparisons for a thousand glyphs"
+        );
+        assert!(flagged(&page).iter().all(|bold| !bold), "drawn in place");
+
+        let mut page = TextPage::default();
+        page.blocks_mut().push(block(vec![
+            drawn("A", 50.0, 0),
+            drawn("A", 50.25, 1),
+            drawn("B", 56.0, 2),
+            drawn("B", 58.0, 3),
+        ]));
+        flag_overprinted_copies(&mut page);
+        assert_eq!(flagged(&page), [true, true, false, false]);
     }
 
     /// Hebrew alef, bet, gimel.
