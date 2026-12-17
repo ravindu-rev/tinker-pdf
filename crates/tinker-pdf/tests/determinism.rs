@@ -6867,6 +6867,222 @@ fn document_search_is_stable_across_targets() {
     );
 }
 
+// ---- word boxes (FT-24.5) -----------------------------------------------------
+
+/// What `word_box_formats_are_stable_across_targets` hashes: the five word-box
+/// formats of its pages and its model, recorded from the first target it runs
+/// on, which prints the line to paste, and held on every other.
+const WORD_BOX_FORMATS: &str = "87d49d9a5f6ff2989033c65303962fee275d6ace9611737dee2e0ad8d32c3f8d";
+
+/// The pages the word-box fingerprint reads, built here so the `wasm32-wasip1`
+/// leg needs no file: a face synthesised to cover what they draw and
+/// `DocumentBuilder::glyph_run`, so the default and `bundled-fonts` builds
+/// read the same text — a left-to-right page with a line turned thirty
+/// degrees, a right-to-left line drawn in visual order, and the first page
+/// again under `/Rotate 90` and a crop box.
+fn word_box_document() -> Document {
+    use tinker_pdf_cos::build::{Glyph, PlacedGlyph};
+    let face = epub_support::typeface::Face::new(
+        "Word Box Fingerprint",
+        "Tabcdefghijklmnopqrstuvwxyz (),.!0123456789\u{5E9}\u{5DC}\u{5D5}\u{5DD}\u{5E2}",
+    );
+    let program = face.build();
+    let (sin, cos) = (0.5, 0.75f64.sqrt());
+    let latin: [(&str, [f64; 6]); 3] = [
+        ("The (quick) fox, jumps!", [1.0, 0.0, 0.0, 1.0, 30.0, 250.0]),
+        ("over 43.5 dogs.", [1.0, 0.0, 0.0, 1.0, 30.0, 225.0]),
+        ("turned, words!", [cos, sin, -sin, cos, 60.0, 60.0]),
+    ];
+    let hebrew: String = "\u{5E9}\u{5DC}\u{5D5}\u{5DD} \u{5E2}\u{5D5}\u{5DC}\u{5DD}."
+        .chars()
+        .rev()
+        .collect();
+    let right_to_left = [(hebrew.as_str(), [1.0, 0.0, 0.0, 1.0, 40.0, 150.0])];
+    let mut builder = DocumentBuilder::new();
+    assert!(builder.add_cid_font(b"F0", b"WordBoxFingerprint", &program));
+    assert!(builder.set_info(b"CreationDate", "D:20260102030405Z"));
+    for runs in [&latin[..], &right_to_left[..], &latin[..]] {
+        let mut content = Vec::new();
+        for (drawn, matrix) in runs {
+            let texts: Vec<String> = drawn.chars().map(String::from).collect();
+            let glyphs: Vec<PlacedGlyph<'_>> = drawn
+                .chars()
+                .zip(texts.iter())
+                .enumerate()
+                .map(|(i, (ch, text))| PlacedGlyph {
+                    glyph: Glyph {
+                        id: face.glyph_of(ch).expect("the face covers the page"),
+                        text,
+                    },
+                    x: i as f64 * 10.0,
+                    rise: 0.0,
+                })
+                .collect();
+            assert!(builder.glyph_run(&mut content, b"F0", 20.0, *matrix, &glyphs));
+        }
+        builder.add_page(400.0, 300.0, |page| page.raw(&content));
+    }
+    let bytes = built("the word-box fingerprint's pages", builder);
+    let document = Document::open(bytes.clone()).expect("it opens");
+    let mut editor = document.editor();
+    assert!(editor.rotate_page(2, 90), "the third page turns");
+    assert!(
+        editor.set_crop_box(2, 10.0, 20.0, 390.0, 290.0),
+        "and crops"
+    );
+    let saved = editor.save(&tinker_pdf::WriteOptions::default());
+    written_support::rewritten("the word-box fingerprint's turned page", &bytes, &saved);
+    Document::open(saved).expect("the edited pages open")
+}
+
+/// The model a recogniser fills that the word-box fingerprint writes too: a
+/// block of two paragraphs, a turned word, confidences in range, past it and
+/// not a number, an image name and a page with nothing on it.
+fn word_box_model() -> tinker_pdf::WordBoxes {
+    use tinker_pdf::{
+        LineDirection, Quad, WordBlock, WordBox, WordBoxes, WordLine, WordPage, WordParagraph,
+    };
+    let rect = tinker_pdf_content::word_boxes::upright;
+    let word = |text: &str, quad: Quad, confidence: Option<f32>| WordBox {
+        text: text.to_owned(),
+        quad,
+        confidence,
+    };
+    let turned = Quad {
+        ul: (100.0, 150.0),
+        ur: (180.0, 110.0),
+        ll: (110.0, 170.0),
+        lr: (190.0, 130.0),
+    };
+    WordBoxes {
+        pages: vec![
+            WordPage {
+                index: 0,
+                width: 640,
+                height: 500,
+                resolution: 300.0,
+                image: Some("scan-1.png".to_owned()),
+                blocks: vec![WordBlock {
+                    quad: rect(61.0, 41.0, 574.0, 413.0),
+                    paragraphs: vec![
+                        WordParagraph {
+                            quad: rect(61.0, 41.0, 574.0, 180.0),
+                            lines: vec![
+                                WordLine {
+                                    quad: rect(65.0, 41.0, 515.0, 71.0),
+                                    direction: LineDirection::LeftToRight,
+                                    words: vec![
+                                        word("The", rect(65.0, 41.0, 111.0, 61.0), Some(96.063)),
+                                        word(
+                                            "(quick)",
+                                            rect(128.4, 42.2, 217.6, 66.9),
+                                            Some(140.0),
+                                        ),
+                                    ],
+                                },
+                                WordLine {
+                                    quad: turned,
+                                    direction: LineDirection::LeftToRight,
+                                    words: vec![word("turned", turned, Some(f32::NAN))],
+                                },
+                            ],
+                        },
+                        WordParagraph {
+                            quad: rect(61.0, 200.0, 640.0, 500.0),
+                            lines: vec![WordLine {
+                                quad: rect(61.0, 400.0, 640.0, 500.0),
+                                direction: LineDirection::RightToLeft,
+                                words: vec![word(
+                                    "\u{5E9}\u{5DC}\u{5D5}\u{5DD}",
+                                    rect(600.5, 480.2, 660.0, 520.0),
+                                    None,
+                                )],
+                            }],
+                        },
+                    ],
+                }],
+            },
+            WordPage {
+                index: 4,
+                width: 100,
+                height: 100,
+                resolution: 72.0,
+                image: None,
+                blocks: Vec::new(),
+            },
+        ],
+        created: Some("2026-01-02T03:04:05Z".to_owned()),
+        modified: None,
+    }
+}
+
+/// **The five word-box formats are the same bytes on every target** (FT-24,
+/// `docs/design/word-boxes.md`): TSV, bbox HTML, hOCR, ALTO and each page's
+/// PAGE XML, written for a left-to-right page with a turned line, a
+/// right-to-left page and a page under `/Rotate 90` and a crop box at 72 and
+/// 144 dpi, and for a model filled with no page, hashed together. Each box is
+/// arithmetic on a page's quads and `textangle` the engine's own `atan2`, so a
+/// last-place difference between targets is another hash. Before it hashes,
+/// it holds the pages to have words in each format, a turned line's
+/// `textangle` and polygons, and a right-to-left line, so pages that stop
+/// reading fail rather than become the pin.
+#[test]
+fn word_box_formats_are_stable_across_targets() {
+    use tinker_pdf::{WordBoxOptions, WordBoxes};
+
+    let document = word_box_document();
+    let mut written: Vec<(String, WordBoxes)> = [72.0, 144.0]
+        .into_iter()
+        .map(|resolution| {
+            (
+                format!("{resolution} dpi"),
+                document.word_boxes(&WordBoxOptions::at_dpi(resolution)),
+            )
+        })
+        .collect();
+    written.push(("the model".to_owned(), word_box_model()));
+    let mut answers = Vec::new();
+    for (label, boxes) in &written {
+        let words: usize = boxes
+            .pages
+            .iter()
+            .flat_map(|page| &page.blocks)
+            .flat_map(|block| &block.paragraphs)
+            .flat_map(|paragraph| &paragraph.lines)
+            .map(|line| line.words.len())
+            .sum();
+        assert!(words >= 4, "{label}: {words} words");
+        let alto = boxes.alto().expect("pages");
+        let hocr = boxes.hocr();
+        assert!(hocr.contains("; textangle "), "{label}: a turned line");
+        assert!(
+            alto.contains("<Shape><Polygon POINTS=\""),
+            "{label}: a polygon"
+        );
+        assert!(
+            alto.contains(" BASEDIRECTION=\"rtl\""),
+            "{label}: a right-to-left line"
+        );
+        let mut formats = vec![boxes.tsv(), boxes.bbox_html(), hocr, alto];
+        formats.extend(boxes.page_xml());
+        assert_eq!(formats.len(), 4 + boxes.pages.len());
+        answers.extend_from_slice(label.as_bytes());
+        answers.push(0);
+        for format in formats {
+            answers.extend_from_slice(&(format.len() as u64).to_be_bytes());
+            answers.extend_from_slice(format.as_bytes());
+        }
+    }
+    let hash = sha(&answers);
+    assert_eq!(
+        hash, WORD_BOX_FORMATS,
+        "the word-box formats are not the bytes they were. If two targets \
+         disagree, this is a determinism bug; if a writer changed on purpose, \
+         read its output first, then paste:\n\n\
+         const WORD_BOX_FORMATS: &str = \"{hash}\";\n"
+    );
+}
+
 /// **A page rendered in bands to PNG is the same bytes on every target**
 /// (RC-16.3, `docs/design/banded-output.md`): the `text` page at 300 dpi,
 /// drawn in 37-row bands through `Page::render_into` into a

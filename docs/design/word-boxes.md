@@ -82,8 +82,9 @@ WordBoxes                     created, modified (PAGE XML's two dates)
 - `WordBoxes::created` and `modified` are dates and times in XML Schema's
   `dateTime` form, written only by PAGE XML, which requires both.
 - Each writer is a method of `WordBoxes` returning its document as a
-  `String` — `tsv`, `bbox_html`, `hocr` and `alto` — and `page_xml`, which
-  returns one document a page.
+  `String` — `tsv`, `bbox_html` and `hocr` — and `alto`, which returns
+  `None` for a model of no pages, since an ALTO `Layout` holds a page at
+  least, and `page_xml`, which returns one document a page.
 
 ### The frame
 
@@ -310,7 +311,7 @@ alto                 SCHEMAVERSION="4.4", xsi:schemaLocation naming the schema a
 └ Layout
   └ Page             ID page_n, PHYSICAL_IMG_NR the index plus one, WIDTH, HEIGHT
     └ PrintSpace     HPOS 0, VPOS 0, WIDTH, HEIGHT
-      └ ComposedBlock  a block of two paragraphs or more, ID block_…
+      └ ComposedBlock  a block not of one paragraph, ID block_…
         └ TextBlock    a paragraph, ID par_…; a block of one paragraph is that TextBlock alone
           └ TextLine   ID line_…, BASEDIRECTION rtl or ttb where not left to right
             ├ String   ID word_…, CONTENT, WC
@@ -320,8 +321,10 @@ alto                 SCHEMAVERSION="4.4", xsi:schemaLocation naming the schema a
 Every block, line and word carries `HPOS`, `VPOS`, `WIDTH` and `HEIGHT`, a
 turned line and its words a `Shape` (above). ALTO has no paragraph element
 and a `TextBlock` is its block of text, so a paragraph is a `TextBlock` and a
-block of several is a `ComposedBlock` holding theirs, which loses nothing;
-a born-digital block, of one paragraph, is a `TextBlock` in the `PrintSpace`.
+block of several, or of none, is a `ComposedBlock` holding theirs, which loses
+nothing; a born-digital block, of one paragraph, is a `TextBlock` in the
+`PrintSpace`. A `TextLine` holds a `String` at least, so a line of no words is
+not written, and the lines after it keep their numbers.
 A model holds one image per page and ALTO's `sourceImageInformation` one for
 the document, so none is written. Escaped as `serialize.rs` escapes its XML.
 
@@ -343,7 +346,7 @@ PcGts                xsi:schemaLocation naming the schema above
 │ ├ Created          WordBoxes::created
 │ └ LastChange       WordBoxes::modified
 └ Page               imageFilename, imageWidth, imageHeight, imageXResolution, imageYResolution, imageResolutionUnit PPI
-  └ TextRegion       a block of two paragraphs or more, id block_…
+  └ TextRegion       a block not of one paragraph, id block_…
     └ TextRegion     a paragraph, id par_…; a block of one paragraph is that region alone
       ├ Coords
       └ TextLine     id line_…, readingDirection where not left to right
@@ -355,10 +358,13 @@ PcGts                xsi:schemaLocation naming the schema above
 ```
 
 `Created` and `LastChange` are required, and a time the writer read off a
-clock would differ on every run (ruling 4), so they are the model's; a model
+clock would differ on every run (ruling 4), so they are the model's, each
+standing for the other where only one is an XML Schema `dateTime`; a model
 with neither is written `1970-01-01T00:00:00Z` for both. `imageFilename` is
 required too, and is the page's image name or empty, which is a string the
-schema admits. A region's `TextEquiv` is not written: its lines carry the
+schema admits. `imageWidth` and `imageHeight` are `int`s, so a page wider or
+taller than the largest is written at it, and the two resolutions and their
+unit are written for a resolution that is a finite positive number. A region's `TextEquiv` is not written: its lines carry the
 text. Escaped as `serialize.rs` escapes its XML.
 
 ### Escaping

@@ -423,6 +423,20 @@ search's hits backwards to be its hits forwards in reverse, and the searches
 together to find hits across a page break and inside one line, so a search
 that stops finding fails rather than becoming the pin.
 
+**The word-box formats are pinned by their bytes.**
+`word_box_formats_are_stable_across_targets` writes TSV, bbox HTML, hOCR,
+ALTO and each page's PAGE XML (`docs/design/word-boxes.md`) for three built
+pages — a left-to-right page with a line turned thirty degrees, a
+right-to-left line drawn in visual order, and the first page under
+`/Rotate 90` and a crop box — at 72 and 144 dpi, and for a model filled with
+no page, and hashes them together to a committed value (`WORD_BOX_FORMATS`).
+The pages draw through a face the test synthesises, so a default build and a
+`bundled-fonts` one read the same text and write the same bytes; every box is
+arithmetic on the page's quads and every `textangle` the engine's own `atan2`
+(ruling 4). Before it hashes, it holds each to have words, a turned line's
+angle and polygons and a right-to-left line, so pages that stop reading fail
+rather than become the pin.
+
 **The engine's own sRGB profile** is pinned as bytes too:
 `the_first_party_srgb_profile_is_one_byte_string_on_every_target` holds the
 SHA-256 of `tinker_pdf::SRGB_PROFILE` to a committed value. The profile is
@@ -516,7 +530,8 @@ hashes and its rewrite with embedded faces, the bytes the default save
 writes for a page over a Type 1 font it cuts down and the bytes a save asked
 to convert Type 1 programs writes for the same page, its program a cut CFF,
 the first-party sRGB
-profile's bytes, the ICC transforms' answers and the version 5 page, its
+profile's bytes, the ICC transforms' answers and the version 5 page, a
+document search's hits and the five word-box formats' bytes, its
 display list's replay of every fingerprinted page, the same pages drawn
 progressively and paused every k events, and the same pages drawn
 through a warm and a starved document cache, and under a warm and a starved

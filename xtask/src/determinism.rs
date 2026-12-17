@@ -166,6 +166,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "document_search_is_stable_across_targets",
     },
+    // The five word-box formats of built pages and a model filled with no
+    // page (FT-24.5).
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "word_box_formats_are_stable_across_targets",
+    },
     // The archival packet's hash.
     Fingerprint {
         file: "crates/tinker-pdf/tests/pdfa_writer.rs",

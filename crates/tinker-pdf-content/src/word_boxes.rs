@@ -84,13 +84,68 @@
 //! name's UTF-8 that one cannot hold, and `%`, is written percent-encoded, as
 //! a URL reference writes it; an empty name names no image.
 //!
+//! # ALTO v4
+//!
+//! [`WordBoxes::alto`] writes one ALTO 4.4 document, in the namespace
+//! [`ALTO_NAMESPACE`], its `xsi:schemaLocation` naming [`ALTO_SCHEMA`]: an
+//! `alto` of `SCHEMAVERSION` 4.4, a `Description` whose `MeasurementUnit` is
+//! `pixel`, and a `Layout` of a `Page` a page — `ID` `page_n`,
+//! `PHYSICAL_IMG_NR` the index plus one, its `WIDTH` and `HEIGHT` — each
+//! holding a `PrintSpace` of the whole page. A block of one paragraph is that
+//! paragraph's `TextBlock` in the print space, and any other block a
+//! `ComposedBlock` holding a `TextBlock` for each of its paragraphs; ALTO has
+//! no paragraph element, and its `TextBlock` is a block of text. A
+//! `TextBlock` holds a `TextLine` a line, `BASEDIRECTION` `rtl` or `ttb` where
+//! the line does not read left to right, holding a `String` a word — its
+//! `CONTENT` the word, and `WC`, its confidence over 100 to four decimals,
+//! where it has one — and an `SP` between each two. Every block, line and word
+//! carries `HPOS`, `VPOS`, `WIDTH` and `HEIGHT`, its box in whole pixels; a
+//! turned line, and each of its words, also a `Shape` holding a `Polygon` of
+//! its quad. Ids are the TSV numbering's, as hOCR's are: `block_…` on a
+//! `ComposedBlock`, `par_…` on a `TextBlock`, `line_…` and `word_…`.
+//!
+//! The schema asks for a page in a `Layout` and a `String` in a `TextLine`,
+//! so a model of no pages is no ALTO document — [`WordBoxes::alto`] answers
+//! `None` — and a line of no words is not written, the lines after it keeping
+//! their numbers.
+//!
+//! # PAGE XML
+//!
+//! [`WordBoxes::page_xml`] writes one PAGE XML 2019-07-15 document a page, a
+//! `PcGts` holding exactly one `Page`, in the namespace [`PAGE_NAMESPACE`],
+//! its `xsi:schemaLocation` naming [`PAGE_SCHEMA`]. Its `Metadata` is its
+//! `Creator`, [`WORD_BOX_SYSTEM`], and the model's `created` and `modified` as
+//! `Created` and `LastChange`, each standing for the other where only one is a
+//! `dateTime`, and `1970-01-01T00:00:00Z` for both where neither is: the
+//! schema requires both, and a time read off a clock would differ on every
+//! run (ruling 4). The `Page` carries `imageFilename`, the page's image or the
+//! empty string, `imageWidth` and `imageHeight` — the page's size, at most the
+//! largest `int` — and, for a resolution that is a finite positive number,
+//! `imageXResolution` and `imageYResolution` with `imageResolutionUnit`
+//! `PPI`. A block of one paragraph is that paragraph's `TextRegion`, and any
+//! other block a `TextRegion` holding a `TextRegion` for each paragraph. A
+//! region holds its `Coords` and a `TextLine` a line, `readingDirection`
+//! `right-to-left` or `top-to-bottom` where the line does not read left to
+//! right, holding its `Coords`, a `Word` a word — its `Coords` and a
+//! `TextEquiv` whose `Unicode` is the word, `conf` its confidence over 100 to
+//! four decimals where it has one — and a `TextEquiv` whose `Unicode` is the
+//! line's words joined by spaces. Every `Coords`' `points` is its quad's
+//! polygon. Ids are the TSV numbering's.
+//!
+//! A polygon is the quad's corners in the order upper-left, upper-right,
+//! lower-right, lower-left, each rounded to the nearest whole number and
+//! clamped into the page, written `x,y` and parted by single spaces: PAGE
+//! XML's points grammar, and the form ALTO's `PointsType` recommends.
+//!
 //! # Escaping
 //!
 //! bbox HTML and hOCR escape text and attribute values as `serialize.rs`
 //! escapes its HTML: `&`, `<`, `>`, `"` and `'` as references, and every
 //! control character but tab and line feed, and every noncharacter, as
 //! U+FFFD — so each document is both well-formed XML and one an HTML parser
-//! reads.
+//! reads. ALTO and PAGE XML escape them as `serialize.rs` escapes its XML:
+//! markup as references, tab, line feed and carriage return as character
+//! references, and every character XML 1.0 cannot carry as U+FFFD.
 //!
 //! # A box in whole pixels
 //!
@@ -100,7 +155,7 @@
 
 use core::fmt::Write as _;
 
-use crate::serialize::html_escape;
+use crate::serialize::{html_escape, xml_escape};
 use crate::text::{Quad, TextLine};
 use crate::words::{is_word, oriented_union, word_boundaries, TextWord};
 
@@ -446,9 +501,12 @@ const XHTML_HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
 <title></title>\n\
 <meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\" />\n";
 
-/// hOCR's `ocr-system`: the producer and the version of this mapping, which a
-/// release does not move.
-const HOCR_SYSTEM: &str = "tinker-pdf word-boxes/1";
+/// The producer and the version of this mapping, which a release does not
+/// move: hOCR's `ocr-system` and PAGE XML's `Creator`.
+pub const WORD_BOX_SYSTEM: &str = "tinker-pdf word-boxes/1";
+
+/// hOCR's `ocr-system`.
+const HOCR_SYSTEM: &str = WORD_BOX_SYSTEM;
 
 /// hOCR's `ocr-capabilities`: every class and property this writer can write
 /// (6.2), whether or not one document holds it.
@@ -650,6 +708,343 @@ fn text_angle(line: &WordLine) -> Option<u32> {
     // In 0 to 36 000, so the cast is exact; 360.00 is 0.00.
     let hundredths = hundredths as u32 % 36_000;
     (hundredths != 0).then_some(hundredths)
+}
+
+/// ALTO v4's namespace.
+pub const ALTO_NAMESPACE: &str = "http://www.loc.gov/standards/alto/ns-v4#";
+
+/// ALTO 4.4's schema, which an ALTO document's `xsi:schemaLocation` names.
+pub const ALTO_SCHEMA: &str = "https://www.loc.gov/standards/alto/v4/alto-4-4.xsd";
+
+/// PAGE XML 2019-07-15's namespace.
+pub const PAGE_NAMESPACE: &str = "http://schema.primaresearch.org/PAGE/gts/pagecontent/2019-07-15";
+
+/// PAGE XML 2019-07-15's schema, which a PAGE XML document's
+/// `xsi:schemaLocation` names.
+pub const PAGE_SCHEMA: &str =
+    "https://www.primaresearch.org/schema/PAGE/gts/pagecontent/2019-07-15/pagecontent.xsd";
+
+/// XML Schema's instance namespace, whose `schemaLocation` both XML formats
+/// write.
+const XSI_NAMESPACE: &str = "http://www.w3.org/2001/XMLSchema-instance";
+
+/// PAGE XML's `Created` and `LastChange` where the model states no date.
+const NO_DATE: &str = "1970-01-01T00:00:00Z";
+
+impl WordBoxes {
+    /// The document as ALTO 4.4, as the module documentation says: `None` for
+    /// a model of no pages, since ALTO's `Layout` holds a page at least.
+    #[must_use]
+    pub fn alto(&self) -> Option<String> {
+        if self.pages.is_empty() {
+            return None;
+        }
+        let mut out = String::new();
+        let _ = write!(
+            out,
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+             <alto xmlns=\"{ALTO_NAMESPACE}\" xmlns:xsi=\"{XSI_NAMESPACE}\" \
+             xsi:schemaLocation=\"{ALTO_NAMESPACE} {ALTO_SCHEMA}\" SCHEMAVERSION=\"4.4\">\n\
+             <Description>\n<MeasurementUnit>pixel</MeasurementUnit>\n</Description>\n\
+             <Layout>\n"
+        );
+        for page in &self.pages {
+            alto_page(&mut out, page);
+        }
+        out.push_str("</Layout>\n</alto>\n");
+        Some(out)
+    }
+
+    /// The document as PAGE XML 2019-07-15, one document a page, as the module
+    /// documentation says.
+    #[must_use]
+    pub fn page_xml(&self) -> Vec<String> {
+        let created = self.created.as_deref().filter(|date| is_date_time(date));
+        let modified = self.modified.as_deref().filter(|date| is_date_time(date));
+        let dates = (
+            created.or(modified).unwrap_or(NO_DATE),
+            modified.or(created).unwrap_or(NO_DATE),
+        );
+        self.pages
+            .iter()
+            .map(|page| page_xml_page(page, dates))
+            .collect()
+    }
+}
+
+/// One `Page` of ALTO.
+fn alto_page(out: &mut String, page: &WordPage) {
+    let (width, height) = (page.width, page.height);
+    let p = u64::from(page.index) + 1;
+    let _ = write!(
+        out,
+        "<Page ID=\"page_{p}\" PHYSICAL_IMG_NR=\"{p}\" WIDTH=\"{width}\" HEIGHT=\"{height}\">\n\
+         <PrintSpace HPOS=\"0\" VPOS=\"0\" WIDTH=\"{width}\" HEIGHT=\"{height}\">\n"
+    );
+    for (b, block) in (1u64..).zip(&page.blocks) {
+        let composed = block.paragraphs.len() != 1;
+        if composed {
+            let _ = write!(out, "<ComposedBlock ID=\"block_{p}_{b}\"");
+            alto_box(out, &block.quad, width, height);
+            out.push_str(">\n");
+        }
+        for (par, paragraph) in (1u64..).zip(&block.paragraphs) {
+            let _ = write!(out, "<TextBlock ID=\"par_{p}_{b}_{par}\"");
+            alto_box(out, &paragraph.quad, width, height);
+            out.push_str(">\n");
+            for (l, line) in (1u64..).zip(&paragraph.lines) {
+                // A `TextLine` holds a `String` at least.
+                if line.words.is_empty() {
+                    continue;
+                }
+                let _ = write!(out, "<TextLine ID=\"line_{p}_{b}_{par}_{l}\"");
+                alto_box(out, &line.quad, width, height);
+                match line.direction {
+                    LineDirection::LeftToRight => {}
+                    LineDirection::RightToLeft => out.push_str(" BASEDIRECTION=\"rtl\""),
+                    LineDirection::TopToBottom => out.push_str(" BASEDIRECTION=\"ttb\""),
+                }
+                out.push('>');
+                let turned = text_angle(line).is_some();
+                if turned {
+                    alto_shape(out, &line.quad, width, height);
+                }
+                for (w, word) in (1u64..).zip(&line.words) {
+                    if w > 1 {
+                        out.push_str("<SP/>");
+                    }
+                    let _ = write!(out, "<String ID=\"word_{p}_{b}_{par}_{l}_{w}\" CONTENT=\"");
+                    xml_escape(out, &word.text);
+                    out.push('"');
+                    alto_box(out, &word.quad, width, height);
+                    if let Some(conf) = confidence(word.confidence) {
+                        let _ = write!(out, " WC=\"{:.4}\"", conf / 100.0);
+                    }
+                    if turned {
+                        out.push('>');
+                        alto_shape(out, &word.quad, width, height);
+                        out.push_str("</String>");
+                    } else {
+                        out.push_str("/>");
+                    }
+                }
+                out.push_str("</TextLine>\n");
+            }
+            out.push_str("</TextBlock>\n");
+        }
+        if composed {
+            out.push_str("</ComposedBlock>\n");
+        }
+    }
+    out.push_str("</PrintSpace>\n</Page>\n");
+}
+
+/// ALTO's four box attributes of `quad`, in whole pixels.
+fn alto_box(out: &mut String, quad: &Quad, width: u32, height: u32) {
+    let (left, top, right, bottom) = whole_box(quad, width, height);
+    let _ = write!(
+        out,
+        " HPOS=\"{left}\" VPOS=\"{top}\" WIDTH=\"{}\" HEIGHT=\"{}\"",
+        right.saturating_sub(left),
+        bottom.saturating_sub(top)
+    );
+}
+
+/// ALTO's `Shape` of `quad`: a `Polygon` of its corners.
+fn alto_shape(out: &mut String, quad: &Quad, width: u32, height: u32) {
+    out.push_str("<Shape><Polygon POINTS=\"");
+    polygon(out, quad, width, height);
+    out.push_str("\"/></Shape>");
+}
+
+/// `quad`'s polygon, as the module documentation says: its corners
+/// upper-left, upper-right, lower-right and lower-left, each rounded to the
+/// nearest whole number and clamped into the page.
+fn polygon(out: &mut String, quad: &Quad, width: u32, height: u32) {
+    let (w, h) = (f64::from(width), f64::from(height));
+    for (at, (x, y)) in [quad.ul, quad.ur, quad.lr, quad.ll].into_iter().enumerate() {
+        if at > 0 {
+            out.push(' ');
+        }
+        // Clamped into the page, whose edges are whole, so each cast is
+        // exact; a corner that is not a number is the page's edge, 0.
+        let x = x.round().clamp(0.0, w) as u32;
+        let y = y.round().clamp(0.0, h) as u32;
+        let _ = write!(out, "{x},{y}");
+    }
+}
+
+/// One page's PAGE XML document, `dates` its `Created` and `LastChange`.
+fn page_xml_page(page: &WordPage, (created, modified): (&str, &str)) -> String {
+    let (width, height) = (page.width, page.height);
+    let p = u64::from(page.index) + 1;
+    let mut out = String::new();
+    let _ = write!(
+        out,
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+         <PcGts xmlns=\"{PAGE_NAMESPACE}\" xmlns:xsi=\"{XSI_NAMESPACE}\" \
+         xsi:schemaLocation=\"{PAGE_NAMESPACE} {PAGE_SCHEMA}\">\n\
+         <Metadata>\n<Creator>{WORD_BOX_SYSTEM}</Creator>\n<Created>{created}</Created>\n\
+         <LastChange>{modified}</LastChange>\n</Metadata>\n<Page imageFilename=\""
+    );
+    xml_escape(&mut out, page.image.as_deref().unwrap_or(""));
+    // `int` is 32 bits, signed.
+    let int = |value: u32| value.min(i32::MAX.unsigned_abs());
+    let _ = write!(
+        out,
+        "\" imageWidth=\"{}\" imageHeight=\"{}\"",
+        int(width),
+        int(height)
+    );
+    if page.resolution.is_finite() && page.resolution > 0.0 {
+        let _ = write!(
+            out,
+            " imageXResolution=\"{0}\" imageYResolution=\"{0}\" imageResolutionUnit=\"PPI\"",
+            page.resolution
+        );
+    }
+    out.push_str(">\n");
+    for (b, block) in (1u64..).zip(&page.blocks) {
+        let composed = block.paragraphs.len() != 1;
+        if composed {
+            let _ = write!(out, "<TextRegion id=\"block_{p}_{b}\">");
+            page_coords(&mut out, &block.quad, width, height);
+            out.push('\n');
+        }
+        for (par, paragraph) in (1u64..).zip(&block.paragraphs) {
+            let _ = write!(out, "<TextRegion id=\"par_{p}_{b}_{par}\">");
+            page_coords(&mut out, &paragraph.quad, width, height);
+            out.push('\n');
+            for (l, line) in (1u64..).zip(&paragraph.lines) {
+                let _ = write!(out, "<TextLine id=\"line_{p}_{b}_{par}_{l}\"");
+                match line.direction {
+                    LineDirection::LeftToRight => {}
+                    LineDirection::RightToLeft => {
+                        out.push_str(" readingDirection=\"right-to-left\"");
+                    }
+                    LineDirection::TopToBottom => {
+                        out.push_str(" readingDirection=\"top-to-bottom\"");
+                    }
+                }
+                out.push('>');
+                page_coords(&mut out, &line.quad, width, height);
+                for (w, word) in (1u64..).zip(&line.words) {
+                    let _ = write!(out, "<Word id=\"word_{p}_{b}_{par}_{l}_{w}\">");
+                    page_coords(&mut out, &word.quad, width, height);
+                    out.push_str("<TextEquiv");
+                    if let Some(conf) = confidence(word.confidence) {
+                        let _ = write!(out, " conf=\"{:.4}\"", conf / 100.0);
+                    }
+                    out.push_str("><Unicode>");
+                    xml_escape(&mut out, &word.text);
+                    out.push_str("</Unicode></TextEquiv></Word>");
+                }
+                out.push_str("<TextEquiv><Unicode>");
+                for (w, word) in line.words.iter().enumerate() {
+                    if w > 0 {
+                        out.push(' ');
+                    }
+                    xml_escape(&mut out, &word.text);
+                }
+                out.push_str("</Unicode></TextEquiv></TextLine>\n");
+            }
+            out.push_str("</TextRegion>\n");
+        }
+        if composed {
+            out.push_str("</TextRegion>\n");
+        }
+    }
+    out.push_str("</Page>\n</PcGts>\n");
+    out
+}
+
+/// PAGE XML's `Coords` of `quad`: its polygon.
+fn page_coords(out: &mut String, quad: &Quad, width: u32, height: u32) {
+    out.push_str("<Coords points=\"");
+    polygon(out, quad, width, height);
+    out.push_str("\"/>");
+}
+
+/// Whether `text` is an XML Schema 1.0 `dateTime` (Part 2, 3.2.7): a year of
+/// four digits or more, none leading past four and not 0000, a month, a day
+/// its month has, `T`, hours, minutes and seconds — `24:00:00` the only time
+/// past 23 — an optional fraction, and an optional zone, `Z` or a sign, hours
+/// and minutes no further than 14 hours.
+fn is_date_time(text: &str) -> bool {
+    let Some(rest) = date(text).and_then(|rest| rest.strip_prefix('T')) else {
+        return false;
+    };
+    let Some((hours, rest)) = two_digits(rest) else {
+        return false;
+    };
+    let Some((minutes, rest)) = rest.strip_prefix(':').and_then(two_digits) else {
+        return false;
+    };
+    let Some((seconds, mut rest)) = rest.strip_prefix(':').and_then(two_digits) else {
+        return false;
+    };
+    let mut fraction_zero = true;
+    if let Some(after) = rest.strip_prefix('.') {
+        let digits = after.bytes().take_while(u8::is_ascii_digit).count();
+        if digits == 0 {
+            return false;
+        }
+        fraction_zero = after.bytes().take(digits).all(|b| b == b'0');
+        rest = after.get(digits..).unwrap_or("");
+    }
+    let midnight = hours == 24 && minutes == 0 && seconds == 0 && fraction_zero;
+    if !((hours < 24 || midnight) && minutes < 60 && seconds < 60) {
+        return false;
+    }
+    // The zone.
+    if rest.is_empty() || rest == "Z" {
+        return true;
+    }
+    let Some((zone_hours, zone)) = rest.strip_prefix(['+', '-']).and_then(two_digits) else {
+        return false;
+    };
+    let Some((zone_minutes, zone)) = zone.strip_prefix(':').and_then(two_digits) else {
+        return false;
+    };
+    zone.is_empty()
+        && zone_minutes < 60
+        && (zone_hours < 14 || (zone_hours, zone_minutes) == (14, 0))
+}
+
+/// The text after a `dateTime`'s date, where `text` opens with one: a year,
+/// a month and a day its month has.
+fn date(text: &str) -> Option<&str> {
+    let unsigned = text.strip_prefix('-').unwrap_or(text);
+    let digits = unsigned.bytes().take_while(u8::is_ascii_digit).count();
+    let year = unsigned.get(..digits)?;
+    if digits < 4 || (digits > 4 && year.starts_with('0')) || year.bytes().all(|b| b == b'0') {
+        return None;
+    }
+    let (month, rest) = two_digits(unsigned.get(digits..)?.strip_prefix('-')?)?;
+    let (day, rest) = two_digits(rest.strip_prefix('-')?)?;
+    // Whether a year leaps is its remainder by 400, which its last four
+    // digits decide, 10 000 being a multiple of 400: so a year too long for
+    // any integer is still read.
+    let last_four: u32 = year.get(digits - 4..)?.parse().ok()?;
+    let leap = last_four % 4 == 0 && (last_four % 100 != 0 || last_four % 400 == 0);
+    let days = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return None,
+    };
+    (1..=days).contains(&day).then_some(rest)
+}
+
+/// Two ASCII digits opening `text`, read as a number, and the text after
+/// them.
+fn two_digits(text: &str) -> Option<(u32, &str)> {
+    let digits = text.get(..2)?;
+    if !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some((digits.parse().ok()?, text.get(2..)?))
 }
 
 #[cfg(test)]
@@ -895,5 +1290,252 @@ mod tests {
         assert!(left.is_sign_positive() && top.is_sign_positive());
         let lost = upright(f64::NAN, f64::NAN, f64::NAN, f64::NAN);
         assert_eq!(clipped_box(&lost, 10, 10), (0.0, 0.0, 0.0, 0.0));
+    }
+
+    /// The model the two XML formats' tests write: a block of two paragraphs,
+    /// the first with a line of no words, a right-to-left line, a word with a
+    /// confidence and one holding markup, and a block of one paragraph whose
+    /// line is turned forty-five degrees.
+    fn xml_model() -> WordBoxes {
+        let word = |text: &str, quad: Quad, confidence: Option<f32>| WordBox {
+            text: text.to_string(),
+            quad,
+            confidence,
+        };
+        let line = |quad: Quad, direction: LineDirection, words: Vec<WordBox>| WordLine {
+            quad,
+            direction,
+            words,
+        };
+        let ltr = LineDirection::LeftToRight;
+        let turned = Quad {
+            ul: (0.0, 20.0),
+            ur: (20.0, 0.0),
+            ll: (5.0, 25.0),
+            lr: (25.0, 5.0),
+        };
+        WordBoxes {
+            pages: vec![WordPage {
+                index: 0,
+                width: 100,
+                height: 50,
+                resolution: 72.0,
+                image: None,
+                blocks: vec![
+                    WordBlock {
+                        quad: upright(10.0, 5.0, 90.0, 45.0),
+                        paragraphs: vec![
+                            WordParagraph {
+                                quad: upright(10.0, 5.0, 90.0, 20.0),
+                                lines: vec![
+                                    line(
+                                        upright(10.0, 5.0, 60.0, 15.0),
+                                        ltr,
+                                        vec![
+                                            word("Hi", upright(10.0, 5.0, 20.0, 15.0), Some(96.5)),
+                                            word("&<", upright(25.0, 5.0, 40.0, 15.0), None),
+                                        ],
+                                    ),
+                                    line(upright(10.0, 16.0, 20.0, 20.0), ltr, Vec::new()),
+                                ],
+                            },
+                            WordParagraph {
+                                quad: upright(10.0, 25.0, 90.0, 45.0),
+                                lines: vec![line(
+                                    upright(50.0, 25.0, 90.0, 35.0),
+                                    LineDirection::RightToLeft,
+                                    vec![word(
+                                        "\u{5E9}\u{5DC}\u{5D5}\u{5DD}",
+                                        upright(50.0, 25.0, 90.0, 35.0),
+                                        None,
+                                    )],
+                                )],
+                            },
+                        ],
+                    },
+                    WordBlock {
+                        quad: upright(0.0, 0.0, 30.0, 30.0),
+                        paragraphs: vec![WordParagraph {
+                            quad: upright(0.0, 0.0, 30.0, 30.0),
+                            lines: vec![line(turned, ltr, vec![word("up", turned, None)])],
+                        }],
+                    },
+                ],
+            }],
+            ..WordBoxes::default()
+        }
+    }
+
+    /// ALTO is the mapping, to the byte: a block of two paragraphs a
+    /// `ComposedBlock` of two `TextBlock`s, one of one paragraph that
+    /// `TextBlock` alone, a line of no words not written, a word's confidence
+    /// over 100, a right-to-left line's direction, and a turned line and its
+    /// word each with its polygon.
+    #[test]
+    fn alto_writes_the_mapping() {
+        let expected = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+<alto xmlns=\"http://www.loc.gov/standards/alto/ns-v4#\" \
+xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" \
+xsi:schemaLocation=\"http://www.loc.gov/standards/alto/ns-v4# \
+https://www.loc.gov/standards/alto/v4/alto-4-4.xsd\" SCHEMAVERSION=\"4.4\">\n\
+<Description>\n<MeasurementUnit>pixel</MeasurementUnit>\n</Description>\n<Layout>\n\
+<Page ID=\"page_1\" PHYSICAL_IMG_NR=\"1\" WIDTH=\"100\" HEIGHT=\"50\">\n\
+<PrintSpace HPOS=\"0\" VPOS=\"0\" WIDTH=\"100\" HEIGHT=\"50\">\n\
+<ComposedBlock ID=\"block_1_1\" HPOS=\"10\" VPOS=\"5\" WIDTH=\"80\" HEIGHT=\"40\">\n\
+<TextBlock ID=\"par_1_1_1\" HPOS=\"10\" VPOS=\"5\" WIDTH=\"80\" HEIGHT=\"15\">\n\
+<TextLine ID=\"line_1_1_1_1\" HPOS=\"10\" VPOS=\"5\" WIDTH=\"50\" HEIGHT=\"10\">\
+<String ID=\"word_1_1_1_1_1\" CONTENT=\"Hi\" HPOS=\"10\" VPOS=\"5\" WIDTH=\"10\" HEIGHT=\"10\" \
+WC=\"0.9650\"/><SP/><String ID=\"word_1_1_1_1_2\" CONTENT=\"&amp;&lt;\" HPOS=\"25\" VPOS=\"5\" \
+WIDTH=\"15\" HEIGHT=\"10\"/></TextLine>\n\
+</TextBlock>\n\
+<TextBlock ID=\"par_1_1_2\" HPOS=\"10\" VPOS=\"25\" WIDTH=\"80\" HEIGHT=\"20\">\n\
+<TextLine ID=\"line_1_1_2_1\" HPOS=\"50\" VPOS=\"25\" WIDTH=\"40\" HEIGHT=\"10\" \
+BASEDIRECTION=\"rtl\"><String ID=\"word_1_1_2_1_1\" CONTENT=\"\u{5E9}\u{5DC}\u{5D5}\u{5DD}\" \
+HPOS=\"50\" VPOS=\"25\" WIDTH=\"40\" HEIGHT=\"10\"/></TextLine>\n\
+</TextBlock>\n\
+</ComposedBlock>\n\
+<TextBlock ID=\"par_1_2_1\" HPOS=\"0\" VPOS=\"0\" WIDTH=\"30\" HEIGHT=\"30\">\n\
+<TextLine ID=\"line_1_2_1_1\" HPOS=\"0\" VPOS=\"0\" WIDTH=\"25\" HEIGHT=\"25\">\
+<Shape><Polygon POINTS=\"0,20 20,0 25,5 5,25\"/></Shape>\
+<String ID=\"word_1_2_1_1_1\" CONTENT=\"up\" HPOS=\"0\" VPOS=\"0\" WIDTH=\"25\" HEIGHT=\"25\">\
+<Shape><Polygon POINTS=\"0,20 20,0 25,5 5,25\"/></Shape></String></TextLine>\n\
+</TextBlock>\n\
+</PrintSpace>\n</Page>\n</Layout>\n</alto>\n";
+        assert_eq!(xml_model().alto().as_deref(), Some(expected));
+        assert_eq!(
+            WordBoxes::default().alto(),
+            None,
+            "ALTO holds a page at least"
+        );
+    }
+
+    /// PAGE XML is the mapping, to the byte: one document a page, its
+    /// metadata's two dates the epoch where the model states none, the
+    /// regions nested as ALTO's blocks are, every box its polygon, a line of
+    /// no words written with its empty text, and each line's text its words'.
+    #[test]
+    fn page_xml_writes_the_mapping() {
+        let expected = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+<PcGts xmlns=\"http://schema.primaresearch.org/PAGE/gts/pagecontent/2019-07-15\" \
+xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" \
+xsi:schemaLocation=\"http://schema.primaresearch.org/PAGE/gts/pagecontent/2019-07-15 \
+https://www.primaresearch.org/schema/PAGE/gts/pagecontent/2019-07-15/pagecontent.xsd\">\n\
+<Metadata>\n<Creator>tinker-pdf word-boxes/1</Creator>\n\
+<Created>1970-01-01T00:00:00Z</Created>\n<LastChange>1970-01-01T00:00:00Z</LastChange>\n\
+</Metadata>\n\
+<Page imageFilename=\"\" imageWidth=\"100\" imageHeight=\"50\" imageXResolution=\"72\" \
+imageYResolution=\"72\" imageResolutionUnit=\"PPI\">\n\
+<TextRegion id=\"block_1_1\"><Coords points=\"10,5 90,5 90,45 10,45\"/>\n\
+<TextRegion id=\"par_1_1_1\"><Coords points=\"10,5 90,5 90,20 10,20\"/>\n\
+<TextLine id=\"line_1_1_1_1\"><Coords points=\"10,5 60,5 60,15 10,15\"/>\
+<Word id=\"word_1_1_1_1_1\"><Coords points=\"10,5 20,5 20,15 10,15\"/>\
+<TextEquiv conf=\"0.9650\"><Unicode>Hi</Unicode></TextEquiv></Word>\
+<Word id=\"word_1_1_1_1_2\"><Coords points=\"25,5 40,5 40,15 25,15\"/>\
+<TextEquiv><Unicode>&amp;&lt;</Unicode></TextEquiv></Word>\
+<TextEquiv><Unicode>Hi &amp;&lt;</Unicode></TextEquiv></TextLine>\n\
+<TextLine id=\"line_1_1_1_2\"><Coords points=\"10,16 20,16 20,20 10,20\"/>\
+<TextEquiv><Unicode></Unicode></TextEquiv></TextLine>\n\
+</TextRegion>\n\
+<TextRegion id=\"par_1_1_2\"><Coords points=\"10,25 90,25 90,45 10,45\"/>\n\
+<TextLine id=\"line_1_1_2_1\" readingDirection=\"right-to-left\">\
+<Coords points=\"50,25 90,25 90,35 50,35\"/>\
+<Word id=\"word_1_1_2_1_1\"><Coords points=\"50,25 90,25 90,35 50,35\"/>\
+<TextEquiv><Unicode>\u{5E9}\u{5DC}\u{5D5}\u{5DD}</Unicode></TextEquiv></Word>\
+<TextEquiv><Unicode>\u{5E9}\u{5DC}\u{5D5}\u{5DD}</Unicode></TextEquiv></TextLine>\n\
+</TextRegion>\n\
+</TextRegion>\n\
+<TextRegion id=\"par_1_2_1\"><Coords points=\"0,0 30,0 30,30 0,30\"/>\n\
+<TextLine id=\"line_1_2_1_1\"><Coords points=\"0,20 20,0 25,5 5,25\"/>\
+<Word id=\"word_1_2_1_1_1\"><Coords points=\"0,20 20,0 25,5 5,25\"/>\
+<TextEquiv><Unicode>up</Unicode></TextEquiv></Word>\
+<TextEquiv><Unicode>up</Unicode></TextEquiv></TextLine>\n\
+</TextRegion>\n\
+</Page>\n</PcGts>\n";
+        assert_eq!(xml_model().page_xml(), [expected]);
+        assert!(WordBoxes::default().page_xml().is_empty());
+    }
+
+    /// The two dates: each stands for the other, one that is no `dateTime` is
+    /// none, and with neither both are the epoch.
+    #[test]
+    fn page_xml_dates_stand_for_each_other() {
+        let dates = |created: Option<&str>, modified: Option<&str>| {
+            let boxes = WordBoxes {
+                created: created.map(str::to_string),
+                modified: modified.map(str::to_string),
+                ..xml_model()
+            };
+            let written = boxes.page_xml().remove(0);
+            let read = |tag: &str| {
+                let open = format!("<{tag}>");
+                let start = written.find(&open).expect("the tag") + open.len();
+                let end = written[start..].find('<').expect("its end") + start;
+                written[start..end].to_string()
+            };
+            (read("Created"), read("LastChange"))
+        };
+        let day = "2026-01-02T03:04:05Z";
+        let other = "2026-02-03T04:05:06+05:30";
+        assert_eq!(dates(Some(day), Some(other)), (day.into(), other.into()));
+        assert_eq!(dates(Some(day), None), (day.into(), day.into()));
+        assert_eq!(dates(None, Some(other)), (other.into(), other.into()));
+        assert_eq!(
+            dates(Some("yesterday"), Some(other)),
+            (other.into(), other.into())
+        );
+        assert_eq!(dates(None, None), (NO_DATE.into(), NO_DATE.into()));
+    }
+
+    /// A `dateTime` is XML Schema 1.0's: its fields in their ranges, a day its
+    /// month has, `24:00:00` alone past 23, and a zone to fourteen hours.
+    #[test]
+    fn a_date_time_is_xml_schemas() {
+        for good in [
+            "2026-01-02T03:04:05",
+            "2026-01-02T03:04:05Z",
+            "2026-01-02T03:04:05.125+14:00",
+            "2024-02-29T00:00:00-08:00",
+            "2000-02-29T24:00:00",
+            "-0044-03-15T12:00:00Z",
+            "12026-12-31T23:59:59.5",
+        ] {
+            assert!(is_date_time(good), "{good}");
+        }
+        for bad in [
+            "",
+            "2026-01-02",
+            "2026-1-02T03:04:05",
+            "0000-01-01T00:00:00",
+            "02026-01-01T00:00:00",
+            "2023-02-29T00:00:00",
+            "1900-02-29T00:00:00",
+            "2026-13-01T00:00:00",
+            "2026-04-31T00:00:00",
+            "2026-01-02T24:00:01",
+            "2026-01-02T03:60:00",
+            "2026-01-02T03:04:60",
+            "2026-01-02T03:04:05.",
+            "2026-01-02T03:04:05+14:01",
+            "2026-01-02T03:04:05+5:30",
+            "2026-01-02T03:04:05Zjunk",
+            "2026-+1-02T03:04:05",
+        ] {
+            assert!(!is_date_time(bad), "{bad}");
+        }
+    }
+
+    /// A polygon's corners are rounded to the nearest whole number and
+    /// clamped into the page, upper-left first and around.
+    #[test]
+    fn a_polygon_is_rounded_and_clamped_into_the_page() {
+        let mut out = String::new();
+        let quad = Quad {
+            ul: (-3.0, 4.4),
+            ur: (12.5, 4.6),
+            ll: (f64::NAN, 30.0),
+            lr: (25.0, 9.49),
+        };
+        polygon(&mut out, &quad, 20, 10);
+        assert_eq!(out, "0,4 13,5 20,9 0,10");
     }
 }

@@ -1724,7 +1724,7 @@ page whose tree states a table the stated one is the answer, and
 `Page::tables(TableSource)` says which it gave. `tpdf text --tables` prints
 them, a line for each cell.
 
-### Word boxes: TSV, bbox HTML and hOCR
+### Word boxes: TSV, bbox HTML, hOCR, ALTO and PAGE XML
 
 `Page::word_boxes(&WordBoxOptions)` returns a `WordPage`: the page's words
 with their boxes in the frame of a render at `WordBoxOptions::resolution`
@@ -1796,6 +1796,48 @@ document an HTML parser reads:
   to two decimals, where it has one. A right-to-left line carries
   `dir="rtl"`. Words in a line are one space apart and lines a line feed, so
   the document's text reads as the page's.
+
+`WordBoxes::alto` and `WordBoxes::page_xml` write the two XML formats, each in
+its schema's namespace and with an `xsi:schemaLocation` naming the version
+the design fixes, ALTO 4.4 and PAGE XML 2019-07-15, escaped as the structured
+text's XML is (markup as references, tab, line feed and carriage return as
+character references, and every character XML 1.0 cannot carry as U+FFFD).
+Their ids are the TSV numbering's, as hOCR's are:
+
+- **ALTO v4**: one document, `alto` with `SCHEMAVERSION` 4.4, a `Description`
+  whose `MeasurementUnit` is `pixel`, and a `Layout` of a `Page` a page — its
+  `ID`, `PHYSICAL_IMG_NR` the index plus one, its `WIDTH` and `HEIGHT` —
+  holding a `PrintSpace` of the whole page. A block of one paragraph is that
+  paragraph's `TextBlock`, and any other block a `ComposedBlock` of its
+  paragraphs' `TextBlock`s: ALTO has no paragraph element. A `TextLine` holds a
+  `String` a word, its `CONTENT` the word and `WC` its confidence over 100 to
+  four decimals where it has one, and an `SP` between each two;
+  `BASEDIRECTION` is `rtl` or `ttb` where the line does not read left to
+  right. Every block, line and word carries `HPOS`, `VPOS`, `WIDTH` and
+  `HEIGHT`, the box TSV writes, and a turned line and each of its words a
+  `Shape` holding a `Polygon` of the quad. The schema asks a `Layout` for a
+  page and a `TextLine` for a word, so `alto` answers `None` for a model of
+  no pages, and a line of no words is left out, the lines after it keeping
+  their numbers.
+- **PAGE XML**: one document a page, a `PcGts` of `Metadata` — its `Creator`
+  `tinker-pdf word-boxes/1`, and `Created` and `LastChange` the model's two
+  dates, each standing for the other where only one is an XML Schema
+  `dateTime`, and `1970-01-01T00:00:00Z` where neither is — and one `Page`
+  with `imageFilename` (the page's image, or empty), `imageWidth` and
+  `imageHeight` (the page's size, at most the largest `int`) and, for a
+  finite positive resolution, `imageXResolution`, `imageYResolution` and
+  `imageResolutionUnit` `PPI`. A block of one paragraph is that paragraph's
+  `TextRegion`, and any other block a `TextRegion` of theirs; each holds its
+  `Coords` and a `TextLine` a line, `readingDirection` `right-to-left` or
+  `top-to-bottom` where it does not read left to right, holding its `Coords`,
+  a `Word` a word — its `Coords` and a `TextEquiv` whose `Unicode` is the
+  word, `conf` its confidence over 100 to four decimals where it has one —
+  and a `TextEquiv` of the line's words joined by spaces.
+
+A polygon, ALTO's and every PAGE XML `Coords`, is the quad's corners
+upper-left, upper-right, lower-right and lower-left, each rounded to the
+nearest whole number and clamped into the page, written `x,y` and parted by
+single spaces, so a turned word keeps its turned box.
 
 ### The structured view (14.7, 14.8)
 
@@ -2275,7 +2317,15 @@ from the model's quad, hOCR's word boxes and numbering the TSV's, the
 fixture's turned lines' angles, and the words the page's; and a word holding
 markup, references, quotation marks, control characters and noncharacters,
 with a hostile image name, stays inside its markup in both. Both build
-configurations run it.
+configurations run it. It reads ALTO and PAGE XML of the same pages and of that model back
+through the XML reader into a tree and holds them to the design's mappings:
+every element, attribute and id, each word's ALTO box the TSV's and its PAGE
+XML polygon the text model's quad carried into the frame in the test, the
+turned lines' polygons, the right-to-left line's direction, confidences over
+100, and a line of no words left out of ALTO alone, in both builds
+(`alto_and_page_xml_carry_every_word_s_box`). The content crate's own tests
+hold both writers to their output byte for byte over a model, the two dates
+standing for each other, XML Schema's `dateTime` and the polygon's rounding.
 
 The XML word-box formats are held to their published schemas by a validator
 this repository owns (ruling 13): `crates/tinker-pdf/tests/word_box_support/xsd.rs`
@@ -2289,7 +2339,14 @@ that fails to load naming it; and reads the published schemas, which are
 fetched rather than committed (`crates/tinker-pdf/tests/word-box-schemas/`,
 `THIRDPARTY.md`), holds each to its SHA-256, and validates a document of
 each format and rejects its defects, printing `word-box-schemas: RAN` when it
-read them and `SKIPPED` when it could not.
+read them and `SKIPPED` when it could not. `alto_output_validates_against_its_published_schema`
+and `page_xml_output_validates_against_its_published_schema` validate what the
+writers write — for born-digital pages, a left-to-right page with a turned
+line, a right-to-left page and a page under `/Rotate 90` and a crop box at 72
+and 144 dpi, and for a model filled with no page that reaches every shape the
+mappings write — against the published schemas, with the same banners.
+`determinism.rs`'s `word_box_formats_are_stable_across_targets` pins the five
+formats' bytes for built pages and a model ([determinism](determinism.md)).
 
 Facade integration tests: `crates/tinker-pdf/tests/text_options.rs` (the
 text options through `Page::text()` on a written document, every type named

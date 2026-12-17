@@ -10,10 +10,23 @@
 //! `the_published_schemas_load` reads the fetched schemas
 //! (`tests/word-box-schemas/fetch.sh`) and prints `word-box-schemas: RAN`, or
 //! `SKIPPED` without them; `TINKER_WORD_BOX_SCHEMAS_REQUIRED=1` makes a skip a
-//! failure.
+//! failure. `alto_output_validates_against_its_published_schema` and
+//! `page_xml_output_validates_against_its_published_schema` hold what the
+//! writers write — for born-digital pages, a left-to-right page with a turned
+//! line, a right-to-left page and a page under `/Rotate 90` and a crop box, and
+//! for a model filled with no page at all — to the published schemas, and print
+//! the same banners.
 
+mod epub_support;
 mod word_box_support;
+mod written_support;
 
+use epub_support::typeface::Face;
+use tinker_pdf::{
+    Document, LineDirection, Quad, WordBlock, WordBox, WordBoxOptions, WordBoxes, WordLine,
+    WordPage, WordParagraph, WriteOptions,
+};
+use tinker_pdf_cos::build::{DocumentBuilder, Glyph, PlacedGlyph};
 use word_box_support::xsd::{Kind, Schema};
 use word_box_support::{
     published, required, ALTO_NAMESPACE, PAGE_NAMESPACE, RAN, SKIPPED, XLINK_NAMESPACE,
@@ -1040,6 +1053,302 @@ fn the_published_schemas_load() {
                 problems.iter().any(|p| p.kind == kind),
                 "PAGE XML rejects a defect, but not as {kind:?}: {problems:?}"
             ),
+        }
+    }
+    println!("{RAN}");
+}
+
+// ---- the writers' output, against the published schemas ----------------------
+
+/// Everything the born-digital pages draw.
+const COVERS: &str =
+    "Tabcdefghijklmnopqrstuvwxyz (),.!0123456789\u{5E9}\u{5DC}\u{5D5}\u{5DD}\u{5E2}";
+
+/// One run of glyphs: its characters as drawn, one advance of ten apart at
+/// twenty points, in the space `matrix` places.
+struct Run {
+    drawn: String,
+    matrix: [f64; 6],
+}
+
+fn upright(drawn: &str, x: f64, y: f64) -> Run {
+    Run {
+        drawn: drawn.to_owned(),
+        matrix: [1.0, 0.0, 0.0, 1.0, x, y],
+    }
+}
+
+/// The born-digital pages: a left-to-right page of three lines, the last
+/// turned thirty degrees; a right-to-left page drawn in visual order; and the
+/// first page again under `/Rotate 90` and a crop box offset on both axes.
+fn born_digital() -> Document {
+    let (sin, cos) = (0.5, 0.75f64.sqrt());
+    let latin = || {
+        vec![
+            upright("The (quick) fox, jumps!", 30.0, 250.0),
+            upright("over 43.5 dogs.", 30.0, 225.0),
+            Run {
+                drawn: "turned, words!".to_owned(),
+                matrix: [cos, sin, -sin, cos, 60.0, 60.0],
+            },
+        ]
+    };
+    let hebrew: String = "\u{5E9}\u{5DC}\u{5D5}\u{5DD} \u{5E2}\u{5D5}\u{5DC}\u{5DD}."
+        .chars()
+        .rev()
+        .collect();
+    let pages = [latin(), vec![upright(&hebrew, 40.0, 150.0)], latin()];
+    let face = Face::new("Schema Words", COVERS);
+    let program = face.build();
+    let mut builder = DocumentBuilder::new();
+    assert!(builder.add_cid_font(b"F0", b"SchemaWords", &program));
+    assert!(builder.set_info(b"CreationDate", "D:20260102030405+05'30'"));
+    for runs in &pages {
+        let mut content = Vec::new();
+        for run in runs {
+            let texts: Vec<String> = run.drawn.chars().map(String::from).collect();
+            let glyphs: Vec<PlacedGlyph<'_>> = run
+                .drawn
+                .chars()
+                .zip(texts.iter())
+                .enumerate()
+                .map(|(i, (ch, text))| PlacedGlyph {
+                    glyph: Glyph {
+                        id: face.glyph_of(ch).expect("the face covers the page"),
+                        text,
+                    },
+                    x: i as f64 * 10.0,
+                    rise: 0.0,
+                })
+                .collect();
+            assert!(builder.glyph_run(&mut content, b"F0", 20.0, run.matrix, &glyphs));
+        }
+        builder.add_page(400.0, 300.0, |page| page.raw(&content));
+    }
+    let bytes = builder.finish();
+    let document = written_support::authored("the schemas' born-digital pages", &bytes);
+    let mut editor = document.editor();
+    assert!(editor.rotate_page(2, 90), "the third page turns");
+    assert!(
+        editor.set_crop_box(2, 10.0, 20.0, 390.0, 290.0),
+        "and crops"
+    );
+    let saved = editor.save(&WriteOptions::default());
+    written_support::rewritten("the schemas' turned page", &bytes, &saved);
+    Document::open(saved).expect("the edited pages open")
+}
+
+/// A model a recogniser fills, with no page at all, reaching every shape the
+/// mappings write: a block of two paragraphs, one of one and one of none, a
+/// line of no words, the three directions, a turned line, confidences in
+/// range, past it and not a number, a word and an image name holding markup
+/// and characters XML cannot carry, a page wider than PAGE XML's `int`, a
+/// page with nothing on it, and a creation date that is no `dateTime`.
+fn filled_model() -> WordBoxes {
+    let rect = tinker_pdf_content::word_boxes::upright;
+    let word = |text: &str, quad: Quad, confidence: Option<f32>| WordBox {
+        text: text.to_owned(),
+        quad,
+        confidence,
+    };
+    let line = |quad: Quad, direction: LineDirection, words: Vec<WordBox>| WordLine {
+        quad,
+        direction,
+        words,
+    };
+    let turned = Quad {
+        ul: (100.0, 150.0),
+        ur: (180.0, 110.0),
+        ll: (110.0, 170.0),
+        lr: (190.0, 130.0),
+    };
+    let ltr = LineDirection::LeftToRight;
+    WordBoxes {
+        pages: vec![
+            WordPage {
+                index: 0,
+                width: 640,
+                height: 500,
+                resolution: 300.0,
+                image: Some("scan \"1\" <\u{e9}>&\u{1}.png".to_owned()),
+                blocks: vec![
+                    WordBlock {
+                        quad: rect(61.0, 41.0, 574.0, 413.0),
+                        paragraphs: vec![
+                            WordParagraph {
+                                quad: rect(61.0, 41.0, 574.0, 180.0),
+                                lines: vec![
+                                    line(
+                                        rect(65.0, 41.0, 515.0, 71.0),
+                                        ltr,
+                                        vec![
+                                            word("The", rect(65.0, 41.0, 111.0, 61.0), Some(96.06)),
+                                            word(
+                                                "<b>&amp;\u{0}\u{fffe}\"'</b>",
+                                                rect(128.4, 42.2, 217.6, 66.9),
+                                                Some(140.0),
+                                            ),
+                                        ],
+                                    ),
+                                    line(rect(65.0, 75.0, 100.0, 90.0), ltr, Vec::new()),
+                                    line(turned, ltr, vec![word("turned", turned, Some(f32::NAN))]),
+                                ],
+                            },
+                            WordParagraph {
+                                quad: rect(61.0, 200.0, 640.0, 500.0),
+                                lines: vec![
+                                    line(
+                                        rect(61.0, 400.0, 640.0, 500.0),
+                                        LineDirection::RightToLeft,
+                                        vec![word(
+                                            "\u{5E9}\u{5DC}\u{5D5}\u{5DD}",
+                                            rect(600.5, 480.2, 660.0, 520.0),
+                                            Some(-3.0),
+                                        )],
+                                    ),
+                                    line(
+                                        rect(20.0, 200.0, 40.0, 300.0),
+                                        LineDirection::TopToBottom,
+                                        vec![word(
+                                            "\u{7E26}",
+                                            rect(20.0, 200.0, 40.0, 220.0),
+                                            None,
+                                        )],
+                                    ),
+                                ],
+                            },
+                        ],
+                    },
+                    WordBlock {
+                        quad: rect(-10.0, -10.0, 20.0, 20.0),
+                        paragraphs: vec![WordParagraph {
+                            quad: rect(0.0, 0.0, 20.0, 20.0),
+                            lines: vec![line(
+                                rect(0.0, 0.0, 20.0, 20.0),
+                                ltr,
+                                vec![word("edge", rect(f64::NAN, 0.0, 20.0, 20.0), Some(0.0))],
+                            )],
+                        }],
+                    },
+                    WordBlock {
+                        quad: rect(300.0, 10.0, 400.0, 30.0),
+                        paragraphs: Vec::new(),
+                    },
+                ],
+            },
+            WordPage {
+                index: 1,
+                width: 3_000_000_000,
+                height: 100,
+                resolution: f64::NAN,
+                image: None,
+                blocks: vec![WordBlock {
+                    quad: rect(0.0, 0.0, 2_999_999_999.5, 100.0),
+                    paragraphs: vec![WordParagraph {
+                        quad: rect(0.0, 0.0, 2_999_999_999.5, 100.0),
+                        lines: vec![line(
+                            rect(0.0, 0.0, 2_999_999_999.5, 100.0),
+                            ltr,
+                            vec![word("wide", rect(0.0, 0.0, 2_999_999_999.5, 100.0), None)],
+                        )],
+                    }],
+                }],
+            },
+            WordPage {
+                index: 4,
+                width: 100,
+                height: 100,
+                resolution: 72.0,
+                image: None,
+                blocks: Vec::new(),
+            },
+        ],
+        created: Some("yesterday".to_owned()),
+        modified: Some("2026-12-17T10:20:30.5-03:00".to_owned()),
+    }
+}
+
+/// Every model the two tests write: the born-digital pages at 72 and 144 dpi,
+/// and the model filled with no page.
+fn models() -> Vec<(String, WordBoxes)> {
+    let document = born_digital();
+    let mut out: Vec<(String, WordBoxes)> = [72.0, 144.0]
+        .into_iter()
+        .map(|resolution| {
+            (
+                format!("the born-digital pages at {resolution} dpi"),
+                document.word_boxes(&WordBoxOptions::at_dpi(resolution)),
+            )
+        })
+        .collect();
+    out.push(("the model filled with no page".to_owned(), filled_model()));
+    out
+}
+
+/// `document`, validated by `schema`, failing with every problem it names.
+#[track_caller]
+fn valid(schema: &Schema, label: &str, document: &str) {
+    if let Err(problems) = schema.validate(document.as_bytes()) {
+        panic!(
+            "{label} is not valid: {}\n{document}",
+            problems
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("; ")
+        );
+    }
+}
+
+/// **ALTO output validates against its published schema**: the ALTO the
+/// writer writes for the born-digital pages, at 72 and 144 dpi, and for a
+/// model filled with no page, each valid by ALTO 4.4's schema, the XLink
+/// schema loaded with it. Prints `word-box-schemas: RAN` when it read the
+/// fetched schemas, `SKIPPED` when it could not.
+#[test]
+fn alto_output_validates_against_its_published_schema() {
+    let Some(published) = published() else {
+        println!(
+            "{SKIPPED}: TINKER_WORD_BOX_SCHEMAS names no directory holding the three \
+             schemas (tests/word-box-schemas/fetch.sh fetches them)"
+        );
+        assert!(
+            !required(),
+            "TINKER_WORD_BOX_SCHEMAS_REQUIRED is set and the schemas are not there"
+        );
+        return;
+    };
+    for (label, boxes) in models() {
+        let written = boxes.alto().expect("a model of pages");
+        assert!(written.contains("<String "), "{label} writes words");
+        valid(&published.alto, &label, &written);
+    }
+    println!("{RAN}");
+}
+
+/// **PAGE XML output validates against its published schema**: each page's
+/// PAGE XML document the writer writes for the born-digital pages, at 72 and
+/// 144 dpi, and for a model filled with no page, each valid by PAGE XML
+/// 2019-07-15's schema. Prints `word-box-schemas: RAN` when it read the
+/// fetched schemas, `SKIPPED` when it could not.
+#[test]
+fn page_xml_output_validates_against_its_published_schema() {
+    let Some(published) = published() else {
+        println!(
+            "{SKIPPED}: TINKER_WORD_BOX_SCHEMAS names no directory holding the three \
+             schemas (tests/word-box-schemas/fetch.sh fetches them)"
+        );
+        assert!(
+            !required(),
+            "TINKER_WORD_BOX_SCHEMAS_REQUIRED is set and the schemas are not there"
+        );
+        return;
+    };
+    for (label, boxes) in models() {
+        let documents = boxes.page_xml();
+        assert_eq!(documents.len(), boxes.pages.len());
+        for (at, written) in documents.iter().enumerate() {
+            valid(&published.page, &format!("{label}, page {at}"), written);
         }
     }
     println!("{RAN}");

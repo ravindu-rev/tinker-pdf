@@ -22,8 +22,12 @@
 //! definitions; each is read through the XML reader too, since both are
 //! XHTML. hOCR's words are held to the same expectation as TSV's, and every
 //! box of either format to the one the design derives from the model's quad.
+//! ALTO and PAGE XML are read back through the XML reader into a tree and held
+//! to the design's mappings the same way, their words' boxes to TSV's and
+//! their polygons to the text model's quads carried into the frame here.
 
 mod epub_support;
+mod word_box_support;
 mod written_support;
 
 use epub_support::typeface::Face;
@@ -34,6 +38,8 @@ use tinker_pdf::{
 use tinker_pdf_cos::build::{DocumentBuilder, Glyph, PlacedGlyph};
 use tinker_pdf_xml::html::{self, NodeData};
 use tinker_pdf_xml::{Doctype, Limits, Source};
+use word_box_support::xsd::{self, Child, Node};
+use word_box_support::{ALTO_NAMESPACE, PAGE_NAMESPACE};
 
 /// The TSV header as the published definition writes it: these twelve names,
 /// in this order, one tab between each two.
@@ -1378,6 +1384,617 @@ fn a_hostile_word_stays_inside_its_markup() {
         }
         assert!(!written.contains("<!--") && !written.contains("<![CDATA["));
     }
+}
+
+// ---- ALTO and PAGE XML ---------------------------------------------------------
+
+/// XML Schema's instance namespace, whose `schemaLocation` both formats write.
+const XSI_NAMESPACE: &str = "http://www.w3.org/2001/XMLSchema-instance";
+
+/// The schemas the two formats' `xsi:schemaLocation` names, as the design
+/// gives them.
+const ALTO_SCHEMA: &str = "https://www.loc.gov/standards/alto/v4/alto-4-4.xsd";
+const PAGE_SCHEMA: &str =
+    "https://www.primaresearch.org/schema/PAGE/gts/pagecontent/2019-07-15/pagecontent.xsd";
+
+/// The element children of `node`, holding that what lies between them is
+/// white space alone, for an element whose content is elements.
+#[track_caller]
+fn elements_of(node: &Node) -> Vec<&Node> {
+    let mut out = Vec::new();
+    for child in &node.children {
+        match child {
+            Child::Element(element) => out.push(element),
+            Child::Text(text) => assert!(
+                text.chars().all(char::is_whitespace),
+                "<{}> holds text between its elements: {text:?}",
+                node.local
+            ),
+        }
+    }
+    out
+}
+
+/// The text `node` holds, for an element whose content is text.
+fn text_of(node: &Node) -> String {
+    node.children
+        .iter()
+        .map(|child| match child {
+            Child::Text(text) => text.clone(),
+            Child::Element(element) => panic!("<{}> inside text", element.local),
+        })
+        .collect()
+}
+
+/// The attributes of `node`, as `(namespace, name, value)`, in order.
+fn attrs(node: &Node) -> Vec<(&str, &str, &str)> {
+    node.attributes
+        .iter()
+        .map(|a| (a.namespace.as_str(), a.local.as_str(), a.value.as_str()))
+        .collect()
+}
+
+/// The values of `node`'s attributes in no namespace, which must be exactly
+/// `names`, in that order.
+#[track_caller]
+fn exact_attrs(node: &Node, names: &[&str]) -> Vec<String> {
+    let found = attrs(node);
+    let written: Vec<&str> = found.iter().map(|&(_, name, _)| name).collect();
+    assert_eq!(written, names, "the attributes of <{}>", node.local);
+    assert!(found.iter().all(|&(namespace, _, _)| namespace.is_empty()));
+    found
+        .iter()
+        .map(|&(_, _, value)| value.to_owned())
+        .collect()
+}
+
+/// `node`, which must be the element `local` of `namespace`.
+#[track_caller]
+fn named<'a>(node: &'a Node, namespace: &str, local: &str) -> &'a Node {
+    assert_eq!(
+        (node.namespace.as_str(), node.local.as_str()),
+        (namespace, local)
+    );
+    node
+}
+
+/// A word's text as both XML formats can carry it: every character XML 1.0
+/// cannot carry as U+FFFD.
+fn xml_carried(text: &str) -> String {
+    text.chars()
+        .map(|c| match u32::from(c) {
+            0x9 | 0xA | 0xD | 0x20..=0xD7FF | 0xE000..=0xFFFD | 0x1_0000..=0x10_FFFF => c,
+            _ => '\u{FFFD}',
+        })
+        .collect()
+}
+
+/// A quad's polygon as the design writes it: upper-left, upper-right,
+/// lower-right and lower-left, each corner rounded and clamped into a page
+/// of `width` by `height`.
+fn polygon_of(corners: [(f64, f64); 4], (width, height): (u32, u32)) -> String {
+    corners
+        .iter()
+        .map(|&(x, y)| {
+            let x = x.round().clamp(0.0, f64::from(width)) as u32;
+            let y = y.round().clamp(0.0, f64::from(height)) as u32;
+            format!("{x},{y}")
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A model quad's polygon.
+fn model_polygon(quad: &Quad, page: (u32, u32)) -> String {
+    polygon_of([quad.ul, quad.ur, quad.lr, quad.ll], page)
+}
+
+/// ALTO's four box attributes of `quad` in a page of `size`, as TSV's box
+/// writes them.
+fn alto_box_of(quad: &Quad, size: (u32, u32)) -> [String; 4] {
+    tsv_box(quad, &|point| point, size).map(|edge| edge.to_string())
+}
+
+/// A confidence as both XML formats write it: clamped into 0 to 100, over
+/// 100, four decimals, and none for one that is not a number.
+fn over_100(confidence: Option<f32>) -> Option<String> {
+    confidence
+        .map(f64::from)
+        .filter(|c| !c.is_nan())
+        .map(|c| format!("{:.4}", c.clamp(0.0, 100.0) / 100.0))
+}
+
+/// One word as one of the two XML formats wrote it.
+#[derive(Debug, PartialEq)]
+struct XmlWord {
+    id: String,
+    text: String,
+    /// ALTO's box, `HPOS`, `VPOS`, `WIDTH` and `HEIGHT`; PAGE XML's polygon.
+    place: Vec<String>,
+}
+
+/// The `Shape` ALTO writes for a turned line or word: a `Polygon` of `quad`.
+#[track_caller]
+fn held_as_shape(node: &Node, quad: &Quad, size: (u32, u32)) {
+    let shape = named(node, ALTO_NAMESPACE, "Shape");
+    assert!(shape.attributes.is_empty());
+    let [polygon] = elements_of(shape)[..] else {
+        panic!("a Shape holds one Polygon");
+    };
+    named(polygon, ALTO_NAMESPACE, "Polygon");
+    assert_eq!(
+        exact_attrs(polygon, &["POINTS"]),
+        [model_polygon(quad, size)]
+    );
+    assert!(polygon.children.is_empty());
+}
+
+/// Holds `boxes.alto()` to ALTO 4.4 as the design maps the model, and returns
+/// its words, page by page.
+fn held_as_alto(boxes: &WordBoxes) -> Vec<Vec<XmlWord>> {
+    let written = boxes.alto().expect("a model of pages");
+    let root = xsd::read(written.as_bytes()).expect("well-formed XML");
+    named(&root, ALTO_NAMESPACE, "alto");
+    assert_eq!(
+        attrs(&root),
+        [
+            (
+                XSI_NAMESPACE,
+                "schemaLocation",
+                format!("{ALTO_NAMESPACE} {ALTO_SCHEMA}").as_str()
+            ),
+            ("", "SCHEMAVERSION", "4.4"),
+        ]
+    );
+    let [description, layout] = elements_of(&root)[..] else {
+        panic!("alto holds a Description and a Layout");
+    };
+    named(description, ALTO_NAMESPACE, "Description");
+    let [unit] = elements_of(description)[..] else {
+        panic!("the Description holds its MeasurementUnit");
+    };
+    named(unit, ALTO_NAMESPACE, "MeasurementUnit");
+    assert_eq!(text_of(unit), "pixel");
+    named(layout, ALTO_NAMESPACE, "Layout");
+    let pages = elements_of(layout);
+    assert_eq!(pages.len(), boxes.pages.len());
+    let mut words_of = Vec::new();
+    for (node, page) in pages.into_iter().zip(&boxes.pages) {
+        let size = (page.width, page.height);
+        let p = page.index + 1;
+        named(node, ALTO_NAMESPACE, "Page");
+        assert_eq!(
+            exact_attrs(node, &["ID", "PHYSICAL_IMG_NR", "WIDTH", "HEIGHT"]),
+            [
+                format!("page_{p}"),
+                p.to_string(),
+                page.width.to_string(),
+                page.height.to_string()
+            ]
+        );
+        let [print_space] = elements_of(node)[..] else {
+            panic!("a Page holds its PrintSpace");
+        };
+        named(print_space, ALTO_NAMESPACE, "PrintSpace");
+        assert_eq!(
+            exact_attrs(print_space, &["HPOS", "VPOS", "WIDTH", "HEIGHT"]),
+            ["0", "0", &page.width.to_string(), &page.height.to_string()]
+        );
+        let box_names = ["ID", "HPOS", "VPOS", "WIDTH", "HEIGHT"];
+        let with_id = |id: String, quad: &Quad| {
+            let mut values = vec![id];
+            values.extend(alto_box_of(quad, size));
+            values
+        };
+        let mut words = Vec::new();
+        let blocks = elements_of(print_space);
+        assert_eq!(blocks.len(), page.blocks.len());
+        for ((block_node, block), b) in blocks.into_iter().zip(&page.blocks).zip(1..) {
+            // A block of one paragraph is that paragraph's TextBlock; any
+            // other a ComposedBlock of them.
+            let paragraph_nodes = if block.paragraphs.len() == 1 {
+                vec![block_node]
+            } else {
+                named(block_node, ALTO_NAMESPACE, "ComposedBlock");
+                assert_eq!(
+                    exact_attrs(block_node, &box_names),
+                    with_id(format!("block_{p}_{b}"), &block.quad)
+                );
+                elements_of(block_node)
+            };
+            assert_eq!(paragraph_nodes.len(), block.paragraphs.len());
+            for ((par_node, paragraph), par) in
+                paragraph_nodes.into_iter().zip(&block.paragraphs).zip(1..)
+            {
+                named(par_node, ALTO_NAMESPACE, "TextBlock");
+                assert_eq!(
+                    exact_attrs(par_node, &box_names),
+                    with_id(format!("par_{p}_{b}_{par}"), &paragraph.quad)
+                );
+                // A line of no words is not written, and the lines after it
+                // keep their numbers.
+                let written_lines: Vec<(u32, &WordLine)> = (1..)
+                    .zip(&paragraph.lines)
+                    .filter(|(_, line)| !line.words.is_empty())
+                    .collect();
+                let line_nodes = elements_of(par_node);
+                assert_eq!(line_nodes.len(), written_lines.len());
+                for (line_node, (l, line)) in line_nodes.into_iter().zip(written_lines) {
+                    named(line_node, ALTO_NAMESPACE, "TextLine");
+                    let mut names = box_names.to_vec();
+                    let mut values = with_id(format!("line_{p}_{b}_{par}_{l}"), &line.quad);
+                    match line.direction {
+                        LineDirection::LeftToRight => {}
+                        LineDirection::RightToLeft => {
+                            names.push("BASEDIRECTION");
+                            values.push("rtl".to_owned());
+                        }
+                        LineDirection::TopToBottom => {
+                            names.push("BASEDIRECTION");
+                            values.push("ttb".to_owned());
+                        }
+                    }
+                    assert_eq!(exact_attrs(line_node, &names), values);
+                    let mut children = elements_of(line_node).into_iter();
+                    let turned = expected_angle(line).is_some();
+                    if turned {
+                        held_as_shape(children.next().expect("its Shape"), &line.quad, size);
+                    }
+                    for ((word, w), at) in line.words.iter().zip(1..).zip(0..) {
+                        if at > 0 {
+                            let space =
+                                named(children.next().expect("an SP"), ALTO_NAMESPACE, "SP");
+                            assert!(space.attributes.is_empty() && space.children.is_empty());
+                        }
+                        let node =
+                            named(children.next().expect("a String"), ALTO_NAMESPACE, "String");
+                        let mut names = vec!["ID", "CONTENT", "HPOS", "VPOS", "WIDTH", "HEIGHT"];
+                        let id = format!("word_{p}_{b}_{par}_{l}_{w}");
+                        let mut values = vec![id.clone(), xml_carried(&word.text)];
+                        let place = alto_box_of(&word.quad, size).to_vec();
+                        values.extend(place.iter().cloned());
+                        if let Some(conf) = over_100(word.confidence) {
+                            names.push("WC");
+                            values.push(conf);
+                        }
+                        assert_eq!(exact_attrs(node, &names), values);
+                        let inside = elements_of(node);
+                        if turned {
+                            let [shape] = inside[..] else {
+                                panic!("a turned word holds its Shape");
+                            };
+                            held_as_shape(shape, &word.quad, size);
+                        } else {
+                            assert!(inside.is_empty());
+                        }
+                        words.push(XmlWord {
+                            id,
+                            text: xml_carried(&word.text),
+                            place,
+                        });
+                    }
+                    assert!(children.next().is_none(), "nothing after the last word");
+                }
+            }
+        }
+        words_of.push(words);
+    }
+    words_of
+}
+
+/// A PAGE XML `TextRegion`, held to its id and its `Coords`, the polygon of
+/// `quad` on a page of `size`: what it holds after its `Coords`.
+#[track_caller]
+fn region<'a>(node: &'a Node, id: String, quad: &Quad, size: (u32, u32)) -> Vec<&'a Node> {
+    named(node, PAGE_NAMESPACE, "TextRegion");
+    assert_eq!(exact_attrs(node, &["id"]), [id]);
+    let inside = elements_of(node);
+    let coords = named(inside[0], PAGE_NAMESPACE, "Coords");
+    assert_eq!(
+        exact_attrs(coords, &["points"]),
+        [model_polygon(quad, size)]
+    );
+    inside[1..].to_vec()
+}
+
+/// Holds `boxes.page_xml()` to PAGE XML 2019-07-15 as the design maps the
+/// model, and returns each document's words.
+fn held_as_page_xml(boxes: &WordBoxes) -> Vec<Vec<XmlWord>> {
+    let written = boxes.page_xml();
+    assert_eq!(written.len(), boxes.pages.len(), "one document a page");
+    let epoch = "1970-01-01T00:00:00Z".to_owned();
+    let created = boxes.created.clone().or_else(|| boxes.modified.clone());
+    let modified = boxes.modified.clone().or_else(|| boxes.created.clone());
+    let mut words_of = Vec::new();
+    for (document, page) in written.iter().zip(&boxes.pages) {
+        let size = (page.width, page.height);
+        let p = page.index + 1;
+        let root = xsd::read(document.as_bytes()).expect("well-formed XML");
+        named(&root, PAGE_NAMESPACE, "PcGts");
+        assert_eq!(
+            attrs(&root),
+            [(
+                XSI_NAMESPACE,
+                "schemaLocation",
+                format!("{PAGE_NAMESPACE} {PAGE_SCHEMA}").as_str()
+            )]
+        );
+        let [metadata, page_node] = elements_of(&root)[..] else {
+            panic!("PcGts holds Metadata and one Page");
+        };
+        named(metadata, PAGE_NAMESPACE, "Metadata");
+        let fields: Vec<(&str, String)> = elements_of(metadata)
+            .into_iter()
+            .map(|field| (field.local.as_str(), text_of(field)))
+            .collect();
+        assert_eq!(
+            fields,
+            [
+                ("Creator", HOCR_SYSTEM.to_owned()),
+                ("Created", created.clone().unwrap_or_else(|| epoch.clone())),
+                (
+                    "LastChange",
+                    modified.clone().unwrap_or_else(|| epoch.clone())
+                ),
+            ]
+        );
+        named(page_node, PAGE_NAMESPACE, "Page");
+        let mut names = vec!["imageFilename", "imageWidth", "imageHeight"];
+        let mut values = vec![
+            page.image.clone().unwrap_or_default(),
+            page.width.to_string(),
+            page.height.to_string(),
+        ];
+        if page.resolution.is_finite() && page.resolution > 0.0 {
+            names.extend([
+                "imageXResolution",
+                "imageYResolution",
+                "imageResolutionUnit",
+            ]);
+            values.extend([
+                page.resolution.to_string(),
+                page.resolution.to_string(),
+                "PPI".to_owned(),
+            ]);
+        }
+        assert_eq!(exact_attrs(page_node, &names), values);
+        let coords_of = |node: &Node| {
+            let coords = named(node, PAGE_NAMESPACE, "Coords");
+            exact_attrs(coords, &["points"]).remove(0)
+        };
+        let text_equiv = |node: &Node, conf: Option<String>| -> String {
+            named(node, PAGE_NAMESPACE, "TextEquiv");
+            match conf {
+                Some(conf) => assert_eq!(exact_attrs(node, &["conf"]), [conf]),
+                None => assert!(node.attributes.is_empty()),
+            }
+            let [unicode] = elements_of(node)[..] else {
+                panic!("a TextEquiv holds its Unicode");
+            };
+            named(unicode, PAGE_NAMESPACE, "Unicode");
+            text_of(unicode)
+        };
+        let mut words = Vec::new();
+        let blocks = elements_of(page_node);
+        assert_eq!(blocks.len(), page.blocks.len());
+        for ((block_node, block), b) in blocks.into_iter().zip(&page.blocks).zip(1..) {
+            let paragraph_nodes = if block.paragraphs.len() == 1 {
+                vec![block_node]
+            } else {
+                region(block_node, format!("block_{p}_{b}"), &block.quad, size)
+            };
+            assert_eq!(paragraph_nodes.len(), block.paragraphs.len());
+            for ((par_node, paragraph), par) in
+                paragraph_nodes.into_iter().zip(&block.paragraphs).zip(1..)
+            {
+                let line_nodes = region(
+                    par_node,
+                    format!("par_{p}_{b}_{par}"),
+                    &paragraph.quad,
+                    size,
+                );
+                assert_eq!(line_nodes.len(), paragraph.lines.len());
+                for ((line_node, line), l) in line_nodes.into_iter().zip(&paragraph.lines).zip(1..)
+                {
+                    named(line_node, PAGE_NAMESPACE, "TextLine");
+                    let id = format!("line_{p}_{b}_{par}_{l}");
+                    match line.direction {
+                        LineDirection::LeftToRight => {
+                            assert_eq!(exact_attrs(line_node, &["id"]), [id]);
+                        }
+                        LineDirection::RightToLeft => assert_eq!(
+                            exact_attrs(line_node, &["id", "readingDirection"]),
+                            [id, "right-to-left".to_owned()]
+                        ),
+                        LineDirection::TopToBottom => assert_eq!(
+                            exact_attrs(line_node, &["id", "readingDirection"]),
+                            [id, "top-to-bottom".to_owned()]
+                        ),
+                    }
+                    let inside = elements_of(line_node);
+                    assert_eq!(
+                        inside.len(),
+                        line.words.len() + 2,
+                        "Coords, words, TextEquiv"
+                    );
+                    assert_eq!(coords_of(inside[0]), model_polygon(&line.quad, size));
+                    for ((word_node, word), w) in inside[1..=line.words.len()]
+                        .iter()
+                        .zip(&line.words)
+                        .zip(1..)
+                    {
+                        named(word_node, PAGE_NAMESPACE, "Word");
+                        let id = format!("word_{p}_{b}_{par}_{l}_{w}");
+                        assert_eq!(exact_attrs(word_node, &["id"]), std::slice::from_ref(&id));
+                        let [coords, equiv] = elements_of(word_node)[..] else {
+                            panic!("a Word holds its Coords and its TextEquiv");
+                        };
+                        let polygon = coords_of(coords);
+                        assert_eq!(polygon, model_polygon(&word.quad, size));
+                        let text = text_equiv(equiv, over_100(word.confidence));
+                        assert_eq!(text, xml_carried(&word.text));
+                        words.push(XmlWord {
+                            id,
+                            text,
+                            place: vec![polygon],
+                        });
+                    }
+                    let joined: Vec<String> = line
+                        .words
+                        .iter()
+                        .map(|word| xml_carried(&word.text))
+                        .collect();
+                    let last = inside.last().expect("the line's TextEquiv");
+                    assert_eq!(text_equiv(last, None), joined.join(" "));
+                }
+            }
+        }
+        words_of.push(words);
+    }
+    words_of
+}
+
+/// One word as the text model gives it: its id, its text, its whole-pixel
+/// box and its polygon.
+type ModelWord = (String, String, Vec<String>, String);
+
+/// Each page's words as the text model gives them, worked out here: TSV's
+/// numbering for the id, the word's text, its whole-pixel box as `left`,
+/// `top`, `width` and `height`, and its polygon — the union of its characters'
+/// quads along the line's baseline, each corner carried into the frame by the
+/// page's crop box and `/Rotate`, rounded and clamped.
+fn expected_xml_words(document: &Document, scale: f64) -> Vec<Vec<ModelWord>> {
+    let mut pages = Vec::new();
+    for page in document.pages() {
+        let (crop, rotation) = (page.crop_box(), page.rotation());
+        let (displayed_w, displayed_h) = page.size();
+        let size = (
+            (displayed_w * scale).ceil() as u32,
+            (displayed_h * scale).ceil() as u32,
+        );
+        let carry = |point: (f64, f64)| to_frame(crop, rotation, scale, point);
+        let p = u64::from(page.index()) + 1;
+        let mut words = Vec::new();
+        for (b, block) in (1u64..).zip(page.text().blocks()) {
+            for (l, line) in (1u64..).zip(&block.lines) {
+                for (w, (text, quad)) in (1u64..).zip(words_between_spaces(line)) {
+                    let place = tsv_box(&quad, &carry, size).map(|edge| edge.to_string());
+                    let corners = [quad.ul, quad.ur, quad.lr, quad.ll].map(carry);
+                    words.push((
+                        format!("word_{p}_{b}_1_{l}_{w}"),
+                        text,
+                        place.to_vec(),
+                        polygon_of(corners, size),
+                    ));
+                }
+            }
+        }
+        pages.push(words);
+    }
+    pages
+}
+
+/// **ALTO and PAGE XML carry every word's box**, on a left-to-right page with
+/// a turned line, a right-to-left page drawn in visual order and a page under
+/// `/Rotate 90` and a crop box, at 72 and 144 dpi, and on a model filled with
+/// no page: each document's elements, attributes and ids the design's
+/// mapping, every word its text with the TSV numbering's id, its ALTO box the
+/// TSV's and its PAGE XML polygon the text model's quad carried into the
+/// frame, a turned line and its words ALTO's polygons, a right-to-left line
+/// its direction, each confidence over 100, and a line of no words left out
+/// of ALTO alone.
+#[test]
+fn alto_and_page_xml_carry_every_word_s_box() {
+    let document = fixture();
+    for resolution in [72.0, 144.0] {
+        let boxes = document.word_boxes(&WordBoxOptions::at_dpi(resolution));
+        let alto = held_as_alto(&boxes);
+        let page = held_as_page_xml(&boxes);
+        let expected = expected_xml_words(&document, resolution / 72.0);
+        assert_eq!(alto.len(), expected.len());
+        for ((alto, page), wanted) in alto.iter().zip(&page).zip(&expected) {
+            assert_eq!(alto.len(), wanted.len());
+            assert_eq!(page.len(), wanted.len());
+            for ((alto, page), (id, text, place, polygon)) in alto.iter().zip(page).zip(wanted) {
+                assert_eq!((&alto.id, &alto.text, &alto.place), (id, text, place));
+                assert_eq!(
+                    (&page.id, &page.text, &page.place[..]),
+                    (id, text, std::slice::from_ref(polygon))
+                );
+            }
+        }
+        // The turned lines carry their polygons in ALTO: the run turned thirty
+        // degrees, and on the page turned a quarter its three lines, of the
+        // seven lines the three pages hold.
+        let written = boxes.alto().expect("pages");
+        assert_eq!(written.matches("<TextLine ").count(), 7);
+        let turned_lines = written
+            .split("<TextLine ")
+            .skip(1)
+            .filter(|line| {
+                line.split_once('>')
+                    .is_some_and(|(_, after)| after.starts_with("<Shape>"))
+            })
+            .count();
+        assert_eq!(turned_lines, 4);
+        assert_eq!(written.matches(" BASEDIRECTION=\"rtl\"").count(), 1);
+        let right_to_left: usize = boxes
+            .page_xml()
+            .iter()
+            .map(|page| page.matches(" readingDirection=\"right-to-left\"").count())
+            .sum();
+        assert_eq!(right_to_left, 1);
+    }
+    // The fixture's creation date, which stands for its modification date
+    // too.
+    let boxes = document.word_boxes(&WordBoxOptions::default());
+    assert_eq!(boxes.created.as_deref(), Some("2026-01-02T03:04:05Z"));
+    assert!(boxes.page_xml()[0].contains("<LastChange>2026-01-02T03:04:05Z</LastChange>"));
+
+    let mut model = recogniser_model();
+    // A line of no words, which ALTO cannot hold and PAGE XML can.
+    model.pages[0].blocks[1].paragraphs[0].lines.insert(
+        0,
+        WordLine {
+            quad: tinker_pdf_content::word_boxes::upright(0.0, 0.0, 5.0, 5.0),
+            direction: LineDirection::TopToBottom,
+            words: Vec::new(),
+        },
+    );
+    let alto = held_as_alto(&model);
+    let page = held_as_page_xml(&model);
+    let ids = |words: &[XmlWord]| words.iter().map(|w| w.id.clone()).collect::<Vec<_>>();
+    assert_eq!(ids(&alto[0]), ids(&page[0]));
+    assert_eq!(
+        alto[0].last().map(|w| w.id.as_str()),
+        Some("word_1_2_1_2_1"),
+        "the line after the empty one keeps its number"
+    );
+    let written = model.alto().expect("pages");
+    for confidence in [
+        "WC=\"0.9606\"",
+        "WC=\"0.9597\"",
+        "WC=\"1.0000\"",
+        "WC=\"0.0000\"",
+    ] {
+        assert_eq!(written.matches(confidence).count(), 1, "{confidence}");
+    }
+    assert_eq!(
+        written.matches(" WC=\"").count(),
+        4,
+        "none for a NaN or none"
+    );
+    assert_eq!(written.matches("<ComposedBlock ").count(), 1);
+    assert!(
+        written.contains("<Page ID=\"page_5\" PHYSICAL_IMG_NR=\"5\" WIDTH=\"100\" HEIGHT=\"100\">")
+    );
+    let page_xml = model.page_xml();
+    assert!(page_xml[0].contains(" imageFilename=\"scan-1.png\""));
+    assert!(page_xml[0].contains(" readingDirection=\"top-to-bottom\""));
+    assert!(
+        WordBoxes::default().alto().is_none(),
+        "ALTO holds a page at least"
+    );
 }
 
 /// What `builder` writes, held to the validate-on-save helper as a document

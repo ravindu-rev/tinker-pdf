@@ -589,8 +589,9 @@ fn xml_char(c: char) -> bool {
         0x9 | 0xA | 0xD | 0x20..=0xD7FF | 0xE000..=0xFFFD | 0x1_0000..=0x10_FFFF)
 }
 
-/// Text escaped for XML content or a double-quoted attribute value.
-fn xml_escape(out: &mut String, text: &str) {
+/// Text escaped for XML content or a double-quoted attribute value: also the
+/// word-box formats' XML escaping (`crate::word_boxes`).
+pub(crate) fn xml_escape(out: &mut String, text: &str) {
     for c in text.chars() {
         match c {
             '&' => out.push_str("&amp;"),
