@@ -26,6 +26,7 @@ pub mod glyf;
 pub mod hint;
 pub mod instance;
 pub mod outline;
+pub mod outline_match;
 mod predefined;
 pub mod sbix;
 pub mod sfnt;
