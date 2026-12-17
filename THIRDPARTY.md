@@ -1082,7 +1082,8 @@ and the copyright line names its authors.
 
 The Unicode Character Database a third time, at the files
 [UAX #29](https://www.unicode.org/reports/tr29/)'s word boundaries need, for
-`TextLine::words` and the word boxes it returns, the two the search
+`TextLine::words` and the word boxes it returns, the ones its sentence
+boundaries need, for `sentence_boundaries`, the two the search
 options' diacritic folding needs, for `TextPage::search_with`, and
 [UAX #11](https://www.unicode.org/reports/tr11/)'s widths, for the columns a
 character takes in `Page::layout_text`'s grid. A **third** tree
@@ -1113,13 +1114,17 @@ third is served byte for byte by the pinned commit and by
 | `UnicodeData.txt` | `UnicodeData.txt` | `2e1efc1dcb59c575eedf5ccae60f95229f706ee6d031835247d843c11d96470c` | Field 5's canonical decompositions — published nowhere else — and field 2's `General_Category`, for diacritic-insensitive search; and field 5's tagged decompositions of the presentation forms' blocks, the letters extraction splits a ligature form into where a caller asks |
 | `PropList.txt` | `PropList.txt` | `130dcddcaadaf071008bdfce1e7743e04fdfbc910886f017d9f9ac931d8c64dd` | `Diacritic`: a nonspacing mark that is also `Diacritic` is what that search removes, so a Devanagari vowel sign, which is `Mn` and not an accent, stays |
 | `EastAsianWidth.txt` | `EastAsianWidth.txt` | `ea7ce50f3444a050333448dffef1cadd9325af55cbb764b4a2280faf52170a33` | UAX #11's `East_Asian_Width`: a `W` or `F` character takes two columns of layout text's grid; with `UnicodeData.txt`'s field 2, whose `Mn` and `Me` take none |
+| `SentenceBreakProperty.txt` | `auxiliary/SentenceBreakProperty.txt` | `871c0c985ad95125e25b302414065a10839d068970bceb383ecec138f22a0a18` | The `Sentence_Break` property, which **is** UAX #29's sentence algorithm |
 | `WordBreakTest.txt` | `auxiliary/WordBreakTest.txt` | `1de23a75f37904abc7d206239ee8d34f8fdf0fb4ab32a7174dfbabbde25419b2` | **The conformance oracle.** 1 944 cases, every one run by `tests/uax29_conformance.rs` against the function `TextLine::words` calls |
+| `SentenceBreakTest.txt` | `auxiliary/SentenceBreakTest.txt` | `12cb47d028ded0c1cb8a28558f95479cbcd24559c46977015c82f3b50a1cc6e4` | **The sentences' conformance oracle.** 512 cases, every one run by `tests/uax29_conformance.rs` against `sentence_boundaries` |
 | `LICENSE.txt` | — | `e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96` | The Unicode License v3, byte for byte the file the other two UCD trees carry |
 
-The first five are compiled into static tables by `build.rs` and never opened
-at run time; `WordBreakTest.txt` is a test input and is not compiled into
-anything. It is here rather than fetched for the reason `LineBreakTest.txt` is:
-a skipped oracle exits 0 and reads exactly like a pass. `Unicode-3.0` is
+The first six are compiled into static tables by `build.rs` and never opened
+at run time; `WordBreakTest.txt` and `SentenceBreakTest.txt` are test inputs
+and are not compiled into anything. They are here rather than fetched for the
+reason `LineBreakTest.txt` is: a skipped oracle exits 0 and reads exactly like
+a pass. The two sentence files are served byte for byte by the pinned commit
+and by `https://www.unicode.org/Public/17.0.0/ucd/auxiliary/<file>` alike. `Unicode-3.0` is
 already on `deny.toml`'s allowlist, and its text is reproduced above.
 
 ### `crates/tinker-pdf-archive/data/zstd-golden`

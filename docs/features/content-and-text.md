@@ -1291,9 +1291,24 @@ neighbouring words too. A boundary that falls inside one character — a
 ligature UAX #29 splits — puts that character in both words, since its quad is
 the only box either half has.
 
-The `Word_Break` table is compiled from a third vendored copy of the UCD
-(`crates/tinker-pdf-content/data/ucd`, [THIRDPARTY.md](../../THIRDPARTY.md))
-by the crate's `build.rs`, the way `tinker-pdf-layout` compiles UAX #14's.
+**Sentences.** `tinker_pdf_content::sentence_boundaries(text)` returns the
+byte offsets of UAX #29's default sentence boundaries (§5.1, SB1 to SB998,
+untailored), `0` and the text's length among them for any text but the empty
+one. A sentence runs on past a full stop before a digit (`3.4`), between
+capitals (`U.S.`), before a lower-case letter whatever punctuation and spaces
+stand between (`the resp. leaders`), and before a comma, a colon or another
+terminator. Otherwise it ends after its terminator — after `!` or `?` before
+any letter, after a full stop before a capital or a letter of a script with
+no case — and takes its closing punctuation, its spaces and a paragraph
+separator with it. The annex names its limit: an abbreviation
+before a capital, `Mr. Jones`, ends a sentence, since only a tailoring that
+knows the abbreviation could say otherwise. It is linear in the text, a
+hostile run of closing brackets and spaces after a terminator included.
+
+The `Word_Break` and `Sentence_Break` tables are compiled from a third
+vendored copy of the UCD (`crates/tinker-pdf-content/data/ucd`,
+[THIRDPARTY.md](../../THIRDPARTY.md)) by the crate's `build.rs`, the way
+`tinker-pdf-layout` compiles UAX #14's.
 
 ### Hyphen rejoining, opt-in
 
@@ -1961,8 +1976,12 @@ and a `cfg(test)` count holds the grid to one placement a character however a
 row collides.
 
 `crates/tinker-pdf-content/tests/uax29_conformance.rs` runs every case of
-`WordBreakTest.txt` against the segmenter `words()` calls; the case count is
-pinned, so a truncated file fails.
+`WordBreakTest.txt` against the segmenter `words()` calls and every case of
+`SentenceBreakTest.txt` against `sentence_boundaries`; each case count is
+pinned, so a truncated file fails. `words.rs`'s unit tests hold the annex's
+own examples of full stops that end a sentence and full stops that do not,
+and a full stop followed by a hundred thousand closing brackets and as many
+spaces read in linear time.
 
 `serialize.rs`'s unit tests hold each format's escaping to exact strings over
 one hostile string — every C0 control, DEL, NEL, U+2028/U+2029, markup

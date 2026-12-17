@@ -1,5 +1,6 @@
 //! Word boundaries (UAX #29, *Unicode Text Segmentation*, §4) and the word
-//! boxes [`crate::TextLine::words`] builds from them.
+//! boxes [`crate::TextLine::words`] builds from them, and sentence boundaries
+//! (§5) beside them.
 //!
 //! # Why the Unicode algorithm and not a space-scanner
 //!
@@ -28,6 +29,15 @@
 //! or `Numeric` properties cover, which is how an ideograph (`Word_Break`
 //! `Other`) is a word of its own — and drops runs of spaces, punctuation and
 //! symbols, which are what separates words rather than words.
+//!
+//! # Sentences
+//!
+//! [`sentence_boundaries`] applies UAX #29's default sentence boundary rules,
+//! SB1 to SB998, untailored, and Unicode's `SentenceBreakTest.txt` holds it to
+//! every case (`tests/uax29_conformance.rs`). The annex names their limit: a
+//! full stop after an abbreviation followed by a capital, `Mr. Jones`, is a
+//! boundary, since only a tailoring that knows the abbreviation could say
+//! otherwise.
 
 use crate::text::{Quad, TextLine};
 
@@ -71,6 +81,42 @@ pub(crate) enum WordBreak {
     WSegSpace,
     /// U+200D ZERO WIDTH JOINER.
     ZWJ,
+    /// Everything else.
+    Other,
+}
+
+/// UAX #29's `Sentence_Break` property values (Table 4).
+#[allow(clippy::upper_case_acronyms)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SentenceBreak {
+    /// U+000D.
+    CR,
+    /// U+000A.
+    LF,
+    /// Combining marks, ZWJ and spacing marks, absorbed by SB5.
+    Extend,
+    /// NEL, LINE SEPARATOR and PARAGRAPH SEPARATOR.
+    Sep,
+    /// Format characters but ZWNJ and ZWJ, absorbed by SB5.
+    Format,
+    /// White space that is not a separator.
+    Sp,
+    /// Lower-case letters.
+    Lower,
+    /// Upper- and title-case letters.
+    Upper,
+    /// Other letters, and NO-BREAK SPACE.
+    OLetter,
+    /// Digits (`Line_Break` `NU`).
+    Numeric,
+    /// `.` and its relatives: a terminator that may be an abbreviation's.
+    ATerm,
+    /// `,` `-` `:` `;` and their relatives, which a sentence continues past.
+    SContinue,
+    /// `!` `?` and the other sentence terminators.
+    STerm,
+    /// Brackets and quotation marks that may close a sentence.
+    Close,
     /// Everything else.
     Other,
 }
@@ -128,6 +174,12 @@ fn extended_pictographic(c: char) -> bool {
 /// PARENTHESES (`ON`) — nor a mark. An unassigned code point is not one.
 pub(crate) fn reads_right_to_left(c: char) -> bool {
     member(RIGHT_TO_LEFT, u32::from(c))
+}
+
+/// A character's `Sentence_Break` property. Unlisted code points are `Other`,
+/// which is the file's own `@missing` line.
+pub(crate) fn sentence_break(c: char) -> SentenceBreak {
+    lookup(SENTENCE_BREAK, u32::from(c), SentenceBreak::Other)
 }
 
 /// `AHLetter`: `ALetter | Hebrew_Letter`.
@@ -318,6 +370,194 @@ impl<'a> Segmenter<'a> {
             || (is(l, WordBreak::RegionalIndicator)
                 && is(r, WordBreak::RegionalIndicator)
                 && self.ri_run.get(left_at).is_some_and(|run| run % 2 == 1)) // WB15, WB16
+    }
+}
+
+/// `ParaSep`: `Sep | CR | LF`.
+fn paragraph_separator(sb: SentenceBreak) -> bool {
+    matches!(
+        sb,
+        SentenceBreak::Sep | SentenceBreak::CR | SentenceBreak::LF
+    )
+}
+
+/// What SB5 folds into the character before it: `Extend | Format`.
+fn sentence_ignorable(sb: SentenceBreak) -> bool {
+    matches!(sb, SentenceBreak::Extend | SentenceBreak::Format)
+}
+
+/// Where the text so far ends in `SATerm Close* Sp*`, the left side of SB8 to
+/// SB11: whether its terminator is an `ATerm` (SB8's), and whether a space
+/// has followed it (SB9 holds before any has).
+#[derive(Clone, Copy, Debug)]
+struct Terminated {
+    aterm: bool,
+    spaced: bool,
+}
+
+/// The byte offsets of every sentence boundary in `text` (UAX #29 §5.1).
+///
+/// Includes `0` and `text.len()` for any non-empty text, which are SB1 and
+/// SB2; an empty text has no boundaries at all. Consecutive offsets delimit
+/// one sentence each, with the closing punctuation, the spaces and the
+/// paragraph separator after its terminator (SB9 to SB11).
+///
+/// Linear in the length of the text, including on hostile input: SB8 looks
+/// arbitrarily far ahead for a lower-case letter and SB8 to SB11 arbitrarily
+/// far back for a terminator, so the look ahead is computed once, backwards,
+/// for every position, and the terminator behind is carried forwards as a
+/// state rather than searched for at each position.
+#[must_use]
+pub fn sentence_boundaries(text: &str) -> Vec<usize> {
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let props: Vec<SentenceBreak> = chars.iter().map(|&(_, c)| sentence_break(c)).collect();
+    let Some(&first) = props.first() else {
+        return Vec::new();
+    };
+    // SB5: an `Extend` or `Format` is folded into the character before it,
+    // except after a paragraph separator (and at the start of the text).
+    let absorbed = |i: usize| -> bool {
+        i.checked_sub(1)
+            .and_then(|before| props.get(before))
+            .is_some_and(|&before| !paragraph_separator(before))
+            && props.get(i).is_some_and(|&p| sentence_ignorable(p))
+    };
+    // SB8's look ahead: for every position, the first character at or after
+    // it, folded ones passed over, that is `OLetter`, `Upper`, `Lower`,
+    // `ParaSep` or `SATerm`.
+    let mut ahead: Vec<Option<SentenceBreak>> = vec![None; props.len() + 1];
+    for i in (0..props.len()).rev() {
+        let next = ahead.get(i + 1).copied().flatten();
+        let here = props.get(i).copied().filter(|&p| {
+            !absorbed(i)
+                && (paragraph_separator(p)
+                    || matches!(
+                        p,
+                        SentenceBreak::OLetter
+                            | SentenceBreak::Upper
+                            | SentenceBreak::Lower
+                            | SentenceBreak::ATerm
+                            | SentenceBreak::STerm
+                    ))
+        });
+        if let Some(slot) = ahead.get_mut(i) {
+            *slot = here.or(next);
+        }
+    }
+
+    let mut out = Vec::with_capacity(2);
+    out.push(0);
+    // The two characters before the position, folded ones passed over, and
+    // where the text so far ends in `SATerm Close* Sp*`.
+    let mut last = first;
+    let mut before_last: Option<SentenceBreak> = None;
+    let mut terminated = terminate(None, first);
+    for (i, &(at, _)) in chars.iter().enumerate().skip(1) {
+        let (Some(&previous), Some(&here)) = (props.get(i - 1), props.get(i)) else {
+            continue;
+        };
+        let boundary = breaks_before(
+            previous,
+            here,
+            (before_last, last),
+            terminated,
+            ahead.get(i).copied().flatten(),
+        );
+        if boundary {
+            out.push(at);
+        }
+        if !absorbed(i) {
+            before_last = Some(last);
+            last = here;
+            terminated = terminate(terminated, here);
+        }
+    }
+    out.push(text.len());
+    out
+}
+
+/// Whether there is a sentence boundary before `here`, a character after the
+/// text's first: the rules of §5.1.1 in their order, the first that applies
+/// deciding. `previous` is the character just before it; `behind` the two
+/// characters before it SB5 did not fold, the nearer second; `terminated`
+/// where the text before it ends in `SATerm Close* Sp*`; and `ahead` the first
+/// character at or after it, folded ones passed over, that is `OLetter`,
+/// `Upper`, `Lower`, `ParaSep` or `SATerm`.
+fn breaks_before(
+    previous: SentenceBreak,
+    here: SentenceBreak,
+    behind: (Option<SentenceBreak>, SentenceBreak),
+    terminated: Option<Terminated>,
+    ahead: Option<SentenceBreak>,
+) -> bool {
+    let (before_last, last) = behind;
+    // SB3.
+    if previous == SentenceBreak::CR && here == SentenceBreak::LF {
+        return false;
+    }
+    // SB4.
+    if paragraph_separator(previous) {
+        return true;
+    }
+    // SB5: an `Extend` or `Format` is folded into the character before it.
+    if sentence_ignorable(here) {
+        return false;
+    }
+    // SB6.
+    if last == SentenceBreak::ATerm && here == SentenceBreak::Numeric {
+        return false;
+    }
+    // SB7.
+    if last == SentenceBreak::ATerm
+        && matches!(
+            before_last,
+            Some(SentenceBreak::Upper | SentenceBreak::Lower)
+        )
+        && here == SentenceBreak::Upper
+    {
+        return false;
+    }
+    // SB998, where nothing before ends in a terminator.
+    let Some(term) = terminated else {
+        return false;
+    };
+    // SB8.
+    if term.aterm && ahead == Some(SentenceBreak::Lower) {
+        return false;
+    }
+    // SB8a.
+    if matches!(
+        here,
+        SentenceBreak::SContinue | SentenceBreak::STerm | SentenceBreak::ATerm
+    ) {
+        return false;
+    }
+    // SB9.
+    if !term.spaced && (here == SentenceBreak::Close || here == SentenceBreak::Sp) {
+        return false;
+    }
+    // SB9 and SB10 for a paragraph separator, SB10 for a space, and SB11.
+    !(here == SentenceBreak::Sp || paragraph_separator(here))
+}
+
+/// Where the text ends in `SATerm Close* Sp*` once `next`, a character SB5
+/// did not fold, is added to a text that ended as `so_far` says.
+fn terminate(so_far: Option<Terminated>, next: SentenceBreak) -> Option<Terminated> {
+    match next {
+        SentenceBreak::ATerm => Some(Terminated {
+            aterm: true,
+            spaced: false,
+        }),
+        SentenceBreak::STerm => Some(Terminated {
+            aterm: false,
+            spaced: false,
+        }),
+        SentenceBreak::Close => so_far.filter(|term| !term.spaced),
+        SentenceBreak::Sp => so_far.map(|term| Terminated {
+            spaced: true,
+            ..term
+        }),
+        _ => None,
     }
 }
 
@@ -693,6 +933,77 @@ mod tests {
     fn regional_indicators_pair_into_flags() {
         let three = "\u{1F1E6}\u{1F1E7}\u{1F1E8}";
         assert_eq!(segments(three), vec!["\u{1F1E6}\u{1F1E7}", "\u{1F1E8}"]);
+    }
+
+    fn sentences(text: &str) -> Vec<&str> {
+        sentence_boundaries(text)
+            .windows(2)
+            .filter_map(|w| text.get(w[0]..w[1]))
+            .collect()
+    }
+
+    #[test]
+    fn the_sentence_table_was_compiled_from_the_file() {
+        assert_eq!(sentence_break('.'), SentenceBreak::ATerm);
+        assert_eq!(sentence_break('!'), SentenceBreak::STerm);
+        assert_eq!(sentence_break(','), SentenceBreak::SContinue);
+        assert_eq!(sentence_break('a'), SentenceBreak::Lower);
+        assert_eq!(sentence_break('A'), SentenceBreak::Upper);
+        assert_eq!(sentence_break('\u{4E00}'), SentenceBreak::OLetter);
+        assert_eq!(sentence_break('7'), SentenceBreak::Numeric);
+        assert_eq!(sentence_break(')'), SentenceBreak::Close);
+        assert_eq!(sentence_break(' '), SentenceBreak::Sp);
+        assert_eq!(sentence_break('\u{2029}'), SentenceBreak::Sep);
+        assert_eq!(sentence_break('\u{0301}'), SentenceBreak::Extend);
+        assert_eq!(sentence_break('\u{00AD}'), SentenceBreak::Format);
+        assert_eq!(sentence_break('$'), SentenceBreak::Other);
+    }
+
+    /// The annex's own examples: a full stop that ends no sentence before a
+    /// digit, between capitals, before a lower-case letter however far on,
+    /// and one that ends a sentence before a capital or an ideograph, with
+    /// its closing quotation mark and its spaces.
+    #[test]
+    fn sentences_and_the_full_stops_inside_them() {
+        for whole in [
+            "c.d",
+            "3.4",
+            "U.S.",
+            "the resp. leaders are",
+            "etc.)\u{2019} \u{2018}(the",
+        ] {
+            assert_eq!(sentences(whole), vec![whole]);
+        }
+        assert_eq!(
+            sentences("She said \u{201C}See spot run.\u{201D} John shook his head."),
+            vec![
+                "She said \u{201C}See spot run.\u{201D} ",
+                "John shook his head."
+            ]
+        );
+        assert_eq!(
+            sentences("etc. \u{5B83}\u{4EEC}\u{6307}"),
+            vec!["etc. ", "\u{5B83}\u{4EEC}\u{6307}"]
+        );
+        assert_eq!(sentences("Hi!\nYou? Yes."), vec!["Hi!\n", "You? ", "Yes."]);
+        assert_eq!(sentences("Mr. Jones"), vec!["Mr. ", "Jones"]);
+        assert!(sentence_boundaries("").is_empty());
+    }
+
+    /// Ruling 1's posture for the rules that look without limit — SB8 ahead
+    /// for a lower-case letter, SB8 to SB11 back for a terminator: a full
+    /// stop, a hundred thousand closing brackets and as many spaces, before a
+    /// letter of either case, is read in linear time.
+    #[test]
+    fn a_hostile_run_after_a_terminator_is_linear() {
+        let run = format!("a.{}{}", ")".repeat(100_000), " ".repeat(100_000));
+        let lower = format!("{run}x");
+        assert_eq!(sentence_boundaries(&lower), vec![0, lower.len()]);
+        let upper = format!("{run}X");
+        assert_eq!(
+            sentence_boundaries(&upper),
+            vec![0, upper.len() - 1, upper.len()]
+        );
     }
 
     /// Ruling 1's posture for the one rule that looks back without limit: a

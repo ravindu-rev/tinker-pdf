@@ -20,7 +20,8 @@
 //! has to remember to bump.
 //!
 //! There are **three** trees now, not two: `tinker-pdf-content` segments words
-//! with UAX #29 for `TextLine::words`, folds diacritics for
+//! and sentences with UAX #29 for `TextLine::words` and
+//! `sentence_boundaries`, folds diacritics for
 //! `TextPage::search_with` and measures a character's columns with UAX #11 for
 //! layout text's grid, and may depend on neither of the other two crates. The argument above holds a third time — a word boundary and a
 //! line-break opportunity disagreeing about whether a code point is assigned is
@@ -245,6 +246,8 @@ fn each_tree_holds_the_files_its_algorithms_need() {
             "EastAsianWidth.txt",
             "LICENSE.txt",
             "PropList.txt",
+            "SentenceBreakProperty.txt",
+            "SentenceBreakTest.txt",
             "UnicodeData.txt",
             "WordBreakProperty.txt",
             "WordBreakTest.txt",
@@ -277,6 +280,37 @@ fn the_content_trees_east_asian_width_is_the_unicode_trees() {
     );
     let head = String::from_utf8_lossy(&content[..content.len().min(512)]).to_string();
     assert_eq!(head.lines().next(), Some("# EastAsianWidth-17.0.0.txt"));
+}
+
+/// The content tree's sentence files — `SentenceBreakProperty.txt`, which
+/// `sentence_boundaries` is compiled from, and `SentenceBreakTest.txt`, its
+/// conformance oracle — each state the release `THIRDPARTY.md` pins, and
+/// `THIRDPARTY.md` lists both.
+///
+/// [`both_crates_vendor_the_same_unicode_version`] compares every file's
+/// header already; this names the two, so a re-vendor that brought either
+/// from another release fails saying which.
+#[test]
+fn the_sentence_break_files_state_the_pinned_release() {
+    let root = repo_root();
+    let manifest = std::fs::read_to_string(root.join("THIRDPARTY.md")).expect("THIRDPARTY.md");
+    for name in ["SentenceBreakProperty.txt", "SentenceBreakTest.txt"] {
+        let path = root.join(TREES[2]).join(name);
+        let text = std::fs::read(&path)
+            .unwrap_or_else(|error| panic!("{} could not be read ({error})", path.display()));
+        let head = String::from_utf8_lossy(&text[..text.len().min(512)]).to_string();
+        let stem = name.trim_end_matches(".txt");
+        assert_eq!(
+            head.lines().next(),
+            Some(format!("# {stem}-17.0.0.txt").as_str()),
+            "{name}'s first line names another release"
+        );
+        assert_eq!(version(&head).as_deref(), Some("17.0.0"));
+        assert!(
+            manifest.contains(&format!("`{name}`")),
+            "THIRDPARTY.md does not list {name}"
+        );
+    }
 }
 
 /// `VerticalOrientation.txt` states the release every other file in its

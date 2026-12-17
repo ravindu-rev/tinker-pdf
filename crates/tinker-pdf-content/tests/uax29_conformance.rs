@@ -1,16 +1,18 @@
-//! Unicode's own conformance file for word boundaries.
+//! Unicode's own conformance files for word and sentence boundaries.
 //!
-//! `WordBreakTest.txt`, vendored beside the property files it tests
-//! (THIRDPARTY.md): 1 944 cases, each of which names every position in a short
-//! string as `×` (no boundary) or `÷` (a boundary).
+//! `WordBreakTest.txt` and `SentenceBreakTest.txt`, vendored beside the
+//! property files they test (THIRDPARTY.md): 1 944 and 512 cases, each of
+//! which names every position in a short string as `×` (no boundary) or `÷`
+//! (a boundary).
 //!
-//! It is the assertion a space-scanner cannot satisfy, and it is vendored
-//! rather than fetched for the reason `LineBreakTest.txt` is one crate over: a
-//! skipped oracle exits 0 and reads exactly like a pass. It drives
-//! [`word_boundaries`] — the function `TextLine::words` itself calls, so what
-//! is proved conformant is the shipped path and not a copy of it.
+//! They are the assertion a space-scanner cannot satisfy, and they are
+//! vendored rather than fetched for the reason `LineBreakTest.txt` is one
+//! crate over: a skipped oracle exits 0 and reads exactly like a pass. They
+//! drive [`word_boundaries`] — the function `TextLine::words` itself calls, so
+//! what is proved conformant is the shipped path and not a copy of it — and
+//! [`sentence_boundaries`].
 
-use tinker_pdf_content::word_boundaries;
+use tinker_pdf_content::{sentence_boundaries, word_boundaries};
 
 const CASES: &str = include_str!("../data/ucd/WordBreakTest.txt");
 
@@ -19,7 +21,13 @@ const CASES: &str = include_str!("../data/ucd/WordBreakTest.txt");
 /// on fewer cases.
 const EXPECTED_CASES: usize = 1_944;
 
-/// One line of the file: the string, and the byte offsets it says are
+const SENTENCE_CASES: &str = include_str!("../data/ucd/SentenceBreakTest.txt");
+
+/// The number of data lines in the vendored 17.0.0 sentence file, pinned for
+/// the same reason.
+const EXPECTED_SENTENCE_CASES: usize = 512;
+
+/// One line of a file: the string, and the byte offsets it says are
 /// boundaries.
 struct Case {
     line: usize,
@@ -28,10 +36,12 @@ struct Case {
     source: String,
 }
 
-fn parse() -> (Vec<Case>, usize) {
+/// Every case of a conformance file, and how many name a code point a Rust
+/// string cannot hold.
+fn parse(file: &str) -> (Vec<Case>, usize) {
     let mut out = Vec::new();
     let mut unusable = 0usize;
-    for (number, raw) in CASES.lines().enumerate() {
+    for (number, raw) in file.lines().enumerate() {
         let raw = raw.trim_end_matches('\r');
         let body = match raw.find('#') {
             Some(0) => continue,
@@ -71,24 +81,23 @@ fn parse() -> (Vec<Case>, usize) {
     (out, unusable)
 }
 
-/// Every case in Unicode's file, against the shipped segmenter.
-#[test]
-fn the_whole_of_unicodes_own_word_break_test() {
-    let (cases, unusable) = parse();
+/// Every case of `file`, which holds `expected` of them, against `segment`.
+fn conforms(name: &str, file: &str, expected: usize, segment: fn(&str) -> Vec<usize>) {
+    let (cases, unusable) = parse(file);
     assert_eq!(
         unusable, 0,
-        "{unusable} cases name a code point a Rust string cannot hold"
+        "{unusable} cases of {name} name a code point a Rust string cannot hold"
     );
     assert_eq!(
         cases.len(),
-        EXPECTED_CASES,
-        "the vendored file parsed to {} cases, not the {EXPECTED_CASES} it holds",
+        expected,
+        "the vendored {name} parsed to {} cases, not the {expected} it holds",
         cases.len()
     );
 
     let mut failures = Vec::new();
     for case in &cases {
-        let ours = word_boundaries(&case.text);
+        let ours = segment(&case.text);
         if ours != case.boundaries {
             failures.push(format!(
                 "line {}: {}\n  expected {:?}\n  ours     {:?}",
@@ -98,7 +107,7 @@ fn the_whole_of_unicodes_own_word_break_test() {
     }
     assert!(
         failures.is_empty(),
-        "{} of {} conformance cases disagree:\n{}",
+        "{} of {} cases of {name} disagree:\n{}",
         failures.len(),
         cases.len(),
         failures
@@ -109,23 +118,50 @@ fn the_whole_of_unicodes_own_word_break_test() {
             .join("\n")
     );
     println!(
-        "uax29-conformance: {} of {} cases pass",
+        "uax29-conformance: {name}: {} of {} cases pass",
         cases.len(),
         cases.len()
     );
 }
 
-/// The file is the 17.0.0 one the table was compiled from, and every data
-/// line in it was parsed rather than skipped.
+/// Every case in Unicode's word file, against the shipped segmenter.
+#[test]
+fn the_whole_of_unicodes_own_word_break_test() {
+    conforms("WordBreakTest.txt", CASES, EXPECTED_CASES, word_boundaries);
+}
+
+/// Every case in Unicode's sentence file, against [`sentence_boundaries`].
+#[test]
+fn sentence_boundaries_match_the_conformance_file() {
+    conforms(
+        "SentenceBreakTest.txt",
+        SENTENCE_CASES,
+        EXPECTED_SENTENCE_CASES,
+        sentence_boundaries,
+    );
+}
+
+/// Each file is the 17.0.0 one the tables were compiled beside, and every
+/// data line in it was parsed rather than skipped.
 #[test]
 fn the_conformance_file_is_the_one_that_was_vendored() {
-    assert!(
-        CASES.starts_with("# WordBreakTest-17.0.0.txt"),
-        "the vendored conformance file is not the 17.0.0 one the tables came from"
-    );
-    let total = CASES
-        .lines()
-        .filter(|l| !l.trim_start().starts_with('#') && !l.trim().is_empty())
-        .count();
-    assert_eq!(total, EXPECTED_CASES);
+    for (file, header, expected) in [
+        (CASES, "# WordBreakTest-17.0.0.txt", EXPECTED_CASES),
+        (
+            SENTENCE_CASES,
+            "# SentenceBreakTest-17.0.0.txt",
+            EXPECTED_SENTENCE_CASES,
+        ),
+    ] {
+        assert!(
+            file.starts_with(header),
+            "the vendored conformance file is not the 17.0.0 one the tables came from: \
+             {header} expected"
+        );
+        let total = file
+            .lines()
+            .filter(|l| !l.trim_start().starts_with('#') && !l.trim().is_empty())
+            .count();
+        assert_eq!(total, expected, "{header}");
+    }
 }
