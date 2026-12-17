@@ -34,8 +34,8 @@ use std::collections::BTreeSet;
 use reading_order_support::{pair_agreement, Agreement, Key, Scored};
 use tinker_pdf::reading_order::{COLUMN_GAP_EMS, MIN_COLUMN_LINES};
 use tinker_pdf::{
-    DeclineReason, Document, InferenceOptions, InferenceWarning, OrderedText, ReadingOrder, Role,
-    TableEvidence, TableOptions,
+    DeclineReason, Document, InferenceOptions, InferenceWarning, OrderedText, ReadingOrder,
+    RegionItem, RegionRole, Role, TableEvidence, TableOptions,
 };
 use tinker_pdf_cos::build::DocumentBuilder;
 
@@ -2649,6 +2649,358 @@ fn committed() -> Vec<(String, Document)> {
         }
     }
     out
+}
+
+// ---- regions ---------------------------------------------------------------------
+
+/// The spanning fixture, untagged: a heading across both columns, two sets of
+/// two columns, and a paragraph across both between them, drawn lower set
+/// first.
+fn spanning_page() -> Document {
+    let mut runs = vec![run(
+        72.0,
+        740.0,
+        16.0,
+        "A Heading Set Across Both The Columns",
+    )];
+    for (top, seed) in [(700.0, 0usize), (550.0, 50)] {
+        for column in 0..2 {
+            let x = if column == 0 { 72.0 } else { 324.0 };
+            for row in 0..8 {
+                runs.push(run(
+                    x,
+                    top - row as f64 * 12.0,
+                    10.0,
+                    prose(column * 100 + seed + row, 40),
+                ));
+            }
+        }
+        if seed == 0 {
+            runs.push(run(72.0, 590.0, 10.0, prose(500, 96)));
+            runs.push(run(72.0, 578.0, 10.0, prose(501, 60)));
+        }
+    }
+    let mut draw: Vec<usize> = (19..runs.len()).collect();
+    draw.push(0);
+    draw.extend(1..19);
+    open(page(612.0, 792.0, &runs, &draw, None))
+}
+
+/// The three-column fixture, untagged, drawn across the columns.
+fn three_column_page() -> Document {
+    let rows = 20;
+    let mut runs = Vec::new();
+    for column in 0..3 {
+        let x = 54.0 + column as f64 * 176.0;
+        for row in 0..rows {
+            runs.push(run(
+                x,
+                720.0 - row as f64 * 12.0,
+                10.0,
+                prose(column * 1000 + row, 26),
+            ));
+        }
+    }
+    open(page(612.0, 792.0, &runs, &across(rows, 3), None))
+}
+
+/// The right-to-left fixture, untagged: two columns of Hebrew in a face the
+/// test makes, drawn left column first.
+fn right_to_left_page() -> Document {
+    use epub_support::typeface::Face;
+    use tinker_pdf_cos::build::{Glyph, PlacedGlyph};
+    const LETTERS: &str = "\u{5D0}\u{5D1}\u{5D2}\u{5D3}\u{5D4}\u{5D5}\u{5D6}\u{5D7}\u{5D8}\u{5D9}";
+    let face = Face::new("Fixture Hebrew", &format!("{LETTERS} "));
+    let program = face.build();
+    let mut builder = DocumentBuilder::new();
+    assert!(builder.add_cid_font(b"F0", b"FixtureHebrew", &program));
+    let letters: Vec<char> = LETTERS.chars().collect();
+    let mut lines: Vec<Vec<u8>> = Vec::new();
+    for (left, seed) in [(60.0, 1usize), (330.0, 0usize)] {
+        for row in 0..12usize {
+            let texts: Vec<String> = (0..40)
+                .map(|i| {
+                    if i % 5 == 4 {
+                        " ".to_string()
+                    } else {
+                        letters[(row * 3 + i + seed) % letters.len()].to_string()
+                    }
+                })
+                .collect();
+            let glyphs: Vec<PlacedGlyph<'_>> = texts
+                .iter()
+                .enumerate()
+                .map(|(i, text)| PlacedGlyph {
+                    glyph: Glyph {
+                        id: face
+                            .glyph_of(text.chars().next().expect("one character"))
+                            .expect("the face covers the page"),
+                        text,
+                    },
+                    x: i as f64 * 5.0,
+                    rise: 0.0,
+                })
+                .collect();
+            let mut content = Vec::new();
+            assert!(builder.glyph_run(
+                &mut content,
+                b"F0",
+                10.0,
+                [1.0, 0.0, 0.0, 1.0, left, 720.0 - row as f64 * 12.0],
+                &glyphs
+            ));
+            lines.push(content);
+        }
+    }
+    builder.add_page(612.0, 792.0, |page| {
+        for content in &lines {
+            page.raw(content);
+        }
+    });
+    open(built("right to left regions", builder))
+}
+
+/// What a walk of `regions` meets, depth first in reading order: each block
+/// with the region holding it.
+fn walk(regions: &tinker_pdf::PageRegions) -> Vec<(usize, Option<usize>)> {
+    fn items(
+        regions: &tinker_pdf::PageRegions,
+        items: &[RegionItem],
+        holder: Option<usize>,
+        out: &mut Vec<(usize, Option<usize>)>,
+    ) {
+        for item in items {
+            match *item {
+                RegionItem::Block(block) => out.push((block, holder)),
+                RegionItem::Region(region) => items_of(regions, region, out),
+            }
+        }
+    }
+    fn items_of(
+        regions: &tinker_pdf::PageRegions,
+        region: usize,
+        out: &mut Vec<(usize, Option<usize>)>,
+    ) {
+        let content = &regions.regions[region].content;
+        items(regions, content, Some(region), out);
+    }
+    let mut out = Vec::new();
+    items(regions, &regions.root, None, &mut out);
+    out
+}
+
+/// Whether `inner` lies inside `outer`, edges included.
+fn holds(outer: (f64, f64, f64, f64), inner: (f64, f64, f64, f64)) -> bool {
+    outer.0 <= inner.0 && outer.1 <= inner.1 && outer.2 >= inner.2 && outer.3 >= inner.3
+}
+
+/// The partition [`regions_partition_the_inferred_blocks`] asserts of one
+/// page: every block in exactly one region, which holds its quad; the walk
+/// meeting the blocks in the order's order; each band's columns apart and in
+/// the order's order; and the regions the order's own, read with the same
+/// options. Returns the regions.
+#[track_caller]
+fn partitioned(doc: &Document, index: u32, options: &InferenceOptions) -> tinker_pdf::PageRegions {
+    let page = doc.page(index).expect("a page");
+    let regions = page.regions(options);
+    let order = page.inferred_order(options);
+    assert_eq!(
+        regions.order.permutation, order.permutation,
+        "the same order"
+    );
+    assert_eq!(regions.order.plain_text(), order.plain_text());
+    assert_eq!(regions.order.warnings, order.warnings);
+    let blocks = &regions.order.blocks;
+    assert!(!blocks.is_empty(), "a page with text");
+
+    let met = walk(&regions);
+    let order_of: Vec<usize> = met.iter().map(|(block, _)| *block).collect();
+    assert_eq!(
+        order_of,
+        (0..blocks.len()).collect::<Vec<_>>(),
+        "the walk meets every block once, in the order's order"
+    );
+    for (block, holder) in &met {
+        let holder = holder.expect("every block lies in a region");
+        assert!(
+            holds(regions.regions[holder].rect, blocks[*block].quad.bounds()),
+            "block {block}'s region {:?} holds its quad {:?}",
+            regions.regions[holder],
+            blocks[*block].quad.bounds()
+        );
+    }
+    for band in regions
+        .regions
+        .iter()
+        .filter(|r| r.role == RegionRole::Band)
+    {
+        let columns: Vec<&tinker_pdf::Region> = band
+            .content
+            .iter()
+            .filter_map(|item| match item {
+                RegionItem::Region(at) => Some(&regions.regions[*at]),
+                RegionItem::Block(_) => None,
+            })
+            .filter(|r| r.role == RegionRole::Column)
+            .collect();
+        for pair in columns.windows(2) {
+            assert!(
+                pair[0].column < pair[1].column,
+                "a band's columns come in the inference's order: {columns:?}"
+            );
+        }
+        for (a, x) in columns.iter().enumerate() {
+            for y in &columns[a + 1..] {
+                let apart = x.rect.2 <= y.rect.0
+                    || y.rect.2 <= x.rect.0
+                    || x.rect.3 <= y.rect.1
+                    || y.rect.3 <= x.rect.1;
+                assert!(apart, "a band's columns do not overlap: {x:?} and {y:?}");
+            }
+        }
+    }
+    regions
+}
+
+/// **The regions partition the inferred blocks** (FT-30.2): on the
+/// two-column, spanning, three-column, right-to-left, furnished, footnoted
+/// and table fixtures, every block of the inferred order lies in exactly one
+/// region, whose rectangle holds its quad; a walk of the regions meets the
+/// blocks in the inferred order; a band's columns do not overlap and come in
+/// the inference's order; each fixture's regions are the ones it draws — its
+/// columns, its spanning blocks, its furniture, its notes and its table,
+/// whose region is the table's frame; and a page the inference declined is
+/// one unplaced region a block.
+#[test]
+fn regions_partition_the_inferred_blocks() {
+    let defaults = InferenceOptions::default();
+    let roles = |regions: &tinker_pdf::PageRegions, role: RegionRole| {
+        regions.regions.iter().filter(|r| r.role == role).count()
+    };
+
+    // Two columns, one band of them.
+    let two = open(page(612.0, 792.0, &two_columns(30), &across(30, 2), None));
+    let regions = partitioned(&two, 0, &defaults);
+    assert_eq!(roles(&regions, RegionRole::Band), 1);
+    assert_eq!(roles(&regions, RegionRole::Column), 2);
+
+    // A heading and a paragraph across the columns, each heading a band.
+    let regions = partitioned(&spanning_page(), 0, &defaults);
+    assert_eq!(roles(&regions, RegionRole::Spanner), 2);
+    assert_eq!(roles(&regions, RegionRole::Band), 2);
+    assert_eq!(roles(&regions, RegionRole::Column), 4);
+    for band in regions
+        .regions
+        .iter()
+        .filter(|r| r.role == RegionRole::Band)
+    {
+        let first = band.content.first().expect("a band holds something");
+        assert!(
+            matches!(first, RegionItem::Region(at) if regions.regions[*at].role == RegionRole::Spanner),
+            "the spanning block heads its band"
+        );
+    }
+
+    // Three columns.
+    let regions = partitioned(&three_column_page(), 0, &defaults);
+    assert_eq!(roles(&regions, RegionRole::Column), 3);
+
+    // Right to left: the band's first column is the right one.
+    let regions = partitioned(&right_to_left_page(), 0, &defaults);
+    let columns: Vec<&tinker_pdf::Region> = regions
+        .regions
+        .iter()
+        .filter(|r| r.role == RegionRole::Column)
+        .collect();
+    assert_eq!(columns.len(), 2);
+    assert_eq!(columns[0].column, Some(0));
+    assert!(columns[0].rect.0 > columns[1].rect.2, "read from the right");
+
+    // Running furniture, set aside at the page's top level, head first and
+    // number last; the book is tagged, so its tree is hidden.
+    let book = furnished_book(6, false);
+    let regions = partitioned(&book, 2, &hidden());
+    let top: Vec<RegionRole> = regions
+        .root
+        .iter()
+        .map(|item| match item {
+            RegionItem::Region(at) => regions.regions[*at].role,
+            RegionItem::Block(_) => panic!("a block at the top level of an inferred page"),
+        })
+        .collect();
+    assert_eq!(top.first(), Some(&RegionRole::RunningHead), "{top:?}");
+    assert_eq!(top.last(), Some(&RegionRole::PageNumber), "{top:?}");
+    assert!(top.contains(&RegionRole::Band));
+
+    // Footnotes, after the body, at the top level.
+    let regions = partitioned(&footnoted(ALL), 0, &hidden());
+    let notes: Vec<&tinker_pdf::Region> = regions
+        .regions
+        .iter()
+        .filter(|r| r.role == RegionRole::Footnotes)
+        .collect();
+    assert!(!notes.is_empty());
+    let held: usize = notes
+        .iter()
+        .flat_map(|r| r.content.iter())
+        .filter(|item| matches!(item, RegionItem::Block(_)))
+        .count();
+    assert_eq!(
+        held,
+        regions
+            .order
+            .blocks
+            .iter()
+            .filter(|b| b.role == Role::Footnote)
+            .count(),
+        "every note is in the notes"
+    );
+    assert!(matches!(
+        regions.root.last(),
+        Some(RegionItem::Region(at)) if regions.regions[*at].role == RegionRole::Footnotes
+    ));
+
+    // A ruled table: its region is its frame, in the column it stands in.
+    for columns in [false, true] {
+        let table = open(table_page(false, columns, false));
+        let regions = partitioned(&table, 0, &defaults);
+        let frames: Vec<(f64, f64, f64, f64)> = table
+            .page(0)
+            .expect("a page")
+            .inferred_tables(&TableOptions::default())
+            .tables
+            .iter()
+            .map(|t| t.bounds.bounds())
+            .collect();
+        let tables: Vec<&tinker_pdf::Region> = regions
+            .regions
+            .iter()
+            .filter(|r| r.role == RegionRole::Table)
+            .collect();
+        assert_eq!(tables.len(), 1);
+        assert_eq!(frames, [tables[0].rect], "the table's frame");
+        assert_eq!(tables[0].column, Some(0));
+    }
+
+    // A page the inference declines is its blocks, unplaced, one region each.
+    let vertical = vertical_pages();
+    let page = vertical.page(1).expect("page two");
+    let regions = page.regions(&defaults);
+    assert_eq!(
+        regions.order.declined(),
+        Some(DeclineReason::VerticalWriting)
+    );
+    assert_eq!(regions.root.len(), regions.order.blocks.len());
+    for (at, item) in regions.root.iter().enumerate() {
+        let RegionItem::Region(region) = item else {
+            panic!("a declined page's top level is regions");
+        };
+        let region = &regions.regions[*region];
+        assert_eq!(region.role, RegionRole::Unplaced);
+        assert_eq!(region.content, [RegionItem::Block(at)]);
+        assert_eq!(region.rect, regions.order.blocks[at].quad.bounds());
+        assert_eq!((region.section, region.column), (None, None));
+    }
 }
 
 /// What `builder` writes, held to the validate-on-save helper as a document

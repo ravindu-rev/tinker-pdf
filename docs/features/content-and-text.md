@@ -1617,6 +1617,24 @@ drew it among the body. A ruled table the
 table inference finds is one `Role::Table` block of an inferred order, read
 in the table's own order (`InferenceWarning::TableSuspected`), and a page
 mostly table, vertical or rotated is declined (`DeclineReason`).
+`Page::regions(&InferenceOptions)` answers the same inference as places, a
+`PageRegions` derived from the page's `InferredOrder` and nothing else,
+which it carries: each `Region` has a `RegionRole`, a rectangle in default
+user space — the union of its blocks' quads and its regions' rectangles, a
+table's its frame — the band and column it stands in, and its content in
+reading order, `RegionItem::Block` indices into the order and
+`RegionItem::Region` indices into `PageRegions::regions`. The top level
+holds the head band's running heads and page numbers, a `Band` a section,
+the `Footnotes` — the notes of each column's foot, or of the page's below the
+columns — and the foot band's furniture; a band holds the `Spanner` of the
+blocks that run across its columns and head it, then its `Column`s in reading
+order, right to left on a right-to-left page; a column holds its blocks and
+the `Table` regions standing in it; an `Unplaced` or `Artifact` block is a
+region of its own, in the band or column the order reads it among, or at the
+top level. Built in one pass over the order's blocks, a walk of the regions
+meets every block once, in the order's order, and a page the inference
+declined is its blocks, each an `Unplaced` region at the top level
+(`reading_order.rs`'s `regions_partition_the_inferred_blocks`).
 `Document::inferred_orders(Range<u32>, &InferenceOptions)` infers a range of
 pages, each page interpreted once — its text for its own order, its margin
 bands for its neighbours' — where a page asked alone reads the up to sixteen

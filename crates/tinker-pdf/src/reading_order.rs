@@ -21,6 +21,10 @@
 //! ([`InferenceWarning::TableSuspected`]), so its cells are read whole and its
 //! own columns are never taken for the page's. A page that is mostly table, or
 //! mostly vertical or rotated lines, is declined rather than guessed at.
+//! [`crate::Page::regions`] answers the same inference as places — bands,
+//! columns, furniture, notes, tables and unplaced blocks, each a rectangle
+//! holding blocks of the order — read off the order in one pass, so the two
+//! cannot disagree ([`PageRegions`]).
 //! Design: `docs/design/reading-order.md`.
 //!
 //! # The label is a type
@@ -437,6 +441,299 @@ impl InferredOrder {
     }
 }
 
+/// What a region of [`PageRegions`] is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum RegionRole {
+    /// A band of the page, [`InferredBlock::section`]: what lies between two
+    /// runs of blocks that cross the columns, headed by the run above it.
+    Band,
+    /// One column of a band, [`InferredBlock::column`], in reading order.
+    Column,
+    /// The blocks of a band that run across its columns and head it.
+    Spanner,
+    /// Running heads in the head band, or running feet in the foot band
+    /// ([`Role::RunningHead`], [`Role::RunningFoot`]).
+    RunningHead,
+    /// See [`RegionRole::RunningHead`].
+    RunningFoot,
+    /// Page numbers in one margin band ([`Role::PageNumber`]).
+    PageNumber,
+    /// Notes at the foot of a column, or below the columns across the page
+    /// ([`Role::Footnote`]).
+    Footnotes,
+    /// A ruled table ([`Role::Table`]), its rectangle the frame its rules
+    /// bound.
+    Table,
+    /// One block the inference could not place ([`Role::Unplaced`]), and
+    /// each block of a page it declined.
+    Unplaced,
+    /// One block an `/Artifact` scope drew ([`Role::Artifact`]), read where
+    /// its stream drew it.
+    Artifact,
+}
+
+/// What a region, or the page's top level, holds: a block of
+/// [`PageRegions::order`], by its index in [`InferredOrder::blocks`], or a
+/// region, by its index in [`PageRegions::regions`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RegionItem {
+    /// A block of the order.
+    Block(usize),
+    /// A region.
+    Region(usize),
+}
+
+/// One region of a page: a place the inferred order reads as one thing.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Region {
+    /// What it is.
+    pub role: RegionRole,
+    /// The rectangle it covers, `(x0, y0, x1, y1)` in default user space,
+    /// `y` up and `/Rotate` not applied, the space of every quad the order
+    /// carries: the union of the bounds of the quads of the blocks it holds,
+    /// its regions' rectangles included. A table's is its frame, the extent
+    /// the column finder treats as the table's, grown only where a glyph of
+    /// a cell stands past a rule, so that it holds every block it holds.
+    pub rect: (f64, f64, f64, f64),
+    /// The band it is or stands in, [`InferredBlock::section`]; for
+    /// [`RegionRole::Footnotes`], the band whose notes it holds. `None` for
+    /// running furniture and for a region at the page's top level otherwise.
+    pub section: Option<usize>,
+    /// The column it is or stands in, in reading order; for
+    /// [`RegionRole::Footnotes`], the column whose notes it holds. `None`
+    /// across the columns and outside them.
+    pub column: Option<usize>,
+    /// What it holds, in reading order.
+    pub content: Vec<RegionItem>,
+}
+
+/// A page's regions, **inferred** — derived from its [`InferredOrder`] and
+/// nothing else, so the regions and the order cannot disagree: a walk of
+/// [`PageRegions::root`], each region's content in turn, meets every block of
+/// the order once, in its order. See [`crate::Page::regions`].
+#[derive(Clone, Debug)]
+pub struct PageRegions {
+    /// Every region, in the order the walk first meets it.
+    pub regions: Vec<Region>,
+    /// The page's top level, in reading order: the head band's furniture,
+    /// the bands, the notes and the foot band's furniture — or, on a page the
+    /// inference declined, its blocks, each an [`RegionRole::Unplaced`]
+    /// region of its own.
+    pub root: Vec<RegionItem>,
+    /// The order the regions were read from.
+    pub order: InferredOrder,
+}
+
+/// What a block's regions hang under and are: one key a level, outermost
+/// first, the walk keeping open what the next block's path shares.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Key {
+    Band(usize),
+    Spanner,
+    Column(usize),
+    /// A held table, by its frame's bits.
+    Table([u64; 4]),
+    /// Notes, by the column whose foot they were taken from.
+    Notes(Option<usize>),
+    /// Running furniture, by its role and whether it is in the head band.
+    Furniture(Role, bool),
+    /// A block's region of its own, by the block's index.
+    Own(usize),
+}
+
+impl Key {
+    /// Whether a block that keeps its stream place may stand inside a region
+    /// of this key: a band or a part of one, never another block's region.
+    fn container(self) -> bool {
+        matches!(self, Key::Band(_) | Key::Spanner | Key::Column(_))
+    }
+}
+
+impl PageRegions {
+    /// The regions of `order`, whose blocks the inference took from where
+    /// `places` says (`docs/design/reading-order.md`, "Region segmentation").
+    fn of(order: InferredOrder, places: &[Place]) -> PageRegions {
+        let declined = order.declined().is_some();
+        let mut paths: Vec<Option<Vec<Key>>> = order
+            .blocks
+            .iter()
+            .enumerate()
+            .map(|(at, block)| {
+                let place = places.get(at).copied().unwrap_or_default();
+                Self::path(at, block, &place, declined)
+            })
+            .collect();
+        // A block kept in its stream place stands in what the blocks either
+        // side of it share — a column, a band, or the page.
+        let containers: Vec<Option<Vec<Key>>> = paths
+            .iter()
+            .map(|path| {
+                path.as_ref()
+                    .map(|keys| keys.iter().copied().take_while(|k| k.container()).collect())
+            })
+            .collect();
+        for at in 0..paths.len() {
+            if paths.get(at).is_some_and(Option::is_some) {
+                continue;
+            }
+            let before = containers[..at].iter().rev().find_map(Option::as_ref);
+            let after = containers
+                .get(at + 1..)
+                .and_then(|rest| rest.iter().find_map(Option::as_ref));
+            let mut path: Vec<Key> = match (before, after) {
+                (Some(before), Some(after)) => before
+                    .iter()
+                    .zip(after)
+                    .take_while(|(a, b)| a == b)
+                    .map(|(a, _)| *a)
+                    .collect(),
+                _ => Vec::new(),
+            };
+            path.push(Key::Own(at));
+            if let Some(slot) = paths.get_mut(at) {
+                *slot = Some(path);
+            }
+        }
+
+        let mut regions: Vec<Region> = Vec::new();
+        let mut parents: Vec<Option<usize>> = Vec::new();
+        let mut root: Vec<RegionItem> = Vec::new();
+        let mut open: Vec<(Key, usize)> = Vec::new();
+        for (at, path) in paths.iter().enumerate() {
+            let (Some(path), Some(block)) = (path, order.blocks.get(at)) else {
+                continue;
+            };
+            let kept = open
+                .iter()
+                .zip(path)
+                .take_while(|((open, _), key)| open == *key)
+                .count();
+            open.truncate(kept);
+            for key in path.iter().skip(kept) {
+                let parent = open.last().map(|(_, region)| *region);
+                let (section, column) = parent
+                    .and_then(|p| regions.get(p))
+                    .map_or((None, None), |p| (p.section, p.column));
+                let (role, section, column) = match *key {
+                    Key::Band(band) => (RegionRole::Band, Some(band), None),
+                    Key::Spanner => (RegionRole::Spanner, section, None),
+                    Key::Column(c) => (RegionRole::Column, section, Some(c)),
+                    Key::Table(_) => (RegionRole::Table, section, column),
+                    Key::Notes(foot) => (RegionRole::Footnotes, Some(block.section), foot),
+                    Key::Furniture(role, _) => (
+                        match role {
+                            Role::RunningHead => RegionRole::RunningHead,
+                            Role::RunningFoot => RegionRole::RunningFoot,
+                            _ => RegionRole::PageNumber,
+                        },
+                        None,
+                        None,
+                    ),
+                    Key::Own(_) => (
+                        if block.role == Role::Artifact {
+                            RegionRole::Artifact
+                        } else {
+                            RegionRole::Unplaced
+                        },
+                        section,
+                        column,
+                    ),
+                };
+                let rect = match *key {
+                    Key::Table(_) => places.get(at).and_then(|place| place.frame),
+                    _ => None,
+                };
+                let index = regions.len();
+                regions.push(Region {
+                    role,
+                    rect: rect.unwrap_or((
+                        f64::INFINITY,
+                        f64::INFINITY,
+                        f64::NEG_INFINITY,
+                        f64::NEG_INFINITY,
+                    )),
+                    section,
+                    column,
+                    content: Vec::new(),
+                });
+                parents.push(parent);
+                match parent.and_then(|p| regions.get_mut(p)) {
+                    Some(parent) => parent.content.push(RegionItem::Region(index)),
+                    None => root.push(RegionItem::Region(index)),
+                }
+                open.push((*key, index));
+            }
+            if let Some(holder) = open.last().and_then(|(_, region)| regions.get_mut(*region)) {
+                holder.content.push(RegionItem::Block(at));
+                holder.rect = union(holder.rect, block.quad.bounds());
+            }
+        }
+        // A region's rectangle holds its regions', and a region is made
+        // after the one that holds it.
+        for at in (0..regions.len()).rev() {
+            let (Some(rect), Some(Some(parent))) =
+                (regions.get(at).map(|r| r.rect), parents.get(at).copied())
+            else {
+                continue;
+            };
+            if let Some(parent) = regions.get_mut(parent) {
+                parent.rect = union(parent.rect, rect);
+            }
+        }
+        PageRegions {
+            regions,
+            root,
+            order,
+        }
+    }
+
+    /// What block `at` hangs under and is, outermost first: `None` for a
+    /// block that keeps its stream place, whose place among the rest decides
+    /// it.
+    fn path(at: usize, block: &InferredBlock, place: &Place, declined: bool) -> Option<Vec<Key>> {
+        if declined {
+            return Some(vec![Key::Own(at)]);
+        }
+        let band = || {
+            let part = match block.column {
+                Some(column) => Key::Column(column),
+                None => Key::Spanner,
+            };
+            vec![Key::Band(block.section), part]
+        };
+        Some(match block.role {
+            Role::RunningHead | Role::RunningFoot | Role::PageNumber => {
+                vec![Key::Furniture(block.role, place.head)]
+            }
+            Role::Footnote => vec![Key::Notes(place.foot)],
+            Role::Body => band(),
+            Role::Table => {
+                let mut path = band();
+                let frame = place.frame.unwrap_or_else(|| block.quad.bounds());
+                path.push(Key::Table([
+                    frame.0.to_bits(),
+                    frame.1.to_bits(),
+                    frame.2.to_bits(),
+                    frame.3.to_bits(),
+                ]));
+                path
+            }
+            Role::Unplaced | Role::Artifact if place.among => return None,
+            Role::Unplaced | Role::Artifact => {
+                let mut path = band();
+                path.push(Key::Own(at));
+                path
+            }
+        })
+    }
+}
+
+/// The rectangle holding `a` and `b`.
+fn union(a: (f64, f64, f64, f64), b: (f64, f64, f64, f64)) -> (f64, f64, f64, f64) {
+    (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3))
+}
+
 impl Page {
     /// The page's text in the order `order` names, labelled by the order it
     /// is.
@@ -478,6 +775,27 @@ impl Page {
     pub fn inferred_order(&self, options: &InferenceOptions) -> InferredOrder {
         let end = self.index().saturating_add(1);
         Batch::new(&self.doc, self.fonts.as_ref(), *options, end, None).infer(self)
+    }
+
+    /// The page's regions, **inferred** from its geometry: its bands and the
+    /// columns in each, its running heads, running feet and page numbers, its
+    /// footnotes, each ruled table's frame, and each block the inference
+    /// could not place, every one a rectangle with its role and what it
+    /// holds, in reading order (`docs/design/reading-order.md`, "Region
+    /// segmentation").
+    ///
+    /// Derived from [`Page::inferred_order`] with the same `options` — the
+    /// same interpretation, the same declines — and nothing else, which
+    /// [`PageRegions::order`] carries: a walk of the regions meets every block
+    /// once, in the order's order, and each region holds the indices of its
+    /// blocks rather than copies. A page the inference declined has no bands:
+    /// each of its blocks is an [`RegionRole::Unplaced`] region of its own.
+    #[must_use]
+    pub fn regions(&self, options: &InferenceOptions) -> PageRegions {
+        let end = self.index().saturating_add(1);
+        let inferred =
+            Batch::new(&self.doc, self.fonts.as_ref(), *options, end, None).infer_placed(self);
+        PageRegions::of(inferred.order, &inferred.places)
     }
 }
 
@@ -661,6 +979,12 @@ impl Batch {
     /// before it read its bands or made now, and the bands of the pages
     /// around it, each read the first time a page asks for them.
     fn infer(&mut self, page: &Page) -> InferredOrder {
+        self.infer_placed(page).order
+    }
+
+    /// [`Batch::infer`], with where the inference took each block from
+    /// beside the order, for [`PageRegions`].
+    fn infer_placed(&mut self, page: &Page) -> Inferred {
         let index = page.index();
         if self.tagged && !self.options.hide_structure {
             let observed = self.observe(page, false);
@@ -714,14 +1038,17 @@ impl Batch {
         } else {
             Vec::new()
         };
-        let mut order = infer(&observed.text, frame, &neighbours, &observed.rules, &tables);
+        let mut inferred = infer(&observed.text, frame, &neighbours, &observed.rules, &tables);
         if self.tagged {
-            order.warnings.insert(0, InferenceWarning::TreePresent);
+            inferred
+                .order
+                .warnings
+                .insert(0, InferenceWarning::TreePresent);
         }
         // No page after this one reads the bands of a page before its window.
         let needed = index.saturating_add(1).saturating_sub(half);
         self.margins = self.margins.split_off(&needed);
-        order
+        inferred
     }
 }
 
@@ -811,6 +1138,30 @@ struct Draft {
     /// Whether it is pieces kept where their stream drew them
     /// ([`in_stream_place`]), which the next such piece of its role joins.
     placed: bool,
+    /// Where it was taken from, which the order does not keep.
+    place: Place,
+}
+
+/// What [`PageRegions`] reads of a block beside its [`InferredBlock`]: where
+/// the inference took it from, which the order's own fields do not keep.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Place {
+    /// For a held table's block, the frame its rules bound.
+    frame: Option<(f64, f64, f64, f64)>,
+    /// For a footnote, the column whose foot it was taken from, in reading
+    /// order; `None` for one set below the columns, across the page.
+    foot: Option<usize>,
+    /// For running furniture, whether it stands in the head band.
+    head: bool,
+    /// Whether it keeps its stream place among the rest
+    /// ([`in_stream_place`]).
+    among: bool,
+}
+
+/// An inferred order, and each block's [`Place`], one a block.
+struct Inferred {
+    order: InferredOrder,
+    places: Vec<Place>,
 }
 
 /// The order of `page`, as the stream gave it, every block
@@ -819,7 +1170,7 @@ fn declined(
     page: &TextPage,
     reason: DeclineReason,
     mut warnings: Vec<InferenceWarning>,
-) -> InferredOrder {
+) -> Inferred {
     let flat = flatten(page);
     let mut next = 0usize;
     let mut drafts = Vec::new();
@@ -839,10 +1190,11 @@ fn declined(
             column: None,
             pieces,
             placed: false,
+            place: Place::default(),
         });
     }
     warnings.push(InferenceWarning::Declined { reason });
-    write_out(drafts, &flat, 1, warnings)
+    write_out(drafts, &flat, 1, warnings, &[])
 }
 
 /// Every character of `page`, in stream order.
@@ -943,15 +1295,18 @@ fn infer(
     neighbours: &[(i64, &Margins)],
     rules: &[TableRule],
     tables: &[Held],
-) -> InferredOrder {
+) -> Inferred {
     let flat = flatten(page);
     let mut warnings = Vec::new();
     if flat.is_empty() {
         warnings.push(InferenceWarning::NoBodyText);
-        return InferredOrder {
-            columns: 1,
-            warnings,
-            ..InferredOrder::default()
+        return Inferred {
+            order: InferredOrder {
+                columns: 1,
+                warnings,
+                ..InferredOrder::default()
+            },
+            places: Vec::new(),
         };
     }
 
@@ -1227,6 +1582,10 @@ fn infer(
                 column: None,
                 pieces: vec![piece],
                 placed: false,
+                place: Place {
+                    head: top,
+                    ..Place::default()
+                },
             })
             .collect()
     };
@@ -1257,7 +1616,14 @@ fn infer(
             }),
     );
 
-    write_out(in_stream_place(drafts, in_place), &flat, count, warnings)
+    let frames: Vec<(f64, f64, f64, f64)> = tables.iter().map(|table| table.frame).collect();
+    write_out(
+        in_stream_place(drafts, in_place),
+        &flat,
+        count,
+        warnings,
+        &frames,
+    )
 }
 
 /// `indices`, ascending, cut into runs of consecutive stream positions.
@@ -1319,6 +1685,7 @@ fn in_stream_place(drafts: Vec<Draft>, mut placed: Vec<(Role, Piece)>) -> Vec<Dr
                     column: None,
                     pieces: vec![piece],
                     placed: true,
+                    place: Place::default(),
                 }),
             }
         }
@@ -1335,6 +1702,7 @@ fn in_stream_place(drafts: Vec<Draft>, mut placed: Vec<(Role, Piece)>) -> Vec<Dr
             column,
             pieces,
             placed,
+            place,
         } = draft;
         let mut run: Vec<Piece> = Vec::new();
         for piece in pieces {
@@ -1348,6 +1716,7 @@ fn in_stream_place(drafts: Vec<Draft>, mut placed: Vec<(Role, Piece)>) -> Vec<Dr
                     column,
                     pieces: std::mem::take(&mut run),
                     placed,
+                    place,
                 });
                 emit(&mut out, group, section);
             }
@@ -1359,6 +1728,7 @@ fn in_stream_place(drafts: Vec<Draft>, mut placed: Vec<(Role, Piece)>) -> Vec<Dr
                 column,
                 pieces: run,
                 placed,
+                place,
             });
         }
     }
@@ -1569,6 +1939,7 @@ fn push_units(
                 column,
                 pieces: unit,
                 placed: false,
+                place: Place::default(),
             });
         } else {
             loose.extend(unit);
@@ -1671,6 +2042,7 @@ fn push_blocks(
                 column,
                 pieces: std::mem::take(&mut current),
                 placed: false,
+                place: Place::default(),
             });
         }
         current.push(piece);
@@ -1682,23 +2054,39 @@ fn push_blocks(
             column,
             pieces: current,
             placed: false,
+            place: Place::default(),
         });
     }
 }
 
 /// The drafts as an [`InferredOrder`].
+///
+/// Beside it, each block's [`Place`]: the draft's, a held table's block's
+/// frame read from `frames` by the table its pieces are lines of, and whether
+/// the block keeps its stream place.
 fn write_out(
     drafts: Vec<Draft>,
     flat: &[&TextChar],
     columns: usize,
     warnings: Vec<InferenceWarning>,
-) -> InferredOrder {
+    frames: &[(f64, f64, f64, f64)],
+) -> Inferred {
     let mut permutation = Vec::with_capacity(flat.len());
     let mut blocks = Vec::with_capacity(drafts.len());
+    let mut places = Vec::with_capacity(drafts.len());
     for draft in drafts {
         if draft.pieces.is_empty() {
             continue;
         }
+        places.push(Place {
+            frame: draft
+                .pieces
+                .first()
+                .and_then(|piece| piece.table)
+                .and_then(|table| frames.get(table).copied()),
+            among: draft.placed,
+            ..draft.place
+        });
         let start = permutation.len();
         let mut lines = Vec::with_capacity(draft.pieces.len());
         for piece in &draft.pieces {
@@ -1743,11 +2131,14 @@ fn write_out(
             start,
         });
     }
-    InferredOrder {
-        blocks,
-        columns,
-        permutation,
-        warnings,
+    Inferred {
+        order: InferredOrder {
+            blocks,
+            columns,
+            permutation,
+            warnings,
+        },
+        places,
     }
 }
 
@@ -1961,13 +2352,13 @@ fn footnotes(
             body.push(draft);
             continue;
         }
-        let section = draft.section;
+        let (section, foot) = (draft.section, draft.column);
         let mut current: Option<(Option<String>, Vec<Piece>)> = None;
         for piece in draft.pieces {
             let opens = opens_raised(&piece, flat);
             if opens || current.is_none() {
                 if let Some((mark, pieces)) = current.take() {
-                    notes.push((mark, note(pieces, section)));
+                    notes.push((mark, note(pieces, section, foot)));
                 }
                 current = Some((opening_mark(&piece, flat), vec![piece]));
             } else if let Some((_, pieces)) = current.as_mut() {
@@ -1975,7 +2366,7 @@ fn footnotes(
             }
         }
         if let Some((mark, pieces)) = current {
-            notes.push((mark, note(pieces, section)));
+            notes.push((mark, note(pieces, section, foot)));
         }
     }
     // Reference marks in the body, by their place in the order read.
@@ -2003,14 +2394,19 @@ fn footnotes(
     (body, keyed.into_iter().map(|(_, _, d)| d).collect())
 }
 
-/// A footnote block.
-fn note(pieces: Vec<Piece>, section: usize) -> Draft {
+/// A footnote block, taken from the foot of the column `foot` names, or from
+/// below the columns where it names none.
+fn note(pieces: Vec<Piece>, section: usize, foot: Option<usize>) -> Draft {
     Draft {
         role: Role::Footnote,
         section,
         column: None,
         pieces,
         placed: false,
+        place: Place {
+            foot,
+            ..Place::default()
+        },
     }
 }
 

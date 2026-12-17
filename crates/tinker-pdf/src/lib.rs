@@ -185,7 +185,7 @@ pub use pdfx::{
 /// (`docs/design/reading-order.md`).
 pub use reading_order::{
     DeclineReason, InferenceOptions, InferenceWarning, InferredBlock, InferredOrder, InferredPages,
-    OrderedText, ReadingOrder, Role,
+    OrderedText, PageRegions, ReadingOrder, Region, RegionItem, RegionRole, Role,
 };
 pub use signature::{
     Anchor, Coverage, CoverageDefect, SecurityStore, SecurityStoreWarning, Signature,
