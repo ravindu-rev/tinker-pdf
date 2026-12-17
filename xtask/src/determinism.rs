@@ -509,6 +509,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf-shape/tests/fingerprints.rs",
         test: "vertical_shaping_is_stable_across_targets",
     },
+    // FT-07c.18: the `MORX` sections and a face built in the test, shaped
+    // through their AAT tables at a size.
+    Fingerprint {
+        file: "crates/tinker-pdf-shape/tests/fingerprints.rs",
+        test: "aat_shaping_is_stable_across_targets",
+    },
 ];
 
 /// `cargo xtask determinism`: the roster against its files.

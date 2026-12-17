@@ -31,7 +31,7 @@
 //!
 //! # What the corpora are
 //!
-//! Three, because there are three things to pin. The shaping one drives the
+//! Four, because there are four things to pin. The shaping one drives the
 //! committed text-rendering-tests faces through [`Shaper::shape_text`], the
 //! entry point a consumer calls, and folds in every field of every glyph. The
 //! bidi one drives paragraphs of mixed direction through
@@ -39,13 +39,17 @@
 //! vertical one drives paragraphs of mixed orientation through
 //! [`Shaper::shape_text_vertical`] over faces with vertical metrics and
 //! features, and folds in each run's direction, how it stands and every
-//! field of every glyph (FT-07b.8).
+//! field of every glyph (FT-07b.8). The AAT one drives every `MORX` section
+//! through its face, and a face built here carrying a `morx`, a `kerx` of
+//! every format, a `trak`, a `feat` and an `ankr`, through
+//! [`Shaper::shape_text`] at a size, and folds in each run's direction and
+//! warning count and every field of every glyph (FT-07c.18).
 //!
-//! The first two are `include_str!`/`include_bytes!` rather than read from
-//! disk, and the third's faces are built here byte by byte (`column_face`,
-//! which `vertical.rs` shares), because the fourth target is `wasm32-wasip1`
-//! under wasmtime and it has no filesystem unless somebody remembers to grant
-//! one.
+//! The first two, and the AAT sections, are `include_str!`/`include_bytes!`
+//! rather than read from disk, and the vertical faces and the AAT one are
+//! built here byte by byte (the vertical ones by `column_face`, which
+//! `vertical.rs` shares), because the fourth target is `wasm32-wasip1` under
+//! wasmtime and it has no filesystem unless somebody remembers to grant one.
 
 use std::collections::BTreeMap;
 
@@ -600,6 +604,723 @@ fn vertical() -> (String, usize, usize, usize) {
     (digest.finish(), glyphs, upright, sideways)
 }
 
+// --- the AAT corpus (FT-07c.18) ---------------------------------------------
+
+/// The text-rendering-tests sections `tests/text_rendering.rs` runs through a
+/// face's `morx` chain: every `MORX` section that states an expected
+/// rendering. `MORX-24`, `MORX-34` and `MORX-36` hold crash tests alone and
+/// state none, and `MORT-1`'s table is a stated non-goal.
+const AAT_FIXTURES: &[&str] = &[
+    include_str!("../data/text-rendering-tests/testcases/MORX-1.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-2.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-3.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-4.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-5.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-6.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-7.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-8.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-9.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-10.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-11.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-12.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-13.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-14.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-16.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-17.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-18.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-19.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-20.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-21.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-22.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-23.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-25.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-26.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-27.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-28.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-29.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-30.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-31.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-32.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-33.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-35.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-37.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-38.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-39.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-40.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-41.html"),
+    include_str!("../data/text-rendering-tests/testcases/MORX-42.html"),
+];
+
+/// The faces the AAT sections shape through, embedded so the wasm leg can
+/// read them; every face a section names is here.
+fn aat_face_bytes(name: &str) -> Option<&'static [u8]> {
+    Some(match name {
+        "TestAATMorx.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestAATMorx.ttf").as_slice()
+        }
+        "TestMORXEight.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestMORXEight.ttf").as_slice()
+        }
+        "TestMORXEighteen.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestMORXEighteen.ttf").as_slice()
+        }
+        "TestMORXEleven.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestMORXEleven.ttf").as_slice()
+        }
+        "TestMORXForty.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestMORXForty.ttf").as_slice()
+        }
+        "TestMORXFour.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestMORXFour.ttf").as_slice()
+        }
+        "TestMORXFourteen.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestMORXFourteen.ttf").as_slice()
+        }
+        "TestMORXFourtyone.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestMORXFourtyone.ttf").as_slice()
+        }
+        "TestMORXNine.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestMORXNine.ttf").as_slice()
+        }
+        "TestMORXOne.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestMORXOne.ttf").as_slice()
+        }
+        "TestMORXSeventeen.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestMORXSeventeen.ttf").as_slice()
+        }
+        "TestMORXSixteen.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestMORXSixteen.ttf").as_slice()
+        }
+        "TestMORXTen.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestMORXTen.ttf").as_slice()
+        }
+        "TestMORXThirteen.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestMORXThirteen.ttf").as_slice()
+        }
+        "TestMORXThirtyeight.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestMORXThirtyeight.ttf").as_slice()
+        }
+        "TestMORXThirtyfive.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestMORXThirtyfive.ttf").as_slice()
+        }
+        "TestMORXThirtynine.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestMORXThirtynine.ttf").as_slice()
+        }
+        "TestMORXThirtyone.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestMORXThirtyone.ttf").as_slice()
+        }
+        "TestMORXThirtyseven.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestMORXThirtyseven.ttf").as_slice()
+        }
+        "TestMORXThirtythree.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestMORXThirtythree.ttf").as_slice()
+        }
+        "TestMORXThirtytwo.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestMORXThirtytwo.ttf").as_slice()
+        }
+        "TestMORXThree.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestMORXThree.ttf").as_slice()
+        }
+        "TestMORXTwelve.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestMORXTwelve.ttf").as_slice()
+        }
+        "TestMORXTwenty.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestMORXTwenty.ttf").as_slice()
+        }
+        "TestMORXTwentyeight.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestMORXTwentyeight.ttf").as_slice()
+        }
+        "TestMORXTwentyfive.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestMORXTwentyfive.ttf").as_slice()
+        }
+        "TestMORXTwentynine.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestMORXTwentynine.ttf").as_slice()
+        }
+        "TestMORXTwentyone.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestMORXTwentyone.ttf").as_slice()
+        }
+        "TestMORXTwentyseven.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestMORXTwentyseven.ttf").as_slice()
+        }
+        "TestMORXTwentysix.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestMORXTwentysix.ttf").as_slice()
+        }
+        "TestMORXTwentythree.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestMORXTwentythree.ttf").as_slice()
+        }
+        "TestMORXTwentytwo.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestMORXTwentytwo.ttf").as_slice()
+        }
+        "TestMORXTwo.ttf" => {
+            include_bytes!("../data/text-rendering-tests/fonts/TestMORXTwo.ttf").as_slice()
+        }
+        _ => return None,
+    })
+}
+
+/// `values` as big-endian bytes.
+fn be16(values: &[u16]) -> Vec<u8> {
+    values.iter().flat_map(|v| v.to_be_bytes()).collect()
+}
+
+/// `values` as big-endian bytes.
+fn be32(values: &[u32]) -> Vec<u8> {
+    values.iter().flat_map(|v| v.to_be_bytes()).collect()
+}
+
+/// A length or count as the `uint16` a table stores it in.
+fn len16(n: usize) -> u16 {
+    u16::try_from(n).expect("a small table")
+}
+
+/// A length or count as the `uint32` a table stores it in.
+fn len32(n: usize) -> u32 {
+    u32::try_from(n).expect("a small table")
+}
+
+/// Pads `bytes` to a multiple of four.
+fn pad4(mut bytes: Vec<u8>) -> Vec<u8> {
+    while bytes.len() % 4 != 0 {
+        bytes.push(0);
+    }
+    bytes
+}
+
+/// An AAT lookup table of format 6, `unitSize` bytes a unit: each glyph and
+/// its value, sorted, the binary-search header's fields as *AAT special
+/// tables* defines them, and the `0xFFFF` guard. `wide` writes four-byte
+/// values.
+fn aat_lookup(pairs: &[(u16, u32)], wide: bool) -> Vec<u8> {
+    let mut sorted = pairs.to_vec();
+    sorted.sort_unstable();
+    let unit: u16 = if wide { 6 } else { 4 };
+    let units = len16(sorted.len());
+    let mut power = 1u16;
+    let mut log = 0u16;
+    while power <= units / 2 {
+        power *= 2;
+        log += 1;
+    }
+    let mut out = be16(&[6, unit, units, unit * power, log, unit * (units - power)]);
+    for (glyph, value) in sorted.iter().chain([&(0xFFFF, 0)]) {
+        out.extend(glyph.to_be_bytes());
+        if wide {
+            out.extend(value.to_be_bytes());
+        } else {
+            out.extend(u16::try_from(*value).expect("a short value").to_be_bytes());
+        }
+    }
+    out
+}
+
+/// An extended state table: its header — `classes` and the offsets of its
+/// three parts — and `words` more words for the subtable to fill, then its
+/// class lookup, its state array a line of entry indices a state, and its
+/// entries, each part padded to four bytes.
+fn state_table(
+    words: usize,
+    classes: &[(u16, u16)],
+    states: &[&[u16]],
+    entries: &[&[u16]],
+) -> Vec<u8> {
+    let count = states.first().map_or(4, |line| line.len());
+    let lookup: Vec<(u16, u32)> = classes.iter().map(|(g, c)| (*g, u32::from(*c))).collect();
+    let mut out = vec![0u8; 16 + 4 * words];
+    let class_at = out.len();
+    out = pad4([out, aat_lookup(&lookup, false)].concat());
+    let state_at = out.len();
+    out = pad4([out, states.iter().flat_map(|line| be16(line)).collect()].concat());
+    let entry_at = out.len();
+    out = pad4([out, entries.iter().flat_map(|entry| be16(entry)).collect()].concat());
+    let header = be32(&[
+        len32(count),
+        len32(class_at),
+        len32(state_at),
+        len32(entry_at),
+    ]);
+    out[..16].copy_from_slice(&header);
+    out
+}
+
+/// Writes `value` as a `uint32` at `at`.
+fn put32(bytes: &mut [u8], at: usize, value: u32) {
+    bytes[at..at + 4].copy_from_slice(&value.to_be_bytes());
+}
+
+/// The synthetic AAT face's glyphs: `A`, `V`, `T`, `o`, `x` and its swash, the
+/// marks `m` and `n`, alef and bet, and the space.
+const AAT_A: u16 = 1;
+/// See [`AAT_A`].
+const AAT_V: u16 = 2;
+/// See [`AAT_A`].
+const AAT_T: u16 = 3;
+/// See [`AAT_A`].
+const AAT_O: u16 = 4;
+/// See [`AAT_A`].
+const AAT_X: u16 = 5;
+/// See [`AAT_A`].
+const AAT_SWASH: u16 = 6;
+/// See [`AAT_A`].
+const AAT_M: u16 = 7;
+/// See [`AAT_A`].
+const AAT_N: u16 = 8;
+/// See [`AAT_A`].
+const AAT_ALEF: u16 = 9;
+/// See [`AAT_A`].
+const AAT_BET: u16 = 10;
+/// See [`AAT_A`].
+const AAT_SPACE: u16 = 11;
+/// How many glyphs the face has, `.notdef` first.
+const AAT_GLYPHS: u16 = 12;
+
+/// The face's `morx`: one chain whose default flag swashes `x`, the
+/// Ligatures feature's common setting turning the flag on and its off
+/// setting off.
+fn synthetic_morx() -> Vec<u8> {
+    let lookup = aat_lookup(&[(AAT_X, u32::from(AAT_SWASH))], false);
+    let body = pad4(lookup);
+    let mut subtable = be32(&[len32(12 + body.len()), 0x2000_0004, 1]);
+    subtable.extend(body);
+    let features = [(1u16, 2u16, 1u32, !1u32), (1, 3, 0, !1)];
+    let mut chain = be32(&[1, len32(16 + 12 * features.len() + subtable.len()), 2, 1]);
+    for (feature, setting, enable, disable) in features {
+        chain.extend(be16(&[feature, setting]));
+        chain.extend(be32(&[enable, disable]));
+    }
+    chain.extend(subtable);
+    let mut out = be16(&[2, 0]);
+    out.extend(be32(&[1]));
+    out.extend(chain);
+    out
+}
+
+/// One `kerx` subtable of `coverage` around `body`, padded to four bytes.
+fn kerx_subtable(coverage: u32, body: Vec<u8>) -> Vec<u8> {
+    let body = pad4(body);
+    let mut out = be32(&[len32(12 + body.len()), coverage, 0]);
+    out.extend(body);
+    out
+}
+
+/// A format 0 body: ordered pairs, sorted, each kerning by its value.
+fn kerx_pairs(pairs: &[(u16, u16, i16)]) -> Vec<u8> {
+    let mut sorted = pairs.to_vec();
+    sorted.sort_unstable();
+    let mut out = be32(&[len32(sorted.len()), 6, 0, 0]);
+    for (left, right, value) in sorted {
+        out.extend(be16(&[left, right]));
+        out.extend(value.to_be_bytes());
+    }
+    out
+}
+
+/// A format 2 body: `left` and `right` give glyphs a row and a column of
+/// `rows`, the class tables holding each as its byte offset in the array,
+/// every offset from the subtable's start.
+fn kerx_classes(left: &[(u16, u16)], right: &[(u16, u16)], rows: &[&[i16]]) -> Vec<u8> {
+    let width = len16(rows.first().map_or(0, |row| row.len()) * 2);
+    let left: Vec<(u16, u32)> = left
+        .iter()
+        .map(|(g, row)| (*g, u32::from(row * width)))
+        .collect();
+    let right: Vec<(u16, u32)> = right
+        .iter()
+        .map(|(g, column)| (*g, u32::from(column * 2)))
+        .collect();
+    let (left, right) = (aat_lookup(&left, false), aat_lookup(&right, false));
+    let left_at = 12 + 16;
+    let right_at = left_at + left.len();
+    let array_at = right_at + right.len();
+    let mut out = be32(&[
+        u32::from(width),
+        len32(left_at),
+        len32(right_at),
+        len32(array_at),
+    ]);
+    out.extend(left);
+    out.extend(right);
+    for row in rows {
+        for value in *row {
+            out.extend(value.to_be_bytes());
+        }
+    }
+    out
+}
+
+/// A format 6 body with four-byte values: `rows` and `columns` index a
+/// glyph's row and column of `cells`, the row's pre-multiplied by the
+/// column count.
+fn kerx_indices(rows: &[(u16, u32)], columns: &[(u16, u32)], cells: &[&[i32]]) -> Vec<u8> {
+    let width = len16(cells.first().map_or(0, |row| row.len()));
+    let rows: Vec<(u16, u32)> = rows
+        .iter()
+        .map(|(g, row)| (*g, row * u32::from(width)))
+        .collect();
+    let (rows, columns) = (aat_lookup(&rows, true), aat_lookup(columns, true));
+    let rows_at = 12 + 20;
+    let columns_at = rows_at + rows.len();
+    let array_at = columns_at + columns.len();
+    let mut out = be32(&[1]);
+    out.extend(be16(&[len16(cells.len()), width]));
+    out.extend(be32(&[len32(rows_at), len32(columns_at), len32(array_at)]));
+    out.extend(rows);
+    out.extend(columns);
+    for row in cells {
+        for value in *row {
+            out.extend(value.to_be_bytes());
+        }
+    }
+    out
+}
+
+/// A format 1 body kerning `A V A`: an `A` clears the stack and pushes
+/// itself, a `V` after it pushes itself, and an `A` after the two pushes
+/// itself and pops all three, by −30, −20 and −10.
+fn kerx_contextual() -> Vec<u8> {
+    let mut out = state_table(
+        1,
+        &[(AAT_A, 4), (AAT_V, 5)],
+        &[
+            &[0, 0, 0, 0, 1, 0],
+            &[0, 0, 0, 0, 1, 0],
+            &[0, 0, 0, 0, 1, 2],
+            &[0, 0, 0, 0, 3, 0],
+        ],
+        &[
+            &[0, 0, 0xFFFF],
+            &[2, 0xA000, 0xFFFF],
+            &[3, 0x8000, 0xFFFF],
+            &[0, 0x8000, 0],
+        ],
+    );
+    let values_at = len32(out.len());
+    put32(&mut out, 16, values_at);
+    for value in [-30i16, -20, -10] {
+        out.extend(value.to_be_bytes());
+    }
+    out.extend(be16(&[0xFFFF]));
+    out
+}
+
+/// A format 4 body attaching a mark after a base to it by action 0 of
+/// `kind` — 0 control points, 1 anchor points, 2 coordinates — `actions`
+/// its control point table: the base marks itself, and the mark takes the
+/// action.
+fn kerx_attachment(base: u16, mark: u16, kind: u32, actions: &[u16]) -> Vec<u8> {
+    let mut out = state_table(
+        1,
+        &[(base, 4), (mark, 5)],
+        &[
+            &[0, 0, 0, 0, 1, 0],
+            &[0, 0, 0, 0, 1, 0],
+            &[0, 0, 0, 0, 1, 2],
+        ],
+        &[&[0, 0, 0xFFFF], &[2, 0x8000, 0xFFFF], &[2, 0, 0]],
+    );
+    let actions_at = len32(out.len());
+    put32(&mut out, 16, (kind << 30) | actions_at);
+    out.extend(be16(actions));
+    out
+}
+
+/// The face's `kerx`: every format — pairs, along the line and across it,
+/// a class array, an index array of four-byte values, contextual kerning,
+/// and attachment by control points, anchor points and coordinates.
+fn synthetic_kerx() -> Vec<u8> {
+    let coordinates: Vec<u16> = [300i16, 650, 40, 10]
+        .iter()
+        .map(|value| u16::from_be_bytes(value.to_be_bytes()))
+        .collect();
+    let subtables = [
+        kerx_subtable(
+            0,
+            kerx_pairs(&[
+                (AAT_A, AAT_V, -80),
+                (AAT_T, AAT_O, -50),
+                (AAT_BET, AAT_ALEF, -30),
+            ]),
+        ),
+        kerx_subtable(0x4000_0000, kerx_pairs(&[(AAT_O, AAT_X, 60)])),
+        kerx_subtable(
+            2,
+            kerx_classes(&[(AAT_V, 1)], &[(AAT_A, 1)], &[&[0, 0], &[0, -40]]),
+        ),
+        kerx_subtable(
+            6,
+            kerx_indices(&[(AAT_O, 1)], &[(AAT_X, 1)], &[&[0, 0], &[0, -25]]),
+        ),
+        kerx_subtable(1, kerx_contextual()),
+        kerx_subtable(4, kerx_attachment(AAT_A, AAT_M, 0, &[3, 1])),
+        kerx_subtable(4, kerx_attachment(AAT_A, AAT_N, 1, &[0, 0])),
+        kerx_subtable(4, kerx_attachment(AAT_T, AAT_M, 2, &coordinates)),
+    ];
+    let mut out = be16(&[2, 0]);
+    out.extend(be32(&[len32(subtables.len())]));
+    for subtable in subtables {
+        out.extend(subtable);
+    }
+    out
+}
+
+/// The face's `trak`: a normal track of 41 units at 12 points and 20 at 24,
+/// beside a tight one, so a size between or past them is interpolated.
+fn synthetic_trak() -> Vec<u8> {
+    let sizes = [12i32, 24];
+    let tracks: [(i32, [i16; 2]); 2] = [(-1, [-9, -3]), (0, [41, 20])];
+    let size_table_at = 20 + 8 * tracks.len();
+    let values_at = size_table_at + 4 * sizes.len();
+    let mut out = be32(&[0x0001_0000]);
+    out.extend(be16(&[0, 12, 0, 0]));
+    out.extend(be16(&[len16(tracks.len()), len16(sizes.len())]));
+    out.extend(be32(&[len32(size_table_at)]));
+    for (n, (track, _)) in tracks.iter().enumerate() {
+        out.extend((track << 16).to_be_bytes());
+        out.extend(be16(&[len16(256 + n), len16(values_at + n * 4)]));
+    }
+    for size in sizes {
+        out.extend((size << 16).to_be_bytes());
+    }
+    for (_, values) in tracks {
+        for value in values {
+            out.extend(value.to_be_bytes());
+        }
+    }
+    out
+}
+
+/// The face's `feat`: the Ligatures feature, not exclusive, its common
+/// setting on and off.
+fn synthetic_feat() -> Vec<u8> {
+    let mut out = be32(&[0x0001_0000]);
+    out.extend(be16(&[1, 0]));
+    out.extend(be32(&[0]));
+    out.extend(be16(&[1, 2]));
+    out.extend(be32(&[24]));
+    out.extend(be16(&[0, 256, 2, 257, 3, 258]));
+    out
+}
+
+/// The face's `ankr`: `A`'s anchor (240, 710) and `n`'s (50, 20).
+fn synthetic_ankr() -> Vec<u8> {
+    let point = |x: i16, y: i16| -> Vec<u8> {
+        let mut out = be32(&[1]);
+        out.extend(x.to_be_bytes());
+        out.extend(y.to_be_bytes());
+        out
+    };
+    let lookup = aat_lookup(&[(AAT_A, 0), (AAT_N, 8)], false);
+    let data_at = 12 + lookup.len();
+    let mut out = be16(&[0, 0]);
+    out.extend(be32(&[12, len32(data_at)]));
+    out.extend(lookup);
+    out.extend(point(240, 710));
+    out.extend(point(50, 20));
+    out
+}
+
+/// A simple glyph of one contour, on the curve at `points`, padded to an
+/// even length for a short `loca`.
+fn simple_glyph(points: &[(i16, i16)]) -> Vec<u8> {
+    let xs: Vec<i16> = points.iter().map(|(x, _)| *x).collect();
+    let ys: Vec<i16> = points.iter().map(|(_, y)| *y).collect();
+    let mut out = 1i16.to_be_bytes().to_vec();
+    for edge in [
+        xs.iter().copied().min().unwrap_or(0),
+        ys.iter().copied().min().unwrap_or(0),
+        xs.iter().copied().max().unwrap_or(0),
+        ys.iter().copied().max().unwrap_or(0),
+    ] {
+        out.extend(edge.to_be_bytes());
+    }
+    out.extend(be16(&[len16(points.len() - 1), 0]));
+    out.extend(vec![0x01u8; points.len()]);
+    for coordinates in [&xs, &ys] {
+        let mut last = 0i16;
+        for value in coordinates.iter() {
+            out.extend((value - last).to_be_bytes());
+            last = *value;
+        }
+    }
+    if out.len() % 2 != 0 {
+        out.push(0);
+    }
+    out
+}
+
+/// The synthetic AAT face: [`AAT_GLYPHS`] glyphs at 1000 units per em,
+/// glyph `n` `400 + 37 × n` units wide, `A` and `m` with control points in
+/// `glyf`, and its `morx`, `kerx`, `trak`, `feat` and `ankr`; no OpenType
+/// Layout table, so the face is shaped through its AAT tables.
+fn synthetic_aat_face() -> Vec<u8> {
+    let cmap_of = [
+        ('A', AAT_A),
+        ('V', AAT_V),
+        ('T', AAT_T),
+        ('o', AAT_O),
+        ('x', AAT_X),
+        ('m', AAT_M),
+        ('n', AAT_N),
+        ('\u{5D0}', AAT_ALEF),
+        ('\u{5D1}', AAT_BET),
+        (' ', AAT_SPACE),
+    ];
+    let mut head = vec![0u8; 54];
+    head[0..4].copy_from_slice(&0x0001_0000u32.to_be_bytes());
+    head[12..16].copy_from_slice(&0x5F0F_3CF5u32.to_be_bytes());
+    head[18..20].copy_from_slice(&1000u16.to_be_bytes());
+    let mut hhea = vec![0u8; 36];
+    hhea[0..4].copy_from_slice(&0x0001_0000u32.to_be_bytes());
+    hhea[34..36].copy_from_slice(&AAT_GLYPHS.to_be_bytes());
+    let hmtx: Vec<u8> = (0..AAT_GLYPHS)
+        .flat_map(|glyph| be16(&[400 + 37 * glyph, 0]))
+        .collect();
+    let mut maxp = be32(&[0x0000_5000]);
+    maxp.extend(AAT_GLYPHS.to_be_bytes());
+    let mut sorted = cmap_of.to_vec();
+    sorted.sort_unstable();
+    let mut sub = be16(&[12, 0]);
+    sub.extend(be32(&[
+        len32(16 + 12 * sorted.len()),
+        0,
+        len32(sorted.len()),
+    ]));
+    for (c, glyph) in &sorted {
+        sub.extend(be32(&[u32::from(*c), u32::from(*c), u32::from(*glyph)]));
+    }
+    let mut cmap = be16(&[0, 1, 3, 10]);
+    cmap.extend(be32(&[12]));
+    cmap.extend(sub);
+    let mut glyf: Vec<u8> = Vec::new();
+    let mut loca: Vec<u16> = vec![0];
+    for glyph in 0..AAT_GLYPHS {
+        match glyph {
+            AAT_A => glyf.extend(simple_glyph(&[(0, 0), (400, 0), (400, 700), (250, 720)])),
+            AAT_M => glyf.extend(simple_glyph(&[(100, 0), (60, 30)])),
+            _ => {}
+        }
+        loca.push(len16(glyf.len() / 2));
+    }
+    let mut tables: Vec<([u8; 4], Vec<u8>)> = vec![
+        (*b"ankr", synthetic_ankr()),
+        (*b"cmap", cmap),
+        (*b"feat", synthetic_feat()),
+        (*b"glyf", glyf),
+        (*b"head", head),
+        (*b"hhea", hhea),
+        (*b"hmtx", hmtx),
+        (*b"kerx", synthetic_kerx()),
+        (*b"loca", be16(&loca)),
+        (*b"maxp", maxp),
+        (*b"morx", synthetic_morx()),
+        (*b"trak", synthetic_trak()),
+    ];
+    tables.sort_by_key(|(tag, _)| *tag);
+    let mut out = be32(&[0x0001_0000]);
+    out.extend(be16(&[len16(tables.len()), 0, 0, 0]));
+    let mut offset = 12 + 16 * tables.len();
+    let mut body = Vec::new();
+    for (tag, table) in &tables {
+        out.extend_from_slice(tag);
+        out.extend(be32(&[0, len32(offset), len32(table.len())]));
+        body.extend_from_slice(table);
+        body = pad4(body);
+        offset = 12 + 16 * tables.len() + body.len();
+    }
+    out.extend(body);
+    out
+}
+
+/// The synthetic face's cases: each text, the size it is set at in points
+/// as 16.16 — none, a listed size, one between, and one past either end —
+/// and the feature settings it is shaped under.
+#[allow(clippy::type_complexity, reason = "a table of cases, read once")]
+fn synthetic_aat_cases() -> Vec<(&'static str, Option<i32>, Vec<(Tag, u32)>)> {
+    let liga_off = vec![(Tag::new(b"liga"), 0)];
+    vec![
+        ("AVTox", Some(12 << 16), vec![]),
+        ("AVTox", None, vec![]),
+        ("AVAVA", Some((18 << 16) | 0x8000), vec![]),
+        ("AmAn Tm", Some(9 << 16), vec![]),
+        ("\u{5D0}\u{5D1} AV", Some(30 << 16), vec![]),
+        ("xox", Some(12 << 16), vec![]),
+        ("xox", Some(12 << 16), liga_off),
+        ("AV", Some(12 << 16), vec![(Tag::new(b"kern"), 0)]),
+    ]
+}
+
+/// Folds one shaped run into `digest`: its direction and how many warnings
+/// it carries, and every field of every glyph. Returns how many glyphs went
+/// in and how many of them the face's tables moved — kerned, tracked,
+/// attached or set off the baseline — off the advance `face` gives them.
+fn fold_run(
+    digest: &mut Digest,
+    face: &Sfnt<'_>,
+    run: &tinker_pdf_shape::ShapedRun,
+) -> (usize, usize) {
+    digest.byte(u8::from(run.direction().is_forward()));
+    digest.bytes(&len32(run.warnings().len()).to_be_bytes());
+    let mut moved = 0usize;
+    for glyph in run.glyphs() {
+        digest.bytes(&glyph.glyph.to_be_bytes());
+        digest.bytes(&glyph.cluster.to_be_bytes());
+        digest.i32(glyph.x_advance);
+        digest.i32(glyph.y_advance);
+        digest.i32(glyph.x_offset);
+        digest.i32(glyph.y_offset);
+        digest.byte(u8::from(glyph.inserted));
+        let advance = i32::from(face.advance(glyph.glyph).unwrap_or(0));
+        if glyph.x_advance != advance || glyph.x_offset != 0 || glyph.y_offset != 0 {
+            moved += 1;
+        }
+    }
+    (run.glyphs().len(), moved)
+}
+
+/// The AAT fingerprint, how many glyphs went into it, and how many of the
+/// synthetic face's its tables moved: every case of every `MORX` section
+/// through its face, and every case of [`synthetic_aat_cases`] through
+/// [`synthetic_aat_face`], each shaped through [`Shaper::shape_text`] at its
+/// size — the sections' at twelve points.
+fn aat() -> (String, usize, usize) {
+    let mut digest = Digest::new();
+    let mut glyphs = 0usize;
+    for fixture in AAT_FIXTURES {
+        for (font, render) in cases(fixture) {
+            let bytes = aat_face_bytes(&font).unwrap_or_else(|| panic!("{font} is embedded"));
+            let face = Sfnt::parse(bytes).expect("a fixture font is a valid sfnt");
+            digest.bytes(font.as_bytes());
+            digest.bytes(render.as_bytes());
+            digest.bytes(&face.units_per_em.to_be_bytes());
+            let shaper = Shaper::new(&face).with_size(12 << 16);
+            for run in &shaper.shape_text(&render, BaseDirection::Auto).1 {
+                glyphs += fold_run(&mut digest, &face, run).0;
+            }
+        }
+    }
+    let bytes = synthetic_aat_face();
+    let face = Sfnt::parse(&bytes).expect("a face built here is a valid sfnt");
+    let mut moved = 0usize;
+    for (text, size, settings) in synthetic_aat_cases() {
+        digest.bytes(text.as_bytes());
+        digest.bytes(&size.map_or(0, |size| i64::from(size) + 1).to_be_bytes());
+        for (tag, value) in &settings {
+            digest.bytes(&tag.to_bytes());
+            digest.bytes(&value.to_be_bytes());
+        }
+        let shaper = Shaper::new(&face).with_settings(&settings);
+        let shaper = match size {
+            Some(size) => shaper.with_size(size),
+            None => shaper,
+        };
+        for run in &shaper.shape_text(text, BaseDirection::Auto).1 {
+            let (count, by_tables) = fold_run(&mut digest, &face, run);
+            glyphs += count;
+            moved += by_tables;
+        }
+    }
+    (digest.finish(), glyphs, moved)
+}
+
 /// Every `(font, text)` a fixture names.
 fn cases(fixture: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
@@ -701,6 +1422,13 @@ const BIDI: &str = "d77c9e938eb9c996";
 /// the value it computed.
 const VERTICAL: &str = "6ae209a70fe0251c";
 
+/// The AAT fingerprint (FT-07c.18): the `MORX` sections through their faces
+/// and the synthetic AAT face's cases, [`aat`]'s corpus. A run's output,
+/// recorded where Linux and `wasm32-wasip1` agree on it; a move fails
+/// `aat_shaping_is_stable_across_targets` alone, which prints the value it
+/// computed.
+const AAT: &str = "14d7288d5f8473b5";
+
 /// The least each corpus may produce before its fingerprint means anything.
 ///
 /// `determinism.rs`'s `least_ink`, transposed: a corpus that shaped nothing
@@ -715,6 +1443,11 @@ const LEAST_VERTICAL_GLYPHS: usize = 48;
 const LEAST_UPRIGHT_RUNS: usize = 16;
 /// See [`LEAST_VERTICAL_GLYPHS`].
 const LEAST_SIDEWAYS_RUNS: usize = 4;
+/// The AAT corpus's floors: the glyphs its cases shape to, and the
+/// synthetic face's glyphs its `kerx` and `trak` move off their advances.
+const LEAST_AAT_GLYPHS: usize = 1_200;
+/// See [`LEAST_AAT_GLYPHS`].
+const LEAST_AAT_MOVED: usize = 30;
 
 #[test]
 fn shaping_is_stable_across_targets() {
@@ -769,6 +1502,36 @@ fn vertical_shaping_is_stable_across_targets() {
     assert_eq!(
         fingerprint, VERTICAL,
         "vertical shaping moved. If that was deliberate, update this constant in \n         the same commit and say what changed; if two targets disagree, the \n         constant is not the thing to change"
+    );
+}
+
+/// **AAT shaping is stable across targets** (FT-07c.18): the `MORX`
+/// sections through their faces and the synthetic AAT face's texts — every
+/// `kerx` format, `trak` at sizes listed, between and past either end, and
+/// the chain under settings — shaped at a size hash to [`AAT`], after
+/// checking that they shaped what they claim: the glyphs, and the synthetic
+/// face's glyphs its tables moved, since a face that stopped being shaped
+/// through its AAT tables hashes as stably as one that is.
+#[test]
+fn aat_shaping_is_stable_across_targets() {
+    let (fingerprint, glyphs, moved) = aat();
+    assert!(
+        glyphs >= LEAST_AAT_GLYPHS,
+        "the AAT corpus produced {glyphs} glyphs, fewer than the \
+         {LEAST_AAT_GLYPHS} it is supposed to: it is measuring less than it \
+         claims, and its fingerprint is not evidence about anything until that \
+         is fixed"
+    );
+    assert!(
+        moved >= LEAST_AAT_MOVED,
+        "the synthetic AAT face's tables moved {moved} glyphs, fewer than the \
+         {LEAST_AAT_MOVED} its kerning and tracking move"
+    );
+    assert_eq!(
+        fingerprint, AAT,
+        "AAT shaping moved. If that was deliberate, update this constant in \
+         the same commit and say what changed; if two targets disagree, the \
+         constant is not the thing to change"
     );
 }
 
