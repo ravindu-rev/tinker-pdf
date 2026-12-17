@@ -954,7 +954,10 @@ cluster.
 #### FT-08.1's causes, and what closes each
 
 The causes in the table below are read from FT-08.1's trace, and the last
-column names the change that closes each.
+column names the change that closes each, or, where the vendored face cannot
+draw what the fixture draws, the owner's ruling that keeps the row: under
+H-146 nothing is declined, and such a row stays in `TRIAGE`, with the trace's
+reason beside it, and in `PASSING`'s shortfall.
 
 `crates/tinker-pdf-shape/src/trace.rs` is a test-only record of what
 `Shaper::shape` does to a run: the buffer after `cmap`, after each `GSUB`
@@ -1115,8 +1118,9 @@ loses no passing case, so it is **not** applied: FT-08.16 records the gap in
    `text_rendering.rs`'s `a_grapheme_joiner_changes_nothing_but_itself`
    (`SHLANA-10/28` shapes as `SHLANA-10/29`); `ucd_version.rs` holds the new
    file to the pin.
-8. **FT-08.9, the fifteen**, under H-146: kept in `TRIAGE` with the trace's
-   reason beside them, `PASSING`'s shortfall unchanged.
+8. **FT-08.9, the fifteen** (landed), under H-146: kept in `TRIAGE`, each
+   marked `H-146` with the trace's reason beside it, `PASSING`'s shortfall
+   unchanged.
 9. **FT-08.10, the positions**, under H-146 likewise, and `WITHIN_TOLERANCE`
    gains no row.
 10. **FT-08.11, the Indic frame.** `indic.rs`'s tests, one per syllable type;

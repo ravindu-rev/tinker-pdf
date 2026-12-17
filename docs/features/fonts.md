@@ -2196,9 +2196,14 @@ What it does **not** do, each named so it is a backlog and not a mystery:
   draw gid311's outline there. No sequence of the face's lookups — under any
   script, language system or feature, every alternate taken and every context
   set aside — puts gid311 in a buffer that starts as those texts' glyphs.
-  [design/shaping.md](../design/shaping.md)'s *The traced rows* holds the
-  trace, and `TRIAGE` in `crates/tinker-pdf-shape/tests/text_rendering.rs`
-  the case list.
+  The owner's ruling on a case the vendored face cannot produce is that
+  nothing is declined (H-146, [rulings.md](../rulings.md) ruling 23): the
+  fifteen stay in `TRIAGE` in
+  `crates/tinker-pdf-shape/tests/text_rendering.rs`, each with the trace's
+  reason beside it, and in `PASSING`'s shortfall, so `SHLANA-2`, `SHLANA-7`,
+  `SHLANA-8` and `SHLANA-10` are not whole.
+  [design/shaping.md](../design/shaping.md)'s *FT-08.1's causes, and what
+  closes each* holds the trace.
 - **UAX #29 in a column.** The grapheme cluster UAX #50 orients is read as a
   base and the characters after it that are marks (`General_Category` `Mn`,
   `Mc`, `Me`) or of the `Inherited` script — the joiners and the variation

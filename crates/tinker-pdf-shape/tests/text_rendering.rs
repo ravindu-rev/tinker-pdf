@@ -1029,12 +1029,27 @@ fn verdict(ours: &[(u16, i32, i32)], expected: &[(Option<u16>, i32, i32)]) -> Wr
 ///   U+1A78 to gid311, U+1A7B to gid314, neighbours either side in step.
 ///
 /// The third explanation is the face's own, and FT-08.1's trace
-/// (`src/trace.rs`, read in `docs/design/shaping.md`'s *The traced rows*)
-/// settles it: **the vendored face cannot produce gid311 from these texts.**
-/// No sequence of its lookups — under any script, language system or
-/// feature, every alternate taken and every context set aside — puts gid311 in
-/// a buffer that starts as any of the fifteen texts' glyphs, while each
-/// fixture draws gid311's outline and not gid314's.
+/// (`src/trace.rs`, read in `docs/design/shaping.md`'s *FT-08.1's causes, and
+/// what closes each*) settles it: **the vendored face cannot produce gid311
+/// from these texts.** No sequence of its lookups — under any script,
+/// language system or feature, every alternate taken and every context set
+/// aside — puts gid311 in a buffer that starts as any of the fifteen texts'
+/// glyphs, while each fixture draws gid311's outline and not gid314's. The
+/// face's only substitutions that make gid311 out of another glyph take
+/// gid23, gid23 and gid46, or gid293, and none of those is derivable from
+/// these texts. Where `SHLANA-2/3`'s order differs as well, it is the face's
+/// `abvs` lookup 68 moving gid314 after the vowel that follows it, a rule
+/// gid311 would not match.
+///
+/// # A case the face cannot produce stays here (H-146)
+///
+/// The owner's ruling on such a case is that **nothing is declined**: it
+/// stays in this table, with the trace's reason beside it, and in
+/// [`PASSING`]'s shortfall (`docs/rulings.md`, ruling 23, H-146). The fifteen
+/// are therefore neither closed nor set aside. Each keeps its row, marked
+/// `H-146` beside it with what the trace found, and `SHLANA-2`, `SHLANA-7`,
+/// `SHLANA-8` and `SHLANA-10` keep the cases they do not reproduce in
+/// `PASSING`'s shortfall, so none of the four is claimed whole ([`WHOLE`]).
 const TRIAGE: &[(&str, Wrong)] = &[
     ("SHKNDA-2/1", Wrong::Set),
     ("SHKNDA-2/2", Wrong::Set),
@@ -1043,26 +1058,28 @@ const TRIAGE: &[(&str, Wrong)] = &[
     ("SHKNDA-2/8", Wrong::Set),
     ("SHKNDA-2/9", Wrong::Set),
     ("SHLANA-1/35", Wrong::Advance),
-    ("SHLANA-2/2", Wrong::Set),
+    ("SHLANA-2/2", Wrong::Set), // H-146: gid311 for U+1A7B, which the face cannot make
+    // H-146: gid311 for U+1A7B, which the face cannot make; `abvs` lookup 68
+    // moves gid314 after the vowel that follows it, which gid311 would not
     ("SHLANA-2/3", Wrong::Set),
-    ("SHLANA-2/4", Wrong::Set),
+    ("SHLANA-2/4", Wrong::Set), // H-146: gid311 for U+1A7B, which the face cannot make
     ("SHLANA-2/7", Wrong::Advance),
     ("SHLANA-2/35", Wrong::Advance),
-    ("SHLANA-7/17", Wrong::Set),
-    ("SHLANA-8/5", Wrong::Set),
-    ("SHLANA-8/6", Wrong::Set),
+    ("SHLANA-7/17", Wrong::Set), // H-146: gid311 for U+1A7B, which the face cannot make
+    ("SHLANA-8/5", Wrong::Set),  // H-146: gid311 for U+1A7B, which the face cannot make
+    ("SHLANA-8/6", Wrong::Set),  // H-146: gid311 for U+1A7B, which the face cannot make
     ("SHLANA-10/4", Wrong::Offset),
-    ("SHLANA-10/8", Wrong::Set),
+    ("SHLANA-10/8", Wrong::Set), // H-146: gid311 for U+1A7B, which the face cannot make
     ("SHLANA-10/28", Wrong::Advance),
     ("SHLANA-10/29", Wrong::Advance),
-    ("SHLANA-10/30", Wrong::Set),
-    ("SHLANA-10/38", Wrong::Set),
-    ("SHLANA-10/39", Wrong::Set),
-    ("SHLANA-10/40", Wrong::Set),
-    ("SHLANA-10/42", Wrong::Set),
-    ("SHLANA-10/45", Wrong::Set),
-    ("SHLANA-10/46", Wrong::Set),
-    ("SHLANA-10/47", Wrong::Set),
+    ("SHLANA-10/30", Wrong::Set), // H-146: gid311 for U+1A7B, which the face cannot make
+    ("SHLANA-10/38", Wrong::Set), // H-146: gid311 for U+1A7B, which the face cannot make
+    ("SHLANA-10/39", Wrong::Set), // H-146: gid311 for U+1A7B, which the face cannot make
+    ("SHLANA-10/40", Wrong::Set), // H-146: gid311 for U+1A7B, which the face cannot make
+    ("SHLANA-10/42", Wrong::Set), // H-146: gid311 for U+1A7B, which the face cannot make
+    ("SHLANA-10/45", Wrong::Set), // H-146: gid311 for U+1A7B, which the face cannot make
+    ("SHLANA-10/46", Wrong::Set), // H-146: gid311 for U+1A7B, which the face cannot make
+    ("SHLANA-10/47", Wrong::Set), // H-146: gid311 for U+1A7B, which the face cannot make
 ];
 
 #[test]
