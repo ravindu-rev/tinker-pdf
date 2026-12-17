@@ -1675,6 +1675,37 @@ glyph's procedure keep theirs (`lcd_text.rs`'s
 `the_contrast_curve_is_the_design_s_formula` and
 `the_contrast_curve_at_sixteen_bits_tops_out_at_the_byte_curve`).
 
+**Stem darkening** ([design](../design/hinting.md), "Stem darkening").
+`RenderOptions::stem_darkening`, off by default, reaches the renderer through
+`render_layer_with` (`Renderer::with_stem_darkening`), and a tiling cell's
+renderer through `TileRequest::stem_darkening`, held in the cell's key. On, a
+glyph shown in render mode 0, in a solid colour or a pattern, has its outline
+moved outward before it is filled, by `Path::offset`: each contour's points
+move along the bisector of their edges' outward normals, so stems gain the
+amount on each side and counters lose it. The amount is a function of the
+glyph's pixels per em `p`, the square root of its em-to-device 2x2's
+determinant, which no rotation changes: `clamp(24 − p, 0, 16) / 64` of a pixel
+across and half that down — a vertical stem gains half a pixel and a
+horizontal one a quarter at 8 pixels an em and below, falling linearly to none
+at 24. An axis-aligned glyph takes across on the page's `x`; one turned a
+quarter turn takes it on `y`, along its own vertical stems; one at any other
+angle, or skewed, takes down on both axes. A glyph drawn from its mask is
+offset in the mask's frame, by the amount of the quantised 2x2 its keys hold,
+and the keys in the render's cache and the document's say whether it is
+darkened (`MaskKey::darkened`), so a glyph of 24 pixels an em or more shares
+the plain mask; a glyph drawn as a path is offset in the page's frame. The
+frames differ by a whole pixel and a phase, so a tile is the page under it.
+Text stroked, filled and stroked, or clipping, a Type 3 glyph's procedure,
+fills, images, `to_svg`, text extraction and the display list's recorded
+geometry are untouched, and `DisplayList::render` darkens as `Page::render`
+does. Off, every byte is the one the renderer drew before the option existed
+(`stem_darkening.rs`'s `stem_width_at_8_to_16_px_is_the_designed_amount`,
+`darkening_off_changes_no_pixel` and
+`a_darkened_page_tiles_byte_equal_to_itself`, `glyph.rs`'s
+`the_darkening_amount_is_the_design_s_table`,
+`a_quarter_turn_swaps_the_axes_and_any_other_angle_takes_down_on_both` and
+`a_darkened_mask_is_its_outline_moved_out_by_the_amount`).
+
 **Render controls** ([design](../design/render-controls.md)).
 `RenderOptions::cull`, a `Cull`, drops classes of content from a render —
 `text`, `paths`, `clips`, `images` and `shadings`, each `true` to drop it, and
@@ -2629,6 +2660,8 @@ class keeps), `hard_edge` (`HardEdge::Half`; the rule at 0 bits),
 `thinnest_line` (`None`; the thinnest stroke, in device pixels), `subpixel`
 (`None`; a `SubpixelOrder` draws text in a panel's stripes, above),
 `text_contrast` (0; up to 8 darkens glyph coverage through one curve, above),
+`stem_darkening` (off; on thickens filled glyphs below 24 pixels an em,
+above),
 `cull` and `black` (`Cull::NONE` and `Black::NONE`; the classes a render drops
 or draws in black, above),
 `layout_only` and `no_interpolation` (each off; every image its placeholder

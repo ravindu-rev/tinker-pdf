@@ -96,6 +96,9 @@ pub(crate) struct Key {
     /// The text contrast level its coverage is taken through, 0 for none: a
     /// mask made at one level is never drawn at another.
     pub(crate) contrast: u8,
+    /// Whether its outline is darkened (`Renderer::with_stem_darkening`): a
+    /// darkened mask is never drawn for a plain glyph, nor the other way.
+    pub(crate) darkened: bool,
 }
 
 /// One kept mask.
@@ -226,6 +229,7 @@ mod tests {
             edge: tinker_pdf_raster::HardEdge::Half,
             subpixel: None,
             contrast: 0,
+            darkened: false,
         }
     }
 
@@ -261,8 +265,8 @@ mod tests {
         assert!(Arc::ptr_eq(&hit, &kept), "the very mask, not a copy of it");
         assert_eq!(cache.charged(), 12 * 14 + ENTRY_BYTES);
         // Another phase, another code and another font are other keys, and
-        // so are another text level and another rule (RC-11.5): a mask made
-        // at one is never drawn at another.
+        // so are another text level, another rule (RC-11.5) and a darkened
+        // outline: a mask made at one is never drawn at another.
         for other in [
             key(5 << 16, 65, 4, 0),
             key(5 << 16, 66, 3, 0),
@@ -276,6 +280,10 @@ mod tests {
             Key {
                 bits: 0,
                 edge: tinker_pdf_raster::HardEdge::AnyPart,
+                ..k
+            },
+            Key {
+                darkened: true,
                 ..k
             },
         ] {

@@ -564,6 +564,9 @@ pub struct TileRequest {
     /// The page's text contrast level, for text in the cell
     /// ([`Renderer::with_text_contrast`]).
     pub text_contrast: u8,
+    /// Whether the page's render darkens stems, which text in the cell is
+    /// darkened by too ([`Renderer::with_stem_darkening`]).
+    pub stem_darkening: bool,
     /// The classes of content the page's render drops
     /// (`docs/design/render-controls.md`): the cell's content is drawn
     /// through the same filter, so a cell is culled as the page is
@@ -1206,6 +1209,10 @@ pub struct MaskKey {
     /// The text contrast level its coverage is taken through
     /// ([`Renderer::with_text_contrast`]), 0 for none.
     pub contrast: u8,
+    /// Whether its outline is darkened ([`Renderer::with_stem_darkening`]):
+    /// the amount is a function of [`MaskKey::matrix`], and a glyph large
+    /// enough to take none is not darkened, so it shares the plain mask.
+    pub darkened: bool,
 }
 
 /// What a glyph-mask cache keys a font by: one font wherever a scope names
@@ -1979,6 +1986,9 @@ pub struct Renderer<'g> {
     subpixel: Option<SubpixelOrder>,
     /// The text contrast level, 0 to 8. See [`Renderer::with_text_contrast`].
     text_contrast: u8,
+    /// Whether filled glyphs are darkened. See
+    /// [`Renderer::with_stem_darkening`].
+    stem_darkening: bool,
     /// The contrast curve at `text_contrast`, built once a render, and
     /// `None` at level 0, the identity.
     contrast: Option<Box<[u8; 256]>>,
@@ -2684,6 +2694,7 @@ impl<'g> Renderer<'g> {
             thinnest_line: None,
             subpixel: None,
             text_contrast: 0,
+            stem_darkening: false,
             contrast: None,
             clipping: false,
             cull: tinker_pdf_content::Cull::NONE,
@@ -3176,6 +3187,30 @@ impl<'g> Renderer<'g> {
         self.text_contrast = level.min(glyph::MAX_CONTRAST);
         self.contrast =
             (self.text_contrast > 0).then(|| Box::new(glyph::contrast_table(self.text_contrast)));
+        self
+    }
+
+    /// Whether filled glyphs are darkened (`docs/design/hinting.md`, "Stem
+    /// darkening"): off, the default, draws every glyph as its outline is.
+    ///
+    /// On, a glyph shown in render mode 0, in any paint, solid or pattern, is
+    /// moved outward before it is filled — each contour by
+    /// [`Path::offset`], stems gaining the amount on each side and counters
+    /// losing it — by an amount of its pixels per em `p`, the square root of
+    /// its em-to-device 2x2's determinant: `clamp(24 − p, 0, 16) / 64` of a
+    /// pixel across and half that down, so a quarter of a pixel and an eighth
+    /// at 8 pixels an em and below, falling to none at 24. A glyph turned a
+    /// quarter turn takes across on its own vertical stems still, and one at
+    /// any other angle takes down on both axes. A glyph drawn from its mask
+    /// is darkened in the mask's frame, by the amount of the quantised 2x2 its
+    /// key holds ([`MaskKey::darkened`]), and one drawn as a path in the
+    /// page's, so a tile is the page under it (ruling 5). Strokes, the clip
+    /// modes, a Type 3 glyph's procedure, fills and images are untouched. A
+    /// tiling cell is drawn by a renderer of its own, handed the answer
+    /// through [`TileRequest::stem_darkening`].
+    #[must_use]
+    pub fn with_stem_darkening(mut self, on: bool) -> Self {
+        self.stem_darkening = on;
         self
     }
 
@@ -3771,6 +3806,7 @@ impl<'g> Renderer<'g> {
         glyph: &Glyph,
         placement: &glyph::Placement,
         subpixel: Option<SubpixelOrder>,
+        darkened: bool,
     ) -> MaskKey {
         MaskKey {
             font_id: glyph.font_id,
@@ -3782,6 +3818,7 @@ impl<'g> Renderer<'g> {
             tolerance: self.tolerance.to_bits(),
             subpixel,
             contrast: self.text_contrast,
+            darkened,
         }
     }
 
@@ -3796,14 +3833,15 @@ impl<'g> Renderer<'g> {
         }
     }
 
-    /// The key a glyph's mask, measured in grey or in `subpixel`'s stripes, is
-    /// kept under, or `None` when its font has no identity in the current
-    /// scope and its masks are not kept.
+    /// The key a glyph's mask, measured in grey or in `subpixel`'s stripes and
+    /// darkened or not, is kept under, or `None` when its font has no identity
+    /// in the current scope and its masks are not kept.
     fn glyph_key(
         &self,
         glyph: &Glyph,
         placement: &glyph::Placement,
         subpixel: Option<SubpixelOrder>,
+        darkened: bool,
     ) -> Option<glyph_cache::Key> {
         let font = match self.glyphs.font_identity(glyph.font_id)? {
             FontIdentity::Object(object) => glyph_cache::KeyFont::Object(object),
@@ -3822,6 +3860,7 @@ impl<'g> Renderer<'g> {
             edge: self.mask_rule(),
             subpixel,
             contrast: self.text_contrast,
+            darkened,
         })
     }
 
@@ -5917,6 +5956,7 @@ impl<'g> Renderer<'g> {
             graphics_bits: self.graphics_bits,
             text_bits: self.text_bits,
             text_contrast: self.text_contrast,
+            stem_darkening: self.stem_darkening,
             cull: self.cull,
             black: self.black,
             layout_only: self.layout_only,
@@ -8248,11 +8288,14 @@ impl Renderer<'_> {
                 if self.stopping() {
                     return;
                 }
-                let shared = self.mask_key(glyph, &placement, stripes);
+                // Darkened in the mask's own frame, by the amount of the
+                // quantised 2x2 the keys hold.
+                let darkened = self.stem_darkening && placement.darkens();
+                let shared = self.mask_key(glyph, &placement, stripes, darkened);
                 let key = if self.no_cache {
                     None
                 } else {
-                    self.glyph_key(glyph, &placement, stripes)
+                    self.glyph_key(glyph, &placement, stripes, darkened)
                 };
                 let asked = match key {
                     None => Err(MaskMiss::Unkept),
@@ -8280,6 +8323,7 @@ impl Renderer<'_> {
                                 self.level(),
                                 self.mask_rule(),
                                 self.contrasting(),
+                                darkened,
                                 Some(&stop),
                             )
                             .map(GlyphMask::Grey),
@@ -8289,6 +8333,7 @@ impl Renderer<'_> {
                                 self.tolerance,
                                 order,
                                 self.contrasting(),
+                                darkened,
                                 Some(&stop),
                             )
                             .map(GlyphMask::Stripes),
@@ -8389,6 +8434,14 @@ impl Renderer<'_> {
                 }
                 Segment::Close => path.close(),
             }
+        }
+        // Stem darkening (`docs/design/hinting.md`): a glyph filled and
+        // nothing else, in any paint, is moved outward in the page's frame by
+        // the amount of its own 2x2 before it is filled.
+        if self.stem_darkening && matches!(mode, tinker_pdf_content::TextRenderMode::Fill) {
+            let (horizontal, vertical) =
+                glyph::darkening(combined.a, combined.b, combined.c, combined.d);
+            path = path.offset(horizontal, vertical);
         }
         if mode.paints() {
             self.counts.outlines_filled = self.counts.outlines_filled.saturating_add(1);

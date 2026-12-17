@@ -6285,6 +6285,7 @@ pub(crate) fn paint_cell<G: GlyphSource>(
         .with_hard_edge(request.hard_edge)
         .with_thinnest_line(request.thinnest_line)
         .with_text_contrast(request.text_contrast)
+        .with_stem_darkening(request.stem_darkening)
         .with_controls(request.cull, request.black)
         .with_layout_only(request.layout_only)
         .with_no_interpolation(request.no_interpolation)
@@ -6660,6 +6661,7 @@ impl PageResources {
             hard_edge: request.hard_edge,
             thinnest_line: request.thinnest_line.map(f64::to_bits),
             text_contrast: request.text_contrast,
+            stem_darkening: request.stem_darkening,
             cull: request.cull,
             black: request.black,
             layout_only: request.layout_only,

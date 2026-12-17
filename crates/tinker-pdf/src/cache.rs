@@ -987,6 +987,8 @@ pub(crate) struct CellKey {
     pub(crate) thinnest_line: Option<u64>,
     /// The text contrast level the cell's text is drawn at.
     pub(crate) text_contrast: u8,
+    /// Whether the cell's text is darkened.
+    pub(crate) stem_darkening: bool,
     /// The classes of content the cell's drawing drops, and those it forces
     /// black (`docs/design/render-controls.md`).
     pub(crate) cull: tinker_pdf_content::Cull,
@@ -1112,8 +1114,9 @@ impl KeptCell {
 /// quantised 2x2, the phase and the flattening tolerance
 /// (`tinker_pdf_render::MaskKey`) — with the font as the document names it
 /// across renders ([`MaskFont`]), and the anti-aliasing a render rasterises a
-/// mask with and the order of the stripes it measures one in, so that a hit
-/// is the mask a miss rasterises whichever render asks.
+/// mask with, the order of the stripes it measures one in and whether it
+/// darkens the outline, so that a hit is the mask a miss rasterises whichever
+/// render asks.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct MaskKey {
     /// The font.
@@ -1135,6 +1138,8 @@ pub(crate) struct MaskKey {
     pub(crate) subpixel: Option<tinker_pdf_raster::SubpixelOrder>,
     /// The text contrast level its coverage is taken through, 0 for none.
     pub(crate) contrast: u8,
+    /// Whether its outline is darkened ([`crate::RenderOptions::stem_darkening`]).
+    pub(crate) darkened: bool,
 }
 
 impl MaskKey {
@@ -1150,6 +1155,7 @@ impl MaskKey {
             tolerance: asked.tolerance,
             subpixel: asked.subpixel,
             contrast: asked.contrast,
+            darkened: asked.darkened,
         }
     }
 

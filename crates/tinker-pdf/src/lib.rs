@@ -1126,6 +1126,25 @@ pub struct RenderOptions {
     /// procedure, which paints graphics, keep their coverage. A tile is the
     /// page under it.
     pub text_contrast: u8,
+    /// Whether small text is thickened before it is filled
+    /// (`docs/design/hinting.md`, "Stem darkening"). Off by default, which
+    /// draws every glyph as its outline is.
+    ///
+    /// On, each glyph shown in render mode 0, in a solid colour or a pattern,
+    /// has every contour moved outward — its stems gain the amount on each
+    /// side, its counters lose it — by an amount of its pixels per em `p`,
+    /// the square root of its em-to-device 2x2's determinant: `clamp(24 − p,
+    /// 0, 16) / 64` of a pixel across and half that down. At 8 pixels an em
+    /// and below a vertical stem gains half a pixel and a horizontal one a
+    /// quarter; the gain falls linearly to none at 24 pixels an em. A glyph
+    /// turned a quarter turn still takes the larger amount across its own
+    /// vertical stems, and one at any other angle takes the smaller on both
+    /// axes. Stroked and clipping text, Type 3 glyphs, fills, images,
+    /// `to_svg` and text extraction are untouched. Read by [`Page::render`],
+    /// [`Page::render_form`], [`Page::render_annotation`] and
+    /// [`DisplayList::render`] alike, in a group and in a tiling cell, and a
+    /// tile is the page under it.
+    pub stem_darkening: bool,
     /// Whether the page starts with nothing painted on it rather than white.
     /// Off by default.
     ///
@@ -1376,6 +1395,7 @@ impl Default for RenderOptions {
             thinnest_line: None,
             subpixel: None,
             text_contrast: 0,
+            stem_darkening: false,
             transparent: false,
             premultiplied: false,
             stats: false,
@@ -5147,6 +5167,7 @@ pub(crate) fn open_canvas<'g, S: Drawn>(
         .with_thinnest_line(options.thinnest_line)
         .with_subpixel(options.subpixel.filter(|_| !clear))
         .with_text_contrast(options.text_contrast)
+        .with_stem_darkening(options.stem_darkening)
         .with_controls(options.cull, options.black)
         .with_layout_only(options.layout_only)
         .with_no_interpolation(options.no_interpolation)

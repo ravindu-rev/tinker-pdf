@@ -87,6 +87,45 @@ pub(crate) fn contrast_wide(level: u8, table: &[u8; 256], coverage: u16) -> u16 
     u16::try_from(held).unwrap_or(u16::MAX)
 }
 
+/// The pixels per em at and past which a glyph is not darkened
+/// (`docs/design/hinting.md`, "Stem darkening"): the amount falls by a
+/// sixty-fourth of a pixel a side across, and half that down, for each pixel
+/// an em from 8 up to here.
+const DARKENING_FADES_AT: f64 = 24.0;
+
+/// The amounts stem darkening moves a glyph's outline outward by, per side,
+/// in device pixels, as `(horizontal, vertical)` for the glyph whose
+/// em-to-device 2x2 is `a`, `b`, `c` and `d` (`docs/design/hinting.md`,
+/// "Stem darkening").
+///
+/// Its pixels per em `p` is `sqrt(|ad − bc|)`, which no rotation changes;
+/// across is `clamp(24 − p, 0, 16) / 64` and down half that, so 16/64 and
+/// 8/64 at 8 pixels an em and below, falling linearly to none at 24. An
+/// axis-aligned 2x2 (`b` and `c` zero) takes across on `x` and down on `y`; a
+/// quarter turn (`a` and `d` zero) swaps them, so a glyph's own vertical
+/// stems still take across; any other 2x2 takes down on both, the one amount
+/// that does not depend on the angle and the lighter of the two. A 2x2 whose
+/// size is not a number, or is past every finite one, takes none. Only
+/// `sqrt`, correctly rounded by IEEE 754, and the four operations are used,
+/// so the amount is the same on every target (ruling 4).
+pub(crate) fn darkening(a: f64, b: f64, c: f64, d: f64) -> (f64, f64) {
+    let ppem = (a * d - b * c).abs().sqrt();
+    let short = DARKENING_FADES_AT - ppem;
+    if !short.is_finite() || short <= 0.0 {
+        return (0.0, 0.0);
+    }
+    let short = short.min(16.0);
+    let across = short / 64.0;
+    let down = short / 128.0;
+    if b == 0.0 && c == 0.0 {
+        (across, down)
+    } else if a == 0.0 && d == 0.0 {
+        (down, across)
+    } else {
+        (down, down)
+    }
+}
+
 /// A glyph's shape and where it stands, quantised.
 ///
 /// The 2x2 and the phase are everything a mask depends on besides its outline;
@@ -146,6 +185,21 @@ impl Placement {
         })
     }
 
+    /// The amounts stem darkening moves the outline by under this placement
+    /// ([`darkening`]): a function of the quantised 2x2 a mask is rasterised
+    /// under and keyed by, so the key names the darkened shape.
+    pub(crate) fn darkening(&self) -> (f64, f64) {
+        let local = self.local();
+        darkening(local.a, local.b, local.c, local.d)
+    }
+
+    /// Whether stem darkening changes this placement's outline at all: a
+    /// glyph of 24 pixels an em or more is not darkened, and its mask is the
+    /// undarkened one.
+    pub(crate) fn darkens(&self) -> bool {
+        self.darkening() != (0.0, 0.0)
+    }
+
     /// The transform a mask is rasterised under: the quantised 2x2 and the
     /// phase, with the origin's whole pixel taken off. Every entry is a
     /// dyadic fraction a few bits long, so each is the number it names.
@@ -173,10 +227,16 @@ impl Placement {
 /// quantised, 0 whole or empty by `edge`. The curve comes before the level,
 /// so the level quantises the shaped coverage, and a rule that reads the
 /// shape rather than its coverage is not reached by it.
+/// With `darken`, the outline is first moved outward by the placement's
+/// stem darkening amounts ([`Placement::darkening`]) in the mask's frame.
 /// `None` when the mask would hold more than [`MAX_GLYPH_MASK_PIXELS`] or
 /// stand outside `i32`, which leaves the glyph to the path route; a function
-/// of the outline and the placement alone, so a tile and the page under it
-/// take the same route.
+/// of the outline, the placement and `darken` alone, so a tile and the page
+/// under it take the same route.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "each is a key field the mask is a function of"
+)]
 pub(crate) fn rasterise(
     outline: &Outline,
     placement: &Placement,
@@ -184,9 +244,10 @@ pub(crate) fn rasterise(
     bits: u8,
     edge: HardEdge,
     contrast: Option<&[u8; 256]>,
+    darken: bool,
     stop: Option<&dyn Fn() -> bool>,
 ) -> Option<Mask> {
-    let (path, region) = local_shape(outline, placement)?;
+    let (path, region) = local_shape(outline, placement, darken)?;
     let Some((left, top, width, height)) = region else {
         return Some(Mask::empty(0, 0, 0, 0));
     };
@@ -239,16 +300,17 @@ pub(crate) fn rasterise(
 /// decline the glyph, which leaves it to the path route in stripes, so the
 /// route is the grey glyph's. Each of a pixel's three coverages goes through
 /// the text contrast curve `contrast` where there is one, as a grey glyph's
-/// one does.
+/// one does, and `darken` darkens its outline as it does a grey glyph's.
 pub(crate) fn rasterise_stripes(
     outline: &Outline,
     placement: &Placement,
     tolerance: f64,
     order: SubpixelOrder,
     contrast: Option<&[u8; 256]>,
+    darken: bool,
     stop: Option<&dyn Fn() -> bool>,
 ) -> Option<StripeMask> {
-    let (path, region) = local_shape(outline, placement)?;
+    let (path, region) = local_shape(outline, placement, darken)?;
     let Some((left, top, width, height)) = region else {
         return Some(StripeMask::empty(0, 0, 0, 0));
     };
@@ -284,11 +346,17 @@ pub(crate) fn contrast_stripes(stripes: &mut StripeMask, table: &[u8; 256]) {
 type Region = (i32, i32, u32, u32);
 
 /// A glyph's outline in its own frame — under [`Placement::local`], the
-/// origin's whole pixel taken off — and the pixels its mask covers there: the
-/// outline's bounds rounded out with [`SLACK`] on every side, or `None` for
-/// an outline with no points. `None` for the whole where the mask would hold
-/// more than [`MAX_GLYPH_MASK_PIXELS`] or stand outside `i32`.
-fn local_shape(outline: &Outline, placement: &Placement) -> Option<(Path, Option<Region>)> {
+/// origin's whole pixel taken off, and with `darken` moved outward by the
+/// placement's stem darkening amounts there, which differs from the page's
+/// frame by a whole pixel and a phase alone — and the pixels its mask covers
+/// there: the outline's bounds rounded out with [`SLACK`] on every side, or
+/// `None` for an outline with no points. `None` for the whole where the mask
+/// would hold more than [`MAX_GLYPH_MASK_PIXELS`] or stand outside `i32`.
+fn local_shape(
+    outline: &Outline,
+    placement: &Placement,
+    darken: bool,
+) -> Option<(Path, Option<Region>)> {
     let local = placement.local();
     let mut path = Path::new();
     for segment in &outline.segments {
@@ -321,6 +389,10 @@ fn local_shape(outline: &Outline, placement: &Placement) -> Option<(Path, Option
             }
             Segment::Close => path.close(),
         }
+    }
+    if darken {
+        let (horizontal, vertical) = placement.darkening();
+        path = path.offset(horizontal, vertical);
     }
     let Some((x0, y0, x1, y1)) = path.bounds() else {
         return Some((path, None));
@@ -446,20 +518,48 @@ mod tests {
         big.d = -400.0;
         let placement = Placement::of(&big).expect("a placement");
         assert!(
-            rasterise(&square(), &placement, 0.2, 8, HardEdge::Half, None, None).is_none(),
+            rasterise(
+                &square(),
+                &placement,
+                0.2,
+                8,
+                HardEdge::Half,
+                None,
+                false,
+                None
+            )
+            .is_none(),
             "a 400-pixel square is past the bound and keeps the path route"
         );
         let placement = Placement::of(&at(0.0, 0.0)).expect("a placement");
-        let mask =
-            rasterise(&square(), &placement, 0.2, 8, HardEdge::Half, None, None).expect("a mask");
+        let mask = rasterise(
+            &square(),
+            &placement,
+            0.2,
+            8,
+            HardEdge::Half,
+            None,
+            false,
+            None,
+        )
+        .expect("a mask");
         assert_eq!((mask.width, mask.height), (15, 15));
     }
 
     #[test]
     fn hardening_leaves_every_pixel_whole_or_empty() {
         let placement = Placement::of(&at(0.25, 0.5)).expect("a placement");
-        let mask =
-            rasterise(&square(), &placement, 0.2, 0, HardEdge::Half, None, None).expect("a mask");
+        let mask = rasterise(
+            &square(),
+            &placement,
+            0.2,
+            0,
+            HardEdge::Half,
+            None,
+            false,
+            None,
+        )
+        .expect("a mask");
         assert!(mask.data.iter().all(|v| *v == 0 || *v == 255));
         assert!(mask.data.contains(&255));
     }
@@ -472,27 +572,63 @@ mod tests {
     #[test]
     fn a_glyph_mask_keeps_its_level_and_its_rule() {
         let placement = Placement::of(&at(0.25, 0.5)).expect("a placement");
-        let soft =
-            rasterise(&square(), &placement, 0.2, 8, HardEdge::Half, None, None).expect("a mask");
+        let soft = rasterise(
+            &square(),
+            &placement,
+            0.2,
+            8,
+            HardEdge::Half,
+            None,
+            false,
+            None,
+        )
+        .expect("a mask");
         assert!(soft.data.iter().any(|v| *v != 0 && *v != 255));
         for bits in 0..=8u8 {
             let mut want = soft.clone();
             want.quantise(bits);
-            let got = rasterise(&square(), &placement, 0.2, bits, HardEdge::Half, None, None)
-                .expect("a mask");
+            let got = rasterise(
+                &square(),
+                &placement,
+                0.2,
+                bits,
+                HardEdge::Half,
+                None,
+                false,
+                None,
+            )
+            .expect("a mask");
             assert_eq!(got.data, want.data, "{bits} bits");
             for edge in [HardEdge::Centre, HardEdge::AnyPart] {
                 if bits != 0 {
-                    let read = rasterise(&square(), &placement, 0.2, bits, edge, None, None)
+                    let read = rasterise(&square(), &placement, 0.2, bits, edge, None, false, None)
                         .expect("a mask");
                     assert_eq!(read.data, want.data, "{bits} bits: {edge:?} is not read");
                 }
             }
         }
-        let centred =
-            rasterise(&square(), &placement, 0.2, 0, HardEdge::Centre, None, None).expect("a mask");
-        let touched = rasterise(&square(), &placement, 0.2, 0, HardEdge::AnyPart, None, None)
-            .expect("a mask");
+        let centred = rasterise(
+            &square(),
+            &placement,
+            0.2,
+            0,
+            HardEdge::Centre,
+            None,
+            false,
+            None,
+        )
+        .expect("a mask");
+        let touched = rasterise(
+            &square(),
+            &placement,
+            0.2,
+            0,
+            HardEdge::AnyPart,
+            None,
+            false,
+            None,
+        )
+        .expect("a mask");
         for (edge, mask) in [(HardEdge::Centre, &centred), (HardEdge::AnyPart, &touched)] {
             assert_eq!(
                 (mask.x0, mask.y0, mask.width, mask.height),
@@ -507,6 +643,173 @@ mod tests {
         assert_ne!(
             centred.data, touched.data,
             "the square's rim parts the two rules"
+        );
+    }
+
+    /// **The darkening amount is the design's table** (FT-04a.3): an upright
+    /// glyph of `p` pixels an em takes `clamp(24 − p, 0, 16) / 64` of a pixel
+    /// across and half that down, exactly, mirrored or not; below 8 it holds
+    /// at 8's, from 24 up it is none, and a size between two rows lies
+    /// between them. A 2x2 whose size is not a number, or not finite, takes
+    /// none.
+    #[test]
+    fn the_darkening_amount_is_the_design_s_table() {
+        let rows = [
+            (1.0, 16.0 / 64.0, 8.0 / 64.0),
+            (8.0, 16.0 / 64.0, 8.0 / 64.0),
+            (9.0, 15.0 / 64.0, 15.0 / 128.0),
+            (10.0, 14.0 / 64.0, 7.0 / 64.0),
+            (11.0, 13.0 / 64.0, 13.0 / 128.0),
+            (12.0, 12.0 / 64.0, 6.0 / 64.0),
+            (13.0, 11.0 / 64.0, 11.0 / 128.0),
+            (14.0, 10.0 / 64.0, 5.0 / 64.0),
+            (15.0, 9.0 / 64.0, 9.0 / 128.0),
+            (16.0, 8.0 / 64.0, 4.0 / 64.0),
+            (20.0, 4.0 / 64.0, 2.0 / 64.0),
+            (24.0, 0.0, 0.0),
+            (100.0, 0.0, 0.0),
+        ];
+        for (ppem, across, down) in rows {
+            let want = (across, down);
+            assert_eq!(darkening(ppem, 0.0, 0.0, -ppem), want, "{ppem} an em");
+            assert_eq!(darkening(-ppem, 0.0, 0.0, ppem), want, "{ppem}, mirrored");
+            assert_eq!(darkening(ppem, 0.0, 0.0, ppem), want, "{ppem}, y up");
+        }
+        let (across, down) = darkening(12.5, 0.0, 0.0, -12.5);
+        assert_eq!((across, down), (11.5 / 64.0, 11.5 / 128.0));
+        assert!(11.0 / 64.0 < across && across < 12.0 / 64.0);
+        for odd in [
+            [f64::NAN, 0.0, 0.0, 1.0],
+            [f64::INFINITY, 0.0, 0.0, 1.0],
+            [1e200, 0.0, 0.0, 1e200],
+            [1e200, 1e200, 1e200, 1e200],
+            [0.0, 0.0, 0.0, 0.0],
+        ] {
+            let [a, b, c, d] = odd;
+            let want = if a == 0.0 {
+                (16.0 / 64.0, 16.0 / 64.0 / 2.0)
+            } else {
+                (0.0, 0.0)
+            };
+            assert_eq!(darkening(a, b, c, d), want, "{odd:?}");
+        }
+    }
+
+    /// **Which axis takes which amount** (FT-04a.3): a quarter turn takes
+    /// across on `y`, where its own vertical stems lie, and down on `x`;
+    /// a skew, or a turn of any other angle, takes down on both.
+    #[test]
+    fn a_quarter_turn_swaps_the_axes_and_any_other_angle_takes_down_on_both() {
+        let (across, down) = (12.0 / 64.0, 6.0 / 64.0);
+        assert_eq!(darkening(0.0, 12.0, 12.0, 0.0), (down, across));
+        assert_eq!(darkening(0.0, -12.0, 12.0, 0.0), (down, across));
+        assert_eq!(darkening(12.0, 0.0, 3.0, -12.0), (down, down), "a skew");
+        let leg = 6.0 * 2f64.sqrt();
+        let (horizontal, vertical) = darkening(leg, leg, -leg, leg);
+        assert_eq!(horizontal, vertical, "an eighth of a turn");
+        assert!((horizontal - down).abs() < 1e-12, "{horizontal}");
+    }
+
+    /// **A darkened mask is its outline moved out by the amount**
+    /// (FT-04a.3): the em square at 12.5 pixels an em, darkened, is wider
+    /// across its middle row by twice across, within the 1/64 pixel the
+    /// grid allows a vertical edge pair, and taller down its middle column by
+    /// twice down, within the 9/128 it allows a horizontal pair
+    /// (`docs/design/hinting.md`); the plain mask is the square's own width
+    /// and height. At 24 pixels an em the darkened mask is the plain one,
+    /// byte for byte, and the placement says it does not darken.
+    #[test]
+    fn a_darkened_mask_is_its_outline_moved_out_by_the_amount() {
+        let across_row = |mask: &Mask, y: i32| {
+            let row = usize::try_from(y - mask.y0).expect("a row of the mask");
+            let width = usize::try_from(mask.width).expect("a width");
+            let sum: u32 = mask.data[row * width..(row + 1) * width]
+                .iter()
+                .map(|v| u32::from(*v))
+                .sum();
+            f64::from(sum) / 255.0
+        };
+        let down_column = |mask: &Mask, x: i32| {
+            let column = usize::try_from(x - mask.x0).expect("a column of the mask");
+            let width = usize::try_from(mask.width).expect("a width");
+            let sum: u32 = mask
+                .data
+                .iter()
+                .skip(column)
+                .step_by(width)
+                .map(|v| u32::from(*v))
+                .sum();
+            f64::from(sum) / 255.0
+        };
+        let placement = Placement::of(&at(0.0, 0.0)).expect("a placement");
+        assert!(placement.darkens());
+        let (across, down) = placement.darkening();
+        assert_eq!((across, down), (11.5 / 64.0, 11.5 / 128.0));
+        let mask = |darken| {
+            rasterise(
+                &square(),
+                &placement,
+                0.2,
+                8,
+                HardEdge::Half,
+                None,
+                darken,
+                None,
+            )
+            .expect("a mask")
+        };
+        let (plain, dark) = (mask(false), mask(true));
+        // The square stands over x 0 to 12.5 and y -12.5 to 0; row -7 and
+        // column 6 are inside it, clear of its edges.
+        for (got, want, within, what) in [
+            (across_row(&plain, -7), 12.5, 1.0 / 64.0, "plain width"),
+            (down_column(&plain, 6), 12.5, 9.0 / 128.0, "plain height"),
+            (
+                across_row(&dark, -7),
+                12.5 + 2.0 * across,
+                1.0 / 64.0,
+                "darkened width",
+            ),
+            (
+                down_column(&dark, 6),
+                12.5 + 2.0 * down,
+                9.0 / 128.0,
+                "darkened height",
+            ),
+        ] {
+            assert!((got - want).abs() <= within, "{what}: {got} against {want}");
+        }
+
+        let mut large = at(0.0, 0.0);
+        large.a = 24.0;
+        large.d = -24.0;
+        let placement = Placement::of(&large).expect("a placement");
+        assert!(!placement.darkens());
+        let shape = |mask: Mask| (mask.x0, mask.y0, mask.width, mask.height, mask.data);
+        let plain = rasterise(
+            &square(),
+            &placement,
+            0.2,
+            8,
+            HardEdge::Half,
+            None,
+            false,
+            None,
+        );
+        let dark = rasterise(
+            &square(),
+            &placement,
+            0.2,
+            8,
+            HardEdge::Half,
+            None,
+            true,
+            None,
+        );
+        assert_eq!(
+            dark.map(shape),
+            plain.map(shape),
+            "24 pixels an em is not darkened"
         );
     }
 
