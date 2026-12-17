@@ -64,4 +64,4 @@ pub use tokenizer::{Token, Tokenizer};
 pub use word_boxes::{
     LineDirection, WordBlock, WordBox, WordBoxes, WordLine, WordPage, WordParagraph, TSV_HEADER,
 };
-pub use words::{sentence_boundaries, word_boundaries, TextWord};
+pub use words::{is_word, sentence_boundaries, word_boundaries, TextWord};

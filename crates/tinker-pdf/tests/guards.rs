@@ -212,6 +212,18 @@ const ROSTER: &[Guard] = &[
         )
     },
     Guard {
+        file: "text_index.rs",
+        state: State::Landed,
+        ..owed(
+            "A2",
+            "the text index: work over 4n one-page documents of words of their own at most \
+             4.4 x work over n",
+            "building_the_index_is_counted_linear",
+            "FT-22",
+            "FT-22.2",
+        )
+    },
+    Guard {
         state: State::Landed,
         ..owed(
             "A3",
@@ -387,6 +399,7 @@ const SOURCES: &[(&str, &str)] = &[
     ("guard_allocations.rs", include_str!("guard_allocations.rs")),
     ("images.rs", include_str!("images.rs")),
     ("jpx_images.rs", include_str!("jpx_images.rs")),
+    ("text_index.rs", include_str!("text_index.rs")),
 ];
 
 /// The other sources the suite is built from, which hold no guard.

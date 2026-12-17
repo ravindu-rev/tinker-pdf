@@ -562,8 +562,11 @@ fn terminate(so_far: Option<Terminated>, next: SentenceBreak) -> Option<Terminat
 }
 
 /// Whether a segment is a word rather than the space or punctuation between
-/// words — see the module documentation.
-pub(crate) fn is_word(segment: &str) -> bool {
+/// words — see the module documentation: the test
+/// [`crate::TextLine::words`] keeps a segment of [`word_boundaries`] by, and
+/// the one a caller segmenting other text with it keeps a word by.
+#[must_use]
+pub fn is_word(segment: &str) -> bool {
     segment.chars().any(|c| {
         c.is_alphanumeric()
             || matches!(

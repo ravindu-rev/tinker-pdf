@@ -98,6 +98,7 @@ pub mod structure;
 pub mod subset;
 mod svg_out;
 pub mod tables;
+mod text_index;
 mod text_order;
 mod vector;
 pub mod verdict;
@@ -401,6 +402,12 @@ pub use soft_proof::{IntentProof, SoftProof};
 pub use stats::Stats;
 /// A page written as SVG 1.1: [`Page::to_svg`], and what it could not say.
 pub use svg_out::{Rasterised, Svg, SvgOptions, SvgWarning, MAX_SVG_BYTES};
+/// A full-text index over many documents, built a document at a time from
+/// the text a document search reads: [`TextIndex`]
+/// (`docs/design/text-index.md`).
+pub use text_index::{
+    DocumentId, IndexError, IndexOptions, IndexedWord, Posting, TextIndex, MAX_DOCUMENT_WORDS,
+};
 pub use tinker_pdf_color::icc::DestinationError;
 /// What a soft proof shows its device's paper as, and why profile bytes make
 /// no soft proof: [`SoftProof::new`]'s, the colour crate's own

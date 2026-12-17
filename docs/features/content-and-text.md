@@ -1286,6 +1286,62 @@ could not be read. `tools/tpdf/src/grep.rs`'s tests run it over `testdata/`:
 `outline-3level.pdf`'s outline, and the two encrypted fixtures named when no
 password is given.
 
+### The text index
+
+`TextIndex` is a full-text index over many documents
+([design](../design/text-index.md)): `TextIndex::new(&IndexOptions)` makes an
+empty one and `add(&Document)` adds a document's words and hands back its
+`DocumentId`, the documents counted from 0 in the order added.
+`IndexOptions` holds the fields of `DocumentSearchOptions` that decide a
+document search's text — its `SearchOptions` fold, `keep_lines`,
+`keep_paragraphs` and `keep_hyphens` — and `IndexOptions::search_options`
+is the search that reads the same text: the page text alone, read by one
+walk of the joined text both share, so an index and a cursor built with the
+same options read the same lines, joins and fold. `whole_word` is ignored,
+since every term is a whole word.
+
+- **A word** is a segment of that text between two UAX #29 boundaries,
+  computed a chunk at a time as a whole-word search computes them, that holds
+  a letter or a digit — the segments `TextLine::words` keeps — and the space
+  and punctuation between words take no position. A word a hyphen join mends
+  across a line or a page is one word.
+- **A term** is a word in the search's fold: lower-cased unless case is
+  significant, its diacritics removed where they are not.
+- **A position** is a word's ordinal in its document from 0, over every page;
+  **a run** is a stretch no boundary cuts, a line with `keep_lines`, a block
+  with `keep_paragraphs`, otherwise the document, counted from 0.
+- **A word's place** is kept in its document's word table:
+  `TextIndex::word(document, position)` answers an `IndexedWord` with its
+  page (its first glyph's), its run, its text as the page states it — a
+  hyphen a join removed left out — and, as `PageQuads`, a quad for each line
+  it lies on, the quad a search hit over the same glyphs carries, so a word
+  mended across a page break is boxed on both pages.
+
+The dictionary is a trie over the terms' scalar values, its children sorted,
+so a term costs its length in nodes however many terms it holds, and its
+nodes in order are the sorted dictionary. A document's words are read whole,
+then sorted by term once and merged into the dictionary, each term's
+positions appended; documents are added in order, so every term's postings
+stay in document and position order and nothing is sorted again.
+`TextIndex::postings(word)` folds `word` as the index folded its terms and
+answers where that term stands, each `Posting` its document, its page and its
+position, in that order, and nothing for text that folds to no word or to
+more than one; `terms()` lists the dictionary, sorted by scalar value;
+`documents()` and `word_count(document)` count what it holds. Nothing in it is
+hashed, so an index of the same documents is the same on every target, and
+it is `Send` and `Sync`.
+
+A document no password has opened, or encrypted with a handler this build
+does not implement, is refused as `IndexError::Unreadable` with the reason a
+document search names, and one of more than `MAX_DOCUMENT_WORDS`, 2^22,
+words as `IndexError::TooManyWords`; either leaves the index as it was,
+since nothing is added until the whole document is read.
+`TextIndex::add_counted` counts what an addition did: the page count, each
+page's lookup and text, and the words read (`Stats::index_words`), the
+postings written (`index_postings`) and the dictionary's nodes entered
+(`index_term_steps`) — at most `2W + C` of the last three for `W` words of
+`C` scalar values.
+
 ### Link detection
 
 `Page::detected_links()` finds the links a page's text writes and reports
@@ -1337,7 +1393,8 @@ and punctuation between words are segments too, and are not returned: a
 segment is a word when it holds a letter or a digit (`Word_Break` `ALetter`,
 `Hebrew_Letter`, `Numeric` or `Katakana`, or Unicode `Alphabetic` or
 `Numeric`, which is how an ideograph is a word of its own).
-`tinker_pdf_content::word_boundaries` is the unfiltered segmentation.
+`tinker_pdf_content::word_boundaries` is the unfiltered segmentation, and
+`tinker_pdf_content::is_word` the test a segment is kept by.
 
 The rules are the default ones, untailored, and UAX #29 names their limit:
 scripts written without spaces between words need a dictionary, which this
@@ -1939,6 +1996,8 @@ crate has an API of its own; see [architecture](../architecture.md).
 | More than 4 096 open marked-content scopes | `MAX_MARKED_CONTENT_DEPTH` | scopes past the cap go unreported, and unreported means *visible* — a runaway stream must not hide a page | 14.6.2 |
 | A document search reading an attached PDF more than 4 levels down, an attachment decoding to more than 32 MiB, or more than 256 attachments in one search | `UnsearchedReason::TooDeep`, `TooLarge` and `TooMany` beside `MAX_ATTACHMENT_DEPTH`, `MAX_ATTACHMENT_BYTES` and `MAX_SEARCHED_ATTACHMENTS` | each attachment past a cap is named in `DocumentSearch::unsearched` with its path, never counted as having no hit (ruling 10) | [design](../design/document-search.md) |
 | A document search reaching a document no password opens: the document searched, or an attached PDF the empty password does not open | `UnsearchedReason::PasswordRequired`, `UnsupportedEncryption` | the search has no password of its own to try but the empty one; the document is named in `unsearched` and nothing in it is read | [design](../design/document-search.md) |
+| A document added to a text index that no password has opened, or encrypted with a handler this build does not implement | `IndexError::Unreadable(UnsearchedReason)` | the index reads no text it cannot read, and a document refused leaves it as it was, so an absent word is never one the index could not see (ruling 10) | [design](../design/text-index.md) |
+| A document of more than 2^22 words added to a text index | `IndexError::TooManyWords`, beside `MAX_DOCUMENT_WORDS` | a word costs about a hundred bytes of postings, place and quads; the document is refused whole with the index as it was, rather than indexed in part, which would answer every later word as absent | [design](../design/text-index.md) |
 | Text shaping while **reading** — Arabic joining, ligature substitution | — | the producer positioned every glyph and re-shaping them would be wrong; a ligature extracts as whatever its `/ToUnicode` says, and `TextOptions::split_ligatures` divides its box among the letters that names, which shapes nothing. Bidi *reordering* is not refused: ruling 14 puts a right-to-left line into logical order | [design/shaping.md](../design/shaping.md) |
 | L4 mirroring undone in extraction, and the paragraph as a bidi unit | — | ruling 14 resolves each line alone and swaps no character: whether a producer's `/ToUnicode` names a mirrored glyph's character or its shape is not on the page. Alone, on a page that declares no direction for it (a structure element's `/WritingMode`, above), a line of a right-to-left paragraph that holds nothing left to right and opens with a mark of `Bidi_Class` `CS`, `ON`, `ES` or `ET` that is not `Ps` or `Pi` — a dash, a bullet, `*`, `#`, `%`, an ellipsis, a straight or closing-form quotation mark used to open; `— שלום` — draws as a quoted word and its trailing mark, and reads `שלום —`: the comma tie-break's known limit, pinned by `a_right_to_left_line_opening_with_a_dash_reads_the_dash_last`. Not with an opening bracket or quotation mark where `/ToUnicode` names the typed character (`(١) بند`, `“שלום`; `a_right_to_left_line_opening_with_a_bracket_or_quotation_mark_reads_as_typed`) — where it names the mirrored glyph, `»` for `«`, the line reads like a dash — nor with a European number after the mark (`(1) פריט`, `— 2026 שלום`, `• 5 תפוחים`, which no left-to-right paragraph draws; `a_right_to_left_line_opening_with_a_mark_and_a_number_reads_as_typed`); still with Arabic-Indic digits, `— ١ بند` reading `١ بند —`, or a number further on, `— שלום 5 חו`. A mark of several characters reads reversed as well, in the order drawn: the line `<p dir="rtl">?! שלום</p>` draws reads `שלום !?` where nothing declares its direction. The EPUB writer's book declares it, and reads `?! שלום` as typed, the mark styled apart or not (`a_run_of_neutrals_opening_a_right_to_left_line_is_drawn_as_typed`) | ruling 14 |
 | Telling apart two texts UAX #9 draws alike | — | the algorithm is not one-to-one, so no reader can: `logical_order` returns the first order its search reaches that draws the line, and says which (`שלום now 2026`, not `שלום 2026 now`). Some of `BidiCharacterTest.txt`'s lines, each holding a bracket pair, read back as another text the same picture could be (N0 pairs brackets in logical order, and they are drawn mirrored). The paragraph's direction is such a choice where the line alone cannot make it: with no `dir`, a line with Arabic at both ends and a Latin run in brackets between, `… عوامل عدّة (HDAC). وقد …`, is a left-to-right paragraph's, its pair drawn facing inward — exactly the line a right-to-left paragraph whose `/ToUnicode` names the mirrored glyph draws for `وقد … (HDAC) … عوامل عدّة` — and on a page that declares no direction for it, it reads as that one, `(HDAC).` coming back `.)HDAC(`: both readings draw the line, and ruling 14's bracket tie-break counts only a pair facing outward. A page that declares the line's direction (a structure element's `/WritingMode`, above) reads it as typed, as the EPUB writer's book does. Pinned by `a_dirless_line_with_arabic_at_both_ends_and_latin_in_brackets_reads_as_its_drawn_alike_twin` | ruling 14 |
@@ -2269,6 +2328,23 @@ and one past the count cap named, and the committed AES-256 fixture attached
 and named `PasswordRequired` beside one the empty password opens; the
 module's own tests count the pages a forward search extracts.
 `bounds_ledger.rs` holds the three caps to their rows.
+
+`crates/tinker-pdf/tests/text_index.rs` holds the text index on built
+documents: every word `TextLine::words` and the hyphen joins give — a word
+mended across a line and one across a page break among them — at its
+position in its document, with its page, its run, its stated text and the
+quads `TextLine::span_quad` gives its glyphs, and posted under its folded term
+at exactly the positions that term has, the dictionary every term sorted
+(`every_word_is_posted_at_its_position`); a page of words differing in case
+and accent indexed in each of the four folds, its terms exactly its words so
+folded (`folding_follows_the_options_the_index_was_built_with`); the work of
+indexing four times as many one-page documents, each bringing words of its
+own, within A2's bound of the work of indexing the first set, one addition's
+own counts `W`, `W` and `C` (`building_the_index_is_counted_linear`, in MS-01's
+guard roster); and an encrypted document and one a word past the cap refused
+by name with the index equal to what it was. The module's own tests hold the
+trie's order and its postings' and a word table's places. `bounds_ledger.rs`
+holds `MAX_DOCUMENT_WORDS` to its row.
 
 The `text` and `optional` determinism render fingerprints in
 `crates/tinker-pdf/tests/determinism.rs` exercise this path directly. The

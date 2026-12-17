@@ -392,6 +392,23 @@ pub struct Stats {
     /// Counted by this crate's writer, from the passes
     /// `tinker-pdf-crypto`'s side-by-side seal hands back as a value.
     pub stream_seal_passes: u64,
+    /// Words the text index read from a document's text, each with its term
+    /// and its place, whether or not the document was then added
+    /// (`docs/design/text-index.md`).
+    ///
+    /// Counted by the facade's text index.
+    pub index_words: u64,
+    /// Postings the text index wrote: one for each word of a document it
+    /// added.
+    ///
+    /// Counted with `index_words`.
+    pub index_postings: u64,
+    /// Nodes of the text index's dictionary a document's terms entered: one
+    /// for each scalar value of each distinct term it added, a node made or
+    /// found, so a term costs its length however many the dictionary holds.
+    ///
+    /// Counted with `index_words`.
+    pub index_term_steps: u64,
     /// The most bytes a JPEG decode held at once beside the image it decoded
     /// into: its coefficients, its component planes and the strip it handed
     /// on, every buffer sized from the image. A maximum, as
@@ -634,6 +651,12 @@ pub enum Counter {
     SearchSteps,
     /// [`Stats::pattern_states_entered`].
     PatternStatesEntered,
+    /// [`Stats::index_words`].
+    IndexWords,
+    /// [`Stats::index_postings`].
+    IndexPostings,
+    /// [`Stats::index_term_steps`].
+    IndexTermSteps,
     /// [`Stats::group_buffer_pixels`].
     GroupBufferPixels,
     /// [`Stats::group_bound_pixels`].
@@ -734,6 +757,9 @@ impl Stats {
             self.search_steps,
             self.pattern_states_entered,
             self.stream_seal_passes,
+            self.index_words,
+            self.index_postings,
+            self.index_term_steps,
         ]
         .into_iter()
         .fold(0u64, u64::saturating_add)
@@ -787,6 +813,9 @@ impl Stats {
             Counter::WordBoundariesComputed => &mut self.word_boundaries_computed,
             Counter::SearchSteps => &mut self.search_steps,
             Counter::PatternStatesEntered => &mut self.pattern_states_entered,
+            Counter::IndexWords => &mut self.index_words,
+            Counter::IndexPostings => &mut self.index_postings,
+            Counter::IndexTermSteps => &mut self.index_term_steps,
             Counter::GroupBufferPixels => &mut self.group_buffer_pixels,
             Counter::GroupBoundPixels => &mut self.group_bound_pixels,
             Counter::SoftMaskPixels => &mut self.soft_mask_pixels,
@@ -911,6 +940,9 @@ impl Add for Stats {
             stream_seal_passes: self
                 .stream_seal_passes
                 .saturating_add(other.stream_seal_passes),
+            index_words: self.index_words.saturating_add(other.index_words),
+            index_postings: self.index_postings.saturating_add(other.index_postings),
+            index_term_steps: self.index_term_steps.saturating_add(other.index_term_steps),
             jpeg_held: self.jpeg_held.max(other.jpeg_held),
             jpeg_samples_transformed: self
                 .jpeg_samples_transformed
@@ -1114,7 +1146,7 @@ mod tests {
 
     /// Every counter of a step, so a test of one property covers them all;
     /// [`PLACES`] holds the two that count where a part ran.
-    const ALL: [Counter; 43] = [
+    const ALL: [Counter; 46] = [
         Counter::GlyphsShown,
         Counter::OutlinesFilled,
         Counter::GlyphMasksRasterised,
@@ -1158,6 +1190,9 @@ mod tests {
         Counter::SearchSteps,
         Counter::PatternStatesEntered,
         Counter::StreamSealPasses,
+        Counter::IndexWords,
+        Counter::IndexPostings,
+        Counter::IndexTermSteps,
     ];
 
     /// The counters of where a pooled operation's parts ran.

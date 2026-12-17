@@ -57,13 +57,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use tinker_pdf_content::{
-    hyphen_join, word_boundaries, Needle, Quad, SearchOptions, TextBlock, TextChar, TextLine,
-    TextPage, WritingMode,
+    hyphen_join, is_word, word_boundaries, Needle, Quad, SearchOptions, TextBlock, TextChar,
+    TextLine, TextPage, WritingMode,
 };
 use tinker_pdf_cos::{FieldKind, FieldValue, ObjRef, OutlineItem};
 
 use crate::annotations::RichText;
-use crate::{Document, DocumentError};
+use crate::{Document, DocumentError, Stats, TextOptions};
 
 /// How [`Document::search`] reads a document: the page search's options, and
 /// how the lines it reads are joined.
@@ -476,8 +476,9 @@ impl Document {
     }
 }
 
-/// Why `doc` cannot be read, as a search names it; `None` when it can.
-fn unreadable(doc: &Document) -> Option<UnsearchedReason> {
+/// Why `doc` cannot be read, as a search names it — and the text index, which
+/// refuses it for the same reason; `None` when it can.
+pub(crate) fn unreadable(doc: &Document) -> Option<UnsearchedReason> {
     match doc.readable() {
         Ok(()) => None,
         Err(DocumentError::PasswordRequired) => Some(UnsearchedReason::PasswordRequired),
@@ -1560,6 +1561,10 @@ struct Reader {
     pages: BTreeMap<u32, Arc<PageText>>,
     /// How many pages the search has extracted.
     pages_read: u64,
+    /// What reading the pages did, for a reader asked to count — the text
+    /// index's walk: the page count, and each page's lookup and text. `None`
+    /// for a search, which counts nothing.
+    counted: Option<Stats>,
 }
 
 /// How many pages a search keeps beside the ones its scan stands on.
@@ -1576,6 +1581,28 @@ impl Reader {
             items: None,
             pages: BTreeMap::new(),
             pages_read: 0,
+            counted: None,
+        }
+    }
+
+    /// The page text's reader for a walk, which finds nothing and reads the
+    /// text a chunk at a time, counting what it reads when `counting`.
+    fn walk(doc: &Document, options: &DocumentSearchOptions, counting: bool) -> Reader {
+        let (page_count, counted) = if counting {
+            let (count, stats) = doc.page_count_counted();
+            (count, Some(stats))
+        } else {
+            (doc.page_count(), None)
+        };
+        Reader {
+            doc: doc.clone(),
+            options: options.clone(),
+            needle: None,
+            page_count,
+            items: None,
+            pages: BTreeMap::new(),
+            pages_read: 0,
+            counted,
         }
     }
 
@@ -1594,6 +1621,7 @@ impl Reader {
             items: Some(items),
             pages: BTreeMap::new(),
             pages_read: 0,
+            counted: None,
         }
     }
 
@@ -1634,11 +1662,24 @@ impl Reader {
                     .map_or("", |item| item.text.as_str()),
             )),
             None => {
-                let text = self
-                    .doc
-                    .page(index)
-                    .map(|page| page.text())
-                    .unwrap_or_default();
+                let text = match self.counted.as_mut() {
+                    // The counted doors read the same page and the same text,
+                    // to the byte.
+                    Some(total) => {
+                        let (page, lookup) = self.doc.page_counted(index);
+                        *total += lookup;
+                        page.map_or_else(TextPage::default, |page| {
+                            let (text, extracted) = page.text_counted(&TextOptions::default());
+                            *total += extracted;
+                            text
+                        })
+                    }
+                    None => self
+                        .doc
+                        .page(index)
+                        .map(|page| page.text())
+                        .unwrap_or_default(),
+                };
                 self.pages_read += 1;
                 Arc::new(PageText::read(text))
             }
@@ -1903,14 +1944,7 @@ impl Reader {
             }
         };
         let boundaries = if search.whole_word {
-            let left = if before == Side::Space { " " } else { "" };
-            let right = if end == End::Open { " " } else { "" };
-            let padded = format!("{left}{text}{right}");
-            word_boundaries(&padded)
-                .into_iter()
-                .filter_map(|at| at.checked_sub(left.len()))
-                .filter(|&at| at <= text.len())
-                .collect()
+            run_boundaries(&text, before, end)
         } else {
             Vec::new()
         };
@@ -2060,6 +2094,200 @@ fn ends_block(page: &PageText, line: u32) -> bool {
         (Some(this), Some(after)) => after.block != this.block,
         _ => true,
     }
+}
+
+/// A chunk's UAX #29 word boundaries as its run reads them, offsets into
+/// `text`, its folded text: computed with a space beside an end that meets a
+/// space and nothing beside one that meets the run's edge, which are the run's
+/// own boundaries there, since no `Word_Break` rule looks past a space.
+fn run_boundaries(text: &str, before: Side, end: End) -> Vec<usize> {
+    let left = if before == Side::Space { " " } else { "" };
+    let right = if end == End::Open { " " } else { "" };
+    let padded = format!("{left}{text}{right}");
+    word_boundaries(&padded)
+        .into_iter()
+        .filter_map(|at| at.checked_sub(left.len()))
+        .filter(|&at| at <= text.len())
+        .collect()
+}
+
+/// A document's page text read forwards a chunk at a time, as a search with
+/// the same options reads it — the text the text index takes its words from
+/// (`crate::text_index`, `docs/design/text-index.md`), so that an index and a
+/// cursor built with the same options read the same text.
+///
+/// Each page is extracted once, when the walk reaches it; a walk asked to
+/// count counts the page count, each page's lookup and each page's text.
+pub(crate) struct Walk {
+    reader: Reader,
+    /// Where the next chunk starts and what meets its start; `None` past the
+    /// text's end.
+    next: Option<(LineAt, Side)>,
+    /// The run the next chunk is in, counted from 0.
+    run: u32,
+}
+
+/// One word of a document's page text as [`Walk`] reads it: a segment of a
+/// chunk's folded text between two UAX #29 boundaries of its run that holds a
+/// letter or a digit. Lent to the reader of the walk while the walk reads on.
+pub(crate) struct WalkedWord<'a> {
+    /// The word as the search's fold reads it: the segment itself.
+    pub(crate) term: &'a str,
+    /// The page its first glyph is on.
+    pub(crate) page: u32,
+    /// The run it is in, counted from 0 over the document.
+    pub(crate) run: u32,
+    /// A quad for each line it lies on, each with its page: the quad
+    /// [`TextLine::span_quad`] gives its glyphs there, as a hit over them is
+    /// boxed.
+    pub(crate) quads: &'a [(u32, Quad)],
+    /// Its glyphs' text as a hit over them states it.
+    pub(crate) text: &'a str,
+}
+
+impl Walk {
+    /// A walk of `doc`'s page text read with `options`, its sources ignored,
+    /// counting what it reads when `counting`.
+    pub(crate) fn new(doc: &Document, options: &DocumentSearchOptions, counting: bool) -> Walk {
+        let mut reader = Reader::walk(doc, options, counting);
+        let next = reader.first_line_from(0, 0).map(|at| (at, Side::Edge));
+        Walk {
+            reader,
+            next,
+            run: 0,
+        }
+    }
+
+    /// The words of the next chunk, each handed to `each` in order; whether
+    /// the walk goes on: `false` past the text's end, where there is no chunk
+    /// to read, and once `each` answers `false`, which stops it there.
+    pub(crate) fn next_chunk(&mut self, each: &mut dyn FnMut(WalkedWord<'_>) -> bool) -> bool {
+        let Some((start, before)) = self.next else {
+            return false;
+        };
+        let chunk = self.reader.chunk(start, before);
+        let keep_hyphens = self.reader.options.keep_hyphens;
+        if !chunk_words(&chunk, before, keep_hyphens, self.run, each) {
+            self.next = None;
+            return false;
+        }
+        self.next = match self.reader.after_space(chunk.end, chunk.last_line()) {
+            Some(next) => Some((next, Side::Space)),
+            // The run ends here: the next line with text starts another.
+            None => {
+                let next = chunk
+                    .last_line()
+                    .and_then(|last| self.reader.next_line(last));
+                if next.is_some() {
+                    self.run = self.run.saturating_add(1);
+                }
+                next.map(|at| (at, Side::Edge))
+            }
+        };
+        true
+    }
+
+    /// What the walk has read so far, where it counts; nothing where not.
+    pub(crate) fn stats(&self) -> Stats {
+        self.reader.counted.unwrap_or_default()
+    }
+}
+
+/// `chunk`'s words, read in run `run` with `before` meeting its start, each
+/// mapped to the glyphs its bytes cover as a hit's are (`Stream::covered`): a
+/// glyph whose piece ends past the word's start and starts before its end. The
+/// words and the pieces are both in order, so one cursor walks the pieces
+/// once; a piece two words share — a ligature a boundary parts — is each's.
+/// Each word is handed to `each`, until it answers `false`; whether it never
+/// did.
+fn chunk_words(
+    chunk: &Chunk,
+    before: Side,
+    keep_hyphens: bool,
+    run: u32,
+    each: &mut dyn FnMut(WalkedWord<'_>) -> bool,
+) -> bool {
+    let boundaries = run_boundaries(&chunk.text, before, chunk.end);
+    let mut cursor = 0usize;
+    // One word's quads and text at a time, kept between words.
+    let mut quads = Vec::new();
+    let mut text = String::new();
+    for pair in boundaries.windows(2) {
+        let &[start, end] = pair else {
+            continue;
+        };
+        let Some(segment) = chunk.text.get(start..end) else {
+            continue;
+        };
+        if !is_word(segment) {
+            continue;
+        }
+        while chunk
+            .pieces
+            .get(cursor)
+            .is_some_and(|piece| piece.end <= start)
+        {
+            cursor += 1;
+        }
+        quads.clear();
+        text.clear();
+        let mut page = None;
+        // The glyphs covered on the line being read: its index in the
+        // chunk's lines, and the first and last.
+        let mut span: Option<(usize, u32, u32)> = None;
+        let flush = |span: Option<(usize, u32, u32)>, quads: &mut Vec<(u32, Quad)>| {
+            let Some((line, first, last)) = span else {
+                return;
+            };
+            let Some(line) = chunk.lines.get(line) else {
+                return;
+            };
+            if let Some(quad) = line
+                .page
+                .text_line(line.at.line)
+                .and_then(|text_line| text_line.span_quad(first as usize, last as usize))
+            {
+                quads.push((line.at.page, quad));
+            }
+        };
+        let mut at = cursor;
+        while let Some(piece) = chunk.pieces.get(at) {
+            if piece.start >= end {
+                break;
+            }
+            match span {
+                Some((line, first, _)) if line == piece.line => {
+                    span = Some((line, first, piece.unit));
+                }
+                _ => {
+                    flush(span, &mut quads);
+                    span = Some((piece.line, piece.unit, piece.unit));
+                }
+            }
+            if let Some(line) = chunk.lines.get(piece.line) {
+                page.get_or_insert(line.at.page);
+                push_stated(&mut text, line, piece.unit, keep_hyphens);
+            }
+            at += 1;
+        }
+        flush(span, &mut quads);
+        // A word holds a letter or a digit, so some piece covers it; a page
+        // missing is a word on no glyph, which nothing could box.
+        let Some(page) = page else {
+            continue;
+        };
+        let word = WalkedWord {
+            term: segment,
+            page,
+            run,
+            quads: &quads,
+            text: &text,
+        };
+        if !each(word) {
+            return false;
+        }
+    }
+    true
 }
 
 /// A scan of a run: the chunks it reads, each at its offset in the scan, the
@@ -2496,26 +2724,41 @@ struct RawHit {
 /// Glyph `unit`'s text on `line` as a hit states it: soft hyphens removed
 /// where the search removed them, and the hyphen a join removed.
 fn stated(line: &ChunkLine, unit: u32, keep_hyphens: bool) -> String {
+    let mut text = String::new();
+    push_stated(&mut text, line, unit, keep_hyphens);
+    text
+}
+
+/// [`stated`], appended to `out`.
+fn push_stated(out: &mut String, line: &ChunkLine, unit: u32, keep_hyphens: bool) {
     let Some(glyph) = line
         .page
         .text_line(line.at.line)
         .and_then(|text_line| text_line.chars.get(unit as usize))
     else {
-        return String::new();
+        return;
     };
-    let mut text = glyph.text.clone();
-    if !keep_hyphens {
-        text.retain(|c| c != '\u{AD}');
+    let from = out.len();
+    out.push_str(&glyph.text);
+    if !keep_hyphens && glyph.text.contains('\u{AD}') {
+        let kept: String = out
+            .get(from..)
+            .unwrap_or("")
+            .chars()
+            .filter(|&c| c != '\u{AD}')
+            .collect();
+        out.truncate(from);
+        out.push_str(&kept);
     }
     if line.hyphen && unit + 1 == line.last {
-        let trimmed = text.trim_end();
+        let glyph_text = out.get(from..).unwrap_or("");
+        let trimmed = glyph_text.trim_end();
         let cut = trimmed
             .strip_suffix(['-', '\u{2010}'])
             .map(str::len)
             .unwrap_or(trimmed.len());
-        text.truncate(cut);
+        out.truncate(from + cut);
     }
-    text
 }
 
 #[cfg(test)]

@@ -348,6 +348,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/producer_work.rs",
         test: "every_producer_is_linear_in_its_input",
     },
+    // FT-22.2's guard, in MS-01's suite: indexing 4n documents of words of
+    // their own costs at most A2's 4.4 times indexing n.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/text_index.rs",
+        test: "building_the_index_is_counted_linear",
+    },
     // MS-01's A3 guard: the fonts a page's render and text read, at most the
     // distinct `/Font` entries its content selects a font by.
     Fingerprint {

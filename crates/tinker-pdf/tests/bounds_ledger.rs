@@ -22,6 +22,15 @@
 //! image and no path, and its fixed-document and book columns the yardsticks'
 //! paths at an item's cost.
 //!
+//! *Amended, the text index (FT-22.2).* **One more row, `MAX_DOCUMENT_WORDS`,
+//! the words one document may bring to an index.** A document's words are
+//! read whole — each with its term, its place and its quads, about a hundred
+//! bytes — before any is added, so that a document past the cap is refused
+//! whole, `IndexError::TooManyWords`, with the index unchanged, rather than
+//! indexed in part. Its `fixtures` is the cap — the firing test reads one
+//! word past it — and its three yardsticks are zeros, because none of the
+//! container paths builds an index: only a caller adds a document to one.
+//!
 //! *Amended, the search pattern parser (FT-20.2).* **Three more rows, the
 //! caps a pattern stands on before anything is compiled.**
 //! `MAX_PATTERN_BYTES` bounds the pattern a caller hands, checked before a
@@ -656,6 +665,7 @@ use tinker_pdf::xps::{
     MAX_XPS_SEGMENTS,
 };
 use tinker_pdf::MAX_VECTOR_BYTES;
+use tinker_pdf::MAX_DOCUMENT_WORDS;
 use tinker_pdf::{MAX_ANNOTATION_BYTES, MAX_ASSOCIATED_FILE_BYTES, MAX_OUTPUT_INTENT_BYTES};
 use tinker_pdf::{MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_DEPTH, MAX_SEARCHED_ATTACHMENTS};
 use tinker_pdf::{
@@ -801,6 +811,10 @@ const REGEX_MATCH_TESTS: &str = include_str!("../../tinker-pdf-content/tests/reg
 /// that makes them and fired by its suite.
 const VECTOR: &str = include_str!("../src/vector.rs");
 const VECTOR_DATA_TESTS: &str = include_str!("vector_data.rs");
+/// The text index's word cap, declared beside the index and fired by its
+/// suite.
+const TEXT_INDEX: &str = include_str!("../src/text_index/mod.rs");
+const TEXT_INDEX_TESTS: &str = include_str!("text_index.rs");
 const FUZZ_MANIFEST: &str = include_str!("../../../fuzz/Cargo.toml");
 const FUZZ_LIMITS: &str = include_str!("../../../fuzz/limits.tsv");
 const FUZZ_ASCII_FILTERS: &str = include_str!("../../../fuzz/fuzz_targets/ascii_filters.rs");
@@ -3327,6 +3341,27 @@ fn ledger() -> Vec<Bound> {
                 VECTOR_DATA_TESTS,
             ),
         },
+        Bound {
+            name: "MAX_DOCUMENT_WORDS",
+            cap: MAX_DOCUMENT_WORDS as u128,
+            published: "4 194 304",
+            // The firing test reads one word past the cap and refuses it.
+            fixtures: MAX_DOCUMENT_WORDS as u128,
+            // None of the three paths builds an index.
+            comic: 0,
+            document: 0,
+            book: 0,
+            // One page's content stream decoded to the decoder's ceiling,
+            // a one-letter word and a space every two bytes.
+            reachable: tinker_pdf_cos::limits::MAX_DECODED_STREAM as u128 / 2,
+            reachable_because: "one content stream decoded to the decoder's 128 MiB ceiling, \
+                                a one-letter word every two bytes",
+            declared_in: TEXT_INDEX,
+            fires_in: (
+                "a_document_past_the_word_cap_is_refused_with_the_index_unchanged",
+                TEXT_INDEX_TESTS,
+            ),
+        },
     ]
 }
 
@@ -3407,8 +3442,9 @@ fn segment_size() -> u128 {
 /// `MAX_ATTACHMENT_BYTES` and `MAX_SEARCHED_ATTACHMENTS`; and the search
 /// pattern parser adds `MAX_PATTERN_BYTES`, `MAX_PATTERN_NESTING` and
 /// `MAX_PATTERN_REPETITION`, and its matcher `MAX_PATTERN_STATES`; and
-/// vector graphics as data adds `MAX_VECTOR_BYTES`. All **eighty-seven** are
-/// here, and a bound added without a row fails this.
+/// vector graphics as data adds `MAX_VECTOR_BYTES`; and the text index adds
+/// `MAX_DOCUMENT_WORDS`. All **eighty-eight** are here, and a bound added
+/// without a row fails this.
 #[test]
 fn the_sweep_covers_every_bound_these_three_gaps_added() {
     let names: Vec<&str> = ledger().iter().map(|b| b.name).collect();
@@ -3502,6 +3538,7 @@ fn the_sweep_covers_every_bound_these_three_gaps_added() {
             "MAX_PATTERN_REPETITION",
             "MAX_PATTERN_STATES",
             "MAX_VECTOR_BYTES",
+            "MAX_DOCUMENT_WORDS",
         ],
         "a bound was added or renamed without a row in this sweep"
     );
@@ -3607,7 +3644,7 @@ fn no_bound_refuses_a_dense_fixed_document() {
         "gap 30's yardstick covers {measured} rows and the ledger has {}",
         ledger().len(),
     );
-    assert_eq!(measured, 87, "the ledger is eighty-seven rows");
+    assert_eq!(measured, 88, "the ledger is eighty-eight rows");
 }
 
 /// Gap 31's yardstick: **a 300-page reflowable book**, on every row.
@@ -3639,7 +3676,7 @@ fn no_bound_refuses_a_real_book() {
         );
     }
     // A sweep that found nothing to sweep is a sweep that does not run.
-    assert_eq!(ledger().len(), 87, "the ledger is eighty-seven rows");
+    assert_eq!(ledger().len(), 88, "the ledger is eighty-eight rows");
 }
 
 /// **And the yardstick is not a number somebody made up.**
@@ -3959,6 +3996,7 @@ fn every_bound_names_a_test_that_exists() {
         REGEX_SYNTAX_TESTS,
         REGEX_MATCH_TESTS,
         VECTOR_DATA_TESTS,
+        TEXT_INDEX_TESTS,
     ] {
         assert!(
             !source.contains("Instant::now"),
