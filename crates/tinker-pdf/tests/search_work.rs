@@ -282,6 +282,7 @@ fn line_page(text: &str) -> TextPage {
         .chars()
         .enumerate()
         .map(|(at, c)| TextChar {
+            inserted: false,
             text: c.to_string(),
             quad: quad(at as f64 * 5.0, 5.0),
             size: 10.0,

@@ -176,6 +176,13 @@ pub struct TextOptions {
     /// tab, a no-break space, an ideographic space — as U+0020, one for one.
     /// `false`, the default, keeps white space as the page states it.
     pub normalize_whitespace: bool,
+    /// Insert a space where two glyphs on a horizontal line stand more than
+    /// 0.15 of an em apart along it and no white space was drawn between
+    /// them, so a producer that positions its words with `TJ` reads as
+    /// words. The space spans the gap and is marked
+    /// [`TextChar::inserted`](crate::TextChar::inserted). `false`, the
+    /// default, inserts nothing: the text is what the page draws.
+    pub insert_spaces: bool,
 }
 
 impl TextOptions {
@@ -186,6 +193,7 @@ impl TextOptions {
             boxes: self.boxes,
             split_ligatures: self.split_ligatures,
             normalize_whitespace: self.normalize_whitespace,
+            insert_spaces: self.insert_spaces,
         }
     }
 }
@@ -588,6 +596,7 @@ pub(crate) fn stated_chars(text: &str, glyphs: &[&TextChar], span: Option<u32>) 
             }
             None => {
                 out.push(TextChar {
+                    inserted: false,
                     text: next.to_string(),
                     quad: whole,
                     size: first.size,
@@ -1428,6 +1437,7 @@ mod tests {
     /// A character `width` wide whose box starts at `x` on the baseline.
     fn ch(text: &str, x: f64, width: f64) -> TextChar {
         TextChar {
+            inserted: false,
             text: text.to_string(),
             quad: Quad {
                 ll: (x, -2.0),
@@ -1914,6 +1924,7 @@ mod tests {
                     let at =
                         |s: f64, up: f64| (s * ux - (rise + up) * uy, s * uy + (rise + up) * ux);
                     chars.push(TextChar {
+                        inserted: false,
                         text: TEXTS[next(5) as usize].to_string(),
                         quad: Quad {
                             ll: at(along, -2.0),

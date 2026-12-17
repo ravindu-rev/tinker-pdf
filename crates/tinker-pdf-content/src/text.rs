@@ -126,6 +126,10 @@ pub struct TextChar {
     /// The key a box option's boxes are put in by ([`HeldBoxes`]), once
     /// ruling 14 has read the page with the em box.
     pub glyph: Option<u32>,
+    /// Whether no glyph drew it: a space [`ExtractionOptions::insert_spaces`]
+    /// inserted where the pen moved on past a word's width with no white
+    /// space drawn. `false` on every character a glyph draws.
+    pub inserted: bool,
 }
 
 /// Which way a line runs.
@@ -520,7 +524,19 @@ pub struct ExtractionOptions {
     /// U+0020 SPACE is written U+0020 ([`apply_character_options`]). `false`
     /// keeps white space as the page states it.
     pub normalize_whitespace: bool,
+    /// Whether a space is inserted where two glyphs on a horizontal line
+    /// stand further apart along it than [`INSERTED_SPACE_GAP`] of an em and
+    /// no white space was drawn between them ([`TextChar::inserted`]).
+    /// `false` inserts nothing, as the page states its text.
+    pub insert_spaces: bool,
 }
+
+/// The gap along a line, in ems of the larger of the two sizes either side
+/// of it, past which [`ExtractionOptions::insert_spaces`] inserts a space:
+/// under the narrowest word space of the common text faces, a quarter to a
+/// third of an em, and over a kern or a tracking adjustment, which stays
+/// under a tenth.
+pub const INSERTED_SPACE_GAP: f64 = 0.15;
 
 include!(concat!(env!("OUT_DIR"), "/ligatures.rs"));
 
@@ -894,6 +910,12 @@ struct PendingLine {
     /// Whether the last glyph was part of a word, not white space, so that
     /// the next one that is not continues that word.
     in_word: bool,
+    /// Where the line's glyphs since its last white space start and end
+    /// along it, the nearest and the furthest of their boxes' places
+    /// ([`Frame::extent`]); `None` at the line's start and after white space.
+    /// What an inserted space is measured from ([`inserted_space`]), so a
+    /// mark drawn back over its base is inside its word.
+    word_extent: Option<(f64, f64)>,
     /// Whether the line is **the rest of the one before**: started at a cut
     /// [`TextDevice::show_glyph`] made for the slack alone — not for a turn,
     /// another baseline or a jump back — after a word space that `Tw` moved
@@ -1375,6 +1397,15 @@ impl Frame {
         }
     }
 
+    /// The point `along` the line and `across` it: the page's own `x` and
+    /// `y`, or `along · u + across · n`.
+    fn point(self, along: f64, across: f64) -> (f64, f64) {
+        match self {
+            Frame::Page => (along, across),
+            Frame::Along((ux, uy)) => (along * ux - across * uy, along * uy + across * ux),
+        }
+    }
+
     /// Where a glyph's box starts and ends along the line: the nearest and
     /// the furthest places of its corners. `bounds` is the quad's
     /// [`Quad::bounds`], which the page's axes read as they always have.
@@ -1433,6 +1464,71 @@ fn is_rtl(text: &str) -> bool {
         }
     }
     rtl > ltr
+}
+
+/// The space [`ExtractionOptions::insert_spaces`] inserts on `line` before a
+/// glyph of writing mode `wmode`, em box `quad` and device size `size` that
+/// continues it and is not white space (`docs/design/extraction-options.md`,
+/// "3. No inserted spaces"), or `None`.
+///
+/// Only on a horizontal line, after a glyph that is not white space: where
+/// this glyph's box starts past the furthest place the line's glyphs since
+/// its last white space reach ([`PendingLine::word_extent`]), or, for a pen
+/// gone back along the line, ends before the nearest, by more than
+/// [`INSERTED_SPACE_GAP`] of an em of the larger of its size and the last
+/// glyph's. The space's text is U+0020; its quad spans the gap along the
+/// line, as tall across it as the last glyph's em box; its origin is the
+/// word's edge the gap starts at, on the last glyph's baseline; and it takes
+/// the last glyph's size, sequence, font, `/ActualText` span and artifact
+/// mark, with no glyph.
+fn inserted_space(
+    line: &PendingLine,
+    quad: &Quad,
+    size: f64,
+    wmode: WritingMode,
+) -> Option<TextChar> {
+    if wmode != WritingMode::Horizontal || line.wmode != WritingMode::Horizontal {
+        return None;
+    }
+    let (word_near, word_far) = line.word_extent?;
+    let last = line.chars.last()?;
+    let frame = line.frame;
+    let (near, far) = frame.extent(quad, quad.bounds());
+    let threshold = INSERTED_SPACE_GAP * last.size.max(size);
+    // Along the line, from the word's edge the gap starts at to the glyph's.
+    let (from, to, start) = if near - word_far > threshold {
+        (word_far, near, word_far)
+    } else if word_near - far > threshold {
+        (far, word_near, word_near)
+    } else {
+        return None;
+    };
+    let (low, high) = [last.quad.ll, last.quad.lr, last.quad.ul, last.quad.ur]
+        .into_iter()
+        .map(|corner| frame.across(corner))
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), at| {
+            (low.min(at), high.max(at))
+        });
+    let space = Quad {
+        ll: frame.point(from, low),
+        lr: frame.point(to, low),
+        ul: frame.point(from, high),
+        ur: frame.point(to, high),
+    };
+    let origin = frame.point(start, frame.across(last.origin));
+    (space.is_finite() && origin.0.is_finite() && origin.1.is_finite()).then(|| TextChar {
+        text: " ".to_owned(),
+        quad: space,
+        size: last.size,
+        origin,
+        mcid: last.mcid,
+        stream: last.stream,
+        font: last.font.clone(),
+        stated: last.stated,
+        artifact: last.artifact,
+        glyph: None,
+        inserted: true,
+    })
 }
 
 fn enclosing(quads: impl Iterator<Item = Quad>) -> Option<Quad> {
@@ -1725,12 +1821,24 @@ impl Device for TextDevice {
                 word,
                 word_rtl: false,
                 in_word: word.is_some(),
+                word_extent: None,
                 rest,
                 ends: None,
             });
         }
 
         if let Some(line) = &mut self.current {
+            let blank = text.chars().all(char::is_whitespace);
+            // Option 3 (`docs/design/extraction-options.md`): a space before
+            // a glyph that continues the line past a word space's width from
+            // the word before it, with no white space drawn between.
+            if self.options.insert_spaces && !starts_new_line && !blank {
+                if let Some(space) = inserted_space(line, &quad, size, wmode) {
+                    line.chars.push(space);
+                    line.in_word = false;
+                    line.word_extent = None;
+                }
+            }
             line.origin = anchor;
             line.font_id = glyph.font_id;
             line.closed = false;
@@ -1740,7 +1848,13 @@ impl Device for TextDevice {
                 WritingMode::Horizontal => furthest,
                 WritingMode::Vertical => bounds.1.min(bounds.3),
             };
-            let blank = text.chars().all(char::is_whitespace);
+            line.word_extent = if blank {
+                None
+            } else {
+                Some(line.word_extent.map_or((nearest, furthest), |(low, high)| {
+                    (low.min(nearest), high.max(furthest))
+                }))
+            };
             // The word this glyph is in, taken whole: `(HDAC).` holds a
             // left-to-right letter whatever its last glyph. A space ends it; a
             // mark or a joiner belongs to the word before it.
@@ -1795,6 +1909,7 @@ impl Device for TextDevice {
                 self.held.hold(ordinal, stated, asked);
             }
             line.chars.push(TextChar {
+                inserted: false,
                 text: text.to_owned(),
                 quad,
                 size,
@@ -3635,6 +3750,7 @@ mod tests {
     /// and a glyph, so that a split is seen to keep them.
     fn drawn(text: &str, x: f64, ems: f64) -> TextChar {
         TextChar {
+            inserted: false,
             text: text.into(),
             quad: upright(x, (0.0, -0.2, ems, 0.8)),
             size: 10.0,
@@ -4155,5 +4271,189 @@ mod tests {
             !mapped.contains(&EventKind::ShowGlyph),
             "a Type 3 glyph is run, not shown: {mapped:?}"
         );
+    }
+
+    /// A page of `glyphs`, each shown as it comes, read with spaces inserted
+    /// (`docs/design/extraction-options.md`, option 3) or not.
+    fn with_spaces(glyphs: &[Glyph], insert_spaces: bool) -> TextPage {
+        let mut d = TextDevice::with_options(&ExtractionOptions {
+            insert_spaces,
+            ..ExtractionOptions::default()
+        });
+        let state = GraphicsState::new(Matrix::IDENTITY);
+        for g in glyphs {
+            d.show_glyph(g, &state);
+        }
+        d.finish()
+    }
+
+    /// Each character of a page's lines: its text and whether it was
+    /// inserted.
+    fn inserted_marks(page: &TextPage) -> Vec<Vec<(String, bool)>> {
+        page.lines()
+            .iter()
+            .map(|line| {
+                line.chars
+                    .iter()
+                    .map(|c| (c.text.clone(), c.inserted))
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// **A gap wider than 0.15 of an em is a space when asked** (FT-17.7):
+    /// two glyphs of 10 units an em, the first's box ending at 5 and the
+    /// second's starting at 7, read `a b` with the option, the space's quad
+    /// spanning 5 to 7 along the line and the first glyph's em box across
+    /// it, its origin the first glyph's far edge on its baseline, its size,
+    /// sequence and font the first glyph's and no glyph; and `ab` without it.
+    #[test]
+    fn a_gap_wider_than_the_threshold_is_a_space_when_asked() {
+        let mut a = glyph("a", 0.0, 700.0, 10.0);
+        a.font_name = Some("F".into());
+        let mut b = glyph("b", 7.0, 700.0, 10.0);
+        b.font_name = Some("F".into());
+        let glyphs = [a, b];
+        assert_eq!(
+            with_spaces(&glyphs, false).plain_text(),
+            "ab\n",
+            "off by default"
+        );
+        assert_eq!(page(&glyphs).plain_text(), "ab\n");
+
+        let page = with_spaces(&glyphs, true);
+        assert_eq!(page.plain_text(), "a b\n");
+        let line = page.lines()[0];
+        assert_eq!(line.chars.len(), 3);
+        let space = &line.chars[1];
+        assert!(space.inserted);
+        assert!(!line.chars[0].inserted && !line.chars[2].inserted);
+        assert_eq!(space.quad.bounds(), (5.0, 698.0, 7.0, 708.0));
+        assert_eq!(space.origin, (5.0, 700.0));
+        assert_eq!(space.size, 10.0);
+        assert_eq!(space.glyph, None);
+        assert_eq!(space.font.as_deref(), Some("F"));
+        assert_eq!(
+            (space.mcid, space.stated, space.artifact),
+            (None, None, false)
+        );
+        assert_eq!(line.chars[2].glyph, Some(1), "the glyphs keep their places");
+    }
+
+    /// **A kern, a drawn space and a new line insert nothing** (FT-17.7): a
+    /// gap of exactly 0.15 of an em and one of a tenth add nothing; a space
+    /// drawn between two words, however far apart, is the only space; the
+    /// larger of two sizes sets the threshold; and a glyph on another
+    /// baseline starts a line rather than gaining a space.
+    #[test]
+    fn a_kern_a_drawn_space_and_a_new_line_insert_nothing() {
+        for gap in [1.5, 1.0, 0.0, -1.0] {
+            let glyphs = [
+                glyph("a", 0.0, 700.0, 10.0),
+                glyph("b", 5.0 + gap, 700.0, 10.0),
+            ];
+            assert_eq!(
+                with_spaces(&glyphs, true).plain_text(),
+                "ab\n",
+                "a gap of {gap}"
+            );
+        }
+        let drawn = [
+            glyph("a", 0.0, 700.0, 10.0),
+            glyph(" ", 9.0, 700.0, 10.0),
+            glyph("b", 20.0, 700.0, 10.0),
+        ];
+        assert_eq!(
+            inserted_marks(&with_spaces(&drawn, true)),
+            vec![vec![
+                ("a".to_owned(), false),
+                (" ".to_owned(), false),
+                ("b".to_owned(), false)
+            ]]
+        );
+        // 1.6 is past 0.15 of 10 and not of 20.
+        let larger = [glyph("a", 0.0, 700.0, 10.0), glyph("b", 6.6, 700.0, 20.0)];
+        assert_eq!(with_spaces(&larger, true).plain_text(), "ab\n");
+        let lines = [glyph("a", 0.0, 700.0, 10.0), glyph("b", 20.0, 680.0, 10.0)];
+        assert_eq!(with_spaces(&lines, true).plain_text(), "a\nb\n");
+    }
+
+    /// **A pen gone back along the line takes its space between the same
+    /// two glyphs** (FT-17.7): `b` drawn at 20 and then `a` at 10, its box
+    /// ending at 15, is a space from 15 to 20 whose origin is `b`'s near
+    /// edge, where the gap starts as the pen goes.
+    #[test]
+    fn a_pen_gone_back_takes_its_space_between_the_same_two_glyphs() {
+        let glyphs = [glyph("b", 20.0, 700.0, 10.0), glyph("a", 10.0, 700.0, 10.0)];
+        let page = with_spaces(&glyphs, true);
+        let line = page.lines()[0];
+        let texts: Vec<&str> = line.chars.iter().map(|c| c.text.as_str()).collect();
+        assert_eq!(texts, ["b", " ", "a"], "in the order drawn");
+        assert_eq!(line.chars[1].quad.bounds(), (15.0, 698.0, 20.0, 708.0));
+        assert_eq!(line.chars[1].origin, (20.0, 700.0));
+        assert!(line.chars[1].inserted);
+    }
+
+    /// **A mark drawn back over its base is inside its word** (FT-17.7): a
+    /// combining acute of no advance drawn half a glyph back over its `e`
+    /// leaves the word reaching the `e`'s far edge, so the `f` drawn there
+    /// gains no space, and one drawn past the gap does.
+    #[test]
+    fn a_mark_drawn_back_over_its_base_is_inside_its_word() {
+        let mut acute = glyph("\u{301}", 2.5, 700.0, 10.0);
+        acute.advance = 0.0;
+        let touching = [
+            glyph("e", 0.0, 700.0, 10.0),
+            acute.clone(),
+            glyph("f", 5.0, 700.0, 10.0),
+        ];
+        assert_eq!(with_spaces(&touching, true).plain_text(), "e\u{301}f\n");
+        let apart = [
+            glyph("e", 0.0, 700.0, 10.0),
+            acute,
+            glyph("f", 8.0, 700.0, 10.0),
+        ];
+        assert_eq!(with_spaces(&apart, true).plain_text(), "e\u{301} f\n");
+    }
+
+    /// **Vertical lines take no space, and a turned line takes it in its own
+    /// frame** (FT-17.7): two glyphs of a vertical run far apart are read
+    /// as drawn; two of a line turned a quarter turn, the second starting 2
+    /// units up past the first's box, gain a space spanning those 2 units up
+    /// the page, as wide across as the first glyph's box.
+    #[test]
+    fn a_vertical_line_takes_no_space_and_a_turned_line_takes_it_in_its_frame() {
+        let mut top = glyph("a", 100.0, 700.0, 10.0);
+        top.vertical = true;
+        let mut below = glyph("b", 100.0, 680.0, 10.0);
+        below.vertical = true;
+        assert_eq!(with_spaces(&[top, below], true).plain_text(), "ab\n");
+
+        let turned = |text: &str, y: f64| {
+            let mut g = glyph(text, 100.0, y, 10.0);
+            g.transform = Matrix {
+                a: 0.0,
+                b: 10.0,
+                c: -10.0,
+                d: 0.0,
+                e: 100.0,
+                f: y,
+            };
+            g
+        };
+        let page = with_spaces(&[turned("a", 700.0), turned("b", 707.0)], true);
+        assert_eq!(page.plain_text(), "a b\n");
+        let line = page.lines()[0];
+        let (first, space) = (&line.chars[0], &line.chars[1]);
+        let (x0, y0, x1, y1) = space.quad.bounds();
+        let (fx0, _, fx1, _) = first.quad.bounds();
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
+        assert!(
+            near(y0, 705.0) && near(y1, 707.0) && near(x0, fx0) && near(x1, fx1),
+            "{:?} against the first glyph's {:?}",
+            space.quad.bounds(),
+            first.quad.bounds()
+        );
+        assert!(near(space.origin.0, 100.0) && near(space.origin.1, 705.0));
     }
 }

@@ -532,6 +532,7 @@ mod tests {
 
     fn ch(text: &str, quad: Quad) -> TextChar {
         TextChar {
+            inserted: false,
             text: text.to_string(),
             quad,
             size: 10.0,

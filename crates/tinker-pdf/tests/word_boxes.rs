@@ -249,6 +249,7 @@ fn words_between_spaces(line: &TextLine) -> Vec<(String, Quad)> {
 fn space() -> tinker_pdf::TextChar {
     let nowhere = (0.0, 0.0);
     tinker_pdf::TextChar {
+        inserted: false,
         text: " ".to_owned(),
         quad: Quad {
             ul: nowhere,

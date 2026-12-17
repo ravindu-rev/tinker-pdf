@@ -707,6 +707,160 @@ fn whitespace_is_normalised_when_not_kept() {
     assert_eq!(both.plain_text(), "a b c d\n");
 }
 
+/// Four lines of `Hello` and `World` at 10 points in Helvetica: a gap of
+/// three tenths of an em made by `TJ`, a kern of a tenth, a drawn space, and
+/// a drawn space with the same gap after it.
+const GAPS: &str = concat!(
+    "BT /F0 10 Tf 10 150 Td [(Hello) -300 (World)] TJ ET ",
+    "BT /F0 10 Tf 10 120 Td [(Hello) -100 (World)] TJ ET ",
+    "BT /F0 10 Tf 10 90 Td (Hello World) Tj ET ",
+    "BT /F0 10 Tf 10 60 Td [(Hello ) -300 (World)] TJ ET",
+);
+
+/// Whether two numbers agree to a billionth.
+fn same(a: f64, b: f64) -> bool {
+    (a - b).abs() < 1e-9
+}
+
+/// **A gap wider than the threshold reads as a space when asked** (FT-17.7,
+/// `docs/design/extraction-options.md`'s option 3): `[(Hello) -300 (World)]
+/// TJ` at 10 points reads `Hello World` with the option, the space spanning
+/// `o`'s box to `W`'s along the baseline, three points, and as tall as `o`'s,
+/// marked inserted and drawn by no glyph, every other character as the
+/// default reads it; a kern of a tenth of an em, a drawn space and a drawn
+/// space before the gap add nothing; and without the option nothing is
+/// inserted. A right-to-left line takes its space between the same two
+/// glyphs, drawn in visual order or with the pen going back, and ruling 14
+/// reads it in its place.
+#[test]
+fn a_gap_wider_than_the_threshold_reads_as_a_space_when_asked() {
+    let doc = document(GAPS);
+    let page = doc.page(0).expect("a page");
+    let plain = page.text();
+    assert_eq!(
+        plain.plain_text(),
+        "HelloWorld\nHelloWorld\nHello World\nHello World\n",
+        "nothing is inserted by default"
+    );
+    let spaced = page.text_with(&TextOptions {
+        insert_spaces: true,
+        ..TextOptions::default()
+    });
+    assert_eq!(
+        spaced.plain_text(),
+        "Hello World\nHelloWorld\nHello World\nHello World\n"
+    );
+    let inserted: Vec<usize> = spaced
+        .lines()
+        .iter()
+        .map(|line| line.chars.iter().filter(|c| c.inserted).count())
+        .collect();
+    assert_eq!(inserted, [1, 0, 0, 0]);
+    assert!(
+        plain
+            .lines()
+            .iter()
+            .all(|l| l.chars.iter().all(|c| !c.inserted)),
+        "no character is inserted by default"
+    );
+
+    let line = spaced.lines()[0];
+    let at = line
+        .chars
+        .iter()
+        .position(|c| c.inserted)
+        .expect("the space");
+    let (o, space, w) = (&line.chars[at - 1], &line.chars[at], &line.chars[at + 1]);
+    assert_eq!(
+        (o.text.as_str(), space.text.as_str(), w.text.as_str()),
+        ("o", " ", "W")
+    );
+    let (ox0, oy0, ox1, oy1) = o.quad.bounds();
+    let (wx0, _, _, _) = w.quad.bounds();
+    let (sx0, sy0, sx1, sy1) = space.quad.bounds();
+    assert!(
+        same(sx0, ox1) && same(sx1, wx0) && same(sy0, oy0) && same(sy1, oy1),
+        "the space {:?} spans o {:?} to W {:?}",
+        space.quad.bounds(),
+        o.quad.bounds(),
+        w.quad.bounds()
+    );
+    assert!(
+        same(sx1 - sx0, 3.0),
+        "three tenths of 10 points: {}",
+        sx1 - sx0
+    );
+    assert!(ox1 > ox0);
+    assert!(same(space.origin.0, ox1) && same(space.origin.1, 150.0));
+    assert_eq!(space.glyph, None);
+    assert_eq!(space.size, o.size);
+    assert_eq!(space.font, o.font);
+    let drawn: Vec<_> = line.chars.iter().filter(|c| !c.inserted).collect();
+    let unspaced = plain.lines()[0];
+    assert_eq!(drawn.len(), unspaced.chars.len());
+    for (mine, theirs) in drawn.iter().zip(&unspaced.chars) {
+        assert_eq!(
+            (&mine.text, mine.quad, mine.origin, mine.glyph),
+            (&theirs.text, theirs.quad, theirs.origin, theirs.glyph),
+            "a drawn character is the default's"
+        );
+    }
+
+    // Right to left: `של` and `ום`, each glyph ten points wide from 40 in,
+    // five points apart; drawn left to right as the eye sees them, and again
+    // in reading order with the pen going back.
+    let rtl = stated_page(&[
+        (
+            150.0,
+            vec![
+                ('\u{5DD}', "\u{5DD}", 0.0),
+                ('\u{5D5}', "\u{5D5}", 10.0),
+                ('\u{5DC}', "\u{5DC}", 25.0),
+                ('\u{5E9}', "\u{5E9}", 35.0),
+            ],
+        ),
+        (
+            100.0,
+            vec![
+                ('\u{5E9}', "\u{5E9}", 35.0),
+                ('\u{5DC}', "\u{5DC}", 25.0),
+                ('\u{5D5}', "\u{5D5}", 10.0),
+                ('\u{5DD}', "\u{5DD}", 0.0),
+            ],
+        ),
+    ]);
+    let page = rtl.page(0).expect("a page");
+    let plain = page.text();
+    let texts = |text: &tinker_pdf::TextPage| -> Vec<String> {
+        text.lines().iter().map(|line| line.text.clone()).collect()
+    };
+    assert_eq!(texts(&plain), ["\u{5E9}\u{5DC}\u{5D5}\u{5DD}"; 2]);
+    let spaced = page.text_with(&TextOptions {
+        insert_spaces: true,
+        ..TextOptions::default()
+    });
+    assert_eq!(texts(&spaced), ["\u{5E9}\u{5DC} \u{5D5}\u{5DD}"; 2]);
+    for line in spaced.lines() {
+        assert!(line.rtl, "{:?} reads right to left", line.text);
+        let space = line
+            .chars
+            .iter()
+            .find(|c| c.inserted)
+            .expect("the inserted space");
+        let (x0, y0, x1, y1) = space.quad.bounds();
+        let baseline = space.origin.1;
+        assert!(
+            same(x0, 60.0)
+                && same(x1, 65.0)
+                && same(y0, baseline - 0.2 * STATED_SIZE)
+                && same(y1, baseline + 0.8 * STATED_SIZE),
+            "{:?}: the space {:?}",
+            line.text,
+            space.quad.bounds()
+        );
+    }
+}
+
 /// What `builder` writes, held to the validate-on-save helper as a document
 /// this engine wrote from nothing it did not write.
 #[track_caller]

@@ -212,20 +212,24 @@ U+0020, each with its own quad.
 
 ### 3. No inserted spaces
 
-No extraction path inserts a space today, and `insert_spaces: false` keeps
-that: the row's "no inserted spaces" is the default. With `true`, as each
-glyph arrives on a horizontal line the device is collecting, where neither it
-nor the line's last glyph is white space and the gap between their em boxes
-along the line's baseline — this glyph's near edge past the last one's far
-edge, or, for a pen moving left, the last one's near edge past this glyph's
-far edge — is more than **0.15 of an em** of the larger of their two sizes,
-the device adds a character before this glyph:
+No extraction path inserts a space but this option, and `insert_spaces:
+false` keeps that: the row's "no inserted spaces" is the default. With
+`true`, as each glyph arrives on a horizontal line the device is collecting,
+where neither it nor the line's last glyph is white space and the gap along
+the line's baseline between its em box and the line's word so far — the
+places the em boxes of the line's glyphs since its last white space reach, so
+that a mark drawn back over its base is inside its word: this glyph's near
+edge past the word's far end, or, for a pen moving left, the word's near end
+past this glyph's far edge — is more than **0.15 of an em** of the larger of
+this glyph's size and the last one's, the device adds a character before this
+glyph:
 
-- its text U+0020; its quad the gap, from the one box's edge to the other's
+- its text U+0020; its quad the gap, from the word's end to the glyph's edge
   along the baseline and as tall as the last glyph's em box; its origin the
-  last glyph's far edge on its baseline;
+  word's end the gap starts at, on the last glyph's baseline;
 - the last glyph's size, `mcid`, `stream`, `font`, `stated` and `artifact`;
-  `glyph` and `show` `None`, since no glyph and no operator drew it;
+  `glyph` `None`, since no glyph drew it, and `show` `None` once option 11
+  adds it, since no operator drew it either;
 - `TextChar::inserted` `true`, which is `false` on every character a glyph
   draws.
 

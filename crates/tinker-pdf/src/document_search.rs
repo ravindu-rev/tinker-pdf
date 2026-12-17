@@ -1349,6 +1349,7 @@ const ZERO_QUAD: Quad = Quad {
 /// One character of an item's string, as a glyph the search reads.
 fn char_unit(c: char) -> TextChar {
     TextChar {
+        inserted: false,
         text: c.to_string(),
         quad: ZERO_QUAD,
         size: 0.0,

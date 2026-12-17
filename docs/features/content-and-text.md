@@ -387,6 +387,28 @@ it. Normalised, every `White_Space` character of a text but U+0020 — a tab, a
 no-break space, an ideographic space, a line separator — is written U+0020,
 one for one, each character keeping its box.
 
+**Inserted spaces** (`TextOptions::insert_spaces`, the design's option 3).
+By default no extraction path inserts a space: the text is what the page
+draws. With the option the text device, as a glyph that is not white space
+continues a horizontal line, measures it against the line's word so far —
+the nearest and furthest places along the line that the boxes of its glyphs
+since its last white space reach (`PendingLine::word_extent`), so a mark drawn
+back over its base stays inside its word — and where its em box starts past
+the word's far end, or, for a pen gone back along the line, ends before its
+near end, by more than `INSERTED_SPACE_GAP`, 0.15 of an em of the larger of
+its size and the last glyph's, adds a character before it: its text U+0020,
+its quad the gap along the line and the last glyph's em box across it, its
+origin the word's edge the gap starts at on the last glyph's baseline, the
+last glyph's size, sequence, stream, font, `/ActualText` span and artifact
+mark, no glyph (`TextChar::glyph` `None`), and `TextChar::inserted` `true`,
+which is `false` on every character a glyph draws. Nothing is inserted where a
+line breaks, on a vertical line, next to white space a glyph drew, or across
+an artifact scope's edge, where the line is broken. So `[(Hello) -300 (World)]
+TJ` reads `Hello World` and a kern of a tenth of an em adds nothing; a line
+turned on the page is measured in its own frame; and on a right-to-left line
+the space stands between the same two glyphs, and ruling 14 reads it in its
+place.
+
 A horizontal line is measured along its own baseline (`text.rs`'s `Frame`):
 along its first glyph's direction, and across it at a quarter turn from it.
 Where the pen stands after a glyph is the furthest of its box's corners along
@@ -828,8 +850,10 @@ whose default is `Page::text()`'s reading, so `TextOptions` stays `Copy` and
 `Eq` and a caller names a base for the fields it leaves: `unmapped` keeps a
 glyph whose code maps to no text as a character standing for its code or its
 glyph, `boxes` reports each character in its em box, the font's metrics or
-its outline, `split_ligatures` splits a ligature into its letters and
-`normalize_whitespace` writes white space as spaces (above). A page's blocks
+its outline, `split_ligatures` splits a ligature into its letters,
+`normalize_whitespace` writes white space as spaces and `insert_spaces` adds
+a space where the pen moved on past a word space with none drawn (above). A
+page's blocks
 are read through `TextPage::blocks()` and changed only through
 `blocks_mut()`, because a search keeps what it folded them into (below):
 `blocks_mut` drops every kept form before it hands the blocks out, so a

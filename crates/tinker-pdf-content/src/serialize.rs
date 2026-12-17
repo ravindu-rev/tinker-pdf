@@ -1028,6 +1028,7 @@ mod tests {
 
     fn ch(text: &str, x: f64, size: f64, font: Option<&Arc<str>>) -> TextChar {
         TextChar {
+            inserted: false,
             text: text.to_string(),
             quad: quad(x, 5.0),
             size,

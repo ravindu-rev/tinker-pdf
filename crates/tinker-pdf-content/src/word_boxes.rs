@@ -392,6 +392,7 @@ mod tests {
                 .map(|(i, c)| {
                     let x = i as f64 * 5.0;
                     TextChar {
+                        inserted: false,
                         text: c.to_string(),
                         quad: Quad {
                             ll: (x, -2.0),
