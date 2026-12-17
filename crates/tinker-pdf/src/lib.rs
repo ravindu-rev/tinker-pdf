@@ -413,6 +413,8 @@ pub use soft_proof::{IntentProof, SoftProof};
 pub use stats::Stats;
 /// A page written as SVG 1.1: [`Page::to_svg`], and what it could not say.
 pub use svg_out::{Rasterised, Svg, SvgOptions, SvgWarning, MAX_SVG_BYTES};
+/// The cap on an error-tolerant term's distance: [`Query::Fuzzy`].
+pub use text_index::MAX_EDIT_DISTANCE;
 /// A full-text index over many documents, built a document at a time from
 /// the text a document search reads: [`TextIndex`]
 /// (`docs/design/text-index.md`).

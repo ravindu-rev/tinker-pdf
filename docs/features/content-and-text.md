@@ -1395,8 +1395,9 @@ postings written (`index_postings`) and the dictionary's nodes entered
 `C` scalar values.
 
 `TextIndex::query(&Query)` answers a typed query — no string syntax — as
-`IndexHit`s. A `Query` is `Term(word)`, `Phrase(words)`, `And(queries)`,
-`Or(queries)`, `Not { include, exclude }` or `Near { left, right, within }`;
+`IndexHit`s. A `Query` is `Term(word)`, `Phrase(words)`,
+`Fuzzy { term, distance }`, `And(queries)`, `Or(queries)`,
+`Not { include, exclude }` or `Near { left, right, within }`;
 each string is folded as the index folded its terms and must be one word, the
 segment `TextLine::words` keeps, so space or punctuation beside it is passed
 over. A **match** is a set of word positions of one document, on the page its
@@ -1404,6 +1405,15 @@ first word stands on, and each operator makes its matches by merging its
 operands' sorted lists:
 
 - **`Term`**: one match for each posting of its term.
+- **`Fuzzy`**: the matches of every term at most `distance` edits from its
+  term — Levenshtein's distance over scalar values, insertions, deletions and
+  substitutions of one value each, a transposition two — merged. The terms
+  are found by the term's Levenshtein automaton, simulated as its rows and
+  walked over the trie: each node entered carries the distances from its
+  prefix to each prefix of the term, a node whose least distance is past the
+  term's is not entered, and a node that ends a term within it contributes
+  that term, so the walk enters exactly the prefixes within the distance of a
+  prefix of the term and finds exactly the terms within it.
 - **`Phrase`**: one match for each place its words stand at consecutive
   positions, in order, all in one run — across a line, a hyphen join or a page
   break where the options join them, as a document search's cursor reads them,
@@ -1424,11 +1434,13 @@ position by their words compared as sorted lists — a total order every target
 reproduces, with no ranking. `IndexHit { document, page, words }` holds each
 word as a `HitWord { position, page, text, quads }` read from the word table,
 so a hit's boxes are its words' boxes, a word mended across a page boxed on
-both. A `Near` past `MAX_PROXIMITY`, 1 000 positions, is refused as
+both. A `Near` past `MAX_PROXIMITY`, 1 000 positions, and a `Fuzzy` term
+past `MAX_EDIT_DISTANCE`, 2 edits, are refused as
 `QueryError::OverCap { asked, cap }`, a string that folds to no word or to
 more than one as `QueryError::NotOneWord`, naming it, and an `And`, `Or` or
 `Phrase` holding nothing as `QueryError::Empty`; a refused query reads
-nothing.
+nothing. `TextIndex::query_counted` answers as `query` does and counts each
+prefix an error-tolerant term's walk entered (`Stats::fuzzy_prefixes`).
 
 ### Link detection
 
@@ -2226,6 +2238,7 @@ crate has an API of its own; see [architecture](../architecture.md).
 | A document added to a text index that no password has opened, or encrypted with a handler this build does not implement | `IndexError::Unreadable(UnsearchedReason)` | the index reads no text it cannot read, and a document refused leaves it as it was, so an absent word is never one the index could not see (ruling 10) | [design](../design/text-index.md) |
 | A document of more than 2^22 words added to a text index | `IndexError::TooManyWords`, beside `MAX_DOCUMENT_WORDS` | a word costs about a hundred bytes of postings, place and quads; the document is refused whole with the index as it was, rather than indexed in part, which would answer every later word as absent | [design](../design/text-index.md) |
 | A text-index `Near` query of more than 1 000 positions | `QueryError::OverCap { asked, cap }`, beside `MAX_PROXIMITY` | each match of the left operand reads the right's matches within the distance, so what a query reads grows with the number a caller states; refused whole, reading nothing | [design](../design/text-index.md) |
+| A text-index `Fuzzy` term of more than 2 edits | `QueryError::OverCap { asked, cap }`, beside `MAX_EDIT_DISTANCE` | the prefixes the walk enters grow with the dictionary's breadth to the power of the distance, and past 2 a word of five letters reaches most words of its length; refused whole, walking nothing | [design](../design/text-index.md) |
 | A text-index query string that folds to no word or to more than one, and an `And`, `Or` or `Phrase` holding nothing | `QueryError::NotOneWord`, naming the string, and `QueryError::Empty` | a term is one word, so a caller who means several says `Phrase`; an operator over nothing has no answer to give | [design](../design/text-index.md) |
 | Text shaping while **reading** — Arabic joining, ligature substitution | — | the producer positioned every glyph and re-shaping them would be wrong; a ligature extracts as whatever its `/ToUnicode` says, and `TextOptions::split_ligatures` divides its box among the letters that names, which shapes nothing. Bidi *reordering* is not refused: ruling 14 puts a right-to-left line into logical order | [design/shaping.md](../design/shaping.md) |
 | L4 mirroring undone in extraction, and the paragraph as a bidi unit | — | ruling 14 resolves each line alone and swaps no character: whether a producer's `/ToUnicode` names a mirrored glyph's character or its shape is not on the page. Alone, on a page that declares no direction for it (a structure element's `/WritingMode`, above), a line of a right-to-left paragraph that holds nothing left to right and opens with a mark of `Bidi_Class` `CS`, `ON`, `ES` or `ET` that is not `Ps` or `Pi` — a dash, a bullet, `*`, `#`, `%`, an ellipsis, a straight or closing-form quotation mark used to open; `— שלום` — draws as a quoted word and its trailing mark, and reads `שלום —`: the comma tie-break's known limit, pinned by `a_right_to_left_line_opening_with_a_dash_reads_the_dash_last`. Not with an opening bracket or quotation mark where `/ToUnicode` names the typed character (`(١) بند`, `“שלום`; `a_right_to_left_line_opening_with_a_bracket_or_quotation_mark_reads_as_typed`) — where it names the mirrored glyph, `»` for `«`, the line reads like a dash — nor with a European number after the mark (`(1) פריט`, `— 2026 שלום`, `• 5 תפוחים`, which no left-to-right paragraph draws; `a_right_to_left_line_opening_with_a_mark_and_a_number_reads_as_typed`); still with Arabic-Indic digits, `— ١ بند` reading `١ بند —`, or a number further on, `— שלום 5 חו`. A mark of several characters reads reversed as well, in the order drawn: the line `<p dir="rtl">?! שלום</p>` draws reads `שלום !?` where nothing declares its direction. The EPUB writer's book declares it, and reads `?! שלום` as typed, the mark styled apart or not (`a_run_of_neutrals_opening_a_right_to_left_line_is_drawn_as_typed`) | ruling 14 |
@@ -2654,12 +2667,20 @@ not with `keep_paragraphs` (`a_phrase_needs_consecutive_positions`); `Near` at
 every distance to 8 and at the cap, its operands either way round, with and
 without `keep_paragraphs` (`proximity_counts_words_in_either_order`); each
 hit word's page, text and quads, exactly `TextLine::words`' box on a line no
-join touches (`a_hit_s_boxes_are_its_words_boxes`); and a `Near` past the cap,
-a string of two words or none and an empty operator refused by name
-(`a_query_past_a_cap_is_refused`). The module's own tests hold the trie's
-order and its postings' and a word table's places, and the queries' distance,
-merge and one-word fold. `bounds_ledger.rs` holds `MAX_DOCUMENT_WORDS` and
-`MAX_PROXIMITY` to their rows.
+join touches (`a_hit_s_boxes_are_its_words_boxes`); every error-tolerant term of a list
+at every distance to the cap, in two folds, finding exactly the dictionary
+terms a dynamic-programming edit distance written in the test puts within it
+(`a_fuzzy_term_finds_exactly_the_terms_within_its_distance`), and composed with
+every operator on either side (`fuzzy_terms_compose_with_the_boolean_operators`);
+the counted guard, in MS-01's roster, that the walk enters no more prefixes
+than a brute force finds within the distance of a prefix of the term
+(`the_fuzzy_walk_enters_only_prefixes_it_can_accept`); and a `Near` or a
+`Fuzzy` term past its cap, a string of two words or none and an empty operator
+refused by name (`a_query_past_a_cap_is_refused`). The module's own tests
+hold the trie's order and its postings' and a word table's places, the
+queries' distance, merge and one-word fold, and a row of the automaton.
+`bounds_ledger.rs` holds `MAX_DOCUMENT_WORDS`, `MAX_PROXIMITY` and
+`MAX_EDIT_DISTANCE` to their rows.
 
 The `text` and `optional` determinism render fingerprints in
 `crates/tinker-pdf/tests/determinism.rs` exercise this path directly. The

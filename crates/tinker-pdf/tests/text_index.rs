@@ -3,8 +3,10 @@
 //! text, as a document search reads it, posted at its position under its term
 //! in the folds the options name — counted linear in the documents, and a
 //! document it cannot read or that brings too many words refused whole; and
-//! its typed queries — terms, phrases, AND, OR, NOT and proximity — each
-//! answered as a brute-force scan of the same words answers it.
+//! its typed queries — terms, phrases, AND, OR, NOT, proximity and terms
+//! within an edit distance — each answered as a brute-force scan of the same
+//! words answers it, the error-tolerant walk counted within the prefixes it
+//! can accept.
 //!
 //! The expected words are worked out here from what `Page::text` reports,
 //! `TextLine::words` on each line and the hyphen joins between lines, and
@@ -20,7 +22,7 @@ use std::collections::BTreeSet;
 use tinker_pdf::{
     Document, DocumentId, Encryption, IndexError, IndexHit, IndexOptions, IndexedWord, PageQuads,
     Posting, Query, QueryError, SearchOptions, Stats, TextIndex, UnsearchedReason, WriteOptions,
-    MAX_DOCUMENT_WORDS, MAX_PROXIMITY,
+    MAX_DOCUMENT_WORDS, MAX_EDIT_DISTANCE, MAX_PROXIMITY,
 };
 use tinker_pdf_content::{hyphen_join, Quad};
 use tinker_pdf_cos::build::DocumentBuilder;
@@ -880,9 +882,38 @@ fn brute(query: &Query, words: &[Vec<Scanned>], fold: &dyn Fn(&str) -> String) -
                 }
             }
         }
+        Query::Fuzzy { term, distance } => {
+            let term = fold(term);
+            for (document, scanned) in words.iter().enumerate() {
+                for (position, word) in scanned.iter().enumerate() {
+                    if edit_distance(&word.term, &term) <= usize::from(*distance) {
+                        out.insert((document as u32, vec![position as u32]));
+                    }
+                }
+            }
+        }
         other => panic!("{other:?} is no query this suite's brute force reads"),
     }
     out
+}
+
+/// Levenshtein's distance between `one` and `other` over scalar values, by
+/// dynamic programming, a row of the table at a time: the fewest insertions,
+/// deletions and substitutions of one value that turn one into the other.
+fn edit_distance(one: &str, other: &str) -> usize {
+    let other: Vec<char> = other.chars().collect();
+    // The distances from the part of `one` read so far to each prefix of
+    // `other`.
+    let mut row: Vec<usize> = (0..=other.len()).collect();
+    for (i, value) in one.chars().enumerate() {
+        let mut next = vec![i + 1];
+        for (j, wanted) in other.iter().enumerate() {
+            let substitution = row[j] + usize::from(value != *wanted);
+            next.push(substitution.min(row[j + 1] + 1).min(next[j] + 1));
+        }
+        row = next;
+    }
+    row[other.len()]
 }
 
 /// `hits` as the brute force states its answer, each hit held to stand on its
@@ -949,6 +980,13 @@ fn not(include: Query, exclude: Query) -> Query {
     Query::Not {
         include: Box::new(include),
         exclude: Box::new(exclude),
+    }
+}
+
+fn fuzzy(text: &str, distance: u8) -> Query {
+    Query::Fuzzy {
+        term: text.to_string(),
+        distance,
     }
 }
 
@@ -1394,4 +1432,288 @@ fn a_query_past_a_cap_is_refused() {
         Err(QueryError::Empty)
     );
     assert_eq!(index.query(&term(" Alpha, ")), index.query(&term("alpha")));
+
+    // An error-tolerant term past its cap, at any depth; at the cap it answers.
+    assert_eq!(MAX_EDIT_DISTANCE, 2);
+    let far = Err(QueryError::OverCap {
+        asked: u32::from(MAX_EDIT_DISTANCE) + 1,
+        cap: u32::from(MAX_EDIT_DISTANCE),
+    });
+    assert_eq!(index.query(&fuzzy("alpha", MAX_EDIT_DISTANCE + 1)), far);
+    assert_eq!(
+        index.query(&near(term("beta"), fuzzy("alpha", u8::MAX), 3)),
+        Err(QueryError::OverCap {
+            asked: u32::from(u8::MAX),
+            cap: u32::from(MAX_EDIT_DISTANCE),
+        })
+    );
+    assert!(index
+        .query(&fuzzy("alpah", MAX_EDIT_DISTANCE))
+        .is_ok_and(|hits| !hits.is_empty()));
+    assert_eq!(index.query(&fuzzy("alpha beta", 1)), not_one("alpha beta"));
+    let (refused, stats) = index.query_counted(&fuzzy("alpha", MAX_EDIT_DISTANCE + 1));
+    assert_eq!(refused, far);
+    assert_eq!(stats.fuzzy_prefixes, 0, "a refused query walks nothing");
+}
+
+/// The documents the error-tolerant terms are asked of: spellings a few edits
+/// apart — British and American, a transposition, a doubled and a dropped
+/// letter, accents and case — across two documents and their pages.
+fn fuzzy_documents() -> [Document; 2] {
+    [
+        helvetica(
+            "spellings a few edits apart",
+            &[
+                &[
+                    &[
+                        "the colour of the color is colours",
+                        "a cooler dolor and a collar",
+                    ],
+                    &["form from forms farm firm"],
+                ],
+                &[&["flavour flavor favour fervour labour"]],
+                &[&["R\u{e9}sum\u{e9} resume resumes presume CAF\u{c9} cafe"]],
+            ],
+        ),
+        helvetica(
+            "the same words again, and others",
+            &[
+                &[&["colour red, color blue; colours green"]],
+                &[&["a red colour beside the farm, from the cafe"]],
+            ],
+        ),
+    ]
+}
+
+/// The error-tolerant terms the suite asks, each at every distance up to the
+/// cap: words the documents hold, words a few edits from them, a word of one
+/// letter, which reaches every short term, and a word nothing is near.
+const FUZZY_TERMS: [&str; 9] = [
+    "colour", "COLOR", "from", "flavor", "resume", "cafe", "a", "lbaour", "zzzzzzzz",
+];
+
+/// **A fuzzy term finds exactly the terms within its distance**: over two
+/// built documents, in the default fold and with diacritics ignored, every
+/// term of [`FUZZY_TERMS`] at every distance from 0 to the cap answers
+/// exactly the places of the dictionary terms within that distance of it —
+/// every dictionary term checked by a dynamic-programming edit distance
+/// written here — and nothing else, in document and position order. A
+/// transposition costs two, and a distance of 0 is the term itself.
+#[test]
+fn a_fuzzy_term_finds_exactly_the_terms_within_its_distance() {
+    let documents = fuzzy_documents();
+    let unaccented = IndexOptions {
+        search: SearchOptions {
+            diacritic_insensitive: true,
+            ..SearchOptions::default()
+        },
+        ..IndexOptions::default()
+    };
+    for options in [IndexOptions::default(), unaccented] {
+        let index = indexed(&documents, &options);
+        let words = scanned(&documents, &options);
+        let terms = index.terms();
+        for text in FUZZY_TERMS {
+            let folded = options.search.fold(text);
+            for distance in 0..=MAX_EDIT_DISTANCE {
+                // Every dictionary term within the distance, by the table.
+                let near: BTreeSet<&String> = terms
+                    .iter()
+                    .filter(|term| edit_distance(term, &folded) <= usize::from(distance))
+                    .collect();
+                let hits = index
+                    .query(&fuzzy(text, distance))
+                    .expect("a term at the cap");
+                let found_terms: BTreeSet<String> = hits
+                    .iter()
+                    .map(|hit| options.search.fold(&hit.words[0].text))
+                    .collect();
+                assert_eq!(
+                    found_terms.iter().collect::<BTreeSet<_>>(),
+                    near,
+                    "{text:?} within {distance}, {options:?}"
+                );
+                // And every place each of them stands, in order.
+                let expected: Vec<(u32, Vec<u32>)> = words
+                    .iter()
+                    .enumerate()
+                    .flat_map(|(document, scanned)| {
+                        scanned
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, word)| near.contains(&word.term))
+                            .map(move |(position, _)| (document as u32, vec![position as u32]))
+                    })
+                    .collect();
+                assert_eq!(found(&hits), expected, "{text:?} within {distance}");
+                if distance == 0 {
+                    assert_eq!(
+                        hits,
+                        index.query(&term(text)).expect("a term"),
+                        "a distance of 0 is the term itself"
+                    );
+                }
+            }
+        }
+        // Each spelling reaches the others it should, and no further.
+        let within = |text: &str, distance: u8| -> BTreeSet<String> {
+            index
+                .query(&fuzzy(text, distance))
+                .expect("a term")
+                .iter()
+                .map(|hit| options.search.fold(&hit.words[0].text))
+                .collect()
+        };
+        assert!(within("colour", 1).contains("color") && within("colour", 1).contains("colours"));
+        assert!(!within("colour", 1).contains("collar") && within("colour", 2).contains("collar"));
+        assert!(!within("form", 1).contains("from") && within("form", 2).contains("from"));
+        assert!(
+            within("lbaour", 2).contains("labour"),
+            "a transposition is two edits"
+        );
+        assert!(within("zzzzzzzz", 2).is_empty());
+    }
+}
+
+/// **Fuzzy terms compose with the boolean operators**: an error-tolerant term
+/// stands wherever a term does — in AND, OR and NOT on either side, in NEAR on
+/// either side, and nested — and every such query over the fuzzy documents
+/// answers exactly what the brute-force scan gives, its fuzzy operands found by
+/// the edit distance written here, with the default options and with
+/// `keep_paragraphs`.
+#[test]
+fn fuzzy_terms_compose_with_the_boolean_operators() {
+    let documents = fuzzy_documents();
+    let queries = [
+        Query::And(vec![fuzzy("colour", 1), term("red")]),
+        Query::And(vec![fuzzy("colour", 1), fuzzy("farm", 1)]),
+        Query::Or(vec![fuzzy("flavor", 1), term("blue"), fuzzy("cafe", 0)]),
+        Query::Or(vec![fuzzy("colour", 2), fuzzy("color", 2)]),
+        not(fuzzy("colour", 2), term("red")),
+        not(term("the"), fuzzy("flavour", 1)),
+        near(fuzzy("colour", 1), term("red"), 2),
+        near(term("a"), fuzzy("collar", 1), 3),
+        near(fuzzy("from", 2), fuzzy("farm", 0), 4),
+        Query::And(vec![
+            Query::Or(vec![fuzzy("flavor", 2), fuzzy("resume", 1)]),
+            not(fuzzy("labour", 1), term("zzz")),
+        ]),
+        Query::And(vec![phrase(&["the", "colour"]), fuzzy("cooler", 2)]),
+    ];
+    let joined = agreed(&documents, &IndexOptions::default(), &queries);
+    agreed(
+        &documents,
+        &IndexOptions {
+            keep_paragraphs: true,
+            ..IndexOptions::default()
+        },
+        &queries,
+    );
+    // The answers hold something for the brute force to have agreed with.
+    for (query, answer) in queries.iter().zip(&joined) {
+        assert!(!answer.is_empty(), "{query:?} finds nothing to compare");
+    }
+    // `colour` within 1 on a page with `red`: the second document's two pages.
+    assert_eq!(
+        joined[0].iter().map(|(d, _)| *d).collect::<Vec<_>>(),
+        [1, 1]
+    );
+}
+
+/// The terms the fuzzy walk's guard reads: every word of `count` of the
+/// build guard's documents, each document's sixty-four of their own, five
+/// letters each, which share prefixes of one to three letters.
+fn guard_index(count: usize) -> TextIndex {
+    let mut index = TextIndex::new(&IndexOptions::default());
+    for at in 0..count {
+        index.add(&own_words(at)).expect("readable");
+    }
+    index
+}
+
+/// Every prefix of every term of `terms`, the empty one among them, each once.
+fn prefixes(terms: &[String]) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for term in terms {
+        let mut prefix = String::new();
+        out.insert(prefix.clone());
+        for value in term.chars() {
+            prefix.push(value);
+            out.insert(prefix.clone());
+        }
+    }
+    out
+}
+
+/// **The fuzzy walk enters only prefixes it can accept** (MS-01's guard
+/// suite): for every term asked at every distance up to the cap — of the
+/// guard index's own words, a few edits from them, short and long, and of the
+/// fuzzy documents — the prefixes the walk entered (`Stats::fuzzy_prefixes`,
+/// from `query_counted`) are no more than the dictionary prefixes a brute
+/// force finds within the distance of a prefix of the term, by the edit
+/// distance written here. The bound is stated over prefixes, so it holds
+/// whatever layout the dictionary takes; the counted answer is the uncounted
+/// one, and a query with no fuzzy term walks nothing.
+#[test]
+fn the_fuzzy_walk_enters_only_prefixes_it_can_accept() {
+    let guard = guard_index(40);
+    let fuzzy_index = indexed(&fuzzy_documents(), &IndexOptions::default());
+    let asked: [(&TextIndex, &[&str]); 2] = [
+        (
+            &guard,
+            &[
+                "aabaa",
+                "aabab",
+                "abaca",
+                "zzzzz",
+                "aab",
+                "a",
+                "aabaaaabaa",
+                "bbbbbb",
+            ],
+        ),
+        (&fuzzy_index, &FUZZY_TERMS),
+    ];
+    let (mut walked, mut bound) = (0u64, 0u64);
+    for (index, terms) in asked {
+        let dictionary = index.terms();
+        let all = prefixes(&dictionary);
+        for text in terms {
+            let folded: Vec<char> = SearchOptions::default().fold(text).chars().collect();
+            let query_prefixes: Vec<String> = (0..=folded.len())
+                .map(|end| folded[..end].iter().collect())
+                .collect();
+            for distance in 0..=MAX_EDIT_DISTANCE {
+                let query = fuzzy(text, distance);
+                let (answer, stats) = index.query_counted(&query);
+                assert_eq!(answer, index.query(&query), "counting changes no answer");
+                let within = all
+                    .iter()
+                    .filter(|prefix| {
+                        query_prefixes
+                            .iter()
+                            .any(|q| edit_distance(prefix, q) <= usize::from(distance))
+                    })
+                    .count() as u64;
+                assert!(stats.fuzzy_prefixes > 0, "the walk enters the empty prefix");
+                assert!(
+                    stats.fuzzy_prefixes <= within,
+                    "{text:?} within {distance}: the walk entered {} prefixes, and {within} of \
+                     the dictionary's {} are within the distance of a prefix of the term",
+                    stats.fuzzy_prefixes,
+                    all.len()
+                );
+                assert_eq!(
+                    stats.work(),
+                    stats.fuzzy_prefixes,
+                    "the walk alone is counted"
+                );
+                walked += stats.fuzzy_prefixes;
+                bound += within;
+            }
+        }
+        let (_, plain) = index.query_counted(&Query::Or(vec![term("aabaa"), phrase(&["a", "b"])]));
+        assert_eq!(plain.fuzzy_prefixes, 0, "no fuzzy term, no walk");
+    }
+    println!("guard-fuzzy-walk: RAN {walked} prefixes entered within {bound}");
 }

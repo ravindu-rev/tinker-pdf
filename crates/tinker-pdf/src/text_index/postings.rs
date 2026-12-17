@@ -97,6 +97,25 @@ impl Dictionary {
         self.find(term).map_or(&[], |node| node.postings.as_slice())
     }
 
+    /// The root, the empty prefix, which a walk of the trie starts from.
+    pub(super) const ROOT: usize = 0;
+
+    /// The prefixes one scalar value longer than node `at`'s, by that value,
+    /// sorted.
+    pub(super) fn children(&self, at: usize) -> &[(char, usize)] {
+        self.nodes
+            .get(at)
+            .map_or(&[], |node| node.children.as_slice())
+    }
+
+    /// The postings of the term node `at` spells; none where it spells no
+    /// term.
+    pub(super) fn postings_at(&self, at: usize) -> &[Entry] {
+        self.nodes
+            .get(at)
+            .map_or(&[], |node| node.postings.as_slice())
+    }
+
     /// Every term, in the dictionary's order — by scalar value, which is
     /// `str`'s — each with its postings.
     pub(super) fn terms(&self) -> Vec<(String, &[Entry])> {

@@ -224,6 +224,18 @@ const ROSTER: &[Guard] = &[
         )
     },
     Guard {
+        file: "text_index.rs",
+        state: State::Landed,
+        ..owed(
+            "A1",
+            "the text index's fuzzy walk: dictionary prefixes entered at most those within \
+             the distance of a prefix of the term",
+            "the_fuzzy_walk_enters_only_prefixes_it_can_accept",
+            "FT-22",
+            "FT-22.4",
+        )
+    },
+    Guard {
         state: State::Landed,
         ..owed(
             "A3",

@@ -409,6 +409,15 @@ pub struct Stats {
     ///
     /// Counted with `index_words`.
     pub index_term_steps: u64,
+    /// Prefixes of the text index's dictionary an error-tolerant term's walk
+    /// entered: one for each trie node whose prefix lies within the term's
+    /// distance of a prefix of the term — a live state of the term's
+    /// Levenshtein automaton — the empty prefix included
+    /// (`docs/design/text-index.md`, "Error-tolerant terms").
+    ///
+    /// Counted by the facade's text index, through
+    /// `TextIndex::query_counted`.
+    pub fuzzy_prefixes: u64,
     /// The most bytes a JPEG decode held at once beside the image it decoded
     /// into: its coefficients, its component planes and the strip it handed
     /// on, every buffer sized from the image. A maximum, as
@@ -657,6 +666,8 @@ pub enum Counter {
     IndexPostings,
     /// [`Stats::index_term_steps`].
     IndexTermSteps,
+    /// [`Stats::fuzzy_prefixes`].
+    FuzzyPrefixes,
     /// [`Stats::group_buffer_pixels`].
     GroupBufferPixels,
     /// [`Stats::group_bound_pixels`].
@@ -760,6 +771,7 @@ impl Stats {
             self.index_words,
             self.index_postings,
             self.index_term_steps,
+            self.fuzzy_prefixes,
         ]
         .into_iter()
         .fold(0u64, u64::saturating_add)
@@ -816,6 +828,7 @@ impl Stats {
             Counter::IndexWords => &mut self.index_words,
             Counter::IndexPostings => &mut self.index_postings,
             Counter::IndexTermSteps => &mut self.index_term_steps,
+            Counter::FuzzyPrefixes => &mut self.fuzzy_prefixes,
             Counter::GroupBufferPixels => &mut self.group_buffer_pixels,
             Counter::GroupBoundPixels => &mut self.group_bound_pixels,
             Counter::SoftMaskPixels => &mut self.soft_mask_pixels,
@@ -943,6 +956,7 @@ impl Add for Stats {
             index_words: self.index_words.saturating_add(other.index_words),
             index_postings: self.index_postings.saturating_add(other.index_postings),
             index_term_steps: self.index_term_steps.saturating_add(other.index_term_steps),
+            fuzzy_prefixes: self.fuzzy_prefixes.saturating_add(other.fuzzy_prefixes),
             jpeg_held: self.jpeg_held.max(other.jpeg_held),
             jpeg_samples_transformed: self
                 .jpeg_samples_transformed
@@ -1146,7 +1160,7 @@ mod tests {
 
     /// Every counter of a step, so a test of one property covers them all;
     /// [`PLACES`] holds the two that count where a part ran.
-    const ALL: [Counter; 46] = [
+    const ALL: [Counter; 47] = [
         Counter::GlyphsShown,
         Counter::OutlinesFilled,
         Counter::GlyphMasksRasterised,
@@ -1193,6 +1207,7 @@ mod tests {
         Counter::IndexWords,
         Counter::IndexPostings,
         Counter::IndexTermSteps,
+        Counter::FuzzyPrefixes,
     ];
 
     /// The counters of where a pooled operation's parts ran.

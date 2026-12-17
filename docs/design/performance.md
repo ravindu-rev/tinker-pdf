@@ -240,6 +240,7 @@ already carries it.
 | `index_words` | a word the text index read from a document's text, its term and its place with it, whether or not the document was then added (`docs/design/text-index.md`) | the facade's text index (`TextIndex::add_counted`) | built |
 | `index_postings` | a posting the text index wrote, one a word of a document it added | the same | built |
 | `index_term_steps` | a node of the text index's dictionary a document's terms entered, made or found: a scalar value of each distinct term it added | the same | built |
+| `fuzzy_prefixes` | a prefix of the text index's dictionary an error-tolerant term's walk entered: a trie node within the term's distance of a prefix of the term, a live state of its Levenshtein automaton, the empty prefix included (`docs/design/text-index.md`) | the facade's text index (`TextIndex::query_counted`) | built |
 | `group_buffer_pixels` | a pixel of a buffer a transparency group or a soft mask's group allocated for its own pixels while it was open, counted at the allocation — a quantity (P-25) | the renderer | built |
 | `group_bound_pixels` | a pixel of the region such a group opened over, once a group — a quantity | the renderer | built |
 | `soft_mask_pixels` | a pixel of a soft mask the renderer installed — a quantity | the renderer | built |
@@ -510,6 +511,7 @@ lands in the step named, in
 | A2 | validation | `a2_validation_is_linear_in_pages` | P-01, P-01.3, landed |
 | A2 | a 1 000-chapter book against 100 chapters, beyond the exit's nine | `a2_a_thousand_chapter_book_costs_at_most_eleven_times_a_hundred` | P-18, P-18.5, entered landed |
 | A2 | the text index: work over 4n one-page documents of words of their own ≤ 4.4 × work over n | `building_the_index_is_counted_linear`, in `crates/tinker-pdf/tests/text_index.rs` | FT-22, FT-22.2, entered landed |
+| A1 | the text index's fuzzy walk: dictionary prefixes entered ≤ those within the distance of a prefix of the term | `the_fuzzy_walk_enters_only_prefixes_it_can_accept`, in `crates/tinker-pdf/tests/text_index.rs` | FT-22, FT-22.4, entered landed |
 | A3 | font dictionaries resolved per page ≤ distinct `/Font` entries used | `a3_fonts_resolved_per_page_are_at_most_the_fonts_it_uses` | P-02, P-02.3, landed |
 | A4 | glyph masks rasterised ≤ distinct (font, glyph, scale, phase) keys, hit ratio ≥ 98 % on a 5 600-glyph page | `a4_glyph_masks_rasterised_are_at_most_their_distinct_keys` | P-06, P-06.3 |
 | A5 | inflate calls per stream ≤ 1 per operation: a save | `a5_a_save_decodes_each_stream_at_most_once` | P-03, P-03.2, landed |

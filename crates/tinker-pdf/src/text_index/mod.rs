@@ -50,7 +50,14 @@
 //! document, page and position order, each the words of one match with the
 //! boxes the word table keeps (`query`). A `Near` past [`MAX_PROXIMITY`]
 //! positions is refused as [`QueryError::OverCap`].
+//!
+//! An error-tolerant term, [`Query::Fuzzy`], finds every term within an edit
+//! distance of up to [`MAX_EDIT_DISTANCE`], by a Levenshtein automaton walked
+//! over the trie that enters only the prefixes it can still accept (`fuzzy`);
+//! [`TextIndex::query_counted`] counts each prefix the walk entered
+//! (`fuzzy_prefixes`).
 
+mod fuzzy;
 mod postings;
 mod query;
 
@@ -64,6 +71,7 @@ use crate::{Document, PageQuads, SearchSources, Stats, UnsearchedReason};
 
 use postings::{Dictionary, Reading, WordTable};
 
+pub use fuzzy::MAX_EDIT_DISTANCE;
 pub use query::{HitWord, IndexHit, Query, QueryError, MAX_PROXIMITY};
 
 /// The most words one document may bring to an index: 2^22, about ten

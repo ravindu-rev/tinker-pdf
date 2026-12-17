@@ -372,6 +372,13 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/text_index.rs",
         test: "building_the_index_is_counted_linear",
     },
+    // FT-22.4's guard, in MS-01's suite: an error-tolerant term's walk enters
+    // no more dictionary prefixes than lie within its distance of a prefix of
+    // the term.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/text_index.rs",
+        test: "the_fuzzy_walk_enters_only_prefixes_it_can_accept",
+    },
     // MS-01's A3 guard: the fonts a page's render and text read, at most the
     // distinct `/Font` entries its content selects a font by.
     Fingerprint {

@@ -1,6 +1,7 @@
 //! The text index's typed queries (`docs/design/text-index.md`, "Queries"):
-//! a [`Query`] is a value — a term, a phrase, AND, OR, NOT and proximity —
-//! and [`TextIndex::query`] answers it by merging sorted lists of matches.
+//! a [`Query`] is a value — a term, a phrase, a term within an edit distance,
+//! AND, OR, NOT and proximity — and [`TextIndex::query`] answers it by merging
+//! sorted lists of matches.
 //!
 //! # Matches
 //!
@@ -14,6 +15,8 @@
 //! - **`Phrase`**: one match for each position `p` at which the first word's
 //!   term stands and the `i`-th word's at `p + i`, all in one run: the words'
 //!   postings walked together, each list at its word's offset.
+//! - **`Fuzzy`**: the matches of every term within the distance of its term,
+//!   found by the walk `fuzzy` states, merged.
 //! - **`And`**: on each page where every operand has a match, one match holding
 //!   every operand's words on that page. The operators combine on the page,
 //!   because a hit names a page and boxes words on it.
@@ -36,9 +39,11 @@ use std::fmt;
 
 use tinker_pdf_content::{is_word, word_boundaries, SearchOptions};
 
+use super::fuzzy::{self, MAX_EDIT_DISTANCE};
 use super::postings::Entry;
 use super::{DocumentId, IndexedWord, TextIndex};
-use crate::PageQuads;
+use crate::stats::{self, Counter};
+use crate::{PageQuads, Stats};
 
 /// The most positions a [`Query::Near`] may put between a word of one operand
 /// and a word of the other: 1 000, a few pages of dense prose. A `Near` past
@@ -75,6 +80,16 @@ pub enum Query {
     Term(String),
     /// The words at consecutive positions, in this order, all in one run.
     Phrase(Vec<String>),
+    /// Every place a word stands whose term is at most `distance` edits from
+    /// `term`'s: Levenshtein's distance over scalar values, at most
+    /// [`MAX_EDIT_DISTANCE`].
+    Fuzzy {
+        /// The word the terms found are near.
+        term: String,
+        /// The most insertions, deletions and substitutions of one scalar
+        /// value between it and a term found.
+        distance: u8,
+    },
     /// On each page where every operand has a match, one match holding every
     /// operand's words on that page.
     And(Vec<Query>),
@@ -108,7 +123,8 @@ pub enum QueryError {
     /// string as the query gives it.
     NotOneWord(String),
     /// A number the query states is past its cap: a `Near`'s `within` past
-    /// [`MAX_PROXIMITY`].
+    /// [`MAX_PROXIMITY`], or a `Fuzzy` term's distance past
+    /// [`MAX_EDIT_DISTANCE`].
     OverCap {
         /// The number the query states.
         asked: u32,
@@ -175,6 +191,7 @@ fn hit_word(word: IndexedWord) -> HitWord {
 enum Plan {
     Term(String),
     Phrase(Vec<String>),
+    Fuzzy(String, u8),
     And(Vec<Plan>),
     Or(Vec<Plan>),
     Not(Box<Plan>, Box<Plan>),
@@ -195,6 +212,18 @@ fn plan(query: &Query, search: &SearchOptions) -> Result<Plan, QueryError> {
                     .map(|word| term(word, search))
                     .collect::<Result<_, _>>()?,
             )
+        }
+        Query::Fuzzy {
+            term: text,
+            distance,
+        } => {
+            if *distance > MAX_EDIT_DISTANCE {
+                return Err(QueryError::OverCap {
+                    asked: u32::from(*distance),
+                    cap: u32::from(MAX_EDIT_DISTANCE),
+                });
+            }
+            Plan::Fuzzy(term(text, search)?, *distance)
         }
         Query::And(operands) => Plan::And(plans(operands, search)?),
         Query::Or(operands) => Plan::Or(plans(operands, search)?),
@@ -331,19 +360,39 @@ impl TextIndex {
     ///
     /// [`QueryError::NotOneWord`] for a string that folds to no word or to
     /// more than one, [`QueryError::OverCap`] for a `Near` past
-    /// [`MAX_PROXIMITY`], and [`QueryError::Empty`] for an `And`, `Or` or
-    /// `Phrase` that holds nothing; a refused query reads nothing.
+    /// [`MAX_PROXIMITY`] or a `Fuzzy` term past [`MAX_EDIT_DISTANCE`], and
+    /// [`QueryError::Empty`] for an `And`, `Or` or `Phrase` that holds
+    /// nothing; a refused query reads nothing.
     pub fn query(&self, query: &Query) -> Result<Vec<IndexHit>, QueryError> {
+        self.answer(query, &mut 0)
+    }
+
+    /// [`TextIndex::query`], counting: the answer, and what answering did
+    /// ([`Stats`]) — each prefix of the dictionary an error-tolerant term's
+    /// walk entered (`fuzzy_prefixes`). The answer is the one
+    /// [`TextIndex::query`] gives, hit for hit.
+    pub fn query_counted(&self, query: &Query) -> (Result<Vec<IndexHit>, QueryError>, Stats) {
+        let mut entered = 0u64;
+        let answer = self.answer(query, &mut entered);
+        let work = stats::begin();
+        work.add(Counter::FuzzyPrefixes, entered);
+        (answer, work.stats())
+    }
+
+    /// `query` answered; the prefixes each fuzzy walk entered counted into
+    /// `entered`.
+    fn answer(&self, query: &Query, entered: &mut u64) -> Result<Vec<IndexHit>, QueryError> {
         let plan = plan(query, &self.options.search)?;
         Ok(self
-            .evaluate(&plan)
+            .evaluate(&plan, entered)
             .iter()
             .filter_map(|found| self.hit(found))
             .collect())
     }
 
-    /// The matches of `plan`, sorted and free of repeats.
-    fn evaluate(&self, plan: &Plan) -> Vec<Match> {
+    /// The matches of `plan`, sorted and free of repeats; the prefixes each
+    /// fuzzy walk entered counted into `entered`.
+    fn evaluate(&self, plan: &Plan, entered: &mut u64) -> Vec<Match> {
         match plan {
             Plan::Term(term) => self
                 .dictionary
@@ -355,22 +404,33 @@ impl TextIndex {
                 })
                 .collect(),
             Plan::Phrase(terms) => self.phrase(terms),
+            Plan::Fuzzy(term, distance) => {
+                fuzzy::postings(&self.dictionary, term, *distance, entered)
+                    .into_iter()
+                    .map(|entry| Match {
+                        document: entry.document,
+                        words: vec![entry.position],
+                    })
+                    .collect()
+            }
             Plan::And(operands) => {
                 let operands: Vec<Vec<Match>> = operands
                     .iter()
-                    .map(|operand| self.evaluate(operand))
+                    .map(|operand| self.evaluate(operand, entered))
                     .collect();
                 self.and(operands)
             }
             Plan::Or(operands) => operands
                 .iter()
-                .map(|operand| self.evaluate(operand))
+                .map(|operand| self.evaluate(operand, entered))
                 .fold(Vec::new(), merge),
             Plan::Not(include, exclude) => {
-                self.not(self.evaluate(include), &self.evaluate(exclude))
+                let include = self.evaluate(include, entered);
+                self.not(include, &self.evaluate(exclude, entered))
             }
             Plan::Near(left, right, within) => {
-                self.near(&self.evaluate(left), &self.evaluate(right), *within)
+                let left = self.evaluate(left, entered);
+                self.near(&left, &self.evaluate(right, entered), *within)
             }
         }
     }
