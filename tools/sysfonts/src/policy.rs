@@ -23,7 +23,14 @@
 //!    whose `OS/2` code-page range names the collection's region.
 //! 3. **The script chains**: for each script the query's text covers, that
 //!    script's families in their order, and for emoji the emoji chain; then
-//!    any face that draws every character the query names.
+//!    any face that draws every character the query names, a face that is
+//!    not ornamental, script or symbol before one that is. The chains of
+//!    the Latin, Greek and Cyrillic alphabets are walked only for a query
+//!    that states no style — no serif or fixed-pitch flag and no PANOSE that
+//!    classifies: every text face is made for those alphabets, so their
+//!    chains are a default order rather than a face made for the script, and
+//!    a stated style chooses among the faces that draw the text better, by
+//!    likeness.
 //! 4. **Likeness**: every face but ornamental, script and symbol ones,
 //!    ranked by the PANOSE distance where the query has a PANOSE and
 //!    otherwise by `sFamilyClass` against the serif flag; then by fixed
@@ -38,10 +45,12 @@
 //! one of the registry's five collections — `Adobe-Japan1`, `-GB1`, `-CNS1`,
 //! `-Korea1` and `-KR` — is answered only with a face of the collection's
 //! region, by step 1 and step 2, since a face for another region draws the
-//! wrong forms of a shared character; one in any other collection is
-//! answered only where the query names its characters, by steps 1, 3 and 4,
-//! since its `/ToUnicode` is then the engine's one route to a substitute's
-//! glyphs, and otherwise is declined.
+//! wrong forms of a shared character; one in any other collection, or one
+//! whose descendant names no collection ([`Query::composite`]), is answered
+//! only where the query names its characters, by steps 1, 3 and 4, since its
+//! `/ToUnicode` is then the engine's one route to a substitute's glyphs —
+//! never the CID as a glyph index (ruling 23, FT-01.3) — and otherwise is
+//! declined.
 //!
 //! A tie between faces goes to the face whose family name, read as
 //! [`normalise`] reads one, sorts first, and then to the one first in the
@@ -74,6 +83,10 @@ pub struct Query {
     pub panose: Option<[u8; 10]>,
     /// The descriptor's family class, as `OS/2`'s `sFamilyClass`.
     pub family_class: Option<u16>,
+    /// Whether the font is composite: one whose descendant names no
+    /// collection readably is read only through its `/ToUnicode`, as one in
+    /// a collection the registry does not hold is.
+    pub composite: bool,
     /// The Unicode scripts the font's mapped text covers, by ISO 15924 code
     /// (`Arab`, `Deva`), in the order the script chains are walked.
     pub scripts: Vec<[u8; 4]>,
@@ -85,9 +98,9 @@ pub struct Query {
 }
 
 impl Query {
-    /// What a [`FontRequest`] says: its name, its flags, its collection and
-    /// its PANOSE and family class. A request names no scripts and no
-    /// characters, so the query has none.
+    /// What a [`FontRequest`] says: its name, its flags, its collection, its
+    /// PANOSE and family class, whether it is composite, and the scripts,
+    /// emoji and characters of its mapped text.
     #[must_use]
     pub fn of(request: &FontRequest) -> Query {
         Query {
@@ -100,8 +113,18 @@ impl Query {
             collection: request.character_collection.clone(),
             panose: request.panose,
             family_class: request.family_class,
-            ..Query::default()
+            composite: request.composite,
+            scripts: request.scripts.clone(),
+            emoji: request.emoji,
+            characters: request.characters.clone(),
         }
+    }
+
+    /// Whether the query states a style the chains of the Latin, Greek and
+    /// Cyrillic alphabets do not choose by: a serif or fixed-pitch flag, or
+    /// a PANOSE that classifies ([`classifying`]).
+    fn states_style(&self) -> bool {
+        self.serif || self.fixed_pitch || classifying(self.panose.as_ref()).is_some()
     }
 }
 
@@ -657,6 +680,11 @@ const EMOJI_CHAIN: [&str; 4] = [
     "DejaVu Sans",
 ];
 
+/// The scripts of the alphabets every text face is made for, whose chains
+/// step 3 walks only for a query that states no style
+/// ([`Query::states_style`]).
+const ALPHABETS: [[u8; 4]; 3] = [*b"Latn", *b"Grek", *b"Cyrl"];
+
 /// The families the script chain of `script` walks, by its ISO 15924 code;
 /// none for a script the table does not name.
 fn chain(script: [u8; 4]) -> &'static [&'static str] {
@@ -873,12 +901,16 @@ impl Search<'_> {
             .min_by_key(|&at| likeness(self.query, self.target, &self.faces[at]))
     }
 
-    /// Step 3: each script's chain, then the emoji chain, then any face that
-    /// draws every character the query names.
+    /// Step 3: each script's chain — an alphabet's only for a query that
+    /// states no style — then the emoji chain, then any face that draws
+    /// every character the query names, one that is not ornamental, script
+    /// or symbol first.
     fn chains(&self) -> Option<usize> {
+        let styled = self.query.states_style();
         self.query
             .scripts
             .iter()
+            .filter(|script| !(styled && ALPHABETS.contains(script)))
             .find_map(|&script| self.first_family(chain(script), |_| true))
             .or_else(|| {
                 self.query
@@ -888,7 +920,10 @@ impl Search<'_> {
             })
             .or_else(|| {
                 (!self.query.characters.is_empty())
-                    .then(|| self.likest(|_| true))
+                    .then(|| {
+                        self.likest(|face| !is_decorative(face))
+                            .or_else(|| self.likest(|_| true))
+                    })
                     .flatten()
             })
     }
@@ -912,21 +947,21 @@ pub fn resolve(query: &Query, faces: &[FaceDescription]) -> Option<usize> {
         target,
     };
     let named = |keep: &dyn Fn(&FaceDescription) -> bool| search.family(&name.family, keep);
-    match &query.collection {
-        Some(collection) => match Region::of(collection) {
-            // A registry collection: a face of its region, by step 1, then
-            // its defaults for the serif flag, then its code pages.
-            Some(region) => named(&|face| region.holds(face))
-                .or_else(|| search.first_family(region.defaults(query.serif), |_| true))
-                .or_else(|| search.likest(|face| region.holds(face))),
-            // Any other collection: only where the text names its
-            // characters, which its `/ToUnicode` reaches.
-            None if query.characters.is_empty() => None,
-            None => named(&|_| true)
-                .or_else(|| search.chains())
-                .or_else(|| search.likest(|face| !is_decorative(face))),
-        },
-        None if query.symbolic => named(&|_| true),
+    match query.collection.as_ref().and_then(Region::of) {
+        // A registry collection: a face of its region, by step 1, then its
+        // defaults for the serif flag, then its code pages.
+        Some(region) => named(&|face| region.holds(face))
+            .or_else(|| search.first_family(region.defaults(query.serif), |_| true))
+            .or_else(|| search.likest(|face| region.holds(face))),
+        // Any other collection, or a composite font that names none: only
+        // where the text names its characters, which its `/ToUnicode`
+        // reaches.
+        None if (query.collection.is_some() || query.composite) && query.characters.is_empty() => {
+            None
+        }
+        None if query.symbolic && query.collection.is_none() && !query.composite => {
+            named(&|_| true)
+        }
         None => named(&|_| true)
             .or_else(|| search.chains())
             .or_else(|| search.likest(|face| !is_decorative(face))),

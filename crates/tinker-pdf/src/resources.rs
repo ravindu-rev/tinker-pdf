@@ -4880,7 +4880,7 @@ fn program_for(
         return None;
     }
     provider
-        .substitute(&FontRequest::read(doc, dict))
+        .substitute(&FontRequest::read_font(doc, dict, &font.font))
         .map(|bytes| FontProgram {
             bytes,
             substituted: true,

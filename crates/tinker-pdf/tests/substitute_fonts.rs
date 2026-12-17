@@ -1060,6 +1060,275 @@ fn the_provider_is_told_the_panose() {
     assert_eq!((standard.family_class, standard.panose), (None, None));
 }
 
+/// A page drawing one code in `/F0`, the font dictionary `font` as object 5;
+/// `more` are objects 6 on — a descendant, a descriptor, a `/ToUnicode`
+/// stream, each written whole. Written by hand, because the builder embeds
+/// every font it writes.
+fn font_page(font: &str, more: &[String], content: &str) -> Vec<u8> {
+    let mut objects = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_string(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100]\n\
+         /Resources << /Font << /F0 5 0 R >> >> /Contents 4 0 R >>"
+            .to_string(),
+        format!(
+            "<< /Length {} >>\nstream\n{content}\nendstream",
+            content.len()
+        ),
+        font.to_string(),
+    ];
+    objects.extend(more.iter().cloned());
+    let mut out = String::from("%PDF-1.7\n");
+    for (index, object) in objects.iter().enumerate() {
+        out.push_str(&format!("{} 0 obj\n{object}\nendobj\n", index + 1));
+    }
+    out.push_str(&format!(
+        "trailer\n<< /Size {} /Root 1 0 R >>\n%%EOF\n",
+        objects.len() + 1
+    ));
+    out.into_bytes()
+}
+
+/// A `/ToUnicode` stream object whose CMap's code space is `bytes` bytes wide
+/// and which maps `chars` (`<code> <UTF-16BE>` pairs) and `ranges`
+/// (`<low> <high> <UTF-16BE>` triples).
+fn to_unicode_stream(
+    bytes: usize,
+    chars: &[(&str, &str)],
+    ranges: &[(&str, &str, &str)],
+) -> String {
+    let zero = "00".repeat(bytes);
+    let full = "FF".repeat(bytes);
+    let mut body = format!(
+        "/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n\
+         1 begincodespacerange <{zero}> <{full}> endcodespacerange\n"
+    );
+    if !chars.is_empty() {
+        body.push_str(&format!("{} beginbfchar\n", chars.len()));
+        for (code, text) in chars {
+            body.push_str(&format!("<{code}> <{text}>\n"));
+        }
+        body.push_str("endbfchar\n");
+    }
+    if !ranges.is_empty() {
+        body.push_str(&format!("{} beginbfrange\n", ranges.len()));
+        for (low, high, text) in ranges {
+            body.push_str(&format!("<{low}> <{high}> <{text}>\n"));
+        }
+        body.push_str("endbfrange\n");
+    }
+    body.push_str("endcmap CMapName currentdict /CMap defineresource pop end end");
+    format!("<< /Length {} >>\nstream\n{body}\nendstream", body.len())
+}
+
+/// The one request a render of `bytes` asks its provider for, the provider a
+/// recording one that declines. The recording provider is the host's, asked
+/// before any bundled face, so the default and the `bundled-fonts` builds
+/// ask alike.
+fn the_request(bytes: Vec<u8>) -> FontRequest {
+    use std::sync::Mutex;
+
+    struct Records(Mutex<Vec<FontRequest>>);
+    impl FontProvider for Records {
+        fn substitute(&self, request: &FontRequest) -> Option<Arc<Vec<u8>>> {
+            if let Ok(mut seen) = self.0.lock() {
+                seen.push(request.clone());
+            }
+            None
+        }
+    }
+    let records = Arc::new(Records(Mutex::new(Vec::new())));
+    let doc = Document::open(bytes)
+        .expect("it opens")
+        .with_fonts(records.clone());
+    let _ = doc
+        .page(0)
+        .expect("a page")
+        .render(&RenderOptions::default());
+    let mut seen = records.0.lock().expect("not poisoned").clone();
+    assert_eq!(seen.len(), 1, "asked once for the font");
+    seen.pop().expect("one request")
+}
+
+/// A Type 0 font of `/Identity-H` over an unembedded CIDFontType2 in the
+/// collection `registry`-`ordering`, its descriptor's flags `flags`, and a
+/// `/ToUnicode` where `to_unicode` is one: the page [`font_page`] writes.
+fn composite_with(
+    registry: &str,
+    ordering: &str,
+    flags: u32,
+    to_unicode: Option<String>,
+) -> Vec<u8> {
+    let mapped = if to_unicode.is_some() {
+        " /ToUnicode 8 0 R"
+    } else {
+        ""
+    };
+    let mut more = vec![
+        format!(
+            "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /UnknownFace \
+             /CIDSystemInfo << /Registry ({registry}) /Ordering ({ordering}) /Supplement 0 >> \
+             /FontDescriptor 7 0 R /DW 1000 >>"
+        ),
+        format!(
+            "<< /Type /FontDescriptor /FontName /UnknownFace /Flags {flags} \
+             /FontBBox [0 -200 1000 800] /ItalicAngle 0 /Ascent 800 /Descent -200 \
+             /CapHeight 700 /StemV 80 >>"
+        ),
+    ];
+    more.extend(to_unicode);
+    font_page(
+        &format!(
+            "<< /Type /Font /Subtype /Type0 /BaseFont /UnknownFace /Encoding /Identity-H \
+             /DescendantFonts [6 0 R]{mapped} >>"
+        ),
+        &more,
+        "BT /F0 24 Tf 20 40 Td <0001> Tj ET",
+    )
+}
+
+/// A simple TrueType font named `name`, unembedded, of descriptor flags
+/// `flags`, stating widths for codes 65 to 67, its encoding `encoding`.
+fn simple_with(name: &str, flags: u32, encoding: &str) -> Vec<u8> {
+    font_page(
+        &format!(
+            "<< /Type /Font /Subtype /TrueType /BaseFont /{name} {encoding} \
+             /FirstChar 65 /LastChar 67 /Widths [600 600 600] /FontDescriptor 6 0 R >>"
+        ),
+        &[format!(
+            "<< /Type /FontDescriptor /FontName /{name} /Flags {flags} \
+             /FontBBox [0 -200 1000 800] /ItalicAngle 0 /Ascent 800 /Descent -200 \
+             /CapHeight 700 /StemV 80 >>"
+        )],
+        "BT /F0 24 Tf 20 40 Td (ABC) Tj ET",
+    )
+}
+
+/// **The provider is told the collection and the scripts** (FT-13.6): a
+/// request carries a composite font's `/CIDSystemInfo` collection and that it
+/// is composite, and the Unicode scripts its mapped text covers, the script
+/// most of its characters are in first, whether that text holds an emoji, and
+/// the characters it names that draw something. The mapped text is a
+/// composite font's `/ToUnicode`, its lowest 65 536 codes at most however far
+/// a range runs; a simple font's codes it states a width for, through its
+/// encoding; and nothing for a symbolic font, or a composite one with no
+/// `/ToUnicode`. A recording provider is the host's, so this holds in the
+/// default and the `bundled-fonts` builds.
+#[test]
+fn the_provider_is_told_the_collection_and_the_scripts() {
+    use tinker_pdf::CharacterCollection;
+
+    // Three Arabic letters, two Latin, a space and a zero-width joiner: the
+    // space and the joiner draw nothing and are named by no script.
+    let mixed = to_unicode_stream(
+        2,
+        &[
+            ("0001", "0628"),
+            ("0002", "062A"),
+            ("0003", "062B"),
+            ("0004", "0041"),
+            ("0005", "0042"),
+            ("0006", "0020"),
+            ("0007", "200D"),
+        ],
+        &[],
+    );
+    let identity = the_request(composite_with("Adobe", "Identity", 32, Some(mixed)));
+    assert!(identity.composite);
+    assert_eq!(
+        identity.character_collection,
+        Some(CharacterCollection {
+            registry: "Adobe".to_string(),
+            ordering: "Identity".to_string(),
+            supplement: Some(0),
+        })
+    );
+    assert_eq!(identity.scripts, [*b"Arab", *b"Latn"], "most first");
+    assert_eq!(identity.characters, ['A', 'B', 'ب', 'ت', 'ث']);
+    assert!(!identity.emoji);
+
+    // A tie goes to the script the lowest code reaches first.
+    let tied = to_unicode_stream(2, &[("0001", "3042"), ("0002", "4E2D")], &[]);
+    let japan = the_request(composite_with("Adobe", "Japan1", 4, Some(tied)));
+    assert_eq!(
+        japan
+            .character_collection
+            .as_ref()
+            .map(|c| c.ordering.as_str()),
+        Some("Japan1")
+    );
+    assert_eq!(japan.scripts, [*b"Hira", *b"Hani"]);
+    assert_eq!(japan.characters, ['あ', '中']);
+
+    // A composite font with no `/ToUnicode` names no text, so a provider has
+    // no character to read its substitute by.
+    let bare = the_request(composite_with("Adobe", "Identity", 32, None));
+    assert!(bare.composite);
+    assert!(bare.scripts.is_empty() && bare.characters.is_empty() && !bare.emoji);
+
+    // Emoji: a character drawn as one by default, or a pictograph that
+    // U+FE0F asks to be one; U+FE0E asks for text, and a pictograph alone is
+    // text. A private-use character draws nothing a provider could know.
+    for (text, emoji) in [
+        ("D83DDE00", true),
+        ("2764FE0F", true),
+        ("D83DDE00FE0E", false),
+        ("2764", false),
+    ] {
+        let page = composite_with(
+            "Adobe",
+            "Identity",
+            32,
+            Some(to_unicode_stream(
+                2,
+                &[("0001", text), ("0002", "E000")],
+                &[],
+            )),
+        );
+        let request = the_request(page);
+        assert_eq!(request.emoji, emoji, "{text}");
+        assert!(
+            !request.characters.contains(&'\u{E000}'),
+            "private use is named by no script"
+        );
+    }
+
+    // A range of four billion codes is read as far as the bound, and no
+    // further.
+    let endless = to_unicode_stream(4, &[], &[("00000000", "FFFFFFFF", "0041")]);
+    let bounded = the_request(composite_with("Adobe", "Identity", 32, Some(endless)));
+    assert!(bounded.characters.len() <= 1 << 16);
+    assert!(
+        bounded.characters.last().is_some_and(|c| *c <= '\u{10040}'),
+        "the lowest 65 536 codes: {:?}",
+        bounded.characters.last()
+    );
+    assert_eq!(
+        bounded.scripts.first(),
+        Some(b"Hani"),
+        "the script most of the plane's first characters are in"
+    );
+
+    // A simple font: the codes it states a width for, through its encoding.
+    let latin = the_request(simple_with("UnknownSans", 32, "/Encoding /WinAnsiEncoding"));
+    assert!(!latin.composite);
+    assert_eq!(latin.character_collection, None);
+    assert_eq!(latin.scripts, [*b"Latn"]);
+    assert_eq!(latin.characters, ['A', 'B', 'C']);
+    let greek = the_request(simple_with(
+        "UnknownGreek",
+        32,
+        "/Encoding << /Differences [65 /uni0391 /uni0392 /uni0393] >>",
+    ));
+    assert_eq!(greek.scripts, [*b"Grek"]);
+    assert_eq!(greek.characters, ['Α', 'Β', 'Γ']);
+
+    // A symbolic font's codes name its own glyphs, not characters.
+    let symbolic = the_request(simple_with("UnknownDingbats", 4, ""));
+    assert!(symbolic.symbolic);
+    assert!(symbolic.scripts.is_empty() && symbolic.characters.is_empty());
+}
+
 // ---- a substituted face read by character (FT-01.3) -------------------------
 
 mod render_support;

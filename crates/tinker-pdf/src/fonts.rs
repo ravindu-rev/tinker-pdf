@@ -79,6 +79,36 @@ pub struct FontRequest {
     /// the ten bytes after the family class, in the order the `OS/2` table's
     /// `panose` field holds them.
     pub panose: Option<[u8; 10]>,
+    /// Whether the font is composite, a Type 0 font (9.7): one whose
+    /// substitute face is read through its character collection or its
+    /// `/ToUnicode` and never by CID, so that a composite font whose
+    /// descendant names no collection readably is still told apart from a
+    /// simple one (`docs/design/system-fonts.md`).
+    pub composite: bool,
+    /// The Unicode scripts the font's mapped text covers, by their ISO
+    /// 15924 codes (`Latn`, `Arab`), the script most of its characters are
+    /// in first, a tie going to the script its lowest code reaches first;
+    /// `Common`, `Inherited` and `Unknown` are no script a face is made for,
+    /// and are not named. Classified by `tinker_pdf_shape::unicode::script`.
+    ///
+    /// The mapped text is what a substituted face is read by
+    /// (`docs/design/fallback-faces.md`): a simple font's each code it states
+    /// a width for, read through its `/ToUnicode` or else its encoding; a
+    /// composite font's `/ToUnicode`, its lowest 65 536 codes at most
+    /// (ruling 1); and nothing for a simple font whose codes name glyphs
+    /// rather than characters — a symbolic one (9.6.6.4), and Symbol and
+    /// ZapfDingbats, read by glyph name. Read once, with the request.
+    pub scripts: Vec<[u8; 4]>,
+    /// Whether that text holds an emoji: a character of `Emoji_Presentation`
+    /// not followed by U+FE0E, or an `Extended_Pictographic` one followed by
+    /// U+FE0F, as the fallback lookup reads one.
+    pub emoji: bool,
+    /// The characters that text names that draw something — every one but
+    /// white space, a control, a default-ignorable character and one no
+    /// script holds, as a private-use or unassigned code point is — each
+    /// once, in ascending order: what a provider may require a face to draw
+    /// (`docs/design/system-fonts.md`, "The order of evidence").
+    pub characters: Vec<char>,
 }
 
 /// 9.8.2 table 123.
@@ -92,6 +122,25 @@ impl FontRequest {
     /// Reads what a font dictionary says about itself.
     #[must_use]
     pub fn read(doc: &CosDocument, font: &Dict) -> FontRequest {
+        FontRequest::read_font(doc, font, &tinker_pdf_cos::font::read(doc, font))
+    }
+
+    /// [`FontRequest::read`] of the font dictionary `font`, given `read`, the
+    /// font `tinker_pdf_cos::font::read` reads from it: the scope's font, so
+    /// that its `/ToUnicode` and encoding are not read a second time.
+    pub(crate) fn read_font(doc: &CosDocument, font: &Dict, read: &Font) -> FontRequest {
+        let mut request = FontRequest::described(doc, font);
+        let text = MappedText::of(read, request.symbolic);
+        request.composite = read.kind() == tinker_pdf_cos::FontKind::Type0;
+        request.scripts = text.scripts;
+        request.emoji = text.emoji;
+        request.characters = text.characters;
+        request
+    }
+
+    /// What the font dictionary and its descriptor say of the font: its name,
+    /// its flags, its collection and its classification.
+    fn described(doc: &CosDocument, font: &Dict) -> FontRequest {
         // A composite font keeps its descriptor on the descendant, and its
         // character collection.
         let mut font = font.clone();
@@ -154,6 +203,100 @@ impl FontRequest {
             character_collection,
             family_class,
             panose,
+            ..FontRequest::default()
+        }
+    }
+}
+
+/// The most codes of a composite font's `/ToUnicode` read for its mapped
+/// text ([`FontRequest::scripts`]): the lowest this many, every code a
+/// two-byte code space holds, so a range that spans four billion codes is
+/// read as far as this and no further (ruling 1). A simple font has 256.
+const MAX_MAPPED_CODES: usize = 1 << 16;
+
+/// The text a font's codes map to, read for its request
+/// ([`FontRequest::scripts`], [`FontRequest::emoji`] and
+/// [`FontRequest::characters`]).
+struct MappedText {
+    scripts: Vec<[u8; 4]>,
+    emoji: bool,
+    characters: Vec<char>,
+}
+
+impl MappedText {
+    /// The text `font` maps, `symbolic` its descriptor's flag: what a
+    /// substituted face is read by (`docs/design/fallback-faces.md`).
+    fn of(font: &Font, symbolic: bool) -> MappedText {
+        use tinker_pdf_cos::FontKind;
+
+        let texts: Vec<String> = match font.kind() {
+            // A composite font's substitute is read by the character its
+            // `/ToUnicode` names a code; its encoding maps codes to CIDs.
+            FontKind::Type0 => font
+                .to_unicode_codes(MAX_MAPPED_CODES)
+                .into_iter()
+                .filter_map(|code| font.to_unicode_text(code))
+                .collect(),
+            // A symbolic font's codes name its program's own glyphs
+            // (9.6.6.4), and Symbol's and ZapfDingbats' are read by glyph
+            // name: neither is read by a character.
+            _ if symbolic || font.built_in_encoding().is_some() => Vec::new(),
+            // A simple font's codes it states a width for, each as text
+            // extraction reads it: `/ToUnicode`, else the encoding.
+            _ => (0..=255u32)
+                .filter(|&code| font.width_of(code).1)
+                .map(|code| font.text_of(code))
+                .filter(|text| !text.is_empty())
+                .collect(),
+        };
+        MappedText::read(&texts)
+    }
+
+    /// The scripts, emoji and characters of `texts`, each a code's text, in
+    /// the order of their codes.
+    fn read(texts: &[String]) -> MappedText {
+        use tinker_pdf_layout::unicode::{is_emoji_presentation, is_extended_pictographic};
+        use tinker_pdf_shape::unicode::{default_ignorable, script, Script};
+
+        // Each script, in the order it was first met, and how many of the
+        // characters are in it.
+        let mut counts: Vec<([u8; 4], usize)> = Vec::new();
+        let mut characters: Vec<char> = Vec::new();
+        let mut emoji = false;
+        for text in texts {
+            let mut chars = text.chars().peekable();
+            while let Some(c) = chars.next() {
+                let next = chars.peek().copied();
+                emoji |= next != Some('\u{FE0E}')
+                    && (is_emoji_presentation(c)
+                        || (is_extended_pictographic(c) && next == Some('\u{FE0F}')));
+                let own = script(c);
+                if c.is_whitespace()
+                    || c.is_control()
+                    || default_ignorable(c)
+                    || own == Script::Unknown
+                {
+                    continue;
+                }
+                characters.push(c);
+                if matches!(own, Script::Common | Script::Inherited) {
+                    continue;
+                }
+                let code = own.iso15924();
+                match counts.iter_mut().find(|(named, _)| *named == code) {
+                    Some((_, count)) => *count += 1,
+                    None => counts.push((code, 1)),
+                }
+            }
+        }
+        // Most first; the sort is stable, so a tie keeps the order met.
+        crate::sort::by(&mut counts, |a, b| b.1.cmp(&a.1));
+        crate::sort::ascending(&mut characters);
+        characters.dedup();
+        MappedText {
+            scripts: counts.into_iter().map(|(code, _)| code).collect(),
+            emoji,
+            characters,
         }
     }
 }

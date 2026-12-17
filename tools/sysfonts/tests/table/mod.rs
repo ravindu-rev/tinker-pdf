@@ -11,7 +11,10 @@
 //! `,Bold` and `-BoldMT` names and the style within a family, and a face
 //! that draws nothing; PANOSE-only and flags-only matches, and a PANOSE that
 //! classifies nothing; symbolic fonts; each registry collection's CJK
-//! defaults and its code pages; each script chain and the emoji chain; and
+//! defaults and its code pages; a composite font that names no collection;
+//! each script chain and the emoji chain, an alphabet's chain passed over
+//! for a request that states its style, and a text face taken before an
+//! ornamental, script or symbol one for characters no chain draws; and
 //! requests no step answers.
 
 use tinker_pdf::{CharacterCollection, FaceDescription};
@@ -354,6 +357,11 @@ pub fn rows() -> Vec<(&'static str, Query, Option<&'static str>)> {
         }),
         ..named("UnknownFace")
     };
+    // A composite font whose descendant names no collection.
+    let composite = Query {
+        composite: true,
+        ..named("UnknownFace")
+    };
 
     vec![
         // The family the name names, and the style within it.
@@ -575,6 +583,27 @@ pub fn rows() -> Vec<(&'static str, Query, Option<&'static str>)> {
             characters(identity, "\u{10FFFD}"),
             None,
         ),
+        (
+            "a composite font of no collection with no characters named",
+            composite.clone(),
+            None,
+        ),
+        (
+            "a composite font of no collection with its characters named",
+            Query {
+                scripts: vec![*b"Arab"],
+                ..characters(composite.clone(), "ب")
+            },
+            Some("Noto Naskh Arabic"),
+        ),
+        (
+            "a symbolic composite font is read by its characters too",
+            Query {
+                scripts: vec![*b"Hebr"],
+                ..symbolic(characters(composite, "א"))
+            },
+            Some("Noto Sans Hebrew"),
+        ),
         // Each script chain.
         ("Latin", script(b"Latn", 'A'), Some("Segoe UI")),
         ("Greek", script(b"Grek", 'Ω'), Some("Segoe UI")),
@@ -630,6 +659,58 @@ pub fn rows() -> Vec<(&'static str, Query, Option<&'static str>)> {
             "characters no chain names",
             characters(named("UnknownFace"), "\u{1200}"),
             Some("Ebrima"),
+        ),
+        // An alphabet's chain, for a request that states its style: the
+        // style chooses among the faces that draw the text.
+        (
+            "Latin text of a serif face: likeness, not the chain",
+            serif(script(b"Latn", 'A')),
+            Some("Times New Roman"),
+        ),
+        (
+            "Latin text of a fixed-pitch serif face",
+            fixed(serif(script(b"Latn", 'A'))),
+            Some("Courier New"),
+        ),
+        (
+            "Latin text with a PANOSE that classifies",
+            panose(script(b"Latn", 'A'), [2, 2, 6, 3, 5, 4, 5, 2, 3, 4]),
+            Some("Times New Roman"),
+        ),
+        (
+            "Latin text with a PANOSE that classifies nothing: the chain",
+            panose(script(b"Latn", 'A'), [0; 10]),
+            Some("Segoe UI"),
+        ),
+        (
+            "Greek text of a serif face",
+            serif(script(b"Grek", 'Ω')),
+            Some("Times New Roman"),
+        ),
+        (
+            "Cyrillic text of a serif face",
+            serif(script(b"Cyrl", 'Ж')),
+            Some("Times New Roman"),
+        ),
+        (
+            "Arabic text of a serif face: its chain all the same",
+            serif(script(b"Arab", 'ب')),
+            Some("Noto Naskh Arabic"),
+        ),
+        // Characters no chain draws: a text face before an ornamental,
+        // script or symbol one.
+        (
+            "a script face's PANOSE, its text named: the likest text face",
+            characters(
+                panose(named("FooScript"), [3, 3, 5, 2, 2, 2, 2, 2, 2, 2]),
+                "A",
+            ),
+            Some("Segoe UI"),
+        ),
+        (
+            "a character only a symbol face draws",
+            characters(named("UnknownFace"), "\u{F041}"),
+            Some("Wingdings"),
         ),
         // The emoji chain.
         ("an emoji", emoji("😀"), Some("Segoe UI Emoji")),

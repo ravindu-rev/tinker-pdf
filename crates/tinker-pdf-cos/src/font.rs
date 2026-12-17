@@ -659,6 +659,20 @@ impl Font {
             .filter(|text| !text.is_empty())
     }
 
+    /// The codes this font's `/ToUnicode` maps, ascending, each once, the
+    /// lowest `most` of them ([`CMap::unicode_codes`]): the codes whose text
+    /// [`Font::to_unicode_text`] states, for a reader that asks what a font's
+    /// codes stand for with no string to decode. None for a font with no
+    /// `/ToUnicode`.
+    ///
+    /// [`CMap::unicode_codes`]: tinker_pdf_font::cmap::CMap::unicode_codes
+    #[must_use]
+    pub fn to_unicode_codes(&self, most: usize) -> Vec<u32> {
+        self.to_unicode
+            .as_ref()
+            .map_or_else(Vec::new, |cmap| cmap.unicode_codes(most))
+    }
+
     /// The CID the encoding CMap gives a code, where it gives one (9.7.5):
     /// `None` for a code it does not map, for a composite font with no
     /// encoding CMap that read, and for a simple font.

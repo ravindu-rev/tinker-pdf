@@ -465,6 +465,49 @@ impl CMap {
             .find(|code| self.to_unicode_string(*code).as_deref() == Some(want))
     }
 
+    /// The codes this `/ToUnicode`'s own entries map — each `bfchar`'s, and
+    /// every code of each `bfrange` — in ascending order, each once, the
+    /// lowest `most` of them: what a reader asks [`CMap::to_unicode_string`]
+    /// of to learn what a font's codes stand for without a string to decode.
+    ///
+    /// The work is the entries sorted and the codes returned, whatever codes
+    /// a range spans: a `bfrange` of four billion codes is read as far as
+    /// `most`, never walked (ruling 1).
+    #[must_use]
+    pub fn unicode_codes(&self, most: usize) -> Vec<u32> {
+        // Every entry as a span of codes, a `bfchar` a span of one, joined
+        // where they meet or overlap, so each code is reached once.
+        let mut spans: Vec<(u32, u32)> = self
+            .single
+            .keys()
+            .map(|&code| (code, code))
+            .chain(
+                self.ranges
+                    .iter()
+                    .filter(|(low, high, _)| low <= high)
+                    .map(|&(low, high, _)| (low, high)),
+            )
+            .collect();
+        crate::sort::ascending(&mut spans);
+        let mut joined: Vec<(u32, u32)> = Vec::with_capacity(spans.len());
+        for (low, high) in spans {
+            match joined.last_mut() {
+                Some(last) if low <= last.1.saturating_add(1) => last.1 = last.1.max(high),
+                _ => joined.push((low, high)),
+            }
+        }
+        let mut out = Vec::with_capacity(most.min(1 << 12));
+        for (low, high) in joined {
+            for code in low..=high {
+                if out.len() >= most {
+                    return out;
+                }
+                out.push(code);
+            }
+        }
+        out
+    }
+
     /// The CID a code maps to (9.7.5).
     ///
     /// A mapping this CMap states wins over `identity`, which is the
@@ -1521,6 +1564,47 @@ mod tests {
         assert_eq!(cmap.to_unicode_string(0x42).as_deref(), Some("b"));
         assert_eq!(cmap.to_unicode_string(0x43).as_deref(), Some("c"));
         assert_eq!(cmap.to_unicode_string(0x44), None, "past the range");
+    }
+
+    /// **The codes a `/ToUnicode` maps are its entries' codes, each once,
+    /// lowest first**: a `bfchar` inside a `bfrange`, two ranges that
+    /// overlap and one that meets another are read as one run of codes, and
+    /// a range of four billion codes is read as far as the bound and no
+    /// further.
+    #[test]
+    fn the_codes_a_to_unicode_maps_are_its_entries_each_once_lowest_first() {
+        let src = b"
+            1 begincodespacerange <00000000> <FFFFFFFF> endcodespacerange
+            3 beginbfchar
+            <00000042> <0062>
+            <00000010> <0031>
+            <00000045> <0065>
+            endbfchar
+            3 beginbfrange
+            <00000041> <00000043> <0061>
+            <00000043> <00000046> <0063>
+            <00000047> <00000047> <0067>
+            endbfrange
+        ";
+        let cmap = parse(src);
+        assert_eq!(
+            cmap.unicode_codes(usize::MAX),
+            [0x10, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47]
+        );
+        assert_eq!(cmap.unicode_codes(3), [0x10, 0x41, 0x42]);
+        assert!(cmap.unicode_codes(0).is_empty());
+
+        let wide = parse(
+            b"
+            1 begincodespacerange <00000000> <FFFFFFFF> endcodespacerange
+            1 beginbfrange
+            <00000000> <FFFFFFFF> <0041>
+            endbfrange
+        ",
+        );
+        let codes = wide.unicode_codes(1 << 16);
+        assert_eq!(codes.len(), 1 << 16, "read as far as the bound");
+        assert_eq!(codes.last(), Some(&0xFFFF));
     }
 
     #[test]

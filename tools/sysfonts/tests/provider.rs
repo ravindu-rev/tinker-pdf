@@ -465,3 +465,228 @@ fn a_face_gone_from_its_file_is_passed_over_and_named() {
     assert_eq!(skipped(&provider).len(), written.skipped.len() + 1);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// A page drawing one code in `/F0`, the font dictionary `font` as object 5
+/// and `more` as objects 6 on, written by hand: the builder embeds every font
+/// it writes, and these fonts are a document's own that embed nothing.
+fn font_page(font: &str, more: &[String]) -> Vec<u8> {
+    let content = "BT /F0 24 Tf 20 40 Td <0001> Tj ET";
+    let mut objects = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_string(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100]\n\
+         /Resources << /Font << /F0 5 0 R >> >> /Contents 4 0 R >>"
+            .to_string(),
+        format!(
+            "<< /Length {} >>\nstream\n{content}\nendstream",
+            content.len()
+        ),
+        font.to_string(),
+    ];
+    objects.extend(more.iter().cloned());
+    let mut out = String::from("%PDF-1.7\n");
+    for (index, object) in objects.iter().enumerate() {
+        out.push_str(&format!("{} 0 obj\n{object}\nendobj\n", index + 1));
+    }
+    out.push_str(&format!(
+        "trailer\n<< /Size {} /Root 1 0 R >>\n%%EOF\n",
+        objects.len() + 1
+    ));
+    out.into_bytes()
+}
+
+/// A font descriptor of `flags`, stating the PANOSE `panose` (twelve bytes,
+/// the family class first, in hexadecimal) where there is one.
+fn descriptor(flags: u32, panose: Option<&str>) -> String {
+    let style = panose.map_or(String::new(), |panose| {
+        format!(" /Style << /Panose <{panose}> >>")
+    });
+    format!(
+        "<< /Type /FontDescriptor /FontName /UnknownFace /Flags {flags} \
+         /FontBBox [0 -200 1000 800] /ItalicAngle 0 /Ascent 800 /Descent -200 \
+         /CapHeight 700 /StemV 80{style} >>"
+    )
+}
+
+/// A page of a Type 0 font of `/Identity-H`, embedding nothing, over a
+/// CIDFontType2 in `Adobe`-`ordering` whose descriptor is `descriptor`, and
+/// whose `/ToUnicode` maps codes 1 on to `text`, one UTF-16BE unit each,
+/// where there is any text.
+fn composite_page(ordering: &str, descriptor: String, text: &[&str]) -> Vec<u8> {
+    let mapped = if text.is_empty() {
+        ""
+    } else {
+        " /ToUnicode 8 0 R"
+    };
+    let mut more = vec![
+        format!(
+            "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /UnknownFace \
+             /CIDSystemInfo << /Registry (Adobe) /Ordering ({ordering}) /Supplement 0 >> \
+             /FontDescriptor 7 0 R /DW 1000 >>"
+        ),
+        descriptor,
+    ];
+    if !text.is_empty() {
+        let mut body = format!(
+            "/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n\
+             1 begincodespacerange <0000> <FFFF> endcodespacerange\n\
+             {} beginbfchar\n",
+            text.len()
+        );
+        for (at, unit) in text.iter().enumerate() {
+            body.push_str(&format!("<{:04X}> <{unit}>\n", at + 1));
+        }
+        body.push_str("endbfchar\nendcmap CMapName currentdict /CMap defineresource pop end end");
+        more.push(format!(
+            "<< /Length {} >>\nstream\n{body}\nendstream",
+            body.len()
+        ));
+    }
+    font_page(
+        &format!(
+            "<< /Type /Font /Subtype /Type0 /BaseFont /UnknownFace /Encoding /Identity-H \
+             /DescendantFonts [6 0 R]{mapped} >>"
+        ),
+        &more,
+    )
+}
+
+/// A page of a simple TrueType font named `name`, embedding nothing, in
+/// WinAnsiEncoding, stating widths for codes 65 to 90, whose descriptor is
+/// `descriptor`.
+fn simple_page(name: &str, descriptor: String) -> Vec<u8> {
+    font_page(
+        &format!(
+            "<< /Type /Font /Subtype /TrueType /BaseFont /{name} /Encoding /WinAnsiEncoding \
+             /FirstChar 65 /LastChar 90 /Widths [{}] /FontDescriptor 6 0 R >>",
+            ["600"; 26].join(" ")
+        ),
+        &[descriptor],
+    )
+}
+
+/// A host provider that answers as the system's provider answers and notes
+/// the full name of each face it hands over, `None` for a request it
+/// declines.
+struct Noted {
+    provider: SystemFontProvider,
+    answers: std::sync::Mutex<Vec<Option<String>>>,
+}
+
+impl FontProvider for Noted {
+    fn substitute(&self, request: &FontRequest) -> Option<Arc<Vec<u8>>> {
+        let answer = self.provider.substitute(request);
+        let name = answer.as_ref().and_then(|bytes| lone_face(bytes).full_name);
+        if let Ok(mut answers) = self.answers.lock() {
+            answers.push(name);
+        }
+        answer
+    }
+}
+
+/// **A document's font resolves through its collection, its script and its
+/// PANOSE** (FT-13.6): over a root holding the table's faces, each page's
+/// font, which embeds nothing, is drawn with the face the policy finds from
+/// what its dictionary says — a Japan1 font's collection, sans and serif, to
+/// its region's defaults; an `Identity` font's `/ToUnicode` text to its
+/// script's chain; a font whose text is digits and stops, no script's, and a
+/// simple Latin font that states its style, to the face its PANOSE or its
+/// flags are likest, and a simple Latin font that states none to the Latin
+/// chain. An `Identity` font with no `/ToUnicode`, whose face the engine
+/// could read only by CID, is declined. The provider is the host's, asked
+/// before any bundled face, so the default and the `bundled-fonts` builds
+/// answer alike.
+#[test]
+fn a_document_font_resolves_through_its_collection_script_and_panose() {
+    let root = fresh_root("documents");
+    write_root(&root);
+    let noted = Arc::new(Noted {
+        provider: SystemFontProvider::new(vec![root.clone()]),
+        answers: std::sync::Mutex::new(Vec::new()),
+    });
+    // `sFamilyClass`, then the ten PANOSE digits: the table's Times New
+    // Roman's and Courier New's.
+    let times = "010502020603050405020304";
+    let courier = "020502070309020205020404";
+    let cases: Vec<(&str, Vec<u8>, Option<&str>)> = vec![
+        (
+            "a Japan1 font, sans serif",
+            composite_page("Japan1", descriptor(4, None), &["3042", "4E2D"]),
+            Some("Noto Sans CJK JP"),
+        ),
+        (
+            "a Japan1 font, serif",
+            composite_page("Japan1", descriptor(6, None), &["3042", "4E2D"]),
+            Some("MS Mincho"),
+        ),
+        (
+            "Thai text in an Identity font",
+            composite_page("Identity", descriptor(32, None), &["0E01", "0E02"]),
+            Some("Noto Sans Thai"),
+        ),
+        (
+            "Hebrew text in an Identity font",
+            composite_page("Identity", descriptor(4, None), &["05D0", "05D1"]),
+            Some("Noto Sans Hebrew"),
+        ),
+        (
+            "digits and stops in an Identity font, by its PANOSE",
+            composite_page(
+                "Identity",
+                descriptor(32, Some(times)),
+                &["0030", "0031", "002E"],
+            ),
+            Some("Times New Roman"),
+        ),
+        (
+            "a simple Latin font by its PANOSE, not the Latin chain",
+            simple_page("UnknownSerif", descriptor(34, Some(times))),
+            Some("Times New Roman"),
+        ),
+        (
+            "a simple Latin font by its fixed-pitch and serif flags",
+            simple_page("UnknownMono", descriptor(35, None)),
+            Some("Courier New"),
+        ),
+        (
+            "a simple Latin font by a monospaced PANOSE",
+            simple_page("UnknownCode", descriptor(33, Some(courier))),
+            Some("Courier New"),
+        ),
+        (
+            "a simple Latin font that states no style, by the Latin chain",
+            simple_page("UnknownSans", descriptor(32, None)),
+            Some("Segoe UI"),
+        ),
+        (
+            "an Identity font with no text, which only a CID could read",
+            composite_page("Identity", descriptor(32, None), &[]),
+            None,
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (what, bytes, expected) in &cases {
+        if let Ok(mut answers) = noted.answers.lock() {
+            answers.clear();
+        }
+        let doc = tinker_pdf::Document::open(bytes.clone())
+            .expect("it opens")
+            .with_fonts(noted.clone());
+        let _ = doc
+            .page(0)
+            .expect("a page")
+            .render(&tinker_pdf::RenderOptions::default());
+        let answers = noted.answers.lock().expect("not poisoned").clone();
+        if answers != [expected.map(str::to_string)] {
+            wrong.push(format!("{what}: answered {answers:?}, not {expected:?}"));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} of {} documents:\n{}",
+        wrong.len(),
+        cases.len(),
+        wrong.join("\n")
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

@@ -142,8 +142,15 @@ and answers alike on each.
 font, and nothing the provider guesses: the base font's name; the descriptor's
 bold, italic, serif, fixed-pitch and symbolic flags; a composite font's
 character collection (`/CIDSystemInfo`, already in the request); its PANOSE
-and family class, which FT-12 adds to the request; and the Unicode scripts its
-mapped text covers, which FT-13.6 adds, with whether that text holds emoji.
+and family class, which FT-12 adds to the request; and, which FT-13.6 adds,
+whether it is composite, and the Unicode scripts its mapped text covers, with
+whether that text holds emoji and the characters it names. The mapped text is
+what the engine reads a substitute face by: a composite font's `/ToUnicode`,
+its lowest 65 536 codes at most (ruling 1); a simple font's codes it states a
+width for, through its `/ToUnicode` or its encoding; and none for a simple
+font whose codes name glyphs — a symbolic one, Symbol and ZapfDingbats. Its
+characters are those that draw something: not white space, a control, a
+default-ignorable character, or one no script holds.
 Each face is a description above, and the faces are ordered by normalised
 family, then path, then member, so that a tie breaks the same way on every
 run and every machine.
@@ -179,7 +186,13 @@ where FT-13.6 has said which they are:
    never taken for another collection's region.
 3. **The script chain**: for each script the text covers, that script's
    families in their order, and for emoji the emoji chain; then any face that
-   draws every character the request names.
+   draws every character the request names, one that is not ornamental,
+   script or symbol before one that is. The chains of the Latin, Greek and
+   Cyrillic alphabets are walked only for a request that states no style —
+   no serif or fixed-pitch flag and no PANOSE that classifies: every text face
+   is made for those alphabets, so their chains are a default order, and a
+   stated style chooses among the faces that draw the text by likeness, so a
+   serif or monospaced font that is not installed keeps its style.
 4. **Likeness**: every face but ornamental, script and symbol ones
    (`sFamilyClass` 9, 10 and 12, which only step 1 takes), ranked by the
    PANOSE distance where the request has a PANOSE — the digits that differ,
@@ -199,10 +212,10 @@ substituted face for a composite font through its registry collection or its
 registry's five collections — Adobe-Japan1, -GB1, -CNS1, -Korea1 and -KR — is
 answered with a face of that collection's region, which the inverted CMaps
 reach; a request in `Adobe-Identity` or a collection the registry does not
-hold is answered only where its mapped text names its characters, by step 1,
-3 or 4, since `/ToUnicode` is then the engine's one route; and one with
-neither is declined, as the engine would draw `.notdef` whatever face it was
-handed.
+hold, or a composite font whose descendant names none readably, is answered
+only where its mapped text names its characters, by step 1, 3 or 4, since
+`/ToUnicode` is then the engine's one route; and one with neither is
+declined, as the engine would draw `.notdef` whatever face it was handed.
 
 **The CJK defaults**, the policy's first table, by collection and the serif
 flag, each family taken where a machine has it:
@@ -304,7 +317,8 @@ behind the lock and a mutex.
    its regeneration; `cargo xtask dag` with the declared edge; a local
    `cargo xtask bindings-parity --require-all` green.
 6. **FT-13.6, a document's own fonts reach the policy.** `FontRequest` gains
-   the scripts a font's mapped text covers. Exit: `substitute_fonts.rs`'s
+   whether it is composite and the scripts, emoji and characters of a font's
+   mapped text. Exit: `substitute_fonts.rs`'s
    `the_provider_is_told_the_collection_and_the_scripts` and `provider.rs`'s
    `a_document_font_resolves_through_its_collection_script_and_panose`; a
    composite request the engine would index by CID declined.

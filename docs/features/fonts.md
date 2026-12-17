@@ -605,7 +605,29 @@ byte — and `FontRequest::panose`, the ten PANOSE bytes after them. Both or
 neither: a `/Style` that is not a dictionary, or a `/Panose` that is not a
 string of exactly twelve bytes, gives `None` for each rather than part of a
 classification. Matching on them is a provider's; `SimpleFontProvider` keeps
-choosing by weight and slope.
+choosing by weight and slope. `FontRequest::composite` says the font is a
+Type 0 font, so one whose descendant names no collection readably is told
+from a simple one. And a request carries the text the font's codes map to,
+read once with the request: the text a substituted face is read by, which is
+a composite font's `/ToUnicode` — its lowest 65 536 codes at most, however
+far a `bfrange` runs (ruling 1), through `CMap::unicode_codes`, which lists a
+`/ToUnicode`'s codes each once, lowest first, and `Font::to_unicode_codes` —
+and a simple font's codes it states a width for (`/Widths`, or a standard
+face's metrics), each through its `/ToUnicode` or else its encoding; a
+symbolic simple font, and Symbol and ZapfDingbats, whose codes name glyphs and
+are read by code or by glyph name, map none. `FontRequest::scripts` are the
+Unicode scripts that text covers, by ISO 15924 code as
+`tinker_pdf_shape::unicode::script` classes each character, the script most of
+its characters are in first and a tie to the one its lowest code reaches
+first, `Common`, `Inherited` and `Unknown` named by none;
+`FontRequest::emoji` says whether it holds an emoji — `Emoji_Presentation`
+not followed by U+FE0E, or `Extended_Pictographic` followed by U+FE0F, as the
+fallback lookup reads one; and `FontRequest::characters` are the characters it
+names that draw something — not white space, a control, a default-ignorable
+character or one no script holds, a private-use or unassigned code point —
+each once, ascending (`substitute_fonts.rs`'s
+`the_provider_is_told_the_collection_and_the_scripts`). `SimpleFontProvider`
+and the bundled faces read none of the four.
 
 **A substituted face is read by character** (`docs/design/fallback-faces.md`).
 A face a provider substitutes numbers its glyphs in an order of its own, so
@@ -1327,10 +1349,11 @@ directory.
 answers which of a host's described faces a font a document does not embed is
 drawn with, or none: `policy::resolve` takes a `Query` — a request's name, its
 bold, italic, serif, fixed-pitch and symbolic flags, a composite font's
-character collection, its PANOSE and family class (`Query::of` reads them from
-a `FontRequest`), and the scripts its text covers by ISO 15924 code, whether
-that text holds emoji and the characters it names — and the faces as
-`describe_faces` describes them, and answers an index into them.
+character collection, its PANOSE and family class, whether it is composite,
+and the scripts its text covers by ISO 15924 code, whether that text holds
+emoji and the characters it names, `Query::of` reading every one from a
+`FontRequest` — and the faces as `describe_faces` describes them, and answers
+an index into them.
 
 *The name.* `policy::normalise` drops a subset prefix, six capitals and `+`;
 reads a style after a comma (`,Bold`, `,Italic`, `,BoldItalic`, `,Regular`);
@@ -1357,7 +1380,14 @@ Traditional Chinese, 19 and 21 Korea) that is likest. Step 3 walks each
 script's chain, `Noto Sans` and `Noto Serif` of the script and then each
 system's own families, then the emoji chain — `Noto Emoji`, `Segoe UI Emoji`,
 `Segoe UI Symbol`, `DejaVu Sans` — and then takes the likest face that draws
-every character named. Step 4 ranks every face but ornamental, script and
+every character named, one that is not ornamental, script or symbol before
+one that is. The chains of the Latin, Greek and Cyrillic alphabets are walked
+only for a query that states no style — no serif or fixed-pitch flag and no
+PANOSE that classifies: every text face is made for those alphabets, so their
+chains are a default order rather than a face made for the script, and a
+stated style chooses among the faces that draw the text by likeness, so that a
+serif or monospaced font that is not installed is drawn with a serif or
+monospaced face. Step 4 ranks every face but ornamental, script and
 symbol ones (`sFamilyClass` 9, 10 and 12) by PANOSE distance where the query
 has one — each digit that differs counting one, the family kind, serif style,
 weight and proportion two, and a digit of 0 or 1 differing from none — and
@@ -1370,9 +1400,11 @@ a face with no PANOSE, is past every face whose PANOSE classifies it. A tie
 goes to the face whose family sorts first, then to the face first in the
 slice. A symbolic simple font is answered by step 1 alone; a composite font in
 a registry collection only with a face of its region, by steps 1 and 2; one in
-any other collection only where the query names its characters, by steps 1, 3
-and 4; and a query no step answers is declined, which leaves the page
-reporting `UnreadableFont` as it would with no provider
+any other collection, or one that names none, only where the query names its
+characters, by steps 1, 3 and 4, since its `/ToUnicode` is then the engine's
+one route and a CID is never read as a glyph index (ruling 23, FT-01.3); and a
+query no step answers is declined, which leaves the page reporting
+`UnreadableFont` as it would with no provider
 (`tools/sysfonts/tests/policy_table.rs`'s `every_name_resolves_to_its_face`,
 over faces written as `describe_faces` hands them back).
 
@@ -1410,12 +1442,17 @@ character; a root the caller named that does not exist is named, one of the
 system's directories that does not exist is not. A face whose file no
 longer holds it when it is first chosen is dropped, its file named, and the
 request answered again without it. `answer(query)` takes a whole `Query`;
-`substitute` answers what a `FontRequest` says, through `Query::of`
+`substitute` answers what a `FontRequest` says, through `Query::of`, so a
+document's own font reaches the policy with its collection, its scripts,
+emoji and characters and its PANOSE
 (`tools/sysfonts/tests/provider.rs`'s
 `a_root_of_faces_answers_as_the_policy_table_does`, over a root holding the
 table's faces as files — lone faces in nested directories, a collection, a
-WOFF container — beside damaged files it names, and
-`a_face_gone_from_its_file_is_passed_over_and_named`).
+WOFF container — beside damaged files it names,
+`a_face_gone_from_its_file_is_passed_over_and_named`, and
+`a_document_font_resolves_through_its_collection_script_and_panose`, pages
+whose fonts embed nothing drawn with the faces their collection, script,
+PANOSE or flags find, and an `Identity` font with no `/ToUnicode` declined).
 
 *The CLI.* `tpdf --fonts system` installs the provider over the system's
 directories, beside `--fonts PATH`, a face or a directory of faces matched
