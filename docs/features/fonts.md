@@ -1462,7 +1462,12 @@ What it does:
   joining one. The syllables are shaped through the Universal Shaping
   Engine's stages and its reordering pause, above; a face that declares
   neither tag shapes the run under `DFLT` through the Universal Shaping
-  Engine's plan.
+  Engine's plan. `Layout::would_substitute` answers the question the model
+  asks of a face to find a syllable's base — whether the lookups a feature
+  names, under a script and language, would substitute a sequence standing
+  alone, making one glyph of the whole of it — on a buffer of its own, a
+  contextual rule through the lookups it names and a rule whose context is
+  not in the sequence answering no, bounded by the run's `Limits`.
 - **Plans and coverage indexes kept per face.** A caller that keeps a
   `tinker_pdf_shape::Plans` beside a face and makes its shapers with it
   (`Shaper::with_plans`) has each stage's lookups resolved once per

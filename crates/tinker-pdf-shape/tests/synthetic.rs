@@ -1391,3 +1391,121 @@ fn the_dotted_circles_are_spent_from_the_glyph_ceiling() {
     let none = at(1);
     assert_eq!((glyphs(&none), none.1), (vec![2, 2], true));
 }
+
+// --- the would-substitute query (FT-08.12) --------------------------------
+
+/// `ChainedSequenceContextFormat3`: one rule, a coverage per position of its
+/// backtrack, its input and its lookahead.
+fn chain_context_format3(
+    backtrack: &[Vec<u16>],
+    input: &[Vec<u16>],
+    lookahead: &[Vec<u16>],
+    records: &[(u16, u16)],
+) -> Vec<u8> {
+    let count = |n: usize| u16::try_from(n).expect("a short rule");
+    let mut head = u16s(&[3]);
+    let mut slots = Vec::new();
+    for part in [backtrack, input, lookahead] {
+        head.extend(u16s(&[count(part.len())]));
+        for _ in part {
+            slots.push(head.len());
+            head.extend(u16s(&[0]));
+        }
+    }
+    head.extend(u16s(&[count(records.len())]));
+    for (sequence, lookup) in records {
+        head.extend(u16s(&[*sequence, *lookup]));
+    }
+    let parts: Vec<Vec<u8>> = backtrack
+        .iter()
+        .chain(input)
+        .chain(lookahead)
+        .map(|glyphs| coverage(glyphs))
+        .collect();
+    assemble(head, &slots, &parts)
+}
+
+/// FT-08.12: whether the lookups a feature names would substitute a
+/// sequence standing alone, as the OpenType Indic model asks a face to find a
+/// syllable's base, answered without substituting anything.
+///
+/// Glyph 1 is a halant, 2 and 3 consonants, 4 the below-base form `blwf`
+/// ligates the halant and 2 into, 5 a glyph a rule wants in context.
+#[test]
+fn would_substitute_answers_without_substituting() {
+    let blwf = Tag::new(b"blwf");
+    let pstf = Tag::new(b"pstf");
+    let half = Tag::new(b"half");
+    let knd2 = Tag::new(b"knd2");
+    let ligature = column_face::lookup(4, 0, &[column_face::ligature_subst(1, &[2], 4)]);
+    // A chaining rule over the same pair, whose record names the ligature.
+    let chained = column_face::lookup(
+        6,
+        0,
+        &[chain_context_format3(
+            &[],
+            &[vec![1], vec![2]],
+            &[],
+            &[(0, 0)],
+        )],
+    );
+    // One that wants glyph 5 before the pair: it ligates the halant and 3,
+    // and only where glyph 5 stands in front of them.
+    let in_context = column_face::lookup(
+        6,
+        0,
+        &[chain_context_format3(
+            &[vec![5]],
+            &[vec![1], vec![3]],
+            &[],
+            &[(0, 3)],
+        )],
+    );
+    let other_ligature = column_face::lookup(4, 0, &[column_face::ligature_subst(1, &[3], 6)]);
+    let gsub = column_face::layout_table(
+        &[*b"knd2"],
+        &[
+            (*b"blwf", vec![0]),
+            (*b"pstf", vec![1]),
+            (*b"half", vec![2]),
+        ],
+        &[ligature, chained, in_context, other_ligature],
+    );
+    let layout = Layout::from_tables(None, Some(&gsub), None);
+    let asks = |features: &[Tag], glyphs: &[u16]| {
+        layout.would_substitute(knd2, None, features, glyphs, Limits::DEFAULT)
+    };
+
+    // The ligature answers yes for its pair, and no for another pair, for
+    // the pair the other way round and for the halant alone.
+    assert!(asks(&[blwf], &[1, 2]));
+    assert!(!asks(&[blwf], &[1, 3]));
+    assert!(!asks(&[blwf], &[2, 1]));
+    assert!(!asks(&[blwf], &[1]));
+    // A chaining rule is answered through the lookup its record names.
+    assert!(asks(&[pstf], &[1, 2]));
+    assert!(!asks(&[pstf], &[1, 3]));
+    // A rule whose context is not in the sequence answers no: nothing else
+    // stands in context.
+    assert!(!asks(&[half], &[1, 3]));
+    // A feature the face does not declare names no lookup, and a script it
+    // does not declare falls back to `DFLT`, which it does not declare
+    // either.
+    assert!(!asks(&[Tag::new(b"pref")], &[1, 2]));
+    assert!(!layout.would_substitute(Tag::new(b"latn"), None, &[blwf], &[1, 2], Limits::DEFAULT));
+
+    // Nothing is substituted to answer: the buffer the glyphs are read from
+    // still holds them, and substituting it does what the answer said.
+    let ids =
+        |buffer: &Buffer| -> Vec<u16> { buffer.glyphs().iter().map(|glyph| glyph.glyph).collect() };
+    let mut buffer = Buffer::from_glyphs(&[1, 2]);
+    assert!(asks(&[blwf], &ids(&buffer)));
+    assert_eq!(ids(&buffer), [1, 2]);
+    let lookups = layout
+        .gsub()
+        .expect("the table parses")
+        .lookups_for(knd2, None, &[blwf]);
+    let warnings = layout.substitute(&mut buffer, &lookups, Limits::DEFAULT);
+    assert!(warnings.is_empty());
+    assert_eq!(ids(&buffer), [4]);
+}

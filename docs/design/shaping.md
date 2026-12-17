@@ -1127,7 +1127,7 @@ loses no passing case, so it is **not** applied: FT-08.16 records the gap in
 10. **FT-08.11, the Indic frame** (landed). `indic.rs`'s tests, one per syllable type;
     `shape.rs`'s `an_indic_face_gets_the_indic_plan`; `PASSING`, `TRIAGE` and
     `SHAPING` do not move.
-11. **FT-08.12, the query.** `synthetic.rs`'s
+11. **FT-08.12, the query** (landed). `synthetic.rs`'s
     `would_substitute_answers_without_substituting`.
 12. **FT-08.13, base finding and initial reordering.** `SHKNDA-2` reaches 16
     of 16 with `SHKNDA-1` at 34 and `SHKNDA-3` at 31, every `SHBALI` and

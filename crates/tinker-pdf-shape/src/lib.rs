@@ -867,6 +867,42 @@ impl<'a> Layout<'a> {
         runner.warnings
     }
 
+    /// Whether the lookups `features` name under `script` and `language`
+    /// would substitute `glyphs` standing alone — make one glyph of the
+    /// whole sequence, or another glyph of a sequence of one — answered on a
+    /// buffer of the query's own, so that no caller's buffer changes.
+    ///
+    /// The question the OpenType Indic model asks of a face to find a
+    /// syllable's base (`docs/design/shaping.md`, *The second cluster model*):
+    /// whether a consonant has a below-base form is whether `blwf` and `locl`
+    /// ligate a halant and that consonant with nothing else in context. A
+    /// contextual rule is answered through the lookups it names, a rule whose
+    /// context is not in the sequence answers no, and the language system's
+    /// required feature is run only where it is among `features`. Bounded by
+    /// `limits`, as a substitution is (ruling 1); a face with no `GSUB`
+    /// substitutes nothing.
+    #[must_use]
+    pub fn would_substitute(
+        &self,
+        script: Tag,
+        language: Option<Tag>,
+        features: &[Tag],
+        glyphs: &[u16],
+        limits: Limits,
+    ) -> bool {
+        self.gsub.as_ref().is_some_and(|gsub| {
+            apply::would_substitute(
+                gsub,
+                self.gdef.as_ref(),
+                script,
+                language,
+                features,
+                glyphs,
+                limits,
+            )
+        })
+    }
+
     /// Zeroes the advance of every glyph `GDEF` calls a mark, running no
     /// lookup at all.
     ///

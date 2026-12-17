@@ -51,13 +51,13 @@ use std::sync::Arc;
 
 use crate::buffer::Buffer;
 use crate::common::{
-    ClassDef, Coverage, GlyphSet, Lookup, LookupList, IGNORE_BASE_GLYPHS, IGNORE_LIGATURES,
+    ClassDef, Coverage, GlyphSet, Lookup, LookupList, Tag, IGNORE_BASE_GLYPHS, IGNORE_LIGATURES,
     IGNORE_MARKS,
 };
 use crate::gdef::{Gdef, GlyphClass};
 use crate::limits::Limits;
 use crate::read::Bytes;
-use crate::{Table, Warning};
+use crate::{LayoutTable, Table, Warning};
 
 /// The three `IGNORE_*` bits together, for the two searches that have to
 /// override them.
@@ -1796,6 +1796,85 @@ fn rule_set(data: Bytes<'_>, at: usize, index: u16) -> Option<Bytes<'_>> {
         return None;
     }
     data.offset16_at(at.checked_add(2)?, index)
+}
+
+/// Whether the lookups `features` name in `gsub`, under `script` and
+/// `language`, would substitute `glyphs` standing alone: run over a buffer of
+/// those glyphs and nothing else, they make one glyph of the whole sequence,
+/// or, of a sequence of one, something other than it.
+///
+/// The question *Retrieving dynamic character properties* asks of a face in
+/// the OpenType Indic specifications: a feature and `locl` "applied to input
+/// sequences consisting of two characters", where "if these two glyphs form a
+/// ligature, with no additional glyphs in context, this means the consonant
+/// has the corresponding form" (`docs/design/shaping.md`, *The second cluster
+/// model*). So the buffer it is answered on is its own, a contextual rule is
+/// answered through the lookups its records name as a run would apply them,
+/// and a rule whose context is not in the sequence answers no.
+///
+/// Only the lookups the named features list are run: the language system's
+/// required feature is not among what was asked. Each is run with every
+/// position reachable, as a whole run's feature is, under `limits`, the same
+/// ceilings a substitution is bounded by (ruling 1).
+pub(crate) fn would_substitute(
+    gsub: &LayoutTable<'_>,
+    gdef: Option<&Gdef<'_>>,
+    script: Tag,
+    language: Option<Tag>,
+    features: &[Tag],
+    glyphs: &[u16],
+    limits: Limits,
+) -> bool {
+    let lookups = named_lookups(gsub, script, language, features);
+    if glyphs.is_empty() || lookups.is_empty() {
+        return false;
+    }
+    let mut buffer = Buffer::from_glyphs(glyphs);
+    let mut runner = Runner::new(Table::Gsub, gsub.lookups(), gdef, limits);
+    runner.run(&mut buffer, &lookups);
+    let out: Vec<u16> = buffer.glyphs().iter().map(|glyph| glyph.glyph).collect();
+    out != glyphs && (glyphs.len() == 1 || out.len() == 1)
+}
+
+/// The lookups `features` list under `script` and `language`, in lookup-list
+/// order and each once, every one reaching every glyph: the script's own
+/// language system or `DFLT`'s, as [`LayoutTable::lookups_for`] falls back,
+/// and without the required feature it adds.
+fn named_lookups(
+    gsub: &LayoutTable<'_>,
+    script: Tag,
+    language: Option<Tag>,
+    features: &[Tag],
+) -> Vec<(u16, u32)> {
+    let scripts = gsub.scripts();
+    let Some(lang) = scripts
+        .find(script)
+        .or_else(|| scripts.find(Tag::DEFAULT_SCRIPT))
+        .and_then(|found| found.lang_sys(language))
+    else {
+        return Vec::new();
+    };
+    let list = gsub.features();
+    let mut lookups: Vec<(u16, u32)> = Vec::new();
+    for n in 0..lang.len() {
+        let Some(index) = lang.feature(n).map(usize::from) else {
+            continue;
+        };
+        if !list.tag(index).is_some_and(|tag| features.contains(&tag)) {
+            continue;
+        }
+        let Some(feature) = list.get(index) else {
+            continue;
+        };
+        for k in 0..feature.len() {
+            if let Some(lookup) = feature.lookup(k) {
+                lookups.push((lookup, Buffer::GLOBAL));
+            }
+        }
+    }
+    crate::sort::ascending(&mut lookups);
+    lookups.dedup();
+    lookups
 }
 
 /// What the tests read of the runner's probing: an entry for each lookup
