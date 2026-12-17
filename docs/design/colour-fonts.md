@@ -299,9 +299,24 @@ advance in pixels, and for big metrics the vertical three as well.
 
 **The formats CBDT inherits.** *Uncompressed color bitmaps* admits every
 `EBDT` data format at `bitDepth` 32 as premultiplied BGRA, and `EBDT`'s
-component formats 8 and 9 assemble a glyph from others. Until FT-06.21 reads
-them, a glyph in any of formats 1 to 9 is refused by name,
-`CbdtRefusal::DataFormat(n)`.
+component formats 8 and 9 assemble a glyph from others. Formats 1, 2, 5, 6
+and 7 are read as `height` rows of `width` four-byte pixels after their
+metrics — format 5's the index subtable's, refused as format 19 is under an
+index format with none — the byte- and bit-aligned layouts being one at
+thirty-two bits a pixel. A composite is read as its components, each a
+glyph of the same strike with the offset of its top-left corner in the
+composite's box, a nested composite opened into its own at its offset; the
+EBDT chapter leaves the nesting to "implementation stack space", and here
+eight levels and 256 components in all are read and one past either is
+refused by name, `CbdtRefusal::ComponentLimit`. Formats 3 and 4, which
+`EBDT` says OpenType does not support, stay refused,
+`CbdtRefusal::DataFormat(n)`, as does an inherited format in a strike of
+another bit depth, `CbdtRefusal::BitDepth(n)`: `EBDT`'s monochrome and
+greyscale bitmaps are no colour. In a document an uncompressed bitmap is an
+image of its colour divided by its alpha under an `/SMask` of that alpha,
+11.6.5.3's straight colour, and a composite's components are each such an
+image, or a PNG's, placed where the composite puts it and clipped to its
+box.
 
 ### The strike a glyph is drawn at
 

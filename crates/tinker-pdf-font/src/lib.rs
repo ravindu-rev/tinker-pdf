@@ -42,7 +42,10 @@ pub mod variation;
 pub mod woff;
 
 pub use base14::Standard14;
-pub use cbdt::{Bearings, BitmapMetrics, BitmapStrike, CbdtGlyph, CbdtRefusal, ColourBitmaps};
+pub use cbdt::{
+    Bearings, BitmapMetrics, BitmapStrike, CbdtComponent, CbdtGlyph, CbdtImage, CbdtRefusal,
+    ColourBitmaps,
+};
 pub use cff::Cff;
 pub use cff2::Cff2;
 pub use cff_subset::{subset_cff, subset_cff_with};

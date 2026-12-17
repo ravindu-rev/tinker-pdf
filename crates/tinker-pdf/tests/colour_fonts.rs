@@ -2739,6 +2739,169 @@ fn bitmap_glyphs_draw_their_strike_where_its_metrics_put_it() {
     }
 }
 
+/// Straight RGBA pixels as a `CBDT` uncompressed bitmap holds them
+/// (*Uncompressed color bitmaps*): blue, green, red and alpha, each colour
+/// channel premultiplied by the alpha and rounded.
+fn premultiplied_bgra(pixels: &[[u8; 4]]) -> Vec<u8> {
+    pixels
+        .iter()
+        .flat_map(|&[r, g, b, a]| {
+            let times =
+                |c: u8| u8::try_from((u32::from(c) * u32::from(a) + 127) / 255).expect("a level");
+            [times(b), times(g), times(r), a]
+        })
+        .collect()
+}
+
+/// A `CBLC` and its `CBDT` of one strike at `ppem` pixels an em, bit depth 32
+/// and horizontal metrics (*CblcHeader*, *BitmapSize record*,
+/// *IndexSubtableList*), each glyph `(id, format, data)` an index subtable of
+/// format 1 of its own whose glyph data, in `format`, is `data` as written.
+fn uncompressed_cbdt(ppem: u8, glyphs: &[(u16, u16, Vec<u8>)]) -> (Vec<u8>, Vec<u8>) {
+    let mut cbdt = vec![0, 3, 0, 0];
+    let records = 8 * glyphs.len();
+    let mut array = Vec::new();
+    let mut subtables = Vec::new();
+    for (glyph, format, data) in glyphs {
+        let at = u32::try_from(cbdt.len()).expect("small");
+        cbdt.extend_from_slice(data);
+        array.extend_from_slice(&glyph.to_be_bytes());
+        array.extend_from_slice(&glyph.to_be_bytes());
+        array.extend_from_slice(
+            &u32::try_from(records + subtables.len())
+                .expect("small")
+                .to_be_bytes(),
+        );
+        subtables.extend_from_slice(&1u16.to_be_bytes());
+        subtables.extend_from_slice(&format.to_be_bytes());
+        subtables.extend_from_slice(&at.to_be_bytes());
+        subtables.extend_from_slice(&0u32.to_be_bytes());
+        subtables.extend_from_slice(&u32::try_from(data.len()).expect("small").to_be_bytes());
+    }
+    array.extend_from_slice(&subtables);
+    let first = glyphs.iter().map(|glyph| glyph.0).min().unwrap_or(0);
+    let last = glyphs.iter().map(|glyph| glyph.0).max().unwrap_or(0);
+    let mut cblc = vec![0, 3, 0, 0];
+    cblc.extend_from_slice(&1u32.to_be_bytes());
+    cblc.extend_from_slice(&56u32.to_be_bytes());
+    cblc.extend_from_slice(&u32::try_from(array.len()).expect("small").to_be_bytes());
+    cblc.extend_from_slice(&u32::try_from(glyphs.len()).expect("few").to_be_bytes());
+    cblc.extend_from_slice(&0u32.to_be_bytes()); // colorRef
+    cblc.extend_from_slice(&[0; 24]); // hori and vert SbitLineMetrics
+    cblc.extend_from_slice(&first.to_be_bytes());
+    cblc.extend_from_slice(&last.to_be_bytes());
+    cblc.extend_from_slice(&[ppem, ppem, 32, 0x01]);
+    cblc.extend_from_slice(&array);
+    (cblc, cbdt)
+}
+
+/// **FT-06.21's exit.** `CBDT`'s inherited glyph data formats drawn as a
+/// PNG glyph is: at a strike of 20 pixels an em, `A` in format 1 and `C` in
+/// format 7, each eight by eight premultiplied BGRA pixels after its
+/// metrics, `B` in format 6, opaque, and `D` in format 9, a composite of `A`
+/// and `C` side by side; each placed by its bearings from the pen, every
+/// strike pixel 50 units of the em, and at each quadrant's middle the pixel's
+/// own colour, divided by its alpha, over the page. `D`'s two components are
+/// the images `A` and `C` drew, so three images are written in all, and only
+/// the translucent ones need a soft mask.
+#[test]
+fn an_uncompressed_cbdt_glyph_draws_its_pixels() {
+    use tinker_pdf_font::StrikeChoice;
+    let pictures = |glyph: usize| -> Vec<[u8; 4]> {
+        match glyph {
+            1 => quadrants(RED, ORANGE),
+            2 => quadrants(LEAF, PLUM)
+                .iter()
+                .map(|&[r, g, b, _]| [r, g, b, 255])
+                .collect(),
+            _ => quadrants(PLUM, LEAF),
+        }
+    };
+    let (face, ids) = bitmap_face(|ids, _| {
+        let with = |metrics: &[u8], glyph: usize| -> Vec<u8> {
+            let mut out = metrics.to_vec();
+            out.extend(premultiplied_bgra(&pictures(glyph)));
+            out
+        };
+        let mut composite = vec![8, 16, 2, 9, 18, 0, 0, 18];
+        composite.extend_from_slice(&2u16.to_be_bytes());
+        for (glyph, x) in [(ids[1], 0u8), (ids[3], 8)] {
+            composite.extend_from_slice(&glyph.to_be_bytes());
+            composite.extend_from_slice(&[x, 0]);
+        }
+        let (cblc, cbdt) = uncompressed_cbdt(
+            20,
+            &[
+                (ids[1], 1, with(&[8, 8, 1, 7, 10], 1)),
+                (ids[2], 6, with(&[8, 8, 0, 8, 10, 0, 0, 10], 2)),
+                (ids[3], 7, with(&[8, 8, (-1i8) as u8, 6, 10, 0, 0, 10], 3)),
+                (ids[4], 9, composite),
+            ],
+        );
+        Colour {
+            cblc,
+            cbdt,
+            ..Colour::default()
+        }
+    });
+    let run: Vec<(u16, f64)> = [1usize, 2, 3, 4]
+        .iter()
+        .enumerate()
+        .map(|(pen, &at)| (ids[at], pen as f64 * 1.2))
+        .collect();
+    let (bytes, warnings) =
+        bitmap_document(&face, StrikeChoice::Largest, &run, DocumentBuilder::new());
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(colour_images(&bytes), 3, "A's, B's and C's, D's reused");
+    let cos = CosDocument::open(bytes.clone()).expect("opens");
+    let masked = (1..=cos.max_object_number())
+        .filter_map(|num| cos.get(ObjRef { num, gen: 0 }).ok())
+        .filter(|object| {
+            object.as_stream().is_some_and(|stream| {
+                name(&cos, &entry(&cos, &stream.dict, b"ColorSpace")) == b"DeviceRGB"
+                    && stream.dict.get(cos.intern(b"SMask")).is_some()
+            })
+        })
+        .count();
+    assert_eq!(masked, 2, "the opaque B needs no mask");
+    let (bitmap, _) = rendered(bytes);
+    let scale = 1000.0 / 20.0;
+    // Each glyph's pixels: its own picture where it is a plain bitmap, `A`'s
+    // and then `C`'s eight columns where it is the composite.
+    let samples = |at: usize| -> Vec<([i32; 2], [u8; 4])> {
+        let picture = |glyph: usize, dx: i32| {
+            QUADRANT_MIDDLES
+                .iter()
+                .map(move |&(i, j)| ([dx + i as i32, j as i32], pictures(glyph)[j * 8 + i]))
+        };
+        match at {
+            4 => picture(1, 0).chain(picture(3, 8)).collect(),
+            _ => picture(at, 0).collect(),
+        }
+    };
+    for (&(id, pen_ems), at) in run.iter().zip([1usize, 2, 3, 4]) {
+        let [bx, by] = match at {
+            1 => [1, 7],
+            2 => [0, 8],
+            3 => [-1, 6],
+            _ => [2, 9],
+        };
+        for ([i, j], [r, g, b, a]) in samples(at) {
+            // The top edge `horiBearingY` above the baseline, rows down.
+            let unit = [
+                (f64::from(bx + i) + 0.5) * scale,
+                (f64::from(by - j) - 0.5) * scale,
+            ];
+            let want = over([r, g, b], a, WHITE);
+            let got = pixel(&bitmap, at_units(pen_ems, unit), 100.0);
+            assert!(
+                close(got, want, 2),
+                "glyph {id} ({i}, {j}) at {unit:?}: {got:?}, not {want:?}"
+            );
+        }
+    }
+}
+
 /// `sbix`'s flags bit 1 draws the outline over the bitmap, in the text's
 /// colour (*Header*); a graphic its decoder refuses, a type the chapter does
 /// not define and a `dupe` of a `dupe` are named and drawn as the outline;

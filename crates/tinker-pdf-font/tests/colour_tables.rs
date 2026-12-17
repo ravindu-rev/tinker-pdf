@@ -11,14 +11,16 @@
 //! (`write_the_fuzz_seeds`), so the seeds and the fixtures cannot drift.
 
 use tinker_pdf_filters::{crc32, GzipError};
+use tinker_pdf_font::cbdt::{MAX_COMPONENTS, MAX_COMPONENT_DEPTH};
 use tinker_pdf_font::colr::{
     ClipBox, ColourLine, ColourStop, ColrRefusal, ColrWarning, CompositeMode, Extend, Paint,
     PaintId, FOREGROUND, MAX_PAINT_DEPTH, MAX_PAINT_NODES,
 };
 use tinker_pdf_font::{
-    Bearings, BitmapMetrics, BitmapStrike, CbdtRefusal, ColourBitmaps, ColourIndex, Colr, Cpal,
-    Graphic, Layer, LayerColour, PaletteChoice, PaletteType, Rgba, Sbix, SbixGlyph, SbixRefusal,
-    SbixStrike, Sfnt, StrikeChoice, SvgRefusal, SvgTable, SvgWarning, MAX_SVG_DOCUMENT,
+    Bearings, BitmapMetrics, BitmapStrike, CbdtComponent, CbdtImage, CbdtRefusal, ColourBitmaps,
+    ColourIndex, Colr, Cpal, Graphic, Layer, LayerColour, PaletteChoice, PaletteType, Rgba, Sbix,
+    SbixGlyph, SbixRefusal, SbixStrike, Sfnt, StrikeChoice, SvgRefusal, SvgTable, SvgWarning,
+    MAX_SVG_DOCUMENT,
 };
 
 /// A colour, written as the reader hands it back.
@@ -2566,12 +2568,12 @@ fn cbdt_glyphs_read_through_every_index_format() {
     };
     let expect = |glyph: u16, format: u16, metrics: BitmapMetrics, tag: u8| {
         let read = bitmaps.glyph(0, glyph);
-        let Ok(Some(found)) = read else {
+        let Ok(Some(found)) = &read else {
             panic!("glyph {glyph}: {read:?}");
         };
         assert_eq!(found.format, format, "glyph {glyph}");
         assert_eq!(found.metrics, metrics, "glyph {glyph}");
-        assert_eq!(found.png, png(tag).as_slice(), "glyph {glyph}");
+        assert_eq!(found.image, CbdtImage::Png(&png(tag)), "glyph {glyph}");
         assert_eq!((found.ppem_x, found.ppem_y), (109, 109));
     };
     expect(10, 17, horizontal(30, 28, -2, 26, 30), 1);
@@ -2626,8 +2628,10 @@ fn every_png_data_format_reads_its_metrics() {
     }
 
     // Format 19 takes the subtable's metrics, so under a format with none it
-    // is refused; so are the formats CBDT inherits from EBDT, and data whose
-    // length runs past its slot.
+    // is refused; so are the formats no chapter defines for colour — 3 and 4,
+    // which EBDT says OpenType does not support, 10 to 16, and 20 and above —
+    // and data whose length runs past its slot. The formats CBDT inherits are
+    // `every_inherited_cbdt_data_format_reads_its_pixels`'.
     let mut long = png_data(&small_metrics(1, 1, 0, 0, 1), &png(2));
     long[5..9].copy_from_slice(&500u32.to_be_bytes());
     let mut indices = vec![
@@ -2644,7 +2648,8 @@ fn every_png_data_format_reads_its_metrics() {
             glyphs: vec![Some(long)],
         },
     ];
-    for (i, format) in (1..=9).chain([20, 0xFFFF]).enumerate() {
+    let undefined = [3u16, 4, 10, 11, 12, 13, 14, 15, 16, 20, 0xFFFF];
+    for (i, format) in undefined.into_iter().enumerate() {
         indices.push(Index::Offsets {
             format: 1,
             image_format: format,
@@ -2660,7 +2665,7 @@ fn every_png_data_format_reads_its_metrics() {
     let bitmaps = ColourBitmaps::parse(&cblc, &cbdt).expect("a table pair");
     assert_eq!(bitmaps.glyph(0, 1), Err(CbdtRefusal::Malformed));
     assert_eq!(bitmaps.glyph(0, 2), Err(CbdtRefusal::Malformed));
-    for (i, format) in (1..=9).chain([20, 0xFFFF]).enumerate() {
+    for (i, format) in undefined.into_iter().enumerate() {
         assert_eq!(
             bitmaps.glyph(0, 10 + i as u16),
             Err(CbdtRefusal::DataFormat(format)),
@@ -2755,6 +2760,281 @@ fn a_glyph_range_overrunning_its_subtable_answers_none() {
     assert!(ColourBitmaps::parse(&cblc[..40], &cbdt).is_none());
 }
 
+/// `width` × `height` premultiplied BGRA pixels told apart by `seed`: each
+/// pixel's alpha at least its colour channels, as premultiplying makes them.
+fn bgra(width: u8, height: u8, seed: u8) -> Vec<u8> {
+    let mut out = Vec::new();
+    for n in 0..usize::from(width) * usize::from(height) {
+        let alpha = 0x80u8
+            .wrapping_add(seed.wrapping_mul(13))
+            .wrapping_add(n as u8)
+            | 0x40;
+        out.extend_from_slice(&[alpha / 4, alpha / 3, alpha / 2, alpha]);
+    }
+    out
+}
+
+/// A composite's data in format 8 (`big` unset: small metrics and the pad
+/// byte) or 9 (big metrics): its metrics, `numComponents` and each
+/// `EbdtComponent`, a glyph and the offsets of its top-left corner.
+fn composite(metrics: &[u8], components: &[(u16, i8, i8)]) -> Vec<u8> {
+    let mut out = metrics.to_vec();
+    if metrics.len() == 5 {
+        out.push(0);
+    }
+    out.extend_from_slice(&(components.len() as u16).to_be_bytes());
+    for (glyph, x, y) in components {
+        out.extend_from_slice(&glyph.to_be_bytes());
+        out.extend_from_slice(&[*x as u8, *y as u8]);
+    }
+    out
+}
+
+/// One glyph of data in `image_format`, its own index subtable of format 1.
+fn alone(glyph: u16, image_format: u16, data: Vec<u8>) -> Index {
+    Index::Offsets {
+        format: 1,
+        image_format,
+        first: glyph,
+        glyphs: vec![Some(data)],
+    }
+}
+
+/// **FT-06.21's exit.** Every glyph data format `CBDT` inherits from `EBDT`
+/// reads at `bitDepth` 32 as *Uncompressed color bitmaps* defines it: formats
+/// 1 and 2 after their small metrics, 5 with its index subtable's metrics, 6
+/// and 7 after their big metrics, each `height` rows of `width` BGRA pixels
+/// handed back byte for byte as written; and the component formats 8, after
+/// small metrics and a pad byte, and 9, after big metrics, as their
+/// components where each stands, a nested composite opened into its own at
+/// its offset. A composite eight levels deep and one of 256 components
+/// read; one level or one component past either limit, and a composite
+/// naming itself, are refused by name, as an inherited format in a strike of
+/// another bit depth is, a bitmap shorter than its size and a component the
+/// strike does not hold.
+#[test]
+fn every_inherited_cbdt_data_format_reads_its_pixels() {
+    let small = |height: u8, width: u8| small_metrics(height, width, 1, 2, 3);
+    let big =
+        |height: u8, width: u8| big_metrics([height.into(), width.into(), -1, 4, 5, 2, -3, 6]);
+    let with = |metrics: &[u8], pixels: &[u8]| -> Vec<u8> {
+        let mut out = metrics.to_vec();
+        out.extend_from_slice(pixels);
+        out
+    };
+    let (one, two, five, six, seven) = (
+        bgra(3, 2, 1),
+        bgra(2, 2, 2),
+        bgra(4, 1, 5),
+        bgra(1, 3, 6),
+        bgra(2, 3, 7),
+    );
+    let chain = |first: u16, composites: u16| -> Vec<Index> {
+        (0..composites)
+            .map(|k| {
+                alone(
+                    first + k,
+                    8,
+                    composite(&small(1, 1), &[(first + k + 1, 0, 0)]),
+                )
+            })
+            .chain([alone(
+                first + composites,
+                1,
+                with(&small(1, 1), &bgra(1, 1, 9)),
+            )])
+            .collect()
+    };
+    let many = |count: usize| -> Vec<u8> { composite(&big(2, 3), &vec![(1u16, 0i8, 0i8); count]) };
+    let mut indices = vec![
+        alone(1, 1, with(&small(2, 3), &one)),
+        alone(2, 2, with(&small(2, 2), &two)),
+        Index::Constant {
+            image_format: 5,
+            first: 3,
+            metrics: big(1, 4),
+            glyphs: vec![five.clone()],
+        },
+        alone(4, 6, with(&big(3, 1), &six)),
+        alone(5, 7, with(&big(3, 2), &seven)),
+        alone(6, 8, composite(&small(4, 6), &[(1, 0, 0), (2, 3, 1)])),
+        alone(7, 9, composite(&big(5, 7), &[(6, 1, 1), (3, 0, -2)])),
+        alone(8, 8, composite(&small(1, 1), &[(8, 0, 0)])),
+        alone(9, 9, many(MAX_COMPONENTS)),
+        alone(10, 9, many(MAX_COMPONENTS + 1)),
+        alone(11, 8, composite(&small(1, 1), &[(1, 0, 0), (60, 0, 0)])),
+        alone(12, 1, with(&small(2, 3), &one[..one.len() - 1])),
+    ];
+    indices.extend(chain(20, MAX_COMPONENT_DEPTH as u16));
+    indices.extend(chain(40, MAX_COMPONENT_DEPTH as u16 + 1));
+    let (cblc, cbdt) = colour_bitmaps(&[StrikeSpec {
+        ppem: 24,
+        flags: 1,
+        indices,
+    }]);
+    let bitmaps = ColourBitmaps::parse(&cblc, &cbdt).expect("a table pair");
+    let horizontal = |height: u8, width: u8| BitmapMetrics {
+        height,
+        width,
+        horizontal: Some(Bearings {
+            bearing_x: 1,
+            bearing_y: 2,
+            advance: 3,
+        }),
+        vertical: None,
+    };
+    let both = |height: u8, width: u8| BitmapMetrics {
+        height,
+        width,
+        horizontal: Some(Bearings {
+            bearing_x: -1,
+            bearing_y: 4,
+            advance: 5,
+        }),
+        vertical: Some(Bearings {
+            bearing_x: 2,
+            bearing_y: -3,
+            advance: 6,
+        }),
+    };
+    let read = |glyph: u16| {
+        let read = bitmaps.glyph(0, glyph);
+        match read {
+            Ok(Some(found)) => {
+                assert_eq!((found.ppem_x, found.ppem_y), (24, 24), "glyph {glyph}");
+                found
+            }
+            other => panic!("glyph {glyph}: {other:?}"),
+        }
+    };
+    for (glyph, format, metrics, pixels) in [
+        (1u16, 1u16, horizontal(2, 3), &one),
+        (2, 2, horizontal(2, 2), &two),
+        (3, 5, both(1, 4), &five),
+        (4, 6, both(3, 1), &six),
+        (5, 7, both(3, 2), &seven),
+    ] {
+        let found = read(glyph);
+        assert_eq!(found.format, format, "glyph {glyph}");
+        assert_eq!(found.metrics, metrics, "glyph {glyph}");
+        assert_eq!(found.image, CbdtImage::Bgra(pixels), "glyph {glyph}");
+    }
+
+    // The composites: format 8's two leaves where its records put them, and
+    // format 9's nested composite opened at its offset of (1, 1) before its
+    // own leaf.
+    let eight = read(6);
+    assert_eq!((eight.format, eight.metrics), (8, horizontal(4, 6)));
+    assert_eq!(
+        eight.image,
+        CbdtImage::Composite(vec![
+            CbdtComponent {
+                glyph: 1,
+                x: 0,
+                y: 0,
+                height: 2,
+                width: 3,
+                image: CbdtImage::Bgra(&one),
+            },
+            CbdtComponent {
+                glyph: 2,
+                x: 3,
+                y: 1,
+                height: 2,
+                width: 2,
+                image: CbdtImage::Bgra(&two),
+            },
+        ])
+    );
+    let nine = read(7);
+    assert_eq!((nine.format, nine.metrics), (9, both(5, 7)));
+    assert_eq!(
+        nine.image,
+        CbdtImage::Composite(vec![
+            CbdtComponent {
+                glyph: 1,
+                x: 1,
+                y: 1,
+                height: 2,
+                width: 3,
+                image: CbdtImage::Bgra(&one),
+            },
+            CbdtComponent {
+                glyph: 2,
+                x: 4,
+                y: 2,
+                height: 2,
+                width: 2,
+                image: CbdtImage::Bgra(&two),
+            },
+            CbdtComponent {
+                glyph: 3,
+                x: 0,
+                y: -2,
+                height: 1,
+                width: 4,
+                image: CbdtImage::Bgra(&five),
+            },
+        ])
+    );
+
+    // The limits: a composite of itself, 256 components and 257, and chains
+    // of eight composites and of nine over one leaf.
+    assert_eq!(bitmaps.glyph(0, 8), Err(CbdtRefusal::ComponentLimit));
+    let CbdtImage::Composite(parts) = read(9).image else {
+        panic!("glyph 9 is a composite");
+    };
+    assert_eq!(parts.len(), MAX_COMPONENTS);
+    assert!(parts
+        .iter()
+        .all(|part| part.glyph == 1 && part.image == CbdtImage::Bgra(&one)));
+    assert_eq!(bitmaps.glyph(0, 10), Err(CbdtRefusal::ComponentLimit));
+    let CbdtImage::Composite(parts) = read(20).image else {
+        panic!("glyph 20 is a composite");
+    };
+    let leaf = 20 + MAX_COMPONENT_DEPTH as u16;
+    assert_eq!(
+        parts,
+        vec![CbdtComponent {
+            glyph: leaf,
+            x: 0,
+            y: 0,
+            height: 1,
+            width: 1,
+            image: CbdtImage::Bgra(&bgra(1, 1, 9)),
+        }],
+        "eight levels down"
+    );
+    assert_eq!(bitmaps.glyph(0, 40), Err(CbdtRefusal::ComponentLimit));
+    assert!(bitmaps.holds(0, 41), "the chain below the limit reads");
+    assert_eq!(
+        bitmaps.glyph(0, 11),
+        Err(CbdtRefusal::Malformed),
+        "no glyph 60"
+    );
+    assert_eq!(
+        bitmaps.glyph(0, 12),
+        Err(CbdtRefusal::Malformed),
+        "one byte short"
+    );
+
+    // In a strike of another bit depth, an inherited format is refused by
+    // that depth and a PNG still reads.
+    let mut grey = colour_bitmaps(&[StrikeSpec {
+        ppem: 24,
+        flags: 1,
+        indices: vec![
+            alone(1, 1, with(&small(2, 3), &one)),
+            alone(2, 17, png_data(&small(1, 1), &png(1))),
+        ],
+    }]);
+    grey.0[8 + 46] = 8;
+    let bitmaps = ColourBitmaps::parse(&grey.0, &grey.1).expect("a table pair");
+    assert_eq!(bitmaps.strikes()[0].bit_depth, 8);
+    assert_eq!(bitmaps.glyph(0, 1), Err(CbdtRefusal::BitDepth(8)));
+    assert!(bitmaps.holds(0, 2));
+}
+
 #[test]
 fn each_cbdt_strike_option_picks_its_strike() {
     let holding = |ppem: u8, glyph: u16| StrikeSpec {
@@ -2795,7 +3075,8 @@ fn each_cbdt_strike_option_picks_its_strike() {
 }
 
 /// The `CBLC` and `CBDT` the `cbdt` seed carries: two strikes, every index
-/// format, every PNG format, and a glyph in a format CBDT inherits.
+/// format, every PNG format, and in formats CBDT inherits an uncompressed
+/// glyph and a composite of it.
 fn cbdt_seed_tables() -> (Vec<u8>, Vec<u8>) {
     let m = big_metrics([16, 16, 0, 14, 18, -8, 1, 18]);
     colour_bitmaps(&[
@@ -2829,7 +3110,16 @@ fn cbdt_seed_tables() -> (Vec<u8>, Vec<u8>) {
                     format: 1,
                     image_format: 1,
                     first: 13,
-                    glyphs: vec![Some(vec![1, 1, 0, 0, 1, 0x80])],
+                    glyphs: vec![Some(vec![1, 1, 0, 0, 1, 0x20, 0x40, 0x60, 0x80])],
+                },
+                Index::Offsets {
+                    format: 1,
+                    image_format: 8,
+                    first: 14,
+                    glyphs: vec![Some(composite(
+                        &small_metrics(1, 1, 0, 0, 1),
+                        &[(13, 0, 0)],
+                    ))],
                 },
             ],
         },
@@ -3396,7 +3686,16 @@ fn reaches(name: &str, face: &[u8]) -> bool {
                     && bitmaps
                         .glyph(0, 1)
                         .is_ok_and(|glyph| glyph.is_some_and(|glyph| glyph.format == 17))
-                    && bitmaps.glyph(0, 13) == Err(CbdtRefusal::DataFormat(1))
+                    && bitmaps.glyph(0, 13).is_ok_and(|glyph| {
+                        glyph.is_some_and(|glyph| {
+                            glyph.image == CbdtImage::Bgra(&[0x20, 0x40, 0x60, 0x80])
+                        })
+                    })
+                    && bitmaps.glyph(0, 14).is_ok_and(|glyph| {
+                        glyph.is_some_and(|glyph| {
+                            matches!(&glyph.image, CbdtImage::Composite(parts) if parts.len() == 1)
+                        })
+                    })
                     && bitmaps.choose_strike(1, StrikeChoice::Largest) == Some(1)
                     && bitmaps
                         .glyph(1, 10)

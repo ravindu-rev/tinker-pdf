@@ -193,8 +193,9 @@ fuzz_target!(|data: &[u8]| {
         }
     }
 
-    // `CBLC` and `CBDT`: every glyph's PNG in the first strikes, through
-    // whichever index subtable holds it, and each strike option's choice.
+    // `CBLC` and `CBDT`: every glyph's image in the first strikes — a PNG,
+    // BGRA pixels or a composite's components — through whichever index
+    // subtable holds it, and each strike option's choice.
     if let (Some(cblc), Some(cbdt)) = (
         font.table(u32::from_be_bytes(*b"CBLC")),
         font.table(u32::from_be_bytes(*b"CBDT")),

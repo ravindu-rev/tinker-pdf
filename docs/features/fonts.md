@@ -196,18 +196,30 @@ flags and the glyph range. `ColourBitmaps::glyph` finds the index subtable
 whose range holds a glyph and reads it in whichever of the five index formats
 it is — four- and two-byte offsets per glyph (1, 3), one size and one set of
 metrics for a range (2), sparse offsets (4), and sparse glyphs of one size
-(5) — then the glyph's data in `CBDT`'s format 17, 18 or 19: the PNG,
-undecoded, with its strike's pixels per em and its `BitmapMetrics` in pixels —
-small metrics for the direction the strike's flags name, big metrics for
-both, format 19's from the index subtable. Every index entry is held to its
-list's `indexSubtableListSize` and to `CBLC`, and every glyph's data to its
-slot and to `CBDT`; what does not fit, offsets that run backwards and format
-19 under an index format with no metrics are `CbdtRefusal::Malformed`, an
-index format the chapter does not define is `IndexFormat`, and the formats
-CBDT inherits from EBDT — 1 to 9, uncompressed and component bitmaps — are
-`DataFormat`, refused by name (the table below).
-`ColourBitmaps::choose_strike` takes the same `StrikeChoice` as `sbix`,
-comparing `ppemY`.
+(5) — then the glyph's data, with its strike's pixels per em and its
+`BitmapMetrics` in pixels — small metrics for the direction the strike's flags
+name, big metrics for both, formats 5's and 19's from the index subtable — as
+a `CbdtImage`: in `CBDT`'s format 17, 18 or 19 the PNG, undecoded; in a
+format `CBDT` inherits from `EBDT` at `bitDepth` 32 (*Uncompressed color
+bitmaps*), 1, 2, 5, 6 or 7, `height` rows of `width` premultiplied BGRA pixels
+from the top, the bytes as the table holds them, the byte- and bit-aligned
+layouts one at four bytes a pixel; and in the component formats 8 and 9 the
+components, each a `CbdtComponent` — its glyph, read in the same strike, its
+picture and its size, and where its top-left pixel stands in the composite's
+box — a nested composite opened into its own components at its offset, under
+`cbdt::MAX_COMPONENT_DEPTH` levels (8) and `cbdt::MAX_COMPONENTS` components
+in all (256), past either of which the glyph is `ComponentLimit`, a
+composite naming itself among them. Every index entry is held to its list's
+`indexSubtableListSize` and to `CBLC`, and every glyph's data to its slot and
+to `CBDT`; what does not fit, offsets that run backwards, format 5 or 19
+under an index format with no metrics, a bitmap shorter than its size and a
+component the strike holds no data for are `CbdtRefusal::Malformed`, an
+index format the chapter does not define is `IndexFormat`, and formats 3 and
+4, which `EBDT` says OpenType does not support, and the formats no chapter
+defines are `DataFormat`, as an inherited format in a strike of another bit
+depth, `EBDT`'s monochrome and greyscale bitmaps, is `BitDepth`, each refused
+by name (the table below). `ColourBitmaps::choose_strike` takes the same
+`StrikeChoice` as `sbix`, comparing `ppemY`.
 
 SVG documents (the SVG chapter). `SvgTable::parse` reads version 0's header
 and its document list, refusing the table where the list's offset is zero or
@@ -1781,7 +1793,11 @@ What it does:
   graphic its origin offsets from the drawing position for a glyph with no
   contour and from its box's lower left for one with contours, with the
   outline over it in the text's colour where the header's bit 1 asks; a
-  `CBDT` one its bearings from the pen, its metrics its size. A glyph no
+  `CBDT` one its bearings from the pen, its metrics its size, its
+  uncompressed pixels an image of their colour divided by their alpha under
+  an `/SMask` of that alpha, the mask left out where every pixel is opaque,
+  and a composite's components each such an image where the composite puts
+  it, in record order, clipped to the composite's box. A glyph no
   table describes is its outline in the text's colour. Every number is rounded once to a ten-thousandth of a unit,
   so the procedures are the same bytes on every target. What a glyph cannot
   be drawn as is named on `ColourFace::warnings` and drawn as its next table:
@@ -2226,7 +2242,7 @@ corpora already vendored here. So every name stays on the list.
 | A `usecmap` chain past 4 links, or one that revisits a source | `cmap::Warning::ParentChainCapped`, `cmap::Warning::ParentCycle` | The names come out of the document; being finite is the property that matters (ruling 1) | [rulings](../rulings.md) |
 | A truncated CMap mapping section | `cmap::Warning::SectionUnterminated(Section)` | What parsed is kept and the section is named, so partial coverage is visible | [rulings](../rulings.md) ruling 10 |
 | An `sbix` graphic of type `mask` or `pdf `, or of any type but `png `, `jpg ` and `tiff` | `SbixRefusal::GraphicType` | The sbix chapter's *Glyph data* names `mask` and `pdf ` as not supported in OpenType, and defines no other | [design](../design/colour-fonts.md) |
-| CBDT's uncompressed and component glyph data, the EBDT formats 1 to 9 it inherits | `CbdtRefusal::DataFormat(n)` | Read and drawn by their own step; the PNG formats 17 to 19 are what colour fonts carry | [ROADMAP](../ROADMAP.md) FT-06.21 |
+| A `CBDT` glyph in EBDT's format 3 or 4, which the EBDT chapter says OpenType does not support, or in a format no chapter defines; an inherited format in a strike whose bit depth is not 32; a composite nested past eight levels or of more than 256 components | `CbdtRefusal::DataFormat(n)`, `BitDepth(n)`, `ComponentLimit` | The obsolete and Apple-compressed formats have no definition to read; a monochrome or greyscale strike is no colour bitmap; a nesting a face can make endless is bounded (ruling 1); the glyph is drawn as its next table | [design](../design/colour-fonts.md) |
 | A gzip-encoded `SVG ` document that inflates past `MAX_SVG_DOCUMENT` (16 MiB), or that RFC 1952's reader refuses | `SvgRefusal::TooLarge`, `SvgRefusal::Gzip` | A few kilobytes of deflate inflate to gigabytes (ruling 1), and a document cut short or read past a failed check is a different picture, so the glyph is left to the next table that describes it | [design](../design/colour-fonts.md) |
 | A COLR version 1 gradient whose colour line names the text's own colour, written into a document | `ColourWarning::ForegroundStop` | A glyph's procedure is shared by every run that shows it, so it cannot state the colour a run is shown in, and the CPAL chapter's interpolation of that colour in linear light has no construct that leaves it unstated; the glyph is drawn as its next table, a glyph with a fill missing being a different picture | [design](../design/colour-fonts.md) |
 | A COLR version 1 composite in `SRC_ATOP`, `DEST_ATOP`, `XOR` or `PLUS`, written into a document | `ColourWarning::CompositeDrawnSourceOver` | Each sums two terms, and ISO 32000-2's transparency composites one over the other; drawn source-over, the backdrop then the source, until the owner rules how (H-141 (c)) and its own step writes it | [ROADMAP](../ROADMAP.md) FT-06.18 |
@@ -2571,9 +2587,11 @@ corpora already vendored here. So every name stays on the list.
   and bad targets refused, no data, refused types and short, backward and
   overrunning data, and each `StrikeChoice` over strikes of repeated sizes;
   `CBLC`/`CBDT` through all five index formats and the three PNG formats,
-  small metrics in each direction the flags name, the inherited and unknown
-  formats refused, and ranges, lists, subtables and data that overrun or run
-  backwards; the `SVG ` index's documents by glyph range, in order, out of
+  small metrics in each direction the flags name, every inherited format's
+  pixels and metrics as written, composites nested and side by side, the
+  component limits met exactly and passed, a composite of itself, another bit
+  depth and the unsupported and unknown formats refused, and ranges, lists,
+  subtables and data that overrun or run backwards; the `SVG ` index's documents by glyph range, in order, out of
   it and overlapping, one document under two ranges, a GNU-gzipped document
   inflated, one inflating to the 16 MiB cap read and one past it refused, a
   damaged member refused with its reason, and every overrunning header, list
@@ -2608,7 +2626,10 @@ corpora already vendored here. So every name stays on the list.
   metrics put it — origin offsets in the strike's pixels from the drawing
   position or the box's corner, bearings from the pen, CBDT's data formats
   17, 18 and 19 — a `dupe`, a JPEG and a TIFF graphic, and a bitmap drawn by
-  two glyphs and twice written once; the outline over the bitmap where the
+  two glyphs and twice written once; CBDT's uncompressed formats 1, 6 and 7
+  and a composite of two of them in format 9, sampled likewise, the
+  composite's components the images the glyphs drew and only the
+  translucent ones masked; the outline over the bitmap where the
   flags ask, a graphic no decoder reads, a `pdf ` graphic and a `dupe` chain
   named, and an alpha bitmap under a part 1 profile drawn as the outline;
   two glyphs of one `SVG ` document, plain and gzip-encoded, each its path,

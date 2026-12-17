@@ -73,8 +73,9 @@ use tinker_pdf_font::colr::{
     PaintId,
 };
 use tinker_pdf_font::{
-    glyf, CbdtRefusal, Cff, ColourBitmaps, ColourIndex, Colr, Cpal, Graphic, Layer, LayerColour,
-    Outline, PaletteChoice, Sbix, SbixRefusal, Segment, Sfnt, StrikeChoice, SvgRefusal, SvgTable,
+    glyf, CbdtImage, CbdtRefusal, Cff, ColourBitmaps, ColourIndex, Colr, Cpal, Graphic, Layer,
+    LayerColour, Outline, PaletteChoice, Sbix, SbixRefusal, Segment, Sfnt, StrikeChoice,
+    SvgRefusal, SvgTable,
 };
 use tinker_pdf_svg::{transform, Spread};
 
@@ -343,9 +344,10 @@ pub struct ColourFace<'a> {
     /// The composite modes whose blend mode's `/ExtGState` this face has
     /// registered, by `compositeMode`.
     blends: RefCell<BTreeSet<u8>>,
-    /// Each distinct bitmap graphic the face's glyphs drew, by its type and
-    /// its bytes: the image it was registered as, or why it was not.
-    images: RefCell<BTreeMap<(u8, &'a [u8]), Registered>>,
+    /// Each distinct bitmap the face's glyphs drew, by its kind, its size
+    /// where its bytes do not state it, and its bytes: the image it was
+    /// registered as, or why it was not.
+    images: RefCell<BTreeMap<BitmapKey<'a>, Registered>>,
     /// What drawing its glyphs met, each once, in the order met.
     warnings: RefCell<Vec<ColourWarning>>,
 }
@@ -353,6 +355,41 @@ pub struct ColourFace<'a> {
 /// What registering a bitmap graphic came to: the image, or why there is
 /// none.
 type Registered = Result<Embedded, Unembedded>;
+
+/// A bitmap's key in the face's map of its images: its kind, its size where
+/// its bytes do not state it, and its bytes.
+type BitmapKey<'a> = (u8, [u8; 2], &'a [u8]);
+
+/// What a bitmap image is drawn from.
+#[derive(Clone, Copy, Debug)]
+enum Bitmap<'a> {
+    /// A graphic in a format of its own — PNG, JPEG or TIFF — which states
+    /// its own size.
+    Graphic(Graphic, &'a [u8]),
+    /// A `CBDT` glyph's uncompressed pixels, `width` × `height` of them from
+    /// the top, each blue, green, red and alpha, the colour premultiplied
+    /// (*Uncompressed color bitmaps*).
+    Bgra {
+        width: u8,
+        height: u8,
+        pixels: &'a [u8],
+    },
+}
+
+impl<'a> Bitmap<'a> {
+    /// The face's key for the bitmap's image: its kind, its size where its
+    /// bytes do not state it, and its bytes.
+    fn key(self) -> BitmapKey<'a> {
+        match self {
+            Bitmap::Graphic(graphic, data) => (graphic_key(graphic), [0, 0], data),
+            Bitmap::Bgra {
+                width,
+                height,
+                pixels,
+            } => (BGRA_KEY, [width, height], pixels),
+        }
+    }
+}
 
 /// A bitmap graphic registered as an image XObject: its name and its size in
 /// pixels.
@@ -696,7 +733,12 @@ impl<'a> ColourFace<'a> {
             });
             return None;
         }
-        let embedded = self.embed(builder, resource, glyph, found.graphic, found.data)?;
+        let embedded = self.embed(
+            builder,
+            resource,
+            glyph,
+            Bitmap::Graphic(found.graphic, found.data),
+        )?;
         let scale = f64::from(self.sfnt.units_per_em.max(1)) / f64::from(ppem);
         let outline = outline_of(self.sfnt, glyph).filter(|o| !o.is_empty());
         let (x, y) = outline
@@ -728,11 +770,14 @@ impl<'a> ColourFace<'a> {
     /// picks, as an image placed by its metrics (*Glyph metrics*): its left
     /// edge `horiBearingX` and its top `horiBearingY` of the strike's pixels
     /// from the pen, `width` by `height` of them, every pixel `unitsPerEm /
-    /// ppemX` of the em across and `unitsPerEm / ppemY` up.
+    /// ppemX` of the em across and `unitsPerEm / ppemY` up. A PNG is its
+    /// image, as an uncompressed bitmap's pixels are; a composite's
+    /// components are each an image, its top-left corner where the composite
+    /// puts it in that box, drawn in record order and clipped to the box.
     ///
     /// `None` where no strike holds the glyph — a strike whose data the
     /// reader refused named — where its metrics carry no horizontal bearings,
-    /// or where its graphic was not embedded.
+    /// or where its graphic, or a component's, was not embedded.
     fn cbdt_bitmap(
         &self,
         builder: &mut DocumentBuilder,
@@ -765,34 +810,67 @@ impl<'a> ColourFace<'a> {
             self.warn(unplaced);
             return None;
         }
-        let embedded = self.embed(builder, resource, glyph, Graphic::Png, found.png)?;
         let em = f64::from(self.sfnt.units_per_em.max(1));
         let (across, up) = (em / f64::from(found.ppem_x), em / f64::from(found.ppem_y));
         let left = f64::from(bearings.bearing_x) * across;
         let top = f64::from(bearings.bearing_y) * up;
-        let rect = [
-            left,
-            top - f64::from(metrics.height) * up,
-            left + f64::from(metrics.width) * across,
-            top,
-        ];
+        // The box `width` by `height` pixels at `(x, y)` pixels right of and
+        // down from the glyph's top-left corner.
+        let at = |x: i32, y: i32, width: u8, height: u8| -> [f64; 4] {
+            let x0 = left + f64::from(x) * across;
+            let y1 = top - f64::from(y) * up;
+            [
+                x0,
+                y1 - f64::from(height) * up,
+                x0 + f64::from(width) * across,
+                y1,
+            ]
+        };
+        let rect = at(0, 0, metrics.width, metrics.height);
         let mut content = Vec::new();
-        place_image(&mut content, &embedded.name, rect);
+        match &found.image {
+            CbdtImage::Composite(parts) => {
+                let mut images = Vec::with_capacity(parts.len());
+                for part in parts {
+                    if part.width == 0 || part.height == 0 {
+                        continue;
+                    }
+                    let bitmap = cbdt_bitmap_of(&part.image, part.width, part.height)?;
+                    let embedded = self.embed(builder, resource, glyph, bitmap)?;
+                    images.push((embedded, at(part.x, part.y, part.width, part.height)));
+                }
+                content.extend_from_slice(b"q\n");
+                operator(&mut content, &rect_operands(rect), b"re");
+                content.extend_from_slice(b"W n\n");
+                for (embedded, part) in images {
+                    place_image(&mut content, &embedded.name, part);
+                }
+                content.extend_from_slice(b"Q\n");
+            }
+            image => {
+                let bitmap = cbdt_bitmap_of(image, metrics.width, metrics.height)?;
+                let embedded = self.embed(builder, resource, glyph, bitmap)?;
+                place_image(&mut content, &embedded.name, rect);
+            }
+        }
         Some(Drawn {
             content,
             bbox: Some(rect),
         })
     }
 
-    /// `data`, a graphic of type `graphic`, as an image XObject of the face,
-    /// registered once per distinct graphic however many glyphs or runs draw
-    /// it (*Bitmaps in a PDF*): a PNG through `tinker_pdf_cos::png_image`,
-    /// which passes its `IDAT` through where K-03.9's rule admits it and
-    /// otherwise decodes it, its alpha an `/SMask`; a JPEG as it is, under
-    /// `/DCTDecode`; a TIFF through `tinker_pdf_cos::tiff_image`. Its samples
-    /// are the device space the graphic states, which for a `CBDT` PNG is
-    /// sRGB whatever its chunks say (*Compressed color bitmaps*), as every
-    /// RGB colour here is.
+    /// `bitmap` as an image XObject of the face, registered once per
+    /// distinct bitmap however many glyphs or runs draw it (*Bitmaps in a
+    /// PDF*): a PNG through `tinker_pdf_cos::png_image`, which passes its
+    /// `IDAT` through where K-03.9's rule admits it and otherwise decodes it,
+    /// its alpha an `/SMask`; a JPEG as it is, under `/DCTDecode`; a TIFF
+    /// through `tinker_pdf_cos::tiff_image`; and a `CBDT` glyph's
+    /// uncompressed pixels as their colour divided by their alpha, the
+    /// straight colour an image under an `/SMask` of that alpha is drawn
+    /// with (11.6.5.3), the mask left out where every pixel is opaque. Its
+    /// samples are the device space the graphic states, which for a `CBDT`
+    /// bitmap is sRGB whatever a PNG's chunks say (*Compressed color
+    /// bitmaps*, *Uncompressed color bitmaps*), as every RGB colour here is.
     ///
     /// `None`, named for `glyph`, where its decoder refuses it, it decodes
     /// past [`MAX_BITMAP_BYTES`], the builder refuses it, or it needs a soft
@@ -802,15 +880,14 @@ impl<'a> ColourFace<'a> {
         builder: &mut DocumentBuilder,
         resource: &[u8],
         glyph: u16,
-        graphic: Graphic,
-        data: &'a [u8],
+        bitmap: Bitmap<'a>,
     ) -> Option<Embedded> {
-        let key = (graphic_key(graphic), data);
+        let key = bitmap.key();
         let known = self.images.borrow().get(&key).cloned();
         let outcome = match known {
             Some(outcome) => outcome,
             None => {
-                let outcome = self.register_image(builder, resource, graphic, data);
+                let outcome = self.register_image(builder, resource, bitmap);
                 self.images.borrow_mut().insert(key, outcome.clone());
                 outcome
             }
@@ -831,14 +908,13 @@ impl<'a> ColourFace<'a> {
         }
     }
 
-    /// One graphic, prepared and registered under the next name of the
+    /// One bitmap, prepared and registered under the next name of the
     /// face's own.
     fn register_image(
         &self,
         builder: &mut DocumentBuilder,
         resource: &[u8],
-        graphic: Graphic,
-        data: &[u8],
+        bitmap: Bitmap<'_>,
     ) -> Registered {
         let limits = Limits::new(MAX_BITMAP_BYTES);
         let mut name = resource.to_vec();
@@ -862,6 +938,36 @@ impl<'a> ColourFace<'a> {
                 width,
                 height,
             })
+        };
+        let (graphic, data) = match bitmap {
+            Bitmap::Graphic(graphic, data) => (graphic, data),
+            Bitmap::Bgra {
+                width,
+                height,
+                pixels,
+            } => {
+                let (colour, alpha) = straight_colour(pixels);
+                let mask = alpha
+                    .as_deref()
+                    .map(|alpha| tinker_pdf_cos::build::SoftMask {
+                        width: u32::from(width),
+                        height: u32::from(height),
+                        bits_per_component: 8,
+                        filter: None,
+                        data: alpha,
+                    });
+                let image = ImageData::Compressed(CompressedImage {
+                    width: u32::from(width),
+                    height: u32::from(height),
+                    bits_per_component: 8,
+                    color_space: tinker_pdf_cos::build::ImageColorSpace::DeviceRgb,
+                    filter: None,
+                    data: &colour,
+                    color_key_mask: None,
+                    soft_mask: mask,
+                });
+                return register(builder, &image, u32::from(width), u32::from(height));
+            }
         };
         match graphic {
             Graphic::Png => {
@@ -2622,6 +2728,51 @@ fn graphic_key(graphic: Graphic) -> u8 {
         Graphic::Jpeg => 1,
         Graphic::Tiff => 2,
     }
+}
+
+/// The face's map's byte for a `CBDT` glyph's uncompressed pixels.
+const BGRA_KEY: u8 = 3;
+
+/// A `CBDT` picture that is one image, as a bitmap of `width` × `height`
+/// pixels; `None` for a composite, whose components are each one.
+fn cbdt_bitmap_of<'a>(image: &CbdtImage<'a>, width: u8, height: u8) -> Option<Bitmap<'a>> {
+    match image {
+        CbdtImage::Png(data) => Some(Bitmap::Graphic(Graphic::Png, data)),
+        CbdtImage::Bgra(pixels) => Some(Bitmap::Bgra {
+            width,
+            height,
+            pixels,
+        }),
+        CbdtImage::Composite(_) => None,
+    }
+}
+
+/// Premultiplied BGRA pixels as the straight RGB an image under an `/SMask`
+/// is drawn with, and that mask's alpha where any pixel is not opaque.
+///
+/// *Uncompressed color bitmaps* premultiplies the colour — "full-green with
+/// half translucency" is `\x00\x80\x00\x80` — and 11.6.5.3 composites an
+/// image's own colour through its soft mask, so each channel is divided by
+/// its alpha, rounded to the nearest level and held to 255 where a malformed
+/// pixel's colour passes its alpha; a pixel of no alpha has no colour, and
+/// is black.
+fn straight_colour(pixels: &[u8]) -> (Vec<u8>, Option<Vec<u8>>) {
+    let mut colour = Vec::with_capacity(pixels.len() / 4 * 3);
+    let mut alpha = Vec::with_capacity(pixels.len() / 4);
+    for pixel in pixels.chunks_exact(4) {
+        let [blue, green, red, a] = [pixel[0], pixel[1], pixel[2], pixel[3]];
+        let straight = |c: u8| -> u8 {
+            if a == 0 {
+                return 0;
+            }
+            let value = (u32::from(c) * 255 + u32::from(a) / 2) / u32::from(a);
+            u8::try_from(value).unwrap_or(u8::MAX)
+        };
+        colour.extend_from_slice(&[straight(red), straight(green), straight(blue)]);
+        alpha.push(a);
+    }
+    let opaque = alpha.iter().all(|a| *a == u8::MAX);
+    (colour, (!opaque).then_some(alpha))
 }
 
 /// Whether a rectangle encloses an area.
