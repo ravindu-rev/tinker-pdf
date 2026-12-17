@@ -309,16 +309,29 @@ pub struct Template {
     fields: Vec<TemplateField>,
 }
 
-/// One field of a [`Template`]: its name, where its value is read, and the
-/// column guides its rows are split at.
+/// One field of a [`Template`]: its name, where its value is read, the
+/// column guides its rows are split at, and the label it is placed against.
 #[derive(Clone, Debug, PartialEq)]
 struct TemplateField {
     name: String,
+    /// In default user space, or, for a field placed against a label,
+    /// measured from the lower-left corner of the label's box.
     region: TextRect,
     /// The guides' `x` positions in default user space, in order and each
     /// a number; none for a field read whole.
     guides: Vec<f64>,
+    /// The label [`TemplateField::region`] is placed against
+    /// ([`Template::anchored`]); `None` for a region in place.
+    label: Option<String>,
 }
+
+/// How [`Template::anchored`] finds a label in a page's text: case for case,
+/// as whole words, accents as they are.
+const LABEL_SEARCH: tinker_pdf_content::SearchOptions = tinker_pdf_content::SearchOptions {
+    case_sensitive: true,
+    whole_word: true,
+    diacritic_insensitive: false,
+};
 
 impl Template {
     /// A template of no fields, reading each region as
@@ -360,6 +373,26 @@ impl Template {
             name: name.to_owned(),
             region,
             guides,
+            label: None,
+        });
+        self
+    }
+
+    /// This template with one more field, named `name`, read from `region`
+    /// placed against a label, so a value is found wherever a member of a
+    /// family moves its field: `region` is measured from the lower-left
+    /// corner of the box of `label` where the page first reads it. The page
+    /// is read whole under the template's options, and `label` found in its
+    /// text as [`TextPage::search_with`] finds it, case for case and as whole
+    /// words. Where it is not found the field reads no value, and
+    /// [`TemplateWarning::LabelNotFound`] says so.
+    #[must_use]
+    pub fn anchored(mut self, name: &str, label: &str, region: TextRect) -> Template {
+        self.fields.push(TemplateField {
+            name: name.to_owned(),
+            region,
+            guides: Vec::new(),
+            label: Some(label.to_owned()),
         });
         self
     }
@@ -368,48 +401,79 @@ impl Template {
     /// and what reading them had to report.
     #[must_use]
     pub fn apply(&self, page: &crate::Page) -> TemplateValues {
-        let mut warnings = Vec::new();
-        let values = self
+        // The page read whole, once, where a field is placed against a label.
+        let whole = self
             .fields
             .iter()
-            .map(|field| {
-                let read = page.text_with(&TextOptions {
-                    clip: TextClip::Rectangle(field.region),
-                    ..self.options
-                });
-                let rows = rows(&read);
-                let mut split = Vec::new();
-                for row in &rows {
-                    let (values, straddles) = split_row(row, &field.guides);
-                    if values.iter().all(String::is_empty) {
-                        continue;
-                    }
-                    warnings.extend(straddles.into_iter().map(|(guide, value)| {
-                        TemplateWarning::Straddles {
-                            field: field.name.clone(),
-                            row: split.len(),
-                            guide,
-                            value,
+            .any(|field| field.label.is_some())
+            .then(|| page.text_with(&self.options));
+        let mut values = Vec::new();
+        let mut warnings = Vec::new();
+        for field in &self.fields {
+            let region = match &field.label {
+                None => field.region,
+                Some(label) => {
+                    let found = whole
+                        .as_ref()
+                        .and_then(|whole| whole.search_with(label, &LABEL_SEARCH).first().copied());
+                    match found {
+                        Some(quad) => placed_against(field.region, &quad),
+                        None => {
+                            warnings.push(TemplateWarning::LabelNotFound {
+                                field: field.name.clone(),
+                                label: label.clone(),
+                            });
+                            continue;
                         }
-                    }));
-                    split.push(values);
+                    }
                 }
-                TemplateValue {
-                    name: field.name.clone(),
-                    region: field.region,
-                    text: text_of(&rows),
-                    rows: split,
+            };
+            let read = page.text_with(&TextOptions {
+                clip: TextClip::Rectangle(region),
+                ..self.options
+            });
+            let rows = rows(&read);
+            let mut split = Vec::new();
+            for row in &rows {
+                let (columns, straddles) = split_row(row, &field.guides);
+                if columns.iter().all(String::is_empty) {
+                    continue;
                 }
-            })
-            .collect();
+                warnings.extend(straddles.into_iter().map(|(guide, value)| {
+                    TemplateWarning::Straddles {
+                        field: field.name.clone(),
+                        row: split.len(),
+                        guide,
+                        value,
+                    }
+                }));
+                split.push(columns);
+            }
+            values.push(TemplateValue {
+                name: field.name.clone(),
+                region,
+                text: text_of(&rows),
+                rows: split,
+            });
+        }
         TemplateValues { values, warnings }
     }
+}
+
+/// `region`, measured from the lower-left corner of `label`'s box, in
+/// default user space.
+fn placed_against(region: TextRect, label: &Quad) -> TextRect {
+    let (x, y, _, _) = label.bounds();
+    let (x0, y0, x1, y1) = region.bounds();
+    TextRect::new(x + x0, y + y0, x + x1, y + y1)
 }
 
 /// What a [`Template`] read from a page.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TemplateValues {
-    /// Each field's value, in the order the template's fields were added.
+    /// Each field's value, in the order the template's fields were added;
+    /// a field placed against a label the page does not hold has none
+    /// ([`TemplateWarning::LabelNotFound`]).
     pub values: Vec<TemplateValue>,
     /// What reading them had to report, field by field in the template's
     /// order.
@@ -418,7 +482,7 @@ pub struct TemplateValues {
 
 impl TemplateValues {
     /// The text of the first field named `name`, or `None` where no field
-    /// is.
+    /// so named has a value.
     #[must_use]
     pub fn get(&self, name: &str) -> Option<&str> {
         self.values
@@ -433,7 +497,8 @@ impl TemplateValues {
 pub struct TemplateValue {
     /// The field's name.
     pub name: String,
-    /// The rectangle it was read from, in default user space.
+    /// The rectangle it was read from, in default user space: for a field
+    /// placed against a label, where the label put it.
     pub region: TextRect,
     /// What the region holds: its rows — the lines read inside it on one
     /// baseline, each line's text with the white space at its ends left
@@ -466,6 +531,14 @@ pub enum TemplateWarning {
         guide: f64,
         /// The word.
         value: String,
+    },
+    /// A field placed against a label ([`Template::anchored`]) whose label
+    /// the page does not hold: the field reads no value.
+    LabelNotFound {
+        /// The field.
+        field: String,
+        /// The label it is placed against.
+        label: String,
     },
 }
 
@@ -2778,5 +2851,26 @@ mod tests {
         let (values, straddles) = split_row(&[&spaced], &[12.0]);
         assert_eq!(values, ["ab", "cd"]);
         assert!(straddles.is_empty());
+    }
+
+    /// **A region placed against a label** (`Template::anchored`) is
+    /// measured from the lower-left corner of the label's box, its corners
+    /// still each axis's smaller first.
+    #[test]
+    fn a_region_placed_against_a_label_is_measured_from_its_lower_left_corner() {
+        let label = Quad {
+            ll: (100.0, 48.0),
+            lr: (140.0, 48.0),
+            ul: (100.0, 58.0),
+            ur: (140.0, 58.0),
+        };
+        assert_eq!(
+            placed_against(TextRect::new(55.0, -1.0, 158.0, 11.0), &label),
+            TextRect::new(155.0, 47.0, 258.0, 59.0)
+        );
+        assert_eq!(
+            placed_against(TextRect::new(-5.0, -4.0, 200.0, -32.0), &label),
+            TextRect::new(95.0, 16.0, 300.0, 44.0)
+        );
     }
 }

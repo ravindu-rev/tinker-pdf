@@ -8176,3 +8176,166 @@ fn vector_data_is_stable_across_targets() {
          const VECTOR_DATA: &str = \"{hash}\";\n"
     );
 }
+
+// ---- a template's values (FT-33) ----------------------------------------------
+
+/// What `template_values_are_stable_across_targets` hashes: one template's
+/// values read from one page, recorded from the first target it runs on,
+/// which prints the line to paste, and held on every other.
+const TEMPLATE_VALUES: &str = "9130090fc7e9765a46d5d1de134dc36ec89f3bbaa937f07d12145cb706558c1e";
+
+/// The page the template fingerprint reads, built here so the `wasm32-wasip1`
+/// leg needs no file: an invoice's number and date beside their labels, an
+/// address under its label, a table of three lines whose second amount is
+/// drawn across a column guide, and a total whose currency and amount are two
+/// text objects on one baseline, each item a text object in Helvetica.
+fn template_page() -> Vec<u8> {
+    let items: [(&str, f64, f64); 21] = [
+        ("Invoice:", 40.0, 270.0),
+        ("INV-0420", 100.0, 270.0),
+        ("Date:", 230.0, 270.0),
+        ("2026-12-17", 290.0, 270.0),
+        ("Ship to:", 40.0, 240.0),
+        ("7 Analytical Row", 40.0, 226.0),
+        ("Cambridge CB2 1QZ", 40.0, 214.0),
+        ("Date", 40.0, 180.0),
+        ("Description", 110.0, 180.0),
+        ("Amount", 300.0, 180.0),
+        ("2026-12-01", 40.0, 166.0),
+        ("Coffee beans", 110.0, 166.0),
+        ("12.50", 300.0, 166.0),
+        ("2026-12-02", 40.0, 152.0),
+        ("Annual rent", 110.0, 152.0),
+        ("1,250.00", 285.0, 152.0),
+        ("2026-12-09", 40.0, 138.0),
+        ("Train ticket", 110.0, 138.0),
+        ("Total", 240.0, 100.0),
+        ("EUR", 290.0, 100.0),
+        ("1,262.50", 330.0, 100.0),
+    ];
+    let mut content = String::new();
+    for (text, x, y) in items {
+        content.push_str(&format!("BT /F0 10 Tf {x} {y} Td ({text}) Tj ET\n"));
+    }
+    content.push_str("BT /F0 10 Tf 300 138 Td (34.10) Tj ET\n");
+    let mut builder = DocumentBuilder::new();
+    builder.add_base_font(b"F0", b"Helvetica");
+    builder.add_page(400.0, 300.0, |page| page.raw(content.as_bytes()));
+    built("the template fingerprint's page", builder)
+}
+
+/// **A template's values are the same on every target** (FT-33,
+/// `docs/features/content-and-text.md`, "Templates"): one template — fields
+/// placed against their labels, one whose label the page does not hold, a
+/// region split at two column guides, one of which passes through an amount,
+/// and a region in place — applied to one page, its values written out field
+/// by field: each name, its region's four coordinates by their bits, its text
+/// and its rows, and then each warning. A region placed against a label is
+/// arithmetic on the label's box and a value's words on their boxes, so a
+/// last-place difference between targets is another hash. Before it hashes,
+/// it holds the values to be read, the guide's word reported and the missing
+/// label missed, so a page that stops reading fails rather than becomes the
+/// pin.
+#[test]
+fn template_values_are_stable_across_targets() {
+    use tinker_pdf::{Template, TemplateWarning, TextRect};
+
+    let document = Document::open(template_page()).expect("it opens");
+    let beside = TextRect::new(55.0, -1.0, 128.0, 11.0);
+    let read = Template::new()
+        .anchored("number", "Invoice:", beside)
+        .anchored("date", "Date:", beside)
+        .anchored(
+            "ship to",
+            "Ship to:",
+            TextRect::new(-5.0, -32.0, 200.0, -4.0),
+        )
+        .anchored("order", "PO:", beside)
+        .columns(
+            "lines",
+            TextRect::new(30.0, 130.0, 390.0, 190.0),
+            &[100.0, 290.0],
+        )
+        .region("total", TextRect::new(285.0, 95.0, 390.0, 112.0))
+        .apply(&document.page(0).expect("the page"));
+    assert_eq!(read.get("number"), Some("INV-0420"));
+    assert_eq!(read.get("date"), Some("2026-12-17"));
+    assert_eq!(
+        read.get("ship to"),
+        Some("7 Analytical Row\nCambridge CB2 1QZ")
+    );
+    assert_eq!(read.get("order"), None);
+    assert_eq!(read.get("total"), Some("EUR 1,262.50"));
+    let lines = read
+        .values
+        .iter()
+        .find(|value| value.name == "lines")
+        .expect("the table");
+    assert_eq!(lines.rows.len(), 4, "{:?}", lines.rows);
+    assert_eq!(lines.rows[2], ["2026-12-02", "Annual rent", "1,250.00"]);
+    assert_eq!(
+        read.warnings,
+        [
+            TemplateWarning::LabelNotFound {
+                field: "order".to_string(),
+                label: "PO:".to_string(),
+            },
+            TemplateWarning::Straddles {
+                field: "lines".to_string(),
+                row: 2,
+                guide: 290.0,
+                value: "1,250.00".to_string(),
+            },
+        ]
+    );
+
+    let mut record = Vec::new();
+    let text = |record: &mut Vec<u8>, text: &str| {
+        record.extend_from_slice(&(text.len() as u64).to_be_bytes());
+        record.extend_from_slice(text.as_bytes());
+    };
+    for value in &read.values {
+        text(&mut record, &value.name);
+        let (x0, y0, x1, y1) = value.region.bounds();
+        for number in [x0, y0, x1, y1] {
+            record.extend_from_slice(&number.to_bits().to_be_bytes());
+        }
+        text(&mut record, &value.text);
+        record.extend_from_slice(&(value.rows.len() as u64).to_be_bytes());
+        for row in &value.rows {
+            record.extend_from_slice(&(row.len() as u64).to_be_bytes());
+            for cell in row {
+                text(&mut record, cell);
+            }
+        }
+    }
+    for warning in &read.warnings {
+        match warning {
+            TemplateWarning::Straddles {
+                field,
+                row,
+                guide,
+                value,
+            } => {
+                record.push(1);
+                text(&mut record, field);
+                record.extend_from_slice(&(*row as u64).to_be_bytes());
+                record.extend_from_slice(&guide.to_bits().to_be_bytes());
+                text(&mut record, value);
+            }
+            TemplateWarning::LabelNotFound { field, label } => {
+                record.push(2);
+                text(&mut record, field);
+                text(&mut record, label);
+            }
+        }
+    }
+    let hash = sha(&record);
+    assert_eq!(
+        hash, TEMPLATE_VALUES,
+        "the template's values are not what they were. If two targets \
+         disagree, this is a determinism bug; if the reading changed on \
+         purpose, read the values first, then paste:\n\n\
+         const TEMPLATE_VALUES: &str = \"{hash}\";\n"
+    );
+}

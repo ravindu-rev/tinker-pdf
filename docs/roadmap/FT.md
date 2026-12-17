@@ -557,18 +557,6 @@ list, each held to first-party evidence.
 | FT-32.7a | measure | The new operations' speed row and fingerprint: tables inferred, joined across pages and exported over 100 generated pages in the benchmark set, and the four exports of a fixed table in the determinism fingerprints. | `crates/tinker-pdf/benches/analysis.rs`, `crates/tinker-pdf/tests/determinism.rs` | The operation runs in the benchmark set with its figure recorded; the export fingerprint holds on every target K-07 runs. | FT-32.4, FT-32.5, FT-32.6, MS-04, K-07 |
 | FT-32.7b | measure | The wall-clock figure FT-32.7a's exit names, taken in the timing phase on the named machine with nothing else running (ruling 15): by MS-04.10's fifteen runs, or by the paired run where FT-32.7a's exit names one, and committed as ruling 16 says. *Note:* Split from FT-32.7 by the owner's timing choice; FT-32.7a lands the operation unmeasured. | `crates/tinker-pdf/benches/baseline.json` | The figure FT-32.7a's exit names is committed and `cargo xtask baseline` holds it. | FT-32.7a, MS-04.10 |
 
-## FT-33 — Zone and template extraction
-
-**Zone and template extraction**: named regions across similar documents, column guides, label-anchored selectors
-
-**Exit criterion.** a template applied to generated families of documents returns the generated values
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| FT-33.3 | build | Label-anchored selectors: a region placed relative to the quad of a label found by its text, so values are found when a family moves its fields. | `crates/tinker-pdf/src/text_order.rs`, `crates/tinker-pdf/tests/templates.rs` (new), `crates/tinker-pdf/tests/determinism.rs` | `labels_anchor_regions_across_moved_layouts`: a generated family whose fields shift and wrap between members returns the generated values; a missing label is a typed miss; a fingerprint of one template's output is added to the determinism suite. | FT-33.1 |
-
 ## FT-34 — Mathematics from born-digital text
 
 **Mathematics from born-digital text** to MathML and LaTeX (math fonts, script geometry, fraction rules)

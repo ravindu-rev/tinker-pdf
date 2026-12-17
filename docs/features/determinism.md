@@ -519,6 +519,17 @@ the background and the frame a drawing each, the dashed pieces one — and to a
 `B` item and a group's scope, so a page that stops reading fails rather than
 becoming the pin.
 
+**A template's values are pinned.** `template_values_are_stable_across_targets`
+applies one template to a built page in Helvetica — fields placed against
+their labels, one whose label the page does not hold, a region split at two
+column guides, one passing through an amount, and a region in place — and
+holds the SHA-256 of its values, written field by field, to a committed value
+(`TEMPLATE_VALUES`): each name, its region's four coordinates by their bits,
+its text and its rows, then each warning. A region placed against a label is
+arithmetic on the label's box, and a column on its words' boxes. Before it
+hashes, it holds the values to be read, the guide's word reported and the
+label missed.
+
 **The engine's own sRGB profile** is pinned as bytes too:
 `the_first_party_srgb_profile_is_one_byte_string_on_every_target` holds the
 SHA-256 of `tinker_pdf::SRGB_PROFILE` to a committed value. The profile is
@@ -614,8 +625,8 @@ to convert Type 1 programs writes for the same page, its program a cut CFF,
 the first-party sRGB
 profile's bytes, the ICC transforms' answers and the version 5 page, a
 document search's hits, the five word-box formats' bytes, the links
-written from a page's detected links and the inferred reading order with its
-regions, its
+written from a page's detected links, the inferred reading order with its
+regions and a template's values, its
 display list's replay of every fingerprinted page, the same pages drawn
 progressively and paused every k events, and the same pages drawn
 through a warm and a starved document cache, and under a warm and a starved

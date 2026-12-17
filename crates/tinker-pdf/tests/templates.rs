@@ -3,9 +3,10 @@
 //! written by the builder with values generated for it, and a template made
 //! once for the family reads each member's values back under their names.
 //!
-//! The members draw in Helvetica, whose widths a build reads from the font
-//! dictionary's standard metrics, so the default and `bundled-fonts` builds
-//! read the same text.
+//! The members draw in Helvetica, written with no `/Widths`, so every build
+//! measures it by the standard 14's published advances (9.6.2.2) whatever
+//! faces it bundles, and the default and `bundled-fonts` builds read the same
+//! text.
 
 mod written_support;
 
@@ -243,4 +244,106 @@ fn column_guides_split_lines_into_fields() {
         read.values[0].rows,
         [vec![invoice.street.clone()], vec![invoice.city.clone()]]
     );
+}
+
+/// **Labels anchor regions across moved layouts** (FT-33.3): one template
+/// whose fields are placed against their labels, applied to five generated
+/// invoices whose label and value pairs move — the pairs in a different
+/// order on each, from a margin and with a gap that grow, so they wrap onto
+/// the lines below at different places — and whose address stands under its
+/// label at a place of its own, returns every member's values; the member
+/// that draws no purchase order reads none for it and reports a typed miss
+/// naming the field and the label.
+#[test]
+fn labels_anchor_regions_across_moved_layouts() {
+    // Right of a label, on its line: a value is drawn 60 points on from
+    // where its label starts.
+    let beside = TextRect::new(55.0, -1.0, 158.0, 11.0);
+    let template = Template::new()
+        .anchored("number", "Invoice:", beside)
+        .anchored("date", "Date:", beside)
+        .anchored("customer", "Customer:", beside)
+        .anchored("total", "Total:", beside)
+        .anchored("order", "PO:", beside)
+        .anchored(
+            "ship to",
+            "Ship to:",
+            TextRect::new(-5.0, -32.0, 200.0, -4.0),
+        );
+    let mut totals = Vec::new();
+    let mut rows = Vec::new();
+    for at in 0..5 {
+        let invoice = Invoice::generated(at);
+        let order = format!("PO-{}", 900 + 41 * at);
+        let mut fields = vec![
+            ("Invoice:", invoice.number.clone()),
+            ("Date:", invoice.date.clone()),
+            ("Customer:", invoice.customer.clone()),
+            ("Total:", invoice.amount.clone()),
+        ];
+        if at != 3 {
+            fields.push(("PO:", order.clone()));
+        }
+        let turn = at % fields.len();
+        fields.rotate_left(turn);
+        // Each pair takes 160 points and the gap after it, along lines from
+        // the margin, a pair that would pass 380 starting the next line.
+        let margin = 30.0 + 9.0 * at as f64;
+        let gap = 10.0 + 25.0 * at as f64;
+        let (mut x, mut y) = (margin, 270.0);
+        let mut items = Vec::new();
+        for (label, value) in &fields {
+            if x + 160.0 > 380.0 {
+                (x, y) = (margin, y - 20.0);
+            }
+            items.push((label.to_string(), x, y, 10.0));
+            items.push((value.clone(), x + 60.0, y, 10.0));
+            x += 160.0 + gap;
+        }
+        rows.push(y);
+        let (sx, sy) = (40.0 + 31.0 * at as f64, y - 40.0 - 7.0 * at as f64);
+        items.push(("Ship to:".to_string(), sx, sy, 10.0));
+        items.push((invoice.street.clone(), sx, sy - 14.0, 10.0));
+        items.push((invoice.city.clone(), sx, sy - 26.0, 10.0));
+        let doc = member(&format!("moved invoice {at}"), &items);
+
+        let read = template.apply(&doc.page(0).expect("a page"));
+        assert_eq!(read.get("number"), Some(invoice.number.as_str()), "{at}");
+        assert_eq!(read.get("date"), Some(invoice.date.as_str()), "{at}");
+        assert_eq!(read.get("customer"), Some(invoice.customer.as_str()));
+        assert_eq!(read.get("total"), Some(invoice.amount.as_str()), "{at}");
+        assert_eq!(
+            read.get("ship to"),
+            Some(format!("{}\n{}", invoice.street, invoice.city).as_str()),
+            "{at}"
+        );
+        let total = read
+            .values
+            .iter()
+            .find(|value| value.name == "total")
+            .expect("the total");
+        totals.push(total.region);
+        if at == 3 {
+            assert_eq!(read.get("order"), None, "no purchase order drawn");
+            assert!(read.values.iter().all(|value| value.name != "order"));
+            assert_eq!(
+                read.warnings,
+                [TemplateWarning::LabelNotFound {
+                    field: "order".to_string(),
+                    label: "PO:".to_string(),
+                }]
+            );
+        } else {
+            assert_eq!(read.get("order"), Some(order.as_str()), "{at}");
+            assert!(read.warnings.is_empty(), "{at}: {:?}", read.warnings);
+        }
+    }
+    // The family moved its fields, and wrapped them onto as many lines as
+    // the member's gap left room for.
+    for (at, region) in totals.iter().enumerate() {
+        for other in &totals[at + 1..] {
+            assert_ne!(region, other, "a total in one place twice");
+        }
+    }
+    assert!(rows[0] > rows[1], "the first member wraps less: {rows:?}");
 }

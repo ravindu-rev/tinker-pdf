@@ -553,6 +553,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "vector_data_is_stable_across_targets",
     },
+    // A template's values read from one page: fields placed against labels,
+    // a missing label, column guides and a region in place (FT-33.3).
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "template_values_are_stable_across_targets",
+    },
 ];
 
 /// `cargo xtask determinism`: the roster against its files.

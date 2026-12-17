@@ -1968,6 +1968,24 @@ field, the row, the guide and the word (`templates.rs`'s
 lines drawn as one text object and as three, each line's date, payee and
 amount, and an amount drawn across a guide reported and kept whole).
 
+**Labels.** `.anchored(name, label, TextRect)` places a field's region
+against a label, so a value is found wherever a member of a family moves its
+field: the rectangle is measured from the lower-left corner of the label's
+box where the page first reads it. Where a field is placed against a label,
+`apply` reads the page whole once under the template's options and finds each
+label in its text as `TextPage::search_with` finds it, case for case and as
+whole words, and the field's `TemplateValue::region` is where its label put
+it. A field whose label the page does not hold reads no value —
+`TemplateValues::values` holds none for it and `get` answers `None` — and
+`TemplateValues::warnings` holds a `TemplateWarning::LabelNotFound` naming
+the field and the label: a typed miss, never an empty value
+(`templates.rs`'s `labels_anchor_regions_across_moved_layouts`: five
+generated invoices whose label and value pairs change places and wrap onto
+the lines below, and whose address stands under its label, each value read,
+and the member with no purchase order reporting its miss). One template's
+values on one page are pinned on every target ([determinism](determinism.md),
+`template_values_are_stable_across_targets`).
+
 ### Structured text: JSON, XML and HTML
 
 `TextWriter` writes pages of text as JSON, XML or HTML with their fonts,
