@@ -49,7 +49,8 @@ tpdf — inspect and convert PDFs with the tinker-pdf engine
 usage:
   tpdf info    <file.pdf> [--password P]
   tpdf text    <file.pdf> [--page N | --pages LIST] [--password P]
-                          [--json | --xml | --html | --order ORDER | --tables]
+                          [--json | --xml | --html | --order ORDER | --tables
+                           | --regions]
                           [--layout [--raw] [--pitch P] [--leading L] [--eol E]
                            [--no-page-break] [--encoding LABEL]]
   tpdf render  <file.pdf> --out DIR [--page N | --pages LIST] [--dpi D]
@@ -136,6 +137,13 @@ options:
                structure tree states, or else ones inferred from what the page
                draws, labelled as such; a line for each table, then one for
                each cell
+  --regions    with text, each page's regions instead of its text, inferred
+               from its geometry: a line for each band, column, spanning
+               block, running head or foot, page number, footnote area, table,
+               unplaced block and image, indented by its depth, with its role,
+               its rectangle and its band and column, and under it each block
+               it holds. Standard error says the regions are inferred, and
+               which pages the inference declined
   --layout     with text, each page laid out as a grid of fixed-width cells,
                so its columns and tables line up again in a monospace face,
                each page followed by a form feed
@@ -468,6 +476,9 @@ struct Options {
     /// `--encoding LABEL`, with `--layout`: the bytes the text is written in,
     /// the label read by the facade's lookup.
     encoding: TextEncoding,
+    /// `--regions`, for `text`: the page's inferred regions rather than its
+    /// text (`Page::regions`).
+    regions: bool,
     /// `--overprint`, for `render`: each page drawn with overprint simulated
     /// (`RenderOptions::simulate_overprint`). Off unless asked, so no
     /// existing invocation changes.
@@ -626,6 +637,7 @@ impl Options {
             format: None,
             order: ReadingOrder::Stream,
             tables: false,
+            regions: false,
             overprint: false,
             raster: Raster::Png,
             screening: None,
@@ -839,6 +851,7 @@ impl Options {
                         format!("`--encoding {raw}` names no encoding layout text is written in")
                     })?;
                 }
+                "--regions" => options.regions = true,
                 "--overprint" => options.overprint = true,
                 "--case-sensitive" => options.case_sensitive = true,
                 "--whole-word" => options.whole_word = true,
@@ -963,10 +976,12 @@ impl Options {
         }
         // The structured formats write the text device's model, which is the
         // stream's order; tables are not text in any order.
-        if options.format.is_some() && (options.order != ReadingOrder::Stream || options.tables) {
+        if options.format.is_some()
+            && (options.order != ReadingOrder::Stream || options.tables || options.regions)
+        {
             return Err(
                 "--json, --xml and --html write the page in its stream order: \
-                 --order and --tables are for plain text"
+                 --order, --tables and --regions are for plain text"
                     .to_string(),
             );
         }
@@ -974,13 +989,17 @@ impl Options {
             return Err("choose one of --order and --tables".to_string());
         }
         // Layout text is a plain text of its own: no structured format, no
-        // other order and no tables beside it, as those refuse each other.
+        // other order, no tables and no regions beside it, as those refuse
+        // each other.
         if options.layout
-            && (options.format.is_some() || options.order != ReadingOrder::Stream || options.tables)
+            && (options.format.is_some()
+                || options.order != ReadingOrder::Stream
+                || options.tables
+                || options.regions)
         {
             return Err(
-                "--layout writes the page laid out as a grid: --json, --xml, --html, --order \
-                 and --tables are other texts"
+                "--layout writes the page laid out as a grid: --json, --xml, --html, --order, \
+                 --tables and --regions are other texts"
                     .to_string(),
             );
         }
@@ -995,6 +1014,15 @@ impl Options {
                 "--pitch, --leading, --eol, --no-page-break and --encoding are for --layout"
                     .to_string(),
             );
+        }
+        // The regions are an inferred order's places, and tables are not
+        // text in any order: each refuses the others as they refuse each
+        // other.
+        if options.regions && options.order != ReadingOrder::Stream {
+            return Err("choose one of --order and --regions".to_string());
+        }
+        if options.regions && options.tables {
+            return Err("choose one of --tables and --regions".to_string());
         }
         // A screening halftones a page to one bit; asked of a format that
         // keeps every level, it would be ignored.
@@ -1419,6 +1447,20 @@ fn text(options: &Options, _path: &str, doc: &Document) -> Result<(), String> {
         return Ok(());
     }
     let pages = options.pages(doc);
+    if options.regions {
+        for index in pages {
+            let Some(page) = doc.page(index) else {
+                continue;
+            };
+            let (regions, label) = page_regions(&page, index);
+            sound()?;
+            if !options.quiet {
+                eprintln!("{label}");
+            }
+            print!("{regions}");
+        }
+        return Ok(());
+    }
     // An inferred order is read a run of consecutive pages at a time, each
     // page interpreted once for its own order and its neighbours' margins.
     // A document with a structure tree keeps `text_in`'s answer, the order
@@ -1525,6 +1567,92 @@ fn inferred_label(number: u32, inferred: &InferredOrder) -> String {
         label.push_str(&format!("; {}", warnings.join(", ")));
     }
     label
+}
+
+/// Page `index`'s regions as `Page::regions` infers them, as lines — a line
+/// naming the page, then each region in the order a walk of them meets it,
+/// indented by its depth: its role, its rectangle at three decimals and its
+/// band and column, counted from 1, and under it each block it holds, by its
+/// number in the inferred order, counted from 1, and its text — and the line
+/// that labels them for standard error: that they are inferred, from how many
+/// columns, and what the inference had to tolerate, a decline among it.
+fn page_regions(page: &Page, index: u32) -> (String, String) {
+    let regions = page.regions(&InferenceOptions::default());
+    let number = index + 1;
+    let mut out = format!("page {number}\n");
+    // A walk of the top level, each region's content in turn, by depth.
+    let mut stack: Vec<(tinker_pdf::RegionItem, usize)> =
+        regions.root.iter().rev().map(|item| (*item, 1)).collect();
+    while let Some((item, depth)) = stack.pop() {
+        let indent = "  ".repeat(depth);
+        match item {
+            tinker_pdf::RegionItem::Region(at) => {
+                let Some(region) = regions.regions.get(at) else {
+                    continue;
+                };
+                let (x0, y0, x1, y1) = region.rect;
+                out.push_str(&format!(
+                    "{indent}{}: {x0:.3} {y0:.3} {x1:.3} {y1:.3}",
+                    region_role(region.role)
+                ));
+                if let Some(band) = region.section {
+                    out.push_str(&format!(", band {}", band + 1));
+                }
+                if let Some(column) = region.column {
+                    out.push_str(&format!(", column {}", column + 1));
+                }
+                out.push('\n');
+                stack.extend(region.content.iter().rev().map(|item| (*item, depth + 1)));
+            }
+            tinker_pdf::RegionItem::Block(at) => {
+                let Some(block) = regions.order.blocks.get(at) else {
+                    continue;
+                };
+                let text: Vec<&str> = block.lines.iter().map(|line| line.text.as_str()).collect();
+                let text: String = text
+                    .join(" ")
+                    .chars()
+                    .map(|c| if c.is_control() { ' ' } else { c })
+                    .collect();
+                out.push_str(&format!("{indent}block {}: {text}\n", at + 1));
+            }
+        }
+    }
+    let columns = regions.order.columns;
+    let mut label = format!(
+        "page {number}: inferred regions, {columns} column{}",
+        if columns == 1 { "" } else { "s" }
+    );
+    if !regions.order.warnings.is_empty() {
+        let warnings: Vec<String> = regions
+            .order
+            .warnings
+            .iter()
+            .map(|w| format!("{w:?}"))
+            .collect();
+        label.push_str(&format!("; {}", warnings.join(", ")));
+    }
+    (out, label)
+}
+
+/// What `--regions` calls a region of `role`.
+fn region_role(role: tinker_pdf::RegionRole) -> String {
+    use tinker_pdf::RegionRole;
+    match role {
+        RegionRole::Band => "band",
+        RegionRole::Column => "column",
+        RegionRole::Spanner => "spanner",
+        RegionRole::RunningHead => "running head",
+        RegionRole::RunningFoot => "running foot",
+        RegionRole::PageNumber => "page number",
+        RegionRole::Footnotes => "footnotes",
+        RegionRole::Table => "table",
+        RegionRole::Unplaced => "unplaced",
+        RegionRole::Artifact => "artifact",
+        RegionRole::Image => "image",
+        other => return format!("{other:?}"),
+    }
+    .to_string()
 }
 
 /// Page `index`'s plain text in `order`, and, for any order but the stream's,
@@ -5205,10 +5333,37 @@ mod tests {
                 .as_deref(),
             Some("choose one of --order and --tables")
         );
+        // `--regions` alone, or with the stream's order named; refused beside
+        // another order and beside tables, as those two refuse each other,
+        // and beside a structured format.
+        assert!(
+            Options::parse(&args(&["--regions", "a.pdf"]))
+                .expect("parses")
+                .regions
+        );
+        assert!(Options::parse(&args(&["--regions", "--order", "stream", "a.pdf"])).is_ok());
+        for order in ["stated", "inferred"] {
+            assert_eq!(
+                Options::parse(&args(&["--regions", "--order", order, "a.pdf"]))
+                    .err()
+                    .as_deref(),
+                Some("choose one of --order and --regions")
+            );
+        }
+        assert_eq!(
+            Options::parse(&args(&["--tables", "--regions", "a.pdf"]))
+                .err()
+                .as_deref(),
+            Some("choose one of --tables and --regions")
+        );
+        assert!(Options::parse(&args(&["--regions", "--xml", "a.pdf"]))
+            .err()
+            .is_some_and(|e| e.contains("are for plain text")));
     }
 
     /// `--layout` and its flags, and what it is refused beside: no structured
-    /// format, no other order and no tables, which are other texts; and its
+    /// format, no other order, no tables and no regions, which are other
+    /// texts; and its
     /// own flags refused without it, a value it would not take refused by
     /// name.
     #[test]
@@ -5250,6 +5405,8 @@ mod tests {
             &["--layout", "--tables", "a.pdf"][..],
             &["--tables", "--layout", "a.pdf"][..],
             &["--layout", "--order", "inferred", "a.pdf"][..],
+            &["--layout", "--regions", "a.pdf"][..],
+            &["--regions", "--layout", "a.pdf"][..],
         ] {
             assert!(
                 Options::parse(&args(refused))
@@ -5483,6 +5640,128 @@ mod tests {
         let bytes = builder.finish();
         authored("two columns and a table", &bytes);
         Document::open(bytes).expect("it opens")
+    }
+
+    /// Two columns of twenty lines drawn across the page, line by line, and an
+    /// image in the left column between its tenth line and its eleventh:
+    /// untagged.
+    fn columns_and_an_image() -> Document {
+        let mut builder = DocumentBuilder::new();
+        builder.add_base_font(b"F0", b"Helvetica");
+        assert!(builder.add_image(
+            b"Im0",
+            &ImageData::Gray8 {
+                width: 1,
+                height: 1,
+                data: &[128],
+            }
+        ));
+        builder.add_page(612.0, 792.0, |page| {
+            for row in 0..20 {
+                let y = 680.0 - f64::from(row) * 12.0 - if row >= 10 { 80.0 } else { 0.0 };
+                page.text(
+                    b"F0",
+                    10.0,
+                    72.0,
+                    y,
+                    &format!("left line {row} of the page"),
+                );
+                page.text(
+                    b"F0",
+                    10.0,
+                    324.0,
+                    y,
+                    &format!("right line {row} of the page"),
+                );
+            }
+            page.image(b"Im0", 72.0, 490.0, 150.0, 60.0);
+        });
+        let bytes = builder.finish();
+        authored("two columns and an image", &bytes);
+        Document::open(bytes).expect("it opens")
+    }
+
+    /// **`--regions` prints each region it was handed** (FT-30.4): on a
+    /// built two-column page with an image, the lines printed are the
+    /// facade's own regions, line for line — walked here, depth first in
+    /// reading order, each region's role, its rectangle at three decimals and
+    /// its band and column, and each block it holds with its text — the image
+    /// among them in its column; and the label for standard error says the
+    /// regions are inferred and from how many columns.
+    #[test]
+    fn text_regions_prints_each_region_it_was_handed() {
+        let doc = columns_and_an_image();
+        let page = doc.page(0).expect("a page");
+        let (printed, label) = page_regions(&page, 0);
+
+        let regions = page.regions(&InferenceOptions::default());
+        fn lines_of(
+            regions: &tinker_pdf::PageRegions,
+            items: &[tinker_pdf::RegionItem],
+            depth: usize,
+            out: &mut Vec<String>,
+        ) {
+            use tinker_pdf::{RegionItem, RegionRole};
+            for item in items {
+                let indent = "  ".repeat(depth);
+                match *item {
+                    RegionItem::Region(at) => {
+                        let region = &regions.regions[at];
+                        let role = match region.role {
+                            RegionRole::Band => "band",
+                            RegionRole::Column => "column",
+                            RegionRole::Spanner => "spanner",
+                            RegionRole::Image => "image",
+                            RegionRole::Unplaced => "unplaced",
+                            other => panic!("{other:?} is not on this page"),
+                        };
+                        let (x0, y0, x1, y1) = region.rect;
+                        let mut line = format!("{indent}{role}: {x0:.3} {y0:.3} {x1:.3} {y1:.3}");
+                        if let Some(band) = region.section {
+                            line.push_str(&format!(", band {}", band + 1));
+                        }
+                        if let Some(column) = region.column {
+                            line.push_str(&format!(", column {}", column + 1));
+                        }
+                        out.push(line);
+                        lines_of(regions, &region.content, depth + 1, out);
+                    }
+                    RegionItem::Block(at) => {
+                        let block = &regions.order.blocks[at];
+                        let text: Vec<&str> = block.lines.iter().map(|l| l.text.as_str()).collect();
+                        out.push(format!("{indent}block {}: {}", at + 1, text.join(" ")));
+                    }
+                }
+            }
+        }
+        let mut expected = vec!["page 1".to_string()];
+        lines_of(&regions, &regions.root, 1, &mut expected);
+        assert_eq!(printed.lines().collect::<Vec<_>>(), expected, "{printed}");
+
+        // The page's regions are there to be printed: its band, its two
+        // columns, the image in the left one, and every block once.
+        assert_eq!(
+            printed
+                .lines()
+                .filter(|l| l.trim_start().starts_with("column: "))
+                .count(),
+            2
+        );
+        assert!(
+            printed.contains("\n      image: 72.000 490.000 222.000 550.000, band 1, column 1\n"),
+            "{printed}"
+        );
+        assert_eq!(
+            printed
+                .lines()
+                .filter(|l| l.trim_start().starts_with("block "))
+                .count(),
+            regions.order.blocks.len()
+        );
+        assert!(
+            label.starts_with("page 1: inferred regions, 2 columns"),
+            "{label}"
+        );
     }
 
     /// **`--order inferred` reads down each column and says so**; the stream

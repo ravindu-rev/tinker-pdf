@@ -1906,6 +1906,16 @@ Type 3 glyph's ink, which the text reads as text: neither is a region. A page
 that draws more than `MAX_TABLE_RULES` images, 16 384, keeps none of them and
 says so, `InferenceWarning::TooManyImages { images }`
 (`reading_order.rs`'s `an_image_is_a_region_where_it_is_drawn`).
+`tpdf text --regions` prints them, a wrapper over `Page::regions` with no
+logic of its own: for each page a line naming it, then each region in the
+order a walk of them meets it, indented by its depth — its role, its
+rectangle at three decimals, and its band and column counted from 1 — and
+under it each block it holds, by its number in the inferred order and its
+text; on standard error, that the regions are inferred, from how many
+columns, and what the inference had to tolerate, a decline among it. It is
+refused beside `--order` and `--tables`, as those two refuse each other, and
+beside `--json`, `--xml` and `--html` (`tools/tpdf/src/main.rs`'s
+`text_regions_prints_each_region_it_was_handed`).
 `Document::inferred_orders(Range<u32>, &InferenceOptions)` infers a range of
 pages, each page interpreted once — its text for its own order, its margin
 bands for its neighbours' — where a page asked alone reads the up to sixteen
