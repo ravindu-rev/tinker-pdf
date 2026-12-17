@@ -1382,6 +1382,26 @@ else runs on: a dot ends a sentence as often as it splits a host, so a link
 ending a line before the next sentence stays the link it is, and one broken
 at a dot is found only as far as the break.
 
+`create_links(&mut DocumentEditor, page, &links)` writes a page's detected
+links as link annotations through the editor (12.5.6.5), and answers a
+`LinkOutcome` for each, in their order. A link written is
+`LinkOutcome::Created`, with its annotation's reference: live over its quads,
+its `/QuadPoints` a quadrilateral a line, the corners counter-clockwise from
+the lower left as Table 173 orders a link's, its `/Rect` the smallest
+rectangle holding them, no border (`/Border [0 0 0]`), printing, and a
+`/URI` action opening its target — `mailto:` and the address for an e-mail
+address (12.6.4.7). A link is `LinkOutcome::Covered` and not written where a
+link annotation already on the page covers its text: where the centre of any
+of its quads lies in a region a link makes live, its `/QuadPoints`, or its
+`/Rect` where it has none a reader uses (`DocumentEditor::link_regions`).
+The links a run writes count among them, so a second run, on the same editor
+or on the saved file, writes nothing. A target holding a character a `/URI`
+cannot carry — an internationalised host or path, outside 7-bit ASCII — is
+`LinkOutcome::NotAscii`, reported and not written, and a link none of whose
+quads is a box of finite numbers `LinkOutcome::NoArea`. The editor's own door
+is `DocumentEditor::add_uri_link`, which builds the annotation from the quads
+and the URI and adds it through `add_annotation`.
+
 ### Words and word boxes (UAX #29)
 
 `TextLine::words()` returns the line's words as `TextWord`s — the word's
@@ -2038,6 +2058,7 @@ crate has an API of its own; see [architecture](../architecture.md).
 | More than 4 096 open marked-content scopes | `MAX_MARKED_CONTENT_DEPTH` | scopes past the cap go unreported, and unreported means *visible* — a runaway stream must not hide a page | 14.6.2 |
 | A document search reading an attached PDF more than 4 levels down, an attachment decoding to more than 32 MiB, or more than 256 attachments in one search | `UnsearchedReason::TooDeep`, `TooLarge` and `TooMany` beside `MAX_ATTACHMENT_DEPTH`, `MAX_ATTACHMENT_BYTES` and `MAX_SEARCHED_ATTACHMENTS` | each attachment past a cap is named in `DocumentSearch::unsearched` with its path, never counted as having no hit (ruling 10) | [design](../design/document-search.md) |
 | A document search reaching a document no password opens: the document searched, or an attached PDF the empty password does not open | `UnsearchedReason::PasswordRequired`, `UnsupportedEncryption` | the search has no password of its own to try but the empty one; the document is named in `unsearched` and nothing in it is read | [design](../design/document-search.md) |
+| A detected link whose target holds a character outside 7-bit ASCII, written as a link annotation | `LinkOutcome::NotAscii` | 12.6.4.7 makes a `/URI` 7-bit ASCII; the link is reported by `create_links` and not written, and an IRI's mapping to a URI on write is roadmap | 12.6.4.7; [ROADMAP](../ROADMAP.md) ED-47 |
 | A document added to a text index that no password has opened, or encrypted with a handler this build does not implement | `IndexError::Unreadable(UnsearchedReason)` | the index reads no text it cannot read, and a document refused leaves it as it was, so an absent word is never one the index could not see (ruling 10) | [design](../design/text-index.md) |
 | A document of more than 2^22 words added to a text index | `IndexError::TooManyWords`, beside `MAX_DOCUMENT_WORDS` | a word costs about a hundred bytes of postings, place and quads; the document is refused whole with the index as it was, rather than indexed in part, which would answer every later word as absent | [design](../design/text-index.md) |
 | Text shaping while **reading** — Arabic joining, ligature substitution | — | the producer positioned every glyph and re-shaping them would be wrong; a ligature extracts as whatever its `/ToUnicode` says, and `TextOptions::split_ligatures` divides its box among the letters that names, which shapes nothing. Bidi *reordering* is not refused: ruling 14 puts a right-to-left line into logical order | [design/shaping.md](../design/shaping.md) |
@@ -2114,7 +2135,18 @@ and after `mailto:` — and a page of prose that writes none, and holds
 `Page::detected_links` to exactly those links, in reading order, with their
 kinds, texts, targets and a quad a line computed from the characters
 `Page::text` reports, in both build configurations; `src/links.rs`'s unit
-tests hold each rule on single lines and pairs of lines.
+tests hold each rule on single lines and pairs of lines, and a region holding
+a point whichever order its corners come in.
+`created_links_validate_and_read_back` writes the link page's links, with a
+link of the producer's own over one of them, a page whose URL has a host
+outside ASCII beside an address, and the page of prose, through
+`create_links`: every link written but the covered one and the one reported
+`NotAscii`, the saved file held to the strict validator, its links read back
+by `Page::links` as `/URI` actions to the detected targets and by
+`Page::annotations` with the quads written inside each `/Rect`, and a second
+run on the same editor and on the saved file writing nothing.
+`determinism.rs`'s `created_links_are_the_same_bytes_on_every_target` pins the
+saved bytes ([determinism](determinism.md)).
 
 `crates/tinker-pdf/tests/selection.rs` holds selection to its rules over
 pages built with a face synthesised to cover them and

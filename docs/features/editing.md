@@ -323,6 +323,15 @@ part of the facade ([bindings](bindings.md)).
 
 **Annotations** (12.5). Reading and rendering of existing `/AP` appearance
 streams is the [renderer](rendering.md)'s job; the editor adds and removes.
+`add_uri_link` builds a link annotation that opens a URI (12.6.4.7) from
+the quadrilaterals it is live over — its `/QuadPoints`, counter-clockwise
+from the lower left as 12.5.6.5 Table 173 orders a link's, its `/Rect` the
+smallest rectangle holding them, no border, printing — and adds it through
+`add_annotation`, refusing a URI that is not 7-bit ASCII without a control
+character, an empty one, no quads and a corner that is not a finite number;
+`link_regions` lists the regions a page's links make live as the editor has
+the page, each link's `/QuadPoints` where it has a whole number of
+quadrilaterals inside its `/Rect`, and its `/Rect` otherwise.
 `add_annotation` inserts a dictionary into a page's `/Annots`, and
 `appearance.rs` synthesises an appearance stream for thirteen subtypes, so
 a viewer that draws only `/AP` (most of them) shows the annotation — eleven
@@ -776,7 +785,7 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `import_page()`,
 `keep_pages()`, `append_content()`, `add_resource()`, `add_form()`,
 `import_page_as_form()`, `stamp()`, `page_box()`, `flatten_annotations()`,
-`add_annotation()`, `set_page_boundary()`, `set_trim_box()`, `set_art_box()`,
+`add_annotation()`, `add_uri_link()`, `link_regions()`, `set_page_boundary()`, `set_trim_box()`, `set_art_box()`,
 `set_bleed_box()`, `set_page_labels()`, `attach_file()`, `set_outline()`,
 `set_title()`, `set_author()`, `set_subject()`, `set_keywords()`,
 `set_creator()`, `set_producer()`, `set_creation_date()`,

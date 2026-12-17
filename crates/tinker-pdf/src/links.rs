@@ -1,6 +1,9 @@
 //! Links written in a page's text: URLs and e-mail addresses, found in what
-//! [`Page::text`] extracts and reported with their targets and quads
-//! (ROADMAP row FT-36).
+//! [`Page::text`] extracts and reported with their targets and quads, and
+//! written as link annotations.
+//!
+//! Feature documentation: `docs/features/content-and-text.md`, "Link
+//! detection".
 //!
 //! # What is a link
 //!
@@ -51,10 +54,27 @@
 //! A link has a quad for each line it lies on, covering its glyphs there as a
 //! search hit's quad covers its glyphs (`TextLine::span_quad`), in user space.
 //! A glyph whose text a link holds part of is in its quad whole.
+//!
+//! # Link annotations
+//!
+//! [`create_links`] writes a page's detected links as link annotations
+//! through a [`DocumentEditor`] (12.5.6.5), each live over its quads: its
+//! `/QuadPoints` a quadrilateral a line, the corners counter-clockwise from
+//! the lower left as Table 173 orders them, its `/Rect` the smallest rectangle
+//! holding them, no border, and a `/URI` action opening its target — `mailto:`
+//! and the address for an e-mail address (12.6.4.7). A link is not written
+//! where a link annotation already on the page covers its text: where the
+//! centre of any of its quads lies in a region a link makes live, its
+//! `/QuadPoints` or, where it has none a reader uses, its `/Rect`. The links
+//! it writes count too, so a second run writes nothing. A target `/URI`
+//! cannot carry — a character outside 7-bit ASCII, an IRI that RFC 3987's
+//! mapping would percent-encode — is reported and not written.
 
 use std::ops::Range;
 
 use tinker_pdf_content::{Quad, TextLine, TextPage};
+use tinker_pdf_cos::dest::is_writable_uri;
+use tinker_pdf_cos::{DocumentEditor, ObjRef};
 
 use crate::Page;
 
@@ -94,6 +114,109 @@ impl Page {
     pub fn detected_links(&self) -> Vec<DetectedLink> {
         detect(&self.text())
     }
+}
+
+/// What [`create_links`] did with one detected link.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum LinkOutcome {
+    /// Written: a new link annotation, by its reference.
+    Created(ObjRef),
+    /// Not written: a link annotation on the page already covers its text —
+    /// the centre of one of its quads lies in a region a link makes live.
+    Covered,
+    /// Not written: its target holds a character a `/URI` cannot carry, which
+    /// 12.6.4.7 makes 7-bit ASCII — an internationalised domain or path, or a
+    /// control character.
+    NotAscii,
+    /// Not written: none of its quads is a box of finite numbers, so nothing
+    /// says where it is.
+    NoArea,
+}
+
+/// Writes `links` — the links [`Page::detected_links`] found on page `page`
+/// of the document `editor` edits — as link annotations through `editor`,
+/// and says what it did with each, in their order (see the module
+/// documentation of `links`): written as a link annotation live over its
+/// quads with a `/URI` action, or not written, where a link on the page
+/// already covers it, its target is no ASCII `/URI`, or it has no box.
+///
+/// `None`, and nothing written, where `editor` has no page `page`.
+pub fn create_links(
+    editor: &mut DocumentEditor,
+    page: u32,
+    links: &[DetectedLink],
+) -> Option<Vec<LinkOutcome>> {
+    let mut regions = editor.link_regions(page)?;
+    let mut outcomes = Vec::with_capacity(links.len());
+    for link in links {
+        let quads: Vec<&Quad> = link.quads.iter().filter(|quad| quad.is_finite()).collect();
+        let outcome = if quads.is_empty() {
+            LinkOutcome::NoArea
+        } else if quads
+            .iter()
+            .any(|quad| regions.iter().any(|region| holds(region, centre(quad))))
+        {
+            LinkOutcome::Covered
+        } else if !is_writable_uri(&link.target) {
+            LinkOutcome::NotAscii
+        } else {
+            // 12.5.6.5 Table 173: counter-clockwise from the lower left, so
+            // the bottom edge is the first two corners.
+            let points: Vec<[f64; 8]> = quads
+                .iter()
+                .map(|q| {
+                    [
+                        q.ll.0, q.ll.1, q.lr.0, q.lr.1, q.ur.0, q.ur.1, q.ul.0, q.ul.1,
+                    ]
+                })
+                .collect();
+            match editor.add_uri_link(page, &points, &link.target) {
+                Some(reference) => {
+                    regions.extend(quads.iter().map(|q| [q.ll, q.lr, q.ur, q.ul]));
+                    LinkOutcome::Created(reference)
+                }
+                // The page is there, every corner finite and the target
+                // writable, so the editor refuses nothing here; were it to,
+                // nothing was written.
+                None => LinkOutcome::NoArea,
+            }
+        };
+        outcomes.push(outcome);
+    }
+    Some(outcomes)
+}
+
+/// The centre of `quad`: its corners' mean.
+fn centre(quad: &Quad) -> (f64, f64) {
+    let corners = [quad.ul, quad.ur, quad.ll, quad.lr];
+    let x = corners.iter().map(|&(x, _)| x).sum::<f64>() / 4.0;
+    let y = corners.iter().map(|&(_, y)| y).sum::<f64>() / 4.0;
+    (x, y)
+}
+
+/// Whether the quadrilateral `region` holds `point`, its corners in any
+/// order: a point of a convex quadrilateral lies in the triangle of some
+/// three of its corners (Carathéodory), so the four triangles cover it
+/// whichever order a producer wrote its corners in.
+fn holds(region: &[(f64, f64); 4], point: (f64, f64)) -> bool {
+    let [a, b, c, d] = *region;
+    [(a, b, c), (a, b, d), (a, c, d), (b, c, d)]
+        .into_iter()
+        .any(|(p, q, r)| in_triangle(p, q, r, point))
+}
+
+/// Whether the closed triangle `p`, `q`, `r` holds `point`: on the same side
+/// of, or on, each of its edges.
+fn in_triangle(p: (f64, f64), q: (f64, f64), r: (f64, f64), point: (f64, f64)) -> bool {
+    let side = |from: (f64, f64), to: (f64, f64)| {
+        (to.0 - from.0) * (point.1 - from.1) - (to.1 - from.1) * (point.0 - from.0)
+    };
+    let (one, two, three) = (side(p, q), side(q, r), side(r, p));
+    let area = (q.0 - p.0) * (r.1 - p.1) - (q.1 - p.1) * (r.0 - p.0);
+    area != 0.0
+        && ((one >= 0.0 && two >= 0.0 && three >= 0.0)
+            || (one <= 0.0 && two <= 0.0 && three <= 0.0))
 }
 
 /// Every link `page` writes, block by block.
@@ -694,6 +817,34 @@ mod tests {
             texts(&["see www.example.com.", "Org charts"]),
             ["www.example.com"]
         );
+    }
+
+    /// A quadrilateral holds a point inside it and on its edge, whichever
+    /// order its corners come in, and not one outside it; a region with no
+    /// area holds nothing.
+    #[test]
+    fn a_region_holds_the_points_inside_it_in_any_corner_order() {
+        let (ll, lr, ur, ul) = ((0.0, 0.0), (10.0, 0.0), (10.0, 4.0), (0.0, 4.0));
+        for region in [[ll, lr, ur, ul], [ul, ur, ll, lr], [ur, ll, ul, lr]] {
+            assert!(holds(&region, (5.0, 2.0)));
+            assert!(holds(&region, (10.0, 4.0)), "a corner");
+            assert!(holds(&region, (0.0, 2.0)), "an edge");
+            assert!(!holds(&region, (10.5, 2.0)));
+            assert!(!holds(&region, (5.0, -0.1)));
+        }
+        // A turned quadrilateral.
+        let turned = [(0.0, 0.0), (8.0, 6.0), (5.0, 10.0), (-3.0, 4.0)];
+        assert!(holds(&turned, (2.5, 5.0)));
+        assert!(!holds(&turned, (8.0, 0.0)));
+        let flat = [(0.0, 0.0), (10.0, 0.0), (10.0, 0.0), (0.0, 0.0)];
+        assert!(!holds(&flat, (5.0, 0.0)), "no area, nothing live");
+        let quad = Quad {
+            ll: (0.0, 0.0),
+            lr: (10.0, 0.0),
+            ur: (10.0, 4.0),
+            ul: (0.0, 4.0),
+        };
+        assert_eq!(centre(&quad), (5.0, 2.0));
     }
 
     /// Two links on a line, and a link inside a link counted once.

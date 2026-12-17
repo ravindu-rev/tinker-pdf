@@ -633,18 +633,6 @@ list, each held to first-party evidence.
 | FT-35.4 | build | Extraction: under a new `TextOptions::match_outlines`, off by default, a code that would raise `TextWarning::UnmappedCode` is matched by its glyph's outline against the known faces FT-35.1 orders (the document's own mapped fonts, the caller's, the bundled ones), and the text carries the matched character with a typed warning naming the match. | `crates/tinker-pdf/src/glyph_match.rs` (new), `crates/tinker-pdf/src/fontlist.rs`, `crates/tinker-pdf/src/resources.rs`, `crates/tinker-pdf/src/text_order.rs`, `crates/tinker-pdf-content/src/device.rs`, `crates/tinker-pdf-content/src/interpret.rs`, `crates/tinker-pdf-content/src/text.rs`, `crates/tinker-pdf/tests/outline_text.rs` (new), `docs/features/content-and-text.md` | `outline_text.rs` (new) `a_face_with_its_cmap_stripped_reads_its_text`: fixtures embedding a committed face with no `cmap` and no `/ToUnicode` extract the original text with `match_outlines` on, in both builds, and nothing with it off; a face matching nothing still warns `UnmappedCode`; a second subset of one face with a `/ToUnicode` reads the first's text in the default build. | FT-35.3, FT-17.2, FT-17.4 |
 | FT-35.5 | build | Writing the correction: an editor call writes a `/ToUnicode` for each matched font through the CMap writer in `build.rs`, so the saved file reads without matching. | `crates/tinker-pdf-cos/src/build.rs`, `crates/tinker-pdf/src/glyph_match.rs` (new), `crates/tinker-pdf/tests/outline_text.rs` (new), `crates/tinker-pdf/tests/determinism.rs` | `the_corrected_tounicode_is_saved`: the saved fixture re-opens and extracts the original text with no match and no `UnmappedCode`, passes the strict validator, and its bytes are fingerprinted on every K-07 target; in the default and `bundled-fonts` builds. | FT-35.4, K-03, K-07 |
 
-## FT-36 — Link detection
-
-**Link detection**: URLs and e-mail addresses in text reported or turned into link annotations
-
-**Exit criterion.** fixtures with known links; created links validate strictly
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| FT-36.2 | build | Turn detected links into Link annotations through `DocumentEditor::add_annotation`: `/Rect`, `/QuadPoints` and a URI action (`mailto:` for addresses), skipping text an existing link already covers. *Note:* Non-ASCII targets are ED-47's (IRIs percent-encoded on write); until it lands they are reported and not written. | `crates/tinker-pdf/src/links.rs` (new), `crates/tinker-pdf-cos/src/edit/annotations.rs`, `crates/tinker-pdf/tests/link_detection.rs` (new), `crates/tinker-pdf/tests/determinism.rs` | `created_links_validate_and_read_back`: the saved file passes the strict validator, its annotations read back as Links with the detected URIs, running it twice adds nothing, and the output is fingerprinted on every K-07 target. | FT-36.1, K-03, K-07 |
-
 ## FT-37 — A right-to-left paragraph read across its lines
 
 **A right-to-left paragraph read across its lines**, as UAX #9 resolves a paragraph before it breaks it into lines, so that a weak or neutral character at a line's start takes its level from the paragraph and not from the line alone

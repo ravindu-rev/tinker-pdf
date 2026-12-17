@@ -1,6 +1,8 @@
-//! Adding annotations to a page and flattening them into its content.
+//! Adding annotations to a page and flattening them into its content, and
+//! the regions a page's links already make live.
 
 use super::{without, DocumentEditor};
+use crate::dest::{is_writable_uri, no_border, uri_action};
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::pages::Rect;
@@ -248,5 +250,263 @@ impl DocumentEditor {
         self.put(reference, Object::Dict(dict));
 
         Some(annot_ref)
+    }
+
+    /// Adds a link annotation to a page that opens `uri` (12.6.4.7), live
+    /// over `quads`, through [`DocumentEditor::add_annotation`].
+    ///
+    /// Each quad is a quadrilateral in default user space, its corners in
+    /// the order 12.5.6.5 Table 173 gives a link's `/QuadPoints`:
+    /// counter-clockwise from the lower left, so that its first two corners
+    /// are its bottom edge. The annotation's `/Rect` is the smallest
+    /// rectangle holding them all, since a reader ignores `/QuadPoints` with
+    /// a corner outside it; it draws no border (`/Border [0 0 0]`, where
+    /// Table 164's default is a box), prints (`/F` 4), and its action is a
+    /// `/URI` one.
+    ///
+    /// `None`, and nothing added, where the page does not exist, no quad is
+    /// given, a corner is not a finite number, or `uri` is no URI a `/URI`
+    /// carries ([`crate::dest::is_writable_uri`]: 7-bit ASCII, no control
+    /// character, not empty).
+    pub fn add_uri_link(&mut self, page: u32, quads: &[[f64; 8]], uri: &str) -> Option<ObjRef> {
+        self.page_ref(page)?;
+        if quads.is_empty()
+            || !quads.iter().flatten().all(|value| value.is_finite())
+            || !is_writable_uri(uri)
+        {
+            return None;
+        }
+        let mut rect = Rect {
+            x0: f64::INFINITY,
+            y0: f64::INFINITY,
+            x1: f64::NEG_INFINITY,
+            y1: f64::NEG_INFINITY,
+        };
+        let mut points = Vec::with_capacity(quads.len() * 8);
+        for quad in quads {
+            for corner in quad.chunks_exact(2) {
+                if let &[x, y] = corner {
+                    rect.x0 = rect.x0.min(x);
+                    rect.y0 = rect.y0.min(y);
+                    rect.x1 = rect.x1.max(x);
+                    rect.y1 = rect.y1.max(y);
+                }
+            }
+            points.extend(quad.iter().map(|&value| Object::Real(value)));
+        }
+        let mut dict = Dict::new();
+        dict.insert(Name::TYPE, Object::Name(self.intern(b"Annot")));
+        dict.insert(self.intern(b"Subtype"), Object::Name(self.intern(b"Link")));
+        dict.insert(
+            self.intern(b"Rect"),
+            Object::Array(vec![
+                Object::Real(rect.x0),
+                Object::Real(rect.y0),
+                Object::Real(rect.x1),
+                Object::Real(rect.y1),
+            ]),
+        );
+        dict.insert(self.intern(b"QuadPoints"), Object::Array(points));
+        dict.insert(self.intern(b"Border"), no_border());
+        // 12.5.2: /F bit 3 is Print, as every annotation `annot` builds sets.
+        dict.insert(self.intern(b"F"), Object::Int(4));
+        let action = uri_action(self.doc.names_table(), uri);
+        dict.insert(self.intern(b"A"), Object::Dict(action));
+        self.add_annotation(page, dict)
+    }
+
+    /// The regions a page's link annotations make live, as this editor has
+    /// the page — a link it added among them — each a quadrilateral's four
+    /// corners in default user space: a link's `/QuadPoints`, where it has a
+    /// whole number of quadrilaterals of finite numbers inside its `/Rect`,
+    /// and its `/Rect` otherwise, which is what 12.5.6.5 has a reader use when
+    /// `/QuadPoints` is absent or has a corner outside it. A link with no
+    /// rectangle a reader can use makes nothing live.
+    ///
+    /// `None` where the page does not exist.
+    #[must_use]
+    pub fn link_regions(&self, page: u32) -> Option<Vec<[(f64, f64); 4]>> {
+        let reference = self.page_ref(page)?;
+        let Some(Object::Dict(dict)) = self.get(reference) else {
+            return None;
+        };
+        let resolved = |object: Option<&Object>| -> Option<Object> {
+            match object? {
+                Object::Ref(r) => self.get(*r),
+                other => Some(other.clone()),
+            }
+        };
+        let Some(Object::Array(entries)) = resolved(dict.get(self.intern(b"Annots"))) else {
+            return Some(Vec::new());
+        };
+        let (subtype, link) = (self.intern(b"Subtype"), self.intern(b"Link"));
+        let (rect_key, quads_key) = (self.intern(b"Rect"), self.intern(b"QuadPoints"));
+        let mut regions = Vec::new();
+        for entry in &entries {
+            let Some(Object::Dict(annot)) = resolved(Some(entry)) else {
+                continue;
+            };
+            if annot.get_name(subtype) != Some(link) {
+                continue;
+            }
+            let Some(rect) = resolved(annot.get(rect_key))
+                .as_ref()
+                .and_then(Object::as_array)
+                .and_then(Rect::from_array)
+            else {
+                continue;
+            };
+            let inside =
+                |x: f64, y: f64| rect.x0 <= x && x <= rect.x1 && rect.y0 <= y && y <= rect.y1;
+            let points: Option<Vec<f64>> = resolved(annot.get(quads_key))
+                .as_ref()
+                .and_then(Object::as_array)
+                .and_then(|values| values.iter().map(Object::as_number).collect());
+            let usable = points.filter(|points| {
+                !points.is_empty()
+                    && points.len() % 8 == 0
+                    && points.chunks_exact(2).all(|corner| match *corner {
+                        [x, y] => x.is_finite() && y.is_finite() && inside(x, y),
+                        _ => false,
+                    })
+            });
+            match usable {
+                Some(points) => {
+                    regions.extend(points.chunks_exact(8).filter_map(|quad| match *quad {
+                        [x1, y1, x2, y2, x3, y3, x4, y4] => {
+                            Some([(x1, y1), (x2, y2), (x3, y3), (x4, y4)])
+                        }
+                        _ => None,
+                    }))
+                }
+                None => regions.push([
+                    (rect.x0, rect.y0),
+                    (rect.x1, rect.y0),
+                    (rect.x1, rect.y1),
+                    (rect.x0, rect.y1),
+                ]),
+            }
+        }
+        Some(regions)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::build::DocumentBuilder;
+    use crate::doc::CosDocument;
+    use crate::written_support::authored;
+
+    fn editor() -> DocumentEditor {
+        let mut builder = DocumentBuilder::new();
+        builder.add_page(200.0, 100.0, |_| {});
+        DocumentEditor::new(Arc::new(authored("a blank page", builder.finish())))
+    }
+
+    /// A URI link is a `/Link` live over its quads, inside a `/Rect` that holds
+    /// them all, with no border, printing, and a `/URI` action; and the
+    /// editor's own page reads it back among the regions links make live.
+    #[test]
+    fn a_uri_link_is_live_over_its_quads() {
+        let mut editor = editor();
+        let quads = [
+            [10.0, 20.0, 60.0, 20.0, 60.0, 32.0, 10.0, 32.0],
+            [10.0, 6.0, 40.0, 6.0, 40.0, 18.0, 10.0, 18.0],
+        ];
+        let link = editor
+            .add_uri_link(0, &quads, "https://example.com/a?b=c")
+            .expect("it is added");
+        let Some(Object::Dict(dict)) = editor.get(link) else {
+            panic!("a dictionary");
+        };
+        let numbers = |key: &[u8]| -> Vec<f64> {
+            dict.get_array(editor.intern(key))
+                .expect("an array")
+                .iter()
+                .filter_map(Object::as_number)
+                .collect()
+        };
+        assert_eq!(numbers(b"Rect"), [10.0, 6.0, 60.0, 32.0]);
+        assert_eq!(numbers(b"QuadPoints"), quads.concat());
+        assert_eq!(numbers(b"Border"), [0.0, 0.0, 0.0]);
+        assert_eq!(dict.get_int(editor.intern(b"F")), Some(4));
+        assert_eq!(
+            dict.get_name(editor.intern(b"Subtype")),
+            Some(editor.intern(b"Link"))
+        );
+        let action = dict.get_dict(editor.intern(b"A")).expect("an action");
+        assert_eq!(
+            action.get_name(editor.intern(b"S")),
+            Some(editor.intern(b"URI"))
+        );
+        let corners = |q: [f64; 8]| [(q[0], q[1]), (q[2], q[3]), (q[4], q[5]), (q[6], q[7])];
+        assert_eq!(
+            editor.link_regions(0),
+            Some(vec![corners(quads[0]), corners(quads[1])])
+        );
+        assert_eq!(editor.link_regions(1), None, "no second page");
+    }
+
+    /// No link is added where its URI is none a `/URI` carries, its quads are
+    /// none or not numbers, or its page is missing.
+    #[test]
+    fn an_unwritable_link_is_refused() {
+        let mut editor = editor();
+        let quad = [[0.0, 0.0, 10.0, 0.0, 10.0, 10.0, 0.0, 10.0]];
+        assert!(editor
+            .add_uri_link(0, &quad, "https://b\u{fc}cher.example/")
+            .is_none());
+        assert!(editor
+            .add_uri_link(0, &quad, "https://example.com/\u{7}")
+            .is_none());
+        assert!(editor.add_uri_link(0, &quad, "").is_none());
+        assert!(editor
+            .add_uri_link(0, &[], "https://example.com/")
+            .is_none());
+        let lost = [[f64::NAN, 0.0, 10.0, 0.0, 10.0, 10.0, 0.0, 10.0]];
+        assert!(editor
+            .add_uri_link(0, &lost, "https://example.com/")
+            .is_none());
+        assert!(editor
+            .add_uri_link(3, &quad, "https://example.com/")
+            .is_none());
+        assert_eq!(editor.link_regions(0), Some(Vec::new()), "nothing added");
+    }
+
+    /// A link whose `/QuadPoints` are absent, not a whole number of
+    /// quadrilaterals or reach outside its `/Rect` is live over its `/Rect`;
+    /// one with no usable rectangle is live nowhere, and other subtypes are no
+    /// links.
+    #[test]
+    fn a_link_without_usable_quads_is_live_over_its_rect() {
+        let text = concat!(
+            "%PDF-1.7\n",
+            "1 0 obj <</Type /Catalog /Pages 2 0 R>>\nendobj\n",
+            "2 0 obj <</Type /Pages /Kids [3 0 R] /Count 1>>\nendobj\n",
+            "3 0 obj <</Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Annots [",
+            "<</Subtype /Link /Rect [10 10 0 0]>> ",
+            "<</Subtype /Link /Rect [20 20 30 30] /QuadPoints [20 20 30 20 30 30]>> ",
+            "<</Subtype /Link /Rect [40 40 50 50] /QuadPoints [40 40 60 40 60 50 40 50]>> ",
+            "<</Subtype /Link /Rect [0 0 x 5]>> ",
+            "<</Subtype /Square /Rect [0 0 5 5]>> 4 0 R]>>\nendobj\n",
+            "4 0 obj <</Subtype /Link /Rect [60 60 70 70] /QuadPoints 5 0 R>>\nendobj\n",
+            "5 0 obj [61 61 69 61 69 69 61 69]\nendobj\n",
+            "trailer <</Root 1 0 R>>\n",
+        );
+        let doc = CosDocument::open(text.as_bytes().to_vec()).expect("it opens");
+        let editor = DocumentEditor::new(Arc::new(doc));
+        let rect = |x0: f64, y0: f64, x1: f64, y1: f64| [(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
+        assert_eq!(
+            editor.link_regions(0),
+            Some(vec![
+                rect(0.0, 0.0, 10.0, 10.0),
+                rect(20.0, 20.0, 30.0, 30.0),
+                rect(40.0, 40.0, 50.0, 50.0),
+                [(61.0, 61.0), (69.0, 61.0), (69.0, 69.0), (61.0, 69.0)],
+            ])
+        );
     }
 }

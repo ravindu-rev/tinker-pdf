@@ -154,8 +154,9 @@ pub use layers::{LayerConfiguration, LayerNode, LayerTree, OptionalGroup};
 /// (`docs/design/layout-text.md`).
 pub use layout_text::{LayoutMode, LayoutOptions, LayoutText, LayoutWarning};
 /// Links a page's text writes — URLs and e-mail addresses — behind
-/// [`Page::detected_links`].
-pub use links::{DetectedLink, DetectedLinkKind};
+/// [`Page::detected_links`], and [`create_links`], which writes them as link
+/// annotations through a [`DocumentEditor`].
+pub use links::{create_links, DetectedLink, DetectedLinkKind, LinkOutcome};
 /// Digital signatures, read (12.8), behind [`Document::signatures`].
 pub use mdp::{Change, Modification, Modifications, Touched};
 /// Output intents, the catalog's and (PDF 2.0) a page's: what

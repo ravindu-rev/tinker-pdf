@@ -172,6 +172,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "word_box_formats_are_stable_across_targets",
     },
+    // A page's detected links written as link annotations and saved
+    // (FT-36.2).
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "created_links_are_the_same_bytes_on_every_target",
+    },
     // The archival packet's hash.
     Fingerprint {
         file: "crates/tinker-pdf/tests/pdfa_writer.rs",

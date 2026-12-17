@@ -7083,6 +7083,96 @@ fn word_box_formats_are_stable_across_targets() {
     );
 }
 
+// ---- link annotations from detected links (FT-36.2) ----------------------------
+
+/// What `created_links_are_the_same_bytes_on_every_target` hashes: the saved
+/// file, recorded from the first target it runs on, which prints the line to
+/// paste, and held on every other.
+const CREATED_LINKS: &str = "797e9354bf6ca66267fc5c256c4391a95fadf23fd65c11e40e90abf488ef51f9";
+
+/// The page the link fingerprint reads, built here so the `wasm32-wasip1` leg
+/// needs no file: lines drawn through a face synthesised to cover them, so a
+/// default build and a `bundled-fonts` one read the same text — a URL with a
+/// scheme, one from `www.`, an address after `mailto:`, a URL wrapped after a
+/// `/`, a line turned thirty degrees, and a URL whose host is not ASCII.
+fn linked_page() -> Vec<u8> {
+    use tinker_pdf_cos::build::{Glyph, PlacedGlyph};
+    let lines = [
+        "See https://example.com/docs/guide.html today.",
+        "Or www.example.org/start, mailto:bob@example.org",
+        "The archive is at https://archive.example.com/2024/",
+        "annual/summary.pdf, then",
+        "turned https://example.net/up here",
+        "and https://b\u{fc}cher.example/katalog too.",
+    ];
+    let covers: String = lines.concat();
+    let face = epub_support::typeface::Face::new("Link Fingerprint", &covers);
+    let program = face.build();
+    let (sin, cos) = (0.5, 0.75f64.sqrt());
+    let mut builder = DocumentBuilder::new();
+    assert!(builder.add_cid_font(b"F0", b"LinkFingerprint", &program));
+    let mut content = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        let matrix = if at == 4 {
+            [cos, sin, -sin, cos, 60.0, 120.0]
+        } else {
+            [1.0, 0.0, 0.0, 1.0, 30.0, 760.0 - 14.0 * at as f64]
+        };
+        let texts: Vec<String> = line.chars().map(String::from).collect();
+        let glyphs: Vec<PlacedGlyph<'_>> = line
+            .chars()
+            .zip(texts.iter())
+            .enumerate()
+            .map(|(i, (ch, text))| PlacedGlyph {
+                glyph: Glyph {
+                    id: face.glyph_of(ch).expect("the face covers the page"),
+                    text,
+                },
+                x: i as f64 * 6.0,
+                rise: 0.0,
+            })
+            .collect();
+        assert!(builder.glyph_run(&mut content, b"F0", 12.0, matrix, &glyphs));
+    }
+    builder.add_page(612.0, 792.0, |page| page.raw(&content));
+    built("the link fingerprint's page", builder)
+}
+
+/// **The links written from a page's detected links are the same bytes on
+/// every target** (FT-36.2): the page's detected links written as link
+/// annotations through the editor (`tinker_pdf::create_links`) and saved, the
+/// file held to the validate-on-save helper and its SHA-256 pinned — each
+/// annotation's `/Rect`, its `/QuadPoints`, a turned line's among them, and its
+/// `/URI` action. Before it hashes, it holds five links to be written and the
+/// one whose host is not ASCII reported, so a page that stops finding its
+/// links fails rather than becoming the pin.
+#[test]
+fn created_links_are_the_same_bytes_on_every_target() {
+    use tinker_pdf::{create_links, LinkOutcome};
+
+    let input = linked_page();
+    let document = Document::open(input.clone()).expect("it opens");
+    let links = document.page(0).expect("the page").detected_links();
+    let mut editor = document.editor();
+    let outcomes = create_links(&mut editor, 0, &links).expect("the page");
+    let written = outcomes
+        .iter()
+        .filter(|outcome| matches!(outcome, LinkOutcome::Created(_)))
+        .count();
+    assert_eq!(written, 5, "{links:?} {outcomes:?}");
+    assert!(outcomes.contains(&LinkOutcome::NotAscii));
+    let saved = editor.save(&tinker_pdf::WriteOptions::default());
+    written_support::rewritten("the link fingerprint's links", &input, &saved);
+    let hash = sha(&saved);
+    assert_eq!(
+        hash, CREATED_LINKS,
+        "the written links are not the bytes they were. If two targets \
+         disagree, this is a determinism bug; if the writer changed on purpose, \
+         read the document first, then paste:\n\n\
+         const CREATED_LINKS: &str = \"{hash}\";\n"
+    );
+}
+
 /// **A page rendered in bands to PNG is the same bytes on every target**
 /// (RC-16.3, `docs/design/banded-output.md`): the `text` page at 300 dpi,
 /// drawn in 37-row bands through `Page::render_into` into a

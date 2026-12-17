@@ -437,6 +437,15 @@ arithmetic on the page's quads and every `textangle` the engine's own `atan2`
 angle and polygons and a right-to-left line, so pages that stop reading fail
 rather than become the pin.
 
+**Links written from detected links are pinned as a file.**
+`created_links_are_the_same_bytes_on_every_target` writes the links a built
+page's text writes — drawn through a face the test synthesises, so both
+builds read the same text — as link annotations through `create_links`, a
+turned line's among them, saves the document, holds it to the validate-on-save
+helper and its SHA-256 to a committed value (`CREATED_LINKS`): each
+annotation's `/Rect`, `/QuadPoints` and `/URI` action. Before it hashes, it
+holds five links to be written and one reported for a host outside ASCII.
+
 **The engine's own sRGB profile** is pinned as bytes too:
 `the_first_party_srgb_profile_is_one_byte_string_on_every_target` holds the
 SHA-256 of `tinker_pdf::SRGB_PROFILE` to a committed value. The profile is
@@ -531,7 +540,8 @@ writes for a page over a Type 1 font it cuts down and the bytes a save asked
 to convert Type 1 programs writes for the same page, its program a cut CFF,
 the first-party sRGB
 profile's bytes, the ICC transforms' answers and the version 5 page, a
-document search's hits and the five word-box formats' bytes, its
+document search's hits, the five word-box formats' bytes and the links
+written from a page's detected links, its
 display list's replay of every fingerprinted page, the same pages drawn
 progressively and paused every k events, and the same pages drawn
 through a warm and a starved document cache, and under a warm and a starved
