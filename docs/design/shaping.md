@@ -1155,10 +1155,11 @@ name.
     `text_rendering.rs`'s
     `the_cases_typed_out_of_canonical_order_keep_their_rows`; no `PASSING`
     row falls.
-16. **FT-08.17, the fingerprint.** `fingerprints.rs`'s
+16. **FT-08.17, the fingerprint** (landed). `fingerprints.rs`'s
     `shaping_is_stable_across_targets` with `SHLANA-2`, `SHLANA-7`,
-    `SHLANA-10` and a Hangul syllable added and `LEAST_GLYPHS` raised to the
-    count measured, on Linux, Windows and `wasm32-wasip1`.
+    `SHLANA-10` and Hangul syllables on a face built from their jamo added,
+    and `LEAST_GLYPHS` the count the corpus shapes to, on Linux, Windows and
+    `wasm32-wasip1`.
 17. **FT-08.18a and FT-08.18b, the speed rows.** `benches/fonts.rs` shapes
     through both models, a Kannada and a Tai Tham paragraph beside MS-04's;
     the figures are taken in the timing phase and committed to

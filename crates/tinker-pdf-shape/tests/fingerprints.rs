@@ -33,7 +33,9 @@
 //!
 //! Five, because there are five things to pin. The shaping one drives the
 //! committed text-rendering-tests faces through [`Shaper::shape_text`], the
-//! entry point a consumer calls, and folds in every field of every glyph. The
+//! entry point a consumer calls, and Hangul syllables through a face built
+//! here that covers their jamo and not them, and folds in every field of
+//! every glyph. The
 //! bidi one drives paragraphs of mixed direction through
 //! [`Paragraph::new`] and folds in the levels and the visual order. The
 //! vertical one drives paragraphs of mixed orientation through
@@ -49,12 +51,13 @@
 //! same (FT-07d.15).
 //!
 //! The first two, the AAT sections and the vendored Graphite faces are
-//! `include_str!`/`include_bytes!` rather than read from disk, and the
-//! vertical faces, the AAT one and the synthetic Graphite ones are built here
-//! byte by byte (the vertical ones by `column_face`, which `vertical.rs`
-//! shares, and the Graphite ones by `graphite_face`, which `graphite.rs`
-//! shares), because the fourth target is `wasm32-wasip1` under wasmtime and
-//! it has no filesystem unless somebody remembers to grant one.
+//! `include_str!`/`include_bytes!` rather than read from disk, and the jamo
+//! face, the vertical faces, the AAT one and the synthetic Graphite ones are
+//! built here byte by byte (the jamo and vertical ones by `column_face`,
+//! which `vertical.rs` shares, and the Graphite ones by `graphite_face`,
+//! which `graphite.rs` shares), because the fourth target is `wasm32-wasip1`
+//! under wasmtime and it has no filesystem unless somebody remembers to grant
+//! one.
 
 use std::collections::BTreeMap;
 
@@ -172,7 +175,37 @@ const FIXTURES: &[&str] = &[
     include_str!("../data/text-rendering-tests/testcases/SHLANA-3.html"),
     include_str!("../data/text-rendering-tests/testcases/SHKNDA-2.html"),
     include_str!("../data/text-rendering-tests/testcases/SHKNDA-3.html"),
+    // What FT-08 added to the Universal Shaping Engine's plan, which no
+    // section above reaches: the cluster grammar's halant joining its base
+    // across a mark, the grapheme joiner and the other default-ignorables
+    // kept through `GSUB` and dropped after it, the fifteen cases whose
+    // gid311 the face cannot make, and the six whose marks it attaches where
+    // their fixtures draw them unattached.
+    include_str!("../data/text-rendering-tests/testcases/SHLANA-2.html"),
+    include_str!("../data/text-rendering-tests/testcases/SHLANA-7.html"),
+    include_str!("../data/text-rendering-tests/testcases/SHLANA-10.html"),
 ];
+
+/// Hangul syllables a face that covers their jamo and not them draws as the
+/// jamo (FT-08.15): the Unicode Standard's worked example, U+D4DB, whose
+/// jamo are U+1111 U+1171 U+11B6, and U+AC00, U+1100 U+1161, which has no
+/// trailing consonant.
+const HANGUL: &str = "\u{D4DB}\u{AC00}";
+
+/// The face [`HANGUL`] is shaped through: a glyph for each of its five jamo,
+/// each with an advance of its own, and none for either syllable.
+fn jamo_face() -> Face {
+    let cmap = [
+        ('\u{1100}', 1),
+        ('\u{1111}', 2),
+        ('\u{1161}', 3),
+        ('\u{1171}', 4),
+        ('\u{11B6}', 5),
+    ];
+    let mut face = Face::new(6, &cmap);
+    face.advances = vec![1000, 610, 630, 470, 450, 520];
+    face
+}
 
 /// The paragraphs the bidi corpus resolves.
 ///
@@ -238,6 +271,23 @@ fn shaping_with(kept: Option<&BTreeMap<String, Plans>>) -> (String, usize) {
                     glyphs += 1;
                 }
             }
+        }
+    }
+    let jamo = jamo_face().build();
+    let face = Sfnt::parse(&jamo).expect("the jamo face is a valid sfnt");
+    digest.bytes(HANGUL.as_bytes());
+    digest.bytes(&face.units_per_em.to_be_bytes());
+    let (_, runs) = Shaper::new(&face).shape_text(HANGUL, BaseDirection::Auto);
+    for run in &runs {
+        digest.byte(u8::from(run.direction().is_forward()));
+        for glyph in run.glyphs() {
+            digest.bytes(&glyph.glyph.to_be_bytes());
+            digest.bytes(&glyph.cluster.to_be_bytes());
+            digest.i32(glyph.x_advance);
+            digest.i32(glyph.y_advance);
+            digest.i32(glyph.x_offset);
+            digest.i32(glyph.y_offset);
+            glyphs += 1;
         }
     }
     (digest.finish(), glyphs)
@@ -1622,7 +1672,7 @@ fn unescape(text: &str) -> String {
 /// repository: ask what a check actually covers, not what its name says it
 /// covers. Two tests named `..._on_every_target` had exactly one target for
 /// the same class of reason.
-const SHAPING: &str = "d403f97d6c1eec44";
+const SHAPING: &str = "8500cbe3e9c6df39";
 const BIDI: &str = "d77c9e938eb9c996";
 
 /// The vertical fingerprint (FT-07b.8): [`vertical_cases`]' columns. A run's
@@ -1648,8 +1698,11 @@ const GRAPHITE: &str = "76a1a929bf2f00a2";
 /// The least each corpus may produce before its fingerprint means anything.
 ///
 /// `determinism.rs`'s `least_ink`, transposed: a corpus that shaped nothing
-/// hashes perfectly stably on every target and proves nothing at all.
-const LEAST_GLYPHS: usize = 480;
+/// hashes perfectly stably on every target and proves nothing at all. The
+/// shaping corpus's floor is the count it shapes to, so a corpus that drops
+/// any of its cases, or a Hangul syllable no longer drawn as its jamo, falls
+/// below it.
+const LEAST_GLYPHS: usize = 953;
 const LEAST_CHARACTERS: usize = 240;
 /// The vertical corpus's floors: the glyphs its paragraphs shape to, and the
 /// runs standing upright and sideways that their orientations cut them
