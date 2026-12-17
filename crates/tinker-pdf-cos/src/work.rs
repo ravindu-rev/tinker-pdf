@@ -371,6 +371,15 @@ pub struct Stats {
     ///
     /// Counted with `text_forms_built`.
     pub search_steps: u64,
+    /// A state of a search pattern's program entered by its lockstep
+    /// simulation at a position of a line, whatever thread entered it: each
+    /// state is entered at most once a position, so a line of `n` characters
+    /// costs at most the program's states times `n + 1`
+    /// (`docs/design/regex-search.md`, "The work, counted").
+    ///
+    /// Counted by `tinker-pdf-content`'s pattern matcher, through
+    /// `SearchPattern::matches_counted`.
+    pub pattern_states_entered: u64,
     /// Passes of the AES core that sealed a save's streams side by side,
     /// under the key the save holds for the whole file: a rewrite's R6 key,
     /// or the `/AESV3` key of the file an update appends to. Each pass counts
@@ -623,6 +632,8 @@ pub enum Counter {
     WordBoundariesComputed,
     /// [`Stats::search_steps`].
     SearchSteps,
+    /// [`Stats::pattern_states_entered`].
+    PatternStatesEntered,
     /// [`Stats::group_buffer_pixels`].
     GroupBufferPixels,
     /// [`Stats::group_bound_pixels`].
@@ -721,6 +732,7 @@ impl Stats {
             self.text_forms_built,
             self.word_boundaries_computed,
             self.search_steps,
+            self.pattern_states_entered,
             self.stream_seal_passes,
         ]
         .into_iter()
@@ -774,6 +786,7 @@ impl Stats {
             Counter::TextFormsBuilt => &mut self.text_forms_built,
             Counter::WordBoundariesComputed => &mut self.word_boundaries_computed,
             Counter::SearchSteps => &mut self.search_steps,
+            Counter::PatternStatesEntered => &mut self.pattern_states_entered,
             Counter::GroupBufferPixels => &mut self.group_buffer_pixels,
             Counter::GroupBoundPixels => &mut self.group_bound_pixels,
             Counter::SoftMaskPixels => &mut self.soft_mask_pixels,
@@ -922,6 +935,9 @@ impl Add for Stats {
                 .word_boundaries_computed
                 .saturating_add(other.word_boundaries_computed),
             search_steps: self.search_steps.saturating_add(other.search_steps),
+            pattern_states_entered: self
+                .pattern_states_entered
+                .saturating_add(other.pattern_states_entered),
             group_buffer_pixels: self
                 .group_buffer_pixels
                 .saturating_add(other.group_buffer_pixels),
@@ -1098,7 +1114,7 @@ mod tests {
 
     /// Every counter of a step, so a test of one property covers them all;
     /// [`PLACES`] holds the two that count where a part ran.
-    const ALL: [Counter; 42] = [
+    const ALL: [Counter; 43] = [
         Counter::GlyphsShown,
         Counter::OutlinesFilled,
         Counter::GlyphMasksRasterised,
@@ -1140,6 +1156,7 @@ mod tests {
         Counter::TextFormsBuilt,
         Counter::WordBoundariesComputed,
         Counter::SearchSteps,
+        Counter::PatternStatesEntered,
         Counter::StreamSealPasses,
     ];
 

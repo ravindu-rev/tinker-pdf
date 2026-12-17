@@ -464,6 +464,13 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/streaming_open.rs",
         test: "the_same_pages_unlinearized_cost_their_tail_table_and_page_one_in_at_most_twelve_requests",
     },
+    // FT-20.3's counted guard: a hostile search pattern enters at most its
+    // program's states times one more than the line's length, on every
+    // target the guard suite runs on.
+    Fingerprint {
+        file: "crates/tinker-pdf-content/tests/regex_match.rs",
+        test: "a_hostile_pattern_costs_work_linear_in_the_text",
+    },
     // The shaper's own fingerprints.
     Fingerprint {
         file: "crates/tinker-pdf-shape/tests/fingerprints.rs",

@@ -28,9 +28,9 @@
 //!   Hangul syllables are left composed, and canonical reordering is not
 //!   performed; the module documentation of `build.rs` says why for each.
 //!
-//! Regular expressions are **not** an option: the tree has no regex engine
-//! and links none, and whether it should grow one is a decision the roadmap
-//! keeps open rather than one this module makes.
+//! A pattern is **not** an option of this search: [`crate::regex`] matches
+//! one against a line of text, and a page search by pattern is ROADMAP row
+//! FT-20.
 //!
 //! # What a page keeps
 //!

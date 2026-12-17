@@ -219,13 +219,15 @@ pub use tinker_pdf_content::CharBoxes;
 /// over: re-exported so a caller can name what it is handed (ruling 11).
 pub use tinker_pdf_content::FoldedLine;
 /// Search patterns: [`SearchPattern::parse`] reads the documented
-/// linear-time syntax into its tree, or names the byte a pattern is
-/// malformed at, under the three caps on its length, its nesting and its
-/// counts (`docs/design/regex-search.md`). The tree's types are re-exported so
-/// a caller can name what [`SearchPattern::syntax`] hands it (ruling 11).
+/// linear-time syntax into its tree and compiles it, or names the byte a
+/// pattern is malformed at, under the caps on its length, its nesting, its
+/// counts and its program's states, and [`SearchPattern::matches`] finds its
+/// hits in a line in one pass (`docs/design/regex-search.md`). The tree's
+/// types are re-exported so a caller can name what [`SearchPattern::syntax`]
+/// hands it (ruling 11).
 pub use tinker_pdf_content::{
     Assertion, ClassMember, PatternError, PatternErrorKind, SearchPattern, Shorthand, Syntax,
-    MAX_PATTERN_BYTES, MAX_PATTERN_NESTING, MAX_PATTERN_REPETITION,
+    MAX_PATTERN_BYTES, MAX_PATTERN_NESTING, MAX_PATTERN_REPETITION, MAX_PATTERN_STATES,
 };
 pub use tinker_pdf_content::{
     HyphenCounts, MarkedProps, PlainText, PlainTextOptions, Quad, SearchOptions, TextBlock,

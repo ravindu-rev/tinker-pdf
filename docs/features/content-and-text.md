@@ -1065,9 +1065,9 @@ built — one for a page's first search in a fold, none after —
 `word_boundaries_computed`, the forms whose boundaries it computed, and
 `search_steps`, its matcher's and its mapping's steps.
 
-A pattern is not an option of the search: the parser below reads one into
-its tree, and nothing matches the tree against a page; the matcher and the
-pattern search are [roadmap](../ROADMAP.md) row FT-20.
+A pattern is not an option of the search: the matcher below matches one
+against a line of text, and nothing matches one against a page; the pattern
+search is [roadmap](../ROADMAP.md) row FT-20.
 
 ```rust
 let options = SearchOptions { whole_word: true, diacritic_insensitive: true, ..Default::default() };
@@ -1082,10 +1082,10 @@ UCD tree as the word-break table below.
 `SearchPattern::parse(&str)` reads a pattern in the documented linear-time
 subset of regular expressions H-17 settled (ruling 23,
 [design/regex-search.md](../design/regex-search.md)) into its syntax tree,
-`SearchPattern::syntax`, or refuses it with a `PatternError` naming the kind
-and the byte offset of the first malformed construct. It reads the pattern
-once, left to right, with its open groups on an explicit stack, so no
-pattern recurses the parser, and no input panics it.
+`SearchPattern::syntax`, and compiles it, or refuses it with a
+`PatternError` naming the kind and the byte offset of the first malformed
+construct. It reads the pattern once, left to right, with its open groups on
+an explicit stack, so no pattern recurses the parser, and no input panics it.
 
 | Construct | Written |
 | --- | --- |
@@ -1124,6 +1124,51 @@ before a byte is read, `TooLong`), `MAX_PATTERN_NESTING` (64 groups open at
 once, and with them the depth of every walk of the tree, `TooDeep`) and
 `MAX_PATTERN_REPETITION` (a brace's count, at most 1 000,
 `RepetitionTooLarge`).
+
+**Matching.** `SearchPattern::matches(line)` returns the pattern's hits in
+one line of text, read as written — case and accents significant — as byte
+ranges, in order and never overlapping. Each is the **leftmost-first** match
+from where the last ended: the match that starts leftmost, and of those
+starting there the one a backtracking reading reaches first — alternatives
+left to right, a greedy quantifier's most repetitions first and a lazy one's
+fewest — with one rule a backtracking reading lacks: an iteration of a
+repetition past the ones its count requires that consumes nothing fails
+rather than repeating, so `(a*)*` and `(a|)*` end, and `(|a)*` over `a`
+takes the `a`. A match that covers no character is no hit, and the next
+search starts one character past it, so a pattern that matches only the empty
+string (an empty pattern, `a*?`, `\b`) finds nothing, and `|a`, whose
+preferred match is empty, finds nothing either. `^` and `$` hold at the
+line's start and end. `\b` holds at the line's UAX #29 word boundaries — the
+ones `word_boundaries` returns and `whole_word` reads, so at both ends of a
+non-empty line and between two punctuation marks, and not inside `can't` or
+`3.14` — and `\B` everywhere else. `\d` is `General_Category` `Nd`, `\s` is
+`White_Space` and `\w` is UTS #18 Annex C's word class (`Alphabetic`, `Mn`,
+`Mc`, `Me`, `Nd`, `Pc` and `Join_Control`), each compiled by the crate's
+`build.rs` from the vendored Unicode 17.0.0 tree rather than read from the
+toolchain's `char` methods, and `\D`, `\W` and `\S` are their complements; a
+bracket class matches a character one of its members names, `[^…]` one none
+of them names, and `.` any character.
+
+The tree compiles into a Thompson automaton: a state for each literal, class,
+`.` and assertion, a split for each alternation and each quantifier's choice,
+and one match state, with a counted repetition written out — `x{n,m}` as `n`
+copies of `x` and `m − n` nested optional ones, `x{n,}` as `n` copies and a
+loop — and an optional iteration of an `x` that can match without consuming
+entered by a second way, the states of `x` it passes before it reads written
+again, from which a way out of `x` fails. `MAX_PATTERN_STATES` (8 192, a row
+of `bounds_ledger.rs`) caps the program, `SearchPattern::states` is its size,
+and a pattern past the cap is refused whole with `ProgramTooLarge` at offset
+0, the compiler stopping as it reaches the cap. The matcher simulates the
+program in lockstep over the line's characters, keeping at each position the
+threads waiting to read in priority order and entering each state at most
+once there, and finds every hit of the line in that one pass: the search
+after a match runs behind the one before it and is discarded if that one's
+match is replaced, so `x*y|x` over `n` `x`s is `n` hits after reading the
+line once. `SearchPattern::matches_counted(line)` returns the same hits with
+a `Stats` counting `pattern_states_entered`, every state the simulation
+entered: at most `states()` times one more than the line's length in
+characters, whatever the pattern — `(a*)*b`, `(a|aa)*c` and `(x+x+)+y` over a
+line that never matches included.
 
 ### Document search
 
@@ -1869,6 +1914,22 @@ and after `mailto:` — and a page of prose that writes none, and holds
 kinds, texts, targets and a quad a line computed from the characters
 `Page::text` reports, in both build configurations; `src/links.rs`'s unit
 tests hold each rule on single lines and pairs of lines.
+
+`crates/tinker-pdf-content/tests/regex_match.rs` holds the matcher to what a
+match is: every construct over a line with its hits worked out by hand, the
+classes over the vendored UCD's members beyond ASCII and `\b` over UAX #29's
+segmentation among them; the leftmost-first choices, the empty-iteration rule
+at every depth the repetitions nest and in counted copies, and empty
+preferred matches; the counted guard
+`a_hostile_pattern_costs_work_linear_in_the_text`, which holds `(a*)*b`,
+`(a|aa)*c`, `(x+x+)+y` and `x*y|x` over lines of 5 000 and 10 000
+characters within `states()` times one more than the line's length and
+`x*y|x` to its hit a character, and is in the determinism roster with the
+guard suite's targets; `MAX_PATTERN_STATES` driven to its edge and one past
+it; and, over generated patterns and lines, that the one pass finds exactly
+the hits searches run one after another find, by a backtracking reading
+written in the test from the rules, and that no pattern and no line panics
+the matcher or passes the work bound.
 
 `crates/tinker-pdf-content/tests/regex_syntax.rs` holds the search pattern
 parser to its syntax: every construct the syntax admits and the tree it is

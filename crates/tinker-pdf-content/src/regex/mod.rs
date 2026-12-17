@@ -1,12 +1,15 @@
 //! Search patterns: the documented linear-time subset of regular expressions
-//! H-17 settled (ruling 23), read into a syntax tree.
+//! H-17 settled (ruling 23), read into a syntax tree and compiled into an
+//! automaton matched in one pass over a line.
 //!
 //! The design is `docs/design/regex-search.md`. A pattern is a `&str`, so it
 //! is Unicode by construction, and every offset an error carries is a byte
 //! offset into it. [`SearchPattern::parse`] checks the pattern's length before
 //! a byte of it is read, then reads it once, left to right, keeping its open
 //! groups on an explicit stack — so no pattern, however nested, recurses the
-//! parser — into a [`Syntax`] tree, or says at which byte it is malformed.
+//! parser — into a [`Syntax`] tree, or says at which byte it is malformed; and
+//! compiles the tree into a program of at most [`MAX_PATTERN_STATES`] states,
+//! which [`SearchPattern::matches`] runs over a line.
 //!
 //! # The syntax
 //!
@@ -68,6 +71,78 @@
 //! concatenation — so a walk that recurses over it stays as shallow as the
 //! cap.
 //!
+//! # Matching
+//!
+//! [`SearchPattern::matches`] finds a pattern's hits in one line of text, read
+//! as written — case and accents significant — by simulating its program in
+//! lockstep over the line's characters: every hit in one pass, each state
+//! entered at most once at each position whatever the pattern, `(a*)*b` over
+//! a line of `a`s included.
+//!
+//! - **Leftmost-first.** A search takes the match that starts leftmost in the
+//!   line, and of the matches starting there the one a backtracking reading
+//!   reaches first: alternatives left to right, a greedy quantifier's most
+//!   repetitions first and a lazy one's fewest. One rule a backtracking
+//!   reading lacks: an iteration of a repetition past the ones its count
+//!   requires that consumes nothing fails rather than repeating, so `(a*)*`
+//!   and `(a|)*` end, and `(|a)*` over `a` takes the `a`, since the empty
+//!   alternative's iteration fails.
+//! - **Hits.** A line's hits are its leftmost-first match, then the one from
+//!   where that ends, and so on: never overlapping, in order, each a byte
+//!   range of the line. A match that covers no character is no hit, and the
+//!   next search starts one character past it, so a pattern that matches only
+//!   the empty string (an empty pattern, `a*?`, `\b`) finds nothing, and one
+//!   whose preferred match at a position is empty (`|a`) finds nothing there.
+//! - **A line at a time.** `^` holds at the start of the line's text and `$`
+//!   at its end. `\b` holds at the line's UAX #29 word boundaries, the ones
+//!   [`crate::words::word_boundaries`] returns, and `\B` at every other
+//!   position: so `\b` holds at both ends of a non-empty line and between two
+//!   punctuation marks, and not inside `can't` or `3.14`.
+//! - **The classes.** `\d` is `General_Category` `Nd`, `\s` is `White_Space`,
+//!   and `\w` is UTS #18 Annex C's word class — `Alphabetic`,
+//!   `General_Category` `Mn`, `Mc`, `Me`, `Nd` and `Pc`, and `Join_Control` —
+//!   each compiled by the crate's `build.rs` from the vendored Unicode 17.0.0
+//!   tree, never from the toolchain's `char` methods; `\D`, `\W` and `\S` are
+//!   their complements. A bracket class matches a character one of its members
+//!   names, `[^…]` one none of them names, and `.` any character.
+//!
+//! # The program
+//!
+//! The tree compiles into a Thompson automaton: a state for each literal,
+//! class, `.` and assertion, a split for each alternation and each
+//! quantifier's choice, its first way the greedy or the lazy preference, and
+//! one match state. A counted repetition is written out: `x{n,m}` as `n`
+//! copies of `x` and `m − n` nested optional ones, and `x{n,}` as `n` copies
+//! and a loop — so `x+` is `x` and `x*`, and `x*` a loop alone. An optional
+//! iteration — an optional copy, or a loop's — of an `x` that can match
+//! without consuming (`(a?){0,3}`, `(a*)*`) is entered by a second way: the
+//! states of `x` it passes before it reads, written again, from which a way
+//! out of `x` goes to a failure state and a way into a state that reads goes
+//! on in `x` as written. So an iteration that consumes nothing fails, as the
+//! rule above says, and which way an iteration went in by is written into the
+//! state a thread is in, at every depth the repetitions nest.
+//! [`SearchPattern::states`] is the program's size, at most
+//! [`MAX_PATTERN_STATES`], and a pattern past it is refused whole.
+//!
+//! The simulation keeps, at each position, the threads waiting to read the
+//! next character, in priority order, and enters each state at most once
+//! there, whichever thread reaches it first: a thread that comes to a state
+//! entered there already is dropped, since the state is the whole of how a
+//! thread goes on and the one that entered it is above it. Every hit of the
+//! line is found in the same pass: when a search records a match, the search
+//! that would follow it starts at once, its threads below every thread of the
+//! search before it, and a match the earlier search later replaces discards
+//! it for one started anew — so a line is read once, and the hits are those
+//! searches run one after another would find (`x*y|x` over `n` `x`s is `n`
+//! hits, not `n²/2` characters read). The one place a dropped thread would
+//! have done otherwise is where a match ends: a state the earlier search
+//! entered there, from which the match state is reached without reading,
+//! leads the search that begins there to an empty match of its own, so that
+//! search's start, coming to such a state, records that match rather than
+//! being dropped. [`SearchPattern::matches_counted`] counts every state entered as
+//! `Stats::pattern_states_entered`: at most [`SearchPattern::states`] times
+//! one more than the line's length in characters.
+//!
 //! # Errors
 //!
 //! | Kind | Raised for | Offset |
@@ -87,16 +162,23 @@
 //! | [`PatternErrorKind::Backreference`] | `\1` to `\9`, or `\k` | the `\` |
 //! | [`PatternErrorKind::LookAround`] | `(?=`, `(?!`, `(?<=` or `(?<!` | the `(` |
 //! | [`PatternErrorKind::GroupSyntax`] | any other `(?` form but `(?:` | the `(` |
+//! | [`PatternErrorKind::ProgramTooLarge`] | a pattern whose program would pass [`MAX_PATTERN_STATES`] | 0, the pattern as a whole |
 //!
 //! The pattern is read left to right and the first malformed construct met is
 //! the error, so `(a]` is the `]` and not the unclosed group. A look-around or
 //! a group form the syntax refuses is named as such before the nesting cap is
 //! asked about it. No input panics: every refusal is a [`PatternError`], and
-//! none is a truncated pattern.
+//! none is a truncated pattern. A pattern is compiled only once it has been
+//! read whole, so `ProgramTooLarge` is never the answer for a malformed one.
 
+mod compile;
 mod parse;
+mod vm;
 
 use core::fmt;
+use core::ops::Range;
+
+use tinker_pdf_cos::Stats;
 
 /// The most bytes a pattern may hold, checked before a byte of it is parsed:
 /// a few hundred words in an alternation fit.
@@ -152,30 +234,90 @@ pub const MAX_PATTERN_NESTING: usize = 64;
 /// | **This cap** | **1 000** |
 pub const MAX_PATTERN_REPETITION: u32 = 1_000;
 
-/// A parsed pattern: its syntax tree.
+/// The most states a pattern's program may hold, and with it a line's work: at
+/// most this many states entered at each position of a line. A pattern whose
+/// program would pass it is refused with [`PatternErrorKind::ProgramTooLarge`].
+///
+/// A bound on what a pattern compiles to: counted repetitions nest, so a
+/// pattern of a few bytes asks for a program of any size, and the compiler
+/// counts the states as it writes them and stops at the cap, so a refusal
+/// costs at most the cap.
+///
+/// | | States |
+/// | --- | --- |
+/// | The most any fixture in this repository spends: the one built to spend it | 8 192 |
+/// | Any other fixture here: the other patterns of `tests/regex_syntax.rs` and `tests/regex_match.rs` | at most 4 097 |
+/// | A 200-page comic archive | 0 |
+/// | A 200-page fixed document | 0 |
+/// | A 300-page reflowable book | 0 |
+/// | **This cap** | **8 192** |
+///
+/// The three zeros are facts about what those paths do: none of them compiles
+/// a pattern, which only a caller hands the engine.
+pub const MAX_PATTERN_STATES: usize = 8_192;
+
+/// A parsed pattern: its syntax tree, and the program it compiles to.
 ///
 /// Immutable, `Send` and `Sync`: parsed once, it is read from as many threads
-/// as read it.
+/// as read it, and each match allocates its own threads, sized by the
+/// program.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SearchPattern {
     syntax: Syntax,
+    program: compile::Program,
 }
 
 impl SearchPattern {
-    /// Reads `pattern` in the syntax the module documentation names.
+    /// Reads `pattern` in the syntax the module documentation names and
+    /// compiles it.
     ///
     /// # Errors
     ///
     /// A [`PatternError`] naming the first malformed construct and the byte
     /// it starts at, or a cap the pattern passes.
     pub fn parse(pattern: &str) -> Result<SearchPattern, PatternError> {
-        parse::parse(pattern).map(|syntax| SearchPattern { syntax })
+        let syntax = parse::parse(pattern)?;
+        let program = compile::compile(&syntax).ok_or(PatternError {
+            offset: 0,
+            kind: PatternErrorKind::ProgramTooLarge,
+        })?;
+        Ok(SearchPattern { syntax, program })
     }
 
     /// The pattern's syntax tree.
     #[must_use]
     pub fn syntax(&self) -> &Syntax {
         &self.syntax
+    }
+
+    /// The number of states the pattern's program holds, its match state
+    /// among them: at most [`MAX_PATTERN_STATES`].
+    #[must_use]
+    pub fn states(&self) -> usize {
+        self.program.len()
+    }
+
+    /// The hits of the pattern in `line`, read as written — case and accents
+    /// significant — as byte ranges of it, in order and never overlapping:
+    /// the leftmost-first match, then the one from where it ends, and so on,
+    /// a match that covers no character being no hit (the module
+    /// documentation, "Matching").
+    #[must_use]
+    pub fn matches(&self, line: &str) -> Vec<Range<usize>> {
+        vm::run(&self.program, line).0
+    }
+
+    /// [`SearchPattern::matches`], with a count of what the match did: its
+    /// hits are `matches`' for the same line, and its [`Stats`] counts
+    /// `pattern_states_entered`, every state the simulation entered — at most
+    /// [`SearchPattern::states`] times one more than the line's length in
+    /// characters.
+    #[must_use]
+    pub fn matches_counted(&self, line: &str) -> (Vec<Range<usize>>, Stats) {
+        let (hits, entered) = vm::run(&self.program, line);
+        let mut stats = Stats::default();
+        stats.pattern_states_entered = entered;
+        (hits, stats)
     }
 }
 
@@ -309,6 +451,8 @@ pub enum PatternErrorKind {
     LookAround,
     /// A `(?` form the syntax does not name: inline flags, a named group.
     GroupSyntax,
+    /// A pattern whose program would pass [`MAX_PATTERN_STATES`] states.
+    ProgramTooLarge,
 }
 
 impl fmt::Display for PatternErrorKind {
@@ -331,6 +475,7 @@ impl fmt::Display for PatternErrorKind {
             PatternErrorKind::Backreference => "a backreference, which the syntax refuses",
             PatternErrorKind::LookAround => "a look-around group, which the syntax refuses",
             PatternErrorKind::GroupSyntax => "a group form the syntax does not name",
+            PatternErrorKind::ProgramTooLarge => "a pattern whose program would pass 8 192 states",
         };
         f.write_str(text)
     }

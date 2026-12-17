@@ -2763,6 +2763,9 @@ text a search folded in one of its four folds, `word_boundaries_computed`,
 each such form's word boundaries computed for a whole-word search, and
 `search_steps`, each step of a search's matcher and of its mapping back to
 glyphs, which only `TextPage::search_counted` counts
+([content and text](content-and-text.md)); `pattern_states_entered`, each
+state of a search pattern's program its simulation entered at a position of
+a line, which only `SearchPattern::matches_counted` counts
 ([content and text](content-and-text.md)); and
 `streams_decoded`, each run of a stream's filter chain — the page's content;
 once a render, each stream its scopes read: a form's, a Type 3 glyph's

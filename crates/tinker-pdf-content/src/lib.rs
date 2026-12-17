@@ -3,9 +3,9 @@
 //! every later consumer of a page's content starts from, the filtering
 //! device that drops classes of content or forces them black, the codec
 //! that writes a recording as a command stream and reads it back
-//! (`docs/design/command-stream.md`), the parser of search patterns
-//! (`docs/design/regex-search.md`), and the grid layout-preserving plain
-//! text is laid out on (`docs/design/layout-text.md`).
+//! (`docs/design/command-stream.md`), the parser and matcher of search
+//! patterns (`docs/design/regex-search.md`), and the grid layout-preserving
+//! plain text is laid out on (`docs/design/layout-text.md`).
 //!
 //! Feature documentation: `docs/features/content-and-text.md`.
 
@@ -43,7 +43,7 @@ pub use plain::{hyphen_join, HyphenCounts, HyphenJoin, PlainText, PlainTextOptio
 pub use record::{Answers, Capture, Event, EventKind, MarkedScope, RecordingDevice};
 pub use regex::{
     Assertion, ClassMember, PatternError, PatternErrorKind, SearchPattern, Shorthand, Syntax,
-    MAX_PATTERN_BYTES, MAX_PATTERN_NESTING, MAX_PATTERN_REPETITION,
+    MAX_PATTERN_BYTES, MAX_PATTERN_NESTING, MAX_PATTERN_REPETITION, MAX_PATTERN_STATES,
 };
 pub use replay::{replay, Cursor, Replayed};
 pub use search::{fold_diacritics, FoldedLine, Needle, SearchOptions};

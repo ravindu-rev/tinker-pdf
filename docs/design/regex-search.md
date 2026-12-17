@@ -152,8 +152,11 @@ compiling it, dropping it — stays as shallow as the cap.
   line, and of the matches starting there the one a backtracking reading
   reaches first: alternatives left to right, a greedy quantifier's most
   repetitions first and a lazy one's fewest. One rule a backtracking reading
-  lacks: an iteration of a repetition that consumes nothing fails rather than
-  repeating, so `(a*)*` and `(a|)*` end.
+  lacks: an iteration of a repetition past the ones its count requires that
+  consumes nothing fails rather than repeating, so `(a*)*` and `(a|)*` end,
+  `(|a)*` over `a` takes the `a`, and so does `(|a){0,2}`, whose first
+  optional copy fails for consuming nothing; the copies a count requires may
+  consume nothing, so `(|a){2}` matches the empty string.
 - **Hits.** A line's hits are its leftmost-first match, then the one from where
   that ends, and so on: never overlapping, in order. A match that covers no
   character is no hit — a quad covers glyphs, and it covers none — and the
@@ -251,11 +254,28 @@ running. `SearchPattern::matches` reads a bare text's boundaries from
 
 The tree compiles into a Thompson automaton: a state for each literal
 character, class, `.` and assertion; a split for each alternation and each
-quantifier's choice, its first branch the greedy or the lazy preference; jumps;
-and one match state. A counted repetition is written out: `x{n,m}` as n copies
-of `x` and m − n nested optional ones, `x{n,}` as n − 1 copies and `x+`, and
-`x{0,}` as `x*`. A class's state holds its ranges, and under a fold one more
-state for each further character of a member's longer image.
+quantifier's choice, its first branch the greedy or the lazy preference; and
+one match state. The program is written backwards from the match state, each
+part continuing into the one after it, so no jump is needed. A counted
+repetition is written out: `x{n,m}` as n copies of `x` and m − n nested
+optional ones, and `x{n,}` as n copies and a loop, its split reserved before
+its body, which continues into it — so `x+` is `x` and `x*`. A class's state
+holds its ranges, and under a fold one more state for each further character
+of a member's longer image.
+
+An optional iteration — an optional copy, or a loop's — of an `x` that can
+match without consuming has a second way in, so that the iteration fails if
+it consumes nothing: the states of `x` the iteration passes before it reads,
+written again, a way between two of them moved onto their copies, a way out of
+`x` going to a failure state, and a way into a state that reads going to that
+state as first written, since once it has read the iteration has consumed. So
+which way an iteration went in by is in the state a thread is in, at every
+depth the repetitions nest, and the state is the whole of how a thread goes
+on: without it, a loop whose iteration comes back to its split would prune a
+new iteration of a loop around it that entered the same states, and
+`(?:b*?)*` over `bb` would take `b` where the rule takes `bb`. An `x` that
+always consumes needs no second way in, and the states that read are shared
+between the two ways, so the growth is a few states for each such iteration.
 
 A program's size is its number of states. `SearchPattern::parse` compiles four
 programs, one for each fold a page keeps a form in, and `MAX_PATTERN_STATES`
@@ -283,6 +303,12 @@ branch below it followed, since leftmost-first would discard them, and nothing
 below it enters a state at that position. Until a search records a match, a
 new start thread joins it at each position, below all its others.
 
+Before any thread reaches the match state at a position, no thread enters a
+state from which the match state is reached there without reading: the first
+to enter one follows it to the match. So which states those are, for each of
+the eight ways `^`, `$` and `\b` can stand at a position, is worked out once
+when the program is compiled.
+
 ### Every hit of a line in one pass
 
 Taking a line's hits one search at a time, each starting where the last ended,
@@ -304,6 +330,19 @@ reaching a match, which the earlier search would reach first, by the same
 thread or a preferred one. Then the earlier search's match is replaced, and
 every search behind it, started where the replaced match ended, is discarded
 for one started anew.
+
+One place is the exception: the position where a match ends. A state the
+earlier search entered there, from which the match state is reached there
+without reading, led that search to the match it recorded — and leads the
+search that match begins, started at that very position, to an empty match of
+its own, which replaces nothing. So a thread that comes to a state another
+search entered at its position, from which the match state is reached there
+without reading, records its own search's match rather than being dropped.
+Only the start of the search a match ending there began can come to one, and
+its match is empty: no hit, and the search after it starts a character
+further. Nothing is entered twice, so the count keeps its bound. Without it,
+`\w|[\w-]??` over `a-` would find `-`, which the search from the hyphen, run
+alone, prefers to leave for its empty match.
 
 A search whose match is final — none of its threads left — hands its hit out
 once every search before it has, and the next behind it becomes the first.
