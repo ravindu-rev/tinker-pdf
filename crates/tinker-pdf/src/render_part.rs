@@ -359,7 +359,7 @@ impl Page {
     }
 
     /// The page's `/Annots` array, resolved, or nothing.
-    fn annots_entries(&self) -> Vec<Object> {
+    pub(crate) fn annots_entries(&self) -> Vec<Object> {
         let Ok(object) = self.doc.get(self.inner.reference) else {
             return Vec::new();
         };

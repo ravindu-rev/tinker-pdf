@@ -818,6 +818,115 @@ fn an_mcr_with_a_stream_owner_claims_no_content_of_this_page() {
     assert_eq!(structured.matched, 4, "`page`");
 }
 
+/// A page drawing `page` in its own stream as `/MCID 0`, with two FreeText
+/// annotations whose appearances — objects 50 and 51 — each mark their text
+/// `/MCID 0` in the appearance stream, and a structure tree whose first `/P`
+/// claims `/MCID 0` through `/MCR /Stm {stm} 0 R /StmOwn {owner} 0 R` and
+/// whose second claims the page's own `/MCID 0`. Object 52 is an appearance
+/// stream no annotation draws.
+fn annotated(stm: u32, owner: u32) -> Vec<u8> {
+    let content = "/P << /MCID 0 >> BDC BT /F0 12 Tf 5 20 Td (page) Tj ET EMC";
+    let appearance = |text: &str| {
+        let body = format!("/P << /MCID 0 >> BDC BT /F0 10 Tf 2 5 Td ({text}) Tj ET EMC");
+        format!(
+            "<< /Type /XObject /Subtype /Form /BBox [0 0 80 20] \
+             /Resources << /Font << /F0 4 0 R >> >> /Length {} >>\nstream\n{body}\nendstream",
+            body.len()
+        )
+    };
+    format!(
+        "%PDF-1.7\n\
+1 0 obj\n<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 5 0 R /MarkInfo << /Marked true >> >>\nendobj\n\
+2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n\
+3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 60] /StructParents 0\n\
+   /Resources << /Font << /F0 4 0 R >> >> /Annots [40 0 R 41 0 R] /Contents 6 0 R >>\nendobj\n\
+4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n\
+5 0 obj\n<< /Type /StructTreeRoot /K 10 0 R >>\nendobj\n\
+6 0 obj\n<< /Length {} >>\nstream\n{content}\nendstream\nendobj\n\
+10 0 obj\n<< /S /Document /Pg 3 0 R /K [11 0 R 12 0 R] >>\nendobj\n\
+11 0 obj\n<< /S /P /Pg 3 0 R /K [<< /Type /MCR /MCID 0 /Stm {stm} 0 R /StmOwn {owner} 0 R >>] >>\nendobj\n\
+12 0 obj\n<< /S /P /Pg 3 0 R /K 0 >>\nendobj\n\
+40 0 obj\n<< /Type /Annot /Subtype /FreeText /Rect [10 30 90 50] /Contents (note)\n\
+   /DA (/F0 10 Tf 0 g) /AP << /N 50 0 R >> >>\nendobj\n\
+41 0 obj\n<< /Type /Annot /Subtype /FreeText /Rect [10 5 90 25] /Contents (other)\n\
+   /DA (/F0 10 Tf 0 g) /AP << /N 51 0 R >> >>\nendobj\n\
+50 0 obj\n{}\nendobj\n\
+51 0 obj\n{}\nendobj\n\
+52 0 obj\n{}\nendobj\n\
+trailer\n<< /Size 400 /Root 1 0 R >>\n%%EOF\n",
+        content.len(),
+        appearance("note"),
+        appearance("other"),
+        appearance("unseen"),
+    )
+    .into_bytes()
+}
+
+/// **14.7.4.2's `/StmOwn`, naming an annotation the page draws** (FT-27.2):
+/// a FreeText annotation's appearance marks its text `/MCID 0` in the
+/// appearance stream, and a `/P` claims it through `/MCR /Stm /StmOwn`. The
+/// structured view reads it in the tree's order, before the page's own
+/// `/MCID 0`, which the tree puts second — although `Page::text`, which reads
+/// no annotation, holds the page's text alone — and its characters are the
+/// appearance's, each carrying the appearance stream's identity and placed
+/// on the annotation's `/Rect`. They count as matched, and the page's counts
+/// are its own.
+///
+/// The same `/MCR` with `/StmOwn` naming the other annotation, which draws
+/// its own `/MCID 0` in another stream, claims nothing; and so does one whose
+/// `/Stm` names a stream no annotation draws. Neither appearance's text is an
+/// orphan of the page.
+#[test]
+fn an_mcr_owned_by_an_annotation_claims_its_appearance_text() {
+    let owned = page(annotated(50, 40));
+    assert_eq!(
+        owned.text().plain_text(),
+        "page\n",
+        "the page's text reads no annotation"
+    );
+    let structured = owned.structured_text().expect("a structure tree");
+    let shape: Vec<&str> = structured.nodes.iter().map(|n| n.text.as_str()).collect();
+    assert_eq!(shape, vec!["note", "page"], "in the tree's order");
+    let note = &structured.nodes[0];
+    assert_eq!(note.chars.len(), 4);
+    assert!(
+        note.chars
+            .iter()
+            .all(|c| c.stream == 50 << 16 && c.mcid == Some(0)),
+        "the appearance stream numbered the sequence"
+    );
+    assert!(
+        note.chars
+            .iter()
+            .all(|c| c.quad.ll.0 >= 10.0 && c.quad.ur.0 <= 90.0 && c.origin.1 > 30.0),
+        "placed on the annotation's /Rect, where the page draws it"
+    );
+    assert_eq!(structured.matched, 8, "`note` and `page`");
+    assert_eq!(structured.orphans, 0);
+    assert_eq!(structured.unmarked, 0);
+    assert!(structured.warnings.is_empty(), "{:?}", structured.warnings);
+
+    for (stm, owner, why) in [
+        (50, 41, "another annotation owns the named stream"),
+        (52, 40, "the named stream is no appearance the page draws"),
+    ] {
+        let other = page(annotated(stm, owner));
+        let structured = other.structured_text().expect("a structure tree");
+        assert_eq!(structured.plain_text(), "page\n", "{why}: claims nothing");
+        assert_eq!(structured.matched, 4, "{why}: `page`");
+        assert_eq!(
+            structured.orphans, 0,
+            "{why}: an appearance is no orphan of the page"
+        );
+        assert_eq!(structured.unmarked, 0, "{why}");
+        assert!(
+            structured.warnings.is_empty(),
+            "{why}: {:?}",
+            structured.warnings
+        );
+    }
+}
+
 /// A producer that puts tagged content in a form and omits the `/Stm` saying
 /// so is read leniently — and says which reading it took (ruling 10).
 ///

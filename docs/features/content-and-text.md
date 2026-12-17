@@ -1770,6 +1770,21 @@ Each of these properties is a design decision:
   them is. Without the pair, two forms on one page with overlapping ids
   give every element both sequences — a page that says everything twice
   while `matched`, `orphans` and `unmarked` all still look right.
+- **An annotation's appearance is claimed where a reference names it.**
+  `Page::text` reads no annotation, so `Page::structured_text` joins, beside
+  the page's own text, the text `Page::annotation_text` reads of each
+  annotation the page draws that some reference on the page names as
+  `/StmOwn`: a sequence is keyed `(annotation, stream, /MCID)`, so an `/MCR`
+  whose `/StmOwn` names that annotation and whose `/Stm` names its
+  appearance stream (or a form the appearance runs) claims it in structure
+  order, its characters the appearance's, placed where the page draws it;
+  one that names another owner, or a stream no annotation draws, matches
+  nothing. What an appearance's references claim counts in `matched`, while
+  `orphans` and `unmarked` keep counting the page's own characters, and an
+  appearance's sequences take no part in the `/ParentTree` cross-check,
+  which is the page stream's. `text_for_page` and `text_for_page_with` join
+  the `TextPage` they are handed alone (`tagged_pdf.rs`'s
+  `an_mcr_owned_by_an_annotation_claims_its_appearance_text`).
 
 Element types are kept **twice** — `raw_type` as the file wrote it and
 `standard_type` after `/RoleMap` — because a consumer that wants to know a
@@ -1915,7 +1930,6 @@ crate has an API of its own; see [architecture](../architecture.md).
 | An `/MCR` whose `/Stm` does not name a content stream | `StructureWarning::ContentStreamNotAStream { element, stream }` | a stream is always indirect (7.3.8), so the value names nothing that could hold a sequence; read as though `/Stm` were absent rather than keyed on an object with no content, which would make the sequence findable nowhere | 14.7.4.2 |
 | An `/MCR` carrying `/StmOwn` without the `/Stm` it qualifies | `StructureWarning::StreamOwnerWithoutStream { element, owner }` | Table 324 permits the owner only beside a stream; an owner alone names the owner of a stream nobody named, so it is dropped | 14.7.4.2 |
 | An `/MCR` with no `/Stm` whose `/MCID` is in no page-stream sequence but in exactly one other stream on the page | `StructureWarning::ContentStreamAssumed { page, mcid }` | a producer that tags content inside a form and omits `/Stm` writes something 14.7.4.2 does not define; where one reading exists it is taken and named, and where two streams share the identifier it is refused, because that is the collision `/Stm` exists to resolve | 14.7.4.2 |
-| A marked-content sequence in a stream `/StmOwn` says another object owns — an annotation's `/AP` | — | page text extraction runs the page's stream and the forms it invokes, never an annotation's appearance, so such a reference matches nothing here rather than taking whatever else shares its number; `Page::annotation_text` reads an appearance's text apart, its sequences in the appearance stream, and the structured view joining it is roadmap | 14.7.4.2, 12.5.5; [ROADMAP](../ROADMAP.md) FT-27 |
 | Images inside an annotation appearance | `Page::images()` does not list them | an appearance belongs to the annotation, not to the page's content | 12.5.5 |
 | A JPEG 2000 image's own opacity channel in extraction | `PageImage::samples` holds the colour channels only | `/SMaskInData` decides what the channel means (8.9.5.4), and a soft mask carried out of the codestream is not an `/SMask` image the type can name; the renderer applies it | 8.9.5.4 |
 | A table attribute with a value Table 349 does not define — a `/Scope` that is not `/Row`, `/Column` or `/Both`, a span below one, a `/Headers` entry that is not a string | `StructureWarning::AttributeIgnored { element, owner, key }` | read as absent rather than guessed at; the element and its other attributes are read as usual, so a table whose headers head nothing stays distinguishable from one that said something this reader could not read | 14.8.5.7 |

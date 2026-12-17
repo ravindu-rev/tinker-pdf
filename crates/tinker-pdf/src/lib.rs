@@ -4485,10 +4485,47 @@ impl Page {
     /// [`Page::text`] — that `/Alt` and `/E` surface, and that content
     /// the structure tree does not claim is **counted** rather than appended —
     /// see [`StructuredText::orphans`].
+    ///
+    /// An annotation's appearance is the annotation's and not the page's, so
+    /// [`Page::text`] reads none; but a reference whose `/StmOwn` names an
+    /// annotation the page draws, and whose `/Stm` names the appearance
+    /// stream that drew a sequence, claims that sequence in structure order
+    /// (14.7.4.2), its characters [`Page::annotation_text`]'s. They count in
+    /// [`StructuredText::matched`]; [`StructuredText::orphans`] and
+    /// [`StructuredText::unmarked`] count the page's own. Only the
+    /// annotations some reference on the page names are read.
     #[must_use]
     pub fn structured_text(&self) -> Option<StructuredText> {
         let tree = structure::bind(&self.doc)?;
-        Some(tree.text_for_page(self.index(), &self.text()))
+        let owned = self.owned_appearance_texts(&tree.stream_owners(self.index()));
+        Some(tree.text_for_page_joined(self.index(), &self.text(), &TextOptions::default(), &owned))
+    }
+
+    /// The text of each annotation in `/Annots` whose reference, packed as
+    /// `structure::stream_id` packs one, is in `owners`, read as
+    /// [`Page::annotation_text`] reads it, each once, beside its owner key;
+    /// an annotation that draws nothing has no text to join.
+    fn owned_appearance_texts(
+        &self,
+        owners: &std::collections::BTreeSet<u64>,
+    ) -> Vec<(u64, TextPage)> {
+        let mut out: Vec<(u64, TextPage)> = Vec::new();
+        if owners.is_empty() {
+            return out;
+        }
+        for (index, entry) in self.annots_entries().iter().enumerate() {
+            let tinker_pdf_cos::Object::Ref(reference) = entry else {
+                continue;
+            };
+            let owner = structure::stream_id(*reference);
+            if !owners.contains(&owner) || out.iter().any(|(read, _)| *read == owner) {
+                continue;
+            }
+            if let Ok(text) = self.annotation_text(index) {
+                out.push((owner, text));
+            }
+        }
+        out
     }
 }
 

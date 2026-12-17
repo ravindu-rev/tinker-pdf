@@ -526,11 +526,34 @@ impl StructureTree {
         page: &TextPage,
         options: &crate::TextOptions,
     ) -> StructuredText {
+        self.text_for_page_joined(index, page, options, &[])
+    }
+
+    /// [`StructureTree::text_for_page_with`], joined with the text of the
+    /// annotations' appearances in `owned` as well as the page's: each the
+    /// text [`crate::Page::annotation_text`] reads of an annotation the page
+    /// draws, beside the annotation's own reference, packed as
+    /// [`stream_id`] packs one. A content reference whose `/StmOwn` names
+    /// that annotation, and whose `/Stm` names the appearance stream (or a
+    /// form it runs) that drew a sequence, claims the sequence in structure
+    /// order (14.7.4.2); one that names another owner, or a stream nothing
+    /// drew, matches nothing. What the appearances' references claim counts
+    /// in [`StructuredText::matched`]; [`StructuredText::orphans`] and
+    /// [`StructuredText::unmarked`] count the page's own characters, since an
+    /// appearance's text is the annotation's and not the page's.
+    pub(crate) fn text_for_page_joined(
+        &self,
+        index: u32,
+        page: &TextPage,
+        options: &crate::TextOptions,
+        owned: &[(u64, TextPage)],
+    ) -> StructuredText {
         let mut join = Join {
             index,
             unpaged_is_here: self.page_count <= 1,
-            by_mcid: chars_by_mcid(page),
+            by_mcid: chars_by_mcid(page, owned),
             page,
+            owned,
             claimed: BTreeSet::new(),
             nodes: Vec::new(),
             warnings: Vec::new(),
@@ -557,6 +580,21 @@ impl StructureTree {
                 }
             }
         }
+        // An appearance's characters a reference claimed are matched; the
+        // rest of its text is the annotation's, neither an orphan of the page
+        // nor unmarked on it.
+        for (owner, text) in owned {
+            for line in text.lines() {
+                for character in &line.chars {
+                    if character
+                        .mcid
+                        .is_some_and(|mcid| claimed.contains(&(*owner, character.stream, mcid)))
+                    {
+                        matched += 1;
+                    }
+                }
+            }
+        }
 
         // 14.7.4.4: the parent tree is the same association written the other
         // way round, so it is a second opinion about how many marked sequences
@@ -567,8 +605,15 @@ impl StructureTree {
         // entry is an array of: 14.7.4.4 indexes it by identifier, so a page
         // whose sequences live in two streams has one slot for both and the
         // key's stream half is not part of the comparison.
+        // An appearance's sequences are its stream's own (its
+        // `/StructParents`), never the page's.
         let mut warnings = join.warnings;
-        let distinct: BTreeSet<u32> = crate::sort::set(claimed.iter().map(|(_, _, mcid)| *mcid));
+        let distinct: BTreeSet<u32> = crate::sort::set(
+            claimed
+                .iter()
+                .filter(|(owner, _, _)| *owner == 0)
+                .map(|(_, _, mcid)| *mcid),
+        );
         if let Some(key) = self.struct_parents.get(&index) {
             if let Some(declared) = self.parent_tree.get(key) {
                 if *declared != distinct.len() {
@@ -592,6 +637,34 @@ impl StructureTree {
 }
 
 impl StructureTree {
+    /// The objects the content references on page `index` name as the owners
+    /// of the streams their sequences reside in (`/StmOwn`, 14.7.4.2), each
+    /// packed as [`stream_id`] packs a reference: the annotations whose
+    /// appearance text [`crate::Page::structured_text`] joins. A reference
+    /// with no `/Pg` is this page's in a one-page document, as the join reads
+    /// it.
+    pub(crate) fn stream_owners(&self, index: u32) -> BTreeSet<u64> {
+        fn walk(kids: &[StructKid], index: u32, unpaged: bool, out: &mut BTreeSet<u64>) {
+            for kid in kids {
+                match kid {
+                    StructKid::Content {
+                        page,
+                        stream: Some(_),
+                        stream_owner: Some(owner),
+                        ..
+                    } if *page == Some(index) || (page.is_none() && unpaged) => {
+                        out.insert(stream_id(*owner));
+                    }
+                    StructKid::Element(element) => walk(&element.kids, index, unpaged, out),
+                    _ => {}
+                }
+            }
+        }
+        let mut out = BTreeSet::new();
+        walk(&self.kids, index, self.page_count <= 1, &mut out);
+        out
+    }
+
     /// The runs each of `elements` claims on page `index`, one list per
     /// element and each in structure order — [`StructureTree::text_for_page`]'s
     /// join, over one element's subtree at a time and the **same**
@@ -615,8 +688,9 @@ impl StructureTree {
         let mut join = Join {
             index,
             unpaged_is_here: self.page_count <= 1,
-            by_mcid: chars_by_mcid(page),
+            by_mcid: chars_by_mcid(page, &[]),
             page,
+            owned: &[],
             claimed: BTreeSet::new(),
             nodes: Vec::new(),
             warnings: Vec::new(),
@@ -665,18 +739,20 @@ pub(crate) struct ElementRun {
 pub struct StructuredText {
     /// The runs of content, in the order the structure tree gives them.
     pub nodes: Vec<StructuredNode>,
-    /// Characters a structure element claimed and this view emitted.
+    /// Characters a structure element claimed and this view emitted: the
+    /// page's, and those of an annotation's appearance a reference naming
+    /// the annotation as `/StmOwn` claimed ([`crate::Page::structured_text`]).
     pub matched: usize,
-    /// Characters carrying an `/MCID` **no** structure element on this page
-    /// claimed.
+    /// Characters of the page's own content carrying an `/MCID` **no**
+    /// structure element on this page claimed.
     ///
     /// Counted, never appended. Appending them would make the structured view
     /// a superset of the tagged content that reads like reading order and is
     /// not, and the number is the measurement that says how far a file's
     /// tagging actually goes.
     pub orphans: usize,
-    /// Characters carrying no `/MCID` at all — drawn outside every marked
-    /// sequence.
+    /// Characters of the page's own content carrying no `/MCID` at all —
+    /// drawn outside every marked sequence.
     ///
     /// Distinct from [`StructuredText::orphans`]: untagged text is a producer
     /// that never marked it, and a marked run nothing claims is a structure
@@ -1850,23 +1926,30 @@ pub(crate) fn stream_id(reference: ObjRef) -> u64 {
 /// The identity of one marked-content sequence (14.7.4.2).
 ///
 /// `(owner, stream, mcid)` — the object owning the stream, the stream, and
-/// the number within it. Extraction stamps an owner of `0` on everything it
-/// draws, because page text extraction runs the page's content and the forms
-/// it invokes and never an annotation's appearance; a reference naming a
-/// `/StmOwn` therefore names content this page's text does not hold, and says
-/// so by failing to match rather than by matching whatever else shares its
-/// number.
+/// the number within it. The page's own text, its content and the forms it
+/// invokes, has an owner of `0`; an annotation's appearance text, joined
+/// where a reference names the annotation as `/StmOwn`, has the
+/// annotation's reference, packed as [`stream_id`] packs one. A reference
+/// naming an owner whose appearance the page does not draw names content no
+/// text here holds, and says so by failing to match rather than by matching
+/// whatever else shares its number.
 type SequenceKey = (u64, u64, u32);
 
-/// Every character of a page, grouped by the sequence it was shown in.
-fn chars_by_mcid(page: &TextPage) -> BTreeMap<SequenceKey, Vec<TextChar>> {
+/// Every character of a page, and of the annotations' appearances in
+/// `owned`, grouped by the sequence it was shown in.
+fn chars_by_mcid(
+    page: &TextPage,
+    owned: &[(u64, TextPage)],
+) -> BTreeMap<SequenceKey, Vec<TextChar>> {
     let mut out: BTreeMap<SequenceKey, Vec<TextChar>> = BTreeMap::new();
-    for line in page.lines() {
-        for character in &line.chars {
-            if let Some(mcid) = character.mcid {
-                out.entry((0, character.stream, mcid))
-                    .or_default()
-                    .push(character.clone());
+    for (owner, text) in std::iter::once((0, page)).chain(owned.iter().map(|(o, t)| (*o, t))) {
+        for line in text.lines() {
+            for character in &line.chars {
+                if let Some(mcid) = character.mcid {
+                    out.entry((owner, character.stream, mcid))
+                        .or_default()
+                        .push(character.clone());
+                }
             }
         }
     }
@@ -1877,6 +1960,9 @@ fn chars_by_mcid(page: &TextPage) -> BTreeMap<SequenceKey, Vec<TextChar>> {
 #[derive(Default)]
 struct Run {
     chars: Vec<TextChar>,
+    /// The sequence the first of [`Run::chars`] was claimed in, whose
+    /// property list the run's 14.9 values fall back on.
+    head: Option<SequenceKey>,
     text: String,
     /// Whether any part of it came from an `/ActualText` (14.9.4).
     replaced: bool,
@@ -1896,6 +1982,9 @@ struct Join<'a> {
     unpaged_is_here: bool,
     by_mcid: BTreeMap<SequenceKey, Vec<TextChar>>,
     page: &'a TextPage,
+    /// The annotations' appearance texts joined beside the page's, each by
+    /// its owner's key.
+    owned: &'a [(u64, TextPage)],
     /// Every sequence on this page some element claimed, whether or not the
     /// claim produced a node.
     claimed: BTreeSet<SequenceKey>,
@@ -1994,8 +2083,10 @@ impl Join<'_> {
             return stated;
         }
 
+        // The page's own streams only: a reference with no `/Stm` names the
+        // page's content, and an annotation's appearance is the annotation's.
         let mut only = None;
-        for key in self.by_mcid.keys() {
+        for key in self.by_mcid.keys().filter(|key| key.0 == 0) {
             if key.2 == mcid {
                 if only.is_some() {
                     // Two streams number a sequence the same way and the file
@@ -2050,9 +2141,7 @@ impl Join<'_> {
         // characters.
         let chars = self.by_mcid.get(&key);
         if let Some(actual) = self
-            .page
-            .mcid_props
-            .get(&(key.1, key.2))
+            .props(&key)
             .and_then(|p| p.actual_text.as_ref())
             .filter(|_| !self.as_drawn)
         {
@@ -2063,9 +2152,27 @@ impl Join<'_> {
             }
         }
         for character in chars.into_iter().flatten() {
+            if run.chars.is_empty() {
+                run.head = Some(key);
+            }
             run.text.push_str(&character.text);
             run.chars.push(character.clone());
         }
+    }
+
+    /// The property list of the sequence `key` names, read from the text it
+    /// was shown in: the page's, or the appearance of the annotation that
+    /// owns it.
+    fn props(&self, key: &SequenceKey) -> Option<&tinker_pdf_content::MarkedProps> {
+        let text = if key.0 == 0 {
+            self.page
+        } else {
+            self.owned
+                .iter()
+                .find(|(owner, _)| *owner == key.0)
+                .map(|(_, text)| text)?
+        };
+        text.mcid_props.get(&(key.1, key.2))
     }
 
     fn element(&mut self, element: &StructElement, depth: u32, suppressed: bool) {
@@ -2129,12 +2236,14 @@ impl Join<'_> {
     fn flush(&mut self, under: Option<&StructElement>, depth: u32, run: &mut Run) {
         let Some(element) = under else {
             run.chars.clear();
+            run.head = None;
             run.text.clear();
             run.replaced = false;
             return;
         };
         if run.text.is_empty() {
             run.chars.clear();
+            run.head = None;
             run.replaced = false;
             return;
         }
@@ -2143,11 +2252,7 @@ impl Join<'_> {
         // them on every run of a paragraph holding three spans would make one
         // `/Alt` read as three.
         let (alt, lang, expansion) = if run.first {
-            let from_list = run
-                .chars
-                .first()
-                .and_then(|c| c.mcid.map(|mcid| (c.stream, mcid)))
-                .and_then(|key| self.page.mcid_props.get(&key));
+            let from_list = run.head.and_then(|key| self.props(&key));
             (
                 element
                     .alt
@@ -2181,6 +2286,7 @@ impl Join<'_> {
             expansion,
             chars: std::mem::take(&mut run.chars),
         });
+        run.head = None;
         run.replaced = false;
         run.first = false;
     }
