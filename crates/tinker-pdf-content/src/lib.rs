@@ -50,6 +50,7 @@ pub use regex::{
 pub use replay::{replay, Cursor, Replayed};
 pub use search::{fold_diacritics, FoldedLine, Needle, SearchOptions};
 pub use select::{Selection, SelectionQuad, Snap, TextPosition};
+pub use serialize::ImageBlock;
 pub use serialize::WriterOptions;
 pub use serialize::{PageFrame, TextFormat, TextWriter, TEXT_FORMAT_VERSION};
 pub use state::{

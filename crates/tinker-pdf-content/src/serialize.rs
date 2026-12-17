@@ -12,11 +12,23 @@
 //! ```text
 //! document                      format "tinker-pdf/text", version 1
 //! └ page                        index, box, rotation, warnings
-//!   └ block                     bbox
-//!     └ line                    bbox, wmode, rtl, size, text
-//!       └ span                  font, size, bbox, text
-//!         └ char                c, quad, origin
+//!   ├ block                     bbox
+//!   │ └ line                    bbox, wmode, rtl, size, text
+//!   │   └ span                  font, size, bbox, text
+//!   │     └ char                c, quad, origin
+//!   └ image                     bbox, matrix, width, height (where asked)
 //! ```
+//!
+//! An **image** is a block of its own beside the text blocks, written only by
+//! a writer that keeps image blocks ([`WriterOptions::image_blocks`]) and only
+//! for the [`ImageBlock`]s it is handed with the page
+//! ([`TextWriter::page_with_images`]): plain numbers — the placement's
+//! matrix, the box of the unit square it carries the image to, and the
+//! image's size in samples — so this crate knows nothing of images. JSON
+//! writes them as the page's `images` array, after `blocks` and before
+//! `warnings`; XML as `image` elements after the page's blocks and before its
+//! warnings; HTML as `image` boxes positioned where they stand, after the
+//! page's blocks. A new field, so [`TEXT_FORMAT_VERSION`] stays 1.
 //!
 //! A **span** is a run of consecutive characters on one line that share a
 //! font name and a size (to the thousandth of a unit the numbers are written
@@ -111,6 +123,68 @@ pub struct WriterOptions {
     /// operator drew (option 11). `false` cuts a span at a font or a size
     /// change alone.
     pub unmerged_spans: bool,
+    /// Whether [`TextWriter::page_with_images`] writes the images it is
+    /// handed as blocks of their own beside the text blocks (option 10).
+    /// `false` writes text alone, the images handed over or not.
+    pub image_blocks: bool,
+}
+
+/// One image a page draws, as a block of the structured text
+/// (`docs/design/extraction-options.md`, option 10): plain numbers, so the
+/// writer stays free of image types.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ImageBlock {
+    /// The enclosing rectangle of the unit square [`Self::matrix`] carries
+    /// the image to (8.9.5.2), `(x0, y0, x1, y1)` in default user space.
+    pub bbox: (f64, f64, f64, f64),
+    /// The placement, `[a b c d e f]`: the current transformation matrix at
+    /// the `Do` or the `BI` that drew the image.
+    pub matrix: [f64; 6],
+    /// The image's width in samples.
+    pub width: u32,
+    /// The image's height in samples.
+    pub height: u32,
+}
+
+impl ImageBlock {
+    /// The block of an image `width` by `height` samples drawn under
+    /// `matrix`: its box the enclosing rectangle of the unit square's four
+    /// corners through the matrix (8.9.5.2), or four NaNs where a corner is
+    /// not a finite point, which the writers write as no box.
+    #[must_use]
+    pub fn placed(matrix: [f64; 6], width: u32, height: u32) -> ImageBlock {
+        let [a, b, c, d, e, f] = matrix;
+        let corners = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)]
+            .map(|(u, v): (f64, f64)| (a * u + c * v + e, b * u + d * v + f));
+        let bbox = if corners.iter().all(|(x, y)| x.is_finite() && y.is_finite()) {
+            corners.iter().fold(
+                (
+                    f64::INFINITY,
+                    f64::INFINITY,
+                    f64::NEG_INFINITY,
+                    f64::NEG_INFINITY,
+                ),
+                |(x0, y0, x1, y1), &(x, y)| (x0.min(x), y0.min(y), x1.max(x), y1.max(y)),
+            )
+        } else {
+            (f64::NAN, f64::NAN, f64::NAN, f64::NAN)
+        };
+        ImageBlock {
+            bbox,
+            matrix,
+            width,
+            height,
+        }
+    }
+
+    /// The box, where each of its coordinates is a finite number.
+    fn finite_bbox(&self) -> Option<(f64, f64, f64, f64)> {
+        let (x0, y0, x1, y1) = self.bbox;
+        [x0, y0, x1, y1]
+            .iter()
+            .all(|v| v.is_finite())
+            .then_some(self.bbox)
+    }
 }
 
 /// Writes pages of text in one [`TextFormat`], a page at a time.
@@ -158,9 +232,14 @@ impl TextWriter {
                     "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n\
                      <title>tinker-pdf text</title>\n<style>\n\
                      .page{position:relative;margin:1em auto;border:1px solid #999;overflow:hidden}\n\
-                     .line{position:absolute;white-space:pre;line-height:1}\n\
-                     </style>\n</head>\n<body>\n",
+                     .line{position:absolute;white-space:pre;line-height:1}\n",
                 );
+                // Only a writer that keeps image blocks positions them, so a
+                // writer that does not writes the head it always wrote.
+                if options.image_blocks {
+                    out.push_str(".image{position:absolute;outline:1px dashed #999}\n");
+                }
+                out.push_str("</style>\n</head>\n<body>\n");
                 let _ = writeln!(
                     out,
                     "<main data-format=\"tinker-pdf/text\" data-version=\"{TEXT_FORMAT_VERSION}\">"
@@ -175,19 +254,30 @@ impl TextWriter {
         }
     }
 
-    /// Writes one page.
+    /// Writes one page: [`TextWriter::page_with_images`] with no image.
     pub fn page(&mut self, frame: &PageFrame, page: &TextPage) {
+        self.page_with_images(frame, page, &[]);
+    }
+
+    /// Writes one page and, where the writer keeps image blocks
+    /// ([`WriterOptions::image_blocks`]), each of `images` as a block of its
+    /// own beside the page's text blocks, in the order given. A writer that
+    /// does not keep them writes what [`TextWriter::page`] writes, to the
+    /// byte.
+    pub fn page_with_images(&mut self, frame: &PageFrame, page: &TextPage, images: &[ImageBlock]) {
         let options = &self.options;
+        // `None` where the writer keeps none: no `images` is written at all.
+        let images = options.image_blocks.then_some(images);
         match self.format {
             TextFormat::Json => {
                 if self.pages > 0 {
                     self.out.push(',');
                 }
                 self.out.push('\n');
-                json_page(&mut self.out, frame, page, options);
+                json_page(&mut self.out, frame, page, options, images);
             }
-            TextFormat::Xml => xml_page(&mut self.out, frame, page, options),
-            TextFormat::Html => html_page(&mut self.out, frame, page, options),
+            TextFormat::Xml => xml_page(&mut self.out, frame, page, options, images),
+            TextFormat::Html => html_page(&mut self.out, frame, page, options, images),
         }
         self.pages += 1;
     }
@@ -537,7 +627,13 @@ fn json_quad(out: &mut String, quad: &Quad) {
     );
 }
 
-fn json_page(out: &mut String, frame: &PageFrame, page: &TextPage, options: &WriterOptions) {
+fn json_page(
+    out: &mut String,
+    frame: &PageFrame,
+    page: &TextPage,
+    options: &WriterOptions,
+    images: Option<&[ImageBlock]>,
+) {
     let _ = write!(out, "{{\"index\":{},\"box\":", frame.index);
     let (x0, y0, x1, y1) = frame.bounds;
     json_numbers(out, &[x0, y0, x1, y1]);
@@ -601,7 +697,26 @@ fn json_page(out: &mut String, frame: &PageFrame, page: &TextPage, options: &Wri
         }
         out.push_str("]}");
     }
-    out.push_str("],\"warnings\":[");
+    out.push(']');
+    if let Some(images) = images {
+        out.push_str(",\"images\":[");
+        for (i, image) in images.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            out.push_str("{\"bbox\":");
+            json_bbox(out, image.finite_bbox());
+            out.push_str(",\"matrix\":");
+            json_numbers(out, &image.matrix);
+            let _ = write!(
+                out,
+                ",\"width\":{},\"height\":{}}}",
+                image.width, image.height
+            );
+        }
+        out.push(']');
+    }
+    out.push_str(",\"warnings\":[");
     for (i, warning) in page.warnings.iter().enumerate() {
         if i > 0 {
             out.push(',');
@@ -669,7 +784,13 @@ fn xml_numbers(out: &mut String, name: &str, values: &[f64]) {
     out.push('"');
 }
 
-fn xml_page(out: &mut String, frame: &PageFrame, page: &TextPage, options: &WriterOptions) {
+fn xml_page(
+    out: &mut String,
+    frame: &PageFrame,
+    page: &TextPage,
+    options: &WriterOptions,
+    images: Option<&[ImageBlock]>,
+) {
     let (x0, y0, x1, y1) = frame.bounds;
     let _ = write!(out, "<page index=\"{}\"", frame.index);
     xml_numbers(out, "box", &[x0, y0, x1, y1]);
@@ -729,6 +850,18 @@ fn xml_page(out: &mut String, frame: &PageFrame, page: &TextPage, options: &Writ
         }
         out.push_str("</block>\n");
     }
+    for image in images.unwrap_or_default() {
+        out.push_str("<image");
+        if let Some((a, b, c, d)) = image.finite_bbox() {
+            xml_numbers(out, "bbox", &[a, b, c, d]);
+        }
+        xml_numbers(out, "matrix", &image.matrix);
+        let _ = writeln!(
+            out,
+            " width=\"{}\" height=\"{}\"/>",
+            image.width, image.height
+        );
+    }
     for warning in &page.warnings {
         match warning {
             TextWarning::UnknownFont { name } => {
@@ -781,7 +914,13 @@ fn css_points(out: &mut String, value: f64) {
     out.push_str("pt");
 }
 
-fn html_page(out: &mut String, frame: &PageFrame, page: &TextPage, options: &WriterOptions) {
+fn html_page(
+    out: &mut String,
+    frame: &PageFrame,
+    page: &TextPage,
+    options: &WriterOptions,
+    images: Option<&[ImageBlock]>,
+) {
     let (x0, y0, x1, y1) = frame.bounds;
     let _ = write!(
         out,
@@ -835,6 +974,27 @@ fn html_page(out: &mut String, frame: &PageFrame, page: &TextPage, options: &Wri
             out.push_str("</div>\n");
         }
         out.push_str("</div>\n");
+    }
+    // Each image a box where it stands, in the page's downward y as a line
+    // is; one with no box is written unplaced.
+    for image in images.unwrap_or_default() {
+        let _ = write!(
+            out,
+            "<div class=\"image\" data-width=\"{}\" data-height=\"{}\"",
+            image.width, image.height
+        );
+        if let Some((ix0, iy0, ix1, iy1)) = image.finite_bbox() {
+            out.push_str(" style=\"left:");
+            css_points(out, ix0 - x0);
+            out.push_str(";top:");
+            css_points(out, y1 - iy1);
+            out.push_str(";width:");
+            css_points(out, ix1 - ix0);
+            out.push_str(";height:");
+            css_points(out, iy1 - iy0);
+            out.push('"');
+        }
+        out.push_str("></div>\n");
     }
     out.push_str("</div>\n");
 }
@@ -1162,6 +1322,7 @@ mod tests {
         assert_eq!(texts(&WriterOptions::default()), ["ab cdef", "g"]);
         let unmerged = WriterOptions {
             unmerged_spans: true,
+            image_blocks: false,
         };
         assert_eq!(texts(&unmerged), ["ab ", "c", "def", "g"]);
 
@@ -1261,5 +1422,98 @@ mod tests {
             "{\"format\":\"tinker-pdf/text\",\"version\":1,\"pages\":[\n\
              {\"index\":3,\"box\":[0,0,612,792],\"rotation\":90,\"blocks\":[],\"warnings\":[]}\n]}\n"
         );
+    }
+
+    /// An image block's box is the enclosing rectangle of the unit square
+    /// through its matrix, turned or skewed, and none where a corner is not
+    /// a finite point.
+    #[test]
+    fn an_image_blocks_box_is_its_unit_square_through_the_matrix() {
+        let upright = ImageBlock::placed([200.0, 0.0, 0.0, 100.0, 72.0, 500.0], 40, 20);
+        assert_eq!(upright.bbox, (72.0, 500.0, 272.0, 600.0));
+        assert_eq!((upright.width, upright.height), (40, 20));
+        // A quarter turn: the unit square's corners at (300, 400), (300, 500),
+        // (250, 400) and (250, 500).
+        let turned = ImageBlock::placed([0.0, 100.0, -50.0, 0.0, 300.0, 400.0], 1, 1);
+        assert_eq!(turned.bbox, (250.0, 400.0, 300.0, 500.0));
+        // A skew: (10, 20), (40, 20), (15, 30) and (45, 30).
+        let skewed = ImageBlock::placed([30.0, 0.0, 5.0, 10.0, 10.0, 20.0], 1, 1);
+        assert_eq!(skewed.bbox, (10.0, 20.0, 45.0, 30.0));
+        for matrix in [
+            [f64::NAN, 0.0, 0.0, 1.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0, 1.0, f64::INFINITY, 0.0],
+            [f64::MAX, 0.0, 0.0, 1.0, f64::MAX, 0.0],
+        ] {
+            let none = ImageBlock::placed(matrix, 1, 1);
+            assert!(none.finite_bbox().is_none(), "{matrix:?}");
+        }
+    }
+
+    /// **Image blocks are written only where kept**: a writer that does not
+    /// keep them writes a page handed images as it writes the page alone, to
+    /// the byte, its HTML head included; one that does writes each image
+    /// after the blocks and before the warnings, in the order handed, its
+    /// box `null` in JSON and absent in XML and HTML where it has none.
+    #[test]
+    fn image_blocks_are_written_only_where_kept() {
+        let page = hostile_page();
+        let images = [
+            ImageBlock::placed([20.0, 0.0, 0.0, 10.0, 5.0, 7.0], 4, 2),
+            ImageBlock::placed([f64::NAN, 0.0, 0.0, 1.0, 0.0, 0.0], 1, 1),
+        ];
+        let write = |format: TextFormat, options: WriterOptions, images: &[ImageBlock]| {
+            let mut writer = TextWriter::with_options(format, options);
+            writer.page_with_images(&FRAME, &page, images);
+            writer.finish()
+        };
+        let kept = WriterOptions {
+            image_blocks: true,
+            ..WriterOptions::default()
+        };
+        for format in [TextFormat::Json, TextFormat::Xml, TextFormat::Html] {
+            assert_eq!(
+                write(format, WriterOptions::default(), &images),
+                page.serialize(format, &FRAME),
+                "{format:?}"
+            );
+        }
+
+        let json = write(TextFormat::Json, kept, &images);
+        assert!(
+            json.contains(
+                "],\"images\":[{\"bbox\":[5,7,25,17],\"matrix\":[20,0,0,10,5,7],\"width\":4,\"height\":2},\
+                 {\"bbox\":null,\"matrix\":[null,0,0,1,0,0],\"width\":1,\"height\":1}],\"warnings\":["
+            ),
+            "{json}"
+        );
+        // Kept with none handed, the page says it has none.
+        let none = write(TextFormat::Json, kept, &[]);
+        assert!(none.contains("],\"images\":[],\"warnings\":["), "{none}");
+
+        let xml = write(TextFormat::Xml, kept, &images);
+        let at = |needle: &str| xml.find(needle).unwrap_or(usize::MAX);
+        assert!(
+            xml.contains(
+                "<image bbox=\"5 7 25 17\" matrix=\"20 0 0 10 5 7\" width=\"4\" height=\"2\"/>\n\
+                 <image width=\"1\" height=\"1\"/>\n<warning "
+            ),
+            "{xml}"
+        );
+        assert!(at("</block>") < at("<image "), "{xml}");
+        assert!(xml.chars().all(xml_char));
+
+        // HTML: the box in the page's downward y, 792 - 17 = 775 from the
+        // top, and the class the head positions.
+        let html = write(TextFormat::Html, kept, &images);
+        assert!(
+            html.contains(
+                "<div class=\"image\" data-width=\"4\" data-height=\"2\" \
+                 style=\"left:5pt;top:775pt;width:20pt;height:10pt\"></div>\n\
+                 <div class=\"image\" data-width=\"1\" data-height=\"1\"></div>\n</div>\n"
+            ),
+            "{html}"
+        );
+        assert!(html.contains(".image{position:absolute;"), "{html}");
+        assert!(!page.serialize(TextFormat::Html, &FRAME).contains(".image{"));
     }
 }

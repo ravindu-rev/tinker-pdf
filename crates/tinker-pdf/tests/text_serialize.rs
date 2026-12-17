@@ -372,6 +372,7 @@ fn spans_are_one_per_showing_operator_when_unmerged() {
     };
     let unmerged = WriterOptions {
         unmerged_spans: true,
+        ..WriterOptions::default()
     };
     for format in [TextFormat::Json, TextFormat::Xml, TextFormat::Html] {
         assert_eq!(
@@ -459,6 +460,175 @@ fn spans_are_one_per_showing_operator_when_unmerged() {
         spans_of(&write(TextFormat::Html, unmerged)),
         ["One ", "two ", "three"]
     );
+}
+
+/// The two matrices [`image_blocks_are_written_when_kept`]'s page draws its
+/// one image under: upright, and a quarter turn.
+const PLACEMENTS: [[f64; 6]; 2] = [
+    [40.0, 0.0, 0.0, 30.0, 100.0, 50.0],
+    [0.0, 25.0, -20.0, 0.0, 200.0, 120.0],
+];
+
+/// The enclosing rectangle of the unit square through `[a b c d e f]`
+/// (8.9.5.2): each corner `(u, v)` of the square is `(a·u + c·v + e,
+/// b·u + d·v + f)`.
+fn unit_square(matrix: [f64; 6]) -> (f64, f64, f64, f64) {
+    let [a, b, c, d, e, f] = matrix;
+    let corners = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)]
+        .map(|(u, v)| (a * u + c * v + e, b * u + d * v + f));
+    let xs = corners.map(|(x, _)| x);
+    let ys = corners.map(|(_, y)| y);
+    (
+        xs.iter().copied().fold(f64::INFINITY, f64::min),
+        ys.iter().copied().fold(f64::INFINITY, f64::min),
+        xs.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+        ys.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+    )
+}
+
+/// **Image blocks are written when kept** (FT-17.11,
+/// `docs/design/extraction-options.md`'s option 10): a built page with a
+/// line of text and one 2 × 3 image drawn under two matrices hands back
+/// two image blocks, one a placement in content order, and a writer that
+/// keeps image blocks writes both beside the text block — in JSON the
+/// page's `images` after `blocks` and before `warnings`, in XML an `image`
+/// element after the block and before the page's end, in HTML an `image`
+/// box positioned at its box — each with its matrix, the image's size in
+/// samples and a box that is its matrix's unit square, computed here. The
+/// default writer writes none, to the byte what the page alone writes.
+#[test]
+fn image_blocks_are_written_when_kept() {
+    let content = format!(
+        "BT /F0 10 Tf 10 170 Td (Two pictures) Tj ET\n\
+         q {} cm /Im0 Do Q\nq {} cm /Im0 Do Q",
+        PLACEMENTS[0].map(|n| n.to_string()).join(" "),
+        PLACEMENTS[1].map(|n| n.to_string()).join(" "),
+    );
+    let samples = "abcdef";
+    let bytes = format!(
+        "%PDF-1.7\n\
+         1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+         2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n\
+         3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] \
+         /Resources << /Font << /F0 4 0 R >> /XObject << /Im0 6 0 R >> >> \
+         /Contents 5 0 R >>\nendobj\n\
+         4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n\
+         5 0 obj\n<< /Length {} >>\nstream\n{content}\nendstream\nendobj\n\
+         6 0 obj\n<< /Type /XObject /Subtype /Image /Width 2 /Height 3 \
+         /ColorSpace /DeviceGray /BitsPerComponent 8 /Length {} >>\n\
+         stream\n{samples}\nendstream\nendobj\n\
+         trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n",
+        content.len(),
+        samples.len(),
+    );
+    let doc = Document::open(bytes.into_bytes()).expect("it opens");
+    let page = doc.page(0).expect("a page");
+    let text = page.text();
+    assert_eq!(text.plain_text(), "Two pictures\n");
+
+    // The blocks: one a placement, in content order, each the image's size
+    // and the placement's unit square — the placements `Page::images` lists.
+    let blocks = page.image_blocks();
+    assert_eq!(blocks.len(), 2);
+    for (block, matrix) in blocks.iter().zip(PLACEMENTS) {
+        assert_eq!(block.matrix, matrix);
+        assert_eq!((block.width, block.height), (2, 3));
+        assert_eq!(block.bbox, unit_square(matrix));
+    }
+    let listed = page.images();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].placements, PLACEMENTS);
+    let boxes = PLACEMENTS.map(unit_square);
+    assert_eq!(boxes[0], (100.0, 50.0, 140.0, 80.0));
+    assert_eq!(boxes[1], (180.0, 120.0, 200.0, 145.0));
+
+    let frame = page.text_frame();
+    let write = |format: TextFormat, options: WriterOptions| {
+        let mut writer = TextWriter::with_options(format, options);
+        writer.page_with_images(&frame, &text, &blocks);
+        writer.finish()
+    };
+    let kept = WriterOptions {
+        image_blocks: true,
+        ..WriterOptions::default()
+    };
+
+    // None by default, in any format: the page alone, to the byte.
+    for format in [TextFormat::Json, TextFormat::Xml, TextFormat::Html] {
+        let default = write(format, WriterOptions::default());
+        assert_eq!(default, text.serialize(format, &frame), "{format:?}");
+        for written in ["\"images\"", "<image", "class=\"image\""] {
+            assert!(!default.contains(written), "{format:?}: {default}");
+        }
+    }
+
+    // JSON: the page's members in the order fixed, and each image read back.
+    let json = write(TextFormat::Json, kept);
+    let root = parse(&json).unwrap_or_else(|e| panic!("the JSON does not parse: {e}\n{json}"));
+    let written = &root.get("pages").and_then(Json::arr).expect("pages")[0];
+    let Json::Object(members) = written else {
+        panic!("a page is an object: {json}");
+    };
+    let keys: Vec<&str> = members.iter().map(|(key, _)| key.as_str()).collect();
+    assert_eq!(
+        keys,
+        ["index", "box", "rotation", "blocks", "images", "warnings"]
+    );
+    assert_eq!(
+        written.get("blocks").and_then(Json::arr).map(<[_]>::len),
+        Some(1),
+        "the text block alone"
+    );
+    let images = written.get("images").and_then(Json::arr).expect("images");
+    assert_eq!(images.len(), 2);
+    for ((image, matrix), bbox) in images.iter().zip(PLACEMENTS).zip(boxes) {
+        assert!(same_box(&numbers(image.get("bbox")), bbox), "{json}");
+        assert_eq!(numbers(image.get("matrix")), matrix);
+        assert_eq!(image.get("width").and_then(Json::num), Some(2.0));
+        assert_eq!(image.get("height").and_then(Json::num), Some(3.0));
+    }
+
+    // XML: two `image` elements after the block and before the page's end.
+    let xml = write(TextFormat::Xml, kept);
+    let tags: Vec<&str> = xml.split("<image ").skip(1).collect();
+    assert_eq!(tags.len(), 2, "{xml}");
+    assert!(
+        xml.find("</block>") < xml.find("<image "),
+        "after the block: {xml}"
+    );
+    for ((tag, matrix), bbox) in tags.iter().zip(PLACEMENTS).zip(boxes) {
+        let read = |name: &str| -> Vec<f64> {
+            attribute(tag, name)
+                .unwrap_or_else(|| panic!("{name} in {tag}"))
+                .split(' ')
+                .map(|n| n.parse().expect("a number"))
+                .collect()
+        };
+        assert!(same_box(&read("bbox"), bbox), "{tag}");
+        assert_eq!(read("matrix"), matrix);
+        assert_eq!(attribute(tag, "width"), Some("2"));
+        assert_eq!(attribute(tag, "height"), Some("3"));
+    }
+    assert!(
+        xml.contains("<image ") && xml.contains("/>\n</page>"),
+        "{xml}"
+    );
+
+    // HTML: a box each after the block, in the page's downward y, which
+    // stands 200 points tall.
+    let html = write(TextFormat::Html, kept);
+    let after_block = html.split("<div class=\"block\">").nth(1).expect("a block");
+    for (x0, y0, x1, y1) in boxes {
+        let div = format!(
+            "<div class=\"image\" data-width=\"2\" data-height=\"3\" \
+             style=\"left:{x0}pt;top:{}pt;width:{}pt;height:{}pt\"></div>",
+            200.0 - y1,
+            x1 - x0,
+            y1 - y0
+        );
+        assert!(after_block.contains(&div), "{div} in {html}");
+    }
+    assert_eq!(html.matches("<div class=\"image\"").count(), 2, "{html}");
 }
 
 fn numbers(value: Option<&Json>) -> Vec<f64> {

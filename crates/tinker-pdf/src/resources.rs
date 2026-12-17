@@ -1372,6 +1372,10 @@ pub(crate) struct Operation {
     /// handed back as `Gray8` of 0 where the screen paints black and 255
     /// where it paints white.
     halftones: bool,
+    /// Whether an image the operation lists is described without its
+    /// samples: true for `Page::image_blocks`, which reads each image's size
+    /// and placements and decodes nothing; false for every other operation.
+    unsampled: bool,
 }
 
 impl Operation {
@@ -1398,6 +1402,7 @@ impl Operation {
             proof: None,
             grey: false,
             halftones: false,
+            unsampled: false,
         }
     }
 
@@ -1425,6 +1430,22 @@ impl Operation {
     /// Whether the render screens its grey by the document's halftones.
     pub(crate) fn screens_by_halftones(&self) -> bool {
         self.halftones
+    }
+
+    /// This operation, listing each image it reaches without decoding its
+    /// samples ([`Operation::lists_unsampled`]): `Page::image_blocks`'s,
+    /// which reads sizes and placements alone.
+    pub(crate) fn unsampled(self) -> Operation {
+        Operation {
+            unsampled: true,
+            ..self
+        }
+    }
+
+    /// Whether an image the operation lists is described without its
+    /// samples.
+    pub(crate) fn lists_unsampled(&self) -> bool {
+        self.unsampled
     }
 
     /// This operation, drawing through `proof` where there is one
@@ -1497,6 +1518,7 @@ impl Operation {
             proof: None,
             grey: false,
             halftones: false,
+            unsampled: false,
         }
     }
 
@@ -10009,8 +10031,11 @@ impl PageResources {
             return None;
         }
         // One decoder run an entry listed, its masks part of it, as a
-        // render's decode of the image is one.
-        self.count(Counter::ImagesDecoded);
+        // render's decode of the image is one; an unsampled listing runs
+        // none.
+        if !self.op.lists_unsampled() {
+            self.count(Counter::ImagesDecoded);
+        }
         Some(self.extract_at(dict, reference, name, 0))
     }
 
@@ -10061,6 +10086,11 @@ impl PageResources {
         };
         if width == 0 || height == 0 {
             image.refused = Some("empty".to_string());
+            return image;
+        }
+        // An unsampled listing describes the image and decodes nothing: no
+        // samples, and no mask, whose samples are the image's opacity.
+        if self.op.lists_unsampled() {
             return image;
         }
 
@@ -10161,8 +10191,11 @@ impl PageResources {
     /// when its dictionary is not one.
     pub(crate) fn extract_inline(&self, dict: &[u8], data: &[u8]) -> Option<crate::PageImage> {
         let dict = &self.inline_dict(dict)?;
-        // Every inline image is a decoder run, as in a render.
-        self.count(Counter::ImagesDecoded);
+        // Every inline image is a decoder run, as in a render, but in an
+        // unsampled listing, which runs none.
+        if !self.op.lists_unsampled() {
+            self.count(Counter::ImagesDecoded);
+        }
 
         let (width, height, stencil, bpc) = self.geometry(dict);
         let space = if stencil {
@@ -10196,6 +10229,9 @@ impl PageResources {
         };
         if width == 0 || height == 0 {
             image.refused = Some("empty".to_string());
+            return Some(image);
+        }
+        if self.op.lists_unsampled() {
             return Some(image);
         }
         let ((), warnings) =

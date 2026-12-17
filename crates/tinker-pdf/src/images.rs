@@ -719,24 +719,62 @@ impl Page {
         (images, work.stats())
     }
 
+    /// The images this page draws as blocks of its structured text
+    /// (`docs/design/extraction-options.md`, option 10), for
+    /// [`crate::TextWriter::page_with_images`]: one for each placement of
+    /// each image [`Page::images`] lists, in that list's order and each
+    /// image's placements in content order, each the image's size in samples
+    /// and the box of the unit square its placement carries it to (8.9.5.2).
+    /// Read from the walk [`Page::images`] makes, with no image's samples
+    /// decoded.
+    #[must_use]
+    pub fn image_blocks(&self) -> Vec<tinker_pdf_content::ImageBlock> {
+        self.listing_with(None, false, false)
+            .images
+            .iter()
+            .flat_map(|image| {
+                image.placements.iter().map(|placement| {
+                    tinker_pdf_content::ImageBlock::placed(*placement, image.width, image.height)
+                })
+            })
+            .collect()
+    }
+
     /// The images this page draws, counting into `work` when the operation
     /// is counting.
     fn images_in(&self, work: Option<&Arc<Work>>) -> Vec<PageImage> {
         self.listing(work, false).images
     }
 
-    /// The walk behind [`Page::images`], counting into `work` when the
-    /// operation is counting: the images, and with `keep_inline` each inline
-    /// image's bytes as its content stream wrote them, for its file.
+    /// The walk behind [`Page::images`], each image's samples decoded.
     fn listing(&self, work: Option<&Arc<Work>>, keep_inline: bool) -> Listing<'_> {
+        self.listing_with(work, keep_inline, true)
+    }
+
+    /// The walk behind [`Page::images`], counting into `work` when the
+    /// operation is counting: the images, with their samples where `samples`
+    /// asks and with none decoded where it does not, and with `keep_inline`
+    /// each inline image's bytes as its content stream wrote them, for its
+    /// file.
+    fn listing_with(
+        &self,
+        work: Option<&Arc<Work>>,
+        keep_inline: bool,
+        samples: bool,
+    ) -> Listing<'_> {
         let content = crate::stats::content(&self.doc, &self.inner, work);
         // One operation, whose every scope reads a stream once: a form's
         // content however often it is drawn, a profile two images share.
+        let operation = Operation::new(work.cloned());
         let resources = Arc::new(PageResources::new_in(
             &self.doc,
             &self.inner,
             None,
-            Operation::new(work.cloned()),
+            if samples {
+                operation
+            } else {
+                operation.unsampled()
+            },
         ));
         let mut collector = Collector {
             scope: Arc::clone(&resources),
@@ -1713,6 +1751,71 @@ mod tests {
         out.extend_from_slice(data);
         out.extend_from_slice(b"\nendstream");
         out
+    }
+
+    /// **The image blocks' walk decodes no sample** (FT-17.11): the walk
+    /// `Page::image_blocks` reads lists the images `Page::images` lists, an
+    /// XObject with a soft mask and an inline image, with the same sizes
+    /// and placements, and decodes neither: no samples, no mask, no
+    /// refusal; and the blocks are those placements' unit squares.
+    #[test]
+    fn the_image_blocks_walk_decodes_no_sample() {
+        let bytes = pdf(&[
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] \
+              /Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R >>"
+                .to_vec(),
+            stream(
+                "",
+                b"q 10 0 0 20 30 40 cm /Im0 Do Q\nBI /W 2 /H 1 /CS /G /BPC 8 ID ab EI",
+            ),
+            stream(
+                "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray \
+                 /BitsPerComponent 8 /SMask 6 0 R",
+                b"wxyz",
+            ),
+            stream(
+                "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray \
+                 /BitsPerComponent 8",
+                b"1234",
+            ),
+        ]);
+        let doc = crate::Document::open(bytes).expect("it opens");
+        let page = doc.page(0).expect("a page");
+        let decoded = page.images();
+        let described = page.listing_with(None, false, false).images;
+        assert_eq!(decoded.len(), 2);
+        assert_eq!(described.len(), 2);
+        assert_eq!(decoded[0].samples, b"wxyz");
+        assert!(decoded[0].soft_mask.is_some());
+        assert_eq!(decoded[1].samples, b"ab");
+        for (listed, unsampled) in decoded.iter().zip(&described) {
+            assert_eq!(
+                (listed.width, listed.height, &listed.placements),
+                (unsampled.width, unsampled.height, &unsampled.placements)
+            );
+            assert!(unsampled.samples.is_empty());
+            assert!(unsampled.soft_mask.is_none() && unsampled.mask.is_none());
+            assert!(unsampled.refused.is_none() && unsampled.warnings.is_empty());
+        }
+        assert_eq!(
+            page.image_blocks(),
+            [
+                tinker_pdf_content::ImageBlock {
+                    bbox: (30.0, 40.0, 40.0, 60.0),
+                    matrix: [10.0, 0.0, 0.0, 20.0, 30.0, 40.0],
+                    width: 2,
+                    height: 2,
+                },
+                tinker_pdf_content::ImageBlock {
+                    bbox: (0.0, 0.0, 1.0, 1.0),
+                    matrix: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+                    width: 2,
+                    height: 1,
+                },
+            ]
+        );
     }
 
     /// **A cell painted a thousand times is walked once** (FT-28.1): a page

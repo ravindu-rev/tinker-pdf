@@ -232,8 +232,13 @@ pub use tinker_pdf_content::CharBoxes;
 /// A page's text in a search's fold, as [`TextPage::folded_lines`] hands it
 /// over: re-exported so a caller can name what it is handed (ruling 11).
 pub use tinker_pdf_content::FoldedLine;
+/// An image a page draws as a block of its structured text, as
+/// [`Page::image_blocks`] hands it to [`TextWriter::page_with_images`]:
+/// re-exported so a caller can name what it is handed (ruling 11).
+pub use tinker_pdf_content::ImageBlock;
 /// How a [`TextWriter`] writes a page: spans kept unmerged, one per
-/// text-showing operator (`docs/design/extraction-options.md`, option 11).
+/// text-showing operator (`docs/design/extraction-options.md`, option 11),
+/// and image blocks kept (option 10).
 pub use tinker_pdf_content::WriterOptions;
 /// Search patterns: [`SearchPattern::parse`] reads the documented
 /// linear-time syntax into its tree and compiles it, or names the byte a

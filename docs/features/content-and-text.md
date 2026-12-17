@@ -2082,6 +2082,28 @@ operator drew, in all three formats; the default spans, cut at a font or a
 size change alone, are written as they always were (`text_serialize.rs`'s
 `spans_are_one_per_showing_operator_when_unmerged`).
 
+**Image blocks kept** (the design's option 10). `Page::image_blocks()` hands
+back the page's images as `ImageBlock { bbox, matrix, width, height }`, plain
+numbers: one for each placement of each image `Page::images` lists, in that
+list's order and each image's placements in content order, `matrix` the
+placement's `[a b c d e f]`, `width` and `height` the image's in samples, and
+`bbox` the enclosing rectangle of the unit square the matrix carries the image
+to (8.9.5.2), computed by `ImageBlock::placed`; it is read from the walk
+`Page::images` makes, with no image's samples decoded and no mask read. The
+writer stays free of image types: `TextWriter::page_with_images(frame, page,
+images)` takes the blocks, and `TextWriter::page` is `page_with_images` with
+none. With `WriterOptions::image_blocks` each block is written beside the text
+blocks, in the order handed: in JSON the page's `images` array, after `blocks`
+and before `warnings`, each `{"bbox":[…],"matrix":[…],"width":…,"height":…}`;
+in XML an `<image bbox="…" matrix="…" width="…" height="…"/>` after the page's
+blocks and before its warnings; in HTML a `<div class="image" data-width="…"
+data-height="…">` positioned at its box after the page's blocks, by a rule the
+head carries only for such a writer. A box that is not finite is `null` in
+JSON and absent in XML and HTML. Without the option `page_with_images` writes
+what `page` writes, to the byte, and `blocks` holds text blocks alone either
+way; a new field, so `TEXT_FORMAT_VERSION` stays 1 (`text_serialize.rs`'s
+`image_blocks_are_written_when_kept`).
+
 Escaping is per format: JSON per RFC 8259 §7, every control character escaped
 (and U+2028/U+2029 for JavaScript's sake), and lossless; XML with markup as
 entities and tab, line feed and carriage return as references, and the
@@ -2949,7 +2971,9 @@ JSON and read back by a strict hand-written RFC 8259 parser in the test, with
 Helvetica at 18 points and the boxes asserted on the parsed structure; the
 same font and size in the XML and HTML; hostile text and a hostile font name
 round-tripping through JSON exactly; a page and a form that both name their
-font `/F0` reporting two different fonts), `inline_images.rs` (a
+font `/F0` reporting two different fonts; a page's image, drawn twice,
+written as two image blocks in each format where the writer keeps them and
+as nothing otherwise), `inline_images.rs` (a
 predictor-filtered inline image matches the identical XObject pixel for
 pixel; compact `/F/Fl` dictionaries; `/EarlyChange` LZW; progressive inline
 JPEG; `/Decode` inversion; a zlib bomb stops at the shared ceiling),
