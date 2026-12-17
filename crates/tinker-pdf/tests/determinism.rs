@@ -7663,3 +7663,281 @@ fn selection_is_stable_across_targets() {
          const SELECTION: &str = \"{hash}\";\n"
     );
 }
+
+// ---- inferred reading order (FT-30.5) -------------------------------------------
+
+/// What `the_inferred_order_is_stable_across_targets` hashes: the inferred
+/// orders and regions of its fixtures, recorded from the first target it runs
+/// on, which prints the line to paste, and held on every other.
+const INFERRED_ORDER: &str = "69b34e3af43d798959066f50e1eb04af4c0c87504b49861cd981e89a33131b93";
+
+/// The words the inference fixtures' lines are made of.
+const INFERENCE_WORDS: &[&str] = &[
+    "alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel", "india", "juliett",
+    "kilo", "lima", "mike", "november", "oscar", "papa", "quebec", "romeo", "sierra", "tango",
+];
+
+/// A line of words, deterministic in `seed`, at least `length` characters:
+/// the same words on every target, since the walk through the words wraps
+/// at 64 bits wherever a `usize` is narrower.
+fn inference_prose(seed: usize, length: usize) -> String {
+    let mut out = String::new();
+    let mut at = (seed as u64).wrapping_mul(7);
+    let words = INFERENCE_WORDS.len() as u64;
+    while out.len() < length {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(INFERENCE_WORDS[(at % words) as usize]);
+        at = at.wrapping_mul(31).wrapping_add(17);
+    }
+    out
+}
+
+/// A Helvetica line at `size`, as content.
+fn inference_line(x: f64, y: f64, size: f64, text: &str) -> String {
+    format!("BT /F1 {size} Tf {x} {y} Td ({text}) Tj ET\n")
+}
+
+/// The two-column page the inference reads `rows` lines down each column of,
+/// drawn across the page line by line as a producer writing across both
+/// columns draws it, each line beginning with `seed`'s words.
+fn inference_columns(rows: usize, seed: usize) -> String {
+    let mut out = String::new();
+    for row in 0..rows {
+        for (column, x) in [(0usize, 72.0), (1, 324.0)] {
+            let last = row % 5 == 4;
+            let y = 720.0 - row as f64 * 12.0 - (row / 5) as f64 * 10.0;
+            let text = inference_prose(seed + column * 1000 + row, if last { 18 } else { 36 });
+            out.push_str(&inference_line(x, y, 10.0, &text));
+        }
+    }
+    out
+}
+
+/// The four documents the inference fingerprint reads, built here so the
+/// `wasm32-wasip1` leg needs no file: two columns drawn across the page; a
+/// page of body text with two raised reference marks and two notes under a
+/// rule, drawn note, body, note; six pages of two columns with a running
+/// head, verso and recto, and a page number; and three paragraph lines, a
+/// ruled table of two rows by three columns whose first column's cells hold
+/// two lines, and three more, beside a column of text.
+fn inference_documents() -> Vec<(&'static str, Document)> {
+    let page = |label: &str, pages: Vec<String>| -> Document {
+        let mut builder = DocumentBuilder::new();
+        builder.add_base_font(b"F1", b"Helvetica");
+        for content in &pages {
+            builder.add_page(612.0, 792.0, |page| page.raw(content.as_bytes()));
+        }
+        Document::open(built(label, builder)).expect("it opens")
+    };
+
+    let columns = page("the inferred two columns", vec![inference_columns(30, 0)]);
+
+    let mut footnoted = String::new();
+    let note = |mark: &str, y: f64, first: &str, second: &str| -> String {
+        format!(
+            "BT 72 {y} Td /F1 5 Tf 3 Ts ({mark}) Tj 0 Ts /F1 8 Tf ( {first}) Tj ET\n{}",
+            inference_line(72.0, y - 10.0, 8.0, second)
+        )
+    };
+    footnoted.push_str(&note(
+        "2",
+        82.0,
+        "The second note, after it.",
+        "And its second line.",
+    ));
+    for row in 0..20 {
+        let y = 720.0 - row as f64 * 12.0;
+        let text = inference_prose(row, 70);
+        footnoted.push_str(&match row {
+            3 | 12 => format!(
+                "BT /F1 10 Tf 72 {y} Td ({text}) Tj /F1 6 Tf 4 Ts ({}) Tj 0 Ts /F1 10 Tf ( more) Tj ET\n",
+                if row == 3 { "1" } else { "2" }
+            ),
+            _ => inference_line(72.0, y, 10.0, &text),
+        });
+    }
+    footnoted.push_str("0.5 w 72 120 m 222 120 l S\n");
+    footnoted.push_str(&note(
+        "1",
+        105.0,
+        "The first note, at the foot",
+        "of the page it annotates.",
+    ));
+    let footnoted = page("the inferred footnotes", vec![footnoted]);
+
+    let furnished: Vec<String> = (0..6)
+        .map(|at| {
+            let (head, x) = if at % 2 == 0 {
+                ("A Treatise On Columns", 72.0)
+            } else {
+                ("Chapter Two: The Gap", 420.0)
+            };
+            let mut content = inference_line(300.0, 40.0, 9.0, &(at + 1).to_string());
+            content.push_str(&inference_columns(20, at * 100));
+            content.push_str(&inference_line(x, 760.0, 9.0, head));
+            content
+        })
+        .collect();
+    let furnished = page("the inferred furniture", furnished);
+
+    let cells: [(usize, usize, &[&str]); 6] = [
+        (0, 0, &["alpha first", "alpha second"]),
+        (0, 1, &["bravo"]),
+        (0, 2, &["charlie"]),
+        (1, 0, &["delta first", "delta second"]),
+        (1, 1, &["echo"]),
+        (1, 2, &["foxtrot"]),
+    ];
+    let mut table = String::from("0.5 w\n");
+    for y in [600.0, 570.0, 540.0] {
+        table.push_str(&format!("72 {y} m 282 {y} l S\n"));
+    }
+    for column in 0..4 {
+        let x = 72.0 + column as f64 * 70.0;
+        table.push_str(&format!("{x} 540 m {x} 600 l S\n"));
+    }
+    for row in 0..3 {
+        let y = 630.0 + (2 - row) as f64 * 12.0;
+        table.push_str(&inference_line(72.0, y, 10.0, &inference_prose(row, 30)));
+    }
+    for (row, column, texts) in cells {
+        for (line, text) in texts.iter().enumerate() {
+            let (x, y) = (
+                76.0 + column as f64 * 70.0,
+                588.0 - row as f64 * 30.0 - line as f64 * 12.0,
+            );
+            table.push_str(&inference_line(x, y, 10.0, text));
+        }
+    }
+    for row in 0..3 {
+        let y = 510.0 - row as f64 * 12.0;
+        table.push_str(&inference_line(
+            72.0,
+            y,
+            10.0,
+            &inference_prose(10 + row, 30),
+        ));
+    }
+    for row in 0..20 {
+        let y = 654.0 - row as f64 * 12.0;
+        table.push_str(&inference_line(
+            340.0,
+            y,
+            10.0,
+            &inference_prose(20 + row, 30),
+        ));
+    }
+    let table = page("the inferred table", vec![table]);
+
+    vec![
+        ("two columns", columns),
+        ("footnoted", footnoted),
+        ("furnished", furnished),
+        ("table", table),
+    ]
+}
+
+/// **The inferred order is the same on every target** (FT-30.5,
+/// `docs/design/reading-order.md`): every page of the two-column, footnoted,
+/// furnished and table fixtures, inferred with the defaults — each order's
+/// permutation, its column count, and each block's role, section and column;
+/// and each region of the same inference, its role, its rectangle's corners by
+/// their bits, its section, its column and what it holds — hashed. Before it
+/// hashes, it holds the regions' order to be the page's inferred order, the
+/// columns drawn across the page to be read down them, and the fixtures to
+/// read two columns, footnotes, a running head and a page number, and a
+/// table, so a fixture that stops exercising the inference fails rather than
+/// becoming the pin.
+#[test]
+fn the_inferred_order_is_stable_across_targets() {
+    use tinker_pdf::{InferenceOptions, RegionItem, RegionRole, Role};
+
+    let options = InferenceOptions::default();
+    let mut answers = Vec::new();
+    let mut roles: Vec<Role> = Vec::new();
+    let mut region_roles: Vec<RegionRole> = Vec::new();
+    let mut most_columns = 0usize;
+    for (name, doc) in inference_documents() {
+        for index in 0..doc.page_count() {
+            let page = doc.page(index).expect("a page");
+            let order = page.inferred_order(&options);
+            let regions = page.regions(&options);
+            assert_eq!(
+                regions.order.permutation, order.permutation,
+                "{name}, page {index}: the regions read the page's order"
+            );
+            most_columns = most_columns.max(order.columns);
+            if name == "two columns" {
+                assert!(order.moved() > 0, "the columns drawn across are read down");
+            }
+            answers.extend_from_slice(name.as_bytes());
+            answers.push(0);
+            answers.extend_from_slice(&index.to_be_bytes());
+            answers.extend_from_slice(&(order.columns as u64).to_be_bytes());
+            answers.extend_from_slice(&(order.permutation.len() as u64).to_be_bytes());
+            for at in &order.permutation {
+                answers.extend_from_slice(&(*at as u64).to_be_bytes());
+            }
+            for block in &order.blocks {
+                roles.push(block.role);
+                answers.extend_from_slice(format!("{:?}", block.role).as_bytes());
+                answers.push(0);
+                answers.extend_from_slice(&(block.section as u64).to_be_bytes());
+                answers
+                    .extend_from_slice(&block.column.map_or(u64::MAX, |c| c as u64).to_be_bytes());
+                answers.extend_from_slice(&(block.start as u64).to_be_bytes());
+            }
+            answers.extend_from_slice(&(regions.regions.len() as u64).to_be_bytes());
+            for region in &regions.regions {
+                region_roles.push(region.role);
+                answers.extend_from_slice(format!("{:?}", region.role).as_bytes());
+                answers.push(0);
+                let (x0, y0, x1, y1) = region.rect;
+                for value in [x0, y0, x1, y1] {
+                    answers.extend_from_slice(&value.to_bits().to_be_bytes());
+                }
+                for value in [region.section, region.column] {
+                    answers.extend_from_slice(&value.map_or(u64::MAX, |v| v as u64).to_be_bytes());
+                }
+                for item in &region.content {
+                    let (kind, at) = match *item {
+                        RegionItem::Block(at) => (b'b', at),
+                        RegionItem::Region(at) => (b'r', at),
+                    };
+                    answers.push(kind);
+                    answers.extend_from_slice(&(at as u64).to_be_bytes());
+                }
+                answers.push(0);
+            }
+        }
+    }
+    assert_eq!(most_columns, 2, "two columns read");
+    for role in [
+        Role::Footnote,
+        Role::RunningHead,
+        Role::PageNumber,
+        Role::Table,
+    ] {
+        assert!(roles.contains(&role), "{role:?} read");
+    }
+    for role in [
+        RegionRole::Band,
+        RegionRole::Column,
+        RegionRole::Footnotes,
+        RegionRole::RunningHead,
+        RegionRole::PageNumber,
+        RegionRole::Table,
+    ] {
+        assert!(region_roles.contains(&role), "{role:?} placed");
+    }
+    let hash = sha(&answers);
+    assert_eq!(
+        hash, INFERRED_ORDER,
+        "the inferred orders and regions are not the ones they were. If two \
+         targets disagree, this is a determinism bug; if the inference changed \
+         on purpose, read its orders first, then paste:\n\n\
+         const INFERRED_ORDER: &str = \"{hash}\";\n"
+    );
+}

@@ -184,6 +184,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "annotation_text_is_stable_across_targets",
     },
+    // The inferred reading order and its regions over the two-column,
+    // footnoted, furnished and table fixtures (FT-30.5).
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "the_inferred_order_is_stable_across_targets",
+    },
     // The archival packet's hash.
     Fingerprint {
         file: "crates/tinker-pdf/tests/pdfa_writer.rs",

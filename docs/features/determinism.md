@@ -484,6 +484,25 @@ drawn annotation to read the text its appearance writes and the pop-up and
 the hidden one to be refused, so a page that stops reading fails rather than
 becoming the pin.
 
+**The inferred reading order is pinned by what it reads.**
+`the_inferred_order_is_stable_across_targets` infers every page of four
+built documents with the defaults
+([design/reading-order.md](../design/reading-order.md)) — two columns drawn
+across the page line by line; a page of body text with two raised reference
+marks and two notes under a rule, drawn note, body, note; six pages of two
+columns with a verso and a recto running head and a page number; and
+paragraphs above and below a ruled table beside a column of text — and
+hashes each order's permutation, its column count and each block's role,
+band, column and start, and each region of the same inference, its role, its
+rectangle's corners by their bits, its band, its column and what it holds,
+to a committed value (`INFERRED_ORDER`). The documents are drawn in
+Helvetica, whose text reads alike in a default build and a `bundled-fonts`
+one, so one value holds both. Before it hashes, it holds the regions' order
+to be the page's inferred order, the columns drawn across the page to be read
+down them, and the fixtures to read two columns, footnotes, a running head,
+a page number and a table, so a fixture that stops exercising the inference
+fails rather than becoming the pin.
+
 **The engine's own sRGB profile** is pinned as bytes too:
 `the_first_party_srgb_profile_is_one_byte_string_on_every_target` holds the
 SHA-256 of `tinker_pdf::SRGB_PROFILE` to a committed value. The profile is
@@ -578,8 +597,9 @@ writes for a page over a Type 1 font it cuts down and the bytes a save asked
 to convert Type 1 programs writes for the same page, its program a cut CFF,
 the first-party sRGB
 profile's bytes, the ICC transforms' answers and the version 5 page, a
-document search's hits, the five word-box formats' bytes and the links
-written from a page's detected links, its
+document search's hits, the five word-box formats' bytes, the links
+written from a page's detected links and the inferred reading order with its
+regions, its
 display list's replay of every fingerprinted page, the same pages drawn
 progressively and paused every k events, and the same pages drawn
 through a warm and a starved document cache, and under a warm and a starved
