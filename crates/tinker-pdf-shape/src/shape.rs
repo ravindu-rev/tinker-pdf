@@ -2144,12 +2144,32 @@ impl<'a> Shaper<'a> {
     ///   makes a decomposition NFD rather than merely decomposed — is not
     ///   done. Nothing in the vendored corpus reaches a Brahmic cluster whose
     ///   parts are out of canonical order; `docs/features/fonts.md` records
-    ///   it, and Hangul, whose decomposition is algorithmic rather than
-    ///   tabulated, is not decomposed at all.
+    ///   it.
+    ///
+    /// # Hangul, whatever the plan
+    ///
+    /// A precomposed Hangul syllable the face has no glyph for, whose
+    /// conjoining jamo it has every glyph for, is those jamo, by the Unicode
+    /// Standard's arithmetic ([`unicode::hangul_decomposition`]), each with
+    /// the syllable's cluster, in every run whatever its plan: a face that
+    /// draws a syllable from its jamo has nothing else to draw it with, and a
+    /// face that covers the syllable keeps it whole.
     fn characters(&self, text: &str, base: usize, decompose: bool) -> Vec<(char, u32)> {
+        let drawn = |c: char| self.face.glyph_for_char(c).is_some_and(|g| g != 0);
         let mut out = Vec::with_capacity(text.len());
         for (at, c) in text.char_indices() {
             let cluster = u32::try_from(base.saturating_add(at)).unwrap_or(u32::MAX);
+            if let Some((lead, vowel, trail)) = unicode::hangul_decomposition(c) {
+                if !drawn(c) && drawn(lead) && drawn(vowel) && trail.is_none_or(drawn) {
+                    out.extend(
+                        [lead, vowel]
+                            .into_iter()
+                            .chain(trail)
+                            .map(|jamo| (jamo, cluster)),
+                    );
+                    continue;
+                }
+            }
             let parts = decompose
                 .then(|| unicode::canonical_decomposition(c))
                 .flatten()

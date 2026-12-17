@@ -392,3 +392,60 @@ fn a_typed_dotted_circle_beside_an_inserted_one_extracts_once() {
     assert!(text.contains(TYPED), "{text:?}");
     assert_eq!(text.matches('\u{25CC}').count(), 1, "{text:?}");
 }
+
+/// FT-08.15: a precomposed Hangul syllable the face has no glyph for, whose
+/// conjoining jamo it has every glyph for, is drawn as those jamo — the
+/// Unicode Standard's §3.12 worked example, U+D4DB as U+1111 U+1171 U+11B6 —
+/// each with the syllable's cluster, so the first stands for the syllable and
+/// the page extracts it as typed; a face that covers the syllable keeps it
+/// whole.
+#[test]
+fn a_syllable_the_face_cannot_draw_is_drawn_as_its_jamo() {
+    const SYLLABLE: &str = "\u{D4DB}";
+    const JAMO: [char; 3] = ['\u{1111}', '\u{1171}', '\u{11B6}'];
+    let drawn = |face: &Face| -> Vec<(u16, String)> {
+        let program = face.build();
+        let sfnt = Sfnt::parse(&program).expect("a valid sfnt");
+        let (_, runs) = Shaper::new(&sfnt).shape_text(SYLLABLE, BaseDirection::LeftToRight);
+        runs.iter()
+            .flat_map(|run| place(SYLLABLE, run, 12.0))
+            .map(|glyph| (glyph.id, glyph.text))
+            .collect()
+    };
+    let extracted = |face: &Face, name: &str| -> String {
+        authored(name, document(face, SYLLABLE, BaseDirection::LeftToRight))
+            .page(0)
+            .expect("a page")
+            .text()
+            .plain_text()
+    };
+
+    let jamo = Face::new("Fixture Hangul Jamo", &JAMO.iter().collect::<String>());
+    let glyphs: Vec<u16> = JAMO
+        .iter()
+        .map(|c| jamo.glyph_of(*c).expect("the face maps each jamo"))
+        .collect();
+    assert_eq!(
+        drawn(&jamo),
+        [
+            (glyphs[0], SYLLABLE.to_string()),
+            (glyphs[1], String::new()),
+            (glyphs[2], String::new())
+        ],
+        "the syllable was not drawn as its jamo, the first standing for it"
+    );
+    let text = extracted(&jamo, "a Hangul syllable drawn as its jamo");
+    assert!(text.contains(SYLLABLE), "{text:?}");
+    assert!(!JAMO.iter().any(|c| text.contains(*c)), "{text:?}");
+
+    let whole = Face::new(
+        "Fixture Hangul",
+        &[SYLLABLE.to_string(), JAMO.iter().collect()].concat(),
+    );
+    let syllable = whole
+        .glyph_of('\u{D4DB}')
+        .expect("the face maps the syllable");
+    assert_eq!(drawn(&whole), [(syllable, SYLLABLE.to_string())]);
+    let text = extracted(&whole, "a Hangul syllable drawn whole");
+    assert!(text.contains(SYLLABLE), "{text:?}");
+}

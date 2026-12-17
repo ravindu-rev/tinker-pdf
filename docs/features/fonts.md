@@ -1397,6 +1397,16 @@ What it does:
   never reaches a renderer; script itemization; `locl`/`ccmp`/`rlig`/`liga`/
   `clig`/`calt`, then `kern`/`dist`/`curs`/`mark`/`mkmk`; a cluster on every
   glyph that is a byte offset into the caller's own text.
+- **A Hangul syllable a face cannot draw.** A precomposed syllable, U+AC00 to
+  U+D7A3, that the face has no glyph for, and whose conjoining jamo it has
+  every glyph for, is drawn as those jamo, decomposed by the Unicode
+  Standard's arithmetic (§3.12, `unicode::hangul_decomposition`), in every
+  run whatever its plan. Each jamo keeps the syllable's cluster, so the first
+  stands for the syllable and the text extracts as typed
+  (`crates/tinker-pdf/tests/shaped_creation.rs`'s
+  `a_syllable_the_face_cannot_draw_is_drawn_as_its_jamo`, in the default and
+  `bundled-fonts` builds); a face that covers the syllable draws it whole,
+  and one missing a jamo draws the syllable as its `cmap` gives it.
 - **UAX #9.** Level resolution per paragraph, bracket pairs, mirroring, and
   L1/L2 per *line*, as a function the caller applies after breaking — because
   only the caller knows where a line ends.
@@ -2244,10 +2254,6 @@ What it does **not** do, each named so it is a backlog and not a mystery:
 - **Canonical ordering.** What is done above is decomposition and not NFD: the
   `Canonical_Combining_Class` sort that would follow it is not applied. No
   case in the corpus is known to need it, so it is a gap rather than a cause.
-- **Hangul.** Its decomposition is arithmetic rather than tabulated (UAX #15
-  §3.12) and `UnicodeData.txt` lists none, so a Hangul syllable is not
-  decomposed. Hangul does not reach the Brahmic plan anyway; the row is here
-  so the absence is a decision.
 - **Tai Tham's residue is one glyph and six positions, and the face cannot
   draw either.** `TestShapeLana`'s gid311 (`uni1A78`) is expected where this
   crate produces gid314, the glyph `cmap` gives U+1A7B, in fifteen cases, and

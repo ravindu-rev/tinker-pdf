@@ -1135,7 +1135,7 @@ loses no passing case, so it is **not** applied: FT-08.16 records the gap in
     syllables; a Kannada `shape_text` fuzz seed.
 13. **FT-08.14, final reordering** (landed). `indic.rs`'s
     `each_reph_position_is_the_specifications`; `SHKNDA-2/12` still passes.
-14. **FT-08.15, Hangul.** `unicode.rs`'s
+14. **FT-08.15, Hangul** (landed). `unicode.rs`'s
     `a_hangul_syllable_decomposes_by_arithmetic`; `shaped_creation.rs`'s
     `a_syllable_the_face_cannot_draw_is_drawn_as_its_jamo`, in both builds.
 15. **FT-08.16, canonical ordering**, not applied: `fonts.md` carries

@@ -835,9 +835,10 @@ impl Script {
 /// order, and a sort applied on the strength of a guess would reorder marks
 /// this crate has no fixture for. `docs/features/fonts.md` records the gap.
 ///
-/// Hangul syllables decompose too, and **not here**: UAX #15 §3.12 states
-/// their mapping arithmetically and `UnicodeData.txt` lists none, so a Hangul
-/// syllable comes back `None` rather than as its jamo.
+/// Hangul syllables decompose too, and **not here**: the Unicode Standard's
+/// §3.12 states their mapping arithmetically and `UnicodeData.txt` lists none,
+/// so a Hangul syllable comes back `None` rather than as its jamo, and
+/// [`hangul_decomposition`] is the arithmetic.
 #[must_use]
 pub(crate) fn canonical_decomposition(c: char) -> Option<&'static [char]> {
     CANONICAL_DECOMPOSITION
@@ -845,6 +846,38 @@ pub(crate) fn canonical_decomposition(c: char) -> Option<&'static [char]> {
         .ok()
         .and_then(|at| CANONICAL_DECOMPOSITION.get(at))
         .map(|(_, parts)| *parts)
+}
+
+/// A precomposed Hangul syllable's conjoining jamo — its leading consonant,
+/// its vowel and, where it has one, its trailing consonant — or `None` for any
+/// character outside U+AC00 to U+D7A3.
+///
+/// The Unicode Standard's §3.12, *Hangul Syllable Decomposition*, which
+/// states the mapping as arithmetic rather than as a table: with `SBase`
+/// U+AC00, `LBase` U+1100, `VBase` U+1161, `TBase` U+11A7, `TCount` 28,
+/// `NCount` 588 and `SCount` 11 172, a syllable `S` is `LBase + (S − SBase) /
+/// NCount`, `VBase + ((S − SBase) % NCount) / TCount` and, where `(S − SBase) %
+/// TCount` is not 0, `TBase` plus it. The standard's worked example takes
+/// U+D4DB to U+1111 U+1171 U+11B6.
+#[must_use]
+pub(crate) fn hangul_decomposition(c: char) -> Option<(char, char, Option<char>)> {
+    const S_BASE: u32 = 0xAC00;
+    const L_BASE: u32 = 0x1100;
+    const V_BASE: u32 = 0x1161;
+    const T_BASE: u32 = 0x11A7;
+    const T_COUNT: u32 = 28;
+    const N_COUNT: u32 = 588;
+    const S_COUNT: u32 = 11_172;
+    let index = (c as u32)
+        .checked_sub(S_BASE)
+        .filter(|index| *index < S_COUNT)?;
+    let lead = char::from_u32(L_BASE + index / N_COUNT)?;
+    let vowel = char::from_u32(V_BASE + (index % N_COUNT) / T_COUNT)?;
+    let trail = match index % T_COUNT {
+        0 => None,
+        t => Some(char::from_u32(T_BASE + t)?),
+    };
+    Some((lead, vowel, trail))
 }
 
 include!(concat!(env!("OUT_DIR"), "/ucd.rs"));
@@ -1214,6 +1247,47 @@ mod tests {
         for c in ['a', 'A', '1', '\u{0301}', '\u{0903}', '(', '\u{0378}'] {
             assert_eq!(general_class(c), None, "{c:?}");
         }
+    }
+
+    /// FT-08.15: a precomposed Hangul syllable's jamo, by the Unicode
+    /// Standard's §3.12 arithmetic, its worked example held.
+    #[test]
+    fn a_hangul_syllable_decomposes_by_arithmetic() {
+        use super::hangul_decomposition;
+        // The Unicode Standard's §3.12 worked example: U+D4DB is U+1111
+        // U+1171 U+11B6.
+        assert_eq!(
+            hangul_decomposition('\u{D4DB}'),
+            Some(('\u{1111}', '\u{1171}', Some('\u{11B6}')))
+        );
+        // The first syllable has no trailing consonant, and the last has the
+        // last of each.
+        assert_eq!(
+            hangul_decomposition('\u{AC00}'),
+            Some(('\u{1100}', '\u{1161}', None))
+        );
+        assert_eq!(
+            hangul_decomposition('\u{D7A3}'),
+            Some(('\u{1112}', '\u{1175}', Some('\u{11C2}')))
+        );
+        // Every syllable has its two or three, in the jamo blocks, and nothing
+        // either side of the range has any.
+        for code in 0xAC00..=0xD7A3u32 {
+            let syllable = char::from_u32(code).expect("a syllable is a character");
+            let (lead, vowel, trail) =
+                hangul_decomposition(syllable).expect("every syllable decomposes");
+            assert!(('\u{1100}'..='\u{1112}').contains(&lead), "{syllable}");
+            assert!(('\u{1161}'..='\u{1175}').contains(&vowel), "{syllable}");
+            assert!(
+                trail.is_none_or(|trail| ('\u{11A8}'..='\u{11C2}').contains(&trail)),
+                "{syllable}"
+            );
+        }
+        for c in ['\u{ABFF}', '\u{D7A4}', '\u{1100}', 'a'] {
+            assert_eq!(hangul_decomposition(c), None, "{c:?}");
+        }
+        // And the canonical table holds none, which is why this is separate.
+        assert_eq!(super::canonical_decomposition('\u{D4DB}'), None);
     }
 
     /// `Ps` and `Pi` from `UnicodeData.txt`: every opening bracket rule N0
