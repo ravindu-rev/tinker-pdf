@@ -566,6 +566,13 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "template_values_are_stable_across_targets",
     },
+    // FT-28.6: a page's image listing — one image placed on every path, by
+    // the page's content, a tiling cell, a soft mask's group and an
+    // annotation's appearance, and a JPEG 2000 image's opacity channel.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "the_image_listing_is_stable_across_targets",
+    },
 ];
 
 /// `cargo xtask determinism`: the roster against its files.

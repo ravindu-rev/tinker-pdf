@@ -8431,3 +8431,249 @@ fn template_values_are_stable_across_targets() {
          const TEMPLATE_VALUES: &str = \"{hash}\";\n"
     );
 }
+
+// ---- the image listing (FT-28) ------------------------------------------------
+
+/// What `the_image_listing_is_stable_across_targets` hashes: the placements,
+/// paths and opacity channel its page's images list, recorded from the first
+/// target it runs on, which prints the line to paste, and held on every
+/// other.
+const IMAGE_LISTING: &str = "096b517973ce60c85211b174c0ae3fbbfdccc97992d4119183e9750b1d6e763d";
+
+/// T.800 J.10's 1 by 9 codestream — the filters crate's committed
+/// `annex-j10.j2c`, read beside the facade's manifest, where the
+/// `wasm32-wasip1` runner grants it — in a JP2 whose four-column `pclr` maps
+/// its one component through 256 entries, entry `i` being
+/// `(i, 255 − i, i / 2, 3i mod 256)`, and whose `cdef` types the fourth
+/// channel `kind`: 1 opacity, 2 premultiplied opacity (T.800 I.5.3.4 to
+/// I.5.3.6).
+fn j10_with_opacity(kind: u16) -> Vec<u8> {
+    let codestream = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../tinker-pdf-filters/tests/jpx/annex-j10.j2c"
+    ))
+    .expect("T.800 J.10's codestream");
+    let jp2_box = |name: &[u8; 4], body: &[u8]| {
+        let mut out = u32::try_from(body.len() + 8)
+            .expect("a small box")
+            .to_be_bytes()
+            .to_vec();
+        out.extend_from_slice(name);
+        out.extend_from_slice(body);
+        out
+    };
+    let mut pclr = vec![0x01, 0x00, 4, 7, 7, 7, 7]; // NE = 256, NPC = 4, 8-bit unsigned
+    for i in 0..=255u8 {
+        pclr.extend_from_slice(&[i, 255 - i, i / 2, i.wrapping_mul(3)]);
+    }
+    let cmap: Vec<u8> = (0..4u8).flat_map(|column| [0, 0, 1, column]).collect();
+    let mut cdef = 4u16.to_be_bytes().to_vec();
+    for (channel, typ, association) in [(0u16, 0u16, 1u16), (1, 0, 2), (2, 0, 3), (3, kind, 0)] {
+        for field in [channel, typ, association] {
+            cdef.extend_from_slice(&field.to_be_bytes());
+        }
+    }
+    let mut ihdr = 9u32.to_be_bytes().to_vec();
+    ihdr.extend_from_slice(&1u32.to_be_bytes());
+    ihdr.extend_from_slice(&[0, 1, 7, 7, 0, 0]);
+    let mut header = jp2_box(b"ihdr", &ihdr);
+    header.extend(jp2_box(b"colr", &[1, 0, 0, 0, 0, 0, 16])); // EnumCS 16, sRGB
+    header.extend(jp2_box(b"pclr", &pclr));
+    header.extend(jp2_box(b"cmap", &cmap));
+    header.extend(jp2_box(b"cdef", &cdef));
+    let mut file = vec![0, 0, 0, 12, b'j', b'P', b' ', b' ', 0x0D, 0x0A, 0x87, 0x0A];
+    file.extend(jp2_box(b"ftyp", b"jp2 \0\0\0\0jp2 "));
+    file.extend(jp2_box(b"jp2h", &header));
+    file.extend(jp2_box(b"jp2c", &codestream));
+    file
+}
+
+/// The page the image listing's fingerprint reads, built here: one grey
+/// image drawn on every path a placement has — the page's content under a
+/// turned CTM, a tiling pattern's cell through the pattern's `/Matrix`, a
+/// soft mask's group through `/G`'s `/Matrix` at the CTM of the `gs` that
+/// installs it, and a stamp's appearance turned by its `/Matrix` and fitted
+/// onto a `/Rect` of fractional size, second in `/Annots` — and J.10's
+/// codestream in a JP2 whose `cdef` types a premultiplied opacity channel,
+/// under `/SMaskInData 2`.
+fn image_listing_page() -> Vec<u8> {
+    let content = b"q 0.866025 0.5 -0.5 0.866025 30 20 cm 12 0 0 9 0 0 cm /Im0 Do Q\n\
+        /Pattern cs /P0 scn 0 0 60 60 re f\n\
+        q 1.25 0 0 0.75 5 6 cm /GS0 gs Q\n\
+        q 0.3 0 0 2.7 150 10 cm /Jp Do Q\n";
+    classic(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 160] /Contents 4 0 R \
+          /Annots [null 9 0 R] /Resources << /XObject << /Im0 5 0 R /Jp 11 0 R >> \
+          /Pattern << /P0 6 0 R >> /ExtGState << /GS0 7 0 R >> >> >>"
+            .to_vec(),
+        stream_object("", content),
+        stream_object(
+            "/Type /XObject /Subtype /Image /Width 3 /Height 2 /ColorSpace /DeviceGray \
+             /BitsPerComponent 8",
+            &[0x10, 0x30, 0x50, 0x70, 0x90, 0xB0],
+        ),
+        stream_object(
+            "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 10 10] \
+             /XStep 10.5 /YStep 12.25 /Matrix [0.5 0.25 -0.25 0.5 3 4] \
+             /Resources << /XObject << /Im0 5 0 R >> >>",
+            b"q 7 0 0 5 1 1 cm /Im0 Do Q",
+        ),
+        b"<< /Type /ExtGState /SMask << /Type /Mask /S /Luminosity /G 8 0 R >> >>".to_vec(),
+        stream_object(
+            "/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Matrix [1.5 0 0.3 1.2 7 9] \
+             /Group << /S /Transparency /CS /DeviceGray >> \
+             /Resources << /XObject << /Im0 5 0 R >> >>",
+            b"q 4 0 0 3 2 1 cm /Im0 Do Q",
+        ),
+        b"<< /Type /Annot /Subtype /Stamp /Rect [10.5 100.25 41.75 140.125] \
+          /AP << /N 10 0 R >> >>"
+            .to_vec(),
+        stream_object(
+            "/Type /XObject /Subtype /Form /BBox [0 0 3 7] /Matrix [0 1 -1 0 0 0] \
+             /Resources << /XObject << /Im0 5 0 R >> >>",
+            b"q 3 0 0 7 0 0 cm /Im0 Do Q",
+        ),
+        stream_object(
+            "/Type /XObject /Subtype /Image /Width 1 /Height 9 /Filter /JPXDecode \
+             /SMaskInData 2",
+            &j10_with_opacity(2),
+        ),
+    ])
+}
+
+/// A page's image listing as bytes: each image's reference, name, geometry
+/// and depth, every placement's numbers by their bits, every path with what
+/// it names, and the opacity channel's samples with what `cdef` and
+/// `/SMaskInData` say of it — every count as eight bytes, so a 32-bit target
+/// writes what a 64-bit one does.
+fn listing_bytes(images: &[tinker_pdf::PageImage]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let count = |out: &mut Vec<u8>, value: usize| {
+        out.extend_from_slice(&u64::try_from(value).expect("a count").to_be_bytes());
+    };
+    let reference = |out: &mut Vec<u8>, at: tinker_pdf::ObjRef| {
+        out.extend_from_slice(&at.num.to_be_bytes());
+        out.extend_from_slice(&at.gen.to_be_bytes());
+    };
+    count(&mut out, images.len());
+    for image in images {
+        match image.reference {
+            Some(at) => {
+                out.push(1);
+                reference(&mut out, at);
+            }
+            None => out.push(0),
+        }
+        count(&mut out, image.name.len());
+        out.extend_from_slice(&image.name);
+        out.extend_from_slice(&image.width.to_be_bytes());
+        out.extend_from_slice(&image.height.to_be_bytes());
+        out.push(image.bits_per_component);
+        out.push(image.components);
+        count(&mut out, image.placements.len());
+        for value in image.placements.iter().flatten() {
+            out.extend_from_slice(&value.to_bits().to_be_bytes());
+        }
+        count(&mut out, image.paths.len());
+        for path in &image.paths {
+            match *path {
+                tinker_pdf::ImagePath::Content => out.push(0),
+                tinker_pdf::ImagePath::TilingCell {
+                    pattern,
+                    xstep,
+                    ystep,
+                } => {
+                    out.push(1);
+                    reference(&mut out, pattern);
+                    out.extend_from_slice(&xstep.to_bits().to_be_bytes());
+                    out.extend_from_slice(&ystep.to_bits().to_be_bytes());
+                }
+                tinker_pdf::ImagePath::SoftMask { group } => {
+                    out.push(2);
+                    reference(&mut out, group);
+                }
+                tinker_pdf::ImagePath::Annotation { index } => {
+                    out.push(3);
+                    count(&mut out, index);
+                }
+                other => {
+                    out.push(4);
+                    let named = format!("{other:?}");
+                    count(&mut out, named.len());
+                    out.extend_from_slice(named.as_bytes());
+                }
+            }
+        }
+        match &image.opacity {
+            Some(opacity) => {
+                out.push(1);
+                count(&mut out, opacity.samples.len());
+                out.extend_from_slice(&opacity.samples);
+                out.push(u8::from(opacity.premultiplied));
+                match opacity.smask_in_data {
+                    Some(value) => {
+                        out.push(1);
+                        out.extend_from_slice(&value.to_be_bytes());
+                    }
+                    None => out.push(0),
+                }
+            }
+            None => out.push(0),
+        }
+    }
+    out
+}
+
+/// **The image listing is the same on every target** (FT-28.6, K-07): what
+/// `Page::images()` lists for a page drawing one image on every path a
+/// placement has — the content, a tiling pattern's cell, a soft mask's group
+/// and an annotation's appearance, each through transforms that are not
+/// whole — and a JPEG 2000 image with an opacity channel: every placement's
+/// numbers by their bits, every path, and the channel's samples, hashed to a
+/// committed value. A placement is a product of matrices — the content's, a
+/// cell's and a group's `/Matrix`, 12.5.5's fit onto `/Rect` — so a
+/// last-place difference between targets is another hash. Before it hashes,
+/// it holds the list to its two images, the grey one's four paths in the
+/// order drawn and the channel to the palette's fourth column over J.10.5's
+/// samples, so a page that stops listing fails rather than becomes the pin.
+#[test]
+fn the_image_listing_is_stable_across_targets() {
+    let document = Document::open(image_listing_page()).expect("it opens");
+    let images = document.page(0).expect("a page").images();
+    assert_eq!(images.len(), 2, "{images:#?}");
+    let (grey, jpx) = (&images[0], &images[1]);
+    assert!(
+        matches!(
+            grey.paths.as_slice(),
+            [
+                tinker_pdf::ImagePath::Content,
+                tinker_pdf::ImagePath::TilingCell { .. },
+                tinker_pdf::ImagePath::SoftMask { .. },
+                tinker_pdf::ImagePath::Annotation { index: 1 },
+            ]
+        ),
+        "{:?}",
+        grey.paths
+    );
+    assert_eq!(grey.placements.len(), 4);
+    assert_eq!(jpx.paths, [tinker_pdf::ImagePath::Content]);
+    let opacity = jpx.opacity.as_ref().expect("cdef types an opacity");
+    assert_eq!(
+        opacity.samples,
+        [47, 53, 56, 59, 32, 35, 32, 50, 71],
+        "3 × 101, 103, 104, 105, 96, 97, 96, 102 and 109, modulo 256"
+    );
+    assert!(opacity.premultiplied, "cdef's type 2");
+    assert_eq!(opacity.smask_in_data, Some(2));
+
+    let hash = sha(&listing_bytes(&images));
+    assert_eq!(
+        hash, IMAGE_LISTING,
+        "the page's image listing is not what it was. If two targets \
+         disagree, this is a determinism bug; if the listing changed on \
+         purpose, read it first, then paste:\n\n\
+         const IMAGE_LISTING: &str = \"{hash}\";\n"
+    );
+}

@@ -542,6 +542,25 @@ arithmetic on the label's box, and a column on its words' boxes. Before it
 hashes, it holds the values to be read, the guide's word reported and the
 label missed.
 
+**A page's image listing is pinned by its placements.**
+`the_image_listing_is_stable_across_targets` lists the images of a built page
+that draws one grey image on every path a placement has — the page's content
+under a turned CTM, a tiling pattern's cell through the pattern's `/Matrix`, a
+soft mask's group through `/G`'s `/Matrix` at the CTM of its `gs`, and a
+stamp's appearance turned and fitted onto a `/Rect` of fractional size — and a
+JPEG 2000 image whose `cdef` types a premultiplied opacity channel, T.800
+J.10's codestream (`annex-j10.j2c`, read where the `wasm32-wasip1` runner
+grants the decoder's fixtures) through a four-column palette, and holds the
+SHA-256 of what `Page::images()` returns to a committed value
+(`IMAGE_LISTING`): each image's reference, name, geometry and depth, every
+placement's six numbers by their bits, every path with the pattern, steps,
+group or annotation it names, and the opacity channel's samples with its
+type and `/SMaskInData`, every count as eight bytes. A placement is a product
+of matrices and 12.5.5's fit, so a last-place difference is another hash.
+Before it hashes, it holds the grey image's four paths in the order drawn and
+the channel to the palette's fourth column over J.10.5's samples, so a page
+that stops listing fails rather than becomes the pin.
+
 **The engine's own sRGB profile** is pinned as bytes too:
 `the_first_party_srgb_profile_is_one_byte_string_on_every_target` holds the
 SHA-256 of `tinker_pdf::SRGB_PROFILE` to a committed value. The profile is
@@ -640,7 +659,7 @@ document search's hits, a search pattern's hits under every switch, a
 selection's hits, quads and copied text, the five word-box formats' bytes,
 the links written from a page's detected links, every annotation's text, the
 inferred reading order with its regions, a page's vector data with its
-drawings and a template's values, its
+drawings and a template's values, a page's image listing, its
 display list's replay of every fingerprinted page, the same pages drawn
 progressively and paused every k events, and the same pages drawn
 through a warm and a starved document cache, and under a warm and a starved

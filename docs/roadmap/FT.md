@@ -477,18 +477,6 @@ list, each held to first-party evidence.
 | --- | --- | --- | --- | --- | --- |
 | FT-27.4 | measure | The annotation text's speed row: `extract the text of a page's annotations`, over a generated page carrying one annotation of each subtype FT-27.1 reads, sized into MS-04's window, joins MS-04's text group with its baseline entry; the row leaves the roadmap. *Note:* The bench file is the text group's. | `crates/tinker-pdf/benches/text.rs`, `crates/tinker-pdf/benches/baseline.json`, `docs/roadmap/FT.md`, `docs/ROADMAP.md` | `xtask/src/bench.rs` `the_committed_baseline_agrees_with_the_tree` holds the bench file and `baseline.json` to one list with the operation in its text group, and `cargo bench -p tinker-pdf` reports its time. | FT-27.3, MS-04 |
 
-## FT-28 — Image listing completeness
-
-**Image listing completeness**: images inside tiling-pattern cells, soft-mask groups and annotation appearances; a JPEG 2000 image's own opacity channel
-
-**Exit criterion.** fixtures for each placement path; the opacity channel equals the decoded component
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| FT-28.6 | test | The listing's determinism fingerprint (K-07): the placements, paths and opacity samples `Page::images()` returns for a fixture page drawing one image on every path, hashed and pinned, reproduced on every target; the row leaves the roadmap. *Note:* A change that later moves the pinned hash is checked against the specification and its design and records it again when correct, or is fixed as a bug (ruling 24); two targets that disagree are a determinism bug, never a pin to record. Where `xtask` keeps a determinism roster by then (K-07), the test joins it in this commit. | `crates/tinker-pdf/tests/determinism.rs`, `docs/features/determinism.md`, `docs/roadmap/FT.md`, `docs/ROADMAP.md` | `determinism.rs` `the_image_listing_is_stable_across_targets` (new) pins one SHA-256 and passes under `cargo test` on Linux and Windows (CI runs it on every pull request) and under `--target wasm32-wasip1` locally, recorded here. | FT-28.5, MS-11 |
-
 ## FT-29 — Image extraction as files
 
 **Image extraction as files**: the original encoded bytes passed through (JPEG, JPEG 2000, CCITT, JBIG2 as a stand-alone file), samples as PNG with the soft mask as alpha and the ICC profile embedded, and each placement's effective resolution
