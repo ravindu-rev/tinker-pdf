@@ -1758,6 +1758,20 @@ turned word, a clipped word, clamped and absent confidences, an empty page);
 and a word holding a tab or any line break stays one field of one record.
 Both build configurations run it.
 
+The XML word-box formats are held to their published schemas by a validator
+this repository owns (ruling 13): `crates/tinker-pdf/tests/word_box_support/xsd.rs`
+implements the XML Schema constructs ALTO 4.4's schema, the XLink schema it
+imports and PAGE XML 2019-07-15's schema use, over documents read with
+`tinker-pdf-xml`, and refuses every other construct by name when a schema
+loads. `crates/tinker-pdf/tests/word_box_schemas.rs` holds each construct by a
+hand-written schema with documents it accepts and documents it rejects for
+the construct's own reason, and each construct outside the list by a schema
+that fails to load naming it; and reads the published schemas, which are
+fetched rather than committed (`crates/tinker-pdf/tests/word-box-schemas/`,
+`THIRDPARTY.md`), holds each to its SHA-256, and validates a document of
+each format and rejects its defects, printing `word-box-schemas: RAN` when it
+read them and `SKIPPED` when it could not.
+
 Facade integration tests: `crates/tinker-pdf/tests/text_options.rs` (the
 text options through `Page::text()` on a written document, every type named
 from the facade), `text_serialize.rs` (`testdata/simple-text.pdf` written as

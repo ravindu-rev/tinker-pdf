@@ -1261,8 +1261,12 @@ the design's tables record it. Every source was read on 2026-11-13.
 | ALTO v4 | The XLink schema it imports, <http://www.loc.gov/standards/xlink/xlink.xsd>, "METS XLink Schema, v. 2", 3 180 bytes | v. 2 | `f1f5bb6003165cdd8f6c1fcc32f8fd1f965e1681010f3b9806d9460bcffa8a3c` |
 | PAGE XML | The PAGE content schema 2019-07-15, <https://www.primaresearch.org/schema/PAGE/gts/pagecontent/2019-07-15/pagecontent.xsd>, 85 826 bytes | 2019-07-15 | `5d7da5af5f5e06d3b9cd1e78b407ffca1862f78ad9823ed89c302fb6409932d5` |
 
-**The three schemas are fetched, never committed** (ROADMAP step FT-24.2),
-for their licences. ALTO 4.4's file names Creative Commons
+**The three schemas are fetched, never committed**, for their licences:
+`crates/tinker-pdf/tests/word-box-schemas/fetch.sh` fetches them into
+`target/` and checks each against its SHA-256 above, and
+`crates/tinker-pdf/tests/word_box_schemas.rs` checks each again before it
+reads them into the test-side validator; the directory's `README.md` says how
+to run it. ALTO 4.4's file names Creative Commons
 Attribution-ShareAlike 4.0 as its licence, which `deny.toml` does not admit;
 the sentence beside it, that the editorial board has waived all rights to it,
 names no licence, and which of the two governs is the owner's to read before
