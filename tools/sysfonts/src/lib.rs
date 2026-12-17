@@ -7,7 +7,9 @@
 //! facade alone, as `xtask`'s `TOOLS` table holds every tool to, describes a
 //! face through what the facade hands back about one
 //! ([`tinker_pdf::describe_faces`]), and decides which face a request is
-//! drawn with by [`policy`], which is pure.
+//! drawn with by [`policy`], which is pure. [`SystemFontProvider`] is the
+//! provider over a machine's font directories, or the roots a caller names,
+//! that answers through it.
 //!
 //! Feature documentation: `docs/features/fonts.md`, "System fonts".
 
@@ -15,5 +17,7 @@
 #![warn(missing_docs)]
 
 pub mod policy;
+pub mod provider;
 
 pub use policy::{normalise, resolve, Normalised, Query};
+pub use provider::{SkipReason, Skipped, SystemFontProvider};

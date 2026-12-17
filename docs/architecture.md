@@ -68,7 +68,7 @@ tinker-pdf-render   → content, raster, font, color
 tinker-pdf          → every crate above but math, unicode and the four face crates
 tinker-pdf-ffi      → tinker-pdf
 
-tools: pdfcmp, tpdf, sysfonts (each on the facade and nothing below it)
+tools: pdfcmp, tpdf, sysfonts (each on the facade and nothing below it; tpdf on sysfonts too)
 ```
 
 **The leaf crates** — `filters`, `crypto`, `font`, `color`, `raster`,
@@ -226,8 +226,9 @@ Convenient shortcuts between crates are how seams die.
 | `tinker-pdf-ffi` | C ABI | [bindings](features/bindings.md) | — |
 
 Tools: `tpdf` (the CLI over the facade, whose `render` writes a `.png` a
-page through `Bitmap::to_png` and whose writing commands save through
-`write::save`) and `pdfcmp` (perceptual comparator), both
+page through `Bitmap::to_png`, whose writing commands save through
+`write::save`, and whose `--fonts system` installs `sysfonts`' provider) and
+`pdfcmp` (perceptual comparator), both
 described in [verification.md](verification.md), and `sysfonts`, the crate
 `tinker-pdf-sysfonts`, the host's system-font provider and its pure mapping
 policy ([fonts](features/fonts.md), H-24), the one tool published to

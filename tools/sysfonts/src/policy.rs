@@ -9,7 +9,11 @@
 //!
 //! **The order of evidence**, decided once: the first step that yields a
 //! face answers, and a step yields only faces that draw the characters the
-//! query names, where it names any ([`Query::characters`]).
+//! query names, where it names any ([`Query::characters`]). No step yields a
+//! face that draws no character at all — a colour emoji face whose glyphs
+//! have no outlines, or one whose tables do not read — since it would draw
+//! nothing whatever it was asked for, and answering it would keep the page
+//! from reporting the font as undrawn.
 //!
 //! 1. **The family the name names** ([`normalise`]), then the style within
 //!    it: the face whose weight and slope are the query's, else the nearest
@@ -23,7 +27,10 @@
 //! 4. **Likeness**: every face but ornamental, script and symbol ones,
 //!    ranked by the PANOSE distance where the query has a PANOSE and
 //!    otherwise by `sFamilyClass` against the serif flag; then by fixed
-//!    pitch, weight and slope.
+//!    pitch, weight and slope. A PANOSE whose family kind, its first digit,
+//!    is 0 or 1 (*any*, *no fit*) classifies nothing, since the other nine
+//!    digits mean what the kind says they mean: a query's is ranked as no
+//!    PANOSE, and a face's is past every face whose PANOSE classifies it.
 //! 5. **None.**
 //!
 //! A symbolic simple font is answered by step 1 alone, since a text face
@@ -38,14 +45,14 @@
 //!
 //! A tie between faces goes to the face whose family name, read as
 //! [`normalise`] reads one, sorts first, and then to the one first in the
-//! slice: the provider hands its faces over ordered by path and member, so a
-//! tie breaks the same way on every run and every machine.
+//! slice: the provider hands its faces over ordered by family, path and
+//! member, so a tie breaks the same way on every run and every machine.
 
 use tinker_pdf::{CharacterCollection, FaceDescription, FontRequest};
 
 /// What a request for a face says about the font it is to draw, and nothing
 /// the provider guesses (`docs/design/system-fonts.md`, "Its inputs").
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Query {
     /// The base font's name as the document gives it; [`normalise`] reads
     /// its family and style off it.
@@ -660,8 +667,9 @@ fn chain(script: [u8; 4]) -> &'static [&'static str] {
 }
 
 /// The face's family as names are compared: its family name, or its full or
-/// PostScript name where it states none.
-fn family_key(face: &FaceDescription) -> String {
+/// PostScript name where it states none. The provider orders its faces by
+/// it before their paths.
+pub(crate) fn family_key(face: &FaceDescription) -> String {
     key(face
         .family
         .as_deref()
@@ -711,12 +719,12 @@ fn is_decorative(face: &FaceDescription) -> bool {
 }
 
 /// What step 4 ranks a face by, the smaller the nearer: the PANOSE distance
-/// where the query has a PANOSE, `sFamilyClass` against the serif flag
-/// otherwise; then a fixed pitch that differs, the weight's distance and a
-/// slope that differs.
+/// where the query has a PANOSE that classifies, `sFamilyClass` against the
+/// serif flag otherwise; then a fixed pitch that differs, the weight's
+/// distance and a slope that differs.
 fn likeness(query: &Query, target: (u16, bool), face: &FaceDescription) -> (u32, u32, u32, u32) {
-    let primary = match &query.panose {
-        Some(want) => panose_distance(want, face.panose.as_ref()),
+    let primary = match classifying(query.panose.as_ref()) {
+        Some(want) => panose_distance(want, classifying(face.panose.as_ref())),
         None => class_distance(query.serif, face.family_class),
     };
     let (weight, italic) = style(face);
@@ -728,11 +736,19 @@ fn likeness(query: &Query, target: (u16, bool), face: &FaceDescription) -> (u32,
     )
 }
 
+/// A PANOSE that classifies a face: one whose family kind is a kind, 2 or
+/// more. The other nine digits mean what the kind says they mean, so under
+/// a kind of 0 (*any*) or 1 (*no fit*) — the zeros of a face that classifies
+/// nothing, whose `OS/2` holds the ten bytes all the same — they say nothing.
+fn classifying(panose: Option<&[u8; 10]>) -> Option<&[u8; 10]> {
+    panose.filter(|digits| digits[0] >= 2)
+}
+
 /// The PANOSE distance between the query's digits `want` and a face's
 /// `have`: each digit that differs counts one, the family kind, serif
 /// style, weight and proportion two, and a digit of 0 or 1 (*any*, *no fit*)
-/// differs from none. A face that states no PANOSE is past every face that
-/// states one.
+/// differs from none. A face whose PANOSE classifies nothing
+/// ([`classifying`]) is past every face whose PANOSE classifies it.
 fn panose_distance(want: &[u8; 10], have: Option<&[u8; 10]>) -> u32 {
     let Some(have) = have else {
         return 15;
@@ -793,9 +809,10 @@ struct Search<'a> {
 }
 
 impl Search<'_> {
-    /// Whether `face` draws every character the query names.
+    /// Whether `face` draws a character, and every character the query
+    /// names.
     fn draws(&self, face: &FaceDescription) -> bool {
-        self.query.characters.iter().all(|&c| face.draws(c))
+        !face.drawn.is_empty() && self.query.characters.iter().all(|&c| face.draws(c))
     }
 
     /// The faces, in tie order, of which `keep` holds and which draw the

@@ -13,6 +13,9 @@ publish = false
 
 [dependencies]
 tinker-pdf = { workspace = true }
+# `--fonts system`: the host's provider over the machine's installed faces,
+# outside the engine crates (H-24).
+tinker-pdf-sysfonts = { workspace = true }
 
 [features]
 # Passed straight through, so `--fonts bundled` has something to mean. `tpdf`

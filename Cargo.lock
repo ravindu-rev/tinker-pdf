@@ -790,6 +790,7 @@ name = "tpdf"
 version = "0.0.1"
 dependencies = [
  "tinker-pdf",
+ "tinker-pdf-sysfonts",
 ]
 
 [[package]]

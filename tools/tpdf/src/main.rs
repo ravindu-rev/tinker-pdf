@@ -35,13 +35,14 @@ macro_rules! say {
 }
 
 use tinker_pdf::{
-    BilevelCodec, Bitmap, CosDocument, Dict, Document, FontPolicy, HeaderEvidence,
+    BilevelCodec, Bitmap, CosDocument, Dict, Document, FontPolicy, FontProvider, HeaderEvidence,
     InferenceOptions, InferredOrder, LadderLevel, NetpbmKind, ObjRef, Object, OrderedText, Page,
     PageTables, Parallelism, PixelFormat, ReadingOrder, RenderOptions, Sanitise, Screening,
     SearchSources, SimpleFontProvider, StreamObj, StructureTree, TableEvidence, TableSource,
     TextFormat, TextWriter, Tier, WriteMode, WriteOptions, XrefEntry,
 };
 use tinker_pdf::{LayoutMode, LayoutOptions, LayoutText, LineEnding, PageBreak, TextEncoding};
+use tinker_pdf_sysfonts::SystemFontProvider;
 
 const USAGE: &str = "\
 tpdf — inspect and convert PDFs with the tinker-pdf engine
@@ -108,6 +109,9 @@ options:
   --fonts PATH a face, or a directory of faces, for documents that embed none
   --fonts bundled
                the faces this build carries; refused unless it carries any
+  --fonts system
+               the faces this machine has installed, searched at the first
+               face a document asks for; a bundled build's faces after them
   --password P the password to open an encrypted file with
   --stages     with probe, each page's render taken apart into announced,
                timed stages: lookup, fonts, images, record, draw, annotations
@@ -1071,10 +1075,18 @@ impl Options {
     /// term in any corpus's warning count, which is why the corpus runner
     /// measures both with and without: a number that is mostly "this build
     /// ships no fonts" says very little about the engine.
-    fn font_provider(&self) -> Result<Option<Arc<SimpleFontProvider>>, String> {
+    fn font_provider(&self) -> Result<Option<Arc<dyn FontProvider>>, String> {
         let Some(path) = self.fonts.as_deref() else {
             return Ok(None);
         };
+
+        // `--fonts system` is not a path either: the host's provider over
+        // this machine's font directories (`tinker-pdf-sysfonts`), which
+        // reads nothing until a document asks for a face. The facade asks a
+        // `bundled-fonts` build's own faces after it.
+        if path == SYSTEM {
+            return Ok(Some(Arc::new(SystemFontProvider::new(Vec::new()))));
+        }
 
         // `--fonts bundled` is not a path: it means "whatever faces this build
         // carries", which the facade supplies without a provider at all. It
@@ -1190,7 +1202,7 @@ fn open(
     path: &str,
     reads: Reads,
     password: Option<&str>,
-    fonts: Option<&Arc<SimpleFontProvider>>,
+    fonts: Option<&Arc<dyn FontProvider>>,
 ) -> Result<(Document, Option<Arc<source::FileSource>>), String> {
     let (doc, kept) = match reads {
         Reads::OnDemand => source::open_on_demand(path).map_err(|unopened| match unopened {
@@ -1219,7 +1231,7 @@ fn open_bytes(
     path: &str,
     bytes: Arc<[u8]>,
     password: Option<&str>,
-    fonts: Option<&Arc<SimpleFontProvider>>,
+    fonts: Option<&Arc<dyn FontProvider>>,
 ) -> Result<Document, String> {
     let doc = Document::open(bytes).map_err(|e| format!("{path}: {e:?}"))?;
     prepared(path, doc, password, fonts)
@@ -1230,7 +1242,7 @@ fn prepared(
     path: &str,
     doc: Document,
     password: Option<&str>,
-    fonts: Option<&Arc<SimpleFontProvider>>,
+    fonts: Option<&Arc<dyn FontProvider>>,
 ) -> Result<Document, String> {
     let doc = match fonts {
         Some(provider) => doc.with_fonts(provider.clone()),
@@ -2876,7 +2888,7 @@ fn metamorphic(
     marks: &mut Marks,
     doc: &Document,
     options: &Options,
-    fonts: Option<&Arc<SimpleFontProvider>>,
+    fonts: Option<&Arc<dyn FontProvider>>,
 ) {
     if doc.page_count() == 0 {
         for name in ["rotate", ROTATE_WATCH_NAME, "crop", "dpi"] {
@@ -2971,7 +2983,7 @@ fn rotation(
     doc: &Document,
     base: &Bitmap,
     render: &RenderOptions,
-    fonts: Option<&Arc<SimpleFontProvider>>,
+    fonts: Option<&Arc<dyn FontProvider>>,
 ) -> Measured {
     let mut editor = doc.editor();
     if !editor.rotate_page(0, 90) {
@@ -3031,7 +3043,7 @@ fn cropping(
     page: &Page,
     base: &Bitmap,
     render: &RenderOptions,
-    fonts: Option<&Arc<SimpleFontProvider>>,
+    fonts: Option<&Arc<dyn FontProvider>>,
 ) -> Relation {
     let (x0, y0, x1, y1) = page.crop_box();
     let (width, height) = (x1 - x0, y1 - y0);
@@ -3229,6 +3241,9 @@ const PROBE_VERSION: u32 = 7;
 
 /// The `--fonts` value meaning "whatever faces this build carries".
 const BUNDLED: &str = "bundled";
+
+/// The `--fonts` value meaning "the faces this machine has installed".
+const SYSTEM: &str = "system";
 
 /// Whether this build carries the bundled faces: the twelve Liberation
 /// faces and the four CJK ones.
@@ -3533,7 +3548,7 @@ fn probe(options: &Options) -> Result<(), String> {
     Ok(())
 }
 
-fn probe_one(options: &Options, path: &str, fonts: Option<&Arc<SimpleFontProvider>>) {
+fn probe_one(options: &Options, path: &str, fonts: Option<&Arc<dyn FontProvider>>) {
     probe_to(&mut std::io::stdout().lock(), options, path, fonts);
 }
 
@@ -3545,7 +3560,7 @@ fn probe_to(
     out: &mut dyn std::io::Write,
     options: &Options,
     path: &str,
-    fonts: Option<&Arc<SimpleFontProvider>>,
+    fonts: Option<&Arc<dyn FontProvider>>,
 ) {
     let started = std::time::Instant::now();
     say!(out, "probe {PROBE_VERSION}");
@@ -5198,6 +5213,32 @@ mod tests {
                 "`--jobs {raw}` must be refused"
             );
         }
+    }
+
+    /// **`--fonts system` is a provider, not a path** (FT-13.4): the word
+    /// installs the host's provider over this machine's font directories,
+    /// which reads nothing until a document asks for a face — so this test
+    /// reads none of the machine's fonts — though no file or directory named
+    /// `system` is beside it; the same name spelled as a path is a path, and
+    /// there is none. The usage text says what the word means.
+    #[test]
+    fn fonts_system_is_a_provider_not_a_path() {
+        let args = |list: &[&str]| -> Vec<String> { list.iter().map(|s| s.to_string()).collect() };
+        assert!(!Path::new("system").exists(), "nothing of the name here");
+        let system = Options::parse(&args(&["--fonts", "system", "a.pdf"])).expect("parses");
+        let provider = system.font_provider().expect("not refused as a path");
+        assert!(provider.is_some(), "a provider is installed");
+
+        let path = Options::parse(&args(&["--fonts", "./system", "a.pdf"])).expect("parses");
+        assert_eq!(
+            path.font_provider().err().as_deref(),
+            Some("--fonts ./system: no such file or directory"),
+            "a path is still a path"
+        );
+        assert!(
+            USAGE.contains("--fonts system\n               the faces this machine has installed"),
+            "the usage names the word"
+        );
     }
 
     /// **`--overprint` sets the switch and nothing else** (RC-03.4): parsed, it

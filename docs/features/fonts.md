@@ -1262,15 +1262,18 @@ one of whose tables runs past the bytes, is written as nothing.
 `tools/sysfonts`, the crate `tinker-pdf-sysfonts`, is a host's: outside the
 engine crates and on the facade alone (ruling 11, H-24; `xtask`'s `TOOLS`
 holds it there), published beside the engine's crates and after the facade
-([design](../design/system-fonts.md)). Its `policy` is pure — no file, clock
-or environment is read — and answers which of a host's described faces a font
-a document does not embed is drawn with, or none: `policy::resolve` takes a
-`Query` — a request's name, its bold, italic, serif, fixed-pitch and symbolic
-flags, a composite font's character collection, its PANOSE and family class
-(`Query::of` reads them from a `FontRequest`), and the scripts its text
-covers by ISO 15924 code, whether that text holds emoji and the characters it
-names — and the faces as `describe_faces` describes them, and answers an
-index into them.
+([design](../design/system-fonts.md)). It holds a pure policy and the
+provider that answers through it; the engine itself still reads no font
+directory.
+
+*The policy.* `policy` is pure — no file, clock or environment is read — and
+answers which of a host's described faces a font a document does not embed is
+drawn with, or none: `policy::resolve` takes a `Query` — a request's name, its
+bold, italic, serif, fixed-pitch and symbolic flags, a composite font's
+character collection, its PANOSE and family class (`Query::of` reads them from
+a `FontRequest`), and the scripts its text covers by ISO 15924 code, whether
+that text holds emoji and the characters it names — and the faces as
+`describe_faces` describes them, and answers an index into them.
 
 *The name.* `policy::normalise` drops a subset prefix, six capitals and `+`;
 reads a style after a comma (`,Bold`, `,Italic`, `,BoldItalic`, `,Regular`);
@@ -1282,32 +1285,86 @@ compared with each face's family, full name and PostScript name with spaces,
 hyphens and underscores removed and ASCII case folded; the flags set the
 weight and the slope where the name states none.
 
-*The order of evidence.* The first step that yields a face answers, and a
-step yields only faces that draw every character the query names, where it
-names any. Step 1 takes the family the name names, and in it the face whose
-weight and slope are the query's, else the nearest weight of its slope, else
-the family's regular face. Step 2 takes a composite font in one of the
-registry's five collections — `Adobe-Japan1`, `-GB1`, `-CNS1`, `-Korea1` and
-`-KR` — to its region's default families for the serif flag, in the design's
-table's order, and then to the face its code-page bits name the region of
-(17 Japan, 18 Simplified Chinese, 20 Traditional Chinese, 19 and 21 Korea)
-that is likest. Step 3 walks each script's chain, `Noto Sans` and `Noto Serif`
-of the script and then each system's own families, then the emoji chain —
-`Noto Emoji`, `Segoe UI Emoji`, `Segoe UI Symbol`, `DejaVu Sans` — and then
-takes the likest face that draws every character named. Step 4 ranks every
-face but ornamental, script and symbol ones (`sFamilyClass` 9, 10 and 12) by
-PANOSE distance where the query has one — each digit that differs counting
-one, the family kind, serif style, weight and proportion two, and a digit of
-0 or 1 differing from none, a face with no PANOSE past every face with one —
-and otherwise by `sFamilyClass` against the serif flag, classes 1 to 5 and 7
-serif and 8 sans serif; then by fixed pitch, weight and slope. A tie goes to
-the face whose family sorts first, then to the face first in the slice. A
-symbolic simple font is answered by step 1 alone; a composite font in a
-registry collection only with a face of its region, by steps 1 and 2; one in
-any other collection only where the query names its characters, by steps 1,
-3 and 4; and a query no step answers is declined, which leaves the page
+*The order of evidence.* The first step that yields a face answers, and a step
+yields only faces that draw every character the query names, where it names
+any, and never a face that draws no character at all — a colour emoji face
+whose glyphs have no outlines, or one whose tables do not read — which would
+draw nothing whatever it was asked for. Step 1 takes the family the name
+names, and in it the face whose weight and slope are the query's, else the
+nearest weight of its slope, else the family's regular face. Step 2 takes a
+composite font in one of the registry's five collections — `Adobe-Japan1`,
+`-GB1`, `-CNS1`, `-Korea1` and `-KR` — to its region's default families for
+the serif flag, in the design's table's order, and then to the face its
+code-page bits name the region of (17 Japan, 18 Simplified Chinese, 20
+Traditional Chinese, 19 and 21 Korea) that is likest. Step 3 walks each
+script's chain, `Noto Sans` and `Noto Serif` of the script and then each
+system's own families, then the emoji chain — `Noto Emoji`, `Segoe UI Emoji`,
+`Segoe UI Symbol`, `DejaVu Sans` — and then takes the likest face that draws
+every character named. Step 4 ranks every face but ornamental, script and
+symbol ones (`sFamilyClass` 9, 10 and 12) by PANOSE distance where the query
+has one — each digit that differs counting one, the family kind, serif style,
+weight and proportion two, and a digit of 0 or 1 differing from none — and
+otherwise by `sFamilyClass` against the serif flag, classes 1 to 5 and 7 serif
+and 8 sans serif; then by fixed pitch, weight and slope. A PANOSE whose family
+kind is 0 or 1 (*any*, *no fit*) classifies nothing, since the other nine
+digits mean what the kind says they mean, as the zeros of a face that
+classifies nothing do: a query's is ranked by `sFamilyClass`, and a face's, or
+a face with no PANOSE, is past every face whose PANOSE classifies it. A tie
+goes to the face whose family sorts first, then to the face first in the
+slice. A symbolic simple font is answered by step 1 alone; a composite font in
+a registry collection only with a face of its region, by steps 1 and 2; one in
+any other collection only where the query names its characters, by steps 1, 3
+and 4; and a query no step answers is declined, which leaves the page
 reporting `UnreadableFont` as it would with no provider
-(`tools/sysfonts/tests/policy_table.rs`'s `every_name_resolves_to_its_face`).
+(`tools/sysfonts/tests/policy_table.rs`'s `every_name_resolves_to_its_face`,
+over faces written as `describe_faces` hands them back).
+
+*The provider.* `SystemFontProvider::new(roots)` searches the roots a caller
+names, or, given none, the running system's font directories
+(`provider::system_directories`): on Windows `%SystemRoot%\Fonts`
+(`C:\Windows\Fonts` where the variable is unset) and
+`%LOCALAPPDATA%\Microsoft\Windows\Fonts`; on macOS `/System/Library/Fonts`,
+`/Library/Fonts` and `~/Library/Fonts`; on Linux and the other freedesktop
+systems `$XDG_DATA_HOME/fonts` (`~/.local/share/fonts` where unset),
+`~/.fonts` and `fonts` under each of `$XDG_DATA_DIRS` (`/usr/local/share` and
+`/usr/share` where unset), a variable set to nothing taken as unset and an XDG
+directory that is not absolute passed over; on Android `/system/fonts`; and
+on any other system, `wasm32-wasip1` among them, none. It implements
+`FontProvider`, so it is installed as any host's provider is, and a
+`bundled-fonts` build asks its own faces after it. Nothing is read at
+construction: the first request searches every directory and describes every
+face of every file whose extension is `.ttf`, `.otf`, `.ttc`, `.otc`, `.woff`
+or `.woff2`, in any case, once, behind a lock; a chosen face's bytes are read
+when it is first chosen and kept — a collection's member, or the face a WOFF
+container holds, written out as a face of its own through `face_of_member` —
+and each distinct query's answer is kept beside them, so a request made on
+every page reads one file once. A face installed after the first request is
+not seen until a new provider is made. The search follows a symbolic link,
+reads a directory or file it reaches twice by its canonical path once, takes
+each directory's entries in the order of their names, and is bounded
+(ruling 1): directories `MAX_DEPTH`, eight, below a root; `MAX_FILES`,
+65 536, font files, the search ending at the first past them; `MAX_FILE_BYTES`,
+256 MiB, a file. The faces are handed to the policy ordered by family as
+names are compared, then by path, then by member, so a tie breaks alike on
+every run. `skipped()` names each file or directory passed over and why
+(`SkipReason`): one that will not read, a file past a bound, a directory past
+the depth, a file that describes no face, and one whose faces draw no
+character; a root the caller named that does not exist is named, one of the
+system's directories that does not exist is not. A face whose file no
+longer holds it when it is first chosen is dropped, its file named, and the
+request answered again without it. `answer(query)` takes a whole `Query`;
+`substitute` answers what a `FontRequest` says, through `Query::of`
+(`tools/sysfonts/tests/provider.rs`'s
+`a_root_of_faces_answers_as_the_policy_table_does`, over a root holding the
+table's faces as files — lone faces in nested directories, a collection, a
+WOFF container — beside damaged files it names, and
+`a_face_gone_from_its_file_is_passed_over_and_named`).
+
+*The CLI.* `tpdf --fonts system` installs the provider over the system's
+directories, beside `--fonts PATH`, a face or a directory of faces matched
+by name, and `--fonts bundled`; the word is no path (`tpdf`'s
+`fonts_system_is_a_provider_not_a_path`), and nothing is read until a
+document asks for a face.
 
 ## What the missing faces cost
 

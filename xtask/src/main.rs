@@ -1148,7 +1148,8 @@ const ALLOWED: &[(&str, &[&str])] = &[
 /// opening documents itself.
 const TOOLS: &[(&str, &[&str])] = &[
     ("tools/pdfcmp", &["tinker-pdf"]),
-    ("tools/tpdf", &["tinker-pdf"]),
+    // `--fonts system` installs the host's system-font provider (H-24).
+    ("tools/tpdf", &["tinker-pdf", "tinker-pdf-sysfonts"]),
     // The service build's check reads its seed archives through the
     // repository's own ZIP reader, and its tests write them with
     // `tinker_pdf_filters::crc32`, the CRC-32 that reader checks.
