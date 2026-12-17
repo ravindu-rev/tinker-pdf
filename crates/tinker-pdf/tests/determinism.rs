@@ -102,6 +102,15 @@ fn simulating_overprint() -> RenderOptions {
     }
 }
 
+/// The options the `darkened_text` page is hashed with: the defaults, with
+/// stems darkened (`docs/design/hinting.md`, "Stem darkening").
+fn darkening_stems() -> RenderOptions {
+    RenderOptions {
+        stem_darkening: true,
+        ..RenderOptions::default()
+    }
+}
+
 /// How a fixture's document is opened, and which of its pages is hashed.
 ///
 /// *Added by milestone 13.* Every fixture above the fifteenth is a PDF, a comic
@@ -2955,8 +2964,8 @@ const GOLDEN: &[Fixture] = &[
         least_ink: 1_000,
     },
     // A fill, a glyph, an image, a shading and a group overprinting process
-    // and spot inks (RC-03), rendered with overprint simulated: the one page
-    // hashed with options of its own.
+    // and spot inks (RC-03), rendered with overprint simulated: a page hashed
+    // with options of its own.
     Fixture {
         name: "overprint",
         build: overprint_page,
@@ -2965,6 +2974,15 @@ const GOLDEN: &[Fixture] = &[
         // All 2 400 of its pixels are inked today: the process backdrop
         // covers the page.
         least_ink: 1_200,
+    },
+    // The `text` page with its stems darkened (FT-04a.4): every glyph, at 14
+    // and 9 pixels an em, moved outward before it is filled.
+    Fixture {
+        name: "darkened_text",
+        build: text_page,
+        open: Open::Closed,
+        options: darkening_stems,
+        least_ink: 700,
     },
 ];
 
@@ -3270,6 +3288,10 @@ const FINGERPRINTS: &[(&str, &str)] = &[
         "overprint",
         "2cc96f4128a50ffb7bf943495e6e065e7a43786ff2bf41238bbad881bcb62851",
     ),
+    (
+        "darkened_text",
+        "3a9db32fc485aed77500d2ca861326dfac5be431c858ecc744ede80117512ece",
+    ),
 ];
 
 #[test]
@@ -3559,6 +3581,10 @@ const FINGERPRINTS16: &[(&str, &str)] = &[
     (
         "overprint",
         "8651b2c9c77d55b0555db88545921890cb309e3e58db2c6add6a249ed840d5df",
+    ),
+    (
+        "darkened_text",
+        "749ea1f3fdd7e8ceebb6b1d09d95df1b92432be9c5766b8ac01051c2714d2d4a",
     ),
 ];
 
@@ -4000,6 +4026,10 @@ fn svg_output_is_stable_across_targets() {
         (
             "overprint",
             "4496820aee3e30e0f51ccc6da6dc8b44a38784662209e74dfb4e23d6aec3ef50",
+        ),
+        (
+            "darkened_text",
+            "8cc277d52c2fa5ac801cd27120f9adbd2943f71ed5b3d69bc30b0a6e046f1a1a",
         ),
     ];
     assert_eq!(
@@ -5355,6 +5385,10 @@ const MARK_BOXES: &[(&str, &str)] = &[
         "(24.0, 22.0, 136.0, 56.0) (24, 24, 112, 34)",
     ),
     ("overprint", "(0.0, 0.0, 60.0, 40.0) (0, 0, 60, 40)"),
+    (
+        "darkened_text",
+        "(10.28, 40.0, 182.39999999999995, 69.8) (10, 30, 173, 30)",
+    ),
 ];
 
 /// **The page analysis's box is the same number on every target.** The box is
@@ -5705,6 +5739,10 @@ const COMMAND_STREAMS: &[(&str, &str)] = &[
     (
         "overprint",
         "17b4443ebee9cbd457fdb0ef37e740f856e50e249037b222c0d11cf729949c8a",
+    ),
+    (
+        "darkened_text",
+        "43870798e1f774da1a6055f1ec31d5e769b9424247d35453b6ef4ca2180cf0b8",
     ),
 ];
 

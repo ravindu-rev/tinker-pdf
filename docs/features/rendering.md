@@ -1701,7 +1701,9 @@ geometry are untouched, and `DisplayList::render` darkens as `Page::render`
 does. Off, every byte is the one the renderer drew before the option existed
 (`stem_darkening.rs`'s `stem_width_at_8_to_16_px_is_the_designed_amount`,
 `darkening_off_changes_no_pixel` and
-`a_darkened_page_tiles_byte_equal_to_itself`, `glyph.rs`'s
+`a_darkened_page_tiles_byte_equal_to_itself`, both on K-07's roster with
+`determinism.rs`'s `darkened_text` page, the `text` page drawn darkened, as
+a fingerprint on every target, `glyph.rs`'s
 `the_darkening_amount_is_the_design_s_table`,
 `a_quarter_turn_swaps_the_axes_and_any_other_angle_takes_down_on_both` and
 `a_darkened_mask_is_its_outline_moved_out_by_the_amount`).

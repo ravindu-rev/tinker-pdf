@@ -60,7 +60,6 @@ list, each held to first-party evidence.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FT-04a.4 | test | Stem width on every target: `stem_darkening.rs`'s `stem_width_at_8_to_16_px_is_the_designed_amount` entered in K-07's roster, and `determinism.rs` gains a darkened text page as a fingerprint (K-07). *Note:* A change that later moves the fingerprint is checked against the specification and its design and records it again when correct, or is fixed as a bug (ruling 24); two targets that disagree are a determinism bug, never a pin to record. | `crates/tinker-pdf/tests/determinism.rs` | The test and the new fingerprint pass under `cargo test` on Linux and Windows (CI runs it on every pull request) and under `--target wasm32-wasip1` locally, recorded here. | FT-04a.3, MS-11 |
 | FT-04a.5 | measure | Stem darkening's speed row: an operation in MS-04's render group that renders the text page with an embedded face at 150 dpi with `stem_darkening` on, beside the same page with it off, with its baseline entry. *Note:* No target is invented here (H-77). | `crates/tinker-pdf/benches/render.rs`, `crates/tinker-pdf/benches/baseline.json` | `xtask/src/bench.rs`'s `the_committed_baseline_agrees_with_the_tree` holds the bench files and `baseline.json` to one list with the new operation, and `cargo bench -p tinker-pdf` reports its time. | FT-04a.3, MS-04 |
 
 ## FT-04b — The TrueType bytecode interpreter

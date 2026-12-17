@@ -30,6 +30,17 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "rendering_is_stable_across_targets",
     },
+    // Stem darkening (FT-04a): each stem's width at 8 to 16 pixels an em
+    // against the design's table, and the page drawn with it off held to the
+    // fingerprints recorded before it existed.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/stem_darkening.rs",
+        test: "stem_width_at_8_to_16_px_is_the_designed_amount",
+    },
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/stem_darkening.rs",
+        test: "darkening_off_changes_no_pixel",
+    },
     // The same pages rendered at sixteen bits a component, each sample high
     // byte first (RC-07.15).
     Fingerprint {
