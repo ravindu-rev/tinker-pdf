@@ -720,14 +720,16 @@ pub use tinker_pdf_raster::SubpixelOrder;
 pub use tinker_pdf_render::ProofUnavailable;
 pub use tinker_pdf_render::{CancelToken, PixelRegion, PlateUse, RenderWarning, MAX_PLATE_BYTES};
 /// Vector graphics as data — a page's fills, strokes and clips, each with its
-/// paint, line state and context — behind [`Page::vector_data`] and
-/// [`DisplayList::vector_data`] (`docs/design/vector-data.md`); and the
+/// paint, line state and context, clustered into drawings — behind
+/// [`Page::vector_data`] and [`DisplayList::vector_data`]
+/// (`docs/design/vector-data.md`); and the
 /// interpreter's own path, cap, join, colour-family and group-space types an
 /// item carries, re-exported so a caller can name what it is handed
 /// (ruling 11).
 pub use vector::{
-    ColorFamily, GroupSpace, ItemKind, LineCap, LineJoin, LineState, Paint, PathItem, PathSegment,
-    VectorOptions, VectorPage, VectorScope, VectorWarning, MAX_VECTOR_BYTES,
+    ColorFamily, Drawing, GroupSpace, ItemKind, LineCap, LineJoin, LineState, Paint, PathItem,
+    PathSegment, VectorOptions, VectorPage, VectorScope, VectorWarning, DRAWING_PADDING,
+    FRAME_SHARE, MAX_VECTOR_BYTES,
 };
 /// Signature verdicts (12.8), behind [`Document::verify_signatures`].
 pub use verdict::{

@@ -2491,6 +2491,31 @@ object's clip is the glyphs' outlines, which are text and no item, and a
 tiling pattern's cell is drawn by the renderer's own device, so neither
 yields items.
 
+**The items clustered into drawings.** The items kept are clustered into the
+figures a reader sees, `VectorPage::drawings`. Every item takes part but a
+clip, a Type 3 glyph's, one under a marked-content scope that is not visible,
+and one nothing of which shows. Each one's `visible` box is padded by
+`DRAWING_PADDING`, 3 points, on every side, and two join where their padded
+boxes meet, edges included, so boxes up to 6 points apart are one figure: a
+dash and the next, an arrowhead off its shaft, a hairline at a diagram's
+edge. A page frame — an item whose padded box holds the crop box's centre and
+covers `FRAME_SHARE`, 80 %, of the crop box's width and of its height, a
+border or a background — joins nothing and is a drawing of its own, so a frame
+round the page does not make the page one figure. The answer is a union-find
+over item indices keeping the lower index as each set's root, so no hashing
+and no order of pairing decides it; a `Drawing` holds its items in item order
+and the union of their `visible` boxes, and drawings are listed by their first
+item. The pairs are found by a sweep over the padded boxes sorted by their
+left edge, ties by index, that keeps the boxes whose right edge it has not
+passed in an interval tree on their vertical extent — a segment tree over the
+ranks of the edges for the boxes holding a box's lower edge, beside an
+ordered set of the boxes' lower edges for those starting inside its extent —
+so each box is compared with the kept boxes it meets and no others,
+`O(n log n)` and the pairs that meet, never every pair. Every comparison is of
+the boxes' own numbers as ranks in their sorted order, each a recorded number,
+a minimum, a maximum or one sum with the padding, so the drawings are the same
+on every target.
+
 **Anti-aliasing off.** `RenderOptions::antialias` is on by default; off, every
 pixel of every shape is wholly covered or not covered at all. It is one
 threshold — `Mask::harden`, half a pixel's coverage — applied wherever a
@@ -3033,8 +3058,10 @@ every device the state a `gs` made, never the `gs`.
 `VectorScope`s opened, in that order — `Form { id, name }`, `Group { isolated,
 knockout, space, fill_alpha, stroke_alpha, blend, soft_masked }`,
 `SoftMask { kind, backdrop }`, `Marked { tag, mcid, stream, visible, layer }`,
-`Type3 { font }` and `Annotation { index }`; and `warnings`,
-`VectorWarning::Truncated { kept, painted }`. A `PathItem` carries `kind`
+`Type3 { font }` and `Annotation { index }`; `warnings`,
+`VectorWarning::Truncated { kept, painted }`; and `drawings`, the `Drawing {
+items, bbox }`s the items cluster into, by `DRAWING_PADDING` and
+`FRAME_SHARE`. A `PathItem` carries `kind`
 (`ItemKind::{Fill, Stroke, FillStroke, Clip}`), `segments` (`PathSegment`),
 `even_odd`, `fill` and `stroke` (`Paint { light, wide, ink, family, space,
 pattern, alpha }`), `line` (`LineState { width, cap, join, miter_limit,
@@ -3913,7 +3940,18 @@ walk as it stops a replay, and a host may stop stepping and drop the render
   `a_page_not_retained_reads_the_same_items` a page past the recording's
   budget against a retained one of the same drawing; and
   `a_page_past_the_item_cap_is_cut_and_says_so` the cap, which
-  `bounds_ledger.rs` holds to its row.
+  `bounds_ledger.rs` holds to its row. `clustering_finds_the_known_groups`
+  holds built pages to their known drawings — two diagrams apart, squares 5,
+  6 and 7 points apart, a dashed line drawn as pieces, a hairline at a
+  diagram's edge and one far from it, a background and a page-wide frame each
+  a drawing of its own beside the diagrams inside them, a frame too small to
+  be one, and a clip, a hidden fill and a fill clipped away taking no part;
+  `src/vector.rs`'s `the_sweep_finds_exactly_the_pairs_that_meet` holds the
+  sweep's pairs to every pair compared with every other, over boxes on coarse
+  lattices that share edges, corners and sides, and
+  `drawings_are_listed_by_their_first_item` the order and the boxes; and
+  `determinism.rs`'s `vector_data_is_stable_across_targets` pins a page's
+  items and drawings on every target.
 - SVG output: `crates/tinker-pdf/tests/svg_output.rs` reads every file the
   writer makes back through `tinker-pdf-svg` and compares the scene with what
   the page states, worked out from the content stream's own numbers — a

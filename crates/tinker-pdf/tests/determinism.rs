@@ -7941,3 +7941,238 @@ fn the_inferred_order_is_stable_across_targets() {
          const INFERRED_ORDER: &str = \"{hash}\";\n"
     );
 }
+
+// ---- vector data and its drawings (FT-26.3) ------------------------------------
+
+/// What `vector_data_is_stable_across_targets` hashes: the items, scopes and
+/// drawings of its page, recorded from the first target it runs on, which
+/// prints the line to paste, and held on every other.
+const VECTOR_DATA: &str = "a6eb250a0281377e795a62aef79d6e2af237fdfa8fe15d9ca725cd0ef8570707";
+
+/// The page the vector-data fingerprint reads, built here so the
+/// `wasm32-wasip1` leg needs no file: a background and a page-wide frame; a
+/// dashed, capped and joined stroke and a curve's fill under a turned CTM; a
+/// stroke under a CTM that scales its axes apart; a `B` path and a
+/// transparency group at `ca 0.5` inside a clip; an even-odd CMYK fill; a
+/// dashed line drawn as pieces; and a square annotation whose appearance
+/// fills — on a page whose crop box is not its media box.
+fn vector_fingerprint_page() -> Vec<u8> {
+    let content = b"0.95 g 0 0 300 200 re f\n\
+        0 g 1 w 4 4 292 192 re S\n\
+        q 0.866025 0.5 -0.5 0.866025 60 40 cm\n\
+        1 0 0 RG 2 w [3 1.5] 0.25 d 1 J 1 j 0 0 m 30 0 l 30 20 l h S\n\
+        0 0 1 rg 5 5 m 10 15 20 25 25 5 c h f\n\
+        Q\n\
+        q 2 0 0 0.5 150 50 cm 0.5 w 0 0 m 40 0 l 40 40 l S Q\n\
+        q 150 100 100 80 re W n\n\
+        0.2 0.4 0.6 rg 160 110 30 30 re B\n\
+        q /Half gs /Gr0 Do Q\n\
+        Q\n\
+        0.25 0.5 0.75 0.1 k 10 150 40 30 re f*\n\
+        1 w 70 160 m 74 160 l S 78 160 m 82 160 l S\n";
+    classic(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /CropBox [2 2 298 198] \
+          /Contents 4 0 R /Annots [6 0 R] \
+          /Resources << /ExtGState << /Half << /ca 0.5 >> >> /XObject << /Gr0 5 0 R >> >> >>"
+            .to_vec(),
+        stream_object("", content),
+        stream_object(
+            "/Type /XObject /Subtype /Form /BBox [0 0 300 200] /Group << /S /Transparency >>",
+            b"0 1 0 rg 200 130 20 20 re f",
+        ),
+        b"<< /Type /Annot /Subtype /Square /Rect [260 20 280 40] /AP << /N 7 0 R >> >>".to_vec(),
+        stream_object(
+            "/Type /XObject /Subtype /Form /BBox [0 0 20 20]",
+            b"0 0 1 rg 0 0 20 20 re f",
+        ),
+    ])
+}
+
+/// A page's vector data as bytes: every item's fields, every number by its
+/// bits, every scope and warning, and every drawing's items and box.
+fn vector_bytes(page: &tinker_pdf::VectorPage) -> Vec<u8> {
+    let mut out = Vec::new();
+    let number =
+        |out: &mut Vec<u8>, value: f64| out.extend_from_slice(&value.to_bits().to_be_bytes());
+    let count =
+        |out: &mut Vec<u8>, value: usize| out.extend_from_slice(&(value as u64).to_be_bytes());
+    let text = |out: &mut Vec<u8>, value: &[u8]| {
+        count(out, value.len());
+        out.extend_from_slice(value);
+    };
+    let rect = |out: &mut Vec<u8>, value: Option<(f64, f64, f64, f64)>| match value {
+        Some((x0, y0, x1, y1)) => {
+            out.push(1);
+            for v in [x0, y0, x1, y1] {
+                number(out, v);
+            }
+        }
+        None => out.push(0),
+    };
+    count(&mut out, page.items.len());
+    for item in &page.items {
+        text(&mut out, format!("{:?}", item.kind).as_bytes());
+        count(&mut out, item.segments.len());
+        for segment in &item.segments {
+            let (tag, points): (u8, Vec<f64>) = match *segment {
+                tinker_pdf::PathSegment::MoveTo { x, y } => (0, vec![x, y]),
+                tinker_pdf::PathSegment::LineTo { x, y } => (1, vec![x, y]),
+                tinker_pdf::PathSegment::CurveTo {
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    x3,
+                    y3,
+                } => (2, vec![x1, y1, x2, y2, x3, y3]),
+                tinker_pdf::PathSegment::Close => (3, Vec::new()),
+            };
+            out.push(tag);
+            for v in points {
+                number(&mut out, v);
+            }
+        }
+        out.push(u8::from(item.even_odd));
+        for paint in [&item.fill, &item.stroke] {
+            match paint {
+                Some(paint) => {
+                    out.push(1);
+                    out.extend_from_slice(&paint.light);
+                    for v in paint.wide {
+                        out.extend_from_slice(&v.to_be_bytes());
+                    }
+                    match paint.ink {
+                        Some(ink) => {
+                            out.push(1);
+                            out.extend_from_slice(&ink);
+                        }
+                        None => out.push(0),
+                    }
+                    text(&mut out, format!("{:?}", paint.family).as_bytes());
+                    text(&mut out, paint.space.as_deref().unwrap_or(b"-"));
+                    text(&mut out, paint.pattern.as_deref().unwrap_or(b"-"));
+                    number(&mut out, paint.alpha);
+                }
+                None => out.push(0),
+            }
+        }
+        match &item.line {
+            Some(line) => {
+                out.push(1);
+                number(&mut out, line.width);
+                text(
+                    &mut out,
+                    format!("{:?} {:?}", line.cap, line.join).as_bytes(),
+                );
+                number(&mut out, line.miter_limit);
+                count(&mut out, line.dashes.len());
+                for v in &line.dashes {
+                    number(&mut out, *v);
+                }
+                number(&mut out, line.dash_phase);
+            }
+            None => out.push(0),
+        }
+        for v in item.ctm {
+            number(&mut out, v);
+        }
+        text(&mut out, format!("{:?}", item.blend).as_bytes());
+        out.push(u8::from(item.soft_masked));
+        match item.soft_mask {
+            Some(at) => {
+                out.push(1);
+                count(&mut out, at);
+            }
+            None => out.push(0),
+        }
+        for list in [&item.clips, &item.scopes] {
+            count(&mut out, list.len());
+            for at in list {
+                count(&mut out, *at);
+            }
+        }
+        out.push(u8::from(item.glyph));
+        rect(&mut out, item.bbox);
+        rect(&mut out, item.visible);
+        number(&mut out, item.page_width().unwrap_or(-1.0));
+    }
+    count(&mut out, page.scopes.len());
+    for scope in &page.scopes {
+        text(&mut out, format!("{scope:?}").as_bytes());
+    }
+    count(&mut out, page.warnings.len());
+    for warning in &page.warnings {
+        text(&mut out, format!("{warning:?}").as_bytes());
+    }
+    count(&mut out, page.drawings.len());
+    for drawing in &page.drawings {
+        count(&mut out, drawing.items.len());
+        for at in &drawing.items {
+            count(&mut out, *at);
+        }
+        rect(&mut out, Some(drawing.bbox));
+    }
+    out
+}
+
+/// **A page's vector data and its drawings are the same on every target**
+/// (FT-26.3, `docs/design/vector-data.md`): the items of a built page — turned,
+/// unevenly scaled, dashed, clipped, grouped and in an annotation's
+/// appearance — with their scopes and the drawings they cluster into, every
+/// number by its bits, hashed to a committed value. An item copies recorded
+/// numbers and carries them through the CTM, a stroke's page width is one
+/// product and one `sqrt`, and the drawings compare boxes padded by one sum,
+/// so a last-place difference between targets is another hash. Before it
+/// hashes, it holds the page to its known drawings — the background and the
+/// frame a drawing each, the dashed pieces one — and to a `B` item and a
+/// group's scope, so a page that stops reading fails rather than becomes the
+/// pin.
+#[test]
+fn vector_data_is_stable_across_targets() {
+    let document = Document::open(vector_fingerprint_page()).expect("it opens");
+    let page = document.page(0).expect("a page");
+    let read = page.vector_data(&tinker_pdf::VectorOptions {
+        annotations: true,
+        ..tinker_pdf::VectorOptions::default()
+    });
+    assert!(read.warnings.is_empty(), "{:?}", read.warnings);
+    assert!(
+        read.items
+            .iter()
+            .any(|item| item.kind == tinker_pdf::ItemKind::FillStroke),
+        "the B path is one item"
+    );
+    assert!(read
+        .scopes
+        .iter()
+        .any(|scope| matches!(scope, tinker_pdf::VectorScope::Group { .. })));
+    let drawings: Vec<Vec<usize>> = read.drawings.iter().map(|d| d.items.clone()).collect();
+    assert_eq!(drawings[0], [0], "the background is a page frame");
+    assert_eq!(drawings[1], [1], "the frame is a page frame");
+    let pieces: Vec<usize> = read
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| {
+            matches!(item.segments.first(),
+                Some(tinker_pdf::PathSegment::MoveTo { y, .. }) if *y == 160.0)
+        })
+        .map(|(at, _)| at)
+        .collect();
+    assert_eq!(pieces.len(), 2);
+    assert!(
+        drawings.contains(&pieces),
+        "the dashed line's pieces are one drawing: {drawings:?}"
+    );
+
+    let hash = sha(&vector_bytes(&read));
+    assert_eq!(
+        hash, VECTOR_DATA,
+        "the page's vector data is not what it was. If two targets disagree, \
+         this is a determinism bug; if the items or the clustering changed on \
+         purpose, read them first, then paste:\n\n\
+         const VECTOR_DATA: &str = \"{hash}\";\n"
+    );
+}

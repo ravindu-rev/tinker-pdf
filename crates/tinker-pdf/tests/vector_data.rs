@@ -9,7 +9,7 @@
 
 use tinker_pdf::{
     Document, ItemKind, MaskKind, PathItem, VectorOptions, VectorPage, VectorScope, VectorWarning,
-    MAX_VECTOR_BYTES,
+    DRAWING_PADDING, FRAME_SHARE, MAX_VECTOR_BYTES,
 };
 
 /// A document of `objects`, numbered from 1, with a cross-reference table:
@@ -398,5 +398,123 @@ fn annotations_are_read_after_the_content_when_asked() {
         fill.bbox,
         Some((170.0, 20.0, 190.0, 40.0)),
         "placed on its /Rect"
+    );
+}
+
+/// A one-page document, 200 by 200, drawing `content`, with a layer that is
+/// off for `/OC /Off`.
+fn drawn(content: &str) -> Document {
+    Document::open(pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R \
+         /OCProperties << /OCGs [5 0 R] /D << /OFF [5 0 R] >> >> >>"
+            .to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R \
+         /Resources << /Properties << /Off 5 0 R >> >> >>"
+            .to_owned(),
+        stream("", content),
+        "<< /Type /OCG /Name (Off) >>".to_owned(),
+    ]))
+    .expect("it opens")
+}
+
+/// The drawings `content` makes, as each one's items.
+fn drawings_of(content: &str) -> Vec<Vec<usize>> {
+    read(&drawn(content), &VectorOptions::default())
+        .drawings
+        .into_iter()
+        .map(|drawing| drawing.items)
+        .collect()
+}
+
+/// **Clustering finds the known groups** (FT-26.3): items whose boxes, each
+/// padded by 3 points, meet are one drawing, and every other pair is two —
+/// over built pages whose figures are known:
+///
+/// - two diagrams apart, a stroke and a fill each, are two drawings;
+/// - squares 5 points apart are one, and 6 apart too, their padded boxes
+///   meeting edge on edge, while 7 apart are two;
+/// - a dashed line drawn as separate strokes, 4 points apart, is one;
+/// - a hairline 2 points over a diagram's edge joins it, one 60 points over
+///   it does not;
+/// - a page-wide frame and a background, each a page frame, are a drawing
+///   each, and join neither the diagrams inside them nor each other, so the
+///   diagrams stay two;
+/// - a clip, a fill in a layer that is off and a fill its clip leaves nothing
+///   of take no part, and the drawings are numbered by their first item.
+#[test]
+fn clustering_finds_the_known_groups() {
+    assert_eq!((DRAWING_PADDING, FRAME_SHARE), (3.0, 0.8));
+
+    let apart = "1 w 10 10 m 50 10 l 50 50 l S 20 20 10 10 re f \
+                 100 100 m 140 100 l 140 140 l S 110 110 10 10 re f";
+    assert_eq!(
+        drawings_of(apart),
+        [vec![0, 1], vec![2, 3]],
+        "two diagrams apart"
+    );
+    let page = read(&drawn(apart), &VectorOptions::default());
+    assert_eq!(
+        page.drawings[0].bbox,
+        (9.5, 9.5, 50.5, 50.5),
+        "the union of its items' boxes, the stroke's grown by half its width"
+    );
+
+    let padding = "10 10 20 20 re f 35 10 20 20 re f 61 10 20 20 re f 88 10 20 20 re f";
+    assert_eq!(
+        drawings_of(padding),
+        [vec![0, 1, 2], vec![3]],
+        "5 and 6 points apart join, edges included; 7 apart do not"
+    );
+
+    let dashed = "1 w 10 100 m 14 100 l S 18 100 m 22 100 l S 26 100 m 30 100 l S \
+                  34 100 m 38 100 l S";
+    assert_eq!(
+        drawings_of(dashed),
+        [vec![0, 1, 2, 3]],
+        "a dashed line's pieces"
+    );
+
+    let hairline = "50 50 40 40 re f 0 w 50 92 m 90 92 l S 50 150 m 90 150 l S";
+    assert_eq!(
+        drawings_of(hairline),
+        [vec![0, 1], vec![2]],
+        "a hairline at a diagram's edge joins it"
+    );
+
+    let framed = "0.9 g 0 0 200 200 re f 0 g 1 w 5 5 190 190 re S \
+                  20 20 30 30 re f 120 120 30 30 re f";
+    assert_eq!(
+        drawings_of(framed),
+        [vec![0], vec![1], vec![2], vec![3]],
+        "a background and a frame are page frames: a drawing each, joining nothing"
+    );
+    // The same frame shrunk to three quarters of the page is a figure, and
+    // takes the diagram it meets with it.
+    let small = "1 w 25 25 150 150 re S 20 20 30 30 re f 120 120 30 30 re f";
+    assert_eq!(drawings_of(small), [vec![0, 1, 2]], "no frame: one figure");
+
+    let excluded = "q 0 0 200 200 re W n 10 10 20 20 re f Q \
+                    /OC /Off BDC 31 10 20 20 re f EMC \
+                    q 150 150 1 1 re W n 0 0 10 10 re f Q 35 10 20 20 re f";
+    let page = read(&drawn(excluded), &VectorOptions::default());
+    let kinds: Vec<ItemKind> = page.items.iter().map(|item| item.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            ItemKind::Clip,
+            ItemKind::Fill,
+            ItemKind::Fill,
+            ItemKind::Clip,
+            ItemKind::Fill,
+            ItemKind::Fill
+        ]
+    );
+    assert_eq!(page.items[4].visible, None, "its clip leaves nothing of it");
+    let drawings: Vec<Vec<usize>> = page.drawings.iter().map(|d| d.items.clone()).collect();
+    assert_eq!(
+        drawings,
+        [vec![1, 5]],
+        "the hidden fill between them joins nothing, and clips are no figures"
     );
 }

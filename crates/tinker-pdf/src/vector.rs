@@ -69,7 +69,37 @@
 //! every target, so a page is cut at the same item everywhere. A page whose
 //! items pass the cap keeps the items up to the last that fits, in the order
 //! painted, and says so ([`VectorWarning::Truncated`]).
+//!
+//! # Drawings
+//!
+//! The items a reader sees as one figure are clustered into a [`Drawing`]
+//! ([`VectorPage::drawings`]), over the items kept. Every item takes part
+//! but a clip, a Type 3 glyph's, one in a hidden layer — under a
+//! [`VectorScope::Marked`] that is not visible — and one nothing of which
+//! shows ([`PathItem::visible`] `None`). Each one's `visible` box is padded
+//! by [`DRAWING_PADDING`] on every side, and two join where their padded
+//! boxes meet, edges included, so boxes up to twice the padding apart are one
+//! figure. A **page frame** — an item whose padded box holds the crop box's
+//! centre and covers at least [`FRAME_SHARE`] of the crop box's width and of
+//! its height, a border or a background — joins nothing and is a drawing of
+//! its own, so a frame round the page does not make the page one figure.
+//!
+//! The answer is a union-find over item indices, each union keeping the
+//! lower index as the root, so no hashing and no order of pairing decides
+//! it: a drawing's items are in item order, its box is the union of their
+//! `visible` boxes, and drawings are listed by their first item. The pairs
+//! are found by a sweep over the padded boxes sorted by their left edge, ties
+//! by index, that keeps the boxes whose right edge it has not passed in an
+//! interval tree on their vertical extent — a segment tree over the edges'
+//! ranks beside an ordered set of the boxes' lower edges — so each box is
+//! compared with the kept boxes it meets and no others: `O(n log n)` and the
+//! pairs that meet, never every pair. Every comparison is of the boxes' own numbers, as ranks in their
+//! sorted order, and every number is a recorded one, a minimum, a maximum,
+//! or one sum with the padding, so the drawings are the same on every
+//! target.
 
+use std::cmp::Reverse;
+use std::collections::{BTreeSet, BinaryHeap};
 use std::sync::Arc;
 
 pub use tinker_pdf_content::{ColorFamily, GroupSpace, LineCap, LineJoin, PathSegment};
@@ -346,7 +376,33 @@ pub struct VectorPage {
     pub scopes: Vec<VectorScope>,
     /// What reading them had to tolerate.
     pub warnings: Vec<VectorWarning>,
+    /// The items clustered into the figures a reader sees, listed by their
+    /// first item (the module documentation's *Drawings*).
+    pub drawings: Vec<Drawing>,
 }
+
+/// Items a reader sees as one figure: [`VectorPage::drawings`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Drawing {
+    /// Its items, by their indices in [`VectorPage::items`], in item order.
+    pub items: Vec<usize>,
+    /// The union of its items' [`PathItem::visible`] boxes, as `(x0, y0, x1,
+    /// y1)` in default user space.
+    pub bbox: (f64, f64, f64, f64),
+}
+
+/// The padding, in points of default user space, round each item's
+/// [`PathItem::visible`] box when items are clustered into drawings: a
+/// figure's parts — a dash, an arrowhead off its shaft, a leader and its
+/// callout — stand a few points apart, and two figures by at least a margin,
+/// a line of text and more, so boxes up to twice this apart join and a figure
+/// a line of body text away from its neighbour does not.
+pub const DRAWING_PADDING: f64 = 3.0;
+
+/// The share of the crop box's width and of its height an item's padded box
+/// covers, holding the crop box's centre, for it to be a page frame — a
+/// border or a background — which joins no other item into a drawing.
+pub const FRAME_SHARE: f64 = 0.8;
 
 /// The facade's blend mode for the interpreter's, which names the same
 /// sixteen (11.3.5).
@@ -560,9 +616,10 @@ impl VectorDevice {
         }
     }
 
-    /// The page read: every item kept, the scopes, and whether the budget cut
-    /// the items.
-    pub(crate) fn finish(mut self) -> VectorPage {
+    /// The page read: every item kept, the scopes, whether the budget cut
+    /// the items, and the items kept clustered into drawings on a page whose
+    /// crop box is `crop`, `(x0, y0, x1, y1)` in default user space.
+    pub(crate) fn finish(mut self, crop: (f64, f64, f64, f64)) -> VectorPage {
         self.flush();
         let mut warnings = Vec::new();
         if self.full {
@@ -571,11 +628,14 @@ impl VectorDevice {
                 painted: self.painted,
             });
         }
-        VectorPage {
+        let mut page = VectorPage {
             items: self.items,
             scopes: self.scopes,
             warnings,
-        }
+            drawings: Vec::new(),
+        };
+        page.drawings = drawings(&page, crop);
+        page
     }
 
     /// Whether `cost` more bytes fit, spending them if they do; once one does
@@ -911,6 +971,281 @@ impl Device for VectorDevice {
 
     fn answers_alike(&self, events: &[Event]) -> bool {
         self.admission.answers_alike(events)
+    }
+}
+
+// ---- Drawings (FT-26.3) ------------------------------------------------------
+
+/// A box as `(x0, y0, x1, y1)`.
+type Extent = (f64, f64, f64, f64);
+
+/// An item's index and its padded box, as the sweep takes them.
+type Padded = (usize, Extent);
+
+/// `page`'s items clustered into drawings on a page whose crop box is `crop`,
+/// as the module documentation's *Drawings* says.
+pub(crate) fn drawings(page: &VectorPage, crop: Extent) -> Vec<Drawing> {
+    let count = page.items.len();
+    let (cx0, cx1) = (crop.0.min(crop.2), crop.0.max(crop.2));
+    let (cy0, cy1) = (crop.1.min(crop.3), crop.1.max(crop.3));
+    let centre = ((cx0 + cx1) / 2.0, (cy0 + cy1) / 2.0);
+    // The share of `lo..hi` that a box from `from` to `to` covers.
+    let covers =
+        |from: f64, to: f64, lo: f64, hi: f64| to.min(hi) - from.max(lo) >= FRAME_SHARE * (hi - lo);
+
+    // Each item that takes part, its padded box — `+ 0.0` reading a negative
+    // zero as zero, so that a box ending at `-0` meets one starting at `0` —
+    // and whether it is a page frame.
+    let mut parts: Vec<Padded> = Vec::new();
+    let mut frame = vec![false; count];
+    let mut taking = vec![false; count];
+    for (index, item) in page.items.iter().enumerate() {
+        let Some((x0, y0, x1, y1)) = item.visible else {
+            continue;
+        };
+        let hidden = item.scopes.iter().any(|at| {
+            matches!(
+                page.scopes.get(*at),
+                Some(VectorScope::Marked { visible: false, .. })
+            )
+        });
+        if item.kind == ItemKind::Clip || item.glyph || hidden {
+            continue;
+        }
+        taking[index] = true;
+        let padded = (
+            x0 - DRAWING_PADDING + 0.0,
+            y0 - DRAWING_PADDING + 0.0,
+            x1 + DRAWING_PADDING + 0.0,
+            y1 + DRAWING_PADDING + 0.0,
+        );
+        let holds_centre = padded.0 <= centre.0
+            && centre.0 <= padded.2
+            && padded.1 <= centre.1
+            && centre.1 <= padded.3;
+        if holds_centre
+            && covers(padded.0, padded.2, cx0, cx1)
+            && covers(padded.1, padded.3, cy0, cy1)
+        {
+            frame[index] = true;
+        } else {
+            parts.push((index, padded));
+        }
+    }
+
+    let mut parent: Vec<usize> = (0..count).collect();
+    for (a, b) in meeting_pairs(&parts) {
+        join(&mut parent, a, b);
+    }
+
+    let mut drawing_of: Vec<Option<usize>> = vec![None; count];
+    let mut out: Vec<Drawing> = Vec::new();
+    for index in (0..count).filter(|index| taking[*index]) {
+        let Some(visible) = page.items[index].visible else {
+            continue;
+        };
+        // A page frame joins nothing, so it is its own root.
+        let root = if frame[index] {
+            index
+        } else {
+            root_of(&mut parent, index)
+        };
+        match drawing_of[root] {
+            Some(at) => {
+                let drawing = &mut out[at];
+                drawing.items.push(index);
+                let (x0, y0, x1, y1) = drawing.bbox;
+                drawing.bbox = (
+                    x0.min(visible.0),
+                    y0.min(visible.1),
+                    x1.max(visible.2),
+                    y1.max(visible.3),
+                );
+            }
+            None => {
+                drawing_of[root] = Some(out.len());
+                out.push(Drawing {
+                    items: vec![index],
+                    bbox: visible,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// The root of `index`'s set, the lowest index in it, each step of the way
+/// pointed at the root.
+fn root_of(parent: &mut [usize], index: usize) -> usize {
+    let mut root = index;
+    while parent[root] != root {
+        root = parent[root];
+    }
+    let mut at = index;
+    while parent[at] != root {
+        let next = parent[at];
+        parent[at] = root;
+        at = next;
+    }
+    root
+}
+
+/// Joins `a`'s set and `b`'s, keeping the lower root.
+fn join(parent: &mut [usize], a: usize, b: usize) {
+    let (ra, rb) = (root_of(parent, a), root_of(parent, b));
+    if ra != rb {
+        parent[ra.max(rb)] = ra.min(rb);
+    }
+}
+
+/// Every pair of `boxes` — each an item's index and its padded box — whose
+/// boxes meet, edges included, as their items' indices: the sweep the module
+/// documentation's *Drawings* describes. Each meeting pair is named once, by
+/// the box the sweep meets second, and no pair that does not meet is.
+fn meeting_pairs(boxes: &[Padded]) -> Vec<(usize, usize)> {
+    // Every edge as its rank among the edges of its axis: comparisons of
+    // ranks are comparisons of the numbers, and the ranks are what the
+    // ordered structures keep.
+    let ranks = |edges: &mut Vec<f64>| {
+        edges.sort_by(f64::total_cmp);
+        edges.dedup();
+    };
+    let mut xs: Vec<f64> = boxes.iter().flat_map(|(_, b)| [b.0, b.2]).collect();
+    let mut ys: Vec<f64> = boxes.iter().flat_map(|(_, b)| [b.1, b.3]).collect();
+    ranks(&mut xs);
+    ranks(&mut ys);
+    let rank = |edges: &[f64], value: f64| {
+        edges
+            .binary_search_by(|edge| edge.total_cmp(&value))
+            .unwrap_or_else(|at| at)
+    };
+    let ranked: Vec<(usize, usize, usize, usize)> = boxes
+        .iter()
+        .map(|(_, b)| {
+            (
+                rank(&xs, b.0),
+                rank(&ys, b.1),
+                rank(&xs, b.2),
+                rank(&ys, b.3),
+            )
+        })
+        .collect();
+
+    let mut order: Vec<usize> = (0..boxes.len()).collect();
+    order.sort_by_key(|at| (ranked[*at].0, boxes[*at].0));
+
+    let mut pairs = Vec::new();
+    let mut stabbing = Stabbing::new(ys.len());
+    let mut lower_edges: BTreeSet<(usize, usize)> = BTreeSet::new();
+    let mut leaving: BinaryHeap<Reverse<(usize, usize)>> = BinaryHeap::new();
+    let mut met = Vec::new();
+    for at in order {
+        let (left, bottom, _, top) = ranked[at];
+        // Boxes whose right edge lies before this one's left are passed.
+        while let Some(Reverse((right, gone))) = leaving.peek().copied() {
+            if right >= left {
+                break;
+            }
+            leaving.pop();
+            let (_, low, _, high) = ranked[gone];
+            stabbing.remove(low, high, gone);
+            lower_edges.remove(&(low, gone));
+        }
+        // A kept box meets this one's vertical extent where it holds its
+        // bottom edge, or where its own bottom edge lies above that and at
+        // or below the top: two cases that never both hold.
+        met.clear();
+        stabbing.stab(bottom, &mut met);
+        met.extend(
+            lower_edges
+                .range((bottom + 1, 0)..)
+                .take_while(|(low, _)| *low <= top)
+                .map(|(_, kept)| *kept),
+        );
+        pairs.extend(met.iter().map(|kept| (boxes[*kept].0, boxes[at].0)));
+        stabbing.insert(bottom, top, at);
+        lower_edges.insert((bottom, at));
+        leaving.push(Reverse((ranked[at].2, at)));
+    }
+    pairs
+}
+
+/// The kept boxes' vertical extents, as a segment tree over the ranks of the
+/// edges (`docs/design/vector-data.md`'s interval tree): each extent is held
+/// at the nodes that cover it exactly, at most two a level, so the extents
+/// holding a rank are those on the one path from the root to its leaf, each
+/// there once.
+struct Stabbing {
+    /// How many ranks there are.
+    size: usize,
+    /// Each node's extents, by their boxes' positions, the root first and a
+    /// node's children at twice and twice and one more its position.
+    nodes: Vec<BTreeSet<usize>>,
+}
+
+impl Stabbing {
+    /// A tree over `size` ranks holding nothing.
+    fn new(size: usize) -> Stabbing {
+        Stabbing {
+            size,
+            nodes: vec![BTreeSet::new(); 4 * size.max(1)],
+        }
+    }
+
+    /// Holds `id`'s extent, ranks `low` to `high`.
+    fn insert(&mut self, low: usize, high: usize, id: usize) {
+        self.cover(1, 0, self.size.saturating_sub(1), low, high, id, true);
+    }
+
+    /// Lets go of `id`'s extent, ranks `low` to `high`.
+    fn remove(&mut self, low: usize, high: usize, id: usize) {
+        self.cover(1, 0, self.size.saturating_sub(1), low, high, id, false);
+    }
+
+    /// Adds or takes `id` at every node whose ranks, `from` to `to`, lie
+    /// inside `low` to `high` and whose parent's do not.
+    #[allow(clippy::too_many_arguments, reason = "one recursion's state")]
+    fn cover(
+        &mut self,
+        node: usize,
+        from: usize,
+        to: usize,
+        low: usize,
+        high: usize,
+        id: usize,
+        add: bool,
+    ) {
+        if high < from || to < low || node >= self.nodes.len() {
+            return;
+        }
+        if low <= from && to <= high {
+            if add {
+                self.nodes[node].insert(id);
+            } else {
+                self.nodes[node].remove(&id);
+            }
+            return;
+        }
+        let middle = from + (to - from) / 2;
+        self.cover(2 * node, from, middle, low, high, id, add);
+        self.cover(2 * node + 1, middle + 1, to, low, high, id, add);
+    }
+
+    /// Appends every held extent that holds `rank` to `out`.
+    fn stab(&self, rank: usize, out: &mut Vec<usize>) {
+        let (mut node, mut from, mut to) = (1, 0, self.size.saturating_sub(1));
+        while node < self.nodes.len() && from <= rank && rank <= to {
+            out.extend(self.nodes[node].iter().copied());
+            if from == to {
+                break;
+            }
+            let middle = from + (to - from) / 2;
+            if rank <= middle {
+                (node, to) = (2 * node, middle);
+            } else {
+                (node, from) = (2 * node + 1, middle + 1);
+            }
+        }
     }
 }
 
@@ -1283,5 +1618,95 @@ mod tests {
             ..VectorOptions::default()
         });
         assert_eq!(device.budget, MAX_VECTOR_BYTES);
+    }
+
+    /// **The sweep finds exactly the pairs that meet** (FT-26.3): over boxes
+    /// on a coarse lattice, so that many share an edge, a corner or a whole
+    /// side, and some are lines or points, the sweep's pairs are every pair
+    /// whose boxes meet, edges included, each once, and no other — the pairs
+    /// comparing every box with every other finds.
+    #[test]
+    fn the_sweep_finds_exactly_the_pairs_that_meet() {
+        let mut state = 0x2603_u32;
+        let mut next = |below: u32| {
+            state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            f64::from((state >> 16) % below)
+        };
+        for (count, side) in [(0usize, 1u32), (1, 4), (40, 6), (300, 40), (300, 4)] {
+            let boxes: Vec<Padded> = (0..count)
+                .map(|index| {
+                    let (x, y) = (next(side * 4), next(side * 4));
+                    let (w, h) = (next(side), next(side));
+                    // Items are numbered apart from their places in the list,
+                    // as the sweep's callers number them.
+                    (index * 3 + 1, (x, y, x + w, y + h))
+                })
+                .collect();
+            let mut swept: Vec<(usize, usize)> = meeting_pairs(&boxes)
+                .into_iter()
+                .map(|(a, b)| (a.min(b), a.max(b)))
+                .collect();
+            swept.sort_unstable();
+            let mut every = Vec::new();
+            for (i, (a, x)) in boxes.iter().enumerate() {
+                for (b, y) in &boxes[i + 1..] {
+                    if x.0 <= y.2 && y.0 <= x.2 && x.1 <= y.3 && y.1 <= x.3 {
+                        every.push((*a.min(b), *a.max(b)));
+                    }
+                }
+            }
+            every.sort_unstable();
+            assert_eq!(swept, every, "{count} boxes on a lattice of {side}");
+        }
+    }
+
+    /// **Drawings are listed by their first item, each joined at its lowest**
+    /// (FT-26.3): a chain of items joined from its far end still lists its
+    /// items in item order under the drawing its first item opens, an item
+    /// that joins nothing is a drawing of its own, and the box is the union
+    /// of the members' visible boxes.
+    #[test]
+    fn drawings_are_listed_by_their_first_item() {
+        let item = |x0: f64, x1: f64| PathItem {
+            kind: ItemKind::Fill,
+            segments: Vec::new(),
+            even_odd: false,
+            fill: None,
+            stroke: None,
+            line: None,
+            ctm: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+            blend: BlendMode::Normal,
+            soft_masked: false,
+            soft_mask: None,
+            clips: Vec::new(),
+            scopes: Vec::new(),
+            glyph: false,
+            bbox: Some((x0, 0.0, x1, 10.0)),
+            visible: Some((x0, 0.0, x1, 10.0)),
+        };
+        let page = VectorPage {
+            // 0 and 3 meet only through 2, which 1 is far from.
+            items: vec![
+                item(0.0, 10.0),
+                item(100.0, 110.0),
+                item(14.0, 24.0),
+                item(28.0, 38.0),
+            ],
+            ..VectorPage::default()
+        };
+        let drawings = drawings(&page, (0.0, 0.0, 1000.0, 1000.0));
+        assert_eq!(
+            drawings,
+            [
+                Drawing {
+                    items: vec![0, 2, 3],
+                    bbox: (0.0, 0.0, 38.0, 10.0),
+                },
+                Drawing {
+                    items: vec![1],
+                    bbox: (100.0, 0.0, 110.0, 10.0),
+                },
+            ]
+        );
     }
 }

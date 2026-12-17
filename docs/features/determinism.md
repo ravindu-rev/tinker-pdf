@@ -503,6 +503,22 @@ down them, and the fixtures to read two columns, footnotes, a running head,
 a page number and a table, so a fixture that stops exercising the inference
 fails rather than becoming the pin.
 
+**A page's vector data is pinned with its drawings.**
+`vector_data_is_stable_across_targets` reads a built page's fills, strokes
+and clips (`Page::vector_data`, `docs/design/vector-data.md`), its annotation
+among them — a background and a page-wide frame, a dashed, capped and joined
+stroke and a curve's fill under a turned CTM, a stroke under a CTM that scales
+its axes apart, a `B` path and a transparency group at `ca 0.5` inside a clip,
+an even-odd CMYK fill and a dashed line drawn as pieces, on a page whose crop
+box is not its media box — and hashes every item's fields, every number by its
+bits, its scopes and the drawings the items cluster into, to a committed value
+(`VECTOR_DATA`): segments carried through the CTM, a stroke's page width one
+product and one `sqrt` (ruling 4), and the drawings compared as ranks of boxes
+padded by one sum. Before it hashes, it holds the page to its known drawings —
+the background and the frame a drawing each, the dashed pieces one — and to a
+`B` item and a group's scope, so a page that stops reading fails rather than
+becoming the pin.
+
 **The engine's own sRGB profile** is pinned as bytes too:
 `the_first_party_srgb_profile_is_one_byte_string_on_every_target` holds the
 SHA-256 of `tinker_pdf::SRGB_PROFILE` to a committed value. The profile is

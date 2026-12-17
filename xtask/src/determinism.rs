@@ -547,6 +547,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "selection_is_stable_across_targets",
     },
+    // FT-26.3: a built page's vector items, their scopes and the drawings they
+    // cluster into, every number by its bits.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "vector_data_is_stable_across_targets",
+    },
 ];
 
 /// `cargo xtask determinism`: the roster against its files.

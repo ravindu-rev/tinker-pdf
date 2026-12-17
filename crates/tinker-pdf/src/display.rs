@@ -495,7 +495,7 @@ impl DisplayList {
                 );
             }
         }
-        device.finish()
+        device.finish(page.crop_box())
     }
 
     /// Draws the page as [`Page::render`] would with the same `options`.
