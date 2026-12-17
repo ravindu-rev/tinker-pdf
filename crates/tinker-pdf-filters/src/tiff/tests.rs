@@ -619,15 +619,24 @@ fn encode_2d(line: &[bool], reference: &[bool], bits: &mut BitString) {
 }
 
 /// Which coding a fixture asks for.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Fax {
     /// Compression 2: one-dimensional, no EOLs, every row byte-aligned (§10).
     ModifiedHuffman,
     /// Compression 3, `T4Options` 0: one-dimensional with an EOL a row.
     G3OneDimensional,
+    /// The same with each EOL starting on a byte boundary, the fill bits
+    /// T.4 §4.1.3 allows before it: what a decoder told every row is
+    /// byte-aligned meets once it skips to the next byte after a row.
+    G3OneDimensionalAligned,
+    /// One-dimensional with no EOL and no fill: one row's codes after the
+    /// last.
+    OneDimensionalBare,
     /// Compression 3, `T4Options` 1: an EOL and a tag bit a row, the first row
     /// one-dimensional and the rest two-dimensional (T.4 §4.2.1.3.1).
     G3Mixed,
+    /// The same with each EOL starting on a byte boundary.
+    G3MixedAligned,
     /// Compression 4: two-dimensional throughout, no EOLs.
     G4,
 }
@@ -642,11 +651,18 @@ fn encode_ccitt(rows: &[Vec<bool>], kind: Fax) -> Vec<u8> {
                 encode_1d(row, &mut bits);
                 bits.align();
             }
-            Fax::G3OneDimensional => {
+            Fax::G3OneDimensional | Fax::G3OneDimensionalAligned => {
+                if kind == Fax::G3OneDimensionalAligned {
+                    bits.align();
+                }
                 bits.push(EOL);
                 encode_1d(row, &mut bits);
             }
-            Fax::G3Mixed => {
+            Fax::OneDimensionalBare => encode_1d(row, &mut bits),
+            Fax::G3Mixed | Fax::G3MixedAligned => {
+                if kind == Fax::G3MixedAligned {
+                    bits.align();
+                }
                 bits.push(EOL);
                 if index == 0 {
                     bits.push("1");
@@ -1853,6 +1869,384 @@ fn every_ccitt_coding_produces_the_same_bilevel_picture() {
             img.data, expected,
             "compression {compression}, T4Options {t4options}"
         );
+    }
+}
+
+/// The directory of a file [`tiff_fax`] wrote, walked by p.13 to p.15 rather
+/// than through [`tiff_scan`]: the header, then each entry's tag, type and
+/// value — the offset, for a `RATIONAL` — in the order written, and nothing
+/// after the one directory.
+fn fax_directory(file: &[u8]) -> Vec<(u16, u16, u32)> {
+    assert_eq!(&file[..4], b"II*\0", "p.13: little-endian and 42");
+    let le16 = |at: usize| u16::from_le_bytes([file[at], file[at + 1]]);
+    let le32 = |at: usize| u32::from_le_bytes([file[at], file[at + 1], file[at + 2], file[at + 3]]);
+    let directory = le32(4) as usize;
+    assert_eq!(
+        directory % 2,
+        0,
+        "p.13: the directory starts on a word boundary"
+    );
+    let count = usize::from(le16(directory));
+    let entries: Vec<(u16, u16, u32)> = (0..count)
+        .map(|index| {
+            let at = directory + 2 + 12 * index;
+            assert_eq!(le32(at + 4), 1, "one value an entry");
+            let kind = le16(at + 2);
+            let value = if kind == 3 {
+                u32::from(le16(at + 8))
+            } else {
+                le32(at + 8)
+            };
+            (le16(at), kind, value)
+        })
+        .collect();
+    assert_eq!(
+        le32(directory + 2 + 12 * count),
+        0,
+        "no directory after the first"
+    );
+    assert!(
+        entries.windows(2).all(|pair| pair[0].0 < pair[1].0),
+        "p.15: the entries in ascending tag order: {entries:?}"
+    );
+    entries
+}
+
+/// **A fax wrapped in a TIFF decodes as the fax** (FT-29.3): for `K` below,
+/// at and above zero — two-dimensional, modified Huffman, one-dimensional
+/// with EOLs and with none, mixed — byte-aligned and not, and both
+/// polarities, the file [`tiff_fax`] writes decodes through [`tiff_decode`] to
+/// what [`ccitt::decode`] makes of the data under its own parameters, a bit
+/// expanded to 0 or 255 as the reader expands one, and the data is the
+/// picture coded. Its one strip holds the data byte for byte, and its
+/// directory is the map the module header gives: the compression and the
+/// `T4Options` or `T6Options` for the coding, the photometric for the
+/// polarity, the geometry, `FillOrder` 1, one sample of one bit, the
+/// resolution as a `RATIONAL` over 1000 and inches — read back as the reader
+/// reads a fax's, and walked here by p.15.
+#[test]
+fn a_fax_wrapped_in_a_tiff_decodes_as_the_fax() {
+    let rows = fax_rows();
+    let width = rows[0].len() as u32;
+    let height = rows.len() as u32;
+    // The coding, its parameters, and the compression and options the
+    // directory says for them.
+    let cases: [(Fax, i32, bool, bool, TiffCompression, Option<u32>); 7] = [
+        (Fax::G4, -1, false, false, TiffCompression::CcittG4, Some(0)),
+        (
+            Fax::ModifiedHuffman,
+            0,
+            true,
+            false,
+            TiffCompression::ModifiedHuffman,
+            None,
+        ),
+        (
+            Fax::G3OneDimensionalAligned,
+            0,
+            true,
+            true,
+            TiffCompression::CcittG3,
+            Some(4),
+        ),
+        (
+            Fax::G3OneDimensional,
+            0,
+            false,
+            true,
+            TiffCompression::CcittG3,
+            Some(0),
+        ),
+        (
+            Fax::OneDimensionalBare,
+            0,
+            false,
+            false,
+            TiffCompression::CcittG3,
+            Some(0),
+        ),
+        (
+            Fax::G3Mixed,
+            6,
+            false,
+            true,
+            TiffCompression::CcittG3,
+            Some(1),
+        ),
+        (
+            Fax::G3MixedAligned,
+            6,
+            true,
+            true,
+            TiffCompression::CcittG3,
+            Some(5),
+        ),
+    ];
+    for (coding, k, byte_align, end_of_line, compression, options) in cases {
+        for black_is_1 in [false, true] {
+            let label = format!("{coding:?}, black is 1: {black_is_1}");
+            let data = encode_ccitt(&rows, coding);
+            let params = CcittParams {
+                k,
+                columns: width,
+                rows: height,
+                black_is_1,
+                byte_align,
+                end_of_line,
+                end_of_block: true,
+            };
+            let (bits, warnings) = ccitt::decode(&data, &params, 1 << 16);
+            assert!(warnings.is_empty(), "{label}: {warnings:?}");
+            let picture: Vec<u8> = rows
+                .iter()
+                .flat_map(|row| {
+                    row.chunks(8).map(|eight| {
+                        eight.iter().fold(0u8, |byte, &black| {
+                            (byte << 1) | u8::from(black == black_is_1)
+                        })
+                    })
+                })
+                .collect();
+            assert_eq!(bits, picture, "{label}: the data is the picture coded");
+
+            let file = tiff_fax(&TiffFax {
+                data: &data,
+                params,
+                width,
+                height,
+                resolution: Some([300.0, 150.5]),
+            })
+            .unwrap_or_else(|e| panic!("{label}: {e}"));
+            let image = tiff_decode(&file, &CAP).unwrap_or_else(|e| panic!("{label}: {e}"));
+            assert_eq!(
+                (image.width, image.height, image.colour),
+                (width, height, TiffColour::Grey),
+                "{label}"
+            );
+            assert!(image.complete, "{label}");
+            assert!(image.warnings.is_empty(), "{label}: {:?}", image.warnings);
+            let expanded: Vec<u8> = bits
+                .iter()
+                .flat_map(|&byte| (0..8).map(move |bit| ((byte >> (7 - bit)) & 1) * 255))
+                .collect();
+            assert_eq!(image.data, expanded, "{label}: the fax's picture");
+
+            let scan = tiff_scan(&file).unwrap_or_else(|e| panic!("{label}: {e}"));
+            assert_eq!(scan.segments, vec![data.as_slice()], "{label}: the strip");
+            assert_eq!(scan.compression, compression, "{label}");
+            let t4 = options.unwrap_or(0);
+            let expected_k = match compression {
+                TiffCompression::CcittG4 => -1,
+                _ => i32::from(t4 & 1 != 0) * 4,
+            };
+            assert_eq!(
+                scan.ccitt,
+                Some(TiffCcitt {
+                    k: expected_k,
+                    byte_align,
+                }),
+                "{label}"
+            );
+            assert_eq!(
+                scan.photometric,
+                if black_is_1 {
+                    TiffPhotometric::BlackIsZero
+                } else {
+                    TiffPhotometric::WhiteIsZero
+                },
+                "{label}"
+            );
+            assert_eq!(
+                (
+                    scan.bits_per_sample,
+                    scan.samples_per_pixel,
+                    scan.fill_order
+                ),
+                (1, 1, 1),
+                "{label}"
+            );
+            assert_eq!(
+                scan.layout,
+                TiffLayout::Strips {
+                    rows_per_strip: height
+                },
+                "{label}"
+            );
+            assert_eq!(
+                scan.resolution,
+                Some(TiffResolution {
+                    x: (300_000, 1000),
+                    y: (150_500, 1000),
+                    unit: 2,
+                }),
+                "{label}"
+            );
+            assert!(scan.little_endian && scan.warnings.is_empty(), "{label}");
+
+            let entries = fax_directory(&file);
+            let field = |tag: u16| {
+                entries
+                    .iter()
+                    .find(|entry| entry.0 == tag)
+                    .map(|entry| (entry.1, entry.2))
+            };
+            assert_eq!(field(TAG_COMPRESSION), Some((3, scan_code(compression))));
+            assert_eq!(field(TAG_PHOTOMETRIC), Some((3, u32::from(black_is_1))));
+            assert_eq!(field(TAG_FILL_ORDER), Some((3, 1)));
+            assert_eq!(field(TAG_BITS_PER_SAMPLE), Some((3, 1)));
+            assert_eq!(field(TAG_RESOLUTION_UNIT), Some((3, 2)));
+            assert_eq!(field(TAG_IMAGE_WIDTH), Some((4, width)));
+            assert_eq!(field(TAG_IMAGE_LENGTH), Some((4, height)));
+            assert_eq!(field(TAG_ROWS_PER_STRIP), Some((4, height)));
+            assert_eq!(field(TAG_STRIP_BYTE_COUNTS), Some((4, data.len() as u32)));
+            let (_, strip_at) = field(TAG_STRIP_OFFSETS).expect("StripOffsets");
+            assert_eq!(&file[strip_at as usize..], data.as_slice(), "{label}");
+            let t6 = 293;
+            match compression {
+                TiffCompression::CcittG4 => {
+                    assert_eq!(field(t6), Some((4, 0)));
+                    assert_eq!(field(TAG_T4_OPTIONS), None);
+                }
+                TiffCompression::CcittG3 => {
+                    assert_eq!(field(TAG_T4_OPTIONS), Some((4, t4)), "{label}");
+                    assert_eq!(field(t6), None);
+                }
+                _ => {
+                    assert_eq!(field(TAG_T4_OPTIONS), None);
+                    assert_eq!(field(t6), None);
+                }
+            }
+            assert_eq!(entries.len(), if options.is_some() { 13 } else { 12 });
+        }
+    }
+
+    // A resolution no RATIONAL over 1000 states is written as 72, as none
+    // is.
+    let data = encode_ccitt(&rows, Fax::G4);
+    let fax = |resolution| TiffFax {
+        data: &data,
+        params: CcittParams {
+            k: -1,
+            columns: width,
+            rows: 0,
+            black_is_1: false,
+            byte_align: false,
+            end_of_line: false,
+            end_of_block: true,
+        },
+        width,
+        height,
+        resolution,
+    };
+    for (resolution, x, y) in [
+        (None, (72_000, 1000), (72_000, 1000)),
+        (Some([f64::NAN, 0.0004]), (72_000, 1000), (72_000, 1000)),
+        (Some([5e6, 0.0005]), (72_000, 1000), (1, 1000)),
+        (
+            Some([4_294_967.295, 96.0]),
+            (u32::MAX, 1000),
+            (96_000, 1000),
+        ),
+    ] {
+        let file = tiff_fax(&fax(resolution)).expect("a G4 fax");
+        let scan = tiff_scan(&file).expect("it scans");
+        assert_eq!(
+            scan.resolution,
+            Some(TiffResolution { x, y, unit: 2 }),
+            "{resolution:?}"
+        );
+        assert_eq!(scan.height, height, "rows 0 takes the image's height");
+    }
+}
+
+/// The compression code [`TiffCompression`] names, for the directory walk.
+fn scan_code(compression: TiffCompression) -> u32 {
+    match compression {
+        TiffCompression::ModifiedHuffman => 2,
+        TiffCompression::CcittG3 => 3,
+        TiffCompression::CcittG4 => 4,
+        other => panic!("{other:?} is no fax coding"),
+    }
+}
+
+/// **A fax a TIFF cannot state is refused by name** (FT-29.3): two-dimensional
+/// coding with byte-aligned rows or an EOL before each, which `T6Options`
+/// cannot say; columns that are not the image's width; and no columns or no
+/// rows. Each refusal says what it is; the same coding framed as T.6 frames
+/// it is written.
+#[test]
+fn a_fax_a_tiff_cannot_state_is_refused() {
+    let rows = fax_rows();
+    let data = encode_ccitt(&rows, Fax::G4);
+    let params = CcittParams {
+        k: -1,
+        columns: 16,
+        rows: 6,
+        black_is_1: false,
+        byte_align: false,
+        end_of_line: false,
+        end_of_block: true,
+    };
+    let fax = |params, width, height| TiffFax {
+        data: &data,
+        params,
+        width,
+        height,
+        resolution: None,
+    };
+    assert!(tiff_fax(&fax(params, 16, 6)).is_ok());
+    for (byte_align, end_of_line) in [(true, false), (false, true), (true, true)] {
+        assert_eq!(
+            tiff_fax(&fax(
+                CcittParams {
+                    byte_align,
+                    end_of_line,
+                    ..params
+                },
+                16,
+                6
+            )),
+            Err(TiffFaxError::G4Framing {
+                byte_align,
+                end_of_line
+            })
+        );
+    }
+    assert_eq!(
+        tiff_fax(&fax(params, 17, 6)),
+        Err(TiffFaxError::ColumnsNotWidth {
+            columns: 16,
+            width: 17
+        })
+    );
+    assert_eq!(
+        tiff_fax(&fax(CcittParams { rows: 0, ..params }, 16, 0)),
+        Err(TiffFaxError::BadDimensions { width: 16, rows: 0 })
+    );
+    assert_eq!(
+        tiff_fax(&fax(
+            CcittParams {
+                columns: 0,
+                ..params
+            },
+            0,
+            6
+        )),
+        Err(TiffFaxError::BadDimensions { width: 0, rows: 6 })
+    );
+    for refusal in [
+        TiffFaxError::G4Framing {
+            byte_align: true,
+            end_of_line: false,
+        },
+        TiffFaxError::ColumnsNotWidth {
+            columns: 16,
+            width: 17,
+        },
+        TiffFaxError::BadDimensions { width: 0, rows: 6 },
+        TiffFaxError::TooLong { bytes: usize::MAX },
+    ] {
+        assert!(!refusal.to_string().is_empty());
     }
 }
 

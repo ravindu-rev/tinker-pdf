@@ -56,6 +56,13 @@
 //! `PhotometricInterpretation` 0 is inverted here so that a caller never has
 //! to ask which end of the range is black.
 //!
+//! # The one thing written
+//!
+//! [`tiff_fax`], in `tiff/write.rs`, is the other direction for one kind of
+//! image: a fax's coded data wrapped whole as a one-strip file, its directory
+//! the [`CcittParams`] the reader's [`TiffScan::ccitt`] map reads back. Nothing
+//! else is written here; the decoder's codings stay the decoder's.
+//!
 //! # What is refused, and why each one is refused rather than guessed at
 //!
 //! [`TiffError`] names all of it. The pattern is `png.rs`'s: damage that costs
@@ -110,6 +117,10 @@ use crate::{
     ccitt, inflate, jpeg, lzw, packbits, predictors, CcittParams, Limits, PredictorParams, Tail,
     Warning, Warnings,
 };
+
+mod write;
+
+pub use write::{tiff_fax, TiffFax, TiffFaxError};
 
 // --- the budgets --------------------------------------------------------
 

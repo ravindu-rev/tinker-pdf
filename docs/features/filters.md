@@ -832,6 +832,28 @@ routes a file took, because "the picture is right" and "the pass-through
 happened" are different claims and a build that quietly decoded everything
 would satisfy the first.
 
+**And a fax's TIFF, the other way.** `tiff_fax` takes a `TiffFax` — a CCITT
+stream, its `CcittParams`, the image's width and height and a resolution —
+and wraps the stream whole as the one strip of a TIFF 6.0 file
+(`docs/design/image-files.md`, FT-29): little-endian, one directory at offset
+8 with its entries in ascending tag order, every offset even. The directory
+is the reader's own map run backwards, so `tiff_scan` reads it into the same
+parameters: `k` negative is compression 4 with `T6Options` 0; `k` 0 with
+byte-aligned rows and no EOLs is compression 2, modified Huffman; any other
+`k` 0 or a positive `k` is compression 3, `T4Options` bit 0 for
+two-dimensional coding and bit 2 for byte-aligned rows; `black_is_1` true is
+`PhotometricInterpretation` 1 and false 0, which show the coded black runs as
+the parameters do; `ImageWidth` is the columns, `ImageLength` and
+`RowsPerStrip` the rows, or the image's height where they are 0; and
+`BitsPerSample` 1, `FillOrder` 1, `ResolutionUnit` 2 and the resolution as a
+`RATIONAL` over 1000, 72 where there is none or none over 1000 states it.
+`end_of_block` says how a decoder meets the data's end and is not written. A
+parameter set a TIFF cannot state is refused by name, `TiffFaxError`:
+two-dimensional coding with byte-aligned rows or EOLs (`G4Framing`, which
+`T6Options` cannot say), columns that are not the image's width
+(`ColumnsNotWidth`), no columns or rows (`BadDimensions`), and a strip past
+32-bit offsets (`TooLong`).
+
 Two things real TIFFs do that TIFF 6.0 does not describe are handled by name.
 **Old-style LZW** — codes packed least significant bit first and widened one
 code late, which is what encoders wrote before 1993 — is detected from the two
@@ -1079,6 +1101,7 @@ file or a `PngEncodeError`), `PngWriter` (takes a `PngLayout`, or a
 `PngFormat` through `with_format`, then `PngRows` a band at a time),
 `png_encode_bilevel`, `png_with_profile`, `ccitt_g4_encode`
 (takes a `CcittSource`, returns the coded bits or a `CcittEncodeError`),
+`tiff_fax` (takes a `TiffFax`, returns the file or a `TiffFaxError`),
 `jbig2_generic_encode` / `jbig2_generic_region_segment` (take a
 `Jbig2GenericSource`, return the MQ bytes or the whole segment data, or a
 `Jbig2EncodeError`), with `MqEncoder` public beneath those two,
@@ -1411,7 +1434,14 @@ wants the reason to survive it.
   entry array, so ruling 1 is enforced on stable and not only under
   `cargo-fuzz`. Every TIFF warning is reached by a test that asserts it, for
   the reason `jpx`'s refusal suite exists: a variant nothing
-  can reach is a claim rather than a check.
+  can reach is a claim rather than a check. The fax writer is held by the
+  same coder: `a_fax_wrapped_in_a_tiff_decodes_as_the_fax` codes one picture
+  two-dimensionally, as modified Huffman, one-dimensionally with EOLs —
+  byte-aligned and not — and with none, and mixed, byte-aligned and not, in
+  both polarities, and `tiff_decode` of each file `tiff_fax` writes is what
+  `ccitt::decode` makes of the data under its parameters, its strip the data
+  byte for byte and its directory, walked by p.15, the map;
+  `a_fax_a_tiff_cannot_state_is_refused` reaches each refusal.
 - `crates/tinker-pdf-filters/tests/image_fixtures.rs` — the BMP decoder held
   to **pictures a third-party encoder was handed**: `tests/images/make-images.py`
   authors each as a formula, Pillow 12.3.0 and imagecodecs 2026.3.6 write it,
