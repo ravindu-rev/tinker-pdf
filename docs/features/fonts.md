@@ -1371,6 +1371,14 @@ by name, and `--fonts bundled`; the word is no path (`tpdf`'s
 `fonts_system_is_a_provider_not_a_path`), and nothing is read until a
 document asks for a face.
 
+*The bindings.* The C ABI's `tpdf_document_use_system_fonts` installs the
+provider on a document over the roots its caller names, each crossing as its
+UTF-8 bytes and a length, or over the system's directories given none; Python,
+.NET, Go, Ruby and Java project it beside `set_fonts`, and the JavaScript
+binding, whose target has no font directory (NG-08), does not
+([bindings](bindings.md); `crates/tinker-pdf-ffi/tests/system_fonts.rs`'s
+`a_document_can_use_system_fonts`, over a temporary root).
+
 ## What the missing faces cost
 
 This engine bundles no font programs by default, so a document that names

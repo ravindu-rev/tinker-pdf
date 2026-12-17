@@ -120,6 +120,7 @@ func main() {
 		"authenticating an unencrypted document")
 
 	fixtures := filepath.Dir(os.Args[1])
+	systemFonts(data, os.Args[2])
 	streamed(data)
 	locks(fixtures)
 	edits(fixtures)
@@ -141,6 +142,29 @@ func expectStatus(f func() error, status tp.Status, what string) {
 func must(err error) {
 	if err != nil {
 		fail("%v", err)
+	}
+}
+
+// systemFonts holds UseSystemFonts to the blank-then-inked pattern over one
+// root, the face this program was handed: a root may be a font file, which the
+// provider reads whatever its name, so nothing else of the machine's is read.
+func systemFonts(data []byte, face string) {
+	document, err := tp.Open(data)
+	must(err)
+	defer document.Close()
+	bare, err := document.Render(0, 1.0, tp.Rgb8)
+	must(err)
+	painted := ink(bare.Pixels())
+	bare.Close()
+	if painted != 0 {
+		fail("a document with no provider draws nothing yet; it drew %d", painted)
+	}
+	must(document.UseSystemFonts(face))
+	drawn, err := document.Render(0, 1.0, tp.Rgb8)
+	must(err)
+	defer drawn.Close()
+	if painted := ink(drawn.Pixels()); painted < 100 {
+		fail("only %d pixels of ink through the system-font provider", painted)
 	}
 }
 

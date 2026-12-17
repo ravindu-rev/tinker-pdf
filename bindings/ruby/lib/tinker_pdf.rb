@@ -84,6 +84,8 @@ module TinkerPdf
     extern 'int tpdf_document_set_fonts(void *doc, const uint8_t *regular, size_t regular_len, ' \
            'const uint8_t *bold, size_t bold_len, const uint8_t *italic, size_t italic_len, ' \
            'const uint8_t *bold_italic, size_t bold_italic_len)'
+    extern 'int tpdf_document_use_system_fonts(void *doc, const void *roots, const size_t *root_lens, ' \
+           'size_t root_count)'
     extern 'int tpdf_page_render(const void *doc, uint32_t index, double scale, int format, void **out)'
     extern 'uint32_t tpdf_bitmap_width(const void *bitmap)'
     extern 'uint32_t tpdf_bitmap_height(const void *bitmap)'
@@ -763,6 +765,15 @@ module TinkerPdf
 
     def set_fonts(regular)
       Raw.check(Native.tpdf_document_set_fonts(@pointer, regular, regular.bytesize, nil, 0, nil, 0, nil, 0))
+    end
+
+    # The system-font provider over roots, font directories or font files,
+    # or, given none, over the running system's font directories. Each root
+    # crosses as its UTF-8 bytes and their length, two parallel arrays.
+    def use_system_fonts(*roots)
+      kept = roots.map { |root| root.encode(Encoding::UTF_8).b }
+      Raw.check(Native.tpdf_document_use_system_fonts(@pointer, kept.map { |root| Raw.address(root) }.pack('Q*'),
+                                                      kept.map(&:bytesize).pack('Q*'), kept.size))
     end
 
     def render(index, scale: 1.0, format: PixelFormat::RGB8)

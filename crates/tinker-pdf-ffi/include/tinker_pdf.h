@@ -1551,6 +1551,36 @@ enum TpdfStatus tpdf_document_set_fonts(struct TpdfDocument *doc,
                                         const uint8_t *bold_italic_data,
                                         size_t bold_italic_len);
 
+// Draws a document's unembedded fonts with the faces the host has
+// installed: `tinker-pdf-sysfonts`' provider over `roots`, the font
+// directories or font files to read, or, given none, over the running
+// system's font directories (ruling 11, H-24;
+// `docs/design/system-fonts.md`).
+//
+// Each root crosses as the ABI passes a string by length: `roots[i]` points
+// at its UTF-8 bytes, which need no terminating NUL, and `root_lens[i]` is
+// their length. With a `root_count` of 0 neither array is read, and either
+// may be null. A root that is null or not UTF-8 is
+// [`TpdfStatus::BadArgument`], naming it, and the document keeps the
+// provider it had.
+//
+// Nothing is read here. The provider searches its roots at the first page
+// that asks for a face and describes every face it finds once; which face
+// answers a font, which directories are read, how far the search goes and
+// what it passes over are the crate's, and this call decides none of them.
+// Like [`tpdf_document_set_fonts`], it replaces whatever provider the
+// document had, and a build that bundles faces still asks them after it.
+//
+// # Safety
+//
+// `doc` must be a live handle. With a `root_count` above 0, `roots` and
+// `root_lens` must each be valid for `root_count` elements, and each
+// non-null `roots[i]` for `root_lens[i]` bytes.
+enum TpdfStatus tpdf_document_use_system_fonts(struct TpdfDocument *doc,
+                                               const uint8_t *const *roots,
+                                               const size_t *root_lens,
+                                               size_t root_count);
+
 // Renders a page.
 //
 // `format` is a [`TpdfPixelFormat`]; any other number is

@@ -152,12 +152,32 @@ public final class Smoke {
         }
 
         Path fixtures = Path.of(args[0]).toAbsolutePath().getParent();
+        systemFonts(data, args[1]);
         streamed(data);
         locks(fixtures);
         edits(fixtures);
         builds(face);
         commandStream(fixtures.getParent());
         System.out.println("JAVA-SMOKE: RAN, rendered and inked, every declaration called");
+    }
+
+    /**
+     * The host's system fonts, over one root: the face this program was handed.
+     * A root may be a font file, which the provider reads whatever its name, so
+     * nothing else of the machine's is read.
+     */
+    static void systemFonts(byte[] data, String face) {
+        try (Document document = Document.open(data)) {
+            try (Bitmap bare = document.render(0, 1.0, TinkerPdf.PixelFormat.RGB8)) {
+                int painted = ink(bare.pixels());
+                check(painted == 0, "a document with no provider draws nothing yet; it drew " + painted);
+            }
+            document.useSystemFonts(face);
+            try (Bitmap drawn = document.render(0, 1.0, TinkerPdf.PixelFormat.RGB8)) {
+                int painted = ink(drawn.pixels());
+                check(painted >= 100, "only " + painted + " pixels of ink through the system-font provider");
+            }
+        }
     }
 
     static void streamed(byte[] data) {

@@ -82,6 +82,21 @@ rescue TinkerPdf::Error => e
 end
 document.close
 
+# The host's system fonts, over one root: the face this script was handed. A
+# root may be a font file, which the provider reads whatever its name, so
+# nothing else of the machine's is read.
+hosted = TinkerPdf::Document.open(data)
+bare = hosted.render(0)
+painted = ink(bare.pixels)
+bare.close
+fail!("a document with no provider draws nothing yet; it drew #{painted}") unless painted.zero?
+hosted.use_system_fonts(ARGV[1])
+drawn = hosted.render(0)
+painted = ink(drawn.pixels)
+drawn.close
+fail!("only #{painted} pixels of ink through the system-font provider") if painted < 100
+hosted.close
+
 # The rest of the header, each call once, against the fixtures that answer
 # it. The parity script covers what it scripts; this covers what it does not,
 # so a declaration transcribed wrongly fails here rather than in a caller.

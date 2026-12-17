@@ -27,6 +27,9 @@ doc = false
 
 [dependencies]
 tinker-pdf = { path = "../../crates/tinker-pdf" }
+# The host's system-font provider, the one crate beside the facade a binding
+# may project (ruling 11, H-24): `Document.use_system_fonts` installs it.
+tinker-pdf-sysfonts = { path = "../../tools/sysfonts" }
 # With abi3 and no interpreter on the machine, PyO3 builds from the abi3
 # defaults, so the workspace builds where no Python is installed; on Windows
 # it links `python3.dll` without an import library.

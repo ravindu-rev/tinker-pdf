@@ -31,6 +31,7 @@ import io.github.ravindu_rev.tinkerpdf.TinkerPdf.Weakness;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.invoke.MethodHandle;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -143,6 +144,27 @@ public final class Document implements AutoCloseable {
         try (Arena arena = Arena.ofConfined()) {
             Native.check(Native.tpdf_document_set_fonts, pointer, Native.bytes(arena, regular), (long) regular.length,
                     MemorySegment.NULL, 0L, MemorySegment.NULL, 0L, MemorySegment.NULL, 0L);
+        }
+    }
+
+    /**
+     * The faces the host has installed, for the fonts a document does not
+     * embed: the system-font provider over {@code roots}, font directories or
+     * font files, or, given none, over the running system's font directories.
+     * Nothing is read until a page asks for a face. Replaces whatever
+     * {@link #setFonts} or this set before. Each root crosses as its UTF-8
+     * bytes and their length, two parallel arrays.
+     */
+    public void useSystemFonts(String... roots) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment array = Native.slot(arena, Math.max(8L, 8L * roots.length));
+            MemorySegment lengths = Native.slot(arena, Math.max(8L, 8L * roots.length));
+            for (int i = 0; i < roots.length; i++) {
+                byte[] root = roots[i].getBytes(StandardCharsets.UTF_8);
+                array.set(ADDRESS, 8L * i, Native.bytes(arena, root));
+                lengths.set(LONG, 8L * i, (long) root.length);
+            }
+            Native.check(Native.tpdf_document_use_system_fonts, pointer, array, lengths, (long) roots.length);
         }
     }
 

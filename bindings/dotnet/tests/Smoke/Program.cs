@@ -97,6 +97,27 @@ if (pixels.Length != (int)drawn.Stride * (int)drawn.Height)
     throw new Exception($"the pixel span is {pixels.Length} bytes");
 }
 
+// The host's system fonts, over one root: the face this program was handed. A
+// root may be a font file, which the provider reads whatever its name, so
+// nothing else of the machine's is read.
+using (var hosted = Document.Open(pdf))
+{
+    using (var bare = hosted.Render(0))
+    {
+        if (Ink(bare.Pixels, 3) != 0)
+        {
+            throw new Exception("a document with no provider draws nothing yet");
+        }
+    }
+    hosted.UseSystemFonts(args[1]);
+    using var inked = hosted.Render(0);
+    var hostedInk = Ink(inked.Pixels, 3);
+    if (hostedInk < 100)
+    {
+        throw new Exception($"only {hostedInk} pixels of ink through the system-font provider");
+    }
+}
+
 // ---- a path opened on demand ------------------------------------------------
 //
 // `OpenFile` reads a file on demand by the rule `tpdf` and the Python binding

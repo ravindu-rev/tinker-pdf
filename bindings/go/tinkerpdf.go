@@ -221,6 +221,38 @@ func (d *Document) SetFonts(regular []byte) error {
 	})
 }
 
+// UseSystemFonts draws the fonts a document does not embed with the faces
+// the host has installed: the system-font provider over roots, font
+// directories or font files, or, given none, over the running system's font
+// directories. Nothing is read until a page asks for a face. It replaces
+// whatever SetFonts or this set before. Each root crosses as its bytes, which
+// the engine takes as UTF-8.
+func (d *Document) UseSystemFonts(roots ...string) error {
+	if len(roots) == 0 {
+		return call(func() C.enum_TpdfStatus {
+			return C.tpdf_document_use_system_fonts(d.ptr, nil, nil, 0)
+		})
+	}
+	// The arrays are C memory, as the roots are, so no Go pointer crosses.
+	pointer := unsafe.Sizeof((*C.uint8_t)(nil))
+	array := (*[1 << 28]*C.uint8_t)(C.malloc(C.size_t(len(roots)) * C.size_t(pointer)))
+	lengths := (*[1 << 28]C.size_t)(C.malloc(C.size_t(len(roots)) * C.size_t(unsafe.Sizeof(C.size_t(0)))))
+	for i, root := range roots {
+		array[i] = (*C.uint8_t)(unsafe.Pointer(C.CString(root)))
+		lengths[i] = C.size_t(len(root))
+	}
+	defer func() {
+		for i := range roots {
+			C.free(unsafe.Pointer(array[i]))
+		}
+		C.free(unsafe.Pointer(&array[0]))
+		C.free(unsafe.Pointer(&lengths[0]))
+	}()
+	return call(func() C.enum_TpdfStatus {
+		return C.tpdf_document_use_system_fonts(d.ptr, &array[0], &lengths[0], C.size_t(len(roots)))
+	})
+}
+
 // PixelFormat is how a bitmap stores its pixels.
 type PixelFormat int
 

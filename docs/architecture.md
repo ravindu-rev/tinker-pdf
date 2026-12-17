@@ -66,7 +66,7 @@ tinker-pdf-cos      → filters, crypto, font, pki, shape, pool, unicode
 tinker-pdf-content  → cos, font, color, math
 tinker-pdf-render   → content, raster, font, color
 tinker-pdf          → every crate above but math, unicode and the four face crates
-tinker-pdf-ffi      → tinker-pdf
+tinker-pdf-ffi      → tinker-pdf, sysfonts
 
 tools: pdfcmp, tpdf, sysfonts (each on the facade and nothing below it; tpdf on sysfonts too)
 ```
@@ -241,7 +241,9 @@ holds the workspace police (`dag`, `libm`, `oracles`, `vendor`, `versions`,
 
 The two bindings that build from Rust, `bindings/js` (wasm-bindgen) and
 `bindings/python` (PyO3), are members of the workspace and on the facade
-alone, by the same table, so every package an artefact holds is hashed by
+and nothing below it, by the same table — Python on `sysfonts` as well, the
+provider its `use_system_fonts` installs, as the C ABI is (ruling 11, H-24) —
+so every package an artefact holds is hashed by
 its path inside the workspace and the wasm and the wheels are the same
 bytes from any checkout path (ruling 25). They are left out of
 `default-members`: a plain `cargo build` at the root compiles neither PyO3

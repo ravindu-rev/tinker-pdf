@@ -81,6 +81,7 @@ final class Native {
     static final MethodHandle tpdf_page_text = function("tpdf_page_text", INT, ADDRESS, INT, ADDRESS);
     static final MethodHandle tpdf_string_free = procedure("tpdf_string_free", ADDRESS);
     static final MethodHandle tpdf_document_set_fonts = function("tpdf_document_set_fonts", INT, ADDRESS, ADDRESS, LONG, ADDRESS, LONG, ADDRESS, LONG, ADDRESS, LONG);
+    static final MethodHandle tpdf_document_use_system_fonts = function("tpdf_document_use_system_fonts", INT, ADDRESS, ADDRESS, ADDRESS, LONG);
     static final MethodHandle tpdf_page_render = function("tpdf_page_render", INT, ADDRESS, INT, DOUBLE, INT, ADDRESS);
     static final MethodHandle tpdf_bitmap_width = function("tpdf_bitmap_width", INT, ADDRESS);
     static final MethodHandle tpdf_bitmap_height = function("tpdf_bitmap_height", INT, ADDRESS);

@@ -12,5 +12,8 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 
 [dependencies]
 tinker-pdf = { workspace = true }
+# The host's system-font provider, the one crate beside the facade a binding
+# may project (ruling 11, H-24): `tpdf_document_use_system_fonts` installs it.
+tinker-pdf-sysfonts = { workspace = true }
 
 [dev-dependencies]

@@ -206,6 +206,15 @@ def main(pdf_path, face_path):
     view = memoryview(drawn.data)
     assert view.nbytes == len(drawn.data)
 
+    # The host's system fonts, over one root: the face this script was handed.
+    # A root may be a font file, which the provider reads whatever its name, so
+    # nothing else of the machine's is read.
+    hosted = tinker_pdf.Document(pdf)
+    assert ink(hosted.render(0, dpi=72.0)) == 0, "no provider yet, so nothing drawn"
+    hosted.use_system_fonts([str(face_file)])
+    painted = ink(hosted.render(0, dpi=72.0))
+    assert painted > 100, f"only {painted} pixels of ink through the system-font provider"
+
     on_demand()
 
     print("WHEEL-SMOKE: RAN, rendered, inked and opened on demand")

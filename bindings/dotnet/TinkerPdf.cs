@@ -609,6 +609,12 @@ internal static partial class Native
         byte[]? italic, nuint italicLen,
         byte[]? boldItalic, nuint boldItalicLen);
 
+    // Each root is a pinned array of its UTF-8 bytes, the pointers and the
+    // lengths two parallel arrays.
+    [DllImport(Library)]
+    internal static extern int tpdf_document_use_system_fonts(
+        IntPtr doc, IntPtr[] roots, nuint[] rootLens, nuint rootCount);
+
     [DllImport(Library)]
     internal static extern uint tpdf_document_page_count(IntPtr doc);
 
@@ -1754,6 +1760,49 @@ public sealed partial class Document : IDisposable
             bold, (nuint)(bold?.Length ?? 0),
             italic, (nuint)(italic?.Length ?? 0),
             boldItalic, (nuint)(boldItalic?.Length ?? 0)));
+    }
+
+    /// <summary>
+    /// Draws the fonts a document does not embed with the faces the host has
+    /// installed.
+    /// </summary>
+    /// <remarks>
+    /// Installs the system-font provider over <paramref name="roots"/>, font
+    /// folders or font files, or, given none, over the running system's font
+    /// folders. Nothing is read until a page asks for a face, and which face
+    /// answers a font is the provider's. Replaces whatever
+    /// <see cref="SetFonts"/> or this set before. A root crosses as its UTF-8
+    /// bytes.
+    /// </remarks>
+    public void UseSystemFonts(params string[] roots)
+    {
+        ArgumentNullException.ThrowIfNull(roots);
+        var pinned = new GCHandle[roots.Length];
+        try
+        {
+            var pointers = new IntPtr[roots.Length];
+            var lengths = new nuint[roots.Length];
+            for (var i = 0; i < roots.Length; i++)
+            {
+                ArgumentNullException.ThrowIfNull(roots[i], nameof(roots));
+                var bytes = System.Text.Encoding.UTF8.GetBytes(roots[i]);
+                pinned[i] = GCHandle.Alloc(bytes, GCHandleType.Pinned);
+                pointers[i] = pinned[i].AddrOfPinnedObject();
+                lengths[i] = (nuint)bytes.Length;
+            }
+            Native.Check(Native.tpdf_document_use_system_fonts(
+                _handle.DangerousGetHandle(), pointers, lengths, (nuint)roots.Length));
+        }
+        finally
+        {
+            foreach (var handle in pinned)
+            {
+                if (handle.IsAllocated)
+                {
+                    handle.Free();
+                }
+            }
+        }
     }
 
     /// <summary>Renders a page. A scale of 1.0 is 72 dpi.</summary>

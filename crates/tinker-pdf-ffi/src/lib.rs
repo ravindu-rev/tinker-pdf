@@ -11,6 +11,9 @@
 //!
 //! Nothing here contains logic. Every function is a projection of a facade
 //! call (ruling 11); if a binding needs behaviour, the facade grows it first.
+//! The one other crate projected is the one ruling 11 names,
+//! `tinker-pdf-sysfonts`, the host's system-font provider, through
+//! [`tpdf_document_use_system_fonts`].
 //!
 //! Feature documentation: `docs/features/bindings.md`.
 
@@ -96,6 +99,7 @@ use tinker_pdf::{
     Signature, SignatureCheck, SimpleFontProvider, SkippedWidget, Target, Trigger, TrustAnchors,
     Verdict, Weakness, WidgetDefect, WriteMode, WriteOptions,
 };
+use tinker_pdf_sysfonts::SystemFontProvider;
 
 /// How a call went.
 #[repr(C)]
@@ -1020,6 +1024,69 @@ pub unsafe extern "C" fn tpdf_document_set_fonts(
     // to clone — the bytes and the object store are shared — so replacing the
     // handle's contents costs an Arc bump rather than a reparse.
     doc.inner = doc.inner.clone().with_fonts(std::sync::Arc::new(provider));
+    TpdfStatus::Ok
+}
+
+/// Draws a document's unembedded fonts with the faces the host has
+/// installed: `tinker-pdf-sysfonts`' provider over `roots`, the font
+/// directories or font files to read, or, given none, over the running
+/// system's font directories (ruling 11, H-24;
+/// `docs/design/system-fonts.md`).
+///
+/// Each root crosses as the ABI passes a string by length: `roots[i]` points
+/// at its UTF-8 bytes, which need no terminating NUL, and `root_lens[i]` is
+/// their length. With a `root_count` of 0 neither array is read, and either
+/// may be null. A root that is null or not UTF-8 is
+/// [`TpdfStatus::BadArgument`], naming it, and the document keeps the
+/// provider it had.
+///
+/// Nothing is read here. The provider searches its roots at the first page
+/// that asks for a face and describes every face it finds once; which face
+/// answers a font, which directories are read, how far the search goes and
+/// what it passes over are the crate's, and this call decides none of them.
+/// Like [`tpdf_document_set_fonts`], it replaces whatever provider the
+/// document had, and a build that bundles faces still asks them after it.
+///
+/// # Safety
+///
+/// `doc` must be a live handle. With a `root_count` above 0, `roots` and
+/// `root_lens` must each be valid for `root_count` elements, and each
+/// non-null `roots[i]` for `root_lens[i]` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_document_use_system_fonts(
+    doc: *mut TpdfDocument,
+    roots: *const *const u8,
+    root_lens: *const usize,
+    root_count: usize,
+) -> TpdfStatus {
+    let Some(doc) = (unsafe { doc.as_mut() }) else {
+        set_error("null document");
+        return TpdfStatus::BadArgument;
+    };
+    if root_count != 0 && (roots.is_null() || root_lens.is_null()) {
+        set_error("null roots or root lengths array");
+        return TpdfStatus::BadArgument;
+    }
+
+    let mut paths = Vec::new();
+    for index in 0..root_count {
+        let what = format!("root {index}");
+        // Safety: both arrays hold `root_count` elements, by the contract
+        // above.
+        let (data, len) = unsafe { (*roots.add(index), *root_lens.add(index)) };
+        let bytes = match unsafe { required_bytes(data, len, &what) } {
+            Ok(bytes) => bytes,
+            Err(status) => return status,
+        };
+        let Ok(root) = std::str::from_utf8(bytes) else {
+            set_error(&format!("{what} is not valid UTF-8"));
+            return TpdfStatus::BadArgument;
+        };
+        paths.push(std::path::PathBuf::from(root));
+    }
+
+    let provider = SystemFontProvider::new(paths);
+    doc.inner = doc.inner.clone().with_fonts(Arc::new(provider));
     TpdfStatus::Ok
 }
 

@@ -14,6 +14,9 @@ Console.WriteLine(document.PageText(0));
 // The engine bundles no font faces and reads no font directories, so a
 // document that embeds none extracts its text perfectly and draws none of it.
 document.SetFonts(File.ReadAllBytes(@"C:\Windows\Fonts\arial.ttf"));
+// Or the faces the machine has installed, from its font folders or from the
+// folders and font files named; the later of the two calls is kept.
+document.UseSystemFonts();
 
 using var bitmap = document.Render(0, scale: 2.0);
 ReadOnlySpan<byte> pixels = bitmap.Pixels;   // zero-copy, valid while alive

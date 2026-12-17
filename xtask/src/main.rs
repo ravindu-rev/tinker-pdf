@@ -1116,8 +1116,11 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "tinker-pdf-pool",
         ],
     ),
-    // Ruling 11: bindings sit on the facade only.
-    ("tinker-pdf-ffi", &["tinker-pdf"]),
+    // Ruling 11: bindings sit on the facade only, and on the one crate beside
+    // it the ruling names: the host's system-font provider (H-24), which
+    // `tpdf_document_use_system_fonts` installs. It is published, after the
+    // facade and before this crate.
+    ("tinker-pdf-ffi", &["tinker-pdf", "tinker-pdf-sysfonts"]),
 ];
 
 /// Crates outside `crates/` and the internal edges each may have, by path from
@@ -1158,8 +1161,11 @@ const TOOLS: &[(&str, &[&str])] = &[
         &["tinker-pdf-crypto", "tinker-pdf-zip", "tinker-pdf-filters"],
     ),
     // Ruling 11: a binding projects the facade and reaches nothing below it.
+    // Python, over the facade rather than the C ABI, projects the host's
+    // system-font provider beside it, the one other crate the ruling names
+    // (H-24); JavaScript's target has no font directory (NG-08).
     ("bindings/js", &["tinker-pdf"]),
-    ("bindings/python", &["tinker-pdf"]),
+    ("bindings/python", &["tinker-pdf", "tinker-pdf-sysfonts"]),
     // The host's system-font provider (H-24): outside the engine crates, on
     // the facade alone, so it describes a face through what a user gets.
     ("tools/sysfonts", &["tinker-pdf"]),

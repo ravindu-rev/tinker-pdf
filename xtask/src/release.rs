@@ -1242,12 +1242,13 @@ mod tests {
         assert!(math < facade, "{order:?}");
         assert!(facade < ffi, "{order:?}");
         // The host's system-font provider is published from `tools/`, after
-        // the facade it depends on.
+        // the facade it depends on and before the C ABI that installs it.
         let sysfonts = order
             .iter()
             .position(|n| n == "tinker-pdf-sysfonts")
             .expect("the system-font provider is published");
         assert!(facade < sysfonts, "{order:?}");
+        assert!(sysfonts < ffi, "{order:?}");
     }
 
     /// The default is a dry run, stated by a test rather than by a comment.

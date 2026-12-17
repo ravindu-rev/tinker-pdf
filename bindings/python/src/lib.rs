@@ -313,6 +313,21 @@ impl PyDocument {
         self.inner = self.inner.clone().with_fonts(std::sync::Arc::new(provider));
     }
 
+    /// Draws the fonts a document does not embed with the faces the host has
+    /// installed: the system-font provider over `roots`, font directories or
+    /// font files, or, given none, over the running system's font
+    /// directories (`docs/design/system-fonts.md`).
+    ///
+    /// Nothing is read until a page asks for a face; which face answers a
+    /// font, and what is searched, is the provider's. Replaces whatever
+    /// `set_fonts` or this set before.
+    #[pyo3(signature = (roots = Vec::new()))]
+    fn use_system_fonts(&mut self, roots: Vec<String>) {
+        let roots = roots.into_iter().map(std::path::PathBuf::from).collect();
+        let provider = tinker_pdf_sysfonts::SystemFontProvider::new(roots);
+        self.inner = self.inner.clone().with_fonts(std::sync::Arc::new(provider));
+    }
+
     /// Renders a page at a resolution in dots per inch.
     #[pyo3(signature = (index, dpi = 72.0))]
     fn render(&self, py: Python<'_>, index: u32, dpi: f64) -> PyResult<PyBitmap> {

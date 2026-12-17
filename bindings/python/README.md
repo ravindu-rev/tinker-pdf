@@ -15,6 +15,9 @@ print(doc.page_count, doc.page_text(0))
 # This is the call that fixes that, and it is the same seam on every
 # surface.
 doc.set_fonts(open("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "rb").read())
+# Or the faces the machine has installed, from its font directories or from
+# the directories and font files named; the later of the two calls is kept.
+doc.use_system_fonts()
 
 bitmap = doc.render(0, dpi=150.0)
 memoryview(bitmap.data)  # zero-copy into numpy or Pillow

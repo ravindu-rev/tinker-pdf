@@ -74,7 +74,8 @@ Validating is the strict validator the write surface leans on
 `tpdf_version`,
 `tpdf_last_error_message`, `tpdf_document_open` / `_free` / `_page_count` /
 `_is_encrypted` / `_authenticate` (returning a `TpdfAuthLevel` of `None`,
-`User` or `Owner`) / `_may_print` / `_set_fonts`, `tpdf_page_size` /
+`User` or `Owner`) / `_may_print` / `_set_fonts` / `_use_system_fonts`,
+`tpdf_page_size` /
 `_text` / `_render`, `tpdf_string_free`, and `tpdf_bitmap_width` /
 `_height` / `_stride` / `_data` / `_free`. `tpdf_document_open` copies the
 caller's bytes once, into the buffer the document keeps, so the caller may
@@ -638,7 +639,8 @@ says which it kept. A file that will not read raises as an unreadable file
 raises; after the open a read that misses reads as absent, as every streamed
 host's does. `page_count`, `page_text(i)`, `render(i,
 dpi=)` returning a bitmap whose `data` is a buffer (`memoryview` into numpy
-or Pillow, zero-copy), `set_fonts(bytes)`. `render` and `page_text` release
+or Pillow, zero-copy), `set_fonts(bytes)`, `use_system_fonts(roots)`.
+`render` and `page_text` release
 the GIL, so a thread pool over pages is actually parallel. The read surface
 is `metadata` (a `Metadata` whose absent entries are `None`), `pdf_version`,
 `page_labels()`, `outline()` (nested `OutlineItem`s, each with a
@@ -727,6 +729,7 @@ the open a read that misses reads as absent, as every streamed host's does.
 `Document.Open(bytes)`, `PageCount`,
 `PageText(i)`, `Render(i, scale)` with `bitmap.Pixels` as a
 `ReadOnlySpan<byte>` valid while the bitmap lives, `SetFonts(bytes)`,
+`UseSystemFonts(roots)`,
 `ReadSignatures()` and `VerifySignatures(anchors, at)` — the last taking a
 `TrustAnchors` it will not default for you and a `long?` instant whose
 `null` is the flag the C ABI spells separately. The P/Invoke declarations
@@ -844,6 +847,36 @@ text perfectly and draws none of it. The `FontProvider` seam is projected
 across every surface, and every smoke test renders *twice* — blank
 without a face, inked with one — because "a bitmap of the right size came
 back" passes on a build whose renderer does nothing at all.
+
+**System fonts on every native surface.** The host's system-font provider,
+`tools/sysfonts`' `SystemFontProvider` (the crate `tinker-pdf-sysfonts`), is
+the one crate beside the facade ruling 11 lets a binding project (H-24;
+[fonts](fonts.md), [design](../design/system-fonts.md)), and it is projected
+the way `set_fonts` projects `SimpleFontProvider`: one call that constructs
+it and installs it on a document, and nothing else.
+`tpdf_document_use_system_fonts(doc, roots, root_lens, root_count)` takes
+the roots — font directories, or font files — as the ABI passes a string by
+length, two parallel arrays of each root's UTF-8 bytes, which need no
+terminating NUL, and their lengths; a count of 0 is the running system's
+font directories, and the arrays are then not read. A null root, a root that
+is not UTF-8 and a null array with roots counted are `BadArgument`, naming
+the root, and leave the document's provider as it was; a root that names
+nothing is the provider's to pass over and name, not the ABI's to refuse.
+Nothing is read by the call: the provider searches at the first page that
+asks for a face, and the directories, the order of evidence, the bounds and
+the cache are all the crate's. The C ABI depends on the crate, published
+after the facade and before the C ABI, an edge `cargo xtask dag` declares.
+Python's `Document.use_system_fonts(roots)` constructs the provider directly,
+as `set_fonts` does, the roots a list of strings, none by default; .NET's
+`UseSystemFonts(params string[] roots)`, Go's `UseSystemFonts(roots
+...string)`, Ruby's `use_system_fonts(*roots)` and Java's
+`useSystemFonts(String... roots)` each make the one C call, every root its
+UTF-8 bytes. Each smoke program renders a fresh document blank and then
+inked through the provider over one root, the face it was handed — a root
+may be a font file — so it reads nothing else of the machine's. The
+JavaScript binding has no such call: `wasm32-unknown-unknown` has no file
+system and no font directory (NG-08), so a host there hands its faces over
+through `setFonts`.
 
 **Write parity is byte identity.** Two scripts with every
 input pinned — *fill-and-save* opens `testdata/form-fields.pdf`, fills its
@@ -1466,6 +1499,7 @@ cargo xtask bindings-coverage
 | Rendering in bands into a sink: `Page::render_into`, `DisplayList::render_into`, `BandSink`, `BandedPage::*`, `Band::*`, `BandedRender::*`, `PngSink::*`, `NetpbmSink::*`, `DEFAULT_BAND_ROWS` and `MAX_BANDED_SIDE` | none: a render through the C ABI or a binding hands back the whole bitmap | a sink is a Rust trait object the render calls band by band, lending each band's rows for that call alone; a host would implement it as a callback called in the middle of a render, which no render entry point of the C ABI takes | [rendering](rendering.md), [design/banded-output.md](../design/banded-output.md) |
 | CommonJS build | none; ESM only | two builds of the engine can diverge; a CommonJS entry that re-exports the one ESM build cannot | [ROADMAP](../ROADMAP.md) SU-14 |
 | Holding a wasm `view()` across an engine call | the view becomes zero-length | wasm memory growth detaches the buffer; use `data()` | — |
+| The host's system fonts in JavaScript | `PdfDocument` has no `useSystemFonts`; a host hands its faces over through `setFonts` | `wasm32-unknown-unknown` has no file system and no font directory, so the provider would have nothing to read (NG-08) | [fonts](fonts.md), [design/system-fonts.md](../design/system-fonts.md) |
 | A security handler the engine lacks | `TpdfStatus::UnsupportedHandler` | public-key encryption is absent | [encryption](encryption.md) |
 | Streaming in Ruby over a source Ruby implements (`ByteSource`) | `TinkerPdf::Document` has no streaming open; every other function is there | `tpdf_document_open_streaming` takes its vtable **by value**, and Fiddle passes no struct by value; and the engine calls `read` from whatever thread is working, where a Ruby block would run without the GVL. A by-pointer variant on the C ABI would answer the first and not the second | [opening](opening.md), [ROADMAP](../ROADMAP.md) SU-13.3 |
 | Swift beyond its core | the core only, no parity program, not in `bindings-parity` | never compiled; widening unverified source would only widen what nobody has run | [ROADMAP.md](../ROADMAP.md) |
@@ -1480,6 +1514,15 @@ cargo xtask bindings-coverage
   past the end is reported, the version string is readable, and a supplied
   face reaches the C ABI (with the no-regular-face and null-document
   refusals).
+- `crates/tinker-pdf-ffi/tests/system_fonts.rs` holds the system-font call:
+  `a_document_can_use_system_fonts` draws a page whose font no face answers
+  blank, then inked once the provider is installed over a temporary root of a
+  face synthesised in the test, the root crossing by its length from a buffer
+  that holds more; and
+  `roots_that_cannot_cross_are_refused_and_change_nothing` refuses a null
+  document, a null array, a null root and a root that is not UTF-8, each
+  naming what it refused, with the page still drawn through the provider
+  installed before. Neither reads the machine's fonts.
 - **The write surface is pinned by the same equality with the facade** that
   the signature surface is, and for the same reason: it is what makes it a
   projection rather than a second writer. The fill-and-save script and the

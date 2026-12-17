@@ -640,6 +640,7 @@ name = "tinker-pdf-ffi"
 version = "0.0.1"
 dependencies = [
  "tinker-pdf",
+ "tinker-pdf-sysfonts",
 ]
 
 [[package]]
@@ -717,6 +718,7 @@ version = "0.0.1"
 dependencies = [
  "pyo3",
  "tinker-pdf",
+ "tinker-pdf-sysfonts",
 ]
 
 [[package]]
