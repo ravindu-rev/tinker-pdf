@@ -184,7 +184,9 @@ fn the_stream_and_stated_orders_are_what_already_existed() {
 ///
 /// For every page of every committed untagged document, every character of
 /// the inferred order is the character of `Page::text` its permutation
-/// names — same text, same quad, same origin — and the permutation is one.
+/// names — same text, same quad, same origin, same flags, the clip among
+/// them that the tee and the text device read as one — and the permutation
+/// is one.
 #[test]
 fn the_inference_reads_the_same_page_text_reads() {
     let mut pages = 0usize;
@@ -204,8 +206,8 @@ fn the_inference_reads_the_same_page_text_reads() {
             for (c, from) in order.chars().into_iter().zip(&order.permutation) {
                 let s = stream[*from];
                 assert_eq!(
-                    (&c.text, c.quad, c.origin),
-                    (&s.text, s.quad, s.origin),
+                    (&c.text, c.quad, c.origin, c.flags),
+                    (&s.text, s.quad, s.origin, s.flags),
                     "{name}"
                 );
             }

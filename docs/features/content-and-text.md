@@ -482,11 +482,32 @@ answer on each glyph (`Glyph::bold`); the facade answers from the font
 dictionary, read once a scope, true where `FontRequest::bold` is — the
 `ForceBold` flag, a name that says bold, black or heavy, a `/StemV` of 120 or
 more — or `FontRequest::weight`, the descriptor's `/FontWeight` (9.8.1), is
-600 or more. A character no glyph draws is painted by none: an inserted space
-carries its font's `BOLD` alone, and an `/ActualText` character with no glyph
-of its own its span's first glyph's flags (`tests/text_model.rs`'s
-`render_modes_flag_filled_and_stroked`, `fill_and_stroke_flags_synthetic_bold`
-and `a_bold_face_flags_real_bold`).
+600 or more. `CLIPPED` and `CLIP_UNKNOWN` are the clip's: the text device
+keeps the clip in force as `ClipStack` accumulates it, in rectangles and
+nothing of a document (ruling 8) — each `W` path intersected in while it is
+one axis-aligned rectangle (`Clip::Rect`, empty where the intersection is),
+the clip saved at `q` and put back at `Q`, a form's entry and exit putting
+back the clip and the saved stack's depth as they were, so a form's `/BBox`
+clips what the form draws and no more, and a text object that showed a glyph
+in a clipping mode, 4 to 7, leaving the clip `Clip::Shaped` at its `ET`, where
+9.3.6 adds the glyphs to it, until the `Q` that restores it. A character is
+`CLIPPED` where the clip in force as its glyph is shown is a rectangle and the
+centre of its em box's enclosing rectangle is outside it, edges included, by
+the rectangle rule option 8 reads (`Clip::flag`); under a shaped clip — a
+path that is no rectangle, a turned one among them, or glyphs — it is
+`CLIP_UNKNOWN` and never `CLIPPED`, since this reading cannot intersect it.
+The em box is the box read, so a box option moves no flag, and a clipped
+character is still extracted (leaving it out is option 8's). `observe.rs`'s
+tee reads the one clip the text device keeps (`TextDevice::clip`), so the
+rules a table is drawn with are cut to the clip a character is flagged by. A
+character no glyph draws is painted by none: an inserted space carries its
+font's `BOLD` and the clip flag of its own box, and an `/ActualText`
+character with no glyph of its own its span's first glyph's flags
+(`tests/text_model.rs`'s `render_modes_flag_filled_and_stroked`,
+`fill_and_stroke_flags_synthetic_bold`, `a_bold_face_flags_real_bold` and
+`a_glyph_outside_the_clip_is_flagged_clipped`; `reading_order.rs`'s
+`the_inference_reads_the_same_page_text_reads`, which holds the tee's
+characters to `Page::text`'s, flags and all).
 
 A simple font's code that its `/ToUnicode` maps to nothing reads as its
 encoding gives it (9.10.2). A `/Differences` name reads as the character the

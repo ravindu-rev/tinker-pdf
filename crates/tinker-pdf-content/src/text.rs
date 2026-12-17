@@ -13,9 +13,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::device::{Device, Glyph, GlyphQueries, MarkedProps};
+use crate::device::{Device, Glyph, GlyphQueries, MarkedProps, PathSegment};
 use crate::plain::{PlainText, PlainTextOptions};
-use crate::state::GraphicsState;
+use crate::state::{GraphicsState, TextRenderMode};
 use crate::words::{reads_right_to_left, word_break, WordBreak};
 
 /// Four corners, in device space (9.4.4).
@@ -235,10 +235,12 @@ pub struct TextChar {
     /// (`docs/design/structured-text.md`): [`CharFlags::FILLED`] and
     /// [`CharFlags::STROKED`] from the render mode its glyph was shown in,
     /// [`CharFlags::SYNTHETIC_BOLD`] where the stroke thickens the fill, and
-    /// [`CharFlags::BOLD`] where its font states a bold weight. A character no
-    /// glyph draws is painted by none: an inserted space carries its font's
-    /// [`CharFlags::BOLD`] alone, and an `/ActualText`'s character its span's
-    /// first glyph's flags.
+    /// [`CharFlags::BOLD`] where its font states a bold weight, and
+    /// [`CharFlags::CLIPPED`] or [`CharFlags::CLIP_UNKNOWN`] as the clip in
+    /// force when it was shown reads its em box ([`Clip::flag`]). A character
+    /// no glyph draws is painted by none: an inserted space carries its
+    /// font's [`CharFlags::BOLD`] and its own box's clip flag, and an
+    /// `/ActualText`'s character its span's first glyph's flags.
     pub flags: CharFlags,
 }
 
@@ -662,6 +664,256 @@ pub fn inside((x0, y0, x1, y1): (f64, f64, f64, f64), quad: &Quad) -> bool {
     x0 <= cx && cx <= x1 && y0 <= cy && cy <= y1
 }
 
+/// The clip in force, as far as a reading by rectangles goes
+/// (`docs/design/structured-text.md`, "The clipped flag"): what
+/// [`ClipStack`] accumulates from a stream's clipping paths, in device
+/// space, and what the text device flags a glyph by and the facade's table
+/// inference keeps a rule by.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Clip {
+    /// Nothing clips.
+    Open,
+    /// A rectangle, `(x0, y0, x1, y1)`: the intersection of every clipping
+    /// path added, each a rectangle. Empty where `x0 > x1` or `y0 > y1`,
+    /// which clips everything.
+    Rect(f64, f64, f64, f64),
+    /// Something that is not a rectangle — a clipping path that is none, or
+    /// glyphs a text object added to the clip (9.3.6) — so whether a point
+    /// shows under it is not a question this answers.
+    Shaped,
+}
+
+impl Clip {
+    /// The intersection of the two.
+    #[must_use]
+    pub fn and(self, other: Clip) -> Clip {
+        match (self, other) {
+            (Clip::Shaped, _) | (_, Clip::Shaped) => Clip::Shaped,
+            (Clip::Open, other) | (other, Clip::Open) => other,
+            (Clip::Rect(a0, b0, a1, b1), Clip::Rect(c0, d0, c1, d1)) => {
+                Clip::Rect(a0.max(c0), b0.max(d0), a1.min(c1), b1.min(d1))
+            }
+        }
+    }
+
+    /// The clip `path` adds (8.5.4): a rectangle where it is one subpath that
+    /// is an axis-aligned rectangle ([`rectangles`]), and otherwise shaped.
+    #[must_use]
+    pub fn of_path(path: &[PathSegment]) -> Clip {
+        match rectangles(path) {
+            (rects, true) if rects.len() == 1 => {
+                let (x0, y0, x1, y1) = rects[0];
+                Clip::Rect(x0, y0, x1, y1)
+            }
+            _ => Clip::Shaped,
+        }
+    }
+
+    /// What a character whose em box is `quad` is flagged with under this
+    /// clip: nothing under none, [`CharFlags::CLIPPED`] outside a rectangle by
+    /// the rectangle rule ([`inside`]), and [`CharFlags::CLIP_UNKNOWN`] under
+    /// a shaped clip, which is never taken to clip it.
+    #[must_use]
+    pub fn flag(self, quad: &Quad) -> CharFlags {
+        match self {
+            Clip::Open => CharFlags::default(),
+            Clip::Rect(x0, y0, x1, y1) if inside((x0, y0, x1, y1), quad) => CharFlags::default(),
+            Clip::Rect(..) => CharFlags::CLIPPED,
+            Clip::Shaped => CharFlags::CLIP_UNKNOWN,
+        }
+    }
+}
+
+/// How deep a [`ClipStack`]'s saved clips and its forms go.
+///
+/// The interpreter refuses `q` past 64 and forms past
+/// [`crate::MAX_FORM_DEPTH`], so a stack this deep is never reached by a
+/// real page; it only keeps a bracket imbalance from growing it (ruling 1).
+const MAX_SAVED_CLIPS: usize = 1 << 10;
+
+/// The clip a content stream's device calls leave in force, as rectangles
+/// (`docs/design/structured-text.md`, "The clipped flag"): each clipping path
+/// intersected in ([`Clip::and`]), the clip saved at `q` and put back at `Q`,
+/// a form's entry and exit putting back the clip and the saved stack's depth
+/// as they were, and a text object that showed a glyph in a clipping mode (4
+/// to 7) making the clip [`Clip::Shaped`] at its `ET`, where 9.3.6 adds the
+/// glyphs to it. The text device keeps one, and a device beside it reads
+/// that one ([`TextDevice::clip`]).
+#[derive(Clone, Debug)]
+pub struct ClipStack {
+    clip: Clip,
+    saved: Vec<Clip>,
+    /// Each open form's entry: how deep `saved` was, the clip in force and
+    /// whether the text object open showed a clipping glyph.
+    forms: Vec<(usize, Clip, bool)>,
+    /// Forms opened past [`MAX_SAVED_CLIPS`], whose ends put back nothing.
+    forms_unrecorded: usize,
+    /// Whether the text object open showed a glyph in a clipping mode.
+    clipping_text: bool,
+}
+
+impl Default for ClipStack {
+    fn default() -> ClipStack {
+        ClipStack {
+            clip: Clip::Open,
+            saved: Vec::new(),
+            forms: Vec::new(),
+            forms_unrecorded: 0,
+            clipping_text: false,
+        }
+    }
+}
+
+impl ClipStack {
+    /// The clip in force.
+    #[must_use]
+    pub fn clip(&self) -> Clip {
+        self.clip
+    }
+
+    /// `q`: the clip saved.
+    pub fn save(&mut self) {
+        if self.saved.len() < MAX_SAVED_CLIPS {
+            self.saved.push(self.clip);
+        }
+    }
+
+    /// `Q`: the clip the matching `q` saved put back.
+    pub fn restore(&mut self) {
+        if let Some(clip) = self.saved.pop() {
+            self.clip = clip;
+        }
+    }
+
+    /// A clipping path added (8.5.4).
+    pub fn add(&mut self, path: &[PathSegment]) {
+        self.clip = self.clip.and(Clip::of_path(path));
+    }
+
+    /// A form about to run (8.10.2). The interpreter runs it on a `q` stack
+    /// of its own and drops what it left open, so its end puts back the
+    /// clip and the saved stack's depth both: popping one entry would put
+    /// back the form's own last `q` and leave its `/BBox` clipping the rest
+    /// of the page.
+    pub fn begin_form(&mut self) {
+        if self.forms.len() < MAX_SAVED_CLIPS {
+            self.forms
+                .push((self.saved.len(), self.clip, self.clipping_text));
+        } else {
+            self.forms_unrecorded = self.forms_unrecorded.saturating_add(1);
+        }
+    }
+
+    /// The form [`ClipStack::begin_form`] began has run.
+    pub fn end_form(&mut self) {
+        if self.forms_unrecorded > 0 {
+            self.forms_unrecorded -= 1;
+        } else if let Some((depth, clip, clipping_text)) = self.forms.pop() {
+            self.saved.truncate(depth);
+            self.clip = clip;
+            self.clipping_text = clipping_text;
+        }
+    }
+
+    /// A glyph shown in render mode `mode`, which a clipping mode adds to
+    /// the clip at the text object's end (9.3.6).
+    pub fn show(&mut self, mode: TextRenderMode) {
+        self.clipping_text |= mode.clips();
+    }
+
+    /// `ET`: the glyphs a clipping mode showed added to the clip, which a
+    /// rectangle does not describe.
+    pub fn end_text(&mut self) {
+        if std::mem::take(&mut self.clipping_text) {
+            self.clip = Clip::Shaped;
+        }
+    }
+}
+
+/// The subpaths of `path` that are axis-aligned rectangles, as
+/// `(x0, y0, x1, y1)`, and whether every subpath was one.
+#[must_use]
+pub fn rectangles(path: &[PathSegment]) -> (Vec<(f64, f64, f64, f64)>, bool) {
+    let mut out = Vec::new();
+    let mut all = true;
+    for subpath in subpaths(path) {
+        match rectangle(subpath) {
+            Some(rect) => out.push(rect),
+            None => all = false,
+        }
+    }
+    (out, all)
+}
+
+/// `path` cut at every `MoveTo`.
+fn subpaths(path: &[PathSegment]) -> Vec<&[PathSegment]> {
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    for (at, segment) in path.iter().enumerate() {
+        if at > start && matches!(segment, PathSegment::MoveTo { .. }) {
+            if let Some(piece) = path.get(start..at) {
+                out.push(piece);
+            }
+            start = at;
+        }
+    }
+    if let Some(piece) = path.get(start..) {
+        if !piece.is_empty() {
+            out.push(piece);
+        }
+    }
+    out
+}
+
+/// One subpath as an axis-aligned rectangle: a `MoveTo`, three or four
+/// `LineTo`s that each move along one axis, and an optional `Close`, the
+/// corners closing back on the start.
+fn rectangle(subpath: &[PathSegment]) -> Option<(f64, f64, f64, f64)> {
+    let mut points = Vec::with_capacity(5);
+    for segment in subpath {
+        match *segment {
+            PathSegment::MoveTo { x, y } if points.is_empty() => points.push((x, y)),
+            PathSegment::LineTo { x, y } if !points.is_empty() && points.len() < 5 => {
+                points.push((x, y));
+            }
+            PathSegment::Close => {}
+            _ => return None,
+        }
+    }
+    let first = *points.first()?;
+    if points.len() == 5 && points.last().copied() == Some(first) {
+        points.pop();
+    }
+    if points.len() != 4 {
+        return None;
+    }
+    // Every edge moves along exactly one axis, and the edges alternate.
+    let mut horizontal_edges = 0;
+    for at in 0..4 {
+        let a = *points.get(at)?;
+        let b = *points.get((at + 1) % 4)?;
+        let (dx, dy) = ((b.0 - a.0).abs(), (b.1 - a.1).abs());
+        if dy <= 1e-6 && dx > 1e-6 {
+            horizontal_edges += 1;
+        } else if !(dx <= 1e-6 && dy > 1e-6) {
+            return None;
+        }
+    }
+    if horizontal_edges != 2 {
+        return None;
+    }
+    let xs = points.iter().map(|p| p.0);
+    let ys = points.iter().map(|p| p.1);
+    let x0 = xs.clone().fold(f64::INFINITY, f64::min);
+    let x1 = xs.fold(f64::NEG_INFINITY, f64::max);
+    let y0 = ys.clone().fold(f64::INFINITY, f64::min);
+    let y1 = ys.fold(f64::NEG_INFINITY, f64::max);
+    [x0, y0, x1, y1]
+        .iter()
+        .all(|v| v.is_finite())
+        .then_some((x0, y0, x1, y1))
+}
+
 /// The gap along a line, in ems of the larger of the two sizes either side
 /// of it, past which [`ExtractionOptions::insert_spaces`] inserts a space:
 /// under the narrowest word space of the common text faces, a quarter to a
@@ -967,6 +1219,10 @@ pub struct TextDevice {
     /// warnings: a page of a font with no `/ToUnicode` shows such a code at
     /// every glyph.
     unmapped: BTreeSet<u32>,
+    /// The clip in force, as rectangles, which each character is flagged
+    /// against ([`CharFlags::CLIPPED`], [`CharFlags::CLIP_UNKNOWN`]) and a
+    /// device beside this one reads ([`TextDevice::clip`]).
+    clips: ClipStack,
 }
 
 /// How many warnings of one kind a page keeps: a page whose font is unknown
@@ -1097,6 +1353,14 @@ impl TextDevice {
             keep_artifacts: true,
             ..TextDevice::default()
         }
+    }
+
+    /// The clip in force, as the device accumulates it from the calls it
+    /// is handed ([`ClipStack`]): what a device that tees into this one
+    /// reads, so that the two read one clip.
+    #[must_use]
+    pub fn clip(&self) -> Clip {
+        self.clips.clip()
     }
 
     /// Records something extraction had to tolerate.
@@ -1891,6 +2155,29 @@ impl Device for TextDevice {
         self.show(glyph, state, false);
     }
 
+    fn clip_path(&mut self, path: &[PathSegment], _state: &GraphicsState, _even_odd: bool) {
+        self.clips.add(path);
+    }
+
+    fn save_state(&mut self) {
+        self.clips.save();
+    }
+
+    fn restore_state(&mut self) {
+        self.clips.restore();
+    }
+
+    /// Every form is read, as the trait's default reads it; its clip is put
+    /// back as it was where it ends (8.10.2).
+    fn begin_form(&mut self, _id: u64, _name: &[u8]) -> bool {
+        self.clips.begin_form();
+        true
+    }
+
+    fn end_form(&mut self, _id: u64) {
+        self.clips.end_form();
+    }
+
     /// The glyph a code with no text selects, where a fallback stands for
     /// it ([`Unmapped::Glyph`]), and each glyph's extent, where a box option
     /// builds a box from it ([`CharBoxes`]), so the default reading parses no
@@ -1925,6 +2212,8 @@ impl Device for TextDevice {
         if let Some(line) = &mut self.current {
             line.closed = true;
         }
+        // 9.3.6: the glyphs a clipping mode showed join the clip here.
+        self.clips.end_text();
     }
 }
 
@@ -1933,9 +2222,11 @@ impl TextDevice {
     /// character, on the line it continues or one of its own.
     fn show(&mut self, glyph: &Glyph, state: &GraphicsState, type3: bool) {
         // Every glyph handed counts toward the next one's place, the ones
-        // dropped among them ([`TextChar::glyph`]).
+        // dropped among them ([`TextChar::glyph`]); and every glyph shown in
+        // a clipping mode clips at the text object's end, whatever reads it.
         let ordinal = self.shown;
         self.shown = self.shown.saturating_add(1);
+        self.clips.show(state.text.render_mode);
         if self.artifacts > 0 && !self.keep_artifacts {
             return;
         }
@@ -2137,7 +2428,8 @@ impl TextDevice {
             // the word before it, with no white space drawn between.
             if self.options.insert_spaces && !starts_new_line && !blank {
                 let span = self.stated.first().copied();
-                if let Some(space) = inserted_space(line, &quad, size, wmode, span) {
+                if let Some(mut space) = inserted_space(line, &quad, size, wmode, span) {
+                    space.flags.insert(self.clips.clip().flag(&space.quad));
                     line.chars.push(space);
                     line.in_word = false;
                     line.word_extent = None;
@@ -2225,7 +2517,7 @@ impl TextDevice {
                 artifact: self.artifacts > 0,
                 glyph: Some(ordinal),
                 show: glyph.show,
-                flags: painted(glyph, state, size, type3),
+                flags: painted(glyph, state, size, type3).union(self.clips.clip().flag(&quad)),
             });
         }
     }
@@ -2236,6 +2528,109 @@ mod tests {
     use super::*;
     use crate::device::GlyphExtent;
     use crate::state::Matrix;
+
+    /// A path is a rectangle where it is one axis-aligned rectangle, closed
+    /// or not; a triangle is none, and a clip of two rectangles is shaped.
+    #[test]
+    fn a_rectangle_is_recognised_and_a_triangle_is_not() {
+        let rect_path = |x0: f64, y0: f64, x1: f64, y1: f64| {
+            vec![
+                PathSegment::MoveTo { x: x0, y: y0 },
+                PathSegment::LineTo { x: x1, y: y0 },
+                PathSegment::LineTo { x: x1, y: y1 },
+                PathSegment::LineTo { x: x0, y: y1 },
+                PathSegment::Close,
+            ]
+        };
+        assert_eq!(
+            rectangle(&rect_path(1.0, 2.0, 5.0, 9.0)),
+            Some((1.0, 2.0, 5.0, 9.0))
+        );
+        let triangle = [
+            PathSegment::MoveTo { x: 0.0, y: 0.0 },
+            PathSegment::LineTo { x: 4.0, y: 0.0 },
+            PathSegment::LineTo { x: 0.0, y: 4.0 },
+            PathSegment::Close,
+        ];
+        assert_eq!(rectangle(&triangle), None);
+        assert_eq!(
+            Clip::of_path(&rect_path(1.0, 2.0, 5.0, 9.0)),
+            Clip::Rect(1.0, 2.0, 5.0, 9.0)
+        );
+        assert_eq!(Clip::of_path(&triangle), Clip::Shaped);
+        let mut two = rect_path(0.0, 0.0, 1.0, 1.0);
+        two.extend(rect_path(2.0, 2.0, 3.0, 3.0));
+        assert_eq!(Clip::of_path(&two), Clip::Shaped);
+    }
+
+    /// The clip stack intersects each clip added, puts the saved one back at
+    /// `Q`, and puts a form's clip and depth back where it ends, whatever
+    /// the form left open; a text object that showed a clipping glyph leaves
+    /// the clip shaped at its `ET`, until the `Q` that restores it.
+    #[test]
+    fn the_clip_stack_keeps_the_clip_in_force() {
+        let rect = |x0: f64, y0: f64, x1: f64, y1: f64| {
+            vec![
+                PathSegment::MoveTo { x: x0, y: y0 },
+                PathSegment::LineTo { x: x1, y: y0 },
+                PathSegment::LineTo { x: x1, y: y1 },
+                PathSegment::LineTo { x: x0, y: y1 },
+                PathSegment::Close,
+            ]
+        };
+        let mut clips = ClipStack::default();
+        assert_eq!(clips.clip(), Clip::Open);
+        clips.save();
+        clips.add(&rect(0.0, 0.0, 100.0, 100.0));
+        clips.save();
+        clips.add(&rect(50.0, 50.0, 200.0, 200.0));
+        assert_eq!(clips.clip(), Clip::Rect(50.0, 50.0, 100.0, 100.0));
+        clips.restore();
+        assert_eq!(clips.clip(), Clip::Rect(0.0, 0.0, 100.0, 100.0));
+        clips.begin_form();
+        clips.add(&rect(10.0, 10.0, 20.0, 20.0));
+        clips.save();
+        clips.save();
+        clips.end_form();
+        assert_eq!(clips.clip(), Clip::Rect(0.0, 0.0, 100.0, 100.0));
+        clips.save();
+        clips.show(TextRenderMode::Fill);
+        clips.end_text();
+        assert_eq!(clips.clip(), Clip::Rect(0.0, 0.0, 100.0, 100.0));
+        clips.show(TextRenderMode::Clip);
+        assert_eq!(
+            clips.clip(),
+            Clip::Rect(0.0, 0.0, 100.0, 100.0),
+            "not before ET"
+        );
+        clips.end_text();
+        assert_eq!(clips.clip(), Clip::Shaped);
+        clips.restore();
+        assert_eq!(clips.clip(), Clip::Rect(0.0, 0.0, 100.0, 100.0));
+        clips.restore();
+        assert_eq!(clips.clip(), Clip::Open);
+        let quad = Quad {
+            ll: (10.0, 10.0),
+            lr: (20.0, 10.0),
+            ul: (10.0, 20.0),
+            ur: (20.0, 20.0),
+        };
+        assert_eq!(Clip::Open.flag(&quad), CharFlags::default());
+        assert_eq!(
+            Clip::Rect(0.0, 0.0, 15.0, 15.0).flag(&quad),
+            CharFlags::default()
+        );
+        assert_eq!(
+            Clip::Rect(0.0, 0.0, 14.0, 15.0).flag(&quad),
+            CharFlags::CLIPPED
+        );
+        assert_eq!(
+            Clip::Rect(1.0, 1.0, 0.0, 0.0).flag(&quad),
+            CharFlags::CLIPPED,
+            "empty"
+        );
+        assert_eq!(Clip::Shaped.flag(&quad), CharFlags::CLIP_UNKNOWN);
+    }
 
     fn glyph(text: &str, x: f64, y: f64, size: f64) -> Glyph {
         Glyph {

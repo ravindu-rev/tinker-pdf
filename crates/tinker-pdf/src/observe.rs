@@ -9,16 +9,18 @@
 //! twice, once for each, is what the designs costed before a replay existed.
 //!
 //! What runs instead is **one interpretation into a tee**: [`Observer`] is a
-//! [`Device`] that hands the four calls [`TextDevice`] implements —
-//! `begin_marked_content`, `end_marked_content`, `show_glyph` and `end_text` —
-//! to a `TextDevice` unchanged, and keeps paths and clips for itself. It
-//! answers the interpreter's three questions (`begin_form`, `begin_group`,
-//! `begin_soft_mask`) with `TextDevice`'s own answers — every form, no group,
-//! no mask — and asks of each glyph what it asks (`glyph_queries`), so the
-//! interpreter does exactly what it does for
-//! [`crate::Page::text`] and the page it builds is that page, character for
-//! character. `crates/tinker-pdf/tests/reading_order.rs` holds the equality
-//! over every committed fixture rather than leaving it to this argument.
+//! [`Device`] that hands every call [`TextDevice`] implements —
+//! `begin_marked_content`, `end_marked_content`, `show_glyph`,
+//! `show_type3_glyph`, `end_text`, and the clip's `clip_path`, `save_state`,
+//! `restore_state`, `begin_form` and `end_form` — to a `TextDevice`
+//! unchanged, and keeps paths for itself. It answers the interpreter's three
+//! questions (`begin_form`, `begin_group`, `begin_soft_mask`) with
+//! `TextDevice`'s own answers — every form, no group, no mask — and asks of
+//! each glyph what it asks (`glyph_queries`), so the interpreter does exactly
+//! what it does for [`crate::Page::text`] and the page it builds is that
+//! page, character for character and flag for flag.
+//! `crates/tinker-pdf/tests/reading_order.rs` holds the equality over every
+//! committed fixture rather than leaving it to this argument.
 //!
 //! # The tree hidden
 //!
@@ -45,11 +47,15 @@
 //!
 //! The recorder keeps no accumulated clip, and neither does the interpreter's
 //! device seam: `q`, `Q`, a form's bracket and each `W` arrive as calls. So
-//! the observer accumulates the clip itself, as a rectangle while every clip
-//! path is one, and refuses a rule drawn under anything else — counted, and
-//! named by [`crate::TableWarning::ClipNotRectangular`] — rather than reading
-//! a rule through a clip it cannot intersect. A rule in a hidden layer
-//! (8.11.3.2) is not on the page and is not kept.
+//! the text device accumulates the clip, as a rectangle while every clip path
+//! is one ([`tinker_pdf_content::ClipStack`]), which it flags each character
+//! against, and the observer hands it those calls and reads the one clip it
+//! keeps ([`TextDevice::clip`]): a rule drawn under anything but a rectangle
+//! — a clip path that is none, or the glyphs a text object in a clipping mode
+//! added at its `ET` — is refused, counted, and named by
+//! [`crate::TableWarning::ClipNotRectangular`], rather than read through a
+//! clip the observer cannot intersect. A rule in a hidden layer (8.11.3.2) is
+//! not on the page and is not kept.
 //!
 //! # Images
 //!
@@ -65,8 +71,9 @@
 
 use std::sync::Arc;
 
+use tinker_pdf_content::text::rectangles;
 use tinker_pdf_content::{
-    interpret, Device, Glyph, GlyphQueries, GraphicsState, ImageRef, MarkedProps, Matrix,
+    interpret, Clip, Device, Glyph, GlyphQueries, GraphicsState, ImageRef, MarkedProps, Matrix,
     PathSegment, TextDevice, TextPage, TextWarning,
 };
 
@@ -88,12 +95,12 @@ const RULE_MIN_LENGTH: f64 = 2.0;
 /// whole length (design/table-reconstruction.md).
 const RULE_SLANT: f64 = 0.5;
 
-/// How deep the observer's own clip stack goes.
+/// How deep the observer's own stacks of forms and glyph procedures go.
 ///
-/// The interpreter refuses `q` past 64 and forms past `MAX_FORM_DEPTH`, so a
-/// stack this deep is never reached by a real page; it only keeps a bracket
-/// imbalance from growing it.
-const MAX_SAVED_CLIPS: usize = 1 << 10;
+/// The interpreter refuses forms past `MAX_FORM_DEPTH`, so a stack this deep
+/// is never reached by a real page; it only keeps a bracket imbalance from
+/// growing it.
+const MAX_OPEN_STREAMS: usize = 1 << 10;
 
 /// A filled rectangle too large to be a rule — a cell's shading, a box.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -209,39 +216,14 @@ impl Observed {
     }
 }
 
-/// The clip in force, as far as a rule cares.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Clip {
-    /// Nothing clips.
-    Open,
-    /// A rectangle, `(x0, y0, x1, y1)`.
-    Rect(f64, f64, f64, f64),
-    /// Something that is not a rectangle, so whether a rule is visible under
-    /// it is not a question this answers.
-    Shaped,
-}
-
-impl Clip {
-    fn and(self, other: Clip) -> Clip {
-        match (self, other) {
-            (Clip::Shaped, _) | (_, Clip::Shaped) => Clip::Shaped,
-            (Clip::Open, other) | (other, Clip::Open) => other,
-            (Clip::Rect(a0, b0, a1, b1), Clip::Rect(c0, d0, c1, d1)) => {
-                Clip::Rect(a0.max(c0), b0.max(d0), a1.min(c1), b1.min(d1))
-            }
-        }
-    }
-}
-
 /// The tee: a [`TextDevice`] and the ink beside it.
 struct Observer {
+    /// The text device, which keeps the clip both read
+    /// ([`TextDevice::clip`]).
     text: TextDevice,
-    clip: Clip,
-    saved: Vec<Clip>,
-    /// Each open form's entry: how deep `saved` was, the clip in force and
-    /// how many text objects were open.
-    forms: Vec<(usize, Clip, usize)>,
-    /// Forms opened past [`MAX_SAVED_CLIPS`], whose ends restore nothing.
+    /// Each open form's entry: how many text objects were open.
+    forms: Vec<usize>,
+    /// Forms opened past [`MAX_OPEN_STREAMS`], whose ends restore nothing.
     forms_unrecorded: usize,
     /// Each open marked-content scope's own visibility (8.11.3.2), so an `EMC`
     /// knows whether the scope it closes was one hiding things.
@@ -272,8 +254,6 @@ impl Observer {
             } else {
                 TextDevice::new()
             },
-            clip: Clip::Open,
-            saved: Vec::new(),
             forms: Vec::new(),
             forms_unrecorded: 0,
             scopes: Vec::new(),
@@ -290,18 +270,6 @@ impl Observer {
         }
     }
 
-    fn push_clip(&mut self) {
-        if self.saved.len() < MAX_SAVED_CLIPS {
-            self.saved.push(self.clip);
-        }
-    }
-
-    fn pop_clip(&mut self) {
-        if let Some(clip) = self.saved.pop() {
-            self.clip = clip;
-        }
-    }
-
     /// Keeps `rule` if the clip lets any of it through, cut to the clip.
     fn rule(&mut self, mut rule: TableRule) {
         if !(rule.at.is_finite() && rule.from.is_finite() && rule.to.is_finite()) {
@@ -310,7 +278,7 @@ impl Observer {
         if rule.to - rule.from < RULE_MIN_LENGTH {
             return;
         }
-        match self.clip {
+        match self.text.clip() {
             Clip::Open => {}
             Clip::Shaped => {
                 self.rules_unclipped = self.rules_unclipped.saturating_add(1);
@@ -359,89 +327,6 @@ impl Observer {
             });
         }
     }
-}
-
-/// The subpaths of `path` that are axis-aligned rectangles, as
-/// `(x0, y0, x1, y1)`, and whether every subpath was one.
-fn rectangles(path: &[PathSegment]) -> (Vec<(f64, f64, f64, f64)>, bool) {
-    let mut out = Vec::new();
-    let mut all = true;
-    for subpath in subpaths(path) {
-        match rectangle(subpath) {
-            Some(rect) => out.push(rect),
-            None => all = false,
-        }
-    }
-    (out, all)
-}
-
-/// `path` cut at every `MoveTo`.
-fn subpaths(path: &[PathSegment]) -> Vec<&[PathSegment]> {
-    let mut out = Vec::new();
-    let mut start = 0usize;
-    for (at, segment) in path.iter().enumerate() {
-        if at > start && matches!(segment, PathSegment::MoveTo { .. }) {
-            if let Some(piece) = path.get(start..at) {
-                out.push(piece);
-            }
-            start = at;
-        }
-    }
-    if let Some(piece) = path.get(start..) {
-        if !piece.is_empty() {
-            out.push(piece);
-        }
-    }
-    out
-}
-
-/// One subpath as an axis-aligned rectangle: a `MoveTo`, three or four
-/// `LineTo`s that each move along one axis, and an optional `Close`, the
-/// corners closing back on the start.
-fn rectangle(subpath: &[PathSegment]) -> Option<(f64, f64, f64, f64)> {
-    let mut points = Vec::with_capacity(5);
-    for segment in subpath {
-        match *segment {
-            PathSegment::MoveTo { x, y } if points.is_empty() => points.push((x, y)),
-            PathSegment::LineTo { x, y } if !points.is_empty() && points.len() < 5 => {
-                points.push((x, y));
-            }
-            PathSegment::Close => {}
-            _ => return None,
-        }
-    }
-    let first = *points.first()?;
-    if points.len() == 5 && points.last().copied() == Some(first) {
-        points.pop();
-    }
-    if points.len() != 4 {
-        return None;
-    }
-    // Every edge moves along exactly one axis, and the edges alternate.
-    let mut horizontal_edges = 0;
-    for at in 0..4 {
-        let a = *points.get(at)?;
-        let b = *points.get((at + 1) % 4)?;
-        let (dx, dy) = ((b.0 - a.0).abs(), (b.1 - a.1).abs());
-        if dy <= 1e-6 && dx > 1e-6 {
-            horizontal_edges += 1;
-        } else if !(dx <= 1e-6 && dy > 1e-6) {
-            return None;
-        }
-    }
-    if horizontal_edges != 2 {
-        return None;
-    }
-    let xs = points.iter().map(|p| p.0);
-    let ys = points.iter().map(|p| p.1);
-    let x0 = xs.clone().fold(f64::INFINITY, f64::min);
-    let x1 = xs.fold(f64::NEG_INFINITY, f64::max);
-    let y0 = ys.clone().fold(f64::INFINITY, f64::min);
-    let y1 = ys.fold(f64::NEG_INFINITY, f64::max);
-    [x0, y0, x1, y1]
-        .iter()
-        .all(|v| v.is_finite())
-        .then_some((x0, y0, x1, y1))
 }
 
 /// Whether the fill colour is white, which a fill of it does not ink.
@@ -531,44 +416,36 @@ impl Device for Observer {
         self.text.end_marked_content();
     }
 
+    // The clip is the text device's, which both read: `q`, `Q`, a form's
+    // bracket (8.10.2) and each `W` go to it.
     fn save_state(&mut self) {
-        self.push_clip();
+        self.text.save_state();
     }
 
     fn restore_state(&mut self) {
-        self.pop_clip();
+        self.text.restore_state();
     }
 
-    // 8.10.2: a form runs with the surrounding state saved, and the
-    // interpreter's own comment says `begin_form` saves the clip and
-    // `end_form` restores it. Entering every form is the trait's default and
-    // the text device's answer.
-    //
-    // The interpreter runs the form on a `q` stack of its own and drops what
-    // the form left open with no `restore_state`, so the clip and the depth
-    // of the saved stack are kept here and both put back: popping one entry
-    // would restore the form's own last `q` and leave its `/BBox` clipping
-    // the rest of the page.
-    fn begin_form(&mut self, _id: u64, _name: &[u8]) -> bool {
-        if self.forms.len() < MAX_SAVED_CLIPS {
-            self.forms
-                .push((self.saved.len(), self.clip, self.text_objects));
+    // Entering every form is the trait's default and the text device's
+    // answer, which puts the form's clip back as it was where the form ends.
+    fn begin_form(&mut self, id: u64, name: &[u8]) -> bool {
+        if self.forms.len() < MAX_OPEN_STREAMS {
+            self.forms.push(self.text_objects);
         } else {
             self.forms_unrecorded = self.forms_unrecorded.saturating_add(1);
         }
-        true
+        self.text.begin_form(id, name)
     }
 
-    fn end_form(&mut self, _id: u64) {
+    fn end_form(&mut self, id: u64) {
         if self.forms_unrecorded > 0 {
             self.forms_unrecorded -= 1;
-        } else if let Some((depth, clip, text_objects)) = self.forms.pop() {
-            self.saved.truncate(depth);
-            self.clip = clip;
+        } else if let Some(text_objects) = self.forms.pop() {
             // A text object the form left open ends with it, as the
             // interpreter ends it.
             self.text_objects = text_objects;
         }
+        self.text.end_form(id);
     }
 
     // A glyph procedure is a stream of its own too: a text object it leaves
@@ -576,7 +453,7 @@ impl Device for Observer {
     // resources; where it is not told, the text object that shows the glyph
     // is open throughout anyway.
     fn begin_type3_glyph(&mut self, _font: u64) {
-        if self.glyphs.len() < MAX_SAVED_CLIPS {
+        if self.glyphs.len() < MAX_OPEN_STREAMS {
             self.glyphs.push(self.text_objects);
         }
     }
@@ -587,13 +464,8 @@ impl Device for Observer {
         }
     }
 
-    fn clip_path(&mut self, path: &[PathSegment], _state: &GraphicsState, _even_odd: bool) {
-        let (rects, all) = rectangles(path);
-        let clip = match (rects.as_slice(), all) {
-            ([(x0, y0, x1, y1)], true) => Clip::Rect(*x0, *y0, *x1, *y1),
-            _ => Clip::Shaped,
-        };
-        self.clip = self.clip.and(clip);
+    fn clip_path(&mut self, path: &[PathSegment], state: &GraphicsState, even_odd: bool) {
+        self.text.clip_path(path, state, even_odd);
     }
 
     fn fill_path(&mut self, path: &[PathSegment], state: &GraphicsState, _even_odd: bool) {
@@ -680,19 +552,62 @@ mod tests {
         ]
     }
 
+    /// A rule under a clip that is no rectangle is refused and counted, and
+    /// so is one drawn after a text object in a clipping mode, until the `Q`
+    /// that restores the clip: the clip the observer reads is the text
+    /// device's.
     #[test]
-    fn a_rectangle_is_recognised_and_a_triangle_is_not() {
-        assert_eq!(
-            rectangle(&rect_path(1.0, 2.0, 5.0, 9.0)),
-            Some((1.0, 2.0, 5.0, 9.0))
-        );
+    fn a_rule_under_a_clip_that_is_no_rectangle_is_refused() {
+        let mut observer = Observer::new(false);
+        let state = GraphicsState::new(Matrix::IDENTITY);
+        observer.save_state();
+        observer.clip_path(&rect_path(0.0, 0.0, 200.0, 200.0), &state, false);
+        observer.fill_path(&rect_path(10.0, 10.0, 110.0, 10.5), &state, false);
         let triangle = [
             PathSegment::MoveTo { x: 0.0, y: 0.0 },
-            PathSegment::LineTo { x: 4.0, y: 0.0 },
-            PathSegment::LineTo { x: 0.0, y: 4.0 },
+            PathSegment::LineTo { x: 400.0, y: 0.0 },
+            PathSegment::LineTo { x: 0.0, y: 400.0 },
             PathSegment::Close,
         ];
-        assert_eq!(rectangle(&triangle), None);
+        observer.save_state();
+        observer.clip_path(&triangle, &state, false);
+        observer.fill_path(&rect_path(10.0, 20.0, 110.0, 20.5), &state, false);
+        observer.restore_state();
+        let mut clipping = GraphicsState::new(Matrix::IDENTITY);
+        clipping.text.render_mode = tinker_pdf_content::TextRenderMode::Clip;
+        observer.begin_text();
+        observer.show_glyph(
+            &Glyph {
+                code: 65,
+                text: "A".to_string(),
+                transform: Matrix {
+                    a: 10.0,
+                    b: 0.0,
+                    c: 0.0,
+                    d: 10.0,
+                    e: 50.0,
+                    f: 50.0,
+                },
+                baseline: None,
+                advance: 5.0,
+                size: 10.0,
+                vertical: false,
+                font_id: 1,
+                font_name: None,
+                glyph_id: None,
+                extent: None,
+                show: None,
+                bold: false,
+            },
+            &clipping,
+        );
+        observer.end_text();
+        observer.fill_path(&rect_path(10.0, 30.0, 110.0, 30.5), &state, false);
+        observer.restore_state();
+        observer.fill_path(&rect_path(10.0, 40.0, 110.0, 40.5), &state, false);
+        let at: Vec<f64> = observer.rules.iter().map(|rule| rule.at).collect();
+        assert_eq!(at, [10.25, 40.25]);
+        assert_eq!(observer.rules_unclipped, 2);
     }
 
     #[test]

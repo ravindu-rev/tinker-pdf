@@ -129,10 +129,12 @@ most 2 pt wide, every filled rectangle at most 2 pt in one dimension, as a
 `TableRule` (`horizontal`, `at`, `from`, `to`, `width`) in default user
 space; curves, diagonals, bars and specks are not rules, and a filled
 rectangle that is not a rule is a fill, which is what a shaded header row is.
-It accumulates the clip itself — `q`, `Q` and a form's bracket save and
-restore it, each `W` intersects it while it stays a rectangle — cuts a rule
-to it, and refuses and counts one drawn under a clip that is not a rectangle
-(`TableWarning::ClipNotRectangular`). A rule in a hidden layer is not on the
+It reads the clip the text device accumulates and flags each character
+against (`tinker_pdf_content::ClipStack`, `TextDevice::clip`) — `q`, `Q` and
+a form's bracket save and restore it, each `W` intersects it while it stays a
+rectangle, and a text object in a clipping mode leaves it no rectangle at its
+`ET` — cuts a rule to it, and refuses and counts one drawn under a clip that
+is not a rectangle (`TableWarning::ClipNotRectangular`). A rule in a hidden layer is not on the
 page and is not kept. `MAX_TABLE_RULES` (16 384, a `bounds_ledger.rs` row)
 bounds the page's rules and its fills: past it none is read and
 `TableWarning::TooManyRules` (`TooManyFills`) says how many were drawn.

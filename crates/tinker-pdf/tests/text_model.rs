@@ -71,16 +71,19 @@ fn helvetica() -> String {
 /// flagged neither; a Type 3 glyph is painted by its procedure's own
 /// operators (9.6.5), so whatever mode shows it, it is filled and not
 /// stroked. The modes that clip add the glyphs to the clip at `ET`, after
-/// every glyph here is shown.
+/// every glyph of their text object is shown, and the `Q` after it puts the
+/// clip back before the Type 3 glyph.
 #[test]
 fn render_modes_flag_filled_and_stroked() {
     // A stroke in a colour of its own, so that no mode that strokes and
     // fills thickens the fill (`fill_and_stroke_flags_synthetic_bold`).
-    let mut content = String::from("1 0 0 RG BT /F1 12 Tf 10 100 Td");
+    let mut content = String::from("q 1 0 0 RG BT /F1 12 Tf 10 100 Td");
     for (mode, text) in "abcdefgh".chars().enumerate() {
         content.push_str(&format!(" {mode} Tr ({text}) Tj 30 0 Td"));
     }
-    content.push_str(" ET\nBT /T3 12 Tf 1 Tr 10 50 Td (A) Tj ET");
+    // The `Q` puts back the clip the clipping modes added to at `ET`
+    // (`a_glyph_outside_the_clip_is_flagged_clipped`).
+    content.push_str(" ET Q\nBT /T3 12 Tf 1 Tr 10 50 Td (A) Tj ET");
     let square = "0 0 m 700 0 l 700 700 l 0 700 l f";
     let more = [
         helvetica(),
@@ -197,4 +200,150 @@ fn a_bold_face_flags_real_bold() {
             "{text} is filled"
         );
     }
+}
+
+/// What FT-18.1's rule says of a character whose em box is `quad` under the
+/// rectangle `(x0, y0, x1, y1)`: clipped where the centre of the box's
+/// enclosing rectangle is outside it, edges included.
+fn outside((x0, y0, x1, y1): (f64, f64, f64, f64), quad: &tinker_pdf::Quad) -> bool {
+    let xs = [quad.ll.0, quad.lr.0, quad.ul.0, quad.ur.0];
+    let ys = [quad.ll.1, quad.lr.1, quad.ul.1, quad.ur.1];
+    let centre = |vs: [f64; 4]| {
+        (vs.iter().copied().fold(f64::INFINITY, f64::min)
+            + vs.iter().copied().fold(f64::NEG_INFINITY, f64::max))
+            / 2.0
+    };
+    let (cx, cy) = (centre(xs), centre(ys));
+    !(x0 <= cx && cx <= x1 && y0 <= cy && cy <= y1)
+}
+
+/// The page of [`a_glyph_outside_the_clip_is_flagged_clipped`], its clipping
+/// paths `W n` where `clipping`, and its form's `/BBox` the one given.
+fn clipped_page(clipping: bool, bbox: &str) -> Vec<u8> {
+    let w = if clipping { "W n" } else { "n" };
+    let content = format!(
+        "q 100 100 100 50 re {w}\n\
+         BT /F1 10 Tf 110 120 Td (in) Tj ET\n\
+         BT /F1 10 Tf 195 130 Td (across) Tj ET\n\
+         BT /F1 10 Tf 300 120 Td (out) Tj ET\n\
+         q 100 100 20 50 re {w}\n\
+         BT /F1 10 Tf 130 110 Td (nest) Tj ET\n\
+         Q\n\
+         BT /F1 10 Tf 150 110 Td (back) Tj ET\n\
+         Q\n\
+         BT /F1 10 Tf 300 30 Td (free) Tj ET\n\
+         /Fm1 Do\n\
+         BT /F1 10 Tf 10 30 Td (after) Tj ET\n\
+         q BT /F1 10 Tf 7 Tr 10 10 Td (mode) Tj ET\n\
+         BT /F1 10 Tf 0 Tr 60 10 Td (unknown) Tj ET Q\n\
+         BT /F1 10 Tf 300 10 Td (open) Tj ET\n\
+         q 0.8 0.6 -0.6 0.8 250 50 cm 0 0 60 30 re {w}\n\
+         BT /F1 10 Tf 5 10 Td (turned) Tj ET Q"
+    );
+    let form = "BT /F1 10 Tf 2 5 Td (form) Tj 45 0 Td (beyond) Tj ET";
+    page(
+        "<< /Font << /F1 5 0 R >> /XObject << /Fm1 6 0 R >> >>",
+        &content,
+        &[
+            helvetica(),
+            format!(
+                "<< /Type /XObject /Subtype /Form /BBox {bbox} /Matrix [1 0 0 1 50 160] \
+                 /Resources << /Font << /F1 5 0 R >> >> /Length {} >>\nstream\n{form}\nendstream",
+                form.len()
+            ),
+        ],
+    )
+}
+
+/// **A glyph outside the clip is flagged clipped**
+/// (`docs/design/structured-text.md`, "The clipped flag"): under a `re W n`
+/// clip, a word inside carries nothing, a word outside is
+/// [`CharFlags::CLIPPED`] glyph by glyph, and a word across its edge is
+/// clipped where each glyph's em box's centre is outside the rectangle; a
+/// nested `q` intersects its clip with the one in force, and its `Q` puts
+/// back the one before; a form's `/BBox` clips what the form draws and no
+/// more; a text object in mode 7 adds its glyphs to the clip at its `ET`,
+/// which no rectangle describes, so a glyph shown after it is
+/// [`CharFlags::CLIP_UNKNOWN`] — never clipped — until the `Q` that restores
+/// the clip; and so is a glyph under a turned clip, a rectangle that is no
+/// rectangle in device space. The text is the text the page reads with no
+/// clip at all.
+#[test]
+fn a_glyph_outside_the_clip_is_flagged_clipped() {
+    let chars = chars(clipped_page(true, "[0 0 40 20]"));
+    let words = |word: &str| -> Vec<&TextChar> {
+        // A word's characters: the run of characters whose texts spell it,
+        // each line's in the order it reads.
+        let all: Vec<&TextChar> = chars.iter().collect();
+        let letters: Vec<String> = word.chars().map(String::from).collect();
+        let at = all
+            .windows(letters.len())
+            .position(|window| window.iter().zip(&letters).all(|(c, l)| c.text == *l))
+            .unwrap_or_else(|| panic!("{word} is on the page"));
+        all[at..at + letters.len()].to_vec()
+    };
+    let flags = |c: &TextChar| {
+        (
+            c.flags.contains(CharFlags::CLIPPED),
+            c.flags.contains(CharFlags::CLIP_UNKNOWN),
+        )
+    };
+    let outer = (100.0, 100.0, 200.0, 150.0);
+    let inner = (100.0, 100.0, 120.0, 150.0);
+    let form = (50.0, 160.0, 90.0, 180.0);
+    for (word, clip) in [
+        ("in", Some(outer)),
+        ("across", Some(outer)),
+        ("out", Some(outer)),
+        ("nest", Some(inner)),
+        ("back", Some(outer)),
+        ("free", None),
+        ("form", Some(form)),
+        ("beyond", Some(form)),
+        ("after", None),
+        ("mode", None),
+        ("open", None),
+    ] {
+        for c in words(word) {
+            let clipped = clip.is_some_and(|clip| outside(clip, &c.quad));
+            assert_eq!(flags(c), (clipped, false), "{word}: {:?}", c.text);
+        }
+    }
+    // The rule reaches both ways at the edge, and all of each word beyond it.
+    let across = words("across");
+    assert!(!across[0].flags.contains(CharFlags::CLIPPED), "a is inside");
+    assert!(across[1..]
+        .iter()
+        .all(|c| c.flags.contains(CharFlags::CLIPPED)));
+    assert!(words("out")
+        .iter()
+        .all(|c| c.flags.contains(CharFlags::CLIPPED)));
+    assert!(words("nest")
+        .iter()
+        .all(|c| c.flags.contains(CharFlags::CLIPPED)));
+    assert!(words("beyond")
+        .iter()
+        .all(|c| c.flags.contains(CharFlags::CLIPPED)));
+    assert!(words("in")
+        .iter()
+        .all(|c| !c.flags.contains(CharFlags::CLIPPED)));
+    for word in ["unknown", "turned"] {
+        for c in words(word) {
+            assert_eq!(flags(c), (false, true), "{word}: {:?}", c.text);
+        }
+    }
+
+    let read = |bytes: Vec<u8>| {
+        Document::open(bytes)
+            .expect("it opens")
+            .page(0)
+            .expect("a page")
+            .text()
+            .plain_text()
+    };
+    assert_eq!(
+        read(clipped_page(true, "[0 0 40 20]")),
+        read(clipped_page(false, "[0 0 400 200]")),
+        "a clip moves no text"
+    );
 }
