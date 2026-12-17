@@ -349,22 +349,51 @@ one place) — `/BlackIs1` the photometric, turned once more by a `/Decode [1
 samples over the lengths of the placement's axes, `√(a² + b²)` and
 `√(c² + d²)`, in inches of the page's `/UserUnit`, or 72; and a
 `/JBIG2Decode` image the T.88 Annex D sequential file `jbig2_file` frames
-from its `/JBIG2Globals` and its stream, `.jb2`. An inline image takes the
-same routes. `not_carried` names, in this order and each once: a `/Decode`
-other than its space's Table 90 default — on a JPEG, on a JBIG2 image, and on
-a fax unless it is the `[1 0]` the photometric carries, never on a JPEG 2000
-image, whose `/Decode` the page ignores (8.9.5.4); a space the file does not
-state — the space the samples are drawn in where it is not the device space
-of the file's own grey, RGB or CMYK, and any `/ColorSpace` over a JPEG 2000
-file's own (7.4.9) — or, over the grey or RGB a file states, a `/CalGray` or
-`/CalRGB` calibration; a `/Mask`; an `/SMask`, and its `/Matte`; a JPEG's
-`/ColorTransform`; a JPEG 2000 image's `/SMaskInData`, where its dictionary
-writes it or the codestream carries an opacity channel its default ignores;
-and an image mask's paint. A refusal names why: `NoSuchImage` past the list,
-`Undecoded` with the listing's `refused` reason, `Fax` for `/DecodeParms` a
-TIFF's directory cannot state — two-dimensional coding with byte-aligned rows
-or an EOL a row, `/Columns` other than the width — and `Jbig2` for a stream
-and globals no file frames.
+from its `/JBIG2Globals` and its stream, `.jb2`. Every other image is a PNG,
+`.png`, of `PageImage::samples` at their own depth, written by
+`png_encode_samples` and nothing colour-converted: greyscale (type 0) at 1, 2,
+4, 8 or 16 bits for `/DeviceGray`, `/CalGray` and an `ICCBased` space of one
+component, and for an image mask, a one-bit greyscale PNG of its samples;
+truecolour (type 2) at 8 or 16 bits for `/DeviceRGB`, `/CalRGB` and an
+`ICCBased` space of three, and at 1, 2 or 4 bits each sample widened to 8 as
+`v · 255 / (2^b − 1)`, which is exact; indexed (type 3) at the image's depth
+for an `/Indexed` space over one of those, its lookup table the `PLTE`, a
+grey base's entries as equal triples, and an index past `hival` given that
+entry, as 8.6.6.3 draws it, so every index is in the palette. The space read
+is the one the samples are drawn in, a scope's default put in for a device
+space (`sample_space()`), and an ICC profile, the space's or an RGB
+palette base's, is the `iCCP` (11.3.3.3), which makes an indexed PNG's an RGB
+one, so a grey base's profile is named instead. An `/SMask` image of the image's width,
+height and depth, at 8 or 16 bits, over grey or RGB and with no `/Matte`, is
+the alpha of a greyscale or truecolour image with alpha (types 4 and 6), its
+samples as the listing holds them; a colour-key `/Mask` is the `tRNS` where it
+says one thing and the PNG has no alpha — a palette's alphas, 0 for each
+index the range holds and 255 for the rest, or the one grey level or colour
+whose every range is a single value, widened with the samples — and a key no
+sample reaches masks nothing. `/DeviceCMYK`, `/Lab`, an `ICCBased` space of
+other than one or three components, `/Separation`, `/DeviceN` and an
+`/Indexed` space over one of them are refused, `ImageFileRefusal::Space` with
+the family's name: a PNG holds grey and RGB alone, and converting is a colour
+evaluation. An inline image takes the same routes. `not_carried` names, in
+this order and each once: a `/Decode` other than its space's Table 90
+default — on a JPEG, on a JBIG2 image, on a PNG, whose samples are the
+stream's, and on a fax unless it is the `[1 0]` the photometric carries, never
+on a JPEG 2000 image, whose `/Decode` the page ignores (8.9.5.4); a space the
+file does not state — the space the samples are drawn in where it is not the
+device space of the file's own grey, RGB or CMYK, any `/ColorSpace` over a
+JPEG 2000 file's own (7.4.9), and an `ICCBased` space whose profile would not
+decode — or, over the grey or RGB a file states, a `/CalGray` or `/CalRGB`
+calibration; a `/Mask` the file does not carry; an `/SMask` it does not
+carry, and its `/Matte`; a JPEG's `/ColorTransform`; a JPEG 2000 image's
+`/SMaskInData`, where its dictionary writes it or the codestream carries an
+opacity channel its default ignores; and an image mask's paint. A refusal
+names why: `NoSuchImage` past the list, `Undecoded` with the listing's
+`refused` reason, `Fax` for `/DecodeParms` a TIFF's directory cannot state —
+two-dimensional coding with byte-aligned rows or an EOL a row, `/Columns`
+other than the width — `Jbig2` for a stream and globals no file frames,
+`Space` for a space a PNG cannot carry unconverted, and `Png` with the
+encoder's reason for samples no PNG describes, fewer than the geometry asks
+for among them.
 
 `tpdf images <file> [--out DIR]` is the same list from the command line, a
 wrapper with no logic of its own (ruling 11): a line per image with its
@@ -2347,7 +2376,6 @@ crate has an API of its own; see [architecture](../architecture.md).
 | An `/MCR` carrying `/StmOwn` without the `/Stm` it qualifies | `StructureWarning::StreamOwnerWithoutStream { element, owner }` | Table 324 permits the owner only beside a stream; an owner alone names the owner of a stream nobody named, so it is dropped | 14.7.4.2 |
 | An `/MCR` with no `/Stm` whose `/MCID` is in no page-stream sequence but in exactly one other stream on the page | `StructureWarning::ContentStreamAssumed { page, mcid }` | a producer that tags content inside a form and omits `/Stm` writes something 14.7.4.2 does not define; where one reading exists it is taken and named, and where two streams share the identifier it is refused, because that is the collision `/Stm` exists to resolve | 14.7.4.2 |
 | More than 16 384 images on a page whose regions are asked for | `InferenceWarning::TooManyImages { images }`, beside `MAX_TABLE_RULES` | the cap the interpretation holds a page's rules and fills to; past it no image is placed rather than an arbitrary first part, and the page says how many it drew | [design](../design/reading-order.md) |
-| An image no codec coded, handed back as a file | `ImageFileRefusal::Samples` | its file is its samples written as a PNG at their own depth, which this build does not write | [ROADMAP](../ROADMAP.md) FT-29.6 |
 | A table attribute with a value Table 349 does not define — a `/Scope` that is not `/Row`, `/Column` or `/Both`, a span below one, a `/Headers` entry that is not a string | `StructureWarning::AttributeIgnored { element, owner, key }` | read as absent rather than guessed at; the element and its other attributes are read as usual, so a table whose headers head nothing stays distinguishable from one that said something this reader could not read | 14.8.5.7 |
 | More than 2^20 `/A`, `/Headers` and `/AF` entries across one structure tree (`MAX_STRUCTURE_VALUES`) | `StructureWarning::ValuesCapped`, once | a per-array cap does not bound them: one array shared by reference among every element is read once per element, 2^38 entries from a file of kilobytes (`shared_header_and_file_arrays_are_retained_within_one_budget`, `a_shared_attribute_array_is_visited_within_the_walks_values_budget`); every element is still read | ruling 1 |
 | More than 64 MiB of strings and names copied out of one structure tree (`MAX_STRUCTURE_BYTES`) | `StructureWarning::BytesCapped { element }`, once; the string reads as absent | one indirect `/NS`, `/ID`, `/Alt` or `/Headers` string may be named from every element and would be copied once per mention — a mebibyte `/NS` shared by 2^18 elements is a quarter of a terabyte (`a_shared_namespace_is_copied_within_the_walks_copy_budget`); every element and its type are still read | ruling 1 |
@@ -2408,7 +2436,18 @@ strip, `/K`, geometry and polarity at its placement's 144 samples an inch;
 and a JPEG under `/Decode [1 0 1 0 1 0]` naming it.
 `what_a_file_does_not_carry_and_what_has_no_file_are_named` holds each
 `NotCarried` to the key that names it, a fax's `/Decode [1 0]` to the TIFF's
-photometric, and each refusal to its case.
+photometric, and each refusal to its case. `image_png.rs`'s
+`samples_leave_as_png_at_their_own_depth` reads each PNG back at its own
+depth — its chunks through `png_scan`, its rows through 7.4.4.4's PNG
+predictor — and holds grey at 1, 2, 4, 8 and 16 bits, RGB at 8 and 16, an
+indexed image, an ICC-based one and an RGB and a grey image with a soft mask
+to the image's samples, palette, profile and alpha exactly, with nothing
+named, and a CMYK and a `DeviceN` image to their refusals;
+`what_a_png_cannot_carry_is_named` holds RGB at 4 bits widened, a grey
+palette, each colour key's `tRNS` and a range of colours named, a soft mask of
+another size and one with a `/Matte`, a calibration, a `/Decode`, an image
+mask, `Lab`, `Separation` and an `/Indexed` space over CMYK, and a stream
+shorter than its geometry.
 
 `tpdf images` is held the same way in `tools/tpdf/src/images.rs`: a document
 built from known arrays — RGB drawn twice, grey, a one-bit indexed image with

@@ -553,7 +553,8 @@ fn a_coded_image_passes_through_byte_for_byte() {
 /// TIFF's photometric and any other named, and an image mask's paint; a
 /// JBIG2 image's `/Decode [1 0]`. And each refusal by name: a fax whose
 /// `/Columns` is not its width, a position past the list, an image no codec
-/// coded, and one the listing could not decode, with the listing's reason.
+/// coded in a space no PNG carries unconverted, and one the listing could not
+/// decode, with the listing's reason.
 #[test]
 fn what_a_file_does_not_carry_and_what_has_no_file_are_named() {
     let named = |keys: &str, data: &[u8], extra: &[u8]| {
@@ -682,13 +683,13 @@ fn what_a_file_does_not_carry_and_what_has_no_file_are_named() {
             count: 1
         })
     );
-    let (_, plain) = listed(xobject(
-        "/Width 2 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8",
-        &[0x10, 0x20],
+    let (_, cmyk) = listed(xobject(
+        "/Width 2 /Height 1 /ColorSpace /DeviceCMYK /BitsPerComponent 8",
+        &[0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80],
         "2 0 0 1 0 0",
         b"",
     ));
-    assert_eq!(plain, Err(ImageFileRefusal::Samples));
+    assert_eq!(cmyk, Err(ImageFileRefusal::Space("DeviceCMYK".to_string())));
     let (image, broken) = listed(xobject(
         &format!("{rgb} /ColorSpace /DeviceRGB"),
         b"not a JPEG",

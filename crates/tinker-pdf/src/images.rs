@@ -56,8 +56,10 @@
 //! [`tinker_pdf_cos::CosDocument::stream_image_input`] and an inline image's
 //! through the chain its listing ran, so the listing keeps no bytes for it —
 //! a fax wrapped in a TIFF and a JBIG2 stream framed as a file with its
-//! globals. What the image's dictionary says that the file does not is named
-//! beside it ([`NotCarried`]), never dropped in silence.
+//! globals — and every other image leaves as a PNG of its samples at their
+//! own depth, its palette, its profile and its soft mask carried and nothing
+//! colour-converted. What the image's dictionary says that the file does not
+//! is named beside it ([`NotCarried`]), never dropped in silence.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -777,6 +779,21 @@ impl Page {
     /// - **`/JBIG2Decode`**: T.88 Annex D's sequential file of the stream's
     ///   segments after its `/JBIG2Globals`' ([`ImageFileKind::Jbig2`]).
     ///
+    /// Every other image is a PNG of [`PageImage::samples`] at their own
+    /// depth ([`ImageFileKind::Png`]), nothing colour-converted: greyscale at
+    /// 1, 2, 4, 8 or 16 bits for `/DeviceGray`, `/CalGray` and an `ICCBased`
+    /// space of one component, and for an image mask; truecolour at 8 or 16
+    /// bits for `/DeviceRGB`, `/CalRGB` and an `ICCBased` space of three, at
+    /// 1, 2 or 4 bits each sample widened to 8 as `v · 255 / (2^b − 1)`, which
+    /// is exact; indexed at its depth for an `/Indexed` space over one of
+    /// those, its lookup table the `PLTE`, a grey base's entries as equal
+    /// triples. An ICC profile is its `iCCP`, an `/Indexed` space's base's
+    /// where the base is RGB, as 11.3.3.3 has an indexed PNG's be. An
+    /// `/SMask` image of the image's
+    /// size and depth, at 8 or 16 bits, over grey or RGB and with no
+    /// `/Matte`, is its alpha; a colour-key `/Mask` that says one thing is its
+    /// `tRNS`.
+    ///
     /// An inline image (8.9.7) takes the same routes, its codec's input the
     /// bytes between `ID` and `EI` through the filters before it. What the
     /// image's dictionary says that the file does not is named in
@@ -788,8 +805,9 @@ impl Page {
     /// [`ImageFileRefusal::Undecoded`] for an image the listing could not
     /// decode, with its [`PageImage::refused`]; [`ImageFileRefusal::Fax`] for
     /// `/DecodeParms` a TIFF cannot state; [`ImageFileRefusal::Jbig2`] for a
-    /// stream and globals no file frames; and [`ImageFileRefusal::Samples`]
-    /// for an image no codec coded.
+    /// stream and globals no file frames; [`ImageFileRefusal::Space`] for a
+    /// space a PNG cannot carry unconverted; and [`ImageFileRefusal::Png`]
+    /// for samples no PNG describes.
     pub fn image_file(&self, position: usize) -> Result<ImageFile, ImageFileRefusal> {
         self.listing(None, true).file(position)
     }
@@ -859,11 +877,13 @@ pub enum ImageFileKind {
     Tiff,
     /// A JBIG2 file in ITU-T T.88 Annex D's sequential organisation.
     Jbig2,
+    /// A PNG file (ISO/IEC 15948) of the image's samples at their own depth.
+    Png,
 }
 
 impl ImageFileKind {
     /// The file name extension a file of this kind takes: `jpg`, `jp2`,
-    /// `jpf`, `j2c`, `tif` or `jb2`.
+    /// `jpf`, `j2c`, `tif`, `jb2` or `png`.
     #[must_use]
     pub fn extension(self) -> &'static str {
         match self {
@@ -873,6 +893,7 @@ impl ImageFileKind {
             ImageFileKind::J2c => "j2c",
             ImageFileKind::Tiff => "tif",
             ImageFileKind::Jbig2 => "jb2",
+            ImageFileKind::Png => "png",
         }
     }
 }
@@ -883,21 +904,28 @@ impl ImageFileKind {
 #[non_exhaustive]
 pub enum NotCarried {
     /// A `/Decode` other than its space's default (8.9.5.2, Table 90),
-    /// [`PageImage::decode`]: on a JPEG, on a JBIG2 image, and on a fax where
-    /// it is no `[1 0]`, which the TIFF's photometric carries. A JPEG 2000
-    /// image's is not named: the page ignores it (8.9.5.4).
+    /// [`PageImage::decode`]: on a JPEG, on a JBIG2 image, on a PNG, whose
+    /// samples are the stream's, and on a fax where it is no `[1 0]`, which
+    /// the TIFF's photometric carries. A JPEG 2000 image's is not named: the
+    /// page ignores it (8.9.5.4).
     Decode,
     /// A colour space the file does not state: the space the samples are
     /// drawn in ([`PageImage::sample_space`]) where it is not the device
-    /// space of the file's own grey, RGB or CMYK, and any `/ColorSpace` over
-    /// a JPEG 2000 file's own (7.4.9).
+    /// space of the file's own grey, RGB or CMYK, any `/ColorSpace` over a
+    /// JPEG 2000 file's own (7.4.9), an ICC-based space whose profile would
+    /// not decode, which a PNG's `iCCP` cannot carry, and a grey profile under
+    /// an `/Indexed` space, which an indexed PNG's cannot (11.3.3.3).
     ColorSpace,
     /// A calibration: a `/CalGray` or `/CalRGB` space (8.6.5.2, 8.6.5.3) over
     /// the grey or RGB the file states.
     Calibration,
-    /// A `/Mask` (8.9.6.3, 8.9.6.4), [`PageImage::mask`].
+    /// A `/Mask` (8.9.6.3, 8.9.6.4), [`PageImage::mask`], where the file
+    /// does not carry it: a PNG carries a colour key that says one thing as
+    /// its `tRNS`.
     Mask,
-    /// An `/SMask` (11.6.5.3), [`PageImage::soft_mask`].
+    /// An `/SMask` (11.6.5.3), [`PageImage::soft_mask`], where the file does
+    /// not carry it: a PNG carries one of its image's size and depth, at 8 or
+    /// 16 bits and with no `/Matte`, as its alpha.
     SoftMask,
     /// The `/SMask`'s `/Matte` (11.6.5.3): the colour the image's colour was
     /// premultiplied with.
@@ -932,9 +960,15 @@ pub enum ImageFileRefusal {
     /// A JBIG2 stream and its globals that no file in Annex D's organisation
     /// frames: why.
     Jbig2(String),
-    /// An image no codec coded, whose file is its samples written as a PNG,
-    /// which this build does not write (ROADMAP FT-29.6).
-    Samples,
+    /// An image no codec coded in a space a PNG cannot carry unconverted —
+    /// `DeviceCMYK`, `Lab`, an `ICCBased` space of neither one nor three
+    /// components, `Separation`, `DeviceN`, an `/Indexed` space over one of
+    /// them, or one the listing could not read: the family's name.
+    Space(String),
+    /// An image no codec coded whose samples no PNG describes: the encoder's
+    /// reason, such as samples fewer than the geometry asks for, which the
+    /// listing keeps as the stream gave them.
+    Png(String),
 }
 
 /// The walk behind [`Page::images`] and its files.
@@ -988,7 +1022,7 @@ impl Listing<'_> {
             SampleCodec::Jpx => Route::Jpx,
             SampleCodec::CcittFax => Route::Fax,
             SampleCodec::Jbig2 => Route::Jbig2,
-            SampleCodec::Stream => return Err(ImageFileRefusal::Samples),
+            SampleCodec::Stream => return self.png(image),
         };
         let (dict, input) = self.coded(position, image, route)?;
         let not_carried = self.not_carried(image, &dict, route);
@@ -1157,6 +1191,367 @@ impl Listing<'_> {
             .placements
             .iter()
             .find_map(|placement| placement_resolution(image.width, image.height, placement, unit))
+    }
+}
+
+/// The base a PNG writes an image's samples in: greyscale or truecolour.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Base {
+    Grey,
+    Rgb,
+}
+
+/// What a PNG states of a space it can carry unconverted (the module's
+/// table, `docs/design/image-files.md`): its base, the ICC profile to write
+/// as `iCCP`, and what it cannot carry of it — a calibration, or a profile
+/// that would not decode.
+struct Carried<'a> {
+    base: Base,
+    profile: Option<&'a [u8]>,
+    unstated: Option<NotCarried>,
+}
+
+/// What a PNG carries of `space`, a space an image's samples or an
+/// `/Indexed` table's entries are in, or the name of the family it cannot
+/// carry unconverted.
+fn carried(space: &ImageSpace) -> Result<Carried<'_>, String> {
+    let plain = |base| Carried {
+        base,
+        profile: None,
+        unstated: None,
+    };
+    let calibrated = |base| Carried {
+        base,
+        profile: None,
+        unstated: Some(NotCarried::Calibration),
+    };
+    match space {
+        ImageSpace::DeviceGray => Ok(plain(Base::Grey)),
+        ImageSpace::DeviceRgb => Ok(plain(Base::Rgb)),
+        ImageSpace::CalGray { .. } => Ok(calibrated(Base::Grey)),
+        ImageSpace::CalRgb { .. } => Ok(calibrated(Base::Rgb)),
+        ImageSpace::Icc {
+            components: count @ (1 | 3),
+            profile,
+            ..
+        } => Ok(Carried {
+            base: if *count == 1 { Base::Grey } else { Base::Rgb },
+            profile: (!profile.is_empty()).then_some(profile.as_slice()),
+            unstated: profile.is_empty().then_some(NotCarried::ColorSpace),
+        }),
+        other => Err(family(other)),
+    }
+}
+
+/// A space's family, by the name a PDF writes it under.
+fn family(space: &ImageSpace) -> String {
+    match space {
+        ImageSpace::DeviceGray => "DeviceGray".to_string(),
+        ImageSpace::DeviceRgb => "DeviceRGB".to_string(),
+        ImageSpace::DeviceCmyk => "DeviceCMYK".to_string(),
+        ImageSpace::CalGray { .. } => "CalGray".to_string(),
+        ImageSpace::CalRgb { .. } => "CalRGB".to_string(),
+        ImageSpace::Lab { .. } => "Lab".to_string(),
+        ImageSpace::Icc { .. } => "ICCBased".to_string(),
+        ImageSpace::Indexed { .. } => "Indexed".to_string(),
+        ImageSpace::Separation { .. } => "Separation".to_string(),
+        ImageSpace::DeviceN { .. } => "DeviceN".to_string(),
+        ImageSpace::Unreadable { family } => String::from_utf8_lossy(family).into_owned(),
+    }
+}
+
+/// The name an image's `iCCP` chunk gives its profile (11.3.3.3: "any
+/// convenient name for referring to the profile").
+const PROFILE_NAME: &[u8] = b"ICC profile";
+
+/// Sample `index` of a row of samples `bits` wide each, 1 to 16, packed most
+/// significant first and big-endian across bytes (8.9.3, 7.2); a sample past
+/// the row reads 0.
+fn sample_at(row: &[u8], index: usize, bits: u8) -> u16 {
+    match bits {
+        8 => u16::from(row.get(index).copied().unwrap_or(0)),
+        16 => u16::from_be_bytes([
+            row.get(index * 2).copied().unwrap_or(0),
+            row.get(index * 2 + 1).copied().unwrap_or(0),
+        ]),
+        _ => {
+            let bits = usize::from(bits.clamp(1, 16));
+            let start = index * bits;
+            (start..start + bits).fold(0u16, |value, bit| {
+                let byte = row.get(bit / 8).copied().unwrap_or(0);
+                (value << 1) | u16::from((byte >> (7 - bit % 8)) & 1)
+            })
+        }
+    }
+}
+
+impl Listing<'_> {
+    /// An image no codec coded, as a PNG of its samples at their own depth
+    /// ([`Page::image_file`]).
+    fn png(&self, image: &PageImage) -> Result<ImageFile, ImageFileRefusal> {
+        let doc = &self.page.doc;
+        let bits = image.bits_per_component;
+        let (width, height) = (image.width, image.height);
+        let mut not_carried = Vec::new();
+        if !decode_is_default(image) {
+            not_carried.push(NotCarried::Decode);
+        }
+
+        // The colour type and what goes beside the samples: a palette's
+        // entries, three bytes each, and the profile.
+        let mut palette = Vec::new();
+        let mut profile = None;
+        let (base, indexed) = match image.sample_space() {
+            // An image mask's samples are its bits (8.9.6.2), and an image
+            // that names no space is read as grey, as the renderer reads it.
+            _ if image.stencil => (Base::Grey, None),
+            None => (Base::Grey, None),
+            Some(ImageSpace::Indexed { base, high, lookup }) => {
+                let of = carried(base).map_err(ImageFileRefusal::Space)?;
+                // 11.3.3.3: an indexed PNG's profile is an RGB one, since its
+                // palette's entries are; a grey base's profile is not one.
+                match (of.base, of.profile) {
+                    (Base::Grey, Some(_)) => not_carried.push(NotCarried::ColorSpace),
+                    (_, carried) => profile = carried,
+                }
+                not_carried.extend(of.unstated);
+                (of.base, Some((*high, lookup.as_slice())))
+            }
+            Some(space) => {
+                let of = carried(space).map_err(ImageFileRefusal::Space)?;
+                profile = of.profile;
+                not_carried.extend(of.unstated);
+                (of.base, None)
+            }
+        };
+        let channels: usize = match (indexed, base) {
+            (Some(_), _) | (None, Base::Grey) => 1,
+            (None, Base::Rgb) => 3,
+        };
+        let row_bytes = (width as usize * channels * usize::from(bits)).div_ceil(8);
+        // The listing keeps a short stream's samples as they came (8.9.3),
+        // and a PNG's rows are whole: a file of fewer would invent the rest.
+        let whole = |samples: &[u8], row_bytes: usize| {
+            row_bytes
+                .checked_mul(height as usize)
+                .is_some_and(|need| samples.len() >= need)
+        };
+        if !whole(&image.samples, row_bytes) {
+            return Err(ImageFileRefusal::Png(format!(
+                "{} bytes of samples, {} needed",
+                image.samples.len(),
+                row_bytes.saturating_mul(height as usize)
+            )));
+        }
+
+        if let Some((high, lookup)) = indexed {
+            // 8.6.6.3: an index past `hival` is drawn as `hival`, so a sample
+            // past the table is given that entry, which keeps the file one a
+            // reader opens (11.2.3) and its picture the page's.
+            let largest = (0..height as usize)
+                .flat_map(|y| {
+                    let row = image.samples.get(y * row_bytes..(y + 1) * row_bytes);
+                    (0..width as usize).map(move |x| row.map_or(0, |row| sample_at(row, x, bits)))
+                })
+                .max()
+                .unwrap_or(0);
+            // No more entries than the depth indexes (11.2.3).
+            let entries = (usize::from(high) + 1)
+                .max(usize::from(largest) + 1)
+                .min(1 << bits);
+            let per = if base == Base::Grey { 1 } else { 3 };
+            for entry in 0..entries {
+                let at = entry.min(usize::from(high)) * per;
+                let value = |k: usize| lookup.get(at + k).copied().unwrap_or(0);
+                if per == 1 {
+                    palette.extend_from_slice(&[value(0); 3]);
+                } else {
+                    palette.extend_from_slice(&[value(0), value(1), value(2)]);
+                }
+            }
+        }
+
+        // 1, 2 and 4 bits a sample have no truecolour type: each is widened
+        // to 8, exactly, since 255 is a multiple of 1, 3 and 15.
+        let widened = indexed.is_none() && base == Base::Rgb && matches!(bits, 1 | 2 | 4);
+        let depth = if widened { 8 } else { bits };
+        let widen = |v: u16| -> u16 { v * 255 / ((1u16 << bits) - 1) };
+
+        // The soft mask as alpha, where it is the image's size and depth and
+        // says nothing of a matte (11.6.5.3).
+        let matte = image
+            .soft_mask
+            .as_deref()
+            .and_then(|soft| soft.reference)
+            .and_then(|reference| doc.get(reference).ok())
+            .is_some_and(|object| {
+                object
+                    .as_dict()
+                    .is_some_and(|mask| mask.get(doc.intern(b"Matte")).is_some())
+            });
+        let alpha = image.soft_mask.as_deref().filter(|soft| {
+            indexed.is_none()
+                && !widened
+                && !image.stencil
+                && matches!(bits, 8 | 16)
+                && !matte
+                && soft.refused.is_none()
+                && soft.components == 1
+                && (soft.width, soft.height, soft.bits_per_component) == (width, height, bits)
+                && whole(
+                    &soft.samples,
+                    (width as usize * usize::from(bits)).div_ceil(8),
+                )
+        });
+
+        // A colour key as `tRNS`, where it says one thing and the file has no
+        // alpha of its own.
+        let mut transparency = None;
+        let mut key_carried = false;
+        if let (Some(ImageMask::ColorKey(ranges)), None) = (&image.mask, alpha) {
+            let top = u32::from(u16::MAX >> (16 - u32::from(bits)));
+            if indexed.is_some() {
+                if let Some(&(low, high)) = ranges.first() {
+                    let entries = palette.len() / 3;
+                    let alphas = (0..entries)
+                        .map(|index| {
+                            let index = index as u32;
+                            if (low..=high).contains(&index) {
+                                0
+                            } else {
+                                255
+                            }
+                        })
+                        .collect();
+                    transparency = Some(tinker_pdf_filters::PngTransparency::Palette(alphas));
+                    key_carried = true;
+                }
+            } else if ranges.len() == channels && ranges.iter().all(|(low, high)| low == high) {
+                let at = |c: usize| ranges[c].0;
+                if (0..channels).any(|c| at(c) > top) {
+                    // No sample reaches the key, so it masks nothing.
+                    key_carried = true;
+                } else {
+                    let value = |c: usize| {
+                        let v = at(c) as u16;
+                        if widened {
+                            widen(v)
+                        } else {
+                            v
+                        }
+                    };
+                    transparency = Some(if base == Base::Grey {
+                        tinker_pdf_filters::PngTransparency::Grey(value(0))
+                    } else {
+                        tinker_pdf_filters::PngTransparency::Rgb(value(0), value(1), value(2))
+                    });
+                    key_carried = true;
+                }
+            }
+        }
+        if image.mask.is_some() && !key_carried {
+            not_carried.push(NotCarried::Mask);
+        }
+        if image.soft_mask.is_some() && alpha.is_none() {
+            not_carried.push(NotCarried::SoftMask);
+            if matte {
+                not_carried.push(NotCarried::Matte);
+            }
+        }
+        if image.stencil {
+            not_carried.push(NotCarried::StencilPaint);
+        }
+
+        let colour_type = match (indexed, base, alpha) {
+            (Some(_), ..) => 3,
+            (None, Base::Grey, None) => 0,
+            (None, Base::Grey, Some(_)) => 4,
+            (None, Base::Rgb, None) => 2,
+            (None, Base::Rgb, Some(_)) => 6,
+        };
+        let format = tinker_pdf_filters::PngFormat {
+            width,
+            height,
+            colour_type,
+            bit_depth: depth,
+            palette: &palette,
+            transparency: transparency.as_ref(),
+            profile: profile.map(|profile| tinker_pdf_filters::PngProfile {
+                name: PROFILE_NAME,
+                profile,
+            }),
+        };
+        let refused =
+            |why: tinker_pdf_filters::PngEncodeError| ImageFileRefusal::Png(why.to_string());
+        let mut bytes = Vec::new();
+        let mut writer =
+            tinker_pdf_filters::PngWriter::with_format(&format, &mut bytes).map_err(refused)?;
+        if alpha.is_none() && !widened {
+            // The samples are the rows, as they are.
+            writer
+                .rows(
+                    &tinker_pdf_filters::PngRows {
+                        rows: height,
+                        stride: row_bytes,
+                        data: &image.samples,
+                    },
+                    &mut bytes,
+                )
+                .map_err(refused)?;
+        } else {
+            // A row at a time, so a widened or an interleaved image holds one
+            // row of its own beside the samples.
+            let size = usize::from(bits / 8);
+            let mask_row = width as usize * size;
+            let mut row = Vec::new();
+            for y in 0..height as usize {
+                let samples = image
+                    .samples
+                    .get(y * row_bytes..(y + 1) * row_bytes)
+                    .unwrap_or_default();
+                row.clear();
+                match alpha {
+                    Some(soft) => {
+                        let mask = soft
+                            .samples
+                            .get(y * mask_row..(y + 1) * mask_row)
+                            .unwrap_or_default();
+                        for x in 0..width as usize {
+                            let pixel = x * channels * size;
+                            row.extend_from_slice(
+                                samples
+                                    .get(pixel..pixel + channels * size)
+                                    .unwrap_or_default(),
+                            );
+                            row.extend_from_slice(
+                                mask.get(x * size..(x + 1) * size).unwrap_or_default(),
+                            );
+                        }
+                    }
+                    None => {
+                        for index in 0..width as usize * 3 {
+                            row.push(widen(sample_at(samples, index, bits)) as u8);
+                        }
+                    }
+                }
+                writer
+                    .rows(
+                        &tinker_pdf_filters::PngRows {
+                            rows: 1,
+                            stride: row.len(),
+                            data: &row,
+                        },
+                        &mut bytes,
+                    )
+                    .map_err(refused)?;
+            }
+        }
+        writer.finish(&mut bytes).map_err(refused)?;
+        Ok(ImageFile {
+            kind: ImageFileKind::Png,
+            bytes,
+            not_carried,
+        })
     }
 }
 
