@@ -1400,10 +1400,10 @@ impl<'a> Shaper<'a> {
             }
         }
 
-        // The joiners leave here: after the last `GSUB` stage, so that every
-        // lookup saw them, and before the advances are filled, so that a face
-        // which gives `ZWNJ` an outline and a width cannot spend either. See
-        // [`Buffer::set_ignorable`].
+        // The default-ignorable characters leave here: after the last `GSUB`
+        // stage, so that every lookup saw them, and before the advances are
+        // filled, so that a face which gives `ZWNJ` an outline and a width
+        // cannot spend either. See [`Buffer::set_ignorable`].
         buffer.delete_ignorable();
 
         // The advances are filled in **after** substitution and not before,
@@ -1794,9 +1794,21 @@ impl<'a> Shaper<'a> {
     /// and 12 in this workspace.
     ///
     /// A selector the face has nothing to say about is **dropped**, not mapped
-    /// to `.notdef`: `FVS` and `VS1`–`VS256` are `Default_Ignorable_Code_Point`
-    /// and a reader that drew a box for one would put a box in the middle of a
-    /// Han sentence.
+    /// to `.notdef`: `VS1`–`VS256` are `Default_Ignorable_Code_Point` and a
+    /// reader that drew a box for one would put a box in the middle of a Han
+    /// sentence.
+    ///
+    /// # Every other default-ignorable character
+    ///
+    /// Is pushed like anything else and marked for deletion at the end of
+    /// `GSUB` ([`unicode::default_ignorable`], `DerivedCoreProperties.txt`'s
+    /// `Default_Ignorable_Code_Point`): the two joiners, the soft hyphen, the
+    /// word joiner, the bidirectional marks and formatting characters, the
+    /// grapheme joiner, the Mongolian free variation selectors and the rest.
+    /// Each has to be *in* the buffer for the whole of substitution — blocking
+    /// a ligature is the whole of what a joiner is for, and a face's lookups
+    /// may read any of them — and none may reach the caller, whatever glyph or
+    /// advance a face gives it; see [`Buffer::set_ignorable`].
     fn map(&self, characters: &[(char, u32)], buffer: &mut Buffer) -> Vec<usize> {
         let uvs = variation_subtable(self.face);
         let mut from = Vec::with_capacity(characters.len());
@@ -1819,11 +1831,10 @@ impl<'a> Shaper<'a> {
             }
             let glyph = glyph.or_else(|| self.face.glyph_for_char(c)).unwrap_or(0);
             buffer.push(glyph, cluster);
-            // A joiner is pushed like anything else and marked for deletion at
-            // the end of `GSUB`. It has to be *in* the buffer for the whole of
-            // substitution, because blocking a ligature is the whole of what
-            // it is for; see [`Buffer::set_ignorable`].
-            if is_joiner(c) {
+            // A default-ignorable character is pushed like anything else and
+            // marked for deletion at the end of `GSUB`; see "Every other
+            // default-ignorable character" above.
+            if unicode::default_ignorable(c) {
                 buffer.set_ignorable(buffer.len().saturating_sub(1), true);
             }
             from.push(at - 1 - usize::from(selector.is_some()));
@@ -2468,34 +2479,6 @@ fn cut(text: &str, paragraph: &Paragraph, orientations: &[Orientation]) -> Vec<R
     runs
 }
 
-/// `ZWJ` and `ZWNJ`, and nothing else.
-///
-/// # Which property, and which one deliberately not
-///
-/// `Indic_Syllabic_Category`'s `Joiner` and `Non_Joiner`, which this crate
-/// already parses for [`universal::category`] — so the predicate costs no new
-/// table and cannot drift from the one the cluster model reads.
-///
-/// The obvious alternative is `Default_Ignorable_Code_Point`, which is the
-/// property a shaper is *usually* written against and which covers these two
-/// along with the variation selectors, the Mongolian free variation selectors,
-/// `U+00AD SOFT HYPHEN` and some seventy more. It is deliberately **not** used
-/// here: nothing in either vendored corpus reaches a default-ignorable
-/// character that is not one of these two, so vendoring a hundred-odd-entry
-/// property to widen a predicate no fixture exercises would be a table nobody
-/// could adjudicate. The narrower predicate is named as narrower, in
-/// `docs/features/fonts.md`, rather than being quietly the whole answer.
-///
-/// The variation selectors *are* default-ignorable and *are* dropped — in
-/// [`Shaper::map`], where they are consumed rather than deleted, because a
-/// selector chooses a glyph and a joiner does not.
-fn is_joiner(c: char) -> bool {
-    matches!(
-        unicode::indic_syllabic(c),
-        unicode::IndicSyllabic::Joiner | unicode::IndicSyllabic::NonJoiner
-    )
-}
-
 /// The variation selectors: `VS1`–`VS16`, and the 240 ideographic ones.
 ///
 /// The Mongolian free variation selectors at U+180B–U+180F are deliberately
@@ -2579,7 +2562,7 @@ fn variation_glyph(data: Bytes<'_>, base: char, selector: char, face: &Sfnt<'_>)
 
 #[cfg(test)]
 mod tests {
-    use super::{is_joiner, is_variation_selector, itemize, Plan, Plans, ShapedRun, Shaper};
+    use super::{is_variation_selector, itemize, Plan, Plans, ShapedRun, Shaper};
     use crate::bidi::{BaseDirection, Paragraph};
     use crate::buffer::ShapedGlyph;
     use crate::common::Tag;
@@ -2873,35 +2856,118 @@ mod tests {
         assert_eq!(offered("ab"), [false, false]);
     }
 
-    /// The two joiners, and the width of the predicate stated as a limit.
-    ///
-    /// The behavioural half of this is in `tests/text_rendering.rs` and is a
-    /// pair rather than a single case, because a joiner has to do two opposite
-    /// things: `SHKNDA-3/31` says it must not reach the output, and
-    /// `SHLANA-5/10` and `SHLANA-5/12` say it must still block a ligature on
-    /// the way. Deleting it at `cmap` time satisfies the first and breaks the
-    /// second, and that injection costs exactly those two cases.
-    ///
-    /// What is here instead is the **narrowness**. Every character below is
-    /// `Default_Ignorable_Code_Point` and none of them is deleted, which is
-    /// the whole difference between this predicate and the one a shaper is
-    /// usually written against; [`is_joiner`] says why the wider property is
-    /// not vendored.
-    #[test]
-    fn the_only_ignorable_characters_are_the_two_joiners() {
-        assert!(is_joiner('\u{200C}'), "ZWNJ");
-        assert!(is_joiner('\u{200D}'), "ZWJ");
-        for c in [
-            '\u{00AD}', // SOFT HYPHEN
-            '\u{200B}', // ZERO WIDTH SPACE
-            '\u{2060}', // WORD JOINER
-            '\u{180B}', // MONGOLIAN FREE VARIATION SELECTOR ONE
-            '\u{FE00}', // VARIATION SELECTOR-1, consumed in `map` instead
-            '\u{0CBE}', // KANNADA VOWEL SIGN AA, which draws
-            'a',
-        ] {
-            assert!(!is_joiner(c), "{c:?} is not one of the two");
+    /// A face of eight glyphs mapping `a` and seven default-ignorable
+    /// characters, each to a glyph of its own with an advance of its own.
+    fn ignorable_face() -> Vec<u8> {
+        let mapped: [(char, u16); 8] = [
+            ('a', 1),
+            ('\u{00AD}', 2), // SOFT HYPHEN
+            ('\u{2060}', 3), // WORD JOINER
+            ('\u{200E}', 4), // LEFT-TO-RIGHT MARK
+            ('\u{034F}', 5), // COMBINING GRAPHEME JOINER
+            ('\u{200D}', 6), // ZERO WIDTH JOINER
+            ('\u{180B}', 7), // MONGOLIAN FREE VARIATION SELECTOR ONE
+            ('\u{FE00}', 7), // VARIATION SELECTOR-1
+        ];
+        let mut head = vec![0u8; 54];
+        head[0..4].copy_from_slice(&0x0001_0000u32.to_be_bytes());
+        head[12..16].copy_from_slice(&0x5F0F_3CF5u32.to_be_bytes());
+        head[18..20].copy_from_slice(&1000u16.to_be_bytes());
+        let mut hhea = vec![0u8; 36];
+        hhea[0..4].copy_from_slice(&0x0001_0000u32.to_be_bytes());
+        hhea[34..36].copy_from_slice(&8u16.to_be_bytes());
+        let hmtx: Vec<u8> = (0..8u16)
+            .flat_map(|glyph| [(400 + glyph).to_be_bytes(), [0, 0]].concat())
+            .collect();
+        let mut sorted = mapped.to_vec();
+        sorted.sort_unstable();
+        let groups = u32::try_from(sorted.len()).expect("eight");
+        let mut cmap: Vec<u8> = [0u16, 1, 3, 10]
+            .iter()
+            .flat_map(|v| v.to_be_bytes())
+            .collect();
+        cmap.extend(12u32.to_be_bytes());
+        cmap.extend(12u16.to_be_bytes());
+        cmap.extend(0u16.to_be_bytes());
+        cmap.extend((16 + groups * 12).to_be_bytes());
+        cmap.extend(0u32.to_be_bytes());
+        cmap.extend(groups.to_be_bytes());
+        for (c, glyph) in &sorted {
+            cmap.extend(u32::from(*c).to_be_bytes());
+            cmap.extend(u32::from(*c).to_be_bytes());
+            cmap.extend(u32::from(*glyph).to_be_bytes());
         }
+        directory(&[
+            (b"cmap", &cmap),
+            (b"head", &head),
+            (b"hhea", &hhea),
+            (b"hmtx", &hmtx),
+        ])
+    }
+
+    /// The characters deleted after `GSUB` are `DerivedCoreProperties.txt`'s
+    /// `Default_Ignorable_Code_Point`, and nothing else.
+    ///
+    /// The behavioural half of the joiners is in `tests/text_rendering.rs`
+    /// and is a pair rather than a single case, because a joiner has to do
+    /// two opposite things: `SHKNDA-3/31` says it must not reach the output,
+    /// and `SHLANA-5/10` and `SHLANA-5/12` say it must still block a ligature
+    /// on the way; `SHLANA-10/28` says the grapheme joiner changes nothing but
+    /// itself. What is here is the property's reach: a soft hyphen, a word
+    /// joiner, a left-to-right mark and a grapheme joiner, each mapped by the
+    /// face to a glyph with an advance, leave no glyph, as the joiners do and
+    /// the Mongolian free variation selectors now do; a variation selector is
+    /// consumed in `map` instead; and a character that draws stays.
+    #[test]
+    fn the_ignorable_characters_are_the_derived_property() {
+        use crate::unicode::default_ignorable;
+
+        for c in [
+            '\u{00AD}',  // SOFT HYPHEN
+            '\u{034F}',  // COMBINING GRAPHEME JOINER
+            '\u{061C}',  // ARABIC LETTER MARK
+            '\u{180B}',  // MONGOLIAN FREE VARIATION SELECTOR ONE
+            '\u{200B}',  // ZERO WIDTH SPACE
+            '\u{200C}',  // ZERO WIDTH NON-JOINER
+            '\u{200D}',  // ZERO WIDTH JOINER
+            '\u{200E}',  // LEFT-TO-RIGHT MARK
+            '\u{2060}',  // WORD JOINER
+            '\u{FE00}',  // VARIATION SELECTOR-1
+            '\u{FEFF}',  // ZERO WIDTH NO-BREAK SPACE
+            '\u{E0001}', // LANGUAGE TAG
+            '\u{E0FFF}', // the last of the reserved tags
+        ] {
+            assert!(default_ignorable(c), "{c:?} is default-ignorable");
+        }
+        for c in [
+            'a', ' ', '\u{00A0}', // NO-BREAK SPACE
+            '\u{0CBE}', // KANNADA VOWEL SIGN AA, which draws
+            '\u{25CC}', // DOTTED CIRCLE
+            '\u{2070}', // SUPERSCRIPT ZERO, past the formatting characters
+        ] {
+            assert!(!default_ignorable(c), "{c:?} draws");
+        }
+
+        let bytes = ignorable_face();
+        let face = Sfnt::parse(&bytes).expect("the face parses");
+        assert_eq!(face.glyph_for_char('\u{2060}'), Some(3));
+        let text = "a\u{AD}a\u{2060}a\u{200E}a\u{34F}a\u{200D}a\u{180B}a\u{FE00}a";
+        let glyphs: Vec<(u16, u32)> = Shaper::new(&face)
+            .shape_text(text, BaseDirection::LeftToRight)
+            .1
+            .iter()
+            .flat_map(|run| {
+                run.glyphs()
+                    .iter()
+                    .map(|glyph| (glyph.glyph, glyph.cluster))
+            })
+            .collect();
+        let letters: Vec<(u16, u32)> = text
+            .char_indices()
+            .filter(|(_, c)| *c == 'a')
+            .map(|(at, _)| (1, u32::try_from(at).expect("short")))
+            .collect();
+        assert_eq!(glyphs, letters, "only the letters are drawn");
     }
 
     /// Every plan's mark-width answer, tabled.

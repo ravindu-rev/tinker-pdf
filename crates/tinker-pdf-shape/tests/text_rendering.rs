@@ -1366,6 +1366,66 @@ fn the_sections_this_milestone_declines() {
     assert_eq!(declined_crash, 0, "a declined section holds a crash test");
 }
 
+/// `SHLANA-10/28` is `SHLANA-10/29`'s text with a `COMBINING GRAPHEME JOINER`
+/// typed inside its syllable, and the two fixtures draw the same glyphs at the
+/// same places. The joiner is `Default_Ignorable_Code_Point`: it stays inside
+/// its cluster (FT-08.5), every lookup sees it, and it leaves the run after
+/// `GSUB` (FT-08.8), so the two texts shape alike, glyph for glyph and
+/// position for position. Neither reproduces its fixture: both are
+/// [`TRIAGE`]'s `Advance` rows, a mark the face's `GPOS` attaches where the
+/// fixtures draw it unattached, which is no joiner's doing. `SHLANA-10/41`
+/// types the joiner too, and reproduces its fixture ([`PASSING`]).
+#[test]
+fn a_grapheme_joiner_changes_nothing_but_itself() {
+    let cases = parse("SHLANA-10");
+    let case = |id: &str| {
+        cases
+            .iter()
+            .find(|case| case.id == id)
+            .unwrap_or_else(|| panic!("{id} is vendored"))
+    };
+    let (with, without) = (case("SHLANA-10/28"), case("SHLANA-10/29"));
+    assert!(with.render.contains('\u{34F}'), "/28 types the joiner");
+    assert_eq!(
+        with.render
+            .chars()
+            .filter(|c| *c != '\u{34F}')
+            .collect::<String>(),
+        without.render,
+        "/28 is /29's text and the joiner"
+    );
+    assert_eq!(with.font, without.font);
+    assert_eq!(
+        with.expected, without.expected,
+        "both fixtures draw the same"
+    );
+    let bytes = font_bytes(&with.font);
+    let face = Sfnt::parse(&bytes).expect("a fixture font is a valid sfnt");
+    let cff = face
+        .table(u32::from_be_bytes(*b"CFF "))
+        .and_then(Cff::parse);
+    let (ours_with, ours_without) = (
+        shaped(&face, cff.as_ref(), &with.render),
+        shaped(&face, cff.as_ref(), &without.render),
+    );
+    assert_eq!(
+        ours_with.len(),
+        with.expected.len(),
+        "the joiner draws nothing"
+    );
+    assert_eq!(ours_with, ours_without);
+    for id in ["SHLANA-10/28", "SHLANA-10/29"] {
+        assert!(
+            TRIAGE
+                .iter()
+                .any(|(triaged, wrong)| *triaged == id && *wrong == Wrong::Advance),
+            "{id} is triaged for its advance alone"
+        );
+    }
+    assert!(case("SHLANA-10/41").render.contains('\u{34F}'));
+    assert!(!TRIAGE.iter().any(|(triaged, _)| *triaged == "SHLANA-10/41"));
+}
+
 /// GSUB-3: nine chained lookups, each turning `lol` into ten of itself.
 ///
 /// Upstream's own description states the bar: *"your implementation should

@@ -1373,10 +1373,18 @@ What it does:
   one reordering pause that moves a pre-base glyph to the front of its
   syllable — over the glyphs, through a category each one carries from the
   character it came from, so a conjunct formed before the pause is still
-  reordered. A `ZWJ` or `ZWNJ` survives the whole of `GSUB` — blocking a
-  ligature is the whole of what one is for — and is deleted at the end of it,
-  before any advance is filled, because a face may give one an outline and a
-  width. `rphf` is offered only where the syllable has a base for the repha to
+  reordered. A default-ignorable character — `DerivedCoreProperties.txt`'s
+  `Default_Ignorable_Code_Point`, vendored at 17.0.0 into the crate's UCD
+  tree and compiled by its `build.rs`: `ZWJ` and `ZWNJ`, the soft hyphen, the
+  word joiner, the bidirectional marks and formatting characters, the
+  grapheme joiner, the Mongolian free variation selectors, the tag characters
+  and the rest — survives the whole of `GSUB`, blocking a ligature being the
+  whole of what a joiner is for and any of them a face's lookups may read,
+  and is deleted at the end of it, before any advance is filled, because a
+  face may give one an outline and a width; a variation selector is consumed
+  by `cmap` format 14 instead, as above. `SHLANA-10/28`, a grapheme joiner
+  typed inside a syllable, shapes as `SHLANA-10/29`, the same text without
+  it, as both fixtures draw. `rphf` is offered only where the syllable has a base for the repha to
   sit on, so a word-final `RA` and halant is a dead consonant and not a reph.
   A cluster the published grammar calls broken stands on the face's dotted
   circle: its U+25CC glyph, put in front of the cluster's mark before `GSUB`
@@ -2094,14 +2102,6 @@ What it does **not** do, each named so it is a backlog and not a mystery:
   [design/shaping.md](../design/shaping.md)'s *The traced rows* holds the
   trace, and `TRIAGE` in `crates/tinker-pdf-shape/tests/text_rendering.rs`
   the case list.
-- **`Default_Ignorable_Code_Point`.** Only `ZWJ` and `ZWNJ` are deleted, by
-  `Indic_Syllabic_Category`, which this crate already parses. The wider
-  property — soft hyphen, word joiner, the Mongolian free variation selectors
-  and some seventy more — is not vendored, because no case in either corpus
-  reaches a default-ignorable character that is not one of those two, and a
-  table nothing here could adjudicate is worth less than a predicate named as
-  narrow. The variation selectors are the exception and are already handled:
-  `Shaper::map` *consumes* one, because a selector chooses a glyph.
 - **UAX #29 in a column.** The grapheme cluster UAX #50 orients is read as a
   base and the characters after it that are marks (`General_Category` `Mn`,
   `Mc`, `Me`) or of the `Inherited` script — the joiners and the variation

@@ -86,6 +86,7 @@ fn main() {
         "IndicPositionalCategory.txt",
         "UnicodeData.txt",
         "VerticalOrientation.txt",
+        "DerivedCoreProperties.txt",
     ] {
         println!("cargo:rerun-if-changed=data/ucd/{file}");
     }
@@ -105,6 +106,7 @@ fn main() {
     marks(&data, &mut out);
     general_classes(&data, &mut out);
     vertical_orientation(&data, &mut out);
+    default_ignorable(&data, &mut out);
 
     let target = PathBuf::from(std::env::var("OUT_DIR").expect("cargo sets this")).join("ucd.rs");
     std::fs::write(&target, out).expect("the generated table could not be written");
@@ -778,6 +780,48 @@ fn vertical_orientation(data: &Path, out: &mut String) {
 /// canonical decomposition terminates, and a file that made it cycle should
 /// fail the build rather than exhaust the stack (ruling 1's posture, applied
 /// to a build script).
+/// `Default_Ignorable_Code_Point`, from `DerivedCoreProperties.txt`, as
+/// merged ranges.
+///
+/// UAX #44's derived property: the characters a renderer draws nothing for
+/// unless it has a particular use for them — the joiners, the variation
+/// selectors, the soft hyphen, the bidirectional formatting characters, the
+/// grapheme joiner, and the unassigned code points reserved for more of them.
+/// The file lists the property outright, its reservations included, so it is
+/// read as written and nothing is derived again here from
+/// `Other_Default_Ignorable_Code_Point`, `General_Category` or `White_Space`.
+/// The file's other properties, and its three-field `InCB` rows, are not this
+/// one and are passed over; a file that yields none of it stops the build
+/// rather than compiling an empty table.
+fn default_ignorable(data: &Path, out: &mut String) {
+    let mut map: BTreeMap<u32, String> = BTreeMap::new();
+    for (first, last, values) in rows(&data.join("DerivedCoreProperties.txt")) {
+        if values.len() == 1 && values[0] == "Default_Ignorable_Code_Point" {
+            for code in first..=last {
+                map.insert(code, String::new());
+            }
+        }
+    }
+    assert!(
+        map.contains_key(&0x200C) && map.contains_key(&0x200D),
+        "DerivedCoreProperties.txt yielded no Default_Ignorable_Code_Point rows \
+         holding the two joiners"
+    );
+    let merged = ranges(&map);
+    let mut body = String::new();
+    for (first, last, _) in &merged {
+        let _ = writeln!(body, "    ({first:#x}, {last:#x}),");
+    }
+    let _ = writeln!(
+        out,
+        "/// The {} ranges of `Default_Ignorable_Code_Point`, {} code points, \
+         from the vendored `DerivedCoreProperties.txt`, sorted.\n\
+         pub(crate) static DEFAULT_IGNORABLE: &[(u32, u32)] = &[\n{body}];",
+        merged.len(),
+        map.len()
+    );
+}
+
 fn expand(code: u32, direct: &BTreeMap<u32, Vec<u32>>, depth: usize, out: &mut Vec<u32>) {
     match direct.get(&code) {
         Some(parts) if depth < 32 => {

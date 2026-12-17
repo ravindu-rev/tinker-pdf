@@ -212,6 +212,7 @@ fn each_tree_holds_the_files_its_algorithms_need() {
             "BidiMirroring.txt",
             "BidiTest.txt",
             "DerivedBidiClass.txt",
+            "DerivedCoreProperties.txt",
             "DerivedJoiningType.txt",
             "IndicPositionalCategory.txt",
             "IndicSyllabicCategory.txt",
@@ -341,6 +342,48 @@ fn the_vertical_orientation_file_states_the_pinned_release() {
     assert!(
         manifest.contains("`VerticalOrientation.txt`"),
         "THIRDPARTY.md does not list the file"
+    );
+}
+
+/// The shaping tree's `DerivedCoreProperties.txt`, which `build.rs` compiles
+/// `Default_Ignorable_Code_Point` from, states the pinned release and is the
+/// unicode tree's copy byte for byte, the file `THIRDPARTY.md` lists with
+/// its SHA-256 in both trees.
+///
+/// [`both_crates_vendor_the_same_unicode_version`] compares its header with
+/// every other file's; this names it, so a re-vendor that brought it from
+/// another release, or a copy that drifted from the other tree's, is a
+/// failure that says which file.
+#[test]
+fn the_derived_core_properties_are_one_file_at_the_pinned_release() {
+    let root = repo_root();
+    let read = |tree: &str| {
+        let path = root.join(tree).join("DerivedCoreProperties.txt");
+        std::fs::read(&path)
+            .unwrap_or_else(|error| panic!("{} could not be read ({error})", path.display()))
+    };
+    let shaping = read(TREES[0]);
+    let head = String::from_utf8_lossy(&shaping[..shaping.len().min(512)]).to_string();
+    assert_eq!(
+        head.lines().next(),
+        Some("# DerivedCoreProperties-17.0.0.txt"),
+        "the file's first line names another release"
+    );
+    assert!(
+        shaping == read("crates/tinker-pdf-unicode/data/ucd"),
+        "the shaping tree's DerivedCoreProperties.txt differs from the unicode tree's"
+    );
+    let manifest = std::fs::read_to_string(root.join("THIRDPARTY.md")).expect("THIRDPARTY.md");
+    let rows = manifest
+        .lines()
+        .filter(|line| {
+            line.starts_with("| `DerivedCoreProperties.txt` |")
+                && line.contains("24c7fed1195c482faaefd5c1e7eb821c5ee1fb6de07ecdbaa64b56a99da22c08")
+        })
+        .count();
+    assert_eq!(
+        rows, 2,
+        "THIRDPARTY.md lists the file and its hash in both trees"
     );
 }
 

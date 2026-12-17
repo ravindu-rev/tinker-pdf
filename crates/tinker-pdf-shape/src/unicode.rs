@@ -1011,6 +1011,26 @@ pub fn general_class(c: char) -> Option<GeneralClass> {
     find(GENERAL_CLASSES, c as u32)
 }
 
+/// Whether the character is `Default_Ignorable_Code_Point`, from the vendored
+/// `DerivedCoreProperties.txt`: one a run draws nothing for unless a face
+/// gives it a use, which [`crate::shape`] carries through `GSUB` for the
+/// lookups that read it and removes after.
+#[must_use]
+pub fn default_ignorable(c: char) -> bool {
+    let code = c as u32;
+    DEFAULT_IGNORABLE
+        .binary_search_by(|(first, last)| {
+            if *last < code {
+                core::cmp::Ordering::Less
+            } else if *first > code {
+                core::cmp::Ordering::Greater
+            } else {
+                core::cmp::Ordering::Equal
+            }
+        })
+        .is_ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{bidi_class, bracket, mirrored, script, BidiClass, BracketKind, Script};

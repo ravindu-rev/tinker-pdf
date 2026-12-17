@@ -205,7 +205,9 @@ pub(crate) struct Props {
     /// from the character, and at one named moment: see
     /// [`Buffer::set_repha`].
     pub(crate) repha: bool,
-    /// Whether this glyph is a joiner that has to leave before the run does.
+    /// Whether this glyph is a default-ignorable character's — a joiner, a
+    /// soft hyphen, a bidirectional mark and the rest — which has to leave
+    /// before the run does.
     ///
     /// Set from the character, like [`Props::category`] and for the same
     /// reason, and read once at the end of `GSUB`. See
@@ -528,6 +530,10 @@ impl Buffer {
     /// which draws — and a consumer that painted it would put a mark in the
     /// middle of a word. text-rendering-tests `SHKNDA-3/31` states it: four
     /// glyphs expected from text ending in a `ZWNJ`.
+    ///
+    /// Every other `Default_Ignorable_Code_Point` character is carried and
+    /// deleted the same way: a face's lookups may read one, and none is drawn
+    /// (`crate::unicode::default_ignorable`).
     ///
     /// So the flag is set here from the character and read once by
     /// [`Buffer::delete_ignorable`], after the last `GSUB` stage.
