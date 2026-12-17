@@ -532,18 +532,29 @@ pub enum RegionRole {
 unit square of every image the page draws (8.9.5.2) carried through the CTM at
 its `Do` — an XObject or an inline image, inside a form or not — as the bounds
 of that parallelogram. An image in a hidden layer is not on the page and is
-not kept, as a rule there is not. At most `MAX_TABLE_RULES` are kept, the cap
+not kept, as a rule there is not; nor is one drawn inside a text object, which
+8.9.7 and Figure 9 leave to a Type 3 glyph's procedure: that image is the
+glyph's ink, which the text device reads as text. At most `MAX_TABLE_RULES` are kept, the cap
 the observer holds its fills to, none past it, and the page says so
 (`InferenceWarning::TooManyImages`). Each becomes an `Image` region holding no
 block:
 
-- one whose box lies within a band's height and between a column's gaps
-  stands in that column, by its top among the column's blocks;
+- one whose box's middle lies within a band's height and between a column's
+  gaps — the cuts the inference made — stands in that column, by its top
+  among the column's blocks; where the band holds no text in that column, a
+  `Column` region is made for it among the band's columns;
 - one whose box crosses a gap of its band is a `Band` of its own holding only
-  it, set among the bands by its top, so a figure across two columns reads
-  between the text above it and the text below it;
+  it, its section `None`, set among the bands by its top, so a figure across
+  two columns reads between the bands above and below it;
 - one outside every band — above the first, below the last, or on a page with
   no columns — stands in the root by its top among the root's regions.
+
+"By its top" is before the first item whose top is lower, or last; images of
+one top keep the order the page drew them in. A band's height is the
+inference's, taken before any image joins it, so no image's place depends on
+another's; and each holder's images are sorted by their tops once and merged
+into what it holds, so the placing is linear but for that sort. The regions
+are numbered in the order a walk of the root first meets them.
 
 **No second interpretation.** The tee records the image boxes whenever the
 inference runs, and the regions are one linear pass over the order's blocks

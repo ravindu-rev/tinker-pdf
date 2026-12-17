@@ -23,8 +23,9 @@
 //! mostly vertical or rotated lines, is declined rather than guessed at.
 //! [`crate::Page::regions`] answers the same inference as places — bands,
 //! columns, furniture, notes, tables and unplaced blocks, each a rectangle
-//! holding blocks of the order — read off the order in one pass, so the two
-//! cannot disagree ([`PageRegions`]).
+//! holding blocks of the order, and the images the page draws, each placed in
+//! the band and column its box falls in — read off the order in one pass, so
+//! the two cannot disagree ([`PageRegions`]).
 //! Design: `docs/design/reading-order.md`.
 //!
 //! # The label is a type
@@ -61,7 +62,7 @@ use tinker_pdf_cos::CosDocument;
 use crate::observe::Observed;
 use crate::stats::{self, Counter, Stats, Work};
 use crate::structure::StructuredText;
-use crate::tables::TableRule;
+use crate::tables::{TableRule, MAX_TABLE_RULES};
 use crate::{Document, Page};
 
 /// The narrowest vertical whitespace gap that can separate two columns, in
@@ -347,6 +348,13 @@ pub enum InferenceWarning {
         /// Why.
         reason: DeclineReason,
     },
+    /// The page drew more than [`MAX_TABLE_RULES`] images, the most its
+    /// interpretation keeps, so [`crate::Page::regions`] places none of them
+    /// rather than an arbitrary first part.
+    TooManyImages {
+        /// How many it drew.
+        images: usize,
+    },
 }
 
 /// One block of an inferred order.
@@ -446,7 +454,9 @@ impl InferredOrder {
 #[non_exhaustive]
 pub enum RegionRole {
     /// A band of the page, [`InferredBlock::section`]: what lies between two
-    /// runs of blocks that cross the columns, headed by the run above it.
+    /// runs of blocks that cross the columns, headed by the run above it. An
+    /// image that crosses a column gap of the band its height lies in is a
+    /// band of its own, holding only that image, its section `None`.
     Band,
     /// One column of a band, [`InferredBlock::column`], in reading order.
     Column,
@@ -471,6 +481,13 @@ pub enum RegionRole {
     /// One block an `/Artifact` scope drew ([`Role::Artifact`]), read where
     /// its stream drew it.
     Artifact,
+    /// An image the page draws (8.9.5.2), its rectangle the bounds of the
+    /// unit square its transform carries it to; it holds nothing. It stands
+    /// in the column of the band its box lies in, by its top among what the
+    /// column holds; in a [`RegionRole::Band`] of its own where it crosses
+    /// the band's column gap; and at the page's top level, by its top, where
+    /// no band's height holds it.
+    Image,
 }
 
 /// What a region, or the page's top level, holds: a block of
@@ -552,8 +569,15 @@ impl Key {
 
 impl PageRegions {
     /// The regions of `order`, whose blocks the inference took from where
-    /// `places` says (`docs/design/reading-order.md`, "Region segmentation").
-    fn of(order: InferredOrder, places: &[Place]) -> PageRegions {
+    /// `places` says, and an image region for each of `images` where `slots`
+    /// and the bands place it (`docs/design/reading-order.md`, "Region
+    /// segmentation").
+    fn of(
+        order: InferredOrder,
+        places: &[Place],
+        images: &[(f64, f64, f64, f64)],
+        slots: &Slots,
+    ) -> PageRegions {
         let declined = order.declined().is_some();
         let mut paths: Vec<Option<Vec<Key>>> = order
             .blocks
@@ -681,11 +705,292 @@ impl PageRegions {
                 parent.rect = union(parent.rect, rect);
             }
         }
-        PageRegions {
+        let mut out = PageRegions {
             regions,
             root,
             order,
+        };
+        out.place_images(&mut parents, images, slots);
+        out.in_walk_order();
+        out
+    }
+
+    /// Each of `images` as an [`RegionRole::Image`] region, holding nothing,
+    /// its rectangle its box. One whose middle lies in the height of a band
+    /// of the inference stands in that band's column whose slot between the
+    /// cuts of `slots` holds it — a column region made for it among the
+    /// band's where the band has none of that column — by its top among what
+    /// the column holds; one that crosses a cut is a band of its own, set
+    /// among the bands by its top; and one no band holds stands at the top
+    /// level by its top among its regions. Each region holding one holds its
+    /// rectangle.
+    ///
+    /// "By its top" is before the first item whose top is lower, or last, and
+    /// images of one top keep the order the page drew them in. Each holder's
+    /// images are sorted by their tops once and merged into what it holds in
+    /// one pass, the columns' first, then the bands', then the top level's.
+    fn place_images(
+        &mut self,
+        parents: &mut Vec<Option<usize>>,
+        images: &[(f64, f64, f64, f64)],
+        slots: &Slots,
+    ) {
+        if images.is_empty() {
+            return;
         }
+        // The inference's bands and their heights, before any image joins
+        // them, so that no image's place depends on another's.
+        let bands: Vec<(usize, f64, f64)> = self
+            .root
+            .iter()
+            .filter_map(|item| match *item {
+                RegionItem::Region(at) => self
+                    .regions
+                    .get(at)
+                    .filter(|r| r.role == RegionRole::Band)
+                    .map(|r| (at, r.rect.1, r.rect.3)),
+                RegionItem::Block(_) => None,
+            })
+            .collect();
+        let mut columns: BTreeMap<usize, Vec<RegionItem>> = BTreeMap::new();
+        let mut crossing: Vec<RegionItem> = Vec::new();
+        let mut outside: Vec<RegionItem> = Vec::new();
+        for &image in images {
+            let middle = (image.1 + image.3) / 2.0;
+            let band = bands
+                .iter()
+                .find(|(_, bottom, top)| *bottom <= middle && middle <= *top)
+                .map(|(at, _, _)| *at);
+            // What holds it: a column of its band, a band of its own, or the
+            // top level; and the band and column it stands in.
+            let (holder, own_band, section, column) = match band {
+                Some(band) => match slots.holding(image.0, image.2) {
+                    Some(column) => {
+                        let section = self.regions.get(band).and_then(|b| b.section);
+                        let holder = self.column_of(parents, band, section, column);
+                        (Some(holder), false, section, Some(column))
+                    }
+                    None => {
+                        let holder = self.regions.len();
+                        self.regions.push(Region {
+                            role: RegionRole::Band,
+                            rect: image,
+                            section: None,
+                            column: None,
+                            content: Vec::new(),
+                        });
+                        parents.push(None);
+                        (Some(holder), true, None, None)
+                    }
+                },
+                None => (None, false, None, None),
+            };
+            let at = self.regions.len();
+            self.regions.push(Region {
+                role: RegionRole::Image,
+                rect: image,
+                section,
+                column,
+                content: Vec::new(),
+            });
+            parents.push(holder);
+            let item = RegionItem::Region(at);
+            match holder {
+                Some(band) if own_band => {
+                    if let Some(held) = self.regions.get_mut(band) {
+                        held.content.push(item);
+                    }
+                    crossing.push(RegionItem::Region(band));
+                }
+                Some(holder) => columns.entry(holder).or_default().push(item),
+                None => outside.push(item),
+            }
+            // Every region holding it holds its rectangle.
+            let mut up = holder;
+            while let Some(region) = up {
+                if let Some(held) = self.regions.get_mut(region) {
+                    held.rect = union(held.rect, image);
+                }
+                up = parents.get(region).copied().flatten();
+            }
+        }
+        // The columns' images, merged into what each column holds.
+        for (holder, items) in columns {
+            let content = self
+                .regions
+                .get_mut(holder)
+                .map(|held| std::mem::take(&mut held.content))
+                .unwrap_or_default();
+            let merged = self.merged(content, items, |_| true);
+            if let Some(held) = self.regions.get_mut(holder) {
+                held.content = merged;
+            }
+        }
+        // The image bands among the bands, and the rest at the top level.
+        let root = std::mem::take(&mut self.root);
+        let regions = &self.regions;
+        let banded = self.merged(root, crossing, |item| {
+            matches!(item, RegionItem::Region(at)
+                if regions.get(at).is_some_and(|r| r.role == RegionRole::Band))
+        });
+        let root = self.merged(banded, outside, |_| true);
+        self.root = root;
+    }
+
+    /// `items` with each of `placed` set among them by its top — before the
+    /// first item `among` counts whose top is lower, and after the last item
+    /// it counts where none is — `placed` sorted by top once, the images of
+    /// one top in the order given, and merged in one pass.
+    fn merged(
+        &self,
+        items: Vec<RegionItem>,
+        mut placed: Vec<RegionItem>,
+        among: impl Fn(RegionItem) -> bool,
+    ) -> Vec<RegionItem> {
+        if placed.is_empty() {
+            return items;
+        }
+        crate::sort::by(&mut placed, |a, b| {
+            self.top_of(*b).total_cmp(&self.top_of(*a))
+        });
+        let mut out = Vec::with_capacity(items.len() + placed.len());
+        let mut pending = placed.into_iter().peekable();
+        // Where the last item counted among them ends in `out`.
+        let mut after_last = None;
+        for item in items {
+            if among(item) {
+                let top = self.top_of(item);
+                while let Some(next) = pending.next_if(|next| self.top_of(*next) > top) {
+                    out.push(next);
+                }
+            }
+            out.push(item);
+            if among(item) {
+                after_last = Some(out.len());
+            }
+        }
+        let rest: Vec<RegionItem> = pending.collect();
+        let at = after_last.unwrap_or(out.len());
+        out.splice(at..at, rest);
+        out
+    }
+
+    /// The top of what `item` names: a block's quad's, a region's
+    /// rectangle's.
+    fn top_of(&self, item: RegionItem) -> f64 {
+        match item {
+            RegionItem::Block(at) => self
+                .order
+                .blocks
+                .get(at)
+                .map_or(f64::NEG_INFINITY, |block| block.quad.bounds().3),
+            RegionItem::Region(at) => self
+                .regions
+                .get(at)
+                .map_or(f64::NEG_INFINITY, |region| region.rect.3),
+        }
+    }
+
+    /// Band `band`'s region of column `column`, in reading order: the one
+    /// it holds, or one made empty among its columns in their order — before
+    /// the first column read after it, or after its last column, or last.
+    fn column_of(
+        &mut self,
+        parents: &mut Vec<Option<usize>>,
+        band: usize,
+        section: Option<usize>,
+        column: usize,
+    ) -> usize {
+        let content: &[RegionItem] = self
+            .regions
+            .get(band)
+            .map_or(&[], |held| held.content.as_slice());
+        let mut place = None;
+        let mut after_last = None;
+        for (index, item) in content.iter().enumerate() {
+            let RegionItem::Region(at) = *item else {
+                continue;
+            };
+            let Some(region) = self
+                .regions
+                .get(at)
+                .filter(|r| r.role == RegionRole::Column)
+            else {
+                continue;
+            };
+            match region.column {
+                Some(c) if c == column => return at,
+                Some(c) if c > column => {
+                    place = Some(index);
+                    break;
+                }
+                _ => after_last = Some(index + 1),
+            }
+        }
+        let place = place.or(after_last).unwrap_or(content.len());
+        let at = self.regions.len();
+        self.regions.push(Region {
+            role: RegionRole::Column,
+            rect: (
+                f64::INFINITY,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                f64::NEG_INFINITY,
+            ),
+            section,
+            column: Some(column),
+            content: Vec::new(),
+        });
+        parents.push(Some(band));
+        if let Some(held) = self.regions.get_mut(band) {
+            let place = place.min(held.content.len());
+            held.content.insert(place, RegionItem::Region(at));
+        }
+        at
+    }
+
+    /// The regions renumbered in the order a walk of the root first meets
+    /// them, each region's content in turn.
+    fn in_walk_order(&mut self) {
+        let mut order: Vec<usize> = Vec::with_capacity(self.regions.len());
+        // An explicit stack of the items still to visit, last first.
+        let mut stack: Vec<RegionItem> = self.root.iter().rev().copied().collect();
+        while let Some(item) = stack.pop() {
+            let RegionItem::Region(at) = item else {
+                continue;
+            };
+            order.push(at);
+            if let Some(region) = self.regions.get(at) {
+                stack.extend(region.content.iter().rev().copied());
+            }
+        }
+        if order.iter().copied().eq(0..self.regions.len()) {
+            return;
+        }
+        let mut new_index = vec![usize::MAX; self.regions.len()];
+        for (index, at) in order.iter().enumerate() {
+            if let Some(slot) = new_index.get_mut(*at) {
+                *slot = index;
+            }
+        }
+        let renumber = |item: RegionItem| match item {
+            RegionItem::Region(at) => RegionItem::Region(new_index.get(at).copied().unwrap_or(at)),
+            block => block,
+        };
+        let mut old: Vec<Option<Region>> = std::mem::take(&mut self.regions)
+            .into_iter()
+            .map(Some)
+            .collect();
+        for at in order {
+            if let Some(mut region) = old.get_mut(at).and_then(Option::take) {
+                region.content = region.content.into_iter().map(renumber).collect();
+                self.regions.push(region);
+            }
+        }
+        self.root = std::mem::take(&mut self.root)
+            .into_iter()
+            .map(renumber)
+            .collect();
     }
 
     /// What block `at` hangs under and is, outermost first: `None` for a
@@ -795,7 +1100,12 @@ impl Page {
         let end = self.index().saturating_add(1);
         let inferred =
             Batch::new(&self.doc, self.fonts.as_ref(), *options, end, None).infer_placed(self);
-        PageRegions::of(inferred.order, &inferred.places)
+        PageRegions::of(
+            inferred.order,
+            &inferred.places,
+            &inferred.images,
+            &inferred.slots,
+        )
     }
 }
 
@@ -988,7 +1298,8 @@ impl Batch {
         let index = page.index();
         if self.tagged && !self.options.hide_structure {
             let observed = self.observe(page, false);
-            return declined(&observed.text, DeclineReason::TreePresent, Vec::new());
+            let inferred = declined(&observed.text, DeclineReason::TreePresent, Vec::new());
+            return inferred.with_images(observed);
         }
         let keep_artifacts = self.options.hide_structure;
         let observed = match self.ahead.remove(&index) {
@@ -1048,7 +1359,7 @@ impl Batch {
         // No page after this one reads the bands of a page before its window.
         let needed = index.saturating_add(1).saturating_sub(half);
         self.margins = self.margins.split_off(&needed);
-        inferred
+        inferred.with_images(observed)
     }
 }
 
@@ -1158,10 +1469,53 @@ struct Place {
     among: bool,
 }
 
-/// An inferred order, and each block's [`Place`], one a block.
+/// An inferred order, and each block's [`Place`], one a block; the images
+/// the page drew, and where the inference cut its body into columns.
 struct Inferred {
     order: InferredOrder,
     places: Vec<Place>,
+    /// Each image's box, as the interpretation kept it.
+    images: Vec<(f64, f64, f64, f64)>,
+    slots: Slots,
+}
+
+impl Inferred {
+    /// The inference with the images `observed` kept, and a page that drew
+    /// more than the cap said to have kept none.
+    fn with_images(mut self, observed: Observed) -> Inferred {
+        if observed.images_drawn > MAX_TABLE_RULES {
+            self.order.warnings.push(InferenceWarning::TooManyImages {
+                images: observed.images_drawn,
+            });
+        }
+        self.images = observed.images;
+        self
+    }
+}
+
+/// Where the inference cut a page's body into columns: the cuts along `x`,
+/// ascending, and whether the columns are read from the right.
+#[derive(Clone, Debug, Default)]
+struct Slots {
+    cuts: Vec<f64>,
+    rtl: bool,
+}
+
+impl Slots {
+    /// The column, in reading order, that holds the span `x0..x1` between
+    /// two cuts, or `None` when a cut falls inside it — the test a held
+    /// table's frame is put to.
+    fn holding(&self, x0: f64, x1: f64) -> Option<usize> {
+        let next = self.cuts.partition_point(|cut| *cut <= x0);
+        if self.cuts.get(next).is_some_and(|cut| *cut < x1) {
+            return None;
+        }
+        Some(if self.rtl {
+            self.cuts.len() - next
+        } else {
+            next
+        })
+    }
 }
 
 /// The order of `page`, as the stream gave it, every block
@@ -1307,6 +1661,8 @@ fn infer(
                 ..InferredOrder::default()
             },
             places: Vec::new(),
+            images: Vec::new(),
+            slots: Slots::default(),
         };
     }
 
@@ -1617,13 +1973,18 @@ fn infer(
     );
 
     let frames: Vec<(f64, f64, f64, f64)> = tables.iter().map(|table| table.frame).collect();
-    write_out(
+    let mut inferred = write_out(
         in_stream_place(drafts, in_place),
         &flat,
         count,
         warnings,
         &frames,
-    )
+    );
+    inferred.slots = Slots {
+        cuts: columns.cuts,
+        rtl: rtl_page,
+    };
+    inferred
 }
 
 /// `indices`, ascending, cut into runs of consecutive stream positions.
@@ -2139,6 +2500,8 @@ fn write_out(
             warnings,
         },
         places,
+        images: Vec::new(),
+        slots: Slots::default(),
     }
 }
 
@@ -3131,7 +3494,32 @@ impl Extents {
 
 #[cfg(test)]
 mod tests {
-    use super::{margin_roles, numeral, roman, MarginLine, Margins, Role};
+    use super::{margin_roles, numeral, roman, MarginLine, Margins, Role, Slots};
+
+    /// A span between two cuts is in the column there, counted in reading
+    /// order — from the right on a right-to-left page — and a span a cut
+    /// falls inside is in none.
+    #[test]
+    fn a_span_is_in_the_column_whose_slot_holds_it() {
+        let left = Slots {
+            cuts: vec![300.0, 450.0],
+            rtl: false,
+        };
+        assert_eq!(left.holding(72.0, 280.0), Some(0));
+        assert_eq!(left.holding(310.0, 440.0), Some(1));
+        assert_eq!(left.holding(460.0, 540.0), Some(2));
+        assert_eq!(left.holding(72.0, 300.0), Some(0), "touching a cut");
+        assert_eq!(left.holding(72.0, 540.0), None);
+        assert_eq!(left.holding(290.0, 310.0), None);
+        let right = Slots {
+            rtl: true,
+            ..left.clone()
+        };
+        assert_eq!(right.holding(72.0, 280.0), Some(2));
+        assert_eq!(right.holding(460.0, 540.0), Some(0));
+        assert_eq!(right.holding(72.0, 540.0), None);
+        assert_eq!(Slots::default().holding(0.0, 612.0), Some(0), "one column");
+    }
 
     /// A one-line margin entry in the top band, `width` wide from `x`, its
     /// middle at `y`.

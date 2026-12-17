@@ -5,8 +5,8 @@
 //! that [`crate::Page::text`] builds — one assembler, or an inferred view
 //! drifts from search and selection — and the tables want what a text device
 //! throws away: the rules a table is drawn with and the fills that shade its
-//! cells. Interpreting the page twice, once for each, is what the designs
-//! costed before a replay existed.
+//! cells; the regions want the images the page draws. Interpreting the page
+//! twice, once for each, is what the designs costed before a replay existed.
 //!
 //! What runs instead is **one interpretation into a tee**: [`Observer`] is a
 //! [`Device`] that hands the four calls [`TextDevice`] implements —
@@ -49,12 +49,24 @@
 //! named by [`crate::TableWarning::ClipNotRectangular`] — rather than reading
 //! a rule through a clip it cannot intersect. A rule in a hidden layer
 //! (8.11.3.2) is not on the page and is not kept.
+//!
+//! # Images
+//!
+//! Each image the page draws (8.9.5.2) — an XObject or an inline image, inside
+//! a form or not — is kept as the bounds of the unit square its transform at
+//! the `Do` or the `BI` carries it to, the box [`crate::Page::regions`] makes
+//! an image region of. An image in a hidden layer is not on the page and is
+//! not kept, as a rule there is not; nor is one drawn inside a text object,
+//! which 8.9.7 and Figure 9 leave to a Type 3 glyph's procedure: that image is
+//! the glyph's ink, which the text device reads as text. At most
+//! [`MAX_TABLE_RULES`] images are kept, the cap the fills are held to, and none
+//! when the page drew more.
 
 use std::sync::Arc;
 
 use tinker_pdf_content::{
-    interpret, Device, Glyph, GraphicsState, MarkedProps, Matrix, PathSegment, TextDevice,
-    TextPage, TextWarning,
+    interpret, Device, Glyph, GraphicsState, ImageRef, MarkedProps, Matrix, PathSegment,
+    TextDevice, TextPage, TextWarning,
 };
 
 use crate::stats::{self, Work};
@@ -110,6 +122,12 @@ pub(crate) struct Observed {
     pub fills: Vec<Fill>,
     /// How many such rectangles the page filled, counted past the cap.
     pub fills_drawn: usize,
+    /// The images the page drew, each the bounds `(x0, y0, x1, y1)` of the
+    /// unit square its transform carries it to, in the order drawn: at most
+    /// [`MAX_TABLE_RULES`] of them, and none when the page drew more.
+    pub images: Vec<(f64, f64, f64, f64)>,
+    /// How many images the page drew, counted past the cap.
+    pub images_drawn: usize,
 }
 
 impl Observed {
@@ -150,6 +168,8 @@ impl Observed {
             rules_unclipped,
             fills,
             fills_drawn,
+            images,
+            images_drawn,
             ..
         } = observer;
         let mut text = text.finish();
@@ -168,6 +188,13 @@ impl Observed {
         } else {
             fills
         };
+        // And its images: a page of more than the cap is not read for any,
+        // rather than for an arbitrary first part of them.
+        let images = if images_drawn > MAX_TABLE_RULES {
+            Vec::new()
+        } else {
+            images
+        };
         Observed {
             text,
             rules,
@@ -175,6 +202,8 @@ impl Observed {
             rules_unclipped,
             fills,
             fills_drawn,
+            images,
+            images_drawn,
         }
     }
 }
@@ -208,8 +237,9 @@ struct Observer {
     text: TextDevice,
     clip: Clip,
     saved: Vec<Clip>,
-    /// Each open form's entry: how deep `saved` was and the clip in force.
-    forms: Vec<(usize, Clip)>,
+    /// Each open form's entry: how deep `saved` was, the clip in force and
+    /// how many text objects were open.
+    forms: Vec<(usize, Clip, usize)>,
     /// Forms opened past [`MAX_SAVED_CLIPS`], whose ends restore nothing.
     forms_unrecorded: usize,
     /// Each open marked-content scope's own visibility (8.11.3.2), so an `EMC`
@@ -222,6 +252,15 @@ struct Observer {
     rules_unclipped: usize,
     fills: Vec<Fill>,
     fills_drawn: usize,
+    /// Text objects open: each `BT` the device was told of and whose `ET` it
+    /// was not, a stream's own put back where it ends. A Type 3 glyph's
+    /// procedure runs inside the text object that shows it.
+    text_objects: usize,
+    /// Each open Type 3 glyph procedure's entry, where the device is told of
+    /// one: how many text objects were open.
+    glyphs: Vec<usize>,
+    images: Vec<(f64, f64, f64, f64)>,
+    images_drawn: usize,
 }
 
 impl Observer {
@@ -243,6 +282,10 @@ impl Observer {
             rules_unclipped: 0,
             fills: Vec::new(),
             fills_drawn: 0,
+            text_objects: 0,
+            glyphs: Vec::new(),
+            images: Vec::new(),
+            images_drawn: 0,
         }
     }
 
@@ -415,8 +458,48 @@ impl Device for Observer {
         self.text.show_type3_glyph(glyph, state);
     }
 
+    fn begin_text(&mut self) {
+        self.text_objects = self.text_objects.saturating_add(1);
+        self.text.begin_text();
+    }
+
     fn end_text(&mut self) {
+        self.text_objects = self.text_objects.saturating_sub(1);
         self.text.end_text();
+    }
+
+    // 8.9.5.2: an image is drawn into the unit square of the transform in
+    // force, so its box is that square's four corners' bounds.
+    fn draw_image(&mut self, _image: &ImageRef, state: &GraphicsState) {
+        if self.hidden > 0 || self.text_objects > 0 {
+            return;
+        }
+        let corners =
+            [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)].map(|(x, y)| state.ctm.apply(x, y));
+        let mut bounds = (
+            f64::INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NEG_INFINITY,
+        );
+        for (x, y) in corners {
+            bounds = (
+                bounds.0.min(x),
+                bounds.1.min(y),
+                bounds.2.max(x),
+                bounds.3.max(y),
+            );
+        }
+        if ![bounds.0, bounds.1, bounds.2, bounds.3]
+            .iter()
+            .all(|v| v.is_finite())
+        {
+            return;
+        }
+        self.images_drawn = self.images_drawn.saturating_add(1);
+        if self.images.len() < MAX_TABLE_RULES {
+            self.images.push(bounds);
+        }
     }
 
     fn begin_marked_content(
@@ -461,7 +544,8 @@ impl Device for Observer {
     // the rest of the page.
     fn begin_form(&mut self, _id: u64, _name: &[u8]) -> bool {
         if self.forms.len() < MAX_SAVED_CLIPS {
-            self.forms.push((self.saved.len(), self.clip));
+            self.forms
+                .push((self.saved.len(), self.clip, self.text_objects));
         } else {
             self.forms_unrecorded = self.forms_unrecorded.saturating_add(1);
         }
@@ -471,9 +555,28 @@ impl Device for Observer {
     fn end_form(&mut self, _id: u64) {
         if self.forms_unrecorded > 0 {
             self.forms_unrecorded -= 1;
-        } else if let Some((depth, clip)) = self.forms.pop() {
+        } else if let Some((depth, clip, text_objects)) = self.forms.pop() {
             self.saved.truncate(depth);
             self.clip = clip;
+            // A text object the form left open ends with it, as the
+            // interpreter ends it.
+            self.text_objects = text_objects;
+        }
+    }
+
+    // A glyph procedure is a stream of its own too: a text object it leaves
+    // open ends with it. Told only of a procedure run in its font's own
+    // resources; where it is not told, the text object that shows the glyph
+    // is open throughout anyway.
+    fn begin_type3_glyph(&mut self, _font: u64) {
+        if self.glyphs.len() < MAX_SAVED_CLIPS {
+            self.glyphs.push(self.text_objects);
+        }
+    }
+
+    fn end_type3_glyph(&mut self) {
+        if let Some(text_objects) = self.glyphs.pop() {
+            self.text_objects = text_objects;
         }
     }
 
@@ -595,6 +698,44 @@ mod tests {
         assert!(observer.rules.iter().all(|r| r.horizontal));
         assert_eq!(observer.fills.len(), 1);
         assert!(observer.fills[0].inked, "black is ink");
+    }
+
+    /// An image is kept as the bounds of the unit square its transform
+    /// carries it to, turned or not; one in a hidden layer, or drawn inside
+    /// a text object — a Type 3 glyph's ink — is not, and a form that leaves
+    /// a text object open does not hide what is drawn after it.
+    #[test]
+    fn an_image_is_kept_as_the_box_its_transform_draws_it_in() {
+        let mut observer = Observer::new(false);
+        let image = ImageRef {
+            name: b"Im0".to_vec(),
+            inline: false,
+            inline_dict: Vec::new(),
+            inline_data: Vec::new(),
+        };
+        let placed = |a, b, c, d, e, f| GraphicsState::new(Matrix { a, b, c, d, e, f });
+        observer.draw_image(&image, &placed(200.0, 0.0, 0.0, 100.0, 72.0, 500.0));
+        // A quarter turn: 100 wide along `y`, 50 high leftwards along `x`.
+        observer.draw_image(&image, &placed(0.0, 100.0, -50.0, 0.0, 300.0, 400.0));
+        observer.begin_marked_content(b"OC", false, Some("draft"), None);
+        observer.draw_image(&image, &placed(10.0, 0.0, 0.0, 10.0, 0.0, 0.0));
+        observer.end_marked_content();
+        observer.begin_text();
+        observer.draw_image(&image, &placed(10.0, 0.0, 0.0, 10.0, 0.0, 0.0));
+        observer.end_text();
+        assert!(observer.begin_form(1, b"Fm0"));
+        observer.begin_text();
+        observer.end_form(1);
+        observer.draw_image(&image, &placed(10.0, 0.0, 0.0, 20.0, 1.0, 2.0));
+        assert_eq!(
+            observer.images,
+            [
+                (72.0, 500.0, 272.0, 600.0),
+                (250.0, 400.0, 300.0, 500.0),
+                (1.0, 2.0, 11.0, 22.0)
+            ]
+        );
+        assert_eq!(observer.images_drawn, 3);
     }
 
     #[test]

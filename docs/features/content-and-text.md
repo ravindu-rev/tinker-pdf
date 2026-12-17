@@ -1887,7 +1887,25 @@ region of its own, in the band or column the order reads it among, or at the
 top level. Built in one pass over the order's blocks, a walk of the regions
 meets every block once, in the order's order, and a page the inference
 declined is its blocks, each an `Unplaced` region at the top level
-(`reading_order.rs`'s `regions_partition_the_inferred_blocks`).
+(`reading_order.rs`'s `regions_partition_the_inferred_blocks`); the regions
+are numbered in the order that walk first meets them.
+
+Each image the page draws is an `Image` region holding nothing, its
+rectangle the bounds of the unit square its transform at the `Do` or the
+`BI` carries it to — an XObject or an inline image, inside a form or not —
+recorded by the one interpretation the inference already makes. One whose
+middle lies in a band's height stands in the column whose slot between the
+inference's column cuts holds it, by its top among what the column holds —
+before the first item whose top is lower — with a `Column` region made for it
+among the band's where the band has no text in that column; one that crosses
+a cut is a `Band` of its own, section `None`, holding only it and set among
+the bands by its top; and one no band's height holds — above the body, below
+it, or on a page with no band — stands at the top level by its top. An image
+in a hidden layer is not on the page, and one drawn inside a text object is a
+Type 3 glyph's ink, which the text reads as text: neither is a region. A page
+that draws more than `MAX_TABLE_RULES` images, 16 384, keeps none of them and
+says so, `InferenceWarning::TooManyImages { images }`
+(`reading_order.rs`'s `an_image_is_a_region_where_it_is_drawn`).
 `Document::inferred_orders(Range<u32>, &InferenceOptions)` infers a range of
 pages, each page interpreted once — its text for its own order, its margin
 bands for its neighbours' — where a page asked alone reads the up to sixteen
@@ -2250,6 +2268,7 @@ crate has an API of its own; see [architecture](../architecture.md).
 | An `/MCR` carrying `/StmOwn` without the `/Stm` it qualifies | `StructureWarning::StreamOwnerWithoutStream { element, owner }` | Table 324 permits the owner only beside a stream; an owner alone names the owner of a stream nobody named, so it is dropped | 14.7.4.2 |
 | An `/MCR` with no `/Stm` whose `/MCID` is in no page-stream sequence but in exactly one other stream on the page | `StructureWarning::ContentStreamAssumed { page, mcid }` | a producer that tags content inside a form and omits `/Stm` writes something 14.7.4.2 does not define; where one reading exists it is taken and named, and where two streams share the identifier it is refused, because that is the collision `/Stm` exists to resolve | 14.7.4.2 |
 | Images inside an annotation appearance | `Page::images()` does not list them | an appearance belongs to the annotation, not to the page's content | 12.5.5 |
+| More than 16 384 images on a page whose regions are asked for | `InferenceWarning::TooManyImages { images }`, beside `MAX_TABLE_RULES` | the cap the interpretation holds a page's rules and fills to; past it no image is placed rather than an arbitrary first part, and the page says how many it drew | [design](../design/reading-order.md) |
 | A JPEG 2000 image's own opacity channel in extraction | `PageImage::samples` holds the colour channels only | `/SMaskInData` decides what the channel means (8.9.5.4), and a soft mask carried out of the codestream is not an `/SMask` image the type can name; the renderer applies it | 8.9.5.4 |
 | A table attribute with a value Table 349 does not define — a `/Scope` that is not `/Row`, `/Column` or `/Both`, a span below one, a `/Headers` entry that is not a string | `StructureWarning::AttributeIgnored { element, owner, key }` | read as absent rather than guessed at; the element and its other attributes are read as usual, so a table whose headers head nothing stays distinguishable from one that said something this reader could not read | 14.8.5.7 |
 | More than 2^20 `/A`, `/Headers` and `/AF` entries across one structure tree (`MAX_STRUCTURE_VALUES`) | `StructureWarning::ValuesCapped`, once | a per-array cap does not bound them: one array shared by reference among every element is read once per element, 2^38 entries from a file of kilobytes (`shared_header_and_file_arrays_are_retained_within_one_budget`, `a_shared_attribute_array_is_visited_within_the_walks_values_budget`); every element is still read | ruling 1 |

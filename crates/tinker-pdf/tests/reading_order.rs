@@ -3023,3 +3023,293 @@ fn converted(label: &str, document: tinker_pdf::Document) -> tinker_pdf::Documen
         document
     }
 }
+
+// ---- image regions -------------------------------------------------------------
+
+/// The image regions' page's text: a band of two columns of paragraphs,
+/// the left column with room left between its first two and both with room
+/// before their last, and under it a paragraph across both columns heading a
+/// second band whose text is in the left column alone.
+fn imaged_text() -> Vec<Run> {
+    // Each paragraph: where it starts and how many lines it has.
+    let left: [(f64, f64, usize); 4] = [
+        (72.0, 720.0, 10),
+        (72.0, 528.0, 11),
+        (72.0, 324.0, 5),
+        (72.0, 228.0, 5),
+    ];
+    let right: [(f64, f64, usize); 3] = [(324.0, 720.0, 10), (324.0, 600.0, 17), (324.0, 324.0, 5)];
+    let mut runs = Vec::new();
+    for (seed, (x, top, lines)) in left.into_iter().chain(right).enumerate() {
+        for row in 0..lines {
+            runs.push(run(
+                x,
+                top - row as f64 * 12.0,
+                10.0,
+                prose(seed * 100 + row, 28),
+            ));
+        }
+    }
+    runs.push(run(72.0, 250.0, 10.0, prose(900, 88)));
+    runs
+}
+
+/// An image in the first band's left column, between two of its paragraphs.
+const IN_A_COLUMN: (f64, f64, f64, f64) = (72.0, 545.0, 240.0, 595.0);
+/// An image across both of the first band's columns.
+const ACROSS: (f64, f64, f64, f64) = (72.0, 340.0, 540.0, 390.0);
+/// An image in the second band's right column, which holds no text.
+const IN_AN_EMPTY_COLUMN: (f64, f64, f64, f64) = (340.0, 185.0, 520.0, 235.0);
+/// An image above the body, in no band's height.
+const ABOVE: (f64, f64, f64, f64) = (72.0, 740.0, 130.0, 770.0);
+
+/// The image regions' page: [`imaged_text`], with `images` drawn over it,
+/// `hidden` drawn in a layer that is off, and `tiles` one-point images in a
+/// grid in the first band's left column.
+fn imaged_page(
+    label: &str,
+    images: &[(f64, f64, f64, f64)],
+    hidden: &[(f64, f64, f64, f64)],
+    tiles: usize,
+) -> Document {
+    use tinker_pdf_cos::build::ImageData;
+    let mut builder = DocumentBuilder::new();
+    builder.add_base_font(b"F1", b"Helvetica");
+    let grey = [128u8; 4];
+    assert!(builder.add_image(
+        b"Im0",
+        &ImageData::Gray8 {
+            width: 2,
+            height: 2,
+            data: &grey,
+        }
+    ));
+    let layer = builder.add_layer("Hidden figures", false).expect("a layer");
+    let runs = imaged_text();
+    builder.add_page(612.0, 792.0, |page| {
+        for r in &runs {
+            page.text(b"F1", r.size, r.x, r.y, &r.text);
+        }
+        for &(x0, y0, x1, y1) in images {
+            page.image(b"Im0", x0, y0, x1 - x0, y1 - y0);
+        }
+        if !hidden.is_empty() {
+            assert!(page.optional(layer, |page| {
+                for &(x0, y0, x1, y1) in hidden {
+                    page.image(b"Im0", x0, y0, x1 - x0, y1 - y0);
+                }
+            }));
+        }
+        for at in 0..tiles {
+            let (x, y) = (80.0 + (at % 128) as f64, 470.0 + (at / 128) as f64 * 0.5);
+            page.image(b"Im0", x, y, 1.0, 1.0);
+        }
+    });
+    open(built(label, builder))
+}
+
+/// The region holding region `at`, if a region does.
+fn holder_of(regions: &tinker_pdf::PageRegions, at: usize) -> Option<usize> {
+    regions
+        .regions
+        .iter()
+        .position(|r| r.content.contains(&RegionItem::Region(at)))
+}
+
+/// The image regions of `regions`, by index.
+fn images_of(regions: &tinker_pdf::PageRegions) -> Vec<usize> {
+    (0..regions.regions.len())
+        .filter(|at| regions.regions[*at].role == RegionRole::Image)
+        .collect()
+}
+
+/// **An image is a region where it is drawn** (FT-30.3): on a page of two
+/// columns, an image in one column stands in that column, between the
+/// paragraphs above and below it; one across both columns is a band of its
+/// own, set among the bands by its top; one in a band's column that holds no
+/// text has a column region made for it; and one above the body, in no
+/// band's height, stands at the page's top level by its top — each an image
+/// region holding nothing, its rectangle its placement's box, the walk still
+/// meeting every block once in the order's order and the regions numbered in
+/// the order the walk meets them. A page with no image, and one whose images
+/// are in a hidden layer, have no image region and the same regions; a page
+/// of `MAX_TABLE_RULES` images keeps them all, and one of a single image more
+/// keeps none and says so, `InferenceWarning::TooManyImages`.
+#[test]
+fn an_image_is_a_region_where_it_is_drawn() {
+    use tinker_pdf::tables::MAX_TABLE_RULES;
+    let defaults = InferenceOptions::default();
+    let drawn = [IN_A_COLUMN, ACROSS, IN_AN_EMPTY_COLUMN, ABOVE];
+    let doc = imaged_page("a page of images in its regions", &drawn, &[], 0);
+    let regions = partitioned(&doc, 0, &defaults);
+    let images = images_of(&regions);
+    let rects: Vec<(f64, f64, f64, f64)> =
+        images.iter().map(|at| regions.regions[*at].rect).collect();
+    assert_eq!(rects.len(), 4, "{:#?}", regions.regions);
+    for image in drawn {
+        assert!(
+            rects.contains(&image),
+            "{image:?} is a region, its box its placement's"
+        );
+    }
+    for at in &images {
+        assert!(
+            regions.regions[*at].content.is_empty(),
+            "an image holds nothing"
+        );
+    }
+    let image = |rect| {
+        images
+            .iter()
+            .copied()
+            .find(|at| regions.regions[*at].rect == rect)
+            .expect("placed")
+    };
+
+    // In the left column of the first band, between its first two
+    // paragraphs.
+    let a = image(IN_A_COLUMN);
+    let column = holder_of(&regions, a).expect("held");
+    let held = &regions.regions[column];
+    assert_eq!(
+        (held.role, held.section, held.column),
+        (RegionRole::Column, Some(0), Some(0))
+    );
+    assert_eq!(
+        (regions.regions[a].section, regions.regions[a].column),
+        (Some(0), Some(0))
+    );
+    let place = held
+        .content
+        .iter()
+        .position(|item| *item == RegionItem::Region(a))
+        .expect("held");
+    let top = |item: &RegionItem| match *item {
+        RegionItem::Block(at) => regions.order.blocks[at].quad.bounds().3,
+        RegionItem::Region(at) => regions.regions[at].rect.3,
+    };
+    assert!(
+        place > 0 && place + 1 < held.content.len(),
+        "{:?}",
+        held.content
+    );
+    assert!(top(&held.content[place - 1]) > IN_A_COLUMN.3);
+    assert!(top(&held.content[place + 1]) < IN_A_COLUMN.3);
+    let band = holder_of(&regions, column).expect("in a band");
+    assert_eq!(regions.regions[band].role, RegionRole::Band);
+    assert!(holds(regions.regions[band].rect, IN_A_COLUMN));
+
+    // Across the columns: a band of its own, after the band it lies in.
+    let b = image(ACROSS);
+    let own = holder_of(&regions, b).expect("held");
+    let own_band = &regions.regions[own];
+    assert_eq!(
+        (own_band.role, own_band.section, own_band.column),
+        (RegionRole::Band, None, None)
+    );
+    assert_eq!(own_band.content, [RegionItem::Region(b)]);
+    assert_eq!(own_band.rect, ACROSS);
+    assert_eq!(
+        (regions.regions[b].section, regions.regions[b].column),
+        (None, None)
+    );
+    let root_at = |at: usize| {
+        regions
+            .root
+            .iter()
+            .position(|item| *item == RegionItem::Region(at))
+    };
+    assert_eq!(
+        root_at(own),
+        root_at(band).map(|at| at + 1),
+        "after its band: {:?}",
+        regions.root
+    );
+
+    // In the second band's right column, made for it after the left.
+    let c = image(IN_AN_EMPTY_COLUMN);
+    let made = holder_of(&regions, c).expect("held");
+    let made_column = &regions.regions[made];
+    assert_eq!(
+        (made_column.role, made_column.section, made_column.column),
+        (RegionRole::Column, Some(1), Some(1))
+    );
+    assert_eq!(made_column.content, [RegionItem::Region(c)]);
+    assert_eq!(made_column.rect, IN_AN_EMPTY_COLUMN);
+    let second = holder_of(&regions, made).expect("in a band");
+    let columns: Vec<Option<usize>> = regions.regions[second]
+        .content
+        .iter()
+        .filter_map(|item| match item {
+            RegionItem::Region(at) if regions.regions[*at].role == RegionRole::Column => {
+                Some(regions.regions[*at].column)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(columns, [Some(0), Some(1)]);
+
+    // Above the body: at the top level, first by its top.
+    let d = image(ABOVE);
+    assert_eq!(holder_of(&regions, d), None);
+    assert_eq!(regions.root.first(), Some(&RegionItem::Region(d)));
+    assert_eq!(
+        (regions.regions[d].section, regions.regions[d].column),
+        (None, None)
+    );
+
+    // The regions are numbered in the order a walk of the root meets them.
+    let mut met = Vec::new();
+    let mut stack: Vec<RegionItem> = regions.root.iter().rev().copied().collect();
+    while let Some(item) = stack.pop() {
+        if let RegionItem::Region(at) = item {
+            met.push(at);
+            stack.extend(regions.regions[at].content.iter().rev().copied());
+        }
+    }
+    assert_eq!(met, (0..regions.regions.len()).collect::<Vec<_>>());
+
+    // No image, or images only in a hidden layer: no image region, and the
+    // same regions as the text alone.
+    let plain = partitioned(
+        &imaged_page("the page with no image", &[], &[], 0),
+        0,
+        &defaults,
+    );
+    assert!(images_of(&plain).is_empty());
+    let hidden = partitioned(
+        &imaged_page("the page with its images hidden", &[], &drawn, 0),
+        0,
+        &defaults,
+    );
+    assert_eq!(hidden.regions, plain.regions);
+    assert_eq!(hidden.root, plain.root);
+    assert_eq!(hidden.order.warnings, plain.order.warnings);
+
+    // At the cap every image is kept; past it none is, and the page says so.
+    let full = imaged_page(
+        "a page of as many images as are kept",
+        &[],
+        &[],
+        MAX_TABLE_RULES,
+    );
+    let regions = full.page(0).expect("a page").regions(&defaults);
+    assert_eq!(images_of(&regions).len(), MAX_TABLE_RULES);
+    assert!(!regions
+        .order
+        .warnings
+        .iter()
+        .any(|w| matches!(w, InferenceWarning::TooManyImages { .. })));
+    let crowded = imaged_page("a page of an image too many", &[], &[], MAX_TABLE_RULES + 1);
+    let regions = partitioned(&crowded, 0, &defaults);
+    assert!(images_of(&regions).is_empty(), "past the cap none is kept");
+    let told = InferenceWarning::TooManyImages {
+        images: MAX_TABLE_RULES + 1,
+    };
+    assert!(
+        regions.order.warnings.contains(&told),
+        "{:?}",
+        regions.order.warnings
+    );
+    assert_eq!(regions.regions, plain.regions);
+}
