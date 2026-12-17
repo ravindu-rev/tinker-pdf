@@ -1634,17 +1634,32 @@ What it does:
   set, whose entries clear the kerning stack, push the current glyph on it
   and start a list in the value table, in that order, each value popping one
   glyph — the last pushed first — and adding to its advance, or across the
-  line to its `y_offset`, until the list's `0xFFFF`. All of it unless `kern`
-  is set to 0, `font-kerning: none`, or a caller naming its own features
-  names no `kern`. The stack holds the chapter's eight glyphs
+  line to its `y_offset`, until the list's `0xFFFF`; and format 4,
+  attachment, a state machine whose entries mark the current glyph and whose
+  actions put the current glyph's point on the marked glyph's, acting before
+  they mark, so marks stack each on the last: by the face's TrueType control
+  points (`glyf::points`), by `ankr` anchor points (`aat::Ankr`, the
+  control points where the face carries no `ankr`), or by the coordinates the
+  action states, the offset the marked glyph's point less the current
+  glyph's, resolved once every subtable has run by the arithmetic that
+  places a `GPOS` mark on its base (`Buffer::propagate_attachments`), the
+  marked glyph on either side of the attached one and the run either way;
+  its `tupleCount` read as nothing, as the chapter says. All of it unless
+  `kern` is set to 0, `font-kerning: none`, or a caller naming its own
+  features names no `kern`. The stack holds the chapter's eight glyphs
   (`aat::KERNING_STACK`): a push onto a full one is refused and named
   (`Warning::KerningStackFull`), and a value with no glyph to pop ends its
-  list, named (`Warning::KerningStackEmpty`). A version-4 subtable of
+  list, named (`Warning::KerningStackEmpty`). A control-point action on a
+  face with no `glyf`, a CFF face, is refused by name
+  (`Warning::NoControlPoints`), a point a glyph does not hold attaches
+  nothing, named (`Warning::AttachmentPointMissing`), and an `ankr` that
+  cannot be read is named where an action asks it for a point
+  (`Warning::TableNotRun`). A version-4 pair or contextual subtable of
   variation tuples (`Warning::VariationKerningNotRun`), a vertical subtable
-  in an upright run (`Warning::VerticalKerningNotRun`) and a format not run,
-  format 4 among them (`Warning::SubtableTypeNotRun`), are refused by name,
-  a cell, value list or state a subtable points past is named as malformed,
-  a contextual machine stops at `Limits::max_transitions`, and
+  in an upright run (`Warning::VerticalKerningNotRun`) and a format the
+  chapter does not define (`Warning::SubtableTypeNotRun`) are refused by
+  name, a cell, value list, action or state a subtable points past is named
+  as malformed, a machine stops at `Limits::max_transitions`, and
   `Limits::max_subtables` bounds the subtables read. A face carrying `GSUB`
   or `GPOS` is not kerned by its `kerx`.
 
@@ -2185,6 +2200,7 @@ corpora already vendored here. So every name stays on the list.
 | Shaping **while reading a PDF**: `TJ` arrays are honored as written | none — the producer positioned every glyph and re-shaping them would be wrong | Permanent; shaping to *produce* a document is `tinker-pdf-shape`, above | [shaping](../design/shaping.md) |
 | A face whose only layout tables are a **Graphite** description: a `Silf`, with no readable `GSUB` or `GPOS` and no `morx` beside it | `tinker_pdf_shape::Warning::TableNotRun { table: Silf }`, once a run; the run is shaped by the face's `cmap` and `hmtx` alone, as a face with no layout tables is | Graphite shaping is a capability not yet built, and refuses by name until its row closes (ruling 3); a face carrying `GSUB` or `GPOS` as well shapes through them as before | [shaping](../design/shaping.md), *Graphite shaping*; [ROADMAP](../ROADMAP.md) FT-07d |
 | An AAT table this crate does not run, on a face with no readable `GSUB` or `GPOS`: a `mort` with no `morx` or `Silf`, a `morx` it cannot read — a version other than 2 or 3, or a header cut short — or a `kerx` it cannot read — a version other than 2, 3 or 4, or a header cut short | `tinker_pdf_shape::Warning::TableNotRun { table: mort }`, `{ table: morx }` or `{ table: kerx }`, each once a run; the run is not substituted, or not kerned, by that table — shaped by the face's `cmap` and `hmtx` alone where it was the face's only one | `mort`, the table `morx` extends, is a stated non-goal and stays refused, and a face carrying both is shaped through its `morx`, the manual having it ignore the `mort`; a `morx` or `kerx` that cannot be read names nothing to run; a face carrying `GSUB` or `GPOS` as well shapes through them as before | [shaping](../design/shaping.md), *AAT shaping*; [ROADMAP](../ROADMAP.md) FT-07c |
+| A `kerx` attachment action naming a glyph's control points — or its anchor points where the face carries no `ankr` — on a CFF face | `tinker_pdf_shape::Warning::NoControlPoints`, once a run; the glyph is not attached | A CFF face's outlines are not numbered points, so there is no point to put on another; coordinates and `ankr` anchors attach on it | [shaping](../design/shaping.md), *AAT shaping* |
 | A CFF that calls a subroutine it does not carry, whose subroutine calls itself, or that declares `CharstringType 1`; or one whose flattening a kept glyph refuses — a run that meets the reader's stack, transient-array, depth or operation bound, that does not end in `endchar` or reads past it or past the end of a body, a flattened charstring past 65 535 bytes, or flattened charstrings past the program's own length | `SubsetRefusal::ProgramNotRebuildable`; the whole face is embedded | Each needs the subsetter to invent what the font meant, and a broken subset renders *almost* right | this page |
 | A CFF subset that comes out no smaller than the face | `SubsetRefusal::SubsetNotSmaller`; the whole face is embedded | A producer's own subset has nothing left to remove, and the face is also the one it tested | this page |
 | A **CID-keyed** CFF under `add_cid_font` whose charset is not one-to-one | `add_cid_font` returns false | 9.7.4.2 reads a CID through the charset, which answers with the first glyph claiming it, so a glyph whose CID another also claims is one no code reaches. A one-to-one charset is accepted and each glyph written as its CID | this page |

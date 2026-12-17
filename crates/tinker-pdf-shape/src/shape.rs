@@ -733,13 +733,17 @@ fn table_not_run(face: &Sfnt<'_>, layout: &Layout<'_>) -> Option<Tag> {
 /// either OpenType Layout table shapes through it as it always has, whatever
 /// AAT tables it carries beside it — a face with `GSUB` and `kerx` and no
 /// `GPOS` is not kerned by its `kerx`, which would change a face that
-/// carries OpenType Layout.
-fn aat_tables<'a>(face: &Sfnt<'a>, layout: &Layout<'a>) -> Option<AatTables<'a>> {
+/// carries OpenType Layout. The `kerx` reads its attachment points from the
+/// face ([`Kerx::with_face`]).
+fn aat_tables<'a>(face: &'a Sfnt<'a>, layout: &Layout<'a>) -> Option<AatTables<'a>> {
     if layout.gsub().is_some() || layout.gpos().is_some() {
         return None;
     }
     let morx = face.table(MORX).and_then(Morx::parse);
-    let kerx = face.table(KERX).and_then(Kerx::parse);
+    let kerx = face
+        .table(KERX)
+        .and_then(Kerx::parse)
+        .map(|kerx| kerx.with_face(face));
     (morx.is_some() || kerx.is_some()).then(|| AatTables {
         morx,
         kerx,

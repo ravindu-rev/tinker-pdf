@@ -4,7 +4,8 @@
 //!
 //! The faces and tables below are assembled here, byte by byte, from Apple's
 //! *TrueType Reference Manual* — its `morx` chapter, its *AAT special tables*
-//! chapter for lookup and state tables, and the `feat` and `mort` chapters —
+//! chapter for lookup and state tables, the `kerx`, `ankr` and `trak`
+//! chapters, and the `feat` and `mort` chapters —
 //! and every expectation is computed from the bytes the test wrote or stated
 //! beside them, the standing `tests/synthetic.rs` states for itself. A test
 //! here catches a disagreement between the readers and the reading the
@@ -5108,10 +5109,9 @@ fn kerx_runs_under_the_precedence_the_design_states() {
 
 /// A `kerx` this crate cannot read is named on every run, which is not
 /// kerned; a subtable the table cannot hold ends the walk, named, the ones
-/// before it run; a format the chapter does not define, or the state-machine
-/// format not run, is skipped and named, as a contextual kerning subtable
-/// whose state table cannot be read is; and past `Limits::max_subtables`
-/// nothing more is read.
+/// before it run; a format the chapter does not define is skipped and named,
+/// as a contextual kerning or attachment subtable whose state table cannot be
+/// read is; and past `Limits::max_subtables` nothing more is read.
 #[test]
 fn a_kerx_table_or_subtable_that_cannot_be_read_is_named() {
     let good = || kerx_subtable(0, 0, &kerx_pairs(&[(KA, KV, -80)]));
@@ -5145,8 +5145,8 @@ fn a_kerx_table_or_subtable_that_cannot_be_read_is_named() {
         );
     }
 
-    // Formats 3, 5 and 7, undefined, and 4, a state machine not run.
-    for format in [3u8, 5, 7, 255, 4] {
+    // Formats 3, 5 and 7, undefined.
+    for format in [3u8, 5, 7, 255] {
         let face = kerning_face().with(
             b"kerx",
             kerx_table(2, &[kerx_subtable(u32::from(format), 0, &[0; 32]), good()]),
@@ -5162,17 +5162,21 @@ fn a_kerx_table_or_subtable_that_cannot_be_read_is_named() {
             "format {format}"
         );
     }
-    // Format 1 runs, and a zeroed body is no state table it can read.
-    let face = kerning_face().with(
-        b"kerx",
-        kerx_table(2, &[kerx_subtable(1, 0, &[0; 32]), good()]),
-    );
-    let (out, warnings) = kerned(&face, "AV");
-    assert_eq!(out, moved_by(&face, "AV", &[-80, 0]));
-    assert_eq!(
-        warnings,
-        vec![Warning::MalformedAatSubtable { site: kerx_site(0) }]
-    );
+    // Formats 1 and 4 run, and a zeroed body is no state table either can
+    // read.
+    for format in [1u32, 4] {
+        let face = kerning_face().with(
+            b"kerx",
+            kerx_table(2, &[kerx_subtable(format, 0, &[0; 32]), good()]),
+        );
+        let (out, warnings) = kerned(&face, "AV");
+        assert_eq!(out, moved_by(&face, "AV", &[-80, 0]), "format {format}");
+        assert_eq!(
+            warnings,
+            vec![Warning::MalformedAatSubtable { site: kerx_site(0) }],
+            "format {format}"
+        );
+    }
 
     // The subtable ceiling, read through the table directly.
     let table = kerx_table(2, &[good(), good(), good()]);
@@ -5692,4 +5696,633 @@ fn a_contextual_kerning_subtable_that_loops_or_cannot_be_read_is_named() {
         warnings,
         vec![Warning::UnknownLookupFormat { site, format: 3 }]
     );
+}
+
+// --- kerx: attachment (FT-07c.14) ------------------------------------------
+//
+// Format 4's state machine on the driver every AAT machine runs on: an entry
+// marks the current glyph, and an action puts the current glyph's point on
+// the marked glyph's — TrueType control points, `ankr` anchor points or
+// coordinates the action states — resolved, once every subtable has run, by
+// the arithmetic that places a `GPOS` mark on its base.
+
+/// Format 4's `mark`: the current glyph made the marked one.
+const MARK: u16 = 0x8000;
+/// A format 4 action index naming no action.
+const NO_ACTION: u16 = 0xFFFF;
+/// Format 4's three action types, the flags' top two bits.
+const CONTROL_POINTS: u32 = 0;
+/// See [`CONTROL_POINTS`].
+const ANCHOR_POINTS: u32 = 1;
+/// See [`CONTROL_POINTS`].
+const COORDINATES: u32 = 2;
+
+/// The attachment face's base and its two marks, then a glyph no machine
+/// names.
+const AB: u16 = 1;
+/// See [`AB`].
+const AM: u16 = 2;
+/// See [`AB`].
+const AN: u16 = 3;
+/// See [`AB`].
+const AX: u16 = 4;
+
+/// A format 4 subtable's body: an extended state table — `classes` giving
+/// glyphs their classes, `lines` the state array, and `entries` each entry's
+/// new state, flags and action index — whose flags give the action `kind`
+/// and the offset, from the state table's start, of `actions`, the control
+/// point table.
+fn kerx_attachment(
+    classes: &[(u16, u16)],
+    lines: &[&[u16]],
+    entries: &[(u16, u16, u16)],
+    kind: u32,
+    actions: &[u16],
+) -> Vec<u8> {
+    let entries: Vec<Vec<u16>> = entries
+        .iter()
+        .map(|(state, flags, index)| vec![*state, *flags, *index])
+        .collect();
+    let entries: Vec<&[u16]> = entries.iter().map(Vec::as_slice).collect();
+    let class_count = lines.first().map_or(4, |line| line.len());
+    let mut out = stx(
+        count32(class_count),
+        1,
+        &lookup_single(classes),
+        lines,
+        &entries,
+    );
+    let actions_at = count32(out.len());
+    put32(&mut out, 16, (kind << 30) | actions_at);
+    out.extend(u16s(actions));
+    out
+}
+
+/// Coordinates as the `FWord`s an action of type 2 holds.
+fn fwords(values: &[i16]) -> Vec<u16> {
+    values
+        .iter()
+        .map(|value| u16::from_be_bytes(value.to_be_bytes()))
+        .collect()
+}
+
+/// A machine attaching each mark after a base to the base, under `coverage`
+/// and format 4, by action 0 of `kind`: the base marks itself, and a mark met
+/// after it takes the action and stays in the state, so a second mark goes
+/// on the same base. Classes: the base 4, both marks 5. State 2 is after a
+/// base.
+fn base_and_marks(coverage: u32, kind: u32, actions: &[u16]) -> Vec<u8> {
+    kerx_subtable(
+        coverage | 4,
+        0,
+        &kerx_attachment(
+            &[(AB, 4), (AM, 5), (AN, 5)],
+            &[
+                &[0, 0, 0, 0, 1, 0],
+                &[0, 0, 0, 0, 1, 0],
+                &[0, 0, 0, 0, 1, 2],
+            ],
+            &[(0, 0, NO_ACTION), (2, MARK, NO_ACTION), (2, 0, 0)],
+            kind,
+            actions,
+        ),
+    )
+}
+
+/// A simple glyph of one contour whose points, on the curve, are `points`,
+/// padded to an even length for a short `loca`.
+fn simple_glyph(points: &[(i16, i16)]) -> Vec<u8> {
+    let xs: Vec<i16> = points.iter().map(|(x, _)| *x).collect();
+    let ys: Vec<i16> = points.iter().map(|(_, y)| *y).collect();
+    let bounds = [
+        xs.iter().copied().min().unwrap_or(0),
+        ys.iter().copied().min().unwrap_or(0),
+        xs.iter().copied().max().unwrap_or(0),
+        ys.iter().copied().max().unwrap_or(0),
+    ];
+    let mut out = 1i16.to_be_bytes().to_vec();
+    for edge in bounds {
+        out.extend(edge.to_be_bytes());
+    }
+    out.extend(u16s(&[count16(points.len() - 1), 0]));
+    // On the curve, each coordinate a two-byte delta from the last.
+    out.extend(vec![0x01u8; points.len()]);
+    for coordinates in [&xs, &ys] {
+        let mut last = 0i16;
+        for value in coordinates.iter() {
+            out.extend((value - last).to_be_bytes());
+            last = *value;
+        }
+    }
+    if out.len() % 2 != 0 {
+        out.push(0);
+    }
+    out
+}
+
+/// The attachment face's `glyf` and its short `loca`: the base's points
+/// (0, 0), (400, 0), (400, 700) and (250, 720), the first mark's (100, 0)
+/// and (60, 30), the second's (10, 5) alone, and the other glyph's origin;
+/// `.notdef` draws nothing.
+fn attachment_outlines() -> (Vec<u8>, Vec<u8>) {
+    let glyphs: [&[(i16, i16)]; 5] = [
+        &[],
+        &[(0, 0), (400, 0), (400, 700), (250, 720)],
+        &[(100, 0), (60, 30)],
+        &[(10, 5)],
+        &[(0, 0)],
+    ];
+    let mut glyf: Vec<u8> = Vec::new();
+    let mut loca: Vec<u16> = vec![0];
+    for points in glyphs {
+        if !points.is_empty() {
+            glyf.extend(simple_glyph(points));
+        }
+        loca.push(count16(glyf.len() / 2));
+    }
+    (glyf, u16s(&loca))
+}
+
+/// The attachment face's `ankr`: the base's one anchor (240, 710), the first
+/// mark's (50, 20) and (55, 25), and no entry for the second mark.
+fn attachment_anchors() -> Vec<u8> {
+    let entry = |points: &[(i16, i16)]| -> Vec<u8> {
+        let mut out = count32(points.len()).to_be_bytes().to_vec();
+        for (x, y) in points {
+            out.extend(x.to_be_bytes());
+            out.extend(y.to_be_bytes());
+        }
+        out
+    };
+    let base = entry(&[(240, 710)]);
+    let mark = entry(&[(50, 20), (55, 25)]);
+    let lookup = lookup_single(&[(AB, 0), (AM, count16(base.len()))]);
+    let data_at = 12 + lookup.len();
+    let mut out = u16s(&[0, 0]);
+    out.extend(u32s(&[12, count32(data_at)]));
+    out.extend(lookup);
+    out.extend(base);
+    out.extend(mark);
+    out
+}
+
+/// A face of five glyphs — `.notdef`, the base `b`, the marks `m` and `n`,
+/// and `x` — alef and bet mapping to the base and the first mark for a
+/// right-to-left run, carrying `kerx`, and `glyf` and `loca` where `outlines`
+/// is set.
+fn attachment_face(kerx: Vec<u8>, outlines: bool) -> Face {
+    let face = Face::new(
+        5,
+        &[
+            ('b', AB),
+            ('m', AM),
+            ('n', AN),
+            ('x', AX),
+            ('\u{5D0}', AB),
+            ('\u{5D1}', AM),
+        ],
+    )
+    .with(b"kerx", kerx);
+    if outlines {
+        let (glyf, loca) = attachment_outlines();
+        face.with(b"glyf", glyf).with(b"loca", loca)
+    } else {
+        face
+    }
+}
+
+/// `text` through `bytes`, an sfnt, along a line: its glyphs, and what the
+/// runs said.
+fn shaped_through(bytes: &[u8], text: &str) -> (Vec<ShapedGlyph>, Vec<Warning>) {
+    let sfnt = Sfnt::parse(bytes).expect("the face parses");
+    let runs = line_runs(&Shaper::new(&sfnt), text);
+    let warnings = runs
+        .iter()
+        .flat_map(|run| run.warnings().iter().copied())
+        .collect();
+    (glyphs(&runs), warnings)
+}
+
+/// The face's glyphs of `text` in logical order, as a face with no layout
+/// tables gives them, each placed by the offset `placed` gives its position.
+fn placed_at(face: &Face, text: &str, placed: &[(i32, i32)]) -> Vec<ShapedGlyph> {
+    text.chars()
+        .zip(clusters(text))
+        .zip(placed)
+        .map(|((c, cluster), (x, y))| {
+            let mut glyph = face.plain(face.glyph(c), cluster);
+            glyph.x_offset = *x;
+            glyph.y_offset = *y;
+            glyph
+        })
+        .collect()
+}
+
+/// One worked example of the manual's for `kerx` attachment: where it is,
+/// the whole subtable it transcribes, and each case's glyphs with the offset
+/// each leaves with, over a left-to-right run whose advances start at zero.
+type WorkedAttachment = (
+    &'static str,
+    fn() -> Vec<u8>,
+    &'static [(&'static [u16], &'static [(i32, i32)])],
+);
+
+/// Format 4's worked examples: none. The `kerx` chapter defines the
+/// subtable, its flags, entries and three action types, and shows no machine
+/// (`docs/design/shaping.md`, *The manual's worked examples*), so the machine
+/// is held by the readings below; H-142's expectations are what the count
+/// waits on.
+const ATTACHMENT_EXAMPLES: &[WorkedAttachment] = &[];
+
+/// Runs each worked example through a `kerx` of its one subtable, and says
+/// how many there were.
+fn hold_attachment_to_worked_examples(examples: &[WorkedAttachment]) -> usize {
+    for (source, subtable, cases) in examples {
+        let table = kerx_table(2, &[subtable()]);
+        let kerx = Kerx::parse(&table).expect("a readable kerx");
+        assert!(!cases.is_empty(), "{source} states a case");
+        for (input, offsets) in *cases {
+            let mut buffer = Buffer::from_glyphs(input);
+            let warnings = kerx.run(&mut buffer, &Limits::DEFAULT);
+            let out: Vec<(i32, i32)> = buffer
+                .glyphs()
+                .iter()
+                .map(|g| (g.x_offset, g.y_offset))
+                .collect();
+            assert_eq!(out, *offsets, "{source}, {input:?}");
+            assert!(warnings.is_empty(), "{source}: {warnings:?}");
+        }
+    }
+    examples.len()
+}
+
+/// Attachment reproduces each worked example `docs/design/shaping.md` lists
+/// for `kerx` format 4, and there are none.
+#[test]
+fn attachment_reproduces_the_manuals_worked_examples() {
+    assert_eq!(hold_attachment_to_worked_examples(ATTACHMENT_EXAMPLES), 0);
+}
+
+/// Each action type puts the mark's point where its source says the base's
+/// is: control point 3 of the base, (250, 720), on control point 1 of the
+/// mark, (60, 30); the base's anchor 0, (240, 710), on the mark's anchor 1,
+/// (55, 25), or on a face with no `ankr` the control points the anchor
+/// numbers name; and the coordinates the action states. The offset is the
+/// difference, less the base's advance the pen crossed: the base is glyph 1,
+/// 501 units wide. A second mark goes on the same base, and a glyph met with
+/// no base marked before it stays where it was.
+#[test]
+fn each_point_source_attaches_where_its_points_say() {
+    let base_advance = 501;
+    for (name, kind, actions, ankr, (x, y)) in [
+        (
+            "control points",
+            CONTROL_POINTS,
+            vec![3, 1],
+            false,
+            (250 - 60, 720 - 30),
+        ),
+        (
+            "anchor points",
+            ANCHOR_POINTS,
+            vec![0, 1],
+            true,
+            (240 - 55, 710 - 25),
+        ),
+        (
+            "anchor points, no ankr",
+            ANCHOR_POINTS,
+            vec![3, 1],
+            false,
+            (250 - 60, 720 - 30),
+        ),
+        (
+            "coordinates",
+            COORDINATES,
+            fwords(&[300, 650, 40, 10]),
+            false,
+            (300 - 40, 650 - 10),
+        ),
+    ] {
+        let mut face = attachment_face(kerx_table(2, &[base_and_marks(0, kind, &actions)]), true);
+        if ankr {
+            face = face.with(b"ankr", attachment_anchors());
+        }
+        let (out, warnings) = kerned(&face, "bm");
+        assert!(warnings.is_empty(), "{name}: {warnings:?}");
+        assert_eq!(
+            out,
+            placed_at(&face, "bm", &[(0, 0), (x - base_advance, y)]),
+            "{name}"
+        );
+        // The mark drawn at the pen, 501, moved by its offset: its point
+        // lands on the base's.
+        assert_eq!(base_advance + out[1].x_offset, x, "{name}");
+    }
+
+    // Two marks on one base, the second past the first's advance of 502 as
+    // well. And an `m` and an `x` before any base: each stays.
+    let face = attachment_face(
+        kerx_table(2, &[base_and_marks(0, CONTROL_POINTS, &[3, 1])]),
+        true,
+    );
+    let (out, warnings) = kerned(&face, "bmm");
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(
+        out,
+        placed_at(
+            &face,
+            "bmm",
+            &[(0, 0), (190 - 501, 690), (190 - 501 - 502, 690)]
+        ),
+        "both marks take action 0"
+    );
+    let (out, warnings) = kerned(&face, "mxbm");
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(
+        out,
+        placed_at(&face, "mxbm", &[(0, 0), (0, 0), (0, 0), (190 - 501, 690)])
+    );
+}
+
+/// A machine whose second mark takes action 1, so the two marks of a base
+/// take two actions: the base's control point 3 on the first mark's point 1,
+/// and on the second mark's point 0. Classes: the base 4, `m` 5 and `n` 6.
+fn two_actions() -> Vec<u8> {
+    kerx_subtable(
+        4,
+        0,
+        &kerx_attachment(
+            &[(AB, 4), (AM, 5), (AN, 6)],
+            &[
+                &[0, 0, 0, 0, 1, 0, 0],
+                &[0, 0, 0, 0, 1, 0, 0],
+                &[0, 0, 0, 0, 1, 2, 3],
+            ],
+            &[
+                (0, 0, NO_ACTION),
+                (2, MARK, NO_ACTION),
+                (2, 0, 0),
+                (2, 0, 1),
+            ],
+            CONTROL_POINTS,
+            &[3, 1, 3, 0],
+        ),
+    )
+}
+
+/// An action names its two points by index into the control point table:
+/// each mark of a base takes its own, and the second mark, a point (10, 5),
+/// lands with its point on the base's (250, 720), past both advances before
+/// it, 501 and 502.
+#[test]
+fn each_action_is_its_own_pair_of_points() {
+    let face = attachment_face(kerx_table(2, &[two_actions()]), true);
+    let (out, warnings) = kerned(&face, "bmn");
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(
+        out,
+        placed_at(
+            &face,
+            "bmn",
+            &[(0, 0), (250 - 60 - 501, 690), (250 - 10 - 501 - 502, 715)]
+        )
+    );
+}
+
+/// The marked glyph may stand on either side of the glyph attached to it in
+/// the run, and the run may read either way: a machine walking backward, or
+/// a right-to-left run walked in layout order, puts the mark's point on the
+/// base's wherever the pen draws the two. Drawn, the mark's point lands at
+/// the base's pen position plus 250, its point 3's `x`.
+#[test]
+fn an_attachment_lands_whichever_way_the_run_and_the_machine_walk() {
+    let (base_advance, mark_advance) = (501, 502);
+    let forward = base_and_marks(0, CONTROL_POINTS, &[3, 1]);
+    let backward = base_and_marks(PROCESS_DIRECTION, CONTROL_POINTS, &[3, 1]);
+    for (name, subtable, text, mark_at, x) in [
+        // Drawn b m: the mark after the base.
+        ("forward", forward.clone(), "bm", 1, 190 - base_advance),
+        // Drawn m b, walked from the base: the mark before it.
+        ("backward", backward.clone(), "mb", 0, 190 + mark_advance),
+        // Bet then alef, drawn b m in layout order: the mark, first in the
+        // text, after the base on the line.
+        (
+            "right to left",
+            forward,
+            "\u{5D1}\u{5D0}",
+            0,
+            190 - base_advance,
+        ),
+        // Alef then bet, drawn m b: the base, rightmost, met first walking
+        // backward, and the mark left of it.
+        (
+            "right to left, backward",
+            backward,
+            "\u{5D0}\u{5D1}",
+            1,
+            190 + mark_advance,
+        ),
+    ] {
+        let face = attachment_face(kerx_table(2, &[subtable]), true);
+        let bytes = face.build();
+        let (out, warnings) = shaped_through(&bytes, text);
+        assert!(warnings.is_empty(), "{name}: {warnings:?}");
+        let mut expected = vec![(0, 0), (0, 0)];
+        expected[mark_at] = (x, 690);
+        assert_eq!(out, placed_at(&face, text, &expected), "{name}");
+    }
+}
+
+/// An entry that acts and marks acts first: the current glyph goes on the
+/// glyph marked before it, then is marked itself, so marks stack each on the
+/// last. A mark on a mark lands where the first one's point did: the second
+/// `m`'s point 1 on the first's point 1, (60, 30), the first `m` already on
+/// the base.
+#[test]
+fn an_entry_acts_then_marks() {
+    let stacking = kerx_subtable(
+        4,
+        0,
+        &kerx_attachment(
+            &[(AB, 4), (AM, 5)],
+            &[
+                &[0, 0, 0, 0, 1, 0],
+                &[0, 0, 0, 0, 1, 0],
+                &[0, 0, 0, 0, 1, 2],
+                &[0, 0, 0, 0, 1, 3],
+            ],
+            &[
+                (0, 0, NO_ACTION),
+                (2, MARK, NO_ACTION),
+                (3, MARK, 0),
+                (3, MARK, 1),
+            ],
+            CONTROL_POINTS,
+            &[3, 1, 1, 1],
+        ),
+    );
+    let face = attachment_face(kerx_table(2, &[stacking]), true);
+    let (out, warnings) = kerned(&face, "bmm");
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let first = 190 - 501;
+    // The second `m` takes the first's offset, its point 1 on the first's
+    // point 1 (no difference), less the first's advance of 502.
+    assert_eq!(
+        out,
+        placed_at(&face, "bmm", &[(0, 0), (first, 690), (first - 502, 690)])
+    );
+}
+
+/// A point the glyph does not hold attaches nothing, named: a control point
+/// past the mark's two, an anchor point of the second mark, which `ankr`
+/// gives no entry, and an anchor of the base past its one. An `ankr` this
+/// crate cannot read is named as not run where an action asks it for a
+/// point, an action past the control point table and an action type the
+/// chapter does not define are malformed, and each is named once however
+/// often it is met.
+#[test]
+fn a_point_or_action_the_tables_do_not_hold_attaches_nothing_and_is_named() {
+    let site = kerx_site(0);
+    let missing = Warning::AttachmentPointMissing { site };
+    let malformed = Warning::MalformedAatSubtable { site };
+    let ankr = attachment_anchors();
+    let mut unreadable = ankr.clone();
+    unreadable[1] = 1;
+    for (name, kind, actions, anchors, text, warning) in [
+        (
+            "control point 9",
+            CONTROL_POINTS,
+            vec![3, 9],
+            None,
+            "bmbm",
+            missing,
+        ),
+        (
+            "no ankr entry",
+            ANCHOR_POINTS,
+            vec![0, 0],
+            Some(ankr.clone()),
+            "bn",
+            missing,
+        ),
+        (
+            "past the base's anchors",
+            ANCHOR_POINTS,
+            vec![1, 0],
+            Some(ankr),
+            "bm",
+            missing,
+        ),
+        (
+            "ankr version 1",
+            ANCHOR_POINTS,
+            vec![0, 0],
+            Some(unreadable),
+            "bm",
+            Warning::TableNotRun {
+                table: Tag::new(b"ankr"),
+            },
+        ),
+        ("no action 0", CONTROL_POINTS, vec![], None, "bm", malformed),
+        ("action type 3", 3, vec![3, 1], None, "bm", malformed),
+    ] {
+        let mut face = attachment_face(kerx_table(2, &[base_and_marks(0, kind, &actions)]), true);
+        if let Some(table) = anchors {
+            face = face.with(b"ankr", table);
+        }
+        let (out, warnings) = kerned(&face, text);
+        assert_eq!(warnings, vec![warning], "{name}");
+        let still: Vec<(i32, i32)> = text.chars().map(|_| (0, 0)).collect();
+        assert_eq!(out, placed_at(&face, text, &still), "{name}");
+    }
+}
+
+/// A CFF face's outlines number no points, so a control-point action on one
+/// is refused by name and attaches nothing, as an anchor-point action is on
+/// a CFF face with no `ankr`, and as both are on a table read without its
+/// face; coordinates, and the anchors of an `ankr`, need no outline and
+/// attach on it.
+#[test]
+fn a_control_point_action_on_a_cff_face_is_refused_by_name() {
+    let refused = Warning::NoControlPoints { site: kerx_site(0) };
+    // A face whose outlines are CFF: a `CFF ` table, `OTTO` its version, and
+    // no `glyf`.
+    let cff = |face: Face| -> Vec<u8> {
+        let mut bytes = face.with(b"CFF ", vec![1, 0, 4, 2]).build();
+        bytes[0..4].copy_from_slice(b"OTTO");
+        bytes
+    };
+    for (name, kind, actions, ankr, attached) in [
+        ("control points", CONTROL_POINTS, vec![3, 1], false, None),
+        ("anchors, no ankr", ANCHOR_POINTS, vec![0, 1], false, None),
+        (
+            "anchors of an ankr",
+            ANCHOR_POINTS,
+            vec![0, 1],
+            true,
+            Some((240 - 55 - 501, 710 - 25)),
+        ),
+        (
+            "coordinates",
+            COORDINATES,
+            fwords(&[300, 650, 40, 10]),
+            false,
+            Some((300 - 40 - 501, 650 - 10)),
+        ),
+    ] {
+        let mut face = attachment_face(kerx_table(2, &[base_and_marks(0, kind, &actions)]), false);
+        if ankr {
+            face = face.with(b"ankr", attachment_anchors());
+        }
+        let bytes = cff(face.clone());
+        assert!(
+            Sfnt::parse(&bytes)
+                .is_some_and(|sfnt| sfnt.table(u32::from_be_bytes(*b"glyf")).is_none()),
+            "{name}: a CFF face"
+        );
+        let (out, warnings) = shaped_through(&bytes, "bm");
+        match attached {
+            None => {
+                assert_eq!(warnings, vec![refused], "{name}");
+                assert_eq!(out, placed_at(&face, "bm", &[(0, 0), (0, 0)]), "{name}");
+            }
+            Some(offset) => {
+                assert!(warnings.is_empty(), "{name}: {warnings:?}");
+                assert_eq!(out, placed_at(&face, "bm", &[(0, 0), offset]), "{name}");
+            }
+        }
+    }
+
+    // A table read without its face: control points refused, coordinates
+    // attached, the mark at no advance here since the buffer has none.
+    for (kind, actions, expected, warnings) in [
+        (CONTROL_POINTS, vec![3, 1], (0, 0), vec![refused]),
+        (
+            COORDINATES,
+            fwords(&[300, 650, 40, 10]),
+            (260, 640),
+            Vec::new(),
+        ),
+    ] {
+        let table = kerx_table(2, &[base_and_marks(0, kind, &actions)]);
+        let kerx = Kerx::parse(&table).expect("readable");
+        let mut buffer = Buffer::from_glyphs(&[AB, AM]);
+        assert_eq!(kerx.run(&mut buffer, &Limits::DEFAULT), warnings);
+        let mark = buffer.glyphs()[1];
+        assert_eq!((mark.x_offset, mark.y_offset), expected);
+    }
+}
+
+/// "The value of the tupleCount field does not affect the interpretation of
+/// a type 4 'kerx' subtable": in a version-4 table an attachment subtable
+/// whose `tupleCount` is above 0 runs, where a pair subtable's is refused.
+#[test]
+fn a_tuple_count_leaves_an_attachment_subtable_running() {
+    let mut subtable = base_and_marks(0, CONTROL_POINTS, &[3, 1]);
+    put32(&mut subtable, 8, 3);
+    let face = attachment_face(kerx_table(4, &[subtable]), true);
+    let (out, warnings) = kerned(&face, "bm");
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(out, placed_at(&face, "bm", &[(0, 0), (190 - 501, 690)]));
 }

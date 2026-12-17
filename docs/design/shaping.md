@@ -1422,9 +1422,10 @@ length, a coverage and a `tupleCount`. Coverage `0x80000000` is vertical,
 `0x40000000` cross-stream, `0x20000000` variation, `0x10000000` the
 processing direction of formats 1 and 4, and the low byte the format. A
 subtable with a `tupleCount` above 0 in a version-4 table is refused by name
-(FT-07a); a vertical subtable runs in no line and is refused by name in an
-upright run (FT-07b); a format the chapter does not define is skipped and
-recorded. Subtables are additive and run in order, over the run in layout
+(FT-07a), except one of format 4: "The value of the tupleCount field does not
+affect the interpretation of a type 4 'kerx' subtable"; a vertical subtable
+runs in no line and is refused by name in an upright run (FT-07b); a format
+the chapter does not define is skipped and recorded. Subtables are additive and run in order, over the run in layout
 order as `morx`'s do.
 
 **Values.** A kerning value is in font units, "If this value is greater than
@@ -1469,13 +1470,17 @@ does not say whether a shift carries to the glyphs after it.
   machine does. A push onto a full stack is refused and recorded
   (`Warning::KerningStackFull`), the glyph not pushed, and a value with no
   glyph to pop ends its list (`Warning::KerningStackEmpty`).
-- **Format 4**, attachment: `mark` (`0x8000`) remembers the current glyph and
-  an action index, `0xFFFF` for none, names an action of the type the
-  subtable's flags give: control points (type 0), `ankr` anchor points (1) or
-  coordinates (2). "The current glyph is positioned so that the two
-  control/anchor points overlap": its offset is the marked glyph's point,
-  where the marked glyph stands in the run, less the current glyph's point.
-  Control points are a TrueType glyph's points as stored, which
+- **Format 4**, attachment: an extended state table and a `uint32` of flags,
+  the action type in its top two bits and in its low twenty-four the control
+  point table's offset "from the beginning of the state table"; entries of
+  three words. `mark` (`0x8000`) remembers the current glyph and an action
+  index, `0xFFFF` for none, names an action of the type the subtable's flags
+  give: control points (type 0), `ankr` anchor points (1) or coordinates (2),
+  a type 3 being no subtable this engine can read. "The current glyph is
+  positioned so that the two control/anchor points overlap": its offset is
+  the marked glyph's point, where the marked glyph stands in the run, less
+  the current glyph's point, on both axes, written over whatever offset it
+  had. Control points are a TrueType glyph's points as stored, which
   `tinker_pdf_font::glyf::points` answers in integer font units: a simple
   glyph's contour points in point-number order, no phantom point among them,
   and a composite's its components' in component order, each moved by its
@@ -1484,11 +1489,24 @@ does not say whether a shift carries to the glyphs after it.
   matching points — the numbering a composite's instructions see. A glyph
   past the outline's bounds, cut short or of more than 65 536 points has no
   numbering to answer. A CFF face has no such points, and a control-point
-  action on one is refused by name.
+  action on one is refused by name (`Warning::NoControlPoints`), as on any
+  face with no `glyf`.
   Anchor points are `ankr`'s: a lookup of 16-bit offsets into its glyph data
-  table, each glyph's entry a count and that many `x`, `y` pairs. An
-  attachment is resolved by `Buffer::propagate_attachments`, as a `GPOS` mark's
-  is.
+  table, each glyph's entry a count and that many `x`, `y` pairs; on a face
+  with no `ankr` they are its control points, the chapter's *Dependencies*:
+  "If the font has an 'ankr' (anchor point) table, it is used to define the
+  anchor points. Otherwise, the "anchor points" are the points defined by
+  the 'glyf' (glyph data) table." A point a glyph does not hold attaches
+  nothing and is named (`Warning::AttachmentPointMissing`). The chapter gives
+  an entry's action and mark no order: this engine acts, then marks, as a
+  contextual `morx` subtable sets its mark "after the substitutions are
+  made", so an entry doing both attaches the current glyph to the glyph
+  marked before it and then marks it, and marks stack each on the last; an
+  action with no glyph marked, or whose marked glyph is the current one,
+  attaches nothing. An attachment is resolved by
+  `Buffer::propagate_attachments`, as a `GPOS` mark's is, once every subtable
+  has run, the marked glyph standing on either side of the attached one in
+  the run.
 
 #### `trak`
 
@@ -1534,7 +1552,8 @@ stopped at a state, an entry or a class column its tables do not hold
 (`Warning::TransitionBudgetExceeded`); a contextual index past its table; a
 component or kerning stack full or empty; a glyph insertion past
 `Limits::max_glyphs`; a `kerx` variation tuple or vertical subtable refused; a
-control-point action on a CFF face; an OpenType tag no AAT feature answers
+control-point action on a CFF face; an attachment point its glyph does not
+hold; an OpenType tag no AAT feature answers
 (`Warning::FeatureNotInAat`). `Limits::max_transitions` is the ceiling on one
 machine's transitions in one subtable — `max(4 096, 32 × (glyphs + 1))`,
 scaled as `Limits::for_glyphs` scales the others — past which the subtable

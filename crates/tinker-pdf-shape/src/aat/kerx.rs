@@ -92,9 +92,53 @@
 //! ([`Warning::KerningStackEmpty`]); a value list is so bounded by the stack's
 //! eight glyphs, and the machine by [`Limits::max_transitions`].
 //!
-//! Format 4 is a state machine this crate does not run yet, refused by name
-//! (ruling 3), as a format the chapter does not define is
-//! ([`Warning::SubtableTypeNotRun`]).
+//! # Attachment, format 4
+//!
+//! "A state table for control point/anchor point positioning": an extended
+//! state table and a `uint32` of flags, whose top two bits are the action
+//! type and whose low twenty-four are "the offset in bytes from the beginning
+//! of the state table to the beginning of the control point table"; its
+//! entries are three words, a new state, flags, and "either 0xFFFF (for no
+//! action) or the index of the action to perform". `mark` (`0x8000`) saves
+//! "the position of the current glyph in the glyph array ... This glyph is
+//! called the marked glyph", and `dontAdvance` (`0x4000`) holds the position.
+//! An action is of the type the flags give, its two points read from:
+//!
+//! | Type | The action | A point |
+//! | --- | --- | --- |
+//! | 0 | `markControlPoint`, `currControlPoint` | the glyph's TrueType point of that number |
+//! | 1 | `markAnchorPoint`, `currAnchorPoint` | the glyph's `ankr` point of that number ([`super::Ankr`]); on a face with no `ankr` its TrueType point, "If the font has an 'ankr' (anchor point) table, it is used to define the anchor points. Otherwise, the "anchor points" are the points defined by the 'glyf' (glyph data) table" |
+//! | 2 | `markX`, `markY`, `currX`, `currY` | the coordinates the action states, in font units |
+//!
+//! "The current glyph is positioned so that the two control/anchor points
+//! overlap": its offset becomes the marked glyph's point less its own, in
+//! font units, whatever offset it had, and it is attached to the marked
+//! glyph, so that [`Buffer::propagate_attachments`] — run once every subtable
+//! has, as `GPOS` runs it after its lookups — adds the marked glyph's own
+//! offset and the advances the pen crosses between the two, as it places a
+//! `GPOS` mark on its base. Both axes are placed, whatever the subtable's
+//! `crossStream` bit. A glyph's TrueType points are
+//! `tinker_pdf_font::glyf::points`', in point-number order, read once a glyph
+//! a run. A face with no `glyf` — a CFF face, whose outlines number no points
+//! — has none, and a control-point action on it, or an anchor-point action on
+//! it with no `ankr`, is refused by name ([`Warning::NoControlPoints`]), as
+//! it is on a table read without its face. A point its glyph does not hold —
+//! a number past its points, a glyph whose points cannot be numbered, or a
+//! glyph `ankr` gives no entry or not that many points — attaches nothing,
+//! named ([`Warning::AttachmentPointMissing`]); an `ankr` this crate cannot
+//! read is named ([`Warning::TableNotRun`]) where an action asks it for a
+//! point; and an action the control point table does not hold, or an action
+//! type the chapter does not define, is named as malformed.
+//!
+//! The chapter gives one entry's action and mark no order. This engine acts,
+//! then marks, as `morx`'s contextual subtable sets its mark "after the
+//! substitutions are made", so an entry that does both attaches the current
+//! glyph to the glyph marked before it and then marks it in its place. An
+//! action with no glyph marked yet, or whose marked glyph is the current one,
+//! has nothing to attach to and attaches nothing. The machine walks the run
+//! as format 1's does, and "The value of the tupleCount field does not affect
+//! the interpretation of a type 4 'kerx' subtable", so a version-4 subtable
+//! whose `tupleCount` is above 0 runs as any other of its format.
 //!
 //! # Bounds
 //!
@@ -104,8 +148,17 @@
 //! ([`Warning::MalformedAatSubtable`]), its length being the only way to the
 //! next. A pair format costs one lookup a pair of the run, and every read is
 //! `read::Bytes`', so a truncated table or an offset past its end answers
-//! nothing and never panics (ruling 1).
+//! nothing and never panics (ruling 1). An attachment machine reads at most
+//! two glyphs' points a transition, each glyph's once a run while the points
+//! kept stay under [`POINTS_KEPT`] and again past it, so the ceiling changes
+//! how fast a face is kerned and never what it is kerned to; each read is
+//! held to `glyf::points`' own bounds.
 
+use std::collections::BTreeMap;
+
+use tinker_pdf_font::{glyf, Sfnt};
+
+use super::ankr::{Ankr, ANKR};
 use super::lookup::{Lookup, LookupError};
 use super::state::{Cursor, Entry, StateTable, Traversal};
 use super::Site;
@@ -156,17 +209,44 @@ const NO_VALUES: u16 = 0xFFFF;
 /// The value ending a list.
 const END_OF_VALUES: u16 = 0xFFFF;
 
+/// The bytes of a format 4 entry: new state, flags and the action index.
+const ATTACHMENT_ENTRY: usize = 6;
+/// Where format 4's `flags` sit, after the `STXHeader`.
+const ATTACHMENT_FLAGS: usize = 16;
+/// Format 4's flag remembering the current glyph as the marked one.
+const MARK: u16 = 0x8000;
+/// The action index naming no action.
+const NO_ACTION: u16 = 0xFFFF;
+/// Format 4's flags: the control point table's offset from the state table's
+/// start, below the action type's two bits and six unused ones.
+const ACTION_OFFSET: u32 = 0x00FF_FFFF;
+/// `glyf`, the table a TrueType face's points are stored in.
+const GLYF: u32 = u32::from_be_bytes(*b"glyf");
+
+/// The most TrueType points an attachment machine keeps read for one run of
+/// a table: eight mebibytes of them. Past it a glyph's points are read again
+/// each time an action asks for one, so the ceiling bounds what is held and
+/// never changes what is attached.
+pub const POINTS_KEPT: usize = 1 << 20;
+
 /// A `kerx` table.
 #[derive(Clone, Copy, Debug)]
 pub struct Kerx<'a> {
     data: Bytes<'a>,
     version: u16,
     count: u32,
+    /// The face a format 4 subtable reads its glyphs' points from: their
+    /// TrueType points and its `ankr`. See [`Kerx::with_face`].
+    face: Option<&'a Sfnt<'a>>,
 }
 
 impl<'a> Kerx<'a> {
     /// Reads a `kerx` header: `None` for a version other than 2, 3 or 4, or a
     /// header that cannot be read.
+    ///
+    /// The table is read without its face, so an attachment subtable's
+    /// control-point and anchor-point actions find no points
+    /// ([`Warning::NoControlPoints`]) until [`Kerx::with_face`] names it.
     #[must_use]
     pub fn parse(bytes: &'a [u8]) -> Option<Kerx<'a>> {
         let data = Bytes::new(bytes);
@@ -179,7 +259,18 @@ impl<'a> Kerx<'a> {
             data,
             version,
             count,
+            face: None,
         })
+    }
+
+    /// The same table, its attachment subtables reading their glyphs' points
+    /// from `face`: the TrueType points its `glyf` stores, and the anchor
+    /// points of its `ankr` (*Attachment, format 4* in the module
+    /// documentation).
+    #[must_use]
+    pub const fn with_face(mut self, face: &'a Sfnt<'a>) -> Kerx<'a> {
+        self.face = Some(face);
+        self
     }
 
     /// The table's version, 2, 3 or 4.
@@ -248,12 +339,15 @@ impl<'a> Kerx<'a> {
     /// into layout order for the subtables and back after them, and a
     /// top-to-bottom one is vertical text, which no subtable runs over —
     /// a vertical one is refused by name there, and a horizontal one is not
-    /// for it.
+    /// for it. The attachments format 4 records are resolved once every
+    /// subtable has run, the run back in its own order
+    /// ([`Buffer::propagate_attachments`]).
     pub fn run(&self, buffer: &mut Buffer, limits: &Limits) -> Vec<Warning> {
         let direction = buffer.direction();
         let rtl = direction == Direction::RightToLeft;
         let vertical = direction.is_vertical();
         let (subtables, mut warnings) = self.subtables(limits);
+        let mut points = GlyphPoints::new(self.face);
         if rtl {
             buffer.reverse();
         }
@@ -268,7 +362,9 @@ impl<'a> Kerx<'a> {
             if vertical {
                 continue;
             }
-            if self.version >= 4 && subtable.tuple_count > 0 {
+            // "The value of the tupleCount field does not affect the
+            // interpretation of a type 4 'kerx' subtable."
+            if self.version >= 4 && subtable.tuple_count > 0 && subtable.format() != 4 {
                 warnings.push(Warning::VariationKerningNotRun { site });
                 continue;
             }
@@ -281,6 +377,7 @@ impl<'a> Kerx<'a> {
                 2 => ClassArray::parse(subtable.bytes)
                     .map(|table| kern_pairs(&table, buffer, cross, site, &mut warnings))
                     .map_err(|refused| refused.warning(site)),
+                4 => attach(subtable, buffer, limits, site, &mut points, &mut warnings),
                 6 => IndexArray::parse(subtable.bytes)
                     .map(|table| kern_pairs(&table, buffer, cross, site, &mut warnings))
                     .map_err(|refused| refused.warning(site)),
@@ -293,6 +390,7 @@ impl<'a> Kerx<'a> {
         if rtl {
             buffer.reverse();
         }
+        buffer.propagate_attachments();
         dedup(warnings)
     }
 }
@@ -710,6 +808,234 @@ fn pop_values(
             Some(next) => next,
             None => return,
         };
+    }
+}
+
+/// What a format 4 subtable's actions name: the action type the subtable's
+/// flags give, the flags' top two bits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ActionType {
+    /// Type 0: a control point in the marked glyph and one in the current.
+    ControlPoints,
+    /// Type 1: an anchor point in each.
+    AnchorPoints,
+    /// Type 2: a point's coordinates in each.
+    Coordinates,
+}
+
+impl ActionType {
+    /// The type the subtable's `flags` give, or `None` for type 3, which the
+    /// chapter does not define.
+    const fn of(flags: u32) -> Option<ActionType> {
+        match flags >> 30 {
+            0 => Some(ActionType::ControlPoints),
+            1 => Some(ActionType::AnchorPoints),
+            2 => Some(ActionType::Coordinates),
+            _ => None,
+        }
+    }
+
+    /// The bytes of one action: two point numbers, or four coordinates.
+    const fn size(self) -> usize {
+        match self {
+            ActionType::ControlPoints | ActionType::AnchorPoints => 4,
+            ActionType::Coordinates => 8,
+        }
+    }
+}
+
+/// Runs a format 4 subtable, attachment, over `buffer`; see the module
+/// documentation. An action that cannot be served is recorded in `warnings`
+/// and the machine goes on.
+///
+/// # Errors
+///
+/// The state table's, where it cannot be read,
+/// [`Warning::MalformedAatSubtable`] where the subtable holds no flags, an
+/// action type the chapter does not define, or a control point table offset
+/// past its end, and the driver's: the machine stopped at its ceiling, or at
+/// a state, entry or class its tables do not hold, the run as it left it.
+fn attach(
+    subtable: &KerxSubtable<'_>,
+    buffer: &mut Buffer,
+    limits: &Limits,
+    site: Site,
+    points: &mut GlyphPoints<'_>,
+    warnings: &mut Vec<Warning>,
+) -> Result<(), Warning> {
+    let malformed = Warning::MalformedAatSubtable { site };
+    let body = subtable.bytes.get(SUBTABLE_HEADER..).ok_or(malformed)?;
+    let table = StateTable::parse(body, ATTACHMENT_ENTRY).map_err(|error| error.warning(site))?;
+    // As format 1 does: the coverage bitfields "are only used for type 1 and
+    // 4 'kerx' subtables", and the class table is what says which glyphs
+    // this one is written for.
+    if !table.reaches(buffer) {
+        return Ok(());
+    }
+    let data = Bytes::new(body);
+    let flags = data.u32(ATTACHMENT_FLAGS).ok_or(malformed)?;
+    let kind = ActionType::of(flags).ok_or(malformed)?;
+    let actions = usize::try_from(flags & ACTION_OFFSET)
+        .ok()
+        .and_then(|offset| data.at(offset))
+        .ok_or(malformed)?;
+    let traversal = if subtable.coverage & PROCESS_DIRECTION != 0 {
+        Traversal::Backward
+    } else {
+        Traversal::Forward
+    };
+    let mut marked: Option<usize> = None;
+    let mut act =
+        |buffer: &mut Buffer, entry: &Entry<'_>, cursor: &mut Cursor| -> Result<(), Warning> {
+            let index = entry.field(0).unwrap_or(NO_ACTION);
+            let pair = marked.zip(cursor.glyph).filter(|(mark, at)| mark != at);
+            if let (true, Some((mark, at))) = (index != NO_ACTION, pair) {
+                match place(kind, actions, index, buffer, mark, at, points, site) {
+                    Ok([x, y]) => {
+                        if let Some(glyph) = buffer.glyph_mut(at) {
+                            glyph.x_offset = x;
+                            glyph.y_offset = y;
+                        }
+                        buffer.attach(at, mark);
+                    }
+                    Err(warning) => note(warnings, warning),
+                }
+            }
+            if entry.flags & MARK != 0 {
+                marked = cursor.glyph;
+            }
+            Ok(())
+        };
+    table.run(buffer, traversal, limits, site, &mut act)
+}
+
+/// The offset action `index` of `kind` gives the glyph at `at` to put its
+/// point on the point of the marked glyph at `mark`: the marked glyph's point
+/// less its own.
+///
+/// # Errors
+///
+/// [`Warning::MalformedAatSubtable`] for an action the control point table
+/// does not hold, and what [`GlyphPoints`] refuses for a point.
+#[allow(clippy::too_many_arguments)]
+fn place(
+    kind: ActionType,
+    actions: Bytes<'_>,
+    index: u16,
+    buffer: &Buffer,
+    mark: usize,
+    at: usize,
+    points: &mut GlyphPoints<'_>,
+    site: Site,
+) -> Result<[i32; 2], Warning> {
+    let malformed = Warning::MalformedAatSubtable { site };
+    let action = usize::from(index)
+        .checked_mul(kind.size())
+        .and_then(|start| actions.at(start))
+        .filter(|action| action.len() >= kind.size())
+        .ok_or(malformed)?;
+    let glyph = |at: usize| buffer.glyph(at).map(|g| g.glyph).ok_or(malformed);
+    let (marked, current) = (glyph(mark)?, glyph(at)?);
+    let [ours, theirs] = match kind {
+        ActionType::Coordinates => {
+            let word = |n: usize| action.i16(n * 2).map(i32::from).ok_or(malformed);
+            [[word(2)?, word(3)?], [word(0)?, word(1)?]]
+        }
+        ActionType::ControlPoints | ActionType::AnchorPoints => {
+            let number = |n: usize| action.u16(n * 2).ok_or(malformed);
+            let anchors = kind == ActionType::AnchorPoints;
+            let theirs = points.point(marked, number(0)?, anchors, site)?;
+            let ours = points.point(current, number(1)?, anchors, site)?;
+            [ours, theirs]
+        }
+    };
+    Ok([
+        theirs[0].saturating_sub(ours[0]),
+        theirs[1].saturating_sub(ours[1]),
+    ])
+}
+
+/// Where an attachment subtable's actions find their points, for one run of
+/// a table: the face's TrueType points, each glyph's read once while the
+/// points kept stay under [`POINTS_KEPT`], and its `ankr`, read once.
+struct GlyphPoints<'a> {
+    face: Option<&'a Sfnt<'a>>,
+    /// Each glyph's points read so far, `None` where they cannot be numbered.
+    outlines: BTreeMap<u16, Option<Vec<[i32; 2]>>>,
+    /// How many points `outlines` holds.
+    kept: usize,
+    /// The face's `ankr`, once asked for: `None` where it carries none, and
+    /// `Some(None)` where it carries one this crate cannot read.
+    ankr: Option<Option<Option<Ankr<'a>>>>,
+}
+
+impl<'a> GlyphPoints<'a> {
+    fn new(face: Option<&'a Sfnt<'a>>) -> GlyphPoints<'a> {
+        GlyphPoints {
+            face,
+            outlines: BTreeMap::new(),
+            kept: 0,
+            ankr: None,
+        }
+    }
+
+    /// Point `number` of `glyph`, an anchor point where `anchors` is set and
+    /// a control point otherwise; see the module documentation.
+    ///
+    /// # Errors
+    ///
+    /// [`Warning::TableNotRun`] naming `ankr` for an anchor point of a face
+    /// whose `ankr` cannot be read, [`Warning::NoControlPoints`] for a
+    /// TrueType point of a face with no `glyf` or no face at all, and
+    /// [`Warning::AttachmentPointMissing`] for a point the glyph does not
+    /// hold.
+    fn point(
+        &mut self,
+        glyph: u16,
+        number: u16,
+        anchors: bool,
+        site: Site,
+    ) -> Result<[i32; 2], Warning> {
+        let missing = Warning::AttachmentPointMissing { site };
+        if anchors {
+            match self.ankr() {
+                Some(Some(ankr)) => return ankr.point(glyph, number).ok_or(missing),
+                Some(None) => return Err(Warning::TableNotRun { table: ANKR }),
+                None => {}
+            }
+        }
+        let face = self
+            .face
+            .filter(|face| face.table(GLYF).is_some())
+            .ok_or(Warning::NoControlPoints { site })?;
+        let found = match self.outlines.get(&glyph) {
+            Some(kept) => kept
+                .as_ref()
+                .and_then(|all| all.get(usize::from(number)))
+                .copied(),
+            None => {
+                let read = glyf::points(face, glyph);
+                let point = read
+                    .as_ref()
+                    .and_then(|all| all.get(usize::from(number)))
+                    .copied();
+                let size = read.as_ref().map_or(1, Vec::len);
+                if self.kept.saturating_add(size) <= POINTS_KEPT {
+                    self.kept += size;
+                    self.outlines.insert(glyph, read);
+                }
+                point
+            }
+        };
+        found.ok_or(missing)
+    }
+
+    /// The face's `ankr`, read the first time it is asked for.
+    fn ankr(&mut self) -> Option<Option<Ankr<'a>>> {
+        let face = self.face;
+        *self
+            .ankr
+            .get_or_insert_with(|| face.and_then(|face| face.table(ANKR.0)).map(Ankr::parse))
     }
 }
 

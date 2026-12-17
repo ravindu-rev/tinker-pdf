@@ -189,8 +189,9 @@ pub(crate) struct Props {
     /// positions, or `None` for a glyph that stands on its own.
     ///
     /// Signed because either side is possible: a mark's base is behind it,
-    /// and a cursive join whose lookup sets `RIGHT_TO_LEFT` moves the
-    /// *earlier* glyph onto the later one.
+    /// a cursive join whose lookup sets `RIGHT_TO_LEFT` moves the *earlier*
+    /// glyph onto the later one, and a `kerx` attachment's marked glyph may
+    /// stand on either side of the glyph attached to it.
     ///
     /// Attachment cannot be resolved where it is discovered, because the
     /// glyph attached to may still be moved by a lookup that has not run. So
@@ -747,9 +748,18 @@ impl Buffer {
 
     /// Reverses the run in place, each glyph with its props: a right-to-left
     /// run turned into the layout order an AAT chain reads, and back.
+    ///
+    /// An attachment recorded and not yet resolved is a distance in buffer
+    /// positions ([`Props::attached_to`]), and a reversal mirrors every
+    /// position, so each distance changes sign: the glyph stays attached to
+    /// the glyph it was attached to, a `kerx` attachment made in layout order
+    /// resolved after the run is turned back.
     pub(crate) fn reverse(&mut self) {
         self.glyphs.reverse();
         self.props.reverse();
+        for props in &mut self.props {
+            props.attached_to = props.attached_to.map(i32::saturating_neg);
+        }
     }
 
     /// A fresh ligature serial, or zero once the run has made 65 534 of them.
@@ -855,6 +865,21 @@ impl Buffer {
     ///
     /// A cursive join takes neither form; see [`Props::attached_cursively`].
     ///
+    /// # A glyph attached to one after it
+    ///
+    /// A `GPOS` mark hangs off a glyph before it in the buffer, and the two
+    /// forms above are written for that. A `kerx` attachment subtable
+    /// attaches the current glyph to the one it marked, which a machine
+    /// walking backward, or a right-to-left run walked in layout order, meets
+    /// after the current one in the buffer. Then the pen is on the other side
+    /// of the parent: in a forward run the child is drawn first and the
+    /// advances from it to the parent are added rather than subtracted, and
+    /// in a reversed run the child is drawn after its parent and the advances
+    /// of everything after the child up to the parent, the parent's own
+    /// included, are subtracted. Each form is the same sum over the same
+    /// window with the sign turned, so `pen(parent) - pen(child)` holds
+    /// wherever the parent is.
+    ///
     /// # A column is the third case
     ///
     /// A top-to-bottom run is drawn in buffer order, as a left-to-right one
@@ -948,7 +973,15 @@ impl Buffer {
                 at.max(target).saturating_add(1),
             )
         };
-        let sign = if self.direction.is_forward() { -1 } else { 1 };
+        // A child after its parent in the buffer, as every `GPOS` mark is,
+        // takes the sign above; one before it, as a `kerx` attachment can be,
+        // the other. See "A glyph attached to one after it".
+        let forward_sign = if self.direction.is_forward() { -1 } else { 1 };
+        let sign = if at > target {
+            forward_sign
+        } else {
+            -forward_sign
+        };
         for between in from..to {
             let Some(glyph) = self.glyphs.get(between) else {
                 break;
@@ -1126,6 +1159,55 @@ mod tests {
             vec![5, 6, 7]
         );
         assert_eq!(buffer.props_mask(0), 3);
+    }
+
+    /// A reversal keeps each recorded attachment on the glyph it named, the
+    /// distance turned with the positions.
+    #[test]
+    fn reversing_keeps_each_attachment_on_its_glyph() {
+        let mut buffer = Buffer::from_glyphs(&[5, 6, 7]);
+        buffer.attach(2, 0);
+        buffer.reverse();
+        assert_eq!(buffer.props(0).attached_to, Some(2), "the 7, on the 5");
+        assert_eq!(buffer.props(2).attached_to, None);
+        buffer.reverse();
+        assert_eq!(buffer.props(2).attached_to, Some(-2));
+    }
+
+    /// A glyph attached to one after it in the buffer is placed by the same
+    /// pen arithmetic as a mark after its base, the advances between counted
+    /// on the other side: in a forward run the child is drawn first, in a
+    /// reversed one after.
+    #[test]
+    fn a_glyph_attached_to_one_after_it_lands_on_it() {
+        for (direction, before, after) in [
+            // Drawn 1 2 3: the 1 at pen 0, the 3 at 300.
+            (Direction::LeftToRight, 7 + 300, 7 - 300),
+            // Drawn 3 2 1: the 3 at pen 0, the 1 at 500.
+            (Direction::RightToLeft, 7 - 500, 7 + 500),
+        ] {
+            for (child, parent, expected) in [(0usize, 2usize, before), (2, 0, after)] {
+                let mut buffer = Buffer::from_glyphs(&[1, 2, 3]);
+                buffer.set_direction(direction);
+                for (at, advance) in [(0usize, 100), (1, 200), (2, 300)] {
+                    if let Some(glyph) = buffer.glyph_mut(at) {
+                        glyph.x_advance = advance;
+                    }
+                }
+                if let Some(glyph) = buffer.glyph_mut(child) {
+                    glyph.x_offset = 7;
+                    glyph.y_offset = -4;
+                }
+                buffer.attach(child, parent);
+                buffer.propagate_attachments();
+                let placed = buffer.glyphs()[child];
+                assert_eq!(
+                    (placed.x_offset, placed.y_offset),
+                    (expected, -4),
+                    "{direction:?}, {child} on {parent}"
+                );
+            }
+        }
     }
 
     #[test]

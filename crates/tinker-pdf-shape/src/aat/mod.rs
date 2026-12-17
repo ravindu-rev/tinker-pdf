@@ -24,9 +24,12 @@
 //!   each inserted glyph marked with how ([`crate::Insertion`]);
 //!   [`Selection`] is what a caller's OpenType features ask of it;
 //! - [`Kerx`], the extended kerning table: its subtables' coverage, the
-//!   pair formats 0, 2 and 6 and the contextual kerning machine of format 1,
-//!   on a kerning stack [`KERNING_STACK`] deep, run over a run in layout
-//!   order, along the line or across it;
+//!   pair formats 0, 2 and 6, the contextual kerning machine of format 1, on
+//!   a kerning stack [`KERNING_STACK`] deep, and the attachment machine of
+//!   format 4, which puts a glyph's point on a marked glyph's — TrueType
+//!   control points, [`Ankr`] anchor points or coordinates — run over a run
+//!   in layout order, along the line or across it;
+//! - [`Ankr`], the anchor point table, each glyph's points by number;
 //! - [`Feat`], the feature name table, which says which features' settings
 //!   exclude one another.
 //!
@@ -36,6 +39,7 @@
 //! this crate refuses is a [`crate::Warning`] naming where in the table it
 //! was asked ([`Site`]), recorded once a run (ruling 10).
 
+mod ankr;
 mod contextual;
 mod feat;
 mod insertion;
@@ -46,10 +50,11 @@ mod morx;
 mod rearrangement;
 mod state;
 
+pub use ankr::{Ankr, ANKR};
 pub use feat::{Feat, FeatureName, FEAT};
 pub use kerx::{
     Kerx, KerxSubtable, CROSS_STREAM, KERNING_STACK, KERX, KERX_VARIATION, KERX_VERTICAL,
-    PROCESS_DIRECTION,
+    POINTS_KEPT, PROCESS_DIRECTION,
 };
 pub use ligature::COMPONENT_STACK;
 pub use lookup::{Lookup, LookupError, LookupFormat};

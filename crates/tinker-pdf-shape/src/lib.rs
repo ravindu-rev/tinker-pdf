@@ -257,7 +257,10 @@ pub enum Warning {
     /// short — whose run is not substituted; and a `kerx` it cannot read — a
     /// version other than 2, 3 or 4, or a header cut short — whose run is not
     /// kerned. Recorded once per run, whatever the run holds, because the
-    /// fact is the face's and the run is what it touched.
+    /// fact is the face's and the run is what it touched. An `ankr` this crate
+    /// cannot read — a version other than 0, or a header or lookup table that
+    /// cannot be read — is named where a `kerx` attachment action asks it for
+    /// a point, and that action attaches nothing.
     TableNotRun {
         /// The table, as the face's table directory spells it.
         table: Tag,
@@ -276,7 +279,9 @@ pub enum Warning {
     },
     /// An AAT subtable whose header could not be read, or whose machine
     /// needed a state, an entry or a class column its tables do not hold, so
-    /// the subtable did not run, or stopped where that was asked.
+    /// the subtable did not run, or stopped where that was asked; or one
+    /// whose entry named a list, a cell or an action its tables do not hold,
+    /// so that entry did nothing and the machine went on.
     MalformedAatSubtable {
         /// The subtable.
         site: aat::Site,
@@ -292,9 +297,8 @@ pub enum Warning {
     /// An AAT subtable of a type or format this crate does not run, so it was
     /// skipped and the table went on: a `morx` subtable of type 3, reserved,
     /// or above 5, unknown; and a `kerx` subtable of a format the chapter does
-    /// not define — 3, 5, 7 and above — or of a state-machine format not run
-    /// yet, refused by name until it is (ruling 3). `kind` is the coverage's
-    /// low byte either way.
+    /// not define — 3, 5, 7 and above. `kind` is the coverage's low byte
+    /// either way.
     SubtableTypeNotRun {
         /// The subtable.
         site: aat::Site,
@@ -391,6 +395,25 @@ pub enum Warning {
     /// stack to pop, so its value list ended there, the glyphs it had kerned
     /// standing.
     KerningStackEmpty {
+        /// The subtable.
+        site: aat::Site,
+    },
+    /// A `kerx` attachment subtable's action named a glyph's control points —
+    /// by number, or as its anchor points on a face with no `ankr` — on a
+    /// face that stores none: a face with no `glyf`, a CFF face's outlines
+    /// numbering no points, or a table read without its face. The current
+    /// glyph was not attached and the machine went on (ruling 3's refusal by
+    /// name, `docs/design/shaping.md`, *`kerx`*).
+    NoControlPoints {
+        /// The subtable.
+        site: aat::Site,
+    },
+    /// A `kerx` attachment subtable's action named a point its glyph does not
+    /// hold — a control point past the glyph's points or of a glyph whose
+    /// points cannot be numbered, or an anchor point of a glyph `ankr` gives
+    /// no entry or not that many points — so the current glyph was not
+    /// attached and the machine went on.
+    AttachmentPointMissing {
         /// The subtable.
         site: aat::Site,
     },
