@@ -170,8 +170,12 @@ them.
 
 What one page's items may hold is capped as `SvgOptions::max_bytes` caps SVG:
 `VectorOptions::max_bytes`, `MAX_VECTOR_BYTES` (64 MiB, the display list's own
-budget) by default and never more. An item costs its segments and its dashes
-at their size in memory and a fixed 256 bytes for its other fields. A page
+budget) by default and never more. An item costs a fixed 256 bytes, 56 a
+segment, eight a dash and a clip and a scope it names, and the bytes of its
+paints' names; a scope a fixed 64 and its names' bytes — the same on every
+target, so a page is cut at the same item everywhere, and the lists an item
+names and the scopes a page opens, which grow with what the page does, are
+inside the cap. A page
 whose items pass the cap keeps the items up to the last that fits, in the
 order painted, and says so, `VectorWarning::Truncated { kept, painted }`: a
 page not retained is interpreted with no recording budget, so nothing else

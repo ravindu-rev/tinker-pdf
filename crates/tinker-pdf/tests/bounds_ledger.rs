@@ -10,6 +10,18 @@
 //! state past it — and its three yardsticks are zeros, for the parser's
 //! reason: only a caller hands the engine a pattern.
 //!
+//! *Amended, vector graphics as data (FT-26.2).* **One more row,
+//! `MAX_VECTOR_BYTES`**, output again, beside `MAX_SVG_BYTES` and
+//! `MAX_DISPLAY_LIST_BYTES`: a page the display list does not retain is
+//! interpreted for its items with no recording budget in front of it, so what
+//! its items hold grows with what the page draws. Past the cap the items are
+//! cut and the page says so, `VectorWarning::Truncated`; the firing test
+//! lowers `VectorOptions::max_bytes`, the one parameter the cap has, which
+//! lowers it and never raises it. Its `fixtures` is the largest page a test
+//! reads at the cap, its comic column a zero, since a comic page draws an
+//! image and no path, and its fixed-document and book columns the yardsticks'
+//! paths at an item's cost.
+//!
 //! *Amended, the search pattern parser (FT-20.2).* **Three more rows, the
 //! caps a pattern stands on before anything is compiled.**
 //! `MAX_PATTERN_BYTES` bounds the pattern a caller hands, checked before a
@@ -643,6 +655,7 @@ use tinker_pdf::xps::{
     MAX_XPS_ELEMENTS, MAX_XPS_GLYPHS, MAX_XPS_PAGES, MAX_XPS_PARTS, MAX_XPS_RESOURCE_DEPTH,
     MAX_XPS_SEGMENTS,
 };
+use tinker_pdf::MAX_VECTOR_BYTES;
 use tinker_pdf::{MAX_ANNOTATION_BYTES, MAX_ASSOCIATED_FILE_BYTES, MAX_OUTPUT_INTENT_BYTES};
 use tinker_pdf::{MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_DEPTH, MAX_SEARCHED_ATTACHMENTS};
 use tinker_pdf::{
@@ -784,6 +797,10 @@ const REGEX_SYNTAX_TESTS: &str = include_str!("../../tinker-pdf-content/tests/re
 /// The search pattern matcher's state cap, declared beside the parser's and
 /// fired by its matching suite.
 const REGEX_MATCH_TESTS: &str = include_str!("../../tinker-pdf-content/tests/regex_match.rs");
+/// The cap on what one page's vector items hold, declared beside the device
+/// that makes them and fired by its suite.
+const VECTOR: &str = include_str!("../src/vector.rs");
+const VECTOR_DATA_TESTS: &str = include_str!("vector_data.rs");
 const FUZZ_MANIFEST: &str = include_str!("../../../fuzz/Cargo.toml");
 const FUZZ_LIMITS: &str = include_str!("../../../fuzz/limits.tsv");
 const FUZZ_ASCII_FILTERS: &str = include_str!("../../../fuzz/fuzz_targets/ascii_filters.rs");
@@ -3275,7 +3292,49 @@ fn ledger() -> Vec<Bound> {
             declared_in: REGEX,
             fires_in: ("a_program_past_the_state_cap_is_refused", REGEX_MATCH_TESTS),
         },
+        // ---- vector graphics as data: what a page's items hold ----------
+        //
+        // Output, as the SVG markup and the recording are: an item grows with
+        // what the page paints, and a page the list does not retain is read
+        // with no recording budget in front of it.
+        Bound {
+            name: "MAX_VECTOR_BYTES",
+            cap: MAX_VECTOR_BYTES as u128,
+            published: "64 MiB",
+            // `vector_data.rs`'s page of a hundred fills, each of five
+            // segments at top level: the most any test reads at the cap. The
+            // firing test lowers `VectorOptions::max_bytes`, which is the
+            // one parameter this cap has; it can lower the cap and not raise
+            // it, and every column here is at the default, which is the cap.
+            fixtures: 100 * vector_item(5),
+            // A synthesised comic page draws its image and no path.
+            comic: 0,
+            // Gap 30's own yardstick, two thousand drawable elements and forty
+            // thousand path segments, each element an item.
+            document: 2_000 * vector_item(0) + 40_000 * 56,
+            // A 6 x 9 page of text draws its glyphs, which are no items, and
+            // its rules and borders: fifty five-segment rectangles.
+            book: 50 * vector_item(5),
+            // `0 0 1 1 re f`, thirteen bytes of content, is one five-segment
+            // item, and a content stream may be as long as the ceiling every
+            // stream decodes under — before any form fans it out.
+            reachable: (tinker_pdf_cos::limits::MAX_DECODED_STREAM as u128 / 13) * vector_item(5),
+            reachable_because: "a `MAX_DECODED_STREAM` content stream of `0 0 1 1 re f`, one \
+                                five-segment item per thirteen bytes",
+            declared_in: VECTOR,
+            fires_in: (
+                "a_page_past_the_item_cap_is_cut_and_says_so",
+                VECTOR_DATA_TESTS,
+            ),
+        },
     ]
+}
+
+/// What one vector item of `segments` segments costs against
+/// `MAX_VECTOR_BYTES`, at top level with no dash and no name: the fixed 256
+/// bytes and 56 a segment `src/vector.rs` counts on every target.
+fn vector_item(segments: u128) -> u128 {
+    256 + 56 * segments
 }
 
 /// The most spots a page's inventory lists, read from where the facade
@@ -3347,8 +3406,9 @@ fn segment_size() -> u128 {
 /// document search's attached documents add `MAX_ATTACHMENT_DEPTH`,
 /// `MAX_ATTACHMENT_BYTES` and `MAX_SEARCHED_ATTACHMENTS`; and the search
 /// pattern parser adds `MAX_PATTERN_BYTES`, `MAX_PATTERN_NESTING` and
-/// `MAX_PATTERN_REPETITION`, and its matcher `MAX_PATTERN_STATES`. All
-/// **eighty-six** are here, and a bound added without a row fails this.
+/// `MAX_PATTERN_REPETITION`, and its matcher `MAX_PATTERN_STATES`; and
+/// vector graphics as data adds `MAX_VECTOR_BYTES`. All **eighty-seven** are
+/// here, and a bound added without a row fails this.
 #[test]
 fn the_sweep_covers_every_bound_these_three_gaps_added() {
     let names: Vec<&str> = ledger().iter().map(|b| b.name).collect();
@@ -3441,6 +3501,7 @@ fn the_sweep_covers_every_bound_these_three_gaps_added() {
             "MAX_PATTERN_NESTING",
             "MAX_PATTERN_REPETITION",
             "MAX_PATTERN_STATES",
+            "MAX_VECTOR_BYTES",
         ],
         "a bound was added or renamed without a row in this sweep"
     );
@@ -3546,7 +3607,7 @@ fn no_bound_refuses_a_dense_fixed_document() {
         "gap 30's yardstick covers {measured} rows and the ledger has {}",
         ledger().len(),
     );
-    assert_eq!(measured, 86, "the ledger is eighty-six rows");
+    assert_eq!(measured, 87, "the ledger is eighty-seven rows");
 }
 
 /// Gap 31's yardstick: **a 300-page reflowable book**, on every row.
@@ -3578,7 +3639,7 @@ fn no_bound_refuses_a_real_book() {
         );
     }
     // A sweep that found nothing to sweep is a sweep that does not run.
-    assert_eq!(ledger().len(), 86, "the ledger is eighty-six rows");
+    assert_eq!(ledger().len(), 87, "the ledger is eighty-seven rows");
 }
 
 /// **And the yardstick is not a number somebody made up.**
@@ -3897,6 +3958,7 @@ fn every_bound_names_a_test_that_exists() {
         DOCUMENT_SEARCH_TESTS,
         REGEX_SYNTAX_TESTS,
         REGEX_MATCH_TESTS,
+        VECTOR_DATA_TESTS,
     ] {
         assert!(
             !source.contains("Instant::now"),

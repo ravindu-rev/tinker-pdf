@@ -578,7 +578,7 @@ pub(crate) fn write_list(list: &DisplayList) -> (Vec<u8>, Tables) {
                 }
                 Kept::Placed(appearance) => {
                     let mut device = Interpreting::new(&mut writer, &placed);
-                    device.annotation(annotation.widget);
+                    device.annotation(annotation.index, annotation.widget);
                     annots::draw_prepared(
                         &shown.doc,
                         appearance,
@@ -887,7 +887,7 @@ impl<'w, 'a> AppearanceDevice for Interpreting<'w, 'a> {
         self.open = false;
     }
 
-    fn annotation(&mut self, widget: bool) {
+    fn annotation(&mut self, _index: usize, widget: bool) {
         self.note();
         self.close();
         self.pending = Some(widget);

@@ -37,11 +37,13 @@ pub(crate) trait AppearanceDevice: Device {
     /// [`push_scope`]: AppearanceDevice::push_scope
     fn pop_scope(&mut self);
 
-    /// Told before each annotation [`draw`] hands on, drawn or hidden,
-    /// whether it is a widget: what a command stream's writer records each
-    /// appearance with, so a replay draws the kinds a render asks for. Every
-    /// other device draws what it is handed, and is told nothing.
-    fn annotation(&mut self, _widget: bool) {}
+    /// Told before each annotation [`draw`] hands on, drawn or hidden, its
+    /// position in `/Annots` and whether it is a widget: what a command
+    /// stream's writer records each appearance with, so a replay draws the
+    /// kinds a render asks for, and what a page's vector data names each
+    /// appearance's scope by. Every other device draws what it is handed, and
+    /// is told nothing.
+    fn annotation(&mut self, _index: usize, _widget: bool) {}
 }
 
 impl AppearanceDevice for Renderer<'_> {
@@ -67,8 +69,8 @@ impl<D: AppearanceDevice> AppearanceDevice for tinker_pdf_content::Culled<'_, D>
         self.inner_mut().pop_scope();
     }
 
-    fn annotation(&mut self, widget: bool) {
-        self.inner_mut().annotation(widget);
+    fn annotation(&mut self, index: usize, widget: bool) {
+        self.inner_mut().annotation(index, widget);
     }
 }
 
@@ -128,8 +130,8 @@ pub(crate) fn draw(
     placement: Placement,
     kinds: Kinds,
 ) {
-    each_appearance(doc, page, op, kinds, |widget, entry| {
-        device.annotation(widget);
+    each_appearance(doc, page, op, kinds, |index, widget, entry| {
+        device.annotation(index, widget);
         match entry {
             Entry::Draws(appearance) => {
                 draw_prepared(doc, &appearance, provider, device, op, placement);
@@ -153,6 +155,8 @@ fn note_hidden(device: &mut impl Device, layer: &str) {
 /// beside whether it is a widget, so a replay draws only the kinds its render
 /// asks for (`crate::RenderOptions::widgets`, `other_annotations`).
 pub(crate) struct Recorded {
+    /// Its position in the page's `/Annots`.
+    pub(crate) index: usize,
     /// Whether it is a widget annotation (12.5.6.19).
     pub(crate) widget: bool,
     /// What it draws.
@@ -199,12 +203,13 @@ pub(crate) fn record(
     op: &Operation,
 ) -> Vec<Recorded> {
     let mut out = Vec::new();
-    each_appearance(doc, page, op, Kinds::ALL, |widget, entry| {
+    each_appearance(doc, page, op, Kinds::ALL, |index, widget, entry| {
         let appearance = match entry {
             Entry::Draws(appearance) => appearance,
             Entry::Hidden(layer) => {
                 note_hidden(recorder, layer);
                 out.push(Recorded {
+                    index,
                     widget,
                     kept: Kept::Calls {
                         scope: Arc::new(PageResources::from_dict_in(
@@ -234,6 +239,7 @@ pub(crate) fn record(
             );
             drop(recorder.take());
             out.push(Recorded {
+                index,
                 widget,
                 kept: Kept::Placed(appearance),
             });
@@ -258,6 +264,7 @@ pub(crate) fn record(
             &resources,
         );
         out.push(Recorded {
+            index,
             widget,
             kept: Kept::Calls {
                 scope,
@@ -278,7 +285,8 @@ enum Entry<'a> {
 }
 
 /// Every annotation of a page of the `kinds` asked for that `op` draws,
-/// prepared, in `/Annots` order, beside whether it is a widget, each
+/// prepared, in `/Annots` order, beside its position there and whether it is
+/// a widget, each
 /// appearance decoded once `op`, the render's operation — and every one its
 /// `/OC` hides, by its layer's label. An annotation of a kind not asked for is
 /// passed over before anything of it is read.
@@ -287,7 +295,7 @@ fn each_appearance(
     page: &cos_pages::Page,
     op: &Operation,
     kinds: Kinds,
-    mut each: impl FnMut(bool, Entry<'_>),
+    mut each: impl FnMut(usize, bool, Entry<'_>),
 ) {
     let Ok(object) = doc.get(page.reference) else {
         return;
@@ -301,7 +309,7 @@ fn each_appearance(
         return;
     };
 
-    for entry in entries {
+    for (index, entry) in entries.iter().enumerate() {
         // Resolved individually so one broken annotation costs its own
         // appearance and not the rest of the page (ruling 2).
         let annotation = match entry {
@@ -317,12 +325,12 @@ fn each_appearance(
             continue;
         }
         match prepare(doc, &annotation, op) {
-            Ok(appearance) => each(widget, Entry::Draws(appearance)),
+            Ok(appearance) => each(index, widget, Entry::Draws(appearance)),
             // Content in a layer that is off is reported, and so is an
             // annotation its layer hides (ruling 10).
             Err(NotDrawn::OptionalContentOff) => {
                 if let Some(layer) = hidden_by(doc, &annotation, op) {
-                    each(widget, Entry::Hidden(&layer));
+                    each(index, widget, Entry::Hidden(&layer));
                 }
             }
             // Every other reason `prepare` gives for drawing nothing is a

@@ -128,6 +128,7 @@ use crate::annots::{self, AppearanceDevice, Kept, Kinds, Placement, Recorded};
 use crate::optional::OptionalContent;
 use crate::resources::PageResources;
 use crate::stats::Counter;
+use crate::vector::{VectorDevice, VectorOptions, VectorPage};
 use crate::{
     handed_back, Bitmap, LayerOptions, Met, Page, Parallelism, PixelRegion, RenderOptions,
     RenderWarning, SoftProof, Usage, View,
@@ -370,6 +371,14 @@ impl Page {
     pub fn command_stream(&self) -> Vec<u8> {
         self.display_list().command_stream()
     }
+
+    /// The page's fills, strokes and clips as data
+    /// (`docs/design/vector-data.md`): its display list's
+    /// ([`DisplayList::vector_data`]), recorded for no usage.
+    #[must_use]
+    pub fn vector_data(&self, options: &VectorOptions) -> VectorPage {
+        self.display_list().vector_data(options)
+    }
 }
 
 /// A list of `page` that keeps none of its calls, as a page past
@@ -420,6 +429,73 @@ impl DisplayList {
     #[must_use]
     pub fn command_stream(&self) -> Vec<u8> {
         crate::command_stream::write_list(self).0
+    }
+
+    /// The recorded page's fills, strokes and clips as data
+    /// (`docs/design/vector-data.md`): a [`crate::PathItem`] for each fill,
+    /// stroke and clip, each a copy of the event or events it was made from,
+    /// with the clips in force and the scopes around it, read by replaying the
+    /// recorded calls. The `vector` module's documentation gives every
+    /// decision; [`VectorOptions`] says whether the annotations are read and
+    /// how much the items may hold.
+    ///
+    /// The items are of the usage and the layer options the list was recorded
+    /// for, as its calls are. A list that is not retained
+    /// ([`DisplayList::is_retained`]) has no recording to replay, so the page
+    /// is interpreted directly under those, with the answers its recorder
+    /// gives, as [`DisplayList::to_svg`] interprets one: it reads the items a
+    /// list that retains the same drawing reads.
+    #[must_use]
+    pub fn vector_data(&self, options: &VectorOptions) -> VectorPage {
+        let page = self.page();
+        let mut device = VectorDevice::new(options);
+        if self.retained {
+            replay(&self.content, &mut device);
+            if options.annotations {
+                // Resources of this read's own over the list's caches, for an
+                // appearance kept prepared, as a write of the list's SVG binds
+                // them.
+                let resources = self.resources.for_one_render();
+                for annotation in self.annotations.iter() {
+                    device.annotation(annotation.index, annotation.widget);
+                    match &annotation.kept {
+                        Kept::Calls { events, .. } => {
+                            replay(events, &mut device);
+                        }
+                        Kept::Placed(appearance) => annots::draw_prepared(
+                            &page.doc,
+                            appearance,
+                            page.fonts.as_ref(),
+                            &mut device,
+                            resources.operation(),
+                            self.placement(1.0),
+                        ),
+                    }
+                }
+            }
+        } else {
+            let resources = PageResources::new_in(
+                &page.doc,
+                &page.inner,
+                page.fonts.as_ref(),
+                page.operation(None, self.usage, &self.layers, self.magnification)
+                    .proofing(self.proof.as_ref()),
+            );
+            let content = cos_pages::content_bytes(&page.doc, &page.inner);
+            interpret(&content, Matrix::IDENTITY, &mut device, &resources);
+            if options.annotations {
+                annots::draw(
+                    &page.doc,
+                    &page.inner,
+                    page.fonts.as_ref(),
+                    &mut device,
+                    resources.operation(),
+                    self.placement(1.0),
+                    Kinds::ALL,
+                );
+            }
+        }
+        device.finish()
     }
 
     /// Draws the page as [`Page::render`] would with the same `options`.

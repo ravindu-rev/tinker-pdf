@@ -2452,6 +2452,45 @@ correctly. A clipped image reads back clipped, in page space, and
 `a_clipped_image_is_clipped_in_page_space` asserts the clip as well as the
 placement.
 
+**A page's paths as data.** `Page::vector_data` and `DisplayList::vector_data`
+hand out one `PathItem` for each fill, stroke and clip the page records
+(`crates/tinker-pdf/src/vector.rs`, [design/vector-data.md](../design/vector-data.md)),
+made by a fourth `Device` fed by replaying the display list's recorded calls,
+so every field is a copy of the event or events the item was made from: its
+segments as recorded — default user space, `y` up, the CTM applied, `/Rotate`
+not — the fill rule, each paint's colour as light, at sixteen bits and as ink,
+its colour family, colour-space and pattern names and its alpha, the line's
+width, cap, join, miter limit, dashes and phase in the user space of the
+paint with the CTM beside them (`PathItem::page_width` carries the width to
+the page, exact under a uniform scale), the blend mode and whether a soft
+mask is in force. A fill followed at once by a stroke of the same segments
+is one `FillStroke` item, what `B` paints; every `W`, `W*` and form or soft
+mask `/BBox` is a `Clip` item. Each item names the clip items in force,
+kept as a render keeps its clip stack through `q`, `Q` and the brackets the
+interpreter restores the state round, the soft mask in force, and the scopes
+open around it — forms, accepted transparency groups with the alphas and
+blend mode at their `Do`, soft masks' groups, marked-content sequences with
+their own visibility and hidden layer, Type 3 glyph procedures run in their
+fonts' resources and annotations — from `VectorPage::scopes`; a path painted
+inside a text object is a Type 3 glyph's and is flagged `glyph`. Its `bbox`
+is its points' box, a stroke's grown by half its page width, and `visible`
+that box cut to each clip's box, `None` where nothing shows. The device
+answers the interpreter's questions with the renderer's `Admission`, as the
+list's recorder did, so inside an accepted group an item reports its own
+alphas, reset to 1, and the group its own; a list that is not retained is
+interpreted directly into the same device, under the list's usage and layer
+options, and reads the items a retained list of the same drawing reads.
+`VectorOptions::annotations` reads the annotations a render with the default
+options draws after the content, each under an `Annotation { index }` scope.
+What one page's items hold is capped, `MAX_VECTOR_BYTES` (64 MiB) or the
+smaller `VectorOptions::max_bytes` — an item 256 bytes and 56 a segment,
+eight a dash and a clip and scope it names, a scope 64 and its names, alike
+on every target — and past it the items after the last that fits are not
+kept and `VectorWarning::Truncated { kept, painted }` says so. A text
+object's clip is the glyphs' outlines, which are text and no item, and a
+tiling pattern's cell is drawn by the renderer's own device, so neither
+yields items.
+
 **Anti-aliasing off.** `RenderOptions::antialias` is on by default; off, every
 pixel of every shape is wholly covered or not covered at all. It is one
 threshold — `Mask::harden`, half a pixel's coverage — applied wherever a
@@ -2988,6 +3027,23 @@ group form's resource name, `Truncated { limit }` and
 `Render(RenderWarning)` — each naming what it touched (ruling 10), except
 the blend mode, whose `ExtGState` no device is told: the interpreter hands
 every device the state a `gs` made, never the `gs`.
+
+`Page::vector_data(&VectorOptions)` and `DisplayList::vector_data` return a
+`VectorPage`: `items`, the `PathItem`s in the order painted; `scopes`, the
+`VectorScope`s opened, in that order — `Form { id, name }`, `Group { isolated,
+knockout, space, fill_alpha, stroke_alpha, blend, soft_masked }`,
+`SoftMask { kind, backdrop }`, `Marked { tag, mcid, stream, visible, layer }`,
+`Type3 { font }` and `Annotation { index }`; and `warnings`,
+`VectorWarning::Truncated { kept, painted }`. A `PathItem` carries `kind`
+(`ItemKind::{Fill, Stroke, FillStroke, Clip}`), `segments` (`PathSegment`),
+`even_odd`, `fill` and `stroke` (`Paint { light, wide, ink, family, space,
+pattern, alpha }`), `line` (`LineState { width, cap, join, miter_limit,
+dashes, dash_phase }`), `ctm`, `blend`, `soft_masked`, `soft_mask`, `clips`,
+`scopes`, `glyph`, `bbox` and `visible`. `VectorOptions` (`Default`) has
+`annotations` (off) and `max_bytes` (`MAX_VECTOR_BYTES`; a larger value is
+read as the cap). `PathSegment`, `LineCap`, `LineJoin`, `ColorFamily` and
+`GroupSpace` are the interpreter's own, re-exported so a caller can name
+them.
 
 The parameters a `gs` stores — black-point
 compensation, overprint, flatness, smoothness, stroke adjustment, alpha
@@ -3846,6 +3902,18 @@ walk as it stops a replay, and a host may stop stepping and drop the render
   holds what each shows, and
   `a_render_ended_inside_brackets_closes_them_as_a_snapshot_shows` holds the
   end of a render stopped after every call to the snapshot there.
+- Vector data: `src/vector.rs`'s `every_item_equals_its_recorded_event`
+  walks a display list's recorded calls beside the items, over a page built
+  to show every field, and holds each item's segments, rule, paints, line
+  state, blend mode and CTM to its event's, field by field and in recording
+  order, a `B` one item; `crates/tinker-pdf/tests/vector_data.rs`'s
+  `clip_and_group_context_name_what_encloses_each_item` holds the clips and
+  scopes round each item of a page with nested clips, a form's `/BBox`, a
+  group at `ca 0.5`, a soft mask, a hidden layer and a Type 3 glyph;
+  `a_page_not_retained_reads_the_same_items` a page past the recording's
+  budget against a retained one of the same drawing; and
+  `a_page_past_the_item_cap_is_cut_and_says_so` the cap, which
+  `bounds_ledger.rs` holds to its row.
 - SVG output: `crates/tinker-pdf/tests/svg_output.rs` reads every file the
   writer makes back through `tinker-pdf-svg` and compares the scene with what
   the page states, worked out from the content stream's own numbers — a
