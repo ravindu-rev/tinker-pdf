@@ -865,10 +865,11 @@ ISO-8859-8-I reading ISO-8859-8's — and `encodings.json`, its table of every
 label every encoding answers to. `tinker-pdf-xml`'s `build.rs` compiles the
 indexes into `[u16; 128]` arrays and the labels into one sorted
 `(label, name)` array, and `tinker_pdf_xml::encoding` decodes by them: an FB2
-whose declaration names `windows-1251` or `koi8-r` (tier 5's FB2 row). The
-multi-byte indexes (GBK, Big5, JIS, EUC-KR, gb18030) are **not** here; nothing
-decodes those, and their labels are recognised from `encodings.json` only to
-say so.
+whose declaration names `windows-1251` or `koi8-r` (tier 5's FB2 row). It
+encodes by them too, the same arrays read backwards: layout text written in a
+single-byte encoding (`docs/design/layout-text.md`). The multi-byte indexes
+(GBK, Big5, JIS, EUC-KR, gb18030) are **not** here; nothing decodes or encodes
+those, and their labels are recognised from `encodings.json` only to say so.
 
 Cloned from `https://github.com/whatwg/encoding` on 3 October 2026, at commit
 `a985b62a9b45c17da3e17a9f0a0b4e30c34c4a8a` (committed 2026-05-21); every file

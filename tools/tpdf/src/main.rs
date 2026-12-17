@@ -41,7 +41,7 @@ use tinker_pdf::{
     SearchSources, SimpleFontProvider, StreamObj, StructureTree, TableEvidence, TableSource,
     TextFormat, TextWriter, Tier, WriteMode, WriteOptions, XrefEntry,
 };
-use tinker_pdf::{LayoutMode, LayoutOptions, LayoutText, LineEnding, PageBreak};
+use tinker_pdf::{LayoutMode, LayoutOptions, LayoutText, LineEnding, PageBreak, TextEncoding};
 
 const USAGE: &str = "\
 tpdf — inspect and convert PDFs with the tinker-pdf engine
@@ -51,7 +51,7 @@ usage:
   tpdf text    <file.pdf> [--page N | --pages LIST] [--password P]
                           [--json | --xml | --html | --order ORDER | --tables]
                           [--layout [--raw] [--pitch P] [--leading L] [--eol E]
-                           [--no-page-break]]
+                           [--no-page-break] [--encoding LABEL]]
   tpdf render  <file.pdf> --out DIR [--page N | --pages LIST] [--dpi D]
                                     [--jobs N] [--no-annotations] [--overprint]
                                     [--format FORMAT [--screening S]]
@@ -147,6 +147,12 @@ options:
                with --layout, what ends each row (default lf)
   --no-page-break
                with --layout, nothing between one page and the next
+  --encoding LABEL
+               with --layout, the encoding the text is written in, by an
+               Encoding Standard label: utf-8 (the default), utf-16le or
+               utf-16be after a byte-order mark, or a single-byte encoding
+               such as windows-1252 or koi8-r, a character it lacks written
+               as `?` and counted on standard error
   --case-sensitive
                with grep, match case exactly
   --whole-word with grep, a hit begins and ends on a word boundary
@@ -459,6 +465,9 @@ struct Options {
     eol: LineEnding,
     /// `--no-page-break`, with `--layout`: nothing after each page.
     page_break: PageBreak,
+    /// `--encoding LABEL`, with `--layout`: the bytes the text is written in,
+    /// the label read by the facade's lookup.
+    encoding: TextEncoding,
     /// `--overprint`, for `render`: each page drawn with overprint simulated
     /// (`RenderOptions::simulate_overprint`). Off unless asked, so no
     /// existing invocation changes.
@@ -609,6 +618,7 @@ impl Options {
             leading: None,
             eol: LineEnding::Lf,
             page_break: PageBreak::FormFeed,
+            encoding: TextEncoding::Utf8,
             strict: false,
             pdfa: false,
             pdfua: false,
@@ -821,6 +831,14 @@ impl Options {
                     };
                 }
                 "--no-page-break" => options.page_break = PageBreak::None,
+                // The facade's lookup reads the label, the Encoding
+                // Standard's §4.2; one it names nothing by is refused.
+                "--encoding" => {
+                    let raw = value()?;
+                    options.encoding = TextEncoding::for_label(&raw).ok_or_else(|| {
+                        format!("`--encoding {raw}` names no encoding layout text is written in")
+                    })?;
+                }
                 "--overprint" => options.overprint = true,
                 "--case-sensitive" => options.case_sensitive = true,
                 "--whole-word" => options.whole_word = true,
@@ -970,10 +988,12 @@ impl Options {
         let layout_only = options.pitch.is_some()
             || options.leading.is_some()
             || options.eol != LineEnding::Lf
-            || options.page_break != PageBreak::FormFeed;
+            || options.page_break != PageBreak::FormFeed
+            || options.encoding != TextEncoding::Utf8;
         if layout_only && !options.layout {
             return Err(
-                "--pitch, --leading, --eol and --no-page-break are for --layout".to_string(),
+                "--pitch, --leading, --eol, --no-page-break and --encoding are for --layout"
+                    .to_string(),
             );
         }
         // A screening halftones a page to one bit; asked of a format that
@@ -1371,6 +1391,13 @@ fn text(options: &Options, _path: &str, doc: &Document) -> Result<(), String> {
             for warning in &laid.warnings {
                 eprintln!("layout: {warning:?}");
             }
+            if laid.unencodable > 0 {
+                eprintln!(
+                    "layout: {} characters {} lacks written as `?`",
+                    laid.unencodable,
+                    options.encoding.name()
+                );
+            }
         }
         use std::io::Write as _;
         return std::io::stdout()
@@ -1420,10 +1447,10 @@ fn text(options: &Options, _path: &str, doc: &Document) -> Result<(), String> {
     Ok(())
 }
 
-/// `text --layout`: `Document::layout_text`'s bytes and warnings for the
-/// pages listed, a range at a time in the order listed, or for every page —
-/// a wrapper over the call (ruling 11), which lays each page out, ends its
-/// rows and follows it with its break.
+/// `text --layout`: `Document::layout_text_ranges`' bytes and warnings for
+/// the pages listed, in the order listed, or for every page — a wrapper over
+/// the call (ruling 11), which lays each page out, ends its rows, follows it
+/// with its break and encodes the whole.
 fn layout_text(options: &Options, doc: &Document) -> LayoutText {
     let layout = LayoutOptions {
         mode: if options.raw {
@@ -1435,18 +1462,17 @@ fn layout_text(options: &Options, doc: &Document) -> LayoutText {
         leading: options.leading,
         line_ending: options.eol,
         page_break: options.page_break,
+        encoding: options.encoding,
         ..LayoutOptions::default()
     };
-    let ranges = options
+    let listed = options
         .ranges()
         .unwrap_or_else(|| vec![(0, doc.page_count().saturating_sub(1))]);
-    let mut out = LayoutText::default();
-    for (first, last) in ranges {
-        let laid = doc.layout_text(first..last.saturating_add(1), &layout);
-        out.bytes.extend_from_slice(&laid.bytes);
-        out.warnings.extend(laid.warnings);
-    }
-    out
+    let ranges: Vec<std::ops::Range<u32>> = listed
+        .into_iter()
+        .map(|(first, last)| first..last.saturating_add(1))
+        .collect();
+    doc.layout_text_ranges(&ranges, &layout)
 }
 
 /// One page's plain text, after its label on standard error unless
@@ -5239,7 +5265,7 @@ mod tests {
         ] {
             assert_eq!(
                 Options::parse(&args(refused)).err().as_deref(),
-                Some("--pitch, --leading, --eol and --no-page-break are for --layout"),
+                Some("--pitch, --leading, --eol, --no-page-break and --encoding are for --layout"),
                 "{refused:?}"
             );
         }
@@ -5257,6 +5283,44 @@ mod tests {
                 Some(format!("`--pitch {bad}` is not a length in points").as_str())
             );
         }
+        // `--encoding` reaches the facade's label lookup: the Encoding
+        // Standard's labels, Latin-1's among windows-1252's, a multi-byte
+        // encoding named for the facade to answer, and a label naming none
+        // refused.
+        for label in [
+            "latin1",
+            "utf-16be",
+            " UTF-8 ",
+            "koi8-r",
+            "sjis",
+            "x-mac-cyrillic",
+        ] {
+            let parsed =
+                Options::parse(&args(&["--layout", "--encoding", label, "a.pdf"])).expect("parses");
+            assert_eq!(
+                Some(parsed.encoding),
+                TextEncoding::for_label(label),
+                "{label:?}"
+            );
+        }
+        assert_eq!(
+            Options::parse(&args(&["--layout", "--encoding", "iso-8859-1", "a.pdf"]))
+                .expect("parses")
+                .encoding,
+            TextEncoding::SingleByte(tinker_pdf::SingleByte::Windows1252)
+        );
+        for label in ["no-such-encoding", "replacement", "x-user-defined"] {
+            assert_eq!(
+                Options::parse(&args(&["--layout", "--encoding", label, "a.pdf"]))
+                    .err()
+                    .as_deref(),
+                Some(
+                    format!("`--encoding {label}` names no encoding layout text is written in")
+                        .as_str()
+                )
+            );
+        }
+        assert!(Options::parse(&args(&["--encoding", "koi8-r", "a.pdf"])).is_err());
     }
 
     /// **`text --layout` prints the facade's bytes**: for every page, for the
@@ -5279,8 +5343,15 @@ mod tests {
         authored("three pages laid out", &bytes);
         let doc = Document::open(bytes).expect("it opens");
         let args = |list: &[&str]| -> Vec<String> { list.iter().map(|s| s.to_string()).collect() };
-        // Each range as its first page and the page after its last.
+        // Each range as its first page and the page after its last, laid out
+        // as one text.
         let facade = |ranges: &[(u32, u32)], options: &LayoutOptions| -> Vec<u8> {
+            let ranges: Vec<std::ops::Range<u32>> =
+                ranges.iter().map(|&(first, end)| first..end).collect();
+            doc.layout_text_ranges(&ranges, options).bytes
+        };
+        // In UTF-8, one text of several ranges is each range's text in turn.
+        let each = |ranges: &[(u32, u32)], options: &LayoutOptions| -> Vec<u8> {
             ranges
                 .iter()
                 .flat_map(|&(first, end)| doc.layout_text(first..end, options).bytes)
@@ -5329,7 +5400,43 @@ mod tests {
             let printed = layout_text(&parsed, &doc);
             assert_eq!(printed.bytes, facade(&ranges, &layout), "{flags:?}");
             assert!(!printed.bytes.is_empty(), "{flags:?}");
+            if layout.encoding == TextEncoding::Utf8 {
+                assert_eq!(printed.bytes, each(&ranges, &layout), "{flags:?}");
+            }
         }
+        // In UTF-16 the pages a list names are one text, its byte-order mark
+        // once at the start; in a single-byte encoding each character is its
+        // byte.
+        let sixteen = layout_text(
+            &Options::parse(&args(&[
+                "--layout",
+                "--encoding",
+                "utf-16le",
+                "--pages",
+                "3,1-2",
+                "a.pdf",
+            ]))
+            .expect("parses"),
+            &doc,
+        );
+        let utf16le = LayoutOptions {
+            encoding: TextEncoding::Utf16Le,
+            ..default
+        };
+        assert_eq!(sixteen.bytes, facade(&[(2, 3), (0, 2)], &utf16le));
+        let units: Vec<u16> = sixteen
+            .bytes
+            .chunks(2)
+            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .collect();
+        assert_eq!(units.iter().filter(|&&unit| unit == 0xFEFF).count(), 1);
+        assert_eq!(units.first(), Some(&0xFEFF));
+        let latin = layout_text(
+            &Options::parse(&args(&["--layout", "--encoding", "latin1", "a.pdf"])).expect("parses"),
+            &doc,
+        );
+        assert_eq!(latin.bytes, each(&[(0, 3)], &default), "ASCII is itself");
+        assert_eq!(latin.unencodable, 0);
         // The default is a form feed after each page, as plain text writes.
         let every = layout_text(
             &Options::parse(&args(&["--layout", "a.pdf"])).expect("parses"),

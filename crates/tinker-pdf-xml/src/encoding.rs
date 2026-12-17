@@ -1,10 +1,13 @@
-//! The WHATWG Encoding Standard's labels, and its single-byte decoders.
+//! The WHATWG Encoding Standard's labels, and its single-byte decoders and
+//! encoders.
 //!
-//! Two jobs, both of them tables: which encoding a label names (§4.2's *get an
-//! encoding*), and what each byte of a single-byte encoding is (§9's *single-
-//! byte decoder* over the encoding's index). Both tables are vendored verbatim
-//! from `whatwg/encoding` under `data/encoding-indexes` and compiled by
-//! `build.rs`; nothing under `data/` is opened at run time.
+//! Three jobs, all of them tables: which encoding a label names (§4.2's *get
+//! an encoding*), what each byte of a single-byte encoding is (§9's *single-
+//! byte decoder* over the encoding's index), and which byte a character is in
+//! one (§9's *single-byte encoder*, the same index read backwards). Both
+//! tables are vendored verbatim from `whatwg/encoding` under
+//! `data/encoding-indexes` and compiled by `build.rs`; nothing under `data/`
+//! is opened at run time.
 //!
 //! **Why the Encoding Standard and not the IANA registry or ISO 8859 itself.**
 //! The standard is what every reader of real documents decodes by, and its
@@ -14,13 +17,13 @@
 //! C1 control ISO 8859-1 puts there. A reader that took the label at its word
 //! would set every such byte as an invisible control.
 //!
-//! **Only the single-byte encodings decode.** The multi-byte ones — GBK,
-//! gb18030, Big5, EUC-JP, ISO-2022-JP, Shift_JIS, EUC-KR — are labels this
-//! module recognises and a caller is told it does not decode
-//! ([`Label::Unsupported`]), because each is a state machine over an index of
-//! thousands of rows and none of them is what the rows that asked for this
-//! module (FB2 in `windows-1251` and `koi8-r`, HTML's windows-1252 default)
-//! need.
+//! **Only the single-byte encodings decode and encode.** The multi-byte ones —
+//! GBK, gb18030, Big5, EUC-JP, ISO-2022-JP, Shift_JIS, EUC-KR — are labels
+//! this module recognises and a caller is told it does not decode
+//! ([`Label::Unsupported`], whose name [`MultiByte::named`] reads), because
+//! each is a state machine over an index of thousands of rows and none of
+//! them is what the rows that asked for this module (FB2 in `windows-1251`
+//! and `koi8-r`, HTML's windows-1252 default) need.
 //!
 //! Decoding cannot expand: one byte in is one `char` out, three bytes of UTF-8
 //! at most, and an unmapped byte is U+FFFD — the standard's own *replacement*
@@ -157,6 +160,23 @@ impl SingleByte {
         char::from_u32(u32::from(scalar))
     }
 
+    /// One character as the byte it is, or `None` for a character the
+    /// encoding lacks. §9's single-byte encoder: an ASCII code point is the
+    /// byte of its value, in every one of these encodings, and any other is
+    /// the index pointer for it plus 0x80 — the first pointer the index maps
+    /// to it, the arithmetic [`SingleByte::char`] decodes by, read backwards.
+    #[must_use]
+    pub fn encode(self, c: char) -> Option<u8> {
+        if c.is_ascii() {
+            return u8::try_from(u32::from(c)).ok();
+        }
+        // Every index maps only scalar values below U+10000 (`build.rs`
+        // holds it), and never U+0000, which is ASCII.
+        let scalar = u16::try_from(u32::from(c)).ok()?;
+        let pointer = self.table().iter().position(|&mapped| mapped == scalar)?;
+        u8::try_from(pointer + 0x80).ok()
+    }
+
     /// The bytes as text, each unmapped byte read as U+FFFD, and how many
     /// there were.
     #[must_use]
@@ -179,6 +199,56 @@ impl SingleByte {
 /// Every pointer unmapped: what a table lookup falls back to, which no
 /// variant reaches — `single_byte_tables_cover_every_variant` holds that.
 static EMPTY: [u16; 128] = [0; 128];
+
+/// One of the Encoding Standard's multi-byte encodings, which this crate
+/// recognises by its labels and neither decodes nor encodes: [`lookup`]
+/// answers [`Label::Unsupported`] with the name [`MultiByte::name`] gives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum MultiByte {
+    Gbk,
+    Gb18030,
+    Big5,
+    EucJp,
+    Iso2022Jp,
+    ShiftJis,
+    EucKr,
+}
+
+impl MultiByte {
+    /// Every multi-byte encoding, in the standard's order.
+    pub const ALL: [MultiByte; 7] = [
+        MultiByte::Gbk,
+        MultiByte::Gb18030,
+        MultiByte::Big5,
+        MultiByte::EucJp,
+        MultiByte::Iso2022Jp,
+        MultiByte::ShiftJis,
+        MultiByte::EucKr,
+    ];
+
+    /// The name the Encoding Standard gives this encoding.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            MultiByte::Gbk => "GBK",
+            MultiByte::Gb18030 => "gb18030",
+            MultiByte::Big5 => "Big5",
+            MultiByte::EucJp => "EUC-JP",
+            MultiByte::Iso2022Jp => "ISO-2022-JP",
+            MultiByte::ShiftJis => "Shift_JIS",
+            MultiByte::EucKr => "EUC-KR",
+        }
+    }
+
+    /// The multi-byte encoding the standard names `name`, as
+    /// [`Label::Unsupported`] carries it; `None` for `replacement`,
+    /// `x-user-defined` and every other name.
+    #[must_use]
+    pub fn named(name: &str) -> Option<MultiByte> {
+        MultiByte::ALL.into_iter().find(|m| m.name() == name)
+    }
+}
 
 /// What a label names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -286,6 +356,51 @@ mod tests {
         assert_eq!(
             SingleByte::Windows1253.decode(&[b'a', 0xAA, b'b']),
             ("a\u{FFFD}b".to_owned(), 1)
+        );
+    }
+
+    /// The encoder is the decoder read backwards: every byte a table maps
+    /// encodes back from its character, ASCII is itself, and a character the
+    /// table lacks — or one past U+FFFF — is none.
+    #[test]
+    fn the_encoder_reads_the_decoder_backwards() {
+        for single in SingleByte::ALL {
+            for byte in 0..=255u8 {
+                if let Some(c) = single.char(byte) {
+                    let back = single.encode(c).expect("a mapped character encodes");
+                    assert_eq!(single.char(back), Some(c), "{single:?} {byte:#04x}");
+                }
+            }
+            assert_eq!(single.encode('a'), Some(b'a'));
+            assert_eq!(single.encode('\u{1F600}'), None, "{single:?}");
+        }
+        assert_eq!(SingleByte::Windows1252.encode('\u{e9}'), Some(0xE9));
+        assert_eq!(SingleByte::Windows1252.encode('\u{20AC}'), Some(0x80));
+        assert_eq!(SingleByte::Windows1252.encode('\u{5E9}'), None);
+        assert_eq!(SingleByte::Windows1251.encode('\u{416}'), Some(0xC6));
+        assert_eq!(SingleByte::Koi8R.encode('\u{416}'), Some(0xF6));
+    }
+
+    /// The seven multi-byte encodings are found by the names `lookup` gives
+    /// them, and nothing else is.
+    #[test]
+    fn a_multi_byte_encoding_is_found_by_its_name() {
+        for multi in MultiByte::ALL {
+            assert_eq!(MultiByte::named(multi.name()), Some(multi));
+        }
+        assert_eq!(
+            lookup("sjis").and_then(|label| match label {
+                Label::Unsupported(name) => MultiByte::named(name),
+                _ => None,
+            }),
+            Some(MultiByte::ShiftJis)
+        );
+        assert_eq!(MultiByte::named("replacement"), None);
+        assert_eq!(MultiByte::named("x-user-defined"), None);
+        assert_eq!(
+            MultiByte::named("shift_jis"),
+            None,
+            "names are the standard's"
         );
     }
 

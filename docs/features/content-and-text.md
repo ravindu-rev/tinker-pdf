@@ -1629,11 +1629,12 @@ monospace face, and with `LayoutMode::Raw` the order the content stream drew
 text on a line of its own in the page's line order, with no grid.
 `LayoutOptions` holds the mode, the `TextOptions` the page is read with, a
 `pitch` and a `leading` in points, each computed from the page where `None`,
-the `line_ending` that ends every row and the `page_break` that follows every
-page of a document; it is `Copy`, and its `Default` is the grid over
-`Page::text`'s reading, a line feed after each row and a form feed after each
-page. The returned `LayoutText` holds the `bytes`, UTF-8, and the `warnings`;
-a page with no text is no bytes.
+the `line_ending` that ends every row, the `page_break` that follows every
+page of a document and the `encoding` the text is written in; it is `Copy`,
+and its `Default` is the grid over `Page::text`'s reading, a line feed after
+each row, a form feed after each page and UTF-8. The returned `LayoutText`
+holds the `bytes`, the count of characters the encoding lacks,
+`unencodable`, and the `warnings`; a page with no text is no bytes.
 
 **Lines and pages.** Every row, a blank one included, ends with
 `LineEnding::Lf` (U+000A), `CrLf` or `Cr`, in the grid and in the raw mode.
@@ -1643,13 +1644,39 @@ in document order — its `Page::layout_text` — followed by its
 document's text splits back into its pages, or by nothing with
 `PageBreak::None`; a range past the last page is cut to it, a page with no text
 writes no row and its break, and the warnings are each page's in order. One
-page's `Page::layout_text` writes no break. `tpdf text --layout` writes
-`Document::layout_text`'s bytes for the pages listed, a range at a time in the
-order listed, a wrapper with no logic of its own (ruling 11): `--raw` for the
-raw mode, `--pitch` and `--leading` in points, `--eol lf|crlf|cr` and
-`--no-page-break`. It is refused beside `--json`, `--xml`, `--html`, `--order`
-and `--tables`, which are other texts, and its own flags are refused without
-it.
+page's `Page::layout_text` writes no break. `Document::layout_text_ranges`
+lays several ranges out one after another as one text, which is what a list
+of pages needs once a byte-order mark is written. `tpdf text --layout` writes
+`Document::layout_text_ranges`' bytes for the pages listed, in the order
+listed, a wrapper with no logic of its own (ruling 11): `--raw` for the raw
+mode, `--pitch` and `--leading` in points, `--eol lf|crlf|cr`,
+`--no-page-break` and `--encoding <label>`, read by the facade's label lookup,
+standard error saying how many characters the encoding lacked. It is refused
+beside `--json`, `--xml`, `--html`, `--order` and `--tables`, which are other
+texts, and its own flags are refused without it.
+
+**Encodings.** `LayoutOptions::encoding` is a `TextEncoding`, each held to the
+published table its bytes come from: `Utf8`, with no byte-order mark, which
+the Unicode Standard neither requires nor recommends for UTF-8 (§3.9, D92);
+`Utf16Le` and `Utf16Be`, UTF-16 in that byte order after the byte-order mark
+U+FEFF in it (§3.9, D91, and §3.10's encoding scheme with its mark), so an
+unlabelled file says its own order — once, at the start of a document's text;
+and `SingleByte(…)`, the Encoding Standard's twenty-eight, through §9's
+single-byte encoder over the indexes `tinker-pdf-xml` vendors and compiles —
+an ASCII code point is its byte and any other the first index pointer that
+maps to it plus 0x80, the arithmetic `SingleByte::char` decodes by,
+`SingleByte::encode` (`tinker_pdf_xml::encoding`). A character a single-byte
+encoding lacks is written as `?`, which every one of them maps to itself, and
+counted in `LayoutText::unencodable`. `MultiByte(…)` — gb18030, GBK, Big5,
+EUC-JP, ISO-2022-JP, Shift_JIS, EUC-KR — is answered
+`LayoutWarning::EncodingUnavailable { name }` and no bytes, never approximated
+by a single-byte one: this build carries none of their indexes. An empty
+text is no bytes in every encoding. `TextEncoding::for_label` is the Encoding
+Standard's §4.2 lookup (`tinker_pdf_xml::encoding::lookup`): ASCII white space
+trimmed and case ignored, `iso-8859-1`, `latin1`, `ascii` and `us-ascii`
+naming windows-1252, as every reader of the same bytes decodes them, `utf-16`
+naming UTF-16LE, and `replacement`, `x-user-defined` and a label the standard
+does not give naming none. `SingleByte` and `MultiByte` are re-exported.
 
 The grid is `tinker_pdf_content::layout_text::grid`, a function of a
 `TextPage` and `GridOptions`:
@@ -2180,6 +2207,7 @@ crate has an API of its own; see [architecture](../architecture.md).
 | Which namespace a type lands in after a **bare-name** `/RoleMapNS` value, or after the global `/RoleMap` moves a type that named a namespace | `StructElement::standard_namespace` is `None` | the Arlington model permits the bare name and the errata quote only the `[type ns]` pair and the global map's use for elements in no namespace; neither says which namespace either result is in, and `None` is that, said rather than guessed. The type itself is still resolved | ISO 32000-2 14.8.6.2 |
 | Table attributes reached through an element's `/C` and the root's `/ClassMap` | — | `StructElement::table` reads the `/Table` owner's attribute objects in `/A` only; 14.7.6.2's classes are a second source of the same attributes that no writer here emits for a table, so it is named rather than half-read. A Layout `/WritingMode` is read through both (declared direction, above) | 14.7.6.2 |
 | A written link that wraps across lines as **one** annotation with `/QuadPoints` | — | `PageBuilder::link` takes one rectangle, so a wrapped link is one annotation per rectangle, each an `/OBJR` of the one `/Link` element — which ISO 32000-1 14.8.4.4.2 permits ("one or more link annotations") and which the PDF Association's approved erratum 133 to ISO 32000-2 replaces, for a 2.0 document, with a single `/OBJR` to one annotation whose `/QuadPoints` mark each line | 14.8.4.4.2; ISO 32000-2 14.8.4.7.3 |
+| Layout text in a multi-byte encoding — gb18030, GBK, Big5, EUC-JP, ISO-2022-JP, Shift_JIS, EUC-KR | `LayoutWarning::EncodingUnavailable { name }` | no bytes rather than the text in another encoding: the Encoding Standard's multi-byte indexes are not vendored, so no encoder for them exists | [ROADMAP](../ROADMAP.md) FT-19.7 |
 
 The rendering side of a hidden layer is reported too —
 `RenderWarning::HiddenOptionalContent { layer }` names which layer was not
@@ -2434,7 +2462,18 @@ assembles from each page's own rows. `tools/tpdf/src/main.rs`'s
 its flags and over every page, a `--pages` list and a `--page`, to
 `Document::layout_text`'s bytes, and
 `text_layout_takes_its_flags_and_refuses_the_other_texts` to its option
-parsing. `crates/tinker-pdf-content/src/layout_text.rs`'s unit tests
+parsing, `--encoding` reaching the facade's label lookup.
+`the_layout_text_is_written_in_each_encoding` holds a page whose row holds an
+accented letter, the euro sign, a check mark, a Cyrillic letter and a
+character past U+FFFF to the bytes the test builds in UTF-8 and in both UTF-16
+forms, the byte-order mark first and once a document, a single-byte encoding
+to each character's byte and a counted `?`, a multi-byte one to no bytes and
+its warning, and the labels to the standard's.
+`crates/tinker-pdf-xml/tests/encode_indexes.rs`'s
+`every_single_byte_index_encodes_as_published` reads each vendored
+`index-*.txt` itself and holds every single-byte encoding to it: each code
+point the index maps encodes to its first pointer plus 0x80, ASCII to itself,
+and every other code point is unencodable. `crates/tinker-pdf-content/src/layout_text.rs`'s unit tests
 hold the width tables to their files, the axes, the pitch, the leading, the
 segments, the caps and the order a segment is written in on hand-built pages,
 and a `cfg(test)` count holds the grid to one placement a character however a

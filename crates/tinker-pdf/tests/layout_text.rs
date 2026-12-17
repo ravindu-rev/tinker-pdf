@@ -18,8 +18,8 @@ use std::collections::BTreeMap;
 
 use epub_support::typeface::Face;
 use tinker_pdf::{
-    CharBoxes, Document, LayoutMode, LayoutOptions, LayoutWarning, LineEnding, PageBreak,
-    TextOptions,
+    CharBoxes, Document, LayoutMode, LayoutOptions, LayoutWarning, LineEnding, MultiByte,
+    PageBreak, SingleByte, TextEncoding, TextOptions,
 };
 use tinker_pdf_cos::build::{DocumentBuilder, Glyph, PlacedGlyph};
 
@@ -745,5 +745,201 @@ fn line_endings_and_page_breaks_frame_the_pages() {
     assert_eq!(
         String::from_utf8(doc.layout_text(0..3, &LayoutOptions::default()).bytes).expect("UTF-8"),
         assemble(0..3, "\n", "\u{c}")
+    );
+}
+
+/// `text` in UTF-16 after its byte-order mark, each code unit's bytes in the
+/// order `order` gives them: the Unicode Standard's §3.10 encoding scheme,
+/// built here.
+fn utf16(text: &str, order: fn(u16) -> [u8; 2]) -> Vec<u8> {
+    let mut out = order(0xFEFF).to_vec();
+    for unit in text.encode_utf16() {
+        out.extend_from_slice(&order(unit));
+    }
+    out
+}
+
+/// **The layout text is written in each encoding.** A page whose one row
+/// holds a Latin letter with an accent, the euro sign, a check mark, a
+/// Cyrillic letter and a character past U+FFFF — a glyph of the synthesised
+/// face standing for U+1F600 — is written in UTF-8 as the row's own bytes and
+/// in UTF-16 little- and big-endian as the bytes built here, the byte-order
+/// mark first and the last character a surrogate pair; a document of three
+/// pages carries one byte-order mark, at its start. A single-byte encoding
+/// writes each character's byte and a `?` for each it lacks, counted; a
+/// multi-byte one is unavailable and writes nothing; and a page with no text
+/// is no bytes in any encoding. The labels are the Encoding Standard's.
+#[test]
+fn the_layout_text_is_written_in_each_encoding() {
+    let drawn = "caf\u{e9} \u{20AC}5 \u{2713} \u{416} ";
+    let face = Face::new("Fixture Encodings", &format!("{drawn}#"));
+    let program = face.build();
+    let mut builder = DocumentBuilder::new();
+    assert!(builder.add_cid_font(b"F1", b"FixtureEncodings", &program));
+    let mut texts: Vec<(char, String)> = drawn.chars().map(|c| (c, c.to_string())).collect();
+    texts.push(('#', "\u{1F600}".to_string()));
+    let glyphs: Vec<PlacedGlyph<'_>> = texts
+        .iter()
+        .enumerate()
+        .map(|(i, (glyph, text))| PlacedGlyph {
+            glyph: Glyph {
+                id: face.glyph_of(*glyph).expect("the face covers the page"),
+                text,
+            },
+            x: ADVANCE * i as f64,
+            rise: 0.0,
+        })
+        .collect();
+    let mut content = Vec::new();
+    assert!(builder.glyph_run(
+        &mut content,
+        b"F1",
+        20.0,
+        [1.0, 0.0, 0.0, 1.0, 72.0, 700.0],
+        &glyphs
+    ));
+    builder.add_page(612.0, 792.0, |page| page.raw(&content));
+    builder.add_page(612.0, 792.0, |_| {});
+    let bytes = builder.finish();
+    let doc = written_support::authored("a row in every encoding", &bytes);
+    let page = doc.page(0).expect("a page");
+    // One row: the run's characters an advance apart, each in its own column.
+    let row = format!("{drawn}\u{1F600}\n");
+    let laid = |encoding: TextEncoding| {
+        page.layout_text(&LayoutOptions {
+            encoding,
+            ..LayoutOptions::default()
+        })
+    };
+
+    let utf8 = laid(TextEncoding::Utf8);
+    assert_eq!(utf8.bytes, row.as_bytes());
+    assert_eq!((utf8.unencodable, utf8.warnings.len()), (0, 0));
+    assert_eq!(
+        utf8,
+        page.layout_text(&LayoutOptions::default()),
+        "the default"
+    );
+    let little = laid(TextEncoding::Utf16Le);
+    assert_eq!(little.bytes, utf16(&row, u16::to_le_bytes));
+    assert_eq!(little.bytes[..2], [0xFF, 0xFE]);
+    assert_eq!(
+        little.bytes[little.bytes.len() - 6..],
+        [0x3D, 0xD8, 0x00, 0xDE, b'\n', 0x00],
+        "U+1F600 as a surrogate pair, then the line feed"
+    );
+    let big = laid(TextEncoding::Utf16Be);
+    assert_eq!(big.bytes, utf16(&row, u16::to_be_bytes));
+    assert_eq!(big.bytes[..4], [0xFE, 0xFF, 0x00, b'c']);
+    assert_eq!((little.unencodable, big.unencodable), (0, 0));
+
+    // A document: one byte-order mark, at its start, the pages' form feeds
+    // encoded with the rest; the empty page writes its break alone.
+    let document = format!("{row}\u{c}\u{c}");
+    for (encoding, order) in [
+        (
+            TextEncoding::Utf16Le,
+            u16::to_le_bytes as fn(u16) -> [u8; 2],
+        ),
+        (TextEncoding::Utf16Be, u16::to_be_bytes),
+    ] {
+        let options = LayoutOptions {
+            encoding,
+            ..LayoutOptions::default()
+        };
+        assert_eq!(
+            doc.layout_text(0..2, &options).bytes,
+            utf16(&document, order)
+        );
+        // A page with no text is no bytes, mark and all.
+        assert!(doc
+            .page(1)
+            .expect("a page")
+            .layout_text(&options)
+            .bytes
+            .is_empty());
+        assert!(doc.layout_text(2..2, &options).bytes.is_empty());
+        // Several ranges are one text, its mark once at the start.
+        assert_eq!(
+            doc.layout_text_ranges(&[1..2, 0..1], &options).bytes,
+            utf16(&format!("\u{c}{row}\u{c}"), order)
+        );
+    }
+    let in_turn = doc.layout_text_ranges(&[1..2, 0..9], &LayoutOptions::default());
+    assert_eq!(in_turn.bytes, format!("\u{c}{row}\u{c}\u{c}").as_bytes());
+
+    // windows-1252, by any of its labels: each character's byte, and a `?`
+    // for each it lacks, counted.
+    for label in [
+        "windows-1252",
+        "latin1",
+        "ISO-8859-1",
+        " us-ascii ",
+        "ascii",
+    ] {
+        assert_eq!(
+            TextEncoding::for_label(label),
+            Some(TextEncoding::SingleByte(SingleByte::Windows1252)),
+            "{label:?}"
+        );
+    }
+    let western = laid(TextEncoding::SingleByte(SingleByte::Windows1252));
+    assert_eq!(western.bytes, b"caf\xE9 \x805 ? ? ?\n");
+    assert_eq!(
+        western.unencodable, 3,
+        "the check mark, the zhe and U+1F600"
+    );
+    let cyrillic = laid(TextEncoding::SingleByte(SingleByte::Windows1251));
+    assert_eq!(cyrillic.bytes, b"caf? \x885 ? \xC6 ?\n");
+    assert_eq!(
+        cyrillic.unencodable, 3,
+        "the e acute, the check mark and U+1F600"
+    );
+
+    // A multi-byte encoding is named, unavailable, and writes nothing.
+    assert_eq!(
+        TextEncoding::for_label("sjis"),
+        Some(TextEncoding::MultiByte(MultiByte::ShiftJis))
+    );
+    let refused = laid(TextEncoding::MultiByte(MultiByte::ShiftJis));
+    assert!(refused.bytes.is_empty());
+    assert_eq!(
+        refused.warnings,
+        [LayoutWarning::EncodingUnavailable { name: "Shift_JIS" }]
+    );
+    let refused = doc.layout_text(
+        0..2,
+        &LayoutOptions {
+            encoding: TextEncoding::MultiByte(MultiByte::Big5),
+            ..LayoutOptions::default()
+        },
+    );
+    assert!(refused.bytes.is_empty());
+    assert_eq!(
+        refused.warnings,
+        [LayoutWarning::EncodingUnavailable { name: "Big5" }]
+    );
+
+    // The rest of the labels.
+    assert_eq!(TextEncoding::for_label("utf8"), Some(TextEncoding::Utf8));
+    assert_eq!(
+        TextEncoding::for_label("utf-16"),
+        Some(TextEncoding::Utf16Le)
+    );
+    assert_eq!(
+        TextEncoding::for_label("UTF-16BE"),
+        Some(TextEncoding::Utf16Be)
+    );
+    assert_eq!(
+        TextEncoding::for_label("koi8-r"),
+        Some(TextEncoding::SingleByte(SingleByte::Koi8R))
+    );
+    for none in ["replacement", "x-user-defined", "no-such-encoding", ""] {
+        assert_eq!(TextEncoding::for_label(none), None, "{none:?}");
+    }
+    assert_eq!(TextEncoding::Utf16Be.name(), "UTF-16BE");
+    assert_eq!(
+        TextEncoding::SingleByte(SingleByte::Windows1252).name(),
+        "windows-1252"
     );
 }

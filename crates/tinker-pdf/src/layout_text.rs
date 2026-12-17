@@ -43,8 +43,26 @@
 //! feed after each page, the last included — so a document's text splits
 //! back into its pages — or nothing. A page with no text writes no row, and
 //! its break.
+//!
+//! # Encodings
+//!
+//! The text is written in the encoding [`LayoutOptions::encoding`] names,
+//! each held to the published table its bytes come from: UTF-8 with no
+//! byte-order mark; UTF-16 in either byte order after the byte-order mark
+//! U+FEFF in it, so the bytes say their own order; or one of the Encoding
+//! Standard's single-byte encodings through §9's encoder over the indexes
+//! `tinker-pdf-xml` vendors. A character a single-byte encoding lacks is
+//! written as `?`, which every one of them maps to itself, and counted in
+//! [`LayoutText::unencodable`]. A multi-byte encoding is answered
+//! [`LayoutWarning::EncodingUnavailable`] and no bytes, never approximated by
+//! a single-byte one. An empty text is no bytes in every encoding.
+//! [`TextEncoding::for_label`] reads the standard's labels, so `iso-8859-1`,
+//! `latin1`, `ascii` and `us-ascii` name windows-1252, as every reader of the
+//! same bytes decodes them.
 
 use core::ops::Range;
+
+use tinker_pdf_xml::encoding::{lookup, Label, MultiByte, SingleByte};
 
 use tinker_pdf_content::layout_text::{grid, GridOptions, GridSegment};
 use tinker_pdf_content::{CharBoxes, TextLine};
@@ -94,6 +112,98 @@ pub struct LayoutOptions {
     /// What follows each page [`Document::layout_text`] writes: a form feed
     /// by default. [`Page::layout_text`] writes one page and no break.
     pub page_break: PageBreak,
+    /// The bytes the text is written in: UTF-8 by default.
+    pub encoding: TextEncoding,
+}
+
+/// The bytes layout text is written in (`docs/design/layout-text.md`,
+/// *Encodings*).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextEncoding {
+    /// UTF-8 (the Unicode Standard §3.9, D92), with no byte-order mark, which
+    /// the standard neither requires nor recommends for UTF-8.
+    #[default]
+    Utf8,
+    /// UTF-16 little-endian, after the byte-order mark U+FEFF in that order
+    /// (§3.9, D91, and §3.10's encoding scheme with its mark).
+    Utf16Le,
+    /// UTF-16 big-endian, after the byte-order mark U+FEFF in that order.
+    Utf16Be,
+    /// One of the Encoding Standard's single-byte encodings, through §9's
+    /// encoder over its vendored index.
+    SingleByte(SingleByte),
+    /// One of the Encoding Standard's multi-byte encodings, whose indexes
+    /// this build does not carry: answered
+    /// [`LayoutWarning::EncodingUnavailable`] and no bytes.
+    MultiByte(MultiByte),
+}
+
+impl TextEncoding {
+    /// The encoding `label` names, by the Encoding Standard's §4.2 (*get an
+    /// encoding*: ASCII white space trimmed, case ignored), so `latin1`,
+    /// `iso-8859-1`, `ascii` and `us-ascii` name windows-1252 and `utf-16`
+    /// UTF-16LE; `None` for a label the standard does not give, and for
+    /// `replacement` and `x-user-defined`, which no text is written in.
+    #[must_use]
+    pub fn for_label(label: &str) -> Option<TextEncoding> {
+        Some(match lookup(label)? {
+            Label::Utf8 => TextEncoding::Utf8,
+            Label::Utf16LittleEndian => TextEncoding::Utf16Le,
+            Label::Utf16BigEndian => TextEncoding::Utf16Be,
+            Label::SingleByte(single) => TextEncoding::SingleByte(single),
+            Label::Unsupported(name) => TextEncoding::MultiByte(MultiByte::named(name)?),
+            _ => return None,
+        })
+    }
+
+    /// The name the Encoding Standard gives the encoding.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            TextEncoding::Utf8 => "UTF-8",
+            TextEncoding::Utf16Le => "UTF-16LE",
+            TextEncoding::Utf16Be => "UTF-16BE",
+            TextEncoding::SingleByte(single) => single.name(),
+            TextEncoding::MultiByte(multi) => multi.name(),
+        }
+    }
+
+    /// `text` in this encoding, and how many of its characters the encoding
+    /// lacks and were written as `?`; `None` for a multi-byte encoding. An
+    /// empty text is no bytes.
+    fn encode(self, text: &str) -> Option<(Vec<u8>, usize)> {
+        if let TextEncoding::MultiByte(_) = self {
+            return None;
+        }
+        if text.is_empty() {
+            return Some((Vec::new(), 0));
+        }
+        let utf16 = |order: fn(u16) -> [u8; 2]| {
+            let mut out = Vec::with_capacity(2 * text.len() + 2);
+            out.extend_from_slice(&order(0xFEFF));
+            for unit in text.encode_utf16() {
+                out.extend_from_slice(&order(unit));
+            }
+            out
+        };
+        Some(match self {
+            TextEncoding::Utf8 => (text.as_bytes().to_vec(), 0),
+            TextEncoding::Utf16Le => (utf16(u16::to_le_bytes), 0),
+            TextEncoding::Utf16Be => (utf16(u16::to_be_bytes), 0),
+            TextEncoding::SingleByte(single) => {
+                let mut out = Vec::with_capacity(text.len());
+                let mut lacked = 0;
+                for c in text.chars() {
+                    out.push(single.encode(c).unwrap_or_else(|| {
+                        lacked += 1;
+                        b'?'
+                    }));
+                }
+                (out, lacked)
+            }
+            TextEncoding::MultiByte(_) => return None,
+        })
+    }
 }
 
 /// What ends each row of layout text (`docs/design/layout-text.md`, *Lines
@@ -149,10 +259,12 @@ impl PageBreak {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct LayoutText {
-    /// The text in UTF-8, each row ended by [`LayoutOptions::line_ending`],
-    /// and each page of a document's followed by its
-    /// [`LayoutOptions::page_break`].
+    /// The text in [`LayoutOptions::encoding`], each row ended by
+    /// [`LayoutOptions::line_ending`], and each page of a document's followed
+    /// by its [`LayoutOptions::page_break`].
     pub bytes: Vec<u8>,
+    /// How many characters the encoding lacks, each written as `?`.
+    pub unencodable: usize,
     /// What the layout could not write exactly.
     pub warnings: Vec<LayoutWarning>,
 }
@@ -169,6 +281,33 @@ pub enum LayoutWarning {
         /// The page, from 0.
         page: u32,
     },
+    /// The encoding asked for is one of the Encoding Standard's multi-byte
+    /// encodings, whose indexes this build does not carry: no bytes were
+    /// written, rather than the text in another encoding.
+    EncodingUnavailable {
+        /// The standard's name for it.
+        name: &'static str,
+    },
+}
+
+impl LayoutText {
+    /// `text` in `encoding`, with `warnings`: or no bytes and the warning
+    /// that the encoding is unavailable.
+    fn encoded(text: &str, encoding: TextEncoding, warnings: Vec<LayoutWarning>) -> LayoutText {
+        match encoding.encode(text) {
+            Some((bytes, unencodable)) => LayoutText {
+                bytes,
+                unencodable,
+                warnings,
+            },
+            None => LayoutText {
+                warnings: vec![LayoutWarning::EncodingUnavailable {
+                    name: encoding.name(),
+                }],
+                ..LayoutText::default()
+            },
+        }
+    }
 }
 
 impl Page {
@@ -181,12 +320,24 @@ impl Page {
     ///
     /// The grid reads [`Page::text_with`]; a row holds each line in the order
     /// the page's text reads it (ruling 14), a right-to-left line's segment in
-    /// logical order (see the module documentation of `layout_text`). A page
-    /// with no text is no bytes. A gap past the caps is written short and
-    /// named, [`LayoutWarning::Compressed`].
+    /// logical order (see the module documentation of `layout_text`). The
+    /// text is written in [`LayoutOptions::encoding`]. A page with no text is
+    /// no bytes. A gap past the caps is written short and named,
+    /// [`LayoutWarning::Compressed`].
     #[must_use]
     pub fn layout_text(&self, options: &LayoutOptions) -> LayoutText {
-        let mut out = LayoutText::default();
+        if let TextEncoding::MultiByte(_) = options.encoding {
+            return LayoutText::encoded("", options.encoding, Vec::new());
+        }
+        let (text, warnings) = self.layout_string(options);
+        LayoutText::encoded(&text, options.encoding, warnings)
+    }
+
+    /// The page's layout text before it is encoded, and its warnings.
+    fn layout_string(&self, options: &LayoutOptions) -> (String, Vec<LayoutWarning>) {
+        let mut text = String::new();
+        let mut warnings = Vec::new();
+        let ending = options.line_ending.as_str();
         match options.mode {
             LayoutMode::Raw => {
                 let page = self.text_with(&TextOptions {
@@ -194,9 +345,8 @@ impl Page {
                     ..options.text
                 });
                 for line in page.lines() {
-                    out.bytes.extend_from_slice(line.text.as_bytes());
-                    out.bytes
-                        .extend_from_slice(options.line_ending.as_str().as_bytes());
+                    text.push_str(&line.text);
+                    text.push_str(ending);
                 }
             }
             LayoutMode::Grid => {
@@ -214,24 +364,21 @@ impl Page {
                 let lines = page.lines();
                 let as_drawn = options.text.content_order;
                 for row in &laid.rows {
-                    let text = row.text_ordered(|segment| {
+                    text.push_str(&row.text_ordered(|segment| {
                         if as_drawn {
                             None
                         } else {
                             reading_order(segment, &lines)
                         }
-                    });
-                    out.bytes.extend_from_slice(text.as_bytes());
-                    out.bytes
-                        .extend_from_slice(options.line_ending.as_str().as_bytes());
+                    }));
+                    text.push_str(ending);
                 }
                 if laid.compressed {
-                    out.warnings
-                        .push(LayoutWarning::Compressed { page: self.index() });
+                    warnings.push(LayoutWarning::Compressed { page: self.index() });
                 }
             }
         }
-        out
+        (text, warnings)
     }
 }
 
@@ -241,20 +388,39 @@ impl Document {
     /// in document order, each followed by [`LayoutOptions::page_break`] — the
     /// last included. A range past the last page is cut to it; a page with no
     /// text, or one that does not open, writes no row, and its break. The
-    /// warnings are each page's, in the pages' order.
+    /// whole is written in [`LayoutOptions::encoding`], a UTF-16 byte-order
+    /// mark once at its start. The warnings are each page's, in the pages'
+    /// order.
     #[must_use]
     pub fn layout_text(&self, pages: Range<u32>, options: &LayoutOptions) -> LayoutText {
-        let mut out = LayoutText::default();
-        for index in pages.start..pages.end.min(self.page_count()) {
-            if let Some(page) = self.page(index) {
-                let laid = page.layout_text(options);
-                out.bytes.extend_from_slice(&laid.bytes);
-                out.warnings.extend(laid.warnings);
-            }
-            out.bytes
-                .extend_from_slice(options.page_break.as_str().as_bytes());
+        self.layout_text_ranges(core::slice::from_ref(&pages), options)
+    }
+
+    /// [`Document::layout_text`] over several ranges of pages, one after
+    /// another in the order given, as one text: each range cut to the last
+    /// page, each page followed by its break, and the whole written in
+    /// [`LayoutOptions::encoding`] — so a UTF-16 byte-order mark stands once,
+    /// at the start, however many ranges there are. A list of one range is
+    /// `layout_text` of it.
+    #[must_use]
+    pub fn layout_text_ranges(&self, ranges: &[Range<u32>], options: &LayoutOptions) -> LayoutText {
+        if let TextEncoding::MultiByte(_) = options.encoding {
+            return LayoutText::encoded("", options.encoding, Vec::new());
         }
-        out
+        let count = self.page_count();
+        let mut text = String::new();
+        let mut warnings = Vec::new();
+        for range in ranges {
+            for index in range.start..range.end.min(count) {
+                if let Some(page) = self.page(index) {
+                    let (laid, said) = page.layout_string(options);
+                    text.push_str(&laid);
+                    warnings.extend(said);
+                }
+                text.push_str(options.page_break.as_str());
+            }
+        }
+        LayoutText::encoded(&text, options.encoding, warnings)
     }
 }
 

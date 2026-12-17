@@ -149,6 +149,10 @@ pub use fonts::{
 /// through the EPUB reader's cascade, layout and painter.
 pub use html::{FromHtml, HtmlError, HtmlReport, PageBox};
 pub use layers::{LayerConfiguration, LayerNode, LayerTree, OptionalGroup};
+/// The encodings layout text is written in ([`TextEncoding`]): the Encoding
+/// Standard's single-byte and multi-byte encodings, by name, re-exported so a
+/// caller can name what it asks for (ruling 11).
+pub use layout_text::TextEncoding;
 /// Layout-preserving plain text, behind [`Page::layout_text`]: the page as a
 /// grid of fixed-width cells, or the content stream's order, its rows ended
 /// and a document's pages broken by [`Document::layout_text`] as the options
@@ -300,6 +304,7 @@ pub use tinker_pdf_cos::{
 /// asks that a caller be able to *name* what it is handed, and a re-export is
 /// that.
 pub use tinker_pdf_cos::{FontKind, ProgramKey};
+pub use tinker_pdf_xml::encoding::{MultiByte, SingleByte};
 pub use word_boxes::WordBoxOptions;
 
 /// The engine's own sRGB ICC profile (`docs/design/icc.md`, "A first-party
