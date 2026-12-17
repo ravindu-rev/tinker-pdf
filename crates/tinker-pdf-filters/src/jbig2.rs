@@ -29,6 +29,13 @@
 //! composited onto the page, and the caller draws the placeholder. Ruling 2
 //! degrades; it does not invent content.
 //!
+//! # A stand-alone file
+//!
+//! `file.rs` frames an embedded stream and its globals as Annex D's
+//! sequential organisation ([`stand_alone`]): D.4's header in front, the
+//! segments unchanged, and the end-of-page and end-of-file segments a PDF
+//! stream leaves out after them, so a file reads as its stream does.
+//!
 //! # Polarity
 //!
 //! JBIG2 is 1 = black (6.2.2). A 1-bit DeviceGray image is 0 = black. This
@@ -52,8 +59,10 @@ use crate::mq::{MqContexts, MqDecoder, MqRun};
 use crate::{Capability, FilterError, Warning};
 
 mod encode;
+mod file;
 
 pub use encode::{generic_encode, generic_region_segment, Jbig2EncodeError, Jbig2GenericSource};
+pub use file::{stand_alone, Jbig2FileError};
 
 /// Segment types (T.88 7.3, Table 34) this decoder distinguishes by name.
 mod kind {
@@ -6377,7 +6386,7 @@ mod tests {
     /// field was re-derived from clause 7.2 before it was trusted, which is
     /// where the segment offsets below come from.
     #[rustfmt::skip]
-    const ANNEX_H: [u8; 860] = [
+    pub(super) const ANNEX_H: [u8; 860] = [
         0x97, 0x4A, 0x42, 0x32, 0x0D, 0x0A, 0x1A, 0x0A, 0x01, 0x00, 0x00, 0x00,
         0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x18,
         0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0xE9, 0xCB,
@@ -6466,16 +6475,16 @@ mod tests {
     ///
     /// It is declared on page 0, which is T.88's way of saying shared, and
     /// ISO 32000-1 7.4.7 carries exactly this in .
-    const SHARED_DICTIONARY: std::ops::Range<usize> = 13..48;
+    pub(super) const SHARED_DICTIONARY: std::ops::Range<usize> = 13..48;
 
-    const PAGE_1: std::ops::Range<usize> = 13..400;
-    const PAGE_2: std::ops::Range<usize> = 400..682;
+    pub(super) const PAGE_1: std::ops::Range<usize> = 13..400;
+    pub(super) const PAGE_2: std::ops::Range<usize> = 400..682;
 
     /// Page 3, the refinement page. Segment 16 — the dictionary its own
     /// dictionary refines against — sits inside this range rather than before
     /// it, because it is declared on page 0 and the annex puts it where it is
     /// first needed.
-    const PAGE_3: std::ops::Range<usize> = 682..860;
+    pub(super) const PAGE_3: std::ops::Range<usize> = 682..860;
 
     /// **The picture T.88 Annex H.1 publishes for its generic region.**
     ///

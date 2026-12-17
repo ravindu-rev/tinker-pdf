@@ -658,6 +658,25 @@ MMR generic regions are not written *here* either, because `ccitt_g4_encode`
 is the coder 6.2.6 defers to and a second copy would be a second thing to get
 wrong.
 
+**And a stand-alone JBIG2 file from an embedded stream.** `jbig2_file` takes a
+stream in T.88's embedded organisation (D.3) and the bytes of the globals it
+shares, and frames them as Annex D's sequential organisation without touching
+a segment (`docs/design/image-files.md`, FT-29): D.4's header — the
+identification string, the flags with bit 0 set (sequential) and bit 1 clear
+(the page count known), a page count of 1 — the globals' segments, the
+stream's segments, then an end-of-page segment for the page the stream's page
+information segment is associated with and an end-of-file segment, each with
+no data and numbered one and two past the largest segment number the two
+hold. `jbig2_decode` of the file with no globals is the stream's with them. A
+stream that already ends its page or the file is ended once, and white space
+after an input's last segment is not a segment. What it cannot frame is
+refused by name, `Jbig2FileError`: an input opening with D.4's header
+(`NotEmbedded`), segments that do not read whole (`Truncated`), a stream with
+no page information segment (`NoPage`), a segment of another page, an end
+segment among the globals or an end-of-file segment before the stream's last
+(`Misplaced`), and numbers that leave none for the end segments
+(`Numbering`).
+
 **What adjudicates them is third-party data in both directions.** A round trip
 through this crate's own decoder proves the two halves of one misunderstanding
 agree, so it is never the claim:
@@ -1102,7 +1121,8 @@ file or a `PngEncodeError`), `PngWriter` (takes a `PngLayout`, or a
 `png_encode_bilevel`, `png_with_profile`, `ccitt_g4_encode`
 (takes a `CcittSource`, returns the coded bits or a `CcittEncodeError`),
 `tiff_fax` (takes a `TiffFax`, returns the file or a `TiffFaxError`),
-`jbig2_generic_encode` / `jbig2_generic_region_segment` (take a
+`jbig2_file` (takes an embedded stream and its globals, returns the file or a
+`Jbig2FileError`), `jbig2_generic_encode` / `jbig2_generic_region_segment` (take a
 `Jbig2GenericSource`, return the MQ bytes or the whole segment data, or a
 `Jbig2EncodeError`), with `MqEncoder` public beneath those two,
 `jpeg_encode` (takes a `JpegSource` and a `JpegOptions`, returns the whole
@@ -1506,7 +1526,12 @@ wants the reason to survive it.
   built with §7.3's own boolean encoder: prediction alone, a token partition
   that ends early, and every lossy refusal.
 - In-crate: `jbig2.rs` decodes T.88 Annex H.1's published datastream example
-  byte for byte; `mq.rs` holds Annex H.2's test sequence as a permanent
+  byte for byte, and `jbig2/file.rs` cuts each of its three pages as a PDF
+  embeds one — inline and split between a stream and its globals — and holds
+  the file it writes to decode as the stream does, its header to D.4 and,
+  for page 1, its bytes to the annex's own through that page's end
+  (`a_stand_alone_file_decodes_as_its_embedded_stream`,
+  `a_written_file_header_is_annex_ds`); `mq.rs` holds Annex H.2's test sequence as a permanent
   fixture, because the coder serves two codecs; **`qm.rs` holds T.81 K.4.1's,
   in both directions** — the published bytes decode to the published decisions
   and the published decisions encode to the published bytes — and that fixture
