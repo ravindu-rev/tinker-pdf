@@ -67,6 +67,7 @@ pub mod html;
 mod icc_destination;
 mod images;
 pub mod layers;
+mod links;
 pub mod markdown;
 pub mod mdp;
 mod netpbm;
@@ -142,6 +143,9 @@ pub use fonts::{FontProvider, FontRequest, SimpleFontProvider};
 /// through the EPUB reader's cascade, layout and painter.
 pub use html::{FromHtml, HtmlError, HtmlReport, PageBox};
 pub use layers::{LayerConfiguration, LayerNode, LayerTree, OptionalGroup};
+/// Links a page's text writes — URLs and e-mail addresses — behind
+/// [`Page::detected_links`].
+pub use links::{DetectedLink, DetectedLinkKind};
 /// Digital signatures, read (12.8), behind [`Document::signatures`].
 pub use mdp::{Change, Modification, Modifications, Touched};
 /// Output intents, the catalog's and (PDF 2.0) a page's: what

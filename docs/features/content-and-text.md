@@ -1169,6 +1169,46 @@ could not be read. `tools/tpdf/src/grep.rs`'s tests run it over `testdata/`:
 `outline-3level.pdf`'s outline, and the two encrypted fixtures named when no
 password is given.
 
+### Link detection
+
+`Page::detected_links()` finds the links a page's text writes and reports
+each as a `DetectedLink`: its `kind` (`DetectedLinkKind::Url`, `Www` or
+`Email`), its `text` as the page writes it, its `target`, and a `Quad` for
+each line it lies on, covering its glyphs there as a search hit's quad does,
+in user space. It reads `Page::text`, so lines are in logical order, and
+finds links in reading order, none inside another.
+
+- **A URL with a scheme** — a scheme of two characters at least, beginning
+  with a letter and not preceded by a letter or a digit, then `://` and a
+  host beginning with a letter or a digit — targets its text.
+- **A URL from `www.`** — not preceded by a letter, a digit, `.`, `-`, `_`,
+  `/` or `@`, then a domain of two labels at least — targets `http://` and
+  its text.
+- **An e-mail address** — a local part of letters, digits, `.`, `_`, `%`, `+`
+  and `-`, then `@` and a domain of two labels at least whose last holds a
+  letter and two characters — targets `mailto:` and the address; a
+  `mailto:` written before it is part of the link.
+
+Letters and digits are Unicode's, so an internationalised domain or path is
+found as written and its target keeps the characters outside ASCII. A URL
+runs over every character but white space, those RFC 3986 keeps out of a URI
+(`<`, `>`, `"`, `` ` ``, `{`, `}`, `|`, `\`, `^`), quotation marks and the
+ideographic punctuation that closes a phrase; then what ends a sentence is
+left out from its end — `.`, `,`, `:`, `;`, `!`, `?`, `'` and `*` — and a
+closing bracket it holds more of than of its opener, so `(see
+https://example.com/a)` is `https://example.com/a` and a URL ending
+`_(disambiguation)` keeps its own bracket.
+
+A block's lines are one paragraph, so a link runs on across a soft line
+break, onto the next line of its block, the break no part of it: a URL whose
+line ends in `-`, `_`, `~`, `&`, `=`, `%`, `+` or `#`, or in `/`, `?` or `:`
+where the next line's first word holds `/`, `?`, `=`, `&`, `#` or `%` — the
+rest of a path or a query; and an address whose line ends at its `@` or at a
+`-` in its domain, where the next line's first word makes it whole. Nothing
+else runs on: a dot ends a sentence as often as it splits a host, so a link
+ending a line before the next sentence stays the link it is, and one broken
+at a dot is found only as far as the break.
+
 ### Words and word boxes (UAX #29)
 
 `TextLine::words()` returns the line's words as `TextWord`s — the word's
@@ -1651,6 +1691,15 @@ times a size are at most 4.4 times those at that size, for more operators,
 a longer run of operands, deeper `q` and `BDC` nesting, more inline images, a
 form drawn more often and forms nested deeper, each with the device's calls
 counted from the shape and alike through `interpret`.
+
+`crates/tinker-pdf/tests/link_detection.rs` builds a page of Helvetica lines
+that write every kind of link — wrapped across a soft line break after a
+`/`, a `?` and a hyphen, in brackets, at a sentence's end, beside an address
+and after `mailto:` — and a page of prose that writes none, and holds
+`Page::detected_links` to exactly those links, in reading order, with their
+kinds, texts, targets and a quad a line computed from the characters
+`Page::text` reports, in both build configurations; `src/links.rs`'s unit
+tests hold each rule on single lines and pairs of lines.
 
 `crates/tinker-pdf-content/tests/regex_syntax.rs` holds the search pattern
 parser to its syntax: every construct the syntax admits and the tree it is
