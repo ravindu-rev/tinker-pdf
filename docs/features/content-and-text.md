@@ -1542,14 +1542,45 @@ for the Latin text before the word and another for the part of the word read
 first, which stand apart. Each `SelectionQuad` names its block and line; the
 quads come line by line in reading order and within a line in order along
 it. Every comparison is of numbers the page holds, ties broken by order, so
-the answers are the same on every target. Copying a selection's or a
-rectangle's text is [roadmap](../ROADMAP.md) row FT-23.
+the answers are the same on every target.
+
+**Copy.** `TextPage::selection_text(&selection)` is a selection's characters'
+texts line by line in reading order, each line's in its logical order (ruling
+14), and every line from the selection's first to its last joined by one line
+feed, U+000A, with none after the last — so a selection of a whole page copies
+`plain_text()` less its last line feed, the page's text putting no blank line
+between blocks either. `TextPage::rectangle_text((x0, y0, x1, y1))` is the
+characters inside a rectangle by the rectangle rule (option 8 of the
+extraction options, `tinker_pdf_content::text::inside`): the centre of a
+character's quad's enclosing rectangle inside it, edges included, and nothing
+inside a rectangle with a coordinate that is not a number or whose far edge is
+below its near one. They come in reading order and are joined as a selection's
+are, a line holding none of them contributing nothing, so the clip, the table
+reader and a copied rectangle agree on what a rectangle holds. A copy is the
+characters the page draws: nothing is rejoined, folded or added.
+
+**The frame.** A selection's points and a copied rectangle are in default user
+space, the space the page's quads are in. `Page::view_to_user(x, y,
+resolution)` carries a point on a picture of the page — a render at
+`resolution` pixels an inch, `y` down from its top-left corner, or word boxes
+in their frame — back into it, through the inverse of the transform
+`Page::render` and `Page::word_boxes` place the page with: `/Rotate`, the crop
+box's origin and the render's clamp for an enormous page included, a
+resolution that is not a finite positive number being 72.
+`Page::user_to_view` is its twin, carrying a point, or a quad's corners one at
+a time, onto the picture. A rectangle drawn on a turned page's picture is
+carried back corner by corner and its corners' least and greatest coordinates
+taken, since a turn swaps which corner is which.
 
 ```rust
 let text = page.text();
 if let Some(selection) = text.select((72.0, 700.0), (300.0, 640.0), Snap::Word) {
     for highlight in &selection.quads { /* highlight.quad, in user space */ }
+    println!("{}", text.selection_text(&selection));
 }
+let (u0, v0) = page.view_to_user(100.0, 200.0, 150.0);
+let (u1, v1) = page.view_to_user(400.0, 260.0, 150.0);
+println!("{}", text.rectangle_text((u0.min(u1), v0.min(v1), u0.max(u1), v0.max(v1))));
 ```
 
 ### Hyphen rejoining, opt-in
@@ -2211,9 +2242,18 @@ snaps extend to their unit and no further than a line; a selection across
 lines and blocks follows the content stream's order of blocks, the block
 read first drawn at the page's foot; and a point in a margin, between
 columns, past a line's end and inside two kerned glyphs' overlap hits the
-character the rule names, ties and all — in the default and `bundled-fonts`
-builds. `select.rs`'s unit tests hold the distance to a quad, turned and
-with no area, what is not there, and a column's progression.
+character the rule names, ties and all; a copy reads a right-to-left word's
+letters in logical order, a turned line as it reads, two blocks with no blank
+line between them and a whole page as `plain_text()` less its last line feed;
+and a rectangle copies the characters whose centres it holds, cutting two
+words, and the same on a page turned by `/Rotate 90`, the rectangle drawn on
+its picture and carried back through `Page::view_to_user`, the picture
+restated in the test — in the default and `bundled-fonts` builds.
+`select.rs`'s unit tests hold the distance to a quad, turned and with no
+area, what is not there, a column's progression, a copy's lines and a
+rectangle's edges. `determinism.rs`'s `selection_is_stable_across_targets`
+pins the hits, selections, copies and carried points of turned,
+right-to-left and rotated pages.
 
 `crates/tinker-pdf-content/tests/regex_match.rs` holds the matcher to what a
 match is: every construct over a line with its hits worked out by hand, the

@@ -527,6 +527,13 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "regex_search_is_stable_across_targets",
     },
+    // FT-23.3: hits, selections under each snap, their copies, rectangles
+    // copied and points carried to and from a picture, on turned and
+    // right-to-left pages.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "selection_is_stable_across_targets",
+    },
 ];
 
 /// `cargo xtask determinism`: the roster against its files.

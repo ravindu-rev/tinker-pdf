@@ -7537,3 +7537,129 @@ fn regex_search_is_stable_across_targets() {
          const REGEX_SEARCH: &str = \"{hash}\";\n"
     );
 }
+
+// ---- selection and copy (FT-23.3) --------------------------------------------
+
+/// What `selection_is_stable_across_targets` hashes: the hits, selections,
+/// copies and carried points of its pages, recorded from the first target it
+/// runs on, which prints the line to paste, and held on every other.
+const SELECTION: &str = "86103a6f254df17221a4eb79fd962255d4090fca9fcf6abed59c8af68f32ad1c";
+
+/// **Selection and copy give the same answers on every target** (FT-23.3,
+/// `docs/design/selection.md`): on each page of the word-box fingerprint's
+/// document — a left-to-right page with a line turned thirty degrees, a
+/// right-to-left line drawn in visual order, and the first page under
+/// `/Rotate 90` and a crop box — the character a grid of points over the
+/// crop box hits; the selection between pairs of its characters' centres
+/// under each snap, its ends, every quad's line and corners by their bits and
+/// its copied text; the text of the crop box's quarters by the rectangle
+/// rule; and the crop box's corners carried onto a picture at 72 and 150
+/// pixels an inch and back, by their bits, hashed together. Before it hashes,
+/// it holds each page's whole selection to copy `plain_text()` less its last
+/// line feed, so a copy that stops reading fails here rather than becoming
+/// the pin.
+#[test]
+fn selection_is_stable_across_targets() {
+    use tinker_pdf::{Snap, TextPosition};
+
+    let doc = word_box_document();
+    let mut answers = Vec::new();
+    let push_position = |answers: &mut Vec<u8>, position: Option<TextPosition>| match position {
+        Some(p) => {
+            answers.push(1);
+            for n in [p.block, p.line, p.char] {
+                answers.extend_from_slice(&(n as u64).to_be_bytes());
+            }
+        }
+        None => answers.push(0),
+    };
+    let mut quads = 0usize;
+    for index in 0..doc.page_count() {
+        let page = doc.page(index).expect("a page");
+        let text = page.text();
+        let (x0, y0, x1, y1) = page.crop_box();
+        for i in 0..=8 {
+            for j in 0..=8 {
+                let point = (
+                    x0 + (x1 - x0) * f64::from(i) / 8.0,
+                    y0 + (y1 - y0) * f64::from(j) / 8.0,
+                );
+                push_position(&mut answers, text.hit(point));
+            }
+        }
+        let centres: Vec<(f64, f64)> = text
+            .lines()
+            .iter()
+            .flat_map(|line| line.chars.iter())
+            .map(|c| {
+                let (a, b, c, d) = c.quad.bounds();
+                ((a + c) / 2.0, (b + d) / 2.0)
+            })
+            .collect();
+        let n = centres.len();
+        assert!(n >= 10, "page {index} reads {n} characters");
+        for (from, to) in [
+            (0, n - 1),
+            (n / 4, 3 * n / 4),
+            (3 * n / 4, n / 4),
+            (n / 2, n / 2),
+            (1, n - 2),
+        ] {
+            for snap in [Snap::Character, Snap::Word, Snap::Line] {
+                let selection = text
+                    .select(centres[from], centres[to], snap)
+                    .expect("a selection between two characters");
+                push_position(&mut answers, Some(selection.start));
+                push_position(&mut answers, Some(selection.end));
+                answers.extend_from_slice(&(selection.quads.len() as u64).to_be_bytes());
+                for q in &selection.quads {
+                    quads += 1;
+                    answers.extend_from_slice(&(q.block as u64).to_be_bytes());
+                    answers.extend_from_slice(&(q.line as u64).to_be_bytes());
+                    for (x, y) in [q.quad.ul, q.quad.ur, q.quad.ll, q.quad.lr] {
+                        answers.extend_from_slice(&x.to_bits().to_be_bytes());
+                        answers.extend_from_slice(&y.to_bits().to_be_bytes());
+                    }
+                }
+                answers.extend_from_slice(text.selection_text(&selection).as_bytes());
+                answers.push(0);
+            }
+        }
+        let whole = text
+            .select(centres[0], centres[n - 1], Snap::Line)
+            .expect("the page");
+        assert_eq!(
+            format!("{}\n", text.selection_text(&whole)),
+            text.plain_text(),
+            "page {index}: the whole page copies its text"
+        );
+        let (mx, my) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+        for rect in [
+            (x0, y0, mx, my),
+            (mx, y0, x1, my),
+            (x0, my, mx, y1),
+            (mx, my, x1, y1),
+        ] {
+            answers.extend_from_slice(text.rectangle_text(rect).as_bytes());
+            answers.push(0);
+        }
+        for resolution in [72.0, 150.0] {
+            for (x, y) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
+                let (vx, vy) = page.user_to_view(x, y, resolution);
+                let (ux, uy) = page.view_to_user(vx, vy, resolution);
+                for v in [vx, vy, ux, uy] {
+                    answers.extend_from_slice(&v.to_bits().to_be_bytes());
+                }
+            }
+        }
+    }
+    assert!(quads >= 45, "{quads} quads");
+    let hash = sha(&answers);
+    assert_eq!(
+        hash, SELECTION,
+        "the selections and copies are not the ones they were. If two targets \
+         disagree, this is a determinism bug; if selection changed on purpose, \
+         read its answers first, then paste:\n\n\
+         const SELECTION: &str = \"{hash}\";\n"
+    );
+}

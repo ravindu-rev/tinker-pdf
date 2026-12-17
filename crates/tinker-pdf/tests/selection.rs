@@ -597,3 +597,219 @@ fn a_point_beside_every_line_hits_the_nearest_character() {
     assert_eq!(text.hit((midway.0 - 1.0, y)), Some(a));
     assert_eq!(hit_text(&text, overlap), "b");
 }
+
+/// The characters of `text` whose quads' enclosing rectangles' centres
+/// `rect` holds, edges included, by the rectangle rule restated: in reading
+/// order, each line's in its order, the lines holding any joined by a line
+/// feed.
+fn held(text: &TextPage, (x0, y0, x1, y1): (f64, f64, f64, f64)) -> String {
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        let kept: String = line
+            .chars
+            .iter()
+            .filter(|c| {
+                let (cx, cy) = centre(&c.quad);
+                x0 <= cx && cx <= x1 && y0 <= cy && cy <= y1
+            })
+            .map(|c| c.text.as_str())
+            .collect();
+        if !kept.is_empty() {
+            lines.push(kept);
+        }
+    }
+    lines.join("\n")
+}
+
+/// The texts of the characters from `from` to `to` of `text`, in reading
+/// order, each line from the first to the last joined by a line feed: the
+/// copy restated from the positions.
+fn between(text: &TextPage, from: TextPosition, to: TextPosition) -> String {
+    let mut lines = Vec::new();
+    for (b, block) in text.blocks().iter().enumerate() {
+        for (l, line) in block.lines.iter().enumerate() {
+            if (b, l) < (from.block, from.line) || (b, l) > (to.block, to.line) {
+                continue;
+            }
+            let copied: String = line
+                .chars
+                .iter()
+                .enumerate()
+                .filter(|&(c, _)| (from..=to).contains(&at(b, l, c)))
+                .map(|(_, ch)| ch.text.as_str())
+                .collect();
+            lines.push(copied);
+        }
+    }
+    lines.join("\n")
+}
+
+/// **Copy returns the selected text in logical order.** A selection's text
+/// is its characters' texts line by line in reading order, each line's in
+/// the order `Page::text` reads it, the lines joined by one line feed with
+/// none after the last: across the end of a right-to-left word in a
+/// left-to-right line the word's letters come in the order they are read,
+/// not the order they are drawn; a turned line copies as an upright one; a
+/// selection over two blocks puts no blank line between them; and a whole
+/// page copies `plain_text()` less its last line feed.
+#[test]
+fn copy_returns_the_selected_text_in_logical_order() {
+    // A right-to-left word drawn in visual order inside a left-to-right line.
+    let drawn = format!("ab {} cd", visual(SHALOM));
+    let text = text_of(page(
+        "a right-to-left word copied",
+        &[run(&drawn, (40.0, 300.0), UPRIGHT)],
+    ));
+    the_line(&text, &format!("ab {SHALOM} cd"));
+    let copy = |text: &TextPage, from: TextPosition, to: TextPosition, snap: Snap| {
+        let selection = text
+            .select(on(text, from), on(text, to), snap)
+            .expect("a selection");
+        text.selection_text(&selection)
+    };
+    // From `a` to lamed: `ab `, then shin and lamed as they are read.
+    assert_eq!(
+        copy(&text, at(0, 0, 0), at(0, 0, 4), Snap::Character),
+        "ab \u{5E9}\u{5DC}"
+    );
+    assert_eq!(
+        copy(&text, at(0, 0, 0), at(0, 0, 4), Snap::Character),
+        between(&text, at(0, 0, 0), at(0, 0, 4))
+    );
+    // From vav into the Latin after it: vav, final mem, the space and `c`.
+    assert_eq!(
+        copy(&text, at(0, 0, 8), at(0, 0, 5), Snap::Character),
+        "\u{5D5}\u{5DD} c"
+    );
+    // The whole line, by its line snap.
+    assert_eq!(
+        copy(&text, at(0, 0, 4), at(0, 0, 4), Snap::Line),
+        text.lines()[0].text
+    );
+
+    // A line turned thirty degrees copies as it reads.
+    let turned = text_of(page(
+        "a turned line copied",
+        &[run("selection", (300.0, 300.0), (3.0f64.sqrt() / 2.0, 0.5))],
+    ));
+    the_line(&turned, "selection");
+    assert_eq!(
+        copy(&turned, at(0, 0, 2), at(0, 0, 6), Snap::Character),
+        "lecti"
+    );
+    assert_eq!(
+        copy(&turned, at(0, 0, 3), at(0, 0, 3), Snap::Word),
+        "selection"
+    );
+
+    // Two blocks, the first drawn at the foot of the page.
+    let blocks = text_of(page(
+        "two blocks copied",
+        &[
+            run("alpha one", (40.0, 200.0), UPRIGHT),
+            run("alpha two", (40.0, 170.0), UPRIGHT),
+            run("beta one", (40.0, 500.0), UPRIGHT),
+            run("beta two", (40.0, 470.0), UPRIGHT),
+        ],
+    ));
+    assert_eq!(blocks.blocks().len(), 2, "{:?}", blocks.plain_text());
+    assert_eq!(
+        copy(&blocks, at(0, 1, 6), at(1, 0, 3), Snap::Character),
+        "two\nbeta"
+    );
+    assert_eq!(
+        copy(&blocks, at(1, 0, 3), at(0, 0, 2), Snap::Word),
+        between(&blocks, at(0, 0, 0), at(1, 0, 3))
+    );
+    // The whole page: `plain_text()` less its last line feed, by positions
+    // and by a drag from the first character to the last.
+    let last = at(1, 1, 7);
+    let whole = blocks
+        .select_between(at(0, 0, 0), last, Snap::Character)
+        .expect("the page");
+    assert_eq!(
+        format!("{}\n", blocks.selection_text(&whole)),
+        blocks.plain_text()
+    );
+    assert_eq!(
+        format!("{}\n", copy(&blocks, at(0, 0, 0), last, Snap::Line)),
+        blocks.plain_text()
+    );
+}
+
+/// **A rectangle copies the characters whose centres it holds.** A rectangle
+/// from the centre of the `n` of `can't` to the centre of the `s` of `stop`,
+/// edges included, copies `n't s`, cutting both words, and one a hair
+/// narrower each way copies neither end; and on a page turned a quarter by
+/// `/Rotate 90`, a rectangle drawn on its picture around the same glyphs and
+/// carried back through `Page::view_to_user` copies the same text. The
+/// picture is restated here: a page turned a quarter clockwise, its crop box
+/// at the origin, shows the user point `(u, v)` at `(v s, u s)` at `s`
+/// pixels a point, which `Page::user_to_view` is held to and
+/// `Page::view_to_user` carries back.
+#[test]
+fn a_rectangle_copies_the_characters_whose_centres_it_holds() {
+    let bytes = page(
+        "a rectangle across two words",
+        &[
+            run("can't stop now", (40.0, 400.0), UPRIGHT),
+            run("the end", (40.0, 370.0), UPRIGHT),
+        ],
+    );
+    let text = text_of(bytes.clone());
+    assert_eq!(text.plain_text(), "can't stop now\nthe end\n");
+    let (n, s) = (
+        centre(&char_at(&text, at(0, 0, 2)).quad),
+        centre(&char_at(&text, at(0, 0, 6)).quad),
+    );
+    let rect = (n.0, n.1 - 1.0, s.0, s.1 + 1.0);
+    assert_eq!(text.rectangle_text(rect), "n't s");
+    assert_eq!(text.rectangle_text(rect), held(&text, rect));
+    let narrower = (n.0 + 0.5, rect.1, s.0 - 0.5, rect.3);
+    assert_eq!(text.rectangle_text(narrower), "'t ");
+    // Both lines, cut the same way.
+    let both = (n.0, 360.0, s.0, 420.0);
+    assert_eq!(text.rectangle_text(both), "n't s\ne end");
+    assert_eq!(text.rectangle_text(both), held(&text, both));
+    // A rectangle with a coordinate that is not a number holds nothing.
+    assert_eq!(text.rectangle_text((f64::NAN, 0.0, 600.0, 600.0)), "");
+
+    // The same page turned a quarter.
+    let document = Document::open(bytes.clone()).expect("it opens");
+    let mut editor = document.editor();
+    assert!(editor.rotate_page(0, 90), "the page turns");
+    let saved = editor.save(&tinker_pdf::WriteOptions::default());
+    let turned = written_support::rewritten("a turned page to copy from", &bytes, &saved);
+    let page = turned.page(0).expect("a page");
+    assert_eq!(page.rotation(), 90);
+    let text = page.text();
+    assert_eq!(text.plain_text(), "can't stop now\nthe end\n");
+    let resolution = 144.0;
+    let scale = resolution / 72.0;
+    let picture = |(u, v): (f64, f64)| (v * scale, u * scale);
+    for line in text.lines() {
+        for c in &line.chars {
+            let user = centre(&c.quad);
+            let shown = picture(user);
+            assert!(near(page.user_to_view(user.0, user.1, resolution), shown));
+            assert!(near(page.view_to_user(shown.0, shown.1, resolution), user));
+        }
+    }
+    // Drawn on the picture: around the centres of the `n` and the `s`, a
+    // pixel wider each way, which reaches no other glyph's centre.
+    let (a, b) = (
+        picture(centre(&char_at(&text, at(0, 0, 2)).quad)),
+        picture(centre(&char_at(&text, at(0, 0, 6)).quad)),
+    );
+    let drawn = (
+        a.0.min(b.0) - 1.0,
+        a.1.min(b.1) - 1.0,
+        a.0.max(b.0) + 1.0,
+        a.1.max(b.1) + 1.0,
+    );
+    let (u0, v0) = page.view_to_user(drawn.0, drawn.1, resolution);
+    let (u1, v1) = page.view_to_user(drawn.2, drawn.3, resolution);
+    let carried = (u0.min(u1), v0.min(v1), u0.max(u1), v0.max(v1));
+    assert_eq!(text.rectangle_text(carried), "n't s");
+    assert_eq!(text.rectangle_text(carried), held(&text, carried));
+}

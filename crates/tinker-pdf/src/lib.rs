@@ -247,7 +247,8 @@ pub use tinker_pdf_content::{
 pub use tinker_pdf_content::{PageFrame, TextFormat, TextWriter, TEXT_FORMAT_VERSION};
 /// Selection between two points on a page's text: [`TextPage::hit`],
 /// [`TextPage::select`] and [`TextPage::select_between`], snapped to
-/// characters, words or lines, boxed a quad a run along each line
+/// characters, words or lines, boxed a quad a run along each line, and
+/// copied by [`TextPage::selection_text`] and [`TextPage::rectangle_text`]
 /// (`docs/design/selection.md`). Re-exported so a caller can name what they
 /// take and hand back (ruling 11).
 pub use tinker_pdf_content::{Selection, SelectionQuad, Snap, TextPosition};
@@ -3896,6 +3897,51 @@ impl Page {
     #[must_use]
     pub fn pixel_size(&self, options: &RenderOptions) -> (u32, u32) {
         self.sheet().pixel_size(options)
+    }
+
+    /// A point on a picture of the page carried back into default user
+    /// space, the space a [`TextPage`]'s quads are in and a selection's
+    /// points and a copied rectangle are given in (`docs/design/selection.md`,
+    /// *The frame*): `(x, y)` in the pixels of a render at `resolution`
+    /// pixels an inch, `y` down from the picture's top-left corner, taken
+    /// through the inverse of the transform [`Page::render`] and
+    /// [`Page::word_boxes`] place the page with — `/Rotate`, the crop box's
+    /// origin and the render's clamp for an enormous page included. A
+    /// resolution that is not a finite positive number is 72.
+    #[must_use]
+    pub fn view_to_user(&self, x: f64, y: f64, resolution: f64) -> (f64, f64) {
+        let view = self.view_transform(resolution);
+        let determinant = view.a * view.d - view.b * view.c;
+        let (dx, dy) = (x - view.e, y - view.f);
+        (
+            (dx * view.d - dy * view.c) / determinant,
+            (dy * view.a - dx * view.b) / determinant,
+        )
+    }
+
+    /// A point of default user space carried onto a picture of the page at
+    /// `resolution` pixels an inch: where [`Page::render`] draws it, and
+    /// [`Page::view_to_user`]'s inverse. A quad's corners are carried out
+    /// one at a time.
+    #[must_use]
+    pub fn user_to_view(&self, x: f64, y: f64, resolution: f64) -> (f64, f64) {
+        self.view_transform(resolution).apply(x, y)
+    }
+
+    /// The transform a render at `resolution` pixels an inch places the page
+    /// with, at the scale the render draws at.
+    fn view_transform(&self, resolution: f64) -> Matrix {
+        let asked = if resolution.is_finite() && resolution > 0.0 {
+            resolution
+        } else {
+            72.0
+        };
+        let render = RenderOptions {
+            scale: asked / 72.0,
+            ..RenderOptions::default()
+        };
+        let (_, scale) = self.scales(&render);
+        tinker_pdf_render::page_view_transform(self.crop_box(), self.rotation(), scale)
     }
 
     /// The scale asked for and the scale that will be used, in that order

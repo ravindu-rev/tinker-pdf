@@ -52,12 +52,29 @@
 //! for each part the reader sees highlighted. The quads are listed line by
 //! line in reading order, and within a line in order along it.
 //!
+//! # Copy
+//!
+//! [`TextPage::selection_text`] is a selection's characters' texts, each line's
+//! in its order — logical order for a page `Page::text` read (ruling 14) —
+//! and every line from the selection's first to its last joined by one line
+//! feed, U+000A, with none after the last: so a selection of a whole page
+//! copies `plain_text()` less its last line feed, since the page's text puts
+//! no blank line between blocks either. [`TextPage::rectangle_text`] is the
+//! characters inside a rectangle by the rectangle rule
+//! (`docs/design/extraction-options.md`, option 8; [`crate::text::inside`]) —
+//! the centre of a character's quad's enclosing rectangle inside it, edges
+//! included, and nothing inside a rectangle with a coordinate that is not a
+//! number — in reading order, joined as a selection's are, a line holding
+//! none of them contributing nothing. A copy is the characters the page
+//! draws: nothing is rejoined, folded or added.
+//!
 //! A hit reads every character once; a selection reads each selected
 //! character a constant number of times and sorts each line it touches
-//! along the line. Every comparison is of numbers the page holds, ties
-//! broken by order, so the answers are the same on every target.
+//! along the line; a copy reads each character it copies once, and a
+//! rectangle every character once. Every comparison is of numbers the page
+//! holds, ties broken by order, so the answers are the same on every target.
 
-use crate::text::{Quad, TextLine, TextPage};
+use crate::text::{inside, Quad, TextLine, TextPage};
 use crate::words::{oriented_union, segments};
 
 /// How far a selection's ends reach.
@@ -216,6 +233,71 @@ impl TextPage {
             }
         }
         Some(Selection { start, end, quads })
+    }
+
+    /// The text of `selection`, copied (the module documentation, "Copy"):
+    /// its characters' texts line by line in reading order, each line's in
+    /// its order, the lines from its first to its last joined by a line feed
+    /// with none after the last. A selection whose ends the page does not
+    /// hold — one another page made — copies the characters it does hold
+    /// between them.
+    #[must_use]
+    pub fn selection_text(&self, selection: &Selection) -> String {
+        let (start, end) = (selection.start, selection.end);
+        let mut out = String::new();
+        let mut first = true;
+        for (block, b) in self.blocks().iter().enumerate() {
+            if block < start.block || block > end.block {
+                continue;
+            }
+            for (line, l) in b.lines.iter().enumerate() {
+                let here = (block, line);
+                if here < (start.block, start.line) || here > (end.block, end.line) {
+                    continue;
+                }
+                if !first {
+                    out.push('\n');
+                }
+                first = false;
+                for (char, c) in l.chars.iter().enumerate() {
+                    let at = TextPosition { block, line, char };
+                    if start <= at && at <= end {
+                        out.push_str(&c.text);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// The text of the characters inside `rect`, `(x0, y0, x1, y1)` in the
+    /// space the page's quads are in, by the rectangle rule (the module
+    /// documentation, "Copy"): in reading order, each line's in its order,
+    /// the lines holding any of them joined by a line feed with none after
+    /// the last. A rectangle with a coordinate that is not a number, or whose
+    /// far edge is below its near one, holds nothing.
+    #[must_use]
+    pub fn rectangle_text(&self, rect: (f64, f64, f64, f64)) -> String {
+        let mut out = String::new();
+        let mut first = true;
+        for line in self.lines() {
+            let mut kept = line
+                .chars
+                .iter()
+                .filter(|c| inside(rect, &c.quad))
+                .peekable();
+            if kept.peek().is_none() {
+                continue;
+            }
+            if !first {
+                out.push('\n');
+            }
+            first = false;
+            for c in kept {
+                out.push_str(&c.text);
+            }
+        }
+        out
     }
 
     /// The line `position` is in, where the page has it.
@@ -528,5 +610,54 @@ mod tests {
         // Unselected characters between selected ones along the column part
         // their runs.
         assert_eq!(runs(&down, 0, 2).len(), 1);
+    }
+
+    /// A selection copies its characters line by line in reading order, a
+    /// line feed between two lines and none after the last; the whole page
+    /// copies `plain_text()` less its last line feed, the lines of two
+    /// blocks joined by one line feed, as the page's text joins them.
+    #[test]
+    fn a_selection_copies_its_lines_in_reading_order() {
+        let p = page(vec![
+            vec![
+                line("abcd", (0.0, 100.0), RIGHT),
+                line("efgh", (0.0, 80.0), RIGHT),
+            ],
+            vec![line("ijkl", (0.0, 10.0), RIGHT)],
+        ]);
+        let copy = |from, to, snap| {
+            let selection = p.select_between(from, to, snap).expect("a selection");
+            p.selection_text(&selection)
+        };
+        assert_eq!(copy(at(0, 0, 1), at(0, 0, 2), Snap::Character), "bc");
+        assert_eq!(
+            copy(at(1, 0, 1), at(0, 0, 2), Snap::Character),
+            "cd\nefgh\nij"
+        );
+        assert_eq!(copy(at(0, 1, 2), at(0, 1, 2), Snap::Line), "efgh");
+        let whole = copy(at(0, 0, 0), at(1, 0, 3), Snap::Character);
+        assert_eq!(format!("{whole}\n"), p.plain_text());
+    }
+
+    /// A rectangle copies the characters whose quads' centres it holds,
+    /// edges included, in reading order, a line holding none contributing
+    /// nothing; a rectangle with a coordinate that is not a number, or
+    /// turned inside out, holds nothing.
+    #[test]
+    fn a_rectangle_copies_the_characters_whose_centres_it_holds() {
+        let p = page(vec![
+            vec![
+                line("abcd", (0.0, 100.0), RIGHT),
+                line("efgh", (0.0, 80.0), RIGHT),
+            ],
+            vec![line("ijkl", (0.0, 10.0), RIGHT)],
+        ]);
+        // Centres at x = 2.5, 7.5, 12.5, 17.5 and y = line + 3.
+        assert_eq!(p.rectangle_text((5.0, 0.0, 15.0, 200.0)), "bc\nfg\njk");
+        assert_eq!(p.rectangle_text((7.5, 83.0, 12.5, 103.0)), "bc\nfg");
+        assert_eq!(p.rectangle_text((7.6, 83.0, 12.4, 103.0)), "");
+        assert_eq!(p.rectangle_text((0.0, 50.0, 100.0, 200.0)), "abcd\nefgh");
+        assert_eq!(p.rectangle_text((f64::NAN, 0.0, 100.0, 200.0)), "");
+        assert_eq!(p.rectangle_text((15.0, 0.0, 5.0, 200.0)), "");
     }
 }

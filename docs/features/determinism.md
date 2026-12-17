@@ -449,6 +449,18 @@ arithmetic on the page's quads and every `textangle` the engine's own `atan2`
 angle and polygons and a right-to-left line, so pages that stop reading fail
 rather than become the pin.
 
+**Selection and copy are pinned by their answers.**
+`selection_is_stable_across_targets` reads the word-box fingerprint's pages
+(`docs/design/selection.md`) and hashes the character a grid of points over
+each crop box hits; the selection between pairs of characters' centres under
+each snap — its ends, each quad's line and its corners by their bits, and its
+copied text; the text of the crop box's quarters by the rectangle rule; and
+the crop box's corners carried onto a picture at 72 and 150 pixels an inch and
+back, by their bits — to a committed value (`SELECTION`). Every comparison is
+of numbers the page holds, ties broken by order. Before it hashes, it holds
+each page's whole selection to copy `plain_text()` less its last line feed, so
+a copy that stops reading fails rather than becoming the pin.
+
 **Links written from detected links are pinned as a file.**
 `created_links_are_the_same_bytes_on_every_target` writes the links a built
 page's text writes — drawn through a face the test synthesises, so both
