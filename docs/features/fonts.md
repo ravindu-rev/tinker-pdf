@@ -2408,7 +2408,7 @@ holds none yet:
 | Latin, Ethiopic | text-rendering-tests sections `CMAP-1`, `CMAP-2`, `GSUB-1`, `GSUB-2`, `GPOS-1`–`GPOS-4`: 48 cases, 38 of them discriminating against an implementation with no shaper at all |
 | Hebrew, Arabic and every other bidirectional script, for **direction only** | `BidiTest.txt` and `BidiCharacterTest.txt` in full — 861 948 resolutions — both again through `bidi::order_units` (the drawing direction for a line given as units), and every visual order `BidiCharacterTest.txt` states read back through `bidi::logical_order`, the entry point text extraction calls (ruling 14). This says the levels and the visual order are right; it says nothing about the glyphs |
 | Arabic *shaping* | `SHARAN-1`: six words of Urdu in Nasta‘līq, reproduced glyph for glyph and position for position. It is the corpus's only Arabic-script section, so joining, `rlig` and cursive attachment are adjudicated **for one face of one style of one language**. Naskh, and the vowelled Arabic of a Qur'an, have no fixture here |
-| Balinese, Kannada, Tai Tham | `SHBALI`, `SHKNDA`, `SHLANA`: 333 cases. `crates/tinker-pdf-shape/tests/text_rendering.rs`'s `PASSING` holds the number reproduced per section and is a ratchet — it may rise and may not fall — and its `TRIAGE` says of each remaining failure whether the glyph *set*, their *order* or only a *position* is wrong |
+| Balinese, Kannada, Tai Tham | `SHBALI`, `SHKNDA`, `SHLANA`: 333 cases in sixteen sections, every one counted. Eleven sections reproduce every case; `SHLANA-1`, `SHLANA-2`, `SHLANA-7`, `SHLANA-8` and `SHLANA-10` are short by exactly the twenty-one cases the vendored face cannot produce, which stay counted (H-146, below). `crates/tinker-pdf-shape/tests/text_rendering.rs`'s `PASSING` holds the number reproduced per section and is a ratchet — it may rise and may not fall — its `WHOLE` names the sections reproduced whole, and its `TRIAGE` says of each case not reproduced whether the glyph *set*, their *order* or only a *position* is wrong |
 | Every other Brahmic and Southeast Asian script — Devanagari, Bengali, Gujarati, Gurmukhi, Malayalam, Odia, Sinhala, Tamil, Telugu, Myanmar, Khmer, Lao, Thai, Javanese, Sundanese, Tibetan, Tagalog and the rest — and Syriac, N'Ko, Mongolian, Adlam, Thaana, Mandaic, Hanifi Rohingya, Phags-pa | **shaped, and unverified.** The cluster models run over them: the OpenType Indic model's syllables over Devanagari, Bengali, Gujarati, Gurmukhi, Malayalam, Odia, Tamil and Telugu where the face declares the script, and the Universal Shaping Engine's elsewhere, driven by the Unicode properties — and so do the canonical decomposition, which reaches every two-part vowel in Devanagari, Bengali, Oriya, Tamil, Telugu, Malayalam and Sinhala, and the canonical ordering after it. No fixture in either vendored corpus contains a face for any of them, and none in their upstreams or in HarfBuzz's suite is one ruling 13 admits (below). What that produces is deterministic and plausible; nothing in this repository says it is right |
 | None yet | **Person-written expectations** (H-64): `crates/tinker-pdf-shape/tests/person_written.rs` reads every case a reader of a script wrote under `data/person-written`, in the format [design/shaping.md](../design/shaping.md)'s *Person-written expectations* fixes, refuses one without its provenance, shapes it through `Shaper::shape_text` and holds it glyph by glyph — each glyph, its cluster and where it is drawn, exactly. `PERSON_WRITTEN` is its per-script ratchet and is empty: no case is delivered, so no script has left the row above |
 
@@ -2438,6 +2438,10 @@ above:
   `OUT_OF_CANONICAL_ORDER`, and
   `the_cases_typed_out_of_canonical_order_keep_their_rows` holds each to its
   fixture.
+- **`rphf` asks whether the syllable has a base for the repha**: a
+  word-final `RA` + halant is a dead consonant and not a reph (`SHKNDA-2/7`),
+  in a syllable the Universal Shaping Engine's plan shapes as in one the
+  OpenType Indic model does.
 - **Two pre-base characters in one syllable come out in the reverse of the
   order they were typed.** Tai Tham `SHLANA-6/2` and `SHLANA-6/4` each have
   `U+1A55 CONSONANT SIGN MEDIAL RA` beside a pre-base vowel, and keeping their
@@ -2446,10 +2450,6 @@ above:
 
 What it does **not** do, each named so it is a backlog and not a mystery:
 
-- **`rphf` asks whether the syllable has a base for the repha**: a
-  word-final `RA` + halant is a dead consonant and not a reph (`SHKNDA-2/7`),
-  in a syllable the Universal Shaping Engine's plan shapes as in one the
-  OpenType Indic model does.
 - **Tai Tham's residue is one glyph and six positions, and the face cannot
   draw either.** `TestShapeLana`'s gid311 (`uni1A78`) is expected where this
   crate produces gid314, the glyph `cmap` gives U+1A7B, in fifteen cases, and

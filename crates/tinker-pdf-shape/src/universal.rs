@@ -6,7 +6,9 @@
 //! here is the part the vendored fixtures adjudicate, and
 //! `docs/features/fonts.md` says by name which scripts that leaves shaped but
 //! unverified. Nothing here is claimed beyond what SHBALI, SHKNDA and SHLANA
-//! check.
+//! check, and they check it whole but for the twenty-one Tai Tham cases the
+//! vendored face cannot produce, which `tests/text_rendering.rs` keeps counted
+//! (H-146).
 //!
 //! # The one thing a Brahmic shaper must do that a Latin one need not
 //!
@@ -59,13 +61,18 @@
 //! | The halant moves the reordering insertion point again | 3 |
 //! | The reordering pause is skipped altogether | 2 |
 //! | Canonical decomposition is switched off | 2 |
+//! | The OpenType Indic model is switched off, Kannada shaped by this module's plan | 5 |
 //!
 //! The first is caught by this module's own unit test as well as by
-//! `tests/text_rendering.rs` and `tests/fingerprints.rs`; the other two are
+//! `tests/text_rendering.rs` and `tests/fingerprints.rs`; the next two are
 //! caught only by those, because both defects are in `crate::shape`'s *use* of
 //! this module and [`reorder`] answers correctly for the categories it is
 //! handed either way. That asymmetry is the reason the conformance suite is
-//! the guard and the unit tests are the explanation.
+//! the guard and the unit tests are the explanation. The fourth is caught by
+//! `crate::shape`'s plan test, by `tests/fingerprints.rs`, and by three of
+//! `tests/text_rendering.rs`'s: the cases reproduced, the triage, which then
+//! holds `SHKNDA-2`'s six beside the twenty-one the vendored Tai Tham face
+//! cannot produce, and the sections claimed whole, `SHKNDA-2` among them.
 //!
 //! # Why the syllable outlives this module
 //!

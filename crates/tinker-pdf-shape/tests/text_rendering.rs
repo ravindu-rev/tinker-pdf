@@ -33,13 +33,14 @@
 //!
 //! # What runs, and what does not
 //!
-//! The milestones of `docs/design/shaping.md` graded here do **not** all
-//! pass:
+//! The milestones of `docs/design/shaping.md` graded here:
 //!
 //! - milestone 2 on the CMAP, GSUB and GPOS sections;
 //! - milestone 4 on the Arabic-script ones, of which this corpus has exactly
 //!   one — SHARAN-1, six words of Urdu set in Nasta‘līq;
-//! - milestone 5 on the sixteen Brahmic ones, SHBALI, SHKNDA and SHLANA;
+//! - milestone 5 on the sixteen Brahmic ones, SHBALI, SHKNDA and SHLANA,
+//!   eleven of them whole and five short by exactly the cases the vendored
+//!   face cannot produce, which the owner's ruling keeps counted (H-146);
 //! - *AAT shaping*'s on the forty-one `MORX` sections, each a face built for
 //!   Apple's layout, carrying a `morx` and no `GSUB` or `GPOS`, whose chain
 //!   `Shaper::shape` runs.
@@ -745,81 +746,63 @@ const MAX_DELTA: i32 = 1;
 ///
 /// # Read this table before believing anything else in this file
 ///
-/// For every section milestones 1 to 4 are graded on, and every `MORX`
-/// section *AAT shaping* is, the number here **is** the section's case count,
-/// and [`every_section_this_crate_claims_is_whole`] asserts that separately so
-/// it cannot drift. Those sections pass outright.
+/// For every section milestones 1 to 4 are graded on, every `MORX` section
+/// *AAT shaping* is, and eleven of the sixteen Brahmic sections milestone 5
+/// is, the number here **is** the section's case count, and
+/// [`every_section_this_crate_claims_is_whole`] asserts that separately, from
+/// [`WHOLE`], so it cannot drift. Those sections pass outright.
 ///
-/// The sixteen Brahmic ones do not, and this is where that is said. They are
-/// milestone 5's, whose exit criterion in `docs/design/shaping.md` is *"every
-/// text-rendering-tests USE section, counted"* — and it is **not met**. Eleven
-/// of the sixteen pass whole; the rest do not. Running them anyway, with the
-/// number pinned, is deliberate and is the alternative to two worse options:
-/// declining them, which would hide that most of their cases already pass, and
-/// asserting only that they do not crash, which would let the number fall
-/// silently.
+/// The other five Brahmic sections — `SHLANA-1`, `SHLANA-2`, `SHLANA-7`,
+/// `SHLANA-8` and `SHLANA-10` — are short by exactly the twenty-one cases
+/// [`TRIAGE`] holds, every one a case the vendored face cannot produce. The
+/// owner's ruling keeps such a case counted, in `TRIAGE` and in this table's
+/// shortfall, rather than declining it (H-146), and that is how milestone 5's
+/// exit in `docs/design/shaping.md`, *"every text-rendering-tests USE
+/// section, counted"*, is met: every Brahmic section runs, and
+/// [`every_section_this_crate_claims_is_whole`] counts each one whole or
+/// short by its `TRIAGE` rows alone.
 ///
 /// So the number is a ratchet. It may go up, and every increase moves a row
 /// here in the commit that earned it. It may not go down.
 ///
-/// # What the shortfall is, now that three of it have been closed
+/// # What the Brahmic numbers rest on
 ///
-/// Four things moved these numbers from 223 to 261, and the largest was the
-/// one nobody had named:
-///
-/// - **The halant no longer moves the reordering insertion point.** A pre-base
-///   vowel now goes in front of the whole conjunct rather than in front of the
-///   consonant it attaches to, which is what `SHBALI-2/1` expects. Thirty
-///   cases across six sections.
-/// - **The reordering permutation is computed over the glyphs.** It was
-///   computed over the characters and skipped whenever substitution had
-///   changed their number, which is exactly the clusters that needed it.
+/// - **The reordering insertion point.** A pre-base vowel goes in front of the
+///   whole conjunct rather than in front of the consonant it attaches to,
+///   which is what `SHBALI-2/1` expects.
+/// - **The reordering permutation is computed over the glyphs**, through the
+///   category each one carries from its character, so it holds in the
+///   clusters where substitution has changed their number.
 /// - **Canonical decomposition**, of the Brahmic characters that have one.
 ///   `U+1B40 BALINESE VOWEL SIGN TALING TEDUNG` is `Left_And_Right` — drawn on
 ///   *both* sides of its consonant — and its left half only becomes something
 ///   that can be moved once the character is `U+1B3E` (`Left`) and `U+1B35`
-///   (`Right`). Five cases, which is worth recording: it was named as the
-///   single largest cause and it was not.
-/// - **Two pre-base characters in one syllable stay reversed.** That was an
-///   open guess with "no case in the vendored corpus has two" beside it;
-///   `SHLANA-6/2` and `SHLANA-6/4` have two, and expect the reversal. Keeping
-///   their typed order was tried and costs three cases.
-///
-/// A fifth then moved them from 261 to 298: **a Brahmic run keeps the advance
-/// the face gave a spacing matra**, which took `SHKNDA-3` from 0 of 31 to 30
-/// and `SHKNDA-2` from 4 of 16 to 8, and made `SHKNDA-1` and `SHBALI-2` whole.
-///
-/// # What is left, and which section each shortfall accounts for
-///
-/// [`TRIAGE`] is now the itemised answer and it should be read first; this is
-/// the account of it. **The prose that stood here was wrong and the triage is
-/// what says so**, which is worth leaving visible: it named *"the Indic
-/// shaper's base-finding"* — `rphf`, `half` and `blwf` applying at one
-/// position of a syllable rather than over the whole of it — as the cause of
-/// `SHKNDA-3` at 0 of 31 and `SHKNDA-2` at 4 of 16. `SHKNDA-3` was a mark
-/// advance and is now 30 of 31.
-///
-/// - **`GSUB` accounts for fifteen of the twenty-one**, spread over
-///   `SHLANA-10` (nine), `SHLANA-2` (three), `SHLANA-8` (two) and `SHLANA-7`
-///   (one): one glyph the vendored face cannot produce, which [`TRIAGE`]
-///   keeps by the owner's ruling (H-146).
-/// - **Kannada accounts for none.** The three Kannada sections are whole:
-///   `SHKNDA-2`'s matra that has to be next to its base before the
-///   presentation features run is put there by the OpenType Indic model's
-///   initial reordering (`crate::indic`), which Tai Tham's plan does not run.
-/// - **Reordering accounts for none.** Wherever the glyphs are right, so is
-///   their sequence.
-/// - **Positioning accounts for six**, five in `x` and one in `y`, all of
-///   them in Tai Tham.
-/// - **Canonical ordering accounts for none.** A Brahmic run's marks are put
-///   in canonical order after the decomposition above, so the run reaches the
+///   (`Right`).
+/// - **Canonical ordering**, after the decomposition, so a run reaches the
 ///   cluster model in NFD wherever the face draws every part. The eight cases
 ///   typed out of that order pass as typed
 ///   ([`the_cases_typed_out_of_canonical_order_keep_their_rows`]).
-/// - The syllable rule, stated as a simplification in `crate::universal`. Its
-///   categories are USE's own classes; the grammar that reads them is
-///   `docs/design/shaping.md`'s *The cluster grammar*, and the `set` column
-///   above is where the simplification's cost is visible.
+/// - **Two pre-base characters in one syllable stay reversed**, as
+///   `SHLANA-6/2` and `SHLANA-6/4` expect; keeping their typed order costs
+///   three cases.
+/// - **A Brahmic run keeps the advance the face gave a spacing matra**, whose
+///   cumulative `hmtx` sum `SHKNDA-3`'s positions are.
+/// - **The OpenType Indic model shapes Kannada** (`crate::indic`): its
+///   initial reordering puts a matra next to its base before the presentation
+///   features run, as `SHKNDA-2` wants and Tai Tham's plan does not, so the
+///   three Kannada sections are whole.
+///
+/// # What the shortfall is
+///
+/// [`TRIAGE`] itemises it, and all of it is Tai Tham's face's:
+///
+/// - **`GSUB`, fifteen**, over `SHLANA-10` (nine), `SHLANA-2` (three),
+///   `SHLANA-8` (two) and `SHLANA-7` (one): one glyph, gid311, the vendored
+///   face cannot produce from these texts.
+/// - **Positioning, six**, five in `x` and one in `y`: a mark the fixtures
+///   draw unattached, which the face's own `GPOS` attaches.
+/// - **Reordering, none.** Wherever the glyphs are right, so is their
+///   sequence.
 const PASSING: &[(&str, usize)] = &[
     ("CMAP-1", 4),
     ("CMAP-2", 2),
@@ -887,15 +870,18 @@ const PASSING: &[(&str, usize)] = &[
     ("MORX-42", 1),
 ];
 
-/// The sections that must pass **whole**, so that milestone 5's partial state
-/// can never be mistaken for milestone 4's complete one, nor *AAT shaping*'s.
+/// The sections that must pass **whole**: every section [`PASSING`] lists of
+/// which this crate reproduces every case, eleven Brahmic ones among them, so
+/// that a Brahmic section short by what the vendored face cannot produce is
+/// never mistaken for a whole one, and a whole one never falls unseen.
 const WHOLE: &[&str] = &[
     "CMAP-1", "CMAP-2", "GPOS-1", "GPOS-2", "GPOS-3", "GPOS-4", "GSUB-1", "GSUB-2", "SHARAN-1",
-    "MORX-1", "MORX-2", "MORX-3", "MORX-4", "MORX-5", "MORX-6", "MORX-7", "MORX-8", "MORX-9",
-    "MORX-10", "MORX-11", "MORX-12", "MORX-13", "MORX-14", "MORX-16", "MORX-17", "MORX-18",
-    "MORX-19", "MORX-20", "MORX-21", "MORX-22", "MORX-23", "MORX-25", "MORX-26", "MORX-27",
-    "MORX-28", "MORX-29", "MORX-30", "MORX-31", "MORX-32", "MORX-33", "MORX-35", "MORX-37",
-    "MORX-38", "MORX-39", "MORX-40", "MORX-41", "MORX-42",
+    "SHBALI-1", "SHBALI-2", "SHBALI-3", "SHKNDA-1", "SHKNDA-2", "SHKNDA-3", "SHLANA-3", "SHLANA-4",
+    "SHLANA-5", "SHLANA-6", "SHLANA-9", "MORX-1", "MORX-2", "MORX-3", "MORX-4", "MORX-5", "MORX-6",
+    "MORX-7", "MORX-8", "MORX-9", "MORX-10", "MORX-11", "MORX-12", "MORX-13", "MORX-14", "MORX-16",
+    "MORX-17", "MORX-18", "MORX-19", "MORX-20", "MORX-21", "MORX-22", "MORX-23", "MORX-25",
+    "MORX-26", "MORX-27", "MORX-28", "MORX-29", "MORX-30", "MORX-31", "MORX-32", "MORX-33",
+    "MORX-35", "MORX-37", "MORX-38", "MORX-39", "MORX-40", "MORX-41", "MORX-42",
 ];
 
 /// Which one thing is wrong with a case this crate does not reproduce.
@@ -983,17 +969,17 @@ fn verdict(ours: &[(u16, i32, i32)], expected: &[(Option<u16>, i32, i32)]) -> Wr
 /// # This table is the shortfall, itemised
 ///
 /// [`PASSING`] says *how many* cases each section reproduces; this says what
-/// is wrong with each one that it does not, which is the thing a person
-/// picking up milestone 5 actually needs. It is asserted as an exact set for
+/// is wrong with each one that it does not. It is asserted as an exact set for
 /// the same reason `PASSING` is a ratchet: a row that changes verdict is a
 /// finding, and a row that vanishes is progress that has to be claimed in the
-/// commit that earned it.
+/// commit that earned it. Every row is one the owner's ruling keeps (H-146,
+/// below), and [`every_section_this_crate_claims_is_whole`] counts each
+/// Brahmic section short by its rows here and by nothing else.
 ///
 /// # What it says, measured and not expected
 ///
 /// Twenty-one rows, all Tai Tham's: **15 `set`, 5 `advance`, 1 `offset`**,
-/// and no `order`. The shape of what is left is the finding, and it is not the
-/// shape the docs predicted.
+/// and no `order`.
 ///
 /// - **The residue is mostly `GSUB`.** Fifteen of twenty-one are the wrong
 ///   glyphs, not the wrong places, and they are one glyph (below).
@@ -1105,6 +1091,11 @@ const TRIAGE: &[(&str, Wrong)] = &[
     ("SHLANA-10/47", Wrong::Set), // H-146: gid311 for U+1A7B, which the face cannot make
 ];
 
+/// The cases this crate does not reproduce are exactly [`TRIAGE`]'s, each with
+/// its verdict, and as many as [`PASSING`]'s shortfall: the twenty-one the
+/// vendored face cannot produce (H-146), and no other. Switching the
+/// OpenType Indic model off fails it, with `SHKNDA-2`'s cases among the
+/// failing.
 #[test]
 fn every_failing_case_says_which_of_three_things_is_wrong() {
     let mut found: Vec<(String, Wrong)> = Vec::new();
@@ -1290,55 +1281,102 @@ fn every_runnable_case_produces_what_the_fixture_says() {
     );
 }
 
-/// The sections that pass outright, and the ones that do not, kept apart.
+/// The sections that pass outright, and the ones that do not, kept apart,
+/// counted from the cases as this crate shapes them.
 ///
-/// Milestones 1 to 4 are graded on nine sections and every one of them
-/// reproduces every case, as every `MORX` section holding a glyph case does
-/// for *AAT shaping*. Milestone 5 is graded on sixteen and does not, and
-/// [`PASSING`] is where the shortfall is written down. This test is what stops
-/// the first claim quietly weakening into the second: a section in [`WHOLE`]
-/// that loses a case fails here even if somebody moved its row in `PASSING`.
+/// Every section [`WHOLE`] names reproduces every case, and every section
+/// [`PASSING`] lists that does is in [`WHOLE`]: milestones 1 to 4's nine,
+/// every `MORX` section holding a glyph case, and eleven of milestone 5's
+/// sixteen Brahmic sections. Each of the other five is short by exactly its
+/// [`TRIAGE`] rows, the cases the vendored face cannot produce that the
+/// owner's ruling keeps counted (H-146), and by nothing else. So a section in
+/// [`WHOLE`] that loses a case fails here whatever its row in `PASSING`
+/// says, and so does a Brahmic section short by anything its triage does not
+/// hold. Switching the OpenType Indic model off fails it: `SHKNDA-2` stops
+/// being whole.
 #[test]
 fn every_section_this_crate_claims_is_whole() {
-    let cases: BTreeMap<&str, usize> = runnable()
-        .iter()
-        .map(|(section, cases)| (*section, cases.iter().filter(|c| !c.no_crash).count()))
-        .collect();
+    fn count(of: &BTreeMap<&str, usize>, section: &str) -> usize {
+        of.get(section).copied().unwrap_or(0)
+    }
+    let mut cases: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut reproduced: BTreeMap<&str, usize> = BTreeMap::new();
+    for (section, runnable) in runnable() {
+        for case in runnable.iter().filter(|case| !case.no_crash) {
+            *cases.entry(section).or_insert(0) += 1;
+            let bytes = font_bytes(&case.font);
+            let face = Sfnt::parse(&bytes).expect("a fixture font is a valid sfnt");
+            let cff = face
+                .table(u32::from_be_bytes(*b"CFF "))
+                .and_then(Cff::parse);
+            let expected: Vec<(Option<u16>, i32, i32)> = case
+                .expected
+                .iter()
+                .map(|(name, x, y)| (glyph_named(&face, cff.as_ref(), name), *x, *y))
+                .collect();
+            if reproduces(&shaped(&face, cff.as_ref(), &case.render), &expected) {
+                *reproduced.entry(section).or_insert(0) += 1;
+            }
+        }
+    }
     for section in WHOLE {
-        let passing = PASSING
-            .iter()
-            .find(|(name, _)| name == section)
-            .map(|(_, passing)| *passing)
-            .unwrap_or_else(|| panic!("{section} is claimed whole and is not in PASSING"));
+        assert!(
+            PASSING.iter().any(|(name, _)| name == section),
+            "{section} is claimed whole and is not in PASSING"
+        );
         assert_eq!(
-            Some(&passing),
-            cases.get(section),
+            count(&reproduced, section),
+            count(&cases, section),
             "{section} is claimed whole and does not reproduce every case"
         );
     }
+    for (section, _) in PASSING {
+        if count(&reproduced, section) == count(&cases, section) {
+            assert!(
+                WHOLE.contains(section),
+                "{section} reproduces every case and WHOLE does not claim it"
+            );
+        }
+    }
+    // Milestone 5's sections: every one counted, whole or short by its triage.
     let brahmic: Vec<&str> = PASSING
         .iter()
         .map(|(section, _)| *section)
-        .filter(|section| !WHOLE.contains(section))
+        .filter(|section| {
+            ["SHBALI-", "SHKNDA-", "SHLANA-"]
+                .iter()
+                .any(|script| section.starts_with(script))
+        })
         .collect();
     assert_eq!(
         brahmic.len(),
         16,
         "the set of sections milestone 5 is graded on changed: {brahmic:?}"
     );
-    let whole: usize = brahmic
-        .iter()
-        .filter(|section| {
-            PASSING
-                .iter()
-                .find(|(name, _)| name == *section)
-                .is_some_and(|(_, passing)| cases.get(*section) == Some(passing))
-        })
-        .count();
+    let mut short: Vec<&str> = Vec::new();
+    for section in &brahmic {
+        let triaged = TRIAGE
+            .iter()
+            .filter(|(id, _)| id.split('/').next() == Some(*section))
+            .count();
+        let shortfall = count(&cases, section) - count(&reproduced, section);
+        assert_eq!(
+            shortfall, triaged,
+            "{section} is short by {shortfall} cases and TRIAGE holds {triaged} of it"
+        );
+        if triaged > 0 {
+            short.push(*section);
+        }
+    }
     assert_eq!(
-        whole, 11,
-        "the number of Brahmic sections that pass outright moved. \
-         `docs/design/shaping.md`'s milestone 5 wants all sixteen."
+        short,
+        ["SHLANA-1", "SHLANA-2", "SHLANA-7", "SHLANA-8", "SHLANA-10"],
+        "the Brahmic sections short by what the vendored face cannot produce moved"
+    );
+    assert_eq!(
+        brahmic.len() - short.len(),
+        11,
+        "the number of Brahmic sections that pass outright moved"
     );
 }
 

@@ -484,10 +484,15 @@ column whose face has no `GPOS` writes no number.
 5. The USE shaper for Indic and Southeast Asian scripts. Exit: every
    text-rendering-tests USE section, counted; scripts with no fixture listed
    by name in the feature doc as shaped-but-unverified rather than counted as
-   done. What is left of it is *The Universal Shaping Engine's remainder*,
-   below. A Brahmic run's marks are put in canonical order after its
-   decomposition (FT-08.16), which H-145 lets stand only where it loses no
-   case: `text_rendering.rs`'s
+   done. Met as the owner's ruling has it (H-146), with *The Universal
+   Shaping Engine's remainder*, below: each of the sixteen Brahmic sections
+   runs and is counted, eleven of them whole and `SHLANA-1`, `SHLANA-2`,
+   `SHLANA-7`, `SHLANA-8` and `SHLANA-10` short by exactly the twenty-one
+   cases the vendored face cannot produce, which stay in `TRIAGE` and
+   `PASSING`'s shortfall, as `text_rendering.rs`'s
+   `every_section_this_crate_claims_is_whole` counts them. A Brahmic run's
+   marks are put in canonical order after its decomposition (FT-08.16),
+   which H-145 lets stand only where it loses no case: `text_rendering.rs`'s
    `the_cases_typed_out_of_canonical_order_keep_their_rows` reads every
    runnable case's text in `Canonical_Combining_Class` order — field 3 of the
    vendored `UnicodeData.txt`, every adjacent pair whose first class is
@@ -1167,9 +1172,12 @@ name.
     Engine's, each held before it is timed to a face that declares its
     script; the two new operations are listed unmeasured in `baseline.json`,
     and FT-08.18b takes the figures of all five in the timing phase.
-18. **FT-08.19, the close.** `every_section_this_crate_claims_is_whole` counts
-    the Brahmic sections against what H-146 left in `TRIAGE`, and the row
-    leaves the roadmap as the ruling has it.
+18. **FT-08.19, the close** (landed). `every_section_this_crate_claims_is_whole`
+    counts the sixteen Brahmic sections, eleven in `WHOLE` and five short by
+    their `TRIAGE` rows alone, and
+    `every_failing_case_says_which_of_three_things_is_wrong` holds the cases
+    not reproduced to those rows; switching the OpenType Indic model off
+    fails both. The FT-08 row leaves the roadmap with FT-08.18b's figures.
 
 ### Risks
 
