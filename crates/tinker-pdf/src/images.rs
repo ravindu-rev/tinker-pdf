@@ -46,6 +46,18 @@
 //! rules the renderer's painted reading follows, so an XObject one page draws
 //! under a default and a form draws without one is two entries, one for each
 //! space.
+//!
+//! # An image as a file
+//!
+//! [`Page::image_file`] and [`Page::image_files`] hand a listed image back as
+//! a file a reader opens (`docs/design/image-files.md`): an image a codec
+//! coded leaves as that codec's own file, the codec's input passed through —
+//! read again for the file, an XObject's through
+//! [`tinker_pdf_cos::CosDocument::stream_image_input`] and an inline image's
+//! through the chain its listing ran, so the listing keeps no bytes for it —
+//! a fax wrapped in a TIFF and a JBIG2 stream framed as a file with its
+//! globals. What the image's dictionary says that the file does not is named
+//! beside it ([`NotCarried`]), never dropped in silence.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -53,7 +65,7 @@ use std::sync::Arc;
 use tinker_pdf_content::{
     interpret, Device, FontSource, Glyph, GraphicsState, ImageRef, MaskGroup, Matrix, PathSegment,
 };
-use tinker_pdf_cos::ObjRef;
+use tinker_pdf_cos::{Dict, ObjRef};
 
 use crate::annots::{self, AppearanceDevice};
 use crate::resources::{Operation, PageResources};
@@ -411,6 +423,20 @@ struct Collector {
     /// What draws an image no cell or group being run draws: the content,
     /// and from the first annotation on, the annotation being drawn.
     base: ImagePath,
+    /// Each inline image's dictionary and data, the bytes between `BI` and
+    /// `ID` and between `ID` and `EI`, by its position in `images`: kept for
+    /// a walk that hands images out as files, and `None` for a listing.
+    inline: Option<Vec<InlineSource>>,
+}
+
+/// An inline image as its content stream wrote it, kept for its file.
+struct InlineSource {
+    /// Its position in the list.
+    at: usize,
+    /// The bytes between `BI` and `ID`.
+    dict: Vec<u8>,
+    /// The bytes between `ID` and `EI`.
+    data: Vec<u8>,
 }
 
 #[cfg(test)]
@@ -491,6 +517,13 @@ impl Device for Collector {
             {
                 found.placements.push(placement);
                 found.paths.push(path);
+                if let Some(kept) = &mut self.inline {
+                    kept.push(InlineSource {
+                        at: self.images.len(),
+                        dict: image.inline_dict.clone(),
+                        data: image.inline_data.clone(),
+                    });
+                }
                 self.images.push(found);
             }
             return;
@@ -675,6 +708,13 @@ impl Page {
     /// The images this page draws, counting into `work` when the operation
     /// is counting.
     fn images_in(&self, work: Option<&Arc<Work>>) -> Vec<PageImage> {
+        self.listing(work, false).images
+    }
+
+    /// The walk behind [`Page::images`], counting into `work` when the
+    /// operation is counting: the images, and with `keep_inline` each inline
+    /// image's bytes as its content stream wrote them, for its file.
+    fn listing(&self, work: Option<&Arc<Work>>, keep_inline: bool) -> Listing<'_> {
         let content = crate::stats::content(&self.doc, &self.inner, work);
         // One operation, whose every scope reads a stream once: a form's
         // content however often it is drawn, a profile two images share.
@@ -692,6 +732,7 @@ impl Page {
             walked: Vec::new(),
             paths: Vec::new(),
             base: ImagePath::Content,
+            inline: keep_inline.then(Vec::new),
         };
         interpret(&content, Matrix::IDENTITY, &mut collector, &*resources);
         // After the content, as a render draws the annotations over it: each
@@ -706,8 +747,506 @@ impl Page {
             annots::Placement::new(1.0, self.inner.rotation),
             annots::Kinds::ALL,
         );
-        collector.images
+        Listing {
+            page: self,
+            images: collector.images,
+            inline: collector.inline.unwrap_or_default(),
+            resources,
+        }
     }
+
+    /// The image at `position` of [`Page::images`]'s list, handed back as a
+    /// file a reader opens (`docs/design/image-files.md`), or why it is not.
+    ///
+    /// An image a codec coded leaves as that codec's own file, its input
+    /// passed through as the codec takes it — after the filters before the
+    /// codec and decryption, the bytes the page decoded:
+    ///
+    /// - **`/DCTDecode`**: the JPEG file as it stands ([`ImageFileKind::Jpeg`]);
+    /// - **`/JPXDecode`**: the JP2 file ([`ImageFileKind::Jp2`]), the JPX file
+    ///   where its file-type box's brand is `jpx ` ([`ImageFileKind::Jpf`]),
+    ///   or the bare codestream ([`ImageFileKind::J2c`]), as it stands;
+    /// - **`/CCITTFaxDecode`**: the coded data whole, one strip of a TIFF 6.0
+    ///   file whose directory states its `/DecodeParms` as Table 11 reads them
+    ///   ([`ImageFileKind::Tiff`]): `/K` as the compression and its options,
+    ///   `/BlackIs1` as the photometric, which a `/Decode [1 0]` turns over
+    ///   once more, `/Columns` as the width, which must be the image's, and
+    ///   the image's first placement's resolution, samples an inch along its
+    ///   own axes on a page of the page's `/UserUnit`, or 72 where no
+    ///   placement has one;
+    /// - **`/JBIG2Decode`**: T.88 Annex D's sequential file of the stream's
+    ///   segments after its `/JBIG2Globals`' ([`ImageFileKind::Jbig2`]).
+    ///
+    /// An inline image (8.9.7) takes the same routes, its codec's input the
+    /// bytes between `ID` and `EI` through the filters before it. What the
+    /// image's dictionary says that the file does not is named in
+    /// [`ImageFile::not_carried`].
+    ///
+    /// # Errors
+    ///
+    /// [`ImageFileRefusal::NoSuchImage`] past the list;
+    /// [`ImageFileRefusal::Undecoded`] for an image the listing could not
+    /// decode, with its [`PageImage::refused`]; [`ImageFileRefusal::Fax`] for
+    /// `/DecodeParms` a TIFF cannot state; [`ImageFileRefusal::Jbig2`] for a
+    /// stream and globals no file frames; and [`ImageFileRefusal::Samples`]
+    /// for an image no codec coded.
+    pub fn image_file(&self, position: usize) -> Result<ImageFile, ImageFileRefusal> {
+        self.listing(None, true).file(position)
+    }
+
+    /// Every image of [`Page::images`]'s list as [`Page::image_file`] hands
+    /// it back, in the list's order, from one walk of the page.
+    #[must_use]
+    pub fn image_files(&self) -> Vec<Result<ImageFile, ImageFileRefusal>> {
+        let listing = self.listing(None, true);
+        (0..listing.images.len())
+            .map(|position| listing.file(position))
+            .collect()
+    }
+
+    /// The page's `/UserUnit` (Table 30): the size of a unit of its default
+    /// user space in seventy-seconds of an inch, 1 where it states none, or
+    /// none that is a finite number above zero.
+    fn user_unit(&self) -> f64 {
+        let Ok(object) = self.doc.get(self.inner.reference) else {
+            return 1.0;
+        };
+        let Some(dict) = object.as_dict() else {
+            return 1.0;
+        };
+        self.doc
+            .resolve_key(dict, self.doc.intern(b"UserUnit"))
+            .as_number()
+            .filter(|unit| unit.is_finite() && *unit > 0.0)
+            .unwrap_or(1.0)
+    }
+}
+
+// ---- Image files (FT-29, `docs/design/image-files.md`) ---------------------
+
+/// An image a page draws, handed back as a file a reader opens:
+/// [`Page::image_file`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ImageFile {
+    /// What kind of file [`Self::bytes`] is.
+    pub kind: ImageFileKind,
+    /// The file.
+    pub bytes: Vec<u8>,
+    /// What the image's dictionary says that the file does not, each once,
+    /// in the order [`NotCarried`] lists them: what a caller re-applies to
+    /// draw the file as the page draws the image (ruling 10). The file is the
+    /// right bytes for what it carries whatever this holds.
+    pub not_carried: Vec<NotCarried>,
+}
+
+/// What kind of file an [`ImageFile`] is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ImageFileKind {
+    /// A JPEG file (ITU-T T.81): a `/DCTDecode` image's codec input.
+    Jpeg,
+    /// A JP2 file (ITU-T T.800 Annex I): a `/JPXDecode` stream that opens
+    /// with the JP2 signature box.
+    Jp2,
+    /// A JPX file (ITU-T T.801): a file of the JP2 family whose file-type
+    /// box's brand is `jpx `.
+    Jpf,
+    /// A bare JPEG 2000 codestream (ITU-T T.800 Annex A): a `/JPXDecode`
+    /// stream that opens with SOC.
+    J2c,
+    /// A TIFF 6.0 file holding a fax's coded data as its one strip.
+    Tiff,
+    /// A JBIG2 file in ITU-T T.88 Annex D's sequential organisation.
+    Jbig2,
+}
+
+impl ImageFileKind {
+    /// The file name extension a file of this kind takes: `jpg`, `jp2`,
+    /// `jpf`, `j2c`, `tif` or `jb2`.
+    #[must_use]
+    pub fn extension(self) -> &'static str {
+        match self {
+            ImageFileKind::Jpeg => "jpg",
+            ImageFileKind::Jp2 => "jp2",
+            ImageFileKind::Jpf => "jpf",
+            ImageFileKind::J2c => "j2c",
+            ImageFileKind::Tiff => "tif",
+            ImageFileKind::Jbig2 => "jb2",
+        }
+    }
+}
+
+/// One thing an image's dictionary says that its [`ImageFile`] does not
+/// carry, in the order [`ImageFile::not_carried`] lists them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum NotCarried {
+    /// A `/Decode` other than its space's default (8.9.5.2, Table 90),
+    /// [`PageImage::decode`]: on a JPEG, on a JBIG2 image, and on a fax where
+    /// it is no `[1 0]`, which the TIFF's photometric carries. A JPEG 2000
+    /// image's is not named: the page ignores it (8.9.5.4).
+    Decode,
+    /// A colour space the file does not state: the space the samples are
+    /// drawn in ([`PageImage::sample_space`]) where it is not the device
+    /// space of the file's own grey, RGB or CMYK, and any `/ColorSpace` over
+    /// a JPEG 2000 file's own (7.4.9).
+    ColorSpace,
+    /// A calibration: a `/CalGray` or `/CalRGB` space (8.6.5.2, 8.6.5.3) over
+    /// the grey or RGB the file states.
+    Calibration,
+    /// A `/Mask` (8.9.6.3, 8.9.6.4), [`PageImage::mask`].
+    Mask,
+    /// An `/SMask` (11.6.5.3), [`PageImage::soft_mask`].
+    SoftMask,
+    /// The `/SMask`'s `/Matte` (11.6.5.3): the colour the image's colour was
+    /// premultiplied with.
+    Matte,
+    /// A `/ColorTransform` in a JPEG's `/DecodeParms` (Table 13).
+    ColorTransform,
+    /// `/SMaskInData` (Table 89) beside a JPEG 2000 file: where the
+    /// dictionary writes it, and where the codestream carries an opacity
+    /// channel its default, 0, has the page ignore.
+    SMaskInData,
+    /// An image mask's paint (8.9.6.2): the page's fill colour, which a file
+    /// of the mask's bits does not hold.
+    StencilPaint,
+}
+
+/// Why [`Page::image_file`] hands back no file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ImageFileRefusal {
+    /// There is no image at this position of [`Page::images`]'s list.
+    NoSuchImage {
+        /// The position asked for.
+        position: usize,
+        /// How many images the list holds.
+        count: usize,
+    },
+    /// The listing could not decode the image: [`PageImage::refused`]'s
+    /// reason.
+    Undecoded(String),
+    /// A fax whose `/DecodeParms` a TIFF's directory cannot state: why.
+    Fax(String),
+    /// A JBIG2 stream and its globals that no file in Annex D's organisation
+    /// frames: why.
+    Jbig2(String),
+    /// An image no codec coded, whose file is its samples written as a PNG,
+    /// which this build does not write (ROADMAP FT-29.6).
+    Samples,
+}
+
+/// The walk behind [`Page::images`] and its files.
+struct Listing<'p> {
+    page: &'p Page,
+    images: Vec<PageImage>,
+    /// Each inline image's bytes, where the walk kept them.
+    inline: Vec<InlineSource>,
+    /// The page's scope, in the walk's operation.
+    resources: Arc<PageResources>,
+}
+
+/// Which file a coded image passes through as.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Route {
+    Jpeg,
+    Jpx,
+    Fax,
+    Jbig2,
+}
+
+/// The colour a file states of its own.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Own {
+    Gray,
+    Rgb,
+    Cmyk,
+    /// A JPEG 2000 file's own colour specification, which any `/ColorSpace`
+    /// overrides (7.4.9).
+    Codestream,
+}
+
+/// The JP2 signature box (T.800 I.5.1), which a JP2-family file opens with.
+const JP2_SIGNATURE: [u8; 12] = [
+    0x00, 0x00, 0x00, 0x0C, 0x6A, 0x50, 0x20, 0x20, 0x0D, 0x0A, 0x87, 0x0A,
+];
+
+impl Listing<'_> {
+    /// The image at `position`, as [`Page::image_file`] hands it back.
+    fn file(&self, position: usize) -> Result<ImageFile, ImageFileRefusal> {
+        let count = self.images.len();
+        let image = self
+            .images
+            .get(position)
+            .ok_or(ImageFileRefusal::NoSuchImage { position, count })?;
+        if let Some(why) = &image.refused {
+            return Err(ImageFileRefusal::Undecoded(why.clone()));
+        }
+        let route = match image.codec {
+            SampleCodec::Dct => Route::Jpeg,
+            SampleCodec::Jpx => Route::Jpx,
+            SampleCodec::CcittFax => Route::Fax,
+            SampleCodec::Jbig2 => Route::Jbig2,
+            SampleCodec::Stream => return Err(ImageFileRefusal::Samples),
+        };
+        let (dict, input) = self.coded(position, image, route)?;
+        let not_carried = self.not_carried(image, &dict, route);
+        let (kind, bytes) = match route {
+            Route::Jpeg => (ImageFileKind::Jpeg, input),
+            Route::Jpx => (jpx_kind(&input), input),
+            Route::Fax => {
+                let mut params = self.resources.ccitt_params(&dict, image.height);
+                // TIFF 6.0's photometric says which value is black; a
+                // `/Decode [1 0]` turns the page's reading of the samples
+                // over once more (8.9.5.2), and the photometric with it.
+                if decode_reversed(image) {
+                    params.black_is_1 = !params.black_is_1;
+                }
+                let file = tinker_pdf_filters::tiff_fax(&tinker_pdf_filters::TiffFax {
+                    data: &input,
+                    params,
+                    width: image.width,
+                    height: image.height,
+                    resolution: self.resolution(image),
+                })
+                .map_err(|why| ImageFileRefusal::Fax(why.to_string()))?;
+                (ImageFileKind::Tiff, file)
+            }
+            Route::Jbig2 => {
+                let globals = self.resources.jbig2_globals(&dict);
+                let file = tinker_pdf_filters::jbig2_file(&input, &globals)
+                    .map_err(|why| ImageFileRefusal::Jbig2(why.to_string()))?;
+                (ImageFileKind::Jbig2, file)
+            }
+        };
+        Ok(ImageFile {
+            kind,
+            bytes,
+            not_carried,
+        })
+    }
+
+    /// The image's dictionary and the bytes its codec takes: an XObject's
+    /// stream through the filters before the codec, decrypted
+    /// ([`tinker_pdf_cos::CosDocument::stream_image_input`]), and an inline
+    /// image's data through the chain its listing ran.
+    fn coded(
+        &self,
+        position: usize,
+        image: &PageImage,
+        route: Route,
+    ) -> Result<(Dict, Vec<u8>), ImageFileRefusal> {
+        let doc = &self.page.doc;
+        let unread = || ImageFileRefusal::Undecoded(codec_name(route).to_string());
+        if let Some(reference) = image.reference {
+            let object = doc.get(reference).map_err(|_| unread())?;
+            let dict = object.as_dict().cloned().ok_or_else(unread)?;
+            let input = doc.stream_image_input(reference).map_err(|_| unread())?;
+            return Ok((dict, input));
+        }
+        let source = self
+            .inline
+            .iter()
+            .find(|source| source.at == position)
+            .ok_or_else(unread)?;
+        let dict = self
+            .resources
+            .inline_dict(&source.dict)
+            .ok_or_else(unread)?;
+        let (codec, input) = self
+            .resources
+            .inline_input(&dict, &source.data)
+            .map_err(ImageFileRefusal::Undecoded)?;
+        // The listing named the codec from this chain; a chain that ends
+        // otherwise now is no file of that codec.
+        let same = matches!(
+            (codec, route),
+            (Some(tinker_pdf_filters::ImageCodec::Dct), Route::Jpeg)
+                | (Some(tinker_pdf_filters::ImageCodec::Jpx), Route::Jpx)
+                | (Some(tinker_pdf_filters::ImageCodec::Ccitt), Route::Fax)
+        );
+        if !same {
+            return Err(unread());
+        }
+        Ok((dict, input))
+    }
+
+    /// What `image`'s dictionary, `dict`, says that its file on `route` does
+    /// not carry, in [`NotCarried`]'s order.
+    fn not_carried(&self, image: &PageImage, dict: &Dict, route: Route) -> Vec<NotCarried> {
+        let doc = &self.page.doc;
+        let mut out = Vec::new();
+        let decode = match route {
+            // 8.9.5.4: the page ignores a JPEG 2000 image's `/Decode`.
+            Route::Jpx => false,
+            // The TIFF's photometric carries a reversal.
+            Route::Fax => !decode_is_default(image) && !decode_reversed(image),
+            Route::Jpeg | Route::Jbig2 => !decode_is_default(image),
+        };
+        if decode {
+            out.push(NotCarried::Decode);
+        }
+        let own = match route {
+            Route::Jpx => Own::Codestream,
+            Route::Fax | Route::Jbig2 => Own::Gray,
+            Route::Jpeg => match image.components {
+                1 => Own::Gray,
+                4 => Own::Cmyk,
+                _ => Own::Rgb,
+            },
+        };
+        let stated = match route {
+            // 7.4.9: a JPEG 2000 file's own colour stands unless the
+            // dictionary states a space, which then overrides it.
+            Route::Jpx => image.color_space.as_ref(),
+            _ => image.sample_space(),
+        };
+        if let Some(space) = stated {
+            match (space, own) {
+                (ImageSpace::DeviceGray, Own::Gray)
+                | (ImageSpace::DeviceRgb, Own::Rgb)
+                | (ImageSpace::DeviceCmyk, Own::Cmyk) => {}
+                (ImageSpace::CalGray { .. }, Own::Gray) | (ImageSpace::CalRgb { .. }, Own::Rgb) => {
+                    out.push(NotCarried::Calibration);
+                }
+                _ => out.push(NotCarried::ColorSpace),
+            }
+        }
+        if image.mask.is_some() {
+            out.push(NotCarried::Mask);
+        }
+        if let Some(soft) = &image.soft_mask {
+            out.push(NotCarried::SoftMask);
+            let matte = soft
+                .reference
+                .and_then(|reference| doc.get(reference).ok())
+                .is_some_and(|object| {
+                    object
+                        .as_dict()
+                        .is_some_and(|mask| mask.get(doc.intern(b"Matte")).is_some())
+                });
+            if matte {
+                out.push(NotCarried::Matte);
+            }
+        }
+        if route == Route::Jpeg
+            && self
+                .resources
+                .decode_parms(dict)
+                .is_some_and(|parms| parms.get(doc.intern(b"ColorTransform")).is_some())
+        {
+            out.push(NotCarried::ColorTransform);
+        }
+        if route == Route::Jpx
+            && (dict.get(doc.intern(b"SMaskInData")).is_some() || image.opacity.is_some())
+        {
+            out.push(NotCarried::SMaskInData);
+        }
+        if image.stencil {
+            out.push(NotCarried::StencilPaint);
+        }
+        out
+    }
+
+    /// The image's first placement's resolution, samples an inch along each
+    /// of its own axes, or `None` where no placement has one.
+    fn resolution(&self, image: &PageImage) -> Option<[f64; 2]> {
+        let unit = self.page.user_unit();
+        image
+            .placements
+            .iter()
+            .find_map(|placement| placement_resolution(image.width, image.height, placement, unit))
+    }
+}
+
+/// Which file of the JP2 family a `/JPXDecode` stream's bytes are: a bare
+/// codestream where they do not open with the JP2 signature box (the
+/// decoder took them, so they open with SOC), and otherwise a JPX file where
+/// the file-type box that follows the signature (T.800 I.5.2) names the brand
+/// `jpx ` and a JP2 file where it names another.
+fn jpx_kind(input: &[u8]) -> ImageFileKind {
+    if !input.starts_with(&JP2_SIGNATURE) {
+        return ImageFileKind::J2c;
+    }
+    match (input.get(16..20), input.get(20..24)) {
+        (Some(b"ftyp"), Some(b"jpx ")) => ImageFileKind::Jpf,
+        _ => ImageFileKind::Jp2,
+    }
+}
+
+/// The codec a route passes through, by its filter's name.
+fn codec_name(route: Route) -> &'static str {
+    match route {
+        Route::Jpeg => "DCTDecode",
+        Route::Jpx => "JPXDecode",
+        Route::Fax => "CCITTFaxDecode",
+        Route::Jbig2 => "JBIG2Decode",
+    }
+}
+
+/// Table 90's default `/Decode` for `image`: `[0 1]` for a stencil mask and
+/// for each component of a space but these, `[0 2^b − 1]` for an `/Indexed`
+/// space at `b` bits a sample, and `L*` over `0..100` and `a*` and `b*` over
+/// the space's `/Range` for `/Lab` — as the renderer reads a missing one.
+fn default_decode(image: &PageImage) -> Vec<(f64, f64)> {
+    if image.stencil {
+        return vec![(0.0, 1.0)];
+    }
+    match &image.color_space {
+        Some(ImageSpace::Indexed { .. }) => {
+            let top = (1u32 << u32::from(image.bits_per_component.min(16))) - 1;
+            vec![(0.0, f64::from(top))]
+        }
+        Some(ImageSpace::Lab { range, .. }) => {
+            vec![(0.0, 100.0), (range[0], range[1]), (range[2], range[3])]
+        }
+        Some(space) => {
+            vec![(0.0, 1.0); usize::from(space.components().unwrap_or(image.components))]
+        }
+        None => vec![(0.0, 1.0); usize::from(image.components)],
+    }
+}
+
+/// Whether `image`'s `/Decode` is its space's default, or absent.
+fn decode_is_default(image: &PageImage) -> bool {
+    image
+        .decode
+        .iter()
+        .zip(default_decode(image))
+        .all(|(written, default)| *written == default)
+}
+
+/// Whether `image` is one value a pixel under `/Decode [1 0]`, which turns
+/// its reading over (8.9.5.2).
+fn decode_reversed(image: &PageImage) -> bool {
+    image.components == 1 && image.decode.first() == Some(&(1.0, 0.0))
+}
+
+/// The lengths in default user space of a placement's two axes (8.9.5.2):
+/// it draws the image's unit square through `[a b c d e f]`, so its `x` axis
+/// is `√(a² + b²)` long and its `y` axis `√(c² + d²)` — a square root of a
+/// sum of squares, which IEEE 754 rounds exactly, and not `hypot`, which it
+/// does not (ruling 4).
+fn placement_axes(placement: &[f64; 6]) -> (f64, f64) {
+    let [a, b, c, d, _, _] = *placement;
+    ((a * a + b * b).sqrt(), (c * c + d * d).sqrt())
+}
+
+/// An image of `width` by `height` samples placed by `placement` on a page
+/// whose unit of default user space is `unit` seventy-seconds of an inch
+/// (7.7.3.3): its samples an inch along its own `x` and `y` axes, or `None`
+/// where an axis is degenerate or a number is not finite.
+fn placement_resolution(
+    width: u32,
+    height: u32,
+    placement: &[f64; 6],
+    unit: f64,
+) -> Option<[f64; 2]> {
+    let (x, y) = placement_axes(placement);
+    let across = f64::from(width) * 72.0 / (x * unit);
+    let up = f64::from(height) * 72.0 / (y * unit);
+    (across.is_finite() && up.is_finite() && across > 0.0 && up > 0.0).then_some([across, up])
 }
 
 #[cfg(test)]
@@ -900,5 +1439,140 @@ mod tests {
             group: ObjRef { num: 6, gen: 0 },
         };
         assert_eq!(images[0].paths, [group, group, group]);
+    }
+
+    /// **A `/JPXDecode` stream's first boxes say which file it is** (FT-29.5):
+    /// SOC opens a bare codestream; the JP2 signature box a file of the JP2
+    /// family, a JPX file where the file-type box after it names the brand
+    /// `jpx ` and a JP2 file where it names `jp2 ` or comes cut short.
+    #[test]
+    fn a_jpx_streams_first_boxes_say_which_file_it_is() {
+        let file = |brand: &[u8]| {
+            let mut out = JP2_SIGNATURE.to_vec();
+            out.extend_from_slice(&[0, 0, 0, 20]);
+            out.extend_from_slice(b"ftyp");
+            out.extend_from_slice(brand);
+            out.extend_from_slice(&[0, 0, 0, 0]);
+            out.extend_from_slice(b"jp2 ");
+            out
+        };
+        assert_eq!(jpx_kind(&[0xFF, 0x4F, 0xFF, 0x51]), ImageFileKind::J2c);
+        assert_eq!(jpx_kind(&file(b"jp2 ")), ImageFileKind::Jp2);
+        assert_eq!(jpx_kind(&file(b"jpx ")), ImageFileKind::Jpf);
+        assert_eq!(jpx_kind(&file(b"jpx ")[..18]), ImageFileKind::Jp2);
+    }
+
+    /// **A `/Decode` is its space's default where Table 90 says** (FT-29.5):
+    /// `[0 1]` a component, an `/Indexed` space's index range at its depth,
+    /// `/Lab`'s `L*` and `/Range`, and a stencil's `[0 1]`; an absent one is
+    /// the default, and a reversal is one value a pixel turned over.
+    #[test]
+    fn a_decode_is_its_spaces_default_where_table_90_says() {
+        let image = |space: Option<ImageSpace>, bits: u8, components: u8, decode: &[(f64, f64)]| {
+            PageImage {
+                reference: None,
+                name: Vec::new(),
+                width: 1,
+                height: 1,
+                bits_per_component: bits,
+                components,
+                stencil: space.is_none() && components == 1 && bits == 1,
+                color_space: space,
+                substituted_space: None,
+                decode: decode.to_vec(),
+                samples: Vec::new(),
+                codec: SampleCodec::Stream,
+                mask: None,
+                soft_mask: None,
+                opacity: None,
+                placements: Vec::new(),
+                paths: Vec::new(),
+                refused: None,
+                warnings: Vec::new(),
+            }
+        };
+        let indexed = || ImageSpace::Indexed {
+            base: Box::new(ImageSpace::DeviceRgb),
+            high: 3,
+            lookup: Vec::new(),
+        };
+        let lab = ImageSpace::Lab {
+            white: [0.9505, 1.0, 1.089],
+            range: [-50.0, 50.0, -60.0, 60.0],
+        };
+        for (what, image, default) in [
+            ("none", image(Some(ImageSpace::DeviceRgb), 8, 3, &[]), true),
+            (
+                "RGB",
+                image(Some(ImageSpace::DeviceRgb), 8, 3, &[(0.0, 1.0); 3]),
+                true,
+            ),
+            (
+                "RGB reversed",
+                image(Some(ImageSpace::DeviceRgb), 8, 3, &[(1.0, 0.0); 3]),
+                false,
+            ),
+            ("indexed", image(Some(indexed()), 2, 1, &[(0.0, 3.0)]), true),
+            (
+                "indexed as a fraction",
+                image(Some(indexed()), 2, 1, &[(0.0, 1.0)]),
+                false,
+            ),
+            (
+                "Lab",
+                image(
+                    Some(lab.clone()),
+                    8,
+                    3,
+                    &[(0.0, 100.0), (-50.0, 50.0), (-60.0, 60.0)],
+                ),
+                true,
+            ),
+            (
+                "Lab as fractions",
+                image(Some(lab), 8, 3, &[(0.0, 1.0); 3]),
+                false,
+            ),
+            ("a stencil", image(None, 1, 1, &[(0.0, 1.0)]), true),
+            (
+                "a stencil reversed",
+                image(None, 1, 1, &[(1.0, 0.0)]),
+                false,
+            ),
+        ] {
+            assert_eq!(decode_is_default(&image), default, "{what}");
+        }
+        let grey = |decode: &[(f64, f64)]| image(Some(ImageSpace::DeviceGray), 1, 1, decode);
+        assert!(decode_reversed(&grey(&[(1.0, 0.0)])));
+        assert!(!decode_reversed(&grey(&[(0.0, 1.0)])));
+        assert!(!decode_reversed(&grey(&[])));
+    }
+
+    /// **A placement's resolution is its samples over its axes in inches**
+    /// (FT-29.5, the fax's TIFF): an image of 300 by 200 samples drawn 72 by
+    /// 144 points is 300 by 100 samples an inch, turned a quarter or mirrored
+    /// the same, on a page of `/UserUnit 2` half that; and a placement with a
+    /// degenerate axis or a number that is not finite has none.
+    #[test]
+    fn a_placements_resolution_is_its_samples_over_its_axes_in_inches() {
+        let at = |placement: [f64; 6], unit: f64| placement_resolution(300, 200, &placement, unit);
+        assert_eq!(
+            at([72.0, 0.0, 0.0, 144.0, 5.0, 7.0], 1.0),
+            Some([300.0, 100.0])
+        );
+        assert_eq!(
+            at([0.0, 72.0, -144.0, 0.0, 0.0, 0.0], 1.0),
+            Some([300.0, 100.0])
+        );
+        assert_eq!(
+            at([-72.0, 0.0, 0.0, -144.0, 0.0, 0.0], 1.0),
+            Some([300.0, 100.0])
+        );
+        assert_eq!(
+            at([72.0, 0.0, 0.0, 144.0, 0.0, 0.0], 2.0),
+            Some([150.0, 50.0])
+        );
+        assert_eq!(at([72.0, 0.0, 0.0, 0.0, 0.0, 0.0], 1.0), None);
+        assert_eq!(at([f64::NAN, 0.0, 0.0, 144.0, 0.0, 0.0], 1.0), None);
     }
 }

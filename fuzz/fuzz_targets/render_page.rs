@@ -70,6 +70,10 @@ fuzz_target!(|data: &[u8]| {
     // uses — so a colour space, a mask or a palette the renderer never reads
     // this way is parsed here.
     let _ = page.images();
+    // And each listed image as a file: its codec's input read again, a fax's
+    // `/DecodeParms` stated in a TIFF's directory, a JBIG2 stream framed with
+    // its globals.
+    let _ = page.image_files();
     // Each annotation's appearance read as text, prepared as its render
     // prepares it: the flags, the `/AS` state and 12.5.5's fit.
     for index in 0..page.annotations().len() {

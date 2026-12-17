@@ -327,6 +327,45 @@ hides, one with no normal appearance or an `/AS` naming no state — lists
 nothing, and an image the content and an appearance both draw in one space is
 one entry with both placements, each with its path.
 
+**Images as files** ([design/image-files.md](../design/image-files.md)).
+`Page::image_file(position)` hands the image at that place of `images()`'s
+list back as a file a reader opens, an `ImageFile` — its `ImageFileKind`, its
+bytes, and `not_carried`, what the image's dictionary says that the file does
+not — or an `ImageFileRefusal`; `Page::image_files()` answers every image of
+the list from one walk. The image's last filter decides the route (7.4), and
+an image a codec coded leaves as that codec's own file, its input read again
+for it — an XObject's through `CosDocument::stream_image_input`, after the
+filters before the codec and decryption, an inline image's through the chain
+its listing ran (`PageResources::inline_input`, the one chain the renderer and
+the listing read an inline image through), so `images()` keeps no bytes for
+it. A `/DCTDecode` image is its JPEG as it stands, `.jpg`; a `/JPXDecode`
+image its JP2 file, `.jp2`, the JPX file `.jpf` where the file-type box after
+the signature names the brand `jpx `, or its bare codestream, `.j2c`, each as
+it stands; a `/CCITTFaxDecode` image its coded data whole as the one strip of
+a TIFF 6.0 file `tiff_fax` writes, `.tif`, its directory the `/DecodeParms`
+the decode reads (`PageResources::ccitt_params`, Table 11's defaults read in
+one place) — `/BlackIs1` the photometric, turned once more by a `/Decode [1
+0]`, and its resolution the image's first placement's that has one, its
+samples over the lengths of the placement's axes, `√(a² + b²)` and
+`√(c² + d²)`, in inches of the page's `/UserUnit`, or 72; and a
+`/JBIG2Decode` image the T.88 Annex D sequential file `jbig2_file` frames
+from its `/JBIG2Globals` and its stream, `.jb2`. An inline image takes the
+same routes. `not_carried` names, in this order and each once: a `/Decode`
+other than its space's Table 90 default — on a JPEG, on a JBIG2 image, and on
+a fax unless it is the `[1 0]` the photometric carries, never on a JPEG 2000
+image, whose `/Decode` the page ignores (8.9.5.4); a space the file does not
+state — the space the samples are drawn in where it is not the device space
+of the file's own grey, RGB or CMYK, and any `/ColorSpace` over a JPEG 2000
+file's own (7.4.9) — or, over the grey or RGB a file states, a `/CalGray` or
+`/CalRGB` calibration; a `/Mask`; an `/SMask`, and its `/Matte`; a JPEG's
+`/ColorTransform`; a JPEG 2000 image's `/SMaskInData`, where its dictionary
+writes it or the codestream carries an opacity channel its default ignores;
+and an image mask's paint. A refusal names why: `NoSuchImage` past the list,
+`Undecoded` with the listing's `refused` reason, `Fax` for `/DecodeParms` a
+TIFF's directory cannot state — two-dimensional coding with byte-aligned rows
+or an EOL a row, `/Columns` other than the width — and `Jbig2` for a stream
+and globals no file frames.
+
 `tpdf images <file> [--out DIR]` is the same list from the command line, a
 wrapper with no logic of its own (ruling 11): a line per image with its
 geometry, depth, component count, codec, space, masks and how many times it
@@ -2308,6 +2347,7 @@ crate has an API of its own; see [architecture](../architecture.md).
 | An `/MCR` carrying `/StmOwn` without the `/Stm` it qualifies | `StructureWarning::StreamOwnerWithoutStream { element, owner }` | Table 324 permits the owner only beside a stream; an owner alone names the owner of a stream nobody named, so it is dropped | 14.7.4.2 |
 | An `/MCR` with no `/Stm` whose `/MCID` is in no page-stream sequence but in exactly one other stream on the page | `StructureWarning::ContentStreamAssumed { page, mcid }` | a producer that tags content inside a form and omits `/Stm` writes something 14.7.4.2 does not define; where one reading exists it is taken and named, and where two streams share the identifier it is refused, because that is the collision `/Stm` exists to resolve | 14.7.4.2 |
 | More than 16 384 images on a page whose regions are asked for | `InferenceWarning::TooManyImages { images }`, beside `MAX_TABLE_RULES` | the cap the interpretation holds a page's rules and fills to; past it no image is placed rather than an arbitrary first part, and the page says how many it drew | [design](../design/reading-order.md) |
+| An image no codec coded, handed back as a file | `ImageFileRefusal::Samples` | its file is its samples written as a PNG at their own depth, which this build does not write | [ROADMAP](../ROADMAP.md) FT-29.6 |
 | A table attribute with a value Table 349 does not define — a `/Scope` that is not `/Row`, `/Column` or `/Both`, a span below one, a `/Headers` entry that is not a string | `StructureWarning::AttributeIgnored { element, owner, key }` | read as absent rather than guessed at; the element and its other attributes are read as usual, so a table whose headers head nothing stays distinguishable from one that said something this reader could not read | 14.8.5.7 |
 | More than 2^20 `/A`, `/Headers` and `/AF` entries across one structure tree (`MAX_STRUCTURE_VALUES`) | `StructureWarning::ValuesCapped`, once | a per-array cap does not bound them: one array shared by reference among every element is read once per element, 2^38 entries from a file of kilobytes (`shared_header_and_file_arrays_are_retained_within_one_budget`, `a_shared_attribute_array_is_visited_within_the_walks_values_budget`); every element is still read | ruling 1 |
 | More than 64 MiB of strings and names copied out of one structure tree (`MAX_STRUCTURE_BYTES`) | `StructureWarning::BytesCapped { element }`, once; the string reads as absent | one indirect `/NS`, `/ID`, `/Alt` or `/Headers` string may be named from every element and would be copied once per mention — a mebibyte `/NS` shared by 2^18 elements is a quarter of a terabyte (`a_shared_namespace_is_copied_within_the_walks_copy_budget`); every element and its type are still read | ruling 1 |
@@ -2356,6 +2396,19 @@ channel opacity, of either type, and lists, as an XObject and inline, under
 `/SMaskInData` 0, 1, 2 and none, an `opacity` equal to the decoder's own
 channel and to the palette's fourth column over J.10.5's nine samples, its
 type and `/SMaskInData` as written, and colour samples the decoder's.
+`image_files.rs`'s `a_coded_image_passes_through_byte_for_byte` holds a JPEG
+this engine's encoder wrote, a committed JP2 file, the same with a `jpx `
+brand, J.10's bare codestream, a hand-coded G3 fax in both polarities, a G4
+fax the engine's encoder wrote and T.88 Annex H.1's third page split between
+its stream and `/JBIG2Globals` — as XObjects, behind `/ASCIIHexDecode`, and
+inline but for JBIG2 — to files of their codec's kind that carry the codec's
+input byte for byte and decode through this engine's decoders to
+`PageImage::samples`; each fax's TIFF read back by `tiff_image` as the same
+strip, `/K`, geometry and polarity at its placement's 144 samples an inch;
+and a JPEG under `/Decode [1 0 1 0 1 0]` naming it.
+`what_a_file_does_not_carry_and_what_has_no_file_are_named` holds each
+`NotCarried` to the key that names it, a fax's `/Decode [1 0]` to the TIFF's
+photometric, and each refusal to its case.
 
 `tpdf images` is held the same way in `tools/tpdf/src/images.rs`: a document
 built from known arrays — RGB drawn twice, grey, a one-bit indexed image with

@@ -386,8 +386,12 @@ pub use document_search::{
 /// ([`RenderOptions::destination`]), and why profile bytes make none.
 pub use icc_destination::IccDestination;
 /// Images a page draws, with their samples before any colour conversion and
-/// the space they are in, behind [`Page::images`].
-pub use images::{ImageMask, ImageOpacity, ImagePath, ImageSpace, PageImage, SampleCodec};
+/// the space they are in, behind [`Page::images`], and each as a file a
+/// reader opens, behind [`Page::image_file`].
+pub use images::{
+    ImageFile, ImageFileKind, ImageFileRefusal, ImageMask, ImageOpacity, ImagePath, ImageSpace,
+    NotCarried, PageImage, SampleCodec,
+};
 /// Which member of the Netpbm family [`Bitmap::to_netpbm`] writes, and the
 /// sink that writes one as a page's bands arrive.
 pub use netpbm::{NetpbmKind, NetpbmSink};

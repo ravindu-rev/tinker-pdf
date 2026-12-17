@@ -341,6 +341,10 @@ fn exercise(bytes: Vec<u8>) {
         // — its space, palette, masks and samples — which the renderer reads
         // only as far as drawing needs.
         let _ = page.images();
+        // And hands each back as a file: a codec's input read again, a fax's
+        // `/DecodeParms` stated in a TIFF's directory, a JBIG2 stream framed
+        // with its globals.
+        let _ = page.image_files();
         // And each annotation's appearance read as text, through the
         // preparation its render takes: flags, `/AS`, the fit onto `/Rect`.
         for index in 0..page.annotations().len() {

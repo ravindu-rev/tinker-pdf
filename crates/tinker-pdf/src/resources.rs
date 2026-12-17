@@ -7076,7 +7076,7 @@ impl PageResources {
         })
     }
 
-    fn decode_parms(&self, dict: &Dict) -> Option<Dict> {
+    pub(crate) fn decode_parms(&self, dict: &Dict) -> Option<Dict> {
         let value = self.doc.resolve_key(dict, Name::DECODE_PARMS);
         if let Some(d) = value.as_dict() {
             return Some(d.clone());
@@ -8199,34 +8199,7 @@ impl PageResources {
         height: u32,
         name: &[u8],
     ) -> Vec<u8> {
-        let parms = self.decode_parms(dict);
-        let int = |key: &[u8]| parms.as_ref().and_then(|p| p.get_int(self.name(key)));
-        let flag = |key: &[u8]| parms.as_ref().and_then(|p| p.get_bool(self.name(key)));
-
-        // Table 11: `/Rows` is the height of the coded image. It is optional,
-        // and the image's own `/Height` is what it means when it is absent —
-        // which is what this used to pass unconditionally, so a file whose two
-        // heights disagreed was decoded at the wrong one.
-        let rows = int(b"Rows")
-            .filter(|rows| *rows > 0)
-            .unwrap_or(i64::from(height))
-            .clamp(1, 1 << 16) as u32;
-        let params = CcittParams {
-            k: int(b"K").unwrap_or(0) as i32,
-            columns: int(b"Columns").unwrap_or(1728).clamp(1, 1 << 16) as u32,
-            rows,
-            black_is_1: flag(b"BlackIs1").unwrap_or(false),
-            byte_align: flag(b"EncodedByteAlign").unwrap_or(false),
-            // Table 11's other two flags, neither of which was consulted.
-            // `/EndOfLine` says an EOL is required before every line, so a
-            // missing one is a leniency worth naming rather than a shape the
-            // decoder silently absorbs. `/EndOfBlock false` says the data
-            // carries no EOFB, which is what makes `/Rows` above the authority
-            // on where the image ends instead of a hint the decoder may run
-            // past.
-            end_of_line: flag(b"EndOfLine").unwrap_or(false),
-            end_of_block: flag(b"EndOfBlock").unwrap_or(true),
-        };
+        let params = self.ccitt_params(dict, height);
 
         // The same ceiling every other stream in the document decodes under.
         // Every row costs at least one bit of input, so the decode is bounded
@@ -8254,6 +8227,53 @@ impl PageResources {
             target.copy_from_slice(source);
         }
         samples
+    }
+
+    /// A fax's Table 11 parameters, read from its `/DecodeParms` for an image
+    /// `height` rows high: the one reading the decode and a fax's file
+    /// ([`crate::Page::image_file`]) both take.
+    pub(crate) fn ccitt_params(&self, dict: &Dict, height: u32) -> CcittParams {
+        let parms = self.decode_parms(dict);
+        let int = |key: &[u8]| parms.as_ref().and_then(|p| p.get_int(self.name(key)));
+        let flag = |key: &[u8]| parms.as_ref().and_then(|p| p.get_bool(self.name(key)));
+
+        // Table 11: `/Rows` is the height of the coded image. It is optional,
+        // and the image's own `/Height` is what it means when it is absent —
+        // which is what this used to pass unconditionally, so a file whose two
+        // heights disagreed was decoded at the wrong one.
+        let rows = int(b"Rows")
+            .filter(|rows| *rows > 0)
+            .unwrap_or(i64::from(height))
+            .clamp(1, 1 << 16) as u32;
+        CcittParams {
+            k: int(b"K").unwrap_or(0) as i32,
+            columns: int(b"Columns").unwrap_or(1728).clamp(1, 1 << 16) as u32,
+            rows,
+            black_is_1: flag(b"BlackIs1").unwrap_or(false),
+            byte_align: flag(b"EncodedByteAlign").unwrap_or(false),
+            // Table 11's other two flags, neither of which was consulted.
+            // `/EndOfLine` says an EOL is required before every line, so a
+            // missing one is a leniency worth naming rather than a shape the
+            // decoder silently absorbs. `/EndOfBlock false` says the data
+            // carries no EOFB, which is what makes `/Rows` above the authority
+            // on where the image ends instead of a hint the decoder may run
+            // past.
+            end_of_line: flag(b"EndOfLine").unwrap_or(false),
+            end_of_block: flag(b"EndOfBlock").unwrap_or(true),
+        }
+    }
+
+    /// A JBIG2 image's `/JBIG2Globals` stream (7.4.7), decoded once an
+    /// operation, or nothing where its `/DecodeParms` names none: what the
+    /// decode and a JBIG2 image's file ([`crate::Page::image_file`]) both
+    /// join to the image's own segments.
+    pub(crate) fn jbig2_globals(&self, dict: &Dict) -> Arc<Vec<u8>> {
+        self.decode_parms(dict)
+            .and_then(|parms| match parms.get(self.name(b"JBIG2Globals")) {
+                Some(Object::Ref(r)) => self.decoded(*r).ok(),
+                _ => None,
+            })
+            .unwrap_or_default()
     }
 
     /// Decodes a JBIG2 stream into the packed one-bit samples the sample loop
@@ -8291,13 +8311,7 @@ impl PageResources {
         // scanned book, so a build that ignored it would refuse a file whose
         // whole payload is in one place and say nothing about why. It is no
         // image's samples, so the operation decodes it once for them all.
-        let globals = self
-            .decode_parms(dict)
-            .and_then(|parms| match parms.get(self.name(b"JBIG2Globals")) {
-                Some(Object::Ref(r)) => self.decoded(*r).ok(),
-                _ => None,
-            })
-            .unwrap_or_default();
+        let globals = self.jbig2_globals(dict);
 
         let mut warnings = Vec::new();
         let params = Jbig2Params {
@@ -9314,6 +9328,40 @@ impl PageResources {
         width: u32,
         height: u32,
     ) -> Result<InlineSamples, String> {
+        use tinker_pdf_filters::ImageCodec;
+
+        let (codec, bytes) = self.inline_input(dict, data)?;
+        match codec {
+            None => Ok(InlineSamples::Samples { bytes, fax: false }),
+            Some(ImageCodec::Dct) => Ok(InlineSamples::Jpeg(bytes)),
+            Some(ImageCodec::Jpx) => Ok(InlineSamples::Jpx(bytes)),
+            // Gap 16's single entry point, not a second call site. A fax
+            // decodes to packed one-bit *samples*, so it joins the loop below
+            // and gains `/ImageMask`, `/Decode` and `/ColorSpace` with it.
+            // `ccitt_decode`'s signature says nothing about the shape of what
+            // it returns, so a copy of this made here would have gone on
+            // producing the old byte-per-pixel shape with nothing in the build
+            // able to notice.
+            Some(ImageCodec::Ccitt) => Ok(InlineSamples::Samples {
+                bytes: self.ccitt_samples(dict, &bytes, width, height, INLINE_NAME.as_bytes()),
+                fax: true,
+            }),
+            // `inline_input` hands on no other codec.
+            Some(_) => Err(INLINE_NAME.to_string()),
+        }
+    }
+
+    /// An inline image's bytes through its filter chain (8.9.7): its samples,
+    /// with no codec named, where the chain ends in none, or the bytes the
+    /// codec that ends it takes — a JPEG's, a fax's or a JPEG 2000
+    /// codestream's — after every filter before it. The one chain both
+    /// [`Self::inline_samples`] and an inline image's file
+    /// ([`crate::Page::image_file`]) read through.
+    pub(crate) fn inline_input(
+        &self,
+        dict: &Dict,
+        data: &[u8],
+    ) -> Result<(Option<tinker_pdf_filters::ImageCodec>, Vec<u8>), String> {
         use tinker_pdf_filters::{apply_chain, ChainOutput, ImageCodec, Limits};
 
         // The filters, in the order they were applied — read here only to name
@@ -9378,36 +9426,18 @@ impl PageResources {
         // is a JPEG. Both used to hit a catch-all that returned `Err`, so both
         // drew the grey placeholder and reported a codec this build has in
         // fact had all along.
-        let (bytes, fax) = match apply_chain(data, &chain, &limits) {
+        match apply_chain(data, &chain, &limits) {
             Ok(ChainOutput::Bytes(decoded)) => {
                 report(decoded.warnings);
-                (decoded.data, false)
+                Ok((None, decoded.data))
             }
             Ok(ChainOutput::EncodedImage {
-                kind: ImageCodec::Dct,
+                kind: kind @ (ImageCodec::Dct | ImageCodec::Ccitt),
                 data,
                 warnings,
             }) => {
                 report(warnings);
-                return Ok(InlineSamples::Jpeg(data));
-            }
-            Ok(ChainOutput::EncodedImage {
-                kind: ImageCodec::Ccitt,
-                data,
-                warnings,
-            }) => {
-                report(warnings);
-                // Gap 16's single entry point, not a second call site. A fax
-                // decodes to packed one-bit *samples*, so it joins the loop
-                // below and gains `/ImageMask`, `/Decode` and `/ColorSpace`
-                // with it. `ccitt_decode`'s signature says nothing about the
-                // shape of what it returns, so a copy of this made here would
-                // have gone on producing the old byte-per-pixel shape with
-                // nothing in the build able to notice.
-                (
-                    self.ccitt_samples(dict, &data, width, height, INLINE_NAME.as_bytes()),
-                    true,
-                )
+                Ok((Some(kind), data))
             }
             Ok(ChainOutput::EncodedImage {
                 kind: ImageCodec::Jpx,
@@ -9421,18 +9451,15 @@ impl PageResources {
                 // that writes the full name. It exists anyway: the cost is one
                 // arm, and the alternative is a second call site drifting from
                 // the XObject path's.
-                return Ok(InlineSamples::Jpx(data));
+                Ok((Some(ImageCodec::Jpx), data))
             }
             // JBIG2 stays a gated capability wherever it appears (ruling 2),
             // inline included -- and unlike JPX it has no inline path at all,
             // since `/JBIG2Globals` cannot be an indirect reference inside a
             // content stream.
-            Ok(ChainOutput::EncodedImage { .. }) => {
-                return Err(named(chain.len().saturating_sub(1)))
-            }
-            Err(_) => return Err(named(chain.len())),
-        };
-        Ok(InlineSamples::Samples { bytes, fax })
+            Ok(ChainOutput::EncodedImage { .. }) => Err(named(chain.len().saturating_sub(1))),
+            Err(_) => Err(named(chain.len())),
+        }
     }
 
     /// Decodes an inline image's samples (8.9.7), its colours converted as
@@ -9836,10 +9863,7 @@ impl PageResources {
     /// An inline image (8.9.7) as [`crate::PageImage`] reports it, or `None`
     /// when its dictionary is not one.
     pub(crate) fn extract_inline(&self, dict: &[u8], data: &[u8]) -> Option<crate::PageImage> {
-        let text = expand_inline_abbreviations(dict);
-        let mut sink = tinker_pdf_cos::WarningSink::new();
-        let parsed = tinker_pdf_cos::parse_object_at(&text, 0, self.doc.names_table(), &mut sink);
-        let dict = parsed.object.as_dict()?;
+        let dict = &self.inline_dict(dict)?;
         // Every inline image is a decoder run, as in a render.
         self.count(Counter::ImagesDecoded);
 
@@ -9919,6 +9943,16 @@ impl PageResources {
                 .map(crate::ImageMask::ColorKey);
         }
         Some(image)
+    }
+
+    /// An inline image's dictionary, the bytes between `BI` and `ID` with
+    /// 8.9.7's abbreviations expanded, as the listing and a file read it, or
+    /// `None` where they are no dictionary.
+    pub(crate) fn inline_dict(&self, dict: &[u8]) -> Option<Dict> {
+        let text = expand_inline_abbreviations(dict);
+        let mut sink = tinker_pdf_cos::WarningSink::new();
+        let parsed = tinker_pdf_cos::parse_object_at(&text, 0, self.doc.names_table(), &mut sink);
+        parsed.object.as_dict().cloned()
     }
 
     /// `/SMaskInData` as `dict` writes it (Table 89), read as the renderer's
