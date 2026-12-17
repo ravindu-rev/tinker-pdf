@@ -12,10 +12,11 @@
 //! (10.7.2), so it is a function of five things — the font, the code, the
 //! 2x2, the phase and the flattening tolerance — and those are its [`Key`],
 //! beside the render's coverage settings, the order of the stripes it is
-//! measured in, where a render draws text a stripe at a time, and the text
-//! contrast level its coverage is taken through (`docs/design/lcd-text.md`).
-//! The origin is not in it: the same glyph at the same phase is the same pixels
-//! wherever it stands. **A hit is the mask a miss rasterises**: the renderer
+//! measured in, where a render draws text a stripe at a time, the text
+//! contrast level its coverage is taken through (`docs/design/lcd-text.md`),
+//! and whether its outline is darkened or fitted at its size
+//! (`docs/design/hinting.md`). The origin is not in it: the same glyph at the
+//! same phase is the same pixels wherever it stands. **A hit is the mask a miss rasterises**: the renderer
 //! keeps a mask only when its rasterisation ran to the end, so whether a
 //! glyph hit moves no pixel.
 //!
@@ -99,6 +100,11 @@ pub(crate) struct Key {
     /// Whether its outline is darkened (`Renderer::with_stem_darkening`): a
     /// darkened mask is never drawn for a plain glyph, nor the other way.
     pub(crate) darkened: bool,
+    /// For a mask of the outline the glyph's source fitted at its size
+    /// (`Renderer::with_hinting`), the em's extent in points it was fitted
+    /// at, `None` for the outline its font states: a fitted mask is never
+    /// drawn for a glyph drawn from its em outline, nor the other way.
+    pub(crate) hinted: Option<i32>,
 }
 
 /// One kept mask.
@@ -230,6 +236,7 @@ mod tests {
             subpixel: None,
             contrast: 0,
             darkened: false,
+            hinted: None,
         }
     }
 
@@ -265,8 +272,9 @@ mod tests {
         assert!(Arc::ptr_eq(&hit, &kept), "the very mask, not a copy of it");
         assert_eq!(cache.charged(), 12 * 14 + ENTRY_BYTES);
         // Another phase, another code and another font are other keys, and
-        // so are another text level, another rule (RC-11.5) and a darkened
-        // outline: a mask made at one is never drawn at another.
+        // so are another text level, another rule (RC-11.5), a darkened
+        // outline and a fitted one: a mask made at one is never drawn at
+        // another.
         for other in [
             key(5 << 16, 65, 4, 0),
             key(5 << 16, 66, 3, 0),
@@ -284,6 +292,10 @@ mod tests {
             },
             Key {
                 darkened: true,
+                ..k
+            },
+            Key {
+                hinted: Some(768),
                 ..k
             },
         ] {

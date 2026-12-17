@@ -25,15 +25,15 @@ use tinker_pdf_filters::{
 };
 use tinker_pdf_font::cmap::collection_character;
 use tinker_pdf_font::{
-    base_glyph_name, cff::Cff, glyf, substitute_glyph, BaseEncoding, Outline, Sfnt, Type1,
+    base_glyph_name, cff::Cff, glyf, hint, substitute_glyph, BaseEncoding, Outline, Sfnt, Type1,
 };
 use tinker_pdf_pool::{Executor, Parallelism};
 use tinker_pdf_raster::canvas::{Canvas, Color};
 use tinker_pdf_raster::image::{sampling_for, ImageSource, SourceWindow, Transform};
 use tinker_pdf_render::{
-    colorant_tints, tint_byte, DecodedImage, DecodedWide, FontIdentity, GlyphSource, ImagePlates,
-    ImageRequest, Mesh, MeshParams, PatternPaint, PlatePlan, Reduced, Shading, TilingPattern,
-    TwoColourSamples,
+    colorant_tints, tint_byte, DecodedImage, DecodedWide, FontIdentity, GlyphSize, GlyphSource,
+    ImagePlates, ImageRequest, Mesh, MeshParams, PatternPaint, PlatePlan, Reduced, Shading,
+    SizedOutline, TilingPattern, TwoColourSamples,
 };
 
 use crate::cache::{
@@ -61,6 +61,110 @@ const MAX_CACHED_IMAGES: usize = 256;
 /// The most glyph outlines [`Caches::outlines`] keeps: a hostile document
 /// could ask for millions of codes.
 const MAX_CACHED_OUTLINES: usize = 1 << 16;
+
+/// The most sizes [`Hinter::sizes`] keeps, each a face's control value table,
+/// storage area and twilight zone as its `prep` left them: a page sets its
+/// text at a handful of sizes, and a hostile one at a size a glyph, whose
+/// faces' `maxp` may ask for a few hundred kilobytes a size. Past it each
+/// glyph at a new size runs its `prep` again.
+const MAX_HINTED_SIZES: usize = 64;
+
+/// The TrueType hinter's work in one scope (`docs/design/hinting.md`, "The
+/// per-size request"): each face read and its `fpgm` run once, each of its
+/// sizes set up and its `prep` run once, and each glyph's answer at each size
+/// kept, so one glyph at one size is hinted once a scope. Each is a
+/// [`Flights`], filled once however many renders ask at once; a run the
+/// render's stop predicate ended is kept nowhere.
+#[derive(Default)]
+struct Hinter {
+    /// Each font's face, by the id its glyphs carry, or why it is not hinted.
+    faces: Flights<u64, Result<Arc<hint::Face>, hint::Unhinted>>,
+    /// Each face at a size, by the font's id, the pixels per em and the
+    /// em's points in 26.6, and whether it is drawn whole or empty, or why
+    /// the size is not hinted.
+    sizes: Flights<SizeKey, Result<Arc<hint::AtSize>, hint::Unhinted>>,
+    /// Each glyph's answer, by the font's id, the code and the size asked.
+    glyphs: Flights<(u64, u32, GlyphSize), Fit>,
+}
+
+/// A face at a size as [`Hinter::sizes`] keys it: the font's id, the pixels
+/// per em and the em's points in 26.6, and whether it is drawn whole or
+/// empty.
+type SizeKey = (u64, i32, i32, bool);
+
+/// A glyph's answer at a size, as [`Hinter::glyphs`] keeps it.
+#[derive(Clone)]
+enum Fit {
+    /// The outline its face's instructions fitted.
+    Fitted(Arc<SizedOutline>),
+    /// Drawn from its em outline, with nothing to say: no TrueType face, no
+    /// instructions anywhere in it, a size its `gasp` does not grid-fit, a
+    /// glyph that does not read.
+    Unhinted,
+    /// Drawn from its em outline because its face's instructions broke a
+    /// rule, and the warning the render reports.
+    Failed(tinker_pdf_render::RenderWarning),
+    /// Drawn from its em outline because the render's stop predicate ended a
+    /// run; kept nowhere, so the next render asks again.
+    Stopped,
+}
+
+impl Fit {
+    /// The answer [`GlyphSource::sized_outline`] hands back.
+    fn answer(self) -> Result<Option<Arc<SizedOutline>>, tinker_pdf_render::RenderWarning> {
+        match self {
+            Fit::Fitted(sized) => Ok(Some(sized)),
+            Fit::Unhinted | Fit::Stopped => Ok(None),
+            Fit::Failed(warning) => Err(warning),
+        }
+    }
+}
+
+/// The answer for a glyph the hinter left unhinted, `unhinted` why, of the
+/// font the scope names `font`: a program that broke a rule is reported
+/// ([`tinker_pdf_render::RenderWarning::UnhintedFont`]), a run the stop
+/// predicate ended kept nowhere, and every other reason — no TrueType
+/// profile, a size the face does not hint at, a glyph that does not read, a
+/// composite past the points a glyph holds — drawn from its em outline with
+/// nothing to say.
+fn unfitted(font: &[u8], unhinted: hint::Unhinted) -> Fit {
+    let hint::Unhinted::Failed { program, error, .. } = unhinted else {
+        return Fit::Unhinted;
+    };
+    if error == hint::Error::Stopped {
+        return Fit::Stopped;
+    }
+    let program = match program {
+        hint::Program::Font => "FontProgram",
+        hint::Program::ControlValue => "ControlValueProgram",
+        hint::Program::Glyph => "GlyphProgram",
+    };
+    // The error's name, without what it carries: `PointIndex(33)` is
+    // `PointIndex`, so a font reports a rule once however many points broke it.
+    let named = format!("{error:?}");
+    let error = named.split('(').next().unwrap_or_default();
+    Fit::Failed(tinker_pdf_render::RenderWarning::UnhintedFont {
+        font: String::from_utf8_lossy(&fonts::shown(font)).into_owned(),
+        reason: format!("{program}:{error}"),
+    })
+}
+
+/// Whether a hinter's answer is one a run the stop predicate ended.
+fn stopped<T>(answer: &Result<T, hint::Unhinted>) -> bool {
+    matches!(
+        answer,
+        Err(hint::Unhinted::Failed {
+            error: hint::Error::Stopped,
+            ..
+        })
+    )
+}
+
+/// `fpgm` and `prep`, the two programs a face carries for every glyph.
+const TAG_FPGM: u32 = u32::from_be_bytes(*b"fpgm");
+const TAG_PREP: u32 = u32::from_be_bytes(*b"prep");
+/// `glyf`, the table a TrueType face's outlines and their programs are in.
+const TAG_GLYF: u32 = u32::from_be_bytes(*b"glyf");
 
 /// A decoded image, or the codec that could not decode it, and the damage the
 /// decode tolerated as `(name, what was tolerated)`.
@@ -784,6 +888,9 @@ struct Caches {
     icc: IccCache,
     /// Outlines already extracted, keyed by font and code.
     outlines: OutlineCache,
+    /// The TrueType hinter's faces, sizes and fitted glyphs
+    /// ([`GlyphSource::sized_outline`]), beside the outlines.
+    hinted: Hinter,
     /// Nested scopes already built, by the form's own object number.
     ///
     /// A page may invoke one form a thousand times — a stamp, a rule, a
@@ -6052,6 +6159,43 @@ impl GlyphSource for PageResources {
         outline.map(|o| (*o).clone())
     }
 
+    /// A TrueType glyph's outline fitted at `size` by its face's
+    /// instructions (`docs/design/hinting.md`, "The per-size request"): the
+    /// glyph [`PageResources::selection`] takes for the document's own
+    /// program, or the one a substitute is read by ([`substitute_choice`]),
+    /// as [`GlyphSource::outline`] draws it; then the face's hinter, its
+    /// `fpgm` run once a scope, its `prep` once a size, and the glyph's
+    /// program once a size, each answer kept ([`Hinter`]). Under the
+    /// no-cache hint each is worked out for this question alone.
+    fn sized_outline(
+        &self,
+        font_id: u64,
+        code: u32,
+        size: &GlyphSize,
+        stop: Option<&dyn Fn() -> bool>,
+    ) -> Result<Option<Arc<SizedOutline>>, tinker_pdf_render::RenderWarning> {
+        if size.hinting == tinker_pdf_render::Hinting::Off {
+            return Ok(None);
+        }
+        if self.op.keeps_nothing() {
+            return self.fit(font_id, code, size, stop).answer();
+        }
+        self.caches
+            .hinted
+            .glyphs
+            .read((font_id, code, *size), || {
+                let fit = self.fit(font_id, code, size, stop);
+                if matches!(fit, Fit::Stopped)
+                    || self.caches.hinted.glyphs.len() > MAX_CACHED_OUTLINES
+                {
+                    Filled::Once(fit)
+                } else {
+                    Filled::Keep(fit)
+                }
+            })
+            .answer()
+    }
+
     fn shading(&self, name: &[u8]) -> Result<Option<Shading>, i64> {
         let Some(resources) = self.resources.as_deref() else {
             return Ok(None);
@@ -6330,6 +6474,7 @@ pub(crate) fn paint_cell<G: GlyphSource>(
         .with_thinnest_line(request.thinnest_line)
         .with_text_contrast(request.text_contrast)
         .with_stem_darkening(request.stem_darkening)
+        .with_hinting(request.hinting)
         .with_controls(request.cull, request.black)
         .with_layout_only(request.layout_only)
         .with_no_interpolation(request.no_interpolation)
@@ -6706,6 +6851,7 @@ impl PageResources {
             thinnest_line: request.thinnest_line.map(f64::to_bits),
             text_contrast: request.text_contrast,
             stem_darkening: request.stem_darkening,
+            hinting: request.hinting,
             cull: request.cull,
             black: request.black,
             layout_only: request.layout_only,
@@ -7799,6 +7945,147 @@ impl PageResources {
         }
 
         None
+    }
+
+    /// Glyph `code` of font `font_id` fitted at `size`, worked out
+    /// ([`GlyphSource::sized_outline`]): a TrueType face — a `glyf` table in
+    /// the program drawn, embedded or substituted — hinted by
+    /// `tinker_pdf_font::hint` at `size`, its steps counted
+    /// (`Stats::hinting_steps`). A glyph no program ran over, of a face that
+    /// carries neither `fpgm` nor `prep`, is a face that carries no hints,
+    /// which [`Hinting::Font`](tinker_pdf_render::Hinting::Font) draws
+    /// unhinted. A monochrome glyph's answer carries the dropout control its
+    /// programs left.
+    fn fit(
+        &self,
+        font_id: u64,
+        code: u32,
+        size: &GlyphSize,
+        stop: Option<&dyn Fn() -> bool>,
+    ) -> Fit {
+        let Some(FontProgram {
+            bytes: program,
+            substituted,
+        }) = self.program(font_id)
+        else {
+            return Fit::Unhinted;
+        };
+        // A CFF face, bare or in an `OTTO` sfnt, and a Type 1 program carry
+        // no TrueType instructions.
+        let Some(sfnt) = Sfnt::parse(&program).filter(|sfnt| sfnt.table(TAG_GLYF).is_some()) else {
+            return Fit::Unhinted;
+        };
+        let Some(found) = self.font_by_id(font_id) else {
+            return Fit::Unhinted;
+        };
+        let glyph = if substituted {
+            substitute_choice(&program, Some(&sfnt), None, &found.font, code).glyph
+        } else {
+            match self.selection(font_id, code) {
+                Some(selection) => selection.glyph,
+                None => return Fit::Unhinted,
+            }
+        };
+        let face = match self.hint_face(font_id, &sfnt, stop) {
+            Ok(face) => face,
+            Err(unhinted) => return unfitted(&found.name, unhinted),
+        };
+        let at = match self.hint_size(font_id, &face, size, stop) {
+            Ok(at) => at,
+            Err(unhinted) => return unfitted(&found.name, unhinted),
+        };
+        let hinted = at.glyph(&sfnt, glyph, stop);
+        match hinted {
+            Ok(hinted) => {
+                self.count_hinting(hinted.steps);
+                let instructed = [TAG_FPGM, TAG_PREP]
+                    .into_iter()
+                    .any(|tag| sfnt.table(tag).is_some_and(|table| !table.is_empty()));
+                if !hinted.ran_program && !instructed {
+                    return Fit::Unhinted;
+                }
+                Fit::Fitted(Arc::new(SizedOutline {
+                    outline: hinted.outline,
+                    dropout: hinted.dropout.filter(|_| size.monochrome),
+                }))
+            }
+            Err(unhinted) => {
+                if let hint::Unhinted::Failed { steps, .. } = unhinted {
+                    self.count_hinting(steps);
+                }
+                unfitted(&found.name, unhinted)
+            }
+        }
+    }
+
+    /// Font `font_id`'s face read for hinting, its `fpgm` run, kept for the
+    /// scope ([`Hinter::faces`]) but where a stop ended the run.
+    fn hint_face(
+        &self,
+        font_id: u64,
+        sfnt: &Sfnt<'_>,
+        stop: Option<&dyn Fn() -> bool>,
+    ) -> Result<Arc<hint::Face>, hint::Unhinted> {
+        let make = || {
+            let made = hint::Face::new(sfnt, stop);
+            match &made {
+                Ok(face) => self.count_hinting(face.steps()),
+                Err(hint::Unhinted::Failed { steps, .. }) => self.count_hinting(*steps),
+                Err(_) => {}
+            }
+            made.map(Arc::new)
+        };
+        if self.op.keeps_nothing() {
+            return make();
+        }
+        self.caches.hinted.faces.read(font_id, || {
+            let made = make();
+            if stopped(&made) {
+                Filled::Once(made)
+            } else {
+                Filled::Keep(made)
+            }
+        })
+    }
+
+    /// `face`, font `font_id`'s, set up at `size`, its `prep` run, kept for
+    /// the scope ([`Hinter::sizes`]) under [`MAX_HINTED_SIZES`] but where a
+    /// stop ended the run.
+    fn hint_size(
+        &self,
+        font_id: u64,
+        face: &hint::Face,
+        size: &GlyphSize,
+        stop: Option<&dyn Fn() -> bool>,
+    ) -> Result<Arc<hint::AtSize>, hint::Unhinted> {
+        let make = || {
+            let made = face.at_size(size.ppem, size.points, size.monochrome, stop);
+            match &made {
+                Ok(at) => self.count_hinting(at.steps()),
+                Err(hint::Unhinted::Failed { steps, .. }) => self.count_hinting(*steps),
+                Err(_) => {}
+            }
+            made.map(Arc::new)
+        };
+        if self.op.keeps_nothing() {
+            return make();
+        }
+        let key = (font_id, size.ppem, size.points, size.monochrome);
+        self.caches.hinted.sizes.read(key, || {
+            let made = make();
+            if stopped(&made) || self.caches.hinted.sizes.len() > MAX_HINTED_SIZES {
+                Filled::Once(made)
+            } else {
+                Filled::Keep(made)
+            }
+        })
+    }
+
+    /// Counts `steps` of the hinter's programs into the operation's tally.
+    fn count_hinting(&self, steps: u64) {
+        if let Some(work) = self.op.work.as_deref() {
+            work.add(Counter::HintingSteps, steps);
+        }
     }
 
     /// The font's Type 1 program as drawn, parsed on its first glyph drawn

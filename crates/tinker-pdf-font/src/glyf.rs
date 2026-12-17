@@ -5,10 +5,12 @@
 //! the compression trick that makes the format compact and its parsers
 //! fiddly.
 //!
-//! Hinting is deliberately not implemented. The bytecode interpreter is a
-//! large surface with a patent history and a habit of making small text
-//! *differently* wrong rather than better; every modern renderer at these
-//! resolutions runs unhinted with good anti-aliasing instead.
+//! The outlines here are the ones the font states, unhinted. A glyph's
+//! instructions are run by [`crate::hint`] (`docs/design/hinting.md`), which
+//! reads its points in the raw-point form below and turns the points its
+//! programs leave back into an outline through the same contour reading
+//! (`outline_of`); a render asks for that only under its hinting option,
+//! off by default, and draws these outlines otherwise.
 //!
 //! # The raw-point form, and a variable face's instances
 //!

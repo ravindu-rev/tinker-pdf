@@ -1708,6 +1708,68 @@ a fingerprint on every target, `glyph.rs`'s
 `a_quarter_turn_swaps_the_axes_and_any_other_angle_takes_down_on_both` and
 `a_darkened_mask_is_its_outline_moved_out_by_the_amount`).
 
+**Hinting** ([design](../design/hinting.md)). `RenderOptions::hinting`, a
+`Hinting` — `Off`, the default, `Font` or `FontOrAuto` — reaches the renderer
+through `render_layer_with` (`Renderer::with_hinting`), and a tiling cell's
+renderer through `TileRequest::hinting`, held in the cell's key. Under `Font`
+or `FontOrAuto`, a glyph shown in render mode 0 and nothing else, in a solid
+colour or a pattern, whose em-to-device 2x2 at the 1/256-pixel-an-em steps its
+mask is placed by is axis-aligned and unstretched — `b` and `c` zero, `a` above
+zero and `d` equal to `a` or to its negation, so upright or upside down — at 1
+to 1 024 pixels an em, is asked for at its size through
+`GlyphSource::sized_outline`, with a `GlyphSize`: its pixels per em in 26.6,
+`a` times 64 rounded a half up; its em's extent in points in 26.6, the square
+root of its transform's determinant, what `MPS` answers; whether text is drawn
+whole or empty, anti-aliasing off or a text level of 0 bits; and the option.
+The facade answers for a TrueType face, the document's own program or a
+substitute's: it takes the glyph the outline is drawn from, the one
+`selection` takes or, for a substitute, the one `substitute_choice` reads it
+by, and hints it with `tinker_pdf_font::hint` — the face read and its `fpgm`
+run once a resource scope, each size set up and its `prep` run once a scope
+(64 sizes kept, each further one set up again a glyph), and each glyph's
+answer at each size kept beside the outlines, so one glyph at one size is
+hinted once a scope; under the no-cache hint each is worked out for the
+question alone. A size the face's `gasp` does not grid-fit, a CFF or Type 1
+face, a face that carries no instructions — no program ran over the glyph,
+and the face has neither `fpgm` nor `prep` — and a glyph that does not read
+answer nothing, and the glyph is drawn from its em outline; the steps every
+run took are counted (`Stats::hinting_steps`). Where the face fits it, the
+fitted outline, in device pixels about the origin with `y` up, stands on the
+whole pixel of the page frame its origin rounds to, `floor(e + 1/2)` and
+`floor(f + 1/2)`, its `y` down the page where `d` is negative: drawn from a
+mask made at phase 0 in the mask's frame, or as a path in the page's on the
+path route. Spacing still follows `/Widths`, each glyph's origin rounding on
+its own. The keys in the render's cache and the document's say whether a
+mask is of a fitted outline, and at which points (`MaskKey::hinted`), so a
+fitted mask is never drawn for a glyph drawn from its em outline, nor the
+other way; the coverage level and the hard-edge rule already say monochrome.
+Stem darkening thickens the fitted outline, after it is fitted. A monochrome
+glyph's answer carries the dropout control its programs left
+(`SizedOutline::dropout`), and a fitted glyph is hardened as every glyph is,
+by the render's rule. A program that breaks a rule or a bound of the
+instruction set — the face's `fpgm`, a size's `prep`, a glyph's own or a
+component's — leaves what it was hinting drawn from its em outline, and the
+render reports `RenderWarning::UnhintedFont` with the font's resource name
+and the program and rule, `GlyphProgram:PointIndex`, once a render for each
+font and reason; a run the render's cancellation ended is kept nowhere.
+`FontOrAuto` draws what `Font` draws: this engine has no autohinter, so a
+face that carries no hints draws unhinted under either (ROADMAP FT-04d). Text turned, slanted, mirrored left to right or stretched, stroked,
+filled and stroked, or clipping, a Type 3 glyph's procedure, fills, images,
+`to_svg`, text extraction and the display list's recorded geometry are
+untouched; `DisplayList::render` hints as `Page::render` does, and
+`CommandStream::render`, whose stream holds outlines rather than font
+programs, draws unhinted. The rounding is read in the page frame, which a
+tile shares, so a tile is the page under it. Off, every byte is the one the
+renderer drew before the option existed (`hinting.rs`'s
+`a_hinted_glyph_draws_its_hinted_outline`,
+`a_rotated_glyph_is_drawn_unhinted`, `hinting_off_changes_no_pixel`,
+`hinted_tiles_are_byte_equal_to_the_page`, `monochrome_hinted_text_draws`,
+`a_substituted_face_is_fitted_as_the_same_face_embedded_is` and
+`a_glyph_whose_program_breaks_a_rule_is_drawn_unhinted_and_named`;
+`glyph.rs`'s `a_glyph_is_fitted_only_axis_aligned_and_unstretched`,
+`a_fitted_glyph_stands_on_the_pixel_its_origin_rounds_to` and
+`a_fitted_outline_is_placed_by_the_signs_alone`).
+
 **Render controls** ([design](../design/render-controls.md)).
 `RenderOptions::cull`, a `Cull`, drops classes of content from a render —
 `text`, `paths`, `clips`, `images` and `shadings`, each `true` to drop it, and
@@ -2728,6 +2790,8 @@ class keeps), `hard_edge` (`HardEdge::Half`; the rule at 0 bits),
 `text_contrast` (0; up to 8 darkens glyph coverage through one curve, above),
 `stem_darkening` (off; on thickens filled glyphs below 24 pixels an em,
 above),
+`hinting` (`Hinting::Off`; `Font` fits TrueType glyphs by their faces'
+instructions, above),
 `cull` and `black` (`Cull::NONE` and `Black::NONE`; the classes a render drops
 or draws in black, above),
 `layout_only` and `no_interpolation` (each off; every image its placeholder
@@ -2830,7 +2894,11 @@ glyphs, which only `TextPage::search_counted` counts
 ([content and text](content-and-text.md)); `pattern_states_entered`, each
 state of a search pattern's program its simulation entered at a position of
 a line, which only `SearchPattern::matches_counted` counts
-([content and text](content-and-text.md)); and
+([content and text](content-and-text.md)); `hinting_steps`, each instruction
+the TrueType hinter's programs ran for a render's glyphs under
+`RenderOptions::hinting` — a face's `fpgm`, a size's `prep`, a glyph's and
+its components' programs — once where each ran, a fitted glyph a scope kept
+counting none (above); and
 `streams_decoded`, each run of a stream's filter chain — the page's content;
 once a render, each stream its scopes read: a form's, a Type 3 glyph's
 procedure, a tiling pattern's cell, an appearance, a font's program and its
@@ -3542,6 +3610,7 @@ walk as it stops a replay, and a host may stop stepping and drop the render
 | A page whose recording would hold more than `MAX_DISPLAY_LIST_BYTES` (64 MiB) | `DisplayList::is_retained()` is false | Not a warning, because nothing is drawn differently: the list keeps no calls and every render and SVG is a direct one, the same output at a direct render's cost. A fan of forms makes a short file record without bound, which a direct render's one canvas never does | `bounds_ledger.rs` |
 | A page whose SVG would pass `MAX_SVG_BYTES` (256 MiB) of elements, or the smaller `SvgOptions::max_bytes` | `SvgWarning::Truncated { limit }` | Markup grows with what the page does rather than with what the file holds, so it has a budget a render's one canvas does not need; what fits is written, the document is well-formed and ends there, and the replay stops | `bounds_ledger.rs` |
 | An ICC profile whose data space and tags contradict each other, carrying no `A2B*` table that reads | `ColorSpace::Approximated`, stated on the type | `icc_census.rs` names all three shapes. Not a capability gap: a matrix over Lab components, a data space no registry defines, and one tone curve for four channels of ink. A table beside such a model is what the profile converts through; without one, the fallback is 8.6.5.5's alternate-space reading | [ROADMAP](../ROADMAP.md) |
+| A TrueType face's instructions under `RenderOptions::hinting` that break a rule or a bound of the instruction set — its `fpgm`, a size's `prep`, or a glyph's own or a component's program | `RenderWarning::UnhintedFont { font, reason }`, once a render for each font and reason | What it was hinting is drawn from the outline its font states, never a guessed fit, and nothing is retried leniently (ruling 10) | [design](../design/hinting.md) |
 
 ## Verified
 

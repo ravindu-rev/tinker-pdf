@@ -447,6 +447,24 @@ pub enum RenderWarning {
         /// Why the page was drawn unproofed.
         reason: ProofUnavailable,
     },
+    /// A font's TrueType instructions broke a rule or a bound of the
+    /// instruction set, so glyphs [`Renderer::with_hinting`] asked to fit
+    /// were drawn from the outline their font states
+    /// (`docs/design/hinting.md`, "Failure"; ruling 10).
+    ///
+    /// `reason` is a stable identifier: the program that broke it —
+    /// `FontProgram`, the face's `fpgm`, which leaves every glyph of the face
+    /// unhinted; `ControlValueProgram`, a size's `prep`, which leaves that
+    /// size's; `GlyphProgram`, a glyph's own or a component's, which leaves
+    /// that glyph — a colon, and the `tinker_pdf_font::hint::Error` it broke,
+    /// by name: `GlyphProgram:PointIndex`. Reported once a render for each
+    /// font and reason.
+    UnhintedFont {
+        /// The resource name the font is selected by.
+        font: String,
+        /// What broke.
+        reason: String,
+    },
 }
 
 /// Why a page to be proofed through its own output intent was drawn
@@ -567,6 +585,9 @@ pub struct TileRequest {
     /// Whether the page's render darkens stems, which text in the cell is
     /// darkened by too ([`Renderer::with_stem_darkening`]).
     pub stem_darkening: bool,
+    /// The hints the page's render fits glyphs by, which text in the cell is
+    /// fitted by too ([`Renderer::with_hinting`]).
+    pub hinting: Hinting,
     /// The classes of content the page's render drops
     /// (`docs/design/render-controls.md`): the cell's content is drawn
     /// through the same filter, so a cell is culled as the page is
@@ -973,6 +994,61 @@ pub struct TwoColourSamples {
     pub colours: [[u8; 4]; 2],
 }
 
+/// Which hints a render fits a glyph's outline to the pixel grid by before it
+/// is filled (`docs/design/hinting.md`, "The option"). [`Hinting::Off`] by
+/// default.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Hinting {
+    /// Every glyph from the outline its font states.
+    #[default]
+    Off,
+    /// The face's own hints: a TrueType glyph's bytecode, run by
+    /// `tinker_pdf_font::hint`. A glyph of a face that carries none — no
+    /// `fpgm`, no `prep` and no program of its own — or of a CFF or Type 1
+    /// face draws unhinted.
+    Font,
+    /// [`Hinting::Font`], and an autohinter for a glyph of a face that
+    /// carries no hints. This engine has no autohinter (ROADMAP FT-04d), so
+    /// such a glyph draws unhinted and this draws what [`Hinting::Font`]
+    /// draws.
+    FontOrAuto,
+}
+
+/// The size a glyph is asked for at ([`GlyphSource::sized_outline`]): what
+/// the TrueType instructions measure it by (`docs/design/hinting.md`, "The
+/// per-size request").
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct GlyphSize {
+    /// Pixels per em, in 26.6: `a` of the em-to-device 2x2 at the
+    /// 1/256-pixel-an-em steps a glyph's mask is placed by, times 64,
+    /// rounded to the nearest unit, a half up.
+    pub ppem: i32,
+    /// The em's extent in user space, in points and 26.6: the square root of
+    /// the glyph transform's 2x2 determinant, times 64, rounded. What `MPS`
+    /// answers.
+    pub points: i32,
+    /// Whether text is drawn whole or empty — anti-aliasing off, or a text
+    /// level of 0 bits: `GETINFO`'s greyscale bit, and whether the answer
+    /// carries [`SizedOutline::dropout`].
+    pub monochrome: bool,
+    /// [`Hinting::Font`] or [`Hinting::FontOrAuto`]; never
+    /// [`Hinting::Off`], under which nothing is asked.
+    pub hinting: Hinting,
+}
+
+/// A glyph's outline fitted at a size ([`GlyphSource::sized_outline`]).
+#[derive(Clone, Debug)]
+pub struct SizedOutline {
+    /// The fitted outline in device pixels about the glyph's origin, y up as
+    /// glyph space is: each point a multiple of 1/64, an implied midpoint
+    /// half way between two.
+    pub outline: Outline,
+    /// For a monochrome glyph, the dropout control its programs left
+    /// (`docs/design/hinting.md`, "Monochrome dropout control"); `None` for
+    /// a glyph drawn in grey levels, and for one whose programs leave it off.
+    pub dropout: Option<tinker_pdf_font::hint::Dropout>,
+}
+
 /// Where glyph outlines and image data come from, supplied by the caller so
 /// this crate stays free of PDF dictionaries.
 pub trait GlyphSource {
@@ -981,6 +1057,30 @@ pub trait GlyphSource {
     /// Returning `None` means the glyph could not be drawn, which the renderer
     /// reports rather than substituting a shape.
     fn outline(&self, font_id: u64, code: u32) -> Option<Outline>;
+
+    /// The glyph's outline fitted at `size` by its face's hints
+    /// (`docs/design/hinting.md`, "The per-size request"), asked for only
+    /// under [`Renderer::with_hinting`] and only of a glyph the design hints:
+    /// filled and nothing else, its em-to-device 2x2 axis-aligned and
+    /// unstretched, at 1 to 1 024 pixels an em. `stop` is the render's
+    /// cancellation, which a fitter asks as it runs.
+    ///
+    /// `Ok(None)`, the default, for a glyph not fitted at that size — a face
+    /// without hints, a size the face does not hint at, a run `stop` ended —
+    /// and `Err` with the warning the render reports, once, for one whose
+    /// hints broke a rule; either way the renderer draws the outline
+    /// [`GlyphSource::outline`] gives, as it draws every glyph without the
+    /// option.
+    fn sized_outline(
+        &self,
+        font_id: u64,
+        code: u32,
+        size: &GlyphSize,
+        stop: Option<&dyn Fn() -> bool>,
+    ) -> Result<Option<Arc<SizedOutline>>, RenderWarning> {
+        let _ = (font_id, code, size, stop);
+        Ok(None)
+    }
 
     /// A named image XObject, decoded to RGB, for a draw that asks for it as
     /// `request` says: an implementor may decode it smaller, down to the
@@ -1213,6 +1313,13 @@ pub struct MaskKey {
     /// the amount is a function of [`MaskKey::matrix`], and a glyph large
     /// enough to take none is not darkened, so it shares the plain mask.
     pub darkened: bool,
+    /// For a mask of the outline its source fitted at the glyph's size
+    /// ([`Renderer::with_hinting`]), the em's extent in points it was asked
+    /// for at ([`GlyphSize::points`]), which beside [`MaskKey::matrix`] and
+    /// [`MaskKey::bits`] is the size it was fitted to; `None` for a mask of
+    /// the outline the font states, which is never drawn for a fitted glyph,
+    /// nor one fitted for it.
+    pub hinted: Option<i32>,
 }
 
 /// What a glyph-mask cache keys a font by: one font wherever a scope names
@@ -1226,6 +1333,19 @@ pub enum FontIdentity {
     /// object: one font only within the scope the renderer holds it in, so
     /// its masks serve that scope's turn alone.
     Scoped,
+}
+
+/// A glyph's outline as its source fitted it at its size
+/// ([`Renderer::with_hinting`]).
+struct Fitted {
+    /// The source's answer.
+    sized: Arc<SizedOutline>,
+    /// Where the fitted outline stands: the glyph's quantised 2x2, phase 0,
+    /// and the pixel its origin rounds to ([`glyph::Placement::fitted`]).
+    placement: glyph::Placement,
+    /// The em's extent in points it was asked for at
+    /// ([`GlyphSize::points`]), which its masks are kept under.
+    points: i32,
 }
 
 /// Where a glyph's mask that missed is kept once it is rasterised.
@@ -1989,6 +2109,8 @@ pub struct Renderer<'g> {
     /// Whether filled glyphs are darkened. See
     /// [`Renderer::with_stem_darkening`].
     stem_darkening: bool,
+    /// The hints glyphs are fitted by. See [`Renderer::with_hinting`].
+    hinting: Hinting,
     /// The contrast curve at `text_contrast`, built once a render, and
     /// `None` at level 0, the identity.
     contrast: Option<Box<[u8; 256]>>,
@@ -2695,6 +2817,7 @@ impl<'g> Renderer<'g> {
             subpixel: None,
             text_contrast: 0,
             stem_darkening: false,
+            hinting: Hinting::Off,
             contrast: None,
             clipping: false,
             cull: tinker_pdf_content::Cull::NONE,
@@ -3211,6 +3334,34 @@ impl<'g> Renderer<'g> {
     #[must_use]
     pub fn with_stem_darkening(mut self, on: bool) -> Self {
         self.stem_darkening = on;
+        self
+    }
+
+    /// The hints glyphs are fitted to the pixel grid by
+    /// (`docs/design/hinting.md`): [`Hinting::Off`], the default, draws every
+    /// glyph from the outline its font states.
+    ///
+    /// Otherwise a glyph shown in render mode 0, in any paint, solid or
+    /// pattern, whose em-to-device 2x2 at the steps its mask is placed by is
+    /// axis-aligned and unstretched — `b` and `c` zero, `a` above zero and
+    /// `d` equal to `a` or to its negation — at 1 to 1 024 pixels an em, is
+    /// asked for at its size ([`GlyphSource::sized_outline`]). Where its
+    /// source fits it, the fitted outline is drawn standing on the whole
+    /// pixel of the page frame its origin rounds to, `floor(e + 1/2)` and
+    /// `floor(f + 1/2)`, its `y` down the page where `d` is negative and up
+    /// it where `d` is positive; a mask of it is made at phase 0 and kept
+    /// apart from the font's own outline's ([`MaskKey::hinted`]). Stem
+    /// darkening thickens the fitted outline, after it is fitted. A glyph
+    /// turned, slanted, mirrored or stretched, stroked or clipping, and one
+    /// its source does not fit, is drawn from its em outline as without the
+    /// option; one whose hints broke a rule is reported once
+    /// ([`RenderWarning::UnhintedFont`]). The rounding and the size are
+    /// read in the page frame, so a tile is the page under it (ruling 5). A
+    /// tiling cell is drawn by a renderer of its own, handed the option
+    /// through [`TileRequest::hinting`].
+    #[must_use]
+    pub fn with_hinting(mut self, hinting: Hinting) -> Self {
+        self.hinting = hinting;
         self
     }
 
@@ -3798,15 +3949,64 @@ impl<'g> Renderer<'g> {
         mem::replace(&mut self.scope, self.scopes)
     }
 
+    /// The outline `glyph`'s source fits it to at its size, shown in `mode`
+    /// with its em square mapped to the page's pixels by `combined`, and
+    /// where that outline stands ([`Renderer::with_hinting`],
+    /// `docs/design/hinting.md`), or `None` where it is drawn from its em
+    /// outline: hinting off, a mode other than a fill alone, a 2x2 the
+    /// design does not fit at the steps the glyph's mask is placed by
+    /// ([`glyph::Placement::fits`]), or no answer from the source. A source
+    /// whose hints broke a rule hands back the warning the render reports,
+    /// once for each font and reason.
+    fn fitted(
+        &mut self,
+        glyph: &Glyph,
+        combined: &Matrix,
+        mode: tinker_pdf_content::TextRenderMode,
+    ) -> Option<Fitted> {
+        if self.hinting == Hinting::Off || !matches!(mode, tinker_pdf_content::TextRenderMode::Fill)
+        {
+            return None;
+        }
+        let placement = glyph::Placement::of(combined).filter(glyph::Placement::fits)?;
+        let points = glyph::em_points(&glyph.transform)?;
+        let placement = placement.fitted(combined)?;
+        let size = GlyphSize {
+            ppem: placement.ppem(),
+            points,
+            monochrome: self.level() == 0,
+            hinting: self.hinting,
+        };
+        let stop = self.stop_predicate();
+        match self
+            .glyphs
+            .sized_outline(glyph.font_id, glyph.code, &size, Some(&stop))
+        {
+            Ok(sized) => sized.map(|sized| Fitted {
+                sized,
+                placement,
+                points,
+            }),
+            Err(warning) => {
+                if !self.warnings.contains(&warning) {
+                    self.warnings.push(warning);
+                }
+                None
+            }
+        }
+    }
+
     /// What a glyph's mask is asked for by in a source that keeps masks
     /// beyond this render ([`GlyphSource::kept_mask`]), measured in grey or
-    /// in `subpixel`'s stripes.
+    /// in `subpixel`'s stripes, of its fitted outline where `hinted` names
+    /// the points it was fitted at ([`MaskKey::hinted`]).
     fn mask_key(
         &self,
         glyph: &Glyph,
         placement: &glyph::Placement,
         subpixel: Option<SubpixelOrder>,
         darkened: bool,
+        hinted: Option<i32>,
     ) -> MaskKey {
         MaskKey {
             font_id: glyph.font_id,
@@ -3819,6 +4019,7 @@ impl<'g> Renderer<'g> {
             subpixel,
             contrast: self.text_contrast,
             darkened,
+            hinted,
         }
     }
 
@@ -3833,15 +4034,17 @@ impl<'g> Renderer<'g> {
         }
     }
 
-    /// The key a glyph's mask, measured in grey or in `subpixel`'s stripes and
-    /// darkened or not, is kept under, or `None` when its font has no identity
-    /// in the current scope and its masks are not kept.
+    /// The key a glyph's mask, measured in grey or in `subpixel`'s stripes,
+    /// darkened or not and of its fitted outline or not, is kept under, or
+    /// `None` when its font has no identity in the current scope and its
+    /// masks are not kept.
     fn glyph_key(
         &self,
         glyph: &Glyph,
         placement: &glyph::Placement,
         subpixel: Option<SubpixelOrder>,
         darkened: bool,
+        hinted: Option<i32>,
     ) -> Option<glyph_cache::Key> {
         let font = match self.glyphs.font_identity(glyph.font_id)? {
             FontIdentity::Object(object) => glyph_cache::KeyFont::Object(object),
@@ -3861,6 +4064,7 @@ impl<'g> Renderer<'g> {
             subpixel,
             contrast: self.text_contrast,
             darkened,
+            hinted,
         })
     }
 
@@ -5957,6 +6161,7 @@ impl<'g> Renderer<'g> {
             text_bits: self.text_bits,
             text_contrast: self.text_contrast,
             stem_darkening: self.stem_darkening,
+            hinting: self.hinting,
             cull: self.cull,
             black: self.black,
             layout_only: self.layout_only,
@@ -8274,6 +8479,17 @@ impl Renderer<'_> {
         // below as a grey one would.
         let stripes = self.stripes_for(state, mode);
 
+        // Hinting (`docs/design/hinting.md`): a glyph filled and nothing
+        // else, in any paint, whose 2x2 is axis-aligned and unstretched, is
+        // asked for at its size; where its source fits it, the fitted outline
+        // is what either route below draws, standing on the whole pixel its
+        // origin rounds to.
+        let fitted = self.fitted(glyph, &combined, mode);
+        let drawn = fitted
+            .as_ref()
+            .map_or(&outline, |fitted| &fitted.sized.outline);
+        let hinted = fitted.as_ref().map(|fitted| fitted.points);
+
         // 9.3.6 mode 0 in a solid colour: drawn from a mask rasterised in the
         // glyph's own frame and placed at the whole pixel its origin falls in
         // (`glyph`), kept for the rest of the render under the key it is a
@@ -8284,18 +8500,22 @@ impl Renderer<'_> {
         // to be worth one or will not place.
         if matches!(mode, tinker_pdf_content::TextRenderMode::Fill) && state.fill_pattern.is_none()
         {
-            if let Some(placement) = glyph::Placement::of(&combined) {
+            let placed = match &fitted {
+                Some(fitted) => Some(fitted.placement),
+                None => glyph::Placement::of(&combined),
+            };
+            if let Some(placement) = placed {
                 if self.stopping() {
                     return;
                 }
                 // Darkened in the mask's own frame, by the amount of the
-                // quantised 2x2 the keys hold.
+                // quantised 2x2 the keys hold, after any fitting.
                 let darkened = self.stem_darkening && placement.darkens();
-                let shared = self.mask_key(glyph, &placement, stripes, darkened);
+                let shared = self.mask_key(glyph, &placement, stripes, darkened, hinted);
                 let key = if self.no_cache {
                     None
                 } else {
-                    self.glyph_key(glyph, &placement, stripes, darkened)
+                    self.glyph_key(glyph, &placement, stripes, darkened, hinted)
                 };
                 let asked = match key {
                     None => Err(MaskMiss::Unkept),
@@ -8317,7 +8537,7 @@ impl Renderer<'_> {
                         let stop = self.stop_predicate();
                         let made = match stripes {
                             None => glyph::rasterise(
-                                &outline,
+                                drawn,
                                 &placement,
                                 self.tolerance,
                                 self.level(),
@@ -8328,7 +8548,7 @@ impl Renderer<'_> {
                             )
                             .map(GlyphMask::Grey),
                             Some(order) => glyph::rasterise_stripes(
-                                &outline,
+                                drawn,
                                 &placement,
                                 self.tolerance,
                                 order,
@@ -8397,16 +8617,39 @@ impl Renderer<'_> {
             }
         }
 
+        // The fitted outline is in device pixels about the glyph's origin, y
+        // up: it stands on the pixel the origin rounds to, its y down the page
+        // where the 2x2's `d` is negative, every point an integer and a
+        // multiple of 1/64 apart, which a sum holds exactly.
+        let map = match &fitted {
+            Some(fitted) => {
+                let [x, y] = fitted.placement.origin.map(f64::from);
+                let d = if fitted.placement.matrix[3] < 0 {
+                    -1.0
+                } else {
+                    1.0
+                };
+                Matrix {
+                    a: 1.0,
+                    b: 0.0,
+                    c: 0.0,
+                    d,
+                    e: x,
+                    f: y,
+                }
+            }
+            None => combined,
+        };
         let mut path = Path::new();
-        for segment in &outline.segments {
+        for segment in &drawn.segments {
             use tinker_pdf_font::Segment;
             match *segment {
                 Segment::MoveTo { x, y } => {
-                    let (x, y) = combined.apply(x, y);
+                    let (x, y) = map.apply(x, y);
                     path.move_to(x, y);
                 }
                 Segment::LineTo { x, y } => {
-                    let (x, y) = combined.apply(x, y);
+                    let (x, y) = map.apply(x, y);
                     path.line_to(x, y);
                 }
                 Segment::QuadTo { cx, cy, x, y } => {
@@ -8415,8 +8658,8 @@ impl Renderer<'_> {
                     // path is the wrong place to ask: after a `Close` the last
                     // verb carries no point, and the pen is back at the start
                     // of the subpath rather than anywhere the verbs say.
-                    let (cx, cy) = combined.apply(cx, cy);
-                    let (x, y) = combined.apply(x, y);
+                    let (cx, cy) = map.apply(cx, cy);
+                    let (x, y) = map.apply(x, y);
                     path.quad_to(cx, cy, x, y);
                 }
                 Segment::CurveTo {
@@ -8427,9 +8670,9 @@ impl Renderer<'_> {
                     x,
                     y,
                 } => {
-                    let (c1x, c1y) = combined.apply(c1x, c1y);
-                    let (c2x, c2y) = combined.apply(c2x, c2y);
-                    let (x, y) = combined.apply(x, y);
+                    let (c1x, c1y) = map.apply(c1x, c1y);
+                    let (c2x, c2y) = map.apply(c2x, c2y);
+                    let (x, y) = map.apply(x, y);
                     path.curve_to(c1x, c1y, c2x, c2y, x, y);
                 }
                 Segment::Close => path.close(),

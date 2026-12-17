@@ -722,6 +722,9 @@ pub use tinker_pdf_font::variation::{Instance as FontInstance, UserCoordinate as
 pub use tinker_pdf_raster::canvas::{Color, PixelFormat, Spots, TooManySpots, MAX_SPOT_PLATES};
 pub use tinker_pdf_raster::HardEdge;
 pub use tinker_pdf_raster::SubpixelOrder;
+/// Which hints a render fits glyphs to the pixel grid by
+/// ([`RenderOptions::hinting`], `docs/design/hinting.md`).
+pub use tinker_pdf_render::Hinting;
 /// Why a page to be proofed through its output intent was drawn unproofed
 /// ([`RenderWarning::ProofUnavailable`]).
 pub use tinker_pdf_render::ProofUnavailable;
@@ -1224,6 +1227,32 @@ pub struct RenderOptions {
     /// [`DisplayList::render`] alike, in a group and in a tiling cell, and a
     /// tile is the page under it.
     pub stem_darkening: bool,
+    /// Which hints small text is fitted to the pixel grid by before it is
+    /// filled (`docs/design/hinting.md`). [`Hinting::Off`], the default, draws
+    /// every glyph as its outline is.
+    ///
+    /// Under [`Hinting::Font`] or [`Hinting::FontOrAuto`], a glyph of a
+    /// TrueType face — embedded, or a substitute's — shown in render mode 0,
+    /// in a solid colour or a pattern, whose em-to-device 2x2 is axis-aligned
+    /// and unstretched (no turn but upside down, no slant, no mirror left to
+    /// right, no horizontal scaling) at 1 to 1 024 pixels an em, is fitted by
+    /// the face's own instructions (`tinker_pdf_font::hint`) at that size,
+    /// where the face's `gasp` asks for it, and drawn standing on the whole
+    /// pixel its origin rounds to, which moves it by up to half a pixel on
+    /// each axis; spacing still follows `/Widths`. Anti-aliased or not, the
+    /// fitted outline is filled as an outline is, and stem darkening
+    /// ([`RenderOptions::stem_darkening`]) thickens it after it is fitted. A
+    /// face that carries no instructions, a CFF or Type 1 face, and every
+    /// other glyph draw as without it; a face whose instructions break a
+    /// rule of the instruction set draws those glyphs unhinted and says so
+    /// ([`RenderWarning::UnhintedFont`]). `to_svg`, text extraction and a
+    /// display list's recorded geometry keep the outline the font states;
+    /// [`CommandStream::render`], whose stream holds outlines rather than
+    /// font programs, draws them unhinted. Read by [`Page::render`],
+    /// [`Page::render_form`], [`Page::render_annotation`] and
+    /// [`DisplayList::render`] alike, in a group and in a tiling cell, and a
+    /// tile is the page under it.
+    pub hinting: Hinting,
     /// Whether the page starts with nothing painted on it rather than white.
     /// Off by default.
     ///
@@ -1475,6 +1504,7 @@ impl Default for RenderOptions {
             subpixel: None,
             text_contrast: 0,
             stem_darkening: false,
+            hinting: Hinting::Off,
             transparent: false,
             premultiplied: false,
             stats: false,
@@ -5348,6 +5378,7 @@ pub(crate) fn open_canvas<'g, S: Drawn>(
         .with_subpixel(options.subpixel.filter(|_| !clear))
         .with_text_contrast(options.text_contrast)
         .with_stem_darkening(options.stem_darkening)
+        .with_hinting(options.hinting)
         .with_controls(options.cull, options.black)
         .with_layout_only(options.layout_only)
         .with_no_interpolation(options.no_interpolation)

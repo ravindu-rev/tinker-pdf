@@ -126,6 +126,27 @@ pub(crate) fn darkening(a: f64, b: f64, c: f64, d: f64) -> (f64, f64) {
     }
 }
 
+/// The fewest pixels per em a glyph is fitted at, in steps of
+/// 1 / [`MATRIX_STEPS`]: below a pixel there is no grid to fit
+/// (`docs/design/hinting.md`, "When a glyph is hinted").
+const LEAST_FITTED: i32 = 256;
+
+/// The most, in the same steps: past 1 024 pixels an em a glyph is drawn from
+/// its em outline.
+const MOST_FITTED: i32 = 1_024 * 256;
+
+/// The em's extent of a glyph whose em square `transform` maps to user
+/// space, in points and 26.6 (`GlyphSize::points`, what `MPS` answers): the
+/// square root of its 2x2's determinant, which no rotation changes, times 64
+/// and rounded, a half away from zero. `None` where that is not a number
+/// `i32` holds. Only `sqrt`, correctly rounded by IEEE 754, and the four
+/// operations, so it is the same on every target (ruling 4).
+pub(crate) fn em_points(transform: &Matrix) -> Option<i32> {
+    let determinant = transform.a * transform.d - transform.b * transform.c;
+    let points = (determinant.abs().sqrt() * 64.0).round();
+    (points.is_finite() && points <= f64::from(i32::MAX)).then_some(points as i32)
+}
+
 /// A glyph's shape and where it stands, quantised.
 ///
 /// The 2x2 and the phase are everything a mask depends on besides its outline;
@@ -140,6 +161,10 @@ pub(crate) struct Placement {
     pub(crate) phase: [u8; 2],
     /// The page-frame pixel the phase is measured from.
     pub(crate) origin: [i32; 2],
+    /// Whether the outline drawn under it is one its source fitted at the
+    /// glyph's size ([`Placement::fitted`]): in device pixels about the
+    /// origin already, placed by the 2x2's signs alone.
+    pub(crate) fitted: bool,
 }
 
 impl Placement {
@@ -182,15 +207,56 @@ impl Placement {
             ],
             phase: [x, y],
             origin: [left, top],
+            fitted: false,
+        })
+    }
+
+    /// Whether a glyph under this placement is asked for at its size
+    /// (`docs/design/hinting.md`, "When a glyph is hinted"): its quantised
+    /// 2x2 axis-aligned and unstretched — `b` and `c` zero, `a` above zero
+    /// and `d` equal to `a` or to its negation — and `a` from 1 to 1 024
+    /// pixels an em. Read at the steps the placement keeps, so a tile and the
+    /// page under it decide alike.
+    pub(crate) fn fits(&self) -> bool {
+        let [a, b, c, d] = self.matrix;
+        b == 0 && c == 0 && (d == a || d == -a) && (LEAST_FITTED..=MOST_FITTED).contains(&a)
+    }
+
+    /// The pixels per em a glyph that [`Placement::fits`] is asked for at, in
+    /// 26.6: `a` times 64 of the 256 steps a pixel an em, rounded to the
+    /// nearest unit, a half up.
+    pub(crate) fn ppem(&self) -> i32 {
+        (self.matrix[0] + 2) >> 2
+    }
+
+    /// The placement of the outline a glyph's source fitted at its size,
+    /// whose em square `combined` maps to the page's device pixels: the same
+    /// 2x2, so the same darkening and the same size, at phase 0, standing on
+    /// the pixel its origin rounds to, `floor(e + 1/2)` and `floor(f + 1/2)`
+    /// (`docs/design/hinting.md`, "Placement"). `None` for an origin outside
+    /// `i32`. `floor` is correctly rounded and `e + 1/2` is the sum
+    /// [`Placement::of`] reads the same `e` by, so a tile, whose base is the
+    /// page's, rounds alike (ruling 5).
+    pub(crate) fn fitted(&self, combined: &Matrix) -> Option<Placement> {
+        let whole = |value: f64| {
+            let rounded = (value + 0.5).floor();
+            (rounded.is_finite() && rounded.abs() <= f64::from(i32::MAX)).then_some(rounded as i32)
+        };
+        Some(Placement {
+            matrix: self.matrix,
+            phase: [0, 0],
+            origin: [whole(combined.e)?, whole(combined.f)?],
+            fitted: true,
         })
     }
 
     /// The amounts stem darkening moves the outline by under this placement
     /// ([`darkening`]): a function of the quantised 2x2 a mask is rasterised
-    /// under and keyed by, so the key names the darkened shape.
+    /// under and keyed by, so the key names the darkened shape, fitted or
+    /// not.
     pub(crate) fn darkening(&self) -> (f64, f64) {
-        let local = self.local();
-        darkening(local.a, local.b, local.c, local.d)
+        let [a, b, c, d] = self.matrix.map(|steps| f64::from(steps) / MATRIX_STEPS);
+        darkening(a, b, c, d)
     }
 
     /// Whether stem darkening changes this placement's outline at all: a
@@ -202,8 +268,21 @@ impl Placement {
 
     /// The transform a mask is rasterised under: the quantised 2x2 and the
     /// phase, with the origin's whole pixel taken off. Every entry is a
-    /// dyadic fraction a few bits long, so each is the number it names.
+    /// dyadic fraction a few bits long, so each is the number it names. A
+    /// fitted outline is in device pixels already, `y` up, so it takes the
+    /// 2x2's signs alone: its `y` runs down the page where `d` is negative.
     fn local(&self) -> Matrix {
+        if self.fitted {
+            let d = if self.matrix[3] < 0 { -1.0 } else { 1.0 };
+            return Matrix {
+                a: 1.0,
+                b: 0.0,
+                c: 0.0,
+                d,
+                e: 0.0,
+                f: 0.0,
+            };
+        }
         let entry = |steps: i32| f64::from(steps) / MATRIX_STEPS;
         let phase = |steps: u8| f64::from(steps) / f64::from(PHASES);
         Matrix {
@@ -495,6 +574,164 @@ mod tests {
         let mut nudged = at(4.0, 4.0);
         nudged.a = f64::from_bits(12.5f64.to_bits() + 1);
         assert_eq!(Placement::of(&nudged), Placement::of(&at(4.0, 4.0)));
+    }
+
+    /// The em-to-device 2x2 `[a, b, c, d]` at origin `(10.3, 20.6)`.
+    fn turned([a, b, c, d]: [f64; 4]) -> Matrix {
+        Matrix {
+            a,
+            b,
+            c,
+            d,
+            e: 10.3,
+            f: 20.6,
+        }
+    }
+
+    /// **A glyph is fitted only upright or upside down, unstretched, at 1 to
+    /// 1 024 pixels an em** (`docs/design/hinting.md`, "When a glyph is
+    /// hinted"), as its quantised 2x2 reads: `b` and `c` zero, `a` above zero
+    /// and `d` equal to `a` or its negation. A turn, a slant, a mirror left
+    /// to right, a horizontal scaling and a size outside the range are not;
+    /// nor is a 2x2 within a step of one of them that quantises to it, while
+    /// one that quantises upright is.
+    #[test]
+    fn a_glyph_is_fitted_only_axis_aligned_and_unstretched() {
+        let fits = |matrix: [f64; 4]| Placement::of(&turned(matrix)).expect("a placement").fits();
+        assert!(fits([12.0, 0.0, 0.0, -12.0]), "upright on the page");
+        assert!(fits([12.0, 0.0, 0.0, 12.0]), "upside down");
+        assert!(fits([1.0, 0.0, 0.0, -1.0]), "one pixel an em");
+        assert!(fits([1024.0, 0.0, 0.0, -1024.0]), "1 024 pixels an em");
+        assert!(
+            fits([12.0, 1.0 / 1024.0, 0.0, -12.0]),
+            "a slant under half a step quantises upright"
+        );
+        for (matrix, what) in [
+            ([0.0, 12.0, 12.0, 0.0], "a quarter turn"),
+            ([9.6, 7.2, 7.2, -9.6], "a tilt"),
+            ([-12.0, 0.0, 0.0, -12.0], "mirrored left to right"),
+            ([-12.0, 0.0, 0.0, 12.0], "half a turn"),
+            ([12.0, 0.0, 3.6, -12.0], "a slant"),
+            ([9.6, 0.0, 0.0, -12.0], "a horizontal scaling"),
+            ([12.0, 0.0, 0.0, -12.0 - 1.0 / 256.0], "stretched by a step"),
+            (
+                [255.0 / 256.0, 0.0, 0.0, -255.0 / 256.0],
+                "below a pixel an em",
+            ),
+            (
+                [1024.0 + 1.0 / 256.0, 0.0, 0.0, -1024.0 - 1.0 / 256.0],
+                "past 1 024",
+            ),
+        ] {
+            assert!(!fits(matrix), "{what} is drawn from its em outline");
+        }
+    }
+
+    /// **A fitted glyph's size and placement** (`docs/design/hinting.md`,
+    /// "The per-size request" and "Placement"): its pixels per em are `a`
+    /// in 26.6, a half step rounding up; its points the square root of its
+    /// transform's determinant in 26.6; and its fitted outline stands at
+    /// phase 0 on the pixel its origin rounds to, `floor(e + 1/2)`, keeping
+    /// the 2x2 and so the darkening amount.
+    #[test]
+    fn a_fitted_glyph_stands_on_the_pixel_its_origin_rounds_to() {
+        let placement = Placement::of(&turned([12.0, 0.0, 0.0, -12.0])).expect("placed");
+        assert_eq!(placement.ppem(), 12 * 64);
+        for (a, ppem) in [
+            (12.5, 800),
+            (12.0 + 1.0 / 256.0, 768),
+            (12.0 + 2.0 / 256.0, 769),
+            (12.0 + 3.0 / 256.0, 769),
+        ] {
+            let placement = Placement::of(&turned([a, 0.0, 0.0, -a])).expect("placed");
+            assert_eq!(placement.ppem(), ppem, "a = {a}");
+        }
+        for (transform, points) in [
+            ([12.0, 0.0, 0.0, 12.0], 768),
+            ([0.0, 12.0, -12.0, 0.0], 768),
+            ([9.0, 0.0, 0.0, 16.0], 768),
+            ([10.25, 0.0, 0.0, 10.25], 656),
+        ] {
+            assert_eq!(em_points(&turned(transform)), Some(points), "{transform:?}");
+        }
+        assert_eq!(em_points(&turned([f64::NAN, 0.0, 0.0, 1.0])), None);
+        assert_eq!(em_points(&turned([1e300, 0.0, 0.0, 1e300])), None);
+
+        for (e, f, origin) in [
+            (10.3, 20.6, [10, 21]),
+            (10.5, -0.5, [11, 0]),
+            (-3.5, 7.49, [-3, 7]),
+            (0.0, 1e-9, [0, 0]),
+        ] {
+            let combined = Matrix {
+                e,
+                f,
+                ..turned([12.0, 0.0, 0.0, -12.0])
+            };
+            let placement = Placement::of(&combined).expect("placed");
+            let fitted = placement.fitted(&combined).expect("fitted");
+            assert_eq!(fitted.origin, origin, "({e}, {f})");
+            assert_eq!(fitted.phase, [0, 0]);
+            assert_eq!(fitted.matrix, placement.matrix);
+            assert!(fitted.fitted && !placement.fitted);
+            assert_eq!(fitted.darkening(), placement.darkening());
+        }
+        let far = Matrix {
+            e: 1e12,
+            ..turned([12.0, 0.0, 0.0, -12.0])
+        };
+        let placement = Placement {
+            origin: [0, 0],
+            ..Placement::of(&turned([12.0, 0.0, 0.0, -12.0])).expect("placed")
+        };
+        assert_eq!(placement.fitted(&far), None, "an origin past i32");
+    }
+
+    /// **A fitted outline is placed by the 2x2's signs alone**: in pixels
+    /// about the origin with `y` up, its mask is the outline itself with `y`
+    /// turned down the page where `d` is negative and kept where it is
+    /// positive — the em square of 12.5 pixels a side drawn as a fitted
+    /// outline 12 pixels a side, unscaled.
+    #[test]
+    fn a_fitted_outline_is_placed_by_the_signs_alone() {
+        let fitted_square = Outline {
+            segments: vec![
+                Segment::MoveTo { x: 0.0, y: 0.0 },
+                Segment::LineTo { x: 12.0, y: 0.0 },
+                Segment::LineTo { x: 12.0, y: 12.0 },
+                Segment::LineTo { x: 0.0, y: 12.0 },
+                Segment::Close,
+            ],
+        };
+        for (d, rows) in [(-12.5, -12..0), (12.5, 0..12)] {
+            let combined = Matrix {
+                d,
+                ..at(10.3, 20.6)
+            };
+            let placement = Placement::of(&combined).expect("placed");
+            let fitted = placement.fitted(&combined).expect("fitted");
+            let mask = rasterise(
+                &fitted_square,
+                &fitted,
+                0.2,
+                8,
+                HardEdge::Half,
+                None,
+                false,
+                None,
+            )
+            .expect("a mask");
+            for y in mask.y0..mask.y0 + mask.height as i32 {
+                for x in mask.x0..mask.x0 + mask.width as i32 {
+                    let inside = (0..12).contains(&x) && rows.contains(&y);
+                    assert_eq!(
+                        mask.at(x, y),
+                        if inside { 255 } else { 0 },
+                        "d = {d}: ({x}, {y})"
+                    );
+                }
+            }
+        }
     }
 
     /// A square of one em, whose mask at a scale of 12.5 is 12.5 pixels a

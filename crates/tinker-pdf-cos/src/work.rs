@@ -418,6 +418,16 @@ pub struct Stats {
     /// Counted by the facade's text index, through
     /// `TextIndex::query_counted`.
     pub fuzzy_prefixes: u64,
+    /// Instructions the TrueType hinter's programs executed for a render's
+    /// glyphs (`docs/design/hinting.md`, "Bounds that keep hostile bytecode
+    /// finite"): each run of a face's `fpgm`, a size's `prep` and a glyph's
+    /// and its components' programs, where it ran, whether it finished or
+    /// broke a rule — so a face hinted once a scope counts once, and a hint
+    /// a render found kept counts nothing.
+    ///
+    /// Counted by the facade, from the steps `tinker-pdf-font`'s hinter hands
+    /// back as a value.
+    pub hinting_steps: u64,
     /// The most bytes a JPEG decode held at once beside the image it decoded
     /// into: its coefficients, its component planes and the strip it handed
     /// on, every buffer sized from the image. A maximum, as
@@ -668,6 +678,8 @@ pub enum Counter {
     IndexTermSteps,
     /// [`Stats::fuzzy_prefixes`].
     FuzzyPrefixes,
+    /// [`Stats::hinting_steps`].
+    HintingSteps,
     /// [`Stats::group_buffer_pixels`].
     GroupBufferPixels,
     /// [`Stats::group_bound_pixels`].
@@ -772,6 +784,7 @@ impl Stats {
             self.index_postings,
             self.index_term_steps,
             self.fuzzy_prefixes,
+            self.hinting_steps,
         ]
         .into_iter()
         .fold(0u64, u64::saturating_add)
@@ -829,6 +842,7 @@ impl Stats {
             Counter::IndexPostings => &mut self.index_postings,
             Counter::IndexTermSteps => &mut self.index_term_steps,
             Counter::FuzzyPrefixes => &mut self.fuzzy_prefixes,
+            Counter::HintingSteps => &mut self.hinting_steps,
             Counter::GroupBufferPixels => &mut self.group_buffer_pixels,
             Counter::GroupBoundPixels => &mut self.group_bound_pixels,
             Counter::SoftMaskPixels => &mut self.soft_mask_pixels,
@@ -957,6 +971,7 @@ impl Add for Stats {
             index_postings: self.index_postings.saturating_add(other.index_postings),
             index_term_steps: self.index_term_steps.saturating_add(other.index_term_steps),
             fuzzy_prefixes: self.fuzzy_prefixes.saturating_add(other.fuzzy_prefixes),
+            hinting_steps: self.hinting_steps.saturating_add(other.hinting_steps),
             jpeg_held: self.jpeg_held.max(other.jpeg_held),
             jpeg_samples_transformed: self
                 .jpeg_samples_transformed
@@ -1160,7 +1175,7 @@ mod tests {
 
     /// Every counter of a step, so a test of one property covers them all;
     /// [`PLACES`] holds the two that count where a part ran.
-    const ALL: [Counter; 47] = [
+    const ALL: [Counter; 48] = [
         Counter::GlyphsShown,
         Counter::OutlinesFilled,
         Counter::GlyphMasksRasterised,
@@ -1208,6 +1223,7 @@ mod tests {
         Counter::IndexPostings,
         Counter::IndexTermSteps,
         Counter::FuzzyPrefixes,
+        Counter::HintingSteps,
     ];
 
     /// The counters of where a pooled operation's parts ran.
