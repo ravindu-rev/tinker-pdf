@@ -31,6 +31,7 @@ mod predefined;
 pub mod sbix;
 pub mod sfnt;
 mod sort;
+pub mod stem_hints;
 pub mod subset;
 pub mod svg_table;
 pub mod symbolic;

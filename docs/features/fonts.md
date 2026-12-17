@@ -58,6 +58,28 @@ not fit, outlines render unhinted with anti-aliasing.
 is judged by (H-65): Liberation Sans, Serif and Mono at each size from 8 to 16
 pixels, with hinting off and on, antialiased and monochrome, one PNG each.
 
+A CFF or Type 1 glyph's declared hints are fitted by `stem_hints::fit`
+([design](../design/hinting.md), *CFF and Type 1 hint application*), by the
+design's rule table: the glyph's stems and edge hints (`Stem`, `StemKind`),
+its hint-mask regions (`Region`, a mask of the stems in force) and its font's
+standard widths (`FontHints`) go in with `s`, pixels per character-space
+unit, beside every point of its outline, each naming the region it was
+emitted in. Each region is fitted apart with its own stems: a stem's width
+snaps to the nearest of `StdHW`/`StdVW` and the first twelve
+`StemSnapH`/`StemSnapV` values less than half a pixel from it, becomes a
+whole number of pixels and at least one — two under `ForceBold` where that
+one is of a stem wider than a pixel — and stands where its centre stands
+nearest its own; an edge hint's one edge goes to the nearest whole pixel; a
+stem overlapping one kept before it is dropped from the region; and fitted
+edges keep their design order. Every point then moves linearly between its
+region's fitted edges on each axis, or as the outermost moved, and is rounded
+to 1/64 pixel as `hint::fixed` rounds. At most 96 stems are read; a stem
+holding a value that is not finite is dropped; and a glyph the fitter cannot
+fit — a size that is not a finite number above zero, no stem left, a point
+that is not finite or names no region, a position past 26.6 — answers
+`None`. No reader calls it: under `RenderOptions::hinting` a CFF or Type 1
+glyph draws unhinted.
+
 **CFF / Type 2** (9.6.6). `Cff` parses the INDEX and DICT structures and runs
 Type 2 charstrings — implicit width on the first stack-clearing operator,
 `endchar` among them, where `seac`'s four operands are not a width and a

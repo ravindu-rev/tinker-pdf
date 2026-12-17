@@ -1046,9 +1046,11 @@ pub struct Stem {
 
 pub struct GlyphHints {
     pub stems: Vec<Stem>,              // declaration order, at most 96
-    pub regions: Vec<Region>,          // each: the stems active, the first point it holds
+    pub regions: Vec<Region>,          // each: a mask of the stems active; none, all (R3)
     pub counters: Vec<CounterGroup>,   // priority order: one axis, its stems ascending
 }
+
+pub struct Region { pub stems: u128 }  // bit i: `stems[i]` active
 
 pub fn fit(points: &[(f64, f64, usize)], hints: &GlyphHints, font: &FontHints,
            s: f64) -> Option<Vec<(i32, i32)>>
@@ -1060,9 +1062,11 @@ in force when it was emitted — and puts the fitted points back into the
 outline's segments, in pixels about the glyph's origin, each on 1/64 pixel
 (26.6). The arithmetic is `f64`'s four operations and `floor`, and
 `hint::fixed`'s rounding where a value becomes 26.6 (FT-04b's section): no
-transcendental (ruling 4). `None` is the answer for a glyph the fitter cannot
+transcendental (ruling 4). A whole pixel is `floor(v + 1/2)` wherever a rule
+below rounds to one. `None` is the answer for a glyph the fitter cannot
 fit — `s` not a finite number above zero, a `FontMatrix` that is not one
-uniform scale, no stem left after the bounds — and the glyph then draws
+uniform scale, no stem left after the bounds, a point that is not finite or
+that names no region, a position past 26.6's range — and the glyph then draws
 unhinted (*Failure*).
 
 #### The rule table
@@ -1089,8 +1093,8 @@ unhinted (*Failure*).
 | S2 | Type 2 edge hints: a width of −20 is a top (right) edge, −21 a bottom (left) edge, "used to locate an edge rather than a stem that has two edges"; the edge is the pair's position for −20 and that position less 21 for −21 (5177's figure 4, `121 –21 400 –20 hstem` hinting the edges at 100 and 500). Another negative width "has undefined meaning": such a stem is dropped | Stated: 5177 2.1, 4.3. Dropping: Engine |
 | S3 | Type 1 ghost stems "must be created with a stem height of 20 or 21 — either is acceptable" and lie inside the glyph's range: an `hstem` 20 or 21 units high whose top a top zone captures is a top edge hint, else one whose bottom a bottom zone captures a bottom edge hint, and any other is a stem | Stated: T1 6.5. Reading the edge off its zone: Engine |
 | S4 | At most 96 stem hints a glyph, horizontal and vertical together; a stem past the 96th is dropped. Type 1 is held to the same number | Stated: 5177 Appendix B. Type 1: Engine |
-| S5 | Stems of one direction must not overlap; a stem overlapping one declared before it in the same region is dropped from that region | Stated, as a constraint: T1 6.4; 5177 4.3 ("the results are undefined"). Dropping: Engine |
-| S6 | A stem's width snaps to a standard width "when the difference between a standard stem width and a particular stem width is small": the nearest of `StdHW` and `StemSnapH` (horizontal stems) or of `StdVW` and `StemSnapV` (vertical ones), the smaller on a tie, is taken where it is less than half a pixel from the stem's width at `s` | Stated: T1 5.9. The half pixel and the tie: Engine |
+| S5 | Stems of one direction must not overlap; a stem overlapping one declared before it in the same region — their ranges sharing more than an end — is dropped from that region, and one so dropped makes no later stem overlap | Stated, as a constraint: T1 6.4; 5177 4.3 ("the results are undefined"). Dropping: Engine |
+| S6 | A stem's width snaps to a standard width "when the difference between a standard stem width and a particular stem width is small": the nearest of `StdHW` and `StemSnapH` (horizontal stems) or of `StdVW` and `StemSnapV` (vertical ones), the smaller on a tie, is taken where it is less than half a pixel from the stem's width at `s`. `StemSnapH` and `StemSnapV` are read to their twelfth value, and a width that is not a finite number above zero is passed over | Stated: T1 5.9, `StemSnapH` and `StemSnapV` "of up to 12" values. The half pixel, the tie and what is passed over: Engine |
 | S7 | A stem is drawn a whole number of pixels wide, `floor(w · s + 1/2)` for its width `w` after S6, and at least one pixel | Engine |
 | S8 | With `ForceBold` true, a stem S7 makes one pixel wide whose width at `s` is more than one pixel is drawn two: "in situations where character stems would normally be rendered at 1-pixel thick, a Type 1 font interpreter may thicken the stem"; false, or absent, nothing is thickened | Stated: T1 5.10; 5176 Table 23 (`false` by default). The rule: Engine |
 | S9 | A stem with no captured edge keeps its centre as nearly as the grid allows: its lower edge at `round(c − w/2)` for its centre `c` in pixels and its fitted width `w`, its upper edge `w` above | Engine |
@@ -1133,7 +1137,7 @@ unhinted (*Failure*).
 
 | Rule | What | Source |
 | --- | --- | --- |
-| I1 | On each axis a region's fitted edges map its points: a point at an edge's design position goes where the edge went, one between two edges moves linearly by its design position between theirs, and one beyond the outermost edge moves as that edge moved; an off-curve point is mapped as an on-curve one is. An axis with no edge in a region is scaled and not moved | Engine |
+| I1 | On each axis a region's fitted edges map its points: a point at an edge's design position goes where the edge went — where two edges share one, where the lower went — one between two edges moves linearly by its design position between theirs, and one beyond the outermost edge moves as that edge moved; an off-curve point is mapped as an on-curve one is. An axis with no edge in a region is scaled and not moved | Engine |
 | I2 | Each fitted point is rounded to 1/64 pixel, half away from zero, as `hint::fixed` rounds | Engine |
 
 #### Feeding the fitter
