@@ -4,8 +4,9 @@
 //! device that drops classes of content or forces them black, the codec
 //! that writes a recording as a command stream and reads it back
 //! (`docs/design/command-stream.md`), the parser and matcher of search
-//! patterns (`docs/design/regex-search.md`), and the grid layout-preserving
-//! plain text is laid out on (`docs/design/layout-text.md`).
+//! patterns (`docs/design/regex-search.md`), the grid layout-preserving
+//! plain text is laid out on (`docs/design/layout-text.md`), and selection
+//! between two points (`docs/design/selection.md`).
 //!
 //! Feature documentation: `docs/features/content-and-text.md`.
 
@@ -21,6 +22,7 @@ pub mod record;
 pub mod regex;
 pub mod replay;
 pub mod search;
+pub mod select;
 pub mod serialize;
 pub mod state;
 pub mod text;
@@ -47,6 +49,7 @@ pub use regex::{
 };
 pub use replay::{replay, Cursor, Replayed};
 pub use search::{fold_diacritics, FoldedLine, Needle, SearchOptions};
+pub use select::{Selection, SelectionQuad, Snap, TextPosition};
 pub use serialize::{PageFrame, TextFormat, TextWriter, TEXT_FORMAT_VERSION};
 pub use state::{
     BlackPointCompensation, BlendMode, ColorFamily, ColorSource, ColorantKind, ColorantTint,

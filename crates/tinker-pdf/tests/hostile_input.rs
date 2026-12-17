@@ -276,6 +276,16 @@ fn exercise(bytes: Vec<u8>) {
         for line in text.lines() {
             let _ = line.words();
         }
+        // Selection over whatever geometry a mutated page decoded to: a hit,
+        // and corner to corner by character, by word and by line.
+        let _ = text.hit((0.0, 0.0));
+        for snap in [
+            tinker_pdf::Snap::Character,
+            tinker_pdf::Snap::Word,
+            tinker_pdf::Snap::Line,
+        ] {
+            let _ = text.select((0.0, 0.0), (1e4, 1e4), snap);
+        }
         let _ = text.search_with(
             "e",
             &tinker_pdf::SearchOptions {

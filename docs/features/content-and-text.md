@@ -957,7 +957,8 @@ back to the glyphs it covers. `Quad` carries four corners and
 `bounds()` for the enclosing rectangle. `search_with(needle, options)` and
 `plain_text_with(options)` are the opt-in siblings of `search` and
 `plain_text()`, below, `TextLine::words()` splits a line into words with a
-box each, and `TextWriter` serialises pages as JSON, XML or HTML.
+box each, `hit`, `select` and `select_between` select the text between two
+points, and `TextWriter` serialises pages as JSON, XML or HTML.
 `Page::images()` returns `Vec<PageImage>`; `ImageSpace`, `ImageMask`,
 `ImagePath` and `SampleCodec` are the types it is built from, all
 `#[non_exhaustive]`.
@@ -1368,6 +1369,59 @@ The `Word_Break` and `Sentence_Break` tables are compiled from a third
 vendored copy of the UCD (`crates/tinker-pdf-content/data/ucd`,
 [THIRDPARTY.md](../../THIRDPARTY.md)) by the crate's `build.rs`, the way
 `tinker-pdf-layout` compiles UAX #14's.
+
+### Selection
+
+`TextPage::hit(point)` answers the character nearest a point
+([design](../design/selection.md)) as a `TextPosition { block, line, char }`
+indexing `blocks()`, the block's `lines` and the line's `chars`, valid for
+the page that answered it; its order is reading order. Points are in the
+space the page's quads are in — default user space for `Page::text`, `y`
+upward, `/Rotate` not applied — so a selection comes back in the space of the
+points that made it. The distance is to the character's quad as a convex
+quadrilateral, zero inside it or on its edge, compared squared; two quads at
+one distance, as inside two kerned glyphs' overlap, go to the nearer quad
+centre (the centre of `Quad::bounds`) and then to the character read first.
+A point beside every line — in a margin, between columns, past a line's end
+— hits the nearest character however far, so a drag from a margin starts at
+its line's first character; a page with no character and a point with a
+coordinate that is not a number hit nothing.
+
+`TextPage::select(from, to, snap)` hit-tests both points and answers
+`select_between` of the two positions, which takes positions directly and
+answers `None` for one the page does not hold. The selection is every
+character from the earlier position to the later, in reading order — blocks
+in the page's order, which is the content stream's, lines in their block's
+and each line's characters in its logical order (ruling 14) — whatever order
+the two come in, a block between the two ends selected whole wherever it
+stands on the page. `Snap::Character`, the default, keeps the ends on the
+characters hit; `Snap::Word` moves the earlier end back and the later on to
+the edges of the UAX #29 segment holding each, mapped to characters as
+`TextLine::words` maps them, so `can't` is one unit and a space or a mark of
+punctuation another, a character a boundary falls inside counting whole; and
+`Snap::Line` moves them to their lines' first and last characters. A snap
+never crosses a line. The `Selection` holds `start` and `end`, the ends after
+the snap, and `quads`: for each line holding selected characters, its
+characters put in order along the line — by where each quad's centre falls on
+the direction from its first character's origin to its last's, or along a
+lone character's lower edge — and each run of selected characters with no
+unselected one of the line between them boxed by the smallest quad whose
+sides run along and across its first character's baseline, as a word's box
+is. So a turned line gets turned quads, a line wholly selected one quad, and a
+selection ending inside a right-to-left word of a left-to-right line a quad
+for the Latin text before the word and another for the part of the word read
+first, which stand apart. Each `SelectionQuad` names its block and line; the
+quads come line by line in reading order and within a line in order along
+it. Every comparison is of numbers the page holds, ties broken by order, so
+the answers are the same on every target. Copying a selection's or a
+rectangle's text is [roadmap](../ROADMAP.md) row FT-23.
+
+```rust
+let text = page.text();
+if let Some(selection) = text.select((72.0, 700.0), (300.0, 640.0), Snap::Word) {
+    for highlight in &selection.quads { /* highlight.quad, in user space */ }
+}
+```
 
 ### Hyphen rejoining, opt-in
 
@@ -1914,6 +1968,21 @@ and after `mailto:` — and a page of prose that writes none, and holds
 kinds, texts, targets and a quad a line computed from the characters
 `Page::text` reports, in both build configurations; `src/links.rs`'s unit
 tests hold each rule on single lines and pairs of lines.
+
+`crates/tinker-pdf/tests/selection.rs` holds selection to its rules over
+pages built with a face synthesised to cover them and
+`DocumentBuilder::glyph_run`, each run turned by its own matrix, every expected
+quad and position worked out from the glyph boxes `Page::text` reports: a
+selection on lines turned 30, 90 and 135 degrees is the oriented union of
+its glyph boxes; a selection ending inside a right-to-left word of a
+left-to-right line is a quad for each run along the line; word and line
+snaps extend to their unit and no further than a line; a selection across
+lines and blocks follows the content stream's order of blocks, the block
+read first drawn at the page's foot; and a point in a margin, between
+columns, past a line's end and inside two kerned glyphs' overlap hits the
+character the rule names, ties and all — in the default and `bundled-fonts`
+builds. `select.rs`'s unit tests hold the distance to a quad, turned and
+with no area, what is not there, and a column's progression.
 
 `crates/tinker-pdf-content/tests/regex_match.rs` holds the matcher to what a
 match is: every construct over a line with its hits worked out by hand, the

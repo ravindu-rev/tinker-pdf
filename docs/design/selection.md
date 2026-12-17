@@ -77,7 +77,9 @@ is nearest the point:
 - **A point beside every line** — in a margin, between columns, past the end
   of the text — hits the nearest character however far it is: a drag that
   starts in the margin left of a line selects from that line's first
-  character, which is what a reader dragging there means.
+  character, which is what a reader dragging there means. A point so far
+  that every squared distance overflows is a tie among them all, and hits the
+  first character in reading order.
 - **A page with no character** answers `None`, and so does a point with a
   coordinate that is not a number.
 - `TextPosition { block, line, char }` indexes `blocks()`, the block's

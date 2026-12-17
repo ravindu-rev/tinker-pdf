@@ -604,46 +604,72 @@ impl TextLine {
     /// unfiltered segmentation for a caller that wants them.
     #[must_use]
     pub fn words(&self) -> Vec<TextWord> {
-        // Where each character's text starts and ends in the line's text,
-        // which is their concatenation (`TextDevice::finish`).
-        let mut spans = Vec::with_capacity(self.chars.len());
-        let mut at = 0usize;
-        for c in &self.chars {
-            spans.push((at, at + c.text.len()));
-            at += c.text.len();
-        }
+        segments(self)
+            .into_iter()
+            .filter_map(|segment| {
+                let text = self.text.get(segment.bytes.clone())?;
+                if !is_word(text) {
+                    return None;
+                }
+                let covered = self.chars.get(segment.chars.clone())?;
+                let quad = oriented_union(covered.iter().map(|c| c.quad))?;
+                Some(TextWord {
+                    text: text.to_string(),
+                    quad,
+                    chars: segment.chars,
+                })
+            })
+            .collect()
+    }
+}
 
-        let boundaries = word_boundaries(&self.text);
-        let mut words = Vec::new();
-        for pair in boundaries.windows(2) {
-            let &[start, end] = pair else {
-                continue;
-            };
-            let Some(text) = self.text.get(start..end) else {
-                continue;
-            };
-            if !is_word(text) {
-                continue;
-            }
-            let first = spans.iter().position(|&(s, e)| e > start && s < end);
-            let last = spans.iter().rposition(|&(s, e)| e > start && s < end);
-            let (Some(first), Some(last)) = (first, last) else {
-                continue;
-            };
-            let Some(covered) = self.chars.get(first..=last) else {
-                continue;
-            };
-            let Some(quad) = oriented_union(covered.iter().map(|c| c.quad)) else {
-                continue;
-            };
-            words.push(TextWord {
-                text: text.to_string(),
-                quad,
-                chars: first..last + 1,
+/// One UAX #29 segment of a line — a word, or the spaces or punctuation
+/// between words — with the characters it covers.
+pub(crate) struct Segment {
+    /// Its bytes of the line's text, between two boundaries.
+    pub(crate) bytes: core::ops::Range<usize>,
+    /// The characters whose text it holds a byte of, as indices into
+    /// [`TextLine::chars`]: a character a boundary falls inside belongs to
+    /// the segments on both sides of it.
+    pub(crate) chars: core::ops::Range<usize>,
+}
+
+/// The line's UAX #29 segments, in order, each with the characters it
+/// covers; a segment that covers none is left out. One pass over the
+/// boundaries and the characters together: the line's text is its
+/// characters' texts joined (`TextDevice::finish`), so each segment's
+/// characters follow the last one's.
+pub(crate) fn segments(line: &TextLine) -> Vec<Segment> {
+    // Where each character's text starts and ends in the line's text.
+    let mut spans = Vec::with_capacity(line.chars.len());
+    let mut at = 0usize;
+    for c in &line.chars {
+        spans.push((at, at + c.text.len()));
+        at += c.text.len();
+    }
+    let boundaries = word_boundaries(&line.text);
+    let mut out = Vec::with_capacity(boundaries.len());
+    // The first character that ends past the segment's start, and one past
+    // the last that starts before its end.
+    let (mut first, mut past) = (0usize, 0usize);
+    for pair in boundaries.windows(2) {
+        let &[start, end] = pair else {
+            continue;
+        };
+        while spans.get(first).is_some_and(|&(_, e)| e <= start) {
+            first += 1;
+        }
+        while spans.get(past).is_some_and(|&(s, _)| s < end) {
+            past += 1;
+        }
+        if first < past {
+            out.push(Segment {
+                bytes: start..end,
+                chars: first..past,
             });
         }
-        words
     }
+    out
 }
 
 /// The smallest quad enclosing `quads` whose sides run along and across the
