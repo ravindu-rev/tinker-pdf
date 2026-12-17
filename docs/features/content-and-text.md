@@ -418,8 +418,8 @@ opacity channel with its `/SMaskInData` (`an opacity channel, /SMaskInData 1`,
 writes none) and how many times it is drawn — and, where any placement is
 drawn other than by the page's content, every placement's path in order after
 it, `on the page`, `in a cell of pattern (6 0 R), /XStep 10 /YStep 12`, `in
-the soft mask group (8 0 R)` or `in annotation 0`; an image the page's content
-alone draws reads as it always has. With `--out` the samples are written
+the soft mask group (8 0 R)` or `in annotation 0`; an image only the page's
+content draws names no path. With `--out` the samples are written
 exactly as `PageImage` holds them — `<stem>-pNNNN-NNN.raw`, with `-smask.raw`
 and `-mask.raw` beside it for a soft or stencil mask and `-opacity.raw` for
 the opacity channel's samples. The space goes out whole, as far as `ImageSpace`
@@ -437,9 +437,9 @@ beside the samples are what reading the bytes needs instead.
 `--out DIR --files` writes each image instead as the file `Page::image_files`
 hands back — `<stem>-pNNNN-NNN.<extension>`, the same names, the extension
 `ImageFileKind::extension`'s: a JPEG, a JPEG 2000 file, a fax's TIFF, a JBIG2
-file or a PNG of the samples, colour-converted nowhere — so `--out` alone
-writes exactly what it wrote before, and `--files` with no `--out` is
-refused rather than ignored. Under each image's line, after the listing's own
+file or a PNG of the samples, colour-converted nowhere — while `--out` alone
+writes the samples and the files beside them as above, and `--files` with no
+`--out` is refused rather than ignored. Under each image's line, after the listing's own
 `refused:` and `warning:` lines, it gives each placement's resolution from
 `PageImage::resolutions`, `placement N: X × Y samples per inch` counted from 0
 (`placement N: no resolution` for a degenerate one), then each item of the
@@ -2624,8 +2624,8 @@ image and a damaged fax's leniency each reported under its image.
 page, a tiling cell, a soft mask's group and an annotation's appearance draw
 as one line naming the four paths in order, and a JPEG 2000 image whose
 `cdef` types an opacity channel — J.10's codestream through a four-column
-palette — with its `/SMaskInData` on a line that reads as it always has,
-its `-opacity.raw` equal to `PageImage::opacity`'s samples and to the
+palette — with its `/SMaskInData` on a line that names no path, the page's
+content alone drawing it, its `-opacity.raw` equal to `PageImage::opacity`'s samples and to the
 palette's fourth column. `each_image_is_written_as_a_file_a_reader_opens`
 writes the built document with `--files`: each image's file is the bytes
 `Page::image_files` hands back, four PNGs and nothing raw beside them, each

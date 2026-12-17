@@ -588,8 +588,8 @@ struct Options {
     /// `--jpeg-subsampled`, with `--images jpeg`: 4:2:0 chrominance.
     jpeg_subsampled: bool,
     /// `--files`, with `images --out`: each image written as the file the
-    /// facade hands back (`Page::image_files`) rather than its samples, so
-    /// `--out` alone writes what it always has.
+    /// facade hands back (`Page::image_files`) rather than its samples;
+    /// `--out` alone writes the samples.
     as_files: bool,
     /// Every flag given, as spelt, in order: what a writing command checks
     /// against the flags it takes, so one it would ignore is refused instead

@@ -319,8 +319,8 @@ pub(crate) fn describe(image: &PageImage) -> String {
         ", drawn {times} {}",
         if times == 1 { "time" } else { "times" }
     ));
-    // Drawn by the page's own content alone, the line reads as it always
-    // has; drawn anywhere else, it names every placement's path, in order.
+    // Drawn by the page's own content alone, the line names no path; drawn
+    // anywhere else, it names every placement's path, in order.
     if image.paths.iter().any(|path| *path != ImagePath::Content) {
         let paths: Vec<String> = image.paths.iter().map(path_name).collect();
         text.push_str(&format!(": {}", paths.join("; ")));

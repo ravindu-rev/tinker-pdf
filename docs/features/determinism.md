@@ -561,6 +561,23 @@ Before it hashes, it holds the grey image's four paths in the order drawn and
 the channel to the palette's fourth column over J.10.5's samples, so a page
 that stops listing fails rather than becomes the pin.
 
+**An image's file is pinned by its bytes.**
+`image_files_are_stable_across_targets` asks `Page::image_files` for every
+image of a built page holding one of each kind a file is — a JPEG, J.10's
+codestream in a JP2 whose `cdef` types an opacity channel, a G4 fax this
+engine's encoder wrote, T.88 Annex H.1's second page as JBIG2, and grey, RGB,
+indexed, ICC-based and soft-masked images written as PNG — each placed
+through a transform of its own, most of them turned, skewed or mirrored, and
+the grey one twice, and holds the SHA-256 of each placement's resolution by its bits and each
+file's kind, bytes and `not_carried` to a committed value (`IMAGE_FILES`),
+every count as eight bytes. A resolution is a square root and a quotient,
+the fax's TIFF writes its first as a rational, a JBIG2 file frames the
+stream's segments, and a PNG is this engine's own deflate over its rows, so
+a last-place difference or a width assumption is another hash. Before it
+hashes, it holds each file to its kind, the JPEG and the JP2 to their
+codec's input, the TIFF, the JBIG2 file and each PNG to their signatures and
+every placement to a resolution.
+
 **The engine's own sRGB profile** is pinned as bytes too:
 `the_first_party_srgb_profile_is_one_byte_string_on_every_target` holds the
 SHA-256 of `tinker_pdf::SRGB_PROFILE` to a committed value. The profile is
@@ -659,7 +676,8 @@ document search's hits, a search pattern's hits under every switch, a
 selection's hits, quads and copied text, the five word-box formats' bytes,
 the links written from a page's detected links, every annotation's text, the
 inferred reading order with its regions, a page's vector data with its
-drawings and a template's values, a page's image listing, its
+drawings and a template's values, a page's image listing and its images'
+files, its
 display list's replay of every fingerprinted page, the same pages drawn
 progressively and paused every k events, and the same pages drawn
 through a warm and a starved document cache, and under a warm and a starved

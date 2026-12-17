@@ -573,6 +573,13 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "the_image_listing_is_stable_across_targets",
     },
+    // FT-29.9: the file a page's image of each kind is handed back as —
+    // JPEG, JP2, a fax's TIFF, JBIG2 and five PNGs — with each placement's
+    // resolution.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "image_files_are_stable_across_targets",
+    },
 ];
 
 /// `cargo xtask determinism`: the roster against its files.

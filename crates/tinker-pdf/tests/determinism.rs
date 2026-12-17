@@ -8677,3 +8677,231 @@ fn the_image_listing_is_stable_across_targets() {
          const IMAGE_LISTING: &str = \"{hash}\";\n"
     );
 }
+
+// ---- the image files (FT-29) ------------------------------------------------------
+
+/// What `image_files_are_stable_across_targets` hashes: the file
+/// `Page::image_files` hands back for each image of its page, with each
+/// placement's resolution, recorded from the first target it runs on, which
+/// prints the line to paste, and held on every other.
+const IMAGE_FILES: &str = "9a9d852fadda1329d0670a77625f96b82022da1ad06671a7d0b889c6756b0db6";
+
+/// The page the image files' fingerprint reads, built here — the
+/// `wasm32-wasip1` leg reads only J.10's codestream, where its runner grants
+/// it — holding one image of each kind a file is: a JPEG (`grey_jpeg`), a
+/// JP2 whose `cdef` types an opacity channel (J.10's codestream), a G4 fax
+/// this engine's encoder wrote, T.88 Annex H.1's second page as JBIG2, and
+/// PNGs of a grey, an RGB, an indexed, an ICC-based and a soft-masked image.
+/// Each is placed through a transform of its own, most of them turned,
+/// skewed or mirrored, and the grey one twice, so each resolution is a
+/// square root and a quotient, and the fax's TIFF carries its first.
+fn image_files_page() -> Vec<u8> {
+    let fax = tinker_pdf_filters::ccitt_g4_encode(&tinker_pdf_filters::CcittSource {
+        columns: 8,
+        rows: 3,
+        black_is_1: false,
+        stride: 1,
+        end_of_block: true,
+        data: &[0b1111_0000, 0b0000_1111, 0b1010_1010],
+    })
+    .expect("the fax encodes");
+    let content = b"q 13.3 4.1 -2.2 9.7 10 10 cm /Jpeg Do Q\n\
+        q 0.6 0.8 -7.2 5.4 40 10 cm /Jp2 Do Q\n\
+        q 7 3 -1 5 60 10 cm /Fax Do Q\n\
+        q 25.6 0 3.5 22.4 80 10 cm /Jbig2 Do Q\n\
+        q 9 0 0 6 10 50 cm /Grey Do Q q -4.5 0 0 3 40 50 cm /Grey Do Q\n\
+        q 6.25 1.5 -1.5 6.25 60 50 cm /Rgb Do Q\n\
+        q 11 0 2.75 5.5 80 50 cm /Palette Do Q\n\
+        q 0 7.5 -3.75 0 120 50 cm /Icc Do Q\n\
+        q 8.8 -2.2 2.2 8.8 130 50 cm /Masked Do Q\n";
+    classic(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 80] /Contents 4 0 R \
+          /Resources << /XObject << /Jpeg 5 0 R /Jp2 6 0 R /Fax 7 0 R /Jbig2 8 0 R \
+          /Grey 9 0 R /Rgb 10 0 R /Palette 11 0 R /Icc 12 0 R /Masked 13 0 R >> >> >>"
+            .to_vec(),
+        stream_object("", content),
+        stream_object(
+            "/Type /XObject /Subtype /Image /Width 16 /Height 8 /ColorSpace /DeviceGray \
+             /BitsPerComponent 8 /Filter /DCTDecode",
+            &grey_jpeg(16, 8),
+        ),
+        stream_object(
+            "/Type /XObject /Subtype /Image /Width 1 /Height 9 /Filter /JPXDecode",
+            &j10_with_opacity(1),
+        ),
+        stream_object(
+            "/Type /XObject /Subtype /Image /Width 8 /Height 3 /ColorSpace /DeviceGray \
+             /BitsPerComponent 1 /Filter /CCITTFaxDecode \
+             /DecodeParms << /K -1 /Columns 8 /Rows 3 >>",
+            &fax,
+        ),
+        stream_object(
+            "/Type /XObject /Subtype /Image /Width 64 /Height 56 /ColorSpace /DeviceGray \
+             /BitsPerComponent 1 /Filter /JBIG2Decode",
+            &ANNEX_H_PAGE_2,
+        ),
+        stream_object(
+            "/Type /XObject /Subtype /Image /Width 3 /Height 2 /ColorSpace /DeviceGray \
+             /BitsPerComponent 8",
+            &[0x00, 0x40, 0x80, 0xC0, 0xE0, 0xFF],
+        ),
+        stream_object(
+            "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB \
+             /BitsPerComponent 8",
+            &[255, 0, 0, 0, 255, 0, 0, 0, 255, 9, 8, 7],
+        ),
+        stream_object(
+            "/Type /XObject /Subtype /Image /Width 4 /Height 2 /BitsPerComponent 2 \
+             /ColorSpace [/Indexed /DeviceRGB 3 <FF0000 00FF00 0000FF 808080>]",
+            &[0b0001_1011, 0b1110_0100],
+        ),
+        stream_object(
+            "/Type /XObject /Subtype /Image /Width 2 /Height 1 /BitsPerComponent 8 \
+             /ColorSpace [/ICCBased 14 0 R]",
+            &[10, 20, 30, 200, 210, 220],
+        ),
+        stream_object(
+            "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB \
+             /BitsPerComponent 8 /SMask 15 0 R",
+            &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+        ),
+        stream_object("/N 3", &icc_rgb_profile()),
+        stream_object(
+            "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray \
+             /BitsPerComponent 8",
+            &[255, 170, 85, 0],
+        ),
+    ])
+}
+
+/// A page's image files as bytes: for each image of the list, each
+/// placement's resolution by its bits, then the file — its kind, its bytes
+/// and what it does not carry — or the refusal, every count as eight bytes,
+/// so a 32-bit target writes what a 64-bit one does.
+fn image_files_bytes(
+    images: &[tinker_pdf::PageImage],
+    files: &[Result<tinker_pdf::ImageFile, tinker_pdf::ImageFileRefusal>],
+) -> Vec<u8> {
+    let mut out = Vec::new();
+    let count = |out: &mut Vec<u8>, value: usize| {
+        out.extend_from_slice(&u64::try_from(value).expect("a count").to_be_bytes());
+    };
+    let text = |out: &mut Vec<u8>, value: &str| {
+        count(out, value.len());
+        out.extend_from_slice(value.as_bytes());
+    };
+    count(&mut out, images.len());
+    for (image, file) in images.iter().zip(files) {
+        count(&mut out, image.resolutions.len());
+        for resolution in &image.resolutions {
+            match resolution {
+                Some((across, up)) => {
+                    out.push(1);
+                    out.extend_from_slice(&across.to_bits().to_be_bytes());
+                    out.extend_from_slice(&up.to_bits().to_be_bytes());
+                }
+                None => out.push(0),
+            }
+        }
+        match file {
+            Ok(file) => {
+                out.push(1);
+                text(&mut out, &format!("{:?}", file.kind));
+                count(&mut out, file.bytes.len());
+                out.extend_from_slice(&file.bytes);
+                count(&mut out, file.not_carried.len());
+                for what in &file.not_carried {
+                    text(&mut out, &format!("{what:?}"));
+                }
+            }
+            Err(why) => {
+                out.push(0);
+                text(&mut out, &format!("{why:?}"));
+            }
+        }
+    }
+    out
+}
+
+/// **An image's file is the same bytes on every target** (FT-29.9, K-07): the
+/// file `Page::image_files` hands back for each image of a page holding one
+/// of each kind — a JPEG, a JP2, a G4 fax, a JBIG2 image, and grey, RGB,
+/// indexed, ICC-based and soft-masked PNGs — with each placement's
+/// resolution, hashed to a committed value. A resolution is a square root
+/// and a quotient, the fax's TIFF writes its first as a rational, a JBIG2
+/// file frames the stream's segments, and a PNG is this engine's own deflate
+/// over its rows, so a last-place difference or a width assumption between
+/// targets is another hash. Before it hashes, it holds each file to its
+/// kind, the passed-through ones to their codec's input, each PNG to its
+/// signature, and every placement to a resolution, so a page whose files
+/// stop being written fails rather than becomes the pin.
+#[test]
+fn image_files_are_stable_across_targets() {
+    let document = Document::open(image_files_page()).expect("it opens");
+    let page = document.page(0).expect("a page");
+    let images = page.images();
+    let files = page.image_files();
+    assert_eq!(images.len(), 9, "{images:#?}");
+    assert_eq!(files.len(), 9);
+    use tinker_pdf::ImageFileKind as Kind;
+    let kinds: Vec<Kind> = files
+        .iter()
+        .map(|file| {
+            file.as_ref()
+                .map(|file| file.kind)
+                .expect("every image has a file")
+        })
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            Kind::Jpeg,
+            Kind::Jp2,
+            Kind::Tiff,
+            Kind::Jbig2,
+            Kind::Png,
+            Kind::Png,
+            Kind::Png,
+            Kind::Png,
+            Kind::Png
+        ]
+    );
+    let bytes = |at: usize| &files[at].as_ref().expect("a file").bytes;
+    assert_eq!(*bytes(0), grey_jpeg(16, 8), "the JPEG as it stands");
+    assert_eq!(*bytes(1), j10_with_opacity(1), "the JP2 as it stands");
+    assert!(bytes(2).starts_with(b"II*\0"), "a little-endian TIFF");
+    assert!(
+        bytes(3).starts_with(&[0x97, b'J', b'B', b'2', 0x0D, 0x0A, 0x1A, 0x0A]),
+        "T.88 D.4.1's identification string"
+    );
+    for at in 4..9 {
+        assert!(bytes(at).starts_with(&PNG_SIGNATURE), "image {at}");
+    }
+    assert!(
+        files[8].as_ref().expect("a file").not_carried.is_empty(),
+        "the soft mask is the PNG's alpha"
+    );
+    assert!(
+        images
+            .iter()
+            .all(|image| !image.resolutions.is_empty()
+                && image.resolutions.iter().all(Option::is_some)),
+        "every placement has a resolution"
+    );
+    assert_eq!(
+        images[4].resolutions.len(),
+        2,
+        "the grey image is drawn twice"
+    );
+
+    let hash = sha(&image_files_bytes(&images, &files));
+    assert_eq!(
+        hash, IMAGE_FILES,
+        "the page's image files are not what they were. If two targets \
+         disagree, this is a determinism bug; if a file changed on purpose, \
+         read it first, then paste:\n\n\
+         const IMAGE_FILES: &str = \"{hash}\";\n"
+    );
+}
