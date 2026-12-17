@@ -1743,10 +1743,19 @@ its own. The keys in the render's cache and the document's say whether a
 mask is of a fitted outline, and at which points (`MaskKey::hinted`), so a
 fitted mask is never drawn for a glyph drawn from its em outline, nor the
 other way; the coverage level and the hard-edge rule already say monochrome.
-Stem darkening thickens the fitted outline, after it is fitted. A monochrome
-glyph's answer carries the dropout control its programs left
-(`SizedOutline::dropout`), and a fitted glyph is hardened as every glyph is,
-by the render's rule. A program that breaks a rule or a bound of the
+Stem darkening thickens the fitted outline, after it is fitted. Drawn whole
+or empty, a TrueType glyph's answer carries the scan control its programs
+left (`SizedOutline::dropout`, a `ScanControl`), and the glyph is made whole or
+empty by the scan converter's rules rather than the render's
+(`RenderOptions::hard_edge`), from its mask and on the path route alike
+(`tinker_pdf_raster::fill_scan_converted`, [rasterizer](rasterizer.md)): rules
+1 and 2 are the centre rule, and where `SCANCTRL` turns dropout control on at
+the size — bit 8 with a threshold the size is within, bits 11 to 13 not
+turning it off — `SCANTYPE` 0, 1, 4 or 5 adds rule 3, 4, 5 or 6, so a stem or
+a stub narrower than a pixel between two centres keeps a pixel, the
+bottom-most being the lower on the page where the glyph's `y` runs up it. A
+glyph drawn in grey levels, and one no instructions fitted, keeps the render's
+rule. A program that breaks a rule or a bound of the
 instruction set — the face's `fpgm`, a size's `prep`, a glyph's own or a
 component's — leaves what it was hinting drawn from its em outline, and the
 render reports `RenderWarning::UnhintedFont` with the font's resource name
@@ -1764,6 +1773,7 @@ renderer drew before the option existed (`hinting.rs`'s
 `a_hinted_glyph_draws_its_hinted_outline`,
 `a_rotated_glyph_is_drawn_unhinted`, `hinting_off_changes_no_pixel`,
 `hinted_tiles_are_byte_equal_to_the_page`, `monochrome_hinted_text_draws`,
+`a_thin_monochrome_stem_survives_with_dropout_control`,
 `a_substituted_face_is_fitted_as_the_same_face_embedded_is` and
 `a_glyph_whose_program_breaks_a_rule_is_drawn_unhinted_and_named`;
 `glyph.rs`'s `a_glyph_is_fitted_only_axis_aligned_and_unstretched`,

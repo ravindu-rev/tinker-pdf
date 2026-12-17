@@ -20,7 +20,7 @@
 use tinker_pdf_content::Matrix;
 use tinker_pdf_font::{Outline, Segment};
 use tinker_pdf_raster::{
-    fill::{fill, fill_hard, HardEdge, Mask},
+    fill::{fill, fill_hard, fill_scan_converted, HardEdge, Mask, ScanRules},
     geom::{FillRule, Path},
     stripes::{fill_stripes, StripeMask, SubpixelOrder},
 };
@@ -308,6 +308,10 @@ impl Placement {
 /// shape rather than its coverage is not reached by it.
 /// With `darken`, the outline is first moved outward by the placement's
 /// stem darkening amounts ([`Placement::darkening`]) in the mask's frame.
+/// At 0 bits, a fitted glyph whose programs chose the scan converter's rules
+/// (`scan`) is made whole or empty by them rather than by `edge`
+/// ([`fill_scan_converted`]), read in the mask's frame, which a whole pixel
+/// takes to the page's.
 /// `None` when the mask would hold more than [`MAX_GLYPH_MASK_PIXELS`] or
 /// stand outside `i32`, which leaves the glyph to the path route; a function
 /// of the outline, the placement and `darken` alone, so a tile and the page
@@ -324,13 +328,26 @@ pub(crate) fn rasterise(
     edge: HardEdge,
     contrast: Option<&[u8; 256]>,
     darken: bool,
+    scan: Option<ScanRules>,
     stop: Option<&dyn Fn() -> bool>,
 ) -> Option<Mask> {
     let (path, region) = local_shape(outline, placement, darken)?;
     let Some((left, top, width, height)) = region else {
         return Some(Mask::empty(0, 0, 0, 0));
     };
-    let mut mask = if bits == 0 && edge != HardEdge::Half {
+    let mut mask = if let Some(rules) = scan.filter(|_| bits == 0) {
+        fill_scan_converted(
+            &path,
+            FillRule::NonZero,
+            left,
+            top,
+            width,
+            height,
+            tolerance,
+            stop,
+            rules,
+        )
+    } else if bits == 0 && edge != HardEdge::Half {
         fill_hard(
             &path,
             FillRule::NonZero,
@@ -719,6 +736,7 @@ mod tests {
                 None,
                 false,
                 None,
+                None,
             )
             .expect("a mask");
             for y in mask.y0..mask.y0 + mask.height as i32 {
@@ -763,6 +781,7 @@ mod tests {
                 HardEdge::Half,
                 None,
                 false,
+                None,
                 None
             )
             .is_none(),
@@ -777,6 +796,7 @@ mod tests {
             HardEdge::Half,
             None,
             false,
+            None,
             None,
         )
         .expect("a mask");
@@ -794,6 +814,7 @@ mod tests {
             HardEdge::Half,
             None,
             false,
+            None,
             None,
         )
         .expect("a mask");
@@ -818,6 +839,7 @@ mod tests {
             None,
             false,
             None,
+            None,
         )
         .expect("a mask");
         assert!(soft.data.iter().any(|v| *v != 0 && *v != 255));
@@ -833,13 +855,24 @@ mod tests {
                 None,
                 false,
                 None,
+                None,
             )
             .expect("a mask");
             assert_eq!(got.data, want.data, "{bits} bits");
             for edge in [HardEdge::Centre, HardEdge::AnyPart] {
                 if bits != 0 {
-                    let read = rasterise(&square(), &placement, 0.2, bits, edge, None, false, None)
-                        .expect("a mask");
+                    let read = rasterise(
+                        &square(),
+                        &placement,
+                        0.2,
+                        bits,
+                        edge,
+                        None,
+                        false,
+                        None,
+                        None,
+                    )
+                    .expect("a mask");
                     assert_eq!(read.data, want.data, "{bits} bits: {edge:?} is not read");
                 }
             }
@@ -853,6 +886,7 @@ mod tests {
             None,
             false,
             None,
+            None,
         )
         .expect("a mask");
         let touched = rasterise(
@@ -863,6 +897,7 @@ mod tests {
             HardEdge::AnyPart,
             None,
             false,
+            None,
             None,
         )
         .expect("a mask");
@@ -992,6 +1027,7 @@ mod tests {
                 None,
                 darken,
                 None,
+                None,
             )
             .expect("a mask")
         };
@@ -1032,6 +1068,7 @@ mod tests {
             None,
             false,
             None,
+            None,
         );
         let dark = rasterise(
             &square(),
@@ -1041,6 +1078,7 @@ mod tests {
             HardEdge::Half,
             None,
             true,
+            None,
             None,
         );
         assert_eq!(

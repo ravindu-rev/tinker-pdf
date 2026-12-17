@@ -874,6 +874,246 @@ fn a_substituted_face_is_fitted_as_the_same_face_embedded_is() {
     }
 }
 
+/// `value` written big-endian at `at` of `table`.
+fn put(table: &mut [u8], at: usize, value: &[u8]) {
+    table[at..at + value.len()].copy_from_slice(value);
+}
+
+/// A TrueType face of one glyph, `I`, a stem 20 font units wide at x = 470
+/// and 700 tall on an em of 1000 units — at 12 pixels an em a quarter of a
+/// pixel wide, between two pixel centres — whose `prep` sets `SCANCTRL` to
+/// `control` and `SCANTYPE` to `mode`, and which carries no other program:
+/// each glyph is its points scaled, and drawn whole or empty by the scan
+/// converter's rules its `prep` chose.
+fn stem_face(control: u16, mode: u8) -> Vec<u8> {
+    let mut glyph = Vec::new();
+    for value in [1i16, 470, 0, 490, 700] {
+        glyph.extend_from_slice(&value.to_be_bytes());
+    }
+    glyph.extend_from_slice(&3u16.to_be_bytes());
+    glyph.extend_from_slice(&0u16.to_be_bytes());
+    glyph.extend_from_slice(&[0x01; 4]);
+    for dx in [470i16, 20, 0, -20] {
+        glyph.extend_from_slice(&dx.to_be_bytes());
+    }
+    for dy in [0i16, 0, 700, 0] {
+        glyph.extend_from_slice(&dy.to_be_bytes());
+    }
+    let loca: Vec<u8> = [0u32, 0, glyph.len() as u32]
+        .iter()
+        .flat_map(|offset| offset.to_be_bytes())
+        .collect();
+
+    let mut head = vec![0u8; 54];
+    put(&mut head, 0, &0x0001_0000u32.to_be_bytes());
+    put(&mut head, 12, &0x5F0F_3CF5u32.to_be_bytes());
+    put(&mut head, 18, &1000u16.to_be_bytes());
+    put(&mut head, 40, &490u16.to_be_bytes());
+    put(&mut head, 42, &700u16.to_be_bytes());
+    put(&mut head, 50, &1u16.to_be_bytes());
+    let mut hhea = vec![0u8; 36];
+    put(&mut hhea, 0, &0x0001_0000u32.to_be_bytes());
+    put(&mut hhea, 4, &800u16.to_be_bytes());
+    put(&mut hhea, 34, &2u16.to_be_bytes());
+    let hmtx: Vec<u8> = [500u16, 0, 1000, 0]
+        .iter()
+        .flat_map(|value| value.to_be_bytes())
+        .collect();
+    // A version 1.0 `maxp`: two glyphs, a stack of sixteen.
+    let mut maxp = vec![0u8; 32];
+    put(&mut maxp, 0, &0x0001_0000u32.to_be_bytes());
+    put(&mut maxp, 4, &2u16.to_be_bytes());
+    put(&mut maxp, 24, &16u16.to_be_bytes());
+    let mut post = vec![0u8; 32];
+    put(&mut post, 0, &0x0003_0000u32.to_be_bytes());
+    // PUSHW[0] control, SCANCTRL, PUSHB[0] mode, SCANTYPE.
+    let [high, low] = control.to_be_bytes();
+    let prep = vec![0xB8, high, low, 0x85, 0xB0, mode, 0x8D];
+    // A (3,1) format 4 `cmap`: `I` to glyph 1, and the closing segment.
+    let mut cmap = Vec::new();
+    for value in [0u16, 1, 3, 1] {
+        cmap.extend_from_slice(&value.to_be_bytes());
+    }
+    cmap.extend_from_slice(&12u32.to_be_bytes());
+    let subtable: Vec<u16> = vec![
+        4,
+        32,
+        0,
+        4,
+        4,
+        1,
+        0, // format, length, language, segCountX2 and the search fields
+        0x49,
+        0xFFFF, // end codes
+        0,      // reserved
+        0x49,
+        0xFFFF, // start codes
+        1u16.wrapping_sub(0x49),
+        1, // deltas
+        0,
+        0, // range offsets
+    ];
+    cmap.extend(subtable.iter().flat_map(|value| value.to_be_bytes()));
+
+    let mut tables: Vec<(&[u8; 4], Vec<u8>)> = vec![
+        (b"cmap", cmap),
+        (b"glyf", glyph),
+        (b"head", head),
+        (b"hhea", hhea),
+        (b"hmtx", hmtx),
+        (b"loca", loca),
+        (b"maxp", maxp),
+        (b"post", post),
+        (b"prep", prep),
+    ];
+    tables.sort_by_key(|table| *table.0);
+    let mut out = 0x0001_0000u32.to_be_bytes().to_vec();
+    out.extend_from_slice(&(tables.len() as u16).to_be_bytes());
+    out.extend_from_slice(&[0; 6]);
+    let mut offset = 12 + tables.len() * 16;
+    let mut body = Vec::new();
+    for (tag, data) in &tables {
+        out.extend_from_slice(*tag);
+        out.extend_from_slice(&0u32.to_be_bytes());
+        out.extend_from_slice(&(offset as u32).to_be_bytes());
+        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        let mut padded = data.clone();
+        padded.resize(data.len().div_ceil(4) * 4, 0);
+        offset += padded.len();
+        body.extend(padded);
+    }
+    out.extend(body);
+    out
+}
+
+/// A page 40 points square showing `I` of `face` at 12 points from (20.3,
+/// 15.6), filled in black, or, `pattern`, in a shading pattern of one black,
+/// which draws it as a path rather than from a mask.
+fn stem_page(face: &[u8], pattern: bool) -> Vec<u8> {
+    let colour = if pattern {
+        "/Pattern cs /P0 scn"
+    } else {
+        "0 g"
+    };
+    pdf(&[
+        object("<< /Type /Catalog /Pages 2 0 R >>"),
+        object("<< /Type /Pages /Count 1 /Kids [3 0 R] >>"),
+        object(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 40] \
+             /Resources << /Font << /F0 4 0 R >> /Pattern << /P0 6 0 R >> >> \
+             /Contents 7 0 R >>",
+        ),
+        object(
+            "<< /Type /Font /Subtype /TrueType /BaseFont /TinkerStem \
+             /Encoding /WinAnsiEncoding /FirstChar 73 /LastChar 73 /Widths [1000] \
+             /FontDescriptor 5 0 R >>",
+        ),
+        object(
+            "<< /Type /FontDescriptor /FontName /TinkerStem /Flags 32 \
+             /FontBBox [0 0 1000 800] /ItalicAngle 0 /Ascent 800 /Descent 0 \
+             /CapHeight 700 /StemV 20 /FontFile2 8 0 R >>",
+        ),
+        object(
+            "<< /PatternType 2 /Shading << /ShadingType 2 /ColorSpace /DeviceGray \
+             /Coords [0 0 1 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [0] \
+             /N 1 >> /Extend [true true] >> >>",
+        ),
+        stream(
+            "",
+            format!("q {colour} BT /F0 12 Tf 20.3 15.6 Td (I) Tj ET Q").as_bytes(),
+        ),
+        stream(&format!("/Length1 {}", face.len()), face),
+    ])
+}
+
+/// The black pixels of a grey bitmap, as `(x, y)`.
+fn black(bitmap: &Bitmap) -> Vec<(u32, u32)> {
+    let mut found = Vec::new();
+    for y in 0..bitmap.height {
+        for x in 0..bitmap.width {
+            if bitmap.data[y as usize * bitmap.stride + x as usize] == 0 {
+                found.push((x, y));
+            }
+        }
+    }
+    found
+}
+
+/// **A thin monochrome stem survives with dropout control** (FT-04b.12): a
+/// stem a quarter of a pixel wide, between two pixel centres, drawn with
+/// anti-aliasing off is lost by the render's rule and by the scan
+/// converter's rules 1 and 2 — hinting off, or on with `SCANCTRL` turning
+/// dropout control off — and with the face's `prep` turning it on, each row
+/// whose centre the stem spans keeps the pixel the rules name: under
+/// `SCANTYPE` 0, rule 3, all eight, the left-most of the two centres the stem
+/// lies between, in the column its origin, rounded to pixel 20, puts 5.64 to
+/// 5.88 pixels from; under 1, rule 4, the six between the stem's two ends,
+/// which are stubs. Drawn from its mask in black and as a path in a pattern,
+/// it is the same pixels.
+#[test]
+fn a_thin_monochrome_stem_survives_with_dropout_control() {
+    let options = RenderOptions {
+        format: PixelFormat::Gray8,
+        antialias: false,
+        hinting: Hinting::Font,
+        ..RenderOptions::default()
+    };
+    let column = |rows: std::ops::RangeInclusive<u32>| -> Vec<(u32, u32)> {
+        rows.map(|y| (25, y)).collect()
+    };
+    for pattern in [false, true] {
+        let draw = |face: Vec<u8>, options: &RenderOptions| {
+            let document = Document::open(stem_page(&face, pattern)).expect("it opens");
+            let bitmap = document.page(0).expect("a page").render(options);
+            assert!(bitmap.warnings.is_empty(), "{:?}", bitmap.warnings);
+            black(&bitmap)
+        };
+        let always = 0x01FF;
+        assert_eq!(
+            draw(stem_face(always, 0), &hinted(&options, Hinting::Off)),
+            Vec::new(),
+            "pattern {pattern}: unhinted, the render's rule loses the stem"
+        );
+        assert_eq!(
+            draw(stem_face(0, 0), &options),
+            Vec::new(),
+            "pattern {pattern}: dropout control off, rules 1 and 2 lose it"
+        );
+        assert_eq!(
+            draw(stem_face(always, 0), &options),
+            column(16..=23),
+            "pattern {pattern}: rule 3 keeps every row"
+        );
+        assert_eq!(
+            draw(stem_face(always, 4), &options),
+            column(16..=23),
+            "pattern {pattern}: rule 5 the nearer, which is the left-most here"
+        );
+        assert_eq!(
+            draw(stem_face(always, 1), &options),
+            column(17..=22),
+            "pattern {pattern}: rule 4 the rows between the stubs"
+        );
+        assert_eq!(
+            draw(stem_face(always, 2), &options),
+            Vec::new(),
+            "pattern {pattern}: SCANTYPE 2 is rules 1 and 2 alone"
+        );
+        let grey = draw(
+            stem_face(always, 0),
+            &RenderOptions {
+                antialias: true,
+                ..options.clone()
+            },
+        );
+        assert_eq!(
+            grey,
+            Vec::new(),
+            "pattern {pattern}: grey levels read no rule"
+        );
+    }
+}
+
 /// **A glyph whose program breaks a rule is drawn unhinted, and named**
 /// (`docs/design/hinting.md`, "Failure"): `uni266B` of Liberation Mono,
 /// shown through a composite font, draws with hinting on exactly as with it

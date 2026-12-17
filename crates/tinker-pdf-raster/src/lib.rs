@@ -24,8 +24,9 @@ pub use canvas::{
     PlateInk, SpotColour, Spots, TooManySpots, Unmarked, MAX_SPOT_PLATES,
 };
 pub use fill::{
-    fill, fill_hard, fill_hard_with, fill_outline, fill_outline_hard, fill_outline_wide, fill_wide,
-    fill_wide_with, fill_with, FillScratch, HardEdge, Mask, WideMask,
+    fill, fill_hard, fill_hard_with, fill_outline, fill_outline_hard, fill_outline_wide,
+    fill_scan_converted, fill_scan_converted_with, fill_wide, fill_wide_with, fill_with, Dropout,
+    FillScratch, HardEdge, Mask, ScanRules, WideMask,
 };
 pub use fragments::Fragments;
 pub use geom::{flatten, FillRule, Path, Point, Verb};

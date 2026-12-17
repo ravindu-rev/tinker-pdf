@@ -1239,8 +1239,12 @@ pub struct RenderOptions {
     /// the face's own instructions (`tinker_pdf_font::hint`) at that size,
     /// where the face's `gasp` asks for it, and drawn standing on the whole
     /// pixel its origin rounds to, which moves it by up to half a pixel on
-    /// each axis; spacing still follows `/Widths`. Anti-aliased or not, the
-    /// fitted outline is filled as an outline is, and stem darkening
+    /// each axis; spacing still follows `/Widths`. Anti-aliased, the fitted
+    /// outline is filled as an outline is; drawn whole or empty, it is made so
+    /// by the TrueType scan converter's rules its instructions chose — a pixel
+    /// whose centre it holds, and the dropout control `SCANCTRL` and
+    /// `SCANTYPE` turn on, which keeps a stem or a stub narrower than a pixel
+    /// — rather than by [`RenderOptions::hard_edge`]. Stem darkening
     /// ([`RenderOptions::stem_darkening`]) thickens it after it is fitted. A
     /// face that carries no instructions, a CFF or Type 1 face, and every
     /// other glyph draw as without it; a face whose instructions break a

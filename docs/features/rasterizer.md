@@ -282,6 +282,37 @@ an outline written without them reads its samples alone.
 square and a mesh's silhouette are drawn by at 0 bits; the renderer passes its
 level and rule to both ([rendering](rendering.md)).
 
+*The TrueType scan converter.* `fill_scan_converted` and
+`fill_scan_converted_with` make a glyph whole or empty by the rules its
+instructions chose (*TrueType fundamentals*, "The scan converter" and
+"Preventing dropouts"; `SCANTYPE`; [design](../design/hinting.md),
+"Monochrome dropout control"), given as `ScanRules`: rules 1 and 2, a pixel
+whose centre the shape holds or a contour passes through, are `Centre`, read
+on the filler's own grid from the edges `fill` builds, each crossing at a unit
+taken as the filler takes it; and `ScanRules::dropout`, a `Dropout`, adds
+rules 3 to 6. A horizontal scan line segment between the centres of
+`(c, r)` and `(c + 1, r)` is the units strictly between theirs on sub-scanline
+`16·r + 8`; a vertical one between `(c, r)` and `(c, r + 1)` the sub-scanlines
+strictly between theirs at unit `256·c + 128`; and a segment is a dropout
+where one of its samples is inside while neither centre is, an on-transition
+and an off-transition contour crossing it. Rule 3 turns on the left-most pixel
+of a horizontal dropout and the bottom-most of a vertical one —
+`ScanRules::rising` says the shape's `y` runs up the rows, as a glyph's does
+on a page, making the lower row its bottom; rule 5 (`Dropout::smart`) the
+pixel whose centre is nearer the midpoint of the segment's first and last
+inside samples, the midpoint of its transitions, a tie taking rule 3's. Rules
+4 and 6 (`Dropout::stubs` off) turn on a pixel only where the contours go on
+in both directions: a path round each square of centres the segment is a side
+of, from one end of it to the other along the other three sides, changes
+between inside and outside at least twice, so a stub, whose contours meet
+inside a square, turns on nothing. The samples are read over the region and a
+pixel beside it on every side, each sub-scanline's crossings sorted into the
+intervals the fill rule calls inside, and every decision reads a pixel and
+its neighbours, never the region, so a region reads what a larger one reads
+over it and a tile its page. With no dropout control it is `fill_hard` under
+`Centre`, byte for byte; every other shape hardens as before
+(`hardened_shapes_sharing_an_edge_partition_its_pixels` unchanged).
+
 **Coverage levels.** `Mask::quantise(bits)` reduces a mask to a number of
 bits of coverage ([design](../design/anti-aliasing.md)): 8 leaves it, 1 to 7
 take each pixel to the nearest of `2^bits` values spaced evenly from 0 to 255
@@ -989,6 +1020,7 @@ one as well: `stroke_with(&mut scratch, …)` writes the outline into it, and
 The crate root re-exports the working set: `Path`, `Verb`, `Point`,
 `FillRule`, `flatten`; `fill`, `fill_with`, `fill_outline`, `fill_hard`,
 `fill_hard_with`, `fill_outline_hard`, `HardEdge`, `FillScratch`, `Mask`;
+`fill_scan_converted`, `fill_scan_converted_with`, `ScanRules`, `Dropout`;
 `stroke`, `stroke_mapped`, `stroke_with`, `stroke_mapped_with`,
 `stretches`, `dash`, `whole_pixel_width`, `adjusted_to_pixels`,
 `StrokeStyle`, `LineCap`, `LineJoin`; `Canvas`, `Color`, `PixelFormat`, `MaskKind`;
@@ -1137,6 +1169,15 @@ tiny pattern over a long line cannot generate millions of pieces.
   `an_outline_under_the_any_part_rule_reads_the_pieces_it_kept` and
   `a_stopped_any_part_fill_keeps_the_rows_it_had_already_swept` its tiles, a
   stroke's kept pieces and its stop;
+  `dropout_control_keeps_a_stem_narrower_than_a_pixel`,
+  `each_scantype_mode_turns_on_the_pixels_its_rule_names` and
+  `stubs_are_kept_only_where_scantype_asks` hold the TrueType scan converter
+  to its rules worked out in the test sample by sample — thin stems nearer
+  one centre than the other, stubs, every `SCANTYPE` mode, the bottom-most
+  both ways up — and
+  `rules_one_and_two_are_the_centre_rule_and_a_region_reads_its_page` holds it
+  with dropout control off to the centre rule, and with each mode every region
+  to the larger one under it;
   `a_fill_after_the_first_allocates_no_scratch` counts the scratch's buffers
   that grow, none after a first fill as large as any that follows;
   `an_interior_run_is_one_slice_fill` counts conversions, exactly the cells

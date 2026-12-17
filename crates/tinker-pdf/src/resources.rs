@@ -7954,8 +7954,9 @@ impl PageResources {
     /// (`Stats::hinting_steps`). A glyph no program ran over, of a face that
     /// carries neither `fpgm` nor `prep`, is a face that carries no hints,
     /// which [`Hinting::Font`](tinker_pdf_render::Hinting::Font) draws
-    /// unhinted. A monochrome glyph's answer carries the dropout control its
-    /// programs left.
+    /// unhinted. A monochrome glyph's answer carries the scan control its
+    /// programs left, which makes it whole or empty by the scan converter's
+    /// rules.
     fn fit(
         &self,
         font_id: u64,
@@ -8004,9 +8005,17 @@ impl PageResources {
                 if !hinted.ran_program && !instructed {
                     return Fit::Unhinted;
                 }
+                // Drawn whole or empty, a TrueType glyph is made so by the
+                // scan converter's rules its programs chose.
+                let dropout = size.monochrome.then(|| tinker_pdf_render::ScanControl {
+                    dropout: hinted.dropout.map(|dropout| tinker_pdf_raster::Dropout {
+                        smart: dropout.smart,
+                        stubs: dropout.stubs,
+                    }),
+                });
                 Fit::Fitted(Arc::new(SizedOutline {
                     outline: hinted.outline,
-                    dropout: hinted.dropout.filter(|_| size.monochrome),
+                    dropout,
                 }))
             }
             Err(unhinted) => {

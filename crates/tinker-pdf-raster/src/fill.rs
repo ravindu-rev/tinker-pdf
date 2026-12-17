@@ -777,6 +777,452 @@ pub fn fill_outline(
     mask
 }
 
+/// Dropout control: the TrueType scan converter's rules 3 to 6, which a
+/// glyph's instructions turn on beside rules 1 and 2 (*TrueType
+/// fundamentals*, "The scan converter" and "Preventing dropouts"; *The
+/// TrueType Instruction Set*, `SCANTYPE`; `docs/design/hinting.md`,
+/// "Monochrome dropout control").
+///
+/// A **dropout** is a scan line segment between two adjacent pixel centres,
+/// across or down, that an on-transition contour and an off-transition
+/// contour both cross while neither pixel is on by rules 1 and 2: a stem or a
+/// stub narrower than a pixel, lying between two centres.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Dropout {
+    /// Rules 5 and 6, "smart" dropout control: the pixel whose centre is
+    /// nearer the midpoint of the two crossings, rather than rule 3 and 4's
+    /// left-most across or bottom-most down.
+    pub smart: bool,
+    /// Rules 3 and 5: a stub's dropout is turned on too. Rules 4 and 6 turn
+    /// a pixel on only where the two contours go on to cross other scan lines
+    /// in both directions.
+    pub stubs: bool,
+}
+
+/// The rules the TrueType scan converter makes a glyph whole or empty by
+/// ([`fill_scan_converted`]): rules 1 and 2 always, and the dropout control
+/// its instructions chose, if any.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ScanRules {
+    /// Rules 3 to 6 beside rules 1 and 2, or `None` for rules 1 and 2 alone,
+    /// `SCANTYPE`'s modes 2, 3, 6 and 7 and dropout control off.
+    pub dropout: Option<Dropout>,
+    /// Whether the shape's own `y` runs up the region's rows, as a glyph's
+    /// does on a page whose `y` runs down: of two pixels one above the other,
+    /// the bottom-most rule 3 names is then the lower row of the region, and
+    /// otherwise the upper.
+    pub rising: bool,
+}
+
+/// [`fill_hard`] by the TrueType scan converter's rules, through a scratch
+/// of its own.
+#[allow(clippy::too_many_arguments)]
+#[must_use]
+pub fn fill_scan_converted(
+    path: &Path,
+    rule: FillRule,
+    x0: i32,
+    y0: i32,
+    width: u32,
+    height: u32,
+    tolerance: f64,
+    stop: Option<&dyn Fn() -> bool>,
+    rules: ScanRules,
+) -> Mask {
+    fill_scan_converted_with(
+        &mut FillScratch::new(),
+        path,
+        rule,
+        x0,
+        y0,
+        width,
+        height,
+        tolerance,
+        stop,
+        rules,
+    )
+}
+
+/// The region's pixels, each whole or empty by the TrueType scan converter's
+/// rules (`docs/design/hinting.md`, "Monochrome dropout control"), read on
+/// the filler's own grid from the edges [`fill_with`] makes of the path.
+///
+/// **Rules 1 and 2** — a pixel whose centre the shape holds, or that a
+/// contour passes exactly through — are [`HardEdge::Centre`]: the pixel
+/// `(c, r)` is whole where unit `256·c + 128` of sub-scanline `16·r + 8` is
+/// inside under `rule`, an edge exactly through a centre taking it on its
+/// left and top. A unit is inside where the windings of the crossings at or
+/// before it, each taken to the nearest 1/256 as the filler takes them, are.
+///
+/// **Dropout control** reads the same samples. A horizontal scan line
+/// segment between the centres of `(c, r)` and `(c + 1, r)` is the units
+/// strictly between theirs on sub-scanline `16·r + 8`, and a vertical one
+/// between `(c, r)` and `(c, r + 1)` the sub-scanlines strictly between
+/// theirs at unit `256·c + 128`. A segment is crossed by an on-transition
+/// and an off-transition contour where one of its samples is inside while
+/// neither end is; then neither pixel is on by rules 1 and 2. Rule 3 turns on
+/// the left-most pixel of a horizontal segment and the bottom-most of a
+/// vertical one ([`ScanRules::rising`]); rule 5 the pixel whose centre is
+/// nearer the midpoint of the segment's first and last inside samples, which
+/// is the midpoint of its two transitions, and on a tie the pixel rule 3
+/// names. Rules 4 and 6 do so only where the contours go on in both
+/// directions: each of the two squares of pixel centres the segment is a
+/// side of is crossed again on its other three sides, a path round them from
+/// one end of the segment to the other changing between inside and outside
+/// at least twice, so that a stub, whose contours meet inside a square,
+/// turns on nothing.
+///
+/// Every decision reads a pixel, its neighbours and theirs, never the
+/// region, so a region reads what a larger one reads over it and a tile its
+/// page (ruling 5). `stop` is asked once every [`STOP_EVERY`] rows; a stop
+/// leaves the rows not swept outside the shape. The scratch's points and
+/// edges are this fill's after it, as after [`fill_with`].
+#[allow(clippy::too_many_arguments)]
+#[must_use]
+pub fn fill_scan_converted_with(
+    scratch: &mut FillScratch,
+    path: &Path,
+    rule: FillRule,
+    x0: i32,
+    y0: i32,
+    width: u32,
+    height: u32,
+    tolerance: f64,
+    stop: Option<&dyn Fn() -> bool>,
+    rules: ScanRules,
+) -> Mask {
+    let mut mask = Mask::empty(x0, y0, width, height);
+    if width == 0 || height == 0 {
+        return mask;
+    }
+    let FillScratch {
+        points,
+        ends,
+        edges,
+        ..
+    } = scratch;
+    flatten_flat(path, tolerance, points, ends);
+    edges.clear();
+    let mut begin = 0;
+    for end in ends.iter() {
+        if let Some(poly) = points.get(begin..*end) {
+            build_edges(poly, edges);
+        }
+        begin = *end;
+    }
+    let grid = Samples::read(edges, rule, &mask, stop);
+    grid.convert(&mut mask, rules);
+    mask
+}
+
+/// The samples the scan converter reads over a region and a pixel beside it
+/// on every side ([`fill_scan_converted_with`]): the inside intervals of each
+/// row's centre sub-scanline, and, at each column's centre unit, whether the
+/// sixteen sub-scanlines from each row's centre down are inside.
+struct Samples {
+    /// The region's left column less one, the column of index 0.
+    left: i64,
+    /// Columns: the region's and one either side.
+    columns: usize,
+    /// Rows: the region's and one either side.
+    rows: usize,
+    /// Each row's centre sub-scanline as the units inside it, sorted,
+    /// disjoint and apart: `[start, end)`.
+    lines: Vec<Vec<(i64, i64)>>,
+    /// Row-major, one a pixel: bit `k` whether the pixel's column's centre
+    /// unit is inside on sub-scanline `16·row + 8 + k`.
+    bits: Vec<u16>,
+}
+
+impl Samples {
+    /// The samples of the region of `mask` and a pixel beside it, from
+    /// `edges` under `rule`: every sub-scanline from the first such row's
+    /// centre to the last's, its crossings sorted and read into intervals.
+    fn read(
+        edges: &[Edge],
+        rule: FillRule,
+        mask: &Mask,
+        stop: Option<&dyn Fn() -> bool>,
+    ) -> Samples {
+        let left = i64::from(mask.x0) - 1;
+        let top = i64::from(mask.y0) - 1;
+        let columns = mask.width as usize + 2;
+        let rows = mask.height as usize + 2;
+        let mut grid = Samples {
+            left,
+            columns,
+            rows,
+            lines: vec![Vec::new(); rows],
+            bits: vec![0; columns.saturating_mul(rows)],
+        };
+        let samples = i64::from(SAMPLES);
+        let first = top * samples + samples / 2;
+        let last = (top + rows as i64 - 1) * samples + samples / 2;
+        // The edges in order of their tops, joining the active set as the
+        // sweep reaches them and leaving it past their bottoms.
+        let mut order: Vec<u32> = (0..edges.len() as u32).collect();
+        order.sort_unstable_by_key(|&index| edges.get(index as usize).map_or(i32::MAX, |e| e.top));
+        let mut next = 0;
+        let mut active: Vec<u32> = Vec::new();
+        let mut crossings: Vec<(i64, i32)> = Vec::new();
+        let mask_of_rule = rule_mask(rule);
+        for sub in first..=last {
+            let offset = sub - first;
+            let (row, k) = ((offset / samples) as usize, (offset % samples) as u32);
+            if k == 0 && row % STOP_EVERY == 0 && stop.is_some_and(|stop| stop()) {
+                break;
+            }
+            while let Some(&index) = order.get(next) {
+                match edges.get(index as usize) {
+                    Some(edge) if i64::from(edge.top) <= sub => {
+                        active.push(index);
+                        next += 1;
+                    }
+                    _ => break,
+                }
+            }
+            active.retain(|&index| {
+                edges
+                    .get(index as usize)
+                    .is_some_and(|edge| sub < i64::from(edge.bottom))
+            });
+            crossings.clear();
+            for &index in &active {
+                if let Some(edge) = edges.get(index as usize) {
+                    crossings.push((crossing(edge, sub), edge.winding));
+                }
+            }
+            crossings.sort_unstable();
+            let intervals = inside_intervals(&crossings, mask_of_rule);
+            for &(start, end) in &intervals {
+                // The columns whose centre unit `256·(left + c) + 128` is in
+                // `[start, end)`, in 128 bits so that no bound overflows.
+                let origin = i128::from(left) * 256 + 128;
+                let from = (i128::from(start) - origin).div_euclid(256)
+                    + i128::from((i128::from(start) - origin).rem_euclid(256) != 0);
+                let to = (i128::from(end) - origin).div_euclid(256)
+                    + i128::from((i128::from(end) - origin).rem_euclid(256) != 0);
+                let from = from.clamp(0, columns as i128) as usize;
+                let to = to.clamp(0, columns as i128) as usize;
+                if let Some(cells) = grid
+                    .bits
+                    .get_mut(row * columns + from..row * columns + to.max(from))
+                {
+                    for cell in cells {
+                        *cell |= 1 << k;
+                    }
+                }
+            }
+            if k == 0 {
+                if let Some(line) = grid.lines.get_mut(row) {
+                    *line = intervals;
+                }
+            }
+        }
+        grid
+    }
+
+    /// The bits of the pixel at column `c` and row `r` of the grid.
+    fn at(&self, c: usize, r: usize) -> u16 {
+        self.bits.get(r * self.columns + c).copied().unwrap_or(0)
+    }
+
+    /// Whether the pixel at column `c` and row `r` is on by rules 1 and 2.
+    fn centre(&self, c: usize, r: usize) -> bool {
+        self.at(c, r) & 1 != 0
+    }
+
+    /// The centre unit of column `c`.
+    fn unit(&self, c: usize) -> i64 {
+        (self.left + c as i64) * 256 + 128
+    }
+
+    /// The seventeen samples down column `c` from row `r`'s centre to row
+    /// `r + 1`'s, as bits 0 to 16.
+    fn down(&self, c: usize, r: usize) -> u32 {
+        u32::from(self.at(c, r)) | (u32::from(self.at(c, r + 1) & 1) << 16)
+    }
+
+    /// How often the samples down column `c` between the centres of rows `a`
+    /// and `b`, one apart, change between inside and outside.
+    fn changes_down(&self, c: usize, a: usize, b: usize) -> u32 {
+        let bits = self.down(c, a.min(b));
+        (bits ^ (bits >> 1)).count_ones() - ((bits >> 16) & 1)
+    }
+
+    /// How often the units of row `r`'s centre line between the centres of
+    /// columns `a` and `b`, one apart, change between inside and outside: the
+    /// intervals' ends past the nearer centre and up to the further.
+    fn changes_across(&self, r: usize, a: usize, b: usize) -> u32 {
+        let (from, to) = (self.unit(a.min(b)), self.unit(a.max(b)));
+        let line = self.lines.get(r).map_or(&[][..], Vec::as_slice);
+        let mut changes = 0;
+        for &(start, end) in line {
+            if start > to {
+                break;
+            }
+            changes += u32::from(from < start && start <= to);
+            changes += u32::from(from < end && end <= to);
+        }
+        changes
+    }
+
+    /// The first and last inside units of row `r`'s centre line strictly
+    /// between the centres of columns `c` and `c + 1`, if any is inside.
+    fn run_across(&self, c: usize, r: usize) -> Option<(i64, i64)> {
+        let (from, to) = (self.unit(c) + 1, self.unit(c + 1) - 1);
+        let line = self.lines.get(r)?;
+        let first = line.partition_point(|&(_, end)| end <= from);
+        let mut run: Option<(i64, i64)> = None;
+        for &(start, end) in line.get(first..)? {
+            if start > to {
+                break;
+            }
+            let (a, b) = (start.max(from), (end - 1).min(to));
+            run = Some(run.map_or((a, b), |(first, _)| (first, b)));
+        }
+        run
+    }
+
+    /// The first and last inside sub-scanlines, from 1 to 15 below row `r`'s
+    /// centre, of column `c` between the centres of rows `r` and `r + 1`.
+    fn run_down(&self, c: usize, r: usize) -> Option<(u32, u32)> {
+        let inner = u32::from(self.at(c, r)) & 0xFFFE;
+        (inner != 0).then(|| (inner.trailing_zeros(), 31 - inner.leading_zeros()))
+    }
+
+    /// Whether the contours across the horizontal segment between columns
+    /// `c` and `c + 1` of row `r` go on through the square it makes with row
+    /// `beside`, one above or below: a path down column `c` to `beside`,
+    /// across it and back up column `c + 1` changes at least twice.
+    fn goes_on_across(&self, c: usize, r: usize, beside: usize) -> bool {
+        self.changes_down(c, r, beside)
+            + self.changes_across(beside, c, c + 1)
+            + self.changes_down(c + 1, r, beside)
+            >= 2
+    }
+
+    /// Whether the contours across the vertical segment between rows `r` and
+    /// `r + 1` of column `c` go on through the square it makes with column
+    /// `beside`, one left or right: a path along row `r` to `beside`, down it
+    /// and back along row `r + 1` changes at least twice.
+    fn goes_on_down(&self, c: usize, r: usize, beside: usize) -> bool {
+        self.changes_across(r, c, beside)
+            + self.changes_down(beside, r, r + 1)
+            + self.changes_across(r + 1, c, beside)
+            >= 2
+    }
+
+    /// The region's pixels by the rules: each whole that rules 1 and 2 turn
+    /// on, and each dropout `rules` turns on, into `mask`.
+    fn convert(&self, mask: &mut Mask, rules: ScanRules) {
+        let (columns, rows) = (self.columns, self.rows);
+        let width = columns - 2;
+        let mut put = |c: usize, r: usize| {
+            if (1..=width).contains(&c) && (1..rows - 1).contains(&r) {
+                if let Some(cell) = mask.data.get_mut((r - 1) * width + (c - 1)) {
+                    *cell = 255;
+                }
+            }
+        };
+        for r in 1..rows - 1 {
+            for c in 1..=width {
+                if self.centre(c, r) {
+                    put(c, r);
+                }
+            }
+        }
+        let Some(dropout) = rules.dropout else {
+            return;
+        };
+        // Across: each segment one of whose pixels is the region's, on the
+        // region's rows.
+        for r in 1..rows - 1 {
+            for c in 0..columns - 1 {
+                if self.centre(c, r) || self.centre(c + 1, r) {
+                    continue;
+                }
+                let Some((first, last)) = self.run_across(c, r) else {
+                    continue;
+                };
+                if !dropout.stubs
+                    && !(self.goes_on_across(c, r, r - 1) && self.goes_on_across(c, r, r + 1))
+                {
+                    continue;
+                }
+                let twice = first + last;
+                let nearer_right =
+                    dropout.smart && (2 * self.unit(c + 1) - twice) < (twice - 2 * self.unit(c));
+                put(if nearer_right { c + 1 } else { c }, r);
+            }
+        }
+        // Down: each segment one of whose pixels is the region's, in the
+        // region's columns.
+        for c in 1..=width {
+            for r in 0..rows - 1 {
+                if self.centre(c, r) || self.centre(c, r + 1) {
+                    continue;
+                }
+                let Some((first, last)) = self.run_down(c, r) else {
+                    continue;
+                };
+                if !dropout.stubs
+                    && !(self.goes_on_down(c, r, c - 1) && self.goes_on_down(c, r, c + 1))
+                {
+                    continue;
+                }
+                let bottom = if rules.rising { r + 1 } else { r };
+                // Twice the midpoint's distance from row `r`'s centre, sample
+                // 0, and from row `r + 1`'s, sample 16.
+                let twice = first + last;
+                let (from_upper, from_lower) = (twice, 32 - twice);
+                let chosen = if !dropout.smart || from_upper == from_lower {
+                    bottom
+                } else if from_upper < from_lower {
+                    r
+                } else {
+                    r + 1
+                };
+                put(c, chosen);
+            }
+        }
+    }
+}
+
+/// The units inside along a sub-scanline whose crossings, each its unit and
+/// its winding, are `crossings`, sorted by unit: the intervals where the
+/// winding of the crossings at or before a unit is inside under the rule
+/// `mask` is [`rule_mask`] of, sorted, disjoint and apart. One the winding
+/// leaves open at the last crossing runs to `i64::MAX`.
+fn inside_intervals(crossings: &[(i64, i32)], mask: i32) -> Vec<(i64, i64)> {
+    let mut intervals = Vec::new();
+    let mut winding = 0i32;
+    let mut start = None;
+    let mut at = 0;
+    while let Some(&(unit, _)) = crossings.get(at) {
+        while let Some(&(other, moved)) = crossings.get(at) {
+            if other != unit {
+                break;
+            }
+            winding = winding.wrapping_add(moved);
+            at += 1;
+        }
+        let inside = inside_by(winding, mask) != 0;
+        match (start, inside) {
+            (None, true) => start = Some(unit),
+            (Some(from), false) => {
+                intervals.push((from, unit));
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    if let Some(from) = start {
+        intervals.push((from, i64::MAX));
+    }
+    intervals
+}
+
 /// The memory a fill works in, which the caller owns and every fill through
 /// it reuses: grown when a fill needs more, never shrunk.
 ///
@@ -2282,6 +2728,420 @@ mod tests {
             both <= 2,
             "{both} pixels taken by both: only an exact half may be"
         );
+    }
+
+    /// Rectangles `(x0, y0, x1, y1)` in pixels, each `x` a whole 1/256 and
+    /// each `y` a whole 1/16, so that where the filler's grid takes their
+    /// edges is the number itself.
+    type Boxes = [(f64, f64, f64, f64)];
+
+    /// The rectangles as one path, each a subpath.
+    fn boxes(rects: &Boxes) -> Path {
+        let mut path = Path::new();
+        for &(x0, y0, x1, y1) in rects {
+            path.rect(x0, y0, x1 - x0, y1 - y0);
+        }
+        path
+    }
+
+    /// Whether unit `u` of sub-scanline `s` is inside one of `rects`, read
+    /// from their numbers: a unit from the left edge's up to the right
+    /// edge's, a sub-scanline from the top's up to the bottom's.
+    fn inside_boxes(rects: &Boxes, u: i64, s: i64) -> bool {
+        rects.iter().any(|&(x0, y0, x1, y1)| {
+            let (a, b) = ((x0 * 256.0) as i64, (x1 * 256.0) as i64);
+            let (top, bottom) = ((y0 * 16.0) as i64, (y1 * 16.0) as i64);
+            (top..bottom).contains(&s) && (a..b).contains(&u)
+        })
+    }
+
+    /// The scan converter's pixels over `width` by `height` pixels from the
+    /// origin, worked out here from the rules' own words, sample by sample
+    /// (*TrueType fundamentals*, "The scan converter"; `SCANTYPE`): rules 1
+    /// and 2 at each centre — unit `256·c + 128` of sub-scanline `16·r + 8`;
+    /// then each segment between two adjacent centres, across or down, that
+    /// holds an inside sample while neither centre is, turning on rule 3's
+    /// left-most or bottom-most pixel or rule 5's nearer the midpoint of its
+    /// first and last inside samples, and, for rules 4 and 6, only where the
+    /// path round each square the segment is a side of, from one end of it
+    /// to the other, changes between inside and outside at least twice.
+    fn by_the_rules(rects: &Boxes, width: i64, height: i64, rules: ScanRules) -> Vec<u8> {
+        let at = |u: i64, s: i64| inside_boxes(rects, u, s);
+        let unit = |c: i64| 256 * c + 128;
+        let sub = |r: i64| 16 * r + 8;
+        let on = |c: i64, r: i64| at(unit(c), sub(r));
+        let changes = |path: &[(i64, i64)]| {
+            path.windows(2)
+                .filter(|pair| at(pair[0].0, pair[0].1) != at(pair[1].0, pair[1].1))
+                .count()
+        };
+        // Every sample from centre `(c, r)` to centre `(c2, r2)`, one apart.
+        let side = |(c, r): (i64, i64), (c2, r2): (i64, i64)| -> Vec<(i64, i64)> {
+            if r == r2 {
+                let (a, b) = (unit(c), unit(c2));
+                let step = if b > a { 1 } else { -1 };
+                (0..=256).map(|i| (a + step * i, sub(r))).collect()
+            } else {
+                let (a, b) = (sub(r), sub(r2));
+                let step = if b > a { 1 } else { -1 };
+                (0..=16).map(|i| (unit(c), a + step * i)).collect()
+            }
+        };
+        let around = |corners: [(i64, i64); 4]| {
+            let mut path = side(corners[0], corners[1]);
+            path.extend(side(corners[1], corners[2]));
+            path.extend(side(corners[2], corners[3]));
+            changes(&path) >= 2
+        };
+        let mut out = vec![0u8; (width * height) as usize];
+        let mut put = |c: i64, r: i64| {
+            if (0..width).contains(&c) && (0..height).contains(&r) {
+                out[(r * width + c) as usize] = 255;
+            }
+        };
+        for r in 0..height {
+            for c in 0..width {
+                if on(c, r) {
+                    put(c, r);
+                }
+            }
+        }
+        let Some(dropout) = rules.dropout else {
+            return out;
+        };
+        for r in -1..=height {
+            for c in -1..=width {
+                // Across, between (c, r) and (c + 1, r).
+                if !on(c, r) && !on(c + 1, r) {
+                    let inside: Vec<i64> = (unit(c) + 1..unit(c + 1))
+                        .filter(|&u| at(u, sub(r)))
+                        .collect();
+                    if let (Some(&first), Some(&last)) = (inside.first(), inside.last()) {
+                        let goes_on = |beside: i64| {
+                            around([(c, r), (c, beside), (c + 1, beside), (c + 1, r)])
+                        };
+                        if dropout.stubs || (goes_on(r - 1) && goes_on(r + 1)) {
+                            let (left, right) =
+                                (first + last - 2 * unit(c), 2 * unit(c + 1) - first - last);
+                            let pixel = if dropout.smart && right < left {
+                                c + 1
+                            } else {
+                                c
+                            };
+                            put(pixel, r);
+                        }
+                    }
+                }
+                // Down, between (c, r) and (c, r + 1).
+                if !on(c, r) && !on(c, r + 1) {
+                    let inside: Vec<i64> = (sub(r) + 1..sub(r + 1))
+                        .filter(|&s| at(unit(c), s))
+                        .collect();
+                    if let (Some(&first), Some(&last)) = (inside.first(), inside.last()) {
+                        let goes_on = |beside: i64| {
+                            around([(c, r), (beside, r), (beside, r + 1), (c, r + 1)])
+                        };
+                        if dropout.stubs || (goes_on(c - 1) && goes_on(c + 1)) {
+                            let bottom = if rules.rising { r + 1 } else { r };
+                            let (upper, lower) =
+                                (first + last - 2 * sub(r), 2 * sub(r + 1) - first - last);
+                            let pixel = if !dropout.smart || upper == lower {
+                                bottom
+                            } else if upper < lower {
+                                r
+                            } else {
+                                r + 1
+                            };
+                            put(c, pixel);
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Each of `SCANTYPE`'s eight modes as the rules it invokes.
+    fn mode(n: u8, rising: bool) -> ScanRules {
+        let dropout = match n {
+            0 => Some(Dropout {
+                smart: false,
+                stubs: true,
+            }),
+            1 => Some(Dropout {
+                smart: false,
+                stubs: false,
+            }),
+            4 => Some(Dropout {
+                smart: true,
+                stubs: true,
+            }),
+            5 => Some(Dropout {
+                smart: true,
+                stubs: false,
+            }),
+            _ => None,
+        };
+        ScanRules { dropout, rising }
+    }
+
+    /// The scan converter over `width` by `height` pixels from the origin.
+    fn scan_converted(rects: &Boxes, width: u32, height: u32, rules: ScanRules) -> Mask {
+        fill_scan_converted(
+            &boxes(rects),
+            FillRule::NonZero,
+            0,
+            0,
+            width,
+            height,
+            0.1,
+            None,
+            rules,
+        )
+    }
+
+    /// A stem a quarter of a pixel wide between two columns' centres, rows
+    /// 1 to 8 of it; one a quarter of a pixel tall between two rows'
+    /// centres; and a full pixel-wide stem, which needs no dropout control.
+    const THIN_STEMS: [(f64, f64, f64, f64); 3] = [
+        (3.625, 1.25, 3.875, 8.75),
+        (8.0, 4.625, 15.0, 4.875),
+        (12.25, 7.25, 13.25, 11.5),
+    ];
+
+    /// **Dropout control keeps a stem narrower than a pixel** (FT-04b.12):
+    /// a stem a quarter of a pixel wide or tall lying between two centres is
+    /// lost by rules 1 and 2, and with rule 3 every scan line its contours
+    /// cross between two centres turns its left-most or bottom-most pixel
+    /// on, one pixel a row or a column along the whole stem; each pixel is
+    /// the one the rules name, worked out here, and a pixel-wide stem keeps
+    /// what rules 1 and 2 give it.
+    #[test]
+    fn dropout_control_keeps_a_stem_narrower_than_a_pixel() {
+        let (width, height) = (16u32, 12u32);
+        let lost = scan_converted(&THIN_STEMS, width, height, mode(2, true));
+        for (x, y) in [(3, 4), (4, 4), (10, 4), (10, 5)] {
+            assert_eq!(
+                lost.at(x, y),
+                0,
+                "rules 1 and 2 lose the thin stems at ({x}, {y})"
+            );
+        }
+        let kept = scan_converted(&THIN_STEMS, width, height, mode(0, true));
+        assert_eq!(
+            kept.data,
+            by_the_rules(
+                &THIN_STEMS,
+                i64::from(width),
+                i64::from(height),
+                mode(0, true)
+            ),
+            "every pixel is the one the rules name"
+        );
+        // The vertical stem: rows 1 to 8, whose centres it spans, one pixel
+        // each, the left-most of the two centres it lies between.
+        for y in 0..12 {
+            let row: Vec<u8> = (2..6).map(|x| kept.at(x, y)).collect();
+            let expected = if (1..=8).contains(&y) {
+                vec![0, 255, 0, 0]
+            } else {
+                vec![0; 4]
+            };
+            assert_eq!(row, expected, "row {y} of the vertical stem");
+        }
+        // The horizontal stem: columns 8 to 14, the bottom-most of rows 4 and
+        // 5, on a page whose `y` runs down the lower one.
+        for x in 8..15 {
+            assert_eq!((kept.at(x, 4), kept.at(x, 5)), (0, 255), "column {x}");
+        }
+        // The pixel-wide stem, below the horizontal one, is what rules 1
+        // and 2 make of it.
+        let centre = fill_hard(
+            &boxes(&THIN_STEMS[2..]),
+            FillRule::NonZero,
+            0,
+            0,
+            width,
+            height,
+            0.1,
+            None,
+            HardEdge::Centre,
+        );
+        for y in 6..12 {
+            for x in 11..15 {
+                assert_eq!(
+                    kept.at(x, y),
+                    centre.at(x, y),
+                    "({x}, {y}) of the wide stem"
+                );
+            }
+        }
+        assert!(
+            (7..11).all(|y| centre.at(12, y) == 255),
+            "which it keeps whole"
+        );
+    }
+
+    /// Thin features each of the modes reads differently: a vertical stem
+    /// nearer the right of the two centres it lies between, a horizontal one
+    /// nearer the upper, a stub that crosses one centre line alone, and one
+    /// that crosses one centre column alone.
+    const MODE_SHAPES: [(f64, f64, f64, f64); 4] = [
+        (2.1875, 1.25, 2.4375, 7.75),
+        (5.0, 3.5625, 11.0, 3.75),
+        (7.75, 6.3125, 8.0, 6.6875),
+        (12.125, 8.25, 12.875, 8.4375),
+    ];
+
+    /// **Each `SCANTYPE` mode turns on the pixels its rule names**
+    /// (FT-04b.12): over thin stems nearer one centre than the other and two
+    /// stubs, modes 0, 1, 4 and 5 turn on exactly the pixels rules 3, 4, 5
+    /// and 6 name, worked out here, the bottom-most both ways up; modes 2,
+    /// 3, 6 and 7 are rules 1 and 2 alone, which are the centre rule. Rule 3
+    /// takes the left-most and bottom-most pixel and rule 5 the nearer, so
+    /// the two differ on the stems; rules 4 and 6 drop the stubs.
+    #[test]
+    fn each_scantype_mode_turns_on_the_pixels_its_rule_names() {
+        let (width, height) = (14u32, 11u32);
+        let centre = fill_hard(
+            &boxes(&MODE_SHAPES),
+            FillRule::NonZero,
+            0,
+            0,
+            width,
+            height,
+            0.1,
+            None,
+            HardEdge::Centre,
+        );
+        for rising in [true, false] {
+            let mut drawn = Vec::new();
+            for n in 0..8u8 {
+                let rules = mode(n, rising);
+                let mask = scan_converted(&MODE_SHAPES, width, height, rules);
+                assert_eq!(
+                    mask.data,
+                    by_the_rules(&MODE_SHAPES, i64::from(width), i64::from(height), rules),
+                    "mode {n}, rising {rising}"
+                );
+                if rules.dropout.is_none() {
+                    assert_eq!(mask.data, centre.data, "mode {n} is rules 1 and 2 alone");
+                }
+                drawn.push(mask.data);
+            }
+            assert!(drawn[0].contains(&255), "the rules keep something");
+            assert!(
+                centre.data.iter().all(|&v| v == 0),
+                "and rules 1 and 2 nothing"
+            );
+            assert_ne!(drawn[0], drawn[4], "simple and smart choose differently");
+            assert_ne!(drawn[0], drawn[1], "stubs are rule 3's and not rule 4's");
+            assert_ne!(drawn[4], drawn[5], "nor rule 6's");
+        }
+        // The stem nearer the right: rule 3 the left column, rule 5 the right.
+        let simple = scan_converted(&MODE_SHAPES, width, height, mode(0, true));
+        let smart = scan_converted(&MODE_SHAPES, width, height, mode(4, true));
+        assert_eq!((simple.at(1, 4), simple.at(2, 4)), (255, 0));
+        assert_eq!((smart.at(1, 4), smart.at(2, 4)), (0, 255));
+        // The stem nearer the upper row: rule 3 the bottom-most, rule 5 the
+        // nearer, which is the upper; turned the other way up, rule 3 too.
+        assert_eq!((simple.at(7, 3), simple.at(7, 4)), (0, 255));
+        assert_eq!((smart.at(7, 3), smart.at(7, 4)), (255, 0));
+        let falling = scan_converted(&MODE_SHAPES, width, height, mode(0, false));
+        assert_eq!((falling.at(7, 3), falling.at(7, 4)), (255, 0));
+    }
+
+    /// **Stubs are kept only where `SCANTYPE` asks** (FT-04b.12): a stub — a
+    /// sliver that crosses one scan line between two centres and ends before
+    /// the next — turns a pixel on under rules 3 and 5 and none under rules
+    /// 4 and 6, and a thin stem's first and last rows, whose contours meet
+    /// inside the square beyond them, are stubs too: rules 4 and 6 keep the
+    /// rows between, each pixel the one the rules name, worked out here.
+    #[test]
+    fn stubs_are_kept_only_where_scantype_asks() {
+        let stub = [(4.625, 3.25, 4.875, 3.75)];
+        let stem = [(4.625, 1.25, 4.875, 8.75)];
+        let (width, height) = (9u32, 10u32);
+        for n in [0u8, 1, 4, 5] {
+            let rules = mode(n, true);
+            let keeps_stubs = rules.dropout.is_some_and(|dropout| dropout.stubs);
+            let mask = scan_converted(&stub, width, height, rules);
+            assert_eq!(
+                mask.data,
+                by_the_rules(&stub, i64::from(width), i64::from(height), rules),
+                "the stub in mode {n}"
+            );
+            let on = mask.data.iter().filter(|&&v| v == 255).count();
+            assert_eq!(on, usize::from(keeps_stubs), "the stub in mode {n}");
+
+            let mask = scan_converted(&stem, width, height, rules);
+            assert_eq!(
+                mask.data,
+                by_the_rules(&stem, i64::from(width), i64::from(height), rules),
+                "the stem in mode {n}"
+            );
+            let rows: Vec<i32> = (0..10)
+                .filter(|&y| (0..9).any(|x| mask.at(x, y) == 255))
+                .collect();
+            let expected: Vec<i32> = if keeps_stubs {
+                (1..=8).collect()
+            } else {
+                (2..=7).collect()
+            };
+            assert_eq!(rows, expected, "the stem's rows in mode {n}");
+        }
+    }
+
+    /// **Rules 1 and 2 are the centre rule, and a region reads its page**:
+    /// for curves, edges through centres, both fill rules and a shape that
+    /// winds twice, the scan converter with dropout control off is
+    /// [`HardEdge::Centre`] byte for byte; and with each dropout mode, every
+    /// region cut from a larger one, as a tile is from its page, holds the
+    /// pixels the larger one holds there (ruling 5).
+    #[test]
+    fn rules_one_and_two_are_the_centre_rule_and_a_region_reads_its_page() {
+        let mut curved = Path::new();
+        curved.move_to(1.3, 2.7);
+        curved.curve_to(18.1, 0.4, 19.9, 16.5, 2.2, 17.1);
+        curved.close();
+        curved.move_to(4.5, 4.5);
+        curved.line_to(9.5, 4.5);
+        curved.line_to(9.5, 9.5);
+        curved.line_to(4.5, 9.5);
+        curved.close();
+        curved.rect(6.0, 6.0, 0.25, 9.0);
+        curved.move_to(12.0, 3.0);
+        curved.line_to(12.3, 14.0);
+        curved.line_to(12.45, 14.0);
+        curved.line_to(12.2, 3.0);
+        curved.close();
+        for rule in [FillRule::NonZero, FillRule::EvenOdd] {
+            let centre = fill_hard(&curved, rule, -2, -1, 24, 21, 0.1, None, HardEdge::Centre);
+            let rules = ScanRules {
+                dropout: None,
+                rising: true,
+            };
+            let scanned = fill_scan_converted(&curved, rule, -2, -1, 24, 21, 0.1, None, rules);
+            assert_eq!(scanned.data, centre.data, "{rule:?}: rules 1 and 2");
+            for n in [0u8, 1, 4, 5] {
+                let rules = mode(n, n % 2 == 0);
+                let page = fill_scan_converted(&curved, rule, -2, -1, 24, 21, 0.1, None, rules);
+                assert!(page.data.contains(&255));
+                for (x0, y0, w, h) in [(-2, -1, 7, 5), (3, 2, 9, 11), (10, 9, 12, 11), (5, 5, 1, 1)]
+                {
+                    let tile = fill_scan_converted(&curved, rule, x0, y0, w, h, 0.1, None, rules);
+                    for y in y0..y0 + h as i32 {
+                        for x in x0..x0 + w as i32 {
+                            assert_eq!(
+                                tile.at(x, y),
+                                page.at(x, y),
+                                "{rule:?}, mode {n}: ({x}, {y}) of the tile at ({x0}, {y0})"
+                            );
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// **Every coverage quantises to its level** (RC-11.2).

@@ -49,8 +49,9 @@ use tinker_pdf_raster::{
         PixelFormat, PlateInk, Unmarked,
     },
     fill::{
-        fill_hard_with, fill_outline, fill_outline_hard, fill_outline_wide, fill_wide_with,
-        fill_with, FillScratch, HardEdge, Mask, WideMask,
+        fill_hard_with, fill_outline, fill_outline_hard, fill_outline_wide,
+        fill_scan_converted_with, fill_wide_with, fill_with, FillScratch, HardEdge, Mask,
+        ScanRules, WideMask,
     },
     fragments::Fragments,
     geom::{FillRule, Path},
@@ -1043,10 +1044,22 @@ pub struct SizedOutline {
     /// glyph space is: each point a multiple of 1/64, an implied midpoint
     /// half way between two.
     pub outline: Outline,
-    /// For a monochrome glyph, the dropout control its programs left
-    /// (`docs/design/hinting.md`, "Monochrome dropout control"); `None` for
-    /// a glyph drawn in grey levels, and for one whose programs leave it off.
-    pub dropout: Option<tinker_pdf_font::hint::Dropout>,
+    /// For a monochrome glyph, the scan control its programs left
+    /// (`docs/design/hinting.md`, "Monochrome dropout control"): a TrueType
+    /// glyph's, which makes it whole or empty by the scan converter's rules
+    /// rather than the render's ([`Renderer::with_hard_edge`]). `None` keeps
+    /// the render's rule, as for a glyph drawn in grey levels.
+    pub dropout: Option<ScanControl>,
+}
+
+/// The scan control a monochrome glyph's TrueType instructions left
+/// (`SCANCTRL`, `SCANTYPE`): it is made whole or empty by the scan
+/// converter's rules 1 and 2, and by the dropout control they turned on, if
+/// any (`tinker_pdf_raster::fill_scan_converted`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ScanControl {
+    /// Rules 3 to 6 beside rules 1 and 2, or `None` for rules 1 and 2 alone.
+    pub dropout: Option<tinker_pdf_raster::Dropout>,
 }
 
 /// Where glyph outlines and image data come from, supplied by the caller so
@@ -2111,6 +2124,11 @@ pub struct Renderer<'g> {
     stem_darkening: bool,
     /// The hints glyphs are fitted by. See [`Renderer::with_hinting`].
     hinting: Hinting,
+    /// While a fitted glyph is filled as a path with no anti-aliasing, the
+    /// TrueType scan converter's rules its programs chose, which its coverage
+    /// is made whole or empty by in place of the render's rule
+    /// ([`SizedOutline::dropout`]); `None` at every other moment.
+    scan: Option<ScanRules>,
     /// The contrast curve at `text_contrast`, built once a render, and
     /// `None` at level 0, the identity.
     contrast: Option<Box<[u8; 256]>>,
@@ -2818,6 +2836,7 @@ impl<'g> Renderer<'g> {
             text_contrast: 0,
             stem_darkening: false,
             hinting: Hinting::Off,
+            scan: None,
             contrast: None,
             clipping: false,
             cull: tinker_pdf_content::Cull::NONE,
@@ -3350,8 +3369,12 @@ impl<'g> Renderer<'g> {
     /// pixel of the page frame its origin rounds to, `floor(e + 1/2)` and
     /// `floor(f + 1/2)`, its `y` down the page where `d` is negative and up
     /// it where `d` is positive; a mask of it is made at phase 0 and kept
-    /// apart from the font's own outline's ([`MaskKey::hinted`]). Stem
-    /// darkening thickens the fitted outline, after it is fitted. A glyph
+    /// apart from the font's own outline's ([`MaskKey::hinted`]). Drawn
+    /// whole or empty, a glyph whose answer carries a scan control
+    /// ([`SizedOutline::dropout`]) is made so by the scan converter's rules
+    /// it states rather than [`Renderer::with_hard_edge`]'s, from its mask
+    /// and on the path route alike. Stem darkening thickens the fitted
+    /// outline, after it is fitted. A glyph
     /// turned, slanted, mirrored or stretched, stroked or clipping, and one
     /// its source does not fit, is drawn from its em outline as without the
     /// option; one whose hints broke a rule is reported once
@@ -6434,8 +6457,23 @@ impl<'g> Renderer<'g> {
                 .saturating_add(u64::from(width) * u64::from(height));
         }
         let level = self.level();
-        let mut mask = match (shape, self.hard_rule(level)) {
-            (Shape::Fill(path, rule), None) => fill_with(
+        // A fitted glyph's own rules, where its programs chose them and it is
+        // drawn whole or empty.
+        let scan = self.scan.filter(|_| level == 0);
+        let mut mask = match (shape, self.hard_rule(level), scan) {
+            (Shape::Fill(path, rule), _, Some(rules)) => fill_scan_converted_with(
+                &mut self.scratch,
+                path,
+                rule,
+                x0,
+                y0,
+                width,
+                height,
+                self.tolerance,
+                stop,
+                rules,
+            ),
+            (Shape::Fill(path, rule), None, None) => fill_with(
                 &mut self.scratch,
                 path,
                 rule,
@@ -6446,7 +6484,7 @@ impl<'g> Renderer<'g> {
                 self.tolerance,
                 stop,
             ),
-            (Shape::Fill(path, rule), Some(edge)) => fill_hard_with(
+            (Shape::Fill(path, rule), Some(edge), None) => fill_hard_with(
                 &mut self.scratch,
                 path,
                 rule,
@@ -6458,8 +6496,10 @@ impl<'g> Renderer<'g> {
                 stop,
                 edge,
             ),
-            (Shape::Stroke, None) => fill_outline(&mut self.scratch, x0, y0, width, height, stop),
-            (Shape::Stroke, Some(edge)) => {
+            (Shape::Stroke, None, _) => {
+                fill_outline(&mut self.scratch, x0, y0, width, height, stop)
+            }
+            (Shape::Stroke, Some(edge), _) => {
                 fill_outline_hard(&mut self.scratch, x0, y0, width, height, stop, edge)
             }
         };
@@ -6516,8 +6556,23 @@ impl<'g> Renderer<'g> {
                 .saturating_add(u64::from(width) * u64::from(height));
         }
         let level = self.level();
-        let mut mask = match (shape, self.hard_rule(level)) {
-            (Shape::Fill(path, rule), None) => fill_wide_with(
+        let scan = self.scan.filter(|_| level == 0);
+        let mut mask = match (shape, self.hard_rule(level), scan) {
+            (Shape::Fill(path, rule), _, Some(rules)) => {
+                WideMask::widen(&fill_scan_converted_with(
+                    &mut self.scratch,
+                    path,
+                    rule,
+                    x0,
+                    y0,
+                    width,
+                    height,
+                    self.tolerance,
+                    stop,
+                    rules,
+                ))
+            }
+            (Shape::Fill(path, rule), None, None) => fill_wide_with(
                 &mut self.scratch,
                 path,
                 rule,
@@ -6528,7 +6583,7 @@ impl<'g> Renderer<'g> {
                 self.tolerance,
                 stop,
             ),
-            (Shape::Fill(path, rule), Some(edge)) => WideMask::widen(&fill_hard_with(
+            (Shape::Fill(path, rule), Some(edge), None) => WideMask::widen(&fill_hard_with(
                 &mut self.scratch,
                 path,
                 rule,
@@ -6540,10 +6595,10 @@ impl<'g> Renderer<'g> {
                 stop,
                 edge,
             )),
-            (Shape::Stroke, None) => {
+            (Shape::Stroke, None, _) => {
                 fill_outline_wide(&mut self.scratch, x0, y0, width, height, stop)
             }
-            (Shape::Stroke, Some(edge)) => WideMask::widen(&fill_outline_hard(
+            (Shape::Stroke, Some(edge), _) => WideMask::widen(&fill_outline_hard(
                 &mut self.scratch,
                 x0,
                 y0,
@@ -8489,6 +8544,19 @@ impl Renderer<'_> {
             .as_ref()
             .map_or(&outline, |fitted| &fitted.sized.outline);
         let hinted = fitted.as_ref().map(|fitted| fitted.points);
+        // Drawn whole or empty, a fitted glyph whose programs left a scan
+        // control is made so by the scan converter's rules, its bottom-most
+        // pixel the lower where its `y` runs up the page.
+        let scan = fitted
+            .as_ref()
+            .and_then(|fitted| {
+                let rising = fitted.placement.matrix[3] < 0;
+                fitted.sized.dropout.map(|control| ScanRules {
+                    dropout: control.dropout,
+                    rising,
+                })
+            })
+            .filter(|_| self.level() == 0);
 
         // 9.3.6 mode 0 in a solid colour: drawn from a mask rasterised in the
         // glyph's own frame and placed at the whole pixel its origin falls in
@@ -8544,6 +8612,7 @@ impl Renderer<'_> {
                                 self.mask_rule(),
                                 self.contrasting(),
                                 darkened,
+                                scan,
                                 Some(&stop),
                             )
                             .map(GlyphMask::Grey),
@@ -8712,7 +8781,11 @@ impl Renderer<'_> {
             }
             (true, false) => match stripes {
                 Some(order) => self.fill_stripes_in_slot(&path, state, order),
-                None => self.fill_in_slot(&path, FillRule::NonZero, state),
+                None => {
+                    self.scan = scan;
+                    self.fill_in_slot(&path, FillRule::NonZero, state);
+                    self.scan = None;
+                }
             },
             (false, true) => self.stroke_in_slot(&path, state, style(), floor),
             (false, false) => {}
