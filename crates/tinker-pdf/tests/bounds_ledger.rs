@@ -22,6 +22,15 @@
 //! image and no path, and its fixed-document and book columns the yardsticks'
 //! paths at an item's cost.
 //!
+//! *Amended, the text index's queries (FT-22.3).* **One more row,
+//! `MAX_PROXIMITY`, the distance a `Near` query may state.** Each match of a
+//! `Near`'s left operand reads the matches of its right that start within the
+//! distance of it, so what one query reads grows with the number a caller
+//! states; past the cap the query is refused, `QueryError::OverCap`, and reads
+//! nothing. Its `fixtures` is the cap — the firing test asks at the cap and one
+//! past it — and its three yardsticks are zeros, because none of the container
+//! paths builds or asks an index.
+//!
 //! *Amended, the text index (FT-22.2).* **One more row, `MAX_DOCUMENT_WORDS`,
 //! the words one document may bring to an index.** A document's words are
 //! read whole — each with its term, its place and its quads, about a hundred
@@ -665,6 +674,7 @@ use tinker_pdf::xps::{
     MAX_XPS_SEGMENTS,
 };
 use tinker_pdf::MAX_DOCUMENT_WORDS;
+use tinker_pdf::MAX_PROXIMITY;
 use tinker_pdf::MAX_VECTOR_BYTES;
 use tinker_pdf::{MAX_ANNOTATION_BYTES, MAX_ASSOCIATED_FILE_BYTES, MAX_OUTPUT_INTENT_BYTES};
 use tinker_pdf::{MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_DEPTH, MAX_SEARCHED_ATTACHMENTS};
@@ -815,6 +825,9 @@ const VECTOR_DATA_TESTS: &str = include_str!("vector_data.rs");
 /// suite.
 const TEXT_INDEX: &str = include_str!("../src/text_index/mod.rs");
 const TEXT_INDEX_TESTS: &str = include_str!("text_index.rs");
+/// The text index's proximity cap, declared beside its queries and fired by
+/// its suite.
+const TEXT_INDEX_QUERY: &str = include_str!("../src/text_index/query.rs");
 const FUZZ_MANIFEST: &str = include_str!("../../../fuzz/Cargo.toml");
 const FUZZ_LIMITS: &str = include_str!("../../../fuzz/limits.tsv");
 const FUZZ_ASCII_FILTERS: &str = include_str!("../../../fuzz/fuzz_targets/ascii_filters.rs");
@@ -3362,6 +3375,22 @@ fn ledger() -> Vec<Bound> {
                 TEXT_INDEX_TESTS,
             ),
         },
+        Bound {
+            name: "MAX_PROXIMITY",
+            cap: u128::from(MAX_PROXIMITY),
+            published: "1 000",
+            // The firing test asks a `Near` at the cap and one past it.
+            fixtures: u128::from(MAX_PROXIMITY),
+            // None of the three paths builds or asks an index.
+            comic: 0,
+            document: 0,
+            book: 0,
+            // A `Near` states its distance as a `u32` of the caller's.
+            reachable: u128::from(u32::MAX),
+            reachable_because: "a `Near`'s `within`, a `u32` the caller states",
+            declared_in: TEXT_INDEX_QUERY,
+            fires_in: ("a_query_past_a_cap_is_refused", TEXT_INDEX_TESTS),
+        },
     ]
 }
 
@@ -3443,8 +3472,8 @@ fn segment_size() -> u128 {
 /// pattern parser adds `MAX_PATTERN_BYTES`, `MAX_PATTERN_NESTING` and
 /// `MAX_PATTERN_REPETITION`, and its matcher `MAX_PATTERN_STATES`; and
 /// vector graphics as data adds `MAX_VECTOR_BYTES`; and the text index adds
-/// `MAX_DOCUMENT_WORDS`. All **eighty-eight** are here, and a bound added
-/// without a row fails this.
+/// `MAX_DOCUMENT_WORDS`, and its queries `MAX_PROXIMITY`. All
+/// **eighty-nine** are here, and a bound added without a row fails this.
 #[test]
 fn the_sweep_covers_every_bound_these_three_gaps_added() {
     let names: Vec<&str> = ledger().iter().map(|b| b.name).collect();
@@ -3539,6 +3568,7 @@ fn the_sweep_covers_every_bound_these_three_gaps_added() {
             "MAX_PATTERN_STATES",
             "MAX_VECTOR_BYTES",
             "MAX_DOCUMENT_WORDS",
+            "MAX_PROXIMITY",
         ],
         "a bound was added or renamed without a row in this sweep"
     );
@@ -3644,7 +3674,7 @@ fn no_bound_refuses_a_dense_fixed_document() {
         "gap 30's yardstick covers {measured} rows and the ledger has {}",
         ledger().len(),
     );
-    assert_eq!(measured, 88, "the ledger is eighty-eight rows");
+    assert_eq!(measured, 89, "the ledger is eighty-nine rows");
 }
 
 /// Gap 31's yardstick: **a 300-page reflowable book**, on every row.
@@ -3676,7 +3706,7 @@ fn no_bound_refuses_a_real_book() {
         );
     }
     // A sweep that found nothing to sweep is a sweep that does not run.
-    assert_eq!(ledger().len(), 88, "the ledger is eighty-eight rows");
+    assert_eq!(ledger().len(), 89, "the ledger is eighty-nine rows");
 }
 
 /// **And the yardstick is not a number somebody made up.**

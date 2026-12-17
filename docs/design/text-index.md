@@ -144,7 +144,10 @@ merged in one pass:
 - **`Near`**: for each match of `left`, the nearest match of `right` in its
   run whose words are within `within` positions of its own, either side, the
   earlier on a tie; one match holding both. A `left` match with none is no
-  match.
+  match. The distance is the fewest positions between a word of one and a
+  word of the other; a match of `right` sharing a word with the match of
+  `left` is not beside it, and a match of `left` whose words are in two runs
+  has no run to look in.
 
 **Hits** are the matches in document, page and first-position order, a total
 order with no tie: two matches of one first position are ordered by their

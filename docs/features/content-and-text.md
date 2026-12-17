@@ -1394,6 +1394,42 @@ postings written (`index_postings`) and the dictionary's nodes entered
 (`index_term_steps`) — at most `2W + C` of the last three for `W` words of
 `C` scalar values.
 
+`TextIndex::query(&Query)` answers a typed query — no string syntax — as
+`IndexHit`s. A `Query` is `Term(word)`, `Phrase(words)`, `And(queries)`,
+`Or(queries)`, `Not { include, exclude }` or `Near { left, right, within }`;
+each string is folded as the index folded its terms and must be one word, the
+segment `TextLine::words` keeps, so space or punctuation beside it is passed
+over. A **match** is a set of word positions of one document, on the page its
+first word stands on, and each operator makes its matches by merging its
+operands' sorted lists:
+
+- **`Term`**: one match for each posting of its term.
+- **`Phrase`**: one match for each place its words stand at consecutive
+  positions, in order, all in one run — across a line, a hyphen join or a page
+  break where the options join them, as a document search's cursor reads them,
+  and never across a boundary a keep- option puts there.
+- **`And`**: on each page where every operand has a match, one match holding
+  every operand's words on that page; **`Or`**: every operand's matches, a match
+  two make kept once; **`Not`**: the matches of `include` on pages where
+  `exclude` has none. The boolean operators combine on the page because a hit
+  names a page; a caller after documents groups the hits by document.
+- **`Near`**: for each match of `left` whose words are in one run, the nearest
+  match of `right` in that run sharing none of its words — the distance the
+  fewest positions between a word of one and a word of the other, on either
+  side, at most `within` — the earlier of two at one distance, merged with it
+  into one match. A match of `left` with none is no match.
+
+Hits come in document, page and first-position order, two of one first
+position by their words compared as sorted lists — a total order every target
+reproduces, with no ranking. `IndexHit { document, page, words }` holds each
+word as a `HitWord { position, page, text, quads }` read from the word table,
+so a hit's boxes are its words' boxes, a word mended across a page boxed on
+both. A `Near` past `MAX_PROXIMITY`, 1 000 positions, is refused as
+`QueryError::OverCap { asked, cap }`, a string that folds to no word or to
+more than one as `QueryError::NotOneWord`, naming it, and an `And`, `Or` or
+`Phrase` holding nothing as `QueryError::Empty`; a refused query reads
+nothing.
+
 ### Link detection
 
 `Page::detected_links()` finds the links a page's text writes and reports
@@ -2189,6 +2225,8 @@ crate has an API of its own; see [architecture](../architecture.md).
 | A detected link whose target holds a character outside 7-bit ASCII, written as a link annotation | `LinkOutcome::NotAscii` | 12.6.4.7 makes a `/URI` 7-bit ASCII; the link is reported by `create_links` and not written, and an IRI's mapping to a URI on write is roadmap | 12.6.4.7; [ROADMAP](../ROADMAP.md) ED-47 |
 | A document added to a text index that no password has opened, or encrypted with a handler this build does not implement | `IndexError::Unreadable(UnsearchedReason)` | the index reads no text it cannot read, and a document refused leaves it as it was, so an absent word is never one the index could not see (ruling 10) | [design](../design/text-index.md) |
 | A document of more than 2^22 words added to a text index | `IndexError::TooManyWords`, beside `MAX_DOCUMENT_WORDS` | a word costs about a hundred bytes of postings, place and quads; the document is refused whole with the index as it was, rather than indexed in part, which would answer every later word as absent | [design](../design/text-index.md) |
+| A text-index `Near` query of more than 1 000 positions | `QueryError::OverCap { asked, cap }`, beside `MAX_PROXIMITY` | each match of the left operand reads the right's matches within the distance, so what a query reads grows with the number a caller states; refused whole, reading nothing | [design](../design/text-index.md) |
+| A text-index query string that folds to no word or to more than one, and an `And`, `Or` or `Phrase` holding nothing | `QueryError::NotOneWord`, naming the string, and `QueryError::Empty` | a term is one word, so a caller who means several says `Phrase`; an operator over nothing has no answer to give | [design](../design/text-index.md) |
 | Text shaping while **reading** — Arabic joining, ligature substitution | — | the producer positioned every glyph and re-shaping them would be wrong; a ligature extracts as whatever its `/ToUnicode` says, and `TextOptions::split_ligatures` divides its box among the letters that names, which shapes nothing. Bidi *reordering* is not refused: ruling 14 puts a right-to-left line into logical order | [design/shaping.md](../design/shaping.md) |
 | L4 mirroring undone in extraction, and the paragraph as a bidi unit | — | ruling 14 resolves each line alone and swaps no character: whether a producer's `/ToUnicode` names a mirrored glyph's character or its shape is not on the page. Alone, on a page that declares no direction for it (a structure element's `/WritingMode`, above), a line of a right-to-left paragraph that holds nothing left to right and opens with a mark of `Bidi_Class` `CS`, `ON`, `ES` or `ET` that is not `Ps` or `Pi` — a dash, a bullet, `*`, `#`, `%`, an ellipsis, a straight or closing-form quotation mark used to open; `— שלום` — draws as a quoted word and its trailing mark, and reads `שלום —`: the comma tie-break's known limit, pinned by `a_right_to_left_line_opening_with_a_dash_reads_the_dash_last`. Not with an opening bracket or quotation mark where `/ToUnicode` names the typed character (`(١) بند`, `“שלום`; `a_right_to_left_line_opening_with_a_bracket_or_quotation_mark_reads_as_typed`) — where it names the mirrored glyph, `»` for `«`, the line reads like a dash — nor with a European number after the mark (`(1) פריט`, `— 2026 שלום`, `• 5 תפוחים`, which no left-to-right paragraph draws; `a_right_to_left_line_opening_with_a_mark_and_a_number_reads_as_typed`); still with Arabic-Indic digits, `— ١ بند` reading `١ بند —`, or a number further on, `— שלום 5 חו`. A mark of several characters reads reversed as well, in the order drawn: the line `<p dir="rtl">?! שלום</p>` draws reads `שלום !?` where nothing declares its direction. The EPUB writer's book declares it, and reads `?! שלום` as typed, the mark styled apart or not (`a_run_of_neutrals_opening_a_right_to_left_line_is_drawn_as_typed`) | ruling 14 |
 | Telling apart two texts UAX #9 draws alike | — | the algorithm is not one-to-one, so no reader can: `logical_order` returns the first order its search reaches that draws the line, and says which (`שלום now 2026`, not `שלום 2026 now`). Some of `BidiCharacterTest.txt`'s lines, each holding a bracket pair, read back as another text the same picture could be (N0 pairs brackets in logical order, and they are drawn mirrored). The paragraph's direction is such a choice where the line alone cannot make it: with no `dir`, a line with Arabic at both ends and a Latin run in brackets between, `… عوامل عدّة (HDAC). وقد …`, is a left-to-right paragraph's, its pair drawn facing inward — exactly the line a right-to-left paragraph whose `/ToUnicode` names the mirrored glyph draws for `وقد … (HDAC) … عوامل عدّة` — and on a page that declares no direction for it, it reads as that one, `(HDAC).` coming back `.)HDAC(`: both readings draw the line, and ruling 14's bracket tie-break counts only a pair facing outward. A page that declares the line's direction (a structure element's `/WritingMode`, above) reads it as typed, as the EPUB writer's book does. Pinned by `a_dirless_line_with_arabic_at_both_ends_and_latin_in_brackets_reads_as_its_drawn_alike_twin` | ruling 14 |
@@ -2606,9 +2644,22 @@ indexing four times as many one-page documents, each bringing words of its
 own, within A2's bound of the work of indexing the first set, one addition's
 own counts `W`, `W` and `C` (`building_the_index_is_counted_linear`, in MS-01's
 guard roster); and an encrypted document and one a word past the cap refused
-by name with the index equal to what it was. The module's own tests hold the
-trie's order and its postings' and a word table's places. `bounds_ledger.rs`
-holds `MAX_DOCUMENT_WORDS` to its row.
+by name with the index equal to what it was. The queries are held to a
+brute-force scan written in the test over the same extracted words, each
+operator by its definition and sharing no code with the index's merges:
+every term, `And`, `Or` and `Not`, nested and in two folds, over three
+documents of several pages (`boolean_queries_are_the_set_algebra_of_their_terms`);
+phrases across a page break, found, and across a block, found by default and
+not with `keep_paragraphs` (`a_phrase_needs_consecutive_positions`); `Near` at
+every distance to 8 and at the cap, its operands either way round, with and
+without `keep_paragraphs` (`proximity_counts_words_in_either_order`); each
+hit word's page, text and quads, exactly `TextLine::words`' box on a line no
+join touches (`a_hit_s_boxes_are_its_words_boxes`); and a `Near` past the cap,
+a string of two words or none and an empty operator refused by name
+(`a_query_past_a_cap_is_refused`). The module's own tests hold the trie's
+order and its postings' and a word table's places, and the queries' distance,
+merge and one-word fold. `bounds_ledger.rs` holds `MAX_DOCUMENT_WORDS` and
+`MAX_PROXIMITY` to their rows.
 
 The `text` and `optional` determinism render fingerprints in
 `crates/tinker-pdf/tests/determinism.rs` exercise this path directly. The

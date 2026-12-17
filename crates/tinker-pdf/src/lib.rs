@@ -419,6 +419,8 @@ pub use svg_out::{Rasterised, Svg, SvgOptions, SvgWarning, MAX_SVG_BYTES};
 pub use text_index::{
     DocumentId, IndexError, IndexOptions, IndexedWord, Posting, TextIndex, MAX_DOCUMENT_WORDS,
 };
+/// The text index's typed queries and their hits: [`TextIndex::query`].
+pub use text_index::{HitWord, IndexHit, Query, QueryError, MAX_PROXIMITY};
 pub use tinker_pdf_color::icc::DestinationError;
 /// What a soft proof shows its device's paper as, and why profile bytes make
 /// no soft proof: [`SoftProof::new`]'s, the colour crate's own

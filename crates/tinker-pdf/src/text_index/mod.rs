@@ -42,8 +42,17 @@
 //! (`index_words`), posting written (`index_postings`) and dictionary node
 //! entered (`index_term_steps`) — at most `2W + C` of the last three for a
 //! document of `W` words of `C` scalar values.
+//!
+//! # Queries
+//!
+//! A [`Query`] is a typed value — a term, a phrase, AND, OR, NOT and
+//! proximity — answered by [`TextIndex::query`] as [`IndexHit`]s in
+//! document, page and position order, each the words of one match with the
+//! boxes the word table keeps (`query`). A `Near` past [`MAX_PROXIMITY`]
+//! positions is refused as [`QueryError::OverCap`].
 
 mod postings;
+mod query;
 
 use std::fmt;
 
@@ -54,6 +63,8 @@ use crate::stats::{self, Counter};
 use crate::{Document, PageQuads, SearchSources, Stats, UnsearchedReason};
 
 use postings::{Dictionary, Reading, WordTable};
+
+pub use query::{HitWord, IndexHit, Query, QueryError, MAX_PROXIMITY};
 
 /// The most words one document may bring to an index: 2^22, about ten
 /// thousand pages of dense prose, whose word table and postings take a few

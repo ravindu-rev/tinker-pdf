@@ -2,20 +2,27 @@
 //! `docs/design/text-index.md`): its build — every word of each document's
 //! text, as a document search reads it, posted at its position under its term
 //! in the folds the options name — counted linear in the documents, and a
-//! document it cannot read or that brings too many words refused whole.
+//! document it cannot read or that brings too many words refused whole; and
+//! its typed queries — terms, phrases, AND, OR, NOT and proximity — each
+//! answered as a brute-force scan of the same words answers it.
 //!
 //! The expected words are worked out here from what `Page::text` reports,
 //! `TextLine::words` on each line and the hyphen joins between lines, and
 //! never from the index's own reading, so a word the index misplaces, drops
-//! or invents fails against an answer it did not compute.
+//! or invents fails against an answer it did not compute. The brute force
+//! ([`brute`]) reads those words alone, every operator by its definition and
+//! every candidate checked, and shares no code with the index's merges.
 
 mod written_support;
 
+use std::collections::BTreeSet;
+
 use tinker_pdf::{
-    Document, DocumentId, Encryption, IndexError, IndexOptions, IndexedWord, PageQuads, Posting,
-    SearchOptions, Stats, TextIndex, UnsearchedReason, WriteOptions, MAX_DOCUMENT_WORDS,
+    Document, DocumentId, Encryption, IndexError, IndexHit, IndexOptions, IndexedWord, PageQuads,
+    Posting, Query, QueryError, SearchOptions, Stats, TextIndex, UnsearchedReason, WriteOptions,
+    MAX_DOCUMENT_WORDS, MAX_PROXIMITY,
 };
-use tinker_pdf_content::hyphen_join;
+use tinker_pdf_content::{hyphen_join, Quad};
 use tinker_pdf_cos::build::DocumentBuilder;
 
 /// `line` as a PDF literal string's body in `WinAnsiEncoding`: ASCII as it
@@ -64,16 +71,24 @@ fn helvetica(label: &str, pages: &[&[&[&str]]]) -> Document {
 #[derive(Debug)]
 struct Expected {
     page: u32,
+    /// The run it is in: 0 throughout with the default options, and a run a
+    /// block with `keep_paragraphs`.
+    run: u32,
     text: String,
     quads: Vec<PageQuads>,
+    /// The box `TextLine::words` gives it, for a word on one line that no
+    /// hyphen join touches.
+    word_quad: Option<Quad>,
 }
 
-/// A word of one line: its page, its text and the glyphs it covers.
+/// A word of one line: its page, its text, the glyphs it covers and the box
+/// `TextLine::words` gives it.
 struct LineWord {
     page: u32,
     text: String,
     first: usize,
     last: usize,
+    quad: Quad,
 }
 
 /// Every word of `doc` as an index with the default options reads it: each
@@ -84,14 +99,21 @@ struct LineWord {
 /// text the two halves', boxed on each line from its first glyph to its last,
 /// the hyphen the join removed among them.
 fn expected_words(doc: &Document) -> Vec<Expected> {
-    // Every line with text, in order, with its page.
+    expected_words_with(doc, false)
+}
+
+/// [`expected_words`], read with `keep_paragraphs` as an index with that
+/// option reads it where it is set: every block's end, and so every page's,
+/// a boundary no hyphen join crosses, and each block its own run.
+fn expected_words_with(doc: &Document, keep_paragraphs: bool) -> Vec<Expected> {
+    // Every line with text, in order, with its page and its block there.
     let mut lines = Vec::new();
     for index in 0..doc.page_count() {
         let text = doc.page(index).expect("a page").text();
-        for block in text.blocks() {
+        for (block_at, block) in text.blocks().iter().enumerate() {
             for line in &block.lines {
                 if line.chars.iter().any(|c| !c.text.trim().is_empty()) {
-                    lines.push((index, line.clone()));
+                    lines.push((index, block_at, line.clone()));
                 }
             }
         }
@@ -100,7 +122,13 @@ fn expected_words(doc: &Document) -> Vec<Expected> {
     // The word a hyphen broke at the end of the line before, waiting for its
     // second half.
     let mut broken: Option<Expected> = None;
-    for (at, (page, line)) in lines.iter().enumerate() {
+    let mut run = 0u32;
+    for (at, (page, block, line)) in lines.iter().enumerate() {
+        let one_run =
+            |other: &(u32, usize, _)| !keep_paragraphs || (other.0, other.1) == (*page, *block);
+        if at > 0 && !lines.get(at - 1).is_some_and(one_run) {
+            run += 1;
+        }
         let words: Vec<LineWord> = line
             .words()
             .into_iter()
@@ -109,9 +137,13 @@ fn expected_words(doc: &Document) -> Vec<Expected> {
                 text: word.text,
                 first: word.chars.start,
                 last: word.chars.end - 1,
+                quad: word.quad,
             })
             .collect();
-        let next = lines.get(at + 1).map(|(_, next)| next.text.as_str());
+        let next = lines
+            .get(at + 1)
+            .filter(|next| one_run(next))
+            .map(|(_, _, next)| next.text.as_str());
         let joins = hyphen_join(&line.text, next).is_some();
         // The hyphen the join removes: the line's last glyph that is not
         // white space, boxed with the half before it.
@@ -132,6 +164,7 @@ fn expected_words(doc: &Document) -> Vec<Expected> {
             let half = if i == 0 { broken.take() } else { None };
             if let Some(mut half) = half {
                 half.text.push_str(&word.text);
+                half.word_quad = None;
                 match half.quads.last_mut() {
                     Some(on) if on.page == word.page => on.quads.push(quad),
                     _ => half.quads.push(PageQuads {
@@ -146,13 +179,16 @@ fn expected_words(doc: &Document) -> Vec<Expected> {
                 }
                 continue;
             }
+            let joined = joins && i + 1 == count;
             let whole = Expected {
                 page: word.page,
+                run,
                 text: word.text,
                 quads: vec![PageQuads {
                     page: word.page,
                     quads: vec![quad],
                 }],
+                word_quad: (!joined).then_some(word.quad),
             };
             if joins && i + 1 == count {
                 broken = Some(whole);
@@ -247,7 +283,7 @@ fn every_word_is_posted_at_its_position() {
                 Some(IndexedWord {
                     position,
                     page: word.page,
-                    run: 0,
+                    run: word.run,
                     text: word.text.clone(),
                     quads: word.quads.clone(),
                 }),
@@ -691,4 +727,671 @@ fn a_document_past_the_word_cap_is_refused_with_the_index_unchanged() {
         "read to one word past the cap"
     );
     assert_eq!((stats.index_postings, stats.index_term_steps), (0, 0));
+}
+
+// ---- Queries ----------------------------------------------------------------
+
+/// One word as the brute force reads it: its page, its run and its term.
+struct Scanned {
+    page: u32,
+    run: u32,
+    term: String,
+}
+
+/// The words of each of `documents` as an index built with `options` reads
+/// them ([`expected_words_with`]), each with its term in the options' fold.
+fn scanned(documents: &[Document], options: &IndexOptions) -> Vec<Vec<Scanned>> {
+    documents
+        .iter()
+        .map(|document| {
+            expected_words_with(document, options.keep_paragraphs)
+                .into_iter()
+                .map(|word| Scanned {
+                    page: word.page,
+                    run: word.run,
+                    term: options.search.fold(&word.text),
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// A set of matches, each a document and its word positions in order: sorted
+/// as hits come, by document, then by the positions compared as lists.
+type Found = BTreeSet<(u32, Vec<u32>)>;
+
+/// The answer to `query` over `words` worked out by brute force, each
+/// operator by its definition (`docs/design/text-index.md`, "Queries"): every
+/// position tried for a term and a phrase, every page of every document for
+/// AND and NOT, and every pair of a left and a right match for NEAR, their
+/// distance the least over every pair of their words.
+fn brute(query: &Query, words: &[Vec<Scanned>], fold: &dyn Fn(&str) -> String) -> Found {
+    let page =
+        |document: u32, positions: &[u32]| words[document as usize][positions[0] as usize].page;
+    let run = |document: u32, position: u32| words[document as usize][position as usize].run;
+    let mut out = Found::new();
+    match query {
+        Query::Term(text) => {
+            let term = fold(text);
+            for (document, scanned) in words.iter().enumerate() {
+                for (position, word) in scanned.iter().enumerate() {
+                    if word.term == term {
+                        out.insert((document as u32, vec![position as u32]));
+                    }
+                }
+            }
+        }
+        Query::Phrase(texts) => {
+            let terms: Vec<String> = texts.iter().map(|text| fold(text)).collect();
+            for (document, scanned) in words.iter().enumerate() {
+                let document = document as u32;
+                for start in 0..scanned.len() {
+                    let stands = terms.iter().enumerate().all(|(i, term)| {
+                        scanned
+                            .get(start + i)
+                            .is_some_and(|word| &word.term == term)
+                    });
+                    if !stands {
+                        continue;
+                    }
+                    let positions: Vec<u32> =
+                        (start..start + terms.len()).map(|p| p as u32).collect();
+                    let first = run(document, start as u32);
+                    if positions.iter().all(|&p| run(document, p) == first) {
+                        out.insert((document, positions));
+                    }
+                }
+            }
+        }
+        Query::And(operands) => {
+            let sets: Vec<Found> = operands
+                .iter()
+                .map(|operand| brute(operand, words, fold))
+                .collect();
+            for (document, scanned) in words.iter().enumerate() {
+                let document = document as u32;
+                let pages: BTreeSet<u32> = scanned.iter().map(|word| word.page).collect();
+                for on in pages {
+                    let mut all = BTreeSet::new();
+                    let mut every = true;
+                    for set in &sets {
+                        let here: Vec<&Vec<u32>> = set
+                            .iter()
+                            .filter(|(d, positions)| *d == document && page(*d, positions) == on)
+                            .map(|(_, positions)| positions)
+                            .collect();
+                        every &= !here.is_empty();
+                        all.extend(here.into_iter().flatten().copied());
+                    }
+                    if every {
+                        out.insert((document, all.into_iter().collect()));
+                    }
+                }
+            }
+        }
+        Query::Or(operands) => {
+            for operand in operands {
+                out.extend(brute(operand, words, fold));
+            }
+        }
+        Query::Not { include, exclude } => {
+            let excluded: BTreeSet<(u32, u32)> = brute(exclude, words, fold)
+                .iter()
+                .map(|(d, positions)| (*d, page(*d, positions)))
+                .collect();
+            out = brute(include, words, fold)
+                .into_iter()
+                .filter(|(d, positions)| !excluded.contains(&(*d, page(*d, positions))))
+                .collect();
+        }
+        Query::Near {
+            left,
+            right,
+            within,
+        } => {
+            let rights = brute(right, words, fold);
+            for (document, positions) in brute(left, words, fold) {
+                let runs: BTreeSet<u32> = positions.iter().map(|&p| run(document, p)).collect();
+                if runs.len() != 1 {
+                    continue;
+                }
+                // The rights are in hit order, so the first found at the least
+                // distance is the earlier of a tie.
+                let mut best: Option<(u32, &Vec<u32>)> = None;
+                for (other_document, other) in &rights {
+                    if *other_document != document
+                        || other.iter().any(|&p| !runs.contains(&run(document, p)))
+                        || other.iter().any(|p| positions.contains(p))
+                    {
+                        continue;
+                    }
+                    let apart = positions
+                        .iter()
+                        .flat_map(|&a| other.iter().map(move |&b| a.abs_diff(b)))
+                        .min()
+                        .expect("a match holds a word");
+                    if apart <= *within && best.is_none_or(|(nearest, _)| apart < nearest) {
+                        best = Some((apart, other));
+                    }
+                }
+                if let Some((_, other)) = best {
+                    let all: BTreeSet<u32> = positions.iter().chain(other).copied().collect();
+                    out.insert((document, all.into_iter().collect()));
+                }
+            }
+        }
+        other => panic!("{other:?} is no query this suite's brute force reads"),
+    }
+    out
+}
+
+/// `hits` as the brute force states its answer, each hit held to stand on its
+/// first word's page.
+fn found(hits: &[IndexHit]) -> Vec<(u32, Vec<u32>)> {
+    hits.iter()
+        .map(|hit| {
+            assert_eq!(
+                Some(hit.page),
+                hit.words.first().map(|word| word.page),
+                "a hit stands on its first word's page"
+            );
+            (
+                hit.document.0,
+                hit.words.iter().map(|word| word.position).collect(),
+            )
+        })
+        .collect()
+}
+
+/// `documents` indexed with `options`, in order.
+fn indexed(documents: &[Document], options: &IndexOptions) -> TextIndex {
+    let mut index = TextIndex::new(options);
+    for document in documents {
+        index.add(document).expect("a readable document");
+    }
+    index
+}
+
+/// Each of `queries` answered by an index of `documents` built with `options`
+/// exactly as the brute force answers it over the same words, hit for hit and
+/// in its order; the answers, for the caller to look into.
+fn agreed(
+    documents: &[Document],
+    options: &IndexOptions,
+    queries: &[Query],
+) -> Vec<Vec<(u32, Vec<u32>)>> {
+    let index = indexed(documents, options);
+    let words = scanned(documents, options);
+    let fold = |text: &str| options.search.fold(text);
+    queries
+        .iter()
+        .map(|query| {
+            let hits = index
+                .query(query)
+                .unwrap_or_else(|error| panic!("{query:?} refused: {error}"));
+            let answer = found(&hits);
+            let expected: Vec<(u32, Vec<u32>)> = brute(query, &words, &fold).into_iter().collect();
+            assert_eq!(answer, expected, "{query:?}, {options:?}");
+            answer
+        })
+        .collect()
+}
+
+fn term(text: &str) -> Query {
+    Query::Term(text.to_string())
+}
+
+fn phrase(texts: &[&str]) -> Query {
+    Query::Phrase(texts.iter().map(|text| text.to_string()).collect())
+}
+
+fn not(include: Query, exclude: Query) -> Query {
+    Query::Not {
+        include: Box::new(include),
+        exclude: Box::new(exclude),
+    }
+}
+
+fn near(left: Query, right: Query, within: u32) -> Query {
+    Query::Near {
+        left: Box::new(left),
+        right: Box::new(right),
+        within,
+    }
+}
+
+/// The documents the boolean queries ask: three, of several pages, sharing a
+/// small vocabulary in either case, an empty page among them.
+fn boolean_documents() -> [Document; 3] {
+    [
+        helvetica(
+            "a fox and a dog over three pages",
+            &[
+                &[
+                    &[
+                        "the quick brown fox jumps over",
+                        "the lazy dog by the river",
+                    ],
+                    &["a red fox and a brown hare"],
+                ],
+                &[&["the dog sleeps while the cat watches"]],
+                &[&["brown bread and red wine"]],
+            ],
+        ),
+        helvetica(
+            "the same animals again",
+            &[
+                &[&["fox and dog and cat"]],
+                &[&["nothing of note here"], &["The hare runs"]],
+            ],
+        ),
+        helvetica(
+            "cats alone, then a fox",
+            &[&[&["cat cat cat"]], &[], &[&["The fox, the dog; the end."]]],
+        ),
+    ]
+}
+
+/// **Boolean queries are the set algebra of their terms**, on the page: over
+/// three built documents of several pages, every term, AND, OR and NOT — one
+/// operand and several, nested, a phrase and a proximity among the operands,
+/// a word no document holds — answers exactly what a brute-force scan of the
+/// extracted words gives, in the default fold and with case significant. AND
+/// is the pages every operand has a match on, each one match of all their
+/// words there; OR every operand's matches, each once; NOT the matches of its
+/// first operand on the pages its second has none on.
+#[test]
+fn boolean_queries_are_the_set_algebra_of_their_terms() {
+    let documents = boolean_documents();
+    let queries = [
+        term("fox"),
+        term("FOX"),
+        term("hare"),
+        term("zebra"),
+        Query::And(vec![term("fox"), term("dog")]),
+        Query::And(vec![term("fox"), term("brown")]),
+        Query::And(vec![term("the"), term("cat"), term("dog")]),
+        Query::And(vec![term("cat")]),
+        Query::And(vec![term("fox"), term("zebra")]),
+        Query::Or(vec![term("fox"), term("cat")]),
+        Query::Or(vec![term("fox"), term("fox")]),
+        Query::Or(vec![term("hare"), term("wine"), term("zebra")]),
+        not(term("fox"), term("hare")),
+        not(term("the"), term("cat")),
+        not(term("cat"), term("zebra")),
+        Query::And(vec![
+            Query::Or(vec![term("fox"), term("hare")]),
+            term("the"),
+        ]),
+        Query::Or(vec![
+            Query::And(vec![term("fox"), term("dog")]),
+            term("wine"),
+        ]),
+        not(Query::And(vec![term("the"), term("dog")]), term("cat")),
+        Query::And(vec![phrase(&["lazy", "dog"]), term("fox")]),
+        Query::Or(vec![near(term("fox"), term("dog"), 3), term("wine")]),
+        not(
+            Query::Or(vec![term("red"), term("brown")]),
+            Query::And(vec![term("fox")]),
+        ),
+    ];
+    let answers = agreed(&documents, &IndexOptions::default(), &queries);
+
+    // The answers are worth comparing: the pages and words they hold.
+    let pages = |answer: &[(u32, Vec<u32>)]| answer.iter().map(|(d, _)| *d).collect::<Vec<_>>();
+    assert_eq!(answers[0].len(), 4, "fox, in every document");
+    assert_eq!(answers[0], answers[1], "FOX folds to fox");
+    assert!(answers[3].is_empty(), "no document holds zebra");
+    assert_eq!(
+        pages(&answers[4]),
+        [0, 1, 2],
+        "a page with a fox and a dog in each document"
+    );
+    assert_eq!(
+        answers[4][0].1.len(),
+        3,
+        "the first page's two foxes and its dog"
+    );
+    assert!(
+        answers[8].is_empty(),
+        "an operand with no match empties AND"
+    );
+    assert_eq!(
+        answers[7].len(),
+        3,
+        "each page with a cat, its cats one match"
+    );
+    assert_eq!(
+        answers[7][2].1,
+        [0, 1, 2],
+        "three cats on one page, one match"
+    );
+    assert_eq!(answers[11].len(), 3, "two hares and the wine");
+    assert_eq!(
+        pages(&answers[12]),
+        [1, 2],
+        "the fox of each page with no hare"
+    );
+    assert_eq!(
+        answers[13].iter().filter(|(d, _)| *d == 0).count(),
+        3,
+        "the of each page with no cat"
+    );
+
+    // With case significant `The` is no `the`: the algebra follows the fold.
+    let case = IndexOptions {
+        search: SearchOptions {
+            case_sensitive: true,
+            ..SearchOptions::default()
+        },
+        ..IndexOptions::default()
+    };
+    let cased = agreed(&documents, &case, &queries);
+    assert!(cased[1].is_empty(), "FOX is no fox with case significant");
+    assert_ne!(
+        cased[15], answers[15],
+        "the capitalised The answers otherwise"
+    );
+}
+
+/// The documents the phrases are asked of: a phrase across two blocks, across
+/// a page break, across two lines of a block and across a hyphen join, and the
+/// same phrases on one line of another document.
+fn phrase_documents() -> [Document; 2] {
+    [
+        helvetica(
+            "phrases across a page break and a block",
+            &[
+                &[
+                    &["the quick brown fox jumps over"],
+                    &["the lazy dog, quick"],
+                ],
+                &[&["brown fox again; the quick red fox"]],
+                &[&["a docu-", "ment broken here and the lazy", "dog sleeps"]],
+            ],
+        ),
+        helvetica(
+            "the phrases on one line each",
+            &[&[&["quick brown fox", "jumps over the lazy dog"]]],
+        ),
+    ]
+}
+
+/// **A phrase needs consecutive positions**, in one run: over two built
+/// documents each phrase answers exactly what a brute-force scan of the
+/// extracted words gives, with the default options and with
+/// `keep_paragraphs`. A phrase across a page break is found where the options
+/// join the pages, as a document search's cursor reads them, and one across a
+/// block is found by default and not where `keep_paragraphs` makes the block's
+/// end a boundary; a phrase across two lines of a block and one through a word
+/// a hyphen join mends are found either way; words in the phrase's order with
+/// another between, or out of its order, are no hit.
+#[test]
+fn a_phrase_needs_consecutive_positions() {
+    let documents = phrase_documents();
+    let queries = [
+        phrase(&["quick", "brown", "fox"]),
+        phrase(&["jumps", "over", "the", "lazy"]),
+        phrase(&["the", "lazy", "dog"]),
+        phrase(&["document", "broken"]),
+        phrase(&["quick", "fox"]),
+        phrase(&["fox", "brown"]),
+        phrase(&["the", "quick"]),
+        phrase(&["over", "the"]),
+        phrase(&["fox"]),
+        phrase(&["QUICK", "Brown", "Fox"]),
+    ];
+    let joined = agreed(&documents, &IndexOptions::default(), &queries);
+    let kept = agreed(
+        &documents,
+        &IndexOptions {
+            keep_paragraphs: true,
+            ..IndexOptions::default()
+        },
+        &queries,
+    );
+
+    // Across the page break: the first document's last `quick` of its first
+    // page and `brown fox` opening its second.
+    assert_eq!(joined[0].len(), 3, "{:?}", joined[0]);
+    assert_eq!(
+        kept[0].len(),
+        2,
+        "no phrase across a page's end with keep_paragraphs"
+    );
+    let index = indexed(&documents, &IndexOptions::default());
+    let across = index
+        .query(&queries[0])
+        .expect("a phrase")
+        .into_iter()
+        .find(|hit| hit.words.iter().any(|word| word.page != hit.page))
+        .expect("the phrase across the page break");
+    assert_eq!(across.page, 0, "on its first word's page");
+    assert_eq!(
+        across
+            .words
+            .iter()
+            .map(|word| word.page)
+            .collect::<Vec<_>>(),
+        [0, 1, 1]
+    );
+    // Across the two blocks of the first page.
+    assert_eq!(joined[1].len(), 2);
+    assert_eq!(
+        kept[1],
+        [(1, vec![3, 4, 5, 6])],
+        "the second document's alone"
+    );
+    assert_eq!(joined[7].len(), 2);
+    assert_eq!(kept[7].len(), 1);
+    // Across two lines of a block, and through a mended word.
+    assert_eq!(joined[2].len(), 3);
+    assert_eq!(kept[2], joined[2], "lines of one block join either way");
+    assert_eq!(joined[3].len(), 1);
+    assert_eq!(kept[3], joined[3]);
+    // Out of order or apart is nothing; one word is its term; case folds.
+    assert!(joined[4].is_empty() && joined[5].is_empty());
+    assert_eq!(joined[6].len(), 2);
+    assert_eq!(joined[8].len(), 4);
+    assert_eq!(joined[9], joined[0]);
+}
+
+/// The documents the proximity queries ask: `alpha` and `beta` at several
+/// distances, a `beta` before an `alpha` and one after, two at one distance on
+/// either side, and blocks and a page between them.
+fn proximity_documents() -> [Document; 2] {
+    [
+        helvetica(
+            "words near each other",
+            &[
+                &[
+                    &["alpha beta gamma delta alpha epsilon zeta beta"],
+                    &["eta alpha theta"],
+                ],
+                &[&["beta iota kappa alpha lambda mu nu beta"]],
+            ],
+        ),
+        helvetica(
+            "words in either order",
+            &[&[&["beta one alpha two three beta", "four alpha five"]]],
+        ),
+    ]
+}
+
+/// **Proximity counts words in either order**: over two built documents,
+/// `Near` at every distance from 0 to 8 and at `MAX_PROXIMITY`, its operands
+/// either way round, terms and phrases, answers exactly what a brute-force
+/// scan of the extracted words gives, with the default options and with
+/// `keep_paragraphs`. A `beta` before an `alpha` counts as one after it does,
+/// the nearer of two is taken and the earlier of two at one distance, and a
+/// match in another run — another block where `keep_paragraphs` is set — is
+/// none.
+#[test]
+fn proximity_counts_words_in_either_order() {
+    let documents = proximity_documents();
+    let mut queries = Vec::new();
+    for within in (0..=8).chain([MAX_PROXIMITY]) {
+        queries.push(near(term("alpha"), term("beta"), within));
+        queries.push(near(term("beta"), term("alpha"), within));
+        queries.push(near(term("alpha"), term("alpha"), within));
+        queries.push(near(phrase(&["alpha", "beta"]), term("gamma"), within));
+        queries.push(near(term("delta"), phrase(&["alpha", "epsilon"]), within));
+        queries.push(near(
+            term("theta"),
+            Query::Or(vec![term("zeta"), term("iota")]),
+            within,
+        ));
+    }
+    let joined = agreed(&documents, &IndexOptions::default(), &queries);
+    let kept_options = IndexOptions {
+        keep_paragraphs: true,
+        ..IndexOptions::default()
+    };
+    let kept = agreed(&documents, &kept_options, &queries);
+
+    // `alpha beta` at 1: the first document's `beta` after its `alpha`, and
+    // in the second document, `beta one alpha` at 2 puts it before.
+    let at = |within: usize, shape: usize| &joined[within * 6 + shape];
+    assert_eq!(
+        at(0, 0),
+        &Vec::<(u32, Vec<u32>)>::new(),
+        "nothing is within 0"
+    );
+    assert_eq!(at(1, 0), &vec![(0, vec![0, 1])]);
+    assert_eq!(
+        at(2, 0),
+        &vec![
+            (0, vec![0, 1]),
+            (0, vec![7, 9]),
+            (1, vec![0, 2]),
+            (1, vec![5, 7])
+        ]
+    );
+    // The `alpha` at 4 has a `beta` three either side: the earlier is taken.
+    assert!(at(3, 0).contains(&(0, vec![1, 4])), "{:?}", at(3, 0));
+    assert!(!at(3, 0).contains(&(0, vec![4, 7])));
+    // The `alpha` at 9, in a block of its own between two `beta`s.
+    assert!(at(2, 0).contains(&(0, vec![7, 9])));
+    let kept_at = |within: usize| &kept[within * 6];
+    assert!(
+        !kept_at(8)
+            .iter()
+            .any(|(d, words)| *d == 0 && words.contains(&9)),
+        "no beta in the alpha's own block"
+    );
+    // A phrase is near by its nearest word, either side.
+    assert_eq!(at(1, 3), &vec![(0, vec![0, 1, 2])]);
+    assert_eq!(at(1, 4), &vec![(0, vec![3, 4, 5])]);
+}
+
+/// **A hit's boxes are its words' boxes**: every word of every hit — the
+/// terms of two built documents, each asked alone, and phrases through a word
+/// a hyphen join mends across a line and across a page break — has the page,
+/// the text and the quads its word has: on a line no join touches, exactly
+/// the box `TextLine::words` gives the word; across a join, a quad on each
+/// line from its first glyph to its last, the hyphen among them, on each page
+/// it lies on.
+#[test]
+fn a_hit_s_boxes_are_its_words_boxes() {
+    let documents = posted_documents();
+    let options = IndexOptions::default();
+    let index = indexed(&documents, &options);
+    let expected: Vec<Vec<Expected>> = documents.iter().map(expected_words).collect();
+    let mut queries: Vec<Query> = index
+        .terms()
+        .iter()
+        .map(|term| Query::Term(term.clone()))
+        .collect();
+    queries.push(phrase(&["a", "document", "broken"]));
+    queries.push(phrase(&["first", "pagebreak", "where"]));
+    queries.push(near(term("fox"), term("dog"), 4));
+    let (mut words, mut boxed, mut mended) = (0usize, 0usize, 0usize);
+    for query in &queries {
+        let hits = index.query(query).expect("a query");
+        assert!(!hits.is_empty(), "{query:?} finds what the documents hold");
+        for hit in &hits {
+            for word in &hit.words {
+                let want = &expected[hit.document.0 as usize][word.position as usize];
+                assert_eq!(word.page, want.page, "{query:?}");
+                assert_eq!(word.text, want.text, "{query:?}");
+                assert_eq!(word.quads, want.quads, "{query:?}, {}", word.text);
+                if let Some(quad) = want.word_quad {
+                    assert_eq!(
+                        word.quads,
+                        [PageQuads {
+                            page: word.page,
+                            quads: vec![quad],
+                        }],
+                        "{}: TextLine::words' box",
+                        word.text
+                    );
+                    boxed += 1;
+                } else {
+                    mended += 1;
+                }
+                words += 1;
+            }
+        }
+    }
+    let across = index
+        .query(&queries[queries.len() - 2])
+        .expect("a phrase")
+        .remove(0);
+    assert_eq!(
+        across.words[1]
+            .quads
+            .iter()
+            .map(|on| on.page)
+            .collect::<Vec<_>>(),
+        [1, 2],
+        "the mended word boxed on both pages"
+    );
+    assert!(
+        boxed > 40 && mended >= 4,
+        "{words} words, {boxed} boxed by TextLine::words, {mended} mended"
+    );
+}
+
+/// **A query past a cap, or with nothing in it, is refused by name**
+/// (`QueryError`), reading nothing: a `Near` of `MAX_PROXIMITY` + 1 positions
+/// is `OverCap`, at any depth, and one of `MAX_PROXIMITY` answers; a string
+/// that folds to no word or to two is `NotOneWord`, naming it, wherever it
+/// stands; an empty `And`, `Or` or `Phrase` is `Empty`. A string with space or
+/// punctuation beside its one word is that word.
+#[test]
+fn a_query_past_a_cap_is_refused() {
+    assert_eq!(MAX_PROXIMITY, 1_000);
+    let index = indexed(&proximity_documents(), &IndexOptions::default());
+    let past = near(term("alpha"), term("beta"), MAX_PROXIMITY + 1);
+    let over = Err(QueryError::OverCap {
+        asked: MAX_PROXIMITY + 1,
+        cap: MAX_PROXIMITY,
+    });
+    assert_eq!(index.query(&past), over);
+    assert_eq!(
+        index.query(&Query::Or(vec![term("alpha"), not(term("beta"), past)])),
+        over
+    );
+    assert!(index
+        .query(&near(term("alpha"), term("beta"), MAX_PROXIMITY))
+        .is_ok_and(|hits| !hits.is_empty()));
+
+    let not_one = |text: &str| Err(QueryError::NotOneWord(text.to_string()));
+    assert_eq!(index.query(&term("alpha beta")), not_one("alpha beta"));
+    assert_eq!(index.query(&term("")), not_one(""));
+    assert_eq!(index.query(&term(" -- ")), not_one(" -- "));
+    assert_eq!(
+        index.query(&phrase(&["alpha", "beta gamma"])),
+        not_one("beta gamma")
+    );
+    assert_eq!(
+        index.query(&Query::Phrase(Vec::new())),
+        Err(QueryError::Empty)
+    );
+    assert_eq!(index.query(&Query::And(Vec::new())), Err(QueryError::Empty));
+    assert_eq!(
+        index.query(&not(term("alpha"), Query::Or(Vec::new()))),
+        Err(QueryError::Empty)
+    );
+    assert_eq!(index.query(&term(" Alpha, ")), index.query(&term("alpha")));
 }
