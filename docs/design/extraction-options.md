@@ -227,9 +227,12 @@ glyph:
 - its text U+0020; its quad the gap, from the word's end to the glyph's edge
   along the baseline and as tall as the last glyph's em box; its origin the
   word's end the gap starts at, on the last glyph's baseline;
-- the last glyph's size, `mcid`, `stream`, `font`, `stated` and `artifact`;
-  `glyph` `None`, since no glyph drew it, and `show` `None` once option 11
-  adds it, since no operator drew it either;
+- the last glyph's size, `mcid`, `stream`, `font` and `artifact`, and its
+  `stated` where this glyph is in the same `/ActualText` span, else none, so
+  a span's text never replaces the space after the span; `glyph` `None`,
+  since no glyph drew it, and `show` `None` once option 11 adds it, since no
+  operator drew it either; no character of a span's text stands on it, and a
+  box option leaves it the gap;
 - `TextChar::inserted` `true`, which is `false` on every character a glyph
   draws.
 

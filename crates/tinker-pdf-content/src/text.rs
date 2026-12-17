@@ -755,10 +755,12 @@ impl HeldBoxes {
         for block in page.blocks_mut() {
             for line in &mut block.lines {
                 for c in &mut line.chars {
+                    // An inserted space keeps the gap it spans: no glyph and
+                    // no span's text stands where it does.
                     let held = match (c.glyph, c.stated) {
                         (Some(place), _) => self.glyphs.get(&place),
-                        (None, Some(span)) => self.spans.get(&span),
-                        (None, None) => None,
+                        (None, Some(span)) if !c.inserted => self.spans.get(&span),
+                        (None, _) => None,
                     };
                     if let Some(quad) = held {
                         c.quad = *quad;
@@ -1468,8 +1470,9 @@ fn is_rtl(text: &str) -> bool {
 
 /// The space [`ExtractionOptions::insert_spaces`] inserts on `line` before a
 /// glyph of writing mode `wmode`, em box `quad` and device size `size` that
-/// continues it and is not white space (`docs/design/extraction-options.md`,
-/// "3. No inserted spaces"), or `None`.
+/// continues it and is not white space, drawn inside the `/ActualText` span
+/// `span` or none (`docs/design/extraction-options.md`, "3. No inserted
+/// spaces"), or `None`.
 ///
 /// Only on a horizontal line, after a glyph that is not white space: where
 /// this glyph's box starts past the furthest place the line's glyphs since
@@ -1479,13 +1482,16 @@ fn is_rtl(text: &str) -> bool {
 /// glyph's. The space's text is U+0020; its quad spans the gap along the
 /// line, as tall across it as the last glyph's em box; its origin is the
 /// word's edge the gap starts at, on the last glyph's baseline; and it takes
-/// the last glyph's size, sequence, font, `/ActualText` span and artifact
-/// mark, with no glyph.
+/// the last glyph's size, sequence, font and artifact mark, with no glyph. It
+/// is in the last glyph's `/ActualText` span only where this glyph is in it
+/// too: a space between a span and what follows it is no part of what the
+/// span's text replaces.
 fn inserted_space(
     line: &PendingLine,
     quad: &Quad,
     size: f64,
     wmode: WritingMode,
+    span: Option<u32>,
 ) -> Option<TextChar> {
     if wmode != WritingMode::Horizontal || line.wmode != WritingMode::Horizontal {
         return None;
@@ -1524,7 +1530,7 @@ fn inserted_space(
         mcid: last.mcid,
         stream: last.stream,
         font: last.font.clone(),
-        stated: last.stated,
+        stated: last.stated.filter(|held| Some(*held) == span),
         artifact: last.artifact,
         glyph: None,
         inserted: true,
@@ -1833,7 +1839,8 @@ impl Device for TextDevice {
             // a glyph that continues the line past a word space's width from
             // the word before it, with no white space drawn between.
             if self.options.insert_spaces && !starts_new_line && !blank {
-                if let Some(space) = inserted_space(line, &quad, size, wmode) {
+                let span = self.stated.first().copied();
+                if let Some(space) = inserted_space(line, &quad, size, wmode, span) {
                     line.chars.push(space);
                     line.in_word = false;
                     line.word_extent = None;
@@ -4455,5 +4462,87 @@ mod tests {
             first.quad.bounds()
         );
         assert!(near(space.origin.0, 100.0) && near(space.origin.1, 705.0));
+    }
+
+    /// **An inserted space is in a span only between two of its glyphs**
+    /// (FT-17.7): inside an `/ActualText` span, a gap between two of its
+    /// glyphs is a space in the span; past the span's end, the gap before
+    /// the next glyph is a space in none, so the span's text, which replaces
+    /// what the span encloses, does not take it.
+    #[test]
+    fn an_inserted_space_is_in_a_span_only_between_two_of_its_glyphs() {
+        let mut d = TextDevice::with_options(&ExtractionOptions {
+            insert_spaces: true,
+            ..ExtractionOptions::default()
+        });
+        let state = GraphicsState::new(Matrix::IDENTITY);
+        let stated = MarkedProps {
+            actual_text: Some("ab".to_owned()),
+            ..MarkedProps::default()
+        };
+        d.begin_marked_content(b"Span", true, None, Some(&stated));
+        d.show_glyph(&glyph("a", 0.0, 700.0, 10.0), &state);
+        d.show_glyph(&glyph("b", 7.0, 700.0, 10.0), &state);
+        d.end_marked_content();
+        d.show_glyph(&glyph("c", 14.0, 700.0, 10.0), &state);
+        let page = d.finish();
+        let chars: Vec<(&str, bool, Option<u32>)> = page.lines()[0]
+            .chars
+            .iter()
+            .map(|c| (c.text.as_str(), c.inserted, c.stated))
+            .collect();
+        assert_eq!(
+            chars,
+            [
+                ("a", false, Some(0)),
+                (" ", true, Some(0)),
+                ("b", false, Some(0)),
+                (" ", true, None),
+                ("c", false, None),
+            ]
+        );
+    }
+
+    /// **An inserted space keeps its gap under a box option** (FT-17.7): an
+    /// outline box option puts each glyph's outline box in, and the space a
+    /// span holds between two of its glyphs, drawn by no glyph, keeps the
+    /// gap it spans rather than taking its span's box.
+    #[test]
+    fn an_inserted_space_keeps_its_gap_under_a_box_option() {
+        let extent = GlyphExtent {
+            ascent_descent: Some((0.9, -0.25)),
+            ink: Some((0.1, 0.0, 0.4, 0.6)),
+        };
+        let mut d = TextDevice::with_options(&ExtractionOptions {
+            boxes: CharBoxes::Outline,
+            insert_spaces: true,
+            ..ExtractionOptions::default()
+        });
+        let state = GraphicsState::new(Matrix::IDENTITY);
+        let stated = MarkedProps {
+            actual_text: Some("a b".to_owned()),
+            ..MarkedProps::default()
+        };
+        d.begin_marked_content(b"Span", true, None, Some(&stated));
+        d.show_glyph(
+            &with_extent(glyph("a", 0.0, 700.0, 10.0), Some(extent)),
+            &state,
+        );
+        d.show_glyph(
+            &with_extent(glyph("b", 7.0, 700.0, 10.0), Some(extent)),
+            &state,
+        );
+        d.end_marked_content();
+        let (mut page, held) = d.finish_held();
+        let gap = page.lines()[0].chars[1].quad;
+        assert_eq!(gap.bounds(), (5.0, 698.0, 7.0, 708.0));
+        held.apply(&mut page);
+        let chars = &page.lines()[0].chars;
+        assert!(chars[1].inserted);
+        assert_eq!(chars[1].quad, gap, "the space keeps the gap");
+        assert!(same_quad(
+            &chars[0].quad,
+            &upright(0.0, (0.1, 0.0, 0.4, 0.6))
+        ));
     }
 }

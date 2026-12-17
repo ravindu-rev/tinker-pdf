@@ -399,9 +399,13 @@ near end, by more than `INSERTED_SPACE_GAP`, 0.15 of an em of the larger of
 its size and the last glyph's, adds a character before it: its text U+0020,
 its quad the gap along the line and the last glyph's em box across it, its
 origin the word's edge the gap starts at on the last glyph's baseline, the
-last glyph's size, sequence, stream, font, `/ActualText` span and artifact
-mark, no glyph (`TextChar::glyph` `None`), and `TextChar::inserted` `true`,
-which is `false` on every character a glyph draws. Nothing is inserted where a
+last glyph's size, sequence, stream, font and artifact mark, no glyph
+(`TextChar::glyph` `None`), and `TextChar::inserted` `true`, which is `false`
+on every character a glyph draws. It is in the last glyph's `/ActualText` span
+only where the glyph after it is in that span too, so a span's text, which
+replaces what the span encloses, never takes the space after the span; no
+character of a span's text stands on an inserted space, and a box option
+leaves one the gap it spans. Nothing is inserted where a
 line breaks, on a vertical line, next to white space a glyph drew, or across
 an artifact scope's edge, where the line is broken. So `[(Hello) -300 (World)]
 TJ` reads `Hello World` and a kern of a tenth of an em adds nothing; a line

@@ -550,7 +550,9 @@ pub(crate) fn stated_chars(text: &str, glyphs: &[&TextChar], span: Option<u32>) 
     let mut by_text: BTreeMap<&str, VecDeque<usize>> = BTreeMap::new();
     let mut longest = 0usize;
     for (at, glyph) in glyphs.iter().enumerate() {
-        if glyph.text.is_empty() {
+        // An inserted space draws nothing a span's text could stand on: what
+        // the span encloses, its text replaces.
+        if glyph.text.is_empty() || glyph.inserted {
             continue;
         }
         longest = longest.max(glyph.text.chars().count());
@@ -2199,5 +2201,35 @@ mod tests {
                 format!("{:?}", afresh.blocks())
             );
         }
+    }
+
+    /// **A span's text never stands on an inserted space** (FT-17.7): the
+    /// text `a b` of a span over the glyphs `a` and `b` and a space inserted
+    /// between them stands its `a` and its `b` on their glyphs, and its
+    /// space, which no glyph draws, on the span's box, as a character the
+    /// page states and not one inserted.
+    #[test]
+    fn a_span_s_text_never_stands_on_an_inserted_space() {
+        let a = ch("a", 0.0, 5.0);
+        let mut space = ch(" ", 5.0, 2.0);
+        space.inserted = true;
+        let b = ch("b", 7.0, 5.0);
+        let chars = stated_chars("a b", &[&a, &space, &b], Some(0));
+        let texts: Vec<&str> = chars.iter().map(|c| c.text.as_str()).collect();
+        assert_eq!(texts, ["a", " ", "b"]);
+        assert!(
+            chars.iter().all(|c| !c.inserted),
+            "the page states them all"
+        );
+        let boxes: Vec<_> = chars.iter().map(|c| c.quad.bounds()).collect();
+        assert_eq!(
+            boxes,
+            [
+                (0.0, -2.0, 5.0, 8.0),
+                (0.0, -2.0, 12.0, 8.0),
+                (7.0, -2.0, 12.0, 8.0)
+            ]
+        );
+        assert!(chars.iter().all(|c| c.stated == Some(0)));
     }
 }
