@@ -25,10 +25,20 @@
 //! the path of every placement, in order. A JPEG 2000 image's own opacity
 //! channel is named there with its `/SMaskInData`, and written beside the
 //! samples as they are written.
+//!
+//! `--out DIR --files` writes each image instead as the file
+//! [`tinker_pdf::Page::image_files`] hands back — a coded image's own bytes
+//! as its codec's file, every other image a PNG of its samples — and says
+//! under its line each placement's resolution ([`PageImage::resolutions`]),
+//! what the file does not carry ([`tinker_pdf::ImageFile::not_carried`]) and
+//! why an image has no file ([`tinker_pdf::ImageFileRefusal`]), each as the
+//! facade answers it.
 
 use std::path::Path;
 
-use tinker_pdf::{Document, ImageMask, ImagePath, ImageSpace, PageImage};
+use tinker_pdf::{
+    Document, ImageFileRefusal, ImageMask, ImagePath, ImageSpace, NotCarried, PageImage,
+};
 
 use crate::Options;
 
@@ -54,7 +64,9 @@ pub(crate) fn images(options: &Options, path: &str, doc: &Document) -> Result<()
 /// Files are named `<stem>-pNNNN-NNN` by page and by the image's position on
 /// it: `.raw` for the samples, `-smask.raw` for a soft mask's, `-mask.raw` for
 /// a stencil mask's, `-opacity.raw` for a JPEG 2000 image's own opacity
-/// channel, and for the space what [`space_files`] names.
+/// channel, and for the space what [`space_files`] names. With `--files`,
+/// the one file the facade hands back for the image instead, by the
+/// extension its kind takes ([`tinker_pdf::ImageFileKind::extension`]).
 pub(crate) fn image_lines(
     options: &Options,
     path: &str,
@@ -75,6 +87,14 @@ pub(crate) fn image_lines(
         };
         let images = page.images();
         crate::sound()?;
+        // Every image's file, from one walk of the page, where they are
+        // written.
+        let files = if options.as_files && options.out.is_some() {
+            page.image_files()
+        } else {
+            Vec::new()
+        };
+        crate::sound()?;
         for (position, image) in images.iter().enumerate() {
             found += 1;
             lines.push(format!(
@@ -92,6 +112,29 @@ pub(crate) fn image_lines(
                 continue;
             };
             let base = format!("{dir}/{stem}-p{:04}-{position:03}", index + 1);
+            if options.as_files {
+                lines.extend(resolution_lines(image));
+                match files.get(position) {
+                    Some(Ok(file)) => {
+                        for what in &file.not_carried {
+                            lines.push(format!("    not carried: {}", not_carried(*what)));
+                        }
+                        let name = format!("{base}.{}", file.kind.extension());
+                        lines.extend(write(&name, &file.bytes)?);
+                    }
+                    Some(Err(why)) => lines.push(format!("    no file: {}", refusal(why))),
+                    // The files are the list's, one each; a second walk that
+                    // listed fewer hands back none for the rest.
+                    None => lines.push(format!(
+                        "    no file: {}",
+                        refusal(&ImageFileRefusal::NoSuchImage {
+                            position,
+                            count: files.len(),
+                        })
+                    )),
+                }
+                continue;
+            }
             lines.extend(write(&format!("{base}.raw"), &image.samples)?);
             if let Some(space) = &image.color_space {
                 for (suffix, bytes) in space_files(space, String::new(), 0) {
@@ -153,6 +196,60 @@ fn space_files(space: &ImageSpace, suffix: String, depth: u32) -> Vec<(String, &
         files.extend(space_files(inner, format!("{suffix}{step}"), depth + 1));
     }
     files
+}
+
+/// Each placement's resolution ([`PageImage::resolutions`]), one line each in
+/// the order of [`PageImage::placements`], counted from 0 as the images are:
+/// samples an inch along the image's own `x` and `y` axes, or none for a
+/// placement that has none, an axis drawn degenerate.
+fn resolution_lines(image: &PageImage) -> Vec<String> {
+    image
+        .resolutions
+        .iter()
+        .enumerate()
+        .map(|(at, resolution)| match resolution {
+            Some((across, up)) => {
+                format!("    placement {at}: {across} \u{d7} {up} samples per inch")
+            }
+            None => format!("    placement {at}: no resolution"),
+        })
+        .collect()
+}
+
+/// What a file does not carry of its image's dictionary, by the key that
+/// says it (`docs/design/image-files.md`).
+fn not_carried(what: NotCarried) -> String {
+    match what {
+        NotCarried::Decode => "/Decode".to_string(),
+        NotCarried::ColorSpace => "/ColorSpace".to_string(),
+        NotCarried::Calibration => "the /CalGray or /CalRGB calibration".to_string(),
+        NotCarried::Mask => "/Mask".to_string(),
+        NotCarried::SoftMask => "/SMask".to_string(),
+        NotCarried::Matte => "/Matte".to_string(),
+        NotCarried::ColorTransform => "/ColorTransform".to_string(),
+        NotCarried::SMaskInData => "/SMaskInData".to_string(),
+        NotCarried::StencilPaint => "an image mask's paint, the page's fill colour".to_string(),
+        // `#[non_exhaustive]`: named by its debug form until this learns
+        // its words.
+        other => format!("{other:?}"),
+    }
+}
+
+/// Why the facade hands back no file for an image, in its words.
+fn refusal(why: &ImageFileRefusal) -> String {
+    match why {
+        ImageFileRefusal::NoSuchImage { position, count } => {
+            format!("no image at {position} of the page's {count}")
+        }
+        ImageFileRefusal::Undecoded(reason) => format!("the image did not decode: {reason}"),
+        ImageFileRefusal::Fax(reason) => format!("a TIFF cannot state the fax: {reason}"),
+        ImageFileRefusal::Jbig2(reason) => format!("no JBIG2 file frames the stream: {reason}"),
+        ImageFileRefusal::Space(family) => {
+            format!("a PNG cannot carry /{family} without converting it")
+        }
+        ImageFileRefusal::Png(reason) => format!("no PNG describes the samples: {reason}"),
+        other => format!("{other:?}"),
+    }
 }
 
 /// Writes one file and says so.
@@ -945,5 +1042,196 @@ mod tests {
         assert_eq!(read("doc-p0001-001.raw"), images[1].samples);
         let written = std::fs::read_dir(&dir).expect("the directory").count();
         assert_eq!(written, 3, "two sample arrays and one opacity channel");
+    }
+
+    /// The lines `--files` puts under image `position` of `page`'s list,
+    /// from `lines`: everything after its line until the next image's.
+    fn under(lines: &[String], page: u32, position: usize) -> &[String] {
+        let head = format!("  page {page} #{position} ");
+        let at = lines
+            .iter()
+            .position(|line| line.starts_with(&head))
+            .unwrap_or_else(|| panic!("{head}\n{}", lines.join("\n")));
+        let end = lines[at + 1..]
+            .iter()
+            .position(|line| line.starts_with("  page "))
+            .map_or(lines.len(), |next| at + 1 + next);
+        &lines[at + 1..end]
+    }
+
+    /// Each placement's resolution as `--files` prints it, from the facade's
+    /// own numbers.
+    fn placements_of(image: &PageImage) -> Vec<String> {
+        image
+            .resolutions
+            .iter()
+            .enumerate()
+            .map(|(at, resolution)| match resolution {
+                Some((across, up)) => {
+                    format!("    placement {at}: {across} \u{d7} {up} samples per inch")
+                }
+                None => format!("    placement {at}: no resolution"),
+            })
+            .collect()
+    }
+
+    /// **Each image is written as a file a reader opens** (FT-29.8): with
+    /// `--out DIR --files`, every image of the built document comes out as
+    /// `<stem>-pNNNN-NNN.<extension>`, the bytes `Page::image_files` hands
+    /// back and nothing else in the directory — here four PNGs, the indexed
+    /// one naming the soft mask of another size it does not carry — and a
+    /// hand-written page's damaged fax as the TIFF the facade wraps it in,
+    /// beside a CMYK image and a JPEG that will not decode, each named under
+    /// its line as the image the facade hands back no file for. Every image
+    /// line carries each placement's resolution, the facade's
+    /// `PageImage::resolutions` — 3 samples over 30 points and 2 over 20 are
+    /// 7.2 an inch — before what it names of the file. `--files` with
+    /// nowhere to write is refused.
+    #[test]
+    fn each_image_is_written_as_a_file_a_reader_opens() {
+        let dir = scratch("files");
+        let doc = document();
+        let lines = image_lines(
+            &parse(&["doc.pdf", "--out", &dir, "--files"]),
+            "doc.pdf",
+            &doc,
+        )
+        .expect("lists");
+        let text = lines.join("\n");
+        assert_eq!(lines[0], "doc.pdf: 4 images", "{text}");
+        let read = |name: &str| std::fs::read(format!("{dir}/{name}")).expect(name);
+        for (index, count) in [(0u32, 2usize), (1, 2)] {
+            let page = doc.page(index).expect("a page");
+            let images = page.images();
+            let files = page.image_files();
+            assert_eq!(images.len(), count);
+            for (position, (image, file)) in images.iter().zip(&files).enumerate() {
+                let file = file.as_ref().expect("every built image has a file");
+                assert_eq!(file.kind, tinker_pdf::ImageFileKind::Png, "{text}");
+                let name = format!("doc-p{:04}-{position:03}.png", index + 1);
+                assert_eq!(read(&name), file.bytes, "{name}: the facade's bytes");
+                let below = under(&lines, index + 1, position);
+                let placements = placements_of(image);
+                assert_eq!(
+                    below[..placements.len()],
+                    placements[..],
+                    "{name}: the resolutions first\n{text}"
+                );
+                assert!(
+                    placements
+                        .iter()
+                        .all(|line| line.ends_with(": 7.2 \u{d7} 7.2 samples per inch")),
+                    "{name}: {placements:?}"
+                );
+                let carried: Vec<String> = file
+                    .not_carried
+                    .iter()
+                    .map(|what| format!("    not carried: {}", not_carried(*what)))
+                    .collect();
+                assert_eq!(
+                    below[placements.len()..placements.len() + carried.len()],
+                    carried[..],
+                    "{name}\n{text}"
+                );
+                assert!(
+                    below[placements.len() + carried.len()].starts_with(&format!(
+                        "    wrote {dir}/{name} ({} bytes)",
+                        file.bytes.len()
+                    )),
+                    "{name}\n{text}"
+                );
+            }
+        }
+        assert_eq!(
+            placements_of(&doc.page(0).expect("a page").images()[0]).len(),
+            2,
+            "an image drawn twice has two resolutions"
+        );
+        assert_eq!(
+            under(&lines, 2, 0)[1],
+            "    not carried: /SMask",
+            "the indexed image's soft mask is another size: {text}"
+        );
+        let in_dir = std::fs::read_dir(&dir).expect("the directory").count();
+        assert_eq!(in_dir, 4, "one file an image, and nothing raw: {text}");
+
+        // `page_images.rs`'s damaged fax, a CMYK image and a JPEG that is
+        // not one.
+        let dir = scratch("refused-files");
+        let fax = [0b0010_0110, 0b1010_1111, 0b1000_0000, 0b1000_0000];
+        let mut objects = Vec::new();
+        objects.extend(image_object(
+            5,
+            "/Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceCMYK",
+            &[1, 2, 3, 4],
+        ));
+        objects.extend(image_object(
+            6,
+            "/Width 2 /Height 2 /BitsPerComponent 8 /ColorSpace /DeviceGray /Filter /DCTDecode",
+            b"not a JPEG",
+        ));
+        objects.extend(image_object(
+            7,
+            "/Width 8 /Height 4 /BitsPerComponent 1 /ColorSpace /DeviceGray \
+             /Filter /CCITTFaxDecode /DecodeParms << /K -1 /Columns 8 /Rows 4 >>",
+            &fax,
+        ));
+        let doc = written(
+            &["Im0", "Im1", "Im2"],
+            "/Im0 5 0 R /Im1 6 0 R /Im2 7 0 R",
+            &objects,
+        );
+        let lines = image_lines(
+            &parse(&["doc.pdf", "--out", &dir, "--files"]),
+            "doc.pdf",
+            &doc,
+        )
+        .expect("lists");
+        let text = lines.join("\n");
+        let page = doc.page(0).expect("a page");
+        let images = page.images();
+        let files = page.image_files();
+        assert_eq!(
+            under(&lines, 1, 0),
+            [
+                "    placement 0: 7.2 \u{d7} 7.2 samples per inch".to_string(),
+                "    no file: a PNG cannot carry /DeviceCMYK without converting it".to_string(),
+            ],
+            "{text}"
+        );
+        let Err(tinker_pdf::ImageFileRefusal::Undecoded(why)) = &files[1] else {
+            panic!("{:?}", files[1]);
+        };
+        assert_eq!(
+            under(&lines, 1, 1),
+            [
+                format!(
+                    "    refused: {}",
+                    images[1].refused.as_deref().unwrap_or("")
+                ),
+                "    placement 0: 14.4 \u{d7} 14.4 samples per inch".to_string(),
+                format!("    no file: the image did not decode: {why}"),
+            ],
+            "the listing's refusal, then the file's: {text}"
+        );
+        let tiff = files[2].as_ref().expect("the fax is wrapped");
+        assert_eq!(tiff.kind, tinker_pdf::ImageFileKind::Tiff);
+        let below = under(&lines, 1, 2);
+        assert!(below[0].starts_with("    warning: "), "{text}");
+        assert_eq!(
+            below[1], "    placement 0: 57.6 \u{d7} 28.8 samples per inch",
+            "{text}"
+        );
+        assert_eq!(read_in(&dir, "doc-p0001-002.tif"), tiff.bytes);
+        let in_dir = std::fs::read_dir(&dir).expect("the directory").count();
+        assert_eq!(in_dir, 1, "the TIFF alone: {text}");
+
+        let refused = Options::parse(&["doc.pdf".to_string(), "--files".to_string()]);
+        assert!(refused.is_err(), "--files with nowhere to write");
+    }
+
+    /// `name`'s bytes in `dir`.
+    fn read_in(dir: &str, name: &str) -> Vec<u8> {
+        std::fs::read(format!("{dir}/{name}")).expect(name)
     }
 }

@@ -59,7 +59,8 @@ usage:
                                     [--format FORMAT [--screening S]]
   tpdf fields  <file.pdf> [--password P]
   tpdf fonts   <file.pdf> [--out DIR] [--password P]
-  tpdf images  <file.pdf> [--out DIR] [--page N | --pages LIST] [--password P]
+  tpdf images  <file.pdf> [--out DIR [--files]] [--page N | --pages LIST]
+                          [--password P]
   tpdf outline <file.pdf> [--password P]
   tpdf objects <file.pdf> [--object N [--stream [--raw]]] [--password P]
   tpdf check   <file.pdf>... [--strict] [--pdfa] [--pdfua] [--pdfx]
@@ -95,6 +96,9 @@ options:
                plates, cyan, magenta, yellow, black and each spot colorant it
                names, and their composite written as the PNG
   --out DIR    where render writes its pages
+  --files      with images --out, each image written as a file a reader
+               opens, as the engine hands it back: a JPEG, a JPEG 2000 file,
+               a fax in a TIFF, a JBIG2 file, or a PNG of its samples
   --format png|pbm|pgm|ppm|pam|pkm
                with render, the file each page is written as (default png):
                PNG; PBM, the page rendered to one bit; PGM, rendered in grey;
@@ -337,6 +341,16 @@ over. Nothing is converted to a picture format, because that would mean
 evaluating the colour space; the listing and those files are what reading
 the bytes needs instead.
 
+`--out DIR --files` writes each image instead as the file the engine hands
+back, `<stem>-pNNNN-NNN.<extension>`: a coded image's own bytes as a JPEG
+(`.jpg`), a JPEG 2000 file (`.jp2`, `.jpf`, `.j2c`), a fax wrapped in a TIFF
+(`.tif`) or a JBIG2 file (`.jb2`), and every other image as a PNG (`.png`) of
+its samples at their own depth, its colour still converted nowhere: a space a
+PNG cannot hold as it stands has no file. Under each image's line it gives each
+placement's resolution, `placement N: X × Y samples per inch`, what the file
+does not carry of the image's dictionary, `not carried: <what>`, and an image
+the engine hands back no file for, `no file: <why>`.
+
 The writing commands each make the editor calls their name says and save
 through the library's own save door, so each takes `--font-policy`, and each
 subsets the embedded fonts by default as the library does: a program cut down
@@ -573,6 +587,10 @@ struct Options {
     jpeg_tables: Option<String>,
     /// `--jpeg-subsampled`, with `--images jpeg`: 4:2:0 chrominance.
     jpeg_subsampled: bool,
+    /// `--files`, with `images --out`: each image written as the file the
+    /// facade hands back (`Page::image_files`) rather than its samples, so
+    /// `--out` alone writes what it always has.
+    as_files: bool,
     /// Every flag given, as spelt, in order: what a writing command checks
     /// against the flags it takes, so one it would ignore is refused instead
     /// (`writing::takes`).
@@ -680,6 +698,7 @@ impl Options {
             max_ppi: None,
             jpeg_tables: None,
             jpeg_subsampled: false,
+            as_files: false,
             given: Vec::new(),
         };
 
@@ -739,6 +758,7 @@ impl Options {
                     options.object = Some(n);
                 }
                 "--out" => options.out = Some(value()?),
+                "--files" => options.as_files = true,
                 "--fonts" => options.fonts = Some(value()?),
                 "--password" => options.password = Some(value()?),
                 "--no-annotations" => options.annotations = false,
@@ -1039,6 +1059,13 @@ impl Options {
             return Err(
                 "--screening halftones a page to one bit: give it with --format pbm or pkm"
                     .to_string(),
+            );
+        }
+        // The files are written where `--out` says; with nowhere to write
+        // them, the flag would be ignored.
+        if options.as_files && options.out.is_none() {
+            return Err(
+                "--files writes each image into a directory: give it with --out".to_string(),
             );
         }
         Ok(options)

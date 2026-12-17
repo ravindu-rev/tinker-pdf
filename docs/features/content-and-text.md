@@ -410,8 +410,8 @@ other than the width — `Jbig2` for a stream and globals no file frames,
 encoder's reason for samples no PNG describes, fewer than the geometry asks
 for among them.
 
-`tpdf images <file> [--out DIR]` is the same list from the command line, a
-wrapper with no logic of its own (ruling 11): a line per image with its
+`tpdf images <file> [--out DIR [--files]]` is the same list from the command
+line, a wrapper with no logic of its own (ruling 11): a line per image with its
 geometry, depth, component count, codec, space, masks, a JPEG 2000 image's own
 opacity channel with its `/SMaskInData` (`an opacity channel, /SMaskInData 1`,
 `premultiplied` where `cdef` says so, `no /SMaskInData` where the dictionary
@@ -433,6 +433,21 @@ transform, which `ImageSpace` does not carry: it names the colorants and the
 alternate, not the function between them. It converts nothing to a picture
 format: that would evaluate the colour space, and the listing and the files
 beside the samples are what reading the bytes needs instead.
+
+`--out DIR --files` writes each image instead as the file `Page::image_files`
+hands back — `<stem>-pNNNN-NNN.<extension>`, the same names, the extension
+`ImageFileKind::extension`'s: a JPEG, a JPEG 2000 file, a fax's TIFF, a JBIG2
+file or a PNG of the samples, colour-converted nowhere — so `--out` alone
+writes exactly what it wrote before, and `--files` with no `--out` is
+refused rather than ignored. Under each image's line, after the listing's own
+`refused:` and `warning:` lines, it gives each placement's resolution from
+`PageImage::resolutions`, `placement N: X × Y samples per inch` counted from 0
+(`placement N: no resolution` for a degenerate one), then each item of the
+file's `not_carried`, `not carried: /Decode` and the like, and the file it
+wrote — or, for an image the facade hands back no file for, `no file:` and
+the refusal in words: the family a PNG cannot carry, the listing's reason an
+image did not decode, the fax parameters a TIFF cannot state, or what no JBIG2
+file or PNG frames.
 
 **The text device.** Glyphs become `TextChar`s with a device-space `Quad`
 each (9.4.4), grouped into `TextLine`s by baseline continuation and
@@ -2611,7 +2626,15 @@ as one line naming the four paths in order, and a JPEG 2000 image whose
 `cdef` types an opacity channel — J.10's codestream through a four-column
 palette — with its `/SMaskInData` on a line that reads as it always has,
 its `-opacity.raw` equal to `PageImage::opacity`'s samples and to the
-palette's fourth column.
+palette's fourth column. `each_image_is_written_as_a_file_a_reader_opens`
+writes the built document with `--files`: each image's file is the bytes
+`Page::image_files` hands back, four PNGs and nothing raw beside them, each
+line carrying its placements' resolutions — 7.2 samples an inch, drawn twice
+for the RGB image — and the indexed image the soft mask it does not carry;
+and on a hand-written page a damaged fax comes out as the facade's TIFF,
+while a CMYK image and a JPEG that will not decode are each named under
+their lines, `no file:` with the refusal, after the listing's own refusal
+where it has one.
 
 `crates/tinker-pdf-content/tests/complexity.rs` holds the interpreter to
 [resource exhaustion](../design/resource-exhaustion.md)'s size-scaling law
