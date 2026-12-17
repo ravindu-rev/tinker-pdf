@@ -9,26 +9,35 @@
 
 mod written_support;
 
-use tinker_pdf::{Document, Template, TextRect};
+use tinker_pdf::{Document, Template, TemplateWarning, TextRect};
 use tinker_pdf_cos::DocumentBuilder;
 
-/// A one-page document, 400 by 300 points, drawing each of `items` — a text,
-/// where its baseline starts and its size — as a text object of its own in
-/// Helvetica, held to the validate-on-save helper.
-fn member(label: &str, items: &[(String, f64, f64, f64)]) -> Document {
-    let mut content = String::new();
-    for (text, x, y, size) in items {
-        let escaped = text
-            .replace('\\', "\\\\")
-            .replace('(', "\\(")
-            .replace(')', "\\)");
-        content.push_str(&format!("BT /F0 {size} Tf {x} {y} Td ({escaped}) Tj ET\n"));
-    }
+/// `text` as the inside of a literal string (7.3.4.2).
+fn literal(text: &str) -> String {
+    text.replace('\\', "\\\\")
+        .replace('(', "\\(")
+        .replace(')', "\\)")
+}
+
+/// A one-page document, 400 by 300 points, whose content stream is
+/// `content`, with Helvetica as `/F0`, held to the validate-on-save helper.
+fn page_of(label: &str, content: &str) -> Document {
     let mut builder = DocumentBuilder::new();
     builder.add_base_font(b"F0", b"Helvetica");
     builder.add_page(400.0, 300.0, |page| page.raw(content.as_bytes()));
     let bytes = builder.finish();
     written_support::authored(label, &bytes)
+}
+
+/// A one-page document drawing each of `items` — a text, where its baseline
+/// starts and its size — as a text object of its own in Helvetica.
+fn member(label: &str, items: &[(String, f64, f64, f64)]) -> Document {
+    let mut content = String::new();
+    for (text, x, y, size) in items {
+        let text = literal(text);
+        content.push_str(&format!("BT /F0 {size} Tf {x} {y} Td ({text}) Tj ET\n"));
+    }
+    page_of(label, &content)
 }
 
 /// The invoices' customers, one a member.
@@ -130,4 +139,108 @@ fn named_regions_return_the_generated_values() {
             TextRect::new(115.0, 255.0, 300.0, 272.0)
         );
     }
+}
+
+/// The statements' payees.
+const PAYEES: [&str; 7] = [
+    "Coffee beans",
+    "Rent",
+    "Train ticket",
+    "Bookshop",
+    "Electricity",
+    "Bakery",
+    "Insurance",
+];
+
+/// Statement `statement`'s lines, generated from its place in the family:
+/// each a date, a payee and an amount.
+fn entries(statement: usize) -> Vec<[String; 3]> {
+    (0..6)
+        .map(|at| {
+            [
+                format!("2026-{:02}-{:02}", 1 + statement, 1 + 5 * at),
+                PAYEES[(statement * 3 + at) % PAYEES.len()].to_string(),
+                format!(
+                    "{}.{:02}",
+                    10 + 13 * at + 7 * statement,
+                    (17 * at + 3 * statement) % 100
+                ),
+            ]
+        })
+        .collect()
+}
+
+/// **Column guides split lines into fields** (FT-33.2): one template, a
+/// region with guides at x = 100 and x = 290, applied to three generated
+/// statements — a header and six lines each, the date at 40, the payee at
+/// 110 and the amount at 300, every other line one text object moved along
+/// by `Td`, which the text device reads as one line with no space drawn, and
+/// the rest three text objects, three lines on one baseline — returns each
+/// line's three fields. In the second statement one amount is drawn from
+/// 285, so the guide at 290 passes through it: it is read whole into the
+/// amount's column, and reported by a typed warning naming the field, the
+/// row, the guide and the value, not split.
+#[test]
+fn column_guides_split_lines_into_fields() {
+    let template = Template::new().columns(
+        "entries",
+        TextRect::new(30.0, 140.0, 390.0, 262.0),
+        &[290.0, 100.0, f64::NAN],
+    );
+    for statement in 0..3 {
+        let lines = entries(statement);
+        let mut content =
+            String::from("BT /F0 10 Tf 40 250 Td (Date) Tj 70 0 Td (Description) Tj ET\n");
+        content.push_str("BT /F0 10 Tf 300 250 Td (Amount) Tj ET\n");
+        let crossing = (statement == 1).then_some(3);
+        for (at, [date, payee, amount]) in lines.iter().enumerate() {
+            let y = 230.0 - 14.0 * at as f64;
+            let (date, payee, amount) = (literal(date), literal(payee), literal(amount));
+            let amount_x = if crossing == Some(at) { 285.0 } else { 300.0 };
+            if at % 2 == 0 && crossing != Some(at) {
+                content.push_str(&format!(
+                    "BT /F0 10 Tf 40 {y} Td ({date}) Tj 70 0 Td ({payee}) Tj \
+                     190 0 Td ({amount}) Tj ET\n"
+                ));
+            } else {
+                for (text, x) in [(date, 40.0), (payee, 110.0), (amount, amount_x)] {
+                    content.push_str(&format!("BT /F0 10 Tf {x} {y} Td ({text}) Tj ET\n"));
+                }
+            }
+        }
+        let doc = page_of(&format!("statement {statement}"), &content);
+        let read = template.apply(&doc.page(0).expect("a page"));
+        assert_eq!(read.values.len(), 1);
+        let mut want = vec![vec![
+            "Date".to_string(),
+            "Description".to_string(),
+            "Amount".to_string(),
+        ]];
+        want.extend(lines.iter().map(|line| line.to_vec()));
+        assert_eq!(read.values[0].rows, want, "statement {statement}");
+        match crossing {
+            Some(at) => assert_eq!(
+                read.warnings,
+                [TemplateWarning::Straddles {
+                    field: "entries".to_string(),
+                    row: at + 1,
+                    guide: 290.0,
+                    value: lines[at][2].clone(),
+                }],
+                "statement {statement}"
+            ),
+            None => assert!(read.warnings.is_empty(), "{:?}", read.warnings),
+        }
+    }
+
+    // A field read whole is one column: its rows are its text's.
+    let invoice = Invoice::generated(2);
+    let doc = invoice.drawn(2);
+    let read = Template::new()
+        .region("address", TextRect::new(115.0, 182.0, 380.0, 212.0))
+        .apply(&doc.page(0).expect("a page"));
+    assert_eq!(
+        read.values[0].rows,
+        [vec![invoice.street.clone()], vec![invoice.city.clone()]]
+    );
 }

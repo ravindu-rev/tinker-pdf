@@ -567,7 +567,6 @@ list, each held to first-party evidence.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FT-33.2 | build | Column guides: a region split at given x positions returns one value per column per line, so a table-like block without rules reads into fields. | `crates/tinker-pdf/src/text_order.rs`, `crates/tinker-pdf/tests/templates.rs` (new) | `column_guides_split_lines_into_fields`: generated statements with known columns return each line's fields; a value straddling a guide is reported by a typed warning, not split silently. | FT-33.1 |
 | FT-33.3 | build | Label-anchored selectors: a region placed relative to the quad of a label found by its text, so values are found when a family moves its fields. | `crates/tinker-pdf/src/text_order.rs`, `crates/tinker-pdf/tests/templates.rs` (new), `crates/tinker-pdf/tests/determinism.rs` | `labels_anchor_regions_across_moved_layouts`: a generated family whose fields shift and wrap between members returns the generated values; a missing label is a typed miss; a fingerprint of one template's output is added to the determinism suite. | FT-33.1 |
 
 ## FT-34 — Mathematics from born-digital text

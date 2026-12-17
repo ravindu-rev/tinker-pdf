@@ -117,6 +117,7 @@
 //! `TextDevice` collected them.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use tinker_pdf_content::text::INSERTED_SPACE_GAP;
 use tinker_pdf_content::{
     CharBoxes, ExtractionOptions, Quad, TextBlock, TextChar, TextLine, TextPage, Unmapped,
     WritingMode,
@@ -308,11 +309,15 @@ pub struct Template {
     fields: Vec<TemplateField>,
 }
 
-/// One field of a [`Template`]: its name, and where its value is read.
+/// One field of a [`Template`]: its name, where its value is read, and the
+/// column guides its rows are split at.
 #[derive(Clone, Debug, PartialEq)]
 struct TemplateField {
     name: String,
     region: TextRect,
+    /// The guides' `x` positions in default user space, in order and each
+    /// a number; none for a field read whole.
+    guides: Vec<f64>,
 }
 
 impl Template {
@@ -336,17 +341,34 @@ impl Template {
     /// This template with one more field, named `name`, read from `region`,
     /// a rectangle in default user space.
     #[must_use]
-    pub fn region(mut self, name: &str, region: TextRect) -> Template {
+    pub fn region(self, name: &str, region: TextRect) -> Template {
+        self.columns(name, region, &[])
+    }
+
+    /// This template with one more field, named `name`, read from `region`,
+    /// a rectangle in default user space, and split at `guides`: `x`
+    /// positions in default user space, the columns between them, so each
+    /// row of the region reads as one value a column
+    /// ([`TemplateValue::rows`]). A guide that is not a number is left out,
+    /// and the rest are taken in order.
+    #[must_use]
+    pub fn columns(mut self, name: &str, region: TextRect, guides: &[f64]) -> Template {
+        let mut guides: Vec<f64> = guides.iter().copied().filter(|x| x.is_finite()).collect();
+        guides.sort_by(f64::total_cmp);
+        guides.dedup();
         self.fields.push(TemplateField {
             name: name.to_owned(),
             region,
+            guides,
         });
         self
     }
 
-    /// Every field's value on `page`, in the order the fields were added.
+    /// Every field's value on `page`, in the order the fields were added,
+    /// and what reading them had to report.
     #[must_use]
     pub fn apply(&self, page: &crate::Page) -> TemplateValues {
+        let mut warnings = Vec::new();
         let values = self
             .fields
             .iter()
@@ -355,14 +377,32 @@ impl Template {
                     clip: TextClip::Rectangle(field.region),
                     ..self.options
                 });
+                let rows = rows(&read);
+                let mut split = Vec::new();
+                for row in &rows {
+                    let (values, straddles) = split_row(row, &field.guides);
+                    if values.iter().all(String::is_empty) {
+                        continue;
+                    }
+                    warnings.extend(straddles.into_iter().map(|(guide, value)| {
+                        TemplateWarning::Straddles {
+                            field: field.name.clone(),
+                            row: split.len(),
+                            guide,
+                            value,
+                        }
+                    }));
+                    split.push(values);
+                }
                 TemplateValue {
                     name: field.name.clone(),
                     region: field.region,
-                    text: value_of(&read),
+                    text: text_of(&rows),
+                    rows: split,
                 }
             })
             .collect();
-        TemplateValues { values }
+        TemplateValues { values, warnings }
     }
 }
 
@@ -371,6 +411,9 @@ impl Template {
 pub struct TemplateValues {
     /// Each field's value, in the order the template's fields were added.
     pub values: Vec<TemplateValue>,
+    /// What reading them had to report, field by field in the template's
+    /// order.
+    pub warnings: Vec<TemplateWarning>,
 }
 
 impl TemplateValues {
@@ -397,12 +440,38 @@ pub struct TemplateValue {
     /// out, joined by a space — joined by line feeds, a row of nothing but
     /// white space left out. Empty where the region holds no character.
     pub text: String,
+    /// The same rows, each split into one value a column of the field's
+    /// guides ([`Template::columns`]) — a field with none has one column, a
+    /// row's whole text — in the order of [`TemplateValue::text`]'s rows. A
+    /// value is the row's characters whose word stands in its column, each
+    /// line's with the white space at its ends left out, joined by a space;
+    /// empty for a column the row holds nothing in.
+    pub rows: Vec<Vec<String>>,
 }
 
-/// A region's value ([`TemplateValue::text`]).
-fn value_of(page: &TextPage) -> String {
-    rows(page)
-        .iter()
+/// Something [`Template::apply`] reports beside the values it read.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TemplateWarning {
+    /// A value a column guide passes through, read whole into the column
+    /// holding the centre of its box rather than split at the guide: a word
+    /// — characters of one line with no white space between them and no
+    /// more than a word space apart along it — whose box starts left of the
+    /// guide and ends right of it.
+    Straddles {
+        /// The field it was read for.
+        field: String,
+        /// Its row, an index into the field's [`TemplateValue::rows`].
+        row: usize,
+        /// The guide, an `x` position in default user space.
+        guide: f64,
+        /// The word.
+        value: String,
+    },
+}
+
+/// A region's text ([`TemplateValue::text`]): its rows' texts.
+fn text_of(rows: &[Vec<&TextLine>]) -> String {
+    rows.iter()
         .filter_map(|row| {
             let pieces: Vec<&str> = row
                 .iter()
@@ -413,6 +482,83 @@ fn value_of(page: &TextPage) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// `row` split at `guides`, in order: one value a column, each the row's
+/// characters whose word stands in that column — the column holding the
+/// centre of the word's box along `x`, a guide's own place the column right
+/// of it — each line's with the white space at its ends left out and the
+/// lines' joined by a space; and each word a guide passes through, with the
+/// guide, which is read whole into its column.
+///
+/// A word is a run of a line's characters in the line's order with no white
+/// space among them, each no further along `x` from the one before than
+/// [`INSERTED_SPACE_GAP`] of an em of the larger of their sizes — the gap
+/// the inserted-space option reads as a space; a white-space character
+/// stands in the column holding its own centre.
+fn split_row(row: &[&TextLine], guides: &[f64]) -> (Vec<String>, Vec<(f64, String)>) {
+    let column = |x: f64| guides.partition_point(|guide| *guide <= x);
+    let mut columns: Vec<Vec<String>> = vec![Vec::new(); guides.len() + 1];
+    let mut straddles = Vec::new();
+    for line in row {
+        let mut texts = vec![String::new(); guides.len() + 1];
+        for word in words_along(&line.chars) {
+            let (x0, x1) = word
+                .iter()
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), c| {
+                    let (cx0, _, cx1, _) = c.quad.bounds();
+                    (lo.min(cx0), hi.max(cx1))
+                });
+            let text: String = word.iter().map(|c| c.text.as_str()).collect();
+            if !text.trim().is_empty() {
+                straddles.extend(
+                    guides
+                        .iter()
+                        .filter(|guide| x0 < **guide && **guide < x1)
+                        .map(|guide| (*guide, text.clone())),
+                );
+            }
+            if let Some(at) = texts.get_mut(column((x0 + x1) / 2.0)) {
+                at.push_str(&text);
+            }
+        }
+        for (at, text) in columns.iter_mut().zip(texts) {
+            let text = text.trim();
+            if !text.is_empty() {
+                at.push(text.to_owned());
+            }
+        }
+    }
+    let values = columns.into_iter().map(|pieces| pieces.join(" ")).collect();
+    (values, straddles)
+}
+
+/// `chars` as [`split_row`]'s words, in their order: each white-space
+/// character alone, and each run of the others no further apart along `x`
+/// than [`INSERTED_SPACE_GAP`] of an em of the larger of two neighbours'
+/// sizes.
+fn words_along(chars: &[TextChar]) -> Vec<&[TextChar]> {
+    let blank = |c: &TextChar| c.text.chars().all(char::is_whitespace);
+    let mut words = Vec::new();
+    let mut start = 0usize;
+    for at in 1..=chars.len() {
+        let joins = match (chars.get(at - 1), chars.get(at)) {
+            (Some(a), Some(b)) if !blank(a) && !blank(b) => {
+                let (ax0, _, ax1, _) = a.quad.bounds();
+                let (bx0, _, bx1, _) = b.quad.bounds();
+                let gap = (bx0 - ax1).max(ax0 - bx1);
+                gap <= INSERTED_SPACE_GAP * a.size.max(b.size)
+            }
+            _ => false,
+        };
+        if !joins {
+            if let Some(word) = chars.get(start..at) {
+                words.push(word);
+            }
+            start = at;
+        }
+    }
+    words
 }
 
 /// The lines of `page` as the rows a template reads them in, in the order
@@ -2584,8 +2730,53 @@ mod tests {
         );
         assert_eq!(rows(&page).len(), 4, "the blank line is a row");
         assert_eq!(
-            value_of(&page),
+            text_of(&rows(&page)),
             format!("Total EUR\nnext row\n{ALEF}{BET} {GIMEL}")
         );
+    }
+
+    /// **A row splits into one value a column** (`Template::columns`): each
+    /// word goes whole to the column holding its centre, a guide's own
+    /// place reading as the column right of it, and a word a guide passes
+    /// through is reported with the guide and kept whole; a gap wider than
+    /// a word space parts two words with no white space between them, and
+    /// the pieces of one column from two lines of the row are joined by a
+    /// space.
+    #[test]
+    fn a_row_splits_into_one_value_a_column_and_reports_a_word_a_guide_crosses() {
+        // `05-01` from 0 to 25, `Coffee` 15 points on from 40, `12.50` from
+        // 100: one line with no space drawn, and `EUR` a line of its own.
+        let mut one = placed("05-01", 0.0, 100.0, false);
+        let mut rest = placed("Coffee", 40.0, 100.0, false).chars;
+        rest.extend(placed("12.50", 100.0, 100.0, false).chars);
+        one.chars.extend(rest);
+        let eur = placed("EUR", 130.0, 100.0, false);
+        let row = [&one, &eur];
+        let (values, straddles) = split_row(&row, &[30.0, 95.0]);
+        assert_eq!(values, ["05-01", "Coffee", "12.50 EUR"]);
+        assert!(straddles.is_empty(), "{straddles:?}");
+
+        // A guide at 110 passes through `12.50` (100 to 125), whose centre
+        // is right of it: kept whole there, and said; one at 25, the end of
+        // `05-01`'s box, passes through nothing.
+        let (values, straddles) = split_row(&row, &[25.0, 110.0]);
+        assert_eq!(values, ["05-01", "Coffee", "12.50 EUR"]);
+        assert_eq!(straddles, [(110.0, "12.50".to_string())]);
+
+        // A centre on a guide reads in the column right of it.
+        let lone = placed("ab", 0.0, 100.0, false);
+        let (values, _) = split_row(&[&lone], &[5.0]);
+        assert_eq!(values, ["", "ab"]);
+
+        // White space parts words, and stands where its own centre does.
+        let spaced = placed("ab cd", 0.0, 100.0, false);
+        let words: Vec<String> = words_along(&spaced.chars)
+            .iter()
+            .map(|word| word.iter().map(|c| c.text.as_str()).collect())
+            .collect();
+        assert_eq!(words, ["ab", " ", "cd"]);
+        let (values, straddles) = split_row(&[&spaced], &[12.0]);
+        assert_eq!(values, ["ab", "cd"]);
+        assert!(straddles.is_empty());
     }
 }

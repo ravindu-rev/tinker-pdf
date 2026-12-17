@@ -221,7 +221,7 @@ pub use tables::{
 /// Templates of named regions, read from each page of a family of documents
 /// that put their values in the same places: [`Template::apply`]
 /// (`docs/features/content-and-text.md`, "Templates").
-pub use text_order::{Template, TemplateValue, TemplateValues};
+pub use text_order::{Template, TemplateValue, TemplateValues, TemplateWarning};
 /// How [`Page::text_with`] reads a page: a line in logical order by default,
 /// or the content stream's own order (ruling 14), and the extraction options
 /// (`docs/design/extraction-options.md`).

@@ -1922,8 +1922,8 @@ the characters the rectangle rule keeps — the centre of each one's box inside
 the rectangle, edges included — read as the page reads them, a field an
 extraction of its own. It returns `TemplateValues`, a `TemplateValue` for
 each field in the template's order — its name, the rectangle it was read
-from and its text — and `TemplateValues::get(name)` is the text of the first
-field so named.
+from, its text and its rows — beside what reading them had to report, and
+`TemplateValues::get(name)` is the text of the first field so named.
 
 A value's text is its region's **rows**. The text device cuts a line at the
 gap a text object's end leaves, so a table's cells drawn as text objects of
@@ -1943,6 +1943,30 @@ as the empty text (`templates.rs`'s `named_regions_return_the_generated_values`:
 six invoices with generated values at fixed places, each value under its
 name, the address's two lines joined by a line feed and the total's currency
 and amount, two text objects on one baseline, by a space).
+
+**Column guides.** `.columns(name, TextRect, &[x, …])` is a field split at
+`x` positions in default user space, so a table-like block drawn without
+rules reads into fields; a guide that is not a number is left out and the
+rest are taken in order. `TemplateValue::rows` holds each row — the rows of
+its text, the blank ones left out — split into one value a column, and a
+field with no guides is one column, each row its text. A row's characters go
+a word at a time: a word is a run of a line's characters with no white space
+among them, each no further along `x` from the one before than
+`INSERTED_SPACE_GAP`, 0.15 of an em of the larger of their sizes — the gap
+the inserted-space option reads as a space — so the fields a producer draws
+in one text object moved along by `Td`, with no space drawn, are words
+apart. A word stands in the column holding the centre of its box along `x`,
+a guide's own place reading as the column right of it, and a white-space
+character in the column holding its own centre; each column's value is each
+line's characters there with the white space at their ends left out, the
+lines' joined by a space, and empty where the row holds nothing in it. A word
+a guide passes through — its box starting left of the guide and ending right
+of it — is read whole into its column and not split, and reported:
+`TemplateValues::warnings` holds a `TemplateWarning::Straddles` naming the
+field, the row, the guide and the word (`templates.rs`'s
+`column_guides_split_lines_into_fields`: three generated statements, their
+lines drawn as one text object and as three, each line's date, payee and
+amount, and an amount drawn across a guide reported and kept whole).
 
 ### Structured text: JSON, XML and HTML
 
