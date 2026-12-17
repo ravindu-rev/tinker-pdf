@@ -57,7 +57,8 @@ each page of its table — `text`, `curves`, `shading`, `pattern`, `optional`,
 `xps`, `epub`, `analytic_axial`, `analytic_radial`, `analytic_blend`,
 `analytic_image`, `default_spaces`, `gs_text`, `strokes`, `bilevel`, `icc`,
 `jpeg_minified`, `jpx_minified`, `intents`, `substituted_cjk`,
-`substituted_symbols`, `multiple_master`, `colour_glyphs`, `overprint`, and
+`substituted_symbols`, `multiple_master`, `colour_glyphs`, `overprint`,
+`darkened_text`, `hinted_text`, and
 in a build with the `hyphenation` feature `hyphenation` — each a hash of
 rendered pixels
 plus the page dimensions and
@@ -136,9 +137,9 @@ to its formulas.
 `benches/support/plates.rs` so the render bench draws the same bytes, over
 whose process and spot inks a fill, a spot fill, a glyph, an image, a shading
 and a transparency group are drawn under one graphics state setting `/OP`,
-`/op` and `/OPM 1`, and it is the one page of the table rendered with options
-of its own: each fixture names the `RenderOptions` it is hashed with, the
-defaults for every other, and this one
+`/op` and `/OPM 1`, and it is one of three pages of the table rendered with
+options of its own — each fixture names the `RenderOptions` it is hashed with,
+the defaults for every other — and this one
 simulates overprint ([design/overprint-separations.md](../design/overprint-separations.md)),
 so each paint's composite by the overprint model and the composite's
 conversion to the output space are one picture on every target, through the
@@ -147,6 +148,17 @@ bands, the threads, the caches and a display list's replay alike;
 own must hash otherwise when drawn with the defaults, or its fingerprint would
 pin nothing the options switch on. A command stream draws as a render with the
 switch off, so its replay of the page is held to that render.
+`darkened_text` is the `text` page drawn with `stem_darkening` on, each glyph
+moved outward before it is filled
+([design/hinting.md](../design/hinting.md), "Stem darkening"). `hinted_text`
+is three lines of Liberation Sans Regular, embedded whole, at 16, 11 and 8
+points, drawn with `hinting` set to the face's own programs and antialiasing
+off: each glyph fitted to the grid by its `fpgm`, `prep` and glyph programs
+([design/hinting.md](../design/hinting.md)), every pixel whole or empty.
+`the_hinted_text_page_is_drawn_hinted` holds the page to report no warning
+and to differ from the same page drawn without hinting, so a face whose
+programs stopped reaching the interpreter fails rather than becoming the
+pin.
 `hyphenation` is the first page of a book generated in the test, one
 chapter in British English whose paragraph of long words is set in
 `hyphens: auto`, opened at 288 × 360 points: its lines break at the vendored
@@ -636,6 +648,7 @@ budget stated at open,
 and the `icc` and `tiling` pages twice through one document, the second
 render of each compiling no transform and rasterising no cell;
 `pdfa_writer.rs`'s archival hash; `epub_shaped.rs`'s shaped page;
+`hinting_fingerprints.rs`'s hinted outlines of the twelve Liberation faces;
 `render_options.rs`'s pinned ink, transparent and premultiplied, hard-edged,
 forced-colour and placed-annotation output and levels, rules and widths, its
 halftones, its render controls and its layout-only render; `lcd_text.rs`'s text in a panel's stripes;

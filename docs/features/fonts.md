@@ -48,7 +48,9 @@ its own — over its points scaled to the size in 26.6, answering the fitted
 outline, its phantom points and the dropout control its programs left, or why
 it is unhinted, bounded so no program can loop or allocate past its budget
 (ruling 1); `hinting_fingerprints.rs` holds every glyph of the twelve
-Liberation faces to its committed digest. A render fits TrueType glyphs by
+Liberation faces to its committed digest on every target the determinism
+roster runs on, and `determinism.rs`'s `hinted_text` page pins a render they
+hint ([determinism](determinism.md)). A render fits TrueType glyphs by
 them under `RenderOptions::hinting`, off by default
 ([rendering](rendering.md)); otherwise, and for every glyph the option does
 not fit, outlines render unhinted with anti-aliasing.

@@ -62,8 +62,8 @@ mod written_support;
 use std::sync::Arc;
 
 use tinker_pdf::{
-    Bitmap, CacheLimits, CommandStream, Document, DocumentBuilder, OpenOptions, PixelRegion,
-    RenderOptions, RenderWarning, SimpleFontProvider, SvgOptions, SvgWarning,
+    Bitmap, CacheLimits, CommandStream, Document, DocumentBuilder, Hinting, OpenOptions,
+    PixelRegion, RenderOptions, RenderWarning, SimpleFontProvider, SvgOptions, SvgWarning,
 };
 use tinker_pdf_color::icc::{Intent, Link, Output, Profile, Transform};
 
@@ -108,6 +108,18 @@ fn simulating_overprint() -> RenderOptions {
 fn darkening_stems() -> RenderOptions {
     RenderOptions {
         stem_darkening: true,
+        ..RenderOptions::default()
+    }
+}
+
+/// The options the `hinted_text` page is hashed with: the defaults, with the
+/// face's own TrueType programs fitting each glyph to the pixel grid and no
+/// antialiasing, so every pixel is whole or empty (`docs/design/hinting.md`,
+/// FT-04b.14).
+fn hinting_monochrome() -> RenderOptions {
+    RenderOptions {
+        hinting: Hinting::Font,
+        antialias: false,
         ..RenderOptions::default()
     }
 }
@@ -362,6 +374,33 @@ fn text_page() -> Vec<u8> {
         page.text(b"F0", 9.0, 10.5, 40.0, "quick brown fox jumps 0123456789");
     });
     built("text page", builder)
+}
+
+/// Liberation Sans Regular, a committed face whose `fpgm`, `prep`, `cvt ` and
+/// glyph programs hint it, included by bytes so the `wasm32-wasip1` leg reads
+/// no file.
+fn hinted_face() -> Vec<u8> {
+    include_bytes!("../../tinker-pdf-font/data/liberation/LiberationSans-Regular.ttf").to_vec()
+}
+
+/// The `hinted_text` page: three lines of [`hinted_face`], embedded whole as
+/// [`text_page`] embeds its face, at 16, 11 and 8 points, so at 72 dpi the
+/// hinter runs each glyph's program at three sizes small text is read at. The
+/// last line starts on a half-pixel, which a hinted glyph's origin rounds
+/// away.
+fn hinted_text_page() -> Vec<u8> {
+    let mut builder = DocumentBuilder::new();
+    builder.set_subset_fonts(false);
+    assert!(
+        builder.add_embedded_font(b"F0", b"LiberationSans", &hinted_face()),
+        "Liberation Sans parses as a TrueType program"
+    );
+    builder.add_page(200.0, 100.0, |page| {
+        page.text(b"F0", 16.0, 8.0, 70.0, "Hinted, at sixteen");
+        page.text(b"F0", 11.0, 8.0, 45.0, "quick brown fox 0123");
+        page.text(b"F0", 8.0, 8.5, 25.0, "jumps over the lazy dog 456789");
+    });
+    built("hinted text page", builder)
 }
 
 /// The `text` page with each line's font selected by a graphics state
@@ -2985,6 +3024,16 @@ const GOLDEN: &[Fixture] = &[
         options: darkening_stems,
         least_ink: 700,
     },
+    // Liberation Sans hinted by its own programs and drawn without
+    // antialiasing (FT-04b.14): every glyph fitted to the grid at 16, 11 and
+    // 8 pixels an em, every pixel whole or empty.
+    Fixture {
+        name: "hinted_text",
+        build: hinted_text_page,
+        open: Open::Closed,
+        options: hinting_monochrome,
+        least_ink: 400,
+    },
 ];
 
 /// The committed render fingerprint of every page in [`GOLDEN`], by name.
@@ -3293,6 +3342,10 @@ const FINGERPRINTS: &[(&str, &str)] = &[
         "darkened_text",
         "3a9db32fc485aed77500d2ca861326dfac5be431c858ecc744ede80117512ece",
     ),
+    (
+        "hinted_text",
+        "07b44f7145893c0f0cc882c9bc8d46677c11a15fee0b77c49c62cd2e97b32218",
+    ),
 ];
 
 #[test]
@@ -3345,6 +3398,29 @@ fn rendering_is_stable_across_targets() {
         "these pages render the same with their own options as with the \
          defaults, so their fingerprints pin nothing the options switch on: \
          {inert:?}"
+    );
+}
+
+/// **The `hinted_text` page is drawn hinted** (FT-04b.14): its fingerprint
+/// pins the hinter only while the face's programs run, so the page drawn with
+/// [`hinting_monochrome`] reports no warning — no `UnhintedFont`, no face this
+/// build cannot draw — and differs from the same page drawn without
+/// antialiasing or hinting. A face whose programs stopped reaching the
+/// interpreter would draw its glyphs at their scaled points, which is as
+/// stable as anything, and would become the pin.
+#[test]
+fn the_hinted_text_page_is_drawn_hinted() {
+    let document = Document::open(hinted_text_page()).expect("it opens");
+    let page = document.page(0).expect("a page");
+    let hinted = page.render(&hinting_monochrome());
+    assert!(hinted.warnings.is_empty(), "{:?}", hinted.warnings);
+    let unhinted = page.render(&RenderOptions {
+        hinting: Hinting::Off,
+        ..hinting_monochrome()
+    });
+    assert_ne!(
+        hinted.data, unhinted.data,
+        "hinting moves the page's pixels"
     );
 }
 
@@ -3586,6 +3662,10 @@ const FINGERPRINTS16: &[(&str, &str)] = &[
     (
         "darkened_text",
         "749ea1f3fdd7e8ceebb6b1d09d95df1b92432be9c5766b8ac01051c2714d2d4a",
+    ),
+    (
+        "hinted_text",
+        "948ac0df2bea9ba8f0ed084aaa78c8076d905df8a94d67993c578f40ae034b9b",
     ),
 ];
 
@@ -4031,6 +4111,10 @@ fn svg_output_is_stable_across_targets() {
         (
             "darkened_text",
             "8cc277d52c2fa5ac801cd27120f9adbd2943f71ed5b3d69bc30b0a6e046f1a1a",
+        ),
+        (
+            "hinted_text",
+            "b36e674132d1384f9772c1377414f25d913976d7ab49f6db9fab38290a58e9ba",
         ),
     ];
     assert_eq!(
@@ -5390,6 +5474,10 @@ const MARK_BOXES: &[(&str, &str)] = &[
         "darkened_text",
         "(10.28, 40.0, 182.39999999999995, 69.8) (10, 30, 173, 30)",
     ),
+    (
+        "hinted_text",
+        "(8.3046875, 23.33984375, 130.57937500000003, 81.59375) (8, 18, 123, 59)",
+    ),
 ];
 
 /// **The page analysis's box is the same number on every target.** The box is
@@ -5744,6 +5832,10 @@ const COMMAND_STREAMS: &[(&str, &str)] = &[
     (
         "darkened_text",
         "43870798e1f774da1a6055f1ec31d5e769b9424247d35453b6ef4ca2180cf0b8",
+    ),
+    (
+        "hinted_text",
+        "d7790e06668ca923fb09b628b919cf6f57f836f8b38bc135dbc7ca49db907345",
     ),
 ];
 

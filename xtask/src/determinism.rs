@@ -200,6 +200,13 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/epub_shaped.rs",
         test: "the_shaped_page_renders_to_the_bytes_it_always_did",
     },
+    // Every glyph of the twelve Liberation faces hinted at the sizes small
+    // text is read at and the larger ones the hinting design names
+    // (FT-04b.14).
+    Fingerprint {
+        file: "crates/tinker-pdf-font/tests/hinting_fingerprints.rs",
+        test: "hinted_outlines_of_the_committed_faces_are_stable_across_targets",
+    },
     // The render options' pinned hashes.
     Fingerprint {
         file: "crates/tinker-pdf/tests/render_options.rs",
