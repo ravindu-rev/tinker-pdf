@@ -258,12 +258,15 @@ in logical order reads every unit as drawn. `StructureTree::text_for_page_with
 `/ActualText` replaces nothing either, and every run reports
 `TextSource::Glyphs`; `text_for_page` is `text_for_page_with` of the default,
 and keeps its signature. `matched`, `orphans` and `unmarked` count characters
-by their `/MCID`, which reading the glyphs leaves as it was. Fixture and known
-answer (FT-17.12): the pages of `tagged_pdf.rs`'s
-`actual_text_replaces_what_it_encloses_without_orphaning_it` and
-`actual_text_on_a_property_list_replaces_its_own_sequence` give the
-replacements by default and the drawn glyphs with the option, the three counts
-alike both ways.
+by their `/MCID`, and reading the glyphs claims the same sequences, so
+`orphans` and `unmarked` are alike both ways; `matched` counts the characters
+each reading emits, which differ where a property list's text and its glyphs
+differ in length. Fixture and known answer (FT-17.12): the pages of
+`tagged_pdf.rs`'s `actual_text_replaces_what_it_encloses_without_orphaning_it`
+and `actual_text_on_a_property_list_replaces_its_own_sequence` give the
+replacements by default and the drawn glyphs with the option, `orphans` and
+`unmarked` alike both ways, and `matched` alike on the first and one fewer
+on the second, whose two-letter text stands over one glyph.
 
 ### 5. Code or glyph-id fallback
 

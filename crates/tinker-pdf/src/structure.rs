@@ -506,6 +506,26 @@ impl StructureTree {
     /// says.
     #[must_use]
     pub fn text_for_page(&self, index: u32, page: &TextPage) -> StructuredText {
+        self.text_for_page_with(index, page, &crate::TextOptions::default())
+    }
+
+    /// [`StructureTree::text_for_page`], read as `options` asks: with
+    /// [`crate::TextOptions::ignore_actual_text`], an `/ActualText` on an
+    /// element or on a marked-content property list replaces nothing, and
+    /// every run is the glyphs its element claims, [`TextSource::Glyphs`].
+    ///
+    /// `page` is the page [`crate::Page::text_with`] read with the same
+    /// options. The counts are of its characters, by their `/MCID`, as
+    /// [`StructureTree::text_for_page`]'s are: reading the glyphs claims the
+    /// same sequences, and [`StructuredText::matched`] counts the characters
+    /// this reading emits.
+    #[must_use]
+    pub fn text_for_page_with(
+        &self,
+        index: u32,
+        page: &TextPage,
+        options: &crate::TextOptions,
+    ) -> StructuredText {
         let mut join = Join {
             index,
             unpaged_is_here: self.page_count <= 1,
@@ -517,6 +537,7 @@ impl StructureTree {
             collect: false,
             replacing: None,
             replaced: BTreeMap::new(),
+            as_drawn: options.ignore_actual_text,
         };
         join.kids(&self.kids, None, 0, false);
 
@@ -602,6 +623,7 @@ impl StructureTree {
             collect: true,
             replacing: None,
             replaced: BTreeMap::new(),
+            as_drawn: false,
         };
         elements
             .iter()
@@ -1892,6 +1914,9 @@ struct Join<'a> {
     /// What each element's `/ActualText` replaced, by the index of its node
     /// in [`Join::nodes`].
     replaced: BTreeMap<usize, Vec<TextChar>>,
+    /// Whether every `/ActualText` is passed over and the glyphs read
+    /// ([`crate::TextOptions::ignore_actual_text`]).
+    as_drawn: bool,
 }
 
 impl Join<'_> {
@@ -2029,6 +2054,7 @@ impl Join<'_> {
             .mcid_props
             .get(&(key.1, key.2))
             .and_then(|p| p.actual_text.as_ref())
+            .filter(|_| !self.as_drawn)
         {
             run.replaced = true;
             if !chars.is_some_and(|chars| chars.iter().any(|c| c.stated.is_some())) {
@@ -2049,7 +2075,7 @@ impl Join<'_> {
         // for, it was simply spelled differently. It reads only on a page that
         // holds what it replaces, the test `alt_only` makes for an `/Alt`:
         // without it, an element on page 40 is read on every page.
-        if !suppressed {
+        if !suppressed && !self.as_drawn {
             if let Some(actual) = &element.actual_text {
                 let at = self.nodes.len();
                 let held = self.holds(element);

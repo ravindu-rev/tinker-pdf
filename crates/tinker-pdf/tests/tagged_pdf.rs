@@ -11,7 +11,7 @@
 
 mod written_support;
 
-use tinker_pdf::{Document, ObjRef, StructureWarning, TextSource};
+use tinker_pdf::{Document, ObjRef, StructureWarning, TextOptions, TextSource};
 
 /// A one-page document with a structure tree.
 ///
@@ -213,6 +213,109 @@ fn actual_text_on_a_property_list_replaces_its_own_sequence() {
         "fi\ntail\n",
         "and flat extraction reads the stated text as well"
     );
+}
+
+/// **`/ActualText` is ignored when asked** (FT-17.12,
+/// `docs/design/extraction-options.md`'s option 4): the pages of
+/// `actual_text_replaces_what_it_encloses_without_orphaning_it` and
+/// `actual_text_on_a_property_list_replaces_its_own_sequence` read their
+/// replacements by default and the drawn glyphs with
+/// `TextOptions::ignore_actual_text` — the flat text in logical and in content
+/// order, and the structured view through `text_for_page_with`, every run
+/// `TextSource::Glyphs` with its glyphs to select — while each character keeps
+/// the span it is in and the page its span's text. `orphans` and `unmarked`
+/// are alike both ways, and `matched` counts the characters each reading
+/// emits: alike for the element's text, which the flat text never places,
+/// and one fewer for the property list's two-letter text over one glyph.
+#[test]
+fn actual_text_is_ignored_when_asked() {
+    let ignore = TextOptions {
+        ignore_actual_text: true,
+        ..TextOptions::default()
+    };
+    let as_drawn_in_content_order = TextOptions {
+        content_order: true,
+        ..ignore
+    };
+    let characters =
+        |text: &tinker_pdf::TextPage| -> usize { text.lines().iter().map(|l| l.chars.len()).sum() };
+
+    // On the element: the flat text reads the glyphs either way.
+    let doc = Document::open(build(
+        "",
+        "/K 10 0 R",
+        &format!("{}{}", marked(0, 40, "o"), marked(1, 20, "tail")),
+        "10 0 obj\n<< /S /Document /Pg 3 0 R /K [11 0 R 12 0 R] >>\nendobj\n\
+         11 0 obj\n<< /S /Span /Pg 3 0 R /ActualText (ffi) /K [0] >>\nendobj\n\
+         12 0 obj\n<< /S /P /Pg 3 0 R /K [1] >>\nendobj\n",
+    ))
+    .expect("it opens");
+    let page = doc.page(0).expect("a page");
+    let tree = doc.structure().expect("a structure tree");
+    let (stated, drawn) = (page.text(), page.text_with(&ignore));
+    assert_eq!(stated.plain_text(), "o\ntail\n");
+    assert_eq!(drawn.plain_text(), "o\ntail\n");
+    let replaced = tree.text_for_page(0, &stated);
+    let glyphs = tree.text_for_page_with(0, &drawn, &ignore);
+    assert_eq!(replaced.plain_text(), "ffi\ntail\n");
+    assert_eq!(glyphs.plain_text(), "o\ntail\n");
+    assert_eq!(replaced.nodes[0].source, TextSource::ActualText);
+    assert!(glyphs.nodes.iter().all(|n| n.source == TextSource::Glyphs));
+    assert_eq!(
+        glyphs.nodes[0].chars.len(),
+        1,
+        "the glyph is there to select"
+    );
+    assert_eq!(
+        (glyphs.matched, glyphs.orphans, glyphs.unmarked),
+        (replaced.matched, replaced.orphans, replaced.unmarked)
+    );
+    assert_eq!(glyphs.orphans, 0);
+
+    // On the property list: the flat text states it by default.
+    let content = "/Span << /MCID 0 /ActualText (fi) >> BDC \
+                   BT /F0 12 Tf 5 40 Td (o) Tj ET EMC\n"
+        .to_string()
+        + &marked(1, 20, "tail");
+    let doc = Document::open(build(
+        "",
+        "/K 10 0 R",
+        &content,
+        "10 0 obj\n<< /S /Document /Pg 3 0 R /K [11 0 R 12 0 R] >>\nendobj\n\
+         11 0 obj\n<< /S /Span /Pg 3 0 R /K [0] >>\nendobj\n\
+         12 0 obj\n<< /S /P /Pg 3 0 R /K [1] >>\nendobj\n",
+    ))
+    .expect("it opens");
+    let page = doc.page(0).expect("a page");
+    let tree = doc.structure().expect("a structure tree");
+    let (stated, drawn) = (page.text(), page.text_with(&ignore));
+    assert_eq!(stated.plain_text(), "fi\ntail\n");
+    assert_eq!(drawn.plain_text(), "o\ntail\n");
+    let in_content_order = TextOptions {
+        content_order: true,
+        ..TextOptions::default()
+    };
+    assert_eq!(page.text_with(&in_content_order).plain_text(), "fi\ntail\n");
+    assert_eq!(
+        page.text_with(&as_drawn_in_content_order).plain_text(),
+        "o\ntail\n"
+    );
+    assert_eq!(drawn.stated, ["fi"], "the span is still recorded");
+    let o = &drawn.lines()[0].chars[0];
+    assert_eq!((o.text.as_str(), o.stated, o.mcid), ("o", Some(0), Some(0)));
+    let replaced = tree.text_for_page(0, &stated);
+    let glyphs = tree.text_for_page_with(0, &drawn, &ignore);
+    assert_eq!(replaced.plain_text(), "fi\ntail\n");
+    assert_eq!(glyphs.plain_text(), "o\ntail\n");
+    assert_eq!(replaced.nodes[0].source, TextSource::ActualText);
+    assert!(glyphs.nodes.iter().all(|n| n.source == TextSource::Glyphs));
+    assert_eq!(
+        (glyphs.orphans, glyphs.unmarked),
+        (replaced.orphans, replaced.unmarked)
+    );
+    assert_eq!(replaced.matched, characters(&stated), "f, i and tail");
+    assert_eq!(glyphs.matched, characters(&drawn), "o and tail");
+    assert_eq!(glyphs.matched + 1, replaced.matched);
 }
 
 /// An element's `/ActualText` reads on the page that holds what it replaces

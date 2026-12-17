@@ -625,7 +625,13 @@ and off the line are kept apart (`text_order::Readings`).
 **Stated text.** An `/ActualText` on a marked-content property list (14.9.4),
 with an `/MCID` or without, replaces the glyphs it encloses in `Page::text`,
 in either order `Page::text_with` gives, and so in search, the structured
-view and the text writers (ruling 14). `TextDevice` holds each glyph to the
+view and the text writers (ruling 14). `TextOptions::ignore_actual_text`, the
+design's option 4, reads the glyphs instead: the facade places no span's
+text and keeps no span's glyphs on its first line alone
+(`text_order::into_logical_order_as_drawn`, and no
+`state_in_content_order`), so every unit is read as drawn, in either order,
+while each character keeps its span (`TextChar::stated`) and the page its
+spans' texts (`TextPage::stated`). `TextDevice` holds each glyph to the
 outermost span open when it was shown (`TextChar::stated`, an index into
 `TextPage::stated`), since a span replaces everything inside it, the spans
 inside it too. A line all of whose glyphs one span holds reads as the span's
@@ -1342,7 +1348,15 @@ Each of these properties is a design decision:
 - **It is a join, never a second extractor.** `text_for_page` takes the
   `TextPage` `page.text()` already produced. Two extractors would be two
   answers about one page, and the first bug would be a caller finding text
-  in one that the other does not have.
+  in one that the other does not have. `text_for_page_with(index, page,
+  &options)` joins the page `page.text_with(&options)` read: with
+  `ignore_actual_text`, neither an element's nor a property list's
+  `/ActualText` replaces anything, and every run is the glyphs its element
+  claims, `TextSource::Glyphs`. The counts are of the page's characters by
+  their `/MCID` either way: the same sequences are claimed, so `orphans` and
+  `unmarked` are alike, and `matched` counts the characters the reading
+  emits, the glyphs where a property list's text stood (`tagged_pdf.rs`'s
+  `actual_text_is_ignored_when_asked`).
 - **Nodes are runs, not elements.** An element's content and its child
   elements interleave — `/P [ 3 /Span[4] 5 ]` reads 3, then 4, then 5 —
   so one node per element would have to report 3 and 5 together and put 4

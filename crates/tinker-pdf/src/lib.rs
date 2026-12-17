@@ -4319,10 +4319,14 @@ impl Page {
     /// the operation is counting.
     fn text_ordered(&self, options: &TextOptions, work: Option<&Arc<stats::Work>>) -> TextPage {
         let (mut page, held) = self.text_in_content_order(options, work);
+        // Each `/ActualText` span's text is placed where its glyphs stand,
+        // unless the caller reads the glyphs (14.9.4).
         if options.content_order {
-            text_order::state_in_content_order(&mut page);
+            if !options.ignore_actual_text {
+                text_order::state_in_content_order(&mut page);
+            }
         } else {
-            self.put_in_logical_order(&mut page);
+            self.put_in_logical_order_reading(&mut page, options.ignore_actual_text);
         }
         // The boxes a box option asked for go in once the page is read with
         // the em box, so they change no decision ruling 14 makes; and the
@@ -4338,9 +4342,21 @@ impl Page {
     /// declare one (`structure::declared_directions`), which is looked up
     /// only for a page with a line that holds a right-to-left character.
     pub(crate) fn put_in_logical_order(&self, page: &mut TextPage) {
+        self.put_in_logical_order_reading(page, false);
+    }
+
+    /// [`Page::put_in_logical_order`], every unit read as drawn and no
+    /// `/ActualText` placed where `as_drawn` says so
+    /// ([`TextOptions::ignore_actual_text`]).
+    fn put_in_logical_order_reading(&self, page: &mut TextPage, as_drawn: bool) {
         let sequences = text_order::sequences_read(page);
         let declared = structure::declared_directions(&self.doc, self.inner.reference, &sequences);
-        text_order::into_logical_order(page, Some(text_order::Declared::BySequence(&declared)));
+        let declared = Some(text_order::Declared::BySequence(&declared));
+        if as_drawn {
+            text_order::into_logical_order_as_drawn(page, declared);
+        } else {
+            text_order::into_logical_order(page, declared);
+        }
     }
 
     /// What the content stream showed, in the order it showed it, read as

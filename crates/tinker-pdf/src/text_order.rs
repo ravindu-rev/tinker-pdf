@@ -176,6 +176,13 @@ pub struct TextOptions {
     /// tab, a no-break space, an ideographic space — as U+0020, one for one.
     /// `false`, the default, keeps white space as the page states it.
     pub normalize_whitespace: bool,
+    /// Read the glyphs an `/ActualText` on a marked-content property list
+    /// encloses rather than its text (14.9.4): every unit is read as drawn
+    /// and no stated text is placed, though each character still carries the
+    /// span it is in ([`TextChar::stated`](crate::TextChar::stated)) and the
+    /// page its spans' texts. `false`, the default, reads what the page
+    /// states. [`crate::StructureTree::text_for_page_with`] reads it too.
+    pub ignore_actual_text: bool,
     /// Insert a space where two glyphs on a horizontal line stand more than
     /// 0.15 of an em apart along it and no white space was drawn between
     /// them, so a producer that positions its words with `TJ` reads as
@@ -236,7 +243,17 @@ impl Declared<'_> {
 /// page declares where it declares one, and returns how many lines it
 /// changed.
 pub(crate) fn into_logical_order(page: &mut TextPage, declared: Option<Declared<'_>>) -> usize {
-    in_logical_order(page, None, declared)
+    in_logical_order(page, None, declared, false)
+}
+
+/// [`into_logical_order`], every unit read as drawn: no `/ActualText` span's
+/// glyphs are kept on its first line alone and no span's text is placed
+/// ([`TextOptions::ignore_actual_text`]); each character keeps its span.
+pub(crate) fn into_logical_order_as_drawn(
+    page: &mut TextPage,
+    declared: Option<Declared<'_>>,
+) -> usize {
+    in_logical_order(page, None, declared, true)
 }
 
 /// [`into_logical_order`], asking `known` for each line's reading before
@@ -248,7 +265,7 @@ pub(crate) fn into_logical_order_knowing(
     known: &mut Readings,
     declared: Option<Declared<'_>>,
 ) -> usize {
-    in_logical_order(page, Some(known), declared)
+    in_logical_order(page, Some(known), declared, false)
 }
 
 /// The `(stream, /MCID)` of each character in a block of `page` that holds a
@@ -269,11 +286,13 @@ pub(crate) fn sequences_read(page: &TextPage) -> BTreeSet<(u64, u32)> {
 }
 
 /// [`into_logical_order`], each line's reading asked of `known` where there
-/// is one.
+/// is one, and every unit read as drawn where `as_drawn` says so
+/// ([`into_logical_order_as_drawn`]).
 fn in_logical_order(
     page: &mut TextPage,
     mut known: Option<&mut Readings>,
     declared: Option<Declared<'_>>,
+    as_drawn: bool,
 ) -> usize {
     let mut changed = 0usize;
     // The stated texts are read beside the blocks as they change, so they
@@ -288,7 +307,7 @@ fn in_logical_order(
         changed += joined;
         reads.push(read);
     }
-    let elsewhere = if stated.is_empty() {
+    let elsewhere = if stated.is_empty() || as_drawn {
         BTreeMap::new()
     } else {
         keep_stated_on_first_line(blocks, Some(&mut reads))
@@ -296,6 +315,7 @@ fn in_logical_order(
     let texts = Stated {
         texts: &stated,
         elsewhere: Some(&elsewhere),
+        as_drawn,
     };
     for (block, mut read) in blocks.iter_mut().zip(reads) {
         for (at, line) in block.lines.iter_mut().enumerate() {
@@ -331,6 +351,7 @@ pub(crate) fn state_in_content_order(page: &mut TextPage) {
     let texts = Stated {
         texts: &stated,
         elsewhere: Some(&elsewhere),
+        as_drawn: false,
     };
     for line in blocks.iter_mut().flat_map(|block| block.lines.iter_mut()) {
         state_in_place(line, texts);
@@ -422,6 +443,9 @@ struct Stated<'a> {
     texts: &'a [String],
     /// Each span's glyphs on lines after its first, a line's at a time.
     elsewhere: Option<&'a BTreeMap<u32, Vec<Vec<TextChar>>>>,
+    /// Whether every unit is read as drawn and no span's text is placed
+    /// ([`TextOptions::ignore_actual_text`]).
+    as_drawn: bool,
 }
 
 impl<'a> Stated<'a> {
@@ -1339,7 +1363,8 @@ fn logical_line_reading(
     declared: Option<BaseDirection>,
     reading_of: impl FnOnce(&[&str]) -> DrawnReading,
 ) -> bool {
-    let held = line.chars.iter().any(|c| c.stated.is_some());
+    // Read as drawn, a span is its glyphs, which are read as any are.
+    let held = !stated.as_drawn && line.chars.iter().any(|c| c.stated.is_some());
     if line.wmode == WritingMode::Vertical || !holds_rtl(&line.chars) {
         return held && state_in_place(line, stated);
     }
@@ -1349,6 +1374,7 @@ fn logical_line_reading(
         .chars
         .first()
         .and_then(|c| c.stated)
+        .filter(|_| held)
         .filter(|span| line.chars.iter().all(|c| c.stated == Some(*span)));
     if let Some(span) = whole {
         let text = stated.text(span);
