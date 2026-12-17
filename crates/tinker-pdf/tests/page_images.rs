@@ -552,6 +552,156 @@ fn an_image_in_a_tiling_cell_is_listed_with_its_pattern() {
     }
 }
 
+/// A stream object `num` of `entries` holding `data`, for [`written`].
+fn object(num: u32, entries: &str, data: &[u8]) -> Vec<u8> {
+    let mut out = format!(
+        "{num} 0 obj\n<< {entries} /Length {} >>\nstream\n",
+        data.len()
+    )
+    .into_bytes();
+    out.extend_from_slice(data);
+    out.extend_from_slice(b"\nendstream\nendobj\n");
+    out
+}
+
+/// A one-by-one grey image XObject of one sample, for [`written`].
+fn grey_pixel(num: u32, sample: u8, extra: &str) -> Vec<u8> {
+    object(
+        num,
+        &format!(
+            "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray \
+             /BitsPerComponent 8 {extra}"
+        ),
+        &[sample],
+    )
+}
+
+/// A soft mask's transparency group form, for [`written`].
+fn mask_group(num: u32, extra: &str, content: &[u8]) -> Vec<u8> {
+    object(
+        num,
+        &format!(
+            "/Type /XObject /Subtype /Form /BBox [0 0 100 100] \
+             /Group << /S /Transparency /CS /DeviceGray >> {extra}"
+        ),
+        content,
+    )
+}
+
+/// **An image in a soft mask's group is listed** (FT-28.2): an image only a
+/// luminosity group draws, named in the group's own `/Resources`, is listed
+/// with the placement its `cm`, `/G`'s `/Matrix` and the CTM at the `gs` that
+/// installs the mask give (11.6.5.2) and `ImagePath::SoftMask` naming the
+/// group; a group with no `/Resources` of its own names what the scope that
+/// set it names (8.10.1), so an image a form of the page draws there is
+/// found, and so is one a form only the group's own `/Resources` names draws;
+/// the page's scope is the page's again once the group has run; `/SMask
+/// /None` runs nothing and lists nothing; and an image XObject's own `/SMask`
+/// image stays its `soft_mask`, gains no placement and is not listed apart.
+#[test]
+fn an_image_in_a_soft_mask_group_is_listed() {
+    let mut objects = Vec::new();
+    objects.extend_from_slice(
+        b"5 0 obj\n<< /Type /ExtGState /SMask << /Type /Mask /S /Luminosity /G 6 0 R >> >>\n\
+          endobj\n",
+    );
+    objects.extend(mask_group(
+        6,
+        "/Matrix [2 0 0 2 10 20] /Resources << /XObject << /Inner 7 0 R >> >>",
+        b"q 4 0 0 4 1 1 cm /Inner Do Q",
+    ));
+    objects.extend(grey_pixel(7, 0x17, "/SMask 8 0 R"));
+    objects.extend(grey_pixel(8, 0x80, ""));
+    objects.extend_from_slice(
+        b"9 0 obj\n<< /Type /ExtGState /SMask << /Type /Mask /S /Luminosity /G 10 0 R >> >>\n\
+          endobj\n",
+    );
+    objects.extend(mask_group(10, "", b"q 1 0 0 1 3 3 cm /Fm0 Do Q"));
+    objects.extend(object(
+        11,
+        "/Type /XObject /Subtype /Form /BBox [0 0 100 100] \
+         /Resources << /XObject << /ViaPage 12 0 R >> >>",
+        b"q 5 0 0 5 0 0 cm /ViaPage Do Q",
+    ));
+    objects.extend(grey_pixel(12, 0x2B, ""));
+    objects.extend_from_slice(
+        b"13 0 obj\n<< /Type /ExtGState /SMask << /Type /Mask /S /Luminosity /G 14 0 R >> >>\n\
+          endobj\n",
+    );
+    objects.extend(mask_group(
+        14,
+        "/Resources << /XObject << /Fm1 15 0 R >> >>",
+        b"/Fm1 Do",
+    ));
+    objects.extend(object(
+        15,
+        "/Type /XObject /Subtype /Form /BBox [0 0 100 100] \
+         /Resources << /XObject << /OnlyGroup 16 0 R >> >>",
+        b"q 6 0 0 6 0 0 cm /OnlyGroup Do Q",
+    ));
+    objects.extend(grey_pixel(16, 0x3C, ""));
+    objects.extend_from_slice(b"17 0 obj\n<< /Type /ExtGState /SMask /None >>\nendobj\n");
+    objects.extend(grey_pixel(18, 0x4D, ""));
+    let bytes = written(
+        200,
+        300,
+        "<< /ExtGState << /GS0 5 0 R /GS1 9 0 R /GS2 13 0 R /GS3 17 0 R >> \
+         /XObject << /Fm0 11 0 R /Page 18 0 R >> >>",
+        b"q 1 0 0 1 100 200 cm /GS0 gs Q\n\
+          q 2 0 0 2 0 0 cm /GS1 gs Q\n\
+          q /GS2 gs /GS3 gs Q\n\
+          q 7 0 0 7 50 60 cm /Page Do Q",
+        &objects,
+    );
+    let document = Document::open(bytes).expect("it opens");
+    let images = document.page(0).expect("a page").images();
+    let names: Vec<&[u8]> = images.iter().map(|image| image.name.as_slice()).collect();
+    assert_eq!(
+        names,
+        [b"Inner".as_slice(), b"ViaPage", b"OnlyGroup", b"Page"],
+        "{images:#?}"
+    );
+    let group = |num| ImagePath::SoftMask {
+        group: tinker_pdf::ObjRef { num, gen: 0 },
+    };
+    let (inner, via_page, only_group, page) = (&images[0], &images[1], &images[2], &images[3]);
+    exactly(inner, 8, 1, &[0x17]);
+    exactly(via_page, 8, 1, &[0x2B]);
+    exactly(only_group, 8, 1, &[0x3C]);
+    exactly(page, 8, 1, &[0x4D]);
+    // `cm`, then `/G`'s `/Matrix`, then the CTM at the `gs`.
+    assert_eq!(inner.placements, [[8.0, 0.0, 0.0, 8.0, 112.0, 222.0]]);
+    assert_eq!(inner.paths, [group(6)]);
+    assert_eq!(via_page.placements, [[10.0, 0.0, 0.0, 10.0, 6.0, 6.0]]);
+    assert_eq!(via_page.paths, [group(10)]);
+    assert_eq!(only_group.placements, [[6.0, 0.0, 0.0, 6.0, 0.0, 0.0]]);
+    assert_eq!(only_group.paths, [group(14)]);
+    assert_eq!(page.placements, [[7.0, 0.0, 0.0, 7.0, 50.0, 60.0]]);
+    assert_eq!(page.paths, [ImagePath::Content]);
+
+    let soft = inner
+        .soft_mask
+        .as_deref()
+        .expect("the image's own soft mask");
+    assert_eq!(soft.samples, [0x80]);
+    assert_eq!(soft.reference, Some(tinker_pdf::ObjRef { num: 8, gen: 0 }));
+    assert!(soft.placements.is_empty() && soft.paths.is_empty());
+
+    // `/SMask /None` removes a mask; it runs no group.
+    let mut objects = Vec::new();
+    objects.extend_from_slice(b"5 0 obj\n<< /Type /ExtGState /SMask /None >>\nendobj\n");
+    objects.extend(grey_pixel(6, 0x11, ""));
+    let none = written(
+        100,
+        100,
+        "<< /ExtGState << /GS0 5 0 R >> /XObject << /Im0 6 0 R >> >>",
+        b"/GS0 gs",
+        &objects,
+    );
+    let document = Document::open(none).expect("it opens");
+    assert!(document.page(0).expect("a page").images().is_empty());
+}
+
 /// An inline image is reported as itself — no reference, its own samples —
 /// and one naming a page colour space resource finds it (8.9.7).
 #[test]

@@ -745,10 +745,12 @@ fn the_shape_that_stalled_a_page_renders_in_work_linear_in_it() {
 ///   and from the mask's group the page sets) and the mask's group three
 ///   times (from each of `/Knock`'s copies, and from the page) — eight
 ///   copies of the page's operators, each drawing `/Grp` once and asking for
-///   `/Knock` once;
-/// - text and image extraction decline the mask, as a device that keeps no
-///   pixels does, so they run the page's content and `/Knock` once each, and
-///   ask for `/Knock` three times.
+///   `/Knock` once; image extraction runs the mask's group as the render
+///   does, since an image a soft mask's group draws is listed, and lists
+///   nothing here, `/Grp`'s object being no image;
+/// - text extraction declines the mask, as a device that keeps no pixels
+///   does, so it runs the page's content and `/Knock` once each, and asks for
+///   `/Knock` three times.
 ///
 /// The stream decodes follow from the list above: `/Knock` once, at its first
 /// `Do`, every later one, the refused ones included, handed that decode,
@@ -792,6 +794,7 @@ fn a_form_that_draws_itself_renders_in_work_its_page_bounds() {
         assert_eq!(stats.most_decoded_stream, content, "{what}: {stats:?}");
         assert_eq!(stats.most_decodes_of_one_stream, 2, "{what}: {stats:?}");
     }
+    assert!(page.images().is_empty(), "`/Grp`'s object is no image");
 }
 
 /// A tiling pattern's cell is drawn by a renderer of its own over a scope of

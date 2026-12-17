@@ -28,9 +28,12 @@
 //!
 //! The page's content and every form XObject it draws, through the same
 //! interpreter the renderer and the text extractor use, with a device that
-//! follows form scopes the way the renderer's does. An image drawn by a
-//! tiling pattern's cell, a soft-mask group or an annotation's appearance is
-//! not a drawing of *this page's content* and is not listed.
+//! follows form scopes the way the renderer's does; the cell of each tiling
+//! pattern a fill, a stroke or a glyph paints with; and the group of each soft
+//! mask a `gs` installs, which the interpreter runs at that `gs` once the
+//! device accepts it (11.6.5.2). [`PageImage::paths`] says which drew each
+//! placement. An image drawn by an annotation's appearance belongs to the
+//! annotation and is not listed.
 //!
 //! # The space as stated and the space as painted
 //!
@@ -46,7 +49,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use tinker_pdf_content::{
-    interpret, Device, FontSource, Glyph, GraphicsState, ImageRef, Matrix, PathSegment,
+    interpret, Device, FontSource, Glyph, GraphicsState, ImageRef, MaskGroup, Matrix, PathSegment,
 };
 use tinker_pdf_cos::ObjRef;
 
@@ -135,8 +138,9 @@ pub struct PageImage {
     /// content order, so an image drawn twice is listed once with two.
     pub placements: Vec<[f64; 6]>,
     /// What drew each of [`Self::placements`], one each, in the same order:
-    /// the page's content, or the cell of a tiling pattern the page paints
-    /// with, whose placement is the origin cell's. Empty for a mask.
+    /// the page's content, the cell of a tiling pattern the page paints
+    /// with, whose placement is the origin cell's, or the group of a soft
+    /// mask a `gs` installs. Empty for a mask.
     pub paths: Vec<ImagePath>,
     /// Why the samples could not be decoded, when they could not.
     pub refused: Option<String>,
@@ -188,6 +192,17 @@ pub enum ImagePath {
         xstep: f64,
         /// `/YStep`.
         ystep: f64,
+    },
+    /// The group of a soft mask (11.6.5) that a `gs` on the page installs:
+    /// the transparency group XObject its `/SMask` dictionary's `/G` names,
+    /// which the interpreter runs at that `gs` (11.6.5.2). The placement is
+    /// where the group draws the image there — its `cm` onto `/G`'s
+    /// `/Matrix` onto the CTM at the `gs` — in default user space; the mask
+    /// it makes shapes what the page paints after, and the image is not
+    /// painted itself.
+    SoftMask {
+        /// The group's stream, `/G`.
+        group: ObjRef,
     },
 }
 
@@ -324,7 +339,8 @@ pub enum ImageMask {
 ///
 /// It keeps its own resource scope and swaps it at a form's `begin_form` and
 /// `end_form`, as the renderer's device does, because an image named inside a
-/// form is named in the form's `/Resources` and not the page's.
+/// form is named in the form's `/Resources` and not the page's — and at a
+/// soft mask's `begin_soft_mask` and `end_soft_mask`, for its group's.
 struct Collector {
     scope: Arc<PageResources>,
     outer: Vec<Option<Arc<PageResources>>>,
@@ -339,9 +355,9 @@ struct Collector {
     /// each, however often it is painted, and a cell that paints with its
     /// own pattern is not walked again (ruling 1).
     walked: Vec<(ObjRef, Option<Arc<PageResources>>)>,
-    /// The cells being walked, innermost last: what an image drawn now was
-    /// drawn by ([`ImagePath`]).
-    cells: Vec<ImagePath>,
+    /// The tiling cells and soft masks' groups being run, innermost last:
+    /// what an image drawn now was drawn by ([`ImagePath`]).
+    paths: Vec<ImagePath>,
 }
 
 #[cfg(test)]
@@ -361,8 +377,12 @@ impl Collector {
     /// (8.7.2) — in the pattern's own `/Resources` or the painting scope
     /// (8.7.3.2), every image it draws placed by it.
     fn walk_cell(&mut self, name: &[u8], state: &GraphicsState) {
-        let deep = u32::try_from(self.cells.len()).unwrap_or(u32::MAX);
-        if deep >= tinker_pdf_render::MAX_PATTERN_DEPTH {
+        let deep = self
+            .paths
+            .iter()
+            .filter(|path| matches!(path, ImagePath::TilingCell { .. }))
+            .count();
+        if u32::try_from(deep).unwrap_or(u32::MAX) >= tinker_pdf_render::MAX_PATTERN_DEPTH {
             return;
         }
         let Some(walk) = self.scope.cell_walk(name) else {
@@ -389,19 +409,20 @@ impl Collector {
         CELL_WALKS.with(|walks| walks.set(walks.get() + 1));
         let cell_scope = walk.own.unwrap_or_else(|| Arc::clone(&self.scope));
         let outer = std::mem::replace(&mut self.scope, Arc::clone(&cell_scope));
-        self.cells.push(ImagePath::TilingCell {
+        self.paths.push(ImagePath::TilingCell {
             pattern: walk.reference,
             xstep: walk.tiling.xstep,
             ystep: walk.tiling.ystep,
         });
         interpret(&walk.content, origin, self, &*cell_scope);
-        self.cells.pop();
+        self.paths.pop();
         self.scope = outer;
     }
 
-    /// What draws an image now: the innermost cell walked, or the content.
+    /// What draws an image now: the innermost cell walked or mask group run,
+    /// or the content.
     fn path(&self) -> ImagePath {
-        self.cells.last().copied().unwrap_or(ImagePath::Content)
+        self.paths.last().copied().unwrap_or(ImagePath::Content)
     }
 }
 
@@ -488,6 +509,42 @@ impl Device for Collector {
         }
     }
 
+    // 11.6.5.2: a soft mask's group is run at the `gs` that installs it, and
+    // accepting it is what makes the interpreter run it. The group is a form
+    // XObject, so it names what its own `/Resources` hold, or what the scope
+    // that set the `gs` holds where it has none (8.10.1) — the question the
+    // interpreter asks the scope at the same seam.
+    fn begin_soft_mask(
+        &mut self,
+        mask: &MaskGroup,
+        _bbox: &[PathSegment],
+        _state: &GraphicsState,
+    ) -> bool {
+        // `/G` is a reference, or the `gs` sets no mask, and `Form::stream`
+        // packs it as `structure::stream_id` does: the object's number above
+        // the low sixteen bits, its generation in them. A group with no
+        // identity is not one a page's `gs` names, and is not run.
+        if mask.form.stream == 0 {
+            return false;
+        }
+        let Ok(num) = u32::try_from(mask.form.stream >> 16) else {
+            return false;
+        };
+        let group = ObjRef::new(num, (mask.form.stream & 0xFFFF) as u16);
+        let nested = FontSource::mask_scope(&*self.scope, mask.form.stream);
+        self.outer
+            .push(nested.map(|scope| std::mem::replace(&mut self.scope, scope)));
+        self.paths.push(ImagePath::SoftMask { group });
+        true
+    }
+
+    fn end_soft_mask(&mut self) {
+        self.paths.pop();
+        if let Some(Some(outer)) = self.outer.pop() {
+            self.scope = outer;
+        }
+    }
+
     // Table 121: an image a Type 3 glyph's procedure draws is named in its
     // font's own `/Resources` where it has them.
     fn begin_type3_glyph(&mut self, font: u64) {
@@ -511,8 +568,9 @@ impl Page {
     /// placement — once for each space it is drawn in, where a scope puts a
     /// default space in for it and another does not; each inline image is its
     /// own entry. Images inside form XObjects are included, found through the
-    /// form's own resources. See [`PageImage`] for what the samples are and
-    /// are not.
+    /// form's own resources, and so are those a tiling pattern's cell or a
+    /// soft mask's group draws, each placement's [`ImagePath`] saying which.
+    /// See [`PageImage`] for what the samples are and are not.
     ///
     /// An image the page's configuration hides — an `/OC` it is drawn under,
     /// or its own — is listed like any other: the list is of what the page's
@@ -554,7 +612,7 @@ impl Page {
             images: Vec::new(),
             listed: BTreeMap::new(),
             walked: Vec::new(),
-            cells: Vec::new(),
+            paths: Vec::new(),
         };
         interpret(&content, Matrix::IDENTITY, &mut collector, &*resources);
         collector.images
@@ -695,5 +753,61 @@ mod tests {
 
         let selected = crate::Document::open(document(b"/Pattern cs /P0 scn")).expect("it opens");
         assert!(selected.page(0).expect("a page").images().is_empty());
+    }
+
+    /// **A mask's group places its image each time a `gs` runs it**
+    /// (FT-28.2): a page that sets one soft mask at two transforms, and a
+    /// tiling cell it paints with that sets it again, lists the group's image
+    /// once with three placements — each the group's `cm` at the CTM of the
+    /// `gs` that ran it, the cell's at the cell's origin — each drawn by the
+    /// group, the innermost of what was running.
+    #[test]
+    fn a_mask_group_places_its_image_each_time_a_gs_runs_it() {
+        let bytes = pdf(&[
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] \
+              /Resources << /ExtGState << /GS0 5 0 R >> /Pattern << /P0 7 0 R >> >> \
+              /Contents 4 0 R >>"
+                .to_vec(),
+            stream(
+                "",
+                b"q 1 0 0 1 10 0 cm /GS0 gs Q q 1 0 0 1 20 0 cm /GS0 gs Q \
+                  /Pattern cs /P0 scn 0 0 50 50 re f",
+            ),
+            b"<< /Type /ExtGState /SMask << /Type /Mask /S /Luminosity /G 6 0 R >> >>".to_vec(),
+            stream(
+                "/Type /XObject /Subtype /Form /BBox [0 0 10 10] \
+                 /Group << /S /Transparency /CS /DeviceGray >> \
+                 /Resources << /XObject << /Im0 8 0 R >> >>",
+                b"q 2 0 0 2 0 0 cm /Im0 Do Q",
+            ),
+            stream(
+                "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 10 10] \
+                 /XStep 10 /YStep 10 /Matrix [1 0 0 1 3 4] \
+                 /Resources << /ExtGState << /GS0 5 0 R >> >>",
+                b"/GS0 gs",
+            ),
+            stream(
+                "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray \
+                 /BitsPerComponent 8",
+                &[0x60],
+            ),
+        ]);
+        let doc = crate::Document::open(bytes).expect("it opens");
+        let images = doc.page(0).expect("a page").images();
+        assert_eq!(images.len(), 1, "{images:#?}");
+        assert_eq!(
+            images[0].placements,
+            [
+                [2.0, 0.0, 0.0, 2.0, 10.0, 0.0],
+                [2.0, 0.0, 0.0, 2.0, 20.0, 0.0],
+                [2.0, 0.0, 0.0, 2.0, 3.0, 4.0],
+            ]
+        );
+        let group = ImagePath::SoftMask {
+            group: ObjRef { num: 6, gen: 0 },
+        };
+        assert_eq!(images[0].paths, [group, group, group]);
     }
 }

@@ -276,12 +276,26 @@ renderer anchors the lattice (8.7.2) — in the pattern's own `/Resources`, or i
 the painting scope where it brings none (8.7.3.2). Each image the cell draws is
 listed as the content's are, its placement the origin cell's in default user
 space. `PageImage::paths` says what drew each placement, one each in the same
-order: `ImagePath::Content`, or `ImagePath::TilingCell { pattern, xstep,
-ystep }`, the pattern's stream and steps. A pattern selected and never painted
-walks nothing, a cell that paints with its own pattern is not walked again
-(ruling 1), and walks nest no deeper than a render's patterns
-(`MAX_PATTERN_DEPTH`). What is not walked: images inside a soft-mask group or
-an annotation appearance, which are not drawings of the page's own content.
+order: `ImagePath::Content`, `ImagePath::TilingCell { pattern, xstep, ystep }`,
+the pattern's stream and steps, or `ImagePath::SoftMask { group }`, below. A
+pattern selected and never painted walks nothing, a cell that paints with its
+own pattern is not walked again (ruling 1), and walks nest no deeper than a
+render's patterns (`MAX_PATTERN_DEPTH`).
+
+**Images in a soft mask's group.** The collector accepts `begin_soft_mask`,
+so the interpreter runs each `/SMask` group at the `gs` that installs it
+(11.6.5.2), as it runs one for the renderer — in the group's own `/Resources`,
+or the scope that set the `gs` where it has none (8.10.1) — and the collector
+names what the group draws in the same scope, switching at `begin_soft_mask`
+and `end_soft_mask` with `FontSource::mask_scope` as it switches at a form with
+`form_scope`. Each image the group draws is listed as the content's are, its
+placement the CTM at its `Do` inside the group — its `cm` onto `/G`'s
+`/Matrix` onto the CTM at the `gs` — and its path `ImagePath::SoftMask {
+group }`, `/G`'s stream; a `gs` that installs the mask twice runs the group
+twice and places the image twice, and the innermost of a cell and a group
+running draws it. `/SMask /None` runs nothing, and an image XObject's own
+`/SMask` image stays its `soft_mask`, listed with it and never placed. What is
+not walked: an annotation's appearance, which belongs to the annotation.
 
 `tpdf images <file> [--out DIR]` is the same list from the command line, a
 wrapper with no logic of its own (ruling 11): a line per image with its
@@ -1789,7 +1803,7 @@ crate has an API of its own; see [architecture](../architecture.md).
 | An `/MCR` carrying `/StmOwn` without the `/Stm` it qualifies | `StructureWarning::StreamOwnerWithoutStream { element, owner }` | Table 324 permits the owner only beside a stream; an owner alone names the owner of a stream nobody named, so it is dropped | 14.7.4.2 |
 | An `/MCR` with no `/Stm` whose `/MCID` is in no page-stream sequence but in exactly one other stream on the page | `StructureWarning::ContentStreamAssumed { page, mcid }` | a producer that tags content inside a form and omits `/Stm` writes something 14.7.4.2 does not define; where one reading exists it is taken and named, and where two streams share the identifier it is refused, because that is the collision `/Stm` exists to resolve | 14.7.4.2 |
 | A marked-content sequence in a stream `/StmOwn` says another object owns — an annotation's `/AP` | — | page text extraction runs the page's stream and the forms it invokes, never an annotation's appearance, so such a reference matches nothing here rather than taking whatever else shares its number; `Page::annotation_text` reads an appearance's text apart, its sequences in the appearance stream, and the structured view joining it is roadmap | 14.7.4.2, 12.5.5; [ROADMAP](../ROADMAP.md) FT-27 |
-| Images inside a soft-mask group or an annotation appearance | `Page::images()` does not list them | neither is a drawing of the page's content: the renderer reaches a mask group through its own device, not through the interpreter's `Do`, and an appearance belongs to the annotation | 11.6.5, 12.5.5 |
+| Images inside an annotation appearance | `Page::images()` does not list them | an appearance belongs to the annotation, not to the page's content | 12.5.5 |
 | A JPEG 2000 image's own opacity channel in extraction | `PageImage::samples` holds the colour channels only | `/SMaskInData` decides what the channel means (8.9.5.4), and a soft mask carried out of the codestream is not an `/SMask` image the type can name; the renderer applies it | 8.9.5.4 |
 | A table attribute with a value Table 349 does not define — a `/Scope` that is not `/Row`, `/Column` or `/Both`, a span below one, a `/Headers` entry that is not a string | `StructureWarning::AttributeIgnored { element, owner, key }` | read as absent rather than guessed at; the element and its other attributes are read as usual, so a table whose headers head nothing stays distinguishable from one that said something this reader could not read | 14.8.5.7 |
 | More than 2^20 `/A`, `/Headers` and `/AF` entries across one structure tree (`MAX_STRUCTURE_VALUES`) | `StructureWarning::ValuesCapped`, once | a per-array cap does not bound them: one array shared by reference among every element is read once per element, 2^38 entries from a file of kilobytes (`shared_header_and_file_arrays_are_retained_within_one_budget`, `a_shared_attribute_array_is_visited_within_the_walks_values_budget`); every element is still read | ruling 1 |
@@ -1812,7 +1826,13 @@ with its palette, ICC with its profile's bytes, one bit a sample with its row
 padding, sixteen bits a sample whole, `/Separation` and `/DeviceN` with their
 colorants, a colour-key mask and a soft mask; an image drawn twice and inside
 a form listed once with three placements; an image only a form's resources
-name found through the form's scope; inline images, one naming a page colour
+name found through the form's scope; an image only a tiling pattern's cell
+draws listed with its pattern (`an_image_in_a_tiling_cell_is_listed_with_its_pattern`),
+and one only a soft mask's group draws — named in the group's own resources,
+in the scope that set it through a form, or by a form only the group's
+resources name — listed with the group at the `gs`'s CTM and `/G`'s `/Matrix`,
+`/SMask /None` listing nothing and an image's own `/SMask` never placed
+(`an_image_in_a_soft_mask_group_is_listed`); inline images, one naming a page colour
 space resource; a fax, lossless, one bit a sample even where its dictionary
 claims eight, and a damaged fax, as an XObject and inline, whose `warnings`
 are the reasons the render of the same page names; an indirect colour-key
