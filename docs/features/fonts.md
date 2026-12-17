@@ -1661,7 +1661,20 @@ What it does:
   name, a cell, value list, action or state a subtable points past is named
   as malformed, a machine stops at `Limits::max_transitions`, and
   `Limits::max_subtables` bounds the subtables read. A face carrying `GSUB`
-  or `GPOS` is not kerned by its `kerx`.
+  or `GPOS` is not kerned by its `kerx`. Such a face is then tracked by its
+  `trak` where the shaper has a size, `Shaper::with_size`, points as a 16.16
+  integer: `aat::Trak` reads the table's horizontal data, and the normal
+  track's value at the size — the value a listed size lists, the line
+  through the two listed sizes around it, or past either end through the
+  nearest two, one size listed holding at every size, computed exactly in
+  `i64` and rounded once, half away from zero — is added to every glyph's
+  advance after `kerx`, whatever `kern` says. A run shaped with no size is
+  not tracked, and keeps the advances the face gives; a face with no normal
+  track or no horizontal data is not tracked. A `trak` of vertical data met
+  in an upright run is refused by name (`Warning::VerticalTrackingNotRun`),
+  and a `trak` this crate cannot read is named in a run shaped at a size
+  (`Warning::TableNotRun`). No consumer passes a size yet, so no page is
+  tracked.
 
 - **A layout seam, and one path owning a run.** `Shaper` sits beside `Metrics`
   in `crates/tinker-pdf-layout/src/metrics.rs` as plain structs and `f64`, so
@@ -2199,7 +2212,7 @@ corpora already vendored here. So every name stays on the list.
 |---|---|---|---|
 | Shaping **while reading a PDF**: `TJ` arrays are honored as written | none — the producer positioned every glyph and re-shaping them would be wrong | Permanent; shaping to *produce* a document is `tinker-pdf-shape`, above | [shaping](../design/shaping.md) |
 | A face whose only layout tables are a **Graphite** description: a `Silf`, with no readable `GSUB` or `GPOS` and no `morx` beside it | `tinker_pdf_shape::Warning::TableNotRun { table: Silf }`, once a run; the run is shaped by the face's `cmap` and `hmtx` alone, as a face with no layout tables is | Graphite shaping is a capability not yet built, and refuses by name until its row closes (ruling 3); a face carrying `GSUB` or `GPOS` as well shapes through them as before | [shaping](../design/shaping.md), *Graphite shaping*; [ROADMAP](../ROADMAP.md) FT-07d |
-| An AAT table this crate does not run, on a face with no readable `GSUB` or `GPOS`: a `mort` with no `morx` or `Silf`, a `morx` it cannot read — a version other than 2 or 3, or a header cut short — or a `kerx` it cannot read — a version other than 2, 3 or 4, or a header cut short | `tinker_pdf_shape::Warning::TableNotRun { table: mort }`, `{ table: morx }` or `{ table: kerx }`, each once a run; the run is not substituted, or not kerned, by that table — shaped by the face's `cmap` and `hmtx` alone where it was the face's only one | `mort`, the table `morx` extends, is a stated non-goal and stays refused, and a face carrying both is shaped through its `morx`, the manual having it ignore the `mort`; a `morx` or `kerx` that cannot be read names nothing to run; a face carrying `GSUB` or `GPOS` as well shapes through them as before | [shaping](../design/shaping.md), *AAT shaping*; [ROADMAP](../ROADMAP.md) FT-07c |
+| An AAT table this crate does not run, on a face with no readable `GSUB` or `GPOS`: a `mort` with no `morx` or `Silf`, a `morx` it cannot read — a version other than 2 or 3, or a header cut short — or a `kerx` it cannot read — a version other than 2, 3 or 4, or a header cut short; and, in a run shaped at a size, a `trak` it cannot read — a version other than 1.0, a format other than 0, or data past the table | `tinker_pdf_shape::Warning::TableNotRun { table: mort }`, `{ table: morx }`, `{ table: kerx }` or `{ table: trak }`, each once a run; the run is not substituted, not kerned or not tracked by that table — shaped by the face's `cmap` and `hmtx` alone where it was the face's only one | `mort`, the table `morx` extends, is a stated non-goal and stays refused, and a face carrying both is shaped through its `morx`, the manual having it ignore the `mort`; a `morx`, `kerx` or `trak` that cannot be read names nothing to run; a face carrying `GSUB` or `GPOS` as well shapes through them as before | [shaping](../design/shaping.md), *AAT shaping*; [ROADMAP](../ROADMAP.md) FT-07c |
 | A `kerx` attachment action naming a glyph's control points — or its anchor points where the face carries no `ankr` — on a CFF face | `tinker_pdf_shape::Warning::NoControlPoints`, once a run; the glyph is not attached | A CFF face's outlines are not numbered points, so there is no point to put on another; coordinates and `ankr` anchors attach on it | [shaping](../design/shaping.md), *AAT shaping* |
 | A CFF that calls a subroutine it does not carry, whose subroutine calls itself, or that declares `CharstringType 1`; or one whose flattening a kept glyph refuses — a run that meets the reader's stack, transient-array, depth or operation bound, that does not end in `endchar` or reads past it or past the end of a body, a flattened charstring past 65 535 bytes, or flattened charstrings past the program's own length | `SubsetRefusal::ProgramNotRebuildable`; the whole face is embedded | Each needs the subsetter to invent what the font meant, and a broken subset renders *almost* right | this page |
 | A CFF subset that comes out no smaller than the face | `SubsetRefusal::SubsetNotSmaller`; the whole face is embedded | A producer's own subset has nothing left to remove, and the face is also the one it tested | this page |

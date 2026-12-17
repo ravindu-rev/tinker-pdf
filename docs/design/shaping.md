@@ -1519,8 +1519,12 @@ past the first or the last, extrapolated linearly from the nearest two; with
 one size listed, that value holds at every size. The arithmetic is 16.16
 integers in `i64`, the result rounded half away from zero to a whole font unit
 and added to every glyph's advance — "The same adjustment is applied to all
-glyphs in the font" — after `kerx`. A face with no track 0, or no horizontal
-data, is not tracked.
+glyphs in the font" — after `kerx`, before a face with `GDEF` has its marks
+zeroed as positioning's last act. A face with no track 0, or no horizontal
+data, is not tracked; a `trak` of vertical data met in an upright run is
+refused by name (FT-07b), and one this engine cannot read — a version other
+than 1.0, a format other than 0, or data past the table — is named in a run
+shaped at a size.
 
 **The size** is the consumer's: `Shaper::with_size` takes the run's size in
 points as a 16.16 integer, so no float enters the crate, and every consumer

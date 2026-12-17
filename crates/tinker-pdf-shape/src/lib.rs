@@ -260,7 +260,9 @@ pub enum Warning {
     /// fact is the face's and the run is what it touched. An `ankr` this crate
     /// cannot read — a version other than 0, or a header or lookup table that
     /// cannot be read — is named where a `kerx` attachment action asks it for
-    /// a point, and that action attaches nothing.
+    /// a point, and that action attaches nothing; and a `trak` it cannot read —
+    /// a version other than 1.0, a format other than 0, or data that runs past
+    /// the table — is named in a run shaped at a size, which is not tracked.
     TableNotRun {
         /// The table, as the face's table directory spells it.
         table: Tag,
@@ -398,6 +400,11 @@ pub enum Warning {
         /// The subtable.
         site: aat::Site,
     },
+    /// A face's `trak` holds tracking for vertical text, met in an upright run
+    /// shaped at a size, so the run was not tracked: vertical `trak` is
+    /// ROADMAP row FT-07b's, and refused by name until it is (ruling 3).
+    /// Horizontal tracking is not for a column, and names nothing there.
+    VerticalTrackingNotRun,
     /// A `kerx` attachment subtable's action named a glyph's control points —
     /// by number, or as its anchor points on a face with no `ankr` — on a
     /// face that stores none: a face with no `glyf`, a CFF face's outlines

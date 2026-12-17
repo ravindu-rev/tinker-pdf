@@ -19,6 +19,7 @@
 use std::collections::BTreeMap;
 use tinker_pdf_font::Sfnt;
 
+use tinker_pdf_shape::aat::Trak;
 use tinker_pdf_shape::aat::{
     aat_setting, AatSetting, Cursor, Entry, Feat, FeatureEntry, Kerx, Lookup, LookupError,
     LookupFormat, Morx, Selection, Site, StateError, StateTable, Traversal, ANY_ORIENTATION,
@@ -6325,4 +6326,308 @@ fn a_tuple_count_leaves_an_attachment_subtable_running() {
     let (out, warnings) = kerned(&face, "bm");
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(out, placed_at(&face, "bm", &[(0, 0), (190 - 501, 690)]));
+}
+
+// --- trak (FT-07c.15) -------------------------------------------------------
+//
+// The tracking table: the normal track's value at the size a run is set at,
+// interpolated between the sizes the table lists, added to every glyph's
+// advance after `kerx`. A run shaped with no size is not tracked.
+
+/// Points as the 16.16 integer `Shaper::with_size` and the table take.
+const fn points(whole: i32) -> i32 {
+    whole << 16
+}
+
+/// The `trak` chapter's *Tracking Table Example*, every byte at offsets 0 to
+/// 63: three tracks — tight at −1, normal at 0 and loose at +1 — each at 12
+/// and 24 points. One correction, named: the third track entry's `track` is
+/// printed at offset 38 and read at 36, where the second entry, eight bytes
+/// from 28, ends — the entries are contiguous, and the 40 and 42 printed for
+/// its name index and offset are where an entry at 36 holds them.
+fn trak_example() -> Vec<u8> {
+    // 0/4 version, 4/2 format 0, 6/2 horizOffset 12, 8/2 vertOffset 0, 10/2
+    // the pad word.
+    let mut out = u32s(&[0x0001_0000]);
+    out.extend(u16s(&[0, 12, 0, 0]));
+    // 12/2 nTracks 3, 14/2 nSizes 2, 16/4 sizeTableOffset 44.
+    out.extend(u16s(&[3, 2]));
+    out.extend(u32s(&[44]));
+    // 20: track −1, "tight." (256), values at 52; 28: track 0, "normal."
+    // (258), values at 60; 36, printed 38: track +1, "loose." (257), values
+    // at 56.
+    for (track, name, offset) in [
+        (0xFFFF_0000u32, 256u16, 52u16),
+        (0, 258, 60),
+        (0x0001_0000, 257, 56),
+    ] {
+        out.extend(u32s(&[track]));
+        out.extend(u16s(&[name, offset]));
+    }
+    // 44: 12 and 24 points.
+    out.extend(u32s(&[0x000C_0000, 0x0018_0000]));
+    // 52: tight at 12 and 24, −15 and −7; 56: loose, 50 and 20; 60: normal,
+    // 0 and 0.
+    for value in [-15i16, -7, 50, 20, 0, 0] {
+        out.extend(value.to_be_bytes());
+    }
+    assert_eq!(out.len(), 64, "the example's last value is at 62");
+    out
+}
+
+/// A `trak` of one `TrackData`, horizontal or, where `vertical`, vertical
+/// alone: `tracks` each a track value and its values at `sizes`, in points.
+fn trak_table(sizes: &[i32], tracks: &[(i32, &[i16])], vertical: bool) -> Vec<u8> {
+    let size_table_at = 20 + 8 * tracks.len();
+    let values_at = size_table_at + 4 * sizes.len();
+    let mut out = u32s(&[0x0001_0000]);
+    let (horizontal, upright) = if vertical { (0, 12) } else { (12, 0) };
+    out.extend(u16s(&[0, horizontal, upright, 0]));
+    out.extend(u16s(&[count16(tracks.len()), count16(sizes.len())]));
+    out.extend(u32s(&[count32(size_table_at)]));
+    for (n, (track, _)) in tracks.iter().enumerate() {
+        out.extend(points(*track).to_be_bytes());
+        out.extend(u16s(&[
+            count16(256 + n),
+            count16(values_at + n * 2 * sizes.len()),
+        ]));
+    }
+    for size in sizes {
+        out.extend(points(*size).to_be_bytes());
+    }
+    for (_, values) in tracks {
+        for value in *values {
+            out.extend(value.to_be_bytes());
+        }
+    }
+    out
+}
+
+/// A normal track of 41 units at 12 points and 20 at 24, beside a tight one.
+fn tracked_at_two_sizes() -> Vec<u8> {
+    trak_table(&[12, 24], &[(-1, &[-9, -3]), (0, &[41, 20])], false)
+}
+
+/// What `text` shapes to along a line through `face` at `size`, if any, and
+/// what the runs said.
+fn tracked(face: &Face, text: &str, size: Option<i32>) -> (Vec<ShapedGlyph>, Vec<Warning>) {
+    let bytes = face.build();
+    let sfnt = Sfnt::parse(&bytes).expect("the face parses");
+    let shaper = Shaper::new(&sfnt);
+    let shaper = match size {
+        Some(size) => shaper.with_size(size),
+        None => shaper,
+    };
+    let runs = line_runs(&shaper, text);
+    let warnings = runs
+        .iter()
+        .flat_map(|run| run.warnings().iter().copied())
+        .collect();
+    (glyphs(&runs), warnings)
+}
+
+/// At a size the table lists, a track's value is the one it lists: each of
+/// the manual's example's three tracks at 12 and 24 points, a track it does
+/// not hold none. A run is tracked by the normal track alone, which the
+/// example holds at zero, so its face's advances stand; a face whose normal
+/// track is 41 units at 12 points and 20 at 24 adds that to every advance.
+#[test]
+fn tracking_is_the_tables_value_at_a_listed_size() {
+    let example = trak_example();
+    let trak = Trak::parse(&example).expect("the example reads");
+    assert!(trak.has_horizontal() && !trak.has_vertical());
+    for (track, size, value) in [
+        (-1, 12, -15),
+        (-1, 24, -7),
+        (0, 12, 0),
+        (0, 24, 0),
+        (1, 12, 50),
+        (1, 24, 20),
+    ] {
+        assert_eq!(
+            trak.value(points(track), points(size)),
+            Ok(Some(value)),
+            "track {track} at {size} points"
+        );
+    }
+    assert_eq!(trak.normal(points(12)), Ok(Some(0)));
+    assert_eq!(trak.value(points(2), points(12)), Ok(None), "no track 2");
+
+    let face = kerning_face().with(b"trak", example);
+    let (out, warnings) = tracked(&face, "AVTo", Some(points(12)));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(
+        out,
+        moved_by(&face, "AVTo", &[0; 4]),
+        "the normal track is 0"
+    );
+
+    let face = kerning_face().with(b"trak", tracked_at_two_sizes());
+    for (size, by) in [(12, 41), (24, 20)] {
+        let (out, warnings) = tracked(&face, "AVTo", Some(points(size)));
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(out, moved_by(&face, "AVTo", &[by; 4]), "{size} points");
+    }
+}
+
+/// Between two listed sizes a track's value is the straight line through
+/// theirs, past either end the line through the nearest two, rounded half
+/// away from zero to a whole unit: the manual's tight track, −15 at 12 points
+/// and −7 at 24, is −11 at 18, −14 at 13 and −14.5, so −15, at 12¾; its loose
+/// track, 50 and 20, is 42.5, so 43, at 15; at 6 points they are −19 and 65,
+/// at 36 1 and −10. A size need not be whole, and one size listed holds at
+/// every size. A run is tracked by the normal track's value at its size.
+#[test]
+fn tracking_between_two_sizes_is_interpolated() {
+    let example = trak_example();
+    let trak = Trak::parse(&example).expect("the example reads");
+    let quarter = 1 << 14;
+    for (track, size, value) in [
+        (-1, points(18), -11),
+        (-1, points(15), -13),
+        (-1, points(13), -14),
+        (-1, points(12) + 3 * quarter, -15),
+        (-1, points(16) + 2 * quarter, -12),
+        (1, points(15), 43),
+        (1, points(18), 35),
+        (1, points(9), 58),
+        (-1, points(6), -19),
+        (1, points(6), 65),
+        (-1, points(36), 1),
+        (1, points(36), -10),
+        (0, points(18), 0),
+    ] {
+        assert_eq!(
+            trak.value(points(track), size),
+            Ok(Some(value)),
+            "track {track} at {size:#x}"
+        );
+    }
+
+    // Through a run: the normal track 41 − 1.75 × (size − 12), so 30.5 at
+    // 18 points, rounded to 31, and 39.25 at 13, to 39.
+    let face = kerning_face().with(b"trak", tracked_at_two_sizes());
+    for (size, by) in [(18, 31), (13, 39), (30, 10), (6, 52)] {
+        let (out, warnings) = tracked(&face, "AVTo", Some(points(size)));
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(out, moved_by(&face, "AVTo", &[by; 4]), "{size} points");
+    }
+    let face = kerning_face().with(b"trak", trak_table(&[12], &[(0, &[25])], false));
+    for size in [1, 12, 96] {
+        let (out, _) = tracked(&face, "AV", Some(points(size)));
+        assert_eq!(out, moved_by(&face, "AV", &[25, 25]), "{size} points");
+    }
+}
+
+/// A run shaped with no size is not tracked and keeps the advances the face
+/// gives, as the design states; at a size it is, after `kerx` and whatever
+/// `kern` says, right to left as left to right. A face carrying `GSUB` or
+/// `GPOS` is not tracked, nor one whose `trak` holds no normal track or only
+/// vertical data along a line. In an upright run a `trak` holding vertical
+/// data is refused by name, and a `trak` this crate cannot read is named in a
+/// run shaped at a size and in no other.
+#[test]
+fn a_run_shaped_without_a_size_is_tracked_as_the_design_states() {
+    let face = kerning_face().with(b"trak", tracked_at_two_sizes());
+    let (out, warnings) = tracked(&face, "AVTo", None);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(
+        out,
+        moved_by(&face, "AVTo", &[0; 4]),
+        "no size, no tracking"
+    );
+
+    // After `kerx`, kerned or not.
+    let kerned_face = face.clone().with(
+        b"kerx",
+        kerx_table(2, &[kerx_subtable(0, 0, &kerx_pairs(&[(KA, KV, -80)]))]),
+    );
+    let (out, warnings) = tracked(&kerned_face, "AV", Some(points(12)));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(out, moved_by(&kerned_face, "AV", &[41 - 80, 41]));
+    let bytes = kerned_face.build();
+    let sfnt = Sfnt::parse(&bytes).expect("the face parses");
+    let off = [(Tag::new(b"kern"), 0u32)];
+    let runs = line_runs(
+        &Shaper::new(&sfnt).with_settings(&off).with_size(points(12)),
+        "AV",
+    );
+    assert_eq!(glyphs(&runs), moved_by(&kerned_face, "AV", &[41, 41]));
+
+    // Right to left.
+    let (out, warnings) = tracked(&face, "\u{5D0}\u{5D1}", Some(points(24)));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(out, moved_by(&face, "\u{5D0}\u{5D1}", &[20, 20]));
+
+    // OpenType Layout beside it takes the path it always took.
+    let with_gpos = face.clone().with(
+        b"GPOS",
+        layout_table(
+            &[(*b"kern", vec![0])],
+            &[lookup(2, &[pair_kern(KA, KV, -40)])],
+        ),
+    );
+    let (out, _) = tracked(&with_gpos, "AV", Some(points(12)));
+    assert_eq!(out, moved_by(&with_gpos, "AV", &[-40, 0]));
+
+    // No normal track, or vertical data alone: not tracked along a line.
+    for trak in [
+        trak_table(&[12, 24], &[(-1, &[-9, -3]), (1, &[9, 3])], false),
+        trak_table(&[12, 24], &[(0, &[41, 20])], true),
+    ] {
+        let face = kerning_face().with(b"trak", trak);
+        let (out, warnings) = tracked(&face, "AV", Some(points(12)));
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(out, moved_by(&face, "AV", &[0, 0]));
+    }
+
+    // Down a column: vertical data refused by name, horizontal not for it.
+    for (vertical, refused) in [(true, true), (false, false)] {
+        let face = kerning_face().with(b"trak", trak_table(&[12], &[(0, &[30])], vertical));
+        let bytes = face.build();
+        let sfnt = Sfnt::parse(&bytes).expect("the face parses");
+        let runs = Shaper::new(&sfnt)
+            .with_size(points(12))
+            .shape_text_vertical("\u{6F22}\u{6F22}", BaseDirection::Auto)
+            .1;
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].orientation(), Orientation::Upright);
+        let mut expected = vec![Warning::VerticalMetricsSynthesized];
+        if refused {
+            expected.push(Warning::VerticalTrackingNotRun);
+        }
+        assert_eq!(
+            runs[0].warnings(),
+            expected.as_slice(),
+            "vertical {vertical}"
+        );
+        let across: Vec<i32> = runs[0].glyphs().iter().map(|g| g.x_advance).collect();
+        assert_eq!(across, vec![0, 0], "nothing tracked down the column");
+    }
+
+    // A `trak` of version 2: named at a size, and only there.
+    let mut unreadable = tracked_at_two_sizes();
+    unreadable[1] = 2;
+    let face = kerning_face().with(b"trak", unreadable);
+    let (out, warnings) = tracked(&face, "AV", Some(points(12)));
+    assert_eq!(out, moved_by(&face, "AV", &[0, 0]));
+    assert_eq!(
+        warnings,
+        vec![Warning::TableNotRun {
+            table: Tag::new(b"trak")
+        }]
+    );
+    let (_, warnings) = tracked(&face, "AV", None);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    // Values the table does not hold: named as a table it cannot read.
+    let mut short = tracked_at_two_sizes();
+    short.truncate(short.len() - 2);
+    let face = kerning_face().with(b"trak", short);
+    let (_, warnings) = tracked(&face, "AV", Some(points(12)));
+    assert_eq!(
+        warnings,
+        vec![Warning::TableNotRun {
+            table: Tag::new(b"trak")
+        }]
+    );
 }

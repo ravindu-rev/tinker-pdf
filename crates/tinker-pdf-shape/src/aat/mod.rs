@@ -30,6 +30,8 @@
 //!   control points, [`Ankr`] anchor points or coordinates — run over a run
 //!   in layout order, along the line or across it;
 //! - [`Ankr`], the anchor point table, each glyph's points by number;
+//! - [`Trak`], the tracking table: a track's value at a size, interpolated
+//!   between the sizes it lists;
 //! - [`Feat`], the feature name table, which says which features' settings
 //!   exclude one another.
 //!
@@ -49,6 +51,7 @@ mod lookup;
 mod morx;
 mod rearrangement;
 mod state;
+mod trak;
 
 pub use ankr::{Ankr, ANKR};
 pub use feat::{Feat, FeatureName, FEAT};
@@ -67,6 +70,7 @@ pub use state::{
     Actions, Cursor, Entry, StateError, StateTable, Traversal, DELETED, DELETED_GLYPH,
     DONT_ADVANCE, END_OF_LINE, END_OF_TEXT, OUT_OF_BOUNDS,
 };
+pub use trak::{Trak, Unreadable, TRAK};
 
 use crate::common::Tag;
 

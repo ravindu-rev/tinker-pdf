@@ -654,6 +654,26 @@ fn the_corpus_is_the_one_that_was_vendored() {
         .collect();
     named.push("MORT-1".to_string());
     assert_eq!(aat, named, "the AAT sections changed");
+    // And it assigns none to `kerx` or `trak`: no face the corpus vendors
+    // carries either, so no section waits on them, declined or run.
+    let mut fonts: Vec<String> = SECTIONS
+        .iter()
+        .flat_map(|(section, _)| parse(section).into_iter().map(|case| case.font))
+        .collect();
+    fonts.sort();
+    fonts.dedup();
+    assert!(!fonts.is_empty(), "the corpus names its faces");
+    for font in &fonts {
+        let bytes = font_bytes(font);
+        let face = Sfnt::parse(&bytes).expect("a fixture font is a valid sfnt");
+        for tag in [*b"kerx", *b"trak"] {
+            assert!(
+                face.table(u32::from_be_bytes(tag)).is_none(),
+                "{font} carries {}",
+                String::from_utf8_lossy(&tag)
+            );
+        }
+    }
 }
 
 /// The expected glyph *names* this repository cannot turn into indices, by

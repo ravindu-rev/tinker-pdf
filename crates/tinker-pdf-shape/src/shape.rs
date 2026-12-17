@@ -66,7 +66,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tinker_pdf_font::{Sfnt, VerticalOrigins};
 
-use crate::aat::{Feat, Kerx, Morx, Selection};
+use crate::aat::{Feat, Kerx, Morx, Selection, Trak};
 use crate::apply::LookupIndex;
 use crate::arabic;
 use crate::bidi::{BaseDirection, Level, Paragraph};
@@ -687,17 +687,23 @@ pub struct Shaper<'a> {
     /// cannot read, or a `mort` where it has no `morx`; for kerning, a `kerx`
     /// it cannot read. See [`aat_not_run`].
     aat_not_run: [Option<Tag>; 2],
+    /// The size the runs are set at, in points as a 16.16 integer, which a
+    /// face shaped through its AAT tables is tracked at. See
+    /// [`Shaper::with_size`].
+    size: Option<i32>,
 }
 
 /// The AAT tables a face's runs are shaped through (`docs/design/shaping.md`,
 /// *AAT shaping*, *Precedence*): its `morx` for substitution and its `kerx`
-/// for kerning, each where it has one this crate can read, and its `feat`,
-/// which says which features' settings exclude one another.
+/// for kerning, each where it has one this crate can read, its `trak` for
+/// tracking, read where a run is shaped at a size, and its `feat`, which says
+/// which features' settings exclude one another.
 #[derive(Clone, Copy, Debug)]
 struct AatTables<'a> {
     morx: Option<Morx<'a>>,
     kerx: Option<Kerx<'a>>,
     feat: Option<Feat<'a>>,
+    trak: Option<&'a [u8]>,
 }
 
 /// `Silf`, the table a Graphite description's rules live in.
@@ -710,6 +716,8 @@ const MORT: u32 = u32::from_be_bytes(*b"mort");
 const FEAT: u32 = u32::from_be_bytes(*b"feat");
 /// `kerx`, the AAT table a face's kerning lives in.
 const KERX: u32 = u32::from_be_bytes(*b"kerx");
+/// `trak`, the AAT table a face's tracking lives in.
+const TRAK: u32 = u32::from_be_bytes(*b"trak");
 /// `kern`, the feature tag whose setting of 0 is `font-kerning: none`.
 const KERN: Tag = Tag::new(b"kern");
 
@@ -728,8 +736,9 @@ fn table_not_run(face: &Sfnt<'_>, layout: &Layout<'_>) -> Option<Tag> {
 
 /// The AAT tables a face's runs are shaped through (`docs/design/shaping.md`,
 /// *AAT shaping*, *Precedence*): where the face carries no readable `GSUB` or
-/// `GPOS`, its `morx` and its `kerx`, each where this crate can read it, and
-/// its `feat` beside them; `None` where it can read neither. A face carrying
+/// `GPOS`, its `morx` and its `kerx`, each where this crate can read it, its
+/// `trak`, and its `feat` beside them; `None` where it can read neither and
+/// carries no `trak`. A face carrying
 /// either OpenType Layout table shapes through it as it always has, whatever
 /// AAT tables it carries beside it — a face with `GSUB` and `kerx` and no
 /// `GPOS` is not kerned by its `kerx`, which would change a face that
@@ -744,10 +753,12 @@ fn aat_tables<'a>(face: &'a Sfnt<'a>, layout: &Layout<'a>) -> Option<AatTables<'
         .table(KERX)
         .and_then(Kerx::parse)
         .map(|kerx| kerx.with_face(face));
-    (morx.is_some() || kerx.is_some()).then(|| AatTables {
+    let trak = face.table(TRAK);
+    (morx.is_some() || kerx.is_some() || trak.is_some()).then(|| AatTables {
         morx,
         kerx,
         feat: face.table(FEAT).and_then(Feat::parse),
+        trak,
     })
 }
 
@@ -801,7 +812,22 @@ impl<'a> Shaper<'a> {
             not_run: table_not_run(face, &layout),
             aat: aat_tables(face, &layout),
             aat_not_run: aat_not_run(face, &layout),
+            size: None,
         }
+    }
+
+    /// The size the runs are set at, in points as a 16.16 integer — `12 <<
+    /// 16` for twelve points — so that no float enters the crate.
+    ///
+    /// A face shaped through its AAT tables is tracked at it by its `trak`
+    /// (`docs/design/shaping.md`, *AAT shaping*, *`trak`*): the normal track's
+    /// value at the size, in font units, added to every glyph's advance after
+    /// `kerx`. A run shaped with no size is not tracked and keeps the advances
+    /// the face gives; nothing else a run gives depends on the size.
+    #[must_use]
+    pub const fn with_size(mut self, size: i32) -> Self {
+        self.size = Some(size);
+        self
     }
 
     /// The face's [`Plans`], which this shaper reads its lookup plans and
@@ -1245,7 +1271,8 @@ impl<'a> Shaper<'a> {
     /// for what [`Shaper::with_features`] and [`Shaper::with_settings`] say,
     /// the glyphs it deletes removed and the advances filled after it. Such a
     /// face, or one whose AAT table is a `kerx` alone, is kerned by its `kerx`
-    /// where `GPOS` would run, unless `kern` is turned off.
+    /// where `GPOS` would run, unless `kern` is turned off, and then tracked by
+    /// its `trak` where the shaper has a size ([`Shaper::with_size`]).
     ///
     /// A face whose only layout tables are a Graphite description is shaped
     /// as though it carried none, and every run over it says so, once:
@@ -1431,6 +1458,11 @@ impl<'a> Shaper<'a> {
                     warnings.extend(kerx.run(&mut buffer, &limits));
                 }
             }
+            // Tracked after `kerx`, every glyph alike, before a face with
+            // `GDEF` zeroes its marks below as positioning's last act.
+            if let Some(size) = self.size {
+                self.track(&mut buffer, size, &mut warnings);
+            }
             if plan.mark_widths() == MarkWidths::ZeroByGdef {
                 // A face with no `GPOS` still has marks in it, and a combining
                 // accent drawn with the advance `hmtx` gave it pushes the pen
@@ -1476,6 +1508,45 @@ impl<'a> Shaper<'a> {
         let (selection, refused) = Selection::from_opentype(named.as_deref(), self.settings, feat);
         warnings.extend(refused);
         warnings.extend(morx.run(buffer, &selection, limits));
+    }
+
+    /// Tracks `buffer` by the face's `trak` at `size` (`docs/design/shaping.md`,
+    /// *AAT shaping*, *`trak`*): the normal track's value for horizontal text,
+    /// in font units, added to every glyph's advance along a line, "The same
+    /// adjustment is applied to all glyphs in the font". A face with no
+    /// `trak`, no horizontal data or no normal track is not tracked. In an
+    /// upright run, which horizontal tracking is not for, a `trak` holding
+    /// vertical data is refused by name ([`Warning::VerticalTrackingNotRun`]);
+    /// and a `trak` this crate cannot read is named
+    /// ([`Warning::TableNotRun`]), the run not tracked.
+    fn track(&self, buffer: &mut Buffer, size: i32, warnings: &mut Vec<Warning>) {
+        let Some(bytes) = self.aat.and_then(|aat| aat.trak) else {
+            return;
+        };
+        let unreadable = Warning::TableNotRun {
+            table: Tag::new(b"trak"),
+        };
+        let Some(trak) = Trak::parse(bytes) else {
+            warnings.push(unreadable);
+            return;
+        };
+        if buffer.direction().is_vertical() {
+            if trak.has_vertical() {
+                warnings.push(Warning::VerticalTrackingNotRun);
+            }
+            return;
+        }
+        match trak.normal(size) {
+            Ok(Some(value)) => {
+                for at in 0..buffer.len() {
+                    if let Some(glyph) = buffer.glyph_mut(at) {
+                        glyph.x_advance = glyph.x_advance.saturating_add(value);
+                    }
+                }
+            }
+            Ok(None) => {}
+            Err(_) => warnings.push(unreadable),
+        }
     }
 
     /// Whether a face shaped through its AAT tables is kerned by its `kerx`:
@@ -3010,9 +3081,10 @@ mod tests {
 
     /// A face is shaped through its AAT tables where it has no OpenType
     /// Layout table to take instead and its `morx` or its `kerx` can be read,
-    /// each read where it can be; a readable `GSUB` or `GPOS` beside them
-    /// takes the path it always took. The `feat` beside them is read with
-    /// them.
+    /// each read where it can be, or it carries a `trak`; a readable `GSUB` or
+    /// `GPOS` beside them takes the path it always took. The `feat` beside
+    /// them is read with them, and the `trak` taken, readable or not, to be
+    /// read where a run is shaped at a size.
     #[test]
     fn only_a_face_whose_layout_is_aat_alone_takes_its_aat_tables() {
         let morx: &[u8] = &[0, 2, 0, 0, 0, 0, 0, 0];
@@ -3104,6 +3176,32 @@ mod tests {
             assert_eq!(
                 aat.is_some_and(|aat| aat.feat.is_some()),
                 has_feat,
+                "{names:?}"
+            );
+            assert!(aat.is_none_or(|aat| aat.trak.is_none()), "{names:?}");
+        }
+        let trak: &[u8] = &[0, 1, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0];
+        // (tables, the face's AAT tables taken, its `trak` among them).
+        let tracked: Vec<(Vec<Table<'_>>, bool)> = vec![
+            (vec![(b"trak", trak)], true),
+            (vec![(b"trak", &trak[..3])], true),
+            (vec![(b"kerx", kerx), (b"trak", trak)], true),
+            (vec![(b"morx", morx), (b"trak", trak)], true),
+            (vec![(b"GSUB", layout), (b"trak", trak)], false),
+            (vec![(b"GPOS", layout), (b"trak", trak)], false),
+        ];
+        for (tables, taken) in tracked {
+            let bytes = directory(&tables);
+            let face = Sfnt::parse(&bytes).expect("a directory parses");
+            let layout = crate::Layout::parse(&face);
+            let names: Vec<&[u8; 4]> = tables.iter().map(|(tag, _)| *tag).collect();
+            let aat = super::aat_tables(&face, &layout);
+            assert_eq!(aat.is_some(), taken, "{names:?}");
+            assert_eq!(
+                aat.and_then(|aat| aat.trak),
+                taken
+                    .then(|| face.table(u32::from_be_bytes(*b"trak")))
+                    .flatten(),
                 "{names:?}"
             );
         }
