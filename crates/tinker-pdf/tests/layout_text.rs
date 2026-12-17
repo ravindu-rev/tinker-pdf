@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 use epub_support::typeface::Face;
 use tinker_pdf::{
     CharBoxes, Document, LayoutMode, LayoutOptions, LayoutWarning, LineEnding, MultiByte,
-    PageBreak, SingleByte, TextEncoding, TextOptions,
+    PageBreak, SingleByte, TextClip, TextEncoding, TextOptions, TextRect,
 };
 use tinker_pdf_cos::build::{DocumentBuilder, Glyph, PlacedGlyph};
 
@@ -361,6 +361,279 @@ fn a_line_turned_a_half_turn_reads_along_its_own_baseline() {
         ..options
     };
     assert_eq!(layout(&doc, &picture).0, "World\n\n  olleH\n");
+}
+
+/// One Courier line drawn under a text matrix of its own: its text and the
+/// matrix `[a b c d e f]`, whose `(e, f)` is the first glyph's origin and
+/// whose `(a, b)` is the unit step along the line's baseline.
+#[derive(Clone, Copy, Debug)]
+struct Turned {
+    matrix: [f64; 6],
+    text: &'static str,
+}
+
+/// A one-page document of `lines` in Courier at ten points, each its own
+/// text object under its own text matrix, in the order given.
+fn turned(label: &str, lines: &[Turned]) -> Document {
+    let mut builder = DocumentBuilder::new();
+    assert!(builder.add_base_font(b"F0", b"Courier"));
+    let mut content = String::new();
+    for line in lines {
+        let [a, b, c, d, e, f] = line.matrix;
+        content.push_str(&format!(
+            "BT /F0 10 Tf {a} {b} {c} {d} {e} {f} Tm ({}) Tj ET\n",
+            escape(line.text)
+        ));
+    }
+    builder.add_page(612.0, 792.0, |page| page.raw(content.as_bytes()));
+    let bytes = builder.finish();
+    written_support::authored(label, &bytes)
+}
+
+/// `tan 5°`, the design's tolerance: a line leaning less than five degrees
+/// from an axis is on it.
+const TOLERANCE: f64 = 0.087_488_663_525_924;
+
+/// `cos 2.5°` and `sin 2.5°`: a line turned by half the tolerance.
+const HALF_TOLERANCE: (f64, f64) = (0.999_048_221_581_857_8, 0.043_619_387_365_336);
+
+/// Each glyph of `line` as the grid places it, by the design's rules: its
+/// origin `(e, f) + 6·i·(a, b)`, Courier's six points along the baseline; on
+/// a line on the x axis — or a diagonal one laid out on it, `x_axis` — its
+/// column from its own origin and its row from the line's first origin, and
+/// on a line on the y axis its row from its own origin and its column from
+/// the line's first.
+fn placed(line: &Turned, x_axis: bool) -> Vec<Drawn> {
+    let [a, b, _, _, e, f] = line.matrix;
+    line.text
+        .chars()
+        .enumerate()
+        .map(|(i, c)| {
+            let (x, y) = (e + COURIER * i as f64 * a, f + COURIER * i as f64 * b);
+            Drawn {
+                x: if x_axis { x } else { e },
+                y: if x_axis { f } else { y },
+                text: c.to_string(),
+                width: 1,
+            }
+        })
+        .collect()
+}
+
+/// Which axis a line's direction `(dx, dy)` is on, by the design's test
+/// with the tangent of five degrees: `Some(true)` for the x axis,
+/// `Some(false)` for the y axis, `None` for a diagonal line.
+fn on_axis((dx, dy): (f64, f64)) -> Option<bool> {
+    if dy.abs() <= TOLERANCE * dx.abs() {
+        Some(true)
+    } else if dx.abs() <= TOLERANCE * dy.abs() {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// **Diagonal text is dropped when asked**: a page of body text, a
+/// watermark at 45 degrees, a vertical line — a line turned a quarter turn,
+/// its glyphs climbing the page — and a line turned by half the tolerance
+/// lays the watermark out on the axis it leans no nearer to than the other,
+/// the x axis, by default, as FT-19.2's grid does; with `drop_diagonal` the
+/// watermark is left out, the grid laid over the rest with their own
+/// origin, while the vertical line stands down its column and the line
+/// turned by half the tolerance, which is on the x axis, stands in its row,
+/// either way. Each expected text is computed here from each line's matrix,
+/// and the raw mode leaves the watermark out as well.
+#[test]
+fn diagonal_text_is_dropped_when_asked() {
+    let (cos, sin) = HALF_TOLERANCE;
+    // `cos 45°`, written for both of the watermark matrix's entries so that
+    // its steps along `x` and `y` are the same number.
+    let c = std::f64::consts::FRAC_1_SQRT_2;
+    let body = [
+        Turned {
+            matrix: [1.0, 0.0, 0.0, 1.0, 72.0, 700.0],
+            text: "Body text at the top,",
+        },
+        Turned {
+            matrix: [1.0, 0.0, 0.0, 1.0, 72.0, 688.0],
+            text: "a second line of it",
+        },
+        Turned {
+            matrix: [1.0, 0.0, 0.0, 1.0, 72.0, 676.0],
+            text: "and a third line.",
+        },
+    ];
+    let tilted = Turned {
+        matrix: [cos, sin, -sin, cos, 72.0, 620.0],
+        text: "tilted by half the tolerance",
+    };
+    let vertical = Turned {
+        matrix: [0.0, 1.0, -1.0, 0.0, 540.0, 600.0],
+        text: "SPINE",
+    };
+    // At (60, 60), so that the steps along x and along y are the same sums
+    // and the line leans no nearer to one axis than to the other; and left
+    // of the body and under it, so that column 0 is its while it is laid
+    // out.
+    let watermark = Turned {
+        matrix: [c, c, -c, c, 60.0, 60.0],
+        text: "DRAFT",
+    };
+    let mut lines = body.to_vec();
+    lines.extend([tilted, vertical, watermark]);
+    let doc = turned("a watermark and a vertical line", &lines);
+
+    // Each line's axis, from its matrix: the step along its baseline.
+    assert_eq!(on_axis((1.0, 0.0)), Some(true), "the body");
+    assert_eq!(on_axis((cos, sin)), Some(true), "half the tolerance");
+    assert_eq!(on_axis((0.0, 1.0)), Some(false), "the vertical line");
+    assert_eq!(on_axis((c, c)), None, "the watermark");
+
+    let mut kept: Vec<Drawn> = Vec::new();
+    for line in body.iter().chain([&tilted]) {
+        kept.extend(placed(line, true));
+    }
+    kept.extend(placed(&vertical, false));
+    let mut every = kept.clone();
+    every.extend(placed(&watermark, true));
+
+    // By default the watermark is laid out along its row: FT-19.2's grid,
+    // its first glyph column 0 and its row the 53rd under the body's.
+    let (text, warnings) = layout(&doc, &LayoutOptions::default());
+    assert_eq!(text, expected(&every, COURIER, 12.0));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    // Its glyphs, under five points apart along the row, pushed side by
+    // side from column 0.
+    assert!(text.ends_with("\nDRAFT\n"), "{text}");
+
+    // Asked, it is left out, and column 0 is the body's.
+    let dropped = LayoutOptions {
+        drop_diagonal: true,
+        ..LayoutOptions::default()
+    };
+    let (text, warnings) = layout(&doc, &dropped);
+    assert_eq!(text, expected(&kept, COURIER, 12.0));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!(text.starts_with("Body text at the top,\n"), "{text}");
+    // The vertical line stands in one column, its letters climbing it: `E`
+    // highest, and each two of the rest, six points apart, pushed side by
+    // side in the one row they round to; and the line turned by half the
+    // tolerance reads along its row beside them. Nothing follows.
+    let column = ((540.0 - 72.0) / COURIER) as usize;
+    let rows: Vec<&str> = text.lines().collect();
+    assert_eq!(rows.len(), 9, "{text}");
+    assert_eq!(rows[6].get(column..), Some("E"), "{text}");
+    assert_eq!(rows[7].get(column..), Some("IN"), "{text}");
+    assert_eq!(rows[8].get(column..), Some("SP"), "{text}");
+    assert!(
+        rows[7].starts_with("tilted by half the tolerance "),
+        "{text}"
+    );
+
+    // The raw mode leaves it out too, and writes the rest in the stream's
+    // order.
+    let raw = |drop_diagonal: bool| {
+        layout(
+            &doc,
+            &LayoutOptions {
+                mode: LayoutMode::Raw,
+                drop_diagonal,
+                ..LayoutOptions::default()
+            },
+        )
+        .0
+    };
+    let stream: Vec<&str> = lines.iter().map(|line| line.text).collect();
+    assert_eq!(raw(false), format!("{}\n", stream.join("\n")));
+    assert_eq!(
+        raw(true),
+        format!("{}\n", stream[..stream.len() - 1].join("\n"))
+    );
+}
+
+/// The centre of a Courier glyph's em box at ten points above its origin:
+/// the box runs from 0.2 of the size under the baseline to 0.8 over it.
+const EM_BOX_MIDDLE: f64 = (0.8 - 0.2) / 2.0 * 10.0;
+
+/// **A region crop lays out only the region**: a page of two columns of
+/// prose cropped to its right column, through the extraction options' clip
+/// (`TextClip::Rectangle`), lays out the right column alone, column 0 its
+/// left edge and row 0 its first baseline; a rectangle cutting through
+/// words and rows keeps exactly the characters whose em boxes' centres it
+/// holds, with the grid laid over them; and with neither
+/// option the page is FT-19.2's grid. Each expected text is computed here
+/// from the characters' origins, and the raw mode writes what is kept of
+/// each line.
+#[test]
+fn a_region_crop_lays_out_only_the_region() {
+    let left = [
+        "The grid keeps",
+        "each column of",
+        "a page where it",
+        "stood on paper.",
+    ];
+    let right = [
+        "A second column",
+        "sits beside the",
+        "first one, on",
+        "the same rows.",
+    ];
+    let mut words = Vec::new();
+    for (i, (l, r)) in left.iter().zip(right).enumerate() {
+        let y = 720.0 - 12.0 * i as f64;
+        words.push(word(72.0, y, l));
+        words.push(word(312.0, y, r));
+    }
+    let doc = courier("two columns to crop", &words);
+    let drawn = characters(&words);
+
+    // With neither option: the whole page.
+    assert_eq!(
+        layout(&doc, &LayoutOptions::default()).0,
+        expected(&drawn, COURIER, 12.0)
+    );
+
+    let cropped = |(x0, y0, x1, y1): (f64, f64, f64, f64)| {
+        let inside: Vec<Drawn> = drawn
+            .iter()
+            .filter(|d| {
+                let (cx, cy) = (d.x + COURIER / 2.0, d.y + EM_BOX_MIDDLE);
+                x0 <= cx && cx <= x1 && y0 <= cy && cy <= y1
+            })
+            .cloned()
+            .collect();
+        let options = LayoutOptions {
+            text: TextOptions {
+                clip: TextClip::Rectangle(TextRect::new(x0, y0, x1, y1)),
+                ..TextOptions::default()
+            },
+            ..LayoutOptions::default()
+        };
+        (inside, options)
+    };
+
+    // The right column: every one of its characters, and none of the left.
+    let (inside, options) = cropped((300.0, 600.0, 560.0, 740.0));
+    assert_eq!(inside.len(), right.iter().map(|r| r.len()).sum::<usize>());
+    let (text, warnings) = layout(&doc, &options);
+    assert_eq!(text, expected(&inside, COURIER, 12.0));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(text, format!("{}\n", right.join("\n")));
+    // The raw mode writes the same lines, in the stream's order.
+    let raw = LayoutOptions {
+        mode: LayoutMode::Raw,
+        ..options
+    };
+    assert_eq!(layout(&doc, &raw).0, format!("{}\n", right.join("\n")));
+
+    // A rectangle through the middle of two rows and of their words: the
+    // characters from the fourth to the eleventh of the second and third
+    // rows, whose centres it holds, laid out from their own corner.
+    let (inside, options) = cropped((330.0, 690.0, 380.0, 712.0));
+    assert_eq!(inside.len(), 16, "eight characters of each of two rows");
+    let (text, _) = layout(&doc, &options);
+    assert_eq!(text, expected(&inside, COURIER, 12.0));
+    assert_eq!(text, "s beside\nst one, \n");
 }
 
 /// Shin, lamed, vav, final mem: `shalom`, as it is read.

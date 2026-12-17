@@ -1834,12 +1834,32 @@ monospace face, and with `LayoutMode::Raw` the order the content stream drew
 text on a line of its own in the page's line order, with no grid.
 `LayoutOptions` holds the mode, the `TextOptions` the page is read with, a
 `pitch` and a `leading` in points, each computed from the page where `None`,
-the `line_ending` that ends every row, the `page_break` that follows every
-page of a document and the `encoding` the text is written in; it is `Copy`,
+whether diagonal lines are dropped, `drop_diagonal`, the `line_ending` that
+ends every row, the `page_break` that follows every page of a document and
+the `encoding` the text is written in; it is `Copy`,
 and its `Default` is the grid over `Page::text`'s reading, a line feed after
 each row, a form feed after each page and UTF-8. The returned `LayoutText`
 holds the `bytes`, the count of characters the encoding lacks,
 `unencodable`, and the `warnings`; a page with no text is no bytes.
+
+**Which text enters the layout.** A region is the extraction options' clip,
+`TextOptions::clip` with `TextClip::Rectangle` (or `TextClip::CropBox`), so a
+crop has one rule: a character is read where the centre of its box's
+enclosing rectangle is inside the rectangle, edges included — in the grid the
+em box, the one box the grid reads — and the grid is laid over what is kept,
+its origin, pitch and leading the kept characters', while the raw mode writes
+what is kept of each line (`layout_text.rs`'s
+`a_region_crop_lays_out_only_the_region`, a two-column page cropped to its
+right column). With `LayoutOptions::drop_diagonal` a diagonal line — one that
+leans five degrees or more from both of the page's axes, by the grid's axis
+test (`tinker_pdf_content::layout_text::diagonal`), a watermark set across
+the page — is left out of the grid and of the raw mode, and the grid is laid
+over the lines kept, as though the page drew no other: its origin, its pitch
+and its leading theirs, a block's baseline step taken across the line left
+out. A line on the y axis, vertical or turned a quarter turn, is no diagonal
+line and is laid out down its column either way, and so is a line turned
+less than five degrees, along its row; without the option a diagonal line is
+laid out on the axis it leans nearer to (`diagonal_text_is_dropped_when_asked`).
 
 **Lines and pages.** Every row, a blank one included, ends with
 `LineEnding::Lf` (U+000A), `CrLf` or `Cr`, in the grid and in the raw mode.
@@ -1855,8 +1875,10 @@ of pages needs once a byte-order mark is written. `tpdf text --layout` writes
 `Document::layout_text_ranges`' bytes for the pages listed, in the order
 listed, a wrapper with no logic of its own (ruling 11): `--raw` for the raw
 mode, `--pitch` and `--leading` in points, `--eol lf|crlf|cr`,
-`--no-page-break` and `--encoding <label>`, read by the facade's label lookup,
-standard error saying how many characters the encoding lacked. It is refused
+`--no-page-break`, `--encoding <label>`, read by the facade's label lookup,
+standard error saying how many characters the encoding lacked,
+`--no-diagonal` and `--region <x0,y0,x1,y1>`, the rectangle in points of the
+page's default user space, its corners in either order. It is refused
 beside `--json`, `--xml`, `--html`, `--order` and `--tables`, which are other
 texts, and its own flags are refused without it.
 
@@ -1890,7 +1912,8 @@ The grid is `tinker_pdf_content::layout_text::grid`, a function of a
   last's, or the first em box's where those coincide — leans less than five
   degrees from the x axis is on it, `|dy| ≤ tan 5°·|dx|` with the tangent a
   constant (ruling 4), and likewise on the y axis; a diagonal line is laid out
-  on the axis it leans nearer to. On the x axis a character's column is read
+  on the axis it leans nearer to, or left out where `GridOptions::drop_diagonal`
+  asks. On the x axis a character's column is read
   from its own origin and its row from its line's first origin; on the y axis
   the two swap, so a column of text stands as a column of cells. A character
   is placed by its origin, never by its box, and the page is read with the em
@@ -2862,7 +2885,15 @@ order `Page::text` reads them and the picture in content order, the half-turned
 line along its own baseline, wide characters two columns and the mark none, a
 box option moving no column — and the raw mode to the stream's order and the
 caps to one space and one blank line with their warning, in both build
-configurations. `line_endings_and_page_breaks_frame_the_pages` holds
+configurations. `diagonal_text_is_dropped_when_asked` holds a page of body
+text, a 45-degree watermark, a line turned a quarter turn and one turned by
+half the tolerance, each drawn under a text matrix of its own, to the grid
+computed from each matrix with the watermark laid along its row and, with
+`drop_diagonal`, left out of the grid and of the raw mode, the grid then
+starting at the body; and `a_region_crop_lays_out_only_the_region` a
+two-column page cropped to its right column, and to a rectangle through two
+rows and their words, to the grid of the characters whose centres the
+rectangle holds. `line_endings_and_page_breaks_frame_the_pages` holds
 `Document::layout_text` over a built three-page document, one page of it with
 no text, in each line-ending style and with each page break — and over ranges
 cut, empty and past the end, and in the raw mode — to the bytes the test
@@ -2871,7 +2902,8 @@ assembles from each page's own rows. `tools/tpdf/src/main.rs`'s
 its flags and over every page, a `--pages` list and a `--page`, to
 `Document::layout_text`'s bytes, and
 `text_layout_takes_its_flags_and_refuses_the_other_texts` to its option
-parsing, `--encoding` reaching the facade's label lookup.
+parsing, `--encoding` reaching the facade's label lookup and `--region`
+refusing what is not four finite numbers.
 `the_layout_text_is_written_in_each_encoding` holds a page whose row holds an
 accented letter, the euro sign, a check mark, a Cyrillic letter and a
 character past U+FFFF to the bytes the test builds in UTF-8 and in both UTF-16
@@ -2884,7 +2916,8 @@ its warning, and the labels to the standard's.
 point the index maps encodes to its first pointer plus 0x80, ASCII to itself,
 and every other code point is unencodable. `crates/tinker-pdf-content/src/layout_text.rs`'s unit tests
 hold the width tables to their files, the axes, the pitch, the leading, the
-segments, the caps and the order a segment is written in on hand-built pages,
+segments, the caps, a diagonal line left out and the order a segment is
+written in on hand-built pages,
 and a `cfg(test)` count holds the grid to one placement a character however a
 row collides.
 

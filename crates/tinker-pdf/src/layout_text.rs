@@ -18,6 +18,21 @@
 //! its own, in the page's line order, with no grid: the order the content
 //! stream drew, named.
 //!
+//! # Which text enters the layout
+//!
+//! A region is [`TextOptions::clip`], the extraction options' one rule for a
+//! rectangle (`docs/design/extraction-options.md`, option 8): a character is
+//! read where the centre of its box's enclosing rectangle — in the grid the
+//! em box, the one box the grid reads — is inside the rectangle, edges
+//! included, so the grid is laid over what is kept, its origin, its pitch
+//! and its leading the kept characters', and the raw mode writes what is
+//! kept of each line. With [`LayoutOptions::drop_diagonal`]
+//! a line that leans five degrees or more from both of the page's axes — a
+//! watermark set across the page — is left out of either mode
+//! (`tinker_pdf_content::layout_text::diagonal`), and the grid is laid over
+//! the lines kept; a line on the y axis, vertical or turned a quarter turn,
+//! is no diagonal line, and is laid out down its column either way.
+//!
 //! # A segment's order
 //!
 //! Ruling 14 binds every output that reads `Page::text`, so a row holds each
@@ -64,7 +79,7 @@ use core::ops::Range;
 
 use tinker_pdf_xml::encoding::{lookup, Label, MultiByte, SingleByte};
 
-use tinker_pdf_content::layout_text::{grid, GridOptions, GridSegment};
+use tinker_pdf_content::layout_text::{diagonal, grid, GridOptions, GridSegment};
 use tinker_pdf_content::{CharBoxes, TextLine};
 use tinker_pdf_shape::bidi::{logical_order, BaseDirection};
 
@@ -107,6 +122,11 @@ pub struct LayoutOptions {
     /// median size where no block has two. A value that is not a finite
     /// positive number is `None`, and a leading is at least one point.
     pub leading: Option<f64>,
+    /// Whether a line that leans five degrees or more from both of the
+    /// page's axes — a watermark at 45 degrees — is left out, in the grid and
+    /// in the raw mode, rather than laid out on the axis it leans nearer to.
+    /// A vertical line is no diagonal one, and is laid out either way.
+    pub drop_diagonal: bool,
     /// What ends each row, a blank one included: a line feed by default.
     pub line_ending: LineEnding,
     /// What follows each page [`Document::layout_text`] writes: a form feed
@@ -345,6 +365,9 @@ impl Page {
                     ..options.text
                 });
                 for line in page.lines() {
+                    if options.drop_diagonal && diagonal(line) {
+                        continue;
+                    }
                     text.push_str(&line.text);
                     text.push_str(ending);
                 }
@@ -359,6 +382,7 @@ impl Page {
                     &GridOptions {
                         pitch: options.pitch,
                         leading: options.leading,
+                        drop_diagonal: options.drop_diagonal,
                     },
                 );
                 let lines = page.lines();

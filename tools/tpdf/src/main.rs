@@ -42,6 +42,7 @@ use tinker_pdf::{
     TextFormat, TextWriter, Tier, WriteMode, WriteOptions, XrefEntry,
 };
 use tinker_pdf::{LayoutMode, LayoutOptions, LayoutText, LineEnding, PageBreak, TextEncoding};
+use tinker_pdf::{TextClip, TextOptions, TextRect};
 use tinker_pdf_sysfonts::SystemFontProvider;
 
 const USAGE: &str = "\
@@ -53,7 +54,8 @@ usage:
                           [--json | --xml | --html | --order ORDER | --tables
                            | --regions]
                           [--layout [--raw] [--pitch P] [--leading L] [--eol E]
-                           [--no-page-break] [--encoding LABEL]]
+                           [--no-page-break] [--encoding LABEL] [--no-diagonal]
+                           [--region X0,Y0,X1,Y1]]
   tpdf render  <file.pdf> --out DIR [--page N | --pages LIST] [--dpi D]
                                     [--jobs N] [--no-annotations] [--overprint]
                                     [--format FORMAT [--screening S]]
@@ -169,6 +171,13 @@ options:
                utf-16be after a byte-order mark, or a single-byte encoding
                such as windows-1252 or koi8-r, a character it lacks written
                as `?` and counted on standard error
+  --no-diagonal
+               with --layout, lines leaning five degrees or more from both
+               of the page's axes, a watermark set across it, left out
+  --region X0,Y0,X1,Y1
+               with --layout, only the characters whose boxes' centres stand
+               in the rectangle, corners in points of the page's default user
+               space, laid out from the rectangle's own first row and column
   --case-sensitive
                with grep, match case exactly
   --whole-word with grep, a hit begins and ends on a word boundary
@@ -499,6 +508,12 @@ struct Options {
     /// `--encoding LABEL`, with `--layout`: the bytes the text is written in,
     /// the label read by the facade's lookup.
     encoding: TextEncoding,
+    /// `--no-diagonal`, with `--layout`: lines leaning past the tolerance
+    /// from both axes left out (`LayoutOptions::drop_diagonal`).
+    drop_diagonal: bool,
+    /// `--region X0,Y0,X1,Y1`, with `--layout`: only the characters inside
+    /// the rectangle laid out, through the extraction options' clip.
+    region: Option<TextRect>,
     /// `--regions`, for `text`: the page's inferred regions rather than its
     /// text (`Page::regions`).
     regions: bool,
@@ -657,6 +672,8 @@ impl Options {
             eol: LineEnding::Lf,
             page_break: PageBreak::FormFeed,
             encoding: TextEncoding::Utf8,
+            drop_diagonal: false,
+            region: None,
             strict: false,
             pdfa: false,
             pdfua: false,
@@ -872,6 +889,15 @@ impl Options {
                     };
                 }
                 "--no-page-break" => options.page_break = PageBreak::None,
+                "--no-diagonal" => options.drop_diagonal = true,
+                // Four finite numbers, the rectangle's corners in either
+                // order; anything else is refused by name.
+                "--region" => {
+                    let raw = value()?;
+                    options.region = Some(region(&raw).ok_or_else(|| {
+                        format!("`--region {raw}` is not a rectangle `x0,y0,x1,y1` in points")
+                    })?);
+                }
                 // The facade's lookup reads the label, the Encoding
                 // Standard's §4.2; one it names nothing by is refused.
                 "--encoding" => {
@@ -1037,12 +1063,11 @@ impl Options {
             || options.leading.is_some()
             || options.eol != LineEnding::Lf
             || options.page_break != PageBreak::FormFeed
-            || options.encoding != TextEncoding::Utf8;
+            || options.encoding != TextEncoding::Utf8
+            || options.drop_diagonal
+            || options.region.is_some();
         if layout_only && !options.layout {
-            return Err(
-                "--pitch, --leading, --eol, --no-page-break and --encoding are for --layout"
-                    .to_string(),
-            );
+            return Err(LAYOUT_ONLY.to_string());
         }
         // The regions are an inferred order's places, and tables are not
         // text in any order: each refuses the others as they refuse each
@@ -1533,6 +1558,23 @@ fn text(options: &Options, _path: &str, doc: &Document) -> Result<(), String> {
     Ok(())
 }
 
+/// What `text` says when a flag of `--layout`'s is asked without it.
+const LAYOUT_ONLY: &str = "--pitch, --leading, --eol, --no-page-break, --encoding, --no-diagonal \
+                           and --region are for --layout";
+
+/// `--region`'s value, `x0,y0,x1,y1`: four finite numbers, a rectangle's
+/// corners in either order, or `None`.
+fn region(raw: &str) -> Option<TextRect> {
+    let numbers: Vec<f64> = raw
+        .split(',')
+        .map(|n| n.trim().parse::<f64>().ok().filter(|n| n.is_finite()))
+        .collect::<Option<_>>()?;
+    match numbers.as_slice() {
+        [x0, y0, x1, y1] => Some(TextRect::new(*x0, *y0, *x1, *y1)),
+        _ => None,
+    }
+}
+
 /// `text --layout`: `Document::layout_text_ranges`' bytes and warnings for
 /// the pages listed, in the order listed, or for every page — a wrapper over
 /// the call (ruling 11), which lays each page out, ends its rows, follows it
@@ -1544,12 +1586,16 @@ fn layout_text(options: &Options, doc: &Document) -> LayoutText {
         } else {
             LayoutMode::Grid
         },
+        text: TextOptions {
+            clip: options.region.map_or(TextClip::None, TextClip::Rectangle),
+            ..TextOptions::default()
+        },
         pitch: options.pitch,
         leading: options.leading,
+        drop_diagonal: options.drop_diagonal,
         line_ending: options.eol,
         page_break: options.page_break,
         encoding: options.encoding,
-        ..LayoutOptions::default()
     };
     let listed = options
         .ranges()
@@ -5493,10 +5539,12 @@ mod tests {
             &["--eol", "crlf", "a.pdf"][..],
             &["--no-page-break", "a.pdf"][..],
             &["--pitch", "6", "a.pdf"][..],
+            &["--no-diagonal", "a.pdf"][..],
+            &["--region", "0,0,10,10", "a.pdf"][..],
         ] {
             assert_eq!(
                 Options::parse(&args(refused)).err().as_deref(),
-                Some("--pitch, --leading, --eol, --no-page-break and --encoding are for --layout"),
+                Some(LAYOUT_ONLY),
                 "{refused:?}"
             );
         }
@@ -5552,6 +5600,41 @@ mod tests {
             );
         }
         assert!(Options::parse(&args(&["--encoding", "koi8-r", "a.pdf"])).is_err());
+        // `--no-diagonal` and `--region`: the switch, and the rectangle its
+        // four numbers name, corners in either order; a value that is not
+        // four finite numbers refused by name.
+        let asked = Options::parse(&args(&[
+            "--layout",
+            "--no-diagonal",
+            "--region",
+            "560, 740,300,600.5",
+            "a.pdf",
+        ]))
+        .expect("parses");
+        assert!(asked.drop_diagonal);
+        assert_eq!(
+            asked.region,
+            Some(TextRect::new(300.0, 600.5, 560.0, 740.0))
+        );
+        assert!(!plain.drop_diagonal && plain.region.is_none());
+        for bad in [
+            "1,2,3",
+            "1,2,3,4,5",
+            "a,b,c,d",
+            "0,0,inf,1",
+            "0,0,NaN,1",
+            "",
+        ] {
+            assert_eq!(
+                Options::parse(&args(&["--layout", "--region", bad, "a.pdf"]))
+                    .err()
+                    .as_deref(),
+                Some(
+                    format!("`--region {bad}` is not a rectangle `x0,y0,x1,y1` in points").as_str()
+                ),
+                "{bad:?}"
+            );
+        }
     }
 
     /// **`text --layout` prints the facade's bytes**: for every page, for the
@@ -5621,6 +5704,18 @@ mod tests {
                 LayoutOptions {
                     pitch: Some(12.0),
                     leading: Some(6.0),
+                    ..default
+                },
+            ),
+            (
+                &["--layout", "--no-diagonal", "--region", "290,600,400,720"][..],
+                vec![(0, 3)],
+                LayoutOptions {
+                    text: TextOptions {
+                        clip: TextClip::Rectangle(TextRect::new(290.0, 600.0, 400.0, 720.0)),
+                        ..TextOptions::default()
+                    },
+                    drop_diagonal: true,
                     ..default
                 },
             ),

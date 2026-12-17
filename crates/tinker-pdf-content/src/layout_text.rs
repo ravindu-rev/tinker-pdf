@@ -18,7 +18,11 @@
 //!   degrees from the page's x axis, on the y axis where it leans less than
 //!   five degrees from the y axis, and diagonal otherwise. The test is
 //!   `|dy| ≤ T·|dx|` with `T = tan 5°`, a constant, and no transcendental
-//!   (ruling 4). A diagonal line is laid out on the axis it leans nearer to.
+//!   (ruling 4). A diagonal line is laid out on the axis it leans nearer to,
+//!   or, where [`GridOptions::drop_diagonal`] asks, left out: a watermark
+//!   set across the page is not laid out, and the grid is laid over the
+//!   lines that are kept — its origin, its pitch and its leading theirs, as
+//!   though the page drew no other.
 //! - **Cells.** On a line laid out on the x axis a character's column is read
 //!   from its own origin and its row from the line's first origin; on one laid
 //!   out on the y axis the axes swap, so a column of text stands as a column
@@ -77,6 +81,11 @@ pub struct GridOptions {
     /// a finite positive number is `None`, and a leading is at least one
     /// point.
     pub leading: Option<f64>,
+    /// Whether a diagonal line ([`diagonal`]) is left out rather than laid
+    /// out on the axis it leans nearer to. A line on the y axis, a vertical
+    /// one or a horizontal one turned a quarter turn, is no diagonal line,
+    /// and is laid out either way.
+    pub drop_diagonal: bool,
 }
 
 /// A page laid out on the grid.
@@ -293,6 +302,14 @@ fn shape(line: &TextLine) -> Shape {
     }
 }
 
+/// Whether `line` is diagonal: its direction, read as [`grid`] reads it,
+/// leans five degrees or more from both of the page's axes (ruling 4's
+/// constant tangent, no transcendental). A line on the y axis is not.
+#[must_use]
+pub fn diagonal(line: &TextLine) -> bool {
+    shape(line).on.is_none()
+}
+
 /// Whether a character's text is white space alone.
 fn blank(c: &TextChar) -> bool {
     c.text.chars().all(char::is_whitespace)
@@ -371,6 +388,12 @@ fn placed(characters: usize) {
 pub fn grid(page: &TextPage, options: &GridOptions) -> Grid {
     let lines = page.lines();
     let shapes: Vec<Shape> = lines.iter().map(|line| shape(line)).collect();
+    // The lines laid out: every one, or those on an axis where the caller
+    // leaves the diagonal ones out.
+    let kept: Vec<bool> = shapes
+        .iter()
+        .map(|shape| !options.drop_diagonal || shape.on.is_some())
+        .collect();
 
     // The characters as they are placed, and the samples the pitch and the
     // size are read from: those on lines on the x axis that are not white
@@ -379,6 +402,9 @@ pub fn grid(page: &TextPage, options: &GridOptions) -> Grid {
     let mut samples: [(Vec<f64>, Vec<f64>); 3] = Default::default();
     let mut order = 0usize;
     for (at, (line, shape)) in lines.iter().zip(&shapes).enumerate() {
+        if !kept.get(at).copied().unwrap_or(true) {
+            continue;
+        }
         let mut current: Option<usize> = None;
         for c in &line.chars {
             let width = text_columns(&c.text);
@@ -431,7 +457,7 @@ pub fn grid(page: &TextPage, options: &GridOptions) -> Grid {
         .unwrap_or(1.0)
         .max(1.0);
     let leading = fixed(options.leading)
-        .or_else(|| median(baseline_steps(page, &shapes)))
+        .or_else(|| median(baseline_steps(page, &shapes, &kept)))
         .or_else(|| median(sampled.1).map(|size| size * 1.2))
         .unwrap_or(1.0)
         .max(1.0);
@@ -500,15 +526,20 @@ pub fn grid(page: &TextPage, options: &GridOptions) -> Grid {
 /// two lines of a block, one after the other, each on the x axis, whose
 /// baselines are further apart than half the larger of their sizes — two
 /// lines closer than that are on one baseline, as the text device parts two
-/// cells of a table row, and have no distance between them.
-fn baseline_steps(page: &TextPage, shapes: &[Shape]) -> Vec<f64> {
+/// cells of a table row, and have no distance between them. A line `kept`
+/// leaves out is passed over, as though the block did not hold it.
+fn baseline_steps(page: &TextPage, shapes: &[Shape], kept: &[bool]) -> Vec<f64> {
     let mut steps = Vec::new();
     let mut at = 0usize;
     for block in page.blocks() {
         let mut before: Option<(f64, f64)> = None;
         for line in &block.lines {
             let shape = shapes.get(at);
+            let laid = kept.get(at).copied().unwrap_or(true);
             at += 1;
+            if !laid {
+                continue;
+            }
             let Some(shape) = shape.filter(|shape| shape.on == Some(Axis::X)) else {
                 before = None;
                 continue;
@@ -774,6 +805,7 @@ mod tests {
             &GridOptions {
                 pitch: Some(3.0),
                 leading: Some(6.0),
+                ..GridOptions::default()
             },
         );
         assert_eq!(g.text(), "a b\n\n\n\nc\n");
@@ -782,6 +814,7 @@ mod tests {
             &GridOptions {
                 pitch: Some(f64::NAN),
                 leading: Some(-1.0),
+                ..GridOptions::default()
             },
         );
         assert_eq!((g.pitch, g.leading), (6.0, 12.0 * 2.0));
@@ -904,6 +937,7 @@ mod tests {
             &GridOptions {
                 pitch: Some(6.0),
                 leading: Some(12.0),
+                ..GridOptions::default()
             },
         );
         assert_eq!(g.text(), "x\ny\nz\n");
@@ -931,6 +965,63 @@ mod tests {
         ));
         assert_eq!(four.on, Some(Axis::X));
         assert_eq!(six.on, None);
+    }
+
+    /// A diagonal line is laid out on the axis it leans nearer to, or left
+    /// out where the caller asks, the grid then laid over the lines kept:
+    /// its origin theirs, and a block's baseline step taken across the line
+    /// left out. A line on the y axis is laid out either way.
+    #[test]
+    fn a_diagonal_line_is_left_out_when_asked() {
+        // Thirty degrees, nearer the x axis; and a column of two letters.
+        let slant = line_along("xyz", (0.0, 136.0), 6.0, (0.866_025_403_784_438_6, 0.5));
+        let down = line_along("pq", (120.0, 100.0), 12.0, (0.0, -1.0));
+        let p = page(vec![
+            vec![line("ab", (60.0, 100.0))],
+            vec![slant],
+            vec![down],
+        ]);
+        let lines = p.lines();
+        assert!(!diagonal(lines[0]) && diagonal(lines[1]) && !diagonal(lines[2]));
+
+        // Laid out: the slant in the row of its first origin, row 0, and
+        // column 0 its first origin's; `ab` three rows down, `p` beside it
+        // and `q` under `p`.
+        let g = grid(&p, &GridOptions::default());
+        assert_eq!((g.pitch, g.leading), (6.0, 12.0));
+        let laid = format!(
+            "xyz\n\n\n{}ab{}p\n{}q\n",
+            " ".repeat(10),
+            " ".repeat(8),
+            " ".repeat(20)
+        );
+        assert_eq!(g.text(), laid);
+
+        // Left out: the grid starts at `ab`.
+        let dropped = GridOptions {
+            drop_diagonal: true,
+            ..GridOptions::default()
+        };
+        let g = grid(&p, &dropped);
+        assert_eq!((g.pitch, g.leading), (6.0, 12.0));
+        assert_eq!(
+            g.text(),
+            format!("ab{}p\n{}q\n", " ".repeat(8), " ".repeat(10))
+        );
+
+        // A diagonal line between two lines of one block parts their
+        // baselines while it is laid out, and not once it is left out: the
+        // leading is then the step across it.
+        let slant = line_along("xyz", (0.0, 90.0), 6.0, (0.866_025_403_784_438_6, 0.5));
+        let p = page(vec![vec![
+            line("a", (0.0, 100.0)),
+            slant,
+            line("b", (0.0, 76.0)),
+        ]]);
+        assert_eq!(grid(&p, &GridOptions::default()).leading, 12.0);
+        let g = grid(&p, &dropped);
+        assert_eq!(g.leading, 24.0);
+        assert_eq!(g.text(), "a\nb\n");
     }
 
     /// Two lines whose cells interleave fill one segment; two lines apart
