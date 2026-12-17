@@ -994,9 +994,9 @@ built — one for a page's first search in a fold, none after —
 `word_boundaries_computed`, the forms whose boundaries it computed, and
 `search_steps`, its matcher's and its mapping's steps.
 
-Regular expressions are not an option: the tree has no regex engine and
-links none, and a hand-rolled linear-time one is [roadmap](../ROADMAP.md) row
-FT-20.
+A pattern is not an option of the search: the parser below reads one into
+its tree, and nothing matches the tree against a page; the matcher and the
+pattern search are [roadmap](../ROADMAP.md) row FT-20.
 
 ```rust
 let options = SearchOptions { whole_word: true, diacritic_insensitive: true, ..Default::default() };
@@ -1005,6 +1005,54 @@ for quad in page.text().search_with("resume", &options) { /* … */ }
 
 The decomposition and `Diacritic` tables are compiled from the same vendored
 UCD tree as the word-break table below.
+
+### Search patterns
+
+`SearchPattern::parse(&str)` reads a pattern in the documented linear-time
+subset of regular expressions H-17 settled (ruling 23,
+[design/regex-search.md](../design/regex-search.md)) into its syntax tree,
+`SearchPattern::syntax`, or refuses it with a `PatternError` naming the kind
+and the byte offset of the first malformed construct. It reads the pattern
+once, left to right, with its open groups on an explicit stack, so no
+pattern recurses the parser, and no input panics it.
+
+| Construct | Written |
+| --- | --- |
+| A literal | any character but `\ . [ ] ( ) { } * + ? \| ^ $` |
+| An escaped character | `\` and any ASCII punctuation character |
+| A control escape | `\t` `\n` `\v` `\f` `\r`, U+0009 to U+000D |
+| A code point | `\xHH`; `\x{H…}`, one to six hex digits |
+| Any character | `.` |
+| A class | `[…]`, `[^…]`: characters, ranges `a-z`, shorthands |
+| A shorthand | `\d` `\w` `\s`; `\D` `\W` `\S` |
+| A line anchor | `^`; `$` |
+| A word boundary | `\b`; `\B` |
+| Alternation | `x\|y`, the first preferred |
+| A group | `(x)`, `(?:x)`, which only group |
+| Greedy repetition | `x*` `x+` `x?` `x{n}` `x{n,}` `x{n,m}` |
+| Lazy repetition | each of those followed by `?` |
+
+A `)`, `]` or `}` with nothing open, and a `{` that begins no repetition,
+are errors; every metacharacter is written as a literal escaped. Inside a
+class only `\`, `]`, `[`, `-` and a leading `^` are special: a `]` first is a
+member, a `-` first, last or escaped is a member, and a `-` joining a
+shorthand or a range is an error. A quantifier follows a literal, `.`, a
+class or a group, and anywhere else has nothing to repeat. Backreferences
+(`\1` to `\9`, `\k`) and look-around (`(?=`, `(?!`, `(?<=`, `(?<!`) are
+refused by name, since no automaton matches either in time linear in the
+text; every other `(?` form — inline flags, named groups — and every escape
+the table does not name are refused too. The tree is nine kinds of node —
+`Syntax::Empty`, `Char`, `Any`, `Class` (its `ClassMember`s and
+`Shorthand`s as written), `Assert` (an `Assertion`), `Concat`, `Alternate`,
+`Repeat` and `Group` — and `tinker_pdf_content::regex`'s module
+documentation tables each construct's node and each error's offset.
+
+Three caps are checked before anything is compiled, each a public constant
+and a row of `bounds_ledger.rs`: `MAX_PATTERN_BYTES` (4 096 bytes, checked
+before a byte is read, `TooLong`), `MAX_PATTERN_NESTING` (64 groups open at
+once, and with them the depth of every walk of the tree, `TooDeep`) and
+`MAX_PATTERN_REPETITION` (a brace's count, at most 1 000,
+`RepetitionTooLarge`).
 
 ### Document search
 
@@ -1571,6 +1619,15 @@ times a size are at most 4.4 times those at that size, for more operators,
 a longer run of operands, deeper `q` and `BDC` nesting, more inline images, a
 form drawn more often and forms nested deeper, each with the device's calls
 counted from the shape and alike through `interpret`.
+
+`crates/tinker-pdf-content/tests/regex_syntax.rs` holds the search pattern
+parser to its syntax: every construct the syntax admits and the tree it is
+read into, worked out by hand; every kind of malformed pattern with the byte
+offset its error names, backreferences and look-around refused by name; each
+cap driven to its edge and one past it, the nesting cap on a thread whose
+stack is 64 KiB, where the deepest tree the cap admits is parsed and dropped;
+and, over arbitrary text, that nothing panics the parser and that a needle
+with its punctuation escaped is read as its characters.
 
 Unit tests live beside the code: `crates/tinker-pdf-content/src/tokenizer.rs`
 (every escape form, malformed numbers, arbitrary-byte termination),

@@ -23,3 +23,10 @@ cmap-predefined = ["tinker-pdf-font/cmap-predefined", "tinker-pdf-cos/cmap-prede
 tinker-pdf-cos = { workspace = true }
 tinker-pdf-font = { workspace = true }
 tinker-pdf-color = { workspace = true }
+
+[dev-dependencies]
+# `tests/regex_syntax.rs`'s property that no pattern panics the parser. Its
+# default `fork` and `timeout` features, which no test uses, pull in
+# `wait-timeout`, which does not build for wasm32-wasip1; `std` is what the
+# tests use.
+proptest = { version = "1.11.0", default-features = false, features = ["std"] }

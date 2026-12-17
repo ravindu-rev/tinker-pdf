@@ -1,5 +1,16 @@
 //! Gap 29's seven bounds, gap 30's and gap 31's, swept in one place.
 //!
+//! *Amended, the search pattern parser (FT-20.2).* **Three more rows, the
+//! caps a pattern stands on before anything is compiled.**
+//! `MAX_PATTERN_BYTES` bounds the pattern a caller hands, checked before a
+//! byte of it is read; `MAX_PATTERN_NESTING` the groups it holds open at once,
+//! and with them the depth of every walk of its tree; and
+//! `MAX_PATTERN_REPETITION` the count a brace states, which multiplies the
+//! program it compiles to. Each refuses by name with a `PatternError`. Each
+//! `fixtures` is the cap — the firing test builds one more of each — and the
+//! three yardsticks are zeros, because none of the container paths parses a
+//! pattern: only a caller hands the engine one.
+//!
 //! *Amended, the document search (FT-21.4).* **Three more rows, the caps a
 //! search reading attached PDFs stands on.** `MAX_ATTACHMENT_DEPTH` bounds how
 //! many levels of attached document a search opens, one inside the other;
@@ -624,6 +635,7 @@ use tinker_pdf::xps::{
 };
 use tinker_pdf::{MAX_ANNOTATION_BYTES, MAX_ASSOCIATED_FILE_BYTES, MAX_OUTPUT_INTENT_BYTES};
 use tinker_pdf::{MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_DEPTH, MAX_SEARCHED_ATTACHMENTS};
+use tinker_pdf::{MAX_PATTERN_BYTES, MAX_PATTERN_NESTING, MAX_PATTERN_REPETITION};
 use tinker_pdf_color::icc::{
     MAX_CALC_DEPTH, MAX_CALC_OPERATIONS, MAX_CALC_STACK, MAX_CALC_TEMPORARIES, MAX_CALC_WORK,
     MAX_CLUT_ENTRIES, MAX_ICC_BYTES, MAX_ICC_TAGS, MAX_MPE_ELEMENTS, MAX_NAMED_COLOURS,
@@ -753,6 +765,10 @@ const SEPARATIONS_TESTS: &str = include_str!("separations.rs");
 /// the search that spends them and fired by its suite.
 const DOCUMENT_SEARCH: &str = include_str!("../src/document_search.rs");
 const DOCUMENT_SEARCH_TESTS: &str = include_str!("document_search.rs");
+/// The search pattern parser's three caps, declared beside the parser's
+/// public types and fired by its syntax suite.
+const REGEX: &str = include_str!("../../tinker-pdf-content/src/regex/mod.rs");
+const REGEX_SYNTAX_TESTS: &str = include_str!("../../tinker-pdf-content/tests/regex_syntax.rs");
 const FUZZ_MANIFEST: &str = include_str!("../../../fuzz/Cargo.toml");
 const FUZZ_LIMITS: &str = include_str!("../../../fuzz/limits.tsv");
 const FUZZ_ASCII_FILTERS: &str = include_str!("../../../fuzz/fuzz_targets/ascii_filters.rs");
@@ -3166,6 +3182,65 @@ fn ledger() -> Vec<Bound> {
                 DOCUMENT_SEARCH_TESTS,
             ),
         },
+        Bound {
+            name: "MAX_PATTERN_BYTES",
+            cap: MAX_PATTERN_BYTES as u128,
+            published: "4 096",
+            // The firing test parses a pattern of the cap's length and is
+            // refused one byte more.
+            fixtures: MAX_PATTERN_BYTES as u128,
+            // None of the three paths parses a pattern.
+            comic: 0,
+            document: 0,
+            book: 0,
+            // A pattern is a `&str` the caller hands, which holds up to
+            // `isize::MAX` bytes.
+            reachable: isize::MAX as u128,
+            reachable_because: "a `&str` a caller hands, up to isize::MAX bytes",
+            declared_in: REGEX,
+            fires_in: (
+                "a_pattern_past_the_length_cap_is_refused",
+                REGEX_SYNTAX_TESTS,
+            ),
+        },
+        Bound {
+            name: "MAX_PATTERN_NESTING",
+            cap: MAX_PATTERN_NESTING as u128,
+            published: "64",
+            // The firing test opens groups to the cap and one past it.
+            fixtures: MAX_PATTERN_NESTING as u128,
+            comic: 0,
+            document: 0,
+            book: 0,
+            // Every byte of a pattern the length cap admits can open a group.
+            reachable: MAX_PATTERN_BYTES as u128,
+            reachable_because: "a pattern of MAX_PATTERN_BYTES opening parentheses",
+            declared_in: REGEX,
+            fires_in: (
+                "nesting_past_the_cap_is_refused_on_a_64_kib_stack",
+                REGEX_SYNTAX_TESTS,
+            ),
+        },
+        Bound {
+            name: "MAX_PATTERN_REPETITION",
+            cap: u128::from(MAX_PATTERN_REPETITION),
+            published: "1 000",
+            // The firing test states the cap in every brace and one more.
+            fixtures: u128::from(MAX_PATTERN_REPETITION),
+            comic: 0,
+            document: 0,
+            book: 0,
+            // A count is any run of decimal digits, and a pattern the length
+            // cap admits holds four thousand of them.
+            reachable: u128::MAX,
+            reachable_because: "a brace's count of up to 4 093 decimal digits inside \
+                                MAX_PATTERN_BYTES, past any integer",
+            declared_in: REGEX,
+            fires_in: (
+                "a_count_past_the_repetition_cap_is_refused",
+                REGEX_SYNTAX_TESTS,
+            ),
+        },
     ]
 }
 
@@ -3236,8 +3311,10 @@ fn segment_size() -> u128 {
 /// space `MAX_SPECTRAL_STEPS`; and separations add the plate cap,
 /// `MAX_SPOT_PLATES`, and the plates' byte bound, `MAX_PLATE_BYTES`; and the
 /// document search's attached documents add `MAX_ATTACHMENT_DEPTH`,
-/// `MAX_ATTACHMENT_BYTES` and `MAX_SEARCHED_ATTACHMENTS`. All **eighty-two**
-/// are here, and a bound added without a row fails this.
+/// `MAX_ATTACHMENT_BYTES` and `MAX_SEARCHED_ATTACHMENTS`; and the search
+/// pattern parser adds `MAX_PATTERN_BYTES`, `MAX_PATTERN_NESTING` and
+/// `MAX_PATTERN_REPETITION`. All **eighty-five** are here, and a bound added
+/// without a row fails this.
 #[test]
 fn the_sweep_covers_every_bound_these_three_gaps_added() {
     let names: Vec<&str> = ledger().iter().map(|b| b.name).collect();
@@ -3326,6 +3403,9 @@ fn the_sweep_covers_every_bound_these_three_gaps_added() {
             "MAX_ATTACHMENT_DEPTH",
             "MAX_ATTACHMENT_BYTES",
             "MAX_SEARCHED_ATTACHMENTS",
+            "MAX_PATTERN_BYTES",
+            "MAX_PATTERN_NESTING",
+            "MAX_PATTERN_REPETITION",
         ],
         "a bound was added or renamed without a row in this sweep"
     );
@@ -3431,7 +3511,7 @@ fn no_bound_refuses_a_dense_fixed_document() {
         "gap 30's yardstick covers {measured} rows and the ledger has {}",
         ledger().len(),
     );
-    assert_eq!(measured, 82, "the ledger is eighty-two rows");
+    assert_eq!(measured, 85, "the ledger is eighty-five rows");
 }
 
 /// Gap 31's yardstick: **a 300-page reflowable book**, on every row.
@@ -3463,7 +3543,7 @@ fn no_bound_refuses_a_real_book() {
         );
     }
     // A sweep that found nothing to sweep is a sweep that does not run.
-    assert_eq!(ledger().len(), 82, "the ledger is eighty-two rows");
+    assert_eq!(ledger().len(), 85, "the ledger is eighty-five rows");
 }
 
 /// **And the yardstick is not a number somebody made up.**
@@ -3780,6 +3860,7 @@ fn every_bound_names_a_test_that_exists() {
         ICC_SPECTRAL,
         SEPARATIONS_TESTS,
         DOCUMENT_SEARCH_TESTS,
+        REGEX_SYNTAX_TESTS,
     ] {
         assert!(
             !source.contains("Instant::now"),

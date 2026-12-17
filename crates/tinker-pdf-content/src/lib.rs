@@ -1,9 +1,10 @@
 //! Content-stream tokenizer and interpreter, the `Device` trait seam, the
 //! text-extraction device (which needs no rasterizer), the recording device
 //! every later consumer of a page's content starts from, the filtering
-//! device that drops classes of content or forces them black, and the codec
+//! device that drops classes of content or forces them black, the codec
 //! that writes a recording as a command stream and reads it back
-//! (`docs/design/command-stream.md`).
+//! (`docs/design/command-stream.md`), and the parser of search patterns
+//! (`docs/design/regex-search.md`).
 //!
 //! Feature documentation: `docs/features/content-and-text.md`.
 
@@ -15,6 +16,7 @@ pub mod device;
 pub mod interpret;
 pub mod plain;
 pub mod record;
+pub mod regex;
 pub mod replay;
 pub mod search;
 pub mod serialize;
@@ -33,6 +35,10 @@ pub use interpret::{
 };
 pub use plain::{hyphen_join, HyphenCounts, HyphenJoin, PlainText, PlainTextOptions};
 pub use record::{Answers, Capture, Event, EventKind, MarkedScope, RecordingDevice};
+pub use regex::{
+    Assertion, ClassMember, PatternError, PatternErrorKind, SearchPattern, Shorthand, Syntax,
+    MAX_PATTERN_BYTES, MAX_PATTERN_NESTING, MAX_PATTERN_REPETITION,
+};
 pub use replay::{replay, Cursor, Replayed};
 pub use search::{fold_diacritics, FoldedLine, Needle, SearchOptions};
 pub use serialize::{PageFrame, TextFormat, TextWriter, TEXT_FORMAT_VERSION};

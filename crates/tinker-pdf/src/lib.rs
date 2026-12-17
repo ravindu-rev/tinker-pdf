@@ -206,6 +206,15 @@ pub use tinker_pdf_content::CharBoxes;
 /// A page's text in a search's fold, as [`TextPage::folded_lines`] hands it
 /// over: re-exported so a caller can name what it is handed (ruling 11).
 pub use tinker_pdf_content::FoldedLine;
+/// Search patterns: [`SearchPattern::parse`] reads the documented
+/// linear-time syntax into its tree, or names the byte a pattern is
+/// malformed at, under the three caps on its length, its nesting and its
+/// counts (`docs/design/regex-search.md`). The tree's types are re-exported so
+/// a caller can name what [`SearchPattern::syntax`] hands it (ruling 11).
+pub use tinker_pdf_content::{
+    Assertion, ClassMember, PatternError, PatternErrorKind, SearchPattern, Shorthand, Syntax,
+    MAX_PATTERN_BYTES, MAX_PATTERN_NESTING, MAX_PATTERN_REPETITION,
+};
 pub use tinker_pdf_content::{
     HyphenCounts, MarkedProps, PlainText, PlainTextOptions, Quad, SearchOptions, TextBlock,
     TextChar, TextLine, TextPage, TextWarning, TextWord, Unmapped, WritingMode,
