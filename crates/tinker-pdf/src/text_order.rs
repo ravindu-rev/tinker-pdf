@@ -198,6 +198,17 @@ pub struct TextOptions {
     /// line, so the lines' and blocks' boxes cover what is kept.
     /// [`TextClip::None`], the default, keeps every character.
     pub clip: TextClip,
+    /// Start a block at a line that opens a paragraph by its first-line
+    /// indent, so paragraphs set at even leading are blocks of their own: in
+    /// a block whose lines are all horizontal and upright, a line whose start
+    /// — its left edge, or its right edge where it reads right to left —
+    /// stands at least one em of its size in from the block's edge on that
+    /// side is indented, and where the lines that are not indented outnumber
+    /// the ones that are, the block is cut before each indented line below
+    /// one that is not. A hanging indent and centred lines are kept whole.
+    /// `false`, the default, groups lines into blocks by their vertical gap
+    /// alone.
+    pub indent_breaks: bool,
 }
 
 /// Which characters [`TextOptions::clip`] keeps.
@@ -274,6 +285,7 @@ impl TextOptions {
             split_ligatures: self.split_ligatures,
             normalize_whitespace: self.normalize_whitespace,
             insert_spaces: self.insert_spaces,
+            indent_breaks: self.indent_breaks,
         }
     }
 }

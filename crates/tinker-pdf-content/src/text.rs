@@ -533,6 +533,11 @@ pub struct ExtractionOptions {
     /// outside which a glyph is left out as it arrives: one whose reported
     /// box's centre is outside it ([`inside`]). `None` keeps every glyph.
     pub clip: Option<(f64, f64, f64, f64)>,
+    /// Whether a block is also cut before a line that starts a paragraph by
+    /// its first-line indent ([`TextDevice::finish`],
+    /// `docs/design/extraction-options.md`'s option 9). `false` groups lines
+    /// into blocks by their vertical gap alone.
+    pub indent_breaks: bool,
 }
 
 /// Whether a character whose box is `quad` is inside `(x0, y0, x1, y1)`
@@ -1026,7 +1031,9 @@ impl TextDevice {
     pub fn finish_held(mut self) -> (TextPage, HeldBoxes) {
         self.flush();
 
-        let lines: Vec<TextLine> = self
+        // Each line, and whether it is horizontal and measured on the page's
+        // own axes ([`Frame::Page`]), which option 9 asks of a block's lines.
+        let lines: Vec<(TextLine, bool)> = self
             .lines
             .into_iter()
             .filter_map(|pending| {
@@ -1040,14 +1047,19 @@ impl TextDevice {
                 let quad = enclosing(pending.chars.iter().map(|c| c.quad))?;
                 let size = pending.chars.iter().map(|c| c.size).fold(0.0f64, f64::max);
                 let rtl = is_rtl(&text);
-                Some(TextLine {
-                    chars: pending.chars,
-                    text,
-                    quad,
-                    wmode: pending.wmode,
-                    rtl,
-                    size,
-                })
+                let upright =
+                    pending.wmode == WritingMode::Horizontal && pending.frame == Frame::Page;
+                Some((
+                    TextLine {
+                        chars: pending.chars,
+                        text,
+                        quad,
+                        wmode: pending.wmode,
+                        rtl,
+                        size,
+                    },
+                    upright,
+                ))
             })
             .collect();
 
@@ -1055,7 +1067,9 @@ impl TextDevice {
         // one line height belong together. A cheap heuristic, and the one that
         // matches how paragraphs are actually set.
         let mut blocks: Vec<TextBlock> = Vec::new();
-        for line in lines {
+        // Whether every line of each block is upright, block by block.
+        let mut upright: Vec<bool> = Vec::new();
+        for (line, line_upright) in lines {
             let joins = blocks
                 .last()
                 .and_then(|b| b.lines.last())
@@ -1067,13 +1081,35 @@ impl TextDevice {
                     gap <= height * 1.5
                 });
 
-            match (joins, blocks.last_mut()) {
-                (true, Some(block)) => block.lines.push(line),
-                _ => blocks.push(TextBlock {
-                    quad: line.quad,
-                    lines: vec![line],
-                }),
+            match (joins, blocks.last_mut(), upright.last_mut()) {
+                (true, Some(block), Some(all)) => {
+                    block.lines.push(line);
+                    *all &= line_upright;
+                }
+                _ => {
+                    blocks.push(TextBlock {
+                        quad: line.quad,
+                        lines: vec![line],
+                    });
+                    upright.push(line_upright);
+                }
             }
+        }
+
+        // Option 9: a block of upright lines is cut further where a line
+        // starts a paragraph by its first-line indent.
+        if self.options.indent_breaks {
+            blocks = blocks
+                .into_iter()
+                .zip(upright)
+                .flat_map(|(block, upright)| {
+                    if upright {
+                        cut_at_indents(block.lines)
+                    } else {
+                        vec![block]
+                    }
+                })
+                .collect();
         }
 
         for block in &mut blocks {
@@ -1107,6 +1143,82 @@ impl TextDevice {
                 _ => self.lines.push(line),
             }
         }
+    }
+}
+
+/// `lines`, a block the gap rule made whose lines are all horizontal and on
+/// the page's own axes, as the blocks option 9 cuts it into
+/// (`docs/design/extraction-options.md`, "9. Paragraph breaks by first-line
+/// indent"), each block's quad its first line's until [`TextDevice::finish`]
+/// makes it again from its lines'.
+///
+/// A line's start is its left edge where the device counts it left to right
+/// ([`TextLine::rtl`] false) and its right edge where it counts it right to
+/// left; it is indented where its start stands at least one em of its own
+/// size in from the block's edge on its side — the leftmost left edge of the
+/// block's left-to-right lines, or the rightmost right edge of its
+/// right-to-left ones. Where the lines that are not indented outnumber the
+/// ones that are, the block is cut before every indented line that
+/// [`follows`] a line that is not; otherwise — a hanging indent, centred
+/// lines, as many of each — it is kept whole.
+fn cut_at_indents(lines: Vec<TextLine>) -> Vec<TextBlock> {
+    let left = lines
+        .iter()
+        .filter(|line| !line.rtl)
+        .map(|line| line.quad.bounds().0)
+        .fold(f64::INFINITY, f64::min);
+    let right = lines
+        .iter()
+        .filter(|line| line.rtl)
+        .map(|line| line.quad.bounds().2)
+        .fold(f64::NEG_INFINITY, f64::max);
+    let indented: Vec<bool> = lines
+        .iter()
+        .map(|line| {
+            let (x0, _, x1, _) = line.quad.bounds();
+            if line.rtl {
+                right - x1 >= line.size
+            } else {
+                x0 - left >= line.size
+            }
+        })
+        .collect();
+    let deep = indented.iter().filter(|&&indented| indented).count();
+    let cut = lines.len() - deep > deep;
+
+    let mut blocks: Vec<TextBlock> = Vec::new();
+    for (at, line) in lines.into_iter().enumerate() {
+        let starts = cut
+            && indented.get(at).copied().unwrap_or(false)
+            && at
+                .checked_sub(1)
+                .and_then(|before| indented.get(before))
+                .is_some_and(|&before| !before)
+            && blocks
+                .last()
+                .and_then(|block| block.lines.last())
+                .is_some_and(|before| follows(before, &line));
+        match blocks.last_mut() {
+            Some(block) if !starts => block.lines.push(line),
+            _ => blocks.push(TextBlock {
+                quad: line.quad,
+                lines: vec![line],
+            }),
+        }
+    }
+    blocks
+}
+
+/// Whether `line` follows `before` (option 9): its first character's origin
+/// is below that of `before`'s first character by more than half the larger
+/// of their sizes, so two pieces of one row — two cells, a word a gap set
+/// apart — are never a paragraph break.
+fn follows(before: &TextLine, line: &TextLine) -> bool {
+    match (before.chars.first(), line.chars.first()) {
+        (Some(above), Some(first)) => {
+            above.origin.1 - first.origin.1 > 0.5 * before.size.max(line.size)
+        }
+        _ => false,
     }
 }
 
@@ -4622,5 +4734,157 @@ mod tests {
         assert!(read(Some((f64::NAN, 0.0, 100.0, 800.0)), CharBoxes::EmBox)
             .lines()
             .is_empty());
+    }
+
+    /// Each of `rows` — a text and where its first glyph's box starts and
+    /// its baseline — as a text object of its own, its 10-point glyphs half
+    /// an em apart, and the page read with option 9 or without.
+    fn paragraphs(rows: &[(&str, f64, f64)], indent_breaks: bool) -> TextPage {
+        let mut d = TextDevice::with_options(&ExtractionOptions {
+            indent_breaks,
+            ..ExtractionOptions::default()
+        });
+        let state = GraphicsState::new(Matrix::IDENTITY);
+        for &(text, x, y) in rows {
+            for g in run(text, x, y) {
+                d.show_glyph(&g, &state);
+            }
+            d.end_text();
+        }
+        d.finish()
+    }
+
+    /// Each block's lines' texts.
+    fn blocks_of(page: &TextPage) -> Vec<Vec<&str>> {
+        page.blocks()
+            .iter()
+            .map(|block| block.lines.iter().map(|line| line.text.as_str()).collect())
+            .collect()
+    }
+
+    /// **An indented line starts a block when asked**
+    /// (`docs/design/extraction-options.md`, option 9): two paragraphs at
+    /// even leading, the second's first line two ems in, are one block by
+    /// the gap and two with the option, each block's box its lines'; and a
+    /// right-to-left paragraph indented from the right is cut the same way.
+    #[test]
+    fn an_indented_line_starts_a_block_only_when_asked() {
+        let rows = [
+            ("The first one", 0.0, 700.0),
+            ("runs on and", 0.0, 688.0),
+            ("ends.", 0.0, 676.0),
+            ("The second", 20.0, 664.0),
+            ("runs on to", 0.0, 652.0),
+            ("its end.", 0.0, 640.0),
+        ];
+        let one = paragraphs(&rows, false);
+        assert_eq!(blocks_of(&one).len(), 1, "the gap alone joins them");
+        let two = paragraphs(&rows, true);
+        assert_eq!(
+            blocks_of(&two),
+            [
+                vec!["The first one", "runs on and", "ends."],
+                vec!["The second", "runs on to", "its end."],
+            ]
+        );
+        for block in two.blocks() {
+            let lines = enclosing(block.lines.iter().map(|line| line.quad));
+            assert_eq!(Some(block.quad), lines, "a block's box is its lines'");
+        }
+        assert_eq!(two.plain_text(), one.plain_text(), "the text is the same");
+
+        // Right to left, each line set against x = 100 and the second
+        // paragraph's first line two ems in from the right.
+        let right = |text: &str, inset: f64, y: f64| {
+            let x = 100.0 - inset - 5.0 * text.chars().count() as f64;
+            (text.to_string(), x, y)
+        };
+        let rtl = [
+            right("\u{5D0}\u{5D1}\u{5D2}\u{5D3}\u{5D4}", 0.0, 700.0),
+            right("\u{5D5}\u{5D6}\u{5D7}", 0.0, 688.0),
+            right("\u{5D8}\u{5D9}\u{5DB}\u{5DC}", 20.0, 676.0),
+            right("\u{5DE}\u{5E0}\u{5E1}\u{5E2}\u{5E4}", 0.0, 664.0),
+            right("\u{5E6}\u{5E7}", 0.0, 652.0),
+        ];
+        let rows: Vec<(&str, f64, f64)> =
+            rtl.iter().map(|(t, x, y)| (t.as_str(), *x, *y)).collect();
+        let cut = paragraphs(&rows, true);
+        assert!(cut.lines().iter().all(|line| line.rtl));
+        let lines: Vec<usize> = cut.blocks().iter().map(|b| b.lines.len()).collect();
+        assert_eq!(lines, [2, 3], "cut before the line indented from the right");
+        assert_eq!(paragraphs(&rows, false).blocks().len(), 1);
+    }
+
+    /// What option 9 keeps whole: a hanging indent, whose indented lines
+    /// outnumber the others; centred lines; two pieces of one row, the
+    /// second far in from the margin but on its row's baseline; and a block
+    /// turned on the page, which is not measured at all.
+    #[test]
+    fn a_hanging_indent_centred_lines_a_row_and_a_turned_block_are_kept_whole() {
+        let hanging = [
+            ("Author, A.", 0.0, 700.0),
+            ("A title set", 20.0, 688.0),
+            ("on two lines.", 20.0, 676.0),
+            ("Author, B.", 0.0, 664.0),
+            ("Another title", 20.0, 652.0),
+            ("and its place.", 20.0, 640.0),
+        ];
+        assert_eq!(blocks_of(&paragraphs(&hanging, true)).len(), 1);
+
+        // Twenty, twelve, ten and fourteen glyphs centred on x = 50.
+        let centred: Vec<(String, f64, f64)> = [20, 12, 10, 14]
+            .iter()
+            .enumerate()
+            .map(|(at, &n)| {
+                (
+                    "x".repeat(n),
+                    50.0 - 2.5 * n as f64,
+                    700.0 - 12.0 * at as f64,
+                )
+            })
+            .collect();
+        let rows: Vec<(&str, f64, f64)> = centred
+            .iter()
+            .map(|(t, x, y)| (t.as_str(), *x, *y))
+            .collect();
+        assert_eq!(blocks_of(&paragraphs(&rows, true)).len(), 1);
+
+        let row = [
+            ("Name", 0.0, 700.0),
+            ("Value", 60.0, 700.0),
+            ("Other name", 0.0, 688.0),
+            ("Last", 0.0, 676.0),
+        ];
+        let read = paragraphs(&row, true);
+        assert_eq!(read.lines().len(), 4, "the row is two lines");
+        assert_eq!(
+            blocks_of(&read).len(),
+            1,
+            "a piece of a row follows nothing"
+        );
+
+        // A half turn: each glyph drawn upside down with the pen going left,
+        // the lines going down the page and the fourth's left edge two ems
+        // right of the others'. Measured, it would be cut.
+        let mut d = TextDevice::with_options(&ExtractionOptions {
+            indent_breaks: true,
+            ..ExtractionOptions::default()
+        });
+        let state = GraphicsState::new(Matrix::IDENTITY);
+        for (at, start) in [100.0, 100.0, 100.0, 120.0, 100.0, 100.0]
+            .iter()
+            .enumerate()
+        {
+            for i in 0..8 {
+                let mut g = glyph("o", start - 5.0 * i as f64, 700.0 - 12.0 * at as f64, 10.0);
+                g.transform.a = -10.0;
+                g.transform.d = -10.0;
+                d.show_glyph(&g, &state);
+            }
+            d.end_text();
+        }
+        let turned = d.finish();
+        assert_eq!(turned.lines().len(), 6);
+        assert_eq!(turned.blocks().len(), 1, "a turned block is not measured");
     }
 }

@@ -556,6 +556,27 @@ line, moves no pen and gains no inserted space, so the lines' and blocks'
 boxes cover what is kept (`text_options.rs`'s
 `text_outside_the_page_or_the_rectangle_is_left_out_when_asked`).
 
+**Paragraph breaks** (`TextOptions::indent_breaks`, the design's option 9).
+By default the text device groups lines into blocks by their vertical gap
+alone: a line joins the block before it where the gap is at most one and a
+half line heights. With the option, each block that rule makes whose lines
+are all horizontal and upright — measured on the page's own axes, as
+`text.rs`'s `Frame::Page` measures them — is cut further
+(`ExtractionOptions::indent_breaks`, `text::cut_at_indents`). A line's start
+is its left edge, or its right edge where the device counts it right to left
+(`TextLine::rtl`), and it is indented where its start stands at least one em
+of its own size in from the block's edge on that side: the leftmost left edge
+of the block's left-to-right lines, or the rightmost right edge of its
+right-to-left ones. Where the lines that are not indented outnumber the ones
+that are, the block is cut before every indented line that follows one that
+is not — its first character's origin below that line's first character's by
+more than half the larger of their sizes, so two pieces of one row are never
+a break. A hanging indent, whose indented lines outnumber the rest, centred
+lines and a block with as many of each are kept whole, and so is a block
+holding a turned or vertical line. Each block so cut has its box made again
+from its lines', and no line, character or order changes (`text_options.rs`'s
+`an_indented_first_line_starts_a_block_when_asked`).
+
 A horizontal line is measured along its own baseline (`text.rs`'s `Frame`):
 along its first glyph's direction, and across it at a quarter turn from it.
 Where the pen stands after a glyph is the furthest of its box's corners along
@@ -1005,8 +1026,9 @@ glyph whose code maps to no text as a character standing for its code or its
 glyph, `boxes` reports each character in its em box, the font's metrics or
 its outline, `split_ligatures` splits a ligature into its letters,
 `normalize_whitespace` writes white space as spaces, `insert_spaces` adds
-a space where the pen moved on past a word space with none drawn and `clip`
-leaves out what is outside the crop box or a rectangle (above). A
+a space where the pen moved on past a word space with none drawn, `clip`
+leaves out what is outside the crop box or a rectangle and `indent_breaks`
+starts a block at a paragraph's indented first line (above). A
 page's blocks
 are read through `TextPage::blocks()` and changed only through
 `blocks_mut()`, because a search keeps what it folded them into (below):

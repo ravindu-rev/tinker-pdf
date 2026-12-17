@@ -946,6 +946,137 @@ fn text_outside_the_page_or_the_rectangle_is_left_out_when_asked() {
     );
 }
 
+/// Each block's lines' texts.
+fn blocks_of(text: &tinker_pdf::TextPage) -> Vec<Vec<String>> {
+    text.blocks()
+        .iter()
+        .map(|block| block.lines.iter().map(|line| line.text.clone()).collect())
+        .collect()
+}
+
+/// A right-to-left run of `count` glyphs of the stated face, alternating its
+/// four Hebrew letters, whose last glyph's box ends `right` points along the
+/// run: ten points a glyph at [`STATED_SIZE`].
+fn hebrew(count: usize, right: f64) -> Vec<Stated<'static>> {
+    const LETTERS: [(char, &str); 4] = [
+        ('\u{5DD}', "\u{5DD}"),
+        ('\u{5D5}', "\u{5D5}"),
+        ('\u{5DC}', "\u{5DC}"),
+        ('\u{5E9}', "\u{5E9}"),
+    ];
+    (0..count)
+        .map(|at| {
+            let (glyph, text) = LETTERS[at % LETTERS.len()];
+            (glyph, text, right - 10.0 * (count - at) as f64)
+        })
+        .collect()
+}
+
+/// **An indented first line starts a block when asked** (FT-17.9,
+/// `docs/design/extraction-options.md`'s option 9): two paragraphs at even
+/// leading, the second's first line indented two ems, are one block by
+/// default and two with the option, each block's box its lines' and every
+/// line what the default reads; a right-to-left paragraph whose first line
+/// is indented two ems from the right is cut the same way; and a hanging
+/// indent, its indented lines the most, is one block either way.
+#[test]
+fn an_indented_first_line_starts_a_block_when_asked() {
+    let doc = document(concat!(
+        "BT /F0 10 Tf 10 170 Td (The first paragraph opens) Tj ",
+        "0 -12 Td (and runs on to a second) Tj 0 -12 Td (line before it ends.) Tj ",
+        "20 -12 Td (The second opens indented) Tj -20 -12 Td (and goes on flush to) Tj ",
+        "0 -12 Td (its own end.) Tj ET",
+    ));
+    let page = doc.page(0).expect("a page");
+    let indents = TextOptions {
+        indent_breaks: true,
+        ..TextOptions::default()
+    };
+    let plain = page.text();
+    assert_eq!(
+        blocks_of(&plain),
+        [[
+            "The first paragraph opens",
+            "and runs on to a second",
+            "line before it ends.",
+            "The second opens indented",
+            "and goes on flush to",
+            "its own end.",
+        ]],
+        "one block by default: the gap is even"
+    );
+    let cut = page.text_with(&indents);
+    assert_eq!(
+        blocks_of(&cut),
+        [
+            [
+                "The first paragraph opens",
+                "and runs on to a second",
+                "line before it ends.",
+            ],
+            [
+                "The second opens indented",
+                "and goes on flush to",
+                "its own end.",
+            ],
+        ]
+    );
+    for block in cut.blocks() {
+        let (mut x0, mut y0, mut x1, mut y1) = block.lines[0].quad.bounds();
+        for line in &block.lines {
+            let (a, b, c, d) = line.quad.bounds();
+            (x0, y0, x1, y1) = (x0.min(a), y0.min(b), x1.max(c), y1.max(d));
+        }
+        assert_eq!(block.quad.bounds(), (x0, y0, x1, y1), "its lines' box");
+    }
+    assert_eq!(characters(&cut), characters(&plain), "every line as read");
+
+    // Right to left: each line's last glyph ends at 240, and the second
+    // paragraph's first line two ems, forty points, in from the right.
+    let rtl = stated_page(&[
+        (180.0, hebrew(14, 200.0)),
+        (156.0, hebrew(12, 200.0)),
+        (132.0, hebrew(9, 200.0)),
+        (108.0, hebrew(11, 160.0)),
+        (84.0, hebrew(15, 200.0)),
+        (60.0, hebrew(6, 200.0)),
+    ]);
+    let page = rtl.page(0).expect("a page");
+    let plain = page.text();
+    assert!(plain.lines().iter().all(|line| line.rtl));
+    let sizes = |text: &tinker_pdf::TextPage| -> Vec<usize> {
+        text.blocks()
+            .iter()
+            .map(|block| block.lines.len())
+            .collect()
+    };
+    assert_eq!(sizes(&plain), [6], "one block by default");
+    let cut = page.text_with(&indents);
+    assert_eq!(
+        sizes(&cut),
+        [3, 3],
+        "cut before the line indented from the right"
+    );
+    assert_eq!(characters(&cut), characters(&plain));
+
+    // A hanging indent: each entry's first line flush and the rest two ems
+    // in, so the indented lines are the most.
+    let doc = document(concat!(
+        "BT /F0 10 Tf 10 170 Td (Author, A. A title) Tj ",
+        "20 -12 Td (set on the lines) Tj 0 -12 Td (that follow it.) Tj ",
+        "-20 -12 Td (Author, B. Another) Tj 20 -12 Td (title and the place) Tj ",
+        "0 -12 Td (it was printed.) Tj ET",
+    ));
+    let page = doc.page(0).expect("a page");
+    for options in [TextOptions::default(), indents] {
+        assert_eq!(
+            blocks_of(&page.text_with(&options)).len(),
+            1,
+            "{options:?}: a hanging indent is one block"
+        );
+    }
+}
+
 /// What `builder` writes, held to the validate-on-save helper as a document
 /// this engine wrote from nothing it did not write.
 #[track_caller]
