@@ -180,6 +180,20 @@ fn the_transcription_matches_the_annotated_offsets() {
     );
 }
 
+/// **The committed codestream is the transcription** (FT-28.4):
+/// `tests/jpx/annex-j10.j2c`, the file the facade's tests read J.10 from, is
+/// [`ANNEX_J10`] byte for byte, so the codestream a test in another crate
+/// wraps is the one these tests hold to the standard's offsets and samples.
+#[test]
+fn the_committed_codestream_is_the_transcription() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/jpx/annex-j10.j2c");
+    let committed = std::fs::read(path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    assert_eq!(
+        committed, ANNEX_J10,
+        "annex-j10.j2c is J.10's codestream as transcribed"
+    );
+}
+
 /// The nine samples T.800 J.10.5 publishes, decoded by this build.
 ///
 /// This is the one check in the JPEG 2000 decoder that is neither a round trip

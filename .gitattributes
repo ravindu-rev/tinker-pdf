@@ -7,11 +7,13 @@
 # which decides by looking for a NUL in the first 8 KB. Every fixture in the
 # tree today happens to have one, but a PGM of an evenly mid-grey image has
 # none - and if such a file ever contains the two bytes 0D 0A, committing it
-# from Windows would rewrite them and change the picture.
+# from Windows would rewrite them and change the picture. A bare codestream,
+# `.j2c`, is named beside the JP2 file for the same reason.
 *.pdf binary
 *.png binary
 *.jpg binary
 *.jp2 binary
+*.j2c binary
 *.pgm binary
 
 # The reviewed goldens (design/render-verification.md milestone 6). Binary PPMs

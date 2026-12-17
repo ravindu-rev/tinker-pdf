@@ -708,6 +708,123 @@ fn a_jpx_image_whose_samples_are_indices_is_decoded_whole() {
     }
 }
 
+/// T.800 J.10.5: "After the inverse 5-3 reversible filter and level shifting,
+/// the component samples in decimal are: 101, 103, 104, 105, 96, 97, 96, 102,
+/// 109" — what `annex-j10.j2c`'s one component decodes to.
+const J10_SAMPLES: [u8; 9] = [101, 103, 104, 105, 96, 97, 96, 102, 109];
+
+/// The fourth column of [`j10_with_opacity`]'s palette: entry `i`'s opacity.
+fn opacity_column(i: u8) -> u8 {
+    i.wrapping_mul(3)
+}
+
+/// T.800 J.10's 1 by 9 codestream, `codestream`, its one component of
+/// eight-bit samples read in JP2 boxes through a `pclr` palette of 256
+/// entries in four columns (I.5.3.4, I.5.3.5), entry `i` being
+/// `(i, 255 − i, i / 2, opacity_column(i))`, whose `cdef` (I.5.3.6) types the
+/// first three channels the sRGB colours and the fourth `kind`: 1 opacity, 2
+/// premultiplied opacity.
+fn j10_with_opacity(codestream: &[u8], kind: u16) -> Vec<u8> {
+    let mut pclr = vec![0x01, 0x00, 4, 7, 7, 7, 7]; // NE = 256, NPC = 4, 8-bit unsigned
+    for i in 0..=255u8 {
+        pclr.extend_from_slice(&[i, 255 - i, i / 2, opacity_column(i)]);
+    }
+    let cmap: Vec<u8> = (0..4u8).flat_map(|column| [0, 0, 1, column]).collect();
+    let mut cdef = 4u16.to_be_bytes().to_vec();
+    for (channel, typ, association) in [(0u16, 0u16, 1u16), (1, 0, 2), (2, 0, 3), (3, kind, 0)] {
+        for field in [channel, typ, association] {
+            cdef.extend_from_slice(&field.to_be_bytes());
+        }
+    }
+    let mut ihdr = 9u32.to_be_bytes().to_vec();
+    ihdr.extend_from_slice(&1u32.to_be_bytes());
+    ihdr.extend_from_slice(&[0, 1, 7, 7, 0, 0]);
+    let mut header = jp2_box(b"ihdr", &ihdr);
+    header.extend(jp2_box(b"colr", &[1, 0, 0, 0, 0, 0, 16])); // EnumCS 16, sRGB
+    header.extend(jp2_box(b"pclr", &pclr));
+    header.extend(jp2_box(b"cmap", &cmap));
+    header.extend(jp2_box(b"cdef", &cdef));
+    let mut file = vec![0, 0, 0, 12, b'j', b'P', b' ', b' ', 0x0D, 0x0A, 0x87, 0x0A];
+    file.extend(jp2_box(b"ftyp", b"jp2 \0\0\0\0jp2 "));
+    file.extend(jp2_box(b"jp2h", &header));
+    file.extend(jp2_box(b"jp2c", codestream));
+    file
+}
+
+/// **A JPEG 2000 image's opacity channel is listed as decoded** (FT-28.4):
+/// J.10's codestream in a JP2 whose four-column `pclr` and `cdef` make
+/// channel 3 opacity lists `opacity.samples` equal to the decoder's own
+/// opacity channel and to the palette's fourth column over J.10.5's nine
+/// samples, premultiplied where `cdef` says type 2, with `/SMaskInData` as
+/// the dictionary writes it — 0, 1, 2 or none — as an XObject and inline; and
+/// the colour samples are the decoder's, never divided by the channel. The
+/// bare codestream, which carries none, lists none.
+#[test]
+fn a_jpx_opacity_channel_is_listed_as_decoded() {
+    let j10 = codestream("annex-j10.j2c");
+    let column: Vec<u8> = J10_SAMPLES.iter().map(|&s| opacity_column(s)).collect();
+    for kind in [1u16, 2] {
+        let file = j10_with_opacity(&j10, kind);
+        let decoded = tinker_pdf_filters::jpx_decode(
+            &file,
+            &tinker_pdf_filters::Limits::new(1 << 20),
+            &mut Vec::new(),
+        )
+        .expect("J.10 through a palette decodes");
+        let channel = decoded.opacity.as_ref().expect("cdef types an opacity");
+        assert_eq!(channel.samples, column, "type {kind}: the fourth column");
+        let colour: Vec<u8> = J10_SAMPLES
+            .iter()
+            .flat_map(|&s| [s, 255 - s, s / 2])
+            .collect();
+        assert_eq!(decoded.samples, colour, "type {kind}: the first three");
+
+        let hex: String = file.iter().map(|byte| format!("{byte:02X}")).collect();
+        for written in [None, Some(0), Some(1), Some(2)] {
+            let key = written.map_or_else(String::new, |n| format!(" /SMaskInData {n}"));
+            let xobject = page_with_image(
+                &format!("/Width 1 /Height 9 /Filter /JPXDecode{key}"),
+                &file,
+            );
+            let inline = page_with_content(
+                format!(
+                    "q 1 0 0 9 0 0 cm BI /W 1 /H 9 /BPC 8 /F [/AHx /JPXDecode]{key} \
+                     ID {hex}> EI Q"
+                )
+                .as_bytes(),
+            );
+            for (what, pdf) in [("an XObject", xobject), ("inline", inline)] {
+                let at = format!("type {kind}, {what}, /SMaskInData {written:?}");
+                let image = first_image(pdf);
+                assert_eq!(image.refused, None, "{at}");
+                assert_eq!(image.codec, tinker_pdf::SampleCodec::Jpx, "{at}");
+                assert_eq!((image.width, image.height), (1, 9), "{at}: the geometry");
+                assert_eq!(
+                    (image.components, image.bits_per_component),
+                    (3, 8),
+                    "{at}: three colours, the opacity apart"
+                );
+                assert_eq!(image.samples, decoded.samples, "{at}: colour as decoded");
+                let opacity = image.opacity.as_ref().expect("the channel is listed");
+                assert_eq!(opacity.samples, channel.samples, "{at}: the decoder's");
+                assert_eq!(opacity.samples, column, "{at}: the fourth column");
+                assert_eq!(opacity.premultiplied, kind == 2, "{at}: cdef's type");
+                assert_eq!(opacity.smask_in_data, written, "{at}: as written");
+            }
+        }
+    }
+
+    let bare = first_image(page_with_image(
+        "/Width 1 /Height 9 /Filter /JPXDecode /SMaskInData 1",
+        &j10,
+    ));
+    assert_eq!(bare.samples, J10_SAMPLES, "J.10.5's samples");
+    assert_eq!(
+        bare.opacity, None,
+        "a codestream with no cdef has no channel"
+    );
+}
+
 /// The page's pixels, rendered over white and over black: a pixel the image
 /// covers wholly is the same over both, one it does not reach at all is the
 /// page's white over the first and black over the second.

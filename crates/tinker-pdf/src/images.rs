@@ -76,8 +76,9 @@ use crate::Page;
 ///   YCbCr already turned into RGB and an Adobe-inverted CMYK already turned
 ///   back into ink values, which are the decoder's to undo;
 /// - **`/JPXDecode`**: the codestream's own components at its own precision,
-///   8 or 16 bits (8.9.5.4 makes `/BitsPerComponent` meaningless here), with
-///   an opacity channel the file carried *not* included;
+///   8 or 16 bits (8.9.5.4 makes `/BitsPerComponent` meaningless here), an
+///   opacity channel the file carried kept apart in [`Self::opacity`] and
+///   colour a premultiplied channel multiplied listed as decoded;
 /// - **`/CCITTFaxDecode` and `/JBIG2Decode`**: one bit a pixel whatever the
 ///   dictionary said, in PDF's polarity (0 is black under `/DeviceGray`),
 ///   which for JBIG2 is the inverse of T.88's own.
@@ -135,6 +136,13 @@ pub struct PageImage {
     /// `/SMask`: the soft mask image whose samples are this one's opacity
     /// (11.6.5.3).
     pub soft_mask: Option<Box<PageImage>>,
+    /// A JPEG 2000 image's own opacity channel, where its codestream's `cdef`
+    /// box types one (T.800 I.5.3.6), as the decoder produced it beside
+    /// [`Self::samples`] and with what `/SMaskInData` says of it (8.9.5.4);
+    /// `None` for every other image and for a codestream with none. Listed
+    /// whatever `/SMaskInData` says: what the channel is *for* is the
+    /// dictionary's rule, which the page applies and this reports.
+    pub opacity: Option<ImageOpacity>,
     /// Where the page draws it: the current transformation matrix at each
     /// `Do` or `BI`, as `[a b c d e f]`, mapping the image's unit square into
     /// the page's default user space (8.9.5.2). One entry per drawing, in
@@ -173,6 +181,32 @@ impl PageImage {
             .as_ref()
             .or(self.color_space.as_ref())
     }
+}
+
+/// A JPEG 2000 image's own opacity channel (8.9.5.4), as its codestream
+/// carries it: [`PageImage::opacity`].
+///
+/// The channel is the decoder's, one sample a pixel in the layout of
+/// [`PageImage::samples`] — rows from the top, at the image's
+/// [`PageImage::bits_per_component`], sixteen-bit values big-endian — and
+/// nothing has been done with it: the colour samples are not divided by it
+/// where `cdef` says they were multiplied, as `/Decode` is not applied to
+/// them, and it is not applied as a mask. [`ImageOpacity::premultiplied`] and
+/// [`ImageOpacity::smask_in_data`] say what a reader does with it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ImageOpacity {
+    /// One sample a pixel, as the decoder produced it.
+    pub samples: Vec<u8>,
+    /// Whether `cdef` typed the channel 2 rather than 1 (T.800 I.5.3.6): the
+    /// codestream's colour has already been multiplied by it, and
+    /// [`PageImage::samples`] holds that colour as decoded.
+    pub premultiplied: bool,
+    /// `/SMaskInData` as the image's dictionary writes it (Table 89), or
+    /// `None` where it writes none, as an integer: 0, its default, has the
+    /// page ignore the channel, 1 draw with it as the image's soft mask, and
+    /// 2 draw with it after dividing the colour by it.
+    pub smask_in_data: Option<i64>,
 }
 
 /// What drew a placement of a [`PageImage`] ([`PageImage::paths`]).

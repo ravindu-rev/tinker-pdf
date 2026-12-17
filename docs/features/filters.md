@@ -1339,8 +1339,10 @@ wants the reason to survive it.
   on its stream.
 - `crates/tinker-pdf-filters/tests/jpx_annex_j.rs` — T.800 Annex J.10's
   published 100-byte codestream, decoded to the nine samples J.10.5 states,
-  and **the same codestream with its packet headers relocated into a PPM and
-  into a PPT**. That second pair is evidence rather than self-agreement
+  held byte for byte to `tests/jpx/annex-j10.j2c`, the same codestream
+  committed as a file the facade's tests read
+  (`the_committed_codestream_is_the_transcription`), and **the same
+  codestream with its packet headers relocated into a PPM and into a PPT**. That second pair is evidence rather than self-agreement
   because J.10.3 and J.10.4 publish where each packet's header ends: Table
   J.20 lists the first header's three bytes, J.10.4 gives its body's offset
   as octal 0125, Table J.21 lists the second header's four bytes and J.10.4

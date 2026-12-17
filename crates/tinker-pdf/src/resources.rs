@@ -9729,6 +9729,7 @@ impl PageResources {
             codec: crate::SampleCodec::Stream,
             mask: None,
             soft_mask: None,
+            opacity: None,
             placements: Vec::new(),
             paths: Vec::new(),
             refused: None,
@@ -9771,7 +9772,7 @@ impl PageResources {
                     self.report_damaged_image(name, *warning);
                 }
                 match decoded {
-                    Ok(jpx) => take_jpx(&mut image, jpx),
+                    Ok(jpx) => take_jpx(&mut image, jpx, self.smask_in_data(dict)),
                     Err(why) => image.refused = Some(why),
                 }
             }
@@ -9865,6 +9866,7 @@ impl PageResources {
             codec: crate::SampleCodec::Stream,
             mask: None,
             soft_mask: None,
+            opacity: None,
             placements: Vec::new(),
             paths: Vec::new(),
             refused: None,
@@ -9898,7 +9900,7 @@ impl PageResources {
                         &Parallelism::Serial,
                         &mut warnings,
                     ) {
-                        Ok((jpx, _)) => take_jpx(&mut image, jpx),
+                        Ok((jpx, _)) => take_jpx(&mut image, jpx, self.smask_in_data(dict)),
                         Err(why) => image.refused = Some(why),
                     }
                     for warning in &warnings {
@@ -9917,6 +9919,12 @@ impl PageResources {
                 .map(crate::ImageMask::ColorKey);
         }
         Some(image)
+    }
+
+    /// `/SMaskInData` as `dict` writes it (Table 89), read as the renderer's
+    /// JPEG 2000 decode reads it.
+    fn smask_in_data(&self, dict: &Dict) -> Option<i64> {
+        dict.get_int(self.name(b"SMaskInData"))
     }
 
     /// `/Width`, `/Height`, `/ImageMask` and the depth, read as the renderer's
@@ -10615,11 +10623,21 @@ fn take_jpeg(image: &mut crate::PageImage, jpeg: tinker_pdf_filters::JpegImage) 
 }
 
 /// A JPEG 2000 codestream's own geometry, components, precision and
-/// samples (8.9.5.4).
-fn take_jpx(image: &mut crate::PageImage, jpx: tinker_pdf_filters::JpxImage) {
+/// samples (8.9.5.4), and its own opacity channel apart, as decoded, with the
+/// dictionary's `/SMaskInData` as written beside it.
+fn take_jpx(
+    image: &mut crate::PageImage,
+    jpx: tinker_pdf_filters::JpxImage,
+    smask_in_data: Option<i64>,
+) {
     image.width = jpx.width;
     image.height = jpx.height;
     image.components = jpx.components;
+    image.opacity = jpx.opacity.map(|opacity| crate::ImageOpacity {
+        samples: opacity.samples,
+        premultiplied: opacity.premultiplied,
+        smask_in_data,
+    });
     let bits = if jpx.precision > 8 { 16 } else { 8 };
     take_samples(image, jpx.samples, bits);
 }

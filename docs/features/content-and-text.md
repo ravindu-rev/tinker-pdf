@@ -252,8 +252,17 @@ without one is listed once for each space, and a default its scope refused puts
 nothing in and is named in the `warnings` of an image drawn in its family. A
 JPEG's samples are the frame's own components (YCbCr and Adobe's inverted CMYK
 already undone by the decoder); a JPEG 2000 image's are the codestream's, at
-its precision, with any opacity channel left out; a fax or JBIG2 image's are
-one bit a pixel in PDF's polarity whatever the dictionary claims. An inline
+its precision, its colour channels alone, as decoded; a fax or JBIG2 image's
+are one bit a pixel in PDF's polarity whatever the dictionary claims. A JPEG
+2000 image's own opacity channel, where its `cdef` box types one (T.800
+I.5.3.6), is listed apart, an XObject's and an inline image's alike, in
+`opacity` (`ImageOpacity`): the samples `jpx_samples` decodes for it, one a
+pixel at the image's depth, whether `cdef` typed it premultiplied, and
+`/SMaskInData` as the dictionary writes it, `None` where it writes none —
+listed whatever `/SMaskInData` says, since what the channel is for is the
+dictionary's rule (8.9.5.4), which the renderer applies. The colour samples
+stay as decoded where the channel premultiplied them, not divided back out,
+as `/Decode` stays unapplied. An inline
 image may name a page colour space resource (8.9.7) and that is followed; an
 image XObject's `/ColorSpace` may not (8.6.3), and a name other than a device
 family is reported as `Unreadable`. An image that will not decode is still
@@ -981,8 +990,8 @@ back to the glyphs it covers. `Quad` carries four corners and
 box each, `hit`, `select` and `select_between` select the text between two
 points, and `TextWriter` serialises pages as JSON, XML or HTML.
 `Page::images()` returns `Vec<PageImage>`; `ImageSpace`, `ImageMask`,
-`ImagePath` and `SampleCodec` are the types it is built from, all
-`#[non_exhaustive]`.
+`ImageOpacity`, `ImagePath` and `SampleCodec` are the types it is built from,
+all `#[non_exhaustive]`.
 
 **The interpreter's own count.** `tinker_pdf_content::interpret_counted`
 is `interpret` adding what the run read to MS-01's tally:
@@ -2299,7 +2308,6 @@ crate has an API of its own; see [architecture](../architecture.md).
 | An `/MCR` carrying `/StmOwn` without the `/Stm` it qualifies | `StructureWarning::StreamOwnerWithoutStream { element, owner }` | Table 324 permits the owner only beside a stream; an owner alone names the owner of a stream nobody named, so it is dropped | 14.7.4.2 |
 | An `/MCR` with no `/Stm` whose `/MCID` is in no page-stream sequence but in exactly one other stream on the page | `StructureWarning::ContentStreamAssumed { page, mcid }` | a producer that tags content inside a form and omits `/Stm` writes something 14.7.4.2 does not define; where one reading exists it is taken and named, and where two streams share the identifier it is refused, because that is the collision `/Stm` exists to resolve | 14.7.4.2 |
 | More than 16 384 images on a page whose regions are asked for | `InferenceWarning::TooManyImages { images }`, beside `MAX_TABLE_RULES` | the cap the interpretation holds a page's rules and fills to; past it no image is placed rather than an arbitrary first part, and the page says how many it drew | [design](../design/reading-order.md) |
-| A JPEG 2000 image's own opacity channel in extraction | `PageImage::samples` holds the colour channels only | `/SMaskInData` decides what the channel means (8.9.5.4), and a soft mask carried out of the codestream is not an `/SMask` image the type can name; the renderer applies it | 8.9.5.4 |
 | A table attribute with a value Table 349 does not define — a `/Scope` that is not `/Row`, `/Column` or `/Both`, a span below one, a `/Headers` entry that is not a string | `StructureWarning::AttributeIgnored { element, owner, key }` | read as absent rather than guessed at; the element and its other attributes are read as usual, so a table whose headers head nothing stays distinguishable from one that said something this reader could not read | 14.8.5.7 |
 | More than 2^20 `/A`, `/Headers` and `/AF` entries across one structure tree (`MAX_STRUCTURE_VALUES`) | `StructureWarning::ValuesCapped`, once | a per-array cap does not bound them: one array shared by reference among every element is read once per element, 2^38 entries from a file of kilobytes (`shared_header_and_file_arrays_are_retained_within_one_budget`, `a_shared_attribute_array_is_visited_within_the_walks_values_budget`); every element is still read | ruling 1 |
 | More than 64 MiB of strings and names copied out of one structure tree (`MAX_STRUCTURE_BYTES`) | `StructureWarning::BytesCapped { element }`, once; the string reads as absent | one indirect `/NS`, `/ID`, `/Alt` or `/Headers` string may be named from every element and would be copied once per mention — a mebibyte `/NS` shared by 2^18 elements is a quarter of a terabyte (`a_shared_namespace_is_copied_within_the_walks_copy_budget`); every element and its type are still read | ruling 1 |
@@ -2340,7 +2348,14 @@ are the reasons the render of the same page names; an indirect colour-key
 mask read as the renderer reads it; a JPEG held to the decoder's own output;
 hostile dictionaries and hostile inline images listed without a panic; and a
 deterministic mutation sweep. `hostile_input.rs` and the `render_page` fuzz
-target call `images()` on every page they reach.
+target call `images()` on every page they reach. `jpx_images.rs`'s
+`a_jpx_opacity_channel_is_listed_as_decoded` wraps T.800 J.10's codestream —
+`annex-j10.j2c`, which the filters crate holds to the standard's
+transcription — in a JP2 whose four-column `pclr` and `cdef` make the fourth
+channel opacity, of either type, and lists, as an XObject and inline, under
+`/SMaskInData` 0, 1, 2 and none, an `opacity` equal to the decoder's own
+channel and to the palette's fourth column over J.10.5's nine samples, its
+type and `/SMaskInData` as written, and colour samples the decoder's.
 
 `tpdf images` is held the same way in `tools/tpdf/src/images.rs`: a document
 built from known arrays — RGB drawn twice, grey, a one-bit indexed image with
