@@ -803,7 +803,8 @@ fn an_unreadable_opentype_table_leaves_the_face_to_its_chain() {
 
 /// A `Silf` beside a `morx` leaves the face AAT's, shaped through its chain
 /// and named for neither table; a `Silf` beside a `mort` is the Graphite
-/// description that names the face, and the `mort` is not named beside it.
+/// description the face is shaped through, and the `mort` is not named
+/// beside it — this one holds no description, and says so.
 #[test]
 fn a_silf_beside_an_aat_table_leaves_one_path() {
     // `Silf` 4.0 with no descriptions: present, which is all the precedence
@@ -826,7 +827,14 @@ fn a_silf_beside_an_aat_table_leaves_one_path() {
     let bytes = face.build();
     let sfnt = Sfnt::parse(&bytes).expect("the face parses");
     let runs = line_runs(&Shaper::new(&sfnt), "fix");
-    assert_eq!(runs[0].warnings(), &[not_run(b"Silf")]);
+    assert_eq!(
+        runs[0].warnings(),
+        &[Warning::Graphite {
+            refusal: tinker_pdf_shape::graphite::Refusal::TableMalformed {
+                table: tinker_pdf_shape::graphite::SILF
+            }
+        }]
+    );
 }
 
 /// The AAT path maps a run's text as typed: a Brahmic character the

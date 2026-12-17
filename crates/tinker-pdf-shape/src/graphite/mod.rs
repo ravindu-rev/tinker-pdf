@@ -24,9 +24,11 @@
 //! rule whose constraint holds fired, under each pass's own loop ceiling,
 //! with the bidi pass's mirroring placed where the description names it;
 //! and the positioning that resolves what the positioning passes set into
-//! each glyph's advance and offset ([`position::place`]). A face whose only
-//! layout tables are these is still shaped as though it carried none, and
-//! every run over it says so (`crate::Warning::TableNotRun`).
+//! each glyph's advance and offset ([`position::place`]). [`shape_run`]
+//! takes a run through all of it, and `Shaper::shape` runs it for every run
+//! of a face that carries a `Silf` and no `morx` whose script the face's
+//! OpenType Layout tables declare nothing for, each refusal reaching the
+//! run's warnings as `crate::Warning::Graphite`.
 //!
 //! # Every count is a bound, and every bound refuses by name
 //!
@@ -40,6 +42,7 @@ use std::borrow::Cow;
 
 use tinker_pdf_font::Sfnt;
 
+use crate::buffer::ShapedGlyph;
 use crate::common::Tag;
 use crate::limits::Limits;
 use crate::read::Bytes;
@@ -444,6 +447,130 @@ impl<'a> Tables<'a> {
         let glat = self.glat()?;
         Some(Attributes::parse(gloc, glat, limits))
     }
+}
+
+/// A run shaped through `face`'s Graphite description
+/// (`docs/design/shaping.md`, *Graphite design*), and what it refused, each
+/// once, in the order met.
+///
+/// `mapped` is the run's text as the shaper's `cmap` maps it: each glyph,
+/// the character it was mapped from and that character's byte offset in the
+/// paragraph, in logical order. The run takes the first description whose
+/// script tags hold one of `scripts`, the run's OpenType script tags most
+/// preferred first, and the first description where none does. Each
+/// character the description's pseudo-glyph map names starts as the
+/// map's glyph, whatever `cmap` gave it, and every slot carries `values`,
+/// the run's feature values in `Feat`'s order. The substitution passes run,
+/// then the positioning passes, in the run's direction, and the stream comes
+/// out as [`position::place`] lays it out: one glyph a slot in logical order,
+/// a pseudo-glyph's real one, its cluster the first character it stands
+/// for, with its advance and its offset from the pen.
+///
+/// A face whose `Silf` cannot be read, or holds no description, is shaped
+/// as one with no layout tables is — each glyph `cmap`'s, with its `hmtx`
+/// advance — and says why.
+#[must_use]
+pub fn shape_run(
+    face: &Sfnt<'_>,
+    scripts: &[Tag],
+    mapped: &[(u16, char, u32)],
+    values: &FeatureValues,
+    right_to_left: bool,
+    limits: &Limits,
+) -> (Vec<ShapedGlyph>, Vec<Refusal>) {
+    let unshaped = || -> Vec<ShapedGlyph> {
+        mapped
+            .iter()
+            .map(|(glyph, _, cluster)| ShapedGlyph {
+                glyph: *glyph,
+                cluster: *cluster,
+                x_advance: i32::from(face.advance(*glyph).unwrap_or(0)),
+                ..ShapedGlyph::default()
+            })
+            .collect()
+    };
+    let Some(tables) = Tables::parse(face, limits) else {
+        return (unshaped(), Vec::new());
+    };
+    let mut refusals: Vec<Refusal> = Vec::new();
+    for refusal in tables.refusals() {
+        pass::refuse(&mut refusals, *refusal);
+    }
+    let silf = match Silf::parse(tables.silf()) {
+        Ok(silf) => silf,
+        Err(refusal) => {
+            pass::refuse(&mut refusals, refusal);
+            return (unshaped(), refusals);
+        }
+    };
+    let description = match description_for(&silf, scripts) {
+        Some(Ok(description)) => description,
+        Some(Err(refusal)) => {
+            pass::refuse(&mut refusals, refusal);
+            return (unshaped(), refusals);
+        }
+        None => {
+            pass::refuse(&mut refusals, Refusal::TableMalformed { table: SILF });
+            return (unshaped(), refusals);
+        }
+    };
+    let attributes = match tables.attributes(limits) {
+        Some(Ok(attributes)) => Some(attributes),
+        Some(Err(refusal)) => {
+            pass::refuse(&mut refusals, refusal);
+            None
+        }
+        None => None,
+    };
+    let features = match tables.features() {
+        Some(Ok(features)) => Some(features),
+        Some(Err(refusal)) => {
+            pass::refuse(&mut refusals, refusal);
+            None
+        }
+        None => None,
+    };
+    let source = Source {
+        sfnt: face,
+        attributes: attributes.as_ref(),
+        description: &description,
+        features: features.as_ref(),
+    };
+    let stream: Vec<(u16, u32, u32)> = mapped
+        .iter()
+        .map(|(glyph, character, cluster)| {
+            let glyph = description.pseudo(u32::from(*character)).unwrap_or(*glyph);
+            (glyph, *cluster, *cluster)
+        })
+        .collect();
+    let mut slots = Slots::new(source, &stream, values.as_slice()).with_limits(limits);
+    let mut budget = machine::Budget::new(limits);
+    let substituted = pass::substitute(&mut slots, right_to_left, limits, &mut budget);
+    let positioned = pass::position(&mut slots, right_to_left, limits, &mut budget);
+    let (glyphs, cut) = position::place(&slots, right_to_left);
+    for refusal in substituted.into_iter().chain(positioned).chain(cut) {
+        pass::refuse(&mut refusals, refusal);
+    }
+    (glyphs, refusals)
+}
+
+/// The description a run of OpenType script tags `scripts` takes, most
+/// preferred first: the first whose script tags hold one of them, and the
+/// first description where none does; `None` for a table of none.
+fn description_for<'a>(
+    silf: &Silf<'a>,
+    scripts: &[Tag],
+) -> Option<Result<Description<'a>, Refusal>> {
+    for script in scripts {
+        for index in 0..silf.len() {
+            if let Ok(description) = silf.description(index) {
+                if description.script_tags.contains(script) {
+                    return Some(Ok(description));
+                }
+            }
+        }
+    }
+    (!silf.is_empty()).then(|| silf.description(0))
 }
 
 /// Whether `refusal` names `Silf`.

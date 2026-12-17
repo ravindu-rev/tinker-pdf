@@ -675,10 +675,11 @@ pub struct Shaper<'a> {
     /// The face's kept lookup plans and coverage indexes, where the caller
     /// keeps them. See [`Shaper::with_plans`].
     plans: Option<&'a Plans>,
-    /// The layout table the face's runs are shaped without, where its only
-    /// layout tables are of a kind this crate does not run: `Silf`, for a
-    /// Graphite description. See [`Warning::TableNotRun`].
-    not_run: Option<Tag>,
+    /// Whether the face is a Graphite description: a `Silf`, and no `morx`.
+    /// Its runs are shaped through its passes wherever its OpenType Layout
+    /// tables declare nothing for the run's script. See
+    /// [`Shaper::takes_graphite`].
+    graphite: bool,
     /// The AAT tables the face's runs are shaped through, where it carries
     /// no OpenType Layout table to shape them through. See [`aat_tables`].
     aat: Option<AatTables<'a>>,
@@ -721,17 +722,24 @@ const TRAK: u32 = u32::from_be_bytes(*b"trak");
 /// `kern`, the feature tag whose setting of 0 is `font-kerning: none`.
 const KERN: Tag = Tag::new(b"kern");
 
-/// The table a face's runs go without, where its only layout tables are a
-/// Graphite description's: a `Silf`, and no readable `GSUB` or `GPOS` and no
-/// `morx` beside it (`docs/design/shaping.md`, *Graphite shaping*,
-/// *Precedence*). A face that carries either OpenType Layout table shapes
-/// through it as it always has, whatever else it carries.
-fn table_not_run(face: &Sfnt<'_>, layout: &Layout<'_>) -> Option<Tag> {
-    let graphite_only = face.table(SILF).is_some()
-        && layout.gsub().is_none()
-        && layout.gpos().is_none()
-        && face.table(MORX).is_none();
-    graphite_only.then(|| Tag::new(b"Silf"))
+/// Whether a face is a Graphite description its runs may be shaped through
+/// (`docs/design/shaping.md`, *Graphite design*, *Precedence*): it carries a
+/// `Silf`, and no `morx`, which takes the path *AAT shaping* sets for it.
+/// Such a face is never shaped through its other AAT tables.
+fn graphite_description(face: &Sfnt<'_>) -> bool {
+    face.table(SILF).is_some() && face.table(MORX).is_none()
+}
+
+/// Whether `table`'s script list holds `script` under a tag
+/// [`Shaper::script_tag`] asks for, or `DFLT`: whether any feature could
+/// name a lookup there for a run of it.
+fn declares(table: &LayoutTable<'_>, script: Script) -> bool {
+    let scripts = table.scripts();
+    script
+        .opentype_tags()
+        .into_iter()
+        .chain([script.opentype_tag(), Tag::DEFAULT_SCRIPT])
+        .any(|tag| scripts.find(tag).is_some())
 }
 
 /// The AAT tables a face's runs are shaped through (`docs/design/shaping.md`,
@@ -776,8 +784,8 @@ fn aat_tables<'a>(face: &'a Sfnt<'a>, layout: &Layout<'a>) -> Option<AatTables<'
 /// table*, *Platform-specific Information*: "If a font has both a 'mort'
 /// table and a 'morx' (extended metamorphosis) table, the 'mort' table is
 /// ignored"), so such a face is shaped through its `morx` and named for
-/// neither; and a `Silf` beside a `mort` is the Graphite description
-/// [`table_not_run`] names.
+/// neither; and a `Silf` beside a `mort` is the Graphite description the face
+/// is shaped through.
 fn aat_not_run(face: &Sfnt<'_>, layout: &Layout<'_>) -> [Option<Tag>; 2] {
     if layout.gsub().is_some() || layout.gpos().is_some() {
         return [None, None];
@@ -800,6 +808,7 @@ impl<'a> Shaper<'a> {
     #[must_use]
     pub fn new(face: &'a Sfnt<'a>) -> Self {
         let layout = Layout::parse(face);
+        let graphite = graphite_description(face);
         Self {
             face,
             layout,
@@ -809,9 +818,17 @@ impl<'a> Shaper<'a> {
             gpos_features: None,
             settings: &[],
             plans: None,
-            not_run: table_not_run(face, &layout),
-            aat: aat_tables(face, &layout),
-            aat_not_run: aat_not_run(face, &layout),
+            graphite,
+            aat: if graphite {
+                None
+            } else {
+                aat_tables(face, &layout)
+            },
+            aat_not_run: if graphite {
+                [None, None]
+            } else {
+                aat_not_run(face, &layout)
+            },
             size: None,
         }
     }
@@ -1125,7 +1142,8 @@ impl<'a> Shaper<'a> {
     /// declares, and a value the feature does not declare, is ignored and
     /// named. A face with a `Silf` and no `Feat` has no features to value; a
     /// `Feat` or `Sill` that cannot be read is answered without, and says
-    /// why. No run reads these values yet: the face's passes are not run.
+    /// why. Every run shaped through the face's passes carries these values
+    /// on its slots.
     #[must_use]
     pub fn graphite_features(&self) -> Option<(FeatureValues, Vec<Refusal>)> {
         self.face.table(SILF)?;
@@ -1274,13 +1292,24 @@ impl<'a> Shaper<'a> {
     /// where `GPOS` would run, unless `kern` is turned off, and then tracked by
     /// its `trak` where the shaper has a size ([`Shaper::with_size`]).
     ///
-    /// A face whose only layout tables are a Graphite description is shaped
-    /// as though it carried none, and every run over it says so, once:
-    /// [`Warning::TableNotRun`], naming `Silf`. So is a face whose only
-    /// layout table is AAT's and one this crate does not run: a `mort`, or a
-    /// `morx` it cannot read.
+    /// A face carrying a `Silf` and no `morx` is shaped through its Graphite
+    /// passes wherever its OpenType Layout tables declare nothing for the
+    /// run's script, every run where it has neither readable
+    /// ([`Shaper::takes_graphite`]): the text mapped as typed, the
+    /// description's pseudo-glyphs before `cmap`, the features and language
+    /// [`Shaper::graphite_features`] values, the passes run in the run's
+    /// direction and the slot stream laid out into glyphs with their
+    /// clusters, each refusal named once ([`Warning::Graphite`]). An upright
+    /// run of such a face is shaped as one of a face with no layout tables.
+    /// A face whose only layout table is AAT's and one this crate does not
+    /// run — a `mort`, or a `morx` it cannot read — is shaped as though it
+    /// carried none, and every run over it says so, once:
+    /// [`Warning::TableNotRun`].
     #[must_use]
     pub fn shape(&self, text: &str, run: &Run) -> ShapedRun {
+        if self.takes_graphite(run) {
+            return self.shape_graphite(text, run);
+        }
         let slice = text.get(run.text.clone()).unwrap_or("");
         let mut buffer = Buffer::new();
         buffer.set_direction(run.direction());
@@ -1321,12 +1350,8 @@ impl<'a> Shaper<'a> {
             .limits
             .unwrap_or_else(|| Limits::for_glyphs(buffer.len()));
         let mut warnings = Vec::new();
-        // Ruling 3: a description this crate does not run yet is refused by
-        // name, once a run, and the run is shaped as the face's `cmap` and
-        // `hmtx` alone shape it.
-        if let Some(table) = self.not_run {
-            warnings.push(Warning::TableNotRun { table });
-        }
+        // Ruling 3: an AAT table this crate does not run is refused by name,
+        // once a run, and the run is shaped without it.
         for table in self.aat_not_run.into_iter().flatten() {
             warnings.push(Warning::TableNotRun { table });
         }
@@ -1483,6 +1508,74 @@ impl<'a> Shaper<'a> {
             glyphs: buffer.glyphs().to_vec(),
             direction: run.direction(),
             orientation,
+            units_per_em: self.face.units_per_em,
+            text: run.text.clone(),
+            warnings,
+        }
+    }
+
+    /// Whether `run` is shaped through the face's Graphite passes
+    /// (`docs/design/shaping.md`, *Graphite design*, *Precedence*): the face
+    /// is a Graphite description, the run is not upright — "Vertical scripts
+    /// are currently not supported" — and neither its `GSUB` nor its `GPOS`
+    /// declares the run's script or `DFLT`, so no feature of either could
+    /// name a lookup for it. A run whose script either declares takes the
+    /// OpenType path, as it always has.
+    fn takes_graphite(&self, run: &Run) -> bool {
+        self.graphite
+            && run.orientation != Orientation::Upright
+            && ![self.layout.gsub(), self.layout.gpos()]
+                .into_iter()
+                .flatten()
+                .any(|table| declares(table, run.script))
+    }
+
+    /// Shapes `run` through the face's Graphite passes: its text mapped as
+    /// typed through `cmap`, [`graphite::shape_run`] taking the run through
+    /// the description for its script with the feature values
+    /// [`Shaper::graphite_features`] gives, and every refusal on the way
+    /// named once, as [`Warning::Graphite`].
+    fn shape_graphite(&self, text: &str, run: &Run) -> ShapedRun {
+        let slice = text.get(run.text.clone()).unwrap_or("");
+        let characters = self.characters(slice, run.text.start, false);
+        let mut buffer = Buffer::new();
+        let from = self.map(&characters, &mut buffer);
+        let mapped: Vec<(u16, char, u32)> = buffer
+            .glyphs()
+            .iter()
+            .zip(&from)
+            .map(|(glyph, at)| {
+                let character = characters.get(*at).map_or('\u{FFFD}', |(c, _)| *c);
+                (glyph.glyph, character, glyph.cluster)
+            })
+            .collect();
+        let limits = self
+            .limits
+            .unwrap_or_else(|| Limits::for_glyphs(mapped.len()));
+        let (values, mut refusals) = self.graphite_features().unwrap_or_default();
+        let mut scripts = run.script.opentype_tags();
+        scripts.push(run.script.opentype_tag());
+        let right_to_left = run.direction() == Direction::RightToLeft;
+        let (glyphs, refused) = graphite::shape_run(
+            self.face,
+            &scripts,
+            &mapped,
+            &values,
+            right_to_left,
+            &limits,
+        );
+        refusals.extend(refused);
+        let mut warnings: Vec<Warning> = Vec::new();
+        for refusal in refusals {
+            let warning = Warning::Graphite { refusal };
+            if !warnings.contains(&warning) {
+                warnings.push(warning);
+            }
+        }
+        ShapedRun {
+            glyphs,
+            direction: run.direction(),
+            orientation: run.orientation,
             units_per_em: self.face.units_per_em,
             text: run.text.clone(),
             warnings,
@@ -3107,41 +3200,83 @@ mod tests {
         out
     }
 
-    /// Only a face whose layout is a Graphite description alone goes without
-    /// it: a readable `GSUB` or `GPOS`, or a `morx`, beside the `Silf` takes
-    /// the path it always took, and a face with no `Silf` has nothing to go
-    /// without.
+    /// A face is a Graphite description where it carries a `Silf` and no
+    /// `morx`, whatever else it carries; and a run of it takes its passes
+    /// where neither readable OpenType Layout table declares the run's
+    /// script or `DFLT`, and it does not stand upright.
     #[test]
-    fn only_a_face_whose_only_layout_is_graphite_goes_without_it() {
+    fn a_run_takes_the_graphite_passes_where_the_precedence_gives_them() {
         let silf: &[u8] = &[0, 4, 0, 0, 0, 4, 0, 2, 0, 0, 0, 0];
         // Version 1.0 and three absent offsets: readable, and empty.
         let layout: &[u8] = &[0, 1, 0, 0, 0, 0, 0, 0, 0, 0];
         // A major version this crate does not read.
         let unreadable: &[u8] = &[0, 2, 0, 0, 0, 0, 0, 0, 0, 0];
         let gdef: &[u8] = &[0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-        let silf_tag = Some(Tag::new(b"Silf"));
-        let cases: Vec<(Vec<Table<'_>>, Option<Tag>)> = vec![
-            (vec![(b"Silf", silf)], silf_tag),
-            (vec![(b"GDEF", gdef), (b"Silf", silf)], silf_tag),
-            (vec![(b"GSUB", unreadable), (b"Silf", silf)], silf_tag),
-            (vec![(b"GSUB", layout), (b"Silf", silf)], None),
-            (vec![(b"GPOS", layout), (b"Silf", silf)], None),
-            (vec![(b"Silf", silf), (b"morx", &[0u8, 2, 0, 0][..])], None),
+        // Version 1.0 and a script list of `deva` alone, its default
+        // language system of no features; and one of `DFLT` alone.
+        let script_list = |tag: &[u8; 4]| -> Vec<u8> {
+            let mut out = vec![0, 1, 0, 0, 0, 10, 0, 0, 0, 0];
+            out.extend([0, 1]);
+            out.extend_from_slice(tag);
+            out.extend([0, 8, 0, 4, 0, 0, 0, 0, 0xFF, 0xFF, 0, 0]);
+            out
+        };
+        let deva = script_list(b"deva");
+        let dflt = script_list(b"DFLT");
+        let morx: &[u8] = &[0, 2, 0, 0];
+        // (tables, a description, a Latin run taking the passes, a
+        // Devanagari run taking them).
+        let cases: Vec<(Vec<Table<'_>>, bool, bool, bool)> = vec![
+            (vec![(b"Silf", silf)], true, true, true),
+            (vec![(b"GDEF", gdef), (b"Silf", silf)], true, true, true),
+            (
+                vec![(b"GSUB", unreadable), (b"Silf", silf)],
+                true,
+                true,
+                true,
+            ),
+            (vec![(b"GSUB", layout), (b"Silf", silf)], true, true, true),
+            (vec![(b"GPOS", &deva), (b"Silf", silf)], true, true, false),
+            (vec![(b"GSUB", &deva), (b"Silf", silf)], true, true, false),
+            (vec![(b"GPOS", &dflt), (b"Silf", silf)], true, false, false),
+            (vec![(b"Silf", silf), (b"morx", morx)], false, false, false),
+            (vec![(b"mort", morx), (b"Silf", silf)], true, true, true),
             (
                 vec![
                     (b"Glat", &[0u8, 1, 0, 0][..]),
                     (b"Gloc", &[0u8, 1, 0, 0][..]),
                 ],
-                None,
+                false,
+                false,
+                false,
             ),
-            (vec![], None),
+            (vec![], false, false, false),
         ];
-        for (tables, expected) in cases {
+        for (tables, description, latin, devanagari) in cases {
             let bytes = directory(&tables);
             let face = Sfnt::parse(&bytes).expect("a directory parses");
-            let layout = crate::Layout::parse(&face);
             let names: Vec<&[u8; 4]> = tables.iter().map(|(tag, _)| *tag).collect();
-            assert_eq!(super::table_not_run(&face, &layout), expected, "{names:?}");
+            assert_eq!(super::graphite_description(&face), description, "{names:?}");
+            let shaper = super::Shaper::new(&face);
+            for (script, takes) in [(Script::Latin, latin), (Script::Devanagari, devanagari)] {
+                for (orientation, along) in [
+                    (super::Orientation::Horizontal, true),
+                    (super::Orientation::Sideways, true),
+                    (super::Orientation::Upright, false),
+                ] {
+                    let run = super::Run {
+                        text: 0..1,
+                        script,
+                        level: crate::bidi::Level::LTR,
+                        orientation,
+                    };
+                    assert_eq!(
+                        shaper.takes_graphite(&run),
+                        takes && along,
+                        "{names:?}, {script:?}, {orientation:?}"
+                    );
+                }
+            }
         }
     }
 
@@ -3354,10 +3489,10 @@ mod tests {
         }
     }
 
-    /// The refusals never name one face twice for its substitution: a face
-    /// is a Graphite description, or AAT's, or neither, so a run carries at
-    /// most one [`Warning::TableNotRun`] for it, and a face with no `kerx`
-    /// is named for none.
+    /// The refusals never name a Graphite description for an AAT table: a
+    /// face is a Graphite description, or AAT's, or neither, so a run over a
+    /// face its passes shape carries no [`Warning::TableNotRun`], and a face
+    /// with no `kerx` is named for none.
     #[test]
     fn a_face_is_named_for_one_table_at_most() {
         let silf: &[u8] = &[0, 4, 0, 0, 0, 4, 0, 2, 0, 0, 0, 0];
@@ -3382,9 +3517,13 @@ mod tests {
             let face = Sfnt::parse(&bytes).expect("a directory parses");
             let layout = crate::Layout::parse(&face);
             let [substitution, kerning] = super::aat_not_run(&face, &layout);
-            let named = usize::from(super::table_not_run(&face, &layout).is_some())
-                + usize::from(substitution.is_some());
-            assert!(named <= 1, "mask {mask:04b} named {named} tables");
+            let shaper = super::Shaper::new(&face);
+            if super::graphite_description(&face) {
+                assert_eq!(shaper.aat_not_run, [None, None], "mask {mask:04b}");
+                assert!(shaper.aat.is_none(), "mask {mask:04b}");
+            } else {
+                assert_eq!(shaper.aat_not_run, [substitution, None], "mask {mask:04b}");
+            }
             assert!(kerning.is_none(), "mask {mask:04b}");
         }
     }

@@ -220,7 +220,14 @@ right to left, as does a justified or `word-spacing` line, whose words are
 laid in that order too ([fonts](fonts.md)). A context is a neighbour that
 touches the run on its line — not the next line's first word — and a run
 whose own glyphs a context in the other direction would split is shaped
-alone. Layout measures each run in the same context
+alone. A face whose layout is a Graphite description is shaped through its
+passes wherever its OpenType Layout tables declare nothing for a run's
+script ([fonts](fonts.md)), so a book set in Awami Nastaliq draws and
+measures its Urdu in the forms the passes give
+(`epub_shaped.rs`'s `a_book_in_a_graphite_face_is_shaped_and_measured_as_drawn`);
+a character only a description's pseudo-glyph map names, as Dai Banna SIL's
+combining accents are, is given its face by `cmap`, as every character is,
+and is drawn in another face. Layout measures each run in the same context
 (`tinker_pdf_layout::metrics::Shaper::shape_in`), so a pair kerned across a
 span boundary or a joined form wider than the isolated one is the width the
 line was broken at, not a gap or an overlap between two runs. A run that

@@ -1712,8 +1712,7 @@ A face whose layout is a Graphite description — the tables of SIL's Graphite
 Table Format: `Silf`, `Glat`, `Gloc`, `Feat` and `Sill` — is shaped by its own
 rules: the passes its finite-state machines find rules in, the stack-machine
 code each rule runs, and its positioning, collision avoidance and
-justification. [ROADMAP](../ROADMAP.md) row FT-07d; until its shaping step
-lands, such a face is refused by name (*Warnings*, below).
+justification. [ROADMAP](../ROADMAP.md) row FT-07d.
 
 ### Graphite scope
 
@@ -1793,10 +1792,7 @@ would draw every Urdu run in the face unshaped — no `arab` record and no
 above an Urdu run takes the face's Graphite passes and a Devanagari run its
 `GPOS`; Tagmukay, whose `GSUB` holds `DFLT`, `latn` and `tfng`, keeps the
 OpenType path for every run; and Dai Banna SIL, which carries neither, takes
-its passes for every run. FT-07d.12 lands the precedence in `Shaper::shape`;
-until it does, every face carrying a readable `GSUB` or `GPOS` takes the
-OpenType path, and the tests reach a description's passes through
-`graphite`'s own types.
+its passes for every run. `Shaper::shape` holds the precedence (FT-07d.12).
 
 **What is decompressed.** From `Silf` 5 and `Glat` 3 a table may be
 compressed: its version, then a word whose top five bits are the scheme and
@@ -2255,11 +2251,11 @@ Rules, states and transitions are bounded by their tables' own sizes, which
 the walk reads no further than its context bound; a pass's own `maxRuleLoop`
 and `maxBackup` are the face's bounds on itself.
 
-**Warnings.** Until shaping lands, a run over a face whose only layout tables
-are Graphite's carries `Warning::TableNotRun { table: Silf }` once. The
-readers' refusals are a `graphite::Refusal` each, naming its table, glyph,
-pass, rule, state or feature as the case has it; once the passes run they
-reach a run's warnings as `Warning::Graphite`, each once.
+**Warnings.** The readers' refusals are a `graphite::Refusal` each, naming
+its table, glyph, pass, rule, state or feature as the case has it, and they
+reach a run's warnings as `Warning::Graphite`, each once. A `Silf` that
+cannot be read, or holds no description, leaves the run as its `cmap` and
+`hmtx` give it, named.
 
 **The examples each mechanism is held to.** Every example is transcribed as
 table bytes the test assembles — the GDL rules hand-compiled into the

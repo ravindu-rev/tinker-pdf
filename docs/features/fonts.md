@@ -1504,8 +1504,9 @@ What it does:
   run's length along its own axis, `Shaper::shape_text_vertical` shapes a
   paragraph as a column at once, and `Shaper::vertical_metrics` reports what
   a glyph stands on.
-- **Graphite tables, read and not yet run.** `tinker_pdf_shape::graphite`
-  reads a Graphite description's tables (*Graphite shaping* in the design).
+- **Graphite shaping.** `tinker_pdf_shape::graphite` reads a Graphite
+  description's tables and runs its passes (*Graphite shaping* in the
+  design).
   `graphite::Tables` is a face's view of them, made where it carries a
   `Silf`, with a compressed `Silf` or `Glat` — the GTF's scheme 1, one LZ4
   block — decoded once, its stated size held to `Limits::max_table_bytes`
@@ -1579,9 +1580,27 @@ What it does:
   intrudes on and its sequence order and alignment, and kerns each slot
   flagged to kern clear of the sequence after it by its margin and any space
   between, every slot pair charged against `Limits::max_collision_work`; a
-  slot with no room, and a spent ceiling, are named. No run is shaped through
-  any of it yet: the refused-by-name table below says what a run over such a
-  face does.
+  slot with no room, and a spent ceiling, are named. `Shaper::shape` takes a
+  run through all of it (`graphite::shape_run`) where the face carries a
+  `Silf` and no `morx` and neither its readable `GSUB` nor its `GPOS`
+  declares the run's script or `DFLT`, and every run where it carries
+  neither (the design's precedence): the run's text mapped as typed, a
+  character the description's pseudo-glyph map names starting as that glyph
+  whatever `cmap` gives, the first description whose script tags hold the
+  run's OpenType script tag or else the first, the feature values
+  `Shaper::graphite_features` gives carried on every slot, the substitution
+  and positioning passes run in the run's direction, and the stream laid out
+  into one glyph a slot in logical order with its cluster. Each refusal is
+  named once a run (`Warning::Graphite`), and a `Silf` that cannot be read,
+  or holds no description, leaves the run as `cmap` and `hmtx` give it,
+  named. A run whose script either OpenType table declares takes that path
+  as before — every run of Tagmukay, whose `GSUB` holds `DFLT`, and Awami
+  Nastaliq's Devanagari — while Awami Nastaliq's Urdu and every run of Dai
+  Banna SIL take their passes; a face carrying a `morx` takes the AAT path,
+  and a Graphite description's other AAT tables are not run. An upright run
+  is shaped as one of a face with no layout tables, Graphite having no
+  column, and a sideways one through the passes along a line. The
+  justification passes do not run, no justify call reaching a shaper.
 - **AAT shaping.** `tinker_pdf_shape::aat` holds the structures Apple's
   *TrueType Reference Manual* builds its AAT tables of, and the tables
   themselves (*AAT shaping* in the design). `aat::Lookup` reads a lookup table in each
@@ -2274,7 +2293,7 @@ corpora already vendored here. So every name stays on the list.
 | What | Typed variant | Why (one line) | See |
 |---|---|---|---|
 | Shaping **while reading a PDF**: `TJ` arrays are honored as written | none — the producer positioned every glyph and re-shaping them would be wrong | Permanent; shaping to *produce* a document is `tinker-pdf-shape`, above | [shaping](../design/shaping.md) |
-| A face whose only layout tables are a **Graphite** description: a `Silf`, with no readable `GSUB` or `GPOS` and no `morx` beside it | `tinker_pdf_shape::Warning::TableNotRun { table: Silf }`, once a run; the run is shaped by the face's `cmap` and `hmtx` alone, as a face with no layout tables is | Graphite shaping is a capability not yet built, and refuses by name until its row closes (ruling 3); a face carrying `GSUB` or `GPOS` as well shapes through them as before | [shaping](../design/shaping.md), *Graphite shaping*; [ROADMAP](../ROADMAP.md) FT-07d |
+| What a **Graphite** description asks that this crate refuses — a table it cannot read, a `Silf` of no description, a pass, code that fails its check, an attachment cycle, a ceiling reached — and its justification passes | `tinker_pdf_shape::Warning::Graphite { refusal }`, once a run, naming what `graphite::Refusal` names; the rest of the run is shaped, and a run whose description cannot be taken is shaped by the face's `cmap` and `hmtx` alone. The justification passes do not run, and a justified line takes its slack in its spaces | Rulings 1 and 10: every count a description states is bounded and every refusal named; justification through a face's levels waits on FT-07e's justify call (FT-07d.13) | [shaping](../design/shaping.md), *Graphite shaping*; [ROADMAP](../ROADMAP.md) FT-07d |
 | An AAT table this crate does not run, on a face with no readable `GSUB` or `GPOS`: a `mort` with no `morx` or `Silf`, a `morx` it cannot read — a version other than 2 or 3, or a header cut short — or a `kerx` it cannot read — a version other than 2, 3 or 4, or a header cut short; and, in a run shaped at a size, a `trak` it cannot read — a version other than 1.0, a format other than 0, or data past the table | `tinker_pdf_shape::Warning::TableNotRun { table: mort }`, `{ table: morx }`, `{ table: kerx }` or `{ table: trak }`, each once a run; the run is not substituted, not kerned or not tracked by that table — shaped by the face's `cmap` and `hmtx` alone where it was the face's only one | `mort`, the table `morx` extends, is a stated non-goal and stays refused, and a face carrying both is shaped through its `morx`, the manual having it ignore the `mort`; a `morx`, `kerx` or `trak` that cannot be read names nothing to run; a face carrying `GSUB` or `GPOS` as well shapes through them as before | [shaping](../design/shaping.md), *AAT shaping*; [ROADMAP](../ROADMAP.md) FT-07c |
 | A `kerx` attachment action naming a glyph's control points — or its anchor points where the face carries no `ankr` — on a CFF face | `tinker_pdf_shape::Warning::NoControlPoints`, once a run; the glyph is not attached | A CFF face's outlines are not numbered points, so there is no point to put on another; coordinates and `ankr` anchors attach on it | [shaping](../design/shaping.md), *AAT shaping* |
 | A CFF that calls a subroutine it does not carry, whose subroutine calls itself, or that declares `CharstringType 1`; or one whose flattening a kept glyph refuses — a run that meets the reader's stack, transient-array, depth or operation bound, that does not end in `endchar` or reads past it or past the end of a body, a flattened charstring past 65 535 bytes, or flattened charstrings past the program's own length | `SubsetRefusal::ProgramNotRebuildable`; the whole face is embedded | Each needs the subsetter to invent what the font meant, and a broken subset renders *almost* right | this page |

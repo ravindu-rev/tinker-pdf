@@ -1,6 +1,7 @@
 //! Text shaping: face bytes and glyph indices in, substituted glyphs and
 //! integer positions out, through a face's OpenType Layout tables or, for a
-//! face built for Apple's layout, its AAT tables.
+//! face built for Apple's layout, its AAT tables, or, for a face whose layout
+//! is a Graphite description, its Graphite passes.
 //!
 //! Design documentation: `docs/design/shaping.md`. Its first milestone is
 //! here: the `GDEF`, `GSUB` and `GPOS` tables of ISO/IEC 14496-22, and the
@@ -10,10 +11,11 @@
 //! ([`bidi`]). [`aat`] reads Apple Advanced Typography's tables from Apple's
 //! *TrueType Reference Manual*, and a face carrying a `morx` or a `kerx` and
 //! no `GSUB` or `GPOS` is shaped through its chain and kerned by its `kerx`
-//! (*AAT shaping*); [`graphite`] reads a
-//! Graphite description's tables, which no run is shaped through yet
-//! (*Graphite shaping*); and the standard's `JSTF`, a face's justification
-//! suggestions, is read by [`jstf`].
+//! (*AAT shaping*); [`graphite`] reads a Graphite description's tables and
+//! runs its passes, and a face carrying a `Silf` and no `morx` is shaped
+//! through them wherever its OpenType Layout tables declare nothing for the
+//! run's script (*Graphite shaping*); and the standard's `JSTF`, a face's
+//! justification suggestions, is read by [`jstf`].
 //!
 //! **The eleventh leaf.** Ruling 8's August 2026 amendment makes the test of
 //! a leaf the definition rather than the list: *a leaf is any crate that takes
@@ -246,13 +248,11 @@ pub enum Warning {
     /// was shaped without it: where it is the face's only one, by `cmap` and
     /// `hmtx` alone.
     ///
-    /// `table` names the table that was not run. A face whose layout is a
-    /// Graphite description — a `Silf`, with no `GSUB`, `GPOS` or `morx`
-    /// beside it — is named by `Silf` (`docs/design/shaping.md`, *Graphite
-    /// shaping*; ROADMAP row FT-07d, ruling 3). A face with no readable
+    /// `table` names the table that was not run. A face with no readable
     /// `GSUB` or `GPOS` is named by each AAT table it carries that this crate
-    /// does not run (*AAT shaping*): `mort`, the predecessor table the design
-    /// names a non-goal, where the face carries no `morx` or `Silf`; a `morx`
+    /// does not run (`docs/design/shaping.md`, *AAT shaping*): `mort`, the
+    /// predecessor table the design names a non-goal, where the face carries
+    /// no `morx` or `Silf`; a `morx`
     /// this crate cannot read — a version other than 2 or 3, or a header cut
     /// short — whose run is not substituted; and a `kerx` it cannot read — a
     /// version other than 2, 3 or 4, or a header cut short — whose run is not
@@ -266,6 +266,14 @@ pub enum Warning {
     TableNotRun {
         /// The table, as the face's table directory spells it.
         table: Tag,
+    },
+    /// Something a run's Graphite description asked for that this crate
+    /// refused to do (`docs/design/shaping.md`, *Graphite shaping*): a table
+    /// it cannot read, a pass, a rule's code, an attachment or a ceiling, as
+    /// [`graphite::Refusal`] names it. Each is recorded once a run.
+    Graphite {
+        /// What was refused.
+        refusal: graphite::Refusal,
     },
     /// An AAT state machine took [`Limits::max_transitions`] transitions in
     /// one subtable without finishing its run, so it stopped where it stood

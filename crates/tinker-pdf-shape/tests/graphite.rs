@@ -92,15 +92,23 @@ fn pair_kern(first: u16, second: u16, x_advance: i16) -> Vec<u8> {
 /// A `GSUB` or `GPOS`: `DFLT` and `latn`, each default language system
 /// naming every feature, and each feature naming the lookups given.
 fn layout_table(features: &[([u8; 4], Vec<u16>)], lookups: &[Vec<u8>]) -> Vec<u8> {
-    let scripts = [*b"DFLT", *b"latn"];
+    layout_table_for(&[*b"DFLT", *b"latn"], features, lookups)
+}
+
+/// [`layout_table`], declaring `scripts` alone.
+fn layout_table_for(
+    scripts: &[[u8; 4]],
+    features: &[([u8; 4], Vec<u16>)],
+    lookups: &[Vec<u8>],
+) -> Vec<u8> {
     let feature_count = u16::try_from(features.len()).expect("a small feature list");
     let mut lang_sys = u16s(&[0, 0xFFFF, feature_count]);
     lang_sys.extend(u16s(&(0..feature_count).collect::<Vec<u16>>()));
     let script = assemble(u16s(&[0, 0]), &[0], &[lang_sys]);
 
-    let mut script_head = u16s(&[u16::try_from(scripts.len()).expect("two scripts")]);
+    let mut script_head = u16s(&[u16::try_from(scripts.len()).expect("a few scripts")]);
     let mut script_slots = Vec::new();
-    for tag in &scripts {
+    for tag in scripts {
         script_head.extend_from_slice(tag);
         script_slots.push(script_head.len());
         script_head.extend(u16s(&[0]));
@@ -292,9 +300,10 @@ fn clusters(text: &str) -> Vec<u32> {
 
 // --- a Graphite description ----------------------------------------------
 //
-// FT-07d.2 reads no Graphite table, so the tables here need only be
-// present: a `Silf` of version 4 with no descriptions, and a `Glat`,
-// `Gloc`, `Feat` and `Sill` of the smallest form each version takes.
+// FT-07d.2's face: a Latin face whose `Silf` holds no description, beside a
+// `Glat`, `Gloc`, `Feat` and `Sill` of the smallest form each version takes;
+// and the same face given passes, its `Silf` a description the passes below
+// compile into.
 
 /// `Silf` 4.0: its version, a compiler version, and no descriptions.
 fn empty_silf() -> Vec<u8> {
@@ -326,93 +335,204 @@ fn graphite_companions(glyphs: u16) -> Vec<([u8; 4], Vec<u8>)> {
     ]
 }
 
-/// A Latin face with an `f`, an `i`, an `fi` and a Greek alpha and beta,
-/// carrying a Graphite description and no OpenType Layout table.
+/// The Graphite face's `f`.
+const GF: u16 = 1;
+/// Its `i`.
+const GI: u16 = 2;
+/// Its `x`.
+const GX: u16 = 3;
+/// Its `fi`.
+const GFI: u16 = 4;
+/// Its Greek alpha.
+const GALPHA: u16 = 5;
+/// Its Greek beta.
+const GBETA: u16 = 6;
+
+/// A Latin face with an `f`, an `i`, an `x`, an `fi` and a Greek alpha and
+/// beta, carrying a Graphite description of no subtables and no OpenType
+/// Layout table.
 fn graphite_face() -> Face {
-    let mut face = Face::new(7, &[('f', 1), ('i', 2), ('x', 3), ('α', 5), ('β', 6)])
-        .with(b"Silf", empty_silf());
+    let mut face = Face::new(
+        7,
+        &[('f', GF), ('i', GI), ('x', GX), ('α', GALPHA), ('β', GBETA)],
+    )
+    .with(b"Silf", empty_silf());
     for (tag, table) in graphite_companions(7) {
         face = face.with(&tag, table);
     }
     face
 }
 
+/// The `x` the positioning pass shifts: 30 units along and 100 up.
+const SHIFT: (i16, i16) = (30, 100);
+
+/// FT-07d.2's face given passes: a `Silf` 4.0 description whose substitution
+/// pass ligates `f i` into `fi` — `clsF clsI > clsFi:(1 2) _`, the second
+/// slot deleted into the first — and makes an alpha a beta, and whose
+/// positioning pass shifts `x` by [`SHIFT`].
+fn passes_face() -> Face {
+    let ligate = RuleSpec {
+        pre: 0,
+        slots: vec![vec![GF], vec![GI]],
+        action: vec![0x1C, 0, 0x21, 2, 0, 1, 0x19, 0x20, 0x19, 0x31],
+        ..RuleSpec::default()
+    };
+    let beta = put_rule(0, &[&[GALPHA]], 1);
+    let description = DescriptionSpec {
+        class_map: class_map(&[vec![GFI], vec![GBETA]], &[], true),
+        passes: vec![
+            compile(&[ligate, beta], 7, 5, 0),
+            compile(&[shift_rule(GX, SHIFT.0, SHIFT.1)], 7, 5, 0),
+        ],
+        order: [0, 1, 1, 255],
+        ..DescriptionSpec::default()
+    };
+    graphite_face().with(b"Silf", silf_table(4, &[description]))
+}
+
+/// The two glyphs [`passes_face`] shapes `fix` to: the ligature, standing for
+/// `f` and `i`, and the shifted `x`.
+fn passed_fix(face: &Face) -> Vec<ShapedGlyph> {
+    let mut x = face.plain(GX, 2);
+    x.x_offset = i32::from(SHIFT.0);
+    x.y_offset = i32::from(SHIFT.1);
+    vec![face.plain(GFI, 0), x]
+}
+
 /// `f` and `i` ligated to glyph 4 under `liga`.
 fn fi_ligature() -> Vec<u8> {
     layout_table(
         &[(*b"liga", vec![0])],
-        &[lookup(4, &[ligature_subst(1, &[2], 4)])],
+        &[lookup(4, &[ligature_subst(GF, &[GI], GFI)])],
     )
 }
 
-/// The refusal: the warning each run carries.
-fn silf_not_run() -> Warning {
-    Warning::TableNotRun {
-        table: Tag::new(b"Silf"),
+/// The refusal a run over a face whose `Silf` holds no description carries:
+/// the table cannot be shaped through.
+fn no_description() -> Warning {
+    Warning::Graphite {
+        refusal: Refusal::TableMalformed {
+            table: graphite::SILF,
+        },
     }
 }
 
-/// How many of `warnings` name `Silf` as not run.
-fn refusals(warnings: &[Warning]) -> usize {
-    warnings.iter().filter(|w| **w == silf_not_run()).count()
+/// Whether any of `warnings` comes from a Graphite description.
+fn named_by_graphite(warnings: &[Warning]) -> bool {
+    warnings
+        .iter()
+        .any(|warning| matches!(warning, Warning::Graphite { .. }))
 }
 
-// --- the refusal (FT-07d.2) ----------------------------------------------
+// --- Graphite in `Shaper::shape` (FT-07d.12) --------------------------------
 
-/// A face whose only layout tables are Graphite's shapes as a face with no
-/// layout tables does, and its run says so once; given a `GSUB`, the same
-/// face shapes through it and says nothing of `Silf`.
+/// FT-07d.2's face given passes is shaped through them: `fix` ligated by
+/// its substitution pass, `x` shifted by its positioning pass, each glyph
+/// with its own advance and its cluster, and nothing named; an alpha made a
+/// beta. The same face with no description is shaped by its `cmap` and
+/// `hmtx` alone and says why once, as the face with no Graphite table at all
+/// does not.
 #[test]
-fn a_face_carrying_only_graphite_tables_is_named_and_shaped_unshaped() {
-    let face = graphite_face();
-    let text = "fix";
+fn a_graphite_only_face_is_shaped_through_its_passes() {
+    let face = passes_face();
     let bytes = face.build();
     let sfnt = Sfnt::parse(&bytes).expect("the face parses");
-    let runs = line_runs(&Shaper::new(&sfnt), text);
+    let shaper = Shaper::new(&sfnt);
+    let runs = line_runs(&shaper, "fix");
     assert_eq!(runs.len(), 1, "one Latin run");
+    assert_eq!(
+        glyphs(&runs),
+        passed_fix(&face),
+        "substituted and positioned"
+    );
+    assert!(runs[0].warnings().is_empty(), "{:?}", runs[0].warnings());
+    let runs = line_runs(&shaper, "αβ");
+    assert_eq!(
+        glyphs(&runs),
+        vec![face.plain(GBETA, 0), face.plain(GBETA, 2)],
+        "the alpha made a beta"
+    );
+    assert!(runs.iter().all(|run| run.warnings().is_empty()));
 
-    // The `cmap`-only run: the same face with no Graphite table at all.
-    let mut plain_face = face.clone();
-    for tag in [b"Silf", b"Glat", b"Gloc", b"Feat", b"Sill"] {
-        plain_face = plain_face.without(tag);
-    }
-    let plain_bytes = plain_face.build();
-    let plain_sfnt = Sfnt::parse(&plain_bytes).expect("the plain face parses");
-    let plain = line_runs(&Shaper::new(&plain_sfnt), text);
-    assert!(plain.iter().all(|run| run.warnings().is_empty()));
-
-    let expected: Vec<ShapedGlyph> = text
+    // No description: the `cmap`-only run, named once.
+    let text = "fix";
+    let empty = graphite_face();
+    let bytes = empty.build();
+    let sfnt = Sfnt::parse(&bytes).expect("the face parses");
+    let runs = line_runs(&Shaper::new(&sfnt), text);
+    let plain: Vec<ShapedGlyph> = text
         .chars()
         .zip(clusters(text))
-        .map(|(c, cluster)| face.plain(face.glyph(c), cluster))
+        .map(|(c, cluster)| empty.plain(empty.glyph(c), cluster))
         .collect();
-    assert_eq!(glyphs(&runs), expected, "the cmap-only glyphs, unligated");
-    assert_eq!(glyphs(&runs), glyphs(&plain), "the face without its Silf");
-    assert_eq!(runs[0].warnings(), &[silf_not_run()], "named once");
-
-    // The same face with a `GSUB` beside its `Silf` takes the OpenType
-    // path: the ligature forms, and nothing names `Silf`.
-    let with_gsub = face.with(b"GSUB", fi_ligature());
-    let gsub_bytes = with_gsub.build();
-    let gsub_sfnt = Sfnt::parse(&gsub_bytes).expect("the face with a GSUB parses");
-    let shaped = line_runs(&Shaper::new(&gsub_sfnt), text);
-    let shaped_glyphs = glyphs(&shaped);
-    assert_eq!(
-        shaped_glyphs.iter().map(|g| g.glyph).collect::<Vec<u16>>(),
-        vec![4, with_gsub.glyph('x')],
-        "the GSUB's ligature"
-    );
-    assert!(
-        shaped.iter().all(|run| refusals(run.warnings()) == 0),
-        "nothing names Silf: {:?}",
-        shaped.iter().map(ShapedRun::warnings).collect::<Vec<_>>()
-    );
+    assert_eq!(glyphs(&runs), plain, "the cmap-only glyphs");
+    assert_eq!(runs[0].warnings(), &[no_description()], "named once");
+    let mut bare = empty.clone();
+    for tag in [b"Silf", b"Glat", b"Gloc", b"Feat", b"Sill"] {
+        bare = bare.without(tag);
+    }
+    let bytes = bare.build();
+    let sfnt = Sfnt::parse(&bytes).expect("the bare face parses");
+    let runs = line_runs(&Shaper::new(&sfnt), text);
+    assert_eq!(glyphs(&runs), plain, "the face without its Silf");
+    assert!(runs.iter().all(|run| run.warnings().is_empty()));
 }
 
-/// Every run of a paragraph carries the refusal, and each carries it once,
-/// however many glyphs it holds.
+/// The precedence: a run whose script the face's OpenType Layout tables
+/// declare, or whose tables declare `DFLT`, takes the OpenType path as it
+/// always has; a run whose script they declare nothing for takes the
+/// Graphite passes. A `GPOS` declaring Greek alone leaves a Latin run to the
+/// passes and kerns a Greek one, which the passes then do not touch; a
+/// `GSUB` declaring `DFLT` takes every run.
 #[test]
-fn every_run_over_a_graphite_only_face_is_named_once() {
+fn a_face_carrying_both_takes_the_path_the_design_states() {
+    let greek_kern = layout_table_for(
+        &[*b"grek"],
+        &[(*b"kern", vec![0])],
+        &[lookup(2, &[pair_kern(GALPHA, GBETA, -40)])],
+    );
+    let face = passes_face().with(b"GPOS", greek_kern);
+    let bytes = face.build();
+    let sfnt = Sfnt::parse(&bytes).expect("the face parses");
+    let shaper = Shaper::new(&sfnt);
+    let runs = line_runs(&shaper, "fix");
+    assert_eq!(glyphs(&runs), passed_fix(&face), "Latin takes the passes");
+    assert!(runs.iter().all(|run| run.warnings().is_empty()));
+    let runs = line_runs(&shaper, "αβ");
+    let mut alpha = face.plain(GALPHA, 0);
+    alpha.x_advance -= 40;
+    assert_eq!(
+        glyphs(&runs),
+        vec![alpha, face.plain(GBETA, 2)],
+        "Greek is kerned by the GPOS, and its alpha stays"
+    );
+    assert!(runs.iter().all(|run| run.warnings().is_empty()));
+
+    // A `GSUB` of `DFLT` and `latn` beside the passes: the OpenType path
+    // for every run, its ligature and no shift.
+    let face = passes_face().with(b"GSUB", fi_ligature());
+    let bytes = face.build();
+    let sfnt = Sfnt::parse(&bytes).expect("the face parses");
+    let shaper = Shaper::new(&sfnt);
+    let runs = line_runs(&shaper, "fix");
+    assert_eq!(
+        glyphs(&runs),
+        vec![face.plain(GFI, 0), face.plain(GX, 2)],
+        "the GSUB's ligature, no shift"
+    );
+    let runs = line_runs(&shaper, "αβ");
+    assert_eq!(
+        glyphs(&runs),
+        vec![face.plain(GALPHA, 0), face.plain(GBETA, 2)]
+    );
+    assert!(runs.iter().all(|run| run.warnings().is_empty()));
+}
+
+/// Every run of a paragraph over a face whose `Silf` holds no description
+/// says so, and each once, however many glyphs it holds; a run of no glyphs
+/// too.
+#[test]
+fn every_run_over_a_face_of_no_description_is_named_once() {
     let face = graphite_face();
     let bytes = face.build();
     let sfnt = Sfnt::parse(&bytes).expect("the face parses");
@@ -421,16 +541,8 @@ fn every_run_over_a_graphite_only_face_is_named_once() {
     let runs = line_runs(&shaper, text);
     assert!(runs.len() >= 2, "a Latin and a Greek run: {}", runs.len());
     for run in &runs {
-        assert_eq!(
-            refusals(run.warnings()),
-            1,
-            "run {:?}: {:?}",
-            run.text(),
-            run.warnings()
-        );
+        assert_eq!(run.warnings(), &[no_description()], "run {:?}", run.text());
     }
-    // A run of no glyphs at all is still a run shaped without the face's
-    // description.
     let empty = Run {
         text: 2..2,
         script: Script::Latin,
@@ -439,60 +551,60 @@ fn every_run_over_a_graphite_only_face_is_named_once() {
     };
     let shaped = shaper.shape(text, &empty);
     assert!(shaped.glyphs().is_empty());
-    assert_eq!(shaped.warnings(), &[silf_not_run()]);
+    assert_eq!(shaped.warnings(), &[no_description()]);
 }
 
-/// A `GPOS` beside the `Silf` is an OpenType Layout table too: the face
-/// takes the OpenType path, its kerning applied, and nothing names `Silf`.
+/// A `GPOS` beside the `Silf` that declares the run's script is an OpenType
+/// Layout table the run takes: kerned, and nothing names the description.
 #[test]
 fn a_face_carrying_gpos_beside_its_silf_takes_the_opentype_path() {
-    let face = graphite_face().with(
+    let face = passes_face().with(
         b"GPOS",
         layout_table(
             &[(*b"kern", vec![0])],
-            &[lookup(2, &[pair_kern(1, 2, -40)])],
+            &[lookup(2, &[pair_kern(GF, GI, -40)])],
         ),
     );
     let bytes = face.build();
     let sfnt = Sfnt::parse(&bytes).expect("the face parses");
     let runs = line_runs(&Shaper::new(&sfnt), "fi");
     let shaped = glyphs(&runs);
+    assert_eq!(shaped.len(), 2, "not ligated by the passes");
     assert_eq!(
         shaped[0].x_advance,
-        i32::from(face.advances[1]) - 40,
+        i32::from(face.advances[usize::from(GF)]) - 40,
         "the pair kerned"
     );
-    assert!(runs.iter().all(|run| refusals(run.warnings()) == 0));
+    assert!(runs.iter().all(|run| run.warnings().is_empty()));
 }
 
 /// A `GSUB` this crate cannot read is no OpenType path to take: the face's
-/// only readable layout tables are still Graphite's, and it is named.
+/// only readable layout tables are still Graphite's, and its passes shape
+/// every run.
 #[test]
 fn an_unreadable_gsub_leaves_the_face_graphite_only() {
     let mut unreadable = fi_ligature();
     unreadable[0..2].copy_from_slice(&2u16.to_be_bytes());
-    let face = graphite_face().with(b"GSUB", unreadable);
+    let face = passes_face().with(b"GSUB", unreadable);
     let bytes = face.build();
     let sfnt = Sfnt::parse(&bytes).expect("the face parses");
-    let runs = line_runs(&Shaper::new(&sfnt), "fi");
-    assert_eq!(
-        glyphs(&runs).iter().map(|g| g.glyph).collect::<Vec<u16>>(),
-        vec![1, 2],
-        "nothing ligated"
-    );
-    assert!(runs.iter().all(|run| refusals(run.warnings()) == 1));
+    let runs = line_runs(&Shaper::new(&sfnt), "fix");
+    assert_eq!(glyphs(&runs), passed_fix(&face), "the passes ran");
+    assert!(runs.iter().all(|run| run.warnings().is_empty()));
 }
 
 /// A face carrying `morx` beside its `Silf` is AAT's to shape, so its runs
-/// do not name `Silf`; a face with Graphite's attribute tables and no `Silf`
-/// has no description to go without.
+/// take no pass and nothing Graphite's names them; a face with Graphite's
+/// attribute tables and no `Silf` has no description; and a `GDEF`, which
+/// runs nothing, leaves a face with a `Silf` a Graphite description.
 #[test]
-fn only_a_silf_with_no_other_layout_table_is_named() {
-    let with_morx = graphite_face().with(b"morx", 0x0002_0000u32.to_be_bytes().to_vec());
+fn only_a_silf_with_no_morx_is_shaped_through_its_passes() {
+    let with_morx = passes_face().with(b"morx", 0x0002_0000u32.to_be_bytes().to_vec());
     let bytes = with_morx.build();
     let sfnt = Sfnt::parse(&bytes).expect("the face with morx parses");
-    let runs = line_runs(&Shaper::new(&sfnt), "fi");
-    assert!(runs.iter().all(|run| refusals(run.warnings()) == 0));
+    let runs = line_runs(&Shaper::new(&sfnt), "fix");
+    assert_eq!(glyphs(&runs).len(), 3, "no pass ligated");
+    assert!(runs.iter().all(|run| !named_by_graphite(run.warnings())));
 
     let without_silf = graphite_face().without(b"Silf");
     let bytes = without_silf.build();
@@ -500,22 +612,22 @@ fn only_a_silf_with_no_other_layout_table_is_named() {
     let runs = line_runs(&Shaper::new(&sfnt), "fi");
     assert!(runs.iter().all(|run| run.warnings().is_empty()));
 
-    // A `GDEF` is not a table that runs: beside a `Silf` alone, the face is
-    // still a Graphite description and still named.
     let mut gdef = 0x0001_0000u32.to_be_bytes().to_vec();
     gdef.extend(u16s(&[0, 0, 0, 0]));
-    let with_gdef = graphite_face().with(b"GDEF", gdef);
+    let with_gdef = passes_face().with(b"GDEF", gdef);
     let bytes = with_gdef.build();
     let sfnt = Sfnt::parse(&bytes).expect("the face with GDEF parses");
-    let runs = line_runs(&Shaper::new(&sfnt), "fi");
-    assert!(runs.iter().all(|run| refusals(run.warnings()) == 1));
+    let runs = line_runs(&Shaper::new(&sfnt), "fix");
+    assert_eq!(glyphs(&runs), passed_fix(&with_gdef), "the passes ran");
 }
 
-/// A column of the face is shaped without its description too, and each of
-/// its runs says so once, beside whatever else the column says.
+/// A column of the face: its sideways run is shaped through the passes
+/// along a line, and its upright run — Graphite has no column — as one of a
+/// face with no layout tables, saying only that its metrics were
+/// synthesized, the face having no `vmtx`.
 #[test]
-fn a_column_over_a_graphite_only_face_is_named_too() {
-    let face = graphite_face();
+fn a_column_takes_the_passes_sideways_and_not_upright() {
+    let face = passes_face();
     let bytes = face.build();
     let sfnt = Sfnt::parse(&bytes).expect("the face parses");
     // Latin stands sideways in a column and Han upright, so the column is
@@ -528,14 +640,13 @@ fn a_column_over_a_graphite_only_face_is_named_too() {
         orientations,
         vec![Orientation::Sideways, Orientation::Upright]
     );
-    for run in &runs {
-        assert_eq!(refusals(run.warnings()), 1, "{:?}", run.warnings());
-    }
-    // The upright run also says its metrics were synthesized, the face
-    // having no `vmtx`: the refusal sits beside the column's own warnings.
-    assert!(runs[1]
-        .warnings()
-        .contains(&Warning::VerticalMetricsSynthesized));
+    assert_eq!(
+        runs[0].glyphs(),
+        &[face.plain(GFI, 0)],
+        "the sideways run ligated"
+    );
+    assert!(runs[0].warnings().is_empty(), "{:?}", runs[0].warnings());
+    assert_eq!(runs[1].warnings(), &[Warning::VerticalMetricsSynthesized]);
 }
 
 // --- the vendored faces (FT-07d.3) ---------------------------------------
@@ -642,22 +753,20 @@ fn the_fixture_faces_are_the_ones_vendored() {
     }
 }
 
-/// The vendored Graphite-only face is refused by name on a real face's
-/// bytes, and shapes as its `cmap` alone gives it: U+0301 is in its
-/// pseudo-glyph map and not in its `cmap`, so until its passes run the
-/// accent is `.notdef`. The two faces carrying OpenType Layout beside their
-/// Graphite tables take that path and are not named.
+/// The precedence on the vendored faces. Dai Banna SIL, which carries no
+/// OpenType Layout table, takes its passes for every run: its substitution
+/// pass composes `e` and the acute its pseudo-glyph map gives U+0301 — which
+/// its `cmap` does not map — into `é`, and nothing is named. Tagmukay, whose
+/// `GSUB` holds `DFLT`, `latn` and `tfng`, takes the OpenType path and is
+/// named for nothing Graphite's. Awami Nastaliq, whose 70-byte `GPOS`
+/// declares `deva` alone, takes its passes for an Urdu run — the run the
+/// shaper gives is the one its description gives — and its `GPOS` for a
+/// Devanagari one, which its passes never see.
 #[test]
 fn the_vendored_faces_take_the_path_the_precedence_gives() {
     let dai_banna = Sfnt::parse(DAI_BANNA).expect("Dai Banna SIL parses");
     let text = "e\u{301}";
     let runs = line_runs(&Shaper::new(&dai_banna), text);
-    assert!(!runs.is_empty());
-    for run in &runs {
-        assert_eq!(refusals(run.warnings()), 1, "{:?}", run.warnings());
-    }
-    let shaped = glyphs(&runs);
-    let e = dai_banna.glyph_for_char('e').expect("Dai Banna SIL maps e");
     // A code a `cmap` does not map answers glyph 0, `.notdef`.
     assert_eq!(
         dai_banna
@@ -666,23 +775,72 @@ fn the_vendored_faces_take_the_path_the_precedence_gives() {
         None,
         "U+0301 is not in its cmap"
     );
+    let composed = dai_banna.glyph_for_char('\u{E9}').expect("it maps é");
     assert_eq!(
-        shaped.iter().map(|g| g.glyph).collect::<Vec<u16>>(),
-        vec![e, 0],
-        "e and .notdef, uncomposed"
+        glyphs(&runs),
+        vec![ShapedGlyph {
+            glyph: composed,
+            cluster: 0,
+            x_advance: i32::from(dai_banna.advance(composed).expect("an advance")),
+            ..ShapedGlyph::default()
+        }],
+        "e and the acute composed by the passes"
     );
+    assert!(runs.iter().all(|run| run.warnings().is_empty()));
 
-    for (bytes, family, text) in [
-        (TAGMUKAY, "Tagmukay", "\u{2D30}\u{2D31}\u{2D33}"),
-        (AWAMI, "Awami Nastaliq", "\u{627}\u{631}\u{62F}\u{648}"),
-    ] {
-        let face = Sfnt::parse(bytes).unwrap_or_else(|| panic!("{family} parses"));
-        let runs = line_runs(&Shaper::new(&face), text);
-        assert!(!runs.is_empty(), "{family} shapes");
-        assert!(
-            runs.iter().all(|run| refusals(run.warnings()) == 0),
-            "{family} is not named"
-        );
+    let tagmukay = Sfnt::parse(TAGMUKAY).expect("Tagmukay parses");
+    let runs = line_runs(&Shaper::new(&tagmukay), "\u{2D30}\u{2D31}\u{2D33}");
+    assert!(!runs.is_empty(), "Tagmukay shapes");
+    assert!(runs.iter().all(|run| !named_by_graphite(run.warnings())));
+
+    let awami = Sfnt::parse(AWAMI).expect("Awami Nastaliq parses");
+    let urdu = "\u{627}\u{631}\u{62F}\u{648}";
+    let runs = line_runs(&Shaper::new(&awami), urdu);
+    assert_eq!(runs.len(), 1, "one Urdu run");
+    let mapped: Vec<(u16, char, u32)> = urdu
+        .chars()
+        .zip(clusters(urdu))
+        .map(|(c, cluster)| (awami.glyph_for_char(c).unwrap_or(0), c, cluster))
+        .collect();
+    let (values, _) = Shaper::new(&awami)
+        .graphite_features()
+        .expect("a Graphite description");
+    let limits = Limits::for_glyphs(mapped.len());
+    let (passed, refused) = graphite::shape_run(
+        &awami,
+        &[Tag::new(b"arab")],
+        &mapped,
+        &values,
+        true,
+        &limits,
+    );
+    assert_eq!(runs[0].glyphs(), passed.as_slice(), "the passes' run");
+    let said: Vec<Warning> = refused
+        .into_iter()
+        .map(|refusal| Warning::Graphite { refusal })
+        .collect();
+    assert_eq!(runs[0].warnings(), said.as_slice());
+    let unshaped: Vec<(u16, i32)> = mapped
+        .iter()
+        .map(|(glyph, ..)| (*glyph, i32::from(awami.advance(*glyph).unwrap_or(0))))
+        .collect();
+    let shaped: Vec<(u16, i32)> = passed.iter().map(|g| (g.glyph, g.x_advance)).collect();
+    assert_ne!(shaped, unshaped, "the passes moved the run");
+    let runs = line_runs(&Shaper::new(&awami), "\u{915}\u{93F}");
+    assert!(!runs.is_empty(), "a Devanagari run shapes");
+    for run in &runs {
+        assert!(!named_by_graphite(run.warnings()), "{:?}", run.warnings());
+        let unshaped: Vec<(u16, i32)> = run
+            .glyphs()
+            .iter()
+            .map(|g| (g.glyph, i32::from(awami.advance(g.glyph).unwrap_or(0))))
+            .collect();
+        let shaped: Vec<(u16, i32)> = run
+            .glyphs()
+            .iter()
+            .map(|g| (g.glyph, g.x_advance))
+            .collect();
+        assert_eq!(shaped, unshaped, "the GPOS has nothing for its glyphs");
     }
 }
 

@@ -2679,3 +2679,76 @@ fn an_inside_marker_is_ordered_at_its_paragraphs_level() {
         "the first line is not `ab !` against the marker: {wrapped:?}"
     );
 }
+
+// --- a Graphite face (FT-07d.12) --------------------------------------------
+
+use tinker_pdf_font::Sfnt;
+use tinker_pdf_shape::bidi::BaseDirection;
+
+/// Awami Nastaliq 3.500, vendored for the shaper's Graphite tests: a
+/// compressed Graphite description beside a `GPOS` that declares `deva`
+/// alone, so an Urdu run is shaped through its passes.
+const AWAMI: &[u8] =
+    include_bytes!("../../tinker-pdf-shape/data/graphite/AwamiNastaliq-Regular.ttf");
+
+/// Two Urdu words, `بین` and `اردو`.
+const URDU: &str = "\u{628}\u{6CC}\u{646} \u{627}\u{631}\u{62F}\u{648}";
+
+/// **A book in a Graphite face is shaped through its passes and measured as
+/// drawn** (FT-07d.12).
+///
+/// Awami Nastaliq's passes give the Urdu words their contextual forms, put
+/// in their nuqtas and set them far narrower than the `hmtx` advances of the
+/// letters typed. The page draws the glyphs the shaper gives, last first in
+/// the right-to-left line; and the measure is set between the two widths,
+/// so the paragraph stays one line only where layout measured the run the
+/// way the passes set it.
+#[test]
+fn a_book_in_a_graphite_face_is_shaped_and_measured_as_drawn() {
+    let face = Sfnt::parse(AWAMI).expect("Awami Nastaliq parses");
+    let (_, runs) =
+        tinker_pdf_shape::Shaper::new(&face).shape_text(URDU, BaseDirection::RightToLeft);
+    let glyphs: Vec<_> = runs.iter().flat_map(|run| run.glyphs()).copied().collect();
+    let typed: Vec<u16> = URDU
+        .chars()
+        .map(|c| face.glyph_for_char(c).unwrap_or(0))
+        .collect();
+    let shaped: Vec<u16> = glyphs.iter().map(|glyph| glyph.glyph).collect();
+    assert_ne!(shaped, typed, "the passes change the run's glyphs");
+    let along: i32 = glyphs.iter().map(|glyph| glyph.x_advance).sum();
+    let advances: i32 = typed
+        .iter()
+        .map(|glyph| i32::from(face.advance(*glyph).unwrap_or(0)))
+        .sum();
+    assert!(
+        along < advances,
+        "the passes set the words narrower: {along} against {advances}"
+    );
+    // The measure between the two, in points, a CSS pixel being 0.75, and
+    // the page the page margin wider on each side.
+    let px = |units: i32| f64::from(units) * 24.0 / f64::from(face.units_per_em);
+    let measure = (px(along) + px(advances)) / 2.0 * 0.75;
+    let book = faces_book_with(&[("Awami Nastaliq", AWAMI)], 24, r#" dir="rtl""#, URDU);
+    let page = OpenOptions::at_page(measure + 2.0 * LEFT, 400.0);
+    let doc = synthesised(
+        "a book in a graphite face is shaped and measured as drawn",
+        Document::open_with(book, &page).expect("a book"),
+    );
+    let content = page_content(&doc);
+    let objects = text_objects(&content);
+    assert_eq!(
+        objects.len(),
+        1,
+        "the line was broken, so it was not measured as the passes set it: {content}"
+    );
+    let drawn: String = shaped
+        .iter()
+        .rev()
+        .map(|glyph| format!("{glyph:04X}"))
+        .collect();
+    assert_eq!(
+        shown_glyphs(&objects[0].1),
+        drawn,
+        "the page does not draw the passes' glyphs, last first: {content}"
+    );
+}
