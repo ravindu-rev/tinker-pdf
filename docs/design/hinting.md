@@ -1317,8 +1317,9 @@ nothing here (*What FT-04c and FT-04d share*).
 **Writing systems.** A glyph belongs to the writing system of the character
 the face maps to it: through the face's `cmap` for a TrueType face, and
 through its glyph names read as characters (`glyph_name_to_char`) for a CFF or
-Type 1 face; where several characters reach one glyph, the lowest. Three are
-measured, by Unicode block:
+Type 1 face; where several characters reach one glyph, the lowest, and where
+one character reaches several glyphs, the lowest glyph. Three are measured, by
+Unicode block:
 
 | System | Characters | Zones from (flat; round) | Vertical stem from | Horizontal stem from |
 | --- | --- | --- | --- | --- |
@@ -1332,20 +1333,29 @@ whose glyphs no `cmap` or name reaches — has no writing system.
 **Zones.** A zone's flat position is the median of its flat characters'
 extremes (the lower of the two middle values where they are even in number),
 each the top (`yMax`) or bottom (`yMin`) of the character's outline in font
-units; its overshoot is the median of its round characters' extremes where
-any is in the face and lies outside the flat position (above it for a top
-zone, below for a bottom one), and the zone is flat otherwise. A zone none of
-whose flat characters the face has, or has with an empty outline, is not
-measured, and a writing system with no x-height zone has none of its zones
-fitted.
+units, the greatest or least `y` of its points on and off the curve; its
+overshoot is the median of its round characters' extremes where any is in the
+face and lies outside the flat position (above it for a top zone, below for a
+bottom one), and the zone is flat otherwise. A zone none of whose flat
+characters the face has, or has with an empty outline, is not measured, and a
+writing system with no x-height zone has none of its zones fitted.
 
 **Standard stems.** A writing system's standard vertical stem is the
-narrowest vertical stem glyph analysis finds in its vertical stem character,
-and its standard horizontal stem the narrowest horizontal stem in its
-horizontal stem character; one the face lacks is not measured.
+narrowest vertical stem glyph analysis finds in the first of its vertical stem
+characters, in the table's order, in which it finds one — `l`, else `I` — and
+its standard horizontal stem the narrowest horizontal stem found alike in its
+horizontal stem characters; one the face lacks, or has with no such stem, is
+not measured.
 
 The analysis reads a few dozen outlines, once a face, and is kept beside the
-face's outline cache for the resource scope (FT-04d.6).
+face's outline cache for the resource scope (FT-04d.6). It is
+`tinker-pdf-font`'s `autohint` module, a leaf like the rest of the crate
+(ruling 8): `FaceAnalysis::measure` takes a face's units per em, its
+characters with the glyphs they reach and a reader of a glyph's outline in
+font units, reads each reference glyph once and answers each system's zones
+and standard stems and each glyph's writing system; `FaceAnalysis::of_truetype`
+reads a TrueType face's own `cmap` and `glyf`. A units per em that is not a
+finite number above zero measures no zone and no stem.
 
 #### Glyph analysis
 
@@ -1363,17 +1373,27 @@ composite glyph's assembled from its components.
   way (`+x` or `−x`), or of vertical edges travelling one way, is a segment
   where its extent along its direction is at least `upem / 50`. Its position
   is the length-weighted mean of its edges' midpoints across its direction.
-  A segment holding an edge to or from an off-curve point is **round**. At
-  most 256 segments a glyph; the rest are passed over (ruling 1).
+  A segment holding an edge to or from an off-curve point is **round**. An
+  edge of no length travels no way and parts no run, and a run may wrap
+  round a contour's first point. At most 256 segments a glyph, in the order
+  the contours run; the rest are passed over (ruling 1). An outline of more
+  than 65 536 segments, more than an outline keeps, is not read, and a
+  contour with a coordinate past 2^24 units, or one that is not a finite
+  number, is passed over, so no sum or product below is infinite.
 - **Which side the ink is on.** The glyph's total signed area gives its
-  winding: positive, ink lies left of travel. A horizontal segment with ink
-  above it is a bottom edge and one with ink below it a top edge; a vertical
-  segment with ink to its right is a left edge, to its left a right edge.
+  winding, each contour's cross products of its successive points summed:
+  positive, ink lies left of travel, and negative, right of it; a glyph whose
+  polygons enclose no area has no side for its ink, and no segment. A
+  horizontal segment with ink above it is a bottom edge and one with ink
+  below it a top edge; a vertical segment with ink to its right is a left
+  edge, to its left a right edge.
 - **Stems.** A bottom edge and the top edge above it — or a left edge and the
   right edge right of it — pair into a stem where their extents overlap by at
   least half the shorter's, the distance between them is above zero and at
-  most `upem / 4`, and each is the other's nearest such partner. An edge in
-  no pair stays a single edge.
+  most `upem / 4`, and each is the other's nearest such partner — of two as
+  near, the one found first. An edge in no pair stays a single edge.
+  `autohint::GlyphAnalysis` holds a glyph's segments and its stems, each stem
+  its two edges and its width.
 - **Zones.** A horizontal edge is linked to a zone of its glyph's writing
   system — a top edge to a top zone, a bottom edge to a bottom zone — where
   it lies within the zone or within `upem / 100` of it.

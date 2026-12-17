@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod autohint;
 pub mod base14;
 /// The faces a build carries: with `bundled-fonts`, the twelve Liberation
 /// faces (9.6.2.2's standard 14, less the two symbolic ones); with

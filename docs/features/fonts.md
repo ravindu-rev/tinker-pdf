@@ -57,6 +57,22 @@ not fit, outlines render unhinted with anti-aliasing.
 `cargo run -p tinker-pdf --example small_text` writes the pictures small text
 is judged by (H-65): Liberation Sans, Serif and Mono at each size from 8 to 16
 pixels, with hinting off and on, antialiased and monochrome, one PNG each.
+The autohinter's analysis is `autohint` ([design](../design/hinting.md),
+"An autohinter"). `FaceAnalysis::measure` measures a face once from its own
+outlines: for Latin, Greek and Cyrillic, the reference characters the face's
+map reaches give the baseline, x-height, cap height, ascender and descender
+zones, each its flat position the median of its flat characters' extremes and
+its overshoot the median of its round characters' past it, and the standard
+vertical and horizontal stems, the narrowest stem glyph analysis finds in the
+first of each system's stem characters that has one; a glyph belongs to the
+writing system of the lowest character that reaches it.
+`FaceAnalysis::of_truetype` reads a TrueType face's `cmap` and `glyf`.
+`GlyphAnalysis` reads a glyph's contours as the polygons through their points,
+splits them into horizontal and vertical segments by direction and length,
+takes the ink's side from the winding and pairs opposite segments into stems,
+reading no outline of more than 65 536 segments and keeping at most 256
+segments a glyph (ruling 1). Nothing in a render calls it: under
+`Hinting::FontOrAuto` a face that carries no hints draws unhinted.
 
 A CFF or Type 1 glyph's declared hints are fitted by `stem_hints::fit`
 ([design](../design/hinting.md), *CFF and Type 1 hint application*), by the
@@ -2617,6 +2633,16 @@ corpora already vendored here. So every name stays on the list.
   language, one that does not decode passed over; and a proptest that none of
   them panics on arbitrary bytes or on a directory of arbitrary tables. The
   `sfnt` fuzz target calls each.
+- `crates/tinker-pdf-font/src/autohint/tests.rs` — the autohinter's face
+  analysis over TrueType faces built byte by byte with stated metrics: the
+  x-height from the face's own `x`, which `OS/2`'s `sxHeight` does not move;
+  each zone's flat position and overshoot the medians of its reference glyphs'
+  extremes, the lower middle of an even count, and a round character that does
+  not pass the flat position leaving its zone flat; the standard stems the
+  narrowest stem of the first stem character with one, an `l`'s foot serif
+  passed over for its stem; a missing or empty reference character giving no
+  zone; and Latin, Greek and Cyrillic each measured apart, a glyph two
+  systems' characters reach taking the lower's.
 - `crates/tinker-pdf/src/fonts.rs` — a face described from its own tables:
   the typographic names preferred, weight, PANOSE, family class, ranges,
   italic and fixed pitch from each table that says them, the characters a
