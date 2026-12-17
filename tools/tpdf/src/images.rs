@@ -18,10 +18,17 @@
 //! another profile's `/Alternate`. A `/Separation` or `/DeviceN` space's tint
 //! transform is the one part not written: `ImageSpace` carries the colorants'
 //! names and the alternate, not the function between them.
+//!
+//! Where the page draws an image is on its line too: how many times, and
+//! where any placement is drawn other than by the page's own content — in a
+//! tiling pattern's cell, a soft mask's group or an annotation's appearance —
+//! the path of every placement, in order. A JPEG 2000 image's own opacity
+//! channel is named there with its `/SMaskInData`, and written beside the
+//! samples as they are written.
 
 use std::path::Path;
 
-use tinker_pdf::{Document, ImageMask, ImageSpace, PageImage};
+use tinker_pdf::{Document, ImageMask, ImagePath, ImageSpace, PageImage};
 
 use crate::Options;
 
@@ -46,7 +53,8 @@ pub(crate) fn images(options: &Options, path: &str, doc: &Document) -> Result<()
 ///
 /// Files are named `<stem>-pNNNN-NNN` by page and by the image's position on
 /// it: `.raw` for the samples, `-smask.raw` for a soft mask's, `-mask.raw` for
-/// a stencil mask's, and for the space what [`space_files`] names.
+/// a stencil mask's, `-opacity.raw` for a JPEG 2000 image's own opacity
+/// channel, and for the space what [`space_files`] names.
 pub(crate) fn image_lines(
     options: &Options,
     path: &str,
@@ -95,6 +103,9 @@ pub(crate) fn image_lines(
             }
             if let Some(soft) = &image.soft_mask {
                 lines.extend(write(&format!("{base}-smask.raw"), &soft.samples)?);
+            }
+            if let Some(opacity) = &image.opacity {
+                lines.extend(write(&format!("{base}-opacity.raw"), &opacity.samples)?);
             }
         }
     }
@@ -195,12 +206,53 @@ pub(crate) fn describe(image: &PageImage) -> String {
             soft.width, soft.height, soft.bits_per_component
         ));
     }
+    if let Some(opacity) = &image.opacity {
+        text.push_str(if opacity.premultiplied {
+            ", a premultiplied opacity channel"
+        } else {
+            ", an opacity channel"
+        });
+        match opacity.smask_in_data {
+            Some(value) => text.push_str(&format!(", /SMaskInData {value}")),
+            None => text.push_str(", no /SMaskInData"),
+        }
+    }
     let times = image.placements.len();
     text.push_str(&format!(
         ", drawn {times} {}",
         if times == 1 { "time" } else { "times" }
     ));
+    // Drawn by the page's own content alone, the line reads as it always
+    // has; drawn anywhere else, it names every placement's path, in order.
+    if image.paths.iter().any(|path| *path != ImagePath::Content) {
+        let paths: Vec<String> = image.paths.iter().map(path_name).collect();
+        text.push_str(&format!(": {}", paths.join("; ")));
+    }
     text
+}
+
+/// What drew one placement ([`PageImage::paths`]), as the listing line names
+/// it: the page, a tiling pattern's cell with the pattern's steps, a soft
+/// mask's group, or an annotation by its position in `/Annots`.
+fn path_name(path: &ImagePath) -> String {
+    match path {
+        ImagePath::Content => "on the page".to_string(),
+        ImagePath::TilingCell {
+            pattern,
+            xstep,
+            ystep,
+        } => format!(
+            "in a cell of pattern ({} {} R), /XStep {xstep} /YStep {ystep}",
+            pattern.num, pattern.gen
+        ),
+        ImagePath::SoftMask { group } => {
+            format!("in the soft mask group ({} {} R)", group.num, group.gen)
+        }
+        ImagePath::Annotation { index } => format!("in annotation {index}"),
+        // `#[non_exhaustive]`: a path the facade learns to name later is
+        // named by its debug form until this learns its words.
+        other => format!("{other:?}"),
+    }
 }
 
 /// A colour space named as 8.6 names it, with what tells two of one family
@@ -726,5 +778,172 @@ mod tests {
         let doc = Document::open(std::fs::read(&path).expect("the fixture")).expect("it opens");
         let lines = image_lines(&parse(&[&path]), &path, &doc).expect("lists");
         assert_eq!(lines, vec![format!("{path}: 0 images")]);
+    }
+
+    /// One page over hand-written objects: its dictionary carries `entries`
+    /// beside `/Contents`, its content is `content`, and `objects` follow the
+    /// catalog, the page tree, the page and its content, which are 1 to 4.
+    fn page_of(entries: &str, content: &[u8], objects: &[u8]) -> Document {
+        let mut out = Vec::new();
+        out.extend_from_slice(b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+        out.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n");
+        out.extend_from_slice(
+            format!(
+                "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] {entries} \
+                 /Contents 4 0 R >>\nendobj\n4 0 obj\n<< /Length {} >>\nstream\n",
+                content.len()
+            )
+            .as_bytes(),
+        );
+        out.extend_from_slice(content);
+        out.extend_from_slice(b"\nendstream\nendobj\n");
+        out.extend_from_slice(objects);
+        out.extend_from_slice(b"trailer\n<< /Size 40 /Root 1 0 R >>\n%%EOF\n");
+        Document::open(out).expect("the written document opens")
+    }
+
+    /// One JP2 box: `LBox`, `TBox`, contents (T.800 I.4).
+    fn jp2_box(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+        let mut out = u32::try_from(body.len() + 8)
+            .expect("a small box")
+            .to_be_bytes()
+            .to_vec();
+        out.extend_from_slice(kind);
+        out.extend_from_slice(body);
+        out
+    }
+
+    /// The opacity T.800 J.10's nine samples read through [`jpx_opacity`]'s
+    /// palette: 101, 103, 104, 105, 96, 97, 96, 102 and 109 (J.10.5), each
+    /// three times over, modulo 256.
+    const J10_OPACITY: [u8; 9] = [47, 53, 56, 59, 32, 35, 32, 50, 71];
+
+    /// T.800 J.10's 1 by 9 codestream — the filters crate's committed
+    /// `annex-j10.j2c` — in a JP2 whose four-column `pclr` maps its one
+    /// component through 256 entries, entry `i` being `(i, 255 − i, i / 2,
+    /// 3i mod 256)`, and whose `cdef` types the fourth channel opacity
+    /// (I.5.3.4 to I.5.3.6).
+    fn jpx_opacity() -> Vec<u8> {
+        let codestream = std::fs::read(format!(
+            "{}/../../crates/tinker-pdf-filters/tests/jpx/annex-j10.j2c",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .expect("the codestream");
+        let mut pclr = vec![0x01, 0x00, 4, 7, 7, 7, 7]; // NE = 256, NPC = 4, 8-bit unsigned
+        for i in 0..=255u8 {
+            pclr.extend_from_slice(&[i, 255 - i, i / 2, i.wrapping_mul(3)]);
+        }
+        let cmap: Vec<u8> = (0..4u8).flat_map(|column| [0, 0, 1, column]).collect();
+        let mut cdef = 4u16.to_be_bytes().to_vec();
+        for (channel, kind, association) in [(0u16, 0u16, 1u16), (1, 0, 2), (2, 0, 3), (3, 1, 0)] {
+            for field in [channel, kind, association] {
+                cdef.extend_from_slice(&field.to_be_bytes());
+            }
+        }
+        let mut ihdr = 9u32.to_be_bytes().to_vec();
+        ihdr.extend_from_slice(&1u32.to_be_bytes());
+        ihdr.extend_from_slice(&[0, 1, 7, 7, 0, 0]);
+        let mut header = jp2_box(b"ihdr", &ihdr);
+        header.extend(jp2_box(b"colr", &[1, 0, 0, 0, 0, 0, 16])); // EnumCS 16, sRGB
+        header.extend(jp2_box(b"pclr", &pclr));
+        header.extend(jp2_box(b"cmap", &cmap));
+        header.extend(jp2_box(b"cdef", &cdef));
+        let mut file = vec![0, 0, 0, 12, b'j', b'P', b' ', b' ', 0x0D, 0x0A, 0x87, 0x0A];
+        file.extend(jp2_box(b"ftyp", b"jp2 \0\0\0\0jp2 "));
+        file.extend(jp2_box(b"jp2h", &header));
+        file.extend(jp2_box(b"jp2c", &codestream));
+        file
+    }
+
+    /// **Every placement's path and the opacity channel are listed**
+    /// (FT-28.5): one image the page draws, a tiling pattern's cell draws, a
+    /// soft mask's group draws and an annotation's appearance draws is one
+    /// entry whose line names the four paths in the order drawn; a JPEG 2000
+    /// image whose `cdef` types an opacity channel names it with its
+    /// `/SMaskInData`, its line, drawn by the page alone, reading as a line
+    /// always has; and `--out` writes the channel as `-opacity.raw`, equal to
+    /// `PageImage::opacity`'s samples and to J.10's samples read through the
+    /// palette's fourth column.
+    #[test]
+    fn every_placement_path_and_the_opacity_channel_are_listed() {
+        let dir = scratch("paths");
+        let mut objects = image_object(
+            5,
+            "/Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray",
+            &[0x40],
+        );
+        objects.extend(stream_object(
+            6,
+            "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 10 10] \
+             /XStep 10 /YStep 12 /Resources << /XObject << /Im0 5 0 R >> >>",
+            b"q 5 0 0 5 0 0 cm /Im0 Do Q",
+        ));
+        objects.extend_from_slice(
+            b"7 0 obj\n<< /Type /ExtGState /SMask << /Type /Mask /S /Luminosity /G 8 0 R >> >>\n\
+              endobj\n",
+        );
+        objects.extend(stream_object(
+            8,
+            "/Type /XObject /Subtype /Form /BBox [0 0 100 100] \
+             /Group << /S /Transparency /CS /DeviceGray >> \
+             /Resources << /XObject << /Im0 5 0 R >> >>",
+            b"q 4 0 0 4 0 0 cm /Im0 Do Q",
+        ));
+        objects.extend_from_slice(
+            b"9 0 obj\n<< /Type /Annot /Subtype /Stamp /Rect [100 100 110 110] \
+              /AP << /N 10 0 R >> >>\nendobj\n",
+        );
+        objects.extend(stream_object(
+            10,
+            "/Type /XObject /Subtype /Form /BBox [0 0 1 1] \
+             /Resources << /XObject << /Im0 5 0 R >> >>",
+            b"/Im0 Do",
+        ));
+        objects.extend(image_object(
+            11,
+            "/Width 1 /Height 9 /Filter /JPXDecode /SMaskInData 1",
+            &jpx_opacity(),
+        ));
+        let doc = page_of(
+            "/Resources << /XObject << /Im0 5 0 R /Jp 11 0 R >> /Pattern << /P0 6 0 R >> \
+             /ExtGState << /GS0 7 0 R >> >> /Annots [9 0 R]",
+            b"q 10 0 0 10 0 0 cm /Im0 Do Q\n\
+              /Pattern cs /P0 scn 0 0 50 50 re f\n\
+              q /GS0 gs Q\n\
+              q 1 0 0 9 150 0 cm /Jp Do Q",
+            &objects,
+        );
+
+        let lines =
+            image_lines(&parse(&["doc.pdf", "--out", &dir]), "doc.pdf", &doc).expect("lists");
+        let text = lines.join("\n");
+        assert_eq!(
+            lines[0], "doc.pdf: 2 images",
+            "one entry for four paths: {text}"
+        );
+        assert_eq!(
+            lines[1],
+            "  page 1 #0 /Im0 (5 0 R) 1x1, 8 bits x 1, Stream, DeviceGray, drawn 4 times: \
+             on the page; in a cell of pattern (6 0 R), /XStep 10 /YStep 12; \
+             in the soft mask group (8 0 R); in annotation 0",
+            "{text}"
+        );
+        assert_eq!(
+            lines[3],
+            "  page 1 #1 /Jp (11 0 R) 1x9, 8 bits x 3, Jpx, the space its codestream names, \
+             an opacity channel, /SMaskInData 1, drawn 1 time",
+            "drawn by the page alone, the line ends as it always has: {text}"
+        );
+
+        let page = doc.page(0).expect("a page");
+        let images = page.images();
+        let opacity = images[1].opacity.as_ref().expect("cdef types an opacity");
+        let read = |name: &str| std::fs::read(format!("{dir}/{name}")).expect(name);
+        assert_eq!(read("doc-p0001-001-opacity.raw"), opacity.samples);
+        assert_eq!(opacity.samples, J10_OPACITY, "the palette's fourth column");
+        assert_eq!(read("doc-p0001-000.raw"), [0x40]);
+        assert_eq!(read("doc-p0001-001.raw"), images[1].samples);
+        let written = std::fs::read_dir(&dir).expect("the directory").count();
+        assert_eq!(written, 3, "two sample arrays and one opacity channel");
     }
 }

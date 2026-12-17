@@ -319,11 +319,16 @@ is usually the bug.
 
 `images` lists every image each page draws — once however often it is drawn,
 with how many times — and its geometry, depth, component count, the codec
-that produced its samples and the colour space they are in. `--out DIR`
+that produced its samples and the colour space they are in. Where any of its
+placements is drawn other than by the page's content — in a tiling pattern's
+cell, a soft mask's group or an annotation's appearance — the line names
+every placement's path, in order. `--out DIR`
 writes each image's samples to `<stem>-pNNNN-NNN.raw` exactly as the engine
 decoded them: before any colour conversion, `/Decode` not applied, rows from
 the top padded to a byte. A soft mask's samples go beside them as
-`-smask.raw` and a stencil mask's as `-mask.raw`. The colour space goes with
+`-smask.raw`, a stencil mask's as `-mask.raw`, and a JPEG 2000 image's own
+opacity channel, named on the listing line with its `/SMaskInData`, as
+`-opacity.raw`. The colour space goes with
 them: a CIE space's parameters on the listing line, an indexed palette as
 `-palette.raw`, and every ICC profile in the space as `.icc` — `-base.icc`
 for the space a palette's entries are in, `-alternate.icc` for an alternate.

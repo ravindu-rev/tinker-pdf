@@ -412,10 +412,17 @@ for among them.
 
 `tpdf images <file> [--out DIR]` is the same list from the command line, a
 wrapper with no logic of its own (ruling 11): a line per image with its
-geometry, depth, component count, codec, space, masks and how many times it
-is drawn, and with `--out` the samples written exactly as `PageImage` holds
-them — `<stem>-pNNNN-NNN.raw`, with `-smask.raw` and `-mask.raw` beside it for
-a soft or stencil mask. The space goes out whole, as far as `ImageSpace`
+geometry, depth, component count, codec, space, masks, a JPEG 2000 image's own
+opacity channel with its `/SMaskInData` (`an opacity channel, /SMaskInData 1`,
+`premultiplied` where `cdef` says so, `no /SMaskInData` where the dictionary
+writes none) and how many times it is drawn — and, where any placement is
+drawn other than by the page's content, every placement's path in order after
+it, `on the page`, `in a cell of pattern (6 0 R), /XStep 10 /YStep 12`, `in
+the soft mask group (8 0 R)` or `in annotation 0`; an image the page's content
+alone draws reads as it always has. With `--out` the samples are written
+exactly as `PageImage` holds them — `<stem>-pNNNN-NNN.raw`, with `-smask.raw`
+and `-mask.raw` beside it for a soft or stencil mask and `-opacity.raw` for
+the opacity channel's samples. The space goes out whole, as far as `ImageSpace`
 carries it: a `CalGray`, `CalRGB` or `Lab` space's white point, gamma, matrix
 and range on the listing line, an `/Indexed` palette as `-palette.raw`, and
 every ICC profile wherever in the space it sits — `.icc` for the image's own,
@@ -2598,6 +2605,13 @@ hand-written page holds the rest of the space the same way — a `CalGray`,
 under an indexed base, a separation's alternate and an ICC space's own
 `/Alternate` each in its own file — and a stencil mask's samples, a refused
 image and a damaged fax's leniency each reported under its image.
+`every_placement_path_and_the_opacity_channel_are_listed` lists one image the
+page, a tiling cell, a soft mask's group and an annotation's appearance draw
+as one line naming the four paths in order, and a JPEG 2000 image whose
+`cdef` types an opacity channel — J.10's codestream through a four-column
+palette — with its `/SMaskInData` on a line that reads as it always has,
+its `-opacity.raw` equal to `PageImage::opacity`'s samples and to the
+palette's fourth column.
 
 `crates/tinker-pdf-content/tests/complexity.rs` holds the interpreter to
 [resource exhaustion](../design/resource-exhaustion.md)'s size-scaling law
