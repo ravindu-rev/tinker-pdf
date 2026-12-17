@@ -54,6 +54,9 @@ hint ([determinism](determinism.md)). A render fits TrueType glyphs by
 them under `RenderOptions::hinting`, off by default
 ([rendering](rendering.md)); otherwise, and for every glyph the option does
 not fit, outlines render unhinted with anti-aliasing.
+`cargo run -p tinker-pdf --example small_text` writes the pictures small text
+is judged by (H-65): Liberation Sans, Serif and Mono at each size from 8 to 16
+pixels, with hinting off and on, antialiased and monochrome, one PNG each.
 
 **CFF / Type 2** (9.6.6). `Cff` parses the INDEX and DICT structures and runs
 Type 2 charstrings — implicit width on the first stack-clearing operator,

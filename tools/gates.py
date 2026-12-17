@@ -8,7 +8,7 @@ on one command line, which passes Windows's limit (os error 206); clippy; the
 workspace's tests; the determinism and shaping fingerprints, with the lines
 that say they ran, the determinism ones again with `hyphenation`, whose page
 needs the dictionaries; the font crate and the facade without default features;
-the facade with `bundled-fonts`, and its clippy; the seven examples, each
+the facade with `bundled-fonts`, and its clippy; the eight examples, each
 with the line it must print; and `xtask check`. CI runs the test gates alone,
 on pull requests (`.github/workflows/ci.yml`). Name gates to run only those.
 
@@ -54,7 +54,8 @@ FMT_DIFF = re.compile(r'^Diff in (\S+?)(?::(\d+):| at line (\d+):)$', re.M)
 
 EXAMPLES = [('open', 'pages     3'), ('render', 'rendered  '), ('extract', 'Tinker fixture'),
             ('edit', 'the original, untouched'), ('create', 'read back page 1 says'),
-            ('convert', 'as a document'), ('parallel', 'byte-identical to the serial render')]
+            ('convert', 'as a document'), ('parallel', 'byte-identical to the serial render'),
+            ('small_text', 'small text: 36 PNGs')]
 # A command naming this runs once for each member of the workspace, in its place.
 EACH_PACKAGE = '<each workspace package>'
 # (name, [(command, lines it must print, whether it must print anything)])

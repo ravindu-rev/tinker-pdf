@@ -19,6 +19,7 @@ cargo run -p tinker-pdf --example open -- some-file.pdf
 | `create` | a document built from nothing |
 | `convert` | an EPUB, XPS or comic archive read as a document |
 | `parallel` | every page rendered on threads the *caller* owns, checked against the serial render |
+| `small_text` | the Liberation faces at 8 to 16 pixels, hinted and not, antialiased and monochrome, as PNGs to judge small text by |
 
 They are ordinary cargo examples, so CI's `cargo test --workspace` compiles
 them on every pull request, and the gates (`python3 -I tools/gates.py`) run
