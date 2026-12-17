@@ -244,16 +244,16 @@ pub use tinker_pdf_content::{
 /// Structured text serialisation — JSON, XML and HTML with fonts, sizes and
 /// boxes — behind [`Page::text_frame`] and [`TextPage::serialize`].
 pub use tinker_pdf_content::{PageFrame, TextFormat, TextWriter, TEXT_FORMAT_VERSION};
-/// The caps on [`Page::layout_text`]'s grid: a gap that would carry a row or a
-/// page past them is written as one space or one blank line
-/// ([`LayoutWarning::Compressed`]).
-pub use tinker_pdf_content::{MAX_LAYOUT_COLUMNS, MAX_LAYOUT_ROWS};
 /// Selection between two points on a page's text: [`TextPage::hit`],
 /// [`TextPage::select`] and [`TextPage::select_between`], snapped to
 /// characters, words or lines, boxed a quad a run along each line
 /// (`docs/design/selection.md`). Re-exported so a caller can name what they
 /// take and hand back (ruling 11).
 pub use tinker_pdf_content::{Selection, SelectionQuad, Snap, TextPosition};
+/// The caps on [`Page::layout_text`]'s grid: a gap that would carry a row or a
+/// page past them is written as one space or one blank line
+/// ([`LayoutWarning::Compressed`]).
+pub use tinker_pdf_content::{MAX_LAYOUT_COLUMNS, MAX_LAYOUT_ROWS};
 /// The character collection a composite font's descendant names (9.7.3), as
 /// [`FontRequest::character_collection`] carries it to a [`FontProvider`].
 /// Re-exported for [`FontKind`]'s reason: a caller names what it is handed.
