@@ -277,7 +277,8 @@ the painting scope where it brings none (8.7.3.2). Each image the cell draws is
 listed as the content's are, its placement the origin cell's in default user
 space. `PageImage::paths` says what drew each placement, one each in the same
 order: `ImagePath::Content`, `ImagePath::TilingCell { pattern, xstep, ystep }`,
-the pattern's stream and steps, or `ImagePath::SoftMask { group }`, below. A
+the pattern's stream and steps, `ImagePath::SoftMask { group }`, or
+`ImagePath::Annotation { index }`, both below. A
 pattern selected and never painted walks nothing, a cell that paints with its
 own pattern is not walked again (ruling 1), and walks nest no deeper than a
 render's patterns (`MAX_PATTERN_DEPTH`).
@@ -294,8 +295,28 @@ placement the CTM at its `Do` inside the group — its `cm` onto `/G`'s
 group }`, `/G`'s stream; a `gs` that installs the mask twice runs the group
 twice and places the image twice, and the innermost of a cell and a group
 running draws it. `/SMask /None` runs nothing, and an image XObject's own
-`/SMask` image stays its `soft_mask`, listed with it and never placed. What is
-not walked: an annotation's appearance, which belongs to the annotation.
+`/SMask` image stays its `soft_mask`, listed with it and never placed.
+
+**Images in an annotation's appearance.** After the content, the collector is
+walked through each annotation's normal appearance by the code `Page::render`
+draws annotations with (`annots::draw`, the collector an
+`annots::AppearanceDevice`): each annotation `annots::prepare` draws for a
+render with the default options — its flags read with no usage (12.5.3), a
+pop-up passed over, its `/OC` read under the default configuration — its
+appearance the stream `/AS` selects, fitted onto `/Rect` by 12.5.5's
+algorithm, its `/BBox` clip in front, at magnification 1 and the page's
+`/Rotate` for `/NoZoom` and `/NoRotate`, and its names resolved in its own
+`/Resources`, which the collector takes at `push_scope` and gives back at
+`pop_scope`. Each image an appearance draws is listed as the content's are,
+its placement where the appearance draws it in default user space and its
+path `ImagePath::Annotation { index }`, the annotation's position in
+`/Annots` as `Page::render_annotation` counts it, told by
+`AppearanceDevice::annotation` before each annotation is drawn; where a
+tiling cell or a soft mask's group the appearance runs draws the image, the
+innermost of them names the placement, as on the page. An annotation a render does not draw — hidden, a pop-up, one its `/OC`
+hides, one with no normal appearance or an `/AS` naming no state — lists
+nothing, and an image the content and an appearance both draw in one space is
+one entry with both placements, each with its path.
 
 `tpdf images <file> [--out DIR]` is the same list from the command line, a
 wrapper with no logic of its own (ruling 11): a line per image with its
@@ -2277,7 +2298,6 @@ crate has an API of its own; see [architecture](../architecture.md).
 | An `/MCR` whose `/Stm` does not name a content stream | `StructureWarning::ContentStreamNotAStream { element, stream }` | a stream is always indirect (7.3.8), so the value names nothing that could hold a sequence; read as though `/Stm` were absent rather than keyed on an object with no content, which would make the sequence findable nowhere | 14.7.4.2 |
 | An `/MCR` carrying `/StmOwn` without the `/Stm` it qualifies | `StructureWarning::StreamOwnerWithoutStream { element, owner }` | Table 324 permits the owner only beside a stream; an owner alone names the owner of a stream nobody named, so it is dropped | 14.7.4.2 |
 | An `/MCR` with no `/Stm` whose `/MCID` is in no page-stream sequence but in exactly one other stream on the page | `StructureWarning::ContentStreamAssumed { page, mcid }` | a producer that tags content inside a form and omits `/Stm` writes something 14.7.4.2 does not define; where one reading exists it is taken and named, and where two streams share the identifier it is refused, because that is the collision `/Stm` exists to resolve | 14.7.4.2 |
-| Images inside an annotation appearance | `Page::images()` does not list them | an appearance belongs to the annotation, not to the page's content | 12.5.5 |
 | More than 16 384 images on a page whose regions are asked for | `InferenceWarning::TooManyImages { images }`, beside `MAX_TABLE_RULES` | the cap the interpretation holds a page's rules and fills to; past it no image is placed rather than an arbitrary first part, and the page says how many it drew | [design](../design/reading-order.md) |
 | A JPEG 2000 image's own opacity channel in extraction | `PageImage::samples` holds the colour channels only | `/SMaskInData` decides what the channel means (8.9.5.4), and a soft mask carried out of the codestream is not an `/SMask` image the type can name; the renderer applies it | 8.9.5.4 |
 | A table attribute with a value Table 349 does not define — a `/Scope` that is not `/Row`, `/Column` or `/Both`, a span below one, a `/Headers` entry that is not a string | `StructureWarning::AttributeIgnored { element, owner, key }` | read as absent rather than guessed at; the element and its other attributes are read as usual, so a table whose headers head nothing stays distinguishable from one that said something this reader could not read | 14.8.5.7 |
@@ -2308,7 +2328,12 @@ and one only a soft mask's group draws — named in the group's own resources,
 in the scope that set it through a form, or by a form only the group's
 resources name — listed with the group at the `gs`'s CTM and `/G`'s `/Matrix`,
 `/SMask /None` listing nothing and an image's own `/SMask` never placed
-(`an_image_in_a_soft_mask_group_is_listed`); inline images, one naming a page colour
+(`an_image_in_a_soft_mask_group_is_listed`); an image only a stamp's
+appearance draws listed with the placement 12.5.5's fit gives and the
+stamp's position in `/Annots`, only the `/AS` state's image of a stamp with
+states, nothing a hidden stamp or a pop-up draws, and an image the page and
+an appearance both draw listed once with both placements, each with its path
+(`an_image_in_an_annotation_appearance_is_listed`); inline images, one naming a page colour
 space resource; a fax, lossless, one bit a sample even where its dictionary
 claims eight, and a damaged fax, as an XObject and inline, whose `warnings`
 are the reasons the render of the same page names; an indirect colour-key

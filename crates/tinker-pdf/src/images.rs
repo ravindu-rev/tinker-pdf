@@ -31,9 +31,11 @@
 //! follows form scopes the way the renderer's does; the cell of each tiling
 //! pattern a fill, a stroke or a glyph paints with; and the group of each soft
 //! mask a `gs` installs, which the interpreter runs at that `gs` once the
-//! device accepts it (11.6.5.2). [`PageImage::paths`] says which drew each
-//! placement. An image drawn by an annotation's appearance belongs to the
-//! annotation and is not listed.
+//! device accepts it (11.6.5.2); and after the content, the normal appearance
+//! of each annotation a render with the default options draws, walked by the
+//! code [`Page::render`] draws annotations with (`annots::draw`: the `/AS`
+//! state, 12.5.5's fit onto `/Rect`, the appearance's own `/Resources`).
+//! [`PageImage::paths`] says which drew each placement.
 //!
 //! # The space as stated and the space as painted
 //!
@@ -53,6 +55,7 @@ use tinker_pdf_content::{
 };
 use tinker_pdf_cos::ObjRef;
 
+use crate::annots::{self, AppearanceDevice};
 use crate::resources::{Operation, PageResources};
 use crate::stats::{Stats, Work};
 use crate::Page;
@@ -139,8 +142,8 @@ pub struct PageImage {
     pub placements: Vec<[f64; 6]>,
     /// What drew each of [`Self::placements`], one each, in the same order:
     /// the page's content, the cell of a tiling pattern the page paints
-    /// with, whose placement is the origin cell's, or the group of a soft
-    /// mask a `gs` installs. Empty for a mask.
+    /// with, whose placement is the origin cell's, the group of a soft mask a
+    /// `gs` installs, or an annotation's normal appearance. Empty for a mask.
     pub paths: Vec<ImagePath>,
     /// Why the samples could not be decoded, when they could not.
     pub refused: Option<String>,
@@ -203,6 +206,18 @@ pub enum ImagePath {
     SoftMask {
         /// The group's stream, `/G`.
         group: ObjRef,
+    },
+    /// The normal appearance of an annotation (12.5.5), drawn after the
+    /// page's content as [`Page::render`] draws it with the default options:
+    /// the stream `/AS` selects, fitted onto `/Rect` by 12.5.5's algorithm,
+    /// its names resolved in its own `/Resources`. The placement is where the
+    /// appearance draws the image, in default user space. An annotation the
+    /// render does not draw — its flags (12.5.3), a pop-up, its `/OC` under
+    /// the default configuration, no normal appearance — draws nothing here.
+    Annotation {
+        /// Its position in the page's `/Annots`, as
+        /// [`Page::render_annotation`] counts it.
+        index: usize,
     },
 }
 
@@ -339,8 +354,9 @@ pub enum ImageMask {
 ///
 /// It keeps its own resource scope and swaps it at a form's `begin_form` and
 /// `end_form`, as the renderer's device does, because an image named inside a
-/// form is named in the form's `/Resources` and not the page's — and at a
-/// soft mask's `begin_soft_mask` and `end_soft_mask`, for its group's.
+/// form is named in the form's `/Resources` and not the page's — at a soft
+/// mask's `begin_soft_mask` and `end_soft_mask`, for its group's, and at an
+/// annotation's appearance's `push_scope` and `pop_scope`, for its own.
 struct Collector {
     scope: Arc<PageResources>,
     outer: Vec<Option<Arc<PageResources>>>,
@@ -358,6 +374,9 @@ struct Collector {
     /// The tiling cells and soft masks' groups being run, innermost last:
     /// what an image drawn now was drawn by ([`ImagePath`]).
     paths: Vec<ImagePath>,
+    /// What draws an image no cell or group being run draws: the content,
+    /// and from the first annotation on, the annotation being drawn.
+    base: ImagePath,
 }
 
 #[cfg(test)]
@@ -420,9 +439,9 @@ impl Collector {
     }
 
     /// What draws an image now: the innermost cell walked or mask group run,
-    /// or the content.
+    /// or the content or the annotation being drawn.
     fn path(&self) -> ImagePath {
-        self.paths.last().copied().unwrap_or(ImagePath::Content)
+        self.paths.last().copied().unwrap_or(self.base)
     }
 }
 
@@ -560,6 +579,27 @@ impl Device for Collector {
     }
 }
 
+/// 12.5.5: an appearance names images in its own `/Resources`, the scope
+/// `annots::draw` hands over before it runs the appearance and takes back
+/// after; and each annotation it reaches, drawn or hidden, is told first, so
+/// every image after it is drawn by that annotation.
+impl AppearanceDevice for Collector {
+    fn push_scope(&mut self, scope: Arc<PageResources>) {
+        self.outer
+            .push(Some(std::mem::replace(&mut self.scope, scope)));
+    }
+
+    fn pop_scope(&mut self) {
+        if let Some(Some(outer)) = self.outer.pop() {
+            self.scope = outer;
+        }
+    }
+
+    fn annotation(&mut self, index: usize, _widget: bool) {
+        self.base = ImagePath::Annotation { index };
+    }
+}
+
 impl Page {
     /// The images this page draws, in the order it first draws them, each
     /// with its samples as decoded and the colour space they are in.
@@ -569,8 +609,12 @@ impl Page {
     /// default space in for it and another does not; each inline image is its
     /// own entry. Images inside form XObjects are included, found through the
     /// form's own resources, and so are those a tiling pattern's cell or a
-    /// soft mask's group draws, each placement's [`ImagePath`] saying which.
-    /// See [`PageImage`] for what the samples are and are not.
+    /// soft mask's group draws, and after the content, those the normal
+    /// appearance of each annotation draws where [`Page::render`] draws it
+    /// with the default options, each placement's [`ImagePath`] saying which.
+    /// An image the content and an appearance both draw is one entry with
+    /// both placements. See [`PageImage`] for what the samples are and are
+    /// not.
     ///
     /// An image the page's configuration hides — an `/OC` it is drawn under,
     /// or its own — is listed like any other: the list is of what the page's
@@ -613,8 +657,21 @@ impl Page {
             listed: BTreeMap::new(),
             walked: Vec::new(),
             paths: Vec::new(),
+            base: ImagePath::Content,
         };
         interpret(&content, Matrix::IDENTITY, &mut collector, &*resources);
+        // After the content, as a render draws the annotations over it: each
+        // appearance prepared and placed as a render at magnification 1 with
+        // the default options prepares and places it, in the same operation.
+        annots::draw(
+            &self.doc,
+            &self.inner,
+            None,
+            &mut collector,
+            resources.operation(),
+            annots::Placement::new(1.0, self.inner.rotation),
+            annots::Kinds::ALL,
+        );
         collector.images
     }
 }

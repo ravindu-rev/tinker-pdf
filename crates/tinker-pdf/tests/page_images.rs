@@ -702,6 +702,141 @@ fn an_image_in_a_soft_mask_group_is_listed() {
     assert!(document.page(0).expect("a page").images().is_empty());
 }
 
+/// **An image in an annotation's appearance is listed** (FT-28.3): after the
+/// page's content, each annotation's normal appearance is walked as a render
+/// draws it. A stamp whose appearance draws an image lists it with the
+/// placement 12.5.5's fit onto `/Rect` gives — here through a `/Matrix` that
+/// turns the box a quarter — and `ImagePath::Annotation` naming its position
+/// in `/Annots`, a `null` entry counted; a stamp with appearance states lists
+/// the image of the state `/AS` names and not the other's; a hidden stamp and
+/// a pop-up list nothing, and the same stamp with its `Hidden` flag clear
+/// lists its image; and an image the page and an appearance both draw is one
+/// entry with both placements, each with its path.
+#[test]
+fn an_image_in_an_annotation_appearance_is_listed() {
+    let document = |hidden_flags: u32| {
+        let form = |num, entries: &str, resources: &str, content: &[u8]| {
+            object(
+                num,
+                &format!(
+                    "/Type /XObject /Subtype /Form {entries} \
+                     /Resources << /XObject << {resources} >> >>"
+                ),
+                content,
+            )
+        };
+        let mut objects = Vec::new();
+        objects.extend_from_slice(
+            b"5 0 obj\n<< /Type /Annot /Subtype /Stamp /Rect [100 100 200 150] \
+              /AP << /N 10 0 R >> >>\nendobj\n",
+        );
+        objects.extend_from_slice(
+            b"6 0 obj\n<< /Type /Annot /Subtype /Stamp /Rect [100 200 120 220] /AS /Off \
+              /AP << /N << /On 12 0 R /Off 13 0 R >> >> >>\nendobj\n",
+        );
+        objects.extend_from_slice(
+            format!(
+                "7 0 obj\n<< /Type /Annot /Subtype /Stamp /F {hidden_flags} \
+                 /Rect [0 0 50 50] /AP << /N 16 0 R >> >>\nendobj\n"
+            )
+            .as_bytes(),
+        );
+        objects.extend_from_slice(
+            b"8 0 obj\n<< /Type /Annot /Subtype /Stamp /Rect [300 300 310 320] \
+              /AP << /N 18 0 R >> >>\nendobj\n",
+        );
+        objects.extend_from_slice(
+            b"9 0 obj\n<< /Type /Annot /Subtype /Popup /Rect [0 0 50 50] \
+              /AP << /N 16 0 R >> >>\nendobj\n",
+        );
+        objects.extend(form(
+            10,
+            "/BBox [0 0 50 25] /Matrix [0 1 -1 0 0 0]",
+            "/Im0 11 0 R",
+            b"q 50 0 0 25 0 0 cm /Im0 Do Q",
+        ));
+        objects.extend(grey_pixel(11, 0x10, ""));
+        objects.extend(form(
+            12,
+            "/BBox [0 0 1 1]",
+            "/OnImage 14 0 R",
+            b"/OnImage Do",
+        ));
+        objects.extend(form(
+            13,
+            "/BBox [0 0 1 1]",
+            "/OffImage 15 0 R",
+            b"/OffImage Do",
+        ));
+        objects.extend(grey_pixel(14, 0x20, ""));
+        objects.extend(grey_pixel(15, 0x30, ""));
+        objects.extend(form(16, "/BBox [0 0 1 1]", "/Unseen 17 0 R", b"/Unseen Do"));
+        objects.extend(grey_pixel(17, 0x40, ""));
+        objects.extend(form(18, "/BBox [0 0 1 1]", "/Shared 19 0 R", b"/Shared Do"));
+        objects.extend(grey_pixel(19, 0x50, ""));
+        let bytes = written_page(
+            400,
+            400,
+            "<< /XObject << /Shared 19 0 R >> >>",
+            "/Annots [5 0 R 6 0 R null 7 0 R 8 0 R 9 0 R]",
+            b"q 10 0 0 10 50 60 cm /Shared Do Q",
+            &objects,
+        );
+        Document::open(bytes).expect("it opens")
+    };
+
+    // 12.5.3: bit 2 of `/F` is `Hidden`.
+    let hidden = document(2);
+    let images = hidden.page(0).expect("a page").images();
+    let names: Vec<&[u8]> = images.iter().map(|image| image.name.as_slice()).collect();
+    assert_eq!(
+        names,
+        [b"Shared".as_slice(), b"Im0", b"OffImage"],
+        "the page's image first, then each drawn appearance's, the `/AS` state's \
+         alone, and nothing the hidden stamp or the pop-up would draw: {images:#?}"
+    );
+    let (shared, stamp, state) = (&images[0], &images[1], &images[2]);
+    exactly(shared, 8, 1, &[0x50]);
+    exactly(stamp, 8, 1, &[0x10]);
+    exactly(state, 8, 1, &[0x30]);
+    // The page's drawing, then the appearance's: its 1-by-1 `/BBox` fitted
+    // onto the 10-by-20 `/Rect`.
+    assert_eq!(
+        shared.placements,
+        [
+            [10.0, 0.0, 0.0, 10.0, 50.0, 60.0],
+            [10.0, 0.0, 0.0, 20.0, 300.0, 300.0],
+        ]
+    );
+    assert_eq!(
+        shared.paths,
+        [ImagePath::Content, ImagePath::Annotation { index: 4 }]
+    );
+    // `/Matrix` turns the 50-by-25 box a quarter; the turned box's bounds,
+    // 25 by 50 from (-25, 0), are scaled onto the 100-by-50 `/Rect` at
+    // (100, 100), and the image's `cm` is drawn through both.
+    assert_eq!(stamp.placements, [[0.0, 50.0, -100.0, 0.0, 200.0, 100.0]]);
+    assert_eq!(stamp.paths, [ImagePath::Annotation { index: 0 }]);
+    assert_eq!(state.placements, [[20.0, 0.0, 0.0, 20.0, 100.0, 200.0]]);
+    assert_eq!(state.paths, [ImagePath::Annotation { index: 1 }]);
+    let page = hidden.page(0).expect("a page");
+    assert_eq!(page.images_counted().0, images, "counting changed the list");
+
+    // The same stamp shown lists the image it draws; the pop-up still does
+    // not.
+    let shown = document(0);
+    let images = shown.page(0).expect("a page").images();
+    let names: Vec<&[u8]> = images.iter().map(|image| image.name.as_slice()).collect();
+    assert_eq!(
+        names,
+        [b"Shared".as_slice(), b"Im0", b"OffImage", b"Unseen"],
+        "{images:#?}"
+    );
+    exactly(&images[3], 8, 1, &[0x40]);
+    assert_eq!(images[3].placements, [[50.0, 0.0, 0.0, 50.0, 0.0, 0.0]]);
+    assert_eq!(images[3].paths, [ImagePath::Annotation { index: 3 }]);
+}
+
 /// An inline image is reported as itself — no reference, its own samples —
 /// and one naming a page colour space resource finds it (8.9.7).
 #[test]
@@ -841,6 +976,19 @@ fn a_fax_is_one_bit_samples_whatever_the_dictionary_claims() {
 /// the catalog, the page tree, the page (whose `/Resources` is `resources`)
 /// and its content stream `content`, which are objects 1 to 4.
 fn written(width: u32, height: u32, resources: &str, content: &[u8], objects: &[u8]) -> Vec<u8> {
+    written_page(width, height, resources, "", content, objects)
+}
+
+/// [`written`], the page's dictionary carrying `entries` beside its
+/// `/Resources` and `/Contents`.
+fn written_page(
+    width: u32,
+    height: u32,
+    resources: &str,
+    entries: &str,
+    content: &[u8],
+    objects: &[u8],
+) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(b"%PDF-1.7\n");
     out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
@@ -848,7 +996,7 @@ fn written(width: u32, height: u32, resources: &str, content: &[u8], objects: &[
     out.extend_from_slice(
         format!(
             "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} {height}]\n\
-             /Resources {resources} /Contents 4 0 R >>\nendobj\n"
+             /Resources {resources} /Contents 4 0 R {entries} >>\nendobj\n"
         )
         .as_bytes(),
     );

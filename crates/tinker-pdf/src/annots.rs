@@ -25,8 +25,9 @@ use crate::Usage;
 
 /// A device an appearance can be drawn through: one that resolves images,
 /// shadings and patterns by name in a scope it is handed, because an
-/// appearance's names are its own (12.5.5). The renderer, and the SVG writer
-/// when it draws a page the direct way.
+/// appearance's names are its own (12.5.5). The renderer, the SVG writer
+/// when it draws a page the direct way, and the collector behind
+/// `Page::images`, which lists the images an appearance draws.
 pub(crate) trait AppearanceDevice: Device {
     /// Resolves names in `scope` until the matching [`pop_scope`].
     ///
@@ -40,9 +41,10 @@ pub(crate) trait AppearanceDevice: Device {
     /// Told before each annotation [`draw`] hands on, drawn or hidden, its
     /// position in `/Annots` and whether it is a widget: what a command
     /// stream's writer records each appearance with, so a replay draws the
-    /// kinds a render asks for, and what a page's vector data names each
-    /// appearance's scope by. Every other device draws what it is handed, and
-    /// is told nothing.
+    /// kinds a render asks for, what a page's vector data names each
+    /// appearance's scope by, and what a page's image list names each
+    /// placement an appearance makes by. Every other device draws what it is
+    /// handed, and is told nothing.
     fn annotation(&mut self, _index: usize, _widget: bool) {}
 }
 
