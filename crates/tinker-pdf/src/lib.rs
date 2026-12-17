@@ -218,6 +218,10 @@ pub use tables::{
     HeaderEvidence, InferredCell, InferredTable, InferredTables, PageTables, StatedCell,
     StatedTable, TableEvidence, TableOptions, TableRule, TableRules, TableSource, TableWarning,
 };
+/// Templates of named regions, read from each page of a family of documents
+/// that put their values in the same places: [`Template::apply`]
+/// (`docs/features/content-and-text.md`, "Templates").
+pub use text_order::{Template, TemplateValue, TemplateValues};
 /// How [`Page::text_with`] reads a page: a line in logical order by default,
 /// or the content stream's own order (ruling 14), and the extraction options
 /// (`docs/design/extraction-options.md`).

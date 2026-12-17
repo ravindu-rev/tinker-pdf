@@ -1908,6 +1908,42 @@ column, which UAX #9 does not describe, and every segment of a page read with
 `content_order`, the opt-out from ruling 14, is written as its cells stand:
 the picture.
 
+### Templates
+
+`Template` reads the same fields from each page of a family of documents that
+put their values in the same places — invoices, forms, statements a producer
+generates from one layout. A template is fields, each a name and where its
+value is read, in the order they are added: `Template::new()`, or
+`Template::with_options(TextOptions)` for the options every field is read
+with, and `.region(name, TextRect)`, a rectangle in default user space.
+`Template::apply(&Page)` reads each field through `Page::text_with` under the
+template's options, its clip the field's rectangle (`TextClip::Rectangle`):
+the characters the rectangle rule keeps — the centre of each one's box inside
+the rectangle, edges included — read as the page reads them, a field an
+extraction of its own. It returns `TemplateValues`, a `TemplateValue` for
+each field in the template's order — its name, the rectangle it was read
+from and its text — and `TemplateValues::get(name)` is the text of the first
+field so named.
+
+A value's text is its region's **rows**. The text device cuts a line at the
+gap a text object's end leaves, so a table's cells drawn as text objects of
+their own, or a currency and its amount, are lines apart, and a row is the
+lines on one baseline: a horizontal line whose first and last characters'
+origins are within half its size of each other across the page's `y` joins
+the first row before it whose first line is such a line with its baseline —
+its first character's origin's `y` — within half the larger of the two
+lines' sizes of its own; every other line, a vertical or a turned one, is a
+row of its own. A row's lines are put in order along it, by their left
+edges, or by their right edges from the right where its first line reads
+right to left; each line's text has the white space at its ends left out and
+the lines left empty are dropped, the rest joined by a space; and the rows,
+in the order the page reads their first lines, are joined by line feeds, a
+row of nothing but white space left out. A region holding no character reads
+as the empty text (`templates.rs`'s `named_regions_return_the_generated_values`:
+six invoices with generated values at fixed places, each value under its
+name, the address's two lines joined by a line feed and the total's currency
+and amount, two text objects on one baseline, by a space).
+
 ### Structured text: JSON, XML and HTML
 
 `TextWriter` writes pages of text as JSON, XML or HTML with their fonts,

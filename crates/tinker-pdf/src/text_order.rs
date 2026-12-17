@@ -290,6 +290,186 @@ impl TextOptions {
     }
 }
 
+/// A template of named regions (`docs/features/content-and-text.md`,
+/// "Templates"): fields, each a name and the place on a page its value is
+/// read from, so that a family of documents that put their values in the
+/// same places reads into the same names.
+///
+/// [`Template::apply`] reads each field of a page through
+/// [`crate::Page::text_with`] under the template's options, its clip the
+/// field's rectangle ([`TextClip::Rectangle`]): the characters the rectangle
+/// rule keeps — the centre of each one's box inside the rectangle, edges
+/// included — read as the page reads them, into a value ([`TemplateValue`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Template {
+    /// How each field's region is read, its clip the field's rectangle.
+    options: TextOptions,
+    /// The fields, in the order their values are returned.
+    fields: Vec<TemplateField>,
+}
+
+/// One field of a [`Template`]: its name, and where its value is read.
+#[derive(Clone, Debug, PartialEq)]
+struct TemplateField {
+    name: String,
+    region: TextRect,
+}
+
+impl Template {
+    /// A template of no fields, reading each region as
+    /// [`TextOptions::default`] reads a page.
+    #[must_use]
+    pub fn new() -> Template {
+        Template::default()
+    }
+
+    /// A template of no fields, reading each region as `options` reads a
+    /// page, its clip replaced by the field's rectangle.
+    #[must_use]
+    pub fn with_options(options: TextOptions) -> Template {
+        Template {
+            options,
+            fields: Vec::new(),
+        }
+    }
+
+    /// This template with one more field, named `name`, read from `region`,
+    /// a rectangle in default user space.
+    #[must_use]
+    pub fn region(mut self, name: &str, region: TextRect) -> Template {
+        self.fields.push(TemplateField {
+            name: name.to_owned(),
+            region,
+        });
+        self
+    }
+
+    /// Every field's value on `page`, in the order the fields were added.
+    #[must_use]
+    pub fn apply(&self, page: &crate::Page) -> TemplateValues {
+        let values = self
+            .fields
+            .iter()
+            .map(|field| {
+                let read = page.text_with(&TextOptions {
+                    clip: TextClip::Rectangle(field.region),
+                    ..self.options
+                });
+                TemplateValue {
+                    name: field.name.clone(),
+                    region: field.region,
+                    text: value_of(&read),
+                }
+            })
+            .collect();
+        TemplateValues { values }
+    }
+}
+
+/// What a [`Template`] read from a page.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TemplateValues {
+    /// Each field's value, in the order the template's fields were added.
+    pub values: Vec<TemplateValue>,
+}
+
+impl TemplateValues {
+    /// The text of the first field named `name`, or `None` where no field
+    /// is.
+    #[must_use]
+    pub fn get(&self, name: &str) -> Option<&str> {
+        self.values
+            .iter()
+            .find(|value| value.name == name)
+            .map(|value| value.text.as_str())
+    }
+}
+
+/// One field's value, as [`Template::apply`] read it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TemplateValue {
+    /// The field's name.
+    pub name: String,
+    /// The rectangle it was read from, in default user space.
+    pub region: TextRect,
+    /// What the region holds: its rows — the lines read inside it on one
+    /// baseline, each line's text with the white space at its ends left
+    /// out, joined by a space — joined by line feeds, a row of nothing but
+    /// white space left out. Empty where the region holds no character.
+    pub text: String,
+}
+
+/// A region's value ([`TemplateValue::text`]).
+fn value_of(page: &TextPage) -> String {
+    rows(page)
+        .iter()
+        .filter_map(|row| {
+            let pieces: Vec<&str> = row
+                .iter()
+                .map(|line| line.text.trim())
+                .filter(|piece| !piece.is_empty())
+                .collect();
+            (!pieces.is_empty()).then(|| pieces.join(" "))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The lines of `page` as the rows a template reads them in, in the order
+/// the page reads their first lines.
+///
+/// A row is the lines on one baseline: a table's cells drawn as text
+/// objects of their own are lines apart to the text device, which cuts a
+/// line at a gap a text object's end leaves. A horizontal line whose
+/// characters stand on one baseline ([`row_baseline`]) joins the first row
+/// before it whose first line is such a line with its baseline within half
+/// the larger of the two lines' sizes of its own; every other line is a row
+/// of its own. Each row's lines are put in order along it: by their left
+/// edges, or by their right edges from the right where its first line reads
+/// right to left ([`TextLine::rtl`]).
+fn rows(page: &TextPage) -> Vec<Vec<&TextLine>> {
+    let mut rows: Vec<Vec<&TextLine>> = Vec::new();
+    for line in page.lines() {
+        let at = row_baseline(line).and_then(|y| {
+            rows.iter().position(|row| {
+                row.first().is_some_and(|first| {
+                    row_baseline(first)
+                        .is_some_and(|their| (their - y).abs() <= 0.5 * first.size.max(line.size))
+                })
+            })
+        });
+        match at.and_then(|at| rows.get_mut(at)) {
+            Some(row) => row.push(line),
+            None => rows.push(vec![line]),
+        }
+    }
+    for row in &mut rows {
+        let rtl = row.first().is_some_and(|first| first.rtl);
+        row.sort_by(|a, b| {
+            let (ax0, _, ax1, _) = a.quad.bounds();
+            let (bx0, _, bx1, _) = b.quad.bounds();
+            if rtl {
+                bx1.total_cmp(&ax1)
+            } else {
+                ax0.total_cmp(&bx0)
+            }
+        });
+    }
+    rows
+}
+
+/// Where `line` stands across the page, where it is horizontal and its
+/// characters stand on one baseline — its first and last characters'
+/// origins within half its size of each other along `y` — so that it can
+/// share a row: its first character's origin's `y`.
+fn row_baseline(line: &TextLine) -> Option<f64> {
+    if line.wmode != WritingMode::Horizontal {
+        return None;
+    }
+    let (first, last) = (line.chars.first()?, line.chars.last()?);
+    ((first.origin.1 - last.origin.1).abs() <= 0.5 * line.size).then_some(first.origin.1)
+}
+
 /// What a page says of the direction its lines are read in (ISO 32000-2
 /// §14.8.5.4.2): each marked sequence's, by `(stream, /MCID)`, where its
 /// structure element declares one (`structure::declared_directions`); or one
@@ -2345,5 +2525,67 @@ mod tests {
             ]
         );
         assert!(chars.iter().all(|c| c.stated == Some(0)));
+    }
+
+    /// A line of `text` read `rtl` or not, its characters five wide from
+    /// `x` on the baseline `y`, ten tall.
+    fn placed(text: &str, x: f64, y: f64, rtl: bool) -> TextLine {
+        let chars: Vec<TextChar> = text
+            .chars()
+            .enumerate()
+            .map(|(at, c)| {
+                let x = x + 5.0 * at as f64;
+                TextChar {
+                    quad: Quad {
+                        ll: (x, y - 2.0),
+                        lr: (x + 5.0, y - 2.0),
+                        ul: (x, y + 8.0),
+                        ur: (x + 5.0, y + 8.0),
+                    },
+                    origin: (x, y),
+                    ..ch(&c.to_string(), x, 5.0)
+                }
+            })
+            .collect();
+        let (x1, y1) = (x + 5.0 * chars.len() as f64, y + 8.0);
+        TextLine {
+            quad: Quad {
+                ll: (x, y - 2.0),
+                lr: (x1, y - 2.0),
+                ul: (x, y1),
+                ur: (x1, y1),
+            },
+            ..line(chars, rtl)
+        }
+    }
+
+    /// **A region's value is its rows** (`Template`): the lines on one
+    /// baseline are one row, put in order along it — left to right, or from
+    /// the right for a row that reads right to left — each piece's white
+    /// space at its ends left out and the pieces joined by a space; the rows
+    /// joined by line feeds, one of nothing but white space left out.
+    #[test]
+    fn a_regions_value_is_its_rows_each_piece_trimmed() {
+        let page = TextPage::new(
+            vec![TextBlock {
+                quad: placed("x", 0.0, 100.0, false).quad,
+                lines: vec![
+                    placed("EUR ", 60.0, 100.0, false),
+                    placed("  Total", 0.0, 101.0, false),
+                    placed("   ", 0.0, 88.0, false),
+                    placed("next row", 0.0, 76.0, false),
+                    placed(GIMEL, 0.0, 64.0, true),
+                    placed(&format!("{ALEF}{BET}"), 50.0, 64.0, true),
+                ],
+            }],
+            BTreeMap::new(),
+            Vec::new(),
+            Vec::new(),
+        );
+        assert_eq!(rows(&page).len(), 4, "the blank line is a row");
+        assert_eq!(
+            value_of(&page),
+            format!("Total EUR\nnext row\n{ALEF}{BET} {GIMEL}")
+        );
     }
 }
