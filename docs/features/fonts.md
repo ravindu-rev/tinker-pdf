@@ -1287,6 +1287,29 @@ through `woff.rs` on its region's first request and shared after
 published face's but the three WOFF2 §5 changes, and the faces keep the name
 their licence reserves.
 
+**The fallback lookup** (`fallback.rs`,
+[design/fallback-faces.md](../design/fallback-faces.md), "The lookup") takes a
+character of a run and the language tag or character collection its caller
+has, and answers the face to draw it with from the faces a build carries
+(`FaceTable`), or none:
+1. an emoji presentation character, a pictograph only with U+FE0F and never
+   with U+FE0E, the emoji face;
+2. Han, the kana, Hangul and Bopomofo, FT-01's region faces, narrowed by the
+   language tag (`ja`, `ko`, and `zh` by its `Hant` or `Hans` script subtag,
+   else its `TW`, `HK` or `MO` region), else by the collection as
+   `Region::of` reads it, else in Han's order of coverage; the kana, Hangul
+   and Bopomofo their own region first;
+3. its script's face, from the design's three tables of 157 scripts, a
+   `Common` or `Inherited` character taking its run's script;
+4. `Math` the mathematics face;
+5. `Sm`, `So` and `Common`'s `No`, the symbol faces in their fixed order;
+6. a `Common` character, the Latin face.
+
+The classes are `tinker-pdf-unicode`'s tables, compiled from its vendored
+`emoji-data.txt`, `DerivedCoreProperties.txt` and
+`DerivedGeneralCategory.txt` (`every_fallback_class_is_its_files`), and a
+character's script is the shape crate's `Scripts.txt` table.
+
 `BundledFonts` answers an unembedded composite font of those collections
 with its region's face, after the host's provider and before the Latin
 families, whatever the font's name or its descriptor's symbolic flag says: a

@@ -815,8 +815,9 @@ reported ones.
    `emoji_mathematics_music_and_symbols_resolve_by_class`,
    `han_resolves_by_language_and_collection` and
    `a_character_no_face_covers_resolves_to_none`, over a face table given in
-   the test; `tinker-pdf-layout`'s property tests hold each table it compiles
-   to the vendored file it reads.
+   the test; `tinker-pdf-unicode`'s property tests
+   (`every_fallback_class_is_its_files`) hold each table it compiles to the
+   vendored file it reads.
 4. **FT-02.4: the faces vendored.** Exit: `bundled.rs`
    `every_fallback_face_is_compiled_in_once_and_reads` and
    `each_fallback_face_is_made_ready_once`; `cargo xtask vendor`, `cargo deny

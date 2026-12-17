@@ -12,8 +12,9 @@
 
 use tinker_pdf_unicode::unicode::{
     east_asian_width, grapheme_break, indic_conjunct_break, is_case_ignorable, is_cased,
-    is_combining, is_extended_pictographic, is_final_punctuation, is_initial_punctuation,
-    is_letter_or_number, is_lowercase, is_mark, is_punctuation_or_symbol, is_unassigned,
+    is_combining, is_emoji_presentation, is_extended_pictographic, is_final_punctuation,
+    is_initial_punctuation, is_letter_or_number, is_lowercase, is_mark, is_math,
+    is_math_or_other_symbol, is_other_number, is_punctuation_or_symbol, is_unassigned,
     line_break_class,
 };
 
@@ -146,6 +147,49 @@ fn every_enumerated_property_is_its_files() {
         |code| conjunct[code].clone(),
     ));
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// **The fallback lookup's classes are their files'**, every code point
+/// (`docs/design/fallback-faces.md`): `Emoji_Presentation` from
+/// `emoji-data.txt`, `Math` from `DerivedCoreProperties.txt`, and the
+/// categories `Sm` or `So` and `No` from `DerivedGeneralCategory.txt`, each
+/// read here from the vendored file the build reads.
+#[test]
+fn every_fallback_class_is_its_files() {
+    let category = values("DerivedGeneralCategory.txt", "Cn", |fields| {
+        fields.first().cloned()
+    });
+    let presentation = members("emoji-data.txt", |fields| {
+        fields.first().map(String::as_str) == Some("Emoji_Presentation")
+    });
+    let math = members("DerivedCoreProperties.txt", |fields| {
+        fields.first().map(String::as_str) == Some("Math") && fields.len() == 1
+    });
+    let is = |code: usize, wanted: &[&str]| wanted.contains(&category[code].as_str());
+    let mut wrong = Vec::new();
+    wrong.extend(disagreements(
+        "Emoji_Presentation",
+        is_emoji_presentation,
+        |code| presentation[code],
+    ));
+    wrong.extend(disagreements("Math", is_math, |code| math[code]));
+    wrong.extend(disagreements("Sm or So", is_math_or_other_symbol, |code| {
+        is(code, &["Sm", "So"])
+    }));
+    wrong.extend(disagreements("No", is_other_number, |code| {
+        is(code, &["No"])
+    }));
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    // Each class holds something, so the test could not pass by reading
+    // nothing.
+    for (name, holds) in [
+        ("Emoji_Presentation", is_emoji_presentation('\u{1F600}')),
+        ("Math", is_math('\u{2211}')),
+        ("Sm or So", is_math_or_other_symbol('\u{1D11E}')),
+        ("No", is_other_number('\u{00B2}')),
+    ] {
+        assert!(holds, "{name} holds its known member");
+    }
 }
 
 /// **The binary properties are their files'**, every code point: the general

@@ -330,6 +330,10 @@ struct Tables {
     cased: Set,
     case_ignorable: Set,
     lowercase: Set,
+    emoji_presentation: Set,
+    math: Set,
+    math_or_other_symbol: Set,
+    other_number: Set,
 }
 
 static TABLES: std::sync::LazyLock<Tables> = std::sync::LazyLock::new(|| Tables {
@@ -352,6 +356,10 @@ static TABLES: std::sync::LazyLock<Tables> = std::sync::LazyLock::new(|| Tables 
     cased: Set::decode(CASED_RUNS),
     case_ignorable: Set::decode(CASE_IGNORABLE_RUNS),
     lowercase: Set::decode(LOWERCASE_RUNS),
+    emoji_presentation: Set::decode(EMOJI_PRESENTATION_RUNS),
+    math: Set::decode(MATH_RUNS),
+    math_or_other_symbol: Set::decode(MATH_OR_OTHER_SYMBOL_RUNS),
+    other_number: Set::decode(OTHER_NUMBER_RUNS),
 });
 
 /// The character's Line_Break property, **unresolved**.
@@ -388,6 +396,36 @@ pub fn is_extended_pictographic(c: char) -> bool {
 #[must_use]
 pub fn is_unassigned(c: char) -> bool {
     TABLES.unassigned.contains(c as u32)
+}
+
+/// `Emoji_Presentation`, from the vendored `emoji-data.txt`: a character
+/// drawn as an emoji unless U+FE0E asks for text, which the fallback lookup
+/// reads (`docs/design/fallback-faces.md`).
+#[must_use]
+pub fn is_emoji_presentation(c: char) -> bool {
+    TABLES.emoji_presentation.contains(c as u32)
+}
+
+/// `Math`, from the vendored `DerivedCoreProperties.txt`: the fallback
+/// lookup's mathematics class.
+#[must_use]
+pub fn is_math(c: char) -> bool {
+    TABLES.math.contains(c as u32)
+}
+
+/// General_Category `Sm` or `So`: the fallback lookup's symbols, with
+/// [`is_other_number`]'s `Common` characters.
+#[must_use]
+pub fn is_math_or_other_symbol(c: char) -> bool {
+    TABLES.math_or_other_symbol.contains(c as u32)
+}
+
+/// General_Category `No`, an other number: a symbol to the fallback lookup
+/// where its script is `Common`, the Mayan numerals and the Siyaq numbers
+/// among them.
+#[must_use]
+pub fn is_other_number(c: char) -> bool {
+    TABLES.other_number.contains(c as u32)
 }
 
 /// General_Category `Mn` or `Mc`, which is LB1's test for an `SA` character.

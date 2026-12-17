@@ -130,6 +130,36 @@ fn main() {
         );
     }
     letter_or_number(&data, &mut out);
+    // The classes the fallback lookup reads (`docs/design/fallback-faces.md`,
+    // "The classes, from data the tree vendors"): emoji presentation,
+    // `Math`, the symbol categories `Sm` and `So`, and `No`, whose `Common`
+    // characters are symbols to it.
+    binary_property(
+        &data.join("emoji-data.txt"),
+        Some("Emoji_Presentation"),
+        "EMOJI_PRESENTATION",
+        &mut out,
+    );
+    binary_property(
+        &data.join("DerivedCoreProperties.txt"),
+        Some("Math"),
+        "MATH",
+        &mut out,
+    );
+    categories(
+        &data,
+        &["Sm", "So"],
+        "MATH_OR_OTHER_SYMBOL",
+        "General_Category Sm or So",
+        &mut out,
+    );
+    categories(
+        &data,
+        &["No"],
+        "OTHER_NUMBER",
+        "General_Category No",
+        &mut out,
+    );
     // UAX #29's extended grapheme clusters, which `css-text-3` §1.4 makes
     // the typographic character units no line breaks inside (§5.5).
     grapheme_break(&data, &mut out);
@@ -310,6 +340,21 @@ fn punctuation_or_symbol(data: &Path, out: &mut String) {
         "General_Category P* or S*, for CommonMark's punctuation",
         &ranges(&map),
     );
+}
+
+/// The characters whose General_Category is one of `wanted`, from
+/// `DerivedGeneralCategory.txt`, as the set `name`.
+fn categories(data: &Path, wanted: &[&str], name: &str, doc: &str, out: &mut String) {
+    let mut map: BTreeMap<u32, String> = BTreeMap::new();
+    for (first, last, value) in rows(&data.join("DerivedGeneralCategory.txt")) {
+        if !wanted.contains(&value.as_str()) {
+            continue;
+        }
+        for code in first..=last {
+            map.insert(code, String::new());
+        }
+    }
+    emit_set(out, name, doc, &ranges(&map));
 }
 
 /// General_Category `L*` or `N*`: what `text-transform: capitalize` counts as

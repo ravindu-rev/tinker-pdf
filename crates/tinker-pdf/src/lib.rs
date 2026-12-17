@@ -57,6 +57,7 @@ mod display;
 mod document_search;
 mod embed;
 pub mod epub;
+mod fallback;
 pub mod fb2;
 mod font_metrics;
 pub mod fontlist;
