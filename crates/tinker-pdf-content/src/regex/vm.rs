@@ -13,31 +13,56 @@
 //! way before its second. A state entered at a position is not entered there
 //! again, by any thread of any search, so a line of `n` characters enters at
 //! most the program's states times `n + 1`, which is what is counted.
+//!
+//! A state that reads a character may go on two ways from it, where the
+//! character both begins a longer image of a class and is an image of it on
+//! its own (`docs/design/regex-search.md`, "Folding a pattern"): the longer
+//! image first, as a split's first way. Whole word is the pattern between two
+//! `\b`s: a search starts a thread only at one of the line's word boundaries
+//! and takes the match state only at one, which adds no state.
 
 use core::ops::Range;
 use std::collections::VecDeque;
 
 use super::compile::{Program, State, Way};
-use crate::words::word_boundaries;
+use super::Assertion;
 
-/// Runs `program` over `line`: its hits, in order, and the states it
-/// entered.
-pub(super) fn run(program: &Program, line: &str) -> (Vec<Range<usize>>, u64) {
+/// What a run over a line found and did.
+pub(super) struct Outcome {
+    /// Its hits, in order.
+    pub(super) hits: Vec<Range<usize>>,
+    /// The states it entered.
+    pub(super) entered: u64,
+    /// The word boundaries its cursor moved past.
+    pub(super) steps: u64,
+}
+
+/// Runs `program` over `line`, whose word boundaries are `boundaries` — read
+/// where the program asserts `\b` or `\B` or `whole_word` asks for them, and
+/// may be empty otherwise — a hit only between two of them where
+/// `whole_word`.
+pub(super) fn run(
+    program: &Program,
+    line: &str,
+    boundaries: &[usize],
+    whole_word: bool,
+) -> Outcome {
     let states = program.len();
     let mut at_line = Line {
         length: line.len(),
-        boundaries: if program.reads_boundaries {
-            word_boundaries(line)
-        } else {
-            Vec::new()
-        },
+        boundaries,
         cursor: 0,
+        steps: 0,
     };
     let mut run = Run {
         program,
         stack: Vec::new(),
         entered: 0,
+        whole_word,
     };
+    // The characters read before the one being read, as many as a state may
+    // look back at, the last last.
+    let mut before: Vec<char> = Vec::with_capacity(program.reach);
     let mut current = Position::new(states);
     let mut next = Position::new(states);
     let mut searches = Searches::new();
@@ -49,7 +74,9 @@ pub(super) fn run(program: &Program, line: &str) -> (Vec<Range<usize>>, u64) {
         let after = chars.clone().next().map(|c| at + c.len_utf8());
         // Until a search records a match, a new start joins it at each
         // position, below all its others; only the last search can be one.
-        if let Some(search) = searches.starting(at) {
+        // Under whole word, only at a word boundary.
+        let may_start = !whole_word || here.holds(Assertion::WordBoundary);
+        if let Some(search) = searches.starting(at).filter(|_| may_start) {
             let thread = Thread {
                 state: program.start,
                 start: at,
@@ -66,17 +93,23 @@ pub(super) fn run(program: &Program, line: &str) -> (Vec<Range<usize>>, u64) {
         let to = at + c.len_utf8();
         let there = at_line.at(to);
         next.clear();
-        for thread in &current.threads {
-            let Some(state) = program.read(thread.state, c) else {
-                continue;
-            };
-            let moved = Thread { state, ..*thread };
-            if run.follow(moved, there, &mut next) {
-                // Leftmost-first discards every thread below the one that
-                // matched: its own search's and every later search's.
-                searches.record(thread.search, thread.start..to, None);
-                break;
+        'threads: for thread in &current.threads {
+            for state in program.read(thread.state, c, &before).into_iter().flatten() {
+                let moved = Thread { state, ..*thread };
+                if run.follow(moved, there, &mut next) {
+                    // Leftmost-first discards every thread below the one
+                    // that matched: its own search's and every later
+                    // search's.
+                    searches.record(thread.search, thread.start..to, None);
+                    break 'threads;
+                }
             }
+        }
+        if program.reach > 0 {
+            if before.len() == program.reach {
+                before.remove(0);
+            }
+            before.push(c);
         }
         core::mem::swap(&mut current, &mut next);
         at = to;
@@ -84,22 +117,29 @@ pub(super) fn run(program: &Program, line: &str) -> (Vec<Range<usize>>, u64) {
     // At the line's end every thread has nothing left to read, so every
     // search's match is final.
     searches.finish(&mut hits);
-    (hits, run.entered)
+    Outcome {
+        hits,
+        entered: run.entered,
+        steps: at_line.steps,
+    }
 }
 
-/// The line being read: its length, and its word boundaries where the
-/// program asserts any, read by a cursor that only moves forward.
-struct Line {
+/// The line being read: its length, and its word boundaries where they are
+/// read, by a cursor that only moves forward.
+struct Line<'b> {
     length: usize,
-    boundaries: Vec<usize>,
+    boundaries: &'b [usize],
     cursor: usize,
+    /// The boundaries the cursor moved past.
+    steps: u64,
 }
 
-impl Line {
+impl Line<'_> {
     /// How the assertions stand at byte `at`; asked of positions in order.
     fn at(&mut self, at: usize) -> Way {
         while self.boundaries.get(self.cursor).is_some_and(|&b| b < at) {
             self.cursor += 1;
+            self.steps += 1;
         }
         Way::of(
             at == 0,
@@ -161,11 +201,13 @@ impl Position {
 }
 
 /// What a run shares between its positions: the program, the stack its
-/// following uses, and the count of states entered.
+/// following uses, the count of states entered, and whether the match state
+/// is taken only at a word boundary.
 struct Run<'p> {
     program: &'p Program,
     stack: Vec<u32>,
     entered: u64,
+    whole_word: bool,
 }
 
 impl Run<'_> {
@@ -188,12 +230,16 @@ impl Run<'_> {
     /// search a match ending there began can come to one: before a match, no
     /// thread enters such a state without reaching the match state itself —
     /// and nothing is entered or counted twice.
+    ///
+    /// Under whole word the match state is taken only at a word boundary, and
+    /// is reached from nowhere elsewhere.
     fn follow(&mut self, thread: Thread, way: Way, into: &mut Position) -> bool {
         self.stack.clear();
         self.stack.push(thread.state);
+        let matches_here = !self.whole_word || way.holds(Assertion::WordBoundary);
         while let Some(state) = self.stack.pop() {
             if let Err(by) = into.enter(state, thread.search) {
-                if by != thread.search && self.program.ends_from(state, way) {
+                if by != thread.search && matches_here && self.program.ends_from(state, way) {
                     self.stack.clear();
                     return true;
                 }
@@ -201,7 +247,12 @@ impl Run<'_> {
             }
             self.entered += 1;
             match self.program.states.get(state as usize) {
-                Some(State::Char { .. } | State::Any { .. } | State::Class { .. }) => {
+                Some(
+                    State::Char { .. }
+                    | State::Any { .. }
+                    | State::Class { .. }
+                    | State::Tail { .. },
+                ) => {
                     into.threads.push(Thread { state, ..thread });
                 }
                 Some(State::Split { first, second }) => {
@@ -214,8 +265,10 @@ impl Run<'_> {
                     }
                 }
                 Some(State::Match) => {
-                    self.stack.clear();
-                    return true;
+                    if matches_here {
+                        self.stack.clear();
+                        return true;
+                    }
                 }
                 Some(State::Fail) | None => {}
             }

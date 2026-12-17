@@ -225,7 +225,8 @@ pub use tinker_pdf_content::FoldedLine;
 /// linear-time syntax into its tree and compiles it, or names the byte a
 /// pattern is malformed at, under the caps on its length, its nesting, its
 /// counts and its program's states, and [`SearchPattern::matches`] finds its
-/// hits in a line in one pass (`docs/design/regex-search.md`). The tree's
+/// hits in a line in one pass, and [`TextPage::search_pattern`] on a page
+/// under the search options (`docs/design/regex-search.md`). The tree's
 /// types are re-exported so a caller can name what [`SearchPattern::syntax`]
 /// hands it (ruling 11).
 pub use tinker_pdf_content::{

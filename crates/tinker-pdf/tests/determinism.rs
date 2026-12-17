@@ -7459,3 +7459,81 @@ fn a_render_paused_every_k_events_is_the_direct_render() {
     assert!(finished.data == direct.data, "the page drawn whole");
     assert_eq!(finished.warnings, direct.warnings);
 }
+
+// ---- search patterns (FT-20.4) -----------------------------------------------
+
+/// What `regex_search_is_stable_across_targets` hashes: every hit of its
+/// patterns, recorded from the first target it runs on, which prints the line
+/// to paste, and held on every other.
+const REGEX_SEARCH: &str = "c75754f10aff1ae966339a13360dd9113e926b66a9f0063ae3444daed3516a76";
+
+/// **A pattern search finds the same quads on every target** (FT-20.4,
+/// `docs/design/regex-search.md`): a pattern of each construct family —
+/// literals and code points, classes and shorthands, anchors and word
+/// boundaries, alternation and groups, greedy and lazy counts — searched on
+/// each page of the document search's fingerprint under every combination of
+/// the three switches, each hit's quad's corners by their bits hashed with
+/// its page and its pattern. The searches together are held to find hits
+/// under each switch before anything is hashed, so a search that stops
+/// finding fails here rather than becoming the new pin.
+#[test]
+fn regex_search_is_stable_across_targets() {
+    use tinker_pdf::{SearchOptions, SearchPattern};
+
+    let doc = searched_document();
+    let patterns = [
+        "the",
+        "R\\xE9sum\\xE9|resume",
+        "\\bcat\\w*",
+        "\\Bat",
+        "a(?: a)+",
+        "(?:ab)+",
+        "[A-Z]\\w+",
+        "[^\\w\\s]+",
+        "^\\w+",
+        "\\S+$",
+        "o.*?e",
+        "o.*e",
+        "\\w{4,6}?\\b",
+        "[a-z]{3}",
+        "x?y?z?",
+    ];
+    let mut answers = Vec::new();
+    let mut found = [0usize; 8];
+    for bits in 0..8u8 {
+        let options = SearchOptions {
+            case_sensitive: bits & 1 != 0,
+            whole_word: bits & 2 != 0,
+            diacritic_insensitive: bits & 4 != 0,
+        };
+        for pattern in patterns {
+            let parsed = SearchPattern::parse(pattern).expect("each pattern parses");
+            answers.extend_from_slice(pattern.as_bytes());
+            answers.push(bits);
+            for page in 0..doc.page_count() {
+                let text = doc.page(page).expect("a page").text();
+                let quads = text.search_pattern(&parsed, &options);
+                found[usize::from(bits)] += quads.len();
+                answers.extend_from_slice(&page.to_be_bytes());
+                answers.extend_from_slice(&(quads.len() as u64).to_be_bytes());
+                for quad in &quads {
+                    for (x, y) in [quad.ul, quad.ur, quad.ll, quad.lr] {
+                        answers.extend_from_slice(&x.to_bits().to_be_bytes());
+                        answers.extend_from_slice(&y.to_bits().to_be_bytes());
+                    }
+                }
+            }
+        }
+    }
+    for (bits, count) in found.iter().enumerate() {
+        assert!(*count >= 40, "options {bits:03b} found {count} hits");
+    }
+    let hash = sha(&answers);
+    assert_eq!(
+        hash, REGEX_SEARCH,
+        "the pattern search's hits are not the ones they were. If two targets \
+         disagree, this is a determinism bug; if the search changed on purpose, \
+         read its hits first, then paste:\n\n\
+         const REGEX_SEARCH: &str = \"{hash}\";\n"
+    );
+}

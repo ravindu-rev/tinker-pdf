@@ -423,6 +423,18 @@ search's hits backwards to be its hits forwards in reverse, and the searches
 together to find hits across a page break and inside one line, so a search
 that stops finding fails rather than becoming the pin.
 
+**A pattern search is pinned by its hits.**
+`regex_search_is_stable_across_targets` searches each page of the same
+document for a pattern of each construct family — literals and code points,
+classes and shorthands, anchors and word boundaries, alternation and groups,
+greedy and lazy counts (`docs/design/regex-search.md`) — under every
+combination of the three switches, and hashes each hit's quad, its corners by
+their bits, with its page and its pattern to a committed value
+(`REGEX_SEARCH`). The parser, the compiler and the simulation use integers and
+fixed orders alone. Before it hashes, it holds the patterns to find hits under
+every combination, so a search that stops finding fails rather than becoming
+the pin.
+
 **The word-box formats are pinned by their bytes.**
 `word_box_formats_are_stable_across_targets` writes TSV, bbox HTML, hOCR,
 ALTO and each page's PAGE XML (`docs/design/word-boxes.md`) for three built

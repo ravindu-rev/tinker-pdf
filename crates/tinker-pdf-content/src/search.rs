@@ -28,9 +28,50 @@
 //!   Hangul syllables are left composed, and canonical reordering is not
 //!   performed; the module documentation of `build.rs` says why for each.
 //!
-//! A pattern is **not** an option of this search: [`crate::regex`] matches
-//! one against a line of text, and a page search by pattern is ROADMAP row
-//! FT-20.
+//! # A pattern inside the options
+//!
+//! [`TextPage::search_pattern`] finds a [`SearchPattern`] — the documented
+//! linear-time subset of regular expressions H-17 settled (ruling 23,
+//! `docs/design/regex-search.md`) — under the same three switches, meaning
+//! for a pattern what they mean for a needle:
+//!
+//! | Construct | Written | Matches |
+//! | --- | --- | --- |
+//! | A literal | any character but `\ . [ ] ( ) { } * + ? \| ^ $` | itself |
+//! | An escaped character | `\` and any ASCII punctuation character | that character |
+//! | A control escape | `\t` `\n` `\v` `\f` `\r` | U+0009 to U+000D, in that order |
+//! | A code point | `\xHH`, two hex digits; `\x{H…}`, one to six | the Unicode scalar value it names |
+//! | Any character | `.` | any one character |
+//! | A class | `[…]`; `[^…]` | one character among its members; one among none of them |
+//! | A shorthand | `\d` `\w` `\s`; `\D` `\W` `\S` | one character of its table's; one of none of them |
+//! | A line anchor | `^`; `$` | the line's start; its end |
+//! | A word boundary | `\b`; `\B` | a UAX #29 word boundary; any other position |
+//! | Alternation | `x\|y` | `x`, else `y` |
+//! | A group | `(x)`, `(?:x)` | `x`, as one unit |
+//! | Greedy repetition | `x*` `x+` `x?` `x{n}` `x{n,}` `x{n,m}` | `x` as many times as can be first |
+//! | Lazy repetition | each of those followed by `?` | the same counts, as few as can be first |
+//!
+//! [`crate::regex`]'s documentation states the rules the table leaves, what a
+//! match is and every refusal. On a page:
+//!
+//! - **The fold.** Each line is read in the form the options fold it into,
+//!   the one `search_with` reads, and the pattern is folded to meet it: a
+//!   literal becomes its image — lower-cased on its own unless case is
+//!   significant, then its diacritics removed unless they are — and a class
+//!   matches a character that is a member's image, or the several characters
+//!   a member's longer image is; `[^…]`, `\D`, `\W` and `\S` match a
+//!   character that is no member's image of one character. A pattern folds a
+//!   character at a time, as the page is folded, where `search_with` lower-
+//!   cases its needle whole: so a capital sigma ending a word of a needle is
+//!   `ς` and of a pattern `σ`, which the page holds.
+//! - **Whole word** is `\b(?:P)\b`: a match begins and ends on one of the
+//!   line's UAX #29 word boundaries, the ones `\b` reads, and a rejected
+//!   candidate holds nothing back.
+//! - **Hits** are each line's leftmost-first matches, never overlapping, a
+//!   match that covers no character being no hit; each is mapped back to the
+//!   glyphs it covers as `search_with` maps its own, one quad a hit in the
+//!   order the lines are read. A pattern whose every character is a literal
+//!   finds `search_with`'s quads for that needle but for the sigma.
 //!
 //! # What a page keeps
 //!
@@ -58,6 +99,7 @@ use std::sync::OnceLock;
 
 use tinker_pdf_cos::{Counter, Stats, Work};
 
+use crate::regex::SearchPattern;
 use crate::text::{span_quad, Quad, TextLine, TextPage};
 use crate::words::{member, word_boundaries};
 
@@ -97,30 +139,38 @@ include!(concat!(env!("OUT_DIR"), "/fold.rs"));
 pub fn fold_diacritics(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
-        if member(DIACRITIC_MARKS, u32::from(c)) {
-            continue;
-        }
-        if let Ok(at) = FOLD_ONE.binary_search_by_key(&c, |&(from, _)| from) {
-            if let Some(&(_, to)) = FOLD_ONE.get(at) {
-                out.push(to);
-                continue;
-            }
-        }
-        if let Ok(at) = FOLD_MANY.binary_search_by_key(&c, |&(from, _)| from) {
-            if let Some(&(_, parts)) = FOLD_MANY.get(at) {
-                out.extend(parts.iter());
-                continue;
-            }
-        }
-        out.push(c);
+        unaccent(c, |folded| out.push(folded));
     }
     out
+}
+
+/// One character with its diacritics removed, as [`fold_diacritics`] removes
+/// them, each character of what is left handed to `each`: none for a
+/// nonspacing `Diacritic` mark, one or several for a canonical decomposition,
+/// and the character itself otherwise.
+pub(crate) fn unaccent(c: char, mut each: impl FnMut(char)) {
+    if member(DIACRITIC_MARKS, u32::from(c)) {
+        return;
+    }
+    if let Ok(at) = FOLD_ONE.binary_search_by_key(&c, |&(from, _)| from) {
+        if let Some(&(_, to)) = FOLD_ONE.get(at) {
+            each(to);
+            return;
+        }
+    }
+    if let Ok(at) = FOLD_MANY.binary_search_by_key(&c, |&(from, _)| from) {
+        if let Some(&(_, parts)) = FOLD_MANY.get(at) {
+            parts.iter().copied().for_each(each);
+            return;
+        }
+    }
+    each(c);
 }
 
 /// One of the four ways a search folds text (`docs/design/performance.md`,
 /// P-24, "What a form is, and where a `TextPage` keeps it").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Fold {
+pub(crate) enum Fold {
     /// Case and accents significant.
     Exact,
     /// Lower-cased, accents significant: [`TextPage::search`]'s, and the
@@ -133,8 +183,16 @@ enum Fold {
 }
 
 impl Fold {
+    /// The four folds, each at its [`Fold::index`].
+    pub(crate) const ALL: [Fold; 4] = [
+        Fold::Exact,
+        Fold::Lower,
+        Fold::Unaccented,
+        Fold::LowerUnaccented,
+    ];
+
     /// The fold `options` search in.
-    const fn of(options: &SearchOptions) -> Fold {
+    pub(crate) const fn of(options: &SearchOptions) -> Fold {
         match (options.case_sensitive, options.diacritic_insensitive) {
             (true, false) => Fold::Exact,
             (false, false) => Fold::Lower,
@@ -143,8 +201,8 @@ impl Fold {
         }
     }
 
-    /// Where a page keeps its form in this fold.
-    const fn index(self) -> usize {
+    /// Where a page keeps its form in this fold, and a pattern its program.
+    pub(crate) const fn index(self) -> usize {
         match self {
             Fold::Exact => 0,
             Fold::Lower => 1,
@@ -544,6 +602,87 @@ impl TextPage {
             }
             Form::folded(self, fold)
         })
+    }
+
+    /// Finds `pattern` as `options` asks, returning one quad per hit
+    /// (`docs/design/regex-search.md`, "The API").
+    ///
+    /// Each line is read in the form the options fold the page into — the
+    /// one [`TextPage::search_with`] reads — and the pattern's program
+    /// compiled for that fold runs over it; `whole_word` holds each hit to
+    /// begin and end on one of the line's word boundaries, as `\b(?:P)\b`
+    /// would. A line's hits are its leftmost-first matches, never
+    /// overlapping, a match that covers no character being no hit, and each
+    /// is mapped back to the glyphs it covers as `search_with` maps its own,
+    /// so the answer is a quad per hit in the order the lines are read. What
+    /// folding does to a pattern is in [`crate::search`]'s documentation.
+    #[must_use]
+    pub fn search_pattern(&self, pattern: &SearchPattern, options: &SearchOptions) -> Vec<Quad> {
+        self.find_pattern(pattern, options, None)
+    }
+
+    /// [`TextPage::search_pattern`], with a count of what the search did:
+    /// its quads are `search_pattern`'s for the same arguments, to the bit,
+    /// and its [`Stats`] counts what [`TextPage::search_counted`] counts —
+    /// `text_forms_built`, `word_boundaries_computed`, and `search_steps`,
+    /// here the steps of the boundary cursor and of the mapping back to
+    /// glyphs — and `pattern_states_entered`, every state the simulation
+    /// entered: at most [`SearchPattern::states`] times one more than a
+    /// line's length in characters, summed over the lines.
+    #[must_use]
+    pub fn search_pattern_counted(
+        &self,
+        pattern: &SearchPattern,
+        options: &SearchOptions,
+    ) -> (Vec<Quad>, Stats) {
+        let work = Work::new();
+        let quads = self.find_pattern(pattern, options, Some(&work));
+        (quads, work.stats())
+    }
+
+    /// What [`TextPage::search_pattern`] and
+    /// [`TextPage::search_pattern_counted`] share: `pattern` found as
+    /// `options` asks in the page's kept form, counting into `work` where
+    /// there is one.
+    fn find_pattern(
+        &self,
+        pattern: &SearchPattern,
+        options: &SearchOptions,
+        work: Option<&Work>,
+    ) -> Vec<Quad> {
+        let fold = Fold::of(options);
+        let form = self.form(fold, work);
+        let boundaries = if options.whole_word || pattern.reads_boundaries(fold) {
+            form.boundaries(work)
+        } else {
+            &[]
+        };
+        let (mut steps, mut entered) = (0u64, 0u64);
+        let mut hits = Vec::new();
+        let lines = self.blocks().iter().flat_map(|block| &block.lines);
+        for (index, (line, kept)) in lines.zip(&form.lines).enumerate() {
+            let line_boundaries = boundaries.get(index).map_or(&[][..], Vec::as_slice);
+            let found =
+                pattern.search_folded(fold, &kept.text, line_boundaries, options.whole_word);
+            entered += found.entered;
+            steps += found.steps;
+            let mut glyphs = GlyphCursor {
+                offsets: &kept.offsets,
+                at: 0,
+            };
+            for hit in found.hits {
+                if let Some((a, b)) = glyphs.span(hit.start, hit.end, &mut steps) {
+                    if let Some(quad) = span_quad(line, a, b) {
+                        hits.push(quad);
+                    }
+                }
+            }
+        }
+        if let Some(work) = work {
+            work.add(Counter::SearchSteps, steps);
+            work.add(Counter::PatternStatesEntered, entered);
+        }
+        hits
     }
 
     /// What [`TextPage::search`], [`TextPage::search_with`] and
@@ -1323,5 +1462,146 @@ mod tests {
         let (_, stats) = p.search_counted("twe", &unaccented);
         assert_eq!(stats.text_forms_built, 0, "the form the lines read is kept");
         assert_eq!(p.folded_lines(&CASE)[1].text(), "Tw\u{c9}");
+    }
+
+    /// `needle` as a pattern of literals: each metacharacter escaped.
+    fn literal(needle: &str) -> SearchPattern {
+        let mut pattern = String::new();
+        for c in needle.chars() {
+            if "\\.[](){}*+?|^$".contains(c) {
+                pattern.push('\\');
+            }
+            pattern.push(c);
+        }
+        SearchPattern::parse(&pattern).unwrap_or_else(|e| panic!("{pattern:?}: {e}"))
+    }
+
+    /// **A pattern of literals finds what its needle finds**: over the pages
+    /// and needles `the_linear_matcher_finds_what_restarting_find_finds`
+    /// draws — both cases, a precomposed and a combining accent, a ligature,
+    /// a capital whose lower case is two characters, spaces and a stop —
+    /// every option set finds, quad for quad and to the bit, what
+    /// `search_with` finds for the needle the pattern spells; and the counted
+    /// search finds the same, its states within the bound.
+    #[test]
+    fn a_pattern_of_literals_finds_what_its_needle_finds() {
+        const GLYPHS: [&str; 12] = [
+            "a", "a", "b", " ", " ", "A", "\u{e9}", "e", "\u{301}", "ffi", "\u{130}", ".",
+        ];
+        let mut state = 0x9e37_79b9u32;
+        let mut next = |below: usize| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 8) as usize % below
+        };
+        for _ in 0..200 {
+            let lines: Vec<String> = (0..1 + next(3))
+                .map(|_| {
+                    (0..2 + next(30))
+                        .map(|_| GLYPHS[next(GLYPHS.len())])
+                        .collect::<Vec<_>>()
+                        .join("|")
+                })
+                .collect();
+            let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+            let p = page(&lines);
+            for _ in 0..4 {
+                let needle: String = (0..1 + next(4))
+                    .map(|_| GLYPHS[next(GLYPHS.len())])
+                    .collect();
+                let pattern = literal(&needle);
+                for options in every_option_set() {
+                    let found = p.search_pattern(&pattern, &options);
+                    assert_eq!(
+                        bits(&found),
+                        bits(&p.search_with(&needle, &options)),
+                        "{needle:?} in {lines:?}, {options:?}"
+                    );
+                    let (counted, stats) = p.search_pattern_counted(&pattern, &options);
+                    assert_eq!(bits(&counted), bits(&found));
+                    let characters: u64 = p
+                        .folded_lines(&options)
+                        .iter()
+                        .map(|line| line.text().chars().count() as u64 + 1)
+                        .sum();
+                    assert!(
+                        stats.pattern_states_entered <= pattern.states() as u64 * characters,
+                        "{needle:?}, {options:?}: {} states entered",
+                        stats.pattern_states_entered
+                    );
+                }
+            }
+        }
+    }
+
+    /// **A class is folded as its text is**: lower-cased, `[A-Z]` is every
+    /// lower-case letter's image too, and `[^a]` does not match `A`, which
+    /// the folded text holds as `a`; without diacritics `[é]` is `e` and a
+    /// precomposed letter's accent is gone from a class as from the text; a
+    /// capital whose lower case is two characters is matched whole by a class
+    /// naming it; and a member whose image is several characters is matched
+    /// whole by `\w`, the longer image first.
+    #[test]
+    fn a_class_is_folded_as_the_text_is() {
+        let p = page(&["Tinker tinker", "caf\u{e9} cafe", "\u{130}x ix"]);
+        let count = |pattern: &str, options: SearchOptions| {
+            let parsed = SearchPattern::parse(pattern).expect("a pattern");
+            p.search_pattern(&parsed, &options).len()
+        };
+        assert_eq!(count("[A-Z]inker", SearchOptions::default()), 2);
+        assert_eq!(count("[A-Z]inker", CASE), 1);
+        assert_eq!(count("[^a]inker", SearchOptions::default()), 2);
+        assert_eq!(count("[^t]inker", SearchOptions::default()), 0);
+        assert_eq!(count("[^t]inker", CASE), 1, "T is no t with case");
+        assert_eq!(count("caf[\u{e9}]", ACCENTS), 2);
+        assert_eq!(count("caf[\u{e9}]", SearchOptions::default()), 1);
+        assert_eq!(count("caf[a-d]", ACCENTS), 0);
+        // The capital I with a dot is `i` and a combining dot lower-cased: a
+        // class naming it matches the two, and `.` one of them.
+        assert_eq!(count("^[\u{130}]x", SearchOptions::default()), 1);
+        assert_eq!(count("^.x", SearchOptions::default()), 0);
+        assert_eq!(count("^..x", SearchOptions::default()), 1);
+        assert_eq!(count("^[\u{130}]x", CASE), 1);
+
+        // An alef with madda is an alef and a madda without diacritics, which
+        // is no diacritic: `\w` matches the two as one.
+        let arabic = page(&["\u{622}"]);
+        let whole = |pattern: &str, options: SearchOptions| {
+            let parsed = SearchPattern::parse(pattern).expect("a pattern");
+            arabic.search_pattern(&parsed, &options).len()
+        };
+        assert_eq!(whole("^\\w$", ACCENTS), 1);
+        assert_eq!(whole("^\\w\\w$", ACCENTS), 1, "or as two");
+        assert_eq!(whole("^\\w$", SearchOptions::default()), 1);
+        assert_eq!(whole("^[\u{622}]$", ACCENTS), 1);
+        assert_eq!(whole("^\u{627}$", ACCENTS), 0);
+    }
+
+    /// **Whole word is boundaries around the pattern**: a match begins and
+    /// ends on a word boundary, a rejected candidate holds nothing back, and
+    /// `\b` reads the same boundaries.
+    #[test]
+    fn whole_word_is_boundaries_around_the_pattern() {
+        let p = page(&["cat concat cat's scat cat.", "xx x x"]);
+        let count = |pattern: &str, options: SearchOptions| {
+            let parsed = SearchPattern::parse(pattern).expect("a pattern");
+            p.search_pattern(&parsed, &options).len()
+        };
+        assert_eq!(count("cat", SearchOptions::default()), 5);
+        assert_eq!(count("cat", WORD), 2);
+        assert_eq!(count("\\bcat\\b", SearchOptions::default()), 2);
+        assert_eq!(count("c\\w+", WORD), 3, "cat, concat and cat");
+        assert_eq!(count("x x", WORD), 1);
+        assert_eq!(count("x x", SearchOptions::default()), 1);
+        // `xx x` from the line's start ends on a boundary, so whole word
+        // takes it too.
+        assert_eq!(count("x+ x", SearchOptions::default()), 1);
+        assert_eq!(count("x+ x", WORD), 1);
+        let parsed = SearchPattern::parse("x x").expect("a pattern");
+        let hits = p.search_pattern(&parsed, &WORD);
+        let (x0, ..) = hits.first().expect("a hit").bounds();
+        assert!(
+            (x0 - 15.0).abs() < 1e-9,
+            "it starts at the third glyph: {x0}"
+        );
     }
 }

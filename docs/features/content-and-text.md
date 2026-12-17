@@ -1066,9 +1066,9 @@ built — one for a page's first search in a fold, none after —
 `word_boundaries_computed`, the forms whose boundaries it computed, and
 `search_steps`, its matcher's and its mapping's steps.
 
-A pattern is not an option of the search: the matcher below matches one
-against a line of text, and nothing matches one against a page; the pattern
-search is [roadmap](../ROADMAP.md) row FT-20.
+A pattern searches inside the same options: `search_pattern(&SearchPattern,
+&SearchOptions)`, below, reads the same kept forms and maps its hits back to
+glyphs the same way.
 
 ```rust
 let options = SearchOptions { whole_word: true, diacritic_insensitive: true, ..Default::default() };
@@ -1170,6 +1170,58 @@ a `Stats` counting `pattern_states_entered`, every state the simulation
 entered: at most `states()` times one more than the line's length in
 characters, whatever the pattern — `(a*)*b`, `(a|aa)*c` and `(x+x+)+y` over a
 line that never matches included.
+
+**On a page.** `TextPage::search_pattern(&pattern, &SearchOptions)` finds a
+pattern under the search options' three switches, which mean for a pattern
+what they mean for a needle. Each line is read in the form the options fold
+the page into — the form `search_with` keeps and reads — and the pattern is
+folded to meet it: `SearchPattern::parse` compiles four programs, one for each
+fold, and `MAX_PATTERN_STATES` holds the largest, so whether a pattern parses
+never depends on the options; `SearchPattern::states` is the largest's size
+and `matches` runs the one that folds nothing. In a fold, each character the
+pattern names becomes its **image**: lower-cased on its own
+(`char::to_lowercase`, what `str::to_lowercase` gives a glyph of one
+character) unless case is significant, then its diacritics removed as
+`fold_diacritics` removes them unless they are — one character, several in a
+row (`İ` lower-cased is `i` and U+0307) or none (U+0301 without diacritics). A
+literal matches its image. A class matches one character that is a member's
+image of one character, or the several characters a member's longer image is,
+the longer image first — so `[A-Z]` searched without case matches every
+capital's lower case, `[é]` without diacritics is `e`, and `\w` without
+diacritics matches `آ`, which folds to an alef and a madda that is no
+diacritic, as one character. `[^…]`, `\D`, `\W` and `\S` match one character
+that is no member's image of one character: the complement is taken after
+folding, so `[^a]` without case does not match `A`, which the folded text
+holds as `a`. Images come from the lists of what each fold changes — every
+character `char::to_lowercase` changes, which the crate's `build.rs` writes
+from the build's own lower-casing, since that is the lower-casing the text
+gets, and the diacritic tables — never by walking a range's characters; a
+class with longer images reads the rest of one in a state for each further
+character of its longest. `whole_word` is `\b(?:P)\b` around the pattern: a
+thread starts only at one of the line's UAX #29 word boundaries and a match is
+taken only at one, the boundaries `\b` reads and the form keeps, so the two
+never disagree and the switch adds no state. A line's hits are its
+leftmost-first matches, never overlapping, a match that covers no character
+being no hit, each mapped back to the glyphs it covers by `search_with`'s
+cursor: one quad a hit, in the order the lines are read. A pattern of
+literals — a needle with each metacharacter escaped — finds `search_with`'s
+quads for that needle, with one difference: `search_with` lower-cases its
+needle whole, and `str::to_lowercase` ends a word's capital sigma in `ς`,
+where the page, folded a glyph at a time, holds `σ`; a pattern folds a
+character at a time, as the page is folded, and finds the page's word. A
+malformed pattern is `SearchPattern::parse`'s `PatternError`, before any page
+is read, and never an empty answer (ruling 10).
+`search_pattern_counted` returns the same quads with a `Stats` counting what
+`search_counted` counts — `text_forms_built`, `word_boundaries_computed`, and
+`search_steps`, here the boundary cursor's and the mapping's steps — and
+`pattern_states_entered`, at most `states()` times one more than each line's
+length, summed over the lines.
+
+```rust
+let pattern = SearchPattern::parse(r"\br[eé]sum[eé]s?\b")?;
+let options = SearchOptions { diacritic_insensitive: true, ..Default::default() };
+for quad in page.text().search_pattern(&pattern, &options) { /* … */ }
+```
 
 ### Document search
 
@@ -2187,6 +2239,23 @@ cap driven to its edge and one past it, the nesting cap on a thread whose
 stack is 64 KiB, where the deepest tree the cap admits is parsed and dropped;
 and, over arbitrary text, that nothing panics the parser and that a needle
 with its punctuation escaped is read as its characters.
+
+`crates/tinker-pdf/tests/regex_search.rs` holds the page search by pattern,
+in the default and `bundled-fonts` builds, over pages drawn through a face the
+test synthesises: `each_construct_finds_its_known_hits_on_a_page` searches a
+page for a pattern of every construct — code points, the classes and
+shorthands over characters beyond ASCII, both anchors and both boundaries,
+greedy and lazy counts — and holds each hit to the quad worked out from the
+glyph boxes `Page::text` reports; `the_options_compose_with_a_pattern` holds,
+in each of the eight combinations of the three switches, a pattern spelling a
+needle — escaped, with code points — to `search_with`'s quads for it, over
+capitals, a precomposed accent and the same accent as a glyph of its own, a
+ligature glyph, a capital I with a dot and a capital sigma, whose one
+difference it pins. `search.rs`'s unit tests hold a pattern of literals to its
+needle over the generated pages the linear matcher is held to, every option
+set to the bit, a class folded as its text is, and whole word as boundaries
+around the pattern; `determinism.rs`'s `regex_search_is_stable_across_targets`
+pins the hits of a pattern of each construct family under every option set.
 
 Unit tests live beside the code: `crates/tinker-pdf-content/src/tokenizer.rs`
 (every escape form, malformed numbers, arbitrary-byte termination),

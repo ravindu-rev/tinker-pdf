@@ -124,6 +124,28 @@
 //! [`SearchPattern::states`] is the program's size, at most
 //! [`MAX_PATTERN_STATES`], and a pattern past it is refused whole.
 //!
+//! # Four programs, one a fold
+//!
+//! A page search ([`crate::TextPage::search_pattern`]) reads a page's text in
+//! the fold its options name — lower-cased unless case is significant, its
+//! diacritics removed unless they are — so [`SearchPattern::parse`] compiles
+//! the tree once for each of the four folds, each character the pattern names
+//! taken to its **image** there: the character lower-cased on its own
+//! (`char::to_lowercase`), then its diacritics removed as
+//! [`crate::fold_diacritics`] removes them. A literal matches its image — one
+//! character, several in a row, or none. A class matches one character that is
+//! a member's image of one character, or the several characters a member's
+//! longer image is, the longer image first; `[^…]`, `\D`, `\W` and `\S`
+//! match one character that is no member's image of one character, so the
+//! complement is taken after folding and a longer image takes no part in it.
+//! An image is computed from the lists of what each fold changes, never by
+//! walking a range's characters. A class with longer images reads the rest of
+//! one in states of its own, one for each further character of its longest:
+//! each looks back at the characters the image has read, which are the line's
+//! last ones. [`SearchPattern::states`] is the largest of the four programs,
+//! so whether a pattern parses never depends on the options it is searched
+//! with; [`SearchPattern::matches`] runs the first, which folds nothing.
+//!
 //! The simulation keeps, at each position, the threads waiting to read the
 //! next character, in priority order, and enters each state at most once
 //! there, whichever thread reaches it first: a thread that comes to a state
@@ -162,7 +184,7 @@
 //! | [`PatternErrorKind::Backreference`] | `\1` to `\9`, or `\k` | the `\` |
 //! | [`PatternErrorKind::LookAround`] | `(?=`, `(?!`, `(?<=` or `(?<!` | the `(` |
 //! | [`PatternErrorKind::GroupSyntax`] | any other `(?` form but `(?:` | the `(` |
-//! | [`PatternErrorKind::ProgramTooLarge`] | a pattern whose program would pass [`MAX_PATTERN_STATES`] | 0, the pattern as a whole |
+//! | [`PatternErrorKind::ProgramTooLarge`] | a pattern one of whose four programs would pass [`MAX_PATTERN_STATES`] | 0, the pattern as a whole |
 //!
 //! The pattern is read left to right and the first malformed construct met is
 //! the error, so `(a]` is the `]` and not the unclosed group. A look-around or
@@ -172,6 +194,7 @@
 //! read whole, so `ProgramTooLarge` is never the answer for a malformed one.
 
 mod compile;
+mod fold;
 mod parse;
 mod vm;
 
@@ -179,6 +202,9 @@ use core::fmt;
 use core::ops::Range;
 
 use tinker_pdf_cos::Stats;
+
+use crate::search::Fold;
+use crate::words::word_boundaries;
 
 /// The most bytes a pattern may hold, checked before a byte of it is parsed:
 /// a few hundred words in an alternation fit.
@@ -234,9 +260,10 @@ pub const MAX_PATTERN_NESTING: usize = 64;
 /// | **This cap** | **1 000** |
 pub const MAX_PATTERN_REPETITION: u32 = 1_000;
 
-/// The most states a pattern's program may hold, and with it a line's work: at
-/// most this many states entered at each position of a line. A pattern whose
-/// program would pass it is refused with [`PatternErrorKind::ProgramTooLarge`].
+/// The most states any of a pattern's four programs may hold, and with it a
+/// line's work: at most this many states entered at each position of a line.
+/// A pattern one of whose programs would pass it is refused with
+/// [`PatternErrorKind::ProgramTooLarge`].
 ///
 /// A bound on what a pattern compiles to: counted repetitions nest, so a
 /// pattern of a few bytes asks for a program of any size, and the compiler
@@ -256,7 +283,8 @@ pub const MAX_PATTERN_REPETITION: u32 = 1_000;
 /// a pattern, which only a caller hands the engine.
 pub const MAX_PATTERN_STATES: usize = 8_192;
 
-/// A parsed pattern: its syntax tree, and the program it compiles to.
+/// A parsed pattern: its syntax tree, and the four programs it compiles to,
+/// one for each way a page search folds a page's text.
 ///
 /// Immutable, `Send` and `Sync`: parsed once, it is read from as many threads
 /// as read it, and each match allocates its own threads, sized by the
@@ -264,24 +292,48 @@ pub const MAX_PATTERN_STATES: usize = 8_192;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SearchPattern {
     syntax: Syntax,
-    program: compile::Program,
+    /// The program for each fold, at the fold's index: case and accents
+    /// significant first, the one [`SearchPattern::matches`] runs.
+    programs: [compile::Program; 4],
+}
+
+/// What [`SearchPattern::search_folded`] found in one line of a page's
+/// folded text, and what it did.
+pub(crate) struct LineHits {
+    /// The hits, as byte ranges of the line's folded text, in order.
+    pub(crate) hits: Vec<Range<usize>>,
+    /// The states the simulation entered.
+    pub(crate) entered: u64,
+    /// The word boundaries the simulation's cursor moved past.
+    pub(crate) steps: u64,
 }
 
 impl SearchPattern {
     /// Reads `pattern` in the syntax the module documentation names and
-    /// compiles it.
+    /// compiles it, once for each of the four ways a page search folds a
+    /// page's text (`docs/design/regex-search.md`, "Folding a pattern").
     ///
     /// # Errors
     ///
     /// A [`PatternError`] naming the first malformed construct and the byte
-    /// it starts at, or a cap the pattern passes.
+    /// it starts at, or a cap the pattern passes — the state cap by the
+    /// largest of its four programs, so whether a pattern parses never
+    /// depends on the options it is searched with.
     pub fn parse(pattern: &str) -> Result<SearchPattern, PatternError> {
         let syntax = parse::parse(pattern)?;
-        let program = compile::compile(&syntax).ok_or(PatternError {
-            offset: 0,
-            kind: PatternErrorKind::ProgramTooLarge,
-        })?;
-        Ok(SearchPattern { syntax, program })
+        let compiled = |fold: Fold| {
+            compile::compile(&syntax, fold).ok_or(PatternError {
+                offset: 0,
+                kind: PatternErrorKind::ProgramTooLarge,
+            })
+        };
+        let programs = [
+            compiled(Fold::Exact)?,
+            compiled(Fold::Lower)?,
+            compiled(Fold::Unaccented)?,
+            compiled(Fold::LowerUnaccented)?,
+        ];
+        Ok(SearchPattern { syntax, programs })
     }
 
     /// The pattern's syntax tree.
@@ -290,11 +342,21 @@ impl SearchPattern {
         &self.syntax
     }
 
-    /// The number of states the pattern's program holds, its match state
-    /// among them: at most [`MAX_PATTERN_STATES`].
+    /// The number of states the largest of the pattern's four programs
+    /// holds, its match state among them: at most [`MAX_PATTERN_STATES`].
     #[must_use]
     pub fn states(&self) -> usize {
-        self.program.len()
+        self.programs
+            .iter()
+            .map(compile::Program::len)
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// The program compiled for `fold`.
+    fn program(&self, fold: Fold) -> &compile::Program {
+        // `index` is below four, the array's length, for every fold.
+        &self.programs[fold.index()]
     }
 
     /// The hits of the pattern in `line`, read as written — case and accents
@@ -304,7 +366,7 @@ impl SearchPattern {
     /// documentation, "Matching").
     #[must_use]
     pub fn matches(&self, line: &str) -> Vec<Range<usize>> {
-        vm::run(&self.program, line).0
+        self.matches_counted(line).0
     }
 
     /// [`SearchPattern::matches`], with a count of what the match did: its
@@ -314,10 +376,40 @@ impl SearchPattern {
     /// characters.
     #[must_use]
     pub fn matches_counted(&self, line: &str) -> (Vec<Range<usize>>, Stats) {
-        let (hits, entered) = vm::run(&self.program, line);
+        let program = self.program(Fold::Exact);
+        let boundaries = if program.reads_boundaries {
+            word_boundaries(line)
+        } else {
+            Vec::new()
+        };
+        let outcome = vm::run(program, line, &boundaries, false);
         let mut stats = Stats::default();
-        stats.pattern_states_entered = entered;
-        (hits, stats)
+        stats.pattern_states_entered = outcome.entered;
+        (outcome.hits, stats)
+    }
+
+    /// Whether the program for `fold` reads a line's word boundaries.
+    pub(crate) fn reads_boundaries(&self, fold: Fold) -> bool {
+        self.program(fold).reads_boundaries
+    }
+
+    /// The hits of the pattern's program for `fold` in `text`, one line of a
+    /// page's text in that fold, whose word boundaries are `boundaries` —
+    /// empty where neither the program nor `whole_word` reads them — each
+    /// beginning and ending on one of them where `whole_word`.
+    pub(crate) fn search_folded(
+        &self,
+        fold: Fold,
+        text: &str,
+        boundaries: &[usize],
+        whole_word: bool,
+    ) -> LineHits {
+        let outcome = vm::run(self.program(fold), text, boundaries, whole_word);
+        LineHits {
+            hits: outcome.hits,
+            entered: outcome.entered,
+            steps: outcome.steps,
+        }
     }
 }
 
@@ -451,7 +543,8 @@ pub enum PatternErrorKind {
     LookAround,
     /// A `(?` form the syntax does not name: inline flags, a named group.
     GroupSyntax,
-    /// A pattern whose program would pass [`MAX_PATTERN_STATES`] states.
+    /// A pattern one of whose four programs would pass
+    /// [`MAX_PATTERN_STATES`] states.
     ProgramTooLarge,
 }
 

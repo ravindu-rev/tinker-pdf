@@ -521,6 +521,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf-shape/tests/fingerprints.rs",
         test: "graphite_shaping_is_stable_across_targets",
     },
+    // FT-20.4: a pattern of each construct family searched under every
+    // combination of the search options' switches, its hits' quads pinned.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "regex_search_is_stable_across_targets",
+    },
 ];
 
 /// `cargo xtask determinism`: the roster against its files.

@@ -13,7 +13,9 @@
 
 use std::collections::BTreeMap;
 
+use super::fold::{image, table_longer, table_one, Images, Table};
 use super::{Assertion, ClassMember, Shorthand, Syntax, MAX_PATTERN_STATES};
+use crate::search::Fold;
 use crate::words::member;
 
 include!(concat!(env!("OUT_DIR"), "/classes.rs"));
@@ -26,8 +28,22 @@ pub(super) enum State {
     Char { c: char, next: u32 },
     /// Any one character, then `next`.
     Any { next: u32 },
-    /// One character of the program's class `class`, then `next`.
-    Class { class: u32, next: u32 },
+    /// One character of the program's class `class`, then `next`; or, where
+    /// the character begins one of the class's longer images, `tail`, the
+    /// first of the states that read the rest of it ([`NONE`] for a class
+    /// with none). The longer image is preferred.
+    Class { class: u32, next: u32, tail: u32 },
+    /// The character after the `depth` characters of a longer image of the
+    /// program's class `class` read so far — the line's last `depth`
+    /// characters — where it ends that image, then `next`; or, where it
+    /// begins a longer one still, `deeper` ([`NONE`] at the last depth). The
+    /// longer image is preferred.
+    Tail {
+        class: u32,
+        depth: u32,
+        next: u32,
+        deeper: u32,
+    },
     /// A zero-width assertion, then `next` where it holds.
     Assert { assertion: Assertion, next: u32 },
     /// Two ways on, `first` preferred.
@@ -38,12 +54,19 @@ pub(super) enum State {
     Match,
 }
 
+/// No state: where a class has no longer image to read on into.
+pub(super) const NONE: u32 = u32::MAX;
+
 /// A compiled pattern: its states, the classes its class states read, and
 /// the state a search enters first.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Program {
     /// Every state, the match state first.
     pub(super) states: Vec<State>,
+    /// How many characters before the one being read a state may look back
+    /// at: one fewer than the longest of its classes' longer images, and 0
+    /// for a program with none.
+    pub(super) reach: usize,
     /// The distinct classes, each once however many states read it.
     pub(super) classes: Vec<Class>,
     /// The state a search enters at each position it starts at.
@@ -95,34 +118,64 @@ impl Program {
             .is_some_and(|ways| ways & (1 << way.0) != 0)
     }
 
-    /// The state after `state` where it reads `c`, or `None` where it does
-    /// not read it — or reads no character at all.
-    pub(super) fn read(&self, state: u32, c: char) -> Option<u32> {
-        match *self.states.get(state as usize)? {
-            State::Char { c: wanted, next } => (wanted == c).then_some(next),
-            State::Any { next } => Some(next),
-            State::Class { class, next } => self
-                .classes
-                .get(class as usize)
-                .is_some_and(|class| class.contains(c))
-                .then_some(next),
-            _ => None,
+    /// The states after `state` where it reads `c`, in the order they are
+    /// preferred: none where it does not read `c` — or reads no character at
+    /// all — and two where `c` both begins or goes on with a longer image of
+    /// a class and is a whole image of it. `before` is what the line read
+    /// before `c`, the last character last, at least [`Program::reach`] of
+    /// it where the line has that many.
+    pub(super) fn read(&self, state: u32, c: char, before: &[char]) -> [Option<u32>; 2] {
+        let Some(&state) = self.states.get(state as usize) else {
+            return [None, None];
+        };
+        match state {
+            State::Char { c: wanted, next } => [(wanted == c).then_some(next), None],
+            State::Any { next } => [Some(next), None],
+            State::Class { class, next, tail } => {
+                let Some(class) = self.classes.get(class as usize) else {
+                    return [None, None];
+                };
+                let longer = (tail != NONE && class.extends(&[], c).1).then_some(tail);
+                [longer, class.contains(c).then_some(next)]
+            }
+            State::Tail {
+                class,
+                depth,
+                next,
+                deeper,
+            } => {
+                let (Some(class), Some(read)) = (
+                    self.classes.get(class as usize),
+                    before
+                        .len()
+                        .checked_sub(depth as usize)
+                        .and_then(|from| before.get(from..)),
+                ) else {
+                    return [None, None];
+                };
+                let (ends, goes_on) = class.extends(read, c);
+                [
+                    (goes_on && deeper != NONE).then_some(deeper),
+                    ends.then_some(next),
+                ]
+            }
+            _ => [None, None],
         }
     }
 }
 
 /// A table of code point ranges, sorted and merged.
-type Ranges = &'static [(u32, u32)];
+pub(super) type Ranges = &'static [(u32, u32)];
 
 /// The bit a shorthand sets in [`Class::shorthands`], and the table it reads,
 /// complemented where it is `\D`, `\W` or `\S`.
-const SHORTHANDS: [(u8, Ranges, bool); 6] = [
-    (1, PATTERN_DIGIT, false),
-    (2, PATTERN_DIGIT, true),
-    (4, PATTERN_WORD, false),
-    (8, PATTERN_WORD, true),
-    (16, PATTERN_SPACE, false),
-    (32, PATTERN_SPACE, true),
+const SHORTHANDS: [(u8, Table, bool); 6] = [
+    (1, Table::Digit, false),
+    (2, Table::Digit, true),
+    (4, Table::Word, false),
+    (8, Table::Word, true),
+    (16, Table::Space, false),
+    (32, Table::Space, true),
 ];
 
 /// The bit of [`SHORTHANDS`] a shorthand sets.
@@ -137,53 +190,121 @@ fn bit(shorthand: Shorthand) -> u8 {
     }
 }
 
-/// A class as the program reads it: the characters and ranges its members
-/// name, sorted and merged, and the shorthands it names, whose tables are
-/// read where they are rather than copied in. Each part is searched by
+/// A class as the program reads it in one fold (`docs/design/regex-search.md`,
+/// "Folding a pattern"): the one-character images of the characters and
+/// ranges its members name, sorted and merged; the shorthands it names, whose
+/// tables' images are read where they are kept rather than copied in; and,
+/// for a class that is not negated, the images of several characters its
+/// characters, ranges and shorthands fold to. Each part is searched by
 /// bisection.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Class {
-    /// Whether it is written `[^…]`: it matches what no member names.
+    /// Whether it is written `[^…]`: it matches what is no member's image.
     negated: bool,
-    /// The characters and ranges its members name, as code points.
+    /// The one-character images of the characters and ranges its members
+    /// name, as code points.
     ranges: Vec<(u32, u32)>,
     /// The shorthands it names, one bit each.
     shorthands: u8,
+    /// The fold its shorthands' tables are read in, by its index.
+    fold: u8,
+    /// The images of several characters of its members, sorted, each once:
+    /// none for a negated class, in whose complement such an image takes no
+    /// part.
+    longer: Vec<Box<[char]>>,
 }
 
 impl Class {
-    /// The class `[…]`, or `[^…]` where `negated`, of `members`.
-    fn of(negated: bool, members: &[ClassMember]) -> Class {
-        let mut ranges = Vec::with_capacity(members.len());
+    /// The class `[…]`, or `[^…]` where `negated`, of `members`, folded as
+    /// `fold` folds a page's text.
+    fn of(negated: bool, members: &[ClassMember], fold: Fold) -> Class {
+        let mut images = Images::default();
         let mut shorthands = 0u8;
         for member in members {
             match *member {
-                ClassMember::Char(c) => ranges.push((u32::from(c), u32::from(c))),
-                ClassMember::Range(first, last) => ranges.push((u32::from(first), u32::from(last))),
-                ClassMember::Shorthand(shorthand) => shorthands |= bit(shorthand),
+                ClassMember::Char(c) => images.add_char(c, fold),
+                ClassMember::Range(first, last) => {
+                    images.add_range(u32::from(first), u32::from(last), fold);
+                }
+                ClassMember::Shorthand(shorthand) => {
+                    shorthands |= bit(shorthand);
+                    // A shorthand stands for each character of its table,
+                    // and a complemented one for none of them.
+                    if let Some(&(_, table, false)) =
+                        SHORTHANDS.iter().find(|(b, ..)| *b == bit(shorthand))
+                    {
+                        images
+                            .longer
+                            .extend(table_longer(table, fold).iter().cloned());
+                    }
+                }
             }
         }
+        let images = images.finished();
         Class {
             negated,
-            ranges: merged(ranges),
+            ranges: images.one,
             shorthands,
+            // Four folds, so the index fits.
+            fold: u8::try_from(fold.index()).unwrap_or(0),
+            longer: if negated { Vec::new() } else { images.longer },
         }
     }
 
-    /// Whether the class matches `c`.
+    /// The fold the class was folded in.
+    fn fold(&self) -> Fold {
+        Fold::ALL
+            .get(usize::from(self.fold))
+            .copied()
+            .unwrap_or(Fold::Exact)
+    }
+
+    /// Whether the class matches `c`, one character of the folded text.
     pub(super) fn contains(&self, c: char) -> bool {
         let code = u32::from(c);
+        let fold = self.fold();
         let named = member(&self.ranges, code)
             || SHORTHANDS.iter().any(|&(bit, table, complement)| {
-                self.shorthands & bit != 0 && member(table, code) != complement
+                self.shorthands & bit != 0 && member(table_one(table, fold), code) != complement
             });
         named != self.negated
+    }
+
+    /// The most characters of its longer images, 0 where it has none.
+    fn longest(&self) -> usize {
+        self.longer
+            .iter()
+            .map(|image| image.len())
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// Whether `read` and then `c` are one of its longer images, and whether
+    /// they begin one longer still.
+    pub(super) fn extends(&self, read: &[char], c: char) -> (bool, bool) {
+        let mut wanted = Vec::with_capacity(read.len() + 1);
+        wanted.extend_from_slice(read);
+        wanted.push(c);
+        let from = self.longer.partition_point(|image| image[..] < wanted[..]);
+        let (mut ends, mut goes_on) = (false, false);
+        for image in self.longer.get(from..).unwrap_or(&[]) {
+            if !image.starts_with(&wanted) {
+                break;
+            }
+            if image.len() == wanted.len() {
+                ends = true;
+            } else {
+                goes_on = true;
+                break;
+            }
+        }
+        (ends, goes_on)
     }
 }
 
 /// Ranges sorted and merged, overlapping and adjacent ones joined, so that a
 /// bisection finds a code point in one range or none.
-fn merged(mut ranges: Vec<(u32, u32)>) -> Vec<(u32, u32)> {
+pub(super) fn merged(mut ranges: Vec<(u32, u32)>) -> Vec<(u32, u32)> {
     ranges.sort_unstable();
     let mut out: Vec<(u32, u32)> = Vec::with_capacity(ranges.len());
     for (first, last) in ranges {
@@ -195,12 +316,13 @@ fn merged(mut ranges: Vec<(u32, u32)>) -> Vec<(u32, u32)> {
     out
 }
 
-/// The program `syntax` compiles to, or `None` where it would pass
-/// [`MAX_PATTERN_STATES`].
-pub(super) fn compile(syntax: &Syntax) -> Option<Program> {
+/// The program `syntax` compiles to in `fold` — every character it names
+/// taken to its image, as a page's text is folded — or `None` where it would
+/// pass [`MAX_PATTERN_STATES`].
+pub(super) fn compile(syntax: &Syntax, fold: Fold) -> Option<Program> {
     let mut classes = Classes::default();
     let mut reads_boundaries = false;
-    let root = lower(syntax, &mut classes, &mut reads_boundaries);
+    let root = lower(syntax, fold, &mut classes, &mut reads_boundaries);
     let mut writer = Writer {
         states: Vec::new(),
         fail: None,
@@ -209,8 +331,15 @@ pub(super) fn compile(syntax: &Syntax) -> Option<Program> {
     dismantle(root);
     let start = written?;
     let ends = ends(&writer.states);
+    let reach = classes
+        .list
+        .iter()
+        .map(|class| class.longest().saturating_sub(1))
+        .max()
+        .unwrap_or(0);
     Some(Program {
         states: writer.states,
+        reach,
         classes: classes.list,
         start,
         reads_boundaries,
@@ -281,8 +410,9 @@ enum Node {
     Char(char),
     /// `.`.
     Any,
-    /// A class, by its index among the program's classes.
-    Class(u32),
+    /// A class, by its index among the program's classes, and how many
+    /// states read the rest of its longer images: one fewer than its longest.
+    Class { class: u32, tails: u32 },
     /// A zero-width assertion.
     Assert(Assertion),
     /// Two or more items, none empty and none a concatenation.
@@ -322,10 +452,10 @@ impl Classes {
     }
 }
 
-/// `syntax` lowered into the tree the writer reads, on an explicit stack,
-/// its classes added to `classes`; `reads_boundaries` set where it asserts
-/// `\b` or `\B`.
-fn lower(syntax: &Syntax, classes: &mut Classes, reads_boundaries: &mut bool) -> Node {
+/// `syntax` lowered into the tree the writer reads in `fold`, on an explicit
+/// stack, its classes added to `classes`; `reads_boundaries` set where it
+/// asserts `\b` or `\B`.
+fn lower(syntax: &Syntax, fold: Fold, classes: &mut Classes, reads_boundaries: &mut bool) -> Node {
     enum Step<'a> {
         /// A node to lower.
         Enter(&'a Syntax),
@@ -339,11 +469,24 @@ fn lower(syntax: &Syntax, classes: &mut Classes, reads_boundaries: &mut bool) ->
         match step {
             Step::Enter(node) => match node {
                 Syntax::Empty => done.push((Node::Empty, true)),
-                Syntax::Char(c) => done.push((Node::Char(*c), false)),
+                // A literal is its image: one character, several in a row, or
+                // none, which matches the empty string.
+                Syntax::Char(c) => {
+                    let mut folded = Vec::new();
+                    image(*c, fold, &mut folded);
+                    let node = match folded.as_slice() {
+                        [] => Node::Empty,
+                        [one] => Node::Char(*one),
+                        several => Node::Concat(several.iter().copied().map(Node::Char).collect()),
+                    };
+                    done.push((node, folded.is_empty()));
+                }
                 Syntax::Any => done.push((Node::Any, false)),
                 Syntax::Class { negated, members } => {
-                    let class = classes.intern(Class::of(*negated, members));
-                    done.push((Node::Class(class), false));
+                    let class = Class::of(*negated, members, fold);
+                    let tails = u32::try_from(class.longest().saturating_sub(1)).unwrap_or(0);
+                    let class = classes.intern(class);
+                    done.push((Node::Class { class, tails }, false));
                 }
                 Syntax::Assert(assertion) => {
                     if matches!(
@@ -524,10 +667,24 @@ impl Writer {
                     Node::Empty => entries.push(next),
                     Node::Char(c) => entries.push(self.push(State::Char { c: *c, next })?),
                     Node::Any => entries.push(self.push(State::Any { next })?),
-                    Node::Class(class) => entries.push(self.push(State::Class {
-                        class: *class,
-                        next,
-                    })?),
+                    Node::Class { class, tails } => {
+                        // The states that read the rest of a longer image,
+                        // the deepest first, so each names the one after it.
+                        let mut tail = NONE;
+                        for depth in (1..=*tails).rev() {
+                            tail = self.push(State::Tail {
+                                class: *class,
+                                depth,
+                                next,
+                                deeper: tail,
+                            })?;
+                        }
+                        entries.push(self.push(State::Class {
+                            class: *class,
+                            next,
+                            tail,
+                        })?);
+                    }
                     Node::Assert(assertion) => entries.push(self.push(State::Assert {
                         assertion: *assertion,
                         next,
@@ -768,10 +925,14 @@ mod tests {
     use super::*;
     use crate::regex::SearchPattern;
 
+    /// The program `pattern` compiles to with case and accents significant,
+    /// which folds nothing.
     fn program(pattern: &str) -> Program {
-        SearchPattern::parse(pattern)
+        let syntax = SearchPattern::parse(pattern)
             .unwrap_or_else(|error| panic!("{pattern:?}: {error}"))
-            .program
+            .syntax()
+            .clone();
+        compile(&syntax, Fold::Exact).expect("it parsed, so it compiles")
     }
 
     /// **The program's size is what the module documentation counts**: a
@@ -840,7 +1001,7 @@ mod tests {
     /// `Other_Alphabetic`.
     #[test]
     fn the_class_tables_were_compiled_from_the_file() {
-        let class = |shorthand| Class::of(false, &[ClassMember::Shorthand(shorthand)]);
+        let class = |shorthand| Class::of(false, &[ClassMember::Shorthand(shorthand)], Fold::Exact);
         let digit = class(Shorthand::Digit);
         let space = class(Shorthand::Space);
         let word = class(Shorthand::Word);
@@ -899,7 +1060,11 @@ mod tests {
         // The complements are the complements, and a negated class is the
         // complement of what it names.
         let not_word = class(Shorthand::NotWord);
-        let negated = Class::of(true, &[ClassMember::Shorthand(Shorthand::Word)]);
+        let negated = Class::of(
+            true,
+            &[ClassMember::Shorthand(Shorthand::Word)],
+            Fold::Exact,
+        );
         for c in ['a', ' ', '\u{301}', '-', '\u{4E00}'] {
             assert_eq!(not_word.contains(c), !word.contains(c), "{c:?}");
             assert_eq!(negated.contains(c), !word.contains(c), "{c:?}");
@@ -910,6 +1075,7 @@ mod tests {
                 ClassMember::Shorthand(Shorthand::Digit),
                 ClassMember::Shorthand(Shorthand::NotDigit),
             ],
+            Fold::Exact,
         );
         assert!(['a', '0', ' ', '\u{10FFFF}']
             .iter()
@@ -969,13 +1135,16 @@ mod tests {
             max: Some(8_191),
             greedy: true,
         };
-        assert_eq!(compile(&at_cap).map(|p| p.len()), Some(MAX_PATTERN_STATES));
+        assert_eq!(
+            compile(&at_cap, Fold::Exact).map(|p| p.len()),
+            Some(MAX_PATTERN_STATES)
+        );
         let past = Syntax::Repeat {
             inner: Box::new(Syntax::Char('a')),
             min: 8_192,
             max: Some(8_192),
             greedy: true,
         };
-        assert!(compile(&past).is_none());
+        assert!(compile(&past, Fold::Exact).is_none());
     }
 }
