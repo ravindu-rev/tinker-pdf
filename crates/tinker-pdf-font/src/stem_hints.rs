@@ -3,15 +3,16 @@
 //!
 //! Design: `docs/design/hinting.md`, *CFF and Type 1 hint application*. A CFF
 //! or Type 1 glyph carries no program: it declares the stems its strokes
-//! occupy, its font declares the widths its stems share, and the
-//! specifications leave the moving of the outline at a device size to the
-//! rasterizer. [`fit`] moves a glyph's points onto the pixel grid by the
-//! design's rule table, each rule cited here by its name there: S4 to S12
-//! for the stems, R3 and R4 for the regions, I1 and I2 for the points. A rule
-//! the table marks *Stated* is the specifications' — *Adobe Type 1 Font
-//! Format*, the Type 1 supplement, the CFF specification and the Type 2
-//! charstring specification, and nothing else (ruling 21) — and one it marks
-//! *Engine* is this engine's, where they leave the choice to the rasterizer.
+//! occupy, its font declares alignment zones and the widths its stems share,
+//! and the specifications leave the moving of the outline at a device size to
+//! the rasterizer. [`fit`] moves a glyph's points onto the pixel grid by the
+//! design's rule table, each rule cited here by its name there: Z1 to Z9 for
+//! the zones, S3 to S12 for the stems, R3 and R4 for the regions, I1 and I2
+//! for the points. A rule the table marks *Stated* is the specifications' —
+//! *Adobe Type 1 Font Format*, the Type 1 supplement, the CFF specification
+//! and the Type 2 charstring specification, and nothing else (ruling 21) —
+//! and one it marks *Engine* is this engine's, where they leave the choice to
+//! the rasterizer.
 //!
 //! Numbers in, numbers out (ruling 8): the readers resolve each format's
 //! operators into [`GlyphHints`] and [`FontHints`], and nothing here reads a
@@ -26,11 +27,12 @@
 //! (ruling 4).
 //!
 //! Hint data is untrusted (ruling 1). At most [`MAX_STEMS`] stems are read
-//! (S4) and twelve snap widths a direction; a stem holding a value that is
-//! not finite, or whose ends are out of order, is dropped; and a glyph the
-//! fitter cannot fit — `s` not a finite number above zero, no stem left, a
-//! point that is not finite or that names no region, a position past 26.6's
-//! range — answers `None`, and draws from its outline unhinted.
+//! (S4), twelve snap widths a direction, and seven pairs of `BlueValues` and
+//! `FamilyBlues` and five of the others (Z1); a stem or a zone holding a value
+//! that is not finite, or whose ends are out of order, is dropped (Z2); and a
+//! glyph the fitter cannot fit — `s` not a finite number above zero, no stem
+//! left, a point that is not finite or that names no region, a position past
+//! 26.6's range — answers `None`, and draws from its outline unhinted.
 
 use crate::hint::fixed;
 
@@ -44,14 +46,48 @@ pub const MAX_STEMS: usize = 96;
 /// are ignored.
 const MAX_STEM_SNAP: usize = 12;
 
-/// A font's standard stem widths: the Private dictionary's entries the
-/// fitter reads (a CFF Private DICT's, Table 23, or a Type 1 font's
-/// `/Private`), in character-space units.
+/// The most pairs of `BlueValues` or `FamilyBlues` read: seven (Z1).
+const MAX_BLUE_PAIRS: usize = 7;
+
+/// The most pairs of `OtherBlues` or `FamilyOtherBlues` read: five (Z1).
+const MAX_OTHER_BLUE_PAIRS: usize = 5;
+
+/// A font's hint values: the entries of its Private dictionary the fitter
+/// reads (a CFF Private DICT's, Table 23, or a Type 1 font's `/Private`), in
+/// character-space units.
 ///
-/// The default states nothing: no standard width, and `ForceBold` false, as
-/// both specifications default it.
-#[derive(Clone, Debug, Default, PartialEq)]
+/// The default states no zone and no standard width, and holds the
+/// specifications' defaults for the rest — `BlueScale` 0.039625, `BlueShift`
+/// 7, `BlueFuzz` 1 and `ForceBold` false — so a reader starts from it and sets
+/// what its font states.
+#[derive(Clone, Debug, PartialEq)]
 pub struct FontHints {
+    /// `BlueValues`, in pairs: the first a bottom zone, its baseline
+    /// overshoot position then its baseline, and each later one a top zone,
+    /// its flat position then its overshoot position (Z1). The first seven
+    /// pairs are read. A CFF reader gives its delta array's running sums.
+    pub blue_values: Vec<f64>,
+    /// `OtherBlues`: bottom zones, read as `BlueValues`' first pair is; the
+    /// first five pairs are read.
+    pub other_blues: Vec<f64>,
+    /// `FamilyBlues`: the family's `BlueValues`, read alike. Its zone at the
+    /// index of one of `BlueValues` replaces that zone at a size where their
+    /// flat positions are less than a pixel apart (Z9).
+    pub family_blues: Vec<f64>,
+    /// `FamilyOtherBlues`: the family's `OtherBlues`, read alike and
+    /// replacing them alike.
+    pub family_other_blues: Vec<f64>,
+    /// `BlueScale`: at sizes below this many pixels per unit, overshoot is
+    /// suppressed (Z5, Z6).
+    pub blue_scale: f64,
+    /// `BlueShift`: in units, the distance beyond a zone's flat position at
+    /// which an edge overshoots at any size the overshoot is not suppressed
+    /// at (Z7).
+    pub blue_shift: f64,
+    /// `BlueFuzz`: in units, how far outside a zone it still captures an
+    /// edge (Z4). One that is not a finite number at least zero widens
+    /// nothing.
+    pub blue_fuzz: f64,
     /// `StdHW`: the dominant width of horizontal stems.
     pub std_hw: Option<f64>,
     /// `StdVW`: the dominant width of vertical stems.
@@ -67,6 +103,26 @@ pub struct FontHints {
     pub force_bold: bool,
 }
 
+impl Default for FontHints {
+    fn default() -> FontHints {
+        FontHints {
+            blue_values: Vec::new(),
+            other_blues: Vec::new(),
+            family_blues: Vec::new(),
+            family_other_blues: Vec::new(),
+            // T1 5.6 and Table 23: one unit at 9.51 points and 300 dpi.
+            blue_scale: 0.039625,
+            blue_shift: 7.0,
+            blue_fuzz: 1.0,
+            std_hw: None,
+            std_vw: None,
+            stem_snap_h: Vec::new(),
+            stem_snap_v: Vec::new(),
+            force_bold: false,
+        }
+    }
+}
+
 /// Which of a stem hint's two numbers are edges.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StemKind {
@@ -79,6 +135,10 @@ pub enum StemKind {
     /// or a vertical one's left, at [`Stem::low`]; `high` is no edge (S2,
     /// S11).
     BottomEdge,
+    /// A Type 1 `hstem` 20 or 21 units high, the form a ghost stem takes
+    /// (S3): a top edge hint where a top zone captures its top, else a bottom
+    /// edge hint where a bottom zone captures its bottom, else a stem.
+    Ghost,
 }
 
 /// One stem hint: a range a stroke occupies across one axis.
@@ -125,14 +185,25 @@ pub struct GlyphHints {
 /// `points` is every point of the glyph's outline — on and off the curve, in
 /// the order its interpreter emitted them, in character space about the
 /// glyph's origin — each with the index of the region in force when it was
-/// emitted (R4). Each region is fitted apart with its own active stems: each
-/// stem's width snapped to the nearest standard width within half a pixel
-/// (S6), made a whole number of pixels and at least one (S7), thickened by
-/// `ForceBold` (S8), and placed by its centre (S9); an edge hint's one edge
-/// on the nearest whole pixel (S11); a stem overlapping one kept before it
-/// dropped from the region (S5); and the fitted edges held in their design
-/// order (S12). Every point is then mapped between its region's fitted edges
-/// on each axis (I1) and rounded to 1/64 pixel (I2).
+/// emitted (R4).
+///
+/// The font's alignment zones are read at the size (Z1, Z2), each the font's
+/// or its family's where their flat positions are less than a pixel apart
+/// (Z9). A horizontal stem's top edge is captured by a top zone and its
+/// bottom edge by a bottom zone, within the zone or `BlueFuzz` outside it
+/// (Z3, Z4), and placed at the zone's flat position where overshoot is
+/// suppressed (Z5, Z6) or beyond it where the edge overshoots (Z7, Z8); a
+/// Type 1 ghost stem is the edge a zone captures (S3).
+///
+/// Each stem's width is snapped to the nearest standard width within half a
+/// pixel (S6), made a whole number of pixels and at least one (S7) and
+/// thickened by `ForceBold` (S8); the stem is placed by its captured edges
+/// (S10) or else by its centre (S9), and an edge hint's one edge by its zone
+/// or on the nearest whole pixel (S11). Each region is fitted apart with its
+/// own active stems: a stem overlapping one kept before it is dropped from
+/// the region (S5), and the fitted edges are held in their design order
+/// (S12). Every point is then mapped between its region's fitted edges on
+/// each axis (I1) and rounded to 1/64 pixel (I2).
 ///
 /// The answer is each point's position in pixels about the glyph's origin,
 /// in 26.6, in the order given, or `None` for a glyph the fitter cannot fit.
@@ -146,7 +217,8 @@ pub fn fit(
     if !(s.is_finite() && s > 0.0) {
         return None;
     }
-    let stems = Stems::new(hints, font, s)?;
+    let zones = Zones::new(font, s);
+    let stems = Stems::new(hints, font, &zones, s)?;
     let mut fitted = Vec::with_capacity(points.len());
     // The region fitted last, by the stems it holds: a region holding the
     // stems of the one before fits as that one did, so it is not fitted
@@ -164,11 +236,7 @@ pub fn fit(
         let (x_axis, y_axis) = match current {
             Some((held, ref x_axis, ref y_axis)) if held == active => (x_axis, y_axis),
             _ => {
-                let region = (
-                    active,
-                    stems.axis(active, true, s)?,
-                    stems.axis(active, false, s)?,
-                );
+                let region = (active, stems.axis(active, true), stems.axis(active, false));
                 let (_, x_axis, y_axis) = current.insert(region);
                 (&*x_axis, &*y_axis)
             }
@@ -178,13 +246,173 @@ pub fn fit(
     Some(fitted)
 }
 
-/// A stem the fitter reads, with its width fitted at the size.
+/// An alignment zone in use at a size.
+#[derive(Clone, Copy, Debug)]
+struct Zone {
+    /// Its lower value, in character space.
+    low: f64,
+    /// Its upper value.
+    high: f64,
+    /// A top zone, which captures top edges and overshoots upward; else a
+    /// bottom zone (Z1, Z3).
+    top: bool,
+}
+
+impl Zone {
+    /// Z2: a top zone's lower value, a bottom zone's upper.
+    fn flat(&self) -> f64 {
+        if self.top {
+            self.low
+        } else {
+            self.high
+        }
+    }
+}
+
+/// The alignment zones at a size, and how they place what they capture.
+struct Zones {
+    /// In reading order, `BlueValues`' then `OtherBlues`', each the font's
+    /// zone or its family's in its place (Z9).
+    zones: Vec<Zone>,
+    /// `BlueFuzz`, or zero where it is not a finite number at least zero.
+    fuzz: f64,
+    /// `BlueShift`.
+    shift: f64,
+    /// Whether overshoot is suppressed at the size (Z5, Z6).
+    suppressed: bool,
+}
+
+impl Zones {
+    /// The zones `font` states, as they stand at `s`.
+    fn new(font: &FontHints, s: f64) -> Zones {
+        let mut zones = Vec::with_capacity(MAX_BLUE_PAIRS + MAX_OTHER_BLUE_PAIRS);
+        // Z1: `BlueValues`' first pair is a bottom zone and the rest top
+        // zones; `OtherBlues`' are bottom zones.
+        zones_of(
+            &font.blue_values,
+            &font.family_blues,
+            MAX_BLUE_PAIRS,
+            |index| index > 0,
+            s,
+            &mut zones,
+        );
+        zones_of(
+            &font.other_blues,
+            &font.family_other_blues,
+            MAX_OTHER_BLUE_PAIRS,
+            |_| false,
+            s,
+            &mut zones,
+        );
+        let fuzz = if font.blue_fuzz.is_finite() && font.blue_fuzz >= 0.0 {
+            font.blue_fuzz
+        } else {
+            0.0
+        };
+        // Z5, and Z6: where `BlueScale` times the height of the tallest zone
+        // in use is 1 or more, suppression also needs `s` below one over
+        // that height.
+        let tallest = zones
+            .iter()
+            .map(|zone| zone.high - zone.low)
+            .fold(0.0, f64::max);
+        let suppressed =
+            s < font.blue_scale && (font.blue_scale * tallest < 1.0 || s < 1.0 / tallest);
+        Zones {
+            zones,
+            fuzz,
+            shift: font.blue_shift,
+            suppressed,
+        }
+    }
+
+    /// Z4: the first zone in reading order of the side `top` names that
+    /// holds `edge`, or holds it within `BlueFuzz`.
+    fn capture(&self, edge: f64, top: bool) -> Option<&Zone> {
+        self.zones.iter().find(|zone| {
+            zone.top == top && zone.low - self.fuzz <= edge && edge <= zone.high + self.fuzz
+        })
+    }
+
+    /// Z5 to Z8: the whole pixel an edge at `edge` that `zone` captured is
+    /// placed on.
+    fn place(&self, zone: &Zone, edge: f64, s: f64) -> f64 {
+        let flat = whole(zone.flat() * s);
+        if self.suppressed {
+            return flat;
+        }
+        // Z7: how far the edge stands beyond the flat position, outward; an
+        // edge on the zone's flat side stands at none.
+        let beyond = if zone.top {
+            edge - zone.flat()
+        } else {
+            zone.flat() - edge
+        };
+        if beyond > 0.0 && (beyond >= self.shift || beyond * s >= 0.5) {
+            // Z8: outward by its own pixels, at least one.
+            let out = whole(beyond * s).max(1.0);
+            if zone.top {
+                flat + out
+            } else {
+                flat - out
+            }
+        } else {
+            flat
+        }
+    }
+}
+
+/// The zones of `own` and of its family's array `family`, read to `most`
+/// pairs, into `zones`: each pair `own` states, or `family`'s pair at its
+/// index where their flat positions are less than a pixel apart at `s`
+/// (Z9). `top` says which indices are top zones.
+fn zones_of(
+    own: &[f64],
+    family: &[f64],
+    most: usize,
+    top: fn(usize) -> bool,
+    s: f64,
+    zones: &mut Vec<Zone>,
+) {
+    let family: Vec<Option<(f64, f64)>> = pairs(family, most).collect();
+    for (index, pair) in pairs(own, most).enumerate() {
+        let Some((low, high)) = pair else {
+            continue;
+        };
+        let top = top(index);
+        let own = Zone { low, high, top };
+        let zone = match family.get(index).copied().flatten() {
+            Some((low, high)) => {
+                let theirs = Zone { low, high, top };
+                if ((theirs.flat() - own.flat()) * s).abs() < 1.0 {
+                    theirs
+                } else {
+                    own
+                }
+            }
+            None => own,
+        };
+        zones.push(zone);
+    }
+}
+
+/// Z2: the first `most` pairs of `values`, an odd last value ignored; a pair
+/// holding a value that is not finite, or whose first value exceeds its
+/// second, is `None` and keeps its index.
+fn pairs(values: &[f64], most: usize) -> impl Iterator<Item = Option<(f64, f64)>> + '_ {
+    values.chunks_exact(2).take(most).map(|pair| match *pair {
+        [low, high] if low.is_finite() && high.is_finite() && low <= high => Some((low, high)),
+        _ => None,
+    })
+}
+
+/// A stem the fitter reads, with its edges fitted at the size.
 #[derive(Clone, Copy, Debug)]
 struct Read {
     stem: Stem,
-    /// Its width in whole pixels (S6 to S8), which an edge hint does not
-    /// read.
-    pixels: f64,
+    /// Each edge's design position and the whole pixel it was fitted to: a
+    /// stem's two, an edge hint's one.
+    edges: [Option<(f64, f64)>; 2],
 }
 
 /// The glyph's stems after the bounds: the first [`MAX_STEMS`], each one
@@ -198,39 +426,40 @@ struct Stems {
 }
 
 impl Stems {
-    /// The stems `hints` declares, or `None` where none is left.
-    fn new(hints: &GlyphHints, font: &FontHints, s: f64) -> Option<Stems> {
+    /// The stems `hints` declares with their edges fitted, or `None` where
+    /// none is left or an edge lands on no finite position.
+    fn new(hints: &GlyphHints, font: &FontHints, zones: &Zones, s: f64) -> Option<Stems> {
         let mut all = 0u128;
-        let read: Vec<Option<Read>> = hints
-            .stems
-            .iter()
-            .take(MAX_STEMS)
-            .enumerate()
-            .map(|(i, &stem)| {
-                if !(stem.low.is_finite() && stem.high.is_finite() && stem.low <= stem.high) {
-                    return None;
-                }
-                all |= 1 << i;
-                Some(Read {
-                    stem,
-                    pixels: width(&stem, font, s),
-                })
-            })
-            .collect();
+        let mut read = Vec::with_capacity(hints.stems.len().min(MAX_STEMS));
+        for (i, &stem) in hints.stems.iter().take(MAX_STEMS).enumerate() {
+            if !(stem.low.is_finite() && stem.high.is_finite() && stem.low <= stem.high) {
+                read.push(None);
+                continue;
+            }
+            let edges = edges(&stem, font, zones, s);
+            if edges
+                .iter()
+                .flatten()
+                .any(|&(_, fitted)| !fitted.is_finite())
+            {
+                return None;
+            }
+            all |= 1 << i;
+            read.push(Some(Read { stem, edges }));
+        }
         (all != 0).then_some(Stems { read, all })
     }
 
     /// The edges `active`'s stems across one axis are fitted to: the
-    /// vertical stems' along `x`, or the horizontal stems' along `y`. `None`
-    /// where an edge lands on no finite position.
-    fn axis(&self, active: u128, vertical: bool, s: f64) -> Option<Axis> {
+    /// vertical stems' along `x`, or the horizontal stems' along `y`.
+    fn axis(&self, active: u128, vertical: bool) -> Axis {
         // S5: the ranges of some width kept so far, in ascending order, no
         // two sharing more than an end. A range of no width shares no more
         // than an end with any, so it is kept and held by none.
         let mut kept: Vec<(f64, f64)> = Vec::new();
         let mut edges: Vec<(f64, f64)> = Vec::new();
         for (i, read) in self.read.iter().enumerate() {
-            let Some(Read { stem, pixels }) = *read else {
+            let Some(Read { stem, edges: own }) = *read else {
                 continue;
             };
             if active & (1 << i) == 0 || stem.vertical != vertical {
@@ -246,22 +475,7 @@ impl Stems {
                 }
                 kept.insert(at, (stem.low, stem.high));
             }
-            match stem.kind {
-                StemKind::Stem => {
-                    // S9: the lower edge where the centre stands nearest its
-                    // own, the upper edge its fitted width above.
-                    let centre = (stem.low + stem.high) / 2.0 * s;
-                    let lower = whole(centre - pixels / 2.0);
-                    edges.push((stem.low, lower));
-                    edges.push((stem.high, lower + pixels));
-                }
-                // S11: one edge, on the nearest whole pixel.
-                StemKind::TopEdge => edges.push((stem.high, whole(stem.high * s))),
-                StemKind::BottomEdge => edges.push((stem.low, whole(stem.low * s))),
-            }
-        }
-        if edges.iter().any(|&(_, fitted)| !fitted.is_finite()) {
-            return None;
+            edges.extend(own.into_iter().flatten());
         }
         // S12: in design order, an edge fitted above the next one is held at
         // it. Edges at one design position are taken lowest first, so a point
@@ -273,7 +487,67 @@ impl Stems {
                 edges[i - 1].1 = next;
             }
         }
-        Some(Axis { edges })
+        Axis { edges }
+    }
+}
+
+/// A stem's edges at the size, each its design position and its whole pixel.
+fn edges(stem: &Stem, font: &FontHints, zones: &Zones, s: f64) -> [Option<(f64, f64)>; 2] {
+    // Z3: only a horizontal stem's edges meet a zone, its top a top zone and
+    // its bottom a bottom zone.
+    let capture = |edge: f64, top: bool| {
+        if stem.vertical {
+            None
+        } else {
+            zones.capture(edge, top)
+        }
+    };
+    // S3: a ghost is the edge a zone captures, else a stem.
+    let kind = match stem.kind {
+        StemKind::Ghost if capture(stem.high, true).is_some() => StemKind::TopEdge,
+        StemKind::Ghost if capture(stem.low, false).is_some() => StemKind::BottomEdge,
+        kind => kind,
+    };
+    // S11: an edge hint is one edge, placed by its zone or on the nearest
+    // whole pixel.
+    let one = |edge: f64, top: bool| {
+        let at = match capture(edge, top) {
+            Some(zone) => zones.place(zone, edge, s),
+            None => whole(edge * s),
+        };
+        [Some((edge, at)), None]
+    };
+    match kind {
+        StemKind::TopEdge => one(stem.high, true),
+        StemKind::BottomEdge => one(stem.low, false),
+        StemKind::Stem | StemKind::Ghost => {
+            let pixels = width(stem, font, s);
+            let (lower, upper) = match (capture(stem.low, false), capture(stem.high, true)) {
+                // S9: the lower edge where the centre stands nearest its own,
+                // the upper edge its fitted width above.
+                (None, None) => {
+                    let centre = (stem.low + stem.high) / 2.0 * s;
+                    let lower = whole(centre - pixels / 2.0);
+                    (lower, lower + pixels)
+                }
+                // S10: a captured edge placed by its zone, the other at the
+                // fitted width from it; both captured, each by its own, and
+                // the bottom moved down to hold a pixel.
+                (Some(bottom), None) => {
+                    let lower = zones.place(bottom, stem.low, s);
+                    (lower, lower + pixels)
+                }
+                (None, Some(top)) => {
+                    let upper = zones.place(top, stem.high, s);
+                    (upper - pixels, upper)
+                }
+                (Some(bottom), Some(top)) => {
+                    let upper = zones.place(top, stem.high, s);
+                    (zones.place(bottom, stem.low, s).min(upper - 1.0), upper)
+                }
+            };
+            [Some((stem.low, lower)), Some((stem.high, upper))]
+        }
     }
 }
 
@@ -306,8 +580,7 @@ impl Axis {
 }
 
 /// A stem's width at the size in whole pixels: snapped (S6), rounded and at
-/// least one (S7), and thickened by `ForceBold` (S8). An edge hint has no
-/// width, and its answer is read by nothing.
+/// least one (S7), and thickened by `ForceBold` (S8).
 fn width(stem: &Stem, font: &FontHints, s: f64) -> f64 {
     let (standard, snap) = if stem.vertical {
         (font.std_vw, &font.stem_snap_v)

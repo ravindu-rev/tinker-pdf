@@ -6,10 +6,14 @@
 //! `floor(v + 1/2)`; a stem is `floor(w · s + 1/2)` pixels wide and at least
 //! one (S7), after its width snaps to the nearest standard width less than
 //! half a pixel away (S6); its lower edge stands at `round(c − w/2)` for its
-//! centre `c` (S9); an edge hint's edge on the nearest whole pixel (S11); a
-//! point between two edges moves linearly between them and one beyond the
+//! centre `c` (S9); an edge hint's edge on the nearest whole pixel (S11); an
+//! edge a zone captures, within it or `BlueFuzz` outside it, at the zone's
+//! flat position where overshoot is suppressed and beyond it where the edge
+//! overshoots (Z4 to Z8), the stem's other edge at its width from it (S10);
+//! a point between two edges moves linearly between them and one beyond the
 //! outermost moves with it (I1); and a point is rounded to 1/64 pixel, half
-//! away from zero (I2). Sizes are pixels per em over a 1 000-unit em, the
+//! away from zero (I2). Each threshold size is found in the test from the
+//! relation that sets it. Sizes are pixels per em over a 1 000-unit em, the
 //! `FontMatrix` of 0.001 most Type 1 and CFF fonts state.
 
 use super::*;
@@ -190,11 +194,10 @@ fn snapped(w: f64, candidates: &[f64], s: f64) -> f64 {
 #[test]
 fn a_width_near_a_standard_width_snaps_to_it() {
     let font = FontHints {
-        std_hw: None,
         std_vw: Some(130.0),
         stem_snap_h: vec![60.0, 100.0],
         stem_snap_v: vec![70.0],
-        force_bold: false,
+        ..FontHints::default()
     };
     let s = size(20);
     // Each stem, its candidates, and whether S6 snaps it at 20 px: 24.5
@@ -709,4 +712,640 @@ fn a_glyph_the_fitter_cannot_fit_answers_none() {
         "no region 1"
     );
     assert_eq!(fit(&[], &hints, &font, s), Some(Vec::new()));
+}
+
+/// A Latin font's zones: in `BlueValues` the baseline, −15 to 0, the
+/// x-height, 500 to 515, and the cap height, 700 to 715; in `OtherBlues` the
+/// descender, −250 to −235; with the specifications' `BlueScale`,
+/// `BlueShift` and `BlueFuzz`. Every zone is 15 units tall.
+fn latin() -> FontHints {
+    FontHints {
+        blue_values: vec![-15.0, 0.0, 500.0, 515.0, 700.0, 715.0],
+        other_blues: vec![-250.0, -235.0],
+        ..FontHints::default()
+    }
+}
+
+/// A zone as Z1 and Z2 read it: its two values, and whether it is a top
+/// zone, whose flat position is its lower value; a bottom zone's is its
+/// upper.
+#[derive(Clone, Copy, Debug)]
+struct ZoneAt {
+    low: f64,
+    high: f64,
+    top: bool,
+}
+
+impl ZoneAt {
+    fn flat(self) -> f64 {
+        if self.top {
+            self.low
+        } else {
+            self.high
+        }
+    }
+}
+
+const BASELINE: ZoneAt = ZoneAt {
+    low: -15.0,
+    high: 0.0,
+    top: false,
+};
+const X_HEIGHT: ZoneAt = ZoneAt {
+    low: 500.0,
+    high: 515.0,
+    top: true,
+};
+const CAP_HEIGHT: ZoneAt = ZoneAt {
+    low: 700.0,
+    high: 715.0,
+    top: true,
+};
+const DESCENDER: ZoneAt = ZoneAt {
+    low: -250.0,
+    high: -235.0,
+    top: false,
+};
+
+/// Z5 and Z6 transcribed: whether overshoot is suppressed at `s` for a font
+/// whose tallest zone in use is `tallest` units tall.
+fn suppressed(font: &FontHints, tallest: f64, s: f64) -> bool {
+    s < font.blue_scale && (font.blue_scale * tallest < 1.0 || s < 1.0 / tallest)
+}
+
+/// Z5 to Z8 transcribed: the whole pixel an edge at `edge` that `zone`
+/// captures is placed on at `s` — the zone's flat position where overshoot
+/// is suppressed; else, where the edge stands beyond it by `BlueShift` or by
+/// half a pixel, that position moved outward by the edge's own pixels and at
+/// least one.
+fn aligned(edge: f64, zone: ZoneAt, font: &FontHints, tallest: f64, s: f64) -> f64 {
+    let flat = whole_pixel(zone.flat() * s);
+    if suppressed(font, tallest, s) {
+        return flat;
+    }
+    let beyond = if zone.top {
+        edge - zone.flat()
+    } else {
+        zone.flat() - edge
+    };
+    if beyond > 0.0 && (beyond >= font.blue_shift || beyond * s >= 0.5) {
+        let out = whole_pixel(beyond * s).max(1.0);
+        if zone.top {
+            flat + out
+        } else {
+            flat - out
+        }
+    } else {
+        flat
+    }
+}
+
+/// Z4 transcribed: whether `zone` captures an edge at `edge`, `fuzz` units
+/// widening it on either side.
+fn captures(zone: ZoneAt, edge: f64, fuzz: f64) -> bool {
+    zone.low - fuzz <= edge && edge <= zone.high + fuzz
+}
+
+/// A Type 2 top edge hint at `at`: `at -20`.
+fn top_edge(at: f64) -> Stem {
+    Stem {
+        vertical: false,
+        low: at - 20.0,
+        high: at,
+        kind: StemKind::TopEdge,
+    }
+}
+
+/// A Type 2 bottom edge hint at `at`: `at+21 -21`.
+fn bottom_edge(at: f64) -> Stem {
+    Stem {
+        vertical: false,
+        low: at,
+        high: at + 21.0,
+        kind: StemKind::BottomEdge,
+    }
+}
+
+/// Where points at `ys`, at `x` 0, are fitted to along `y`.
+fn fitted_ys(ys: &[f64], stems: &[Stem], font: &FontHints, s: f64) -> Vec<i32> {
+    let points: Vec<(f64, f64, usize)> = ys.iter().map(|&y| (0.0, y, 0)).collect();
+    let hints = GlyphHints {
+        stems: stems.to_vec(),
+        regions: Vec::new(),
+    };
+    fitted_at(&points, &hints, font, s)
+        .into_iter()
+        .map(|(_, y)| y)
+        .collect()
+}
+
+/// The first size from 8 pixels an em at which `holds` stops holding.
+fn first_size_without(holds: impl Fn(f64) -> bool) -> u32 {
+    (8..).find(|&ppem| !holds(size(ppem))).expect("a size")
+}
+
+#[test]
+fn an_edge_in_a_zone_aligns_to_its_flat_edge() {
+    let font = latin();
+    // A bowl overshooting the baseline, a stroke overshooting the x-height, a
+    // cap's top edge hint and a descender's bottom edge hint. The stems'
+    // other edges, at 40 and 460, are in no zone.
+    let stems = [
+        hstem(-10.0, 40.0),
+        hstem(460.0, 510.0),
+        top_edge(708.0),
+        bottom_edge(-240.0),
+    ];
+    let ys = [-10.0, 40.0, 460.0, 510.0, 708.0, -240.0];
+    let from = first_size_without(|s| suppressed(&font, 15.0, s));
+    assert_eq!(
+        from, 40,
+        "BlueScale 0.039625 is a unit's pixels at 39.625 px"
+    );
+    for ppem in 8..from {
+        let s = size(ppem);
+        let base = whole_pixel(BASELINE.flat() * s);
+        let x = whole_pixel(X_HEIGHT.flat() * s);
+        // S10: a stem's other edge stands at its fitted width from the
+        // captured one.
+        let expected = [
+            base,
+            base + pixels(50.0, s),
+            x - pixels(50.0, s),
+            x,
+            whole_pixel(CAP_HEIGHT.flat() * s),
+            whole_pixel(DESCENDER.flat() * s),
+        ];
+        assert_eq!(
+            fitted_ys(&ys, &stems, &font, s),
+            expected.map(in_64ths),
+            "{ppem} px"
+        );
+    }
+    // An edge at a zone's flat position aligns to it at every size.
+    let stems = [
+        hstem(0.0, 50.0),
+        hstem(450.0, 500.0),
+        top_edge(700.0),
+        bottom_edge(-235.0),
+    ];
+    let ys = [0.0, 50.0, 450.0, 500.0, 700.0, -235.0];
+    for ppem in 8..=96 {
+        let s = size(ppem);
+        let base = whole_pixel(BASELINE.flat() * s);
+        let x = whole_pixel(X_HEIGHT.flat() * s);
+        let expected = [
+            base,
+            base + pixels(50.0, s),
+            x - pixels(50.0, s),
+            x,
+            whole_pixel(CAP_HEIGHT.flat() * s),
+            whole_pixel(DESCENDER.flat() * s),
+        ];
+        assert_eq!(
+            fitted_ys(&ys, &stems, &font, s),
+            expected.map(in_64ths),
+            "{ppem} px"
+        );
+    }
+}
+
+#[test]
+fn blue_fuzz_widens_a_zone_and_no_further() {
+    // Top edges against the x-height zone, 500 to 515, under each
+    // `BlueFuzz`: one `BlueFuzz` above the overshoot position or below the
+    // flat position is captured, and a quarter unit further is not. A
+    // `BlueFuzz` that is not a finite number at least zero widens nothing.
+    let cases = [
+        (1.0, 516.0),
+        (1.0, 516.25),
+        (1.0, 499.0),
+        (1.0, 498.75),
+        (0.0, 515.0),
+        (0.0, 516.0),
+        (3.0, 518.0),
+        (3.0, 518.25),
+        (f64::NAN, 515.0),
+        (f64::NAN, 516.0),
+        (-2.0, 515.0),
+        (-2.0, 515.25),
+    ];
+    for (blue_fuzz, edge) in cases {
+        let font = FontHints {
+            blue_fuzz,
+            ..latin()
+        };
+        let fuzz = if blue_fuzz.is_finite() && blue_fuzz >= 0.0 {
+            blue_fuzz
+        } else {
+            0.0
+        };
+        let captured = captures(X_HEIGHT, edge, fuzz);
+        assert_eq!(
+            captured,
+            edge <= 515.0 + fuzz && edge >= 500.0 - fuzz,
+            "BlueFuzz {blue_fuzz}, {edge}"
+        );
+        let mut shown = 0;
+        for ppem in 8..=48 {
+            let s = size(ppem);
+            // S11: an edge no zone captures goes to the nearest whole pixel.
+            let alone = whole_pixel(edge * s);
+            let expected = if captured {
+                aligned(edge, X_HEIGHT, &font, 15.0, s)
+            } else {
+                alone
+            };
+            assert_eq!(
+                fitted_ys(&[edge], &[top_edge(edge)], &font, s),
+                [in_64ths(expected)],
+                "BlueFuzz {blue_fuzz}, {edge} at {ppem} px"
+            );
+            if expected != alone {
+                shown += 1;
+            }
+        }
+        assert_eq!(
+            shown > 0,
+            captured,
+            "BlueFuzz {blue_fuzz}, {edge}: the capture shows"
+        );
+    }
+}
+
+#[test]
+fn overshoot_is_suppressed_below_the_blue_scale_size_and_kept_above_it() {
+    // A round top 12 units over the x-height and a round bottom 12 under the
+    // baseline: 12 units is past `BlueShift`, so wherever overshoot is not
+    // suppressed each stands beyond its zone by its own pixels, at least one.
+    let stems = [top_edge(512.0), bottom_edge(-12.0)];
+    let ys = [512.0, -12.0];
+    // Z5 at the default and a larger `BlueScale`; and Z6: 0.1 times a zone
+    // 15 units tall is 1.5, so suppression ends where `s` reaches one over
+    // 15, at 66⅔ px, not at `BlueScale`'s 100.
+    for (blue_scale, from) in [(0.039625, 40), (0.05, 50), (0.1, 67)] {
+        let font = FontHints {
+            blue_scale,
+            ..latin()
+        };
+        assert_eq!(
+            first_size_without(|s| suppressed(&font, 15.0, s)),
+            from,
+            "BlueScale {blue_scale}"
+        );
+        for ppem in 8..=110 {
+            let s = size(ppem);
+            let x = whole_pixel(X_HEIGHT.flat() * s);
+            let base = whole_pixel(BASELINE.flat() * s);
+            let out = whole_pixel(12.0 * s).max(1.0);
+            let expected = if ppem < from {
+                [x, base]
+            } else {
+                [x + out, base - out]
+            };
+            assert_eq!(
+                fitted_ys(&ys, &stems, &font, s),
+                expected.map(in_64ths),
+                "BlueScale {blue_scale} at {ppem} px"
+            );
+        }
+    }
+}
+
+#[test]
+fn blue_shift_decides_an_overshoot_above_that_size() {
+    // Above the `BlueScale` size: 6 units over the x-height and under the
+    // baseline, and 7 over the cap height. Under `BlueShift` an edge
+    // overshoots only from the size at which its distance is half a pixel;
+    // at or past it, at every size.
+    let stems = [top_edge(506.0), bottom_edge(-6.0), top_edge(707.0)];
+    let ys = [506.0, -6.0, 707.0];
+    let half_pixel = |d: f64| first_size_without(|s| d * s < 0.5);
+    assert_eq!((half_pixel(6.0), half_pixel(7.0)), (84, 72));
+    for blue_shift in [7.0, 10.0] {
+        let font = FontHints {
+            blue_shift,
+            ..latin()
+        };
+        let from = first_size_without(|s| suppressed(&font, 15.0, s));
+        // Z8: where it overshoots, outward from its zone's flat position by
+        // its own pixels, at least one.
+        let placed = |flat: f64, d: f64, top: bool, ppem: u32, over: bool| {
+            let s = size(ppem);
+            let at = whole_pixel(flat * s);
+            let out = whole_pixel(d * s).max(1.0);
+            match (over, top) {
+                (false, _) => at,
+                (true, true) => at + out,
+                (true, false) => at - out,
+            }
+        };
+        let mut overshot = [0; 3];
+        for ppem in from..=100 {
+            let six = 6.0 >= blue_shift || ppem >= half_pixel(6.0);
+            let seven = 7.0 >= blue_shift || ppem >= half_pixel(7.0);
+            let expected = [
+                placed(500.0, 6.0, true, ppem, six),
+                placed(0.0, 6.0, false, ppem, six),
+                placed(700.0, 7.0, true, ppem, seven),
+            ];
+            assert_eq!(
+                fitted_ys(&ys, &stems, &font, size(ppem)),
+                expected.map(in_64ths),
+                "BlueShift {blue_shift} at {ppem} px"
+            );
+            for (count, over) in overshot.iter_mut().zip([six, six, seven]) {
+                *count += usize::from(over);
+            }
+        }
+        // From 40 px to 100: the 6-unit edges overshoot from 84 px under
+        // either `BlueShift`, and the 7-unit edge from 40 px under 7 and from
+        // 72 px under 10.
+        assert_eq!(from, 40);
+        let seven_from = if blue_shift == 7.0 { 40 } else { 72 };
+        assert_eq!(
+            overshot,
+            [101 - 84, 101 - 84, 101 - seven_from],
+            "BlueShift {blue_shift}"
+        );
+    }
+}
+
+#[test]
+fn a_family_zone_close_to_the_fonts_replaces_it() {
+    // The family's x-height is 490 to 505 against the font's 500 to 515,
+    // and its descender −245 to −230 against −250 to −235: each is used in
+    // the font's place while their flat positions are less than a pixel
+    // apart.
+    let font = FontHints {
+        blue_values: vec![-15.0, 0.0, 500.0, 515.0],
+        family_blues: vec![-15.0, 0.0, 490.0, 505.0],
+        other_blues: vec![-250.0, -235.0],
+        family_other_blues: vec![-245.0, -230.0],
+        ..FontHints::default()
+    };
+    let family_x = ZoneAt {
+        low: 490.0,
+        high: 505.0,
+        top: true,
+    };
+    let family_descender = ZoneAt {
+        low: -245.0,
+        high: -230.0,
+        top: false,
+    };
+    let close =
+        |ours: ZoneAt, theirs: ZoneAt, s: f64| ((theirs.flat() - ours.flat()) * s).abs() < 1.0;
+    assert_eq!(
+        (
+            first_size_without(|s| close(X_HEIGHT, family_x, s)),
+            first_size_without(|s| close(DESCENDER, family_descender, s)),
+        ),
+        (100, 200)
+    );
+    // A top edge both x-height zones capture, and a bottom edge only the
+    // family's descender does: the font's, with `BlueFuzz` 1, reaches −234.
+    assert!(captures(X_HEIGHT, 502.0, 1.0) && captures(family_x, 502.0, 1.0));
+    assert!(!captures(DESCENDER, -233.0, 1.0) && captures(family_descender, -233.0, 1.0));
+    let stems = [top_edge(502.0), bottom_edge(-233.0)];
+    let ys = [502.0, -233.0];
+    let mut replaced = 0;
+    for ppem in 8..=220 {
+        let s = size(ppem);
+        let x = if close(X_HEIGHT, family_x, s) {
+            family_x
+        } else {
+            X_HEIGHT
+        };
+        let top = aligned(502.0, x, &font, 15.0, s);
+        let bottom = if close(DESCENDER, family_descender, s) {
+            aligned(-233.0, family_descender, &font, 15.0, s)
+        } else {
+            whole_pixel(-233.0 * s)
+        };
+        assert_eq!(
+            fitted_ys(&ys, &stems, &font, s),
+            [top, bottom].map(in_64ths),
+            "{ppem} px"
+        );
+        if top != aligned(502.0, X_HEIGHT, &font, 15.0, s) {
+            replaced += 1;
+        }
+    }
+    assert!(replaced > 0, "the family's zone moves the edge");
+}
+
+#[test]
+fn an_edge_in_no_zone_is_fitted_as_a_stem_edge() {
+    let font = latin();
+    // A crossbar between the zones; a top edge hint over the x-height zone;
+    // a stem whose bottom lies in the x-height zone, which captures top
+    // edges, and whose top lies in none; a bottom edge hint in the
+    // cap-height zone, likewise; and a vertical stem across the x-height
+    // zone's values, which no zone meets (Z3).
+    let stems = [
+        hstem(300.0, 350.0),
+        top_edge(600.0),
+        hstem(505.0, 560.0),
+        bottom_edge(710.0),
+        vstem(495.0, 520.0),
+    ];
+    let hints = GlyphHints {
+        stems: stems.to_vec(),
+        regions: Vec::new(),
+    };
+    let points = in_region_0(&[
+        (495.0, 300.0),
+        (520.0, 350.0),
+        (0.0, 505.0),
+        (0.0, 560.0),
+        (0.0, 600.0),
+        (0.0, 710.0),
+    ]);
+    let mut apart = [0; 3];
+    for ppem in 8..=72 {
+        let s = size(ppem);
+        let (c0, c1) = centred(300.0, 350.0, pixels(50.0, s), s);
+        let (d0, d1) = centred(505.0, 560.0, pixels(55.0, s), s);
+        let (v0, v1) = centred(495.0, 520.0, pixels(25.0, s), s);
+        let y_edges = held_in_order(vec![
+            (300.0, c0),
+            (350.0, c1),
+            (505.0, d0),
+            (560.0, d1),
+            (600.0, whole_pixel(600.0 * s)),
+            (710.0, whole_pixel(710.0 * s)),
+        ]);
+        let x_edges = held_in_order(vec![(495.0, v0), (520.0, v1)]);
+        let fitted = fitted_at(&points, &hints, &font, s);
+        for (&(x, y, _), &(fx, fy)) in points.iter().zip(&fitted) {
+            assert_eq!(
+                (fx, fy),
+                (
+                    in_64ths(mapped(x, &x_edges, s)),
+                    in_64ths(mapped(y, &y_edges, s))
+                ),
+                "({x}, {y}) at {ppem} px"
+            );
+        }
+        // Where a zone would have put them.
+        let x_flat = whole_pixel(X_HEIGHT.flat() * s);
+        for (count, (at, zone)) in apart.iter_mut().zip([
+            (d0, x_flat),
+            (whole_pixel(710.0 * s), whole_pixel(CAP_HEIGHT.flat() * s)),
+            (v0, x_flat),
+        ]) {
+            *count += usize::from(at != zone);
+        }
+    }
+    assert!(apart.iter().all(|&count| count > 0), "{apart:?}");
+}
+
+#[test]
+fn a_ghost_stem_is_the_edge_a_zone_captures() {
+    // S3: a Type 1 `hstem` 20 or 21 units high, under the x-height's
+    // overshoot, is a top edge hint; one on the baseline whose top no zone
+    // captures, a bottom edge hint; one between the zones, a stem; and a
+    // vertical one, a stem.
+    let font = latin();
+    let ghost = |low: f64, high: f64, vertical: bool| Stem {
+        vertical,
+        low,
+        high,
+        kind: StemKind::Ghost,
+    };
+    let hints = GlyphHints {
+        stems: vec![
+            ghost(495.0, 515.0, false),
+            ghost(0.0, 21.0, false),
+            ghost(300.0, 320.0, false),
+            ghost(100.0, 120.0, true),
+        ],
+        regions: Vec::new(),
+    };
+    let points = in_region_0(&[
+        (100.0, 0.0),
+        (120.0, 21.0),
+        (0.0, 300.0),
+        (0.0, 320.0),
+        (0.0, 495.0),
+        (0.0, 515.0),
+    ]);
+    for ppem in 8..=72 {
+        let s = size(ppem);
+        let (g0, g1) = centred(300.0, 320.0, pixels(20.0, s), s);
+        let (v0, v1) = centred(100.0, 120.0, pixels(20.0, s), s);
+        // 21 and 495, the ghosts' other numbers, are no edges.
+        let y_edges = held_in_order(vec![
+            (0.0, aligned(0.0, BASELINE, &font, 15.0, s)),
+            (300.0, g0),
+            (320.0, g1),
+            (515.0, aligned(515.0, X_HEIGHT, &font, 15.0, s)),
+        ]);
+        let x_edges = held_in_order(vec![(100.0, v0), (120.0, v1)]);
+        let fitted = fitted_at(&points, &hints, &font, s);
+        for (&(x, y, _), &(fx, fy)) in points.iter().zip(&fitted) {
+            assert_eq!(
+                (fx, fy),
+                (
+                    in_64ths(mapped(x, &x_edges, s)),
+                    in_64ths(mapped(y, &y_edges, s))
+                ),
+                "({x}, {y}) at {ppem} px"
+            );
+        }
+    }
+}
+
+#[test]
+fn zone_pairs_are_read_as_z2_states_and_the_first_to_capture_wins() {
+    // Z2: a pair whose first value exceeds its second is dropped, and so is
+    // one holding a value that is not finite; the seventh pair is read and
+    // the eighth is not, nor an odd last value. Below the `BlueScale` size a
+    // captured edge stands at its zone's flat position.
+    let font = FontHints {
+        blue_values: vec![
+            -15.0,
+            0.0,
+            520.0,
+            510.0,
+            600.0,
+            f64::NAN,
+            700.0,
+            715.0,
+            800.0,
+            815.0,
+            900.0,
+            915.0,
+            1000.0,
+            1015.0,
+            1100.0,
+            1115.0,
+            1200.0,
+        ],
+        ..FontHints::default()
+    };
+    let cases = [
+        (515.0, None),
+        (605.0, None),
+        (708.0, Some(700.0)),
+        (1005.0, Some(1000.0)),
+        (1105.0, None),
+        (1200.0, None),
+    ];
+    for ppem in 8..40 {
+        let s = size(ppem);
+        for (edge, flat) in cases {
+            let expected = whole_pixel(flat.unwrap_or(edge) * s);
+            assert_eq!(
+                fitted_ys(&[edge], &[top_edge(edge)], &font, s),
+                [in_64ths(expected)],
+                "{edge} at {ppem} px"
+            );
+        }
+        // With its first pair dropped, `BlueValues`' second is still a top
+        // zone, and no bottom zone is left.
+        let font = FontHints {
+            blue_values: vec![5.0, -5.0, 500.0, 515.0],
+            ..FontHints::default()
+        };
+        assert_eq!(
+            fitted_ys(
+                &[510.0, -3.0],
+                &[top_edge(510.0), bottom_edge(-3.0)],
+                &font,
+                s
+            ),
+            [whole_pixel(500.0 * s), whole_pixel(-3.0 * s)].map(in_64ths),
+            "{ppem} px"
+        );
+    }
+
+    // Z4: the baseline zone of `BlueValues` and an `OtherBlues` zone, −20 to
+    // −5, both hold a bottom edge at −10; `BlueValues`', first in reading
+    // order, captures it.
+    let other = ZoneAt {
+        low: -20.0,
+        high: -5.0,
+        top: false,
+    };
+    let font = FontHints {
+        blue_values: vec![-15.0, 0.0],
+        other_blues: vec![-20.0, -5.0],
+        ..FontHints::default()
+    };
+    let mut apart = 0;
+    for ppem in 8..=72 {
+        let s = size(ppem);
+        let first = aligned(-10.0, BASELINE, &font, 15.0, s);
+        assert_eq!(
+            fitted_ys(&[-10.0], &[bottom_edge(-10.0)], &font, s),
+            [in_64ths(first)],
+            "{ppem} px"
+        );
+        if first != aligned(-10.0, other, &font, 15.0, s) {
+            apart += 1;
+        }
+    }
+    assert!(apart > 0, "the two zones place the edge apart");
 }
