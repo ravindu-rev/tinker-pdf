@@ -1118,8 +1118,10 @@ pub(crate) fn stated_chars(text: &str, glyphs: &[&TextChar], span: Option<u32>) 
                     stated: span.or(first.stated),
                     artifact: first.artifact,
                     // No glyph draws it: a box option's box for it is its
-                    // span's (`HeldBoxes::apply`).
+                    // span's (`HeldBoxes::apply`), and it reads as the span's
+                    // first glyph is drawn.
                     glyph: None,
+                    flags: first.flags,
                 });
                 rest = rest.get(next.len_utf8()..).unwrap_or_default();
             }
@@ -1950,6 +1952,7 @@ mod tests {
     /// A character `width` wide whose box starts at `x` on the baseline.
     fn ch(text: &str, x: f64, width: f64) -> TextChar {
         TextChar {
+            flags: Default::default(),
             inserted: false,
             show: None,
             text: text.to_string(),
@@ -2438,6 +2441,7 @@ mod tests {
                     let at =
                         |s: f64, up: f64| (s * ux - (rise + up) * uy, s * uy + (rise + up) * ux);
                     chars.push(TextChar {
+                        flags: Default::default(),
                         inserted: false,
                         show: None,
                         text: TEXTS[next(5) as usize].to_string(),

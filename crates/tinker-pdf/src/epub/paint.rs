@@ -2045,6 +2045,7 @@ impl<'a> Fonts<'a> {
                             glyph_id: None,
                             extent: None,
                             show: None,
+                            bold: false,
                         };
                         tinker_pdf_content::Device::show_glyph(&mut device, &glyph, &state);
                         pen += advance

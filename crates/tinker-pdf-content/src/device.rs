@@ -177,6 +177,14 @@ pub struct Glyph {
     /// glyph no interpretation showed — one a command stream reads back, or
     /// one a caller builds.
     pub show: Option<u32>,
+    /// Whether the font that showed it states a bold weight
+    /// ([`crate::FontSource::font_bold`]; `docs/design/structured-text.md`,
+    /// "Real bold from the font"): asked once a text-showing operator, in
+    /// the scope the operator runs in, as [`Glyph::font_name`] is, since a
+    /// form may bind the font's name to another font. `false` where the
+    /// source says nothing, and for a glyph no interpretation showed — one a
+    /// command stream reads back, or one a caller builds.
+    pub bold: bool,
 }
 
 /// What [`crate::FontSource`] says of a glyph's extent, in the glyph's own

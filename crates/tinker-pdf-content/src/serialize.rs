@@ -1231,6 +1231,7 @@ mod tests {
 
     fn ch(text: &str, x: f64, size: f64, font: Option<&Arc<str>>) -> TextChar {
         TextChar {
+            flags: Default::default(),
             inserted: false,
             show: None,
             text: text.to_string(),

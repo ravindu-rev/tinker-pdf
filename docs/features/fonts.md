@@ -627,7 +627,12 @@ names that draw something — not white space, a control, a default-ignorable
 character or one no script holds, a private-use or unassigned code point —
 each once, ascending (`substitute_fonts.rs`'s
 `the_provider_is_told_the_collection_and_the_scripts`). `SimpleFontProvider`
-and the bundled faces read none of the four.
+and the bundled faces read none of the four. `FontRequest::weight` is the
+descriptor's `/FontWeight` (9.8.1), from 100 to 900 and rounded, `None` where
+it states none or one outside the range; `FontRequest::bold` does not read
+it, so the face a substitute is chosen by is what it was, and the text device
+reads a font as bold where either says so ([content and
+text](content-and-text.md), *Per-character flags*).
 
 **A substituted face is read by character** (`docs/design/fallback-faces.md`).
 A face a provider substitutes numbers its glyphs in an order of its own, so

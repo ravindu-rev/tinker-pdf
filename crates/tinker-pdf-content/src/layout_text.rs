@@ -647,6 +647,7 @@ mod tests {
     fn ch(text: &str, (x, y): (f64, f64), advance: f64, (cos, sin): (f64, f64)) -> TextChar {
         let at = |s: f64, t: f64| (x + s * cos - t * sin, y + s * sin + t * cos);
         TextChar {
+            flags: Default::default(),
             text: text.to_owned(),
             quad: Quad {
                 ll: at(0.0, -2.0),

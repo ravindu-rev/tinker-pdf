@@ -229,6 +229,10 @@ pub use text_order::{TextClip, TextOptions, TextRect};
 /// Which box a character of [`Page::text_with`] is reported with
 /// ([`TextOptions::boxes`]).
 pub use tinker_pdf_content::CharBoxes;
+/// How each character of a page's text was drawn and what it reads as
+/// ([`TextChar::flags`], `docs/design/structured-text.md`): re-exported so a
+/// caller can name what it is handed (ruling 11).
+pub use tinker_pdf_content::CharFlags;
 /// A page's text in a search's fold, as [`TextPage::folded_lines`] hands it
 /// over: re-exported so a caller can name what it is handed (ruling 11).
 pub use tinker_pdf_content::FoldedLine;

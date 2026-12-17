@@ -462,6 +462,32 @@ widens or narrows a gap against it: the EPUB writer, which reads each line it
 draws back through this device, reads it under the matrix the page draws it
 under ([epub](epub.md)).
 
+**Per-character flags** (`docs/design/structured-text.md`). Each
+`TextChar` carries `TextChar::flags`, a `CharFlags` bit set — `contains`,
+`insert` and `union`, one constant a flag — of how its glyph was drawn,
+computed wherever a page's text is and written by no format yet. `FILLED` and
+`STROKED` are the render mode's (9.3.6, Table 106): filled in modes 0, 2, 4
+and 6, stroked in 1, 2, 5 and 6, and neither in mode 3, invisible text such as
+a scanned page's recognised layer, or mode 7, both still extracted; a Type 3
+glyph, which its procedure's own operators paint (9.6.5), is `FILLED` and
+never `STROKED`, whatever mode shows it. `SYNTHETIC_BOLD` is a glyph filled
+and stroked in one colour, `GraphicsState::fill_color` equal to
+`stroke_color`, with a stroke at least `SYNTHETIC_BOLD_STROKE`, 0.015 of an
+em, wide — the line width carried into device space by the CTM's expansion,
+over the character's size there — so a line width of 0, a thinner stroke or a
+stroke in another colour, which outlines the glyph, is none. `BOLD` is the
+font's: the interpreter asks `FontSource::font_bold` once a text-showing
+operator, in the scope it runs in, as it asks `font_name`, and carries the
+answer on each glyph (`Glyph::bold`); the facade answers from the font
+dictionary, read once a scope, true where `FontRequest::bold` is — the
+`ForceBold` flag, a name that says bold, black or heavy, a `/StemV` of 120 or
+more — or `FontRequest::weight`, the descriptor's `/FontWeight` (9.8.1), is
+600 or more. A character no glyph draws is painted by none: an inserted space
+carries its font's `BOLD` alone, and an `/ActualText` character with no glyph
+of its own its span's first glyph's flags (`tests/text_model.rs`'s
+`render_modes_flag_filled_and_stroked`, `fill_and_stroke_flags_synthetic_bold`
+and `a_bold_face_flags_real_bold`).
+
 A simple font's code that its `/ToUnicode` maps to nothing reads as its
 encoding gives it (9.10.2). A `/Differences` name reads as the character the
 Adobe Glyph List gives it: `quoteright` U+2019 and `quotesingle` U+0027,

@@ -65,6 +65,7 @@ fn page_of(text: &str) -> TextPage {
         .chars()
         .enumerate()
         .map(|(i, c)| TextChar {
+            flags: Default::default(),
             inserted: false,
             text: c.to_string(),
             quad: quad(i),

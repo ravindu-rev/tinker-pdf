@@ -1072,6 +1072,7 @@ fn square(x: f64, y: f64, size: f64) -> Quad {
 fn built_page(font: &str, origin: f64) -> TextPage {
     let fonts: [Arc<str>; 2] = [Arc::from(font), Arc::from("Times-Roman")];
     let char_at = |text: &str, x: f64, y: f64, font: usize| TextChar {
+        flags: Default::default(),
         inserted: false,
         show: None,
         text: text.to_owned(),

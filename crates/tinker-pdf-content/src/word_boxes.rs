@@ -1075,6 +1075,7 @@ mod tests {
                 .map(|(i, c)| {
                     let x = i as f64 * 5.0;
                     TextChar {
+                        flags: Default::default(),
                         inserted: false,
                         show: None,
                         text: c.to_string(),

@@ -784,6 +784,7 @@ mod tests {
             for (i, piece) in pieces.iter().enumerate() {
                 device.show_glyph(
                     &Glyph {
+                        bold: false,
                         code: 0,
                         text: piece.clone(),
                         transform: Matrix {

@@ -282,6 +282,7 @@ fn line_page(text: &str) -> TextPage {
         .chars()
         .enumerate()
         .map(|(at, c)| TextChar {
+            flags: Default::default(),
             inserted: false,
             show: None,
             text: c.to_string(),

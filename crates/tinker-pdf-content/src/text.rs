@@ -57,6 +57,100 @@ impl Quad {
     }
 }
 
+/// How a character was drawn and what it reads as, a bit a flag
+/// (`docs/design/structured-text.md`, "The `TextChar` and `TextBlock`
+/// fields"). Each flag is an inference from ink, defined there with its
+/// evidence and its threshold, and a consumer may ignore any of them: the
+/// text it decorates is the same either way.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct CharFlags(u16);
+
+impl CharFlags {
+    /// Painted by filling its glyph: shown in render mode 0, 2, 4 or 6 (9.3.6,
+    /// Table 106), or a Type 3 glyph, whose procedure paints it (9.6.5).
+    pub const FILLED: CharFlags = CharFlags(1);
+    /// Painted by stroking its glyph's outline: render mode 1, 2, 5 or 6.
+    pub const STROKED: CharFlags = CharFlags(1 << 1);
+    /// Shown in a font that states a bold weight ([`Glyph::bold`]).
+    pub const BOLD: CharFlags = CharFlags(1 << 2);
+    /// Emboldened by how it is drawn: filled and stroked in the fill's colour
+    /// with a stroke at least [`SYNTHETIC_BOLD_STROKE`] of an em wide, or
+    /// drawn again a hair to one side.
+    pub const SYNTHETIC_BOLD: CharFlags = CharFlags(1 << 3);
+    /// Outside the clip in force as its glyph was shown, by the rectangle
+    /// rule ([`inside`]).
+    pub const CLIPPED: CharFlags = CharFlags(1 << 4);
+    /// Shown under a clip that is no rectangle, which this reading does not
+    /// intersect: whether it shows is not known, and it is never
+    /// [`CharFlags::CLIPPED`].
+    pub const CLIP_UNKNOWN: CharFlags = CharFlags(1 << 5);
+    /// Under a rule drawn in the band below its run's baseline.
+    pub const UNDERLINE: CharFlags = CharFlags(1 << 6);
+    /// Under a rule drawn through the middle of its run.
+    pub const STRIKE_OUT: CharFlags = CharFlags(1 << 7);
+
+    /// Whether every flag of `other` is set here.
+    #[must_use]
+    pub fn contains(self, other: CharFlags) -> bool {
+        self.0 & other.0 == other.0
+    }
+
+    /// Sets every flag of `other`.
+    pub fn insert(&mut self, other: CharFlags) {
+        self.0 |= other.0;
+    }
+
+    /// The flags of both.
+    #[must_use]
+    pub fn union(self, other: CharFlags) -> CharFlags {
+        CharFlags(self.0 | other.0)
+    }
+}
+
+/// The narrowest stroke, in ems of a character's size, that emboldens a glyph
+/// filled and stroked in the fill's colour (`docs/design/structured-text.md`,
+/// "Synthetic bold from a stroke"): a text face's regular stems are about
+/// 0.08 to 0.09 em and its bold's about 0.14, so this takes a regular face a
+/// quarter of the way to its bold, which a reader sees as heavier.
+pub const SYNTHETIC_BOLD_STROKE: f64 = 0.015;
+
+/// The flags a glyph's painting gives it (`docs/design/structured-text.md`,
+/// "Filled and stroked" and "Synthetic bold from a stroke"): filled and
+/// stroked as its render mode says, a Type 3 glyph (`type3`) filled and never
+/// stroked; synthetic bold where it is both, in one colour, with a stroke — the
+/// line width carried into device space by the CTM — at least
+/// [`SYNTHETIC_BOLD_STROKE`] of `size`, its size in device space; and bold
+/// where its font says so.
+fn painted(glyph: &Glyph, state: &GraphicsState, size: f64, type3: bool) -> CharFlags {
+    let mut flags = CharFlags::default();
+    let mode = state.text.render_mode;
+    let (fills, strokes) = if type3 {
+        (true, false)
+    } else {
+        (mode.fills(), mode.strokes())
+    };
+    if fills {
+        flags.insert(CharFlags::FILLED);
+    }
+    if strokes {
+        flags.insert(CharFlags::STROKED);
+    }
+    let width = state.line_width.abs() * state.ctm.expansion();
+    if fills
+        && strokes
+        && state.fill_color == state.stroke_color
+        && width.is_finite()
+        && width > 0.0
+        && width >= SYNTHETIC_BOLD_STROKE * size
+    {
+        flags.insert(CharFlags::SYNTHETIC_BOLD);
+    }
+    if glyph.bold {
+        flags.insert(CharFlags::BOLD);
+    }
+    flags
+}
+
 /// One extracted character.
 #[derive(Clone, Debug)]
 pub struct TextChar {
@@ -137,6 +231,15 @@ pub struct TextChar {
     /// `/ActualText`'s character placed on its span's box. What a writer's
     /// unmerged spans are cut by ([`crate::serialize::WriterOptions`]).
     pub show: Option<u32>,
+    /// How its glyph was drawn and what it reads as
+    /// (`docs/design/structured-text.md`): [`CharFlags::FILLED`] and
+    /// [`CharFlags::STROKED`] from the render mode its glyph was shown in,
+    /// [`CharFlags::SYNTHETIC_BOLD`] where the stroke thickens the fill, and
+    /// [`CharFlags::BOLD`] where its font states a bold weight. A character no
+    /// glyph draws is painted by none: an inserted space carries its font's
+    /// [`CharFlags::BOLD`] alone, and an `/ActualText`'s character its span's
+    /// first glyph's flags.
+    pub flags: CharFlags,
 }
 
 /// Which way a line runs.
@@ -1670,6 +1773,13 @@ fn inserted_space(
         glyph: None,
         inserted: true,
         show: None,
+        // Nothing paints it; it carries the font it takes, and that font's
+        // weight.
+        flags: if last.flags.contains(CharFlags::BOLD) {
+            CharFlags::BOLD
+        } else {
+            CharFlags::default()
+        },
     })
 }
 
@@ -1774,10 +1884,54 @@ impl Device for TextDevice {
     /// shown glyph is, and a code that maps to nothing adds nothing and is
     /// reported, as a shown glyph's is.
     fn show_type3_glyph(&mut self, glyph: &Glyph, state: &GraphicsState) {
-        self.show_glyph(glyph, state);
+        self.show(glyph, state, true);
     }
 
     fn show_glyph(&mut self, glyph: &Glyph, state: &GraphicsState) {
+        self.show(glyph, state, false);
+    }
+
+    /// The glyph a code with no text selects, where a fallback stands for
+    /// it ([`Unmapped::Glyph`]), and each glyph's extent, where a box option
+    /// builds a box from it ([`CharBoxes`]), so the default reading parses no
+    /// font program; and always the operator that showed each glyph, which
+    /// the interpreter counts and reads nothing for.
+    fn glyph_queries(&self) -> GlyphQueries {
+        GlyphQueries {
+            unmapped_glyph_ids: self.options.unmapped == Unmapped::Glyph,
+            extents: self.options.boxes != CharBoxes::EmBox,
+            // Every character says which operator drew it
+            // ([`TextChar::show`]), what a writer's unmerged spans read.
+            shows: true,
+        }
+    }
+
+    fn end_text(&mut self) {
+        // **A text object's end is not a line break.** It was, until gap 31's
+        // milestone 9 made this build produce the counter-example: a PDF string
+        // is bytes in *one* font, so `css-fonts-4` §5.3's per-character
+        // matching turns one paragraph into one `BT … ET` object per stretch of
+        // characters sharing a face — and a rule that broke a line at every
+        // `ET` broke that paragraph wherever its font changed, which is
+        // wherever the fallback did its job. It is not an EPUB-only shape: a
+        // producer that emits a text object per styled span writes the same
+        // page, and every bold word in the middle of a sentence is one.
+        //
+        // What an `ET` does mean is that the pen is put down. So the line is
+        // held open and the next glyph has to **continue** it — same baseline,
+        // same direction, and within half an em of where the last one ended —
+        // rather than merely land somewhere on the same line, which is what two
+        // cells of a table row do.
+        if let Some(line) = &mut self.current {
+            line.closed = true;
+        }
+    }
+}
+
+impl TextDevice {
+    /// A glyph shown, a Type 3 glyph's report where `type3` says so: its
+    /// character, on the line it continues or one of its own.
+    fn show(&mut self, glyph: &Glyph, state: &GraphicsState, type3: bool) {
         // Every glyph handed counts toward the next one's place, the ones
         // dropped among them ([`TextChar::glyph`]).
         let ordinal = self.shown;
@@ -2071,43 +2225,8 @@ impl Device for TextDevice {
                 artifact: self.artifacts > 0,
                 glyph: Some(ordinal),
                 show: glyph.show,
+                flags: painted(glyph, state, size, type3),
             });
-        }
-    }
-
-    /// The glyph a code with no text selects, where a fallback stands for
-    /// it ([`Unmapped::Glyph`]), and each glyph's extent, where a box option
-    /// builds a box from it ([`CharBoxes`]), so the default reading parses no
-    /// font program; and always the operator that showed each glyph, which
-    /// the interpreter counts and reads nothing for.
-    fn glyph_queries(&self) -> GlyphQueries {
-        GlyphQueries {
-            unmapped_glyph_ids: self.options.unmapped == Unmapped::Glyph,
-            extents: self.options.boxes != CharBoxes::EmBox,
-            // Every character says which operator drew it
-            // ([`TextChar::show`]), what a writer's unmerged spans read.
-            shows: true,
-        }
-    }
-
-    fn end_text(&mut self) {
-        // **A text object's end is not a line break.** It was, until gap 31's
-        // milestone 9 made this build produce the counter-example: a PDF string
-        // is bytes in *one* font, so `css-fonts-4` §5.3's per-character
-        // matching turns one paragraph into one `BT … ET` object per stretch of
-        // characters sharing a face — and a rule that broke a line at every
-        // `ET` broke that paragraph wherever its font changed, which is
-        // wherever the fallback did its job. It is not an EPUB-only shape: a
-        // producer that emits a text object per styled span writes the same
-        // page, and every bold word in the middle of a sentence is one.
-        //
-        // What an `ET` does mean is that the pen is put down. So the line is
-        // held open and the next glyph has to **continue** it — same baseline,
-        // same direction, and within half an em of where the last one ended —
-        // rather than merely land somewhere on the same line, which is what two
-        // cells of a table row do.
-        if let Some(line) = &mut self.current {
-            line.closed = true;
         }
     }
 }
@@ -2120,6 +2239,7 @@ mod tests {
 
     fn glyph(text: &str, x: f64, y: f64, size: f64) -> Glyph {
         Glyph {
+            bold: false,
             code: text.chars().next().map_or(0, u32::from),
             text: text.to_string(),
             transform: Matrix {
@@ -3908,6 +4028,7 @@ mod tests {
     /// and a glyph, so that a split is seen to keep them.
     fn drawn(text: &str, x: f64, ems: f64) -> TextChar {
         TextChar {
+            flags: Default::default(),
             inserted: false,
             text: text.into(),
             quad: upright(x, (0.0, -0.2, ems, 0.8)),

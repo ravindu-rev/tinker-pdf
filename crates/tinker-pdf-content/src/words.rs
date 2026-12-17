@@ -801,6 +801,7 @@ mod tests {
 
     fn ch(text: &str, quad: Quad) -> TextChar {
         TextChar {
+            flags: Default::default(),
             inserted: false,
             show: None,
             text: text.to_string(),

@@ -45,6 +45,7 @@ fn line_page(chars: usize) -> TextPage {
         .map(|at| {
             let x = 36.25 + at as f64 * advance;
             TextChar {
+                flags: Default::default(),
                 inserted: false,
                 show: None,
                 text: char::from(b'a' + (at % 26) as u8).to_string(),

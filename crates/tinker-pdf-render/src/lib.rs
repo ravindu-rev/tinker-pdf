@@ -12055,6 +12055,7 @@ mod tests {
             EventKind::BeginText => Event::BeginText,
             EventKind::ShowGlyph => Event::ShowGlyph {
                 glyph: Glyph {
+                    bold: false,
                     code: 65,
                     text: "A".to_string(),
                     transform: Matrix {

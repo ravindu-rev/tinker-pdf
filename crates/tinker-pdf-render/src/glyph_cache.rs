@@ -451,6 +451,7 @@ mod tests {
     /// The glyph shown at the page's user `(x, y)`, font 7, code 65, 20 points.
     fn glyph(x: f64, y: f64) -> tinker_pdf_content::Glyph {
         tinker_pdf_content::Glyph {
+            bold: false,
             font_id: 7,
             code: 65,
             transform: Matrix {

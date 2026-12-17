@@ -3158,10 +3158,12 @@ impl EventReader {
                     font_name: font_name.clone(),
                     // A command stream is a drawing's, and a drawing asks
                     // nothing of its glyphs (`Device::glyph_queries`) and
-                    // records no operator that showed one.
+                    // records no operator that showed one, nor its font's
+                    // weight.
                     glyph_id: None,
                     extent: None,
                     show: None,
+                    bold: false,
                 },
                 state: state.clone(),
             };
@@ -3594,6 +3596,7 @@ mod tests {
 
     fn glyph(code: u32, text: &str, baseline: Option<(f64, f64)>, font: u64) -> Glyph {
         Glyph {
+            bold: false,
             code,
             text: text.to_string(),
             transform: Matrix {

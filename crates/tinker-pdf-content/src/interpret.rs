@@ -422,6 +422,17 @@ pub trait FontSource {
         None
     }
 
+    /// Whether the named font states a bold weight, for [`Glyph::bold`]
+    /// (`docs/design/structured-text.md`, "Real bold from the font").
+    ///
+    /// Asked once per text-showing operator, in the scope the operator runs
+    /// in, as [`FontSource::font_name`] is. `false` — the default — where the
+    /// source says nothing of the font's weight.
+    fn font_bold(&self, font: &[u8]) -> bool {
+        let _ = font;
+        false
+    }
+
     /// The index of the glyph the named font's program selects for `code`
     /// (9.6.6.4, 9.7.4.2), for [`Glyph::glyph_id`]: `None` — the default —
     /// where the source selects no glyph of a program for the font.
@@ -4167,6 +4178,8 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
         let vertical = self.fonts.is_vertical(&font_name);
         let font_id = self.fonts.font_id(&font_name);
         let font_label = self.fonts.font_name(&font_name);
+        // Asked once an operator, in this scope, as the name is.
+        let font_bold = self.fonts.font_bold(&font_name);
         // Asked once an operator, and only of a device that wants it: the
         // font's ascent and descent are the font's, whichever glyph shows.
         let ascent_descent = if self.queries.extents {
@@ -4343,6 +4356,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                         glyph_id: None,
                         extent: None,
                         show: self.queries.shows.then_some(operator),
+                        bold: font_bold,
                     };
                     if !reported.text.is_empty() {
                         self.texts_handed = self.texts_handed.saturating_add(1);
@@ -4386,6 +4400,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                 glyph_id,
                 extent,
                 show: self.queries.shows.then_some(operator),
+                bold: font_bold,
             };
             if !glyph.text.is_empty() {
                 self.texts_handed = self.texts_handed.saturating_add(1);

@@ -157,6 +157,7 @@ fn hostile_text_round_trips_through_json_exactly() {
             quad,
             lines: vec![TextLine {
                 chars: vec![TextChar {
+                    flags: Default::default(),
                     inserted: false,
                     show: None,
                     text: hostile.to_string(),

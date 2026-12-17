@@ -51,7 +51,10 @@ pub struct FontRequest {
     /// (`/Flags` bit 3). A symbolic font substituted with a text face draws
     /// the wrong glyphs, so a provider may reasonably decline these.
     pub symbolic: bool,
-    /// Whether it is a bold weight, from `/Flags` bit 19 or the name.
+    /// Whether it is a bold weight: `/Flags` bit 19 (`ForceBold`), a name
+    /// that says bold, black or heavy, or a `/StemV` of 120 or more. The
+    /// descriptor's `/FontWeight` is [`FontRequest::weight`], which this does
+    /// not read, so the face a substitute is chosen by is what it was.
     pub bold: bool,
     /// Whether it is italic or oblique, from `/Flags` bit 7 or the name.
     pub italic: bool,
@@ -109,6 +112,11 @@ pub struct FontRequest {
     /// once, in ascending order: what a provider may require a face to draw
     /// (`docs/design/system-fonts.md`, "The order of evidence").
     pub characters: Vec<char>,
+    /// The weight the descriptor's `/FontWeight` states (9.8.1): from 100 to
+    /// 900, 400 normal and 700 bold, rounded to a whole number; `None` where
+    /// it states none, or a number outside that range. Read from the
+    /// descriptor the flags are read from, a composite font's descendant's.
+    pub weight: Option<u16>,
 }
 
 /// 9.8.2 table 123.
@@ -191,6 +199,13 @@ impl FontRequest {
             .and_then(|d| style_panose(doc, d))
             .map_or((None, None), |(class, panose)| (Some(class), Some(panose)));
 
+        // 9.8.1: one of 100 to 900, 400 normal and 700 bold.
+        let font_weight = descriptor
+            .as_dict()
+            .and_then(|d| d.get_number(doc.intern(b"FontWeight")))
+            .filter(|w| (100.0..=900.0).contains(w))
+            .map(|w| w.round() as u16);
+
         FontRequest {
             serif: flags & SERIF != 0,
             fixed_pitch: flags & FIXED_PITCH != 0,
@@ -203,9 +218,21 @@ impl FontRequest {
             character_collection,
             family_class,
             panose,
+            weight: font_weight,
             ..FontRequest::default()
         }
     }
+}
+
+/// Whether a font states a bold weight (`docs/design/structured-text.md`,
+/// "Real bold from the font"): its request's [`FontRequest::bold`] — the
+/// `ForceBold` flag, a name that says bold, black or heavy, a `/StemV` of 120
+/// or more — or a [`FontRequest::weight`] of 600 or more, the semibold
+/// weights and heavier, which a reader reads as bold. Reads the dictionary
+/// and its descriptor alone, not the font's mapped text.
+pub(crate) fn states_bold(doc: &CosDocument, font: &Dict) -> bool {
+    let described = FontRequest::described(doc, font);
+    described.bold || described.weight.is_some_and(|weight| weight >= 600)
 }
 
 /// The most codes of a composite font's `/ToUnicode` read for its mapped

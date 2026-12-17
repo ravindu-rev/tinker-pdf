@@ -1045,6 +1045,9 @@ pub(crate) struct ScopeFont {
     /// The font's ascent and descent, read on the first question a box
     /// option asks of it ([`FontSource::font_extent`]) and kept.
     extent: OnceLock<Option<(f64, f64)>>,
+    /// Whether the font states a bold weight, read on the first text-showing
+    /// operator that shows it ([`FontSource::font_bold`]) and kept.
+    bold: OnceLock<bool>,
 }
 
 /// What a Type 3 font's glyphs are drawn from (9.6.5), read once a scope on
@@ -4999,6 +5002,22 @@ impl FontSource for PageResources {
         (!name.is_empty()).then(|| Arc::from(name))
     }
 
+    /// Whether the font `font` names here states a bold weight
+    /// (`docs/design/structured-text.md`, "Real bold from the font"):
+    /// `fonts::states_bold` of its dictionary, a composite font's descriptor
+    /// its descendant's and a Type 3 font's read alike. Read once a scope and
+    /// kept; `false` for a name this scope does not define.
+    fn font_bold(&self, font: &[u8]) -> bool {
+        self.scope_font(font).is_some_and(|found| {
+            *found.bold.get_or_init(|| {
+                found
+                    .dict
+                    .as_dict()
+                    .is_some_and(|dict| fonts::states_bold(&self.doc, dict))
+            })
+        })
+    }
+
     /// The glyph a render draws for `code` in the font `font` names here:
     /// [`PageResources::selection`]'s, the embedded program's `cmap` through
     /// the code's character or the code, a `/CIDToGIDMap` through the CID, a
@@ -7653,6 +7672,7 @@ impl PageResources {
             type1: OnceLock::new(),
             type1_read: OnceLock::new(),
             extent: OnceLock::new(),
+            bold: OnceLock::new(),
         })
     }
 
