@@ -1160,10 +1160,13 @@ name.
     `SHLANA-10` and Hangul syllables on a face built from their jamo added,
     and `LEAST_GLYPHS` the count the corpus shapes to, on Linux, Windows and
     `wasm32-wasip1`.
-17. **FT-08.18a and FT-08.18b, the speed rows.** `benches/fonts.rs` shapes
-    through both models, a Kannada and a Tai Tham paragraph beside MS-04's;
-    the figures are taken in the timing phase and committed to
-    `baseline.json`.
+17. **FT-08.18a (landed) and FT-08.18b, the speed rows.** `benches/fonts.rs`
+    shapes through both models: MS-04's Devanagari paragraph and
+    `shape 1000 characters of Kannada` through the OpenType Indic model, and
+    `shape 1000 characters of Tai Tham` through the Universal Shaping
+    Engine's, each held before it is timed to a face that declares its
+    script; the two new operations are listed unmeasured in `baseline.json`,
+    and FT-08.18b takes the figures of all five in the timing phase.
 18. **FT-08.19, the close.** `every_section_this_crate_claims_is_whole` counts
     the Brahmic sections against what H-146 left in `TRIAGE`, and the row
     leaves the roadmap as the ruling has it.

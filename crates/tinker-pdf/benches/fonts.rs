@@ -4,7 +4,8 @@
 //! The harness, the sampling and the rules every name here keeps are
 //! `support/mod.rs`'s; `baseline.json`'s `fonts` list names these operations
 //! in this order. Each input is asserted before its operation is timed: every
-//! paragraph shapes to glyphs and no `.notdef`, the column to runs standing
+//! paragraph shapes to glyphs and no `.notdef`, each Brahmic one through a
+//! face that declares its script, the column to runs standing
 //! upright and sideways, every face has its glyph count, every glyph of
 //! every program yields an outline, each variable face's instance stands
 //! away from its default and draws every glyph but the space, and each
@@ -24,6 +25,8 @@ use tinker_pdf_font::{glyf, Cff, Outline, Sfnt};
 #[cfg(not(tinker_planning_baseline))]
 use tinker_pdf_font::{instance, Cff2};
 use tinker_pdf_shape::bidi::BaseDirection;
+#[cfg(not(tinker_planning_baseline))]
+use tinker_pdf_shape::{unicode::Script, Layout};
 use tinker_pdf_shape::{Plans, ShapedRun, Shaper};
 
 /// One call of a shaping operation: a [`Shaper`] over the face made with the
@@ -53,6 +56,26 @@ fn assert_shapes(face: &Sfnt<'_>, plans: &Plans, text: &str, script: &str) {
         !glyphs.contains(&0),
         "the {script} paragraph shapes to no .notdef"
     );
+}
+
+/// `face` declares `script` in its `GSUB` under one of the script's OpenType
+/// tags, which is what chooses the cluster model a run of it takes
+/// (`docs/design/shaping.md`, *The second cluster model*): Devanagari and
+/// Kannada are two of the nine scripts the OpenType Indic specifications
+/// define, and a face declaring one, under `dev2` or `deva`, `knd2` or
+/// `knda`, shapes it through the OpenType Indic model; Tai Tham, which none
+/// of them defines, takes the Universal Shaping Engine's under `lana`.
+#[cfg(not(tinker_planning_baseline))]
+fn assert_declares(face: &Sfnt<'_>, script: Script) {
+    let layout = Layout::parse(face);
+    let declared = layout.gsub().is_some_and(|gsub| {
+        let scripts = gsub.scripts();
+        script
+            .opentype_tags()
+            .into_iter()
+            .any(|tag| scripts.find(tag).is_some())
+    });
+    assert!(declared, "the {script:?} face declares its script");
 }
 
 /// One call of the column operation: `text` shaped as a column through the
@@ -341,6 +364,16 @@ fn fonts(c: &mut Criterion) {
             inputs::shape_face("devanagari/NotoSansDevanagari-Regular.ttf")
         })
     });
+    let kannada = LazyCell::new(|| {
+        face("NotoSansKannada-Regular.ttf", || {
+            inputs::shape_face("text-rendering-tests/fonts/NotoSansKannada-Regular.ttf")
+        })
+    });
+    let tai_tham = LazyCell::new(|| {
+        face("TestShapeLana.ttf", || {
+            inputs::shape_face("text-rendering-tests/fonts/TestShapeLana.ttf")
+        })
+    });
     let column = LazyCell::new(|| face("column-face.ttf", inputs::column_face));
     let cff = LazyCell::new(|| inputs::store().set("cff-programs.bundle", inputs::cff_programs));
     let variable_glyf = LazyCell::new(|| {
@@ -389,10 +422,43 @@ fn fonts(c: &mut Criterion) {
         let devanagari_text =
             inputs::store().text("devanagari-1000.txt", inputs::devanagari_paragraph);
         let plans = Plans::new();
+        #[cfg(not(tinker_planning_baseline))]
+        assert_declares(&face, Script::Devanagari);
         assert_shapes(&face, &plans, &devanagari_text, "Devanagari");
         op.iter(move || {
             for _ in 0..8 {
                 black_box(shape(&face, &plans, &devanagari_text));
+            }
+        });
+    });
+    // FT-08.18a: beside MS-04's three, a Kannada paragraph through the
+    // OpenType Indic model, as Devanagari's is, and a Tai Tham one through
+    // the Universal Shaping Engine's, each through the face whose
+    // text-rendering-tests cases its script is held to, as many calls an
+    // iteration as the Devanagari paragraph's.
+    group.operation("shape 1000 characters of Kannada", |op| {
+        let face = Sfnt::parse(&kannada).expect("Noto Sans Kannada parses");
+        let kannada_text = inputs::store().text("kannada-1000.txt", inputs::kannada_paragraph);
+        let plans = Plans::new();
+        #[cfg(not(tinker_planning_baseline))]
+        assert_declares(&face, Script::Kannada);
+        assert_shapes(&face, &plans, &kannada_text, "Kannada");
+        op.iter(move || {
+            for _ in 0..8 {
+                black_box(shape(&face, &plans, &kannada_text));
+            }
+        });
+    });
+    group.operation("shape 1000 characters of Tai Tham", |op| {
+        let face = Sfnt::parse(&tai_tham).expect("TestShapeLana parses");
+        let tai_tham_text = inputs::store().text("tai-tham-1000.txt", inputs::tai_tham_paragraph);
+        let plans = Plans::new();
+        #[cfg(not(tinker_planning_baseline))]
+        assert_declares(&face, Script::TaiTham);
+        assert_shapes(&face, &plans, &tai_tham_text, "Tai Tham");
+        op.iter(move || {
+            for _ in 0..8 {
+                black_box(shape(&face, &plans, &tai_tham_text));
             }
         });
     });
