@@ -178,6 +178,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "created_links_are_the_same_bytes_on_every_target",
     },
+    // The text of every annotation of the subtype fixture page, written as
+    // JSON (FT-27.3).
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "annotation_text_is_stable_across_targets",
+    },
     // The archival packet's hash.
     Fingerprint {
         file: "crates/tinker-pdf/tests/pdfa_writer.rs",

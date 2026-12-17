@@ -446,6 +446,20 @@ helper and its SHA-256 to a committed value (`CREATED_LINKS`): each
 annotation's `/Rect`, `/QuadPoints` and `/URI` action. Before it hashes, it
 holds five links to be written and one reported for a host outside ASCII.
 
+**An annotation's text is pinned by its JSON.**
+`annotation_text_is_stable_across_targets` reads every annotation of the
+subtype fixture page `annotation_text.rs` reads — one of each subtype but
+`/Popup`, a pop-up, a hidden one, a two-state one and a marked sequence —
+through `Page::annotation_text`, writes each answer as `TextWriter`'s JSON in
+the page's text frame, or the reason it is not drawn, and hashes them in
+`/Annots` order to a committed value (`ANNOTATION_TEXT`). Each character's
+box is arithmetic on the appearance's matrix, 12.5.5's fit and Helvetica's
+standard widths, which every build compiles in, so a default build and a
+`bundled-fonts` one write the same bytes. Before it hashes, it holds every
+drawn annotation to read the text its appearance writes and the pop-up and
+the hidden one to be refused, so a page that stops reading fails rather than
+becoming the pin.
+
 **The engine's own sRGB profile** is pinned as bytes too:
 `the_first_party_srgb_profile_is_one_byte_string_on_every_target` holds the
 SHA-256 of `tinker_pdf::SRGB_PROFILE` to a committed value. The profile is

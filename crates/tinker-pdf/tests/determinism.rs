@@ -56,6 +56,7 @@
 //! may paint and is checked against it before it is hashed. A page that
 //! stops drawing fails here rather than quietly becoming the new baseline.
 
+mod annotation_support;
 mod written_support;
 
 use std::sync::Arc;
@@ -7170,6 +7171,80 @@ fn created_links_are_the_same_bytes_on_every_target() {
          disagree, this is a determinism bug; if the writer changed on purpose, \
          read the document first, then paste:\n\n\
          const CREATED_LINKS: &str = \"{hash}\";\n"
+    );
+}
+
+// ---- an annotation's text (FT-27.3) --------------------------------------------
+
+/// What `annotation_text_is_stable_across_targets` hashes: the text of every
+/// annotation of the subtype fixture page, recorded from the first target it
+/// runs on, which prints the line to paste, and held on every other.
+const ANNOTATION_TEXT: &str = "f644d57f4769aa616f0c47b75ef42e4117936de0c9c5dfd91a1a3006a02eadec";
+
+/// **An annotation's text is the same bytes on every target** (FT-27.3): for
+/// every annotation of the subtype fixture page FT-27.1's tests read
+/// (`annotation_support`), in `/Annots` order, `Page::annotation_text`'s
+/// answer written by `TextWriter` as JSON in the page's text frame, or the
+/// reason it is not drawn, hashed together to a committed value. Each
+/// character's box, origin and size is arithmetic on the appearance's matrix,
+/// 12.5.5's fit and Helvetica's standard widths, the AFM tables every build
+/// compiles in, so a default build and a `bundled-fonts` one write the same
+/// bytes. Before it hashes, it holds every drawn annotation to read the text
+/// its appearance writes, the pop-up and the hidden one to be refused, and
+/// the two-state one to read its `/AS` state, so a page that stops reading
+/// fails rather than becoming the pin.
+#[test]
+fn annotation_text_is_stable_across_targets() {
+    use annotation_support::{page_of_every_kind, HIDDEN, MARKED, POPUP, STATES, SUBTYPES};
+    use tinker_pdf::{RenderPartError, TextFormat, TextWriter};
+
+    let document = Document::open(page_of_every_kind()).expect("it opens");
+    let page = document.page(0).expect("a page");
+    let count = page.annotations().len();
+    assert_eq!(count, MARKED + 1);
+    let frame = page.text_frame();
+    let mut answers = Vec::new();
+    for at in 0..count {
+        answers.extend_from_slice(format!("annotation {at}").as_bytes());
+        answers.push(0);
+        match page.annotation_text(at) {
+            Ok(text) => {
+                let expected = match at {
+                    STATES => "On state",
+                    MARKED => "Marked",
+                    _ => SUBTYPES.get(at).copied().unwrap_or("?"),
+                };
+                assert_eq!(
+                    text.plain_text(),
+                    format!("{expected}\n"),
+                    "annotation {at}"
+                );
+                assert!(
+                    text.warnings.is_empty(),
+                    "annotation {at}: {:?}",
+                    text.warnings
+                );
+                let mut writer = TextWriter::new(TextFormat::Json);
+                writer.page(&frame, &text);
+                let json = writer.finish();
+                answers.extend_from_slice(&(json.len() as u64).to_be_bytes());
+                answers.extend_from_slice(json.as_bytes());
+            }
+            Err(RenderPartError::AnnotationNotDrawn { index, why }) => {
+                assert!(at == POPUP || at == HIDDEN, "annotation {at}: {why:?}");
+                assert_eq!(index, at);
+                answers.extend_from_slice(format!("not drawn: {why:?}").as_bytes());
+            }
+            Err(other) => panic!("annotation {at}: {other}"),
+        }
+    }
+    let hash = sha(&answers);
+    assert_eq!(
+        hash, ANNOTATION_TEXT,
+        "the annotations' text is not the bytes it was. If two targets \
+         disagree, this is a determinism bug; if the extraction changed on \
+         purpose, read the JSON first, then paste:\n\n\
+         const ANNOTATION_TEXT: &str = \"{hash}\";\n"
     );
 }
 
