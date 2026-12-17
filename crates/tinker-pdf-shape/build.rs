@@ -30,12 +30,14 @@
 //! - `BidiMirroring.txt` is `Bidi_Mirroring_Glyph`, rule L4.
 //! - `Scripts.txt` is UAX #24's `Script` property, which is what itemization
 //!   splits a paragraph on.
-//! - `UnicodeData.txt` is `Canonical_Decomposition_Mapping` (field 5) and
-//!   `General_Category` (field 2), of which `Ps` and `Pi` are kept — which
-//!   marks open something — `Mn`, `Mc` and `Me`: which characters are
-//!   marks, so a grapheme cluster's orientation can be read — and `Lo`, `Po`,
-//!   `So`, `Sc` and `Zs`, the five the Universal Shaping Engine's character
-//!   classification reads besides the marks.
+//! - `UnicodeData.txt` is `Canonical_Decomposition_Mapping` (field 5),
+//!   `Canonical_Combining_Class` (field 3), which puts a decomposed run's
+//!   marks in canonical order, and `General_Category` (field 2), of which
+//!   `Ps` and `Pi` are kept — which marks open something — `Mn`, `Mc` and
+//!   `Me`: which characters are marks, so a grapheme cluster's orientation
+//!   can be read — and `Lo`, `Po`, `So`, `Sc` and `Zs`, the five the
+//!   Universal Shaping Engine's character classification reads besides the
+//!   marks.
 //! - `PropertyValueAliases.txt` supplies each script's ISO 15924 code, which
 //!   is where an OpenType script tag comes from. See
 //!   [`crate::unicode::Script::opentype_tag`] for what that derivation does
@@ -102,6 +104,7 @@ fn main() {
     joining(&data, &mut out);
     indic(&data, &mut out);
     decomposition(&data, &mut out);
+    combining_classes(&data, &mut out);
     opening_punctuation(&data, &mut out);
     marks(&data, &mut out);
     general_classes(&data, &mut out);
@@ -586,6 +589,60 @@ fn decomposition(data: &Path, out: &mut String) {
     out.push_str("];\n");
 }
 
+/// `Canonical_Combining_Class` where it is not 0, from field 3 of
+/// `UnicodeData.txt`, as merged ranges of one class.
+///
+/// The Unicode Standard's §3.11 orders a decomposed run's marks by it: D108's
+/// reorderable pair is two adjacent characters whose first class is greater
+/// than the second and the second not 0, and the Canonical Ordering Algorithm
+/// exchanges such pairs until none is left. A class of 0 — every starter, and
+/// every code point the file does not list — is never moved, so only the
+/// others are compiled. A range row of the file (`<..., First>` and its
+/// `Last>`) carries class 0, and one that took another class stops the build
+/// rather than being read as its two ends.
+fn combining_classes(data: &Path, out: &mut String) {
+    let text = read(&data.join("UnicodeData.txt"));
+    let mut map: BTreeMap<u32, String> = BTreeMap::new();
+    for line in text.lines() {
+        let line = line.trim_end_matches('\r');
+        let fields: Vec<&str> = line.split(';').collect();
+        let (Some(code), Some(name), Some(class)) = (fields.first(), fields.get(1), fields.get(3))
+        else {
+            continue;
+        };
+        let class: u8 = class
+            .trim()
+            .parse()
+            .unwrap_or_else(|e| panic!("{class:?} at {code} is not a combining class ({e})"));
+        if class == 0 {
+            continue;
+        }
+        assert!(
+            !name.ends_with(", First>") && !name.ends_with(", Last>"),
+            "UnicodeData.txt has a range of combining class {class} at {code}"
+        );
+        map.insert(hex(code), class.to_string());
+    }
+    assert!(
+        map.get(&0x0301).map(String::as_str) == Some("230")
+            && map.get(&0x1A60).map(String::as_str) == Some("9"),
+        "UnicodeData.txt yielded no combining classes for U+0301 and U+1A60"
+    );
+    let merged = ranges(&map);
+    let mut body = String::new();
+    for (first, last, class) in &merged {
+        let _ = writeln!(body, "    ({first:#x}, {last:#x}, {class}),");
+    }
+    let _ = writeln!(
+        out,
+        "/// The {} ranges of one non-zero `Canonical_Combining_Class`, {} code \
+         points, from field 3 of the vendored `UnicodeData.txt`, sorted.\n\
+         pub(crate) static CANONICAL_COMBINING_CLASS: &[(u32, u32, u8)] = &[\n{body}];",
+        merged.len(),
+        map.len()
+    );
+}
+
 /// The characters whose `General_Category` is `Ps` (an opening bracket, or a
 /// low-9 quotation mark) or `Pi` (an initial quotation mark), from field 2 of
 /// `UnicodeData.txt`, sorted.
@@ -774,12 +831,6 @@ fn vertical_orientation(data: &Path, out: &mut String) {
     emit(out, "VERTICAL_ORIENTATION", "VerticalOrientation", &merged);
 }
 
-/// One character's canonical decomposition, appended to `out`.
-///
-/// The depth cap is a bound rather than a guess: the UCD states that
-/// canonical decomposition terminates, and a file that made it cycle should
-/// fail the build rather than exhaust the stack (ruling 1's posture, applied
-/// to a build script).
 /// `Default_Ignorable_Code_Point`, from `DerivedCoreProperties.txt`, as
 /// merged ranges.
 ///
@@ -822,6 +873,12 @@ fn default_ignorable(data: &Path, out: &mut String) {
     );
 }
 
+/// One character's canonical decomposition, appended to `out`.
+///
+/// The depth cap is a bound rather than a guess: the UCD states that
+/// canonical decomposition terminates, and a file that made it cycle should
+/// fail the build rather than exhaust the stack (ruling 1's posture, applied
+/// to a build script).
 fn expand(code: u32, direct: &BTreeMap<u32, Vec<u32>>, depth: usize, out: &mut Vec<u32>) {
     match direct.get(&code) {
         Some(parts) if depth < 32 => {

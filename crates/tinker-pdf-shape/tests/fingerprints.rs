@@ -1622,7 +1622,7 @@ fn unescape(text: &str) -> String {
 /// repository: ask what a check actually covers, not what its name says it
 /// covers. Two tests named `..._on_every_target` had exactly one target for
 /// the same class of reason.
-const SHAPING: &str = "8ee81ffd23b8b921";
+const SHAPING: &str = "d403f97d6c1eec44";
 const BIDI: &str = "d77c9e938eb9c996";
 
 /// The vertical fingerprint (FT-07b.8): [`vertical_cases`]' columns. A run's

@@ -811,9 +811,11 @@ const MAX_DELTA: i32 = 1;
 ///   their sequence.
 /// - **Positioning accounts for six**, five in `x` and one in `y`, all of
 ///   them in Tai Tham.
-/// - **Canonical ordering.** The decomposition above is not NFD: the
-///   `Canonical_Combining_Class` sort is not applied. No case here is known to
-///   need it, which is why it is a gap rather than a cause.
+/// - **Canonical ordering accounts for none.** A Brahmic run's marks are put
+///   in canonical order after the decomposition above, so the run reaches the
+///   cluster model in NFD wherever the face draws every part. The eight cases
+///   typed out of that order pass as typed
+///   ([`the_cases_typed_out_of_canonical_order_keep_their_rows`]).
 /// - The syllable rule, stated as a simplification in `crate::universal`. Its
 ///   categories are USE's own classes; the grammar that reads them is
 ///   `docs/design/shaping.md`'s *The cluster grammar*, and the `set` column
@@ -1768,8 +1770,12 @@ fn combining_classes() -> BTreeMap<u32, u8> {
 /// `text` in canonical order: every adjacent pair whose first class is
 /// greater than the second, and the second not 0, exchanged until no such
 /// pair is left — the Unicode Standard's canonical ordering, over the text
-/// as typed. This crate decomposes nothing before `cmap`, so the text as
-/// typed stands in for the text decomposed.
+/// as typed, pair by pair as the standard states it rather than as the
+/// crate sorts. The cluster model decomposes a Brahmic run before it orders
+/// it, and every character of the corpus's Brahmic sections that decomposes
+/// — Balinese and Kannada vowels — decomposes into characters of class 0,
+/// which the ordering never moves, so the text as typed orders as the text
+/// decomposed does.
 fn canonical_order(text: &str, classes: &BTreeMap<u32, u8>) -> String {
     let class = |c: char| classes.get(&u32::from(c)).copied().unwrap_or(0);
     let mut chars: Vec<char> = text.chars().collect();
@@ -1800,21 +1806,32 @@ fn reproduces(ours: &[(u16, i32, i32)], expected: &[(Option<u16>, i32, i32)]) ->
         })
 }
 
-/// FT-08.2's price of canonical ordering, which H-145 reads: each runnable
-/// case's text put in canonical order and shaped through [`shaped`], each
-/// section's cases gained and lost against the text as typed — the cases
-/// [`PASSING`] counts — printed by id. No engine code changes: the probe
-/// orders the text it hands the suite's own shaping.
+/// The cases of the corpus typed out of canonical order: each a Tai Tham
+/// class-230 mark typed before `SAKOT` (U+1A60, class 9).
+const OUT_OF_CANONICAL_ORDER: [&str; 8] = [
+    "SHLANA-2/14",
+    "SHLANA-3/2",
+    "SHLANA-6/3",
+    "SHLANA-6/7",
+    "SHLANA-7/3",
+    "SHLANA-7/4",
+    "SHLANA-7/6",
+    "SHLANA-10/21",
+];
+
+/// Canonical ordering loses no case (FT-08.16, H-145): the shaper puts a
+/// Brahmic run's marks in canonical order, which the owner's ruling lets it
+/// do only where that loses no case [`PASSING`] counts. The runnable cases
+/// whose text the standard's ordering moves are exactly
+/// [`OUT_OF_CANONICAL_ORDER`]'s eight, each reproduces its fixture, and each
+/// shapes, glyph for glyph and position for position, as its text typed in
+/// canonical order does. A case typed out of order that no longer reproduces
+/// its fixture, or a new one, fails here by name.
 #[test]
-#[ignore = "a measurement H-145 reads, run by name"]
-fn canonical_ordering_price() {
+fn the_cases_typed_out_of_canonical_order_keep_their_rows() {
     let classes = combining_classes();
-    println!("RAN canonical_ordering_price");
-    let mut totals = (0usize, 0usize, 0usize);
-    for (section, cases) in runnable() {
-        let mut gained: Vec<String> = Vec::new();
-        let mut lost: Vec<String> = Vec::new();
-        let mut moved = 0usize;
+    let mut moved: Vec<String> = Vec::new();
+    for (_, cases) in runnable() {
         for case in &cases {
             if case.no_crash {
                 continue;
@@ -1823,7 +1840,7 @@ fn canonical_ordering_price() {
             if ordered == case.render {
                 continue;
             }
-            moved += 1;
+            moved.push(case.id.clone());
             let bytes = font_bytes(&case.font);
             let face = Sfnt::parse(&bytes).expect("a fixture font is a valid sfnt");
             let cff = face
@@ -1834,37 +1851,33 @@ fn canonical_ordering_price() {
                 .iter()
                 .map(|(name, x, y)| (glyph_named(&face, cff.as_ref(), name), *x, *y))
                 .collect();
-            let before = reproduces(&shaped(&face, cff.as_ref(), &case.render), &expected);
-            let after = reproduces(&shaped(&face, cff.as_ref(), &ordered), &expected);
-            match (before, after) {
-                (false, true) => gained.push(case.id.clone()),
-                (true, false) => lost.push(case.id.clone()),
-                _ => {}
-            }
+            let typed = shaped(&face, cff.as_ref(), &case.render);
+            assert!(
+                reproduces(&typed, &expected),
+                "{}, typed out of canonical order, no longer reproduces its fixture",
+                case.id
+            );
+            assert_eq!(
+                typed,
+                shaped(&face, cff.as_ref(), &ordered),
+                "{} shapes otherwise than its text in canonical order",
+                case.id
+            );
         }
-        println!(
-            "{section}: {moved} reordered, {} gained {gained:?}, {} lost {lost:?}",
-            gained.len(),
-            lost.len()
-        );
-        totals = (
-            totals.0 + moved,
-            totals.1 + gained.len(),
-            totals.2 + lost.len(),
-        );
     }
-    println!(
-        "canonical_ordering_price: {} reordered, {} gained, {} lost",
-        totals.0, totals.1, totals.2
+    assert_eq!(
+        moved, OUT_OF_CANONICAL_ORDER,
+        "the cases typed out of canonical order moved"
     );
 }
 
-/// The ordering the probe applies is the canonical one: a pair out of
-/// class order is exchanged, a starter (class 0) is never crossed, and text
-/// already in order is left alone. `SAKOT` (U+1A60, class 9) after a
-/// class-230 mark is the pair the note under FT-08.2 names.
+/// The suite's own ordering, which [`the_cases_typed_out_of_canonical_order_keep_their_rows`]
+/// reads the corpus with, is the canonical one: a pair out of class order is
+/// exchanged, a starter (class 0) is never crossed, and text already in
+/// order is left alone. A class-230 mark before `SAKOT` (U+1A60, class 9) is
+/// the pair every case typed out of order holds.
 #[test]
-fn the_probe_orders_text_canonically() {
+fn the_suites_own_ordering_is_canonical() {
     let classes = combining_classes();
     assert_eq!(classes.get(&0x0301), Some(&230));
     assert_eq!(classes.get(&0x1A60), Some(&9));

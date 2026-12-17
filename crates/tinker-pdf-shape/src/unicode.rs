@@ -829,11 +829,10 @@ impl Script {
 ///
 /// # What this is and is not
 ///
-/// It is **not** NFD. NFD is this followed by the canonical ordering of
-/// `Canonical_Combining_Class`, and that second half is not done: nothing in
-/// the vendored corpus reaches a cluster whose parts are out of canonical
-/// order, and a sort applied on the strength of a guess would reorder marks
-/// this crate has no fixture for. `docs/features/fonts.md` records the gap.
+/// It is **not** NFD on its own. NFD is this followed by the canonical
+/// ordering of `Canonical_Combining_Class`, which is [`canonical_order`]'s:
+/// `crate::shape` applies both, in that order, to a run the cluster model
+/// shapes.
 ///
 /// Hangul syllables decompose too, and **not here**: the Unicode Standard's
 /// §3.12 states their mapping arithmetically and `UnicodeData.txt` lists none,
@@ -846,6 +845,64 @@ pub(crate) fn canonical_decomposition(c: char) -> Option<&'static [char]> {
         .ok()
         .and_then(|at| CANONICAL_DECOMPOSITION.get(at))
         .map(|(_, parts)| *parts)
+}
+
+/// A character's `Canonical_Combining_Class`, from field 3 of the vendored
+/// `UnicodeData.txt`: 0 for a starter and for every code point the file does
+/// not list, which is the property's own default.
+#[must_use]
+pub(crate) fn combining_class(c: char) -> u8 {
+    lookup(CANONICAL_COMBINING_CLASS, c as u32, 0)
+}
+
+/// Puts each run of characters whose [`combining_class`] is not 0 in
+/// canonical order: the Unicode Standard's §3.11 Canonical Ordering
+/// Algorithm, which exchanges every reorderable pair (D108) — two adjacent
+/// characters whose first class is greater than the second, the second not
+/// 0 — until none is left.
+///
+/// Exchanging until none is left is a stable sort of each run by class, and
+/// that is how it is done: a run already in order is read once and left
+/// alone, and any other is sorted with the crate's one stable sort, so a run
+/// of `n` marks costs on the order of `n log n` comparisons where exchanging
+/// pairs one at a time costs `n²`. A starter (class 0) is never moved and
+/// never crossed, and marks of one class keep the order they were typed in.
+///
+/// Every character keeps the cluster it stands for, except that a run the
+/// ordering changes takes the smallest cluster in it, as
+/// `crate::buffer::Buffer::reorder` gives a range it reorders: the run's
+/// clusters stay monotonic, and the cluster they share stands for the whole
+/// of the run's text.
+pub(crate) fn canonical_order(characters: &mut [(char, u32)]) {
+    let marks =
+        |a: &(char, u32), b: &(char, u32)| combining_class(a.0) != 0 && combining_class(b.0) != 0;
+    for run in characters.chunk_by_mut(marks) {
+        let in_order = run.windows(2).all(|pair| match pair {
+            [a, b] => {
+                compared();
+                combining_class(a.0) <= combining_class(b.0)
+            }
+            _ => true,
+        });
+        if in_order {
+            continue;
+        }
+        crate::sort::by(run, |a, b| {
+            compared();
+            combining_class(a.0).cmp(&combining_class(b.0))
+        });
+        let cluster = run.iter().map(|(_, cluster)| *cluster).min().unwrap_or(0);
+        for (_, at) in run.iter_mut() {
+            *at = cluster;
+        }
+    }
+}
+
+/// One comparison of two characters' classes by [`canonical_order`], counted
+/// on the thread that made it where the crate's tests are built.
+fn compared() {
+    #[cfg(test)]
+    tests::COMPARISONS.with(|comparisons| comparisons.set(comparisons.get() + 1));
 }
 
 /// A precomposed Hangul syllable's conjoining jamo — its leading consonant,
@@ -1067,6 +1124,13 @@ pub fn default_ignorable(c: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{bidi_class, bracket, mirrored, script, BidiClass, BracketKind, Script};
+    use std::cell::Cell;
+
+    std::thread_local! {
+        /// How many class comparisons [`super::canonical_order`] made on this
+        /// thread.
+        pub(super) static COMPARISONS: Cell<usize> = const { Cell::new(0) };
+    }
 
     #[test]
     fn the_classes_of_the_characters_uax9s_own_examples_use() {
@@ -1288,6 +1352,151 @@ mod tests {
         }
         // And the canonical table holds none, which is why this is separate.
         assert_eq!(super::canonical_decomposition('\u{D4DB}'), None);
+    }
+
+    /// `text`'s characters, each with its byte offset as its cluster: what
+    /// `crate::shape` hands [`super::canonical_order`] for a run of text
+    /// nothing in which decomposes.
+    fn typed(text: &str) -> Vec<(char, u32)> {
+        text.char_indices()
+            .map(|(at, c)| (c, u32::try_from(at).expect("a short text")))
+            .collect()
+    }
+
+    /// FT-08.16: canonical ordering, the Unicode Standard's §3.11, over the
+    /// classes field 3 of `UnicodeData.txt` gives.
+    ///
+    /// The reorderable pair (D108) is exchanged — Tai Tham's class-230 marks
+    /// typed before `SAKOT` (U+1A60, class 9), the shape of every corpus case
+    /// typed out of canonical order (`docs/design/shaping.md`, *Canonical
+    /// ordering*) — and nothing else moves: a starter is never crossed, marks
+    /// of one class keep their typed order, and text in order keeps its
+    /// clusters. A run the ordering changes takes its smallest cluster. And
+    /// the comparisons it makes over 4 096 marks in descending class order
+    /// are at most five times those over 1 024, where exchanging pairs one at
+    /// a time would make sixteen times as many.
+    #[test]
+    fn marks_are_put_in_canonical_order() {
+        use super::{canonical_order, combining_class, CANONICAL_COMBINING_CLASS};
+
+        for (c, class) in [
+            ('a', 0),
+            ('\u{0301}', 230),
+            ('\u{0323}', 220),
+            ('\u{0328}', 202),
+            ('\u{1A60}', 9),
+            ('\u{1A75}', 230),
+            ('\u{1A76}', 230),
+            ('\u{1A7A}', 230),
+            ('\u{1A7F}', 220),
+            ('\u{0F71}', 129),
+            ('\u{0CBC}', 7),
+            ('\u{0CCD}', 9),
+            ('\u{0CC2}', 0),
+            ('\u{D4DB}', 0),
+            ('\u{10FFFF}', 0),
+        ] {
+            assert_eq!(combining_class(c), class, "{c:?}");
+        }
+
+        // `SHLANA-7/4`, U+1A37 U+1A76 U+1A60 U+1A3E U+1A63: the class-230
+        // mark and `SAKOT` exchanged, the two taking the first one's cluster.
+        let mut run = typed("\u{1A37}\u{1A76}\u{1A60}\u{1A3E}\u{1A63}");
+        canonical_order(&mut run);
+        assert_eq!(
+            run,
+            [
+                ('\u{1A37}', 0),
+                ('\u{1A60}', 3),
+                ('\u{1A76}', 3),
+                ('\u{1A3E}', 9),
+                ('\u{1A63}', 12)
+            ]
+        );
+        // `SHLANA-2/14`: its first class-230 mark and `SAKOT` exchanged, and
+        // its second `SAKOT` and class-230 mark, a consonant between them,
+        // left where they are.
+        let mut run =
+            typed("\u{1A3E}\u{1A6F}\u{1A76}\u{1A60}\u{1A36}\u{1A60}\u{1A45}\u{1A75}\u{1A63}");
+        canonical_order(&mut run);
+        let order: String = run.iter().map(|(c, _)| *c).collect();
+        assert_eq!(
+            order,
+            "\u{1A3E}\u{1A6F}\u{1A60}\u{1A76}\u{1A36}\u{1A60}\u{1A45}\u{1A75}\u{1A63}"
+        );
+        let clusters: Vec<u32> = run.iter().map(|(_, cluster)| *cluster).collect();
+        assert_eq!(clusters, [0, 3, 6, 6, 12, 15, 18, 21, 24]);
+        // `SHLANA-10/21` types U+1A75, another class-230 mark, before `SAKOT`.
+        let mut run = typed("\u{1A3B}\u{1A66}\u{1A75}\u{1A60}\u{1A36}");
+        canonical_order(&mut run);
+        let order: String = run.iter().map(|(c, _)| *c).collect();
+        assert_eq!(order, "\u{1A3B}\u{1A66}\u{1A60}\u{1A75}\u{1A36}");
+
+        // Text in canonical order is left as it is, clusters and all.
+        for text in [
+            "\u{1A37}\u{1A60}\u{1A76}\u{1A3E}",
+            "a\u{0323}\u{0301}",
+            // Marks of one class keep their typed order.
+            "a\u{0301}\u{0300}",
+            "\u{1A20}\u{1A75}\u{1A76}",
+            // A starter between two marks is never crossed.
+            "\u{0301}a\u{0323}",
+            "\u{1A76}\u{1A37}\u{1A60}",
+        ] {
+            let mut run = typed(text);
+            canonical_order(&mut run);
+            assert_eq!(run, typed(text), "{text:?}");
+        }
+        // Three marks out of order sort fully, the equal classes' order kept,
+        // and the run takes its smallest cluster.
+        let mut run = typed("a\u{0301}\u{0328}\u{0300}\u{0323}b");
+        canonical_order(&mut run);
+        assert_eq!(
+            run,
+            [
+                ('a', 0),
+                ('\u{0328}', 1),
+                ('\u{0323}', 1),
+                ('\u{0301}', 1),
+                ('\u{0300}', 1),
+                ('b', 9)
+            ]
+        );
+
+        // The comparisons over runs of marks in descending class order: every
+        // class the table holds, from the highest down, spread evenly over
+        // the run.
+        let mut classes: Vec<(u8, char)> = Vec::new();
+        for (first, _, class) in CANONICAL_COMBINING_CLASS {
+            if !classes.iter().any(|(seen, _)| seen == class) {
+                let c = char::from_u32(*first).expect("a listed code point is a character");
+                classes.push((*class, c));
+            }
+        }
+        classes.sort_unstable_by_key(|(class, _)| std::cmp::Reverse(*class));
+        assert!(classes.len() > 50, "{} classes", classes.len());
+        let comparisons = |count: usize| {
+            let mut run: Vec<(char, u32)> = (0..count)
+                .map(|at| {
+                    let (_, c) = classes[at * classes.len() / count];
+                    (c, u32::try_from(at).expect("a short run"))
+                })
+                .collect();
+            let before = COMPARISONS.with(Cell::get);
+            canonical_order(&mut run);
+            let made = COMPARISONS.with(Cell::get) - before;
+            assert!(
+                run.windows(2)
+                    .all(|pair| combining_class(pair[0].0) <= combining_class(pair[1].0)),
+                "{count} marks are in canonical order"
+            );
+            made
+        };
+        let (fewer, more) = (comparisons(1024), comparisons(4096));
+        assert!(
+            more <= fewer * 5,
+            "{more} comparisons over 4 096 marks, {fewer} over 1 024"
+        );
     }
 
     /// `Ps` and `Pi` from `UnicodeData.txt`: every opening bracket rule N0

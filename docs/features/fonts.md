@@ -1613,7 +1613,8 @@ What it does:
   (`tests/synthetic.rs`'s `a_confined_feature_does_not_reach_across_a_cluster`
   holds both), a reph moved to the end of its syllable after the
   orthographic unit group, as *Glyph reordering* has it, the canonical
-  decomposition of a Brahmic character that has one, and
+  decomposition of a Brahmic character that has one and the canonical
+  ordering of the marks after it, and
   one reordering pause that moves a pre-base glyph to the front of its
   syllable — over the glyphs, through a category each one carries from the
   character it came from, so a conjunct formed before the pause is still
@@ -2408,7 +2409,7 @@ holds none yet:
 | Hebrew, Arabic and every other bidirectional script, for **direction only** | `BidiTest.txt` and `BidiCharacterTest.txt` in full — 861 948 resolutions — both again through `bidi::order_units` (the drawing direction for a line given as units), and every visual order `BidiCharacterTest.txt` states read back through `bidi::logical_order`, the entry point text extraction calls (ruling 14). This says the levels and the visual order are right; it says nothing about the glyphs |
 | Arabic *shaping* | `SHARAN-1`: six words of Urdu in Nasta‘līq, reproduced glyph for glyph and position for position. It is the corpus's only Arabic-script section, so joining, `rlig` and cursive attachment are adjudicated **for one face of one style of one language**. Naskh, and the vowelled Arabic of a Qur'an, have no fixture here |
 | Balinese, Kannada, Tai Tham | `SHBALI`, `SHKNDA`, `SHLANA`: 333 cases. `crates/tinker-pdf-shape/tests/text_rendering.rs`'s `PASSING` holds the number reproduced per section and is a ratchet — it may rise and may not fall — and its `TRIAGE` says of each remaining failure whether the glyph *set*, their *order* or only a *position* is wrong |
-| Every other Brahmic and Southeast Asian script — Devanagari, Bengali, Gujarati, Gurmukhi, Malayalam, Odia, Sinhala, Tamil, Telugu, Myanmar, Khmer, Lao, Thai, Javanese, Sundanese, Tibetan, Tagalog and the rest — and Syriac, N'Ko, Mongolian, Adlam, Thaana, Mandaic, Hanifi Rohingya, Phags-pa | **shaped, and unverified.** The cluster models run over them: the OpenType Indic model's syllables over Devanagari, Bengali, Gujarati, Gurmukhi, Malayalam, Odia, Tamil and Telugu where the face declares the script, and the Universal Shaping Engine's elsewhere, driven by the Unicode properties — and so does the canonical decomposition, which reaches every two-part vowel in Devanagari, Bengali, Oriya, Tamil, Telugu, Malayalam and Sinhala. No fixture in either vendored corpus contains a face for any of them, and none in their upstreams or in HarfBuzz's suite is one ruling 13 admits (below). What that produces is deterministic and plausible; nothing in this repository says it is right |
+| Every other Brahmic and Southeast Asian script — Devanagari, Bengali, Gujarati, Gurmukhi, Malayalam, Odia, Sinhala, Tamil, Telugu, Myanmar, Khmer, Lao, Thai, Javanese, Sundanese, Tibetan, Tagalog and the rest — and Syriac, N'Ko, Mongolian, Adlam, Thaana, Mandaic, Hanifi Rohingya, Phags-pa | **shaped, and unverified.** The cluster models run over them: the OpenType Indic model's syllables over Devanagari, Bengali, Gujarati, Gurmukhi, Malayalam, Odia, Tamil and Telugu where the face declares the script, and the Universal Shaping Engine's elsewhere, driven by the Unicode properties — and so do the canonical decomposition, which reaches every two-part vowel in Devanagari, Bengali, Oriya, Tamil, Telugu, Malayalam and Sinhala, and the canonical ordering after it. No fixture in either vendored corpus contains a face for any of them, and none in their upstreams or in HarfBuzz's suite is one ruling 13 admits (below). What that produces is deterministic and plausible; nothing in this repository says it is right |
 | None yet | **Person-written expectations** (H-64): `crates/tinker-pdf-shape/tests/person_written.rs` reads every case a reader of a script wrote under `data/person-written`, in the format [design/shaping.md](../design/shaping.md)'s *Person-written expectations* fixes, refuses one without its provenance, shapes it through `Shaper::shape_text` and holds it glyph by glyph — each glyph, its cluster and where it is drawn, exactly. `PERSON_WRITTEN` is its per-script ratchet and is empty: no case is delivered, so no script has left the row above |
 
 How the cluster model orders a syllable, each rule held by the sections
@@ -2424,6 +2425,19 @@ above:
   clusters where reordering matters.
 - **Canonical decomposition**, of Brahmic characters that have one, from
   `UnicodeData.txt` field 5 fully expanded at build time.
+- **Canonical ordering**, after the decomposition: each run of characters
+  whose `Canonical_Combining_Class` (field 3) is not 0 is sorted by class,
+  stably, the Unicode Standard's §3.11 Canonical Ordering Algorithm, so a
+  Brahmic run reaches the cluster model in NFD wherever the face draws every
+  part, and two texts canonically equivalent shape alike. A run the ordering
+  changes takes its smallest cluster, as a reordered syllable does. The
+  owner's ruling lets it stand only where it loses no case `PASSING` counts
+  (H-145, [rulings.md](../rulings.md) ruling 23); the corpus's cases typed out
+  of canonical order, Tai Tham class-230 marks before `SAKOT`, are named in
+  `crates/tinker-pdf-shape/tests/text_rendering.rs`'s
+  `OUT_OF_CANONICAL_ORDER`, and
+  `the_cases_typed_out_of_canonical_order_keep_their_rows` holds each to its
+  fixture.
 - **Two pre-base characters in one syllable come out in the reverse of the
   order they were typed.** Tai Tham `SHLANA-6/2` and `SHLANA-6/4` each have
   `U+1A55 CONSONANT SIGN MEDIAL RA` beside a pre-base vowel, and keeping their
@@ -2436,9 +2450,6 @@ What it does **not** do, each named so it is a backlog and not a mystery:
   word-final `RA` + halant is a dead consonant and not a reph (`SHKNDA-2/7`),
   in a syllable the Universal Shaping Engine's plan shapes as in one the
   OpenType Indic model does.
-- **Canonical ordering.** What is done above is decomposition and not NFD: the
-  `Canonical_Combining_Class` sort that would follow it is not applied. No
-  case in the corpus is known to need it, so it is a gap rather than a cause.
 - **Tai Tham's residue is one glyph and six positions, and the face cannot
   draw either.** `TestShapeLana`'s gid311 (`uni1A78`) is expected where this
   crate produces gid314, the glyph `cmap` gives U+1A7B, in fifteen cases, and

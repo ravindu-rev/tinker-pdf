@@ -485,19 +485,15 @@ column whose face has no `GPOS` writes no number.
    text-rendering-tests USE section, counted; scripts with no fixture listed
    by name in the feature doc as shaped-but-unverified rather than counted as
    done. What is left of it is *The Universal Shaping Engine's remainder*,
-   below. The price of canonical ordering, which H-145 reads, is measured
-   before anything applies it (FT-08.2): `text_rendering.rs`'s `#[ignore]`d
-   `canonical_ordering_price` puts each runnable case's text in
-   `Canonical_Combining_Class` order — field 3 of the vendored
-   `UnicodeData.txt`, every adjacent pair whose first class is greater than
-   the second and the second not 0 exchanged — shapes it through the suite's
-   own `shaped`, and prints `RAN canonical_ordering_price` and each section's
-   cases gained and lost against the text as typed, by id. Ordering the text
-   before `cmap` stands in for ordering it after decomposition, because this
-   crate decomposes nothing. Its figures, with its time from `cargo test`'s
-   own `finished in` line in release and debug, are what H-145 reads; the
-   eight passing cases that type a class-230 mark just before `SAKOT`
-   (U+1A60, class 9) type the pair the ordering exchanges.
+   below. A Brahmic run's marks are put in canonical order after its
+   decomposition (FT-08.16), which H-145 lets stand only where it loses no
+   case: `text_rendering.rs`'s
+   `the_cases_typed_out_of_canonical_order_keep_their_rows` reads every
+   runnable case's text in `Canonical_Combining_Class` order — field 3 of the
+   vendored `UnicodeData.txt`, every adjacent pair whose first class is
+   greater than the second and the second not 0 exchanged — and holds the
+   eight cases that order moves, each typing a class-230 mark just before
+   `SAKOT` (U+1A60, class 9), to their fixtures by name.
 6. The layout consumer: `Shaper` trait, itemize→shape→break→reorder wiring,
    `BookMetrics` implements it. Exit: an Arabic EPUB fixture paginates with
    joined forms and RTL line order, pinned by a render fingerprint; the
@@ -689,8 +685,8 @@ the two disagree the disagreement is stated and decided here.
   `SHLANA-6/2` and `SHLANA-6/4` expect the medial moved; the reordering
   pause is unchanged by FT-08.
 - **The topographical features under USE**, which are FT-09.5's.
-- **Normalisation.** Canonical decomposition is done (milestone 5); composition
-  is not, and canonical ordering is H-145's (below).
+- **Normalisation.** Canonical decomposition (milestone 5) and canonical
+  ordering (FT-08.16, below) are done over a Brahmic run; composition is not.
 - **Hieroglyph shaping beyond the cluster.** The grammar recognises a
   hieroglyph cluster, since the specification names it; the quadrat layout a
   hieroglyph face performs is the face's own lookups', and nothing here adds
@@ -1064,13 +1060,28 @@ jamo keeping the syllable's cluster.
 
 D108's reorderable pair — adjacent characters `A`, `B` with
 `Canonical_Combining_Class(A) > Canonical_Combining_Class(B) > 0` — exchanged
-until none is left is the Canonical Ordering Algorithm. FT-08.2's
-`canonical_ordering_price` finds every case it reorders in Tai Tham, each a
-class-230 mark typed before `SAKOT` (class 9), each passing as typed and
-failing reordered, and none gained. H-145 lands the ordering only where it
-loses no passing case, so it is **not** applied: FT-08.16 records the gap in
-[features/fonts.md](../features/fonts.md) with that price, and
-`canonical_ordering_price` stays as the price's regenerable record.
+until none is left is the Canonical Ordering Algorithm, and exchanging until
+none is left is a stable sort of each run of characters whose class is not 0
+by class: a starter is never crossed, and marks of one class keep their
+order. `build.rs` compiles the classes from field 3 of `UnicodeData.txt`
+(`unicode::combining_class`), and `characters()` sorts each such run after
+decomposition in every run it decomposes, the runs the cluster models shape
+(`unicode::canonical_order`), so a Brahmic run reaches the cluster model in
+NFD wherever its face draws every part. A run already in order is read once
+and left as it is; any other is sorted by the crate's one stable sort, on the
+order of `n log n` comparisons where exchanging pairs one at a time takes
+`n²`, and takes its smallest cluster, as a syllable `Buffer::reorder`
+reorders does, so the run's clusters stay monotonic.
+
+H-145 lets the ordering stand only where it loses no case `PASSING` counts.
+The corpus's cases typed out of canonical order are eight Tai Tham ones, each
+a class-230 mark typed before `SAKOT` (class 9). The cluster Tai Tham keeps
+joins a halant to the next base across the dependents between them
+(FT-08.5), so each shapes, glyph for glyph and position for position, as its
+text in canonical order does, and each reproduces its fixture: none is lost
+and none gained. `text_rendering.rs`'s
+`the_cases_typed_out_of_canonical_order_keep_their_rows` holds the eight by
+name.
 
 #### Two decisions this reverses
 
@@ -1138,8 +1149,12 @@ loses no passing case, so it is **not** applied: FT-08.16 records the gap in
 14. **FT-08.15, Hangul** (landed). `unicode.rs`'s
     `a_hangul_syllable_decomposes_by_arithmetic`; `shaped_creation.rs`'s
     `a_syllable_the_face_cannot_draw_is_drawn_as_its_jamo`, in both builds.
-15. **FT-08.16, canonical ordering**, not applied: `fonts.md` carries
-    FT-08.2's figures and `canonical_ordering_price` stays.
+15. **FT-08.16, canonical ordering** (landed). `unicode.rs`'s
+    `marks_are_put_in_canonical_order`; `shape.rs`'s
+    `a_brahmic_runs_marks_reach_the_cluster_model_in_canonical_order`;
+    `text_rendering.rs`'s
+    `the_cases_typed_out_of_canonical_order_keep_their_rows`; no `PASSING`
+    row falls.
 16. **FT-08.17, the fingerprint.** `fingerprints.rs`'s
     `shaping_is_stable_across_targets` with `SHLANA-2`, `SHLANA-7`,
     `SHLANA-10` and a Hangul syllable added and `LEAST_GLYPHS` raised to the

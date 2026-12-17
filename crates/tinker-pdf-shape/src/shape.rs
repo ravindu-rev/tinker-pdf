@@ -2113,7 +2113,7 @@ impl<'a> Shaper<'a> {
     /// Ordinarily this is just the run's own characters and their byte
     /// offsets. For a Brahmic run it is those characters **canonically
     /// decomposed**, which is the one preprocessing step the cluster model
-    /// cannot do without.
+    /// cannot do without, and then **canonically ordered**.
     ///
     /// # Why decomposition is a shaping step and not a nicety
     ///
@@ -2130,21 +2130,30 @@ impl<'a> Shaper<'a> {
     /// invents no offsets the caller's text does not have and `/ToUnicode`
     /// still rebuilds the original.
     ///
-    /// # Three limits, each deliberate
+    /// # Canonical order, after decomposition
     ///
-    /// - It is applied only in a run the cluster model shapes — one holding a
-    ///   character Unicode gives an `Indic_Syllabic_Category`
+    /// The decomposed characters' marks are then put in canonical order
+    /// ([`unicode::canonical_order`]): each run of characters whose
+    /// `Canonical_Combining_Class` is not 0 sorted by class, stably, the
+    /// Unicode Standard's §3.11 Canonical Ordering Algorithm. So two texts
+    /// canonically equivalent — a Tai Tham class-230 mark typed before
+    /// `SAKOT`, class 9, and the same two typed the other way round — reach
+    /// the cluster model as one sequence, and a run the ordering changes
+    /// takes its smallest cluster, as a reordered syllable does. With the
+    /// decomposition before it, that is NFD, wherever the face draws every
+    /// part (`docs/rulings.md`, ruling 23, H-145).
+    ///
+    /// # Two limits, each deliberate
+    ///
+    /// - Both are applied only in a run the cluster model shapes — one
+    ///   holding a character Unicode gives an `Indic_Syllabic_Category`
     ///   (`crate::universal::is_brahmic`). A Latin run's precomposed accents
     ///   are left alone: nothing here needs their halves, and decomposing them
     ///   would change every Latin run's glyphs for no fixture's benefit.
-    /// - It is applied only when the face has a glyph for **every** part.
-    ///   Decomposing into a `.notdef` would replace a drawable character with
-    ///   an undrawable one, which is worse than not decomposing.
-    /// - Canonical **ordering** — the `Canonical_Combining_Class` sort that
-    ///   makes a decomposition NFD rather than merely decomposed — is not
-    ///   done. Nothing in the vendored corpus reaches a Brahmic cluster whose
-    ///   parts are out of canonical order; `docs/features/fonts.md` records
-    ///   it.
+    /// - Decomposition is applied only when the face has a glyph for
+    ///   **every** part. Decomposing into a `.notdef` would replace a
+    ///   drawable character with an undrawable one, which is worse than not
+    ///   decomposing.
     ///
     /// # Hangul, whatever the plan
     ///
@@ -2182,6 +2191,9 @@ impl<'a> Shaper<'a> {
                 Some(parts) => out.extend(parts.iter().map(|part| (*part, cluster))),
                 None => out.push((c, cluster)),
             }
+        }
+        if decompose {
+            unicode::canonical_order(&mut out);
         }
         out
     }
@@ -3358,6 +3370,54 @@ mod tests {
                 Script::Kannada
             ),
             Plan::AsAsked
+        );
+    }
+
+    /// FT-08.16: a Brahmic run's marks reach the cluster model in canonical
+    /// order, and no other run's are moved. `SHLANA-7/4` types a class-230
+    /// mark before `SAKOT`; its characters come out exchanged, the two
+    /// sharing the first one's cluster, and the text shapes as the same text
+    /// typed in canonical order does, its clusters monotonic. Outside the
+    /// cluster model the characters keep the order they were typed in.
+    #[test]
+    fn a_brahmic_runs_marks_reach_the_cluster_model_in_canonical_order() {
+        let lana = Sfnt::parse(TAI_THAM_FACE).expect("the Tai Tham face parses");
+        let shaper = Shaper::new(&lana);
+        let typed = "\u{1A37}\u{1A76}\u{1A60}\u{1A3E}\u{1A63}";
+        let ordered = "\u{1A37}\u{1A60}\u{1A76}\u{1A3E}\u{1A63}";
+        assert_eq!(
+            shaper.characters(typed, 6, true),
+            [
+                ('\u{1A37}', 6),
+                ('\u{1A60}', 9),
+                ('\u{1A76}', 9),
+                ('\u{1A3E}', 15),
+                ('\u{1A63}', 18)
+            ]
+        );
+        // Outside the cluster model nothing is ordered.
+        let as_typed: Vec<(char, u32)> = typed
+            .char_indices()
+            .map(|(at, c)| (c, u32::try_from(at).expect("a short text")))
+            .collect();
+        assert_eq!(shaper.characters(typed, 0, false), as_typed);
+
+        let glyphs = |text: &str| -> Vec<(u16, i32, i32, i32)> {
+            let (_, runs) = shaper.shape_text(text, BaseDirection::LeftToRight);
+            runs.iter()
+                .flat_map(|run| run.glyphs())
+                .map(|g| (g.glyph, g.x_advance, g.x_offset, g.y_offset))
+                .collect()
+        };
+        assert_eq!(glyphs(typed), glyphs(ordered));
+        let (_, runs) = shaper.shape_text(typed, BaseDirection::LeftToRight);
+        let clusters: Vec<u32> = runs
+            .iter()
+            .flat_map(|run| run.glyphs().iter().map(|glyph| glyph.cluster))
+            .collect();
+        assert!(
+            clusters.windows(2).all(|pair| pair[0] <= pair[1]),
+            "{clusters:?}"
         );
     }
 
