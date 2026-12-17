@@ -74,10 +74,11 @@ release options:
   --tag vX.Y.Z    fail unless the tag matches the workspace version
   --local-registry
                   verify each crate against the packaged copies of the crates
-                  before it, instead of against crates.io. Without it, ten of
-                  the fifteen cannot be dry-run at all: `cargo publish
-                  --dry-run` resolves against the live index and nothing of
-                  this name has ever been published there
+                  before it, instead of against crates.io. Without it, a
+                  crate that depends on another of the workspace's cannot be
+                  dry-run at all: `cargo publish --dry-run` resolves against
+                  the live index and nothing of this name has ever been
+                  published there
 
   cargo xtask nuget-stage        copy this machine's tinker-pdf-ffi cdylib into
                                  bindings/dotnet/runtimes/<rid>/native/
@@ -1158,6 +1159,9 @@ const TOOLS: &[(&str, &[&str])] = &[
     // Ruling 11: a binding projects the facade and reaches nothing below it.
     ("bindings/js", &["tinker-pdf"]),
     ("bindings/python", &["tinker-pdf"]),
+    // The host's system-font provider (H-24): outside the engine crates, on
+    // the facade alone, so it describes a face through what a user gets.
+    ("tools/sysfonts", &["tinker-pdf"]),
 ];
 
 /// Prints a task's outcome and turns it into an exit code.

@@ -754,6 +754,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "tinker-pdf-sysfonts"
+version = "0.0.1"
+dependencies = [
+ "tinker-pdf",
+]
+
+[[package]]
 name = "tinker-pdf-unicode"
 version = "0.0.1"
 

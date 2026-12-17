@@ -1257,6 +1257,58 @@ takes a collection's first member, as `Sfnt::parse` does for a document's
 embedded collection, reads the member chosen. A member past the file's, or
 one of whose tables runs past the bytes, is written as nothing.
 
+## System fonts
+
+`tools/sysfonts`, the crate `tinker-pdf-sysfonts`, is a host's: outside the
+engine crates and on the facade alone (ruling 11, H-24; `xtask`'s `TOOLS`
+holds it there), published beside the engine's crates and after the facade
+([design](../design/system-fonts.md)). Its `policy` is pure — no file, clock
+or environment is read — and answers which of a host's described faces a font
+a document does not embed is drawn with, or none: `policy::resolve` takes a
+`Query` — a request's name, its bold, italic, serif, fixed-pitch and symbolic
+flags, a composite font's character collection, its PANOSE and family class
+(`Query::of` reads them from a `FontRequest`), and the scripts its text
+covers by ISO 15924 code, whether that text holds emoji and the characters it
+names — and the faces as `describe_faces` describes them, and answers an
+index into them.
+
+*The name.* `policy::normalise` drops a subset prefix, six capitals and `+`;
+reads a style after a comma (`,Bold`, `,Italic`, `,BoldItalic`, `,Regular`);
+drops a vendor suffix, `PSMT`, `MT` or `PS`, where it ends the name or the
+part before a hyphen; and reads a style after the last hyphen — a weight from
+`Thin` to `Black`, `Regular` or `Roman`, `Italic` or `Oblique`, or a weight
+then a slope — a part that is no style staying in the name. What remains is
+compared with each face's family, full name and PostScript name with spaces,
+hyphens and underscores removed and ASCII case folded; the flags set the
+weight and the slope where the name states none.
+
+*The order of evidence.* The first step that yields a face answers, and a
+step yields only faces that draw every character the query names, where it
+names any. Step 1 takes the family the name names, and in it the face whose
+weight and slope are the query's, else the nearest weight of its slope, else
+the family's regular face. Step 2 takes a composite font in one of the
+registry's five collections — `Adobe-Japan1`, `-GB1`, `-CNS1`, `-Korea1` and
+`-KR` — to its region's default families for the serif flag, in the design's
+table's order, and then to the face its code-page bits name the region of
+(17 Japan, 18 Simplified Chinese, 20 Traditional Chinese, 19 and 21 Korea)
+that is likest. Step 3 walks each script's chain, `Noto Sans` and `Noto Serif`
+of the script and then each system's own families, then the emoji chain —
+`Noto Emoji`, `Segoe UI Emoji`, `Segoe UI Symbol`, `DejaVu Sans` — and then
+takes the likest face that draws every character named. Step 4 ranks every
+face but ornamental, script and symbol ones (`sFamilyClass` 9, 10 and 12) by
+PANOSE distance where the query has one — each digit that differs counting
+one, the family kind, serif style, weight and proportion two, and a digit of
+0 or 1 differing from none, a face with no PANOSE past every face with one —
+and otherwise by `sFamilyClass` against the serif flag, classes 1 to 5 and 7
+serif and 8 sans serif; then by fixed pitch, weight and slope. A tie goes to
+the face whose family sorts first, then to the face first in the slice. A
+symbolic simple font is answered by step 1 alone; a composite font in a
+registry collection only with a face of its region, by steps 1 and 2; one in
+any other collection only where the query names its characters, by steps 1,
+3 and 4; and a query no step answers is declined, which leaves the page
+reporting `UnreadableFont` as it would with no provider
+(`tools/sysfonts/tests/policy_table.rs`'s `every_name_resolves_to_its_face`).
+
 ## What the missing faces cost
 
 This engine bundles no font programs by default, so a document that names

@@ -296,13 +296,18 @@ pub fn validate_order(
 
 /// The dependency graph of the crates that publish, read from the manifests.
 ///
-/// `crates/` only. The tools, `xtask` and the two binding crates carry
+/// `crates/`, and the crates outside it `version::PUBLISHED_OUTSIDE_CRATES`
+/// names. The other tools, `xtask` and the two binding crates carry
 /// `publish = false` and are not in the released set at all; `cargo xtask
 /// versions` is what keeps that true.
 pub fn released_graph(root: &Path) -> Vec<(String, Vec<String>)> {
     let mut out = Vec::new();
     for (path, text) in version::workspace_manifests(root) {
-        if !path.starts_with("crates/") || version::is_publish_false(&text) {
+        let released = path.starts_with("crates/")
+            || version::PUBLISHED_OUTSIDE_CRATES
+                .iter()
+                .any(|(outside, _)| *outside == path);
+        if !released || version::is_publish_false(&text) {
             continue;
         }
         if let Some(name) = version::package_name(&text) {
@@ -413,13 +418,26 @@ pub fn package_contents(root: &Path, crate_name: &str) -> Result<(Vec<String>, u
         .collect();
     // Cargo synthesises three of these, so they are not on disk to measure.
     let mut bytes = 0u64;
-    let directory = root.join("crates").join(crate_name);
+    let directory = crate_directory(root, crate_name);
     for entry in &listed {
         if let Ok(meta) = std::fs::metadata(directory.join(entry)) {
             bytes += meta.len();
         }
     }
     Ok((listed, bytes))
+}
+
+/// The directory of the workspace member named `crate_name`: `crates/` and
+/// its name for an engine crate, and the member's own path for one published
+/// from elsewhere (`version::PUBLISHED_OUTSIDE_CRATES`).
+fn crate_directory(root: &Path, crate_name: &str) -> std::path::PathBuf {
+    version::workspace_manifests(root)
+        .into_iter()
+        .find(|(_, text)| version::package_name(text).as_deref() == Some(crate_name))
+        .map_or_else(
+            || root.join("crates").join(crate_name),
+            |(path, _)| root.join(path),
+        )
 }
 
 /// crates.io refuses an upload above this, and says so only at the upload.
@@ -443,7 +461,7 @@ pub const CRATES_IO_CEILING: u64 = 10 * 1024 * 1024;
 pub fn vendored_data_reaches_the_package(root: &Path) -> Result<(), Vec<String>> {
     let mut problems = Vec::new();
     for (name, _) in released_graph(root) {
-        let data = root.join("crates").join(&name).join("data");
+        let data = crate_directory(root, &name).join("data");
         if !data.is_dir() || std::fs::read_dir(&data).into_iter().flatten().count() == 0 {
             continue;
         }
@@ -1223,6 +1241,13 @@ mod tests {
             .expect("math");
         assert!(math < facade, "{order:?}");
         assert!(facade < ffi, "{order:?}");
+        // The host's system-font provider is published from `tools/`, after
+        // the facade it depends on.
+        let sysfonts = order
+            .iter()
+            .position(|n| n == "tinker-pdf-sysfonts")
+            .expect("the system-font provider is published");
+        assert!(facade < sysfonts, "{order:?}");
     }
 
     /// The default is a dry run, stated by a test rather than by a comment.
@@ -1344,16 +1369,16 @@ mod tests {
     }
 
     /// With the flag, no crate step carries a "cannot be proved" note; without
-    /// it, fifteen do.
+    /// it, sixteen do.
     ///
-    /// The fifteen is the measurement the flag exists for: nine of the
-    /// twenty-four crates have no internal dependency and can always be
-    /// dry-run, and the other fifteen cannot be without it. The nine with none
+    /// The sixteen is the measurement the flag exists for: nine of the
+    /// twenty-five crates have no internal dependency and can always be
+    /// dry-run, and the other sixteen cannot be without it. The nine with none
     /// are `math`, `crypto`, `pool`, `xml`, `css` and the four CJK face crates,
     /// `font-cjk-cn`, `font-cjk-jp`, `font-cjk-kr` and `font-cjk-tw`.
     ///
     /// The number moves whenever a crate gains its first internal dependency
-    /// (`filters → pool` made `filters` one of the fifteen), and moving it is
+    /// (`filters → pool` made `filters` one of the sixteen), and moving it is
     /// the deliberate act this assertion exists to force: two branches that
     /// each add a first edge both read the same number and both set it one
     /// higher, and only running them together gives the sum. A crate that
@@ -1375,7 +1400,7 @@ mod tests {
                 .filter(|step| step.stage == Stage::Crates && step.registry_note.is_some())
                 .count()
         };
-        assert_eq!(notes(false), 15, "the crates a plain dry run cannot reach");
+        assert_eq!(notes(false), 16, "the crates a plain dry run cannot reach");
         assert_eq!(notes(true), 0, "and none of them once it can");
     }
 

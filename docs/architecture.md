@@ -68,7 +68,7 @@ tinker-pdf-render   → content, raster, font, color
 tinker-pdf          → every crate above but math, unicode and the four face crates
 tinker-pdf-ffi      → tinker-pdf
 
-tools: pdfcmp, tpdf (both on the facade and nothing below it)
+tools: pdfcmp, tpdf, sysfonts (each on the facade and nothing below it)
 ```
 
 **The leaf crates** — `filters`, `crypto`, `font`, `color`, `raster`,
@@ -228,8 +228,12 @@ Convenient shortcuts between crates are how seams die.
 Tools: `tpdf` (the CLI over the facade, whose `render` writes a `.png` a
 page through `Bitmap::to_png` and whose writing commands save through
 `write::save`) and `pdfcmp` (perceptual comparator), both
-described in [verification.md](verification.md) and both on the facade and
-nothing below it — `xtask`'s `TOOLS` table enforces that, so a tool exercises
+described in [verification.md](verification.md), and `sysfonts`, the crate
+`tinker-pdf-sysfonts`, the host's system-font provider and its pure mapping
+policy ([fonts](features/fonts.md), H-24), the one tool published to
+crates.io — `xtask`'s `version::PUBLISHED_OUTSIDE_CRATES` puts it in the
+release beside the engine's crates. All three are on the facade and nothing
+below it — `xtask`'s `TOOLS` table enforces that, so a tool exercises
 what a user gets rather than reaching past the API into a leaf. `xtask`
 holds the workspace police (`dag`, `libm`, `oracles`, `vendor`, `versions`,
 `check`) and the release, corpus and packaging machinery.

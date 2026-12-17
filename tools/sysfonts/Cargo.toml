@@ -1,0 +1,15 @@
+[package]
+name = "tinker-pdf-sysfonts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "The host's system fonts for tinker-pdf: the pure policy that picks one installed face for a font a document does not embed"
+# Published, outside the engine crates (ruling 11, H-24): the C ABI reaches
+# it, so it is a crates.io crate like the engine's, and it depends on the
+# facade alone, as `xtask`'s `TOOLS` table holds every tool to.
+
+[dependencies]
+tinker-pdf = { workspace = true }

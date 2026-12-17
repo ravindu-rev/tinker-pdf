@@ -78,6 +78,15 @@ pub const NEVER_PUBLISHED: &[(&str, &str)] = &[
     ("bindings/js", "ships as an npm package, through wasm-pack"),
 ];
 
+/// Crates outside `crates/` that reach crates.io all the same, and the reason
+/// each is published: the release takes them with the engine's crates, in
+/// dependency order (`release::released_graph`).
+pub const PUBLISHED_OUTSIDE_CRATES: &[(&str, &str)] = &[(
+    "tools/sysfonts",
+    "the host's system-font provider, outside the engine crates, which the C ABI projects \
+     (ruling 11, H-24)",
+)];
+
 /// Runs both halves and returns every problem, not the first.
 pub fn check(root: &Path) -> Result<(), Vec<String>> {
     let mut problems = Vec::new();
@@ -233,6 +242,38 @@ fn check_publish_flags(root: &Path, problems: &mut Vec<String>) {
             problems.push(format!(
                 "{relative} has no `publish = false`, so `cargo publish` there would put it on \
                  crates.io — {reason}"
+            ));
+        }
+    }
+
+    let declared = std::fs::read_to_string(root.join("Cargo.toml"))
+        .map(|text| internal_dependency_versions(&text))
+        .unwrap_or_default();
+    for (relative, reason) in PUBLISHED_OUTSIDE_CRATES {
+        let path = root.join(relative).join("Cargo.toml");
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) => {
+                problems.push(format!(
+                    "{relative}/Cargo.toml could not be read ({error}), so nothing checked \
+                     that it can reach crates.io"
+                ));
+                continue;
+            }
+        };
+        if is_publish_false(&text) {
+            problems.push(format!(
+                "{relative} says `publish = false`, but it is published — {reason}"
+            ));
+        }
+        let named = package_name(&text);
+        if !declared
+            .iter()
+            .any(|(name, _)| Some(name.as_str()) == named.as_deref())
+        {
+            problems.push(format!(
+                "{relative} has no [workspace.dependencies] entry, so no published crate can \
+                 depend on it — {reason}"
             ));
         }
     }
