@@ -25,9 +25,11 @@
 //! reads, so [`Quad::bounds`] in this frame is `(left, top, right, bottom)`,
 //! and [`upright`] is the quad of a recogniser's rectangle.
 //!
-//! # The words
+//! # The words and the lines
 //!
-//! [`box_words`] makes a line's words: each of [`TextLine::words`] with the
+//! [`box_line`] makes a line's quad, the union of its characters' quads along
+//! its own baseline, so a turned line's box is turned with it. [`box_words`]
+//! makes a line's words: each of [`TextLine::words`] with the
 //! punctuation and symbols it touches, as the published TSV's words carry
 //! theirs (`(quick)`, `jumps!`), and a run of them between white space a word
 //! of its own — so every character but white space is in a word.
@@ -43,6 +45,53 @@
 //! characters that would end a field or a record are written as spaces: a
 //! `text/tab-separated-values` field holds no tab, and a record is a line.
 //!
+//! # bbox HTML
+//!
+//! [`WordBoxes::bbox_html`] writes the bbox HTML the design transcribes: an
+//! XHTML 1.0 Transitional document — the XML declaration, the document type,
+//! `html` in XHTML's namespace, a `head` of an empty `title` and a
+//! `Content-Type` `meta` naming UTF-8 — whose `body` holds a `page` element a
+//! page, its `width` and `height` the page's size, and in it a `block` a
+//! block, a `line` a line and a `word` a word, the word's text its content.
+//! `block`, `line` and `word` carry `xMin`, `yMin`, `xMax` and `yMax`: the
+//! quad's enclosing rectangle clipped to the page and not rounded. Every
+//! number has six decimals. The format has no paragraph, so a block's lines
+//! are its paragraphs' lines in order, and no confidence.
+//!
+//! # hOCR
+//!
+//! [`WordBoxes::hocr`] writes hOCR 1.2 in the same XHTML document, its head
+//! adding exactly one `ocr-system`, `tinker-pdf word-boxes/1`, exactly one
+//! `ocr-capabilities`, `ocr_page ocr_carea ocr_par ocr_line ocrx_word ocrp_dir
+//! ocrp_wconf`, and `ocr-number-of-pages`. A page is a `div` of class
+//! `ocr_page`, a block a `div` of class `ocr_carea`, a paragraph a `p` of
+//! class `ocr_par`, a line a `span` of class `ocr_line` and a word a `span` of
+//! class `ocrx_word`, each with an `id` built from the TSV numbering —
+//! `page_1`, `block_1_1`, `par_1_1_1`, `line_1_1_1_1`, `word_1_1_1_1_1` — and
+//! its properties in its `title`: every element's `bbox`, in whole pixels; a
+//! page's `ppageno`, its index, and its `image` where the model names one; a
+//! turned line's `textangle`; a word's `x_wconf`, its confidence to two
+//! decimals, where it has one. A right-to-left line carries `dir="rtl"`. Words
+//! in a line are one space apart and lines a line feed, so the document's
+//! text reads as the page's.
+//!
+//! A line is turned when its baseline, the quad's lower-left to lower-right
+//! edge, is not horizontal in the frame to two decimals of a degree;
+//! `textangle` is that edge's angle counter-clockwise as the page is seen,
+//! from 0 up to 360, two decimals, by `tinker_pdf_math`'s `atan2` (ruling 4).
+//! A vertical line carries none. hOCR's `image` is a delimited string of
+//! printable ASCII without a double quote (4.6, 2.4), so every byte of the
+//! name's UTF-8 that one cannot hold, and `%`, is written percent-encoded, as
+//! a URL reference writes it; an empty name names no image.
+//!
+//! # Escaping
+//!
+//! bbox HTML and hOCR escape text and attribute values as `serialize.rs`
+//! escapes its HTML: `&`, `<`, `>`, `"` and `'` as references, and every
+//! control character but tab and line feed, and every noncharacter, as
+//! U+FFFD — so each document is both well-formed XML and one an HTML parser
+//! reads.
+//!
 //! # A box in whole pixels
 //!
 //! The quad's enclosing rectangle, clipped to the page, rounded outward — left
@@ -51,6 +100,7 @@
 
 use core::fmt::Write as _;
 
+use crate::serialize::html_escape;
 use crate::text::{Quad, TextLine};
 use crate::words::{is_word, oriented_union, word_boundaries, TextWord};
 
@@ -263,6 +313,16 @@ pub fn box_words(line: &TextLine) -> Vec<TextWord> {
     words
 }
 
+/// The quad of `line` as the word-box formats write it: the union of its
+/// characters' quads in the frame of the line's own baseline — the union
+/// [`box_words`] gives each word — in the line's space, so a turned line keeps
+/// a turned box and its baseline is the text's. `None` for a line with no
+/// character whose quad is a number.
+#[must_use]
+pub fn box_line(line: &TextLine) -> Option<Quad> {
+    oriented_union(line.chars.iter().map(|c| c.quad))
+}
+
 /// TSV's header line: its twelve field names, a tab between each two.
 pub const TSV_HEADER: &str =
     "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext";
@@ -351,17 +411,245 @@ fn confidence(value: Option<f32>) -> Option<f64> {
 /// A box in whole pixels: `quad`'s enclosing rectangle, clipped to a page of
 /// `width` by `height` and rounded outward, as `(left, top, right, bottom)`.
 fn whole_box(quad: &Quad, width: u32, height: u32) -> (u32, u32, u32, u32) {
+    let (left, top, right, bottom) = clipped_box(quad, width, height);
+    // The page's edges are whole, so rounding outward stays on the page.
+    let down = |v: f64| v.floor() as u32;
+    let up = |v: f64| v.ceil() as u32;
+    (down(left), down(top), up(right), up(bottom))
+}
+
+/// `quad`'s enclosing rectangle clipped to a page of `width` by `height`, not
+/// rounded, as `(left, top, right, bottom)`.
+fn clipped_box(quad: &Quad, width: u32, height: u32) -> (f64, f64, f64, f64) {
     let (x0, y0, x1, y1) = quad.bounds();
     // `Quad::bounds` passes over a corner that is not a number, so a quad with
     // no corner left comes back with its edges crossed: a box with no extent,
     // at the page's corner.
     if !(x0 <= x1 && y0 <= y1) {
-        return (0, 0, 0, 0);
+        return (0.0, 0.0, 0.0, 0.0);
     }
     let (w, h) = (f64::from(width), f64::from(height));
-    let down = |v: f64, max: f64| v.clamp(0.0, max).floor() as u32;
-    let up = |v: f64, max: f64| v.clamp(0.0, max).ceil() as u32;
-    (down(x0, w), down(y0, h), up(x1, w), up(y1, h))
+    // Adding zero turns a clipped -0 into 0, which no format writes signed.
+    let clip = |v: f64, max: f64| v.clamp(0.0, max) + 0.0;
+    (clip(x0, w), clip(y0, h), clip(x1, w), clip(y1, h))
+}
+
+/// The head both HTML formats open with: XHTML 1.0 Transitional's XML
+/// declaration and document type, `html` in XHTML's namespace, an empty
+/// `title` and a `Content-Type` naming UTF-8. hOCR adds its `meta`s before the
+/// head closes.
+const XHTML_HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0 Transitional//EN\" \
+\"http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd\">\n\
+<html xmlns=\"http://www.w3.org/1999/xhtml\">\n\
+<head>\n\
+<title></title>\n\
+<meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\" />\n";
+
+/// hOCR's `ocr-system`: the producer and the version of this mapping, which a
+/// release does not move.
+const HOCR_SYSTEM: &str = "tinker-pdf word-boxes/1";
+
+/// hOCR's `ocr-capabilities`: every class and property this writer can write
+/// (6.2), whether or not one document holds it.
+const HOCR_CAPABILITIES: &str = "ocr_page ocr_carea ocr_par ocr_line ocrx_word ocrp_dir ocrp_wconf";
+
+impl WordBoxes {
+    /// The document as bbox HTML: a `page` element a page, holding a `block`
+    /// a block, a `line` a line and a `word` a word, each box clipped to the
+    /// page to six decimals, as the module documentation says.
+    #[must_use]
+    pub fn bbox_html(&self) -> String {
+        let mut out = String::from(XHTML_HEAD);
+        out.push_str("</head>\n<body>\n");
+        for page in &self.pages {
+            let (width, height) = (page.width, page.height);
+            let _ = writeln!(
+                out,
+                "<page width=\"{:.6}\" height=\"{:.6}\">",
+                f64::from(width),
+                f64::from(height)
+            );
+            for block in &page.blocks {
+                bbox_open(&mut out, "block", &block.quad, width, height);
+                out.push('\n');
+                for line in block.paragraphs.iter().flat_map(|p| &p.lines) {
+                    bbox_open(&mut out, "line", &line.quad, width, height);
+                    out.push('\n');
+                    for word in &line.words {
+                        bbox_open(&mut out, "word", &word.quad, width, height);
+                        html_escape(&mut out, &word.text);
+                        out.push_str("</word>\n");
+                    }
+                    out.push_str("</line>\n");
+                }
+                out.push_str("</block>\n");
+            }
+            out.push_str("</page>\n");
+        }
+        out.push_str("</body>\n</html>\n");
+        out
+    }
+
+    /// The document as hOCR 1.2: an `ocr_page` a page, holding an
+    /// `ocr_carea` a block, an `ocr_par` a paragraph, an `ocr_line` a line and
+    /// an `ocrx_word` a word, each with its `id` and its properties, as the
+    /// module documentation says.
+    #[must_use]
+    pub fn hocr(&self) -> String {
+        let mut out = String::from(XHTML_HEAD);
+        let _ = write!(
+            out,
+            "<meta name=\"ocr-system\" content=\"{HOCR_SYSTEM}\" />\n\
+             <meta name=\"ocr-capabilities\" content=\"{HOCR_CAPABILITIES}\" />\n\
+             <meta name=\"ocr-number-of-pages\" content=\"{}\" />\n\
+             </head>\n<body>\n",
+            self.pages.len()
+        );
+        let mut title = String::new();
+        for page in &self.pages {
+            let (width, height) = (page.width, page.height);
+            let p = u64::from(page.index) + 1;
+            title.clear();
+            let _ = write!(title, "bbox 0 0 {width} {height}; ppageno {}", page.index);
+            if let Some(image) = page.image.as_deref().filter(|name| !name.is_empty()) {
+                title.push_str("; image \"");
+                percent_encoded(&mut title, image);
+                title.push('"');
+            }
+            hocr_open(
+                &mut out,
+                "div",
+                "ocr_page",
+                &format!("page_{p}"),
+                &title,
+                None,
+            );
+            out.push('\n');
+            for (b, block) in (1u64..).zip(&page.blocks) {
+                bbox_property(&mut title, &block.quad, width, height);
+                let id = format!("block_{p}_{b}");
+                hocr_open(&mut out, "div", "ocr_carea", &id, &title, None);
+                out.push('\n');
+                for (par, paragraph) in (1u64..).zip(&block.paragraphs) {
+                    bbox_property(&mut title, &paragraph.quad, width, height);
+                    let id = format!("par_{p}_{b}_{par}");
+                    hocr_open(&mut out, "p", "ocr_par", &id, &title, None);
+                    out.push('\n');
+                    for (l, line) in (1u64..).zip(&paragraph.lines) {
+                        bbox_property(&mut title, &line.quad, width, height);
+                        if let Some(hundredths) = text_angle(line) {
+                            let _ = write!(
+                                title,
+                                "; textangle {}.{:02}",
+                                hundredths / 100,
+                                hundredths % 100
+                            );
+                        }
+                        let dir = (line.direction == LineDirection::RightToLeft).then_some("rtl");
+                        let id = format!("line_{p}_{b}_{par}_{l}");
+                        hocr_open(&mut out, "span", "ocr_line", &id, &title, dir);
+                        for (w, word) in (1u64..).zip(&line.words) {
+                            if w > 1 {
+                                out.push(' ');
+                            }
+                            bbox_property(&mut title, &word.quad, width, height);
+                            if let Some(conf) = confidence(word.confidence) {
+                                let _ = write!(title, "; x_wconf {conf:.2}");
+                            }
+                            let id = format!("word_{p}_{b}_{par}_{l}_{w}");
+                            hocr_open(&mut out, "span", "ocrx_word", &id, &title, None);
+                            html_escape(&mut out, &word.text);
+                            out.push_str("</span>");
+                        }
+                        out.push_str("</span>\n");
+                    }
+                    out.push_str("</p>\n");
+                }
+                out.push_str("</div>\n");
+            }
+            out.push_str("</div>\n");
+        }
+        out.push_str("</body>\n</html>\n");
+        out
+    }
+}
+
+/// bbox HTML's start tag for `name`, carrying `quad`'s clipped box.
+fn bbox_open(out: &mut String, name: &str, quad: &Quad, width: u32, height: u32) {
+    let (left, top, right, bottom) = clipped_box(quad, width, height);
+    let _ = write!(
+        out,
+        "<{name} xMin=\"{left:.6}\" yMin=\"{top:.6}\" xMax=\"{right:.6}\" yMax=\"{bottom:.6}\">"
+    );
+}
+
+/// `title` reset to hOCR's `bbox` property of `quad` in whole pixels.
+fn bbox_property(title: &mut String, quad: &Quad, width: u32, height: u32) {
+    let (left, top, right, bottom) = whole_box(quad, width, height);
+    title.clear();
+    let _ = write!(title, "bbox {left} {top} {right} {bottom}");
+}
+
+/// hOCR's start tag: an element of one `ocr_` or `ocrx_` class, its `id`, its
+/// properties in its `title`, and a writing direction where there is one.
+fn hocr_open(
+    out: &mut String,
+    element: &str,
+    class: &str,
+    id: &str,
+    title: &str,
+    dir: Option<&str>,
+) {
+    let _ = write!(out, "<{element} class=\"{class}\" id=\"");
+    html_escape(out, id);
+    out.push_str("\" title=\"");
+    html_escape(out, title);
+    out.push('"');
+    if let Some(dir) = dir {
+        let _ = write!(out, " dir=\"{dir}\"");
+    }
+    out.push('>');
+}
+
+/// `name` as an hOCR delimited string's characters: printable ASCII but `"`
+/// as it stands, and every other byte of its UTF-8, `%` among them,
+/// percent-encoded.
+fn percent_encoded(out: &mut String, name: &str) {
+    for byte in name.bytes() {
+        if (0x20..=0x7E).contains(&byte) && byte != b'"' && byte != b'%' {
+            out.push(char::from(byte));
+        } else {
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+}
+
+/// A line's `textangle` in hundredths of a degree, from 1 to 35 999: its
+/// baseline's angle counter-clockwise as the page is seen, or `None` for a
+/// line horizontal to two decimals, a vertical line, or one whose baseline is
+/// not a number.
+fn text_angle(line: &WordLine) -> Option<u32> {
+    if line.direction == LineDirection::TopToBottom {
+        return None;
+    }
+    let (dx, dy) = (
+        line.quad.lr.0 - line.quad.ll.0,
+        line.quad.lr.1 - line.quad.ll.1,
+    );
+    // `y` runs down the frame, so a baseline rising to the right is turned
+    // counter-clockwise.
+    let mut degrees = tinker_pdf_math::to_degrees(tinker_pdf_math::atan2(-dy, dx));
+    if degrees < 0.0 {
+        degrees += 360.0;
+    }
+    let hundredths = (degrees * 100.0).round();
+    if !hundredths.is_finite() {
+        return None;
+    }
+    // In 0 to 36 000, so the cast is exact; 360.00 is 0.00.
+    let hundredths = hundredths as u32 % 36_000;
+    (hundredths != 0).then_some(hundredths)
 }
 
 #[cfg(test)]
@@ -534,5 +822,78 @@ mod tests {
             records.last(),
             Some(&"5\t1\t1\t1\t1\t1\t1\t1\t8\t8\t50.000000\ta b c")
         );
+    }
+
+    /// A line of the given direction whose baseline runs from `from` to `to`.
+    fn baseline(from: (f64, f64), to: (f64, f64), direction: LineDirection) -> WordLine {
+        WordLine {
+            quad: Quad {
+                ll: from,
+                lr: to,
+                ul: (from.0, from.1 - 10.0),
+                ur: (to.0, to.1 - 10.0),
+            },
+            direction,
+            words: Vec::new(),
+        }
+    }
+
+    /// `textangle` is the baseline's angle counter-clockwise as the page is
+    /// seen, `y` running down, in hundredths from 0 up to 360; a line
+    /// horizontal to two decimals, a vertical one and one that is not a
+    /// number carry none.
+    #[test]
+    fn a_turned_line_has_its_angle_in_hundredths() {
+        let ltr = LineDirection::LeftToRight;
+        let angle = |to: (f64, f64)| text_angle(&baseline((0.0, 0.0), to, ltr));
+        assert_eq!(angle((10.0, 0.0)), None);
+        assert_eq!(angle((10.0, -0.0)), None);
+        assert_eq!(angle((10.0, -10.0)), Some(4_500));
+        assert_eq!(angle((0.0, -10.0)), Some(9_000));
+        assert_eq!(angle((-10.0, 0.0)), Some(18_000));
+        assert_eq!(angle((0.0, 10.0)), Some(27_000));
+        assert_eq!(angle((10.0, 10.0)), Some(31_500));
+        // Thirty degrees counter-clockwise: the baseline rises half its length.
+        let (cos, sin) = (0.75f64.sqrt(), 0.5);
+        assert_eq!(angle((cos * 10.0, -sin * 10.0)), Some(3_000));
+        // Under a two-hundredths turn either way is horizontal.
+        assert_eq!(angle((1000.0, 0.01)), None);
+        assert_eq!(angle((1000.0, -0.01)), None);
+        assert_eq!(angle((1000.0, -0.2)), Some(1));
+        assert_eq!(angle((1000.0, 0.2)), Some(35_999));
+        let rtl = baseline((0.0, 0.0), (0.0, -10.0), LineDirection::RightToLeft);
+        assert_eq!(text_angle(&rtl), Some(9_000));
+        let vertical = baseline((0.0, 0.0), (0.0, -10.0), LineDirection::TopToBottom);
+        assert_eq!(text_angle(&vertical), None);
+        assert_eq!(angle((f64::NAN, 0.0)), None);
+    }
+
+    /// An hOCR image name keeps its printable ASCII but `"` and `%`, and
+    /// writes every other byte of its UTF-8 percent-encoded.
+    #[test]
+    fn an_image_name_is_a_delimited_string() {
+        let encoded = |name: &str| {
+            let mut out = String::new();
+            percent_encoded(&mut out, name);
+            out
+        };
+        assert_eq!(encoded("scans/page 1.png"), "scans/page 1.png");
+        assert_eq!(encoded("a\"b%c"), "a%22b%25c");
+        assert_eq!(encoded("\u{e9}t\u{e9}.png"), "%C3%A9t%C3%A9.png");
+        assert_eq!(encoded("tab\there"), "tab%09here");
+    }
+
+    /// The clipped box is not rounded, holds no signed zero, and a box that is
+    /// not a number is the page's corner.
+    #[test]
+    fn a_clipped_box_is_not_rounded() {
+        assert_eq!(
+            clipped_box(&upright(1.25, -3.0, 120.5, 7.125), 100, 50),
+            (1.25, 0.0, 100.0, 7.125)
+        );
+        let (left, top, _, _) = clipped_box(&upright(-0.0, -0.0, 1.0, 1.0), 10, 10);
+        assert!(left.is_sign_positive() && top.is_sign_positive());
+        let lost = upright(f64::NAN, f64::NAN, f64::NAN, f64::NAN);
+        assert_eq!(clipped_box(&lost, 10, 10), (0.0, 0.0, 0.0, 0.0));
     }
 }

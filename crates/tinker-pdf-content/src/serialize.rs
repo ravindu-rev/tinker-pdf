@@ -714,8 +714,9 @@ fn html_char(c: char) -> bool {
     (!c.is_control() || c == '\t' || c == '\n') && !noncharacter
 }
 
-/// Text escaped for HTML content or a double-quoted attribute value.
-fn html_escape(out: &mut String, text: &str) {
+/// Text escaped for HTML content or a double-quoted attribute value: also
+/// the word-box formats' HTML escaping (`crate::word_boxes`).
+pub(crate) fn html_escape(out: &mut String, text: &str) {
     for c in text.chars() {
         match c {
             '&' => out.push_str("&amp;"),

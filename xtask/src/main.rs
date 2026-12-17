@@ -1034,10 +1034,18 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "tinker-pdf-unicode",
         ],
     ),
-    // Content interpretation emits to a `Device`; it never rasterizes.
+    // Content interpretation emits to a `Device`; it never rasterizes. The
+    // maths is hOCR's `textangle`, a word-box line's baseline angle by the
+    // pinned `atan2`, since this crate is a pixel path for `cargo xtask libm`
+    // (ruling 4); an edge into the bottom of the graph needs no argument.
     (
         "tinker-pdf-content",
-        &["tinker-pdf-cos", "tinker-pdf-font", "tinker-pdf-color"],
+        &[
+            "tinker-pdf-cos",
+            "tinker-pdf-font",
+            "tinker-pdf-color",
+            "tinker-pdf-math",
+        ],
     ),
     (
         "tinker-pdf-render",

@@ -125,6 +125,7 @@ dependencies = [
  "tinker-pdf-color",
  "tinker-pdf-cos",
  "tinker-pdf-font",
+ "tinker-pdf-math",
 ]
 
 [[package]]

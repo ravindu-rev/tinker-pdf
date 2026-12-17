@@ -23,6 +23,11 @@ cmap-predefined = ["tinker-pdf-font/cmap-predefined", "tinker-pdf-cos/cmap-prede
 tinker-pdf-cos = { workspace = true }
 tinker-pdf-font = { workspace = true }
 tinker-pdf-color = { workspace = true }
+# hOCR's `textangle` (`src/word_boxes.rs`) is a baseline's angle, and an angle
+# is `atan2`: the pinned one, because a pixel-path crate calls no platform
+# transcendental (ruling 4, `cargo xtask libm`). The edge goes down to the
+# bottom of the graph.
+tinker-pdf-math = { workspace = true }
 
 [dev-dependencies]
 # `tests/regex_syntax.rs`'s property that no pattern panics the parser. Its

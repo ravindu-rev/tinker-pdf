@@ -1,5 +1,5 @@
-//! Word boxes and their TSV, held to the published definition
-//! `docs/design/word-boxes.md` transcribes (ROADMAP row FT-24).
+//! Word boxes and their TSV, bbox HTML and hOCR, held to the published
+//! definitions `docs/design/word-boxes.md` transcribes (ROADMAP row FT-24).
 //!
 //! The pages are built the way `text_logical_order.rs` builds its pages: a
 //! face synthesised to cover exactly what they draw (`epub_support::typeface`)
@@ -10,12 +10,18 @@
 //! Every expectation is computed here from what [`tinker_pdf::Page::text`]
 //! reports, never from the writer: a word is the run of a line's characters
 //! between spaces — which on these lines is the design's word, each of
-//! `TextLine::words` with the punctuation it touches — its box the union of
-//! its characters' quads along the line's baseline, carried into the frame by
-//! the page's crop box and `/Rotate` with the arithmetic written out below,
-//! enclosed, clipped to the page and rounded outward. At 72 and 144 dpi that
+//! `TextLine::words` with the punctuation it touches — its box, and a line's,
+//! the union of its characters' quads along the line's baseline, carried into
+//! the frame by the page's crop box and `/Rotate` with the arithmetic written
+//! out below, enclosed, clipped to the page and rounded outward. At 72 and 144 dpi that
 //! arithmetic is the transform's to the last bit, since it scales by one or
 //! two, so a whole-pixel box agrees exactly or not at all.
+//!
+//! bbox HTML and hOCR are read back with `tinker_pdf_xml::html::parse` and
+//! held, element by element, to the design's transcription of their published
+//! definitions; each is read through the XML reader too, since both are
+//! XHTML. hOCR's words are held to the same expectation as TSV's, and every
+//! box of either format to the one the design derives from the model's quad.
 
 mod epub_support;
 mod written_support;
@@ -26,6 +32,8 @@ use tinker_pdf::{
     WordLine, WordPage, WordParagraph, WriteOptions,
 };
 use tinker_pdf_cos::build::{DocumentBuilder, Glyph, PlacedGlyph};
+use tinker_pdf_xml::html::{self, NodeData};
+use tinker_pdf_xml::{Doctype, Limits, Source};
 
 /// The TSV header as the published definition writes it: these twelve names,
 /// in this order, one tab between each two.
@@ -296,7 +304,10 @@ fn expected_records(document: &Document, scale: f64) -> Vec<Vec<String>> {
             // A born-digital block is one paragraph, its box the block's.
             records.push(record(3, [p, b, 1, 0, 0], edges, ""));
             for (l, line) in (1u64..).zip(&block.lines) {
-                let edges = tsv_box(&line.quad, &carry, size);
+                // A line's quad is its characters' along its baseline, as a
+                // word's is, so a turned line's box is turned with it.
+                let quads: Vec<Quad> = line.chars.iter().map(|c| c.quad).collect();
+                let edges = tsv_box(&union_along_baseline(&quads), &carry, size);
                 records.push(record(4, [p, b, 1, l, 0], edges, ""));
                 for (w, (text, quad)) in (1u64..).zip(words_between_spaces(line)) {
                     let edges = tsv_box(&quad, &carry, size);
@@ -448,12 +459,10 @@ fn tsv_holds_its_published_column_definition() {
     }
 }
 
-/// A model a recogniser fills, with no page at all, writes its TSV: two
-/// paragraphs in a block, a turned word enclosed, a word off the page's edge
-/// clipped, confidences written to six places, clamped, or `-1` where there
-/// is none or it is not a number, and a page with nothing on it one row.
-#[test]
-fn a_model_filled_without_a_page_writes_tsv() {
+/// The model a recogniser fills, with no page at all: two paragraphs in a
+/// block, a turned word, a word past the page's edge, confidences clamped,
+/// absent and not a number, an image name, and a page with nothing on it.
+fn recogniser_model() -> WordBoxes {
     let rect = tinker_pdf_content::word_boxes::upright;
     let word = |text: &str, quad: Quad, confidence: Option<f32>| WordBox {
         text: text.to_owned(),
@@ -471,7 +480,7 @@ fn a_model_filled_without_a_page_writes_tsv() {
         ll: (110.0, 170.0),
         lr: (190.0, 130.0),
     };
-    let boxes = WordBoxes {
+    WordBoxes {
         pages: vec![
             WordPage {
                 index: 0,
@@ -544,7 +553,16 @@ fn a_model_filled_without_a_page_writes_tsv() {
         ],
         created: None,
         modified: None,
-    };
+    }
+}
+
+/// A model a recogniser fills, with no page at all, writes its TSV: two
+/// paragraphs in a block, a turned word enclosed, a word off the page's edge
+/// clipped, confidences written to six places, clamped, or `-1` where there
+/// is none or it is not a number, and a page with nothing on it one row.
+#[test]
+fn a_model_filled_without_a_page_writes_tsv() {
+    let boxes = recogniser_model();
     let rows = [
         "1 1 0 0 0 0 0 0 640 500 -1 ",
         "2 1 1 0 0 0 61 41 513 372 -1 ",
@@ -642,6 +660,724 @@ fn a_word_holding_a_tab_or_line_break_stays_in_its_row() {
         texts,
         ["a b", "c d", "e  f", "g h", "i j", "k l", "m n", "o p"]
     );
+}
+
+// ---- bbox HTML and hOCR ------------------------------------------------------
+
+/// The XHTML 1.0 Transitional prologue both HTML formats open with.
+const XHTML_PROLOGUE: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0 Transitional//EN\" \
+\"http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd\">\n";
+
+/// XHTML's namespace, which the `html` element declares.
+const XHTML_NAMESPACE: &str = "http://www.w3.org/1999/xhtml";
+
+/// hOCR's `ocr-system` as the design transcribes it.
+const HOCR_SYSTEM: &str = "tinker-pdf word-boxes/1";
+
+/// hOCR's `ocr-capabilities` as the design transcribes it.
+const HOCR_CAPABILITIES: [&str; 7] = [
+    "ocr_page",
+    "ocr_carea",
+    "ocr_par",
+    "ocr_line",
+    "ocrx_word",
+    "ocrp_dir",
+    "ocrp_wconf",
+];
+
+/// The property names hOCR 1.2 defines (2.4), which a property must be one of
+/// or begin `x_`.
+const HOCR_PROPERTIES: [&str; 21] = [
+    "bbox",
+    "baseline",
+    "cflow",
+    "cuts",
+    "hardbreak",
+    "image",
+    "imagemd5",
+    "lpageno",
+    "nlp",
+    "order",
+    "poly",
+    "ppageno",
+    "scan_res",
+    "textangle",
+    "x_bboxes",
+    "x_confs",
+    "x_font",
+    "x_fsize",
+    "x_scanner",
+    "x_source",
+    "x_wconf",
+];
+
+/// `written`, read by the XML reader to its end: both formats are XHTML, so
+/// each must be well-formed XML as well as HTML.
+#[track_caller]
+fn well_formed_xml(written: &str) {
+    let source = Source::new(written.as_bytes()).expect("UTF-8 text");
+    for event in source.reader_with(&Limits::DEFAULT, Doctype::SkipExternalId) {
+        if let Err(error) = event {
+            panic!("not well-formed XML: {error}\n{written}");
+        }
+    }
+}
+
+/// `written` parsed as HTML, the whole of it.
+#[track_caller]
+fn parsed(written: &str) -> html::Document {
+    assert!(written.starts_with(XHTML_PROLOGUE), "{written}");
+    well_formed_xml(written);
+    let document = html::parse(written, &Limits::DEFAULT);
+    assert_eq!(document.stopped(), None);
+    document
+}
+
+/// The element children of node `at`.
+fn children(document: &html::Document, at: usize) -> Vec<usize> {
+    document.node(at).map_or_else(Vec::new, |node| {
+        node.children
+            .iter()
+            .copied()
+            .filter(|&child| document.node(child).is_some_and(|n| n.element().is_some()))
+            .collect()
+    })
+}
+
+/// The element at `at`.
+fn element(document: &html::Document, at: usize) -> &html::Element {
+    document
+        .node(at)
+        .and_then(html::Node::element)
+        .expect("an element")
+}
+
+/// The text of node `at` and everything under it, in order.
+fn text_under(document: &html::Document, at: usize) -> String {
+    let mut out = String::new();
+    let mut stack = vec![at];
+    while let Some(next) = stack.pop() {
+        let Some(node) = document.node(next) else {
+            continue;
+        };
+        if let NodeData::Text(text) = &node.data {
+            out.push_str(text);
+        }
+        stack.extend(node.children.iter().rev().copied());
+    }
+    out
+}
+
+/// The attributes of the element at `at`, as `name=value` pairs in order.
+fn attributes(document: &html::Document, at: usize) -> Vec<(String, String)> {
+    element(document, at)
+        .attributes
+        .iter()
+        .map(|a| (a.qualified(), a.value.clone()))
+        .collect()
+}
+
+/// The `head` and `body` of a format's document, holding the head to the
+/// prologue's `title` and `Content-Type`, then `extra` `meta`s.
+fn head_and_body(document: &html::Document) -> (usize, usize) {
+    let root = document.document_element().expect("an html element");
+    assert_eq!(element(document, root).name, "html");
+    assert_eq!(
+        element(document, root).attribute("xmlns"),
+        Some(XHTML_NAMESPACE)
+    );
+    let [head, body] = children(document, root)[..] else {
+        panic!("html holds a head and a body");
+    };
+    assert_eq!(element(document, head).name, "head");
+    assert_eq!(element(document, body).name, "body");
+    let head_children = children(document, head);
+    let (title, content_type) = (head_children[0], head_children[1]);
+    assert_eq!(element(document, title).name, "title");
+    assert_eq!(text_under(document, title), "");
+    assert_eq!(
+        attributes(document, content_type),
+        [
+            ("http-equiv".to_owned(), "Content-Type".to_owned()),
+            ("content".to_owned(), "text/html; charset=UTF-8".to_owned()),
+        ]
+    );
+    (head, body)
+}
+
+/// A quad's box as bbox HTML writes it: its enclosing rectangle clipped to a
+/// page of `width` by `height`, each edge to six decimals.
+fn six_decimal_box(quad: &Quad, (width, height): (u32, u32)) -> [String; 4] {
+    let corners = [quad.ul, quad.ur, quad.ll, quad.lr];
+    let xs = corners.map(|(x, _)| x);
+    let ys = corners.map(|(_, y)| y);
+    let min = |v: [f64; 4]| v.iter().copied().fold(f64::INFINITY, f64::min);
+    let max = |v: [f64; 4]| v.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let (w, h) = (f64::from(width), f64::from(height));
+    [
+        min(xs).clamp(0.0, w),
+        min(ys).clamp(0.0, h),
+        max(xs).clamp(0.0, w),
+        max(ys).clamp(0.0, h),
+    ]
+    .map(|edge| format!("{:.6}", edge + 0.0))
+}
+
+/// A quad's box as hOCR writes it: enclosed, clipped and rounded outward.
+fn whole_pixel_box(quad: &Quad, page: (u32, u32)) -> [u32; 4] {
+    let [left, top, width, height] = tsv_box(quad, &|point| point, page);
+    [left, top, left + width, top + height]
+}
+
+/// A word's text as both formats can carry it: every control character but
+/// tab and line feed, and every noncharacter, as U+FFFD.
+fn carried(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            let code = u32::from(c);
+            let noncharacter = (0xFDD0..=0xFDEF).contains(&code) || code & 0xFFFE == 0xFFFE;
+            if (c.is_control() && c != '\t' && c != '\n') || noncharacter {
+                '\u{FFFD}'
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
+/// Every `(name, value)` attribute pair of the element at `at` but those in
+/// `keys`, which must be there, in that order.
+#[track_caller]
+fn exactly(document: &html::Document, at: usize, keys: &[&str]) -> Vec<String> {
+    let found = attributes(document, at);
+    let names: Vec<&str> = found.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(
+        names,
+        keys,
+        "the attributes of <{}>",
+        element(document, at).name
+    );
+    found.into_iter().map(|(_, value)| value).collect()
+}
+
+/// Holds `boxes.bbox_html()` to the published definition the design
+/// transcribes, and returns each page's words in order.
+fn held_as_bbox_html(boxes: &WordBoxes) -> Vec<Vec<String>> {
+    let written = boxes.bbox_html();
+    let document = parsed(&written);
+    let (head, body) = head_and_body(&document);
+    assert_eq!(children(&document, head).len(), 2, "a title and a meta");
+    let pages = children(&document, body);
+    assert_eq!(pages.len(), boxes.pages.len());
+    let mut words_of = Vec::new();
+    for (&page_at, page) in pages.iter().zip(&boxes.pages) {
+        let size = (page.width, page.height);
+        assert_eq!(element(&document, page_at).name, "page");
+        assert_eq!(
+            exactly(&document, page_at, &["width", "height"]),
+            [
+                format!("{:.6}", f64::from(page.width)),
+                format!("{:.6}", f64::from(page.height))
+            ]
+        );
+        let corners = ["xmin", "ymin", "xmax", "ymax"];
+        let blocks = children(&document, page_at);
+        assert_eq!(blocks.len(), page.blocks.len());
+        let mut words = Vec::new();
+        for (&block_at, block) in blocks.iter().zip(&page.blocks) {
+            assert_eq!(element(&document, block_at).name, "block");
+            assert_eq!(
+                exactly(&document, block_at, &corners),
+                six_decimal_box(&block.quad, size)
+            );
+            // No paragraph level: a block's lines are its paragraphs'.
+            let model_lines: Vec<&WordLine> =
+                block.paragraphs.iter().flat_map(|p| &p.lines).collect();
+            let lines = children(&document, block_at);
+            assert_eq!(lines.len(), model_lines.len());
+            for (&line_at, line) in lines.iter().zip(model_lines) {
+                assert_eq!(element(&document, line_at).name, "line");
+                assert_eq!(
+                    exactly(&document, line_at, &corners),
+                    six_decimal_box(&line.quad, size)
+                );
+                let word_elements = children(&document, line_at);
+                assert_eq!(word_elements.len(), line.words.len());
+                for (&word_at, word) in word_elements.iter().zip(&line.words) {
+                    assert_eq!(element(&document, word_at).name, "word");
+                    assert_eq!(
+                        exactly(&document, word_at, &corners),
+                        six_decimal_box(&word.quad, size)
+                    );
+                    assert!(children(&document, word_at).is_empty());
+                    let text = text_under(&document, word_at);
+                    assert_eq!(text, carried(&word.text));
+                    words.push(text);
+                }
+            }
+        }
+        words_of.push(words);
+    }
+    // The published sample writes `xMin` in camel case; the HTML parser
+    // lowercases attribute names, so the written form is checked as written.
+    for name in ["xMin=\"", "yMin=\"", "xMax=\"", "yMax=\""] {
+        let words: usize = boxes
+            .pages
+            .iter()
+            .flat_map(|p| &p.blocks)
+            .map(|b| {
+                1 + b
+                    .paragraphs
+                    .iter()
+                    .flat_map(|p| &p.lines)
+                    .map(|l| 1 + l.words.len())
+                    .sum::<usize>()
+            })
+            .sum();
+        assert_eq!(written.matches(name).count(), words, "{name}");
+    }
+    words_of
+}
+
+/// One hOCR word as read back: its `id`, its `bbox`, its `x_wconf` and its
+/// text.
+struct HocrWord {
+    id: String,
+    bbox: [u32; 4],
+    confidence: Option<String>,
+    text: String,
+}
+
+/// An hOCR `title` read by hOCR 1.2's properties grammar (2.4): key-value
+/// pairs separated by `;`, each name one the specification defines, each
+/// value words or delimited strings.
+#[track_caller]
+fn properties(title: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for pair in title.split(';') {
+        let pair = pair.trim_matches(' ');
+        let (name, value) = pair.split_once(' ').expect("a property and its value");
+        assert!(HOCR_PROPERTIES.contains(&name), "the property {name}");
+        assert!(!value.is_empty(), "{name} has a value");
+        if let Some(string) = value.strip_prefix('"') {
+            let string = string.strip_suffix('"').expect("a closed delimited string");
+            assert!(!string.is_empty());
+            assert!(
+                string.chars().all(|c| (' '..='~').contains(&c) && c != '"'),
+                "a delimited string of printable ASCII: {string:?}"
+            );
+        } else {
+            assert!(
+                value.chars().all(|c| ('!'..='~').contains(&c) || c == ' '),
+                "{name}'s value is ASCII words: {value:?}"
+            );
+        }
+        out.push((name.to_owned(), value.to_owned()));
+    }
+    out
+}
+
+/// `bbox`'s four whole numbers.
+#[track_caller]
+fn uints(value: &str) -> [u32; 4] {
+    let numbers: Vec<u32> = value
+        .split(' ')
+        .map(|n| {
+            assert!(n.bytes().all(|b| b.is_ascii_digit()), "a uint: {n:?}");
+            n.parse().expect("a uint")
+        })
+        .collect();
+    numbers.try_into().expect("four numbers")
+}
+
+/// hOCR's float, `*uint fraction`: digits, a point and two digits here.
+#[track_caller]
+fn two_decimals(value: &str) -> f64 {
+    let (whole, fraction) = value.split_once('.').expect("a fraction");
+    assert!(whole.bytes().all(|b| b.is_ascii_digit()), "{value}");
+    assert_eq!(fraction.len(), 2, "{value}");
+    assert!(fraction.bytes().all(|b| b.is_ascii_digit()), "{value}");
+    value.parse().expect("a number")
+}
+
+/// The class, id and properties of the hOCR element at `at`, its class one
+/// of `class` exactly, on the element `name`.
+#[track_caller]
+fn hocr_element(
+    document: &html::Document,
+    at: usize,
+    name: &str,
+    class: &str,
+) -> (String, Vec<(String, String)>) {
+    let el = element(document, at);
+    assert_eq!(el.name, name, "{class} is a {name}");
+    assert_eq!(el.attribute("class"), Some(class));
+    let id = el.attribute("id").expect("an id").to_owned();
+    let title = el.attribute("title").expect("a title");
+    (id, properties(title))
+}
+
+/// The expected `textangle` of a line, by the design's rule worked out here
+/// with the platform's `atan2`: the baseline's angle counter-clockwise as the
+/// page is seen, `None` where it rounds to 0 or 360 or the line is vertical.
+fn expected_angle(line: &WordLine) -> Option<f64> {
+    if line.direction == LineDirection::TopToBottom {
+        return None;
+    }
+    let (dx, dy) = (
+        line.quad.lr.0 - line.quad.ll.0,
+        line.quad.lr.1 - line.quad.ll.1,
+    );
+    let degrees = (-dy).atan2(dx).to_degrees().rem_euclid(360.0);
+    let hundredths = (degrees * 100.0).round() as u32 % 36_000;
+    (hundredths != 0).then_some(degrees)
+}
+
+/// Holds `boxes.hocr()` to hOCR 1.2 as the design maps the model, and returns
+/// its words, page by page.
+fn held_as_hocr(boxes: &WordBoxes) -> Vec<Vec<HocrWord>> {
+    let written = boxes.hocr();
+    let document = parsed(&written);
+    let (head, body) = head_and_body(&document);
+    // Exactly one `ocr-system` and one `ocr-capabilities` (6), and the
+    // number of pages.
+    let metas: Vec<(String, String)> = children(&document, head)[2..]
+        .iter()
+        .map(|&at| {
+            assert_eq!(element(&document, at).name, "meta");
+            let found = exactly(&document, at, &["name", "content"]);
+            (found[0].clone(), found[1].clone())
+        })
+        .collect();
+    assert_eq!(
+        metas,
+        [
+            ("ocr-system".to_owned(), HOCR_SYSTEM.to_owned()),
+            ("ocr-capabilities".to_owned(), HOCR_CAPABILITIES.join(" ")),
+            (
+                "ocr-number-of-pages".to_owned(),
+                boxes.pages.len().to_string()
+            ),
+        ]
+    );
+    let pages = children(&document, body);
+    assert_eq!(pages.len(), boxes.pages.len());
+    let mut words_of = Vec::new();
+    for (&page_at, page) in pages.iter().zip(&boxes.pages) {
+        let size = (page.width, page.height);
+        let p = page.index + 1;
+        let (id, props) = hocr_element(&document, page_at, "div", "ocr_page");
+        assert_eq!(id, format!("page_{p}"));
+        let mut expected = vec![
+            (
+                "bbox".to_owned(),
+                format!("0 0 {} {}", page.width, page.height),
+            ),
+            ("ppageno".to_owned(), page.index.to_string()),
+        ];
+        if let Some(image) = page.image.as_deref().filter(|name| !name.is_empty()) {
+            let mut encoded = String::new();
+            for byte in image.bytes() {
+                if (0x20..=0x7E).contains(&byte) && byte != b'"' && byte != b'%' {
+                    encoded.push(char::from(byte));
+                } else {
+                    encoded.push_str(&format!("%{byte:02X}"));
+                }
+            }
+            expected.push(("image".to_owned(), format!("\"{encoded}\"")));
+        }
+        assert_eq!(props, expected);
+        let mut words = Vec::new();
+        let blocks = children(&document, page_at);
+        assert_eq!(blocks.len(), page.blocks.len());
+        for ((&block_at, block), b) in blocks.iter().zip(&page.blocks).zip(1..) {
+            let (id, props) = hocr_element(&document, block_at, "div", "ocr_carea");
+            assert_eq!(id, format!("block_{p}_{b}"));
+            let [bbox] = &props[..] else {
+                panic!("an ocr_carea's one property is its bbox: {props:?}");
+            };
+            assert_eq!(bbox.0, "bbox");
+            assert_eq!(uints(&bbox.1), whole_pixel_box(&block.quad, size));
+            let paragraphs = children(&document, block_at);
+            assert_eq!(paragraphs.len(), block.paragraphs.len());
+            for ((&par_at, paragraph), par) in paragraphs.iter().zip(&block.paragraphs).zip(1..) {
+                let (id, props) = hocr_element(&document, par_at, "p", "ocr_par");
+                assert_eq!(id, format!("par_{p}_{b}_{par}"));
+                assert_eq!(props.len(), 1);
+                assert_eq!(uints(&props[0].1), whole_pixel_box(&paragraph.quad, size));
+                let lines = children(&document, par_at);
+                assert_eq!(lines.len(), paragraph.lines.len());
+                for ((&line_at, line), l) in lines.iter().zip(&paragraph.lines).zip(1..) {
+                    let (id, props) = hocr_element(&document, line_at, "span", "ocr_line");
+                    assert_eq!(id, format!("line_{p}_{b}_{par}_{l}"));
+                    assert_eq!(props[0].0, "bbox");
+                    assert_eq!(uints(&props[0].1), whole_pixel_box(&line.quad, size));
+                    match expected_angle(line) {
+                        Some(degrees) => {
+                            assert_eq!(props.len(), 2, "{props:?}");
+                            assert_eq!(props[1].0, "textangle");
+                            let written = two_decimals(&props[1].1);
+                            assert!(
+                                (written - degrees).abs() < 0.006,
+                                "textangle {written} for {degrees}"
+                            );
+                        }
+                        None => assert_eq!(props.len(), 1, "{props:?}"),
+                    }
+                    let dir = element(&document, line_at).attribute("dir");
+                    match line.direction {
+                        LineDirection::RightToLeft => assert_eq!(dir, Some("rtl")),
+                        _ => assert_eq!(dir, None),
+                    }
+                    let word_elements = children(&document, line_at);
+                    assert_eq!(word_elements.len(), line.words.len());
+                    for ((&word_at, word), w) in word_elements.iter().zip(&line.words).zip(1..) {
+                        let (id, props) = hocr_element(&document, word_at, "span", "ocrx_word");
+                        assert_eq!(id, format!("word_{p}_{b}_{par}_{l}_{w}"));
+                        assert_eq!(props[0].0, "bbox");
+                        let confidence = match &props[1..] {
+                            [] => None,
+                            [(name, value)] if name == "x_wconf" => {
+                                two_decimals(value);
+                                Some(value.clone())
+                            }
+                            other => panic!("a word's properties: {other:?}"),
+                        };
+                        // Every box the model's, every confidence its own
+                        // clamped into 0 to 100, and none that is not a number.
+                        let bbox = uints(&props[0].1);
+                        assert_eq!(bbox, whole_pixel_box(&word.quad, size));
+                        let wanted = word
+                            .confidence
+                            .map(f64::from)
+                            .filter(|c| !c.is_nan())
+                            .map(|c| format!("{:.2}", c.clamp(0.0, 100.0)));
+                        assert_eq!(confidence, wanted);
+                        assert!(children(&document, word_at).is_empty());
+                        let text = text_under(&document, word_at);
+                        assert_eq!(text, carried(&word.text));
+                        words.push(HocrWord {
+                            id,
+                            bbox,
+                            confidence,
+                            text,
+                        });
+                    }
+                    // Words one space apart, so the line reads as the page's.
+                    let line_words = &words[words.len() - line.words.len()..];
+                    let joined: Vec<&str> = line_words.iter().map(|w| w.text.as_str()).collect();
+                    assert_eq!(text_under(&document, line_at), joined.join(" "));
+                }
+            }
+        }
+        words_of.push(words);
+    }
+    // Every class written is a capability (6.2), and so is every property and
+    // attribute that needs one.
+    for class in ["ocr_page", "ocr_carea", "ocr_par", "ocr_line", "ocrx_word"] {
+        assert!(HOCR_CAPABILITIES.contains(&class));
+    }
+    if written.contains(" dir=\"") {
+        assert!(HOCR_CAPABILITIES.contains(&"ocrp_dir"));
+    }
+    if written.contains("x_wconf") {
+        assert!(HOCR_CAPABILITIES.contains(&"ocrp_wconf"));
+    }
+    words_of
+}
+
+/// **bbox HTML is its published elements**, on a left-to-right page with a
+/// turned line, a right-to-left page drawn in visual order and a page under
+/// `/Rotate 90` and a crop box, at 72 and 144 dpi, and on a model filled with
+/// no page: an XHTML document of `page`, `block`, `line` and `word` elements,
+/// a page's size and every box the model's quad enclosed and clipped to six
+/// decimals, no paragraph level, no confidence, and the words the page's.
+#[test]
+fn bbox_html_holds_its_published_elements() {
+    let document = fixture();
+    for resolution in [72.0, 144.0] {
+        let boxes = document.word_boxes(&WordBoxOptions::at_dpi(resolution));
+        let words = held_as_bbox_html(&boxes);
+        let expected = expected_records(&document, resolution / 72.0);
+        for (p, page_words) in (1u32..).zip(&words) {
+            let wanted: Vec<&str> = expected
+                .iter()
+                .filter(|fields| fields[0] == "5" && fields[1] == p.to_string())
+                .map(|fields| fields[11].as_str())
+                .collect();
+            assert_eq!(page_words, &wanted, "page {p} at {resolution} dpi");
+        }
+    }
+    let boxes = recogniser_model();
+    let words = held_as_bbox_html(&boxes);
+    assert_eq!(
+        words,
+        [
+            vec!["The", "(quick)", "turned", "100%", "nan", "clipped", "edge"],
+            Vec::<&str>::new(),
+        ]
+    );
+    // The turned word is its enclosing rectangle; the word past the page's
+    // edge is clipped, and not rounded.
+    let written = boxes.bbox_html();
+    assert!(written.contains(
+        "<word xMin=\"100.000000\" yMin=\"110.000000\" xMax=\"190.000000\" \
+         yMax=\"170.000000\">turned</word>"
+    ));
+    assert!(written.contains(
+        "<word xMin=\"600.500000\" yMin=\"480.200000\" xMax=\"640.000000\" \
+         yMax=\"500.000000\">clipped</word>"
+    ));
+    assert!(!written.contains("96.06"), "bbox HTML writes no confidence");
+}
+
+/// **hOCR is its published classes and properties**, on the same pages and
+/// model: `ocr_page`, `ocr_carea`, `ocr_par`, `ocr_line` and `ocrx_word` on the
+/// elements hOCR 1.2 recommends, each `id` the TSV numbering, each `title` by
+/// the properties grammar — `bbox` the TSV's box, `ppageno` the page's index,
+/// `image` where the model names one, a turned line's `textangle`, a word's
+/// `x_wconf` where it has one — `dir="rtl"` on a right-to-left line, the head's
+/// metadata exactly once each, and the words the page's.
+#[test]
+fn hocr_holds_its_published_classes_and_properties() {
+    let document = fixture();
+    for resolution in [72.0, 144.0] {
+        let boxes = document.word_boxes(&WordBoxOptions::at_dpi(resolution));
+        let words = held_as_hocr(&boxes);
+        let expected = expected_records(&document, resolution / 72.0);
+        for (p, page_words) in (1u32..).zip(&words) {
+            let wanted: Vec<&Vec<String>> = expected
+                .iter()
+                .filter(|fields| fields[0] == "5" && fields[1] == p.to_string())
+                .collect();
+            assert_eq!(page_words.len(), wanted.len(), "page {p}");
+            for (word, fields) in page_words.iter().zip(wanted) {
+                let edges: Vec<u32> = fields[6..10].iter().map(|n| n.parse().unwrap()).collect();
+                assert_eq!(
+                    word.bbox,
+                    [edges[0], edges[1], edges[0] + edges[2], edges[1] + edges[3]],
+                    "{} at {resolution} dpi",
+                    word.text
+                );
+                assert_eq!(word.text, fields[11]);
+                assert_eq!(
+                    word.id,
+                    format!("word_{}", fields[1..6].join("_")),
+                    "the TSV numbering"
+                );
+                assert_eq!(word.confidence, None, "a page states its text");
+            }
+        }
+        // The turned lines carry a textangle, counter-clockwise as the page is
+        // seen: the run turned thirty degrees, and on the page turned a
+        // quarter clockwise its two upright lines, now running down the page,
+        // and that run, thirty degrees less a quarter. The right-to-left line
+        // carries its dir.
+        let written = boxes.hocr();
+        assert_eq!(written.matches("; textangle ").count(), 4);
+        assert_eq!(written.matches("; textangle 30.00\"").count(), 1);
+        assert_eq!(written.matches("; textangle 270.00\"").count(), 2);
+        assert_eq!(written.matches("; textangle 300.00\"").count(), 1);
+        assert_eq!(written.matches(" dir=\"rtl\"").count(), 1);
+    }
+    let boxes = recogniser_model();
+    let words = held_as_hocr(&boxes);
+    let confidences: Vec<Option<&str>> = words[0].iter().map(|w| w.confidence.as_deref()).collect();
+    assert_eq!(
+        confidences,
+        [
+            Some("96.06"),
+            Some("95.97"),
+            None,
+            Some("100.00"),
+            None,
+            None,
+            Some("0.00")
+        ]
+    );
+    let written = boxes.hocr();
+    assert!(written.contains("title=\"bbox 0 0 640 500; ppageno 0; image &quot;scan-1.png&quot;\""));
+    assert!(written.contains("title=\"bbox 0 0 100 100; ppageno 4\""));
+}
+
+/// **A hostile word stays inside its markup**, in both formats: markup,
+/// references, quotation marks, control characters and noncharacters in a
+/// word, and a hostile image name, leave a document that is well-formed XML
+/// and that an HTML parser reads back to the same elements, each word's text
+/// its own with what neither format can carry as U+FFFD, and the image name a
+/// delimited string inside its property.
+#[test]
+fn a_hostile_word_stays_inside_its_markup() {
+    let rect = tinker_pdf_content::word_boxes::upright;
+    let hostile = [
+        "</word></span></p><script>alert('x')</script>",
+        "\"quoted\" & 'single' &amp; &#x41;",
+        "<b>bold</b><!-- comment -->]]>",
+        "\u{0}\u{1}\u{8}\u{b}\u{c}\r\u{1f}\u{7f}\u{85}",
+        "\u{fdd0}\u{fffe}\u{ffff}\u{1fffe}",
+        "tab\there\nline",
+        "\u{5e9}\u{5dc}\u{5d5}\u{5dd} \u{1F600}",
+    ];
+    let words: Vec<WordBox> = hostile
+        .iter()
+        .enumerate()
+        .map(|(i, text)| WordBox {
+            text: (*text).to_owned(),
+            quad: rect(i as f64 * 10.0, 0.0, i as f64 * 10.0 + 8.0, 10.0),
+            confidence: Some(50.0),
+        })
+        .collect();
+    let boxes = WordBoxes {
+        pages: vec![WordPage {
+            index: 0,
+            width: 100,
+            height: 20,
+            resolution: 72.0,
+            image: Some("scan \"1\" <\u{e9}>&%.png".to_owned()),
+            blocks: vec![WordBlock {
+                quad: rect(0.0, 0.0, 70.0, 10.0),
+                paragraphs: vec![WordParagraph {
+                    quad: rect(0.0, 0.0, 70.0, 10.0),
+                    lines: vec![WordLine {
+                        quad: rect(0.0, 0.0, 70.0, 10.0),
+                        direction: LineDirection::RightToLeft,
+                        words,
+                    }],
+                }],
+            }],
+        }],
+        ..WordBoxes::default()
+    };
+    let expected: Vec<String> = hostile.iter().map(|text| carried(text)).collect();
+    assert_eq!(held_as_bbox_html(&boxes), std::slice::from_ref(&expected));
+    let hocr: Vec<String> = held_as_hocr(&boxes)
+        .into_iter()
+        .flatten()
+        .map(|word| word.text)
+        .collect();
+    assert_eq!(hocr, expected);
+    let written = boxes.hocr();
+    assert!(written.contains("image &quot;scan %221%22 &lt;%C3%A9&gt;&amp;%25.png&quot;"));
+    for written in [boxes.bbox_html(), boxes.hocr()] {
+        // Nothing a word holds became markup: no element the formats do not
+        // write, and no comment or CDATA section.
+        let document = parsed(&written);
+        for node in document.nodes() {
+            if let Some(el) = node.element() {
+                assert!(
+                    [
+                        "html", "head", "title", "meta", "body", "page", "block", "line", "word",
+                        "div", "p", "span"
+                    ]
+                    .contains(&el.name.as_str()),
+                    "a <{}> element",
+                    el.name
+                );
+            }
+        }
+        assert!(!written.contains("<!--") && !written.contains("<![CDATA["));
+    }
 }
 
 /// What `builder` writes, held to the validate-on-save helper as a document

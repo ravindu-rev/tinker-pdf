@@ -63,7 +63,7 @@ tinker-pdf-layout   → css, unicode
 tinker-pdf-svg      → xml, css, math
 
 tinker-pdf-cos      → filters, crypto, font, pki, shape, pool, unicode
-tinker-pdf-content  → cos, font, color
+tinker-pdf-content  → cos, font, color, math
 tinker-pdf-render   → content, raster, font, color
 tinker-pdf          → every crate above but math, unicode and the four face crates
 tinker-pdf-ffi      → tinker-pdf
@@ -123,10 +123,11 @@ attributes, `style=""` and `<style>` are all CSS values), and
 colour crate's matrices rather than a copy of them).
 
 **An edge into `math` is not counted as leaf-to-leaf**: `color → math`,
-`raster → math` and `svg → math` exist, and `tinker-pdf-math` is the bottom
-of the graph rather than a peer — `xtask`'s `ALLOWED` table calls the row
-above it *“nothing internal beyond the maths”* — so depending on it is the
-baseline every leaf starts from and not a coupling anyone has to argue for.
+`raster → math` and `svg → math` exist, as does `content → math` for hOCR's
+`textangle`, and `tinker-pdf-math` is the bottom of the graph rather than a
+peer — `xtask`'s `ALLOWED` table calls the row above it *“nothing internal
+beyond the maths”* — so depending on it is the baseline every leaf starts
+from and not a coupling anyone has to argue for.
 
 **Three** of `cos`'s edges into a leaf need an argument — its full set is
 `filters`, `crypto`, `font`, `shape`, `pki`, `pool`, `unicode` — and the first

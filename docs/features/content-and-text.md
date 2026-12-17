@@ -1333,7 +1333,7 @@ page whose tree states a table the stated one is the answer, and
 `Page::tables(TableSource)` says which it gave. `tpdf text --tables` prints
 them, a line for each cell.
 
-### Word boxes and TSV
+### Word boxes: TSV, bbox HTML and hOCR
 
 `Page::word_boxes(&WordBoxOptions)` returns a `WordPage`: the page's words
 with their boxes in the frame of a render at `WordBoxOptions::resolution`
@@ -1359,8 +1359,10 @@ are one word each — and a run of them between white space is a word of its
 own, so every character but white space is in a word
 (`tinker_pdf_content::word_boxes::box_words`); its quad is the union of its
 characters' along the line's baseline, carried into the frame corner by
-corner, so a turned word keeps a turned box. A word none of whose box is on
-the page is left out, with a line or block it leaves empty. No word has a
+corner, so a turned word keeps a turned box. A line's quad is the same union
+of all its characters (`box_line`), so a turned line's box is turned with it
+and its lower edge is the text's baseline. A word none of whose box is on the
+page is left out, with a line or block it leaves empty. No word has a
 confidence.
 
 `WordBoxes::tsv` writes the TSV word-box format: the header `TSV_HEADER`,
@@ -1373,6 +1375,36 @@ every other row and on a word with none or one that is not a number; `text`
 the word, empty on every other row. Every record is one line of twelve
 fields, so a word's tab, line feed, vertical tab, form feed, carriage return,
 U+0085, U+2028 and U+2029 are written as spaces.
+
+`WordBoxes::bbox_html` and `WordBoxes::hocr` write the two HTML formats, each
+an XHTML 1.0 Transitional document — the XML declaration, the document type,
+`html` in XHTML's namespace, and a `head` of an empty `title` and a
+`Content-Type` naming UTF-8 — escaped as the structured text's HTML is (`&`,
+`<`, `>`, `"` and `'` as references, every control character but tab and line
+feed and every noncharacter as U+FFFD), so each is both well-formed XML and a
+document an HTML parser reads:
+
+- **bbox HTML**: a `page` element a page, with `width` and `height`; in it a
+  `block` a block, a `line` a line and a `word` a word, the word's text its
+  content. `block`, `line` and `word` carry `xMin`, `yMin`, `xMax` and
+  `yMax`, the quad's enclosing rectangle clipped to the page and not rounded,
+  and every number has six decimals. The format has no paragraph and no
+  confidence, so a block's lines are its paragraphs' in order.
+- **hOCR 1.2**: the head adds one `ocr-system`, `tinker-pdf word-boxes/1`, one
+  `ocr-capabilities`, `ocr_page ocr_carea ocr_par ocr_line ocrx_word ocrp_dir
+  ocrp_wconf`, and `ocr-number-of-pages`. A page is a `div` of class
+  `ocr_page`, a block a `div` of `ocr_carea`, a paragraph a `p` of `ocr_par`,
+  a line a `span` of `ocr_line` and a word a `span` of `ocrx_word`, each with
+  an `id` from the TSV numbering (`page_1` to `word_1_1_1_1_1`) and its
+  properties in its `title`: `bbox`, whole pixels as TSV's box; a page's
+  `ppageno`, its index, and its `image` where the model names one, every byte
+  of the name a delimited string cannot hold, and `%`, percent-encoded; a
+  turned line's `textangle`, its baseline's angle counter-clockwise as the
+  page is seen, two decimals, by `tinker_pdf_math`'s `atan2` (none for a line
+  horizontal to two decimals or vertical); a word's `x_wconf`, its confidence
+  to two decimals, where it has one. A right-to-left line carries
+  `dir="rtl"`. Words in a line are one space apart and lines a line feed, so
+  the document's text reads as the page's.
 
 ### The structured view (14.7, 14.8)
 
@@ -1745,8 +1777,10 @@ each format at 1 000 and 4 000 characters, a character costing none
 
 `word_boxes.rs`'s unit tests hold the word rule — punctuation joins the word
 it touches, marks alone between spaces are a word, ideographs stay a word
-each — the whole-pixel box's clipping and outward rounding, and the clamping
-of a confidence. `crates/tinker-pdf/tests/word_boxes.rs` reads the TSV of a
+each — the whole-pixel box's clipping and outward rounding, the unrounded
+box's, the clamping of a confidence, `textangle` in hundredths at every
+quarter, at thirty degrees and either side of horizontal, and an image name
+as a delimited string. `crates/tinker-pdf/tests/word_boxes.rs` reads the TSV of a
 left-to-right page with a turned line, a right-to-left page drawn in visual
 order and a page under `/Rotate 90` and a crop box back by the published
 definition — the twelve-name header, twelve fields a record, the levels'
@@ -1756,7 +1790,15 @@ nesting and numbering, `-1` and no text on every row but a word's — at 72 and
 a model filled with no page writes an exact TSV (two paragraphs in a block, a
 turned word, a clipped word, clamped and absent confidences, an empty page);
 and a word holding a tab or any line break stays one field of one record.
-Both build configurations run it.
+It reads bbox HTML and hOCR of the same pages and of that model back with
+`tinker_pdf_xml::html::parse`, and through the XML reader, and holds them to
+the design's transcriptions: every element, attribute, class, `id` and
+property, each title by hOCR's properties grammar, every box the one derived
+from the model's quad, hOCR's word boxes and numbering the TSV's, the
+fixture's turned lines' angles, and the words the page's; and a word holding
+markup, references, quotation marks, control characters and noncharacters,
+with a hostile image name, stays inside its markup in both. Both build
+configurations run it.
 
 The XML word-box formats are held to their published schemas by a validator
 this repository owns (ruling 13): `crates/tinker-pdf/tests/word_box_support/xsd.rs`

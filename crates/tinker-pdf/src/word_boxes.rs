@@ -19,13 +19,15 @@
 //!
 //! One block per [`crate::TextBlock`] of [`Page::text`], each holding one
 //! paragraph whose box is the block's — a born-digital page states no
-//! paragraphs — and one line per [`crate::TextLine`], its words
-//! `tinker_pdf_content::word_boxes::box_words`'. Every quad is carried into
-//! the frame corner by corner. A word whose box does not meet the page is left
-//! out, and a line or a block left empty goes with it. No word has a
-//! confidence: the page states its text.
+//! paragraphs — and one line per [`crate::TextLine`], its box
+//! `tinker_pdf_content::word_boxes::box_line`'s, the union of its characters
+//! along its own baseline, so a turned line's box is turned and its baseline
+//! is the text's, and its words `tinker_pdf_content::word_boxes::box_words`'.
+//! Every quad is carried into the frame corner by corner. A word whose box
+//! does not meet the page is left out, and a line or a block left empty goes
+//! with it. No word has a confidence: the page states its text.
 
-use tinker_pdf_content::word_boxes::box_words;
+use tinker_pdf_content::word_boxes::{box_line, box_words};
 use tinker_pdf_content::{
     LineDirection, Matrix, Quad, WordBlock, WordBox, WordBoxes, WordLine, WordPage, WordParagraph,
     WritingMode,
@@ -113,7 +115,7 @@ impl Page {
                     LineDirection::LeftToRight
                 };
                 lines.push(WordLine {
-                    quad: carried(&line.quad, &to_frame),
+                    quad: carried(&box_line(line).unwrap_or(line.quad), &to_frame),
                     direction,
                     words,
                 });
