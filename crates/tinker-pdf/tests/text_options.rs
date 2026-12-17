@@ -13,8 +13,8 @@ mod written_support;
 
 use epub_support::typeface::Face;
 use tinker_pdf::{
-    CharBoxes, Document, PlainTextOptions, SearchOptions, TextFormat, TextOptions, TextWarning,
-    Unmapped,
+    CharBoxes, Document, PlainTextOptions, Quad, SearchOptions, TextClip, TextFormat, TextOptions,
+    TextRect, TextWarning, Unmapped,
 };
 use tinker_pdf_cos::build::{Glyph, PlacedGlyph};
 use tinker_pdf_cos::DocumentBuilder;
@@ -859,6 +859,91 @@ fn a_gap_wider_than_the_threshold_reads_as_a_space_when_asked() {
             space.quad.bounds()
         );
     }
+}
+
+/// Each character of `text`, in reading order, with its box.
+fn characters(text: &tinker_pdf::TextPage) -> Vec<(String, Quad)> {
+    text.lines()
+        .iter()
+        .flat_map(|line| line.chars.iter())
+        .map(|c| (c.text.clone(), c.quad))
+        .collect()
+}
+
+/// **Text outside the page or the rectangle is left out when asked**
+/// (FT-17.8, option 8): a page whose crop box is inset from its media box
+/// draws a word running off its right and one starting left of it, and a
+/// word straddling a caller's rectangle. Clipped to the crop box, or to the
+/// rectangle given corners first-last, the reading is exactly the default's
+/// characters whose box's centre is inside, edges included, each with its
+/// box, and every line's box is its kept characters'; the default keeps them
+/// all.
+#[test]
+fn text_outside_the_page_or_the_rectangle_is_left_out_when_asked() {
+    let mut builder = DocumentBuilder::new();
+    builder.add_base_font(b"F0", b"Helvetica");
+    builder.add_page(300.0, 200.0, |page| {
+        page.set_crop_box(20.0, 20.0, 280.0, 180.0);
+        page.raw(
+            b"BT /F0 10 Tf 250 150 Td (Overflowing) Tj ET \
+              BT /F0 10 Tf 5 100 Td (Leftward) Tj ET \
+              BT /F0 10 Tf 100 60 Td (Straddle) Tj ET",
+        );
+    });
+    let doc =
+        Document::open(built("a page with text past its crop box", builder)).expect("it opens");
+    let page = doc.page(0).expect("a page");
+    assert_eq!(page.crop_box(), (20.0, 20.0, 280.0, 180.0));
+    let all = page.text();
+    assert_eq!(
+        all.plain_text(),
+        "Overflowing\nLeftward\nStraddle\n",
+        "all by default"
+    );
+    let everything = characters(&all);
+
+    for (clip, (x0, y0, x1, y1)) in [
+        (TextClip::CropBox, page.crop_box()),
+        (
+            TextClip::Rectangle(TextRect::new(130.0, 80.0, 50.0, 40.0)),
+            (50.0, 40.0, 130.0, 80.0),
+        ),
+    ] {
+        let inside = |quad: &Quad| {
+            let (qx0, qy0, qx1, qy1) = quad.bounds();
+            let (cx, cy) = ((qx0 + qx1) / 2.0, (qy0 + qy1) / 2.0);
+            x0 <= cx && cx <= x1 && y0 <= cy && cy <= y1
+        };
+        let want: Vec<(String, Quad)> = everything
+            .iter()
+            .filter(|(_, quad)| inside(quad))
+            .cloned()
+            .collect();
+        assert!(
+            !want.is_empty() && want.len() < everything.len(),
+            "{clip:?}"
+        );
+        let kept = page.text_with(&TextOptions {
+            clip,
+            ..TextOptions::default()
+        });
+        assert_eq!(characters(&kept), want, "{clip:?}");
+        for line in kept.lines() {
+            let (lx0, _, lx1, _) = line.quad.bounds();
+            let (first, _, _, _) = line.chars[0].quad.bounds();
+            let (_, _, last, _) = line.chars[line.chars.len() - 1].quad.bounds();
+            assert_eq!((lx0, lx1), (first, last), "{clip:?}: {:?}", line.text);
+        }
+    }
+    assert_eq!(
+        page.text_with(&TextOptions {
+            clip: TextClip::Rectangle(TextRect::new(50.0, 40.0, 130.0, 80.0)),
+            ..TextOptions::default()
+        })
+        .plain_text(),
+        "Stradd\n",
+        "the straddling word's characters whose centres are inside: the l's is at 130.6"
+    );
 }
 
 /// What `builder` writes, held to the validate-on-save helper as a document

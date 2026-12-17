@@ -203,7 +203,7 @@ pub use tables::{
 /// How [`Page::text_with`] reads a page: a line in logical order by default,
 /// or the content stream's own order (ruling 14), and the extraction options
 /// (`docs/design/extraction-options.md`).
-pub use text_order::TextOptions;
+pub use text_order::{TextClip, TextOptions, TextRect};
 /// Which box a character of [`Page::text_with`] is reported with
 /// ([`TextOptions::boxes`]).
 pub use tinker_pdf_content::CharBoxes;
@@ -4346,7 +4346,10 @@ impl Page {
         // character options then read every character, the ones an
         // `/ActualText` states among them, in the boxes the caller reads.
         held.apply(&mut page);
-        tinker_pdf_content::text::apply_character_options(&mut page, &options.extraction());
+        tinker_pdf_content::text::apply_character_options(
+            &mut page,
+            &options.extraction(self.crop_box()),
+        );
         page
     }
 
@@ -4397,7 +4400,7 @@ impl Page {
             resources::Operation::new(work.cloned()).reporting_no_glyphs(),
         );
 
-        let mut device = TextDevice::with_options(&options.extraction());
+        let mut device = TextDevice::with_options(&options.extraction(self.crop_box()));
         // Text is reported in PDF user space, y upward, which is the space the
         // page's own boxes are in; a device transform is the renderer's job.
         interpret(&content, Matrix::IDENTITY, &mut device, &resources);

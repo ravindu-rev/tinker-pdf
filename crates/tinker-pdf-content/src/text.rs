@@ -529,6 +529,22 @@ pub struct ExtractionOptions {
     /// no white space was drawn between them ([`TextChar::inserted`]).
     /// `false` inserts nothing, as the page states its text.
     pub insert_spaces: bool,
+    /// The rectangle, `(x0, y0, x1, y1)` in the space glyphs are reported in,
+    /// outside which a glyph is left out as it arrives: one whose reported
+    /// box's centre is outside it ([`inside`]). `None` keeps every glyph.
+    pub clip: Option<(f64, f64, f64, f64)>,
+}
+
+/// Whether a character whose box is `quad` is inside `(x0, y0, x1, y1)`
+/// (`docs/design/extraction-options.md`, "The rectangle rule"): the centre
+/// of the quad's enclosing rectangle is, edges included. Nothing is inside a
+/// rectangle with a coordinate that is not a number, and nothing whose
+/// centre is not one is inside any.
+#[must_use]
+pub fn inside((x0, y0, x1, y1): (f64, f64, f64, f64), quad: &Quad) -> bool {
+    let (qx0, qy0, qx1, qy1) = quad.bounds();
+    let (cx, cy) = ((qx0 + qx1) / 2.0, (qy0 + qy1) / 2.0);
+    x0 <= cx && cx <= x1 && y0 <= cy && cy <= y1
 }
 
 /// The gap along a line, in ems of the larger of the two sizes either side
@@ -1700,6 +1716,13 @@ impl Device for TextDevice {
         // The box the caller asked for, held apart until ruling 14 has read
         // the page with the em box ([`HeldBoxes`]).
         let asked = self.options.boxes.quad(glyph, w, h).filter(Quad::is_finite);
+        // Option 8: a glyph whose reported box's centre is outside the
+        // rectangle is no character, joins no line and moves no pen.
+        if let Some(clip) = self.options.clip {
+            if !inside(clip, asked.as_ref().unwrap_or(&quad)) {
+                return;
+            }
+        }
 
         let origin = (t.e, t.f);
         // Which line this glyph belongs to is asked at the **baseline**: 9.4.3's
@@ -4544,5 +4567,60 @@ mod tests {
             &chars[0].quad,
             &upright(0.0, (0.1, 0.0, 0.4, 0.6))
         ));
+    }
+
+    /// **A glyph outside the clip is left out as it arrives** (FT-17.8): a
+    /// character is inside where the centre of its reported box is, edges
+    /// included; one left out joins no line, moves no pen and gains no
+    /// inserted space, so the line and its quad are the kept characters'.
+    /// Under a box option the reported box decides; a rectangle with a
+    /// coordinate that is not a number keeps nothing.
+    #[test]
+    fn a_glyph_outside_the_clip_is_left_out_as_it_arrives() {
+        let read = |clip, boxes| {
+            let mut d = TextDevice::with_options(&ExtractionOptions {
+                clip,
+                boxes,
+                insert_spaces: true,
+                ..ExtractionOptions::default()
+            });
+            let state = GraphicsState::new(Matrix::IDENTITY);
+            let extent = GlyphExtent {
+                ascent_descent: Some((0.9, -0.25)),
+                ink: Some((0.3, 0.0, 0.5, 0.6)),
+            };
+            for (text, x) in [("a", 0.0), ("b", 18.0), ("c", 5.0), ("d", 40.0)] {
+                d.show_glyph(
+                    &with_extent(glyph(text, x, 700.0, 10.0), Some(extent)),
+                    &state,
+                );
+            }
+            d.finish()
+        };
+        // The em boxes' centres are 2.5, 20.5, 7.5 and 42.5; `c` draws on
+        // from `a`, so with `b` left out no gap is between them.
+        let page = read(Some((0.0, 690.0, 20.0, 710.0)), CharBoxes::EmBox);
+        assert_eq!(page.plain_text(), "ac\n", "b and d are past 20");
+        let line = page.lines()[0];
+        assert_eq!(
+            line.chars.iter().map(|c| c.glyph).collect::<Vec<_>>(),
+            [Some(0), Some(2)]
+        );
+        assert_eq!(line.quad.bounds(), (0.0, 698.0, 10.0, 708.0));
+        // Edges included: a centre on x1 is inside, and `b` then stands
+        // apart from both.
+        assert_eq!(
+            read(Some((0.0, 690.0, 20.5, 710.0)), CharBoxes::EmBox).plain_text(),
+            "a b c\n"
+        );
+        // Under the outline option b's box is 21 to 23, its centre 22.
+        assert_eq!(
+            read(Some((0.0, 690.0, 21.0, 710.0)), CharBoxes::Outline).plain_text(),
+            "ac\n"
+        );
+        assert_eq!(read(None, CharBoxes::EmBox).plain_text(), "a b c d\n");
+        assert!(read(Some((f64::NAN, 0.0, 100.0, 800.0)), CharBoxes::EmBox)
+            .lines()
+            .is_empty());
     }
 }

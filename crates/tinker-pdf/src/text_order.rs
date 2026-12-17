@@ -190,12 +190,85 @@ pub struct TextOptions {
     /// [`TextChar::inserted`](crate::TextChar::inserted). `false`, the
     /// default, inserts nothing: the text is what the page draws.
     pub insert_spaces: bool,
+    /// Leave out each character outside a rectangle as it arrives: the
+    /// page's crop box ([`TextClip::CropBox`]) or a caller's rectangle in
+    /// default user space ([`TextClip::Rectangle`]). A character is inside
+    /// where the centre of its box, the one it is reported with under
+    /// [`TextOptions::boxes`], is, edges included. One left out joins no
+    /// line, so the lines' and blocks' boxes cover what is kept.
+    /// [`TextClip::None`], the default, keeps every character.
+    pub clip: TextClip,
+}
+
+/// Which characters [`TextOptions::clip`] keeps.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum TextClip {
+    /// Every one: the default.
+    #[default]
+    None,
+    /// Those inside the page's crop box ([`crate::Page::crop_box`]), the
+    /// space text is reported in.
+    CropBox,
+    /// Those inside a rectangle in default user space.
+    Rectangle(TextRect),
+}
+
+/// A rectangle in default user space ([`TextClip::Rectangle`]): its two
+/// corners, each axis's smaller first. Two are equal exactly when each
+/// coordinate is the same number, by its bits — `0` and `-0` apart, a NaN
+/// equal to itself — so the type is `Copy` and `Eq`; no character is inside
+/// a rectangle with a coordinate that is not a number.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TextRect {
+    /// `x0`, `y0`, `x1` and `y1`, by their bits.
+    bits: [u64; 4],
+}
+
+impl TextRect {
+    /// The rectangle with corners `(x0, y0)` and `(x1, y1)`, given in either
+    /// order: each axis keeps its smaller and its larger.
+    #[must_use]
+    pub fn new(x0: f64, y0: f64, x1: f64, y1: f64) -> TextRect {
+        let order = |a: f64, b: f64| if a <= b { (a, b) } else { (b, a) };
+        let ((x0, x1), (y0, y1)) = (order(x0, x1), order(y0, y1));
+        TextRect {
+            bits: [x0, y0, x1, y1].map(f64::to_bits),
+        }
+    }
+
+    /// `(x0, y0, x1, y1)`, each axis's smaller first.
+    #[must_use]
+    pub fn bounds(&self) -> (f64, f64, f64, f64) {
+        let [x0, y0, x1, y1] = self.bits.map(f64::from_bits);
+        (x0, y0, x1, y1)
+    }
+}
+
+impl core::fmt::Debug for TextRect {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let (x0, y0, x1, y1) = self.bounds();
+        write!(f, "TextRect({x0}, {y0}, {x1}, {y1})")
+    }
+}
+
+impl TextClip {
+    /// The rectangle this clips to on a page whose crop box is `crop_box`,
+    /// or `None` for every character.
+    pub(crate) fn rectangle(self, crop_box: (f64, f64, f64, f64)) -> Option<(f64, f64, f64, f64)> {
+        match self {
+            TextClip::None => None,
+            TextClip::CropBox => Some(crop_box),
+            TextClip::Rectangle(rect) => Some(rect.bounds()),
+        }
+    }
 }
 
 impl TextOptions {
-    /// What `tinker-pdf-content`'s text device reads of these options.
-    pub(crate) fn extraction(&self) -> ExtractionOptions {
+    /// What `tinker-pdf-content`'s text device reads of these options, on a
+    /// page whose crop box is `crop_box`.
+    pub(crate) fn extraction(&self, crop_box: (f64, f64, f64, f64)) -> ExtractionOptions {
         ExtractionOptions {
+            clip: self.clip.rectangle(crop_box),
             unmapped: self.unmapped,
             boxes: self.boxes,
             split_ligatures: self.split_ligatures,

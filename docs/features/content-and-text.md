@@ -429,6 +429,21 @@ turned on the page is measured in its own frame; and on a right-to-left line
 the space stands between the same two glyphs, and ruling 14 reads it in its
 place.
 
+**The clip** (`TextOptions::clip`, the design's option 8). `TextClip::None`,
+the default, keeps every character. `TextClip::CropBox` keeps those inside
+`Page::crop_box`, and `TextClip::Rectangle(TextRect)` those inside a caller's
+rectangle in default user space, the space text is reported in; a
+`TextRect` holds its corners, each axis's smaller first, and compares them by
+their bits, so `TextOptions` stays `Copy` and `Eq`. The facade resolves the
+clip to one rectangle (`ExtractionOptions::clip`) and the text device leaves
+out each glyph as it arrives whose character is outside it by the rectangle
+rule (`text::inside`): the centre of its reported box — the em box, or the
+box option's — inside the rectangle, edges included, and nothing inside a
+rectangle with a coordinate that is not a number. A glyph left out joins no
+line, moves no pen and gains no inserted space, so the lines' and blocks'
+boxes cover what is kept (`text_options.rs`'s
+`text_outside_the_page_or_the_rectangle_is_left_out_when_asked`).
+
 A horizontal line is measured along its own baseline (`text.rs`'s `Frame`):
 along its first glyph's direction, and across it at a quarter turn from it.
 Where the pen stands after a glyph is the furthest of its box's corners along
@@ -877,8 +892,9 @@ whose default is `Page::text()`'s reading, so `TextOptions` stays `Copy` and
 glyph whose code maps to no text as a character standing for its code or its
 glyph, `boxes` reports each character in its em box, the font's metrics or
 its outline, `split_ligatures` splits a ligature into its letters,
-`normalize_whitespace` writes white space as spaces and `insert_spaces` adds
-a space where the pen moved on past a word space with none drawn (above). A
+`normalize_whitespace` writes white space as spaces, `insert_spaces` adds
+a space where the pen moved on past a word space with none drawn and `clip`
+leaves out what is outside the crop box or a rectangle (above). A
 page's blocks
 are read through `TextPage::blocks()` and changed only through
 `blocks_mut()`, because a search keeps what it folded them into (below):
