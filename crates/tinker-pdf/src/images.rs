@@ -167,6 +167,18 @@ pub struct PageImage {
     /// with, whose placement is the origin cell's, the group of a soft mask a
     /// `gs` installs, or an annotation's normal appearance. Empty for a mask.
     pub paths: Vec<ImagePath>,
+    /// Each of [`Self::placements`]' effective resolution, one each, in the
+    /// same order: samples an inch along the image's own `x` and `y` axes,
+    /// [`Self::width`] over the length of the placement's `x` axis in inches
+    /// and [`Self::height`] over its `y` axis's. The placement draws the unit
+    /// square through `[a b c d e f]` (8.9.5.2), so its axes are `√(a² + b²)`
+    /// and `√(c² + d²)` units of default user space long — a square root of a
+    /// sum of squares, not `hypot` (ruling 4) — and a unit is the page's
+    /// `/UserUnit` seventy-seconds of an inch (7.7.3.3), so a turned, skewed
+    /// or mirrored placement is measured along the image's own axes, which is
+    /// a sample's size on the paper. `None` for a placement whose axis is
+    /// degenerate or whose numbers are not finite. Empty for a mask.
+    pub resolutions: Vec<Option<(f64, f64)>>,
     /// Why the samples could not be decoded, when they could not.
     pub refused: Option<String>,
     /// What the decoder tolerated to produce [`Self::samples`] — a fax row
@@ -749,6 +761,15 @@ impl Page {
             annots::Placement::new(1.0, self.inner.rotation),
             annots::Kinds::ALL,
         );
+        // Each placement's resolution, at the samples the image listed with.
+        let unit = self.user_unit();
+        for image in &mut collector.images {
+            image.resolutions = image
+                .placements
+                .iter()
+                .map(|placement| placement_resolution(image.width, image.height, placement, unit))
+                .collect();
+        }
         Listing {
             page: self,
             images: collector.images,
@@ -822,22 +843,27 @@ impl Page {
             .collect()
     }
 
-    /// The page's `/UserUnit` (Table 30): the size of a unit of its default
-    /// user space in seventy-seconds of an inch, 1 where it states none, or
-    /// none that is a finite number above zero.
+    /// The page's `/UserUnit`, as [`user_unit`] reads it.
     fn user_unit(&self) -> f64 {
-        let Ok(object) = self.doc.get(self.inner.reference) else {
-            return 1.0;
-        };
-        let Some(dict) = object.as_dict() else {
-            return 1.0;
-        };
-        self.doc
-            .resolve_key(dict, self.doc.intern(b"UserUnit"))
-            .as_number()
-            .filter(|unit| unit.is_finite() && *unit > 0.0)
-            .unwrap_or(1.0)
+        user_unit(&self.doc, self.inner.reference)
     }
+}
+
+/// The `/UserUnit` of the page object `page` (Table 30): the size of a unit
+/// of its default user space in seventy-seconds of an inch, 1 where it states
+/// none, or none that is a finite number above zero. The page's own entry:
+/// Table 30 does not make it inheritable.
+pub(crate) fn user_unit(doc: &tinker_pdf_cos::CosDocument, page: ObjRef) -> f64 {
+    let Ok(object) = doc.get(page) else {
+        return 1.0;
+    };
+    let Some(dict) = object.as_dict() else {
+        return 1.0;
+    };
+    doc.resolve_key(dict, doc.intern(b"UserUnit"))
+        .as_number()
+        .filter(|unit| unit.is_finite() && *unit > 0.0)
+        .unwrap_or(1.0)
 }
 
 // ---- Image files (FT-29, `docs/design/image-files.md`) ---------------------
@@ -1184,13 +1210,15 @@ impl Listing<'_> {
     }
 
     /// The image's first placement's resolution, samples an inch along each
-    /// of its own axes, or `None` where no placement has one.
+    /// of its own axes ([`PageImage::resolutions`]), or `None` where no
+    /// placement has one.
     fn resolution(&self, image: &PageImage) -> Option<[f64; 2]> {
-        let unit = self.page.user_unit();
         image
-            .placements
+            .resolutions
             .iter()
-            .find_map(|placement| placement_resolution(image.width, image.height, placement, unit))
+            .flatten()
+            .next()
+            .map(|&(across, up)| [across, up])
     }
 }
 
@@ -1623,7 +1651,11 @@ fn decode_reversed(image: &PageImage) -> bool {
 /// is `√(a² + b²)` long and its `y` axis `√(c² + d²)` — a square root of a
 /// sum of squares, which IEEE 754 rounds exactly, and not `hypot`, which it
 /// does not (ruling 4).
-fn placement_axes(placement: &[f64; 6]) -> (f64, f64) {
+///
+/// The one measure of a placement: [`PageImage::resolutions`] and the save's
+/// resolution cap (`recode.rs`'s `Shortest`) both take their lengths here,
+/// each then in inches of the page's `/UserUnit` ([`user_unit`]).
+pub(crate) fn placement_axes(placement: &[f64; 6]) -> (f64, f64) {
     let [a, b, c, d, _, _] = *placement;
     ((a * a + b * b).sqrt(), (c * c + d * d).sqrt())
 }
@@ -1637,11 +1669,11 @@ fn placement_resolution(
     height: u32,
     placement: &[f64; 6],
     unit: f64,
-) -> Option<[f64; 2]> {
+) -> Option<(f64, f64)> {
     let (x, y) = placement_axes(placement);
     let across = f64::from(width) * 72.0 / (x * unit);
     let up = f64::from(height) * 72.0 / (y * unit);
-    (across.is_finite() && up.is_finite() && across > 0.0 && up > 0.0).then_some([across, up])
+    (across.is_finite() && up.is_finite() && across > 0.0 && up > 0.0).then_some((across, up))
 }
 
 #[cfg(test)]
@@ -1882,6 +1914,7 @@ mod tests {
                 opacity: None,
                 placements: Vec::new(),
                 paths: Vec::new(),
+                resolutions: Vec::new(),
                 refused: None,
                 warnings: Vec::new(),
             }
@@ -1953,19 +1986,19 @@ mod tests {
         let at = |placement: [f64; 6], unit: f64| placement_resolution(300, 200, &placement, unit);
         assert_eq!(
             at([72.0, 0.0, 0.0, 144.0, 5.0, 7.0], 1.0),
-            Some([300.0, 100.0])
+            Some((300.0, 100.0))
         );
         assert_eq!(
             at([0.0, 72.0, -144.0, 0.0, 0.0, 0.0], 1.0),
-            Some([300.0, 100.0])
+            Some((300.0, 100.0))
         );
         assert_eq!(
             at([-72.0, 0.0, 0.0, -144.0, 0.0, 0.0], 1.0),
-            Some([300.0, 100.0])
+            Some((300.0, 100.0))
         );
         assert_eq!(
             at([72.0, 0.0, 0.0, 144.0, 0.0, 0.0], 2.0),
-            Some([150.0, 50.0])
+            Some((150.0, 50.0))
         );
         assert_eq!(at([72.0, 0.0, 0.0, 0.0, 0.0, 0.0], 1.0), None);
         assert_eq!(at([f64::NAN, 0.0, 0.0, 144.0, 0.0, 0.0], 1.0), None);

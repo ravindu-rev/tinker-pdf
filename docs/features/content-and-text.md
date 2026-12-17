@@ -327,6 +327,22 @@ hides, one with no normal appearance or an `/AS` naming no state — lists
 nothing, and an image the content and an appearance both draw in one space is
 one entry with both placements, each with its path.
 
+**Each placement's resolution.** `PageImage::resolutions` gives each
+placement its effective resolution, one each in the order of `placements`:
+samples an inch along the image's own `x` and `y` axes,
+`Width · 72 / (√(a² + b²) · u)` and `Height · 72 / (√(c² + d²) · u)` for a
+placement `[a b c d e f]` (8.9.5.2) on a page whose `/UserUnit` is `u`
+(7.7.3.3: the page's own entry, 1 where it states none, or none that is a
+finite number above zero). Each length is a square root of a sum of squares,
+which IEEE 754 rounds exactly, never `hypot` (ruling 4), and a turned, skewed
+or mirrored placement is measured along the image's own axes, which is a
+sample's size on the paper. A placement whose axis is degenerate, or whose
+numbers are not finite, has `None`; a mask, which is not drawn, has no
+resolutions. The lengths are `images::placement_axes`'s, the one measure of a
+placement: the save's resolution cap (`ImageRecoding::with_max_ppi`,
+[writing](writing.md)) takes its lengths there too, in inches of the page's
+`/UserUnit` as well.
+
 **Images as files** ([design/image-files.md](../design/image-files.md)).
 `Page::image_file(position)` hands the image at that place of `images()`'s
 list back as a file a reader opens, an `ImageFile` — its `ImageFileKind`, its
@@ -345,9 +361,8 @@ it stands; a `/CCITTFaxDecode` image its coded data whole as the one strip of
 a TIFF 6.0 file `tiff_fax` writes, `.tif`, its directory the `/DecodeParms`
 the decode reads (`PageResources::ccitt_params`, Table 11's defaults read in
 one place) — `/BlackIs1` the photometric, turned once more by a `/Decode [1
-0]`, and its resolution the image's first placement's that has one, its
-samples over the lengths of the placement's axes, `√(a² + b²)` and
-`√(c² + d²)`, in inches of the page's `/UserUnit`, or 72; and a
+0]`, and its resolution the first of the image's `resolutions` that is one,
+or 72; and a
 `/JBIG2Decode` image the T.88 Annex D sequential file `jbig2_file` frames
 from its `/JBIG2Globals` and its stream, `.jb2`. Every other image is a PNG,
 `.png`, of `PageImage::samples` at their own depth, written by
@@ -2526,7 +2541,13 @@ appearance draws listed with the placement 12.5.5's fit gives and the
 stamp's position in `/Annots`, only the `/AS` state's image of a stamp with
 states, nothing a hidden stamp or a pop-up draws, and an image the page and
 an appearance both draw listed once with both placements, each with its path
-(`an_image_in_an_annotation_appearance_is_listed`); inline images, one naming a page colour
+(`an_image_in_an_annotation_appearance_is_listed`); an image drawn
+axis-aligned, turned, skewed, mirrored, inside a turned form and degenerate,
+and an inline image, each placement's resolution held, on a page with no
+`/UserUnit` and on one of 2, to the expression recomputed from the placement
+listed and, where the lengths are whole, to the number worked by hand, the
+degenerate placement's to none and a soft mask with none
+(`each_placements_resolution_is_its_matrixs`); inline images, one naming a page colour
 space resource; a fax, lossless, one bit a sample even where its dictionary
 claims eight, and a damaged fax, as an XObject and inline, whose `warnings`
 are the reasons the render of the same page names; an indirect colour-key

@@ -421,7 +421,11 @@ names a coding per image kind and, optionally, a resolution
   come from interpreting every page, every form XObject it draws at any depth
   (a form that draws itself is not re-entered) and every state of every
   annotation's `/AP /N`, placed by 12.5.5's algorithm: an axis drawn `L`
-  points long shows its samples over `L / 72` inches, and the factor is
+  units of default user space long — `√(a² + b²)` for the `x` axis of a
+  placement `[a b c d e f]`, a square root of a sum of squares and never
+  `hypot` (ruling 4), measured as `Page::images` measures a placement's
+  resolution — on a page whose `/UserUnit` is `u` shows its samples over
+  `L · u / 72` inches (7.7.3.3), and the factor is
   `ceil(finest ppi / max_ppi)`. Each output sample is its block's mean,
   rounded half up, a partial block at the right or bottom edge the mean of
   what it holds. An image's `/SMask` or `/Mask` is placed wherever the image
@@ -747,7 +751,10 @@ and reads back exactly the samples the test wrote and a page drawn to the same
 pixels. `downsampling_is_an_exact_box_filter_at_the_finest_placement` places
 one image twice and another only inside a form whose `/Matrix` halves it, and
 holds the factors, the dimensions and every block mean against a box filter
-written in the test. `jpeg_decodes_within_the_bound_the_callers_tables_give`
+written in the test, and `recode.rs`'s
+`the_reduction_is_measured_on_the_paper_of_the_pages_unit` holds a placement
+on a page whose `/UserUnit` is 2 to the factor its resolution on the paper
+gives. `jpeg_decodes_within_the_bound_the_callers_tables_give`
 codes a textured grey and RGB image with the caller's tables, finds exactly
 those tables in the DQT segments, and holds every sample within a bound
 computed from them: T.81 A.3.3's basis applied to half of each quantiser,

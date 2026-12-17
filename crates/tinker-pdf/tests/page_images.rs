@@ -837,6 +837,110 @@ fn an_image_in_an_annotation_appearance_is_listed() {
     assert_eq!(images[3].paths, [ImagePath::Annotation { index: 3 }]);
 }
 
+/// **Each placement's resolution is its matrix's** (FT-29.7): an image of
+/// 300 by 200 samples drawn axis-aligned, turned, skewed twice, mirrored,
+/// inside a turned form and degenerate, and an inline image of 3 by 2, have
+/// one resolution a placement, each `Width · 72 / (√(a² + b²) · u)` by
+/// `Height · 72 / (√(c² + d²) · u)` recomputed here from the placement the
+/// listing gives and the page's `/UserUnit`, `u` — on a page that states
+/// none and on one that states 2 — and, where the lengths are whole, the
+/// numbers worked by hand; the degenerate placement has none, and the
+/// image's soft mask, which is not drawn, none at all.
+#[test]
+fn each_placements_resolution_is_its_matrixs() {
+    let samples = vec![0u8; 300usize.div_ceil(8) * 200];
+    let content: &[u8] = b"q 72 0 0 144 10 20 cm /Im0 Do Q\n\
+        q 45 60 -96 72 400 0 cm /Im0 Do Q\n\
+        q 72 0 54 72 0 300 cm /Im0 Do Q\n\
+        q 72 0 30 144 0 500 cm /Im0 Do Q\n\
+        q -72 0 0 144 600 300 cm /Im0 Do Q\n\
+        q 1 0 0 1 800 800 cm /Fm0 Do Q\n\
+        q 72 0 0 0 0 0 cm /Im0 Do Q\n\
+        q 36 0 0 72 900 0 cm BI /W 3 /H 2 /CS /G /BPC 8 ID \x01\x02\x03\x04\x05\x06 EI Q";
+    let document_with = |entries: &str| {
+        let mut objects = object(
+            5,
+            "/Type /XObject /Subtype /Image /Width 300 /Height 200 /ColorSpace /DeviceGray \
+             /BitsPerComponent 1 /SMask 6 0 R",
+            &samples,
+        );
+        objects.extend(grey_pixel(6, 0x80, ""));
+        objects.extend(object(
+            7,
+            "/Type /XObject /Subtype /Form /BBox [0 0 1000 1000] /Matrix [0 1 -1 0 0 0]",
+            b"q 72 0 0 144 0 0 cm /Im0 Do Q",
+        ));
+        let bytes = written_page(
+            1000,
+            1000,
+            "<< /XObject << /Im0 5 0 R /Fm0 7 0 R >> >>",
+            entries,
+            content,
+            &objects,
+        );
+        Document::open(bytes).expect("it opens")
+    };
+    let recomputed = |image: &PageImage, unit: f64| -> Vec<Option<(f64, f64)>> {
+        image
+            .placements
+            .iter()
+            .map(|&[a, b, c, d, _, _]| {
+                let across = f64::from(image.width) * 72.0 / ((a * a + b * b).sqrt() * unit);
+                let up = f64::from(image.height) * 72.0 / ((c * c + d * d).sqrt() * unit);
+                (across.is_finite() && up.is_finite() && across > 0.0 && up > 0.0)
+                    .then_some((across, up))
+            })
+            .collect()
+    };
+    let skewed = (30.0f64 * 30.0 + 144.0 * 144.0).sqrt();
+    for (entries, unit) in [("", 1.0), ("/UserUnit 2", 2.0)] {
+        let document = document_with(entries);
+        let page = document.page(0).expect("a page");
+        let images = page.images();
+        assert_eq!(images.len(), 2, "{entries}: {images:#?}");
+        let (image, inline) = (&images[0], &images[1]);
+        assert_eq!(
+            image.placements,
+            [
+                [72.0, 0.0, 0.0, 144.0, 10.0, 20.0],
+                [45.0, 60.0, -96.0, 72.0, 400.0, 0.0],
+                [72.0, 0.0, 54.0, 72.0, 0.0, 300.0],
+                [72.0, 0.0, 30.0, 144.0, 0.0, 500.0],
+                [-72.0, 0.0, 0.0, 144.0, 600.0, 300.0],
+                [0.0, 72.0, -144.0, 0.0, 800.0, 800.0],
+                [72.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            ],
+            "{entries}: the placements the resolutions are of"
+        );
+        assert_eq!(image.resolutions, recomputed(image, unit), "{entries}");
+        assert_eq!(inline.reference, None, "{entries}");
+        assert_eq!(inline.resolutions, recomputed(inline, unit), "{entries}");
+        // 300 samples over 72, 75 and -72 points, 200 over 144, 120 and 90;
+        // the y axis of `72 0 30 144` is the one length that is not whole.
+        let by_hand = |across: f64, up: f64| Some((across / unit, up / unit));
+        assert_eq!(
+            image.resolutions,
+            [
+                by_hand(300.0, 100.0),
+                by_hand(288.0, 120.0),
+                by_hand(300.0, 160.0),
+                Some((300.0 / unit, 200.0 * 72.0 / (skewed * unit))),
+                by_hand(300.0, 100.0),
+                by_hand(300.0, 100.0),
+                None,
+            ],
+            "{entries}"
+        );
+        assert_eq!(inline.resolutions, [by_hand(6.0, 2.0)], "{entries}");
+        let soft = image.soft_mask.as_deref().expect("the image's soft mask");
+        assert!(
+            soft.placements.is_empty() && soft.resolutions.is_empty(),
+            "{entries}: a mask is not drawn"
+        );
+        assert_eq!(page.images_counted().0, images, "{entries}: counting");
+    }
+}
+
 /// An inline image is reported as itself — no reference, its own samples —
 /// and one naming a page colour space resource finds it (8.9.7).
 #[test]

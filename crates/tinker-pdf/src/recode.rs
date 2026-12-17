@@ -53,11 +53,14 @@
 //! **Downsampling** ([`ImageRecoding::max_ppi`]) is an integer box filter,
 //! one whole factor per axis, chosen so that **no placement of the image is
 //! finer than the caller's number on either axis**: a placement whose
-//! transform maps the unit square's `x` axis to a vector of length `L`
-//! points shows `Width` samples over `L / 72` inches, so the factor is
-//! `ceil(finest ppi / max_ppi)`. Each output sample is the mean of its block,
-//! rounded half up, and a partial block at the right or bottom edge is the
-//! mean of the samples it has. Only an eight-bit, non-indexed image is
+//! transform maps the unit square's `x` axis to a vector `L` units of default
+//! user space long — `√(a² + b²)`, measured as `Page::images` measures a
+//! placement's resolution (`images::placement_axes`) — on a page whose
+//! `/UserUnit` is `u` shows `Width` samples over `L · u / 72` inches
+//! (7.7.3.3), so the factor is `ceil(finest ppi / max_ppi)`, a resolution on
+//! the paper whatever the page's unit. Each output sample is the mean of its
+//! block, rounded half up, and a partial block at the right or bottom edge is
+//! the mean of the samples it has. Only an eight-bit, non-indexed image is
 //! resampled.
 //!
 //! **The result is kept only if it is smaller** than the stream the file
@@ -526,9 +529,21 @@ struct Shortest {
 }
 
 impl Shortest {
-    /// A placement's two axes, where both are finite and not degenerate.
+    /// A placement's two axes, where both are finite and not degenerate:
+    /// their lengths in default user space, as `images::placement_axes`
+    /// measures every placement — the listing's resolutions take theirs
+    /// there too.
     fn of(m: &Matrix) -> Option<Shortest> {
-        let (x, y) = (m.a.hypot(m.b), m.c.hypot(m.d));
+        let (x, y) = crate::images::placement_axes(&[m.a, m.b, m.c, m.d, m.e, m.f]);
+        (x > 0.0 && y > 0.0 && x.is_finite() && y.is_finite()).then_some(Shortest { x, y })
+    }
+
+    /// The same axes on a page whose unit of default user space is `unit`
+    /// seventy-seconds of an inch (7.7.3.3, `/UserUnit`): their lengths in
+    /// points of the page as printed, where both still are finite and not
+    /// degenerate. A unit of 1 leaves them as they are.
+    fn on_page(self, unit: f64) -> Option<Shortest> {
+        let (x, y) = (self.x * unit, self.y * unit);
         (x > 0.0 && y > 0.0 && x.is_finite() && y.is_finite()).then_some(Shortest { x, y })
     }
 
@@ -551,8 +566,11 @@ fn walk(view: &Arc<CosDocument>, work: Option<&Arc<crate::stats::Work>>) -> Plac
     let mut device = Placer {
         found: Arc::clone(&found),
         placements: BTreeMap::new(),
+        unit: 1.0,
     };
     for page in crate::stats::pages(view, work) {
+        // Its content and its annotations' appearances are measured on it.
+        device.unit = crate::images::user_unit(view, page.reference);
         let scope = Scope {
             doc: Arc::clone(view),
             resources: page.resources.clone(),
@@ -584,6 +602,8 @@ struct Placer {
     /// The image the scope resolved for the `Do` being drawn.
     found: Arc<Mutex<Option<ObjRef>>>,
     placements: Placements,
+    /// The `/UserUnit` of the page being walked.
+    unit: f64,
 }
 
 impl Device for Placer {
@@ -595,7 +615,7 @@ impl Device for Placer {
             return;
         };
         // A placement that draws nothing measures nothing.
-        let Some(axes) = Shortest::of(&state.ctm) else {
+        let Some(axes) = Shortest::of(&state.ctm).and_then(|axes| axes.on_page(self.unit)) else {
             return;
         };
         self.placements
@@ -1208,8 +1228,10 @@ fn components(editor: &DocumentEditor, space: &Object) -> Option<(u8, bool)> {
 
 /// The whole factor per axis that leaves no placement finer than `max_ppi`.
 fn reduction(layout: &Layout, placed: Shortest, max_ppi: f64) -> (u32, u32) {
-    // Default user space is 1/72 inch (8.3.2.3), so an axis drawn `length`
-    // points long shows its samples over `length / 72` inches.
+    // A point is 1/72 inch (8.3.2.3) — a unit of default user space, scaled
+    // by the page's `/UserUnit` (7.7.3.3) before it reaches here — so an
+    // axis drawn `length` points long shows its samples over `length / 72`
+    // inches.
     let finest_x = 72.0 * f64::from(layout.width) / placed.x;
     let finest_y = 72.0 * f64::from(layout.height) / placed.y;
     let factor = |ppi: f64, samples: u32| -> u32 {
@@ -1528,6 +1550,33 @@ mod tests {
         })
         .expect("a placement");
         assert_eq!(reduction(&layout, turned, 50.0), (2, 3));
+    }
+
+    /// A page whose `/UserUnit` is 2 draws a unit of default user space two
+    /// seventy-seconds of an inch long (7.7.3.3): the placement that shows
+    /// 100 and 120 samples an inch on a page of unit 1 shows 50 and 60 on
+    /// it, and the factor is the paper's.
+    #[test]
+    fn the_reduction_is_measured_on_the_paper_of_the_pages_unit() {
+        let layout = gray(100, 60);
+        let placed = Shortest::of(&Matrix {
+            a: 72.0,
+            b: 0.0,
+            c: 0.0,
+            d: 36.0,
+            e: 0.0,
+            f: 0.0,
+        })
+        .expect("a placement");
+        assert_eq!(
+            placed.on_page(1.0),
+            Some(placed),
+            "a unit of 1 is as it was"
+        );
+        assert_eq!(reduction(&layout, placed, 40.0), (3, 3));
+        let doubled = placed.on_page(2.0).expect("a placement");
+        assert_eq!(reduction(&layout, doubled, 40.0), (2, 2));
+        assert_eq!(placed.on_page(f64::INFINITY), None, "no length on no page");
     }
 
     /// 12.5.5: a box mapped onto a rectangle twice its size and elsewhere.

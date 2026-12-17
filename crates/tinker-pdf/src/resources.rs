@@ -10055,6 +10055,7 @@ impl PageResources {
             opacity: None,
             placements: Vec::new(),
             paths: Vec::new(),
+            resolutions: Vec::new(),
             refused: None,
             warnings: Vec::new(),
         };
@@ -10189,6 +10190,7 @@ impl PageResources {
             opacity: None,
             placements: Vec::new(),
             paths: Vec::new(),
+            resolutions: Vec::new(),
             refused: None,
             warnings: Vec::new(),
         };
