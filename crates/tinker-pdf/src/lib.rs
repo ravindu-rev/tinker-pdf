@@ -354,7 +354,7 @@ pub use document_search::{
 pub use icc_destination::IccDestination;
 /// Images a page draws, with their samples before any colour conversion and
 /// the space they are in, behind [`Page::images`].
-pub use images::{ImageMask, ImageSpace, PageImage, SampleCodec};
+pub use images::{ImageMask, ImagePath, ImageSpace, PageImage, SampleCodec};
 /// Which member of the Netpbm family [`Bitmap::to_netpbm`] writes, and the
 /// sink that writes one as a page's bands arrive.
 pub use netpbm::{NetpbmKind, NetpbmSink};

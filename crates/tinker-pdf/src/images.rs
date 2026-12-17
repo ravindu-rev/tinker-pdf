@@ -45,7 +45,9 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use tinker_pdf_content::{interpret, Device, FontSource, GraphicsState, ImageRef, Matrix};
+use tinker_pdf_content::{
+    interpret, Device, FontSource, Glyph, GraphicsState, ImageRef, Matrix, PathSegment,
+};
 use tinker_pdf_cos::ObjRef;
 
 use crate::resources::{Operation, PageResources};
@@ -132,6 +134,10 @@ pub struct PageImage {
     /// the page's default user space (8.9.5.2). One entry per drawing, in
     /// content order, so an image drawn twice is listed once with two.
     pub placements: Vec<[f64; 6]>,
+    /// What drew each of [`Self::placements`], one each, in the same order:
+    /// the page's content, or the cell of a tiling pattern the page paints
+    /// with, whose placement is the origin cell's. Empty for a mask.
+    pub paths: Vec<ImagePath>,
     /// Why the samples could not be decoded, when they could not.
     pub refused: Option<String>,
     /// What the decoder tolerated to produce [`Self::samples`] — a fax row
@@ -160,6 +166,29 @@ impl PageImage {
             .as_ref()
             .or(self.color_space.as_ref())
     }
+}
+
+/// What drew a placement of a [`PageImage`] ([`PageImage::paths`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum ImagePath {
+    /// The page's content: its stream, a form it runs, or a Type 3 glyph's
+    /// procedure. The placement is where it is drawn.
+    Content,
+    /// The cell of a tiling pattern (8.7.3) that a fill, a stroke or a glyph
+    /// on the page paints with. The placement is the cell's at the pattern
+    /// space's origin, in default user space, and the pattern repeats it
+    /// `xstep` across and `ystep` up in pattern space, through the pattern's
+    /// `/Matrix`; how many cells the painted area shows is the renderer's
+    /// business, not the list's.
+    TilingCell {
+        /// The pattern's stream.
+        pattern: ObjRef,
+        /// `/XStep`.
+        xstep: f64,
+        /// `/YStep`.
+        ystep: f64,
+    },
 }
 
 /// Which decoder produced a [`PageImage`]'s samples.
@@ -304,18 +333,90 @@ struct Collector {
     /// space a scope drew it in, so one drawn twice in one space gains a
     /// placement rather than a second decode.
     listed: BTreeMap<ObjRef, Vec<usize>>,
+    /// The tiling cells walked: each pattern's stream, and the scope its
+    /// content named resources in — `None` for the pattern's own — held so
+    /// that no other scope is ever taken for it. A cell is walked once for
+    /// each, however often it is painted, and a cell that paints with its
+    /// own pattern is not walked again (ruling 1).
+    walked: Vec<(ObjRef, Option<Arc<PageResources>>)>,
+    /// The cells being walked, innermost last: what an image drawn now was
+    /// drawn by ([`ImagePath`]).
+    cells: Vec<ImagePath>,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many tiling cells [`Collector::walk_cell`] has walked on this
+    /// thread, for the test that holds it to once a cell.
+    static CELL_WALKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+impl Collector {
+    /// Walks the cell of the tiling pattern `name` selects in the current
+    /// scope, painted under `state`, unless it has been walked in that scope
+    /// already or the walk is as deep as a render nests patterns
+    /// ([`tinker_pdf_render::MAX_PATTERN_DEPTH`]): its content interpreted
+    /// from the cell at pattern space's origin — `/Matrix` onto the painting
+    /// stream's pattern space, where the renderer anchors the lattice
+    /// (8.7.2) — in the pattern's own `/Resources` or the painting scope
+    /// (8.7.3.2), every image it draws placed by it.
+    fn walk_cell(&mut self, name: &[u8], state: &GraphicsState) {
+        let deep = u32::try_from(self.cells.len()).unwrap_or(u32::MAX);
+        if deep >= tinker_pdf_render::MAX_PATTERN_DEPTH {
+            return;
+        }
+        let Some(walk) = self.scope.cell_walk(name) else {
+            return;
+        };
+        let painting = walk.own.is_none().then(|| Arc::clone(&self.scope));
+        let seen = self.walked.iter().any(|(pattern, scope)| {
+            *pattern == walk.reference
+                && match (scope, &painting) {
+                    (None, None) => true,
+                    (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                    _ => false,
+                }
+        });
+        if seen {
+            return;
+        }
+        self.walked.push((walk.reference, painting));
+        let origin = walk.tiling.matrix.then(&state.pattern_space);
+        if !origin.is_finite() {
+            return;
+        }
+        #[cfg(test)]
+        CELL_WALKS.with(|walks| walks.set(walks.get() + 1));
+        let cell_scope = walk.own.unwrap_or_else(|| Arc::clone(&self.scope));
+        let outer = std::mem::replace(&mut self.scope, Arc::clone(&cell_scope));
+        self.cells.push(ImagePath::TilingCell {
+            pattern: walk.reference,
+            xstep: walk.tiling.xstep,
+            ystep: walk.tiling.ystep,
+        });
+        interpret(&walk.content, origin, self, &*cell_scope);
+        self.cells.pop();
+        self.scope = outer;
+    }
+
+    /// What draws an image now: the innermost cell walked, or the content.
+    fn path(&self) -> ImagePath {
+        self.cells.last().copied().unwrap_or(ImagePath::Content)
+    }
 }
 
 impl Device for Collector {
     fn draw_image(&mut self, image: &ImageRef, state: &GraphicsState) {
         let m = state.ctm;
         let placement = [m.a, m.b, m.c, m.d, m.e, m.f];
+        let path = self.path();
         if image.inline {
             if let Some(mut found) = self
                 .scope
                 .extract_inline(&image.inline_dict, &image.inline_data)
             {
                 found.placements.push(placement);
+                found.paths.push(path);
                 self.images.push(found);
             }
             return;
@@ -331,17 +432,47 @@ impl Device for Collector {
         });
         if let Some(at) = seen {
             self.images[at].placements.push(placement);
+            self.images[at].paths.push(path);
             return;
         }
         let Some(mut found) = self.scope.extract_image(&dict, reference, &image.name) else {
             return;
         };
         found.placements.push(placement);
+        found.paths.push(path);
         self.listed
             .entry(reference)
             .or_default()
             .push(self.images.len());
         self.images.push(found);
+    }
+
+    // 8.7.3: a tiling pattern's cell draws where a fill, a stroke or a glyph
+    // paints with it, so each paint is where its cell is walked.
+    fn fill_path(&mut self, _path: &[PathSegment], state: &GraphicsState, _even_odd: bool) {
+        if let Some(name) = &state.fill_pattern {
+            self.walk_cell(name, state);
+        }
+    }
+
+    fn stroke_path(&mut self, _path: &[PathSegment], state: &GraphicsState) {
+        if let Some(name) = &state.stroke_pattern {
+            self.walk_cell(name, state);
+        }
+    }
+
+    fn show_glyph(&mut self, _glyph: &Glyph, state: &GraphicsState) {
+        let mode = state.text.render_mode;
+        if mode.fills() {
+            if let Some(name) = &state.fill_pattern {
+                self.walk_cell(name, state);
+            }
+        }
+        if mode.strokes() {
+            if let Some(name) = &state.stroke_pattern {
+                self.walk_cell(name, state);
+            }
+        }
     }
 
     fn begin_form(&mut self, _id: u64, name: &[u8]) -> bool {
@@ -422,8 +553,147 @@ impl Page {
             outer: Vec::new(),
             images: Vec::new(),
             listed: BTreeMap::new(),
+            walked: Vec::new(),
+            cells: Vec::new(),
         };
         interpret(&content, Matrix::IDENTITY, &mut collector, &*resources);
         collector.images
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A document of `objects`, numbered from one, the first its catalog.
+    fn pdf(objects: &[Vec<u8>]) -> Vec<u8> {
+        let mut out = b"%PDF-1.7\n".to_vec();
+        let mut offsets = Vec::with_capacity(objects.len());
+        for (index, object) in objects.iter().enumerate() {
+            offsets.push(out.len());
+            out.extend_from_slice(format!("{} 0 obj\n", index + 1).as_bytes());
+            out.extend_from_slice(object);
+            out.extend_from_slice(b"\nendobj\n");
+        }
+        let xref = out.len();
+        out.extend_from_slice(
+            format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+        );
+        for offset in offsets {
+            out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+        }
+        out.extend_from_slice(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+                objects.len() + 1
+            )
+            .as_bytes(),
+        );
+        out
+    }
+
+    /// A stream object of `entries` holding `data`.
+    fn stream(entries: &str, data: &[u8]) -> Vec<u8> {
+        let mut out = format!("<< {entries} /Length {} >>\nstream\n", data.len()).into_bytes();
+        out.extend_from_slice(data);
+        out.extend_from_slice(b"\nendstream");
+        out
+    }
+
+    /// **A cell painted a thousand times is walked once** (FT-28.1): a page
+    /// that fills a thousand rectangles with one tiling pattern, whose cell
+    /// draws an image named in the pattern's own `/Resources`, walks the
+    /// cell once and lists the image once, with one placement — the origin
+    /// cell's, its `/Matrix` onto the page's default space — drawn by that
+    /// pattern at its steps.
+    #[test]
+    fn a_cell_painted_a_thousand_times_is_walked_once() {
+        let content: String = std::iter::once("/Pattern cs /P0 scn\n".to_owned())
+            .chain((0..1000).map(|k| format!("{} {} 1 1 re f\n", k % 40, k / 40)))
+            .collect();
+        let bytes = pdf(&[
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] \
+              /Resources << /Pattern << /P0 5 0 R >> >> /Contents 4 0 R >>"
+                .to_vec(),
+            stream("", content.as_bytes()),
+            stream(
+                "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 10 10] \
+                 /XStep 10 /YStep 12 /Matrix [2 0 0 2 5 7] \
+                 /Resources << /XObject << /Im0 6 0 R >> >>",
+                b"q 10 0 0 10 0 0 cm /Im0 Do Q",
+            ),
+            stream(
+                "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray \
+                 /BitsPerComponent 8",
+                &[0x80],
+            ),
+        ]);
+        let doc = crate::Document::open(bytes).expect("it opens");
+        let page = doc.page(0).expect("a page");
+        CELL_WALKS.with(|walks| walks.set(0));
+        let images = page.images();
+        assert_eq!(CELL_WALKS.with(std::cell::Cell::get), 1, "walked once");
+        assert_eq!(images.len(), 1);
+        let image = &images[0];
+        assert_eq!(image.placements, [[20.0, 0.0, 0.0, 20.0, 5.0, 7.0]]);
+        assert_eq!(
+            image.paths,
+            [ImagePath::TilingCell {
+                pattern: ObjRef { num: 5, gen: 0 },
+                xstep: 10.0,
+                ystep: 12.0,
+            }]
+        );
+    }
+
+    /// **A cell with no `/Resources` names its image in the painting scope**
+    /// (FT-28.1, 8.7.3.2): a pattern that brings none, painted by the page,
+    /// draws the image the page's `/XObject` names; selected and never
+    /// painted, it draws nothing and lists nothing; and a cell that paints
+    /// with its own pattern is walked once.
+    #[test]
+    fn a_cell_with_no_resources_names_its_image_in_the_painting_scope() {
+        let document = |content: &[u8]| {
+            pdf(&[
+                b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+                b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] \
+                  /Resources << /Pattern << /P0 5 0 R >> /XObject << /Im0 6 0 R >> >> \
+                  /Contents 4 0 R >>"
+                    .to_vec(),
+                stream("", content),
+                stream(
+                    "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 \
+                     /BBox [0 0 10 10] /XStep 10 /YStep 10",
+                    b"/Pattern cs /P0 scn 0 0 10 10 re f q 5 0 0 5 1 2 cm /Im0 Do Q",
+                ),
+                stream(
+                    "/Type /XObject /Subtype /Image /Width 1 /Height 1 \
+                     /ColorSpace /DeviceGray /BitsPerComponent 8",
+                    &[0x40],
+                ),
+            ])
+        };
+        let painted = crate::Document::open(document(b"/Pattern cs /P0 scn 0 0 50 50 re f"))
+            .expect("it opens");
+        CELL_WALKS.with(|walks| walks.set(0));
+        let images = painted.page(0).expect("a page").images();
+        assert_eq!(
+            CELL_WALKS.with(std::cell::Cell::get),
+            1,
+            "its own paint walks nothing"
+        );
+        assert_eq!(images.len(), 1);
+        assert_eq!(images[0].name, b"Im0");
+        assert_eq!(images[0].placements, [[5.0, 0.0, 0.0, 5.0, 1.0, 2.0]]);
+        assert!(matches!(
+            images[0].paths.as_slice(),
+            [ImagePath::TilingCell { pattern, .. }] if *pattern == ObjRef { num: 5, gen: 0 }
+        ));
+
+        let selected = crate::Document::open(document(b"/Pattern cs /P0 scn")).expect("it opens");
+        assert!(selected.page(0).expect("a page").images().is_empty());
     }
 }

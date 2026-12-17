@@ -11,7 +11,8 @@ mod written_support;
 
 use tinker_pdf::{
     CalculatorOp, CompressedImage, DeviceSpace, Document, DocumentBuilder, FormXObject, Function,
-    ImageColorSpace, ImageData, ImageMask, ImageSpace, PageImage, SampleCodec, SoftMask,
+    ImageColorSpace, ImageData, ImageMask, ImagePath, ImageSpace, PageImage, SampleCodec, SoftMask,
+    TilingPattern, TilingType,
 };
 
 mod pdfa_support;
@@ -429,6 +430,126 @@ fn an_image_only_a_form_names_is_found_through_the_forms_scope() {
     exactly(&image, 8, 1, inner);
     assert_eq!(image.name, b"Only");
     assert_eq!(image.placements, vec![[6.0, 0.0, 0.0, 6.0, 14.0, 18.0]]);
+}
+
+/// **An image in a tiling cell is listed with its pattern** (FT-28.1): an
+/// image only a painted pattern's cell draws, named in the pattern's own
+/// `/Resources`, is listed once with the origin cell's placement — its `cm`
+/// onto the pattern's `/Matrix` onto the page's default space — drawn by that
+/// pattern at its steps; a pattern selected and never painted lists nothing;
+/// and one painted inside a form is found, its cell anchored to the form's
+/// space where the page draws it. An image the content draws is drawn by the
+/// content.
+#[test]
+fn an_image_in_a_tiling_cell_is_listed_with_its_pattern() {
+    let samples: [&'static [u8]; 4] = [
+        &[1, 2, 3, 4],
+        &[5, 6, 7, 8],
+        &[9, 10, 11, 12],
+        &[13, 14, 15, 16],
+    ];
+    let mut builder = DocumentBuilder::new();
+    for (name, data) in [b"Cell".as_slice(), b"Unpainted", b"InForm"]
+        .into_iter()
+        .zip(samples)
+    {
+        assert!(builder.add_image(
+            name,
+            &ImageData::Gray8 {
+                width: 2,
+                height: 2,
+                data,
+            }
+        ));
+    }
+    let pattern = |content: &'static [u8], matrix, steps: (f64, f64)| TilingPattern {
+        bbox: [0.0, 0.0, 10.0, 10.0],
+        x_step: steps.0,
+        y_step: steps.1,
+        matrix,
+        tiling_type: TilingType::ConstantSpacing,
+        content,
+    };
+    assert!(builder.add_tiling_pattern(
+        b"P0",
+        &pattern(
+            b"q 4 0 0 4 1 1 cm /Cell Do Q",
+            Some([1.0, 0.0, 0.0, 1.0, 10.0, 20.0]),
+            (10.0, 12.0)
+        )
+    ));
+    assert!(builder.add_tiling_pattern(
+        b"P1",
+        &pattern(b"q 4 0 0 4 0 0 cm /Unpainted Do Q", None, (10.0, 10.0))
+    ));
+    assert!(builder.add_tiling_pattern(
+        b"P2",
+        &pattern(b"q 4 0 0 4 0 0 cm /InForm Do Q", None, (14.0, 16.0))
+    ));
+    assert!(builder.add_form(
+        b"Fm0",
+        &FormXObject {
+            bbox: [0.0, 0.0, 100.0, 100.0],
+            matrix: None,
+            group: None,
+            content: b"/Pattern cs /P2 scn 0 0 50 50 re f",
+        },
+    ));
+    // The page names the patterns and the form, and none of the images.
+    builder.clear_image_resources();
+    assert!(builder.add_image(
+        b"Drawn",
+        &ImageData::Gray8 {
+            width: 2,
+            height: 2,
+            data: samples[3],
+        }
+    ));
+    builder.add_page(100.0, 100.0, |page| {
+        page.raw(b"/Pattern cs /P0 scn 0 0 30 30 re f /P1 scn");
+        page.raw(b"q 2 0 0 2 0 0 cm");
+        assert!(page.form(b"Fm0"));
+        page.raw(b"Q");
+        page.image(b"Drawn", 60.0, 60.0, 8.0, 6.0);
+    });
+    let document = Document::open(built(
+        "an image in a tiling cell is listed with its pattern",
+        builder,
+    ))
+    .expect("it opens");
+    let images = document.page(0).expect("a page").images();
+    let names: Vec<&[u8]> = images.iter().map(|image| image.name.as_slice()).collect();
+    assert_eq!(
+        names,
+        [b"Cell".as_slice(), b"InForm", b"Drawn"],
+        "the unpainted pattern's image is not listed"
+    );
+    let (cell, in_form, drawn) = (&images[0], &images[1], &images[2]);
+    exactly(cell, 8, 1, samples[0]);
+    exactly(in_form, 8, 1, samples[2]);
+    assert_eq!(cell.placements, [[4.0, 0.0, 0.0, 4.0, 11.0, 21.0]]);
+    assert_eq!(in_form.placements, [[8.0, 0.0, 0.0, 8.0, 0.0, 0.0]]);
+    assert_eq!(drawn.paths, [ImagePath::Content]);
+    let cos = document.cos();
+    for (image, steps) in [(cell, (10.0, 12.0)), (in_form, (14.0, 16.0))] {
+        let [ImagePath::TilingCell {
+            pattern,
+            xstep,
+            ystep,
+        }] = image.paths.as_slice()
+        else {
+            panic!("{:?}: {:?}", image.name, image.paths);
+        };
+        assert_eq!((*xstep, *ystep), steps);
+        let stream = cos.get(*pattern).expect("the pattern's object");
+        let dict = stream.as_dict().expect("a stream's dictionary");
+        let step = |key: &[u8]| cos.resolve_key(dict, cos.intern(key)).as_number();
+        assert_eq!(
+            (step(b"XStep"), step(b"YStep")),
+            (Some(steps.0), Some(steps.1)),
+            "the path names the pattern that drew it"
+        );
+    }
 }
 
 /// An inline image is reported as itself — no reference, its own samples —

@@ -263,9 +263,25 @@ tolerated for an image — a fax row replicated from the one above, a JBIG2
 segment skipped, a JPEG 2000 codestream cut short, a Flate stream before its
 samples or its codec cut short — is on that image's
 `warnings`, named as the render's `RenderWarning::DamagedImage` names it
-(ruling 10), so a damaged image is not listed as a clean one. What is not
-walked: images inside a tiling pattern's cell, a soft-mask group or an
-annotation appearance, which are not drawings of the page's own content.
+(ruling 10), so a damaged image is not listed as a clean one.
+
+**Images in a tiling cell.** Where a fill, a stroke or a glyph paints with a
+tiling pattern — `GraphicsState::fill_pattern` for a fill and a glyph its mode
+fills, `stroke_pattern` for a stroke and a glyph its mode strokes — the
+collector walks the pattern's cell (`PageResources::cell_walk`, the pattern's
+geometry as the renderer reads it): once for each pattern stream and scope,
+however often it is painted, its content interpreted from the cell at pattern
+space's origin — `/Matrix` onto the painting stream's pattern space, where the
+renderer anchors the lattice (8.7.2) — in the pattern's own `/Resources`, or in
+the painting scope where it brings none (8.7.3.2). Each image the cell draws is
+listed as the content's are, its placement the origin cell's in default user
+space. `PageImage::paths` says what drew each placement, one each in the same
+order: `ImagePath::Content`, or `ImagePath::TilingCell { pattern, xstep,
+ystep }`, the pattern's stream and steps. A pattern selected and never painted
+walks nothing, a cell that paints with its own pattern is not walked again
+(ruling 1), and walks nest no deeper than a render's patterns
+(`MAX_PATTERN_DEPTH`). What is not walked: images inside a soft-mask group or
+an annotation appearance, which are not drawings of the page's own content.
 
 `tpdf images <file> [--out DIR]` is the same list from the command line, a
 wrapper with no logic of its own (ruling 11): a line per image with its
@@ -912,8 +928,9 @@ back to the glyphs it covers. `Quad` carries four corners and
 `plain_text_with(options)` are the opt-in siblings of `search` and
 `plain_text()`, below, `TextLine::words()` splits a line into words with a
 box each, and `TextWriter` serialises pages as JSON, XML or HTML.
-`Page::images()` returns `Vec<PageImage>`; `ImageSpace`, `ImageMask` and
-`SampleCodec` are the types it is built from, all `#[non_exhaustive]`.
+`Page::images()` returns `Vec<PageImage>`; `ImageSpace`, `ImageMask`,
+`ImagePath` and `SampleCodec` are the types it is built from, all
+`#[non_exhaustive]`.
 
 **The interpreter's own count.** `tinker_pdf_content::interpret_counted`
 is `interpret` adding what the run read to MS-01's tally:
@@ -1664,7 +1681,7 @@ crate has an API of its own; see [architecture](../architecture.md).
 | An `/MCR` carrying `/StmOwn` without the `/Stm` it qualifies | `StructureWarning::StreamOwnerWithoutStream { element, owner }` | Table 324 permits the owner only beside a stream; an owner alone names the owner of a stream nobody named, so it is dropped | 14.7.4.2 |
 | An `/MCR` with no `/Stm` whose `/MCID` is in no page-stream sequence but in exactly one other stream on the page | `StructureWarning::ContentStreamAssumed { page, mcid }` | a producer that tags content inside a form and omits `/Stm` writes something 14.7.4.2 does not define; where one reading exists it is taken and named, and where two streams share the identifier it is refused, because that is the collision `/Stm` exists to resolve | 14.7.4.2 |
 | A marked-content sequence in a stream `/StmOwn` says another object owns — an annotation's `/AP` | — | page text extraction runs the page's stream and the forms it invokes, never an annotation's appearance, so such a reference matches nothing here rather than taking whatever else shares its number; `Page::annotation_text` reads an appearance's text apart, its sequences in the appearance stream, and the structured view joining it is roadmap | 14.7.4.2, 12.5.5; [ROADMAP](../ROADMAP.md) FT-27 |
-| Images inside a tiling pattern's cell, a soft-mask group or an annotation appearance | `Page::images()` does not list them | none is a drawing of the page's content: the renderer reaches a pattern cell and a mask group through its own device, not through the interpreter's `Do`, and an appearance belongs to the annotation | 8.7.3, 11.6.5, 12.5.5 |
+| Images inside a soft-mask group or an annotation appearance | `Page::images()` does not list them | neither is a drawing of the page's content: the renderer reaches a mask group through its own device, not through the interpreter's `Do`, and an appearance belongs to the annotation | 11.6.5, 12.5.5 |
 | A JPEG 2000 image's own opacity channel in extraction | `PageImage::samples` holds the colour channels only | `/SMaskInData` decides what the channel means (8.9.5.4), and a soft mask carried out of the codestream is not an `/SMask` image the type can name; the renderer applies it | 8.9.5.4 |
 | A table attribute with a value Table 349 does not define — a `/Scope` that is not `/Row`, `/Column` or `/Both`, a span below one, a `/Headers` entry that is not a string | `StructureWarning::AttributeIgnored { element, owner, key }` | read as absent rather than guessed at; the element and its other attributes are read as usual, so a table whose headers head nothing stays distinguishable from one that said something this reader could not read | 14.8.5.7 |
 | More than 2^20 `/A`, `/Headers` and `/AF` entries across one structure tree (`MAX_STRUCTURE_VALUES`) | `StructureWarning::ValuesCapped`, once | a per-array cap does not bound them: one array shared by reference among every element is read once per element, 2^38 entries from a file of kilobytes (`shared_header_and_file_arrays_are_retained_within_one_budget`, `a_shared_attribute_array_is_visited_within_the_walks_values_budget`); every element is still read | ruling 1 |

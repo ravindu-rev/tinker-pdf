@@ -3657,6 +3657,50 @@ impl PageResources {
         (kind == Some(1)).then_some(reference).flatten()
     }
 
+    /// What a walk of the cell of the tiling pattern `name` selects in this
+    /// scope needs (8.7.3.2), for [`crate::Page::images`]: the pattern's
+    /// stream, its geometry as the renderer reads it, the cell's content and
+    /// the scope that content names its resources in — the pattern's own
+    /// `/Resources` where it brings them, and `None` for this scope. `None`
+    /// for a shading pattern, a name this scope does not have, a pattern with
+    /// no reference, one the renderer would not paint and a stream that does
+    /// not decode.
+    pub(crate) fn cell_walk(&self, name: &[u8]) -> Option<CellWalk> {
+        let (dict, reference) = self.pattern_entry(name)?;
+        let reference = reference?;
+        let kind = self
+            .doc
+            .resolve_key(&dict, self.name(b"PatternType"))
+            .as_int();
+        if kind != Some(1) {
+            return None;
+        }
+        let PatternPaint::Tiling(tiling) = self.tiling_pattern(&dict, self.pattern_matrix(&dict))
+        else {
+            return None;
+        };
+        let content = self.decoded(reference).ok()?;
+        let own = self
+            .doc
+            .resolve_key(&dict, Name::RESOURCES)
+            .as_dict()
+            .cloned()
+            .map(|resources| {
+                Arc::new(PageResources::from_dict_in(
+                    &self.doc,
+                    resources,
+                    self.provider.as_ref(),
+                    self.op.clone(),
+                ))
+            });
+        Some(CellWalk {
+            reference,
+            tiling,
+            content,
+            own,
+        })
+    }
+
     /// The scope a stream's own `/Resources` makes: a tiling pattern's, a
     /// mask group's or a form's, built as [`PageResources::from_dict_in`]
     /// builds any and serving this scope's operation. `None` when the stream
@@ -6787,6 +6831,21 @@ impl cache::KeptCell {
     }
 }
 
+/// A tiling pattern's cell, for a walk of what it draws
+/// ([`PageResources::cell_walk`]).
+pub(crate) struct CellWalk {
+    /// The pattern's stream.
+    pub(crate) reference: ObjRef,
+    /// Its `/Matrix`, `/BBox`, `/XStep`, `/YStep` and `/PaintType`, as the
+    /// renderer reads them.
+    pub(crate) tiling: Box<tinker_pdf_render::TilingPattern>,
+    /// The cell's content, decoded.
+    pub(crate) content: Arc<Vec<u8>>,
+    /// The scope of the pattern's own `/Resources`, or `None` where its
+    /// content names them in the scope that paints with it.
+    pub(crate) own: Option<Arc<PageResources>>,
+}
+
 /// A form being recorded in a scope for the document's cache
 /// (`FontSource::kept_form`): the key its drawing will be kept under, the
 /// request that missed it, and what the scope has been told since its
@@ -9671,6 +9730,7 @@ impl PageResources {
             mask: None,
             soft_mask: None,
             placements: Vec::new(),
+            paths: Vec::new(),
             refused: None,
             warnings: Vec::new(),
         };
@@ -9806,6 +9866,7 @@ impl PageResources {
             mask: None,
             soft_mask: None,
             placements: Vec::new(),
+            paths: Vec::new(),
             refused: None,
             warnings: Vec::new(),
         };
