@@ -1444,6 +1444,25 @@ What it does:
   `Limits::max_glyphs`, so past the ceiling a broken cluster goes without and
   the run's `GlyphBudgetExceeded` says so.
   The table below says how much of it is adjudicated.
+- **The OpenType Indic model, its frame.** A run of one of the nine scripts
+  Microsoft's Indic specifications define — Bengali, Devanagari, Gujarati,
+  Gurmukhi, Kannada, Malayalam, Odia, Tamil and Telugu — whose face declares
+  the script in its `GSUB` or `GPOS` under the version-2 tag or the original
+  one (`knd2` or `knda`) is cut into the syllables those specifications'
+  *Find next syllable in the input* defines
+  (`crates/tinker-pdf-shape/src/indic.rs`,
+  [design/shaping.md](../design/shaping.md), *The second cluster model*):
+  consonant syllables, vowel-based syllables, and stand-alone clusters on a
+  no-break space at a word's start or on a typed dotted circle, over the
+  classes `Indic_Syllabic_Category` gives, with a nukta allowed on each
+  matra. A sequence no pattern takes that starts with what only follows a
+  base is a broken syllable and stands on the face's dotted circle, as a
+  broken cluster of the published grammar does, spent from
+  `Limits::max_glyphs` alike. A joiner in such a run does not make it a
+  joining one. The syllables are shaped through the Universal Shaping
+  Engine's stages and its reordering pause, above; a face that declares
+  neither tag shapes the run under `DFLT` through the Universal Shaping
+  Engine's plan.
 - **Plans and coverage indexes kept per face.** A caller that keeps a
   `tinker_pdf_shape::Plans` beside a face and makes its shapers with it
   (`Shaper::with_plans`) has each stage's lookups resolved once per
@@ -2133,7 +2152,7 @@ holds none yet:
 | Hebrew, Arabic and every other bidirectional script, for **direction only** | `BidiTest.txt` and `BidiCharacterTest.txt` in full — 861 948 resolutions — both again through `bidi::order_units` (the drawing direction for a line given as units), and every visual order `BidiCharacterTest.txt` states read back through `bidi::logical_order`, the entry point text extraction calls (ruling 14). This says the levels and the visual order are right; it says nothing about the glyphs |
 | Arabic *shaping* | `SHARAN-1`: six words of Urdu in Nasta‘līq, reproduced glyph for glyph and position for position. It is the corpus's only Arabic-script section, so joining, `rlig` and cursive attachment are adjudicated **for one face of one style of one language**. Naskh, and the vowelled Arabic of a Qur'an, have no fixture here |
 | Balinese, Kannada, Tai Tham | `SHBALI`, `SHKNDA`, `SHLANA`: 333 cases. `crates/tinker-pdf-shape/tests/text_rendering.rs`'s `PASSING` holds the number reproduced per section and is a ratchet — it may rise and may not fall — and its `TRIAGE` says of each remaining failure whether the glyph *set*, their *order* or only a *position* is wrong |
-| Every other Brahmic and Southeast Asian script — Devanagari, Bengali, Gujarati, Gurmukhi, Malayalam, Odia, Sinhala, Tamil, Telugu, Myanmar, Khmer, Lao, Thai, Javanese, Sundanese, Tibetan, Tagalog and the rest — and Syriac, N'Ko, Mongolian, Adlam, Thaana, Mandaic, Hanifi Rohingya, Phags-pa | **shaped, and unverified.** The cluster model runs over them because it is driven by the Unicode properties rather than by a list of scripts — and so does the canonical decomposition, which reaches every two-part vowel in Devanagari, Bengali, Oriya, Tamil, Telugu, Malayalam and Sinhala. No fixture in either vendored corpus contains a face for any of them, and none in their upstreams or in HarfBuzz's suite is one ruling 13 admits (below). What that produces is deterministic and plausible; nothing in this repository says it is right |
+| Every other Brahmic and Southeast Asian script — Devanagari, Bengali, Gujarati, Gurmukhi, Malayalam, Odia, Sinhala, Tamil, Telugu, Myanmar, Khmer, Lao, Thai, Javanese, Sundanese, Tibetan, Tagalog and the rest — and Syriac, N'Ko, Mongolian, Adlam, Thaana, Mandaic, Hanifi Rohingya, Phags-pa | **shaped, and unverified.** The cluster models run over them: the OpenType Indic model's syllables over Devanagari, Bengali, Gujarati, Gurmukhi, Malayalam, Odia, Tamil and Telugu where the face declares the script, and the Universal Shaping Engine's elsewhere, driven by the Unicode properties — and so does the canonical decomposition, which reaches every two-part vowel in Devanagari, Bengali, Oriya, Tamil, Telugu, Malayalam and Sinhala. No fixture in either vendored corpus contains a face for any of them, and none in their upstreams or in HarfBuzz's suite is one ruling 13 admits (below). What that produces is deterministic and plausible; nothing in this repository says it is right |
 | None yet | **Person-written expectations** (H-64): `crates/tinker-pdf-shape/tests/person_written.rs` reads every case a reader of a script wrote under `data/person-written`, in the format [design/shaping.md](../design/shaping.md)'s *Person-written expectations* fixes, refuses one without its provenance, shapes it through `Shaper::shape_text` and holds it glyph by glyph — each glyph, its cluster and where it is drawn, exactly. `PERSON_WRITTEN` is its per-script ratchet and is empty: no case is delivered, so no script has left the row above |
 
 How the cluster model orders a syllable, each rule held by the sections

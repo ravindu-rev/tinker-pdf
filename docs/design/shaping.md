@@ -1124,7 +1124,7 @@ loses no passing case, so it is **not** applied: FT-08.16 records the gap in
 9. **FT-08.10, the positions** (landed), under H-146 likewise: kept in
    `TRIAGE`, each marked `H-146` with the trace's reason beside it, and
    `WITHIN_TOLERANCE` gains no row.
-10. **FT-08.11, the Indic frame.** `indic.rs`'s tests, one per syllable type;
+10. **FT-08.11, the Indic frame** (landed). `indic.rs`'s tests, one per syllable type;
     `shape.rs`'s `an_indic_face_gets_the_indic_plan`; `PASSING`, `TRIAGE` and
     `SHAPING` do not move.
 11. **FT-08.12, the query.** `synthetic.rs`'s

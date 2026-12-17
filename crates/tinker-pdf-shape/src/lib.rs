@@ -97,6 +97,7 @@ pub mod gdef;
 mod gpos;
 pub mod graphite;
 mod gsub;
+mod indic;
 pub mod jstf;
 pub mod limits;
 pub mod read;

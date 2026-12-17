@@ -73,6 +73,7 @@ use crate::bidi::{BaseDirection, Level, Paragraph};
 use crate::buffer::{Buffer, Direction, ShapedGlyph};
 use crate::common::Tag;
 use crate::graphite::{self, FeatureValues, Features, Languages, Refusal};
+use crate::indic;
 use crate::limits::Limits;
 use crate::read::Bytes;
 use crate::unicode::{self, Script};
@@ -1320,7 +1321,7 @@ impl<'a> Shaper<'a> {
         // feature list is taken at its word and gets one stage, because the
         // staging below is the *default* plan for a joining script and not a
         // property of the script itself.
-        let plan = self.plan(slice, orientation);
+        let plan = self.plan(slice, orientation, run.script);
         // A face shaped through its AAT chain takes its text as typed: the
         // decomposition, the joining forms and the syllables prepare the
         // OpenType plans, and the face's chain is its whole statement of how
@@ -1331,14 +1332,13 @@ impl<'a> Shaper<'a> {
             .aat
             .and_then(|aat| aat.morx.map(|morx| (morx, aat.feat)));
         let opentype = chain.is_none();
-        let characters =
-            self.characters(slice, run.text.start, opentype && plan == Plan::Universal);
+        let characters = self.characters(slice, run.text.start, opentype && plan.is_brahmic());
         let from = self.map(&characters, &mut buffer);
         if opentype && plan == Plan::Joining {
             self.mark_joining_forms(&characters, &from, &mut buffer);
         }
-        if opentype && plan == Plan::Universal {
-            self.mark_syllables(&characters, &from, &mut buffer, run.script);
+        if opentype && plan.is_brahmic() {
+            self.mark_syllables(&characters, &from, &mut buffer, run.script, plan);
         }
         #[cfg(test)]
         {
@@ -1358,10 +1358,12 @@ impl<'a> Shaper<'a> {
         // A broken cluster's mark stands on the face's dotted circle, put in
         // before `GSUB` so the face's lookups see a base and its mark; only
         // where the published grammar cut the clusters (`docs/design/
-        // shaping.md`, *The cluster grammar*), and never for a face its AAT
-        // chain shapes, which takes its text as typed. See
-        // [`Shaper::insert_dotted_circles`].
-        if opentype && plan == Plan::Universal && universal::takes_published_grammar(run.script) {
+        // shaping.md`, *The cluster grammar*) or the OpenType Indic model's
+        // did, and never for a face its AAT chain shapes, which takes its
+        // text as typed. See [`Shaper::insert_dotted_circles`].
+        let grammar_cut = plan == Plan::Indic
+            || plan == Plan::Universal && universal::takes_published_grammar(run.script);
+        if opentype && grammar_cut {
             self.insert_dotted_circles(&mut buffer, limits, &mut warnings);
             #[cfg(test)]
             crate::trace::stage("dotted circles", &buffer);
@@ -1379,7 +1381,7 @@ impl<'a> Shaper<'a> {
             for (index, stage) in stages.iter().enumerate() {
                 // The pair `rphf` was offered has to still be a pair. See
                 // [`withdraw_broken_repha_pairs`].
-                if plan == Plan::Universal && index == USE_RPHF_STAGE {
+                if plan.is_brahmic() && index == USE_RPHF_STAGE {
                     withdraw_broken_repha_pairs(&mut buffer);
                 }
                 let wanted: Vec<(Tag, u32)> =
@@ -1410,14 +1412,14 @@ impl<'a> Shaper<'a> {
                 // Which syllables actually got a reph, asked here and nowhere
                 // else because here is the only moment the answer is
                 // unambiguous; see [`Buffer::set_repha`] and [`mark_repha`].
-                if plan == Plan::Universal && index == USE_RPHF_STAGE {
+                if plan.is_brahmic() && index == USE_RPHF_STAGE {
                     mark_repha(&mut buffer);
                 }
                 // The Universal Shaping Engine's one reordering pause. It sits
                 // where it does because the basic features build the conjuncts
                 // and the presentation features expect them already in visual
                 // order; see `crate::universal`.
-                if plan == Plan::Universal && index == USE_REORDER_AFTER {
+                if plan.is_brahmic() && index == USE_REORDER_AFTER {
                     reorder_syllables(&mut buffer);
                     #[cfg(test)]
                     crate::trace::stage("reorder", &buffer);
@@ -1717,13 +1719,22 @@ impl<'a> Shaper<'a> {
 
     /// Which plan this run gets. See [`Plan`].
     ///
+    /// A run of one of the nine scripts the OpenType Indic specifications
+    /// define gets [`Plan::Indic`] where its face declares the script under
+    /// either of its registry tags ([`Shaper::declares`]), whatever joiners
+    /// its text holds: no letter of the nine joins, and a `ZWJ` in one of
+    /// them asks for a conjunct form and not for a cursive one.
+    ///
     /// An upright run never joins: CSS Writing Modes 3 §5.1.1 shapes a
     /// cursive script set upright in its isolated forms, so its text takes
     /// the default plan, or the Universal Shaping Engine's where it holds a
     /// Brahmic character.
-    fn plan(&self, text: &str, orientation: Orientation) -> Plan {
+    fn plan(&self, text: &str, orientation: Orientation, script: Script) -> Plan {
         if self.gsub_features.is_some() {
             return Plan::AsAsked;
+        }
+        if indic::takes(script) && self.declares(script) {
+            return Plan::Indic;
         }
         if orientation != Orientation::Upright && arabic::joins(text) {
             return Plan::Joining;
@@ -1732,6 +1743,22 @@ impl<'a> Shaper<'a> {
             return Plan::Universal;
         }
         Plan::Default
+    }
+
+    /// Whether the face declares `script` under one of its OpenType tags in
+    /// its `GSUB` or its `GPOS`: for the nine Indic scripts the version-2 tag
+    /// or the original one, `knd2` or `knda` (`docs/design/shaping.md`, *The
+    /// second cluster model*). A face declaring neither shapes under `DFLT`
+    /// as before.
+    fn declares(&self, script: Script) -> bool {
+        let tags = script.opentype_tags();
+        [self.layout.gsub(), self.layout.gpos()]
+            .into_iter()
+            .flatten()
+            .any(|table| {
+                let scripts = table.scripts();
+                tags.iter().any(|tag| scripts.find(*tag).is_some())
+            })
     }
 
     /// Numbers each glyph with the Brahmic cluster its character belongs to,
@@ -1744,20 +1771,29 @@ impl<'a> Shaper<'a> {
     /// many glyphs a syllable ought to have is what made milestone 5 skip the
     /// clusters it most needed to reorder.
     ///
-    /// Which clusters there are is the run script's question: the published
-    /// grammar's for a script the Universal Shaping Engine lists, milestone
-    /// 5's for the rest ([`universal::clusters`]). Each glyph carries its
-    /// cluster's type with its number, which is what
-    /// [`Shaper::insert_dotted_circles`] reads.
+    /// Which clusters there are is the plan's and the run script's question:
+    /// the OpenType Indic model's syllables for [`Plan::Indic`]
+    /// ([`indic::syllables`]), the published grammar's for a script the
+    /// Universal Shaping Engine lists, milestone 5's for the rest
+    /// ([`universal::clusters`]). Each glyph carries its cluster's type with
+    /// its number, which is what [`Shaper::insert_dotted_circles`] reads.
     fn mark_syllables(
         &self,
         characters: &[(char, u32)],
         from: &[usize],
         buffer: &mut Buffer,
         script: Script,
+        plan: Plan,
     ) {
         let letters: Vec<char> = characters.iter().map(|(c, _)| *c).collect();
-        let clusters = universal::clusters(&letters, script);
+        let clusters: Vec<(u16, universal::ClusterType)> = if plan == Plan::Indic {
+            indic::syllables(&letters)
+                .into_iter()
+                .map(|(number, kind)| (number, kind.cluster_type()))
+                .collect()
+        } else {
+            universal::clusters(&letters, script)
+        };
         let syllables: Vec<u16> = clusters.iter().map(|(number, _)| *number).collect();
         let categories: Vec<universal::Category> =
             letters.iter().map(|c| universal::category(*c)).collect();
@@ -1995,18 +2031,29 @@ impl<'a> Shaper<'a> {
     }
 }
 
-/// Which of the three plans a run gets.
+/// Which plan a run gets.
 ///
-/// The choice is made from the **text**, never from a transcribed list of
-/// scripts, for the reason `crate::arabic::joins` gives: a list of scripts here
-/// would be somebody else's list and would be wrong the day Unicode gives an
-/// existing script a joining letter or a dependent vowel, and the properties
-/// themselves cannot be.
+/// The family is chosen from the **text** — whether it joins, whether it holds
+/// a Brahmic character — for the reason `crate::arabic::joins` gives: the
+/// properties cannot fall out of date the way a list of scripts would. The two
+/// Brahmic models are chosen **with a list**, and that reverses this crate's
+/// earlier rule that no plan is ever chosen from a transcribed list of
+/// scripts (`docs/design/shaping.md`, *Two decisions this reverses*). The
+/// Universal Shaping Engine cuts the published grammar's clusters for the
+/// scripts its table of registered tags names (`crate::universal`), and
+/// [`Plan::Indic`] takes the nine scripts the OpenType Indic specifications
+/// define, where the face declares the script (`crate::indic`). Each list is
+/// the specification's own, transcribed with its source beside it, because
+/// the corpus shows no property separating the two engines: a Kannada matra
+/// and a Tai Tham one are both `Vowel_Dependent` and `Right`, and want the
+/// opposite order.
 ///
-/// A run can satisfy both tests — Arabic-script text with a Brahmic character
-/// in it does — and joining wins, because the joining forms are what a reader
-/// of that run would notice first and because no fixture in the corpus mixes
-/// them. That precedence is a choice and is recorded as one.
+/// A run can satisfy both family tests — Arabic-script text with a Brahmic
+/// character in it does — and joining wins, because the joining forms are
+/// what a reader of that run would notice first and because no fixture in the
+/// corpus mixes them. That precedence is a choice and is recorded as one. An
+/// Indic run is the exception: it is one of the nine scripts, none of whose
+/// letters joins, and only a joiner in it could pass the joining test.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Plan {
     /// One stage, [`DEFAULT_GSUB_FEATURES`]: Latin, Greek, Han, Hebrew.
@@ -2015,11 +2062,20 @@ enum Plan {
     Joining,
     /// [`USE_GSUB_STAGES`], syllables, and one reordering pause.
     Universal,
+    /// The OpenType Indic model's syllables ([`indic::syllables`]), over the
+    /// stages and the reordering pause [`Plan::Universal`] runs.
+    Indic,
     /// A caller who named their own features, taken at their word.
     AsAsked,
 }
 
 impl Plan {
+    /// Whether this plan cuts syllables: the Universal Shaping Engine's and
+    /// the OpenType Indic model's.
+    const fn is_brahmic(self) -> bool {
+        matches!(self, Plan::Universal | Plan::Indic)
+    }
+
     /// Whether this plan zeroes the advance of a glyph `GDEF` calls a mark.
     ///
     /// The two families want opposite answers and the corpus is what says so.
@@ -2052,14 +2108,15 @@ impl Plan {
             // default, because a caller asking for `liga` on Latin is not
             // asking about matras.
             Plan::Default | Plan::Joining | Plan::AsAsked => MarkWidths::ZeroByGdef,
-            Plan::Universal => MarkWidths::AsSupplied,
+            Plan::Universal | Plan::Indic => MarkWidths::AsSupplied,
         }
     }
 
     /// Whether stage `index` of this plan keeps a rule's input inside the
     /// cluster it starts in.
     ///
-    /// The Universal plan answers per stage, from [`USE_STAGE_CONFINED`]: the
+    /// The Universal plan, and the Indic one over the same stages, answer per
+    /// stage, from [`USE_STAGE_CONFINED`]: the
     /// groups the Universal Shaping Engine applies "one cluster at a time" are
     /// confined, and its standard typographic presentation group, applied
     /// "all together to the entire run", is not. A stage past the table's
@@ -2068,7 +2125,9 @@ impl Plan {
     /// buffer's own, as a caller of [`Layout::substitute_masked`] has it.
     fn confines(self, index: usize) -> bool {
         match self {
-            Plan::Universal => USE_STAGE_CONFINED.get(index).copied().unwrap_or(false),
+            Plan::Universal | Plan::Indic => {
+                USE_STAGE_CONFINED.get(index).copied().unwrap_or(false)
+            }
             Plan::Default | Plan::Joining | Plan::AsAsked => true,
         }
     }
@@ -2079,7 +2138,7 @@ impl Plan {
             Plan::AsAsked => vec![asked.unwrap_or(DEFAULT_GSUB_FEATURES)],
             Plan::Default => vec![DEFAULT_GSUB_FEATURES],
             Plan::Joining => JOINING_GSUB_STAGES.to_vec(),
-            Plan::Universal => USE_GSUB_STAGES.to_vec(),
+            Plan::Universal | Plan::Indic => USE_GSUB_STAGES.to_vec(),
         }
     }
 }
@@ -2655,7 +2714,7 @@ fn variation_glyph(data: Bytes<'_>, base: char, selector: char, face: &Sfnt<'_>)
 
 #[cfg(test)]
 mod tests {
-    use super::{is_variation_selector, itemize, Plan, Plans, ShapedRun, Shaper};
+    use super::{is_variation_selector, itemize, Orientation, Plan, Plans, ShapedRun, Shaper};
     use crate::bidi::{BaseDirection, Paragraph};
     use crate::buffer::ShapedGlyph;
     use crate::common::Tag;
@@ -2678,6 +2737,13 @@ mod tests {
     /// A Kannada face, and Kannada with a reph and a conjunct.
     const KANNADA_FACE: &[u8] =
         include_bytes!("../data/text-rendering-tests/fonts/NotoSansKannada-Regular.ttf");
+    /// The Kannada face `SHKNDA-1` shapes against, which declares `DFLT`
+    /// beside `knd2` and `knda`.
+    const KANNADA_SERIF_FACE: &[u8] =
+        include_bytes!("../data/text-rendering-tests/fonts/NotoSerifKannada-Regular.ttf");
+    /// The Tai Tham face `SHLANA` shapes against.
+    const TAI_THAM_FACE: &[u8] =
+        include_bytes!("../data/text-rendering-tests/fonts/TestShapeLana.ttf");
     const KANNADA: &str = "\u{c95}\u{cb0}\u{ccd}\u{ca8}\u{cbe}\u{c9f}\u{c95} \
                            \u{caa}\u{cc1}\u{cb8}\u{ccd}\u{ca4}\u{c95}";
 
@@ -2908,6 +2974,53 @@ mod tests {
             .all(|glyph| !glyph.inserted && glyph.glyph != 128));
     }
 
+    /// FT-08.11: a run of one of the nine Indic scripts gets [`Plan::Indic`]
+    /// where its face declares the script, under the version-2 tag or the
+    /// original one, and a face that declares neither shapes as it did; a
+    /// Tai Tham run keeps the Universal Shaping Engine's plan.
+    #[test]
+    fn an_indic_face_gets_the_indic_plan() {
+        let kannada = Sfnt::parse(KANNADA_FACE).expect("the Kannada face parses");
+        let serif = Sfnt::parse(KANNADA_SERIF_FACE).expect("the serif face parses");
+        let lana = Sfnt::parse(TAI_THAM_FACE).expect("the Tai Tham face parses");
+        let balinese = Sfnt::parse(BALINESE_FACE).expect("the Balinese face parses");
+        let line = Orientation::Horizontal;
+        // `SHKNDA-2/12`, and a conjunct with a joiner, which asks for a
+        // conjunct form and not for a cursive one.
+        for text in [
+            "\u{0CAE}\u{0CBE}\u{0CB0}\u{0CCD}\u{0C9A}\u{0CCD}",
+            "\u{0C95}\u{0CCD}\u{200D}\u{0CB7}",
+        ] {
+            for face in [&kannada, &serif] {
+                assert_eq!(
+                    Shaper::new(face).plan(text, line, Script::Kannada),
+                    Plan::Indic,
+                    "{text:?}"
+                );
+            }
+        }
+        // `SHLANA-2/6`, a consonant, a sakot and a consonant with a vowel.
+        assert_eq!(
+            Shaper::new(&lana).plan("\u{1A49}\u{1A60}\u{1A36}\u{1A66}", line, Script::TaiTham),
+            Plan::Universal
+        );
+        // A face that declares neither `knd2` nor `knda` shapes Kannada under
+        // `DFLT`, as it did.
+        assert_eq!(
+            Shaper::new(&balinese).plan("\u{0C95}\u{0CBF}", line, Script::Kannada),
+            Plan::Universal
+        );
+        // A caller's own features are taken at their word.
+        assert_eq!(
+            Shaper::new(&kannada).with_features(&[], &[]).plan(
+                "\u{0C95}\u{0CBF}",
+                line,
+                Script::Kannada
+            ),
+            Plan::AsAsked
+        );
+    }
+
     /// Where `rphf` is offered a position, over the four shapes that matter.
     ///
     /// The pair that adjudicates it is text-rendering-tests `SHKNDA-2/7`
@@ -3086,6 +3199,7 @@ mod tests {
     #[test]
     fn each_plan_answers_the_mark_width_question_for_its_own_reason() {
         assert_eq!(Plan::Universal.mark_widths(), MarkWidths::AsSupplied);
+        assert_eq!(Plan::Indic.mark_widths(), MarkWidths::AsSupplied);
         for plan in [Plan::Default, Plan::Joining, Plan::AsAsked] {
             assert_eq!(plan.mark_widths(), MarkWidths::ZeroByGdef, "{plan:?}");
         }
