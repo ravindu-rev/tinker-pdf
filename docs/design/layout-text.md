@@ -80,7 +80,9 @@ named. Every rule below is `Grid`'s.
 
 A character is placed by its **origin** and **size** (`TextChar::origin`,
 `TextChar::size`), never by its quad, so FT-17's box options move no column
-([extraction-options](extraction-options.md), *The `TextChar` fields*).
+([extraction-options](extraction-options.md), *The `TextChar` fields*): the
+grid reads the page with the em box whatever `text.boxes` asks, since the em
+box's advance is the pitch and no other box enters the layout.
 
 ### Lines on the axes, and the diagonal
 
@@ -118,7 +120,11 @@ cells.
 - **The leading.** A row is `q` points high: `leading` where the caller fixes
   it, otherwise the median distance between consecutive baselines of one block
   on the x axis, and where no block has two lines, 1.2 times the median size;
-  at least one point.
+  at least one point. Two consecutive lines whose baselines are within half
+  the larger of their sizes are on one baseline, as two cells of a table row
+  are, and give no distance. The median size is read over the characters the
+  pitch is read over. A caller's pitch or leading that is not a finite
+  positive number is computed instead.
 - **A character's cell.** On a line on the x axis, a character's column is
   `round((x − X0) / p)` and its row is its line's, `round((Y0 − y) / q)`, `(x,
   y)` the line's first baseline origin for the row and the character's own
@@ -131,16 +137,22 @@ cells.
   for everything else, `A` (ambiguous) included, as UAX #11 recommends outside
   an East Asian context. So consecutive ideographs an em apart, two columns
   apart at a Latin pitch of half an em, stand side by side in a monospace face
-  with no space between. The property comes from `EastAsianWidth.txt`,
+  with no space between. A character of no width rides on the character
+  before it in its line, in that one's cell, wherever its own origin falls.
+  The property comes from `EastAsianWidth.txt`,
   which FT-19.2 vendors into `crates/tinker-pdf-content/data/ucd` byte for
   byte the copy `crates/tinker-pdf-unicode/data/ucd` carries — the content
   tree vendors the UCD files its own algorithms read, as it does for UAX #29 —
   compiled by its `build.rs` and held to the other copy by
   `crates/tinker-pdf-shape/tests/ucd_version.rs`.
-- **Collisions.** A row's characters are placed in order of their column, ties
-  in the page's order; each takes its column or, where an earlier one's width
-  covers it, the first column after, so no character is lost and none overlays
-  another. A collision pushes only what follows it in that row.
+- **Collisions.** A row's characters are placed in the order of the `x`
+  their columns are read from, which is the order of their columns, ties in
+  the page's order; each takes its column or, where an earlier one's width covers
+  it, the first column after, so no character is lost and none overlays
+  another. A collision pushes only what follows it in that row. Two characters
+  of one column go in the order they stand rather than the page's, because the
+  page holds a right-to-left line in logical order, and a collision taken in
+  that order would swap two of its glyphs.
 - **Gaps** are spaces: between two characters of a row, as many as the columns
   between them, and between rows, a blank line for each empty row. Spaces
   after a row's last character are not written.
@@ -165,7 +177,11 @@ in their columns, and the segment's characters read in the order `Page::text`
 reads them. A line turned a half turn is read along its own baseline, as
 ruling 14 reads it: its segment's cells are taken from right to left. The
 grid is the content crate's and the reordering the facade's, so
-`tinker-pdf-content` keeps no edge to `tinker-pdf-shape`.
+`tinker-pdf-content` keeps no edge to `tinker-pdf-shape`. A segment of a line
+laid out on the y axis, which UAX #9 does not describe, and every segment of a
+page read with `text.content_order`, the opt-out from ruling 14, is written as
+its cells stand. Lines whose cells interleave in a row fill one segment, read
+in the direction of the line of its first cell.
 
 ### A region, and the diagonal option together
 

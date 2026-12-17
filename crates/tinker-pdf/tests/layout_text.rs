@@ -1,0 +1,604 @@
+//! Layout-preserving plain text (`docs/design/layout-text.md`, ROADMAP row
+//! FT-19): `Page::layout_text`.
+//!
+//! Every page here is built at known places — words in standard-14 Courier,
+//! whose advance is 600 thousandths of an em in its built-in metrics, so six
+//! points at ten and every column exact arithmetic, and runs in a synthesised
+//! face (`epub_support::typeface`) for the right-to-left, wide and combining
+//! characters Courier cannot draw — and every expected text is computed here
+//! from what the page draws: each character's origin, its baseline, the pitch
+//! and the leading, by the design's *Expected text, as a fixture's function*.
+//! No pitch or tie used here lands a column on a half, so the rounding is
+//! never at stake.
+
+mod epub_support;
+mod written_support;
+
+use std::collections::BTreeMap;
+
+use epub_support::typeface::Face;
+use tinker_pdf::{CharBoxes, Document, LayoutMode, LayoutOptions, LayoutWarning, TextOptions};
+use tinker_pdf_cos::build::{DocumentBuilder, Glyph, PlacedGlyph};
+
+/// A Courier glyph's advance at ten points.
+const COURIER: f64 = 6.0;
+
+/// One word of a Courier page: where its first glyph's origin is, and its
+/// text.
+#[derive(Clone, Copy, Debug)]
+struct Word {
+    x: f64,
+    y: f64,
+    text: &'static str,
+}
+
+const fn word(x: f64, y: f64, text: &'static str) -> Word {
+    Word { x, y, text }
+}
+
+/// `text` as a PDF literal string's body.
+fn escape(text: &str) -> String {
+    let mut out = String::new();
+    for c in text.chars() {
+        assert!(
+            c.is_ascii(),
+            "{c:?} is no character a Courier page here draws"
+        );
+        if matches!(c, '\\' | '(' | ')') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// A one-page document of `words` in Courier at ten points, each its own
+/// text object, in the order given.
+fn courier(label: &str, words: &[Word]) -> Document {
+    let mut builder = DocumentBuilder::new();
+    assert!(builder.add_base_font(b"F0", b"Courier"));
+    let mut content = String::new();
+    for w in words {
+        content.push_str(&format!(
+            "BT /F0 10 Tf 1 0 0 1 {} {} Tm ({}) Tj ET\n",
+            w.x,
+            w.y,
+            escape(w.text)
+        ));
+    }
+    builder.add_page(612.0, 792.0, |page| page.raw(content.as_bytes()));
+    let bytes = builder.finish();
+    written_support::authored(label, &bytes)
+}
+
+/// One character as a fixture draws it: its origin, the text it stands for
+/// and the columns that text takes.
+#[derive(Clone, Debug)]
+struct Drawn {
+    x: f64,
+    y: f64,
+    text: String,
+    width: usize,
+}
+
+/// Courier words as the characters they draw, in the order drawn, each one
+/// advance on from the last.
+fn characters(words: &[Word]) -> Vec<Drawn> {
+    let mut out = Vec::new();
+    for w in words {
+        for (i, c) in w.text.chars().enumerate() {
+            out.push(Drawn {
+                x: w.x + COURIER * i as f64,
+                y: w.y,
+                text: c.to_string(),
+                width: 1,
+            });
+        }
+    }
+    out
+}
+
+/// The grid the design states for characters on lines on the x axis: rows
+/// from the baselines at `leading` and columns from the origins at `pitch`,
+/// row 0 the highest baseline and column 0 the leftmost origin; a row's
+/// characters in the order their origins stand, ties in the order drawn,
+/// each at its column or at the end of the one before; spaces between, a
+/// blank line for each empty row, and a line feed after every row.
+fn expected(drawn: &[Drawn], pitch: f64, leading: f64) -> String {
+    let x0 = drawn.iter().map(|d| d.x).fold(f64::INFINITY, f64::min);
+    let y0 = drawn.iter().map(|d| d.y).fold(f64::NEG_INFINITY, f64::max);
+    let mut rows: BTreeMap<u64, Vec<(usize, &Drawn)>> = BTreeMap::new();
+    for (order, d) in drawn.iter().enumerate() {
+        let row = ((y0 - d.y) / leading).round();
+        assert!(row >= 0.0 && row.fract() == 0.0);
+        rows.entry(row as u64).or_default().push((order, d));
+    }
+    let mut out = String::new();
+    let mut next = 0u64;
+    for (row, mut cells) in rows {
+        for _ in next..row {
+            out.push('\n');
+        }
+        cells.sort_by(|(a, da), (b, db)| da.x.total_cmp(&db.x).then(a.cmp(b)));
+        let mut end = 0usize;
+        for (_, d) in cells {
+            let own = ((d.x - x0) / pitch).round();
+            assert!(own >= 0.0);
+            let column = (own as usize).max(end);
+            out.push_str(&" ".repeat(column - end));
+            out.push_str(&d.text);
+            end = column + d.width;
+        }
+        out.push('\n');
+        next = row + 1;
+    }
+    out
+}
+
+/// Page 0's layout text under `options`, as text, with its warnings.
+fn layout(doc: &Document, options: &LayoutOptions) -> (String, Vec<LayoutWarning>) {
+    let laid = doc.page(0).expect("a page").layout_text(options);
+    let text = String::from_utf8(laid.bytes).expect("layout text is UTF-8");
+    (text, laid.warnings)
+}
+
+/// Two columns of prose and a table under them, drawn row by row, so that
+/// every baseline step inside a block is twelve points. The table's middle
+/// column is set right and its header at a fraction of a column; its last
+/// column is set right.
+fn columns_and_a_table() -> Vec<Word> {
+    let left = [
+        "The grid keeps",
+        "each column of",
+        "a page where it",
+        "stood on paper.",
+    ];
+    let right = [
+        "A second column",
+        "sits beside the",
+        "first one, on",
+        "the same rows.",
+    ];
+    let mut words = Vec::new();
+    for (i, (l, r)) in left.iter().zip(right).enumerate() {
+        let y = 720.0 - 12.0 * i as f64;
+        words.push(word(72.0, y, l));
+        words.push(word(312.0, y, r));
+    }
+    let table: [[(f64, &'static str); 3]; 3] = [
+        [(72.0, "Item"), (183.7, "Qty"), (252.0, "Price")],
+        [(72.0, "Apples"), (186.0, "12"), (258.0, "3.40")],
+        [(72.0, "Pears"), (192.0, "7"), (252.0, "12.05")],
+    ];
+    for (i, row) in table.iter().enumerate() {
+        let y = 648.0 - 12.0 * i as f64;
+        for (x, text) in row {
+            words.push(word(*x, y, text));
+        }
+    }
+    words
+}
+
+/// **Columns are reproduced with spaces**: two columns of prose and a table
+/// come back each word in the column its origin falls in at Courier's pitch
+/// of six points, each line in the row its baseline falls in at the twelve
+/// points between them, the margins unwritten and two blank rows between the
+/// prose and the table.
+#[test]
+fn columns_are_reproduced_with_spaces() {
+    let words = columns_and_a_table();
+    let doc = courier("columns and a table", &words);
+    let (text, warnings) = layout(&doc, &LayoutOptions::default());
+    assert_eq!(text, expected(&characters(&words), COURIER, 12.0));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    // The table's columns stand one under another.
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 9, "{text}");
+    let price = |line: &str| line.rfind(|c: char| !c.is_whitespace());
+    assert_eq!(price(lines[7]), price(lines[8]), "{text}");
+}
+
+/// **A fixed pitch places columns at that pitch**: the same page at five
+/// points a column spreads each word over more columns than it has letters,
+/// and a fixed leading places the rows at its own spacing.
+#[test]
+fn a_fixed_pitch_places_columns_at_that_pitch() {
+    let words = columns_and_a_table();
+    let doc = courier("columns at a fixed pitch", &words);
+    let drawn = characters(&words);
+    let fixed = LayoutOptions {
+        pitch: Some(5.0),
+        ..LayoutOptions::default()
+    };
+    let (text, warnings) = layout(&doc, &fixed);
+    assert_eq!(text, expected(&drawn, 5.0, 12.0));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    // Six points of advance over five of pitch: a column left empty after
+    // every few letters.
+    assert!(text.starts_with("The  grid  keep s"), "{text}");
+    assert_ne!(text, layout(&doc, &LayoutOptions::default()).0);
+
+    let both = LayoutOptions {
+        pitch: Some(5.0),
+        leading: Some(7.0),
+        ..LayoutOptions::default()
+    };
+    assert_eq!(layout(&doc, &both).0, expected(&drawn, 5.0, 7.0));
+
+    // A pitch that is no length is computed, as is the default.
+    let none = LayoutOptions {
+        pitch: Some(f64::NAN),
+        leading: Some(-3.0),
+        ..LayoutOptions::default()
+    };
+    assert_eq!(
+        layout(&doc, &none).0,
+        layout(&doc, &LayoutOptions::default()).0
+    );
+}
+
+/// **A collision pushes the rest of its row**: a word drawn over the end of
+/// another is pushed on a column at a time, ties in the order drawn, and a
+/// word further on that the push does not reach stays in its column; the row
+/// under them is untouched.
+#[test]
+fn a_collision_pushes_the_rest_of_its_row() {
+    let words = [
+        word(72.0, 700.0, "ABCD"),
+        word(84.0, 700.0, "EF"),
+        word(120.0, 700.0, "GH"),
+        word(72.0, 688.0, "IJKL"),
+    ];
+    let doc = courier("a collision", &words);
+    let (text, _) = layout(&doc, &LayoutOptions::default());
+    assert_eq!(text, expected(&characters(&words), COURIER, 12.0));
+    assert_eq!(text, "ABCEDF  GH\nIJKL\n");
+}
+
+/// **Raw mode is the order the stream drew**: three lines drawn from the
+/// bottom of the page up come back in that order, as `Page::text_with` reads
+/// them in content order, where the grid stands them top to bottom.
+#[test]
+fn raw_mode_is_the_order_the_stream_drew() {
+    let words = [
+        word(72.0, 676.0, "third"),
+        word(72.0, 688.0, "second"),
+        word(72.0, 700.0, "first"),
+    ];
+    let doc = courier("lines drawn bottom to top", &words);
+    let raw = LayoutOptions {
+        mode: LayoutMode::Raw,
+        ..LayoutOptions::default()
+    };
+    let (text, warnings) = layout(&doc, &raw);
+    assert_eq!(text, "third\nsecond\nfirst\n");
+    assert!(warnings.is_empty());
+    let streamed = doc
+        .page(0)
+        .expect("a page")
+        .text_with(&TextOptions {
+            content_order: true,
+            ..TextOptions::default()
+        })
+        .plain_text();
+    assert_eq!(text, streamed);
+    // And the raw mode reads the stream's order whatever the text options
+    // say of it.
+    let asked = LayoutOptions {
+        mode: LayoutMode::Raw,
+        text: TextOptions {
+            content_order: false,
+            ..TextOptions::default()
+        },
+        ..LayoutOptions::default()
+    };
+    assert_eq!(layout(&doc, &asked).0, text);
+
+    let (grid, _) = layout(&doc, &LayoutOptions::default());
+    assert_eq!(grid, expected(&characters(&words), COURIER, 12.0));
+    assert_eq!(grid, "first\nsecond\nthird\n");
+}
+
+/// A page past both caps — a word a million points along its row and a line
+/// a million points down the page — costs one space and one blank line, and
+/// says so.
+#[test]
+fn a_page_past_both_caps_is_compressed_and_says_so() {
+    let words = [
+        word(72.0, 700.0, "near"),
+        word(1_000_072.0, 700.0, "far"),
+        word(72.0, -999_300.0, "deep"),
+    ];
+    let doc = courier("a page past both caps", &words);
+    let (text, warnings) = layout(&doc, &LayoutOptions::default());
+    assert_eq!(text, "near far\n\ndeep\n");
+    assert_eq!(warnings, vec![LayoutWarning::Compressed { page: 0 }]);
+}
+
+/// A page with no text is no bytes, in either mode.
+#[test]
+fn a_page_with_no_text_is_no_bytes() {
+    let doc = courier("a page with no text", &[]);
+    for mode in [LayoutMode::Grid, LayoutMode::Raw] {
+        let options = LayoutOptions {
+            mode,
+            ..LayoutOptions::default()
+        };
+        assert_eq!(layout(&doc, &options), (String::new(), Vec::new()));
+    }
+}
+
+/// A line turned a half turn is read along its own baseline, as ruling 14
+/// reads it: its cells are taken from its right end, in the columns they
+/// stand in. Read in content order the grid is the picture.
+#[test]
+fn a_line_turned_a_half_turn_reads_along_its_own_baseline() {
+    let mut builder = DocumentBuilder::new();
+    assert!(builder.add_base_font(b"F0", b"Courier"));
+    let content = "BT /F0 10 Tf 1 0 0 1 264 520 Tm (World) Tj ET\n\
+                   BT /F0 10 Tf -1 0 0 -1 300 500 Tm (Hello) Tj ET\n";
+    builder.add_page(612.0, 792.0, |page| page.raw(content.as_bytes()));
+    let doc = written_support::authored("a line turned a half turn", builder.finish());
+    let page = doc.page(0).expect("a page");
+    let read: Vec<String> = page.text().lines().iter().map(|l| l.text.clone()).collect();
+    assert_eq!(read, ["World", "Hello"]);
+
+    // `Hello` drawn leftward from 300: `o` at 276, the third column from
+    // `World`'s 264, and two rows of ten points down.
+    let options = LayoutOptions {
+        leading: Some(10.0),
+        ..LayoutOptions::default()
+    };
+    assert_eq!(layout(&doc, &options).0, "World\n\n  Hello\n");
+    let picture = LayoutOptions {
+        text: TextOptions {
+            content_order: true,
+            ..TextOptions::default()
+        },
+        ..options
+    };
+    assert_eq!(layout(&doc, &picture).0, "World\n\n  olleH\n");
+}
+
+/// Shin, lamed, vav, final mem: `shalom`, as it is read.
+const SHALOM: &str = "\u{5E9}\u{5DC}\u{5D5}\u{5DD}";
+
+/// The synthesised face's advance at twenty points: 500 units of a 1000-unit
+/// em.
+const ADVANCE: f64 = 10.0;
+
+fn reversed(text: &str) -> String {
+    text.chars().rev().collect()
+}
+
+/// One glyph of a run: the text it stands for and where its origin is along
+/// the run from the run's own.
+type Placed = (String, f64);
+
+/// `text`'s characters laid left to right, one `advance` apart.
+fn spaced(text: &str, advance: f64) -> Vec<Placed> {
+    text.chars()
+        .enumerate()
+        .map(|(i, c)| (c.to_string(), advance * i as f64))
+        .collect()
+}
+
+/// A one-page document of Courier `words` and of runs in `face` at `size`,
+/// each `(x, y, glyphs)` drawn from `(x, y)` in the order given.
+fn face_page(
+    label: &str,
+    face: &Face,
+    size: f64,
+    runs: &[(f64, f64, Vec<Placed>)],
+    words: &[Word],
+) -> Document {
+    let program = face.build();
+    let mut builder = DocumentBuilder::new();
+    assert!(builder.add_cid_font(b"F1", b"Fixture", &program));
+    assert!(builder.add_base_font(b"F0", b"Courier"));
+    let mut content = Vec::new();
+    for w in words {
+        content.extend_from_slice(
+            format!(
+                "BT /F0 10 Tf 1 0 0 1 {} {} Tm ({}) Tj ET\n",
+                w.x,
+                w.y,
+                escape(w.text)
+            )
+            .as_bytes(),
+        );
+    }
+    for (x, y, placed) in runs {
+        let glyphs: Vec<PlacedGlyph<'_>> = placed
+            .iter()
+            .map(|(text, along)| PlacedGlyph {
+                glyph: Glyph {
+                    id: text
+                        .chars()
+                        .next()
+                        .and_then(|c| face.glyph_of(c))
+                        .expect("the face covers what the page draws"),
+                    text,
+                },
+                x: *along,
+                rise: 0.0,
+            })
+            .collect();
+        assert!(builder.glyph_run(
+            &mut content,
+            b"F1",
+            size,
+            [1.0, 0.0, 0.0, 1.0, *x, *y],
+            &glyphs
+        ));
+    }
+    builder.add_page(612.0, 792.0, |page| page.raw(&content));
+    let bytes = builder.finish();
+    written_support::authored(label, &bytes)
+}
+
+/// **A right-to-left line keeps its columns in logical order**: a Hebrew
+/// line beside a Latin one, a Hebrew line with a number, and a Hebrew word
+/// inside a Latin line each stand in the columns their glyphs are drawn in,
+/// and each segment reads in the order `Page::text` reads the line — the
+/// order whose UAX #9 drawing is the segment as it stands. Read in content
+/// order the grid is the picture, and the raw mode the stream.
+#[test]
+fn a_right_to_left_line_keeps_its_columns_in_logical_order() {
+    let face = Face::new(
+        "Fixture Hebrew",
+        "\u{5E9}\u{5DC}\u{5D5}\u{5DD} abcdefghijklmnopqrstuvwxyz0123456789",
+    );
+    let numbered = format!("2026 {}", reversed(SHALOM));
+    let inside = format!("see {} now", reversed(SHALOM));
+    let runs = [
+        (40.0, 700.0, spaced("abc", ADVANCE)),
+        (200.0, 700.0, spaced(&reversed(SHALOM), ADVANCE)),
+        (200.0, 670.0, spaced(&numbered, ADVANCE)),
+        (40.0, 640.0, spaced(&inside, ADVANCE)),
+    ];
+    let doc = face_page("right-to-left lines", &face, 20.0, &runs, &[]);
+
+    // What `Page::text` reads, ruling 14's logical order.
+    let page = doc.page(0).expect("a page");
+    let read: Vec<String> = page.text().lines().iter().map(|l| l.text.clone()).collect();
+    let as_read = [
+        "abc".to_owned(),
+        SHALOM.to_owned(),
+        format!("{SHALOM} 2026"),
+        format!("see {SHALOM} now"),
+    ];
+    assert_eq!(read, as_read);
+
+    // The pitch is the face's advance, ten points, and the leading the
+    // thirty between the baselines: the Hebrew segments start where their
+    // leftmost glyph is drawn, at (200 - 40) / 10 = 16.
+    let at = |x: f64| " ".repeat(((x - 40.0) / ADVANCE) as usize);
+    let grid = format!(
+        "abc{}{}\n{}{}\n{}\n",
+        " ".repeat(16 - 3),
+        as_read[1],
+        at(200.0),
+        as_read[2],
+        as_read[3]
+    );
+    let (text, warnings) = layout(&doc, &LayoutOptions::default());
+    assert_eq!(text, grid);
+    assert!(warnings.is_empty());
+
+    // In content order, every segment as its cells stand: the picture.
+    let picture = LayoutOptions {
+        text: TextOptions {
+            content_order: true,
+            ..TextOptions::default()
+        },
+        ..LayoutOptions::default()
+    };
+    let drawn = format!(
+        "abc{}{}\n{}{}\n{}\n",
+        " ".repeat(13),
+        reversed(SHALOM),
+        at(200.0),
+        numbered,
+        inside
+    );
+    assert_eq!(layout(&doc, &picture).0, drawn);
+
+    // The raw mode is the stream's order, line by line.
+    let raw = LayoutOptions {
+        mode: LayoutMode::Raw,
+        ..LayoutOptions::default()
+    };
+    let stream = format!("abc\n{}\n{numbered}\n{inside}\n", reversed(SHALOM));
+    assert_eq!(layout(&doc, &raw).0, stream);
+}
+
+/// The ideographs and kana the wide page draws, which `EastAsianWidth.txt`
+/// gives `W`.
+const HAN: &str = "\u{4E2D}\u{6587}\u{5B57}\u{65E5}\u{672C}";
+
+/// **Wide characters take two columns**: ideographs an em apart at twelve
+/// points, two columns apart at Courier's pitch of six, stand side by side
+/// with no space between, and a Courier word under them lines up with the
+/// column they start in. The pitch is the median advance, Courier's, since
+/// the page draws more Latin than Han.
+#[test]
+fn wide_characters_take_two_columns() {
+    let face = Face::new("Fixture Han", HAN).with_advance(1000);
+    let words = [
+        word(72.0, 700.0, "Kanji and kana"),
+        word(72.0, 676.0, "after"),
+        word(108.0, 664.0, "x"),
+    ];
+    let first: String = HAN.chars().take(3).collect();
+    let rest: String = HAN.chars().skip(3).collect();
+    let runs = [
+        (72.0, 688.0, spaced(&first, 12.0)),
+        (108.0, 676.0, spaced(&rest, 12.0)),
+    ];
+    let doc = face_page("wide characters", &face, 12.0, &runs, &words);
+
+    // In the order the page draws: the Courier words, then the runs.
+    let mut drawn = characters(&words);
+    for (x, y, placed) in &runs {
+        for (text, along) in placed {
+            drawn.push(Drawn {
+                x: x + along,
+                y: *y,
+                text: text.clone(),
+                width: 2,
+            });
+        }
+    }
+    let (text, warnings) = layout(&doc, &LayoutOptions::default());
+    assert_eq!(text, expected(&drawn, COURIER, 12.0));
+    assert!(warnings.is_empty());
+    assert_eq!(
+        text,
+        format!("Kanji and kana\n{first}\nafter {rest}\n      x\n")
+    );
+
+    // A box option moves no column: the grid reads the em box whatever the
+    // caller asks the characters' boxes to be.
+    for boxes in [CharBoxes::FontMetrics, CharBoxes::Outline] {
+        let options = LayoutOptions {
+            text: TextOptions {
+                boxes,
+                ..TextOptions::default()
+            },
+            ..LayoutOptions::default()
+        };
+        assert_eq!(layout(&doc, &options).0, text, "{boxes:?}");
+    }
+}
+
+/// A combining mark drawn as a glyph of its own takes no column: it rides on
+/// the letter before it, so `café` spelled with a combining acute drawn over
+/// its `e` fills the four columns `cafe` does under it.
+#[test]
+fn a_mark_takes_no_column_and_rides_on_its_letter() {
+    let face = Face::new("Fixture Latin", "acef\u{301}");
+    let mut accented = spaced("cafe", COURIER);
+    accented.push(("\u{301}".to_owned(), 3.0 * COURIER));
+    let runs = [
+        (72.0, 700.0, accented),
+        (72.0, 688.0, spaced("cafe", COURIER)),
+    ];
+    let doc = face_page("a combining mark", &face, 12.0, &runs, &[]);
+
+    let drawn: Vec<Drawn> = runs
+        .iter()
+        .flat_map(|(x, y, placed)| {
+            placed.iter().map(move |(text, along)| Drawn {
+                x: x + along,
+                y: *y,
+                text: text.clone(),
+                width: usize::from(text != "\u{301}"),
+            })
+        })
+        .collect();
+    let (text, warnings) = layout(&doc, &LayoutOptions::default());
+    assert_eq!(text, expected(&drawn, COURIER, 12.0));
+    assert_eq!(text, "cafe\u{301}\ncafe\n");
+    assert!(warnings.is_empty());
+}

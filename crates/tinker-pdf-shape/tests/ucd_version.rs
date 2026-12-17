@@ -20,8 +20,9 @@
 //! has to remember to bump.
 //!
 //! There are **three** trees now, not two: `tinker-pdf-content` segments words
-//! with UAX #29 for `TextLine::words` and folds diacritics for
-//! `TextPage::search_with`, and may depend on neither of the other two crates. The argument above holds a third time — a word boundary and a
+//! with UAX #29 for `TextLine::words`, folds diacritics for
+//! `TextPage::search_with` and measures a character's columns with UAX #11 for
+//! layout text's grid, and may depend on neither of the other two crates. The argument above holds a third time — a word boundary and a
 //! line-break opportunity disagreeing about whether a code point is assigned is
 //! the same failure — so the third tree is held to the same pin here rather than
 //! by a test of its own that could drift from this one.
@@ -241,6 +242,7 @@ fn each_tree_holds_the_files_its_algorithms_need() {
     assert_eq!(
         names("crates/tinker-pdf-content/data/ucd"),
         vec![
+            "EastAsianWidth.txt",
             "LICENSE.txt",
             "PropList.txt",
             "UnicodeData.txt",
@@ -250,6 +252,31 @@ fn each_tree_holds_the_files_its_algorithms_need() {
         ],
         "the content crate's vendored UCD changed shape"
     );
+}
+
+/// The content tree's `EastAsianWidth.txt`, which layout text's grid reads
+/// a character's width from, is byte for byte the unicode tree's, which line
+/// breaking reads: two crates measuring one property from two files must
+/// measure it from one release, and a header alone could not say that a copy
+/// was edited.
+#[test]
+fn the_content_trees_east_asian_width_is_the_unicode_trees() {
+    let root = repo_root();
+    let read = |tree: &str| {
+        let path = root.join(tree).join("EastAsianWidth.txt");
+        std::fs::read(&path)
+            .unwrap_or_else(|error| panic!("{} could not be read ({error})", path.display()))
+    };
+    let unicode = read(TREES[1]);
+    let content = read(TREES[2]);
+    assert!(
+        content == unicode,
+        "{}/EastAsianWidth.txt differs from {}/EastAsianWidth.txt",
+        TREES[2],
+        TREES[1]
+    );
+    let head = String::from_utf8_lossy(&content[..content.len().min(512)]).to_string();
+    assert_eq!(head.lines().next(), Some("# EastAsianWidth-17.0.0.txt"));
 }
 
 /// `VerticalOrientation.txt` states the release every other file in its

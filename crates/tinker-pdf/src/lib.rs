@@ -67,6 +67,7 @@ pub mod html;
 mod icc_destination;
 mod images;
 pub mod layers;
+mod layout_text;
 mod links;
 pub mod markdown;
 pub mod mdp;
@@ -143,6 +144,10 @@ pub use fonts::{FontProvider, FontRequest, SimpleFontProvider};
 /// through the EPUB reader's cascade, layout and painter.
 pub use html::{FromHtml, HtmlError, HtmlReport, PageBox};
 pub use layers::{LayerConfiguration, LayerNode, LayerTree, OptionalGroup};
+/// Layout-preserving plain text, behind [`Page::layout_text`]: the page as a
+/// grid of fixed-width cells, or the content stream's order
+/// (`docs/design/layout-text.md`).
+pub use layout_text::{LayoutMode, LayoutOptions, LayoutText, LayoutWarning};
 /// Links a page's text writes — URLs and e-mail addresses — behind
 /// [`Page::detected_links`].
 pub use links::{DetectedLink, DetectedLinkKind};
@@ -231,6 +236,10 @@ pub use tinker_pdf_content::{
 /// Structured text serialisation — JSON, XML and HTML with fonts, sizes and
 /// boxes — behind [`Page::text_frame`] and [`TextPage::serialize`].
 pub use tinker_pdf_content::{PageFrame, TextFormat, TextWriter, TEXT_FORMAT_VERSION};
+/// The caps on [`Page::layout_text`]'s grid: a gap that would carry a row or a
+/// page past them is written as one space or one blank line
+/// ([`LayoutWarning::Compressed`]).
+pub use tinker_pdf_content::{MAX_LAYOUT_COLUMNS, MAX_LAYOUT_ROWS};
 /// The character collection a composite font's descendant names (9.7.3), as
 /// [`FontRequest::character_collection`] carries it to a [`FontProvider`].
 /// Re-exported for [`FontKind`]'s reason: a caller names what it is handed.

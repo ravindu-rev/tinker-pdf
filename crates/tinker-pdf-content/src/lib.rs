@@ -3,8 +3,9 @@
 //! every later consumer of a page's content starts from, the filtering
 //! device that drops classes of content or forces them black, the codec
 //! that writes a recording as a command stream and reads it back
-//! (`docs/design/command-stream.md`), and the parser of search patterns
-//! (`docs/design/regex-search.md`).
+//! (`docs/design/command-stream.md`), the parser of search patterns
+//! (`docs/design/regex-search.md`), and the grid layout-preserving plain
+//! text is laid out on (`docs/design/layout-text.md`).
 //!
 //! Feature documentation: `docs/features/content-and-text.md`.
 
@@ -14,6 +15,7 @@ pub mod commands;
 pub mod cull;
 pub mod device;
 pub mod interpret;
+pub mod layout_text;
 pub mod plain;
 pub mod record;
 pub mod regex;
@@ -33,6 +35,9 @@ pub use interpret::{
     FormInvocation, FormRecording, Group, GroupSpace, Layer, MaskGroup, SoftMask, StateParameters,
     Type3Glyph, MAX_FORM_DEPTH, MAX_GROUP_RUNS, NESTED_RUN_COST, NESTED_WORK_FLOOR,
     NESTED_WORK_RATE,
+};
+pub use layout_text::{
+    Grid, GridOptions, GridRow, GridSegment, MAX_LAYOUT_COLUMNS, MAX_LAYOUT_ROWS,
 };
 pub use plain::{hyphen_join, HyphenCounts, HyphenJoin, PlainText, PlainTextOptions};
 pub use record::{Answers, Capture, Event, EventKind, MarkedScope, RecordingDevice};

@@ -1082,8 +1082,10 @@ and the copyright line names its authors.
 
 The Unicode Character Database a third time, at the files
 [UAX #29](https://www.unicode.org/reports/tr29/)'s word boundaries need, for
-`TextLine::words` and the word boxes it returns, and the two the search
-options' diacritic folding needs, for `TextPage::search_with`. A **third** tree
+`TextLine::words` and the word boxes it returns, the two the search
+options' diacritic folding needs, for `TextPage::search_with`, and
+[UAX #11](https://www.unicode.org/reports/tr11/)'s widths, for the columns a
+character takes in `Page::layout_text`'s grid. A **third** tree
 rather than a share of either existing one, for the reason the second exists:
 this crate may depend on neither `tinker-pdf-unicode` nor `tinker-pdf-shape`
 (`cargo xtask dag`), and a build script cannot read across a crate boundary.
@@ -1097,10 +1099,12 @@ to commit `0509b4b256ff75c65300c8aaecb9e6ec816d9520` so the URL names one set
 of bytes:
 `https://raw.githubusercontent.com/unicode-org/unicodetools/0509b4b256ff75c65300c8aaecb9e6ec816d9520/unicodetools/data/ucd/17.0.0/<path>`.
 Each file's first line states its own version — except `UnicodeData.txt`,
-which has no header anywhere — and `emoji-data.txt` and `UnicodeData.txt` are
-byte for byte the copies `crates/tinker-pdf-unicode/data/ucd` and
-`crates/tinker-pdf-shape/data/ucd` already carried; `tests/ucd_version.rs`
-asserts the second, since no header can.
+which has no header anywhere — and `emoji-data.txt`, `UnicodeData.txt` and
+`EastAsianWidth.txt` are byte for byte the copies
+`crates/tinker-pdf-unicode/data/ucd` and `crates/tinker-pdf-shape/data/ucd`
+already carried; `tests/ucd_version.rs` asserts the second and the third. The
+third is served byte for byte by the pinned commit and by
+`https://www.unicode.org/Public/17.0.0/ucd/EastAsianWidth.txt` alike.
 
 | File | Upstream path | SHA-256 | What it is |
 | --- | --- | --- | --- |
@@ -1108,10 +1112,11 @@ asserts the second, since no header can.
 | `emoji-data.txt` | `emoji/emoji-data.txt` | `2cb2bb9455cda83e8481541ecf5b6dfda66a3bb89efa3fa7c5297eccf607b72b` | `Extended_Pictographic`, which rule WB3c is written in |
 | `UnicodeData.txt` | `UnicodeData.txt` | `2e1efc1dcb59c575eedf5ccae60f95229f706ee6d031835247d843c11d96470c` | Field 5's canonical decompositions — published nowhere else — and field 2's `General_Category`, for diacritic-insensitive search; and field 5's tagged decompositions of the presentation forms' blocks, the letters extraction splits a ligature form into where a caller asks |
 | `PropList.txt` | `PropList.txt` | `130dcddcaadaf071008bdfce1e7743e04fdfbc910886f017d9f9ac931d8c64dd` | `Diacritic`: a nonspacing mark that is also `Diacritic` is what that search removes, so a Devanagari vowel sign, which is `Mn` and not an accent, stays |
+| `EastAsianWidth.txt` | `EastAsianWidth.txt` | `ea7ce50f3444a050333448dffef1cadd9325af55cbb764b4a2280faf52170a33` | UAX #11's `East_Asian_Width`: a `W` or `F` character takes two columns of layout text's grid; with `UnicodeData.txt`'s field 2, whose `Mn` and `Me` take none |
 | `WordBreakTest.txt` | `auxiliary/WordBreakTest.txt` | `1de23a75f37904abc7d206239ee8d34f8fdf0fb4ab32a7174dfbabbde25419b2` | **The conformance oracle.** 1 944 cases, every one run by `tests/uax29_conformance.rs` against the function `TextLine::words` calls |
 | `LICENSE.txt` | — | `e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96` | The Unicode License v3, byte for byte the file the other two UCD trees carry |
 
-The first four are compiled into static tables by `build.rs` and never opened
+The first five are compiled into static tables by `build.rs` and never opened
 at run time; `WordBreakTest.txt` is a test input and is not compiled into
 anything. It is here rather than fetched for the reason `LineBreakTest.txt` is:
 a skipped oracle exits 0 and reads exactly like a pass. `Unicode-3.0` is

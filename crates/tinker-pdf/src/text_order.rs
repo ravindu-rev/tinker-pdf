@@ -1235,7 +1235,7 @@ fn enclose(a: Quad, b: Quad) -> Quad {
 /// The trigger for touching a line at all. `AN` is not in it: an Arabic-Indic
 /// number in a left-to-right line resolves to level 2, which L2 reverses twice
 /// and so leaves where it was.
-fn right_to_left(c: char) -> bool {
+pub(crate) fn right_to_left(c: char) -> bool {
     look();
     matches!(
         bidi_class(c),

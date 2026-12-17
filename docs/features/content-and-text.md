@@ -1330,6 +1330,83 @@ println!("{}", joined.text);
 eprintln!("{} joins, {} of them inferred", joined.hyphens.joins(), joined.hyphens.hard_joins);
 ```
 
+### Layout-preserving plain text
+
+`plain_text()` writes a page one line per line and says nothing of where a
+line stood. `Page::layout_text(&LayoutOptions)` is the other plain text
+([design](../design/layout-text.md)): by default the page as a grid of
+fixed-width cells, so that its columns and tables line up again in a
+monospace face, and with `LayoutMode::Raw` the order the content stream drew
+— the page read by `Page::text_with` with `content_order` set, each line's
+text on a line of its own in the page's line order, with no grid.
+`LayoutOptions` holds the mode, the `TextOptions` the page is read with, and a
+`pitch` and a `leading` in points, each computed from the page where `None`;
+it is `Copy`, and its `Default` is the grid over `Page::text`'s reading. The
+returned `LayoutText` holds the `bytes`, UTF-8 with a line feed after every
+row, and the `warnings`; a page with no text is no bytes.
+
+The grid is `tinker_pdf_content::layout_text::grid`, a function of a
+`TextPage` and `GridOptions`:
+
+- **Axes.** A line whose direction — its first character's origin to its
+  last's, or the first em box's where those coincide — leans less than five
+  degrees from the x axis is on it, `|dy| ≤ tan 5°·|dx|` with the tangent a
+  constant (ruling 4), and likewise on the y axis; a diagonal line is laid out
+  on the axis it leans nearer to. On the x axis a character's column is read
+  from its own origin and its row from its line's first origin; on the y axis
+  the two swap, so a column of text stands as a column of cells. A character
+  is placed by its origin, never by its box, and the page is read with the em
+  box whatever `TextOptions::boxes` says, so a box option moves no column.
+- **The origin.** Column 0 is the smallest `x` read for a column and row 0
+  the largest `y` read for a row, so a page's margins are not written.
+- **Pitch and leading.** The pitch is the median em-box advance of the
+  characters that are not white space on lines on the x axis, the lower
+  middle value of an even count: on a page in one monospace face, its
+  advance, Courier's 600 thousandths of an em making six points at ten. The
+  leading is the median distance between consecutive baselines of one block
+  on the x axis — two lines whose baselines are within half the larger of
+  their sizes are on one baseline, as two cells of a table row are — and 1.2
+  times the median size where no block has two. A caller's value that is not
+  a finite positive number is computed instead, and either is at least one
+  point. Rounding is `f64::round`, which IEEE 754 pins.
+- **Width.** A character takes the columns UAX #11 gives its text: two for
+  `East_Asian_Width` `W` and `F`, none for `General_Category` `Mn` and `Me`
+  and UAX #29's `Format` and `ZWJ`, one for the rest, `A` included. A
+  character of no width rides on the character before it in its line, in that
+  one's cell, so a combining mark drawn as a glyph of its own stays on its
+  letter. The table is compiled by the crate's `build.rs` from
+  `EastAsianWidth.txt`, which the content tree vendors byte for byte as the
+  unicode tree carries it, and `crates/tinker-pdf-shape/tests/ucd_version.rs`
+  holds the two copies equal.
+- **Collisions.** A row's characters are placed in the order of the `x`
+  their columns are read from, ties in the page's order — so a collision on a
+  right-to-left line, whose characters the page holds in logical order, does
+  not swap two of its glyphs — each in its column or, where the one before
+  covers it, the first column after: nothing is lost and nothing overlays
+  another, and a collision pushes only what follows it in its row.
+- **Gaps** are spaces between a row's characters and blank lines between its
+  rows; nothing follows a row's last character.
+- **The caps.** A gap that would carry a row past `MAX_LAYOUT_COLUMNS`, 2^12,
+  columns is one space, and one that would carry the page past
+  `MAX_LAYOUT_ROWS`, 2^14, rows is one blank line, and the page is named in
+  `LayoutWarning::Compressed { page }`: a glyph at `x = 10^9` costs one space.
+
+**A right-to-left line in its columns.** Ruling 14 binds the grid: a row holds
+each line in the order `Page::text` reads it. A line's **segment** is the
+cells it fills in its row, from its first column to its last, the gaps
+included; lines whose cells interleave fill one. A segment is taken along its
+line's own baseline — from its right end where the line is turned a half turn
+— and where it holds a right-to-left character it is written in the order
+`tinker_pdf_shape::bidi::logical_order` gives its cells in the direction ruling
+14 read the line in (`TextLine::rtl`), the order whose UAX #9 drawing is the
+segment as it stands: a reader that draws the row shows the words in their
+columns, and the segment reads as the page's text does. The grid is the
+content crate's and the reordering the facade's, so `tinker-pdf-content`
+keeps no edge to `tinker-pdf-shape`. A segment of a line laid out down a
+column, which UAX #9 does not describe, and every segment of a page read with
+`content_order`, the opt-out from ruling 14, is written as its cells stand:
+the picture.
+
 ### Structured text: JSON, XML and HTML
 
 `TextWriter` writes pages of text as JSON, XML or HTML with their fonts,
@@ -1862,6 +1939,26 @@ matrix and the current point counting only where a drawing reads them, a
 cycle, a recording past its bound, a cancelled drawing and a form with no key
 never kept, a device that would answer otherwise handed an interpretation, and
 the group and nested-content budgets a replay must fit.
+
+`crates/tinker-pdf/tests/layout_text.rs` builds Courier pages at known places
+— two columns of prose and a table, a word drawn over the end of another,
+lines drawn from the bottom of the page up, a line turned a half turn, a word
+a million points along its row and a line a million points down — and runs in
+a synthesised face for a Hebrew line beside a Latin one, a Hebrew line with a
+number and a Hebrew word inside a Latin line, ideographs an em apart beside
+Courier, and a combining acute drawn over its letter. It holds
+`Page::layout_text` to the text the design's expected-text function computes
+from each character's origin, its baseline, the pitch and the leading — at the
+computed pitch and leading and at fixed ones, the right-to-left segments in the
+order `Page::text` reads them and the picture in content order, the half-turned
+line along its own baseline, wide characters two columns and the mark none, a
+box option moving no column — and the raw mode to the stream's order and the
+caps to one space and one blank line with their warning, in both build
+configurations. `crates/tinker-pdf-content/src/layout_text.rs`'s unit tests
+hold the width tables to their files, the axes, the pitch, the leading, the
+segments, the caps and the order a segment is written in on hand-built pages,
+and a `cfg(test)` count holds the grid to one placement a character however a
+row collides.
 
 `crates/tinker-pdf-content/tests/uax29_conformance.rs` runs every case of
 `WordBreakTest.txt` against the segmenter `words()` calls; the case count is
