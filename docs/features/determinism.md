@@ -570,12 +570,15 @@ halftones, its render controls and its layout-only render; `lcd_text.rs`'s text 
 toolbox outputs; `separations.rs`'s plates of the separations fixture;
 `soft_proof.rs`'s proofed pages; `device_state.rs`'s device-dependent
 pages; the
-shaper's four fingerprints — its shaping, its bidi
+shaper's five fingerprints — its shaping, its bidi
 levels, its columns of mixed orientation, shaped through faces
-`crates/tinker-pdf-shape/tests/column_face` builds byte by byte, and its AAT
+`crates/tinker-pdf-shape/tests/column_face` builds byte by byte, its AAT
 shaping, the `MORX` sections and a face `fingerprints.rs` builds with a
 `kerx` of every format, a `trak`, a `feat` and an `ankr`, shaped at a size
-(`aat_shaping_is_stable_across_targets`); and the
+(`aat_shaping_is_stable_across_targets`), and its Graphite shaping, the
+vendored Graphite faces and the synthetic ones
+`crates/tinker-pdf-shape/tests/graphite_face` builds, shaped through their
+passes (`graphite_shaping_is_stable_across_targets`); and the
 guard suite's
 roster of guards and the work counts it pins (`guards.rs`), which CI's tests
 run in each build they test and the local `wasm32-wasip1` run under wasmtime,

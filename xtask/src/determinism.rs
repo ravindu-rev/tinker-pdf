@@ -515,6 +515,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf-shape/tests/fingerprints.rs",
         test: "aat_shaping_is_stable_across_targets",
     },
+    // FT-07d.15: the vendored Graphite faces and the synthetic ones
+    // `graphite.rs` assembles, shaped through their passes.
+    Fingerprint {
+        file: "crates/tinker-pdf-shape/tests/fingerprints.rs",
+        test: "graphite_shaping_is_stable_across_targets",
+    },
 ];
 
 /// `cargo xtask determinism`: the roster against its files.

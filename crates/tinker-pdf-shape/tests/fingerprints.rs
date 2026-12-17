@@ -31,7 +31,7 @@
 //!
 //! # What the corpora are
 //!
-//! Four, because there are four things to pin. The shaping one drives the
+//! Five, because there are five things to pin. The shaping one drives the
 //! committed text-rendering-tests faces through [`Shaper::shape_text`], the
 //! entry point a consumer calls, and folds in every field of every glyph. The
 //! bidi one drives paragraphs of mixed direction through
@@ -43,13 +43,18 @@
 //! through its face, and a face built here carrying a `morx`, a `kerx` of
 //! every format, a `trak`, a `feat` and an `ankr`, through
 //! [`Shaper::shape_text`] at a size, and folds in each run's direction and
-//! warning count and every field of every glyph (FT-07c.18).
+//! warning count and every field of every glyph (FT-07c.18). The Graphite
+//! one drives the vendored Graphite faces and the synthetic ones
+//! `graphite.rs` assembles through [`Shaper::shape_text`], and folds in the
+//! same (FT-07d.15).
 //!
-//! The first two, and the AAT sections, are `include_str!`/`include_bytes!`
-//! rather than read from disk, and the vertical faces and the AAT one are
-//! built here byte by byte (the vertical ones by `column_face`, which
-//! `vertical.rs` shares), because the fourth target is `wasm32-wasip1` under
-//! wasmtime and it has no filesystem unless somebody remembers to grant one.
+//! The first two, the AAT sections and the vendored Graphite faces are
+//! `include_str!`/`include_bytes!` rather than read from disk, and the
+//! vertical faces, the AAT one and the synthetic Graphite ones are built here
+//! byte by byte (the vertical ones by `column_face`, which `vertical.rs`
+//! shares, and the Graphite ones by `graphite_face`, which `graphite.rs`
+//! shares), because the fourth target is `wasm32-wasip1` under wasmtime and
+//! it has no filesystem unless somebody remembers to grant one.
 
 use std::collections::BTreeMap;
 
@@ -1321,6 +1326,210 @@ fn aat() -> (String, usize, usize) {
     (digest.finish(), glyphs, moved)
 }
 
+// --- the Graphite corpus (FT-07d.15) -----------------------------------------
+
+// The face assembler and the description builders `graphite.rs` writes its
+// Graphite faces with.
+mod graphite_face;
+
+/// The Graphite faces vendored for FT-07d.3, embedded so the wasm leg can
+/// read them: Dai Banna SIL, a Graphite description alone; Tagmukay, one
+/// beside a `GSUB` that takes its every run; and Awami Nastaliq, compressed
+/// tables beside a `GPOS` for Devanagari alone.
+const DAI_BANNA: &[u8] = include_bytes!("../data/graphite/DaiBannaSIL-Regular.ttf");
+/// See [`DAI_BANNA`].
+const TAGMUKAY: &[u8] = include_bytes!("../data/graphite/Tagmukay-Regular.ttf");
+/// See [`DAI_BANNA`].
+const AWAMI: &[u8] = include_bytes!("../data/graphite/AwamiNastaliq-Regular.ttf");
+
+/// One Graphite case: the face's name, the text, its paragraph's direction,
+/// and the language and settings the shaper asks for.
+struct GraphiteCase {
+    face: &'static str,
+    text: &'static str,
+    direction: BaseDirection,
+    language: Option<Tag>,
+    settings: Vec<(Tag, u32)>,
+}
+
+/// A case in the paragraph's own direction, at the face's defaults.
+fn graphite_case(face: &'static str, text: &'static str) -> GraphiteCase {
+    GraphiteCase {
+        face,
+        text,
+        direction: BaseDirection::Auto,
+        language: None,
+        settings: Vec::new(),
+    }
+}
+
+/// The synthetic Graphite faces `graphite.rs` assembles, each mapping the
+/// characters its cases type: FT-07d.2's face given passes, whose
+/// substitution pass ligates `f i` and makes an alpha a beta and whose
+/// positioning pass shifts `x`; the same description in a compressed
+/// `Silf` 5; a description whose bidi pass mirrors a parenthesis at an odd
+/// level around a ligature; and FT-07d.11's pair, a mark flagged to move and
+/// one shifted into it, moved clear by collision avoidance.
+fn synthetic_graphite_faces() -> Vec<(&'static str, Vec<u8>)> {
+    let ligature = |first: u16, second: u16| graphite_face::RuleSpec {
+        slots: vec![vec![first], vec![second]],
+        action: vec![0x1C, 0, 0x21, 2, 0, 1, 0x19, 0x20, 0x19, 0x31],
+        ..graphite_face::RuleSpec::default()
+    };
+    let mut mirroring = graphite_face::passing_description(
+        vec![graphite_face::compile(&[ligature(1, 2)], 32, 5, 0)],
+        &[vec![3]],
+        &[],
+        4,
+    );
+    mirroring.order[3] = 0;
+    let maps: Vec<BTreeMap<u16, i16>> = vec![BTreeMap::new(); 20]
+        .into_iter()
+        .chain([BTreeMap::from([(3, 21)]), BTreeMap::from([(3, 20)])])
+        .collect();
+    let mut bidi = graphite_face::passing_face_of(32, 4, mirroring, &maps, None);
+    bidi.cmap = vec![('\u{5D0}', 1), ('\u{5D1}', 2), ('(', 20), (')', 21)];
+    let room: &[(u16, i16)] = &[(1, -300), (2, -300), (3, 300), (4, 300)];
+    let mut collision = graphite_face::colliding_face_of(
+        &[(3, 0), (5, 0)],
+        &[(3, [0, 0, 100, 100]), (5, [0, 0, 100, 100])],
+        &[(3, room)],
+        vec![
+            graphite_face::compile(&[graphite_face::shift_rule(5, 50, 0)], 16, 5, 0),
+            graphite_face::collision_pass(&[graphite_face::flag_rule(&[3], 1)], 1, false, 0),
+        ],
+    );
+    collision.cmap = vec![('m', 3), ('n', 5)];
+    let compressed = graphite_face::graphite_face().with(
+        b"Silf",
+        graphite_face::lz4_literals(&graphite_face::silf_table(
+            5,
+            &[graphite_face::passes_description()],
+        )),
+    );
+    vec![
+        ("passes", graphite_face::passes_face().build()),
+        ("compressed", compressed.build()),
+        ("mirroring", bidi.build()),
+        ("collision", collision.build()),
+    ]
+}
+
+/// The Graphite corpus's cases: every vendored face's — Dai Banna SIL's
+/// Latin letters its passes compose with an accent from its pseudo-glyph
+/// map and one they do not, and New Tai Lue; Tagmukay's Tifinagh, on and
+/// off its stylistic sets; Awami Nastaliq's Urdu through its every pass,
+/// under a language of its `Sill` and its `hehk` and `lamv` features — and
+/// every synthetic face's.
+fn graphite_cases() -> Vec<GraphiteCase> {
+    let mut urdu_set = graphite_case("awami", "\u{628}\u{6CC}\u{646} \u{6C1}\u{6CC}");
+    urdu_set.language = Some(Tag::new(b"ks  "));
+    urdu_set.settings = vec![(Tag::new(b"hehk"), 1), (Tag::new(b"lamv"), 1)];
+    let mut tifinagh_set = graphite_case(
+        "tagmukay",
+        "\u{2D30}\u{2D4E}\u{2D30}\u{2D63}\u{2D49}\u{2D56}",
+    );
+    tifinagh_set.settings = vec![(Tag::new(b"ss01"), 1), (Tag::new(b"ss02"), 1)];
+    let mut mirrored = graphite_case("mirroring", "(\u{5D0}\u{5D1})");
+    mirrored.direction = BaseDirection::RightToLeft;
+    vec![
+        graphite_case(
+            "dai banna",
+            "e\u{301} C\u{327}a\u{30A} n\u{303}o\u{308}s\u{30C} b\u{301}",
+        ),
+        graphite_case("dai banna", "\u{19B6}\u{1982} \u{1980}\u{19B1}"),
+        graphite_case(
+            "tagmukay",
+            "\u{2D30}\u{2D4E}\u{2D30}\u{2D63}\u{2D49}\u{2D56}",
+        ),
+        tifinagh_set,
+        graphite_case(
+            "awami",
+            "\u{628}\u{6CC}\u{646} \u{627}\u{631}\u{62F}\u{648}",
+        ),
+        graphite_case("awami", "\u{6A9}\u{62A}\u{627}\u{628}"),
+        urdu_set,
+        graphite_case("passes", "fix \u{3B1}\u{3B2} xfi"),
+        graphite_case("compressed", "fix"),
+        mirrored,
+        graphite_case("collision", "mn"),
+    ]
+}
+
+/// The Graphite fingerprint, how many glyphs went into it, and how many of
+/// them the faces' descriptions changed — a glyph other than its
+/// character's in `cmap`, or an advance or offset other than its `hmtx`
+/// advance and none: every case of [`graphite_cases`], shaped through
+/// [`Shaper::shape_text`], each run's direction and warning count and every
+/// field of every glyph folded in.
+fn graphite() -> (String, usize, usize) {
+    let synthetic = synthetic_graphite_faces();
+    let bytes_of = |name: &str| -> &[u8] {
+        match name {
+            "dai banna" => DAI_BANNA,
+            "tagmukay" => TAGMUKAY,
+            "awami" => AWAMI,
+            _ => synthetic
+                .iter()
+                .find(|(face, _)| *face == name)
+                .map(|(_, bytes)| bytes.as_slice())
+                .unwrap_or_else(|| panic!("a face named {name}")),
+        }
+    };
+    let mut digest = Digest::new();
+    let (mut glyphs, mut changed) = (0usize, 0usize);
+    for case in graphite_cases() {
+        let face = Sfnt::parse(bytes_of(case.face)).expect("a Graphite face is a valid sfnt");
+        digest.bytes(case.face.as_bytes());
+        digest.bytes(case.text.as_bytes());
+        digest.byte(match case.direction {
+            BaseDirection::LeftToRight => 0,
+            BaseDirection::RightToLeft => 1,
+            BaseDirection::Auto => 2,
+        });
+        if let Some(language) = case.language {
+            digest.bytes(&language.to_bytes());
+        }
+        for (tag, value) in &case.settings {
+            digest.bytes(&tag.to_bytes());
+            digest.bytes(&value.to_be_bytes());
+        }
+        digest.bytes(&face.units_per_em.to_be_bytes());
+        let shaper = Shaper::new(&face).with_settings(&case.settings);
+        let shaper = match case.language {
+            Some(language) => shaper.with_language(language),
+            None => shaper,
+        };
+        for run in &shaper.shape_text(case.text, case.direction).1 {
+            digest.byte(u8::from(run.direction().is_forward()));
+            digest.bytes(&len32(run.warnings().len()).to_be_bytes());
+            for glyph in run.glyphs() {
+                digest.bytes(&glyph.glyph.to_be_bytes());
+                digest.bytes(&glyph.cluster.to_be_bytes());
+                digest.i32(glyph.x_advance);
+                digest.i32(glyph.y_advance);
+                digest.i32(glyph.x_offset);
+                digest.i32(glyph.y_offset);
+                digest.byte(u8::from(glyph.inserted));
+                glyphs += 1;
+                let typed = usize::try_from(glyph.cluster)
+                    .ok()
+                    .and_then(|at| case.text.get(at..))
+                    .and_then(|rest| rest.chars().next())
+                    .and_then(|c| face.glyph_for_char(c));
+                let advance = i32::from(face.advance(glyph.glyph).unwrap_or(0));
+                if typed != Some(glyph.glyph)
+                    || glyph.x_advance != advance
+                    || (glyph.x_offset, glyph.y_offset) != (0, 0)
+                {
+                    changed += 1;
+                }
+            }
+        }
+    }
+    (digest.finish(), glyphs, changed)
+}
+
 /// Every `(font, text)` a fixture names.
 fn cases(fixture: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
@@ -1429,6 +1638,13 @@ const VERTICAL: &str = "6ae209a70fe0251c";
 /// computed.
 const AAT: &str = "14d7288d5f8473b5";
 
+/// The Graphite fingerprint (FT-07d.15): [`graphite`]'s corpus, the vendored
+/// faces and the synthetic ones `graphite.rs` assembles. A run's output,
+/// recorded where Linux and `wasm32-wasip1` agree on it; a move fails
+/// `graphite_shaping_is_stable_across_targets` alone, which prints the value
+/// it computed.
+const GRAPHITE: &str = "76a1a929bf2f00a2";
+
 /// The least each corpus may produce before its fingerprint means anything.
 ///
 /// `determinism.rs`'s `least_ink`, transposed: a corpus that shaped nothing
@@ -1448,6 +1664,11 @@ const LEAST_SIDEWAYS_RUNS: usize = 4;
 const LEAST_AAT_GLYPHS: usize = 1_200;
 /// See [`LEAST_AAT_GLYPHS`].
 const LEAST_AAT_MOVED: usize = 30;
+/// The Graphite corpus's floors: the glyphs its cases shape to, and the
+/// glyphs the faces' descriptions change.
+const LEAST_GRAPHITE_GLYPHS: usize = 64;
+/// See [`LEAST_GRAPHITE_GLYPHS`].
+const LEAST_GRAPHITE_CHANGED: usize = 40;
 
 #[test]
 fn shaping_is_stable_across_targets() {
@@ -1531,6 +1752,37 @@ fn aat_shaping_is_stable_across_targets() {
         fingerprint, AAT,
         "AAT shaping moved. If that was deliberate, update this constant in \
          the same commit and say what changed; if two targets disagree, the \
+         constant is not the thing to change"
+    );
+}
+
+/// **Graphite shaping is stable across targets** (FT-07d.15): the vendored
+/// Graphite faces and the synthetic ones `graphite.rs` assembles —
+/// substitution, positioning, a compressed `Silf`, a bidi pass's mirroring
+/// and collision avoidance, Awami Nastaliq through its every pass — shaped
+/// through their descriptions hash to [`GRAPHITE`], after checking that they
+/// shaped what they claim: the glyphs, and the glyphs the descriptions
+/// changed, since a face that stopped taking its passes hashes as stably as
+/// one that takes them.
+#[test]
+fn graphite_shaping_is_stable_across_targets() {
+    let (fingerprint, glyphs, changed) = graphite();
+    assert!(
+        glyphs >= LEAST_GRAPHITE_GLYPHS,
+        "the Graphite corpus produced {glyphs} glyphs, fewer than the \
+         {LEAST_GRAPHITE_GLYPHS} it is supposed to: it is measuring less than \
+         it claims, and its fingerprint is not evidence about anything until \
+         that is fixed"
+    );
+    assert!(
+        changed >= LEAST_GRAPHITE_CHANGED,
+        "the Graphite descriptions changed {changed} glyphs, fewer than the \
+         {LEAST_GRAPHITE_CHANGED} their passes change"
+    );
+    assert_eq!(
+        fingerprint, GRAPHITE,
+        "Graphite shaping moved. If that was deliberate, update this constant \
+         in the same commit and say what changed; if two targets disagree, the \
          constant is not the thing to change"
     );
 }
