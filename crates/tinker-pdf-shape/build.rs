@@ -108,6 +108,7 @@ fn main() {
     opening_punctuation(&data, &mut out);
     marks(&data, &mut out);
     general_classes(&data, &mut out);
+    letter_cases(&data, &mut out);
     vertical_orientation(&data, &mut out);
     default_ignorable(&data, &mut out);
 
@@ -788,6 +789,42 @@ fn general_classes(data: &Path, out: &mut String) {
         );
     }
     emit(out, "GENERAL_CLASSES", "GeneralClass", &ranges(&map));
+}
+
+/// The cased letters' `General_Category` — `Ll`, `Lu` and `Lt` — from field
+/// 2 of `UnicodeData.txt`, as merged ranges: what metric-matched substitution
+/// scales a glyph's height by (`docs/design/metric-substitution.md`).
+///
+/// As with [`marks`], a range row of the file that became a cased letter
+/// stops the build rather than being read as its two end points: no range
+/// row is one today.
+fn letter_cases(data: &Path, out: &mut String) {
+    let text = read(&data.join("UnicodeData.txt"));
+    let mut map: BTreeMap<u32, String> = BTreeMap::new();
+    for line in text.lines() {
+        let line = line.trim_end_matches('\r');
+        let fields: Vec<&str> = line.split(';').collect();
+        let (Some(code), Some(name), Some(category)) =
+            (fields.first(), fields.get(1), fields.get(2))
+        else {
+            continue;
+        };
+        if !matches!(*category, "Ll" | "Lu" | "Lt") {
+            continue;
+        }
+        assert!(
+            !name.ends_with(", First>") && !name.ends_with(", Last>"),
+            "UnicodeData.txt has a range of {category} at {code}"
+        );
+        map.insert(hex(code), (*category).to_string());
+    }
+    for wanted in ["Ll", "Lu", "Lt"] {
+        assert!(
+            map.values().any(|category| category == wanted),
+            "UnicodeData.txt yielded no {wanted}"
+        );
+    }
+    emit(out, "LETTER_CASES", "LetterCase", &ranges(&map));
 }
 
 /// UAX #50's `Vertical_Orientation`, with the file's `@missing` default

@@ -1149,7 +1149,7 @@ const STANDARD_LATIN: [(&str, char); 229] = [
 /// contour that draws something — its start, every segment's end, and each
 /// curve's extremes inside it — and the origin for an outline that draws
 /// nothing (`docs/design/font-metrics.md`, *Glyph boxes*).
-fn shape_bounds(outline: &Outline) -> [f64; 4] {
+pub(crate) fn shape_bounds(outline: &Outline) -> [f64; 4] {
     let mut edges = Edges::default();
     let mut current = (0.0f64, 0.0f64);
     let mut start = (0.0f64, 0.0f64);

@@ -830,12 +830,40 @@ finds the glyph's advance box ending where it moves to. A default width —
 `/MissingWidth`, `/DW`, an approximated standard-14 width — fits nothing, nor
 does an advance or a width that is not positive and finite, nor a glyph the
 face already advances by the stated width; such a glyph is drawn as the face
-draws it. An embedded program is never transformed, a Type 3 font is never
+draws it.
+
+The face is **sheared** by the descriptor's `/ItalicAngle` `θ` where it is
+upright — its own angle zero (`post`'s `italicAngle` for an sfnt, the Top
+DICT's `ItalicAngle` for a bare CFF, `/FontInfo`'s `/ItalicAngle` for a Type 1
+program) and, for an sfnt, neither `fsSelection`'s `ITALIC` nor `OBLIQUE`
+nor `macStyle`'s italic set — and `θ` is non-zero, finite and within 45
+degrees of the vertical: about the baseline, `x' = x + y × t`, `t =
+tan(−θ × π / 180)` through `tinker_pdf_math`'s `to_radians` and `tan`, never
+the platform's (ruling 4). A face that states a slant is not sheared again.
+Its letters are **scaled vertically** to the descriptor's heights: a code whose
+text is one character of `General_Category` `Ll` — the vendored
+`UnicodeData.txt`'s field 2, `tinker_pdf_shape::unicode::letter_case` — by
+`/XHeight` over the face's x-height, one of `Lu` or `Lt` by `/CapHeight` over
+its cap height, `y' = y × k` about the baseline; every other glyph, digits,
+punctuation and marks among them, is not. The face's heights are `OS/2`'s
+`sxHeight` and `sCapHeight` over its units per em, where its version is 2 or
+later and they are positive, and otherwise the top of its own glyph for `x`
+or `H`, reached through its `cmap` or by name, as its outline is drawn — a
+`glyf` header's `yMax`, the top of a CFF, `CFF2` or Type 1 glyph's shape box
+(`docs/design/font-metrics.md`, *Glyph boxes*). A height unstated or zero, and
+a ratio outside a half to two, scale nothing. The descriptor's and the face's
+facts are read once a font, on its first glyph, and kept with it. The
+transforms compose in one order: the height scale, then the fit, then the
+shear, `x' = (x / a) × w + (y × k) × t`, `y' = y × k`, so the slant is the
+descriptor's over the drawn heights and the baseline keeps the fitted advance
+box.
+
+An embedded program is never transformed, a Type 3 font is never
 substituted, and a vertical font's glyphs are drawn as the face draws them.
 A glyph the switch changes is drawn from its transformed em outline,
 unhinted, whatever `RenderOptions::hinting` says; one it leaves is hinted as
-before. The fit is per glyph in glyph space, so a tile draws the page's glyph
-(ruling 5). Off, every page draws as before.
+before. The transforms are per glyph in glyph space, so a tile draws the
+page's glyph (ruling 5). Off, every page draws as before.
 
 **Writing** (9.9). `DocumentBuilder::add_embedded_font` and `add_cid_font`
 embed a TrueType, an `OpenType/CFF` face or a bare CFF program, with widths
@@ -3101,9 +3129,17 @@ corpora already vendored here. So every name stays on the list.
   width fitting nothing, and the page renders and writes SVG as a twin
   embedding the fitted glyphs; off, as a twin embedding the face; an embedded
   program is not fitted; a fitted glyph draws unhinted under the
-  autohinter; and the fitted page tiles byte for byte at three scales.
-  `src/matching.rs`'s unit tests hold the fit's arithmetic and what it
-  declines.
+  autohinter; and the fitted page tiles byte for byte at three scales. An
+  upright face takes the descriptor's italic angle, `tinker_pdf_math`'s
+  tangent computed in the test, and a face italic by any of its four
+  statements is not sheared again, nor any for an angle of zero or past 45
+  degrees; lowercase letters and capitals meet `/XHeight` and `/CapHeight`
+  from `OS/2`'s heights and from the face's own glyphs' tops, a digit and a
+  comma unscaled, a ratio past two and an unstated height scaling nothing;
+  and the fit, the heights and the shear compose in the design's order.
+  `src/matching.rs`'s unit tests hold the arithmetic of each and what each
+  declines, and `tinker-pdf-shape`'s `unicode.rs` holds `letter_case` to
+  every row of `UnicodeData.txt`.
 - `crates/tinker-pdf-shape/tests/vertical.rs` — vertical shaping. The
   compiled `Vertical_Orientation` against the vendored file at every code
   point; a column of CJK, Latin and Mongolian cut by orientation, clusters

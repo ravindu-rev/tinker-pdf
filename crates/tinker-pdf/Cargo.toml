@@ -88,6 +88,12 @@ tinker-pdf-pki = { workspace = true }
 # down into a leaf with nothing under it, which ruling 8 allows without
 # argument, and the pool learns nothing of what it schedules.
 tinker-pdf-pool = { workspace = true }
+# FT-14.3: metric matching shears a substituted face by the descriptor's
+# italic angle, and a sheared glyph is where its ink lands, so its tangent
+# and its degrees-to-radians are the pinned ones (ruling 4,
+# `docs/design/metric-substitution.md`). The edge goes down into the bottom of
+# the graph, which needs no argument.
+tinker-pdf-math = { workspace = true }
 
 [dev-dependencies]
 # A third-party crate, exempt tooling by name in `Cargo.toml`'s header rule

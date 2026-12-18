@@ -578,6 +578,7 @@ dependencies = [
  "tinker-pdf-filters",
  "tinker-pdf-font",
  "tinker-pdf-layout",
+ "tinker-pdf-math",
  "tinker-pdf-pki",
  "tinker-pdf-pool",
  "tinker-pdf-raster",

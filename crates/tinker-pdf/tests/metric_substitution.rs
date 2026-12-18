@@ -19,7 +19,7 @@ use tinker_pdf::{
 };
 use tinker_pdf_font::{glyf, Outline, Segment, Sfnt};
 
-use matching_support::{opened, page, rect, truetype, Descriptor, Face, Font, Glyph};
+use matching_support::{opened, page, rect, truetype, Descriptor, Face, Font, Glyph, Os2};
 
 /// The em, in font units, of every face here.
 const EM: f64 = 1000.0;
@@ -428,4 +428,261 @@ fn a_fitted_page_tiles_as_it_draws_whole() {
             }
         }
     }
+}
+
+// ---- the italic angle and the heights (FT-14.3) ---------------------------
+
+/// The style a shape test's face states: an `OS/2` of `version`, its
+/// x-height 500 and cap height 700 where the version carries them, a regular
+/// weight, and `selection`; `post`'s italic angle `angle` and `head`'s
+/// `macStyle` `mac_style`.
+fn styled(version: u16, selection: u16, angle: f64, mac_style: u16) -> Face {
+    Face {
+        os2: Some(Os2 {
+            version,
+            weight_class: 400,
+            selection,
+            x_height: 500,
+            cap_height: 700,
+        }),
+        italic_angle: angle,
+        mac_style,
+        ..shape_face()
+    }
+}
+
+/// A face of an `x` 500 units high, an `H` 700 high, a `1` 700 high and a
+/// comma below the baseline, each advancing by 600, stating no style.
+fn shape_face() -> Face {
+    Face::of(vec![
+        Glyph {
+            ch: 'x',
+            advance: 600,
+            contours: vec![rect(50, 0, 550, 500)],
+        },
+        Glyph {
+            ch: 'H',
+            advance: 600,
+            contours: vec![
+                rect(60, 0, 140, 700),
+                rect(460, 0, 540, 700),
+                rect(140, 320, 460, 380),
+            ],
+        },
+        Glyph {
+            ch: '1',
+            advance: 600,
+            contours: vec![rect(260, 0, 340, 700)],
+        },
+        Glyph {
+            ch: ',',
+            advance: 600,
+            contours: vec![vec![(250, -150, true), (350, 80, false), (330, -150, true)]],
+        },
+    ])
+}
+
+/// The glyph [`shape_face`] draws for `code`.
+fn shape_glyph(code: u32) -> u16 {
+    match char::from_u32(code) {
+        Some('x') => 1,
+        Some('H') => 2,
+        Some('1') => 3,
+        _ => 4,
+    }
+}
+
+/// A page drawing `xH1,` at 20 points from `(10, 20)` in an unembedded
+/// font whose widths are [`shape_face`]'s advances and whose descriptor is
+/// `descriptor`.
+fn shape_page(descriptor: Descriptor) -> Vec<u8> {
+    // `,` is 44, `1` 49, `H` 72 and `x` 120: a width of 600 from 44 to 120.
+    let widths = [600.0; 77];
+    page(
+        &Font {
+            base_font: "Shaped",
+            first_char: 44,
+            widths: &widths,
+            descriptor,
+            program: None,
+        },
+        "BT /F0 20 Tf 10 20 Td (xH1,) Tj ET",
+        (120.0, 60.0),
+    )
+}
+
+/// Holds every glyph `document` draws through `face` to the face's own
+/// outline under `expected`, which maps a code's point to where it lands,
+/// to the bit.
+fn holds(document: &Document, face: &[u8], expected: impl Fn(u32, f64, f64) -> (f64, f64)) {
+    let drawn = outlines(document);
+    assert_eq!(drawn.len(), 4, "every code drawn has an outline");
+    for (code, outline) in &drawn {
+        let want: Vec<(f64, f64)> = points(&em_outline(face, shape_glyph(*code)))
+            .into_iter()
+            .map(|(x, y)| expected(*code, x, y))
+            .collect();
+        let got = points(outline);
+        assert_eq!(got.len(), want.len(), "code {code}");
+        for ((x, y), (wx, wy)) in got.iter().zip(&want) {
+            assert_eq!(
+                (x.to_bits(), y.to_bits()),
+                (wx.to_bits(), wy.to_bits()),
+                "code {code}: ({x}, {y}) is not ({wx}, {wy})"
+            );
+        }
+    }
+}
+
+/// **An upright face takes the descriptor's italic angle** (FT-14.3): a face
+/// stating no slant, drawn for a font whose `/ItalicAngle` is −12, is sheared
+/// about the baseline by `tan(12°)` — `tinker_pdf_math`'s tangent of its
+/// `to_radians`, computed here — every point at `x + y × t`, `y` unmoved. A
+/// face already italic by any of its four statements — `post`'s angle,
+/// `fsSelection`'s `ITALIC` or `OBLIQUE`, `macStyle`'s italic — is not
+/// sheared again, nor is any face for an angle of zero or one past 45
+/// degrees; and with the switch off nothing is sheared.
+#[test]
+fn an_upright_face_takes_the_descriptors_italic_angle() {
+    let leaning = Descriptor {
+        italic_angle: -12.0,
+        ..Descriptor::default()
+    };
+    let t = tinker_pdf_math::tan(tinker_pdf_math::to_radians(12.0));
+    let upright = truetype(&styled(4, 1 << 6, 0.0, 0));
+    let on = opened(shape_page(leaning), upright.clone(), true);
+    holds(&on, &upright, |_, x, y| (x + y * t, y));
+    let off = opened(shape_page(leaning), upright.clone(), false);
+    holds(&off, &upright, |_, x, y| (x, y));
+    assert_ne!(
+        render(&on, &RenderOptions::default()).data,
+        render(&off, &RenderOptions::default()).data,
+        "the shear draws"
+    );
+
+    for (italic, why) in [
+        (styled(4, 1 << 6, -12.0, 0), "post's angle"),
+        (styled(4, 1, 0.0, 0), "fsSelection's ITALIC"),
+        (styled(4, 1 << 9, 0.0, 0), "fsSelection's OBLIQUE"),
+        (styled(4, 1 << 6, 0.0, 1 << 1), "macStyle's italic"),
+    ] {
+        let face = truetype(&italic);
+        let document = opened(shape_page(leaning), face.clone(), true);
+        holds(&document, &face, |_, x, y| (x, y));
+        assert!(!why.is_empty());
+    }
+    for angle in [0.0, -45.5, 60.0] {
+        let document = opened(
+            shape_page(Descriptor {
+                italic_angle: angle,
+                ..Descriptor::default()
+            }),
+            upright.clone(),
+            true,
+        );
+        holds(&document, &upright, |_, x, y| (x, y));
+    }
+}
+
+/// **x-height and cap height meet the descriptor** (FT-14.3): a lowercase
+/// letter is scaled about the baseline by the descriptor's `/XHeight` over
+/// the face's, a capital by `/CapHeight` over the face's, and a digit and a
+/// comma not at all, each ratio computed here — from `OS/2`'s heights, and
+/// from the tops of the face's own `x` and `H` where its `OS/2` is a version
+/// before 2, which carries none. A ratio past a factor of two is the
+/// descriptor's error and scales nothing, nor does an unstated height; and
+/// with the switch off nothing is scaled.
+#[test]
+fn x_height_and_cap_height_meet_the_descriptor() {
+    let stated = Descriptor {
+        x_height: Some(450.0),
+        cap_height: Some(728.0),
+        ..Descriptor::default()
+    };
+    let scaled = |x_face: f64, cap_face: f64| {
+        let x_scale = (450.0 / 1000.0) / x_face;
+        let cap_scale = (728.0 / 1000.0) / cap_face;
+        move |code: u32, x: f64, y: f64| match char::from_u32(code) {
+            Some('x') => (x, y * x_scale),
+            Some('H') => (x, y * cap_scale),
+            _ => (x, y),
+        }
+    };
+    // `OS/2` version 2 states both heights.
+    let stating = truetype(&styled(2, 1 << 6, 0.0, 0));
+    let on = opened(shape_page(stated), stating.clone(), true);
+    holds(&on, &stating, scaled(500.0 / 1000.0, 700.0 / 1000.0));
+    let off = opened(shape_page(stated), stating.clone(), false);
+    holds(&off, &stating, |_, x, y| (x, y));
+    // Version 1 states neither: the glyphs' own tops, as drawn.
+    let silent = truetype(&styled(1, 1 << 6, 0.0, 0));
+    let on = opened(shape_page(stated), silent.clone(), true);
+    holds(
+        &on,
+        &silent,
+        scaled(500.0 * (1.0 / 1000.0), 700.0 * (1.0 / 1000.0)),
+    );
+    // A face with no `OS/2` at all reads its tops too.
+    let bare = truetype(&shape_face());
+    let on = opened(shape_page(stated), bare.clone(), true);
+    holds(
+        &on,
+        &bare,
+        scaled(500.0 * (1.0 / 1000.0), 700.0 * (1.0 / 1000.0)),
+    );
+
+    for descriptor in [
+        Descriptor {
+            x_height: Some(1100.0),
+            cap_height: Some(300.0),
+            ..Descriptor::default()
+        },
+        Descriptor::default(),
+    ] {
+        let document = opened(shape_page(descriptor), stating.clone(), true);
+        holds(&document, &stating, |_, x, y| (x, y));
+    }
+}
+
+/// The fit, the heights and the shear compose in the design's order: a
+/// glyph scaled vertically by `k`, fitted to `(x / a) × w` and sheared last
+/// by `t` over the drawn height lands at `(x / a) × w + (y × k) × t`, `y × k`.
+#[test]
+fn the_fit_the_heights_and_the_shear_compose_in_the_designs_order() {
+    let face = truetype(&styled(2, 1 << 6, 0.0, 0));
+    // `x` and `H` stated at 660 against their 600-unit advance; the rest at
+    // their advance.
+    let mut widths = [600.0; 77];
+    widths[usize::from(b'x' - 44)] = 660.0;
+    widths[usize::from(b'H' - 44)] = 660.0;
+    let bytes = page(
+        &Font {
+            base_font: "Shaped",
+            first_char: 44,
+            widths: &widths,
+            descriptor: Descriptor {
+                italic_angle: -10.0,
+                x_height: Some(450.0),
+                cap_height: Some(728.0),
+                ..Descriptor::default()
+            },
+            program: None,
+        },
+        "BT /F0 20 Tf 10 20 Td (xH1,) Tj ET",
+        (120.0, 60.0),
+    );
+    let t = tinker_pdf_math::tan(tinker_pdf_math::to_radians(10.0));
+    let a = 600.0 * (1.0 / EM);
+    let w = 660.0 / 1000.0;
+    let document = opened(bytes, face.clone(), true);
+    holds(&document, &face, |code, x, y| {
+        let (k, fit) = match char::from_u32(code) {
+            Some('x') => ((450.0 / 1000.0) / (500.0 / 1000.0), true),
+            Some('H') => ((728.0 / 1000.0) / (700.0 / 1000.0), true),
+            _ => (1.0, false),
+        };
+        let y = if k == 1.0 { y } else { y * k };
+        let x = if fit { (x / a) * w } else { x };
+        (x + y * t, y)
+    });
 }

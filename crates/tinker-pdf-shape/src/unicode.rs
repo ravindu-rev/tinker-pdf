@@ -338,6 +338,24 @@ pub enum MarkCategory {
     Mn,
 }
 
+/// The three `General_Category` values of a cased letter, from field 2 of
+/// the vendored `UnicodeData.txt`: what metric-matched substitution scales a
+/// substituted glyph's height by (`docs/design/metric-substitution.md`,
+/// "Heights"), the x-height for a lowercase letter and the cap height for an
+/// uppercase or titlecase one.
+///
+/// Every other value is the absence of a row, as with [`MarkCategory`]:
+/// [`letter_case`] answers `None` for a character that is none of the three.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum LetterCase {
+    /// `Lowercase_Letter`.
+    Ll,
+    /// `Titlecase_Letter`: a digraph whose first letter is a capital, `ǅ`.
+    Lt,
+    /// `Uppercase_Letter`.
+    Lu,
+}
+
 /// The five `General_Category` values the Universal Shaping Engine's
 /// character classification reads besides the marks ([`MarkCategory`]).
 ///
@@ -1101,6 +1119,14 @@ pub fn general_class(c: char) -> Option<GeneralClass> {
     find(GENERAL_CLASSES, c as u32)
 }
 
+/// A character's `General_Category` where it is a cased letter's — `Ll`,
+/// `Lu` or `Lt` ([`LetterCase`]) — from field 2 of the vendored
+/// `UnicodeData.txt`; `None` for every other character.
+#[must_use]
+pub fn letter_case(c: char) -> Option<LetterCase> {
+    find(LETTER_CASES, c as u32)
+}
+
 /// Whether the character is `Default_Ignorable_Code_Point`, from the vendored
 /// `DerivedCoreProperties.txt`: one a run draws nothing for unless a face
 /// gives it a use, which [`crate::shape`] carries through `GSUB` for the
@@ -1310,6 +1336,45 @@ mod tests {
         }
         for c in ['a', 'A', '1', '\u{0301}', '\u{0903}', '(', '\u{0378}'] {
             assert_eq!(general_class(c), None, "{c:?}");
+        }
+    }
+
+    /// The cased letters' category is field 2 of the vendored
+    /// `UnicodeData.txt`, every row of it: each `Ll`, `Lu` and `Lt` row reads
+    /// back as its letter case, and every other code point as none.
+    #[test]
+    fn the_letter_cases_are_field_two_of_unicode_data() {
+        use super::{letter_case, LetterCase};
+        let text = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("data/ucd/UnicodeData.txt"),
+        )
+        .expect("the vendored UCD");
+        let mut stated = std::collections::BTreeMap::new();
+        for line in text.lines() {
+            let fields: Vec<&str> = line.split(';').collect();
+            let (Some(code), Some(category)) = (fields.first(), fields.get(2)) else {
+                continue;
+            };
+            let case = match *category {
+                "Ll" => LetterCase::Ll,
+                "Lu" => LetterCase::Lu,
+                "Lt" => LetterCase::Lt,
+                _ => continue,
+            };
+            stated.insert(u32::from_str_radix(code, 16).expect("a code point"), case);
+        }
+        assert!(stated.len() > 2000, "{} cased letters", stated.len());
+        for code in 0..=0x10_FFFFu32 {
+            let Some(c) = char::from_u32(code) else {
+                continue;
+            };
+            assert_eq!(letter_case(c), stated.get(&code).copied(), "{c:?}");
+        }
+        assert_eq!(letter_case('x'), Some(LetterCase::Ll));
+        assert_eq!(letter_case('H'), Some(LetterCase::Lu));
+        assert_eq!(letter_case('\u{01C5}'), Some(LetterCase::Lt));
+        for c in ['1', '\u{00AA}', '\u{02B0}', '\u{4E2D}', ' '] {
+            assert_eq!(letter_case(c), None, "{c:?}");
         }
     }
 

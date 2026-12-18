@@ -46,6 +46,7 @@ use crate::matching::{self, GlyphMatch};
 use crate::optional::OptionalContent;
 use crate::stats::{self, Counter, Work};
 use crate::{LayerOptions, SoftProof, Usage};
+use tinker_pdf_shape::unicode::LetterCase;
 
 /// Extracted glyph outlines, keyed by font identity and character code.
 ///
@@ -1064,6 +1065,33 @@ pub(crate) struct ScopeFont {
     /// Whether the font states a bold weight, read on the first text-showing
     /// operator that shows it ([`FontSource::font_bold`]) and kept.
     bold: OnceLock<bool>,
+    /// What metric matching reads of the font and of the face substituted
+    /// for it, read on its first glyph drawn metric-matched and kept
+    /// ([`PageResources::font_match`]).
+    matching: OnceLock<FontMatch>,
+}
+
+/// What metric matching takes every glyph of one substituted font through,
+/// read once a font from its descriptor and the face substituted for it
+/// (`docs/design/metric-substitution.md`): the shear an upright face takes
+/// for the descriptor's italic angle, and the vertical scales its lowercase
+/// letters and its capitals take to meet the descriptor's x-height and cap
+/// height.
+#[derive(Clone, Copy, Debug, Default)]
+struct FontMatch {
+    shear: Option<f64>,
+    x_scale: Option<f64>,
+    cap_scale: Option<f64>,
+}
+
+/// What a substituted font's descriptor states for metric matching (9.8.1,
+/// Table 120): `/ItalicAngle`, 0 where absent, and `/XHeight` and
+/// `/CapHeight` over 1000, in em, where positive — Table 120's 0 is unknown.
+#[derive(Clone, Copy, Debug, Default)]
+struct Stated {
+    italic_angle: f64,
+    x_height: Option<f64>,
+    cap_height: Option<f64>,
 }
 
 /// What a Type 3 font's glyphs are drawn from (9.6.5), read once a scope on
@@ -4933,6 +4961,83 @@ impl SubstituteFace<'_, '_> {
             }
         }
     }
+
+    /// Whether the face states no slant (`docs/design/metric-substitution.md`,
+    /// "An upright face"): its own angle zero — `post`'s `italicAngle` for an
+    /// sfnt, the Top DICT's `ItalicAngle` for a bare CFF, `/FontInfo`'s
+    /// `/ItalicAngle` for a Type 1 program, each zero where absent — and, for
+    /// an sfnt, `OS/2`'s `fsSelection` setting neither `ITALIC` (bit 0) nor
+    /// `OBLIQUE` (bit 9) and `head`'s `macStyle` not setting italic (bit 1).
+    fn upright(&self) -> bool {
+        match self {
+            SubstituteFace::Sfnt(sfnt) => {
+                let style = sfnt.style();
+                style.italic_angle.unwrap_or(0.0) == 0.0
+                    && style.selection.unwrap_or(0) & (1 | 1 << 9) == 0
+                    && style.mac_style.unwrap_or(0) & (1 << 1) == 0
+            }
+            SubstituteFace::Cff(cff) => cff.style().italic_angle == 0.0,
+            SubstituteFace::Type1(type1) => type1.style().italic_angle == 0.0,
+        }
+    }
+
+    /// The face's height for `reference`, the character whose glyph is its
+    /// x-height's or its cap height's, `name` its glyph name, in em
+    /// (`docs/design/metric-substitution.md`, "The face's heights"): an
+    /// sfnt's `OS/2` `sxHeight` or `sCapHeight` over its units per em, where
+    /// its version is 2 or later and the value is positive; otherwise the top
+    /// of the face's own glyph for the character, reached through its `cmap`
+    /// or by its name, as its outline is drawn — a `glyf` glyph's header
+    /// `yMax`, and the top of the smallest box enclosing the shape a CFF,
+    /// `CFF2` or Type 1 glyph draws (`docs/design/font-metrics.md`, *Glyph
+    /// boxes*).
+    fn height(&self, reference: char, name: &str) -> Option<f64> {
+        match self {
+            SubstituteFace::Sfnt(sfnt) => {
+                let units = f64::from(sfnt.units_per_em.max(1));
+                let style = sfnt.style();
+                let stated = if reference == 'x' {
+                    style.x_height
+                } else {
+                    style.cap_height
+                };
+                if let Some(value) = stated.filter(|value| *value > 0) {
+                    return Some(f64::from(value) / units);
+                }
+                let cff = sfnt.table(TAG_CFF).and_then(Cff::parse);
+                let glyph = sfnt
+                    .glyph_for_char(reference)
+                    .filter(|glyph| *glyph != 0)
+                    .or_else(|| sfnt.glyph_for_name(name))
+                    .or_else(|| cff.as_ref().and_then(|cff| cff.gid_for_name(name)))?;
+                if sfnt.table(TAG_GLYF).is_some() {
+                    return Some(f64::from(sfnt.glyph_box(glyph)?.y_max) * (1.0 / units));
+                }
+                let outline = match &cff {
+                    Some(cff) => cff_em_outline(cff, glyph)?,
+                    None => cff2_outline(&Cff2::parse(sfnt.table(TAG_CFF2)?).ok()?, glyph)?,
+                };
+                Some(crate::font_metrics::shape_bounds(&outline)[3])
+            }
+            SubstituteFace::Cff(cff) => {
+                let outline = cff_em_outline(cff, cff.gid_for_name(name)?)?;
+                Some(crate::font_metrics::shape_bounds(&outline)[3])
+            }
+            SubstituteFace::Type1(type1) => {
+                let glyph = type1.glyph_for_name(name.as_bytes())?;
+                let factor = type1.font_matrix.first().copied().unwrap_or(0.001);
+                let outline = scale(&type1.outline(glyph)?, factor);
+                Some(crate::font_metrics::shape_bounds(&outline)[3])
+            }
+        }
+    }
+}
+
+/// One glyph of a CFF program in em: its outline scaled by its font matrix,
+/// as [`PageResources::cff_outline`] scales it.
+fn cff_em_outline(cff: &Cff<'_>, glyph: u16) -> Option<Outline> {
+    let factor = cff.font_matrix_for(glyph).first().copied().unwrap_or(0.001);
+    Some(scale(&cff.outline(glyph)?, factor))
 }
 
 /// The route a font dictionary takes to a glyph of a Type 42 program
@@ -7839,6 +7944,7 @@ impl PageResources {
             type1_read: OnceLock::new(),
             extent: OnceLock::new(),
             bold: OnceLock::new(),
+            matching: OnceLock::new(),
         })
     }
 
@@ -8227,11 +8333,77 @@ impl PageResources {
         glyph: u16,
         code: u32,
     ) -> Option<GlyphMatch> {
+        let font = self.font_match(found, face);
         let (width, exact) = found.font.width_of(code);
+        // A code whose text is exactly one character is scaled by that
+        // character's `General_Category`: a lowercase letter to the
+        // x-height, a capital or a titlecase digraph to the cap height, and
+        // anything else not at all.
+        let text = found.font.text_of(code);
+        let mut chars = text.chars();
+        let single = chars.next().filter(|_| chars.next().is_none());
+        let scale = match single.and_then(tinker_pdf_shape::unicode::letter_case) {
+            Some(LetterCase::Ll) => font.x_scale,
+            Some(LetterCase::Lu | LetterCase::Lt) => font.cap_scale,
+            None => None,
+        };
         let matched = GlyphMatch {
+            scale,
             fit: matching::fit(face.advance(glyph), width, exact),
+            shear: font.shear,
         };
         matched.changes().then_some(matched)
+    }
+
+    /// What metric matching takes every glyph of `found` through, read on
+    /// its first glyph and kept with the font: the shear and the height
+    /// scales its descriptor's statements give `face`
+    /// (`docs/design/metric-substitution.md`, "The italic angle", "Heights").
+    fn font_match(&self, found: &ScopeFont, face: &SubstituteFace<'_, '_>) -> FontMatch {
+        *found.matching.get_or_init(|| {
+            let stated = self.stated(found);
+            FontMatch {
+                shear: matching::shear(stated.italic_angle, face.upright()),
+                x_scale: matching::height_scale(stated.x_height, face.height('x', "x")),
+                cap_scale: matching::height_scale(stated.cap_height, face.height('H', "H")),
+            }
+        })
+    }
+
+    /// What `found`'s descriptor — a composite font's, its descendant's —
+    /// states for metric matching ([`Stated`]).
+    fn stated(&self, found: &ScopeFont) -> Stated {
+        let Some(dict) = found.dict.as_dict() else {
+            return Stated::default();
+        };
+        let descendants = self.doc.resolve_key(dict, Name::DESCENDANT_FONTS);
+        let descendant = descendants
+            .as_array()
+            .and_then(<[Object]>::first)
+            .map(|first| self.doc.resolve(first));
+        let holder = descendant
+            .as_deref()
+            .and_then(Object::as_dict)
+            .unwrap_or(dict);
+        let descriptor = self.doc.resolve_key(holder, Name::FONT_DESCRIPTOR);
+        let Some(descriptor) = descriptor.as_dict() else {
+            return Stated::default();
+        };
+        let number = |key: &[u8]| {
+            descriptor
+                .get_number(self.doc.intern(key))
+                .filter(|value| value.is_finite())
+        };
+        let height = |key: &[u8]| {
+            number(key)
+                .filter(|value| *value > 0.0)
+                .map(|value| value / 1000.0)
+        };
+        Stated {
+            italic_angle: number(b"ItalicAngle").unwrap_or(0.0),
+            x_height: height(b"XHeight"),
+            cap_height: height(b"CapHeight"),
+        }
     }
 
     /// Whether metric matching transforms glyph `glyph` of `face`, a face
