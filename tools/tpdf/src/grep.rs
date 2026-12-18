@@ -106,7 +106,13 @@ pub(crate) fn run(options: &Options, out: &mut impl Write, err: &mut impl Write)
     let mut found = false;
     let mut unread = false;
     for file in files {
-        let doc = match open(file, Reads::Whole, options.password.as_deref(), None) {
+        let doc = match open(
+            file,
+            Reads::Whole,
+            options.password.as_deref(),
+            None,
+            options.metric_matching,
+        ) {
             Ok((doc, _)) => doc,
             Err(message) => {
                 let _ = writeln!(err, "tpdf grep: {message}");

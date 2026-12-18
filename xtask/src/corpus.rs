@@ -948,21 +948,30 @@ fn resolve_child(args: &RunArgs, fonts: Option<&str>) -> Result<Child, String> {
         ));
     }
 
-    let mut child_args = vec![
-        "probe".to_string(),
-        "--dpi".to_string(),
-        args.dpi.to_string(),
-    ];
-    if let Some(fonts) = fonts {
-        child_args.push("--fonts".to_string());
-        child_args.push(fonts.to_string());
-    }
     let child = Child {
         program: sibling,
-        args: child_args,
+        args: child_args(args.dpi, fonts),
     };
     agrees_on_the_record_format(&child)?;
     Ok(child)
+}
+
+/// What the runner asks of `tpdf probe` for one file at `dpi`, with the
+/// faces at `fonts` where the run has any.
+///
+/// **A run with faces asks for metric matching** (ruling 23's H-147): its
+/// bars measure what a reader of `tpdf` gets, and `tpdf` draws a substituted
+/// face metric-matched; asked by name, so the bar does not rest on `tpdf`'s
+/// default. A run without faces draws no substitute and asks nothing.
+fn child_args(dpi: f64, fonts: Option<&str>) -> Vec<String> {
+    let mut child_args = vec!["probe".to_string(), "--dpi".to_string(), dpi.to_string()];
+    if let Some(fonts) = fonts {
+        child_args.push("--fonts".to_string());
+        child_args.push(fonts.to_string());
+        child_args.push("--metric-matching".to_string());
+        child_args.push("on".to_string());
+    }
+    child_args
 }
 
 /// Refuses a child whose record format this runner does not read.
@@ -1204,5 +1213,32 @@ mod tests {
         found.sort();
         assert_eq!(found, vec!["D.PDF", "a.pdf", "e.pdf"]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// **The face-bearing runs ask for metric matching** (FT-14.6): the
+    /// synthetic run and the bundled run each hand `tpdf probe` their faces
+    /// and `--metric-matching on`, and the run with none asks for neither.
+    #[test]
+    fn the_face_bearing_runs_ask_for_metric_matching() {
+        let root =
+            std::env::temp_dir().join(format!("xtask-face-bearing-runs-{}", std::process::id()));
+        for setting in [SYNTHETIC_FONTS, BUNDLED_FONTS] {
+            let args = RunArgs {
+                fonts: Some(setting.to_string()),
+                ..RunArgs::default()
+            };
+            let (_, path) = resolve_fonts(&root, &args).expect("the setting resolves");
+            let asked = child_args(args.dpi, path.as_deref());
+            let at = asked
+                .iter()
+                .position(|arg| arg == "--metric-matching")
+                .unwrap_or_else(|| panic!("{setting}: {asked:?}"));
+            assert_eq!(asked[at + 1], "on", "{setting}");
+            assert!(asked.iter().any(|arg| arg == "--fonts"), "{setting}");
+        }
+        let (_, none) = resolve_fonts(&root, &RunArgs::default()).expect("no faces");
+        let asked = child_args(72.0, none.as_deref());
+        assert_eq!(asked, ["probe", "--dpi", "72"], "a run without faces");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

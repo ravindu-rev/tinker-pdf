@@ -29,8 +29,9 @@ answers from: `Sfnt`'s style facts and `Cff`'s and `Type1`'s Top DICT and
 `/FontInfo` facts (FT-16.2 and FT-16.3).
 
 Ruling 23 holds the owner's answer to H-147: the synthesis is **opt-in**.
-FT-14.2 to FT-14.4 land behind the switch, off, and no fingerprint, golden or
-pinned render moves.
+The library's switch is off by default, and no fingerprint, golden or pinned
+render moves; `tpdf` turns it on, and so do the corpus runner's two
+face-bearing runs, so their bars measure what `tpdf` draws.
 
 ## Scope
 

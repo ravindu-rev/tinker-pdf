@@ -885,6 +885,20 @@ unhinted, whatever `RenderOptions::hinting` says; one it leaves is hinted as
 before. The transforms are per glyph in glyph space, so a tile draws the
 page's glyph (ruling 5). Off, every page draws as before.
 
+**Who turns it on.** The library leaves it off (ruling 23, H-147): a host
+asks for it. `tpdf` asks for it, so every command that draws a page draws a
+substitute metric-matched — with a provider from `--fonts` and, in a
+`bundled-fonts` build, through the faces the build carries with none — and
+`--metric-matching off` draws each substitute as its face draws it; a page
+`tpdf probe` reopens after rotating or cropping it keeps the setting its
+document was opened with. The corpus runner's two face-bearing runs, the
+synthetic face and the bundled faces, ask `tpdf probe` for it by name
+(`--metric-matching on`), and its run without faces asks nothing.
+The pass that embeds a provider's faces on save, `SaveOptions::embed`
+([writing](writing.md)), writes a face as the default path draws it, so a
+document saved from one opened with the switch on draws its embedded faces
+untransformed.
+
 **Writing** (9.9). `DocumentBuilder::add_embedded_font` and `add_cid_font`
 embed a TrueType, an `OpenType/CFF` face or a bare CFF program, with widths
 taken from the program's own `hmtx` — or, for a bare CFF, from its charstrings
@@ -3173,6 +3187,13 @@ corpora already vendored here. So every name stays on the list.
   builders (`tests/surface_support/`, `tests/embed_support/`,
   `tests/render_support/`), off and on, and holds each to the design's list
   of the pins the switch would move by default.
+  `the_determinism_page_is_emboldened_scaled_fitted_and_sheared` holds each
+  glyph of `determinism.rs`'s `metric_matched` page to the design's
+  arithmetic; `determinism.rs` fingerprints that page on every target.
+  `tpdf`'s `tpdf_asks_for_metric_matching` holds the CLI's default, its
+  `--metric-matching on|off` and the setting every opened document carries,
+  and `xtask`'s `the_face_bearing_runs_ask_for_metric_matching` the corpus
+  runner's face-bearing runs asking for it.
 - `crates/tinker-pdf-shape/tests/vertical.rs` — vertical shaping. The
   compiled `Vertical_Orientation` against the vendored file at every code
   point; a column of CJK, Latin and Mongolian cut by orientation, clusters

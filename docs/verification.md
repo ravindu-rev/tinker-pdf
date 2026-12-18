@@ -550,7 +550,10 @@ The first axis is the pass rate: files whose every page rendered. The second —
 files rendering *with something reported* — is measured without font faces,
 and two more bars say what that costs: `corpus/ratchet-fonts.json` is the same
 files with a synthesised face supplied, and `corpus/ratchet-bundled.json` the
-same files with the Liberation faces the `bundled-fonts` feature ships. A rise
+same files with the Liberation faces the `bundled-fonts` feature ships. Both
+face-bearing runs ask `tpdf probe` for metric matching by name
+(`--metric-matching on`, [fonts](features/fonts.md)), so a bar measures what
+`tpdf` draws and not its default. A rise
 in it fails a run only under `corpus-run --strict`, and is a note otherwise.
 The second axis is counted per capability too: of the files whose objects need
 each capability `tpdf probe` names (`cap` lines), how many rendered with

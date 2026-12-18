@@ -69,7 +69,8 @@ usage:
   tpdf grep    <needle> <file.pdf>... [--case-sensitive] [--whole-word]
                           [--ignore-diacritics] [--keep-lines] [--keep-paragraphs]
                           [--keep-hyphens] [--sources LIST] [--password P]
-  tpdf probe   <file.pdf>... [--dpi D] [--fonts PATH] [--stages [--stage-limit S]]
+  tpdf probe   <file.pdf>... [--dpi D] [--fonts PATH] [--metric-matching on|off]
+                          [--stages [--stage-limit S]]
 
 writing (each writes a new file, and takes --font-policy and the image flags):
   tpdf merge    <a.pdf> <b.pdf>... --out FILE
@@ -118,6 +119,11 @@ options:
   --fonts system
                the faces this machine has installed, searched at the first
                face a document asks for; a bundled build's faces after them
+  --metric-matching on|off
+               a face drawn for a font the document does not embed: on, the
+               default, each glyph fitted to the width the document gives it
+               and the face sheared, scaled and emboldened to the font's
+               descriptor; off, the glyphs as the face draws them
   --password P the password to open an encrypted file with
   --stages     with probe, each page's render taken apart into announced,
                timed stages: lookup, fonts, images, record, draw, annotations
@@ -471,6 +477,11 @@ struct Options {
     jobs: usize,
     out: Option<String>,
     fonts: Option<String>,
+    /// Whether a substituted face is metric-matched to the document's
+    /// widths and descriptors (`docs/design/metric-substitution.md`). On by
+    /// default: what `tpdf` draws is what a reader of the document is meant
+    /// to see, and ruling 23 leaves the library's default off for hosts.
+    metric_matching: bool,
     password: Option<String>,
     annotations: bool,
     quiet: bool,
@@ -663,6 +674,7 @@ impl Options {
             jobs: 1,
             out: None,
             fonts: None,
+            metric_matching: true,
             password: None,
             annotations: true,
             quiet: false,
@@ -779,6 +791,14 @@ impl Options {
                 "--out" => options.out = Some(value()?),
                 "--files" => options.as_files = true,
                 "--fonts" => options.fonts = Some(value()?),
+                "--metric-matching" => {
+                    let raw = value()?;
+                    options.metric_matching = match raw.as_str() {
+                        "on" => true,
+                        "off" => false,
+                        _ => return Err(format!("`--metric-matching {raw}` is not on or off")),
+                    };
+                }
                 "--password" => options.password = Some(value()?),
                 "--no-annotations" => options.annotations = false,
                 "--quiet" => options.quiet = true,
@@ -1262,6 +1282,7 @@ fn open(
     reads: Reads,
     password: Option<&str>,
     fonts: Option<&Arc<dyn FontProvider>>,
+    metric_matching: bool,
 ) -> Result<(Document, Option<Arc<source::FileSource>>), String> {
     let (doc, kept) = match reads {
         Reads::OnDemand => source::open_on_demand(path).map_err(|unopened| match unopened {
@@ -1273,7 +1294,7 @@ fn open(
             None,
         ),
     };
-    Ok((prepared(path, doc, password, fonts)?, kept))
+    Ok((prepared(path, doc, password, fonts, metric_matching)?, kept))
 }
 
 /// The file's bytes, read once in place, or the line [`open`] reports when
@@ -1291,22 +1312,28 @@ fn open_bytes(
     bytes: Arc<[u8]>,
     password: Option<&str>,
     fonts: Option<&Arc<dyn FontProvider>>,
+    metric_matching: bool,
 ) -> Result<Document, String> {
     let doc = Document::open(bytes).map_err(|e| format!("{path}: {e:?}"))?;
-    prepared(path, doc, password, fonts)
+    prepared(path, doc, password, fonts, metric_matching)
 }
 
-/// An opened document with its faces and its password.
+/// An opened document with its faces, its metric matching and its password.
+///
+/// The switch is set whether or not a provider is given: a `bundled-fonts`
+/// build draws the standard 14 through faces of its own with none.
 fn prepared(
     path: &str,
     doc: Document,
     password: Option<&str>,
     fonts: Option<&Arc<dyn FontProvider>>,
+    metric_matching: bool,
 ) -> Result<Document, String> {
     let doc = match fonts {
         Some(provider) => doc.with_fonts(provider.clone()),
         None => doc,
-    };
+    }
+    .with_metric_matching(metric_matching);
 
     if doc.is_encrypted() {
         // An empty password is the usual case for a file encrypted only to
@@ -1391,8 +1418,14 @@ fn run_reading(
     let fonts = options.font_provider()?;
     let mut failed = 0usize;
     for path in &options.files {
-        let outcome = open(path, reads, options.password.as_deref(), fonts.as_ref())
-            .and_then(|(doc, kept)| reading(path, kept, || each(options, path, &doc)));
+        let outcome = open(
+            path,
+            reads,
+            options.password.as_deref(),
+            fonts.as_ref(),
+            options.metric_matching,
+        )
+        .and_then(|(doc, kept)| reading(path, kept, || each(options, path, &doc)));
         if let Err(message) = outcome {
             eprintln!("tpdf: {message}");
             failed += 1;
@@ -2517,7 +2550,13 @@ fn check(options: &Options) -> Result<(), String> {
 
     let reads = check_reads(options);
     for path in &options.files {
-        match open(path, reads, options.password.as_deref(), fonts.as_ref()) {
+        match open(
+            path,
+            reads,
+            options.password.as_deref(),
+            fonts.as_ref(),
+            options.metric_matching,
+        ) {
             Ok((doc, kept)) => {
                 let (line, warnings) = checked(path, &doc);
                 if let Err(message) = sound_of(kept.map(|s| (path.clone(), s)).as_ref()) {
@@ -3093,7 +3132,8 @@ fn rotation(
     let turned = match fonts {
         Some(provider) => turned.with_fonts(provider.clone()),
         None => turned,
-    };
+    }
+    .with_metric_matching(doc.metric_matching());
     let Some(page) = turned.page(0) else {
         return Measured::Skipped("the rotated document lost its page");
     };
@@ -3174,7 +3214,8 @@ fn cropping(
     let cropped = match fonts {
         Some(provider) => cropped.with_fonts(provider.clone()),
         None => cropped,
-    };
+    }
+    .with_metric_matching(doc.metric_matching());
     let Some(page) = cropped.page(0) else {
         return Relation::Skipped("the cropped document lost its page");
     };
@@ -3670,7 +3711,13 @@ fn probe_to(
     // open has no span: its failure is a result, and its time stays in `ms`.
     let opened = read_file(path).and_then(|bytes| {
         let clock = std::time::Instant::now();
-        let doc = open_bytes(path, bytes, options.password.as_deref(), fonts)?;
+        let doc = open_bytes(
+            path,
+            bytes,
+            options.password.as_deref(),
+            fonts,
+            options.metric_matching,
+        )?;
         Ok((doc, clock.elapsed()))
     });
     let (doc, opening) = match opened {
@@ -5217,7 +5264,12 @@ mod tests {
             annotations: flags.annotations,
             ..RenderOptions::at_dpi(flags.dpi)
         };
-        let doc = Document::open(bytes).expect("it opens");
+        // Opened as `render` opens it, with its metric matching: in a
+        // `bundled-fonts` build the annotations' text is drawn by a face the
+        // build carries.
+        let doc = Document::open(bytes)
+            .expect("it opens")
+            .with_metric_matching(flags.metric_matching);
         let first = doc.page(0).expect("a first page");
         let bare = RenderOptions {
             annotations: false,
@@ -5327,6 +5379,47 @@ mod tests {
             USAGE.contains("--fonts system\n               the faces this machine has installed"),
             "the usage names the word"
         );
+    }
+
+    /// **`tpdf` asks for metric matching** (FT-14.6, ruling 23's H-147): a
+    /// face drawn for a font the document does not embed is fitted, sheared,
+    /// scaled and emboldened unless `--metric-matching off` says otherwise,
+    /// and every document `prepared` hands a command carries the setting,
+    /// with a provider and with none, since a `bundled-fonts` build
+    /// substitutes with none. A value other than `on` or `off` is refused,
+    /// and the usage text names both.
+    #[test]
+    fn tpdf_asks_for_metric_matching() {
+        let args = |list: &[&str]| -> Vec<String> { list.iter().map(|s| s.to_string()).collect() };
+        let default = Options::parse(&args(&["a.pdf"])).expect("parses");
+        assert!(default.metric_matching, "on by default");
+        let on = Options::parse(&args(&["--metric-matching", "on", "a.pdf"])).expect("parses");
+        assert!(on.metric_matching);
+        let off = Options::parse(&args(&["--metric-matching", "off", "a.pdf"])).expect("parses");
+        assert!(!off.metric_matching);
+        assert_eq!(
+            Options::parse(&args(&["--metric-matching", "yes", "a.pdf"])).err(),
+            Some("`--metric-matching yes` is not on or off".to_string())
+        );
+        assert!(USAGE.contains("--metric-matching on|off\n               a face drawn for a font"));
+
+        let mut builder = tinker_pdf::DocumentBuilder::new();
+        builder.add_page(100.0, 100.0, |_| {});
+        let bytes = builder.finish();
+        let provider: Arc<dyn FontProvider> =
+            Arc::new(tinker_pdf::SimpleFontProvider::new(Vec::new()));
+        for fonts in [None, Some(&provider)] {
+            for matching in [true, false] {
+                let doc = Document::open(bytes.clone()).expect("it opens");
+                let doc = prepared("a.pdf", doc, None, fonts, matching).expect("prepared");
+                assert_eq!(
+                    doc.metric_matching(),
+                    matching,
+                    "with a provider: {}",
+                    fonts.is_some()
+                );
+            }
+        }
     }
 
     /// **`--overprint` sets the switch and nothing else** (RC-03.4): parsed, it
@@ -6808,7 +6901,7 @@ trailer\n<< /Size 3 /Root 1 0 R >>\nstartxref\n110\n%%EOF\n"
         ];
         for (name, bytes) in fixtures {
             let path = on_disk(name, &bytes);
-            let (demand, kept) = open(&path, Reads::OnDemand, None, None).expect("it opens");
+            let (demand, kept) = open(&path, Reads::OnDemand, None, None, true).expect("it opens");
             assert!(kept.is_none(), "{name}: read whole");
             let buffered = Document::open(bytes).expect("it opens");
             assert_eq!(
@@ -6854,7 +6947,7 @@ trailer\n<< /Size 3 /Root 1 0 R >>\nstartxref\n110\n%%EOF\n"
     fn a_failed_read_fails_the_file_before_it_prints() {
         let bytes = hollow(8, 64 << 10);
         let path = on_disk("shrinks", &bytes);
-        let (doc, kept) = open(&path, Reads::OnDemand, None, None).expect("it opens");
+        let (doc, kept) = open(&path, Reads::OnDemand, None, None, true).expect("it opens");
         let kept = kept.expect("the rule keeps the file streamed");
         std::fs::OpenOptions::new()
             .write(true)
@@ -6880,7 +6973,7 @@ trailer\n<< /Size 3 /Root 1 0 R >>\nstartxref\n110\n%%EOF\n"
         let options =
             Options::parse(&["--strict".to_string(), path.clone()]).expect("the options parse");
         assert_eq!(check_reads(&options), Reads::Whole);
-        let (doc, kept) = open(&path, check_reads(&options), None, None).expect("it opens");
+        let (doc, kept) = open(&path, check_reads(&options), None, None, true).expect("it opens");
         assert!(kept.is_none() && !doc.cos().is_streamed(), "one buffer");
         let buffered = Document::open(bytes).expect("it opens");
         let defects = |doc: &Document| -> Vec<String> {

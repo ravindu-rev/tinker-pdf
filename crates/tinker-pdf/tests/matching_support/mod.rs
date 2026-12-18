@@ -434,3 +434,76 @@ pub fn opened(bytes: Vec<u8>, face: Vec<u8>, on: bool) -> Document {
     )
     .expect("it opens")
 }
+
+/// The face `determinism.rs`'s `metric_matched` fixture is drawn through
+/// (FT-14.6): an upright regular face whose `l` is one stem 80 units wide,
+/// `H` two such stems and a bar, and `o` a ring about its counter, its
+/// `OS/2` stating an x-height of 500 and a cap height of 700.
+pub fn matched_face() -> Face {
+    let mut counter = rect(140, 80, 420, 420);
+    counter.reverse();
+    Face {
+        os2: Some(Os2 {
+            version: 4,
+            weight_class: 400,
+            selection: 1 << 6,
+            x_height: 500,
+            cap_height: 700,
+        }),
+        ..Face::of(vec![
+            Glyph {
+                ch: 'l',
+                advance: 300,
+                contours: vec![rect(110, 0, 190, 700)],
+            },
+            Glyph {
+                ch: 'H',
+                advance: 600,
+                contours: vec![
+                    rect(80, 0, 160, 700),
+                    rect(440, 0, 520, 700),
+                    rect(160, 310, 440, 390),
+                ],
+            },
+            Glyph {
+                ch: 'o',
+                advance: 560,
+                contours: vec![rect(60, 0, 500, 500), counter],
+            },
+        ])
+    }
+}
+
+/// The page that fixture draws: `lHo` at 36 points and `oHl` at 24 in an
+/// unembedded TrueType font whose `/Widths` are wider than the face's
+/// advances and whose descriptor slopes 12 degrees to the right, states an
+/// x-height of 520 and a cap height of 730, and asks a stem of 120 — so with
+/// the switch on each glyph is emboldened, scaled, fitted and sheared.
+pub fn matched_page() -> Vec<u8> {
+    let width = |code: u8| match code {
+        b'H' => 640.0,
+        b'l' => 330.0,
+        b'o' => 590.0,
+        _ => 0.0,
+    };
+    let widths: Vec<f64> = (b'H'..=b'o').map(width).collect();
+    let font = Font {
+        base_font: "Matched-Italic",
+        first_char: b'H',
+        widths: &widths,
+        descriptor: Descriptor {
+            flags: 32 | 64,
+            italic_angle: -12.0,
+            x_height: Some(520.0),
+            cap_height: Some(730.0),
+            stem_v: 120.0,
+            font_weight: None,
+        },
+        program: None,
+    };
+    page(
+        &font,
+        "BT /F0 36 Tf 10 50 Td (lHo) Tj ET\nBT /F0 24 Tf 10 14 Td (oHl) Tj ET\n",
+        (120.0, 100.0),
+    )
+}

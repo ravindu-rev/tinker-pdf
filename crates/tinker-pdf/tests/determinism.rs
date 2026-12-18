@@ -74,6 +74,8 @@ mod type1_support;
 
 mod type42_support;
 
+mod matching_support;
+
 mod postscript_support;
 
 mod autohint_support;
@@ -178,6 +180,12 @@ enum Open {
         /// Which page is hashed.
         at: u32,
     },
+    /// `Document::open_with`, page 0, with [`matched_face`] — built in
+    /// `matching_support` — as the host's provider and metric matching on: a
+    /// page whose font embeds nothing, drawn by a substitute fitted to its
+    /// widths, scaled to its heights, emboldened to its stem and sheared to
+    /// its italic angle (`docs/design/metric-substitution.md`).
+    Matched,
 }
 
 /// A named page: how to build it, and the least ink it may draw.
@@ -228,6 +236,13 @@ fn substitute_face() -> Arc<SimpleFontProvider> {
     Arc::new(SimpleFontProvider::new(fallback_face(true, true)).substituting_symbolic())
 }
 
+/// The provider [`Open::Matched`] opens with: [`matched_face`].
+fn matched_face() -> Arc<SimpleFontProvider> {
+    Arc::new(SimpleFontProvider::new(matching_support::truetype(
+        &matching_support::matched_face(),
+    )))
+}
+
 /// The provider [`Open::Symbolic`] opens with: [`symbol_face`], naming its
 /// glyphs, answering symbolic requests too.
 fn symbolic_face() -> Arc<SimpleFontProvider> {
@@ -273,6 +288,19 @@ fn opened(fixture: &Fixture) -> (Document, u32) {
                 Document::open_with(
                     (fixture.build)(),
                     &OpenOptions::default().with_fonts(symbolic_face()),
+                )
+                .expect("it opens"),
+            ),
+            0,
+        ),
+        Open::Matched => (
+            converted(
+                "opened",
+                Document::open_with(
+                    (fixture.build)(),
+                    &OpenOptions::default()
+                        .with_fonts(matched_face())
+                        .with_metric_matching(true),
                 )
                 .expect("it opens"),
             ),
@@ -2017,6 +2045,18 @@ fn type42_page() -> Vec<u8> {
     type42_support::type42_page(&curvy_font())
 }
 
+/// **A page drawn through a metric-matched substitute** (FT-14.6,
+/// `docs/design/metric-substitution.md`): `matching_support::matched_page`,
+/// `lHo` and `oHl` in an unembedded TrueType font whose `/Widths`,
+/// `/ItalicAngle`, heights and `/StemV` each differ from the face that draws
+/// it, opened as [`Open::Matched`] with the switch on. Each glyph is
+/// emboldened to the stem asked, scaled to the x-height or the cap height,
+/// fitted to its width and sheared by `tinker_pdf_math`'s tangent of the
+/// angle, so every transform's arithmetic is in the hash.
+fn metric_matched_page() -> Vec<u8> {
+    matching_support::matched_page()
+}
+
 fn page_with(content: &str, width: f64, height: f64) -> Vec<u8> {
     format!(
         "%PDF-1.7\n\
@@ -2748,7 +2788,8 @@ fn icc_grey_profile() -> Vec<u8> {
 /// `wasm32-wasip1` before they were committed.
 const GOLDEN: &[Fixture] = &[
     // The floors are about half of what each page paints today: 1486, 2363,
-    // 9600, 3600 and 3230 pixels, and 1985 for `type42`.
+    // 9600, 3600 and 3230 pixels, 1985 for `type42` and 1268 for
+    // `metric_matched`.
     Fixture {
         name: "text",
         build: text_page,
@@ -3235,6 +3276,17 @@ const GOLDEN: &[Fixture] = &[
         options: RenderOptions::default,
         least_ink: 1_000,
     },
+    // An unembedded font drawn by a metric-matched substitute (FT-14.6):
+    // every glyph emboldened, scaled, fitted and sheared. A transform that
+    // stops applying moves the hash; a substitute that stops drawing takes
+    // the page under the floor.
+    Fixture {
+        name: "metric_matched",
+        build: metric_matched_page,
+        open: Open::Matched,
+        options: RenderOptions::default,
+        least_ink: 600,
+    },
 ];
 
 /// The committed render fingerprint of every page in [`GOLDEN`], by name.
@@ -3560,6 +3612,10 @@ const FINGERPRINTS: &[(&str, &str)] = &[
     (
         "type42",
         "fac5e100031f0782ba0f151c506fe29205234cbf75007788ea71ed4e79b38f09",
+    ),
+    (
+        "metric_matched",
+        "8d686ff858fe27e57167e8cc4f0179144ae848c2848c737dba36cfd022e2d709",
     ),
 ];
 
@@ -4025,6 +4081,10 @@ const FINGERPRINTS16: &[(&str, &str)] = &[
         "type42",
         "604d3a1d366072942cc7b21d7677a6bd3e244819ba58ad2027e5dabc82b1e076",
     ),
+    (
+        "metric_matched",
+        "1ace472a4ecf26e44413c027ebb36a7a5500811215c490b7d98b3ca55b11ec76",
+    ),
 ];
 
 /// **Rendering at sixteen bits is stable across targets** (RC-07.15): every
@@ -4485,6 +4545,10 @@ fn svg_output_is_stable_across_targets() {
         (
             "type42",
             "b40b8925258dad645bba41a82f3dbc4a93ba14bd483bd268d6f17349ee5dbd05",
+        ),
+        (
+            "metric_matched",
+            "d9e135bbe9644cbd6504188bdb65a7c22ba079a5d20dc2197748adb8be29ca6c",
         ),
     ];
     assert_eq!(
@@ -5860,6 +5924,10 @@ const MARK_BOXES: &[(&str, &str)] = &[
         "type42",
         "(10.0, 24.0, 182.39999999999995, 79.8) (10, 20, 173, 56)",
     ),
+    (
+        "metric_matched",
+        "(10.758571428571429, 14.0, 69.00120169160567, 76.28) (10, 23, 60, 63)",
+    ),
 ];
 
 /// **The page analysis's box is the same number on every target.** The box is
@@ -6231,6 +6299,10 @@ const COMMAND_STREAMS: &[(&str, &str)] = &[
         "type42",
         "847dd3885d92091072aad89db23b2d6fbe4b3f8427e6134137f476a188e45e1f",
     ),
+    (
+        "metric_matched",
+        "118a165833130f2f956a2d612a77a1fb0d051df58a6edcdace8443c7928bf2e5",
+    ),
 ];
 
 /// **The command stream is the same bytes on every target** (RC-18.4): every
@@ -6506,6 +6578,20 @@ fn opened_under(fixture: &Fixture, limits: CacheLimits) -> (Document, u32) {
                     (fixture.build)(),
                     &OpenOptions::default()
                         .with_fonts(symbolic_face())
+                        .with_cache_limits(limits),
+                )
+                .expect("it opens"),
+            ),
+            0,
+        ),
+        Open::Matched => (
+            converted(
+                "opened under a budget",
+                Document::open_with(
+                    (fixture.build)(),
+                    &OpenOptions::default()
+                        .with_fonts(matched_face())
+                        .with_metric_matching(true)
                         .with_cache_limits(limits),
                 )
                 .expect("it opens"),

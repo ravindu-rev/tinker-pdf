@@ -847,6 +847,44 @@ fn a_regular_face_stands_in_for_a_bold_font_at_its_stem() {
     assert_eq!(extent(&unchanged[0].1), 0.18 - 0.1, "the switch off");
 }
 
+/// **`determinism.rs`'s `metric_matched` page takes every transform**
+/// (FT-14.6): each glyph of `matching_support::matched_page`, drawn through
+/// `matched_face` with the switch on, is the face's emboldened by the stem
+/// its `/StemV` asks — 120 reads as bold, so the target is weight 700's stem,
+/// 0.14 em over the face's 0.08 — scaled to the descriptor's x-height or cap
+/// height, fitted to its `/Widths` entry and sheared by the tangent of its
+/// 12 degrees, each within a rounding of the design's arithmetic.
+#[test]
+fn the_determinism_page_is_emboldened_scaled_fitted_and_sheared() {
+    let face = truetype(&matching_support::matched_face());
+    let document = opened(matching_support::matched_page(), face.clone(), true);
+    let drawn = outlines(&document);
+    let t = tinker_pdf_math::tan(tinker_pdf_math::to_radians(12.0));
+    let h = (0.14 - 0.08) / 2.0;
+    for (code, glyph, advance, width, k) in [
+        (u32::from(b'l'), 1, 0.3, 0.33, 0.52 / 0.5),
+        (u32::from(b'H'), 2, 0.6, 0.64, 0.73 / 0.7),
+        (u32::from(b'o'), 3, 0.56, 0.59, 0.52 / 0.5),
+    ] {
+        let (_, outline) = drawn
+            .iter()
+            .find(|(drawn, _)| *drawn == code)
+            .unwrap_or_else(|| panic!("code {code} is drawn"));
+        let want: Vec<(f64, f64)> = points(&em_outline(&face, glyph).embolden(h))
+            .into_iter()
+            .map(|(x, y)| ((x / advance) * width + y * k * t, y * k))
+            .collect();
+        let got = points(outline);
+        assert_eq!(got.len(), want.len(), "code {code}");
+        for ((x, y), (wx, wy)) in got.iter().zip(&want) {
+            assert!(
+                (x - wx).abs() < 1e-12 && (y - wy).abs() < 1e-12,
+                "code {code}: ({x}, {y}) against ({wx}, {wy})"
+            );
+        }
+    }
+}
+
 // ---- the price (FT-14.5a) ---------------------------------------------------
 
 /// A pinned page the switch is priced over (`docs/design/metric-substitution.md`,

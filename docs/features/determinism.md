@@ -59,7 +59,7 @@ each page of its table — `text`, `curves`, `shading`, `pattern`, `optional`,
 `jpeg_minified`, `jpx_minified`, `intents`, `substituted_cjk`,
 `substituted_symbols`, `multiple_master`, `colour_glyphs`, `overprint`,
 `darkened_text`, `hinted_text`, `variable_instances`, `variable_cff2`,
-`type42`, and
+`type42`, `metric_matched`, and
 in a build with the `hyphenation` feature `hyphenation` — each a hash of
 rendered pixels
 plus the page dimensions and
@@ -131,7 +131,14 @@ face's `cmap`; a `/Type1` font's in binary strings under `/FontFile`, read by
 name through `/CharStrings`; and a composite font's under `/FontFile3`, read
 by CID ([fonts](fonts.md)), so the wrapper's reassembly and each route are one
 picture on every target; `type42_fonts.rs` holds the same page to its twin
-embedding the face itself under `/FontFile2`.
+embedding the face itself under `/FontFile2`. `metric_matched` is an
+unembedded TrueType font drawn by a face built in `tests/matching_support/`,
+opened with the face as its provider and metric matching on, whose `/Widths`,
+`/ItalicAngle`, `/XHeight`, `/CapHeight` and `/StemV` each differ from the
+face's: every glyph is emboldened, scaled, fitted and sheared through
+`tinker_pdf_math`'s tangent ([fonts](fonts.md)), so the transforms are one
+picture on every target; `metric_substitution.rs` holds each of its glyphs to
+the design's arithmetic.
 `colour_glyphs` is a colour face's glyphs
 written as Type 3 procedures ([fonts](fonts.md)), built in
 `tests/colour_support/`: a `COLR` version 1 graph — a reflected linear
