@@ -1407,7 +1407,8 @@ zones.
 
 #### Fitting across the baseline
 
-At a size of `s` pixels per font unit (`GlyphSize::ppem / 64 / upem`):
+At a size of `s` pixels per font unit (`GlyphSize::ppem / 64 / upem`), with
+`round` FT-04c's whole pixel, `floor(v + 1/2)`:
 
 1. **The x-height on a whole pixel.** Where the glyph has a writing system
    with an x-height zone of flat position `xh`, the vertical scale is
@@ -1419,13 +1420,26 @@ At a size of `s` pixels per font unit (`GlyphSize::ppem / 64 / upem`):
    `max(1, round(d · s_y))` pixels beyond it for `d` the overshoot in font
    units, where `d · s_y` is at least half a pixel, and suppressed otherwise.
 3. **Edges in zones** go to their zone's flat edge, or, for a round edge of a
-   zone whose overshoot is kept, to its overshoot.
+   zone whose overshoot is kept that stands nearer the zone's reach than its
+   flat position, to its overshoot. Glyph analysis calls a segment round
+   where it holds an edge to or from an off-curve point, so a flat bottom
+   whose curved corners have their control points on its line — a D's,
+   standing on the baseline — is round; it stands at the flat position and
+   goes to the flat edge, where an `o`'s bottom, at the reach, goes to the
+   overshoot. Of a round edge exactly between the two, the flat edge.
 4. **Horizontal stems** are FT-04c's: a width snapped to the writing system's
    standard horizontal stem where within half a pixel of it (S6), rounded and
    at least one pixel (S7), placed by its zone-linked edge where it has one
    (S10) and otherwise by its centre (S9), the edges kept in order (S12).
 5. **Points** move by FT-04c's interpolation between the fitted edges (I1,
    I2); a single edge in no zone is no fitted edge.
+
+`FaceAnalysis::fit` fits a glyph of the face at a `ppem` in 26.6 and answers
+its outline with every point moved, in pixels about the glyph's origin on
+1/64 pixel, or `None` where no fit can be made (*Answering the request*).
+Each of FT-04c's rules it takes is the fitter's own, with the fitter's
+arithmetic: `f64`'s four operations and `floor`, and `hint::fixed`'s rounding
+where a point becomes 26.6.
 
 #### Fitting along the baseline
 
@@ -1447,8 +1461,8 @@ when FT-04b's conditions hold. The face is analysed once a resource scope and
 the analysis kept beside `Caches::outlines`; a glyph is fitted once a size, as
 FT-04b's answers are kept. `SizedOutline::dropout` is `None`, the placement on
 a whole pixel of the page frame and the cache keys are FT-04b's, and a fit
-that cannot be made — no segment, `s` not a finite number above zero — draws
-the glyph unhinted.
+that cannot be made — no segment, `s` not a finite number above zero, a point
+that is not finite or lands past 26.6's range — draws the glyph unhinted.
 
 ### Milestones
 

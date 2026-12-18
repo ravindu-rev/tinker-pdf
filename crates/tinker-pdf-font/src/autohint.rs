@@ -1,22 +1,30 @@
-//! The autohinter's analysis (`docs/design/hinting.md`, "An autohinter"): a
-//! face that carries no hints measured once from its own outlines — where each
-//! writing system's baseline, x-height, capitals, ascenders and descenders
-//! stand, and how wide its standard stems are ([`FaceAnalysis`]) — and a
-//! glyph's polygon split into segments, its opposite segments paired into
-//! stems and its horizontal edges linked to the zones of its writing system
-//! they fall in ([`GlyphAnalysis`]).
+//! The autohinter (`docs/design/hinting.md`, "An autohinter"): a face that
+//! carries no hints measured once from its own outlines — where each writing
+//! system's baseline, x-height, capitals, ascenders and descenders stand, and
+//! how wide its standard stems are ([`FaceAnalysis`]) — a glyph's polygon split
+//! into segments, its opposite segments paired into stems and its horizontal
+//! edges linked to the zones of its writing system they fall in
+//! ([`GlyphAnalysis`]), and the glyph fitted to the pixel grid at a size from
+//! what was found ([`FaceAnalysis::fit`]).
 //!
 //! No specification states an autohinter, so every rule and threshold here is
 //! this engine's, stated in the design document and held to it by
-//! `autohint/tests.rs`, never to another program's output (ruling 13). All of
-//! it is in font units, on the outline as the format states it: the
+//! `autohint/tests.rs`, never to another program's output (ruling 13). The
+//! analysis is in font units, on the outline as the format states it: the
 //! [`Outline`] type the hinters answer a size in, a composite's assembled from
 //! its components. A direction is decided by multiplication and the winding by
 //! cross products, with no angle and no transcendental (ruling 4), and every
 //! walk is bounded before it starts — the segments of an outline read, the
 //! coordinates a contour may reach, the segments a glyph keeps (ruling 1).
+//!
+//! The fit takes FT-04c's rules where the design names them — S6, S7, S9,
+//! S10 and S12 for a stem, I1 and I2 for the points — with the fitter's
+//! arithmetic: `f64`'s four operations and `floor`, a whole pixel
+//! `floor(v + 1/2)`, and each fitted point rounded to 1/64 pixel, half away
+//! from zero, as [`fixed`] rounds.
 
 use crate::glyf;
+use crate::hint::fixed;
 use crate::outline::{self, Outline};
 use crate::sfnt::Sfnt;
 
@@ -409,6 +417,46 @@ impl FaceAnalysis {
             .system_of(glyph)
             .map_or(&[][..], |system| &self.metrics(system).zones);
         GlyphAnalysis::new(outline, self.units_per_em, zones)
+    }
+
+    /// Glyph `glyph` of this face fitted to the pixel grid at `ppem` pixels
+    /// an em, in 26.6, from its `outline` in font units
+    /// (`docs/design/hinting.md`, "Fitting across the baseline"): at `s`,
+    /// `ppem / 64 / units_per_em` pixels a unit, the glyph's analysis
+    /// ([`FaceAnalysis::glyph`]) gives the edges each axis is fitted to, and
+    /// every point of the outline moves between them.
+    ///
+    /// Across the baseline, where the glyph's writing system has an x-height
+    /// zone, the vertical scale puts the x-height on a whole pixel and the
+    /// system's zones are placed at it: an edge linked to a zone goes to the
+    /// zone's flat edge, or beyond it to its overshoot where that is kept and
+    /// the edge is round and stands nearer the overshoot than the flat
+    /// position. The horizontal stems take whole widths of at least one
+    /// pixel, placed by an edge in a zone or else by their centre, and held in
+    /// order. A point on no fitted edge moves linearly between the fitted
+    /// edges either side of it, or as the outermost moved. Along the baseline
+    /// the points are scaled.
+    ///
+    /// The answer is `outline` with every point moved, in pixels about the
+    /// glyph's origin, y up as glyph space is, each on 1/64 pixel; `None`
+    /// where no fit can be made — `s` not a finite number above zero, a glyph
+    /// with no segment, a point that is not finite or lands past 26.6's range
+    /// — and the glyph is then drawn unhinted.
+    #[must_use]
+    pub fn fit(&self, glyph: u16, outline: &Outline, ppem: i32) -> Option<Outline> {
+        let s = f64::from(ppem) / f64::from(fixed::ONE) / self.units_per_em;
+        if !(s.is_finite() && s > 0.0) {
+            return None;
+        }
+        let analysis = self.glyph(glyph, outline);
+        if analysis.segments.is_empty() {
+            return None;
+        }
+        let metrics = self.system_of(glyph).map(|system| self.metrics(system));
+        let across = across(&analysis, metrics, s);
+        // No edge is fitted along the baseline: its positions are scaled.
+        let along = Axis::new(Vec::new(), s);
+        moved(outline, &along, &across)
     }
 }
 
@@ -953,6 +1001,223 @@ fn stems(segments: &[Segment], units_per_em: f64) -> Vec<Stem> {
         }
     }
     stems
+}
+
+/// The glyph's vertical axis fitted at `s` pixels a unit
+/// (`docs/design/hinting.md`, "Fitting across the baseline").
+///
+/// Where `metrics`, the glyph's writing system's, has an x-height zone of
+/// flat position `xh`, the vertical scale is `round(xh · s) / xh`, so that
+/// the x-height lands on a whole pixel, and `s` where that rounds to 0; a
+/// glyph of no writing system, or of one with no x-height zone, is drawn at
+/// `s` and meets no zone. Each zone's flat edge goes to the whole pixel
+/// nearest its flat position at that scale, and its overshoot is kept, at
+/// least a pixel beyond it, where it is at least half a pixel. The fitted
+/// edges are each horizontal stem's two and each edge linked to a zone that
+/// is in no stem; a single edge in no zone is no fitted edge.
+fn across(analysis: &GlyphAnalysis, metrics: Option<&Metrics>, s: f64) -> Axis {
+    // A writing system with no x-height zone has none of its zones fitted.
+    let zones: &[Zone] = match metrics {
+        Some(metrics) if metrics.zone(ZoneKind::XHeight).is_some() => &metrics.zones,
+        _ => &[],
+    };
+    // The x-height on a whole pixel. A flat position that does not round to
+    // 0 is at least half a pixel from it, of the sign of its pixels, so the
+    // quotient is finite and above zero.
+    let scale = zones
+        .iter()
+        .find(|zone| zone.kind == ZoneKind::XHeight)
+        .map_or(s, |x_height| {
+            let pixels = whole(x_height.flat * s);
+            if pixels == 0.0 {
+                s
+            } else {
+                pixels / x_height.flat
+            }
+        });
+    // The whole pixel an edge linked to a zone goes to: the zone's flat
+    // edge, or its overshoot for a round edge that stands nearer the
+    // overshoot than the flat position, where the overshoot is kept. A flat
+    // bottom whose curved corners have their control points on its line is
+    // round, and stands at the flat position: it goes to the flat edge.
+    let placed = |segment: &Segment| -> Option<f64> {
+        let zone = zones.iter().find(|zone| Some(zone.kind) == segment.zone)?;
+        let flat = whole(zone.flat * scale);
+        let overshoot = zone.overshoot * scale;
+        let overshoots = segment.round
+            && overshoot >= 0.5
+            && (segment.position - zone.reach()).abs() < (segment.position - zone.flat).abs();
+        Some(if overshoots {
+            let out = whole(overshoot).max(1.0);
+            if zone.kind.is_top() {
+                flat + out
+            } else {
+                flat - out
+            }
+        } else {
+            flat
+        })
+    };
+    let segments = &analysis.segments;
+    let standard = metrics.and_then(|metrics| metrics.horizontal_stem);
+    let mut edges = Vec::new();
+    let mut in_stem = vec![false; segments.len()];
+    for stem in analysis.stems.iter().filter(|stem| stem.horizontal) {
+        let (Some(low), Some(high)) = (segments.get(stem.low), segments.get(stem.high)) else {
+            continue;
+        };
+        for at in [stem.low, stem.high] {
+            if let Some(paired) = in_stem.get_mut(at) {
+                *paired = true;
+            }
+        }
+        let pixels = stem_pixels(stem.width, standard, scale);
+        let (lower, upper) = match (placed(low), placed(high)) {
+            // S9: the lower edge where the centre stands nearest its own, the
+            // upper edge its fitted width above.
+            (None, None) => {
+                let centre = (low.position + high.position) / 2.0 * scale;
+                let lower = whole(centre - pixels / 2.0);
+                (lower, lower + pixels)
+            }
+            // S10: a linked edge placed by its zone and the other at the
+            // fitted width from it; both linked, each by its own, and the
+            // bottom moved down to hold a pixel.
+            (Some(lower), None) => (lower, lower + pixels),
+            (None, Some(upper)) => (upper - pixels, upper),
+            (Some(lower), Some(upper)) => (lower.min(upper - 1.0), upper),
+        };
+        edges.extend([(low.position, lower), (high.position, upper)]);
+    }
+    for (segment, &paired) in segments.iter().zip(&in_stem) {
+        if !paired {
+            if let Some(at) = placed(segment) {
+                edges.push((segment.position, at));
+            }
+        }
+    }
+    Axis::new(edges, scale)
+}
+
+/// S6 and S7: a stem `width` units wide at `scale` pixels a unit, in whole
+/// pixels — its width snapped to `standard`, its writing system's standard
+/// stem, where less than half a pixel from it, rounded, and at least one.
+fn stem_pixels(width: f64, standard: Option<f64>, scale: f64) -> f64 {
+    let width = match standard {
+        Some(standard) if ((standard - width) * scale).abs() < 0.5 => standard,
+        _ => width,
+    };
+    whole(width * scale).max(1.0)
+}
+
+/// One axis of a fitted glyph: each fitted edge's design position, in font
+/// units, and the whole pixel it was fitted to, in design order with the
+/// pixels never descending; and the scale the axis is drawn at, in pixels a
+/// unit.
+#[derive(Debug)]
+struct Axis {
+    edges: Vec<(f64, f64)>,
+    scale: f64,
+}
+
+impl Axis {
+    /// The axis of `edges` at `scale`, in design order, each edge fitted
+    /// above the next one held at it (S12). Edges at one design position are
+    /// taken lowest first, so that a point there goes where the lowest went
+    /// (I1).
+    fn new(mut edges: Vec<(f64, f64)>, scale: f64) -> Axis {
+        edges.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        // `i` and `i - 1` are below the length.
+        for i in (1..edges.len()).rev() {
+            let next = edges[i].1;
+            if edges[i - 1].1 > next {
+                edges[i - 1].1 = next;
+            }
+        }
+        Axis { edges, scale }
+    }
+
+    /// I1: where a point at design position `v` goes, in pixels. At an
+    /// edge's design position it goes where the edge went; between two edges
+    /// it moves linearly by its position between theirs; beyond the
+    /// outermost edge it moves as that edge moved; and with no edge it is
+    /// scaled and not moved.
+    fn map(&self, v: f64) -> f64 {
+        let at = self.edges.partition_point(|&(design, _)| design < v);
+        let below = at.checked_sub(1).and_then(|i| self.edges.get(i));
+        match (below, self.edges.get(at)) {
+            (_, Some(&(design, fitted))) if design == v => fitted,
+            (Some(&(d0, f0)), Some(&(d1, f1))) => f0 + (v - d0) * (f1 - f0) / (d1 - d0),
+            (Some(&(design, fitted)), None) | (None, Some(&(design, fitted))) => {
+                fitted + (v - design) * self.scale
+            }
+            (None, None) => v * self.scale,
+        }
+    }
+}
+
+/// `outline` with each point moved along by `along` and across by `across`,
+/// rounded to 1/64 pixel (I2); `None` where a point is not finite or lands
+/// past 26.6's range.
+fn moved(outline: &Outline, along: &Axis, across: &Axis) -> Option<Outline> {
+    let point = |x: f64, y: f64| -> Option<(f64, f64)> {
+        Some((on_64ths(along.map(x))?, on_64ths(across.map(y))?))
+    };
+    let mut segments = Vec::with_capacity(outline.segments.len());
+    for segment in &outline.segments {
+        segments.push(match *segment {
+            outline::Segment::MoveTo { x, y } => {
+                let (x, y) = point(x, y)?;
+                outline::Segment::MoveTo { x, y }
+            }
+            outline::Segment::LineTo { x, y } => {
+                let (x, y) = point(x, y)?;
+                outline::Segment::LineTo { x, y }
+            }
+            outline::Segment::QuadTo { cx, cy, x, y } => {
+                let (cx, cy) = point(cx, cy)?;
+                let (x, y) = point(x, y)?;
+                outline::Segment::QuadTo { cx, cy, x, y }
+            }
+            outline::Segment::CurveTo {
+                c1x,
+                c1y,
+                c2x,
+                c2y,
+                x,
+                y,
+            } => {
+                let (c1x, c1y) = point(c1x, c1y)?;
+                let (c2x, c2y) = point(c2x, c2y)?;
+                let (x, y) = point(x, y)?;
+                outline::Segment::CurveTo {
+                    c1x,
+                    c1y,
+                    c2x,
+                    c2y,
+                    x,
+                    y,
+                }
+            }
+            outline::Segment::Close => outline::Segment::Close,
+        });
+    }
+    Some(Outline { segments })
+}
+
+/// The whole pixel nearest `v`, a half up: `floor(v + 1/2)`.
+fn whole(v: f64) -> f64 {
+    (v + 0.5).floor()
+}
+
+/// I2: `pixels` rounded to 1/64 pixel, half away from zero as [`fixed`]
+/// rounds; `None` where that is not a number or lies past an `i32` of
+/// sixty-fourths.
+fn on_64ths(pixels: f64) -> Option<f64> {
+    let one = f64::from(fixed::ONE);
+    let units = (pixels * one).round();
+    // A NaN fails both comparisons.
+    (units >= f64::from(i32::MIN) && units <= f64::from(i32::MAX)).then(|| units / one)
 }
 
 #[cfg(test)]

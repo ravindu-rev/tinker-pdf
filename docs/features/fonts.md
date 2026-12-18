@@ -73,9 +73,23 @@ takes the ink's side from the winding, pairs opposite segments into stems and
 links each horizontal edge to the zone of its glyph's writing system it lies
 within or a hundredth of an em of, reading no outline of more than 65 536
 segments and keeping at most 256 segments a glyph (ruling 1);
-`FaceAnalysis::glyph` analyses a glyph with its own system's zones. Nothing in
-a render calls it: under `Hinting::FontOrAuto` a face that carries no hints
-draws unhinted.
+`FaceAnalysis::glyph` analyses a glyph with its own system's zones.
+`FaceAnalysis::fit` fits a glyph at a size in 26.6 pixels an em. Where its
+writing system has an x-height, the vertical scale puts the x-height on the
+whole pixel nearest it and the system's zones are placed at that scale, the
+baseline staying at 0 and an overshoot kept, a pixel or more beyond its flat
+edge, where it is half a pixel or more; an edge in a zone goes to the zone's
+flat edge, or to its overshoot where the edge is round and stands nearer the
+overshoot, so a D's flat bottom, round only for its curved corners, stays on
+the baseline. Horizontal stems take whole widths of at least one pixel,
+snapped to the standard stem within half a pixel and placed by an edge in a
+zone or else by their centre, held in order; every other point moves
+linearly between the fitted edges either side of it, or as the outermost
+moved, onto 1/64 pixel, and horizontal positions are scaled. A size that is
+not a finite number above zero, a glyph with no segment, or a point that is
+not finite or lands past 26.6's range answers `None`. Nothing in a render
+calls the autohinter: under `Hinting::FontOrAuto` a face that carries no
+hints draws unhinted.
 
 A CFF or Type 1 glyph's declared hints are fitted by `stem_hints::fit`
 ([design](../design/hinting.md), *CFF and Type 1 hint application*), by the
@@ -2709,7 +2723,21 @@ corpora already vendored here. So every name stays on the list.
   two as near; a diagonal stroke, a ring whose points sit off its extremes and
   a disc wider than a quarter em making no stem; and a hostile glyph held to
   256 segments, an outline of more than 65 536 segments unread and a contour
-  past 2^24 units or not finite passed over.
+  past 2^24 units or not finite passed over. And its fitting across the
+  baseline, every position computed in the test from the face's measured
+  zones and stems, at every quarter pixel from 8 to 16 pixels an em and each
+  whole size to 160: each writing system's x-height on the whole pixel
+  nearest it over faces of 1 000 and 2 048 units an em, the zones above it at
+  that scale and a round top at its overshoot where that is kept, and a glyph
+  of no writing system scaled; horizontal stems whole pixels wide and at
+  least one, standing on a zone's edge or centred, a hairline held to a pixel
+  and a width within half a pixel of the standard snapped to it, and a stem
+  both of whose edges are in zones held a pixel apart; the baseline at 0
+  under every flat bottom on it, a D's round-cornered one among them, a round
+  bottom at the overshoot where it stands nearer it, and the descender at the
+  same scale; points between fitted edges moved linearly and beyond the
+  outermost as it moved, a ledge in no zone among them; and a fit that cannot
+  be made answering `None`.
 - `crates/tinker-pdf/src/fonts.rs` — a face described from its own tables:
   the typographic names preferred, weight, PANOSE, family class, ranges,
   italic and fixed pitch from each table that says them, the characters a

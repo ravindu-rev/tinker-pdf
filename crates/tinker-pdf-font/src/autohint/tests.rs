@@ -1,10 +1,14 @@
-//! The autohinter's analysis, held to `docs/design/hinting.md`'s "Face
-//! analysis" (FT-04d.2) and "Glyph analysis" (FT-04d.3).
+//! The autohinter, held to `docs/design/hinting.md`'s "Face analysis"
+//! (FT-04d.2), "Glyph analysis" (FT-04d.3) and "Fitting across the baseline"
+//! (FT-04d.4).
 //!
 //! Every face here is a TrueType face built byte by byte, and every other
 //! outline is drawn segment by segment, each from the metrics its test
 //! states, so every zone, segment and stem a test expects is one it drew: a
 //! top or a bottom where the test put it, a stem as wide as the test made it.
+//! Every fitted position is computed in the test from the face's measured
+//! zones and stems by the rule the design names, and never read from the
+//! fit.
 
 use super::*;
 
@@ -1333,4 +1337,646 @@ fn a_hostile_contour_is_bounded() {
     ];
     let analysis = GlyphAnalysis::new(&drawn(&[edge]), 1_000.0, &[]);
     assert_eq!(analysis.segments.len(), 4);
+}
+
+/// FT-04c's whole pixel, which the autohinter's fitting takes:
+/// `floor(v + 1/2)`.
+fn whole_pixel(v: f64) -> f64 {
+    (v + 0.5).floor()
+}
+
+/// I2: a position in pixels on 1/64 pixel, rounded half away from zero.
+fn sixty_fourths(pixels: f64) -> f64 {
+    (pixels * 64.0).round() / 64.0
+}
+
+/// S6 and S7: a stem `w` units wide at `scale` pixels a unit, in whole
+/// pixels — its width snapped to `standard` where less than half a pixel from
+/// it, rounded, and at least one.
+fn stem_width(w: f64, standard: Option<f64>, scale: f64) -> f64 {
+    let w = match standard {
+        Some(standard) if ((standard - w) * scale).abs() < 0.5 => standard,
+        _ => w,
+    };
+    whole_pixel(w * scale).max(1.0)
+}
+
+/// S9: a stem from `low` to `high`, `w` pixels wide at `scale`, with its
+/// lower edge at `round(c − w/2)` for its centre `c` in pixels and its upper
+/// edge `w` above.
+fn centred(low: f64, high: f64, w: f64, scale: f64) -> (f64, f64) {
+    let lower = whole_pixel((low + high) / 2.0 * scale - w / 2.0);
+    (lower, lower + w)
+}
+
+/// I1: a point at `v` between the edges `(d0, f0)` and `(d1, f1)`, design
+/// position and fitted pixel, moves linearly between them.
+fn between(v: f64, (d0, f0): (f64, f64), (d1, f1): (f64, f64)) -> f64 {
+    f0 + (v - d0) * (f1 - f0) / (d1 - d0)
+}
+
+/// I1: a point at `v` beyond the outermost edge `(d, f)` moves as that edge
+/// moved.
+fn beyond(v: f64, (d, f): (f64, f64), scale: f64) -> f64 {
+    f + (v - d) * scale
+}
+
+/// The sizes fits are tested at, in 26.6: every quarter pixel from 8 to 16
+/// pixels an em, and each whole size beyond to 160, where an overshoot of 12
+/// units an em of 1 000 is kept as two pixels.
+fn sizes() -> Vec<i32> {
+    (8 * 64..=16 * 64)
+        .step_by(16)
+        .chain((17..=160).map(|pixels| pixels * 64))
+        .collect()
+}
+
+/// `v` units of an em of 1 000 at `upem` units an em, to the nearest unit.
+fn scaled(v: i16, upem: u16) -> i16 {
+    (f64::from(v) * f64::from(upem) / 1_000.0).round() as i16
+}
+
+/// A Latin face's reference glyphs, drawn on an em of 1 000 units and scaled
+/// to `upem`: the x-height at 517, which the `o` passes by 12; the baseline
+/// at 0, which the `o` and the `O` pass by 12; the cap height at 700, which
+/// the `O` passes by 14; the ascender at 750 and the descender at -210; the
+/// `z`'s bars 70 and 60 thick, the narrower the standard horizontal stem; and
+/// the `l`'s stem 96 wide, standing on a foot serif 40 thick.
+fn latin(upem: u16) -> Vec<Glyph> {
+    let u = |v: i16| scaled(v, upem);
+    vec![
+        glyph(&['x'], block(u(40), u(460), 0, u(517))),
+        glyph(&['z'], zee(u(40), u(460), 0, u(517), u(70), u(60))),
+        glyph(&['o'], ring(u(40), u(460), u(-12), u(529), u(80))),
+        glyph(&['H'], en(u(70), u(630), 0, u(700), u(92), u(320), u(395))),
+        glyph(&['E'], block(u(70), u(560), 0, u(700))),
+        glyph(&['Z'], zee(u(40), u(560), 0, u(700), u(84), u(80))),
+        glyph(&['O'], ring(u(40), u(660), u(-12), u(714), u(90))),
+        glyph(&['b'], block(u(60), u(500), 0, u(750))),
+        glyph(&['d'], block(u(40), u(480), 0, u(750))),
+        glyph(&['h'], block(u(60), u(480), 0, u(750))),
+        glyph(&['k'], block(u(60), u(470), 0, u(750))),
+        glyph(&['l'], ell(u(130), u(226), 0, u(750), u(40), u(72))),
+        glyph(&['p'], block(u(60), u(480), u(-210), u(517))),
+        glyph(&['q'], block(u(40), u(460), u(-210), u(517))),
+        glyph(&['I'], block(u(60), u(170), 0, u(700))),
+    ]
+}
+
+/// A face built in the test and measured.
+struct Measured {
+    bytes: Vec<u8>,
+    analysis: FaceAnalysis,
+}
+
+impl Measured {
+    /// `glyphs` as a TrueType face of `upem` units an em, measured.
+    fn new(upem: u16, glyphs: &[Glyph]) -> Measured {
+        let bytes = face(upem, glyphs, &[]);
+        let sfnt = Sfnt::parse(&bytes).expect("the test face parses");
+        let analysis = FaceAnalysis::of_truetype(&sfnt);
+        Measured { bytes, analysis }
+    }
+
+    fn sfnt(&self) -> Sfnt<'_> {
+        Sfnt::parse(&self.bytes).expect("the test face parses")
+    }
+
+    /// The glyph `c` reaches.
+    fn id(&self, c: char) -> u16 {
+        self.sfnt().glyph_for_char(c).expect("the face maps it")
+    }
+
+    /// The outline of the glyph `c` reaches, through `glyf`.
+    fn outline(&self, c: char) -> Outline {
+        glyf::outline(&self.sfnt(), self.id(c)).expect("glyf reads every glyph")
+    }
+
+    /// The glyph `c` reaches, fitted at `ppem` pixels an em in 26.6.
+    fn fit(&self, c: char, ppem: i32) -> Fitted {
+        Fitted::new(&self.analysis, self.id(c), &self.outline(c), ppem)
+    }
+}
+
+/// What a test computes a fit at a size from: one writing system's metrics,
+/// as the face analysis measured them; `s`, pixels a font unit; and the
+/// vertical scale that puts the system's x-height on a whole pixel,
+/// `round(xh · s) / xh`, which is `s` where that rounds to 0 or the system
+/// has no x-height.
+struct Grid<'a> {
+    metrics: &'a Metrics,
+    s: f64,
+    s_y: f64,
+}
+
+impl<'a> Grid<'a> {
+    fn new(analysis: &'a FaceAnalysis, system: WritingSystem, ppem: i32) -> Grid<'a> {
+        let metrics = analysis.metrics(system);
+        let s = f64::from(ppem) / 64.0 / analysis.units_per_em();
+        let s_y = metrics.zone(ZoneKind::XHeight).map_or(s, |x_height| {
+            let pixels = whole_pixel(x_height.flat * s);
+            if pixels == 0.0 {
+                s
+            } else {
+                pixels / x_height.flat
+            }
+        });
+        Grid { metrics, s, s_y }
+    }
+
+    fn zone(&self, kind: ZoneKind) -> &'a Zone {
+        self.metrics
+            .zone(kind)
+            .unwrap_or_else(|| panic!("the face measures its {kind:?} zone"))
+    }
+
+    /// Where an edge at the zone's flat position goes: the whole pixel
+    /// nearest it at the vertical scale.
+    fn flat(&self, kind: ZoneKind) -> f64 {
+        whole_pixel(self.zone(kind).flat * self.s_y)
+    }
+
+    /// Where a round edge at the zone's reach goes: `max(1, round(d · s_y))`
+    /// pixels beyond its flat edge for its overshoot `d`, where `d · s_y` is
+    /// at least half a pixel, and the flat edge where it is less.
+    fn round(&self, kind: ZoneKind) -> f64 {
+        let overshoot = self.zone(kind).overshoot * self.s_y;
+        if overshoot < 0.5 {
+            return self.flat(kind);
+        }
+        let out = whole_pixel(overshoot).max(1.0);
+        if kind.is_top() {
+            self.flat(kind) + out
+        } else {
+            self.flat(kind) - out
+        }
+    }
+
+    /// A horizontal stem `w` units wide in whole pixels, at the vertical
+    /// scale and snapped to the system's standard horizontal stem.
+    fn across(&self, w: f64) -> f64 {
+        stem_width(w, self.metrics.horizontal_stem, self.s_y)
+    }
+}
+
+/// Every point of `outline`, in order: each segment's control points, then
+/// its end.
+fn points_of(outline: &Outline) -> Vec<(f64, f64)> {
+    let mut points = Vec::new();
+    for segment in &outline.segments {
+        match *segment {
+            outline::Segment::MoveTo { x, y } | outline::Segment::LineTo { x, y } => {
+                points.push((x, y));
+            }
+            outline::Segment::QuadTo { cx, cy, x, y } => points.extend([(cx, cy), (x, y)]),
+            outline::Segment::CurveTo {
+                c1x,
+                c1y,
+                c2x,
+                c2y,
+                x,
+                y,
+            } => points.extend([(c1x, c1y), (c2x, c2y), (x, y)]),
+            outline::Segment::Close => {}
+        }
+    }
+    points
+}
+
+/// A glyph's outline in font units and the outline its fit answered, read
+/// point by point.
+struct Fitted {
+    design: Vec<(f64, f64)>,
+    fitted: Vec<(f64, f64)>,
+}
+
+impl Fitted {
+    /// Glyph `glyph`, drawn as `outline`, fitted by `analysis` at `ppem`
+    /// pixels an em in 26.6: the outline's own segments, each point moved.
+    fn new(analysis: &FaceAnalysis, glyph: u16, outline: &Outline, ppem: i32) -> Fitted {
+        let fitted = analysis
+            .fit(glyph, outline, ppem)
+            .unwrap_or_else(|| panic!("glyph {glyph} fits at {ppem}/64 pixels an em"));
+        assert_eq!(fitted.segments.len(), outline.segments.len());
+        for (fitted, design) in fitted.segments.iter().zip(&outline.segments) {
+            assert_eq!(
+                core::mem::discriminant(fitted),
+                core::mem::discriminant(design),
+                "the fit answers the outline's own segments"
+            );
+        }
+        let (design, fitted) = (points_of(outline), points_of(&fitted));
+        Fitted { design, fitted }
+    }
+
+    /// Where the points at design height `y` went: one height, since a point
+    /// moves across the baseline by its own height alone.
+    fn y(&self, y: f64) -> f64 {
+        let mut heights = self
+            .design
+            .iter()
+            .zip(&self.fitted)
+            .filter(|(design, _)| design.1 == y)
+            .map(|(_, fitted)| fitted.1);
+        let height = heights
+            .next()
+            .unwrap_or_else(|| panic!("a point stands at {y}"));
+        assert!(
+            heights.all(|other| other == height),
+            "every point at {y} goes to one height"
+        );
+        height
+    }
+}
+
+#[test]
+fn the_x_height_lands_on_a_pixel_boundary_at_every_size() {
+    use WritingSystem::{Cyrillic, Greek, Latin};
+    use ZoneKind::*;
+    for upem in [1_000u16, 2_048] {
+        let u = |v: i16| scaled(v, upem);
+        let mut glyphs = latin(upem);
+        glyphs.extend([
+            // A Greek and a Cyrillic x-height of their own, 6 units above the
+            // Latin one and 8 below it.
+            glyph(&[KAPPA], block(u(70), u(470), 0, u(523))),
+            glyph(&[PI], pi(u(30), u(470), 0, u(523), u(62), u(74), u(70))),
+            glyph(&[HA], block(u(50), u(450), 0, u(509))),
+            glyph(&[EN], en(u(60), u(440), 0, u(509), u(80), u(220), u(290))),
+            // A Hebrew letter as tall as the x, of no writing system.
+            glyph(&['\u{05D0}'], block(u(40), u(460), 0, u(517))),
+        ]);
+        let face = Measured::new(upem, &glyphs);
+        let hebrew = f64::from(u(517));
+        // A quarter, a half and three quarters of a pixel an em, where the
+        // x-height rounds to no pixel and the scale is `s`; then 8 to 16 and
+        // beyond.
+        for ppem in [16, 32, 48].into_iter().chain(sizes()) {
+            let at = format!("at {ppem}/64 px over {upem} units");
+            let grid = Grid::new(&face.analysis, Latin, ppem);
+            let x_height = grid.zone(XHeight);
+            // The x-height lands on the whole pixel nearest it: at most half
+            // a pixel from where `s` puts it.
+            let row = grid.flat(XHeight);
+            assert_eq!(row, whole_pixel(x_height.flat * grid.s), "{at}");
+            assert!((row - x_height.flat * grid.s).abs() <= 0.5, "{at}");
+            // Every flat top on it: the x's, the z's top bar's, the p's and
+            // the q's.
+            for c in ['x', 'z', 'p', 'q'] {
+                assert_eq!(face.fit(c, ppem).y(x_height.flat), row, "{c} {at}");
+            }
+            // The o's round top passes it where its overshoot is kept.
+            assert_eq!(
+                face.fit('o', ppem).y(x_height.reach()),
+                grid.round(XHeight),
+                "{at}"
+            );
+            // The zones above it at the same scale: the cap height, which
+            // the O's round top passes, and the ascender.
+            let cap = grid.zone(CapHeight);
+            for c in ['H', 'E', 'Z', 'I'] {
+                assert_eq!(
+                    face.fit(c, ppem).y(cap.flat),
+                    grid.flat(CapHeight),
+                    "{c} {at}"
+                );
+            }
+            assert_eq!(
+                face.fit('O', ppem).y(cap.reach()),
+                grid.round(CapHeight),
+                "{at}"
+            );
+            let ascender = grid.zone(Ascender).flat;
+            for c in ['b', 'd', 'h', 'k', 'l'] {
+                assert_eq!(
+                    face.fit(c, ppem).y(ascender),
+                    grid.flat(Ascender),
+                    "{c} {at}"
+                );
+            }
+            // A Greek and a Cyrillic letter land on their own system's
+            // x-height.
+            for (system, c) in [(Greek, KAPPA), (Greek, PI), (Cyrillic, HA), (Cyrillic, EN)] {
+                let own = Grid::new(&face.analysis, system, ppem).zone(XHeight).flat;
+                assert_eq!(
+                    face.fit(c, ppem).y(own),
+                    whole_pixel(own * grid.s),
+                    "{c} {at}"
+                );
+            }
+            // A letter of no writing system meets no zone and is scaled at
+            // `s`.
+            assert_eq!(
+                face.fit('\u{05D0}', ppem).y(hebrew),
+                sixty_fourths(hebrew * grid.s),
+                "{at}"
+            );
+        }
+    }
+}
+
+#[test]
+fn horizontal_stems_land_on_the_grid_with_rounded_widths() {
+    use ZoneKind::*;
+    let mut glyphs = latin(1_000);
+    // An equals sign of a hairline 12 units thick and a bar 47 thick, near no
+    // zone.
+    glyphs.push(glyph(
+        &['='],
+        [block(60, 460, 200, 212), block(60, 460, 300, 347)].concat(),
+    ));
+    let face = Measured::new(1_000, &glyphs);
+    let standard = face
+        .analysis
+        .metrics(WritingSystem::Latin)
+        .horizontal_stem
+        .expect("the z's bars give the standard");
+    assert_eq!(standard, 60.0);
+    let (mut floored, mut snapped, mut kept) = (0, 0, 0);
+    for ppem in sizes() {
+        let grid = Grid::new(&face.analysis, WritingSystem::Latin, ppem);
+        let (baseline, x_height, cap) = (
+            grid.flat(Baseline),
+            grid.flat(XHeight),
+            grid.flat(CapHeight),
+        );
+        // Each stem by its glyph and edges, and where its fit puts them: a
+        // stem with an edge in a zone by that edge, the other its width from
+        // it — the z's bottom bar and the l's foot serif on the baseline, the
+        // z's top bar from the x-height and the Z's from the cap height.
+        let mut stems = vec![
+            ('z', 0.0, 70.0, (baseline, baseline + grid.across(70.0))),
+            ('l', 0.0, 40.0, (baseline, baseline + grid.across(40.0))),
+            ('z', 457.0, 517.0, (x_height - grid.across(60.0), x_height)),
+            ('Z', 620.0, 700.0, (cap - grid.across(80.0), cap)),
+        ];
+        // A stem in no zone by its centre: the H's crossbar and the equals
+        // sign's two bars.
+        for (c, low, high) in [
+            ('H', 320.0, 395.0),
+            ('=', 200.0, 212.0),
+            ('=', 300.0, 347.0),
+        ] {
+            let edges = centred(low, high, grid.across(high - low), grid.s_y);
+            stems.push((c, low, high, edges));
+        }
+        for (c, low, high, edges) in stems {
+            let fitted = face.fit(c, ppem);
+            let (bottom, top) = (fitted.y(low), fitted.y(high));
+            assert_eq!(
+                (bottom, top),
+                edges,
+                "{c}'s stem from {low} to {high} at {ppem}/64 px"
+            );
+            // Both edges on the grid, a whole number of pixels apart and at
+            // least one.
+            assert_eq!((bottom.fract(), top.fract()), (0.0, 0.0));
+            assert!(top - bottom >= 1.0);
+        }
+        // The hairline is held to a pixel where it rounds to none, and the
+        // crossbar, 75 units, snaps to the standard 60 where they are less
+        // than half a pixel apart.
+        if whole_pixel(12.0 * grid.s_y) == 0.0 {
+            floored += 1;
+        }
+        if (15.0 * grid.s_y) < 0.5 {
+            snapped += 1;
+        } else {
+            kept += 1;
+        }
+    }
+    assert!(floored > 0 && snapped > 0 && kept > 0);
+
+    // A face whose x-height is a fifth of an em: its x is a stem from the
+    // baseline to the x-height, each edge placed by its own zone, and the
+    // bottom moved down to hold a pixel where both round to one row.
+    let low = Measured::new(1_000, &[glyph(&['x'], block(40, 460, 0, 200))]);
+    let mut held = 0;
+    for ppem in [64, 128, 160, 192].into_iter().chain(sizes()) {
+        let grid = Grid::new(&low.analysis, WritingSystem::Latin, ppem);
+        let (baseline, x_height) = (grid.flat(Baseline), grid.flat(XHeight));
+        let x = low.fit('x', ppem);
+        assert_eq!(
+            (x.y(0.0), x.y(200.0)),
+            (baseline.min(x_height - 1.0), x_height),
+            "at {ppem}/64 px"
+        );
+        if x_height - 1.0 < baseline {
+            held += 1;
+        }
+    }
+    assert!(held > 0);
+}
+
+#[test]
+fn the_baseline_stays_on_the_grid() {
+    use ZoneKind::*;
+    for upem in [1_000u16, 2_048] {
+        let u = |v: i16| scaled(v, upem);
+        let d: Vec<Contour> = quadratic_d()
+            .into_iter()
+            .map(|contour| {
+                contour
+                    .into_iter()
+                    .map(|(x, y, on)| (u(x), u(y), on))
+                    .collect()
+            })
+            .collect();
+        let mut glyphs = latin(upem);
+        glyphs.extend([
+            // A D whose bars meet its bowl in curves with their control points
+            // on the bars' outer lines: its bottom is round by glyph analysis's
+            // rule, and stands on the baseline.
+            glyph(&['D'], d),
+            // Round bottoms 4 and 10 units below the baseline, the c's nearer
+            // the baseline than the reach of the o's and the e's nearer that
+            // reach, and a u's flat bottom 3 below it.
+            glyph(&['c'], ring(u(40), u(440), u(-4), u(525), u(70))),
+            glyph(&['e'], ring(u(40), u(440), u(-10), u(525), u(70))),
+            glyph(&['u'], block(u(60), u(480), u(-3), u(517))),
+        ]);
+        let face = Measured::new(upem, &glyphs);
+        let (mut kept, mut suppressed) = (0, 0);
+        for ppem in sizes() {
+            let at = format!("at {ppem}/64 px over {upem} units");
+            let grid = Grid::new(&face.analysis, WritingSystem::Latin, ppem);
+            let baseline = grid.zone(Baseline);
+            // The baseline, at 0, stays at 0, and so does every bottom
+            // standing on it: a stem's, a single edge's and the D's.
+            assert_eq!((baseline.flat, grid.flat(Baseline)), (0.0, 0.0));
+            for c in ['x', 'z', 'H', 'E', 'Z', 'I', 'b', 'd', 'h', 'k', 'l', 'D'] {
+                assert_eq!(face.fit(c, ppem).y(0.0), 0.0, "{c} {at}");
+            }
+            // A flat bottom inside the zone goes to its flat edge, and so does
+            // a round one nearer it than the zone's reach.
+            assert_eq!(face.fit('u', ppem).y(f64::from(u(-3))), 0.0, "{at}");
+            assert_eq!(face.fit('c', ppem).y(f64::from(u(-4))), 0.0, "{at}");
+            // A round bottom at the reach, or nearer it, goes to the
+            // overshoot where that is kept.
+            let round = grid.round(Baseline);
+            for (c, bottom) in [
+                ('o', baseline.reach()),
+                ('O', baseline.reach()),
+                ('e', f64::from(u(-10))),
+            ] {
+                assert_eq!(face.fit(c, ppem).y(bottom), round, "{c} {at}");
+            }
+            if round < 0.0 {
+                kept += 1;
+            } else {
+                suppressed += 1;
+            }
+            // The descender below it, at the same scale.
+            let descender = grid.zone(Descender).flat;
+            for c in ['p', 'q'] {
+                assert_eq!(
+                    face.fit(c, ppem).y(descender),
+                    grid.flat(Descender),
+                    "{c} {at}"
+                );
+            }
+        }
+        assert!(kept > 0 && suppressed > 0, "over {upem} units");
+    }
+}
+
+#[test]
+fn untouched_points_are_interpolated_between_fitted_edges() {
+    use ZoneKind::*;
+    let mut glyphs = latin(1_000);
+    glyphs.extend([
+        // An n of a column to the x-height and a ledge at 300: an edge in no
+        // zone and in no stem, so no fitted edge.
+        glyph(
+            &['n'],
+            vec![vec![
+                (40, 0, true),
+                (40, 517, true),
+                (240, 517, true),
+                (240, 300, true),
+                (460, 300, true),
+                (460, 0, true),
+            ]],
+        ),
+        // A v with a spike 123 units above the x-height and one 150 below
+        // the baseline, each tip on no edge.
+        glyph(
+            &['v'],
+            vec![vec![
+                (40, 0, true),
+                (40, 517, true),
+                (200, 517, true),
+                (250, 640, true),
+                (300, 517, true),
+                (460, 517, true),
+                (460, 0, true),
+                (300, 0, true),
+                (250, -150, true),
+                (200, 0, true),
+            ]],
+        ),
+        glyph(&['D'], quadratic_d()),
+    ]);
+    let face = Measured::new(1_000, &glyphs);
+    // The D drawn with cubics, as a CFF or Type 1 program draws it, fitted as
+    // the face's D.
+    let cubic = drawn(&cubic_d());
+    for ppem in sizes() {
+        let at = format!("at {ppem}/64 px");
+        let grid = Grid::new(&face.analysis, WritingSystem::Latin, ppem);
+        let (baseline, x_height) = (grid.flat(Baseline), grid.flat(XHeight));
+        // The o's sides, on the curve at 258, between its strokes' inner
+        // edges, each a stroke's width inside a round edge at its zone's
+        // overshoot.
+        let stroke = grid.across(80.0);
+        let lower = (68.0, grid.round(Baseline) + stroke);
+        let upper = (449.0, grid.round(XHeight) - stroke);
+        assert_eq!(
+            face.fit('o', ppem).y(258.0),
+            sixty_fourths(between(258.0, lower, upper)),
+            "{at}"
+        );
+        // The n's ledge, between the baseline and the x-height.
+        assert_eq!(
+            face.fit('n', ppem).y(300.0),
+            sixty_fourths(between(300.0, (0.0, baseline), (517.0, x_height))),
+            "{at}"
+        );
+        // The v's tips, beyond the outermost edges, each moving as its edge
+        // moved.
+        let v = face.fit('v', ppem);
+        assert_eq!(
+            v.y(640.0),
+            sixty_fourths(beyond(640.0, (517.0, x_height), grid.s_y)),
+            "{at}"
+        );
+        assert_eq!(
+            v.y(-150.0),
+            sixty_fourths(beyond(-150.0, (0.0, baseline), grid.s_y)),
+            "{at}"
+        );
+        // The cubic D's bowl, its handles off the curve and its points on it
+        // alike, between the inner edges of its bars, which stand on the
+        // baseline and hang from the cap height.
+        let bar = grid.across(100.0);
+        let lower = (100.0, baseline + bar);
+        let upper = (600.0, grid.flat(CapHeight) - bar);
+        let d = Fitted::new(&face.analysis, face.id('D'), &cubic, ppem);
+        for y in [185.0, 190.0, 350.0, 510.0, 515.0] {
+            assert_eq!(d.y(y), sixty_fourths(between(y, lower, upper)), "{y} {at}");
+        }
+    }
+}
+
+#[test]
+fn a_fit_that_cannot_be_made_answers_none() {
+    let face = Measured::new(1_000, &latin(1_000));
+    let (x, outline) = (face.id('x'), face.outline('x'));
+    assert!(face.analysis.fit(x, &outline, 12 * 64).is_some());
+    // A size that is no number of pixels above zero.
+    for ppem in [0, -64, i32::MIN] {
+        assert!(face.analysis.fit(x, &outline, ppem).is_none(), "{ppem}");
+    }
+    // A face of no em to take a size from.
+    for upem in [0.0, -1_000.0, f64::NAN, f64::INFINITY] {
+        let analysis = FaceAnalysis::measure(upem, &[], |_| None);
+        assert!(analysis.fit(0, &outline, 12 * 64).is_none(), "{upem}");
+    }
+    // A glyph with no segment: one that draws nothing, and a ring each of
+    // whose edges slants.
+    assert!(face.analysis.fit(x, &Outline::default(), 12 * 64).is_none());
+    let diamond = |c: f64, a: f64| {
+        vec![
+            (c + a, c + a, true),
+            (c, c + 2.0 * a, false),
+            (c - a, c + a, true),
+            (c - 2.0 * a, c, false),
+            (c - a, c - a, true),
+            (c, c - 2.0 * a, false),
+            (c + a, c - a, true),
+            (c + 2.0 * a, c, false),
+        ]
+    };
+    let ring = drawn(&[diamond(500.0, 200.0), reversed(diamond(500.0, 120.0))]);
+    assert!(face.analysis.fit(x, &ring, 12 * 64).is_none());
+    // A point that is not finite, in a contour the analysis passes over
+    // beside one it reads.
+    let square = |side: f64| {
+        vec![
+            (0.0, 0.0, true),
+            (side, 0.0, true),
+            (side, side, true),
+            (0.0, side, true),
+        ]
+    };
+    for wild in [f64::NAN, f64::INFINITY] {
+        let outline = drawn(&[square(wild), square(100.0)]);
+        assert!(face.analysis.fit(x, &outline, 12 * 64).is_none(), "{wild}");
+    }
+    // A point that lands past 26.6's range: a square 2 000 units across at
+    // the largest size a request can carry, which fits at 12 pixels an em.
+    let plain = FaceAnalysis::measure(1_000.0, &[], |_| None);
+    let large = drawn(&[square(2_000.0)]);
+    assert!(plain.fit(0, &large, 12 * 64).is_some());
+    assert!(plain.fit(0, &large, i32::MAX).is_none());
 }
