@@ -2286,6 +2286,89 @@ fn a_cff2_program_outlines_its_glyphs() {
     );
 }
 
+/// The committed CFF2 face and its `CFF2` table.
+fn committed_cff2() -> (Sfnt<'static>, Cff2<'static>) {
+    static FACE: &[u8] = include_bytes!("variable/variable-cff2.otf");
+    let sfnt = Sfnt::parse(FACE).expect("an sfnt");
+    let table = sfnt
+        .table(u32::from_be_bytes(*b"CFF2"))
+        .expect("a CFF2 table");
+    let cff2 = Cff2::parse(table).expect("it reads");
+    (sfnt, cff2)
+}
+
+/// **A CFF2 glyph declares its stems** (`docs/design/hinting.md`, "Which
+/// glyphs are unhinted"), as a CFF glyph is asked: of the plain face, the
+/// glyph whose `hstemhm` and hint mask declare nine stems, one of them
+/// implicit, declares hints, and every other — an empty `.notdef`, boxes and
+/// a curve through local and global subroutines, the curve operators —
+/// declares none; of the committed face, its letters, whose stems, masks and
+/// a hint mask's implicit `vstem` sit in charstrings and subroutines that
+/// blend, declare hints, and its `.notdef`, full stop and colon none. A glyph
+/// the table does not have declares nothing.
+#[test]
+fn a_cff2_glyph_declares_its_stems() {
+    for fd_select in [None].into_iter().chain(fd_selects().into_iter().map(Some)) {
+        let table = plain_cff2(fd_select.clone());
+        let cff2 = Cff2::parse(&table).expect("a CFF2 table");
+        let declared: Vec<bool> = (0u16..8).map(|glyph| cff2.declares_hints(glyph)).collect();
+        assert_eq!(
+            declared,
+            [false, false, false, false, true, false, false, false],
+            "{fd_select:?}"
+        );
+        assert!(!cff2.declares_hints(8), "past the glyphs");
+    }
+
+    let (sfnt, cff2) = committed_cff2();
+    for (c, hinted) in [
+        ('H', true),
+        ('I', true),
+        ('O', true),
+        ('.', false),
+        (':', false),
+    ] {
+        let glyph = sfnt.glyph_for_char(c).expect("the face covers it");
+        assert_eq!(cff2.declares_hints(glyph), hinted, "{c:?}");
+    }
+    assert!(!cff2.declares_hints(0), ".notdef");
+}
+
+/// **A CFF2 face is measured through its `cmap`** for the autohinter
+/// (`FaceAnalysis::of_cff2`): a CFF2 table names no glyph, so the committed
+/// face's letters are reached through its `cmap`, each glyph its character's
+/// writing system, and its zones are its default instance's — the Latin
+/// baseline at the bottom of its `H` and the cap height at the top, the
+/// round `O` past both — at the thousand units an em its font matrix states.
+#[test]
+fn a_cff2_face_is_measured_through_its_cmap() {
+    use tinker_pdf_font::autohint::{FaceAnalysis, WritingSystem, ZoneKind};
+    let (sfnt, cff2) = committed_cff2();
+    let analysis = FaceAnalysis::of_cff2(&sfnt, &cff2);
+    assert_eq!(analysis.units_per_em(), 1000.0);
+    let h = sfnt.glyph_for_char('H').expect("H");
+    let o = sfnt.glyph_for_char('O').expect("O");
+    for glyph in [h, o, sfnt.glyph_for_char('I').expect("I")] {
+        assert_eq!(analysis.system_of(glyph), Some(WritingSystem::Latin));
+    }
+    let (_, bottom, _, top) = cff2
+        .outline(h)
+        .expect("an outline")
+        .bounds()
+        .expect("a box");
+    let (_, o_bottom, _, o_top) = cff2
+        .outline(o)
+        .expect("an outline")
+        .bounds()
+        .expect("a box");
+    let latin = analysis.metrics(WritingSystem::Latin);
+    let zone = |kind| latin.zone(kind).expect("a zone");
+    assert_eq!(zone(ZoneKind::Baseline).flat, bottom);
+    assert_eq!(zone(ZoneKind::CapHeight).flat, top);
+    assert!(o_bottom < bottom && o_top > top, "the O overshoots the H");
+    assert!(latin.zone(ZoneKind::XHeight).is_none(), "no x, z or o");
+}
+
 /// Two item variation data subtables, as CFF2 holds them: region indices
 /// and no rows. The first names two regions, the second three.
 fn cff2_store() -> Vec<u8> {

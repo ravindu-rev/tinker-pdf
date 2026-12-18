@@ -77,13 +77,18 @@ over its Top DICT's font matrix's `a` units an em, each outline in those units
 that states another scale); `FaceAnalysis::of_opentype` an `OTTO` face's CFF
 so, its characters reached through its `cmap` as well as its names; and
 `FaceAnalysis::of_type1` a Type 1 program's glyph names and charstrings at one
-over its font matrix's `a`. Which glyphs are the autohinter's is the design's
+over its font matrix's `a`; and `FaceAnalysis::of_cff2` a `CFF2` face at its
+default instance, its characters reached through its `cmap`, since a CFF2
+table names no glyph, and its charstrings with every `blend` at its default
+(`Cff2::outline`) at one over its Top DICT's font matrix's `a`. Which glyphs are the autohinter's is the design's
 definition: `autohint::is_unhinted` answers for a TrueType glyph — its face
 carries neither `fpgm` nor `prep`, an empty table carrying nothing, and the
 glyph no program, a composite none of its own and none in a component it
-assembles — and `Cff::declares_hints` and `Type1::declares_hints` say whether a
-glyph declares a stem or an edge hint, in its charstring or a subroutine it
-calls, whatever its font matrix and at no size; a `seac` glyph declares what
+assembles — and `Cff::declares_hints`, `Cff2::declares_hints` and
+`Type1::declares_hints` say whether a glyph declares a stem or an edge hint,
+in its charstring or a subroutine it calls, whatever its font matrix, at no
+size and, for a CFF2 glyph, at its default instance, since a blend moves a
+stem's edges and never whether it is declared; a `seac` glyph declares what
 its two components declare.
 `GlyphAnalysis` reads a glyph's contours as the polygons through their points,
 splits them into horizontal and vertical segments by direction and length,
@@ -216,7 +221,22 @@ draws every glyph as it does without hints.
 **OpenType/CFF** (the `OTTO` tag). `Sfnt::parse` accepts an `OTTO` face, and
 a face with no `glyf` routes its `CFF ` table into the CFF path. Without that
 routing such a font would parse, find no `glyf`, and draw every glyph as an
-empty outline that reads as a legitimate space.
+empty outline that reads as a legitimate space. A face with neither, whose
+outlines are in `CFF2`, routes that table to the CFF2 reader and is drawn at
+its default instance, every `blend` at its default, since a PDF names no
+other instance ([design](../design/variable-fonts.md), "Glyph selection"). A
+CFF2 program names no glyph and maps no code, so a simple font selects
+through the face's `cmap`, as 9.6.6.4 has a TrueType font do, the code itself
+guessed where the `cmap` reaches nothing; and a composite font reads its CID
+as the glyph index, as 9.7.4.2 reads a CFF that is not CID-keyed, a CID past
+the program's glyphs drawing `.notdef` and reporting. Each glyph is
+`Cff2::outline` scaled by the Top DICT's font matrix. `to_svg` and the
+subsetter's glyph-usage walk choose the glyph the renderer draws; the
+subsetter, which rewrites CFF only, keeps a CFF2 program whole and names it
+(`UntouchedReason::ProgramNotRebuildable`). `variable_fonts.rs` holds the
+committed CFF2 face's glyphs to their default outlines' boxes in both kinds of
+font, the composite font's page to its static default instance's byte for
+byte, and the face kept whole on a rewrite.
 
 **Vertical metrics** (the `vhea`, `vmtx` and `VORG` clauses).
 `Sfnt::vertical_advance` and `Sfnt::top_side_bearing` read `vmtx` the way
@@ -3042,7 +3062,9 @@ corpora already vendored here. So every name stays on the list.
   every blend's defaults in charstrings, subroutines and Private DICTs under
   both a glyph's and a Private DICT's `vsindex`; every refusal by name; and
   every truncation and single-byte change of two faces read or refused
-  without a panic. Every `cff.rs` and `cff_subset/tests.rs` test holds
+  without a panic. Which glyphs declare stems, of the plain face and of the
+  committed one, and the committed face measured for the autohinter through
+  its `cmap` at its default instance. Every `cff.rs` and `cff_subset/tests.rs` test holds
   unchanged. At an instance, at every named instance and at coordinates no
   instance names: each subtable's scalars, each glyph's outline — two values
   blended at once, `vsindex` switching the subtable in a charstring and in a
@@ -3240,6 +3262,17 @@ corpora already vendored here. So every name stays on the list.
 - `crates/tinker-pdf/tests/composite_fonts.rs` — the CID selects glyph and
   advance together; `/CIDToGIDMap` in both forms; `.notdef` plus report for a
   CID the font does not carry.
+- `crates/tinker-pdf/tests/variable_fonts.rs` — the committed variable faces
+  embedded in a PDF and drawn at their default instance: the CFF2 face's `H`
+  inking its default outline's box and not its heaviest instance's; its
+  letters and colon chosen through the `cmap` in a simple font and by CID in a
+  composite one, the composite page byte for byte its static default
+  instance's, and a CID past its glyphs `.notdef`, reported; the `glyf` face
+  drawing its `glyf` outline, its `gvar` unread, as its static default
+  instance does; under `FontOrAuto` the CFF2 `.notdef`, which declares no
+  stem, autohinted with the face measured once, and its `H` drawn unhinted,
+  under `Font` neither; and the CFF2 program kept whole on a rewrite in both
+  kinds of font, the saved page drawing what it drew.
 - `crates/tinker-pdf/tests/cmap_inheritance.rs` — `usecmap` and `/UseCMap`
   merge order, the depth cap, and cycle refusal, at the rendered-page level.
 - `crates/tinker-pdf/tests/predefined_cmap_rendering.rs` and

@@ -24,6 +24,7 @@
 //! from zero, as [`fixed`] rounds.
 
 use crate::cff::Cff;
+use crate::cff2::Cff2;
 use crate::encoding::glyph_name_to_char;
 use crate::glyf;
 use crate::hint::fixed;
@@ -406,6 +407,20 @@ impl FaceAnalysis {
         chars.extend(cff_names(cff));
         FaceAnalysis::measure(cff_units_per_em(cff), &chars, |glyph| {
             cff_outline(cff, glyph)
+        })
+    }
+
+    /// A `CFF2`-flavoured face measured at its default instance, the one a
+    /// PDF draws it at (`docs/design/variable-fonts.md`, "Glyph
+    /// selection"): its characters reached through the face's `cmap`
+    /// ([`Sfnt::char_map`]), since a CFF2 table names no glyph; its outlines
+    /// read from its charstrings with every `blend` at its default
+    /// ([`Cff2::outline`]), in font units, at the units per em its Top
+    /// DICT's font matrix states, `1 / a`.
+    #[must_use]
+    pub fn of_cff2(sfnt: &Sfnt, cff2: &Cff2) -> FaceAnalysis {
+        FaceAnalysis::measure(1.0 / cff2.font_matrix()[0], &sfnt.char_map(), |glyph| {
+            cff2.outline(glyph).ok()
         })
     }
 

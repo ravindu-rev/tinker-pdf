@@ -37,7 +37,7 @@ use std::collections::BTreeMap;
 
 use crate::cff::{
     bias, dict_get, dict_token, Blend, Charstring, Command, DictToken, Flavour, Index,
-    IndexRefusal, Machine, Private, Stop, Subroutines, CFF2_MAX_OPERANDS,
+    IndexRefusal, Machine, Private, Recording, Stop, Subroutines, CFF2_MAX_OPERANDS,
 };
 use crate::cff_subset::charstring_int;
 use crate::outline::Outline;
@@ -587,6 +587,49 @@ impl<'a> Cff2<'a> {
         machine: &mut Machine,
     ) -> Result<(), Cff2Error> {
         self.run(glyph, outline, machine, None)
+    }
+
+    /// Whether a glyph declares a stem or an edge hint — an `hstem`, a
+    /// `vstem`, their `hm` forms or the stems a `hintmask` implies, in its
+    /// charstring or a subroutine it calls — as
+    /// [`crate::cff::Cff::declares_hints`] asks of a CFF glyph
+    /// (`docs/design/hinting.md`, "Which glyphs are unhinted"), its
+    /// charstring run at the default instance: a blend moves a stem's edges,
+    /// never whether it is declared. A glyph that declares none is the
+    /// autohinter's; no fitter here reads a CFF2 glyph's hints, so one that
+    /// declares any draws unhinted. False for a glyph the table does not
+    /// have and one whose Font DICT it does not hold.
+    #[must_use]
+    pub fn declares_hints(&self, glyph: u16) -> bool {
+        let Ok(private) = self.private_for(glyph) else {
+            return false;
+        };
+        let Some(charstring) = self.charstrings.get(usize::from(glyph)) else {
+            return false;
+        };
+        // Drawn into an outline, so the run goes to the charstring's end.
+        let mut outline = Outline::default();
+        let mut stack = Vec::with_capacity(CFF2_MAX_OPERANDS);
+        let mut recording = Recording::new(1.0);
+        {
+            let mut ctx = Charstring::new(
+                Flavour::Cff2,
+                Subroutines {
+                    global: &self.global_subrs,
+                    global_bias: self.global_bias,
+                    private,
+                },
+                Some(&mut outline),
+                &mut stack,
+                Some(Blend {
+                    region_counts: &self.region_counts,
+                    scalars: None,
+                }),
+            )
+            .hinted(&mut recording);
+            ctx.run_glyph(charstring);
+        }
+        !recording.hints.stems.is_empty()
     }
 
     /// Runs a glyph under a `blend` reading `scalars`, the default's none.

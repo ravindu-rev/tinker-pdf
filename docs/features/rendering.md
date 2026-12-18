@@ -1771,14 +1771,15 @@ and the program and rule, `GlyphProgram:PointIndex`, once a render for each
 font and reason; a run the render's cancellation ended is kept nowhere.
 Under `Font` a glyph of a face that carries no hints — a TrueType glyph with
 no program of a face with neither `fpgm` nor `prep`
-(`autohint::is_unhinted`), and a CFF or Type 1 glyph that declares no stem
-and no edge hint (`Cff::declares_hints`, `Type1::declares_hints`) — draws
-unhinted; under `FontOrAuto` the autohinter answers for it
+(`autohint::is_unhinted`), and a CFF, CFF2 or Type 1 glyph that declares no
+stem and no edge hint (`Cff::declares_hints`, `Cff2::declares_hints`,
+`Type1::declares_hints`) — draws unhinted; under `FontOrAuto` the autohinter
+answers for it
 ([fonts](fonts.md), `autohint`), and never for a glyph of a face that carries
 hints, which `FontOrAuto` fits as `Font` does. The face — the document's own
 program or a substitute's — is measured once a resource scope, from its own
 `cmap` or glyph names and outlines (`FaceAnalysis::of_truetype`, `of_cff`,
-`of_opentype`, `of_type1`), kept beside the outlines and counted
+`of_opentype`, `of_type1`, `of_cff2`), kept beside the outlines and counted
 (`Stats::faces_analysed`); the glyph is fitted at the request's pixels per em
 from its outline in its face's units (`FaceAnalysis::fit`), its x-height on a
 whole pixel, its stems whole pixels wide, and its answer kept beside the

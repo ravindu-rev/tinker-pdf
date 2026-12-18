@@ -26,7 +26,8 @@ use tinker_pdf_filters::{
 use tinker_pdf_font::autohint::{self, FaceAnalysis};
 use tinker_pdf_font::cmap::collection_character;
 use tinker_pdf_font::{
-    base_glyph_name, cff::Cff, glyf, hint, substitute_glyph, BaseEncoding, Outline, Sfnt, Type1,
+    base_glyph_name, cff::Cff, glyf, hint, substitute_glyph, BaseEncoding, Cff2, Outline, Sfnt,
+    Type1,
 };
 use tinker_pdf_pool::{Executor, Parallelism};
 use tinker_pdf_raster::canvas::{Canvas, Color};
@@ -177,6 +178,8 @@ const TAG_PREP: u32 = u32::from_be_bytes(*b"prep");
 const TAG_GLYF: u32 = u32::from_be_bytes(*b"glyf");
 /// `CFF `, the table an `OTTO` face's outlines are in.
 const TAG_CFF: u32 = u32::from_be_bytes(*b"CFF ");
+/// `CFF2`, the table a variable `OTTO` face's outlines are in.
+const TAG_CFF2: u32 = u32::from_be_bytes(*b"CFF2");
 
 /// A decoded image, or the codec that could not decode it, and the damage the
 /// decode tolerated as `(name, what was tolerated)`.
@@ -7965,7 +7968,16 @@ impl PageResources {
                         return self.cff_outline(&cff, glyph);
                     }
                 }
-                return None;
+                // A variable face's outlines in `CFF2`, drawn at the default
+                // instance, since a PDF names no other
+                // (`docs/design/variable-fonts.md`, "Glyph selection").
+                let cff2 = Cff2::parse(sfnt.table(TAG_CFF2)?).ok()?;
+                let glyph = if substituted {
+                    self.substituted_glyph(&program, Some(&sfnt), None, font, name, code)
+                } else {
+                    self.cff2_selection(&sfnt, &cff2, font, name, code)?.glyph
+                };
+                return cff2_outline(&cff2, glyph);
             }
 
             let glyph = if substituted {
@@ -8108,8 +8120,12 @@ impl PageResources {
     /// is the autohinter's under `FontOrAuto` ([`PageResources::autohinted`]);
     /// one that declares any and that the fitter cannot fit, and a program
     /// that is neither, draw from their em outline with nothing to say under
-    /// either. Drawn whole or empty, a fitted glyph keeps the render's own
-    /// rule, its answer carrying no scan control.
+    /// either. A `CFF2` glyph, whose hints no fitter here reads, is the
+    /// autohinter's under `FontOrAuto` where it declares none
+    /// (`Cff2::declares_hints`), measured at the default instance it is drawn
+    /// at, and draws from its em outline otherwise. Drawn whole or empty, a
+    /// fitted glyph keeps the render's own rule, its answer carrying no scan
+    /// control.
     fn fit_declared(
         &self,
         font_id: u64,
@@ -8148,8 +8164,32 @@ impl PageResources {
                 );
             }
             cff.hinted_outline(glyph, ppem)
-        } else if sfnt.is_some() {
-            None
+        } else if let Some(sfnt) = &sfnt {
+            // No fitter here reads a `CFF2` glyph's hints
+            // (`docs/design/hinting.md`, "Which glyphs are unhinted"): one
+            // that declares none is the autohinter's under `FontOrAuto`, and
+            // one that declares any draws from its em outline under either.
+            let Some(cff2) = sfnt
+                .table(TAG_CFF2)
+                .and_then(|table| Cff2::parse(table).ok())
+                .filter(|_| auto)
+            else {
+                return Fit::Unhinted;
+            };
+            let glyph = if substituted {
+                substitute_choice(program, Some(sfnt), None, font, code).glyph
+            } else {
+                match self.cff2_selection(sfnt, &cff2, font, name, code) {
+                    Some(selection) => selection.glyph,
+                    None => return Fit::Unhinted,
+                }
+            };
+            if cff2.declares_hints(glyph) {
+                return Fit::Unhinted;
+            }
+            return self.autohinted(font_id, glyph, cff2.outline(glyph).ok(), size, || {
+                FaceAnalysis::of_cff2(sfnt, &cff2)
+            });
         } else {
             let Some(type1) = self.type1_program(&found, program, substituted) else {
                 return Fit::Unhinted;
@@ -8397,8 +8437,12 @@ impl PageResources {
 
         if let Some(sfnt) = Sfnt::parse(&program) {
             if sfnt.table(0x676C_7966).is_none() {
-                let cff = Cff::parse(sfnt.table(0x4346_4620)?)?;
-                return Some(self.cff_selection(&cff, font, name, code));
+                if let Some(cff) = sfnt.table(0x4346_4620).and_then(Cff::parse) {
+                    return Some(self.cff_selection(&cff, font, name, code));
+                }
+                // As [`PageResources::extract_outline`] reads one.
+                let cff2 = Cff2::parse(sfnt.table(TAG_CFF2)?).ok()?;
+                return self.cff2_selection(&sfnt, &cff2, font, name, code);
             }
             return self.sfnt_selection(&sfnt, font, name, code);
         }
@@ -8514,6 +8558,40 @@ impl PageResources {
             self.report_unresolved_glyph(resource);
         }
         glyph
+    }
+
+    /// Which glyph of a `CFF2` program a code selects
+    /// (`docs/design/variable-fonts.md`, "Glyph selection"). A CFF2 program
+    /// carries no charset, encoding or glyph names, so a simple font selects
+    /// through the face's `cmap`, as 9.6.6.4 has a TrueType font do, the
+    /// code itself guessed where the `cmap` reaches nothing, as
+    /// [`PageResources::sfnt_selection`] guesses; and a composite font reads
+    /// its CID as the glyph index, as 9.7.4.2 reads a CFF that is not
+    /// CID-keyed. That reading names every glyph there is, so a CID past the
+    /// program's glyphs draws `.notdef` and reports, as
+    /// [`PageResources::cid_glyph`] does for a CID its map does not name.
+    fn cff2_selection(
+        &self,
+        sfnt: &Sfnt<'_>,
+        cff2: &Cff2<'_>,
+        font: &cos_font::Font,
+        name: &[u8],
+        code: u32,
+    ) -> Option<Selection> {
+        if font.kind() == cos_font::FontKind::Type0 {
+            let cid = font.cid_of(code);
+            let glyph = u16::try_from(cid)
+                .ok()
+                .filter(|glyph| usize::from(*glyph) < cff2.glyph_count());
+            return Some(Selection::stated(glyph.unwrap_or_else(|| {
+                self.report_unresolved_glyph(name);
+                0
+            })));
+        }
+        if let Some(glyph) = simple_glyph_by_cmap(sfnt, font, code) {
+            return Some(Selection::stated(glyph));
+        }
+        Some(Selection::guessed(u16::try_from(code).ok()?))
     }
 
     /// One glyph of a CFF program, once [`PageResources::cff_selection`] has
@@ -11803,6 +11881,16 @@ pub(crate) fn type1_selection(
     } else {
         Selection::guessed(drawn)
     })
+}
+
+/// One glyph of a `CFF2` program at its default instance, in text space: its
+/// charstring's outline with every `blend` at its default, scaled by the Top
+/// DICT's font matrix as [`PageResources::cff_outline`] scales a CFF's.
+/// `None` for a glyph the program does not have and one whose charstring it
+/// refuses by name.
+fn cff2_outline(cff2: &Cff2<'_>, glyph: u16) -> Option<Outline> {
+    let outline = cff2.outline(glyph).ok()?;
+    Some(scale(&outline, cff2.font_matrix()[0]))
 }
 
 /// Scales an outline from font units into em units.
