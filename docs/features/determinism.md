@@ -168,7 +168,18 @@ regions, counter group and flex are fitted by `stem_hints` at its size
 application"). Before its hash is compared the page is held to its ink
 floor, to report no warning, and to differ from the same page drawn
 unhinted, so a glyph the fitter stopped reaching fails rather than becoming
-the pin.
+the pin. Beside it, `autohinted_text_is_stable_across_targets` pins the page
+`autohint_support` builds byte by byte: `Hlnoxz` in a face that carries no
+hints, as a TrueType face with no `fpgm`, `prep` or glyph program, a bare CFF,
+an `OTTO` face, a CID-keyed CFF and a Type 1 program, none of whose glyphs
+declares a stem, a line at each size from 8 to 16 points, drawn at 1x with
+`hinting` set to `FontOrAuto`, so each face is measured from its own outlines
+and each glyph's stems, zones, curves and the points between them are fitted
+by the autohinter at its size ([design/hinting.md](../design/hinting.md), "An
+autohinter"). Before its hash is compared the page is held to its ink floor,
+to report no warning, to measure each of its five faces once, and to differ
+from the same page drawn unhinted, so a glyph the autohinter stopped reaching
+fails rather than becoming the pin.
 `hyphenation` is the first page of a book generated in the test, one
 chapter in British English whose paragraph of long words is set in
 `hyphens: auto`, opened at 288 × 360 points: its lines break at the vendored
@@ -693,7 +704,8 @@ not green".
 `determinism.rs`'s render fingerprints, at eight bits and at sixteen, and the
 same pages drawn in bands, the
 patched page's, its page of CFF and Type 1 glyphs fitted by the hints they
-declare, its SVG output's hashes, its three synthesised documents' byte
+declare, its page of a face that carries no hints fitted by the autohinter,
+its SVG output's hashes, its three synthesised documents' byte
 hashes and its rewrite with embedded faces, the bytes the default save
 writes for a page over a Type 1 font it cuts down and the bytes a save asked
 to convert Type 1 programs writes for the same page, its program a cut CFF,

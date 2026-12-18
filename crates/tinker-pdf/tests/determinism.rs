@@ -74,6 +74,8 @@ mod type1_support;
 
 mod postscript_support;
 
+mod autohint_support;
+
 mod colour_support;
 mod epub_support;
 
@@ -3485,6 +3487,75 @@ fn postscript_hinting_is_stable_across_targets() {
          fit changed deliberately, `cff_type1_hinting.rs` and the font crate's \
          `stem_hints` tests say what each glyph is now; then paste:\n\n\
          const POSTSCRIPT_HINTING: &str = \"{hash}\";\n"
+    );
+}
+
+/// The fingerprint of `autohint_support`'s text page drawn with the
+/// autohinter ([`autohinted_text_is_stable_across_targets`]).
+const AUTOHINTED_TEXT: &str = "2519d100b74d56d8648865bd42cb0aadde8fc541e4e2d8169bfe7bbbdc3caa10";
+
+/// The least ink the autohinted text page paints: below it, the page is
+/// measuring less than it claims.
+const AUTOHINTED_TEXT_INK: usize = 5000;
+
+/// **The autohinter renders alike on every target** (FT-04d.7):
+/// `autohint_support`'s text page — `Hlnoxz` in a face that carries no
+/// hints, as a TrueType face, a bare CFF, an `OTTO` face, a CID-keyed CFF and
+/// a Type 1 program, a line at each size from 8 to 16 pixels, each origin at
+/// a phase of its own — drawn at 1x with `hinting` set to `FontOrAuto`, so
+/// each face is measured from its own outlines and each glyph's stems,
+/// zones, curves and the points between them are fitted by
+/// `tinker_pdf_font::autohint` at its size and stood on the whole pixel its
+/// origin rounds to, then hashed with its dimensions. The page is held first
+/// to its ink floor, to report no warning, to measure each of its five faces
+/// once, and to differ from the same page drawn unhinted, so a glyph the
+/// autohinter stopped reaching — drawn from its em outline, as stable as
+/// anything — fails here rather than becoming the pin.
+#[test]
+fn autohinted_text_is_stable_across_targets() {
+    let document = Document::open(autohint_support::text_page()).expect("it opens");
+    let page = document.page(0).expect("a page");
+    let options = RenderOptions {
+        hinting: Hinting::FontOrAuto,
+        stats: true,
+        ..RenderOptions::default()
+    };
+    let hinted = page.render(&options);
+    assert!(hinted.warnings.is_empty(), "{:?}", hinted.warnings);
+    assert_eq!(
+        hinted.stats.map(|stats| stats.faces_analysed),
+        Some(5),
+        "each of the page's five faces is measured once"
+    );
+    let drawn = ink(&hinted);
+    assert!(
+        drawn >= AUTOHINTED_TEXT_INK,
+        "the autohinted text page painted {drawn} pixels, fewer than the \
+         {AUTOHINTED_TEXT_INK} it is supposed to: it is measuring less than it \
+         claims, and its fingerprint is not evidence about anything until that \
+         is fixed"
+    );
+    let unhinted = page.render(&RenderOptions {
+        hinting: Hinting::Off,
+        ..options.clone()
+    });
+    assert_ne!(
+        hinted.data, unhinted.data,
+        "the autohinter moves the page's pixels"
+    );
+    let mut input = Vec::with_capacity(hinted.data.len() + 8);
+    input.extend_from_slice(&hinted.width.to_be_bytes());
+    input.extend_from_slice(&hinted.height.to_be_bytes());
+    input.extend_from_slice(&hinted.data);
+    let hash = sha(&input);
+    assert_eq!(
+        hash, AUTOHINTED_TEXT,
+        "the autohinted text page renders otherwise ({drawn} pixels inked). If \
+         two targets disagree, this is a determinism bug -- find the arithmetic \
+         that is not target-stable, do not update the pin. If the fit changed \
+         deliberately, `autohinting.rs` and the font crate's `autohint` tests \
+         say what each glyph is now; then paste:\n\n\
+         const AUTOHINTED_TEXT: &str = \"{hash}\";\n"
     );
 }
 

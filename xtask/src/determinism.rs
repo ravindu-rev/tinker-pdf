@@ -213,6 +213,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "postscript_hinting_is_stable_across_targets",
     },
+    // A page of a face that carries no hints, in TrueType, CFF and Type 1
+    // programs, drawn by the autohinter at 8 to 16 pixels an em (FT-04d.7).
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "autohinted_text_is_stable_across_targets",
+    },
     // The render options' pinned hashes.
     Fingerprint {
         file: "crates/tinker-pdf/tests/render_options.rs",
