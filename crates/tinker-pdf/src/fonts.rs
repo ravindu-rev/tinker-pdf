@@ -705,6 +705,58 @@ pub(crate) fn effective(supplied: Option<Arc<dyn FontProvider>>) -> Option<Arc<d
     }
 }
 
+/// The faces a document draws the fonts it does not embed with: the
+/// provider it asks — the host's, chained before the bundled faces in a
+/// build that carries them ([`effective`]) — and whether a face the provider
+/// substitutes is drawn metric-matched (`docs/design/metric-substitution.md`,
+/// "The switch").
+///
+/// What every page and every resource scope of the document is handed in
+/// place of the bare provider, so a scope that draws a substituted glyph
+/// draws it under the document's setting, and a scope a cache keeps keeps the
+/// setting its glyphs were drawn under.
+pub(crate) struct Faces {
+    /// The provider, made effective.
+    provider: Arc<dyn FontProvider>,
+    /// Whether a substituted glyph is fitted, sheared, scaled and emboldened.
+    metric_matching: bool,
+}
+
+impl Faces {
+    /// The faces a document with `supplied` draws by, `metric_matching` its
+    /// switch: `None` where no provider answers at all.
+    pub(crate) fn of(
+        supplied: Option<Arc<dyn FontProvider>>,
+        metric_matching: bool,
+    ) -> Option<Arc<Faces>> {
+        effective(supplied).map(|provider| {
+            Arc::new(Faces {
+                provider,
+                metric_matching,
+            })
+        })
+    }
+
+    /// These faces with the switch set to `metric_matching`.
+    pub(crate) fn matching(&self, metric_matching: bool) -> Faces {
+        Faces {
+            provider: Arc::clone(&self.provider),
+            metric_matching,
+        }
+    }
+
+    /// Whether a substituted glyph is drawn metric-matched.
+    pub(crate) fn metric_matching(&self) -> bool {
+        self.metric_matching
+    }
+}
+
+impl FontProvider for Faces {
+    fn substitute(&self, request: &FontRequest) -> Option<Arc<Vec<u8>>> {
+        self.provider.substitute(request)
+    }
+}
+
 /// The most bytes a WOFF or WOFF 2.0 container is unpacked to before its
 /// faces are described: the bound [`crate::FontMetrics`] and the EPUB reader
 /// hold a container to.

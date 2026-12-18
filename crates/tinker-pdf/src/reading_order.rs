@@ -1225,7 +1225,7 @@ impl Iterator for InferredPages {
 /// neighbours' (`docs/design/performance.md`, P-02, "Batch inference").
 struct Batch {
     doc: Arc<CosDocument>,
-    fonts: Option<Arc<dyn crate::FontProvider>>,
+    fonts: Option<Arc<crate::fonts::Faces>>,
     options: InferenceOptions,
     /// Whether the document carries a structure tree.
     tagged: bool,
@@ -1247,7 +1247,7 @@ struct Batch {
 impl Batch {
     fn new(
         doc: &Arc<CosDocument>,
-        fonts: Option<&Arc<dyn crate::FontProvider>>,
+        fonts: Option<&Arc<crate::fonts::Faces>>,
         options: InferenceOptions,
         end: u32,
         work: Option<Arc<Work>>,

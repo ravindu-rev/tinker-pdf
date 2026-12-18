@@ -809,6 +809,34 @@ design names reaches by the first two routes, in either writing mode, and
 what each candidate costs to store and to make ready; its counts and sizes
 are `crates/tinker-pdf-font/tests/cjk_coverage.tsv`.
 
+**Metric-matched substitution** ([design](../design/metric-substitution.md)).
+`OpenOptions::with_metric_matching` and `Document::with_metric_matching` turn
+it on, `Document::metric_matching` says whether it is, and it is **off by
+default** (ruling 23, H-147). The switch is the document's, as its provider
+is, and travels with the provider into every page and resource scope, so
+renders, tiles and bands, display lists, command streams, the page analysis
+and `to_svg` draw a substitute one way; a document with a cache budget whose
+switch changes is handed back with a cache of its own. On, each glyph a
+substituted face draws for a font that writes horizontally is **fitted**: its
+outline, whichever reader drew it — `glyf`, `CFF `, `CFF2` or Type 1 — has
+each point, on and off the curve, moved to `x' = (x / a) × w` about the glyph
+origin, `a` the face's own advance in em — `hmtx`'s over the units per em for
+an sfnt, the charstring's width times the font matrix's `a` for a bare CFF or
+a Type 1 program, each by the factor its outline is scaled by — and `w` the
+width the document states, `/Widths`, `/W` or a standard face's published
+width, over 1000. The division comes first, so a point at the advance's end
+lands on the width exactly, and the pen, which moves by the stated width,
+finds the glyph's advance box ending where it moves to. A default width —
+`/MissingWidth`, `/DW`, an approximated standard-14 width — fits nothing, nor
+does an advance or a width that is not positive and finite, nor a glyph the
+face already advances by the stated width; such a glyph is drawn as the face
+draws it. An embedded program is never transformed, a Type 3 font is never
+substituted, and a vertical font's glyphs are drawn as the face draws them.
+A glyph the switch changes is drawn from its transformed em outline,
+unhinted, whatever `RenderOptions::hinting` says; one it leaves is hinted as
+before. The fit is per glyph in glyph space, so a tile draws the page's glyph
+(ruling 5). Off, every page draws as before.
+
 **Writing** (9.9). `DocumentBuilder::add_embedded_font` and `add_cid_font`
 embed a TrueType, an `OpenType/CFF` face or a bare CFF program, with widths
 taken from the program's own `hmtx` — or, for a bare CFF, from its charstrings
@@ -3065,6 +3093,17 @@ corpora already vendored here. So every name stays on the list.
   font is reported once with its key; a `/CIDFontType0` draws nothing; and a
   save leaves each program whole and named. `determinism.rs` fingerprints the
   page.
+- `crates/tinker-pdf/tests/metric_substitution.rs` — metric matching over
+  faces built in `tests/matching_support/`, each glyph's outline read to the
+  bit from the page's command stream: with the switch on, every code drawn
+  through a face whose advances differ from `/Widths` has each point at
+  `(x / a) × w` and its advance's end on the stated width exactly, a default
+  width fitting nothing, and the page renders and writes SVG as a twin
+  embedding the fitted glyphs; off, as a twin embedding the face; an embedded
+  program is not fitted; a fitted glyph draws unhinted under the
+  autohinter; and the fitted page tiles byte for byte at three scales.
+  `src/matching.rs`'s unit tests hold the fit's arithmetic and what it
+  declines.
 - `crates/tinker-pdf-shape/tests/vertical.rs` — vertical shaping. The
   compiled `Vertical_Orientation` against the vendored file at every code
   point; a column of CJK, Latin and Mongolian cut by orientation, clusters

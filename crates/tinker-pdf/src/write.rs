@@ -783,6 +783,7 @@ pub fn append(
             // The document's own, already made effective: a `bundled-fonts`
             // build's faces are chained behind a provider once, at open.
             fonts: document.fonts.clone(),
+            metric_matching: document.metric_matching,
             archive: document.archive.clone(),
             cache,
         },

@@ -18,7 +18,7 @@ use tinker_pdf_cos::{pages as cos_pages, CosDocument, Dict, Object, Rect};
 use tinker_pdf_render::{DisplayRecorder, Renderer};
 
 use crate::annotations::{AnnotationFlags, AnnotationKind};
-use crate::fonts::FontProvider;
+use crate::fonts::Faces;
 use crate::render_part::NotDrawn;
 use crate::resources::{Operation, PageResources};
 use crate::Usage;
@@ -126,7 +126,7 @@ impl Kinds {
 pub(crate) fn draw(
     doc: &Arc<CosDocument>,
     page: &cos_pages::Page,
-    provider: Option<&Arc<dyn FontProvider>>,
+    provider: Option<&Arc<Faces>>,
     device: &mut impl AppearanceDevice,
     op: &Operation,
     placement: Placement,
@@ -200,7 +200,7 @@ pub(crate) enum Kept {
 pub(crate) fn record(
     doc: &Arc<CosDocument>,
     page: &cos_pages::Page,
-    provider: Option<&Arc<dyn FontProvider>>,
+    provider: Option<&Arc<Faces>>,
     recorder: &mut DisplayRecorder,
     op: &Operation,
 ) -> Vec<Recorded> {
@@ -738,7 +738,7 @@ pub(crate) fn drawn(
 pub(crate) fn draw_prepared(
     doc: &Arc<CosDocument>,
     appearance: &Appearance,
-    provider: Option<&Arc<dyn FontProvider>>,
+    provider: Option<&Arc<Faces>>,
     device: &mut impl AppearanceDevice,
     op: &Operation,
     placement: Placement,
@@ -775,7 +775,7 @@ pub(crate) fn draw_prepared(
 pub(crate) fn read_prepared(
     doc: &Arc<CosDocument>,
     appearance: &Appearance,
-    provider: Option<&Arc<dyn FontProvider>>,
+    provider: Option<&Arc<Faces>>,
     device: &mut impl Device,
     op: &Operation,
     placement: Placement,

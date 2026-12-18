@@ -70,6 +70,7 @@ pub mod layers;
 mod layout_text;
 mod links;
 pub mod markdown;
+mod matching;
 pub mod mdp;
 mod netpbm;
 mod observe;
@@ -2462,6 +2463,13 @@ pub struct OpenOptions {
     /// many pages a reflowable document has. For a PDF, a comic and a fixed
     /// document it does exactly what `with_fonts` does and arrives earlier.
     pub fonts: Option<Arc<dyn FontProvider>>,
+    /// Whether a face [`OpenOptions::fonts`] substitutes for a font the
+    /// document does not embed is drawn metric-matched — each glyph fitted
+    /// to the width the document states and the face sheared, scaled and
+    /// emboldened towards what the font's descriptor states
+    /// (`docs/design/metric-substitution.md`). Off by default:
+    /// [`Document::with_metric_matching`] says what it does.
+    pub metric_matching: bool,
     /// The most bytes the document keeps across its renders
     /// ([`CacheLimits`]), or `None` — the default — to keep nothing past the
     /// render that made it, as [`Document::open`] does.
@@ -2481,6 +2489,7 @@ impl Default for OpenOptions {
             page: epub::DEFAULT_PAGE,
             font_size: epub::DEFAULT_FONT_SIZE,
             fonts: None,
+            metric_matching: false,
             cache_limits: None,
         }
     }
@@ -2500,6 +2509,14 @@ impl OpenOptions {
     #[must_use]
     pub fn with_fonts(mut self, provider: Arc<dyn FontProvider>) -> OpenOptions {
         self.fonts = Some(provider);
+        self
+    }
+
+    /// The same options with metric matching on or off
+    /// ([`OpenOptions::metric_matching`]).
+    #[must_use]
+    pub fn with_metric_matching(mut self, on: bool) -> OpenOptions {
+        self.metric_matching = on;
         self
     }
 
@@ -2534,6 +2551,7 @@ impl core::fmt::Debug for OpenOptions {
             .field("page", &self.page)
             .field("font_size", &self.font_size)
             .field("fonts", &self.fonts.is_some())
+            .field("metric_matching", &self.metric_matching)
             .field("cache_limits", &self.cache_limits)
             .finish()
     }
@@ -2546,12 +2564,16 @@ impl core::fmt::Debug for OpenOptions {
 #[derive(Clone)]
 pub struct Document {
     inner: Arc<CosDocument>,
-    /// Where glyphs come from for fonts the document does not embed.
+    /// Where glyphs come from for fonts the document does not embed, and
+    /// whether they are drawn metric-matched.
     ///
     /// None by default: the engine bundles no faces and reads no font
     /// directories, so a host that wants text drawn for such documents says
     /// where to find it. See [`fonts`].
-    fonts: Option<Arc<dyn FontProvider>>,
+    fonts: Option<Arc<fonts::Faces>>,
+    /// The metric-matching switch ([`Document::with_metric_matching`]), kept
+    /// beside the faces so that a provider attached later draws under it.
+    metric_matching: bool,
     /// Present only when this document was **synthesised** from a container
     /// rather than parsed from a PDF. See [`Document::archive`].
     archive: Option<Arc<ArchiveReport>>,
@@ -2792,7 +2814,8 @@ impl Document {
         let cache = options.cache_over(&inner);
         Ok(Document {
             inner: Arc::new(inner),
-            fonts: fonts::effective(options.fonts.clone()),
+            fonts: fonts::Faces::of(options.fonts.clone(), options.metric_matching),
+            metric_matching: options.metric_matching,
             archive: None,
             cache,
         })
@@ -2814,7 +2837,8 @@ impl Document {
         let cache = options.cache_over(&inner);
         Ok(Document {
             inner: Arc::new(inner),
-            fonts: fonts::effective(options.fonts.clone()),
+            fonts: fonts::Faces::of(options.fonts.clone(), options.metric_matching),
+            metric_matching: options.metric_matching,
             archive: Some(Arc::new(report)),
             cache,
         })
@@ -2924,7 +2948,8 @@ impl Document {
         let cache = options.cache_over(&inner);
         Ok(Document {
             inner: Arc::new(inner),
-            fonts: fonts::effective(options.fonts.clone()),
+            fonts: fonts::Faces::of(options.fonts.clone(), options.metric_matching),
+            metric_matching: options.metric_matching,
             archive: None,
             cache,
         })
@@ -3011,7 +3036,7 @@ impl Document {
     pub fn with_fonts(mut self, provider: Arc<dyn FontProvider>) -> Document {
         // Through the same seam `open_with` uses, so the two cannot disagree
         // about whether a `bundled-fonts` build's own faces apply.
-        self.fonts = fonts::effective(Some(provider));
+        self.fonts = fonts::Faces::of(Some(provider), self.metric_matching);
         if let Some(report) = self.archive.as_mut() {
             if report.layout().is_some() {
                 Arc::make_mut(report).warn(ArchiveWarning::FontsAttachedAfterPagination);
@@ -3021,6 +3046,50 @@ impl Document {
             self.cache = Some(Arc::new(cache::DocumentCache::new(limits)));
         }
         self
+    }
+
+    /// This document, its substituted faces drawn metric-matched or not
+    /// (`docs/design/metric-substitution.md`).
+    ///
+    /// **Off by default** (ruling 23's answer to H-147). On, a glyph a
+    /// provider's face draws for a font the document does not embed, in a
+    /// font that writes horizontally, is fitted horizontally so that its
+    /// advance is the width the document states for its code — `/Widths`,
+    /// `/W` or a standard face's published width, a default such as
+    /// `/MissingWidth` or `/DW` fitting nothing — and the pen moves by that
+    /// width as it always did. An embedded program is drawn as written,
+    /// whatever its widths say, and a Type 3 font is never substituted. A
+    /// glyph the switch changes is drawn from its em outline, unhinted,
+    /// whatever [`RenderOptions::hinting`] says.
+    ///
+    /// The setting is the document's, as its provider is, so every output
+    /// that draws its substituted glyphs — renders, tiles and bands, display
+    /// lists, command streams, the page analysis and [`Page::to_svg`] —
+    /// draws them one way. A document with a cache budget ([`CacheLimits`])
+    /// whose setting changes is handed back with a cache of its own under
+    /// the same budget, as [`Document::with_fonts`] does, so nothing kept
+    /// under one setting is drawn under the other.
+    #[must_use]
+    pub fn with_metric_matching(mut self, on: bool) -> Document {
+        if self.metric_matching == on {
+            return self;
+        }
+        self.metric_matching = on;
+        self.fonts = self
+            .fonts
+            .as_deref()
+            .map(|faces| Arc::new(faces.matching(on)));
+        if let Some(limits) = self.cache_limits() {
+            self.cache = Some(Arc::new(cache::DocumentCache::new(limits)));
+        }
+        self
+    }
+
+    /// Whether this document draws its substituted faces metric-matched
+    /// ([`Document::with_metric_matching`]).
+    #[must_use]
+    pub fn metric_matching(&self) -> bool {
+        self.metric_matching
     }
 
     /// This document, sharing its bytes, keeping what its renders compute
@@ -3896,7 +3965,7 @@ fn through_destination(
 pub struct Page {
     doc: Arc<CosDocument>,
     inner: cos_pages::Page,
-    fonts: Option<Arc<dyn FontProvider>>,
+    fonts: Option<Arc<fonts::Faces>>,
     /// The document's cache, where it has one: every render of the page
     /// keeps what it computes there.
     cache: Option<Arc<cache::DocumentCache>>,

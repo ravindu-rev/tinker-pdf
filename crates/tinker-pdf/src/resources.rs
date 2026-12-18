@@ -41,7 +41,8 @@ use tinker_pdf_render::{
 use crate::cache::{
     self, DocumentCache, Fill, FormKey, FrameKey, IccKey, ImageKey, KeptForm, ProfileKey, Written,
 };
-use crate::fonts::{self, FontProvider, FontRequest};
+use crate::fonts::{self, Faces, FontProvider, FontRequest};
+use crate::matching::{self, GlyphMatch};
 use crate::optional::OptionalContent;
 use crate::stats::{self, Counter, Work};
 use crate::{LayerOptions, SoftProof, Usage};
@@ -1733,7 +1734,7 @@ pub struct PageResources {
     /// place in a document where a `FontProvider` the caller installed does
     /// not apply — text inside a pattern would silently lose its substitute
     /// face while the same text beside it kept one.
-    provider: Option<Arc<dyn FontProvider>>,
+    provider: Option<Arc<Faces>>,
     /// The operation these resources serve: the streams it has decoded,
     /// which every stream this scope reads is read through, its tally
     /// when it is counting (`docs/design/performance.md`) — the fonts this
@@ -3579,7 +3580,7 @@ impl PageResources {
     pub fn new(
         doc: &Arc<CosDocument>,
         page: &cos_pages::Page,
-        provider: Option<&Arc<dyn FontProvider>>,
+        provider: Option<&Arc<Faces>>,
     ) -> PageResources {
         PageResources::new_in(doc, page, provider, Operation::new(None))
     }
@@ -3591,7 +3592,7 @@ impl PageResources {
     pub(crate) fn new_in(
         doc: &Arc<CosDocument>,
         page: &cos_pages::Page,
-        provider: Option<&Arc<dyn FontProvider>>,
+        provider: Option<&Arc<Faces>>,
         op: Operation,
     ) -> PageResources {
         PageResources::over(doc, page.resources.clone().map(Arc::new), provider, op)
@@ -3601,7 +3602,7 @@ impl PageResources {
     fn over(
         doc: &Arc<CosDocument>,
         resources: Option<Arc<Dict>>,
-        provider: Option<&Arc<dyn FontProvider>>,
+        provider: Option<&Arc<Faces>>,
         op: Operation,
     ) -> PageResources {
         PageResources {
@@ -3764,7 +3765,7 @@ impl PageResources {
     pub(crate) fn from_dict_in(
         doc: &Arc<CosDocument>,
         dict: Dict,
-        provider: Option<&Arc<dyn FontProvider>>,
+        provider: Option<&Arc<Faces>>,
         op: Operation,
     ) -> PageResources {
         PageResources::over(doc, Some(Arc::new(dict)), provider, op)
@@ -4897,6 +4898,43 @@ enum ProgramReading {
     Declined,
 }
 
+/// A face a provider substituted, as metric matching reads it: the reader
+/// whose branch of [`PageResources::extract_outline`] drew a glyph's outline
+/// (`docs/design/metric-substitution.md`, "The fit").
+enum SubstituteFace<'s, 'p> {
+    /// An sfnt, whatever its outlines.
+    Sfnt(&'s Sfnt<'p>),
+    /// A bare CFF program.
+    Cff(&'s Cff<'p>),
+    /// A Type 1 program.
+    Type1(&'s Type1<'static>),
+}
+
+impl SubstituteFace<'_, '_> {
+    /// The face's own advance for `glyph`, in em: `hmtx`'s over `head`'s
+    /// units per em for an sfnt, and the charstring's width times the font
+    /// matrix's `a` — the glyph's own Font DICT's, for a CID-keyed CFF — for
+    /// a bare CFF or a Type 1 program; each by the factor its branch scales
+    /// the outline by, so a point at the advance's end is the advance, bit
+    /// for bit. `None` for a glyph whose advance the face does not state.
+    fn advance(&self, glyph: u16) -> Option<f64> {
+        match self {
+            SubstituteFace::Sfnt(sfnt) => {
+                let units = f64::from(sfnt.units_per_em.max(1));
+                Some(f64::from(sfnt.advance(glyph)?) * (1.0 / units))
+            }
+            SubstituteFace::Cff(cff) => {
+                let factor = cff.font_matrix_for(glyph).first().copied().unwrap_or(0.001);
+                Some(cff.advance(glyph)? * factor)
+            }
+            SubstituteFace::Type1(type1) => {
+                let factor = type1.font_matrix.first().copied().unwrap_or(0.001);
+                Some(type1.advance(glyph)? * factor)
+            }
+        }
+    }
+}
+
 /// The route a font dictionary takes to a glyph of a Type 42 program
 /// (`docs/design/type42-and-multiple-master.md`, "Which glyph a code
 /// chooses").
@@ -4936,7 +4974,7 @@ enum Type42Route {
 fn program_for(
     doc: &CosDocument,
     font: &ScopeFont,
-    provider: Option<&dyn FontProvider>,
+    provider: Option<&Faces>,
     op: &Operation,
 ) -> Option<FontProgram> {
     let dict = font.dict.as_dict()?;
@@ -8072,77 +8110,142 @@ impl PageResources {
             }
         }
 
-        if let Some(sfnt) = Sfnt::parse(&program) {
-            // An OpenType font may carry its outlines in a `CFF ` table
-            // instead of `glyf` — that is what the `OTTO` tag means. The sfnt
-            // parser accepts `OTTO`, so such a font took this branch, found
-            // no `glyf`, and `glyf::outline` returned an *empty* outline,
-            // which the renderer reads as a legitimate space. The whole face
-            // drew as blank with nothing reported.
-            if sfnt.table(0x676C_7966).is_none() {
-                if let Some(table) = sfnt.table(0x4346_4620) {
-                    if let Some(cff) = Cff::parse(table) {
-                        let glyph = if substituted {
-                            self.substituted_glyph(
-                                &program,
-                                Some(&sfnt),
-                                Some(&cff),
-                                font,
-                                name,
-                                code,
-                            )
-                        } else {
-                            self.cff_selection(&cff, font, name, code).glyph
-                        };
-                        return self.cff_outline(&cff, glyph);
+        // A substituted glyph of a font that writes horizontally, under the
+        // document's switch, takes metric matching's transforms, after
+        // whichever branch below read its outline
+        // (`docs/design/metric-substitution.md`, "The order, and where in the
+        // seam"); every other glyph is drawn as its program draws it.
+        let matching = substituted && self.matches(font);
+        let (outline, matched) = 'drawn: {
+            if let Some(sfnt) = Sfnt::parse(&program) {
+                let matched = |glyph: u16| {
+                    matching
+                        .then(|| {
+                            self.glyph_match(&found, &SubstituteFace::Sfnt(&sfnt), glyph, code)
+                        })
+                        .flatten()
+                };
+                // An OpenType font may carry its outlines in a `CFF ` table
+                // instead of `glyf` — that is what the `OTTO` tag means. The
+                // sfnt parser accepts `OTTO`, so such a font took this branch,
+                // found no `glyf`, and `glyf::outline` returned an *empty*
+                // outline, which the renderer reads as a legitimate space. The
+                // whole face drew as blank with nothing reported.
+                if sfnt.table(0x676C_7966).is_none() {
+                    if let Some(table) = sfnt.table(0x4346_4620) {
+                        if let Some(cff) = Cff::parse(table) {
+                            let glyph = if substituted {
+                                self.substituted_glyph(
+                                    &program,
+                                    Some(&sfnt),
+                                    Some(&cff),
+                                    font,
+                                    name,
+                                    code,
+                                )
+                            } else {
+                                self.cff_selection(&cff, font, name, code).glyph
+                            };
+                            break 'drawn (self.cff_outline(&cff, glyph)?, matched(glyph));
+                        }
                     }
+                    // A variable face's outlines in `CFF2`, drawn at the
+                    // default instance, since a PDF names no other
+                    // (`docs/design/variable-fonts.md`, "Glyph selection").
+                    let cff2 = Cff2::parse(sfnt.table(TAG_CFF2)?).ok()?;
+                    let glyph = if substituted {
+                        self.substituted_glyph(&program, Some(&sfnt), None, font, name, code)
+                    } else {
+                        self.cff2_selection(&sfnt, &cff2, font, name, code)?.glyph
+                    };
+                    break 'drawn (cff2_outline(&cff2, glyph)?, matched(glyph));
                 }
-                // A variable face's outlines in `CFF2`, drawn at the default
-                // instance, since a PDF names no other
-                // (`docs/design/variable-fonts.md`, "Glyph selection").
-                let cff2 = Cff2::parse(sfnt.table(TAG_CFF2)?).ok()?;
+
                 let glyph = if substituted {
                     self.substituted_glyph(&program, Some(&sfnt), None, font, name, code)
                 } else {
-                    self.cff2_selection(&sfnt, &cff2, font, name, code)?.glyph
+                    self.sfnt_selection(&sfnt, font, name, code)?.glyph
                 };
-                return cff2_outline(&cff2, glyph);
+
+                let units = f64::from(sfnt.units_per_em.max(1));
+                let outline = glyf::outline(&sfnt, glyph)?;
+                break 'drawn (scale(&outline, 1.0 / units), matched(glyph));
             }
 
-            let glyph = if substituted {
-                self.substituted_glyph(&program, Some(&sfnt), None, font, name, code)
-            } else {
-                self.sfnt_selection(&sfnt, font, name, code)?.glyph
-            };
+            if let Some(cff) = Cff::parse(&program) {
+                let glyph = if substituted {
+                    self.substituted_glyph(&program, None, Some(&cff), font, name, code)
+                } else {
+                    self.cff_selection(&cff, font, name, code).glyph
+                };
+                let matched = matching
+                    .then(|| self.glyph_match(&found, &SubstituteFace::Cff(&cff), glyph, code))
+                    .flatten();
+                break 'drawn (self.cff_outline(&cff, glyph)?, matched);
+            }
 
-            let units = f64::from(sfnt.units_per_em.max(1));
-            let outline = glyf::outline(&sfnt, glyph)?;
-            return Some(scale(&outline, 1.0 / units));
-        }
+            // 9.9: a `/FontFile` is a Type 1 program. Until this existed the
+            // bytes reached the two parsers above, both declined them
+            // correctly, and the glyph was silently absent — an embedded Type 1
+            // font drew nothing and said nothing about why.
+            if let Some(type1) = self.type1_program(&found, &program, substituted) {
+                // Type 1 addresses glyphs by *name*, the one decision
+                // [`PageResources::selection`] makes too.
+                let glyph = type1_selection(type1, font, code)?.glyph;
+                let outline = type1.outline(glyph)?;
+                let scale_factor = type1.font_matrix.first().copied().unwrap_or(0.001);
+                let matched = matching
+                    .then(|| self.glyph_match(&found, &SubstituteFace::Type1(type1), glyph, code))
+                    .flatten();
+                break 'drawn (scale(&outline, scale_factor), matched);
+            }
 
-        if let Some(cff) = Cff::parse(&program) {
-            let glyph = if substituted {
-                self.substituted_glyph(&program, None, Some(&cff), font, name, code)
-            } else {
-                self.cff_selection(&cff, font, name, code).glyph
-            };
-            return self.cff_outline(&cff, glyph);
-        }
+            return None;
+        };
+        Some(match matched {
+            Some(matched) => matched.apply(&outline),
+            None => outline,
+        })
+    }
 
-        // 9.9: a `/FontFile` is a Type 1 program. Until this existed the bytes
-        // reached the two parsers above, both declined them correctly, and the
-        // glyph was silently absent — an embedded Type 1 font drew nothing and
-        // said nothing about why.
-        if let Some(type1) = self.type1_program(&found, &program, substituted) {
-            // Type 1 addresses glyphs by *name*, the one decision
-            // [`PageResources::selection`] makes too.
-            let glyph = type1_selection(type1, font, code)?.glyph;
-            let outline = type1.outline(glyph)?;
-            let scale_factor = type1.font_matrix.first().copied().unwrap_or(0.001);
-            return Some(scale(&outline, scale_factor));
-        }
+    /// Whether this scope draws `font`'s substituted glyphs metric-matched
+    /// (`docs/design/metric-substitution.md`, "Which glyphs are
+    /// transformed"): the document's switch is on and the font writes
+    /// horizontally. A vertical font moves its pen by `/W2`, which no
+    /// horizontal transform meets.
+    fn matches(&self, font: &cos_font::Font) -> bool {
+        !font.is_vertical() && self.provider.as_deref().is_some_and(Faces::metric_matching)
+    }
 
-        None
+    /// The transforms glyph `glyph` of `face`, a face substituted for the
+    /// program `found` does not embed, takes for `code`; `None` where it
+    /// takes none and is drawn as the face draws it.
+    fn glyph_match(
+        &self,
+        found: &ScopeFont,
+        face: &SubstituteFace<'_, '_>,
+        glyph: u16,
+        code: u32,
+    ) -> Option<GlyphMatch> {
+        let (width, exact) = found.font.width_of(code);
+        let matched = GlyphMatch {
+            fit: matching::fit(face.advance(glyph), width, exact),
+        };
+        matched.changes().then_some(matched)
+    }
+
+    /// Whether metric matching transforms glyph `glyph` of `face`, a face
+    /// substituted for `found`'s program, for `code` — what keeps such a
+    /// glyph from the hinter (`docs/design/metric-substitution.md`, "What
+    /// draws it").
+    fn transformed(
+        &self,
+        found: &ScopeFont,
+        face: &SubstituteFace<'_, '_>,
+        glyph: u16,
+        code: u32,
+    ) -> bool {
+        self.matches(&found.font) && self.glyph_match(found, face, glyph, code).is_some()
     }
 
     /// Glyph `code` of font `font_id` fitted at `size`, worked out
@@ -8195,6 +8298,12 @@ impl PageResources {
                 None => return Fit::Unhinted,
             }
         };
+        // A glyph metric matching transforms is drawn from its transformed em
+        // outline, unhinted (`docs/design/metric-substitution.md`, "What
+        // draws it").
+        if substituted && self.transformed(&found, &SubstituteFace::Sfnt(&sfnt), glyph, code) {
+            return Fit::Unhinted;
+        }
         if size.hinting == tinker_pdf_render::Hinting::FontOrAuto
             && autohint::is_unhinted(&sfnt, glyph)
         {
@@ -8285,6 +8394,13 @@ impl PageResources {
             } else {
                 self.cff_selection(&cff, font, name, code).glyph
             };
+            let face = match &sfnt {
+                Some(sfnt) => SubstituteFace::Sfnt(sfnt),
+                None => SubstituteFace::Cff(&cff),
+            };
+            if substituted && self.transformed(&found, &face, glyph, code) {
+                return Fit::Unhinted;
+            }
             if auto && !cff.declares_hints(glyph) {
                 return self.autohinted(
                     font_id,
@@ -8318,6 +8434,9 @@ impl PageResources {
                     None => return Fit::Unhinted,
                 }
             };
+            if substituted && self.transformed(&found, &SubstituteFace::Sfnt(sfnt), glyph, code) {
+                return Fit::Unhinted;
+            }
             if cff2.declares_hints(glyph) {
                 return Fit::Unhinted;
             }
@@ -8331,6 +8450,9 @@ impl PageResources {
             let Some(glyph) = type1_selection(type1, font, code).map(|chosen| chosen.glyph) else {
                 return Fit::Unhinted;
             };
+            if substituted && self.transformed(&found, &SubstituteFace::Type1(type1), glyph, code) {
+                return Fit::Unhinted;
+            }
             if auto && !type1.declares_hints(glyph) {
                 return self.autohinted(font_id, glyph, type1.outline(glyph), size, || {
                     FaceAnalysis::of_type1(type1)
