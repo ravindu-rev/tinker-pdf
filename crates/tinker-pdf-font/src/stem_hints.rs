@@ -7,8 +7,9 @@
 //! and the specifications leave the moving of the outline at a device size to
 //! the rasterizer. [`fit`] moves a glyph's points onto the pixel grid by the
 //! design's rule table, each rule cited here by its name there: Z1 to Z9 for
-//! the zones, S3 to S12 for the stems, R3 and R4 for the regions, I1 and I2
-//! for the points. A rule the table marks *Stated* is the specifications' —
+//! the zones, S3 to S12 for the stems, R3 and R4 for the regions, C1 to C7
+//! for the counters, I1 and I2 for the points. A rule the table marks
+//! *Stated* is the specifications' —
 //! *Adobe Type 1 Font Format*, the Type 1 supplement, the CFF specification
 //! and the Type 2 charstring specification, and nothing else (ruling 21) —
 //! and one it marks *Engine* is this engine's, where they leave the choice to
@@ -27,12 +28,14 @@
 //! (ruling 4).
 //!
 //! Hint data is untrusted (ruling 1). At most [`MAX_STEMS`] stems are read
-//! (S4), twelve snap widths a direction, and seven pairs of `BlueValues` and
-//! `FamilyBlues` and five of the others (Z1); a stem or a zone holding a value
-//! that is not finite, or whose ends are out of order, is dropped (Z2); and a
-//! glyph the fitter cannot fit — `s` not a finite number above zero, no stem
-//! left, a point that is not finite or that names no region, a position past
-//! 26.6's range — answers `None`, and draws from its outline unhinted.
+//! (S4), [`MAX_COUNTER_GROUPS`] counter groups, twelve snap widths a
+//! direction, and seven pairs of `BlueValues` and `FamilyBlues` and five of
+//! the others (Z1); a stem or a zone holding a value that is not finite, or
+//! whose ends are out of order, is dropped (Z2); a counter group's span moves
+//! by at most a pixel a counter (C7), so no group's fit outgrows its stems;
+//! and a glyph the fitter cannot fit — `s` not a finite number above zero, no
+//! stem left, a point that is not finite or that names no region, a position
+//! past 26.6's range — answers `None`, and draws from its outline unhinted.
 
 use crate::hint::fixed;
 
@@ -40,6 +43,10 @@ use crate::hint::fixed;
 /// the Type 2 charstring specification's limit (Appendix B), which Type 1 is
 /// held to as well (S4). A stem past the 96th is dropped.
 pub const MAX_STEMS: usize = 96;
+
+/// The most counter groups a glyph's hints are read with (the design's
+/// *Failure*): a group past the 96th is dropped.
+pub const MAX_COUNTER_GROUPS: usize = 96;
 
 /// The most values of `StemSnapH` or `StemSnapV` read: "an array of up to
 /// 12 numbers" (*Adobe Type 1 Font Format* 5.9). The values past the twelfth
@@ -58,8 +65,9 @@ const MAX_OTHER_BLUE_PAIRS: usize = 5;
 ///
 /// The default states no zone and no standard width, and holds the
 /// specifications' defaults for the rest — `BlueScale` 0.039625, `BlueShift`
-/// 7, `BlueFuzz` 1 and `ForceBold` false — so a reader starts from it and sets
-/// what its font states.
+/// 7, `BlueFuzz` 1, `ForceBold` false, `LanguageGroup` 0 and
+/// `ExpansionFactor` 0.06 — so a reader starts from it and sets what its font
+/// states.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FontHints {
     /// `BlueValues`, in pairs: the first a bottom zone, its baseline
@@ -101,6 +109,16 @@ pub struct FontHints {
     /// `ForceBold`: a stem a pixel wide that is wider than a pixel at the
     /// size is drawn two (S8).
     pub force_bold: bool,
+    /// `LanguageGroup`: 1 for Chinese, Japanese and Korean, under which every
+    /// counter group is fitted; 0, and any other value, for the rest, under
+    /// which only a stem-three group is (C1, C3). A reader keeps the value
+    /// its font states where it is a whole number from 0 to 255, and 0
+    /// otherwise.
+    pub language_group: u8,
+    /// `ExpansionFactor`: how far, as a part of its design span, a counter
+    /// group's span may grow or shrink under `LanguageGroup` 1 (C6, C7). One
+    /// that is not a finite number at least zero lets no span move.
+    pub expansion_factor: f64,
 }
 
 impl Default for FontHints {
@@ -119,6 +137,9 @@ impl Default for FontHints {
             stem_snap_h: Vec::new(),
             stem_snap_v: Vec::new(),
             force_bold: false,
+            language_group: 0,
+            // T1 5.14 and Table 23: "a ± 6% change".
+            expansion_factor: 0.06,
         }
     }
 }
@@ -168,6 +189,33 @@ pub struct Region {
     pub stems: u128,
 }
 
+/// Where a counter group was declared (C2), which decides whether
+/// `LanguageGroup` 0 fits it (C3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CounterSource {
+    /// A Type 1 `hstem3` or `vstem3`: a stem-three group.
+    Stem3,
+    /// A Type 2 `cntrmask`: a stem-three group where it names exactly three
+    /// stems of a direction, which "can be used in place of" `hstem3` and
+    /// `vstem3`.
+    Mask,
+    /// The Type 1 supplement's counter-control othersubrs, 12 and 13.
+    Othersubr,
+}
+
+/// A counter group (C2): stems whose counters, the white between each and
+/// the next, are fitted together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CounterGroup {
+    /// Bit `i`, the value `1 << i`, set where [`GlyphHints::stems`]`[i]` is
+    /// one of the group's stems; the bits past the stems name none. The
+    /// group's stems of each direction are fitted as one group of that
+    /// direction, in declaration order.
+    pub stems: u128,
+    /// Where it was declared.
+    pub source: CounterSource,
+}
+
 /// A glyph's hints, as its reader resolved them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GlyphHints {
@@ -177,6 +225,9 @@ pub struct GlyphHints {
     /// The regions, which each point [`fit`] is given names by index. With
     /// none, every stem is active for every point (R3).
     pub regions: Vec<Region>,
+    /// The counter groups in priority order, the first the last to collapse
+    /// (C5); those past [`MAX_COUNTER_GROUPS`] are dropped.
+    pub counters: Vec<CounterGroup>,
 }
 
 /// Fits a glyph's points to the pixel grid at `s` pixels per
@@ -199,11 +250,22 @@ pub struct GlyphHints {
 /// pixel (S6), made a whole number of pixels and at least one (S7) and
 /// thickened by `ForceBold` (S8); the stem is placed by its captured edges
 /// (S10) or else by its centre (S9), and an edge hint's one edge by its zone
-/// or on the nearest whole pixel (S11). Each region is fitted apart with its
-/// own active stems: a stem overlapping one kept before it is dropped from
-/// the region (S5), and the fitted edges are held in their design order
-/// (S12). Every point is then mapped between its region's fitted edges on
-/// each axis (I1) and rounded to 1/64 pixel (I2).
+/// or on the nearest whole pixel (S11).
+///
+/// The counter groups `LanguageGroup` fits (C1, C3) are fitted once a glyph,
+/// in priority order (C5): a group's first stem stands where S9 or S10 put
+/// it and each next one follows at its counter, the white its span leaves
+/// shared in proportion to the counters' design widths, the span moved where
+/// that makes counters of one design width one number of pixels, within
+/// `ExpansionFactor` (C4, C6, C7); a stem a higher group placed keeps its
+/// place.
+///
+/// Each region is fitted apart with its own active stems: a stem overlapping
+/// one kept before it is dropped from the region (S5), the stems of each
+/// group the region holds whole stand where the group placed them (C7), and
+/// the fitted edges are held in their design order (S12). Every point is
+/// then mapped between its region's fitted edges on each axis (I1) and
+/// rounded to 1/64 pixel (I2).
 ///
 /// The answer is each point's position in pixels about the glyph's origin,
 /// in 26.6, in the order given, or `None` for a glyph the fitter cannot fit.
@@ -423,11 +485,18 @@ struct Stems {
     read: Vec<Option<Read>>,
     /// Bit `i` set where `read[i]` is a stem.
     all: u128,
+    /// The counter groups fitted, each one direction's stems: whether they
+    /// are vertical, and the mask of them (C7).
+    groups: Vec<(bool, u128)>,
+    /// By declaration index, the whole pixels counter control put a stem's
+    /// two edges on, where a fitted group holds it.
+    placed: Vec<Option<(f64, f64)>>,
 }
 
 impl Stems {
-    /// The stems `hints` declares with their edges fitted, or `None` where
-    /// none is left or an edge lands on no finite position.
+    /// The stems `hints` declares with their edges fitted and its counter
+    /// groups fitted, or `None` where no stem is left or an edge lands on no
+    /// finite position.
     fn new(hints: &GlyphHints, font: &FontHints, zones: &Zones, s: f64) -> Option<Stems> {
         let mut all = 0u128;
         let mut read = Vec::with_capacity(hints.stems.len().min(MAX_STEMS));
@@ -447,7 +516,145 @@ impl Stems {
             all |= 1 << i;
             read.push(Some(Read { stem, edges }));
         }
-        (all != 0).then_some(Stems { read, all })
+        if all == 0 {
+            return None;
+        }
+        let mut stems = Stems {
+            placed: vec![None; read.len()],
+            read,
+            all,
+            groups: Vec::new(),
+        };
+        stems.fit_counters(hints, font, s);
+        let finite = stems
+            .placed
+            .iter()
+            .flatten()
+            .all(|&(lower, upper)| lower.is_finite() && upper.is_finite());
+        finite.then_some(stems)
+    }
+
+    /// C1 to C7: fits `hints`' counter groups in priority order, each
+    /// direction's stems of a group as one group, into [`Stems::placed`],
+    /// and keeps those fitted in [`Stems::groups`].
+    fn fit_counters(&mut self, hints: &GlyphHints, font: &FontHints, s: f64) {
+        // C1: 1, and any other value is 0.
+        let every_group = font.language_group == 1;
+        let expansion = if font.expansion_factor.is_finite() && font.expansion_factor >= 0.0 {
+            font.expansion_factor
+        } else {
+            0.0
+        };
+        for group in hints.counters.iter().take(MAX_COUNTER_GROUPS) {
+            for vertical in [true, false] {
+                let Some(members) = self.members(hints, group.stems, vertical) else {
+                    continue;
+                };
+                // C3: under 0 only a stem-three group.
+                let stem3 = match group.source {
+                    CounterSource::Stem3 => true,
+                    CounterSource::Mask => members.len() == 3,
+                    CounterSource::Othersubr => false,
+                };
+                if !(every_group || stem3) {
+                    continue;
+                }
+                let leeway = if every_group {
+                    Leeway::Expansion(expansion)
+                } else {
+                    Leeway::OnePixel
+                };
+                self.fit_group(&members, leeway, s);
+                let mask = members.iter().fold(0u128, |mask, &(i, _)| mask | 1 << i);
+                self.groups.push((vertical, mask));
+            }
+        }
+    }
+
+    /// The stems of a group's `mask` across one axis, in declaration order,
+    /// each with its two fitted edges; `None` where they hold fewer than two
+    /// stems, a stem that was dropped or that has one edge at the size, or
+    /// two that overlap, touch or are out of order, so that a counter of
+    /// some design width stands between each and the next (C7).
+    fn members(
+        &self,
+        hints: &GlyphHints,
+        mask: u128,
+        vertical: bool,
+    ) -> Option<Vec<(usize, Read)>> {
+        let mut members: Vec<(usize, Read)> = Vec::new();
+        for (i, declared) in hints.stems.iter().take(MAX_STEMS).enumerate() {
+            if mask & (1 << i) == 0 || declared.vertical != vertical {
+                continue;
+            }
+            let read = (*self.read.get(i)?)?;
+            read.edges[1]?;
+            if members
+                .last()
+                .is_some_and(|(_, last)| read.stem.low <= last.stem.high)
+            {
+                return None;
+            }
+            members.push((i, read));
+        }
+        (members.len() >= 2).then_some(members)
+    }
+
+    /// C7: places one group's stems, `members`, by their counters, a stem a
+    /// higher group placed keeping its place and splitting the group there.
+    fn fit_group(&mut self, members: &[(usize, Read)], leeway: Leeway, s: f64) {
+        // Each stem's fitted edges, and whether a higher group placed them.
+        let edges: Vec<((f64, f64), bool)> = members
+            .iter()
+            .map(|&(i, read)| match self.placed.get(i).copied().flatten() {
+                Some(placed) => (placed, true),
+                None => {
+                    let lower = read.edges[0].map_or(0.0, |(_, at)| at);
+                    let upper = read.edges[1].map_or(0.0, |(_, at)| at);
+                    ((lower, upper), false)
+                }
+            })
+            .collect();
+        // The runs the placed stems split the group into: each from the
+        // group's first stem or a placed one to the next placed one or the
+        // group's last.
+        let mut start = 0;
+        while start + 1 < members.len() {
+            let end = (start + 1..members.len())
+                .find(|&j| edges[j].1 || j + 1 == members.len())
+                .unwrap_or(members.len() - 1);
+            let run = &members[start..=end];
+            let lower = edges[start].0 .0;
+            // The stems' fitted widths and the counters' design widths.
+            let widths: Vec<f64> = edges[start..=end]
+                .iter()
+                .map(|&((lower, upper), _)| upper - lower)
+                .collect();
+            let designs: Vec<f64> = run
+                .windows(2)
+                .map(|pair| pair[1].1.stem.low - pair[0].1.stem.high)
+                .collect();
+            let stems: f64 = widths.iter().sum();
+            let counters = if edges[end].1 {
+                // Both ends stand: the span is theirs.
+                let span = edges[end].0 .1 - lower;
+                shared(span - stems, &designs)
+            } else {
+                let design = run[run.len() - 1].1.stem.high - run[0].1.stem.low;
+                spaced(design, stems, &designs, leeway, s)
+            };
+            let mut at = lower;
+            for (j, (&(i, _), width)) in run.iter().zip(&widths).enumerate() {
+                if j > 0 {
+                    at += counters[j - 1];
+                }
+                if let Some(slot) = self.placed.get_mut(i) {
+                    slot.get_or_insert((at, at + width));
+                }
+                at += width;
+            }
+            start = end;
+        }
     }
 
     /// The edges `active`'s stems across one axis are fitted to: the
@@ -457,9 +664,9 @@ impl Stems {
         // two sharing more than an end. A range of no width shares no more
         // than an end with any, so it is kept and held by none.
         let mut kept: Vec<(f64, f64)> = Vec::new();
-        let mut edges: Vec<(f64, f64)> = Vec::new();
+        let mut held = 0u128;
         for (i, read) in self.read.iter().enumerate() {
-            let Some(Read { stem, edges: own }) = *read else {
+            let Some(Read { stem, .. }) = *read else {
                 continue;
             };
             if active & (1 << i) == 0 || stem.vertical != vertical {
@@ -475,7 +682,29 @@ impl Stems {
                 }
                 kept.insert(at, (stem.low, stem.high));
             }
-            edges.extend(own.into_iter().flatten());
+            held |= 1 << i;
+        }
+        // C7: the stems of each group the region holds whole stand where
+        // the group placed them.
+        let counted = self
+            .groups
+            .iter()
+            .filter(|&&(axis, mask)| axis == vertical && mask & !held == 0)
+            .fold(0u128, |counted, &(_, mask)| counted | mask);
+        let mut edges: Vec<(f64, f64)> = Vec::new();
+        for (i, read) in self.read.iter().enumerate() {
+            let Some(Read { stem, edges: own }) = *read else {
+                continue;
+            };
+            if held & (1 << i) == 0 {
+                continue;
+            }
+            match self.placed.get(i).copied().flatten() {
+                Some((lower, upper)) if counted & (1 << i) != 0 => {
+                    edges.extend([(stem.low, lower), (stem.high, upper)]);
+                }
+                _ => edges.extend(own.into_iter().flatten()),
+            }
         }
         // S12: in design order, an edge fitted above the next one is held at
         // it. Edges at one design position are taken lowest first, so a point
@@ -618,6 +847,97 @@ fn width(stem: &Stem, font: &FontHints, s: f64) -> f64 {
     } else {
         pixels
     }
+}
+
+/// How far a counter group's span may move from where it starts (C7).
+#[derive(Clone, Copy, Debug)]
+enum Leeway {
+    /// `LanguageGroup` 0: by one pixel.
+    OnePixel,
+    /// `LanguageGroup` 1: to within this part of its design span at the size,
+    /// its `ExpansionFactor` (C6).
+    Expansion(f64),
+}
+
+/// C7: the counters, in whole pixels, of a group run whose last stem moves
+/// with them: its stems `stems` pixels wide together, its design span
+/// `design` units from its first stem's lower edge to its last stem's upper
+/// edge, and its counters `designs` units wide.
+///
+/// The span starts at `round(design · s)`. Where the white it leaves gives
+/// counters of one design width different numbers of pixels ([`shared`]), it
+/// grows or shrinks by the fewest pixels that make them one, growing first,
+/// within `leeway` and by at most a pixel a counter; where no such span
+/// exists it stays.
+fn spaced(design: f64, stems: f64, designs: &[f64], leeway: Leeway, s: f64) -> Vec<f64> {
+    let span = whole(design * s);
+    let at = shared(span - stems, designs);
+    // Counters of one design width stand side by side in `order`.
+    let mut order: Vec<usize> = (0..designs.len()).collect();
+    order.sort_by(|&a, &b| designs[a].total_cmp(&designs[b]).then(a.cmp(&b)));
+    let even = |counters: &[f64]| {
+        order.windows(2).all(|pair| {
+            designs[pair[0]] != designs[pair[1]] || counters[pair[0]] == counters[pair[1]]
+        })
+    };
+    if even(&at) {
+        return at;
+    }
+    let most = match leeway {
+        Leeway::OnePixel => 1,
+        Leeway::Expansion(_) => designs.len(),
+    };
+    for step in 1..=most {
+        let step = step as f64;
+        for moved in [span + step, span - step] {
+            if let Leeway::Expansion(factor) = leeway {
+                if (moved - design * s).abs() > factor * design * s {
+                    continue;
+                }
+            }
+            let counters = shared(moved - stems, designs);
+            if even(&counters) {
+                return counters;
+            }
+        }
+    }
+    at
+}
+
+/// C7: `white` whole pixels shared among counters `designs` units wide, each
+/// above zero, as whole pixels.
+///
+/// Each counter takes the floor of its share, `white · design / total`, and
+/// the pixels over go one at a time to the largest remainders, the leftmost
+/// of equal remainders first. Where the white is fewer pixels than the
+/// counters, the narrowest close: a pixel each goes to the widest, the
+/// leftmost of equal widths first, and the rest take none.
+fn shared(white: f64, designs: &[f64]) -> Vec<f64> {
+    let mut counters = vec![0.0; designs.len()];
+    if white < designs.len() as f64 {
+        let mut widest: Vec<usize> = (0..designs.len()).collect();
+        widest.sort_by(|&a, &b| designs[b].total_cmp(&designs[a]).then(a.cmp(&b)));
+        let open = white.max(0.0) as usize;
+        for &i in widest.iter().take(open) {
+            counters[i] = 1.0;
+        }
+        return counters;
+    }
+    let total: f64 = designs.iter().sum();
+    let mut remainders = Vec::with_capacity(designs.len());
+    let mut given = 0.0;
+    for (i, (counter, &design)) in counters.iter_mut().zip(designs).enumerate() {
+        let share = white * design / total;
+        *counter = share.floor();
+        given += *counter;
+        remainders.push((share - *counter, i));
+    }
+    remainders.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    let over = (white - given).max(0.0) as usize;
+    for &(_, i) in remainders.iter().take(over) {
+        counters[i] += 1.0;
+    }
+    counters
 }
 
 /// The whole pixel nearest `v`, a half up: `floor(v + 1/2)`.

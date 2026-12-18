@@ -103,6 +103,7 @@ fn a_stems_edges_land_on_whole_pixels_at_its_rounded_width() {
     let hints = GlyphHints {
         stems: stems.to_vec(),
         regions: Vec::new(),
+        counters: Vec::new(),
     };
     let points = in_region_0(&[
         (100.0, 0.0),
@@ -213,6 +214,7 @@ fn a_width_near_a_standard_width_snaps_to_it() {
     let hints = GlyphHints {
         stems: cases.iter().map(|&(stem, _, _)| stem).collect(),
         regions: Vec::new(),
+        counters: Vec::new(),
     };
     let points: Vec<(f64, f64, usize)> = cases
         .iter()
@@ -259,6 +261,7 @@ fn a_width_near_a_standard_width_snaps_to_it() {
     let hints = GlyphHints {
         stems: vec![vstem(200.0, 300.0)],
         regions: Vec::new(),
+        counters: Vec::new(),
     };
     let points = in_region_0(&[(200.0, 0.0), (300.0, 0.0)]);
     let mut snapped_at = Vec::new();
@@ -287,6 +290,7 @@ fn force_bold_draws_a_one_pixel_stem_wider_than_a_pixel_two() {
     let hints = GlyphHints {
         stems: vec![vstem(100.0, 165.0), vstem(400.0, 445.0)],
         regions: Vec::new(),
+        counters: Vec::new(),
     };
     let points = in_region_0(&[(100.0, 0.0), (165.0, 0.0), (400.0, 0.0), (445.0, 0.0)]);
     for force_bold in [false, true] {
@@ -340,6 +344,7 @@ fn an_edge_hint_moves_only_its_edge() {
             },
         ],
         regions: Vec::new(),
+        counters: Vec::new(),
     };
     let ys = [0.0, 21.0, 250.0, 480.0, 500.0, 530.0];
     let xs = [50.0, 280.0, 300.0, 340.0];
@@ -396,6 +401,7 @@ fn points_between_fitted_edges_are_interpolated() {
     let hints = GlyphHints {
         stems: vec![hstem(0.0, 60.0), hstem(440.0, 500.0)],
         regions: Vec::new(),
+        counters: Vec::new(),
     };
     let ys = [
         -15.0, 0.0, 30.0, 60.0, 100.0, 250.0, 333.3, 440.0, 470.0, 500.0, 515.0,
@@ -447,6 +453,7 @@ fn each_mask_region_is_fitted_with_its_own_stems() {
     let hints = GlyphHints {
         stems: vec![hstem(100.0, 150.0), hstem(120.0, 200.0), vstem(50.0, 130.0)],
         regions: vec![Region { stems: 0b101 }, Region { stems: 0b010 }],
+        counters: Vec::new(),
     };
     let points = [
         (50.0, 100.0, 0),
@@ -509,6 +516,7 @@ fn a_stem_overlapping_one_kept_before_it_is_dropped_from_its_region() {
             hstem(125.0, 125.0),
         ],
         regions: Vec::new(),
+        counters: Vec::new(),
     };
     let ys = [
         50.0, 100.0, 120.0, 125.0, 130.0, 150.0, 170.0, 180.0, 200.0, 240.0,
@@ -577,6 +585,7 @@ fn fitted_edges_keep_their_design_order() {
     let hints = GlyphHints {
         stems: vec![hstem(100.0, 130.0), hstem(131.0, 150.0)],
         regions: Vec::new(),
+        counters: Vec::new(),
     };
     let points = in_region_0(&[(0.0, 100.0), (0.0, 130.0), (0.0, 131.0), (0.0, 150.0)]);
     let fitted = fitted_at(&points, &hints, &FontHints::default(), s);
@@ -597,6 +606,7 @@ fn with_no_region_every_stem_is_active() {
         &GlyphHints {
             stems: stems.clone(),
             regions: Vec::new(),
+            counters: Vec::new(),
         },
         &FontHints::default(),
         s,
@@ -612,6 +622,7 @@ fn with_no_region_every_stem_is_active() {
         &GlyphHints {
             stems,
             regions: vec![Region { stems: 0b11 }],
+            counters: Vec::new(),
         },
         &FontHints::default(),
         s,
@@ -634,6 +645,7 @@ fn stems_past_the_ninety_sixth_and_values_not_finite_are_dropped() {
         &GlyphHints {
             stems: stems.clone(),
             regions: Vec::new(),
+            counters: Vec::new(),
         },
         &FontHints::default(),
         s,
@@ -645,6 +657,7 @@ fn stems_past_the_ninety_sixth_and_values_not_finite_are_dropped() {
         &GlyphHints {
             stems: stems.clone(),
             regions: vec![Region { stems: u128::MAX }],
+            counters: Vec::new(),
         },
         &FontHints::default(),
         s,
@@ -662,6 +675,7 @@ fn stems_past_the_ninety_sixth_and_values_not_finite_are_dropped() {
     let hints = GlyphHints {
         stems: bad.to_vec(),
         regions: Vec::new(),
+        counters: Vec::new(),
     };
     assert_eq!(fit(&points, &hints, &FontHints::default(), s), None);
     let mut kept = bad.to_vec();
@@ -669,6 +683,7 @@ fn stems_past_the_ninety_sixth_and_values_not_finite_are_dropped() {
     let hints = GlyphHints {
         stems: kept,
         regions: Vec::new(),
+        counters: Vec::new(),
     };
     let (v0, v1) = centred(0.0, 50.0, pixels(50.0, s), s);
     let fitted = fitted_at(&points, &hints, &FontHints::default(), s);
@@ -681,6 +696,7 @@ fn a_glyph_the_fitter_cannot_fit_answers_none() {
     let hints = GlyphHints {
         stems: vec![hstem(0.0, 50.0)],
         regions: Vec::new(),
+        counters: Vec::new(),
     };
     let font = FontHints::default();
     let points = in_region_0(&[(0.0, 0.0), (10.0, 50.0)]);
@@ -704,6 +720,7 @@ fn a_glyph_the_fitter_cannot_fit_answers_none() {
     let masked = GlyphHints {
         stems: vec![hstem(0.0, 50.0)],
         regions: vec![Region { stems: 1 }],
+        counters: Vec::new(),
     };
     assert!(fit(&[(0.0, 0.0, 0)], &masked, &font, s).is_some());
     assert_eq!(
@@ -832,6 +849,7 @@ fn fitted_ys(ys: &[f64], stems: &[Stem], font: &FontHints, s: f64) -> Vec<i32> {
     let hints = GlyphHints {
         stems: stems.to_vec(),
         regions: Vec::new(),
+        counters: Vec::new(),
     };
     fitted_at(&points, &hints, font, s)
         .into_iter()
@@ -1153,6 +1171,7 @@ fn an_edge_in_no_zone_is_fitted_as_a_stem_edge() {
     let hints = GlyphHints {
         stems: stems.to_vec(),
         regions: Vec::new(),
+        counters: Vec::new(),
     };
     let points = in_region_0(&[
         (495.0, 300.0),
@@ -1222,6 +1241,7 @@ fn a_ghost_stem_is_the_edge_a_zone_captures() {
             ghost(100.0, 120.0, true),
         ],
         regions: Vec::new(),
+        counters: Vec::new(),
     };
     let points = in_region_0(&[
         (100.0, 0.0),
@@ -1348,4 +1368,764 @@ fn zone_pairs_are_read_as_z2_states_and_the_first_to_capture_wins() {
         }
     }
     assert!(apart > 0, "the two zones place the edge apart");
+}
+
+/// C7's sharing transcribed: `white` whole pixels among counters `designs`
+/// units wide. With at least a pixel a counter, each takes the floor of its
+/// share `white · design / total` and the pixels over go one at a time to
+/// the largest remainder not yet given one, the leftmost of equal ones
+/// first; with fewer, the narrowest close and a pixel each goes to the widest
+/// not yet given one, the leftmost of equal ones first.
+fn c7_shares(white: f64, designs: &[f64]) -> Vec<f64> {
+    let k = designs.len();
+    let mut counters = vec![0.0; k];
+    let mut given = vec![false; k];
+    // The index not yet given a pixel whose `key` is largest, the leftmost
+    // of equal keys.
+    let largest = |given: &[bool], key: &dyn Fn(usize) -> f64| -> usize {
+        let mut best: Option<usize> = None;
+        for (i, &taken) in given.iter().enumerate() {
+            if !taken && best.is_none_or(|b| key(i) > key(b)) {
+                best = Some(i);
+            }
+        }
+        best.expect("a counter not yet given a pixel")
+    };
+    if white < k as f64 {
+        for _ in 0..white.max(0.0) as usize {
+            let i = largest(&given, &|i| designs[i]);
+            given[i] = true;
+            counters[i] = 1.0;
+        }
+        return counters;
+    }
+    let total: f64 = designs.iter().sum();
+    let shares: Vec<f64> = designs.iter().map(|&d| white * d / total).collect();
+    for (counter, share) in counters.iter_mut().zip(&shares) {
+        *counter = share.floor();
+    }
+    let over = white - counters.iter().sum::<f64>();
+    for _ in 0..over as usize {
+        let i = largest(&given, &|i| shares[i] - shares[i].floor());
+        given[i] = true;
+        counters[i] += 1.0;
+    }
+    counters
+}
+
+/// Whether counters of one design width came out one number of pixels (C4).
+fn even(designs: &[f64], counters: &[f64]) -> bool {
+    (0..designs.len()).all(|i| {
+        (i + 1..designs.len()).all(|j| designs[i] != designs[j] || counters[i] == counters[j])
+    })
+}
+
+/// How a group's span may move (C7): by one pixel under `LanguageGroup` 0,
+/// and under 1 to within `ExpansionFactor` of its design span at the size.
+#[derive(Clone, Copy, Debug)]
+enum Moves {
+    OnePixel,
+    Within(f64),
+}
+
+/// C7's span transcribed: the span of a group whose design span is `design`
+/// units starts at `round(design · s)`; where its white gives counters of
+/// one design width different numbers, it grows or shrinks by the fewest
+/// pixels that make them one, growing first, within what `moves` allows and
+/// by at most a pixel a counter, and stays where none does. The counters,
+/// and the span they stand in.
+fn c7_counters(
+    design: f64,
+    stem_pixels: f64,
+    designs: &[f64],
+    moves: Moves,
+    s: f64,
+) -> (Vec<f64>, f64) {
+    let start = whole_pixel(design * s);
+    let first = c7_shares(start - stem_pixels, designs);
+    if even(designs, &first) {
+        return (first, start);
+    }
+    let most = match moves {
+        Moves::OnePixel => 1,
+        Moves::Within(_) => designs.len(),
+    };
+    for step in 1..=most {
+        for span in [start + step as f64, start - step as f64] {
+            if let Moves::Within(factor) = moves {
+                if (span - design * s).abs() > factor * design * s {
+                    continue;
+                }
+            }
+            let counters = c7_shares(span - stem_pixels, designs);
+            if even(designs, &counters) {
+                return (counters, span);
+            }
+        }
+    }
+    (first, start)
+}
+
+/// A group of `stems`, each `(low, high)` and in no zone, placed by C7: its
+/// first stem where S9 centres it and each next one its counter on, every
+/// stem its S7 width. Each stem's two edges in whole pixels.
+fn group_placed(stems: &[(f64, f64)], moves: Moves, s: f64) -> Vec<(f64, f64)> {
+    let widths: Vec<f64> = stems
+        .iter()
+        .map(|&(low, high)| pixels(high - low, s))
+        .collect();
+    let designs: Vec<f64> = stems.windows(2).map(|pair| pair[1].0 - pair[0].1).collect();
+    let design = stems[stems.len() - 1].1 - stems[0].0;
+    let (counters, _) = c7_counters(design, widths.iter().sum(), &designs, moves, s);
+    let (mut at, _) = centred(stems[0].0, stems[0].1, widths[0], s);
+    let mut placed = Vec::new();
+    for (i, &w) in widths.iter().enumerate() {
+        if i > 0 {
+            at += counters[i - 1];
+        }
+        placed.push((at, at + w));
+        at += w;
+    }
+    placed
+}
+
+/// Each stem of `stems` where S9 alone centres it.
+fn alone(stems: &[(f64, f64)], s: f64) -> Vec<(f64, f64)> {
+    stems
+        .iter()
+        .map(|&(low, high)| centred(low, high, pixels(high - low, s), s))
+        .collect()
+}
+
+/// The counters between consecutive placed stems, in pixels.
+fn counters_of(placed: &[(f64, f64)]) -> Vec<f64> {
+    placed
+        .windows(2)
+        .map(|pair| pair[1].0 - pair[0].1)
+        .collect()
+}
+
+/// `stems`, vertical, as a glyph's hints with one counter group naming them
+/// all, declared by `source`; with no region.
+fn grouped_vertical(stems: &[(f64, f64)], source: CounterSource) -> GlyphHints {
+    GlyphHints {
+        stems: stems.iter().map(|&(low, high)| vstem(low, high)).collect(),
+        regions: Vec::new(),
+        counters: vec![CounterGroup {
+            stems: (1u128 << stems.len()) - 1,
+            source,
+        }],
+    }
+}
+
+/// A point on each edge of each vertical stem, in declaration order.
+fn on_vertical_edges(stems: &[(f64, f64)]) -> Vec<(f64, f64, usize)> {
+    stems
+        .iter()
+        .flat_map(|&(low, high)| [(low, 300.0, 0), (high, 300.0, 0)])
+        .collect()
+}
+
+/// The fitted `x` of each stem's two edges, as `on_vertical_edges` lays the
+/// points.
+fn fitted_vertical(
+    stems: &[(f64, f64)],
+    hints: &GlyphHints,
+    font: &FontHints,
+    s: f64,
+) -> Vec<(i32, i32)> {
+    let fitted = fitted_at(&on_vertical_edges(stems), hints, font, s);
+    fitted
+        .chunks_exact(2)
+        .map(|pair| (pair[0].0, pair[1].0))
+        .collect()
+}
+
+/// `placed` in 26.6.
+fn in_64ths_each(placed: &[(f64, f64)]) -> Vec<(i32, i32)> {
+    placed
+        .iter()
+        .map(|&(lower, upper)| (in_64ths(lower), in_64ths(upper)))
+        .collect()
+}
+
+/// Under `LanguageGroup` 0, then 1.
+fn latin_then_cjk() -> [(FontHints, Moves); 2] {
+    [
+        (FontHints::default(), Moves::OnePixel),
+        (
+            FontHints {
+                language_group: 1,
+                ..FontHints::default()
+            },
+            Moves::Within(0.06),
+        ),
+    ]
+}
+
+#[test]
+fn a_groups_counters_come_out_as_the_rule_states() {
+    // Three vertical stems 80 units wide: an `m`'s, its two counters equal,
+    // whose centres S9 rounds apart; and a `ш`'s with counters of 140 and
+    // 190 units. Each a `cntrmask` naming exactly three stems, which
+    // `LanguageGroup` 0 fits as a stem-three group and 1 as any group.
+    let glyphs: [[(f64, f64); 3]; 2] = [
+        [(80.0, 160.0), (303.0, 383.0), (526.0, 606.0)],
+        [(60.0, 140.0), (280.0, 360.0), (550.0, 630.0)],
+    ];
+    let mut apart = 0;
+    let mut proportioned = 0;
+    for (font, moves) in latin_then_cjk() {
+        for stems in &glyphs {
+            let hints = grouped_vertical(stems, CounterSource::Mask);
+            for ppem in 8..=24 {
+                let s = size(ppem);
+                let placed = group_placed(stems, moves, s);
+                assert_eq!(
+                    fitted_vertical(stems, &hints, &font, s),
+                    in_64ths_each(&placed),
+                    "{stems:?}, LanguageGroup {} at {ppem} px",
+                    font.language_group
+                );
+                let counted = counters_of(&placed);
+                let centred = counters_of(&alone(stems, s));
+                if stems[1].0 - stems[0].1 == stems[2].0 - stems[1].1 {
+                    // C4: counters of one design width come out one number of
+                    // pixels, where S9 alone rounds them apart — always under
+                    // `LanguageGroup` 0, whose span may move a pixel, and
+                    // under 1 where `ExpansionFactor` leaves the pixels.
+                    if let Moves::OnePixel = moves {
+                        assert_eq!(counted[0], counted[1], "{ppem} px");
+                    }
+                    apart += usize::from(counted[0] == counted[1] && centred[0] != centred[1]);
+                } else if counted != centred {
+                    proportioned += 1;
+                }
+            }
+        }
+    }
+    assert!(apart > 0, "S9 alone rounds the m's counters apart");
+    assert!(proportioned > 0, "C7 shares the white otherwise than S9");
+}
+
+#[test]
+fn a_stem3_group_keeps_its_counters_equal() {
+    // `hstem3` and `vstem3`: three stems whose outer two are equally wide and
+    // whose centres are equally spaced, so the counters between them are one
+    // design width (T1 6.4). Under `LanguageGroup` 0, at every size, both
+    // counters are one number of pixels, the span moving a pixel where the
+    // white would part them.
+    let horizontal = [(0.0, 62.0), (318.0, 372.0), (628.0, 690.0)];
+    let vertical = [(40.0, 118.0), (264.0, 336.0), (482.0, 560.0)];
+    let mut hints = GlyphHints {
+        stems: horizontal
+            .iter()
+            .map(|&(low, high)| hstem(low, high))
+            .chain(vertical.iter().map(|&(low, high)| vstem(low, high)))
+            .collect(),
+        regions: Vec::new(),
+        counters: vec![
+            CounterGroup {
+                stems: 0b000_111,
+                source: CounterSource::Stem3,
+            },
+            CounterGroup {
+                stems: 0b111_000,
+                source: CounterSource::Stem3,
+            },
+        ],
+    };
+    let points: Vec<(f64, f64, usize)> = horizontal
+        .iter()
+        .flat_map(|&(low, high)| [(700.0, low, 0), (700.0, high, 0)])
+        .chain(on_vertical_edges(&vertical))
+        .collect();
+    let font = FontHints::default();
+    let mut moved = 0;
+    for ppem in 8..=48 {
+        let s = size(ppem);
+        let fitted = fitted_at(&points, &hints, &font, s);
+        for (axis, stems) in [horizontal, vertical].iter().enumerate() {
+            let placed = group_placed(stems, Moves::OnePixel, s);
+            let at = |i: usize| {
+                let (x, y) = fitted[6 * axis + i];
+                if axis == 0 {
+                    y
+                } else {
+                    x
+                }
+            };
+            let edges: Vec<(i32, i32)> = (0..3).map(|i| (at(2 * i), at(2 * i + 1))).collect();
+            assert_eq!(edges, in_64ths_each(&placed), "axis {axis} at {ppem} px");
+            let counters = counters_of(&placed);
+            assert_eq!(counters[0], counters[1], "axis {axis} at {ppem} px");
+            let design = stems[2].1 - stems[0].0;
+            if placed[2].1 - placed[0].0 != whole_pixel(design * s) {
+                moved += 1;
+            }
+        }
+    }
+    assert!(
+        moved > 0,
+        "the span moves a pixel to keep the counters equal"
+    );
+
+    // The same stems with no group come out apart at some size.
+    hints.counters.clear();
+    let apart = (8..=48)
+        .filter(|&ppem| {
+            let s = size(ppem);
+            let fitted = fitted_at(&points, &hints, &font, s);
+            fitted[2].1 - fitted[1].1 != fitted[4].1 - fitted[3].1
+        })
+        .count();
+    assert!(apart > 0, "unequal without the group");
+}
+
+#[test]
+fn a_stem_in_no_group_is_fitted_alone() {
+    // A group of three vertical stems, then a fourth stem in no group to its
+    // right and a horizontal stem: the two outside it stand where S9 puts
+    // them, whatever the group does to its own.
+    let grouped = [(50.0, 130.0), (287.0, 367.0), (524.0, 604.0)];
+    let lone = (790.0, 862.0);
+    let crossbar = (300.0, 355.0);
+    let hints = GlyphHints {
+        stems: grouped
+            .iter()
+            .chain([&lone])
+            .map(|&(low, high)| vstem(low, high))
+            .chain([hstem(crossbar.0, crossbar.1)])
+            .collect(),
+        regions: Vec::new(),
+        counters: vec![CounterGroup {
+            stems: 0b111,
+            source: CounterSource::Mask,
+        }],
+    };
+    let mut points = on_vertical_edges(&grouped);
+    points.extend([
+        (lone.0, 100.0, 0),
+        (lone.1, 100.0, 0),
+        (0.0, crossbar.0, 0),
+        (0.0, crossbar.1, 0),
+    ]);
+    let mut grouped_moved = 0;
+    for (font, moves) in latin_then_cjk() {
+        for ppem in 8..=36 {
+            let s = size(ppem);
+            let fitted = fitted_at(&points, &hints, &font, s);
+            let placed = group_placed(&grouped, moves, s);
+            let group: Vec<(i32, i32)> = fitted[..6]
+                .chunks_exact(2)
+                .map(|pair| (pair[0].0, pair[1].0))
+                .collect();
+            assert_eq!(group, in_64ths_each(&placed), "{ppem} px");
+            let (l0, l1) = centred(lone.0, lone.1, pixels(lone.1 - lone.0, s), s);
+            let (c0, c1) = centred(
+                crossbar.0,
+                crossbar.1,
+                pixels(crossbar.1 - crossbar.0, s),
+                s,
+            );
+            assert_eq!(
+                (fitted[6].0, fitted[7].0),
+                (in_64ths(l0), in_64ths(l1)),
+                "the lone stem at {ppem} px"
+            );
+            assert_eq!(
+                (fitted[8].1, fitted[9].1),
+                (in_64ths(c0), in_64ths(c1)),
+                "the crossbar at {ppem} px"
+            );
+            if placed != alone(&grouped, s) {
+                grouped_moved += 1;
+            }
+        }
+    }
+    assert!(grouped_moved > 0, "the group moves its own stems");
+}
+
+#[test]
+fn language_group_0_fits_only_stem3_groups() {
+    // Under `LanguageGroup` 0: a `vstem3` group, and a `cntrmask` naming
+    // exactly three stems, are fitted; a `cntrmask` naming four, and a
+    // group the supplement's othersubrs pass, are read and not fitted, each
+    // stem standing where S9 puts it.
+    let three = [(80.0, 160.0), (303.0, 383.0), (526.0, 606.0)];
+    let four = [
+        (60.0, 130.0),
+        (247.0, 317.0),
+        (434.0, 504.0),
+        (621.0, 691.0),
+    ];
+    let font = FontHints::default();
+    let mut fitted_apart = [0; 2];
+    for ppem in 8..=36 {
+        let s = size(ppem);
+        for (i, source) in [CounterSource::Stem3, CounterSource::Mask]
+            .into_iter()
+            .enumerate()
+        {
+            let placed = group_placed(&three, Moves::OnePixel, s);
+            assert_eq!(
+                fitted_vertical(&three, &grouped_vertical(&three, source), &font, s),
+                in_64ths_each(&placed),
+                "{source:?} of three at {ppem} px"
+            );
+            fitted_apart[i] += usize::from(placed != alone(&three, s));
+        }
+        for (stems, source) in [
+            (&four[..], CounterSource::Mask),
+            (&three[..], CounterSource::Othersubr),
+            (&four[..], CounterSource::Othersubr),
+        ] {
+            assert_eq!(
+                fitted_vertical(stems, &grouped_vertical(stems, source), &font, s),
+                in_64ths_each(&alone(stems, s)),
+                "{source:?} of {} at {ppem} px",
+                stems.len()
+            );
+        }
+    }
+    assert!(
+        fitted_apart.iter().all(|&count| count > 0),
+        "the fitted groups show: {fitted_apart:?}"
+    );
+    // Under 1 the four are fitted, and come out otherwise.
+    let cjk = FontHints {
+        language_group: 1,
+        ..FontHints::default()
+    };
+    let shown = (8..=36)
+        .filter(|&ppem| {
+            let s = size(ppem);
+            fitted_vertical(
+                &four,
+                &grouped_vertical(&four, CounterSource::Mask),
+                &cjk,
+                s,
+            ) != in_64ths_each(&alone(&four, s))
+        })
+        .count();
+    assert!(shown > 0, "LanguageGroup 1 fits the four");
+}
+
+#[test]
+fn language_group_1_fits_every_group_within_its_expansion_factor() {
+    // Four vertical stems whose three counters are one design width, as a
+    // `cntrmask` and as the supplement's othersubrs pass them: under
+    // `LanguageGroup` 1 both are fitted, and the span moves to keep the
+    // counters equal only where it stays within `ExpansionFactor` of the
+    // design span at the size; elsewhere the pixels over go to the leftmost.
+    let four = [
+        (60.0, 130.0),
+        (247.0, 317.0),
+        (434.0, 504.0),
+        (621.0, 691.0),
+    ];
+    let design = four[3].1 - four[0].0;
+    let mut within = 0;
+    let mut past = 0;
+    let mut held = 0;
+    for expansion_factor in [0.06, 0.0, 0.15, -1.0, f64::NAN] {
+        let font = FontHints {
+            language_group: 1,
+            expansion_factor,
+            ..FontHints::default()
+        };
+        // One that is not a finite number at least zero lets no span move.
+        let factor = if expansion_factor.is_finite() && expansion_factor >= 0.0 {
+            expansion_factor
+        } else {
+            0.0
+        };
+        for source in [CounterSource::Mask, CounterSource::Othersubr] {
+            let hints = grouped_vertical(&four, source);
+            for ppem in 8..=40 {
+                let s = size(ppem);
+                let placed = group_placed(&four, Moves::Within(factor), s);
+                assert_eq!(
+                    fitted_vertical(&four, &hints, &font, s),
+                    in_64ths_each(&placed),
+                    "ExpansionFactor {expansion_factor}, {source:?} at {ppem} px"
+                );
+                let span = placed[3].1 - placed[0].0;
+                let start = whole_pixel(design * s);
+                assert!(
+                    span == start || (span - design * s).abs() <= factor * design * s,
+                    "the span stays within ExpansionFactor at {ppem} px"
+                );
+                let counters = counters_of(&placed);
+                let one = counters.iter().all(|&c| c == counters[0]);
+                if span != start {
+                    within += 1;
+                    assert!(one, "a span moved makes the counters one");
+                } else if !one {
+                    // No span the factor allows: the pixels over went to the
+                    // leftmost counters.
+                    past += 1;
+                    assert!(
+                        counters.windows(2).all(|pair| pair[0] >= pair[1]),
+                        "{counters:?} at {ppem} px"
+                    );
+                    held += usize::from(factor == 0.0);
+                }
+            }
+        }
+    }
+    assert!(within > 0 && past > 0 && held > 0, "{within} {past} {held}");
+}
+
+#[test]
+fn an_unrecognised_language_group_is_read_as_0() {
+    // C1: a `LanguageGroup` other than 0 or 1 is 0. A `cntrmask` naming four
+    // stems is not fitted, and a `vstem3` group is, exactly as under 0.
+    let three = [(80.0, 160.0), (303.0, 383.0), (526.0, 606.0)];
+    let four = [
+        (60.0, 130.0),
+        (247.0, 317.0),
+        (434.0, 504.0),
+        (621.0, 691.0),
+    ];
+    for language_group in [2, 3, 128, 255] {
+        let font = FontHints {
+            language_group,
+            ..FontHints::default()
+        };
+        let latin = FontHints::default();
+        for ppem in 8..=36 {
+            let s = size(ppem);
+            for (stems, source) in [
+                (&three[..], CounterSource::Stem3),
+                (&four[..], CounterSource::Mask),
+                (&three[..], CounterSource::Othersubr),
+            ] {
+                let hints = grouped_vertical(stems, source);
+                assert_eq!(
+                    fitted_vertical(stems, &hints, &font, s),
+                    fitted_vertical(stems, &hints, &latin, s),
+                    "LanguageGroup {language_group}, {source:?} at {ppem} px"
+                );
+            }
+            assert_eq!(
+                fitted_vertical(
+                    &four,
+                    &grouped_vertical(&four, CounterSource::Mask),
+                    &font,
+                    s
+                ),
+                in_64ths_each(&alone(&four, s)),
+                "LanguageGroup {language_group} at {ppem} px"
+            );
+            assert_eq!(
+                fitted_vertical(
+                    &three,
+                    &grouped_vertical(&three, CounterSource::Stem3),
+                    &font,
+                    s
+                ),
+                in_64ths_each(&group_placed(&three, Moves::OnePixel, s)),
+                "LanguageGroup {language_group} at {ppem} px"
+            );
+        }
+    }
+}
+
+#[test]
+fn where_the_white_is_short_the_narrowest_counters_close_first() {
+    // Five stems 90 units wide with counters of 30, 60, 30 and 45 units, in
+    // `LanguageGroup` 1 with no room to move: at the smallest sizes the
+    // white is fewer pixels than the counters, and the 30-unit ones close
+    // first, the rightmost of the two before the leftmost.
+    let stems = [
+        (0.0, 90.0),
+        (120.0, 210.0),
+        (270.0, 360.0),
+        (390.0, 480.0),
+        (525.0, 615.0),
+    ];
+    let font = FontHints {
+        language_group: 1,
+        expansion_factor: 0.0,
+        ..FontHints::default()
+    };
+    let hints = grouped_vertical(&stems, CounterSource::Mask);
+    let mut short = 0;
+    for ppem in 4..=30 {
+        let s = size(ppem);
+        let placed = group_placed(&stems, Moves::Within(0.0), s);
+        assert_eq!(
+            fitted_vertical(&stems, &hints, &font, s),
+            in_64ths_each(&placed),
+            "{ppem} px"
+        );
+        let widths: f64 = stems.iter().map(|&(low, high)| pixels(high - low, s)).sum();
+        let white = whole_pixel(615.0 * s) - widths;
+        if white < 4.0 {
+            short += 1;
+            let counters = counters_of(&placed);
+            let open = white.max(0.0) as usize;
+            // The widest open, a pixel each: 60, then 45, then the leftmost
+            // 30, then the other; each counter's place in that order.
+            let expected: Vec<f64> = [2, 0, 3, 1]
+                .iter()
+                .map(|&rank| if rank < open { 1.0 } else { 0.0 })
+                .collect();
+            assert_eq!(counters, expected, "{white} pixels of white at {ppem} px");
+        }
+    }
+    assert!(short > 0, "the white is short at some size");
+}
+
+#[test]
+fn a_later_group_keeps_the_stems_a_higher_group_placed() {
+    // A `cntrmask` naming stems 0 to 2 first, then one naming 2 to 4: the
+    // second group's first stem stands where the first group placed it, and
+    // its others follow from there (C5, C7).
+    let stems = [
+        (0.0, 80.0),
+        (230.0, 310.0),
+        (460.0, 540.0),
+        (650.0, 730.0),
+        (840.0, 920.0),
+    ];
+    let font = FontHints {
+        language_group: 1,
+        ..FontHints::default()
+    };
+    let hints = GlyphHints {
+        stems: stems.iter().map(|&(low, high)| vstem(low, high)).collect(),
+        regions: Vec::new(),
+        counters: vec![
+            CounterGroup {
+                stems: 0b00111,
+                source: CounterSource::Mask,
+            },
+            CounterGroup {
+                stems: 0b11100,
+                source: CounterSource::Mask,
+            },
+        ],
+    };
+    let mut differs = 0;
+    for ppem in 8..=40 {
+        let s = size(ppem);
+        let moves = Moves::Within(0.06);
+        let first = group_placed(&stems[..3], moves, s);
+        // The second group's run from stem 2, placed, to stem 4: its span
+        // starts at stem 2's lower edge and its design from stem 2's.
+        let widths: Vec<f64> = stems[2..]
+            .iter()
+            .map(|&(low, high)| pixels(high - low, s))
+            .collect();
+        let designs: Vec<f64> = stems[2..].windows(2).map(|p| p[1].0 - p[0].1).collect();
+        let (counters, _) = c7_counters(920.0 - 460.0, widths.iter().sum(), &designs, moves, s);
+        let mut expected = first.clone();
+        let mut at = first[2].1;
+        for (counter, &w) in counters.iter().zip(&widths[1..]) {
+            at += counter;
+            expected.push((at, at + w));
+            at += w;
+        }
+        assert_eq!(
+            fitted_vertical(&stems, &hints, &font, s),
+            in_64ths_each(&expected),
+            "{ppem} px"
+        );
+        // Fitted alone, the second group would centre stem 2 where S9 does.
+        if expected[2..] != group_placed(&stems[2..], moves, s)[..] {
+            differs += 1;
+        }
+    }
+    assert!(differs > 0, "the first group's placing shows in the second");
+}
+
+#[test]
+fn a_group_stands_only_in_a_region_that_holds_all_its_stems() {
+    // Three vertical stems in a `vstem3` group and a hint replacement that
+    // keeps only two of them: the region holding all three places them by
+    // their counters, and the other centres its two by S9.
+    let three = [(80.0, 160.0), (303.0, 383.0), (526.0, 606.0)];
+    let mut hints = grouped_vertical(&three, CounterSource::Stem3);
+    hints.regions = vec![Region { stems: 0b111 }, Region { stems: 0b011 }];
+    let points: Vec<(f64, f64, usize)> = three
+        .iter()
+        .flat_map(|&(low, high)| [(low, 300.0, 0), (high, 300.0, 0)])
+        .chain([
+            (80.0, 300.0, 1),
+            (160.0, 300.0, 1),
+            (303.0, 300.0, 1),
+            (383.0, 300.0, 1),
+        ])
+        .collect();
+    let font = FontHints::default();
+    let mut apart = 0;
+    for ppem in 8..=36 {
+        let s = size(ppem);
+        let fitted = fitted_at(&points, &hints, &font, s);
+        let xs: Vec<i32> = fitted.iter().map(|&(x, _)| x).collect();
+        let placed = group_placed(&three, Moves::OnePixel, s);
+        let centred_ = alone(&three[..2], s);
+        let expected: Vec<i32> = placed
+            .iter()
+            .chain(&centred_)
+            .flat_map(|&(lower, upper)| [in_64ths(lower), in_64ths(upper)])
+            .collect();
+        assert_eq!(xs, expected, "{ppem} px");
+        apart += usize::from(placed[..2] != centred_[..]);
+    }
+    assert!(apart > 0, "the two regions place the stems apart");
+}
+
+#[test]
+fn a_group_whose_stems_overlap_touch_or_are_out_of_order_is_passed_over() {
+    // C7: no counter of some design width stands between each stem and the
+    // next. And a group holding an edge hint, a dropped stem or a single
+    // stem of a direction has nothing to fit there.
+    let font = FontHints {
+        language_group: 1,
+        ..FontHints::default()
+    };
+    let cases: [&[(f64, f64)]; 3] = [
+        &[(80.0, 160.0), (150.0, 230.0), (526.0, 606.0)],
+        &[(80.0, 160.0), (160.0, 240.0), (526.0, 606.0)],
+        &[(303.0, 383.0), (80.0, 160.0), (526.0, 606.0)],
+    ];
+    for ppem in 8..=36 {
+        let s = size(ppem);
+        for stems in cases {
+            let hints = grouped_vertical(stems, CounterSource::Mask);
+            let ungrouped = GlyphHints {
+                counters: Vec::new(),
+                ..hints.clone()
+            };
+            assert_eq!(
+                fitted_vertical(stems, &hints, &font, s),
+                fitted_vertical(stems, &ungrouped, &font, s),
+                "{stems:?} at {ppem} px"
+            );
+        }
+        let three = [(80.0, 160.0), (303.0, 383.0), (526.0, 606.0)];
+        let mut with_edge = grouped_vertical(&three, CounterSource::Mask);
+        with_edge.stems[1].kind = StemKind::TopEdge;
+        let mut with_dropped = grouped_vertical(&three, CounterSource::Mask);
+        with_dropped.stems.push(vstem(f64::NAN, 700.0));
+        with_dropped.counters[0].stems = 0b1111;
+        let mut lone = grouped_vertical(&three[..1], CounterSource::Mask);
+        lone.stems.push(hstem(0.0, 50.0));
+        lone.counters[0].stems = 0b11;
+        for hints in [with_edge, with_dropped, lone] {
+            let ungrouped = GlyphHints {
+                counters: Vec::new(),
+                ..hints.clone()
+            };
+            let points = on_vertical_edges(&three);
+            assert_eq!(
+                fit(&points, &hints, &font, s),
+                fit(&points, &ungrouped, &font, s),
+                "{hints:?} at {ppem} px"
+            );
+        }
+    }
 }

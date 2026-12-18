@@ -118,15 +118,29 @@ at least one — two under `ForceBold` where that one is of a stem wider than
 a pixel — and the stem stands on its captured edges, or else where its
 centre stands nearest its own; an edge hint's one edge goes to its zone or
 to the nearest whole pixel; a stem overlapping one kept before it is dropped
-from the region; and fitted edges keep their design order. Every point then
-moves linearly between its region's fitted edges on each axis, or as the
-outermost moved, and is rounded to 1/64 pixel as `hint::fixed` rounds. At
-most 96 stems are read, and seven pairs of `BlueValues` and `FamilyBlues` and
-five of the others; a stem or a zone holding a value that is not finite, or
-out of order, is dropped; and a glyph the fitter cannot fit — a size that is
-not a finite number above zero, no stem left, a point that is not finite or
-names no region, a position past 26.6 — answers `None`. No reader calls it:
-under `RenderOptions::hinting` a CFF or Type 1 glyph draws unhinted.
+from the region; and fitted edges keep their design order. Counter groups
+(`CounterGroup`, declared by an `hstem3` or `vstem3`, a `cntrmask` or the
+Type 1 supplement's othersubrs, `CounterSource`) are fitted once a glyph, in
+priority order, under `LanguageGroup` 1 every group and under 0, or any
+other value, only a stem-three group — `hstem3`, `vstem3`, or a `cntrmask`
+naming three stems of a direction: a group's first stem stands where its
+edges put it and each next one follows at its counter, the white its span
+leaves shared in proportion to the counters' design widths, the floor of
+each share and the pixels over to the largest remainders; the span, from
+`round(D · s)`, moves by the fewest pixels that make counters of one design
+width one number of pixels, by one under `LanguageGroup` 0 and within
+`ExpansionFactor` under 1; where the white is fewer pixels than the counters
+the narrowest close; a stem a higher group placed keeps its place, and a
+region holding all of a group's stems draws them where it placed them. Every
+point then moves linearly between its region's fitted edges on each axis, or
+as the outermost moved, and is rounded to 1/64 pixel as `hint::fixed`
+rounds. At most 96 stems and 96 counter groups are read, and seven pairs of
+`BlueValues` and `FamilyBlues` and five of the others; a stem or a zone
+holding a value that is not finite, or out of order, is dropped; and a glyph
+the fitter cannot fit — a size that is not a finite number above zero, no
+stem left, a point that is not finite or names no region, a position past
+26.6 — answers `None`. No reader calls it: under `RenderOptions::hinting` a
+CFF or Type 1 glyph draws unhinted.
 
 **CFF / Type 2** (9.6.6). `Cff` parses the INDEX and DICT structures and runs
 Type 2 charstrings — implicit width on the first stack-clearing operator,

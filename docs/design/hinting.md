@@ -1031,7 +1031,7 @@ pub struct FontHints {                 // a Private dictionary's hint entries
     pub stem_snap_h: Vec<f64>,
     pub stem_snap_v: Vec<f64>,
     pub force_bold: bool,              // false
-    pub language_group: u8,            // 0 or 1 (rule C1)
+    pub language_group: u8,            // as read, 0 to 255; 1, else 0 (C1)
     pub expansion_factor: f64,         // 0.06
 }
 
@@ -1051,6 +1051,13 @@ pub struct GlyphHints {
 }
 
 pub struct Region { pub stems: u128 }  // bit i: `stems[i]` active
+
+pub enum CounterSource { Stem3, Mask, Othersubr }   // C2: which decides C3
+
+pub struct CounterGroup {
+    pub stems: u128,                   // bit i: `stems[i]` in the group
+    pub source: CounterSource,
+}
 
 pub fn fit(points: &[(f64, f64, usize)], hints: &GlyphHints, font: &FontHints,
            s: f64) -> Option<Vec<(i32, i32)>>
@@ -1121,8 +1128,8 @@ unhinted (*Failure*).
 | C3 | Under `LanguageGroup` 0 only stem-three groups are fitted: `hstem3`, `vstem3`, and a `cntrmask` naming exactly three stems of one direction, which "can be used in place of" them; any other group is read and not fitted. Under 1 every group is fitted | Stated: 5015 2 (counter control needs `LanguageGroup` 1); 5177 2.1 |
 | C4 | Counters of one design width come out one number of pixels "providing there are a sufficient number of pixels available", and their proportions are kept "based on the constraints of the glyph's width" | Stated: 5015 2 |
 | C5 | Groups are fitted in priority order, the first group's counters "the last to collapse" | Stated: 5015 2.4; 5177 2.1 |
-| C6 | `ExpansionFactor`, 0.06 by default, bounds how far a group may change the glyph's extent, "a ± 6% change in the character bounding box", under `LanguageGroup` 1 | Stated: T1 5.14; 5015 2.5; 5176 Table 23 |
-| C7 | A group is fitted after its stems' widths, in each region whose active stems hold all of its stems. Its span, from its first stem's lower edge to its last stem's upper edge, starts at `round(D · s)` pixels for its design span `D`; the white left after its stems is shared among its counters in proportion to their design widths, each taking the floor of its share and the pixels over going one at a time to the largest remainders. Where that gives counters of one design width different numbers, the span grows or shrinks by the fewest pixels that make them equal — within `ExpansionFactor` of `D · s` under `LanguageGroup` 1, by at most one pixel under 0 — and where no such span exists the remainders go leftmost first. Where the white is fewer pixels than the counters, the narrowest counters close first, and a later group's before an earlier one's (C5). The group's first stem is placed by S9 or S10 and the others follow at their counters; a stem a higher group has placed keeps its place and splits a later group there. A group whose stems overlap or are out of order is passed over | Engine |
+| C6 | `ExpansionFactor`, 0.06 by default, bounds how far a group may change the glyph's extent, "a ± 6% change in the character bounding box", under `LanguageGroup` 1; one that is not a finite number at least zero lets no group's span move | Stated: T1 5.14; 5015 2.5; 5176 Table 23. The value that moves nothing: Engine |
+| C7 | Groups are fitted once a glyph, after their stems' widths, in priority order, a group's stems of each direction one group of that direction; in each region whose active stems hold all of a group's stems after S5, they stand where the group placed them. A group's span, from its first stem's lower edge to its last stem's upper edge, starts at `round(D · s)` pixels for its design span `D`; the white `W` left after its stems is shared among its counters in proportion to their design widths, each taking the floor of its share `W · c / C`, for its design width `c` and the counters' total `C`, and the pixels over going one at a time to the largest remainders, the leftmost of equal remainders first. Where that gives counters of one design width different numbers, the span grows or shrinks by the fewest pixels that make them equal, growing first and by at most a pixel a counter — within `ExpansionFactor` of `D · s` under `LanguageGroup` 1, by at most one pixel under 0 — and where no such span exists it stays, the leftmost of equal remainders taking the pixels over. Where the white is fewer pixels than the counters, the narrowest counters close first: a pixel each goes to the widest, the leftmost of equal widths first, and the rest take none. The group's first stem is placed by S9 or S10 and the others follow at their counters; a stem a higher group has placed keeps its place and splits a later group there, each run from such a stem, or the group's first, to the next such stem fitted in the span the two stand at, so a later group's counters close before an earlier one's (C5). A group whose stems overlap, touch or are out of order — no counter of some design width between each and the next — or that holds a stem dropped or with one edge at the size, or fewer than two stems of a direction, is passed over there | Engine |
 
 **Flex and accents.**
 
