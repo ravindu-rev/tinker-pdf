@@ -62,6 +62,14 @@
 //!   run's glyphs and warnings must be the ones the shaper with no `Plans`
 //!   gives: the lookup plans and coverage indexes may change how fast a face
 //!   shapes and never what it shapes to, on whatever face a mutator writes.
+//! - **An instance is shaped as the face as it stands is.** Every paragraph
+//!   is shaped again with every axis at its minimum and with every axis at
+//!   its maximum (`Shaper::with_coordinates`), where a mutator's `fvar`,
+//!   feature variations, `GDEF` store, `HVAR` and `gvar` phantom points are
+//!   read — three axes for a face with no `fvar`, which is then read as a
+//!   static instance. Each is held to every structural property above,
+//!   twice over for determinism, and through the kept `Plans` too, whose
+//!   plans a selected record must key apart from the default's.
 //! - **Substitution does not run away.** A shaped run is never longer than
 //!   the greater of [`Limits::max_glyphs`] and the run's own byte length —
 //!   the ceiling is a budget for what `GSUB` *adds*, and the buffer it is
@@ -91,6 +99,7 @@
 #![no_main]
 use libfuzzer_sys::fuzz_target;
 
+use tinker_pdf_font::variation::DesignSpace;
 use tinker_pdf_font::Sfnt;
 use tinker_pdf_shape::bidi::{self, BaseDirection, Paragraph};
 use tinker_pdf_shape::shape::{itemize, itemize_vertical, Shaper};
@@ -278,9 +287,22 @@ fn check_column(run: &tinker_pdf_shape::shape::Run, shaped: &ShapedRun) {
     }
 }
 
+/// The axes a face with no `fvar` is given coordinates on, so that it is
+/// read as a static instance and its layout tables' variation data is read.
+const STATIC_AXES: usize = 3;
+
+/// The two instances every paragraph is shaped at beside the face as it
+/// stands: every axis of the face's `fvar` at its minimum, and every one at
+/// its maximum, in 2.14; [`STATIC_AXES`] of them where it has none.
+fn extremes(face: &Sfnt<'_>) -> [Vec<i16>; 2] {
+    let axes = DesignSpace::read(face).map_or(0, |space| space.axis_count());
+    let axes = if axes == 0 { STATIC_AXES } else { axes };
+    [vec![-0x4000; axes], vec![0x4000; axes]]
+}
+
 /// Shapes one paragraph, as a line or as a column, through `plans` where it
-/// is given, and returns everything that came out, so the whole of it can be
-/// compared against a second run.
+/// is given and at `coordinates` where they are, and returns everything that
+/// came out, so the whole of it can be compared against a second run.
 fn shape_all(
     face: &Sfnt<'_>,
     text: &str,
@@ -288,10 +310,15 @@ fn shape_all(
     vertical: bool,
     limits: Limits,
     plans: Option<&Plans>,
+    coordinates: Option<&[i16]>,
 ) -> Vec<Shaped> {
     let shaper = Shaper::new(face).with_limits(limits);
     let shaper = match plans {
         Some(plans) => shaper.with_plans(plans),
+        None => shaper,
+    };
+    let shaper = match coordinates {
+        Some(coordinates) => shaper.with_coordinates(coordinates),
         None => shaper,
     };
     let paragraph = Paragraph::new(text, direction);
@@ -397,25 +424,49 @@ fuzz_target!(|data: &[u8]| {
     };
     let kept = Plans::new();
     let small = Plans::new();
+    let extremes = extremes(&sfnt);
     // Each paragraph twice over: along a line, and as a column, whose
     // upright runs read `vhea`, `vmtx`, `VORG` and the glyph bounds a
     // mutator writes, and whose sideways runs keep the line's plan.
     for vertical in [false, true] {
         for direction in DIRECTIONS {
-            let once = shape_all(&sfnt, &text, direction, vertical, limits, None);
-            let twice = shape_all(&sfnt, &text, direction, vertical, limits, None);
+            let shape = |limits, plans, coordinates| {
+                shape_all(
+                    &sfnt,
+                    &text,
+                    direction,
+                    vertical,
+                    limits,
+                    plans,
+                    coordinates,
+                )
+            };
+            let once = shape(limits, None, None);
+            let twice = shape(limits, None, None);
             assert!(once == twice, "shaping is not deterministic");
             // Building the plans and indexes, and then reading them back.
-            let built = shape_all(&sfnt, &text, direction, vertical, limits, Some(&kept));
-            let read = shape_all(&sfnt, &text, direction, vertical, limits, Some(&kept));
+            let built = shape(limits, Some(&kept), None);
+            let read = shape(limits, Some(&kept), None);
             assert!(once == built, "a Plans being built changed the shaping");
             assert!(once == read, "a kept Plans changed the shaping");
-            let starving = shape_all(&sfnt, &text, direction, vertical, starved, Some(&small));
-            let plain = shape_all(&sfnt, &text, direction, vertical, starved, None);
+            let starving = shape(starved, Some(&small), None);
+            let plain = shape(starved, None, None);
             assert!(
                 plain == starving,
                 "a Plans past its ceiling changed the shaping"
             );
+            // At the face's extremes, through the plans the default built.
+            for coordinates in &extremes {
+                let at = Some(coordinates.as_slice());
+                let once = shape(limits, None, at);
+                let twice = shape(limits, None, at);
+                assert!(once == twice, "shaping at an instance is not deterministic");
+                let read = shape(limits, Some(&kept), at);
+                assert!(
+                    once == read,
+                    "a kept Plans changed the shaping at an instance"
+                );
+            }
         }
     }
 });

@@ -1752,8 +1752,9 @@ What it does:
   *Variation-aware shaping*). A variable face's `GSUB` and `GPOS` of version
   1.1 select their feature tables by `FeatureVariations`. `Layout::at` places
   a layout at a position in its face's design space — FT-05's 2.14
-  coordinates, one an axis, or none for the default instance, which is where
-  `Shaper::shape` places every run — and each table takes the first record
+  coordinates, one an axis, or none for the default instance, where
+  `Shaper::shape` places a run given no coordinates — and each table takes
+  the first record
   whose condition set holds there and whose substitution table it reads: a
   NULL or empty set holds everywhere, and a format 1 condition, the one
   format OpenType 1.9.1 defines, holds from its minimum to its maximum, a
@@ -1785,6 +1786,23 @@ What it does:
   values, and each data subtable is read once a run. A hinting `Device`
   table moves nothing, nor does anything in a layout placed with no
   coordinates or in a face that does not vary.
+- **A run at an instance.** `Shaper::with_coordinates` takes the
+  coordinates FT-05's `DesignSpace::location` gives — 2.14, one an axis in
+  `fvar`'s order, after `avar` — and places every run's layout there, so its
+  records, its `rvrn` alternates and its deltas are the instance's; and each
+  glyph's advance along a line is the instance's: `hmtx`'s plus `HVAR`'s
+  advance delta, through its advance map or the glyph id, or where the face
+  has no `HVAR` its phantom points as `gvar` moves them, the second's x less
+  the first's; and `hmtx`'s where it has neither. Each is rounded once and
+  held to 0 to 65 535, a glyph past `maxp`'s count taking the last glyph's,
+  so a run at an instance takes the advances of the static instance FT-05
+  writes there, and a phantom-point advance is computed once a glyph a run
+  under `Limits::max_variation_reads`. A face with no `fvar` given
+  coordinates is read as such a static instance, its layout tables'
+  variation data applied at them and its `hmtx` taken as it stands. A
+  shaper given none shapes the face as it stands: `hmtx`'s advances and the
+  values as written. An upright run's metrics are `vmtx`'s and a Graphite
+  run's the face's own, at any coordinates.
 - **The default shaper.** `cmap` through `tinker_pdf_font::Sfnt`, plus `cmap`
   format 14 read here because a variation selector is consumed by a shaper and
   never reaches a renderer; script itemization; `locl`/`ccmp`/`rlig`/`liga`/
@@ -2804,7 +2822,8 @@ corpora already vendored here. So every name stays on the list.
 | An AAT table this crate does not run, on a face with no readable `GSUB` or `GPOS`: a `mort` with no `morx` or `Silf`, a `morx` it cannot read — a version other than 2 or 3, or a header cut short — or a `kerx` it cannot read — a version other than 2, 3 or 4, or a header cut short; and, in a run shaped at a size, a `trak` it cannot read — a version other than 1.0, a format other than 0, or data past the table | `tinker_pdf_shape::Warning::TableNotRun { table: mort }`, `{ table: morx }`, `{ table: kerx }` or `{ table: trak }`, each once a run; the run is not substituted, not kerned or not tracked by that table — shaped by the face's `cmap` and `hmtx` alone where it was the face's only one | `mort`, the table `morx` extends, is a stated non-goal and stays refused, and a face carrying both is shaped through its `morx`, the manual having it ignore the `mort`; a `morx`, `kerx` or `trak` that cannot be read names nothing to run; a face carrying `GSUB` or `GPOS` as well shapes through them as before | [shaping](../design/shaping.md), *AAT shaping*; [ROADMAP](../ROADMAP.md) FT-07c |
 | A `FeatureVariations` this crate does not read — a major version other than 1, or past its table — and a record it cannot read at a position: a condition of a format other than 1, a condition on an axis past the face's, a set or a condition past the table, or a matching record's substitution table of another major version, out of ascending order of feature index or naming an alternate table past it; and a selection that reads `Limits::max_variation_reads` entries | `tinker_pdf_shape::Warning::FeatureVariationsNotRead`, `VariationRecordRefused { record }` — the first record of a run — and `VariationBudgetExceeded`, each once a run; the table's features resolve through the next record that holds, or its feature list as written | The chapter has a condition of an unrecognised format fail its set, a record with an invalid axis index ignored and one whose substitution table's version is unsupported rejected; a walk a hostile table makes long is bounded (ruling 1) | [shaping](../design/shaping.md), *Variation-aware shaping* |
 | `GDEF`'s item variation store refused by the variation reader, or of another axis count than the face's, a delta set a value names past it — an outer index past its subtables, an inner one past a subtable's rows — and a run that reads the store past `Limits::max_variation_reads` | `tinker_pdf_shape::Warning::VariationDataRefused { table: GDEF, error }` — the first of a run — and `VariationBudgetExceeded { table: GDEF }`, once a run; each such value keeps the table's own | The reader's refusal is the one FT-05 gives every client of the store, named with its reason; a store whose regions and rows a hostile face makes long is bounded (ruling 1) | [shaping](../design/shaping.md), *Deltas, in integers* |
-| An `fvar` or `avar` the variation reader refuses, on a face whose `GSUB` or `GPOS` carries a `FeatureVariations` or whose `GDEF` carries an item variation store | `tinker_pdf_shape::Warning::VariationDataRefused { table: fvar, error }`, once a run; the face is shaped as one that does not vary | FT-05 draws such a face at its default, and its variation data has no axes to be read against | [shaping](../design/shaping.md), *Variation-aware shaping* |
+| A run's advances at an instance from an `HVAR` the variation reader refuses — its header, its store, its advance map or a delta set past them — or a `gvar` it refuses, or a glyph's phantom points it refuses; and a run whose phantom points or `HVAR` store read past `Limits::max_variation_reads` | `tinker_pdf_shape::Warning::VariationDataRefused { table: HVAR or gvar, error }` — the first of a run — and `VariationBudgetExceeded`, once a run; each such glyph takes `hmtx`'s advance | The reader's refusal is FT-05's, named with its reason; the work a hostile `gvar` asks of a run is bounded (ruling 1) | [shaping](../design/shaping.md), *A run's advances* |
+| An `fvar` or `avar` the variation reader refuses, on a face whose `GSUB` or `GPOS` carries a `FeatureVariations` or whose `GDEF` carries an item variation store, or one shaped at coordinates | `tinker_pdf_shape::Warning::VariationDataRefused { table: fvar, error }`, once a run; the face is shaped as one that does not vary | FT-05 draws such a face at its default, and its variation data has no axes to be read against | [shaping](../design/shaping.md), *Variation-aware shaping* |
 | A `kerx` attachment action naming a glyph's control points — or its anchor points where the face carries no `ankr` — on a CFF face | `tinker_pdf_shape::Warning::NoControlPoints`, once a run; the glyph is not attached | A CFF face's outlines are not numbered points, so there is no point to put on another; coordinates and `ankr` anchors attach on it | [shaping](../design/shaping.md), *AAT shaping* |
 | A CFF that calls a subroutine it does not carry, whose subroutine calls itself, or that declares `CharstringType 1`; or one whose flattening a kept glyph refuses — a run that meets the reader's stack, transient-array, depth or operation bound, that does not end in `endchar` or reads past it or past the end of a body, a flattened charstring past 65 535 bytes, or flattened charstrings past the program's own length | `SubsetRefusal::ProgramNotRebuildable`; the whole face is embedded | Each needs the subsetter to invent what the font meant, and a broken subset renders *almost* right | this page |
 | A CFF subset that comes out no smaller than the face | `SubsetRefusal::SubsetNotSmaller`; the whole face is embedded | A producer's own subset has nothing left to remove, and the face is also the one it tested | this page |
@@ -3057,6 +3076,20 @@ corpora already vendored here. So every name stays on the list.
   allowance spent. The `shape` fuzz target places every layout at each
   axis's minimum, default and maximum, its seeds
   `fuzz/corpus/shape/feature-variations` and `variation-deltas`.
+- `crates/tinker-pdf-shape/tests/variations.rs`: a synthetic face of two
+  axes shaped at its three named instances and three between them takes
+  the glyphs its three records select — every combination of `rvrn`'s and
+  the ligature stage's — and the advances, kerning and mark position the
+  test computes from its `HVAR` and `GDEF` store, through one kept `Plans`
+  as without, and with no coordinates or at the default the face as it
+  stands; FT-05's committed glyf face, given layout tables over its four
+  axes, at three instances through its `HVAR` and through its phantom
+  points with the `HVAR` taken out: every glyph's advance is the `hmtx`
+  advance of the static instance FT-05 writes there, and that static
+  instance shaped at the same coordinates gives the same run; and a face
+  with no variation data, and one whose `fvar` names no axes, shaped as
+  they stand at any coordinates. The `shape_text` fuzz target shapes every
+  paragraph at its face's extremes as well, through the kept `Plans` too.
 - `crates/tinker-pdf-shape/tests/person_written.rs` — the person-written
   bar, with no case delivered: its `RAN` line says so and `PERSON_WRITTEN`
   is empty. Its comparison is held by `SHARAN-1/1` written into the format

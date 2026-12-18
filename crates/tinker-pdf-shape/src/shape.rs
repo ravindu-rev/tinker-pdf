@@ -78,6 +78,7 @@ use crate::limits::Limits;
 use crate::read::Bytes;
 use crate::unicode::{self, Script};
 use crate::universal;
+use crate::variation::Advances;
 use crate::{Layout, LayoutTable, MarkWidths, Table, Warning};
 
 /// The `GSUB` features the default shaper turns on, in the order they are
@@ -696,6 +697,9 @@ pub struct Shaper<'a> {
     /// face shaped through its AAT tables is tracked at. See
     /// [`Shaper::with_size`].
     size: Option<i32>,
+    /// The instance the runs are shaped at, as normalised coordinates; `None`
+    /// for the face as it stands. See [`Shaper::with_coordinates`].
+    coordinates: Option<&'a [i16]>,
 }
 
 /// The AAT tables a face's runs are shaped through (`docs/design/shaping.md`,
@@ -834,7 +838,38 @@ impl<'a> Shaper<'a> {
                 aat_not_run(face, &layout)
             },
             size: None,
+            coordinates: None,
         }
+    }
+
+    /// The instance the runs are shaped at (`docs/design/shaping.md`,
+    /// *Variation-aware shaping*): `coordinates` are 2.14, one an axis in
+    /// `fvar`'s order, after `avar` — the `Location` FT-05's
+    /// `DesignSpace::location` gives for the instance it draws — and an axis
+    /// past the end of the slice is at its default.
+    ///
+    /// At an instance `GSUB` and `GPOS` resolve their features through the
+    /// records their `FeatureVariations` select there, `rvrn`'s alternates
+    /// among them; values and anchors move by the deltas their
+    /// `VariationIndex` tables name in `GDEF`'s store; and each glyph's
+    /// advance is the instance's — `hmtx`'s plus `HVAR`'s delta, or a `glyf`
+    /// face's phantom points as `gvar` moves them where it has no `HVAR` —
+    /// rounded once, so a run takes the advances of the static instance
+    /// FT-05 writes there. A shaper given none shapes the face as it stands:
+    /// values as written, `hmtx`'s advances, and the records the default
+    /// instance selects. A face with no `fvar` given coordinates is read as
+    /// such a static instance, its layout tables' variation data applied at
+    /// them; a face whose `fvar` has no axes, or one the reader refuses, does
+    /// not vary at any. What reading the variation data refuses is named
+    /// once a run ([`Warning::VariationDataRefused`],
+    /// [`Warning::VariationBudgetExceeded`]).
+    ///
+    /// An upright run's metrics are `vmtx`'s, and a Graphite run's the
+    /// face's own, at any coordinates.
+    #[must_use]
+    pub const fn with_coordinates(mut self, coordinates: &'a [i16]) -> Self {
+        self.coordinates = Some(coordinates);
+        self
     }
 
     /// The size the runs are set at, in points as a 16.16 integer — `12 <<
@@ -1361,9 +1396,10 @@ impl<'a> Shaper<'a> {
         // The layout placed at the run's position in the face's design space
         // — the default instance's, a run given no coordinates — so every
         // feature resolved from here on goes through the record the face's
-        // feature variations select there (`docs/design/shaping.md`,
-        // *Variation-aware shaping*).
-        let (layout, placing) = self.layout.at(None, &limits);
+        // feature variations select there, and every value positioning moves
+        // takes its deltas there (`docs/design/shaping.md`, *Variation-aware
+        // shaping*).
+        let (layout, placing) = self.layout.at(self.coordinates, &limits);
         warnings.extend(placing);
         let this = Shaper { layout, ..*self };
         // A broken cluster's mark stands on the face's dotted circle, put in
@@ -1495,18 +1531,29 @@ impl<'a> Shaper<'a> {
         // it: an Ethiopic numeral whose medial form is 985 units wide kept the
         // 1149 of the isolated form it was substituted from, and every glyph
         // after it in the line was 164 units too far right.
+        //
+        // Along a line they are the instance's where the run is shaped at
+        // one: `HVAR`'s, or the phantom points', as the static instance's
+        // `hmtx` carries them (`docs/design/shaping.md`, *A run's advances*).
         if orientation == Orientation::Upright {
             this.stand_upright(&mut buffer, &mut warnings);
         } else {
+            let mut advances = Advances::at(
+                this.face,
+                this.layout.coordinates(),
+                this.layout.axes(),
+                &limits,
+            );
             for at in 0..buffer.len() {
                 let Some(glyph) = buffer.glyph(at).map(|g| g.glyph) else {
                     continue;
                 };
-                let advance = i32::from(this.face.advance(glyph).unwrap_or(0));
+                let advance = advances.of(glyph);
                 if let Some(slot) = buffer.glyph_mut(at) {
                     slot.x_advance = advance;
                 }
             }
+            warnings.extend(advances.take_warnings());
         }
 
         // A column's positioning runs on the buffer's direction: a value

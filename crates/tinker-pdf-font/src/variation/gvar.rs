@@ -314,11 +314,28 @@ impl<'a> Gvar<'a> {
         composite: bool,
         location: &Location,
     ) -> Result<[[Fixed; 2]; 4], VariationError> {
-        let mut work = 0;
+        self.phantom_deltas_charged(glyph, points, composite, location, &mut 0)
+    }
+
+    /// [`Gvar::phantom_deltas`], adding to `work` the point deltas its tables
+    /// decode, a table times its items each, as an outline is charged —
+    /// what a caller bounding many glyphs' work counts.
+    ///
+    /// # Errors
+    ///
+    /// As [`Gvar::simple_deltas`].
+    pub fn phantom_deltas_charged(
+        &self,
+        glyph: u16,
+        points: usize,
+        composite: bool,
+        location: &Location,
+        work: &mut u64,
+    ) -> Result<[[Fixed; 2]; 4], VariationError> {
         let net = if composite {
-            self.composite_deltas_charged(glyph, points, location, &mut work)?
+            self.composite_deltas_charged(glyph, points, location, work)?
         } else {
-            self.listed_only(glyph, points.saturating_add(4), location, &mut work)?
+            self.listed_only(glyph, points.saturating_add(4), location, work)?
         };
         let mut phantom = [[Fixed::ZERO; 2]; 4];
         if let Some(last) = net.get(net.len().saturating_sub(4)..) {

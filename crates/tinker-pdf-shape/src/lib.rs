@@ -478,11 +478,14 @@ pub enum Warning {
     /// reader refuses, named where the face's `GSUB` or `GPOS` carries a
     /// `FeatureVariations` or its `GDEF` an item variation store, or the run
     /// was given coordinates — the face is then shaped as one that does not
-    /// vary; and `GDEF`'s item variation store, refused or of another axis
+    /// vary; `GDEF`'s item variation store, refused or of another axis
     /// count than the face's, or a delta set a value names past it — an
     /// outer index past its subtables, an inner one past a subtable's rows —
-    /// whose values then keep the table's own. The first refusal of a run for
-    /// each table, once.
+    /// whose values then keep the table's own; and a run's advances at an
+    /// instance, from an `HVAR` refused, its store, its advance map or a
+    /// delta set past them, or a `gvar` refused or a glyph's phantom points
+    /// it refuses, whose advances are then `hmtx`'s. The first refusal of a
+    /// run for each table, once.
     VariationDataRefused {
         /// The table whose data was refused, as the face's table directory
         /// spells it.
@@ -493,9 +496,11 @@ pub enum Warning {
     /// A reader of a table's variation data reached
     /// [`Limits::max_variation_reads`], so it stopped where it stood: a
     /// `FeatureVariations` selection selected no record, and the table's
-    /// features resolved through its feature list as written; `GDEF`'s item
-    /// variation store, whose regions or rows a run read past it, added
-    /// nothing more. Recorded once a run for each table.
+    /// features resolved through its feature list as written; `GDEF`'s or
+    /// `HVAR`'s item variation store, whose regions or rows a run read past
+    /// it, added nothing more; and `gvar`'s phantom points, whose decoded
+    /// point deltas a run's advances read past it, moved no more advances,
+    /// which were then `hmtx`'s. Recorded once a run for each table.
     VariationBudgetExceeded {
         /// The table, as the face's table directory spells it.
         table: Tag,

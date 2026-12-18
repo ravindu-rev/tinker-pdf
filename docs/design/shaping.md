@@ -1486,7 +1486,10 @@ FT-05's rule, "The phantom points give the advance and side bearings where
 rounded once, a half rounding toward +∞, and held to 0 to 65 535 as an
 `hmtx` entry is: so **a run at an instance takes the advances the static
 instance FT-05 writes there carries**, which a test holds glyph by glyph. A
-phantom-point advance is computed once a glyph a run. `HVAR` refused, a
+glyph past `maxp`'s count takes the last glyph's, as it takes the static
+instance's last long metric, and a face whose `hmtx` gives no advance keeps
+its own, as its static instance copies it. A phantom-point advance is
+computed once a glyph a run. `HVAR` refused, a
 `gvar` refused, or a glyph's phantom points refused gives `hmtx`'s advance and
 is named once a run (`Warning::VariationDataRefused`, `table` `HVAR` or
 `gvar`). The advance fill is shared by a run shaped through OpenType Layout

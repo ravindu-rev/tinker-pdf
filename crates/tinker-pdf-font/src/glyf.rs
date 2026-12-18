@@ -708,7 +708,21 @@ pub fn phantom_points_at(
     gvar: Option<&Gvar>,
     location: &Location,
 ) -> Result<[[Fixed; 2]; 4], VariationError> {
-    phantoms_at(sfnt, glyph, gvar, location, 0)
+    phantoms_at(sfnt, glyph, gvar, location, 0, &mut 0)
+}
+
+/// [`phantom_points_at`], and the point deltas its glyph's tables decoded,
+/// a table times its items each, as [`outline_at_counted`] counts them: what
+/// the shaper charges a run whose advances come from phantom points.
+pub fn phantom_points_at_counted(
+    sfnt: &Sfnt,
+    glyph: u16,
+    gvar: Option<&Gvar>,
+    location: &Location,
+) -> (Result<[[Fixed; 2]; 4], VariationError>, u64) {
+    let mut work = 0u64;
+    let result = phantoms_at(sfnt, glyph, gvar, location, 0, &mut work);
+    (result, work)
 }
 
 fn phantoms_at(
@@ -717,6 +731,7 @@ fn phantoms_at(
     gvar: Option<&Gvar>,
     location: &Location,
     depth: u32,
+    work: &mut u64,
 ) -> Result<[[Fixed; 2]; 4], VariationError> {
     let mut phantom =
         phantom_points(sfnt, glyph).map(|[x, y]| [Fixed::from_int(x), Fixed::from_int(y)]);
@@ -733,7 +748,7 @@ fn phantoms_at(
                     .rev()
                     .find(|c| c.flags & Component::USE_MY_METRICS != 0)
                 {
-                    return phantoms_at(sfnt, metrics.glyph, gvar, location, depth + 1);
+                    return phantoms_at(sfnt, metrics.glyph, gvar, location, depth + 1, work);
                 }
             }
             (records.len(), true)
@@ -753,7 +768,7 @@ fn phantoms_at(
     let Some(gvar) = gvar else {
         return Ok(phantom);
     };
-    let deltas = gvar.phantom_deltas(glyph, points, composite, location)?;
+    let deltas = gvar.phantom_deltas_charged(glyph, points, composite, location, work)?;
     for (point, delta) in phantom.iter_mut().zip(deltas) {
         point[0] = point[0].saturating_add(delta[0]);
         point[1] = point[1].saturating_add(delta[1]);

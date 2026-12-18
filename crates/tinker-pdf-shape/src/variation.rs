@@ -1,4 +1,5 @@
-//! The deltas a variable face's layout tables name, at an instance.
+//! The deltas a variable face's layout tables name, and the advances its
+//! runs take, at an instance.
 //!
 //! `docs/design/shaping.md`, *Variation-aware shaping*, *Deltas, in
 //! integers*. A `VariationIndex` table — the variant of a `Device` table whose
@@ -23,13 +24,30 @@
 //! once; a refusal of the reader — a store, a subtable or a row it cannot
 //! read — adds nothing and is named once, the first of a run, since a
 //! hostile face can name a hundred thousand rows that are not there.
+//!
+//! # A run's advances
+//!
+//! [`Advances`] gives each glyph of a run the advance its instance has
+//! (*A run's advances*): `hmtx`'s plus `HVAR`'s advance delta, read through
+//! [`Deltas`] as a `GDEF` delta is; where the face has no `HVAR`, the second
+//! phantom point's x less the first's as `gvar` moves them
+//! (`glyf::phantom_points_at`), FT-05's rule; and where it has neither,
+//! `hmtx`'s. Each is rounded once and held to 0 to 65 535, as the static
+//! instance FT-05 writes at the coordinates stores it in `hmtx`, so a run at
+//! an instance takes the advances its static instance carries. The phantom
+//! points read under an allowance of their own, a glyph's decoded point
+//! deltas counted as FT-05 counts them.
 
 use std::collections::BTreeMap;
 
+use tinker_pdf_font::glyf;
+use tinker_pdf_font::variation::gvar::Gvar;
 use tinker_pdf_font::variation::item_store::{
     DeltaSetIndex, ItemVariationData, ItemVariationStore,
 };
+use tinker_pdf_font::variation::metrics::Hvar;
 use tinker_pdf_font::variation::{Fixed, Location, VariationError};
+use tinker_pdf_font::Sfnt;
 
 use crate::common::{Device, Tag};
 use crate::gdef::Gdef;
@@ -38,6 +56,10 @@ use crate::Warning;
 
 /// `GDEF`, as the table directory spells it.
 const GDEF: Tag = Tag::new(b"GDEF");
+/// `HVAR`.
+const HVAR: Tag = Tag::new(b"HVAR");
+/// `gvar`.
+const GVAR: Tag = Tag::new(b"gvar");
 
 /// The deltas a variable face's item variation store gives at one instance:
 /// what a `VariationIndex` table adds to the value it is attached to.
@@ -240,6 +262,20 @@ impl<'a> Deltas<'a> {
     pub(crate) fn take_warnings(&mut self) -> Vec<Warning> {
         core::mem::take(&mut self.warnings)
     }
+
+    /// Whether there is a store being read: none where the deltas are none,
+    /// the store was refused, or its regions spent the allowance.
+    fn reads(&self) -> bool {
+        self.reader.is_some()
+    }
+
+    /// Names what a reader beside the store refused — `HVAR`'s advance map —
+    /// under the store's table, the first refusal of a run.
+    fn refuse(&mut self, error: VariationError) {
+        if let Some(reader) = self.reader.as_mut() {
+            reader.refuse(error, &mut self.warnings);
+        }
+    }
 }
 
 impl Reader<'_> {
@@ -271,6 +307,193 @@ impl Reader<'_> {
                 table: self.table,
                 error,
             });
+        }
+    }
+}
+
+/// The advances a run takes (`docs/design/shaping.md`, *A run's advances*):
+/// `hmtx`'s, or the instance's where the run is shaped at one, each glyph's
+/// computed once a run.
+pub(crate) struct Advances<'a> {
+    face: &'a Sfnt<'a>,
+    source: Source<'a>,
+    /// Each glyph's advance as first computed.
+    kept: BTreeMap<u16, i32>,
+    warnings: Vec<Warning>,
+}
+
+/// Where a run's advances come from.
+enum Source<'a> {
+    /// `hmtx` alone: no instance, a face that does not vary or carries
+    /// neither `HVAR` nor `gvar`, or the one it carries was refused.
+    Metrics,
+    /// `HVAR`'s advance deltas, through its advance map.
+    Hvar(Hvar<'a>, Deltas<'a>),
+    /// `gvar`'s phantom points at the instance.
+    Phantoms(Phantoms<'a>),
+}
+
+/// `gvar`'s phantom points, read under an allowance of their own.
+struct Phantoms<'a> {
+    gvar: Gvar<'a>,
+    location: Location,
+    /// What is left of [`Limits::max_variation_reads`].
+    left: u32,
+    /// Whether a refusal has been named.
+    refused: bool,
+    /// Whether the allowance ran out.
+    spent: bool,
+}
+
+impl<'a> Advances<'a> {
+    /// The advances `face` gives a run at `coordinates` — 2.14, one an axis
+    /// in `fvar`'s order — in a design space of `axes` axes: through its
+    /// `HVAR` where it carries one, else through `gvar`'s phantom points
+    /// where it carries that, else `hmtx`'s, as FT-05's static instance has
+    /// them. `None` coordinates, or no axes, are `hmtx`'s; so is a face
+    /// whose `hmtx` gives no advance, whose static instance copies it as it
+    /// stands. A table the variation reader refuses is named
+    /// ([`Warning::VariationDataRefused`]), and its advances are `hmtx`'s.
+    pub(crate) fn at(
+        face: &'a Sfnt<'a>,
+        coordinates: Option<&[i16]>,
+        axes: usize,
+        limits: &Limits,
+    ) -> Advances<'a> {
+        let mut out = Advances {
+            face,
+            source: Source::Metrics,
+            kept: BTreeMap::new(),
+            warnings: Vec::new(),
+        };
+        let Some(coordinates) = coordinates.filter(|_| axes > 0) else {
+            return out;
+        };
+        if face.advance(0).is_none() {
+            return out;
+        }
+        // `fvar`'s axes are under `MAX_AXES`, inside sixteen bits; a static
+        // instance's coordinates are too.
+        let count = u16::try_from(axes).unwrap_or(u16::MAX);
+        out.source = match (face.table(HVAR.0), face.table(GVAR.0)) {
+            (Some(table), _) => match Hvar::parse(table, count) {
+                Ok(hvar) => {
+                    let store = Ok(hvar.store().clone());
+                    let deltas = Deltas::over(HVAR, store, coordinates, axes, limits);
+                    Source::Hvar(hvar, deltas)
+                }
+                Err(error) => {
+                    out.warnings
+                        .push(Warning::VariationDataRefused { table: HVAR, error });
+                    Source::Metrics
+                }
+            },
+            (None, Some(table)) => match Gvar::parse(table, count) {
+                Ok(gvar) => Source::Phantoms(Phantoms {
+                    gvar,
+                    location: Location::new(coordinates.to_vec()),
+                    left: limits.max_variation_reads,
+                    refused: false,
+                    spent: false,
+                }),
+                Err(error) => {
+                    out.warnings
+                        .push(Warning::VariationDataRefused { table: GVAR, error });
+                    Source::Metrics
+                }
+            },
+            (None, None) => Source::Metrics,
+        };
+        out
+    }
+
+    /// `glyph`'s advance, in whole font units.
+    pub(crate) fn of(&mut self, glyph: u16) -> i32 {
+        if let Some(kept) = self.kept.get(&glyph) {
+            return *kept;
+        }
+        let advance = match &mut self.source {
+            Source::Metrics => i32::from(self.face.advance(glyph).unwrap_or(0)),
+            source => {
+                // A glyph past `maxp`'s count takes the last glyph's advance,
+                // as it takes the last long metric of the static instance's
+                // `hmtx`, which holds the advances of the glyphs it counts.
+                let glyph = match self.face.glyph_count() {
+                    Some(count) if count > 0 && glyph >= count => count - 1,
+                    _ => glyph,
+                };
+                let stated = Fixed::from_int(i32::from(self.face.advance(glyph).unwrap_or(0)));
+                let varied = match source {
+                    Source::Hvar(hvar, deltas) if deltas.reads() => {
+                        match hvar.advance_index(glyph) {
+                            Ok(index) => stated.saturating_add(deltas.delta(index)),
+                            Err(error) => {
+                                deltas.refuse(error);
+                                stated
+                            }
+                        }
+                    }
+                    Source::Phantoms(phantoms) => phantoms
+                        .advance(self.face, glyph, &mut self.warnings)
+                        .unwrap_or(stated),
+                    _ => stated,
+                };
+                // Rounded once and held to an `hmtx` entry's range, as the
+                // static instance writes it.
+                let rounded = varied.round().clamp(0, i64::from(u16::MAX));
+                i32::try_from(rounded).unwrap_or(0)
+            }
+        };
+        self.kept.insert(glyph, advance);
+        advance
+    }
+
+    /// What reading the instance's metrics refused or ran out of, each once.
+    pub(crate) fn take_warnings(&mut self) -> Vec<Warning> {
+        let mut warnings = core::mem::take(&mut self.warnings);
+        if let Source::Hvar(_, deltas) = &mut self.source {
+            warnings.extend(deltas.take_warnings());
+        }
+        warnings
+    }
+}
+
+impl Phantoms<'_> {
+    /// `glyph`'s advance at the location: its second phantom point's x less
+    /// its first's, in 16.16; `None` where the glyph's points are refused —
+    /// named, the first of a run — or the allowance is spent.
+    fn advance(
+        &mut self,
+        face: &Sfnt<'_>,
+        glyph: u16,
+        warnings: &mut Vec<Warning>,
+    ) -> Option<Fixed> {
+        if self.spent {
+            return None;
+        }
+        let (points, work) =
+            glyf::phantom_points_at_counted(face, glyph, Some(&self.gvar), &self.location);
+        match u32::try_from(work)
+            .ok()
+            .and_then(|work| self.left.checked_sub(work))
+        {
+            Some(left) => self.left = left,
+            None => {
+                self.left = 0;
+                self.spent = true;
+                warnings.push(Warning::VariationBudgetExceeded { table: GVAR });
+                return None;
+            }
+        }
+        match points {
+            Ok(points) => Some(points[1][0].saturating_sub(points[0][0])),
+            Err(error) => {
+                if !self.refused {
+                    self.refused = true;
+                    warnings.push(Warning::VariationDataRefused { table: GVAR, error });
+                }
+                None
+            }
         }
     }
 }
