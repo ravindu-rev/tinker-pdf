@@ -154,11 +154,13 @@ mod written_support;
 use std::sync::Barrier;
 
 use tinker_pdf::{
-    Bilevel, Color, Document, DocumentBuilder, ForcedColours, HardEdge, IccDestination, Page,
-    PixelFormat, PixelRegion, ProofDisplay, RenderOptions, RenderWarning, Screening, SoftProof,
+    Bilevel, Color, Document, DocumentBuilder, ForcedColours, HardEdge, Hinting, IccDestination,
+    Page, PixelFormat, PixelRegion, ProofDisplay, RenderOptions, RenderWarning, Screening,
+    SoftProof,
 };
 
 mod icc_support;
+mod postscript_support;
 mod region_support;
 mod render_support;
 use region_support::{
@@ -506,6 +508,46 @@ fn tiles_at_the_scales_where_two_frames_rounded_apart_are_byte_equal() {
                 tiles_are_the_page(page, &options, 53, &format!("{} at {scale}x", fixture.name));
             });
         }
+    }
+}
+
+/// **Hinted CFF and Type 1 text tiles byte-equal** (FT-04c.7, ruling 5):
+/// `postscript_support`'s text page — `HImi-` in a bare CFF, an `OTTO` face,
+/// a CID-keyed CFF and a Type 1 program, at each size from 9 to 16 points,
+/// each origin at a phase of its own — drawn with the hinting option at 0.5x
+/// to 4x is the page under it in every tile. A glyph is fitted in glyph
+/// space at its size and stands on the whole pixel of the page frame its
+/// origin rounds to, never a tile's, so no tile can fit or place it
+/// otherwise. Each hinted page differs from the page drawn unhinted, so
+/// there is fitting to tile.
+#[test]
+fn hinted_cff_and_type1_text_tiles_byte_equal() {
+    let document = Document::open(postscript_support::text_page()).expect("it opens");
+    let page = document.page(0).expect("a page");
+    for scale in [0.5f64, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0] {
+        let options = RenderOptions {
+            scale,
+            hinting: Hinting::Font,
+            ..RenderOptions::default()
+        };
+        let hinted = page.render(&options);
+        assert!(
+            hinted.warnings.is_empty(),
+            "{scale}x: {:?}",
+            hinted.warnings
+        );
+        assert!(ink(&hinted) > 0, "{scale}x: the page draws");
+        let plain = page.render(&RenderOptions {
+            hinting: Hinting::Off,
+            ..options.clone()
+        });
+        assert_ne!(hinted.data, plain.data, "{scale}x: hinting moves the page");
+        tiles_are_the_page(
+            &page,
+            &options,
+            53,
+            &format!("hinted CFF and Type 1 text at {scale}x"),
+        );
     }
 }
 

@@ -17,7 +17,10 @@
 //! `Cff::outline`'s fresh stack and through one `Machine` kept for the whole
 //! font, and the two outlines must be equal: that holds the reused path to
 //! the fresh one on whatever a mutator writes, a charstring that leaves its
-//! operands on the stack included. Every other table walk and charstring run
+//! operands on the stack included. Every glyph is also fitted by its hints at
+//! three sizes (`Cff::hinted_outline`), and each point of a fitted outline must
+//! be a finite number of 1/64 pixels, which the fitter's answer is by
+//! construction. Every other table walk and charstring run
 //! below is discarded with `let _ =`, so an outline built from the wrong
 //! offsets, a charset read one glyph out, or an FDSelect that picks the wrong
 //! private dictionary all pass. So a run that returned the *wrong* answer
@@ -37,7 +40,25 @@
 use libfuzzer_sys::fuzz_target;
 
 use tinker_pdf_font::cff::Machine;
-use tinker_pdf_font::{Cff, Outline};
+use tinker_pdf_font::{Cff, Outline, Segment};
+
+/// Whether every point of `outline` is a finite number of 1/64 pixels.
+fn on_64ths(outline: &Outline) -> bool {
+    let on = |v: f64| v.is_finite() && (v * 64.0).fract() == 0.0;
+    outline.segments.iter().all(|segment| match *segment {
+        Segment::MoveTo { x, y } | Segment::LineTo { x, y } => on(x) && on(y),
+        Segment::QuadTo { cx, cy, x, y } => on(cx) && on(cy) && on(x) && on(y),
+        Segment::CurveTo {
+            c1x,
+            c1y,
+            c2x,
+            c2y,
+            x,
+            y,
+        } => on(c1x) && on(c1y) && on(c2x) && on(c2y) && on(x) && on(y),
+        Segment::Close => true,
+    })
+}
 
 fuzz_target!(|data: &[u8]| {
     let Some(cff) = Cff::parse(data) else {
@@ -65,6 +86,16 @@ fuzz_target!(|data: &[u8]| {
         // A CID-keyed font may carry a matrix per Font DICT, so this reads
         // FDSelect and the FDArray for every glyph.
         let _ = cff.font_matrix_for(glyph);
+        // The glyph fitted by its hints at three sizes: below `BlueScale`'s
+        // default size, above it, and at a fraction of a pixel an em.
+        for ppem in [9.0, 48.0, 12.5] {
+            if let Some(fitted) = cff.hinted_outline(glyph, ppem) {
+                assert!(
+                    on_64ths(&fitted),
+                    "glyph {glyph} at {ppem} px: a point off the 1/64 grid"
+                );
+            }
+        }
 
         // The charset, and the string INDEX behind it. Feeding the name back
         // in is what reaches the *resolving* half with something the font

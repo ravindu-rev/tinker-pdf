@@ -1255,7 +1255,11 @@ pub struct RenderOptions {
     /// `SCANTYPE` turn on, which keeps a stem or a stub narrower than a pixel
     /// — rather than by [`RenderOptions::hard_edge`]. Stem darkening
     /// ([`RenderOptions::stem_darkening`]) thickens it after it is fitted. A
-    /// face that carries no instructions, a CFF or Type 1 face, and every
+    /// CFF glyph — bare, in an `OTTO` face or CID-keyed — and a Type 1 glyph
+    /// are fitted the same way by the stems and zones they declare
+    /// (`tinker_pdf_font::stem_hints`), and drawn whole or empty keep
+    /// [`RenderOptions::hard_edge`]'s rule. A face that carries no
+    /// instructions, a CFF or Type 1 glyph that declares no stem, and every
     /// other glyph draw as without it; a face whose instructions break a
     /// rule of the instruction set draws those glyphs unhinted and says so
     /// ([`RenderWarning::UnhintedFont`]). `to_svg`, text extraction and a

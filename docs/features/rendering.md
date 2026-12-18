@@ -1729,11 +1729,19 @@ run once a resource scope, each size set up and its `prep` run once a scope
 (64 sizes kept, each further one set up again a glyph), and each glyph's
 answer at each size kept beside the outlines, so one glyph at one size is
 hinted once a scope; under the no-cache hint each is worked out for the
-question alone. A size the face's `gasp` does not grid-fit, a CFF or Type 1
-face, a face that carries no instructions — no program ran over the glyph,
-and the face has neither `fpgm` nor `prep` — and a glyph that does not read
-answer nothing, and the glyph is drawn from its em outline; the steps every
-run took are counted (`Stats::hinting_steps`). Where the face fits it, the
+question alone. A size the face's `gasp` does not grid-fit, a face that
+carries no instructions — no program ran over the glyph, and the face has
+neither `fpgm` nor `prep` — and a glyph that does not read answer nothing,
+and the glyph is drawn from its em outline; the steps every run took are
+counted (`Stats::hinting_steps`). A CFF glyph — of a bare program, of an
+`OTTO` face and of a CID-keyed program through its Font DICT — and a Type 1
+glyph are answered by the stems and zones they declare
+([fonts](fonts.md), `stem_hints`): the glyph the outline is drawn from, run
+by `Cff::hinted_outline` or `Type1::hinted_outline` at the request's pixels
+per em and kept beside the outlines as a TrueType answer is; a glyph that
+declares no stem, a CFF2 one and a multiple-master one answer nothing, and
+none of them carries a scan control, so drawn whole or empty it keeps the
+render's rule. Where the face fits it, the
 fitted outline, in device pixels about the origin with `y` up, stands on the
 whole pixel of the page frame its origin rounds to, `floor(e + 1/2)` and
 `floor(f + 1/2)`, its `y` down the page where `d` is negative: drawn from a
@@ -1762,7 +1770,8 @@ render reports `RenderWarning::UnhintedFont` with the font's resource name
 and the program and rule, `GlyphProgram:PointIndex`, once a render for each
 font and reason; a run the render's cancellation ended is kept nowhere.
 `FontOrAuto` draws what `Font` draws: this engine has no autohinter, so a
-face that carries no hints draws unhinted under either (ROADMAP FT-04d). Text turned, slanted, mirrored left to right or stretched, stroked,
+face that carries no hints, and a CFF or Type 1 glyph that declares no stem,
+draws unhinted under either (ROADMAP FT-04d). Text turned, slanted, mirrored left to right or stretched, stroked,
 filled and stroked, or clipping, a Type 3 glyph's procedure, fills, images,
 `to_svg`, text extraction and the display list's recorded geometry are
 untouched; `DisplayList::render` hints as `Page::render` does, and
@@ -1776,6 +1785,10 @@ renderer drew before the option existed (`hinting.rs`'s
 `a_thin_monochrome_stem_survives_with_dropout_control`,
 `a_substituted_face_is_fitted_as_the_same_face_embedded_is` and
 `a_glyph_whose_program_breaks_a_rule_is_drawn_unhinted_and_named`;
+`cff_type1_hinting.rs`'s `a_hinted_cff_stem_covers_whole_pixel_columns`,
+`a_hinted_type1_stem_covers_whole_pixel_columns` and
+`the_option_off_draws_what_it_drew_before`; `render_regions.rs`'s
+`hinted_cff_and_type1_text_tiles_byte_equal`;
 `glyph.rs`'s `a_glyph_is_fitted_only_axis_aligned_and_unstretched`,
 `a_fitted_glyph_stands_on_the_pixel_its_origin_rounds_to` and
 `a_fitted_outline_is_placed_by_the_signs_alone`).

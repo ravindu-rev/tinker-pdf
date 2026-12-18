@@ -10,7 +10,9 @@
 //! # What this target checks, and what it does not
 //!
 //! **For the reader, only that the code did not panic, hang, or exhaust
-//! memory.** Every call is discarded. Both layers of the stream cipher make this worse than
+//! memory**, and that every point of an outline fitted by its hints at three
+//! sizes (`Type1::hinted_outline`) is a finite number of 1/64 pixels, which
+//! the fitter's answer is by construction. Every other call is discarded. Both layers of the stream cipher make this worse than
 //! usual, as this target's own header says: every byte of a damaged program
 //! decrypts to *something*, so a wrong key yields a plausible charstring
 //! rather than a failure. So a run that returned the *wrong* answer passes
@@ -35,7 +37,25 @@
 #![no_main]
 use libfuzzer_sys::fuzz_target;
 
-use tinker_pdf_font::{type1_to_cff, Cff, Type1};
+use tinker_pdf_font::{type1_to_cff, Cff, Outline, Segment, Type1};
+
+/// Whether every point of `outline` is a finite number of 1/64 pixels.
+fn on_64ths(outline: &Outline) -> bool {
+    let on = |v: f64| v.is_finite() && (v * 64.0).fract() == 0.0;
+    outline.segments.iter().all(|segment| match *segment {
+        Segment::MoveTo { x, y } | Segment::LineTo { x, y } => on(x) && on(y),
+        Segment::QuadTo { cx, cy, x, y } => on(cx) && on(cy) && on(x) && on(y),
+        Segment::CurveTo {
+            c1x,
+            c1y,
+            c2x,
+            c2y,
+            x,
+            y,
+        } => on(c1x) && on(c1y) && on(c2x) && on(c2y) && on(x) && on(y),
+        Segment::Close => true,
+    })
+}
 
 fuzz_target!(|data: &[u8]| {
     let Some(mut font) = Type1::parse(data) else {
@@ -72,6 +92,16 @@ fuzz_target!(|data: &[u8]| {
         // `advance` is `hsbw`/`sbw` and the width-only path.
         let _ = font.outline(glyph);
         let _ = font.advance(glyph);
+        // The glyph fitted by its hints at three sizes: below `BlueScale`'s
+        // default size, above it, and at a fraction of a pixel an em.
+        for ppem in [9.0, 48.0, 12.5] {
+            if let Some(fitted) = font.hinted_outline(glyph, ppem) {
+                assert!(
+                    on_64ths(&fitted),
+                    "glyph {glyph} at {ppem} px: a point off the 1/64 grid"
+                );
+            }
+        }
     }
 
     // The conversion: refused, or a CFF of the glyphs it names drawing each

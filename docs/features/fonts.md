@@ -140,9 +140,11 @@ holding a value that is not finite, or out of order, is dropped; and a glyph
 the fitter cannot fit — a size that is not a finite number above zero, no
 stem left, a point that is not finite or names no region, a position past
 26.6 — answers `None`. `Cff::hinted_outline` feeds it a CFF glyph and
-`Type1::hinted_outline` a Type 1 glyph (below), and nothing in a render asks
-for either: under `RenderOptions::hinting` a CFF or Type 1 glyph draws
-unhinted.
+`Type1::hinted_outline` a Type 1 glyph (below), and a render draws a CFF
+glyph — bare, in an `OTTO` face or CID-keyed through its Font DICT — and a
+Type 1 glyph from what they answer under `RenderOptions::hinting`
+([rendering](rendering.md)); `cff_type1_hinting.rs` holds a hinted stem to
+whole pixel columns and the option off to the renders it pins.
 
 **CFF / Type 2** (9.6.6). `Cff` parses the INDEX and DICT structures and runs
 Type 2 charstrings — implicit width on the first stack-clearing operator,
@@ -2711,7 +2713,7 @@ corpora already vendored here. So every name stays on the list.
 | A COLR version 1 composite in `SRC_ATOP`, `DEST_ATOP`, `XOR` or `PLUS`, written into a document | `ColourWarning::CompositeDrawnSourceOver` | Each sums two terms, and ISO 32000-2's transparency composites one over the other; drawn source-over, the backdrop then the source, until the owner rules how (H-141 (c)) and its own step writes it | [ROADMAP](../ROADMAP.md) FT-06.18 |
 | A COLR version 1 graph with no clip box that a fill leaves unbounded, whose walk passes `MAX_DRAWN_PAINTS`, or whose groups nest past the fourteen levels of forms this engine draws below a glyph's own form | `ColourWarning::Unbounded`, `GraphTooLarge` | The chapter forbids drawing an unbounded glyph; a graph of 2^64 paths is a few hundred bytes (ruling 1); content nested past what the interpreter runs would draw nothing and say nothing; the glyph is drawn as its next table | [design](../design/colour-fonts.md) |
 | A bitmap glyph, written into a document, whose graphic no decoder reads or that decodes past `MAX_BITMAP_BYTES`, whose strike's data the reader refused, or that nothing places — a strike of no size, a `CBDT` glyph with only vertical metrics in a horizontal run | `ColourWarning::BitmapRefused` with its `BitmapRefusal` | A picture half read is a different picture, and one with no position has no place to be drawn; the glyph is drawn as its next table | [design](../design/colour-fonts.md) |
-| CFF and Type 1 hinting, and an autohinter for a face that carries no hints | none — under `RenderOptions::hinting` a CFF, Type 1 or unhinted face's outlines are drawn unhinted, not degraded | TrueType glyphs are fitted by their faces' instructions under the option, off by default ([rendering](rendering.md)), and small text can be thickened by `RenderOptions::stem_darkening`; subset output keeps `cvt `/`fpgm`/`prep` for readers that hint; CFF hints and an autohinter are roadmap rows, the small-text judgement a person's | [ROADMAP](../ROADMAP.md) FT-04c, FT-04d |
+| An autohinter for a face that carries no hints | none — under `RenderOptions::hinting` an unhinted face's outlines, and a CFF or Type 1 glyph that declares no stem, are drawn unhinted, not degraded | TrueType glyphs are fitted by their faces' instructions and CFF and Type 1 glyphs by the stems and zones they declare under the option, off by default ([rendering](rendering.md)), and small text can be thickened by `RenderOptions::stem_darkening`; subset output keeps `cvt `/`fpgm`/`prep` for readers that hint; an autohinter is a roadmap row, the small-text judgement a person's | [ROADMAP](../ROADMAP.md) FT-04d |
 
 ## Verified
 

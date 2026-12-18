@@ -69,10 +69,11 @@ const MAX_CACHED_OUTLINES: usize = 1 << 16;
 /// glyph at a new size runs its `prep` again.
 const MAX_HINTED_SIZES: usize = 64;
 
-/// The TrueType hinter's work in one scope (`docs/design/hinting.md`, "The
-/// per-size request"): each face read and its `fpgm` run once, each of its
+/// The hinters' work in one scope (`docs/design/hinting.md`, "The per-size
+/// request"): each TrueType face read and its `fpgm` run once, each of its
 /// sizes set up and its `prep` run once, and each glyph's answer at each size
-/// kept, so one glyph at one size is hinted once a scope. Each is a
+/// kept, a TrueType glyph's and a CFF or Type 1 glyph's alike, so one glyph at
+/// one size is hinted once a scope. Each is a
 /// [`Flights`], filled once however many renders ask at once; a run the
 /// render's stop predicate ended is kept nowhere.
 #[derive(Default)]
@@ -95,11 +96,13 @@ type SizeKey = (u64, i32, i32, bool);
 /// A glyph's answer at a size, as [`Hinter::glyphs`] keeps it.
 #[derive(Clone)]
 enum Fit {
-    /// The outline its face's instructions fitted.
+    /// The outline its face's instructions fitted, or the stems and zones a
+    /// CFF or Type 1 glyph declares.
     Fitted(Arc<SizedOutline>),
-    /// Drawn from its em outline, with nothing to say: no TrueType face, no
-    /// instructions anywhere in it, a size its `gasp` does not grid-fit, a
-    /// glyph that does not read.
+    /// Drawn from its em outline, with nothing to say: no face this hints,
+    /// no instructions anywhere in a TrueType face, a size its `gasp` does
+    /// not grid-fit, a glyph that does not read, a CFF or Type 1 glyph that
+    /// declares no stem.
     Unhinted,
     /// Drawn from its em outline because its face's instructions broke a
     /// rule, and the warning the render reports.
@@ -165,6 +168,8 @@ const TAG_FPGM: u32 = u32::from_be_bytes(*b"fpgm");
 const TAG_PREP: u32 = u32::from_be_bytes(*b"prep");
 /// `glyf`, the table a TrueType face's outlines and their programs are in.
 const TAG_GLYF: u32 = u32::from_be_bytes(*b"glyf");
+/// `CFF `, the table an `OTTO` face's outlines are in.
+const TAG_CFF: u32 = u32::from_be_bytes(*b"CFF ");
 
 /// A decoded image, or the codec that could not decode it, and the damage the
 /// decode tolerated as `(name, what was tolerated)`.
@@ -7993,10 +7998,12 @@ impl PageResources {
     /// ([`GlyphSource::sized_outline`]): a TrueType face — a `glyf` table in
     /// the program drawn, embedded or substituted — hinted by
     /// `tinker_pdf_font::hint` at `size`, its steps counted
-    /// (`Stats::hinting_steps`). A glyph no program ran over, of a face that
-    /// carries neither `fpgm` nor `prep`, is a face that carries no hints,
-    /// which [`Hinting::Font`](tinker_pdf_render::Hinting::Font) draws
-    /// unhinted. A monochrome glyph's answer carries the scan control its
+    /// (`Stats::hinting_steps`), and a CFF or Type 1 program fitted by the
+    /// hints its glyph declares ([`PageResources::fit_declared`]). A glyph no
+    /// program ran over, of a face that carries neither `fpgm` nor `prep`, is
+    /// a face that carries no hints, which
+    /// [`Hinting::Font`](tinker_pdf_render::Hinting::Font) draws unhinted. A
+    /// monochrome TrueType glyph's answer carries the scan control its
     /// programs left, which makes it whole or empty by the scan converter's
     /// rules.
     fn fit(
@@ -8014,9 +8021,9 @@ impl PageResources {
             return Fit::Unhinted;
         };
         // A CFF face, bare or in an `OTTO` sfnt, and a Type 1 program carry
-        // no TrueType instructions.
+        // no TrueType instructions: the hints they declare fit them.
         let Some(sfnt) = Sfnt::parse(&program).filter(|sfnt| sfnt.table(TAG_GLYF).is_some()) else {
-            return Fit::Unhinted;
+            return self.fit_declared(font_id, code, size, &program, substituted);
         };
         let Some(found) = self.font_by_id(font_id) else {
             return Fit::Unhinted;
@@ -8066,6 +8073,60 @@ impl PageResources {
                 }
                 unfitted(&found.name, unhinted)
             }
+        }
+    }
+
+    /// Glyph `code` of a CFF or Type 1 `program` fitted at `size` by the
+    /// hints it declares (`docs/design/hinting.md`, *Answering the request*):
+    /// the glyph [`PageResources::extract_outline`] draws — a CFF program's,
+    /// bare or in an `OTTO` face, the one its selection or a substitute's
+    /// reading takes, a CID-keyed one's through its Font DICT, and a Type 1
+    /// program's by name — run by `Cff::hinted_outline` or
+    /// `Type1::hinted_outline` at the request's pixels per em. A glyph that
+    /// declares no stem, one the fitter cannot fit, and a program that is
+    /// neither draw from their em outline with nothing to say, under
+    /// `FontOrAuto` as under `Font`; drawn whole or empty, a fitted glyph
+    /// keeps the render's own rule, its answer carrying no scan control.
+    fn fit_declared(
+        &self,
+        font_id: u64,
+        code: u32,
+        size: &GlyphSize,
+        program: &[u8],
+        substituted: bool,
+    ) -> Fit {
+        let Some(found) = self.font_by_id(font_id) else {
+            return Fit::Unhinted;
+        };
+        let (name, font) = (&found.name, &found.font);
+        let ppem = f64::from(size.ppem) / 64.0;
+        let sfnt = Sfnt::parse(program);
+        let table = match &sfnt {
+            Some(sfnt) => sfnt.table(TAG_CFF),
+            None => Some(program),
+        };
+        let fitted = if let Some(cff) = table.and_then(Cff::parse) {
+            let glyph = if substituted {
+                substitute_choice(program, sfnt.as_ref(), Some(&cff), font, code).glyph
+            } else {
+                self.cff_selection(&cff, font, name, code).glyph
+            };
+            cff.hinted_outline(glyph, ppem)
+        } else if sfnt.is_some() {
+            None
+        } else {
+            self.type1_program(&found, program, substituted)
+                .and_then(|type1| {
+                    let glyph = type1_selection(type1, font, code)?.glyph;
+                    type1.hinted_outline(glyph, ppem)
+                })
+        };
+        match fitted {
+            Some(outline) => Fit::Fitted(Arc::new(SizedOutline {
+                outline,
+                dropout: None,
+            })),
+            None => Fit::Unhinted,
         }
     }
 

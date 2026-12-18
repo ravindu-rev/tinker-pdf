@@ -1197,10 +1197,12 @@ a multiple-master program draws unhinted (*Non-goals*).
 
 #### Answering the request
 
-Under `Hinting::Font` and `Hinting::FontOrAuto` the facade's `extract_outline`
-answers `GlyphSource::sized_outline` for a CFF glyph — bare, `OTTO` or
-CID-keyed through its Font DICT — and a Type 1 glyph with the reader's
-`hinted_outline` at the request's `ppem`, when FT-04b's conditions hold (*When
+Under `Hinting::Font` and `Hinting::FontOrAuto` the facade answers
+`GlyphSource::sized_outline` for a CFF glyph — bare, `OTTO` or CID-keyed
+through its Font DICT — and a Type 1 glyph (`PageResources::fit_declared`,
+which takes the glyph `extract_outline`'s CFF and Type 1 branches draw) with
+the reader's `hinted_outline` at the request's `ppem`, when FT-04b's
+conditions hold (*When
 a glyph is hinted*): text render mode 0, an axis-aligned unstretched 2×2,
 1 to 1 024 pixels an em. A glyph with no stem and no edge hint answers `None`
 under `Font` and is FT-04d's under `FontOrAuto`. `GlyphSize::points` asks
