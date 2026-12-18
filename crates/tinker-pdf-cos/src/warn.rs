@@ -7,6 +7,7 @@
 
 use core::fmt;
 
+use crate::font::ProgramKey;
 use crate::limits;
 use crate::name::Name;
 use crate::object::ObjRef;
@@ -256,6 +257,13 @@ pub enum WarningKind {
     /// (`docs/design/type42-and-multiple-master.md`). Reported once a font,
     /// the [`Warning`]'s object the font's dictionary where it has one.
     MultipleMasterInstance(MultipleMasterInstance),
+    /// 9.9: a font's embedded program is a Type 42 program — a TrueType face
+    /// wrapped in a PostScript font dictionary, Adobe's TN #5012, which Table
+    /// 124 gives no key — found under the key this names and drawn as the
+    /// face it wraps (`docs/design/type42-and-multiple-master.md`). Reported
+    /// once a font, the [`Warning`]'s object the font's dictionary where it
+    /// has one.
+    Type42Program(ProgramKey),
 
     // ---- functions (7.10) ------------------------------------------------
     /// 7.10.5.1: a type 4 function's program holds a token the calculator's
@@ -419,6 +427,15 @@ impl MultipleMasterInstance {
     }
 }
 
+/// A descriptor key as the descriptor spells it, without its slash.
+fn key_name(key: ProgramKey) -> &'static str {
+    match key {
+        ProgramKey::FontFile => "FontFile",
+        ProgramKey::FontFile2 => "FontFile2",
+        ProgramKey::FontFile3 => "FontFile3",
+    }
+}
+
 impl WarningKind {
     /// A short stable identifier, suitable for a debug dump or a test name.
     pub fn as_str(self) -> &'static str {
@@ -498,6 +515,7 @@ impl WarningKind {
             WarningKind::PredefinedCMapUnknown(_) => "predefined-cmap-unknown",
             WarningKind::PredefinedCMapApproximate(_) => "predefined-cmap-approximate",
             WarningKind::MultipleMasterInstance(_) => "multiple-master-instance",
+            WarningKind::Type42Program(_) => "type42-program",
             WarningKind::CalculatorTokenRefused(..) => "calculator-token-refused",
             WarningKind::TrailerSynthesized => "trailer-synthesized",
             WarningKind::RootSynthesized => "root-synthesized",
@@ -541,6 +559,9 @@ impl fmt::Display for WarningKind {
             }
             WarningKind::MultipleMasterInstance(instance) => {
                 write!(f, "multiple-master-instance ({})", instance.as_str())
+            }
+            WarningKind::Type42Program(key) => {
+                write!(f, "type42-program ({})", key_name(*key))
             }
             // The token is an id against the document's own table, as a
             // CMap's name is above.

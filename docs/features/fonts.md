@@ -602,9 +602,25 @@ what does not — a string, an array, a dictionary, a procedure nested past 64
 levels, a `/CharStrings` of more than 65 536 entries — is declined as a
 `Type42Refusal` naming it; a CID-keyed wrapper and a face whose glyphs are in a
 `/GlyphDirectory` are refused by name. `Type42::is_type42` recognises a program
-by its first line, `%!PS-TrueTypeFont`, or its `/FontType 42`. A page whose
-font embeds one is not routed to it yet ([ROADMAP](../ROADMAP.md) FT-10.3), and
-draws as before.
+by its first line, `%!PS-TrueTypeFont`, or its `/FontType 42`.
+
+**A page draws an embedded Type 42 program as the TrueType face it wraps.**
+9.9's Table 124 gives Type 42 no key, so the facade recognises a program by its
+content under any of `/FontFile`, `/FontFile2` and `/FontFile3`, before any
+other reader is asked, and draws each glyph from the wrapped face's `glyf` over
+its units per em, as a `/FontFile2` face's are drawn, hinted as one is. The
+font dictionary chooses the glyph: a `/Type1` or `/MMType1` font by the code's
+name — the document's `/Encoding`, else the program's own — through
+`/CharStrings`, a name it lacks drawing `.notdef`'s entry and reporting; a
+`/TrueType` font through the face's `cmap` as a `/FontFile2` face is read, and
+by the code's name through `/CharStrings` where the face has no subtable to
+read; a `/CIDFontType2` through its `/CIDToGIDMap`. No other dictionary reaches
+a glyph, and draws nothing. Rendering, `to_svg` and the glyph-usage walk choose
+alike, each font so drawn is reported once on the document's warnings,
+`WarningKind::Type42Program` naming the key, against the font's dictionary,
+and a program `Type42::parse` declines draws nothing and reports
+`UnreadableFont`. On save the program is written whole, under the key and the
+name it came with, `UntouchedReason::ProgramNotRebuildable`.
 
 **Type 3** (9.6.5). A Type 3 glyph is a content stream, not an outline: it
 can fill, stroke, draw images. The content interpreter fetches the procedure
@@ -3038,6 +3054,17 @@ corpora already vendored here. So every name stays on the list.
   single-byte change of a program is read without a panic.
   `tests/fuzz_seeds.rs` replays `fuzz/corpus/type42`, which the tests' own
   wrapper writes.
+- `crates/tinker-pdf/tests/type42_fonts.rs` — a page whose three fonts embed
+  Type 42 programs around a face built in `tests/type42_support/`, a
+  `/TrueType`, a `/Type1` and a composite font under the three keys, in
+  hexadecimal and binary strings, renders byte for byte as its twin embedding
+  the face under `/FontFile2`, unhinted and autohinted, and writes the twin's
+  SVG and text; a `/Type1` font reads the program's built-in encoding, and a
+  `/TrueType` font over a face with no `cmap` its names; a program cut short
+  or reassembling no face draws nothing and reports `UnreadableFont`; each
+  font is reported once with its key; a `/CIDFontType0` draws nothing; and a
+  save leaves each program whole and named. `determinism.rs` fingerprints the
+  page.
 - `crates/tinker-pdf-shape/tests/vertical.rs` — vertical shaping. The
   compiled `Vertical_Orientation` against the vendored file at every code
   point; a column of CJK, Latin and Mongolian cut by orientation, clusters

@@ -72,6 +72,8 @@ use icc_support::transforms;
 
 mod type1_support;
 
+mod type42_support;
+
 mod postscript_support;
 
 mod autohint_support;
@@ -2005,6 +2007,16 @@ fn multiple_master_page() -> Vec<u8> {
     )
 }
 
+/// Three fonts embedding Type 42 programs around [`curvy_font`] (FT-10.3,
+/// `type42_support::type42_page`): a `/TrueType` font's in hexadecimal
+/// strings under `/FontFile2`, read through the face's `cmap`; a `/Type1`
+/// font's in binary strings under `/FontFile`, read by name through
+/// `/CharStrings`; and a composite font's under `/FontFile3`, read by CID.
+/// `type42_fonts.rs` holds the page to its twin embedding the face itself.
+fn type42_page() -> Vec<u8> {
+    type42_support::type42_page(&curvy_font())
+}
+
 fn page_with(content: &str, width: f64, height: f64) -> Vec<u8> {
     format!(
         "%PDF-1.7\n\
@@ -2736,7 +2748,7 @@ fn icc_grey_profile() -> Vec<u8> {
 /// `wasm32-wasip1` before they were committed.
 const GOLDEN: &[Fixture] = &[
     // The floors are about half of what each page paints today: 1486, 2363,
-    // 9600, 3600 and 3230 pixels.
+    // 9600, 3600 and 3230 pixels, and 1985 for `type42`.
     Fixture {
         name: "text",
         build: text_page,
@@ -3213,6 +3225,16 @@ const GOLDEN: &[Fixture] = &[
         options: RenderOptions::default,
         least_ink: 350,
     },
+    // Three fonts over Type 42 programs (FT-10.3), each its line, read
+    // through the face's `cmap`, by name and by CID: a route that stops
+    // reaching its glyphs draws no line, which takes the page under the floor.
+    Fixture {
+        name: "type42",
+        build: type42_page,
+        open: Open::Closed,
+        options: RenderOptions::default,
+        least_ink: 1_000,
+    },
 ];
 
 /// The committed render fingerprint of every page in [`GOLDEN`], by name.
@@ -3532,6 +3554,12 @@ const FINGERPRINTS: &[(&str, &str)] = &[
     (
         "variable_cff2",
         "928d2c744ef517c7054aba4ce9fae0d0826513f4206fe9598b2e943bb68cf8f2",
+    ),
+    // Three fonts over Type 42 programs, each glyph drawn from the wrapped
+    // face's `glyf` as `/FontFile2`'s is, on every target.
+    (
+        "type42",
+        "fac5e100031f0782ba0f151c506fe29205234cbf75007788ea71ed4e79b38f09",
     ),
 ];
 
@@ -3993,6 +4021,10 @@ const FINGERPRINTS16: &[(&str, &str)] = &[
         "variable_cff2",
         "f848405e5df8b11a98a3f38fa10f71c6e1ff16bbd6410fc4faa7e93ae1cc7fcd",
     ),
+    (
+        "type42",
+        "604d3a1d366072942cc7b21d7677a6bd3e244819ba58ad2027e5dabc82b1e076",
+    ),
 ];
 
 /// **Rendering at sixteen bits is stable across targets** (RC-07.15): every
@@ -4449,6 +4481,10 @@ fn svg_output_is_stable_across_targets() {
         (
             "variable_cff2",
             "85d0b06c87e4c90e3a8e95fa9608b76e20e1825f9ee53194f6c442fa19a228b8",
+        ),
+        (
+            "type42",
+            "b40b8925258dad645bba41a82f3dbc4a93ba14bd483bd268d6f17349ee5dbd05",
         ),
     ];
     assert_eq!(
@@ -5820,6 +5856,10 @@ const MARK_BOXES: &[(&str, &str)] = &[
         "variable_cff2",
         "(11.8, 24.87, 132.0, 74.2) (11, 25, 121, 51)",
     ),
+    (
+        "type42",
+        "(10.0, 24.0, 182.39999999999995, 79.8) (10, 20, 173, 56)",
+    ),
 ];
 
 /// **The page analysis's box is the same number on every target.** The box is
@@ -6186,6 +6226,10 @@ const COMMAND_STREAMS: &[(&str, &str)] = &[
     (
         "variable_cff2",
         "e14c3e098c77ab07e4ef4bc66a0f945c49338f96a58c5c0cf3618c91ee0534c1",
+    ),
+    (
+        "type42",
+        "847dd3885d92091072aad89db23b2d6fbe4b3f8427e6134137f476a188e45e1f",
     ),
 ];
 

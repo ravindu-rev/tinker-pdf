@@ -1732,6 +1732,16 @@ fn rewrite(
             leave(reason, &mut report);
             continue;
         }
+        // A Type 42 program is written whole, under the key and the name it
+        // came with: the subsetter rewrites the formats it writes, and a
+        // PostScript wrapper around a TrueType face is none of them
+        // (`docs/design/type42-and-multiple-master.md`). Asked first, as the
+        // renderer asks it, since the Type 1 reader finds `eexec` anywhere and
+        // a binary `/sfnts` string can hold it.
+        if tinker_pdf_font::Type42::is_type42(&bytes) {
+            leave(UntouchedReason::ProgramNotRebuildable, &mut report);
+            continue;
+        }
         // Asked for, a Type 1 program is converted and cut as a CFF, and one
         // that cannot be is cut as a Type 1 program and named.
         let mut converted = None;

@@ -58,7 +58,8 @@ each page of its table — `text`, `curves`, `shading`, `pattern`, `optional`,
 `analytic_image`, `default_spaces`, `gs_text`, `strokes`, `bilevel`, `icc`,
 `jpeg_minified`, `jpx_minified`, `intents`, `substituted_cjk`,
 `substituted_symbols`, `multiple_master`, `colour_glyphs`, `overprint`,
-`darkened_text`, `hinted_text`, `variable_instances`, `variable_cff2`, and
+`darkened_text`, `hinted_text`, `variable_instances`, `variable_cff2`,
+`type42`, and
 in a build with the `hyphenation` feature `hyphenation` — each a hash of
 rendered pixels
 plus the page dimensions and
@@ -123,7 +124,15 @@ Type 1 program, built in `tests/type1_support/`, drawn at the instance its
 the program's maps, the masters weighted by their corners and blended by the
 blend othersubrs ([fonts](fonts.md)), so the instance is one picture on every
 target; `multiple_master.rs` holds the same page to a plain Type 1 twin drawn
-from the instance's outlines. `colour_glyphs` is a colour face's glyphs
+from the instance's outlines. `type42` is three fonts embedding Type 42
+programs, built in `tests/type42_support/` around the `text` page's face: a
+`/TrueType` font's in hexadecimal strings under `/FontFile2`, read through the
+face's `cmap`; a `/Type1` font's in binary strings under `/FontFile`, read by
+name through `/CharStrings`; and a composite font's under `/FontFile3`, read
+by CID ([fonts](fonts.md)), so the wrapper's reassembly and each route are one
+picture on every target; `type42_fonts.rs` holds the same page to its twin
+embedding the face itself under `/FontFile2`.
+`colour_glyphs` is a colour face's glyphs
 written as Type 3 procedures ([fonts](fonts.md)), built in
 `tests/colour_support/`: a `COLR` version 1 graph — a reflected linear
 gradient multiplied over a padded radial one with a translucent stop, each a

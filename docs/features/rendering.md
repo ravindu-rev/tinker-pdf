@@ -1721,8 +1721,9 @@ to 1 024 pixels an em, is asked for at its size through
 `a` times 64 rounded a half up; its em's extent in points in 26.6, the square
 root of its transform's determinant, what `MPS` answers; whether text is drawn
 whole or empty, anti-aliasing off or a text level of 0 bits; and the option.
-The facade answers for a TrueType face, the document's own program or a
-substitute's: it takes the glyph the outline is drawn from, the one
+The facade answers for a TrueType face, the document's own program — a
+Type 42 program's wrapped face among them — or a substitute's: it takes the
+glyph the outline is drawn from, the one
 `selection` takes or, for a substitute, the one `substitute_choice` reads it
 by, and hints it with `tinker_pdf_font::hint` — the face read and its `fpgm`
 run once a resource scope, each size set up and its `prep` run once a scope

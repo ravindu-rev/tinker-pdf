@@ -16,7 +16,7 @@ use tinker_pdf_content::{
 use tinker_pdf_cos::{
     decode_text_string, font as cos_font, limits, pages as cos_pages, Cached, CosDocument,
     CosError, Counting, DecodedStreams, Dict, Filled, Flights, MultipleMasterInstance, Name,
-    ObjRef, Object, WarningKind,
+    ObjRef, Object, ProgramKey, WarningKind,
 };
 use tinker_pdf_filters::{
     ccitt_decode, jbig2_decode, jpeg_decode, jpeg_decode_strips_sized, jpeg_decode_wide,
@@ -27,7 +27,7 @@ use tinker_pdf_font::autohint::{self, FaceAnalysis};
 use tinker_pdf_font::cmap::collection_character;
 use tinker_pdf_font::{
     base_glyph_name, cff::Cff, glyf, hint, substitute_glyph, BaseEncoding, Cff2, Outline, Sfnt,
-    Type1,
+    Type1, Type42,
 };
 use tinker_pdf_pool::{Executor, Parallelism};
 use tinker_pdf_raster::canvas::{Canvas, Color};
@@ -4866,6 +4866,54 @@ struct FontProgram {
     /// so it is read by character rather than by the document's glyph
     /// numbers (`docs/design/fallback-faces.md`).
     substituted: bool,
+    /// What the bytes are read as.
+    reading: ProgramReading,
+}
+
+impl FontProgram {
+    /// The bytes an sfnt, a CFF or a Type 1 reader reads: the program's own,
+    /// or the face a Type 42 program wraps; `None` for a Type 42 program
+    /// `Type42::parse` declined, from which nothing is read.
+    fn face(&self) -> Option<&[u8]> {
+        match &self.reading {
+            ProgramReading::Bare => Some(&self.bytes),
+            ProgramReading::Type42(type42, _) => Some(type42.face()),
+            ProgramReading::Declined => None,
+        }
+    }
+}
+
+/// What a font's program bytes are read as.
+#[derive(Clone)]
+enum ProgramReading {
+    /// As what they are: an sfnt, a CFF or a Type 1 program.
+    Bare,
+    /// A Type 42 program (Adobe's TN #5012) embedded under any of 9.9's three
+    /// keys, read, and the route its font dictionary takes to a glyph of the
+    /// face it wraps (`docs/design/type42-and-multiple-master.md`).
+    Type42(Arc<Type42>, Type42Route),
+    /// A program recognised as Type 42 that `Type42::parse` declines: no
+    /// glyph is read from it, and the font is unreadable.
+    Declined,
+}
+
+/// The route a font dictionary takes to a glyph of a Type 42 program
+/// (`docs/design/type42-and-multiple-master.md`, "Which glyph a code
+/// chooses").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Type42Route {
+    /// A `/Type1` or `/MMType1` dictionary: 9.6.5.2, the code's name through
+    /// `/CharStrings`.
+    Names,
+    /// A `/TrueType` dictionary: 9.6.5.4 over the face's `cmap`, as
+    /// `/FontFile2`'s face is read, and the code's name through
+    /// `/CharStrings` where the face has no subtable to read.
+    TrueType,
+    /// A `/CIDFontType2` descendant: 9.7.4.2's `/CIDToGIDMap` over the face's
+    /// glyph indices.
+    Cid,
+    /// Any other dictionary: no route reaches a glyph.
+    None,
 }
 
 /// The font program to draw a font's glyphs with: the embedded one, or a
@@ -4879,6 +4927,12 @@ struct FontProgram {
 /// for a substitute reads no font dictionary a second time; the embedded one
 /// is read through the operation's decoded streams, so every scope of the
 /// operation that draws it is handed the one decode.
+///
+/// An embedded program is recognised as Type 42 by its content, under any of
+/// the three keys, before any other reader is asked — the Type 1 reader finds
+/// `eexec` anywhere and a binary `/sfnts` string can hold it — and a font whose
+/// program is read as Type 42 and drawn is reported once, naming the key
+/// (`WarningKind::Type42Program`).
 fn program_for(
     doc: &CosDocument,
     font: &ScopeFont,
@@ -4886,10 +4940,25 @@ fn program_for(
     op: &Operation,
 ) -> Option<FontProgram> {
     let dict = font.dict.as_dict()?;
-    if let Some(embedded) = embedded_program(doc, dict, op) {
+    if let Some((key, embedded)) = embedded_program(doc, dict, op) {
+        let reading = if Type42::is_type42(&embedded) {
+            match Type42::parse(&embedded) {
+                Ok(type42) => {
+                    let route = type42_route(doc, dict, &font.font);
+                    if route != Type42Route::None {
+                        doc.warn_once(font.object, WarningKind::Type42Program(key));
+                    }
+                    ProgramReading::Type42(Arc::new(type42), route)
+                }
+                Err(_) => ProgramReading::Declined,
+            }
+        } else {
+            ProgramReading::Bare
+        };
         return Some(FontProgram {
             bytes: embedded,
             substituted: false,
+            reading,
         });
     }
 
@@ -4902,7 +4971,37 @@ fn program_for(
         .map(|bytes| FontProgram {
             bytes,
             substituted: true,
+            reading: ProgramReading::Bare,
         })
+}
+
+/// The route the font dictionary `dict` takes to a glyph of the Type 42
+/// program it embeds: by its `/Subtype`, as `read` reads it — `/MMType1`
+/// folded into `/Type1` — and, for a composite font, by its descendant's.
+fn type42_route(doc: &CosDocument, dict: &Dict, read: &cos_font::Font) -> Type42Route {
+    match read.kind() {
+        cos_font::FontKind::Type1 => Type42Route::Names,
+        cos_font::FontKind::TrueType => Type42Route::TrueType,
+        cos_font::FontKind::Type0 => {
+            let descendants = doc.resolve_key(dict, Name::DESCENDANT_FONTS);
+            let descendant = descendants
+                .as_array()
+                .and_then(<[Object]>::first)
+                .map(|first| doc.resolve(first));
+            let cid_type2 = descendant
+                .as_deref()
+                .and_then(Object::as_dict)
+                .and_then(|descendant| descendant.get_name(Name::SUBTYPE))
+                .and_then(|subtype| doc.name_bytes(subtype))
+                .is_some_and(|subtype| subtype.as_ref() == b"CIDFontType2");
+            if cid_type2 {
+                Type42Route::Cid
+            } else {
+                Type42Route::None
+            }
+        }
+        cos_font::FontKind::Type3 => Type42Route::None,
+    }
 }
 
 /// The design coordinates a multiple-master instance's `/BaseFont` carries,
@@ -4937,7 +5036,14 @@ pub(crate) fn design_coordinates(base_font: &str) -> Option<Vec<f64>> {
     (!out.is_empty()).then_some(out)
 }
 
-fn embedded_program(doc: &CosDocument, font: &Dict, op: &Operation) -> Option<Arc<Vec<u8>>> {
+/// The program a font embeds, decoded, and the descriptor key it was found
+/// under: `/FontFile2`, then `/FontFile3`, then `/FontFile`, the first whose
+/// stream decodes to any bytes.
+fn embedded_program(
+    doc: &CosDocument,
+    font: &Dict,
+    op: &Operation,
+) -> Option<(ProgramKey, Arc<Vec<u8>>)> {
     // A composite font keeps its program on the descendant.
     let descendants = doc.resolve_key(font, Name::DESCENDANT_FONTS);
     let descendant = descendants
@@ -4952,11 +5058,15 @@ fn embedded_program(doc: &CosDocument, font: &Dict, op: &Operation) -> Option<Ar
     let descriptor = doc.resolve_key(holder, Name::FONT_DESCRIPTOR);
     let descriptor = descriptor.as_dict()?;
 
-    for key in [Name::FONT_FILE2, Name::FONT_FILE3, Name::FONT_FILE] {
+    for (key, program) in [
+        (Name::FONT_FILE2, ProgramKey::FontFile2),
+        (Name::FONT_FILE3, ProgramKey::FontFile3),
+        (Name::FONT_FILE, ProgramKey::FontFile),
+    ] {
         if let Some(reference) = descriptor.get_ref(key) {
             if let Ok(bytes) = op.decoded(doc, reference) {
                 if !bytes.is_empty() {
-                    return Some(bytes);
+                    return Some((program, bytes));
                 }
             }
         }
@@ -7700,7 +7810,7 @@ impl PageResources {
         /// `hhea`.
         const HHEA: u32 = u32::from_be_bytes(*b"hhea");
         let from_program = self.program(found.id).and_then(|program| {
-            let sfnt = Sfnt::parse(&program.bytes)?;
+            let sfnt = Sfnt::parse(program.face()?)?;
             let hhea = sfnt.table(HHEA)?;
             let read = |at: usize| {
                 let bytes = hhea.get(at..at + 2)?;
@@ -7937,11 +8047,30 @@ impl PageResources {
         let FontProgram {
             bytes: program,
             substituted,
+            reading,
         } = self.program(font_id)?;
 
         // The font's own character mapping decides which glyph a code means.
         let found = self.font_by_id(font_id)?;
         let (name, font) = (&found.name, &found.font);
+
+        match &reading {
+            ProgramReading::Bare => {}
+            ProgramReading::Declined => return None,
+            // The wrapped face's `glyf` outline over its units per em, as
+            // `/FontFile2`'s glyphs are drawn
+            // (`docs/design/type42-and-multiple-master.md`, "Drawing, and
+            // saving").
+            ProgramReading::Type42(type42, route) => {
+                let sfnt = type42.sfnt()?;
+                let glyph = self
+                    .type42_selection(type42, &sfnt, *route, font, name, code)?
+                    .glyph;
+                let units = f64::from(sfnt.units_per_em.max(1));
+                let outline = glyf::outline(&sfnt, glyph)?;
+                return Some(scale(&outline, 1.0 / units));
+            }
+        }
 
         if let Some(sfnt) = Sfnt::parse(&program) {
             // An OpenType font may carry its outlines in a `CFF ` table
@@ -8038,23 +8167,28 @@ impl PageResources {
         size: &GlyphSize,
         stop: Option<&dyn Fn() -> bool>,
     ) -> Fit {
-        let Some(FontProgram {
-            bytes: program,
-            substituted,
-        }) = self.program(font_id)
-        else {
+        let Some(program) = self.program(font_id) else {
+            return Fit::Unhinted;
+        };
+        let substituted = program.substituted;
+        // A Type 42 program's face is hinted as `/FontFile2`'s is, its glyph
+        // chosen as `selection` chooses it; one that was declined has none.
+        let Some(face) = program.face() else {
             return Fit::Unhinted;
         };
         // A CFF face, bare or in an `OTTO` sfnt, and a Type 1 program carry
         // no TrueType instructions: the hints they declare fit them.
-        let Some(sfnt) = Sfnt::parse(&program).filter(|sfnt| sfnt.table(TAG_GLYF).is_some()) else {
-            return self.fit_declared(font_id, code, size, &program, substituted);
+        let Some(sfnt) = Sfnt::parse(face).filter(|sfnt| sfnt.table(TAG_GLYF).is_some()) else {
+            if !matches!(program.reading, ProgramReading::Bare) {
+                return Fit::Unhinted;
+            }
+            return self.fit_declared(font_id, code, size, &program.bytes, substituted);
         };
         let Some(found) = self.font_by_id(font_id) else {
             return Fit::Unhinted;
         };
         let glyph = if substituted {
-            substitute_choice(&program, Some(&sfnt), None, &found.font, code).glyph
+            substitute_choice(&program.bytes, Some(&sfnt), None, &found.font, code).glyph
         } else {
             match self.selection(font_id, code) {
                 Some(selection) => selection.glyph,
@@ -8426,6 +8560,7 @@ impl PageResources {
         let FontProgram {
             bytes: program,
             substituted,
+            reading,
         } = self.program(font_id)?;
         // A substituted face is not the document's, and nothing subsetting
         // keeps is a glyph of it.
@@ -8434,6 +8569,15 @@ impl PageResources {
         }
         let found = self.font_by_id(font_id)?;
         let (name, font) = (&found.name, &found.font);
+
+        match &reading {
+            ProgramReading::Bare => {}
+            ProgramReading::Declined => return None,
+            ProgramReading::Type42(type42, route) => {
+                let sfnt = type42.sfnt()?;
+                return self.type42_selection(type42, &sfnt, *route, font, name, code);
+            }
+        }
 
         if let Some(sfnt) = Sfnt::parse(&program) {
             if sfnt.table(0x676C_7966).is_none() {
@@ -8457,6 +8601,60 @@ impl PageResources {
             }));
         }
         None
+    }
+
+    /// Which glyph of the face a Type 42 program wraps a code selects, by the
+    /// route its font dictionary takes
+    /// (`docs/design/type42-and-multiple-master.md`, "Which glyph a code
+    /// chooses"):
+    ///
+    /// - a `/Type1` dictionary, 9.6.5.2: the code's name — the document's
+    ///   (`/Differences`, a base encoding it names), else the program's own
+    ///   `/Encoding` — and its index through `/CharStrings`; a code no name
+    ///   reaches a glyph by draws `.notdef`'s entry, or glyph 0, and reports;
+    /// - a `/TrueType` dictionary, 9.6.5.4: over the face's `cmap`, as
+    ///   [`PageResources::sfnt_selection`] reads a `/FontFile2` face, where
+    ///   the face has a subtable to read (`Sfnt::text_subtable`); otherwise
+    ///   the code's name through `/CharStrings`, standing in for the `post`
+    ///   names a TrueType face would give, and then the code as the glyph,
+    ///   the closing guess a `/FontFile2` face with no `cmap` gets;
+    /// - a `/CIDFontType2` descendant: `/CIDToGIDMap`, as
+    ///   [`PageResources::cid_glyph`] reads one;
+    /// - any other dictionary: none.
+    fn type42_selection(
+        &self,
+        type42: &Type42,
+        sfnt: &Sfnt<'_>,
+        route: Type42Route,
+        font: &cos_font::Font,
+        resource: &[u8],
+        code: u32,
+    ) -> Option<Selection> {
+        let named = || {
+            let name = font
+                .glyph_name(code)
+                .map(str::as_bytes)
+                .or_else(|| type42.encoding_name(u8::try_from(code).ok()?))?;
+            type42.glyph_for_name(name)
+        };
+        match route {
+            Type42Route::Names => Some(match named() {
+                Some(glyph) => Selection::stated(glyph),
+                None => {
+                    self.report_unresolved_glyph(resource);
+                    Selection::guessed(type42.notdef())
+                }
+            }),
+            Type42Route::TrueType if sfnt.text_subtable().is_some() => {
+                self.sfnt_selection(sfnt, font, resource, code)
+            }
+            Type42Route::TrueType => match named() {
+                Some(glyph) => Some(Selection::stated(glyph)),
+                None => Some(Selection::guessed(u16::try_from(code).ok()?)),
+            },
+            Type42Route::Cid => Some(Selection::stated(self.cid_glyph(font, resource, code))),
+            Type42Route::None => None,
+        }
     }
 
     /// Which glyph of a `glyf`-flavoured program a code selects (9.6.6.4,

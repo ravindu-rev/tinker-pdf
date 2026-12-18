@@ -834,6 +834,7 @@ fn repair_tier(kind: WarningKind) -> Tier {
         | WarningKind::PredefinedCMapUnknown(_)
         | WarningKind::PredefinedCMapApproximate(_)
         | WarningKind::MultipleMasterInstance(_)
+        | WarningKind::Type42Program(_)
         | WarningKind::CalculatorTokenRefused(..) => Tier::Semantics,
         _ => Tier::Structure,
     }
