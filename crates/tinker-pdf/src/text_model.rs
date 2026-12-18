@@ -9,8 +9,9 @@
 //! path the page fills or strokes ([`Painted`]). The facade's own steps after
 //! the device — ruling 14's order, then the held boxes and the character
 //! options — read that page as they read `Page::text_with`'s, so the model's
-//! text is that page, character for character; [`Page::text`] collects no
-//! path.
+//! text is that page, character for character, but for the underline and
+//! strike-out flags its vector blocks give it (below); [`Page::text`]
+//! collects no path.
 //!
 //! # Vector blocks
 //!
@@ -114,14 +115,41 @@
 //! be covered: a block that covers none decorates nothing. A block keeps its
 //! other flags, and the characters' two flags are set in the model's own copy
 //! of the page, so [`Page::text`] never carries them.
+//!
+//! # The model of a range of pages, and its walker
+//!
+//! [`Document::text_model`] builds one value, a [`TextModel`], of a range of
+//! pages in document order, each page's model [`Page::text_model`]'s, on the
+//! threads the text options' `parallelism` names as
+//! [`Document::text_pages`] spends them. [`TextModel::walk`] visits it in
+//! order with a [`TextWalker`], which is told of each node as it begins and
+//! as it ends: each page; its text blocks, with its vector blocks standing
+//! where [`VectorBlock::after`] puts them — before every text block where it
+//! is `None`, after the text block it names otherwise, and after the last
+//! where it names none of the page's — in the order painted; each block's
+//! lines; each line's spans as the writers cut them
+//! ([`tinker_pdf_content::serialize::span_ranges`]: a run sharing a font
+//! name and a size, or, under [`ModelOptions::unmerged_spans`], also what one
+//! showing operator drew); and each span's characters. Each begun call
+//! answers with a [`Walk`]: [`Walk::Continue`]; [`Walk::SkipChildren`], which
+//! visits none of the node's children and still makes its ended call; or
+//! [`Walk::Stop`], after which the walk makes no call, the ended calls of the
+//! nodes still open included. A walk makes one begun and one ended call a
+//! node it visits, which a `cfg(test)` count holds.
 
 use tinker_pdf_content::{
     CharFlags, Clip, GraphicsState, LineCap, PageFrame, PathSegment, TextLine, TextPage,
     WritingMode,
 };
 
+use std::ops::Range;
+use std::sync::Arc;
+
+use tinker_pdf_content::serialize::span_ranges;
+use tinker_pdf_content::{TextBlock, TextChar, WriterOptions};
+
 use crate::observe::{self, RULE_MAX_WIDTH, RULE_SLANT};
-use crate::{Page, TextOptions};
+use crate::{Document, Page, Parallelism, TextOptions};
 
 /// How many vector blocks one page keeps (`docs/design/structured-text.md`,
 /// "Vector blocks").
@@ -197,14 +225,134 @@ const HIGHLIGHT_UPPER: (f64, f64) = (0.6, 1.4);
 /// centres it holds, in ems.
 const HIGHLIGHT_ENDS: f64 = 1.0;
 
-/// What [`Page::text_model`] reads.
+/// What [`Page::text_model`] and [`Document::text_model`] read, and how a
+/// walk of the model cuts its spans.
 ///
-/// `Default` reads the page's text as [`Page::text`] reads it.
+/// `Default` reads the page's text as [`Page::text`] reads it, and cuts spans
+/// as the writers do by default.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ModelOptions {
     /// How the page's text is read: the model's text is
-    /// [`Page::text_with`]'s for these options, to the character.
+    /// [`Page::text_with`]'s for these options, to the character, but for the
+    /// underline and strike-out flags the model's vector blocks add.
     pub text: TextOptions,
+    /// Whether a walk ([`TextModel::walk`]) also cuts a span where the
+    /// text-showing operator that drew its characters changes, so a span is
+    /// what one operator drew, as [`WriterOptions::unmerged_spans`] cuts the
+    /// writers'. `false` cuts a span at a font or a size change alone.
+    pub unmerged_spans: bool,
+}
+
+/// The model of a range of a document's pages, in document order
+/// ([`Document::text_model`]), and what a walk of it reads
+/// ([`TextModel::walk`]).
+#[derive(Clone, Debug, Default)]
+pub struct TextModel {
+    /// Each page's model, [`Page::text_model`]'s, in document order.
+    pub pages: Vec<ModelPage>,
+    /// What the pages were read with, and how a walk cuts their spans.
+    pub options: ModelOptions,
+}
+
+/// What a walk does after a node's begun call ([`TextWalker`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Walk {
+    /// Visits the node's children, then makes its ended call.
+    #[default]
+    Continue,
+    /// Visits none of the node's children, and makes its ended call.
+    SkipChildren,
+    /// Makes no further call: no child, no ended call of this node or of any
+    /// node still open, and no other node.
+    Stop,
+}
+
+/// A run of a line's characters sharing a font name and a size, as the
+/// writers cut a line into spans ([`tinker_pdf_content::serialize::span_ranges`]),
+/// handed to a [`TextWalker`].
+#[derive(Clone, Copy, Debug)]
+pub struct TextSpan<'a> {
+    /// The font its characters were shown in, [`TextChar::font`].
+    pub font: Option<&'a Arc<str>>,
+    /// Their size, [`TextChar::size`].
+    pub size: f64,
+    /// Its characters, consecutive on their line.
+    pub chars: &'a [TextChar],
+}
+
+/// A visitor of a [`TextModel`] ([`TextModel::walk`]): told of each page,
+/// text block, line, span, character and vector block as it begins and as it
+/// ends, in the order the model holds them. Each begun call answers with what
+/// the walk does next ([`Walk`]); every call has a default that does nothing
+/// and continues, so a walker implements the ones it reads.
+pub trait TextWalker {
+    /// A page begins.
+    fn begin_page(&mut self, page: &ModelPage) -> Walk {
+        let _ = page;
+        Walk::Continue
+    }
+
+    /// A page ends.
+    fn end_page(&mut self, page: &ModelPage) {
+        let _ = page;
+    }
+
+    /// A text block begins.
+    fn begin_block(&mut self, block: &TextBlock) -> Walk {
+        let _ = block;
+        Walk::Continue
+    }
+
+    /// A text block ends.
+    fn end_block(&mut self, block: &TextBlock) {
+        let _ = block;
+    }
+
+    /// A line begins.
+    fn begin_line(&mut self, line: &TextLine) -> Walk {
+        let _ = line;
+        Walk::Continue
+    }
+
+    /// A line ends.
+    fn end_line(&mut self, line: &TextLine) {
+        let _ = line;
+    }
+
+    /// A span begins.
+    fn begin_span(&mut self, span: &TextSpan<'_>) -> Walk {
+        let _ = span;
+        Walk::Continue
+    }
+
+    /// A span ends.
+    fn end_span(&mut self, span: &TextSpan<'_>) {
+        let _ = span;
+    }
+
+    /// A character begins; it has no children, so
+    /// [`Walk::SkipChildren`] is [`Walk::Continue`] here.
+    fn begin_char(&mut self, c: &TextChar) -> Walk {
+        let _ = c;
+        Walk::Continue
+    }
+
+    /// A character ends.
+    fn end_char(&mut self, c: &TextChar) {
+        let _ = c;
+    }
+
+    /// A vector block begins; it has no children, so
+    /// [`Walk::SkipChildren`] is [`Walk::Continue`] here.
+    fn begin_vector(&mut self, vector: &VectorBlock) -> Walk {
+        let _ = vector;
+        Walk::Continue
+    }
+
+    /// A vector block ends.
+    fn end_vector(&mut self, vector: &VectorBlock) {
+        let _ = vector;
+    }
 }
 
 /// One page's model (`docs/design/structured-text.md`): its text and the
@@ -215,7 +363,9 @@ pub struct ModelPage {
     pub index: u32,
     /// Where the page's text sits: [`Page::text_frame`].
     pub frame: PageFrame,
-    /// The page's text, [`Page::text_with`]'s for the model's text options.
+    /// The page's text, [`Page::text_with`]'s for the model's text options,
+    /// its characters flagged [`CharFlags::UNDERLINE`] and
+    /// [`CharFlags::STRIKE_OUT`] where its vector blocks decorate them.
     pub text: TextPage,
     /// Each path the page paints, as a block, abutting rules merged, in the
     /// order painted: at most [`MAX_VECTOR_BLOCKS`], and none on a page that
@@ -338,6 +488,229 @@ impl Page {
             warnings,
         }
     }
+}
+
+impl Document {
+    /// The model of each page of `pages` that exists, in document order, as
+    /// [`Page::text_model`] builds it with `options`: one value
+    /// (`docs/design/structured-text.md`, "The model and its walker").
+    ///
+    /// A range reaching past the document's last page is cut to it. The pages
+    /// are read on the threads `options.text.parallelism` names, each on its
+    /// thread as it is read alone, as [`Document::text_pages`] reads them, and
+    /// handed back in page order, so the model is the serial one.
+    #[must_use]
+    pub fn text_model(&self, pages: Range<u32>, options: &ModelOptions) -> TextModel {
+        let end = pages.end.min(self.page_count());
+        let page_options = ModelOptions {
+            text: TextOptions {
+                parallelism: Parallelism::Serial,
+                ..options.text
+            },
+            ..*options
+        };
+        let mut models = Vec::new();
+        self.walk_pages(
+            pages.start..end,
+            options.text.parallelism,
+            |_, page| page.map(|page| page.text_model(&page_options)),
+            |_, model| models.extend(model),
+        );
+        TextModel {
+            pages: models,
+            options: *options,
+        }
+    }
+}
+
+impl TextModel {
+    /// Visits the model with `walker`, in order: each page, its text blocks
+    /// with its vector blocks standing where [`VectorBlock::after`] puts
+    /// them, each block's lines, each line's spans as the writers cut them
+    /// under [`ModelOptions::unmerged_spans`], and each span's characters —
+    /// each node with a begun and an ended call, as each begun call's
+    /// [`Walk`] allows.
+    pub fn walk(&self, walker: &mut impl TextWalker) {
+        let spans = WriterOptions {
+            unmerged_spans: self.options.unmerged_spans,
+            ..WriterOptions::default()
+        };
+        for page in &self.pages {
+            if walk_page(walker, page, &spans) == Flow::Stopped {
+                return;
+            }
+        }
+    }
+}
+
+/// Whether a walk goes on after a node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Flow {
+    Going,
+    Stopped,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The calls a walk made to its walker, begun and ended, on this thread.
+    static WALK_CALLS: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
+}
+
+/// One call a walk makes to its walker: counted only under `cfg(test)`, where
+/// a test holds a walk to one begun and one ended call a node.
+#[inline]
+fn call() {
+    #[cfg(test)]
+    WALK_CALLS.with(|calls| calls.set(calls.get().saturating_add(1)));
+}
+
+/// Visits one node: its begun call, `begin`; its children, `children`,
+/// where that answers [`Walk::Continue`]; and its ended call, `end`, unless
+/// the walk stopped.
+fn visit<W: TextWalker + ?Sized>(
+    walker: &mut W,
+    begin: impl FnOnce(&mut W) -> Walk,
+    children: impl FnOnce(&mut W) -> Flow,
+    end: impl FnOnce(&mut W),
+) -> Flow {
+    call();
+    match begin(walker) {
+        Walk::Stop => return Flow::Stopped,
+        Walk::SkipChildren => {}
+        Walk::Continue => {
+            if children(walker) == Flow::Stopped {
+                return Flow::Stopped;
+            }
+        }
+    }
+    call();
+    end(walker);
+    Flow::Going
+}
+
+fn walk_page<W: TextWalker + ?Sized>(
+    walker: &mut W,
+    page: &ModelPage,
+    spans: &WriterOptions,
+) -> Flow {
+    visit(
+        walker,
+        |walker| walker.begin_page(page),
+        |walker| {
+            let blocks = page.text.blocks();
+            // Each vector block's place among the text blocks: before every
+            // one, after the one it names, or after the last where it names
+            // none of the page's; in the order painted.
+            let mut vectors: Vec<(usize, &VectorBlock)> = page
+                .vectors
+                .iter()
+                .map(|vector| {
+                    let place = vector
+                        .after
+                        .map_or(0, |after| after.saturating_add(1).min(blocks.len()));
+                    (place, vector)
+                })
+                .collect();
+            vectors.sort_by_key(|(place, _)| *place);
+            let mut vectors = vectors.into_iter().peekable();
+            for place in 0..=blocks.len() {
+                if let Some(block) = place.checked_sub(1).and_then(|at| blocks.get(at)) {
+                    if walk_block(walker, block, spans) == Flow::Stopped {
+                        return Flow::Stopped;
+                    }
+                }
+                while let Some((_, vector)) = vectors.next_if(|(at, _)| *at == place) {
+                    if walk_vector(walker, vector) == Flow::Stopped {
+                        return Flow::Stopped;
+                    }
+                }
+            }
+            Flow::Going
+        },
+        |walker| walker.end_page(page),
+    )
+}
+
+fn walk_block<W: TextWalker + ?Sized>(
+    walker: &mut W,
+    block: &TextBlock,
+    spans: &WriterOptions,
+) -> Flow {
+    visit(
+        walker,
+        |walker| walker.begin_block(block),
+        |walker| {
+            for line in &block.lines {
+                if walk_line(walker, line, spans) == Flow::Stopped {
+                    return Flow::Stopped;
+                }
+            }
+            Flow::Going
+        },
+        |walker| walker.end_block(block),
+    )
+}
+
+fn walk_line<W: TextWalker + ?Sized>(
+    walker: &mut W,
+    line: &TextLine,
+    spans: &WriterOptions,
+) -> Flow {
+    visit(
+        walker,
+        |walker| walker.begin_line(line),
+        |walker| {
+            for range in span_ranges(line, spans) {
+                let Some(chars) = line.chars.get(range) else {
+                    continue;
+                };
+                let Some(first) = chars.first() else {
+                    continue;
+                };
+                let span = TextSpan {
+                    font: first.font.as_ref(),
+                    size: first.size,
+                    chars,
+                };
+                if walk_span(walker, &span) == Flow::Stopped {
+                    return Flow::Stopped;
+                }
+            }
+            Flow::Going
+        },
+        |walker| walker.end_line(line),
+    )
+}
+
+fn walk_span<W: TextWalker + ?Sized>(walker: &mut W, span: &TextSpan<'_>) -> Flow {
+    visit(
+        walker,
+        |walker| walker.begin_span(span),
+        |walker| {
+            for c in span.chars {
+                let flow = visit(
+                    walker,
+                    |walker| walker.begin_char(c),
+                    |_| Flow::Going,
+                    |walker| walker.end_char(c),
+                );
+                if flow == Flow::Stopped {
+                    return Flow::Stopped;
+                }
+            }
+            Flow::Going
+        },
+        |walker| walker.end_span(span),
+    )
+}
+
+fn walk_vector<W: TextWalker + ?Sized>(walker: &mut W, vector: &VectorBlock) -> Flow {
+    visit(
+        walker,
+        |walker| walker.begin_vector(vector),
+        |_| Flow::Going,
+        |walker| walker.end_vector(vector),
+    )
 }
 
 /// What the observer knows of the moment a path is painted.
@@ -1629,6 +2002,120 @@ mod tests {
             "the boxes meet often enough to say something"
         );
         assert_eq!(swept, all);
+    }
+
+    /// A walker answering `skip_blocks` with `SkipChildren` to every text
+    /// block and `stop_at_char` with `Stop` to the first character.
+    struct Answering {
+        skip_blocks: bool,
+        stop_at_char: bool,
+    }
+
+    impl TextWalker for Answering {
+        fn begin_block(&mut self, _: &TextBlock) -> Walk {
+            if self.skip_blocks {
+                Walk::SkipChildren
+            } else {
+                Walk::Continue
+            }
+        }
+
+        fn begin_char(&mut self, _: &TextChar) -> Walk {
+            if self.stop_at_char {
+                Walk::Stop
+            } else {
+                Walk::Continue
+            }
+        }
+    }
+
+    /// The calls a walk of `model` by `walker` makes, as the `cfg(test)`
+    /// count has them.
+    fn calls_of(model: &TextModel, walker: &mut Answering) -> usize {
+        WALK_CALLS.with(|calls| calls.set(0));
+        model.walk(walker);
+        WALK_CALLS.with(core::cell::Cell::get)
+    }
+
+    /// **A walk makes one begun and one ended call a node**, by the
+    /// `cfg(test)` count of the calls it makes: over pages holding every kind
+    /// of node — a rule before the text, blocks of lines of spans in two
+    /// fonts, a rule after a block — twice the nodes; skipping every block's
+    /// children, twice the pages, the blocks and the vector blocks; and
+    /// stopping at the first character, the begun calls down to it, the rule
+    /// before it begun and ended, and nothing after.
+    #[test]
+    fn a_walk_makes_one_begun_and_one_ended_call_a_node() {
+        let content = "0.5 w 10 10 m 100 10 l S\n\
+             BT /F1 12 Tf 10 100 Td (Ab) Tj /F2 12 Tf (cd) Tj 0 -14 Td (ef) Tj ET\n\
+             10 85 m 40 85 l S\n\
+             BT /F1 12 Tf 10 30 Td (Gh) Tj ET";
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            "<< /Type /Pages /Count 2 /Kids [3 0 R 3 0 R] >>".to_string(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] \
+             /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R >>"
+                .to_string(),
+            format!(
+                "<< /Length {} >>\nstream\n{content}\nendstream",
+                content.len()
+            ),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>".to_string(),
+        ];
+        let mut pdf = String::from("%PDF-1.7\n");
+        for (at, object) in objects.iter().enumerate() {
+            pdf.push_str(&format!("{} 0 obj\n{object}\nendobj\n", at + 1));
+        }
+        pdf.push_str("trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n");
+        let doc = Document::open(pdf.into_bytes()).expect("it opens");
+        let model = doc.text_model(0..2, &ModelOptions::default());
+        assert_eq!(model.pages.len(), 2);
+
+        let (mut blocks, mut nodes, mut vectors) = (0, 0, 0);
+        for page in &model.pages {
+            nodes += 1 + page.vectors.len();
+            vectors += page.vectors.len();
+            for block in page.text.blocks() {
+                blocks += 1;
+                nodes += 1;
+                for line in &block.lines {
+                    nodes += 1 + line.chars.len();
+                    nodes += span_ranges(line, &WriterOptions::default()).len();
+                }
+            }
+        }
+        assert!(
+            blocks >= 4 && vectors == 4,
+            "{blocks} blocks, {vectors} vectors"
+        );
+
+        let every = calls_of(
+            &model,
+            &mut Answering {
+                skip_blocks: false,
+                stop_at_char: false,
+            },
+        );
+        assert_eq!(every, 2 * nodes);
+        let skipped = calls_of(
+            &model,
+            &mut Answering {
+                skip_blocks: true,
+                stop_at_char: false,
+            },
+        );
+        assert_eq!(skipped, 2 * (model.pages.len() + blocks + vectors));
+        let stopped = calls_of(
+            &model,
+            &mut Answering {
+                skip_blocks: false,
+                stop_at_char: true,
+            },
+        );
+        // The page, the rule painted first begun and ended, the block, the
+        // line, the span and the character.
+        assert_eq!(stopped, 1 + 2 + 4);
     }
 
     /// Which rules merge does not depend on the order they were drawn in:

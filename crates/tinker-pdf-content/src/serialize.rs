@@ -37,7 +37,8 @@
 //! on every character, which is where the row asked for it. A writer that
 //! keeps spans unmerged ([`WriterOptions::unmerged_spans`]) also cuts one
 //! where the text-showing operator that drew its characters changes
-//! ([`TextChar::show`]), so that a span is what one operator drew.
+//! ([`TextChar::show`]), so that a span is what one operator drew. The cut is
+//! [`span_ranges`], which a walk of the facade's text model reads as well.
 //!
 //! Every coordinate is **PDF user space, y upward** — the space the page's own
 //! boxes are in, and the one [`crate::Quad`] reports — and is written to three
@@ -317,11 +318,31 @@ struct Span<'a> {
     chars: &'a [TextChar],
 }
 
-/// A line's spans, in the line's own order: cut where the font or the size
-/// changes, and, where `options` keeps spans unmerged, where the operator
-/// that drew the span's characters changes — the last a character of the
-/// span carries ([`TextChar::show`]), a character with none continuing it.
+/// A line's spans, in the line's own order, as [`span_ranges`] cuts them.
 fn spans<'a>(line: &'a TextLine, options: &WriterOptions) -> Vec<Span<'a>> {
+    span_ranges(line, options)
+        .into_iter()
+        .filter_map(|range| {
+            let run = line.chars.get(range)?;
+            let first = run.first()?;
+            Some(Span {
+                font: first.font.as_ref(),
+                size: first.size,
+                chars: run,
+            })
+        })
+        .collect()
+}
+
+/// The spans every writer cuts `line` into, in the line's own order, each as
+/// the range of its characters: cut where the font or the size changes, and,
+/// where `options` keeps spans unmerged, where the operator that drew the
+/// span's characters changes — the last a character of the span carries
+/// ([`TextChar::show`]), a character with none continuing it. A walk of the
+/// facade's text model cuts its spans here, so it visits the spans the
+/// writers write.
+#[must_use]
+pub fn span_ranges(line: &TextLine, options: &WriterOptions) -> Vec<core::ops::Range<usize>> {
     let mut out = Vec::new();
     let mut start = 0usize;
     // The operator that drew the span so far, where one did.
@@ -341,12 +362,8 @@ fn spans<'a>(line: &'a TextLine, options: &WriterOptions) -> Vec<Span<'a>> {
             _ => true,
         };
         if breaks {
-            if let (Some(first), Some(run)) = (chars.get(start), chars.get(start..i)) {
-                out.push(Span {
-                    font: first.font.as_ref(),
-                    size: first.size,
-                    chars: run,
-                });
+            if start < i {
+                out.push(start..i);
             }
             start = i;
             drawn_by = None;

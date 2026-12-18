@@ -1247,7 +1247,10 @@ fn the_models_text_is_text_withs() {
         };
         for page in doc.pages() {
             for options in &options {
-                let found = page.text_model(&tinker_pdf::ModelOptions { text: *options });
+                let found = page.text_model(&tinker_pdf::ModelOptions {
+                    text: *options,
+                    ..tinker_pdf::ModelOptions::default()
+                });
                 let text = page.text_with(options);
                 let name = format!("{} page {} {options:?}", path.display(), page.index());
                 // The model's own copy carries the underline and strike-out
@@ -1663,4 +1666,399 @@ fn a_fill_behind_text_is_a_highlight() {
         .all(
             |c| !c.flags.contains(CharFlags::UNDERLINE) && !c.flags.contains(CharFlags::STRIKE_OUT)
         ));
+}
+
+// ---- the model of a range of pages, and its walker (FT-18.10) ---------------------
+
+/// A three-page document: on the first, a rule before any text, a heading, a
+/// rule under it and a paragraph of two lines; on the second, a line set in
+/// two fonts and a box after it; on the third, a line drawn by two showing
+/// operators in one font, and a rule under it.
+fn three_pages() -> Vec<u8> {
+    let first = "0.5 w 72 760 m 300 760 l S\n\
+         BT /F1 14 Tf 72 700 Td (Heading) Tj ET\n\
+         72 697 m 130 697 l S\n\
+         BT /F1 10 Tf 72 600 Td (One line) Tj 0 -12 Td (and another) Tj ET";
+    let second = "BT /F1 12 Tf 72 700 Td (Plain ) Tj /F2 12 Tf (bold) Tj ET\n\
+         70 690 100 30 re f";
+    let third = "BT /F1 12 Tf 72 700 Td (Two ) Tj (shows) Tj ET\n\
+         72 697 m 140 697 l S";
+    pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Count 3 /Kids [3 0 R 4 0 R 5 0 R] >>".to_string(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 800] \
+         /Resources << /Font << /F1 9 0 R >> >> /Contents 6 0 R >>"
+            .to_string(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 800] \
+         /Resources << /Font << /F1 9 0 R /F2 10 0 R >> >> /Contents 7 0 R >>"
+            .to_string(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 800] \
+         /Resources << /Font << /F1 9 0 R >> >> /Contents 8 0 R >>"
+            .to_string(),
+        content_stream(first),
+        content_stream(second),
+        content_stream(third),
+        helvetica(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"
+            .to_string(),
+    ])
+}
+
+/// One call a walk makes, by what it names: begun or ended, and the node —
+/// a page by its index, a block, a line or a span by its text, a character
+/// by its text and its glyph, a vector block by its box.
+#[derive(Clone, Debug, PartialEq)]
+enum Call {
+    Page(bool, u32),
+    Block(bool, String),
+    Line(bool, String),
+    Span(bool, String),
+    Char(bool, String, Option<u32>),
+    Vector(bool, [u64; 4]),
+}
+
+fn block_text(block: &tinker_pdf::TextBlock) -> String {
+    block
+        .lines
+        .iter()
+        .map(|line| line.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn span_text(chars: &[TextChar]) -> String {
+    chars.iter().map(|c| c.text.as_str()).collect()
+}
+
+fn vector_bits(vector: &tinker_pdf::VectorBlock) -> [u64; 4] {
+    let (x0, y0, x1, y1) = vector.bbox;
+    [x0.to_bits(), y0.to_bits(), x1.to_bits(), y1.to_bits()]
+}
+
+/// A walker that writes down every call, answers `SkipChildren` to the
+/// begun call equal to `skip` and `Stop` to the one equal to `stop`.
+struct Recording {
+    calls: Vec<Call>,
+    skip: Option<Call>,
+    stop: Option<Call>,
+}
+
+impl Recording {
+    fn begun(&mut self, call: Call) -> tinker_pdf::Walk {
+        let answer = if self.stop.as_ref() == Some(&call) {
+            tinker_pdf::Walk::Stop
+        } else if self.skip.as_ref() == Some(&call) {
+            tinker_pdf::Walk::SkipChildren
+        } else {
+            tinker_pdf::Walk::Continue
+        };
+        self.calls.push(call);
+        answer
+    }
+}
+
+impl tinker_pdf::TextWalker for Recording {
+    fn begin_page(&mut self, page: &tinker_pdf::ModelPage) -> tinker_pdf::Walk {
+        self.begun(Call::Page(true, page.index))
+    }
+    fn end_page(&mut self, page: &tinker_pdf::ModelPage) {
+        self.calls.push(Call::Page(false, page.index));
+    }
+    fn begin_block(&mut self, block: &tinker_pdf::TextBlock) -> tinker_pdf::Walk {
+        self.begun(Call::Block(true, block_text(block)))
+    }
+    fn end_block(&mut self, block: &tinker_pdf::TextBlock) {
+        self.calls.push(Call::Block(false, block_text(block)));
+    }
+    fn begin_line(&mut self, line: &tinker_pdf::TextLine) -> tinker_pdf::Walk {
+        self.begun(Call::Line(true, line.text.clone()))
+    }
+    fn end_line(&mut self, line: &tinker_pdf::TextLine) {
+        self.calls.push(Call::Line(false, line.text.clone()));
+    }
+    fn begin_span(&mut self, span: &tinker_pdf::TextSpan<'_>) -> tinker_pdf::Walk {
+        self.begun(Call::Span(true, span_text(span.chars)))
+    }
+    fn end_span(&mut self, span: &tinker_pdf::TextSpan<'_>) {
+        self.calls.push(Call::Span(false, span_text(span.chars)));
+    }
+    fn begin_char(&mut self, c: &TextChar) -> tinker_pdf::Walk {
+        self.begun(Call::Char(true, c.text.clone(), c.glyph))
+    }
+    fn end_char(&mut self, c: &TextChar) {
+        self.calls.push(Call::Char(false, c.text.clone(), c.glyph));
+    }
+    fn begin_vector(&mut self, vector: &tinker_pdf::VectorBlock) -> tinker_pdf::Walk {
+        self.begun(Call::Vector(true, vector_bits(vector)))
+    }
+    fn end_vector(&mut self, vector: &tinker_pdf::VectorBlock) {
+        self.calls.push(Call::Vector(false, vector_bits(vector)));
+    }
+}
+
+/// A line's spans as the writers cut them: a run of characters sharing a
+/// font name and a size, and, `unmerged`, drawn by one showing operator.
+fn cut_spans(line: &tinker_pdf::TextLine, unmerged: bool) -> Vec<&[TextChar]> {
+    let mut spans = Vec::new();
+    let mut start = 0;
+    for at in 1..=line.chars.len() {
+        let cut = match (line.chars.get(at - 1), line.chars.get(at)) {
+            (Some(a), Some(b)) => {
+                a.font != b.font
+                    || (a.size - b.size).abs() >= 0.0005
+                    || (unmerged && a.show.is_some() && b.show.is_some() && a.show != b.show)
+            }
+            _ => true,
+        };
+        if cut {
+            spans.push(&line.chars[start..at]);
+            start = at;
+        }
+    }
+    spans
+}
+
+/// The calls a walk of `pages` makes, built from each page's model as the
+/// walk is stated: each page, its vector blocks standing before every text
+/// block where `after` is `None` and after the block it names otherwise, each
+/// block's lines, each line's spans, each span's characters, each node begun
+/// and ended; `SkipChildren` to the begun call equal to `skip`, and nothing
+/// at all after the one equal to `stop`.
+fn expected_calls(
+    pages: &[tinker_pdf::ModelPage],
+    unmerged: bool,
+    skip: Option<&Call>,
+    stop: Option<&Call>,
+) -> Vec<Call> {
+    // Each node as the calls naming it and its children, in order.
+    enum Node<'a> {
+        Page(&'a tinker_pdf::ModelPage),
+        Block(&'a tinker_pdf::TextBlock),
+        Line(&'a tinker_pdf::TextLine),
+        Span(&'a [TextChar]),
+        Char(&'a TextChar),
+        Vector(&'a tinker_pdf::VectorBlock),
+    }
+    fn calls<'a>(node: &Node<'a>, unmerged: bool) -> (Call, Call, Vec<Node<'a>>) {
+        match node {
+            Node::Page(page) => {
+                // A vector block naming no text block of the page stands
+                // after the last, or before every one where there is none.
+                let blocks = page.text.blocks();
+                let last = blocks.len().checked_sub(1);
+                let standing = move |vector: &tinker_pdf::VectorBlock| match vector.after {
+                    Some(after) if after >= blocks.len() => last,
+                    after => after,
+                };
+                let at = |place: Option<usize>| {
+                    page.vectors
+                        .iter()
+                        .filter(move |v| standing(v) == place)
+                        .map(Node::Vector)
+                };
+                let mut children: Vec<Node<'a>> = at(None).collect();
+                for (place, block) in blocks.iter().enumerate() {
+                    children.push(Node::Block(block));
+                    children.extend(at(Some(place)));
+                }
+                (
+                    Call::Page(true, page.index),
+                    Call::Page(false, page.index),
+                    children,
+                )
+            }
+            Node::Block(block) => (
+                Call::Block(true, block_text(block)),
+                Call::Block(false, block_text(block)),
+                block.lines.iter().map(Node::Line).collect(),
+            ),
+            Node::Line(line) => (
+                Call::Line(true, line.text.clone()),
+                Call::Line(false, line.text.clone()),
+                cut_spans(line, unmerged)
+                    .into_iter()
+                    .map(Node::Span)
+                    .collect(),
+            ),
+            Node::Span(chars) => (
+                Call::Span(true, span_text(chars)),
+                Call::Span(false, span_text(chars)),
+                chars.iter().map(Node::Char).collect(),
+            ),
+            Node::Char(c) => (
+                Call::Char(true, c.text.clone(), c.glyph),
+                Call::Char(false, c.text.clone(), c.glyph),
+                Vec::new(),
+            ),
+            Node::Vector(vector) => (
+                Call::Vector(true, vector_bits(vector)),
+                Call::Vector(false, vector_bits(vector)),
+                Vec::new(),
+            ),
+        }
+    }
+    // Whether the walk goes on after `node`.
+    fn visit(
+        node: &Node<'_>,
+        unmerged: bool,
+        skip: Option<&Call>,
+        stop: Option<&Call>,
+        out: &mut Vec<Call>,
+    ) -> bool {
+        let (begun, ended, children) = calls(node, unmerged);
+        out.push(begun.clone());
+        if stop == Some(&begun) {
+            return false;
+        }
+        if skip != Some(&begun) {
+            for child in &children {
+                if !visit(child, unmerged, skip, stop, out) {
+                    return false;
+                }
+            }
+        }
+        out.push(ended);
+        true
+    }
+    let mut out = Vec::new();
+    for page in pages {
+        if !visit(&Node::Page(page), unmerged, skip, stop, &mut out) {
+            break;
+        }
+    }
+    out
+}
+
+/// **A walker visits every node in order** (`docs/design/structured-text.md`,
+/// "The model and its walker"): on a built three-page document, a recording
+/// walker's calls equal the list the test builds from each page's own model —
+/// each node begun and ended, the vector blocks where `after` puts them, the
+/// spans as the writers cut them, and cut at each showing operator too where
+/// the model asks for unmerged spans; a `SkipChildren` answer visits none of
+/// a node's children and still ends it, and a `Stop` answer ends the walk,
+/// no node ended after it.
+#[test]
+fn a_walker_visits_every_node_in_order() {
+    use tinker_pdf::{ModelOptions, TextModel};
+    let doc = Document::open(three_pages()).expect("it opens");
+    for unmerged in [false, true] {
+        let options = ModelOptions {
+            unmerged_spans: unmerged,
+            ..ModelOptions::default()
+        };
+        let pages: Vec<tinker_pdf::ModelPage> = (0..3)
+            .map(|at| doc.page(at).expect("a page").text_model(&options))
+            .collect();
+        let model = doc.text_model(0..3, &options);
+        let walk = |model: &TextModel, skip: Option<Call>, stop: Option<Call>| {
+            let mut walker = Recording {
+                calls: Vec::new(),
+                skip,
+                stop,
+            };
+            model.walk(&mut walker);
+            walker.calls
+        };
+        let all = walk(&model, None, None);
+        assert_eq!(
+            all,
+            expected_calls(&pages, unmerged, None, None),
+            "unmerged {unmerged}"
+        );
+
+        // What the walk met: each kind of node, vector blocks before every
+        // block and after one, and on the third page the spans the
+        // operators cut where the model asks for that.
+        let first_vector = all.iter().position(|c| matches!(c, Call::Vector(true, _)));
+        let first_block = all.iter().position(|c| matches!(c, Call::Block(true, _)));
+        assert!(
+            first_vector < first_block,
+            "a rule painted first stands first"
+        );
+        let spans: Vec<&Call> = all
+            .iter()
+            .filter(|c| matches!(c, Call::Span(true, text) if text.contains("Two") || text.contains("shows")))
+            .collect();
+        assert_eq!(spans.len(), if unmerged { 2 } else { 1 }, "{spans:?}");
+        assert!(all.contains(&Call::Span(true, "bold".to_string())));
+
+        // SkipChildren on the first page's paragraph, and Stop at the second
+        // page's first character.
+        let skip = Call::Block(true, "One line\nand another".to_string());
+        let stop = all
+            .iter()
+            .skip_while(|c| **c != Call::Page(true, 1))
+            .find(|c| matches!(c, Call::Char(true, ..)))
+            .cloned()
+            .expect("the second page has a character");
+        let skipped = walk(&model, Some(skip.clone()), None);
+        assert_eq!(skipped, expected_calls(&pages, unmerged, Some(&skip), None));
+        assert!(skipped.contains(&Call::Block(false, "One line\nand another".to_string())));
+        assert!(!skipped.contains(&Call::Line(true, "One line".to_string())));
+        let stopped = walk(&model, None, Some(stop.clone()));
+        assert_eq!(stopped, expected_calls(&pages, unmerged, None, Some(&stop)));
+        assert_eq!(stopped.last(), Some(&stop), "no call after a stop");
+        assert!(!stopped.contains(&Call::Page(false, 1)));
+
+        // A model a caller builds may name a text block a page does not
+        // have: its vector block stands after the last, and on a page with
+        // no text block, before every one, as one naming none does.
+        let mut built = model.clone();
+        built.pages[2].vectors[0].after = Some(99);
+        let mut blank = built.pages[2].clone();
+        blank.text = tinker_pdf::TextPage::default();
+        blank.index = 3;
+        built.pages.push(blank);
+        let mut own = pages.clone();
+        own[2].vectors[0].after = Some(99);
+        own.push(built.pages[3].clone());
+        let walked = walk(&built, None, None);
+        assert_eq!(walked, expected_calls(&own, unmerged, None, None));
+        assert_eq!(
+            walked
+                .iter()
+                .filter(|c| matches!(c, Call::Vector(true, _)))
+                .count(),
+            own.iter().map(|page| page.vectors.len()).sum::<usize>(),
+            "every vector block is visited"
+        );
+    }
+}
+
+/// **A range of pages is one value**: the model of pages two and three of
+/// three is those two pages, each equal to its own page's model; a range
+/// reaching past the last page is cut to it, and one past it holds none.
+#[test]
+fn a_range_of_pages_is_one_value() {
+    use tinker_pdf::{ModelOptions, TextOptions};
+    let doc = Document::open(three_pages()).expect("it opens");
+    let options = ModelOptions {
+        text: TextOptions {
+            insert_spaces: true,
+            ..TextOptions::default()
+        },
+        unmerged_spans: true,
+    };
+    let model = doc.text_model(1..3, &options);
+    assert_eq!(model.options, options);
+    assert_eq!(model.pages.len(), 2);
+    for (found, at) in model.pages.iter().zip(1..3) {
+        let own = doc.page(at).expect("a page").text_model(&options);
+        assert_eq!(found.index, at);
+        assert_eq!(found.index, own.index);
+        assert_eq!(found.frame, own.frame);
+        assert_eq!(
+            format!("{:?}", found.text.blocks()),
+            format!("{:?}", own.text.blocks())
+        );
+        assert_eq!(found.text.warnings, own.text.warnings);
+        assert_eq!(found.vectors, own.vectors);
+        assert_eq!(found.warnings, own.warnings);
+    }
+    let cut = doc.text_model(1..u32::MAX, &options);
+    assert_eq!(
+        cut.pages.iter().map(|p| p.index).collect::<Vec<_>>(),
+        [1, 2]
+    );
+    assert!(doc.text_model(3..9, &options).pages.is_empty());
 }

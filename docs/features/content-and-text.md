@@ -2380,7 +2380,8 @@ them, a line for each cell.
 `Page::text_model(&ModelOptions)` builds a page's model
 ([design](../design/structured-text.md)), a `ModelPage`: the page's `index`,
 its `frame` (`Page::text_frame`), its `text` — `Page::text_with`'s for
-`ModelOptions::text`, to the character, flags and all — its `vectors` and the
+`ModelOptions::text`, to the character and its flags, but for the underline
+and strike-out flags its vector blocks add (below) — its `vectors` and the
 model's `warnings`. It is computed only when asked for. The page is
 interpreted once, into the tee `observe.rs` runs: its text device reads as
 `Page::text_with` reads with those options, every path the page fills or
@@ -2475,6 +2476,37 @@ and a filled bar under one, a bar too thick, and a highlighted phrase upright
 and turned beside fills painted after their text, white, too tall, running
 past their text and only stroked; `text_model.rs`'s
 `the_sweep_finds_every_pair_whose_boxes_meet`).
+
+**A range of pages, and the walker.** `Document::text_model(Range<u32>,
+&ModelOptions)` is one value, a `TextModel`: its `pages`, each page of the
+range that exists as `Page::text_model` builds it, in document order, and the
+`options` they were read with. A range reaching past the last page is cut to
+it, and the pages are read on the threads `TextOptions::parallelism` names,
+each on its thread as it is read alone, as `Document::text_pages` reads them,
+and handed back in page order. `TextModel::walk(&mut impl TextWalker)` visits
+it in order, telling the walker of each node as it begins and as it ends:
+each page; its text blocks, with its vector blocks standing where `after`
+puts them — before every text block where it is `None`, after the text block
+it names, and after the last where it names none of the page's, a model a
+caller builds being free to — in the order painted; each block's lines; each
+line's spans, a `TextSpan` of its characters with their font and size, cut as
+the writers cut them (`tinker_pdf_content::serialize::span_ranges`, which the
+writers' own cut is), at a font or a size change, and also where the showing
+operator changes under `ModelOptions::unmerged_spans`; and each span's
+characters. Each of `TextWalker`'s calls has a default that does nothing and
+continues, and each begun call answers with a `Walk`: `Continue`;
+`SkipChildren`, which visits none of the node's children and still makes its
+ended call; or `Stop`, after which the walk makes no call at all, the ended
+calls of the nodes still open included. A walk makes one begun and one ended
+call a node it visits (`tests/text_model.rs`'s
+`a_walker_visits_every_node_in_order`, a recording walker's calls on a built
+three-page document equal to the list the test builds from each page's own
+model, with spans merged and unmerged, `SkipChildren` and `Stop`, and a
+vector block naming a block its page does not have, and
+`a_range_of_pages_is_one_value`, pages two and three of three each equal to
+its own page's model; `text_model.rs`'s
+`a_walk_makes_one_begun_and_one_ended_call_a_node`, whose `cfg(test)` count of
+the calls a walk makes is twice the nodes).
 
 ### Word boxes: TSV, bbox HTML, hOCR, ALTO and PAGE XML
 

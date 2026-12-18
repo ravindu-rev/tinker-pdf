@@ -220,10 +220,12 @@ pub use tables::{
     StatedTable, TableEvidence, TableOptions, TableRule, TableRules, TableSource, TableWarning,
 };
 /// The richer structured-text model: a page's text and the vector graphics
-/// it paints, as blocks of their own, behind [`Page::text_model`]
-/// (`docs/design/structured-text.md`).
+/// it paints, as blocks of their own, behind [`Page::text_model`], and a
+/// range of pages as one value behind [`Document::text_model`], with the
+/// walker that visits it (`docs/design/structured-text.md`).
 pub use text_model::{
-    ModelOptions, ModelPage, ModelWarning, VectorBlock, VectorFlags, MAX_VECTOR_BLOCKS,
+    ModelOptions, ModelPage, ModelWarning, TextModel, TextSpan, TextWalker, VectorBlock,
+    VectorFlags, Walk, MAX_VECTOR_BLOCKS,
 };
 /// Templates of named regions, read from each page of a family of documents
 /// that put their values in the same places: [`Template::apply`]
