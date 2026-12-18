@@ -259,6 +259,24 @@ pub struct Limits {
     /// the run says so (`graphite::Refusal::CollisionWorkExceeded`). Scaled
     /// by [`Limits::for_glyphs`].
     pub max_collision_work: u32,
+
+    /// How many entries of a face's variation data one reader may read in a
+    /// run (`docs/design/shaping.md`, *Variation-aware shaping*, *Bounds*).
+    ///
+    /// **One million, or four thousand a glyph where that is more.** The
+    /// readers are each table's `FeatureVariations` selection — a record, a
+    /// condition and a substitution record counting one each — `GDEF`'s and
+    /// `HVAR`'s item variation stores — a region's axis, a data subtable's
+    /// region index and a row's delta counting one each — and the point
+    /// deltas `gvar` decodes for a run's phantom-point advances. Each reads
+    /// under its own allowance. A record list, a condition set, a region list
+    /// and a row are lengths a face writes, and a shipped face's selection
+    /// reads a few dozen entries and its store a few thousand a run; past the
+    /// ceiling the reader stops where it stands — a selection selects no
+    /// record, a store adds nothing more — and names its table once
+    /// ([`crate::Warning::VariationBudgetExceeded`]). Scaled by
+    /// [`Limits::for_glyphs`].
+    pub max_variation_reads: u32,
 }
 
 impl Limits {
@@ -287,6 +305,7 @@ impl Limits {
         max_instructions: 4_000_000,
         max_attachment_depth: 64,
         max_collision_work: 4_000_000,
+        max_variation_reads: 1 << 20,
     };
 
     /// The default ceilings, with the four work numbers scaled to a run of
@@ -305,10 +324,11 @@ impl Limits {
     /// purpose: an Indic cluster of eight code points can legitimately cost a
     /// few hundred lookup applications, a decomposition-heavy face can
     /// double a run's length twice over, and a Graphite description runs
-    /// every one of its passes over every position. What they bound is the
-    /// *shape* of the growth — linear in the input — which is the property
-    /// that makes a paragraph's cost predictable and a hostile face's cost
-    /// finite.
+    /// every one of its passes over every position. The variation reads go
+    /// four thousand a glyph, a run's store being asked about its glyphs.
+    /// What they bound is the *shape* of the growth — linear in the input —
+    /// which is the property that makes a paragraph's cost predictable and a
+    /// hostile face's cost finite.
     #[must_use]
     pub fn for_glyphs(count: usize) -> Self {
         let count32 = u32::try_from(count).unwrap_or(u32::MAX);
@@ -330,12 +350,16 @@ impl Limits {
         let collisions = count32
             .saturating_mul(64_000)
             .max(Self::DEFAULT.max_collision_work);
+        let variations = count32
+            .saturating_mul(4_096)
+            .max(Self::DEFAULT.max_variation_reads);
         Self {
             max_operations: ops,
             max_glyphs: glyphs,
             max_transitions: transitions,
             max_instructions: instructions,
             max_collision_work: collisions,
+            max_variation_reads: variations,
             ..Self::DEFAULT
         }
     }
@@ -425,6 +449,27 @@ mod tests {
         for count in [0usize, 1, 1_000, usize::MAX] {
             assert_eq!(Limits::for_glyphs(count).max_stack_depth, 256);
         }
+    }
+
+    /// The variation ceiling is a run's: one million, and four thousand a
+    /// glyph past 256 glyphs, never wrapping.
+    #[test]
+    fn the_variation_ceiling_is_four_thousand_a_glyph_over_its_floor() {
+        assert_eq!(Limits::DEFAULT.max_variation_reads, 1 << 20);
+        for (count, ceiling) in [
+            (0usize, 1u32 << 20),
+            (1, 1 << 20),
+            (256, 1 << 20),
+            (257, 257 * 4_096),
+            (10_000, 40_960_000),
+        ] {
+            assert_eq!(
+                Limits::for_glyphs(count).max_variation_reads,
+                ceiling,
+                "{count}"
+            );
+        }
+        assert_eq!(Limits::for_glyphs(usize::MAX).max_variation_reads, u32::MAX);
     }
 
     /// The index ceiling is a face's, not a run's: no run length moves it.

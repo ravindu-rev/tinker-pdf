@@ -326,23 +326,82 @@ impl Feature<'_> {
 /// The `FeatureVariations` table: which features a variable face substitutes
 /// at which points in its design space.
 ///
-/// **Parsed and surfaced; not applied.** `docs/design/shaping.md` defers
-/// variation-aware shaping under ruling 3 — "`fvar`/`avar`/`HVAR` deltas
-/// applied to GPOS values are deferred until a corpus document demands them"
-/// — and applying a feature substitution without applying the deltas that go
-/// with it would produce a run positioned half one way and half the other.
-/// It is read here so that a caller can see the table exists, and so that the
-/// fuzz target reaches its offsets; the numbers it carries are `F2DOT14`
-/// fixed-point and are handed back as the raw `i16`, because converting them
-/// to a fraction is the first float this crate would contain.
-#[derive(Clone, Copy, Debug)]
+/// Read where a layout is placed in its face's design space
+/// ([`crate::LayoutTable::at`]): [`FeatureVariations::select`] walks the
+/// records in order to the first whose condition set the position matches
+/// and whose substitution table this crate reads, and the record's
+/// substitutions then answer for the feature indices they name
+/// (`docs/design/shaping.md`, *Variation-aware shaping*). The axis ranges are
+/// `F2DOT14` and compared as the raw `i16`s the table carries against the
+/// 2.14 coordinates FT-05 stores, so no fraction is ever formed: the
+/// specification asks for that exact value in the comparison.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FeatureVariations<'a> {
     data: Bytes<'a>,
+}
+
+/// How a walk of the records reads one condition set at a position.
+enum Matched {
+    /// Every condition holds, or the set has none.
+    Yes,
+    /// A condition fails.
+    No,
+    /// A condition this crate cannot read: another format, an axis the face
+    /// does not have, or bytes past the table.
+    Unreadable,
+    /// The walk's allowance ran out.
+    Spent,
+}
+
+/// What a walk of a `FeatureVariations` table found at a position.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Selection<'a> {
+    /// The record used, and its substitutions — `None` for a record whose
+    /// substitution offset is NULL, which "no substitutions are made".
+    pub(crate) selected: Option<Selected<'a>>,
+    /// The first record whose condition or substitution table could not be
+    /// read.
+    pub(crate) refused: Option<u32>,
+    /// Whether the table is of a version this crate does not read.
+    pub(crate) not_read: bool,
+    /// Whether the walk's allowance ran out before a record was used.
+    pub(crate) spent: bool,
+}
+
+/// The record a position selected in a `FeatureVariations` table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Selected<'a> {
+    /// Its index, counting from zero.
+    pub(crate) record: u32,
+    /// Its substitutions, checked ascending and inside their table; `None`
+    /// for a record that substitutes nothing.
+    pub(crate) substitutions: Option<FeatureSubstitutions<'a>>,
+}
+
+/// Spends `cost` of what is `left`, or answers that it is not there.
+fn spend(left: &mut u32, cost: u32) -> bool {
+    match left.checked_sub(cost) {
+        Some(rest) => {
+            *left = rest;
+            true
+        }
+        None => {
+            *left = 0;
+            false
+        }
+    }
 }
 
 impl<'a> FeatureVariations<'a> {
     pub(crate) const fn new(data: Bytes<'a>) -> Self {
         Self { data }
+    }
+
+    /// The table's major and minor version: 1.0 is the only one the chapter
+    /// defines, and a major version other than 1 is not read.
+    #[must_use]
+    pub fn version(&self) -> Option<(u16, u16)> {
+        Some((self.data.u16(0)?, self.data.u16(2)?))
     }
 
     /// How many variation records the table carries.
@@ -358,6 +417,8 @@ impl<'a> FeatureVariations<'a> {
     }
 
     /// The condition set of record `index`: the axis ranges that select it.
+    /// `None` for a NULL offset, which is the universal condition, and for
+    /// one past the table.
     #[must_use]
     pub fn conditions(&self, index: usize) -> Option<ConditionSet<'a>> {
         if index >= self.len() {
@@ -380,6 +441,170 @@ impl<'a> FeatureVariations<'a> {
         Some(FeatureSubstitutions {
             data: self.data.offset32(at.checked_add(4)?)?,
         })
+    }
+
+    /// The record a position selects (chapter 2, 'FeatureVariations table';
+    /// `docs/design/shaping.md`, *Which record a position selects*).
+    ///
+    /// `coordinates` are 2.14, one an axis in `fvar`'s order, a coordinate
+    /// past them the axis's default, zero; `axes` is how many axes the face
+    /// has, which a condition's `axisIndex` must be below. Records are read
+    /// in order, and the first whose condition set matches is a candidate: a
+    /// NULL condition set offset and a set of no conditions match everything,
+    /// and a set matches where each of its conditions holds — a format 1
+    /// condition, the only format the edition defines, holding where
+    /// `filterRangeMinValue ≤ c ≤ filterRangeMaxValue`, a coordinate on
+    /// either bound holding. A candidate whose substitution offset is NULL is
+    /// used and substitutes nothing; one whose substitution table this crate
+    /// reads is used; one whose table is of another major version, is not in
+    /// ascending order of feature index or names an alternate table past it
+    /// is rejected, and the walk goes on, as is a record holding a condition
+    /// of another format, on an axis past `axes`, or past the table — the
+    /// first of those recorded in [`Selection::refused`]. Each record, each
+    /// condition and each substitution record read costs one of `left`;
+    /// where it runs out the walk stops with nothing selected.
+    pub(crate) fn select(&self, coordinates: &[i16], axes: usize, left: &mut u32) -> Selection<'a> {
+        let mut out = Selection::default();
+        let (Some(1), Some(count)) = (self.data.u16(0), self.data.u32(4)) else {
+            out.not_read = true;
+            return out;
+        };
+        for record in 0..count {
+            if !spend(left, 1) {
+                out.spent = true;
+                return out;
+            }
+            let fields = usize::try_from(record)
+                .ok()
+                .and_then(|n| n.checked_mul(8))
+                .and_then(|n| n.checked_add(8))
+                .and_then(|at| Some((self.data.u32(at)?, self.data.u32(at.checked_add(4)?)?)));
+            let Some((set, substitutions)) = fields else {
+                // A count past the table: no record after this one can be
+                // read either.
+                out.refused.get_or_insert(record);
+                return out;
+            };
+            match self.matches(set, coordinates, axes, left) {
+                Matched::Yes => {}
+                Matched::No => continue,
+                Matched::Unreadable => {
+                    out.refused.get_or_insert(record);
+                    continue;
+                }
+                Matched::Spent => {
+                    out.spent = true;
+                    return out;
+                }
+            }
+            if substitutions == 0 {
+                out.selected = Some(Selected {
+                    record,
+                    substitutions: None,
+                });
+                return out;
+            }
+            match self.substitution_table(substitutions, left) {
+                Ok(table) => {
+                    out.selected = Some(Selected {
+                        record,
+                        substitutions: Some(table),
+                    });
+                    return out;
+                }
+                Err(Matched::Spent) => {
+                    out.spent = true;
+                    return out;
+                }
+                Err(_) => {
+                    out.refused.get_or_insert(record);
+                }
+            }
+        }
+        out
+    }
+
+    /// Whether the condition set at `offset` matches `coordinates`.
+    fn matches(&self, offset: u32, coordinates: &[i16], axes: usize, left: &mut u32) -> Matched {
+        if offset == 0 {
+            return Matched::Yes;
+        }
+        let Some(set) = usize::try_from(offset).ok().and_then(|at| self.data.at(at)) else {
+            return Matched::Unreadable;
+        };
+        let Some(count) = set.u16(0) else {
+            return Matched::Unreadable;
+        };
+        for index in 0..usize::from(count) {
+            if !spend(left, 1) {
+                return Matched::Spent;
+            }
+            let Some(condition) = index
+                .checked_mul(4)
+                .and_then(|n| n.checked_add(2))
+                .and_then(|at| set.offset32(at))
+            else {
+                return Matched::Unreadable;
+            };
+            let (Some(1), Some(axis), Some(min), Some(max)) = (
+                condition.u16(0),
+                condition.u16(2),
+                condition.i16(4),
+                condition.i16(6),
+            ) else {
+                return Matched::Unreadable;
+            };
+            if usize::from(axis) >= axes {
+                return Matched::Unreadable;
+            }
+            let c = coordinates.get(usize::from(axis)).copied().unwrap_or(0);
+            if c < min || c > max {
+                return Matched::No;
+            }
+        }
+        Matched::Yes
+    }
+
+    /// The substitution table at `offset`, where this crate reads it: major
+    /// version 1, its records' feature indices strictly ascending, each
+    /// alternate feature table's header inside it. `Err` carries
+    /// [`Matched::Spent`] where the allowance ran out, and
+    /// [`Matched::Unreadable`] otherwise.
+    fn substitution_table(
+        &self,
+        offset: u32,
+        left: &mut u32,
+    ) -> Result<FeatureSubstitutions<'a>, Matched> {
+        let data = usize::try_from(offset)
+            .ok()
+            .and_then(|at| self.data.at(at))
+            .ok_or(Matched::Unreadable)?;
+        let (Some(1), Some(count)) = (data.u16(0), data.u16(4)) else {
+            return Err(Matched::Unreadable);
+        };
+        let mut previous: Option<u16> = None;
+        for index in 0..usize::from(count) {
+            if !spend(left, 1) {
+                return Err(Matched::Spent);
+            }
+            let at = index
+                .checked_mul(6)
+                .and_then(|n| n.checked_add(6))
+                .ok_or(Matched::Unreadable)?;
+            let feature = data.u16(at).ok_or(Matched::Unreadable)?;
+            if previous.is_some_and(|before| feature <= before) {
+                return Err(Matched::Unreadable);
+            }
+            let alternate = at
+                .checked_add(2)
+                .and_then(|at| data.offset32(at))
+                .ok_or(Matched::Unreadable)?;
+            if alternate.u16(2).is_none() {
+                return Err(Matched::Unreadable);
+            }
+            previous = Some(feature);
+        }
+        Ok(FeatureSubstitutions { data })
     }
 }
 
@@ -405,7 +630,8 @@ impl ConditionSet<'_> {
     /// Condition `index`: the axis, and the `F2DOT14` range on it.
     ///
     /// `None` for a condition in a format this crate does not read, which as
-    /// of OpenType 1.9 means anything but format 1.
+    /// of OpenType 1.9.1 means anything but format 1, the one format the
+    /// edition defines.
     #[must_use]
     pub fn get(&self, index: usize) -> Option<Condition> {
         if index >= self.len() {
@@ -436,12 +662,19 @@ pub struct Condition {
 }
 
 /// The replacement features one variation record installs.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FeatureSubstitutions<'a> {
     data: Bytes<'a>,
 }
 
 impl<'a> FeatureSubstitutions<'a> {
+    /// The table's major and minor version: 1.0 is the only one the chapter
+    /// defines.
+    #[must_use]
+    pub fn version(&self) -> Option<(u16, u16)> {
+        Some((self.data.u16(0)?, self.data.u16(2)?))
+    }
+
     /// How many features the record replaces.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -463,6 +696,33 @@ impl<'a> FeatureSubstitutions<'a> {
         let at = 6usize.checked_add(index.checked_mul(6)?)?;
         let feature = self.data.offset32(at.checked_add(2)?)?;
         Some((self.data.u16(at)?, Feature { data: feature }))
+    }
+
+    /// The alternate feature table that replaces feature `index`, where the
+    /// record names one.
+    ///
+    /// The chapter's search reads the records in order and stops at the first
+    /// of `index` or at one past it; over records in ascending order, which
+    /// [`FeatureVariations::select`] holds a table it uses to, that is a
+    /// bisection, so a table of 65 535 records costs a feature sixteen reads.
+    #[must_use]
+    pub fn find(&self, index: u16) -> Option<Feature<'a>> {
+        let (mut low, mut high) = (0usize, self.len());
+        while low < high {
+            let mid = low + (high - low) / 2;
+            let at = 6usize.checked_add(mid.checked_mul(6)?)?;
+            let feature = self.data.u16(at)?;
+            if feature < index {
+                low = mid + 1;
+            } else if feature > index {
+                high = mid;
+            } else {
+                return Some(Feature {
+                    data: self.data.offset32(at.checked_add(2)?)?,
+                });
+            }
+        }
+        None
     }
 }
 

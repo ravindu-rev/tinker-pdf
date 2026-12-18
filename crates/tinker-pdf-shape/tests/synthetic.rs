@@ -27,12 +27,14 @@
 //! | `GDEF` mark glyph sets, and `USE_MARK_FILTERING_SET` | no aots fixture carries one |
 //! | `GDEF` mark attachment classes | three aots fonts carry the table; none has a lookup that filters by it |
 //! | Extension depth, self-naming lookups, the two budgets | a conforming font never does any of this |
+//! | `FeatureVariations`, its refusals and `rvrn` | aots has no variable face |
 
 use tinker_pdf_shape::{
     Buffer, Caret, Gdef, GlyphClass, Layout, Limits, MarkWidths, Table, Tag, Warning,
 };
 
 mod column_face;
+mod variation_face;
 
 // --- a very small table assembler ---------------------------------------
 //
@@ -744,6 +746,7 @@ fn the_lookup_list_storm_reaches_the_operation_ceiling_and_returns() {
         max_attachment_depth: Limits::DEFAULT.max_attachment_depth,
         max_stack_depth: Limits::DEFAULT.max_stack_depth,
         max_instructions: Limits::DEFAULT.max_instructions,
+        max_variation_reads: Limits::DEFAULT.max_variation_reads,
     };
     let glyphs = [1u16, 1, 1];
     let face = &bytes[2 + glyphs.len() * 2..];
@@ -828,62 +831,411 @@ fn a_feature_nobody_asked_for_contributes_no_lookups() {
     );
 }
 
-#[test]
-fn feature_variations_are_surfaced_and_not_applied() {
-    // One record: a condition on axis 0 over the top half of its range, and a
-    // substitution of feature 0 by a feature that runs lookup 0 twice.
-    let condition = u16s(&[1, 0, 0x2000, 0x4000]);
-    let mut condition_set = u16s(&[1]);
-    condition_set.extend(vec![0u8; 4]);
-    let offset = u32::try_from(condition_set.len()).expect("small");
-    condition_set[2..6].copy_from_slice(&offset.to_be_bytes());
-    condition_set.extend(condition);
+// --- feature variations (FT-07a.2) ------------------------------------------
 
-    let alternate_feature = u16s(&[0, 2, 0, 0]);
-    let mut substitution = u16s(&[1, 0, 1, 0]);
-    substitution.extend(vec![0u8; 4]);
-    let offset = u32::try_from(substitution.len()).expect("small");
-    substitution[8..12].copy_from_slice(&offset.to_be_bytes());
-    substitution.extend(alternate_feature);
+/// The lookups and records `feature_variations_substitute_where_their_
+/// conditions_hold` runs, written for `GSUB` by `single` and for `GPOS` by
+/// `single` too: lookup 0 is feature `test`'s default, lookups 1, 2 and 3
+/// what records 0, 1 and 3 replace it with. Record 0 holds where axis 0 is
+/// from a half to one; record 1 where axis 1 is from minus one to minus a
+/// half and axis 0 anywhere; record 2 everywhere, substituting nothing; and
+/// record 3 everywhere, replacing `test` — which record 2 keeps it from ever
+/// doing.
+fn varied_table(single: fn(i16) -> Vec<u8>) -> Vec<u8> {
+    use variation_face::{axis_range, feature_variations, layout_table, Record};
+    let records = [
+        Record::new(&[axis_range(0, 0x2000, 0x4000)], &[(0, vec![1])]),
+        Record::new(
+            &[
+                axis_range(1, -0x4000, -0x2000),
+                axis_range(0, -0x4000, 0x4000),
+            ],
+            &[(0, vec![2])],
+        ),
+        Record::default(),
+        Record {
+            conditions: None,
+            substitutions: Some(variation_face::substitution(1, &[(0, vec![3])])),
+        },
+    ];
+    layout_table(
+        &[*b"DFLT"],
+        &[(*b"test", vec![0])],
+        &[single(0), single(1), single(2), single(3)],
+        Some(feature_variations(&records)),
+    )
+}
 
-    let mut variations = u16s(&[1, 0]);
-    variations.extend(1u32.to_be_bytes());
-    variations.extend(vec![0u8; 8]);
-    let at = u32::try_from(variations.len()).expect("small");
-    variations[8..12].copy_from_slice(&at.to_be_bytes());
-    let at = at + u32::try_from(condition_set.len()).expect("small");
-    variations[12..16].copy_from_slice(&at.to_be_bytes());
-    variations.extend(condition_set);
-    variations.extend(substitution);
+/// `GSUB` lookup `n`: glyph 1 becomes glyph `n + 2`.
+fn substitution_of(n: i16) -> Vec<u8> {
+    let to = u16::try_from(n + 2).expect("small");
+    variation_face::lookup(1, &[variation_face::single_subst(&[(1, to)])])
+}
 
-    let gsub = layout_table(
-        &[lookup(1, 0, &[single_subst(&[(1, 2)])], None)],
-        Some(variations),
-    );
-    let layout = Layout::from_tables(None, Some(&gsub), None);
+/// `GPOS` lookup `n`: glyph 1 advances `10 × (n + 1)` units further.
+fn adjustment_of(n: i16) -> Vec<u8> {
+    let value = variation_face::Value {
+        values: [0, 0, 10 * (n + 1), 0],
+        format: 0x0004,
+        ..variation_face::Value::default()
+    };
+    variation_face::lookup(1, &[variation_face::single_pos(&[1], &value)])
+}
+
+/// What glyph 1 becomes through `test` in a `GSUB` placed at `coordinates`
+/// in a design space of `axes` axes, the record the table selected, and what
+/// placing it and running it refused.
+fn substituted_at(
+    gsub: &[u8],
+    axes: u16,
+    coordinates: Option<&[i16]>,
+    limits: Limits,
+) -> (u16, Option<u32>, Vec<Warning>) {
+    let (layout, mut warnings) = Layout::from_tables(None, Some(gsub), None)
+        .with_axes(axes)
+        .at(coordinates, &limits);
     let table = layout.gsub().expect("a readable GSUB");
-    assert_eq!(table.minor_version(), 1);
-    let found = table.feature_variations().expect("a variations table");
-    assert_eq!(found.len(), 1);
+    let lookups = table.lookups_for(Tag::new(b"DFLT"), None, &[Tag::new(b"test")]);
+    let mut buffer = Buffer::from_glyphs(&[1]);
+    warnings.extend(layout.substitute(&mut buffer, &lookups, limits));
+    let glyph = buffer.glyph(0).expect("one glyph").glyph;
+    (glyph, table.variation_record(), warnings)
+}
 
-    let conditions = found.conditions(0).expect("a condition set");
-    assert_eq!(conditions.len(), 1);
-    let condition = conditions.get(0).expect("a format 1 condition");
-    assert_eq!(condition.axis, 0);
-    // F2DOT14, handed back raw: 0x2000 is a half and 0x4000 is one, and
-    // dividing them is the first float this crate would contain.
-    assert_eq!((condition.min, condition.max), (0x2000, 0x4000));
+/// How far glyph 1 advances through `test` in a `GPOS` placed at
+/// `coordinates`, and the record the table selected.
+fn advanced_at(gpos: &[u8], axes: u16, coordinates: Option<&[i16]>) -> (i32, Option<u32>) {
+    let (layout, warnings) = Layout::from_tables(None, None, Some(gpos))
+        .with_axes(axes)
+        .at(coordinates, &Limits::DEFAULT);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let table = layout.gpos().expect("a readable GPOS");
+    let lookups = table.lookups_for(Tag::new(b"DFLT"), None, &[Tag::new(b"test")]);
+    let mut buffer = Buffer::from_glyphs(&[1]);
+    let refused = layout.position(
+        &mut buffer,
+        &lookups,
+        Limits::DEFAULT,
+        MarkWidths::AsSupplied,
+    );
+    assert!(refused.is_empty(), "{refused:?}");
+    (
+        buffer.glyph(0).expect("one glyph").x_advance,
+        table.variation_record(),
+    )
+}
 
-    let substitutions = found.substitutions(0).expect("a substitution table");
-    assert_eq!(substitutions.len(), 1);
-    let (index, feature) = substitutions.get(0).expect("one substitution");
-    assert_eq!(index, 0);
-    assert_eq!(feature.len(), 2);
+/// FT-07a.2: at a position in the design space, the record its
+/// `FeatureVariations` selects replaces the feature tables it names, in
+/// `GSUB` and in `GPOS` (`docs/design/shaping.md`, *Which record a position
+/// selects*): inside a record's ranges its alternate feature runs, on either
+/// bound of a range too — the chapter's `≥` and `≤` — outside them the
+/// default feature, records are tried in order and the first that matches is
+/// used, a universal record and one that substitutes nothing end the walk,
+/// and a coordinate past those given is the default's. A face with no
+/// variations is unchanged at any coordinates, and so is one whose `fvar`
+/// names no axis.
+#[test]
+fn feature_variations_substitute_where_their_conditions_hold() {
+    let gsub = varied_table(substitution_of);
+    let gpos = varied_table(adjustment_of);
+    // (coordinates, the record selected, glyph 1's substitute, its advance)
+    let cases: [(Option<&[i16]>, u32, u16, i32); 13] = [
+        // With no coordinates the face's default instance selects, and only
+        // record 2, which substitutes nothing, holds there.
+        (None, 2, 2, 10),
+        (Some(&[0, 0]), 2, 2, 10),
+        (Some(&[0x2000, 0]), 0, 3, 20),
+        (Some(&[0x3000, 0]), 0, 3, 20),
+        (Some(&[0x4000, 0]), 0, 3, 20),
+        (Some(&[0x1FFF, 0]), 2, 2, 10),
+        (Some(&[0, -0x4000]), 1, 4, 30),
+        (Some(&[0, -0x2000]), 1, 4, 30),
+        (Some(&[0, -0x1FFF]), 2, 2, 10),
+        (Some(&[-0x4000, -0x3000]), 1, 4, 30),
+        // Both records 0 and 1 hold: the first is used.
+        (Some(&[0x3000, -0x4000]), 0, 3, 20),
+        // Axis 1 past the coordinates given reads its default.
+        (Some(&[0x3000]), 0, 3, 20),
+        (Some(&[]), 2, 2, 10),
+    ];
+    for (coordinates, record, glyph, advance) in cases {
+        assert_eq!(
+            substituted_at(&gsub, 2, coordinates, Limits::DEFAULT),
+            (glyph, Some(record), Vec::new()),
+            "GSUB at {coordinates:?}"
+        );
+        assert_eq!(
+            advanced_at(&gpos, 2, coordinates),
+            (advance, Some(record)),
+            "GPOS at {coordinates:?}"
+        );
+    }
 
-    // Surfaced, and not applied: the run is what the unvaried feature says.
-    let (glyphs, warnings) = substitute(None, &gsub, &[1]);
-    assert_eq!(glyphs, vec![2]);
-    assert!(warnings.is_empty());
+    // No variations: the same lookups and feature at version 1.0.
+    let plain = variation_face::layout_table(
+        &[*b"DFLT"],
+        &[(*b"test", vec![0])],
+        &[
+            substitution_of(0),
+            substitution_of(1),
+            substitution_of(2),
+            substitution_of(3),
+        ],
+        None,
+    );
+    for coordinates in [None, Some([0x3000i16, -0x4000].as_slice()), Some(&[0x4000])] {
+        assert_eq!(
+            substituted_at(&plain, 2, coordinates, Limits::DEFAULT),
+            (2, None, Vec::new()),
+            "a table with no variations at {coordinates:?}"
+        );
+        // A face whose `fvar` names no axis does not vary, whatever its
+        // tables carry.
+        assert_eq!(
+            substituted_at(&gsub, 0, coordinates, Limits::DEFAULT),
+            (2, None, Vec::new()),
+            "a face of no axes at {coordinates:?}"
+        );
+    }
+}
+
+/// FT-07a.2: a condition this crate cannot read — a format the edition does
+/// not define, an axis past the face's — fails its set, and a matching record
+/// whose substitution table is of another major version, or out of order,
+/// is rejected; the walk goes on to the next record, and the first such
+/// record of the selection is named. A condition that fails before one that
+/// cannot be read fails its set unnamed. A table of another major version, or
+/// past its table, is not read and named; a record count past the table ends
+/// the walk at the first record that is not there; and the reading allowance
+/// spent selects nothing, named. A face whose `fvar` the reader refuses does
+/// not vary, named.
+#[test]
+fn a_condition_this_crate_cannot_read_fails_its_set_and_is_named() {
+    use variation_face::{
+        axis_range, condition_of_format, feature_variations, feature_variations_of, layout_table,
+        substitution, Record,
+    };
+    let lookups = [substitution_of(0), substitution_of(1), substitution_of(2)];
+    let table = |variations: Vec<u8>| {
+        layout_table(
+            &[*b"DFLT"],
+            &[(*b"test", vec![0])],
+            &lookups,
+            Some(variations),
+        )
+    };
+    let refused = |record| Warning::VariationRecordRefused {
+        table: Table::Gsub,
+        record,
+    };
+
+    let walked = table(feature_variations(&[
+        Record::new(&[condition_of_format(2)], &[(0, vec![1])]),
+        Record::new(&[axis_range(5, -0x4000, 0x4000)], &[(0, vec![1])]),
+        Record {
+            conditions: None,
+            substitutions: Some(substitution(2, &[(0, vec![1])])),
+        },
+        Record {
+            conditions: None,
+            substitutions: Some(substitution(1, &[(1, vec![1]), (0, vec![1])])),
+        },
+        Record::new(&[axis_range(0, -0x4000, 0x4000)], &[(0, vec![2])]),
+    ]));
+    assert_eq!(
+        substituted_at(&walked, 2, Some(&[0, 0]), Limits::DEFAULT),
+        (4, Some(4), vec![refused(0)]),
+        "four records refused, the first named, the fifth used"
+    );
+
+    let failed_first = table(feature_variations(&[
+        Record::new(
+            &[axis_range(0, 0x4000, 0x4000), condition_of_format(2)],
+            &[(0, vec![1])],
+        ),
+        Record::new(&[], &[(0, vec![2])]),
+    ]));
+    assert_eq!(
+        substituted_at(&failed_first, 2, Some(&[0, 0]), Limits::DEFAULT),
+        (4, Some(1), Vec::new()),
+        "a set failing at a condition this crate reads is not a refusal"
+    );
+
+    let not_read = Warning::FeatureVariationsNotRead { table: Table::Gsub };
+    let version_two = table(feature_variations_of(
+        2,
+        &[Record::new(&[], &[(0, vec![1])])],
+    ));
+    assert_eq!(
+        substituted_at(&version_two, 2, None, Limits::DEFAULT),
+        (2, None, vec![not_read])
+    );
+    let mut past = table(feature_variations(&[Record::new(&[], &[(0, vec![1])])]));
+    past[10..14].copy_from_slice(&0x00FF_FFFFu32.to_be_bytes());
+    assert_eq!(
+        substituted_at(&past, 2, None, Limits::DEFAULT),
+        (2, None, vec![not_read])
+    );
+
+    // One record written, three claimed: the walk tries the first, which
+    // does not hold, and ends at the second, which is not there.
+    let mut short = feature_variations(&[Record::new(
+        &[axis_range(0, 0x4000, 0x4000)],
+        &[(0, vec![1])],
+    )]);
+    short[4..8].copy_from_slice(&3u32.to_be_bytes());
+    assert_eq!(
+        substituted_at(&table(short), 2, None, Limits::DEFAULT),
+        (2, None, vec![refused(1)])
+    );
+
+    // Record 0 reads its record and its first condition, and the second
+    // condition finds the allowance spent: nothing is selected.
+    let spent = table(feature_variations(&[
+        Record::new(
+            &[
+                axis_range(0, -0x4000, 0x4000),
+                axis_range(1, 0x4000, 0x4000),
+            ],
+            &[(0, vec![1])],
+        ),
+        Record::new(&[], &[(0, vec![2])]),
+    ]));
+    let tight = Limits {
+        max_variation_reads: 2,
+        ..Limits::DEFAULT
+    };
+    assert_eq!(
+        substituted_at(&spent, 2, None, tight),
+        (
+            2,
+            None,
+            vec![Warning::VariationBudgetExceeded {
+                table: Tag::new(b"GSUB")
+            }]
+        )
+    );
+    assert_eq!(
+        substituted_at(&spent, 2, None, Limits::DEFAULT),
+        (4, Some(1), Vec::new()),
+        "the same table, read whole"
+    );
+
+    // An `fvar` whose axis records are smaller than the chapter's twenty
+    // bytes: the reader refuses it, and the face does not vary.
+    let mut fvar = variation_face::fvar(&[(*b"wght", 100, 400, 900)], &[]);
+    fvar[10..12].copy_from_slice(&10u16.to_be_bytes());
+    let face = variation_face::Face {
+        fvar: Some(fvar),
+        gsub: Some(table(feature_variations(&[Record::new(
+            &[],
+            &[(0, vec![1])],
+        )]))),
+        ..variation_face::Face::new(2, &[('a', 1)])
+    }
+    .build();
+    let sfnt = tinker_pdf_font::Sfnt::parse(&face).expect("the face is an sfnt");
+    let (layout, warnings) = Layout::parse(&sfnt).at(None, &Limits::DEFAULT);
+    assert!(!layout.is_variable());
+    assert_eq!(
+        warnings,
+        vec![Warning::VariationDataRefused {
+            table: Tag::new(b"fvar"),
+            error: tinker_pdf_font::variation::VariationError::AxisSize { size: 10 },
+        }]
+    );
+    assert_eq!(layout.gsub().and_then(|gsub| gsub.variation_record()), None);
+}
+
+/// FT-07a.2: `rvrn`, the registry's required variation alternates, runs in a
+/// stage of its own before every other `GSUB` feature, and runs only its
+/// single substitutions (`docs/design/shaping.md`, *`rvrn`*): a face whose
+/// feature variations at the default replace `rvrn` with a ligature lookup
+/// and a single substitution turns `aa` into the single substitution's glyphs
+/// — which `liga`, after it, substitutes again — and never into the
+/// ligature, which the registry has passed over. Every plan takes it, the
+/// one a caller names included, and no setting removes it; where the run's
+/// language system names no `rvrn`, the first feature record tagged `rvrn`
+/// is the one run; and a face that does not vary runs none.
+#[test]
+fn rvrn_runs_first_and_only_its_single_substitutions() {
+    use tinker_pdf_font::Sfnt;
+    use tinker_pdf_shape::bidi::BaseDirection;
+    use tinker_pdf_shape::Shaper;
+    use variation_face::{
+        axis_range, feature_variations, layout_table, layout_table_with, ligature_subst, lookup,
+        single_subst, u16s, Record,
+    };
+
+    let lookups = [
+        lookup(4, &[ligature_subst(1, &[1], 7)]),
+        lookup(1, &[single_subst(&[(1, 2)])]),
+        lookup(1, &[single_subst(&[(2, 5)])]),
+    ];
+    let features = [(*b"rvrn", vec![]), (*b"liga", vec![2])];
+    let variations = || {
+        Some(feature_variations(&[Record::new(
+            &[axis_range(0, -0x4000, 0)],
+            &[(0, vec![0, 1])],
+        )]))
+    };
+    let face = |gsub: Vec<u8>, varies: bool| {
+        variation_face::Face {
+            fvar: varies.then(|| variation_face::fvar(&[(*b"wght", 100, 400, 900)], &[])),
+            gsub: Some(gsub),
+            ..variation_face::Face::new(8, &[('a', 1)])
+        }
+        .build()
+    };
+    let rvrn = [(Tag::new(b"rvrn"), 0u32)];
+    let none: [Tag; 0] = [];
+    // `how`: 0 the default plan, 1 a plan of no features the caller names,
+    // 2 the default plan with `rvrn` set to 0.
+    let glyphs = |bytes: &[u8], how: u8| -> Vec<u16> {
+        let sfnt = Sfnt::parse(bytes).expect("the face is an sfnt");
+        let shaper = match how {
+            0 => Shaper::new(&sfnt),
+            1 => Shaper::new(&sfnt).with_features(&none, &none),
+            _ => Shaper::new(&sfnt).with_settings(&rvrn),
+        };
+        let (_, runs) = shaper.shape_text("aa", BaseDirection::LeftToRight);
+        runs.iter()
+            .flat_map(|run| run.glyphs().iter().map(|glyph| glyph.glyph))
+            .collect()
+    };
+
+    let varied = face(
+        layout_table(&[*b"DFLT"], &features, &lookups, variations()),
+        true,
+    );
+    assert_eq!(glyphs(&varied, 0), vec![5, 5]);
+    assert_eq!(
+        glyphs(&varied, 1),
+        vec![2, 2],
+        "a plan the caller names takes rvrn"
+    );
+    assert_eq!(glyphs(&varied, 2), vec![5, 5], "no setting removes it");
+
+    // A language system naming `liga` alone: the first record tagged
+    // `rvrn` is run all the same.
+    let mut lang_sys = u16s(&[0, 0xFFFF, 1]);
+    lang_sys.extend(u16s(&[1]));
+    let unnamed = face(
+        layout_table_with(&[*b"DFLT"], &lang_sys, &features, &lookups, variations()),
+        true,
+    );
+    assert_eq!(glyphs(&unnamed, 0), vec![5, 5]);
+
+    let still = face(
+        layout_table(&[*b"DFLT"], &features, &lookups, variations()),
+        false,
+    );
+    assert_eq!(
+        glyphs(&still, 0),
+        vec![1, 1],
+        "a face that does not vary runs no rvrn"
+    );
 }
 
 // --- the fuzz corpus ----------------------------------------------------
@@ -904,9 +1256,10 @@ fn feature_variations_are_surfaced_and_not_applied() {
 /// a seed exists to reach the code, and the mutator will find the small
 /// ceilings on its own within a few hundred iterations by flipping two bits.
 ///
-/// Eight seeds, each chosen for a region a mutation is unlikely to reach on
-/// its own — four real faces from the aots corpus, and four tables assembled
-/// here for the cases no conforming font contains.
+/// Nine seeds, each chosen for a region a mutation is unlikely to reach on
+/// its own — four real faces from the aots corpus, four tables assembled here
+/// for the cases no conforming font contains, and a variable face whose
+/// `GSUB` and `GPOS` select their features by `FeatureVariations`.
 #[test]
 #[ignore = "writes into fuzz/corpus/, which is committed"]
 fn write_the_fuzz_seeds() {
@@ -1009,6 +1362,27 @@ fn write_the_fuzz_seeds() {
                 ),
             ),
         ),
+        // FT-07a.2: a face of two axes whose `GSUB` and `GPOS` each select
+        // `test`'s lookups through the records
+        // `feature_variations_substitute_where_their_conditions_hold` walks,
+        // so the target's positions at each axis's minimum, default and
+        // maximum select a different record each.
+        (
+            "feature-variations",
+            seed(
+                &[1, 1, 2],
+                &variation_face::Face {
+                    fvar: Some(variation_face::fvar(
+                        &[(*b"wght", 100, 400, 900), (*b"wdth", 75, 100, 125)],
+                        &[vec![900, 75]],
+                    )),
+                    gsub: Some(varied_table(substitution_of)),
+                    gpos: Some(varied_table(adjustment_of)),
+                    ..variation_face::Face::new(8, &[('a', 1), ('b', 2)])
+                }
+                .build(),
+            ),
+        ),
     ];
 
     for (name, bytes) in &seeds {
@@ -1026,7 +1400,7 @@ fn write_the_fuzz_seeds() {
         assert!(reached, "the seed {name} reaches no lookup and no GDEF");
         std::fs::write(base.join(name), bytes).expect("the seed is writable");
     }
-    assert_eq!(seeds.len(), 8, "the seed count moved");
+    assert_eq!(seeds.len(), 9, "the seed count moved");
 }
 
 /// Drives every committed fuzz seed through the crate, under ceilings small
@@ -1072,54 +1446,61 @@ fn every_fuzz_seed_shapes_without_panicking() {
                 max_attachment_depth: 0,
                 max_stack_depth: 0,
                 max_instructions: 0,
+                max_variation_reads: 0,
             },
         ] {
-            for layout in [
+            for unplaced in [
                 tinker_pdf_font::Sfnt::parse(face).map(|sfnt| Layout::parse(&sfnt)),
-                Some(Layout::from_tables(Some(face), Some(face), Some(face))),
+                Some(Layout::from_tables(Some(face), Some(face), Some(face)).with_axes(3)),
             ]
             .into_iter()
             .flatten()
             {
-                let run = |limits| {
-                    let mut buffer = Buffer::from_glyphs(&glyphs);
-                    let mut warnings = Vec::new();
-                    if let Some(gsub) = layout.gsub() {
-                        let lookups =
-                            gsub.lookups_for(Tag::new(b"latn"), None, &[Tag::new(b"test")]);
-                        warnings.extend(layout.substitute(&mut buffer, &lookups, limits));
+                // At each axis's minimum, default and maximum, as the target
+                // places its layouts.
+                let axes = unplaced.axes();
+                for coordinates in [vec![-0x4000i16; axes], vec![0; axes], vec![0x4000; axes]] {
+                    let (layout, _) = unplaced.at(Some(&coordinates), &limits);
+                    let run = |limits| {
+                        let mut buffer = Buffer::from_glyphs(&glyphs);
+                        let mut warnings = Vec::new();
+                        if let Some(gsub) = layout.gsub() {
+                            let lookups =
+                                gsub.lookups_for(Tag::new(b"latn"), None, &[Tag::new(b"test")]);
+                            warnings.extend(layout.substitute(&mut buffer, &lookups, limits));
+                        }
+                        if let Some(gpos) = layout.gpos() {
+                            let lookups =
+                                gpos.lookups_for(Tag::new(b"latn"), None, &[Tag::new(b"test")]);
+                            warnings.extend(layout.position(
+                                &mut buffer,
+                                &lookups,
+                                limits,
+                                MarkWidths::ZeroByGdef,
+                            ));
+                        }
+                        (buffer.glyphs().to_vec(), warnings)
+                    };
+                    let once = run(limits);
+                    let twice = run(limits);
+                    assert!(once == twice, "shaping is not deterministic");
+                    for glyph in &once.0 {
+                        assert!(
+                            usize::try_from(glyph.cluster).is_ok_and(|at| at < glyphs.len()),
+                            "a cluster that was never in the input"
+                        );
                     }
-                    if let Some(gpos) = layout.gpos() {
-                        let lookups =
-                            gpos.lookups_for(Tag::new(b"latn"), None, &[Tag::new(b"test")]);
-                        warnings.extend(layout.position(
-                            &mut buffer,
-                            &lookups,
-                            limits,
-                            MarkWidths::ZeroByGdef,
-                        ));
-                    }
-                    (buffer.glyphs().to_vec(), warnings)
-                };
-                let once = run(limits);
-                let twice = run(limits);
-                assert!(once == twice, "shaping is not deterministic");
-                for glyph in &once.0 {
-                    assert!(
-                        usize::try_from(glyph.cluster).is_ok_and(|at| at < glyphs.len()),
-                        "a cluster that was never in the input"
-                    );
                 }
             }
         }
         count += 1;
     }
-    // Eight written by `write_the_fuzz_seeds` above, one the first `shape`
+    // Nine written by `write_the_fuzz_seeds` above, one the first `shape`
     // session found, `lookup-list-subtable-storm`, the `JSTF` seed
     // `tests/justify.rs` writes, `jstf-every-structure`, the fourteen AAT
     // seeds `tests/aat.rs` writes, `aat-*`, and the ten Graphite seeds
     // `tests/graphite.rs` writes, `graphite-*`.
-    assert_eq!(count, 34, "the seed corpus changed size");
+    assert_eq!(count, 35, "the seed corpus changed size");
 }
 
 // --- positioning, end to end on a hand-built GPOS -----------------------

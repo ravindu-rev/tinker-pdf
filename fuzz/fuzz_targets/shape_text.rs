@@ -364,6 +364,10 @@ fuzz_target!(|data: &[u8]| {
         max_attachment_depth: Limits::DEFAULT.max_attachment_depth,
         max_stack_depth: Limits::DEFAULT.max_stack_depth,
         max_instructions: Limits::DEFAULT.max_instructions,
+        max_variation_reads: match (knobs >> 6) & 1 {
+            0 => 64,
+            _ => Limits::DEFAULT.max_variation_reads,
+        },
     };
     // The same ceilings with an index ceiling too small to keep anything, so
     // every stage falls back to resolving per run.

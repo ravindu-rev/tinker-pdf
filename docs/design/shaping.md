@@ -202,12 +202,14 @@ in a Latin, Arabic or Kannada face the answer is no at most positions.
 
 **A plan** is one `(table, script, language, stage)` resolution: the
 stage's requested `(feature, mask)` list, the script tag and language
-`Shaper::shape` asks with, and the `(lookup, mask)` pairs
-`lookups_for_masked` returns for them. It is a pure function of the table's
-bytes and that key, so a plan built once answers every later run that asks
-with the same key — and the stage list a shaper's settings make
-(`with_settings`, `with_features`) is part of the key, so one face's plans
-serve every feature set its callers ask for.
+`Shaper::shape` asks with, the `FeatureVariations` record the table resolves
+its features through at the run's position (*Variation-aware shaping*), and
+the `(lookup, mask)` pairs `lookups_for_masked` returns for them. It is a
+pure function of the table's bytes and that key, so a plan built once
+answers every later run that asks with the same key — and the stage list a
+shaper's settings make (`with_settings`, `with_features`) is part of the
+key, so one face's plans serve every feature set its callers ask for, and
+every instance whose position selects the same record.
 
 **An index** is kept for each planned lookup, from its subtables: per
 subtable, the glyphs of the coverage table that subtable reads first at a

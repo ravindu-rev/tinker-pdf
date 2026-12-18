@@ -508,6 +508,7 @@ impl Plans {
         store.adopt(layout);
         let key = PlanKey {
             table: table.table(),
+            record: table.variation_record(),
             script,
             language,
             features,
@@ -604,11 +605,13 @@ impl Store {
     }
 }
 
-/// What a plan is asked with: the stage's table, script, language and
-/// requested `(feature, mask)` pairs, in the order asked.
+/// What a plan is asked with: the stage's table, the `FeatureVariations`
+/// record the table resolves its features through, and the script, language
+/// and requested `(feature, mask)` pairs, in the order asked.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct PlanKey {
     table: Table,
+    record: Option<u32>,
     script: Tag,
     language: Option<Tag>,
     features: Vec<(Tag, u32)>,
@@ -1355,6 +1358,14 @@ impl<'a> Shaper<'a> {
         for table in self.aat_not_run.into_iter().flatten() {
             warnings.push(Warning::TableNotRun { table });
         }
+        // The layout placed at the run's position in the face's design space
+        // — the default instance's, a run given no coordinates — so every
+        // feature resolved from here on goes through the record the face's
+        // feature variations select there (`docs/design/shaping.md`,
+        // *Variation-aware shaping*).
+        let (layout, placing) = self.layout.at(None, &limits);
+        warnings.extend(placing);
+        let this = Shaper { layout, ..*self };
         // A broken cluster's mark stands on the face's dotted circle, put in
         // before `GSUB` so the face's lookups see a base and its mark; only
         // where the published grammar cut the clusters (`docs/design/
@@ -1364,27 +1375,45 @@ impl<'a> Shaper<'a> {
         let grammar_cut = plan == Plan::Indic
             || plan == Plan::Universal && universal::takes_published_grammar(run.script);
         if opentype && grammar_cut {
-            self.insert_dotted_circles(&mut buffer, limits, &mut warnings);
+            this.insert_dotted_circles(&mut buffer, limits, &mut warnings);
             #[cfg(test)]
             crate::trace::stage("dotted circles", &buffer);
+        }
+        // `rvrn`, the registry's required variation alternates: a stage of
+        // its own before every other `GSUB` stage, and before the OpenType
+        // Indic model puts its syllables in place, whose probes then see the
+        // alternates; its single substitutions alone, in every plan, and
+        // none for a face that does not vary (`docs/design/shaping.md`,
+        // *`rvrn`*).
+        if opentype && this.layout.is_variable() {
+            if let Some(gsub) = this.layout.gsub() {
+                let script = this.script_tag(gsub, run.script);
+                let lookups = gsub.rvrn_lookups(script, this.language);
+                warnings.extend(
+                    this.layout
+                        .substitute_kind(&mut buffer, &lookups, limits, 1),
+                );
+                #[cfg(test)]
+                crate::trace::stage("rvrn", &buffer);
+            }
         }
         // The OpenType Indic model puts each syllable in place before any
         // lookup runs: its reph and base found, each member positioned and
         // offered its positional features. See [`Shaper::place_syllables`].
         if opentype && plan == Plan::Indic {
-            self.place_syllables(&mut buffer, run.script, limits);
+            this.place_syllables(&mut buffer, run.script, limits);
             #[cfg(test)]
             crate::trace::stage("initial reordering", &buffer);
         }
         if let Some((morx, feat)) = chain {
-            self.run_chain(&morx, feat.as_ref(), &mut buffer, &limits, &mut warnings);
-        } else if let Some(gsub) = self.layout.gsub() {
-            let script = self.script_tag(gsub, run.script);
+            this.run_chain(&morx, feat.as_ref(), &mut buffer, &limits, &mut warnings);
+        } else if let Some(gsub) = this.layout.gsub() {
+            let script = this.script_tag(gsub, run.script);
             #[cfg(test)]
             crate::trace::note(format!("GSUB asked for script {script}"));
-            let stages = self.gsub_plan(
-                self.oriented_stages(plan, orientation, gsub, script),
-                self.excluded(plan, orientation),
+            let stages = this.gsub_plan(
+                this.oriented_stages(plan, orientation, gsub, script),
+                this.excluded(plan, orientation),
             );
             for (index, stage) in stages.iter().enumerate() {
                 // The pair `rphf` was offered has to still be a pair. See
@@ -1398,11 +1427,11 @@ impl<'a> Shaper<'a> {
                 }
                 let wanted: Vec<(Tag, u32)> =
                     stage.iter().map(|tag| (*tag, plan.mask(*tag))).collect();
-                let lookups = self.lookups_for(gsub, script, wanted, &limits);
+                let lookups = this.lookups_for(gsub, script, wanted, &limits);
                 // Each stage confines its rules to a cluster or lets them
                 // reach across, as the feature group it runs is applied; see
                 // [`Plan::confines`].
-                warnings.extend(self.layout.substitute_planned(
+                warnings.extend(this.layout.substitute_planned(
                     &mut buffer,
                     lookups.lookups(),
                     lookups.covered(),
@@ -1467,13 +1496,13 @@ impl<'a> Shaper<'a> {
         // 1149 of the isolated form it was substituted from, and every glyph
         // after it in the line was 164 units too far right.
         if orientation == Orientation::Upright {
-            self.stand_upright(&mut buffer, &mut warnings);
+            this.stand_upright(&mut buffer, &mut warnings);
         } else {
             for at in 0..buffer.len() {
                 let Some(glyph) = buffer.glyph(at).map(|g| g.glyph) else {
                     continue;
                 };
-                let advance = i32::from(self.face.advance(glyph).unwrap_or(0));
+                let advance = i32::from(this.face.advance(glyph).unwrap_or(0));
                 if let Some(slot) = buffer.glyph_mut(at) {
                     slot.x_advance = advance;
                 }
@@ -1484,15 +1513,15 @@ impl<'a> Shaper<'a> {
         // record's advance is a height there, and a cursive join and a
         // mark's attachment are resolved down the column (`crate::gpos`'s
         // `adjust` and `join`, `Buffer::propagate_attachments`).
-        if let Some(gpos) = self.layout.gpos() {
-            let script = self.script_tag(gpos, run.script);
+        if let Some(gpos) = this.layout.gpos() {
+            let script = this.script_tag(gpos, run.script);
             let wanted: Vec<(Tag, u32)> = self
                 .gpos_plan(orientation, gpos, script)
                 .into_iter()
                 .map(|tag| (tag, Buffer::GLOBAL))
                 .collect();
-            let lookups = self.lookups_for(gpos, script, wanted, &limits);
-            warnings.extend(self.layout.position_planned(
+            let lookups = this.lookups_for(gpos, script, wanted, &limits);
+            warnings.extend(this.layout.position_planned(
                 &mut buffer,
                 lookups.lookups(),
                 lookups.covered(),
@@ -1504,15 +1533,15 @@ impl<'a> Shaper<'a> {
             // in the positioning stage where `GPOS` would run, unless the
             // caller turned kerning off (`css-fonts-4` §6.4's
             // `font-kerning: none`, `kern` set to 0).
-            if let Some(kerx) = self.aat.and_then(|aat| aat.kerx) {
-                if self.kerning_on() {
+            if let Some(kerx) = this.aat.and_then(|aat| aat.kerx) {
+                if this.kerning_on() {
                     warnings.extend(kerx.run(&mut buffer, &limits));
                 }
             }
             // Tracked after `kerx`, every glyph alike, before a face with
             // `GDEF` zeroes its marks below as positioning's last act.
-            if let Some(size) = self.size {
-                self.track(&mut buffer, size, &mut warnings);
+            if let Some(size) = this.size {
+                this.track(&mut buffer, size, &mut warnings);
             }
             if plan.mark_widths() == MarkWidths::ZeroByGdef {
                 // A face with no `GPOS` still has marks in it, and a combining
@@ -1524,7 +1553,7 @@ impl<'a> Shaper<'a> {
                 // Brahmic face with no `GPOS` at all would otherwise keep the
                 // behaviour this commit is removing, and its syllables would
                 // stack.
-                self.layout.zero_marks(&mut buffer);
+                this.layout.zero_marks(&mut buffer);
             }
         }
         #[cfg(test)]

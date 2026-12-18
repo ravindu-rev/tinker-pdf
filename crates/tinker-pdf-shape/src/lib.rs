@@ -123,7 +123,9 @@ pub use shape::{ColumnMetrics, Orientation, Plans, ShapedRun, Shaper, VerticalMe
 use std::sync::Arc;
 
 use apply::{LookupIndex, Runner};
+use common::Selected;
 use read::Bytes;
+use tinker_pdf_font::variation::{DesignSpace, VariationError};
 use tinker_pdf_font::Sfnt;
 
 /// Which of the two layout tables something came from.
@@ -136,6 +138,17 @@ pub enum Table {
     Gsub,
     /// `GPOS`, the positioning table.
     Gpos,
+}
+
+impl Table {
+    /// The table's tag, as a face's table directory spells it.
+    #[must_use]
+    pub const fn tag(self) -> Tag {
+        match self {
+            Table::Gsub => Tag::new(b"GSUB"),
+            Table::Gpos => Tag::new(b"GPOS"),
+        }
+    }
 }
 
 impl core::fmt::Display for Table {
@@ -433,6 +446,53 @@ pub enum Warning {
         /// The subtable.
         site: aat::Site,
     },
+    /// A `GSUB` or `GPOS` of version 1.1 whose `FeatureVariations` this
+    /// crate does not read — a major version other than 1, or an offset or a
+    /// header past the table — so the run resolved the table's features
+    /// through its feature list as written (`docs/design/shaping.md`,
+    /// *Variation-aware shaping*). Recorded once a run.
+    FeatureVariationsNotRead {
+        /// The table.
+        table: Table,
+    },
+    /// A `FeatureVariations` record this crate could not read at the run's
+    /// position, so its condition set failed and the next record was tested,
+    /// as the specification has it: a condition of a format other than 1,
+    /// the one the edition defines; a condition on an axis the face does not
+    /// have, whose record the chapter has "ignored"; a condition set or a
+    /// condition past the table; or a matching record whose substitution
+    /// table is of a major version other than 1, whose records are not in
+    /// ascending order of feature index, or which names an alternate feature
+    /// table past it. The first such record of a run's selection, once.
+    VariationRecordRefused {
+        /// The table.
+        table: Table,
+        /// The record, counting from zero.
+        record: u32,
+    },
+    /// Variation data the variation reader refused (`tinker_pdf_font::
+    /// variation`), with the reader's own reason, so the run left alone what
+    /// it would have moved: an `fvar` or `avar` whose design space the
+    /// reader refuses, named where the face's `GSUB` or `GPOS` carries a
+    /// `FeatureVariations` or its `GDEF` an item variation store, or the run
+    /// was given coordinates — the face is then shaped as one that does not
+    /// vary. The first refusal of a run for each table, once.
+    VariationDataRefused {
+        /// The table whose data was refused, as the face's table directory
+        /// spells it.
+        table: Tag,
+        /// Why.
+        error: VariationError,
+    },
+    /// A reader of a table's variation data reached
+    /// [`Limits::max_variation_reads`], so it stopped where it stood: a
+    /// `FeatureVariations` selection selected no record, and the table's
+    /// features resolved through its feature list as written. Recorded once a
+    /// run for each table.
+    VariationBudgetExceeded {
+        /// The table, as the face's table directory spells it.
+        table: Tag,
+    },
 }
 
 /// What positioning does with the advance a mark glyph arrived with.
@@ -470,6 +530,10 @@ pub enum MarkWidths {
 pub struct LayoutTable<'a> {
     data: Bytes<'a>,
     which: Table,
+    /// The `FeatureVariations` record the table resolves its features
+    /// through: the one [`LayoutTable::at`] selected, `None` for a table not
+    /// placed or placed where none is selected.
+    variation: Option<Selected<'a>>,
 }
 
 impl<'a> LayoutTable<'a> {
@@ -485,7 +549,11 @@ impl<'a> LayoutTable<'a> {
         if data.u16(0)? != 1 {
             return None;
         }
-        Some(Self { data, which })
+        Some(Self {
+            data,
+            which,
+            variation: None,
+        })
     }
 
     /// Which of the two tables this is.
@@ -526,15 +594,145 @@ impl<'a> LayoutTable<'a> {
         LookupList::new(self.data.offset16(8).unwrap_or(Bytes::new(&[])))
     }
 
-    /// The feature variations table, in a variable face at version 1.1.
-    ///
-    /// Surfaced, not applied; see [`FeatureVariations`] for why.
+    /// The feature variations table, in a variable face at version 1.1;
+    /// `None` for a NULL offset, and for one past the table.
     #[must_use]
     pub fn feature_variations(&self) -> Option<FeatureVariations<'a>> {
         if self.minor_version() < 1 {
             return None;
         }
         self.data.offset32(10).map(FeatureVariations::new)
+    }
+
+    /// The table placed at a position in its face's design space
+    /// (`docs/design/shaping.md`, *Variation-aware shaping*): its features
+    /// resolved through the `FeatureVariations` record the position selects,
+    /// and what selecting it refused.
+    ///
+    /// `coordinates` are 2.14, one an axis in `fvar`'s order, the default's
+    /// zero past them, and `axes` the face's axis count: a face with none
+    /// does not vary, its variation data "ignored" as the `fvar` chapter
+    /// says, and its table comes back unplaced. A table of version 1.0, or
+    /// one whose offset is NULL, selects nothing; one whose table this crate
+    /// cannot read is named ([`Warning::FeatureVariationsNotRead`]), as is
+    /// the first record it refuses ([`Warning::VariationRecordRefused`]) and
+    /// an allowance spent ([`Warning::VariationBudgetExceeded`]), under
+    /// [`Limits::max_variation_reads`].
+    #[must_use]
+    pub fn at(&self, coordinates: &[i16], axes: usize, limits: &Limits) -> (Self, Vec<Warning>) {
+        let mut placed = Self {
+            variation: None,
+            ..*self
+        };
+        let mut warnings = Vec::new();
+        if axes == 0 || self.minor_version() < 1 {
+            return (placed, warnings);
+        }
+        let variations = match self.data.u32(10) {
+            Some(0) => return (placed, warnings),
+            Some(offset) => usize::try_from(offset)
+                .ok()
+                .and_then(|at| self.data.at(at))
+                .map(FeatureVariations::new),
+            None => None,
+        };
+        let Some(variations) = variations else {
+            warnings.push(Warning::FeatureVariationsNotRead { table: self.which });
+            return (placed, warnings);
+        };
+        let mut left = limits.max_variation_reads;
+        let selection = variations.select(coordinates, axes, &mut left);
+        if selection.not_read {
+            warnings.push(Warning::FeatureVariationsNotRead { table: self.which });
+        }
+        if let Some(record) = selection.refused {
+            warnings.push(Warning::VariationRecordRefused {
+                table: self.which,
+                record,
+            });
+        }
+        if selection.spent {
+            warnings.push(Warning::VariationBudgetExceeded {
+                table: self.which.tag(),
+            });
+        }
+        placed.variation = selection.selected;
+        (placed, warnings)
+    }
+
+    /// The `FeatureVariations` record the table resolves its features
+    /// through, by its index, where [`LayoutTable::at`] selected one.
+    #[must_use]
+    pub fn variation_record(&self) -> Option<u32> {
+        self.variation.map(|selected| selected.record)
+    }
+
+    /// Feature `index` as the table resolves it: the alternate feature table
+    /// the selected record's substitutions name for it, or the feature list's
+    /// own (chapter 2, 'FeatureTableSubstitution table'). Every place this
+    /// crate resolves a feature asks this.
+    #[must_use]
+    pub fn feature(&self, index: u16) -> Option<Feature<'a>> {
+        if let Some(Selected {
+            substitutions: Some(substitutions),
+            ..
+        }) = self.variation
+        {
+            if let Some(alternate) = substitutions.find(index) {
+                return Some(alternate);
+            }
+        }
+        self.features().get(usize::from(index))
+    }
+
+    /// The lookups `rvrn` runs, the registry's required variation alternates
+    /// (`docs/design/shaping.md`, *`rvrn`*): those of each feature tagged
+    /// `rvrn` that the run's language system names — `DFLT`'s where the face
+    /// declares no `script`, the default language system where it declares
+    /// no `language` — resolved through the selected record, its required
+    /// feature not among them; and where that language system names none,
+    /// those of the first feature record tagged `rvrn` in the feature list,
+    /// the record the registry asks a face to put first for language-
+    /// independent results. In lookup-list order, each once, every one
+    /// reaching every glyph.
+    #[must_use]
+    pub fn rvrn_lookups(&self, script: Tag, language: Option<Tag>) -> Vec<(u16, u32)> {
+        let rvrn = Tag::new(b"rvrn");
+        let list = self.features();
+        let scripts = self.scripts();
+        let mut indices: Vec<u16> = Vec::new();
+        if let Some(lang) = scripts
+            .find(script)
+            .or_else(|| scripts.find(Tag::DEFAULT_SCRIPT))
+            .and_then(|found| found.lang_sys(language))
+        {
+            for n in 0..lang.len() {
+                if let Some(index) = lang.feature(n) {
+                    if list.tag(usize::from(index)) == Some(rvrn) {
+                        indices.push(index);
+                    }
+                }
+            }
+        }
+        if indices.is_empty() {
+            if let Some(index) = (0..list.len()).find(|index| list.tag(*index) == Some(rvrn)) {
+                indices.extend(u16::try_from(index).ok());
+            }
+        }
+        let mut lookups: Vec<(u16, u32)> = Vec::new();
+        for index in indices {
+            let Some(feature) = self.feature(index) else {
+                continue;
+            };
+            for n in 0..feature.len() {
+                if let Some(lookup) = feature.lookup(n) {
+                    lookups.push((lookup, Buffer::GLOBAL));
+                }
+            }
+        }
+        crate::sort::ascending(&mut lookups);
+        lookups.dedup();
+        lookups
     }
 
     /// Which lookups to run for a script, a language and a set of features.
@@ -619,7 +817,7 @@ impl<'a> LayoutTable<'a> {
         }
         let mut lookups: Vec<(u16, u32)> = Vec::new();
         for (index, mask) in wanted {
-            let Some(feature) = list.get(usize::from(index)) else {
+            let Some(feature) = self.feature(index) else {
                 continue;
             };
             for n in 0..feature.len() {
@@ -653,7 +851,31 @@ pub struct Layout<'a> {
     gsub: Option<LayoutTable<'a>>,
     gpos: Option<LayoutTable<'a>>,
     jstf: Option<Jstf<'a>>,
+    /// What the face's `fvar` says of its design space.
+    space: Space,
+    /// Where [`Layout::at`] placed the layout: the coordinates it was given,
+    /// `None` for the face as it stands.
+    coordinates: Option<&'a [i16]>,
 }
+
+/// What a face's `fvar` says of its design space, as the variation reader
+/// reads it (`docs/design/shaping.md`, *The coordinates, and the axes they
+/// are read on*).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Space {
+    /// No `fvar`: a face that does not vary, unless coordinates are given,
+    /// which then name its axes — a static instance's case.
+    #[default]
+    Unstated,
+    /// The axes `fvar` names; none is a face that does not vary.
+    Axes(u16),
+    /// An `fvar` or `avar` the reader refuses: a face that does not vary,
+    /// named where that matters.
+    Refused(VariationError),
+}
+
+/// `fvar`, as the table directory spells it.
+const FVAR: u32 = u32::from_be_bytes(*b"fvar");
 
 /// `GDEF`, as the table directory spells it.
 const GDEF: u32 = u32::from_be_bytes(*b"GDEF");
@@ -674,8 +896,18 @@ impl<'a> Layout<'a> {
     /// live. A face with none of the three yields an empty [`Layout`] rather
     /// than an error — most faces in circulation have none, and "this face
     /// has no layout tables" is a fact about the face, not a failure.
+    ///
+    /// The face's design space is read with them, by the variation crate's
+    /// one reader of `fvar` (`DesignSpace::read`): how many axes the face has
+    /// is what its variation data is read against.
     #[must_use]
     pub fn parse(sfnt: &Sfnt<'a>) -> Self {
+        let space = match DesignSpace::read(sfnt) {
+            Ok(_) if sfnt.table(FVAR).is_none() => Space::Unstated,
+            // `MAX_AXES` keeps the count inside sixteen bits.
+            Ok(space) => Space::Axes(u16::try_from(space.axis_count()).unwrap_or(u16::MAX)),
+            Err(error) => Space::Refused(error),
+        };
         Self {
             gdef: sfnt.table(GDEF).and_then(Gdef::parse),
             gsub: sfnt
@@ -685,6 +917,8 @@ impl<'a> Layout<'a> {
                 .table(GPOS)
                 .and_then(|bytes| LayoutTable::parse(bytes, Table::Gpos)),
             jstf: sfnt.table(JSTF).and_then(Jstf::parse),
+            space,
+            coordinates: None,
         }
     }
 
@@ -705,7 +939,95 @@ impl<'a> Layout<'a> {
             gsub: gsub.and_then(|bytes| LayoutTable::parse(bytes, Table::Gsub)),
             gpos: gpos.and_then(|bytes| LayoutTable::parse(bytes, Table::Gpos)),
             jstf: None,
+            space: Space::Unstated,
+            coordinates: None,
         }
+    }
+
+    /// The same layout, read as a face whose `fvar` names `axes` axes: what
+    /// [`Layout::from_tables`] has no directory to read, for a caller that
+    /// knows the face's design space.
+    #[must_use]
+    pub const fn with_axes(mut self, axes: u16) -> Self {
+        self.space = Space::Axes(axes);
+        self
+    }
+
+    /// How many axes the layout's variation data is read against: its face's
+    /// `fvar`'s; for a face with no `fvar`, as many as the coordinates
+    /// [`Layout::at`] placed it at; none for a face whose `fvar` has none or
+    /// is refused, which does not vary.
+    #[must_use]
+    pub fn axes(&self) -> usize {
+        match self.space {
+            Space::Axes(axes) => usize::from(axes),
+            Space::Unstated => self.coordinates.map_or(0, <[i16]>::len),
+            Space::Refused(_) => 0,
+        }
+    }
+
+    /// Whether the layout's face varies: whether [`Layout::axes`] counts any.
+    #[must_use]
+    pub fn is_variable(&self) -> bool {
+        self.axes() > 0
+    }
+
+    /// The coordinates [`Layout::at`] placed the layout at; `None` for the
+    /// face as it stands.
+    #[must_use]
+    pub const fn coordinates(&self) -> Option<&'a [i16]> {
+        self.coordinates
+    }
+
+    /// The layout placed at a position in its face's design space
+    /// (`docs/design/shaping.md`, *Variation-aware shaping*): `GSUB` and
+    /// `GPOS` each resolving their features through the record their
+    /// `FeatureVariations` selects there ([`LayoutTable::at`]), and the
+    /// coordinates kept; with what that refused.
+    ///
+    /// `coordinates` are 2.14, one an axis in `fvar`'s order, after `avar` —
+    /// FT-05's `Location`'s — and `None` is the face as it stands: its
+    /// feature variations selected at the default instance, every
+    /// coordinate zero. A face that does not vary is placed with nothing
+    /// selected. A face whose `fvar` the reader refuses does not vary, and is
+    /// named ([`Warning::VariationDataRefused`]) where it carries variation
+    /// data or coordinates were given.
+    #[must_use]
+    pub fn at(&self, coordinates: Option<&'a [i16]>, limits: &Limits) -> (Self, Vec<Warning>) {
+        let mut placed = Self {
+            coordinates,
+            ..*self
+        };
+        let mut warnings = Vec::new();
+        if let Space::Refused(error) = self.space {
+            if coordinates.is_some() || self.carries_variations() {
+                warnings.push(Warning::VariationDataRefused {
+                    table: Tag(FVAR),
+                    error,
+                });
+            }
+        }
+        let axes = placed.axes();
+        let at = coordinates.unwrap_or(&[]);
+        for table in [&mut placed.gsub, &mut placed.gpos].into_iter().flatten() {
+            let (varied, refused) = table.at(at, axes, limits);
+            *table = varied;
+            warnings.extend(refused);
+        }
+        (placed, warnings)
+    }
+
+    /// Whether the face's layout tables carry variation data: a
+    /// `FeatureVariations` offset in `GSUB` or `GPOS`, or an item variation
+    /// store in `GDEF`.
+    fn carries_variations(&self) -> bool {
+        [self.gsub, self.gpos]
+            .into_iter()
+            .flatten()
+            .any(|table| table.minor_version() >= 1 && table.data.u32(10).is_some_and(|at| at != 0))
+            || self
+                .gdef
+                .is_some_and(|gdef| gdef.item_variation_store().is_some())
     }
 
     /// The same layout with a `JSTF` table read from bytes a caller already
@@ -797,6 +1119,27 @@ impl<'a> Layout<'a> {
         let mut runner = Runner::new(Table::Gsub, gsub.lookups(), self.gdef.as_ref(), limits)
             .with_index(covered)
             .with_confinement(confined);
+        runner.run(buffer, lookups);
+        runner.warnings
+    }
+
+    /// Runs `lookups` from `GSUB` over the buffer, each a lookup only of
+    /// lookup type `kind` once its extension is followed, a lookup of another
+    /// type passed over in silence: the registry's `rvrn`, whose "only single
+    /// substitution (GSUB type 1) lookups are processed; any other lookup
+    /// types are ignored" (`docs/design/shaping.md`, *`rvrn`*).
+    pub(crate) fn substitute_kind(
+        &self,
+        buffer: &mut Buffer,
+        lookups: &[(u16, u32)],
+        limits: Limits,
+        kind: u16,
+    ) -> Vec<Warning> {
+        let Some(gsub) = self.gsub else {
+            return Vec::new();
+        };
+        let mut runner =
+            Runner::new(Table::Gsub, gsub.lookups(), self.gdef.as_ref(), limits).with_kind(kind);
         runner.run(buffer, lookups);
         runner.warnings
     }

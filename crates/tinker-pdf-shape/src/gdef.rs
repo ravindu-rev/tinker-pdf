@@ -207,10 +207,9 @@ impl<'a> Gdef<'a> {
 
     /// The `ItemVariationStore`, present from version 1.3.
     ///
-    /// Surfaced and not read, for the reason
-    /// [`crate::common::FeatureVariations`] gives: variation-aware shaping is
-    /// deferred, and a store applied without the rest of the machinery would
-    /// move some numbers and not others.
+    /// Surfaced, its deltas not applied: the values a variable face's
+    /// `VariationIndex` tables name keep their default (ROADMAP step
+    /// FT-07a.3).
     #[must_use]
     pub fn item_variation_store(&self) -> Option<Bytes<'a>> {
         if self.minor_version() < 3 {

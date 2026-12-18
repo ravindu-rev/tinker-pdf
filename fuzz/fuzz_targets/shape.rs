@@ -30,6 +30,13 @@
 //!    twelve-byte directory with a plausible checksum, and a mutator would
 //!    spend its whole session on the container.
 //!
+//! Either way the layout is also placed at each axis's minimum, default and
+//! maximum (`docs/design/shaping.md`, *Variation-aware shaping*): the record
+//! each position's `FeatureVariations` selects, every feature and `rvrn`'s
+//! lookups resolved through it, and the run shaped there. A face's axes are
+//! its `fvar`'s; the bytes read as tables are placed on three, since no
+//! `fvar` is there to name them.
+//!
 //! The AAT tables are driven the same two ways (`docs/design/shaping.md`,
 //! *AAT shaping*): the `morx`, `kerx`, `trak`, `feat` and `ankr` a face's
 //! directory names, its `kerx` reading its attachment points from the face —
@@ -58,9 +65,10 @@
 //! `css` and `layout` already record: a target whose ceilings are all at
 //! their shipped defaults never explores a refusal, because a 500 000-
 //! operation budget cannot be crossed inside one iteration of anything a
-//! mutator will build. The AAT and Graphite ceilings ride on the same bits —
-//! the machine transitions, the instructions and the collision work on the
-//! operations', the chains and subtables a table reads and a stack's depth on
+//! mutator will build. The AAT, Graphite and variation ceilings ride on the
+//! same bits — the machine transitions, the instructions, the collision work
+//! and the variation reads on the operations', the chains and subtables a
+//! table reads and a stack's depth on
 //! the context length's, a chain's feature entries, the rule candidates and
 //! the attachment depth on the extension depth's, the passes and attribute
 //! runs on the nesting depth's, and a compressed table's size on the glyph
@@ -364,6 +372,7 @@ fn interrogate(layout: &Layout<'_>, glyphs: &[u16]) {
             }
         }
         if let Some(variations) = table.feature_variations() {
+            let _ = variations.version();
             for index in 0..variations.len().min(64) {
                 if let Some(conditions) = variations.conditions(index) {
                     for condition in 0..conditions.len().min(64) {
@@ -371,8 +380,12 @@ fn interrogate(layout: &Layout<'_>, glyphs: &[u16]) {
                     }
                 }
                 if let Some(substitutions) = variations.substitutions(index) {
+                    let _ = substitutions.version();
                     for at in 0..substitutions.len().min(64) {
                         let _ = substitutions.get(at);
+                    }
+                    for feature in 0..64u16 {
+                        let _ = substitutions.find(feature);
                     }
                 }
             }
@@ -436,6 +449,38 @@ fn interrogate_jstf(jstf: &Jstf<'_>) {
                 }
             }
         }
+    }
+}
+
+/// The axes the bytes read as tables are placed on: no `fvar` is there to
+/// say how many, and three let a condition name an axis the face has and one
+/// it has not.
+const TABLE_AXES: u16 = 3;
+
+/// The layout placed at each axis's minimum, default and maximum
+/// (`docs/design/shaping.md`, *Variation-aware shaping*): each position's
+/// `FeatureVariations` selection, every feature and `rvrn`'s lookups resolved
+/// through the record it selects, and the buffer run through the lookups the
+/// features resolve to there, twice. A selection names each refusal once, as
+/// every warning is.
+fn drive_positions(layout: &Layout<'_>, glyphs: &[u16], limits: Limits, marks: MarkWidths) {
+    let axes = layout.axes();
+    for coordinate in [-0x4000i16, 0, 0x4000] {
+        let coordinates = vec![coordinate; axes];
+        let (placed, warnings) = layout.at(Some(&coordinates), &limits);
+        check_warnings(&warnings);
+        for table in [placed.gsub(), placed.gpos()].into_iter().flatten() {
+            let _ = table.variation_record();
+            for index in 0..table.features().len().min(64) {
+                let _ = table.feature(u16::try_from(index).unwrap_or(u16::MAX));
+            }
+            for script in SCRIPTS {
+                let _ = table.rvrn_lookups(script, None);
+            }
+        }
+        let once = shape(&placed, glyphs, limits, SCRIPTS[0], marks);
+        let twice = shape(&placed, glyphs, limits, SCRIPTS[0], marks);
+        assert!(once == twice, "shaping at a position is not deterministic");
     }
 }
 
@@ -923,6 +968,12 @@ fuzz_target!(|data: &[u8]| {
             2 => 4_096,
             _ => 500_000,
         },
+        max_variation_reads: match (knobs >> 6) & 3 {
+            0 => 0,
+            1 => 16,
+            2 => 4_096,
+            _ => Limits::DEFAULT.max_variation_reads,
+        },
     };
     let marks = if more & 4 == 0 {
         MarkWidths::ZeroByGdef
@@ -952,6 +1003,7 @@ fuzz_target!(|data: &[u8]| {
             let twice = shape(&layout, &glyphs, limits, script, marks);
             assert!(once == twice, "shaping is not deterministic");
         }
+        drive_positions(&layout, &glyphs, limits, marks);
         drive_aat(&Aat::from_face(&sfnt), &glyphs, limits);
         if let Some(tables) = Tables::parse(&sfnt, &limits) {
             drive_graphite(&sfnt, &tables, &glyphs, limits);
@@ -967,6 +1019,7 @@ fuzz_target!(|data: &[u8]| {
     let once = shape(&layout, &glyphs, limits, SCRIPTS[0], marks);
     let twice = shape(&layout, &glyphs, limits, SCRIPTS[0], marks);
     assert!(once == twice, "shaping is not deterministic");
+    drive_positions(&layout.with_axes(TABLE_AXES), &glyphs, limits, marks);
     drive_aat(&Aat::from_bytes(face), &glyphs, limits);
     let bare = Some(face);
     if let Some(tables) = Tables::from_tables(bare, bare, bare, bare, bare, &limits) {

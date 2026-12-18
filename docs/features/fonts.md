@@ -1748,6 +1748,29 @@ What it does:
   structure is a view: a NULL offset is an absent table, and an offset or a
   count past the table, or a major version other than 1, answers `None`.
   Nothing justifies a line with it.
+- **Feature variations** ([design/shaping.md](../design/shaping.md),
+  *Variation-aware shaping*). A variable face's `GSUB` and `GPOS` of version
+  1.1 select their feature tables by `FeatureVariations`. `Layout::at` places
+  a layout at a position in its face's design space — FT-05's 2.14
+  coordinates, one an axis, or none for the default instance, which is where
+  `Shaper::shape` places every run — and each table takes the first record
+  whose condition set holds there and whose substitution table it reads: a
+  NULL or empty set holds everywhere, and a format 1 condition, the one
+  format OpenType 1.9.1 defines, holds from its minimum to its maximum, a
+  coordinate on either bound included. Every feature the crate resolves —
+  each `GSUB` stage, positioning, the vertical alternates' and `valt`'s
+  probes and the OpenType Indic model's — goes through the record's
+  alternate feature tables (`LayoutTable::feature`), the record is part of a
+  `Plans` entry's key, and a record holding at the default applies wherever a
+  variable face is shaped, form fields included. `rvrn`, the registry's
+  required variation alternates, runs in a stage of its own before every
+  other `GSUB` stage and before the OpenType Indic model puts its syllables
+  in place, its single substitutions alone, in every plan whatever the
+  settings: the run's language system's `rvrn` features, or the first feature
+  record tagged `rvrn` where it names none. A face's axes are its `fvar`'s,
+  read by `DesignSpace::read`; a face whose `fvar` has none, or one the
+  reader refuses, does not vary, nor does a face with no `fvar` placed with no
+  coordinates.
 - **The default shaper.** `cmap` through `tinker_pdf_font::Sfnt`, plus `cmap`
   format 14 read here because a variation selector is consumed by a shaper and
   never reaches a renderer; script itemization; `locl`/`ccmp`/`rlig`/`liga`/
@@ -2765,6 +2788,8 @@ corpora already vendored here. So every name stays on the list.
 | Shaping **while reading a PDF**: `TJ` arrays are honored as written | none — the producer positioned every glyph and re-shaping them would be wrong | Permanent; shaping to *produce* a document is `tinker-pdf-shape`, above | [shaping](../design/shaping.md) |
 | What a **Graphite** description asks that this crate refuses — a table it cannot read, a `Silf` of no description, a pass, code that fails its check, an attachment cycle, a ceiling reached — and its justification passes | `tinker_pdf_shape::Warning::Graphite { refusal }`, once a run, naming what `graphite::Refusal` names; the rest of the run is shaped, and a run whose description cannot be taken is shaped by the face's `cmap` and `hmtx` alone. The justification passes do not run, and a justified line takes its slack in its spaces | Rulings 1 and 10: every count a description states is bounded and every refusal named; justification through a face's levels waits on FT-07e's justify call (FT-07d.13) | [shaping](../design/shaping.md), *Graphite shaping*; [ROADMAP](../ROADMAP.md) FT-07d |
 | An AAT table this crate does not run, on a face with no readable `GSUB` or `GPOS`: a `mort` with no `morx` or `Silf`, a `morx` it cannot read — a version other than 2 or 3, or a header cut short — or a `kerx` it cannot read — a version other than 2, 3 or 4, or a header cut short; and, in a run shaped at a size, a `trak` it cannot read — a version other than 1.0, a format other than 0, or data past the table | `tinker_pdf_shape::Warning::TableNotRun { table: mort }`, `{ table: morx }`, `{ table: kerx }` or `{ table: trak }`, each once a run; the run is not substituted, not kerned or not tracked by that table — shaped by the face's `cmap` and `hmtx` alone where it was the face's only one | `mort`, the table `morx` extends, is a stated non-goal and stays refused, and a face carrying both is shaped through its `morx`, the manual having it ignore the `mort`; a `morx`, `kerx` or `trak` that cannot be read names nothing to run; a face carrying `GSUB` or `GPOS` as well shapes through them as before | [shaping](../design/shaping.md), *AAT shaping*; [ROADMAP](../ROADMAP.md) FT-07c |
+| A `FeatureVariations` this crate does not read — a major version other than 1, or past its table — and a record it cannot read at a position: a condition of a format other than 1, a condition on an axis past the face's, a set or a condition past the table, or a matching record's substitution table of another major version, out of ascending order of feature index or naming an alternate table past it; and a selection that reads `Limits::max_variation_reads` entries | `tinker_pdf_shape::Warning::FeatureVariationsNotRead`, `VariationRecordRefused { record }` — the first record of a run — and `VariationBudgetExceeded`, each once a run; the table's features resolve through the next record that holds, or its feature list as written | The chapter has a condition of an unrecognised format fail its set, a record with an invalid axis index ignored and one whose substitution table's version is unsupported rejected; a walk a hostile table makes long is bounded (ruling 1) | [shaping](../design/shaping.md), *Variation-aware shaping* |
+| An `fvar` or `avar` the variation reader refuses, on a face whose `GSUB` or `GPOS` carries a `FeatureVariations` or whose `GDEF` carries an item variation store | `tinker_pdf_shape::Warning::VariationDataRefused { table: fvar, error }`, once a run; the face is shaped as one that does not vary | FT-05 draws such a face at its default, and its variation data has no axes to be read against | [shaping](../design/shaping.md), *Variation-aware shaping* |
 | A `kerx` attachment action naming a glyph's control points — or its anchor points where the face carries no `ankr` — on a CFF face | `tinker_pdf_shape::Warning::NoControlPoints`, once a run; the glyph is not attached | A CFF face's outlines are not numbered points, so there is no point to put on another; coordinates and `ankr` anchors attach on it | [shaping](../design/shaping.md), *AAT shaping* |
 | A CFF that calls a subroutine it does not carry, whose subroutine calls itself, or that declares `CharstringType 1`; or one whose flattening a kept glyph refuses — a run that meets the reader's stack, transient-array, depth or operation bound, that does not end in `endchar` or reads past it or past the end of a body, a flattened charstring past 65 535 bytes, or flattened charstrings past the program's own length | `SubsetRefusal::ProgramNotRebuildable`; the whole face is embedded | Each needs the subsetter to invent what the font meant, and a broken subset renders *almost* right | this page |
 | A CFF subset that comes out no smaller than the face | `SubsetRefusal::SubsetNotSmaller`; the whole face is embedded | A producer's own subset has nothing left to remove, and the face is also the one it tested | this page |
@@ -2994,6 +3019,21 @@ corpora already vendored here. So every name stays on the list.
   truncation and single-byte change read without a panic; and the `shape`
   fuzz target's `JSTF` seed, `fuzz/corpus/shape/jstf-every-structure`,
   replayed through both of its paths and held to the writer's bytes.
+- `crates/tinker-pdf-shape/tests/synthetic.rs`'s feature variations, over
+  tables the test writes with `tests/variation_face`: in `GSUB` and `GPOS`,
+  the record a position selects — inside a range, on either bound, outside
+  it, records tried in order, a universal record and one substituting
+  nothing ending the walk, a coordinate past those given at its default —
+  and a table of no variations and a face of no axes unchanged at any
+  coordinates; each refusal named — a condition of another format, an axis
+  past the face's, a substitution table of another version or out of order,
+  a table of another version or past its table, a record count past it, the
+  reading allowance spent — and a refused `fvar`; and `rvrn` first and its
+  single substitutions alone, in a plan the caller names, whatever the
+  settings, and through the first record tagged `rvrn` where the language
+  system names none. The `shape` fuzz target places every layout at each
+  axis's minimum, default and maximum, its seed
+  `fuzz/corpus/shape/feature-variations`.
 - `crates/tinker-pdf-shape/tests/person_written.rs` — the person-written
   bar, with no case delivered: its `RAN` line says so and `PERSON_WRITTEN`
   is empty. Its comparison is held by `SHARAN-1/1` written into the format

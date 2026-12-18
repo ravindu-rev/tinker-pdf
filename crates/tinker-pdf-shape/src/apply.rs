@@ -86,6 +86,9 @@ pub(crate) struct Runner<'a, 'g> {
     /// (`docs/design/shaping.md`, *What a cluster confines*). See
     /// [`Runner::per_syllable`].
     confined: bool,
+    /// The one lookup type this run applies, where it applies one: `rvrn`'s
+    /// single substitutions ([`Runner::with_kind`]).
+    kind: Option<u16>,
     /// Whether this run is a question asked of the face rather than a stage
     /// of a run ([`would_substitute`]), which the tests' records of a run's
     /// probes and of its lookups leave out.
@@ -531,9 +534,17 @@ impl<'a, 'g> Runner<'a, 'g> {
             mask: !0,
             covered: &[],
             confined: true,
+            kind: None,
             #[cfg(test)]
             asking: false,
         }
+    }
+
+    /// The same runner, applying only the lookups of type `kind`, their
+    /// extensions followed, and passing over the rest in silence.
+    pub(crate) const fn with_kind(mut self, kind: u16) -> Self {
+        self.kind = Some(kind);
+        self
     }
 
     /// The same runner, passing over what `covered` says the lookups of
@@ -757,6 +768,9 @@ impl<'a, 'g> Runner<'a, 'g> {
         self.mask = mask;
         let skipper = self.skipper(&lookup);
         let kind = self.resolved_kind(&lookup, index);
+        if self.kind.is_some_and(|only| only != kind) {
+            return;
+        }
         // Reverse chaining single substitution is the one lookup the
         // specification requires be applied from the end of the run: its
         // lookahead is the text it has not rewritten yet, so a forward pass
@@ -1853,7 +1867,8 @@ pub(crate) fn would_substitute(
 /// The lookups `features` list under `script` and `language`, in lookup-list
 /// order and each once, every one reaching every glyph: the script's own
 /// language system or `DFLT`'s, as [`LayoutTable::lookups_for`] falls back,
-/// and without the required feature it adds.
+/// each feature resolved through the table's `FeatureVariations` record
+/// ([`LayoutTable::feature`]), and without the required feature it adds.
 fn named_lookups(
     gsub: &LayoutTable<'_>,
     script: Tag,
@@ -1871,13 +1886,16 @@ fn named_lookups(
     let list = gsub.features();
     let mut lookups: Vec<(u16, u32)> = Vec::new();
     for n in 0..lang.len() {
-        let Some(index) = lang.feature(n).map(usize::from) else {
+        let Some(index) = lang.feature(n) else {
             continue;
         };
-        if !list.tag(index).is_some_and(|tag| features.contains(&tag)) {
+        if !list
+            .tag(usize::from(index))
+            .is_some_and(|tag| features.contains(&tag))
+        {
             continue;
         }
-        let Some(feature) = list.get(index) else {
+        let Some(feature) = gsub.feature(index) else {
             continue;
         };
         for k in 0..feature.len() {
