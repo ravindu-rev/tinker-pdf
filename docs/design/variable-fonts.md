@@ -42,8 +42,9 @@ books.
 
 - **`FeatureVariations` and GSUB/GPOS variation indices.** Substituting
   features by region and moving GPOS values, anchors and ligature carets by
-  `GDEF`'s item variation store are FT-07a's, which depends on this row and
-  reuses its numeric model and its item variation store as they stand.
+  `GDEF`'s item variation store are FT-07a's ([shaping](shaping.md),
+  *Variation-aware shaping*), which depends on this row and reuses its
+  numeric model and its item variation store as they stand.
 - **Multiple-master Type 1** (FT-10). Its blend design is not OpenType's;
   [type42-and-multiple-master](type42-and-multiple-master.md) is its design.
 - **An instance chosen for a host-supplied face from its request's weight.**
@@ -371,7 +372,7 @@ Static Instance Fonts').
 | `head` | the font bounding box the glyphs' union, `checkSumAdjustment` rewritten |
 | `VORG` | the `VVAR` origins rounded |
 | `CFF2` | replaced by `CFF ` (FT-05.11, below) |
-| everything else — `cmap`, `name`, `fpgm`, GSUB, GPOS, GDEF, `BASE`, `JSTF`, `MATH`, `COLR`, `CPAL`, `kern`, and tables this reader does not know | copied as they are; GSUB, GPOS and GDEF keep their variation data unapplied, which is FT-07a's |
+| everything else — `cmap`, `name`, `fpgm`, GSUB, GPOS, GDEF, `BASE`, `JSTF`, `MATH`, `COLR`, `CPAL`, `kern`, and tables this reader does not know | copied as they are; GSUB, GPOS and GDEF keep their variation data unapplied, which the shaper applies at the instance's coordinates ([shaping](shaping.md), *Variation-aware shaping*) |
 
 The table directory's checksums are rewritten. The instance at the default
 location keeps every default outline and metric: a face with no region whose

@@ -48,6 +48,12 @@ covers the producing half of the engine only.
   coverage holds, built once per face and feature set and kept beside the
   face's bytes, so a paragraph pays for its table walks once rather than
   once per run and per glyph — *Lookup plans and coverage indexes* below.
+- **Variation-aware shaping** (FT-07a): a variable face shaped at an
+  instance — the normalised coordinates FT-05 draws it at — its
+  `FeatureVariations` selecting feature tables in `GSUB` and `GPOS`, `rvrn`
+  run first, `GDEF`'s item variation store moving value records, anchors and
+  ligature carets, and its runs' advances the instance's — *Variation-aware
+  shaping* below.
 - **Vertical shaping** (FT-07b): a top-to-bottom direction; each character's
   orientation by UAX #50's `Vertical_Orientation` in the itemizer; the
   vertical feature plan for an upright run; vertical metrics from `vhea`,
@@ -79,9 +85,6 @@ covers the producing half of the engine only.
 - **AAT (`morx`) tables.** OpenType Layout only; a face carrying only
   `morx` shapes as if unshaped. [ROADMAP](../ROADMAP.md) row FT-07c, whose
   design is the *AAT shaping* section below.
-- **Variation-aware shaping.** `fvar`/`avar`/`HVAR` deltas are not applied
-  to GPOS values. [ROADMAP](../ROADMAP.md) row FT-07a, with variable fonts
-  themselves FT-05.
 - **Laying a line out vertically.** `writing-mode` and vertical lines in
   books are [ROADMAP](../ROADMAP.md) row CD-01's, and nothing here lays a
   line out vertically: breaking a column, the progression of columns across a
@@ -1191,6 +1194,461 @@ name.
 | An inserted dotted circle reaches extracted text | It carries its cluster's offset and no text of its own, and is drawn inside a span whose `/ActualText` is empty; `shaped_creation.rs` extracts the typed text in both builds, beside a typed U+25CC too |
 | The 31-character cut splits a cluster a reader would not | It is the specification's practical maximum; no case in either corpus comes near it |
 
+## Variation-aware shaping
+
+*For ROADMAP row FT-07a.* A variable face carries one design and the data that
+moves it ([variable-fonts](variable-fonts.md)), and two parts of that data are
+its layout tables': a `FeatureVariations` table in `GSUB` or `GPOS` replaces
+a feature's lookups in a region of the design space, and `GDEF`'s item
+variation store moves the `GPOS` values, anchors and ligature carets that name
+a delta set. A run of such a face is shaped at an instance — the coordinates
+FT-05 draws the face at — by applying both, and its advances are the
+instance's. The rules are read from OpenType 1.9.1: *OpenType Layout Common
+Table Formats* ('FeatureVariations table', 'Device and VariationIndex
+tables'), the `GPOS` and `GDEF` chapters' sections on font variations, the
+`fvar` chapter, the feature registry's `rvrn` and the *OpenType Font
+Variations Overview*; from no implementation (ruling 21). The arithmetic is
+FT-05's numeric model, called as it stands.
+
+### Scope
+
+- **Coordinates in** (FT-07a.4): `Shaper::with_coordinates`, the normalised
+  2.14 coordinates FT-05's `Location` holds, after `avar`, one an axis in
+  `fvar`'s order.
+- **`FeatureVariations`** (FT-07a.2) in `GSUB` and `GPOS`: which record a
+  position selects, every condition format the edition defines, and the
+  feature tables its substitution table replaces, wherever the crate resolves
+  a feature; and **`rvrn`**, the registry's required variation alternates.
+- **`VariationIndex` deltas** (FT-07a.3) in value records, anchors and
+  ligature carets, from `GDEF`'s item variation store, in integers.
+- **A run's advances at the instance** (FT-07a.4): `HVAR`'s, or a `glyf`
+  face's phantom points', as a static instance's `hmtx` carries them.
+- **The producers** (FT-07a.5): every path that draws a variable face at an
+  instance shapes what it draws at the same coordinates.
+- **The proof**: the fuzz targets at the edges of the design space, the
+  fingerprint (FT-07a.6), the speed row (FT-07a.7a, FT-07a.7b) and H-64's
+  person-written expectations (FT-07a.8).
+
+### Non-goals
+
+- **Hinting `Device` tables.** A `Device` table, `deltaFormat` 1, 2 or 3,
+  corrects a value at one pixel size, and this crate's output is in font units
+  with no size to evaluate one at; it moves nothing, as in a face that does
+  not vary. The chapter puts `Device` tables in non-variable fonts and
+  `VariationIndex` tables in variable ones ("variable fonts cannot use device
+  tables"), so a variable face's values are all reached.
+- **Anchor and caret format 2**, a contour point: the crate reads no outline,
+  and the `GPOS` chapter asks a variable font to state every varied position
+  "directly as X and Y values", which formats 1 and 3 are.
+- **AAT's `kerx` variation vectors**, a subtable's `tupleCount` above 0: the
+  AAT row's FT-07c.21 (*AAT shaping*, *Variation vectors*), which reads them
+  at the coordinates this section threads through the shaper. A `morx` and a
+  `trak` carry no variation data.
+- **A Graphite run's metrics at an instance.** A Graphite description states
+  no variation data, and a run the shaper takes through a face's passes reads
+  the face's own `hmtx` and `glyf`. A producer shapes the static instance it
+  draws (*The producers*), whose `hmtx` and `glyf` are the instance's, so a
+  book's Graphite run at an instance is set at the instance's advances and
+  boxes.
+- **A column's metrics at an instance.** An upright run's advance heights
+  and origins from `VVAR` are FT-07b.7's; until then an upright run of a
+  variable face takes its varied lookups and `GPOS` deltas over the default's
+  `vmtx`.
+- **`MVAR` and `BASE`**: neither holds a quantity a run is shaped by. `JSTF`
+  names lookups by index, which no feature variation reaches, and its
+  `JstfMax` lookups' values take their deltas through the runner below when
+  FT-07e.3 runs them.
+
+### Design
+
+#### The coordinates, and the axes they are read on
+
+`Shaper::with_coordinates(&[i16])` takes the coordinates FT-05's
+`DesignSpace::location` gives (`Location::coordinates`): one 2.14 value an
+axis, in `fvar`'s order, already through `avar` — "this exact value must be
+used when comparing with axis range values specified in a condition table"
+(overview, 'Coordinate Scales and Normalization'). A coordinate past the end
+of the slice is the axis's default, zero, as a `Location` reads one. The
+shaper reads nothing about user coordinates: normalising is FT-05's, once.
+
+A face's axes are its `fvar`'s, read by `DesignSpace::read` — the variation
+crate's one reader of the table. Three faces are not variable, and their
+variation data is not read: one whose `fvar` has no axes, which the `fvar`
+chapter says "must be treated as a non-variable font; any variation-specific
+tables or data is ignored"; one whose `fvar` or `avar` the reader refuses,
+which FT-05 draws at its default; and one with no `fvar` shaped with no
+coordinates. The `GPOS` chapter says the same of a value: "A VariationIndex
+table will be ignored ... if the font is not a variable font". A refused
+`fvar` is named where it matters — where the face's `GSUB` or `GPOS` carries a
+`FeatureVariations` or its `GDEF` a store, or coordinates were given
+(`Warning::VariationDataRefused`, `table` `fvar`).
+
+**A face with no `fvar` given coordinates** is read as an instance of a
+design space of as many axes as coordinates. That is a static instance FT-05's
+instancer wrote: it drops `fvar`, `gvar` and `HVAR` and copies `GSUB`,
+`GPOS` and `GDEF` as they are, their variation data unapplied
+([variable-fonts](variable-fonts.md), 'The static instancer'), so its layout
+tables are its source's, its axes its source's, and its `hmtx` and outlines
+already the instance's. Shaped at the coordinates it was written at, its
+lookups are selected and its values moved exactly as the source's are; that
+is how the producers shape (*The producers*).
+
+#### No coordinates
+
+**Shaping with no coordinates is shaping the face as it stands: its values as
+written, no delta applied, `hmtx`'s advances — and its feature variations at
+the default instance**, the zeros a `Location` reads for every axis. The
+second half is the specification's: the default instance is a position in
+the design space like any other, and the first record whose conditions hold
+there is selected. So **a record whose conditions hold at the default starts
+applying wherever a variable face is shaped, form fields included** —
+`fill.rs` shapes a field's value in the program the PDF embeds, which names
+no instance, and that program's records holding at the default select
+their feature tables there. No committed face carries such a record. The
+first half is how FT-05 draws a face it is given no instance of: an embedded
+variable face, and a book's run at its face's default, draw the face's
+tables as they are, and a region whose peak is zero on every axis — which
+FT-05's model applies at the default location — moves a value only where
+coordinates are given, as it moves an outline only in a static instance.
+
+#### Which record a position selects
+
+A `GSUB` or `GPOS` of version 1.1 carries a `FeatureVariations` at its
+`Offset32` (chapter 2, 'FeatureVariations table'). Each table selects its
+own record, at the run's coordinates or the default's, once a run:
+
+1. **The table.** `majorVersion` 1; any other is not read, its features
+   resolved through the feature list as written
+   (`Warning::FeatureVariationsNotRead`). A minor version is a compatible
+   extension and is read.
+2. **The order.** "Condition sets are evaluated in order ... When the first
+   match is found, the corresponding feature table substitution table is
+   used"; records are read in their array's order and the walk stops at the
+   first that is used.
+3. **A condition set.** A `conditionSetOffset` of 0 "is treated as the
+   universal condition: all contexts are matched", and a set of no conditions
+   "matches all contexts". The conditions of a set "are conjunctively related
+   (boolean AND)", read in order, the set failing at the first that fails.
+4. **The condition formats.** The edition defines one: "Currently, one
+   format is defined: ConditionTableFormat1". Format 1 names an axis by
+   index and holds when "the currently-selected variation instance has a
+   value for the given axis that is greater than or equal to the
+   filterRangeMinValue, and that is less than or equal to the
+   filterRangeMaxValue": `min ≤ c ≤ max` on the 2.14 integers, **a
+   coordinate on either bound holding**. An `axisIndex` at or past the
+   face's axis count makes the record "ignored". Any other format: "it
+   should fail to match the condition set, but continue to test other
+   condition sets". Each of these two, and a condition table whose bytes run
+   past the table, is a condition the crate cannot read: its set fails, the
+   walk goes on, and the first such record of the run is named
+   (`Warning::VariationRecordRefused`).
+5. **The substitution table.** A record whose set matches is a candidate. A
+   `featureTableSubstitutionOffset` of 0 means "no substitutions are made":
+   the record is used, and replaces nothing. Otherwise its table's
+   `majorVersion` must be 1 — "If the version of the FeatureTableSubtitution
+   table is not supported, then this feature variation record is rejected and
+   processing will move to the next feature variation record" — and its
+   records must be in "increasing order of the FeatureIndex values, and no
+   two records may have the same FeatureIndex value", each alternate feature
+   table inside the table; a candidate that breaks either is rejected and
+   named the same way, the walk going on.
+6. **None selected.** Where no record is used, the feature list's tables
+   apply, which the chapter says of "conditions [that] do not match any of
+   the conditions for variation".
+
+#### What a record replaces
+
+A selected record's substitution table revises "the set of feature tables
+obtained by default via the LangSys table": for each feature index a
+language system names, its records are read in order, the first whose
+`featureIndex` is the index replacing that feature's table with "the
+alternate feature table at the offset given in the record", a record of a
+higher index ending the search with no substitution. The tag, and a
+language system's required feature, stay as they are: "An alternate feature
+table maintains the same feature tag association as the default feature
+table". Since the records are ascending, the search is a bisection.
+
+`LayoutTable::feature(index)` answers a feature index through the table's
+selected record, and every place the crate resolves a feature reads it:
+`lookups_for_masked` — every substitution stage, positioning, `rvrn`, the
+vertical alternates' and `valt`'s probes — and the OpenType Indic model's
+probe of a face's forms (`Layout::would_substitute`). A `Plans` entry is a
+function of the record as of the rest of its key, so the record selected is
+part of a plan's key; a lookup's coverage index is not, the lookup list
+being the same at every position.
+
+`Layout::at(coordinates, limits)` is where a layout is placed: it selects
+each table's record and keeps the coordinates for positioning. A `Layout`
+read by `Layout::parse` and never placed resolves its features through the
+feature list as written; `Shaper::shape` places its layout at the run's
+coordinates, or the default's, before anything is resolved.
+
+#### `rvrn`
+
+The registry's 'Required Variation Alternates': "Application of the 'rvrn'
+feature is mandatory in implementations that support OpenType Font Variations
+whenever a variable font is in use", it "should be processed early in GSUB
+processing, before application of the localized forms feature or features
+related to shaping of complex scripts or discretionary typographic effects",
+and "only single substitution (GSUB type 1) lookups are processed; any other
+lookup types are ignored". So, for a variable face:
+
+- **`rvrn` is a stage of its own, before every other `GSUB` stage**: after
+  the mapping — `cmap`, the variation selectors, and the dotted circle under
+  a broken cluster's mark — and before the OpenType Indic model puts its
+  syllables in place, whose probes then see the alternates. Every plan takes
+  it, the plan a caller names with `Shaper::with_features` included, and no
+  setting removes it: the registry has it "not directly exposed to user
+  control".
+- **Its lookups** are the features tagged `rvrn` that the run's language
+  system names, resolved through the selected record as every feature is,
+  and not its required feature, which the stages after it run. Where that
+  language system names none, the first feature record tagged `rvrn` in the
+  feature list: the registry's record for "language-independent results",
+  which it asks a face to put first. A lookup whose type, once its
+  extension is followed, is not 1 is passed over in silence, as the registry
+  says.
+- **A face that does not vary** runs no `rvrn`, and `GPOS` never runs one.
+
+#### Deltas, in integers
+
+A delta is FT-05's: the store `ItemVariationStore::parse` reads from `GDEF`'s
+`itemVarStoreOffset` (version 1.3), its region scalars at the coordinates
+`ItemVariationStore::region_scalars` computes once a run (the model's step
+6), and a delta set's net adjustment, its row of deltas each times its
+region's scalar summed exactly in 16.16 (steps 7 and 8), which
+`ItemVariationData::delta` computes — the one evaluator, which
+`ItemVariationStore::delta` itself calls, so the shaper has no twin of it. A
+value is its `FWORD` plus its net adjustment, **rounded once to whole font
+units, a half rounding toward +∞** — `floor(v + ½)`, the model's step 9, the
+rounding a static instance writes with — so the crate keeps
+`#![deny(clippy::float_arithmetic)]` and adds no number a float made. The
+overview's "rounding should be done only when the final result is used" is
+read item by item: each value a `VariationIndex` names is an item, and its
+final result is the integer the value record, anchor or caret applies.
+
+- **What adds nothing**: a `VariationIndex` naming the delta set
+  `0xFFFF`/`0xFFFF`, "no variation"; one whose outer index names a NULL data
+  subtable; a `Device` table of a hinting format, or of a format the chapter
+  reserves; and every value of a face that does not vary, or of one shaped
+  with no coordinates.
+- **What is refused**: a store the reader refuses — a format other than 1,
+  a region list or subtable past the store, 32 768 regions or more — or
+  whose region list's axis count is not the face's; and a delta set past
+  the store — an outer index past its subtables, an inner one past a
+  subtable's rows. Each adds nothing, and the first of a run is named with
+  the reader's own reason (`Warning::VariationDataRefused`, `table` `GDEF`).
+
+`Deltas` is the evaluator, public because a caret is read by a consumer:
+`Layout::deltas` makes one at a placed layout's coordinates,
+`Deltas::adjustment` answers what a `Device` or `VariationIndex` table adds
+to the value it is attached to, and `Deltas::warnings` says what it
+refused. It keeps each data subtable as first read, so a subtable's region
+indices are read once a run.
+
+#### Where a delta applies
+
+- **Value records** (`GPOS`, 'ValueRecord'): each of `XPlacement`,
+  `YPlacement`, `XAdvance` and `YAdvance` whose format bit `0x0010`,
+  `0x0020`, `0x0040` or `0x0080` names a table takes that table's delta,
+  the offset measured "from beginning of the immediate parent table
+  (SinglePos or PairPosFormat2 lookup subtable, PairSet table within a
+  PairPosFormat1 lookup subtable)". A device bit set where its value's bit is
+  not adds the delta to a value of zero — the record states the adjustment
+  and nothing else. The record then adds as any value record adds, along a
+  line and down a column alike: single and pair adjustments, and every
+  contextual rule that reaches them.
+- **Anchors** of format 3 (`GPOS`, 'Anchor format 3'): `xCoordinate` and
+  `yCoordinate` each take the delta of the table its offset names, "from
+  beginning of Anchor table": every attachment — cursive entry and exit,
+  mark to base, mark to ligature and mark to mark — meets the varied
+  anchors.
+- **Ligature carets** of format 3 (`GDEF`, 'CaretValueFormat3'): its
+  `coordinate` takes the delta of the table its `deviceOffset` names, "from
+  beginning of CaretValue table". `Caret::at(&mut Deltas)` gives a caret's
+  position at the instance; nothing in the crate places a caret, so the
+  consumer asks.
+- **`JstfMax`** lookups run through the same runner, so their values take
+  the same deltas (*Justification*).
+
+#### A run's advances
+
+The advances are filled after substitution, from **the instance's
+metrics**: `hmtx`'s advance plus `HVAR`'s advance delta, through its
+advance map or the glyph id as its implicit inner index (FT-05's
+`Hvar::advance_index`), evaluated as a `GDEF` delta is; where the face has no
+`HVAR`, a `glyf` face's phantom points moved by `gvar` there
+(`glyf::phantom_points_at`), the second's x less the first's — which is
+FT-05's rule, "The phantom points give the advance and side bearings where
+`HVAR` is absent"; and where it has neither, `hmtx`'s. The 16.16 sum is
+rounded once, a half rounding toward +∞, and held to 0 to 65 535 as an
+`hmtx` entry is: so **a run at an instance takes the advances the static
+instance FT-05 writes there carries**, which a test holds glyph by glyph. A
+phantom-point advance is computed once a glyph a run. `HVAR` refused, a
+`gvar` refused, or a glyph's phantom points refused gives `hmtx`'s advance and
+is named once a run (`Warning::VariationDataRefused`, `table` `HVAR` or
+`gvar`). The advance fill is shared by a run shaped through OpenType Layout
+and one shaped through a face's AAT chain or its `kerx`; an upright run's is
+`vmtx`'s (FT-07b.7). With no coordinates the advances are `hmtx`'s.
+
+#### The producers
+
+**A producer shapes what it draws, at the coordinates it drew it at.**
+
+- **Books** (FT-05.15): a run whose face varies is drawn in the static
+  instance `FaceSet::instance_for` wrote, and that instance keeps the
+  coordinates it was written at (`EmbeddedFace::coordinates`, empty for a
+  face the book declared). Measuring a run (`BookMetrics`), drawing it
+  (`epub/paint.rs`) and drawing an SVG image's text in a book face
+  (`epub/svg.rs`) each make their shaper over the face they draw with those
+  coordinates. So the run's lookups are the variable face's at the instance,
+  its advances the instance's `hmtx`, and a Graphite or AAT run the
+  instance's metrics; and what was measured is what is drawn, one shaper
+  answering both.
+- **Documents** (FT-05.12): `shaping::at_instance(program, &FontInstance)`
+  writes the static instance `DocumentBuilder::add_cid_font_at` embeds — the
+  same bytes, the instancer being deterministic — and gives it with its
+  coordinates. A caller registers that program and shapes it at those
+  coordinates through `shaping::write_run`; or registers the variable
+  program with `add_cid_font_at` and shapes it at the same coordinates, which
+  for a run of OpenType Layout gives the same glyphs and positions, since the
+  static instance's `hmtx` is the advances the variable face takes there.
+- **Form fields** shape the program a PDF embeds, which has no instance,
+  with no coordinates; their variation records at the default apply as *No
+  coordinates* says.
+
+#### Bounds
+
+Ruling 1 bounds the work a hostile face can ask for, in `Limits`:
+
+- **`Limits::max_variation_reads`**: how many entries of a face's variation
+  data one reader may read in a run. The readers are each table's selection
+  — a record, a condition and a substitution record counting one each —
+  `GDEF`'s store and `HVAR`'s — each region's axis, each region index of a
+  data subtable and each delta of a row counting one — and the phantom
+  points, each a glyph's decoded point deltas, as FT-05 counts them. Each
+  reader reads under its own allowance, so a run reads at most five times
+  it: two selections, two stores and the phantom points. **One million, or
+  four thousand a glyph where that is more**, scaled by
+  `Limits::for_glyphs`: a shipped face's selection reads a few dozen
+  entries, its store a few thousand a run, and a phantom point a few
+  thousand a glyph. Past it the reader stops where it stands — a selection
+  selects no record and the feature list's tables apply, a store and the
+  phantom points add nothing more — and names the table once
+  (`Warning::VariationBudgetExceeded`).
+- **FT-05's own bounds** hold underneath: fewer than 32 768 regions, 64
+  axes, every subtable and row inside its store, each glyph's point deltas
+  under `MAX_GLYPH_DELTA_WORK`.
+- **The warnings** are one a table a run for each kind, the first: a face
+  that refuses a hundred thousand delta sets is named once, so the warning
+  list, which the crate keeps free of repeats, cannot become the denial of
+  service.
+
+A substitution table's records, which a lookup bisects, are checked ascending
+once a run under the same allowance, so a table of 65 535 records costs a
+run its walk once and each feature a bisection.
+
+#### Warnings
+
+| Warning | Fires where |
+| --- | --- |
+| `FeatureVariationsNotRead { table }` | the table's `FeatureVariations` is of another major version, or its header runs past the table |
+| `VariationRecordRefused { table, record }` | the first record of a run's selection whose condition cannot be read or whose substitution table is rejected |
+| `VariationDataRefused { table, error }` | the first refusal of a run by the variation reader of `fvar`, `GDEF`'s store, `HVAR` or `gvar`, with its `VariationError` |
+| `VariationBudgetExceeded { table }` | the reader of that table's variation data reached `Limits::max_variation_reads` |
+
+#### What H-64's person writes for (FT-07a.8)
+
+A case of *Person-written expectations*' format, with this section's two
+keywords, by the format's extension rule:
+
+| Case keyword | Value | Required |
+| --- | --- | --- |
+| `instance` | the instance the case is shaped at, as user coordinates, `wght=700 wdth=75`, each a tag of four characters and a decimal number; FT-05 normalises them through the face's `fvar` and `avar` (`DesignSpace::location`), a named instance written as its coordinates | yes |
+| `verifies` | what the case verifies, one of `gsub-variations`, `gpos-variations`, `single`, `pair` and `anchor` | yes |
+
+The bar is `tests/variations.rs`'s `person_written_expectations_hold`, which
+reads `data/variations`' cases, shapes each at its instance as a consumer
+does and compares it as the format says, and asserts how many cases verify
+each of the five, so a set that shrinks cannot read as one that passes.
+
+### Milestones
+
+1. **FT-07a.1, this section.** Its exit is the section.
+2. **FT-07a.2, feature variations.** `synthetic.rs`:
+   `feature_variations_substitute_where_their_conditions_hold`, in place of
+   `feature_variations_are_surfaced_and_not_applied` — in `GSUB` and in
+   `GPOS`, inside a record's ranges its alternate feature runs, on each bound
+   of a range it runs, outside them the default feature, a universal record
+   and a record that substitutes nothing end the walk, and a face with no
+   variations is unchanged at any coordinates;
+   `a_condition_this_crate_cannot_read_fails_its_set_and_is_named` (another
+   format, an axis past the face's, a substitution table of another version
+   or out of order, the budget reached); and
+   `rvrn_runs_first_and_only_its_single_substitutions`. The `shape` fuzz
+   target resolves features at each axis's minimum, default and maximum, and
+   its seed `fuzz/corpus/shape/feature-variations` is written by
+   `write_the_fuzz_seeds`.
+3. **FT-07a.3, the deltas.** `synthetic.rs`:
+   `variation_deltas_move_values_anchors_and_carets` — a single and a pair
+   adjustment, a mark's and a base's anchors and a caret, each moved by the
+   delta the test computes from the store's regions at three instances, and
+   not at all at the default or with no coordinates;
+   `a_hinting_device_table_moves_nothing`; and
+   `a_delta_set_past_the_store_adds_nothing_and_is_named`. `aots.rs` and
+   `text_rendering.rs` unchanged; the `shape` fuzz target positions at its
+   three positions, its seed `fuzz/corpus/shape/variation-deltas`.
+4. **FT-07a.4, the shaper at an instance.** `tests/variations.rs`:
+   `a_run_at_an_instance_takes_its_advances_and_its_varied_lookups` — a
+   synthetic variable face shaped at named and arbitrary instances gives the
+   glyphs FT-07a.2 selects and the positions the test computes from its
+   `HVAR` and the deltas, and with no coordinates shapes as the face stands;
+   `a_run_at_an_instance_takes_its_static_instances_advances` — every
+   glyph's advance at three instances is the `hmtx` advance of the static
+   instance `tinker_pdf_font::instantiate` writes there, through `HVAR` and
+   through phantom points, and the static instance shaped at the same
+   coordinates gives the same run; and
+   `a_face_with_no_variation_data_is_shaped_as_it_stands_at_any_coordinates`.
+   The `shape_text` fuzz target shapes each paragraph at its face's
+   extremes too.
+5. **FT-07a.5, the producers.** `shaped_creation.rs`'s
+   `a_run_at_an_instance_is_drawn_where_it_was_shaped` and `epub_shaped.rs`'s
+   `a_variable_face_is_measured_and_drawn_at_its_instance`: a pair whose
+   kerning varies sits where the test computes for the instance in the
+   written PDF, and the line's measured width equals its drawn one; in the
+   default and `bundled-fonts` builds; `epub_shaped.rs`'s
+   `the_shaped_page_renders_to_the_bytes_it_always_did` unchanged, and
+   `fill.rs` unchanged.
+6. **FT-07a.6, the fingerprint.** `fingerprints.rs`'s
+   `varied_shaping_is_stable_across_targets`: synthetic variable faces with
+   feature variations, varied `GPOS` and `HVAR` shaped at several instances,
+   checked for how much they shaped and moved before hashing, folded into
+   `VARIED`, on Linux, Windows and `wasm32-wasip1`; `SHAPING` and `BIDI`
+   unchanged; `xtask/src/determinism.rs`'s roster names the test.
+7. **FT-07a.7a and FT-07a.7b, the speed row.** `shape a paragraph at a
+   variable instance` in MS-04's fonts group, held to one list with
+   `baseline.json` by `xtask/src/bench.rs`'s
+   `the_committed_baseline_agrees_with_the_tree`, its figure taken in the
+   timing phase.
+8. **FT-07a.8, the person's expectations** (with H-64).
+   `tests/variations.rs`'s `person_written_expectations_hold` passes every
+   case under `crates/tinker-pdf-shape/data/variations`, the count of each
+   `verifies` value asserted; `docs/features/fonts.md` names each feature's
+   cases and who wrote them.
+
+### Risks
+
+| Risk | Mitigation |
+| --- | --- |
+| A coordinate on a range's bound is read the other way round | The chapter's comparison, `≥` its minimum and `≤` its maximum, on the exact 2.14 value FT-05 stores, never a fraction; FT-07a.2's test puts a coordinate on each bound |
+| Two evaluators of the store disagree in the last bit — the shaper's and FT-05's, or a run's advances and its static instance's `hmtx` | One evaluator, `ItemVariationData::delta`, which FT-05's own `ItemVariationStore::delta` calls; one rounding; FT-07a.4 holds every advance at three instances to the static instance's `hmtx` |
+| A hostile store's region and delta-set counts, or a `FeatureVariations` of a million records, make the walk the denial of service | `Limits::max_variation_reads`, beside the crate's other ceilings, under FT-05's own bounds; a substitution table checked ascending once and bisected after; the `shape` and `shape_text` fuzz targets at the design space's edges |
+| Feature variations at the default change a variable face's shaping with no coordinates | Only where a record holds at the default, which the specification asks for; no committed face carries one, and `aots.rs`, `text_rendering.rs` and `SHAPING` do not move |
+| A producer measures one program and draws another | Every producer shapes the program it draws at the coordinates it drew it at; `shaped_creation.rs` and `epub_shaped.rs` compare the measured line with the drawn one |
+| A static instance's variation data applied where its source is unknown | Only where a caller gives coordinates; with none, a face without `fvar` is not variable, as the chapter has it |
+| Variation data applied to a face that does not vary | Read only where the face's `fvar` names axes or coordinates name them for a face with no `fvar`; a refused `fvar` is named and its data left alone |
+| The person-written bar is wired before a case exists, and reads as passing | Its count per feature is asserted, so an empty or shrinking set fails it (FT-07a.8, with H-64) |
+
 ## AAT shaping
 
 *For ROADMAP row FT-07c.* A face built for Apple's layout carries its
@@ -1213,7 +1671,8 @@ the text-rendering-tests sections the suite will run.
   insertion (5) — over the shared lookup tables and extended state tables.
 - **`kerx`** (FT-07c.11 to FT-07c.14): its pair formats 0, 2 and 6, its
   state-machine formats 1 (contextual kerning) and 4 (attachment), with
-  `ankr` and a glyph's TrueType points for format 4.
+  `ankr` and a glyph's TrueType points for format 4; and its variation
+  vectors at an instance (FT-07c.21).
 - **`trak`** (FT-07c.15, FT-07c.16): the normal track at the size the
   consumer passes.
 - **`feat`**: which feature settings are exclusive, read for the chain.
@@ -1227,10 +1686,8 @@ the text-rendering-tests sections the suite will run.
   as the manual has a face with both ignore `mort` ("If a font has both a
   'mort' table and a 'morx' (extended metamorphosis) table, the 'mort' table
   is ignored").
-- **`kerx` variation tuples** — a subtable whose `tupleCount` is above 0 —
-  are FT-07a's, and **vertical** `kerx` subtables and `trak`'s vertical data
-  FT-07b's; until those rows land each is refused by name where a run meets
-  it.
+- **Vertical** `kerx` subtables and `trak`'s vertical data are FT-07b's;
+  until that row lands each is refused by name where a run meets it.
 - **The `kern` table**, TrueType's original kerning table, whose format 1 is a
   state machine of its own encoding; no row here reads it.
 - **`ltag` and the Language Tag feature** (type 39): no run states a language
@@ -1453,8 +1910,9 @@ FT-07e, and changes no output here.
 length, a coverage and a `tupleCount`. Coverage `0x80000000` is vertical,
 `0x40000000` cross-stream, `0x20000000` variation, `0x10000000` the
 processing direction of formats 1 and 4, and the low byte the format. A
-subtable with a `tupleCount` above 0 in a version-4 table is refused by name
-(FT-07a), except one of format 4: "The value of the tupleCount field does not
+subtable with a `tupleCount` above 0 in a version-4 table holds variation
+vectors, refused by name until FT-07c.21 reads them (*Variation vectors*,
+below), except one of format 4: "The value of the tupleCount field does not
 affect the interpretation of a type 4 'kerx' subtable"; a vertical subtable
 runs in no line and is refused by name in an upright run (FT-07b); a format
 the chapter does not define is skipped and recorded. Subtables are additive and run in order, over the run in layout
@@ -1539,6 +1997,32 @@ does not say whether a shift carries to the glyphs after it.
   `Buffer::propagate_attachments`, as a `GPOS` mark's is, once every subtable
   has run, the marked glyph standing on either side of the attached one in
   the run.
+
+**Variation vectors** (FT-07c.21; the chapter's *Variation Font Support*). In
+a version-4 table a subtable whose `tupleCount` is 1 or more "does not
+include single kern values, but `tupleCount`-dimensional vectors of kerning
+values associated with the global tuples in the font's 'gvar' table": "The
+first value in the vector is the default kerning value for the glyph pair.
+The remaining values are deltas associated with one of the global
+coordinates", and "Any delta not explicitly present is set equal to 0".
+Formats 0 and 2 hold an offset from the subtable's start to the vector where
+they hold a value; format 6 an offset from its `kerningVectorOffset`, two
+bytes or four as `valuesAreLong` says; format 1's value list is a list of
+vectors, each popping one glyph, ended by a single `0xFFFF`. Format 4 is read
+as it is, and "the 'gvar' contain appropriate information to reposition the
+control points used in kerning": at an instance its control points are its
+glyphs' points moved by `gvar` there (`glyf::points_at`, beside
+`glyf::points`). A run shaped at coordinates (*Variation-aware shaping*)
+takes each vector's default plus each delta times the scalar of `gvar`'s
+shared tuple of its place — a peak, whose region is the one FT-05's model
+implies from a peak (`RegionAxis::from_peak`), its scalar the model's step 6
+— summed in 16.16 and rounded once, a half rounding toward +∞, as every
+varied value in this crate is; a run with no coordinates takes the default
+alone, a vector's delta past `gvar`'s shared tuples adds nothing, and a face
+with no `gvar` kerns by the defaults. The chapter's worked example — two axes,
+Skia's eight global coordinates, the vector `[100, 5, -10, -15, 20, 0, 0, -25,
+30]` at `wght` 0.4 and `wdth` −0.25 — gives 98.25, and the model's 2.14
+coordinates and 16.16 scalars give 98.2501…, which rounds to 98.
 
 #### `trak`
 
@@ -1722,6 +2206,15 @@ row here reads.
     `every_state_machine_is_held_to_its_worked_examples` — two for
     contextual substitution, one for ligatures, and H-142's fixtures for
     rearrangement, insertion and `kerx` formats 1 and 4.
+20. **FT-07c.21, variation vectors.** Exit, `aat.rs`:
+    `a_kerning_vector_is_its_default_plus_its_scaled_deltas` — the chapter's
+    worked example, and a vector of each of formats 0, 1, 2 and 6 at two
+    instances against the scalars the test computes from `gvar`'s shared
+    tuples — `a_kerning_vector_with_no_coordinates_kerns_by_its_default` and
+    `an_attachment_at_an_instance_takes_its_varied_points`, in place of
+    `a_variation_tuple_is_refused_by_name`; `glyf.rs`'s
+    `points_at_an_instance_are_the_points_moved_by_gvar`; `text_rendering.rs`
+    and the AAT fingerprint unchanged.
 
 ### Risks
 
@@ -2475,9 +2968,6 @@ justification", *TUGboat* 27(2), 2006.
   for elongations stacked in consecutive lines; each line is justified alone.
 - **Columns.** Justification of vertical text (FT-07b's columns) is not
   designed here.
-- **Variations.** A `JstfMax` lookup's values at an instance of a variable
-  face are FT-07a's, as every `GPOS` value's are; here they are read at the
-  default.
 
 ### Design
 
@@ -2577,7 +3067,9 @@ extend; it returns the justified run and the units it took, never more than
    less the original's.
 3. **`JstfMax`.** The priority's extension `JstfMax` lookups run over the
    re-shaped run, each value record at its full value, through
-   `apply::Runner` over their own lookup list. That is the most the priority
+   `apply::Runner` over their own lookup list — at an instance of a variable
+   face, each value with its delta, as every `GPOS` value's is
+   (*Variation-aware shaping*). That is the most the priority
    may add; "a text-processing client may choose to adjust a glyph's
    positioning by any amount from zero to the specified maximum", so when the
    width left is less, each glyph's adjustment is scaled to it in integers —

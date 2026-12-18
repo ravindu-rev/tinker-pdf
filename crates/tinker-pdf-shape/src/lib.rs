@@ -380,8 +380,8 @@ pub enum Warning {
     },
     /// A `kerx` subtable of a version-4 table whose `tupleCount` is above 0,
     /// its values vectors for a variable face's instances, so it was not
-    /// run: variable kerning is ROADMAP row FT-07a's, and refused by name
-    /// until it is (ruling 3).
+    /// run: variable kerning is ROADMAP step FT-07c.21's, and refused by
+    /// name until it lands (ruling 3).
     VariationKerningNotRun {
         /// The subtable.
         site: aat::Site,
