@@ -1166,13 +1166,34 @@ decided there (F1, F3) — a `flex` missing its `fd`, and one whose ends are one
 point, keep their curves — and returns the fitted outline.
 
 **Type 1** (FT-04c.6). The Private dictionary's keys are read with the same
-defaults. `hstem` and `vstem` record stems relative to the side bearing point,
-`hstem3` and `vstem3` record three stems and a group, othersubr 3 starts a
-region with the stems its subroutine declares, othersubrs 12 and 13 pass
-their groups, flex keeps its control parameter and is decided at the size
-(F2, F3), and `dotsection` stays the no-op it is (R5). `Type1::hinted_outline`
-returns the fitted outline; `Type1::outline` and `seac` composition keep
-their output.
+defaults, `LanguageGroup` kept as CFF keeps it and an array holding anything
+but numbers read as absent. `hstem` and `vstem` record stems relative to the
+side bearing point `hsbw` or `sbw` sets, a negative width declaring the
+range between the two numbers, so that an `hstem` whose range is 20 or 21
+units high is a ghost stem (S3); a stem declared again with the same edges,
+as a replacement declares the stems it keeps, is the stem declared first, so
+a group and a region name one stem by one bit. `hstem3` and `vstem3` record
+three stems, sorted by their positions as 6.4 sorts them, and a group.
+Region 0 holds the stems declared so far, and a stem declared after a
+region has drawn starts another holding it too (R3); othersubr 3 answers its
+argument in a hinted run, so the subroutine is called, and starts a region
+with the stems that subroutine declares (R1), where `Type1::outline` keeps
+answering the no-op subroutine 3. Othersubrs 12 and 13 pass their groups
+once a glyph: their calls' arguments read last call first, each call's in
+the order written, which is the order the supplement's pseudo stack pops
+them in (5015 2.3), the first stem of an `hstem` group from the side bearing
+point's `y` and of a `vstem` group from its `x`; each stem is resolved to the
+stem hint declared with its edges, a group naming a stem no hint declares is
+no group, and these groups come before the `hstem3` and `vstem3` ones, as
+they are declared first. Flex keeps its control parameter and is decided at
+the size (F2, F3), from the current point at othersubr 1 to the seventh point
+through the fourth, and `dotsection` stays the no-op it is (R5). A `seac`
+glyph (F4) fits each component by its own hints — one that declares no stem
+scaled, as an axis with no edge is, and the glyph unhinted where neither
+does — and moves the accent by its offset rounded to whole pixels;
+a multiple-master program draws unhinted (*Non-goals*).
+`Type1::hinted_outline` returns the fitted outline; `Type1::outline` and
+`seac` composition keep their output.
 
 #### Answering the request
 

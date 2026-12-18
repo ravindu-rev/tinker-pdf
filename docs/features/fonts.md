@@ -139,9 +139,10 @@ rounds. At most 96 stems and 96 counter groups are read, and seven pairs of
 holding a value that is not finite, or out of order, is dropped; and a glyph
 the fitter cannot fit — a size that is not a finite number above zero, no
 stem left, a point that is not finite or names no region, a position past
-26.6 — answers `None`. `Cff::hinted_outline` feeds it a CFF glyph (below),
-and nothing in a render asks for that: under `RenderOptions::hinting` a CFF
-or Type 1 glyph draws unhinted.
+26.6 — answers `None`. `Cff::hinted_outline` feeds it a CFF glyph and
+`Type1::hinted_outline` a Type 1 glyph (below), and nothing in a render asks
+for either: under `RenderOptions::hinting` a CFF or Type 1 glyph draws
+unhinted.
 
 **CFF / Type 2** (9.6.6). `Cff` parses the INDEX and DICT structures and runs
 Type 2 charstrings — implicit width on the first stack-clearing operator,
@@ -382,7 +383,27 @@ the built-in encoding's where the document names nothing or names a glyph
 the program lacks — and, where the text reaches one glyph and the built-in
 encoding another for a code the document names nothing for, the built-in
 encoding's as a second glyph to keep. The parsed program is kept beside the
-scope's font, so a page decrypts it once. The cipher is
+scope's font, so a page decrypts it once. The Private dictionary's hint keys
+(chapter 5) are read before its `/Subrs` and `/CharStrings`, each absent or
+unreadable one its default. `Type1::hinted_outline` runs a glyph at a size
+as `Type1::outline` runs it, recording its stems relative to the side
+bearing point `hsbw` or `sbw` sets — a negative width declaring the range
+between its two numbers, an `hstem` 20 or 21 units high a ghost stem, and a
+stem declared again with the same edges the one declared first — the three
+stems `hstem3` and `vstem3` declare, sorted by their positions, and their
+counter group; region 0 holding the stems declared so far, a hint
+replacement starting a region of the stems its subroutine declares, which it
+calls where `Type1::outline` answers the no-op subroutine 3; the groups the
+Type 1 supplement's counter-control othersubrs 12 and 13 pass, read last
+call first in its data format and each stem resolved to the hint declared
+with its edges, a group naming one no hint declares no group; and a flex
+whose depth at the size is under its height control in hundredths of a
+pixel drawn as a line. Its points go to `stem_hints::fit` under the Private
+dictionary's values at its pixels per em times the font matrix's scale; a
+`seac` glyph fits each component with its own hints — one that declares
+none scaled — and moves the accent by its offset rounded to whole pixels. A
+multiple-master program, a font matrix that is not one uniform scale and a
+glyph that declares no stem answer `None`. The cipher is
 public, both ways (`type1::encrypt`, `type1::decrypt`, with `EEXEC_KEY` and
 `CHARSTRING_KEY`), and every test that builds a program builds it with it.
 

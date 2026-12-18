@@ -27,6 +27,10 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 
 use crate::outline::{Outline, Segment};
+use crate::stem_hints::{
+    fit_outline, CounterGroup, CounterSource, FontHints, GlyphHints, Region, Stem, StemKind,
+    MAX_COUNTER_GROUPS, MAX_STEMS,
+};
 
 /// The eexec key (Type 1 Font Format, 7.2).
 pub const EEXEC_KEY: u16 = 55_665;
@@ -131,6 +135,9 @@ pub struct Type1<'a> {
     /// What the cleartext's `/FontBBox` and `/FontInfo` and the Private
     /// dictionary state of the program's style.
     style: Style,
+    /// The Private dictionary's hint entries, each absent one its default
+    /// (`docs/design/hinting.md`, *Feeding the fitter*).
+    hints: FontHints,
     _marker: core::marker::PhantomData<&'a ()>,
 }
 
@@ -477,6 +484,7 @@ impl Type1<'_> {
             weights: weight_vector.clone(),
             weight_vector,
             style: read_style(clear, &layout.private),
+            hints: read_hints(&layout.private),
             _marker: core::marker::PhantomData,
         })
     }
@@ -616,6 +624,125 @@ impl Type1<'_> {
         (Some(run.outline), steps)
     }
 
+    /// One glyph's outline fitted at `ppem` pixels an em by its hints
+    /// (`docs/design/hinting.md`, *CFF and Type 1 hint application*), in
+    /// pixels about its origin, `y` up, each point on 1/64 pixel.
+    ///
+    /// The glyph's charstring is run as [`Type1::outline`] runs it, recording
+    /// its stems relative to its side bearing point, the three stems and the
+    /// counter group each `hstem3` and `vstem3` declares, the region each
+    /// hint replacement starts with the stems its subroutine declares, and
+    /// the groups the supplement's counter-control othersubrs pass, and
+    /// drawing a flex shallower than its height control at the size as a
+    /// line; its points are then fitted by `stem_hints::fit` under the
+    /// Private dictionary's hint values at `s`, the pixels per em times the
+    /// font matrix's scale. A `seac` glyph fits each of its two components
+    /// with its own hints and stands the accent on its offset rounded to
+    /// whole pixels (F4).
+    ///
+    /// `None` for a glyph the program does not have, a multiple-master
+    /// program, a font matrix that is not one uniform scale, a glyph that
+    /// declares no stem, and one the fitter cannot fit: each draws from
+    /// [`Type1::outline`] unhinted.
+    #[must_use]
+    pub fn hinted_outline(&self, glyph: u16, ppem: f64) -> Option<Outline> {
+        let s = self.hinting_scale(ppem)?;
+        let (outline, hinted, seac) = self.run_hinted(glyph, s)?;
+        match seac {
+            Some((base, accent, adx, ady)) => self.hinted_seac(base, accent, adx, ady, s),
+            None => fit_outline(
+                &outline,
+                &hinted.segments,
+                &hinted.glyph_hints(),
+                &self.hints,
+                s,
+            ),
+        }
+    }
+
+    /// Pixels per character-space unit at `ppem` pixels an em: `None` for a
+    /// multiple-master program, whose blended hints no step reads, for a font
+    /// matrix that is not one uniform scale, and for a size that is not a
+    /// finite number above zero.
+    fn hinting_scale(&self, ppem: f64) -> Option<f64> {
+        if self.is_multiple_master() {
+            return None;
+        }
+        let [a, b, c, d, e, f] = self.font_matrix;
+        let uniform = b == 0.0 && c == 0.0 && d == a && e == 0.0 && f == 0.0;
+        let s = ppem * a;
+        (uniform && s.is_finite() && s > 0.0).then_some(s)
+    }
+
+    /// One glyph run at `s` pixels per unit, recording its hints: its
+    /// outline, the hints, and its `seac` components, if it is built of two.
+    fn run_hinted(&self, glyph: u16, s: f64) -> Option<(Outline, Hinted, SeacOperands)> {
+        let (_, charstring) = self.glyphs.get(usize::from(glyph))?;
+        let mut run = Run::new(self, None);
+        run.hinted = Some(Hinted::new(s));
+        run.execute(charstring, 0);
+        run.close();
+        let hinted = run.hinted.take()?;
+        Some((run.outline, hinted, run.seac))
+    }
+
+    /// F4: a `seac` glyph at `s`, each component fitted by its own hints, or,
+    /// declaring none, scaled, and the accent moved by its offset rounded to
+    /// whole pixels; `None` where neither declares a stem, or one that does
+    /// cannot be fitted.
+    fn hinted_seac(&self, base: u8, accent: u8, adx: f64, ady: f64, s: f64) -> Option<Outline> {
+        let name = |code| crate::encoding::base_glyph_name(crate::BaseEncoding::Standard, code);
+        let base = self.glyph_for_name(name(base)?.as_bytes())?;
+        let accent = self.glyph_for_name(name(accent)?.as_bytes())?;
+        let (mut outline, base_fitted) = self.sized_component(base, s)?;
+        let (accent, accent_fitted) = self.sized_component(accent, s)?;
+        if !(base_fitted || accent_fitted) {
+            return None;
+        }
+        let (dx, dy) = ((adx * s + 0.5).floor(), (ady * s + 0.5).floor());
+        for segment in accent.segments {
+            outline.segments.push(shift(segment, dx, dy));
+        }
+        Some(outline)
+    }
+
+    /// One component of a `seac` at `s`, its own charstring never composed
+    /// again: fitted by its hints where it declares a stem, and otherwise
+    /// scaled and on 1/64 pixel, as an axis with no edge is (I1, I2); with
+    /// whether it was fitted. `None` for a glyph the program does not have,
+    /// and one that declares stems the fitter cannot fit.
+    fn sized_component(&self, glyph: u16, s: f64) -> Option<(Outline, bool)> {
+        let (outline, hinted, _) = self.run_hinted(glyph, s)?;
+        let hints = hinted.glyph_hints();
+        if hints.stems.is_empty() {
+            return Some((scaled(&outline, s), false));
+        }
+        let fitted = fit_outline(&outline, &hinted.segments, &hints, &self.hints, s)?;
+        Some((fitted, true))
+    }
+
+    /// One glyph's run at `ppem` pixels an em as [`Type1::hinted_outline`]
+    /// runs it, before the fit: its outline, flex decided at the size, and
+    /// its hints, the counter groups resolved. `None` where
+    /// [`Type1::hinted_outline`] would not run it.
+    #[cfg(test)]
+    pub(crate) fn recorded(
+        &self,
+        glyph: u16,
+        ppem: f64,
+    ) -> Option<(Outline, GlyphHints, Vec<usize>)> {
+        let s = self.hinting_scale(ppem)?;
+        let (outline, hinted, _) = self.run_hinted(glyph, s)?;
+        Some((outline, hinted.glyph_hints(), hinted.segments))
+    }
+
+    /// The Private dictionary's hint values, as [`Type1::hinted_outline`]
+    /// fits by them.
+    #[cfg(test)]
+    pub(crate) fn font_hints(&self) -> &FontHints {
+        &self.hints
+    }
+
     /// The advance width of a glyph, from its `hsbw`.
     #[must_use]
     pub fn advance(&self, glyph: u16) -> Option<f64> {
@@ -716,6 +843,43 @@ impl Type1<'_> {
     }
 }
 
+/// `outline`'s points at `s` pixels per unit, each rounded to 1/64 pixel,
+/// half away from zero (I2).
+fn scaled(outline: &Outline, s: f64) -> Outline {
+    let at = |v: f64| (v * s * 64.0).round() / 64.0;
+    let segments = outline
+        .segments
+        .iter()
+        .map(|segment| match *segment {
+            Segment::MoveTo { x, y } => Segment::MoveTo { x: at(x), y: at(y) },
+            Segment::LineTo { x, y } => Segment::LineTo { x: at(x), y: at(y) },
+            Segment::QuadTo { cx, cy, x, y } => Segment::QuadTo {
+                cx: at(cx),
+                cy: at(cy),
+                x: at(x),
+                y: at(y),
+            },
+            Segment::CurveTo {
+                c1x,
+                c1y,
+                c2x,
+                c2y,
+                x,
+                y,
+            } => Segment::CurveTo {
+                c1x: at(c1x),
+                c1y: at(c1y),
+                c2x: at(c2x),
+                c2y: at(c2y),
+                x: at(x),
+                y: at(y),
+            },
+            Segment::Close => Segment::Close,
+        })
+        .collect();
+    Outline { segments }
+}
+
 fn shift(segment: Segment, dx: f64, dy: f64) -> Segment {
     match segment {
         Segment::MoveTo { x, y } => Segment::MoveTo {
@@ -782,6 +946,10 @@ pub(crate) enum Bound {
     Missing,
 }
 
+/// A `seac`'s two StandardEncoding codes and the accent's offset, where a
+/// glyph is built of two.
+type SeacOperands = Option<(u8, u8, f64, f64)>;
+
 /// One charstring in flight.
 struct Run<'f, 'a> {
     font: &'f Type1<'a>,
@@ -794,13 +962,19 @@ struct Run<'f, 'a> {
     open: bool,
     width: f64,
     left_side_bearing: f64,
+    /// The side bearing point's `y`: 0 under `hsbw`, `sby` under `sbw`.
+    side_bearing_y: f64,
     /// Points collected between the flex othersubrs.
     flex: Vec<(f64, f64)>,
     in_flex: bool,
     ops: u32,
-    seac: Option<(u8, u8, f64, f64)>,
+    seac: SeacOperands,
     /// What a subsetter asked to learn of the run; `None` when drawing.
     trace: Option<Trace>,
+    /// What a hinted run records ([`Type1::hinted_outline`]); `None` for
+    /// every other run, which then draws every flex as its curves and
+    /// answers every hint replacement with the no-op subroutine 3.
+    hinted: Option<Hinted>,
 }
 
 impl<'f, 'a> Run<'f, 'a> {
@@ -815,12 +989,200 @@ impl<'f, 'a> Run<'f, 'a> {
             open: false,
             width: 0.0,
             left_side_bearing: 0.0,
+            side_bearing_y: 0.0,
             flex: Vec::new(),
             in_flex: false,
             ops: 0,
             seac: None,
             trace,
+            hinted: None,
         }
+    }
+}
+
+/// What a hinted run records for the fitter (`docs/design/hinting.md`,
+/// *Feeding the fitter*), and the size it decides flex at.
+#[derive(Debug)]
+struct Hinted {
+    /// The stems declared, each once: a stem declared again with the same
+    /// edges, as a hint replacement declares the stems it keeps, is the one
+    /// declared first (S4 counts these). The regions: region 0 holds every
+    /// stem declared so far until the first replacement (R3), each
+    /// replacement starts one of the stems its subroutine declares (R1), and
+    /// a stem declared after a region has drawn starts another holding it
+    /// too. The `hstem3` and `vstem3` groups.
+    hints: GlyphHints,
+    /// The region in force when each segment was emitted, one entry a
+    /// segment of the run's outline.
+    segments: Vec<usize>,
+    /// The region in force now.
+    current: usize,
+    /// Whether a segment has been emitted under it.
+    drawn: bool,
+    /// Pixels per character-space unit, at which a flex is drawn as its
+    /// curves or as a line (F2, F3).
+    s: f64,
+    /// Where the flex being drawn started: the current point at othersubr 1.
+    flex_start: (f64, f64),
+    /// The counter-control othersubr calls read so far, each one's arguments
+    /// in the order written; othersubr 13 reads them.
+    counter_calls: Vec<Vec<f64>>,
+    /// Whether othersubr 13 has been read: a glyph's counter data is read
+    /// once.
+    counters_read: bool,
+    /// The groups those othersubrs passed, in priority order: whether each
+    /// is vertical, and its stems' edges, resolved to the declared stems when
+    /// the run is fitted.
+    passed: Vec<(bool, Vec<(f64, f64)>)>,
+}
+
+impl Hinted {
+    /// A run at `s` pixels per unit, no stem declared.
+    fn new(s: f64) -> Hinted {
+        Hinted {
+            hints: GlyphHints {
+                regions: vec![Region::default()],
+                ..GlyphHints::default()
+            },
+            segments: Vec::new(),
+            current: 0,
+            drawn: false,
+            s,
+            flex_start: (0.0, 0.0),
+            counter_calls: Vec::new(),
+            counters_read: false,
+            passed: Vec::new(),
+        }
+    }
+
+    /// S1, S3: a stem from `at` across `width`, absolute and in ascending
+    /// order — the range between the two numbers, whichever is larger — in
+    /// force from here; an `hstem` 20 or 21 units high is a ghost stem. Its
+    /// index, or `None` past [`MAX_STEMS`].
+    fn declare(&mut self, vertical: bool, at: f64, width: f64) -> Option<usize> {
+        let (low, high) = if width < 0.0 {
+            (at + width, at)
+        } else {
+            (at, at + width)
+        };
+        let height = high - low;
+        let kind = if !vertical && (height == 20.0 || height == 21.0) {
+            StemKind::Ghost
+        } else {
+            StemKind::Stem
+        };
+        let stem = Stem {
+            vertical,
+            low,
+            high,
+            kind,
+        };
+        let index = match self
+            .hints
+            .stems
+            .iter()
+            .position(|declared| *declared == stem)
+        {
+            Some(index) => index,
+            None if self.hints.stems.len() < MAX_STEMS => {
+                self.hints.stems.push(stem);
+                self.hints.stems.len() - 1
+            }
+            None => return None,
+        };
+        let bit = 1u128 << index;
+        let held = self
+            .hints
+            .regions
+            .get(self.current)
+            .map_or(0, |region| region.stems);
+        if held & bit == 0 {
+            if self.drawn {
+                self.start(held | bit);
+            } else if let Some(region) = self.hints.regions.get_mut(self.current) {
+                region.stems |= bit;
+            }
+        }
+        Some(index)
+    }
+
+    /// Starts a region of `stems` for the segments that follow.
+    fn start(&mut self, stems: u128) {
+        self.current = self.hints.regions.len();
+        self.hints.regions.push(Region { stems });
+        self.drawn = false;
+    }
+
+    /// C2: the counter-control data the supplement's othersubrs 12 and 13
+    /// passed, once 13 has run: the calls' arguments read last call first,
+    /// each call's in the order written — the order its stack pops them in
+    /// (5015 2.3) — as `#H HG1 … HGn #V VG1 … VGn` (2.2), each group a run of
+    /// pairs, a distance from the previous stem's far edge, or for the first
+    /// from the side bearing point, and a width, the last pair's distance
+    /// reaching its stem's far edge and its width negative (2.4). A count
+    /// that is not a whole number at least zero, or data that ends inside a
+    /// group, ends the reading there.
+    fn read_counters(&mut self, side_bearing: (f64, f64)) {
+        let data: Vec<f64> = self.counter_calls.iter().rev().flatten().copied().collect();
+        self.counter_calls.clear();
+        self.counters_read = true;
+        let mut at = data.into_iter();
+        for (vertical, origin) in [(false, side_bearing.1), (true, side_bearing.0)] {
+            let Some(count) = at.next() else {
+                return;
+            };
+            if !(count >= 0.0 && count.fract() == 0.0) {
+                return;
+            }
+            for _ in 0..(count as usize).min(MAX_COUNTER_GROUPS) {
+                let mut stems = Vec::new();
+                let mut edge = origin;
+                loop {
+                    let (Some(distance), Some(width)) = (at.next(), at.next()) else {
+                        return;
+                    };
+                    let start = edge + distance;
+                    if width < 0.0 {
+                        stems.push((start + width, start));
+                        break;
+                    }
+                    stems.push((start, start + width));
+                    edge = start + width;
+                    if stems.len() > MAX_STEMS {
+                        return;
+                    }
+                }
+                if self.passed.len() < MAX_COUNTER_GROUPS {
+                    self.passed.push((vertical, stems));
+                }
+            }
+        }
+    }
+
+    /// The glyph's hints as `stem_hints::fit` reads them: the groups the
+    /// counter-control othersubrs passed first, as declared first, each of
+    /// its stems the declared stem with its edges — a group naming a stem no
+    /// hint declares is no group — then the `hstem3` and `vstem3` groups.
+    fn glyph_hints(&self) -> GlyphHints {
+        let mut hints = self.hints.clone();
+        let passed = self.passed.iter().filter_map(|(vertical, edges)| {
+            let mut stems = 0u128;
+            for &(low, high) in edges {
+                let index = hints.stems.iter().position(|stem| {
+                    stem.vertical == *vertical && stem.low == low && stem.high == high
+                })?;
+                stems |= 1u128 << index;
+            }
+            Some(CounterGroup {
+                stems,
+                source: CounterSource::Othersubr,
+            })
+        });
+        let mut counters: Vec<CounterGroup> = passed.collect();
+        counters.append(&mut hints.counters);
+        counters.truncate(MAX_COUNTER_GROUPS);
+        hints.counters = counters;
+        hints
     }
 }
 
@@ -832,9 +1194,19 @@ impl Run<'_, '_> {
         }
     }
 
+    /// Appends a segment, and for a hinted run the region in force beside
+    /// it.
+    fn emit(&mut self, segment: Segment) {
+        self.outline.segments.push(segment);
+        if let Some(hinted) = self.hinted.as_mut() {
+            hinted.segments.push(hinted.current);
+            hinted.drawn = true;
+        }
+    }
+
     fn close(&mut self) {
         if self.open {
-            self.outline.segments.push(Segment::Close);
+            self.emit(Segment::Close);
             self.open = false;
         }
     }
@@ -849,20 +1221,20 @@ impl Run<'_, '_> {
             return;
         }
         self.close();
-        self.outline.segments.push(Segment::MoveTo { x, y });
+        self.emit(Segment::MoveTo { x, y });
         self.open = true;
         self.x = x;
         self.y = y;
     }
 
     fn line_to(&mut self, x: f64, y: f64) {
-        self.outline.segments.push(Segment::LineTo { x, y });
+        self.emit(Segment::LineTo { x, y });
         self.x = x;
         self.y = y;
     }
 
     fn curve_to(&mut self, c1x: f64, c1y: f64, c2x: f64, c2y: f64, x: f64, y: f64) {
-        self.outline.segments.push(Segment::CurveTo {
+        self.emit(Segment::CurveTo {
             c1x,
             c1y,
             c2x,
@@ -923,8 +1295,23 @@ impl Run<'_, '_> {
             }
 
             match b {
-                // hstem, vstem: hints, which this build does not use.
-                1 | 3 => self.stack.clear(),
+                // hstem, vstem: `y dy` and `x dx`, relative to the side
+                // bearing point, which a hinted run records (S1).
+                1 | 3 => {
+                    if self.hinted.is_some() {
+                        let v = self.take(2);
+                        let vertical = b == 3;
+                        let origin = if vertical {
+                            self.left_side_bearing
+                        } else {
+                            self.side_bearing_y
+                        };
+                        if let Some(hinted) = self.hinted.as_mut() {
+                            hinted.declare(vertical, origin + v[0], v[1]);
+                        }
+                    }
+                    self.stack.clear();
+                }
                 4 => {
                     // vmoveto
                     let dy = self.stack.last().copied().unwrap_or(0.0);
@@ -995,6 +1382,7 @@ impl Run<'_, '_> {
                     let sbx = self.stack.pop().unwrap_or(0.0);
                     self.width = width;
                     self.left_side_bearing = sbx;
+                    self.side_bearing_y = 0.0;
                     self.x = sbx;
                     self.y = 0.0;
                     self.stack.clear();
@@ -1046,8 +1434,39 @@ impl Run<'_, '_> {
     /// The two-byte operators.
     fn escape(&mut self, op: u8) {
         match op {
-            // dotsection, vstem3, hstem3: hints, which this build does not use.
-            0..=2 => self.stack.clear(),
+            // vstem3 and hstem3: three stems relative to the side bearing
+            // point, sorted by their positions (6.4), and a counter group of
+            // them, which a hinted run records (C2). dotsection changes
+            // nothing (R5).
+            1 | 2 => {
+                if self.hinted.is_some() {
+                    let v = self.take(6);
+                    let vertical = op == 1;
+                    let origin = if vertical {
+                        self.left_side_bearing
+                    } else {
+                        self.side_bearing_y
+                    };
+                    let mut three = [(v[0], v[1]), (v[2], v[3]), (v[4], v[5])];
+                    three.sort_by(|a, b| a.0.total_cmp(&b.0));
+                    if let Some(hinted) = self.hinted.as_mut() {
+                        let mut stems = 0u128;
+                        for (at, width) in three {
+                            if let Some(index) = hinted.declare(vertical, origin + at, width) {
+                                stems |= 1u128 << index;
+                            }
+                        }
+                        if hinted.hints.counters.len() < MAX_COUNTER_GROUPS {
+                            hinted.hints.counters.push(CounterGroup {
+                                stems,
+                                source: CounterSource::Stem3,
+                            });
+                        }
+                    }
+                }
+                self.stack.clear();
+            }
+            0 => self.stack.clear(),
             6 => {
                 // seac: an accented character built from two StandardEncoding
                 // glyphs. Recorded rather than acted on, because the base
@@ -1060,6 +1479,7 @@ impl Run<'_, '_> {
                 // sbw: the two-dimensional form of hsbw.
                 let v = self.take(4);
                 self.left_side_bearing = v[0];
+                self.side_bearing_y = v[1];
                 self.width = v[2];
                 self.x = v[0];
                 self.y = v[1];
@@ -1115,12 +1535,24 @@ impl Run<'_, '_> {
 
         match index {
             0 => {
-                // End of flex: seven collected points become two curves.
+                // End of flex: seven collected points become two curves — or,
+                // in a hinted run, one line where the flex's depth at the
+                // size is under its height control, `args`' first, in
+                // hundredths of a pixel (8.3; F2, F3).
                 self.in_flex = false;
                 if self.flex.len() >= 7 {
                     let p: Vec<(f64, f64)> = self.flex[self.flex.len() - 7..].to_vec();
-                    self.curve_to(p[1].0, p[1].1, p[2].0, p[2].1, p[3].0, p[3].1);
-                    self.curve_to(p[4].0, p[4].1, p[5].0, p[5].1, p[6].0, p[6].1);
+                    let line = self.hinted.as_ref().is_some_and(|hinted| {
+                        let control = args.first().copied().unwrap_or(0.0);
+                        flex_depth(hinted.flex_start, p[3], p[6])
+                            .is_some_and(|depth| depth * hinted.s < control / 100.0)
+                    });
+                    if line {
+                        self.line_to(p[6].0, p[6].1);
+                    } else {
+                        self.curve_to(p[1].0, p[1].1, p[2].0, p[2].1, p[3].0, p[3].1);
+                        self.curve_to(p[4].0, p[4].1, p[5].0, p[5].1, p[6].0, p[6].1);
+                    }
                 } else if let Some(last) = self.flex.last().copied() {
                     // A malformed flex still has to leave the pen somewhere.
                     self.line_to(last.0, last.1);
@@ -1133,22 +1565,47 @@ impl Run<'_, '_> {
             1 => {
                 self.in_flex = true;
                 self.flex.clear();
+                let start = (self.x, self.y);
+                if let Some(hinted) = self.hinted.as_mut() {
+                    hinted.flex_start = start;
+                }
             }
             2 => {}
             3 => {
                 // Hint replacement: the following `pop` wants a subr number,
                 // and 3 is the conventional no-op answer. The number asked
-                // for is what an interpreter that replaces hints calls.
+                // for is what an interpreter that replaces hints calls, and a
+                // hinted run answers it, starting a region of the stems that
+                // subroutine declares (8.1; R1).
                 if let Some(trace) = self.trace.as_mut() {
                     if let Some(subr) = args.first().and_then(|v| usize::try_from(*v as i64).ok()) {
                         trace.hints.insert(subr);
                     }
                 }
-                self.ps_stack.push(3.0);
+                match (self.hinted.as_mut(), args.first()) {
+                    (Some(hinted), Some(&subr)) => {
+                        hinted.start(0);
+                        self.ps_stack.push(subr);
+                    }
+                    _ => self.ps_stack.push(3.0),
+                }
             }
             _ => {
-                // An unknown othersubr leaves its arguments for `pop`, which
-                // is what the specification says to do.
+                // The supplement's counter-control othersubrs, 12 and 13,
+                // which a hinted run reads (C2); and like every othersubr this
+                // reader does not know, they leave their arguments for `pop`,
+                // which is what the specification says to do.
+                if index == 12 || index == 13 {
+                    let side_bearing = (self.left_side_bearing, self.side_bearing_y);
+                    if let Some(hinted) =
+                        self.hinted.as_mut().filter(|hinted| !hinted.counters_read)
+                    {
+                        hinted.counter_calls.push(args.clone());
+                        if index == 13 {
+                            hinted.read_counters(side_bearing);
+                        }
+                    }
+                }
                 for value in args.into_iter().rev() {
                     self.ps_stack.push(value);
                 }
@@ -1287,12 +1744,7 @@ fn read_font_matrix(clear: &[u8]) -> Option<[f64; 6]> {
 /// The Private dictionary's entries are read before its `/Subrs` and
 /// `/CharStrings`, whose binary charstrings could spell anything.
 fn read_style(clear: &[u8], private: &[u8]) -> Style {
-    let entries_end = [find(private, b"/Subrs"), find(private, b"/CharStrings")]
-        .into_iter()
-        .flatten()
-        .min()
-        .unwrap_or(private.len());
-    let entries = &private[..entries_end];
+    let entries = private_entries(private);
     let defaults = Style::default();
     Style {
         font_bbox: read_bbox(clear).unwrap_or(defaults.font_bbox),
@@ -1306,6 +1758,72 @@ fn read_style(clear: &[u8], private: &[u8]) -> Style {
         force_bold: value_after(entries, b"/ForceBold", boolean).unwrap_or(false),
         std_vw: read_array(entries, b"/StdVW").and_then(|value| value.array()?.first()?.number()),
     }
+}
+
+/// F3: how far a flex's joining point `join` stands from the line through
+/// its start and end, across it: for a flex more horizontal than vertical,
+/// vertically at the joining point's `x`, and otherwise horizontally at its
+/// `y`; `None` for a flex whose start and end are one point.
+fn flex_depth(start: (f64, f64), join: (f64, f64), end: (f64, f64)) -> Option<f64> {
+    let (dx, dy) = (end.0 - start.0, end.1 - start.1);
+    if dx.abs() > dy.abs() {
+        Some((join.1 - (start.1 + (join.0 - start.0) * dy / dx)).abs())
+    } else if dy != 0.0 {
+        Some((join.0 - (start.0 + (join.1 - start.1) * dx / dy)).abs())
+    } else {
+        None
+    }
+}
+
+/// The Private dictionary's hint entries (chapter 5), each absent or
+/// unreadable one its default: `/BlueValues`, `/OtherBlues`, `/FamilyBlues`,
+/// `/FamilyOtherBlues`, `/StemSnapH` and `/StemSnapV` arrays of numbers;
+/// `/StdHW` and `/StdVW` arrays of one; `/BlueScale`, `/BlueShift`,
+/// `/BlueFuzz` and `/ExpansionFactor` numbers; `/ForceBold` a boolean; and
+/// `/LanguageGroup` kept where it is a whole number from 0 to 255, and 0
+/// otherwise. An array holding something other than numbers is read as
+/// absent. Read, as [`read_style`] reads, before `/Subrs` and
+/// `/CharStrings`.
+fn read_hints(private: &[u8]) -> FontHints {
+    let entries = private_entries(private);
+    let numbers = |key: &[u8]| -> Vec<f64> {
+        read_array(entries, key)
+            .and_then(|value| value.array()?.iter().map(Value::number).collect())
+            .unwrap_or_default()
+    };
+    let first =
+        |key: &[u8]| read_array(entries, key).and_then(|value| value.array()?.first()?.number());
+    let defaults = FontHints::default();
+    FontHints {
+        blue_values: numbers(b"/BlueValues"),
+        other_blues: numbers(b"/OtherBlues"),
+        family_blues: numbers(b"/FamilyBlues"),
+        family_other_blues: numbers(b"/FamilyOtherBlues"),
+        blue_scale: value_after(entries, b"/BlueScale", number).unwrap_or(defaults.blue_scale),
+        blue_shift: value_after(entries, b"/BlueShift", number).unwrap_or(defaults.blue_shift),
+        blue_fuzz: value_after(entries, b"/BlueFuzz", number).unwrap_or(defaults.blue_fuzz),
+        std_hw: first(b"/StdHW"),
+        std_vw: first(b"/StdVW"),
+        stem_snap_h: numbers(b"/StemSnapH"),
+        stem_snap_v: numbers(b"/StemSnapV"),
+        force_bold: value_after(entries, b"/ForceBold", boolean).unwrap_or(false),
+        language_group: value_after(entries, b"/LanguageGroup", number)
+            .filter(|value| value.fract() == 0.0 && (0.0..=255.0).contains(value))
+            .map_or(defaults.language_group, |value| value as u8),
+        expansion_factor: value_after(entries, b"/ExpansionFactor", number)
+            .unwrap_or(defaults.expansion_factor),
+    }
+}
+
+/// The Private dictionary's entries before its `/Subrs` and `/CharStrings`,
+/// whose binary charstrings could spell anything.
+fn private_entries(private: &[u8]) -> &[u8] {
+    let end = [find(private, b"/Subrs"), find(private, b"/CharStrings")]
+        .into_iter()
+        .flatten()
+        .min()
+        .unwrap_or(private.len());
+    &private[..end]
 }
 
 /// The first value `read` takes from where a definition of `key` places
@@ -1987,8 +2505,18 @@ mod tests {
 
     /// A program of `glyphs` and `subrs`, each a plaintext charstring.
     fn program(glyphs: &[(&[u8], Vec<u8>)], subrs: &[(i64, Vec<u8>)]) -> Vec<u8> {
+        program_with("", glyphs, subrs)
+    }
+
+    /// [`program`], `private_entries` at the head of its Private dictionary.
+    fn program_with(
+        private_entries: &str,
+        glyphs: &[(&[u8], Vec<u8>)],
+        subrs: &[(i64, Vec<u8>)],
+    ) -> Vec<u8> {
         let mut private = Vec::new();
         private.extend_from_slice(b"dup /Private 8 dict dup begin\n/lenIV 4 def\n");
+        private.extend_from_slice(private_entries.as_bytes());
         private.extend_from_slice(format!("/Subrs {} array\n", subrs.len()).as_bytes());
         for (index, code) in subrs {
             let encrypted = encrypt(code, CHARSTRING_KEY, &PAD);
@@ -2176,6 +2704,7 @@ mod tests {
             blend: None,
             weights: None,
             style: Style::default(),
+            hints: FontHints::default(),
             _marker: core::marker::PhantomData,
         };
         // The side bearing lands at 2000, not at 2000/65536.
@@ -3268,5 +3797,620 @@ mod tests {
         )
         .expect("the committed seed");
         assert_eq!(Type1::parse(&seed).expect("it parses").style(), &defaults);
+    }
+
+    /// A plaintext charstring: each run's numbers in their shortest form,
+    /// then its operator's bytes.
+    fn charstring(runs: &[(&[i32], &[u8])]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for (numbers, op) in runs {
+            for &value in *numbers {
+                num(value, &mut out);
+            }
+            out.extend_from_slice(op);
+        }
+        out
+    }
+
+    /// The four `Subrs` entries flex and hint replacement call (8.4).
+    fn first_four_subrs() -> Vec<(i64, Vec<u8>)> {
+        vec![
+            (
+                0,
+                charstring(&[(&[3, 0], &[12, 16]), (&[], &[12, 17, 12, 17, 12, 33, 11])]),
+            ),
+            (1, charstring(&[(&[0, 1], &[12, 16]), (&[], &[11])])),
+            (2, charstring(&[(&[0, 2], &[12, 16]), (&[], &[11])])),
+            (3, vec![11]),
+        ]
+    }
+
+    /// FT-04c.6: each of chapter 5's hint keys is read from the Private
+    /// dictionary, every one absent or unreadable its default.
+    #[test]
+    fn the_private_hint_keys_are_read() {
+        let entries = "/BlueValues [-15 0 500 515 700 715] def\n\
+            /OtherBlues [-250 -235] def\n/FamilyBlues [-16 0 498 513] def\n\
+            /FamilyOtherBlues [-251 -235] def\n/BlueScale 0.0526 def\n/BlueShift 9 def\n\
+            /BlueFuzz 2 def\n/StdHW [52] def\n/StdVW [88] def\n/StemSnapH [50 54 60] def\n\
+            /StemSnapV [80 88] def\n/ForceBold true def\n/LanguageGroup 1 def\n\
+            /ExpansionFactor 0.1 def\n";
+        let font = Type1::parse(&square_with("", entries)).expect("it parses");
+        assert_eq!(
+            *font.font_hints(),
+            FontHints {
+                blue_values: vec![-15.0, 0.0, 500.0, 515.0, 700.0, 715.0],
+                other_blues: vec![-250.0, -235.0],
+                family_blues: vec![-16.0, 0.0, 498.0, 513.0],
+                family_other_blues: vec![-251.0, -235.0],
+                blue_scale: 0.0526,
+                blue_shift: 9.0,
+                blue_fuzz: 2.0,
+                std_hw: Some(52.0),
+                std_vw: Some(88.0),
+                stem_snap_h: vec![50.0, 54.0, 60.0],
+                stem_snap_v: vec![80.0, 88.0],
+                force_bold: true,
+                language_group: 1,
+                expansion_factor: 0.1,
+            }
+        );
+
+        // None stated: the defaults, BlueScale 0.039625, BlueShift 7,
+        // BlueFuzz 1, ForceBold false, LanguageGroup 0, ExpansionFactor 0.06.
+        let font = Type1::parse(&font_with_square()).expect("it parses");
+        let defaults = FontHints {
+            blue_scale: 0.039625,
+            blue_shift: 7.0,
+            blue_fuzz: 1.0,
+            force_bold: false,
+            language_group: 0,
+            expansion_factor: 0.06,
+            ..FontHints::default()
+        };
+        assert_eq!(*font.font_hints(), defaults);
+
+        // A LanguageGroup that is a whole number to 255 is kept for the
+        // fitter to read as C1 says, any other is 0; an array holding a name
+        // and a value that is no number read as absent.
+        for (entry, language) in [
+            ("/LanguageGroup 7 def\n", 7),
+            ("/LanguageGroup 1.5 def\n", 0),
+            ("/LanguageGroup 256 def\n", 0),
+            ("/LanguageGroup -1 def\n", 0),
+        ] {
+            let entries = format!("{entry}/BlueValues [-15 /zero 500 515] def\n/BlueScale x def\n");
+            let font = Type1::parse(&square_with("", &entries)).expect("it parses");
+            let hints = font.font_hints();
+            assert_eq!(hints.language_group, language, "{entry}");
+            assert!(hints.blue_values.is_empty());
+            assert_eq!(hints.blue_scale, 0.039625);
+        }
+    }
+
+    /// FT-04c.6: `y dy hstem` declares `y` to `y + dy` and `x dx vstem` `x`
+    /// to `x + dx`, relative to the side bearing point `hsbw` or `sbw` sets
+    /// (6.4; S1); an `hstem` 20 or 21 units high is a ghost stem (6.5; S3),
+    /// and a negative width declares the range between the two numbers.
+    #[test]
+    fn stems_are_relative_to_the_side_bearing() {
+        let stems: &[(&[i32], &[u8])] = &[
+            (&[0, 32], &[1]),
+            (&[350, 32], &[1]),
+            (&[86, 97], &[3]),
+            (&[500, 21], &[1]),
+            (&[200, 20], &[3]),
+            (&[700, -20], &[1]),
+        ];
+        let draw: &[(&[i32], &[u8])] =
+            &[(&[0, 0], &[21]), (&[100], &[6]), (&[], &[9]), (&[], &[14])];
+        let hsbw = charstring(&[&[(&[40, 575][..], &[13][..])][..], stems, draw].concat());
+        let sbw = charstring(&[&[(&[40, 10, 575, 0][..], &[12, 7][..])][..], stems, draw].concat());
+        let data = program(&[(b"hsbw", hsbw), (b"sbw", sbw)], &first_four_subrs());
+        let font = Type1::parse(&data).expect("it parses");
+        for (glyph, sby) in [(0u16, 0.0), (1, 10.0)] {
+            let (outline, hints, segments) = font.recorded(glyph, 12.0).expect("it runs");
+            let stem = |vertical: bool, low: f64, high: f64, kind: StemKind| Stem {
+                vertical,
+                low,
+                high,
+                kind,
+            };
+            assert_eq!(
+                hints.stems,
+                [
+                    stem(false, sby, sby + 32.0, StemKind::Stem),
+                    stem(false, sby + 350.0, sby + 382.0, StemKind::Stem),
+                    stem(true, 126.0, 223.0, StemKind::Stem),
+                    stem(false, sby + 500.0, sby + 521.0, StemKind::Ghost),
+                    stem(true, 240.0, 260.0, StemKind::Stem),
+                    stem(false, sby + 680.0, sby + 700.0, StemKind::Ghost),
+                ],
+                "glyph {glyph}"
+            );
+            assert_eq!(hints.regions, [Region { stems: 0b11_1111 }]);
+            assert_eq!(segments, vec![0; outline.segments.len()]);
+            assert_eq!(
+                outline.segments,
+                font.outline(glyph).expect("it draws").segments
+            );
+        }
+    }
+
+    /// FT-04c.6: `subr# 1 3 callothersubr pop callsubr` discards the stems in
+    /// force and declares those subroutine `subr#` holds for the outline
+    /// that follows (8.1; R1): the Type 1 book's example 1 and its
+    /// subroutine 4. A stem the subroutine declares again with the same
+    /// edges is the stem declared first; [`Type1::outline`], which answers
+    /// the no-op subroutine 3, draws the same segments.
+    #[test]
+    fn hint_replacement_starts_a_region_with_the_new_stems() {
+        let glyph = charstring(&[
+            (&[40, 575], &[13]),
+            (&[0, 32], &[1]),
+            (&[350, 32], &[1]),
+            (&[668, 32], &[1]),
+            (&[421, 36], &[3]),
+            (&[359, 26], &[3]),
+            (&[86, 97], &[3]),
+            (&[0], &[22]),
+            (&[100], &[6]),
+            (&[4, 1, 3], &[12, 16]),
+            (&[], &[12, 17, 10]),
+            (&[100], &[7]),
+            (&[], &[9]),
+            (&[], &[14]),
+        ]);
+        let mut subrs = first_four_subrs();
+        subrs.push((
+            4,
+            charstring(&[
+                (&[0, 26], &[1]),
+                (&[674, 26], &[1]),
+                (&[86, 97], &[3]),
+                (&[], &[11]),
+            ]),
+        ));
+        let font = Type1::parse(&program(&[(b"E", glyph)], &subrs)).expect("it parses");
+        let (outline, hints, segments) = font.recorded(0, 12.0).expect("it runs");
+        let h = |low: f64, high: f64| Stem {
+            vertical: false,
+            low,
+            high,
+            kind: StemKind::Stem,
+        };
+        let v = |low: f64, high: f64| Stem {
+            vertical: true,
+            ..h(low, high)
+        };
+        assert_eq!(
+            hints.stems,
+            [
+                h(0.0, 32.0),
+                h(350.0, 382.0),
+                h(668.0, 700.0),
+                v(461.0, 497.0),
+                v(399.0, 425.0),
+                v(126.0, 223.0),
+                h(0.0, 26.0),
+                h(674.0, 700.0),
+            ]
+        );
+        assert_eq!(
+            hints.regions,
+            [Region { stems: 0b0011_1111 }, Region { stems: 0b1110_0000 },]
+        );
+        // The move and the first line before the replacement, the second
+        // line and the close after it.
+        assert_eq!(segments, [0, 0, 1, 1]);
+        assert_eq!(
+            outline.segments,
+            font.outline(0).expect("it draws").segments
+        );
+    }
+
+    /// FT-04c.6: `hstem3` and `vstem3` declare three stems relative to the
+    /// side bearing point, sorted by their positions, and a counter group of
+    /// them (6.4; C2), which the fitter keeps equal under `LanguageGroup` 0.
+    #[test]
+    fn a_stem3_hint_makes_a_counter_group() {
+        let glyph = charstring(&[
+            (&[20, 600], &[13]),
+            (&[400, 60, 40, 60, 222, 60], &[12, 1]),
+            (&[0, 50, 300, 50, 600, 50], &[12, 2]),
+            (&[40, 0], &[21]),
+            (&[60], &[6]),
+            (&[650], &[7]),
+            (&[-60], &[6]),
+            (&[], &[9]),
+            (&[], &[14]),
+        ]);
+        let font = Type1::parse(&program(&[(b"m", glyph)], &first_four_subrs())).expect("parses");
+        let (_, hints, _) = font.recorded(0, 12.0).expect("it runs");
+        let stem = |vertical: bool, low: f64, high: f64| Stem {
+            vertical,
+            low,
+            high,
+            kind: StemKind::Stem,
+        };
+        assert_eq!(
+            hints.stems,
+            [
+                stem(true, 60.0, 120.0),
+                stem(true, 242.0, 302.0),
+                stem(true, 420.0, 480.0),
+                stem(false, 0.0, 50.0),
+                stem(false, 300.0, 350.0),
+                stem(false, 600.0, 650.0),
+            ]
+        );
+        assert_eq!(
+            hints.counters,
+            [
+                CounterGroup {
+                    stems: 0b000_111,
+                    source: CounterSource::Stem3,
+                },
+                CounterGroup {
+                    stems: 0b111_000,
+                    source: CounterSource::Stem3,
+                },
+            ]
+        );
+    }
+
+    /// FT-04c.6: the supplement's counter-control othersubrs pass their
+    /// groups (5015 2.2 to 2.4; C2), each stem resolved to the stem hint
+    /// declared with its edges: section 2.6's example, its data split over
+    /// its two calls, `… 22 12 callothersubr` and `2 155 2 13
+    /// callothersubr`, read last call first — two `hstem` groups and one
+    /// `vstem` group, in that priority.
+    #[test]
+    fn counter_control_othersubrs_make_groups() {
+        let glyph = charstring(&[
+            (&[0, 1000], &[13]),
+            (
+                &[
+                    25, 265, 25, 258, -25, 273, 25, 132, 25, 127, 25, 153, -25, 1, 86, 60, 135, 60,
+                    89, 60, 360, -60, 22, 12,
+                ],
+                &[12, 16],
+            ),
+            (&[2, 155, 2, 13], &[12, 16]),
+            (&[-44, 58], &[1]),
+            (&[155, 25], &[1]),
+            (&[445, 25], &[1]),
+            (&[703, 25], &[1]),
+            (&[273, 25], &[1]),
+            (&[430, 25], &[1]),
+            (&[582, 25], &[1]),
+            (&[735, 25], &[1]),
+            (&[86, 60], &[3]),
+            (&[281, 60], &[3]),
+            (&[430, 60], &[3]),
+            (&[670, 60], &[3]),
+            (&[790, 60], &[3]),
+            (&[86, 0], &[21]),
+            (&[60], &[6]),
+            (&[], &[9]),
+            (&[], &[14]),
+        ]);
+        let entries = "/LanguageGroup 1 def\n/RndStemUp false def\n";
+        let data = program_with(entries, &[(b"kanji", glyph)], &first_four_subrs());
+        let font = Type1::parse(&data).expect("it parses");
+        assert_eq!(font.font_hints().language_group, 1);
+        let (outline, hints, _) = font.recorded(0, 24.0).expect("it runs");
+        assert_eq!(hints.stems.len(), 13);
+        // HG1: 155–180, 445–470 and 703–728, stems 1 to 3; HG2: 273–298,
+        // 430–455, 582–607 and 735–760, stems 4 to 7; VG1: 86–146, 281–341,
+        // 430–490 and 790–850, stems 8, 9, 10 and 12. The `hstem` from −44
+        // and the `vstem` from 670 are in no group.
+        let bits = |stems: &[usize]| stems.iter().fold(0u128, |mask, &i| mask | 1 << i);
+        let group = |stems: &[usize]| CounterGroup {
+            stems: bits(stems),
+            source: CounterSource::Othersubr,
+        };
+        assert_eq!(
+            hints.counters,
+            [
+                group(&[1, 2, 3]),
+                group(&[4, 5, 6, 7]),
+                group(&[8, 9, 10, 12])
+            ]
+        );
+        assert_eq!(
+            outline.segments,
+            font.outline(0).expect("it draws").segments
+        );
+
+        // A group naming a stem no hint declares is no group.
+        let undeclared = charstring(&[
+            (&[0, 1000], &[13]),
+            (&[1, 155, 25, 265, 25, 258, -25, 0, 8, 13], &[12, 16]),
+            (&[155, 25], &[1]),
+            (&[445, 25], &[1]),
+            (&[0, 0], &[21]),
+            (&[60], &[6]),
+            (&[], &[14]),
+        ]);
+        let data = program(&[(b"short", undeclared)], &first_four_subrs());
+        let font = Type1::parse(&data).expect("it parses");
+        let (_, hints, _) = font.recorded(0, 24.0).expect("it runs");
+        assert!(hints.counters.is_empty(), "{:?}", hints.counters);
+    }
+
+    /// FT-04c.6: a flex whose depth at the size — its joining point's
+    /// distance from the line through its ends — is under its height control
+    /// in hundredths of a pixel is drawn as a line from its start to its end,
+    /// and as its two curves otherwise (8.3; F2, F3): the Type 1 book's
+    /// example, flex height 10, control 50, and the same flex with a control
+    /// of 100 and turned upright. [`Type1::outline`] keeps the curves.
+    #[test]
+    fn a_flex_below_its_height_is_a_line_at_that_size() {
+        let flex = |pairs: [[i32; 2]; 7], control: i32, end: [i32; 2]| {
+            let mut runs: Vec<(Vec<i32>, Vec<u8>)> = vec![
+                (vec![0, 500], vec![13]),
+                (vec![100, -10], vec![21]),
+                (vec![1], vec![10]),
+            ];
+            for pair in pairs {
+                runs.push((pair.to_vec(), vec![21]));
+                runs.push((vec![2], vec![10]));
+            }
+            runs.push((vec![control, end[0], end[1], 0], vec![10]));
+            runs.push((vec![], vec![9]));
+            runs.push((vec![], vec![14]));
+            let borrowed: Vec<(&[i32], &[u8])> = runs
+                .iter()
+                .map(|(numbers, op)| (numbers.as_slice(), op.as_slice()))
+                .collect();
+            charstring(&borrowed)
+        };
+        let across = [
+            [50, 0],
+            [-35, 0],
+            [10, 10],
+            [25, 0],
+            [25, 0],
+            [10, -10],
+            [15, 0],
+        ];
+        let upright = [
+            [0, 50],
+            [0, -35],
+            [10, 10],
+            [0, 25],
+            [0, 25],
+            [-10, 10],
+            [0, 15],
+        ];
+        let glyphs = [
+            (
+                b"a".as_slice(),
+                flex(across, 50, [200, -10]),
+                50.0,
+                (200.0, -10.0),
+            ),
+            (
+                b"b".as_slice(),
+                flex(across, 100, [200, -10]),
+                100.0,
+                (200.0, -10.0),
+            ),
+            (
+                b"c".as_slice(),
+                flex(upright, 50, [100, 90]),
+                50.0,
+                (100.0, 90.0),
+            ),
+        ];
+        let data = program(
+            &glyphs
+                .iter()
+                .map(|(name, code, _, _)| (*name, code.clone()))
+                .collect::<Vec<_>>(),
+            &first_four_subrs(),
+        );
+        let font = Type1::parse(&data).expect("it parses");
+        let mut lines = 0;
+        let mut curves = 0;
+        for (glyph, &(_, _, control, end)) in glyphs.iter().enumerate() {
+            let glyph = glyph as u16;
+            let plain = font.outline(glyph).expect("it draws");
+            assert!(
+                matches!(
+                    plain.segments[..],
+                    [
+                        Segment::MoveTo { .. },
+                        Segment::CurveTo { .. },
+                        Segment::CurveTo { .. },
+                        Segment::Close
+                    ]
+                ),
+                "glyph {glyph} unhinted: {:?}",
+                plain.segments
+            );
+            for ppem in 8..=120 {
+                let s = f64::from(ppem) / 1000.0;
+                let (outline, _, segments) = font.recorded(glyph, f64::from(ppem)).expect("runs");
+                assert_eq!(segments.len(), outline.segments.len());
+                if 10.0 * s < control / 100.0 {
+                    lines += 1;
+                    assert_eq!(
+                        outline.segments,
+                        [
+                            Segment::MoveTo { x: 100.0, y: -10.0 },
+                            Segment::LineTo { x: end.0, y: end.1 },
+                            Segment::Close
+                        ],
+                        "glyph {glyph} at {ppem} px"
+                    );
+                } else {
+                    curves += 1;
+                    assert_eq!(
+                        outline.segments, plain.segments,
+                        "glyph {glyph} at {ppem} px"
+                    );
+                }
+            }
+        }
+        assert!(lines > 0 && curves > 0, "{lines} lines, {curves} curves");
+    }
+
+    /// The hinted `I` the Type 1 hinting tests draw, its side bearing 40: a
+    /// stem from 100 to 180 between serifs from 40 to 240, its foot bar 0 to
+    /// 50 and its head bar 650 to 700, each declared.
+    fn hinted_i() -> Vec<u8> {
+        charstring(&[
+            (&[40, 280], &[13]),
+            (&[0, 50], &[1]),
+            (&[650, 50], &[1]),
+            (&[60, 80], &[3]),
+            (&[0, 0], &[21]),
+            (&[200], &[6]),
+            (&[50], &[7]),
+            (&[-60], &[6]),
+            (&[600], &[7]),
+            (&[60], &[6]),
+            (&[50], &[7]),
+            (&[-200], &[6]),
+            (&[-50], &[7]),
+            (&[60], &[6]),
+            (&[-600], &[7]),
+            (&[-60], &[6]),
+            (&[], &[9]),
+            (&[], &[14]),
+        ])
+    }
+
+    /// FT-04c.6: a hinted glyph's stems stand on whole pixels at their
+    /// rounded widths, its bars' outer edges on the zones that capture them,
+    /// and the points beyond its edges move with them, each position
+    /// computed here from the design's rules, from 8 to 24 pixels an em: S9
+    /// centres the stem, below the `BlueScale` size Z5 puts the foot's bottom
+    /// on the baseline zone's flat position and the head's top on the cap
+    /// height's, and S10 stands each bar's other edge its rounded width from
+    /// it.
+    #[test]
+    fn a_hinted_type1_glyph_has_its_stems_and_zones_on_the_grid() {
+        let data = program_with(
+            "/BlueValues [-15 0 700 715] def\n",
+            &[
+                (b"I", hinted_i()),
+                (
+                    b"box",
+                    charstring(&[
+                        (&[0, 500], &[13]),
+                        (&[0, 0], &[21]),
+                        (&[100], &[6]),
+                        (&[], &[14]),
+                    ]),
+                ),
+            ],
+            &first_four_subrs(),
+        );
+        let font = Type1::parse(&data).expect("it parses");
+        let whole = |v: f64| (v + 0.5).floor();
+        let in_64ths = |v: f64| (v * 64.0).round() / 64.0;
+        let plain = font.outline(0).expect("the I");
+        for ppem in 8..=24 {
+            let s = f64::from(ppem) / 1000.0;
+            assert!(s < 0.039625, "below the BlueScale size");
+            let bar = whole(50.0 * s).max(1.0);
+            let head = whole(700.0 * s);
+            let ys = [(0.0, 0.0), (50.0, bar), (650.0, head - bar), (700.0, head)];
+            let w = whole(80.0 * s).max(1.0);
+            let left = whole(140.0 * s - w / 2.0);
+            let xs = [
+                (40.0, left + (40.0 - 100.0) * s),
+                (100.0, left),
+                (180.0, left + w),
+                (240.0, left + w + (240.0 - 180.0) * s),
+            ];
+            let at = |v: f64, table: &[(f64, f64)]| {
+                table
+                    .iter()
+                    .find(|&&(design, _)| design == v)
+                    .map(|&(_, fitted)| in_64ths(fitted))
+                    .expect("a point on an edge")
+            };
+            let hinted = font.hinted_outline(0, f64::from(ppem)).expect("the I fits");
+            assert_eq!(hinted.segments.len(), plain.segments.len());
+            for (fitted, design) in hinted.segments.iter().zip(&plain.segments) {
+                match (*fitted, *design) {
+                    (
+                        Segment::MoveTo { x, y } | Segment::LineTo { x, y },
+                        Segment::MoveTo { x: dx, y: dy } | Segment::LineTo { x: dx, y: dy },
+                    ) => {
+                        assert_eq!((x, y), (at(dx, &xs), at(dy, &ys)), "({dx}, {dy}) at {ppem}");
+                        assert_eq!(y.fract(), 0.0, "every bar edge on the grid at {ppem} px");
+                        if dx == 100.0 || dx == 180.0 {
+                            assert_eq!(x.fract(), 0.0, "the stem on the grid at {ppem} px");
+                        }
+                    }
+                    (Segment::Close, Segment::Close) => {}
+                    pair => panic!("{pair:?}"),
+                }
+            }
+        }
+        // A glyph that declares no stem, a size that is no size, a glyph the
+        // program lacks and a matrix that is not one scale fit nothing.
+        assert!(font.hinted_outline(1, 12.0).is_none(), "no stem");
+        assert!(font.hinted_outline(0, 0.0).is_none());
+        assert!(font.hinted_outline(0, f64::INFINITY).is_none());
+        assert!(font.hinted_outline(9, 12.0).is_none(), "no glyph 9");
+        let mut stretched = font.clone();
+        stretched.font_matrix = [0.001, 0.0, 0.0, 0.002, 0.0, 0.0];
+        assert!(stretched.hinted_outline(0, 12.0).is_none());
+    }
+
+    /// F4: a `seac` glyph fits its base and its accent each with its own
+    /// hints and stands the accent on its offset rounded to whole pixels, so
+    /// both components' fitted edges stay on the grid; [`Type1::outline`]
+    /// composes it as before.
+    #[test]
+    fn a_seac_glyph_fits_each_component_and_moves_its_accent_by_whole_pixels() {
+        let accent = charstring(&[
+            (&[0, 200], &[13]),
+            (&[800, 60], &[1]),
+            (&[20, 60], &[3]),
+            (&[20, 800], &[21]),
+            (&[60], &[6]),
+            (&[60], &[7]),
+            (&[-60], &[6]),
+            (&[], &[9]),
+            (&[], &[14]),
+        ]);
+        // `asb adx ady bchar achar seac`: StandardEncoding's I (73) and
+        // grave (193), the accent 103 units right and 7 up.
+        let accented = charstring(&[(&[40, 280], &[13]), (&[0, 103, 7, 73, 193], &[12, 6])]);
+        let data = program_with(
+            "/BlueValues [-15 0 700 715] def\n",
+            &[
+                (b"I", hinted_i()),
+                (b"grave", accent),
+                (b"Igrave", accented),
+            ],
+            &first_four_subrs(),
+        );
+        let font = Type1::parse(&data).expect("it parses");
+        let plain = font.outline(2).expect("it composes");
+        assert_eq!(
+            plain.segments.len(),
+            font.outline(0).expect("the I").segments.len()
+                + font.outline(1).expect("the grave").segments.len()
+        );
+        for ppem in 8..=24 {
+            let s = f64::from(ppem) / 1000.0;
+            let base = font.hinted_outline(0, f64::from(ppem)).expect("the I fits");
+            let grave = font
+                .hinted_outline(1, f64::from(ppem))
+                .expect("the grave fits");
+            let (dx, dy) = ((103.0 * s + 0.5).floor(), (7.0 * s + 0.5).floor());
+            let mut expected = base.segments.clone();
+            expected.extend(grave.segments.iter().map(|&segment| shift(segment, dx, dy)));
+            let hinted = font.hinted_outline(2, f64::from(ppem)).expect("it fits");
+            assert_eq!(hinted.segments, expected, "{ppem} px");
+        }
     }
 }
