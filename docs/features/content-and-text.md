@@ -2435,8 +2435,46 @@ painted, `ModelWarning::TooManyVectorBlocks { drawn }`
 `abutting_rules_merge_into_one`, `a_rule_drawn_mid_line_does_not_split_it`,
 `a_page_past_the_vector_block_cap_keeps_none` and
 `the_models_text_is_text_withs`, which holds the model's text to
-`Page::text_with`'s on every committed page under three sets of options;
-`text_model.rs`'s `rules_merge_whatever_order_they_are_drawn_in`).
+`Page::text_with`'s on every committed page under three sets of options, but
+for the two flags below; `text_model.rs`'s
+`rules_merge_whatever_order_they_are_drawn_in`).
+
+**Underline, strike-out and highlight.** Each vector block is classified
+against each horizontal line it meets, in the line's baseline frame: along
+the baseline its first character's em box runs on and across it, up as the
+glyph is, from that character's origin, in ems of the line's size. A block's
+extent there is that of its corners mapped there — a rectangle's or a rule's
+own four, any other path's box's — so a rule under a turned line is measured
+as one under an upright line is; the text is read with the em box, before a
+box option's boxes go in, so a box option moves no flag. The pairs are found
+by a sweep over the lines' and the blocks' boxes sorted by their lower edges,
+so only a block and a line whose boxes, each grown by an em of the line,
+meet are compared. A block at most 0.15 em thick across and longer along
+than across, its centre across from −0.35 to +0.05 em, is an underline, and
+from +0.15 to +0.45 em a strike-out, where its extent along lies within the
+characters of the line it overlaps, past them by at most half an em at
+either end: the block is flagged `VectorFlags::UNDERLINE` or `STRIKE_OUT`,
+and each character whose em box's centre its extent along holds
+`CharFlags::UNDERLINE` or `STRIKE_OUT`. A rectangle stroked and not filled — a
+box round a word, or a flat one under it — is neither, and a block that
+covers no character's centre decorates nothing. A filled rectangle whose
+colour is not white is a highlight, `VectorFlags::HIGHLIGHT`, where it was
+painted before the first glyph it covers was shown — the glyphs shown before
+it no more than that glyph's place, so it is behind the text — its lower edge
+lies from −0.6 to +0.1 em across, its upper from +0.6 to +1.4 em, and its
+ends along within an em of the characters whose centres it holds; it flags
+no character. A block keeps its other flags, and the characters' two flags
+are set in the model's own copy of the page: `Page::text()` never carries
+them (`tests/text_model.rs`'s
+`rules_under_and_through_text_flag_underline_and_strike_out` and
+`a_fill_behind_text_is_a_highlight`, each holding every character's and
+every block's flags to the bands computed in the test, over an underlined
+word, a struck word, an underline under a turned line, an underline under
+part of a word, a table's rule under a row, a box round a word, a flat box
+and a filled bar under one, a bar too thick, and a highlighted phrase upright
+and turned beside fills painted after their text, white, too tall, running
+past their text and only stroked; `text_model.rs`'s
+`the_sweep_finds_every_pair_whose_boxes_meet`).
 
 ### Word boxes: TSV, bbox HTML, hOCR, ALTO and PAGE XML
 

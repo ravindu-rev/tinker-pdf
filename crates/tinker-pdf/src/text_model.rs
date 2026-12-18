@@ -72,8 +72,53 @@
 //! keeps none and says how many it painted
 //! ([`ModelWarning::TooManyVectorBlocks`]), rather than reading a first part
 //! of its stream for blocks and saying something false about the rest.
+//!
+//! # Underline, strike-out and highlight
+//!
+//! Each vector block is classified against each horizontal line it meets, in
+//! the line's **baseline frame**: along the baseline its first character's em
+//! box runs on and across it, up as the glyph is, from that character's
+//! origin, in ems of the line's size. A block's extent in that frame is that
+//! of its corners mapped there — a rectangle's or a rule's own four, any other
+//! path's box's — so a rule under a turned line is measured as one under an
+//! upright line is. Candidates are found by a sweep over the lines' and the
+//! blocks' boxes sorted by their lower edges, so only pairs whose boxes, each
+//! grown by an em of the line, meet are compared. The text is read with the em
+//! box, before a box option's boxes go in, so a box option moves no flag.
+//!
+//! - **Underline**: a block at most [`DECORATION_THICKNESS`], 0.15 em, thick
+//!   across and longer along than across, whose centre across lies from
+//!   −0.35 em to +0.05 em — at the baseline or below it, above the descender's
+//!   depth plus the rule's own — and whose extent along lies within the line's
+//!   characters it overlaps, past them by at most half an em at either end.
+//!   The characters whose em boxes' centres lie within its extent along are
+//!   [`CharFlags::UNDERLINE`], and the block [`VectorFlags::UNDERLINE`].
+//! - **Strike-out**: the same, its centre across from +0.15 em to +0.45 em,
+//!   about the middle of the x-height, where a strike-out is set;
+//!   [`CharFlags::STRIKE_OUT`] and [`VectorFlags::STRIKE_OUT`].
+//! - **Highlight**: a filled rectangle whose colour is not white, painted
+//!   before the first character it covers — the glyphs shown before it no more
+//!   than that character's place, so it is behind — its lower edge across from
+//!   −0.6 em to +0.1 em and its upper from +0.6 em to +1.4 em, covering the
+//!   x-height and at most 0.6 em past the em box, and its ends along within an
+//!   em of the characters whose centres it holds. It flags the block,
+//!   [`VectorFlags::HIGHLIGHT`], and no character: a highlight is a block of
+//!   its own.
+//!
+//! **The guards.** A rule that runs more than half an em past the text it
+//! overlaps on a line — a table's rule under a row, a frame's edge — is not
+//! that text's decoration, and a rectangle that is stroked and not filled — a
+//! box round a word — is no underline or strike-out, whichever of its edges
+//! lies near the text. The 0.15 em is above an underline's weight in any text
+//! face, about 0.05 to 0.1 em, and below a highlight's fill. A character must
+//! be covered: a block that covers none decorates nothing. A block keeps its
+//! other flags, and the characters' two flags are set in the model's own copy
+//! of the page, so [`Page::text`] never carries them.
 
-use tinker_pdf_content::{Clip, GraphicsState, LineCap, PageFrame, PathSegment, TextPage};
+use tinker_pdf_content::{
+    CharFlags, Clip, GraphicsState, LineCap, PageFrame, PathSegment, TextLine, TextPage,
+    WritingMode,
+};
 
 use crate::observe::{self, RULE_MAX_WIDTH, RULE_SLANT};
 use crate::{Page, TextOptions};
@@ -120,6 +165,37 @@ const SHAPE_TOLERANCE: f64 = 0.001;
 /// over what two abutting rules' boxes can stand apart, 1 point along and
 /// a centre line's tolerance across, at any turn.
 const SWEEP_REACH: f64 = 2.0;
+
+/// The thickest a block may be across a line and underline or strike it
+/// out, in ems of the line: above an underline's weight in any text face,
+/// about 0.05 to 0.1 em, and below a highlight's fill.
+const DECORATION_THICKNESS: f64 = 0.15;
+
+/// Where an underline's centre lies across a line, in ems from its baseline:
+/// at the baseline or below it, above the descender's depth plus the rule's
+/// own.
+const UNDERLINE_BAND: (f64, f64) = (-0.35, 0.05);
+
+/// Where a strike-out's centre lies across a line, in ems from its baseline:
+/// about the middle of the x-height.
+const STRIKE_OUT_BAND: (f64, f64) = (0.15, 0.45);
+
+/// How far past the characters it overlaps a decoration may run at either
+/// end, in ems: further, it is a table's rule under a row or a frame's edge,
+/// and not the text's.
+const DECORATION_OVERRUN: f64 = 0.5;
+
+/// Where a highlight's lower edge lies across a line, in ems from its
+/// baseline.
+const HIGHLIGHT_LOWER: (f64, f64) = (-0.6, 0.1);
+
+/// Where a highlight's upper edge lies across a line, in ems from its
+/// baseline: covering the x-height, and at most 0.6 em past the em box.
+const HIGHLIGHT_UPPER: (f64, f64) = (0.6, 1.4);
+
+/// How far a highlight's ends may stand along from the characters whose
+/// centres it holds, in ems.
+const HIGHLIGHT_ENDS: f64 = 1.0;
 
 /// What [`Page::text_model`] reads.
 ///
@@ -184,6 +260,14 @@ impl VectorFlags {
     /// rectangle whose shorter side is 2 points or less; or such rules
     /// painted end to end, merged.
     pub const RULE: VectorFlags = VectorFlags(1 << 3);
+    /// Under a line's text, in the band below its baseline: its characters
+    /// are [`CharFlags::UNDERLINE`].
+    pub const UNDERLINE: VectorFlags = VectorFlags(1 << 4);
+    /// Through the middle of a line's text: its characters are
+    /// [`CharFlags::STRIKE_OUT`].
+    pub const STRIKE_OUT: VectorFlags = VectorFlags(1 << 5);
+    /// A filled rectangle behind a line's text, covering its x-height.
+    pub const HIGHLIGHT: VectorFlags = VectorFlags(1 << 6);
     /// Painted inside an `/Artifact` scope (14.8.2.2).
     pub const ARTIFACT: VectorFlags = VectorFlags(1 << 7);
     /// Painted under a clip that is no rectangle, which this reading does not
@@ -229,7 +313,9 @@ impl Page {
     /// The page's model (`docs/design/structured-text.md`): its text, read as
     /// [`Page::text_with`] reads it with `options.text`, and each path it
     /// paints as a [`VectorBlock`], abutting rules merged, each standing
-    /// after the text block holding the last glyph shown before it.
+    /// after the text block holding the last glyph shown before it, and
+    /// classified against the text it meets: an underline or a strike-out
+    /// flags the characters it decorates, in the model's text alone.
     ///
     /// The page is interpreted once, into a tee that hands the text device
     /// what it reads and keeps the paths beside it; [`Page::text`] keeps
@@ -237,9 +323,13 @@ impl Page {
     #[must_use]
     pub fn text_model(&self, options: &ModelOptions) -> ModelPage {
         let (text, held, painted) = observe::read_model(self, &options.text);
-        let text = self.text_in_order(text, &options.text);
+        let mut text = self.text_in_order(text, &options.text);
+        let (mut blocks, warnings) = painted.into_drawn();
+        // Read with the em box, as every decision is, before a box option's
+        // boxes go in.
+        decorate(&mut blocks, &mut text);
         let text = self.text_in_boxes(text, held, &options.text);
-        let (vectors, warnings) = painted.into_blocks(&text);
+        let vectors = placed(&blocks, &text);
         ModelPage {
             index: self.index(),
             frame: self.text_frame(),
@@ -272,8 +362,9 @@ pub(crate) struct Painted {
     /// How many blocks the page painted, counted past the cap.
     drawn: usize,
     /// A fill not yet made a block, held in case a stroke of the same
-    /// segments follows it at once: what it was painted under.
-    pending: Option<Paint>,
+    /// segments follows it at once: what it was painted under, and whether
+    /// its colour inks — is not white.
+    pending: Option<(Paint, bool)>,
     /// The pending fill's path.
     path: Vec<PathSegment>,
 }
@@ -281,11 +372,11 @@ pub(crate) struct Painted {
 impl Painted {
     /// A path filled: held until the next call says whether a stroke of the
     /// same segments follows it at once.
-    pub(crate) fn fill(&mut self, path: &[PathSegment], paint: Paint) {
+    pub(crate) fn fill(&mut self, path: &[PathSegment], state: &GraphicsState, paint: Paint) {
         self.flush();
         self.path.clear();
         self.path.extend_from_slice(path);
-        self.pending = Some(paint);
+        self.pending = Some((paint, !observe::white(state)));
     }
 
     /// A path stroked: one block with the fill before it where that filled
@@ -293,14 +384,14 @@ impl Painted {
     pub(crate) fn stroke(&mut self, path: &[PathSegment], state: &GraphicsState, paint: Paint) {
         let stroke = Stroke::of(state);
         match self.pending.take() {
-            Some(filled) if self.path.as_slice() == path => {
-                let block = Drawn::of(path, true, Some(stroke), filled);
+            Some((filled, inked)) if self.path.as_slice() == path => {
+                let block = Drawn::of(path, Some(inked), Some(stroke), filled);
                 self.keep(block);
             }
             pending => {
                 self.pending = pending;
                 self.flush();
-                let block = Drawn::of(path, false, Some(stroke), paint);
+                let block = Drawn::of(path, None, Some(stroke), paint);
                 self.keep(block);
             }
         }
@@ -309,8 +400,8 @@ impl Painted {
     /// Any other call: a fill held is no fill of a `B`, and is a block of
     /// its own.
     pub(crate) fn flush(&mut self) {
-        if let Some(paint) = self.pending.take() {
-            let block = Drawn::of(&self.path, true, None, paint);
+        if let Some((paint, inked)) = self.pending.take() {
+            let block = Drawn::of(&self.path, Some(inked), None, paint);
             self.keep(block);
         }
     }
@@ -325,10 +416,9 @@ impl Painted {
         }
     }
 
-    /// The page's vector blocks, abutting rules merged, each standing after
-    /// the block of `text` its painting follows; and what the model had to
-    /// tolerate. None past the cap.
-    pub(crate) fn into_blocks(mut self, text: &TextPage) -> (Vec<VectorBlock>, Vec<ModelWarning>) {
+    /// The page's blocks, abutting rules merged, in the order painted; and
+    /// what the model had to tolerate. None past the cap.
+    fn into_drawn(mut self) -> (Vec<Drawn>, Vec<ModelWarning>) {
         self.flush();
         if self.drawn > MAX_VECTOR_BLOCKS {
             return (
@@ -336,18 +426,22 @@ impl Painted {
                 vec![ModelWarning::TooManyVectorBlocks { drawn: self.drawn }],
             );
         }
-        let blocks = merge_rules(self.blocks);
-        let places = glyph_places(text);
-        let blocks = blocks
-            .iter()
-            .map(|block| VectorBlock {
-                bbox: block.bbox,
-                flags: block.flags,
-                after: standing_after(&places, block.shown),
-            })
-            .collect();
-        (blocks, Vec::new())
+        (merge_rules(self.blocks), Vec::new())
     }
+}
+
+/// `blocks` as the model's vector blocks, each standing after the block of
+/// `text` its painting follows.
+fn placed(blocks: &[Drawn], text: &TextPage) -> Vec<VectorBlock> {
+    let places = glyph_places(text);
+    blocks
+        .iter()
+        .map(|block| VectorBlock {
+            bbox: block.bbox,
+            flags: block.flags,
+            after: standing_after(&places, block.shown),
+        })
+        .collect()
 }
 
 /// Each glyph's place among those the page showed
@@ -407,21 +501,24 @@ struct Drawn {
     /// Its centre line and width, where it is a rectangle or a stroked
     /// straight segment and the clip left the band one.
     band: Option<Band>,
+    /// Whether it is filled in a colour that is not white.
+    inked: bool,
     /// How many glyphs the page had shown when it was painted.
     shown: u32,
 }
 
 impl Drawn {
-    /// The block `path` paints, filled where `filled`, stroked as `stroke`
-    /// says where it is one, under `paint`: `None` where the page shows
-    /// nothing of it — a path of no point, a coordinate or a width that is
-    /// no number, or a box the clip leaves empty.
+    /// The block `path` paints, filled where `fill` says whether its colour
+    /// inks, stroked as `stroke` says where it is one, under `paint`: `None`
+    /// where the page shows nothing of it — a path of no point, a coordinate
+    /// or a width that is no number, or a box the clip leaves empty.
     fn of(
         path: &[PathSegment],
-        filled: bool,
+        fill: Option<bool>,
         stroke: Option<Stroke>,
         paint: Paint,
     ) -> Option<Drawn> {
+        let filled = fill.is_some();
         let (x0, y0, x1, y1) = points_bounds(path)?;
         let width = match stroke {
             Some(stroke) if !stroke.width.is_finite() => return None,
@@ -490,8 +587,20 @@ impl Drawn {
             bbox,
             flags,
             band,
+            inked: fill == Some(true),
             shown: paint.shown,
         })
+    }
+
+    /// Its four corners: its band's where it has one, its box's otherwise.
+    fn corners(&self) -> [(f64, f64); 4] {
+        match self.band {
+            Some(band) => band.corners(),
+            None => {
+                let (x0, y0, x1, y1) = self.bbox;
+                [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+            }
+        }
     }
 }
 
@@ -903,8 +1012,8 @@ fn merge_rules(blocks: Vec<Drawn>) -> Vec<Drawn> {
 /// Rules that abut, merged into one block: its box the union of theirs, its
 /// centre line their union along the leading rule's direction, its width the
 /// wider; filled, stroked or of unknown clip where a piece is, a rectangle
-/// or an artifact where every piece is; and painted when its last piece
-/// was.
+/// or an artifact where every piece is; inked where a piece is; and painted
+/// when its last piece was.
 fn joined(pieces: &[&Drawn]) -> Option<Drawn> {
     let bands: Vec<Band> = pieces.iter().filter_map(|piece| piece.band).collect();
     let lead = *bands
@@ -928,7 +1037,7 @@ fn joined(pieces: &[&Drawn]) -> Option<Drawn> {
     let mut bbox = first.bbox;
     let mut any = VectorFlags::default();
     let mut every = first.flags;
-    let mut shown = 0u32;
+    let (mut inked, mut shown) = (false, 0u32);
     for piece in pieces {
         bbox = (
             bbox.0.min(piece.bbox.0),
@@ -938,6 +1047,7 @@ fn joined(pieces: &[&Drawn]) -> Option<Drawn> {
         );
         any.insert(piece.flags);
         every = every.both(piece.flags);
+        inked |= piece.inked;
         shown = shown.max(piece.shown);
     }
     let mut flags = VectorFlags::RULE;
@@ -965,6 +1075,7 @@ fn joined(pieces: &[&Drawn]) -> Option<Drawn> {
             width,
             ..lead
         }),
+        inked,
         shown,
     })
 }
@@ -1005,6 +1116,293 @@ impl Sets {
             *slot = root;
         }
     }
+}
+
+/// A line's baseline frame: its first character's origin, the unit
+/// directions along the baseline its em box runs on and across it, up as the
+/// glyph is, and its em, the line's size.
+#[derive(Clone, Copy, Debug)]
+struct Baseline {
+    origin: (f64, f64),
+    u: (f64, f64),
+    n: (f64, f64),
+    em: f64,
+}
+
+impl Baseline {
+    /// `line`'s frame, where it is horizontal and its first character gives
+    /// one: an em box with a baseline, and an origin and a size that are
+    /// numbers.
+    fn of(line: &TextLine) -> Option<Baseline> {
+        if line.wmode != WritingMode::Horizontal {
+            return None;
+        }
+        let first = line.chars.first()?;
+        let quad = &first.quad;
+        let along = (quad.lr.0 - quad.ll.0, quad.lr.1 - quad.ll.1);
+        let length = along.0.hypot(along.1);
+        let em = line.size;
+        let origin = first.origin;
+        if !(length > 0.0
+            && length.is_finite()
+            && em > 0.0
+            && em.is_finite()
+            && origin.0.is_finite()
+            && origin.1.is_finite())
+        {
+            return None;
+        }
+        let u = (along.0 / length, along.1 / length);
+        let mut n = (-u.1, u.0);
+        if dot(n, (quad.ul.0 - quad.ll.0, quad.ul.1 - quad.ll.1)) < 0.0 {
+            n = (-n.0, -n.1);
+        }
+        Some(Baseline { origin, u, n, em })
+    }
+
+    /// The extents along and across of `points`, in points from the origin.
+    fn extent(&self, points: &[(f64, f64)]) -> ((f64, f64), (f64, f64)) {
+        let mut along = (f64::INFINITY, f64::NEG_INFINITY);
+        let mut across = (f64::INFINITY, f64::NEG_INFINITY);
+        for &(x, y) in points {
+            let d = (x - self.origin.0, y - self.origin.1);
+            let (s, t) = (dot(d, self.u), dot(d, self.n));
+            along = (along.0.min(s), along.1.max(s));
+            across = (across.0.min(t), across.1.max(t));
+        }
+        (along, across)
+    }
+
+    /// Whether `value` lies in `band`, given in ems.
+    fn holds(&self, (low, high): (f64, f64), value: f64) -> bool {
+        low * self.em <= value && value <= high * self.em
+    }
+}
+
+/// A character along its line's baseline: where its em box starts and ends,
+/// and its glyph's place.
+#[derive(Clone, Copy, Debug)]
+struct Along {
+    start: f64,
+    end: f64,
+    glyph: Option<u32>,
+}
+
+impl Along {
+    fn centre(&self) -> f64 {
+        (self.start + self.end) / 2.0
+    }
+}
+
+/// Each character of `line` along `frame`'s baseline.
+fn along(line: &TextLine, frame: &Baseline) -> Vec<Along> {
+    line.chars
+        .iter()
+        .map(|c| {
+            let q = &c.quad;
+            let ((start, end), _) = frame.extent(&[q.ll, q.lr, q.ul, q.ur]);
+            Along {
+                start,
+                end,
+                glyph: c.glyph,
+            }
+        })
+        .collect()
+}
+
+/// What a block is to a line it meets.
+#[derive(Clone, Debug, PartialEq)]
+enum Decoration {
+    /// An underline or a strike-out, and the characters it covers.
+    Rule(VectorFlags, CharFlags, Vec<usize>),
+    /// A highlight behind the line's text.
+    Highlight,
+}
+
+/// What `block` is to the line whose frame is `frame` and whose characters
+/// lie along it as `chars` say (`docs/design/structured-text.md`,
+/// "Underline, strike-out and highlight"); `None` where it decorates nothing
+/// of the line.
+fn classify(block: &Drawn, frame: &Baseline, chars: &[Along]) -> Option<Decoration> {
+    let ((a0, a1), (b0, b1)) = frame.extent(&block.corners());
+    let em = frame.em;
+    let (thickness, length, centre) = (b1 - b0, a1 - a0, (b0 + b1) / 2.0);
+    let flags = block.flags;
+    let boxed = flags.contains(VectorFlags::RECTANGLE)
+        && flags.contains(VectorFlags::STROKED)
+        && !flags.contains(VectorFlags::FILLED);
+    if thickness <= DECORATION_THICKNESS * em && length > thickness {
+        if boxed {
+            return None;
+        }
+        let (block_flag, char_flag) = if frame.holds(UNDERLINE_BAND, centre) {
+            (VectorFlags::UNDERLINE, CharFlags::UNDERLINE)
+        } else if frame.holds(STRIKE_OUT_BAND, centre) {
+            (VectorFlags::STRIKE_OUT, CharFlags::STRIKE_OUT)
+        } else {
+            return None;
+        };
+        // The characters it overlaps along, and how far it runs past them.
+        let (c0, c1) = chars
+            .iter()
+            .filter(|c| c.start <= a1 && c.end >= a0)
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(c0, c1), c| {
+                (c0.min(c.start), c1.max(c.end))
+            });
+        let reach = DECORATION_OVERRUN * em;
+        if !(a0 >= c0 - reach && a1 <= c1 + reach) {
+            return None;
+        }
+        let covered: Vec<usize> = chars
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| a0 <= c.centre() && c.centre() <= a1)
+            .map(|(at, _)| at)
+            .collect();
+        return (!covered.is_empty()).then_some(Decoration::Rule(block_flag, char_flag, covered));
+    }
+    let filled_rectangle =
+        flags.contains(VectorFlags::FILLED) && flags.contains(VectorFlags::RECTANGLE);
+    if !(filled_rectangle
+        && block.inked
+        && frame.holds(HIGHLIGHT_LOWER, b0)
+        && frame.holds(HIGHLIGHT_UPPER, b1))
+    {
+        return None;
+    }
+    // The characters whose centres it holds, and where they start and end.
+    let held: Vec<&Along> = chars
+        .iter()
+        .filter(|c| a0 <= c.centre() && c.centre() <= a1)
+        .collect();
+    let (c0, c1) = held
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(c0, c1), c| {
+            (c0.min(c.start), c1.max(c.end))
+        });
+    let ends = HIGHLIGHT_ENDS * em;
+    if !((a0 - c0).abs() <= ends && (a1 - c1).abs() <= ends) {
+        return None;
+    }
+    // Behind the text: painted before the first glyph it covers was shown.
+    let first = held.iter().filter_map(|c| c.glyph).min()?;
+    (block.shown <= first).then_some(Decoration::Highlight)
+}
+
+/// Classifies each of `blocks` against each horizontal line of `text` it
+/// meets, flagging the blocks underline, strike-out or highlight and the
+/// characters an underline or a strike-out covers.
+fn decorate(blocks: &mut [Drawn], text: &mut TextPage) {
+    // Each horizontal line with a frame: its block, its place in the block,
+    // the frame, and its box grown by two of its ems — each box grown by an
+    // em of the line, for the sweep.
+    let mut lines: Vec<(usize, usize, Baseline)> = Vec::new();
+    let mut line_boxes: Vec<(f64, f64, f64, f64)> = Vec::new();
+    for (block_at, block) in text.blocks().iter().enumerate() {
+        for (line_at, line) in block.lines.iter().enumerate() {
+            if let Some(frame) = Baseline::of(line) {
+                let (x0, y0, x1, y1) = line.quad.bounds();
+                let grow = 2.0 * frame.em;
+                lines.push((block_at, line_at, frame));
+                line_boxes.push((x0 - grow, y0 - grow, x1 + grow, y1 + grow));
+            }
+        }
+    }
+    if lines.is_empty() || blocks.is_empty() {
+        return;
+    }
+    let block_boxes: Vec<(f64, f64, f64, f64)> = blocks.iter().map(|b| b.bbox).collect();
+    let mut found: Vec<VectorFlags> = vec![VectorFlags::default(); blocks.len()];
+    let mut marks: Vec<(usize, usize, usize, CharFlags)> = Vec::new();
+    // Each line's characters along it, read the first time a block meets it.
+    let mut alongs: Vec<Option<Vec<Along>>> = vec![None; lines.len()];
+    for (line, block) in meeting(&line_boxes, &block_boxes) {
+        let (Some(&(block_at, line_at, frame)), Some(drawn), Some(slot)) =
+            (lines.get(line), blocks.get(block), alongs.get_mut(line))
+        else {
+            continue;
+        };
+        let Some(text_line) = text
+            .blocks()
+            .get(block_at)
+            .and_then(|b| b.lines.get(line_at))
+        else {
+            continue;
+        };
+        let chars = slot.get_or_insert_with(|| along(text_line, &frame));
+        match classify(drawn, &frame, chars) {
+            Some(Decoration::Rule(block_flag, char_flag, covered)) => {
+                if let Some(flags) = found.get_mut(block) {
+                    flags.insert(block_flag);
+                }
+                marks.extend(
+                    covered
+                        .into_iter()
+                        .map(|c| (block_at, line_at, c, char_flag)),
+                );
+            }
+            Some(Decoration::Highlight) => {
+                if let Some(flags) = found.get_mut(block) {
+                    flags.insert(VectorFlags::HIGHLIGHT);
+                }
+            }
+            None => {}
+        }
+    }
+    for (block, flags) in blocks.iter_mut().zip(found) {
+        block.flags.insert(flags);
+    }
+    if marks.is_empty() {
+        return;
+    }
+    let text_blocks = text.blocks_mut();
+    for (block_at, line_at, c, flag) in marks {
+        if let Some(character) = text_blocks
+            .get_mut(block_at)
+            .and_then(|b| b.lines.get_mut(line_at))
+            .and_then(|l| l.chars.get_mut(c))
+        {
+            character.flags.insert(flag);
+        }
+    }
+}
+
+/// Each pair of a line and a block whose boxes, `lines`' and `blocks'`, meet:
+/// a sweep over both sorted by their lower edges, each box compared with the
+/// boxes of the other kind still open at its lower edge.
+fn meeting(lines: &[(f64, f64, f64, f64)], blocks: &[(f64, f64, f64, f64)]) -> Vec<(usize, usize)> {
+    // `(lower, upper, left, right, is a line, index)`.
+    let mut items: Vec<(f64, f64, f64, f64, bool, usize)> = lines
+        .iter()
+        .enumerate()
+        .map(|(at, &(x0, y0, x1, y1))| (y0, y1, x0, x1, true, at))
+        .chain(
+            blocks
+                .iter()
+                .enumerate()
+                .map(|(at, &(x0, y0, x1, y1))| (y0, y1, x0, x1, false, at)),
+        )
+        .filter(|&(y0, y1, x0, x1, _, _)| y0 <= y1 && x0 <= x1)
+        .collect();
+    items.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.4.cmp(&b.4)).then(a.5.cmp(&b.5)));
+    let mut open_lines: Vec<(f64, f64, f64, usize)> = Vec::new();
+    let mut open_blocks: Vec<(f64, f64, f64, usize)> = Vec::new();
+    let mut pairs = Vec::new();
+    for (lower, upper, left, right, is_line, at) in items {
+        let (others, own) = if is_line {
+            (&mut open_blocks, &mut open_lines)
+        } else {
+            (&mut open_lines, &mut open_blocks)
+        };
+        others.retain(|&(other_upper, _, _, _)| other_upper >= lower);
+        for &(_, other_left, other_right, other) in others.iter() {
+            if other_left <= right && left <= other_right {
+                pairs.push(if is_line { (at, other) } else { (other, at) });
+            }
+        }
+        own.push((upper, left, right, at));
+    }
+    pairs
 }
 
 #[cfg(test)]
@@ -1049,9 +1447,9 @@ mod tests {
     }
 
     fn blocks(painted: Painted) -> Vec<VectorBlock> {
-        let (blocks, warnings) = painted.into_blocks(&TextPage::default());
+        let (blocks, warnings) = painted.into_drawn();
         assert!(warnings.is_empty(), "{warnings:?}");
-        blocks
+        placed(&blocks, &TextPage::default())
     }
 
     /// A rectangle is one at any turn and closed or not where it is filled;
@@ -1091,7 +1489,7 @@ mod tests {
             Shape::Rectangle(..)
         ));
 
-        let filled = Drawn::of(&polygon(&turned, false), true, None, paint());
+        let filled = Drawn::of(&polygon(&turned, false), Some(true), None, paint());
         let flags = filled.map(|block| block.flags);
         assert_eq!(
             flags,
@@ -1099,7 +1497,7 @@ mod tests {
         );
         let open = Drawn::of(
             &polygon(&turned, false),
-            false,
+            None,
             Some(Stroke::of(&state(1.0))),
             paint(),
         );
@@ -1132,7 +1530,7 @@ mod tests {
             .union(VectorFlags::RECTANGLE);
 
         let mut painted = Painted::default();
-        painted.fill(&square, paint());
+        painted.fill(&square, &state(2.0), paint());
         painted.stroke(&square, &state(2.0), paint());
         let found = blocks(painted);
         assert_eq!(found.len(), 1);
@@ -1140,12 +1538,12 @@ mod tests {
         assert_eq!(found[0].bbox, (9.0, 9.0, 31.0, 31.0));
 
         let mut painted = Painted::default();
-        painted.fill(&square, paint());
+        painted.fill(&square, &state(2.0), paint());
         painted.stroke(&rect(10.0, 10.0, 20.0, 21.0), &state(2.0), paint());
         assert_eq!(blocks(painted).len(), 2);
 
         let mut painted = Painted::default();
-        painted.fill(&square, paint());
+        painted.fill(&square, &state(2.0), paint());
         painted.flush();
         painted.stroke(&square, &state(2.0), paint());
         let found = blocks(painted);
@@ -1169,9 +1567,17 @@ mod tests {
         let clipped = |clip| Paint { clip, ..paint() };
         // Ten points thick, so no rule, which would merge with the other.
         let path = rect(0.0, 0.0, 100.0, 10.0);
-        painted.fill(&path, clipped(Clip::Rect(50.0, -10.0, 200.0, 20.0)));
-        painted.fill(&path, clipped(Clip::Rect(150.0, -10.0, 200.0, 20.0)));
-        painted.fill(&path, clipped(Clip::Shaped));
+        painted.fill(
+            &path,
+            &state(1.0),
+            clipped(Clip::Rect(50.0, -10.0, 200.0, 20.0)),
+        );
+        painted.fill(
+            &path,
+            &state(1.0),
+            clipped(Clip::Rect(150.0, -10.0, 200.0, 20.0)),
+        );
+        painted.fill(&path, &state(1.0), clipped(Clip::Shaped));
         painted.flush();
         let found = blocks(painted);
         let filled = VectorFlags::FILLED.union(VectorFlags::RECTANGLE);
@@ -1180,6 +1586,49 @@ mod tests {
         assert_eq!(found[0].flags, filled);
         assert_eq!(found[1].bbox, (0.0, 0.0, 100.0, 10.0));
         assert_eq!(found[1].flags, filled.union(VectorFlags::CLIP_UNKNOWN));
+    }
+
+    /// The sweep finds each pair of a line and a block whose boxes meet, and
+    /// no other: every pair a comparison of all of them finds, touching edges
+    /// included, on boxes scattered over a page and stacked over each other.
+    #[test]
+    fn the_sweep_finds_every_pair_whose_boxes_meet() {
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let mut next = |range: f64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % 10_000) as f64 / 10_000.0 * range
+        };
+        let mut boxes = |count: usize, size: f64| -> Vec<(f64, f64, f64, f64)> {
+            (0..count)
+                .map(|_| {
+                    let (x, y) = (next(600.0), next(800.0));
+                    (x, y, x + next(size), y + next(size / 4.0))
+                })
+                .collect()
+        };
+        let mut lines = boxes(120, 300.0);
+        let mut blocks = boxes(200, 150.0);
+        // Touching edges, and a box on top of another.
+        lines.push((10.0, 10.0, 20.0, 20.0));
+        blocks.push((20.0, 20.0, 30.0, 30.0));
+        blocks.push((10.0, 10.0, 20.0, 20.0));
+        let mut swept = meeting(&lines, &blocks);
+        swept.sort_unstable();
+        let mut all = Vec::new();
+        for (l, &(lx0, ly0, lx1, ly1)) in lines.iter().enumerate() {
+            for (b, &(bx0, by0, bx1, by1)) in blocks.iter().enumerate() {
+                if lx0 <= bx1 && bx0 <= lx1 && ly0 <= by1 && by0 <= ly1 {
+                    all.push((l, b));
+                }
+            }
+        }
+        assert!(
+            all.len() > 100,
+            "the boxes meet often enough to say something"
+        );
+        assert_eq!(swept, all);
     }
 
     /// Which rules merge does not depend on the order they were drawn in:
@@ -1217,7 +1666,7 @@ mod tests {
                 if *stroked {
                     painted.stroke(path, &state(0.5), paint());
                 } else {
-                    painted.fill(path, paint());
+                    painted.fill(path, &state(0.5), paint());
                 }
             }
             let mut found: Vec<(u64, u64, u64, u64, VectorFlags)> = blocks(painted)

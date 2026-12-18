@@ -1180,11 +1180,39 @@ fn a_page_past_the_vector_block_cap_keeps_none() {
     assert_eq!(past.text.plain_text(), "Squares\n");
 }
 
+/// `page` with every character's underline and strike-out flags taken off:
+/// the two flags the model's vector blocks give its own copy of a page.
+fn undecorated(page: &tinker_pdf::TextPage) -> tinker_pdf::TextPage {
+    let mut page = page.clone();
+    for block in page.blocks_mut() {
+        for line in &mut block.lines {
+            for c in &mut line.chars {
+                let mut kept = CharFlags::default();
+                for flag in [
+                    CharFlags::FILLED,
+                    CharFlags::STROKED,
+                    CharFlags::BOLD,
+                    CharFlags::SYNTHETIC_BOLD,
+                    CharFlags::CLIPPED,
+                    CharFlags::CLIP_UNKNOWN,
+                ] {
+                    if c.flags.contains(flag) {
+                        kept.insert(flag);
+                    }
+                }
+                c.flags = kept;
+            }
+        }
+    }
+    page
+}
+
 /// **The model reads the text `Page::text_with` reads**, character for
 /// character and field for field, under each set of options and on every
-/// page of the committed fixtures: the tee hands the text device what the
-/// interpreter hands it for `Page::text_with`, and the facade's steps after
-/// it are the same steps.
+/// page of the committed fixtures, but for the underline and strike-out
+/// flags the model's own copy carries and `Page::text_with`'s never does:
+/// the tee hands the text device what the interpreter hands it for
+/// `Page::text_with`, and the facade's steps after it are the same steps.
 #[test]
 fn the_models_text_is_text_withs() {
     use tinker_pdf::{CharBoxes, TextClip, TextOptions};
@@ -1222,8 +1250,18 @@ fn the_models_text_is_text_withs() {
                 let found = page.text_model(&tinker_pdf::ModelOptions { text: *options });
                 let text = page.text_with(options);
                 let name = format!("{} page {} {options:?}", path.display(), page.index());
+                // The model's own copy carries the underline and strike-out
+                // flags its vector blocks give its characters, and
+                // `Page::text_with`'s never does.
+                assert!(
+                    text.lines().iter().flat_map(|l| l.chars.iter()).all(|c| {
+                        !c.flags.contains(CharFlags::UNDERLINE)
+                            && !c.flags.contains(CharFlags::STRIKE_OUT)
+                    }),
+                    "{name}"
+                );
                 assert_eq!(
-                    format!("{:?}", found.text.blocks()),
+                    format!("{:?}", undecorated(&found.text).blocks()),
                     format!("{:?}", text.blocks()),
                     "{name}"
                 );
@@ -1240,4 +1278,389 @@ fn the_models_text_is_text_withs() {
     }
     assert!(pages > 0, "no committed page was read");
     println!("RAN the model's text against text_with's on {pages} pages");
+}
+
+// ---- underline, strike-out and highlight (FT-18.9) -------------------------------
+
+/// A block as FT-18.1's bands read it, written down by the test from what
+/// it drew: its corners — a rectangle's own, a stroked segment's widened by
+/// half its width, a stroked rectangle's grown by its width — and what the
+/// bands ask of it.
+struct Decorating {
+    corners: [(f64, f64); 4],
+    /// A rectangle stroked and not filled: a box, never a decoration.
+    boxed: bool,
+    /// A filled rectangle whose colour is not white.
+    inked_rectangle: bool,
+    /// How many glyphs the page had shown when it was painted.
+    shown: u32,
+}
+
+/// The four corners of the rectangle `(x, y, w, h)`, grown by `grow` on every
+/// side.
+fn corners(x: f64, y: f64, w: f64, h: f64, grow: f64) -> [(f64, f64); 4] {
+    let (x0, y0, x1, y1) = (x - grow, y - grow, x + w + grow, y + h + grow);
+    [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+}
+
+/// The four corners of the segment from `p` to `q` stroked `width` wide with
+/// butt caps: the segment widened by half the width on either side.
+fn stroke_corners(p: (f64, f64), q: (f64, f64), width: f64) -> [(f64, f64); 4] {
+    let length = (q.0 - p.0).hypot(q.1 - p.1);
+    let half = width / 2.0;
+    let n = (-(q.1 - p.1) / length * half, (q.0 - p.0) / length * half);
+    [
+        (p.0 - n.0, p.1 - n.1),
+        (q.0 - n.0, q.1 - n.1),
+        (q.0 + n.0, q.1 + n.1),
+        (p.0 + n.0, p.1 + n.1),
+    ]
+}
+
+/// What FT-18.1's bands say `block` is to `line`
+/// (`docs/design/structured-text.md`, "Underline, strike-out and highlight"),
+/// in the line's baseline frame — from its first character's origin, along
+/// the baseline its em box runs on and across it, up as the glyph is, in ems
+/// of the line's size: the flag it gives the characters it covers and which
+/// they are, or whether it is a highlight.
+fn bands(
+    line: &tinker_pdf::TextLine,
+    block: &Decorating,
+) -> (Option<(CharFlags, Vec<usize>)>, bool) {
+    let first = &line.chars[0];
+    let q = first.quad;
+    let length = (q.lr.0 - q.ll.0).hypot(q.lr.1 - q.ll.1);
+    let u = ((q.lr.0 - q.ll.0) / length, (q.lr.1 - q.ll.1) / length);
+    let mut n = (-u.1, u.0);
+    if n.0 * (q.ul.0 - q.ll.0) + n.1 * (q.ul.1 - q.ll.1) < 0.0 {
+        n = (-n.0, -n.1);
+    }
+    let em = line.size;
+    let place = |(x, y): (f64, f64)| {
+        let (dx, dy) = (x - first.origin.0, y - first.origin.1);
+        (dx * u.0 + dy * u.1, dx * n.0 + dy * n.1)
+    };
+    let range = |values: Vec<f64>| {
+        (
+            values.iter().copied().fold(f64::INFINITY, f64::min),
+            values.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+        )
+    };
+    let mapped: Vec<(f64, f64)> = block.corners.iter().map(|&p| place(p)).collect();
+    let (a0, a1) = range(mapped.iter().map(|p| p.0).collect());
+    let (b0, b1) = range(mapped.iter().map(|p| p.1).collect());
+    // Each character's em box along the baseline.
+    let chars: Vec<(f64, f64)> = line
+        .chars
+        .iter()
+        .map(|c| {
+            range(
+                [c.quad.ll, c.quad.lr, c.quad.ul, c.quad.ur]
+                    .map(|p| place(p).0)
+                    .to_vec(),
+            )
+        })
+        .collect();
+    let centre = |(s, e): (f64, f64)| (s + e) / 2.0;
+    let holds = |(s, e): (f64, f64)| a0 <= centre((s, e)) && centre((s, e)) <= a1;
+    let thick = b1 - b0;
+    if thick <= 0.15 * em && a1 - a0 > thick {
+        let mid = (b0 + b1) / 2.0;
+        let flag = if (-0.35 * em..=0.05 * em).contains(&mid) {
+            CharFlags::UNDERLINE
+        } else if (0.15 * em..=0.45 * em).contains(&mid) {
+            CharFlags::STRIKE_OUT
+        } else {
+            return (None, false);
+        };
+        if block.boxed {
+            return (None, false);
+        }
+        let overlapped: Vec<(f64, f64)> = chars
+            .iter()
+            .copied()
+            .filter(|&(s, e)| s <= a1 && e >= a0)
+            .collect();
+        if overlapped.is_empty() {
+            return (None, false);
+        }
+        let (c0, _) = range(overlapped.iter().map(|c| c.0).collect());
+        let (_, c1) = range(overlapped.iter().map(|c| c.1).collect());
+        if a0 < c0 - 0.5 * em || a1 > c1 + 0.5 * em {
+            return (None, false);
+        }
+        let covered: Vec<usize> = (0..chars.len()).filter(|&at| holds(chars[at])).collect();
+        return ((!covered.is_empty()).then_some((flag, covered)), false);
+    }
+    let edges = (-0.6 * em..=0.1 * em).contains(&b0) && (0.6 * em..=1.4 * em).contains(&b1);
+    let held: Vec<usize> = (0..chars.len()).filter(|&at| holds(chars[at])).collect();
+    if !block.inked_rectangle || !edges || held.is_empty() {
+        return (None, false);
+    }
+    let (c0, _) = range(held.iter().map(|&at| chars[at].0).collect());
+    let (_, c1) = range(held.iter().map(|&at| chars[at].1).collect());
+    let first_glyph = held.iter().filter_map(|&at| line.chars[at].glyph).min();
+    let behind = first_glyph.is_some_and(|glyph| block.shown <= glyph);
+    (
+        None,
+        (a0 - c0).abs() <= em && (a1 - c1).abs() <= em && behind,
+    )
+}
+
+/// Holds the model of the page `content` draws to what [`bands`] computes for
+/// every pair of its lines and of `drawn`, the blocks the test wrote down in
+/// the order the page paints them: each character's underline and
+/// strike-out flags, and each block's, highlight included. The text is the
+/// page's, but for those two flags, and `Page::text` carries neither.
+fn decorations_are_the_bands(content: &str, drawn: &[Decorating]) -> tinker_pdf::ModelPage {
+    use tinker_pdf::VectorFlags as F;
+    let bytes = pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_string(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+         /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>"
+            .to_string(),
+        content_stream(content),
+        helvetica(),
+    ]);
+    let found = model(bytes.clone());
+    assert_eq!(found.vectors.len(), drawn.len(), "{:#?}", found.vectors);
+    let mut expected_blocks = vec![tinker_pdf::VectorFlags::default(); drawn.len()];
+    for line in found.text.lines() {
+        let mut expected = vec![CharFlags::default(); line.chars.len()];
+        for (at, block) in drawn.iter().enumerate() {
+            let (rule, highlight) = bands(line, block);
+            if let Some((flag, covered)) = rule {
+                expected_blocks[at].insert(if flag == CharFlags::UNDERLINE {
+                    F::UNDERLINE
+                } else {
+                    F::STRIKE_OUT
+                });
+                for c in covered {
+                    expected[c].insert(flag);
+                }
+            }
+            if highlight {
+                expected_blocks[at].insert(F::HIGHLIGHT);
+            }
+        }
+        for (c, expected) in line.chars.iter().zip(&expected) {
+            let read = (
+                c.flags.contains(CharFlags::UNDERLINE),
+                c.flags.contains(CharFlags::STRIKE_OUT),
+            );
+            let computed = (
+                expected.contains(CharFlags::UNDERLINE),
+                expected.contains(CharFlags::STRIKE_OUT),
+            );
+            assert_eq!(read, computed, "{:?} of {:?}", c.text, line.text);
+        }
+    }
+    for (at, (block, expected)) in found.vectors.iter().zip(&expected_blocks).enumerate() {
+        for flag in [F::UNDERLINE, F::STRIKE_OUT, F::HIGHLIGHT] {
+            assert_eq!(
+                block.flags.contains(flag),
+                expected.contains(flag),
+                "block {at}: {block:?}"
+            );
+        }
+    }
+    // The text is the page's, and the page's carries neither flag.
+    let doc = Document::open(bytes).expect("it opens");
+    let text = doc.page(0).expect("a page").text();
+    assert_eq!(found.text.plain_text(), text.plain_text());
+    assert_eq!(
+        format!("{:?}", undecorated(&found.text).blocks()),
+        format!("{:?}", text.blocks())
+    );
+    assert!(text.lines().iter().flat_map(|l| l.chars.iter()).all(|c| {
+        !c.flags.contains(CharFlags::UNDERLINE) && !c.flags.contains(CharFlags::STRIKE_OUT)
+    }));
+    found
+}
+
+/// The flag `flag` on each character of the line whose text is `text`.
+fn line_flags(found: &tinker_pdf::ModelPage, text: &str, flag: CharFlags) -> Vec<bool> {
+    let lines = found.text.lines();
+    let line = lines
+        .iter()
+        .find(|line| line.text == text)
+        .unwrap_or_else(|| panic!("a line {text:?}"));
+    line.chars.iter().map(|c| c.flags.contains(flag)).collect()
+}
+
+/// **Rules under and through text flag underline and strike-out**
+/// (`docs/design/structured-text.md`, "Underline, strike-out and
+/// highlight"): a rule in the band under a word's baseline underlines each
+/// character whose em box's centre it spans, and one through the middle of a
+/// word strikes it out; an underline under a turned line is measured in the
+/// line's own frame; a rule under part of a word underlines that part; a
+/// table's rule under a row runs past each cell's text and decorates none; a
+/// box round a word, and a flat stroked box under one, are boxes, where a bar
+/// filled and stroked is an underline; and a bar thicker than 0.15 em is no
+/// underline. Each flags exactly what the bands compute in the test, and the
+/// text is unchanged.
+#[test]
+fn rules_under_and_through_text_flag_underline_and_strike_out() {
+    use tinker_pdf::VectorFlags as F;
+    let content = "BT /F1 12 Tf 72 700 Td (Underlined) Tj ET\n\
+         71 697.6 60 0.8 re f\n\
+         BT /F1 12 Tf 200 700 Td (Struck) Tj ET\n\
+         0.8 w 199 703.6 m 235 703.6 l S\n\
+         BT /F1 12 Tf 0.8 0.6 -0.6 0.8 300 600 Tm (Turned) Tj ET\n\
+         q 0.8 0.6 -0.6 0.8 300 600 cm 0.8 w -1 -2 m 39 -2 l S Q\n\
+         BT /F1 12 Tf 72 500 Td (Cell one) Tj ET\n\
+         BT /F1 12 Tf 250 500 Td (Cell two) Tj ET\n\
+         60 496 400 0.5 re f\n\
+         BT /F1 12 Tf 72 400 Td (Boxed) Tj ET\n\
+         0.5 w 69 396 40 16 re S\n\
+         BT /F1 12 Tf 200 400 Td (Flat) Tj ET\n\
+         0.5 w 199 397.7 22 0.6 re S\n\
+         BT /F1 12 Tf 300 400 Td (Partly) Tj ET\n\
+         300 397.6 15 0.8 re f\n\
+         BT /F1 12 Tf 72 300 Td (Thick) Tj ET\n\
+         71 296.5 34 2.5 re f\n\
+         BT /F1 12 Tf 400 400 Td (Barred) Tj ET\n\
+         0.2 w 399 397.6 40 0.6 re B";
+    let turn = |x: f64, y: f64| (0.8 * x - 0.6 * y + 300.0, 0.6 * x + 0.8 * y + 600.0);
+    let rule = |corners| Decorating {
+        corners,
+        boxed: false,
+        inked_rectangle: false,
+        shown: 0,
+    };
+    let drawn = [
+        rule(corners(71.0, 697.6, 60.0, 0.8, 0.0)),
+        rule(stroke_corners((199.0, 703.6), (235.0, 703.6), 0.8)),
+        rule(stroke_corners(turn(-1.0, -2.0), turn(39.0, -2.0), 0.8)),
+        rule(corners(60.0, 496.0, 400.0, 0.5, 0.0)),
+        Decorating {
+            boxed: true,
+            ..rule(corners(69.0, 396.0, 40.0, 16.0, 0.25))
+        },
+        Decorating {
+            boxed: true,
+            ..rule(corners(199.0, 397.7, 22.0, 0.6, 0.25))
+        },
+        rule(corners(300.0, 397.6, 15.0, 0.8, 0.0)),
+        rule(corners(71.0, 296.5, 34.0, 2.5, 0.0)),
+        rule(corners(399.0, 397.6, 40.0, 0.6, 0.1)),
+    ];
+    let found = decorations_are_the_bands(content, &drawn);
+
+    // What the bands computed, said for each case.
+    let every = |flags: Vec<bool>| flags.iter().all(|&f| f);
+    let none = |flags: Vec<bool>| flags.iter().all(|&f| !f);
+    assert!(every(line_flags(
+        &found,
+        "Underlined",
+        CharFlags::UNDERLINE
+    )));
+    assert!(every(line_flags(&found, "Struck", CharFlags::STRIKE_OUT)));
+    assert!(none(line_flags(&found, "Struck", CharFlags::UNDERLINE)));
+    assert!(every(line_flags(&found, "Turned", CharFlags::UNDERLINE)));
+    // Filled and stroked, a bar is no box.
+    assert!(every(line_flags(&found, "Barred", CharFlags::UNDERLINE)));
+    for word in ["Cell one", "Cell two", "Boxed", "Flat", "Thick"] {
+        assert!(
+            none(line_flags(&found, word, CharFlags::UNDERLINE)),
+            "{word}"
+        );
+        assert!(
+            none(line_flags(&found, word, CharFlags::STRIKE_OUT)),
+            "{word}"
+        );
+    }
+    assert_eq!(
+        line_flags(&found, "Partly", CharFlags::UNDERLINE),
+        [true, true, false, false, false, false]
+    );
+    let flags: Vec<F> = found.vectors.iter().map(|block| block.flags).collect();
+    assert!(flags[0].contains(F::UNDERLINE) && flags[0].contains(F::RULE));
+    assert!(flags[1].contains(F::STRIKE_OUT) && flags[1].contains(F::STROKED));
+    assert!(flags[2].contains(F::UNDERLINE));
+    for at in [3, 4, 5, 7] {
+        assert!(
+            !flags[at].contains(F::UNDERLINE) && !flags[at].contains(F::STRIKE_OUT),
+            "block {at}"
+        );
+    }
+    assert!(flags[6].contains(F::UNDERLINE));
+    assert!(flags[8].contains(F::UNDERLINE) && flags[8].contains(F::RECTANGLE));
+}
+
+/// **A fill behind text is a highlight** (`docs/design/structured-text.md`,
+/// "Underline, strike-out and highlight"): a coloured rectangle painted
+/// before the phrase it covers, from under the baseline to over the x-height
+/// and ending within an em of the text, is a highlight, upright or under a
+/// turned line; one painted after the text it covers, a white one, one too
+/// tall, one running far past its text and one only stroked are not. A
+/// highlight flags its block and no character, so each flags exactly what
+/// the bands compute in the test, and the text is unchanged.
+#[test]
+fn a_fill_behind_text_is_a_highlight() {
+    use tinker_pdf::VectorFlags as F;
+    let content = "1 1 0 rg 70 597 70 13 re f 0 g\n\
+         BT /F1 12 Tf 72 600 Td (Highlighted) Tj ET\n\
+         BT /F1 12 Tf 72 500 Td (Covered) Tj ET\n\
+         1 1 0 rg 70 497 60 13 re f 0 g\n\
+         1 g 70 397 60 13 re f 0 g\n\
+         BT /F1 12 Tf 72 400 Td (Whited) Tj ET\n\
+         1 1 0 rg 70 280 60 40 re f 0 g\n\
+         BT /F1 12 Tf 72 300 Td (Tall) Tj ET\n\
+         1 1 0 rg 40 197 120 13 re f 0 g\n\
+         BT /F1 12 Tf 100 200 Td (Wide) Tj ET\n\
+         0 0 1 RG 0.5 w 70 97 40 13 re S 0 G\n\
+         BT /F1 12 Tf 72 100 Td (Framed) Tj ET\n\
+         q 0.8 0.6 -0.6 0.8 400 600 cm 1 1 0 rg -2 -3 40 13 re f Q\n\
+         BT /F1 12 Tf 0.8 0.6 -0.6 0.8 400 600 Tm (Tilted) Tj ET";
+    let turn = |x: f64, y: f64| (0.8 * x - 0.6 * y + 400.0, 0.6 * x + 0.8 * y + 600.0);
+    // `Highlighted` is eleven glyphs and `Covered` seven, `Whited` six,
+    // `Tall` four and `Wide` four, `Framed` six.
+    let fill = |corners, shown| Decorating {
+        corners,
+        boxed: false,
+        inked_rectangle: true,
+        shown,
+    };
+    let drawn = [
+        fill(corners(70.0, 597.0, 70.0, 13.0, 0.0), 0),
+        fill(corners(70.0, 497.0, 60.0, 13.0, 0.0), 18),
+        Decorating {
+            inked_rectangle: false,
+            ..fill(corners(70.0, 397.0, 60.0, 13.0, 0.0), 18)
+        },
+        fill(corners(70.0, 280.0, 60.0, 40.0, 0.0), 24),
+        fill(corners(40.0, 197.0, 120.0, 13.0, 0.0), 28),
+        Decorating {
+            boxed: true,
+            inked_rectangle: false,
+            ..fill(corners(70.0, 97.0, 40.0, 13.0, 0.25), 32)
+        },
+        fill(
+            [
+                turn(-2.0, -3.0),
+                turn(38.0, -3.0),
+                turn(38.0, 10.0),
+                turn(-2.0, 10.0),
+            ],
+            38,
+        ),
+    ];
+    let found = decorations_are_the_bands(content, &drawn);
+    let highlights: Vec<bool> = found
+        .vectors
+        .iter()
+        .map(|block| block.flags.contains(F::HIGHLIGHT))
+        .collect();
+    assert_eq!(highlights, [true, false, false, false, false, false, true]);
+    // A highlight flags no character.
+    assert!(found
+        .text
+        .lines()
+        .iter()
+        .flat_map(|l| l.chars.iter())
+        .all(
+            |c| !c.flags.contains(CharFlags::UNDERLINE) && !c.flags.contains(CharFlags::STRIKE_OUT)
+        ));
 }

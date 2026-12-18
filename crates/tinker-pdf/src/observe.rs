@@ -380,11 +380,11 @@ impl Observer {
         }
     }
 
-    /// `path` painted, handed to the model's collector where the model is
-    /// being built and the path is a vector block: on the page, not in a
-    /// hidden layer, and not a Type 3 glyph's ink, painted inside a text
-    /// object (8.9.7, Figure 9).
-    fn paint(&mut self, path: &[PathSegment], stroke: Option<&GraphicsState>) {
+    /// `path` painted under `state`, stroked where `stroke` says so, handed
+    /// to the model's collector where the model is being built and the path
+    /// is a vector block: on the page, not in a hidden layer, and not a Type 3
+    /// glyph's ink, painted inside a text object (8.9.7, Figure 9).
+    fn paint(&mut self, path: &[PathSegment], state: &GraphicsState, stroke: bool) {
         let Some(painted) = &mut self.painted else {
             return;
         };
@@ -397,9 +397,10 @@ impl Observer {
             shown: self.shown,
             artifact: self.artifacts > 0,
         };
-        match stroke {
-            Some(state) => painted.stroke(path, state, paint),
-            None => painted.fill(path, paint),
+        if stroke {
+            painted.stroke(path, state, paint);
+        } else {
+            painted.fill(path, state, paint);
         }
     }
 
@@ -426,8 +427,9 @@ impl Observer {
     }
 }
 
-/// Whether the fill colour is white, which a fill of it does not ink.
-fn white(state: &GraphicsState) -> bool {
+/// Whether the fill colour is white, which a fill of it does not ink: a
+/// table's shading and the model's highlight are read by it alike.
+pub(crate) fn white(state: &GraphicsState) -> bool {
     let c = state.fill_color;
     c.r == 255 && c.g == 255 && c.b == 255
 }
@@ -595,7 +597,7 @@ impl Device for Observer {
     }
 
     fn fill_path(&mut self, path: &[PathSegment], state: &GraphicsState, _even_odd: bool) {
-        self.paint(path, None);
+        self.paint(path, state, false);
         if self.hidden > 0 {
             return;
         }
@@ -632,7 +634,7 @@ impl Device for Observer {
     }
 
     fn stroke_path(&mut self, path: &[PathSegment], state: &GraphicsState) {
-        self.paint(path, Some(state));
+        self.paint(path, state, true);
         if self.hidden > 0 {
             return;
         }
