@@ -1246,6 +1246,7 @@ mod tests {
             stated: None,
             artifact: false,
             glyph: None,
+            lang: None,
         }
     }
 

@@ -692,7 +692,7 @@ fn row_baseline(line: &TextLine) -> Option<f64> {
 
 /// What a page says of the direction its lines are read in (ISO 32000-2
 /// §14.8.5.4.2): each marked sequence's, by `(stream, /MCID)`, where its
-/// structure element declares one (`structure::declared_directions`); or one
+/// structure element declares one (`structure::declarations`); or one
 /// for every line, the EPUB read-back's, which reads one drawn line whose
 /// every run its structure declares alike.
 #[derive(Clone, Copy, Debug)]
@@ -751,6 +751,20 @@ pub(crate) fn into_logical_order_knowing(
     declared: Option<Declared<'_>>,
 ) -> usize {
     in_logical_order(page, Some(known), declared, false)
+}
+
+/// The `(stream, /MCID)` sequences of the characters `page` holds with no
+/// language of their own, which the structure tree is asked about
+/// (`docs/design/structured-text.md`, "Language").
+pub(crate) fn sequences_without_language(page: &TextPage) -> BTreeSet<(u64, u32)> {
+    crate::sort::set(
+        page.blocks()
+            .iter()
+            .flat_map(|block| block.lines.iter())
+            .flat_map(|line| line.chars.iter())
+            .filter(|c| c.lang.is_none())
+            .filter_map(|c| c.mcid.map(|mcid| (c.stream, mcid))),
+    )
 }
 
 /// The `(stream, /MCID)` of each character in a block of `page` that holds a
@@ -1123,6 +1137,7 @@ pub(crate) fn stated_chars(text: &str, glyphs: &[&TextChar], span: Option<u32>) 
                     // first glyph is drawn.
                     glyph: None,
                     flags: first.flags,
+                    lang: first.lang.clone(),
                 });
                 rest = rest.get(next.len_utf8()..).unwrap_or_default();
             }
@@ -2093,6 +2108,7 @@ mod tests {
             stated: None,
             artifact: false,
             glyph: None,
+            lang: None,
         }
     }
 
@@ -2628,6 +2644,7 @@ mod tests {
                         stated: None,
                         artifact: false,
                         glyph: None,
+                        lang: None,
                     });
                     along += width;
                 }

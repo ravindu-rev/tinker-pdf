@@ -1085,6 +1085,7 @@ fn built_page(font: &str, origin: f64) -> TextPage {
         stated: None,
         artifact: false,
         glyph: None,
+        lang: None,
     };
     let line = |chars: Vec<TextChar>, y: f64| TextLine {
         text: chars.iter().map(|c| c.text.as_str()).collect(),

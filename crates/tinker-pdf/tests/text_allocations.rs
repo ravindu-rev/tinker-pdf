@@ -58,6 +58,7 @@ fn line_page(chars: usize) -> TextPage {
                 stated: None,
                 artifact: false,
                 glyph: None,
+                lang: None,
             }
         })
         .collect();

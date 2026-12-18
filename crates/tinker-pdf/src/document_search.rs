@@ -1363,6 +1363,7 @@ fn char_unit(c: char) -> TextChar {
         artifact: false,
         glyph: None,
         flags: tinker_pdf_content::CharFlags::default(),
+        lang: None,
     }
 }
 

@@ -526,6 +526,24 @@ character with no glyph of its own its span's first glyph's flags
 `the_inference_reads_the_same_page_text_reads`, which holds the tee's
 characters to `Page::text`'s, flags and all).
 
+Each `TextChar` carries the natural language it is in, `TextChar::lang`, the
+tag as the file writes it, by 14.9.2's order
+([design/structured-text.md](../design/structured-text.md), "Language"): the
+`/Lang` of the innermost marked-content sequence around its glyph that states
+one, whether or not its `BDC` carries an `/MCID`, which the text device keeps
+in a stack beside its `/MCID`s; else the `/Lang` of the structure element that
+claims its sequence, or of the nearest ancestor along `/P` that states one,
+each element found once through its stream's `/StructParents` and the
+`/ParentTree` in the walk that reads ruling 14's directions
+(`structure::declarations`); else the catalog's `/Lang`, read once a page;
+else none. An empty `/Lang ()` is the statement that the language is unknown
+and is kept as the empty tag, which stops the search. An inserted space takes
+the language of the word it follows, and an `/ActualText` character its span's
+first glyph's. A `/Lang` an element names indirectly is decoded once however
+many elements name it. A language does not cut a span: the writers' spans are
+a font and a size as before (`tests/text_model.rs`'s
+`each_span_carries_its_language`).
+
 A simple font's code that its `/ToUnicode` maps to nothing reads as its
 encoding gives it (9.10.2). A `/Differences` name reads as the character the
 Adobe Glyph List gives it: `quoteright` U+2019 and `quotesingle` U+0027,
@@ -874,7 +892,7 @@ in, and no ancestor's either. Each sequence's element is found through the
 `/StructParents` of the page or the form that drew it and the
 `/ParentTree` (14.7.4.4), one entry looked up a stream, each element read
 once, and only for a page with a block that holds a right-to-left character
-(`structure::declared_directions`). A line with a character drawn outside
+(`structure::declarations`). A line with a character drawn outside
 any sequence, in one no element claims, or in sequences that declare two
 directions or none, is read off the line as before; a line the stream split
 is declared whole once joined. The same units read in a declared direction

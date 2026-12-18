@@ -281,6 +281,7 @@ fn space() -> tinker_pdf::TextChar {
         stated: None,
         artifact: false,
         glyph: None,
+        lang: None,
     }
 }
 

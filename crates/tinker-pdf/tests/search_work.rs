@@ -295,6 +295,7 @@ fn line_page(text: &str) -> TextPage {
             stated: None,
             artifact: false,
             glyph: None,
+            lang: None,
         })
         .collect();
     let bounds = quad(0.0, chars.len() as f64 * 5.0);

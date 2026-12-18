@@ -7,7 +7,9 @@
 //! the flag is read from; the fonts embed nothing, since text extraction reads
 //! no font program.
 
-use tinker_pdf::{CharFlags, Document, TextChar};
+mod text_support;
+
+use tinker_pdf::{CharFlags, Document, TextChar, TextFormat, TextWriter};
 
 /// A one-page document: the page's resources `resources`, its content
 /// `content`, and `more` as objects 5 on, each written whole.
@@ -429,4 +431,129 @@ fn an_overprinted_copy_flags_synthetic_bold() {
             assert_eq!(text.lines().len(), lines, "{what}: the copy's line");
         }
     }
+}
+
+/// The page [`each_span_carries_its_language`] reads: a catalog saying `en`,
+/// a structure tree whose `/Span` for `/MCID 0` says `fr`, whose `/Span` for
+/// `/MCID 1` says nothing under a `/P` saying `it`, and whose `/Span` for
+/// `/MCID 2` says nothing up to the root; a line in each, a `BDC` with
+/// `/Lang (de)` and no `/MCID`, one with `/Lang ()`, an untagged line, and a
+/// line in one font and size whose second word is in a `/Lang (de)` scope.
+fn languages_page() -> Vec<u8> {
+    let content = "BT /F0 12 Tf\n\
+        1 0 0 1 20 180 Tm /Span << /Lang (de) >> BDC (Deutsch) Tj EMC\n\
+        1 0 0 1 20 160 Tm /Span << /MCID 0 >> BDC (francais) Tj EMC\n\
+        1 0 0 1 20 140 Tm /Span << /MCID 1 >> BDC (italiano) Tj EMC\n\
+        1 0 0 1 20 120 Tm /Span << /Lang () >> BDC (unknown) Tj EMC\n\
+        1 0 0 1 20 100 Tm (english) Tj\n\
+        1 0 0 1 20 80 Tm /Span << /MCID 2 >> BDC (tagged) Tj EMC\n\
+        1 0 0 1 20 60 Tm (one ) Tj /Span << /Lang (de) >> BDC (zwei) Tj EMC\n\
+        ET";
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /Lang (en) /StructTreeRoot 6 0 R \
+         /MarkInfo << /Marked true >> >>"
+            .to_string(),
+        "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_string(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 200] \
+         /Resources << /Font << /F0 5 0 R >> >> /Contents 4 0 R /StructParents 0 >>"
+            .to_string(),
+        format!(
+            "<< /Length {} >>\nstream\n{content}\nendstream",
+            content.len()
+        ),
+        helvetica(),
+        "<< /Type /StructTreeRoot /K [8 0 R] /ParentTree 7 0 R >>".to_string(),
+        "<< /Nums [0 [9 0 R 10 0 R 11 0 R]] >>".to_string(),
+        "<< /Type /StructElem /S /Document /P 6 0 R /K [9 0 R 12 0 R 11 0 R] >>".to_string(),
+        "<< /Type /StructElem /S /Span /P 8 0 R /Lang (fr) /Pg 3 0 R /K 0 >>".to_string(),
+        "<< /Type /StructElem /S /Span /P 12 0 R /Pg 3 0 R /K 1 >>".to_string(),
+        "<< /Type /StructElem /S /Span /P 8 0 R /Pg 3 0 R /K 2 >>".to_string(),
+        "<< /Type /StructElem /S /P /P 8 0 R /Lang (it) /K [10 0 R] >>".to_string(),
+    ];
+    let mut out = String::from("%PDF-1.7\n");
+    for (index, object) in objects.iter().enumerate() {
+        out.push_str(&format!("{} 0 obj\n{object}\nendobj\n", index + 1));
+    }
+    out.push_str(&format!(
+        "trailer\n<< /Size {} /Root 1 0 R >>\n%%EOF\n",
+        objects.len() + 1
+    ));
+    out.into_bytes()
+}
+
+/// **Each character carries the language 14.9.2 gives it**
+/// (`docs/design/structured-text.md`, "Language"): the innermost
+/// marked-content `/Lang` whether or not its `BDC` carries an `/MCID` (`de`);
+/// else the structure element that claims its sequence (`fr`), or the
+/// nearest ancestor that states one (`it`); else the catalog's (`en`), for an
+/// untagged run and for a tagged one no element above states one for. An
+/// empty `/Lang ()` is the statement that the language is unknown, kept as
+/// the empty tag rather than taking the catalog's. A language does not cut a
+/// span: the line in one font and size whose second word is in another
+/// language is one span, as the writers cut it.
+#[test]
+fn each_span_carries_its_language() {
+    let document = Document::open(languages_page()).expect("it opens");
+    let page = document.page(0).expect("a page");
+    let text = page.text();
+    let lines = text.lines();
+    let language_of = |word: &str| -> Vec<Option<String>> {
+        let line = lines
+            .iter()
+            .find(|line| line.text == word)
+            .unwrap_or_else(|| panic!("no line {word:?} in {:?}", text.plain_text()));
+        line.chars
+            .iter()
+            .map(|c| c.lang.as_deref().map(str::to_owned))
+            .collect()
+    };
+    for (word, lang) in [
+        ("Deutsch", "de"),
+        ("francais", "fr"),
+        ("italiano", "it"),
+        ("unknown", ""),
+        ("english", "en"),
+        ("tagged", "en"),
+    ] {
+        let langs = language_of(word);
+        assert_eq!(langs.len(), word.chars().count(), "{word}");
+        assert!(
+            langs.iter().all(|l| l.as_deref() == Some(lang)),
+            "{word}: {langs:?}, not {lang:?}"
+        );
+    }
+    let mixed = language_of("one zwei");
+    let want: Vec<Option<String>> = "one zwei"
+        .chars()
+        .enumerate()
+        .map(|(at, _)| Some(if at < 4 { "en" } else { "de" }.to_owned()))
+        .collect();
+    assert_eq!(mixed, want);
+
+    // The writers' spans are a font and a size: the mixed line is one.
+    let mut writer = TextWriter::new(TextFormat::Json);
+    writer.page(&page.text_frame(), &text);
+    let json = text_support::parse(&writer.finish()).expect("the writer's JSON parses");
+    let spans: Vec<usize> = json
+        .get("pages")
+        .and_then(|pages| pages.arr())
+        .and_then(|pages| pages.first())
+        .and_then(|page| page.get("blocks"))
+        .and_then(|blocks| blocks.arr())
+        .into_iter()
+        .flatten()
+        .flat_map(|block| {
+            block
+                .get("lines")
+                .and_then(|lines| lines.arr())
+                .unwrap_or_default()
+        })
+        .filter(|line| line.get("text").and_then(|t| t.str()) == Some("one zwei"))
+        .map(|line| {
+            line.get("spans")
+                .and_then(|s| s.arr())
+                .map_or(0, <[_]>::len)
+        })
+        .collect();
+    assert_eq!(spans, vec![1], "one line, one span");
 }

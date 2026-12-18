@@ -133,7 +133,7 @@ read in, where its sequences' elements declare one (14.8.5.4.2). A char's
 entry of the `/ParentTree`, looked up by `/Limits`
 (`tinker_pdf_cos::number_tree_lookup`) rather than walked, and the
 element's `/WritingMode` is read, or inherited along `/P`
-(`structure::declared_directions`).
+(`structure::declarations`).
 
 ### Measurement is the corpus harness
 
@@ -255,7 +255,7 @@ The tagging API, family by family:
   the `/Table` owner into the same `TableAttributes` type, and `/C` classes
   are not read for it. The Layout owner's `/WritingMode` is, in `/A` and then
   in the classes `/C` names, inherited along `/P`, for the direction a line
-  is read in (`structure::declared_directions`,
+  is read in (`structure::declarations`,
   [content-and-text](../features/content-and-text.md)).
 - **The EPUB's pictures and languages.** The structure emission is in
   `epub/tagging.rs`. `<img alt>` is a `/Figure`'s `/Alt`, an empty `alt` an

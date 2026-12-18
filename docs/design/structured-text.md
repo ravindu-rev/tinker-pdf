@@ -216,8 +216,9 @@ carries), and stamps the innermost on each character. The facade then fills
 the characters the device left without one: each sequence's element is found
 through the `/StructParents` of its stream and the `/ParentTree`, one entry
 looked up a stream and each element read once, by the walk
-`structure::declared_directions` makes for ruling 14, extended to return each
-sequence's language beside its direction, so one lookup serves both. The
+`structure::declarations` makes for ruling 14's directions, which returns
+each sequence's language beside its direction, so one lookup serves both; a
+`/Lang` an element names indirectly is decoded once however many name it. The
 catalog's `/Lang` is read once a page. An empty `/Lang` is a statement — the
 language unknown — and is kept as the empty tag, which stops the search: a
 character inside `/Lang ()` does not take the catalog's language. A tag is

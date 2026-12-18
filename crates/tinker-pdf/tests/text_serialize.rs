@@ -170,6 +170,7 @@ fn hostile_text_round_trips_through_json_exactly() {
                     stated: None,
                     artifact: false,
                     glyph: None,
+                    lang: None,
                 }],
                 text: hostile.to_string(),
                 quad,

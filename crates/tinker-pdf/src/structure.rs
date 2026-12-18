@@ -976,28 +976,47 @@ fn read_role_map(doc: &CosDocument, root: &Dict) -> BTreeMap<Vec<u8>, Vec<u8>> {
     out
 }
 
-/// The direction each of `sequences` — `(stream, /MCID)` pairs on `page`, the
-/// stream `0` for the page's own and a form's packed reference otherwise —
-/// has its lines read in, where its structure element declares one: a
-/// horizontal `/WritingMode` (ISO 32000-2 §14.8.5.4.2) in the element's `/A`
-/// attribute objects or in the `/ClassMap` classes its `/C` names, `/A`
-/// first, the element's own or inherited along `/P`. `/LrTb` and `/LrBt` are
-/// left to right, `/RlTb` and `/RlBt` right to left; a vertical mode, or none
-/// anywhere above, declares nothing, and the sequence is not in the map.
+/// What a page's structure elements declare for its marked-content
+/// sequences ([`declarations`]), each a `(stream, /MCID)` pair on the page,
+/// the stream `0` for the page's own and a form's packed reference otherwise.
+#[derive(Debug, Default)]
+pub(crate) struct Declarations {
+    /// The direction each sequence asked for has its lines read in, where its
+    /// structure element declares one: a horizontal `/WritingMode`
+    /// (ISO 32000-2 §14.8.5.4.2) in the element's `/A` attribute objects or
+    /// in the `/ClassMap` classes its `/C` names, `/A` first, the element's
+    /// own or inherited along `/P`. `/LrTb` and `/LrBt` are left to right,
+    /// `/RlTb` and `/RlBt` right to left; a vertical mode, or none anywhere
+    /// above, declares nothing, and the sequence is not in the map.
+    pub(crate) directions: BTreeMap<(u64, u32), BaseDirection>,
+    /// Each sequence asked for whose element, or an ancestor of it, states a
+    /// `/Lang` (14.9.2): the tag as the file writes it, an empty one kept as
+    /// the statement that the language is unknown.
+    pub(crate) languages: BTreeMap<(u64, u32), Arc<str>>,
+}
+
+/// The directions [`Declarations::directions`] holds for `directions_for`,
+/// and the languages each of `languages_for` is in where its structure element
+/// states one (`docs/design/structured-text.md`, "Language"): the element's
+/// own `/Lang` or the nearest ancestor's along `/P`, since a language stated
+/// for an element applies to all it holds.
 ///
-/// Each sequence's element is found through the `/StructParents` of the
-/// stream that holds it and the `/ParentTree` (14.7.4.4), one entry looked
-/// up a stream rather than the tree read, and each element's answer is kept
-/// for the sequences that share it or an ancestor, so each element is read
-/// once, and no more of them on a page than one document may yield
-/// ([`MAX_STRUCTURE_ELEMENTS`]); past that, a sequence whose element is not
-/// yet read declares nothing.
-pub(crate) fn declared_directions(
+/// One lookup serves both: each sequence's element is found once through the
+/// `/StructParents` of its stream and the `/ParentTree` (14.7.4.4), one entry
+/// looked up a stream. Each element's answer is kept for the sequences that
+/// share it or an ancestor, so each is read once a walk, and no more of them
+/// than one document may yield ([`MAX_STRUCTURE_ELEMENTS`]) a walk. A `/Lang`
+/// an element names indirectly is decoded once however many elements name it,
+/// so a long string shared by every element is copied once. Past a walk's
+/// budget, a sequence whose element is not yet read declares nothing.
+pub(crate) fn declarations(
     doc: &CosDocument,
     page: ObjRef,
-    sequences: &BTreeSet<(u64, u32)>,
-) -> BTreeMap<(u64, u32), BaseDirection> {
-    let mut out = BTreeMap::new();
+    directions_for: &BTreeSet<(u64, u32)>,
+    languages_for: &BTreeSet<(u64, u32)>,
+) -> Declarations {
+    let mut out = Declarations::default();
+    let sequences: BTreeSet<(u64, u32)> = directions_for.union(languages_for).copied().collect();
     if sequences.is_empty() {
         return out;
     }
@@ -1016,8 +1035,9 @@ pub(crate) fn declared_directions(
     let struct_parents = doc.intern(b"StructParents");
     let mut known: BTreeMap<ObjRef, Option<BaseDirection>> = BTreeMap::new();
     let mut budget = MAX_STRUCTURE_ELEMENTS;
+    let mut languages = Languages::new();
     let mut stream: Option<(u64, Option<Arc<Object>>)> = None;
-    for &(at, mcid) in sequences {
+    for &(at, mcid) in &sequences {
         if stream.as_ref().map(|(s, _)| *s) != Some(at) {
             // 14.7.4.4: the page's, or the form's own, `/StructParents`.
             let holder = if at == 0 {
@@ -1050,14 +1070,109 @@ pub(crate) fn declared_directions(
         let Some(element) = element else {
             continue;
         };
-        if let Some(direction) = declared_by(doc, element, class_map, &mut known, &mut budget) {
-            out.insert((at, mcid), direction);
+        if directions_for.contains(&(at, mcid)) {
+            if let Some(direction) = declared_by(doc, element, class_map, &mut known, &mut budget) {
+                out.directions.insert((at, mcid), direction);
+            }
+        }
+        if languages_for.contains(&(at, mcid)) {
+            if let Some(lang) = languages.of(doc, element) {
+                out.languages.insert((at, mcid), lang);
+            }
         }
     }
     out
 }
 
-/// The direction `element` declares or inherits ([`declared_directions`]),
+/// The languages a walk of structure elements has read ([`declarations`]).
+struct Languages {
+    /// Each element's answer, and each ancestor's the walk passed.
+    known: BTreeMap<ObjRef, Option<Arc<str>>>,
+    /// Each indirectly named `/Lang` string, decoded once.
+    strings: BTreeMap<ObjRef, Option<Arc<str>>>,
+    /// The elements this walk may still read.
+    budget: usize,
+}
+
+impl Languages {
+    /// A walk that has read nothing, with a whole budget.
+    fn new() -> Languages {
+        Languages {
+            known: BTreeMap::new(),
+            strings: BTreeMap::new(),
+            budget: MAX_STRUCTURE_ELEMENTS,
+        }
+    }
+
+    /// The language `element` states or inherits along `/P` (14.9.2), kept
+    /// for it and for each element the walk passed on the way, whose answer
+    /// it is too; `None` where the parents end, or run in a cycle, stating
+    /// none. Each element read costs one of [`MAX_STRUCTURE_ELEMENTS`]; a walk
+    /// the budget ends keeps nothing and states nothing.
+    fn of(&mut self, doc: &CosDocument, element: ObjRef) -> Option<Arc<str>> {
+        let parent = doc.intern(b"P");
+        let lang = doc.intern(b"Lang");
+        let mut passed: Vec<ObjRef> = Vec::new();
+        let mut on_path: BTreeSet<ObjRef> = BTreeSet::new();
+        let mut at = Some(element);
+        let mut found = None;
+        while let Some(reference) = at {
+            if let Some(answer) = self.known.get(&reference) {
+                found = answer.clone();
+                break;
+            }
+            if !on_path.insert(reference) {
+                break;
+            }
+            self.budget = self.budget.checked_sub(1)?;
+            passed.push(reference);
+            let Ok(object) = doc.get(reference) else {
+                break;
+            };
+            let Some(dict) = object.as_dict() else {
+                break;
+            };
+            let stated = match dict.get(lang) {
+                Some(Object::Ref(named)) => {
+                    let named = *named;
+                    self.strings
+                        .entry(named)
+                        .or_insert_with(|| text_string(&doc.resolve(&Object::Ref(named))))
+                        .clone()
+                }
+                Some(value) => text_string(value),
+                None => None,
+            };
+            match stated {
+                Some(stated) => {
+                    found = Some(stated);
+                    break;
+                }
+                None => at = dict.get_ref(parent),
+            }
+        }
+        for reference in passed {
+            self.known.insert(reference, found.clone());
+        }
+        found
+    }
+}
+
+/// A text string's text (7.9.2.2), or `None` for a value that is not one.
+fn text_string(value: &Object) -> Option<Arc<str>> {
+    value
+        .as_string()
+        .map(|s| Arc::from(tinker_pdf_cos::decode_text_string(&s.bytes)))
+}
+
+/// The language the document states for its content: the catalog's `/Lang`
+/// (14.9.2), an empty one kept as the statement that it is unknown.
+pub(crate) fn document_language(doc: &CosDocument) -> Option<Arc<str>> {
+    let catalog = doc.catalog()?;
+    text_string(&doc.resolve_key(&catalog, doc.intern(b"Lang")))
+}
+
+/// The direction `element` declares or inherits ([`Declarations::directions`]),
 /// kept in `known` for it and for each element the walk passed on the way,
 /// whose answer it is too: the mode an element above them states, or none
 /// where the parents end or run in a cycle that states none. Each element
@@ -2786,7 +2901,7 @@ trailer\n<< /Size 4 /Root 1 0 R >>\n%%EOF\n"
         let doc = document("/ParentTree 6 0 R /K [319 0 R 10 0 R]", &objects);
         let sequences = BTreeSet::from([(0, 0), (0, 1)]);
         assert_eq!(
-            declared_directions(&doc, ObjRef::new(3, 0), &sequences),
+            declarations(&doc, ObjRef::new(3, 0), &sequences, &BTreeSet::new()).directions,
             BTreeMap::from([((0, 1), BaseDirection::RightToLeft)])
         );
     }

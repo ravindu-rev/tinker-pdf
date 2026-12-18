@@ -4490,6 +4490,14 @@ impl Page {
         // unless the caller reads the glyphs (14.9.4).
         if options.content_order {
             text_order::flag_overprinted_copies(&mut page);
+            let unstated = text_order::sequences_without_language(&page);
+            let declared = structure::declarations(
+                &self.doc,
+                self.inner.reference,
+                &std::collections::BTreeSet::new(),
+                &unstated,
+            );
+            self.state_languages(&mut page, &declared.languages);
             if !options.ignore_actual_text {
                 text_order::state_in_content_order(&mut page);
             }
@@ -4510,7 +4518,7 @@ impl Page {
 
     /// `page`, this page's text, put into logical order (ruling 14), each
     /// line in the direction its structure elements declare where they
-    /// declare one (`structure::declared_directions`), which is looked up
+    /// declare one (`structure::declarations`), which is looked up
     /// only for a page with a line that holds a right-to-left character.
     pub(crate) fn put_in_logical_order(&self, page: &mut TextPage) {
         self.put_in_logical_order_reading(page, false);
@@ -4523,12 +4531,43 @@ impl Page {
         // Read before the order, off the characters as the device drew them.
         text_order::flag_overprinted_copies(page);
         let sequences = text_order::sequences_read(page);
-        let declared = structure::declared_directions(&self.doc, self.inner.reference, &sequences);
-        let declared = Some(text_order::Declared::BySequence(&declared));
+        let unstated = text_order::sequences_without_language(page);
+        let declarations =
+            structure::declarations(&self.doc, self.inner.reference, &sequences, &unstated);
+        self.state_languages(page, &declarations.languages);
+        let declared = Some(text_order::Declared::BySequence(&declarations.directions));
         if as_drawn {
             text_order::into_logical_order_as_drawn(page, declared);
         } else {
             text_order::into_logical_order(page, declared);
+        }
+    }
+
+    /// Gives each character of `page` the device left with no language the
+    /// one 14.9.2 gives it next (`docs/design/structured-text.md`,
+    /// "Language"): the language `languages` holds for the structure element
+    /// that claims its sequence, else the document's, the catalog's `/Lang`,
+    /// read once a page; else none.
+    fn state_languages(
+        &self,
+        page: &mut TextPage,
+        languages: &std::collections::BTreeMap<(u64, u32), Arc<str>>,
+    ) {
+        let document = structure::document_language(&self.doc);
+        if document.is_none() && languages.is_empty() {
+            return;
+        }
+        for line in page
+            .blocks_mut()
+            .iter_mut()
+            .flat_map(|block| block.lines.iter_mut())
+        {
+            for c in line.chars.iter_mut().filter(|c| c.lang.is_none()) {
+                c.lang = c
+                    .mcid
+                    .and_then(|mcid| languages.get(&(c.stream, mcid)).cloned())
+                    .or_else(|| document.clone());
+            }
         }
     }
 

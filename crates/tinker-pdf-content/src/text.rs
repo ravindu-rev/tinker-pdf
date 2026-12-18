@@ -12,6 +12,7 @@
 //! engine reports them apart and lets the caller map as it needs.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use crate::device::{Device, Glyph, GlyphQueries, MarkedProps, PathSegment};
 use crate::plain::{PlainText, PlainTextOptions};
@@ -242,6 +243,15 @@ pub struct TextChar {
     /// font's [`CharFlags::BOLD`] and its own box's clip flag, and an
     /// `/ActualText`'s character its span's first glyph's flags.
     pub flags: CharFlags,
+    /// The natural language it is in (14.9.2), the tag as the file writes it
+    /// (`docs/design/structured-text.md`, "Language"): the `/Lang` of the
+    /// innermost marked-content sequence around its glyph that states one,
+    /// whether or not that sequence carries an `/MCID`, as [`TextDevice`]
+    /// reads it; where none does, the facade's reading of the structure
+    /// element that claims its sequence, and then the document's. An empty
+    /// tag is a statement — the language unknown — and stops the search.
+    /// `None` where nothing states one.
+    pub lang: Option<Arc<str>>,
 }
 
 /// Which way a line runs.
@@ -1207,6 +1217,10 @@ pub struct TextDevice {
     /// `/MCID 0` in another are two sequences, and the identifier alone
     /// cannot say which one a glyph belongs to.
     mcids: Vec<(u64, u32)>,
+    /// The `/Lang` of each open scope that states one, innermost last
+    /// (14.9.2): stamped on each character as [`TextChar::lang`]. A scope
+    /// states a language whether or not its `BDC` carries an `/MCID`.
+    langs: Vec<Arc<str>>,
     /// The 14.9 values seen per sequence, first writer winning.
     mcid_props: BTreeMap<(u64, u32), MarkedProps>,
     /// The `/ActualText` spans open, outermost first, each an index into
@@ -1241,6 +1255,8 @@ struct Scope {
     carried_mcid: bool,
     /// Whether it pushed onto [`TextDevice::stated`], for the same reason.
     carried_stated: bool,
+    /// Whether it pushed onto [`TextDevice::langs`], for the same reason.
+    carried_lang: bool,
 }
 
 /// How many `/ActualText` spans one page records (14.9.4).
@@ -2044,6 +2060,8 @@ fn inserted_space(
         } else {
             CharFlags::default()
         },
+        // It reads as part of the word it follows.
+        lang: last.lang.clone(),
     })
 }
 
@@ -2112,10 +2130,18 @@ impl Device for TextDevice {
             self.stated_texts.push(text.clone());
             self.stated.push(at);
         }
+        // 14.9.2: a scope's `/Lang` holds for what it encloses, with an
+        // `/MCID` on the same list or without one; an empty one is kept, a
+        // statement that the language is unknown.
+        let lang = props.and_then(|p| p.lang.as_deref());
+        if let Some(lang) = lang {
+            self.langs.push(Arc::from(lang));
+        }
         self.scopes.push(Scope {
             artifact,
             carried_mcid: key.is_some(),
             carried_stated: stated.is_some(),
+            carried_lang: lang.is_some(),
         });
         if artifact {
             // A line may not straddle the boundary: the artifact's glyphs are
@@ -2136,6 +2162,9 @@ impl Device for TextDevice {
         }
         if scope.carried_stated {
             self.stated.pop();
+        }
+        if scope.carried_lang {
+            self.langs.pop();
         }
         if scope.artifact {
             self.flush();
@@ -2518,6 +2547,7 @@ impl TextDevice {
                 glyph: Some(ordinal),
                 show: glyph.show,
                 flags: painted(glyph, state, size, type3).union(self.clips.clip().flag(&quad)),
+                lang: self.langs.last().cloned(),
             });
         }
     }
@@ -4436,6 +4466,7 @@ mod tests {
             artifact: false,
             glyph: Some(9),
             show: Some(3),
+            lang: None,
         }
     }
 

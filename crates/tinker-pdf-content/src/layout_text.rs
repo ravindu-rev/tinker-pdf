@@ -665,6 +665,7 @@ mod tests {
             glyph: None,
             inserted: false,
             show: None,
+            lang: None,
         }
     }
 
