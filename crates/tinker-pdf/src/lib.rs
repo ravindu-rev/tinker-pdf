@@ -99,6 +99,7 @@ pub mod subset;
 mod svg_out;
 pub mod tables;
 mod text_index;
+mod text_model;
 mod text_order;
 mod vector;
 pub mod verdict;
@@ -217,6 +218,12 @@ pub use subset::{SubsetReport, Subsetted, Type3Subsetted, Untouched, UntouchedRe
 pub use tables::{
     HeaderEvidence, InferredCell, InferredTable, InferredTables, PageTables, StatedCell,
     StatedTable, TableEvidence, TableOptions, TableRule, TableRules, TableSource, TableWarning,
+};
+/// The richer structured-text model: a page's text and the vector graphics
+/// it paints, as blocks of their own, behind [`Page::text_model`]
+/// (`docs/design/structured-text.md`).
+pub use text_model::{
+    ModelOptions, ModelPage, ModelWarning, VectorBlock, VectorFlags, MAX_VECTOR_BLOCKS,
 };
 /// Templates of named regions, read from each page of a family of documents
 /// that put their values in the same places: [`Template::apply`]
@@ -4489,7 +4496,15 @@ impl Page {
     /// The page's text, ordered as `options` asks, counting into `work` when
     /// the operation is counting.
     fn text_ordered(&self, options: &TextOptions, work: Option<&Arc<stats::Work>>) -> TextPage {
-        let (mut page, held) = self.text_in_content_order(options, work);
+        let (page, held) = self.text_in_content_order(options, work);
+        let page = self.text_in_order(page, options);
+        self.text_in_boxes(page, held, options)
+    }
+
+    /// `page`, this page's text as the text device made it, read in the
+    /// order `options` asks: the facade's first steps after the device,
+    /// which [`Page::text_with`] and the model's tee (`text_model`) both take.
+    pub(crate) fn text_in_order(&self, mut page: TextPage, options: &TextOptions) -> TextPage {
         // Each `/ActualText` span's text is placed where its glyphs stand,
         // unless the caller reads the glyphs (14.9.4).
         if options.content_order {
@@ -4508,6 +4523,19 @@ impl Page {
         } else {
             self.put_in_logical_order_reading(&mut page, options.ignore_actual_text);
         }
+        page
+    }
+
+    /// `page`, read in order ([`Page::text_in_order`]), with the boxes a box
+    /// option asked for (`held`) put in and the character options applied:
+    /// the facade's last steps, which [`Page::text_with`] and the model's tee
+    /// both take.
+    pub(crate) fn text_in_boxes(
+        &self,
+        mut page: TextPage,
+        held: tinker_pdf_content::HeldBoxes,
+        options: &TextOptions,
+    ) -> TextPage {
         // The boxes a box option asked for go in once the page is read with
         // the em box, so they change no decision ruling 14 makes; and the
         // character options then read every character, the ones an

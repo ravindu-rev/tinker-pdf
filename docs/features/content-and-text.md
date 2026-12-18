@@ -2375,6 +2375,69 @@ page whose tree states a table the stated one is the answer, and
 `Page::tables(TableSource)` says which it gave. `tpdf text --tables` prints
 them, a line for each cell.
 
+### The structured-text model
+
+`Page::text_model(&ModelOptions)` builds a page's model
+([design](../design/structured-text.md)), a `ModelPage`: the page's `index`,
+its `frame` (`Page::text_frame`), its `text` — `Page::text_with`'s for
+`ModelOptions::text`, to the character, flags and all — its `vectors` and the
+model's `warnings`. It is computed only when asked for. The page is
+interpreted once, into the tee `observe.rs` runs: its text device reads as
+`Page::text_with` reads with those options, every path the page fills or
+strokes goes to the model's collector, and the facade's own steps after the
+device — ruling 14's order, then the held boxes and the character options —
+are the ones `Page::text_with` takes, so the two read one page;
+`Page::text()` collects no path.
+
+**Vector blocks.** Each path the page fills or strokes is a `VectorBlock`:
+its `bbox`, the enclosing rectangle of its points in default user space,
+control points included and a stroked path's grown on every side by half its
+device width — the line width carried by the CTM's expansion — cut to the
+rectangular clip in force; its `flags`, a `VectorFlags` bit set with
+`contains`, `insert` and `union`; and `after`. A fill followed at once by a
+stroke of the same segments, `B`, `B*`, `b` or `b*` (8.5.3.1), is one block
+flagged `FILLED` and `STROKED`: the collector holds a fill until the next call
+says whether such a stroke follows. A path the clip leaves nothing of is not
+kept, and one under a clip that is no rectangle is kept whole and flagged
+`CLIP_UNKNOWN`. A path in a hidden layer (8.11.3.2) is not kept, one an
+`/Artifact` scope paints is kept and flagged `ARTIFACT`, and one painted
+inside a text object is a Type 3 glyph's ink, which is a character and no
+block, as the observer keeps no image drawn there. A block is a `RECTANGLE`
+where its one subpath is four straight sides meeting at right angles, to a
+thousandth of a point, at any turn — its corners a parallelogram whose
+diagonals are equal — and, where it is only stroked, closed, so the stroke
+draws all four; it is a `RULE` where it is a straight segment stroked no wider
+than 2 points (`RULE_MAX_WIDTH`, the table inference's rule) or a filled
+rectangle whose shorter side is 2 points or less. A rule's centre line is a
+stroke's segment, lengthened by half its width at each end under a round or a
+projecting cap, or a rectangle's long axis; its width the stroke's, or the
+rectangle's shorter side, grown by a stroke round it.
+
+**Abutting rules merge.** Two rules abut where they are parallel to within
+0.5 point over the longer one's length, their centre lines at most half the
+wider one's width apart across, or a quarter of a point where that is less,
+and their ends meet within 1 point along, overlap included — each pair
+measured in its longer rule's frame. The rules a chain of abutting pairs
+links are one block: its box the union of theirs, filled, stroked or of
+unknown clip where a piece is, and a rectangle or an artifact where every
+piece is. They are found by a sweep over the rules' boxes, so the order they
+were drawn in decides nothing; underlines a word space apart stay apart.
+
+**Where a block stands.** `ModelPage::vectors` keeps the order painted, a
+merged block where its last piece was painted, and a block's `after` is the
+index of the text block holding the last glyph shown before it was painted —
+by the place `TextChar::glyph` counts — or `None` where none was, which
+stands before every text block: a rule drawn between two pieces of one line
+stands after the block holding the line, never inside it. A page painting
+more than `MAX_VECTOR_BLOCKS`, 16 384, keeps none and says how many it
+painted, `ModelWarning::TooManyVectorBlocks { drawn }`
+(`tests/text_model.rs`'s `paths_are_vector_blocks_with_their_flags`,
+`abutting_rules_merge_into_one`, `a_rule_drawn_mid_line_does_not_split_it`,
+`a_page_past_the_vector_block_cap_keeps_none` and
+`the_models_text_is_text_withs`, which holds the model's text to
+`Page::text_with`'s on every committed page under three sets of options;
+`text_model.rs`'s `rules_merge_whatever_order_they_are_drawn_in`).
+
 ### Word boxes: TSV, bbox HTML, hOCR, ALTO and PAGE XML
 
 `Page::word_boxes(&WordBoxOptions)` returns a `WordPage`: the page's words
@@ -2705,6 +2768,7 @@ crate has an API of its own; see [architecture](../architecture.md).
 | An `/MCR` carrying `/StmOwn` without the `/Stm` it qualifies | `StructureWarning::StreamOwnerWithoutStream { element, owner }` | Table 324 permits the owner only beside a stream; an owner alone names the owner of a stream nobody named, so it is dropped | 14.7.4.2 |
 | An `/MCR` with no `/Stm` whose `/MCID` is in no page-stream sequence but in exactly one other stream on the page | `StructureWarning::ContentStreamAssumed { page, mcid }` | a producer that tags content inside a form and omits `/Stm` writes something 14.7.4.2 does not define; where one reading exists it is taken and named, and where two streams share the identifier it is refused, because that is the collision `/Stm` exists to resolve | 14.7.4.2 |
 | More than 16 384 images on a page whose regions are asked for | `InferenceWarning::TooManyImages { images }`, beside `MAX_TABLE_RULES` | the cap the interpretation holds a page's rules and fills to; past it no image is placed rather than an arbitrary first part, and the page says how many it drew | [design](../design/reading-order.md) |
+| More than 16 384 paths on a page whose model is asked for | `ModelWarning::TooManyVectorBlocks { drawn }`, beside `MAX_VECTOR_BLOCKS` | each painted path is a block the model holds and the rules among them are compared for merging; past the cap the page keeps no block rather than a first part of them, says how many it painted, and its text is read as ever | [design](../design/structured-text.md) |
 | A table attribute with a value Table 349 does not define — a `/Scope` that is not `/Row`, `/Column` or `/Both`, a span below one, a `/Headers` entry that is not a string | `StructureWarning::AttributeIgnored { element, owner, key }` | read as absent rather than guessed at; the element and its other attributes are read as usual, so a table whose headers head nothing stays distinguishable from one that said something this reader could not read | 14.8.5.7 |
 | More than 2^20 `/A`, `/Headers` and `/AF` entries across one structure tree (`MAX_STRUCTURE_VALUES`) | `StructureWarning::ValuesCapped`, once | a per-array cap does not bound them: one array shared by reference among every element is read once per element, 2^38 entries from a file of kilobytes (`shared_header_and_file_arrays_are_retained_within_one_budget`, `a_shared_attribute_array_is_visited_within_the_walks_values_budget`); every element is still read | ruling 1 |
 | More than 64 MiB of strings and names copied out of one structure tree (`MAX_STRUCTURE_BYTES`) | `StructureWarning::BytesCapped { element }`, once; the string reads as absent | one indirect `/NS`, `/ID`, `/Alt` or `/Headers` string may be named from every element and would be copied once per mention — a mebibyte `/NS` shared by 2^18 elements is a quarter of a terabyte (`a_shared_namespace_is_copied_within_the_walks_copy_budget`); every element and its type are still read | ruling 1 |

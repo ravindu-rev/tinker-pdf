@@ -839,3 +839,405 @@ fn a_blocks_alignment_is_what_its_line_edges_show() {
         assert_eq!(blocks[0].align, set, "{name}: {:?}", text.plain_text());
     }
 }
+
+// ---- vector blocks (FT-18.8) -----------------------------------------------------
+
+/// A document of `objects`, each written whole as the object its place
+/// numbers, from 1: the catalog first.
+fn pdf(objects: &[String]) -> Vec<u8> {
+    let mut out = String::from("%PDF-1.7\n");
+    for (index, object) in objects.iter().enumerate() {
+        out.push_str(&format!("{} 0 obj\n{object}\nendobj\n", index + 1));
+    }
+    out.push_str(&format!(
+        "trailer\n<< /Size {} /Root 1 0 R >>\n%%EOF\n",
+        objects.len() + 1
+    ));
+    out.into_bytes()
+}
+
+/// A content stream's object.
+fn content_stream(content: &str) -> String {
+    format!(
+        "<< /Length {} >>\nstream\n{content}\nendstream",
+        content.len()
+    )
+}
+
+/// The model of the first page of `bytes`, read as `Page::text` reads.
+fn model(bytes: Vec<u8>) -> tinker_pdf::ModelPage {
+    let doc = Document::open(bytes).expect("it opens");
+    doc.page(0)
+        .expect("a page")
+        .text_model(&tinker_pdf::ModelOptions::default())
+}
+
+/// The flags named, together.
+fn vector_flags(flags: &[tinker_pdf::VectorFlags]) -> tinker_pdf::VectorFlags {
+    flags
+        .iter()
+        .fold(tinker_pdf::VectorFlags::default(), |together, flag| {
+            together.union(*flag)
+        })
+}
+
+/// A box, `(x0, y0, x1, y1)`.
+type Rect = (f64, f64, f64, f64);
+
+/// The enclosing rectangle of `points`.
+fn enclosing(points: &[(f64, f64)]) -> Rect {
+    points.iter().fold(
+        (
+            f64::INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NEG_INFINITY,
+        ),
+        |(x0, y0, x1, y1), &(x, y)| (x0.min(x), y0.min(y), x1.max(x), y1.max(y)),
+    )
+}
+
+/// **Paths are vector blocks with their flags** (`docs/design/structured-text.md`,
+/// "Vector blocks"): each path the page fills or strokes is a block, its box
+/// the enclosing rectangle of its points — control points included, a stroked
+/// path's grown by half its width on every side — cut to the rectangular clip
+/// in force, flagged filled and stroked as it was painted, a rectangle at any
+/// turn where it is one, and a rule where it is a straight segment stroked no
+/// wider than 2 points or a filled rectangle no thicker than that; a `B` path
+/// is one block flagged both. A path in a hidden layer and one the clip leaves
+/// nothing of are not on the page, and neither is a Type 3 glyph's ink, its
+/// procedure's fill inside the text object that shows it; one an `/Artifact`
+/// scope paints is flagged so, and one under a clip that is no rectangle is
+/// kept whole and says so. Each stands after the text block holding the last
+/// glyph shown before it. The model's text is `Page::text_with`'s.
+#[test]
+fn paths_are_vector_blocks_with_their_flags() {
+    use tinker_pdf::VectorFlags as F;
+    let content = "1 w 10 150 m 110 150 l S\n\
+         BT /F1 12 Tf 10 180 Td (Paths) Tj ET\n\
+         BT /T3 12 Tf 350 180 Td (A) Tj ET\n\
+         20 100 100 30 re f\n\
+         2 w 150 100 100 30 re S\n\
+         0.5 w 280 120 80 1.5 re B\n\
+         20 20 m 60 80 100 80 140 20 c f\n\
+         /OC /Hidden BDC 0 0 400 200 re f EMC\n\
+         /Artifact BMC 1 w 200 60 m 300 60 l S EMC\n\
+         q 0.8 0.6 -0.6 0.8 300 20 cm 0 0 40 20 re f Q\n\
+         q 150 10 40 30 re W n 1 w 100 25 m 300 25 l S 0 0 m 10 0 l S Q\n\
+         q 150 160 m 200 160 l 175 190 l h W n 160 170 20 10 re f Q";
+    let bytes = pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R \
+         /OCProperties << /OCGs [6 0 R] /D << /OFF [6 0 R] >> >> >>"
+            .to_string(),
+        "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_string(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 200] \
+         /Resources << /Font << /F1 5 0 R /T3 7 0 R >> /Properties << /Hidden 6 0 R >> >> \
+         /Contents 4 0 R >>"
+            .to_string(),
+        content_stream(content),
+        helvetica(),
+        "<< /Type /OCG /Name (Hidden) >>".to_string(),
+        "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1000 1000] \
+         /FontMatrix [0.001 0 0 0.001 0 0] /CharProcs << /A 8 0 R >> \
+         /Encoding << /Type /Encoding /Differences [65 /A] >> \
+         /FirstChar 65 /LastChar 65 /Widths [1000] >>"
+            .to_string(),
+        content_stream("0 0 m 700 0 l 700 700 l 0 700 l f"),
+    ]);
+    let found = model(bytes.clone());
+    // The turned rectangle's corners, through its transform.
+    let turn = |x: f64, y: f64| (0.8 * x - 0.6 * y + 300.0, 0.6 * x + 0.8 * y + 20.0);
+    let turned = enclosing(&[
+        turn(0.0, 0.0),
+        turn(40.0, 0.0),
+        turn(40.0, 20.0),
+        turn(0.0, 20.0),
+    ]);
+    let expected: Vec<(Rect, tinker_pdf::VectorFlags, Option<usize>)> = vec![
+        // A stroked line, a rule, painted before any text.
+        (
+            (10.0 - 0.5, 150.0 - 0.5, 110.0 + 0.5, 150.0 + 0.5),
+            vector_flags(&[F::STROKED, F::RULE]),
+            None,
+        ),
+        // A filled rectangle, too thick to be a rule.
+        (
+            (20.0, 100.0, 120.0, 130.0),
+            vector_flags(&[F::FILLED, F::RECTANGLE]),
+            Some(0),
+        ),
+        // A stroked one, grown by half its width of 2.
+        (
+            (149.0, 99.0, 251.0, 131.0),
+            vector_flags(&[F::STROKED, F::RECTANGLE]),
+            Some(0),
+        ),
+        // `B` on a rectangle 1.5 points thick: one block, both, a rule.
+        (
+            (280.0 - 0.25, 120.0 - 0.25, 360.0 + 0.25, 121.5 + 0.25),
+            vector_flags(&[F::FILLED, F::STROKED, F::RECTANGLE, F::RULE]),
+            Some(0),
+        ),
+        // A filled curve, its control points in its box.
+        (
+            enclosing(&[(20.0, 20.0), (60.0, 80.0), (100.0, 80.0), (140.0, 20.0)]),
+            F::FILLED,
+            Some(0),
+        ),
+        // The hidden layer's fill is not on the page; the artifact's rule is.
+        (
+            (199.5, 59.5, 300.5, 60.5),
+            vector_flags(&[F::STROKED, F::RULE, F::ARTIFACT]),
+            Some(0),
+        ),
+        // A rectangle a turn of 36.87 degrees round.
+        (turned, vector_flags(&[F::FILLED, F::RECTANGLE]), Some(0)),
+        // A rule cut to the clip; the one past it is not on the page.
+        (
+            (150.0, 24.5, 190.0, 25.5),
+            vector_flags(&[F::STROKED, F::RULE]),
+            Some(0),
+        ),
+        // Under a triangle's clip: kept whole.
+        (
+            (160.0, 170.0, 180.0, 180.0),
+            vector_flags(&[F::FILLED, F::RECTANGLE, F::CLIP_UNKNOWN]),
+            Some(0),
+        ),
+    ];
+    let read: Vec<_> = found
+        .vectors
+        .iter()
+        .map(|block| (block.bbox, block.flags, block.after))
+        .collect();
+    assert_eq!(read.len(), expected.len(), "{read:#?}");
+    for (at, (read, expected)) in read.iter().zip(&expected).enumerate() {
+        let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
+        let ((x0, y0, x1, y1), (e0, f0, e1, f1)) = (read.0, expected.0);
+        assert!(
+            close(x0, e0) && close(y0, f0) && close(x1, e1) && close(y1, f1),
+            "block {at}: {read:?} against {expected:?}"
+        );
+        assert_eq!((read.1, read.2), (expected.1, expected.2), "block {at}");
+    }
+    assert!(found.warnings.is_empty());
+
+    // The model's text is the page's, the Type 3 glyph among it.
+    assert!(found.text.plain_text().contains('A'));
+    let doc = Document::open(bytes).expect("it opens");
+    let page = doc.page(0).expect("a page");
+    assert_eq!(
+        format!("{:?}", found.text.blocks()),
+        format!("{:?}", page.text().blocks())
+    );
+    assert_eq!(found.frame, page.text_frame());
+    assert_eq!(found.index, 0);
+}
+
+/// **Abutting rules merge into one** (`docs/design/structured-text.md`,
+/// "Vector blocks"): three rules end to end, the second half a point after
+/// the first and the third a point after the second, a filled rectangle
+/// among stroked lines, are one block, its box the union of theirs, filled
+/// and stroked as its pieces were and no rectangle, since not every piece is
+/// one; a rule two points on, and two rules a point apart across, are blocks
+/// of their own. Drawn in any order, the blocks are the same.
+#[test]
+fn abutting_rules_merge_into_one() {
+    use tinker_pdf::VectorFlags as F;
+    let rules = [
+        "100 100 m 150 100 l S",
+        "150.5 100 m 200 100 l S",
+        "201 99.75 49 0.5 re f",
+        "252 100 m 300 100 l S",
+        "100 50 m 200 50 l S",
+        "100 51 m 200 51 l S",
+    ];
+    let page_of = |order: &[usize]| {
+        let mut content = String::from("0.5 w\n");
+        for at in order {
+            content.push_str(rules[*at]);
+            content.push('\n');
+        }
+        pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_string(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 200] /Contents 4 0 R >>".to_string(),
+            content_stream(&content),
+        ])
+    };
+    let blocks = |order: &[usize]| {
+        let mut found: Vec<((u64, u64, u64, u64), tinker_pdf::VectorFlags)> = model(page_of(order))
+            .vectors
+            .iter()
+            .map(|block| {
+                let (x0, y0, x1, y1) = block.bbox;
+                (
+                    (x0.to_bits(), y0.to_bits(), x1.to_bits(), y1.to_bits()),
+                    block.flags,
+                )
+            })
+            .collect();
+        found.sort_by_key(|(bbox, _)| *bbox);
+        found
+    };
+    let drawn = model(page_of(&[0, 1, 2, 3, 4, 5]));
+    let read: Vec<_> = drawn
+        .vectors
+        .iter()
+        .map(|block| (block.bbox, block.flags))
+        .collect();
+    let stroked_rule = vector_flags(&[F::STROKED, F::RULE]);
+    assert_eq!(
+        read,
+        [
+            (
+                (99.75, 99.75, 250.0, 100.25),
+                vector_flags(&[F::FILLED, F::STROKED, F::RULE])
+            ),
+            ((251.75, 99.75, 300.25, 100.25), stroked_rule),
+            ((99.75, 49.75, 200.25, 50.25), stroked_rule),
+            ((99.75, 50.75, 200.25, 51.25), stroked_rule),
+        ]
+    );
+    let first = blocks(&[0, 1, 2, 3, 4, 5]);
+    for order in [
+        [5, 4, 3, 2, 1, 0],
+        [2, 0, 4, 1, 5, 3],
+        [1, 3, 5, 0, 2, 4],
+        [3, 2, 1, 0, 5, 4],
+    ] {
+        assert_eq!(blocks(&order), first, "drawn in the order {order:?}");
+    }
+}
+
+/// **A rule drawn mid-line does not split it** (`docs/design/structured-text.md`,
+/// "Vector blocks"): a rule drawn between the two text objects of one line
+/// stands after the block that holds the line, which reads whole; a rule
+/// drawn before any text stands before every block, and one drawn after the
+/// second block after it.
+#[test]
+fn a_rule_drawn_mid_line_does_not_split_it() {
+    // `Hello ` is 2 556 thousandths of an em in Helvetica: at 12 points the
+    // second text object starts where the first left the pen.
+    let content = "0.5 w 72 760 m 300 760 l S\n\
+         BT /F1 12 Tf 72 700 Td (Hello ) Tj ET\n\
+         72 697 m 102 697 l S\n\
+         BT /F1 12 Tf 102.672 700 Td (world) Tj ET\n\
+         BT /F1 12 Tf 72 600 Td (Next) Tj ET\n\
+         72 597 m 98 597 l S";
+    let found = model(pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_string(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 800] \
+         /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>"
+            .to_string(),
+        content_stream(content),
+        helvetica(),
+    ]));
+    let blocks = found.text.blocks();
+    assert_eq!(blocks.len(), 2, "{}", found.text.plain_text());
+    assert_eq!(blocks[0].lines.len(), 1);
+    assert_eq!(blocks[0].lines[0].text, "Hello world");
+    assert_eq!(blocks[1].lines[0].text, "Next");
+    let after: Vec<Option<usize>> = found.vectors.iter().map(|block| block.after).collect();
+    assert_eq!(after, [None, Some(0), Some(1)]);
+}
+
+/// **A page past the cap keeps no vector block**, and says how many it
+/// painted — the firing test the bounds ledger names, painting the cap's
+/// worth and one more; a page of the cap's worth keeps them all, and the
+/// text of either is read as ever.
+#[test]
+fn a_page_past_the_vector_block_cap_keeps_none() {
+    use tinker_pdf::{ModelWarning, MAX_VECTOR_BLOCKS};
+    let squares = |count: usize| {
+        let mut content = String::from("BT /F1 12 Tf 10 10 Td (Squares) Tj ET\n");
+        for at in 0..count {
+            let (x, y) = (20 + (at % 128) * 4, 30 + (at / 128) * 4);
+            content.push_str(&format!("{x} {y} 3 3 re f\n"));
+        }
+        pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_string(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 600] \
+             /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>"
+                .to_string(),
+            content_stream(&content),
+            helvetica(),
+        ])
+    };
+    let at_the_cap = model(squares(MAX_VECTOR_BLOCKS));
+    assert_eq!(at_the_cap.vectors.len(), MAX_VECTOR_BLOCKS);
+    assert!(at_the_cap.warnings.is_empty());
+    let past = model(squares(MAX_VECTOR_BLOCKS + 1));
+    assert!(past.vectors.is_empty());
+    assert_eq!(
+        past.warnings,
+        [ModelWarning::TooManyVectorBlocks {
+            drawn: MAX_VECTOR_BLOCKS + 1
+        }]
+    );
+    assert_eq!(past.text.plain_text(), "Squares\n");
+}
+
+/// **The model reads the text `Page::text_with` reads**, character for
+/// character and field for field, under each set of options and on every
+/// page of the committed fixtures: the tee hands the text device what the
+/// interpreter hands it for `Page::text_with`, and the facade's steps after
+/// it are the same steps.
+#[test]
+fn the_models_text_is_text_withs() {
+    use tinker_pdf::{CharBoxes, TextClip, TextOptions};
+    let options = [
+        TextOptions::default(),
+        TextOptions {
+            content_order: true,
+            ..TextOptions::default()
+        },
+        TextOptions {
+            boxes: CharBoxes::FontMetrics,
+            insert_spaces: true,
+            split_ligatures: true,
+            normalize_whitespace: true,
+            clip: TextClip::CropBox,
+            indent_breaks: true,
+            ..TextOptions::default()
+        },
+    ];
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata");
+    let mut entries: Vec<_> = std::fs::read_dir(root)
+        .expect("the committed fixtures are present")
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().and_then(|e| e.to_str()) == Some("pdf"))
+        .collect();
+    entries.sort();
+    let mut pages = 0usize;
+    for path in entries {
+        let Ok(doc) = Document::open(std::fs::read(&path).expect("readable")) else {
+            continue;
+        };
+        for page in doc.pages() {
+            for options in &options {
+                let found = page.text_model(&tinker_pdf::ModelOptions { text: *options });
+                let text = page.text_with(options);
+                let name = format!("{} page {} {options:?}", path.display(), page.index());
+                assert_eq!(
+                    format!("{:?}", found.text.blocks()),
+                    format!("{:?}", text.blocks()),
+                    "{name}"
+                );
+                assert_eq!(found.text.warnings, text.warnings, "{name}");
+                assert_eq!(found.text.stated, text.stated, "{name}");
+                assert_eq!(
+                    format!("{:?}", found.text.mcid_props),
+                    format!("{:?}", text.mcid_props),
+                    "{name}"
+                );
+            }
+            pages += 1;
+        }
+    }
+    assert!(pages > 0, "no committed page was read");
+    println!("RAN the model's text against text_with's on {pages} pages");
+}

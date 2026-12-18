@@ -68,18 +68,32 @@
 //! the glyph's ink, which the text device reads as text. At most
 //! [`MAX_TABLE_RULES`] images are kept, the cap the fills are held to, and none
 //! when the page drew more.
+//!
+//! # The model's paths
+//!
+//! [`read_model`] is the tee [`crate::Page::text_model`] reads: its text
+//! device reads as [`crate::Page::text_with`] reads for the model's text
+//! options, and every path the page fills or strokes is handed, with the clip
+//! in force, the glyphs shown so far and whether an `/Artifact` scope is open,
+//! to the model's collector ([`Painted`]), which makes it a vector block. A
+//! path in a hidden layer is not handed over, nor is one painted inside a text
+//! object, a Type 3 glyph's ink, as an image there is not kept. Every other
+//! call tells the collector that whatever fill it holds was not followed at
+//! once by a stroke of the same segments. The tables' and the regions'
+//! readings keep no path for the model.
 
 use std::sync::Arc;
 
 use tinker_pdf_content::text::rectangles;
 use tinker_pdf_content::{
-    interpret, Clip, Device, Glyph, GlyphQueries, GraphicsState, ImageRef, MarkedProps, Matrix,
-    PathSegment, TextDevice, TextPage, TextWarning,
+    interpret, Clip, Device, Glyph, GlyphQueries, GraphicsState, HeldBoxes, ImageRef, MarkedProps,
+    Matrix, PathSegment, TextDevice, TextPage, TextWarning,
 };
 
 use crate::stats::{self, Work};
 use crate::tables::{TableRule, MAX_TABLE_RULES};
-use crate::{resources, Page};
+use crate::text_model::{Paint, Painted};
+use crate::{resources, Page, TextOptions};
 
 /// The widest a stroke, or the thinnest dimension of a filled rectangle, may
 /// be and still be a rule, in points (design/table-reconstruction.md).
@@ -92,8 +106,10 @@ pub(crate) const RULE_MAX_WIDTH: f64 = 2.0;
 const RULE_MIN_LENGTH: f64 = 2.0;
 
 /// How far a segment may lean and still be axis-aligned, in points over its
-/// whole length (design/table-reconstruction.md).
-const RULE_SLANT: f64 = 0.5;
+/// whole length (design/table-reconstruction.md); and how far two rules may
+/// lean apart over their length and still lie on one line, for the model's
+/// merging.
+pub(crate) const RULE_SLANT: f64 = 0.5;
 
 /// How deep the observer's own stacks of forms and glyph procedures go.
 ///
@@ -216,20 +232,58 @@ impl Observed {
     }
 }
 
+/// The page interpreted once for its model ([`crate::Page::text_model`]):
+/// the text device reading as [`crate::Page::text_with`] reads with
+/// `options`, before the facade's own steps, its characters in their em
+/// boxes and the boxes a box option asked for held beside it, as
+/// [`TextDevice::finish_held`] gives them; and every path the page paints,
+/// in the model's collector.
+pub(crate) fn read_model(page: &Page, options: &TextOptions) -> (TextPage, HeldBoxes, Painted) {
+    let content = stats::content(&page.doc, &page.inner, None);
+    // `Page::text_with`'s own resources, as its interpretation makes them.
+    let resources = resources::PageResources::new_in(
+        &page.doc,
+        &page.inner,
+        None,
+        resources::Operation::new(None).reporting_no_glyphs(),
+    );
+    let mut observer = Observer::with(
+        TextDevice::with_options(&options.extraction(page.crop_box())),
+        Some(Painted::default()),
+    );
+    interpret(&content, Matrix::IDENTITY, &mut observer, &resources);
+    for name in resources.missing_fonts() {
+        observer.text.warn(TextWarning::UnknownFont { name });
+    }
+    let painted = observer.painted.take().unwrap_or_default();
+    let (text, held) = observer.text.finish_held();
+    (text, held, painted)
+}
+
 /// The tee: a [`TextDevice`] and the ink beside it.
 struct Observer {
     /// The text device, which keeps the clip both read
     /// ([`TextDevice::clip`]).
     text: TextDevice,
+    /// The model's collector, where the model is being built: every path the
+    /// page paints goes to it ([`read_model`]).
+    painted: Option<Painted>,
+    /// How many glyphs the text device has been handed — the next one's
+    /// place, [`tinker_pdf_content::TextChar::glyph`] — counted as it counts
+    /// them, every glyph shown and every Type 3 glyph reported.
+    shown: u32,
     /// Each open form's entry: how many text objects were open.
     forms: Vec<usize>,
     /// Forms opened past [`MAX_OPEN_STREAMS`], whose ends restore nothing.
     forms_unrecorded: usize,
-    /// Each open marked-content scope's own visibility (8.11.3.2), so an `EMC`
-    /// knows whether the scope it closes was one hiding things.
-    scopes: Vec<bool>,
+    /// Each open marked-content scope's own visibility (8.11.3.2) and whether
+    /// it is an `/Artifact` (14.8.2.2), so an `EMC` knows whether the scope it
+    /// closes was one hiding things, or one marking them as no content.
+    scopes: Vec<(bool, bool)>,
     /// How many open scopes hide what they hold.
     hidden: usize,
+    /// How many open scopes are `/Artifact`s.
+    artifacts: usize,
     rules: Vec<TableRule>,
     rules_drawn: usize,
     rules_unclipped: usize,
@@ -248,16 +302,28 @@ struct Observer {
 
 impl Observer {
     fn new(keep_artifacts: bool) -> Observer {
-        Observer {
-            text: if keep_artifacts {
+        Observer::with(
+            if keep_artifacts {
                 TextDevice::keeping_artifacts()
             } else {
                 TextDevice::new()
             },
+            None,
+        )
+    }
+
+    /// The tee into `text`, keeping the page's paths in `painted` where it is
+    /// one.
+    fn with(text: TextDevice, painted: Option<Painted>) -> Observer {
+        Observer {
+            text,
+            painted,
+            shown: 0,
             forms: Vec::new(),
             forms_unrecorded: 0,
             scopes: Vec::new(),
             hidden: 0,
+            artifacts: 0,
             rules: Vec::new(),
             rules_drawn: 0,
             rules_unclipped: 0,
@@ -306,6 +372,37 @@ impl Observer {
         }
     }
 
+    /// A call that is no stroke: the fill the model's collector holds, if
+    /// any, was not followed at once by a stroke of the same segments.
+    fn interrupt(&mut self) {
+        if let Some(painted) = &mut self.painted {
+            painted.flush();
+        }
+    }
+
+    /// `path` painted, handed to the model's collector where the model is
+    /// being built and the path is a vector block: on the page, not in a
+    /// hidden layer, and not a Type 3 glyph's ink, painted inside a text
+    /// object (8.9.7, Figure 9).
+    fn paint(&mut self, path: &[PathSegment], stroke: Option<&GraphicsState>) {
+        let Some(painted) = &mut self.painted else {
+            return;
+        };
+        if self.hidden > 0 || self.text_objects > 0 {
+            painted.flush();
+            return;
+        }
+        let paint = Paint {
+            clip: self.text.clip(),
+            shown: self.shown,
+            artifact: self.artifacts > 0,
+        };
+        match stroke {
+            Some(state) => painted.stroke(path, state, paint),
+            None => painted.fill(path, paint),
+        }
+    }
+
     /// A straight segment from `a` to `b`, kept when it is axis-aligned.
     fn segment(&mut self, a: (f64, f64), b: (f64, f64), width: f64) {
         let (dx, dy) = ((b.0 - a.0).abs(), (b.1 - a.1).abs());
@@ -337,6 +434,8 @@ fn white(state: &GraphicsState) -> bool {
 
 impl Device for Observer {
     fn show_glyph(&mut self, glyph: &Glyph, state: &GraphicsState) {
+        self.interrupt();
+        self.shown = self.shown.saturating_add(1);
         self.text.show_glyph(glyph, state);
     }
 
@@ -347,22 +446,31 @@ impl Device for Observer {
     }
 
     fn show_type3_glyph(&mut self, glyph: &Glyph, state: &GraphicsState) {
+        self.interrupt();
+        self.shown = self.shown.saturating_add(1);
         self.text.show_type3_glyph(glyph, state);
     }
 
     fn begin_text(&mut self) {
+        self.interrupt();
         self.text_objects = self.text_objects.saturating_add(1);
         self.text.begin_text();
     }
 
     fn end_text(&mut self) {
+        self.interrupt();
         self.text_objects = self.text_objects.saturating_sub(1);
         self.text.end_text();
+    }
+
+    fn draw_shading(&mut self, _name: &[u8], _state: &GraphicsState) {
+        self.interrupt();
     }
 
     // 8.9.5.2: an image is drawn into the unit square of the transform in
     // force, so its box is that square's four corners' bounds.
     fn draw_image(&mut self, _image: &ImageRef, state: &GraphicsState) {
+        self.interrupt();
         if self.hidden > 0 || self.text_objects > 0 {
             return;
         }
@@ -401,17 +509,28 @@ impl Device for Observer {
         hidden_layer: Option<&str>,
         props: Option<&MarkedProps>,
     ) {
-        self.scopes.push(visible);
+        self.interrupt();
+        let artifact = tag == b"Artifact";
+        self.scopes.push((visible, artifact));
         if !visible {
             self.hidden += 1;
+        }
+        if artifact {
+            self.artifacts += 1;
         }
         self.text
             .begin_marked_content(tag, visible, hidden_layer, props);
     }
 
     fn end_marked_content(&mut self) {
-        if self.scopes.pop() == Some(false) {
-            self.hidden = self.hidden.saturating_sub(1);
+        self.interrupt();
+        if let Some((visible, artifact)) = self.scopes.pop() {
+            if !visible {
+                self.hidden = self.hidden.saturating_sub(1);
+            }
+            if artifact {
+                self.artifacts = self.artifacts.saturating_sub(1);
+            }
         }
         self.text.end_marked_content();
     }
@@ -419,16 +538,19 @@ impl Device for Observer {
     // The clip is the text device's, which both read: `q`, `Q`, a form's
     // bracket (8.10.2) and each `W` go to it.
     fn save_state(&mut self) {
+        self.interrupt();
         self.text.save_state();
     }
 
     fn restore_state(&mut self) {
+        self.interrupt();
         self.text.restore_state();
     }
 
     // Entering every form is the trait's default and the text device's
     // answer, which puts the form's clip back as it was where the form ends.
     fn begin_form(&mut self, id: u64, name: &[u8]) -> bool {
+        self.interrupt();
         if self.forms.len() < MAX_OPEN_STREAMS {
             self.forms.push(self.text_objects);
         } else {
@@ -438,6 +560,7 @@ impl Device for Observer {
     }
 
     fn end_form(&mut self, id: u64) {
+        self.interrupt();
         if self.forms_unrecorded > 0 {
             self.forms_unrecorded -= 1;
         } else if let Some(text_objects) = self.forms.pop() {
@@ -453,22 +576,26 @@ impl Device for Observer {
     // resources; where it is not told, the text object that shows the glyph
     // is open throughout anyway.
     fn begin_type3_glyph(&mut self, _font: u64) {
+        self.interrupt();
         if self.glyphs.len() < MAX_OPEN_STREAMS {
             self.glyphs.push(self.text_objects);
         }
     }
 
     fn end_type3_glyph(&mut self) {
+        self.interrupt();
         if let Some(text_objects) = self.glyphs.pop() {
             self.text_objects = text_objects;
         }
     }
 
     fn clip_path(&mut self, path: &[PathSegment], state: &GraphicsState, even_odd: bool) {
+        self.interrupt();
         self.text.clip_path(path, state, even_odd);
     }
 
     fn fill_path(&mut self, path: &[PathSegment], state: &GraphicsState, _even_odd: bool) {
+        self.paint(path, None);
         if self.hidden > 0 {
             return;
         }
@@ -505,6 +632,7 @@ impl Device for Observer {
     }
 
     fn stroke_path(&mut self, path: &[PathSegment], state: &GraphicsState) {
+        self.paint(path, Some(state));
         if self.hidden > 0 {
             return;
         }

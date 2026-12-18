@@ -1,5 +1,17 @@
 //! Gap 29's seven bounds, gap 30's and gap 31's, swept in one place.
 //!
+//! *Amended, the structured-text model's vector blocks (FT-18.8).* **One more
+//! row, `MAX_VECTOR_BLOCKS`, the blocks one page's model keeps.** Each path a
+//! page fills or strokes is a block the model holds, and merging the rules
+//! among them compares each with those whose boxes meet its own, so what the
+//! model holds and does grows with the paths a page paints, a few bytes of
+//! content each. Past the cap the page keeps no block and says how many it
+//! painted, `ModelWarning::TooManyVectorBlocks`; its text is read as ever. Its
+//! `fixtures` is the cap — the firing test paints the cap and one more — its
+//! comic column a zero, a comic page being one image, and its fixed-document
+//! and book columns `MAX_TABLE_RULES`' arithmetic a path a block: two thousand
+//! drawable elements, and a forty-cell table bordered cell by cell.
+//!
 //! *Amended, the search pattern matcher (FT-20.3).* **One more row,
 //! `MAX_PATTERN_STATES`, the cap on what a pattern compiles to.** Counted
 //! repetitions nest, so a pattern of a few bytes asks for a program of any
@@ -685,6 +697,7 @@ use tinker_pdf::xps::{
 use tinker_pdf::MAX_DOCUMENT_WORDS;
 use tinker_pdf::MAX_EDIT_DISTANCE;
 use tinker_pdf::MAX_PROXIMITY;
+use tinker_pdf::MAX_VECTOR_BLOCKS;
 use tinker_pdf::MAX_VECTOR_BYTES;
 use tinker_pdf::{MAX_ANNOTATION_BYTES, MAX_ASSOCIATED_FILE_BYTES, MAX_OUTPUT_INTENT_BYTES};
 use tinker_pdf::{MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_DEPTH, MAX_SEARCHED_ATTACHMENTS};
@@ -841,6 +854,10 @@ const TEXT_INDEX_QUERY: &str = include_str!("../src/text_index/query.rs");
 /// The text index's edit-distance cap, declared beside its walk and fired by
 /// its suite.
 const TEXT_INDEX_FUZZY: &str = include_str!("../src/text_index/fuzzy.rs");
+/// The structured-text model's cap on vector blocks, declared beside the
+/// model and fired by its suite.
+const TEXT_MODEL: &str = include_str!("../src/text_model.rs");
+const TEXT_MODEL_TESTS: &str = include_str!("text_model.rs");
 const FUZZ_MANIFEST: &str = include_str!("../../../fuzz/Cargo.toml");
 const FUZZ_LIMITS: &str = include_str!("../../../fuzz/limits.tsv");
 const FUZZ_ASCII_FILTERS: &str = include_str!("../../../fuzz/fuzz_targets/ascii_filters.rs");
@@ -3420,6 +3437,32 @@ fn ledger() -> Vec<Bound> {
             declared_in: TEXT_INDEX_FUZZY,
             fires_in: ("a_query_past_a_cap_is_refused", TEXT_INDEX_TESTS),
         },
+        Bound {
+            name: "MAX_VECTOR_BLOCKS",
+            cap: MAX_VECTOR_BLOCKS as u128,
+            published: "16 384",
+            // The firing test paints the cap and one more; every other
+            // fixture nine paths at the most.
+            fixtures: MAX_VECTOR_BLOCKS as u128,
+            // A comic page is one image and paints no path.
+            comic: 0,
+            // Gap 30's two thousand drawable elements, each a path.
+            document: 2_000,
+            // A forty-cell table bordered cell by cell, four filled
+            // rectangles a border, its frame and a rule under its header:
+            // about 170 paths, rounded up as `MAX_TABLE_RULES`' row rounds.
+            book: 240,
+            // `0 0 m f` is eight bytes and one painted path, in a stream as
+            // long as the ceiling every stream decodes under.
+            reachable: tinker_pdf_cos::limits::MAX_DECODED_STREAM as u128 / 8,
+            reachable_because: "a `MAX_DECODED_STREAM` content stream of `0 0 m f`, one \
+                                painted path per eight bytes",
+            declared_in: TEXT_MODEL,
+            fires_in: (
+                "a_page_past_the_vector_block_cap_keeps_none",
+                TEXT_MODEL_TESTS,
+            ),
+        },
     ]
 }
 
@@ -3502,7 +3545,8 @@ fn segment_size() -> u128 {
 /// `MAX_PATTERN_REPETITION`, and its matcher `MAX_PATTERN_STATES`; and
 /// vector graphics as data adds `MAX_VECTOR_BYTES`; and the text index adds
 /// `MAX_DOCUMENT_WORDS`, its queries `MAX_PROXIMITY` and its error-tolerant
-/// terms `MAX_EDIT_DISTANCE`. All **ninety** are here, and a bound added
+/// terms `MAX_EDIT_DISTANCE`; and the structured-text model's vector blocks
+/// add `MAX_VECTOR_BLOCKS`. All **ninety-one** are here, and a bound added
 /// without a row fails this.
 #[test]
 fn the_sweep_covers_every_bound_these_three_gaps_added() {
@@ -3600,6 +3644,7 @@ fn the_sweep_covers_every_bound_these_three_gaps_added() {
             "MAX_DOCUMENT_WORDS",
             "MAX_PROXIMITY",
             "MAX_EDIT_DISTANCE",
+            "MAX_VECTOR_BLOCKS",
         ],
         "a bound was added or renamed without a row in this sweep"
     );
@@ -3705,7 +3750,7 @@ fn no_bound_refuses_a_dense_fixed_document() {
         "gap 30's yardstick covers {measured} rows and the ledger has {}",
         ledger().len(),
     );
-    assert_eq!(measured, 90, "the ledger is ninety rows");
+    assert_eq!(measured, 91, "the ledger is ninety-one rows");
 }
 
 /// Gap 31's yardstick: **a 300-page reflowable book**, on every row.
@@ -3737,7 +3782,7 @@ fn no_bound_refuses_a_real_book() {
         );
     }
     // A sweep that found nothing to sweep is a sweep that does not run.
-    assert_eq!(ledger().len(), 90, "the ledger is ninety rows");
+    assert_eq!(ledger().len(), 91, "the ledger is ninety-one rows");
 }
 
 /// **And the yardstick is not a number somebody made up.**
@@ -4058,6 +4103,7 @@ fn every_bound_names_a_test_that_exists() {
         REGEX_MATCH_TESTS,
         VECTOR_DATA_TESTS,
         TEXT_INDEX_TESTS,
+        TEXT_MODEL_TESTS,
     ] {
         assert!(
             !source.contains("Instant::now"),
