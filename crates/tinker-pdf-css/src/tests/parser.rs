@@ -2608,10 +2608,9 @@ fn hyphens_reads_its_three_keywords() {
 }
 
 /// **`text-justify` at the values `docs/design/shaping.md`'s
-/// *Justification* reads** (`css-text-3` §6.4): `auto`, `none` and
-/// `inter-word` are read, in any case; `inter-character`, and `distribute`,
-/// which computes to it, are refused by value, since no provider here answers
-/// the justify call their method needs; a word the grammar does not have is
+/// *Justification* reads** (`css-text-3` §6.4): `auto`, `none`, `inter-word`
+/// and `inter-character` are read, in any case, and the legacy `distribute`
+/// computes to `inter-character`; a word the grammar does not have is
 /// refused by value as every keyword property's is; and more than one word is
 /// not CSS at all.
 #[test]
@@ -2623,6 +2622,10 @@ fn text_justify_parses_the_values_the_design_reads() {
         ("inter-word", TextJustify::InterWord),
         ("Inter-Word", TextJustify::InterWord),
         ("AUTO", TextJustify::Auto),
+        ("inter-character", TextJustify::InterCharacter),
+        ("INTER-CHARACTER", TextJustify::InterCharacter),
+        ("distribute", TextJustify::InterCharacter),
+        ("Distribute", TextJustify::InterCharacter),
     ] {
         assert_eq!(
             known(&format!("p {{ text-justify: {value} }}")),
@@ -2630,13 +2633,7 @@ fn text_justify_parses_the_values_the_design_reads() {
             "text-justify: {value}"
         );
     }
-    for value in [
-        "inter-character",
-        "distribute",
-        "INTER-CHARACTER",
-        "kashida",
-        "3",
-    ] {
+    for value in ["kashida", "inter-ideograph", "3"] {
         assert_eq!(
             declarations(&format!("p {{ text-justify: {value} }}"))[0].declaration,
             Declaration::Unsupported {

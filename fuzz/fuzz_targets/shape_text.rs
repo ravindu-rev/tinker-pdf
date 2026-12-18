@@ -72,11 +72,13 @@
 //!   plans a selected record must key apart from the default's.
 //! - **A justify call takes no more than it is asked for.** Every run is
 //!   justified by its face's `JSTF` (`Shaper::justify`) to a quarter of its
-//!   advance and one unit more, and shrunk by as much, where a mutator's
-//!   priorities, modification lists and `JstfMax` lookups are read: what it
-//!   takes is of the width's sign and never past it, the run it gives back is
-//!   held to every property a shaped run is, and its glyphs are part of what
-//!   the determinism and `Plans` comparisons compare.
+//!   advance and one unit more, and shrunk by as much, and extended by as
+//!   much within the first half of its text (`Shaper::justify_within`), as a
+//!   run shaped beside a context is, where a mutator's priorities,
+//!   modification lists and `JstfMax` lookups are read: what it takes is of
+//!   the width's sign and never past it, the run it gives back is held to
+//!   every property a shaped run is, and its glyphs are part of what the
+//!   determinism and `Plans` comparisons compare.
 //! - **Substitution does not run away.** A shaped run is never longer than
 //!   the greater of [`Limits::max_glyphs`] and the run's own byte length —
 //!   the ceiling is a budget for what `GSUB` *adds*, and the buffer it is
@@ -353,10 +355,20 @@ fn shape_all(
             shaped.glyphs().to_vec(),
             shaped.warnings().to_vec(),
         ));
-        // Justified both ways by a quarter of its advance and a unit more.
+        // Justified both ways by a quarter of its advance and a unit more,
+        // and extended by as much within the first half of its text.
         let quarter = shaped.advance().saturating_abs() / 4 + 1;
-        for width in [quarter, -quarter] {
-            let justified = shaper.justify(text, run, &shaped, width);
+        let slice = text.get(run.text.clone()).unwrap_or("");
+        let half = slice
+            .char_indices()
+            .nth(slice.chars().count() / 2)
+            .map_or(slice.len(), |(at, _)| at);
+        let within = run.text.start..run.text.start + half;
+        for (width, within) in [(quarter, None), (-quarter, None), (quarter, Some(within))] {
+            let justified = match within {
+                Some(within) => shaper.justify_within(text, run, &shaped, width, within),
+                None => shaper.justify(text, run, &shaped, width),
+            };
             let taken = justified.taken();
             assert!(
                 taken == 0 || (taken.signum() == width.signum() && taken.abs() <= width.abs()),

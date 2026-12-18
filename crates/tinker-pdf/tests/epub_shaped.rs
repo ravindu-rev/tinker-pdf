@@ -110,7 +110,7 @@ mod written_support;
 
 use epub_support::book::{chapters_book, faces_book, faces_book_with, one_face_book};
 use epub_support::typeface::{
-    origin_of, shown_glyphs, text_objects, Aat, Face, Form, Joining, Kern, Ligature, Pair,
+    origin_of, shown_glyphs, text_objects, Aat, Face, Form, Joining, Jstf, Kern, Ligature, Pair,
     Placement, VariableKern,
 };
 use tinker_pdf::{Document, OpenOptions, RenderOptions, TextOptions};
@@ -2877,4 +2877,449 @@ fn an_aat_face_is_shaped_tracked_and_measured_as_drawn() {
         doc.page(0).expect("a page").text().plain_text().trim(),
         "fiAVC"
     );
+}
+
+// --- a justified line elongated (FT-07e.7) ------------------------------------
+
+/// Beh, hah and meem, the three letters every word below is made of: a word
+/// of three letters, whose best join for kashida is hah's to meem — hah is
+/// no letter of Beh's skeleton, and the join after the second letter is the
+/// one the ranking prefers (`docs/design/shaping.md`, *Kashida*).
+const WORD: &str = "\u{628}\u{62D}\u{645}";
+
+/// [`WORD`] with a tatweel typed between beh and hah.
+const TYPED: &str = "\u{628}\u{640}\u{62D}\u{645}";
+
+/// The tatweel's advance, in units of the 1000-unit em: half a letter, 4.5
+/// points at the 24 px every book here is set at, so an em of elongation is
+/// four of them.
+const TATWEEL_UNITS: u16 = 250;
+
+/// The paragraph's attributes: justified, under the `text-justify` value
+/// that selects kashida and `JSTF` (`docs/design/shaping.md`, *What
+/// `text-justify` asks*).
+const INTER_CHARACTER: &str = r#" style="text-align: justify; text-justify: inter-character""#;
+
+/// The kashida fixture: [`COVERS`] joining under `arab`, and a tatweel
+/// [`TATWEEL_UNITS`] wide that takes no joining form, every other glyph 500
+/// units — 9 points.
+fn kashida_face() -> Face {
+    Face::new("Fixture Kashida", COVERS)
+        .with_joining(Joining { script: *b"arab" })
+        .with_tatweel(TATWEEL_UNITS)
+}
+
+/// A book of one justified paragraph, `body`, in `face`.
+fn justified_book(face: &Face, body: &str) -> Document {
+    let program = face.build();
+    let book = faces_book_with(&[("Fixture Kashida", &program)], 24, INTER_CHARACTER, body);
+    synthesised("a justified book", Document::open(book).expect("a book"))
+}
+
+/// Every glyph the first page draws, each line's left to right, the top line
+/// first, as (glyph, left edge in points) — worked out from each text
+/// object's matrix and `TJ` array, every glyph advancing by its width in
+/// `face` (`/W`, its `hmtx` advance at 1000 units an em), and not read back
+/// through extraction, so a glyph that stands for no text is where it is
+/// drawn too.
+fn drawn_glyphs(doc: &Document, face: &Face) -> Vec<Vec<(u16, f64)>> {
+    let tatweel = face.glyph_of('\u{640}');
+    let width = |glyph: u16| {
+        if Some(glyph) == tatweel {
+            f64::from(TATWEEL_UNITS)
+        } else {
+            500.0
+        }
+    };
+    let mut lines: Vec<(f64, Vec<(u16, f64)>)> = Vec::new();
+    for (_, object) in text_objects(&page_content(doc)) {
+        let (x, y) = origin_of(&object);
+        let words: Vec<&str> = object.split_whitespace().collect();
+        let size: f64 = words
+            .iter()
+            .position(|word| *word == "Tf")
+            .and_then(|at| words.get(at - 1))
+            .and_then(|size| size.parse().ok())
+            .unwrap_or_else(|| panic!("no Tf in {object}"));
+        let mut rest = &object[object.find("Tm").expect("a shaped object has a Tm") + 2..];
+        let mut pen = x;
+        let mut drawn: Vec<(u16, f64)> = Vec::new();
+        let mut inside = false;
+        while let Some(next) = rest.chars().next() {
+            match next {
+                '[' => {
+                    inside = true;
+                    rest = &rest[1..];
+                }
+                ']' => {
+                    inside = false;
+                    rest = &rest[1..];
+                }
+                '<' => {
+                    let end = rest.find('>').expect("a hex string ends");
+                    for code in rest.as_bytes()[1..end].chunks(4) {
+                        let glyph =
+                            u16::from_str_radix(std::str::from_utf8(code).expect("hex digits"), 16)
+                                .expect("a glyph id");
+                        drawn.push((glyph, pen));
+                        pen += width(glyph) / 1000.0 * size;
+                    }
+                    rest = &rest[end + 1..];
+                }
+                c if c.is_whitespace() => rest = &rest[c.len_utf8()..],
+                _ => {
+                    let end = rest
+                        .find(|c: char| c.is_whitespace() || "[]<".contains(c))
+                        .unwrap_or(rest.len());
+                    // 9.4.3: a number in a `TJ` array moves the pen back by
+                    // thousandths of the font size; one outside is an
+                    // operand, `Ts`'s.
+                    if inside {
+                        if let Ok(adjust) = rest[..end].parse::<f64>() {
+                            pen -= adjust / 1000.0 * size;
+                        }
+                    }
+                    rest = &rest[end..];
+                }
+            }
+        }
+        match lines
+            .iter_mut()
+            .find(|(baseline, _)| (baseline - y).abs() < 0.5)
+        {
+            Some((_, glyphs)) => glyphs.extend(drawn),
+            None => lines.push((y, drawn)),
+        }
+    }
+    lines.sort_by(|a, b| b.0.total_cmp(&a.0));
+    lines
+        .into_iter()
+        .map(|(_, mut glyphs)| {
+            glyphs.sort_by(|a, b| a.1.total_cmp(&b.1));
+            glyphs
+        })
+        .collect()
+}
+
+/// `glyphs`, each with the advance it is laid out at in points, as (glyph,
+/// left edge) from the content box's left edge on: where a line drawn as
+/// measured puts them.
+fn laid_from_the_left(glyphs: &[(u16, f64)]) -> Vec<(u16, f64)> {
+    let mut x = LEFT;
+    glyphs
+        .iter()
+        .map(|(glyph, advance)| {
+            let at = (*glyph, x);
+            x += advance;
+            at
+        })
+        .collect()
+}
+
+/// Whether two lines of (glyph, left edge) are one, each glyph within a
+/// hundredth of a point of its place.
+fn same_glyphs(drawn: &[(u16, f64)], expected: &[(u16, f64)]) -> bool {
+    drawn.len() == expected.len()
+        && drawn
+            .iter()
+            .zip(expected)
+            .all(|(a, b)| a.0 == b.0 && (a.1 - b.1).abs() < 0.01)
+}
+
+/// One word of [`WORD`]'s letters in the order a right-to-left line draws
+/// it, meem first, with `tatweels` between hah and meem, as (glyph, advance
+/// in points).
+fn elongated_word(face: &Face, tatweels: usize) -> Vec<(u16, f64)> {
+    let form = |ch: char, form: Form| face.form_glyph(ch, form).expect("a joined form");
+    let tatweel = face
+        .glyph_of('\u{640}')
+        .expect("the face covers its tatweel");
+    let mut out = vec![(form('\u{645}', Form::Final), GLYPH)];
+    out.extend(std::iter::repeat_n((tatweel, GLYPH / 2.0), tatweels));
+    out.push((form('\u{62D}', Form::Medial), GLYPH));
+    out.push((form('\u{628}', Form::Initial), GLYPH));
+    out
+}
+
+/// **A justified Arabic line is elongated, and extracts as typed**
+/// (FT-07e.7).
+///
+/// Thirteen words of three letters, each 27 points wide at 9 a glyph, and a
+/// space of 9: ten words and their nine spaces fill 351 of the content
+/// box's 360 points, and the eleventh does not fit, so the first line has 9
+/// points — 500 units, an em of 12 px being 1000 — of slack. Under
+/// `inter-character` the line offers it to its run's justify call, and with
+/// no `JSTF` in the face kashida takes it: one elongation a word, at the word
+/// nearest the run's logical end — the leftmost — between hah and meem, two
+/// tatweels of 250 units, which fill it exactly, so the spaces take nothing.
+/// The page draws the line that layout measured, from the left edge of the
+/// content box to its right, the tatweels between the leftmost word's hah and
+/// meem; and the line reads as the book holds it, the two extenders it does
+/// not hold out of the text.
+#[test]
+fn a_justified_arabic_line_is_elongated_and_extracts_as_typed() {
+    let face = kashida_face();
+    let words = vec![WORD; 13];
+    let doc = justified_book(&face, &words.join(" "));
+    let space = (
+        face.glyph_of(' ').expect("the face covers its space"),
+        GLYPH,
+    );
+    let mut first: Vec<(u16, f64)> = elongated_word(&face, 2);
+    for _ in 0..9 {
+        first.push(space);
+        first.extend(elongated_word(&face, 0));
+    }
+    let lines = drawn_glyphs(&doc, &face);
+    assert_eq!(lines.len(), 2, "not two lines: {lines:?}");
+    let expected = laid_from_the_left(&first);
+    assert!(
+        same_glyphs(&lines[0], &expected),
+        "the first line is not drawn elongated, from {LEFT} to {RIGHT}:\n{:?}\nnot\n{expected:?}",
+        lines[0]
+    );
+    assert!(
+        (expected.last().map_or(0.0, |(_, x)| *x) + GLYPH - RIGHT).abs() < 0.01,
+        "the expected line does not fill the box"
+    );
+    // The last line is not justified, and is drawn as it is typed.
+    let tatweel = face.glyph_of('\u{640}').expect("covered");
+    assert!(
+        lines[1].iter().all(|(glyph, _)| *glyph != tatweel),
+        "the last line is elongated: {:?}",
+        lines[1]
+    );
+
+    let text = doc.page(0).expect("a page").text().plain_text();
+    assert_eq!(
+        text.split_whitespace().collect::<Vec<_>>(),
+        words,
+        "the page does not read as typed: {text:?}"
+    );
+    assert!(!text.contains('\u{640}'), "an extender is read: {text:?}");
+}
+
+/// **A typed tatweel beside an inserted kashida extracts once** (FT-07e.7).
+///
+/// The line's first word has a tatweel typed in it, in a span of its own,
+/// so its glyph is the one kashida inserts and the face's `/ToUnicode` maps
+/// it to U+0640. The word is 4.5 points wider than the others, so the line
+/// has 4.5 points of slack, and the run after the span — offered first, at
+/// the line's logical end — takes them as one tatweel in its leftmost word.
+/// Three tatweel glyphs are drawn, one typed and one inserted on the line
+/// and none on the last, and the page reads one U+0640, the typed one.
+#[test]
+fn a_typed_tatweel_beside_an_inserted_kashida_extracts_once() {
+    let face = kashida_face();
+    let body = format!(
+        "<span style=\"color: #c00000\">{TYPED}</span> {}",
+        [WORD; 11].join(" ")
+    );
+    let doc = justified_book(&face, &body);
+    let tatweel = face.glyph_of('\u{640}').expect("covered");
+    let lines = drawn_glyphs(&doc, &face);
+    assert_eq!(lines.len(), 2, "not two lines: {lines:?}");
+    let drawn = |line: &[(u16, f64)]| line.iter().filter(|(glyph, _)| *glyph == tatweel).count();
+    assert_eq!(
+        (drawn(&lines[0]), drawn(&lines[1])),
+        (2, 0),
+        "not one typed and one inserted tatweel on the first line: {lines:?}"
+    );
+    let reach = lines[0].last().map_or(0.0, |(glyph, x)| {
+        x + if *glyph == tatweel {
+            GLYPH / 2.0
+        } else {
+            GLYPH
+        }
+    });
+    assert!(
+        (lines[0][0].1 - LEFT).abs() < 0.01 && (reach - RIGHT).abs() < 0.01,
+        "the first line does not fill the box: {:?}",
+        lines[0]
+    );
+
+    let text = doc.page(0).expect("a page").text().plain_text();
+    let mut typed = vec![TYPED];
+    typed.extend([WORD; 11]);
+    assert_eq!(
+        text.split_whitespace().collect::<Vec<_>>(),
+        typed,
+        "the page does not read as typed: {text:?}"
+    );
+    assert_eq!(
+        text.matches('\u{640}').count(),
+        1,
+        "the tatweel is not read once: {text:?}"
+    );
+}
+
+/// **A justified line is measured as drawn** (FT-07e.7): where layout puts
+/// each run is where the painter draws it, a run justified by its glyphs and
+/// in a context included.
+///
+/// The face's `JSTF` gives the space up to 50 units more advance, and the
+/// line's fifth word has its hah in a span of its own, so the line is three
+/// runs: the four words before and beh, hah alone, and meem with the five
+/// words after. Ten words fill 351 of 360 points, as in
+/// [`a_justified_arabic_line_is_elongated_and_extracts_as_typed`]; the last
+/// run, shaped after hah, is offered the 500 units first, its priority's
+/// `JstfMax` takes 250 of them in its five spaces, 50 each, and kashida the
+/// other 250 as one tatweel in its leftmost word — the leftmost word of the
+/// line, which `meem` alone of the span's word does not reach. Every glyph of
+/// the line is where that measurement puts it: the last run's spaces 9.9
+/// points wide, its tatweel 4.5, and the span and the first run after it,
+/// each joined to its neighbours, from the 234 points the last run ends at.
+#[test]
+fn a_justified_line_is_measured_as_drawn() {
+    let face = kashida_face().with_jstf(Jstf {
+        script: *b"arab",
+        widen: ' ',
+        by: 50,
+    });
+    let mut words: Vec<String> = vec![WORD.to_owned(); 12];
+    words[4] = "\u{628}<span style=\"color: #c00000\">\u{62D}</span>\u{645}".to_owned();
+    let doc = justified_book(&face, &words.join(" "));
+    let form = |ch: char, form: Form| face.form_glyph(ch, form).expect("a joined form");
+    let space = face.glyph_of(' ').expect("the face covers its space");
+    // The last run, `م` and five words, drawn from its leftmost word; its
+    // spaces are 550 units.
+    let widened = GLYPH * 1.1;
+    let mut first: Vec<(u16, f64)> = elongated_word(&face, 1);
+    for _ in 0..4 {
+        first.push((space, widened));
+        first.extend(elongated_word(&face, 0));
+    }
+    first.push((space, widened));
+    first.push((form('\u{645}', Form::Final), GLYPH));
+    // Hah, alone in its span.
+    first.push((form('\u{62D}', Form::Medial), GLYPH));
+    // The first run: beh, then four words, each space 500 units.
+    first.push((form('\u{628}', Form::Initial), GLYPH));
+    for _ in 0..4 {
+        first.push((space, GLYPH));
+        first.extend(elongated_word(&face, 0));
+    }
+    let expected = laid_from_the_left(&first);
+    let lines = drawn_glyphs(&doc, &face);
+    assert_eq!(lines.len(), 2, "not two lines: {lines:?}");
+    assert!(
+        same_glyphs(&lines[0], &expected),
+        "the first line is not drawn as it was measured:\n{:?}\nnot\n{expected:?}",
+        lines[0]
+    );
+    assert!(
+        (expected.last().map_or(0.0, |(_, x)| *x) + GLYPH - RIGHT).abs() < 0.01,
+        "the expected line does not fill the box"
+    );
+    let text = doc.page(0).expect("a page").text().plain_text();
+    let typed: Vec<&str> = vec![WORD; 12];
+    assert_eq!(
+        text.split_whitespace().collect::<Vec<_>>(),
+        typed,
+        "the page does not read as typed: {text:?}"
+    );
+}
+
+/// **A justified run cut at its line's levels is drawn as measured**
+/// (FT-07e.7): a run that mixes directions is cut into pieces before its line
+/// is ordered (`paint::split_at_levels`), and each piece carries its part of
+/// the run's justified width and is drawn justified by its part.
+///
+/// Four words, `ab`, and five words more, one run: `ab` and the spaces
+/// either side of it are at level 0 of the left-to-right paragraph, so the
+/// run is three pieces, the Arabic either side at level 1. The ten words fill
+/// 342 of 360 points, and the run's justify call takes the 18 points left —
+/// 1000 units, an em — as four tatweels in its last word, which the last
+/// piece holds: so the last piece is drawn 18 points wider, with the four
+/// tatweels in its leftmost word, and the first two as they are typed.
+#[test]
+fn a_justified_run_cut_at_its_levels_is_drawn_as_measured() {
+    let face = Face::new("Fixture Kashida", " ab\u{628}\u{62D}\u{645}")
+        .with_joining(Joining { script: *b"arab" })
+        .with_tatweel(TATWEEL_UNITS);
+    let mut words: Vec<&str> = vec![WORD; 11];
+    words.insert(4, "ab");
+    let doc = justified_book(&face, &words.join(" "));
+    let glyph = |ch: char| face.glyph_of(ch).expect("covered");
+    let space = (glyph(' '), GLYPH);
+    // The first piece, its four words right to left; then ` ab `; then the
+    // last, its leftmost word elongated.
+    let mut first: Vec<(u16, f64)> = Vec::new();
+    for at in 0..4 {
+        if at > 0 {
+            first.push(space);
+        }
+        first.extend(elongated_word(&face, 0));
+    }
+    first.extend([space, (glyph('a'), GLYPH), (glyph('b'), GLYPH), space]);
+    first.extend(elongated_word(&face, 4));
+    for _ in 0..4 {
+        first.push(space);
+        first.extend(elongated_word(&face, 0));
+    }
+    let expected = laid_from_the_left(&first);
+    let lines = drawn_glyphs(&doc, &face);
+    assert_eq!(lines.len(), 2, "not two lines: {lines:?}");
+    assert!(
+        same_glyphs(&lines[0], &expected),
+        "the cut line is not drawn as it was measured:\n{:?}\nnot\n{expected:?}",
+        lines[0]
+    );
+    assert!(
+        (expected.last().map_or(0.0, |(_, x)| *x) + GLYPH - RIGHT).abs() < 0.01,
+        "the expected line does not fill the box"
+    );
+    let text = doc.page(0).expect("a page").text().plain_text();
+    assert_eq!(
+        text.split_whitespace().collect::<Vec<_>>(),
+        words,
+        "the page does not read as typed: {text:?}"
+    );
+}
+
+/// How many elements the book's report counts against `property` as asked
+/// and not honoured, where it counts any.
+fn counted(doc: &Document, property: &str) -> Option<usize> {
+    doc.archive()
+        .expect("a book has a report")
+        .warnings()
+        .iter()
+        .find_map(|warning| match warning {
+            tinker_pdf::ArchiveWarning::UnimplementedProperty {
+                property: named,
+                elements,
+            } if *named == property => Some(*elements),
+            _ => None,
+        })
+}
+
+/// **`inter-character` asked of justified text that does not join is
+/// counted, by element** (FT-07e.7, `docs/design/shaping.md`, *What
+/// `text-justify` asks*): its method there, the slack between every pair of
+/// typographic character units, is not built, so a Latin paragraph under it
+/// is justified over its spaces and its element counted against
+/// `text-justify`. An Arabic paragraph under it is elongated and counts
+/// nothing, and nor does a Latin one that is not justified, which the
+/// property asks nothing of.
+#[test]
+fn inter_character_asked_of_text_that_does_not_join_is_counted() {
+    let face = Face::new("Fixture Kashida", " ab\u{628}\u{62D}\u{645}")
+        .with_joining(Joining { script: *b"arab" })
+        .with_tatweel(TATWEEL_UNITS);
+    let latin = justified_book(&face, &["ab"; 40].join(" "));
+    assert_eq!(counted(&latin, "text-justify"), Some(1));
+    let arabic = justified_book(&face, &[WORD; 40].join(" "));
+    assert_eq!(counted(&arabic, "text-justify"), None);
+    let program = face.build();
+    let unjustified = synthesised(
+        "inter-character on text that is not justified",
+        Document::open(faces_book_with(
+            &[("Fixture Kashida", &program)],
+            24,
+            r#" style="text-justify: inter-character""#,
+            &["ab"; 40].join(" "),
+        ))
+        .expect("a book"),
+    );
+    assert_eq!(counted(&unjustified, "text-justify"), None);
 }

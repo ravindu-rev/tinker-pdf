@@ -17,7 +17,9 @@
 //! run's script (*Graphite shaping*); and the standard's `JSTF`, a face's
 //! justification suggestions, is read by [`jstf`] and justifies a shaped run
 //! through [`Shaper::justify`], which elongates a joining run by kashida
-//! where the face's priorities leave width (*Justification*).
+//! where the face's priorities leave width, and [`Shaper::justify_within`],
+//! which justifies the part of a run a context was shaped beside
+//! (*Justification*).
 //!
 //! **The eleventh leaf.** Ruling 8's August 2026 amendment makes the test of
 //! a leaf the definition rather than the list: *a leaf is any crate that takes

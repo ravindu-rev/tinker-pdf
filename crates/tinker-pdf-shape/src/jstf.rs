@@ -18,9 +18,9 @@
 //!
 //! `crate::Shaper::justify` applies them, and the parts of that call that
 //! read nothing but this table and a positioned buffer are here: a
-//! priority's changes to a run's plan, lookup by lookup ([`LookupChanges`]),
+//! priority's changes to a run's plan, lookup by lookup (`LookupChanges`),
 //! and a `JstfMax`'s adjustments scaled to the width a run has left
-//! ([`scale_to`]).
+//! (`scale_to`).
 
 use std::sync::Arc;
 

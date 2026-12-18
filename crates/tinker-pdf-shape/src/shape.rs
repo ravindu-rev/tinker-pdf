@@ -425,6 +425,25 @@ impl ShapedRun {
             .fold(0i32, |sum, glyph| sum.saturating_add(glyph.x_advance))
     }
 
+    /// [`ShapedRun::advance`] over the glyphs whose clusters fall `within`
+    /// a range of the paragraph: every glyph's where it covers the run.
+    fn advance_within(&self, within: &Range<usize>) -> i32 {
+        let own = |glyph: &&ShapedGlyph| {
+            usize::try_from(glyph.cluster).is_ok_and(|at| within.contains(&at))
+        };
+        if self.direction.is_vertical() {
+            return self
+                .glyphs
+                .iter()
+                .filter(own)
+                .fold(0i32, |sum, glyph| sum.saturating_sub(glyph.y_advance));
+        }
+        self.glyphs
+            .iter()
+            .filter(own)
+            .fold(0i32, |sum, glyph| sum.saturating_add(glyph.x_advance))
+    }
+
     /// Everything the face asked for that this crate refused to do.
     ///
     /// Ruling 10: empty is not the same fact as "it shaped". A run that hit
@@ -560,12 +579,20 @@ impl Pending<'_> {
             || self.buffer.props(at).class != crate::gdef::GlyphClass::Mark
     }
 
-    /// The run's advance once positioning finishes: the advances of the
-    /// glyphs that keep theirs, which is [`ShapedRun::advance`] along a
-    /// line, read before the finish.
-    fn advance(&self) -> i32 {
+    /// Whether glyph `at` stands for text `within` a range of the paragraph:
+    /// every glyph, where the range covers the run.
+    fn is_within(&self, at: usize, within: &Range<usize>) -> bool {
+        self.buffer
+            .glyph(at)
+            .is_some_and(|glyph| usize::try_from(glyph.cluster).is_ok_and(|c| within.contains(&c)))
+    }
+
+    /// The advance of the run's glyphs `within` a range of the paragraph
+    /// once positioning finishes: the advances of those that keep theirs,
+    /// which is [`ShapedRun::advance`] along a line, read before the finish.
+    fn advance_within(&self, within: &Range<usize>) -> i32 {
         (0..self.buffer.len())
-            .filter(|at| self.keeps_its_advance(*at))
+            .filter(|at| self.keeps_its_advance(*at) && self.is_within(*at, within))
             .filter_map(|at| self.buffer.glyph(at))
             .fold(0i32, |sum, glyph| sum.saturating_add(glyph.x_advance))
     }
@@ -575,9 +602,13 @@ impl Pending<'_> {
     /// call*, step 3): each value record at its full value, at the run's
     /// instance, and where that is more than `left` — the width the run has
     /// still to take, of the width's sign — each glyph's adjustment scaled
-    /// to it ([`jstf::scale_to`]). The buffer comes back with its
+    /// to it (`jstf::scale_to`). The buffer comes back with its
     /// positioning unfinished, as this run's is. `None` where the
     /// `JstfMax` runs nothing or adds nothing of `left`'s sign.
+    ///
+    /// Only the glyphs `within` a range of the paragraph are moved and
+    /// counted: a glyph outside it — a context shaped beside the run and
+    /// drawn by another — keeps the position it had.
     ///
     /// A contextual positioning lookup, which the chapter excludes from a
     /// `JstfMax`, and a lookup of no `GPOS` type are not run and are named
@@ -588,6 +619,7 @@ impl Pending<'_> {
         max: &JstfMax<'_>,
         priority: usize,
         left: i32,
+        within: &Range<usize>,
         warnings: &mut Vec<Warning>,
     ) -> Option<(Buffer, i32)> {
         let priority = u16::try_from(priority).unwrap_or(u16::MAX);
@@ -612,6 +644,15 @@ impl Pending<'_> {
             self.layout
                 .position_by(&mut moved, max.lookups(), &runnable, self.limits),
         );
+        // A glyph outside the range is put back where it was.
+        for at in (0..moved.len()).filter(|at| !self.is_within(*at, within)) {
+            if let (Some(was), Some(now)) = (self.buffer.glyph(at), moved.glyph_mut(at)) {
+                now.x_advance = was.x_advance;
+                now.y_advance = was.y_advance;
+                now.x_offset = was.x_offset;
+                now.y_offset = was.y_offset;
+            }
+        }
         let mut adjustments: Vec<[i32; 4]> = self
             .buffer
             .glyphs()
@@ -627,7 +668,7 @@ impl Pending<'_> {
             })
             .collect();
         let counted: Vec<bool> = (0..adjustments.len())
-            .map(|at| self.keeps_its_advance(at))
+            .map(|at| self.keeps_its_advance(at) && self.is_within(at, within))
             .collect();
         let maximum = adjustments
             .iter()
@@ -1600,7 +1641,7 @@ impl<'a> Shaper<'a> {
     /// `shaped`'s. Its `JstfMax` lookups then run over the re-shaped run
     /// before its attachments are resolved, each value at its full value and
     /// at the run's instance, scaled to the width left where they would
-    /// take more ([`jstf::scale_to`]). A priority whose lookup changes alone
+    /// take more (`jstf::scale_to`). A priority whose lookup changes alone
     /// pass `width` is not taken; the first whose changes and `JstfMax`
     /// together meet it ends the search, and with none, the one that took
     /// the most, the earlier on a tie. So a priority is re-shaped at most
@@ -1626,6 +1667,27 @@ impl<'a> Shaper<'a> {
     /// upright in a column.
     #[must_use]
     pub fn justify(&self, text: &str, run: &Run, shaped: &ShapedRun, width: i32) -> Justified {
+        self.justify_within(text, run, shaped, width, run.text.clone())
+    }
+
+    /// [`Shaper::justify`] for the part of a run that stands for `within`, a
+    /// byte range of `text`: the run's own text, where it was shaped with a
+    /// context either side that another run draws (`docs/design/shaping.md`,
+    /// *The painter, and extracted text*). Only the glyphs whose clusters
+    /// fall within it are counted and changed — a priority's gain is their
+    /// advance less theirs in `shaped`, a `JstfMax` lookup moves no other,
+    /// and kashida joins only two of its letters — so what the call takes is
+    /// what that part of the run gains. A range that covers the run is
+    /// [`Shaper::justify`].
+    #[must_use]
+    pub fn justify_within(
+        &self,
+        text: &str,
+        run: &Run,
+        shaped: &ShapedRun,
+        width: i32,
+        within: Range<usize>,
+    ) -> Justified {
         let mut warnings: Vec<Warning> = Vec::new();
         let mut best: Option<(i32, usize, ShapedRun)> = None;
         let justifies =
@@ -1645,7 +1707,7 @@ impl<'a> Shaper<'a> {
             }
             let gsub = self.layout.gsub().map_or(0, |table| table.lookups().len());
             let gpos = self.layout.gpos().map_or(0, |table| table.lookups().len());
-            let original = shaped.advance();
+            let original = shaped.advance_within(&within);
             for index in 0..lang.len().min(ceiling) {
                 let Some(priority) = lang.get(index) else {
                     continue;
@@ -1656,14 +1718,14 @@ impl<'a> Shaper<'a> {
                     continue;
                 }
                 let pending = self.prepare(text, run, Some(&changes));
-                let gain = pending.advance().saturating_sub(original);
+                let gain = pending.advance_within(&within).saturating_sub(original);
                 if (width > 0 && gain > width) || (width < 0 && gain < width) {
                     continue;
                 }
                 let left = width.saturating_sub(gain);
                 let moved = max
                     .filter(|_| left != 0)
-                    .and_then(|max| pending.with_max(&max, index, left, &mut warnings));
+                    .and_then(|max| pending.with_max(&max, index, left, &within, &mut warnings));
                 let (buffer, added) = moved.unwrap_or_else(|| (pending.buffer.clone(), 0));
                 let taken = gain.saturating_add(added);
                 let more = best.as_ref().is_none_or(|(most, _, _)| {
@@ -1687,9 +1749,12 @@ impl<'a> Shaper<'a> {
             }
             _ => (shaped.clone(), 0, None),
         };
-        // Kashida takes what is left, in a run that joins.
+        // Kashida takes what is left, in a run that joins, between two of
+        // its letters within the range.
         let mut inserted = 0usize;
-        let slice = text.get(run.text.clone()).unwrap_or("");
+        let from = run.text.start.max(within.start);
+        let own = from..run.text.end.min(within.end).max(from);
+        let slice = text.get(own.clone()).unwrap_or("");
         let left = width.saturating_sub(taken);
         if justifies && width > 0 && left > 0 && arabic::joins(slice) {
             let limits = self
@@ -1697,12 +1762,8 @@ impl<'a> Shaper<'a> {
                 .unwrap_or_else(|| Limits::for_glyphs(shaped.glyphs().len()));
             let extenders = self.extenders(run, &limits);
             if !extenders.is_empty() {
-                let opportunities = kashida::opportunities(
-                    slice,
-                    run.text.start,
-                    &justified.glyphs,
-                    &justified.joined,
-                );
+                let opportunities =
+                    kashida::opportunities(slice, own.start, &justified.glyphs, &justified.joined);
                 let filled = kashida::fill(
                     &justified.glyphs,
                     &opportunities,

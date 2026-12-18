@@ -1897,6 +1897,13 @@ What it does:
   of zero, a run shaped through Graphite passes and one upright in a column
   come back unchanged. `Joining_Group` is compiled from the vendored
   `ArabicShaping.txt` for the fifteen groups the ranking reads.
+  `Shaper::justify_within` is the call for the part of a run that stands
+  for a range of its text — a run shaped beside a context another run
+  draws: only the glyphs of that range are counted and changed, a
+  priority's gain their advance, a `JstfMax` lookup moving no other glyph,
+  and kashida joining only two of the range's letters. The EPUB provider
+  answers layout's justify call through it, and its painter draws what it
+  gives ([epub](epub.md), *`text-justify`*).
 - **Feature variations** ([design/shaping.md](../design/shaping.md),
   *Variation-aware shaping*). A variable face's `GSUB` and `GPOS` of version
   1.1 select their feature tables by `FeatureVariations`. `Layout::at` places
@@ -3309,9 +3316,14 @@ corpora already vendored here. So every name stays on the list.
   the mark kept on its letter (`an_inserted_kashida_carries_its_letters_cluster`);
   a word of two letters, letters that join nothing forward, a prohibited
   join, a ligature and `curs` taking none
-  (`a_word_with_no_opportunity_is_left_to_the_spaces`); and the glyph
+  (`a_word_with_no_opportunity_is_left_to_the_spaces`); the glyph
   ceiling refusing the first extender past it, named once
-  (`a_kashida_past_the_glyph_ceiling_is_refused_and_named`).
+  (`a_kashida_past_the_glyph_ceiling_is_refused_and_named`); and a run
+  justified within part of its text — kashida in a word of the range and
+  not the word nearest the run's end outside it, a `JstfMax` widening the
+  range's glyphs and no other, and a range that covers the run the call
+  without one
+  (`a_run_justified_within_part_of_its_text_leaves_the_rest_as_shaped`).
   `fingerprints.rs`'s `justified_shaping_is_stable_across_targets` hashes
   those faces' runs justified to every width of their cases on every
   target.

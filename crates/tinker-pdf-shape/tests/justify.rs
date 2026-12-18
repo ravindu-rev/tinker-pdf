@@ -1130,3 +1130,76 @@ fn a_kashida_past_the_glyph_ceiling_is_refused_and_named() {
     assert_eq!((whole.taken(), whole.inserted()), (1_000, 5));
     assert!(!whole.run().warnings().contains(&refused));
 }
+
+/// `text` shaped as one run through `face` and justified by `width` font
+/// units within the byte range `within` of it: the run as shaped, and the
+/// call's answer.
+fn justify_in(
+    face: &[u8],
+    text: &str,
+    width: i32,
+    within: std::ops::Range<usize>,
+) -> (ShapedRun, Justified) {
+    let sfnt = Sfnt::parse(face).expect("a face built here is a valid sfnt");
+    let shaper = Shaper::new(&sfnt);
+    let paragraph = Paragraph::new(text, BaseDirection::Auto);
+    let runs = itemize(text, &paragraph);
+    assert_eq!(runs.len(), 1, "{text:?} is one run");
+    let shaped = shaper.shape(text, &runs[0]);
+    let justified = shaper.justify_within(text, &runs[0], &shaped, width, within);
+    (shaped, justified)
+}
+
+/// **A run justified within part of its text leaves the rest as shaped**:
+/// a run shaped with a context either side that another run draws gains
+/// only in its own glyphs. Kashida elongates a word of the range and not the
+/// word nearest the run's end outside it, and takes no more than that word's
+/// em; a `JstfMax` lookup widens the glyphs in the range and moves no other;
+/// and a range that covers the run is the call without one.
+#[test]
+fn a_run_justified_within_part_of_its_text_leaves_the_rest_as_shaped() {
+    let face = arabic_face(&ArabicFace::default());
+    // سلام سلام, within the first word: its lam–alef join, not the second's.
+    let twice = "\u{0633}\u{0644}\u{0627}\u{0645} \u{0633}\u{0644}\u{0627}\u{0645}";
+    let first = 0..8;
+    let (shaped, own) = justify_in(&face, twice, 400, first.clone());
+    assert_eq!(
+        glyph_ids(own.run()),
+        with_tatweels(&glyph_ids(&shaped), 2, 2)
+    );
+    assert_eq!((own.taken(), own.inserted()), (400, 2));
+    // An em of the range's one word, where the whole run would fill two.
+    let (_, capped) = justify_in(&face, twice, 1_400, first);
+    assert_eq!((capped.taken(), capped.inserted()), (1_000, 5));
+    assert_eq!(
+        glyph_ids(capped.run()),
+        with_tatweels(&glyph_ids(&shaped), 2, 5)
+    );
+    let (_, whole) = justify(&face, twice, 1_400);
+    assert_eq!(whole.taken(), 1_400);
+    let (_, covering) = justify_in(&face, twice, 1_400, 0..twice.len());
+    assert_eq!(glyph_ids(covering.run()), glyph_ids(whole.run()));
+    assert_eq!(covering.taken(), whole.taken());
+
+    // A space widened by up to 360 and an `o` by up to 200: within the first
+    // `o`, only it widens; within the `o` and the space, both.
+    let latin = justified_face(Some(latin_jstf(vec![PrioritySpec {
+        extension_max: Some(vec![
+            single_pos_lookup(SPACE, 360),
+            single_pos_lookup(O, 200),
+        ]),
+        ..PrioritySpec::default()
+    }])));
+    let (shaped, letter) = justify_in(&latin, "o o", 1_000, 0..1);
+    assert_eq!(advances_of(&shaped), [500, 250, 500]);
+    assert_eq!(letter.taken(), 200);
+    assert_eq!(advances_of(letter.run()), [700, 250, 500]);
+    let (_, spaced) = justify_in(&latin, "o o", 1_000, 0..2);
+    assert_eq!(spaced.taken(), 560);
+    assert_eq!(advances_of(spaced.run()), [700, 610, 500]);
+    // Scaled to what is left, the glyphs outside still as shaped: 280 of
+    // 560 is half of each.
+    let (_, half) = justify_in(&latin, "o o", 280, 0..2);
+    assert_eq!(half.taken(), 280);
+    assert_eq!(advances_of(half.run()), [600, 430, 500]);
+}

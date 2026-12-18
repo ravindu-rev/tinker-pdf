@@ -1098,8 +1098,10 @@ fn font_optical_sizing_is_auto_unless_none() {
 
 /// **`text-justify` cascades as `docs/design/shaping.md`'s *Justification*
 /// reads it** (`css-text-3` §6.4): inherited, initial `auto`, defaulted like
-/// any inherited property; a refused `inter-character` or `distribute`
-/// leaves the value it would have replaced and is counted by element.
+/// any inherited property; `inter-character` and `distribute`, which
+/// computes to it, replace what came before as any value does, and a word
+/// the grammar does not have leaves the value it would have replaced and is
+/// counted by element.
 #[test]
 fn text_justify_cascades_as_the_design_reads() {
     use crate::property::TextJustify;
@@ -1113,7 +1115,7 @@ fn text_justify_cascades_as_the_design_reads() {
         ("q", Some(5)),
     ]);
     let parsed = sheet(
-        "div { text-justify: none } p { text-justify: inter-word }          h1 { text-justify: inter-character } h2 { text-justify: none }          h2 { text-justify: distribute } q { text-justify: initial }",
+        "div { text-justify: none } p { text-justify: inter-word }          h1 { text-justify: inter-character } h2 { text-justify: none }          h2 { text-justify: distribute } q { text-justify: kashida }",
     );
     let limits = Limits::DEFAULT;
     let mut budget = Budget::new(&limits);
@@ -1124,19 +1126,21 @@ fn text_justify_cascades_as_the_design_reads() {
     assert_eq!(styled[1].text_justify, TextJustify::None, "inherited");
     assert_eq!(styled[2].text_justify, TextJustify::InterWord);
     assert_eq!(styled[3].text_justify, TextJustify::InterWord, "inherited");
-    assert_eq!(
-        styled[4].text_justify,
-        TextJustify::Auto,
-        "refused, so the initial value stands"
-    );
+    assert_eq!(styled[4].text_justify, TextJustify::InterCharacter);
     assert_eq!(
         styled[5].text_justify,
-        TextJustify::None,
-        "refused, so the declaration before it stands"
+        TextJustify::InterCharacter,
+        "distribute, after the none before it"
     );
+    assert_eq!(
+        styled[6].text_justify,
+        TextJustify::InterCharacter,
+        "refused, so the inherited value stands"
+    );
+    // The refused declaration reached its element.
+    assert_eq!(cascaded.report.unsupported, vec![("text-justify", 1)]);
+    let styled = styles("q { text-justify: initial }", &nodes);
     assert_eq!(styled[6].text_justify, TextJustify::Auto, "initial");
-    // The two refused declarations reached an element each.
-    assert_eq!(cascaded.report.unsupported, vec![("text-justify", 2)]);
     // `unset` inherits it, and `inherit` takes the parent's.
     let nodes = tree(&[("div", None), ("p", Some(0))]);
     for keyword in ["unset", "inherit"] {

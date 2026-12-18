@@ -971,13 +971,11 @@ pub enum Hyphens {
 /// `text-justify`, `css-text-3` §6.4: the justification method a justified
 /// line may use, at the four values the property defines.
 ///
-/// `inter-character`, and the legacy `distribute`, which computes to it, are
-/// **refused by value**. Their method in this build is a joining run's
-/// elongation, by its face's `JSTF` and by kashida through the shaper's
-/// justify call (`docs/design/shaping.md`, *Justification*), and no
-/// provider in this build answers the call — so a book that asks is counted
-/// rather than justified over its spaces and called honoured. The variant is
-/// here for layout, whose callers may set it on a computed style.
+/// The legacy `distribute` computes to `inter-character`, as §6.4 says. The
+/// method `inter-character` has in this build is a joining run's elongation,
+/// by its face's `JSTF` and by kashida through the shaper's justify call
+/// (`docs/design/shaping.md`, *Justification*); a run under it that does not
+/// join is justified over its spaces, and the facade counts its element.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextJustify {
     /// `auto`, the initial value: the slack over the line's spaces, whatever
@@ -3953,13 +3951,13 @@ fn implemented(
             }))
         }),
         "font-feature-settings" => font_feature_settings(values, significant),
-        // `inter-character` and `distribute` are inside the grammar and
-        // refused by value; see [`TextJustify`].
+        // `distribute` computes to `inter-character`; see [`TextJustify`].
         "text-justify" => keyword(one, single, |word| {
             Some(Property::TextJustify(match word {
                 "auto" => TextJustify::Auto,
                 "none" => TextJustify::None,
                 "inter-word" => TextJustify::InterWord,
+                "inter-character" | "distribute" => TextJustify::InterCharacter,
                 _ => return None,
             }))
         }),

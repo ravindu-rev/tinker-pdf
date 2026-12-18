@@ -96,8 +96,9 @@ pub struct Placed {
     pub rise: f64,
     /// Whether the shaper inserted this glyph rather than mapping it from a
     /// character (`tinker_pdf_shape::ShapedGlyph::inserted`): a dotted circle
-    /// under a broken cluster's mark, drawn and standing for no text, which
-    /// [`draw`] writes inside a span that says so.
+    /// under a broken cluster's mark, or an extender a justified line's
+    /// kashida inserted, drawn and standing for no text, which [`draw`]
+    /// writes inside a span that says so.
     pub inserted: bool,
 }
 
@@ -373,15 +374,17 @@ pub fn write_run(builder: &mut DocumentBuilder, out: &mut Vec<u8>, run: &Run<'_>
 ///
 /// # A glyph the shaper inserted is drawn inside a span that states nothing
 ///
-/// A dotted circle stands for no text, and `/ToUnicode` cannot say so: a code
-/// it does not map is one a reader may read as a character of its own
-/// choosing (ISO 32000-2 9.10.2), and a code it maps — because the document
-/// also draws a typed U+25CC in the face — reads as that character. So each
-/// stretch of glyphs the shaper inserted is written inside
-/// `/Span <</ActualText ()>> BDC … EMC`, a span whose replacement text is
-/// empty (14.9.4), and a reader reads nothing where the circle is drawn. The
-/// glyphs around it are written as before, each stretch its own text object
-/// at the same matrix, so every glyph is where the line put it.
+/// A dotted circle stands for no text, nor does an extender a justified
+/// line's kashida inserted, and `/ToUnicode` cannot say so: a code it does
+/// not map is one a reader may read as a character of its own choosing
+/// (ISO 32000-2 9.10.2), and a code it maps — because the document also
+/// draws a typed U+25CC, or a typed tatweel, in the face — reads as that
+/// character. So each stretch of glyphs the shaper inserted is written
+/// inside `/Span <</ActualText ()>> BDC … EMC`, a span whose replacement text
+/// is empty (14.9.4), and a reader reads nothing where the circle or the
+/// extender is drawn. The glyphs around it are written as before, each
+/// stretch its own text object at the same matrix, so every glyph is where
+/// the line put it.
 ///
 /// A line with no inserted glyph is one call, written byte for byte as it
 /// was. Returns false, having written nothing, for the reasons the call

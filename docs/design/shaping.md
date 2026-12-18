@@ -3012,18 +3012,16 @@ asks for elongation by naming `inter-character`. A run "joins" as the
 Arabic shaper decides it does (`arabic::joins`): it holds a letter whose
 joining type joins.
 
-**What is refused, and when.** FT-07e.5 reads all five keywords into a
-`TextJustify` of four values, and refuses `inter-character` and
-`distribute` by value — `Declaration::Unsupported`, counted against
-`text-justify` by element, as `hyphens: auto` is — because until FT-07e.7's
-provider answers the justify call nothing in a book honours them, and a
-value parsed and not honoured is the failure the property table exists to
-prevent. FT-07e.6's layout tests set the value on a computed style directly.
-FT-07e.7 lifts the refusal in the same commit that makes the call answer,
-and the facade then counts `text-justify` against each element whose
-`inter-character` run does not join, at paint time where a run's text is
-known, as it counts `font-kerning` against the standard 14: that is the half
-of `inter-character` this row does not build.
+**What is counted.** The parser reads all five keywords into a
+`TextJustify` of four values, `distribute` as `inter-character`, and a word
+the grammar does not have is refused by value as every keyword property's
+is. A run under `inter-character` that joins is elongated (*The painter*,
+below); one that does not is justified over its spaces, and the facade
+counts `text-justify` against each element that draws such text in a
+justified block — text that holds something other than white space and
+nothing that joins — at paint time where a run's text is known, as it counts
+`font-kerning` against the standard 14: that is the half of
+`inter-character` this build does not build.
 
 #### `JSTF`, read (FT-07e.2)
 
@@ -3112,6 +3110,15 @@ extend; it returns the justified run and the units it took, never more than
 
 Shrinkage is the same with the four shrinkage lists and the shrinkage
 `JstfMax`, for a negative width, taking no more than it is asked for.
+
+**Part of a run.** `Shaper::justify_within(text, run, shaped, width,
+within)` justifies the part of a run that stands for `within`, a range of
+`text`: a run shaped with a context either side that another run draws.
+Only the glyphs whose clusters fall within it are counted and changed — a
+priority's gain is their advance less theirs in `shaped`, a `JstfMax`
+lookup moves no other glyph and counts none, and kashida reads its words and
+letters from the range's text alone — so what the call takes is what that
+part gains. A range that covers the run is `Shaper::justify`.
 
 #### Kashida: opportunities and their ranking (FT-07e.4)
 
@@ -3205,12 +3212,27 @@ panics still justifies). The layout crate gains no dependency edge.
 
 #### The painter, and extracted text (FT-07e.7)
 
-`BookMetrics` answers the call through `tinker-pdf-shape`: the width in
-points is the face's units `round(width × units_per_em ÷ size)`, the call
-runs, and what it took comes back as `units × size ÷ units_per_em`, each one
-multiply and one divide. The painter shapes a justified run and calls the
-same justify with the offer layout recorded, in the same context, so the
-glyphs it draws are the glyphs layout measured.
+`BookMetrics` answers the call through `tinker-pdf-shape`
+(`paint::elongations`): each of the run's segments in a face of the book's
+own, from the run's logical end, is shaped as `BookMetrics::shape_in` shapes
+it — alone, or with the run's near context where it has one — and each of
+its bidi runs that joins is offered what the runs after it left. The width
+in points is the face's units `width × units_per_em ÷ size`, rounded toward
+zero, so that what the call takes never comes back as more than the line
+offered — a width a millionth of a unit short of a whole number is that
+number, so a width made of units comes back as them — the call justifies
+the segment's own glyphs (`Shaper::justify_within`), and what it took comes
+back as `units × size ÷ units_per_em`, each one multiply and one divide, as
+every advance of the segment is scaled. A segment in one of the standard 14
+takes nothing. The painter shapes a justified run and calls the same
+justify with the offer layout recorded, in the same context, so the glyphs
+it draws are the glyphs layout measured; a slice cut at its spaces for its
+`word-spacing` places each piece from that one shaping, the pieces beside it
+its context. A run cut at its line's levels (`paint::split_at_levels`) is
+measured justified, each piece taking the width of the glyphs its clusters
+hold — the extenders inserted in it and what `JSTF` added to them — and a
+piece that gained is justified by its gain where it is drawn, in the
+context of the pieces beside it.
 
 **An inserted glyph stays out of the text.** `PageBuilder::glyphs` and
 `PageBuilder::glyph_run` record a glyph's `/ToUnicode` text by the first
@@ -3218,12 +3240,15 @@ non-empty text it is drawn with, one text a code. An inserted extender is
 written with **empty text**, so it never sets its glyph's entry; but the
 extender is the face's tatweel glyph, and a book that also *types* a tatweel
 gives that glyph the text "ـ", which every inserted copy would then extract
-as. So a run holding an inserted glyph is drawn inside a stated span —
-`PageBuilder::begin_stated`, a `/Span` whose `/ActualText` is the run's
-text as the book holds it (14.9.4) — and a reader reads the typed text in
-place of the glyphs, whatever the extender's `/ToUnicode` says. The cluster
-an inserted glyph carries is its letter's, so the run's glyph-to-text
-correspondence is unchanged everywhere the span is not read.
+as. So each stretch of inserted glyphs is drawn inside a span whose
+`/ActualText` is empty — `/Span <</ActualText ()>> BDC … EMC` (14.9.4),
+through the writer that draws a dotted circle the shaper inserts
+(`shaping::draw`) — and a reader reads nothing where an extender is drawn,
+whatever its `/ToUnicode` says. The span is the extenders' and not the
+run's: a reader reads a span as one unit of its line, where its first glyph
+is drawn, so a run that stated its whole text would move that text within a
+line of several runs. The cluster an inserted glyph carries is its letter's,
+so the run's glyph-to-text correspondence is unchanged.
 
 #### The price of the default (FT-07e.8, H-143)
 
@@ -3261,8 +3286,9 @@ a warning recorded once (`Warning::JstfPriorityBudgetExceeded`); `JstfMax`
 lookups run under the run's `Limits` like any lookup; insertions under
 `Limits::max_glyphs`. A `JstfModList` naming a lookup past its `LookupList`
 changes nothing. The `shape_text` fuzz target justifies every run it shapes,
-extending and shrinking it, and holds what the call takes to the width's
-sign and size and the run it gives back to every property of a shaped run.
+extending and shrinking it and extending it within the first half of its
+text, and holds what the call takes to the width's sign and size and the run
+it gives back to every property of a shaped run.
 
 ### Milestones
 
@@ -3284,8 +3310,8 @@ sign and size and the run it gives back to every property of a shaped run.
    `justified_shaping_is_stable_across_targets`.
 4. **FT-07e.5, the property.** `tinker-pdf-css`'s `src/tests/parser.rs`
    `text_justify_parses_the_values_the_design_reads` and `src/tests/cascade.rs`
-   `text_justify_cascades_as_the_design_reads`, `inter-character` and
-   `distribute` refused by value and counted.
+   `text_justify_cascades_as_the_design_reads`, every value read and
+   cascaded, `distribute` as `inter-character`.
 5. **FT-07e.6, the seam.** `crates/tinker-pdf-layout/tests/shaper.rs`:
    `a_justified_line_offers_its_slack_to_the_shaper_first`,
    `a_shaper_that_declines_leaves_the_line_justified_by_its_spaces`,
@@ -3293,9 +3319,12 @@ sign and size and the run it gives back to every property of a shaped run.
 6. **FT-07e.7, books.** `crates/tinker-pdf/tests/epub_shaped.rs`:
    `a_justified_arabic_line_is_elongated_and_extracts_as_typed`,
    `a_typed_tatweel_beside_an_inserted_kashida_extracts_once`,
-   `a_justified_line_is_measured_as_drawn`, under `inter-character`, which
-   the parser takes from this step; an `inter-character` run that does not
-   join counted; default and `bundled-fonts` builds.
+   `a_justified_line_is_measured_as_drawn` and
+   `a_justified_run_cut_at_its_levels_is_drawn_as_measured`, under
+   `inter-character`; `inter_character_asked_of_text_that_does_not_join_is_counted`;
+   `tests/justify.rs`'s
+   `a_run_justified_within_part_of_its_text_leaves_the_rest_as_shaped`;
+   default and `bundled-fonts` builds.
 7. **FT-07e.8a, the price.** With `auto-elongation` and without it, the
    figures committed here: the books whose pages move, the cases that change,
    time and bytes in release and debug, in both builds; FT-07e.8b's
@@ -3316,9 +3345,9 @@ sign and size and the run it gives back to every property of a shaped run.
 | --- | --- |
 | Kashida placement is a reader's judgement, and ruling 13 lets no other engine settle it | The ranking is stated with its sources and adjudicated by H-64's person-written fixtures (FT-07e.10); until they land, every test is a face whose expected glyphs the test computes from the ranking, which shows the ranking applied and not that it is right |
 | A line measured with one set of glyphs and drawn with another | One call, asked the same offer in the same context by layout and painter; `a_justified_line_is_measured_as_drawn` |
-| An inserted extender extracts as text, or a typed one is lost | Inserted glyphs carry empty text and their run is a stated span with `/ActualText`; `a_typed_tatweel_beside_an_inserted_kashida_extracts_once` |
+| An inserted extender extracts as text, or a typed one is lost | Inserted glyphs carry empty text, each stretch inside a span whose `/ActualText` is empty; `a_typed_tatweel_beside_an_inserted_kashida_extracts_once` |
 | A hostile `JSTF` makes justification the denial of service | One re-shape a priority, 64 priorities a call, every lookup under the run's `Limits`, insertions under the glyph ceiling |
-| A committed book's pages move | `auto` keeps its spaces (H-143), `inter-character` is refused until FT-07e.7 and no committed book declares `text-justify`; `epub_fallback.rs` and `epub_conservation.rs` hold the books |
+| A committed book's pages move | `auto` keeps its spaces (H-143), and no committed book declares `text-justify`; `epub_fallback.rs` and `epub_conservation.rs` hold the books |
 | Flat extenders break joins off the baseline | A join `curs` attached takes no kashida |
 | `inter-character` half built | The half not built is named here and counted by element in the books |
 

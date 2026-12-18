@@ -1391,6 +1391,20 @@ fn hyphenated_without_a_table(style: &ComputedStyle) -> bool {
             .is_none()
 }
 
+/// Whether an element's text asks `text-justify: inter-character` of a
+/// justified line where it does not join (`paint::joins`): its method in
+/// text that does not join, the slack spread between every pair of
+/// typographic character units, is not built, so that text was justified
+/// over its spaces and is counted (`docs/design/shaping.md`,
+/// *Justification*). Text that is nothing but white space has no pair to
+/// spread between.
+fn spread_without_joining(style: &ComputedStyle, text: &str) -> bool {
+    style.text_justify == tinker_pdf_css::property::TextJustify::InterCharacter
+        && style.text_align == tinker_pdf_css::property::TextAlign::Justify
+        && text.chars().any(|c| !c.is_whitespace())
+        && !paint::joins(text)
+}
+
 /// One content document, read and laid out as a book whose spine is one item
 /// long, and written into `builder`.
 ///
@@ -1748,9 +1762,15 @@ fn write_chapters<R: read::Resources + ?Sized>(
     // one with no dictionary, or a build without the `hyphenation` feature.
     // Layout set that text as `manual`.
     let mut unhyphenated = 0usize;
+    // `text-justify: inter-character` asked of justified text that does not
+    // join, by element: its method there, the slack between every pair of
+    // typographic character units, is not built, and the text was justified
+    // over its spaces (`docs/design/shaping.md`, *Justification*).
+    let mut unspread = 0usize;
     for chapter in chapters.iter() {
         let mut asked: [std::collections::BTreeSet<u32>; 2] = Default::default();
         let mut untabled: std::collections::BTreeSet<u32> = std::collections::BTreeSet::new();
+        let mut unjoined: std::collections::BTreeSet<u32> = std::collections::BTreeSet::new();
         let styles = chapter
             .reading
             .as_ref()
@@ -1767,11 +1787,12 @@ fn write_chapters<R: read::Resources + ?Sized>(
                         if features {
                             asked[1].insert(anchor);
                         }
-                        if styles
-                            .and_then(|styles| styles.get(anchor as usize))
-                            .is_some_and(hyphenated_without_a_table)
-                        {
+                        let style = styles.and_then(|styles| styles.get(anchor as usize));
+                        if style.is_some_and(hyphenated_without_a_table) {
                             untabled.insert(anchor);
+                        }
+                        if style.is_some_and(|style| spread_without_joining(style, &run.text)) {
+                            unjoined.insert(anchor);
                         }
                     }
                 }
@@ -1780,6 +1801,7 @@ fn write_chapters<R: read::Resources + ?Sized>(
         unshaped[0] += asked[0].len();
         unshaped[1] += asked[1].len();
         unhyphenated += untabled.len();
+        unspread += unjoined.len();
         // An SVG's characters need codes on the same terms and in the same
         // pass: a PDF's font resources belong to the document rather than to a
         // page, and a character outside `WinAnsiEncoding` needs a code chosen
@@ -1796,6 +1818,7 @@ fn write_chapters<R: read::Resources + ?Sized>(
         ("font-kerning", unshaped[0]),
         ("font-feature-settings", unshaped[1]),
         ("hyphens", unhyphenated),
+        ("text-justify", unspread),
     ]
     .into_iter()
     .filter(|(_, elements)| *elements > 0)

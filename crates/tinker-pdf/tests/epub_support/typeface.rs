@@ -218,6 +218,34 @@ pub struct Face {
     /// them only where the face carries no `GSUB` or `GPOS`, as the shaper's
     /// precedence has it, so every OpenType field wins over it.
     pub aat: Option<Aat>,
+    /// U+0640 ARABIC TATWEEL, covered, its glyph this many units wide and
+    /// given no joining form: a tatweel joins on both sides, so its own glyph
+    /// stands between two joined letters, and it is the extender a justified
+    /// line's kashida inserts where the face's `JSTF` lists none
+    /// (`docs/design/shaping.md`, *Kashida*).
+    ///
+    /// `None` — the default — is a face with no tatweel, whose runs take no
+    /// kashida.
+    pub tatweel: Option<u16>,
+    /// A `JSTF` whose one priority widens one glyph by a `JstfMax` lookup
+    /// when a justified line extends a run.
+    ///
+    /// `None` — the default — is a face with no `JSTF`.
+    pub jstf: Option<Jstf>,
+}
+
+/// A `JSTF` of one script, whose default language system has one priority
+/// and whose priority one extension `JstfMax`: a `SinglePos` lookup giving
+/// one glyph up to `by` units more advance (OpenType 1.9.1, `JSTF`).
+#[derive(Clone, Copy, Debug)]
+pub struct Jstf {
+    /// The script tag of its one `JstfScript` record, the one the face's
+    /// `GSUB` declares for the run, such as `arab`.
+    pub script: [u8; 4],
+    /// The character whose glyph the `JstfMax` widens.
+    pub widen: char,
+    /// The most it widens it by: its `XAdvance`, in font units.
+    pub by: i16,
 }
 
 /// A face's AAT tables: a ligature its `morx` forms, a pair its `kerx`
@@ -439,7 +467,27 @@ impl Face {
             variable_kern: None,
             colour: None,
             aat: None,
+            tatweel: None,
+            jstf: None,
         }
+    }
+
+    /// The same face, covering U+0640 ARABIC TATWEEL at `advance` units,
+    /// with no joining form ([`Face::tatweel`]).
+    #[must_use]
+    pub fn with_tatweel(mut self, advance: u16) -> Face {
+        if !self.covers.contains(&'\u{0640}') {
+            self.covers.push('\u{0640}');
+        }
+        self.tatweel = Some(advance);
+        self
+    }
+
+    /// The same face, with a `JSTF` ([`Face::jstf`]).
+    #[must_use]
+    pub fn with_jstf(mut self, jstf: Jstf) -> Face {
+        self.jstf = Some(jstf);
+        self
     }
 
     /// The same face, with AAT tables in place of `GSUB` and `GPOS`.
@@ -695,10 +743,14 @@ fn build(face: &Face) -> Vec<u8> {
     // per-character one: with every glyph the same width the two agree by
     // arithmetic and a build that measured the wrong one would pass.
     let joined_from = order.len() + 1 + usize::from(face.ligature.is_some() || face.aat.is_some());
+    let tatweel = face
+        .tatweel
+        .and_then(|advance| Some((usize::from(face.glyph_of('\u{0640}')?), advance)));
     let mut hmtx = Vec::with_capacity(glyph_count * 4);
     for glyph in 0..glyph_count {
-        let advance = match face.joined_advance {
-            Some(joined) if glyph >= joined_from => joined,
+        let advance = match (face.joined_advance, tatweel) {
+            (_, Some((at, advance))) if glyph == at => advance,
+            (Some(joined), _) if glyph >= joined_from => joined,
             _ => face.advance,
         };
         hmtx.extend_from_slice(&advance.to_be_bytes());
@@ -770,6 +822,10 @@ fn build(face: &Face) -> Vec<u8> {
     }
     if let Some(gsub) = gsub.as_ref() {
         tables.push((b"GSUB", gsub));
+    }
+    let jstf = face.jstf.map(|jstf| jstf_table(face, jstf));
+    if let Some(jstf) = jstf.as_ref() {
+        tables.push((b"JSTF", jstf));
     }
     let aat = face.aat.as_ref().map(|aat| {
         (
@@ -1080,8 +1136,14 @@ fn gpos_of_one_lookup(
 /// the same order as the plain glyphs — which is the whole reason it does.
 fn gsub_joining(face: &Face, joining: Joining) -> Vec<u8> {
     let order = face.glyph_order();
+    // A tatweel takes no form: its own glyph joins on both sides.
+    let tatweel = face
+        .tatweel
+        .and_then(|_| face.glyph_of('\u{0640}'))
+        .unwrap_or(0);
     let covered: Vec<u16> = (1..=order.len())
         .map(|g| u16::try_from(g).expect("a fixture face has few glyphs"))
+        .filter(|glyph| *glyph != tatweel)
         .collect();
 
     // ---- the three lookups, and the list that holds them --------------------
@@ -1090,10 +1152,12 @@ fn gsub_joining(face: &Face, joining: Joining) -> Vec<u8> {
     // offsets, so its one subtable can only begin at eight.
     let mut lookups: Vec<Vec<u8>> = Vec::new();
     for form in Form::ALL {
+        // The first character's glyph is 1, and every form's block is laid
+        // out in the plain glyphs' order, so one delta lands every glyph.
         let delta = face
             .form_glyph(order[0], form)
             .expect("a joining face gives every covered character a form")
-            .wrapping_sub(covered[0]);
+            .wrapping_sub(1);
         let mut subtable = Vec::new();
         subtable.extend_from_slice(&1u16.to_be_bytes()); // substFormat 1
         subtable.extend_from_slice(&6u16.to_be_bytes()); // coverage, from here
@@ -1187,6 +1251,58 @@ fn gsub_joining(face: &Face, joining: Joining) -> Vec<u8> {
     out.extend_from_slice(&script_list);
     out.extend_from_slice(&feature_list);
     out.extend_from_slice(&lookup_list);
+    out
+}
+
+/// A `JSTF` of one script, one default language system and one priority
+/// whose extension `JstfMax` is one `SinglePosFormat1` lookup giving
+/// `jstf.widen`'s glyph `jstf.by` units more advance; every other offset of
+/// the priority NULL, and no extender glyphs, so kashida's extender is the
+/// face's tatweel.
+///
+/// | At | What |
+/// | --- | --- |
+/// | 0 | header: version 1.0, one `JstfScriptRecord` |
+/// | 12 | `JstfScript`: no `ExtenderGlyph`, the default `JstfLangSys`, no others |
+/// | 18 | `JstfLangSys`: one priority |
+/// | 22 | `JstfPriority`: ten offsets, `extensionJstfMax` the last |
+/// | 42 | `JstfMax`: one lookup |
+/// | 46 | the `Lookup`, of type 1, one subtable |
+/// | 54 | the `SinglePosFormat1`, its `XAdvance`, and its coverage at 62 |
+fn jstf_table(face: &Face, jstf: Jstf) -> Vec<u8> {
+    let glyph = face.glyph_of(jstf.widen).unwrap_or(0);
+    let words = |values: &[u16]| -> Vec<u8> {
+        values
+            .iter()
+            .flat_map(|value| value.to_be_bytes())
+            .collect()
+    };
+    let mut out = words(&[1, 0, 1]); // majorVersion, minorVersion, jstfScriptCount
+    out.extend_from_slice(&jstf.script);
+    out.extend(words(&[
+        12, // jstfScriptOffset
+        0,  // JstfScript at 12: extenderGlyphOffset, NULL
+        6,  // defJstfLangSysOffset
+        0,  // jstfLangSysCount
+        1,  // JstfLangSys at 18: jstfPriorityCount
+        4,  // jstfPriorityOffsets[0]
+    ]));
+    // JstfPriority at 22: nine NULL offsets and the extension JstfMax.
+    out.extend(words(&[0; 9]));
+    out.extend(words(&[
+        20,     // extensionJstfMax, at 42
+        1,      // JstfMax: lookupCount
+        4,      // lookupOffsets[0], the Lookup at 46
+        1,      // lookupType: single adjustment
+        0,      // lookupFlag
+        1,      // subTableCount
+        8,      // subtableOffsets[0], the subtable at 54
+        1,      // posFormat
+        8,      // coverageOffset, at 62
+        0x0004, // valueFormat: X_ADVANCE
+    ]));
+    out.extend_from_slice(&jstf.by.to_be_bytes()); // valueRecord.xAdvance
+    out.extend(words(&[1, 1, glyph])); // Coverage format 1, one glyph
     out
 }
 
