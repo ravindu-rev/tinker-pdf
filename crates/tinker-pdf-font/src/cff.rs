@@ -49,6 +49,10 @@
 //! records the first [`Bound`] it meets.
 
 use crate::outline::{Outline, Segment};
+use crate::stem_hints::{
+    fit_outline, CounterGroup, CounterSource, FontHints, GlyphHints, Region, Stem, StemKind,
+    MAX_COUNTER_GROUPS, MAX_STEMS,
+};
 
 /// A parsed CFF font.
 #[derive(Clone, Debug)]
@@ -148,10 +152,10 @@ pub(crate) struct Private<'a> {
     /// CFF2's `vsindex` key: the item variation data a glyph's blends read
     /// unless the glyph names another. Zero, and unread, in CFF.
     pub(crate) vsindex: u16,
-    /// `ForceBold` (12 14) not zero; Table 23's default is false.
-    pub(crate) force_bold: bool,
-    /// `StdVW` (11), where it is a finite number.
-    pub(crate) std_vw: Option<f64>,
+    /// Table 23's hint operators, `BlueValues` to `ExpansionFactor`, each
+    /// absent one its default ([`read_hints`]); CFF2's are not read
+    /// (`docs/design/hinting.md`, *Non-goals*).
+    pub(crate) hints: FontHints,
 }
 
 impl Default for Private<'_> {
@@ -163,8 +167,7 @@ impl Default for Private<'_> {
             default_width: 0.0,
             nominal_width: 0.0,
             vsindex: 0,
-            force_bold: false,
-            std_vw: None,
+            hints: FontHints::default(),
         }
     }
 }
@@ -523,8 +526,8 @@ impl<'a> Cff<'a> {
             underline_position: self.facts.underline_position,
             underline_thickness: self.facts.underline_thickness,
             weight: self.facts.weight.and_then(|sid| self.sid_name(sid)),
-            force_bold: private.is_some_and(|private| private.force_bold),
-            std_vw: private.and_then(|private| private.std_vw),
+            force_bold: private.is_some_and(|private| private.hints.force_bold),
+            std_vw: private.and_then(|private| private.hints.std_vw),
         }
     }
 
@@ -708,6 +711,63 @@ impl<'a> Cff<'a> {
         Some(u64::from(CHARSTRING_BUDGET - ctx.budget))
     }
 
+    /// One glyph's outline fitted at `ppem` pixels an em by its hints
+    /// (`docs/design/hinting.md`, *CFF and Type 1 hint application*), in
+    /// pixels about its origin, `y` up, each point on 1/64 pixel.
+    ///
+    /// The glyph's charstring is run as [`Cff::outline`] runs it, recording
+    /// its stems and edge hints, the region each `hintmask` starts and the
+    /// group each `cntrmask` makes, and drawing a flex shallower than its
+    /// depth at the size as a line; its points are then fitted by
+    /// `stem_hints::fit` under its Private DICT's hint values — a CID-keyed
+    /// glyph's Font DICT's — at `s`, the pixels per em times its font
+    /// matrix's scale.
+    ///
+    /// `None` for a glyph the font does not have, one whose font matrix is
+    /// not one uniform scale, one that declares no stem and no edge hint,
+    /// and one the fitter cannot fit: each draws from [`Cff::outline`]
+    /// unhinted.
+    #[must_use]
+    pub fn hinted_outline(&self, glyph: u16, ppem: f64) -> Option<Outline> {
+        let (outline, recording) = self.recorded(glyph, ppem)?;
+        let private = self
+            .fd_for(glyph)
+            .map_or(&self.private, |(private, _)| private);
+        fit_outline(
+            &outline,
+            &recording.segments,
+            &recording.hints,
+            &private.hints,
+            recording.s,
+        )
+    }
+
+    /// One glyph's run at `ppem` pixels an em as [`Cff::hinted_outline`]
+    /// runs it, before the fit: its outline, flex decided at the size, and
+    /// its hints. `None` for a glyph the font does not have and one whose
+    /// font matrix is not one uniform scale, or whose size is not a finite
+    /// number above zero.
+    pub(crate) fn recorded(&self, glyph: u16, ppem: f64) -> Option<(Outline, Recording)> {
+        let [a, b, c, d, e, f] = self.font_matrix_for(glyph);
+        let uniform = b == 0.0 && c == 0.0 && d == a && e == 0.0 && f == 0.0;
+        let s = ppem * a;
+        if !(uniform && s.is_finite() && s > 0.0) {
+            return None;
+        }
+        let charstring = self.charstrings.get(usize::from(glyph))?;
+        let mut outline = Outline::default();
+        let mut stack = Vec::with_capacity(MAX_OPERANDS);
+        let mut recording = Recording::new(s);
+        let mut ctx = self
+            .charstring_context(glyph, Some(&mut outline), &mut stack)
+            .hinted(&mut recording);
+        ctx.run(charstring);
+        if ctx.open {
+            ctx.emit(Segment::Close);
+        }
+        Some((outline, recording))
+    }
+
     /// A glyph's Type 2 charstring as the CharStrings INDEX holds it, before
     /// any subroutine it calls is followed.
     #[must_use]
@@ -864,14 +924,7 @@ fn read_private<'a>(data: &'a [u8], operands: &[f64]) -> Option<Private<'a>> {
             .and_then(<[f64]>::first)
             .copied()
             .unwrap_or(0.0);
-        // 12 14 is ForceBold, a boolean written as a number (Table 23).
-        private.force_bold = dict_get(&dict, 0x0C0E)
-            .and_then(<[f64]>::first)
-            .is_some_and(|value| *value != 0.0);
-        private.std_vw = dict_get(&dict, 11)
-            .and_then(<[f64]>::first)
-            .copied()
-            .filter(|value| value.is_finite());
+        private.hints = read_hints(&dict);
         // 19 is Subrs, whose offset is measured from the Private DICT rather
         // than from the start of the font.
         if let Some(&subrs) = dict_get(&dict, 19).and_then(<[f64]>::first) {
@@ -885,6 +938,58 @@ fn read_private<'a>(data: &'a [u8], operands: &[f64]) -> Option<Private<'a>> {
         }
     }
     Some(private)
+}
+
+/// A Private DICT's hint operators (TN #5176 Table 23), each absent or
+/// unreadable one its default (`docs/design/hinting.md`, *Feeding the
+/// fitter*): `BlueValues` (6), `OtherBlues` (7), `FamilyBlues` (8),
+/// `FamilyOtherBlues` (9), `StemSnapH` (12 12) and `StemSnapV` (12 13) are
+/// delta arrays, read as their running sums (section 4: "the first value is
+/// absolute, and subsequent values are relative to the previous value");
+/// `BlueScale` (12 9), `BlueShift` (12 10), `BlueFuzz` (12 11), `StdHW` (10),
+/// `StdVW` (11) and `ExpansionFactor` (12 18) are numbers, kept where
+/// finite; `ForceBold` (12 14) is a boolean written as a number, true where
+/// it is not zero, as [`Cff::style`] reads it; and `LanguageGroup` (12 17) is
+/// kept where it is a whole number from 0 to 255, and 0 otherwise.
+fn read_hints(dict: &[(u16, Vec<f64>)]) -> FontHints {
+    let number = |op: u16| {
+        dict_get(dict, op)
+            .and_then(<[f64]>::first)
+            .copied()
+            .filter(|value| value.is_finite())
+    };
+    let delta = |op: u16| {
+        let mut sum = 0.0;
+        dict_get(dict, op)
+            .unwrap_or_default()
+            .iter()
+            .map(|value| {
+                sum += value;
+                sum
+            })
+            .collect::<Vec<f64>>()
+    };
+    let defaults = FontHints::default();
+    FontHints {
+        blue_values: delta(6),
+        other_blues: delta(7),
+        family_blues: delta(8),
+        family_other_blues: delta(9),
+        blue_scale: number(0x0C09).unwrap_or(defaults.blue_scale),
+        blue_shift: number(0x0C0A).unwrap_or(defaults.blue_shift),
+        blue_fuzz: number(0x0C0B).unwrap_or(defaults.blue_fuzz),
+        std_hw: number(10),
+        std_vw: number(11),
+        stem_snap_h: delta(0x0C0C),
+        stem_snap_v: delta(0x0C0D),
+        force_bold: dict_get(dict, 0x0C0E)
+            .and_then(<[f64]>::first)
+            .is_some_and(|value| *value != 0.0),
+        language_group: number(0x0C11)
+            .filter(|value| value.fract() == 0.0 && (0.0..=255.0).contains(value))
+            .map_or(defaults.language_group, |value| value as u8),
+        expansion_factor: number(0x0C12).unwrap_or(defaults.expansion_factor),
+    }
 }
 
 /// Reads the charset: the SID, or the CID, that each glyph carries.
@@ -2290,6 +2395,119 @@ impl Tape {
     }
 }
 
+/// What a run records for the fitter (`docs/design/hinting.md`, *Feeding
+/// the fitter*): the glyph's stems and edge hints, its `hintmask` regions and
+/// its `cntrmask` groups, and the region each segment was emitted in, as
+/// [`Cff::hinted_outline`] hands them to `stem_hints`. The size flex is
+/// decided at rides with it.
+#[derive(Debug)]
+pub(crate) struct Recording {
+    /// The hints, as `stem_hints::fit` reads them: region 0 is every stem,
+    /// in force until the first `hintmask` (R3).
+    pub(crate) hints: GlyphHints,
+    /// The region in force when each segment was emitted, one entry a
+    /// segment of the run's outline.
+    pub(crate) segments: Vec<usize>,
+    /// The region in force now.
+    current: usize,
+    /// Pixels per character-space unit, at which a flex is drawn as its
+    /// curves or as a line (F1, F3).
+    s: f64,
+}
+
+impl Recording {
+    /// A run at `s` pixels per unit, every stem in force.
+    pub(crate) fn new(s: f64) -> Recording {
+        Recording {
+            hints: GlyphHints {
+                regions: vec![Region { stems: u128::MAX }],
+                ..GlyphHints::default()
+            },
+            segments: Vec::new(),
+            current: 0,
+            s,
+        }
+    }
+
+    /// S1, S2: the stem pairs `operands` hold, the first value of the first
+    /// pair relative to 0 and every later one to the edge before it, as
+    /// horizontal stems or `vertical` ones. A width of −20 is a top or right
+    /// edge at the pair's position and −21 a bottom or left one 21 below it;
+    /// another negative width has undefined meaning, and its stem keeps its
+    /// index with its ends out of order, which the fitter drops. The stems
+    /// past [`MAX_STEMS`] are not kept.
+    fn stems(&mut self, operands: &[f64], vertical: bool) {
+        let mut edge = 0.0;
+        for pair in operands.chunks_exact(2) {
+            let start = edge + pair[0];
+            let end = start + pair[1];
+            edge = end;
+            let kind = if pair[1] == -20.0 {
+                StemKind::TopEdge
+            } else if pair[1] == -21.0 {
+                StemKind::BottomEdge
+            } else {
+                StemKind::Stem
+            };
+            let (low, high) = match kind {
+                StemKind::Stem => (start, end),
+                _ => (end, start),
+            };
+            if self.hints.stems.len() < MAX_STEMS {
+                self.hints.stems.push(Stem {
+                    vertical,
+                    low,
+                    high,
+                    kind,
+                });
+            }
+        }
+    }
+
+    /// R2 and C2: a `hintmask`'s bytes start a region of the stems its bits
+    /// name, and a `cntrmask`'s make a counter group of them; the most
+    /// significant bit of the first byte is the first stem, and the bits
+    /// past the 128th name none. The groups past [`MAX_COUNTER_GROUPS`] are
+    /// not kept.
+    fn mask(&mut self, hintmask: bool, bytes: &[u8]) {
+        let mut stems = 0u128;
+        for (i, &byte) in bytes.iter().take(16).enumerate() {
+            for bit in 0..8 {
+                if byte & (0x80 >> bit) != 0 {
+                    stems |= 1u128 << (i * 8 + bit);
+                }
+            }
+        }
+        if hintmask {
+            // A mask naming the stems in force keeps their region.
+            if self.hints.regions.get(self.current) != Some(&Region { stems }) {
+                self.current = self.hints.regions.len();
+                self.hints.regions.push(Region { stems });
+            }
+        } else if self.hints.counters.len() < MAX_COUNTER_GROUPS {
+            self.hints.counters.push(CounterGroup {
+                stems,
+                source: CounterSource::Mask,
+            });
+        }
+    }
+}
+
+/// F3: how far a flex's joining point `join` stands from the line through
+/// its start and end, across it: for a flex more horizontal than vertical,
+/// vertically at the joining point's `x`, and otherwise horizontally at its
+/// `y`; `None` for a flex whose start and end are one point.
+fn flex_depth(start: (f64, f64), join: (f64, f64), end: (f64, f64)) -> Option<f64> {
+    let (dx, dy) = (end.0 - start.0, end.1 - start.1);
+    if dx.abs() > dy.abs() {
+        Some((join.1 - (start.1 + (join.0 - start.0) * dy / dx)).abs())
+    } else if dy != 0.0 {
+        Some((join.0 - (start.0 + (join.1 - start.1) * dx / dy)).abs())
+    } else {
+        None
+    }
+}
+
 /// What a CFF2 `blend` reads (CFF2 chapter, 'Variation operators'): each
 /// item variation data subtable's region count — the `k` a `blend` pops —
 /// and, at an instance, each subtable's region scalars in column order. At
@@ -2486,6 +2704,10 @@ pub(crate) struct Charstring<'a, 'b> {
     /// instance to re-encode; `None` everywhere else, which records nothing
     /// and changes nothing the machine does.
     commands: Option<&'b mut Vec<Command>>,
+    /// Where a hinted run records its hints, and the size it decides flex
+    /// at ([`Cff::hinted_outline`]); `None` for every other run, which then
+    /// draws every flex as its curves.
+    hints: Option<&'b mut Recording>,
 }
 
 impl<'a, 'b> Charstring<'a, 'b> {
@@ -2522,6 +2744,7 @@ impl<'a, 'b> Charstring<'a, 'b> {
             stop: None,
             tape: None,
             commands: None,
+            hints: None,
         }
     }
 
@@ -2534,6 +2757,13 @@ impl<'a, 'b> Charstring<'a, 'b> {
     /// This machine, recording every operator it runs into `commands`.
     pub(crate) fn recording(mut self, commands: &'b mut Vec<Command>) -> Charstring<'a, 'b> {
         self.commands = Some(commands);
+        self
+    }
+
+    /// This machine, recording its hints into `hints` and deciding flex at
+    /// its size.
+    pub(crate) fn hinted(mut self, hints: &'b mut Recording) -> Charstring<'a, 'b> {
+        self.hints = Some(hints);
         self
     }
 
@@ -2626,10 +2856,55 @@ impl Charstring<'_, '_> {
         }
     }
 
-    /// Appends a segment to the outline, if there is one.
+    /// Appends a segment to the outline, if there is one, and for a hinted
+    /// run the region in force beside it.
     fn emit(&mut self, segment: Segment) {
         if let Some(outline) = self.outline.as_deref_mut() {
+            let before = outline.segments.len();
             outline.push(segment);
+            if outline.segments.len() > before {
+                if let Some(recording) = self.hints.as_deref_mut() {
+                    recording.segments.push(recording.current);
+                }
+            }
+        }
+    }
+
+    /// F1, F3: a flex `draw` emits as its two curves is drawn, in a hinted
+    /// run, as one line from its start to its end where its depth at the
+    /// run's size is less than `fd` hundredths of a pixel. Every other run
+    /// keeps the curves.
+    fn flex(&mut self, fd: f64, draw: impl FnOnce(&mut Self)) {
+        let start = (self.x, self.y);
+        let before = self
+            .outline
+            .as_deref()
+            .map_or(0, |outline| outline.segments.len());
+        draw(self);
+        let Some(s) = self.hints.as_deref().map(|recording| recording.s) else {
+            return;
+        };
+        let Some(outline) = self.outline.as_deref_mut() else {
+            return;
+        };
+        let (
+            Some(&Segment::CurveTo { x: jx, y: jy, .. }),
+            Some(&Segment::CurveTo { x: ex, y: ey, .. }),
+            None,
+        ) = (
+            outline.segments.get(before),
+            outline.segments.get(before + 1),
+            outline.segments.get(before + 2),
+        )
+        else {
+            return;
+        };
+        if flex_depth(start, (jx, jy), (ex, ey)).is_some_and(|depth| depth * s < fd / 100.0) {
+            outline.segments.truncate(before);
+            if let Some(recording) = self.hints.as_deref_mut() {
+                recording.segments.truncate(before);
+            }
+            self.emit(Segment::LineTo { x: ex, y: ey });
         }
     }
 
@@ -2784,9 +3059,13 @@ impl Charstring<'_, '_> {
                     self.push(f64::from(value) / 65536.0);
                 }
 
-                // hstem, vstem, hstemhm, vstemhm: counted, then discarded.
+                // hstem, vstem, hstemhm, vstemhm: counted, recorded by a
+                // hinted run, then discarded.
                 1 | 3 | 18 | 23 => {
                     self.take_width(true);
+                    if let Some(recording) = self.hints.as_deref_mut() {
+                        recording.stems(self.stack, b == 3 || b == 23);
+                    }
                     self.stems += self.stack.len() / 2;
                     self.stack.clear();
                 }
@@ -2801,9 +3080,17 @@ impl Charstring<'_, '_> {
                         let mask = code.get(at..at + length).unwrap_or(&[]).to_vec();
                         self.note(u16::from(b), &mask);
                     }
+                    if let Some(recording) = self.hints.as_deref_mut() {
+                        recording.stems(self.stack, true);
+                    }
                     self.stems += self.stack.len() / 2;
                     self.stack.clear();
-                    at += self.stems.div_ceil(8).max(1);
+                    let length = self.stems.div_ceil(8).max(1);
+                    if let Some(recording) = self.hints.as_deref_mut() {
+                        let rest = code.get(at..).unwrap_or_default();
+                        recording.mask(b == 19, rest.get(..length).unwrap_or(rest));
+                    }
+                    at += length;
                 }
 
                 // rmoveto
@@ -3073,40 +3360,54 @@ impl Charstring<'_, '_> {
     /// CFF2 does not have.
     fn escaped(&mut self, op: u8) {
         match op {
-            // flex, hflex, hflex1, flex1: two curves in one operator.
-            35 => self.with_operands(|ctx, a| {
-                if a.len() >= 12 {
-                    ctx.curve(a[0], a[1], a[2], a[3], a[4], a[5]);
-                    ctx.curve(a[6], a[7], a[8], a[9], a[10], a[11]);
-                }
-            }),
-            34 => self.with_operands(|ctx, a| {
-                if a.len() >= 7 {
-                    let y = ctx.y;
-                    ctx.curve(a[0], 0.0, a[1], a[2], a[3], 0.0);
-                    ctx.curve(a[4], 0.0, a[5], y - ctx.y, a[6], 0.0);
-                }
-            }),
-            36 => self.with_operands(|ctx, a| {
-                if a.len() >= 9 {
-                    let start_y = ctx.y;
-                    ctx.curve(a[0], a[1], a[2], a[3], a[4], 0.0);
-                    ctx.curve(a[5], 0.0, a[6], a[7], a[8], start_y - ctx.y - a[7]);
-                }
-            }),
-            37 => self.with_operands(|ctx, a| {
-                if a.len() >= 11 {
-                    let (sx, sy) = (ctx.x, ctx.y);
-                    ctx.curve(a[0], a[1], a[2], a[3], a[4], a[5]);
-                    let dx: f64 = a[0] + a[2] + a[4] + a[6] + a[8];
-                    let dy: f64 = a[1] + a[3] + a[5] + a[7] + a[9];
-                    // The last coordinate is whichever axis moved less.
-                    if dx.abs() > dy.abs() {
-                        ctx.curve(a[6], a[7], a[8], a[9], a[10], sy - ctx.y - a[7] - a[9]);
-                    } else {
-                        ctx.curve(a[6], a[7], a[8], a[9], sx - ctx.x - a[6] - a[8], a[10]);
+            // flex, hflex, hflex1, flex1: two curves in one operator, or at a
+            // size a line where the flex is shallower than its depth: `fd`
+            // hundredths of a pixel for flex, 50 for the other three (F1).
+            35 => {
+                // A flex missing its `fd` is never a line.
+                let fd = self.stack.get(12).copied().unwrap_or(0.0);
+                self.flex(fd, |ctx| {
+                    ctx.with_operands(|ctx, a| {
+                        if a.len() >= 12 {
+                            ctx.curve(a[0], a[1], a[2], a[3], a[4], a[5]);
+                            ctx.curve(a[6], a[7], a[8], a[9], a[10], a[11]);
+                        }
+                    });
+                });
+            }
+            34 => self.flex(50.0, |ctx| {
+                ctx.with_operands(|ctx, a| {
+                    if a.len() >= 7 {
+                        let y = ctx.y;
+                        ctx.curve(a[0], 0.0, a[1], a[2], a[3], 0.0);
+                        ctx.curve(a[4], 0.0, a[5], y - ctx.y, a[6], 0.0);
                     }
-                }
+                });
+            }),
+            36 => self.flex(50.0, |ctx| {
+                ctx.with_operands(|ctx, a| {
+                    if a.len() >= 9 {
+                        let start_y = ctx.y;
+                        ctx.curve(a[0], a[1], a[2], a[3], a[4], 0.0);
+                        ctx.curve(a[5], 0.0, a[6], a[7], a[8], start_y - ctx.y - a[7]);
+                    }
+                });
+            }),
+            37 => self.flex(50.0, |ctx| {
+                ctx.with_operands(|ctx, a| {
+                    if a.len() >= 11 {
+                        let (sx, sy) = (ctx.x, ctx.y);
+                        ctx.curve(a[0], a[1], a[2], a[3], a[4], a[5]);
+                        let dx: f64 = a[0] + a[2] + a[4] + a[6] + a[8];
+                        let dy: f64 = a[1] + a[3] + a[5] + a[7] + a[9];
+                        // The last coordinate is whichever axis moved less.
+                        if dx.abs() > dy.abs() {
+                            ctx.curve(a[6], a[7], a[8], a[9], a[10], sy - ctx.y - a[7] - a[9]);
+                        } else {
+                            ctx.curve(a[6], a[7], a[8], a[9], sx - ctx.x - a[6] - a[8], a[10]);
+                        }
+                    }
+                });
             }),
             // The arithmetic, `put` and `get` over the transient array, and the
             // conditionals, which CFF2 does not have.
@@ -5194,5 +5495,543 @@ mod tests {
         .expect("the committed seed");
         assert_eq!(seed, three_glyph_program(), "the seed is the fixture");
         assert_eq!(Cff::parse(&seed).expect("it parses").style(), defaults);
+    }
+
+    /// A Type 2 charstring: each run's numbers, every one in the three-byte
+    /// 16-bit form, then its operator's bytes.
+    fn charstring(runs: &[(&[i16], &[u8])]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for (numbers, op) in runs {
+            for value in *numbers {
+                out.push(28);
+                out.extend_from_slice(&value.to_be_bytes());
+            }
+            out.extend_from_slice(op);
+        }
+        out
+    }
+
+    /// One DICT entry of real-number operands, each written as the nibbles
+    /// of its decimal text (TN #5176 Table 5), then the operator.
+    fn real_entry(op: u16, operands: &[&str]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for text in operands {
+            let mut nibbles = Vec::new();
+            let mut chars = text.chars().peekable();
+            while let Some(c) = chars.next() {
+                nibbles.push(match c {
+                    '0'..='9' => c as u8 - b'0',
+                    '.' => 0xA,
+                    'E' if chars.peek() == Some(&'-') => {
+                        chars.next();
+                        0xC
+                    }
+                    'E' => 0xB,
+                    '-' => 0xE,
+                    _ => panic!("{c} is in no real number"),
+                });
+            }
+            nibbles.push(0xF);
+            if nibbles.len() % 2 == 1 {
+                nibbles.push(0xF);
+            }
+            out.push(30);
+            out.extend(nibbles.chunks(2).map(|pair| (pair[0] << 4) | pair[1]));
+        }
+        if op > 0xFF {
+            out.extend([12, (op & 0xFF) as u8]);
+        } else {
+            out.push(op as u8);
+        }
+        out
+    }
+
+    /// The hinted `I` the hinting tests draw: a stem from 100 to 180 between
+    /// serifs from 40 to 240, its foot bar 0 to 50 and its head bar 650 to
+    /// 700, each declared, its outline's points on those edges.
+    fn hinted_i() -> Vec<u8> {
+        charstring(&[
+            (&[0, 50, 600, 50], &[1]),
+            (&[100, 80], &[3]),
+            (&[40, 0], &[21]),
+            (
+                &[
+                    200, 0, 0, 50, -60, 0, 0, 600, 60, 0, 0, 50, -200, 0, 0, -50, 60, 0, 0, -600,
+                    -60, 0,
+                ],
+                &[5],
+            ),
+            (&[], &[14]),
+        ])
+    }
+
+    /// FT-04c.5: each of Table 23's hint operators is read from the Private
+    /// DICT, the delta arrays as their running sums, and every one absent or
+    /// unreadable is its default; a CID-keyed font's Font DICTs are read
+    /// apart, and a glyph is fitted under its own.
+    #[test]
+    fn the_private_dict_hint_operators_are_read_with_their_defaults() {
+        let mut private = private_dict(600, 600, false);
+        // BlueValues −15 0 500 515 700 715, and the rest, as deltas.
+        private.extend(entry(6, &[-15, 15, 500, 15, 185, 15]));
+        private.extend(entry(7, &[-250, 15]));
+        private.extend(entry(8, &[-16, 16, 498, 15]));
+        private.extend(entry(9, &[-251, 16]));
+        private.extend(real_entry(0x0C09, &["0.0526"]));
+        private.extend(entry(0x0C0A, &[9]));
+        private.extend(entry(0x0C0B, &[2]));
+        private.extend(entry(10, &[52]));
+        private.extend(entry(11, &[88]));
+        private.extend(entry(0x0C0C, &[50, 4, 6]));
+        private.extend(entry(0x0C0D, &[80, 8]));
+        private.extend(entry(0x0C0E, &[1]));
+        private.extend(entry(0x0C11, &[1]));
+        private.extend(real_entry(0x0C12, &["0.1"]));
+        let data = Fixture {
+            private,
+            ..abc(Table::default())
+        }
+        .build();
+        let cff = Cff::parse(&data).expect("the fixture parses");
+        assert_eq!(
+            cff.private.hints,
+            FontHints {
+                blue_values: vec![-15.0, 0.0, 500.0, 515.0, 700.0, 715.0],
+                other_blues: vec![-250.0, -235.0],
+                family_blues: vec![-16.0, 0.0, 498.0, 513.0],
+                family_other_blues: vec![-251.0, -235.0],
+                blue_scale: 0.0526,
+                blue_shift: 9.0,
+                blue_fuzz: 2.0,
+                std_hw: Some(52.0),
+                std_vw: Some(88.0),
+                stem_snap_h: vec![50.0, 54.0, 60.0],
+                stem_snap_v: vec![80.0, 88.0],
+                force_bold: true,
+                language_group: 1,
+                expansion_factor: 0.1,
+            }
+        );
+
+        // None stated: Table 23's defaults, `BlueScale` 0.039625,
+        // `BlueShift` 7, `BlueFuzz` 1, `ForceBold` false, `LanguageGroup` 0
+        // and `ExpansionFactor` 0.06, and no zone and no standard width.
+        let cff_data = abc(Table::default()).build();
+        let plain = Cff::parse(&cff_data).expect("abc parses");
+        let defaults = FontHints {
+            blue_scale: 0.039625,
+            blue_shift: 7.0,
+            blue_fuzz: 1.0,
+            force_bold: false,
+            language_group: 0,
+            expansion_factor: 0.06,
+            ..FontHints::default()
+        };
+        assert_eq!(plain.private.hints, defaults);
+
+        // A `LanguageGroup` that is a whole number to 255 is kept, for the
+        // fitter to read as C1 says; any other is 0. A number that is not
+        // finite is its default.
+        for (language, kept) in [
+            (entry(0x0C11, &[2]), 2),
+            (entry(0x0C11, &[300]), 0),
+            (entry(0x0C11, &[-1]), 0),
+            (real_entry(0x0C11, &["1.5"]), 0),
+        ] {
+            let mut private = private_dict(600, 600, false);
+            private.extend(language);
+            private.extend(real_entry(0x0C09, &["1E999"]));
+            let data = Fixture {
+                private,
+                ..abc(Table::default())
+            }
+            .build();
+            let hints = Cff::parse(&data).expect("parses").private.hints;
+            assert_eq!(hints.language_group, kept);
+            assert_eq!(hints.blue_scale, 0.039625, "an infinite BlueScale");
+        }
+
+        // A CID-keyed font: each Font DICT's Private DICT is read apart. Both
+        // draw a bar from 500 to 550 whose top the first's zone, 550 to 560,
+        // captures at 550 and the second's, 540 to 560, at 540.
+        let bar = charstring(&[
+            (&[500, 50], &[1]),
+            (&[0, 500], &[21]),
+            (&[100, 0, 0, 50, -100, 0], &[5]),
+            (&[], &[14]),
+        ]);
+        let mut font = cid_fixture(vec![0, 0, 0, 1, 1]);
+        for (fd, (zone, language)) in [([550, 10], 0), ([540, 20], 1)].into_iter().enumerate() {
+            font.fds[fd]
+                .private
+                .extend(entry(6, &[-15, 15, zone[0], zone[1]]));
+            font.fds[fd].private.extend(entry(0x0C11, &[language]));
+            font.fds[fd].subrs = vec![bar.clone()];
+        }
+        let data = font.build();
+        let cff = Cff::parse(&data).expect("the CID fixture parses");
+        assert_eq!(cff.fds[0].0.hints.blue_values, [-15.0, 0.0, 550.0, 560.0]);
+        assert_eq!(cff.fds[1].0.hints.blue_values, [-15.0, 0.0, 540.0, 560.0]);
+        assert_eq!(
+            (
+                cff.fds[0].0.hints.language_group,
+                cff.fds[1].0.hints.language_group
+            ),
+            (0, 1)
+        );
+        assert_eq!(
+            cff.private.hints, defaults,
+            "the top-level DICT states none"
+        );
+        let mut apart = 0;
+        for ppem in 8..=24 {
+            let s = f64::from(ppem) / 1000.0;
+            let top = |glyph: u16| {
+                let outline = cff.hinted_outline(glyph, f64::from(ppem)).expect("it fits");
+                outline
+                    .segments
+                    .iter()
+                    .filter_map(|segment| match *segment {
+                        Segment::MoveTo { y, .. } | Segment::LineTo { y, .. } => Some(y),
+                        _ => None,
+                    })
+                    .fold(f64::MIN, f64::max)
+            };
+            // Z5: below the `BlueScale` size, at the zone's flat position.
+            assert_eq!(
+                top(1),
+                (550.0 * s + 0.5).floor(),
+                "Font DICT 0 at {ppem} px"
+            );
+            assert_eq!(
+                top(3),
+                (540.0 * s + 0.5).floor(),
+                "Font DICT 1 at {ppem} px"
+            );
+            apart += usize::from(top(1) != top(3));
+        }
+        assert!(apart > 0, "the two Font DICTs fit the bar apart");
+    }
+
+    /// FT-04c.5: the stem operators' pairs, each first value relative to 0
+    /// and every later one to the edge before it, are recorded as absolute
+    /// edges (S1): figure 4's `121 -21 400 -20` edge hints at 100 and 500,
+    /// a width of another negative value kept with its ends out of order,
+    /// and a `hintmask`'s implied `vstem`; the count the mask's length comes
+    /// from is the interpreter's, so the run after it draws what
+    /// [`Cff::outline`] draws.
+    #[test]
+    fn stem_operators_record_absolute_edges() {
+        let glyph = charstring(&[
+            (&[121, -21, 400, -20, 100, 50], &[18]),
+            (&[50, 80, 200, -30], &[23]),
+            (&[400, 60], &[19, 0xFE]),
+            (&[0, 0], &[21]),
+            (&[10, 0], &[5]),
+            (&[], &[14]),
+        ]);
+        // A width before `hstem`'s pairs is no stem.
+        let widened = charstring(&[(&[30, 0, 50], &[1]), (&[0, 0], &[21]), (&[], &[14])]);
+        let data = Fixture {
+            charstrings: vec![vec![14], glyph, widened],
+            ..abc(Table::default())
+        }
+        .build();
+        let cff = Cff::parse(&data).expect("the fixture parses");
+        let (outline, recording) = cff.recorded(1, 12.0).expect("it runs");
+        let stem = |vertical: bool, low: f64, high: f64, kind: StemKind| Stem {
+            vertical,
+            low,
+            high,
+            kind,
+        };
+        assert_eq!(
+            recording.hints.stems,
+            [
+                stem(false, 100.0, 121.0, StemKind::BottomEdge),
+                stem(false, 480.0, 500.0, StemKind::TopEdge),
+                stem(false, 580.0, 630.0, StemKind::Stem),
+                stem(true, 50.0, 130.0, StemKind::Stem),
+                stem(true, 330.0, 300.0, StemKind::Stem),
+                stem(true, 400.0, 460.0, StemKind::Stem),
+            ]
+        );
+        assert_eq!(
+            outline.segments,
+            cff.outline(1).expect("glyph 1").segments,
+            "the run after the mask reads as the plain one does"
+        );
+        assert_eq!(
+            outline.segments,
+            [
+                Segment::MoveTo { x: 0.0, y: 0.0 },
+                Segment::LineTo { x: 10.0, y: 0.0 },
+                Segment::Close,
+            ]
+        );
+        let (_, recording) = cff.recorded(2, 12.0).expect("it runs");
+        assert_eq!(
+            recording.hints.stems,
+            [stem(false, 0.0, 50.0, StemKind::Stem)]
+        );
+        assert_eq!(cff.advance(2), Some(630.0), "30 over nominalWidthX");
+    }
+
+    /// FT-04c.5: each `hintmask` starts a region of the stems its bits name,
+    /// the most significant bit of its first byte the first stem, for the
+    /// segments that follow; before the first, every stem is in force (R2,
+    /// R3); and a mask naming the stems in force keeps their region.
+    #[test]
+    fn a_hintmask_starts_a_region_with_the_stems_its_bits_name() {
+        let glyph = charstring(&[
+            (&[0, 50, 200, 50], &[18]),
+            (&[100, 80, 300, 80], &[23]),
+            (&[0, 0], &[21]),
+            (&[], &[19, 0b1010_0000]),
+            (&[100, 0], &[5]),
+            (&[], &[19, 0b0101_0000]),
+            (&[0, 100], &[5]),
+            (&[], &[19, 0b0101_0000]),
+            (&[-100, 0], &[5]),
+            (&[], &[14]),
+        ]);
+        let data = Fixture {
+            charstrings: vec![vec![14], glyph],
+            ..abc(Table::default())
+        }
+        .build();
+        let cff = Cff::parse(&data).expect("the fixture parses");
+        let (outline, recording) = cff.recorded(1, 12.0).expect("it runs");
+        assert_eq!(
+            recording.hints.regions,
+            [
+                Region { stems: u128::MAX },
+                Region { stems: 0b0101 },
+                Region { stems: 0b1010 },
+            ]
+        );
+        // The move before any mask, two lines under the first, the rest under
+        // the second.
+        assert_eq!(outline.segments.len(), 5);
+        assert_eq!(recording.segments, [0, 1, 2, 2, 2]);
+        assert_eq!(cff.outline(1).expect("glyph 1").segments, outline.segments);
+    }
+
+    /// FT-04c.5: each `cntrmask` makes a counter group of the stems its bits
+    /// name, earlier commands first (C2).
+    #[test]
+    fn cntrmask_bits_make_counter_groups() {
+        let glyph = charstring(&[
+            (&[0, 50, 200, 50, 200, 50], &[18]),
+            (&[100, 60, 150, 60, 150, 60], &[23]),
+            (&[], &[20, 0b1110_0000]),
+            (&[], &[20, 0b0001_1100]),
+            (&[], &[20, 0b1111_1100]),
+            (&[], &[19, 0b1111_1100]),
+            (&[0, 0], &[21]),
+            (&[600, 0], &[5]),
+            (&[], &[14]),
+        ]);
+        let data = Fixture {
+            charstrings: vec![vec![14], glyph],
+            ..abc(Table::default())
+        }
+        .build();
+        let cff = Cff::parse(&data).expect("the fixture parses");
+        let (outline, recording) = cff.recorded(1, 12.0).expect("it runs");
+        let group = |stems: u128| CounterGroup {
+            stems,
+            source: CounterSource::Mask,
+        };
+        assert_eq!(
+            recording.hints.counters,
+            [group(0b000_111), group(0b111_000), group(0b111_111)]
+        );
+        assert_eq!(recording.hints.stems.len(), 6);
+        assert_eq!(cff.outline(1).expect("glyph 1").segments, outline.segments);
+    }
+
+    /// FT-04c.5: at a size, a flex whose depth — its joining point's
+    /// distance from the line through its ends, across it — is less than
+    /// `fd` hundredths of a pixel is drawn as one line from its start to its
+    /// end, and otherwise as its two curves (F1, F3): `flex` with its `fd`,
+    /// and `hflex`, `hflex1` and `flex1` with 50. [`Cff::outline`] keeps the
+    /// curves at every size.
+    #[test]
+    fn a_flex_shallower_than_its_depth_is_a_line_at_that_size() {
+        let start: (&[i16], &[u8]) = (&[0, 0], &[21]);
+        let end: (&[i16], &[u8]) = (&[], &[14]);
+        // Each joins 20 units across the line its ends make, and ends 600
+        // along it: its operands, its operator, its `fd` and its end.
+        type Flex<'a> = (&'a [i16], &'a [u8], f64, (f64, f64));
+        let flexes: [Flex<'_>; 6] = [
+            (
+                &[100, 0, 100, 20, 100, 0, 100, 0, 100, -20, 100, 0, 50],
+                &[12, 35],
+                50.0,
+                (600.0, 0.0),
+            ),
+            (
+                &[100, 0, 100, 20, 100, 0, 100, 0, 100, -20, 100, 0, 100],
+                &[12, 35],
+                100.0,
+                (600.0, 0.0),
+            ),
+            (
+                &[0, 100, 20, 100, 0, 100, 0, 100, -20, 100, 0, 100, 50],
+                &[12, 35],
+                50.0,
+                (0.0, 600.0),
+            ),
+            (
+                &[100, 100, 20, 100, 100, 100, 100],
+                &[12, 34],
+                50.0,
+                (600.0, 0.0),
+            ),
+            (
+                &[100, 10, 100, 10, 100, 100, 100, -10, 100],
+                &[12, 36],
+                50.0,
+                (600.0, 0.0),
+            ),
+            (
+                &[100, 10, 100, 10, 100, 0, 100, 0, 100, -10, 100],
+                &[12, 37],
+                50.0,
+                (600.0, 0.0),
+            ),
+        ];
+        let glyphs: Vec<Vec<u8>> = flexes
+            .iter()
+            .map(|&(numbers, op, _, _)| charstring(&[start, (numbers, op), end]))
+            .collect();
+        let data = Fixture {
+            charstrings: [vec![vec![14]], glyphs].concat(),
+            ..abc(Table::default())
+        }
+        .build();
+        let cff = Cff::parse(&data).expect("the fixture parses");
+        let mut lines = 0;
+        let mut curves = 0;
+        for (i, &(_, _, fd, (ex, ey))) in flexes.iter().enumerate() {
+            let glyph = i as u16 + 1;
+            let plain = cff.outline(glyph).expect("it draws");
+            assert!(
+                matches!(
+                    plain.segments[..],
+                    [
+                        Segment::MoveTo { .. },
+                        Segment::CurveTo { .. },
+                        Segment::CurveTo { .. },
+                        Segment::Close
+                    ]
+                ),
+                "flex {i} unhinted: {:?}",
+                plain.segments
+            );
+            for ppem in 8..=60 {
+                let s = f64::from(ppem) / 1000.0;
+                let (outline, recording) = cff.recorded(glyph, f64::from(ppem)).expect("it runs");
+                assert_eq!(recording.segments.len(), outline.segments.len());
+                if 20.0 * s < fd / 100.0 {
+                    lines += 1;
+                    assert_eq!(
+                        outline.segments,
+                        [
+                            Segment::MoveTo { x: 0.0, y: 0.0 },
+                            Segment::LineTo { x: ex, y: ey },
+                            Segment::Close
+                        ],
+                        "flex {i} at {ppem} px"
+                    );
+                } else {
+                    curves += 1;
+                    assert_eq!(outline.segments, plain.segments, "flex {i} at {ppem} px");
+                }
+            }
+        }
+        assert!(lines > 0 && curves > 0, "{lines} lines, {curves} curves");
+    }
+
+    /// FT-04c.5: a hinted glyph's stems stand on whole pixels at their
+    /// rounded widths, its bars' outer edges on the zones that capture them,
+    /// and the points beyond its edges move with them, each position
+    /// computed here from the design's rules, from 8 to 24 pixels an em: S9
+    /// centres the stem, below the `BlueScale` size Z5 puts the foot's
+    /// bottom on the baseline zone's flat position and the head's top on the
+    /// cap height's, and S10 stands each bar's other edge its rounded width
+    /// from it.
+    #[test]
+    fn a_hinted_cff_glyph_has_its_stems_and_zones_on_the_grid() {
+        let mut private = private_dict(600, 600, false);
+        // BlueValues −15 0 700 715.
+        private.extend(entry(6, &[-15, 15, 700, 15]));
+        let data = Fixture {
+            charstrings: vec![vec![14], hinted_i(), box_glyph(500)],
+            private,
+            ..abc(Table::default())
+        }
+        .build();
+        let cff = Cff::parse(&data).expect("the fixture parses");
+        let whole = |v: f64| (v + 0.5).floor();
+        let in_64ths = |v: f64| (v * 64.0).round() / 64.0;
+        let plain = cff.outline(1).expect("the I");
+        for ppem in 8..=24 {
+            let s = f64::from(ppem) / 1000.0;
+            assert!(s < 0.039625, "below the BlueScale size");
+            let bar = whole(50.0 * s).max(1.0);
+            let head = whole(700.0 * s);
+            let ys = [(0.0, 0.0), (50.0, bar), (650.0, head - bar), (700.0, head)];
+            let w = whole(80.0 * s).max(1.0);
+            let left = whole(140.0 * s - w / 2.0);
+            let xs = [
+                (40.0, left + (40.0 - 100.0) * s),
+                (100.0, left),
+                (180.0, left + w),
+                (240.0, left + w + (240.0 - 180.0) * s),
+            ];
+            let at = |v: f64, table: &[(f64, f64)]| {
+                table
+                    .iter()
+                    .find(|&&(design, _)| design == v)
+                    .map(|&(_, fitted)| in_64ths(fitted))
+                    .expect("a point on an edge")
+            };
+            let hinted = cff.hinted_outline(1, f64::from(ppem)).expect("the I fits");
+            assert_eq!(hinted.segments.len(), plain.segments.len());
+            for (fitted, design) in hinted.segments.iter().zip(&plain.segments) {
+                match (*fitted, *design) {
+                    (
+                        Segment::MoveTo { x, y } | Segment::LineTo { x, y },
+                        Segment::MoveTo { x: dx, y: dy } | Segment::LineTo { x: dx, y: dy },
+                    ) => {
+                        assert_eq!((x, y), (at(dx, &xs), at(dy, &ys)), "({dx}, {dy}) at {ppem}");
+                        assert_eq!(y.fract(), 0.0, "every bar edge on the grid at {ppem} px");
+                        if dx == 100.0 || dx == 180.0 {
+                            assert_eq!(x.fract(), 0.0, "the stem on the grid at {ppem} px");
+                        }
+                    }
+                    (Segment::Close, Segment::Close) => {}
+                    pair => panic!("{pair:?}"),
+                }
+            }
+        }
+        // A glyph that declares no stem, a size that is no size and a font
+        // matrix that is not one scale fit nothing.
+        assert!(cff.hinted_outline(2, 12.0).is_none(), "no stem");
+        assert!(cff.hinted_outline(1, 0.0).is_none());
+        assert!(cff.hinted_outline(1, f64::NAN).is_none());
+        assert!(cff.hinted_outline(7, 12.0).is_none(), "no glyph 7");
+        let stretched = Fixture {
+            font_matrix: Some([1, 0, 0, 2, 0, 0]),
+            ..Fixture {
+                charstrings: vec![vec![14], hinted_i()],
+                ..abc(Table::default())
+            }
+        }
+        .build();
+        let stretched = Cff::parse(&stretched).expect("it parses");
+        assert!(stretched.hinted_outline(1, 0.012).is_none());
     }
 }

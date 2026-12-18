@@ -139,8 +139,9 @@ rounds. At most 96 stems and 96 counter groups are read, and seven pairs of
 holding a value that is not finite, or out of order, is dropped; and a glyph
 the fitter cannot fit — a size that is not a finite number above zero, no
 stem left, a point that is not finite or names no region, a position past
-26.6 — answers `None`. No reader calls it: under `RenderOptions::hinting` a
-CFF or Type 1 glyph draws unhinted.
+26.6 — answers `None`. `Cff::hinted_outline` feeds it a CFF glyph (below),
+and nothing in a render asks for that: under `RenderOptions::hinting` a CFF
+or Type 1 glyph draws unhinted.
 
 **CFF / Type 2** (9.6.6). `Cff` parses the INDEX and DICT structures and runs
 Type 2 charstrings — implicit width on the first stack-clearing operator,
@@ -173,7 +174,20 @@ own string INDEX, and the font's built-in encoding with its supplements. A
 CID-keyed font (`ROS` in the Top DICT) selects glyphs by CID through the
 charset, with `FDSelect` routing each glyph to its own Font DICT's Private
 DICT, local subroutines and — where one is stated — font matrix
-(`Cff::font_matrix_for` is per glyph for exactly this reason).
+(`Cff::font_matrix_for` is per glyph for exactly this reason). Each Private
+DICT, the top level's and each Font DICT's, keeps Table 23's hint operators,
+each absent one its default and the delta arrays as their running sums.
+`Cff::hinted_outline` runs a glyph at a size as `Cff::outline` runs it,
+recording its stems and edge hints as absolute edges — a width of −20 or −21
+an edge hint's one edge, another negative width kept with its ends out of
+order so that the fitter drops it and its index stays — the region each
+`hintmask` starts and the counter group each `cntrmask` makes, and drawing a
+flex whose depth at the size is less than its `fd` hundredths of a pixel, 50
+for `hflex`, `hflex1` and `flex1`, as a line; its points go to
+`stem_hints::fit` under the glyph's Private DICT at its pixels per em times
+its font matrix's scale. A glyph whose font matrix is not one uniform scale,
+or that declares no stem and no edge hint, answers `None`; `Cff::outline`
+draws every glyph as it does without hints.
 
 **OpenType/CFF** (the `OTTO` tag). `Sfnt::parse` accepts an `OTTO` face, and
 a face with no `glyf` routes its `CFF ` table into the CFF path. Without that

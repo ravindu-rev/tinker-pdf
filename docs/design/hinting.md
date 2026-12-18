@@ -1151,14 +1151,19 @@ unhinted (*Failure*).
 
 **CFF** (FT-04c.5). `read_private` keeps every operator of Table 23 with the
 defaults the table gives, per Font DICT for a CID-keyed font: `BlueValues` to
-`FamilyOtherBlues` decoded from their deltas, `BlueScale`, `BlueShift`,
-`BlueFuzz`, `StdHW`, `StdVW`, `StemSnapH`, `StemSnapV`, `ForceBold`,
-`LanguageGroup` and `ExpansionFactor`. The Type 2 interpreter records each
-stem where it now counts and discards them (`cff.rs`), with the count
-unchanged so that it keeps agreeing with `cff_subset.rs`'s; each `hintmask`
-starts a region, each `cntrmask` adds a group, and each emitted point carries
-its region. `Cff::hinted_outline` interprets the glyph at the request's size,
-so flex is decided there (F1, F3), and returns the fitted outline.
+`FamilyOtherBlues`, `StemSnapH` and `StemSnapV` decoded from their deltas as
+running sums, `BlueScale`, `BlueShift`, `BlueFuzz`, `StdHW`, `StdVW` and
+`ExpansionFactor` where they are finite, `ForceBold`, and `LanguageGroup`
+where it is a whole number from 0 to 255, which C1 reads. On a hinted run the
+Type 2 interpreter records each stem where it counts them (`cff.rs`), with the
+count unchanged so that it keeps agreeing with `cff_subset.rs`'s; a stem of
+another negative width than −20 or −21 (S2) keeps its index with its ends out
+of order, which the fitter drops. Region 0 is every stem (R3), each
+`hintmask` starts a region — one naming the stems in force keeps theirs —
+each `cntrmask` adds a group, and each emitted segment carries its region.
+`Cff::hinted_outline` interprets the glyph at the request's size, so flex is
+decided there (F1, F3) — a `flex` missing its `fd`, and one whose ends are one
+point, keep their curves — and returns the fitted outline.
 
 **Type 1** (FT-04c.6). The Private dictionary's keys are read with the same
 defaults. `hstem` and `vstem` record stems relative to the side bearing point,

@@ -38,6 +38,7 @@
 //! past 26.6's range — answers `None`, and draws from its outline unhinted.
 
 use crate::hint::fixed;
+use crate::outline::{Outline, Segment};
 
 /// The most stem hints a glyph declares, horizontal and vertical together:
 /// the Type 2 charstring specification's limit (Appendix B), which Type 1 is
@@ -306,6 +307,79 @@ pub fn fit(
         fitted.push((to_fixed(x_axis.map(x, s))?, to_fixed(y_axis.map(y, s))?));
     }
     Some(fitted)
+}
+
+/// An outline a reader drew fitted at `s` pixels per character-space unit:
+/// each of its segments' points, on and off the curve, handed to [`fit`] with
+/// the region `regions` names for that segment, one entry a segment, and put
+/// back in pixels about the glyph's origin, each on 1/64 pixel.
+///
+/// `None` where [`fit`] answers `None`, and where `regions` does not hold
+/// one entry a segment.
+pub(crate) fn fit_outline(
+    outline: &Outline,
+    regions: &[usize],
+    hints: &GlyphHints,
+    font: &FontHints,
+    s: f64,
+) -> Option<Outline> {
+    if regions.len() != outline.segments.len() {
+        return None;
+    }
+    let mut points = Vec::with_capacity(outline.segments.len() * 3);
+    for (segment, &region) in outline.segments.iter().zip(regions) {
+        match *segment {
+            Segment::MoveTo { x, y } | Segment::LineTo { x, y } => points.push((x, y, region)),
+            Segment::QuadTo { cx, cy, x, y } => {
+                points.extend([(cx, cy, region), (x, y, region)]);
+            }
+            Segment::CurveTo {
+                c1x,
+                c1y,
+                c2x,
+                c2y,
+                x,
+                y,
+            } => points.extend([(c1x, c1y, region), (c2x, c2y, region), (x, y, region)]),
+            Segment::Close => {}
+        }
+    }
+    let fitted = fit(&points, hints, font, s)?;
+    let one = f64::from(fixed::ONE);
+    let mut at = fitted
+        .into_iter()
+        .map(|(x, y)| (f64::from(x) / one, f64::from(y) / one));
+    let mut out = Outline::default();
+    for segment in &outline.segments {
+        let segment = match segment {
+            Segment::MoveTo { .. } => {
+                let (x, y) = at.next()?;
+                Segment::MoveTo { x, y }
+            }
+            Segment::LineTo { .. } => {
+                let (x, y) = at.next()?;
+                Segment::LineTo { x, y }
+            }
+            Segment::QuadTo { .. } => {
+                let ((cx, cy), (x, y)) = (at.next()?, at.next()?);
+                Segment::QuadTo { cx, cy, x, y }
+            }
+            Segment::CurveTo { .. } => {
+                let ((c1x, c1y), (c2x, c2y), (x, y)) = (at.next()?, at.next()?, at.next()?);
+                Segment::CurveTo {
+                    c1x,
+                    c1y,
+                    c2x,
+                    c2y,
+                    x,
+                    y,
+                }
+            }
+            Segment::Close => Segment::Close,
+        };
+        out.push(segment);
+    }
+    Some(out)
 }
 
 /// An alignment zone in use at a size.
