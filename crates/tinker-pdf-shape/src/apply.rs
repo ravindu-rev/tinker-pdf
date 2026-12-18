@@ -348,6 +348,22 @@ fn trace<'a>(table: Table, lookup: &Lookup<'a>, sub: usize) -> Option<Traced<'a>
     })
 }
 
+/// The type `lookup` applies as, its first subtable's extension followed as
+/// [`Runner::resolve`] follows it, warning nothing: `None` where the
+/// extension cannot be read or names the extension type, which the runner
+/// names when it meets the lookup.
+pub(crate) fn applied_kind(table: Table, lookup: &Lookup<'_>) -> Option<u16> {
+    match trace(table, lookup, 0)? {
+        Traced {
+            resolved: Some((kind, _)),
+            ..
+        } => Some(kind),
+        // No subtable at all: a lookup of its own type that applies nowhere.
+        Traced { hops: 0, .. } => Some(lookup.kind()),
+        Traced { .. } => None,
+    }
+}
+
 /// Which glyphs a lookup can see.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Skipper<'a> {

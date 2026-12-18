@@ -3061,7 +3061,11 @@ extend; it returns the justified run and the units it took, never more than
 
 1. **The language system** is the run's script's `JstfScript` and its
    language's `JstfLangSys`. A face with no `JSTF`, or none for the run,
-   skips to kashida.
+   skips to kashida. The script's tag is the one its `GSUB` resolves to, its
+   `GPOS`'s where the face has no `GSUB`, and where it has neither, the first
+   of the script's tags the `JSTF` holds; the language is the one
+   `Shaper::with_language` names. A run shaped through Graphite passes, and
+   one upright in a column, comes back as it was asked about.
 2. **Each priority stands alone**, the chapter says, "its suggestions are
    not added to the previous levels", and a suggestion that modifies a lookup
    already applied is applied "to an unmodified version of the glyph string".
@@ -3069,17 +3073,29 @@ extend; it returns the justified run and the units it took, never more than
    the lookup level: the extension-enable lookups added and the
    extension-disable lookups removed, `GSUB`'s and `GPOS`'s each, the list
    reassembled in `LookupList` order. Its gain is the re-shaped run's advance
-   less the original's.
+   less the original's. A disabled lookup leaves every stage of the plan; an
+   enabled one that no stage runs joins the last substitution stage — the
+   stage a feature switched on over the plan joins (`Shaper::with_settings`)
+   — or the positioning list, reaching every glyph; one the plan runs
+   already changes nothing, and one both lists name is disabled. `rvrn`'s
+   stage, which no setting reaches, is not changed. A priority with no list
+   and no `JstfMax` is not re-shaped.
 3. **`JstfMax`.** The priority's extension `JstfMax` lookups run over the
    re-shaped run, each value record at its full value, through
    `apply::Runner` over their own lookup list — at an instance of a variable
    face, each value with its delta, as every `GPOS` value's is
-   (*Variation-aware shaping*). That is the most the priority
-   may add; "a text-processing client may choose to adjust a glyph's
+   (*Variation-aware shaping*). They run after the plan's positioning lookups
+   and before its attachments are resolved and its marks' advances zeroed,
+   so a mark stays on a base they widen, and the most they add is what they
+   add to the advances that survive that finish. That is the most the
+   priority may add; "a text-processing client may choose to adjust a glyph's
    positioning by any amount from zero to the specified maximum", so when the
    width left is less, each glyph's adjustment is scaled to it in integers —
    `adjustment × left ÷ maximum`, rounded toward zero, the units the rounding
-   lost given one at a time to the adjusted glyphs in logical order.
+   lost given one at a time to the adjusted glyphs in logical order. A
+   contextual lookup, a lookup of no `GPOS` type and a NULL or unreadable
+   offset are skipped and named (`Warning::JstfMaxLookupNotRun`, by the
+   priority and the lookup's index in its `JstfMax`).
 4. **The choice.** A priority whose lookup changes alone gain more than the
    width overshoots and is not taken. Of the rest, the first whose gain and
    `JstfMax` together meet the width ends the search; with none, the one that
@@ -3222,9 +3238,12 @@ changes nothing else, and no build the repository ships turns it on.
 Ruling 1 and the resource-exhaustion design hold the call to the shaper's
 budgets: at most one re-shape a priority, and at most
 `Limits::max_jstf_priorities` (64) priorities a call, the rest not tried and
-a warning recorded once; `JstfMax` lookups run under the run's `Limits` like
-any lookup; insertions under `Limits::max_glyphs`. A `JstfModList` naming a
-lookup past its `LookupList` changes nothing.
+a warning recorded once (`Warning::JstfPriorityBudgetExceeded`); `JstfMax`
+lookups run under the run's `Limits` like any lookup; insertions under
+`Limits::max_glyphs`. A `JstfModList` naming a lookup past its `LookupList`
+changes nothing. The `shape_text` fuzz target justifies every run it shapes,
+extending and shrinking it, and holds what the call takes to the width's
+sign and size and the run it gives back to every property of a shaped run.
 
 ### Milestones
 

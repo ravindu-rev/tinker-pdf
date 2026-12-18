@@ -1859,7 +1859,28 @@ What it does:
   lookups, read by the `GPOS` lookup reader over their own bytes. Every
   structure is a view: a NULL offset is an absent table, and an offset or a
   count past the table, or a major version other than 1, answers `None`.
-  Nothing justifies a line with it.
+- **The justify call** (`Shaper::justify`, answering `Justified`): a shaped
+  run and a width in font units, positive to extend it and negative to
+  shrink it, in; the run its face's `JSTF` justifies, how much it took —
+  never past the width — and which priority took it, out. The run's
+  language system is its script's — the tag its `GSUB` resolves to, its
+  `GPOS`'s where it has no `GSUB` — and its language's or the default. Each
+  priority stands alone and re-shapes the run from its text once, its
+  modification lists made to the plan lookup by lookup: its disabled
+  lookups out of every stage, its enabled ones the plan runs nowhere added
+  to the last substitution stage and to positioning, in lookup-list order.
+  Its `JstfMax` lookups then run over the re-shaped run before its
+  attachments are resolved, so a mark stays on a base they widen, each
+  value at its full value and its delta at the run's instance, and where
+  that is more than the width left each glyph's adjustment is scaled to it
+  in integers, the units the rounding loses given one at a time to the
+  adjusted glyphs in logical order. A priority whose lookup changes alone
+  pass the width is not taken; the first that meets it ends the search;
+  with none, the one that took the most, the earlier on a tie. At most
+  `Limits::max_jstf_priorities` (64) priorities are tried a call. A face
+  with no `JSTF`, or none for the run's script, a width of zero, a run
+  shaped through Graphite passes and one upright in a column come back
+  unchanged.
 - **Feature variations** ([design/shaping.md](../design/shaping.md),
   *Variation-aware shaping*). A variable face's `GSUB` and `GPOS` of version
   1.1 select their feature tables by `FeatureVariations`. `Layout::at` places
@@ -2950,6 +2971,7 @@ corpora already vendored here. So every name stays on the list.
 | `GDEF`'s item variation store refused by the variation reader, or of another axis count than the face's, a delta set a value names past it — an outer index past its subtables, an inner one past a subtable's rows — and a run that reads the store past `Limits::max_variation_reads` | `tinker_pdf_shape::Warning::VariationDataRefused { table: GDEF, error }` — the first of a run — and `VariationBudgetExceeded { table: GDEF }`, once a run; each such value keeps the table's own | The reader's refusal is the one FT-05 gives every client of the store, named with its reason; a store whose regions and rows a hostile face makes long is bounded (ruling 1) | [shaping](../design/shaping.md), *Deltas, in integers* |
 | A run's advances at an instance from an `HVAR` the variation reader refuses — its header, its store, its advance map or a delta set past them — or a `gvar` it refuses, or a glyph's phantom points it refuses; and a run whose phantom points or `HVAR` store read past `Limits::max_variation_reads` | `tinker_pdf_shape::Warning::VariationDataRefused { table: HVAR or gvar, error }` — the first of a run — and `VariationBudgetExceeded`, once a run; each such glyph takes `hmtx`'s advance | The reader's refusal is FT-05's, named with its reason; the work a hostile `gvar` asks of a run is bounded (ruling 1) | [shaping](../design/shaping.md), *A run's advances* |
 | An `fvar` or `avar` the variation reader refuses, on a face whose `GSUB` or `GPOS` carries a `FeatureVariations` or whose `GDEF` carries an item variation store, or one shaped at coordinates | `tinker_pdf_shape::Warning::VariationDataRefused { table: fvar, error }`, once a run; the face is shaped as one that does not vary | FT-05 draws such a face at its default, and its variation data has no axes to be read against | [shaping](../design/shaping.md), *Variation-aware shaping* |
+| A `JstfMax` lookup of contextual positioning — type 7 or 8, once an extension is followed — or of no `GPOS` type, or whose offset is NULL or its header past the table; and a `JSTF` language system of more priorities than `Limits::max_jstf_priorities` (64) | `tinker_pdf_shape::Warning::JstfMaxLookupNotRun { priority, lookup }`, the priority's other lookups run; `Warning::JstfPriorityBudgetExceeded`, once a call, the priorities past the ceiling untried | The `JSTF` chapter excludes contextual positioning from a `JstfMax`, whose lookups index no list a nested lookup could name; each priority tried re-shapes the run once, so the count is how often a hostile face could make one line be shaped (ruling 1) | [shaping](../design/shaping.md), *Justification* |
 | A `kerx` attachment action naming a glyph's control points — or its anchor points where the face carries no `ankr` — on a CFF face | `tinker_pdf_shape::Warning::NoControlPoints`, once a run; the glyph is not attached | A CFF face's outlines are not numbered points, so there is no point to put on another; coordinates and `ankr` anchors attach on it | [shaping](../design/shaping.md), *AAT shaping* |
 | A CFF that calls a subroutine it does not carry, whose subroutine calls itself, or that declares `CharstringType 1`; or one whose flattening a kept glyph refuses — a run that meets the reader's stack, transient-array, depth or operation bound, that does not end in `endchar` or reads past it or past the end of a body, a flattened charstring past 65 535 bytes, or flattened charstrings past the program's own length | `SubsetRefusal::ProgramNotRebuildable`; the whole face is embedded | Each needs the subsetter to invent what the font meant, and a broken subset renders *almost* right | this page |
 | A CFF subset that comes out no smaller than the face | `SubsetRefusal::SubsetNotSmaller`; the whole face is embedded | A producer's own subset has nothing left to remove, and the face is also the one it tested | this page |
@@ -3236,7 +3258,26 @@ corpora already vendored here. So every name stays on the list.
   count and version that passes the table answering `None`, with every
   truncation and single-byte change read without a panic; and the `shape`
   fuzz target's `JSTF` seed, `fuzz/corpus/shape/jstf-every-structure`,
-  replayed through both of its paths and held to the writer's bytes.
+  replayed through both of its paths and held to the writer's bytes. And the
+  justify call over a face the test assembles with `tests/variation_face` —
+  a ligature, a kerning pair, a mark on its base, a wide form and a widened
+  or narrowed space no feature reaches — whose expected runs the test
+  computes from the advances it wrote: a priority's enabled lookups
+  extending the run, an enabled lookup the plan runs already changing
+  nothing (`a_priority_extends_a_run_by_enabling_its_lookups`); the first
+  priority that meets the width taken, one whose gain passes it passed over,
+  the most taken where none meets it and the earlier on a tie, shrinkage by
+  the shrinkage lists, and the priority ceiling reached and named
+  (`justification_stops_at_the_first_priority_that_fits`); a `JstfMax`
+  taken whole where the width is more, scaled where it is less with the unit
+  the rounding lost given back, the mark staying on its widened base, and a
+  contextual `JstfMax` lookup skipped and named
+  (`a_jstf_max_lookup_bounds_the_extension`); and a face with no `JSTF`,
+  none for the run's script, a priority suggesting nothing and a width of
+  zero returning the run unchanged
+  (`a_face_without_jstf_returns_the_run_unchanged`). The crate's own
+  `jstf::tests` count the re-shapes, at most one a priority
+  (`a_priority_is_reshaped_at_most_once`), and hold the scaling's arithmetic.
 - `crates/tinker-pdf-shape/tests/synthetic.rs`'s feature variations, over
   tables the test writes with `tests/variation_face`: in `GSUB` and `GPOS`,
   the record a position selects — inside a range, on either bound, outside

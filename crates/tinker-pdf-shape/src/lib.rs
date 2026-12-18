@@ -15,7 +15,8 @@
 //! runs its passes, and a face carrying a `Silf` and no `morx` is shaped
 //! through them wherever its OpenType Layout tables declare nothing for the
 //! run's script (*Graphite shaping*); and the standard's `JSTF`, a face's
-//! justification suggestions, is read by [`jstf`].
+//! justification suggestions, is read by [`jstf`] and justifies a shaped run
+//! through [`Shaper::justify`] (*Justification*).
 //!
 //! **The eleventh leaf.** Ruling 8's August 2026 amendment makes the test of
 //! a leaf the definition rather than the list: *a leaf is any crate that takes
@@ -119,7 +120,7 @@ pub use jstf::{
     Change, ExtenderGlyphs, Jstf, JstfLangSys, JstfMax, JstfModList, JstfPriority, JstfScript, Mode,
 };
 pub use limits::Limits;
-pub use shape::{ColumnMetrics, Orientation, Plans, ShapedRun, Shaper, VerticalMetrics};
+pub use shape::{ColumnMetrics, Justified, Orientation, Plans, ShapedRun, Shaper, VerticalMetrics};
 pub use variation::Deltas;
 
 use std::sync::Arc;
@@ -504,6 +505,26 @@ pub enum Warning {
     VariationBudgetExceeded {
         /// The table, as the face's table directory spells it.
         table: Tag,
+    },
+    /// A justify call ([`Shaper::justify`]) met a language system of more
+    /// `JSTF` priorities than [`Limits::max_jstf_priorities`], so the ones
+    /// past the ceiling were not tried (`docs/design/shaping.md`,
+    /// *Justification*, *Bounds*). Recorded once a call.
+    JstfPriorityBudgetExceeded,
+    /// A `JstfMax` lookup a justify call did not run: a contextual
+    /// positioning lookup — type 7 or 8, once an extension is followed —
+    /// which the `JSTF` chapter excludes from a `JstfMax`, one whose type is
+    /// none of `GPOS`'s, or one whose offset is NULL or whose header is not
+    /// in the table. The priority's other `JstfMax` lookups run. Named by
+    /// the priority, counting from zero in its language system, and the
+    /// lookup's index in that priority's `JstfMax`; a lookup that runs is
+    /// named by the lookup runner's own warnings, `table` `GPOS`, by the same
+    /// index.
+    JstfMaxLookupNotRun {
+        /// The priority.
+        priority: u16,
+        /// The lookup's index in the priority's `JstfMax`.
+        lookup: u16,
     },
 }
 
@@ -1209,6 +1230,25 @@ impl<'a> Layout<'a> {
         limits: Limits,
         marks: MarkWidths,
     ) -> Vec<Warning> {
+        if self.gpos.is_none() {
+            return Vec::new();
+        }
+        let warnings = self.position_unfinished(buffer, lookups, covered, limits);
+        finish_positioning(buffer, marks);
+        warnings
+    }
+
+    /// [`Layout::position_planned`]'s lookups alone, the finish left to
+    /// [`finish_positioning`]: what a justify call runs a priority's
+    /// `JstfMax` lookups between (`docs/design/shaping.md`, *The justify
+    /// call*), so that a mark still hangs on a base they widen.
+    pub(crate) fn position_unfinished(
+        &self,
+        buffer: &mut Buffer,
+        lookups: &[(u16, u32)],
+        covered: &[Option<Arc<LookupIndex>>],
+        limits: Limits,
+    ) -> Vec<Warning> {
         let Some(gpos) = self.gpos else {
             return Vec::new();
         };
@@ -1216,10 +1256,26 @@ impl<'a> Layout<'a> {
             .with_index(covered)
             .with_deltas(self.deltas(&limits));
         runner.run(buffer, lookups);
-        buffer.propagate_attachments();
-        if marks == MarkWidths::ZeroByGdef {
-            buffer.zero_mark_advances();
-        }
+        let mut warnings = runner.warnings;
+        warnings.extend(runner.deltas.take_warnings());
+        warnings
+    }
+
+    /// Runs a `JstfMax`'s lookups over a positioned buffer whose attachments
+    /// are not yet resolved, each value record at its full value and with
+    /// its delta at the layout's instance, as a `GPOS` lookup's is: the
+    /// lookups are read through `list`, the `JstfMax` table read as the
+    /// lookup list it is laid out as (a count and `Offset16`s from it).
+    pub(crate) fn position_by(
+        &self,
+        buffer: &mut Buffer,
+        list: LookupList<'a>,
+        lookups: &[(u16, u32)],
+        limits: Limits,
+    ) -> Vec<Warning> {
+        let mut runner = Runner::new(Table::Gpos, list, self.gdef.as_ref(), limits)
+            .with_deltas(self.deltas(&limits));
+        runner.run(buffer, lookups);
         let mut warnings = runner.warnings;
         warnings.extend(runner.deltas.take_warnings());
         warnings
@@ -1288,6 +1344,16 @@ impl<'a> Layout<'a> {
         let empty = LookupList::new(Bytes::new(&[]));
         let runner = Runner::new(Table::Gpos, empty, self.gdef.as_ref(), Limits::DEFAULT);
         runner.classify(buffer);
+        buffer.zero_mark_advances();
+    }
+}
+
+/// Positioning's finish, the two passes [`Layout::position`] ends with and in
+/// its order: every attachment resolved, then each mark's advance zeroed
+/// where `marks` says so.
+pub(crate) fn finish_positioning(buffer: &mut Buffer, marks: MarkWidths) {
+    buffer.propagate_attachments();
+    if marks == MarkWidths::ZeroByGdef {
         buffer.zero_mark_advances();
     }
 }

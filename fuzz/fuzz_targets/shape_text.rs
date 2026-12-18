@@ -70,6 +70,13 @@
 //!   static instance. Each is held to every structural property above,
 //!   twice over for determinism, and through the kept `Plans` too, whose
 //!   plans a selected record must key apart from the default's.
+//! - **A justify call takes no more than it is asked for.** Every run is
+//!   justified by its face's `JSTF` (`Shaper::justify`) to a quarter of its
+//!   advance and one unit more, and shrunk by as much, where a mutator's
+//!   priorities, modification lists and `JstfMax` lookups are read: what it
+//!   takes is of the width's sign and never past it, the run it gives back is
+//!   held to every property a shaped run is, and its glyphs are part of what
+//!   the determinism and `Plans` comparisons compare.
 //! - **Substitution does not run away.** A shaped run is never longer than
 //!   the greater of [`Limits::max_glyphs`] and the run's own byte length —
 //!   the ceiling is a budget for what `GSUB` *adds*, and the buffer it is
@@ -346,6 +353,24 @@ fn shape_all(
             shaped.glyphs().to_vec(),
             shaped.warnings().to_vec(),
         ));
+        // Justified both ways by a quarter of its advance and a unit more.
+        let quarter = shaped.advance().saturating_abs() / 4 + 1;
+        for width in [quarter, -quarter] {
+            let justified = shaper.justify(text, run, &shaped, width);
+            let taken = justified.taken();
+            assert!(
+                taken == 0 || (taken.signum() == width.signum() && taken.abs() <= width.abs()),
+                "a justify call asked for {width} took {taken}"
+            );
+            check_glyphs(run, justified.run().glyphs(), limits);
+            check_column(run, justified.run());
+            assert_eq!(justified.run().text(), run.text);
+            out.push((
+                run.level.number(),
+                justified.run().glyphs().to_vec(),
+                justified.run().warnings().to_vec(),
+            ));
+        }
     }
     out
 }
@@ -394,6 +419,10 @@ fuzz_target!(|data: &[u8]| {
         max_variation_reads: match (knobs >> 6) & 1 {
             0 => 64,
             _ => Limits::DEFAULT.max_variation_reads,
+        },
+        max_jstf_priorities: match (knobs >> 7) & 1 {
+            0 => 2,
+            _ => Limits::DEFAULT.max_jstf_priorities,
         },
     };
     // The same ceilings with an index ceiling too small to keep anything, so

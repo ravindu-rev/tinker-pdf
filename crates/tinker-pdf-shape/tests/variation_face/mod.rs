@@ -2,7 +2,8 @@
 //! feature variations and deltas to tables a test wrote, `variations.rs`,
 //! which shapes whole variable faces at instances, and `fingerprints.rs`,
 //! which hashes such runs on every target (`docs/design/shaping.md`,
-//! *Variation-aware shaping*).
+//! *Variation-aware shaping*); and `justify.rs`, which gives such a face a
+//! `JSTF` to justify its runs by (*Justification*).
 //!
 //! Every table is written here byte by byte from OpenType 1.9.1's layouts —
 //! *OpenType Layout Common Table Formats*' `FeatureVariations`, the item
@@ -14,7 +15,7 @@
 
 #![allow(
     dead_code,
-    reason = "shared by three test binaries; each uses a different subset"
+    reason = "shared by four test binaries; each uses a different subset"
 )]
 
 pub fn u16s(values: &[u16]) -> Vec<u8> {
@@ -617,6 +618,8 @@ pub struct Face {
     pub gsub: Option<Vec<u8>>,
     pub gpos: Option<Vec<u8>>,
     pub gdef: Option<Vec<u8>>,
+    /// The `JSTF`, where the face carries one.
+    pub jstf: Option<Vec<u8>>,
 }
 
 impl Face {
@@ -688,6 +691,7 @@ impl Face {
             (*b"GDEF", &self.gdef),
             (*b"GSUB", &self.gsub),
             (*b"GPOS", &self.gpos),
+            (*b"JSTF", &self.jstf),
         ] {
             if let Some(table) = table {
                 tables.push((tag, table.clone()));

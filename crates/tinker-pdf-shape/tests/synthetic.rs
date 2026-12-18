@@ -748,6 +748,7 @@ fn the_lookup_list_storm_reaches_the_operation_ceiling_and_returns() {
         max_stack_depth: Limits::DEFAULT.max_stack_depth,
         max_instructions: Limits::DEFAULT.max_instructions,
         max_variation_reads: Limits::DEFAULT.max_variation_reads,
+        max_jstf_priorities: Limits::DEFAULT.max_jstf_priorities,
     };
     let glyphs = [1u16, 1, 1];
     let face = &bytes[2 + glyphs.len() * 2..];
@@ -1761,6 +1762,7 @@ fn every_fuzz_seed_shapes_without_panicking() {
                 max_stack_depth: 0,
                 max_instructions: 0,
                 max_variation_reads: 0,
+                max_jstf_priorities: 0,
             },
         ] {
             for unplaced in [

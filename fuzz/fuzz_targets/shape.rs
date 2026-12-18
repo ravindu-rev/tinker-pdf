@@ -987,6 +987,12 @@ fuzz_target!(|data: &[u8]| {
             2 => 4_096,
             _ => Limits::DEFAULT.max_variation_reads,
         },
+        max_jstf_priorities: match (knobs >> 6) & 3 {
+            0 => 0,
+            1 => 1,
+            2 => 4,
+            _ => Limits::DEFAULT.max_jstf_priorities,
+        },
     };
     let marks = if more & 4 == 0 {
         MarkWidths::ZeroByGdef

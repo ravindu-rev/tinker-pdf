@@ -74,6 +74,7 @@ use crate::buffer::{Buffer, Direction, ShapedGlyph};
 use crate::common::Tag;
 use crate::graphite::{self, FeatureValues, Features, Languages, Refusal};
 use crate::indic;
+use crate::jstf::{self, JstfLangSys, JstfMax, LookupChanges, Mode};
 use crate::limits::Limits;
 use crate::read::Bytes;
 use crate::unicode::{self, Script};
@@ -425,6 +426,203 @@ impl ShapedRun {
     #[must_use]
     pub fn warnings(&self) -> &[Warning] {
         &self.warnings
+    }
+
+    /// Adds what a justify call refused to the run's warnings, each once.
+    fn warn_all(&mut self, warnings: Vec<Warning>) {
+        for warning in warnings {
+            if !self.warnings.contains(&warning) {
+                self.warnings.push(warning);
+            }
+        }
+    }
+}
+
+/// A run as a justify call gave it back ([`Shaper::justify`]): its glyphs,
+/// how many units of the width it was asked for it took, and what took them.
+#[derive(Clone, Debug)]
+pub struct Justified {
+    run: ShapedRun,
+    taken: i32,
+    priority: Option<usize>,
+}
+
+impl Justified {
+    /// The justified run: the run as it was asked about where nothing took
+    /// any of the width, and otherwise the run the taking priority shaped,
+    /// with what the call refused among its warnings.
+    #[must_use]
+    pub fn run(&self) -> &ShapedRun {
+        &self.run
+    }
+
+    /// The run, owned.
+    #[must_use]
+    pub fn into_run(self) -> ShapedRun {
+        self.run
+    }
+
+    /// How many font units the run gained over the run it was asked about:
+    /// between zero and the width asked for, with its sign — never past it.
+    #[must_use]
+    pub fn taken(&self) -> i32 {
+        self.taken
+    }
+
+    /// Which of the language system's `JSTF` priorities took them, counting
+    /// from zero; `None` where no priority took any.
+    #[must_use]
+    pub fn priority(&self) -> Option<usize> {
+        self.priority
+    }
+}
+
+/// A run shaped up to the end of its positioning lookups, the attachments
+/// they recorded not yet resolved ([`Shaper::prepare`]).
+struct Pending<'a> {
+    buffer: Buffer,
+    warnings: Vec<Warning>,
+    /// How positioning finishes: `Some` where `GPOS` ran, whose attachments
+    /// [`Pending::finish_with`] resolves and whose marks it zeroes as the
+    /// plan says; `None` for a run whose positioning finished where it ran.
+    marks: Option<MarkWidths>,
+    direction: Direction,
+    orientation: Orientation,
+    units_per_em: u16,
+    text: Range<usize>,
+    /// The layout placed at the run's instance, whose `GDEF` and deltas a
+    /// `JstfMax` lookup reads.
+    layout: Layout<'a>,
+    limits: Limits,
+}
+
+impl Pending<'_> {
+    /// The run, its positioning finished.
+    fn finish(mut self) -> ShapedRun {
+        let buffer = core::mem::take(&mut self.buffer);
+        let warnings = core::mem::take(&mut self.warnings);
+        self.finish_with(buffer, warnings)
+    }
+
+    /// `buffer` — this run's, or one a `JstfMax` moved — its positioning
+    /// finished as this run's is, with `warnings`.
+    fn finish_with(&self, mut buffer: Buffer, warnings: Vec<Warning>) -> ShapedRun {
+        if let Some(marks) = self.marks {
+            crate::finish_positioning(&mut buffer, marks);
+        }
+        #[cfg(test)]
+        crate::trace::stage("GPOS", &buffer);
+        ShapedRun {
+            glyphs: buffer.glyphs().to_vec(),
+            direction: self.direction,
+            orientation: self.orientation,
+            units_per_em: self.units_per_em,
+            text: self.text.clone(),
+            warnings,
+        }
+    }
+
+    /// Whether glyph `at` keeps the advance it is given when positioning
+    /// finishes: every glyph but one `GDEF` calls a mark, where the plan
+    /// zeroes a mark's advance.
+    fn keeps_its_advance(&self, at: usize) -> bool {
+        self.marks != Some(MarkWidths::ZeroByGdef)
+            || self.buffer.props(at).class != crate::gdef::GlyphClass::Mark
+    }
+
+    /// The run's advance once positioning finishes: the advances of the
+    /// glyphs that keep theirs, which is [`ShapedRun::advance`] along a
+    /// line, read before the finish.
+    fn advance(&self) -> i32 {
+        (0..self.buffer.len())
+            .filter(|at| self.keeps_its_advance(*at))
+            .filter_map(|at| self.buffer.glyph(at))
+            .fold(0i32, |sum, glyph| sum.saturating_add(glyph.x_advance))
+    }
+
+    /// The run with a priority's `JstfMax` lookups run over it, and what
+    /// they add to its advance (`docs/design/shaping.md`, *The justify
+    /// call*, step 3): each value record at its full value, at the run's
+    /// instance, and where that is more than `left` — the width the run has
+    /// still to take, of the width's sign — each glyph's adjustment scaled
+    /// to it ([`jstf::scale_to`]). The buffer comes back with its
+    /// positioning unfinished, as this run's is. `None` where the
+    /// `JstfMax` runs nothing or adds nothing of `left`'s sign.
+    ///
+    /// A contextual positioning lookup, which the chapter excludes from a
+    /// `JstfMax`, and a lookup of no `GPOS` type are not run and are named
+    /// ([`Warning::JstfMaxLookupNotRun`]), as is a NULL or unreadable
+    /// offset.
+    fn with_max(
+        &self,
+        max: &JstfMax<'_>,
+        priority: usize,
+        left: i32,
+        warnings: &mut Vec<Warning>,
+    ) -> Option<(Buffer, i32)> {
+        let priority = u16::try_from(priority).unwrap_or(u16::MAX);
+        let mut runnable: Vec<(u16, u32)> = Vec::new();
+        for at in 0..max.len() {
+            let lookup = u16::try_from(at).unwrap_or(u16::MAX);
+            let refused = Warning::JstfMaxLookupNotRun { priority, lookup };
+            let Some(found) = max.lookup(at) else {
+                warnings.push(refused);
+                continue;
+            };
+            match crate::apply::applied_kind(Table::Gpos, &found) {
+                Some(kind) if matches!(kind, 0 | 7 | 8) || kind > 9 => warnings.push(refused),
+                _ => runnable.push((lookup, Buffer::GLOBAL)),
+            }
+        }
+        if runnable.is_empty() {
+            return None;
+        }
+        let mut moved = self.buffer.clone();
+        warnings.extend(
+            self.layout
+                .position_by(&mut moved, max.lookups(), &runnable, self.limits),
+        );
+        let mut adjustments: Vec<[i32; 4]> = self
+            .buffer
+            .glyphs()
+            .iter()
+            .zip(moved.glyphs())
+            .map(|(was, now)| {
+                [
+                    now.x_advance.saturating_sub(was.x_advance),
+                    now.y_advance.saturating_sub(was.y_advance),
+                    now.x_offset.saturating_sub(was.x_offset),
+                    now.y_offset.saturating_sub(was.y_offset),
+                ]
+            })
+            .collect();
+        let counted: Vec<bool> = (0..adjustments.len())
+            .map(|at| self.keeps_its_advance(at))
+            .collect();
+        let maximum = adjustments
+            .iter()
+            .zip(&counted)
+            .filter(|(_, counted)| **counted)
+            .fold(0i32, |sum, (adjustment, _)| {
+                sum.saturating_add(adjustment[0])
+            });
+        if i64::from(maximum) * i64::from(left.signum()) <= 0 {
+            return None;
+        }
+        if maximum.unsigned_abs() <= left.unsigned_abs() {
+            return Some((moved, maximum));
+        }
+        jstf::scale_to(&mut adjustments, &counted, left, maximum);
+        let mut scaled = self.buffer.clone();
+        for (at, adjustment) in adjustments.iter().enumerate() {
+            if let Some(glyph) = scaled.glyph_mut(at) {
+                glyph.x_advance = glyph.x_advance.saturating_add(adjustment[0]);
+                glyph.y_advance = glyph.y_advance.saturating_add(adjustment[1]);
+                glyph.x_offset = glyph.x_offset.saturating_add(adjustment[2]);
+                glyph.y_offset = glyph.y_offset.saturating_add(adjustment[3]);
+            }
+        }
+        Some((scaled, left))
     }
 }
 
@@ -1349,6 +1547,149 @@ impl<'a> Shaper<'a> {
         if self.takes_graphite(run) {
             return self.shape_graphite(text, run);
         }
+        self.prepare(text, run, None).finish()
+    }
+
+    /// Justifies a shaped run by its face's `JSTF` (`docs/design/shaping.md`,
+    /// *The justify call*): `shaped` is the run as [`Shaper::shape`] shaped
+    /// `run` of `text`, and `width` the font units it is to gain — positive to
+    /// extend it, negative to shrink it. The call takes no more than `width`
+    /// and says how much it took and which priority took it ([`Justified`]).
+    ///
+    /// The run's language system is its script's `JstfScript` — the script
+    /// tag its `GSUB` resolves to, or its `GPOS` where the face has no
+    /// `GSUB` — and the language [`Shaper::with_language`] names, the
+    /// script's default where it names none or one the script has no
+    /// record for. Each priority stands alone, as the chapter says ("its
+    /// suggestions are not added to the previous levels"): it re-shapes the
+    /// run from its text with its modification lists made to the plan
+    /// lookup by lookup — its disabled `GSUB` and `GPOS` lookups taken out of
+    /// every stage, and its enabled ones the plan runs nowhere added to the
+    /// last substitution stage and to positioning, in lookup-list order,
+    /// reaching every glyph — and its gain is that run's advance less
+    /// `shaped`'s. Its `JstfMax` lookups then run over the re-shaped run
+    /// before its attachments are resolved, each value at its full value and
+    /// at the run's instance, scaled to the width left where they would
+    /// take more ([`jstf::scale_to`]). A priority whose lookup changes alone
+    /// pass `width` is not taken; the first whose changes and `JstfMax`
+    /// together meet it ends the search, and with none, the one that took
+    /// the most, the earlier on a tie. So a priority is re-shaped at most
+    /// once, and at most [`Limits::max_jstf_priorities`] of them a call, the
+    /// rest named ([`Warning::JstfPriorityBudgetExceeded`]).
+    ///
+    /// The run comes back as it was asked about, taking nothing, where the
+    /// face has no `JSTF`, or none for the run's script, where `width` is
+    /// zero, and for a run shaped through Graphite passes or standing
+    /// upright in a column.
+    #[must_use]
+    pub fn justify(&self, text: &str, run: &Run, shaped: &ShapedRun, width: i32) -> Justified {
+        let mut warnings: Vec<Warning> = Vec::new();
+        let mut best: Option<(i32, usize, ShapedRun)> = None;
+        let justifies =
+            width != 0 && !self.takes_graphite(run) && run.orientation != Orientation::Upright;
+        if let Some(lang) = self.jstf_lang_sys(run).filter(|_| justifies) {
+            let mode = if width > 0 {
+                Mode::Extension
+            } else {
+                Mode::Shrinkage
+            };
+            let limits = self
+                .limits
+                .unwrap_or_else(|| Limits::for_glyphs(shaped.glyphs().len()));
+            let ceiling = usize::try_from(limits.max_jstf_priorities).unwrap_or(usize::MAX);
+            if lang.len() > ceiling {
+                warnings.push(Warning::JstfPriorityBudgetExceeded);
+            }
+            let gsub = self.layout.gsub().map_or(0, |table| table.lookups().len());
+            let gpos = self.layout.gpos().map_or(0, |table| table.lookups().len());
+            let original = shaped.advance();
+            for index in 0..lang.len().min(ceiling) {
+                let Some(priority) = lang.get(index) else {
+                    continue;
+                };
+                let changes = LookupChanges::of(&priority, mode, gsub, gpos);
+                let max = priority.max(mode);
+                if changes.is_empty() && max.is_none() {
+                    continue;
+                }
+                let pending = self.prepare(text, run, Some(&changes));
+                let gain = pending.advance().saturating_sub(original);
+                if (width > 0 && gain > width) || (width < 0 && gain < width) {
+                    continue;
+                }
+                let left = width.saturating_sub(gain);
+                let moved = max
+                    .filter(|_| left != 0)
+                    .and_then(|max| pending.with_max(&max, index, left, &mut warnings));
+                let (buffer, added) = moved.unwrap_or_else(|| (pending.buffer.clone(), 0));
+                let taken = gain.saturating_add(added);
+                let more = best.as_ref().is_none_or(|(most, _, _)| {
+                    i64::from(taken) * i64::from(width.signum())
+                        > i64::from(*most) * i64::from(width.signum())
+                });
+                if more {
+                    let justified = pending.finish_with(buffer, pending.warnings.clone());
+                    best = Some((taken, index, justified));
+                }
+                if taken == width {
+                    break;
+                }
+            }
+        }
+        match best {
+            Some((taken, priority, mut justified))
+                if i64::from(taken) * i64::from(width.signum()) > 0 =>
+            {
+                justified.warn_all(warnings);
+                Justified {
+                    run: justified,
+                    taken,
+                    priority: Some(priority),
+                }
+            }
+            _ => {
+                let mut unchanged = shaped.clone();
+                unchanged.warn_all(warnings);
+                Justified {
+                    run: unchanged,
+                    taken: 0,
+                    priority: None,
+                }
+            }
+        }
+    }
+
+    /// The `JSTF` language system a run is justified by: its script's — the
+    /// tag the run's `GSUB` resolves its script to, its `GPOS`'s where the
+    /// face has no `GSUB`, and where it has neither, the first of the
+    /// script's tags the `JSTF` holds — and within it the language
+    /// [`Shaper::with_language`] names, or the default.
+    fn jstf_lang_sys(&self, run: &Run) -> Option<JstfLangSys<'a>> {
+        let jstf = self.layout.jstf()?;
+        let tag = match self.layout.gsub().or(self.layout.gpos()) {
+            Some(table) => self.script_tag(table, run.script),
+            None => run
+                .script
+                .opentype_tags()
+                .into_iter()
+                .chain([run.script.opentype_tag()])
+                .find(|tag| jstf.find(*tag).is_some())
+                .unwrap_or(Tag::DEFAULT_SCRIPT),
+        };
+        jstf.find(tag)?.lang_sys(self.language)
+    }
+
+    /// [`Shaper::shape`] up to the end of its positioning lookups, a run
+    /// not shaped through Graphite: with `changes`, a `JSTF` priority's, made
+    /// to the plan's lookups (`docs/design/shaping.md`, *The justify call*).
+    /// The attachments positioning recorded are left for
+    /// [`Pending::finish`] to resolve, so a `JstfMax` lookup run in between
+    /// moves a base with its marks.
+    fn prepare(&self, text: &str, run: &Run, changes: Option<&LookupChanges>) -> Pending<'a> {
+        #[cfg(test)]
+        if changes.is_some() {
+            crate::jstf::count_reshape();
+        }
         let slice = text.get(run.text.clone()).unwrap_or("");
         let mut buffer = Buffer::new();
         buffer.set_direction(run.direction());
@@ -1451,6 +1792,9 @@ impl<'a> Shaper<'a> {
                 this.oriented_stages(plan, orientation, gsub, script),
                 this.excluded(plan, orientation),
             );
+            // The lookups the stages before this one ran, which a `JSTF`
+            // priority's enabled lookups are not added again after.
+            let mut planned: Vec<u16> = Vec::new();
             for (index, stage) in stages.iter().enumerate() {
                 // The pair `rphf` was offered has to still be a pair. See
                 // [`withdraw_broken_repha_pairs`].
@@ -1464,13 +1808,27 @@ impl<'a> Shaper<'a> {
                 let wanted: Vec<(Tag, u32)> =
                     stage.iter().map(|tag| (*tag, plan.mask(*tag))).collect();
                 let lookups = this.lookups_for(gsub, script, wanted, &limits);
+                // A `JSTF` priority's changes, lookup by lookup: its disabled
+                // lookups out of every stage, and its enabled ones the plan
+                // runs nowhere added to the last.
+                let changed = changes.map(|changes| {
+                    let last = index + 1 == stages.len();
+                    changes
+                        .gsub
+                        .apply(lookups.lookups(), lookups.covered(), last, &planned)
+                });
+                planned.extend(lookups.lookups().iter().map(|(lookup, _)| *lookup));
+                let (run_lookups, covered) = match &changed {
+                    Some((changed, covered)) => (changed.as_slice(), covered.as_slice()),
+                    None => (lookups.lookups(), lookups.covered()),
+                };
                 // Each stage confines its rules to a cluster or lets them
                 // reach across, as the feature group it runs is applied; see
                 // [`Plan::confines`].
                 warnings.extend(this.layout.substitute_planned(
                     &mut buffer,
-                    lookups.lookups(),
-                    lookups.covered(),
+                    run_lookups,
+                    covered,
                     limits,
                     plan.confines(index),
                 ));
@@ -1560,6 +1918,7 @@ impl<'a> Shaper<'a> {
         // record's advance is a height there, and a cursive join and a
         // mark's attachment are resolved down the column (`crate::gpos`'s
         // `adjust` and `join`, `Buffer::propagate_attachments`).
+        let mut marks = None;
         if let Some(gpos) = this.layout.gpos() {
             let script = this.script_tag(gpos, run.script);
             let wanted: Vec<(Tag, u32)> = self
@@ -1568,13 +1927,23 @@ impl<'a> Shaper<'a> {
                 .map(|tag| (tag, Buffer::GLOBAL))
                 .collect();
             let lookups = this.lookups_for(gpos, script, wanted, &limits);
-            warnings.extend(this.layout.position_planned(
+            // A `JSTF` priority's changes to the positioning list, one stage.
+            let changed = changes.map(|changes| {
+                changes
+                    .gpos
+                    .apply(lookups.lookups(), lookups.covered(), true, &[])
+            });
+            let (run_lookups, covered) = match &changed {
+                Some((changed, covered)) => (changed.as_slice(), covered.as_slice()),
+                None => (lookups.lookups(), lookups.covered()),
+            };
+            warnings.extend(this.layout.position_unfinished(
                 &mut buffer,
-                lookups.lookups(),
-                lookups.covered(),
+                run_lookups,
+                covered,
                 limits,
-                plan.mark_widths(),
             ));
+            marks = Some(plan.mark_widths());
         } else {
             // A face shaped through its AAT tables is kerned by its `kerx`,
             // in the positioning stage where `GPOS` would run, unless the
@@ -1603,16 +1972,17 @@ impl<'a> Shaper<'a> {
                 this.layout.zero_marks(&mut buffer);
             }
         }
-        #[cfg(test)]
-        crate::trace::stage("GPOS", &buffer);
 
-        ShapedRun {
-            glyphs: buffer.glyphs().to_vec(),
+        Pending {
+            buffer,
+            warnings,
+            marks,
             direction: run.direction(),
             orientation,
             units_per_em: self.face.units_per_em,
             text: run.text.clone(),
-            warnings,
+            layout: this.layout,
+            limits,
         }
     }
 

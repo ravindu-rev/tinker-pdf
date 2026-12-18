@@ -277,6 +277,18 @@ pub struct Limits {
     /// ([`crate::Warning::VariationBudgetExceeded`]). Scaled by
     /// [`Limits::for_glyphs`].
     pub max_variation_reads: u32,
+
+    /// How many of a language system's `JSTF` priorities one justify call
+    /// tries (`docs/design/shaping.md`, *Justification*, *Bounds*).
+    ///
+    /// **Sixty-four.** Each priority tried re-shapes the run once, and a
+    /// language system states its priority count in sixteen bits, so the
+    /// count is how many times a hostile face could make one line be shaped.
+    /// The chapter's own examples carry two or three, and a shipped face a
+    /// handful; past the ceiling the rest are not tried and the run is named
+    /// once ([`crate::Warning::JstfPriorityBudgetExceeded`]). A face's
+    /// ceiling, which [`Limits::for_glyphs`] leaves alone.
+    pub max_jstf_priorities: u32,
 }
 
 impl Limits {
@@ -306,6 +318,7 @@ impl Limits {
         max_attachment_depth: 64,
         max_collision_work: 4_000_000,
         max_variation_reads: 1 << 20,
+        max_jstf_priorities: 64,
     };
 
     /// The default ceilings, with the four work numbers scaled to a run of
@@ -523,5 +536,15 @@ mod tests {
         }
         assert_eq!(Limits::DEFAULT.max_subtables, 4_096);
         assert_eq!(Limits::DEFAULT.max_feature_entries, 4_096);
+    }
+
+    /// The `JSTF` priority ceiling is a face's: sixty-four, and no run length
+    /// moves it.
+    #[test]
+    fn scaling_leaves_the_jstf_priority_ceiling_alone() {
+        assert_eq!(Limits::DEFAULT.max_jstf_priorities, 64);
+        for count in [0usize, 1, 1_000, 1 << 20, usize::MAX] {
+            assert_eq!(Limits::for_glyphs(count).max_jstf_priorities, 64);
+        }
     }
 }
