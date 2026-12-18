@@ -14,8 +14,9 @@ mod written_support;
 use std::sync::{Arc, Mutex};
 
 use embed_support::{
-    fingerprint, font_page, ink, object, pdf, provider, sans, standard_page, stream, truetype_page,
-    Face,
+    cid_page, dingbats_page, fingerprint, font_page, greek_face, ink, mincho, object, pdf,
+    provider, sans, standard_page, stream, symbol_page, symbols_face, truetype_page, Face,
+    JAPAN1_ABC,
 };
 use tinker_pdf::write::{save, SaveOptions, Saved};
 use tinker_pdf::{
@@ -868,41 +869,6 @@ fn font_findings(bytes: &[u8], part: &str, level: Option<&str>) -> Vec<String> {
         .collect()
 }
 
-/// A page showing `text` in the standard Symbol font, which embeds nothing.
-fn symbol_page(text: &str) -> Vec<u8> {
-    font_page(
-        "/Type /Font /Subtype /Type1 /BaseFont /Symbol",
-        "",
-        &[],
-        &format!("BT /F0 24 Tf 12 30 Td ({text}) Tj ET"),
-    )
-}
-
-/// A page showing `text` in the standard ZapfDingbats font.
-fn dingbats_page(text: &str) -> Vec<u8> {
-    font_page(
-        "/Type /Font /Subtype /Type1 /BaseFont /ZapfDingbats",
-        "",
-        &[],
-        &format!("BT /F0 24 Tf 12 30 Td ({text}) Tj ET"),
-    )
-}
-
-/// A face for Symbol's `alpha` and `beta` and ZapfDingbats' `a1` and `a2`,
-/// reached as the substitute route reaches them: by the Unicode value the
-/// glyph lists give each name, through the face's (3,1) subtable.
-fn symbols_face() -> Face {
-    Face::covering("TinkerSymbols", "\u{3B1}\u{3B2}\u{2701}\u{2702}", 600)
-}
-
-/// A face whose CFF charset names Symbol's `alpha` and `beta` by those
-/// names, which a bare CFF is read by alone.
-fn greek_face() -> Face {
-    Face::covering("TinkerGreek", "\u{3B1}\u{3B2}", 600)
-        .named('\u{3B1}', "alpha")
-        .named('\u{3B2}', "beta")
-}
-
 /// **The row's exit** (FT-12.5): every fixture, rewritten and claimed as each
 /// part and level the validator reads, has no finding under a font clause;
 /// and the same page unrewritten does, so the check is not vacuous.
@@ -1190,49 +1156,6 @@ fn a_cff_face_drawn_by_name_is_written_with_its_names() {
 }
 
 // ---- composite fonts (FT-12.6) ----------------------------------------------
-
-/// A page showing `cids` through `Identity-H` under a composite font, object
-/// 4, whose descendant CIDFont, object 5, of the `Adobe`-`ordering`
-/// collection, embeds nothing — its descriptor is object 6 — and lays CID 35
-/// out half an em wide and every other CID a whole one.
-fn cid_page(ordering: &str, cids: &[u16]) -> Vec<u8> {
-    let codes: String = cids.iter().map(|cid| format!("{cid:04X}")).collect();
-    pdf(&[
-        object("<< /Type /Catalog /Pages 2 0 R >>"),
-        object("<< /Type /Pages /Count 1 /Kids [3 0 R] >>"),
-        object(
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 320 80] \
-             /Resources << /Font << /F0 4 0 R >> >> /Contents 7 0 R >>",
-        ),
-        object(
-            "<< /Type /Font /Subtype /Type0 /BaseFont /KozMinPr6N-Regular \
-             /Encoding /Identity-H /DescendantFonts [5 0 R] >>",
-        ),
-        object(&format!(
-            "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /KozMinPr6N-Regular \
-             /CIDSystemInfo << /Registry (Adobe) /Ordering ({ordering}) /Supplement 6 >> \
-             /FontDescriptor 6 0 R /DW 1000 /W [35 [500]] >>"
-        )),
-        object(
-            "<< /Type /FontDescriptor /FontName /KozMinPr6N-Regular /Flags 4 \
-             /FontBBox [0 -120 1000 880] /ItalicAngle 0 /Ascent 880 /Descent -120 \
-             /CapHeight 740 /StemV 80 >>",
-        ),
-        stream(
-            "",
-            format!("BT /F0 24 Tf 12 30 Td <{codes}> Tj ET").as_bytes(),
-        ),
-    ])
-}
-
-/// The CIDs Adobe-Japan1 gives `A`, `B` and `C`.
-const JAPAN1_ABC: [u16; 3] = [34, 35, 36];
-
-/// A face of `A`, `B` and `C`, each glyph a whole em wide, which
-/// [`Face::cid_cff`] keys by [`JAPAN1_ABC`].
-fn mincho() -> Face {
-    Face::covering("TinkerMincho-Regular", "ABC", 1000)
-}
 
 /// **The row's exit** (FT-12.6): a composite font whose face is a CID-keyed
 /// CFF of its own collection — bare, and an `OpenType/CFF` face's `CFF `

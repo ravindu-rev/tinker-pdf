@@ -1335,6 +1335,8 @@ no run has timed them, so their window is *untimed*.
 | `render/the quarter-size text page to PNG at 300 dpi, CLI` | pixels · 620×878 | `tpdf render` | 73.8 → 12.5, rescaled from A4's 1 180 → 200; 5.9× | in | built |
 | `render/8 quarter-size pages to PNG at 150 dpi, 1 job, CLI` | pages · 8 | `tpdf render --jobs 1` | 171 → 32.5, rescaled from 20 A4 pages' 6 847 → 1 300; 5.26× | in | built |
 | `render/8 quarter-size pages to PNG at 150 dpi, 4 jobs, CLI` | pages · 8 | `tpdf render --jobs 4` | 43.6 → 10, rescaled from 20 A4 pages' 1 743 → 400; 4.35× | in | built |
+| `render/the substituted text page at 150 dpi, metric matching off` | pixels · 2 × 1240×1755 | `producer(1)`, the text page's text in unembedded standard-14 Helvetica, drawn through Liberation Sans as a host's provider's face; held before it is timed to draw through the face, reporting nothing and inking its glyphs | not in tier P's table; floor 1 | untimed | built |
+| `render/the substituted text page at 150 dpi, metric matching on` | pixels · 2 × 1240×1755 | the same page with the document's metric matching on, each glyph fitted to Helvetica's widths and drawn unhinted; held as the off page is, and to draw otherwise than it; the planning baseline, which has no metric matching, draws the off page in its place (`paired_with`) | not in tier P's table; floor 1 | untimed | built |
 | `render/the CJK page at 150 dpi, bundled face, first render, CLI` | pixels · 1240×1755 | `cjk_page()`: an A4 page of unembedded Adobe-Japan1 text under `UniJIS-UTF16-H`, drawn through Source Han Sans JP; `tpdf render` built with `cjk-fonts`, a process a call, so each call makes the face ready — its WOFF2 file unpacked — and inverts the collection's CMaps before it draws; held after its runs to one PNG of the page and no warning | not in tier P's table; floor 1; the planning baseline has no CJK face and no side; a target is the owner's (H-77) | untimed | built |
 | `render/the CJK page at 150 dpi, bundled face, second render` | pixels · 1240×1755 | the same page, opened once and drawn once untimed, so the face is ready and the collection inverted; held before it is timed to draw through the face, reporting nothing and inking its glyphs | the same | untimed | built |
 
@@ -1350,6 +1352,12 @@ own. Before its runs each holds its result to its size and its ink, the
 forced render to its grey. No run has timed them, so the named machine's entry
 names all three unmeasured and their window is *untimed*: RC-09.7b takes their
 figures, the first paired ratios among them, in the timing phase.
+
+The substituted text page here and the book in the layout group, each drawn
+with metric matching off and on, are the switch's price (FT-14.5a,
+`docs/design/metric-substitution.md`). No run has timed the four, so the named
+machine's entry names them unmeasured and their window is *untimed*: FT-14.5b
+takes their figures, in release and in debug, in the timing phase.
 
 **encode**
 
@@ -1462,6 +1470,8 @@ container's synthesised PDF is `doc.cos().bytes()`
 | --- | --- | --- | --- | --- | --- |
 | `layout/open and paginate <book> at 432x648 pt`, one for each of the nine | pages · n × the book's | each committed book, n opens a call: 18, 19 and 17 for `calibre-book-cover`, `calibre-book-nocover` and `pandoc-plates`, 86 for `kcc-fixed-layout`, 4 for the rest | 17–22 → 8; 2.12× | ×4 to ×86 | built |
 | `layout/render every page of <book> at 72 dpi`, nine | pages · n × the book's | the same, every page n times a call: 12, 15, 7, 32, 9, 9, 11, 5 and 13 in the order the nine are named below | twin (CLI 84–130); floor 1 | ×5 to ×32 | built |
+| `layout/paginate and render a book at 432x648 pt, metric matching off` | pages · 3 × 7 | `pandoc-book-cover.epub` opened at the default box with Liberation Serif as a host's provider's face, paginated and every page rendered at 72 dpi, three times a call; held before it is timed to render every page through the face, reporting nothing | not in tier P's table; floor 1 | untimed | built |
+| `layout/paginate and render a book at 432x648 pt, metric matching on` | pages · 3 × 7 | the same with the document's metric matching on, each glyph its standard faces lay out fitted to its width and drawn unhinted; held as the off book is, and to draw some page otherwise than it; the planning baseline, which has no metric matching, opens the book off in its place (`paired_with`) | not in tier P's table; floor 1 | untimed | built |
 | `layout/open and paginate the 30-chapter book` | pages · its count | `book(30)` | not measured → ≥ 1 000 pages/s; calibrated; relation ≤ 3.3 × 10 chapters | in | built |
 | `layout/render the 30-chapter book at 72 dpi` | pages · its count | `book(30)` | not measured → ≥ 300 pages/s; calibrated; the same relation | in | built |
 | `layout/open and paginate the 10-chapter book` | pages · 2 × its count | `book(10)` | the relation's other side | ×2 | built |

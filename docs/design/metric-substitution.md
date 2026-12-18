@@ -46,8 +46,8 @@ pinned render moves.
 - **Their order and their place** in the outline seam, which outputs draw
   them, and what an embedding of a fitted face draws (FT-12).
 - **The price, the default and the proof**: FT-14.5a's list of every pin the
-  switch moves and its timings, H-147's answer landed (FT-14.6), the speed row
-  (FT-14.7) and the corpus run (FT-14.9).
+  switch moves, FT-14.5b's timings, H-147's answer landed (FT-14.6), the speed
+  row (FT-14.7) and the corpus run (FT-14.9).
 
 ## Non-goals
 
@@ -329,6 +329,65 @@ render, with the switch off or on, since what it draws is its own program.
 FT-12's pinned fingerprints are taken with the switch off; whichever of FT-12
 and this row lands later carries the rule and its test.
 
+### The price
+
+What turning the switch on by default would move (FT-14.5a), in the default
+and `bundled-fonts` builds alike. Each of these pins holds a page that draws
+a glyph through a substituted face a transform reaches:
+
+| Suite | Pin | What moves |
+| --- | --- | --- |
+| `determinism.rs` | `epub`, the committed book drawn through `book_face` | its fingerprint, its 16-bit fingerprint, its SVG, its mark boxes and its command stream, and with them the banded, parallel, budgeted, warm, starved and 16-bit renders held to its fingerprint |
+| `hinting.rs` | `a_substituted_face_is_fitted_as_the_same_face_embedded_is` | a transformed substitute is drawn unhinted, so it no longer draws the bytes the same face embedded and hinted draws |
+| `surface_goldens.rs` | `visible-signature`, `html-page`, `markdown-page`, `fb2-page`, `svg-page` | the text, set at the standard faces' widths and drawn by `curvy_font`, is fitted to them |
+| `embed_missing.rs` | `a_rewritten_document_draws_as_its_provider_face_drew_it`, `a_cff_answer_is_embedded_as_type1c`, `each_width_mismatch_is_a_typed_warning`, `a_cff_faces_widths_are_set_too`, `a_symbol_page_draws_as_its_provider_face_drew_it`, `a_cff_face_drawn_by_name_is_written_with_its_names`, `a_composite_font_with_a_face_of_its_collection_draws_as_before` | the page drawn through the provider is transformed, and its rewrite draws the face as the pass embeds it, as the default path draws it, where *An embedding of a fitted face* writes the transforms in |
+
+Built with the `hyphenation` feature, which neither build carries,
+`determinism.rs`'s `hyphenation` moves as `epub` does, a book drawn through
+`book_face`. `determinism.rs`'s `substituted_cjk` and `substituted_symbols`
+draw through a substitute and hold: no transform's condition is met by a
+glyph they draw. Every other fingerprint, golden and pinned render holds,
+`substitute_fonts.rs` and the EPUB, HTML and Markdown suites' among them, and
+`render_goldens.rs` draws no substitute: its text is a face it embeds and a
+Type 3 font.
+
+`metric_substitution.rs`'s `the_listed_pins_are_the_ones_that_move`
+(`#[ignore]`d, with a `RAN` banner) draws every page the table and the two
+holding fixtures name, off and on, from the builders their suites draw them
+with, and fails where one moves otherwise than listed; each `determinism.rs`
+page it draws off is first held to the fingerprint that file commits. It is
+run in each build:
+
+```text
+cargo test -p tinker-pdf --test metric_substitution -- --ignored the_listed_pins_are_the_ones_that_move
+cargo test -p tinker-pdf --features bundled-fonts --test metric_substitution -- --ignored the_listed_pins_are_the_ones_that_move
+```
+
+A pin outside the table is found by turning `OpenOptions::default`'s
+`metric_matching` on and running the facade's suites that draw through a
+provider or a bundled face in both builds: a pin that fails is a row.
+
+**What it costs** is four bench operations, each pair the same work with
+the switch off and on, the on one `paired_with` the off one: the render
+group's `the substituted text page at 150 dpi, metric matching off` and `…
+on`, the text page's text in unembedded Helvetica drawn through Liberation
+Sans, and the layout group's `paginate and render a book at 432x648 pt,
+metric matching off` and `… on`, `pandoc-book-cover.epub` through Liberation
+Serif (`docs/design/performance.md`). Their figures are FT-14.5b's, in
+release and in debug, taken on the named machine with nothing else running
+(ruling 15) by fifteen runs of
+
+```text
+cargo bench -p tinker-pdf --bench render -- "metric matching"
+cargo bench -p tinker-pdf --bench layout -- "metric matching"
+cargo bench -p tinker-pdf --profile dev --bench render -- "metric matching"
+cargo bench -p tinker-pdf --profile dev --bench layout -- "metric matching"
+```
+
+(MS-04.10) and committed as ruling 16 says, the release figures to
+`benches/baseline.json`; the machine's entry names the four unmeasured, and
+this design records no figure.
+
 ## Milestones
 
 1. **FT-14.2, the fit, behind the switch.** Exit: `metric_substitution.rs`'s
@@ -351,13 +410,12 @@ and this row lands later carries the rule and its test.
    measured from the outline equals the descriptor's `/StemV` within this
    design's bound while the advance still equals `/Widths`; switch off,
    unchanged; default and `bundled-fonts` builds.
-4. **FT-14.5a, the price.** Exit: `metric_substitution.rs`'s
+4. **FT-14.5a, the price.** `metric_substitution.rs`'s
    `the_listed_pins_are_the_ones_that_move` (`#[ignore]`d, with a `RAN`
    banner) renders every listed page on and off and fails if a page outside
-   the list moves or one on it does not; the timings recorded with the command
-   that regenerates them. FT-14.5b takes the wall-clock figure in the timing
-   phase; its exit is the figure committed and `cargo xtask baseline` holding
-   it.
+   the list moves or one on it does not (*The price*). FT-14.5b takes the
+   wall-clock figures, in release and in debug, in the timing phase; its exit
+   is the figures committed and `cargo xtask baseline` holding them.
 5. **FT-14.6, H-147's answer.** The switch stays opt-in (ruling 23), and
    `tpdf` and the corpus runner's two face-bearing runs turn it on. Exit:
    `xtask`'s `the_face_bearing_runs_ask_for_metric_matching`; every test passes

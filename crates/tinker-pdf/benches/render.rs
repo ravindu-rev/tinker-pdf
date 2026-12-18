@@ -26,6 +26,13 @@
 //! colour glyphs, the write group's page (`support::colour`), which the
 //! planning baseline's arm sets in the face's outlines.
 //!
+//! The two substituted text page operations draw the text page's text in
+//! unembedded Helvetica through a host's face, Liberation Sans, with the
+//! document's metric matching off and on (FT-14.5a,
+//! `docs/design/metric-substitution.md`); the planning baseline, which has no
+//! metric matching, draws the page off in the on one's place, and no run has
+//! timed either, so the design's render table gives their window as untimed.
+//!
 //! The two CJK operations draw a page of unembedded CJK text through the
 //! bundled face (FT-01.11), which a process makes ready on its first request
 //! for it: its first render through the CLI, a process a call, and a second
@@ -42,6 +49,7 @@ mod support;
 use std::cell::LazyCell;
 use std::hint::black_box;
 use std::path::Path;
+use std::sync::Arc;
 
 use criterion::{criterion_group, criterion_main, BatchSize, Criterion};
 use support::cli::Cli;
@@ -51,7 +59,10 @@ use tinker_pdf::{
     write::{self, AppendOptions},
     CacheLimits, DisplayList, OpenOptions, Parallelism,
 };
-use tinker_pdf::{Bitmap, Document, Page, RenderOptions, RenderWarning, SampleCodec};
+use tinker_pdf::{
+    Bitmap, Document, FontProvider, Page, RenderOptions, RenderWarning, SampleCodec,
+    SimpleFontProvider,
+};
 #[cfg(not(tinker_planning_baseline))]
 use tinker_pdf::{CommandStream, ForcedColours, HardEdge, SeparationOptions, Separations};
 #[cfg(tinker_planning_baseline)]
@@ -276,6 +287,48 @@ fn renders(page: &Page, dpi: f64, times: u64) -> Per {
         Per::Pixels(pixels) => Per::Pixels(pixels * times),
         other => other,
     }
+}
+
+/// The substituted text page, `bytes`, opened with Liberation Sans as the
+/// host's provider and the document's metric matching `on` — off in the
+/// planning baseline, which has none — and its page: held before it is timed
+/// to draw through the face, reporting nothing and inking its glyphs, and,
+/// on, to draw otherwise than the page off does.
+fn substituted_page(bytes: &[u8], on: bool) -> Page {
+    let provider: Arc<dyn FontProvider> = Arc::new(SimpleFontProvider::new(inputs::liberation(
+        "LiberationSans-Regular.ttf",
+    )));
+    let opened = |matching: bool| {
+        let doc = Document::open(bytes.to_vec())
+            .expect("the substituted text page opens")
+            .with_fonts(Arc::clone(&provider));
+        #[cfg(not(tinker_planning_baseline))]
+        let doc = doc.with_metric_matching(matching);
+        #[cfg(tinker_planning_baseline)]
+        let _ = matching;
+        doc.page(0).expect("a page")
+    };
+    let page = opened(on);
+    let drawn = page.render(&RenderOptions::at_dpi(150.0));
+    assert!(
+        !drawn.warnings.contains(&RenderWarning::UnreadableFont),
+        "the substituted text page draws through the face: {:?}",
+        drawn.warnings
+    );
+    assert!(
+        inked(&drawn) > 50_000,
+        "the substituted text page inks its glyphs: {} pixels",
+        inked(&drawn)
+    );
+    #[cfg(not(tinker_planning_baseline))]
+    if on {
+        let off = opened(false).render(&RenderOptions::at_dpi(150.0));
+        assert!(
+            drawn.data != off.data,
+            "metric matching changes what the substituted text page draws"
+        );
+    }
+    page
 }
 
 /// A coverage row of the 250-path page: the page, held to its default
@@ -998,6 +1051,8 @@ fn render(c: &mut Criterion) {
     let cjk_bytes = LazyCell::new(|| stored("cjk.pdf", inputs::cjk_page));
     #[cfg(feature = "cjk-fonts")]
     let cjk_pdf = LazyCell::new(|| inputs::store().file("cjk.pdf", || cjk_bytes.clone()));
+
+    let substituted_bytes = LazyCell::new(|| stored("producer-1.pdf", || inputs::producer(1)));
 
     let mut group = Group::new(c, "render");
 
@@ -1972,6 +2027,39 @@ fn render(c: &mut Criterion) {
                 ])
             });
             op.after(move || assert_eight_pngs(&ran, &written, quarter_eight));
+        },
+    );
+
+    // ---- the substituted text page, metric matching off and on -----------
+
+    // FT-14.5a: `inputs::producer(1)`, the text page's text in unembedded
+    // standard-14 Helvetica, drawn through Liberation Sans with the
+    // document's metric matching off and on; on, each glyph is fitted to the
+    // width Helvetica's metrics state and drawn unhinted. Two calls an
+    // iteration, as the text page at 150 dpi makes, whose page draws the same
+    // text through a face it embeds.
+    group.operation(
+        "the substituted text page at 150 dpi, metric matching off",
+        |op| {
+            let page = substituted_page(&substituted_bytes, false);
+            op.per(renders(&page, 150.0, 2));
+            op.iter(move || {
+                for _ in 0..2 {
+                    black_box(page.render(&RenderOptions::at_dpi(150.0)));
+                }
+            });
+        },
+    );
+    group.operation(
+        "the substituted text page at 150 dpi, metric matching on",
+        |op| {
+            let page = substituted_page(&substituted_bytes, true);
+            op.per(renders(&page, 150.0, 2));
+            op.iter(move || {
+                for _ in 0..2 {
+                    black_box(page.render(&RenderOptions::at_dpi(150.0)));
+                }
+            });
         },
     );
 

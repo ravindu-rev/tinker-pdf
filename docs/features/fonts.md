@@ -3168,7 +3168,11 @@ corpora already vendored here. So every name stays on the list.
   `Outline::embolden`: a stem wider by twice the offset and a counter
   narrower by it, over contours of both windings, a counter that would turn
   inside out keeping its points, and curves' control points moving with their
-  contour.
+  contour. Its ignored `the_listed_pins_are_the_ones_that_move` draws every
+  pinned page the other suites draw through a substitute, from their own
+  builders (`tests/surface_support/`, `tests/embed_support/`,
+  `tests/render_support/`), off and on, and holds each to the design's list
+  of the pins the switch would move by default.
 - `crates/tinker-pdf-shape/tests/vertical.rs` — vertical shaping. The
   compiled `Vertical_Orientation` against the vendored file at every code
   point; a column of CJK, Latin and Mongolian cut by orientation, clusters

@@ -11,15 +11,30 @@
 //! and its SVG are held to a twin that embeds a face whose glyphs already
 //! have the transformed shapes, so the renderer and `to_svg` are seen drawing
 //! the transformed outline.
+//!
+//! It also prices the switch (FT-14.5a): every pinned page the other suites
+//! draw through a substituted face, drawn here off and on from the builders
+//! those suites draw them with, against the design's list of the pins that
+//! move.
 
+mod embed_support;
 mod matching_support;
+mod render_support;
+mod surface_support;
+mod written_support;
+
+use std::sync::Arc;
 
 use tinker_pdf::{
-    CommandKind, CommandStream, Document, Hinting, PixelRegion, RenderOptions, SvgOptions,
+    Bitmap, CommandKind, CommandStream, Document, Hinting, OpenOptions, PixelFormat, PixelRegion,
+    RenderOptions, SimpleFontProvider, SvgOptions,
 };
 use tinker_pdf_font::{glyf, Outline, Segment, Sfnt};
 
 use matching_support::{opened, page, rect, truetype, Descriptor, Face, Font, Glyph, Os2};
+use render_support::{curvy_font, symbol_face, symbols_page};
+#[cfg(feature = "cmap-predefined")]
+use render_support::{fallback_face, substituted_cjk_page};
 
 /// The em, in font units, of every face here.
 const EM: f64 = 1000.0;
@@ -830,4 +845,428 @@ fn a_regular_face_stands_in_for_a_bold_font_at_its_stem() {
     );
     let unchanged = outlines(&off);
     assert_eq!(extent(&unchanged[0].1), 0.18 - 0.1, "the switch off");
+}
+
+// ---- the price (FT-14.5a) ---------------------------------------------------
+
+/// A pinned page the switch is priced over (`docs/design/metric-substitution.md`,
+/// *The price*): the suite that pins it and the pin's name there, whether the
+/// list says the switch, on, moves it, and what the pin compares of the pages
+/// it draws through a substituted face, drawn with the switch off or on.
+///
+/// A pin that holds two renders to each other — a substitute to the face
+/// embedded, a page to its rewrite — draws the other side from a program the
+/// document embeds, which the switch never transforms; so the pin moves
+/// exactly where its substituted side does, and that side is what is drawn
+/// here.
+struct Priced {
+    /// The suite and the pin.
+    pin: &'static str,
+    /// Whether the list says the switch moves it.
+    moves: bool,
+    /// What the pin compares, with the switch as given.
+    drawn: fn(bool) -> Vec<Vec<u8>>,
+}
+
+/// The list, in the design's order: every pinned page the default and
+/// `bundled-fonts` builds draw through a substituted face.
+const PRICED: &[Priced] = &[
+    Priced {
+        pin: "determinism.rs `epub`",
+        moves: true,
+        drawn: epub_book,
+    },
+    #[cfg(feature = "cmap-predefined")]
+    Priced {
+        pin: "determinism.rs `substituted_cjk`",
+        moves: false,
+        drawn: substituted_cjk,
+    },
+    Priced {
+        pin: "determinism.rs `substituted_symbols`",
+        moves: false,
+        drawn: substituted_symbols,
+    },
+    Priced {
+        pin: "hinting.rs `a_substituted_face_is_fitted_as_the_same_face_embedded_is`",
+        moves: true,
+        drawn: hinted_sans,
+    },
+    Priced {
+        pin: "surface_goldens.rs `visible-signature`",
+        moves: true,
+        drawn: visible_signature,
+    },
+    Priced {
+        pin: "surface_goldens.rs `html-page`",
+        moves: true,
+        drawn: html_page,
+    },
+    Priced {
+        pin: "surface_goldens.rs `markdown-page`",
+        moves: true,
+        drawn: markdown_page,
+    },
+    Priced {
+        pin: "surface_goldens.rs `fb2-page`",
+        moves: true,
+        drawn: fb2_page,
+    },
+    Priced {
+        pin: "surface_goldens.rs `svg-page`",
+        moves: true,
+        drawn: svg_page,
+    },
+    Priced {
+        pin: "embed_missing.rs `a_rewritten_document_draws_as_its_provider_face_drew_it`",
+        moves: true,
+        drawn: rewritten_truetype,
+    },
+    Priced {
+        pin: "embed_missing.rs `a_cff_answer_is_embedded_as_type1c`",
+        moves: true,
+        drawn: rewritten_cff,
+    },
+    Priced {
+        pin: "embed_missing.rs `each_width_mismatch_is_a_typed_warning`",
+        moves: true,
+        drawn: mismatched_truetype,
+    },
+    Priced {
+        pin: "embed_missing.rs `a_cff_faces_widths_are_set_too`",
+        moves: true,
+        drawn: mismatched_cff,
+    },
+    Priced {
+        pin: "embed_missing.rs `a_symbol_page_draws_as_its_provider_face_drew_it`",
+        moves: true,
+        drawn: rewritten_symbols,
+    },
+    Priced {
+        pin: "embed_missing.rs `a_cff_face_drawn_by_name_is_written_with_its_names`",
+        moves: true,
+        drawn: rewritten_greek,
+    },
+    Priced {
+        pin: "embed_missing.rs `a_composite_font_with_a_face_of_its_collection_draws_as_before`",
+        moves: true,
+        drawn: rewritten_cid,
+    },
+];
+
+/// The fingerprint `determinism.rs` commits for its fixture `name`, read out
+/// of its `FINGERPRINTS` table, so that the page drawn here, the switch off,
+/// is held to be the page that file pins.
+fn committed_fingerprint(name: &str) -> &'static str {
+    const DETERMINISM: &str = include_str!("determinism.rs");
+    let table = DETERMINISM
+        .split_once("const FINGERPRINTS: &[(&str, &str)] = &[")
+        .and_then(|(_, rest)| rest.split_once("\n];"))
+        .map(|(table, _)| table)
+        .expect("determinism.rs's FINGERPRINTS");
+    table
+        .split_once(&format!("\"{name}\","))
+        .and_then(|(_, row)| row.split('"').nth(1))
+        .expect("the fixture's row")
+}
+
+/// `bitmap` hashed as `determinism.rs` hashes a fixture's page: its width and
+/// height, big-endian, then its samples.
+fn fixture_hash(bitmap: &Bitmap) -> String {
+    let mut input = Vec::with_capacity(bitmap.data.len() + 8);
+    input.extend_from_slice(&bitmap.width.to_be_bytes());
+    input.extend_from_slice(&bitmap.height.to_be_bytes());
+    input.extend_from_slice(&bitmap.data);
+    tinker_pdf_crypto::sha2::sha256(&input)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// What `determinism.rs` pins of page `at` of `document` — its render, its
+/// SVG and its command stream — with the switch `on`; off, its render held to
+/// the fingerprint the fixture `name` commits.
+fn fixture(name: &str, document: Document, at: u32, on: bool) -> Vec<Vec<u8>> {
+    let document = document.with_metric_matching(on);
+    let page = document.page(at).expect("the pinned page");
+    let bitmap = page.render(&RenderOptions::default());
+    if !on {
+        assert_eq!(
+            fixture_hash(&bitmap),
+            committed_fingerprint(name),
+            "{name}: the page drawn here is the page determinism.rs pins"
+        );
+    }
+    vec![
+        bitmap.data,
+        page.to_svg(&SvgOptions::default()).markup.into_bytes(),
+        page.command_stream(),
+    ]
+}
+
+/// `determinism.rs`'s `epub`: page 4 of the committed book at 432 by 648
+/// points, drawn by `book_face`, `curvy_font` as the host's provider.
+fn epub_book(on: bool) -> Vec<Vec<u8>> {
+    let book = include_bytes!("epub/pandoc-book-cover.epub").to_vec();
+    let options = OpenOptions::at_page(432.0, 648.0)
+        .with_fonts(Arc::new(SimpleFontProvider::new(curvy_font())));
+    let document = Document::open_with(book, &options).expect("the book opens");
+    fixture("epub", document, 3, on)
+}
+
+/// `determinism.rs`'s `substituted_cjk`: `render_support`'s page of composite
+/// fonts that embed nothing, drawn by `fallback_face` with its `cmap` and its
+/// `vert`.
+#[cfg(feature = "cmap-predefined")]
+fn substituted_cjk(on: bool) -> Vec<Vec<u8>> {
+    let face = SimpleFontProvider::new(fallback_face(true, true)).substituting_symbolic();
+    let options = OpenOptions::default().with_fonts(Arc::new(face));
+    let document = Document::open_with(substituted_cjk_page(), &options).expect("it opens");
+    fixture("substituted_cjk", document, 0, on)
+}
+
+/// `determinism.rs`'s `substituted_symbols`: `render_support`'s page of
+/// unembedded Symbol and ZapfDingbats fonts, drawn by `symbol_face`'s names.
+fn substituted_symbols(on: bool) -> Vec<Vec<u8>> {
+    let face = SimpleFontProvider::new(symbol_face(true, &[])).substituting_symbolic();
+    let options = OpenOptions::default().with_fonts(Arc::new(face));
+    let document = Document::open_with(symbols_page(), &options).expect("it opens");
+    fixture("substituted_symbols", document, 0, on)
+}
+
+/// Liberation Sans Regular, the face `hinting.rs` fits as a substitute.
+const SANS: &[u8] =
+    include_bytes!("../../tinker-pdf-font/data/liberation/LiberationSans-Regular.ttf");
+
+/// `hinting.rs`'s substitute pin, over the cells it draws: `a`, `e`, `g`, `H`,
+/// `o` and `s` of Liberation Sans at 9, 10 and 11 points, each origin at a
+/// fraction of a point, the font's `/Widths` the face's own advances, drawn
+/// hinted by the face's instructions in grey and in monochrome at 1x as a
+/// substitute for Arial; off, the bytes the same face embedded draws, which
+/// is what that pin holds.
+fn hinted_sans(on: bool) -> Vec<Vec<u8>> {
+    let sfnt = Sfnt::parse(SANS).expect("Liberation Sans parses");
+    let units = f64::from(sfnt.units_per_em);
+    let widths: Vec<f64> = (32u8..=126)
+        .map(|code| {
+            sfnt.glyph_for_char(char::from(code))
+                .and_then(|glyph| sfnt.advance(glyph))
+                .map_or(0.0, |advance| f64::from(advance) * 1000.0 / units)
+        })
+        .collect();
+    let fractions = [0.1, 0.2, 0.25, 0.4, 0.6, 0.75, 0.8, 0.9];
+    let mut content = String::new();
+    for (r, size) in [9.0, 10.0, 11.0].into_iter().enumerate() {
+        for (c, ch) in ['a', 'e', 'g', 'H', 'o', 's'].into_iter().enumerate() {
+            let x = 6.0 + 40.0 * c as f64 + fractions[(r + c) % fractions.len()];
+            let y = 400.0 - 34.0 - 40.0 * r as f64 + fractions[(r * 3 + c * 5) % fractions.len()];
+            content.push_str(&format!(
+                "BT /F0 {size} Tf 1 0 0 1 {x} {y} Tm ({ch}) Tj ET\n"
+            ));
+        }
+    }
+    let font = |base_font, program| Font {
+        base_font,
+        first_char: 32,
+        widths: &widths,
+        descriptor: Descriptor {
+            flags: 32,
+            cap_height: Some(729.0),
+            stem_v: 80.0,
+            ..Descriptor::default()
+        },
+        program,
+    };
+    let renders = |document: &Document| -> Vec<Vec<u8>> {
+        let page = document.page(0).expect("a page");
+        let grey = RenderOptions {
+            format: PixelFormat::Gray8,
+            hinting: Hinting::Font,
+            ..RenderOptions::default()
+        };
+        let monochrome = RenderOptions {
+            antialias: false,
+            ..grey.clone()
+        };
+        [grey, monochrome]
+            .iter()
+            .map(|options| page.render(options).data)
+            .collect()
+    };
+    let substituted = opened(
+        page(&font("Arial", None), &content, (250.0, 400.0)),
+        SANS.to_vec(),
+        on,
+    );
+    let drawn = renders(&substituted);
+    if !on {
+        let embedded = Document::open(page(
+            &font("LiberationSans", Some(SANS)),
+            &content,
+            (250.0, 400.0),
+        ))
+        .expect("it opens");
+        assert_eq!(
+            drawn,
+            renders(&embedded),
+            "off, the substitute is fitted as the face embedded is"
+        );
+    }
+    drawn
+}
+
+/// A surface golden's page with the switch as given: what
+/// `surface_goldens.rs` holds to its reviewed raster.
+fn surface(document: Document, on: bool) -> Vec<Vec<u8>> {
+    let document = document.with_metric_matching(on);
+    let page = document.page(0).expect("the page");
+    vec![page.render(&RenderOptions::default()).data]
+}
+
+fn visible_signature(on: bool) -> Vec<Vec<u8>> {
+    surface(surface_support::visible_signature(), on)
+}
+
+fn html_page(on: bool) -> Vec<Vec<u8>> {
+    surface(surface_support::html_page(), on)
+}
+
+fn markdown_page(on: bool) -> Vec<Vec<u8>> {
+    surface(surface_support::markdown_page(), on)
+}
+
+fn fb2_page(on: bool) -> Vec<Vec<u8>> {
+    surface(surface_support::fb2_page(), on)
+}
+
+fn svg_page(on: bool) -> Vec<Vec<u8>> {
+    surface(surface_support::svg_page(), on)
+}
+
+/// The pages `embed_missing.rs` draws with `program` as the host's provider
+/// before it rewrites them, with the switch as given: each its render with
+/// the defaults, what that file holds the rewrite's render to.
+fn before_the_rewrite(program: &[u8], pages: &[Vec<u8>], on: bool) -> Vec<Vec<u8>> {
+    let face = embed_support::provider(program.to_vec());
+    pages
+        .iter()
+        .map(|source| {
+            Document::open(source.clone())
+                .expect("it opens")
+                .with_fonts(Arc::clone(&face))
+                .with_metric_matching(on)
+                .page(0)
+                .expect("a page")
+                .render(&RenderOptions::default())
+                .data
+        })
+        .collect()
+}
+
+/// `embed_missing.rs`'s standard-14 page and unembedded TrueType page of
+/// "Hello World".
+fn hello_pages() -> Vec<Vec<u8>> {
+    vec![
+        embed_support::standard_page("Hello World"),
+        embed_support::truetype_page(&embed_support::sans(), "Hello World"),
+    ]
+}
+
+fn rewritten_truetype(on: bool) -> Vec<Vec<u8>> {
+    before_the_rewrite(&embed_support::sans().truetype(), &hello_pages(), on)
+}
+
+fn rewritten_cff(on: bool) -> Vec<Vec<u8>> {
+    let face = embed_support::sans();
+    let mut drawn = before_the_rewrite(&face.cff(), &hello_pages(), on);
+    drawn.extend(before_the_rewrite(&face.opentype_cff(), &hello_pages(), on));
+    drawn
+}
+
+/// `embed_missing.rs`'s face whose `A` and `B` are not as wide as the
+/// page's `/Widths` say.
+fn mismatched() -> embed_support::Face {
+    embed_support::sans()
+        .with_advance('A', 650)
+        .with_advance('B', 540)
+}
+
+/// The page those faces draw: "ABBA CAB" in an unembedded TrueType font
+/// with the metric face's widths.
+fn mismatched_page() -> Vec<Vec<u8>> {
+    vec![embed_support::truetype_page(
+        &embed_support::sans(),
+        "ABBA CAB",
+    )]
+}
+
+fn mismatched_truetype(on: bool) -> Vec<Vec<u8>> {
+    before_the_rewrite(&mismatched().truetype(), &mismatched_page(), on)
+}
+
+fn mismatched_cff(on: bool) -> Vec<Vec<u8>> {
+    before_the_rewrite(&mismatched().cff(), &mismatched_page(), on)
+}
+
+fn rewritten_symbols(on: bool) -> Vec<Vec<u8>> {
+    let pages = [
+        embed_support::symbol_page("abba"),
+        embed_support::dingbats_page("!\"!"),
+    ];
+    before_the_rewrite(&embed_support::symbols_face().truetype(), &pages, on)
+}
+
+fn rewritten_greek(on: bool) -> Vec<Vec<u8>> {
+    let pages = [embed_support::symbol_page("abba")];
+    before_the_rewrite(&embed_support::greek_face().cff(), &pages, on)
+}
+
+fn rewritten_cid(on: bool) -> Vec<Vec<u8>> {
+    let pages = [embed_support::cid_page("Japan1", &[34, 35, 36, 35])];
+    let face = embed_support::mincho();
+    let japan1 = embed_support::JAPAN1_ABC;
+    let mut drawn = before_the_rewrite(&face.cid_cff("Adobe", "Japan1", 6, &japan1), &pages, on);
+    drawn.extend(before_the_rewrite(
+        &face.opentype_cid_cff("Adobe", "Japan1", 6, &japan1),
+        &pages,
+        on,
+    ));
+    drawn
+}
+
+/// **The price** (FT-14.5a): every pinned page the list in
+/// `docs/design/metric-substitution.md` names, drawn with the switch off and
+/// on, moves exactly where the list says — a page it lists as holding that
+/// moves, or one it lists as moving that holds, fails this — and each page of
+/// `determinism.rs` drawn here off is the page that file's fingerprint pins.
+///
+/// Ignored: it prices a default the switch does not have (ruling 23 keeps
+/// it opt-in), so no pin it lists moves in any build, and it is run when the
+/// list is drawn up again.
+#[test]
+#[ignore = "prices the metric-matching switch: every listed pin drawn on and off"]
+fn the_listed_pins_are_the_ones_that_move() {
+    let mut wrong = Vec::new();
+    let mut moved = 0usize;
+    for priced in PRICED {
+        let moves = (priced.drawn)(false) != (priced.drawn)(true);
+        moved += usize::from(moves);
+        if moves != priced.moves {
+            wrong.push(format!(
+                "{}: listed as {}, and it {}",
+                priced.pin,
+                if priced.moves { "moving" } else { "holding" },
+                if moves { "moves" } else { "holds" }
+            ));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "the list is not what the switch moves:\n{}",
+        wrong.join("\n")
+    );
+    println!(
+        "metric-substitution: RAN {} pinned pages off and on, {moved} moved as listed",
+        PRICED.len()
+    );
 }

@@ -15,6 +15,12 @@
 //! thirty chapters, and the shorter operations repeated inside an iteration,
 //! their unit counting every call.
 //!
+//! The two metric-matching operations open a committed book with a host's
+//! face, Liberation Serif, paginate it and render every page, with the
+//! document's metric matching off and on (FT-14.5a,
+//! `docs/design/metric-substitution.md`); the planning baseline, which has no
+//! metric matching, opens the book off in the on one's place.
+//!
 //! The hyphenated book's operation needs the `hyphenation` feature's
 //! dictionaries, so the set is built with `--features hyphenation`
 //! (`docs/verification.md`, "The benches") and a build without it leaves that
@@ -31,7 +37,10 @@ use std::sync::Arc;
 use criterion::{criterion_group, criterion_main, Criterion};
 use support::cli::Cli;
 use support::{inputs, Group, Op, Per};
-use tinker_pdf::{Document, DocumentBuilder, FromHtml, OpenOptions, RenderOptions};
+use tinker_pdf::{
+    Document, DocumentBuilder, FontProvider, FromHtml, OpenOptions, RenderOptions, RenderWarning,
+    SimpleFontProvider,
+};
 
 /// The box a book is opened at here: the default, 432 × 648 pt.
 fn at_box() -> OpenOptions {
@@ -96,6 +105,60 @@ fn render<'d>(op: &mut Op<'d>, doc: impl Borrow<Document> + 'd, pages: u64, call
     op.iter(move || {
         for _ in 0..calls {
             black_box(render_every_page(doc.borrow()));
+        }
+    });
+}
+
+/// [`at_box`] with Liberation Serif as the host's provider and the
+/// document's metric matching `on`: off in the planning baseline, which has
+/// none.
+fn matched_box(on: bool) -> OpenOptions {
+    let provider: Arc<dyn FontProvider> = Arc::new(SimpleFontProvider::new(inputs::serif()));
+    let options = at_box().with_fonts(provider);
+    #[cfg(not(tinker_planning_baseline))]
+    let options = options.with_metric_matching(on);
+    #[cfg(tinker_planning_baseline)]
+    let _ = on;
+    options
+}
+
+/// `book` opened at [`matched_box`], paginated and every page rendered at
+/// 72 dpi, `calls` times: held before it is timed to render every page
+/// through the face, reporting nothing, and, on, to draw some page otherwise
+/// than the book off does.
+fn paginate_and_render<'d>(op: &mut Op<'d>, book: &'d Book, on: bool, calls: u64) {
+    let options = matched_box(on);
+    let opened = |options: &OpenOptions| {
+        Document::open_with(Arc::clone(&book.bytes), options).expect("the book opens")
+    };
+    let drawn = |doc: &Document| -> Vec<Vec<u8>> {
+        doc.pages()
+            .into_iter()
+            .map(|page| {
+                let bitmap = page.render(&RenderOptions::at_dpi(72.0));
+                assert!(
+                    !bitmap.warnings.contains(&RenderWarning::UnreadableFont),
+                    "the book draws through the face: {:?}",
+                    bitmap.warnings
+                );
+                bitmap.data
+            })
+            .collect()
+    };
+    let doc = opened(&options);
+    let pages = drawn(&doc);
+    assert_eq!(pages.len() as u64, book.pages, "every page renders");
+    #[cfg(not(tinker_planning_baseline))]
+    if on {
+        assert!(
+            pages != drawn(&opened(&matched_box(false))),
+            "metric matching changes what the book draws"
+        );
+    }
+    op.per(Per::Pages(calls * book.pages));
+    op.iter(move || {
+        for _ in 0..calls {
+            black_box(render_every_page(&opened(&options)));
         }
     });
 }
@@ -425,6 +488,21 @@ fn layout(c: &mut Criterion) {
     group.operation("render every page of pandoc-plates.epub at 72 dpi", |op| {
         render(op, opened(&pandoc_plates), pandoc_plates.pages, 13)
     });
+
+    // FT-14.5a: `pandoc-book-cover.epub` through Liberation Serif, opened
+    // and paginated and every page rendered, with the document's metric
+    // matching off and on; on, each glyph its standard faces lay out is
+    // fitted to its width and drawn unhinted. Three calls an iteration, 21
+    // pages, about the twenty pages the embedded-font book's render draws
+    // with its glyphs.
+    group.operation(
+        "paginate and render a book at 432x648 pt, metric matching off",
+        |op| paginate_and_render(op, &pandoc_book_cover, false, 3),
+    );
+    group.operation(
+        "paginate and render a book at 432x648 pt, metric matching on",
+        |op| paginate_and_render(op, &pandoc_book_cover, true, 3),
+    );
 
     // The generated books: a page a chapter, so thirty chapters against ten
     // is the linearity relation, each call's figure against the other's.

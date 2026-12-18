@@ -1,6 +1,8 @@
 //! The faces and pages the embedding pass is held with
 //! (`docs/design/font-embedding.md`): `embed_missing.rs` asks every question
-//! of them, and `determinism.rs` hashes what one rewrite of them writes.
+//! of them, `determinism.rs` hashes what one rewrite of them writes, and
+//! `metric_substitution.rs` draws the pages before the rewrite to price the
+//! metric-matching switch.
 //!
 //! Every face is assembled here byte by byte, as `substitute_fonts.rs`'s
 //! are, so the tests are the same on every target — `wasm32-wasip1` reads no
@@ -752,4 +754,82 @@ pub fn ink(bitmap: &Bitmap) -> usize {
         .chunks_exact(bitmap.components())
         .filter(|pixel| pixel[0] < 250)
         .count()
+}
+
+/// A page showing `text` in the standard Symbol font, which embeds nothing.
+pub fn symbol_page(text: &str) -> Vec<u8> {
+    font_page(
+        "/Type /Font /Subtype /Type1 /BaseFont /Symbol",
+        "",
+        &[],
+        &format!("BT /F0 24 Tf 12 30 Td ({text}) Tj ET"),
+    )
+}
+
+/// A page showing `text` in the standard ZapfDingbats font.
+pub fn dingbats_page(text: &str) -> Vec<u8> {
+    font_page(
+        "/Type /Font /Subtype /Type1 /BaseFont /ZapfDingbats",
+        "",
+        &[],
+        &format!("BT /F0 24 Tf 12 30 Td ({text}) Tj ET"),
+    )
+}
+
+/// A face for Symbol's `alpha` and `beta` and ZapfDingbats' `a1` and `a2`,
+/// reached as the substitute route reaches them: by the Unicode value the
+/// glyph lists give each name, through the face's (3,1) subtable.
+pub fn symbols_face() -> Face {
+    Face::covering("TinkerSymbols", "\u{3B1}\u{3B2}\u{2701}\u{2702}", 600)
+}
+
+/// A face whose CFF charset names Symbol's `alpha` and `beta` by those
+/// names, which a bare CFF is read by alone.
+pub fn greek_face() -> Face {
+    Face::covering("TinkerGreek", "\u{3B1}\u{3B2}", 600)
+        .named('\u{3B1}', "alpha")
+        .named('\u{3B2}', "beta")
+}
+
+/// A page showing `cids` through `Identity-H` under a composite font, object
+/// 4, whose descendant CIDFont, object 5, of the `Adobe`-`ordering`
+/// collection, embeds nothing — its descriptor is object 6 — and lays CID 35
+/// out half an em wide and every other CID a whole one.
+pub fn cid_page(ordering: &str, cids: &[u16]) -> Vec<u8> {
+    let codes: String = cids.iter().map(|cid| format!("{cid:04X}")).collect();
+    pdf(&[
+        object("<< /Type /Catalog /Pages 2 0 R >>"),
+        object("<< /Type /Pages /Count 1 /Kids [3 0 R] >>"),
+        object(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 320 80] \
+             /Resources << /Font << /F0 4 0 R >> >> /Contents 7 0 R >>",
+        ),
+        object(
+            "<< /Type /Font /Subtype /Type0 /BaseFont /KozMinPr6N-Regular \
+             /Encoding /Identity-H /DescendantFonts [5 0 R] >>",
+        ),
+        object(&format!(
+            "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /KozMinPr6N-Regular \
+             /CIDSystemInfo << /Registry (Adobe) /Ordering ({ordering}) /Supplement 6 >> \
+             /FontDescriptor 6 0 R /DW 1000 /W [35 [500]] >>"
+        )),
+        object(
+            "<< /Type /FontDescriptor /FontName /KozMinPr6N-Regular /Flags 4 \
+             /FontBBox [0 -120 1000 880] /ItalicAngle 0 /Ascent 880 /Descent -120 \
+             /CapHeight 740 /StemV 80 >>",
+        ),
+        stream(
+            "",
+            format!("BT /F0 24 Tf 12 30 Td <{codes}> Tj ET").as_bytes(),
+        ),
+    ])
+}
+
+/// The CIDs Adobe-Japan1 gives `A`, `B` and `C`.
+pub const JAPAN1_ABC: [u16; 3] = [34, 35, 36];
+
+/// A face of `A`, `B` and `C`, each glyph a whole em wide, which
+/// [`Face::cid_cff`] keys by [`JAPAN1_ABC`].
+pub fn mincho() -> Face {
+    Face::covering("TinkerMincho-Regular", "ABC", 1000)
 }
