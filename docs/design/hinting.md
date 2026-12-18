@@ -1215,10 +1215,13 @@ FT-04b's and FT-04a's, unchanged.
 
 A fitter that cannot fit a glyph answers `None`, and the glyph draws from its
 em outline as it does today, reported as FT-04b's *Failure* reports one.
-Stems, groups and regions are bounded — 96 stems (S4), 96 groups, and one
-region a `hintmask` or replacement — and a value that is not finite drops
-the stem or zone holding it, so no hint set loops or allocates past the
-outline it moves (ruling 1).
+Stems, groups and regions are bounded — 96 stems (S4), 96 groups, and at
+most one region an operator: a `hintmask` that changes the stems in force, a
+replacement, or a Type 1 stem declared after its region has drawn (R3), each
+reader's operation budget bounding the operators — a group's span moves by
+at most a pixel a counter (C7), and a value that is not finite drops the stem
+or zone holding it, so no hint set loops or allocates past the outline it
+moves (ruling 1).
 
 ### Milestones
 
