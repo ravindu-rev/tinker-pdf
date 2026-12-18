@@ -31,7 +31,7 @@
 //!
 //! # What the corpora are
 //!
-//! Six, because there are six things to pin. The shaping one drives the
+//! Seven, because there are seven things to pin. The shaping one drives the
 //! committed text-rendering-tests faces through [`Shaper::shape_text`], the
 //! entry point a consumer calls, and Hangul syllables through a face built
 //! here that covers their jamo and not them, and folds in every field of
@@ -51,15 +51,21 @@
 //! same (FT-07d.15). The variation one drives texts through a variable face
 //! built here — feature variations in `GSUB` and `GPOS`, `GDEF` deltas and an
 //! `HVAR` — as it stands and at instances across its design space, and folds
-//! in each instance's coordinates and the same (FT-07a.6).
+//! in each instance's coordinates and the same (FT-07a.6). The justification
+//! one justifies runs through a Latin face under a `JSTF` and an Arabic face
+//! kashida elongates (`Shaper::justify`) to a list of widths, and folds in
+//! each width, what the call took, by which priority and how many glyphs it
+//! inserted, and the same (FT-07e.4).
 //!
 //! The first two, the AAT sections and the vendored Graphite faces are
 //! `include_str!`/`include_bytes!` rather than read from disk, and the jamo
-//! face, the vertical faces, the AAT one, the synthetic Graphite ones and the
-//! variable one are built here byte by byte (the jamo and vertical ones by
-//! `column_face`, which `vertical.rs` shares, the Graphite ones by
-//! `graphite_face`, which `graphite.rs` shares, and the variable one by
-//! `variation_face`, which `synthetic.rs` and `variations.rs` share), because
+//! face, the vertical faces, the AAT one, the synthetic Graphite ones, the
+//! variable one and the justified ones are built here byte by byte (the jamo
+//! and vertical ones by `column_face`, which `vertical.rs` shares, the
+//! Graphite ones by `graphite_face`, which `graphite.rs` shares, the variable
+//! one by `variation_face`, which `synthetic.rs` and `variations.rs` share,
+//! and the justified ones by `justify_face`, which `justify.rs` shares),
+//! because
 //! the fourth target is `wasm32-wasip1` under wasmtime and it has no
 //! filesystem unless somebody remembers to grant one.
 
@@ -67,6 +73,7 @@ use std::collections::BTreeMap;
 
 use tinker_pdf_font::Sfnt;
 use tinker_pdf_shape::bidi::{BaseDirection, Paragraph};
+use tinker_pdf_shape::shape::itemize;
 use tinker_pdf_shape::{Orientation, Plans, Shaper, Tag};
 
 // The face assembler `vertical.rs` writes its columns' faces with.
@@ -1864,6 +1871,136 @@ fn varied() -> (String, usize, usize) {
     varied_with(None)
 }
 
+// --- the justification corpus (FT-07e.4) -------------------------------------
+
+// The `JSTF` writer and the faces `justify.rs` justifies its runs through.
+mod justify_face;
+
+/// One face of the justification corpus, its texts and the widths each is
+/// justified to.
+type JustifiedCase = (Vec<u8>, &'static [&'static str], &'static [i32]);
+
+/// The justification corpus: the Latin face `justify.rs` assembles, under a
+/// `JSTF` of every kind of priority — the ligature and the kerning disabled,
+/// the space widened, and a `JstfMax` of the space and `o` beside a
+/// contextual lookup it skips — and the Arabic face kashida elongates, plain,
+/// ligating lam and alef, joined by `curs` and under a `JSTF` that lists two
+/// extenders; each text justified to every width listed, shrinking and
+/// extending.
+fn justified_cases() -> Vec<JustifiedCase> {
+    use justify_face::{
+        arabic_extenders, arabic_face, empty_lookup, justified_face, latin_jstf, single_pos_lookup,
+        ArabicFace, PrioritySpec, LONG_EXTENDER, O, SHORT_EXTENDER, SPACE,
+    };
+    let priorities = vec![
+        PrioritySpec {
+            extension: [None, Some(vec![0]), None, None],
+            shrinkage: [None, None, Some(vec![3]), None],
+            ..PrioritySpec::default()
+        },
+        PrioritySpec {
+            extension: [None, None, None, Some(vec![0])],
+            ..PrioritySpec::default()
+        },
+        PrioritySpec {
+            extension: [Some(vec![1]), None, Some(vec![1]), None],
+            ..PrioritySpec::default()
+        },
+        PrioritySpec {
+            extension_max: Some(vec![
+                single_pos_lookup(SPACE, 360),
+                empty_lookup(7),
+                single_pos_lookup(O, 200),
+            ]),
+            ..PrioritySpec::default()
+        },
+    ];
+    const LATIN: &[&str] = &["office office", "o\u{301} o", "office", "coffee office"];
+    const LATIN_WIDTHS: &[i32] = &[-100, -50, 50, 90, 100, 299, 300, 301, 380, 1_000, 3_000];
+    const ARABIC: &[&str] = &[
+        "\u{0633}\u{0644}\u{0627}\u{0645} \u{0643}\u{062A}\u{0628}",
+        "\u{0633}\u{0644}\u{0627}\u{0645} \u{0633}\u{0644}\u{0627}\u{0645}",
+        "\u{062A}\u{0637}\u{0628}\u{064A}\u{0642} \u{0633}\u{0644}\u{0627}\u{0645}",
+        "\u{0633}\u{0644}\u{064E}\u{0627}\u{0645}",
+        "\u{0641}\u{064A} \u{062F}\u{0627}\u{0631}",
+        "\u{062A}\u{0628}\u{0643}\u{0645}",
+        "\u{0643}\u{062A}\u{0628} \u{0628}\u{0646}\u{062A}\u{0640}\u{0643}\u{0645}",
+    ];
+    const ARABIC_WIDTHS: &[i32] = &[-200, 100, 200, 400, 600, 1_000, 1_300, 1_400, 2_500];
+    vec![
+        (
+            justified_face(Some(latin_jstf(priorities))),
+            LATIN,
+            LATIN_WIDTHS,
+        ),
+        (arabic_face(&ArabicFace::default()), ARABIC, ARABIC_WIDTHS),
+        (
+            arabic_face(&ArabicFace {
+                ligature: true,
+                ..ArabicFace::default()
+            }),
+            ARABIC,
+            ARABIC_WIDTHS,
+        ),
+        (
+            arabic_face(&ArabicFace {
+                cursive: true,
+                ..ArabicFace::default()
+            }),
+            ARABIC,
+            ARABIC_WIDTHS,
+        ),
+        (
+            arabic_face(&ArabicFace {
+                jstf: Some(arabic_extenders(vec![SHORT_EXTENDER, LONG_EXTENDER])),
+                ..ArabicFace::default()
+            }),
+            ARABIC,
+            ARABIC_WIDTHS,
+        ),
+    ]
+}
+
+/// The justification fingerprint, how many glyphs went into it, how many
+/// extender glyphs kashida inserted, and how many runs a `JSTF` priority
+/// took width in: every run of every text of [`justified_cases`] shaped
+/// through its face and justified to each of its widths, each answer folded
+/// in with the width, what was taken, by which priority and how many glyphs
+/// were inserted.
+fn justified() -> (String, usize, usize, usize) {
+    let mut digest = Digest::new();
+    let (mut glyphs, mut inserted, mut prioritised) = (0usize, 0usize, 0usize);
+    for (bytes, texts, widths) in justified_cases() {
+        let face = Sfnt::parse(&bytes).expect("a face built here is a valid sfnt");
+        digest.bytes(&face.units_per_em.to_be_bytes());
+        let shaper = Shaper::new(&face);
+        for text in texts {
+            let paragraph = Paragraph::new(text, BaseDirection::Auto);
+            for run in itemize(text, &paragraph) {
+                let shaped = shaper.shape(text, &run);
+                for width in widths {
+                    let justified = shaper.justify(text, &run, &shaped, *width);
+                    digest.bytes(text.as_bytes());
+                    digest.i32(*width);
+                    digest.i32(justified.taken());
+                    match justified.priority() {
+                        Some(priority) => {
+                            digest.byte(1);
+                            digest.bytes(&len32(priority).to_be_bytes());
+                            prioritised += 1;
+                        }
+                        None => digest.byte(0),
+                    }
+                    digest.bytes(&len32(justified.inserted()).to_be_bytes());
+                    inserted += justified.inserted();
+                    glyphs += fold_run(&mut digest, &face, justified.run()).0;
+                }
+            }
+        }
+    }
+    (digest.finish(), glyphs, inserted, prioritised)
+}
+
 /// Every `(font, text)` a fixture names.
 fn cases(fixture: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
@@ -1987,6 +2124,14 @@ const GRAPHITE: &str = "76a1a929bf2f00a2";
 /// computed.
 const VARIED: &str = "75415c749c5ed69b";
 
+/// The justification fingerprint (FT-07e.4): [`justified`]'s corpus, the
+/// Latin face's runs justified by its `JSTF` and the Arabic face's elongated
+/// by kashida, each to every width its case lists. A run's output, recorded
+/// where Linux and `wasm32-wasip1` agree on it; a move fails
+/// `justified_shaping_is_stable_across_targets` alone, which prints the
+/// value it computed.
+const JUSTIFIED: &str = "0ea78472873cc454";
+
 /// The least each corpus may produce before its fingerprint means anything.
 ///
 /// `determinism.rs`'s `least_ink`, transposed: a corpus that shaped nothing
@@ -2020,6 +2165,14 @@ const LEAST_GRAPHITE_CHANGED: usize = 40;
 const LEAST_VARIED_GLYPHS: usize = 238;
 /// See [`LEAST_VARIED_GLYPHS`].
 const LEAST_VARIED_MOVED: usize = 191;
+/// The justification corpus's floors: the glyphs its justified runs hold,
+/// the extender glyphs kashida inserted, and the runs a `JSTF` priority took
+/// width in.
+const LEAST_JUSTIFIED_GLYPHS: usize = 2_716;
+/// See [`LEAST_JUSTIFIED_GLYPHS`].
+const LEAST_JUSTIFIED_INSERTED: usize = 568;
+/// See [`LEAST_JUSTIFIED_GLYPHS`].
+const LEAST_JUSTIFIED_PRIORITIES: usize = 39;
 
 #[test]
 fn shaping_is_stable_across_targets() {
@@ -2174,6 +2327,46 @@ fn varied_shaping_is_stable_across_targets() {
         fingerprint, VARIED,
         "varied shaping moved. If that was deliberate, update this constant in \
          the same commit and say what changed; if two targets disagree, the \
+         constant is not the thing to change"
+    );
+}
+
+/// **Justified shaping is stable across targets** (FT-07e.4): the
+/// justification corpus's runs justified through [`justified_cases`]' faces —
+/// a `JSTF`'s priorities re-shaping a run, a `JstfMax` scaled to the width
+/// left, and kashida inserting tatweels and listed extenders at the joins its
+/// ranking puts first — hash to [`JUSTIFIED`], after checking that they
+/// justified what they claim: the glyphs, the extenders inserted and the runs
+/// a priority took width in, since a call that stopped justifying hashes as
+/// stably as one that justifies. Justified twice in one process, it hashes
+/// the same. [`SHAPING`] and [`BIDI`] are not moved by it: a move in either
+/// is a finding.
+#[test]
+fn justified_shaping_is_stable_across_targets() {
+    let (fingerprint, glyphs, inserted, prioritised) = justified();
+    assert!(
+        glyphs >= LEAST_JUSTIFIED_GLYPHS,
+        "the justification corpus produced {glyphs} glyphs, fewer than the \
+         {LEAST_JUSTIFIED_GLYPHS} it is supposed to: it is measuring less than \
+         it claims, and its fingerprint is not evidence about anything until \
+         that is fixed"
+    );
+    assert!(
+        inserted >= LEAST_JUSTIFIED_INSERTED && prioritised >= LEAST_JUSTIFIED_PRIORITIES,
+        "the justification corpus inserted {inserted} extenders and took width \
+         by a priority in {prioritised} runs, fewer than the \
+         {LEAST_JUSTIFIED_INSERTED} and {LEAST_JUSTIFIED_PRIORITIES} its \
+         kashida and its priorities take"
+    );
+    assert_eq!(
+        justified(),
+        (fingerprint.clone(), glyphs, inserted, prioritised),
+        "justified again"
+    );
+    assert_eq!(
+        fingerprint, JUSTIFIED,
+        "justified shaping moved. If that was deliberate, update this constant \
+         in the same commit and say what changed; if two targets disagree, the \
          constant is not the thing to change"
     );
 }

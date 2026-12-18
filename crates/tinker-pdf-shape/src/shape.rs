@@ -75,6 +75,7 @@ use crate::common::Tag;
 use crate::graphite::{self, FeatureValues, Features, Languages, Refusal};
 use crate::indic;
 use crate::jstf::{self, JstfLangSys, JstfMax, LookupChanges, Mode};
+use crate::kashida;
 use crate::limits::Limits;
 use crate::read::Bytes;
 use crate::unicode::{self, Script};
@@ -359,6 +360,11 @@ pub struct ShapedRun {
     units_per_em: u16,
     text: Range<usize>,
     warnings: Vec<Warning>,
+    /// The glyphs a cursive attachment (`GPOS` type 3) joined, as pairs of
+    /// positions in [`ShapedRun::glyphs`], the lower first: a join a justify
+    /// call's kashida does not elongate (`docs/design/shaping.md`,
+    /// *Kashida*). Empty for a run no `curs` lookup joined.
+    joined: Vec<(u32, u32)>,
 }
 
 impl ShapedRun {
@@ -445,6 +451,7 @@ pub struct Justified {
     run: ShapedRun,
     taken: i32,
     priority: Option<usize>,
+    inserted: usize,
 }
 
 impl Justified {
@@ -474,6 +481,13 @@ impl Justified {
     #[must_use]
     pub fn priority(&self) -> Option<usize> {
         self.priority
+    }
+
+    /// How many extender glyphs kashida inserted, each marked
+    /// [`ShapedGlyph::inserted`] in the run.
+    #[must_use]
+    pub fn inserted(&self) -> usize {
+        self.inserted
     }
 }
 
@@ -507,6 +521,21 @@ impl Pending<'_> {
     /// `buffer` — this run's, or one a `JstfMax` moved — its positioning
     /// finished as this run's is, with `warnings`.
     fn finish_with(&self, mut buffer: Buffer, warnings: Vec<Warning>) -> ShapedRun {
+        // The cursive joins, read before the finish resolves them.
+        let mut joined: Vec<(u32, u32)> = Vec::new();
+        for at in 0..buffer.len() {
+            let props = buffer.props(at);
+            let Some(step) = props.attached_to.filter(|_| props.attached_cursively) else {
+                continue;
+            };
+            let to = i64::try_from(at).unwrap_or(i64::MAX) + i64::from(step);
+            let (Ok(from), Ok(to)) = (u32::try_from(at), u32::try_from(to)) else {
+                continue;
+            };
+            if usize::try_from(to).is_ok_and(|to| to < buffer.len()) {
+                joined.push((from.min(to), from.max(to)));
+            }
+        }
         if let Some(marks) = self.marks {
             crate::finish_positioning(&mut buffer, marks);
         }
@@ -519,6 +548,7 @@ impl Pending<'_> {
             units_per_em: self.units_per_em,
             text: self.text.clone(),
             warnings,
+            joined,
         }
     }
 
@@ -1577,8 +1607,21 @@ impl<'a> Shaper<'a> {
     /// once, and at most [`Limits::max_jstf_priorities`] of them a call, the
     /// rest named ([`Warning::JstfPriorityBudgetExceeded`]).
     ///
-    /// The run comes back as it was asked about, taking nothing, where the
-    /// face has no `JSTF`, or none for the run's script, where `width` is
+    /// **Kashida** then takes what the priorities left of a positive width,
+    /// in a run that joins (`docs/design/shaping.md`, *Kashida:
+    /// opportunities and their ranking*): extender glyphs — the script's
+    /// `JSTF` `ExtenderGlyph`s, or the face's tatweel — inserted at the joins
+    /// the ranking puts first, one elongation a word and each within an em,
+    /// after every glyph of the first letter's cluster, its marks included,
+    /// at no join a ligature or a cursive attachment makes. Each takes its
+    /// advance at the run's instance and no offset, is marked
+    /// [`ShapedGlyph::inserted`] and carries the cluster of the glyph before
+    /// it; [`Limits::max_glyphs`] bounds them, the first refused named
+    /// ([`Warning::KashidaBudgetExceeded`]).
+    ///
+    /// The run comes back as it was asked about, taking nothing, where
+    /// neither takes any — a face with no `JSTF`, or none for the run's
+    /// script, and no extender, a run that does not join — where `width` is
     /// zero, and for a run shaped through Graphite passes or standing
     /// upright in a column.
     #[must_use]
@@ -1636,35 +1679,111 @@ impl<'a> Shaper<'a> {
                 }
             }
         }
-        match best {
-            Some((taken, priority, mut justified))
+        let (mut justified, mut taken, priority) = match best {
+            Some((taken, priority, justified))
                 if i64::from(taken) * i64::from(width.signum()) > 0 =>
             {
-                justified.warn_all(warnings);
-                Justified {
-                    run: justified,
-                    taken,
-                    priority: Some(priority),
-                }
+                (justified, taken, Some(priority))
             }
-            _ => {
-                let mut unchanged = shaped.clone();
-                unchanged.warn_all(warnings);
-                Justified {
-                    run: unchanged,
-                    taken: 0,
-                    priority: None,
+            _ => (shaped.clone(), 0, None),
+        };
+        // Kashida takes what is left, in a run that joins.
+        let mut inserted = 0usize;
+        let slice = text.get(run.text.clone()).unwrap_or("");
+        let left = width.saturating_sub(taken);
+        if justifies && width > 0 && left > 0 && arabic::joins(slice) {
+            let limits = self
+                .limits
+                .unwrap_or_else(|| Limits::for_glyphs(shaped.glyphs().len()));
+            let extenders = self.extenders(run, &limits);
+            if !extenders.is_empty() {
+                let opportunities = kashida::opportunities(
+                    slice,
+                    run.text.start,
+                    &justified.glyphs,
+                    &justified.joined,
+                );
+                let filled = kashida::fill(
+                    &justified.glyphs,
+                    &opportunities,
+                    &extenders,
+                    i32::from(self.face.units_per_em),
+                    left,
+                    limits.max_glyphs,
+                );
+                // A cursive pair's positions, past the glyphs inserted before
+                // each: an inserted glyph never stands inside one.
+                let shift = |at: u32| {
+                    let before = filled
+                        .inserted
+                        .iter()
+                        .enumerate()
+                        .take_while(|(n, place)| {
+                            usize::try_from(at).is_ok_and(|at| **place <= at + n)
+                        })
+                        .count();
+                    at.saturating_add(u32::try_from(before).unwrap_or(u32::MAX))
+                };
+                for pair in &mut justified.joined {
+                    *pair = (shift(pair.0), shift(pair.1));
                 }
+                if let Some((glyph, cluster)) = filled.refused {
+                    warnings.push(Warning::KashidaBudgetExceeded { glyph, cluster });
+                }
+                inserted = filled.inserted.len();
+                taken = taken.saturating_add(filled.taken);
+                justified.glyphs = filled.glyphs;
             }
+        }
+        justified.warn_all(warnings);
+        Justified {
+            run: justified,
+            taken,
+            priority,
+            inserted,
         }
     }
 
-    /// The `JSTF` language system a run is justified by: its script's — the
-    /// tag the run's `GSUB` resolves its script to, its `GPOS`'s where the
-    /// face has no `GSUB`, and where it has neither, the first of the
-    /// script's tags the `JSTF` holds — and within it the language
-    /// [`Shaper::with_language`] names, or the default.
-    fn jstf_lang_sys(&self, run: &Run) -> Option<JstfLangSys<'a>> {
+    /// The extender glyphs a run's kashida inserts, each with its advance at
+    /// the run's instance, the longest first and the lower glyph id on a tie:
+    /// the `ExtenderGlyph` table of the run's script's `JstfScript`, where it
+    /// lists a glyph with an advance, and otherwise the face's glyph for
+    /// U+0640 TATWEEL, which joins on both sides; none for a face with
+    /// neither.
+    fn extenders(&self, run: &Run, limits: &Limits) -> Vec<(u16, i32)> {
+        let (placed, _) = self.layout.at(self.coordinates, limits);
+        let mut advances = Advances::at(self.face, placed.coordinates(), placed.axes(), limits);
+        let listed: Vec<u16> = self
+            .jstf_script(run)
+            .and_then(|script| script.extender_glyphs())
+            .map(|glyphs| (0..glyphs.len()).filter_map(|at| glyphs.get(at)).collect())
+            .unwrap_or_default();
+        let mut extenders: Vec<(u16, i32)> = listed
+            .into_iter()
+            .filter(|glyph| *glyph != 0)
+            .map(|glyph| (glyph, advances.of(glyph)))
+            .filter(|(_, advance)| *advance > 0)
+            .collect();
+        if extenders.is_empty() {
+            if let Some(tatweel) = self.face.glyph_for_char('\u{0640}').filter(|g| *g != 0) {
+                let advance = advances.of(tatweel);
+                if advance > 0 {
+                    extenders.push((tatweel, advance));
+                }
+            }
+        }
+        crate::sort::by_key(&mut extenders, |(glyph, advance)| {
+            (core::cmp::Reverse(*advance), *glyph)
+        });
+        extenders.dedup();
+        extenders
+    }
+
+    /// The `JSTF` script a run is justified by: the tag the run's `GSUB`
+    /// resolves its script to, its `GPOS`'s where the face has no `GSUB`,
+    /// and where it has neither, the first of the script's tags the `JSTF`
+    /// holds.
+    fn jstf_script(&self, run: &Run) -> Option<jstf::JstfScript<'a>> {
         let jstf = self.layout.jstf()?;
         let tag = match self.layout.gsub().or(self.layout.gpos()) {
             Some(table) => self.script_tag(table, run.script),
@@ -1676,7 +1795,14 @@ impl<'a> Shaper<'a> {
                 .find(|tag| jstf.find(*tag).is_some())
                 .unwrap_or(Tag::DEFAULT_SCRIPT),
         };
-        jstf.find(tag)?.lang_sys(self.language)
+        jstf.find(tag)
+    }
+
+    /// The `JSTF` language system a run is justified by: its script's
+    /// ([`Shaper::jstf_script`]), and within it the language
+    /// [`Shaper::with_language`] names, or the default.
+    fn jstf_lang_sys(&self, run: &Run) -> Option<JstfLangSys<'a>> {
+        self.jstf_script(run)?.lang_sys(self.language)
     }
 
     /// [`Shaper::shape`] up to the end of its positioning lookups, a run
@@ -2051,6 +2177,7 @@ impl<'a> Shaper<'a> {
             units_per_em: self.face.units_per_em,
             text: run.text.clone(),
             warnings,
+            joined: Vec::new(),
         }
     }
 

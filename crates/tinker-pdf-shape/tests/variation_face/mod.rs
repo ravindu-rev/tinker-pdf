@@ -2,8 +2,9 @@
 //! feature variations and deltas to tables a test wrote, `variations.rs`,
 //! which shapes whole variable faces at instances, and `fingerprints.rs`,
 //! which hashes such runs on every target (`docs/design/shaping.md`,
-//! *Variation-aware shaping*); and `justify.rs`, which gives such a face a
-//! `JSTF` to justify its runs by (*Justification*).
+//! *Variation-aware shaping*); and `justify_face`, which writes the faces
+//! `justify.rs` and `fingerprints.rs` justify runs through, a `JSTF` among
+//! their tables (*Justification*).
 //!
 //! Every table is written here byte by byte from OpenType 1.9.1's layouts —
 //! *OpenType Layout Common Table Formats*' `FeatureVariations`, the item

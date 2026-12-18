@@ -140,6 +140,47 @@ pub enum JoiningType {
     U,
 }
 
+/// The `Joining_Group` values kashida's ranking reads
+/// (`docs/design/shaping.md`, *Kashida: opportunities and their ranking*):
+/// Beh's skeleton — `BEH`, `NOON` and `YEH` — the six groups a join after it
+/// is never elongated before, and the six it is approved or authorised
+/// before. Every other group is the absence of a row, as with
+/// [`GeneralClass`]: [`joining_group`] answers `None` for a letter of none of
+/// the fifteen. The names are the UCD's, in title case.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum JoiningGroup {
+    /// `AIN`: ain and ghain.
+    Ain,
+    /// `ALEF`.
+    Alef,
+    /// `BEH`: beh, teh, theh and their kin.
+    Beh,
+    /// `DAL`: dal and thal.
+    Dal,
+    /// `FEH`.
+    Feh,
+    /// `HAH`: hah, jeem and khah.
+    Hah,
+    /// `KAF`.
+    Kaf,
+    /// `LAM`.
+    Lam,
+    /// `NOON`.
+    Noon,
+    /// `QAF`.
+    Qaf,
+    /// `REH`: reh and zain.
+    Reh,
+    /// `SAD`: sad and dad.
+    Sad,
+    /// `SEEN`: seen and sheen.
+    Seen,
+    /// `TAH`: tah and zah.
+    Tah,
+    /// `YEH`.
+    Yeh,
+}
+
 /// `Indic_Syllabic_Category`: what a character *is*, in a Brahmic script.
 ///
 /// The names are the UCD's own, minus their underscores. The Universal Shaping
@@ -1068,11 +1109,19 @@ pub fn script(c: char) -> Script {
 ///
 /// `U` — Non_Joining — for everything the vendored file does not list, which
 /// is its own `@missing` line and therefore every character outside the
-/// cursive scripts. See `build.rs` for why the derived file is read rather
-/// than `ArabicShaping.txt`.
+/// cursive scripts. See `build.rs` for why the derived file is read for it
+/// rather than `ArabicShaping.txt`, which is read for [`joining_group`].
 #[must_use]
 pub fn joining_type(c: char) -> JoiningType {
     lookup(JOINING, c as u32, JoiningType::U)
+}
+
+/// A character's `Joining_Group`, from the vendored `ArabicShaping.txt`,
+/// where it is one of the fifteen [`JoiningGroup`] names; `None` for every
+/// other character.
+#[must_use]
+pub fn joining_group(c: char) -> Option<JoiningGroup> {
+    find(JOINING_GROUP, c as u32)
 }
 
 /// A character's `Indic_Syllabic_Category`.
@@ -1156,6 +1205,40 @@ mod tests {
         /// How many class comparisons [`super::canonical_order`] made on this
         /// thread.
         pub(super) static COMPARISONS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// The groups kashida's ranking reads are `ArabicShaping.txt`'s field 3
+    /// for the letters the file lists, a letter of another group has none —
+    /// `MEEM`, `FARSI YEH`, keheh's `GAF` — and so has tatweel, of
+    /// `No_Joining_Group`, and a letter of no cursive script.
+    #[test]
+    fn the_joining_groups_kashida_reads_are_the_files() {
+        use super::{joining_group, JoiningGroup};
+        for (c, group) in [
+            ('\u{0627}', JoiningGroup::Alef),
+            ('\u{0628}', JoiningGroup::Beh),
+            ('\u{062A}', JoiningGroup::Beh),
+            ('\u{062D}', JoiningGroup::Hah),
+            ('\u{062F}', JoiningGroup::Dal),
+            ('\u{0631}', JoiningGroup::Reh),
+            ('\u{0633}', JoiningGroup::Seen),
+            ('\u{0634}', JoiningGroup::Seen),
+            ('\u{0635}', JoiningGroup::Sad),
+            ('\u{0637}', JoiningGroup::Tah),
+            ('\u{0639}', JoiningGroup::Ain),
+            ('\u{0641}', JoiningGroup::Feh),
+            ('\u{0642}', JoiningGroup::Qaf),
+            ('\u{0643}', JoiningGroup::Kaf),
+            ('\u{0644}', JoiningGroup::Lam),
+            ('\u{0646}', JoiningGroup::Noon),
+            ('\u{0649}', JoiningGroup::Yeh),
+            ('\u{064A}', JoiningGroup::Yeh),
+        ] {
+            assert_eq!(joining_group(c), Some(group), "{c:?}");
+        }
+        for c in ['\u{0645}', '\u{06CC}', '\u{06A9}', '\u{0640}', 'a'] {
+            assert_eq!(joining_group(c), None, "{c:?}");
+        }
     }
 
     #[test]

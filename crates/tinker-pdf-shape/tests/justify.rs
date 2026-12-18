@@ -3,13 +3,16 @@
 //! through the shaper's justify call.
 //!
 //! No face this repository carries has a `JSTF`, so every table here is
-//! written by the builder below from the chapter's field lists (OpenType
-//! 1.9.1's `JSTF` chapter, the text ISO/IEC 14496-22 holds), and every
-//! expected value is the one the builder was handed, or one the test
-//! computes from the advances and adjustments it wrote — never one the
-//! reader or the shaper computed.
+//! written by `justify_face`'s builder from the chapter's field lists
+//! (OpenType 1.9.1's `JSTF` chapter, the text ISO/IEC 14496-22 holds), and
+//! every expected value is the one the builder was handed, or one the test
+//! computes from the advances and adjustments it wrote and from the
+//! design's kashida ranking — never one the reader or the shaper computed.
 
+mod justify_face;
 mod variation_face;
+
+use justify_face::*;
 
 use tinker_pdf_font::Sfnt;
 use tinker_pdf_shape::bidi::{BaseDirection, Paragraph};
@@ -18,197 +21,6 @@ use tinker_pdf_shape::{
     Buffer, Change, Jstf, JstfLangSys, JstfPriority, JstfScript, Justified, Layout, Limits,
     MarkWidths, Mode, ShapedRun, Shaper, Table, Tag, Warning,
 };
-
-fn push16(out: &mut Vec<u8>, value: u16) {
-    out.extend_from_slice(&value.to_be_bytes());
-}
-
-fn push_i16(out: &mut Vec<u8>, value: i16) {
-    out.extend_from_slice(&value.to_be_bytes());
-}
-
-fn offset(at: usize) -> u16 {
-    u16::try_from(at).expect("a test table fits Offset16")
-}
-
-/// A `SinglePos` lookup (`GPOS` lookup type 1) of one format 1 subtable that
-/// adds `x_advance` to `glyph`: the form a `JstfMax` lookup takes, as the
-/// chapter's Example 4 writes one.
-fn single_pos_lookup(glyph: u16, x_advance: i16) -> Vec<u8> {
-    let mut out = Vec::new();
-    push16(&mut out, 1); // lookupType: SinglePos
-    push16(&mut out, 0); // lookupFlag
-    push16(&mut out, 1); // subTableCount
-    push16(&mut out, 8); // subtableOffsets[0]
-                         // SinglePosFormat1, at 8.
-    push16(&mut out, 1); // format
-    push16(&mut out, 8); // coverageOffset, from the subtable
-    push16(&mut out, 0x0004); // valueFormat: XAdvance
-    push_i16(&mut out, x_advance);
-    // CoverageFormat1, at 16.
-    push16(&mut out, 1);
-    push16(&mut out, 1);
-    push16(&mut out, glyph);
-    out
-}
-
-/// A lookup of another type with no subtables, so that a `JstfMax` holding a
-/// kind the chapter excludes reads back as that kind.
-fn empty_lookup(kind: u16) -> Vec<u8> {
-    let mut out = Vec::new();
-    push16(&mut out, kind);
-    push16(&mut out, 0);
-    push16(&mut out, 0);
-    out
-}
-
-/// One priority as a test states it: the eight modification lists, in the
-/// chapter's order — `GSUB` shrinkage enable and disable, `GPOS` shrinkage
-/// enable and disable, then the same four for extension — and the two
-/// `JstfMax` tables' lookups. `None` writes a NULL offset.
-#[derive(Clone, Debug, Default)]
-struct PrioritySpec {
-    shrinkage: [Option<Vec<u16>>; 4],
-    shrinkage_max: Option<Vec<Vec<u8>>>,
-    extension: [Option<Vec<u16>>; 4],
-    extension_max: Option<Vec<Vec<u8>>>,
-}
-
-/// A `JstfModList`: a count and the lookup indices.
-fn mod_list(lookups: &[u16]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push16(&mut out, u16::try_from(lookups.len()).expect("few"));
-    for lookup in lookups {
-        push16(&mut out, *lookup);
-    }
-    out
-}
-
-/// A `JstfMax`: a count, the offsets, then the lookups, each offset measured
-/// from the `JstfMax` table.
-fn jstf_max(lookups: &[Vec<u8>]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push16(&mut out, u16::try_from(lookups.len()).expect("few"));
-    let mut at = 2 + 2 * lookups.len();
-    for lookup in lookups {
-        push16(&mut out, offset(at));
-        at += lookup.len();
-    }
-    for lookup in lookups {
-        out.extend_from_slice(lookup);
-    }
-    out
-}
-
-/// A `JstfPriority`: its ten offsets, then the tables they name, each
-/// measured from the priority.
-fn priority(spec: &PrioritySpec) -> Vec<u8> {
-    let mut children: Vec<Option<Vec<u8>>> = Vec::new();
-    for list in &spec.shrinkage {
-        children.push(list.as_ref().map(|l| mod_list(l)));
-    }
-    children.push(spec.shrinkage_max.as_ref().map(|m| jstf_max(m)));
-    for list in &spec.extension {
-        children.push(list.as_ref().map(|l| mod_list(l)));
-    }
-    children.push(spec.extension_max.as_ref().map(|m| jstf_max(m)));
-    let mut out = Vec::new();
-    let mut body = Vec::new();
-    for child in &children {
-        match child {
-            Some(bytes) => {
-                push16(&mut out, offset(20 + body.len()));
-                body.extend_from_slice(bytes);
-            }
-            None => push16(&mut out, 0),
-        }
-    }
-    out.extend(body);
-    out
-}
-
-/// A `JstfLangSys`: the priority count, the offsets, then the priorities,
-/// each measured from the language system.
-fn lang_sys(priorities: &[PrioritySpec]) -> Vec<u8> {
-    let bodies: Vec<Vec<u8>> = priorities.iter().map(priority).collect();
-    let mut out = Vec::new();
-    push16(&mut out, u16::try_from(bodies.len()).expect("few"));
-    let mut at = 2 + 2 * bodies.len();
-    for body in &bodies {
-        push16(&mut out, offset(at));
-        at += body.len();
-    }
-    for body in bodies {
-        out.extend(body);
-    }
-    out
-}
-
-/// One script as a test states it.
-#[derive(Clone, Debug, Default)]
-struct ScriptSpec {
-    tag: [u8; 4],
-    extenders: Option<Vec<u16>>,
-    default: Option<Vec<PrioritySpec>>,
-    languages: Vec<([u8; 4], Vec<PrioritySpec>)>,
-}
-
-/// A `JstfScript`: the extender offset, the default language system's, the
-/// record count and the records, then the extender table, the default and
-/// each language system, every offset measured from the script.
-fn script(spec: &ScriptSpec) -> Vec<u8> {
-    let header = 6 + 6 * spec.languages.len();
-    let mut body = Vec::new();
-    let extender_at = spec.extenders.as_ref().map(|glyphs| {
-        let at = header + body.len();
-        push16(&mut body, u16::try_from(glyphs.len()).expect("few"));
-        for glyph in glyphs {
-            push16(&mut body, *glyph);
-        }
-        at
-    });
-    let default_at = spec.default.as_ref().map(|priorities| {
-        let at = header + body.len();
-        body.extend(lang_sys(priorities));
-        at
-    });
-    let mut records = Vec::new();
-    for (tag, priorities) in &spec.languages {
-        records.push((*tag, header + body.len()));
-        body.extend(lang_sys(priorities));
-    }
-    let mut out = Vec::new();
-    push16(&mut out, extender_at.map_or(0, offset));
-    push16(&mut out, default_at.map_or(0, offset));
-    push16(&mut out, u16::try_from(records.len()).expect("few"));
-    for (tag, at) in records {
-        out.extend_from_slice(&tag);
-        push16(&mut out, offset(at));
-    }
-    out.extend(body);
-    out
-}
-
-/// A `JSTF` table: version 1.0, the script count and records, then each
-/// script, every offset measured from the header.
-fn jstf(scripts: &[ScriptSpec]) -> Vec<u8> {
-    let header = 6 + 6 * scripts.len();
-    let bodies: Vec<Vec<u8>> = scripts.iter().map(script).collect();
-    let mut out = Vec::new();
-    push16(&mut out, 1);
-    push16(&mut out, 0);
-    push16(&mut out, u16::try_from(scripts.len()).expect("few"));
-    let mut at = header;
-    for (spec, body) in scripts.iter().zip(&bodies) {
-        out.extend_from_slice(&spec.tag);
-        push16(&mut out, offset(at));
-        at += body.len();
-    }
-    for body in bodies {
-        out.extend(body);
-    }
-    out
-}
 
 /// The table every test below reads: the chapter's own examples, joined —
 /// an Arabic script with two extender glyphs, a default language system of
@@ -792,118 +604,6 @@ fn every_jstf_fuzz_seed_shapes_without_panicking() {
     );
 }
 
-// --- the justify call (FT-07e.3) ---------------------------------------------
-
-/// The justified face's glyphs: `.notdef`, `o`, `f`, `i`, `c`, `e`, a space,
-/// the `ffi` ligature, a wide `o` only a `JSTF` priority reaches, and a
-/// combining acute `GDEF` calls a mark.
-const O: u16 = 1;
-/// See [`O`].
-const F: u16 = 2;
-/// See [`O`].
-const I: u16 = 3;
-/// See [`O`].
-const C: u16 = 4;
-/// See [`O`].
-const E: u16 = 5;
-/// See [`O`].
-const SPACE: u16 = 6;
-/// See [`O`].
-const FFI: u16 = 7;
-/// See [`O`].
-const O_WIDE: u16 = 8;
-/// See [`O`].
-const ACUTE: u16 = 9;
-
-/// Each glyph's `hmtx` advance, at 1000 units to the em; the acute's is
-/// zeroed as a mark's.
-const ADVANCES: [u16; 10] = [500, 500, 300, 250, 450, 450, 250, 700, 600, 200];
-
-/// What `c` before `e` is kerned by.
-const KERN: i32 = -40;
-
-/// A value record of an `XAdvance` alone.
-fn x_advance(advance: i16) -> variation_face::Value {
-    variation_face::Value {
-        values: [0, 0, advance, 0],
-        format: 0x0004,
-        ..variation_face::Value::default()
-    }
-}
-
-/// The face the justify call is asked about, with `jstf` as its `JSTF`:
-/// `GSUB`'s lookup 0 the `ffi` ligature under `liga`, and lookup 1 `o` to
-/// its wide form under no feature; `GPOS`'s lookup 0 `c` kerned before `e`
-/// under `kern`, lookup 1 a space widened by 100 and lookup 3 a space
-/// narrowed by 100, both under no feature, and lookup 2 the acute on `o`
-/// under `mark`; and a `GDEF` calling the acute a mark.
-fn justified_face(jstf: Option<Vec<u8>>) -> Vec<u8> {
-    use variation_face::{
-        anchor3, gdef, layout_table, ligature_subst, lookup, mark_base_pos, pair_pos, single_pos,
-        single_subst, Face,
-    };
-    let kern = i16::try_from(KERN).expect("a small kern");
-    let gsub = layout_table(
-        &[*b"latn"],
-        &[(*b"liga", vec![0])],
-        &[
-            lookup(4, &[ligature_subst(F, &[F, I], FFI)]),
-            lookup(1, &[single_subst(&[(O, O_WIDE)])]),
-        ],
-        None,
-    );
-    let gpos = layout_table(
-        &[*b"latn"],
-        &[(*b"kern", vec![0]), (*b"mark", vec![2])],
-        &[
-            lookup(2, &[pair_pos(C, E, &x_advance(kern))]),
-            lookup(1, &[single_pos(&[SPACE], &x_advance(100))]),
-            lookup(
-                4,
-                &[mark_base_pos(
-                    ACUTE,
-                    anchor3(0, 600, None, None),
-                    O,
-                    anchor3(250, 600, None, None),
-                )],
-            ),
-            lookup(1, &[single_pos(&[SPACE], &x_advance(-100))]),
-        ],
-        None,
-    );
-    Face {
-        advances: ADVANCES.to_vec(),
-        gsub: Some(gsub),
-        gpos: Some(gpos),
-        gdef: Some(gdef(&[(ACUTE, 3)], None, None)),
-        jstf,
-        ..Face::new(
-            10,
-            &[
-                ('o', O),
-                ('f', F),
-                ('i', I),
-                ('c', C),
-                ('e', E),
-                (' ', SPACE),
-                ('\u{301}', ACUTE),
-            ],
-        )
-    }
-    .build()
-}
-
-/// A `JSTF` whose `latn` script's default language system holds
-/// `priorities`, with no extender glyphs.
-fn latin_jstf(priorities: Vec<PrioritySpec>) -> Vec<u8> {
-    jstf(&[ScriptSpec {
-        tag: *b"latn",
-        extenders: None,
-        default: Some(priorities),
-        languages: Vec::new(),
-    }])
-}
-
 /// `text` shaped as one run through `face` and justified by `width` font
 /// units, with `limits` where they are given: the run as shaped, and the
 /// call's answer.
@@ -1202,4 +902,231 @@ fn a_face_without_jstf_returns_the_run_unchanged() {
         assert_eq!(justified.run().warnings(), shaped.warnings(), "{what}");
         assert_eq!(justified.run().text(), shaped.text(), "{what}");
     }
+}
+
+// --- kashida (FT-07e.4) -------------------------------------------------------
+
+/// `text` shaped as one run through the Arabic face `carries` describes and
+/// justified by `width` font units.
+fn arabic(carries: &ArabicFace, text: &str, width: i32) -> (ShapedRun, Justified) {
+    justify(&arabic_face(carries), text, width)
+}
+
+/// `glyphs` with `count` tatweels put in before position `at`.
+fn with_tatweels(glyphs: &[u16], at: usize, count: usize) -> Vec<u16> {
+    let mut out = glyphs.to_vec();
+    out.splice(at..at, std::iter::repeat_n(TATWEEL, count));
+    out
+}
+
+/// Where each glyph of a right-to-left run is drawn, by its place in the
+/// run's logical order: the run drawn from its last glyph, each at the pen
+/// plus its offset.
+fn drawn_at(run: &ShapedRun) -> Vec<i32> {
+    let glyphs = run.glyphs();
+    let mut at = vec![0; glyphs.len()];
+    let mut pen = 0;
+    for index in (0..glyphs.len()).rev() {
+        at[index] = pen + glyphs[index].x_offset;
+        pen += glyphs[index].x_advance;
+    }
+    at
+}
+
+/// **Kashidas fill the width at the ranked opportunities**: one elongation a
+/// word at its best join, the words in their best joins' order — a word of
+/// four letters before one of three, of two words alike the one nearest the
+/// run's end, and Beh's skeleton before tah, which the rules approve, before
+/// every other — each word taking tatweels up to an em before the next is
+/// elongated, and the width never passed. A face whose `JSTF` lists extender
+/// glyphs takes the longest that fits first.
+#[test]
+fn kashidas_fill_the_width_at_the_ranked_opportunities() {
+    let plain = ArabicFace::default();
+    // سلام كتب: the four-letter word's best join is lam–alef, after its
+    // second letter, and the three-letter word's teh–beh.
+    let text = "\u{0633}\u{0644}\u{0627}\u{0645} \u{0643}\u{062A}\u{0628}";
+    let letters = [SEEN, LAM, ALEF, MEEM, ARABIC_SPACE, KAF, TEH, BEH];
+    for (width, first, second, taken) in [
+        (600, 3, 0, 600),
+        // An em of tatweel in the first word, which is then full, and the
+        // rest in the second.
+        (1_400, 5, 2, 1_400),
+        // A second tatweel in the second word would pass 1 300.
+        (1_300, 5, 1, 1_200),
+    ] {
+        let (shaped, justified) = arabic(&plain, text, width);
+        assert_eq!(glyph_ids(&shaped), letters, "the run as shaped");
+        let expected = with_tatweels(&with_tatweels(&letters, 7, second), 2, first);
+        assert_eq!(glyph_ids(justified.run()), expected, "at {width}");
+        assert_eq!(justified.taken(), taken, "at {width}");
+        assert_eq!(justified.inserted(), first + second, "at {width}");
+        assert_eq!(justified.priority(), None, "the face has no JSTF");
+        assert_eq!(
+            justified.run().advance(),
+            shaped.advance() + taken,
+            "at {width}"
+        );
+    }
+
+    // سلام سلام: of two words alike, the one nearest the run's end.
+    let twice = "\u{0633}\u{0644}\u{0627}\u{0645} \u{0633}\u{0644}\u{0627}\u{0645}";
+    let (shaped, justified) = arabic(&plain, twice, 400);
+    assert_eq!(
+        glyph_ids(justified.run()),
+        with_tatweels(&glyph_ids(&shaped), 7, 2)
+    );
+
+    // تطبيق سلام: teh before tah is approved, and comes first wherever its
+    // word is.
+    let approved = "\u{062A}\u{0637}\u{0628}\u{064A}\u{0642} \u{0633}\u{0644}\u{0627}\u{0645}";
+    let (shaped, justified) = arabic(&plain, approved, 200);
+    assert_eq!(
+        glyph_ids(justified.run()),
+        with_tatweels(&glyph_ids(&shaped), 1, 1)
+    );
+
+    // A `JSTF` listing two extenders, the short one first: the long one while
+    // it fits the em, then the short one.
+    let listed = ArabicFace {
+        jstf: Some(arabic_extenders(vec![SHORT_EXTENDER, LONG_EXTENDER])),
+        ..ArabicFace::default()
+    };
+    let word = "\u{0633}\u{0644}\u{0627}\u{0645}";
+    let (_, extended) = arabic(&listed, word, 1_000);
+    assert_eq!(
+        glyph_ids(extended.run()),
+        [
+            SEEN,
+            LAM,
+            LONG_EXTENDER,
+            LONG_EXTENDER,
+            LONG_EXTENDER,
+            SHORT_EXTENDER,
+            ALEF,
+            MEEM
+        ]
+    );
+    assert_eq!(extended.taken(), 3 * LONG_ADVANCE + SHORT_ADVANCE);
+}
+
+/// **An inserted kashida carries its letter's cluster**: each tatweel after
+/// lam carries lam's cluster, takes its advance and no offset and is marked
+/// inserted, the letters keeping theirs; after a letter written with a mark,
+/// the tatweels go after the mark, carry the mark's cluster — the cluster of
+/// the glyph before them, so the run's clusters stay in logical order and
+/// that glyph takes the text they stand for — and the mark stays where it
+/// was drawn on its letter.
+#[test]
+fn an_inserted_kashida_carries_its_letters_cluster() {
+    let plain = ArabicFace::default();
+    let (shaped, justified) = arabic(&plain, "\u{0633}\u{0644}\u{0627}\u{0645}", 400);
+    let glyphs = justified.run().glyphs();
+    assert_eq!(glyphs.len(), shaped.glyphs().len() + 2);
+    for inserted in &glyphs[2..4] {
+        assert_eq!(inserted.glyph, TATWEEL);
+        assert_eq!(inserted.cluster, 2, "lam's cluster");
+        assert!(inserted.inserted);
+        assert_eq!(inserted.x_advance, TATWEEL_ADVANCE);
+        assert_eq!(
+            (inserted.x_offset, inserted.y_offset, inserted.y_advance),
+            (0, 0, 0)
+        );
+    }
+    let kept: Vec<_> = [0usize, 1, 4, 5].iter().map(|at| glyphs[*at]).collect();
+    assert_eq!(kept, shaped.glyphs(), "the letters as they were shaped");
+
+    // سلَام: the fatha on lam.
+    let pointed = "\u{0633}\u{0644}\u{064E}\u{0627}\u{0645}";
+    let (shaped, justified) = arabic(&plain, pointed, 400);
+    assert_eq!(glyph_ids(&shaped), [SEEN, LAM, FATHA, ALEF, MEEM]);
+    let glyphs = justified.run().glyphs();
+    assert_eq!(
+        glyph_ids(justified.run()),
+        [SEEN, LAM, FATHA, TATWEEL, TATWEEL, ALEF, MEEM]
+    );
+    let clusters: Vec<u32> = glyphs.iter().map(|glyph| glyph.cluster).collect();
+    assert_eq!(clusters, [0, 2, 4, 4, 4, 6, 8]);
+    assert!(glyphs[3].inserted && glyphs[4].inserted && !glyphs[2].inserted);
+    // Drawn from the right: the fatha keeps its place over lam.
+    let mark_on_lam = |run: &ShapedRun, mark: usize| {
+        let at = drawn_at(run);
+        at[mark] - at[1]
+    };
+    assert_eq!(mark_on_lam(justified.run(), 2), mark_on_lam(&shaped, 2));
+}
+
+/// **A word with no opportunity is left to the spaces**: a word of two
+/// letters, one whose letters join nothing forward, a join the rules
+/// prohibit — Beh's skeleton before kaf — a join a ligature makes one glyph
+/// of, and joins a cursive attachment makes, take no kashida, and what the
+/// call does not take is the line's to spread over its spaces.
+#[test]
+fn a_word_with_no_opportunity_is_left_to_the_spaces() {
+    let plain = ArabicFace::default();
+    // في دار: two letters, and three that join nothing forward.
+    let (shaped, nothing) = arabic(&plain, "\u{0641}\u{064A} \u{062F}\u{0627}\u{0631}", 500);
+    assert_eq!((nothing.taken(), nothing.inserted()), (0, 0));
+    assert_eq!(nothing.run().glyphs(), shaped.glyphs());
+
+    // تبكم: beh before kaf is never elongated, which leaves teh–beh and
+    // kaf–meem alike, and the earlier is taken.
+    let (shaped, prohibited) = arabic(&plain, "\u{062A}\u{0628}\u{0643}\u{0645}", 200);
+    assert_eq!(
+        glyph_ids(prohibited.run()),
+        with_tatweels(&glyph_ids(&shaped), 1, 1)
+    );
+
+    // سلام with lam and alef one glyph: seen–lam is what is left.
+    let ligating = ArabicFace {
+        ligature: true,
+        ..ArabicFace::default()
+    };
+    let (shaped, ligated) = arabic(&ligating, "\u{0633}\u{0644}\u{0627}\u{0645}", 200);
+    assert_eq!(glyph_ids(&shaped), [SEEN, LAM_ALEF, MEEM]);
+    assert_eq!(glyph_ids(ligated.run()), [SEEN, TATWEEL, LAM_ALEF, MEEM]);
+
+    // Every letter joined by `curs`: no join is elongated.
+    let cursive = ArabicFace {
+        cursive: true,
+        ..ArabicFace::default()
+    };
+    let (shaped, joined) = arabic(&cursive, "\u{0633}\u{0644}\u{0627}\u{0645}", 200);
+    assert_eq!((joined.taken(), joined.inserted()), (0, 0));
+    assert_eq!(joined.run().glyphs(), shaped.glyphs());
+}
+
+/// **A kashida past the glyph ceiling is refused and named**: under a
+/// ceiling of six glyphs a run of four takes two tatweels, and the third is
+/// not inserted, nor any after it, the warning naming the extender and the
+/// cluster it would have carried, once.
+#[test]
+fn a_kashida_past_the_glyph_ceiling_is_refused_and_named() {
+    let face = arabic_face(&ArabicFace::default());
+    let word = "\u{0633}\u{0644}\u{0627}\u{0645}";
+    let ceiling = Limits {
+        max_glyphs: 6,
+        ..Limits::DEFAULT
+    };
+    let (shaped, capped) = justify_with(&face, word, 1_000, Some(ceiling));
+    assert_eq!(
+        glyph_ids(capped.run()),
+        with_tatweels(&glyph_ids(&shaped), 2, 2)
+    );
+    assert_eq!((capped.taken(), capped.inserted()), (400, 2));
+    let refused = Warning::KashidaBudgetExceeded {
+        glyph: TATWEEL,
+        cluster: 2,
+    };
+    let named = capped
+        .run()
+        .warnings()
+        .iter()
+        .filter(|warning| **warning == refused)
+        .count();
+    assert_eq!(named, 1);
+    // Under the shaper's own ceiling the em is the bound.
+    let (_, whole) = justify(&face, word, 1_000);
+    assert_eq!((whole.taken(), whole.inserted()), (1_000, 5));
+    assert!(!whole.run().warnings().contains(&refused));
 }

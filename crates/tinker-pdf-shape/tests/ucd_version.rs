@@ -207,6 +207,7 @@ fn each_tree_holds_the_files_its_algorithms_need() {
     assert_eq!(
         names("crates/tinker-pdf-shape/data/ucd"),
         vec![
+            "ArabicShaping.txt",
             "BidiBrackets.txt",
             "BidiCharacterTest.txt",
             "BidiMirroring.txt",

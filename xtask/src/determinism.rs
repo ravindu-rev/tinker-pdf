@@ -559,6 +559,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf-shape/tests/fingerprints.rs",
         test: "varied_shaping_is_stable_across_targets",
     },
+    // FT-07e.4: runs justified by a `JSTF` built in the test and elongated
+    // by kashida through an Arabic face built there.
+    Fingerprint {
+        file: "crates/tinker-pdf-shape/tests/fingerprints.rs",
+        test: "justified_shaping_is_stable_across_targets",
+    },
     // FT-20.4: a pattern of each construct family searched under every
     // combination of the search options' switches, its hits' quads pinned.
     Fingerprint {

@@ -1877,10 +1877,26 @@ What it does:
   adjusted glyphs in logical order. A priority whose lookup changes alone
   pass the width is not taken; the first that meets it ends the search;
   with none, the one that took the most, the earlier on a tie. At most
-  `Limits::max_jstf_priorities` (64) priorities are tried a call. A face
-  with no `JSTF`, or none for the run's script, a width of zero, a run
-  shaped through Graphite passes and one upright in a column come back
-  unchanged.
+  `Limits::max_jstf_priorities` (64) priorities are tried a call. **Kashida**
+  then takes what the priorities left of a positive width, in a run that
+  joins (`Justified::inserted` counts it): extender glyphs — the run's
+  script's `JSTF` `ExtenderGlyph`s, the longest that fits first, or the
+  face's tatweel — inserted at each word's best join by the design's
+  ranking, from W3C's *Text Layout Requirements for the Arabic Script* and
+  Elyaakoubi and Lazrek's statement of the calligraphic rules: never in a word of two letters or after a
+  letter of Beh's skeleton (`Joining_Group` `BEH`, `NOON`, `YEH`) before one
+  of `AIN`, `SEEN`, `SAD`, `FEH`, `QAF` or `KAF`, Beh's skeleton before `TAH`
+  first, a word of four letters before one of three, the join after a word's
+  second letter first, and the word nearest the run's end. One elongation a
+  word, each up to an em, the next word only once the one before is full;
+  no join inside a ligature's glyph or one `curs` made; the glyphs after
+  every glyph of the first letter's cluster, its marks included, each with
+  its advance and no offset, marked inserted and carrying the cluster of the
+  glyph before it, under `Limits::max_glyphs`. A face with no `JSTF`, or none
+  for the run's script, and no extender, a run that does not join, a width
+  of zero, a run shaped through Graphite passes and one upright in a column
+  come back unchanged. `Joining_Group` is compiled from the vendored
+  `ArabicShaping.txt` for the fifteen groups the ranking reads.
 - **Feature variations** ([design/shaping.md](../design/shaping.md),
   *Variation-aware shaping*). A variable face's `GSUB` and `GPOS` of version
   1.1 select their feature tables by `FeatureVariations`. `Layout::at` places
@@ -2971,7 +2987,7 @@ corpora already vendored here. So every name stays on the list.
 | `GDEF`'s item variation store refused by the variation reader, or of another axis count than the face's, a delta set a value names past it — an outer index past its subtables, an inner one past a subtable's rows — and a run that reads the store past `Limits::max_variation_reads` | `tinker_pdf_shape::Warning::VariationDataRefused { table: GDEF, error }` — the first of a run — and `VariationBudgetExceeded { table: GDEF }`, once a run; each such value keeps the table's own | The reader's refusal is the one FT-05 gives every client of the store, named with its reason; a store whose regions and rows a hostile face makes long is bounded (ruling 1) | [shaping](../design/shaping.md), *Deltas, in integers* |
 | A run's advances at an instance from an `HVAR` the variation reader refuses — its header, its store, its advance map or a delta set past them — or a `gvar` it refuses, or a glyph's phantom points it refuses; and a run whose phantom points or `HVAR` store read past `Limits::max_variation_reads` | `tinker_pdf_shape::Warning::VariationDataRefused { table: HVAR or gvar, error }` — the first of a run — and `VariationBudgetExceeded`, once a run; each such glyph takes `hmtx`'s advance | The reader's refusal is FT-05's, named with its reason; the work a hostile `gvar` asks of a run is bounded (ruling 1) | [shaping](../design/shaping.md), *A run's advances* |
 | An `fvar` or `avar` the variation reader refuses, on a face whose `GSUB` or `GPOS` carries a `FeatureVariations` or whose `GDEF` carries an item variation store, or one shaped at coordinates | `tinker_pdf_shape::Warning::VariationDataRefused { table: fvar, error }`, once a run; the face is shaped as one that does not vary | FT-05 draws such a face at its default, and its variation data has no axes to be read against | [shaping](../design/shaping.md), *Variation-aware shaping* |
-| A `JstfMax` lookup of contextual positioning — type 7 or 8, once an extension is followed — or of no `GPOS` type, or whose offset is NULL or its header past the table; and a `JSTF` language system of more priorities than `Limits::max_jstf_priorities` (64) | `tinker_pdf_shape::Warning::JstfMaxLookupNotRun { priority, lookup }`, the priority's other lookups run; `Warning::JstfPriorityBudgetExceeded`, once a call, the priorities past the ceiling untried | The `JSTF` chapter excludes contextual positioning from a `JstfMax`, whose lookups index no list a nested lookup could name; each priority tried re-shapes the run once, so the count is how often a hostile face could make one line be shaped (ruling 1) | [shaping](../design/shaping.md), *Justification* |
+| A `JstfMax` lookup of contextual positioning — type 7 or 8, once an extension is followed — or of no `GPOS` type, or whose offset is NULL or its header past the table; a `JSTF` language system of more priorities than `Limits::max_jstf_priorities` (64); and a kashida extender past `Limits::max_glyphs` | `tinker_pdf_shape::Warning::JstfMaxLookupNotRun { priority, lookup }`, the priority's other lookups run; `Warning::JstfPriorityBudgetExceeded`, once a call, the priorities past the ceiling untried; `Warning::KashidaBudgetExceeded { glyph, cluster }`, once a call, it and every extender after it not inserted | The `JSTF` chapter excludes contextual positioning from a `JstfMax`, whose lookups index no list a nested lookup could name; each priority tried re-shapes the run once, so the count is how often a hostile face could make one line be shaped (ruling 1) | [shaping](../design/shaping.md), *Justification* |
 | A `kerx` attachment action naming a glyph's control points — or its anchor points where the face carries no `ankr` — on a CFF face | `tinker_pdf_shape::Warning::NoControlPoints`, once a run; the glyph is not attached | A CFF face's outlines are not numbered points, so there is no point to put on another; coordinates and `ankr` anchors attach on it | [shaping](../design/shaping.md), *AAT shaping* |
 | A CFF that calls a subroutine it does not carry, whose subroutine calls itself, or that declares `CharstringType 1`; or one whose flattening a kept glyph refuses — a run that meets the reader's stack, transient-array, depth or operation bound, that does not end in `endchar` or reads past it or past the end of a body, a flattened charstring past 65 535 bytes, or flattened charstrings past the program's own length | `SubsetRefusal::ProgramNotRebuildable`; the whole face is embedded | Each needs the subsetter to invent what the font meant, and a broken subset renders *almost* right | this page |
 | A CFF subset that comes out no smaller than the face | `SubsetRefusal::SubsetNotSmaller`; the whole face is embedded | A producer's own subset has nothing left to remove, and the face is also the one it tested | this page |
@@ -3278,6 +3294,23 @@ corpora already vendored here. So every name stays on the list.
   (`a_face_without_jstf_returns_the_run_unchanged`). The crate's own
   `jstf::tests` count the re-shapes, at most one a priority
   (`a_priority_is_reshaped_at_most_once`), and hold the scaling's arithmetic.
+  And kashida, over an Arabic face `tests/justify_face` writes with no
+  joining forms, since kashida reads a run's forms from its text, whose
+  expected runs the test computes from the ranking — which shows the ranking
+  applied, not that it is right, until H-64's fixtures adjudicate it: words
+  elongated at their best joins in their order and each up to an em before
+  the next, a `JSTF`'s listed extenders the longest first
+  (`kashidas_fill_the_width_at_the_ranked_opportunities`); each inserted
+  glyph's cluster, advance, offsets and flag, after a mark as after a letter,
+  the mark kept on its letter (`an_inserted_kashida_carries_its_letters_cluster`);
+  a word of two letters, letters that join nothing forward, a prohibited
+  join, a ligature and `curs` taking none
+  (`a_word_with_no_opportunity_is_left_to_the_spaces`); and the glyph
+  ceiling refusing the first extender past it, named once
+  (`a_kashida_past_the_glyph_ceiling_is_refused_and_named`).
+  `fingerprints.rs`'s `justified_shaping_is_stable_across_targets` hashes
+  those faces' runs justified to every width of their cases on every
+  target.
 - `crates/tinker-pdf-shape/tests/synthetic.rs`'s feature variations, over
   tables the test writes with `tests/variation_face`: in `GSUB` and `GPOS`,
   the record a position selects — inside a range, on either bound, outside

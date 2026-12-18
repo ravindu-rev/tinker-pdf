@@ -16,7 +16,8 @@
 //! through them wherever its OpenType Layout tables declare nothing for the
 //! run's script (*Graphite shaping*); and the standard's `JSTF`, a face's
 //! justification suggestions, is read by [`jstf`] and justifies a shaped run
-//! through [`Shaper::justify`] (*Justification*).
+//! through [`Shaper::justify`], which elongates a joining run by kashida
+//! where the face's priorities leave width (*Justification*).
 //!
 //! **The eleventh leaf.** Ruling 8's August 2026 amendment makes the test of
 //! a leaf the definition rather than the list: *a leaf is any crate that takes
@@ -100,6 +101,7 @@ pub mod graphite;
 mod gsub;
 mod indic;
 pub mod jstf;
+mod kashida;
 pub mod limits;
 pub mod read;
 pub mod shape;
@@ -525,6 +527,17 @@ pub enum Warning {
         priority: u16,
         /// The lookup's index in the priority's `JstfMax`.
         lookup: u16,
+    },
+    /// A justify call's kashida would have taken the run past
+    /// [`Limits::max_glyphs`], so the extender glyph was not inserted, nor
+    /// any after it (`docs/design/shaping.md`, *Kashida: opportunities and
+    /// their ranking*). Names the extender and the cluster it would have
+    /// carried, once a call.
+    KashidaBudgetExceeded {
+        /// The extender glyph refused.
+        glyph: u16,
+        /// The cluster it would have carried.
+        cluster: u32,
     },
 }
 

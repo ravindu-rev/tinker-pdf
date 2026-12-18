@@ -36,11 +36,12 @@
 //!
 //! **Syriac's Alaph.** Syriac selects `fin2`, `fin3` and `med2` in place of
 //! `fina` for one letter, chosen by its `Joining_Group` and by what precedes
-//! it. That property is not vendored and those three features are not
-//! requested; the reason is ruling 13 and it is written up in `build.rs` and
-//! in `docs/features/fonts.md` — no fixture in either vendored corpus has a
-//! Syriac face, so implementing it would be adding behavior that nothing in
-//! this repository could show was right.
+//! it. That property is compiled only for the fifteen groups kashida's
+//! ranking reads (`crate::unicode::joining_group`), Alaph's not among them,
+//! and those three features are not requested; the reason is ruling 13 and it
+//! is written up in `build.rs` and in `docs/features/fonts.md` — no fixture in
+//! either vendored corpus has a Syriac face, so implementing it would be
+//! adding behavior that nothing in this repository could show was right.
 //!
 //! **Fallback joining.** A face with no `isol`/`fina`/`medi`/`init` features
 //! gets no joining, rather than this crate substituting from the Arabic

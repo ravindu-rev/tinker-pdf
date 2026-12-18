@@ -44,6 +44,8 @@
 //!   and does not cover.
 //! - `VerticalOrientation.txt` is UAX #50's `Vertical_Orientation`, which a
 //!   vertical paragraph's runs are cut into upright and sideways by.
+//! - `ArabicShaping.txt` is `Joining_Group`, its fourth field, of which the
+//!   fifteen groups kashida's ranking reads are kept.
 //!
 //! `BidiTest.txt` and `BidiCharacterTest.txt` are **not** read here. They are
 //! the conformance oracle and they are read by a test, because a table
@@ -89,6 +91,7 @@ fn main() {
         "UnicodeData.txt",
         "VerticalOrientation.txt",
         "DerivedCoreProperties.txt",
+        "ArabicShaping.txt",
     ] {
         println!("cargo:rerun-if-changed=data/ucd/{file}");
     }
@@ -102,6 +105,7 @@ fn main() {
     mirroring(&data, &mut out);
     scripts(&data, &mut out);
     joining(&data, &mut out);
+    joining_groups(&data, &mut out);
     indic(&data, &mut out);
     decomposition(&data, &mut out);
     combining_classes(&data, &mut out);
@@ -421,12 +425,12 @@ fn scripts(data: &Path, out: &mut String) {
 /// per-block and *are* applied; the difference is in the files and is why
 /// both are read by hand rather than by one shared rule.
 ///
-/// The `Joining_Group` property is deliberately not read. It is needed for
-/// exactly one thing — Syriac's Alaph, which selects the `fin2`, `fin3` and
-/// `med2` features rather than `fina` — and no fixture in either vendored
-/// corpus contains a Syriac face, so implementing it would be adding
-/// unadjudicated behavior. `docs/features/fonts.md` lists Syriac by name for
-/// that reason.
+/// `Joining_Group` is not read here: [`joining_groups`] reads it from
+/// `ArabicShaping.txt` for kashida, and nothing reads it for Syriac's Alaph,
+/// which selects the `fin2`, `fin3` and `med2` features rather than `fina` —
+/// no fixture in either vendored corpus contains a Syriac face, so
+/// implementing it would be adding unadjudicated behavior.
+/// `docs/features/fonts.md` lists Syriac by name for that reason.
 fn joining(data: &Path, out: &mut String) {
     let mut map: BTreeMap<u32, String> = BTreeMap::new();
     for (first, last, values) in rows(&data.join("DerivedJoiningType.txt")) {
@@ -440,6 +444,54 @@ fn joining(data: &Path, out: &mut String) {
          empty and every Arabic letter would shape as isolated"
     );
     emit(out, "JOINING", "JoiningType", &ranges(&map));
+}
+
+/// The `Joining_Group` values kashida's ranking reads
+/// (`docs/design/shaping.md`, *Kashida: opportunities and their ranking*),
+/// from field 3 of `ArabicShaping.txt`, as merged ranges.
+///
+/// Only the fifteen the ranking names — Beh's skeleton (`BEH`, `NOON`,
+/// `YEH`), the letters a join after it is approved or authorised before
+/// (`TAH`, `ALEF`, `HAH`, `DAL`, `REH`, `LAM`), and those it is prohibited
+/// before (`AIN`, `SEEN`, `SAD`, `FEH`, `QAF`, `KAF`) — as `GeneralClass`
+/// keeps only the five values its reader asks; every other group is the
+/// absence of a row. Each of the fifteen must have a row, so a file that
+/// renamed one stops the build rather than leaving its letters ungrouped.
+fn joining_groups(data: &Path, out: &mut String) {
+    const KEPT: [(&str, &str); 15] = [
+        ("AIN", "Ain"),
+        ("ALEF", "Alef"),
+        ("BEH", "Beh"),
+        ("DAL", "Dal"),
+        ("FEH", "Feh"),
+        ("HAH", "Hah"),
+        ("KAF", "Kaf"),
+        ("LAM", "Lam"),
+        ("NOON", "Noon"),
+        ("QAF", "Qaf"),
+        ("REH", "Reh"),
+        ("SAD", "Sad"),
+        ("SEEN", "Seen"),
+        ("TAH", "Tah"),
+        ("YEH", "Yeh"),
+    ];
+    let mut map: BTreeMap<u32, String> = BTreeMap::new();
+    for (first, last, values) in rows(&data.join("ArabicShaping.txt")) {
+        let group = values.get(2).map(String::as_str).unwrap_or("");
+        let Some((_, variant)) = KEPT.iter().find(|(name, _)| *name == group) else {
+            continue;
+        };
+        for code in first..=last {
+            map.insert(code, (*variant).to_string());
+        }
+    }
+    for (name, variant) in KEPT {
+        assert!(
+            map.values().any(|value| value == variant),
+            "ArabicShaping.txt yielded no letter of Joining_Group {name}"
+        );
+    }
+    emit(out, "JOINING_GROUP", "JoiningGroup", &ranges(&map));
 }
 
 /// `Indic_Syllabic_Category` and `Indic_Positional_Category`, which the

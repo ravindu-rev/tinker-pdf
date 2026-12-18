@@ -3115,7 +3115,11 @@ different glyphs — a ligature's components share one and have no join
 between them to elongate — and no cursive attachment between them. The
 inserted glyphs go after every glyph of the first letter's cluster, its marks
 included, so a mark stays on its letter. A word is a stretch of the run
-between characters that do not join.
+between characters that do not join (`Joining_Type` `U`), and its letters are
+its characters of `Joining_Type` `D`, `R` and `L`: a mark (`T`) is no letter,
+and a typed tatweel or `ZWJ` (`C`) neither a letter nor the end of a word, so
+the join it carries is still the two letters' it stands between, elongated
+before it.
 
 **What is never elongated**: a word of two letters ("strictly prohibited",
 JEP 2010), and the joins the same source prohibits for the letter Beh —
@@ -3154,11 +3158,19 @@ table's for the run's script where the face has one — the longest that fits
 first, the lower glyph id on a tie — and otherwise the face's glyph for
 U+0640 TATWEEL, which joins on both sides (`arabic.rs`'s
 `tatweel_joins_on_both_sides`), so no joining form changes; a face with
-neither inserts nothing. Each inserted glyph takes its `hmtx` advance and no
+neither inserts nothing. Each inserted glyph takes its `hmtx` advance — the
+instance's, at an instance, as every glyph of the run does — and no
 offset, carries the **cluster of the letter before it**, and is marked
 inserted on the `ShapedGlyph`, which is how the painter writes it with no
-text. The glyph ceiling (`Limits::max_glyphs`) bounds the insertions; the
-first glyph past it is not inserted and the run records a warning naming it.
+text. Where the letter is written with marks, each a cluster of its own, the
+glyphs go after the marks and carry the last mark's cluster — the cluster of
+the glyph before them, whatever it is — so the run's clusters stay in logical
+order and that glyph, not they, takes the text the stretch stands for. The
+glyph ceiling (`Limits::max_glyphs`) bounds the insertions; the first glyph
+past it is not inserted, nor any after it, and the run records a warning
+naming it and the cluster it would have carried
+(`Warning::KashidaBudgetExceeded`). A join `curs` made is read off the run
+as shaped, which keeps the pairs of glyphs a cursive attachment joined.
 
 #### The layout seam (FT-07e.6)
 

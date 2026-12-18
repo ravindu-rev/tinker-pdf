@@ -54,16 +54,19 @@ pub struct ShapedGlyph {
     pub y_offset: i32,
     /// Whether the shaper put this glyph in where no character asked for
     /// one: the dotted circle a broken cluster's mark stands on
-    /// (`docs/design/shaping.md`, *Dotted circles*). A glyph the face's own
-    /// tables add — a multiple substitution's, or an AAT insertion
-    /// subtable's ([`Buffer::insertion`]) — is the face drawing a character
-    /// it was given, and is not one.
+    /// (`docs/design/shaping.md`, *Dotted circles*), and an extender glyph a
+    /// justify call's kashida inserts at a join (`crate::Shaper::justify`).
+    /// A glyph the face's own tables add — a multiple substitution's, or an
+    /// AAT insertion subtable's ([`Buffer::insertion`]) — is the face drawing
+    /// a character it was given, and is not one.
     ///
-    /// Such a glyph carries the cluster of the character it stands beside and
-    /// stands for **no text of its own**, so a consumer rebuilding the text
-    /// of a cluster gives it none and gives the cluster's text to a glyph of
-    /// it that is not inserted. A ligature is inserted only where every
-    /// glyph it joined was: a circle a face joins to its mark draws the mark.
+    /// Such a glyph carries the cluster of the character it stands beside —
+    /// a dotted circle its mark's, an extender the glyph's before it, its
+    /// letter's or its letter's last mark's — and stands for **no text of its
+    /// own**, so a consumer rebuilding the text of a cluster gives it none
+    /// and gives the cluster's text to a glyph of it that is not inserted. A
+    /// ligature is inserted only where every glyph it joined was: a circle a
+    /// face joins to its mark draws the mark.
     pub inserted: bool,
 }
 
