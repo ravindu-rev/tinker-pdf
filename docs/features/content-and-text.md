@@ -2194,16 +2194,19 @@ for page in doc.pages() {
 print!("{}", writer.finish());
 ```
 
-The model is the same in all three, one level per `TextPage` level plus one:
+The model is the same in all three, one level per `TextPage` level plus one,
+and the blocks beside the text blocks:
 
-| Level | Fields |
-| --- | --- |
-| document | `format` `"tinker-pdf/text"`, `version` (`TEXT_FORMAT_VERSION`, 1) |
-| page | `index`, `box` (the crop box), `rotation`, `blocks`, `warnings` (`unknown-font` with `name`, `unmapped-code` with `code`) |
-| block | `bbox`, `lines` |
-| line | `bbox`, `wmode` (`horizontal`, `vertical`), `rtl`, `size`, `text`, `spans` |
-| span | `font`, `size`, `bbox`, `text`, `chars` |
-| char | `c`, `quad` (upper-left, upper-right, lower-left, lower-right, eight numbers), `origin` |
+| Level | Version-1 fields | Fields added in version 1 |
+| --- | --- | --- |
+| document | `format` `"tinker-pdf/text"`, `version` (`TEXT_FORMAT_VERSION`, 1) | — |
+| page | `index`, `box` (the crop box), `rotation`, `blocks`, `warnings` (`unknown-font` with `name`, `unmapped-code` with `code`) | `images` (where kept), `vectors` (where the model is written), the `too-many-vector-blocks` warning with `drawn` |
+| block | `bbox`, `lines` | `align` |
+| line | `bbox`, `wmode` (`horizontal`, `vertical`), `rtl`, `size`, `text`, `spans` | — |
+| span | `font`, `size`, `bbox`, `text`, `chars` | `lang` |
+| char | `c`, `quad` (upper-left, upper-right, lower-left, lower-right, eight numbers), `origin` | `flags`, `lang` |
+| image | — | `bbox`, `matrix`, `width`, `height` |
+| vector | — | `bbox`, `flags`, `after` |
 
 A **span** is a run of consecutive characters on one line sharing a font name
 and a size, and is where the font name is carried. The name is `/BaseFont` as
@@ -2257,6 +2260,49 @@ what `page` writes, to the byte, and `blocks` holds text blocks alone either
 way; a new field, so `TEXT_FORMAT_VERSION` stays 1 (`text_serialize.rs`'s
 `image_blocks_are_written_when_kept`).
 
+**The model's fields** (`docs/design/structured-text.md`, "The format"). Each
+is appended after its object's version-1 keys and written only where it has a
+value, so `TEXT_FORMAT_VERSION` stays 1 and a page whose characters carry no
+flag and no language, in blocks with no alignment, is written with its
+version-1 fields alone. A character's `flags` name `TextChar::flags` and the inserted space
+(`TextChar::inserted`), in the order `filled`, `stroked`, `bold`,
+`synthetic-bold`, `clipped`, `clip-unknown`, `underline`, `strike-out` and
+`inserted`: an array in JSON, space-separated in XML. A span's `lang` is its
+first character's `TextChar::lang`, as a language does not cut a span, and a
+character whose language differs from its span's writes its own: `lang` in
+JSON, `xml:lang` (XML 1.0 §2.12) in XML and `lang` in HTML, a tag escaped as
+`font` is. The empty tag, 14.9.2's word that the language is unknown, is
+written as no language, which is what §2.12 makes `xml:lang=""` say: a span
+whose language is the empty tag writes none, and a character with no language
+inside a span that has one writes the empty tag. A block's `align` is
+`TextBlock::align` as CSS Text's `text-align` keyword, `left`, `right`,
+`center` or `justify`, and `data-align` on the block's `div` in HTML. HTML
+writes characters as a span's text, so a span carries its first character's
+flags as `data-flags` and its language as `lang`, and each run of characters
+whose flags or language differ from those is a `span` nested in it carrying
+only what differs, an empty set as `data-flags=""` and no language as
+`lang=""`; the span's text content is its characters' either way.
+
+**The model is written by a walk.** `TextModel::write(format)` is a
+`TextWriter` walking the model, for `TextWriter` is a `TextWalker`: it writes
+each node as the walk begins and ends it, through the calls
+`TextWriter::page_with_images` writes a page with
+(`tinker_pdf_content::serialize::walk`), so a page with no vector block and no
+warning of the model's is written as `TextWriter::page` writes its text, to
+the byte. The spans are the walk's, cut under `ModelOptions::unmerged_spans`.
+Each vector block is written after the page's text blocks, in the order the
+walk visits it: in JSON the page's `vectors`, after `blocks` and `images` and
+before `warnings`, each `{"bbox":[…],"flags":[…],"after":n}`, its flags named
+`filled`, `stroked`, `rectangle`, `rule`, `underline`, `strike-out`,
+`highlight`, `artifact` and `clip-unknown` in that order and `after` absent
+where it stands before every text block; in XML a `<vector bbox="…" flags="…"
+after="n"/>` each, before the warnings; in HTML a `<div class="vector"
+data-flags="…" data-after="n">` positioned at its box in its own `style`, so
+the head is the one every writer writes. A page past `MAX_VECTOR_BLOCKS`
+writes `{"kind":"too-many-vector-blocks","drawn":n}` after its text warnings
+in JSON and `<warning kind="too-many-vector-blocks" drawn="n"/>` in XML
+(`text_serialize.rs`'s `the_new_fields_round_trip_in_all_three_formats`).
+
 Escaping is per format: JSON per RFC 8259 §7, every control character escaped
 (and U+2028/U+2029 for JavaScript's sake), and lossless; XML with markup as
 entities and tab, line feed and carriage return as references, and the
@@ -2266,11 +2312,11 @@ cannot avoid; HTML with markup as references and every control character but
 tab and line feed, and every noncharacter, as U+FFFD. `tpdf text --json`
 (`--xml`, `--html`) writes the same through the same writer and adds nothing.
 
-**The table's fields are version 1's, and pinned.** `text_format_fields.rs`
+**The version-1 fields are pinned.** `text_format_fields.rs`
 writes every page of the committed fixtures — `testdata` and the committed
 books — in all three formats, reads each back, the JSON with
 `tests/text_support`'s strict reader and the XML and the HTML with
-`tinker-pdf-xml`'s readers, and holds each field of the table, alone, to its
+`tinker-pdf-xml`'s readers, and holds each version-1 field of the table, alone, to its
 digest in `text_format_fields.tsv`, kept per build because the books are laid
 out with the faces the build bundles. HTML writes a page's box as its `width`
 and `height`, a line's box as its `left` and `top` and its size as its

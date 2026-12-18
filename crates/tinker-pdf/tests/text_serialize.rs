@@ -5,7 +5,9 @@
 //! none is wanted — so what is asserted is the *parsed* structure rather than
 //! substrings of the text: a writer that forgot a comma or an escape fails to
 //! parse here before any value is compared. The XML and HTML are checked for
-//! the values the row names, fonts, sizes and boxes, on the same fixture.
+//! the values the row names, fonts, sizes and boxes, on the same fixture; the
+//! fields the text model adds are read back from all three formats, the XML
+//! and the HTML by `tinker-pdf-xml`'s readers, on a page built for them.
 //!
 //! The fixture is `testdata/simple-text.pdf`: three pages, one line each,
 //! Helvetica at 18 points on a 595 × 842 page.
@@ -122,9 +124,15 @@ fn xml_and_html_carry_the_same_font_and_size() {
 
     let html = whole_document(&doc, TextFormat::Html);
     assert!(html.starts_with("<!DOCTYPE html>"));
+    // The font and the size, then the flags the span's characters share,
+    // which a span carries itself (`docs/design/structured-text.md`, "The
+    // format"): the fixture's glyphs are filled.
     assert_eq!(
-        html.matches("<span data-font=\"Helvetica\" data-size=\"18\">Tinker fixture, page ")
-            .count(),
+        html.matches(
+            "<span data-font=\"Helvetica\" data-size=\"18\" data-flags=\"filled\">\
+             Tinker fixture, page "
+        )
+        .count(),
         3,
         "{html}"
     );
@@ -671,4 +679,707 @@ fn the_parser_is_strict_where_the_writer_could_go_wrong() {
             ])
         )]))
     );
+}
+
+// ---- the model's fields (FT-18.11) -------------------------------------------
+
+/// The names a character's flags are written by, in their order
+/// (`docs/design/structured-text.md`, "The format"); `inserted` follows them.
+const CHAR_NAMES: [(tinker_pdf::CharFlags, &str); 8] = [
+    (tinker_pdf::CharFlags::FILLED, "filled"),
+    (tinker_pdf::CharFlags::STROKED, "stroked"),
+    (tinker_pdf::CharFlags::BOLD, "bold"),
+    (tinker_pdf::CharFlags::SYNTHETIC_BOLD, "synthetic-bold"),
+    (tinker_pdf::CharFlags::CLIPPED, "clipped"),
+    (tinker_pdf::CharFlags::CLIP_UNKNOWN, "clip-unknown"),
+    (tinker_pdf::CharFlags::UNDERLINE, "underline"),
+    (tinker_pdf::CharFlags::STRIKE_OUT, "strike-out"),
+];
+
+/// The names a vector block's flags are written by, in their order.
+const VECTOR_NAMES: [(tinker_pdf::VectorFlags, &str); 9] = [
+    (tinker_pdf::VectorFlags::FILLED, "filled"),
+    (tinker_pdf::VectorFlags::STROKED, "stroked"),
+    (tinker_pdf::VectorFlags::RECTANGLE, "rectangle"),
+    (tinker_pdf::VectorFlags::RULE, "rule"),
+    (tinker_pdf::VectorFlags::UNDERLINE, "underline"),
+    (tinker_pdf::VectorFlags::STRIKE_OUT, "strike-out"),
+    (tinker_pdf::VectorFlags::HIGHLIGHT, "highlight"),
+    (tinker_pdf::VectorFlags::ARTIFACT, "artifact"),
+    (tinker_pdf::VectorFlags::CLIP_UNKNOWN, "clip-unknown"),
+];
+
+/// A box, `(x0, y0, x1, y1)`.
+type Rect = (f64, f64, f64, f64);
+
+/// What a written page says of the fields the model adds, read back: each
+/// block's alignment; each span's language and how many characters it
+/// holds; each character's text, its flags and its language, its own or its
+/// span's, the empty tag read as none; each vector block's box, flags and
+/// the block it stands after; and each warning's kind, with how many were
+/// drawn for the cap's.
+#[derive(Debug, Default)]
+struct Fields {
+    aligns: Vec<Option<String>>,
+    spans: Vec<(Option<String>, usize)>,
+    chars: Vec<(String, Vec<String>, Option<String>)>,
+    vectors: Vec<(Rect, Vec<String>, Option<usize>)>,
+    warnings: Vec<(String, Option<usize>)>,
+}
+
+/// A language as read: none where the tag is empty, which says the language
+/// is unknown (XML 1.0 §2.12).
+fn language(tag: Option<&str>) -> Option<String> {
+    tag.filter(|tag| !tag.is_empty()).map(str::to_owned)
+}
+
+/// A space-separated list of names, as XML and HTML write flags.
+fn names(list: Option<&str>) -> Vec<String> {
+    list.map(|list| list.split_ascii_whitespace().map(str::to_owned).collect())
+        .unwrap_or_default()
+}
+
+/// A JSON array of strings, as JSON writes flags.
+fn json_names(value: Option<&Json>) -> Vec<String> {
+    value
+        .and_then(Json::arr)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// A count as JSON writes it: a whole number.
+fn json_count(value: Option<&Json>) -> Option<usize> {
+    value.and_then(Json::num).map(|n| {
+        assert!(n >= 0.0 && n.fract() == 0.0, "a count: {n}");
+        n as usize
+    })
+}
+
+/// A box as JSON and XML write it, four numbers.
+fn rect(values: &[f64]) -> Rect {
+    assert_eq!(values.len(), 4, "a box: {values:?}");
+    (values[0], values[1], values[2], values[3])
+}
+
+/// The one page of a JSON document, read back.
+fn read_json(text: &str) -> Fields {
+    let root = parse(text).unwrap_or_else(|e| panic!("the JSON does not parse: {e}\n{text}"));
+    let pages = root.get("pages").and_then(Json::arr).expect("pages");
+    assert_eq!(pages.len(), 1);
+    let page = &pages[0];
+    let mut read = Fields::default();
+    for block in page.get("blocks").and_then(Json::arr).expect("blocks") {
+        read.aligns
+            .push(block.get("align").and_then(Json::str).map(str::to_owned));
+        for line in block.get("lines").and_then(Json::arr).expect("lines") {
+            for span in line.get("spans").and_then(Json::arr).expect("spans") {
+                let lang = span.get("lang").and_then(Json::str);
+                let chars = span.get("chars").and_then(Json::arr).expect("chars");
+                read.spans.push((language(lang), chars.len()));
+                for c in chars {
+                    read.chars.push((
+                        c.get("c").and_then(Json::str).expect("c").to_owned(),
+                        json_names(c.get("flags")),
+                        language(c.get("lang").and_then(Json::str).or(lang)),
+                    ));
+                }
+            }
+        }
+    }
+    for vector in page.get("vectors").and_then(Json::arr).unwrap_or_default() {
+        read.vectors.push((
+            rect(&numbers(vector.get("bbox"))),
+            json_names(vector.get("flags")),
+            json_count(vector.get("after")),
+        ));
+    }
+    for warning in page.get("warnings").and_then(Json::arr).expect("warnings") {
+        read.warnings.push((
+            warning
+                .get("kind")
+                .and_then(Json::str)
+                .expect("a kind")
+                .to_owned(),
+            json_count(warning.get("drawn")),
+        ));
+    }
+    read
+}
+
+/// The one page of an XML document, read back with `tinker-pdf-xml`'s
+/// reader, `xml:lang` by its namespace.
+fn read_xml(text: &str) -> Fields {
+    use tinker_pdf_xml::{Event, Limits, Source, XML_NAMESPACE};
+    let source = Source::new(text.as_bytes()).expect("the XML reads");
+    let mut read = Fields::default();
+    let mut span_lang: Option<String> = None;
+    for event in source.reader(&Limits::DEFAULT) {
+        let Event::Start(element) = event.expect("well formed") else {
+            continue;
+        };
+        let value = |key: &str| element.attribute(None, key);
+        let lang = element.attribute(Some(XML_NAMESPACE), "lang");
+        let numbers = |key: &str| -> Vec<f64> {
+            value(key)
+                .map(|list| {
+                    list.split(' ')
+                        .map(|n| n.parse().expect("a number"))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        match element.local() {
+            "block" => read.aligns.push(value("align").map(str::to_owned)),
+            "span" => {
+                span_lang = lang.map(str::to_owned);
+                read.spans.push((language(lang), 0));
+            }
+            "char" => {
+                if let Some((_, count)) = read.spans.last_mut() {
+                    *count += 1;
+                }
+                read.chars.push((
+                    value("c").expect("c").to_owned(),
+                    names(value("flags")),
+                    language(lang.or(span_lang.as_deref())),
+                ));
+            }
+            "vector" => read.vectors.push((
+                rect(&numbers("bbox")),
+                names(value("flags")),
+                value("after").map(|n| n.parse().expect("a count")),
+            )),
+            "warning" => read.warnings.push((
+                value("kind").expect("a kind").to_owned(),
+                value("drawn").map(|n| n.parse().expect("a count")),
+            )),
+            _ => {}
+        }
+    }
+    read
+}
+
+/// The element children of `node`, with their elements.
+fn html_children(
+    document: &tinker_pdf_xml::html::Document,
+    node: usize,
+) -> Vec<(usize, &tinker_pdf_xml::html::Element)> {
+    document
+        .node(node)
+        .map(|n| {
+            n.children
+                .iter()
+                .filter_map(|at| Some((*at, document.node(*at)?.element()?)))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Whether `element` is a `div` of `class`.
+fn is_div(element: &tinker_pdf_xml::html::Element, class: &str) -> bool {
+    element.name == "div" && element.attribute("class") == Some(class)
+}
+
+/// The text content of `node`'s subtree.
+fn html_text(document: &tinker_pdf_xml::html::Document, node: usize, out: &mut String) {
+    use tinker_pdf_xml::html::NodeData;
+    let Some(n) = document.node(node) else {
+        return;
+    };
+    for at in &n.children {
+        match document.node(*at).map(|child| &child.data) {
+            Some(NodeData::Text(text)) => out.push_str(text),
+            Some(NodeData::Element(_)) => html_text(document, *at, out),
+            _ => {}
+        }
+    }
+}
+
+/// A length a `style` attribute gives `property`, in points.
+fn style_points(element: &tinker_pdf_xml::html::Element, property: &str) -> f64 {
+    let style = element.attribute("style").expect("a style");
+    style
+        .split(';')
+        .find_map(|declaration| {
+            let (name, value) = declaration.split_once(':')?;
+            (name == property).then(|| value.strip_suffix("pt").expect("points"))
+        })
+        .unwrap_or_else(|| panic!("{property} in {style}"))
+        .parse()
+        .expect("a number")
+}
+
+/// The one page of an HTML document, read back with `tinker-pdf-xml`'s HTML
+/// parser: each span's characters split out of its runs by `texts`, the
+/// characters' texts in order, each run's flags and language its own where
+/// it states them and its span's where it does not; a vector's box from its
+/// position in the page `bounds` sets.
+fn read_html(text: &str, texts: &[String], bounds: Rect) -> Fields {
+    use tinker_pdf_xml::html::{self, NodeData};
+    let document = html::parse(text, &tinker_pdf_xml::Limits::DEFAULT);
+    assert!(document.stopped().is_none(), "the HTML parses");
+    let mut read = Fields::default();
+    let mut texts = texts.iter();
+    let mut find = vec![document.root()];
+    let mut page = None;
+    while let Some(at) = find.pop() {
+        for (child, element) in html_children(&document, at) {
+            if is_div(element, "page") {
+                page = Some(child);
+            }
+            find.push(child);
+        }
+    }
+    let page = page.expect("a page");
+    for (block_at, block) in html_children(&document, page) {
+        if is_div(block, "vector") {
+            let (left, top) = (style_points(block, "left"), style_points(block, "top"));
+            let (width, height) = (style_points(block, "width"), style_points(block, "height"));
+            let (x0, y1) = (bounds.0 + left, bounds.3 - top);
+            read.vectors.push((
+                (x0, y1 - height, x0 + width, y1),
+                names(block.attribute("data-flags")),
+                block
+                    .attribute("data-after")
+                    .map(|n| n.parse().expect("a count")),
+            ));
+            continue;
+        }
+        if !is_div(block, "block") {
+            continue;
+        }
+        read.aligns
+            .push(block.attribute("data-align").map(str::to_owned));
+        for (line_at, _) in html_children(&document, block_at) {
+            for (span_at, span) in html_children(&document, line_at) {
+                let flags = names(span.attribute("data-flags"));
+                let lang = span.attribute("lang");
+                // The span's runs: its bare text with its own flags and
+                // language, each nested span with what it states.
+                let mut runs: Vec<(String, Vec<String>, Option<String>)> = Vec::new();
+                for child in &document.node(span_at).expect("a node").children {
+                    match document.node(*child).map(|n| &n.data) {
+                        Some(NodeData::Text(text)) => {
+                            runs.push((text.clone(), flags.clone(), language(lang)));
+                        }
+                        Some(NodeData::Element(run)) => {
+                            let mut text = String::new();
+                            html_text(&document, *child, &mut text);
+                            runs.push((
+                                text,
+                                run.attribute("data-flags")
+                                    .map_or_else(|| flags.clone(), |own| names(Some(own))),
+                                language(run.attribute("lang").or(lang)),
+                            ));
+                        }
+                        _ => {}
+                    }
+                }
+                let mut count = 0;
+                for (mut text, flags, lang) in runs {
+                    while !text.is_empty() {
+                        let c = texts.next().expect("a character for the run's text");
+                        let rest = text
+                            .strip_prefix(c.as_str())
+                            .unwrap_or_else(|| panic!("{c:?} at the start of {text:?}"))
+                            .to_owned();
+                        read.chars.push((c.clone(), flags.clone(), lang.clone()));
+                        count += 1;
+                        text = rest;
+                    }
+                }
+                read.spans.push((language(lang), count));
+            }
+        }
+    }
+    read
+}
+
+/// The vector blocks of a model in the order a walk visits them.
+#[derive(Default)]
+struct Visited(Vec<tinker_pdf::VectorBlock>);
+
+impl tinker_pdf::TextWalker for Visited {
+    fn begin_vector(&mut self, vector: &tinker_pdf::VectorBlock) -> tinker_pdf::Walk {
+        self.0.push(*vector);
+        tinker_pdf::Walk::Continue
+    }
+}
+
+/// What a page's model holds of the fields the writers add, as the format
+/// writes it: each character's flags by name, `inserted` last, and its
+/// language, the empty tag none; each block's alignment by its keyword;
+/// each vector block, in the order a walk visits it, its flags by name; and
+/// the model's warnings after the text's.
+fn held(model: &tinker_pdf::TextModel) -> Fields {
+    use tinker_pdf::{Alignment, ModelWarning, TextWarning};
+    assert_eq!(model.pages.len(), 1);
+    let page = &model.pages[0];
+    let mut fields = Fields::default();
+    for block in page.text.blocks() {
+        fields.aligns.push(block.align.map(|align| {
+            match align {
+                Alignment::Left => "left",
+                Alignment::Right => "right",
+                Alignment::Center => "center",
+                Alignment::Justify => "justify",
+            }
+            .to_owned()
+        }));
+        for line in &block.lines {
+            for c in &line.chars {
+                let mut flags: Vec<String> = CHAR_NAMES
+                    .iter()
+                    .filter(|(flag, _)| c.flags.contains(*flag))
+                    .map(|(_, name)| (*name).to_owned())
+                    .collect();
+                if c.inserted {
+                    flags.push("inserted".to_owned());
+                }
+                fields
+                    .chars
+                    .push((c.text.clone(), flags, language(c.lang.as_deref())));
+            }
+        }
+    }
+    let mut visited = Visited::default();
+    model.walk(&mut visited);
+    for vector in visited.0 {
+        let flags = VECTOR_NAMES
+            .iter()
+            .filter(|(flag, _)| vector.flags.contains(*flag))
+            .map(|(_, name)| (*name).to_owned())
+            .collect();
+        fields.vectors.push((vector.bbox, flags, vector.after));
+    }
+    for warning in &page.text.warnings {
+        let kind = match warning {
+            TextWarning::UnknownFont { .. } => "unknown-font",
+            TextWarning::UnmappedCode { .. } => "unmapped-code",
+        };
+        fields.warnings.push((kind.to_owned(), None));
+    }
+    for warning in &page.warnings {
+        match warning {
+            ModelWarning::TooManyVectorBlocks { drawn } => fields
+                .warnings
+                .push(("too-many-vector-blocks".to_owned(), Some(*drawn))),
+        }
+    }
+    fields
+}
+
+/// `read`, a format's reading of `held`'s model, holds each field as the
+/// model does: the boxes to `tolerance`, what the format writes them to.
+fn holds(label: &str, read: &Fields, held: &Fields, model: &tinker_pdf::TextModel, tolerance: f64) {
+    assert_eq!(read.aligns, held.aligns, "{label}: the blocks' alignments");
+    assert_eq!(read.chars, held.chars, "{label}: the characters");
+    // A span's language is its first character's.
+    let chars: Vec<&TextChar> = model.pages[0]
+        .text
+        .blocks()
+        .iter()
+        .flat_map(|block| &block.lines)
+        .flat_map(|line| &line.chars)
+        .collect();
+    let mut first = 0;
+    for (lang, count) in &read.spans {
+        assert!(*count > 0, "{label}: a span of no character");
+        assert_eq!(
+            *lang,
+            language(chars[first].lang.as_deref()),
+            "{label}: the language of the span from character {first}"
+        );
+        first += count;
+    }
+    assert_eq!(first, chars.len(), "{label}: every character in a span");
+    assert_eq!(
+        read.vectors.len(),
+        held.vectors.len(),
+        "{label}: {:?}",
+        read.vectors
+    );
+    for (at, (read, held)) in read.vectors.iter().zip(&held.vectors).enumerate() {
+        let ((x0, y0, x1, y1), (e0, f0, e1, f1)) = (read.0, held.0);
+        let close = |a: f64, b: f64| (a - b).abs() <= tolerance + 1e-9;
+        assert!(
+            close(x0, e0) && close(y0, f0) && close(x1, e1) && close(y1, f1),
+            "{label}: vector {at}: {read:?} against {held:?}"
+        );
+        assert_eq!((&read.1, read.2), (&held.1, held.2), "{label}: vector {at}");
+    }
+}
+
+/// The page [`the_new_fields_round_trip_in_all_three_formats`] builds, with
+/// its paths or without: Helvetica as `/F1` and Helvetica-Bold as `/F2`, on
+/// a page 500 by 300 points whose catalog states no language.
+fn every_field_page(paths: bool) -> Vec<u8> {
+    let text = [
+        // A highlight, painted before the text it covers, the colour put back.
+        ("1 1 0 rg 18 238 52 16 re f 0 g", true),
+        ("BT /F1 12 Tf 20 240 Td (marked) Tj ET", false),
+        // A word underlined and one struck out, the rules after them.
+        ("BT /F1 12 Tf 100 240 Td (under) Tj ET", false),
+        ("100 237.5 30 1 re f", true),
+        ("BT /F1 12 Tf 200 240 Td (struck) Tj ET", false),
+        ("200 243 30 1 re f", true),
+        // Stroked text, a thick stroke over the fill and a bold face.
+        (
+            "BT /F1 10 Tf 0.2 w 20 200 Td 2 Tr (thick) Tj 60 0 Td 1 Tr (hollow) Tj 0 Tr ET",
+            false,
+        ),
+        ("BT /F2 12 Tf 200 200 Td (bold) Tj ET", false),
+        // One word inside a rectangular clip and one outside it.
+        (
+            "q 300 150 60 40 re W n BT /F1 12 Tf 310 160 Td (in) Tj 100 0 Td (out) Tj ET Q",
+            false,
+        ),
+        // A word, and a filled square, under a triangle's clip.
+        (
+            "q 20 100 m 140 100 l 80 160 l h W n BT /F1 12 Tf 50 110 Td (tri) Tj ET",
+            false,
+        ),
+        ("70 125 10 10 re f", true),
+        ("Q", false),
+        // An inserted space: a gap of half an em with no space drawn.
+        ("BT /F1 12 Tf 200 120 Td [(gap) -500 (here)] TJ ET", false),
+        // A block of two lines set left, the languages changing inside
+        // its spans: none, then German; French, then none, then the empty
+        // tag.
+        (
+            "BT /F1 12 Tf 200 60 Td (one ) Tj /Span << /Lang (de) >> BDC (zwei) Tj EMC ET",
+            false,
+        ),
+        (
+            "BT /F1 12 Tf 200 46 Td /Span << /Lang (fr) >> BDC (trois ) Tj EMC (four ) Tj \
+             /Span << /Lang () >> BDC (cinq) Tj EMC (longer) Tj ET",
+            false,
+        ),
+        // A stroked rectangle, an artifact's rule and a filled curve.
+        ("1 w 300 20 50 20 re S", true),
+        ("/Artifact BMC 1 w 400 30 m 480 30 l S EMC", true),
+        ("400 200 m 420 260 440 260 460 200 c f", true),
+    ];
+    let content: Vec<&str> = text
+        .iter()
+        .filter(|(_, path)| paths || !path)
+        .map(|(piece, _)| *piece)
+        .collect();
+    let content = content.join("\n");
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 300] \
+         /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R >>"
+            .to_owned(),
+        format!(
+            "<< /Length {} >>\nstream\n{content}\nendstream",
+            content.len()
+        ),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+            .to_owned(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"
+            .to_owned(),
+    ];
+    let mut out = String::from("%PDF-1.7\n");
+    for (index, object) in objects.iter().enumerate() {
+        out.push_str(&format!("{} 0 obj\n{object}\nendobj\n", index + 1));
+    }
+    out.push_str(&format!(
+        "trailer\n<< /Size {} /Root 1 0 R >>\n%%EOF\n",
+        objects.len() + 1
+    ));
+    out.into_bytes()
+}
+
+/// The model of the one page of `bytes`, spaces inserted.
+fn page_model(bytes: Vec<u8>) -> tinker_pdf::TextModel {
+    let doc = Document::open(bytes).expect("it opens");
+    let options = tinker_pdf::ModelOptions {
+        text: tinker_pdf::TextOptions {
+            insert_spaces: true,
+            ..tinker_pdf::TextOptions::default()
+        },
+        ..tinker_pdf::ModelOptions::default()
+    };
+    doc.text_model(0..1, &options)
+}
+
+/// **The new fields round-trip in all three formats** (FT-18.11,
+/// `docs/design/structured-text.md`, "The format"): a built page whose
+/// characters carry every flag, `inserted` among them, whose spans change
+/// language inside them — to a language, from one to none, and to the empty
+/// tag — with a block set left among its blocks and each kind of vector
+/// block among its paths, written by `TextModel::write` as JSON, XML and
+/// HTML and read back, the JSON by the strict parser and the XML and HTML by
+/// `tinker-pdf-xml`'s readers, holds each new field as the model does: each
+/// character's flags and language, its own or its span's; each span's
+/// language, its first character's; each block's alignment; and each vector
+/// block's box, flags and place, in the order a walk visits them. A page past
+/// `MAX_VECTOR_BLOCKS` writes the cap's warning in JSON and XML. A
+/// `TextWriter` walking a model writes what `TextModel::write` does, and for
+/// a page with no vector block what `TextWriter::page` writes of its text, to
+/// the byte; `TEXT_FORMAT_VERSION` is 1.
+#[test]
+fn the_new_fields_round_trip_in_all_three_formats() {
+    use tinker_pdf::{Alignment, CharFlags, VectorFlags};
+    assert_eq!(TEXT_FORMAT_VERSION, 1);
+    let model = page_model(every_field_page(true));
+    let page = &model.pages[0];
+
+    // The page holds what the test is about: every flag, inserted spaces,
+    // a block with an alignment, a span with two languages and every kind
+    // of vector block.
+    let chars: Vec<&TextChar> = page
+        .text
+        .blocks()
+        .iter()
+        .flat_map(|block| &block.lines)
+        .flat_map(|line| &line.chars)
+        .collect();
+    for (flag, name) in CHAR_NAMES {
+        assert!(
+            chars.iter().any(|c| c.flags.contains(flag)),
+            "no character is {name}: {:?}",
+            page.text.plain_text()
+        );
+    }
+    assert!(chars.iter().any(|c| c.inserted), "no space was inserted");
+    assert!(chars.iter().any(|c| c.flags == CharFlags::default()));
+    assert!(
+        page.text
+            .blocks()
+            .iter()
+            .any(|block| block.align == Some(Alignment::Left)),
+        "no block is set left: {:?}",
+        page.text
+            .blocks()
+            .iter()
+            .map(|block| block.align)
+            .collect::<Vec<_>>()
+    );
+    for (flag, name) in VECTOR_NAMES {
+        assert!(
+            page.vectors.iter().any(|v| v.flags.contains(flag)),
+            "no vector block is {name}: {:?}",
+            page.vectors
+        );
+    }
+    let langs: Vec<Option<&str>> = chars.iter().map(|c| c.lang.as_deref()).collect();
+    for lang in [None, Some("de"), Some("fr"), Some("")] {
+        assert!(langs.contains(&lang), "{lang:?} in {langs:?}");
+    }
+    assert!(page.vectors.iter().any(|v| v.after.is_none()));
+    assert!(page.vectors.iter().any(|v| v.after.is_some()));
+    assert!(page
+        .vectors
+        .iter()
+        .all(|v| v.flags != VectorFlags::default()));
+
+    let expected = held(&model);
+    let texts: Vec<String> = expected.chars.iter().map(|(c, _, _)| c.clone()).collect();
+    let json = model.write(TextFormat::Json);
+    holds("json", &read_json(&json), &expected, &model, 0.0005);
+    let xml = model.write(TextFormat::Xml);
+    holds("xml", &read_xml(&xml), &expected, &model, 0.0005);
+    let html = model.write(TextFormat::Html);
+    // Positions in HTML are two numbers written to a thousandth each.
+    holds(
+        "html",
+        &read_html(&html, &texts, page.frame.bounds),
+        &expected,
+        &model,
+        0.001,
+    );
+    // Some span holds characters of two languages, and a character in one
+    // reads back with its own: the reading above read it.
+    let spanning = read_json(&json).spans.len() < expected.chars.len();
+    assert!(spanning, "the spans are more than single characters");
+    assert!(
+        json.contains("\"lang\":\"de\"") && json.contains("\"lang\":\"\""),
+        "a character's own language, and none in a span that has one: {json}"
+    );
+
+    // The page's members in their order, the vectors after the blocks.
+    let root = parse(&json).expect("it parses");
+    let Json::Object(members) = &root.get("pages").and_then(Json::arr).expect("pages")[0] else {
+        panic!("a page is an object");
+    };
+    let keys: Vec<&str> = members.iter().map(|(key, _)| key.as_str()).collect();
+    assert_eq!(
+        keys,
+        ["index", "box", "rotation", "blocks", "vectors", "warnings"]
+    );
+
+    // A writer walking the model writes what the model writes.
+    for format in [TextFormat::Json, TextFormat::Xml, TextFormat::Html] {
+        let mut writer = TextWriter::new(format);
+        model.walk(&mut writer);
+        assert_eq!(writer.finish(), model.write(format), "{format:?}");
+    }
+
+    // A page with no vector block is written as its text is.
+    let plain = page_model(every_field_page(false));
+    let page = &plain.pages[0];
+    assert!(page.vectors.is_empty() && page.warnings.is_empty());
+    for format in [TextFormat::Json, TextFormat::Xml, TextFormat::Html] {
+        let mut writer = TextWriter::new(format);
+        writer.page(&page.frame, &page.text);
+        assert_eq!(plain.write(format), writer.finish(), "{format:?}");
+    }
+
+    // Past the cap, the page keeps no vector block and says how many it
+    // painted, in JSON and XML; HTML writes no warning.
+    let mut content = String::from("BT /F1 12 Tf 10 10 Td (Squares) Tj ET\n");
+    for at in 0..=tinker_pdf::MAX_VECTOR_BLOCKS {
+        let (x, y) = (20 + (at % 128) * 4, 30 + (at / 128) * 4);
+        content.push_str(&format!("{x} {y} 3 3 re f\n"));
+    }
+    let squares = format!(
+        "%PDF-1.7\n\
+         1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+         2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n\
+         3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 600] \
+         /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n\
+         4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n\
+         5 0 obj\n<< /Length {} >>\nstream\n{content}\nendstream\nendobj\n\
+         trailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF\n",
+        content.len()
+    );
+    let past = page_model(squares.into_bytes());
+    let drawn = tinker_pdf::MAX_VECTOR_BLOCKS + 1;
+    let expected = held(&past);
+    assert_eq!(
+        expected.warnings,
+        [("too-many-vector-blocks".to_owned(), Some(drawn))]
+    );
+    holds(
+        "json",
+        &read_json(&past.write(TextFormat::Json)),
+        &expected,
+        &past,
+        0.0005,
+    );
+    holds(
+        "xml",
+        &read_xml(&past.write(TextFormat::Xml)),
+        &expected,
+        &past,
+        0.0005,
+    );
+    assert_eq!(
+        read_json(&past.write(TextFormat::Json)).warnings,
+        expected.warnings
+    );
+    assert_eq!(
+        read_xml(&past.write(TextFormat::Xml)).warnings,
+        expected.warnings
+    );
+    let html = past.write(TextFormat::Html);
+    assert!(!html.contains("too-many-vector-blocks") && !html.contains("class=\"vector\""));
 }

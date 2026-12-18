@@ -7335,13 +7335,14 @@ fn created_links_are_the_same_bytes_on_every_target() {
 /// What `annotation_text_is_stable_across_targets` hashes: the text of every
 /// annotation of the subtype fixture page, recorded from the first target it
 /// runs on, which prints the line to paste, and held on every other.
-const ANNOTATION_TEXT: &str = "f644d57f4769aa616f0c47b75ef42e4117936de0c9c5dfd91a1a3006a02eadec";
+const ANNOTATION_TEXT: &str = "7680a2d7ae9a6062d7ffc084ee768a727580142e15df0c3488ce35accc9acf56";
 
 /// **An annotation's text is the same bytes on every target** (FT-27.3): for
 /// every annotation of the subtype fixture page FT-27.1's tests read
 /// (`annotation_support`), in `/Annots` order, `Page::annotation_text`'s
-/// answer written by `TextWriter` as JSON in the page's text frame, or the
-/// reason it is not drawn, hashed together to a committed value. Each
+/// answer written by `TextWriter` as JSON in the page's text frame — each
+/// character with its flags (`docs/design/structured-text.md`, "The format")
+/// — or the reason it is not drawn, hashed together to a committed value. Each
 /// character's box, origin and size is arithmetic on the appearance's matrix,
 /// 12.5.5's fit and Helvetica's standard widths, the AFM tables every build
 /// compiles in, so a default build and a `bundled-fonts` one write the same

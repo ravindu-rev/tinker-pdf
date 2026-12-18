@@ -136,6 +136,24 @@
 //! [`Walk::Stop`], after which the walk makes no call, the ended calls of the
 //! nodes still open included. A walk makes one begun and one ended call a
 //! node it visits, which a `cfg(test)` count holds.
+//!
+//! # Writing the model
+//!
+//! **The writers are one walker.** [`TextWriter`] is a [`TextWalker`]: it
+//! writes each node as the walk begins and ends it, by the calls
+//! [`TextWriter::page_with_images`] writes a page with
+//! ([`tinker_pdf_content::serialize::walk`]), and [`TextModel::write`] is
+//! that walk. So a page with no vector block and no warning of the model's
+//! is written as [`TextWriter::page`] writes its text, to the byte. Its
+//! spans are the walk's, cut under [`ModelOptions::unmerged_spans`] whatever
+//! the writer's own options say, and it writes no image block, which the
+//! model does not hold. Each vector block is written after the page's text
+//! blocks, in the order the walk visits it, with its box, its flags by name
+//! — `filled`, `stroked`, `rectangle`, `rule`, `underline`, `strike-out`,
+//! `highlight`, `artifact` and `clip-unknown`, in that order — and the text
+//! block it stands after; a page over [`MAX_VECTOR_BLOCKS`] writes
+//! [`ModelWarning::TooManyVectorBlocks`] after its text warnings, as the
+//! `too-many-vector-blocks` warning with how many it painted.
 
 use tinker_pdf_content::{
     CharFlags, Clip, GraphicsState, LineCap, PageFrame, PathSegment, TextLine, TextPage,
@@ -145,8 +163,8 @@ use tinker_pdf_content::{
 use std::ops::Range;
 use std::sync::Arc;
 
-use tinker_pdf_content::serialize::span_ranges;
-use tinker_pdf_content::{TextBlock, TextChar, WriterOptions};
+use tinker_pdf_content::serialize::{span_ranges, walk};
+use tinker_pdf_content::{TextBlock, TextChar, TextFormat, TextWriter, WriterOptions};
 
 use crate::observe::{self, RULE_MAX_WIDTH, RULE_SLANT};
 use crate::{Document, Page, Parallelism, TextOptions};
@@ -445,7 +463,30 @@ impl VectorFlags {
     fn both(self, other: VectorFlags) -> VectorFlags {
         VectorFlags(self.0 & other.0)
     }
+
+    /// The names of the flags set here, as the writers write them, in
+    /// [`VECTOR_FLAG_NAMES`]' order.
+    fn names(self) -> impl Iterator<Item = &'static str> {
+        VECTOR_FLAG_NAMES
+            .iter()
+            .filter(move |(flag, _)| self.contains(*flag))
+            .map(|(_, name)| *name)
+    }
 }
+
+/// The names a vector block's flags are written by, in the order they are
+/// written (`docs/design/structured-text.md`, "The format").
+const VECTOR_FLAG_NAMES: [(VectorFlags, &str); 9] = [
+    (VectorFlags::FILLED, "filled"),
+    (VectorFlags::STROKED, "stroked"),
+    (VectorFlags::RECTANGLE, "rectangle"),
+    (VectorFlags::RULE, "rule"),
+    (VectorFlags::UNDERLINE, "underline"),
+    (VectorFlags::STRIKE_OUT, "strike-out"),
+    (VectorFlags::HIGHLIGHT, "highlight"),
+    (VectorFlags::ARTIFACT, "artifact"),
+    (VectorFlags::CLIP_UNKNOWN, "clip-unknown"),
+];
 
 /// Something building a page's model could not do exactly.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -540,6 +581,84 @@ impl TextModel {
                 return;
             }
         }
+    }
+
+    /// The model written in `format`: one [`TextWriter`] walking it
+    /// ([`TextModel::walk`]), each page's text as [`TextWriter::page`]
+    /// writes it, its spans cut under [`ModelOptions::unmerged_spans`], and
+    /// its vector blocks and the model's warnings beside it
+    /// (`docs/design/structured-text.md`, "The format"). A page with no
+    /// vector block and no warning of the model's is written as
+    /// [`TextWriter::page`] writes its text, to the byte.
+    #[must_use]
+    pub fn write(&self, format: TextFormat) -> String {
+        let mut writer = TextWriter::new(format);
+        self.walk(&mut writer);
+        writer.finish()
+    }
+}
+
+/// **The writers are one walker** (`docs/design/structured-text.md`, "The
+/// model and its walker"): a writer walking a model writes each node as it
+/// begins and ends, by the calls it writes a page with
+/// ([`tinker_pdf_content::serialize::walk`]), and goes on into every node.
+/// The spans are the walk's, whatever the writer's own
+/// [`WriterOptions::unmerged_spans`] says, and no image block is written,
+/// since the model holds none. Each vector block is written after its page's
+/// text blocks, in the order visited, and the model's warning after the
+/// page's text warnings.
+impl TextWalker for TextWriter {
+    fn begin_page(&mut self, page: &ModelPage) -> Walk {
+        walk::begin_page(self, &page.frame);
+        Walk::Continue
+    }
+
+    fn end_page(&mut self, page: &ModelPage) {
+        let drawn = page
+            .warnings
+            .iter()
+            .map(|warning| match warning {
+                ModelWarning::TooManyVectorBlocks { drawn } => *drawn,
+            })
+            .next();
+        walk::end_page(self, &page.text.warnings, None, drawn);
+    }
+
+    fn begin_block(&mut self, block: &TextBlock) -> Walk {
+        walk::begin_block(self, block);
+        Walk::Continue
+    }
+
+    fn end_block(&mut self, _: &TextBlock) {
+        walk::end_block(self);
+    }
+
+    fn begin_line(&mut self, line: &TextLine) -> Walk {
+        walk::begin_line(self, line);
+        Walk::Continue
+    }
+
+    fn end_line(&mut self, _: &TextLine) {
+        walk::end_line(self);
+    }
+
+    fn begin_span(&mut self, span: &TextSpan<'_>) -> Walk {
+        walk::begin_span(self, span.chars);
+        Walk::Continue
+    }
+
+    fn end_span(&mut self, _: &TextSpan<'_>) {
+        walk::end_span(self);
+    }
+
+    fn begin_char(&mut self, c: &TextChar) -> Walk {
+        walk::character(self, c);
+        Walk::Continue
+    }
+
+    fn begin_vector(&mut self, vector: &VectorBlock) -> Walk {
+        walk::vector(self, vector.bbox, vector.flags.names(), vector.after);
+        Walk::Continue
     }
 }
 

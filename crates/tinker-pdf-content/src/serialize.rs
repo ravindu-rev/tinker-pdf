@@ -12,12 +12,53 @@
 //! ```text
 //! document                      format "tinker-pdf/text", version 1
 //! └ page                        index, box, rotation, warnings
-//!   ├ block                     bbox
+//!   ├ block                     bbox, align
 //!   │ └ line                    bbox, wmode, rtl, size, text
-//!   │   └ span                  font, size, bbox, text
-//!   │     └ char                c, quad, origin
-//!   └ image                     bbox, matrix, width, height (where asked)
+//!   │   └ span                  font, size, bbox, text, lang
+//!   │     └ char                c, quad, origin, flags, lang
+//!   ├ image                     bbox, matrix, width, height (where asked)
+//!   └ vector                    bbox, flags, after (where the model is written)
 //! ```
+//!
+//! **Version 1 and what it gains.** [`TEXT_FORMAT_VERSION`] moves when a
+//! field changes meaning or goes away, and a new field does not move it:
+//! each one is appended after its object's version-1 keys, attributes or
+//! markup, and one whose value is empty or none is not written
+//! (`docs/design/structured-text.md`, "The format"). So a page whose
+//! characters carry no flag and no language, in blocks with no alignment, is
+//! written with its version-1 fields alone.
+//!
+//! - A character's **`flags`** name what [`TextChar::flags`] says and
+//!   whether no glyph drew it ([`TextChar::inserted`]), in this order:
+//!   `filled`, `stroked`, `bold`, `synthetic-bold`, `clipped`,
+//!   `clip-unknown`, `underline`, `strike-out` and `inserted`. JSON writes
+//!   them as an array, XML space-separated, and HTML on a run (below).
+//! - A span's **`lang`** is its first character's [`TextChar::lang`], since a
+//!   language does not cut a span, and a character whose language differs
+//!   from its span's writes its own: JSON `lang`, XML `xml:lang` (XML 1.0
+//!   §2.12) and HTML `lang`. The empty tag, 14.9.2's word that the language
+//!   is unknown, is written as no language, which is what §2.12 makes
+//!   `xml:lang=""` say, so a span whose language is the empty tag writes
+//!   none, and a character with no language in a span that has one writes
+//!   the empty tag. A tag is document text, escaped as `font` is.
+//! - A block's **`align`** is [`crate::TextBlock::align`] as CSS Text's
+//!   `text-align` keyword for it, `left`, `right`, `center` or `justify`: JSON
+//!   `align`, XML `align` and HTML `data-align` on the block's `div`.
+//! - **HTML writes characters inside a span's text**, not as elements: a span
+//!   carries its first character's flags as `data-flags` and its language as
+//!   `lang`, and each run of consecutive characters whose flags or language
+//!   differ from those is a `span` nested in it, carrying only what differs —
+//!   an empty set as `data-flags=""`, no language as `lang=""`. The span's
+//!   text content is its characters', nested runs and all.
+//! - **Vector blocks**, and the warning that a page painted more of them than
+//!   a model keeps, are written only by a walk of the facade's text model
+//!   ([`walk`]): JSON writes them as the page's `vectors`, after `blocks` and
+//!   `images` and before `warnings`, each `{"bbox":[…],"flags":[…],"after":n}`;
+//!   XML as a `vector` element each, after the blocks and images and before
+//!   the warnings; HTML as a `vector` box each, positioned at its box in its
+//!   own `style`, after the blocks and images. The warning is
+//!   `too-many-vector-blocks` with how many were `drawn`, after the page's
+//!   other warnings, in JSON and XML.
 //!
 //! An **image** is a block of its own beside the text blocks, written only by
 //! a writer that keeps image blocks ([`WriterOptions::image_blocks`]) and only
@@ -82,7 +123,7 @@
 use core::fmt::Write as _;
 use std::sync::Arc;
 
-use crate::text::{Quad, TextChar, TextLine, TextPage, TextWarning, WritingMode};
+use crate::text::{Alignment, CharFlags, Quad, TextChar, TextLine, TextPage, WritingMode};
 
 /// Which serialisation [`TextWriter`] writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -199,6 +240,104 @@ pub struct TextWriter {
     options: WriterOptions,
     out: String,
     pages: usize,
+    /// Where the writer stands in the page it is writing ([`walk`]).
+    at: Place,
+}
+
+/// Where a writer stands in the page it is writing: how many of each level
+/// the open nodes hold so far, for the commas JSON puts between them, and
+/// what the open nodes' children are written against.
+#[derive(Debug, Default)]
+struct Place {
+    /// The page's box, `(x0, y0, x1, y1)`: HTML places lines and boxes in it.
+    bounds: (f64, f64, f64, f64),
+    /// The blocks the page holds so far.
+    blocks: usize,
+    /// The open block's alignment, which JSON writes after its lines.
+    align: Option<Alignment>,
+    /// The lines the open block holds so far.
+    lines: usize,
+    /// The spans the open line holds so far.
+    spans: usize,
+    /// The characters the open span holds so far.
+    chars: usize,
+    /// The open span's flags, its first character's, which HTML writes a
+    /// character's run against.
+    marks: Marks,
+    /// The open span's language, its first character's, which a character's
+    /// is written against.
+    lang: Option<Arc<str>>,
+    /// The run open inside an HTML span: its flags and its language.
+    run: Option<(Marks, Option<Arc<str>>)>,
+    /// The vector blocks handed so far, written, held until the page's
+    /// blocks and images are.
+    vectors: String,
+    /// How many those are.
+    vector_count: usize,
+}
+
+/// What a character's `flags` say: its [`CharFlags`], and whether no glyph
+/// drew it ([`TextChar::inserted`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Marks {
+    flags: CharFlags,
+    inserted: bool,
+}
+
+/// The names a character's flags are written by, in the order they are
+/// written (`docs/design/structured-text.md`, "The format"); `inserted`, for
+/// [`TextChar::inserted`], follows them.
+const CHAR_FLAG_NAMES: [(CharFlags, &str); 8] = [
+    (CharFlags::FILLED, "filled"),
+    (CharFlags::STROKED, "stroked"),
+    (CharFlags::BOLD, "bold"),
+    (CharFlags::SYNTHETIC_BOLD, "synthetic-bold"),
+    (CharFlags::CLIPPED, "clipped"),
+    (CharFlags::CLIP_UNKNOWN, "clip-unknown"),
+    (CharFlags::UNDERLINE, "underline"),
+    (CharFlags::STRIKE_OUT, "strike-out"),
+];
+
+impl Marks {
+    fn of(c: &TextChar) -> Marks {
+        Marks {
+            flags: c.flags,
+            inserted: c.inserted,
+        }
+    }
+
+    /// The names of the flags set, in the order written.
+    fn names(self) -> impl Iterator<Item = &'static str> {
+        CHAR_FLAG_NAMES
+            .iter()
+            .filter(move |(flag, _)| self.flags.contains(*flag))
+            .map(|(_, name)| *name)
+            .chain(self.inserted.then_some("inserted"))
+    }
+
+    /// Whether no flag is set that has a name: what writes no `flags`.
+    fn is_empty(self) -> bool {
+        self.names().next().is_none()
+    }
+}
+
+/// A language as the writers write it: a tag that states one, or `None`. The
+/// empty tag, 14.9.2's statement that the language is unknown, is written as
+/// none, which is what XML 1.0 §2.12 makes `xml:lang=""` say: no language
+/// information, as if none were stated.
+fn stated(lang: Option<&Arc<str>>) -> Option<&str> {
+    lang.map(|tag| &**tag).filter(|tag| !tag.is_empty())
+}
+
+/// A block's alignment as the writers write it: CSS Text's `text-align`
+/// keyword for it.
+fn alignment(align: Alignment) -> &'static str {
+    match align {
+        Alignment::Left => "left",
+        Alignment::Right => "right",
+        Alignment::Center => "center",
+        Alignment::Justify => "justify",
+    }
 }
 
 impl TextWriter {
@@ -252,6 +391,7 @@ impl TextWriter {
             options,
             out,
             pages: 0,
+            at: Place::default(),
         }
     }
 
@@ -265,22 +405,33 @@ impl TextWriter {
     /// own beside the page's text blocks, in the order given. A writer that
     /// does not keep them writes what [`TextWriter::page`] writes, to the
     /// byte.
+    ///
+    /// The page is written a node at a time ([`walk`]), its spans cut as
+    /// [`span_ranges`] cuts them under the writer's options: the calls a walk
+    /// of the facade's text model makes, so the two write a page alike.
     pub fn page_with_images(&mut self, frame: &PageFrame, page: &TextPage, images: &[ImageBlock]) {
-        let options = &self.options;
-        // `None` where the writer keeps none: no `images` is written at all.
-        let images = options.image_blocks.then_some(images);
-        match self.format {
-            TextFormat::Json => {
-                if self.pages > 0 {
-                    self.out.push(',');
+        walk::begin_page(self, frame);
+        for block in page.blocks() {
+            walk::begin_block(self, block);
+            for line in &block.lines {
+                walk::begin_line(self, line);
+                for range in span_ranges(line, &self.options) {
+                    let Some(chars) = line.chars.get(range) else {
+                        continue;
+                    };
+                    walk::begin_span(self, chars);
+                    for c in chars {
+                        walk::character(self, c);
+                    }
+                    walk::end_span(self);
                 }
-                self.out.push('\n');
-                json_page(&mut self.out, frame, page, options, images);
+                walk::end_line(self);
             }
-            TextFormat::Xml => xml_page(&mut self.out, frame, page, options, images),
-            TextFormat::Html => html_page(&mut self.out, frame, page, options, images),
+            walk::end_block(self);
         }
-        self.pages += 1;
+        // `None` where the writer keeps none: no `images` is written at all.
+        let images = self.options.image_blocks.then_some(images);
+        walk::end_page(self, &page.warnings, images, None);
     }
 
     /// What has been written since the last call, leaving the writer ready
@@ -309,29 +460,6 @@ impl TextPage {
         writer.page(frame, self);
         writer.finish()
     }
-}
-
-/// A run of characters on one line sharing a font and a size.
-struct Span<'a> {
-    font: Option<&'a Arc<str>>,
-    size: f64,
-    chars: &'a [TextChar],
-}
-
-/// A line's spans, in the line's own order, as [`span_ranges`] cuts them.
-fn spans<'a>(line: &'a TextLine, options: &WriterOptions) -> Vec<Span<'a>> {
-    span_ranges(line, options)
-        .into_iter()
-        .filter_map(|range| {
-            let run = line.chars.get(range)?;
-            let first = run.first()?;
-            Some(Span {
-                font: first.font.as_ref(),
-                size: first.size,
-                chars: run,
-            })
-        })
-        .collect()
 }
 
 /// The spans every writer cuts `line` into, in the line's own order, each as
@@ -646,114 +774,6 @@ fn json_quad(out: &mut String, quad: &Quad) {
     );
 }
 
-fn json_page(
-    out: &mut String,
-    frame: &PageFrame,
-    page: &TextPage,
-    options: &WriterOptions,
-    images: Option<&[ImageBlock]>,
-) {
-    let _ = write!(out, "{{\"index\":{},\"box\":", frame.index);
-    let (x0, y0, x1, y1) = frame.bounds;
-    json_numbers(out, &[x0, y0, x1, y1]);
-    let _ = write!(out, ",\"rotation\":{},\"blocks\":[", frame.rotation);
-    for (b, block) in page.blocks().iter().enumerate() {
-        if b > 0 {
-            out.push(',');
-        }
-        out.push_str("{\"bbox\":");
-        json_bbox(out, block.quad.is_finite().then(|| block.quad.bounds()));
-        out.push_str(",\"lines\":[");
-        for (l, line) in block.lines.iter().enumerate() {
-            if l > 0 {
-                out.push(',');
-            }
-            out.push_str("{\"bbox\":");
-            json_bbox(out, line.quad.is_finite().then(|| line.quad.bounds()));
-            let _ = write!(
-                out,
-                ",\"wmode\":\"{}\",\"rtl\":{},\"size\":",
-                wmode(line.wmode),
-                line.rtl
-            );
-            json_number(out, line.size);
-            out.push_str(",\"text\":");
-            json_string(out, &line.text);
-            out.push_str(",\"spans\":[");
-            for (s, span) in spans(line, options).iter().enumerate() {
-                if s > 0 {
-                    out.push(',');
-                }
-                out.push_str("{\"font\":");
-                match span.font {
-                    Some(font) => json_string(out, font),
-                    None => out.push_str("null"),
-                }
-                out.push_str(",\"size\":");
-                json_number(out, span.size);
-                out.push_str(",\"bbox\":");
-                json_bbox(out, bbox(span.chars));
-                out.push_str(",\"text\":\"");
-                for c in span.chars {
-                    json_escape(out, &c.text);
-                }
-                out.push_str("\",\"chars\":[");
-                for (i, c) in span.chars.iter().enumerate() {
-                    if i > 0 {
-                        out.push(',');
-                    }
-                    out.push_str("{\"c\":");
-                    json_string(out, &c.text);
-                    out.push_str(",\"quad\":");
-                    json_quad(out, &c.quad);
-                    out.push_str(",\"origin\":");
-                    json_numbers(out, &[c.origin.0, c.origin.1]);
-                    out.push('}');
-                }
-                out.push_str("]}");
-            }
-            out.push_str("]}");
-        }
-        out.push_str("]}");
-    }
-    out.push(']');
-    if let Some(images) = images {
-        out.push_str(",\"images\":[");
-        for (i, image) in images.iter().enumerate() {
-            if i > 0 {
-                out.push(',');
-            }
-            out.push_str("{\"bbox\":");
-            json_bbox(out, image.finite_bbox());
-            out.push_str(",\"matrix\":");
-            json_numbers(out, &image.matrix);
-            let _ = write!(
-                out,
-                ",\"width\":{},\"height\":{}}}",
-                image.width, image.height
-            );
-        }
-        out.push(']');
-    }
-    out.push_str(",\"warnings\":[");
-    for (i, warning) in page.warnings.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        match warning {
-            TextWarning::UnknownFont { name } => {
-                out.push_str("{\"kind\":\"unknown-font\",\"name\":");
-                json_string(out, name);
-                out.push('}');
-            }
-            TextWarning::UnmappedCode { code } => {
-                let _ = write!(out, "{{\"kind\":\"unmapped-code\",\"code\":{code}}}");
-            }
-        }
-    }
-    out.push_str("]}");
-}
-
 // ---------------------------------------------------------------------------
 // XML
 // ---------------------------------------------------------------------------
@@ -803,99 +823,6 @@ fn xml_numbers(out: &mut String, name: &str, values: &[f64]) {
     out.push('"');
 }
 
-fn xml_page(
-    out: &mut String,
-    frame: &PageFrame,
-    page: &TextPage,
-    options: &WriterOptions,
-    images: Option<&[ImageBlock]>,
-) {
-    let (x0, y0, x1, y1) = frame.bounds;
-    let _ = write!(out, "<page index=\"{}\"", frame.index);
-    xml_numbers(out, "box", &[x0, y0, x1, y1]);
-    let _ = writeln!(out, " rotation=\"{}\">", frame.rotation);
-    for block in page.blocks() {
-        out.push_str("<block");
-        if block.quad.is_finite() {
-            let (a, b, c, d) = block.quad.bounds();
-            xml_numbers(out, "bbox", &[a, b, c, d]);
-        }
-        out.push_str(">\n");
-        for line in &block.lines {
-            out.push_str("<line");
-            if line.quad.is_finite() {
-                let (a, b, c, d) = line.quad.bounds();
-                xml_numbers(out, "bbox", &[a, b, c, d]);
-            }
-            let _ = write!(out, " wmode=\"{}\" rtl=\"{}\"", wmode(line.wmode), line.rtl);
-            xml_numbers(out, "size", &[line.size]);
-            out.push_str(" text=\"");
-            xml_escape(out, &line.text);
-            out.push_str("\">\n");
-            for span in spans(line, options) {
-                out.push_str("<span");
-                if let Some(font) = span.font {
-                    out.push_str(" font=\"");
-                    xml_escape(out, font);
-                    out.push('"');
-                }
-                xml_numbers(out, "size", &[span.size]);
-                if let Some((a, b, c, d)) = bbox(span.chars) {
-                    xml_numbers(out, "bbox", &[a, b, c, d]);
-                }
-                out.push_str(" text=\"");
-                for c in span.chars {
-                    xml_escape(out, &c.text);
-                }
-                out.push_str("\">\n");
-                for c in span.chars {
-                    out.push_str("<char c=\"");
-                    xml_escape(out, &c.text);
-                    out.push('"');
-                    let q = &c.quad;
-                    xml_numbers(
-                        out,
-                        "quad",
-                        &[
-                            q.ul.0, q.ul.1, q.ur.0, q.ur.1, q.ll.0, q.ll.1, q.lr.0, q.lr.1,
-                        ],
-                    );
-                    xml_numbers(out, "origin", &[c.origin.0, c.origin.1]);
-                    out.push_str("/>\n");
-                }
-                out.push_str("</span>\n");
-            }
-            out.push_str("</line>\n");
-        }
-        out.push_str("</block>\n");
-    }
-    for image in images.unwrap_or_default() {
-        out.push_str("<image");
-        if let Some((a, b, c, d)) = image.finite_bbox() {
-            xml_numbers(out, "bbox", &[a, b, c, d]);
-        }
-        xml_numbers(out, "matrix", &image.matrix);
-        let _ = writeln!(
-            out,
-            " width=\"{}\" height=\"{}\"/>",
-            image.width, image.height
-        );
-    }
-    for warning in &page.warnings {
-        match warning {
-            TextWarning::UnknownFont { name } => {
-                out.push_str("<warning kind=\"unknown-font\" name=\"");
-                xml_escape(out, name);
-                out.push_str("\"/>\n");
-            }
-            TextWarning::UnmappedCode { code } => {
-                let _ = writeln!(out, "<warning kind=\"unmapped-code\" code=\"{code}\"/>");
-            }
-        }
-    }
-    out.push_str("</page>\n");
-}
-
 // ---------------------------------------------------------------------------
 // HTML
 // ---------------------------------------------------------------------------
@@ -933,94 +860,673 @@ fn css_points(out: &mut String, value: f64) {
     out.push_str("pt");
 }
 
-fn html_page(
-    out: &mut String,
-    frame: &PageFrame,
-    page: &TextPage,
-    options: &WriterOptions,
-    images: Option<&[ImageBlock]>,
-) {
-    let (x0, y0, x1, y1) = frame.bounds;
-    let _ = write!(
-        out,
-        "<div class=\"page\" data-index=\"{}\" data-rotation=\"{}\" style=\"width:",
-        frame.index, frame.rotation,
-    );
-    css_points(out, x1 - x0);
-    out.push_str(";height:");
-    css_points(out, y1 - y0);
-    out.push_str("\">\n");
-    for block in page.blocks() {
-        out.push_str("<div class=\"block\">\n");
-        for line in &block.lines {
-            let (lx0, _, _, ly1) = if line.quad.is_finite() {
-                line.quad.bounds()
-            } else {
-                (x0, y1, x0, y1)
-            };
-            // User space is y upward from the box's corner; a page in HTML is
-            // y downward from its top-left.
-            let _ = write!(
-                out,
-                "<div class=\"line\" data-wmode=\"{}\" data-rtl=\"{}\" style=\"left:",
-                wmode(line.wmode),
-                line.rtl,
-            );
-            css_points(out, lx0 - x0);
-            out.push_str(";top:");
-            css_points(out, y1 - ly1);
-            out.push_str(";font-size:");
-            css_points(out, line.size);
-            out.push_str("\">");
-            for span in spans(line, options) {
+// ---------------------------------------------------------------------------
+// A page a node at a time
+// ---------------------------------------------------------------------------
+
+/// A page written a node at a time, as a walk of the facade's text model
+/// visits it (`docs/design/structured-text.md`, "The model and its walker"):
+/// a begun call for each page, block, line and span, one for each character
+/// and each vector block, and an ended call for each page, block, line and
+/// span, each writing in the writer's format what its node holds.
+///
+/// [`TextWriter::page_with_images`] is these calls over a [`TextPage`], so a
+/// walk of a page with no vector block writes what it writes, to the byte.
+/// The output is well formed where the calls nest as a walk makes them: a
+/// page's blocks begun and ended inside it, a block's lines inside the
+/// block, a line's spans inside the line and a span's characters inside the
+/// span. A vector block may be handed anywhere inside its page, and is
+/// written after the page's blocks and images, in the order handed.
+pub mod walk {
+    use core::fmt::Write as _;
+
+    use super::{
+        alignment, bbox, css_points, html_escape, json_bbox, json_escape, json_number,
+        json_numbers, json_quad, json_string, stated, wmode, write_number, xml_escape, xml_numbers,
+        ImageBlock, Marks, PageFrame, Place, TextFormat, TextWriter,
+    };
+    use crate::text::{TextBlock, TextChar, TextLine, TextWarning};
+
+    /// A page begins: its frame, and the opening of its blocks.
+    pub fn begin_page(writer: &mut TextWriter, frame: &PageFrame) {
+        let vectors = core::mem::take(&mut writer.at.vectors);
+        writer.at = Place {
+            bounds: frame.bounds,
+            vectors,
+            ..Place::default()
+        };
+        writer.at.vectors.clear();
+        let out = &mut writer.out;
+        let (x0, y0, x1, y1) = frame.bounds;
+        match writer.format {
+            TextFormat::Json => {
+                if writer.pages > 0 {
+                    out.push(',');
+                }
+                out.push('\n');
+                let _ = write!(out, "{{\"index\":{},\"box\":", frame.index);
+                json_numbers(out, &[x0, y0, x1, y1]);
+                let _ = write!(out, ",\"rotation\":{},\"blocks\":[", frame.rotation);
+            }
+            TextFormat::Xml => {
+                let _ = write!(out, "<page index=\"{}\"", frame.index);
+                xml_numbers(out, "box", &[x0, y0, x1, y1]);
+                let _ = writeln!(out, " rotation=\"{}\">", frame.rotation);
+            }
+            TextFormat::Html => {
+                let _ = write!(
+                    out,
+                    "<div class=\"page\" data-index=\"{}\" data-rotation=\"{}\" style=\"width:",
+                    frame.index, frame.rotation,
+                );
+                css_points(out, x1 - x0);
+                out.push_str(";height:");
+                css_points(out, y1 - y0);
+                out.push_str("\">\n");
+            }
+        }
+        writer.pages += 1;
+    }
+
+    /// A text block begins: its box, and its alignment where it has one.
+    pub fn begin_block(writer: &mut TextWriter, block: &TextBlock) {
+        let TextWriter {
+            format, out, at, ..
+        } = writer;
+        let bounds = block.quad.is_finite().then(|| block.quad.bounds());
+        match format {
+            TextFormat::Json => {
+                if at.blocks > 0 {
+                    out.push(',');
+                }
+                out.push_str("{\"bbox\":");
+                json_bbox(out, bounds);
+                out.push_str(",\"lines\":[");
+            }
+            TextFormat::Xml => {
+                out.push_str("<block");
+                if let Some((a, b, c, d)) = bounds {
+                    xml_numbers(out, "bbox", &[a, b, c, d]);
+                }
+                if let Some(align) = block.align {
+                    let _ = write!(out, " align=\"{}\"", alignment(align));
+                }
+                out.push_str(">\n");
+            }
+            TextFormat::Html => {
+                out.push_str("<div class=\"block\"");
+                if let Some(align) = block.align {
+                    let _ = write!(out, " data-align=\"{}\"", alignment(align));
+                }
+                out.push_str(">\n");
+            }
+        }
+        at.blocks += 1;
+        at.align = block.align;
+        at.lines = 0;
+    }
+
+    /// The open text block ends.
+    pub fn end_block(writer: &mut TextWriter) {
+        let TextWriter {
+            format, out, at, ..
+        } = writer;
+        match format {
+            TextFormat::Json => {
+                out.push(']');
+                if let Some(align) = at.align {
+                    let _ = write!(out, ",\"align\":\"{}\"", alignment(align));
+                }
+                out.push('}');
+            }
+            TextFormat::Xml => out.push_str("</block>\n"),
+            TextFormat::Html => out.push_str("</div>\n"),
+        }
+    }
+
+    /// A line begins: its box, direction, size and text.
+    pub fn begin_line(writer: &mut TextWriter, line: &TextLine) {
+        let TextWriter {
+            format, out, at, ..
+        } = writer;
+        let bounds = line.quad.is_finite().then(|| line.quad.bounds());
+        match format {
+            TextFormat::Json => {
+                if at.lines > 0 {
+                    out.push(',');
+                }
+                out.push_str("{\"bbox\":");
+                json_bbox(out, bounds);
+                let _ = write!(
+                    out,
+                    ",\"wmode\":\"{}\",\"rtl\":{},\"size\":",
+                    wmode(line.wmode),
+                    line.rtl
+                );
+                json_number(out, line.size);
+                out.push_str(",\"text\":");
+                json_string(out, &line.text);
+                out.push_str(",\"spans\":[");
+            }
+            TextFormat::Xml => {
+                out.push_str("<line");
+                if let Some((a, b, c, d)) = bounds {
+                    xml_numbers(out, "bbox", &[a, b, c, d]);
+                }
+                let _ = write!(out, " wmode=\"{}\" rtl=\"{}\"", wmode(line.wmode), line.rtl);
+                xml_numbers(out, "size", &[line.size]);
+                out.push_str(" text=\"");
+                xml_escape(out, &line.text);
+                out.push_str("\">\n");
+            }
+            TextFormat::Html => {
+                let (x0, _, _, y1) = at.bounds;
+                let (lx0, _, _, ly1) = bounds.unwrap_or((x0, y1, x0, y1));
+                // User space is y upward from the box's corner; a page in
+                // HTML is y downward from its top-left.
+                let _ = write!(
+                    out,
+                    "<div class=\"line\" data-wmode=\"{}\" data-rtl=\"{}\" style=\"left:",
+                    wmode(line.wmode),
+                    line.rtl,
+                );
+                css_points(out, lx0 - x0);
+                out.push_str(";top:");
+                css_points(out, y1 - ly1);
+                out.push_str(";font-size:");
+                css_points(out, line.size);
+                out.push_str("\">");
+            }
+        }
+        at.lines += 1;
+        at.spans = 0;
+    }
+
+    /// The open line ends.
+    pub fn end_line(writer: &mut TextWriter) {
+        match writer.format {
+            TextFormat::Json => writer.out.push_str("]}"),
+            TextFormat::Xml => writer.out.push_str("</line>\n"),
+            TextFormat::Html => writer.out.push_str("</div>\n"),
+        }
+    }
+
+    /// A span of `chars`, consecutive on their line, begins: its font and
+    /// size, its first character's, its box and its text, and its language
+    /// and, in HTML, its flags, its first character's too.
+    pub fn begin_span(writer: &mut TextWriter, chars: &[TextChar]) {
+        let TextWriter {
+            format, out, at, ..
+        } = writer;
+        let first = chars.first();
+        let font = first.and_then(|c| c.font.as_ref());
+        let size = first.map_or(f64::NAN, |c| c.size);
+        at.marks = first.map(Marks::of).unwrap_or_default();
+        at.lang = first
+            .and_then(|c| c.lang.clone())
+            .filter(|tag| !tag.is_empty());
+        at.run = None;
+        at.chars = 0;
+        match format {
+            TextFormat::Json => {
+                if at.spans > 0 {
+                    out.push(',');
+                }
+                out.push_str("{\"font\":");
+                match font {
+                    Some(font) => json_string(out, font),
+                    None => out.push_str("null"),
+                }
+                out.push_str(",\"size\":");
+                json_number(out, size);
+                out.push_str(",\"bbox\":");
+                json_bbox(out, bbox(chars));
+                out.push_str(",\"text\":\"");
+                for c in chars {
+                    json_escape(out, &c.text);
+                }
+                out.push_str("\",\"chars\":[");
+            }
+            TextFormat::Xml => {
                 out.push_str("<span");
-                if let Some(font) = span.font {
+                if let Some(font) = font {
+                    out.push_str(" font=\"");
+                    xml_escape(out, font);
+                    out.push('"');
+                }
+                xml_numbers(out, "size", &[size]);
+                if let Some((a, b, c, d)) = bbox(chars) {
+                    xml_numbers(out, "bbox", &[a, b, c, d]);
+                }
+                out.push_str(" text=\"");
+                for c in chars {
+                    xml_escape(out, &c.text);
+                }
+                out.push('"');
+                if let Some(lang) = &at.lang {
+                    out.push_str(" xml:lang=\"");
+                    xml_escape(out, lang);
+                    out.push('"');
+                }
+                out.push_str(">\n");
+            }
+            TextFormat::Html => {
+                out.push_str("<span");
+                if let Some(font) = font {
                     out.push_str(" data-font=\"");
                     html_escape(out, font);
                     out.push('"');
                 }
-                if span.size.is_finite() {
+                if size.is_finite() {
                     out.push_str(" data-size=\"");
-                    write_number(out, span.size);
+                    write_number(out, size);
+                    out.push('"');
+                }
+                if !at.marks.is_empty() {
+                    out.push_str(" data-flags=\"");
+                    spaced(out, at.marks.names());
+                    out.push('"');
+                }
+                if let Some(lang) = &at.lang {
+                    out.push_str(" lang=\"");
+                    html_escape(out, lang);
                     out.push('"');
                 }
                 out.push('>');
-                for c in span.chars {
-                    html_escape(out, &c.text);
+            }
+        }
+        at.spans += 1;
+    }
+
+    /// A character of the open span: in JSON and XML its text, box and
+    /// origin, its flags and, where it differs from its span's, its
+    /// language; in HTML its text, in a run of its own where its flags or
+    /// its language differ from its span's.
+    pub fn character(writer: &mut TextWriter, c: &TextChar) {
+        let TextWriter {
+            format, out, at, ..
+        } = writer;
+        let marks = Marks::of(c);
+        let lang = stated(c.lang.as_ref());
+        // The language a character writes where its span's is not its own:
+        // the empty tag where it has none.
+        let own_lang = (lang != at.lang.as_deref()).then_some(lang.unwrap_or(""));
+        match format {
+            TextFormat::Json => {
+                if at.chars > 0 {
+                    out.push(',');
+                }
+                out.push_str("{\"c\":");
+                json_string(out, &c.text);
+                out.push_str(",\"quad\":");
+                json_quad(out, &c.quad);
+                out.push_str(",\"origin\":");
+                json_numbers(out, &[c.origin.0, c.origin.1]);
+                if !marks.is_empty() {
+                    out.push_str(",\"flags\":[");
+                    for (i, name) in marks.names().enumerate() {
+                        if i > 0 {
+                            out.push(',');
+                        }
+                        json_string(out, name);
+                    }
+                    out.push(']');
+                }
+                if let Some(lang) = own_lang {
+                    out.push_str(",\"lang\":");
+                    json_string(out, lang);
+                }
+                out.push('}');
+            }
+            TextFormat::Xml => {
+                out.push_str("<char c=\"");
+                xml_escape(out, &c.text);
+                out.push('"');
+                let q = &c.quad;
+                xml_numbers(
+                    out,
+                    "quad",
+                    &[
+                        q.ul.0, q.ul.1, q.ur.0, q.ur.1, q.ll.0, q.ll.1, q.lr.0, q.lr.1,
+                    ],
+                );
+                xml_numbers(out, "origin", &[c.origin.0, c.origin.1]);
+                if !marks.is_empty() {
+                    out.push_str(" flags=\"");
+                    spaced(out, marks.names());
+                    out.push('"');
+                }
+                if let Some(lang) = own_lang {
+                    out.push_str(" xml:lang=\"");
+                    xml_escape(out, lang);
+                    out.push('"');
+                }
+                out.push_str("/>\n");
+            }
+            TextFormat::Html => {
+                // A run this character does not continue ends before it.
+                if at
+                    .run
+                    .as_ref()
+                    .is_some_and(|(flags, tag)| (*flags, tag.as_deref()) != (marks, lang))
+                {
+                    out.push_str("</span>");
+                    at.run = None;
+                }
+                if at.run.is_none() && (marks != at.marks || own_lang.is_some()) {
+                    out.push_str("<span");
+                    if marks != at.marks {
+                        out.push_str(" data-flags=\"");
+                        spaced(out, marks.names());
+                        out.push('"');
+                    }
+                    if let Some(lang) = own_lang {
+                        out.push_str(" lang=\"");
+                        html_escape(out, lang);
+                        out.push('"');
+                    }
+                    out.push('>');
+                    at.run = Some((marks, c.lang.clone().filter(|tag| !tag.is_empty())));
+                }
+                html_escape(out, &c.text);
+            }
+        }
+        at.chars += 1;
+    }
+
+    /// The open span ends: in JSON, its language after its characters.
+    pub fn end_span(writer: &mut TextWriter) {
+        let TextWriter {
+            format, out, at, ..
+        } = writer;
+        match format {
+            TextFormat::Json => {
+                out.push(']');
+                if let Some(lang) = &at.lang {
+                    out.push_str(",\"lang\":");
+                    json_string(out, lang);
+                }
+                out.push('}');
+            }
+            TextFormat::Xml => out.push_str("</span>\n"),
+            TextFormat::Html => {
+                if at.run.take().is_some() {
+                    out.push_str("</span>");
                 }
                 out.push_str("</span>");
             }
-            out.push_str("</div>\n");
         }
-        out.push_str("</div>\n");
     }
-    // Each image a box where it stands, in the page's downward y as a line
-    // is; one with no box is written unplaced.
-    for image in images.unwrap_or_default() {
-        let _ = write!(
-            out,
-            "<div class=\"image\" data-width=\"{}\" data-height=\"{}\"",
-            image.width, image.height
-        );
-        if let Some((ix0, iy0, ix1, iy1)) = image.finite_bbox() {
-            out.push_str(" style=\"left:");
-            css_points(out, ix0 - x0);
-            out.push_str(";top:");
-            css_points(out, y1 - iy1);
-            out.push_str(";width:");
-            css_points(out, ix1 - ix0);
-            out.push_str(";height:");
-            css_points(out, iy1 - iy0);
-            out.push('"');
+
+    /// A vector block of the open page: its box, `(x0, y0, x1, y1)` in user
+    /// space, the names of its flags, and the index of the text block it
+    /// stands after, where it stands after one. Written after the page's
+    /// blocks and images, in the order handed: in JSON an object of the
+    /// page's `vectors`, in XML a `vector` element and in HTML a `vector`
+    /// box positioned at its box. A box with a coordinate that is not a
+    /// finite number is written as none.
+    pub fn vector<'a>(
+        writer: &mut TextWriter,
+        bounds: (f64, f64, f64, f64),
+        flags: impl IntoIterator<Item = &'a str>,
+        after: Option<usize>,
+    ) {
+        let TextWriter { format, at, .. } = writer;
+        let (x0, y0, x1, y1) = bounds;
+        let finite = [x0, y0, x1, y1]
+            .iter()
+            .all(|v| v.is_finite())
+            .then_some(bounds);
+        let mut flags = flags.into_iter().peekable();
+        let named = flags.peek().is_some();
+        let out = &mut at.vectors;
+        match format {
+            TextFormat::Json => {
+                if at.vector_count > 0 {
+                    out.push(',');
+                }
+                out.push_str("{\"bbox\":");
+                json_bbox(out, finite);
+                if named {
+                    out.push_str(",\"flags\":[");
+                    for (i, name) in flags.enumerate() {
+                        if i > 0 {
+                            out.push(',');
+                        }
+                        json_string(out, name);
+                    }
+                    out.push(']');
+                }
+                if let Some(after) = after {
+                    let _ = write!(out, ",\"after\":{after}");
+                }
+                out.push('}');
+            }
+            TextFormat::Xml => {
+                out.push_str("<vector");
+                if let Some((a, b, c, d)) = finite {
+                    xml_numbers(out, "bbox", &[a, b, c, d]);
+                }
+                if named {
+                    out.push_str(" flags=\"");
+                    for (i, name) in flags.enumerate() {
+                        if i > 0 {
+                            out.push(' ');
+                        }
+                        xml_escape(out, name);
+                    }
+                    out.push('"');
+                }
+                if let Some(after) = after {
+                    let _ = write!(out, " after=\"{after}\"");
+                }
+                out.push_str("/>\n");
+            }
+            TextFormat::Html => {
+                out.push_str("<div class=\"vector\"");
+                if named {
+                    out.push_str(" data-flags=\"");
+                    for (i, name) in flags.enumerate() {
+                        if i > 0 {
+                            out.push(' ');
+                        }
+                        html_escape(out, name);
+                    }
+                    out.push('"');
+                }
+                if let Some(after) = after {
+                    let _ = write!(out, " data-after=\"{after}\"");
+                }
+                // Positioned in its own style, as the head positions no
+                // vector: the head a writer writes is the one it always
+                // wrote.
+                if let Some((vx0, vy0, vx1, vy1)) = finite {
+                    let (px0, _, _, py1) = at.bounds;
+                    out.push_str(" style=\"position:absolute;left:");
+                    css_points(out, vx0 - px0);
+                    out.push_str(";top:");
+                    css_points(out, py1 - vy1);
+                    out.push_str(";width:");
+                    css_points(out, vx1 - vx0);
+                    out.push_str(";height:");
+                    css_points(out, vy1 - vy0);
+                    out.push('"');
+                }
+                out.push_str("></div>\n");
+            }
         }
-        out.push_str("></div>\n");
+        at.vector_count += 1;
     }
-    out.push_str("</div>\n");
+
+    /// The page ends: after its blocks, `images` where the writer writes
+    /// them, the vector blocks handed, and the page's `warnings` — and, where
+    /// the page painted more vector blocks than a model keeps, how many it
+    /// painted, `vectors_drawn`, as the `too-many-vector-blocks` warning. HTML
+    /// writes no warning.
+    pub fn end_page(
+        writer: &mut TextWriter,
+        warnings: &[TextWarning],
+        images: Option<&[ImageBlock]>,
+        vectors_drawn: Option<usize>,
+    ) {
+        let TextWriter {
+            format, out, at, ..
+        } = writer;
+        match format {
+            TextFormat::Json => {
+                out.push(']');
+                if let Some(images) = images {
+                    out.push_str(",\"images\":[");
+                    for (i, image) in images.iter().enumerate() {
+                        if i > 0 {
+                            out.push(',');
+                        }
+                        out.push_str("{\"bbox\":");
+                        json_bbox(out, image.finite_bbox());
+                        out.push_str(",\"matrix\":");
+                        json_numbers(out, &image.matrix);
+                        let _ = write!(
+                            out,
+                            ",\"width\":{},\"height\":{}}}",
+                            image.width, image.height
+                        );
+                    }
+                    out.push(']');
+                }
+                if at.vector_count > 0 {
+                    out.push_str(",\"vectors\":[");
+                    out.push_str(&at.vectors);
+                    out.push(']');
+                }
+                out.push_str(",\"warnings\":[");
+                for (i, warning) in warnings.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    match warning {
+                        TextWarning::UnknownFont { name } => {
+                            out.push_str("{\"kind\":\"unknown-font\",\"name\":");
+                            json_string(out, name);
+                            out.push('}');
+                        }
+                        TextWarning::UnmappedCode { code } => {
+                            let _ = write!(out, "{{\"kind\":\"unmapped-code\",\"code\":{code}}}");
+                        }
+                    }
+                }
+                if let Some(drawn) = vectors_drawn {
+                    if !warnings.is_empty() {
+                        out.push(',');
+                    }
+                    let _ = write!(
+                        out,
+                        "{{\"kind\":\"too-many-vector-blocks\",\"drawn\":{drawn}}}"
+                    );
+                }
+                out.push_str("]}");
+            }
+            TextFormat::Xml => {
+                for image in images.unwrap_or_default() {
+                    out.push_str("<image");
+                    if let Some((a, b, c, d)) = image.finite_bbox() {
+                        xml_numbers(out, "bbox", &[a, b, c, d]);
+                    }
+                    xml_numbers(out, "matrix", &image.matrix);
+                    let _ = writeln!(
+                        out,
+                        " width=\"{}\" height=\"{}\"/>",
+                        image.width, image.height
+                    );
+                }
+                out.push_str(&at.vectors);
+                for warning in warnings {
+                    match warning {
+                        TextWarning::UnknownFont { name } => {
+                            out.push_str("<warning kind=\"unknown-font\" name=\"");
+                            xml_escape(out, name);
+                            out.push_str("\"/>\n");
+                        }
+                        TextWarning::UnmappedCode { code } => {
+                            let _ =
+                                writeln!(out, "<warning kind=\"unmapped-code\" code=\"{code}\"/>");
+                        }
+                    }
+                }
+                if let Some(drawn) = vectors_drawn {
+                    let _ = writeln!(
+                        out,
+                        "<warning kind=\"too-many-vector-blocks\" drawn=\"{drawn}\"/>"
+                    );
+                }
+                out.push_str("</page>\n");
+            }
+            TextFormat::Html => {
+                let (x0, _, _, y1) = at.bounds;
+                // Each image a box where it stands, in the page's downward y
+                // as a line is; one with no box is written unplaced.
+                for image in images.unwrap_or_default() {
+                    let _ = write!(
+                        out,
+                        "<div class=\"image\" data-width=\"{}\" data-height=\"{}\"",
+                        image.width, image.height
+                    );
+                    if let Some((ix0, iy0, ix1, iy1)) = image.finite_bbox() {
+                        out.push_str(" style=\"left:");
+                        css_points(out, ix0 - x0);
+                        out.push_str(";top:");
+                        css_points(out, y1 - iy1);
+                        out.push_str(";width:");
+                        css_points(out, ix1 - ix0);
+                        out.push_str(";height:");
+                        css_points(out, iy1 - iy0);
+                        out.push('"');
+                    }
+                    out.push_str("></div>\n");
+                }
+                out.push_str(&at.vectors);
+                out.push_str("</div>\n");
+            }
+        }
+        at.vectors.clear();
+        at.vector_count = 0;
+    }
+
+    /// Names, space-separated: fixed ASCII, which no format escapes.
+    fn spaced(out: &mut String, names: impl Iterator<Item = &'static str>) {
+        for (i, name) in names.enumerate() {
+            if i > 0 {
+                out.push(' ');
+            }
+            out.push_str(name);
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text::TextWarning;
+
+    /// A run of characters on one line sharing a font and a size.
+    struct Span<'a> {
+        font: Option<&'a Arc<str>>,
+        chars: &'a [TextChar],
+    }
+
+    /// A line's spans, in the line's own order, as [`span_ranges`] cuts them.
+    fn spans<'a>(line: &'a TextLine, options: &WriterOptions) -> Vec<Span<'a>> {
+        span_ranges(line, options)
+            .into_iter()
+            .filter_map(|range| {
+                let run = line.chars.get(range)?;
+                let first = run.first()?;
+                Some(Span {
+                    font: first.font.as_ref(),
+                    chars: run,
+                })
+            })
+            .collect()
+    }
 
     const HOSTILE: &str = "q\"b\\s/\u{0}\u{1}\u{8}\u{c}\n\r\t\u{1f}\u{7f}\u{85}\u{2028}\u{2029}<&>'\u{fffe}\u{ffff}\u{fdd0}é\u{1F600}";
 

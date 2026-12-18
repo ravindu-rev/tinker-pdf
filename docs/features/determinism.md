@@ -497,7 +497,8 @@ holds five links to be written and one reported for a host outside ASCII.
 subtype fixture page `annotation_text.rs` reads — one of each subtype but
 `/Popup`, a pop-up, a hidden one, a two-state one and a marked sequence —
 through `Page::annotation_text`, writes each answer as `TextWriter`'s JSON in
-the page's text frame, or the reason it is not drawn, and hashes them in
+the page's text frame, each character with its flags, or the reason it is
+not drawn, and hashes them in
 `/Annots` order to a committed value (`ANNOTATION_TEXT`). Each character's
 box is arithmetic on the appearance's matrix, 12.5.5's fit and Helvetica's
 standard widths, which every build compiles in, so a default build and a
