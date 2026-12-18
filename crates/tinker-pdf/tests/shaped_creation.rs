@@ -20,8 +20,9 @@
 
 mod epub_support;
 
-use epub_support::typeface::{Face, Ligature};
-use tinker_pdf::shaping::{place, write_run, Run};
+use epub_support::typeface::{Face, Ligature, VariableKern};
+use tinker_pdf::shaping::{at_instance, place, write_run, Run};
+use tinker_pdf::{FontCoordinate, FontInstance, TextOptions};
 use tinker_pdf_cos::build::DocumentBuilder;
 use tinker_pdf_font::Sfnt;
 use tinker_pdf_shape::bidi::BaseDirection;
@@ -448,4 +449,124 @@ fn a_syllable_the_face_cannot_draw_is_drawn_as_its_jamo() {
     assert_eq!(drawn(&whole), [(syllable, SYLLABLE.to_string())]);
     let text = extracted(&whole, "a Hangul syllable drawn whole");
     assert!(text.contains(SYLLABLE), "{text:?}");
+}
+
+// ---- a variable face at an instance (FT-07a.5) --------------------------------
+
+/// A variable face of `A`, `C` and `V`, every glyph 500 units of a
+/// 1000-unit em, `A` kerned before `V` by −50 at the default weight and by
+/// −50 − 200 at the heaviest: its weight axis runs 100 to 900 about 400.
+fn variable_face() -> Face {
+    Face::new("Fixture Variable", "ACV").with_variable_kern(VariableKern {
+        first: 'A',
+        second: 'V',
+        script: *b"DFLT",
+        feature: *b"kern",
+        x_advance: -50,
+        delta: -200,
+    })
+}
+
+/// Every glyph a document's first page draws, as (text, left, right), in
+/// the order its content stream draws them.
+fn drawn_glyphs(document: &tinker_pdf::Document) -> Vec<(String, f64, f64)> {
+    let page = document.page(0).expect("a page");
+    let text = page.text_with(&TextOptions {
+        content_order: true,
+        ..Default::default()
+    });
+    text.lines()
+        .iter()
+        .flat_map(|line| line.chars.iter())
+        .map(|c| {
+            let (left, _, right, _) = c.quad.bounds();
+            (c.text.clone(), left, right)
+        })
+        .collect()
+}
+
+/// **A run at an instance is drawn where it was shaped** (FT-07a.5).
+///
+/// `shaping::at_instance` writes the static instance at a weight of 650 —
+/// half the weight axis's way from its default to its heaviest, so
+/// coordinates of one half, `0x2000` in 2.14 — and gives its coordinates; a
+/// run in it shaped there is kerned by the instance's `GPOS` and `GDEF`, whose
+/// variation data the instancer copies unapplied. Worked from the face: the
+/// pair kerns by −50 + (−200 × ½) = −150 units there, so at 12 points from
+/// x = 20 the pen moves 350/1000 × 12 = 4.2 points past `A`: `V` starts at
+/// 24.2 and `C` at 30.2, each glyph's box its own 6 points wide, and the line
+/// ends at 36.2 — the width the shaper measured. The
+/// same holds of the variable face registered with `add_cid_font_at`, which
+/// embeds that instance, shaped at the same coordinates: its advances there
+/// are the instance's `hmtx`.
+#[test]
+fn a_run_at_an_instance_is_drawn_where_it_was_shaped() {
+    let program = variable_face().build();
+    let instance = FontInstance::User(vec![FontCoordinate::new(*b"wght", 650.0)]);
+    let instanced = at_instance(&program, &instance).expect("the face has an instance at 650");
+    assert_eq!(instanced.coordinates, vec![0x2000], "half the way to 900");
+    assert_ne!(instanced.program, program, "the instance is a static face");
+    let expected = [("A", 20.0, 26.0), ("V", 24.2, 30.2), ("C", 30.2, 36.2)];
+
+    for (label, shaped) in [
+        ("a run in a static instance", &instanced.program),
+        (
+            "a run in a variable face registered at its instance",
+            &program,
+        ),
+    ] {
+        let mut builder = DocumentBuilder::new();
+        let registered = if shaped == &program {
+            builder.add_cid_font_at(b"C0", b"Fixture", &program, &instance)
+        } else {
+            builder.add_cid_font(b"C0", b"Fixture", shaped)
+        };
+        assert!(registered, "{label}: the face registers");
+        let sfnt = Sfnt::parse(shaped).expect("a valid sfnt");
+        let shaper = Shaper::new(&sfnt).with_coordinates(&instanced.coordinates);
+        let (_, runs) = shaper.shape_text("AVC", BaseDirection::LeftToRight);
+        let measured: f64 = runs
+            .iter()
+            .map(|run| f64::from(run.advance()) * 12.0 / 1000.0)
+            .sum();
+        assert!(
+            (measured - 16.2).abs() < 1e-9,
+            "{label}: measured {measured}"
+        );
+        let mut content = Vec::new();
+        assert!(
+            write_run(
+                &mut builder,
+                &mut content,
+                &Run {
+                    font: b"C0",
+                    shaper,
+                    size: 12.0,
+                    matrix: [1.0, 0.0, 0.0, 1.0, 20.0, 40.0],
+                    text: "AVC",
+                    direction: BaseDirection::LeftToRight,
+                    colour: None,
+                },
+            ),
+            "{label}: the run was written"
+        );
+        builder.add_page(200.0, 80.0, |page| {
+            page.raw(&content);
+        });
+        let drawn = drawn_glyphs(&authored(label, builder.finish()));
+        assert_eq!(drawn.len(), expected.len(), "{label}: {drawn:?}");
+        for ((text, left, right), (want, from, to)) in drawn.iter().zip(expected) {
+            assert_eq!(text, want, "{label}: {drawn:?}");
+            assert!(
+                (left - from).abs() < 0.01 && (right - to).abs() < 0.01,
+                "{label}: {text:?} is drawn from {left} to {right}, not from {from} to \
+                 {to}: the run was not shaped at its instance: {drawn:?}"
+            );
+        }
+        let width = drawn[2].2 - drawn[0].1;
+        assert!(
+            (width - measured).abs() < 0.01,
+            "{label}: the line is drawn {width} wide and was measured {measured}"
+        );
+    }
 }

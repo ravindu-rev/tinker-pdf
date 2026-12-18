@@ -1750,8 +1750,9 @@ fn draw_text(
                 };
                 let mut bytes = Vec::new();
                 // Made with the face's own plans, which the book's text
-                // shares, so an SVG's runs build none of their own.
-                let shaper = tinker_pdf_shape::Shaper::new(&sfnt).with_plans(&face.plans);
+                // shares, so an SVG's runs build none of their own, and at
+                // the coordinates the book's text is shaped at in it.
+                let shaper = face.shaper(&sfnt);
                 let written = crate::shaping::write_run(
                     builder,
                     &mut bytes,

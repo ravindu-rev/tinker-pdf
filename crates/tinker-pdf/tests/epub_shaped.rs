@@ -111,6 +111,7 @@ mod written_support;
 use epub_support::book::{chapters_book, faces_book, faces_book_with, one_face_book};
 use epub_support::typeface::{
     origin_of, shown_glyphs, text_objects, Face, Form, Joining, Kern, Ligature, Pair, Placement,
+    VariableKern,
 };
 use tinker_pdf::{Document, OpenOptions, RenderOptions, TextOptions};
 use written_support::synthesised;
@@ -2751,4 +2752,54 @@ fn a_book_in_a_graphite_face_is_shaped_and_measured_as_drawn() {
         drawn,
         "the page does not draw the passes' glyphs, last first: {content}"
     );
+}
+
+// ---- a variable face at its instance (FT-07a.5) --------------------------------
+
+/// **A variable face is measured and drawn at its instance** (FT-07a.5).
+///
+/// The fixture face made variable: `A`, `V` and `C` 500 units of a 1000-unit
+/// em, `A` kerned before `V` by −50 at the default weight and by −50 − 200 at
+/// the heaviest, its weight axis 100 to 900 about 400. A paragraph asking
+/// for a weight of 650 through `font-variation-settings` is drawn in the
+/// static instance there, half the axis's way to its heaviest, and shaped at
+/// those coordinates, so the instance's `GPOS` kerns by its `GDEF` deltas:
+/// −50 + (−200 × ½) = −150 units. Worked from the face at 24 px, which is
+/// 18 pt: `A` moves the pen 350/1000 × 18 = 6.3 pt and `V` 9 pt, so `V` is
+/// drawn 6.3 pt after `A`, and `C` — a run of its own, set where layout's
+/// measure of `AV` ends — 15.3 pt after it, which is where `AV` was drawn to.
+/// Measured or drawn at the default, the pair would kern by −50, and `V`
+/// would stand 8.1 pt after `A`.
+#[test]
+fn a_variable_face_is_measured_and_drawn_at_its_instance() {
+    let face = Face::new("Fixture Variable", "ACV").with_variable_kern(VariableKern {
+        first: 'A',
+        second: 'V',
+        script: *b"DFLT",
+        feature: *b"kern",
+        x_advance: -50,
+        delta: -200,
+    });
+    let doc = synthesised(
+        "a variable face is measured and drawn at its instance",
+        Document::open(faces_book_with(
+            &[("Fixture Variable", &face.build())],
+            24,
+            " style=\"font-variation-settings: 'wght' 650\"",
+            "AV<span style=\"color: #c00000\">C</span>",
+        ))
+        .expect("a book"),
+    );
+    let drawn = drawn_left_to_right(&doc);
+    let order: Vec<&str> = drawn.iter().map(|(text, _)| text.as_str()).collect();
+    assert_eq!(order, ["A", "V", "C"], "{drawn:?}");
+    let origin = drawn[0].1;
+    for ((text, x), offset) in drawn.iter().zip([0.0, 6.3, 15.3]) {
+        let expected = origin + offset;
+        assert!(
+            (x - expected).abs() < 0.01,
+            "{text:?} is drawn at {x}, not {expected}: the pair was not \
+             measured and drawn at its instance: {drawn:?}"
+        );
+    }
 }

@@ -1802,7 +1802,13 @@ What it does:
   variation data applied at them and its `hmtx` taken as it stands. A
   shaper given none shapes the face as it stands: `hmtx`'s advances and the
   values as written. An upright run's metrics are `vmtx`'s and a Graphite
-  run's the face's own, at any coordinates.
+  run's the face's own, at any coordinates. A producer shapes what it draws
+  at the coordinates it drew it at: a book's instance of a variable face is
+  measured and drawn through a shaper at its coordinates ([epub](epub.md)),
+  and `tinker_pdf::shaping::at_instance` gives a document's caller the
+  static instance `DocumentBuilder::add_cid_font_at` embeds, with the
+  coordinates a `shaping::Run`'s shaper over it is made at. A form field
+  shapes the program the PDF embeds, with none.
 - **The default shaper.** `cmap` through `tinker_pdf_font::Sfnt`, plus `cmap`
   format 14 read here because a variation selector is consumed by a shaper and
   never reaches a renderer; script itemization; `locl`/`ccmp`/`rlig`/`liga`/
@@ -2303,7 +2309,15 @@ What it does:
   Balinese cluster drawn on its dotted circle extracts as typed, with no
   U+25CC, beside a typed one or not, and a line with no inserted glyph is
   written byte for byte as before. The EPUB painter draws through the same
-  writer.
+  writer. `shaping::at_instance` writes a variable face's static instance at
+  a `FontInstance` — the program `add_cid_font_at` embeds there — with its
+  normalised coordinates, and a run in it shaped at them is kerned and
+  advanced as the instance is drawn, whether the caller registers that
+  program or the variable one with `add_cid_font_at`
+  (`crates/tinker-pdf/tests/shaped_creation.rs`'s
+  `a_run_at_an_instance_is_drawn_where_it_was_shaped`: a pair whose kerning
+  varies drawn where the test computes for the instance and the line as
+  wide as it was measured, in the default and `bundled-fonts` builds).
 - **Colour glyphs into a document.** `tinker_pdf::colour_glyphs::ColourFace`
   reads a face's `COLR` and `CPAL` once, under the `PaletteChoice` its caller
   names — a `COLR` with no `CPAL` is no colour table — and `register` makes it

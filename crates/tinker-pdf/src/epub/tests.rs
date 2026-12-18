@@ -3267,6 +3267,7 @@ fn matching_faces() -> super::typeface::FaceSet {
             program: coverage_program(ranges),
             resource: Vec::new(),
             plans: tinker_pdf_shape::Plans::new(),
+            coordinates: Vec::new(),
         }
     };
     FaceSet::of(vec![
@@ -3466,6 +3467,7 @@ fn variable_set(program: Vec<u8>) -> super::typeface::FaceSet {
         program,
         resource: b"Bf0".to_vec(),
         plans: tinker_pdf_shape::Plans::new(),
+        coordinates: Vec::new(),
     }])
 }
 

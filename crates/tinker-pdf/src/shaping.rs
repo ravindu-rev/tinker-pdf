@@ -52,9 +52,28 @@
 //! document build: each stage's lookups are resolved and each lookup's
 //! coverage indexed once for the face, not once a run
 //! (`docs/design/shaping.md`, *Lookup plans and coverage indexes*).
+//!
+//! # A variable face at an instance
+//!
+//! A run is shaped at the instance it is drawn at (`docs/design/shaping.md`,
+//! *The producers*). [`at_instance`] writes the static instance of a
+//! variable face that `DocumentBuilder::add_cid_font_at` embeds — the same
+//! bytes, the instancer being deterministic — and gives it with the
+//! coordinates it was written at. A caller registers that program and makes
+//! the run's shaper over it at those coordinates
+//! (`tinker_pdf_shape::Shaper::with_coordinates`): the instancer copies
+//! `GSUB`, `GPOS` and `GDEF` with their variation data unapplied, so at the
+//! coordinates the run's feature variations select and its `VariationIndex`
+//! deltas move where the face is drawn, and its advances are the instance's
+//! `hmtx`. A caller that registers the variable program with
+//! `add_cid_font_at` instead shapes the variable program at the same
+//! coordinates, whose advances there are that `hmtx`.
 
 use crate::colour_glyphs::ColourFace;
+use crate::FontInstance;
 use tinker_pdf_cos::build::{DocumentBuilder, Glyph, PlacedGlyph};
+use tinker_pdf_font::variation::DesignSpace;
+use tinker_pdf_font::Sfnt;
 use tinker_pdf_shape::bidi::{reorder, BaseDirection, Paragraph};
 use tinker_pdf_shape::shape::itemize;
 use tinker_pdf_shape::{ShapedRun, Shaper};
@@ -188,7 +207,8 @@ pub struct Run<'a> {
     /// different one would name glyph indices the embedded face does not
     /// have — made by the caller, with the face's
     /// [`tinker_pdf_shape::Plans`] where it keeps them, so the runs of one
-    /// document build in one face share their plans and indexes.
+    /// document build in one face share their plans and indexes, and at the
+    /// coordinates a variable face is drawn at ([`at_instance`]).
     pub shaper: Shaper<'a>,
     /// The font size, in points.
     pub size: f64,
@@ -208,6 +228,40 @@ pub struct Run<'a> {
     /// `DocumentBuilder::colour_glyph_run`. The shaper is the same either
     /// way — a colour glyph's advances are its outline's (`hmtx`).
     pub colour: Option<&'a ColourFace<'a>>,
+}
+
+/// A variable face's static instance, as a document embeds it, and where it
+/// was written ([`at_instance`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Instanced {
+    /// The static instance's program: what
+    /// `DocumentBuilder::add_cid_font_at` embeds at the instance, byte for
+    /// byte, and what `DocumentBuilder::add_cid_font` registers to draw it.
+    pub program: Vec<u8>,
+    /// Its normalised coordinates in the face's design space: 2.14, one an
+    /// axis in `fvar`'s order, after `avar` — what a [`Run::shaper`] over
+    /// the program is made at. Empty for a face that does not vary.
+    pub coordinates: Vec<i16>,
+}
+
+/// The static instance of the face `program` at `instance`, with the
+/// coordinates it was written at, so a run drawn in it is shaped where it is
+/// drawn (this module's *A variable face at an instance*).
+///
+/// `None` for bytes that are not an sfnt, a design space the variation
+/// reader refuses, a named instance the face does not have, and an instance
+/// the instancer refuses — where `DocumentBuilder::add_cid_font_at` refuses
+/// the face. A face that does not vary is its own instance, at no
+/// coordinates.
+#[must_use]
+pub fn at_instance(program: &[u8], instance: &FontInstance) -> Option<Instanced> {
+    let sfnt = Sfnt::parse(program)?;
+    let location = DesignSpace::read(&sfnt).ok()?.location(instance).ok()?;
+    let program = tinker_pdf_font::instantiate(program, instance).ok()?;
+    Some(Instanced {
+        program,
+        coordinates: location.coordinates().to_vec(),
+    })
 }
 
 /// Shapes a run and writes it as one composite-font text object, **as one

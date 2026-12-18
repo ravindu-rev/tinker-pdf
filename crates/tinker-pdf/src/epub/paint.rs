@@ -1103,7 +1103,9 @@ impl BookMetrics<'_> {
 /// answer [`EmbeddedFace::advance_em`] gives for the same face and leaves the
 /// caller to fall back. The shaper is made with the face's own
 /// [`EmbeddedFace::plans`], so every run the book measures in it shares one
-/// set of stage plans and lookup indexes.
+/// set of stage plans and lookup indexes, and at its
+/// [`EmbeddedFace::coordinates`], so an instance's run is measured at the
+/// instance it is drawn at ([`EmbeddedFace::shaper`]).
 ///
 /// The scale is `units * size / units_per_em`: one multiply and one divide,
 /// both correctly rounded by IEEE 754, which is where ruling 4's integer
@@ -1116,9 +1118,7 @@ fn shape_with(
 ) -> Option<ShapedText> {
     let sfnt = Sfnt::parse(&face.program)?;
     let settings = settings_of(font.kerning, font.features);
-    let shaper = tinker_pdf_shape::Shaper::new(&sfnt)
-        .with_settings(&settings)
-        .with_plans(&face.plans);
+    let shaper = face.shaper(&sfnt).with_settings(&settings);
     let direction = if rtl {
         BaseDirection::RightToLeft
     } else {
@@ -1169,9 +1169,7 @@ fn shape_in_context(
 ) -> Option<ShapedText> {
     let sfnt = Sfnt::parse(&face.program)?;
     let settings = settings_of(font.kerning, font.features);
-    let shaper = tinker_pdf_shape::Shaper::new(&sfnt)
-        .with_settings(&settings)
-        .with_plans(&face.plans);
+    let shaper = face.shaper(&sfnt).with_settings(&settings);
     let whole = format!("{before}{text}{after}");
     let own = before.len()..before.len() + text.len();
     let paragraph = Paragraph::new(&whole, own_direction(text));
@@ -5278,10 +5276,9 @@ fn shaped_glyphs(
     let sfnt = Sfnt::parse(&face.program)?;
     let upem = f64::from(sfnt.units_per_em.max(1));
     let scale = |units: i32| f64::from(units) * size / upem;
-    // The face's own plans, which measuring the book already built.
-    let shaper = tinker_pdf_shape::Shaper::new(&sfnt)
-        .with_settings(settings)
-        .with_plans(&face.plans);
+    // The face's own plans, which measuring the book already built, at the
+    // coordinates measuring shaped it at.
+    let shaper = face.shaper(&sfnt).with_settings(settings);
     let (before, after) = context;
     let whole = format!("{before}{text}{after}");
     let own = before.len()..before.len() + text.len();

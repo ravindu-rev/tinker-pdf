@@ -73,6 +73,13 @@
 //! `wdth` stays at the face's default, since this build reads no
 //! `font-stretch`.
 //!
+//! The instance keeps the coordinates it was written at
+//! ([`EmbeddedFace::coordinates`]), and every run in it is shaped there
+//! (`docs/design/shaping.md`, *The producers*): the instancer copies `GSUB`,
+//! `GPOS` and `GDEF` with their variation data unapplied, so its feature
+//! variations select and its `VariationIndex` deltas move at the instance,
+//! where the face is drawn, and measuring and drawing take one answer.
+//!
 //! The instances are bounded twice: `MAX_INSTANCES` of them a book and
 //! `MAX_INSTANCE_BYTES` between them. A run asking past either, or for an
 //! instance the instancer refuses, is drawn at the face's default and the
@@ -87,7 +94,7 @@ use tinker_pdf_font::variation::{DesignSpace, Instance, Location, UserCoordinate
 use tinker_pdf_font::woff;
 use tinker_pdf_font::Sfnt;
 use tinker_pdf_layout::metrics::FontRequest;
-use tinker_pdf_shape::Plans;
+use tinker_pdf_shape::{Plans, Shaper};
 
 /// Why a WOFF container did not unpack, re-exported so that a caller matching
 /// on [`FaceDefect::PackedContainer`] does not have to name
@@ -256,9 +263,29 @@ pub struct EmbeddedFace {
     /// a lookup indexed once per face per book. Built as the book is shaped;
     /// a clone of the face starts it empty.
     pub plans: Plans,
+    /// Where in its source's design space a static instance was written:
+    /// the normalised coordinates, 2.14, one an axis in the source's `fvar`
+    /// order, after `avar` — what every run drawn in the instance is shaped
+    /// at (`docs/design/shaping.md`, *The producers*). Empty for a face the
+    /// book declared, which is shaped as it stands.
+    pub coordinates: Vec<i16>,
 }
 
 impl EmbeddedFace {
+    /// A shaper over `sfnt` — this face's program, parsed — made with the
+    /// face's [`EmbeddedFace::plans`] and at its
+    /// [`EmbeddedFace::coordinates`], where it is an instance: the shaper
+    /// measuring, painting and an SVG image's text each shape a run of the
+    /// face through.
+    pub(crate) fn shaper<'a>(&'a self, sfnt: &'a Sfnt<'a>) -> Shaper<'a> {
+        let shaper = Shaper::new(sfnt).with_plans(&self.plans);
+        if self.coordinates.is_empty() {
+            shaper
+        } else {
+            shaper.with_coordinates(&self.coordinates)
+        }
+    }
+
     /// The glyph this face has for a character, if it has one.
     ///
     /// Glyph 0 is `.notdef` and a `cmap` that answers with it is a `cmap`
@@ -453,12 +480,14 @@ impl Instances {
     }
 }
 
-/// The static instance of `face` at `instance`, registered under `resource`:
-/// the face it varies from in every descriptor, with the instance's program
-/// and plans of its own.
+/// The static instance of `face` at `instance`, which normalises to
+/// `location`, registered under `resource`: the face it varies from in every
+/// descriptor, with the instance's program, plans of its own and the
+/// coordinates it is shaped at.
 fn write_instance(
     face: &EmbeddedFace,
     instance: &Instance,
+    location: &Location,
     resource: Vec<u8>,
 ) -> Result<EmbeddedFace, FaceDefect> {
     #[cfg(test)]
@@ -473,6 +502,7 @@ fn write_instance(
         program,
         resource,
         plans: Plans::new(),
+        coordinates: location.coordinates().to_vec(),
     })
 }
 
@@ -595,7 +625,7 @@ impl FaceSet {
                     Err(FaceDefect::InstancesSpent)
                 } else {
                     let resource = format!("Bf{}", self.faces.len() + slot).into_bytes();
-                    write_instance(face, &instance, resource)
+                    write_instance(face, &instance, &location, resource)
                 };
                 Instanced {
                     base: index,
@@ -837,6 +867,7 @@ pub fn load<R: Resources + ?Sized>(
                     program,
                     resource,
                     plans: Plans::new(),
+                    coordinates: Vec::new(),
                 });
             }
             None => out

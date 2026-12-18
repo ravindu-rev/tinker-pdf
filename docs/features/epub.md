@@ -304,7 +304,14 @@ writes the static instance there (`tinker_pdf_font::instantiate`, [fonts](fonts.
 the first time a run asks for it, and every run asking for the same location
 is measured, shaped and drawn in that one instance, which is embedded under a
 resource of its own beside the face's other instances — a book setting its
-text at 400 and its emphasis at 700 embeds two programs. An SVG's text asks
+text at 400 and its emphasis at 700 embeds two programs. The instance keeps
+the coordinates it was written at (`EmbeddedFace::coordinates`), and its
+runs are measured (`BookMetrics`), drawn, and drawn in an SVG's text,
+through a shaper at them ([shaping](../design/shaping.md), *The
+producers*): the instancer copies `GSUB`, `GPOS` and `GDEF` with their
+variation data unapplied, so a pair whose kerning varies is kerned at the
+instance, measured as drawn (`epub_shaped.rs`'s
+`a_variable_face_is_measured_and_drawn_at_its_instance`). An SVG's text asks
 by its weight, slope and size. A book is given 64 instances and 64 MiB of
 them; a run asking past either, or for an instance the instancer refuses, or
 of a face whose `fvar` or `avar` the reader refuses, is drawn at the face's

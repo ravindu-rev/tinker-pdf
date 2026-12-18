@@ -198,6 +198,13 @@ pub struct Face {
     /// line not, and under `kern` the other way round. `None` is a face with
     /// none; every other `GPOS` field wins over it, one lookup per face.
     pub vertical_kern: Option<VerticalKern>,
+    /// A `GPOS` kern pair whose `XAdvance` varies along a weight axis: the
+    /// face is then a variable one, with an `fvar` and a `GDEF` whose item
+    /// variation store moves the pair.
+    ///
+    /// `None` — the default — is a face that does not vary. Every other
+    /// `GPOS` field wins over it, one lookup per face.
+    pub variable_kern: Option<VariableKern>,
     /// Colour tables, `COLR` and `CPAL`, and the outline glyphs they draw.
     ///
     /// `None` — the default — is a face with no colour glyph; `Some` is one a
@@ -223,6 +230,33 @@ pub struct VerticalKern {
     /// `YAdvance` of the first glyph, in font units: negative shortens its
     /// advance height down a column.
     pub y_advance: i16,
+}
+
+/// The first glyph of one pair narrowed or widened by an amount that varies
+/// with the weight: a `GPOS` `PairPosFormat1` whose first value record is an
+/// `XAdvance` and the `VariationIndex` table that moves it.
+///
+/// The face it is given is variable: an `fvar` of one axis, `wght` from 100
+/// to 900 about 400, and a `GDEF` of version 1.3 whose item variation store
+/// holds one region, peaking at the heaviest weight, and one delta set, the
+/// pair's (OpenType 1.9.1, `GPOS`, 'Device and VariationIndex Tables'). So
+/// the pair kerns by `x_advance` at the default and by `x_advance + delta`
+/// at the heaviest weight, and between them by `delta` times the weight's
+/// normalised share of the way, rounded once.
+#[derive(Clone, Copy, Debug)]
+pub struct VariableKern {
+    /// The first character of the pair, whose advance changes.
+    pub first: char,
+    /// The second.
+    pub second: char,
+    /// The script tag the lookup is declared under; `DFLT` reaches every run.
+    pub script: [u8; 4],
+    /// The feature tag, `kern` for kerning.
+    pub feature: [u8; 4],
+    /// `XAdvance` of the first glyph at the default instance, in font units.
+    pub x_advance: i16,
+    /// What the heaviest weight adds to it, in font units.
+    pub delta: i16,
 }
 
 /// The first glyph of one pair narrowed or widened, by a `GPOS`
@@ -375,6 +409,7 @@ impl Face {
             pair: None,
             kern: None,
             vertical_kern: None,
+            variable_kern: None,
             colour: None,
         }
     }
@@ -418,6 +453,14 @@ impl Face {
     #[must_use]
     pub fn with_kern(mut self, kern: Kern) -> Face {
         self.kern = Some(kern);
+        self
+    }
+
+    /// The same face, made variable, kerning one pair by an amount its
+    /// weight axis moves.
+    #[must_use]
+    pub fn with_variable_kern(mut self, kern: VariableKern) -> Face {
+        self.variable_kern = Some(kern);
         self
     }
 
@@ -644,8 +687,19 @@ fn build(face: &Face) -> Vec<u8> {
         (None, Some(pair), _, _) => Some(gpos_pair(face, pair)),
         (None, None, Some(kern), _) => Some(gpos_kern(face, kern)),
         (None, None, None, Some(kern)) => Some(gpos_vertical_kern(face, kern)),
-        (None, None, None, None) => None,
+        (None, None, None, None) => face
+            .variable_kern
+            .map(|kern| gpos_variable_kern(face, kern)),
     };
+    // A variable kern makes the face variable: its axis, and the store that
+    // moves the pair.
+    let varied = face.variable_kern.is_some()
+        && face.placement.is_none()
+        && face.pair.is_none()
+        && face.kern.is_none()
+        && face.vertical_kern.is_none();
+    let fvar = varied.then(weight_axis);
+    let gdef = face.variable_kern.filter(|_| varied).map(gdef_of_one_delta);
 
     // Built as a list rather than as two hard-coded arrays, because `GPOS` and
     // `GSUB` are independent: a face may have either, both or neither, and the
@@ -669,6 +723,12 @@ fn build(face: &Face) -> Vec<u8> {
     }
     if let Some(gpos) = gpos.as_ref() {
         tables.push((b"GPOS", gpos));
+    }
+    if let Some(gdef) = gdef.as_ref() {
+        tables.push((b"GDEF", gdef));
+    }
+    if let Some(fvar) = fvar.as_ref() {
+        tables.push((b"fvar", fvar));
     }
     if let Some(gsub) = gsub.as_ref() {
         tables.push((b"GSUB", gsub));
@@ -776,6 +836,84 @@ fn gpos_kern(face: &Face, kern: Kern) -> Vec<u8> {
     subtable.extend_from_slice(&1u16.to_be_bytes()); // glyphCount
     subtable.extend_from_slice(&first.to_be_bytes());
     gpos_of_one_lookup(2, &subtable, kern.script, kern.feature)
+}
+
+/// A `GPOS` with one `PairPosFormat1` lookup changing the first glyph's
+/// advance when the second follows it, by an amount a `VariationIndex` table
+/// moves.
+///
+/// `valueFormat1` is `0x0044`, `X_ADVANCE | X_ADVANCE_DEVICE`, and
+/// `valueFormat2` zero, so a pair value record is the second glyph, an
+/// `int16` and an `Offset16` to the `VariationIndex` table, which is placed
+/// after the record and measured from the start of the `PairSet`, as the
+/// chapter measures a pair set's device offsets: the pair set is fourteen
+/// bytes, and the coverage starts at twenty-six.
+fn gpos_variable_kern(face: &Face, kern: VariableKern) -> Vec<u8> {
+    let first = face.glyph_of(kern.first).unwrap_or(0);
+    let second = face.glyph_of(kern.second).unwrap_or(0);
+    let mut subtable = Vec::new();
+    subtable.extend_from_slice(&1u16.to_be_bytes()); // posFormat 1
+    subtable.extend_from_slice(&26u16.to_be_bytes()); // coverage, from here
+    subtable.extend_from_slice(&0x0044u16.to_be_bytes()); // valueFormat1
+    subtable.extend_from_slice(&0u16.to_be_bytes()); // valueFormat2
+    subtable.extend_from_slice(&1u16.to_be_bytes()); // pairSetCount
+    subtable.extend_from_slice(&12u16.to_be_bytes()); // pairSetOffsets[0]
+    subtable.extend_from_slice(&1u16.to_be_bytes()); // pairValueCount
+    subtable.extend_from_slice(&second.to_be_bytes()); // secondGlyph
+    subtable.extend_from_slice(&kern.x_advance.to_be_bytes()); // XAdvance
+    subtable.extend_from_slice(&8u16.to_be_bytes()); // XAdvDevice, from the PairSet
+    subtable.extend_from_slice(&0u16.to_be_bytes()); // deltaSetOuterIndex
+    subtable.extend_from_slice(&0u16.to_be_bytes()); // deltaSetInnerIndex
+    subtable.extend_from_slice(&0x8000u16.to_be_bytes()); // deltaFormat: VariationIndex
+    subtable.extend_from_slice(&1u16.to_be_bytes()); // coverage format 1
+    subtable.extend_from_slice(&1u16.to_be_bytes()); // glyphCount
+    subtable.extend_from_slice(&first.to_be_bytes());
+    gpos_of_one_lookup(2, &subtable, kern.script, kern.feature)
+}
+
+/// An `fvar` of one axis, `wght` from 100 to 900 about 400, and no named
+/// instances.
+fn weight_axis() -> Vec<u8> {
+    let mut fvar = Vec::new();
+    for value in [1u16, 0, 16, 2, 1, 20, 0, 8] {
+        // majorVersion, minorVersion, axesArrayOffset, reserved, axisCount,
+        // axisSize, instanceCount, instanceSize
+        fvar.extend_from_slice(&value.to_be_bytes());
+    }
+    fvar.extend_from_slice(b"wght");
+    for value in [100i32, 400, 900] {
+        fvar.extend_from_slice(&(value << 16).to_be_bytes()); // min, default, max
+    }
+    fvar.extend_from_slice(&0u16.to_be_bytes()); // flags
+    fvar.extend_from_slice(&256u16.to_be_bytes()); // axisNameID
+    fvar
+}
+
+/// A `GDEF` of version 1.3 with no glyph classes and an item variation store
+/// of one region — the heaviest weight, peaking at its end — and one data
+/// subtable of one row, the kern's `delta`.
+fn gdef_of_one_delta(kern: VariableKern) -> Vec<u8> {
+    let mut gdef = Vec::new();
+    for value in [1u16, 3, 0, 0, 0, 0, 0] {
+        // version 1.3, and every Offset16 NULL
+        gdef.extend_from_slice(&value.to_be_bytes());
+    }
+    gdef.extend_from_slice(&18u32.to_be_bytes()); // itemVarStoreOffset
+                                                  // The store: format 1, the region list at 12, one data subtable at 22.
+    gdef.extend_from_slice(&1u16.to_be_bytes());
+    gdef.extend_from_slice(&12u32.to_be_bytes());
+    gdef.extend_from_slice(&1u16.to_be_bytes());
+    gdef.extend_from_slice(&22u32.to_be_bytes());
+    // The region list: one axis, one region from 0 to 1 peaking at 1.
+    for value in [1u16, 1, 0, 0x4000, 0x4000] {
+        gdef.extend_from_slice(&value.to_be_bytes());
+    }
+    // The data: one item, one 16-bit delta, one region index, the delta.
+    for value in [1u16, 1, 1, 0] {
+        gdef.extend_from_slice(&value.to_be_bytes());
+    }
+    gdef.extend_from_slice(&kern.delta.to_be_bytes());
+    gdef
 }
 
 /// A `GPOS` with one `PairPosFormat1` lookup changing both advances of the
