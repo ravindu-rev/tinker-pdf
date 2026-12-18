@@ -12,7 +12,9 @@
 //! # The four other lists, and what they are for here
 //!
 //! `AttachList` and `LigCaretList` are read and surfaced without being used
-//! by anything in this crate, and that is a decision rather than an omission.
+//! by anything in this crate, and that is a decision rather than an omission
+//! — a caret is placed at an instance of a variable face by [`Caret::at`],
+//! which the consumer asks.
 //! Attachment points are for a hinting engine choosing where to put a mark on
 //! an unhinted base; caret positions are for a text editor placing a cursor
 //! inside a ligature. Both are things a *consumer* of this crate does, and
@@ -21,10 +23,13 @@
 //! reparse `GDEF` to find a ligature caret is a caller that has two parsers.
 //!
 //! `MarkAttachClassDef` and `MarkGlyphSets` are the other half of the lookup
-//! flag and are read by [`crate::apply`] on every skip decision.
+//! flag and are read by [`crate::apply`] on every skip decision. The item
+//! variation store is what a variable face's `VariationIndex` tables name,
+//! here and in `GPOS`, and [`crate::variation::Deltas`] reads it.
 
 use crate::common::{ClassDef, Coverage, Device};
 use crate::read::Bytes;
+use crate::variation::Deltas;
 
 /// What a glyph is, as `GlyphClassDef` numbers it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -205,11 +210,10 @@ impl<'a> Gdef<'a> {
         self.data.offset16(12)
     }
 
-    /// The `ItemVariationStore`, present from version 1.3.
-    ///
-    /// Surfaced, its deltas not applied: the values a variable face's
-    /// `VariationIndex` tables name keep their default (ROADMAP step
-    /// FT-07a.3).
+    /// The `ItemVariationStore`, present from version 1.3: the delta sets a
+    /// variable face's `VariationIndex` tables name, in `GDEF`, `GPOS` and
+    /// `JSTF` alike ('Item variation store'), which
+    /// [`crate::variation::Deltas`] reads at an instance.
     #[must_use]
     pub fn item_variation_store(&self) -> Option<Bytes<'a>> {
         if self.minor_version() < 3 {
@@ -352,6 +356,24 @@ pub enum Caret<'a> {
         /// The index of the point, in the glyph's outline.
         point: u16,
     },
+}
+
+impl Caret<'_> {
+    /// The caret's position at the instance `deltas` are read at
+    /// (`docs/design/shaping.md`, *Where a delta applies*): a format 1
+    /// caret's coordinate, and a format 3 caret's moved by what its table
+    /// adds — a `VariationIndex`'s delta, rounded once, and nothing for a
+    /// hinting `Device` table. `None` for a contour point, which the consumer
+    /// resolves against the glyph's own outline.
+    #[must_use]
+    pub fn at(&self, deltas: &mut Deltas<'_>) -> Option<i32> {
+        match self {
+            Caret::Coordinate { x, device } => {
+                Some(x.saturating_add(device.map_or(0, |device| deltas.adjustment(device))))
+            }
+            Caret::Point { .. } => None,
+        }
+    }
 }
 
 #[cfg(test)]

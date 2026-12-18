@@ -107,6 +107,7 @@ mod sort;
 mod trace;
 pub mod unicode;
 mod universal;
+pub mod variation;
 
 pub use buffer::{Buffer, Direction, Insertion, ShapedGlyph};
 pub use common::{
@@ -119,6 +120,7 @@ pub use jstf::{
 };
 pub use limits::Limits;
 pub use shape::{ColumnMetrics, Orientation, Plans, ShapedRun, Shaper, VerticalMetrics};
+pub use variation::Deltas;
 
 use std::sync::Arc;
 
@@ -476,7 +478,11 @@ pub enum Warning {
     /// reader refuses, named where the face's `GSUB` or `GPOS` carries a
     /// `FeatureVariations` or its `GDEF` an item variation store, or the run
     /// was given coordinates — the face is then shaped as one that does not
-    /// vary. The first refusal of a run for each table, once.
+    /// vary; and `GDEF`'s item variation store, refused or of another axis
+    /// count than the face's, or a delta set a value names past it — an
+    /// outer index past its subtables, an inner one past a subtable's rows —
+    /// whose values then keep the table's own. The first refusal of a run for
+    /// each table, once.
     VariationDataRefused {
         /// The table whose data was refused, as the face's table directory
         /// spells it.
@@ -487,8 +493,9 @@ pub enum Warning {
     /// A reader of a table's variation data reached
     /// [`Limits::max_variation_reads`], so it stopped where it stood: a
     /// `FeatureVariations` selection selected no record, and the table's
-    /// features resolved through its feature list as written. Recorded once a
-    /// run for each table.
+    /// features resolved through its feature list as written; `GDEF`'s item
+    /// variation store, whose regions or rows a run read past it, added
+    /// nothing more. Recorded once a run for each table.
     VariationBudgetExceeded {
         /// The table, as the face's table directory spells it.
         table: Tag,
@@ -1201,13 +1208,28 @@ impl<'a> Layout<'a> {
             return Vec::new();
         };
         let mut runner = Runner::new(Table::Gpos, gpos.lookups(), self.gdef.as_ref(), limits)
-            .with_index(covered);
+            .with_index(covered)
+            .with_deltas(self.deltas(&limits));
         runner.run(buffer, lookups);
         buffer.propagate_attachments();
         if marks == MarkWidths::ZeroByGdef {
             buffer.zero_mark_advances();
         }
-        runner.warnings
+        let mut warnings = runner.warnings;
+        warnings.extend(runner.deltas.take_warnings());
+        warnings
+    }
+
+    /// The deltas `GDEF`'s item variation store gives at the coordinates the
+    /// layout was placed at ([`Layout::at`]): what each `VariationIndex`
+    /// table adds to the value it is attached to (`docs/design/shaping.md`,
+    /// *Deltas, in integers*). None for a layout placed with no coordinates,
+    /// or never placed, and for a face that does not vary; positioning makes
+    /// its own, and a consumer reading a ligature caret makes one here
+    /// ([`Caret::at`]).
+    #[must_use]
+    pub fn deltas(&self, limits: &Limits) -> Deltas<'a> {
+        Deltas::of_gdef(self.gdef.as_ref(), self.coordinates, self.axes(), limits)
     }
 
     /// Whether the lookups `features` name under `script` and `language`

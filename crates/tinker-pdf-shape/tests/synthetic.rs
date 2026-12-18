@@ -28,6 +28,7 @@
 //! | `GDEF` mark attachment classes | three aots fonts carry the table; none has a lookup that filters by it |
 //! | Extension depth, self-naming lookups, the two budgets | a conforming font never does any of this |
 //! | `FeatureVariations`, its refusals and `rvrn` | aots has no variable face |
+//! | `VariationIndex` deltas in value records, anchors and carets | likewise |
 
 use tinker_pdf_shape::{
     Buffer, Caret, Gdef, GlyphClass, Layout, Limits, MarkWidths, Table, Tag, Warning,
@@ -1238,6 +1239,298 @@ fn rvrn_runs_first_and_only_its_single_substitutions() {
     );
 }
 
+// --- variation deltas (FT-07a.3) --------------------------------------------
+
+/// The store `variation_deltas_move_values_anchors_and_carets` reads: two
+/// axes, a region at axis 0's maximum, one at axis 1's minimum and one
+/// peaking at axis 0's half, and one data subtable of seven rows — a single
+/// adjustment's, a pair's, a mark anchor's x and y, a base anchor's x and y,
+/// and a caret's.
+fn varied_store() -> (Vec<variation_face::Region>, variation_face::Data) {
+    let regions = vec![
+        vec![(0, 0x4000, 0x4000), (0, 0, 0)],
+        vec![(0, 0, 0), (-0x4000, -0x4000, 0)],
+        vec![(0, 0x2000, 0x4000), (0, 0, 0)],
+    ];
+    let data = variation_face::Data {
+        regions: vec![0, 1, 2],
+        rows: vec![
+            vec![100, -40, 25],
+            vec![-60, 30, 7],
+            vec![13, 0, 0],
+            vec![0, 21, 0],
+            vec![0, 0, 50],
+            vec![-9, 17, 3],
+            vec![33, -11, 5],
+        ],
+    };
+    (regions, data)
+}
+
+/// A `GDEF` and a `GPOS` over [`varied_store`]: glyph 1 advancing 200 by
+/// row 0; the pair 2, 3, the first advancing −50 by row 1; mark 5 on base 4,
+/// the mark's anchor at (10, 500) by rows 2 and 3 and the base's at
+/// (300, 700) by rows 4 and 5; and ligature 6's caret at 400 by row 6. Each
+/// `VariationIndex` is the one `devices` makes of its row, so a test can hand
+/// a hinting table or a delta set past the store in its place.
+fn varied_gpos(devices: impl Fn(u16) -> Vec<u8>) -> (Vec<u8>, Vec<u8>) {
+    use variation_face::{
+        anchor3, caret_list, gdef, item_variation_store, layout_table, lookup, mark_base_pos,
+        pair_pos, single_pos, Value,
+    };
+    let (regions, data) = varied_store();
+    let store = item_variation_store(2, &regions, &[Some(data)]);
+    let gdef = gdef(
+        &[(4, 1), (5, 3), (6, 2)],
+        Some(caret_list(6, 400, devices(6))),
+        Some(store),
+    );
+    let advance = |value: i16, row: u16| Value {
+        values: [0, 0, value, 0],
+        devices: [None, None, Some(devices(row)), None],
+        format: 0x0004 | 0x0040,
+    };
+    let gpos = layout_table(
+        &[*b"DFLT"],
+        &[(*b"test", vec![0, 1, 2])],
+        &[
+            lookup(1, &[single_pos(&[1], &advance(200, 0))]),
+            lookup(2, &[pair_pos(2, 3, &advance(-50, 1))]),
+            lookup(
+                4,
+                &[mark_base_pos(
+                    5,
+                    anchor3(10, 500, Some(devices(2)), Some(devices(3))),
+                    4,
+                    anchor3(300, 700, Some(devices(4)), Some(devices(5))),
+                )],
+            ),
+        ],
+        None,
+    );
+    (gdef, gpos)
+}
+
+/// What [`varied_gpos`]'s tables give at `coordinates`: glyph 1's advance,
+/// glyph 2's beside 3, mark 5's offset on base 4, ligature 6's caret, and
+/// what positioning and the caret refused.
+fn varied_values(
+    gdef: &[u8],
+    gpos: &[u8],
+    axes: u16,
+    coordinates: Option<&[i16]>,
+    limits: Limits,
+) -> ([i32; 5], Vec<Warning>) {
+    let (layout, mut warnings) = Layout::from_tables(Some(gdef), None, Some(gpos))
+        .with_axes(axes)
+        .at(coordinates, &limits);
+    let table = layout.gpos().expect("a readable GPOS");
+    let lookups = table.lookups_for(Tag::new(b"DFLT"), None, &[Tag::new(b"test")]);
+    let mut run = |glyphs: &[u16]| {
+        let mut buffer = Buffer::from_glyphs(glyphs);
+        let refused = layout.position(&mut buffer, &lookups, limits, MarkWidths::AsSupplied);
+        for warning in refused {
+            if !warnings.contains(&warning) {
+                warnings.push(warning);
+            }
+        }
+        buffer
+    };
+    let single = run(&[1]).glyph(0).expect("a glyph").x_advance;
+    let pair = run(&[2, 3]).glyph(0).expect("a glyph").x_advance;
+    let marked = run(&[4, 5]);
+    let mark = marked.glyph(1).expect("the mark");
+    let carets = layout
+        .gdef()
+        .and_then(|gdef| gdef.ligature_carets())
+        .expect("a caret list")
+        .carets(6);
+    let mut deltas = layout.deltas(&limits);
+    let caret = carets
+        .first()
+        .and_then(|caret| caret.at(&mut deltas))
+        .expect("a caret");
+    for warning in deltas.warnings() {
+        if !warnings.contains(warning) {
+            warnings.push(*warning);
+        }
+    }
+    (
+        [single, pair, mark.x_offset, mark.y_offset, caret],
+        warnings,
+    )
+}
+
+/// FT-07a.3: `GDEF`'s item variation store moves every value a
+/// `VariationIndex` names, at the coordinates a layout is placed at
+/// (`docs/design/shaping.md`, *Where a delta applies*): a single adjustment's
+/// and a pair's advance, a mark's and a base's format 3 anchors — and with
+/// them the mark's offset — and a ligature's format 3 caret, each by the
+/// delta the test computes from the store's regions and rows, rounded once,
+/// at three instances; and none of them at the default instance, with no
+/// coordinates, or in a face of no axes.
+#[test]
+fn variation_deltas_move_values_anchors_and_carets() {
+    use variation_face::{moved_by, variation_index};
+    let (gdef, gpos) = varied_gpos(|row| variation_index(0, row));
+    let (regions, data) = varied_store();
+    let unmoved = [200, -50, 300 - 10, 700 - 500, 400];
+    for coordinates in [None, Some([0i16, 0].as_slice())] {
+        assert_eq!(
+            varied_values(&gdef, &gpos, 2, coordinates, Limits::DEFAULT),
+            (unmoved, Vec::new()),
+            "at {coordinates:?}"
+        );
+    }
+    assert_eq!(
+        varied_values(&gdef, &gpos, 0, Some(&[0x4000, 0]), Limits::DEFAULT),
+        (unmoved, Vec::new()),
+        "a face of no axes"
+    );
+    for coordinates in [[0x4000i16, 0], [0x2000, -0x4000], [0x1555, -0x1800]] {
+        let by = |row| moved_by(&regions, &data, row, &coordinates);
+        let expected = [
+            200 + by(0),
+            -50 + by(1),
+            (300 + by(4)) - (10 + by(2)),
+            (700 + by(5)) - (500 + by(3)),
+            400 + by(6),
+        ];
+        assert_ne!(expected, unmoved, "the instance moves something");
+        assert_eq!(
+            varied_values(&gdef, &gpos, 2, Some(&coordinates), Limits::DEFAULT),
+            (expected, Vec::new()),
+            "at {coordinates:?}"
+        );
+    }
+}
+
+/// FT-07a.3: a hinting `Device` table — a correction at a pixel size, which
+/// this crate's font units have none of — moves nothing, at any instance, in
+/// a value record, an anchor and a caret alike; and the delta set
+/// `0xFFFF`/`0xFFFF`, "no variation", adds nothing either.
+#[test]
+fn a_hinting_device_table_moves_nothing() {
+    use variation_face::{hinting_device, variation_index};
+    let unmoved = [200, -50, 300 - 10, 700 - 500, 400];
+    for devices in [
+        &(|_| hinting_device(9, &[3, -2, 4])) as &dyn Fn(u16) -> Vec<u8>,
+        &|_| variation_index(0xFFFF, 0xFFFF),
+    ] {
+        let (gdef, gpos) = varied_gpos(devices);
+        for coordinates in [[0x4000i16, 0], [0x2000, -0x4000]] {
+            assert_eq!(
+                varied_values(&gdef, &gpos, 2, Some(&coordinates), Limits::DEFAULT),
+                (unmoved, Vec::new()),
+                "at {coordinates:?}"
+            );
+        }
+    }
+}
+
+/// FT-07a.3: a delta set past the store — an outer index past its
+/// subtables, an inner one past a subtable's rows — adds nothing, and the
+/// first of a run is named with the reader's reason; a store whose region
+/// list has another axis count than the face's is refused and named, and
+/// moves nothing; and a run that reads past `Limits::max_variation_reads`
+/// adds nothing more, named.
+#[test]
+fn a_delta_set_past_the_store_adds_nothing_and_is_named() {
+    use tinker_pdf_font::variation::VariationError;
+    use variation_face::{gdef, item_variation_store, variation_index};
+    let gdef_tag = Tag::new(b"GDEF");
+    let unmoved = [200, -50, 300 - 10, 700 - 500, 400];
+    let at = [0x4000i16, 0];
+
+    let (gdef_table, gpos) = varied_gpos(|row| {
+        if row == 0 {
+            variation_index(5, 0)
+        } else {
+            variation_index(0, 99)
+        }
+    });
+    // One run meets both: the single adjustment's set first, then the
+    // pair's. Each adds nothing, and the first is named.
+    let (layout, _) = Layout::from_tables(Some(&gdef_table), None, Some(&gpos))
+        .with_axes(2)
+        .at(Some(&at), &Limits::DEFAULT);
+    let table = layout.gpos().expect("a readable GPOS");
+    let lookups = table.lookups_for(Tag::new(b"DFLT"), None, &[Tag::new(b"test")]);
+    let mut buffer = Buffer::from_glyphs(&[1, 2, 3]);
+    let refused = layout.position(
+        &mut buffer,
+        &lookups,
+        Limits::DEFAULT,
+        MarkWidths::AsSupplied,
+    );
+    let advances: Vec<i32> = buffer
+        .glyphs()
+        .iter()
+        .map(|glyph| glyph.x_advance)
+        .collect();
+    assert_eq!(advances, vec![200, -50, 0]);
+    assert_eq!(
+        refused,
+        vec![Warning::VariationDataRefused {
+            table: gdef_tag,
+            error: VariationError::DeltaSetIndex { outer: 5, inner: 0 },
+        }],
+        "the first refusal named, the rest adding nothing"
+    );
+    // A caret whose set's row is past the subtable adds nothing.
+    assert_eq!(
+        varied_values(&gdef_table, &gpos, 2, Some(&at), Limits::DEFAULT).0,
+        unmoved
+    );
+
+    let (_, gpos) = varied_gpos(|row| variation_index(0, row));
+    let (regions, data) = varied_store();
+    let one_axis: Vec<variation_face::Region> = regions.iter().map(|r| vec![r[0]]).collect();
+    let mismatched = gdef(
+        &[(4, 1), (5, 3), (6, 2)],
+        None,
+        Some(item_variation_store(1, &one_axis, &[Some(data)])),
+    );
+    let (layout, _) = Layout::from_tables(Some(&mismatched), None, Some(&gpos))
+        .with_axes(2)
+        .at(Some(&at), &Limits::DEFAULT);
+    let table = layout.gpos().expect("a readable GPOS");
+    let lookups = table.lookups_for(Tag::new(b"DFLT"), None, &[Tag::new(b"test")]);
+    let mut buffer = Buffer::from_glyphs(&[1]);
+    let refused = layout.position(
+        &mut buffer,
+        &lookups,
+        Limits::DEFAULT,
+        MarkWidths::AsSupplied,
+    );
+    assert_eq!(buffer.glyph(0).expect("a glyph").x_advance, 200);
+    assert_eq!(
+        refused,
+        vec![Warning::VariationDataRefused {
+            table: gdef_tag,
+            error: VariationError::AxisCount {
+                table: *b"GDEF",
+                found: 1,
+                expected: 2,
+            },
+        }]
+    );
+
+    // Three regions of two axes are six reads, the subtable's region indices
+    // three more and a row three: nine reaches the subtable and not its row.
+    let (gdef_table, gpos) = varied_gpos(|row| variation_index(0, row));
+    let tight = Limits {
+        max_variation_reads: 9,
+        ..Limits::DEFAULT
+    };
+    let (values, warnings) = varied_values(&gdef_table, &gpos, 2, Some(&at), tight);
+    assert_eq!(values[0], 200, "the single adjustment's row was not read");
+    assert!(
+        warnings.contains(&Warning::VariationBudgetExceeded { table: gdef_tag }),
+        "{warnings:?}"
+    );
+}
+
 // --- the fuzz corpus ----------------------------------------------------
 
 /// Writes the seeds `fuzz/corpus/shape/` carries, so the seeds and the tables
@@ -1256,10 +1549,11 @@ fn rvrn_runs_first_and_only_its_single_substitutions() {
 /// a seed exists to reach the code, and the mutator will find the small
 /// ceilings on its own within a few hundred iterations by flipping two bits.
 ///
-/// Nine seeds, each chosen for a region a mutation is unlikely to reach on
+/// Ten seeds, each chosen for a region a mutation is unlikely to reach on
 /// its own — four real faces from the aots corpus, four tables assembled here
-/// for the cases no conforming font contains, and a variable face whose
-/// `GSUB` and `GPOS` select their features by `FeatureVariations`.
+/// for the cases no conforming font contains, a variable face whose `GSUB`
+/// and `GPOS` select their features by `FeatureVariations`, and one whose
+/// `GPOS` values, anchors and caret move by `GDEF`'s item variation store.
 #[test]
 #[ignore = "writes into fuzz/corpus/, which is committed"]
 fn write_the_fuzz_seeds() {
@@ -1383,6 +1677,26 @@ fn write_the_fuzz_seeds() {
                 .build(),
             ),
         ),
+        // FT-07a.3: a face of two axes whose single and pair adjustments,
+        // mark and base anchors and ligature caret each name a delta set of
+        // `GDEF`'s store, the tables
+        // `variation_deltas_move_values_anchors_and_carets` reads.
+        (
+            "variation-deltas",
+            seed(&[1, 2, 3, 4, 5, 6], &{
+                let (gdef, gpos) = varied_gpos(|row| variation_face::variation_index(0, row));
+                variation_face::Face {
+                    fvar: Some(variation_face::fvar(
+                        &[(*b"wght", 100, 400, 900), (*b"wdth", 75, 100, 125)],
+                        &[vec![900, 75]],
+                    )),
+                    gdef: Some(gdef),
+                    gpos: Some(gpos),
+                    ..variation_face::Face::new(8, &[('a', 1), ('b', 2)])
+                }
+                .build()
+            }),
+        ),
     ];
 
     for (name, bytes) in &seeds {
@@ -1400,7 +1714,7 @@ fn write_the_fuzz_seeds() {
         assert!(reached, "the seed {name} reaches no lookup and no GDEF");
         std::fs::write(base.join(name), bytes).expect("the seed is writable");
     }
-    assert_eq!(seeds.len(), 9, "the seed count moved");
+    assert_eq!(seeds.len(), 10, "the seed count moved");
 }
 
 /// Drives every committed fuzz seed through the crate, under ceilings small
@@ -1495,12 +1809,12 @@ fn every_fuzz_seed_shapes_without_panicking() {
         }
         count += 1;
     }
-    // Nine written by `write_the_fuzz_seeds` above, one the first `shape`
+    // Ten written by `write_the_fuzz_seeds` above, one the first `shape`
     // session found, `lookup-list-subtable-storm`, the `JSTF` seed
     // `tests/justify.rs` writes, `jstf-every-structure`, the fourteen AAT
     // seeds `tests/aat.rs` writes, `aat-*`, and the ten Graphite seeds
     // `tests/graphite.rs` writes, `graphite-*`.
-    assert_eq!(count, 35, "the seed corpus changed size");
+    assert_eq!(count, 36, "the seed corpus changed size");
 }
 
 // --- positioning, end to end on a hand-built GPOS -----------------------

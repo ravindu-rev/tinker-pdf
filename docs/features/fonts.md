@@ -1771,6 +1771,20 @@ What it does:
   read by `DesignSpace::read`; a face whose `fvar` has none, or one the
   reader refuses, does not vary, nor does a face with no `fvar` placed with no
   coordinates.
+- **Variation deltas.** Where a layout is placed at coordinates, every value
+  a `VariationIndex` table names moves by its delta set's net adjustment in
+  `GDEF`'s item variation store there (`variation::Deltas`): a value record's
+  `XPlacement`, `YPlacement`, `XAdvance` and `YAdvance` — a device bit set
+  without its value's adding to a value of zero — a format 3 anchor's
+  coordinates, so every attachment meets the varied anchors, and a format 3
+  ligature caret's, which the consumer reads with `Caret::at` and
+  `Layout::deltas`. The arithmetic is FT-05's: the store's region scalars
+  once a run and each row's net adjustment through `ItemVariationData::
+  delta`, the one evaluation `ItemVariationStore::delta` calls; each value is
+  rounded once, a half rounding toward +∞, as a static instance writes
+  values, and each data subtable is read once a run. A hinting `Device`
+  table moves nothing, nor does anything in a layout placed with no
+  coordinates or in a face that does not vary.
 - **The default shaper.** `cmap` through `tinker_pdf_font::Sfnt`, plus `cmap`
   format 14 read here because a variation selector is consumed by a shaper and
   never reaches a renderer; script itemization; `locl`/`ccmp`/`rlig`/`liga`/
@@ -2789,6 +2803,7 @@ corpora already vendored here. So every name stays on the list.
 | What a **Graphite** description asks that this crate refuses — a table it cannot read, a `Silf` of no description, a pass, code that fails its check, an attachment cycle, a ceiling reached — and its justification passes | `tinker_pdf_shape::Warning::Graphite { refusal }`, once a run, naming what `graphite::Refusal` names; the rest of the run is shaped, and a run whose description cannot be taken is shaped by the face's `cmap` and `hmtx` alone. The justification passes do not run, and a justified line takes its slack in its spaces | Rulings 1 and 10: every count a description states is bounded and every refusal named; justification through a face's levels waits on FT-07e's justify call (FT-07d.13) | [shaping](../design/shaping.md), *Graphite shaping*; [ROADMAP](../ROADMAP.md) FT-07d |
 | An AAT table this crate does not run, on a face with no readable `GSUB` or `GPOS`: a `mort` with no `morx` or `Silf`, a `morx` it cannot read — a version other than 2 or 3, or a header cut short — or a `kerx` it cannot read — a version other than 2, 3 or 4, or a header cut short; and, in a run shaped at a size, a `trak` it cannot read — a version other than 1.0, a format other than 0, or data past the table | `tinker_pdf_shape::Warning::TableNotRun { table: mort }`, `{ table: morx }`, `{ table: kerx }` or `{ table: trak }`, each once a run; the run is not substituted, not kerned or not tracked by that table — shaped by the face's `cmap` and `hmtx` alone where it was the face's only one | `mort`, the table `morx` extends, is a stated non-goal and stays refused, and a face carrying both is shaped through its `morx`, the manual having it ignore the `mort`; a `morx`, `kerx` or `trak` that cannot be read names nothing to run; a face carrying `GSUB` or `GPOS` as well shapes through them as before | [shaping](../design/shaping.md), *AAT shaping*; [ROADMAP](../ROADMAP.md) FT-07c |
 | A `FeatureVariations` this crate does not read — a major version other than 1, or past its table — and a record it cannot read at a position: a condition of a format other than 1, a condition on an axis past the face's, a set or a condition past the table, or a matching record's substitution table of another major version, out of ascending order of feature index or naming an alternate table past it; and a selection that reads `Limits::max_variation_reads` entries | `tinker_pdf_shape::Warning::FeatureVariationsNotRead`, `VariationRecordRefused { record }` — the first record of a run — and `VariationBudgetExceeded`, each once a run; the table's features resolve through the next record that holds, or its feature list as written | The chapter has a condition of an unrecognised format fail its set, a record with an invalid axis index ignored and one whose substitution table's version is unsupported rejected; a walk a hostile table makes long is bounded (ruling 1) | [shaping](../design/shaping.md), *Variation-aware shaping* |
+| `GDEF`'s item variation store refused by the variation reader, or of another axis count than the face's, a delta set a value names past it — an outer index past its subtables, an inner one past a subtable's rows — and a run that reads the store past `Limits::max_variation_reads` | `tinker_pdf_shape::Warning::VariationDataRefused { table: GDEF, error }` — the first of a run — and `VariationBudgetExceeded { table: GDEF }`, once a run; each such value keeps the table's own | The reader's refusal is the one FT-05 gives every client of the store, named with its reason; a store whose regions and rows a hostile face makes long is bounded (ruling 1) | [shaping](../design/shaping.md), *Deltas, in integers* |
 | An `fvar` or `avar` the variation reader refuses, on a face whose `GSUB` or `GPOS` carries a `FeatureVariations` or whose `GDEF` carries an item variation store | `tinker_pdf_shape::Warning::VariationDataRefused { table: fvar, error }`, once a run; the face is shaped as one that does not vary | FT-05 draws such a face at its default, and its variation data has no axes to be read against | [shaping](../design/shaping.md), *Variation-aware shaping* |
 | A `kerx` attachment action naming a glyph's control points — or its anchor points where the face carries no `ankr` — on a CFF face | `tinker_pdf_shape::Warning::NoControlPoints`, once a run; the glyph is not attached | A CFF face's outlines are not numbered points, so there is no point to put on another; coordinates and `ankr` anchors attach on it | [shaping](../design/shaping.md), *AAT shaping* |
 | A CFF that calls a subroutine it does not carry, whose subroutine calls itself, or that declares `CharstringType 1`; or one whose flattening a kept glyph refuses — a run that meets the reader's stack, transient-array, depth or operation bound, that does not end in `endchar` or reads past it or past the end of a body, a flattened charstring past 65 535 bytes, or flattened charstrings past the program's own length | `SubsetRefusal::ProgramNotRebuildable`; the whole face is embedded | Each needs the subsetter to invent what the font meant, and a broken subset renders *almost* right | this page |
@@ -3031,9 +3046,17 @@ corpora already vendored here. So every name stays on the list.
   reading allowance spent — and a refused `fvar`; and `rvrn` first and its
   single substitutions alone, in a plan the caller names, whatever the
   settings, and through the first record tagged `rvrn` where the language
-  system names none. The `shape` fuzz target places every layout at each
-  axis's minimum, default and maximum, its seed
-  `fuzz/corpus/shape/feature-variations`.
+  system names none. And the deltas, over a store of two axes and three
+  regions the test writes: a single and a pair adjustment, a mark's and a
+  base's format 3 anchors and a format 3 caret, each moved at three
+  instances by the delta the test computes from the regions and rows in its
+  own integers, and none at the default, with no coordinates or on a face of
+  no axes; a hinting `Device` table and the delta set `0xFFFF`/`0xFFFF`
+  moving nothing; a delta set past the store adding nothing, the first of a
+  run named; a store of another axis count refused; and the reading
+  allowance spent. The `shape` fuzz target places every layout at each
+  axis's minimum, default and maximum, its seeds
+  `fuzz/corpus/shape/feature-variations` and `variation-deltas`.
 - `crates/tinker-pdf-shape/tests/person_written.rs` — the person-written
   bar, with no case delivered: its `RAN` line says so and `PERSON_WRITTEN`
   is empty. Its comparison is held by `SHARAN-1/1` written into the format

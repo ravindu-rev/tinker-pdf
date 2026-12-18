@@ -33,7 +33,8 @@
 //! Either way the layout is also placed at each axis's minimum, default and
 //! maximum (`docs/design/shaping.md`, *Variation-aware shaping*): the record
 //! each position's `FeatureVariations` selects, every feature and `rvrn`'s
-//! lookups resolved through it, and the run shaped there. A face's axes are
+//! lookups resolved through it, each ligature caret there, and the run
+//! shaped there, its values moved by `GDEF`'s item variation store. A face's axes are
 //! its `fvar`'s; the bytes read as tables are placed on three, since no
 //! `fvar` is there to name them.
 //!
@@ -460,15 +461,27 @@ const TABLE_AXES: u16 = 3;
 /// The layout placed at each axis's minimum, default and maximum
 /// (`docs/design/shaping.md`, *Variation-aware shaping*): each position's
 /// `FeatureVariations` selection, every feature and `rvrn`'s lookups resolved
-/// through the record it selects, and the buffer run through the lookups the
-/// features resolve to there, twice. A selection names each refusal once, as
-/// every warning is.
+/// through the record it selects, each ligature caret at the position, and
+/// the buffer run through the lookups the features resolve to there, twice,
+/// every value a `VariationIndex` names moved by `GDEF`'s store. A selection
+/// and a store name each refusal once, as every warning is.
 fn drive_positions(layout: &Layout<'_>, glyphs: &[u16], limits: Limits, marks: MarkWidths) {
     let axes = layout.axes();
     for coordinate in [-0x4000i16, 0, 0x4000] {
         let coordinates = vec![coordinate; axes];
         let (placed, warnings) = layout.at(Some(&coordinates), &limits);
         check_warnings(&warnings);
+        // Each ligature caret at the position, through the deltas `GDEF`'s
+        // store gives there.
+        let mut deltas = placed.deltas(&limits);
+        if let Some(carets) = placed.gdef().and_then(|gdef| gdef.ligature_carets()) {
+            for glyph in glyphs {
+                for caret in carets.carets(*glyph) {
+                    let _ = caret.at(&mut deltas);
+                }
+            }
+        }
+        check_warnings(deltas.warnings());
         for table in [placed.gsub(), placed.gpos()].into_iter().flatten() {
             let _ = table.variation_record();
             for index in 0..table.features().len().min(64) {

@@ -21,20 +21,25 @@
 //! it would place a mark correctly and then have the base moved out from
 //! under it by the next lookup, which is the classic Arabic vowel-drift bug.
 //!
-//! # Device tables are parsed and not applied
+//! # A variation index moves a value; a hinting device table does not
 //!
-//! Every value record and every anchor may carry `Device` tables: per-pixel
-//! corrections a designer hinted by hand. They are read, bounds-checked and
-//! exposed through [`crate::common::Device`], and nothing here consults one,
-//! because a device correction is a function of *pixels per em* and this
-//! crate's whole output is in font design units — there is no ppem in the API
-//! to evaluate one at. A consumer that rasterizes at a fixed size can apply
-//! them; a consumer that lays out in design units must not, and would get a
-//! different line at every zoom level if this crate did it for them.
+//! Every value record and every format 3 anchor may name a table beside each
+//! of its values, and the table is one of two kinds that share a shape
+//! ([`crate::common::Device`]). A `VariationIndex`, in a variable face, names
+//! a delta set in `GDEF`'s item variation store, and the value moves by the
+//! set's net adjustment at the instance the run is shaped at, rounded once —
+//! the runner's [`crate::variation::Deltas`] (`docs/design/shaping.md`,
+//! *Where a delta applies*). A hinting `Device` table is a per-pixel
+//! correction a designer hinted by hand, a function of *pixels per em*, and
+//! this crate's whole output is in font design units with no ppem in the API
+//! to evaluate one at: it is read, bounds-checked and moves nothing. A
+//! consumer that rasterizes at a fixed size can apply them; a consumer that
+//! lays out in design units must not, and would get a different line at every
+//! zoom level if this crate did it for them.
 
 use crate::apply::{apply_chain_context, apply_context, Applied, Runner, Skipper};
 use crate::buffer::Buffer;
-use crate::common::{ClassDef, Coverage, RIGHT_TO_LEFT};
+use crate::common::{ClassDef, Coverage, Device, RIGHT_TO_LEFT};
 use crate::gdef::GlyphClass;
 use crate::read::Bytes;
 
@@ -49,7 +54,7 @@ pub(crate) fn apply<'a>(
     depth: u32,
 ) -> Applied {
     match kind {
-        1 => single(buffer, data, at),
+        1 => single(runner, buffer, data, at),
         2 => pair(runner, buffer, data, skipper, at),
         3 => cursive(runner, buffer, data, skipper, at),
         4 => mark_to_base(runner, buffer, data, at),
@@ -61,14 +66,13 @@ pub(crate) fn apply<'a>(
     }
 }
 
-/// One `ValueRecord`, in design units.
+/// One `ValueRecord`, in design units, each value moved by the table its
+/// device offset names (see the module documentation).
 ///
-/// The four device-table offsets a record may also carry are deliberately not
-/// held: see the module documentation. They are skipped over by
-/// [`value_size`], which counts every set bit of the format rather than the
-/// four it knows about — so a format bit this crate does not read still
-/// advances the cursor by the right number of bytes, and the *next* record in
-/// the array is still found.
+/// The record's size is [`value_size`], which counts every set bit of the
+/// format rather than the eight it knows about — so a format bit this crate
+/// does not read still advances the cursor by the right number of bytes, and
+/// the *next* record in the array is still found.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Value {
     x_placement: i32,
@@ -81,6 +85,9 @@ const X_PLACEMENT: u16 = 0x0001;
 const Y_PLACEMENT: u16 = 0x0002;
 const X_ADVANCE: u16 = 0x0004;
 const Y_ADVANCE: u16 = 0x0008;
+/// The four device offsets' bits, each one of the four values' shifted
+/// four places.
+const DEVICES: u16 = 0x00F0;
 
 /// How many bytes a value record in this format occupies.
 ///
@@ -94,8 +101,17 @@ fn value_size(format: u16) -> usize {
         .saturating_mul(2)
 }
 
-/// Reads a value record, which is a struct whose *fields* are optional.
-fn value(data: Bytes<'_>, at: usize, format: u16) -> Value {
+/// Reads a value record, which is a struct whose *fields* are optional, at
+/// `at` in `data`, its parent: a `SinglePos` or `PairPosFormat2` subtable, or
+/// a `PairSet`, which its device offsets are measured from (`GPOS`,
+/// 'ValueRecord').
+///
+/// Each value whose device bit is set takes what its table adds at the
+/// runner's instance ([`crate::variation::Deltas::adjustment`]) — nothing for
+/// a hinting `Device` table — and a device bit set where its value's bit is
+/// not adds to a value of zero: the record states the adjustment and nothing
+/// else.
+fn value(runner: &mut Runner<'_, '_>, data: Bytes<'_>, at: usize, format: u16) -> Value {
     let mut out = Value::default();
     let mut cursor = at;
     let take = |out: &mut i32, cursor: &mut usize| {
@@ -115,6 +131,26 @@ fn value(data: Bytes<'_>, at: usize, format: u16) -> Value {
     }
     if format & Y_ADVANCE != 0 {
         take(&mut out.y_advance, &mut cursor);
+    }
+    if format & DEVICES == 0 {
+        return out;
+    }
+    for (bit, field) in [
+        &mut out.x_placement,
+        &mut out.y_placement,
+        &mut out.x_advance,
+        &mut out.y_advance,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if format & (0x0010 << bit) == 0 {
+            continue;
+        }
+        if let Some(device) = data.offset16(cursor) {
+            *field = field.saturating_add(runner.deltas.adjustment(Device::new(device)));
+        }
+        cursor = cursor.saturating_add(2);
     }
     out
 }
@@ -154,21 +190,35 @@ fn adjust(buffer: &mut Buffer, at: usize, value: Value) -> bool {
 
 /// An `Anchor` table's coordinates, in design units.
 ///
-/// Format 2's `anchorPoint` and format 3's device tables are read past rather
-/// than applied — the first needs the glyph's outline, which this crate does
-/// not have, and the second needs a pixel size, which its API does not carry.
-/// Both formats still yield their design-unit coordinates, which is the
-/// answer a design-unit shaper wants and the one every unhinted rasterizer
-/// uses anyway.
-fn anchor(data: Bytes<'_>) -> Option<(i32, i32)> {
-    match data.u16(0)? {
-        1..=3 => Some((i32::from(data.i16(2)?), i32::from(data.i16(4)?))),
-        _ => None,
+/// Format 3's `xCoordinate` and `yCoordinate` each take what the table its
+/// device offset names adds at the runner's instance, the offset measured
+/// from the anchor table (`GPOS`, 'Anchor format 3'): a `VariationIndex`'s
+/// delta, and nothing for a hinting `Device` table, which needs a pixel size
+/// the API does not carry. Format 2's `anchorPoint` is read past — it needs
+/// the glyph's outline, which this crate does not have, and the chapter asks
+/// a variable font to state every varied position "directly as X and Y
+/// values" — and yields its design-unit coordinates, the answer a
+/// design-unit shaper wants and the one every unhinted rasterizer uses
+/// anyway.
+fn anchor(runner: &mut Runner<'_, '_>, data: Bytes<'_>) -> Option<(i32, i32)> {
+    let format = data.u16(0)?;
+    if !(1..=3).contains(&format) {
+        return None;
     }
+    let (mut x, mut y) = (i32::from(data.i16(2)?), i32::from(data.i16(4)?));
+    if format == 3 {
+        if let Some(device) = data.offset16(6) {
+            x = x.saturating_add(runner.deltas.adjustment(Device::new(device)));
+        }
+        if let Some(device) = data.offset16(8) {
+            y = y.saturating_add(runner.deltas.adjustment(Device::new(device)));
+        }
+    }
+    Some((x, y))
 }
 
 /// Type 1: adjust one glyph, wherever it appears.
-fn single(buffer: &mut Buffer, data: Bytes<'_>, at: usize) -> Applied {
+fn single(runner: &mut Runner<'_, '_>, buffer: &mut Buffer, data: Bytes<'_>, at: usize) -> Applied {
     let Some(glyph) = buffer.glyph_id(at) else {
         return Applied::No;
     };
@@ -183,7 +233,7 @@ fn single(buffer: &mut Buffer, data: Bytes<'_>, at: usize) -> Applied {
     };
     let record = match data.u16(0) {
         // One value for every covered glyph.
-        Some(1) => value(data, 6, format),
+        Some(1) => value(runner, data, 6, format),
         // One value each, in coverage order.
         Some(2) => {
             let count = usize::from(data.u16(6).unwrap_or(0));
@@ -196,7 +246,7 @@ fn single(buffer: &mut Buffer, data: Bytes<'_>, at: usize) -> Applied {
             let Some(offset) = offset.checked_add(8) else {
                 return Applied::No;
             };
-            value(data, offset, format)
+            value(runner, data, offset, format)
         }
         _ => return Applied::No,
     };
@@ -242,8 +292,8 @@ fn pair<'a>(
     let (size1, size2) = (value_size(format1), value_size(format2));
 
     let found = match data.u16(0) {
-        Some(1) => pair_format1(data, index, second, format1, format2, size1, size2),
-        Some(2) => pair_format2(data, first, second, format1, format2, size1, size2),
+        Some(1) => pair_format1(runner, data, index, second, format1, format2, size1, size2),
+        Some(2) => pair_format2(runner, data, first, second, format1, format2, size1, size2),
         _ => None,
     };
     let Some((one, two)) = found else {
@@ -260,7 +310,9 @@ fn pair<'a>(
 }
 
 /// Format 1: a list of second glyphs per first glyph.
+#[allow(clippy::too_many_arguments)]
 fn pair_format1(
+    runner: &mut Runner<'_, '_>,
     data: Bytes<'_>,
     index: u16,
     second: u16,
@@ -287,8 +339,8 @@ fn pair_format1(
         if set.u16(at)? != second {
             continue;
         }
-        let one = value(set, at.checked_add(2)?, format1);
-        let two = value(set, at.checked_add(2)?.checked_add(size1)?, format2);
+        let one = value(runner, set, at.checked_add(2)?, format1);
+        let two = value(runner, set, at.checked_add(2)?.checked_add(size1)?, format2);
         return Some((one, two));
     }
     None
@@ -296,7 +348,9 @@ fn pair_format1(
 
 /// Format 2: a class matrix, which is how a face kerns a thousand pairs in a
 /// few hundred bytes.
+#[allow(clippy::too_many_arguments)]
 fn pair_format2(
+    runner: &mut Runner<'_, '_>,
     data: Bytes<'_>,
     first: u16,
     second: u16,
@@ -320,8 +374,8 @@ fn pair_format2(
     let row = usize::from(class1).checked_mul(count2)?;
     let cell = row.checked_add(usize::from(class2))?.checked_mul(stride)?;
     let at = 16usize.checked_add(cell)?;
-    let one = value(data, at, format1);
-    let two = value(data, at.checked_add(size1)?, format2);
+    let one = value(runner, data, at, format1);
+    let two = value(runner, data, at.checked_add(size1)?, format2);
     Some((one, two))
 }
 
@@ -406,7 +460,7 @@ fn cursive<'a>(
     let Some(index) = coverage.index_of(glyph) else {
         return Applied::No;
     };
-    let Some(entry) = entry_exit(data, index, 0) else {
+    let Some(entry) = entry_exit(runner, data, index, 0) else {
         return Applied::No;
     };
     let Some(previous) = runner.step_backward(buffer, skipper, at) else {
@@ -418,7 +472,7 @@ fn cursive<'a>(
     let Some(previous_index) = coverage.index_of(previous_glyph) else {
         return Applied::No;
     };
-    let Some(exit) = entry_exit(data, previous_index, 2) else {
+    let Some(exit) = entry_exit(runner, data, previous_index, 2) else {
         return Applied::No;
     };
     join(buffer, previous, at, exit, entry, skipper.flags());
@@ -532,7 +586,12 @@ fn join_down_a_column(
 }
 
 /// One `EntryExitRecord`'s anchor: `which` is 0 for the entry, 2 for the exit.
-fn entry_exit(data: Bytes<'_>, index: u16, which: usize) -> Option<(i32, i32)> {
+fn entry_exit(
+    runner: &mut Runner<'_, '_>,
+    data: Bytes<'_>,
+    index: u16,
+    which: usize,
+) -> Option<(i32, i32)> {
     let count = usize::from(data.u16(4)?);
     if usize::from(index) >= count {
         return None;
@@ -540,7 +599,7 @@ fn entry_exit(data: Bytes<'_>, index: u16, which: usize) -> Option<(i32, i32)> {
     let at = 6usize
         .checked_add(usize::from(index).checked_mul(4)?)?
         .checked_add(which)?;
-    anchor(data.offset16(at)?)
+    anchor(runner, data.offset16(at)?)
 }
 
 /// Type 4: put a mark on a base glyph.
@@ -577,7 +636,7 @@ fn mark_to_base(
     let Some(classes) = data.u16(6).map(usize::from) else {
         return Applied::No;
     };
-    let Some((class, mark_anchor)) = mark_record(data, 8, mark_index, classes) else {
+    let Some((class, mark_anchor)) = mark_record(runner, data, 8, mark_index, classes) else {
         return Applied::No;
     };
     let Some(array) = data.offset16(10) else {
@@ -593,7 +652,10 @@ fn mark_to_base(
     let Some(slot) = row.checked_add(class) else {
         return Applied::No;
     };
-    let Some(base_anchor) = array.offset16_at(2, slot).and_then(anchor) else {
+    let Some(base_anchor) = array
+        .offset16_at(2, slot)
+        .and_then(|data| anchor(runner, data))
+    else {
         return Applied::No;
     };
     place(buffer, at, base_at, mark_anchor, base_anchor);
@@ -642,7 +704,7 @@ fn mark_to_ligature(
     let Some(classes) = data.u16(6).map(usize::from) else {
         return Applied::No;
     };
-    let Some((class, mark_anchor)) = mark_record(data, 8, mark_index, classes) else {
+    let Some((class, mark_anchor)) = mark_record(runner, data, 8, mark_index, classes) else {
         return Applied::No;
     };
     let Some(array) = data.offset16(10) else {
@@ -677,7 +739,10 @@ fn mark_to_ligature(
     let Some(slot) = row.checked_add(class) else {
         return Applied::No;
     };
-    let Some(lig_anchor) = attach.offset16_at(2, slot).and_then(anchor) else {
+    let Some(lig_anchor) = attach
+        .offset16_at(2, slot)
+        .and_then(|data| anchor(runner, data))
+    else {
         return Applied::No;
     };
     place(buffer, at, lig_at, mark_anchor, lig_anchor);
@@ -732,7 +797,7 @@ fn mark_to_mark<'a>(
     let Some(classes) = data.u16(6).map(usize::from) else {
         return Applied::No;
     };
-    let Some((class, mark_anchor)) = mark_record(data, 8, mark_index, classes) else {
+    let Some((class, mark_anchor)) = mark_record(runner, data, 8, mark_index, classes) else {
         return Applied::No;
     };
     let Some(array) = data.offset16(10) else {
@@ -748,7 +813,10 @@ fn mark_to_mark<'a>(
     let Some(slot) = row.checked_add(class) else {
         return Applied::No;
     };
-    let Some(other_anchor) = array.offset16_at(2, slot).and_then(anchor) else {
+    let Some(other_anchor) = array
+        .offset16_at(2, slot)
+        .and_then(|data| anchor(runner, data))
+    else {
         return Applied::No;
     };
     place(buffer, at, other_at, mark_anchor, other_anchor);
@@ -774,6 +842,7 @@ fn same_attachment(buffer: &Buffer, one: usize, two: usize) -> bool {
 
 /// One `MarkRecord`: which class the mark is in, and where its anchor is.
 fn mark_record(
+    runner: &mut Runner<'_, '_>,
     data: Bytes<'_>,
     offset: usize,
     index: u16,
@@ -789,7 +858,7 @@ fn mark_record(
     if class >= classes {
         return None;
     }
-    let anchor = anchor(array.offset16(at.checked_add(2)?)?)?;
+    let anchor = anchor(runner, array.offset16(at.checked_add(2)?)?)?;
     Some((class, anchor))
 }
 

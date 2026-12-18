@@ -249,6 +249,15 @@ Two seeds look wrong and are not: `shape/gdef-every-structure` and
 second path — `Layout::from_tables` and the bidi walk — that runs without
 one.
 
+The `shape` corpus's two variable faces, `feature-variations` and
+`variation-deltas`, carry an `fvar`, so the target's positions at each axis's
+minimum, default and maximum select their `FeatureVariations` records and
+move their values by `GDEF`'s item variation store;
+`crates/tinker-pdf-shape/tests/synthetic.rs`'s
+`every_fuzz_seed_shapes_without_panicking` replays the corpus at the same
+three positions, and its `write_the_fuzz_seeds` writes both from the tables
+its tests assert against.
+
 ### A fuzz run that never happened means less still
 
 `fuzz/` is its own workspace, deliberately — it pulls in `libfuzzer-sys` and

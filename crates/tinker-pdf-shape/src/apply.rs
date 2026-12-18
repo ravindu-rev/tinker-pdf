@@ -57,6 +57,7 @@ use crate::common::{
 use crate::gdef::{Gdef, GlyphClass};
 use crate::limits::Limits;
 use crate::read::Bytes;
+use crate::variation::Deltas;
 use crate::{LayoutTable, Table, Warning};
 
 /// The three `IGNORE_*` bits together, for the two searches that have to
@@ -89,6 +90,10 @@ pub(crate) struct Runner<'a, 'g> {
     /// The one lookup type this run applies, where it applies one: `rvrn`'s
     /// single substitutions ([`Runner::with_kind`]).
     kind: Option<u16>,
+    /// What a `VariationIndex` table adds to the value it is attached to, at
+    /// the instance the run is shaped at: none, unless positioning hands the
+    /// runner its layout's ([`Runner::with_deltas`]).
+    pub(crate) deltas: Deltas<'a>,
     /// Whether this run is a question asked of the face rather than a stage
     /// of a run ([`would_substitute`]), which the tests' records of a run's
     /// probes and of its lookups leave out.
@@ -535,9 +540,17 @@ impl<'a, 'g> Runner<'a, 'g> {
             covered: &[],
             confined: true,
             kind: None,
+            deltas: Deltas::default(),
             #[cfg(test)]
             asking: false,
         }
+    }
+
+    /// The same runner, moving each value a `VariationIndex` table names by
+    /// `deltas` (`docs/design/shaping.md`, *Where a delta applies*).
+    pub(crate) fn with_deltas(mut self, deltas: Deltas<'a>) -> Self {
+        self.deltas = deltas;
+        self
     }
 
     /// The same runner, applying only the lookups of type `kind`, their

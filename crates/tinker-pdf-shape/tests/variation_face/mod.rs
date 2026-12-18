@@ -306,6 +306,58 @@ pub fn item_variation_store(axes: u16, regions: &[Region], data: &[Option<Data>]
     assemble32(head, &slots, &parts)
 }
 
+/// `n / d` rounded to the nearest integer, a half rounding up: the
+/// overview's rounding, written here for the test's own arithmetic.
+fn rounded_div(n: i64, d: i64) -> i64 {
+    (2 * n + d).div_euclid(2 * d)
+}
+
+/// A region's scalar at `coordinates`, in 16.16, by the overview's
+/// 'Algorithm for Interpolation of Instance Values' — each axis's factor
+/// rounded to 16.16 and the factors multiplied in order, each product
+/// rounded — computed here from the region's numbers, so a test's expected
+/// value is not the code under test's.
+pub fn region_scalar(region: &Region, coordinates: &[i16]) -> i64 {
+    let mut scalar: i64 = 1 << 16;
+    for (axis, (start, peak, end)) in region.iter().enumerate() {
+        let (start, peak, end) = (i64::from(*start), i64::from(*peak), i64::from(*end));
+        let c = i64::from(coordinates.get(axis).copied().unwrap_or(0));
+        // Not valid for the axis, or no peak on it: the axis is ignored.
+        let ignored = start > peak || peak > end || (start < 0 && end > 0 && peak != 0);
+        let factor = if ignored || peak == 0 {
+            1 << 16
+        } else if c < start || c > end {
+            0
+        } else if c == peak {
+            1 << 16
+        } else if c < peak {
+            rounded_div((c - start) << 16, peak - start)
+        } else {
+            rounded_div((end - c) << 16, end - peak)
+        };
+        if factor == 0 {
+            return 0;
+        }
+        scalar = (scalar * factor + (1 << 15)) >> 16;
+    }
+    scalar
+}
+
+/// What a row of deltas adds at `coordinates`, in whole units: each delta
+/// times its column's region's scalar, summed, and the sum rounded once, a
+/// half rounding up.
+pub fn moved_by(regions: &[Region], data: &Data, row: usize, coordinates: &[i16]) -> i32 {
+    let net: i64 = data
+        .regions
+        .iter()
+        .zip(&data.rows[row])
+        .map(|(region, delta)| {
+            region_scalar(&regions[usize::from(*region)], coordinates) * i64::from(*delta)
+        })
+        .sum();
+    i32::try_from((net + (1 << 15)) >> 16).expect("a small adjustment")
+}
+
 /// A `VariationIndex` table naming delta set `outer`/`inner`.
 pub fn variation_index(outer: u16, inner: u16) -> Vec<u8> {
     u16s(&[outer, inner, 0x8000])

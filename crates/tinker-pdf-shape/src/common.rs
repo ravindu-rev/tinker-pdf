@@ -1128,7 +1128,9 @@ impl<'a> ClassDef<'a> {
 /// delta set in an item variation store instead, and is told apart by a
 /// `deltaFormat` of `0x8000` — which is why one type reads both: a caller
 /// that assumed the first shape would read a variation index's delta-set
-/// numbers as a pixel range and correct by whatever fell out.
+/// numbers as a pixel range and correct by whatever fell out. What a table
+/// adds to its value at an instance is [`crate::variation::Deltas::
+/// adjustment`]'s answer.
 #[derive(Clone, Copy, Debug)]
 pub struct Device<'a> {
     data: Bytes<'a>,

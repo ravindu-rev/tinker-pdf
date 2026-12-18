@@ -233,16 +233,7 @@ impl<'a> ItemVariationStore<'a> {
         let Some(data) = self.data(index.outer)? else {
             return Ok(Fixed::ZERO);
         };
-        let deltas = data.deltas(index.inner)?;
-        let mut sum = Fixed::ZERO;
-        for (region, delta) in data.region_indexes.iter().zip(deltas) {
-            let scalar = scalars
-                .get(usize::from(*region))
-                .copied()
-                .unwrap_or(Fixed::ZERO);
-            sum = sum.saturating_add(scalar.scaled(delta));
-        }
-        Ok(sum)
+        data.delta(index.inner, scalars)
     }
 }
 
@@ -284,6 +275,29 @@ impl ItemVariationData<'_> {
     #[must_use]
     pub fn long_words(&self) -> bool {
         self.long_words
+    }
+
+    /// Row `inner`'s net adjustment at a location, in 16.16: each delta of
+    /// the row times the scalar of the region its column names, summed
+    /// exactly, saturating — the one evaluation of a row, which
+    /// [`ItemVariationStore::delta`] calls and the shaper calls on a subtable
+    /// it keeps. `scalars` are [`ItemVariationStore::region_scalars`] at the
+    /// location; a region past them counts as zero.
+    ///
+    /// # Errors
+    ///
+    /// [`VariationError::DeltaSetIndex`] for a row past the subtable.
+    pub fn delta(&self, inner: u16, scalars: &[Fixed]) -> Result<Fixed, VariationError> {
+        let deltas = self.deltas(inner)?;
+        let mut sum = Fixed::ZERO;
+        for (region, delta) in self.region_indexes.iter().zip(deltas) {
+            let scalar = scalars
+                .get(usize::from(*region))
+                .copied()
+                .unwrap_or(Fixed::ZERO);
+            sum = sum.saturating_add(scalar.scaled(delta));
+        }
+        Ok(sum)
     }
 
     /// One row's deltas, a column at a time: the long ones first, then the
