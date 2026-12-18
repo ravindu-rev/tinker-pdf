@@ -81,6 +81,7 @@ use crate::cff::{
     bias, compute, dict_get, parse_dict, read_fd_select, Bound, Cff, Flaw, Index, Random, Tape,
     TRANSIENT_ELEMENTS,
 };
+use crate::outline::{Outline, Segment};
 
 /// The operands the Type 2 stack holds (5177, appendix B), as the reader's.
 const MAX_OPERANDS: usize = 48;
@@ -879,6 +880,21 @@ pub fn subset_cff_with(
     subset_explained(program, glyphs, widths, &mut Explained::default())
 }
 
+/// [`subset_cff_with`], with each kept glyph `outlines` names written from
+/// its outline in charstring units ([`crate::Reshape::outlines`]): a
+/// charstring without hints whose points are the outline's at 16.16, its
+/// width the one `widths` sets or the glyph's own. A kept glyph the
+/// outlines do not name, a `seac` built of one they do among them, reads
+/// back as the face has it, or the subset is declined.
+pub(crate) fn subset_cff_reshaped(
+    program: &[u8],
+    glyphs: &BTreeSet<u16>,
+    widths: &BTreeMap<u16, f64>,
+    outlines: &BTreeMap<u16, Outline>,
+) -> Option<Vec<u8>> {
+    subset_reshaped(program, glyphs, widths, outlines, &mut Explained::default())
+}
+
 /// Why [`subset_cff`] declined, where the walk or flattening said, by name.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Explained {
@@ -913,6 +929,17 @@ pub(crate) fn subset_explained(
     program: &[u8],
     glyphs: &BTreeSet<u16>,
     widths: &BTreeMap<u16, f64>,
+    why: &mut Explained,
+) -> Option<Vec<u8>> {
+    subset_reshaped(program, glyphs, widths, &BTreeMap::new(), why)
+}
+
+/// [`subset_cff_reshaped`], with why it declined written to `why`.
+fn subset_reshaped(
+    program: &[u8],
+    glyphs: &BTreeSet<u16>,
+    widths: &BTreeMap<u16, f64>,
+    outlines: &BTreeMap<u16, Outline>,
     why: &mut Explained,
 ) -> Option<Vec<u8>> {
     let cff = Cff::parse(program)?;
@@ -1107,6 +1134,34 @@ pub(crate) fn subset_explained(
 
     // ---- the rebuilt INDEXes --------------------------------------------
 
+    // A glyph kept as the face has it whose `seac` names a glyph rewritten
+    // from its outline would draw the new glyph in every reader that honours
+    // `seac`, so the subset is declined.
+    if !outlines.is_empty() {
+        let kept = match &flat {
+            Some(flat) => &flat.keep,
+            None => &walk.keep,
+        };
+        for &glyph in kept {
+            if outlines.contains_key(&glyph) {
+                continue;
+            }
+            let mut tape = Tape::default();
+            if cff.run_taped(glyph, &mut tape).is_none() {
+                continue;
+            }
+            if let Some((bchar, achar)) = tape.seac {
+                if [bchar, achar]
+                    .into_iter()
+                    .filter_map(|code| cff.gid_for_standard_code(code))
+                    .any(|component| outlines.contains_key(&component))
+                {
+                    return None;
+                }
+            }
+        }
+    }
+
     let mut new_charstrings: Vec<Vec<u8>> = Vec::with_capacity(glyph_count);
     for gid in 0..glyph_count {
         let glyph = u16::try_from(gid).ok()?;
@@ -1126,17 +1181,22 @@ pub(crate) fn subset_explained(
             new_charstrings.push(vec![14]);
             continue;
         };
+        let nominal = || {
+            privates
+                .get(ctx)
+                .and_then(Option::as_ref)
+                .and_then(|private| dict_get(&private.dict, 21))
+                .and_then(<[f64]>::first)
+                .copied()
+                .unwrap_or(0.0)
+        };
+        if let Some(outline) = outlines.get(&glyph) {
+            let width = widths.get(&glyph).copied().or_else(|| cff.advance(glyph))?;
+            new_charstrings.push(outline_charstring(outline, width - nominal())?);
+            continue;
+        }
         new_charstrings.push(match widths.get(&glyph) {
-            Some(&width) => {
-                let nominal = privates
-                    .get(ctx)
-                    .and_then(Option::as_ref)
-                    .and_then(|private| dict_get(&private.dict, 21))
-                    .and_then(<[f64]>::first)
-                    .copied()
-                    .unwrap_or(0.0);
-                with_width(&rewritten, width - nominal)?
-            }
+            Some(&width) => with_width(&rewritten, width - nominal())?,
             None => rewritten,
         });
     }
@@ -1351,7 +1411,99 @@ pub(crate) fn subset_explained(
                     .is_some_and(|advance| (advance - width).abs() < WIDTH_EPSILON)
             })
     };
-    (verify(program, &out, keep, flat.is_some(), widths) && widths_hold()).then_some(out)
+    (verify(program, &out, keep, flat.is_some(), widths, outlines) && widths_hold()).then_some(out)
+}
+
+/// A coordinate at the 16.16 precision a Type 2 operand carries.
+fn sixteen_sixteen(value: f64) -> f64 {
+    (value * 65_536.0).round() / 65_536.0
+}
+
+/// `outline` with every coordinate at 16.16: what [`outline_charstring`]'s
+/// charstring reads back as.
+fn at_sixteen_sixteen(outline: &Outline) -> Outline {
+    let q = sixteen_sixteen;
+    Outline {
+        segments: outline
+            .segments
+            .iter()
+            .map(|segment| match *segment {
+                Segment::MoveTo { x, y } => Segment::MoveTo { x: q(x), y: q(y) },
+                Segment::LineTo { x, y } => Segment::LineTo { x: q(x), y: q(y) },
+                Segment::QuadTo { cx, cy, x, y } => Segment::QuadTo {
+                    cx: q(cx),
+                    cy: q(cy),
+                    x: q(x),
+                    y: q(y),
+                },
+                Segment::CurveTo {
+                    c1x,
+                    c1y,
+                    c2x,
+                    c2y,
+                    x,
+                    y,
+                } => Segment::CurveTo {
+                    c1x: q(c1x),
+                    c1y: q(c1y),
+                    c2x: q(c2x),
+                    c2y: q(c2y),
+                    x: q(x),
+                    y: q(y),
+                },
+                Segment::Close => Segment::Close,
+            })
+            .collect(),
+    }
+}
+
+/// `outline`, in charstring units, as a Type 2 charstring without hints
+/// (Type 2 charstring specification, §4.1): `width`, the advance over the
+/// glyph's `nominalWidthX`, first; an `rmoveto` a contour, an `rlineto` a
+/// line and an `rrcurveto` a cubic, each operand the difference between two
+/// points at 16.16, so a reader's sums land on those points exactly; then
+/// `endchar`. A contour closes as every Type 2 contour does, at the next move
+/// or the end. `None` where the outline holds a quadratic, a difference
+/// passes what an operand holds, or the charstring passes 65 535 bytes.
+fn outline_charstring(outline: &Outline, width: f64) -> Option<Vec<u8>> {
+    let mut out = width_operand(width)?;
+    let mut at = (0.0f64, 0.0f64);
+    let mut step = |out: &mut Vec<u8>, x: f64, y: f64| -> Option<()> {
+        let (x, y) = (sixteen_sixteen(x), sixteen_sixteen(y));
+        out.extend(width_operand(x - at.0)?);
+        out.extend(width_operand(y - at.1)?);
+        at = (x, y);
+        Some(())
+    };
+    for segment in &outline.segments {
+        match *segment {
+            Segment::MoveTo { x, y } => {
+                step(&mut out, x, y)?;
+                out.push(21);
+            }
+            Segment::LineTo { x, y } => {
+                step(&mut out, x, y)?;
+                out.push(5);
+            }
+            Segment::CurveTo {
+                c1x,
+                c1y,
+                c2x,
+                c2y,
+                x,
+                y,
+            } => {
+                step(&mut out, c1x, c1y)?;
+                step(&mut out, c2x, c2y)?;
+                step(&mut out, x, y)?;
+                out.push(8);
+            }
+            Segment::QuadTo { .. } => return None,
+            Segment::Close => {}
+        }
+    }
+    out.push(14);
+    (out.len() <= 65_535).then_some(out)
 }
 
 /// How far a width read back may be from the width set: a 16.16 fraction's
@@ -1528,6 +1680,7 @@ fn verify(
     keep: &BTreeSet<u16>,
     advances: bool,
     widths: &BTreeMap<u16, f64>,
+    outlines: &BTreeMap<u16, Outline>,
 ) -> bool {
     let (Some(before), Some(after)) = (Cff::parse(original), Cff::parse(subset)) else {
         return false;
@@ -1539,6 +1692,14 @@ fn verify(
         let (Some(a), Some(b)) = (before.outline(glyph), after.outline(glyph)) else {
             return false;
         };
+        // A rewritten glyph reads back as its outline at 16.16, and its
+        // width as set; every other as the face has it.
+        if let Some(outline) = outlines.get(&glyph) {
+            if b.segments != at_sixteen_sixteen(outline).segments {
+                return false;
+            }
+            continue;
+        }
         if a.segments != b.segments {
             return false;
         }

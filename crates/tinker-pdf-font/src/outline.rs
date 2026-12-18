@@ -52,7 +52,7 @@ pub enum Segment {
 }
 
 /// A glyph's shape.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Outline {
     /// The segments, in order.
     pub segments: Vec<Segment>,

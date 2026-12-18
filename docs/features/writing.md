@@ -471,7 +471,11 @@ what it wrote before the pass existed. `Embed(provider)` embeds, for each font
 the pages draw whose dictionary — a composite font's descendant's — names no
 `/FontFile*` stream, the face that provider answers, chained with the bundled
 faces in a `bundled-fonts` build as a document opened with it draws, cut to
-the glyphs drawn (`docs/design/font-embedding.md`). It runs after the image
+the glyphs drawn (`docs/design/font-embedding.md`); with
+`SaveOptions::metric_matching`, off by default, as a document opened with
+metric matching draws it, each glyph a transform reached written from its
+transformed outline ([fonts](fonts.md), *Metric-matched substitution*). It
+runs after the image
 pass and before the font pass, on the font pass's own walk, which records the
 codes shown through each font object; the provider is asked once a font with
 `FontRequest::read`'s request; and each drawn code's glyph is the renderer's

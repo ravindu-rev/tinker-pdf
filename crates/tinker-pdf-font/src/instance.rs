@@ -991,7 +991,7 @@ fn varied_glyph(
 /// coordinate the difference from the point before it, a byte with its sign
 /// in the flag where it fits one, nothing where it is zero, and a word
 /// otherwise; a flag repeated by `REPEAT` where the next ones are the same.
-fn encode_simple(
+pub(crate) fn encode_simple(
     out: &mut Vec<u8>,
     ends: &[u16],
     on: &[u8],

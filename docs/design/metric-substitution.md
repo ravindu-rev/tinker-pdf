@@ -84,6 +84,8 @@ pub fn with_metric_matching(self, on: bool) -> OpenOptions;   // off by default
 // tinker_pdf::Document
 pub fn with_metric_matching(self, on: bool) -> Document;
 pub fn metric_matching(&self) -> bool;
+// tinker_pdf::write::SaveOptions
+pub metric_matching: bool;                                    // off by default
 ```
 
 A property of the document, as its provider is, and not of a render: every
@@ -327,8 +329,16 @@ sheared — and its advance the stated width, at the program's own precision (a
 precision), and a glyph none applied to as the face has it. The saved document
 then draws its glyphs within half a font unit a point of the transformed
 render, with the switch off or on, since what it draws is its own program.
-FT-12's pinned fingerprints are taken with the switch off; whichever of FT-12
-and this row lands later carries the rule and its test.
+`SaveOptions::metric_matching` asks for it, off by default as the
+document's switch is: a save cannot see the document it was opened from, so
+a host that drew the document metric-matched says so to the save. A glyph
+two codes drew otherwise — one transformed and one not, or each its own way
+— has no one outline to write, and a cut that would keep as the face has it
+a composite or `seac` glyph built of a glyph it rewrites would draw that
+glyph transformed; each leaves the font, named, as the pass leaves a font it
+cannot embed as drawn. `metric_substitution.rs`'s
+`an_embedding_of_a_fitted_face_draws_as_the_document_drew` holds the rule.
+FT-12's pinned fingerprints are taken with the switch off.
 
 ### The price
 
@@ -341,31 +351,37 @@ a glyph through a substituted face a transform reaches:
 | `determinism.rs` | `epub`, the committed book drawn through `book_face` | its fingerprint, its 16-bit fingerprint, its SVG, its mark boxes and its command stream, and with them the banded, parallel, budgeted, warm, starved and 16-bit renders held to its fingerprint |
 | `hinting.rs` | `a_substituted_face_is_fitted_as_the_same_face_embedded_is` | a transformed substitute is drawn unhinted, so it no longer draws the bytes the same face embedded and hinted draws |
 | `surface_goldens.rs` | `visible-signature`, `html-page`, `markdown-page`, `fb2-page`, `svg-page` | the text, set at the standard faces' widths and drawn by `curvy_font`, is fitted to them |
-| `embed_missing.rs` | `a_rewritten_document_draws_as_its_provider_face_drew_it`, `a_cff_answer_is_embedded_as_type1c`, `each_width_mismatch_is_a_typed_warning`, `a_cff_faces_widths_are_set_too`, `a_symbol_page_draws_as_its_provider_face_drew_it`, `a_cff_face_drawn_by_name_is_written_with_its_names`, `a_composite_font_with_a_face_of_its_collection_draws_as_before` | the page drawn through the provider is transformed, and its rewrite draws the face as the pass embeds it, as the default path draws it, where *An embedding of a fitted face* writes the transforms in |
+| `embed_missing.rs` | `a_rewritten_document_draws_as_its_provider_face_drew_it`, `each_width_mismatch_is_a_typed_warning`, `a_symbol_page_draws_as_its_provider_face_drew_it` | the page drawn through a TrueType face is transformed, and the rewrite writes each transformed point at the nearest font unit (*An embedding of a fitted face*), which moves pixels the page drew |
 
 Built with the `hyphenation` feature, which neither build carries,
 `determinism.rs`'s `hyphenation` moves as `epub` does, a book drawn through
 `book_face`. `determinism.rs`'s `substituted_cjk` and `substituted_symbols`
 draw through a substitute and hold: no transform's condition is met by a
-glyph they draw. Every other fingerprint, golden and pinned render holds,
+glyph they draw. `embed_missing.rs`'s four rewrites through a CFF face —
+`a_cff_answer_is_embedded_as_type1c`, `a_cff_faces_widths_are_set_too`,
+`a_cff_face_drawn_by_name_is_written_with_its_names` and
+`a_composite_font_with_a_face_of_its_collection_draws_as_before` — hold, each
+transformed glyph written at 16.16, which draws the page the document
+drew. Every other fingerprint, golden and pinned render holds,
 `substitute_fonts.rs` and the EPUB, HTML and Markdown suites' among them, and
 `render_goldens.rs` draws no substitute: its text is a face it embeds and a
 Type 3 font.
 
 `metric_substitution.rs`'s `the_listed_pins_are_the_ones_that_move`
-(`#[ignore]`d, with a `RAN` banner) draws every page the table and the two
-holding fixtures name, off and on, from the builders their suites draw them
-with, and fails where one moves otherwise than listed; each `determinism.rs`
-page it draws off is first held to the fingerprint that file commits. It is
-run in each build:
+(`#[ignore]`d, with a `RAN` banner) draws every page the table and the
+holding pins above name, off and on, from the builders their suites draw them
+with — a rewrite saved with `SaveOptions::metric_matching` as its page was
+drawn — and fails where one moves otherwise than listed; each
+`determinism.rs` page it draws off is first held to the fingerprint that
+file commits. It is run in each build:
 
 ```text
 cargo test -p tinker-pdf --test metric_substitution -- --ignored the_listed_pins_are_the_ones_that_move
 cargo test -p tinker-pdf --features bundled-fonts --test metric_substitution -- --ignored the_listed_pins_are_the_ones_that_move
 ```
 
-A pin outside the table is found by turning `OpenOptions::default`'s
-`metric_matching` on and running the facade's suites that draw through a
+A pin outside the table is found by turning `OpenOptions::default`'s and
+`SaveOptions::default`'s `metric_matching` on and running the facade's suites that draw through a
 provider or a bundled face in both builds: a pin that fails is a row.
 
 **What it costs** is four bench operations, each pair the same work with

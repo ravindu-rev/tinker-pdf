@@ -35,6 +35,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::cff::Cff;
+use crate::outline::{Outline, Segment};
 use crate::sfnt::Sfnt;
 
 /// How deep a composite may nest while the closure follows it.
@@ -233,11 +234,19 @@ pub struct Reshape {
     /// A `cmap` table to write in place of the face's own — [`symbol_cmap`]'s,
     /// say. A `glyf` face only: a CFF has no `cmap` to replace.
     pub cmap: Option<Vec<u8>>,
+    /// Outlines to write in place of glyphs' own, glyph by glyph, in the
+    /// outlines' own units: font units for a `glyf` face, each point rounded
+    /// to the nearest unit and the glyph written as a simple glyph without
+    /// instructions, its left side bearing its new box's left; charstring
+    /// units for a bare CFF, each coordinate rounded to a 16.16 number and
+    /// the charstring written without hints. A glyph the cut does not keep
+    /// has none to write, and its entry is passed over.
+    pub outlines: BTreeMap<u16, Outline>,
 }
 
 impl Reshape {
     fn is_empty(&self) -> bool {
-        self.advances.is_empty() && self.cmap.is_none()
+        self.advances.is_empty() && self.cmap.is_none() && self.outlines.is_empty()
     }
 }
 
@@ -299,17 +308,24 @@ pub fn symbol_cmap(codes: &BTreeMap<u8, u16>) -> Vec<u8> {
     table
 }
 
-/// [`subset`], with the cut's advances set as `reshape` says.
+/// [`subset`], with the cut's advances and outlines set as `reshape` says.
 ///
 /// A `glyf` face's `hmtx` takes each advance — widened to an entry for every
 /// glyph where a glyph past `numberOfHMetrics` changes, or the last full
 /// entry they repeat, so every other glyph keeps its own — and `hhea`'s
 /// `numberOfHMetrics` and `advanceWidthMax` follow. A bare CFF's charstrings take each as their width operand
 /// ([`crate::cff_subset::subset_cff_with`]). A `glyf` face's `cmap` is the
-/// one `reshape` hands over, where it hands one. An `OpenType/CFF` face, whose
+/// one `reshape` hands over, where it hands one. Each outline `reshape`
+/// hands over is written in its glyph's place: in a `glyf` face a simple
+/// glyph of its points at the nearest font unit, `maxp`'s point and contour
+/// counts and `head`'s box widened to hold it; in a bare CFF a charstring of
+/// its points at 16.16. An `OpenType/CFF` face, whose
 /// advances are two tables' to keep in step, is declined with anything to
-/// set, as is an advance no `hmtx` entry can hold and a `cmap` for a bare
-/// CFF.
+/// set, as is an advance no `hmtx` entry can hold, a `cmap` for a bare
+/// CFF, an outline its format cannot hold — a cubic in a `glyf` face, a
+/// quadratic in a CFF, a point past sixteen bits — and a cut that keeps,
+/// as the face has it, a glyph built of one it rewrites, whose shape would
+/// change with it.
 #[must_use]
 pub fn subset_with(program: &[u8], glyphs: &BTreeSet<u16>, reshape: &Reshape) -> Option<Vec<u8>> {
     let Some(sfnt) = Sfnt::parse(program) else {
@@ -318,7 +334,12 @@ pub fn subset_with(program: &[u8], glyphs: &BTreeSet<u16>, reshape: &Reshape) ->
         if reshape.cmap.is_some() {
             return None;
         }
-        return crate::cff_subset::subset_cff_with(program, glyphs, &reshape.advances);
+        return crate::cff_subset::subset_cff_reshaped(
+            program,
+            glyphs,
+            &reshape.advances,
+            &reshape.outlines,
+        );
     };
     if sfnt.table(TAG_GLYF).is_none() && sfnt.table(TAG_CFF).is_some() {
         if !reshape.is_empty() {
@@ -339,6 +360,7 @@ fn reshaped_metrics(
     sfnt: &Sfnt<'_>,
     glyph_count: u16,
     advances: &BTreeMap<u16, f64>,
+    bearings: &BTreeMap<u16, i16>,
 ) -> Option<(Vec<u8>, Vec<u8>)> {
     let hhea = sfnt.table(0x6868_6561)?;
     let hmtx = sfnt.table(0x686D_7478)?;
@@ -372,6 +394,11 @@ fn reshaped_metrics(
         slot.0 = units as u16;
         widened |= glyph + 1 >= long;
     }
+    // A rewritten glyph's left side bearing is its box's left (`hmtx`), as
+    // two's complement in the table's sixteen bits.
+    for (&glyph, &bearing) in bearings {
+        metrics.get_mut(usize::from(glyph))?.1 = u16::from_be_bytes(bearing.to_be_bytes());
+    }
     // A glyph past `numberOfHMetrics` takes the last long entry's advance, so
     // changing one there, or that last entry itself, gives every glyph an
     // entry of its own; otherwise the table keeps its shape.
@@ -397,6 +424,84 @@ fn reshaped_metrics(
     new_hhea[10..12].copy_from_slice(&widest.to_be_bytes());
     new_hhea[34..36].copy_from_slice(&long.to_be_bytes());
     Some((new_hhea, new_hmtx))
+}
+
+/// Whether `glyph`, a composite, is built — through its components and
+/// theirs — of a glyph `rewritten` holds.
+fn builds_on(sfnt: &Sfnt<'_>, glyph: u16, rewritten: &BTreeMap<u16, &Outline>, depth: u32) -> bool {
+    depth < MAX_DEPTH
+        && components(sfnt, glyph).into_iter().any(|component| {
+            rewritten.contains_key(&component) || builds_on(sfnt, component, rewritten, depth + 1)
+        })
+}
+
+/// `outline`, in font units, as a simple `glyf` glyph without instructions:
+/// its data, its box — `None` for an outline of no points, written as an
+/// empty glyph — and its point and contour counts.
+///
+/// The inverse of the contour reading (`glyf.rs`'s `emit_contour`): a
+/// contour's first point is its move, on the curve; a line adds its end, on
+/// the curve; a quadratic its control point, off it, and its end. A contour
+/// whose last point is its first closes back to it, which the reading draws
+/// again, so that point is not written twice. Every point is rounded to the
+/// nearest font unit; `None` where one passes sixteen bits, two points
+/// passes a difference the format holds, or the outline holds a cubic.
+#[allow(clippy::type_complexity)]
+fn simple_glyph(outline: &Outline) -> Option<(Vec<u8>, Option<[i16; 4]>, u16, u16)> {
+    let mut contours: Vec<Vec<((i32, i32), bool)>> = Vec::new();
+    let unit = |value: f64| -> Option<i32> {
+        let rounded = value.round();
+        (rounded.is_finite() && (-16_384.0..=16_383.0).contains(&rounded)).then_some(rounded as i32)
+    };
+    for segment in &outline.segments {
+        match *segment {
+            Segment::MoveTo { x, y } => contours.push(vec![((unit(x)?, unit(y)?), true)]),
+            Segment::LineTo { x, y } => contours.last_mut()?.push(((unit(x)?, unit(y)?), true)),
+            Segment::QuadTo { cx, cy, x, y } => {
+                let contour = contours.last_mut()?;
+                contour.push(((unit(cx)?, unit(cy)?), false));
+                contour.push(((unit(x)?, unit(y)?), true));
+            }
+            Segment::CurveTo { .. } => return None,
+            Segment::Close => {}
+        }
+    }
+    let mut ends: Vec<u16> = Vec::new();
+    let mut on: Vec<u8> = Vec::new();
+    let mut points: Vec<(i32, i32)> = Vec::new();
+    for mut contour in contours {
+        if contour.len() > 1 && contour.last() == contour.first() {
+            contour.pop();
+        }
+        for (point, on_curve) in contour {
+            points.push(point);
+            on.push(u8::from(on_curve));
+        }
+        ends.push(u16::try_from(points.len().checked_sub(1)?).ok()?);
+    }
+    let counts = (
+        u16::try_from(points.len()).ok()?,
+        u16::try_from(ends.len()).ok()?,
+    );
+    if points.is_empty() {
+        return Some((Vec::new(), None, counts.0, counts.1));
+    }
+    let mut previous = (0i32, 0i32);
+    for point in &points {
+        i16::try_from(point.0 - previous.0).ok()?;
+        i16::try_from(point.1 - previous.1).ok()?;
+        previous = *point;
+    }
+    let coordinate = |value: i32| i16::try_from(value).ok();
+    let bounds = [
+        coordinate(points.iter().map(|p| p.0).min()?)?,
+        coordinate(points.iter().map(|p| p.1).min()?)?,
+        coordinate(points.iter().map(|p| p.0).max()?)?,
+        coordinate(points.iter().map(|p| p.1).max()?)?,
+    ];
+    let mut data = Vec::new();
+    crate::instance::encode_simple(&mut data, &ends, &on, &points, &[], bounds);
+    Some((data, Some(bounds), counts.0, counts.1))
 }
 
 /// The `OpenType/CFF` route: the `CFF ` table subsetted, the sfnt rebuilt.
@@ -437,15 +542,60 @@ fn subset_truetype(sfnt: &Sfnt<'_>, glyphs: &BTreeSet<u16>, reshape: &Reshape) -
     let glyph_count = be16(maxp, 4)?;
 
     // .notdef is what a reader draws for anything the font does not cover,
-    // so it is never optional.
-    let mut keep: BTreeSet<u16> =
+    // so it is never optional. A glyph written from its outline is built of
+    // nothing, so only the glyphs kept as the face has them bring their
+    // components.
+    let asked: BTreeSet<u16> =
         crate::sort::set(glyphs.iter().copied().filter(|&g| g < glyph_count));
+    let rewritten: BTreeMap<u16, &Outline> = crate::sort::map(
+        reshape
+            .outlines
+            .iter()
+            .filter(|(glyph, _)| asked.contains(glyph))
+            .map(|(glyph, outline)| (*glyph, outline)),
+    );
+    let mut keep: BTreeSet<u16> = crate::sort::set(
+        asked
+            .iter()
+            .copied()
+            .filter(|glyph| !rewritten.contains_key(glyph)),
+    );
     keep.insert(0);
     close_over_components(sfnt, &mut keep);
+    if keep
+        .iter()
+        .any(|&glyph| !rewritten.contains_key(&glyph) && builds_on(sfnt, glyph, &rewritten, 0))
+    {
+        return None;
+    }
+    keep.extend(rewritten.keys().copied());
+
+    // Each rewritten glyph's data, its box and its point and contour counts.
+    let mut written: BTreeMap<u16, Vec<u8>> = BTreeMap::new();
+    let mut bearings: BTreeMap<u16, i16> = BTreeMap::new();
+    let mut most = (0u16, 0u16);
+    let mut union: Option<[i16; 4]> = None;
+    for (&glyph, outline) in &rewritten {
+        let (data, bounds, points, contours) = simple_glyph(outline)?;
+        if let Some(bounds) = bounds {
+            bearings.insert(glyph, bounds[0]);
+            union = Some(match union {
+                None => bounds,
+                Some(u) => [
+                    u[0].min(bounds[0]),
+                    u[1].min(bounds[1]),
+                    u[2].max(bounds[2]),
+                    u[3].max(bounds[3]),
+                ],
+            });
+        }
+        most = (most.0.max(points), most.1.max(contours));
+        written.insert(glyph, data);
+    }
 
     // The advances asked of the glyphs the cut keeps; a dropped glyph has
     // none to set.
-    let metrics = if reshape.advances.is_empty() {
+    let metrics = if reshape.advances.is_empty() && bearings.is_empty() {
         None
     } else {
         let kept: BTreeMap<u16, f64> = crate::sort::map(
@@ -455,7 +605,7 @@ fn subset_truetype(sfnt: &Sfnt<'_>, glyphs: &BTreeSet<u16>, reshape: &Reshape) -
                 .filter(|(glyph, _)| keep.contains(glyph))
                 .map(|(glyph, advance)| (*glyph, *advance)),
         );
-        Some(reshaped_metrics(sfnt, glyph_count, &kept)?)
+        Some(reshaped_metrics(sfnt, glyph_count, &kept, &bearings)?)
     };
 
     // Rebuild `glyf` in glyph order, with the dropped ones contributing
@@ -467,6 +617,13 @@ fn subset_truetype(sfnt: &Sfnt<'_>, glyphs: &BTreeSet<u16>, reshape: &Reshape) -
     for glyph in 0..glyph_count {
         offsets.push(new_glyf.len() as u32);
         if !keep.contains(&glyph) {
+            continue;
+        }
+        if let Some(data) = written.get(&glyph) {
+            new_glyf.extend_from_slice(data);
+            while new_glyf.len() % 4 != 0 {
+                new_glyf.push(0);
+            }
             continue;
         }
         let Some((start, end)) = glyph_range(sfnt, glyph) else {
@@ -500,6 +657,32 @@ fn subset_truetype(sfnt: &Sfnt<'_>, glyphs: &BTreeSet<u16>, reshape: &Reshape) -
         new_head[50..52].copy_from_slice(&1u16.to_be_bytes());
         // Zeroed before the file checksum is computed, then filled in.
         new_head[8..12].copy_from_slice(&0u32.to_be_bytes());
+        // The font's box holds every rewritten glyph's.
+        if let Some(union) = union {
+            for (at, value, wider) in [
+                (36usize, union[0], false),
+                (38, union[1], false),
+                (40, union[2], true),
+                (42, union[3], true),
+            ] {
+                let was = i16::from_be_bytes([new_head[at], new_head[at + 1]]);
+                let now = if wider {
+                    was.max(value)
+                } else {
+                    was.min(value)
+                };
+                new_head[at..at + 2].copy_from_slice(&now.to_be_bytes());
+            }
+        }
+    }
+    // `maxp` version 1.0 bounds the points and contours of a simple glyph, and
+    // a rewritten glyph states its implied midpoints as points.
+    let mut new_maxp = maxp.to_vec();
+    if !written.is_empty() && be32(maxp, 0) == Some(0x0001_0000) && new_maxp.len() >= 10 {
+        for (at, count) in [(6usize, most.0), (8, most.1)] {
+            let was = be16(maxp, at)?;
+            new_maxp[at..at + 2].copy_from_slice(&was.max(count).to_be_bytes());
+        }
     }
 
     let mut tables: Vec<(u32, Vec<u8>)> = Vec::new();
@@ -508,6 +691,7 @@ fn subset_truetype(sfnt: &Sfnt<'_>, glyphs: &BTreeSet<u16>, reshape: &Reshape) -
             (0x676C_7966, _) => new_glyf.clone(),
             (0x6C6F_6361, _) => new_loca.clone(),
             (0x6865_6164, _) => new_head.clone(),
+            (0x6D61_7870, _) => new_maxp.clone(),
             (0x6868_6561, Some((hhea, _))) => hhea.clone(),
             (0x686D_7478, Some((_, hmtx))) => hmtx.clone(),
             (0x636D_6170, _) if reshape.cmap.is_some() => reshape.cmap.clone().unwrap_or_default(),
@@ -1424,6 +1608,22 @@ mod tests {
     /// a reader of a language that uses accents.
     #[test]
     fn a_composites_components_come_with_it() {
+        let program = composite_font();
+
+        // Ask for the composite alone; its component must come along.
+        let wanted: BTreeSet<u16> = [6u16].into_iter().collect();
+        let subset = subset(&program, &wanted).expect("it subsets");
+        let reduced = Sfnt::parse(&subset).expect("the subset parses");
+
+        let outline = crate::glyf::outline(&reduced, 6).expect("an outline");
+        assert!(
+            !outline.segments.is_empty(),
+            "the composite draws, which means its component survived"
+        );
+    }
+
+    /// [`font`]`(8)` with glyph 6 a composite of glyph 3.
+    fn composite_font() -> Vec<u8> {
         let mut program = font(8);
 
         // Rewrite glyph 6 as a composite referring to glyph 3, in place, and
@@ -1464,16 +1664,119 @@ mod tests {
             vec![3],
             "the fixture really is a composite now"
         );
+        program
+    }
 
-        // Ask for the composite alone; its component must come along.
-        let wanted: BTreeSet<u16> = [6u16].into_iter().collect();
-        let subset = subset(&program, &wanted).expect("it subsets");
-        let reduced = Sfnt::parse(&subset).expect("the subset parses");
+    /// Glyph `glyph`'s left side bearing in `hmtx`.
+    fn bearing(sfnt: &Sfnt<'_>, glyph: u16) -> i16 {
+        let hhea = sfnt.table(0x6868_6561).expect("hhea");
+        let hmtx = sfnt.table(0x686D_7478).expect("hmtx");
+        let long = be16(hhea, 34).expect("numberOfHMetrics");
+        let at = if glyph < long {
+            usize::from(glyph) * 4 + 2
+        } else {
+            usize::from(long) * 4 + usize::from(glyph - long) * 2
+        };
+        i16::from_be_bytes([hmtx[at], hmtx[at + 1]])
+    }
 
-        let outline = crate::glyf::outline(&reduced, 6).expect("an outline");
+    /// **A glyph handed an outline is written from it**
+    /// (`docs/design/metric-substitution.md`, "An embedding of a fitted
+    /// face"): a simple glyph of its points at the nearest font unit, read
+    /// back as the outline rounded — its quadratic's control point off the
+    /// curve, its closing point drawn once — its left side bearing its box's
+    /// left and its advance the one set; the glyph beside it as it was, and
+    /// `maxp` and `head` holding the new glyph.
+    #[test]
+    fn a_glyph_handed_an_outline_is_written_from_it_at_the_nearest_unit() {
+        let program = font(8);
+        let keep: BTreeSet<u16> = [1u16, 2].into_iter().collect();
+        let given = Outline {
+            segments: vec![
+                Segment::MoveTo { x: 10.4, y: -0.6 },
+                Segment::LineTo { x: 300.5, y: 0.2 },
+                Segment::QuadTo {
+                    cx: 1420.2,
+                    cy: 350.7,
+                    x: 299.6,
+                    y: 700.1,
+                },
+                Segment::LineTo { x: 10.4, y: -0.6 },
+                Segment::Close,
+            ],
+        };
+        let reshape = Reshape {
+            advances: BTreeMap::from([(2u16, 512.3)]),
+            outlines: BTreeMap::from([(2u16, given.clone())]),
+            ..Reshape::default()
+        };
+        let out = subset_with(&program, &keep, &reshape).expect("it reshapes");
+        let before = Sfnt::parse(&program).expect("the fixture parses");
+        let after = Sfnt::parse(&out).expect("the reshaped cut parses");
+        let rounded = vec![
+            Segment::MoveTo { x: 10.0, y: -1.0 },
+            Segment::LineTo { x: 301.0, y: 0.0 },
+            Segment::QuadTo {
+                cx: 1420.0,
+                cy: 351.0,
+                x: 300.0,
+                y: 700.0,
+            },
+            Segment::LineTo { x: 10.0, y: -1.0 },
+            Segment::Close,
+        ];
+        let read = crate::glyf::outline(&after, 2).expect("the rewritten glyph");
+        assert_eq!(read.segments, rounded);
+        assert_eq!(after.advance(2), Some(512));
+        assert_eq!(bearing(&after, 2), 10, "its box's left");
+        assert_eq!(
+            crate::glyf::outline(&after, 1).expect("glyph 1").segments,
+            crate::glyf::outline(&before, 1).expect("glyph 1").segments,
+            "the glyph beside it as it was"
+        );
+        let head = after.table(TAG_HEAD).expect("head");
         assert!(
-            !outline.segments.is_empty(),
-            "the composite draws, which means its component survived"
+            i16::from_be_bytes([head[40], head[41]]) >= 1420,
+            "head's box holds it"
+        );
+        let maxp = after.table(0x6D61_7870).expect("maxp");
+        assert!(be16(maxp, 6).expect("maxPoints") >= 4);
+    }
+
+    /// A cut that keeps a composite as the face has it and rewrites a glyph
+    /// it is built of is declined, since the composite would draw the new
+    /// glyph; one that rewrites the composite itself writes it whole and
+    /// needs none of its components.
+    #[test]
+    fn a_composite_built_of_a_rewritten_glyph_declines_the_cut() {
+        let program = composite_font();
+        let square = Outline {
+            segments: vec![
+                Segment::MoveTo { x: 0.0, y: 0.0 },
+                Segment::LineTo { x: 50.0, y: 0.0 },
+                Segment::LineTo { x: 50.0, y: 50.0 },
+                Segment::LineTo { x: 0.0, y: 0.0 },
+                Segment::Close,
+            ],
+        };
+        let rewriting = |glyph: u16| Reshape {
+            outlines: BTreeMap::from([(glyph, square.clone())]),
+            ..Reshape::default()
+        };
+        let both: BTreeSet<u16> = [3u16, 6].into_iter().collect();
+        assert_eq!(subset_with(&program, &both, &rewriting(3)), None);
+        let composite: BTreeSet<u16> = [6u16].into_iter().collect();
+        let out = subset_with(&program, &composite, &rewriting(6)).expect("it reshapes");
+        let after = Sfnt::parse(&out).expect("it parses");
+        assert!(components(&after, 6).is_empty(), "written whole");
+        assert_eq!(
+            crate::glyf::outline(&after, 6).expect("glyph 6").segments,
+            square.segments
+        );
+        assert_eq!(
+            glyph_range(&after, 3).map(|(a, b)| b - a),
+            Some(0),
+            "3 is not kept"
         );
     }
 
@@ -1754,7 +2057,7 @@ mod tests {
             &[2u16].into_iter().collect(),
             &Reshape {
                 advances: reshaped,
-                cmap: None,
+                ..Reshape::default()
             },
         )
         .expect("it subsets");

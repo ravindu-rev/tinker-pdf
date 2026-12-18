@@ -56,9 +56,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use tinker_pdf_cos::{
-    font as cos_font, subset_tag, Dict, DocumentEditor, Name, ObjRef, Object, Resolve, StreamData,
+    font as cos_font, subset_tag, CosDocument, Dict, DocumentEditor, Name, ObjRef, Object, Resolve,
+    StreamData,
 };
-use tinker_pdf_font::{Cff, FaceFacts, Sfnt};
+use tinker_pdf_font::{Cff, FaceFacts, Outline, Segment, Sfnt};
 
 use crate::fonts::{self, FontProvider, FontRequest};
 use crate::pdfa::fonts::{ProgramMetrics, WIDTH_TOLERANCE};
@@ -407,6 +408,7 @@ impl<'a> Answer<'a> {
 pub(crate) fn apply(
     editor: &mut DocumentEditor,
     provider: &Arc<dyn FontProvider>,
+    metric_matching: bool,
     work: Option<&Arc<Work>>,
     parallelism: Parallelism,
 ) -> (EmbedReport, BTreeSet<ObjRef>) {
@@ -459,12 +461,17 @@ pub(crate) fn apply(
         let outcome = match early {
             Some(reason) => Err(reason),
             None => {
-                // The request as the renderer read it, through the view.
+                // The request as the renderer read it, through the view, and
+                // the descriptor metric matching reads, where the document
+                // was drawn so.
                 let request = FontRequest::read(&view, seen);
+                let matching = metric_matching.then_some((&*view, seen));
                 match kind {
-                    Kind::Simple => embed_simple(editor, font, &dict, codes, &request, &*provider),
+                    Kind::Simple => {
+                        embed_simple(editor, font, &dict, codes, &request, &*provider, matching)
+                    }
                     Kind::Composite => {
-                        embed_composite(editor, font, &dict, codes, &request, &*provider)
+                        embed_composite(editor, font, &dict, codes, &request, &*provider, matching)
                     }
                 }
             }
@@ -571,6 +578,7 @@ fn embed_simple(
     codes: &BTreeSet<u32>,
     request: &FontRequest,
     provider: &dyn FontProvider,
+    matching: Option<(&CosDocument, &Dict)>,
 ) -> Result<(EmbeddedFont, Vec<EmbedWarning>), LeftReason> {
     let face = provider.substitute(request).ok_or(LeftReason::Declined)?;
     let answer = Answer::simple(&face).ok_or(LeftReason::Unreadable)?;
@@ -597,7 +605,19 @@ fn embed_simple(
     }
 
     let glyphs: BTreeSet<u16> = crate::sort::set(chosen.values().copied());
-    let (warnings, advances) = widths(font, &original, answer.program, &chosen);
+    let (warnings, mut advances) = widths(font, &original, answer.program, &chosen);
+    let outlines = match matching {
+        Some((view, seen)) => matched_outlines(
+            view,
+            seen,
+            &original,
+            &face,
+            answer.program,
+            &chosen,
+            &mut advances,
+        )?,
+        None => BTreeMap::new(),
+    };
 
     // What each drawn code reads as: the text the document gives it, which
     // the font as written states in a `/ToUnicode`.
@@ -638,7 +658,11 @@ fn embed_simple(
     let cut = tinker_pdf_font::subset_with(
         answer.program,
         &glyphs,
-        &tinker_pdf_font::Reshape { advances, cmap },
+        &tinker_pdf_font::Reshape {
+            advances,
+            cmap,
+            outlines,
+        },
     )
     .ok_or(LeftReason::NotSubsettable)?;
     metrics_hold(&original, &cut, &chosen)?;
@@ -768,6 +792,7 @@ fn embed_composite(
     codes: &BTreeSet<u32>,
     request: &FontRequest,
     provider: &dyn FontProvider,
+    matching: Option<(&CosDocument, &Dict)>,
 ) -> Result<(EmbeddedFont, Vec<EmbedWarning>), LeftReason> {
     let face = provider.substitute(request).ok_or(LeftReason::Declined)?;
     let program = keyed_program(&face)?;
@@ -808,13 +833,26 @@ fn embed_composite(
     }
 
     let glyphs: BTreeSet<u16> = crate::sort::set(chosen.values().copied());
-    let (warnings, advances) = widths(font, &original, program, &chosen);
+    let (warnings, mut advances) = widths(font, &original, program, &chosen);
+    let outlines = match matching {
+        Some((view, seen)) => matched_outlines(
+            view,
+            seen,
+            &original,
+            &face,
+            program,
+            &chosen,
+            &mut advances,
+        )?,
+        None => BTreeMap::new(),
+    };
     let cut = tinker_pdf_font::subset_with(
         program,
         &glyphs,
         &tinker_pdf_font::Reshape {
             advances,
             cmap: None,
+            outlines,
         },
     )
     .ok_or(LeftReason::NotSubsettable)?;
@@ -1148,6 +1186,92 @@ fn widths(
         }
     }
     (warnings, advances)
+}
+
+/// What the document drew for each drawn glyph metric matching reaches
+/// (`docs/design/metric-substitution.md`, "An embedding of a fitted face"):
+/// its transformed outline in `program`'s own units — font units for a
+/// `glyf` face, charstring units for a CFF — to be written in the glyph's
+/// place, and in `advances` its advance set to the width its code states, so
+/// the rewrite draws the glyph as the document drew it with the switch on or
+/// off. A glyph no transform reaches is written as the face has it. A glyph
+/// two codes drew otherwise — one transformed and one not, or each its own
+/// way — has no one outline to write, and leaves the font.
+fn matched_outlines(
+    view: &CosDocument,
+    seen: &Dict,
+    original: &cos_font::Font,
+    face: &[u8],
+    program: &[u8],
+    chosen: &BTreeMap<u32, u16>,
+    advances: &mut BTreeMap<u16, f64>,
+) -> Result<BTreeMap<u16, Outline>, LeftReason> {
+    let metrics = ProgramMetrics::read(program).ok_or(LeftReason::NotSubsettable)?;
+    let mut drawn: BTreeMap<u16, (u32, Option<Outline>)> = BTreeMap::new();
+    for (&code, &glyph) in chosen {
+        let matched = resources::metric_matched_outline(view, seen, original, face, glyph, code);
+        match drawn.get(&glyph) {
+            Some((_, earlier)) if *earlier != matched => {
+                return Err(LeftReason::DrawsOtherwise { code });
+            }
+            Some(_) => {}
+            None => {
+                drawn.insert(glyph, (code, matched));
+            }
+        }
+    }
+    let mut outlines = BTreeMap::new();
+    for (glyph, (code, matched)) in drawn {
+        let Some(outline) = matched else {
+            continue;
+        };
+        let per_em = metrics
+            .units(glyph, 1000.0)
+            .ok_or(LeftReason::NotSubsettable)?;
+        let advance = metrics
+            .units(glyph, original.width_of(code).0)
+            .ok_or(LeftReason::NotSubsettable)?;
+        advances.insert(glyph, advance);
+        outlines.insert(glyph, scaled(&outline, per_em));
+    }
+    Ok(outlines)
+}
+
+/// `outline` with every point multiplied by `factor`.
+fn scaled(outline: &Outline, factor: f64) -> Outline {
+    let s = |value: f64| value * factor;
+    Outline {
+        segments: outline
+            .segments
+            .iter()
+            .map(|segment| match *segment {
+                Segment::MoveTo { x, y } => Segment::MoveTo { x: s(x), y: s(y) },
+                Segment::LineTo { x, y } => Segment::LineTo { x: s(x), y: s(y) },
+                Segment::QuadTo { cx, cy, x, y } => Segment::QuadTo {
+                    cx: s(cx),
+                    cy: s(cy),
+                    x: s(x),
+                    y: s(y),
+                },
+                Segment::CurveTo {
+                    c1x,
+                    c1y,
+                    c2x,
+                    c2y,
+                    x,
+                    y,
+                } => Segment::CurveTo {
+                    c1x: s(c1x),
+                    c1y: s(c1y),
+                    c2x: s(c2x),
+                    c2y: s(c2y),
+                    x: s(x),
+                    y: s(y),
+                },
+                Segment::Close => Segment::Close,
+            })
+            .collect(),
+    }
 }
 
 /// The difference between two widths, in thousandths of an em, that a

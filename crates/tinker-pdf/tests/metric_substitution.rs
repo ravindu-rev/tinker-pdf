@@ -25,10 +25,12 @@ mod written_support;
 
 use std::sync::Arc;
 
+use tinker_pdf::write::{save, SaveOptions};
 use tinker_pdf::{
     Bitmap, CommandKind, CommandStream, Document, Hinting, OpenOptions, PixelFormat, PixelRegion,
     RenderOptions, SimpleFontProvider, SvgOptions,
 };
+use tinker_pdf::{FontEmbedding, FontProvider};
 use tinker_pdf_font::{glyf, Outline, Segment, Sfnt};
 
 use matching_support::{opened, page, rect, truetype, Descriptor, Face, Font, Glyph, Os2};
@@ -885,6 +887,180 @@ fn the_determinism_page_is_emboldened_scaled_fitted_and_sheared() {
     }
 }
 
+/// Half a font unit of a face of 1 000 units an em, in em: how far an
+/// embedded `glyf` point, rounded to its unit, may stand from the point the
+/// document drew.
+const HALF_UNIT: f64 = 0.5 / 1000.0 + 1e-12;
+
+/// `outline`'s contours, each its points from its move, a closing point that
+/// is the move's again left off: how two drawings of one shape are compared
+/// point by point.
+fn contours(outline: &Outline) -> Vec<Vec<(f64, f64)>> {
+    let mut out: Vec<Vec<(f64, f64)>> = Vec::new();
+    for segment in &outline.segments {
+        match *segment {
+            Segment::MoveTo { x, y } => out.push(vec![(x, y)]),
+            Segment::LineTo { x, y } => out.last_mut().expect("a contour").push((x, y)),
+            Segment::QuadTo { cx, cy, x, y } => {
+                let contour = out.last_mut().expect("a contour");
+                contour.extend([(cx, cy), (x, y)]);
+            }
+            Segment::CurveTo {
+                c1x,
+                c1y,
+                c2x,
+                c2y,
+                x,
+                y,
+            } => {
+                let contour = out.last_mut().expect("a contour");
+                contour.extend([(c1x, c1y), (c2x, c2y), (x, y)]);
+            }
+            Segment::Close => {}
+        }
+    }
+    for contour in &mut out {
+        let (first, last) = (contour[0], contour[contour.len() - 1]);
+        if contour.len() > 1
+            && (first.0 - last.0).abs() <= HALF_UNIT
+            && (first.1 - last.1).abs() <= HALF_UNIT
+        {
+            contour.pop();
+        }
+    }
+    out
+}
+
+/// A page of `Hlo` in an unembedded Type 1 font, `/Boxy-Italic`, whose
+/// widths are wider than [`boxy_face`]'s advances and whose descriptor
+/// slopes 12 degrees and asks a stem of 200: every glyph fitted, sheared and
+/// emboldened.
+fn boxy_page() -> Vec<u8> {
+    let widths: Vec<&str> = (b'H'..=b'o')
+        .map(|code| match code {
+            b'H' => "610",
+            b'l' => "280",
+            b'o' => "540",
+            _ => "0",
+        })
+        .collect();
+    embed_support::font_page(
+        &format!(
+            "/Type /Font /Subtype /Type1 /BaseFont /Boxy-Italic /FirstChar 72 /LastChar 111 \
+             /Widths [{}] /Encoding /WinAnsiEncoding /FontDescriptor 5 0 R",
+            widths.join(" ")
+        ),
+        "/Type /FontDescriptor /FontName /Boxy-Italic /Flags 96 /FontBBox [0 -200 1000 800] \
+         /ItalicAngle -12 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 200",
+        &[],
+        "BT /F0 24 Tf 12 30 Td (Hlo) Tj ET",
+    )
+}
+
+/// The bare CFF [`boxy_page`] is drawn through: `H`, `l` and `o`, glyphs 1
+/// to 3, each a box of its own size, each advancing half an em.
+fn boxy_face() -> Vec<u8> {
+    embed_support::Face::covering("Boxy", "Hlo", 500).cff()
+}
+
+/// **An embedding of a fitted face draws as the document drew**
+/// (`docs/design/metric-substitution.md`, "An embedding of a fitted face"):
+/// `determinism.rs`'s `metric_matched` page, drawn through a TrueType face,
+/// and a page drawn through a bare CFF, every glyph of each transformed,
+/// saved with the face embedded and `SaveOptions::metric_matching`, draw on
+/// reopening with no provider, the switch off and on, each glyph within half
+/// a font unit a point of the outline the document drew; the embedded
+/// program advances each glyph by the width the document states.
+#[test]
+fn an_embedding_of_a_fitted_face_draws_as_the_document_drew() {
+    let cases = [
+        (
+            "a TrueType face",
+            matching_support::matched_page(),
+            truetype(&matching_support::matched_face()),
+            [(1, 330.0), (2, 640.0), (3, 590.0)],
+        ),
+        (
+            "a bare CFF",
+            boxy_page(),
+            boxy_face(),
+            [(1, 610.0), (2, 280.0), (3, 540.0)],
+        ),
+    ];
+    for (label, source, face, advances) in cases {
+        let provider: Arc<dyn FontProvider> =
+            Arc::new(SimpleFontProvider::new(face.clone()).substituting_symbolic());
+        let opened = |on: bool| {
+            Document::open(source.clone())
+                .expect("it opens")
+                .with_fonts(Arc::clone(&provider))
+                .with_metric_matching(on)
+        };
+        let document = opened(true);
+        let drawn = outlines(&document);
+        let plain = outlines(&opened(false));
+        assert!(!drawn.is_empty(), "{label}: the page draws");
+        for ((code, matched), (_, as_the_face)) in drawn.iter().zip(&plain) {
+            assert_ne!(
+                matched.segments, as_the_face.segments,
+                "{label}: code {code} is transformed"
+            );
+        }
+
+        let mut editor = document.editor();
+        let saved = save(
+            &mut editor,
+            &SaveOptions {
+                embed: FontEmbedding::Embed(Arc::clone(&provider)),
+                metric_matching: true,
+                ..SaveOptions::default()
+            },
+        );
+        let report = saved.embedded.clone().expect("the pass was asked for");
+        assert_eq!(report.left, [], "{label}: nothing is left");
+        assert_eq!(report.embedded.len(), 1, "{label}: {report:?}");
+        let rewritten = written_support::rewritten(label, &source, &saved.bytes);
+
+        for on in [false, true] {
+            let again = outlines(
+                &Document::open(saved.bytes.clone())
+                    .expect("the rewrite opens")
+                    .with_metric_matching(on),
+            );
+            assert_eq!(again.len(), drawn.len(), "{label}, the switch {on}");
+            for ((code, was), (code_again, now)) in drawn.iter().zip(&again) {
+                assert_eq!(code, code_again);
+                let (was, now) = (contours(was), contours(now));
+                assert_eq!(was.len(), now.len(), "{label}: code {code}'s contours");
+                for (was, now) in was.iter().zip(&now) {
+                    assert_eq!(was.len(), now.len(), "{label}: code {code}'s points");
+                    for ((x, y), (nx, ny)) in was.iter().zip(now) {
+                        assert!(
+                            (x - nx).abs() <= HALF_UNIT && (y - ny).abs() <= HALF_UNIT,
+                            "{label}, the switch {on}: code {code} drew ({x}, {y}) and draws \
+                             ({nx}, {ny})"
+                        );
+                    }
+                }
+            }
+        }
+
+        let program = rewritten
+            .fonts()
+            .into_iter()
+            .find(|font| font.is_embedded())
+            .and_then(|font| font.program_bytes())
+            .expect("the font embeds a program");
+        for (glyph, width) in advances {
+            let advance = match Sfnt::parse(&program) {
+                Some(sfnt) => sfnt.advance(glyph).map(f64::from),
+                None => tinker_pdf_font::Cff::parse(&program).and_then(|cff| cff.advance(glyph)),
+            };
+            assert_eq!(advance, Some(width), "{label}: glyph {glyph}'s advance");
+        }
+    }
+}
+
 // ---- the price (FT-14.5a) ---------------------------------------------------
 
 /// A pinned page the switch is priced over (`docs/design/metric-substitution.md`,
@@ -962,7 +1138,7 @@ const PRICED: &[Priced] = &[
     },
     Priced {
         pin: "embed_missing.rs `a_cff_answer_is_embedded_as_type1c`",
-        moves: true,
+        moves: false,
         drawn: rewritten_cff,
     },
     Priced {
@@ -972,7 +1148,7 @@ const PRICED: &[Priced] = &[
     },
     Priced {
         pin: "embed_missing.rs `a_cff_faces_widths_are_set_too`",
-        moves: true,
+        moves: false,
         drawn: mismatched_cff,
     },
     Priced {
@@ -982,12 +1158,12 @@ const PRICED: &[Priced] = &[
     },
     Priced {
         pin: "embed_missing.rs `a_cff_face_drawn_by_name_is_written_with_its_names`",
-        moves: true,
+        moves: false,
         drawn: rewritten_greek,
     },
     Priced {
         pin: "embed_missing.rs `a_composite_font_with_a_face_of_its_collection_draws_as_before`",
-        moves: true,
+        moves: false,
         drawn: rewritten_cid,
     },
 ];
@@ -1181,22 +1357,45 @@ fn svg_page(on: bool) -> Vec<Vec<u8>> {
     surface(surface_support::svg_page(), on)
 }
 
-/// The pages `embed_missing.rs` draws with `program` as the host's provider
-/// before it rewrites them, with the switch as given: each its render with
-/// the defaults, what that file holds the rewrite's render to.
+/// What `embed_missing.rs` holds of the pages it draws with `program` as the
+/// host's provider: that the rewrite with the faces embedded, opened with no
+/// provider, draws each page as the provider face drew it. With the switch
+/// as given at the open and at the save (`SaveOptions::metric_matching`), as
+/// a host drawing metric-matched saves; a byte a page, whether it holds, and
+/// off held to hold.
 fn before_the_rewrite(program: &[u8], pages: &[Vec<u8>], on: bool) -> Vec<Vec<u8>> {
     let face = embed_support::provider(program.to_vec());
     pages
         .iter()
         .map(|source| {
-            Document::open(source.clone())
+            let document = Document::open(source.clone())
                 .expect("it opens")
                 .with_fonts(Arc::clone(&face))
+                .with_metric_matching(on);
+            let before = document
+                .page(0)
+                .expect("a page")
+                .render(&RenderOptions::default());
+            let mut editor = document.editor();
+            let saved = save(
+                &mut editor,
+                &SaveOptions {
+                    embed: FontEmbedding::Embed(Arc::clone(&face)),
+                    metric_matching: on,
+                    ..SaveOptions::default()
+                },
+            );
+            let after = written_support::rewritten("the price", source, &saved.bytes)
                 .with_metric_matching(on)
                 .page(0)
                 .expect("a page")
-                .render(&RenderOptions::default())
-                .data
+                .render(&RenderOptions::default());
+            let holds = (before.width, before.height, &before.data)
+                == (after.width, after.height, &after.data);
+            if !on {
+                assert!(holds, "off, the rewrite draws as the provider face drew it");
+            }
+            vec![u8::from(holds)]
         })
         .collect()
 }

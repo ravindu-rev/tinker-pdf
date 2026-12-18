@@ -894,10 +894,16 @@ substitute metric-matched — with a provider from `--fonts` and, in a
 document was opened with. The corpus runner's two face-bearing runs, the
 synthetic face and the bundled faces, ask `tpdf probe` for it by name
 (`--metric-matching on`), and its run without faces asks nothing.
-The pass that embeds a provider's faces on save, `SaveOptions::embed`
-([writing](writing.md)), writes a face as the default path draws it, so a
-document saved from one opened with the switch on draws its embedded faces
-untransformed.
+A save that embeds a provider's faces (`SaveOptions::embed`,
+[writing](writing.md)) from a document drawn metric-matched asks for
+`SaveOptions::metric_matching`: each drawn glyph a transform reached is
+written into the program as the transforms left it — a `glyf` point at the
+nearest font unit, a CFF operand at 16.16 — its advance the width the
+document states, and a glyph no transform reached as the face has it, so the
+rewritten document draws within half a font unit a point of what the
+document drew, with the switch off or on. A glyph two codes drew otherwise,
+and a cut that would keep as the face has it a composite or `seac` glyph built
+of one it rewrites, leave the font, named.
 
 **Writing** (9.9). `DocumentBuilder::add_embedded_font` and `add_cid_font`
 embed a TrueType, an `OpenType/CFF` face or a bare CFF program, with widths
@@ -3190,6 +3196,14 @@ corpora already vendored here. So every name stays on the list.
   `the_determinism_page_is_emboldened_scaled_fitted_and_sheared` holds each
   glyph of `determinism.rs`'s `metric_matched` page to the design's
   arithmetic; `determinism.rs` fingerprints that page on every target.
+  `an_embedding_of_a_fitted_face_draws_as_the_document_drew` saves that page
+  and one drawn through a bare CFF with their faces embedded and
+  `SaveOptions::metric_matching`, and holds each glyph of the reopened
+  document, the switch off and on, within half a font unit a point of what
+  the document drew and each embedded advance to the stated width;
+  `tinker-pdf-font`'s `subset.rs` and `cff_subset` hold a glyph handed an
+  outline to be written from it, at the nearest unit and at 16.16, and a
+  composite or `seac` glyph built of one to decline the cut.
   `tpdf`'s `tpdf_asks_for_metric_matching` holds the CLI's default, its
   `--metric-matching on|off` and the setting every opened document carries,
   and `xtask`'s `the_face_bearing_runs_ask_for_metric_matching` the corpus

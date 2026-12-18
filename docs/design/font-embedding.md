@@ -58,9 +58,10 @@ statements quote them, the source `pdfa/fonts.rs` already reads them from.
 - **Fitting a face to the widths.** The face is embedded as the default
   substitute path draws it, the pen moving by the dictionary's widths and each
   glyph drawn at its own size. Fitting a glyph to its width is metric-matched
-  substitution (FT-14, opt-in by H-147), and FT-14.1's design says how an
-  embedding of a fitted face draws, for whichever of the two rows lands
-  later.
+  substitution (FT-14, opt-in by H-147): with `SaveOptions::metric_matching`
+  the pass writes each glyph as the transforms left it
+  ([metric substitution](metric-substitution.md), *An embedding of a fitted
+  face*).
 - **Converting a face.** A TrueType answer is embedded as TrueType and a CFF
   answer as CFF; neither becomes the other, and a Type 1 answer, which the
   `FontProvider` contract does not offer, is left.

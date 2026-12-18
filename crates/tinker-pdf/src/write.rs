@@ -265,6 +265,17 @@ pub struct SaveOptions {
     /// [`FontEmbedding::Embed`] names the provider whose faces are embedded,
     /// each cut to the glyphs drawn (`docs/design/font-embedding.md`).
     pub embed: FontEmbedding,
+    /// Whether the faces [`SaveOptions::embed`] embeds are written as a
+    /// document opened with metric matching draws them
+    /// ([`crate::OpenOptions::with_metric_matching`],
+    /// `docs/design/metric-substitution.md`, "An embedding of a fitted
+    /// face"): on, each drawn glyph a transform reaches is written into the
+    /// program as the transforms leave it — a `glyf` point at the nearest
+    /// font unit, a CFF operand at 16.16 — its advance the width the document
+    /// states, so the rewritten document draws as the document drew. Off by
+    /// default, as the document's switch is, and a save from a document drawn
+    /// metric-matched asks for it as the document was opened.
+    pub metric_matching: bool,
     /// Count what the save does and hand it back as [`Saved::stats`]: the
     /// image and font passes' walks of the page tree, the font dictionaries
     /// and forms' scopes the font pass reads, and every stream the passes and
@@ -482,8 +493,13 @@ pub fn save(editor: &mut DocumentEditor, options: &SaveOptions) -> Saved {
     let (embedded, written) = match &options.embed {
         FontEmbedding::Leave => (None, BTreeSet::new()),
         FontEmbedding::Embed(provider) => {
-            let (report, written) =
-                crate::embed::apply(editor, provider, work.as_ref(), options.parallelism);
+            let (report, written) = crate::embed::apply(
+                editor,
+                provider,
+                options.metric_matching,
+                work.as_ref(),
+                options.parallelism,
+            );
             (Some(report), written)
         }
     };

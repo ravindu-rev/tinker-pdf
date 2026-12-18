@@ -975,23 +975,7 @@ fn a_put_short_of_operands_reads_on_as_the_reader_reads() {
 /// the outline test would pass either way.
 #[test]
 fn a_seac_component_is_kept_with_the_glyph_that_names_it() {
-    // Glyph 3 is `Aacute`: `adx ady bchar achar endchar`, where bchar 65 is
-    // `A` and achar 194 is `acute` in StandardEncoding.
-    let mut accented = t2(0);
-    accented.extend(t2(0));
-    accented.extend(t2(65));
-    accented.extend(t2(194));
-    accented.push(14);
-
-    let program = Font {
-        // `A` is SID 34 and StandardEncoding code 65; `acute` is SID 125 and
-        // code 194; `Aacute` is a custom string, numbered from 391 up.
-        strings: vec![b"Aacute".to_vec()],
-        charset: vec![34, 125, 391],
-        charstrings: vec![vec![14], box_glyph(600), box_glyph(120), accented],
-        ..Font::default()
-    }
-    .build();
+    let program = accented_font();
 
     let before = Cff::parse(&program).expect("it parses");
     assert_eq!(before.gid_for_name("A"), Some(1));
@@ -1012,6 +996,107 @@ fn a_seac_component_is_kept_with_the_glyph_that_names_it() {
              in any reader that draws seac"
         );
     }
+}
+
+/// `A`, `acute` and `Aacute`, glyph 3, a `seac` of the two:
+/// `adx ady bchar achar endchar`, where bchar 65 is `A` and achar 194 is
+/// `acute` in StandardEncoding.
+fn accented_font() -> Vec<u8> {
+    let mut accented = t2(0);
+    accented.extend(t2(0));
+    accented.extend(t2(65));
+    accented.extend(t2(194));
+    accented.push(14);
+    Font {
+        // `A` is SID 34 and StandardEncoding code 65; `acute` is SID 125 and
+        // code 194; `Aacute` is a custom string, numbered from 391 up.
+        strings: vec![b"Aacute".to_vec()],
+        charset: vec![34, 125, 391],
+        charstrings: vec![vec![14], box_glyph(600), box_glyph(120), accented],
+        ..Font::default()
+    }
+    .build()
+}
+
+/// **A glyph handed an outline is written from it at 16.16**
+/// (`docs/design/metric-substitution.md`, "An embedding of a fitted face"):
+/// a charstring without hints that reads back as the outline with every
+/// coordinate at 16.16, exactly, and takes the width set; the glyph beside
+/// it as it was.
+#[test]
+fn a_glyph_handed_an_outline_is_written_from_it_at_sixteen_sixteen() {
+    let program = plain_font();
+    let given = Outline {
+        segments: vec![
+            Segment::MoveTo { x: 10.25, y: -3.0 },
+            Segment::LineTo {
+                x: 400.123_456,
+                y: 0.5,
+            },
+            Segment::CurveTo {
+                c1x: 500.0,
+                c1y: 100.0,
+                c2x: 520.7,
+                c2y: 600.3,
+                x: 300.000_001,
+                y: 700.0,
+            },
+            Segment::Close,
+            Segment::MoveTo { x: 100.0, y: 100.0 },
+            Segment::LineTo { x: 200.0, y: 100.0 },
+            Segment::LineTo { x: 150.0, y: 180.0 },
+            Segment::Close,
+        ],
+    };
+    let widths: BTreeMap<u16, f64> = [(1u16, 612.5)].into_iter().collect();
+    let outlines: BTreeMap<u16, Outline> = [(1u16, given.clone())].into_iter().collect();
+    let subset = subset_cff_reshaped(
+        &program,
+        &[1u16, 2].into_iter().collect(),
+        &widths,
+        &outlines,
+    )
+    .expect("it subsets");
+    let after = Cff::parse(&subset).expect("the subset parses");
+    assert_eq!(
+        after.outline(1).expect("glyph 1").segments,
+        at_sixteen_sixteen(&given).segments
+    );
+    assert_ne!(
+        at_sixteen_sixteen(&given).segments,
+        given.segments,
+        "the fixture asks for rounding"
+    );
+    assert_eq!(after.advance(1), Some(612.5));
+    outlines_agree(&program, &subset, &[2]);
+}
+
+/// A `seac` glyph kept as the face has it, built of a glyph handed an
+/// outline, would draw the new glyph, so the subset is declined.
+#[test]
+fn a_seac_built_of_a_rewritten_glyph_declines_the_subset() {
+    let program = accented_font();
+    let square = Outline {
+        segments: vec![
+            Segment::MoveTo { x: 0.0, y: 0.0 },
+            Segment::LineTo { x: 50.0, y: 0.0 },
+            Segment::LineTo { x: 50.0, y: 50.0 },
+            Segment::Close,
+        ],
+    };
+    let outlines: BTreeMap<u16, Outline> = [(1u16, square)].into_iter().collect();
+    let keep: BTreeSet<u16> = [1u16, 3].into_iter().collect();
+    assert!(subset_cff_reshaped(&program, &keep, &BTreeMap::new(), &outlines).is_none());
+    assert!(
+        subset_cff_reshaped(
+            &program,
+            &[1u16].into_iter().collect(),
+            &BTreeMap::new(),
+            &outlines
+        )
+        .is_some(),
+        "rewritten alone, it is written"
+    );
 }
 
 /// The font's own encoding decides which glyph a code selects when the
