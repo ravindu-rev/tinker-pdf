@@ -1074,24 +1074,33 @@ pub(crate) struct ScopeFont {
 /// What metric matching takes every glyph of one substituted font through,
 /// read once a font from its descriptor and the face substituted for it
 /// (`docs/design/metric-substitution.md`): the shear an upright face takes
-/// for the descriptor's italic angle, and the vertical scales its lowercase
+/// for the descriptor's italic angle, the vertical scales its lowercase
 /// letters and its capitals take to meet the descriptor's x-height and cap
-/// height.
+/// height, and the emboldening a face lighter than the font asks takes.
 #[derive(Clone, Copy, Debug, Default)]
 struct FontMatch {
     shear: Option<f64>,
     x_scale: Option<f64>,
     cap_scale: Option<f64>,
+    /// The amount each side of every glyph is emboldened by, in em, where
+    /// the face is lighter than the font asks.
+    embolden: Option<f64>,
 }
 
 /// What a substituted font's descriptor states for metric matching (9.8.1,
-/// Table 120): `/ItalicAngle`, 0 where absent, and `/XHeight` and
-/// `/CapHeight` over 1000, in em, where positive — Table 120's 0 is unknown.
+/// Table 120): `/ItalicAngle`, 0 where absent; `/XHeight` and `/CapHeight`
+/// over 1000, in em, where positive — Table 120's 0 is unknown; `/StemV` over
+/// 1000 where it is positive, finite and at most 500, since half an em is no
+/// stem; and the weight it asks for, `/FontWeight` from 100 to 900, else 700
+/// where it asks for bold as `FontRequest::bold` reads it
+/// (`fonts::asked_weight`).
 #[derive(Clone, Copy, Debug, Default)]
 struct Stated {
     italic_angle: f64,
     x_height: Option<f64>,
     cap_height: Option<f64>,
+    stem_v: Option<f64>,
+    weight: Option<u16>,
 }
 
 /// What a Type 3 font's glyphs are drawn from (9.6.5), read once a scope on
@@ -4992,45 +5001,128 @@ impl SubstituteFace<'_, '_> {
     /// `CFF2` or Type 1 glyph draws (`docs/design/font-metrics.md`, *Glyph
     /// boxes*).
     fn height(&self, reference: char, name: &str) -> Option<f64> {
+        if let SubstituteFace::Sfnt(sfnt) = self {
+            let style = sfnt.style();
+            let stated = if reference == 'x' {
+                style.x_height
+            } else {
+                style.cap_height
+            };
+            if let Some(value) = stated.filter(|value| *value > 0) {
+                return Some(f64::from(value) / f64::from(sfnt.units_per_em.max(1)));
+            }
+        }
+        let (_, (_, top)) = self.drawn(self.glyph(reference, name)?)?;
+        Some(top)
+    }
+
+    /// The face's weight on `OS/2`'s scale (`docs/design/metric-substitution.md`,
+    /// "The face's stem and weight"): an sfnt's `usWeightClass` where it is
+    /// 100 to 1 000, else 400.
+    fn weight(&self) -> f64 {
+        match self {
+            SubstituteFace::Sfnt(sfnt) => sfnt
+                .style()
+                .weight_class
+                .filter(|class| (100..=1000).contains(class))
+                .map_or(400.0, f64::from),
+            SubstituteFace::Cff(_) | SubstituteFace::Type1(_) => 400.0,
+        }
+    }
+
+    /// The face's own vertical stem, in em (`docs/design/metric-substitution.md`,
+    /// "The face's stem and weight"): a CFF's Private DICT `StdVW` — a bare
+    /// one's or an OpenType CFF face's — or a Type 1 program's Private
+    /// `/StdVW`, where positive, times its font matrix's `a`; otherwise the
+    /// leftmost run of ink of the face's glyph for `l`, else for `I`, across
+    /// the line halfway up its box ([`matching::stem_width`]). `None` for a
+    /// face with neither glyph, which is not emboldened.
+    fn stem(&self) -> Option<f64> {
+        let stated = match self {
+            SubstituteFace::Sfnt(sfnt) => sfnt
+                .table(TAG_CFF)
+                .and_then(Cff::parse)
+                .and_then(|cff| cff_std_vw(&cff)),
+            SubstituteFace::Cff(cff) => cff_std_vw(cff),
+            SubstituteFace::Type1(type1) => {
+                let factor = type1.font_matrix.first().copied().unwrap_or(0.001);
+                type1
+                    .style()
+                    .std_vw
+                    .filter(|stem| *stem > 0.0)
+                    .map(|stem| stem * factor)
+            }
+        };
+        if let Some(stem) = stated.filter(|stem| stem.is_finite() && *stem > 0.0) {
+            return Some(stem);
+        }
+        let glyph = self.glyph('l', "l").or_else(|| self.glyph('I', "I"))?;
+        let (outline, (bottom, top)) = self.drawn(glyph)?;
+        matching::stem_width(&outline, bottom, top)
+    }
+
+    /// The face's glyph for the character `reference`, through its `cmap`,
+    /// or by `name` in a face that names its glyphs: an sfnt's `post` names,
+    /// a CFF's charset, a Type 1 program's charstrings.
+    fn glyph(&self, reference: char, name: &str) -> Option<u16> {
+        match self {
+            SubstituteFace::Sfnt(sfnt) => sfnt
+                .glyph_for_char(reference)
+                .filter(|glyph| *glyph != 0)
+                .or_else(|| sfnt.glyph_for_name(name))
+                .or_else(|| {
+                    sfnt.table(TAG_CFF)
+                        .and_then(Cff::parse)
+                        .and_then(|cff| cff.gid_for_name(name))
+                }),
+            SubstituteFace::Cff(cff) => cff.gid_for_name(name),
+            SubstituteFace::Type1(type1) => type1.glyph_for_name(name.as_bytes()),
+        }
+    }
+
+    /// Glyph `glyph`'s em outline as the face draws it, and its box's bottom
+    /// and top in em: a `glyf` glyph's header `yMin` and `yMax`, and the
+    /// smallest box enclosing the shape a CFF, `CFF2` or Type 1 glyph draws
+    /// (`docs/design/font-metrics.md`, *Glyph boxes*).
+    fn drawn(&self, glyph: u16) -> Option<(Outline, (f64, f64))> {
+        let shaped = |outline: Outline| {
+            let [_, bottom, _, top] = crate::font_metrics::shape_bounds(&outline);
+            Some((outline, (bottom, top)))
+        };
         match self {
             SubstituteFace::Sfnt(sfnt) => {
-                let units = f64::from(sfnt.units_per_em.max(1));
-                let style = sfnt.style();
-                let stated = if reference == 'x' {
-                    style.x_height
-                } else {
-                    style.cap_height
-                };
-                if let Some(value) = stated.filter(|value| *value > 0) {
-                    return Some(f64::from(value) / units);
-                }
-                let cff = sfnt.table(TAG_CFF).and_then(Cff::parse);
-                let glyph = sfnt
-                    .glyph_for_char(reference)
-                    .filter(|glyph| *glyph != 0)
-                    .or_else(|| sfnt.glyph_for_name(name))
-                    .or_else(|| cff.as_ref().and_then(|cff| cff.gid_for_name(name)))?;
+                let factor = 1.0 / f64::from(sfnt.units_per_em.max(1));
                 if sfnt.table(TAG_GLYF).is_some() {
-                    return Some(f64::from(sfnt.glyph_box(glyph)?.y_max) * (1.0 / units));
+                    let header = sfnt.glyph_box(glyph)?;
+                    let outline = scale(&glyf::outline(sfnt, glyph)?, factor);
+                    let bottom = f64::from(header.y_min) * factor;
+                    return Some((outline, (bottom, f64::from(header.y_max) * factor)));
                 }
-                let outline = match &cff {
-                    Some(cff) => cff_em_outline(cff, glyph)?,
-                    None => cff2_outline(&Cff2::parse(sfnt.table(TAG_CFF2)?).ok()?, glyph)?,
-                };
-                Some(crate::font_metrics::shape_bounds(&outline)[3])
+                match sfnt.table(TAG_CFF).and_then(Cff::parse) {
+                    Some(cff) => shaped(cff_em_outline(&cff, glyph)?),
+                    None => shaped(cff2_outline(
+                        &Cff2::parse(sfnt.table(TAG_CFF2)?).ok()?,
+                        glyph,
+                    )?),
+                }
             }
-            SubstituteFace::Cff(cff) => {
-                let outline = cff_em_outline(cff, cff.gid_for_name(name)?)?;
-                Some(crate::font_metrics::shape_bounds(&outline)[3])
-            }
+            SubstituteFace::Cff(cff) => shaped(cff_em_outline(cff, glyph)?),
             SubstituteFace::Type1(type1) => {
-                let glyph = type1.glyph_for_name(name.as_bytes())?;
                 let factor = type1.font_matrix.first().copied().unwrap_or(0.001);
-                let outline = scale(&type1.outline(glyph)?, factor);
-                Some(crate::font_metrics::shape_bounds(&outline)[3])
+                shaped(scale(&type1.outline(glyph)?, factor))
             }
         }
     }
+}
+
+/// A CFF's Private DICT `StdVW` in em — its first Font DICT's, for a
+/// CID-keyed one — where positive: the stem times the font matrix's `a`.
+fn cff_std_vw(cff: &Cff<'_>) -> Option<f64> {
+    let factor = cff.font_matrix_for(0).first().copied().unwrap_or(0.001);
+    cff.style()
+        .std_vw
+        .filter(|stem| *stem > 0.0)
+        .map(|stem| stem * factor)
 }
 
 /// One glyph of a CFF program in em: its outline scaled by its font matrix,
@@ -8348,6 +8440,7 @@ impl PageResources {
             None => None,
         };
         let matched = GlyphMatch {
+            embolden: font.embolden,
             scale,
             fit: matching::fit(face.advance(glyph), width, exact),
             shear: font.shear,
@@ -8356,16 +8449,22 @@ impl PageResources {
     }
 
     /// What metric matching takes every glyph of `found` through, read on
-    /// its first glyph and kept with the font: the shear and the height
-    /// scales its descriptor's statements give `face`
-    /// (`docs/design/metric-substitution.md`, "The italic angle", "Heights").
+    /// its first glyph and kept with the font: the shear, the height scales
+    /// and the emboldening its descriptor's statements give `face`
+    /// (`docs/design/metric-substitution.md`, "The italic angle", "Heights",
+    /// "Weight").
     fn font_match(&self, found: &ScopeFont, face: &SubstituteFace<'_, '_>) -> FontMatch {
         *found.matching.get_or_init(|| {
             let stated = self.stated(found);
+            let stem = face.stem();
+            let target = stem.and_then(|stem| {
+                matching::target_stem(stated.stem_v, stated.weight, face.weight(), stem)
+            });
             FontMatch {
                 shear: matching::shear(stated.italic_angle, face.upright()),
                 x_scale: matching::height_scale(stated.x_height, face.height('x', "x")),
                 cap_scale: matching::height_scale(stated.cap_height, face.height('H', "H")),
+                embolden: matching::embolden_amount(target, stem),
             }
         })
     }
@@ -8403,6 +8502,10 @@ impl PageResources {
             italic_angle: number(b"ItalicAngle").unwrap_or(0.0),
             x_height: height(b"XHeight"),
             cap_height: height(b"CapHeight"),
+            stem_v: number(b"StemV")
+                .filter(|stem| *stem > 0.0 && *stem <= 500.0)
+                .map(|stem| stem / 1000.0),
+            weight: fonts::asked_weight(&self.doc, dict),
         }
     }
 

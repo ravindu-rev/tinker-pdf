@@ -235,6 +235,18 @@ pub(crate) fn states_bold(doc: &CosDocument, font: &Dict) -> bool {
     described.bold || described.weight.is_some_and(|weight| weight >= 600)
 }
 
+/// The weight a font asks a substitute for, on `OS/2`'s scale
+/// (`docs/design/metric-substitution.md`, "What the font asks"): its
+/// descriptor's `/FontWeight` where it states one from 100 to 900
+/// ([`FontRequest::weight`]), else 700 where it asks for bold as
+/// [`FontRequest::bold`] reads it — the `ForceBold` flag, a name that says
+/// bold, black or heavy, a `/StemV` of 120 or more — else none. Reads the
+/// dictionary and its descriptor alone.
+pub(crate) fn asked_weight(doc: &CosDocument, font: &Dict) -> Option<u16> {
+    let described = FontRequest::described(doc, font);
+    described.weight.or(described.bold.then_some(700))
+}
+
 /// The most codes of a composite font's `/ToUnicode` read for its mapped
 /// text ([`FontRequest::scripts`]): the lowest this many, every code a
 /// two-byte code space holds, so a range that spans four billion codes is

@@ -686,3 +686,148 @@ fn the_fit_the_heights_and_the_shear_compose_in_the_designs_order() {
         (x + y * t, y)
     });
 }
+
+// ---- weight (FT-14.4) -----------------------------------------------------
+
+/// A regular face of `weight_class` whose `l` is a stem 80 units wide, from
+/// 100 to 180, in a 280-unit advance, and whose `m` is a box filling its
+/// 500-unit advance.
+fn weight_face(weight_class: u16) -> Face {
+    Face {
+        os2: Some(Os2 {
+            version: 4,
+            weight_class,
+            selection: 1 << 6,
+            x_height: 500,
+            cap_height: 700,
+        }),
+        ..Face::of(vec![
+            Glyph {
+                ch: 'l',
+                advance: 280,
+                contours: vec![rect(100, 0, 180, 720)],
+            },
+            Glyph {
+                ch: 'm',
+                advance: 500,
+                contours: vec![rect(0, 0, 500, 500)],
+            },
+        ])
+    }
+}
+
+/// A page drawing `lm` at 20 points from `(10, 20)`, in an unembedded font
+/// named `base_font` whose descriptor is `descriptor`: `l` at its face's
+/// advance, `m` at 600 against its 500.
+fn weight_page(base_font: &str, descriptor: Descriptor) -> Vec<u8> {
+    // `l` is 108 and `m` 109.
+    page(
+        &Font {
+            base_font,
+            first_char: 108,
+            widths: &[280.0, 600.0],
+            descriptor,
+            program: None,
+        },
+        "BT /F0 20 Tf 10 20 Td (lm) Tj ET",
+        (60.0, 50.0),
+    )
+}
+
+/// The width of the stem `outline` draws: its points' horizontal extent, a
+/// box's width.
+fn extent(outline: &Outline) -> f64 {
+    let xs: Vec<f64> = points(outline).into_iter().map(|(x, _)| x).collect();
+    xs.iter().copied().fold(f64::MIN, f64::max) - xs.iter().copied().fold(f64::MAX, f64::min)
+}
+
+/// Every drawn glyph's origin on the first page of `document`: where the pen
+/// stood.
+fn origins(document: &Document) -> Vec<(f64, f64)> {
+    let text = document.page(0).expect("a page").text();
+    text.lines()
+        .iter()
+        .flat_map(|line| line.chars.iter().map(|c| c.origin))
+        .collect()
+}
+
+/// **A regular face stands in for a bold font at its stem** (FT-14.4): a
+/// face whose own `l` is 80 units wide, drawn for a font whose `/StemV` is
+/// 100, is emboldened by 10 units a side — `(min(T, 2S) − S) / 2` — so the
+/// drawn stem measured from its outline is the descriptor's `/StemV` within
+/// 10⁻⁹ em, nothing moved vertically, while the pen moves by `/Widths` as it
+/// did and a glyph the fit reaches is fitted after it is emboldened. A bold
+/// name asks for weight 700, a stem in proportion to the weight class; a
+/// heavy `/FontWeight` over a light face is held at twice the face's stem; a
+/// face as heavy as asked emboldens nothing, and a `/StemV` past half an em
+/// asks no stem of its own; and with the switch off nothing is emboldened.
+#[test]
+fn a_regular_face_stands_in_for_a_bold_font_at_its_stem() {
+    let stem = |base_font: &str, descriptor: Descriptor, weight_class: u16| {
+        let face = truetype(&weight_face(weight_class));
+        let document = opened(weight_page(base_font, descriptor), face, true);
+        let drawn = outlines(&document);
+        assert_eq!(drawn.len(), 2);
+        extent(&drawn[0].1)
+    };
+    let asked = Descriptor {
+        stem_v: 100.0,
+        ..Descriptor::default()
+    };
+    let drawn = stem("Weighted", asked, 400);
+    assert!((drawn - 0.1).abs() < 1e-9, "the /StemV stem: {drawn}");
+    let bold = stem("Weighted-Bold", Descriptor::default(), 400);
+    let weighted = 0.08 * 700.0 / 400.0;
+    assert!((bold - weighted).abs() < 1e-9, "a bold name's stem: {bold}");
+    let heavy = Descriptor {
+        font_weight: Some(900.0),
+        ..Descriptor::default()
+    };
+    let held = stem("Weighted", heavy, 300);
+    assert!((held - 0.16).abs() < 1e-9, "twice the face's stem: {held}");
+    let as_heavy = Descriptor {
+        font_weight: Some(400.0),
+        ..Descriptor::default()
+    };
+    assert_eq!(
+        stem("Weighted", as_heavy, 400),
+        0.18 - 0.1,
+        "as heavy as asked"
+    );
+    // A `/StemV` past half an em is no stem, and reads as bold all the same
+    // (`FontRequest::bold`, a stem of 120 or more): the target is the bold
+    // weight's, not twice the face's stem a stem of 600 would ask.
+    let past = Descriptor {
+        stem_v: 600.0,
+        ..Descriptor::default()
+    };
+    let read = stem("Weighted", past, 400);
+    assert!((read - weighted).abs() < 1e-9, "the weight's stem: {read}");
+
+    let face = truetype(&weight_face(400));
+    let on = opened(weight_page("Weighted", asked), face.clone(), true);
+    let off = opened(weight_page("Weighted", asked), face.clone(), false);
+    let h = (0.1 - (0.18 - 0.1)) / 2.0;
+    let drawn = outlines(&on);
+    // Nothing moves vertically, and the fitted `m` is its emboldened box
+    // fitted: `(x / a) × w` of each emboldened point.
+    let face_l = em_outline(&face, 1);
+    for ((_, y), (_, fy)) in points(&drawn[0].1).iter().zip(points(&face_l)) {
+        assert_eq!(*y, fy);
+    }
+    let a = 500.0 * (1.0 / EM);
+    let w = 600.0 / 1000.0;
+    let emboldened = em_outline(&face, 2).embolden(h);
+    let want: Vec<(f64, f64)> = points(&emboldened)
+        .into_iter()
+        .map(|(x, y)| ((x / a) * w, y))
+        .collect();
+    assert_eq!(points(&drawn[1].1), want, "emboldened, then fitted");
+    assert_eq!(
+        origins(&on),
+        origins(&off),
+        "the pen moves by /Widths, as it did"
+    );
+    let unchanged = outlines(&off);
+    assert_eq!(extent(&unchanged[0].1), 0.18 - 0.1, "the switch off");
+}

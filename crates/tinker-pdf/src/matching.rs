@@ -19,6 +19,10 @@ use tinker_pdf_font::{Outline, Segment};
 /// takes none is drawn as its face draws it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct GlyphMatch {
+    /// The amount its outline is emboldened by on each side, in em
+    /// ([`embolden_amount`]), first, in the face's own shape, so the normals
+    /// are the face's.
+    pub(crate) embolden: Option<f64>,
     /// The vertical scale `k` its height takes, the descriptor's height over
     /// the face's ([`height_scale`]).
     pub(crate) scale: Option<f64>,
@@ -33,7 +37,10 @@ pub(crate) struct GlyphMatch {
 impl GlyphMatch {
     /// Whether the glyph takes any transform at all.
     pub(crate) fn changes(&self) -> bool {
-        self.scale.is_some() || self.fit.is_some() || self.shear.is_some()
+        self.embolden.is_some()
+            || self.scale.is_some()
+            || self.fit.is_some()
+            || self.shear.is_some()
     }
 
     /// One point under the glyph's transforms, in the design's order: scaled
@@ -50,12 +57,21 @@ impl GlyphMatch {
         (x, y)
     }
 
-    /// `outline` under the glyph's transforms, every point, on and off the
-    /// curve alike, moved by [`GlyphMatch::point`].
+    /// `outline` under the glyph's transforms: emboldened first
+    /// (`Outline::embolden`), then every point, on and off the curve alike,
+    /// moved by [`GlyphMatch::point`].
     pub(crate) fn apply(&self, outline: &Outline) -> Outline {
         if !self.changes() {
             return outline.clone();
         }
+        let emboldened;
+        let outline = match self.embolden {
+            Some(amount) => {
+                emboldened = outline.embolden(amount);
+                &emboldened
+            }
+            None => outline,
+        };
         let p = |x: f64, y: f64| self.point(x, y);
         Outline {
             segments: outline
@@ -151,6 +167,140 @@ pub(crate) fn fit(advance: Option<f64>, width: f64, exact: bool) -> Option<(f64,
     let positive = |v: f64| v.is_finite() && v > 0.0;
     (positive(a) && positive(w) && a != w).then_some((a, w))
 }
+
+/// The stem a font asks its substitute for, in em
+/// (`docs/design/metric-substitution.md`, "What the font asks"): the larger
+/// of the descriptor's `/StemV`, `stem_v`, and, where the weight the font
+/// asks exceeds the face's, `face_stem × weight / face_weight`, a stem in
+/// proportion to the weight class — whichever of the two is defined.
+pub(crate) fn target_stem(
+    stem_v: Option<f64>,
+    weight: Option<u16>,
+    face_weight: f64,
+    face_stem: f64,
+) -> Option<f64> {
+    let by_weight = weight
+        .map(f64::from)
+        .filter(|weight| *weight > face_weight)
+        .map(|weight| face_stem * weight / face_weight);
+    match (stem_v, by_weight) {
+        (Some(stem), Some(weighted)) => Some(stem.max(weighted)),
+        (stem, weighted) => stem.or(weighted),
+    }
+}
+
+/// The amount a face whose stem is `stem` is emboldened by on each side, in
+/// em, for a font asking `target` (`docs/design/metric-substitution.md`,
+/// "The amount"): `h = (min(T, 2S) − S) / 2` where the target exceeds the
+/// stem, so the stem becomes `T` and never more than twice its own, and no
+/// counter loses more than half a stem a side; `None` where the face is as
+/// heavy as asked, or either is not positive and finite.
+pub(crate) fn embolden_amount(target: Option<f64>, stem: Option<f64>) -> Option<f64> {
+    let (target, stem) = (target?, stem?);
+    if !(stem.is_finite() && stem > 0.0 && target.is_finite() && target > stem) {
+        return None;
+    }
+    Some((target.min(2.0 * stem) - stem) / 2.0)
+}
+
+/// The width of a glyph's leftmost run of ink across the horizontal line
+/// halfway between `bottom` and `top`, its box's, in the outline's units
+/// (`docs/design/metric-substitution.md`, "The face's stem and weight"):
+/// each curve flattened into sixteen lines through its points at
+/// `t = i / 16`, by de Casteljau's construction; each line crossing the cut
+/// where `y₀ ≤ y < y₁` or `y₁ ≤ y < y₀`, at
+/// `x₀ + (y − y₀) × (x₁ − x₀) / (y₁ − y₀)`, with its direction's sign; the
+/// crossings sorted by `x` and summed, ink where the sum is not zero, as
+/// glyphs fill by the non-zero rule. `None` for a glyph the line crosses no
+/// ink of.
+pub(crate) fn stem_width(outline: &Outline, bottom: f64, top: f64) -> Option<f64> {
+    let y = (bottom + top) / 2.0;
+    let mut crossings: Vec<(f64, i32)> = Vec::new();
+    let mut cross = |(x0, y0): (f64, f64), (x1, y1): (f64, f64)| {
+        if (y0 <= y && y < y1) || (y1 <= y && y < y0) {
+            let x = x0 + (y - y0) * (x1 - x0) / (y1 - y0);
+            if x.is_finite() {
+                crossings.push((x, if y1 > y0 { 1 } else { -1 }));
+            }
+        }
+    };
+    let mut start = (0.0, 0.0);
+    let mut pen = start;
+    for segment in &outline.segments {
+        match *segment {
+            Segment::MoveTo { x, y } => {
+                cross(pen, start);
+                start = (x, y);
+                pen = start;
+            }
+            Segment::LineTo { x, y } => {
+                cross(pen, (x, y));
+                pen = (x, y);
+            }
+            Segment::QuadTo { cx, cy, x, y } => {
+                let mut from = pen;
+                for i in 1..=FLATTENED {
+                    let t = f64::from(i) / f64::from(FLATTENED);
+                    let lerp = |a: (f64, f64), b: (f64, f64)| {
+                        (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)
+                    };
+                    let to = lerp(lerp(pen, (cx, cy)), lerp((cx, cy), (x, y)));
+                    cross(from, to);
+                    from = to;
+                }
+                pen = (x, y);
+            }
+            Segment::CurveTo {
+                c1x,
+                c1y,
+                c2x,
+                c2y,
+                x,
+                y,
+            } => {
+                let mut from = pen;
+                for i in 1..=FLATTENED {
+                    let t = f64::from(i) / f64::from(FLATTENED);
+                    let lerp = |a: (f64, f64), b: (f64, f64)| {
+                        (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)
+                    };
+                    let (q0, q1, q2) = (
+                        lerp(pen, (c1x, c1y)),
+                        lerp((c1x, c1y), (c2x, c2y)),
+                        lerp((c2x, c2y), (x, y)),
+                    );
+                    let to = lerp(lerp(q0, q1), lerp(q1, q2));
+                    cross(from, to);
+                    from = to;
+                }
+                pen = (x, y);
+            }
+            Segment::Close => {
+                cross(pen, start);
+                pen = start;
+            }
+        }
+    }
+    cross(pen, start);
+    crossings.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut winding = 0i32;
+    let mut entered = None;
+    for (x, direction) in crossings {
+        let before = winding;
+        winding += direction;
+        if before == 0 && winding != 0 {
+            entered = Some(x);
+        } else if before != 0 && winding == 0 {
+            return entered
+                .map(|from| x - from)
+                .filter(|width| width.is_finite() && *width > 0.0);
+        }
+    }
+    None
+}
+
+/// The lines each curve is flattened into for [`stem_width`].
+const FLATTENED: u16 = 16;
 
 #[cfg(test)]
 mod tests {
@@ -252,10 +402,124 @@ mod tests {
         assert_eq!(height_scale(Some(-0.5), Some(0.5)), None);
     }
 
+    /// A closed polygon through `points`.
+    fn polygon(outline: &mut Outline, points: &[(f64, f64)]) {
+        let Some((&(x, y), rest)) = points.split_first() else {
+            return;
+        };
+        outline.push(Segment::MoveTo { x, y });
+        for &(x, y) in rest {
+            outline.push(Segment::LineTo { x, y });
+        }
+        outline.push(Segment::Close);
+    }
+
+    #[test]
+    fn a_stem_is_the_leftmost_run_of_ink_halfway_up() {
+        let mut l = Outline::default();
+        polygon(
+            &mut l,
+            &[(0.1, 0.0), (0.18, 0.0), (0.18, 0.72), (0.1, 0.72)],
+        );
+        assert_eq!(stem_width(&l, 0.0, 0.72), Some(0.18 - 0.1));
+        // Wound the other way round, the same stem.
+        let mut back = Outline::default();
+        polygon(
+            &mut back,
+            &[(0.1, 0.0), (0.1, 0.72), (0.18, 0.72), (0.18, 0.0)],
+        );
+        assert_eq!(stem_width(&back, 0.0, 0.72), Some(0.18 - 0.1));
+        // Two stems: the left one.
+        let mut h = Outline::default();
+        polygon(
+            &mut h,
+            &[(0.06, 0.0), (0.14, 0.0), (0.14, 0.7), (0.06, 0.7)],
+        );
+        polygon(
+            &mut h,
+            &[(0.46, 0.0), (0.54, 0.0), (0.54, 0.7), (0.46, 0.7)],
+        );
+        assert_eq!(stem_width(&h, 0.0, 0.7), Some(0.14 - 0.06));
+        // Two contours that overlap fill as one run, by the non-zero rule.
+        let mut overlapping = Outline::default();
+        polygon(
+            &mut overlapping,
+            &[(0.1, 0.0), (0.2, 0.0), (0.2, 0.7), (0.1, 0.7)],
+        );
+        polygon(
+            &mut overlapping,
+            &[(0.15, 0.0), (0.25, 0.0), (0.25, 0.7), (0.15, 0.7)],
+        );
+        assert_eq!(stem_width(&overlapping, 0.0, 0.7), Some(0.25 - 0.1));
+        // A ring cut through its counter: its left wall.
+        let mut ring = Outline::default();
+        polygon(&mut ring, &[(0.0, 0.0), (0.5, 0.0), (0.5, 0.7), (0.0, 0.7)]);
+        polygon(&mut ring, &[(0.1, 0.1), (0.1, 0.6), (0.4, 0.6), (0.4, 0.1)]);
+        assert_eq!(stem_width(&ring, 0.0, 0.7), Some(0.1));
+        // A stem whose sides are curves, flattened: cut at their middle.
+        let mut curved = Outline::default();
+        curved.push(Segment::MoveTo { x: 0.1, y: 0.0 });
+        curved.push(Segment::LineTo { x: 0.2, y: 0.0 });
+        curved.push(Segment::CurveTo {
+            c1x: 0.2,
+            c1y: 0.3,
+            c2x: 0.2,
+            c2y: 0.4,
+            x: 0.2,
+            y: 0.7,
+        });
+        curved.push(Segment::LineTo { x: 0.1, y: 0.7 });
+        curved.push(Segment::QuadTo {
+            cx: 0.1,
+            cy: 0.35,
+            x: 0.1,
+            y: 0.0,
+        });
+        curved.push(Segment::Close);
+        let width = stem_width(&curved, 0.0, 0.7).expect("a stem");
+        assert!((width - 0.1).abs() < 1e-15, "{width}");
+        assert_eq!(stem_width(&Outline::default(), 0.0, 0.0), None);
+    }
+
+    #[test]
+    fn the_target_is_the_larger_of_the_stem_and_the_weight_and_the_amount_is_held_to_twice() {
+        let s = 0.08;
+        assert_eq!(target_stem(Some(0.1), None, 400.0, s), Some(0.1));
+        assert_eq!(
+            target_stem(None, Some(700), 400.0, s),
+            Some(s * 700.0 / 400.0)
+        );
+        assert_eq!(
+            target_stem(Some(0.1), Some(700), 400.0, s),
+            Some(s * 700.0 / 400.0)
+        );
+        assert_eq!(target_stem(Some(0.2), Some(700), 400.0, s), Some(0.2));
+        assert_eq!(
+            target_stem(None, Some(400), 400.0, s),
+            None,
+            "as heavy as asked"
+        );
+        assert_eq!(target_stem(None, None, 400.0, s), None);
+        assert_eq!(embolden_amount(Some(0.1), Some(s)), Some((0.1 - s) / 2.0));
+        assert_eq!(
+            embolden_amount(Some(0.24), Some(s)),
+            Some((2.0 * s - s) / 2.0)
+        );
+        assert_eq!(
+            embolden_amount(Some(0.07), Some(s)),
+            None,
+            "lighter than the face"
+        );
+        assert_eq!(embolden_amount(Some(s), Some(s)), None);
+        assert_eq!(embolden_amount(Some(0.1), None), None);
+        assert_eq!(embolden_amount(Some(0.1), Some(0.0)), None);
+    }
+
     #[test]
     fn the_transforms_compose_in_the_designs_order() {
         let (k, a, w, t) = (0.9, 0.5, 0.6, 0.2);
         let matched = GlyphMatch {
+            embolden: None,
             scale: Some(k),
             fit: Some((a, w)),
             shear: Some(t),

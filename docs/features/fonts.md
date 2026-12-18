@@ -851,12 +851,32 @@ later and they are positive, and otherwise the top of its own glyph for `x`
 or `H`, reached through its `cmap` or by name, as its outline is drawn — a
 `glyf` header's `yMax`, the top of a CFF, `CFF2` or Type 1 glyph's shape box
 (`docs/design/font-metrics.md`, *Glyph boxes*). A height unstated or zero, and
-a ratio outside a half to two, scale nothing. The descriptor's and the face's
-facts are read once a font, on its first glyph, and kept with it. The
-transforms compose in one order: the height scale, then the fit, then the
-shear, `x' = (x / a) × w + (y × k) × t`, `y' = y × k`, so the slant is the
-descriptor's over the drawn heights and the baseline keeps the fitted advance
-box.
+a ratio outside a half to two, scale nothing.
+
+A face lighter than the font asks is **emboldened**. The font asks a stem
+`T`, in em: the larger of its `/StemV` over 1000, where positive, finite and
+at most 500, and, where the weight it asks — `/FontWeight` from 100 to 900,
+else 700 where `FontRequest::bold` reads it bold — exceeds the face's
+(`OS/2`'s `usWeightClass` from 100 to 1 000, else 400), `S × weight / face
+weight`. The face's stem `S` is a CFF's or a Type 1 program's Private
+`StdVW` times its font matrix's `a`, where positive, and otherwise the
+leftmost run of ink of its own `l`, else `I`, across the line halfway up its
+box, each curve flattened into sixteen lines by de Casteljau's construction
+and the crossings summed by the non-zero rule; a face with neither glyph is
+not emboldened. Where `T` exceeds `S`, every glyph's outline is offset by
+`h = (min(T, 2S) − S) / 2` a side by `tinker_pdf_font::Outline::embolden`:
+stem darkening's offset with the vertical amount zero, each point moved by
+`h` times the `x` of its edges' outward miter, held at four times the amount
+at a spike, so a straight vertical edge moves by exactly `h`, nothing moves
+vertically, a counter shrinks as a stem grows, and a contour that would turn
+inside out — a counter narrower than `2h` — keeps its points. The ink moves
+into the side bearings and the advance box stays, so the pen moves by the
+stated width as before. The descriptor's and the face's facts are read once a
+font, on its first glyph, and kept with it. The transforms compose in one
+order: emboldened in the face's own shape, then the height scale, the fit and
+the shear, `x' = (x / a) × w + (y × k) × t`, `y' = y × k` of each emboldened
+point, so the slant is the descriptor's over the drawn heights and the
+baseline keeps the fitted advance box.
 
 An embedded program is never transformed, a Type 3 font is never
 substituted, and a vertical font's glyphs are drawn as the face draws them.
@@ -3136,10 +3156,19 @@ corpora already vendored here. So every name stays on the list.
   degrees; lowercase letters and capitals meet `/XHeight` and `/CapHeight`
   from `OS/2`'s heights and from the face's own glyphs' tops, a digit and a
   comma unscaled, a ratio past two and an unstated height scaling nothing;
-  and the fit, the heights and the shear compose in the design's order.
+  and the fit, the heights and the shear compose in the design's order. A
+  regular face stands in for a bold font at its stem, the drawn stem the
+  descriptor's `/StemV` within 10⁻⁹ em while the pen moves by `/Widths` as
+  before; a bold name, a heavy `/FontWeight` held at twice the face's stem, a
+  face as heavy as asked and a `/StemV` past half an em are held too.
   `src/matching.rs`'s unit tests hold the arithmetic of each and what each
-  declines, and `tinker-pdf-shape`'s `unicode.rs` holds `letter_case` to
-  every row of `UnicodeData.txt`.
+  declines, the stem measured across overlapping contours, counters and
+  curves among it, and `tinker-pdf-shape`'s `unicode.rs` holds `letter_case`
+  to every row of `UnicodeData.txt`. `tinker-pdf-font`'s `outline.rs` holds
+  `Outline::embolden`: a stem wider by twice the offset and a counter
+  narrower by it, over contours of both windings, a counter that would turn
+  inside out keeping its points, and curves' control points moving with their
+  contour.
 - `crates/tinker-pdf-shape/tests/vertical.rs` — vertical shaping. The
   compiled `Vertical_Orientation` against the vendored file at every code
   point; a column of CJK, Latin and Mongolian cut by orientation, clusters
