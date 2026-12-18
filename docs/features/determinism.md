@@ -58,7 +58,7 @@ each page of its table — `text`, `curves`, `shading`, `pattern`, `optional`,
 `analytic_image`, `default_spaces`, `gs_text`, `strokes`, `bilevel`, `icc`,
 `jpeg_minified`, `jpx_minified`, `intents`, `substituted_cjk`,
 `substituted_symbols`, `multiple_master`, `colour_glyphs`, `overprint`,
-`darkened_text`, `hinted_text`, and
+`darkened_text`, `hinted_text`, `variable_instances`, `variable_cff2`, and
 in a build with the `hyphenation` feature `hyphenation` — each a hash of
 rendered pixels
 plus the page dimensions and
@@ -158,7 +158,15 @@ off: each glyph fitted to the grid by its `fpgm`, `prep` and glyph programs
 `the_hinted_text_page_is_drawn_hinted` holds the page to report no warning
 and to differ from the same page drawn without hinting, so a face whose
 programs stopped reaching the interpreter fails rather than becoming the
-pin. Beside it and outside the table, `postscript_hinting_is_stable_across_targets`
+pin. `variable_instances` is the builder's static instances of the committed
+variable faces ([design/variable-fonts.md](../design/variable-fonts.md)): the
+`glyf` face at its Black named instance and at coordinates no instance names,
+and the CFF2 face at its heavy and wide named instance, a CID-keyed `CFF `
+face, a line each, so the instancer's varied outlines are what is hashed.
+`variable_cff2` is the committed CFF2 face itself in a `/FontFile3` `/OpenType`
+stream, drawn at its default instance through a simple font and a composite
+one, each `blend` at its default. Both faces are included by bytes, so the
+`wasm32-wasip1` leg reads no file. Beside it and outside the table, `postscript_hinting_is_stable_across_targets`
 pins the page `postscript_support` builds byte by byte: `HImi-` in a bare
 CFF, an `OTTO` face, a CID-keyed CFF and a Type 1 program, a line at each
 size from 9 to 16 points, drawn at 1x with `hinting` set to the glyphs' own

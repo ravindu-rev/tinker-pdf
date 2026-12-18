@@ -407,6 +407,156 @@ fn hinted_text_page() -> Vec<u8> {
     built("hinted text page", builder)
 }
 
+/// The committed variable faces (`crates/tinker-pdf-font/tests/variable/`),
+/// included by bytes so the `wasm32-wasip1` leg reads no file: a `glyf` face
+/// over `wght`, `wdth`, `slnt` and `opsz`, and a CFF2 face over `wght` and
+/// `wdth`, each covering the space, the full stop, the colon and `H`, `I`
+/// and `O`.
+const VARIABLE_GLYF: &[u8] =
+    include_bytes!("../../tinker-pdf-font/tests/variable/variable-glyf.ttf");
+const VARIABLE_CFF2: &[u8] =
+    include_bytes!("../../tinker-pdf-font/tests/variable/variable-cff2.otf");
+
+/// What the variable pages show: the faces' letters and marks.
+const VARIABLE_TEXT: [&str; 10] = ["H", "I", "O", ":", " ", "H", ".", "I", ".", "O"];
+
+/// [`VARIABLE_TEXT`] as the CFF2 face's glyphs, each the one its character's
+/// `cmap` entry names.
+fn variable_cff2_glyphs() -> Vec<u16> {
+    let sfnt = tinker_pdf_font::Sfnt::parse(VARIABLE_CFF2).expect("the CFF2 face");
+    VARIABLE_TEXT
+        .iter()
+        .map(|text| {
+            let c = text.chars().next().expect("a character");
+            sfnt.glyph_for_char(c).expect("the face covers it")
+        })
+        .collect()
+}
+
+/// The `variable_instances` page (FT-05.16): the builder's static instances
+/// of the committed variable faces (FT-05.12), each embedded whole as
+/// [`text_page`] embeds its face — the `glyf` face at its Black named
+/// instance and at coordinates no instance names, a weight between two, a
+/// narrower width and half its slant, and the CFF2 face at its heavy and
+/// wide named instance, a CID-keyed `CFF ` face — a line each, at 18, 14 and
+/// 16 points, the second on a half point.
+fn variable_instances_page() -> Vec<u8> {
+    use tinker_pdf::{FontCoordinate, FontInstance, Glyph};
+    let mut builder = DocumentBuilder::new();
+    builder.set_subset_fonts(false);
+    assert!(
+        builder.add_embedded_font_at(
+            b"F0",
+            b"VariableGlyf-Black",
+            VARIABLE_GLYF,
+            &FontInstance::Named(3)
+        ),
+        "the glyf face's Black instance"
+    );
+    let between = FontInstance::User(vec![
+        FontCoordinate::new(*b"wght", 640.0),
+        FontCoordinate::new(*b"wdth", 87.5),
+        FontCoordinate::new(*b"slnt", -6.0),
+    ]);
+    assert!(
+        builder.add_embedded_font_at(b"F1", b"VariableGlyf-Between", VARIABLE_GLYF, &between),
+        "the glyf face at coordinates no instance names"
+    );
+    assert!(
+        builder.add_cid_font_at(
+            b"F2",
+            b"VariableCff2-HeavyWide",
+            VARIABLE_CFF2,
+            &FontInstance::Named(4)
+        ),
+        "the CFF2 face's heavy and wide instance"
+    );
+    let glyphs: Vec<Glyph<'_>> = variable_cff2_glyphs()
+        .into_iter()
+        .zip(VARIABLE_TEXT)
+        .map(|(id, text)| Glyph { id, text })
+        .collect();
+    let line: String = VARIABLE_TEXT.concat();
+    builder.add_page(200.0, 100.0, |page| {
+        page.text(b"F0", 18.0, 10.0, 70.0, &line);
+        page.text(b"F1", 14.0, 10.5, 45.0, &line);
+        assert!(page.glyphs(b"F2", 16.0, 10.0, 18.0, &glyphs));
+    });
+    built("variable instances page", builder)
+}
+
+/// The `variable_cff2` page (FT-05.16): the committed CFF2 face itself in a
+/// `/FontFile3` `/OpenType` stream, as no builder writes it, drawn at its
+/// default instance (FT-05.13) — through a simple font, each code reaching
+/// its glyph by the face's `cmap`, and through a composite one, each CID the
+/// glyph index — a line each, at 20 and 13 points, the second on a half
+/// point.
+fn variable_cff2_page() -> Vec<u8> {
+    let cids: String = variable_cff2_glyphs()
+        .iter()
+        .map(|glyph| format!("{glyph:04X}"))
+        .collect();
+    let line: String = VARIABLE_TEXT.concat();
+    let content =
+        format!("BT /F1 20 Tf 10 60 Td ({line}) Tj ET\nBT /F2 13 Tf 10.5 25 Td <{cids}> Tj ET");
+    let widths: String = (32..=126).map(|_| "600 ").collect();
+    let stream = |extra: &str, bytes: &[u8]| {
+        let mut out = format!("<< /Length {} {extra} >>\nstream\n", bytes.len()).into_bytes();
+        out.extend_from_slice(bytes);
+        out.extend_from_slice(b"\nendstream");
+        out
+    };
+    let objects: Vec<Vec<u8>> = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] \
+          /Resources << /Font << /F1 5 0 R /F2 8 0 R >> >> /Contents 4 0 R >>"
+            .to_vec(),
+        stream("", content.as_bytes()),
+        format!(
+            "<< /Type /Font /Subtype /Type1 /BaseFont /VariableCff2 /FirstChar 32 \
+             /LastChar 126 /Widths [{widths}] /Encoding /WinAnsiEncoding \
+             /FontDescriptor 6 0 R >>"
+        )
+        .into_bytes(),
+        b"<< /Type /FontDescriptor /FontName /VariableCff2 /Flags 32 \
+          /FontBBox [-200 -300 1200 1100] /ItalicAngle 0 /Ascent 800 /Descent -200 \
+          /CapHeight 700 /StemV 80 /FontFile3 7 0 R >>"
+            .to_vec(),
+        stream("/Subtype /OpenType", VARIABLE_CFF2),
+        b"<< /Type /Font /Subtype /Type0 /BaseFont /VariableCff2 /Encoding /Identity-H \
+          /DescendantFonts [9 0 R] >>"
+            .to_vec(),
+        b"<< /Type /Font /Subtype /CIDFontType0 /BaseFont /VariableCff2 \
+          /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> \
+          /FontDescriptor 6 0 R /DW 600 >>"
+            .to_vec(),
+    ];
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::with_capacity(objects.len());
+    for (index, object) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n", index + 1).as_bytes());
+        out.extend_from_slice(object);
+        out.extend_from_slice(b"\nendobj\n");
+    }
+    let xref = out.len();
+    out.extend_from_slice(
+        format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+    );
+    for offset in offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .as_bytes(),
+    );
+    out
+}
+
 /// The `text` page with each line's font selected by a graphics state
 /// rather than by `Tf` (8.4.5's `/Font [font size]`), and the page's `/Font`
 /// taken away, so every reader reaches the face by the reserved name the state
@@ -3038,6 +3188,31 @@ const GOLDEN: &[Fixture] = &[
         options: hinting_monochrome,
         least_ink: 400,
     },
+    // The committed variable faces through the builder (FT-05.16): the
+    // `glyf` face at a named instance and at coordinates no instance names,
+    // and the CFF2 face at a named instance, each embedded as its static
+    // instance, so the instance's outlines are what any reader draws. The
+    // three lines cover about 1 450 pixels and the floor is under half: a
+    // line drawn at another instance keeps most of its ink, which is the
+    // hash's, and one not drawn paints none.
+    Fixture {
+        name: "variable_instances",
+        build: variable_instances_page,
+        open: Open::Closed,
+        options: RenderOptions::default,
+        least_ink: 700,
+    },
+    // The committed CFF2 face itself in `/FontFile3`, drawn at its default
+    // instance through a simple and a composite font (FT-05.13). The two
+    // lines cover about 750 pixels and the floor is under half: a face that
+    // stops reaching the CFF2 reader draws nothing.
+    Fixture {
+        name: "variable_cff2",
+        build: variable_cff2_page,
+        open: Open::Closed,
+        options: RenderOptions::default,
+        least_ink: 350,
+    },
 ];
 
 /// The committed render fingerprint of every page in [`GOLDEN`], by name.
@@ -3349,6 +3524,14 @@ const FINGERPRINTS: &[(&str, &str)] = &[
     (
         "hinted_text",
         "07b44f7145893c0f0cc882c9bc8d46677c11a15fee0b77c49c62cd2e97b32218",
+    ),
+    (
+        "variable_instances",
+        "c3858534fe284a4a0de7aa802afbe44abac10b2e4957f1c3ee5057e6ac47f18d",
+    ),
+    (
+        "variable_cff2",
+        "928d2c744ef517c7054aba4ce9fae0d0826513f4206fe9598b2e943bb68cf8f2",
     ),
 ];
 
@@ -3802,6 +3985,14 @@ const FINGERPRINTS16: &[(&str, &str)] = &[
         "hinted_text",
         "948ac0df2bea9ba8f0ed084aaa78c8076d905df8a94d67993c578f40ae034b9b",
     ),
+    (
+        "variable_instances",
+        "19ef593cbaf78da4eb0ca3b02e55dfb092587390444932ebac190358ac8f1490",
+    ),
+    (
+        "variable_cff2",
+        "f848405e5df8b11a98a3f38fa10f71c6e1ff16bbd6410fc4faa7e93ae1cc7fcd",
+    ),
 ];
 
 /// **Rendering at sixteen bits is stable across targets** (RC-07.15): every
@@ -4250,6 +4441,14 @@ fn svg_output_is_stable_across_targets() {
         (
             "hinted_text",
             "b36e674132d1384f9772c1377414f25d913976d7ab49f6db9fab38290a58e9ba",
+        ),
+        (
+            "variable_instances",
+            "abf012877ccf17f601384ca39e3b575a1e4c0d3a30dc8a19490232e742c462ef",
+        ),
+        (
+            "variable_cff2",
+            "85d0b06c87e4c90e3a8e95fa9608b76e20e1825f9ee53194f6c442fa19a228b8",
         ),
     ];
     assert_eq!(
@@ -5613,6 +5812,14 @@ const MARK_BOXES: &[(&str, &str)] = &[
         "hinted_text",
         "(8.3046875, 23.33984375, 130.57937500000003, 81.59375) (8, 18, 123, 59)",
     ),
+    (
+        "variable_instances",
+        "(11.6, 17.68, 103.60000000000002, 82.78) (11, 17, 93, 66)",
+    ),
+    (
+        "variable_cff2",
+        "(11.8, 24.87, 132.0, 74.2) (11, 25, 121, 51)",
+    ),
 ];
 
 /// **The page analysis's box is the same number on every target.** The box is
@@ -5971,6 +6178,14 @@ const COMMAND_STREAMS: &[(&str, &str)] = &[
     (
         "hinted_text",
         "d7790e06668ca923fb09b628b919cf6f57f836f8b38bc135dbc7ca49db907345",
+    ),
+    (
+        "variable_instances",
+        "74e19b832229576252ce46585121fbf4186df8eff6b8ebe1b09f06223ae834f7",
+    ),
+    (
+        "variable_cff2",
+        "e14c3e098c77ab07e4ef4bc66a0f945c49338f96a58c5c0cf3618c91ee0534c1",
     ),
 ];
 
