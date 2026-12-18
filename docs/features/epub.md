@@ -368,7 +368,11 @@ its initial value, `none`, `inter-word` and `inter-character` — and the
 legacy `distribute`, which computes to `inter-character`, and inherited: a
 justified line takes its slack in the spaces of its runs whose value is not
 `none`, `auto` and `inter-word` alike, and a line none of whose runs offers a
-space is set at its start. Layout asks a run whose value is `inter-character`
+space is set at its start. A joining line under `auto` is justified over its
+spaces too, in a face that could elongate it as well — H-143's ruling
+(ruling 23; `epub_shaped.rs`'s
+`a_justified_arabic_paragraph_under_auto_is_set_as_ruled`). Layout asks a run
+whose value is `inter-character`
 first: the line offers each such run what is left of its slack, from the
 line's logical end, through `tinker_pdf_layout::metrics::Shaper::justify`, in
 the context it was measured in; what the provider's shaper takes is added to

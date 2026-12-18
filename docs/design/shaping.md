@@ -2997,7 +2997,7 @@ no kashida.
 
 | Value | Method in this build |
 | --- | --- |
-| `auto` | the slack over the line's spaces, as before, in every script — H-143's answer |
+| `auto` | the slack over the line's spaces, in every script, a joining one's too — H-143's ruling (ruling 23) |
 | `inter-word` | the same: word separators only, §6.4's own description |
 | `none` | no justification opportunity: the run's spaces take nothing, and a line none of whose runs offers one is set at its start, as §6.4.3 sets a line that cannot be stretched under `text-align-last: auto` |
 | `inter-character`, `distribute` | in a run that joins, the run's share of the slack is offered to its shaper's justify call — `JSTF`'s priorities, then kashida, §6.4.4's "cursive elongation" — and what the call does not take goes to the spaces; in any other run, the spaces |
@@ -3292,10 +3292,12 @@ cargo test -p tinker-pdf --features bundled-fonts,auto-elongation --test epub_co
   `inter-character`: each has one digest in all four builds, and
   `bundled-fonts` moves none of the books.
 - *The test cases that change*: none of `epub_shaped.rs`, `epub_fallback.rs`
-  and `epub_conservation.rs` fails in any of the four builds. Three of the
-  layout crate's seam tests (`tests/shaper.rs`) answer otherwise under the
-  switch, which offers their lines' `auto` runs to the shaper too, and each
-  holds both answers:
+  and `epub_conservation.rs` fails in any of the four builds,
+  `epub_shaped.rs`'s `a_justified_arabic_paragraph_under_auto_is_set_as_ruled`
+  holding the ruled answer without the switch and the elongated one with
+  it. Three of the layout crate's seam tests (`tests/shaper.rs`) answer
+  otherwise under the switch, which offers their lines' `auto` runs to the
+  shaper too, and each holds both answers:
   `a_justified_line_offers_its_slack_to_the_shaper_first` makes a second
   offer, to the `auto` run before the `inter-character` one, of what that
   run left, and the run takes none of it, so the line is set alike;
@@ -3394,7 +3396,8 @@ it gives back to every property of a shaped run.
    phase.
 8. **FT-07e.9, H-143 landed.** `epub_shaped.rs`
    `a_justified_arabic_paragraph_under_auto_is_set_as_ruled`: over its
-   spaces.
+   spaces in every build the repository ships, and as `inter-character`
+   sets it with `auto-elongation`.
 9. **FT-07e.10, the person's fixtures.** `tests/justify.rs`
    `every_person_written_justification_fixture_is_reproduced`, the kashida
    and the `JSTF` sets each counted.

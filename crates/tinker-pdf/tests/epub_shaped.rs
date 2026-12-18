@@ -2909,10 +2909,16 @@ fn kashida_face() -> Face {
         .with_tatweel(TATWEEL_UNITS)
 }
 
-/// A book of one justified paragraph, `body`, in `face`.
+/// A book of one justified paragraph, `body`, in `face`, under
+/// [`INTER_CHARACTER`].
 fn justified_book(face: &Face, body: &str) -> Document {
+    justified_book_with(face, INTER_CHARACTER, body)
+}
+
+/// [`justified_book`], the paragraph's start tag given `attributes`.
+fn justified_book_with(face: &Face, attributes: &str, body: &str) -> Document {
     let program = face.build();
-    let book = faces_book_with(&[("Fixture Kashida", &program)], 24, INTER_CHARACTER, body);
+    let book = faces_book_with(&[("Fixture Kashida", &program)], 24, attributes, body);
     synthesised("a justified book", Document::open(book).expect("a book"))
 }
 
@@ -3322,4 +3328,60 @@ fn inter_character_asked_of_text_that_does_not_join_is_counted() {
         .expect("a book"),
     );
     assert_eq!(counted(&unjustified, "text-justify"), None);
+}
+
+/// **A justified Arabic paragraph under `auto` is set as ruled** (FT-07e.9,
+/// H-143, ruling 23): `auto` is justified over its spaces, in every script,
+/// so a face with a tatweel, which kashida elongates the same paragraph by
+/// under `inter-character`, is set as any other is. Ten words fill 351 of
+/// the first line's 360 points, and its nine spaces take a point each: no
+/// tatweel is drawn, and the line still reaches both edges of the content
+/// box, where under `inter-character` two tatweels take the slack. With
+/// `auto-elongation`, the switch that prices the other answer
+/// (`docs/design/shaping.md`, *The price of the default*), the paragraph is
+/// drawn glyph for glyph as the same paragraph under `inter-character` is.
+/// It reads as typed either way.
+#[test]
+fn a_justified_arabic_paragraph_under_auto_is_set_as_ruled() {
+    let face = kashida_face();
+    let words = vec![WORD; 13];
+    let auto = justified_book_with(&face, r#" style="text-align: justify""#, &words.join(" "));
+    let elongated = justified_book(&face, &words.join(" "));
+    let lines = drawn_glyphs(&auto, &face);
+    assert_eq!(lines.len(), 2, "not two lines: {lines:?}");
+    if cfg!(feature = "auto-elongation") {
+        assert_eq!(
+            lines,
+            drawn_glyphs(&elongated, &face),
+            "auto is not set as inter-character is"
+        );
+    } else {
+        let space = face.glyph_of(' ').expect("the face covers its space");
+        let mut first: Vec<(u16, f64)> = elongated_word(&face, 0);
+        for _ in 0..9 {
+            first.push((space, GLYPH + 1.0));
+            first.extend(elongated_word(&face, 0));
+        }
+        let expected = laid_from_the_left(&first);
+        assert!(
+            same_glyphs(&lines[0], &expected),
+            "the first line is not justified over its spaces alone:\n{:?}\nnot\n{expected:?}",
+            lines[0]
+        );
+        assert!(
+            (expected.last().map_or(0.0, |(_, x)| *x) + GLYPH - RIGHT).abs() < 0.01,
+            "the expected line does not fill the box"
+        );
+        assert_ne!(
+            lines,
+            drawn_glyphs(&elongated, &face),
+            "the line under inter-character is not elongated"
+        );
+    }
+    let text = auto.page(0).expect("a page").text().plain_text();
+    assert_eq!(
+        text.split_whitespace().collect::<Vec<_>>(),
+        words,
+        "the page does not read as typed: {text:?}"
+    );
 }
