@@ -94,6 +94,7 @@ fn page_of(text: &str) -> TextPage {
     let block = TextBlock {
         quad: line.quad,
         lines: vec![line],
+        align: None,
     };
     TextPage::new(vec![block], Default::default(), Vec::new(), Vec::new())
 }

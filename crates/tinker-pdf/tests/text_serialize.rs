@@ -178,6 +178,7 @@ fn hostile_text_round_trips_through_json_exactly() {
                 rtl: true,
                 size: 12.0,
             }],
+            align: None,
         }],
         Default::default(),
         Vec::new(),

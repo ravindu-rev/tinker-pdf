@@ -310,6 +310,7 @@ fn line_page(text: &str) -> TextPage {
                 rtl: false,
                 size: 10.0,
             }],
+            align: None,
         }],
         BTreeMap::new(),
         Vec::new(),

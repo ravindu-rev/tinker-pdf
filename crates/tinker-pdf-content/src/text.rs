@@ -307,6 +307,158 @@ pub struct TextBlock {
     pub lines: Vec<TextLine>,
     /// The block's bounding quad.
     pub quad: Quad,
+    /// How its lines are set along its baseline, as their edges show
+    /// ([`block_alignment`]): `None` where they show no one setting, and for
+    /// a block of one row, which is flush with itself every way.
+    pub align: Option<Alignment>,
+}
+
+/// How a block's lines are set along its baseline
+/// (`docs/design/structured-text.md`, "Block alignment"), named as CSS Text's
+/// `text-align` names them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Alignment {
+    /// Every row starts at the block's left edge.
+    Left,
+    /// Every row ends at the block's right edge.
+    Right,
+    /// Every row's middle is the block's.
+    Center,
+    /// Every row but the last reaches both edges, and the last starts where
+    /// the block's rows are read from.
+    Justify,
+}
+
+/// How far, in ems of a row's own size, a row's edge or middle may stand from
+/// the block's and still be flush with it: under the smallest word space a
+/// justified line stretches to, and over the side bearings and kerning that
+/// move a line's first or last glyph.
+pub const FLUSH_EMS: f64 = 0.25;
+
+/// One row of a block ([`block_alignment`]): the lines whose first origins
+/// lie within half the larger size of each other across the baseline.
+struct Row {
+    /// Its first line's first origin, across the baseline.
+    across: f64,
+    /// The largest size among its lines.
+    size: f64,
+    /// Where its lines start and end along the baseline, together.
+    start: f64,
+    end: f64,
+    /// How many of its lines there are, and how many read right to left.
+    lines: usize,
+    rtl: usize,
+}
+
+/// How `block`'s lines are set along its baseline
+/// (`docs/design/structured-text.md`, "Block alignment"), read from geometry
+/// alone, on the em boxes every decision reads, along the first line's
+/// direction, so a block turned a quarter turn is measured along its turned
+/// baseline, `left` the end the baseline runs from.
+///
+/// The lines are grouped into rows — a line whose first origin lies within
+/// half the larger of its and a row's size across the baseline from the
+/// row's is in it, so a line the stream drew in two pieces is one row however
+/// they were drawn — and each row's extent is its lines' together. The
+/// block's left edge `L` is its rows' smallest start and its right edge `R`
+/// their largest end. A row is flush left within [`FLUSH_EMS`] of its own
+/// size of `L`, flush right likewise of `R`, and centred where its middle is
+/// within that of `(L + R) / 2`. Read in order, the first that holds decides:
+/// [`Alignment::Justify`] where there are two rows or more, every row but the
+/// last is flush at both edges and the last is flush at its reading start —
+/// left, or right where most rows read right to left ([`TextLine::rtl`]);
+/// [`Alignment::Left`], [`Alignment::Right`] and [`Alignment::Center`] where
+/// every row is flush left, flush right or centred; otherwise none. A block of
+/// one row, and one of vertical lines, whose baseline the rule does not read,
+/// has none.
+#[must_use]
+pub fn block_alignment(block: &TextBlock) -> Option<Alignment> {
+    let first = block.lines.first()?;
+    if first.wmode != WritingMode::Horizontal {
+        return None;
+    }
+    let glyph = first.chars.first()?;
+    let frame = Frame::of(
+        WritingMode::Horizontal,
+        (
+            glyph.quad.lr.0 - glyph.quad.ll.0,
+            glyph.quad.lr.1 - glyph.quad.ll.1,
+        ),
+    );
+    let mut rows: Vec<Row> = Vec::new();
+    for line in &block.lines {
+        let Some(origin) = line.chars.first().map(|c| c.origin) else {
+            continue;
+        };
+        let across = frame.across(origin);
+        let (start, end) = line
+            .chars
+            .iter()
+            .flat_map(|c| [c.quad.ll, c.quad.lr, c.quad.ul, c.quad.ur])
+            .map(|corner| frame.along(corner))
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), at| {
+                (lo.min(at), hi.max(at))
+            });
+        if !(across.is_finite() && start.is_finite() && end.is_finite()) {
+            continue;
+        }
+        let rtl = usize::from(line.rtl);
+        match rows
+            .iter_mut()
+            .find(|row| (row.across - across).abs() <= 0.5 * row.size.max(line.size))
+        {
+            Some(row) => {
+                row.size = row.size.max(line.size);
+                row.start = row.start.min(start);
+                row.end = row.end.max(end);
+                row.lines += 1;
+                row.rtl += rtl;
+            }
+            None => rows.push(Row {
+                across,
+                size: line.size,
+                start,
+                end,
+                lines: 1,
+                rtl,
+            }),
+        }
+    }
+    if rows.len() < 2 {
+        return None;
+    }
+    let left = rows
+        .iter()
+        .map(|row| row.start)
+        .fold(f64::INFINITY, f64::min);
+    let right = rows
+        .iter()
+        .map(|row| row.end)
+        .fold(f64::NEG_INFINITY, f64::max);
+    let middle = (left + right) / 2.0;
+    let flush_left = |row: &Row| (row.start - left).abs() <= FLUSH_EMS * row.size;
+    let flush_right = |row: &Row| (row.end - right).abs() <= FLUSH_EMS * row.size;
+    let centred = |row: &Row| ((row.start + row.end) / 2.0 - middle).abs() <= FLUSH_EMS * row.size;
+    let right_to_left = rows.iter().filter(|row| 2 * row.rtl > row.lines).count() * 2 > rows.len();
+    let (last, body) = rows.split_last()?;
+    let reading_start = if right_to_left {
+        flush_right(last)
+    } else {
+        flush_left(last)
+    };
+    if reading_start && body.iter().all(|row| flush_left(row) && flush_right(row)) {
+        return Some(Alignment::Justify);
+    }
+    if rows.iter().all(flush_left) {
+        return Some(Alignment::Left);
+    }
+    if rows.iter().all(flush_right) {
+        return Some(Alignment::Right);
+    }
+    if rows.iter().all(centred) {
+        return Some(Alignment::Center);
+    }
+    None
 }
 
 /// A page's text.
@@ -1480,6 +1632,7 @@ impl TextDevice {
                     blocks.push(TextBlock {
                         quad: line.quad,
                         lines: vec![line],
+                        align: None,
                     });
                     upright.push(line_upright);
                 }
@@ -1506,6 +1659,8 @@ impl TextDevice {
             if let Some(quad) = enclosing(block.lines.iter().map(|l| l.quad)) {
                 block.quad = quad;
             }
+            // Once option 9 has cut the blocks: an alignment is a block's.
+            block.align = block_alignment(block);
         }
 
         let page = TextPage::new(
@@ -1593,6 +1748,7 @@ fn cut_at_indents(lines: Vec<TextLine>) -> Vec<TextBlock> {
             _ => blocks.push(TextBlock {
                 quad: line.quad,
                 lines: vec![line],
+                align: None,
             }),
         }
     }
@@ -4485,6 +4641,7 @@ mod tests {
                     size: 10.0,
                 }],
                 quad,
+                align: None,
             }],
             BTreeMap::new(),
             Vec::new(),

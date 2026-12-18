@@ -9,7 +9,7 @@
 
 mod text_support;
 
-use tinker_pdf::{CharFlags, Document, TextChar, TextFormat, TextWriter};
+use tinker_pdf::{Alignment, CharFlags, Document, TextChar, TextFormat, TextWriter};
 
 /// A one-page document: the page's resources `resources`, its content
 /// `content`, and `more` as objects 5 on, each written whole.
@@ -556,4 +556,286 @@ fn each_span_carries_its_language() {
         })
         .collect();
     assert_eq!(spans, vec![1], "one line, one span");
+}
+
+/// Courier at 10 points: every glyph 600 units wide, so a run of `n`
+/// characters' em boxes end `6 n` points from where it starts.
+const ADVANCE: f64 = 6.0;
+
+/// The size every paragraph of [`a_blocks_alignment_is_what_its_line_edges_show`]
+/// is set at.
+const SIZE: f64 = 10.0;
+
+/// Courier, its letters `A` to `F` named as Hebrew's first six by
+/// `/Differences`, in the Glyph List specification's `uniXXXX` form, so a run
+/// of them reads right to left.
+fn hebrew_courier() -> String {
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Courier /FirstChar 65 /LastChar 70 \
+     /Widths [600 600 600 600 600 600] /Encoding << /Type /Encoding /Differences \
+     [65 /uni05D0 /uni05D1 /uni05D2 /uni05D3 /uni05D4 /uni05D5] >> >>"
+        .to_string()
+}
+
+/// One piece of a paragraph: `n` characters drawn from `(x, y)` along a
+/// baseline turned as `turn` says.
+struct Piece {
+    at: (f64, f64),
+    n: usize,
+    turned: bool,
+    hebrew: bool,
+}
+
+/// What `pieces` draw, in that order, one text object each.
+fn paragraph(pieces: &[Piece]) -> Vec<u8> {
+    let mut content = String::new();
+    for piece in pieces {
+        let letters = if piece.hebrew { "ABCDEF" } else { "abcdefghij" };
+        let text: String = letters.chars().cycle().take(piece.n).collect();
+        let (x, y) = piece.at;
+        let matrix = if piece.turned {
+            format!("0 1 -1 0 {x} {y}")
+        } else {
+            format!("1 0 0 1 {x} {y}")
+        };
+        content.push_str(&format!("BT /F0 {SIZE} Tf {matrix} Tm ({text}) Tj ET\n"));
+    }
+    let font = if pieces.iter().any(|p| p.hebrew) {
+        hebrew_courier()
+    } else {
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>"
+            .to_string()
+    };
+    page("<< /Font << /F0 5 0 R >> >>", &content, &[font])
+}
+
+/// A row as [`rule`] reads it: where it starts and ends along the baseline,
+/// and whether it reads right to left.
+type Row = (f64, f64, bool);
+
+/// One paragraph of [`a_blocks_alignment_is_what_its_line_edges_show`]: its
+/// name, the pieces drawn, the rows they make, and how it was set.
+type Case = (&'static str, Vec<Piece>, Vec<Row>, Option<Alignment>);
+
+/// The design's rule (`docs/design/structured-text.md`, "Block alignment")
+/// applied to rows given as their extents along the baseline and whether
+/// they read right to left, every row at [`SIZE`].
+fn rule(rows: &[Row]) -> Option<Alignment> {
+    if rows.len() < 2 {
+        return None;
+    }
+    let left = rows.iter().map(|r| r.0).fold(f64::INFINITY, f64::min);
+    let right = rows.iter().map(|r| r.1).fold(f64::NEG_INFINITY, f64::max);
+    let flush = 0.25 * SIZE;
+    let flush_left = |r: &Row| (r.0 - left).abs() <= flush;
+    let flush_right = |r: &Row| (r.1 - right).abs() <= flush;
+    let centred = |r: &Row| ((r.0 + r.1) / 2.0 - (left + right) / 2.0).abs() <= flush;
+    let rtl = rows.iter().filter(|r| r.2).count() * 2 > rows.len();
+    let (last, body) = rows.split_last()?;
+    let starts = if rtl {
+        flush_right(last)
+    } else {
+        flush_left(last)
+    };
+    if starts && body.iter().all(|r| flush_left(r) && flush_right(r)) {
+        Some(Alignment::Justify)
+    } else if rows.iter().all(flush_left) {
+        Some(Alignment::Left)
+    } else if rows.iter().all(flush_right) {
+        Some(Alignment::Right)
+    } else if rows.iter().all(centred) {
+        Some(Alignment::Center)
+    } else {
+        None
+    }
+}
+
+/// **A block's alignment is what its line edges show**
+/// (`docs/design/structured-text.md`, "Block alignment"): paragraphs set
+/// left, right, centred and justified, a right-to-left justified one whose
+/// last row is flush right, a left-set one turned a quarter turn and measured
+/// along its turned baseline, a ragged block, a one-line block, and a left-set
+/// block one of whose rows the stream drew in two pieces, the second after
+/// the row below — each one block, read as the rule computes from the rows'
+/// extents, which the test lays out in Courier, and as the paragraph was set.
+#[test]
+fn a_blocks_alignment_is_what_its_line_edges_show() {
+    let line = |x: f64, y: f64, n: usize| Piece {
+        at: (x, y),
+        n,
+        turned: false,
+        hebrew: false,
+    };
+    let ends = |x: f64, n: usize| (x, x + ADVANCE * n as f64);
+    // (name, the pieces drawn, the rows they make, what the paragraph is)
+    let cases: Vec<Case> = vec![
+        {
+            let rows = [(20.0, 30), (20.0, 22), (20.0, 26)];
+            (
+                "left",
+                rows.iter()
+                    .enumerate()
+                    .map(|(at, &(x, n))| line(x, 170.0 - 12.0 * at as f64, n))
+                    .collect(),
+                rows.iter()
+                    .map(|&(x, n)| {
+                        let (a, b) = ends(x, n);
+                        (a, b, false)
+                    })
+                    .collect(),
+                Some(Alignment::Left),
+            )
+        },
+        {
+            let rows = [30usize, 22, 26].map(|n| (380.0 - ADVANCE * n as f64, n));
+            (
+                "right",
+                rows.iter()
+                    .enumerate()
+                    .map(|(at, &(x, n))| line(x, 170.0 - 12.0 * at as f64, n))
+                    .collect(),
+                rows.iter()
+                    .map(|&(x, n)| {
+                        let (a, b) = ends(x, n);
+                        (a, b, false)
+                    })
+                    .collect(),
+                Some(Alignment::Right),
+            )
+        },
+        {
+            let rows = [30usize, 22, 26].map(|n| (200.0 - ADVANCE * n as f64 / 2.0, n));
+            (
+                "centred",
+                rows.iter()
+                    .enumerate()
+                    .map(|(at, &(x, n))| line(x, 170.0 - 12.0 * at as f64, n))
+                    .collect(),
+                rows.iter()
+                    .map(|&(x, n)| {
+                        let (a, b) = ends(x, n);
+                        (a, b, false)
+                    })
+                    .collect(),
+                Some(Alignment::Center),
+            )
+        },
+        {
+            let rows = [(20.0, 30), (20.0, 30), (20.0, 12)];
+            (
+                "justified",
+                rows.iter()
+                    .enumerate()
+                    .map(|(at, &(x, n))| line(x, 170.0 - 12.0 * at as f64, n))
+                    .collect(),
+                rows.iter()
+                    .map(|&(x, n)| {
+                        let (a, b) = ends(x, n);
+                        (a, b, false)
+                    })
+                    .collect(),
+                Some(Alignment::Justify),
+            )
+        },
+        {
+            let rows = [(20.0, 30), (20.0, 30), (200.0 - ADVANCE * 12.0, 12)];
+            (
+                "right-to-left justified",
+                rows.iter()
+                    .enumerate()
+                    .map(|(at, &(x, n))| Piece {
+                        hebrew: true,
+                        ..line(x, 170.0 - 12.0 * at as f64, n)
+                    })
+                    .collect(),
+                rows.iter()
+                    .map(|&(x, n)| {
+                        let (a, b) = ends(x, n);
+                        (a, b, true)
+                    })
+                    .collect(),
+                Some(Alignment::Justify),
+            )
+        },
+        {
+            // Turned a quarter turn: each line runs up the page from y = 20,
+            // the lines a row apart across it, right to left on the page.
+            let rows = [(300.0, 30usize), (288.0, 22), (276.0, 26)];
+            (
+                "turned a quarter turn",
+                rows.iter()
+                    .map(|&(x, n)| Piece {
+                        at: (x, 20.0),
+                        n,
+                        turned: true,
+                        hebrew: false,
+                    })
+                    .collect(),
+                rows.iter()
+                    .map(|&(_, n)| {
+                        let (a, b) = ends(20.0, n);
+                        (a, b, false)
+                    })
+                    .collect(),
+                Some(Alignment::Left),
+            )
+        },
+        {
+            let rows = [(20.0, 30), (35.0, 22), (26.0, 26)];
+            (
+                "ragged",
+                rows.iter()
+                    .enumerate()
+                    .map(|(at, &(x, n))| line(x, 170.0 - 12.0 * at as f64, n))
+                    .collect(),
+                rows.iter()
+                    .map(|&(x, n)| {
+                        let (a, b) = ends(x, n);
+                        (a, b, false)
+                    })
+                    .collect(),
+                None,
+            )
+        },
+        (
+            "one line",
+            vec![line(20.0, 170.0, 30)],
+            vec![(20.0, 200.0, false)],
+            None,
+        ),
+        {
+            // The second row drawn in two pieces, the second after the row
+            // below it: one row whatever order the stream drew it in.
+            let second = 20.0 + ADVANCE * 11.0;
+            (
+                "a row drawn in two pieces",
+                vec![
+                    line(20.0, 170.0, 30),
+                    line(20.0, 158.0, 10),
+                    line(20.0, 146.0, 26),
+                    line(second, 158.0, 12),
+                ],
+                vec![
+                    ends(20.0, 30),
+                    (20.0, second + ADVANCE * 12.0),
+                    ends(20.0, 26),
+                ]
+                .into_iter()
+                .map(|(a, b)| (a, b, false))
+                .collect(),
+                Some(Alignment::Left),
+            )
+        },
+    ];
+    for (name, pieces, rows, set) in cases {
+        assert_eq!(
+            rule(&rows),
+            set,
+            "{name}: the rule reads the paragraph as it was set"
+        );
+        let document = Document::open(paragraph(&pieces)).expect("it opens");
+        let text = document.page(0).expect("a page").text();
+        let blocks = text.blocks();
+        assert_eq!(blocks.len(), 1, "{name}: {:?}", text.plain_text());
+        assert_eq!(blocks[0].align, set, "{name}: {:?}", text.plain_text());
+    }
 }

@@ -1119,6 +1119,7 @@ fn built_page(font: &str, origin: f64) -> TextPage {
         vec![TextBlock {
             quad: square(10.0, 80.0, 60.0),
             lines: vec![first, second],
+            align: None,
         }],
         BTreeMap::new(),
         Vec::new(),

@@ -2138,6 +2138,7 @@ mod tests {
         let block = |chars: Vec<TextChar>| TextBlock {
             quad: chars[0].quad,
             lines: vec![line(chars, false)],
+            align: None,
         };
         let flagged = |page: &TextPage| -> Vec<bool> {
             page.blocks()[0].lines[0]
@@ -2365,6 +2366,7 @@ mod tests {
         page.blocks_mut().push(tinker_pdf_content::TextBlock {
             lines: split_in_three(),
             quad: ch("a", 0.0, 35.0).quad,
+            align: None,
         });
         into_logical_order(&mut page, None);
         let lines = &page.blocks()[0].lines;
@@ -2416,6 +2418,7 @@ mod tests {
         page.blocks_mut().push(tinker_pdf_content::TextBlock {
             lines: vec![copy(0.0), copy(0.5)],
             quad: ch(ALEF, 10.0, 15.5).quad,
+            align: None,
         });
         into_logical_order(&mut page, None);
         let texts: Vec<&str> = page.blocks()[0]
@@ -2477,6 +2480,7 @@ mod tests {
         page.blocks_mut().push(tinker_pdf_content::TextBlock {
             lines,
             quad: ch("a", start, 5.0 * characters as f64).quad,
+            align: None,
         });
 
         LOOKS.with(|looks| looks.set(0));
@@ -2690,6 +2694,7 @@ mod tests {
                 ),
             ],
             quad: ch("a", 0.0, 30.0).quad,
+            align: None,
         });
         into_logical_order(&mut page, None);
         let lines = &page.blocks()[0].lines;
@@ -2735,6 +2740,7 @@ mod tests {
         page.blocks_mut().push(tinker_pdf_content::TextBlock {
             lines: pieces,
             quad: whole.quad,
+            align: None,
         });
         into_logical_order(&mut page, None);
         let lines = &page.blocks()[0].lines;
@@ -2860,6 +2866,7 @@ mod tests {
                 page.blocks_mut().push(tinker_pdf_content::TextBlock {
                     lines: vec![line],
                     quad,
+                    align: None,
                 });
             }
             page
@@ -2986,6 +2993,7 @@ mod tests {
                     placed(GIMEL, 0.0, 64.0, true),
                     placed(&format!("{ALEF}{BET}"), 50.0, 64.0, true),
                 ],
+                align: None,
             }],
             BTreeMap::new(),
             Vec::new(),

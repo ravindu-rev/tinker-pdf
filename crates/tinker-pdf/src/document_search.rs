@@ -1439,6 +1439,7 @@ impl PageText {
             vec![TextBlock {
                 lines,
                 quad: ZERO_QUAD,
+                align: None,
             }],
             BTreeMap::new(),
             Vec::new(),

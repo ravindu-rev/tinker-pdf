@@ -544,6 +544,25 @@ many elements name it. A language does not cut a span: the writers' spans are
 a font and a size as before (`tests/text_model.rs`'s
 `each_span_carries_its_language`).
 
+Each `TextBlock` carries how its lines are set along its baseline,
+`TextBlock::align`, an `Alignment` — `Left`, `Right`, `Center` or `Justify`,
+CSS Text's `text-align` names — or `None`, read from geometry alone by
+`text::block_alignment` when the text device makes the blocks, after the
+indent option has cut them ([design/structured-text.md](../design/structured-text.md),
+"Block alignment"). It is measured on the em boxes along the first line's
+direction, so a turned block is read along its turned baseline. The lines are
+grouped into rows — lines whose first origins lie within half the larger size
+of each other across the baseline, so a line the stream drew in two pieces
+is one row in whatever order it was drawn — and a row is flush at an edge of
+the block, or centred on it, within a quarter of its own em (`FLUSH_EMS`). The
+first that holds decides: `Justify` where there are two rows or more, every
+row but the last is flush at both edges and the last at its reading start
+(left, or right where most rows read right to left); `Left`, `Right` or
+`Center` where every row is flush left, flush right or centred; otherwise
+none. A block of one row, which is flush with itself every way, and a block
+of vertical lines have none (`tests/text_model.rs`'s
+`a_blocks_alignment_is_what_its_line_edges_show`).
+
 A simple font's code that its `/ToUnicode` maps to nothing reads as its
 encoding gives it (9.10.2). A `/Differences` name reads as the character the
 Adobe Glyph List gives it: `quoteright` U+2019 and `quotesingle` U+0027,

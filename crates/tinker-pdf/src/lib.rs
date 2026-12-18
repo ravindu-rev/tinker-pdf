@@ -244,6 +244,10 @@ pub use tinker_pdf_content::ImageBlock;
 /// text-showing operator (`docs/design/extraction-options.md`, option 11),
 /// and image blocks kept (option 10).
 pub use tinker_pdf_content::WriterOptions;
+pub use tinker_pdf_content::{
+    Alignment, HyphenCounts, MarkedProps, PlainText, PlainTextOptions, Quad, SearchOptions,
+    TextBlock, TextChar, TextLine, TextPage, TextWarning, TextWord, Unmapped, WritingMode,
+};
 /// Search patterns: [`SearchPattern::parse`] reads the documented
 /// linear-time syntax into its tree and compiles it, or names the byte a
 /// pattern is malformed at, under the caps on its length, its nesting, its
@@ -255,10 +259,6 @@ pub use tinker_pdf_content::WriterOptions;
 pub use tinker_pdf_content::{
     Assertion, ClassMember, PatternError, PatternErrorKind, SearchPattern, Shorthand, Syntax,
     MAX_PATTERN_BYTES, MAX_PATTERN_NESTING, MAX_PATTERN_REPETITION, MAX_PATTERN_STATES,
-};
-pub use tinker_pdf_content::{
-    HyphenCounts, MarkedProps, PlainText, PlainTextOptions, Quad, SearchOptions, TextBlock,
-    TextChar, TextLine, TextPage, TextWarning, TextWord, Unmapped, WritingMode,
 };
 /// Word boxes — a page's words in the frame of a render, and the formats
 /// that write them — behind [`Page::word_boxes`] and [`Document::word_boxes`].

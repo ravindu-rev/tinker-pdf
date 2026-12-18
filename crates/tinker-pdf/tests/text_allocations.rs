@@ -75,6 +75,7 @@ fn line_page(chars: usize) -> TextPage {
                 rtl: false,
                 size: 11.3,
             }],
+            align: None,
         }],
         Default::default(),
         Vec::new(),

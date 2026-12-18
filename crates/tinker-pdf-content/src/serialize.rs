@@ -1353,6 +1353,7 @@ mod tests {
                     ch(HOSTILE, 0.0, 12.0, Some(&font)),
                     ch("x", 5.0, 12.0, None),
                 ])],
+                align: None,
             }],
             Default::default(),
             Vec::new(),

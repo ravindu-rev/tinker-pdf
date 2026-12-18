@@ -725,6 +725,7 @@ mod tests {
                         |l| l.quad,
                     ),
                     lines,
+                    align: None,
                 })
                 .collect(),
             BTreeMap::new(),

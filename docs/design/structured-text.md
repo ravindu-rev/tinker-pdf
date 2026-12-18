@@ -258,6 +258,8 @@ baseline runs from, and logical order (ruling 14) changes nothing.
   right to left (`TextLine::rtl`); `Left` where every row is flush left;
   `Right` where every row is flush right; `Center` where every row is centred;
   otherwise none.
+- **A block of vertical lines** has no alignment either: the rule reads the
+  two ends of a horizontal baseline, and a column's lines are not one.
 - **A block of one row** has no alignment: a row alone is flush with itself at
   both edges and centred on itself, so the geometry shows nothing, and `align`
   is `None`.

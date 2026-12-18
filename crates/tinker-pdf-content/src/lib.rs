@@ -61,8 +61,9 @@ pub use state::{
     SpotFunction, StoredParameters, TextRenderMode, TextState, Transfer,
 };
 pub use text::{
-    CharBoxes, CharFlags, Clip, ClipStack, ExtractionOptions, HeldBoxes, Quad, TextBlock, TextChar,
-    TextDevice, TextLine, TextPage, TextWarning, Unmapped, WritingMode,
+    block_alignment, Alignment, CharBoxes, CharFlags, Clip, ClipStack, ExtractionOptions,
+    HeldBoxes, Quad, TextBlock, TextChar, TextDevice, TextLine, TextPage, TextWarning, Unmapped,
+    WritingMode, FLUSH_EMS,
 };
 pub use tokenizer::{Token, Tokenizer};
 pub use word_boxes::{

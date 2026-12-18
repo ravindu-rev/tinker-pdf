@@ -505,6 +505,7 @@ mod tests {
                         .first()
                         .map_or(turned((0.0, 0.0), (1.0, 0.0), 0.0, 0.0), |l| l.quad),
                     lines,
+                    align: None,
                 })
                 .collect(),
             Default::default(),
