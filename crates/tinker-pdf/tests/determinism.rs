@@ -72,6 +72,8 @@ use icc_support::transforms;
 
 mod type1_support;
 
+mod postscript_support;
+
 mod colour_support;
 mod epub_support;
 
@@ -3421,6 +3423,68 @@ fn the_hinted_text_page_is_drawn_hinted() {
     assert_ne!(
         hinted.data, unhinted.data,
         "hinting moves the page's pixels"
+    );
+}
+
+/// The fingerprint of `postscript_support`'s text page drawn with its glyphs'
+/// own CFF and Type 1 hints ([`postscript_hinting_is_stable_across_targets`]).
+const POSTSCRIPT_HINTING: &str = "ffa216260c9aed8b6f820820dffff245205c1aece6f2d0ecd0867e3b07763877";
+
+/// The least ink the hinted text page paints: below it, the page is
+/// measuring less than it claims.
+const POSTSCRIPT_HINTING_INK: usize = 2000;
+
+/// **CFF and Type 1 hint application renders alike on every target**
+/// (FT-04c.8): `postscript_support`'s text page — `HImi-` in a bare CFF, an
+/// `OTTO` face, a CID-keyed CFF and a Type 1 program, a line at each size
+/// from 9 to 16 pixels, each origin at a phase of its own — drawn at 1x with
+/// `hinting` set to the glyphs' own hints, so each glyph's stems, edge hints,
+/// zones, hint-mask and replacement regions, counter group and flex are
+/// fitted by `tinker_pdf_font::stem_hints` at its size and stood on the whole
+/// pixel its origin rounds to, then hashed with its dimensions. The page is
+/// held first to its ink floor, to report no warning, and to differ from the
+/// same page drawn unhinted, so a glyph the fitter stopped reaching — drawn
+/// from its em outline, as stable as anything — fails here rather than
+/// becoming the pin.
+#[test]
+fn postscript_hinting_is_stable_across_targets() {
+    let document = Document::open(postscript_support::text_page()).expect("it opens");
+    let page = document.page(0).expect("a page");
+    let options = RenderOptions {
+        hinting: Hinting::Font,
+        ..RenderOptions::default()
+    };
+    let hinted = page.render(&options);
+    assert!(hinted.warnings.is_empty(), "{:?}", hinted.warnings);
+    let drawn = ink(&hinted);
+    assert!(
+        drawn >= POSTSCRIPT_HINTING_INK,
+        "the hinted CFF and Type 1 page painted {drawn} pixels, fewer than the \
+         {POSTSCRIPT_HINTING_INK} it is supposed to: it is measuring less than \
+         it claims, and its fingerprint is not evidence about anything until \
+         that is fixed"
+    );
+    let unhinted = page.render(&RenderOptions {
+        hinting: Hinting::Off,
+        ..options.clone()
+    });
+    assert_ne!(
+        hinted.data, unhinted.data,
+        "hinting moves the page's pixels"
+    );
+    let mut input = Vec::with_capacity(hinted.data.len() + 8);
+    input.extend_from_slice(&hinted.width.to_be_bytes());
+    input.extend_from_slice(&hinted.height.to_be_bytes());
+    input.extend_from_slice(&hinted.data);
+    let hash = sha(&input);
+    assert_eq!(
+        hash, POSTSCRIPT_HINTING,
+        "the hinted CFF and Type 1 page renders otherwise ({drawn} pixels \
+         inked). If two targets disagree, this is a determinism bug -- find the \
+         arithmetic that is not target-stable, do not update the pin. If the \
+         fit changed deliberately, `cff_type1_hinting.rs` and the font crate's \
+         `stem_hints` tests say what each glyph is now; then paste:\n\n\
+         const POSTSCRIPT_HINTING: &str = \"{hash}\";\n"
     );
 }
 

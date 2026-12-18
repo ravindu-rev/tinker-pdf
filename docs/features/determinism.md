@@ -158,7 +158,17 @@ off: each glyph fitted to the grid by its `fpgm`, `prep` and glyph programs
 `the_hinted_text_page_is_drawn_hinted` holds the page to report no warning
 and to differ from the same page drawn without hinting, so a face whose
 programs stopped reaching the interpreter fails rather than becoming the
-pin.
+pin. Beside it and outside the table, `postscript_hinting_is_stable_across_targets`
+pins the page `postscript_support` builds byte by byte: `HImi-` in a bare
+CFF, an `OTTO` face, a CID-keyed CFF and a Type 1 program, a line at each
+size from 9 to 16 points, drawn at 1x with `hinting` set to the glyphs' own
+hints, so each glyph's stems, edge hints, zones, hint-mask and replacement
+regions, counter group and flex are fitted by `stem_hints` at its size
+([design/hinting.md](../design/hinting.md), "CFF and Type 1 hint
+application"). Before its hash is compared the page is held to its ink
+floor, to report no warning, and to differ from the same page drawn
+unhinted, so a glyph the fitter stopped reaching fails rather than becoming
+the pin.
 `hyphenation` is the first page of a book generated in the test, one
 chapter in British English whose paragraph of long words is set in
 `hyphens: auto`, opened at 288 × 360 points: its lines break at the vendored
@@ -681,7 +691,8 @@ not green".
 **The determinism roster** (`xtask/src/determinism.rs`) names them:
 `determinism.rs`'s render fingerprints, at eight bits and at sixteen, and the
 same pages drawn in bands, the
-patched page's, its SVG output's hashes, its three synthesised documents' byte
+patched page's, its page of CFF and Type 1 glyphs fitted by the hints they
+declare, its SVG output's hashes, its three synthesised documents' byte
 hashes and its rewrite with embedded faces, the bytes the default save
 writes for a page over a Type 1 font it cuts down and the bytes a save asked
 to convert Type 1 programs writes for the same page, its program a cut CFF,

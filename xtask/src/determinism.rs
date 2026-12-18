@@ -207,6 +207,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf-font/tests/hinting_fingerprints.rs",
         test: "hinted_outlines_of_the_committed_faces_are_stable_across_targets",
     },
+    // A page of CFF and Type 1 glyphs drawn hinted by the stems and zones
+    // they declare, at 9 to 16 pixels an em (FT-04c.8).
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "postscript_hinting_is_stable_across_targets",
+    },
     // The render options' pinned hashes.
     Fingerprint {
         file: "crates/tinker-pdf/tests/render_options.rs",
