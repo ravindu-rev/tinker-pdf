@@ -1472,6 +1472,8 @@ container's synthesised PDF is `doc.cos().bytes()`
 | `layout/render every page of <book> at 72 dpi`, nine | pages · n × the book's | the same, every page n times a call: 12, 15, 7, 32, 9, 9, 11, 5 and 13 in the order the nine are named below | twin (CLI 84–130); floor 1 | ×5 to ×32 | built |
 | `layout/paginate and render a book at 432x648 pt, metric matching off` | pages · 3 × 7 | `pandoc-book-cover.epub` opened at the default box with Liberation Serif as a host's provider's face, paginated and every page rendered at 72 dpi, three times a call; held before it is timed to render every page through the face, reporting nothing | not in tier P's table; floor 1 | untimed | built |
 | `layout/paginate and render a book at 432x648 pt, metric matching on` | pages · 3 × 7 | the same with the document's metric matching on, each glyph its standard faces lay out fitted to its width and drawn unhinted; held as the off book is, and to draw some page otherwise than it; the planning baseline, which has no metric matching, opens the book off in its place (`paired_with`) | not in tier P's table; floor 1 | untimed | built |
+| `layout/paginate and render the justified Arabic book, auto` | pages · 3 × 7 | `justified_arabic_book("auto")`, `tests/epub_support/book.rs`'s: paragraphs of beh, hah and meem justified under `text-justify: auto` in a face with a tatweel and a `JSTF`, opened at the default box, paginated and every page rendered at 72 dpi, three times a call; held before it is timed to its seven pages, every one rendered | not in tier P's table; floor 1 | untimed | built |
+| `layout/paginate and render the justified Arabic book, inter-character` | pages · 3 × 7 | the same book under `text-justify: inter-character`, each justified line elongated by the face's `JSTF` and kashida; held as the `auto` book is, and to draw otherwise than it — alike in a build with `auto-elongation`, which sets `auto` as `inter-character` is; the planning baseline, which reads no `text-justify`, opens the `auto` book in its place (`paired_with`) | not in tier P's table; floor 1 | untimed | built |
 | `layout/open and paginate the 30-chapter book` | pages · its count | `book(30)` | not measured → ≥ 1 000 pages/s; calibrated; relation ≤ 3.3 × 10 chapters | in | built |
 | `layout/render the 30-chapter book at 72 dpi` | pages · its count | `book(30)` | not measured → ≥ 300 pages/s; calibrated; the same relation | in | built |
 | `layout/open and paginate the 10-chapter book` | pages · 2 × its count | `book(10)` | the relation's other side | ×2 | built |
@@ -1486,6 +1488,14 @@ container's synthesised PDF is `doc.cos().bytes()`
 | `layout/open each CBZ fixture, render page 1` | pages · 8 × 9 | every committed `.cbz` | the same relation | ×8 | built |
 | `layout/render each CBZ fixture's synthesised PDF` | pages · 14 × 9 | the same | its other side | ×14 | built |
 | `layout/render every page of <book> at 72 dpi, CLI`, nine | pages · the book's, 7 times for `kcc-fixed-layout` | `tpdf render` | 84–130 → 40; 2.1× | in; `kcc-fixed-layout` ×7 | built |
+
+The justified Arabic book under `auto` and under `inter-character` is
+elongation's price (FT-07e.8a, `docs/design/shaping.md`, *The price of the
+default*): the `auto-elongation` switch sets `auto` as `inter-character` is,
+so the pair prices it in one build. No run has timed the two, so the named
+machine's entry names them unmeasured and their window is *untimed*:
+FT-07e.8b takes their figures, in release and in debug, in the default and
+`bundled-fonts` builds, in the timing phase.
 
 The nine books are `calibre-book-cover`, `calibre-book-nocover`,
 `calibre-embedded-font`, `kcc-fixed-layout`, `pandoc-book-cover`,

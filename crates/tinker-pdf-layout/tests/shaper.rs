@@ -654,7 +654,9 @@ fn lay<M: Metrics>(tree: &BoxNode, provider: &M) -> tinker_pdf_layout::Layout {
 /// `inter-character` is offered the line's fifteen points of slack, its
 /// shaper takes half, the run's width takes what was taken and records the
 /// offer, and the rest is spread over the line's three spaces as before. The
-/// last line is offered nothing.
+/// last line is offered nothing. Under `auto-elongation` the `auto` run
+/// before it is offered what is left too, and, holding no marker, takes
+/// none of it, so the line is set alike.
 #[test]
 fn a_justified_line_offers_its_slack_to_the_shaper_first() {
     let provider = Justifies::new('#', |width| width / 2.0);
@@ -665,15 +667,31 @@ fn a_justified_line_offers_its_slack_to_the_shaper_first() {
     // The collapsible space the first line ends at is removed
     // (`css-text-3` §4.1.3), so the two lines' text meets there.
     assert_eq!(laid.text(), "aaaa aaaa b#bb bbbbcccc cccc cccc");
-    assert_eq!(
-        *provider.offers.borrow(),
-        vec![("b#bb bbbb".to_string(), 15.0)],
-        "one offer: the inter-character run, with the whole slack"
-    );
+    if cfg!(feature = "auto-elongation") {
+        assert_eq!(
+            *provider.offers.borrow(),
+            vec![
+                ("b#bb bbbb".to_string(), 15.0),
+                ("aaaa aaaa ".to_string(), 7.5)
+            ],
+            "two offers: the inter-character run, with the whole slack, and the \
+             auto run before it, with what is left"
+        );
+    } else {
+        assert_eq!(
+            *provider.offers.borrow(),
+            vec![("b#bb bbbb".to_string(), 15.0)],
+            "one offer: the inter-character run, with the whole slack"
+        );
+    }
     let line = first_line(&laid);
     assert_eq!(line.len(), 2);
     let (a, b) = (&line[0], &line[1]);
-    assert_eq!(a.justified, None, "an auto run is not offered");
+    if cfg!(feature = "auto-elongation") {
+        assert_eq!(a.justified, None, "the auto run took nothing");
+    } else {
+        assert_eq!(a.justified, None, "an auto run is not offered");
+    }
     assert_eq!(
         b.justified,
         Some(Justified {
@@ -695,7 +713,11 @@ fn a_justified_line_offers_its_slack_to_the_shaper_first() {
 
 /// **A shaper that declines leaves the line justified by its spaces**: the
 /// default answer, and an answer of nothing, set the line exactly as the
-/// same paragraph under `auto` sets it.
+/// same paragraph under `auto` sets it. Under `auto-elongation`, which
+/// offers `auto`'s runs too, the declining shaper is asked for both runs of
+/// the line, from its end, and the line is set as the same paragraph under
+/// `auto` is where its shaper declines; the shaper that takes takes the
+/// `auto` line's slack in its marked run, as `inter-character`'s.
 #[test]
 fn a_shaper_that_declines_leaves_the_line_justified_by_its_spaces() {
     let auto = lay(
@@ -707,8 +729,25 @@ fn a_shaper_that_declines_leaves_the_line_justified_by_its_spaces() {
         &justified_tree(&justified_parts(TextJustify::InterCharacter)),
         &declining,
     );
-    assert_eq!(declining.offers.borrow().len(), 1, "it was asked");
-    assert_eq!(declined.pages[0].runs, auto.pages[0].runs);
+    if cfg!(feature = "auto-elongation") {
+        assert_eq!(declining.offers.borrow().len(), 2, "both were asked");
+        assert_eq!(
+            first_line(&auto)[1].justified,
+            Some(Justified {
+                offered: 15.0,
+                taken: 15.0
+            }),
+            "the auto line's marked run takes its slack"
+        );
+        let spread = lay(
+            &justified_tree(&justified_parts(TextJustify::Auto)),
+            &Justifies::new('#', |_| 0.0),
+        );
+        assert_eq!(declined.pages[0].runs, spread.pages[0].runs);
+    } else {
+        assert_eq!(declining.offers.borrow().len(), 1, "it was asked");
+        assert_eq!(declined.pages[0].runs, auto.pages[0].runs);
+    }
     // `OnlyShapes` never heard of justification: the trait's default.
     let silent = lay(
         &justified_tree(&justified_parts(TextJustify::InterCharacter)),
@@ -798,8 +837,49 @@ fn a_lines_runs_are_offered_from_its_end() {
     assert!((line[0].width + line[1].width - 110.0).abs() < 1e-9);
 }
 
+/// **`auto` is offered to its shaper only under `auto-elongation`**
+/// (`docs/design/shaping.md`, *The price of the default*): H-143 rules that
+/// `auto` is justified over its spaces, so in every build the repository
+/// ships a line of `auto` runs offers its shaper nothing; the feature that
+/// prices the other answer offers each of them what is left of the line's
+/// slack, from its logical end, as `inter-character`'s runs are offered,
+/// and the provider decides whether a run joins.
+#[test]
+fn auto_is_offered_to_its_shaper_only_under_auto_elongation() {
+    let provider = Justifies::new('#', |width| width / 2.0);
+    let laid = lay(
+        &justified_tree(&justified_parts(TextJustify::Auto)),
+        &provider,
+    );
+    let line = first_line(&laid);
+    if cfg!(feature = "auto-elongation") {
+        assert_eq!(
+            *provider.offers.borrow(),
+            vec![
+                ("b#bb bbbb".to_string(), 15.0),
+                ("aaaa aaaa ".to_string(), 7.5)
+            ]
+        );
+        assert_eq!(
+            line[1].justified,
+            Some(Justified {
+                offered: 15.0,
+                taken: 7.5
+            })
+        );
+        assert_eq!(line[0].justified, None, "it took nothing");
+    } else {
+        assert!(provider.offers.borrow().is_empty(), "auto is not offered");
+        assert!(line.iter().all(|run| run.justified.is_none()));
+    }
+    assert!((line[0].width + line[1].width - 110.0).abs() < 1e-9);
+}
+
 /// An answer outside the offer is held to it: more than offered is the
-/// offer, and a negative or non-finite answer is nothing.
+/// offer, and a negative or non-finite answer is nothing — the line set over
+/// its spaces as the same paragraph under `auto` sets it, and under
+/// `auto-elongation`, which offers `auto`'s runs too, as it sets it where its
+/// shaper declines.
 #[test]
 fn an_answer_outside_the_offer_is_held_to_it() {
     let greedy = Justifies::new('#', |width| width * 3.0);
@@ -818,6 +898,25 @@ fn an_answer_outside_the_offer_is_held_to_it() {
         &justified_tree(&justified_parts(TextJustify::Auto)),
         &Justifies::new('#', |width| width),
     );
+    // Under `auto-elongation` the `auto` line is offered to its shaper too,
+    // which takes its slack in the marked run: the line over its spaces alone
+    // is the one whose shaper declines.
+    let spaces = if cfg!(feature = "auto-elongation") {
+        assert_eq!(
+            first_line(&auto)[1].justified,
+            Some(Justified {
+                offered: 15.0,
+                taken: 15.0
+            }),
+            "the auto line's marked run takes its slack"
+        );
+        lay(
+            &justified_tree(&justified_parts(TextJustify::Auto)),
+            &Justifies::new('#', |_| 0.0),
+        )
+    } else {
+        auto
+    };
     let answers: [fn(f64) -> f64; 3] = [|_| -4.0, |_| f64::NAN, |_| f64::INFINITY];
     for answer in answers {
         let provider = Justifies::new('#', answer);
@@ -825,7 +924,7 @@ fn an_answer_outside_the_offer_is_held_to_it() {
             &justified_tree(&justified_parts(TextJustify::InterCharacter)),
             &provider,
         );
-        assert_eq!(laid.pages[0].runs, auto.pages[0].runs);
+        assert_eq!(laid.pages[0].runs, spaces.pages[0].runs);
     }
 }
 

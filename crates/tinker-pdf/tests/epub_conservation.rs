@@ -620,6 +620,220 @@ fn conservation_does_not_depend_on_the_page_box() {
     assert_eq!(at_tall.extra, 0);
 }
 
+// ---- the price of elongation under `auto` (FT-07e.8a) -----------------------
+
+/// The table [`elongation_price`] writes, committed beside this file: ruling
+/// 16 puts a measured figure in data, and `docs/design/shaping.md` (*The
+/// price of the default*) names this file and the run each build's rows come
+/// from.
+const PRICE: &str = include_str!("elongation_price.tsv");
+
+/// The price table's header: the build a row was measured in, the book, and
+/// the book's pages, the bytes it is written to and their FNV-1a digest.
+const PRICE_HEADER: &str = "build\tbook\tpages\tbytes\tdigest";
+
+/// The builds the census runs in, in the table's order: the default and
+/// `bundled-fonts`, each with `auto-elongation` off and on.
+const PRICE_BUILDS: [&str; 4] = [
+    "default",
+    "default, auto-elongation",
+    "bundled-fonts",
+    "bundled-fonts, auto-elongation",
+];
+
+/// The build this binary was compiled as: one of [`PRICE_BUILDS`], read from
+/// its features.
+fn price_build() -> &'static str {
+    match (
+        cfg!(feature = "bundled-fonts"),
+        cfg!(feature = "auto-elongation"),
+    ) {
+        (false, false) => PRICE_BUILDS[0],
+        (false, true) => PRICE_BUILDS[1],
+        (true, false) => PRICE_BUILDS[2],
+        (true, true) => PRICE_BUILDS[3],
+    }
+}
+
+/// The justified books the census prices, in its order: the Arabic book
+/// under `auto` and under `inter-character`
+/// (`epub_support::book::justified_arabic_book`), and a Latin paragraph
+/// justified in the standard 14.
+const JUSTIFIED_BOOKS: [&str; 3] = [
+    "Arabic justified under auto",
+    "Arabic justified under inter-character",
+    "Latin justified in the standard 14",
+];
+
+/// The justified book [`JUSTIFIED_BOOKS`] names `name`.
+fn justified_book(name: &str) -> Vec<u8> {
+    use epub_support::book::{justified_arabic_book, styled_book};
+    match name {
+        "Arabic justified under auto" => justified_arabic_book("auto"),
+        "Arabic justified under inter-character" => justified_arabic_book("inter-character"),
+        _ => styled_book(
+            "en",
+            "p { text-align: justify }",
+            &format!("<p>{}</p>", ["justified"; 60].join(" ")),
+        ),
+    }
+}
+
+/// Every book the census writes a row for, in its order: the justified ones,
+/// then the committed ones.
+fn price_books() -> Vec<&'static str> {
+    JUSTIFIED_BOOKS.iter().chain(COMMITTED).copied().collect()
+}
+
+/// FNV-1a over `bytes`: a written book's digest, which two builds' rows
+/// compare by.
+fn digest(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// **Every justified book conserves its text, elongated or not**
+/// (`docs/design/shaping.md`, *The price of the default*): the Arabic book
+/// under `auto` and under `inter-character`, in a face with a tatweel and a
+/// `JSTF` whose priority widens the space, and a Latin paragraph in the
+/// standard 14. An extender kashida inserts stands for no text, so each book
+/// reads every character it holds and nothing else, whether its lines are
+/// elongated or spread over their spaces — the `auto` one elongated in a
+/// build with `auto-elongation`.
+#[test]
+fn every_justified_book_conserves_its_text_elongated_or_not() {
+    for name in JUSTIFIED_BOOKS {
+        let bytes = justified_book(name);
+        let doc = synthesised(name, Document::open(bytes.clone()).expect(name));
+        let verdict = conservation(&bytes, &doc);
+        assert!(verdict.source > 0, "{name} holds no text");
+        assert_eq!(
+            (verdict.conserved, verdict.extra),
+            (verdict.source, 0),
+            "{name} does not read as it is typed: {:?}",
+            verdict.divergences
+        );
+    }
+}
+
+/// **FT-07e.8a's census**: what elongation under `auto` costs, for H-143,
+/// each book's figures printed and this build's rows written to
+/// `elongation_price.tsv`, where they are committed (ruling 16), the other
+/// builds' rows kept. A row is the build, a book — each of
+/// [`JUSTIFIED_BOOKS`], then each committed one — and its pages, the bytes it
+/// is written to and their digest, so that which books a build with
+/// `auto-elongation` moves stands on the table. Nothing is timed: the time to
+/// paginate and render the Arabic book is the benchmark set's
+/// (`layout/paginate and render the justified Arabic book, auto` and `…,
+/// inter-character`). Run once in each of the four builds:
+///
+/// ```text
+/// cargo test -p tinker-pdf --test epub_conservation -- --ignored elongation_price --exact
+/// cargo test -p tinker-pdf --features auto-elongation --test epub_conservation -- --ignored elongation_price --exact
+/// cargo test -p tinker-pdf --features bundled-fonts --test epub_conservation -- --ignored elongation_price --exact
+/// cargo test -p tinker-pdf --features bundled-fonts,auto-elongation --test epub_conservation -- --ignored elongation_price --exact
+/// ```
+#[test]
+#[ignore = "the census: writes this build's rows of elongation_price.tsv, which is committed"]
+fn elongation_price() {
+    let build = price_build();
+    let mut rows: Vec<(usize, usize, String)> = Vec::new();
+    let order = |book: &str| {
+        price_books()
+            .iter()
+            .position(|listed| *listed == book)
+            .unwrap_or(usize::MAX)
+    };
+    let at = |build: &str| {
+        PRICE_BUILDS
+            .iter()
+            .position(|listed| *listed == build)
+            .unwrap_or(usize::MAX)
+    };
+    for book in price_books() {
+        let bytes = if JUSTIFIED_BOOKS.contains(&book) {
+            justified_book(book)
+        } else {
+            corpus_book(book)
+        };
+        let doc = synthesised(book, Document::open(bytes).expect(book));
+        let written = doc.cos().bytes();
+        let row = format!(
+            "{build}\t{book}\t{}\t{}\t{:016x}",
+            doc.page_count(),
+            written.len(),
+            digest(written)
+        );
+        println!("elongation-price {}", row.replace('\t', ", "));
+        rows.push((at(build), order(book), row));
+    }
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/elongation_price.tsv");
+    // The other builds' rows, as their own runs wrote them.
+    if let Ok(text) = std::fs::read_to_string(&path) {
+        for line in text.lines().skip(1).filter(|line| !line.is_empty()) {
+            let mut fields = line.split('\t');
+            let (Some(other), Some(book)) = (fields.next(), fields.next()) else {
+                continue;
+            };
+            if other != build && at(other) != usize::MAX {
+                rows.push((at(other), order(book), line.to_owned()));
+            }
+        }
+    }
+    rows.sort_by_key(|(build, book, _)| (*build, *book));
+    let mut table = format!("{PRICE_HEADER}\n");
+    for (_, _, row) in &rows {
+        table.push_str(row);
+        table.push('\n');
+    }
+    std::fs::write(&path, table).expect("the table is written beside this file");
+    println!(
+        "elongation-price: RAN, {build}, {} books",
+        price_books().len()
+    );
+}
+
+/// The committed price table is the census's: its header, and a row for
+/// every book of [`price_books`] in each of [`PRICE_BUILDS`], in the
+/// census's order, each with its pages, its bytes and a digest of sixteen
+/// hexadecimal digits.
+#[test]
+fn the_committed_price_table_is_the_censuss_shape() {
+    let mut lines = PRICE.lines();
+    assert_eq!(
+        lines.next(),
+        Some(PRICE_HEADER),
+        "the table's header is the census's"
+    );
+    let rows: Vec<Vec<&str>> = lines.map(|line| line.split('\t').collect()).collect();
+    let books = price_books();
+    assert_eq!(
+        rows.len(),
+        PRICE_BUILDS.len() * books.len(),
+        "a row for every book in every build"
+    );
+    let wanted = PRICE_BUILDS
+        .iter()
+        .flat_map(|build| books.iter().map(move |book| (*build, *book)));
+    for (row, (build, book)) in rows.iter().zip(wanted) {
+        assert_eq!(row.len(), 5, "{row:?}: five fields");
+        assert_eq!((row[0], row[1]), (build, book), "the census's order");
+        assert!(
+            row[2].parse::<u32>().is_ok_and(|pages| pages > 0),
+            "{row:?}: a count of pages"
+        );
+        assert!(
+            row[3].parse::<u64>().is_ok_and(|bytes| bytes > 0),
+            "{row:?}: a count of bytes"
+        );
+        assert!(
+            row[4].len() == 16 && u64::from_str_radix(row[4], 16).is_ok(),
+            "{row:?}: a digest of sixteen hexadecimal digits"
+        );
+    }
+}
+
 fn corpus_book(name: &str) -> Vec<u8> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests")

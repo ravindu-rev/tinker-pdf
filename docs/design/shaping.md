@@ -3255,8 +3255,66 @@ so the run's glyph-to-text correspondence is unchanged.
 H-143 rules that `auto` is justified over its spaces. FT-07e.8a measures what
 the other answer would cost with **the `auto-elongation` cargo feature** of
 `tinker-pdf-layout`, forwarded by the facade and off by default: with it on,
-`auto` on a run that joins is set as `inter-character` is. The feature
+`auto` on a run that joins is set as `inter-character` is — the line offers
+the run its slack (`flow.rs`'s `offers_its_glyphs`), and the provider
+elongates it where it joins (`tests/shaper.rs`'s
+`auto_is_offered_to_its_shaper_only_under_auto_elongation`). The feature
 changes nothing else, and no build the repository ships turns it on.
+
+**The census.** `epub_conservation.rs`'s `elongation_price` is ignored,
+prints each of its rows and `RAN`, and writes its build's rows of
+`crates/tinker-pdf/tests/elongation_price.tsv`, keeping the other builds',
+where they are committed (ruling 16) with the run, its revision and its day
+in the commit's message; `the_committed_price_table_is_the_censuss_shape`
+holds the table to the census's rows. A row is a build — the default or
+`bundled-fonts`, each with `auto-elongation` off or on, read from the
+binary's features — a book, and the book's pages, the bytes it is written to
+and their FNV-1a digest. The books are the justified Arabic book under
+`auto` and under `inter-character` (`tests/epub_support/book.rs`'s
+`justified_arabic_book`: paragraphs of fifty words of beh, hah and meem in a
+face with a tatweel and a `JSTF` whose one priority widens the space), a
+Latin paragraph justified in the standard 14, and every committed book. Each
+build's rows come from one run of it:
+
+```text
+cargo test -p tinker-pdf --test epub_conservation -- --ignored elongation_price --exact
+cargo test -p tinker-pdf --features auto-elongation --test epub_conservation -- --ignored elongation_price --exact
+cargo test -p tinker-pdf --features bundled-fonts --test epub_conservation -- --ignored elongation_price --exact
+cargo test -p tinker-pdf --features bundled-fonts,auto-elongation --test epub_conservation -- --ignored elongation_price --exact
+```
+
+**What the table finds.**
+
+- *The books whose pages move*: one, the Arabic book under `auto`, in the
+  two builds with the switch: its lines are elongated, and it is written
+  byte for byte as the same book under `inter-character` is. No committed
+  book moves, nor the Latin book or the Arabic book under
+  `inter-character`: each has one digest in all four builds, and
+  `bundled-fonts` moves none of the books.
+- *The test cases that change*: none of `epub_shaped.rs`, `epub_fallback.rs`
+  and `epub_conservation.rs` fails in any of the four builds. Three of the
+  layout crate's seam tests (`tests/shaper.rs`) answer otherwise under the
+  switch, which offers their lines' `auto` runs to the shaper too, and each
+  holds both answers:
+  `a_justified_line_offers_its_slack_to_the_shaper_first` makes a second
+  offer, to the `auto` run before the `inter-character` one, of what that
+  run left, and the run takes none of it, so the line is set alike;
+  `a_shaper_that_declines_leaves_the_line_justified_by_its_spaces` asks its
+  declining shaper twice, and its `auto` line, whose shaper takes, is
+  elongated, so the line spread over its spaces alone is the one whose
+  shaper declines; and `an_answer_outside_the_offer_is_held_to_it` holds
+  its refused answers to that line.
+- *The bytes*: the elongated book is written larger than the same book
+  spread over its spaces, in both builds alike; the table holds both.
+
+**The time** to paginate and render the book is the benchmark set's
+(MS-04): `layout/paginate and render the justified Arabic book, auto` and
+`layout/paginate and render the justified Arabic book, inter-character`,
+the second `paired_with` the first. The switch sets `auto` as
+`inter-character` is, so the pair prices it in a build without it.
+`baseline.json`'s machine entry names both unmeasured until FT-07e.8b takes
+their figures, in release and in debug, in the default and `bundled-fonts`
+builds, in the timing phase.
 
 #### What H-64's person writes for (FT-07e.10)
 
@@ -3325,10 +3383,15 @@ it gives back to every property of a shaped run.
    `tests/justify.rs`'s
    `a_run_justified_within_part_of_its_text_leaves_the_rest_as_shaped`;
    default and `bundled-fonts` builds.
-7. **FT-07e.8a, the price.** With `auto-elongation` and without it, the
-   figures committed here: the books whose pages move, the cases that change,
-   time and bytes in release and debug, in both builds; FT-07e.8b's
-   wall-clock figure in the timing phase.
+7. **FT-07e.8a, the price.** `epub_conservation.rs`'s ignored
+   `elongation_price`, its table `tests/elongation_price.tsv` held by
+   `the_committed_price_table_is_the_censuss_shape`, and
+   `every_justified_book_conserves_its_text_elongated_or_not`;
+   `tests/shaper.rs`'s
+   `auto_is_offered_to_its_shaper_only_under_auto_elongation`, and its
+   three seam tests holding the switch's answers; the layout group's two
+   justified operations, unmeasured, FT-07e.8b's figures in the timing
+   phase.
 8. **FT-07e.9, H-143 landed.** `epub_shaped.rs`
    `a_justified_arabic_paragraph_under_auto_is_set_as_ruled`: over its
    spaces.

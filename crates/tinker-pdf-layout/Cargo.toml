@@ -24,6 +24,12 @@ exclude = ["target/"]
 # default build reads no dictionary and carries none.
 default = []
 hyphenation = []
+# `text-justify: auto` on a run that joins set as `inter-character` is: the
+# line offers the run its slack for the provider's shaper to elongate
+# (`docs/design/shaping.md`, *The price of the default*). Off, and on in no
+# build the repository ships: H-143 rules that `auto` is justified over its
+# spaces, and this is the switch the other answer is priced by.
+auto-elongation = []
 
 [dependencies]
 # The one internal edge, and the sixth DAG amendment argues it in

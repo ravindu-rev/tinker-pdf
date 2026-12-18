@@ -37,6 +37,11 @@ cjk-fonts = ["tinker-pdf-font/cjk-fonts"]
 # for ruling 19's reason: they are locale data, an opt-in profile's; without
 # them `auto` is set as `manual` and counted.
 hyphenation = ["tinker-pdf-layout/hyphenation"]
+# `text-justify: auto` on a run that joins elongated as `inter-character` is
+# (`tinker-pdf-layout`'s feature of the name, docs/design/shaping.md, *The
+# price of the default*). Off, and on in no build the repository ships: H-143
+# rules that `auto` is justified over its spaces.
+auto-elongation = ["tinker-pdf-layout/auto-elongation"]
 
 [dependencies]
 tinker-pdf-cos = { workspace = true }

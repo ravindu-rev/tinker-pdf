@@ -21,6 +21,14 @@
 //! `docs/design/metric-substitution.md`); the planning baseline, which has no
 //! metric matching, opens the book off in the on one's place.
 //!
+//! The two justified operations open the justified Arabic book, paginate it
+//! and render every page, under `text-justify: auto` and under
+//! `inter-character`, whose lines the face's `JSTF` and kashida elongate
+//! (FT-07e.8a, `docs/design/shaping.md`, *The price of the default*): the
+//! `auto-elongation` feature sets `auto` as `inter-character` is, so the
+//! pair prices it in a build without it. The planning baseline, which reads
+//! no `text-justify`, times the book under `auto` in the second's place.
+//!
 //! The hyphenated book's operation needs the `hyphenation` feature's
 //! dictionaries, so the set is built with `--features hyphenation`
 //! (`docs/verification.md`, "The benches") and a build without it leaves that
@@ -159,6 +167,80 @@ fn paginate_and_render<'d>(op: &mut Op<'d>, book: &'d Book, on: bool, calls: u64
     op.iter(move || {
         for _ in 0..calls {
             black_box(render_every_page(&opened(&options)));
+        }
+    });
+}
+
+/// The justified Arabic book's pages at [`at_box`], under either
+/// `text-justify` (`inputs::justified_arabic_book`).
+const JUSTIFIED_PAGES: u32 = 7;
+
+/// The justified Arabic book under `text-justify: {justify}`, asserted to
+/// paginate to [`JUSTIFIED_PAGES`], the count `baseline.json` commits, and to
+/// render every page. The planning baseline, whose count no list commits, is
+/// held to paginate.
+fn justified_book(justify: &str) -> Book {
+    let bytes: Arc<[u8]> = inputs::store()
+        .bytes(&format!("justified-arabic-{justify}.epub"), || {
+            inputs::justified_arabic_book(justify)
+        })
+        .into();
+    let doc = Document::open_with(Arc::clone(&bytes), &at_box()).expect("the book opens");
+    let pages = doc.page_count();
+    if cfg!(tinker_planning_baseline) {
+        assert!(pages > 0, "the justified book paginates");
+    } else {
+        assert_eq!(pages, JUSTIFIED_PAGES, "the justified book's pages");
+    }
+    assert_eq!(render_every_page(&doc), pages, "it renders every page");
+    Book {
+        bytes,
+        pages: u64::from(pages),
+    }
+}
+
+/// Every page of `doc` at 72 dpi, its pixels.
+#[cfg_attr(tinker_planning_baseline, allow(dead_code))]
+fn pixels(doc: &Document) -> Vec<Vec<u8>> {
+    let options = RenderOptions::at_dpi(72.0);
+    doc.pages()
+        .into_iter()
+        .map(|page| page.render(&options).data)
+        .collect()
+}
+
+/// `book` opened at [`at_box`], paginated and every page rendered at 72 dpi,
+/// `calls` times. Under `inter-character`, held before it is timed to draw
+/// otherwise than `auto` draws the same book — alike in a build with
+/// `auto-elongation`, which sets `auto` as `inter-character` is. The planning
+/// baseline, which reads no `text-justify` and cannot express the pairing,
+/// times the `auto` book in its place.
+fn paginate_and_render_justified<'d>(
+    op: &mut Op<'d>,
+    book: &'d Book,
+    auto: Option<&'d Book>,
+    calls: u64,
+) {
+    #[cfg(not(tinker_planning_baseline))]
+    if let Some(auto) = auto {
+        let opened = |book: &Book| {
+            Document::open_with(Arc::clone(&book.bytes), &at_box()).expect("it opens")
+        };
+        let (elongated, spread) = (pixels(&opened(book)), pixels(&opened(auto)));
+        if cfg!(feature = "auto-elongation") {
+            assert!(elongated == spread, "auto is set as inter-character is");
+        } else {
+            assert!(elongated != spread, "inter-character elongates the book");
+        }
+    }
+    #[cfg(tinker_planning_baseline)]
+    let book = auto.unwrap_or(book);
+    op.per(Per::Pages(calls * book.pages));
+    op.iter(move || {
+        for _ in 0..calls {
+            black_box(render_every_page(
+                &Document::open_with(Arc::clone(&book.bytes), &at_box()).expect("it opens"),
+            ));
         }
     });
 }
@@ -318,6 +400,9 @@ fn layout(c: &mut Criterion) {
     let opened = |book: &Book| {
         Document::open_with(Arc::clone(&book.bytes), &at_box()).expect("the book opens")
     };
+
+    let justified_auto = LazyCell::new(|| justified_book("auto"));
+    let justified_inter_character = LazyCell::new(|| justified_book("inter-character"));
 
     let thirty = LazyCell::new(|| generated(30));
     let ten = LazyCell::new(|| generated(10));
@@ -502,6 +587,22 @@ fn layout(c: &mut Criterion) {
     group.operation(
         "paginate and render a book at 432x648 pt, metric matching on",
         |op| paginate_and_render(op, &pandoc_book_cover, true, 3),
+    );
+
+    // FT-07e.8a: the justified Arabic book, opened and paginated and every
+    // page rendered, under `text-justify: auto`, its lines spread over their
+    // spaces, and under `inter-character`, each justified line elongated by
+    // the face's `JSTF` and kashida. Three calls an iteration of its seven
+    // pages, as the metric-matching book beside it.
+    group.operation(
+        "paginate and render the justified Arabic book, auto",
+        |op| paginate_and_render_justified(op, &justified_auto, None, 3),
+    );
+    group.operation(
+        "paginate and render the justified Arabic book, inter-character",
+        |op| {
+            paginate_and_render_justified(op, &justified_inter_character, Some(&*justified_auto), 3)
+        },
     );
 
     // The generated books: a page a chapter, so thirty chapters against ten

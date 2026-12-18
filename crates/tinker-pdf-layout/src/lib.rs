@@ -780,8 +780,9 @@ pub struct TextRun {
     /// The extra advance applied at each space in this run.
     pub word_spacing: f64,
     /// What this run's shaper took of a justified line's slack, where it
-    /// took any: the run's `text-justify` was `inter-character`, the line
-    /// offered the run its slack, and the provider's
+    /// took any: the run's `text-justify` was `inter-character` — or `auto`,
+    /// with the `auto-elongation` feature — the line offered the run its
+    /// slack, and the provider's
     /// [`metrics::Shaper::justify`] answered (`docs/design/shaping.md`,
     /// *Justification*). The run's `width` includes what was taken; the
     /// painter asks the same question with the same offer, in the same

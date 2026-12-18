@@ -393,7 +393,10 @@ so the line reads as the book holds it, the tatweel a book types once
 `a_justified_line_is_measured_as_drawn` and
 `a_justified_run_cut_at_its_levels_is_drawn_as_measured`). A run under
 `inter-character` that does not join is justified over its spaces, and its
-element counted.
+element counted. The `auto-elongation` cargo feature, off in every build the
+repository ships, sets `auto` on a run that joins as `inter-character` is,
+which is how [design/shaping.md](../design/shaping.md) prices the other
+answer to H-143 (*The price of the default*).
 
 **The standard 14.** A run in one of the standard 14 is unshaped and one
 glyph per character, and keeps `PageBuilder::glyphs`; a piece of one that

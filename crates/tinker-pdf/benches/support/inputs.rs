@@ -2479,6 +2479,38 @@ fn hyphenated_paragraph(words: &mut Seeded) -> String {
     text
 }
 
+/// The justified Arabic book elongation's price is timed over (FT-07e.8a,
+/// `docs/design/shaping.md`, *The price of the default*), under
+/// `text-justify: {justify}`: the tests' own builder,
+/// `tests/epub_support/book.rs`'s `justified_arabic_book`, so the census that
+/// writes its pages and bytes (`epub_conservation.rs`'s `elongation_price`)
+/// and the layout group's two operations read the same bytes. Seven pages at
+/// the default box under either value, since a line is broken before it is
+/// justified.
+#[cfg(not(tinker_planning_baseline))]
+pub fn justified_arabic_book(justify: &str) -> Vec<u8> {
+    epub_support::book::justified_arabic_book(justify)
+}
+
+/// The same book on the planning baseline, whose own `tests/epub_support`
+/// builds no tatweel and no `JSTF` and has no builder of this book: the same
+/// paragraphs under the same style, in the same face without the two, which
+/// that build cannot read, since it reads no `text-justify` and spreads every
+/// justified line over its spaces. A paired run reads the head's bytes from
+/// the store in this one's place.
+#[cfg(tinker_planning_baseline)]
+pub fn justified_arabic_book(justify: &str) -> Vec<u8> {
+    use epub_support::typeface::{Face, Joining};
+    let program = Face::new("Fixture Kashida", " \u{628}\u{62D}\u{645}")
+        .with_joining(Joining { script: *b"arab" })
+        .build();
+    let attributes = format!(r#" style="text-align: justify; text-justify: {justify}""#);
+    let paragraph = ["\u{628}\u{62D}\u{645}"; 50].join(" ");
+    // The head's `epub_support::book::JUSTIFIED_PARAGRAPHS`.
+    let body = vec![paragraph; 33].join(&format!("</p><p{attributes}>"));
+    epub_support::book::faces_book_with(&[("Fixture Kashida", &program)], 24, &attributes, &body)
+}
+
 /// A book of `chapters` chapters in British English set in `hyphens: auto`
 /// (`docs/design/hyphenation.md`): [`book`]'s shape, each chapter one XHTML
 /// file holding a heading and one paragraph in Liberation Serif Regular

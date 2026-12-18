@@ -203,6 +203,41 @@ pub fn styled_book(language: &str, style: &str, body: &str) -> Vec<u8> {
     ocf_zip(&entries, &directory)
 }
 
+/// The justified Arabic book elongation's price is taken over
+/// (`docs/design/shaping.md`, *The price of the default*):
+/// [`JUSTIFIED_PARAGRAPHS`] paragraphs of fifty words of beh, hah and meem,
+/// five lines each at the default box, set at 24 px in a face with a tatweel
+/// and a `JSTF` whose one priority widens the space by up to 20 units, and
+/// justified under `text-justify: {justify}`. Under `inter-character` the
+/// face's `JSTF` and kashida take each justified line's slack, and under
+/// `auto` its spaces do, but in a build with `auto-elongation`, which sets
+/// `auto` as `inter-character` is.
+///
+/// One builder, so the census that writes its pages and bytes
+/// (`epub_conservation.rs`'s `elongation_price`) and the layout group's two
+/// operations that time it read the same bytes.
+#[must_use]
+pub fn justified_arabic_book(justify: &str) -> Vec<u8> {
+    use super::typeface::{Face, Joining, Jstf};
+    let program = Face::new("Fixture Kashida", " \u{628}\u{62D}\u{645}")
+        .with_joining(Joining { script: *b"arab" })
+        .with_tatweel(250)
+        .with_jstf(Jstf {
+            script: *b"arab",
+            widen: ' ',
+            by: 20,
+        })
+        .build();
+    let attributes = format!(r#" style="text-align: justify; text-justify: {justify}""#);
+    let paragraph = ["\u{628}\u{62D}\u{645}"; 50].join(" ");
+    let body = vec![paragraph; JUSTIFIED_PARAGRAPHS].join(&format!("</p><p{attributes}>"));
+    faces_book_with(&[("Fixture Kashida", &program)], 24, &attributes, &body)
+}
+
+/// How many paragraphs [`justified_arabic_book`] holds: seven pages of them
+/// at the default box.
+pub const JUSTIFIED_PARAGRAPHS: usize = 33;
+
 /// The words [`prose`] draws from: ASCII, so every one is in the standard 14's
 /// encoding and in any face a test supplies.
 const WORDS: [&str; 24] = [

@@ -5507,8 +5507,9 @@ impl<M: Metrics> Builder<'_, M> {
         let mut width = 0.0;
         // Beside each run: whether its spaces are justification
         // opportunities (`css-text-3` §6.4, any `text-justify` but `none`);
-        // and, for a painted run under `inter-character`, where its text is,
-        // so that its shaper can be offered the slack.
+        // and, for a painted run whose value offers its glyphs
+        // ([`offers_its_glyphs`]), where its text is, so that its shaper can
+        // be offered the slack.
         let mut spaced: Vec<bool> = Vec::new();
         let mut offers: Vec<(usize, usize, usize, usize, bool)> = Vec::new();
         // The spans the line holds, found as [`Builder::measure`] finds a
@@ -5689,7 +5690,7 @@ impl<M: Metrics> Builder<'_, M> {
                 order: pieces[*index].order,
             });
             spaced.push(style.text_justify != TextJustify::None);
-            if style.text_justify == TextJustify::InterCharacter && style.visible {
+            if offers_its_glyphs(style.text_justify) && style.visible {
                 offers.push((runs.len() - 1, span_at, lo, hi, ends_hyphenated));
             }
             width += advance;
@@ -5719,11 +5720,12 @@ impl<M: Metrics> Builder<'_, M> {
         // §6's alignment. Justification distributes the slack over the spaces
         // rather than over the characters, which is what a text engine does and
         // what `Tw` in a content stream can express — once each run whose
-        // `text-justify` is `inter-character` has been offered what is left of
-        // it, from the line's logical end, for its shaper to take by changing
-        // the run's glyphs (`docs/design/shaping.md`, *Justification*). The
-        // run's width takes what its shaper took, and the run records the
-        // offer so that the painter draws what was measured.
+        // `text-justify` offers its glyphs ([`offers_its_glyphs`]) has been
+        // offered what is left of it, from the line's logical end, for its
+        // shaper to take by changing the run's glyphs
+        // (`docs/design/shaping.md`, *Justification*). The run's width takes
+        // what its shaper took, and the run records the offer so that the
+        // painter draws what was measured.
         let mut slack = (available - width).max(0.0);
         if container.text_align == TextAlign::Justify && justify {
             for &(at, span_at, lo, hi, hyphenated_here) in offers.iter().rev() {
@@ -6954,6 +6956,20 @@ fn translate(items: &mut [Item], blocks: &mut [BlockRecord], dx: f64, dy: f64) {
     }
     for block in blocks {
         block.x += dx;
+    }
+}
+
+/// Whether a run under `justify` is offered a justified line's slack for its
+/// shaper to take by changing its glyphs ([`Shaper::justify`]):
+/// `inter-character`'s, and with the `auto-elongation` feature `auto`'s too,
+/// the provider deciding whether the run joins (`docs/design/shaping.md`,
+/// *The price of the default*). Off, `auto` is justified over its spaces, as
+/// H-143 rules.
+const fn offers_its_glyphs(justify: TextJustify) -> bool {
+    match justify {
+        TextJustify::InterCharacter => true,
+        TextJustify::Auto => cfg!(feature = "auto-elongation"),
+        TextJustify::None | TextJustify::InterWord => false,
     }
 }
 
