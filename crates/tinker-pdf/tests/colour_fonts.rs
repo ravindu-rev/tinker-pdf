@@ -4166,3 +4166,302 @@ fn the_committed_cost_table_is_the_censuss_shape() {
         }
     }
 }
+
+// ---- variable COLR (FT-06.20) ------------------------------------------------
+
+/// The committed variable `glyf` face (`crates/tinker-pdf-font/tests/variable/`):
+/// `wght`, `wdth`, `slnt` and `opsz`, its outlines varied by `gvar`.
+const VARIABLE_GLYF: &[u8] =
+    include_bytes!("../../tinker-pdf-font/tests/variable/variable-glyf.ttf");
+
+/// The palette colour the variable colour glyph is filled in.
+const VARIED_RED: [u8; 3] = [200, 0, 0];
+
+/// `face` with `extra` tables beside its own, the table directory written
+/// again in tag order with each table on four bytes and its checksum.
+fn with_tables(face: &[u8], extra: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
+    let be16 = |at: usize| u16::from_be_bytes([face[at], face[at + 1]]);
+    let be32 = |at: usize| u32::from_be_bytes([face[at], face[at + 1], face[at + 2], face[at + 3]]);
+    let mut tables: Vec<([u8; 4], Vec<u8>)> = (0..usize::from(be16(4)))
+        .map(|i| {
+            let record = 12 + 16 * i;
+            let tag: [u8; 4] = face[record..record + 4].try_into().expect("a tag");
+            let (at, len) = (be32(record + 8) as usize, be32(record + 12) as usize);
+            (tag, face[at..at + len].to_vec())
+        })
+        .collect();
+    tables.extend(extra.iter().map(|(tag, data)| (**tag, data.clone())));
+    tables.sort_by_key(|(tag, _)| *tag);
+    let count = u16::try_from(tables.len()).expect("few tables");
+    let mut out = face[0..4].to_vec();
+    out.extend_from_slice(&count.to_be_bytes());
+    let power = 1u16 << (15 - count.leading_zeros());
+    out.extend_from_slice(&(power * 16).to_be_bytes());
+    out.extend_from_slice(&(power.trailing_zeros() as u16).to_be_bytes());
+    out.extend_from_slice(&(count * 16 - power * 16).to_be_bytes());
+    let mut at = 12 + 16 * tables.len();
+    let mut body = Vec::new();
+    for (tag, data) in &tables {
+        let checksum = data
+            .chunks(4)
+            .map(|chunk| {
+                let mut word = [0u8; 4];
+                word[..chunk.len()].copy_from_slice(chunk);
+                u32::from_be_bytes(word)
+            })
+            .fold(0u32, u32::wrapping_add);
+        out.extend_from_slice(tag);
+        out.extend_from_slice(&checksum.to_be_bytes());
+        out.extend_from_slice(&u32::try_from(at).expect("small").to_be_bytes());
+        out.extend_from_slice(&u32::try_from(data.len()).expect("small").to_be_bytes());
+        body.extend_from_slice(data);
+        while body.len() % 4 != 0 {
+            body.push(0);
+        }
+        at = 12 + 16 * tables.len() + body.len();
+    }
+    out.extend_from_slice(&body);
+    out
+}
+
+/// A version 1 `COLR` written byte by byte: `glyph`'s graph a `PaintGlyph`
+/// of its own outline over a `PaintVarSolid` of palette entry 0 at alpha
+/// one half, whose `varIndexBase` of 0 names, with no `DeltaSetIndexMap`,
+/// the first row of the one subtable of the `ItemVariationStore` after it:
+/// a delta of a half, 8 192 in `F2DOT14`'s units, over one region of the
+/// face's four axes peaking at the top of `wght` — so the alpha is one at
+/// the heaviest weight and one half at the default.
+fn variable_colr(glyph: u16) -> Vec<u8> {
+    let base_list_at = 34u32;
+    let glyph_paint_at = base_list_at + 4 + 6;
+    let solid_at = glyph_paint_at + 6;
+    let store_at = solid_at + 9;
+    let mut out = Vec::new();
+    out.extend_from_slice(&1u16.to_be_bytes()); // version
+    out.extend_from_slice(&0u16.to_be_bytes()); // no version 0 records
+    out.extend_from_slice(&0u32.to_be_bytes());
+    out.extend_from_slice(&0u32.to_be_bytes());
+    out.extend_from_slice(&0u16.to_be_bytes());
+    out.extend_from_slice(&base_list_at.to_be_bytes());
+    out.extend_from_slice(&0u32.to_be_bytes()); // no LayerList
+    out.extend_from_slice(&0u32.to_be_bytes()); // no ClipList
+    out.extend_from_slice(&0u32.to_be_bytes()); // no DeltaSetIndexMap
+    out.extend_from_slice(&store_at.to_be_bytes());
+    // BaseGlyphList: one record.
+    out.extend_from_slice(&1u32.to_be_bytes());
+    out.extend_from_slice(&glyph.to_be_bytes());
+    out.extend_from_slice(&(glyph_paint_at - base_list_at).to_be_bytes());
+    // PaintGlyph, its child right after it.
+    out.push(10);
+    out.extend_from_slice(&[0, 0, 6]);
+    out.extend_from_slice(&glyph.to_be_bytes());
+    // PaintVarSolid: entry 0, alpha 0.5, varIndexBase 0.
+    out.push(3);
+    out.extend_from_slice(&0u16.to_be_bytes());
+    out.extend_from_slice(&8_192i16.to_be_bytes());
+    out.extend_from_slice(&0u32.to_be_bytes());
+    // ItemVariationStore: format 1, the region list at 12, one subtable at 40.
+    out.extend_from_slice(&1u16.to_be_bytes());
+    out.extend_from_slice(&12u32.to_be_bytes());
+    out.extend_from_slice(&1u16.to_be_bytes());
+    out.extend_from_slice(&40u32.to_be_bytes());
+    // The region list: four axes, one region, `wght` peaking at its top and
+    // the others at no peak, which leaves them out of its scalar.
+    out.extend_from_slice(&4u16.to_be_bytes());
+    out.extend_from_slice(&1u16.to_be_bytes());
+    for (start, peak, end) in [
+        (0i16, 16_384i16, 16_384i16),
+        (0, 0, 0),
+        (0, 0, 0),
+        (0, 0, 0),
+    ] {
+        for value in [start, peak, end] {
+            out.extend_from_slice(&value.to_be_bytes());
+        }
+    }
+    // The subtable: one item, one 16-bit column naming region 0.
+    out.extend_from_slice(&1u16.to_be_bytes());
+    out.extend_from_slice(&1u16.to_be_bytes());
+    out.extend_from_slice(&1u16.to_be_bytes());
+    out.extend_from_slice(&0u16.to_be_bytes());
+    out.extend_from_slice(&8_192i16.to_be_bytes());
+    out
+}
+
+/// The committed variable face with [`variable_colr`] drawing its `I`, in a
+/// one-entry palette of [`VARIED_RED`].
+fn variable_colour_face() -> Vec<u8> {
+    let sfnt = Sfnt::parse(VARIABLE_GLYF).expect("the committed face");
+    let i = sfnt.glyph_for_char('I').expect("the face covers I");
+    let [r, g, b] = VARIED_RED;
+    with_tables(
+        VARIABLE_GLYF,
+        &[
+            (b"COLR", variable_colr(i)),
+            (b"CPAL", cpal(&[vec![[r, g, b, 255]]])),
+        ],
+    )
+}
+
+/// A page drawing `I` through `colour` at 100 points from (50, 50) on a page
+/// of 200 by 200, rendered a point a pixel.
+fn variable_page<'a>(sfnt: &'a Sfnt<'a>, colour: &'a ColourFace<'a>) -> Bitmap {
+    let mut builder = DocumentBuilder::new();
+    assert!(colour.register(&mut builder, b"C0", b"VariableColour"));
+    let mut content = Vec::new();
+    assert!(write_run(
+        &mut builder,
+        &mut content,
+        &Run {
+            font: b"C0",
+            shaper: Shaper::new(sfnt),
+            size: 100.0,
+            matrix: [1.0, 0.0, 0.0, 1.0, 50.0, 50.0],
+            text: "I",
+            direction: BaseDirection::LeftToRight,
+            colour: Some(colour),
+        },
+    ));
+    assert!(colour.warnings().is_empty(), "{:?}", colour.warnings());
+    builder.add_page(200.0, 200.0, |page| page.raw(&content));
+    let bytes = built("a variable colour glyph", builder);
+    Document::open(bytes)
+        .expect("it opens")
+        .page(0)
+        .expect("a page")
+        .render(&RenderOptions::default())
+}
+
+/// The pixels a page inked, `(x0, y0, x1, y1)` inclusive, y downward.
+fn inked(bitmap: &Bitmap) -> Option<(u32, u32, u32, u32)> {
+    let mut extent: Option<(u32, u32, u32, u32)> = None;
+    for y in 0..bitmap.height {
+        for x in 0..bitmap.width {
+            let at = y as usize * bitmap.stride + x as usize * bitmap.components();
+            if bitmap.data[at..at + bitmap.components()]
+                .iter()
+                .any(|v| *v != 255)
+            {
+                extent = Some(match extent {
+                    None => (x, y, x, y),
+                    Some((x0, y0, x1, y1)) => (x0.min(x), y0.min(y), x1.max(x), y1.max(y)),
+                });
+            }
+        }
+    }
+    extent
+}
+
+/// Whether the inked pixels are those an outline whose box is `bounds`, in
+/// the face's thousand units an em, covers drawn at 100 points from (50,
+/// 50) on a page 200 points tall: each edge within a pixel of where the box
+/// puts it.
+fn inks_box(bitmap: &Bitmap, bounds: (f64, f64, f64, f64)) -> bool {
+    let (bx0, by0, bx1, by1) = bounds;
+    let s = 0.1;
+    let expected = (
+        50.0 + bx0 * s,
+        200.0 - (50.0 + by1 * s),
+        50.0 + bx1 * s,
+        200.0 - (50.0 + by0 * s),
+    );
+    let Some((x0, y0, x1, y1)) = inked(bitmap) else {
+        return false;
+    };
+    let near = |pixel: u32, edge: f64, last: bool| {
+        let at = if last {
+            edge.ceil() - 1.0
+        } else {
+            edge.floor()
+        };
+        (f64::from(pixel) - at).abs() <= 1.0
+    };
+    near(x0, expected.0, false)
+        && near(y0, expected.1, false)
+        && near(x1, expected.2, true)
+        && near(y1, expected.3, true)
+}
+
+/// Whether some pixel of `bitmap` is exactly `colour`.
+fn has_pixel(bitmap: &Bitmap, colour: [u8; 3]) -> bool {
+    bitmap
+        .data
+        .chunks_exact(bitmap.components())
+        .any(|pixel| pixel[..3] == colour)
+}
+
+/// **A variable colour glyph draws at its instance** (FT-06.20,
+/// `docs/design/colour-fonts.md`, *COLR version 1*): the committed variable
+/// face, given a `COLR` whose `I` is its own outline filled by a
+/// `PaintVarSolid` whose alpha is one half at the default and one at the
+/// heaviest weight, drawn through a `ColourFace` at the face's Black named
+/// instance, fills the `I` in the palette's colour at full alpha and inks
+/// the box of the `I` the face's `gvar` moves to that instance — not the
+/// default's, which is narrower — while at the default instance the page
+/// draws, to the byte, as the face drawn at no instance does, its alpha
+/// one half. A named instance the face does not have is refused.
+#[test]
+fn a_variable_colour_glyph_draws_at_its_instance() {
+    use tinker_pdf::FontInstance;
+    use tinker_pdf_font::glyf;
+    use tinker_pdf_font::variation::gvar::Gvar;
+    use tinker_pdf_font::variation::DesignSpace;
+
+    let face = variable_colour_face();
+    let sfnt = Sfnt::parse(&face).expect("an sfnt");
+    let i = sfnt.glyph_for_char('I').expect("I");
+    let at_none = ColourFace::new(&sfnt, PaletteChoice::Default);
+    let plain = variable_page(&sfnt, &at_none);
+    let default = ColourFace::new(&sfnt, PaletteChoice::Default)
+        .at(&FontInstance::default())
+        .expect("the default instance");
+    assert_eq!(
+        variable_page(&sfnt, &default).data,
+        plain.data,
+        "the default instance draws as no instance does"
+    );
+    assert!(
+        !has_pixel(&plain, VARIED_RED),
+        "alpha one half at the default"
+    );
+
+    let black = ColourFace::new(&sfnt, PaletteChoice::Default)
+        .at(&FontInstance::Named(3))
+        .expect("the Black instance");
+    let drawn = variable_page(&sfnt, &black);
+    assert!(
+        has_pixel(&drawn, VARIED_RED),
+        "alpha one at the heaviest weight"
+    );
+
+    let space = DesignSpace::read(&sfnt).expect("a design space");
+    let location = space
+        .location(&FontInstance::Named(3))
+        .expect("the location");
+    let gvar = Gvar::read(&sfnt, &space).expect("gvar reads");
+    let varied = glyf::outline_at(&sfnt, i, gvar.as_ref(), &location)
+        .expect("an outline")
+        .bounds()
+        .expect("a box");
+    let written = glyf::outline(&sfnt, i)
+        .expect("an outline")
+        .bounds()
+        .expect("a box");
+    assert!(
+        inks_box(&drawn, varied),
+        "{:?} against the instance's {varied:?}",
+        inked(&drawn)
+    );
+    assert!(
+        !inks_box(&drawn, written),
+        "the default's box {written:?} reads as the instance's"
+    );
+    assert!(inks_box(&plain, written), "{:?}", inked(&plain));
+
+    assert!(
+        ColourFace::new(&sfnt, PaletteChoice::Default)
+            .at(&FontInstance::Named(99))
+            .is_none(),
+        "no such instance"
+    );
+}

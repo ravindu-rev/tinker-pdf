@@ -10,6 +10,8 @@
 //! `fuzz/corpus/sfnt` seeds the `sfnt` target starts from
 //! (`write_the_fuzz_seeds`), so the seeds and the fixtures cannot drift.
 
+mod variable_support;
+
 use tinker_pdf_filters::{crc32, GzipError};
 use tinker_pdf_font::cbdt::{MAX_COMPONENTS, MAX_COMPONENT_DEPTH};
 use tinker_pdf_font::colr::{
@@ -3758,4 +3760,217 @@ fn write_the_fuzz_seeds() {
     for name in SEEDS {
         std::fs::write(base.join(name), seed_bytes(name)).expect("the corpus directory is there");
     }
+}
+
+// ---- variable COLR (FT-06.20) ------------------------------------------------
+
+/// `table`, a version 1 `COLR` with no variation data, given the
+/// `DeltaSetIndexMap` `map` and the `ItemVariationStore` `store` after its
+/// tables, the header's two offsets naming them; an empty one is named by
+/// no offset.
+fn with_variations(mut table: Vec<u8>, map: &[u8], store: &[u8]) -> Vec<u8> {
+    let mut place = |bytes: &[u8], at: usize| {
+        if bytes.is_empty() {
+            return;
+        }
+        let offset = u32::try_from(table.len()).expect("a small table");
+        table[at..at + 4].copy_from_slice(&offset.to_be_bytes());
+        table.extend_from_slice(bytes);
+    };
+    place(map, 26);
+    place(store, 30);
+    table
+}
+
+/// **Variable paint values take their deltas** (FT-06.20, *COLR table and
+/// OpenType Font Variations*): a `VarLinearGradient` whose `VarColorLine`
+/// stops vary, and a `PaintVarTransform`, read from a table whose
+/// `ItemVariationStore` holds one subtable over two regions of one axis —
+/// its top half peaking at its maximum, its bottom half at its minimum — and
+/// whose `DeltaSetIndexMap` sends each field's variation index, its table's
+/// `varIndexBase` plus the field's place in its format, to a delta set or to
+/// none. At two instances each stop's offset and alpha, the gradient's first
+/// point and its second's `y`, and the transform's `xx` and `dx` are what
+/// they are written as plus the delta the test computes from the store's
+/// regions and rows by the overview's algorithm (`variable_support::spec`),
+/// each in its field's own units; every field the map sends to no delta set
+/// is as written; and at the default every field is as written. Without the
+/// map each index is a delta-set index's outer and inner halves, and a store
+/// the header names that does not read is warned and moves nothing.
+#[test]
+fn variable_paint_values_take_their_deltas() {
+    use tinker_pdf_font::variation::Location;
+    use variable_support::{index_map, item_store, spec, DataSpec, RegionSpec};
+
+    let regions: Vec<RegionSpec> = vec![vec![(0, 16_384, 16_384)], vec![(-16_384, -16_384, 0)]];
+    // A row a delta set, a column a region; long words, for the `Fixed`s.
+    let data = DataSpec {
+        regions: vec![0, 1],
+        word_count: 2,
+        long_words: true,
+        rows: vec![
+            vec![-4_096, 2_048],     // 0: the first stop's offset
+            vec![1_000, -3_000],     // 1: both stops' alpha
+            vec![120, -60],          // 2: x0
+            vec![-30, 45],           // 3: y1
+            vec![16_000, -8_000],    // 4: the affine's xx
+            vec![655_360, -327_680], // 5: the affine's dx
+        ],
+    };
+    let store = item_store(1, &regions, &[Some(data.clone())]);
+    // Variation indices: the stops' from 0, two a stop; the gradient's from
+    // 4, six; the affine's from 10, six.
+    const NONE: (u32, u32) = (0xFFFF, 0xFFFF);
+    let rows = |row: u32| (0, row);
+    let map_entries = [
+        rows(0),
+        rows(1),
+        NONE,
+        rows(1),
+        rows(2),
+        NONE,
+        NONE,
+        rows(3),
+        NONE,
+        NONE,
+        rows(4),
+        NONE,
+        NONE,
+        NONE,
+        rows(5),
+        NONE,
+    ];
+    let map = index_map(0, 4, 16, &map_entries);
+
+    let line = Line {
+        extend: 0,
+        stops: vec![(0, 0, 16_384, 0), (16_384, 1, 16_384, 2)],
+    };
+    let points = [10, 20, 300, 40, 10, 400];
+    let matrix = [65_536, 0, 0, 65_536, 0, 0];
+    let table = colr_v1(
+        &[
+            (
+                1,
+                P::Linear {
+                    line,
+                    points,
+                    var: Some(4),
+                },
+            ),
+            (
+                2,
+                P::Transform {
+                    matrix,
+                    var: Some(10),
+                    paint: boxed(solid(0, 16_384)),
+                },
+            ),
+        ],
+        &[],
+    );
+    let mapped = with_variations(table.clone(), &map, &store);
+    let colr = Colr::parse(&mapped).expect("a version 1 table");
+    assert!(colr.warnings().is_empty(), "{:?}", colr.warnings());
+    let gradient = colr.paint_graph(1).expect("a graph");
+    let transform = colr.paint_graph(2).expect("a graph");
+    let root = |graph: &tinker_pdf_font::colr::PaintGraph| {
+        graph.paint(graph.root()).expect("a root").clone()
+    };
+    let (gradient, transform) = (root(&gradient), root(&transform));
+    let Paint::LinearGradient { line: read, .. } = &gradient else {
+        panic!("a linear gradient: {gradient:?}");
+    };
+
+    // What a row adds at a coordinate, in its field's units.
+    let delta =
+        |row: usize, at: i16| spec::item_delta(&regions, &data, row, &[at]) as f64 / 65_536.0;
+    for at in [8_192_i16, -16_384] {
+        let deltas = colr.deltas_at(&Location::new(vec![at]));
+        let stops: Vec<[f64; 2]> = read
+            .stops
+            .iter()
+            .map(|stop| stop.fields_at(Some(&deltas)))
+            .collect();
+        assert_eq!(
+            stops,
+            [
+                [0.0 + delta(0, at), 16_384.0 + delta(1, at)],
+                [16_384.0, 16_384.0 + delta(1, at)],
+            ],
+            "the stops at {at}"
+        );
+        assert_eq!(
+            gradient.fields_at(Some(&deltas)),
+            [
+                10.0 + delta(2, at),
+                20.0,
+                300.0,
+                40.0 + delta(3, at),
+                10.0,
+                400.0,
+            ],
+            "the gradient's points at {at}"
+        );
+        assert_eq!(
+            transform.fields_at(Some(&deltas)),
+            [
+                65_536.0 + delta(4, at),
+                0.0,
+                0.0,
+                65_536.0,
+                0.0 + delta(5, at),
+                0.0,
+            ],
+            "the affine at {at}"
+        );
+        // Every delta the test expects moves its field.
+        assert!((0..6).all(|row| delta(row, at) != 0.0), "{at}");
+    }
+    let default = colr.deltas_at(&Location::new(vec![0]));
+    assert_eq!(
+        gradient.fields_at(Some(&default)),
+        gradient.fields_at(None),
+        "the default"
+    );
+    assert_eq!(gradient.fields_at(None), points.map(f64::from));
+    assert_eq!(transform.fields_at(None), matrix.map(f64::from));
+
+    // With no map an index is its own delta-set index: 0 to 5 are the
+    // rows, and the indices past them name no row and move nothing.
+    let direct = with_variations(table.clone(), &[], &store);
+    let colr = Colr::parse(&direct).expect("a version 1 table");
+    let deltas = colr.deltas_at(&Location::new(vec![8_192]));
+    let graph = colr.paint_graph(1).expect("a graph");
+    let paint = root(&graph);
+    let Paint::LinearGradient { line: read, .. } = &paint else {
+        panic!("a linear gradient");
+    };
+    let at = 8_192;
+    assert_eq!(
+        read.stops[1].fields_at(Some(&deltas)),
+        [16_384.0 + delta(2, at), 16_384.0 + delta(3, at)]
+    );
+    assert_eq!(
+        paint.fields_at(Some(&deltas)),
+        [
+            10.0 + delta(4, at),
+            20.0 + delta(5, at),
+            300.0,
+            40.0,
+            10.0,
+            400.0
+        ]
+    );
+
+    // A store the header names past the table is warned and moves nothing.
+    let mut refused = table;
+    let past = u32::try_from(refused.len() + 64).expect("small");
+    refused[30..34].copy_from_slice(&past.to_be_bytes());
+    let colr = Colr::parse(&refused).expect("a version 1 table");
+    assert_eq!(colr.warnings(), [ColrWarning::VariationsRefused]);
+    let deltas = colr.deltas_at(&Location::new(vec![8_192]));
+    let graph = colr.paint_graph(1).expect("a graph");
+    let paint = root(&graph);
+    assert_eq!(paint.fields_at(Some(&deltas)), points.map(f64::from));
 }

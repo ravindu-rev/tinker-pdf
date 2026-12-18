@@ -69,12 +69,14 @@ use tinker_pdf_cos::build::{
 use tinker_pdf_cos::{jpeg_shape, png_image, tiff_image, ArchivalPart};
 use tinker_pdf_filters::Limits;
 use tinker_pdf_font::colr::{
-    f2dot14, fixed, ClipBox, ColourLine, ColrWarning, CompositeMode, Extend, Paint, PaintGraph,
-    PaintId,
+    ClipBox, ColourLine, ColrDeltas, ColrWarning, CompositeMode, Extend, Paint, PaintGraph, PaintId,
 };
+use tinker_pdf_font::variation::gvar::Gvar;
+use tinker_pdf_font::variation::metrics::Hvar;
+use tinker_pdf_font::variation::{DesignSpace, Instance as FontInstance, Location};
 use tinker_pdf_font::{
-    glyf, CbdtImage, CbdtRefusal, Cff, ColourBitmaps, ColourIndex, Colr, Cpal, Graphic, Layer,
-    LayerColour, Outline, PaletteChoice, Sbix, SbixRefusal, Segment, Sfnt, StrikeChoice,
+    glyf, CbdtImage, CbdtRefusal, Cff, Cff2, ColourBitmaps, ColourIndex, Colr, Cpal, Graphic,
+    Layer, LayerColour, Outline, PaletteChoice, Sbix, SbixRefusal, Segment, Sfnt, StrikeChoice,
     SvgRefusal, SvgTable,
 };
 use tinker_pdf_svg::{transform, Spread};
@@ -85,6 +87,8 @@ use crate::epub::svg::{bisect, fold};
 const GLYF: u32 = u32::from_be_bytes(*b"glyf");
 /// `CFF `, whose outlines an `OTTO` face carries.
 const CFF: u32 = u32::from_be_bytes(*b"CFF ");
+/// `CFF2`, whose outlines a variable `OTTO` face carries.
+const CFF2: u32 = u32::from_be_bytes(*b"CFF2");
 /// `COLR`.
 const COLR: u32 = u32::from_be_bytes(*b"COLR");
 /// `CPAL`.
@@ -350,6 +354,24 @@ pub struct ColourFace<'a> {
     images: RefCell<BTreeMap<BitmapKey<'a>, Registered>>,
     /// What drawing its glyphs met, each once, in the order met.
     warnings: RefCell<Vec<ColourWarning>>,
+    /// The instance its colour glyphs are drawn at ([`ColourFace::at`]), or
+    /// `None` for the outlines and values as written.
+    at: Option<AtInstance<'a>>,
+}
+
+/// Where a face's colour glyphs are drawn at an instance of their design
+/// space ([`ColourFace::at`]): its normalized coordinates, and the tables
+/// that vary there, each read once.
+struct AtInstance<'a> {
+    location: Location,
+    /// `COLR`'s variation data at the location.
+    deltas: Option<ColrDeltas<'a>>,
+    /// `gvar`, where the face's outlines are in `glyf` and vary.
+    gvar: Option<Gvar<'a>>,
+    /// `CFF2`, where the face's outlines are in it.
+    cff2: Option<Cff2<'a>>,
+    /// `HVAR`, where the face has one.
+    hvar: Option<Hvar<'a>>,
 }
 
 /// What registering a bitmap graphic came to: the image, or why there is
@@ -464,7 +486,103 @@ impl<'a> ColourFace<'a> {
             blends: RefCell::new(BTreeSet::new()),
             images: RefCell::new(BTreeMap::new()),
             warnings: RefCell::new(Vec::new()),
+            at: None,
         }
+    }
+
+    /// The same face, its colour glyphs drawn at `instance` of its design
+    /// space (`docs/design/colour-fonts.md`, *COLR version 1*): each variable
+    /// paint's, colour stop's and clip box's fields with their deltas there,
+    /// read from `COLR`'s item variation store through its delta-set index
+    /// map at the instance's normalized coordinates, and each outline a
+    /// paint, a layer or a plain glyph draws, and each glyph's advance, the
+    /// instance's — `gvar`'s or `CFF2`'s outlines, and `HVAR`'s advances or,
+    /// in a `glyf` face with no `HVAR`, the phantom points', rounded to whole
+    /// font units as a static instance rounds them. The coordinates are the
+    /// ones FT-05 normalizes for [`DocumentBuilder::add_embedded_font_at`],
+    /// so a face's colour glyphs and its outline glyphs are drawn at one
+    /// instance; a face that does not vary is its own instance.
+    ///
+    /// `None` where the face's design space or a variation table a drawing
+    /// reads is refused, or `instance` names an instance the face does not
+    /// have, as the builder refuses such a face.
+    #[must_use]
+    pub fn at(mut self, instance: &FontInstance) -> Option<ColourFace<'a>> {
+        let space = DesignSpace::read(self.sfnt).ok()?;
+        let location = space.location(instance).ok()?;
+        if !space.is_variable() {
+            return Some(self);
+        }
+        let colr_refused = self
+            .colr
+            .as_ref()
+            .is_some_and(|colr| colr.warnings().contains(&ColrWarning::VariationsRefused));
+        if colr_refused {
+            return None;
+        }
+        self.at = Some(AtInstance {
+            deltas: self.colr.as_ref().map(|colr| colr.deltas_at(&location)),
+            gvar: Gvar::read(self.sfnt, &space).ok()?,
+            cff2: match self.sfnt.table(CFF2) {
+                Some(table) if self.sfnt.table(GLYF).is_none() => Some(Cff2::parse(table).ok()?),
+                _ => None,
+            },
+            hvar: Hvar::read(self.sfnt, &space).ok()?,
+            location,
+        });
+        Some(self)
+    }
+
+    /// `COLR`'s variation data at the instance the face is drawn at, `None`
+    /// where it is drawn at none.
+    fn deltas(&self) -> Option<&ColrDeltas<'a>> {
+        self.at.as_ref().and_then(|at| at.deltas.as_ref())
+    }
+
+    /// A glyph's outline in font units, at the instance the face is drawn at
+    /// where it is drawn at one: `glyf`'s moved by `gvar`, a glyph whose
+    /// variation data is refused at its default, as `glyf::outline_at` asks,
+    /// and `CFF2`'s blended; a `CFF ` face's as written. At no instance, as
+    /// written ([`outline_of`]).
+    fn outline(&self, glyph: u16) -> Option<Outline> {
+        let Some(at) = &self.at else {
+            return outline_of(self.sfnt, glyph);
+        };
+        if self.sfnt.table(GLYF).is_some() {
+            return glyf::outline_at(self.sfnt, glyph, at.gvar.as_ref(), &at.location)
+                .ok()
+                .or_else(|| glyf::outline(self.sfnt, glyph));
+        }
+        if let Some(cff2) = &at.cff2 {
+            return cff2.outline_at(glyph, &at.location).ok();
+        }
+        outline_of(self.sfnt, glyph)
+    }
+
+    /// A glyph's advance in font units: `hmtx`'s, or at the instance the face
+    /// is drawn at, `HVAR`'s there or, in a `glyf` face with no `HVAR`, its
+    /// phantom points', rounded to whole font units, `floor(v + ½)`, as a
+    /// static instance writes it (`docs/design/variable-fonts.md`, "The
+    /// numeric model", 9).
+    fn advance(&self, glyph: u16) -> f64 {
+        let written = || self.sfnt.advance(glyph).map_or(0.0, f64::from);
+        let Some(at) = &self.at else {
+            return written();
+        };
+        let varied = match &at.hvar {
+            Some(hvar) => hvar
+                .advance_at(self.sfnt, glyph, &at.location)
+                .ok()
+                .flatten(),
+            None if at.gvar.is_some() => {
+                glyf::phantom_points_at(self.sfnt, glyph, at.gvar.as_ref(), &at.location)
+                    .ok()
+                    .map(|p| p[1][0].saturating_sub(p[0][0]))
+            }
+            None => None,
+        };
+        // A whole number of font units well inside an `f64`'s exact range.
+        varied.map_or_else(written, |advance| advance.round() as f64)
     }
 
     /// The same face, each bitmap glyph drawn at the strike `strike` picks
@@ -533,7 +651,7 @@ impl<'a> ColourFace<'a> {
                 continue;
             }
             let drawn = self.procedure(builder, resource, glyph);
-            let advance = self.sfnt.advance(glyph).map_or(0.0, f64::from);
+            let advance = self.advance(glyph);
             let added = builder.add_colour_glyph(
                 resource,
                 &ColourGlyph {
@@ -740,7 +858,7 @@ impl<'a> ColourFace<'a> {
             Bitmap::Graphic(found.graphic, found.data),
         )?;
         let scale = f64::from(self.sfnt.units_per_em.max(1)) / f64::from(ppem);
-        let outline = outline_of(self.sfnt, glyph).filter(|o| !o.is_empty());
+        let outline = self.outline(glyph).filter(|o| !o.is_empty());
         let (x, y) = outline
             .as_ref()
             .and_then(Outline::bounds)
@@ -998,7 +1116,7 @@ impl<'a> ColourFace<'a> {
     /// The glyph's outline, filled in whatever colour the text is shown in.
     fn plain(&self, glyph: u16) -> Drawn {
         let mut content = Vec::new();
-        let Some(outline) = outline_of(self.sfnt, glyph).filter(|o| !o.is_empty()) else {
+        let Some(outline) = self.outline(glyph).filter(|o| !o.is_empty()) else {
             return Drawn {
                 content,
                 bbox: None,
@@ -1030,7 +1148,7 @@ impl<'a> ColourFace<'a> {
         let mut content = Vec::new();
         let mut bbox: Option<[f64; 4]> = None;
         for layer in layers {
-            let Some(outline) = outline_of(self.sfnt, layer.glyph).filter(|o| !o.is_empty()) else {
+            let Some(outline) = self.outline(layer.glyph).filter(|o| !o.is_empty()) else {
                 continue;
             };
             content.extend_from_slice(b"q\n");
@@ -1071,12 +1189,14 @@ impl<'a> ColourFace<'a> {
                 warning: *warning,
             });
         }
-        let survey = Survey::of(graph, self.sfnt);
+        let survey = Survey::of(graph, self);
         if survey.nested(graph.root()) > MAX_NESTED_FORMS {
             self.warn(ColourWarning::GraphTooLarge { glyph });
             return None;
         }
-        let clip = colr.clip_box(glyph).map(clip_rect);
+        let clip = colr
+            .clip_box(glyph)
+            .map(|clip| clip_rect(clip, self.deltas()));
         let bounds = match clip {
             Some(rect) => Some(rect),
             None if survey.bounded(graph.root()) => survey.extent(graph.root()),
@@ -1205,7 +1325,7 @@ struct Survey {
 impl Survey {
     /// Surveys every node a path from the root reaches, each once, children
     /// before parents.
-    fn of(graph: &PaintGraph, sfnt: &Sfnt<'_>) -> Survey {
+    fn of(graph: &PaintGraph, face: &ColourFace<'_>) -> Survey {
         let mut survey = Survey {
             parents: BTreeMap::new(),
             exposed: BTreeMap::new(),
@@ -1260,7 +1380,7 @@ impl Survey {
                 | Paint::RadialGradient { .. }
                 | Paint::SweepGradient { .. } => (true, false, None),
                 Paint::Glyph { glyph, .. } => {
-                    let outline = outline_of(sfnt, *glyph).as_ref().and_then(box_of);
+                    let outline = face.outline(*glyph).as_ref().and_then(box_of);
                     (false, true, outline)
                 }
                 Paint::Layers(_) => (
@@ -1303,7 +1423,7 @@ impl Survey {
                 // The transform family: the child's, through the transform.
                 _ => {
                     let child = children.first().copied();
-                    let extent = match (child, transform_of(paint)) {
+                    let extent = match (child, transform_of(paint, face.deltas())) {
                         (Some(child), Some(matrix)) => {
                             child_extent(&survey, &child).map(|rect| mapped(matrix, rect))
                         }
@@ -1450,11 +1570,15 @@ impl Walk<'_, '_> {
                     self.paint(out, layer, clip);
                 }
             }
-            Paint::Solid { colour, alpha, .. } => self.solid(out, *colour, *alpha, clip),
+            Paint::Solid { colour, .. } => {
+                // Its one field, the alpha, at the instance the face is
+                // drawn at.
+                let alpha = paint.fields_at(self.face.deltas())[0];
+                self.solid(out, *colour, alpha, clip);
+            }
             Paint::Glyph { glyph, paint } => {
                 let child = *paint;
-                let Some(outline) = outline_of(self.face.sfnt, *glyph).filter(|o| !o.is_empty())
-                else {
+                let Some(outline) = self.face.outline(*glyph).filter(|o| !o.is_empty()) else {
                     // An empty outline clips everything away.
                     return;
                 };
@@ -1487,7 +1611,7 @@ impl Walk<'_, '_> {
                 let Some(child) = child else {
                     return;
                 };
-                let matrix = transform_of(transformed);
+                let matrix = transform_of(transformed, self.face.deltas());
                 let inverse = matrix.and_then(transform::invert);
                 let (Some(matrix), Some(inverse)) = (matrix, inverse) else {
                     self.face
@@ -1509,13 +1633,15 @@ impl Walk<'_, '_> {
         &mut self,
         out: &mut Vec<u8>,
         colour: ColourIndex,
-        alpha: i16,
+        alpha: f64,
         clip: Option<[f64; 4]>,
     ) {
         let Some(rect) = clip else {
             return;
         };
-        let paint_alpha = f2dot14(alpha).clamp(0.0, 1.0);
+        // `alpha` is the `F2DOT14`'s integer, at the instance the face is
+        // drawn at.
+        let paint_alpha = (alpha / 16384.0).clamp(0.0, 1.0);
         let (components, entry_alpha) = match colour {
             ColourIndex::Foreground => (None, 1.0),
             ColourIndex::Palette(entry) => {
@@ -1592,10 +1718,12 @@ impl Walk<'_, '_> {
                 });
                 return None;
             };
+            // The `F2DOT14`s' integers, at the instance the face is drawn at.
+            let [offset, alpha] = stop.fields_at(self.face.deltas()).map(|raw| raw / 16384.0);
             stops.push(LineStop {
-                offset: f2dot14(stop.offset),
+                offset,
                 rgb: [rgba.red, rgba.green, rgba.blue],
-                alpha: f64::from(rgba.alpha) / 255.0 * f2dot14(stop.alpha).clamp(0.0, 1.0),
+                alpha: f64::from(rgba.alpha) / 255.0 * alpha.clamp(0.0, 1.0),
             });
         }
         // A stable sort: stops of one offset keep the font's order, which
@@ -1657,7 +1785,7 @@ impl Walk<'_, '_> {
             self.face.warn(ill_formed);
             return;
         }
-        let Some(geometry) = Geometry::of(paint, &line, region) else {
+        let Some(geometry) = Geometry::of(paint, &line, region, self.face.deltas()) else {
             self.face.warn(ill_formed);
             return;
         };
@@ -2161,9 +2289,16 @@ enum Geometry {
 }
 
 impl Geometry {
-    /// The shading that paints `paint` across `region` with `line`, or `None`
-    /// where the chapter calls the gradient ill-formed.
-    fn of(paint: &Paint, line: &Line, region: [f64; 4]) -> Option<Geometry> {
+    /// The shading that paints `paint` across `region` with `line`, its
+    /// fields at the instance `deltas` reads where the face is drawn at one
+    /// ([`Paint::fields_at`]), or `None` where the chapter calls the gradient
+    /// ill-formed.
+    fn of(
+        paint: &Paint,
+        line: &Line,
+        region: [f64; 4],
+        deltas: Option<&ColrDeltas<'_>>,
+    ) -> Option<Geometry> {
         let first = line.stops.first()?.offset;
         let last = line.stops.last()?.offset;
         let corners = [
@@ -2172,16 +2307,19 @@ impl Geometry {
             [region[2], region[3]],
             [region[0], region[3]],
         ];
-        let point = |p: &[i16; 2]| [f64::from(p[0]), f64::from(p[1])];
+        // Each field in its own units, in the order its format numbers it.
+        let fields = paint.fields_at(deltas);
+        let field = |at: usize| fields.get(at).copied().unwrap_or(0.0);
+        let point = |at: usize| [field(at), field(at + 1)];
         match paint {
-            Paint::LinearGradient { p0, p1, p2, .. } => {
-                let (p0, p1, p2) = (point(p0), point(p1), point(p2));
+            Paint::LinearGradient { .. } => {
+                let (p0, p1, p2) = (point(0), point(2), point(4));
                 // *Linear gradients*: the colour is constant along lines
                 // parallel to `p0p2`, so a point's position on the line is
                 // its offset along the normal `n` of `p0p2` over `p0p1`'s.
-                // Font units are integers, so `v·n` is exact: zero is
-                // `p0p1` or `p0p2` of no length, or the two parallel, which
-                // the clause makes ill-formed.
+                // At the default, font units are integers, so `v·n` is
+                // exact: zero is `p0p1` or `p0p2` of no length, or the two
+                // parallel, which the clause makes ill-formed.
                 let v = [p1[0] - p0[0], p1[1] - p0[1]];
                 let n = [p0[1] - p2[1], p2[0] - p0[0]];
                 let vn = v[0] * n[0] + v[1] * n[1];
@@ -2212,9 +2350,9 @@ impl Geometry {
                     range: [low, high],
                 })
             }
-            Paint::RadialGradient { c0, r0, c1, r1, .. } => {
-                let (c0, c1) = (point(c0), point(c1));
-                let (r0, r1) = (f64::from(*r0), f64::from(*r1));
+            Paint::RadialGradient { .. } => {
+                let (c0, c1) = (point(0), point(3));
+                let (r0, r1) = (field(2), field(5));
                 // *Radial gradients*: two equal circles, or two of no radius,
                 // paint nothing.
                 if (c0 == c1 && r0 == r1) || (r0 == 0.0 && r1 == 0.0) {
@@ -2258,22 +2396,18 @@ impl Geometry {
                     range: [low, high],
                 })
             }
-            Paint::SweepGradient {
-                centre,
-                start_angle,
-                end_angle,
-                ..
-            } => {
-                // *Formats 8 and 9*: biased by one, 180° a unit.
-                let start = (f2dot14(*start_angle) + 1.0) * 180.0;
-                let end = (f2dot14(*end_angle) + 1.0) * 180.0;
+            Paint::SweepGradient { .. } => {
+                // *Formats 8 and 9*: biased by one, 180° a unit, the angles
+                // `F2DOT14`s.
+                let start = (field(2) / 16384.0 + 1.0) * 180.0;
+                let end = (field(3) / 16384.0 + 1.0) * 180.0;
                 // "If the color line's extend mode is reflect or repeat and
                 // start and end angle are equal, nothing shall be drawn."
                 if start == end && line.extend != Extend::Pad {
                     return None;
                 }
                 Some(Geometry::Sweep {
-                    centre: point(centre),
+                    centre: point(0),
                     start,
                     end,
                 })
@@ -2545,53 +2679,44 @@ fn encoded() -> Vec<CalculatorOp> {
 /// f`; a rotation by θ, 180° per 1.0 counter-clockwise, `[cos θ, sin θ, −sin
 /// θ, cos θ, 0, 0]`; a skew by φ along x and ψ along y `[1, tan ψ, −tan φ, 1,
 /// 0, 0]`; each around-centre form between a translation to the centre and
-/// its inverse.
-fn transform_of(paint: &Paint) -> Option<[f64; 6]> {
+/// its inverse. Each field is read at the instance `deltas` reads where the
+/// face is drawn at one ([`Paint::fields_at`]).
+fn transform_of(paint: &Paint, deltas: Option<&ColrDeltas<'_>>) -> Option<[f64; 6]> {
+    // Each field in its own units, in the order its format numbers it: an
+    // `F2DOT14` or a `Fixed` its integer, a coordinate in font units.
+    let fields = paint.fields_at(deltas);
+    let field = |at: usize| fields.get(at).copied().unwrap_or(0.0);
+    let f2 = |at: usize| field(at) / 16384.0;
+    // A centre's two fields follow the format's own, where it has one.
+    let centre_at =
+        |at: usize, centre: &Option<[i16; 2]>| centre.map(|_| [field(at), field(at + 1)]);
     let (matrix, centre) = match paint {
-        Paint::Transform { matrix, .. } => {
-            let [xx, yx, xy, yy, dx, dy] = matrix.map(fixed);
+        Paint::Transform { .. } => {
+            let [xx, yx, xy, yy, dx, dy] = [0, 1, 2, 3, 4, 5].map(|at| field(at) / 65536.0);
             ([xx, yx, xy, yy, dx, dy], None)
         }
-        Paint::Translate { dx, dy, .. } => {
-            ([1.0, 0.0, 0.0, 1.0, f64::from(*dx), f64::from(*dy)], None)
+        Paint::Translate { .. } => ([1.0, 0.0, 0.0, 1.0, field(0), field(1)], None),
+        Paint::Scale { centre, .. } => ([f2(0), 0.0, 0.0, f2(1), 0.0, 0.0], centre_at(2, centre)),
+        Paint::ScaleUniform { centre, .. } => {
+            let s = f2(0);
+            ([s, 0.0, 0.0, s, 0.0, 0.0], centre_at(1, centre))
         }
-        Paint::Scale {
-            scale_x,
-            scale_y,
-            centre,
-            ..
-        } => (
-            [f2dot14(*scale_x), 0.0, 0.0, f2dot14(*scale_y), 0.0, 0.0],
-            *centre,
-        ),
-        Paint::ScaleUniform { scale, centre, .. } => {
-            let s = f2dot14(*scale);
-            ([s, 0.0, 0.0, s, 0.0, 0.0], *centre)
-        }
-        Paint::Rotate { angle, centre, .. } => {
-            (transform::rotation(f2dot14(*angle) * 180.0), *centre)
-        }
-        Paint::Skew {
-            x_angle,
-            y_angle,
-            centre,
-            ..
-        } => (
+        Paint::Rotate { centre, .. } => (transform::rotation(f2(0) * 180.0), centre_at(1, centre)),
+        Paint::Skew { centre, .. } => (
             [
                 1.0,
-                transform::tangent(f2dot14(*y_angle) * 180.0),
-                -transform::tangent(f2dot14(*x_angle) * 180.0),
+                transform::tangent(f2(1) * 180.0),
+                -transform::tangent(f2(0) * 180.0),
                 1.0,
                 0.0,
                 0.0,
             ],
-            *centre,
+            centre_at(2, centre),
         ),
         _ => return None,
     };
     let matrix = match centre {
         Some([cx, cy]) => {
-            let (cx, cy) = (f64::from(cx), f64::from(cy));
             // To the centre's origin, the transform, and back.
             transform::concat(
                 transform::concat([1.0, 0.0, 0.0, 1.0, -cx, -cy], matrix),
@@ -2603,8 +2728,12 @@ fn transform_of(paint: &Paint) -> Option<[f64; 6]> {
     matrix.iter().all(|v| v.is_finite()).then_some(matrix)
 }
 
-/// A `ClipBox` as a rectangle.
-fn clip_rect(clip: ClipBox) -> [f64; 4] {
+/// A `ClipBox` as a rectangle, at the instance `deltas` reads where the face
+/// is drawn at one ([`ClipBox::fields_at`]).
+fn clip_rect(clip: ClipBox, deltas: Option<&ColrDeltas<'_>>) -> [f64; 4] {
+    if deltas.is_some() {
+        return clip.fields_at(deltas);
+    }
     [
         f64::from(clip.x_min),
         f64::from(clip.y_min),
@@ -2909,7 +3038,7 @@ mod tests {
             paint: PaintId(1),
             var_index_base: None,
         };
-        let matrix = transform_of(&paint).expect("a number");
+        let matrix = transform_of(&paint, None).expect("a number");
         let centre = transform::apply(matrix, [500.0, 500.0]);
         assert!((centre[0] - 500.0).abs() < 1e-9 && (centre[1] - 500.0).abs() < 1e-9);
         // A quarter turn counter-clockwise takes (+1, 0) from the centre to
@@ -2928,7 +3057,7 @@ mod tests {
             paint: PaintId(1),
             var_index_base: None,
         };
-        let matrix = transform_of(&paint).expect("a number");
+        let matrix = transform_of(&paint, None).expect("a number");
         assert!((matrix[2] + 1.0).abs() < 1e-12, "{matrix:?}");
         assert_eq!([matrix[0], matrix[1], matrix[3]], [1.0, 0.0, 1.0]);
         // A right angle has no tangent a matrix can hold.
@@ -2939,7 +3068,7 @@ mod tests {
             paint: PaintId(1),
             var_index_base: None,
         };
-        let matrix = transform_of(&right);
+        let matrix = transform_of(&right, None);
         assert!(
             matrix.is_none() || matrix.is_some_and(|m| m[2].abs() > 1e12),
             "{matrix:?}"
@@ -2956,10 +3085,10 @@ mod tests {
             var_index_base: None,
         };
         assert_eq!(
-            transform_of(&paint),
+            transform_of(&paint, None),
             Some([1.0, 0.5, -1.0, 2.0, 10.0, -5.0])
         );
-        let at = transform::apply(transform_of(&paint).expect("a number"), [1.0, 1.0]);
+        let at = transform::apply(transform_of(&paint, None).expect("a number"), [1.0, 1.0]);
         // x' = xx x + xy y + dx, y' = yx x + yy y + dy.
         assert_eq!(at, [1.0 - 1.0 + 10.0, 0.5 + 2.0 - 5.0]);
     }

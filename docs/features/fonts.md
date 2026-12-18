@@ -330,6 +330,25 @@ An extend value or a composite mode the enumerations do not define reads as
 `EXTEND_PAD` or `COMPOSITE_CLEAR`, as the chapter says, each warned with its
 value; records out of order are scanned and warned, as version 0's are.
 
+A variable `COLR` at an instance (*COLR table and OpenType Font Variations*).
+`Colr::parse` reads version 1's `ItemVariationStore` and `DeltaSetIndexMap`
+where the header names them; one that does not read is warned
+(`ColrWarning::VariationsRefused`) and the table is read with no variation
+data. `Colr::deltas_at(&Location)` reads them at an instance's normalized
+coordinates, every region's scalar computed once: `ColrDeltas::delta(base,
+field)` is what field `field` of a table whose `varIndexBase` is `base` adds
+there, in the field's own units — font units for a coordinate or a radius,
+the integer of an `F2DOT14` or a `Fixed`. The field's variation index, `base
++ field`, goes through the map where there is one, an index past its entries
+taking the last, and is read as a delta-set index's outer and inner sixteen
+bits where there is none; the delta set's deltas, weighed by their regions'
+scalars, are summed in 16.16 by FT-05's evaluator. A static format, a base of
+0xFFFFFFFF (`NO_VARIATION_INDEX`), a table with no store and an index nothing
+resolves add nothing. `Paint::fields_at`, `ColourStop::fields_at` and
+`ClipBox::fields_at` give each variable field in the order its format numbers
+them from its base, as written plus its delta there, and as written where no
+deltas are given or the format is the static one of its pair.
+
 Bitmap strikes (the sbix chapter). `Sbix::parse` takes the table and the
 face's glyph count — `Sfnt::glyph_count`, `maxp`'s — and reads every strike's
 `ppem`, `ppi` and `numGlyphs + 1` offsets, refusing the table where any of
@@ -2239,11 +2258,22 @@ What it does:
   add the procedure of each glyph the builder has none for, and writes it
   through `colour_glyph_run`. A glyph's procedure is the first of
   [the design](../design/colour-fonts.md)'s tables that describes it, in font
-  units. COLR version 1's graph comes first, each paint as the design's
+  units. `ColourFace::at(&FontInstance)` draws the face's colour glyphs at an
+  instance of its design space, the coordinates FT-05 normalizes for
+  `DocumentBuilder::add_embedded_font_at`, so a face's colour and outline
+  glyphs are drawn at one instance: each variable paint's, colour stop's and
+  clip box's fields with their deltas there (`ColrDeltas`), each a 16.16 sum
+  read as an `f64`; each outline a paint, a layer or a plain glyph draws the
+  instance's, `gvar`'s or `CFF2`'s; and each glyph's advance the instance's,
+  `HVAR`'s or, in a `glyf` face with none, the phantom points', rounded to
+  whole units as a static instance's are. At the default every procedure is
+  the bytes the face drawn at no instance writes; a face that does not vary is
+  its own instance; and a design space or a variation table that is refused,
+  or a named instance the face lacks, answers `None`. COLR version 1's graph comes first, each paint as the design's
   construct: a layer list drawn bottom first; a solid filling the box of the
   clip region it paints inside, in its palette colour, its alpha the entry's
   times the paint's through an `/ExtGState`; a glyph's outline — from `glyf`,
-  or `CFF ` in a face without one — as `W n` around its child; a
+  or `CFF ` or `CFF2` in a face without one — as `W n` around its child; a
   `PaintColrGlyph` as the named glyph's graph in place, its clip box not
   applying; the transform family as `cm` — `Affine2x3` in its own order, a
   rotation `[cos θ, sin θ, −sin θ, cos θ]` and a skew `[1, tan ψ, −tan φ, 1]`
@@ -3165,8 +3195,12 @@ corpora already vendored here. So every name stays on the list.
   it and overlapping, one document under two ranges, a GNU-gzipped document
   inflated, one inflating to the 16 MiB cap read and one past it refused, a
   damaged member refused with its reason, and every overrunning header, list
-  and record; and every prefix and flipped byte of the tables answering
-  without a panic. The `sfnt` fuzz target's `colr-v0.ttf`, `colr-v1.ttf`,
+  and record; a variable gradient's stops and points and a variable affine
+  at two instances, each field as written plus the delta the test computes
+  from the store's regions and rows, through a delta-set index map and
+  without one, a store that does not read warned and moving nothing; and
+  every prefix and flipped byte of the tables answering without a panic.
+  The `sfnt` fuzz target's `colr-v0.ttf`, `colr-v1.ttf`,
   `sbix.ttf`, `cbdt.ttf` and `svg.ttf` seeds are written by the same
   builders, and read back through their directories.
 - `crates/tinker-pdf/tests/colour_fonts.rs` — colour glyphs written through
@@ -3213,8 +3247,12 @@ corpora already vendored here. So every name stays on the list.
   million-path fan-out of one shared table written in kilobytes and drawn
   whole, its forms within the depth this engine draws, and one no outline
   of its own bounds named past the walk budget; composites nested to that
-  depth drawn and one past it named. Every document the file writes is held
-  to the validate-on-save helper as authored.
+  depth drawn and one past it named; the committed variable `glyf` face, given
+  a `COLR` whose glyph's alpha varies with weight, drawn at its Black
+  instance in the palette's colour at full alpha over the box of the outline
+  its `gvar` moves there, and at the default to the byte as at no instance.
+  Every document the file writes is held to the validate-on-save helper as
+  authored.
 - `crates/tinker-pdf/tests/cff_fonts.rs` — CFF glyph selection: charset over
   code, string INDEX, built-in encodings, CID-keyed `ROS`/FDArray/FDSelect,
   and a CID-keyed program this engine's writer embedded drawing the glyph it

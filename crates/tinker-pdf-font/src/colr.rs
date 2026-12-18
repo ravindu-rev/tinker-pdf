@@ -24,6 +24,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::cpal::{Cpal, Rgba};
+use crate::variation::item_store::{DeltaSetIndex, DeltaSetIndexMap, ItemVariationStore};
+use crate::variation::{Fixed, Location};
 
 fn byte(data: &[u8], at: usize) -> Option<u8> {
     data.get(at).copied()
@@ -135,6 +137,22 @@ pub struct ColourStop {
     pub alpha: i16,
     /// `varIndexBase`, for a stop of a `VarColorLine`.
     pub var_index_base: Option<u32>,
+}
+
+impl ColourStop {
+    /// The stop's variable fields at an instance, in the order *VarColorStop*
+    /// numbers them from its `varIndexBase` — `stopOffset`, then `alpha` —
+    /// each in `F2DOT14`'s units, as written plus its delta there
+    /// ([`ColrDeltas::delta`]): as written where `deltas` is `None` or the
+    /// stop is a `ColorStop`.
+    #[must_use]
+    pub fn fields_at(&self, deltas: Option<&ColrDeltas<'_>>) -> [f64; 2] {
+        let base = self.var_index_base;
+        [
+            varied(f64::from(self.offset), deltas, base, 0),
+            varied(f64::from(self.alpha), deltas, base, 1),
+        ]
+    }
 }
 
 /// A `ColorLine` or `VarColorLine`: its extend and its stops, in the order the
@@ -265,6 +283,32 @@ pub struct ClipBox {
     pub y_max: i16,
     /// `varIndexBase`, for format 2.
     pub var_index_base: Option<u32>,
+}
+
+impl ClipBox {
+    /// The box at an instance, `[xMin, yMin, xMax, yMax]` in font units — the
+    /// order *ClipBoxFormat2* numbers its fields from its `varIndexBase` — as
+    /// written plus each field's delta there ([`ColrDeltas::delta`]): as
+    /// written where `deltas` is `None` or the box is of format 1.
+    #[must_use]
+    pub fn fields_at(&self, deltas: Option<&ColrDeltas<'_>>) -> [f64; 4] {
+        let at = |raw: i16, field| varied(f64::from(raw), deltas, self.var_index_base, field);
+        [
+            at(self.x_min, 0),
+            at(self.y_min, 1),
+            at(self.x_max, 2),
+            at(self.y_max, 3),
+        ]
+    }
+}
+
+/// `raw`, field `field` of a table whose `varIndexBase` is `base`, plus its
+/// delta at the instance `deltas` reads, where there is one.
+fn varied(raw: f64, deltas: Option<&ColrDeltas<'_>>, base: Option<u32>, field: u32) -> f64 {
+    match (deltas, base) {
+        (Some(deltas), Some(_)) => raw + deltas.delta(base, field),
+        _ => raw,
+    }
 }
 
 /// One node of a [`PaintGraph`]: an index into its arena.
@@ -521,6 +565,202 @@ impl Paint {
             | Paint::Refused(_) => Vec::new(),
         }
     }
+
+    /// The paint's variable fields at an instance, in the order its format
+    /// numbers them from its `varIndexBase` (*Paint tables*), each in its
+    /// own units — a coordinate or a radius in font units, an `F2DOT14` or a
+    /// `Fixed` as its integer — as written plus its delta there
+    /// ([`ColrDeltas::delta`]); as written where `deltas` is `None` or the
+    /// format is the static one of its pair:
+    ///
+    /// | Paint | Fields |
+    /// | --- | --- |
+    /// | `Solid` | `alpha` |
+    /// | `LinearGradient` | `x0`, `y0`, `x1`, `y1`, `x2`, `y2` |
+    /// | `RadialGradient` | `x0`, `y0`, `radius0`, `x1`, `y1`, `radius1` |
+    /// | `SweepGradient` | `centerX`, `centerY`, `startAngle`, `endAngle` |
+    /// | `Transform` | its `VarAffine2x3`'s `xx`, `yx`, `xy`, `yy`, `dx`, `dy` |
+    /// | `Translate` | `dx`, `dy` |
+    /// | `Scale` | `scaleX`, `scaleY`, and `centerX`, `centerY` around a centre |
+    /// | `ScaleUniform` | `scale`, and `centerX`, `centerY` around a centre |
+    /// | `Rotate` | `angle`, and `centerX`, `centerY` around a centre |
+    /// | `Skew` | `xSkewAngle`, `ySkewAngle`, and `centerX`, `centerY` around a centre |
+    ///
+    /// Empty for the paints with no field that varies: layers, a glyph, a
+    /// colour glyph, a composite and a refusal. A colour line's stops vary
+    /// by their own bases ([`ColourStop::fields_at`]).
+    #[must_use]
+    pub fn fields_at(&self, deltas: Option<&ColrDeltas<'_>>) -> Vec<f64> {
+        let (raw, base): (Vec<f64>, Option<u32>) = match self {
+            Paint::Solid {
+                alpha,
+                var_index_base,
+                ..
+            } => (vec![f64::from(*alpha)], *var_index_base),
+            Paint::LinearGradient {
+                p0,
+                p1,
+                p2,
+                var_index_base,
+                ..
+            } => (
+                [p0, p1, p2].iter().flat_map(|p| p.map(f64::from)).collect(),
+                *var_index_base,
+            ),
+            Paint::RadialGradient {
+                c0,
+                r0,
+                c1,
+                r1,
+                var_index_base,
+                ..
+            } => (
+                vec![
+                    f64::from(c0[0]),
+                    f64::from(c0[1]),
+                    f64::from(*r0),
+                    f64::from(c1[0]),
+                    f64::from(c1[1]),
+                    f64::from(*r1),
+                ],
+                *var_index_base,
+            ),
+            Paint::SweepGradient {
+                centre,
+                start_angle,
+                end_angle,
+                var_index_base,
+                ..
+            } => (
+                vec![
+                    f64::from(centre[0]),
+                    f64::from(centre[1]),
+                    f64::from(*start_angle),
+                    f64::from(*end_angle),
+                ],
+                *var_index_base,
+            ),
+            Paint::Transform {
+                matrix,
+                var_index_base,
+                ..
+            } => (matrix.map(f64::from).to_vec(), *var_index_base),
+            Paint::Translate {
+                dx,
+                dy,
+                var_index_base,
+                ..
+            } => (vec![f64::from(*dx), f64::from(*dy)], *var_index_base),
+            Paint::Scale {
+                scale_x,
+                scale_y,
+                centre,
+                var_index_base,
+                ..
+            } => (
+                with_centre(vec![f64::from(*scale_x), f64::from(*scale_y)], *centre),
+                *var_index_base,
+            ),
+            Paint::ScaleUniform {
+                scale,
+                centre,
+                var_index_base,
+                ..
+            }
+            | Paint::Rotate {
+                angle: scale,
+                centre,
+                var_index_base,
+                ..
+            } => (
+                with_centre(vec![f64::from(*scale)], *centre),
+                *var_index_base,
+            ),
+            Paint::Skew {
+                x_angle,
+                y_angle,
+                centre,
+                var_index_base,
+                ..
+            } => (
+                with_centre(vec![f64::from(*x_angle), f64::from(*y_angle)], *centre),
+                *var_index_base,
+            ),
+            Paint::Layers(_)
+            | Paint::Glyph { .. }
+            | Paint::ColrGlyph { .. }
+            | Paint::Composite { .. }
+            | Paint::Refused(_) => (Vec::new(), None),
+        };
+        raw.into_iter()
+            .zip(0u32..)
+            .map(|(value, field)| varied(value, deltas, base, field))
+            .collect()
+    }
+}
+
+/// `fields` followed by a centre's `centerX` and `centerY`, where there is
+/// one.
+fn with_centre(mut fields: Vec<f64>, centre: Option<[i16; 2]>) -> Vec<f64> {
+    if let Some(centre) = centre {
+        fields.extend(centre.map(f64::from));
+    }
+    fields
+}
+
+/// The value `varIndexBase` takes where a table has no variation data.
+pub const NO_VARIATION_INDEX: u32 = 0xFFFF_FFFF;
+
+/// A `COLR` table's variation data read at one instance of its face (*COLR
+/// table and OpenType Font Variations*): what each variable field of a
+/// paint, a colour stop or a clip box adds there ([`Colr::deltas_at`]).
+#[derive(Clone, Debug)]
+pub struct ColrDeltas<'a> {
+    store: Option<ItemVariationStore<'a>>,
+    map: Option<DeltaSetIndexMap<'a>>,
+    /// Every region's scalar at the instance, computed once.
+    scalars: Vec<Fixed>,
+}
+
+impl ColrDeltas<'_> {
+    /// What field `field` of the variable table whose `varIndexBase` is
+    /// `base` adds at the instance, in the field's own units — font units
+    /// for a coordinate or a radius, the integer of an `F2DOT14` or a
+    /// `Fixed`. A table numbers its fields' variation indices from its base
+    /// in the order its format lists them, so the field's index is `base +
+    /// field`: mapped to a delta-set index through the table's
+    /// `DeltaSetIndexMap` where it has one, an index past the map's entries
+    /// taking the last, and read as its outer and inner sixteen bits where
+    /// it has none. The delta set's deltas, each weighed by its region's
+    /// scalar at the instance, are summed in 16.16 by FT-05's evaluator
+    /// ([`ItemVariationStore::delta`]), which an `f64` holds exactly.
+    ///
+    /// Nothing for a static format (`base` `None`), a base of
+    /// [`NO_VARIATION_INDEX`], an index past 32 bits, a table with no store,
+    /// and an index the map or the store cannot resolve.
+    #[must_use]
+    pub fn delta(&self, base: Option<u32>, field: u32) -> f64 {
+        let Some(store) = &self.store else {
+            return 0.0;
+        };
+        let Some(index) = base
+            .filter(|base| *base != NO_VARIATION_INDEX)
+            .and_then(|base| base.checked_add(field))
+        else {
+            return 0.0;
+        };
+        let set = match &self.map {
+            Some(map) => match map.get(index) {
+                Ok(set) => set,
+                Err(_) => return 0.0,
+            },
+            // The outer half and the inner half: each fits sixteen bits.
+            None => DeltaSetIndex::new((index >> 16) as u16, (index & 0xFFFF) as u16),
+        };
+        store
+            .delta(set, &self.scalars)
+            .map_or(0.0, |delta| delta.to_f64())
+    }
 }
 
 /// Something the reader tolerated in a table it still reads (ruling 10).
@@ -544,6 +784,10 @@ pub enum ColrWarning {
     CompositeModeRead(u8),
     /// A paint table read as a refusal, the graph around it read.
     PaintRefused(ColrRefusal),
+    /// The `ItemVariationStore` or the `DeltaSetIndexMap` the header names
+    /// could not be read: the table is read with no variation data, every
+    /// variable field at its default at any instance.
+    VariationsRefused,
 }
 
 /// One glyph's version 1 graph: an arena of nodes, each paint table one node
@@ -604,7 +848,46 @@ pub struct Colr<'a> {
     /// Version 1's `ClipList`, format 1: where it starts and its clip count.
     clips: Option<(usize, u32)>,
     clips_ordered: bool,
+    /// Version 1's `ItemVariationStore`, where the header names one that
+    /// reads, and its `DeltaSetIndexMap`, where it names one.
+    store: Option<ItemVariationStore<'a>>,
+    index_map: Option<DeltaSetIndexMap<'a>>,
     warnings: Vec<ColrWarning>,
+}
+
+/// Version 1's `ItemVariationStore` at `store_at` and `DeltaSetIndexMap` at
+/// `map_at`, offsets from the table's start, zero naming none: both, the
+/// store alone, or neither where either the header names cannot be read,
+/// which is warned — a map refused leaves no way to find a delta set, so the
+/// store goes with it.
+fn variations<'a>(
+    data: &'a [u8],
+    map_at: u32,
+    store_at: u32,
+    warnings: &mut Vec<ColrWarning>,
+) -> (Option<ItemVariationStore<'a>>, Option<DeltaSetIndexMap<'a>>) {
+    let at = |offset: u32| data.get(usize::try_from(offset).ok()?..);
+    let store = match store_at {
+        0 => None,
+        offset => match at(offset).map(ItemVariationStore::parse) {
+            Some(Ok(store)) => Some(store),
+            _ => {
+                warnings.push(ColrWarning::VariationsRefused);
+                return (None, None);
+            }
+        },
+    };
+    let map = match map_at {
+        0 => None,
+        offset => match at(offset).map(DeltaSetIndexMap::parse) {
+            Some(Ok(map)) => Some(map),
+            _ => {
+                warnings.push(ColrWarning::VariationsRefused);
+                return (None, None);
+            }
+        },
+    };
+    (store, map)
 }
 
 /// Where a list a header offset names starts, and its count, where the offset
@@ -661,6 +944,7 @@ impl<'a> Colr<'a> {
         }
 
         let (mut paints, mut layer_list, mut clips) = (None, None, None);
+        let (mut store, mut index_map) = (None, None);
         let (mut paints_ordered, mut clips_ordered) = (true, true);
         if version == 1 {
             paints = list(data, be32(data, 14)?, 0, 4, 6);
@@ -691,6 +975,7 @@ impl<'a> Colr<'a> {
             if !clips_ordered {
                 warnings.push(ColrWarning::ClipsOutOfOrder);
             }
+            (store, index_map) = variations(data, be32(data, 26)?, be32(data, 30)?, &mut warnings);
         }
         Some(Colr {
             data,
@@ -704,8 +989,26 @@ impl<'a> Colr<'a> {
             layer_list,
             clips,
             clips_ordered,
+            store,
+            index_map,
             warnings,
         })
+    }
+
+    /// The table's variation data read at `location`, the normalized
+    /// coordinates of an instance of its face: what each variable field adds
+    /// there ([`ColrDeltas::delta`]), nothing at the default location, and
+    /// nothing in a table with no `ItemVariationStore`.
+    #[must_use]
+    pub fn deltas_at(&self, location: &Location) -> ColrDeltas<'a> {
+        ColrDeltas {
+            scalars: self
+                .store
+                .as_ref()
+                .map_or_else(Vec::new, |store| store.region_scalars(location)),
+            store: self.store.clone(),
+            map: self.index_map.clone(),
+        }
     }
 
     /// The table's version, 0 or 1.
