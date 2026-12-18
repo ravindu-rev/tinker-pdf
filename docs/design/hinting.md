@@ -1450,7 +1450,11 @@ not the autohinter's:** a PDF places each glyph by `/Widths`, so no advance is
 read or moved, and the origin stays at 0; points left of the first vertical
 edge and right of the last move as those edges move (I1), so a side bearing
 changes by under a pixel. A glyph with no vertical stem keeps its horizontal
-positions, scaled and unmoved.
+positions, scaled and unmoved. Two stems whose rounding would cross keep
+their order as S12 keeps it: the first's right edge is held at the second's
+left edge, though that narrows the first below its rounded width.
+`FaceAnalysis::fit` fits this axis beside the other, and its answer holds
+the outline's own points and no advance.
 
 #### Answering the request
 

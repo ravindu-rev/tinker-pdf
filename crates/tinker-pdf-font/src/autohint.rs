@@ -421,10 +421,11 @@ impl FaceAnalysis {
 
     /// Glyph `glyph` of this face fitted to the pixel grid at `ppem` pixels
     /// an em, in 26.6, from its `outline` in font units
-    /// (`docs/design/hinting.md`, "Fitting across the baseline"): at `s`,
-    /// `ppem / 64 / units_per_em` pixels a unit, the glyph's analysis
-    /// ([`FaceAnalysis::glyph`]) gives the edges each axis is fitted to, and
-    /// every point of the outline moves between them.
+    /// (`docs/design/hinting.md`, "Fitting across the baseline" and "Fitting
+    /// along the baseline"): at `s`, `ppem / 64 / units_per_em` pixels a
+    /// unit, the glyph's analysis ([`FaceAnalysis::glyph`]) gives the edges
+    /// each axis is fitted to, and every point of the outline moves between
+    /// them.
     ///
     /// Across the baseline, where the glyph's writing system has an x-height
     /// zone, the vertical scale puts the x-height on a whole pixel and the
@@ -433,9 +434,13 @@ impl FaceAnalysis {
     /// the edge is round and stands nearer the overshoot than the flat
     /// position. The horizontal stems take whole widths of at least one
     /// pixel, placed by an edge in a zone or else by their centre, and held in
-    /// order. A point on no fitted edge moves linearly between the fitted
-    /// edges either side of it, or as the outermost moved. Along the baseline
-    /// the points are scaled.
+    /// order. Along the baseline, where no zone runs, the vertical stems take
+    /// whole widths of at least one pixel, placed by their centre and held in
+    /// order; no advance is read or moved and the origin stays at 0, so a
+    /// side bearing changes by under a pixel, and a glyph with no vertical
+    /// stem keeps its horizontal positions, scaled. On each axis a point on
+    /// no fitted edge moves linearly between the fitted edges either side of
+    /// it, or as the outermost moved.
     ///
     /// The answer is `outline` with every point moved, in pixels about the
     /// glyph's origin, y up as glyph space is, each on 1/64 pixel; `None`
@@ -454,8 +459,7 @@ impl FaceAnalysis {
         }
         let metrics = self.system_of(glyph).map(|system| self.metrics(system));
         let across = across(&analysis, metrics, s);
-        // No edge is fitted along the baseline: its positions are scaled.
-        let along = Axis::new(Vec::new(), s);
+        let along = along(&analysis, metrics, s);
         moved(outline, &along, &across)
     }
 }
@@ -1073,13 +1077,7 @@ fn across(analysis: &GlyphAnalysis, metrics: Option<&Metrics>, s: f64) -> Axis {
         }
         let pixels = stem_pixels(stem.width, standard, scale);
         let (lower, upper) = match (placed(low), placed(high)) {
-            // S9: the lower edge where the centre stands nearest its own, the
-            // upper edge its fitted width above.
-            (None, None) => {
-                let centre = (low.position + high.position) / 2.0 * scale;
-                let lower = whole(centre - pixels / 2.0);
-                (lower, lower + pixels)
-            }
+            (None, None) => centred(low.position, high.position, pixels, scale),
             // S10: a linked edge placed by its zone and the other at the
             // fitted width from it; both linked, each by its own, and the
             // bottom moved down to hold a pixel.
@@ -1108,6 +1106,43 @@ fn stem_pixels(width: f64, standard: Option<f64>, scale: f64) -> f64 {
         _ => width,
     };
     whole(width * scale).max(1.0)
+}
+
+/// S9: a stem from `low` to `high`, `pixels` wide at `scale` pixels a unit,
+/// with its lower edge where its centre stands nearest its own,
+/// `round(c − pixels/2)` for its centre `c` in pixels, and its upper edge
+/// its width above.
+fn centred(low: f64, high: f64, pixels: f64, scale: f64) -> (f64, f64) {
+    let lower = whole((low + high) / 2.0 * scale - pixels / 2.0);
+    (lower, lower + pixels)
+}
+
+/// The glyph's horizontal axis fitted at `s` pixels a unit
+/// (`docs/design/hinting.md`, "Fitting along the baseline").
+///
+/// No zone runs across the baseline, so the fitted edges are the vertical
+/// stems' alone: each stem's width snapped to `metrics`', its writing
+/// system's, standard vertical stem where less than half a pixel from it,
+/// rounded and at least one pixel (S6, S7), and the stem placed by its centre
+/// (S9), the edges held in order (S12). The advance is not the autohinter's:
+/// a PDF places each glyph by its widths, so none is read or moved and the
+/// origin stays at 0. A point left of the first vertical edge or right of the
+/// last moves as that edge moved, so a side bearing changes by under a pixel,
+/// and a glyph with no vertical stem keeps its horizontal positions, scaled
+/// at `s` and not moved.
+fn along(analysis: &GlyphAnalysis, metrics: Option<&Metrics>, s: f64) -> Axis {
+    let segments = &analysis.segments;
+    let standard = metrics.and_then(|metrics| metrics.vertical_stem);
+    let mut edges = Vec::new();
+    for stem in analysis.stems.iter().filter(|stem| !stem.horizontal) {
+        let (Some(left), Some(right)) = (segments.get(stem.low), segments.get(stem.high)) else {
+            continue;
+        };
+        let pixels = stem_pixels(stem.width, standard, s);
+        let (lower, upper) = centred(left.position, right.position, pixels, s);
+        edges.extend([(left.position, lower), (right.position, upper)]);
+    }
+    Axis::new(edges, s)
 }
 
 /// One axis of a fitted glyph: each fitted edge's design position, in font

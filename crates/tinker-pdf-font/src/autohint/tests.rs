@@ -1,6 +1,6 @@
 //! The autohinter, held to `docs/design/hinting.md`'s "Face analysis"
-//! (FT-04d.2), "Glyph analysis" (FT-04d.3) and "Fitting across the baseline"
-//! (FT-04d.4).
+//! (FT-04d.2), "Glyph analysis" (FT-04d.3), "Fitting across the baseline"
+//! (FT-04d.4) and "Fitting along the baseline" (FT-04d.5).
 //!
 //! Every face here is a TrueType face built byte by byte, and every other
 //! outline is drawn segment by segment, each from the metrics its test
@@ -1517,6 +1517,12 @@ impl<'a> Grid<'a> {
     fn across(&self, w: f64) -> f64 {
         stem_width(w, self.metrics.horizontal_stem, self.s_y)
     }
+
+    /// A vertical stem `w` units wide in whole pixels, at `s` and snapped to
+    /// the system's standard vertical stem.
+    fn along(&self, w: f64) -> f64 {
+        stem_width(w, self.metrics.vertical_stem, self.s)
+    }
 }
 
 /// Every point of `outline`, in order: each segment's control points, then
@@ -1587,6 +1593,43 @@ impl Fitted {
         );
         height
     }
+
+    /// Where the points at design position `x` went: one position, since a
+    /// point moves along the baseline by its own position alone.
+    fn x(&self, x: f64) -> f64 {
+        let mut places = self
+            .design
+            .iter()
+            .zip(&self.fitted)
+            .filter(|(design, _)| design.0 == x)
+            .map(|(_, fitted)| fitted.0);
+        let place = places
+            .next()
+            .unwrap_or_else(|| panic!("a point stands at {x} across"));
+        assert!(
+            places.all(|other| other == place),
+            "every point at {x} across goes to one place"
+        );
+        place
+    }
+
+    /// Each point's design position along the baseline and where it went.
+    fn along(&self) -> impl Iterator<Item = (f64, f64)> + '_ {
+        self.design
+            .iter()
+            .zip(&self.fitted)
+            .map(|(design, fitted)| (design.0, fitted.0))
+    }
+}
+
+/// S12: edges in design order, each fitted above the next one held at it.
+fn in_order(mut pixels: Vec<f64>) -> Vec<f64> {
+    for i in (1..pixels.len()).rev() {
+        if pixels[i - 1] > pixels[i] {
+            pixels[i - 1] = pixels[i];
+        }
+    }
+    pixels
 }
 
 #[test]
@@ -1979,4 +2022,217 @@ fn a_fit_that_cannot_be_made_answers_none() {
     let large = drawn(&[square(2_000.0)]);
     assert!(plain.fit(0, &large, 12 * 64).is_some());
     assert!(plain.fit(0, &large, i32::MAX).is_none());
+}
+
+#[test]
+fn vertical_stems_land_on_the_grid_with_rounded_widths() {
+    for upem in [1_000u16, 2_048] {
+        let u = |v: i16| scaled(v, upem);
+        let mut glyphs = latin(upem);
+        glyphs.extend([
+            // An m of three legs 80 units wide, a bar 12 wide, and a w of two
+            // stems 96 wide and 4 apart.
+            glyph(
+                &['m'],
+                [
+                    block(u(60), u(140), 0, u(517)),
+                    block(u(260), u(340), 0, u(517)),
+                    block(u(460), u(540), 0, u(517)),
+                ]
+                .concat(),
+            ),
+            glyph(&['|'], block(u(250), u(262), u(-100), u(750))),
+            glyph(
+                &['w'],
+                [
+                    block(u(100), u(196), 0, u(517)),
+                    block(u(200), u(296), 0, u(517)),
+                ]
+                .concat(),
+            ),
+        ]);
+        let face = Measured::new(upem, &glyphs);
+        // The l's stem, and not its foot serif, is the standard.
+        let standard = face
+            .analysis
+            .metrics(WritingSystem::Latin)
+            .vertical_stem
+            .expect("the l gives the standard");
+        assert_eq!(standard, f64::from(u(226) - u(130)));
+        let (mut floored, mut snapped, mut kept, mut held) = (0, 0, 0, 0);
+        for ppem in sizes() {
+            let at = format!("at {ppem}/64 px over {upem} units");
+            let grid = Grid::new(&face.analysis, WritingSystem::Latin, ppem);
+            // Each stem by its glyph and edges, as the glyph was drawn, placed
+            // by its centre: the l's stem and the foot serif round it, the
+            // I's, the H's two, the o's sides, the m's three legs and the bar.
+            let (serif, leg, stroke) = (u(72), u(92), u(80));
+            for (c, low, high) in [
+                ('l', u(130), u(226)),
+                ('l', u(130) - serif, u(226) + serif),
+                ('I', u(60), u(170)),
+                ('H', u(70), u(70) + leg),
+                ('H', u(630) - leg, u(630)),
+                ('o', u(40), u(40) + stroke),
+                ('o', u(460) - stroke, u(460)),
+                ('m', u(60), u(140)),
+                ('m', u(260), u(340)),
+                ('m', u(460), u(540)),
+                ('|', u(250), u(262)),
+            ] {
+                let (low, high) = (f64::from(low), f64::from(high));
+                let edges = centred(low, high, grid.along(high - low), grid.s);
+                let fitted = face.fit(c, ppem);
+                let (left, right) = (fitted.x(low), fitted.x(high));
+                assert_eq!((left, right), edges, "{c}'s stem from {low} to {high} {at}");
+                // Both edges on the grid, a whole number of pixels apart and
+                // at least one.
+                assert_eq!((left.fract(), right.fract()), (0.0, 0.0));
+                assert!(right - left >= 1.0);
+            }
+            // The bar is held to a pixel where it rounds to none, and the I,
+            // 14 units wider than the standard, snaps to it where they are
+            // less than half a pixel apart.
+            let s = grid.s;
+            if whole_pixel(f64::from(u(262) - u(250)) * s) == 0.0 {
+                floored += 1;
+            }
+            if ((f64::from(u(170) - u(60)) - standard) * s).abs() < 0.5 {
+                snapped += 1;
+            } else {
+                kept += 1;
+            }
+            // The w's stems are held in order: where the first's right edge
+            // would pass the second's left edge, it is held there.
+            let stems = [(100, 196), (200, 296)].map(|(low, high)| {
+                let (low, high) = (f64::from(u(low)), f64::from(u(high)));
+                centred(low, high, grid.along(high - low), s)
+            });
+            let expected = in_order(vec![stems[0].0, stems[0].1, stems[1].0, stems[1].1]);
+            let w = face.fit('w', ppem);
+            let fitted: Vec<f64> = [100, 196, 200, 296]
+                .into_iter()
+                .map(|x| w.x(f64::from(u(x))))
+                .collect();
+            assert_eq!(fitted, expected, "{at}");
+            assert!(fitted.iter().all(|x| x.fract() == 0.0));
+            if stems[0].1 > stems[1].0 {
+                held += 1;
+            }
+        }
+        assert!(floored > 0 && snapped > 0 && kept > 0 && held > 0);
+    }
+}
+
+#[test]
+fn the_advance_is_treated_as_the_design_states() {
+    // A t: a stem 96 units wide from 250 to 346, between two diamonds every
+    // edge of which slants, so that each point left of the stem and right of
+    // it stands on no edge. No advance is in the outline, and the expected
+    // positions are about the glyph's origin, unmoved: its side bearing, 50
+    // units, is a whole number of pixels at few sizes.
+    let diamond = |x: i16| {
+        vec![
+            (x, 200, true),
+            (x - 50, 300, true),
+            (x, 400, true),
+            (x + 50, 300, true),
+        ]
+    };
+    let mut glyphs = latin(1_000);
+    glyphs.push(glyph(
+        &['t'],
+        [
+            vec![diamond(100)],
+            block(250, 346, 0, 700),
+            vec![diamond(500)],
+        ]
+        .concat(),
+    ));
+    let face = Measured::new(1_000, &glyphs);
+    for ppem in sizes() {
+        let at = format!("at {ppem}/64 px");
+        let grid = Grid::new(&face.analysis, WritingSystem::Latin, ppem);
+        let (left, right) = centred(250.0, 346.0, grid.along(96.0), grid.s);
+        let fitted = face.fit('t', ppem);
+        // The stem's edges on whole pixels about the origin, each moved by
+        // under a pixel.
+        assert_eq!((fitted.x(250.0), fitted.x(346.0)), (left, right), "{at}");
+        assert!((left - 250.0 * grid.s).abs() < 1.0, "{at}");
+        assert!((right - 346.0 * grid.s).abs() < 1.0, "{at}");
+        // Every point left of the stem moves as its left edge moved, and
+        // every point right of it as its right edge moved, and by no more:
+        // each side bearing changes by under a pixel.
+        let mut beyond_the_stem = 0;
+        for (x, moved) in fitted.along() {
+            let expected = if x < 250.0 {
+                beyond(x, (250.0, left), grid.s)
+            } else if x > 346.0 {
+                beyond(x, (346.0, right), grid.s)
+            } else {
+                continue;
+            };
+            assert_eq!(moved, sixty_fourths(expected), "{x} {at}");
+            beyond_the_stem += 1;
+        }
+        // Each diamond's four points, the first again where its contour
+        // closes.
+        assert_eq!(beyond_the_stem, 10, "{at}");
+    }
+}
+
+#[test]
+fn a_glyph_with_no_vertical_stem_keeps_its_horizontal_positions() {
+    use ZoneKind::*;
+    let mut glyphs = latin(1_000);
+    glyphs.extend([
+        // A v whose every edge but its ends slants; a dash whose ends are
+        // vertical edges 400 units apart, too far to pair; and the same dash
+        // as a Hebrew letter, of no writing system.
+        glyph(
+            &['v'],
+            vec![vec![
+                (40, 517, true),
+                (140, 517, true),
+                (250, 120, true),
+                (360, 517, true),
+                (460, 517, true),
+                (300, 0, true),
+                (200, 0, true),
+            ]],
+        ),
+        glyph(&['-'], block(100, 500, 250, 330)),
+        glyph(&['\u{05D0}'], block(100, 500, 250, 330)),
+    ]);
+    let face = Measured::new(1_000, &glyphs);
+    for ppem in sizes() {
+        let at = format!("at {ppem}/64 px");
+        let grid = Grid::new(&face.analysis, WritingSystem::Latin, ppem);
+        // The x's sides, the z's ends and the E's sides are single edges; the
+        // v has none upright.
+        for c in ['x', 'z', 'E', 'v', '-', '\u{05D0}'] {
+            for (x, moved) in face.fit(c, ppem).along() {
+                assert_eq!(moved, sixty_fourths(x * grid.s), "{c}'s {x} {at}");
+            }
+        }
+        // Across the baseline they are fitted all the same: the tops on the
+        // x-height's row, and the dash a whole number of pixels thick by its
+        // centre, at the vertical scale, or at `s` where no writing system
+        // gives one.
+        for c in ['x', 'z', 'v'] {
+            assert_eq!(face.fit(c, ppem).y(517.0), grid.flat(XHeight), "{c} {at}");
+        }
+        let dash = face.fit('-', ppem);
+        assert_eq!(
+            (dash.y(250.0), dash.y(330.0)),
+            centred(250.0, 330.0, grid.across(80.0), grid.s_y),
+            "{at}"
+        );
+        let hebrew = face.fit('\u{05D0}', ppem);
+        assert_eq!(
+            (hebrew.y(250.0), hebrew.y(330.0)),
+            centred(250.0, 330.0, stem_width(80.0, None, grid.s), grid.s),
+            "{at}"
+        );
+    }
 }
