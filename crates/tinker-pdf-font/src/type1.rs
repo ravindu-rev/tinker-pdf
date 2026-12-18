@@ -660,6 +660,39 @@ impl Type1<'_> {
         }
     }
 
+    /// Whether a glyph declares a stem — an `hstem`, a `vstem`, an `hstem3`
+    /// or a `vstem3`, in its charstring or a subroutine it calls, ghost stems
+    /// among them — which [`Type1::hinted_outline`] fits it by
+    /// (`docs/design/hinting.md`, "Which glyphs are unhinted"); a `seac`
+    /// glyph declares one where either of its two components does, the stems
+    /// it is fitted by. A glyph that declares none is the autohinter's. The
+    /// charstring is run as [`Type1::hinted_outline`] runs it, at no size:
+    /// what it declares is the glyph's, whatever its font matrix, a
+    /// multiple-master program's included. False for a glyph the program does
+    /// not have.
+    #[must_use]
+    pub fn declares_hints(&self, glyph: u16) -> bool {
+        // A flex is decided at the size a run is at, and stems are declared
+        // alike at every size.
+        let declares = |glyph: u16| {
+            self.run_hinted(glyph, 1.0)
+                .map(|(_, hinted, seac)| (!hinted.hints.stems.is_empty(), seac))
+        };
+        let Some((own, seac)) = declares(glyph) else {
+            return false;
+        };
+        let Some((base, accent, _, _)) = seac else {
+            return own;
+        };
+        let name = |code| crate::encoding::base_glyph_name(crate::BaseEncoding::Standard, code);
+        [base, accent].into_iter().any(|code| {
+            name(code)
+                .and_then(|name| self.glyph_for_name(name.as_bytes()))
+                .and_then(declares)
+                .is_some_and(|(stems, _)| stems)
+        })
+    }
+
     /// Pixels per character-space unit at `ppem` pixels an em: `None` for a
     /// multiple-master program, whose blended hints no step reads, for a font
     /// matrix that is not one uniform scale, and for a size that is not a
@@ -4412,5 +4445,102 @@ mod tests {
             let hinted = font.hinted_outline(2, f64::from(ppem)).expect("it fits");
             assert_eq!(hinted.segments, expected, "{ppem} px");
         }
+    }
+
+    /// **What a glyph declares is the glyph's** (`docs/design/hinting.md`,
+    /// "Which glyphs are unhinted"): a glyph with stems declares them, under
+    /// a font matrix the fitter refuses too; a box that declares none
+    /// declares no hint, nor a glyph the program lacks; and a `seac` glyph
+    /// declares what its components declare — the stems of the `I` it is
+    /// built on, or nothing, built of two that declare none.
+    #[test]
+    fn a_glyph_declares_its_hints_whatever_its_matrix() {
+        let square = || {
+            charstring(&[
+                (&[0, 500], &[13]),
+                (&[0, 0], &[21]),
+                (&[100], &[6]),
+                (&[100], &[7]),
+                (&[-100], &[6]),
+                (&[], &[9]),
+                (&[], &[14]),
+            ])
+        };
+        // `asb adx ady bchar achar seac` over StandardEncoding's codes: I
+        // (73) or A (65), and grave (193).
+        let on =
+            |base: i32| charstring(&[(&[40, 280], &[13]), (&[0, 103, 7, base, 193], &[12, 6])]);
+        let data = program_with(
+            "/BlueValues [-15 0 700 715] def\n",
+            &[
+                (b"I", hinted_i()),
+                (b"A", square()),
+                (b"grave", square()),
+                (b"Igrave", on(73)),
+                (b"Agrave", on(65)),
+            ],
+            &first_four_subrs(),
+        );
+        let font = Type1::parse(&data).expect("it parses");
+        assert!(font.declares_hints(0), "the I declares its stems");
+        assert!(!font.declares_hints(1), "a square declares none");
+        assert!(font.declares_hints(3), "a seac on the I declares the I's");
+        assert!(
+            !font.declares_hints(4),
+            "a seac of two squares declares none"
+        );
+        assert!(!font.declares_hints(9), "no glyph 9");
+        let mut stretched = font.clone();
+        stretched.font_matrix = [0.001, 0.0, 0.0, 0.002, 0.0, 0.0];
+        assert!(stretched.hinted_outline(0, 12.0).is_none(), "not fitted");
+        assert!(stretched.declares_hints(0), "and yet declared");
+    }
+
+    /// **A Type 1 program is measured through its glyph names**
+    /// (`docs/design/hinting.md`, "Face analysis"): a program naming boxes
+    /// `x`, `z` and `H` has its Latin baseline at their bottoms, its x-height
+    /// at the tops of the two small letters and its cap height at the `H`'s,
+    /// at the units per em its font matrix states, and a glyph whose name is
+    /// no character's reaches no writing system.
+    #[test]
+    fn a_type1_program_is_measured_through_its_glyph_names() {
+        use crate::autohint::{FaceAnalysis, WritingSystem, ZoneKind};
+        let boxed = |height: i32| {
+            charstring(&[
+                (&[0, 500], &[13]),
+                (&[0, 0], &[21]),
+                (&[400], &[6]),
+                (&[height], &[7]),
+                (&[-400], &[6]),
+                (&[], &[9]),
+                (&[], &[14]),
+            ])
+        };
+        let data = program_with(
+            "/BlueValues [ ] def\n",
+            &[
+                (b"x", boxed(500)),
+                (b"z", boxed(500)),
+                (b"H", boxed(700)),
+                (b"ornament", boxed(300)),
+            ],
+            &first_four_subrs(),
+        );
+        let font = Type1::parse(&data).expect("it parses");
+        let analysis = FaceAnalysis::of_type1(&font);
+        assert_eq!(analysis.units_per_em(), 1000.0);
+        let latin = analysis.metrics(WritingSystem::Latin);
+        let flat = |kind| latin.zone(kind).map(|zone| zone.flat);
+        assert_eq!(flat(ZoneKind::Baseline), Some(0.0));
+        assert_eq!(flat(ZoneKind::XHeight), Some(500.0));
+        assert_eq!(flat(ZoneKind::CapHeight), Some(700.0));
+        for glyph in 0..3 {
+            assert_eq!(analysis.system_of(glyph), Some(WritingSystem::Latin));
+        }
+        assert_eq!(
+            analysis.system_of(3),
+            None,
+            "no character is named ornament"
+        );
     }
 }

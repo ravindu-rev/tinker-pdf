@@ -159,6 +159,7 @@ use tinker_pdf::{
     SoftProof,
 };
 
+mod autohint_support;
 mod icc_support;
 mod postscript_support;
 mod region_support;
@@ -548,6 +549,45 @@ fn hinted_cff_and_type1_text_tiles_byte_equal() {
             53,
             &format!("hinted CFF and Type 1 text at {scale}x"),
         );
+    }
+}
+
+/// **Autohinted text tiles byte-equal** (FT-04d.6, ruling 5):
+/// `autohint_support`'s text page — `Hlnoxz` in a face that carries no
+/// hints, as a TrueType face, a bare CFF, an `OTTO` face, a CID-keyed CFF and
+/// a Type 1 program, at each size from 8 to 16 points, each origin at a
+/// phase of its own — drawn with the autohinter at 0.5x to 4x is the page
+/// under it in every tile. A glyph is fitted in glyph space at its size from
+/// its face's analysis, which no tile measures otherwise, and stands on the
+/// whole pixel of the page frame its origin rounds to, never a tile's. Each
+/// autohinted page differs from the page drawn unhinted, so there is fitting
+/// to tile.
+#[test]
+fn autohinted_text_tiles_byte_equal() {
+    let document = Document::open(autohint_support::text_page()).expect("it opens");
+    let page = document.page(0).expect("a page");
+    for scale in [0.5f64, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0] {
+        let options = RenderOptions {
+            scale,
+            hinting: Hinting::FontOrAuto,
+            ..RenderOptions::default()
+        };
+        let hinted = page.render(&options);
+        assert!(
+            hinted.warnings.is_empty(),
+            "{scale}x: {:?}",
+            hinted.warnings
+        );
+        assert!(ink(&hinted) > 0, "{scale}x: the page draws");
+        let plain = page.render(&RenderOptions {
+            hinting: Hinting::Off,
+            ..options.clone()
+        });
+        assert_ne!(
+            hinted.data, plain.data,
+            "{scale}x: the autohinter moves the page"
+        );
+        tiles_are_the_page(&page, &options, 53, &format!("autohinted text at {scale}x"));
     }
 }
 

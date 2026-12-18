@@ -428,6 +428,15 @@ pub struct Stats {
     /// Counted by the facade, from the steps `tinker-pdf-font`'s hinter hands
     /// back as a value.
     pub hinting_steps: u64,
+    /// Faces the autohinter measured for a render's glyphs
+    /// (`docs/design/hinting.md`, "Face analysis"): each face of a resource
+    /// scope a glyph of which was autohinted under `Hinting::FontOrAuto`, its
+    /// zones and standard stems read from its own outlines once a scope — so
+    /// a scope's face counts once however many of its glyphs are fitted, and
+    /// a face a render found measured counts nothing.
+    ///
+    /// Counted by the facade, where it measures a face.
+    pub faces_analysed: u64,
     /// The most bytes a JPEG decode held at once beside the image it decoded
     /// into: its coefficients, its component planes and the strip it handed
     /// on, every buffer sized from the image. A maximum, as
@@ -680,6 +689,8 @@ pub enum Counter {
     FuzzyPrefixes,
     /// [`Stats::hinting_steps`].
     HintingSteps,
+    /// [`Stats::faces_analysed`].
+    FacesAnalysed,
     /// [`Stats::group_buffer_pixels`].
     GroupBufferPixels,
     /// [`Stats::group_bound_pixels`].
@@ -785,6 +796,7 @@ impl Stats {
             self.index_term_steps,
             self.fuzzy_prefixes,
             self.hinting_steps,
+            self.faces_analysed,
         ]
         .into_iter()
         .fold(0u64, u64::saturating_add)
@@ -843,6 +855,7 @@ impl Stats {
             Counter::IndexTermSteps => &mut self.index_term_steps,
             Counter::FuzzyPrefixes => &mut self.fuzzy_prefixes,
             Counter::HintingSteps => &mut self.hinting_steps,
+            Counter::FacesAnalysed => &mut self.faces_analysed,
             Counter::GroupBufferPixels => &mut self.group_buffer_pixels,
             Counter::GroupBoundPixels => &mut self.group_bound_pixels,
             Counter::SoftMaskPixels => &mut self.soft_mask_pixels,
@@ -972,6 +985,7 @@ impl Add for Stats {
             index_term_steps: self.index_term_steps.saturating_add(other.index_term_steps),
             fuzzy_prefixes: self.fuzzy_prefixes.saturating_add(other.fuzzy_prefixes),
             hinting_steps: self.hinting_steps.saturating_add(other.hinting_steps),
+            faces_analysed: self.faces_analysed.saturating_add(other.faces_analysed),
             jpeg_held: self.jpeg_held.max(other.jpeg_held),
             jpeg_samples_transformed: self
                 .jpeg_samples_transformed
@@ -1175,7 +1189,7 @@ mod tests {
 
     /// Every counter of a step, so a test of one property covers them all;
     /// [`PLACES`] holds the two that count where a part ran.
-    const ALL: [Counter; 48] = [
+    const ALL: [Counter; 49] = [
         Counter::GlyphsShown,
         Counter::OutlinesFilled,
         Counter::GlyphMasksRasterised,
@@ -1224,6 +1238,7 @@ mod tests {
         Counter::IndexTermSteps,
         Counter::FuzzyPrefixes,
         Counter::HintingSteps,
+        Counter::FacesAnalysed,
     ];
 
     /// The counters of where a pooled operation's parts ran.

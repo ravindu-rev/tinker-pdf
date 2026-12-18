@@ -894,6 +894,8 @@ const FONT_CFF_SUBSET: &str = include_str!("../../tinker-pdf-font/src/cff_subset
 const FONT_HINT_VM: &str = include_str!("../../tinker-pdf-font/src/hint/vm.rs");
 const FONT_TYPE1: &str = include_str!("../../tinker-pdf-font/src/type1.rs");
 const FONT_GLYF: &str = include_str!("../../tinker-pdf-font/src/glyf.rs");
+const FONT_AUTOHINT: &str = include_str!("../../tinker-pdf-font/src/autohint.rs");
+const FONT_SFNT: &str = include_str!("../../tinker-pdf-font/src/sfnt.rs");
 const ARCHIVE_BZIP2: &str = include_str!("../../tinker-pdf-archive/src/bzip2.rs");
 
 /// One bound, as its own ledger publishes it.
@@ -4247,6 +4249,36 @@ fn glyph_points() -> Buffer {
 /// The text `glyph_points` stands on.
 const GLYF_POINT_CAP: (&str, &str) = (FONT_GLYF, "if count > 1 << 16 {");
 
+/// What the autohinter holds over a face's glyphs, one after another, its
+/// reference glyphs among them (`docs/design/hinting.md`, "An autohinter"):
+/// a glyph's outline read as polygons, three points a segment at most, each
+/// two coordinates and its flag, none of an outline past its cap; and the
+/// outline it fitted, one glyph's at the segment cap.
+fn autohinted() -> [Buffer; 2] {
+    [
+        buffer(
+            Held::Value(3 << 16),
+            24,
+            1,
+            "the autohinter's polygons of one glyph's outline, three points a segment, each \
+             two coordinates and a flag; glyphs are read one after another, a face's \
+             reference glyphs among them",
+        ),
+        buffer(
+            Held::Value(1 << 16),
+            std::mem::size_of::<tinker_pdf_font::Segment>() as u128,
+            1,
+            "the outline the autohinter fitted, one glyph's at the segment cap",
+        ),
+    ]
+}
+
+/// The text the autohinter's polygons stand on.
+const AUTOHINT_POLYGON_CAP: (&str, &str) = (
+    FONT_AUTOHINT,
+    "const MAX_OUTLINE_SEGMENTS: usize = 1 << 16;",
+);
+
 /// Every target's path, one row a target.
 fn fuzz_paths() -> Vec<FuzzPath> {
     use Held::{Input, Row, Value};
@@ -4329,11 +4361,21 @@ fn fuzz_paths() -> Vec<FuzzPath> {
         ),
         written(
             "cff",
-            vec![
+            [
                 buffer(Input, PARSED, 1, "the font's INDEXes and tables"),
                 outline(),
-            ],
-            vec![OUTLINE_CAP],
+                buffer(
+                    Value(1 << 16),
+                    8,
+                    1,
+                    "the characters the face's glyph names read as, one a glyph, that \
+                     the autohinter measures it by",
+                ),
+            ]
+            .into_iter()
+            .chain(autohinted())
+            .collect(),
+            vec![OUTLINE_CAP, AUTOHINT_POLYGON_CAP],
         ),
         written(
             "cff2",
@@ -5303,12 +5345,28 @@ fn fuzz_paths() -> Vec<FuzzPath> {
         ),
         written(
             "truetype",
-            vec![
+            [
                 buffer(Input, PARSED, 1, "the tables read"),
                 outline(),
                 glyph_points(),
+                buffer(
+                    Value(0x11_0000),
+                    8,
+                    2,
+                    "the face's character map the autohinter measures it by, at most one \
+                     entry a scalar value: the codes its subtable maps, and then the \
+                     characters",
+                ),
+            ]
+            .into_iter()
+            .chain(autohinted())
+            .collect(),
+            vec![
+                OUTLINE_CAP,
+                GLYF_POINT_CAP,
+                AUTOHINT_POLYGON_CAP,
+                (FONT_SFNT, "const MAX_SCALAR: u32 = 0x10_FFFF;"),
             ],
-            vec![OUTLINE_CAP, GLYF_POINT_CAP],
         ),
         written(
             "truetype_hinting",
@@ -5377,7 +5435,7 @@ fn fuzz_paths() -> Vec<FuzzPath> {
         ),
         written(
             "type1",
-            vec![
+            [
                 buffer(
                     Input,
                     4,
@@ -5385,8 +5443,18 @@ fn fuzz_paths() -> Vec<FuzzPath> {
                     "the decrypted eexec section and its decrypted charstrings",
                 ),
                 outline(),
-            ],
-            vec![OUTLINE_CAP],
+                buffer(
+                    Value(1 << 16),
+                    8,
+                    1,
+                    "the characters the program's glyph names read as, one a glyph, that \
+                     the autohinter measures it by",
+                ),
+            ]
+            .into_iter()
+            .chain(autohinted())
+            .collect(),
+            vec![OUTLINE_CAP, AUTOHINT_POLYGON_CAP],
         ),
         written(
             "type1_subset",

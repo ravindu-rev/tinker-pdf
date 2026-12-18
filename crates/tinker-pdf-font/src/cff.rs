@@ -742,6 +742,32 @@ impl<'a> Cff<'a> {
         )
     }
 
+    /// Whether a glyph declares a stem or an edge hint — an `hstem`, a
+    /// `vstem`, their `hm` forms or the stems a `hintmask` implies, in its
+    /// charstring or a subroutine it calls — which [`Cff::hinted_outline`]
+    /// fits it by (`docs/design/hinting.md`, "Which glyphs are unhinted"). A
+    /// glyph that declares none is the autohinter's. The charstring is run as
+    /// [`Cff::hinted_outline`] runs it, at no size: what it declares is the
+    /// glyph's, whatever its font matrix and whatever the size. False for a
+    /// glyph the font does not have.
+    #[must_use]
+    pub fn declares_hints(&self, glyph: u16) -> bool {
+        let Some(charstring) = self.charstrings.get(usize::from(glyph)) else {
+            return false;
+        };
+        // Drawn into an outline, so the run goes to the charstring's end
+        // rather than stopping at its width. A flex is decided at the size
+        // the run is at, and stems are declared alike at every size.
+        let mut outline = Outline::default();
+        let mut stack = Vec::with_capacity(MAX_OPERANDS);
+        let mut recording = Recording::new(1.0);
+        let mut ctx = self
+            .charstring_context(glyph, Some(&mut outline), &mut stack)
+            .hinted(&mut recording);
+        ctx.run(charstring);
+        !recording.hints.stems.is_empty()
+    }
+
     /// One glyph's run at `ppem` pixels an em as [`Cff::hinted_outline`]
     /// runs it, before the fit: its outline, flex decided at the size, and
     /// its hints. `None` for a glyph the font does not have and one whose
@@ -6033,5 +6059,168 @@ mod tests {
         .build();
         let stretched = Cff::parse(&stretched).expect("it parses");
         assert!(stretched.hinted_outline(1, 0.012).is_none());
+    }
+
+    /// **What a glyph declares is the glyph's** (`docs/design/hinting.md`,
+    /// "Which glyphs are unhinted"): a glyph with stems and edge hints
+    /// declares them, one stated through a `hintmask` and a subroutine call
+    /// too, and does so under a font matrix the fitter refuses; a glyph that
+    /// draws and declares nothing declares no hint, and one the font lacks
+    /// none.
+    #[test]
+    fn a_glyph_declares_its_hints_whatever_its_matrix() {
+        let data = Fixture {
+            charstrings: vec![vec![14], hinted_i(), box_glyph(500)],
+            private: private_dict(600, 600, false),
+            ..abc(Table::default())
+        }
+        .build();
+        let cff = Cff::parse(&data).expect("the fixture parses");
+        assert!(cff.declares_hints(1), "the I declares its stems");
+        assert!(!cff.declares_hints(2), "the box declares none");
+        assert!(!cff.declares_hints(0), ".notdef draws nothing");
+        assert!(!cff.declares_hints(7), "no glyph 7");
+
+        let seed = three_glyph_program();
+        let seed = Cff::parse(&seed).expect("the program parses");
+        assert!(!seed.declares_hints(1), "two lines declare nothing");
+        assert!(
+            seed.declares_hints(2),
+            "a stem masked and a subroutine called declare it"
+        );
+
+        let stretched = Fixture {
+            font_matrix: Some([1, 0, 0, 2, 0, 0]),
+            ..Fixture {
+                charstrings: vec![vec![14], hinted_i()],
+                ..abc(Table::default())
+            }
+        }
+        .build();
+        let stretched = Cff::parse(&stretched).expect("it parses");
+        assert!(stretched.hinted_outline(1, 0.012).is_none(), "not fitted");
+        assert!(stretched.declares_hints(1), "and yet declared");
+    }
+
+    /// An `OTTO` face of `cff` and a (3,1) `cmap` mapping each of `pairs`.
+    fn opentype(cff: &[u8], pairs: &[(u16, u16)]) -> Vec<u8> {
+        let segments = pairs.len() as u16 + 1;
+        let power = 1u16 << (15 - segments.leading_zeros());
+        let mut sub = Vec::new();
+        for v in [
+            4u16,
+            0,
+            0,
+            segments * 2,
+            power * 2,
+            power.trailing_zeros() as u16,
+            (segments - power) * 2,
+        ] {
+            sub.extend(v.to_be_bytes());
+        }
+        let ends = pairs.iter().map(|&(code, _)| code).chain([0xFFFF]);
+        sub.extend(ends.clone().flat_map(u16::to_be_bytes));
+        sub.extend(0u16.to_be_bytes());
+        sub.extend(ends.flat_map(u16::to_be_bytes));
+        let deltas = pairs.iter().map(|&(code, glyph)| glyph.wrapping_sub(code));
+        sub.extend(deltas.chain([1]).flat_map(u16::to_be_bytes));
+        sub.extend((0..segments).flat_map(|_| 0u16.to_be_bytes()));
+        let length = sub.len() as u16;
+        sub[2..4].copy_from_slice(&length.to_be_bytes());
+        let mut cmap = [0u16, 1, 3, 1].map(u16::to_be_bytes).concat();
+        cmap.extend(12u32.to_be_bytes());
+        cmap.extend(sub);
+        let tables = [
+            (*b"CFF ", cff.to_vec()),
+            (*b"cmap", cmap),
+            (*b"head", vec![0u8; 54]),
+        ];
+        let mut out = b"OTTO".to_vec();
+        out.extend((tables.len() as u16).to_be_bytes());
+        out.extend([0u8; 6]);
+        let mut at = 12 + 16 * tables.len();
+        let mut body = Vec::new();
+        for (tag, data) in &tables {
+            out.extend(tag);
+            out.extend(0u32.to_be_bytes());
+            out.extend((at as u32).to_be_bytes());
+            out.extend((data.len() as u32).to_be_bytes());
+            body.extend(data);
+            while body.len() % 4 != 0 {
+                body.push(0);
+            }
+            at = 12 + 16 * tables.len() + body.len();
+        }
+        out.extend(body);
+        out
+    }
+
+    /// **A CFF face is measured through its glyph names**
+    /// (`docs/design/hinting.md`, "Face analysis"): a font naming its boxes
+    /// `x`, `z` and `H` has its Latin baseline at their bottoms, its x-height
+    /// at the tops of the two small letters and its cap height at the `H`'s,
+    /// and each glyph its name's writing system; a CID-keyed font names no
+    /// glyph and is measured as no writing system, unless the `OTTO` face
+    /// holding it maps characters to its glyphs through its `cmap`. A
+    /// glyph's outline is read in the Top DICT's units, scaled by its own
+    /// Font DICT's matrix where that states another scale.
+    #[test]
+    fn a_cff_face_is_measured_through_its_glyph_names() {
+        use crate::autohint::{cff_outline, FaceAnalysis, WritingSystem, ZoneKind};
+        use crate::sfnt::Sfnt;
+        let named = Fixture {
+            charstrings: vec![vec![14], box_glyph(500), box_glyph(500), box_glyph(700)],
+            // x, z and H.
+            charset: Table::Bytes(charset_0(&[89, 91, 41])),
+            private: private_dict(600, 600, false),
+            ..Fixture::default()
+        }
+        .build();
+        let cff = Cff::parse(&named).expect("the fixture parses");
+        let analysis = FaceAnalysis::of_cff(&cff);
+        assert_eq!(analysis.units_per_em(), 1000.0);
+        let latin = analysis.metrics(WritingSystem::Latin);
+        let flat = |kind| latin.zone(kind).map(|zone| zone.flat);
+        assert_eq!(flat(ZoneKind::Baseline), Some(0.0));
+        assert_eq!(flat(ZoneKind::XHeight), Some(500.0));
+        assert_eq!(flat(ZoneKind::CapHeight), Some(700.0));
+        for glyph in 1..=3 {
+            assert_eq!(analysis.system_of(glyph), Some(WritingSystem::Latin));
+        }
+
+        let mut fixture = cid_fixture(vec![0, 0, 0, 1, 1]);
+        fixture.fds[1].matrix = Some([2, 0, 0, 2, 0, 0]);
+        let cid = fixture.build();
+        let cff = Cff::parse(&cid).expect("a CID-keyed font");
+        let analysis = FaceAnalysis::of_cff(&cff);
+        assert!((0..4).all(|glyph| analysis.system_of(glyph).is_none()));
+        assert!(analysis.metrics(WritingSystem::Latin).zones.is_empty());
+        assert_eq!(
+            cff_outline(&cff, 1).map(|outline| outline.segments),
+            cff.outline(1).map(|outline| outline.segments),
+            "the Top DICT's scale"
+        );
+        let scaled = cff_outline(&cff, 2).expect("glyph 2").bounds();
+        let (x0, y0, x1, y1) = cff.outline(2).expect("glyph 2").bounds().expect("a box");
+        assert_eq!(
+            scaled,
+            Some((x0 * 2000.0, y0 * 2000.0, x1 * 2000.0, y1 * 2000.0)),
+            "its Font DICT's scale, two units an em against the Top DICT's thousandth"
+        );
+
+        // Glyphs 1 and 2 of this one are its first Font DICT's 600-unit
+        // boxes.
+        let cid = cid_fixture(vec![0, 0, 0, 0, 1]).build();
+        let cff = Cff::parse(&cid).expect("a CID-keyed font");
+        let face = opentype(&cid, &[(u16::from(b'x'), 1), (u16::from(b'z'), 2)]);
+        let sfnt = Sfnt::parse(&face).expect("the OTTO face parses");
+        let analysis = FaceAnalysis::of_opentype(&sfnt, &cff);
+        let latin = analysis.metrics(WritingSystem::Latin);
+        assert_eq!(
+            latin.zone(ZoneKind::XHeight).map(|zone| zone.flat),
+            Some(600.0)
+        );
+        assert_eq!(analysis.system_of(1), Some(WritingSystem::Latin));
+        assert_eq!(analysis.system_of(3), None);
     }
 }

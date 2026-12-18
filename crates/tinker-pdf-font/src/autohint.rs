@@ -23,10 +23,13 @@
 //! `floor(v + 1/2)`, and each fitted point rounded to 1/64 pixel, half away
 //! from zero, as [`fixed`] rounds.
 
+use crate::cff::Cff;
+use crate::encoding::glyph_name_to_char;
 use crate::glyf;
 use crate::hint::fixed;
 use crate::outline::{self, Outline};
 use crate::sfnt::Sfnt;
+use crate::type1::Type1;
 
 /// The most segments of an outline a glyph's analysis reads, as many as
 /// [`Outline::push`] keeps: an outline holding more is not analysed, and has
@@ -360,11 +363,12 @@ impl FaceAnalysis {
             let mut reader = Reader {
                 map: &map,
                 outline,
-                shapes: Vec::new(),
+                units_per_em,
+                read: Vec::new(),
             };
-            analysis.latin = reader.system(WritingSystem::Latin, units_per_em);
-            analysis.greek = reader.system(WritingSystem::Greek, units_per_em);
-            analysis.cyrillic = reader.system(WritingSystem::Cyrillic, units_per_em);
+            analysis.latin = reader.system(WritingSystem::Latin);
+            analysis.greek = reader.system(WritingSystem::Greek);
+            analysis.cyrillic = reader.system(WritingSystem::Cyrillic);
         }
         analysis
     }
@@ -377,6 +381,49 @@ impl FaceAnalysis {
     pub fn of_truetype(sfnt: &Sfnt) -> FaceAnalysis {
         FaceAnalysis::measure(f64::from(sfnt.units_per_em), &sfnt.char_map(), |glyph| {
             glyf::outline(sfnt, glyph)
+        })
+    }
+
+    /// A CFF face measured: its characters reached through its glyph names
+    /// read as characters ([`glyph_name_to_char`]), so that a CID-keyed
+    /// font, which names no glyph, reaches no writing system; its outlines
+    /// read from its charstrings in the units [`cff_outline`] states them in,
+    /// at the units per em its Top DICT's font matrix states, `1 / a`.
+    #[must_use]
+    pub fn of_cff(cff: &Cff) -> FaceAnalysis {
+        FaceAnalysis::measure(cff_units_per_em(cff), &cff_names(cff), |glyph| {
+            cff_outline(cff, glyph)
+        })
+    }
+
+    /// An `OTTO` face measured: its CFF table `cff` as
+    /// [`FaceAnalysis::of_cff`] measures one, its characters reached through
+    /// the face's `cmap` ([`Sfnt::char_map`]) as well as through its glyph
+    /// names.
+    #[must_use]
+    pub fn of_opentype(sfnt: &Sfnt, cff: &Cff) -> FaceAnalysis {
+        let mut chars = sfnt.char_map();
+        chars.extend(cff_names(cff));
+        FaceAnalysis::measure(cff_units_per_em(cff), &chars, |glyph| {
+            cff_outline(cff, glyph)
+        })
+    }
+
+    /// A Type 1 program measured: its characters reached through its glyph
+    /// names read as characters, a glyph the index of its charstring; its
+    /// outlines in font units ([`Type1::outline`]), at the units per em its
+    /// font matrix states, `1 / a`.
+    #[must_use]
+    pub fn of_type1(type1: &Type1) -> FaceAnalysis {
+        let chars: Vec<(char, u16)> = (0..=u16::MAX)
+            .map_while(|glyph| Some((glyph, type1.glyph_name(usize::from(glyph))?)))
+            .filter_map(|(glyph, name)| {
+                let c = glyph_name_to_char(core::str::from_utf8(name).ok()?)?;
+                Some((c, glyph))
+            })
+            .collect();
+        FaceAnalysis::measure(1.0 / type1.font_matrix[0], &chars, |glyph| {
+            type1.outline(glyph)
         })
     }
 
@@ -469,14 +516,154 @@ fn usable(units_per_em: f64) -> bool {
     units_per_em.is_finite() && units_per_em > 0.0
 }
 
-/// The reference glyphs of a face being measured, each read once.
+/// Whether glyph `glyph` of a TrueType face is one the autohinter fits
+/// (`docs/design/hinting.md`, "Which glyphs are unhinted"): the face carries
+/// neither `fpgm` nor `prep` — an empty table carries nothing — and the glyph
+/// carries no program, a simple glyph none of its own and a composite none of
+/// its own and none in a component it assembles. The question is the glyph's
+/// and its face's, never a size's: `gasp` decides nothing here.
+#[must_use]
+pub fn is_unhinted(sfnt: &Sfnt, glyph: u16) -> bool {
+    let instructed = [TAG_FPGM, TAG_PREP]
+        .into_iter()
+        .any(|tag| sfnt.table(tag).is_some_and(|table| !table.is_empty()));
+    let mut budget = glyf::MAX_COMPONENTS;
+    !instructed && !carries_program(sfnt, glyph, 0, &mut budget)
+}
+
+/// `fpgm` and `prep`, the two programs a face carries for every glyph.
+const TAG_FPGM: u32 = u32::from_be_bytes(*b"fpgm");
+const TAG_PREP: u32 = u32::from_be_bytes(*b"prep");
+
+/// Whether `glyph` carries a program, `depth` composites down with `budget`
+/// components left: a simple glyph's instructions, or a composite's own or
+/// one of its first 64 records' components'. Past `glyf`'s depth of 8, or
+/// with its 256 components spent, a glyph adds no points, as it draws none in
+/// `glyf`'s own reading, and carries nothing.
+fn carries_program(sfnt: &Sfnt, glyph: u16, depth: u32, budget: &mut u32) -> bool {
+    if depth > glyf::MAX_COMPONENT_DEPTH || *budget == 0 {
+        return false;
+    }
+    *budget -= 1;
+    let Some(composite) = glyf::composite_glyph(sfnt, glyph) else {
+        return glyf::simple_glyph(sfnt, glyph)
+            .is_some_and(|simple| !simple.instructions.is_empty());
+    };
+    !composite.instructions.is_empty()
+        || composite
+            .components
+            .iter()
+            .take(glyf::MAX_RECORDS as usize)
+            .any(|component| carries_program(sfnt, component.glyph, depth + 1, budget))
+}
+
+/// A CFF face's units per em: one over its Top DICT's font matrix's `a`.
+fn cff_units_per_em(cff: &Cff) -> f64 {
+    1.0 / cff.font_matrix[0]
+}
+
+/// Each glyph of a CFF face its name reaches a character by, with that
+/// character; none of a CID-keyed font.
+fn cff_names(cff: &Cff) -> Vec<(char, u16)> {
+    let count = u16::try_from(cff.glyph_count()).unwrap_or(u16::MAX);
+    (0..count)
+        .filter_map(|glyph| Some((glyph_name_to_char(cff.glyph_name(glyph)?)?, glyph)))
+        .collect()
+}
+
+/// A CFF glyph's outline in the units [`FaceAnalysis::of_cff`] measures its
+/// face in, those of its Top DICT's font matrix: its charstring's outline,
+/// scaled by its own matrix's `a` over the Top DICT's where those differ, as
+/// a CID-keyed font's Font DICT may state a matrix of its own. So every glyph
+/// stands at its own size in one face's units, and a fit at the face's units
+/// per em puts it on the pixels its own matrix scales it to. `None` for a
+/// glyph the font does not have.
+#[must_use]
+pub fn cff_outline(cff: &Cff, glyph: u16) -> Option<Outline> {
+    let outline = cff.outline(glyph)?;
+    let ratio = cff.font_matrix_for(glyph)[0] / cff.font_matrix[0];
+    if ratio == 1.0 {
+        return Some(outline);
+    }
+    let s = |v: f64| v * ratio;
+    let mut scaled = Outline::default();
+    for segment in outline.segments {
+        scaled.push(match segment {
+            outline::Segment::MoveTo { x, y } => outline::Segment::MoveTo { x: s(x), y: s(y) },
+            outline::Segment::LineTo { x, y } => outline::Segment::LineTo { x: s(x), y: s(y) },
+            outline::Segment::QuadTo { cx, cy, x, y } => outline::Segment::QuadTo {
+                cx: s(cx),
+                cy: s(cy),
+                x: s(x),
+                y: s(y),
+            },
+            outline::Segment::CurveTo {
+                c1x,
+                c1y,
+                c2x,
+                c2y,
+                x,
+                y,
+            } => outline::Segment::CurveTo {
+                c1x: s(c1x),
+                c1y: s(c1y),
+                c2x: s(c2x),
+                c2y: s(c2y),
+                x: s(x),
+                y: s(y),
+            },
+            outline::Segment::Close => outline::Segment::Close,
+        });
+    }
+    Some(scaled)
+}
+
+/// What face analysis reads off one reference glyph that draws something:
+/// the top and the bottom of its outline, and the narrowest stem of each
+/// direction glyph analysis finds in it, linked to no zone.
+#[derive(Clone, Copy, Debug)]
+struct Reading {
+    top: f64,
+    bottom: f64,
+    vertical_stem: Option<f64>,
+    horizontal_stem: Option<f64>,
+}
+
+impl Reading {
+    /// What `shape`, a glyph of a face of `units_per_em`, reads as; `None`
+    /// for one that draws nothing.
+    fn of(shape: &Shape, units_per_em: f64) -> Option<Reading> {
+        let (top, bottom) = (shape.top()?, shape.bottom()?);
+        let analysis = GlyphAnalysis::of_shape(shape, units_per_em, &[]);
+        let narrowest = |horizontal: bool| {
+            analysis
+                .stems
+                .iter()
+                .filter(|stem| stem.horizontal == horizontal)
+                .map(|stem| stem.width)
+                .min_by(f64::total_cmp)
+        };
+        Some(Reading {
+            top,
+            bottom,
+            vertical_stem: narrowest(false),
+            horizontal_stem: narrowest(true),
+        })
+    }
+}
+
+/// The reference glyphs of a face being measured, each read once: its
+/// outline read as polygons, what the analysis needs of it kept, and the
+/// polygons dropped, so that a face is measured holding one glyph's polygons
+/// at a time.
 struct Reader<'m, F> {
     /// The face's characters up to [`LAST_MEASURED`], with their glyphs,
     /// sorted.
     map: &'m [(char, u16)],
     outline: F,
-    /// Each glyph read so far.
-    shapes: Vec<(u16, Shape)>,
+    units_per_em: f64,
+    /// What each glyph read so far reads as.
+    read: Vec<(u16, Option<Reading>)>,
 }
 
 impl<F: FnMut(u16) -> Option<Outline>> Reader<'_, F> {
@@ -489,23 +676,17 @@ impl<F: FnMut(u16) -> Option<Outline>> Reader<'_, F> {
             .map(|&(_, glyph)| glyph)
     }
 
-    /// The outline of the glyph `c` reaches, read as polygons; `None` where
-    /// the face lacks the character, or has it with an outline that draws
-    /// nothing.
-    fn shape(&mut self, c: char) -> Option<&Shape> {
+    /// What the glyph `c` reaches reads as; `None` where the face lacks the
+    /// character, or has it with an outline that draws nothing.
+    fn reading(&mut self, c: char) -> Option<Reading> {
         let glyph = self.glyph(c)?;
-        let at = match self.shapes.iter().position(|&(g, _)| g == glyph) {
-            Some(at) => at,
-            None => {
-                let shape = (self.outline)(glyph).map_or_else(Shape::default, |o| Shape::read(&o));
-                self.shapes.push((glyph, shape));
-                self.shapes.len() - 1
-            }
-        };
-        self.shapes
-            .get(at)
-            .map(|(_, shape)| shape)
-            .filter(|shape| !shape.contours.is_empty())
+        if let Some(&(_, reading)) = self.read.iter().find(|&&(g, _)| g == glyph) {
+            return reading;
+        }
+        let shape = (self.outline)(glyph).map_or_else(Shape::default, |o| Shape::read(&o));
+        let reading = Reading::of(&shape, self.units_per_em);
+        self.read.push((glyph, reading));
+        reading
     }
 
     /// Each of `chars`' tops, or bottoms, that the face has.
@@ -513,12 +694,8 @@ impl<F: FnMut(u16) -> Option<Outline>> Reader<'_, F> {
         chars
             .iter()
             .filter_map(|&c| {
-                let shape = self.shape(c)?;
-                if top {
-                    shape.top()
-                } else {
-                    shape.bottom()
-                }
+                let reading = self.reading(c)?;
+                Some(if top { reading.top } else { reading.bottom })
             })
             .collect()
     }
@@ -543,27 +720,19 @@ impl<F: FnMut(u16) -> Option<Outline>> Reader<'_, F> {
 
     /// The narrowest stem of one direction in the first of `chars` in which
     /// glyph analysis finds one.
-    fn stem(&mut self, chars: &[char], horizontal: bool, units_per_em: f64) -> Option<f64> {
-        for &c in chars {
-            let Some(shape) = self.shape(c) else {
-                continue;
-            };
-            let analysis = GlyphAnalysis::of_shape(shape, units_per_em, &[]);
-            let narrowest = analysis
-                .stems
-                .iter()
-                .filter(|stem| stem.horizontal == horizontal)
-                .map(|stem| stem.width)
-                .min_by(f64::total_cmp);
-            if narrowest.is_some() {
-                return narrowest;
+    fn stem(&mut self, chars: &[char], horizontal: bool) -> Option<f64> {
+        chars.iter().find_map(|&c| {
+            let reading = self.reading(c)?;
+            if horizontal {
+                reading.horizontal_stem
+            } else {
+                reading.vertical_stem
             }
-        }
-        None
+        })
     }
 
     /// Everything measured of `system`.
-    fn system(&mut self, system: WritingSystem, units_per_em: f64) -> Metrics {
+    fn system(&mut self, system: WritingSystem) -> Metrics {
         let references = system.references();
         let zones = references
             .zones
@@ -572,8 +741,8 @@ impl<F: FnMut(u16) -> Option<Outline>> Reader<'_, F> {
             .collect();
         Metrics {
             zones,
-            vertical_stem: self.stem(references.vertical_stem, false, units_per_em),
-            horizontal_stem: self.stem(references.horizontal_stem, true, units_per_em),
+            vertical_stem: self.stem(references.vertical_stem, false),
+            horizontal_stem: self.stem(references.horizontal_stem, true),
         }
     }
 }

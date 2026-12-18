@@ -18,9 +18,11 @@
 //! font, and the two outlines must be equal: that holds the reused path to
 //! the fresh one on whatever a mutator writes, a charstring that leaves its
 //! operands on the stack included. Every glyph is also fitted by its hints at
-//! three sizes (`Cff::hinted_outline`), and each point of a fitted outline must
-//! be a finite number of 1/64 pixels, which the fitter's answer is by
-//! construction. Every other table walk and charstring run
+//! three sizes (`Cff::hinted_outline`) and by the autohinter at three
+//! (`FaceAnalysis::fit`, over the face `FaceAnalysis::of_cff` measured once),
+//! and each point of a fitted outline must be a finite number of 1/64
+//! pixels, which each fitter's answer is by construction. Every other table
+//! walk and charstring run
 //! below is discarded with `let _ =`, so an outline built from the wrong
 //! offsets, a charset read one glyph out, or an FDSelect that picks the wrong
 //! private dictionary all pass. So a run that returned the *wrong* answer
@@ -39,8 +41,13 @@
 #![no_main]
 use libfuzzer_sys::fuzz_target;
 
+use tinker_pdf_font::autohint::{self, FaceAnalysis};
 use tinker_pdf_font::cff::Machine;
 use tinker_pdf_font::{Cff, Outline, Segment};
+
+/// The sizes the autohinter fits each glyph at, in 26.6 pixels an em: a
+/// small text size, a large one, and a fraction of a pixel an em.
+const AUTOHINTED_SIZES: [i32; 3] = [9 * 64, 48 * 64, 800];
 
 /// Whether every point of `outline` is a finite number of 1/64 pixels.
 fn on_64ths(outline: &Outline) -> bool {
@@ -65,6 +72,10 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     let count = cff.glyph_count().min(64) as u16;
+    // The face measured once for the autohinter, as a render measures a face
+    // that carries no hints once a scope: its glyph names read as characters,
+    // its reference glyphs' outlines read in its Top DICT's units.
+    let analysis = FaceAnalysis::of_cff(&cff);
 
     // One machine and one outline for every glyph, as a caller reading a
     // whole face keeps them: the one assertion here beyond not panicking.
@@ -94,6 +105,19 @@ fuzz_target!(|data: &[u8]| {
                     on_64ths(&fitted),
                     "glyph {glyph} at {ppem} px: a point off the 1/64 grid"
                 );
+            }
+        }
+        // And by the autohinter at three sizes, whether or not it declares
+        // stems, as a render would were it to declare none.
+        let _ = cff.declares_hints(glyph);
+        if let Some(outline) = autohint::cff_outline(&cff, glyph) {
+            for ppem in AUTOHINTED_SIZES {
+                if let Some(fitted) = analysis.fit(glyph, &outline, ppem) {
+                    assert!(
+                        on_64ths(&fitted),
+                        "glyph {glyph} at {ppem}/64 px: an autohinted point off the 1/64 grid"
+                    );
+                }
             }
         }
 

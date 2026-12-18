@@ -1769,9 +1769,23 @@ component's — leaves what it was hinting drawn from its em outline, and the
 render reports `RenderWarning::UnhintedFont` with the font's resource name
 and the program and rule, `GlyphProgram:PointIndex`, once a render for each
 font and reason; a run the render's cancellation ended is kept nowhere.
-`FontOrAuto` draws what `Font` draws: this engine has no autohinter, so a
-face that carries no hints, and a CFF or Type 1 glyph that declares no stem,
-draws unhinted under either (ROADMAP FT-04d). Text turned, slanted, mirrored left to right or stretched, stroked,
+Under `Font` a glyph of a face that carries no hints — a TrueType glyph with
+no program of a face with neither `fpgm` nor `prep`
+(`autohint::is_unhinted`), and a CFF or Type 1 glyph that declares no stem
+and no edge hint (`Cff::declares_hints`, `Type1::declares_hints`) — draws
+unhinted; under `FontOrAuto` the autohinter answers for it
+([fonts](fonts.md), `autohint`), and never for a glyph of a face that carries
+hints, which `FontOrAuto` fits as `Font` does. The face — the document's own
+program or a substitute's — is measured once a resource scope, from its own
+`cmap` or glyph names and outlines (`FaceAnalysis::of_truetype`, `of_cff`,
+`of_opentype`, `of_type1`), kept beside the outlines and counted
+(`Stats::faces_analysed`); the glyph is fitted at the request's pixels per em
+from its outline in its face's units (`FaceAnalysis::fit`), its x-height on a
+whole pixel, its stems whole pixels wide, and its answer kept beside the
+outlines as the other hinters' are, so one glyph at one size is fitted once a
+scope. The answer carries no scan control, so drawn whole or empty it keeps
+the render's rule, and a glyph no fit can be made of draws from its em
+outline with nothing to say. Text turned, slanted, mirrored left to right or stretched, stroked,
 filled and stroked, or clipping, a Type 3 glyph's procedure, fills, images,
 `to_svg`, text extraction and the display list's recorded geometry are
 untouched; `DisplayList::render` hints as `Page::render` does, and
@@ -1787,7 +1801,12 @@ renderer drew before the option existed (`hinting.rs`'s
 `a_glyph_whose_program_breaks_a_rule_is_drawn_unhinted_and_named`;
 `cff_type1_hinting.rs`'s `a_hinted_cff_stem_covers_whole_pixel_columns`,
 `a_hinted_type1_stem_covers_whole_pixel_columns` and
+`the_option_off_draws_what_it_drew_before`; `autohinting.rs`'s
+`an_unhinted_faces_stems_cover_whole_pixels`,
+`its_x_height_ends_on_a_pixel_row`, `a_hinted_face_is_not_autohinted`,
+`the_face_is_analysed_once_per_page` and
 `the_option_off_draws_what_it_drew_before`; `render_regions.rs`'s
+`autohinted_text_tiles_byte_equal` and
 `hinted_cff_and_type1_text_tiles_byte_equal`;
 `glyph.rs`'s `a_glyph_is_fitted_only_axis_aligned_and_unstretched`,
 `a_fitted_glyph_stands_on_the_pixel_its_origin_rounds_to` and
@@ -2921,7 +2940,9 @@ a line, which only `SearchPattern::matches_counted` counts
 the TrueType hinter's programs ran for a render's glyphs under
 `RenderOptions::hinting` — a face's `fpgm`, a size's `prep`, a glyph's and
 its components' programs — once where each ran, a fitted glyph a scope kept
-counting none (above); and
+counting none (above); `faces_analysed`, each face the autohinter measured
+for a render's glyphs under `Hinting::FontOrAuto`, once a resource scope, a
+face a scope kept counting none (above); and
 `streams_decoded`, each run of a stream's filter chain — the page's content;
 once a render, each stream its scopes read: a form's, a Type 3 glyph's
 procedure, a tiling pattern's cell, an appearance, a font's program and its

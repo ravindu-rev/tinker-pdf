@@ -1348,14 +1348,21 @@ the page looks better is H-65's judgement.
 | Type 3, bitmap glyphs | — | Never: a procedure or a bitmap has no outline to fit |
 
 The test is the glyph's and its face's, never the size's: `gasp` decides
-nothing here (*What FT-04c and FT-04d share*).
+nothing here (*What FT-04c and FT-04d share*). `autohint::is_unhinted` answers
+it for a TrueType glyph — an empty `fpgm` or `prep` carries nothing, and a
+composite carries what its first 64 records' components carry, to `glyf`'s
+depth of 8 and its 256 components — and `Cff::declares_hints` and
+`Type1::declares_hints` for a CFF or Type 1 glyph, its charstring run as the
+fitter runs it at no size and whatever its font matrix, a `seac` glyph
+declaring what its two components declare, the stems FT-04c fits it by.
 
 #### Face analysis
 
 **Writing systems.** A glyph belongs to the writing system of the character
-the face maps to it: through the face's `cmap` for a TrueType face, and
-through its glyph names read as characters (`glyph_name_to_char`) for a CFF or
-Type 1 face; where several characters reach one glyph, the lowest, and where
+the face maps to it: through the face's `cmap` for a TrueType face, through
+its glyph names read as characters (`glyph_name_to_char`) for a CFF or
+Type 1 face, and through both for an `OTTO` face; where several characters
+reach one glyph, the lowest, and where
 one character reaches several glyphs, the lowest glyph. Three are measured, by
 Unicode block:
 
@@ -1390,9 +1397,18 @@ face's outline cache for the resource scope (FT-04d.6). It is
 `tinker-pdf-font`'s `autohint` module, a leaf like the rest of the crate
 (ruling 8): `FaceAnalysis::measure` takes a face's units per em, its
 characters with the glyphs they reach and a reader of a glyph's outline in
-font units, reads each reference glyph once and answers each system's zones
-and standard stems and each glyph's writing system; `FaceAnalysis::of_truetype`
-reads a TrueType face's own `cmap` and `glyf`. A units per em that is not a
+font units, reads each reference glyph once — keeping its top, its bottom and
+its narrowest stem of each direction, and dropping its polygons, so a face is
+measured holding one glyph's polygons at a time — and answers each system's
+zones and standard stems and each glyph's writing system.
+`FaceAnalysis::of_truetype` reads a TrueType face's own `cmap` and `glyf`;
+`FaceAnalysis::of_cff` a CFF face's glyph names and charstrings, at one over
+its Top DICT's font matrix's `a` units an em, each glyph's outline in those
+units (`autohint::cff_outline`), scaled by its own Font DICT's matrix where
+that states another scale, so every glyph stands at the size it is drawn at;
+`FaceAnalysis::of_opentype` an `OTTO` face's CFF table so, with the face's
+`cmap`; and `FaceAnalysis::of_type1` a Type 1 program's glyph names and
+charstrings, at one over its font matrix's `a`. A units per em that is not a
 finite number above zero measures no zone and no stem.
 
 #### Glyph analysis
@@ -1496,15 +1512,21 @@ the outline's own points and no advance.
 
 #### Answering the request
 
-Under `Hinting::FontOrAuto` — never under `Font` — the facade's
-`extract_outline` answers `GlyphSource::sized_outline` for a glyph the table
-above calls unhinted with the autohinter's outline at the request's `ppem`,
-when FT-04b's conditions hold. The face is analysed once a resource scope and
-the analysis kept beside `Caches::outlines`; a glyph is fitted once a size, as
-FT-04b's answers are kept. `SizedOutline::dropout` is `None`, the placement on
-a whole pixel of the page frame and the cache keys are FT-04b's, and a fit
-that cannot be made — no segment, `s` not a finite number above zero, a point
-that is not finite or lands past 26.6's range — draws the glyph unhinted.
+Under `Hinting::FontOrAuto` — never under `Font` — the facade answers
+`GlyphSource::sized_outline` for a glyph the table above calls unhinted with
+the autohinter's outline at the request's `ppem`, when FT-04b's conditions
+hold: `PageResources::fit` and `fit_declared` take the glyph
+`extract_outline` draws, as FT-04b's and FT-04c's answers do, and hand it, in
+its face's units, to `PageResources::autohinted`, before any program of its
+face runs. The face is analysed once a resource scope and the analysis kept
+beside `Caches::outlines` (`Hinter::analyses`), each analysis counted
+(`Stats::faces_analysed`); a glyph is fitted once a size, as FT-04b's answers
+are kept. `SizedOutline::dropout` is `None`, the placement on a whole pixel
+of the page frame and the cache keys are FT-04b's — a glyph is autohinted or
+fitted by its face's own hints, never both, so a fitted mask of it at a size
+is one outline whichever value asked — and a fit that cannot be made — no
+segment, `s` not a finite number above zero, a point that is not finite or
+lands past 26.6's range — draws the glyph unhinted.
 
 ### Milestones
 
@@ -1540,7 +1562,7 @@ that is not finite or lands past 26.6's range — draws the glyph unhinted.
    test with no glyph programs: `an_unhinted_faces_stems_cover_whole_pixels`,
    `its_x_height_ends_on_a_pixel_row` (8 to 16 pixels from an integral
    origin), `a_hinted_face_is_not_autohinted`,
-   `the_face_is_analysed_once_per_page` (a `cfg(test)` count over 500
+   `the_face_is_analysed_once_per_page` (`Stats::faces_analysed` over 500
    glyphs), `the_option_off_draws_what_it_drew_before`; `render_regions.rs`'s
    `autohinted_text_tiles_byte_equal`; the `truetype`, `cff` and `type1` fuzz
    targets autohint at three sizes.

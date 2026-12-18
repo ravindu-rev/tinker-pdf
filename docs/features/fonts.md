@@ -65,8 +65,26 @@ zones, each its flat position the median of its flat characters' extremes and
 its overshoot the median of its round characters' past it, and the standard
 vertical and horizontal stems, the narrowest stem glyph analysis finds in the
 first of each system's stem characters that has one; a glyph belongs to the
-writing system of the lowest character that reaches it.
-`FaceAnalysis::of_truetype` reads a TrueType face's `cmap` and `glyf`.
+writing system of the lowest character that reaches it. A reference glyph is
+read once and kept as what the analysis needs of it — its top, its bottom and
+its narrowest stem of each direction — its polygons dropped, so a face is
+measured holding one glyph's polygons at a time.
+`FaceAnalysis::of_truetype` reads a TrueType face's `cmap` and `glyf`;
+`FaceAnalysis::of_cff` a CFF face's glyph names read as characters
+(`glyph_name_to_char`), none for a CID-keyed font, and its charstrings at one
+over its Top DICT's font matrix's `a` units an em, each outline in those units
+(`autohint::cff_outline`, a glyph scaled by its own Font DICT's matrix where
+that states another scale); `FaceAnalysis::of_opentype` an `OTTO` face's CFF
+so, its characters reached through its `cmap` as well as its names; and
+`FaceAnalysis::of_type1` a Type 1 program's glyph names and charstrings at one
+over its font matrix's `a`. Which glyphs are the autohinter's is the design's
+definition: `autohint::is_unhinted` answers for a TrueType glyph — its face
+carries neither `fpgm` nor `prep`, an empty table carrying nothing, and the
+glyph no program, a composite none of its own and none in a component it
+assembles — and `Cff::declares_hints` and `Type1::declares_hints` say whether a
+glyph declares a stem or an edge hint, in its charstring or a subroutine it
+calls, whatever its font matrix and at no size; a `seac` glyph declares what
+its two components declare.
 `GlyphAnalysis` reads a glyph's contours as the polygons through their points,
 splits them into horizontal and vertical segments by direction and length,
 takes the ink's side from the winding, pairs opposite segments into stems and
@@ -92,8 +110,11 @@ its horizontal positions, scaled. On each axis every other point moves
 linearly between the fitted edges either side of it, or as the outermost
 moved, onto 1/64 pixel. A size that is not a finite number above zero, a
 glyph with no segment, or a point that is not finite or lands past 26.6's
-range answers `None`. Nothing in a render calls the autohinter: under
-`Hinting::FontOrAuto` a face that carries no hints draws unhinted.
+range answers `None`. A render fits a glyph of a face that carries no hints by
+the autohinter under `Hinting::FontOrAuto` ([rendering](rendering.md)), the
+face measured once a resource scope; `autohinting.rs` holds its stems to whole
+pixel columns, its x-height to a pixel row, a face that carries hints to its
+own hinter and the option off to the renders it pins.
 
 A CFF or Type 1 glyph's declared hints are fitted by `stem_hints::fit`
 ([design](../design/hinting.md), *CFF and Type 1 hint application*), by the
@@ -2713,7 +2734,7 @@ corpora already vendored here. So every name stays on the list.
 | A COLR version 1 composite in `SRC_ATOP`, `DEST_ATOP`, `XOR` or `PLUS`, written into a document | `ColourWarning::CompositeDrawnSourceOver` | Each sums two terms, and ISO 32000-2's transparency composites one over the other; drawn source-over, the backdrop then the source, until the owner rules how (H-141 (c)) and its own step writes it | [ROADMAP](../ROADMAP.md) FT-06.18 |
 | A COLR version 1 graph with no clip box that a fill leaves unbounded, whose walk passes `MAX_DRAWN_PAINTS`, or whose groups nest past the fourteen levels of forms this engine draws below a glyph's own form | `ColourWarning::Unbounded`, `GraphTooLarge` | The chapter forbids drawing an unbounded glyph; a graph of 2^64 paths is a few hundred bytes (ruling 1); content nested past what the interpreter runs would draw nothing and say nothing; the glyph is drawn as its next table | [design](../design/colour-fonts.md) |
 | A bitmap glyph, written into a document, whose graphic no decoder reads or that decodes past `MAX_BITMAP_BYTES`, whose strike's data the reader refused, or that nothing places — a strike of no size, a `CBDT` glyph with only vertical metrics in a horizontal run | `ColourWarning::BitmapRefused` with its `BitmapRefusal` | A picture half read is a different picture, and one with no position has no place to be drawn; the glyph is drawn as its next table | [design](../design/colour-fonts.md) |
-| An autohinter for a face that carries no hints | none — under `RenderOptions::hinting` an unhinted face's outlines, and a CFF or Type 1 glyph that declares no stem, are drawn unhinted, not degraded | TrueType glyphs are fitted by their faces' instructions and CFF and Type 1 glyphs by the stems and zones they declare under the option, off by default ([rendering](rendering.md)), and small text can be thickened by `RenderOptions::stem_darkening`; subset output keeps `cvt `/`fpgm`/`prep` for readers that hint; an autohinter is a roadmap row, the small-text judgement a person's | [ROADMAP](../ROADMAP.md) FT-04d |
+| The autohinter's zones for a glyph of a script other than Latin, Greek and Cyrillic, and for a glyph no character reaches | none — under `Hinting::FontOrAuto` such a glyph of a face that carries no hints has its stems fitted to whole pixels and meets no zone, its vertical scale unchanged, not degraded | The autohinter measures zones from the reference characters of the three writing systems it knows, and a glyph of another script, or of a face whose `cmap` or names reach no reference character, has none to meet; a later writing system is a row of its own, the small-text judgement a person's | [design](../design/hinting.md), "An autohinter"; [ROADMAP](../ROADMAP.md) FT-04d |
 
 ## Verified
 
@@ -2800,7 +2821,14 @@ corpora already vendored here. So every name stays on the list.
   position about the unmoved origin; and a glyph with no vertical stem, of a
   writing system or of none, keeping its horizontal positions, scaled, while
   fitted across the baseline. And a fit that cannot be made answering
-  `None`.
+  `None`; and which TrueType glyphs are the autohinter's: a glyph and a
+  composite carrying no program in a face with neither `fpgm` nor `prep`, an
+  empty `prep` carrying nothing, and none where the glyph, a component or the
+  face carries one. `cff.rs`'s and `type1.rs`'s tests hold a glyph's declared
+  stems to be its own under a matrix the fitter refuses, a `seac` glyph's to
+  its components', and a CFF and a Type 1 face to be measured through their
+  glyph names, a CID-keyed CFF through its `OTTO` face's `cmap` alone, and a
+  Font DICT's own scale in its glyphs' outlines.
 - `crates/tinker-pdf/src/fonts.rs` — a face described from its own tables:
   the typographic names preferred, weight, PANOSE, family class, ranges,
   italic and fixed pitch from each table that says them, the characters a

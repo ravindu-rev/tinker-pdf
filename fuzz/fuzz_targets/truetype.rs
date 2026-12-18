@@ -5,10 +5,16 @@
 //! and `cvt ` values, at its default, at each named instance and at its
 //! design space's corners.
 //!
+//! The face is also measured for the autohinter from its own `cmap` and
+//! outlines, and each glyph fitted by it at three sizes, as a render of a
+//! face that carries no hints fits one under `Hinting::FontOrAuto`.
+//!
 //! # What this target checks, and what it does not
 //!
-//! **Only that the code did not panic, hang, or exhaust memory.** Every call
-//! is discarded. A composite glyph assembled with the wrong component
+//! **Only that the code did not panic, hang, or exhaust memory**, and that
+//! every point of an outline the autohinter fitted is a finite number of
+//! 1/64 pixels, which its answer is by construction. Every other call is
+//! discarded. A composite glyph assembled with the wrong component
 //! transform, a `cmap` subtable read in the wrong format, or a delta scaled by
 //! the wrong region produces wrong outlines, points and metrics rather than a
 //! crash. So a run that returned the *wrong* answer passes this target
@@ -25,11 +31,12 @@
 #![no_main]
 use libfuzzer_sys::fuzz_target;
 
+use tinker_pdf_font::autohint::{self, FaceAnalysis};
 use tinker_pdf_font::variation::cvar::cvt_at;
 use tinker_pdf_font::variation::gvar::Gvar;
 use tinker_pdf_font::variation::metrics::{Hvar, Mvar, Vvar, METRIC_FIELDS};
 use tinker_pdf_font::variation::DesignSpace;
-use tinker_pdf_font::{glyf, Sfnt};
+use tinker_pdf_font::{glyf, Outline, Segment, Sfnt};
 use tinker_pdf_fuzz::variation::locations;
 
 /// The glyphs a variable face is outlined at every location: fewer than the
@@ -37,6 +44,28 @@ use tinker_pdf_fuzz::variation::locations;
 /// `MAX_GLYPH_DELTA_WORK` point deltas and a face is read at up to nineteen
 /// locations.
 const VARIED_GLYPHS: u16 = 16;
+
+/// The sizes the autohinter fits each glyph at, in 26.6 pixels an em: a
+/// small text size, a large one, and a fraction of a pixel an em.
+const AUTOHINTED_SIZES: [i32; 3] = [9 * 64, 48 * 64, 800];
+
+/// Whether every point of `outline` is a finite number of 1/64 pixels.
+fn on_64ths(outline: &Outline) -> bool {
+    let on = |v: f64| v.is_finite() && (v * 64.0).fract() == 0.0;
+    outline.segments.iter().all(|segment| match *segment {
+        Segment::MoveTo { x, y } | Segment::LineTo { x, y } => on(x) && on(y),
+        Segment::QuadTo { cx, cy, x, y } => on(cx) && on(cy) && on(x) && on(y),
+        Segment::CurveTo {
+            c1x,
+            c1y,
+            c2x,
+            c2y,
+            x,
+            y,
+        } => on(c1x) && on(c1y) && on(c2x) && on(c2y) && on(x) && on(y),
+        Segment::Close => true,
+    })
+}
 
 fuzz_target!(|data: &[u8]| {
     let Some(font) = Sfnt::parse(data) else {
@@ -51,12 +80,28 @@ fuzz_target!(|data: &[u8]| {
     }
     let _ = font.glyph_for_name("A");
 
+    // The face measured once for the autohinter, as a render measures a face
+    // that carries no hints once a scope.
+    let analysis = FaceAnalysis::of_truetype(&font);
+
     // Bounded rather than driven by the font's own glyph count, which an
     // input is free to claim is enormous.
     for glyph in 0..64u16 {
         let _ = font.advance(glyph);
-        let _ = glyf::outline(&font, glyph);
+        let outline = glyf::outline(&font, glyph);
         let _ = glyf::points(&font, glyph);
+        let _ = autohint::is_unhinted(&font, glyph);
+        // The glyph fitted by the autohinter at three sizes.
+        if let Some(outline) = &outline {
+            for ppem in AUTOHINTED_SIZES {
+                if let Some(fitted) = analysis.fit(glyph, outline, ppem) {
+                    assert!(
+                        on_64ths(&fitted),
+                        "glyph {glyph} at {ppem}/64 px: an autohinted point off the 1/64 grid"
+                    );
+                }
+            }
+        }
     }
 
     // A refused design space, or a face that does not vary, is drawn at its

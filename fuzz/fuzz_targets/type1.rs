@@ -11,8 +11,10 @@
 //!
 //! **For the reader, only that the code did not panic, hang, or exhaust
 //! memory**, and that every point of an outline fitted by its hints at three
-//! sizes (`Type1::hinted_outline`) is a finite number of 1/64 pixels, which
-//! the fitter's answer is by construction. Every other call is discarded. Both layers of the stream cipher make this worse than
+//! sizes (`Type1::hinted_outline`), or by the autohinter at three over the
+//! face `FaceAnalysis::of_type1` measured once (`FaceAnalysis::fit`), is a
+//! finite number of 1/64 pixels, which each fitter's answer is by
+//! construction. Every other call is discarded. Both layers of the stream cipher make this worse than
 //! usual, as this target's own header says: every byte of a damaged program
 //! decrypts to *something*, so a wrong key yields a plausible charstring
 //! rather than a failure. So a run that returned the *wrong* answer passes
@@ -37,7 +39,12 @@
 #![no_main]
 use libfuzzer_sys::fuzz_target;
 
+use tinker_pdf_font::autohint::FaceAnalysis;
 use tinker_pdf_font::{type1_to_cff, Cff, Outline, Segment, Type1};
+
+/// The sizes the autohinter fits each glyph at, in 26.6 pixels an em: a
+/// small text size, a large one, and a fraction of a pixel an em.
+const AUTOHINTED_SIZES: [i32; 3] = [9 * 64, 48 * 64, 800];
 
 /// Whether every point of `outline` is a finite number of 1/64 pixels.
 fn on_64ths(outline: &Outline) -> bool {
@@ -87,11 +94,29 @@ fuzz_target!(|data: &[u8]| {
     // dictionary's entries.
     let _ = font.style();
 
+    // The program measured once for the autohinter, as a render measures a
+    // face that carries no hints once a scope: its glyph names read as
+    // characters, its reference glyphs' outlines in font units.
+    let analysis = FaceAnalysis::of_type1(&font);
+
     for glyph in 0..count as u16 {
         // `seac`, `flex` and hint replacement all live behind `outline`;
         // `advance` is `hsbw`/`sbw` and the width-only path.
-        let _ = font.outline(glyph);
+        let outline = font.outline(glyph);
         let _ = font.advance(glyph);
+        // The glyph fitted by the autohinter at three sizes, whether or not
+        // it declares stems, as a render would were it to declare none.
+        let _ = font.declares_hints(glyph);
+        if let Some(outline) = &outline {
+            for ppem in AUTOHINTED_SIZES {
+                if let Some(fitted) = analysis.fit(glyph, outline, ppem) {
+                    assert!(
+                        on_64ths(&fitted),
+                        "glyph {glyph} at {ppem}/64 px: an autohinted point off the 1/64 grid"
+                    );
+                }
+            }
+        }
         // The glyph fitted by its hints at three sizes: below `BlueScale`'s
         // default size, above it, and at a fraction of a pixel an em.
         for ppem in [9.0, 48.0, 12.5] {

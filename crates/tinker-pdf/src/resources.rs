@@ -23,6 +23,7 @@ use tinker_pdf_filters::{
     CcittParams, Jbig2Params, JpegColor, JpegLayout, JpegScale, JpegSink, Warning as FilterWarning,
     MAX_JBIG2_SYMBOL_PIXELS, MAX_JBIG2_WORK_MULTIPLE,
 };
+use tinker_pdf_font::autohint::{self, FaceAnalysis};
 use tinker_pdf_font::cmap::collection_character;
 use tinker_pdf_font::{
     base_glyph_name, cff::Cff, glyf, hint, substitute_glyph, BaseEncoding, Outline, Sfnt, Type1,
@@ -71,15 +72,20 @@ const MAX_HINTED_SIZES: usize = 64;
 
 /// The hinters' work in one scope (`docs/design/hinting.md`, "The per-size
 /// request"): each TrueType face read and its `fpgm` run once, each of its
-/// sizes set up and its `prep` run once, and each glyph's answer at each size
-/// kept, a TrueType glyph's and a CFF or Type 1 glyph's alike, so one glyph at
-/// one size is hinted once a scope. Each is a
+/// sizes set up and its `prep` run once, each face that carries no hints
+/// measured for the autohinter once, and each glyph's answer at each size
+/// kept, a TrueType glyph's, a CFF or Type 1 glyph's and an autohinted
+/// glyph's alike, so one glyph at one size is hinted once a scope. Each is a
 /// [`Flights`], filled once however many renders ask at once; a run the
 /// render's stop predicate ended is kept nowhere.
 #[derive(Default)]
 struct Hinter {
     /// Each font's face, by the id its glyphs carry, or why it is not hinted.
     faces: Flights<u64, Result<Arc<hint::Face>, hint::Unhinted>>,
+    /// Each font's face measured for the autohinter
+    /// (`docs/design/hinting.md`, "Face analysis"), by the id its glyphs
+    /// carry: measured on the first glyph of it the autohinter fits.
+    analyses: Flights<u64, Arc<FaceAnalysis>>,
     /// Each face at a size, by the font's id, the pixels per em and the
     /// em's points in 26.6, and whether it is drawn whole or empty, or why
     /// the size is not hinted.
@@ -96,13 +102,14 @@ type SizeKey = (u64, i32, i32, bool);
 /// A glyph's answer at a size, as [`Hinter::glyphs`] keeps it.
 #[derive(Clone)]
 enum Fit {
-    /// The outline its face's instructions fitted, or the stems and zones a
-    /// CFF or Type 1 glyph declares.
+    /// The outline its face's instructions fitted, the stems and zones a CFF
+    /// or Type 1 glyph declares fitted, or the autohinter's.
     Fitted(Arc<SizedOutline>),
     /// Drawn from its em outline, with nothing to say: no face this hints,
     /// no instructions anywhere in a TrueType face, a size its `gasp` does
     /// not grid-fit, a glyph that does not read, a CFF or Type 1 glyph that
-    /// declares no stem.
+    /// declares no stem, under `Hinting::Font`; and a glyph the autohinter
+    /// cannot fit.
     Unhinted,
     /// Drawn from its em outline because its face's instructions broke a
     /// rule, and the warning the render reports.
@@ -6205,14 +6212,17 @@ impl GlyphSource for PageResources {
         outline.map(|o| (*o).clone())
     }
 
-    /// A TrueType glyph's outline fitted at `size` by its face's
-    /// instructions (`docs/design/hinting.md`, "The per-size request"): the
-    /// glyph [`PageResources::selection`] takes for the document's own
-    /// program, or the one a substitute is read by ([`substitute_choice`]),
-    /// as [`GlyphSource::outline`] draws it; then the face's hinter, its
-    /// `fpgm` run once a scope, its `prep` once a size, and the glyph's
-    /// program once a size, each answer kept ([`Hinter`]). Under the
-    /// no-cache hint each is worked out for this question alone.
+    /// A glyph's outline fitted at `size` (`docs/design/hinting.md`, "The
+    /// per-size request"): the glyph [`PageResources::selection`] takes for
+    /// the document's own program, or the one a substitute is read by
+    /// ([`substitute_choice`]), as [`GlyphSource::outline`] draws it; then its
+    /// face's hinter — a TrueType face's instructions, their `fpgm` run once
+    /// a scope, their `prep` once a size and the glyph's program once a size,
+    /// or a CFF or Type 1 glyph's declared hints — or, under
+    /// `Hinting::FontOrAuto`, for a glyph of a face that carries no hints, the
+    /// autohinter, its face measured once a scope; each answer kept
+    /// ([`Hinter`], [`PageResources::fit`]). Under the no-cache hint each is
+    /// worked out for this question alone.
     fn sized_outline(
         &self,
         font_id: u64,
@@ -7999,13 +8009,16 @@ impl PageResources {
     /// the program drawn, embedded or substituted — hinted by
     /// `tinker_pdf_font::hint` at `size`, its steps counted
     /// (`Stats::hinting_steps`), and a CFF or Type 1 program fitted by the
-    /// hints its glyph declares ([`PageResources::fit_declared`]). A glyph no
-    /// program ran over, of a face that carries neither `fpgm` nor `prep`, is
-    /// a face that carries no hints, which
-    /// [`Hinting::Font`](tinker_pdf_render::Hinting::Font) draws unhinted. A
-    /// monochrome TrueType glyph's answer carries the scan control its
-    /// programs left, which makes it whole or empty by the scan converter's
-    /// rules.
+    /// hints its glyph declares ([`PageResources::fit_declared`]). A glyph that
+    /// carries no program, of a face that carries neither `fpgm` nor `prep`,
+    /// is a glyph of a face that carries no hints (`autohint::is_unhinted`):
+    /// [`Hinting::Font`](tinker_pdf_render::Hinting::Font) draws it
+    /// unhinted, and
+    /// [`Hinting::FontOrAuto`](tinker_pdf_render::Hinting::FontOrAuto) fits it
+    /// by the autohinter ([`PageResources::autohinted`]) and never runs the
+    /// face's programs over it. A monochrome TrueType glyph's answer carries
+    /// the scan control its programs left, which makes it whole or empty by
+    /// the scan converter's rules.
     fn fit(
         &self,
         font_id: u64,
@@ -8036,6 +8049,13 @@ impl PageResources {
                 None => return Fit::Unhinted,
             }
         };
+        if size.hinting == tinker_pdf_render::Hinting::FontOrAuto
+            && autohint::is_unhinted(&sfnt, glyph)
+        {
+            return self.autohinted(font_id, glyph, glyf::outline(&sfnt, glyph), size, || {
+                FaceAnalysis::of_truetype(&sfnt)
+            });
+        }
         let face = match self.hint_face(font_id, &sfnt, stop) {
             Ok(face) => face,
             Err(unhinted) => return unfitted(&found.name, unhinted),
@@ -8083,10 +8103,13 @@ impl PageResources {
     /// reading takes, a CID-keyed one's through its Font DICT, and a Type 1
     /// program's by name — run by `Cff::hinted_outline` or
     /// `Type1::hinted_outline` at the request's pixels per em. A glyph that
-    /// declares no stem, one the fitter cannot fit, and a program that is
-    /// neither draw from their em outline with nothing to say, under
-    /// `FontOrAuto` as under `Font`; drawn whole or empty, a fitted glyph
-    /// keeps the render's own rule, its answer carrying no scan control.
+    /// declares no stem and no edge hint (`Cff::declares_hints`,
+    /// `Type1::declares_hints`) draws from its em outline under `Font` and
+    /// is the autohinter's under `FontOrAuto` ([`PageResources::autohinted`]);
+    /// one that declares any and that the fitter cannot fit, and a program
+    /// that is neither, draw from their em outline with nothing to say under
+    /// either. Drawn whole or empty, a fitted glyph keeps the render's own
+    /// rule, its answer carrying no scan control.
     fn fit_declared(
         &self,
         font_id: u64,
@@ -8105,21 +8128,41 @@ impl PageResources {
             Some(sfnt) => sfnt.table(TAG_CFF),
             None => Some(program),
         };
+        let auto = size.hinting == tinker_pdf_render::Hinting::FontOrAuto;
         let fitted = if let Some(cff) = table.and_then(Cff::parse) {
             let glyph = if substituted {
                 substitute_choice(program, sfnt.as_ref(), Some(&cff), font, code).glyph
             } else {
                 self.cff_selection(&cff, font, name, code).glyph
             };
+            if auto && !cff.declares_hints(glyph) {
+                return self.autohinted(
+                    font_id,
+                    glyph,
+                    autohint::cff_outline(&cff, glyph),
+                    size,
+                    || match &sfnt {
+                        Some(sfnt) => FaceAnalysis::of_opentype(sfnt, &cff),
+                        None => FaceAnalysis::of_cff(&cff),
+                    },
+                );
+            }
             cff.hinted_outline(glyph, ppem)
         } else if sfnt.is_some() {
             None
         } else {
-            self.type1_program(&found, program, substituted)
-                .and_then(|type1| {
-                    let glyph = type1_selection(type1, font, code)?.glyph;
-                    type1.hinted_outline(glyph, ppem)
-                })
+            let Some(type1) = self.type1_program(&found, program, substituted) else {
+                return Fit::Unhinted;
+            };
+            let Some(glyph) = type1_selection(type1, font, code).map(|chosen| chosen.glyph) else {
+                return Fit::Unhinted;
+            };
+            if auto && !type1.declares_hints(glyph) {
+                return self.autohinted(font_id, glyph, type1.outline(glyph), size, || {
+                    FaceAnalysis::of_type1(type1)
+                });
+            }
+            type1.hinted_outline(glyph, ppem)
         };
         match fitted {
             Some(outline) => Fit::Fitted(Arc::new(SizedOutline {
@@ -8128,6 +8171,60 @@ impl PageResources {
             })),
             None => Fit::Unhinted,
         }
+    }
+
+    /// Glyph `glyph` of font `font_id`, of a face that carries no hints
+    /// (`docs/design/hinting.md`, "Which glyphs are unhinted"), fitted at
+    /// `size` by the autohinter: `outline` is the glyph's outline in the
+    /// units `measure` measures its face in, the face measured once a scope
+    /// ([`PageResources::face_analysis`]) and the glyph fitted at the
+    /// request's pixels per em by `FaceAnalysis::fit`. A glyph with no
+    /// outline, and one no fit can be made of, draw from their em outline
+    /// with nothing to say; drawn whole or empty, an autohinted glyph keeps
+    /// the render's own rule, its answer carrying no scan control.
+    fn autohinted(
+        &self,
+        font_id: u64,
+        glyph: u16,
+        outline: Option<Outline>,
+        size: &GlyphSize,
+        measure: impl FnOnce() -> FaceAnalysis,
+    ) -> Fit {
+        let Some(outline) = outline else {
+            return Fit::Unhinted;
+        };
+        match self
+            .face_analysis(font_id, measure)
+            .fit(glyph, &outline, size.ppem)
+        {
+            Some(outline) => Fit::Fitted(Arc::new(SizedOutline {
+                outline,
+                dropout: None,
+            })),
+            None => Fit::Unhinted,
+        }
+    }
+
+    /// Font `font_id`'s face measured for the autohinter by `measure`, kept
+    /// for the scope ([`Hinter::analyses`]) and counted where it is measured
+    /// (`Stats::faces_analysed`); under the no-cache hint, measured for this
+    /// question alone.
+    fn face_analysis(
+        &self,
+        font_id: u64,
+        measure: impl FnOnce() -> FaceAnalysis,
+    ) -> Arc<FaceAnalysis> {
+        let make = || {
+            self.count(Counter::FacesAnalysed);
+            Arc::new(measure())
+        };
+        if self.op.keeps_nothing() {
+            return make();
+        }
+        self.caches
+            .hinted
+            .analyses
+            .read(font_id, || Filled::Keep(make()))
     }
 
     /// Font `font_id`'s face read for hinting, its `fpgm` run, kept for the

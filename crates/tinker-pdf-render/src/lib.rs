@@ -1009,10 +1009,13 @@ pub enum Hinting {
     /// that carries none — no `fpgm`, no `prep` and no program of its own —
     /// and a CFF or Type 1 glyph that declares no stem draw unhinted.
     Font,
-    /// [`Hinting::Font`], and an autohinter for a glyph of a face that
-    /// carries no hints. This engine has no autohinter (ROADMAP FT-04d), so
-    /// such a glyph draws unhinted and this draws what [`Hinting::Font`]
-    /// draws.
+    /// [`Hinting::Font`], and the autohinter, `tinker_pdf_font::autohint`,
+    /// for a glyph of a face that carries no hints: a TrueType glyph that
+    /// carries no program of a face with neither `fpgm` nor `prep`, and a CFF
+    /// or Type 1 glyph that declares no stem and no edge hint, fitted by the
+    /// zones and standard stems measured from its face's own outlines. A
+    /// glyph of a face that carries hints is fitted as [`Hinting::Font`] fits
+    /// it, or drawn unhinted where those fail, and never autohinted.
     FontOrAuto,
 }
 

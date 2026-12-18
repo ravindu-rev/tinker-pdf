@@ -1267,10 +1267,18 @@ pub struct RenderOptions {
     /// CFF glyph — bare, in an `OTTO` face or CID-keyed — and a Type 1 glyph
     /// are fitted the same way by the stems and zones they declare
     /// (`tinker_pdf_font::stem_hints`), and drawn whole or empty keep
-    /// [`RenderOptions::hard_edge`]'s rule. A face that carries no
-    /// instructions, a CFF or Type 1 glyph that declares no stem, and every
-    /// other glyph draw as without it; a face whose instructions break a
-    /// rule of the instruction set draws those glyphs unhinted and says so
+    /// [`RenderOptions::hard_edge`]'s rule. Under [`Hinting::Font`] a face
+    /// that carries no hints — a TrueType face with no `fpgm`, no `prep` and
+    /// no program in the glyph, a CFF or Type 1 glyph that declares no stem
+    /// and no edge hint — draws as without it; under [`Hinting::FontOrAuto`]
+    /// such a glyph is fitted the same way by the autohinter
+    /// (`tinker_pdf_font::autohint`), its face's zones and standard stems
+    /// measured from its own outlines once a resource scope
+    /// ([`Stats::faces_analysed`]), its x-height on a whole pixel and its
+    /// stems whole pixels wide, and drawn whole or empty keeps
+    /// [`RenderOptions::hard_edge`]'s rule. Every other glyph draws as
+    /// without it; a face whose instructions break a rule of the instruction
+    /// set draws those glyphs unhinted and says so
     /// ([`RenderWarning::UnhintedFont`]). `to_svg`, text extraction and a
     /// display list's recorded geometry keep the outline the font states;
     /// [`CommandStream::render`], whose stream holds outlines rather than

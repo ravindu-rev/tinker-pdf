@@ -608,7 +608,10 @@ fn a_rotated_glyph_is_drawn_unhinted() {
 /// monochrome, the very bytes it rendered before the option existed, whose
 /// fingerprints are pinned here. Turned on, it changes no pixel of what it
 /// leaves alone: text turned or stretched, stroked or clipping, a Type 3
-/// glyph's procedure, and a face with no TrueType profile.
+/// glyph's procedure, and, under `Font`, a face with no TrueType profile.
+/// That face carries no hints, so under `FontOrAuto` its upright glyphs are
+/// the autohinter's (FT-04d) and move, while every other glyph the page
+/// shows is left alone there too.
 #[test]
 fn hinting_off_changes_no_pixel() {
     assert_eq!(
@@ -644,19 +647,36 @@ fn hinting_off_changes_no_pixel() {
     }
 
     let document = Document::open(page(&left_alone(), LEFT_ALONE_PAGE)).expect("it opens");
-    let left_alone = document.page(0).expect("a page");
+    let left_alone_page = document.page(0).expect("a page");
+    let hinted_faces: Vec<Shown> = left_alone()
+        .into_iter()
+        .filter(|glyph| glyph.font != Font::Boxes)
+        .collect();
+    let document = Document::open(page(&hinted_faces, LEFT_ALONE_PAGE)).expect("it opens");
+    let hinted_faces_page = document.page(0).expect("a page");
     for (what, options) in renders() {
-        let off = left_alone.render(&hinted(&options, Hinting::Off));
+        let off = left_alone_page.render(&hinted(&options, Hinting::Off));
         assert!(off.warnings.is_empty(), "{what}: {:?}", off.warnings);
         assert!(ink(&off) > 0, "{what}: the page draws");
-        for hinting in [Hinting::Font, Hinting::FontOrAuto] {
-            let on = left_alone.render(&hinted(&options, hinting));
-            assert_eq!(
-                fingerprint(&on),
-                fingerprint(&off),
-                "{what}: {hinting:?} changed text it leaves alone"
-            );
-        }
+        let on = left_alone_page.render(&hinted(&options, Hinting::Font));
+        assert_eq!(
+            fingerprint(&on),
+            fingerprint(&off),
+            "{what}: Font changed text it leaves alone"
+        );
+        let auto = left_alone_page.render(&hinted(&options, Hinting::FontOrAuto));
+        assert_ne!(
+            auto.data, off.data,
+            "{what}: FontOrAuto autohints the face that carries no hints"
+        );
+        let off = hinted_faces_page.render(&hinted(&options, Hinting::Off));
+        assert!(ink(&off) > 0, "{what}: the page draws");
+        let on = hinted_faces_page.render(&hinted(&options, Hinting::FontOrAuto));
+        assert_eq!(
+            fingerprint(&on),
+            fingerprint(&off),
+            "{what}: FontOrAuto changed text it leaves alone"
+        );
     }
 }
 

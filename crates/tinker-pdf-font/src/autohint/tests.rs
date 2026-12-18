@@ -2236,3 +2236,126 @@ fn a_glyph_with_no_vertical_stem_keeps_its_horizontal_positions() {
         );
     }
 }
+
+/// A TrueType face of 1 000 units an em whose `glyf` entries are `entries`,
+/// glyph 0 first, with `head`, `hhea`, `hmtx`, `maxp`, `loca` and `glyf`, and
+/// the `extra` tables.
+fn face_of_entries(entries: &[Vec<u8>], extra: &[([u8; 4], Vec<u8>)]) -> Vec<u8> {
+    let glyphs: Vec<Glyph> = Vec::new();
+    let bytes = face(1000, &glyphs, extra);
+    let sfnt = Sfnt::parse(&bytes).expect("the empty face parses");
+    let table = |tag: &[u8; 4]| {
+        sfnt.table(u32::from_be_bytes(*tag))
+            .expect("the empty face has it")
+            .to_vec()
+    };
+    let count = entries.len() as u16;
+    let mut hhea = table(b"hhea");
+    hhea[34..36].copy_from_slice(&count.to_be_bytes());
+    let mut maxp = table(b"maxp");
+    maxp[4..6].copy_from_slice(&count.to_be_bytes());
+    let hmtx: Vec<u8> = (0..count).flat_map(|_| [3u8, 232, 0, 0]).collect();
+    let mut glyf = Vec::new();
+    let mut loca = 0u32.to_be_bytes().to_vec();
+    for entry in entries {
+        glyf.extend(entry);
+        loca.extend((glyf.len() as u32).to_be_bytes());
+    }
+    let mut tables = vec![
+        (*b"glyf", glyf),
+        (*b"head", table(b"head")),
+        (*b"hhea", hhea),
+        (*b"hmtx", hmtx),
+        (*b"loca", loca),
+        (*b"maxp", maxp),
+    ];
+    tables.extend(extra.iter().cloned());
+    let mut out = Vec::new();
+    out.extend(0x0001_0000u32.to_be_bytes());
+    out.extend((tables.len() as u16).to_be_bytes());
+    out.extend([0u8; 6]);
+    let mut body = Vec::new();
+    for (tag, data) in &tables {
+        out.extend(tag);
+        out.extend(0u32.to_be_bytes());
+        out.extend(((12 + 16 * tables.len() + body.len()) as u32).to_be_bytes());
+        out.extend((data.len() as u32).to_be_bytes());
+        body.extend(data);
+        while body.len() % 4 != 0 {
+            body.push(0);
+        }
+    }
+    out.extend(body);
+    out
+}
+
+/// `entry`, a simple glyph's `glyf` entry of `contours` contours and no
+/// instructions, carrying `program` instead.
+fn with_program(mut entry: Vec<u8>, contours: usize, program: &[u8]) -> Vec<u8> {
+    let at = 10 + 2 * contours;
+    entry[at..at + 2].copy_from_slice(&(program.len() as u16).to_be_bytes());
+    entry.splice(at + 2..at + 2, program.iter().copied());
+    entry
+}
+
+/// A composite glyph's `glyf` entry of one record placing `component` at the
+/// origin, carrying `program` as its own where one is given.
+fn composite(component: u16, program: Option<&[u8]>) -> Vec<u8> {
+    let mut entry = (-1i16).to_be_bytes().to_vec();
+    entry.extend([0u8; 8]);
+    let flags = glyf::Component::ARG_1_AND_2_ARE_WORDS
+        | glyf::Component::ARGS_ARE_XY_VALUES
+        | if program.is_some() {
+            glyf::Component::WE_HAVE_INSTRUCTIONS
+        } else {
+            0
+        };
+    entry.extend(flags.to_be_bytes());
+    entry.extend(component.to_be_bytes());
+    entry.extend([0u8; 4]);
+    if let Some(program) = program {
+        entry.extend((program.len() as u16).to_be_bytes());
+        entry.extend(program);
+    }
+    entry
+}
+
+/// **Which TrueType glyphs are unhinted** (`docs/design/hinting.md`, "Which
+/// glyphs are unhinted"): in a face with neither `fpgm` nor `prep`, a simple
+/// glyph with no instructions, an empty glyph and a composite whose
+/// components carry none are the autohinter's; a simple glyph with a
+/// program, a composite with one of its own and a composite whose component
+/// has one are not. In a face carrying an `fpgm` or a `prep` no glyph is the
+/// autohinter's, and an empty `prep` carries nothing.
+#[test]
+fn which_truetype_glyphs_are_unhinted() {
+    let program = [0xB0u8, 0x01, 0x21];
+    let square = simple(&block(100, 300, 0, 200));
+    let entries = vec![
+        Vec::new(),
+        square.clone(),
+        with_program(square, 1, &program),
+        composite(1, None),
+        composite(2, None),
+        composite(1, Some(&program)),
+    ];
+    let unhinted = |extra: &[([u8; 4], Vec<u8>)]| -> Vec<bool> {
+        let bytes = face_of_entries(&entries, extra);
+        let sfnt = Sfnt::parse(&bytes).expect("the test face parses");
+        (0..6).map(|glyph| is_unhinted(&sfnt, glyph)).collect()
+    };
+    assert_eq!(
+        unhinted(&[]),
+        [true, true, false, true, false, false],
+        "the glyphs that carry no program, in a face with none"
+    );
+    assert_eq!(unhinted(&[(*b"prep", Vec::new())]), unhinted(&[]));
+    for tag in [*b"fpgm", *b"prep"] {
+        assert_eq!(
+            unhinted(&[(tag, program.to_vec())]),
+            [false; 6],
+            "{}: a face that carries hints",
+            String::from_utf8_lossy(&tag)
+        );
+    }
+}
