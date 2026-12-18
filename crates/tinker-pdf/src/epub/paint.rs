@@ -1110,6 +1110,10 @@ impl BookMetrics<'_> {
 /// The scale is `units * size / units_per_em`: one multiply and one divide,
 /// both correctly rounded by IEEE 754, which is where ruling 4's integer
 /// pipeline is allowed to end. Every number is an integer until this line.
+///
+/// The run is shaped at the size it is drawn at, in points
+/// ([`crate::shaping::at_size`]), so a face shaped through its AAT tables is
+/// tracked by its `trak` as [`shaped_glyphs`] draws it.
 fn shape_with(
     face: &EmbeddedFace,
     text: &str,
@@ -1118,7 +1122,10 @@ fn shape_with(
 ) -> Option<ShapedText> {
     let sfnt = Sfnt::parse(&face.program)?;
     let settings = settings_of(font.kerning, font.features);
-    let shaper = face.shaper(&sfnt).with_settings(&settings);
+    let shaper = crate::shaping::at_size(
+        face.shaper(&sfnt).with_settings(&settings),
+        font.size * PX_TO_PT,
+    );
     let direction = if rtl {
         BaseDirection::RightToLeft
     } else {
@@ -1169,7 +1176,10 @@ fn shape_in_context(
 ) -> Option<ShapedText> {
     let sfnt = Sfnt::parse(&face.program)?;
     let settings = settings_of(font.kerning, font.features);
-    let shaper = face.shaper(&sfnt).with_settings(&settings);
+    let shaper = crate::shaping::at_size(
+        face.shaper(&sfnt).with_settings(&settings),
+        font.size * PX_TO_PT,
+    );
     let whole = format!("{before}{text}{after}");
     let own = before.len()..before.len() + text.len();
     let paragraph = Paragraph::new(&whole, own_direction(text));
@@ -5277,8 +5287,8 @@ fn shaped_glyphs(
     let upem = f64::from(sfnt.units_per_em.max(1));
     let scale = |units: i32| f64::from(units) * size / upem;
     // The face's own plans, which measuring the book already built, at the
-    // coordinates measuring shaped it at.
-    let shaper = face.shaper(&sfnt).with_settings(settings);
+    // coordinates and the size measuring shaped it at.
+    let shaper = crate::shaping::at_size(face.shaper(&sfnt).with_settings(settings), size);
     let (before, after) = context;
     let whole = format!("{before}{text}{after}");
     let own = before.len()..before.len() + text.len();

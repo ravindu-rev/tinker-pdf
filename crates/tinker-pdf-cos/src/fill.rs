@@ -372,18 +372,21 @@ impl Shapeable {
         matches!(self.path, Path::Vertical)
     }
 
-    /// Shapes one line and places every glyph, in drawing order.
+    /// Shapes one line and places every glyph, in drawing order, at `size`
+    /// points — the size the line is drawn at, which a face shaped through
+    /// its AAT tables is tracked at by its `trak`; `None` shapes it at no
+    /// size, untracked.
     ///
     /// `None` is a line the shaped path cannot write and the single-byte path
     /// should — only ever a simple font's line that needs a glyph no byte
     /// reaches. A line with no glyphs at all comes back empty rather than as
     /// `None`: an empty field value is not a failure.
-    fn line(&self, font: &Font, text: &str) -> Option<ShapedLine> {
+    fn line(&self, font: &Font, text: &str, size: Option<f64>) -> Option<ShapedLine> {
         match &self.path {
-            Path::Cff => Some(self.cff_line(font, text)),
+            Path::Cff => Some(self.cff_line(font, text, size)),
             Path::Composite | Path::Vertical => {
                 let face = Sfnt::parse(&self.program)?;
-                Some(self.place(font, &face, text, |glyph| {
+                Some(self.place(font, &face, text, size, |glyph| {
                     if glyph == 0 {
                         return None;
                     }
@@ -392,7 +395,7 @@ impl Shapeable {
             }
             Path::Simple(codes) => {
                 let face = Sfnt::parse(&self.program)?;
-                let line = self.place(font, &face, text, |glyph| {
+                let line = self.place(font, &face, text, size, |glyph| {
                     codes.get(&glyph).map(|code| (u32::from(*code), 1))
                 });
                 line.unwritable.is_empty().then_some(line)
@@ -425,6 +428,7 @@ impl Shapeable {
         font: &Font,
         face: &Sfnt<'_>,
         text: &str,
+        size: Option<f64>,
         code_for: impl Fn(u16) -> Option<(u32, u8)>,
     ) -> ShapedLine {
         let mut out = ShapedLine {
@@ -441,6 +445,10 @@ impl Shapeable {
             Shaper::new(face)
         }
         .with_plans(&self.plans);
+        let shaper = match size.and_then(fixed_points) {
+            Some(points) => shaper.with_size(points),
+            None => shaper,
+        };
         let direction = if column {
             BaseDirection::LeftToRight
         } else {
@@ -546,7 +554,7 @@ impl Shapeable {
     /// CFF's charset says, and a name-keyed one numbers its glyphs as CIDs.
     /// The wrapper gives each kept CID a glyph of its own, numbered from 1 in
     /// the order the line first meets them, and the way back is that table.
-    fn cff_line(&self, font: &Font, text: &str) -> ShapedLine {
+    fn cff_line(&self, font: &Font, text: &str, size: Option<f64>) -> ShapedLine {
         let empty = || ShapedLine {
             glyphs: Vec::new(),
             advance: 0.0,
@@ -597,11 +605,20 @@ impl Shapeable {
         let Some(face) = Sfnt::parse(&wrapped) else {
             return empty();
         };
-        self.place(font, &face, text, |glyph| {
+        self.place(font, &face, text, size, |glyph| {
             let cid = *cids.get(usize::from(glyph)).filter(|_| glyph != 0)?;
             font.code_for_cid(cid)
         })
     }
+}
+
+/// A font size in points as the 16.16 integer `Shaper::with_size` takes;
+/// `None` for a size that is not a positive finite number such an integer
+/// holds, at which a line is not tracked.
+fn fixed_points(points: f64) -> Option<i32> {
+    let fixed = (points * 65_536.0).round();
+    // In range and whole, so the cast is exact.
+    (fixed.is_finite() && fixed >= 1.0 && fixed <= f64::from(i32::MAX)).then_some(fixed as i32)
 }
 
 /// The smallest sfnt [`Shaper`] can shape against: `head` for the em, a
@@ -893,44 +910,46 @@ pub(crate) fn text_appearance_in<R: Resolve + ?Sized>(
         vec![value.lines().next().unwrap_or(value)]
     };
 
-    // Shaped **once**, before auto-sizing, because auto-sizing measures the
-    // same runs that are about to be drawn. Measuring one way and drawing
-    // another is the two-paths-disagree failure `metrics.rs` warns about, and
-    // a joined Arabic word is narrower than its letters by enough to see.
+    // Shaped before quadding and auto-sizing, because both measure the runs
+    // that are about to be drawn. Measuring one way and drawing another is
+    // the two-paths-disagree failure `metrics.rs` warns about, and a joined
+    // Arabic word is narrower than its letters by enough to see.
+    //
+    // Each line is shaped at the size it is drawn at, which a face shaped
+    // through its AAT tables is tracked at by its `trak`: the `/DA`'s size,
+    // or, auto-sized, the size the lines fit at — found from the lines shaped
+    // at no size, and fitted again to the lines shaped at it, at most three
+    // times, so what is drawn is what was measured at the size it is drawn
+    // at. Nothing but `trak` reads the size, so a face without one fits once.
     //
     // A line the shaped path declines — only ever a simple font's, needing a
     // glyph no byte reaches — is `None` here and keeps the single-byte path.
-    let shaped: Vec<Option<ShapedLine>> = lines
-        .iter()
-        .map(|line| {
-            shapeable
-                .as_ref()
-                .zip(font.as_ref())
-                .and_then(|(shapeable, font)| shapeable.line(font, line))
-        })
-        .collect();
-    let widths: Vec<f64> = lines
-        .iter()
-        .zip(shaped.iter())
-        .map(|(line, shaped)| match shaped {
-            Some(shaped) => shaped.advance,
-            None => width_of(font.as_ref(), line),
-        })
-        .collect();
-    let mut unwritable: Vec<char> = Vec::new();
-    for line in shaped.iter().flatten() {
-        for c in &line.unwritable {
-            if !unwritable.contains(c) {
-                unwritable.push(*c);
-            }
-        }
-    }
-
-    if size <= 0.0 {
-        // Auto-size. The height budget is what makes it legible; the width
-        // budget is what keeps it inside the box.
+    let shape_at = |size: Option<f64>| -> Vec<Option<ShapedLine>> {
+        lines
+            .iter()
+            .map(|line| {
+                shapeable
+                    .as_ref()
+                    .zip(font.as_ref())
+                    .and_then(|(shapeable, font)| shapeable.line(font, line, size))
+            })
+            .collect()
+    };
+    let widths_of = |shaped: &[Option<ShapedLine>]| -> Vec<f64> {
+        lines
+            .iter()
+            .zip(shaped.iter())
+            .map(|(line, shaped)| match shaped {
+                Some(shaped) => shaped.advance,
+                None => width_of(font.as_ref(), line),
+            })
+            .collect()
+    };
+    // Auto-size. The height budget is what makes it legible; the width
+    // budget is what keeps it inside the box.
+    let fit = |widths: &[f64]| -> f64 {
         let widest = widths.iter().copied().fold(0.0f64, f64::max) / 1000.0;
-        size = if column {
+        if column {
             // A column's length is its advance and its breadth is an em, so
             // the two budgets swap axes: the longest column must fit the
             // height, and the columns side by side the width.
@@ -953,7 +972,30 @@ pub(crate) fn text_appearance_in<R: Resolve + ?Sized>(
                 by_height
             };
             by_height.min(by_width).clamp(1.0, 12.0)
-        };
+        }
+    };
+    let auto = size <= 0.0;
+    let mut shaped = shape_at((!auto).then_some(size));
+    let mut widths = widths_of(&shaped);
+    if auto {
+        size = fit(&widths);
+        for attempt in 0..3 {
+            shaped = shape_at(Some(size));
+            widths = widths_of(&shaped);
+            let refit = fit(&widths);
+            if refit >= size || attempt == 2 {
+                break;
+            }
+            size = refit;
+        }
+    }
+    let mut unwritable: Vec<char> = Vec::new();
+    for line in shaped.iter().flatten() {
+        for c in &line.unwritable {
+            if !unwritable.contains(c) {
+                unwritable.push(*c);
+            }
+        }
     }
 
     let leading = size * 1.15;
@@ -988,7 +1030,7 @@ pub(crate) fn text_appearance_in<R: Resolve + ?Sized>(
             let cell_shaped = shapeable
                 .as_ref()
                 .zip(font.as_ref())
-                .and_then(|(shapeable, font)| shapeable.line(font, &text));
+                .and_then(|(shapeable, font)| shapeable.line(font, &text, Some(size)));
             let width = cell_shaped
                 .as_ref()
                 .map_or_else(|| width_of(font.as_ref(), &text), |line| line.advance)

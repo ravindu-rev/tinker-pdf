@@ -227,7 +227,12 @@ measures its Urdu in the forms the passes give
 (`epub_shaped.rs`'s `a_book_in_a_graphite_face_is_shaped_and_measured_as_drawn`);
 a character only a description's pseudo-glyph map names, as Dai Banna SIL's
 combining accents are, is given its face by `cmap`, as every character is,
-and is drawn in another face. Layout measures each run in the same context
+and is drawn in another face. A face whose layout is AAT's — a `morx`, a
+`kerx`, a `trak`, and no `GSUB` or `GPOS` — is shaped through those tables,
+and every run is shaped, measured and painted alike, at the size it is set
+at in points, so its `trak` reaches the page, as it does an SVG image's text
+in a book face (`epub_shaped.rs`'s
+`an_aat_face_is_shaped_tracked_and_measured_as_drawn`). Layout measures each run in the same context
 (`tinker_pdf_layout::metrics::Shaper::shape_in`), so a pair kerned across a
 span boundary or a joined form wider than the isolated one is the width the
 line was broken at, not a gap or an overlap between two runs. A run that

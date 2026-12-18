@@ -2049,8 +2049,15 @@ shaped at a size.
 
 **The size** is the consumer's: `Shaper::with_size` takes the run's size in
 points as a 16.16 integer, so no float enters the crate, and every consumer
-that shapes passes it (FT-07c.16). A run shaped with no size is not tracked,
-and keeps the advances the face gives.
+that shapes passes it (FT-07c.16): a book's runs where they are measured and
+where they are painted, each at its `font-size` in points, an SVG image's
+text in a book face and every `shaping::write_run`, at the run's size, and a
+form field's value at its `/DA`'s — through the facade's
+`shaping::at_size`, which sets none for a size that is not a positive finite
+number a 16.16 integer holds. A field auto-sized to its box is shaped at the
+size its lines fit at: found from the lines shaped at no size, then fitted
+again to the lines shaped there, at most three times. A run shaped with no
+size is not tracked, and keeps the advances the face gives.
 
 #### `feat`
 

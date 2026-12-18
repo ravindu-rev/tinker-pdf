@@ -210,6 +210,33 @@ pub struct Face {
     /// `None` — the default — is a face with no colour glyph; `Some` is one a
     /// colour run draws in colour, its descriptions written by the test.
     pub colour: Option<Colour>,
+    /// Apple Advanced Typography's tables in place of `GSUB` and `GPOS`: a
+    /// `morx` ligature, a `kerx` pair and a `trak`
+    /// (`docs/design/shaping.md`, *AAT shaping*).
+    ///
+    /// `None` — the default — is a face with none. `Some` is shaped through
+    /// them only where the face carries no `GSUB` or `GPOS`, as the shaper's
+    /// precedence has it, so every OpenType field wins over it.
+    pub aat: Option<Aat>,
+}
+
+/// A face's AAT tables: a ligature its `morx` forms, a pair its `kerx`
+/// kerns, and the normal track its `trak` holds.
+///
+/// The ligature's glyph is appended after every covered character, where a
+/// `GSUB` ligature's is ([`Face::ligature_glyph`]).
+#[derive(Clone, Debug)]
+pub struct Aat {
+    /// The two characters a ligature subtable of the `morx`'s one chain
+    /// forms one glyph of, under the chain's default flags.
+    pub ligature: (char, char),
+    /// A `kerx` format 0 pair: the first character, whose advance changes,
+    /// the second, and the value in font units.
+    pub kern: (char, char, i16),
+    /// The `trak`'s normal track, horizontal: each size it lists, in whole
+    /// points, and the value there in font units. Between two sizes the
+    /// value is interpolated, past the ends extrapolated.
+    pub track: Vec<(i32, i16)>,
 }
 
 /// The first glyph of one pair re-spaced along both axes, by a `GPOS`
@@ -411,7 +438,15 @@ impl Face {
             vertical_kern: None,
             variable_kern: None,
             colour: None,
+            aat: None,
         }
+    }
+
+    /// The same face, with AAT tables in place of `GSUB` and `GPOS`.
+    #[must_use]
+    pub fn with_aat(mut self, aat: Aat) -> Face {
+        self.aat = Some(aat);
+        self
     }
 
     /// The same face, with colour tables.
@@ -441,7 +476,7 @@ impl Face {
         let order = self.glyph_order();
         order.len()
             + 1
-            + usize::from(self.ligature.is_some())
+            + usize::from(self.ligature.is_some() || self.aat.is_some())
             + if self.joining.is_some() {
                 order.len() * Form::ALL.len()
             } else {
@@ -521,17 +556,20 @@ impl Face {
         self.joining?;
         let plain = self.glyph_of(ch)?;
         let covered = u16::try_from(self.glyph_order().len()).ok()?;
-        let first = covered + 1 + u16::from(self.ligature.is_some());
+        let first = covered + 1 + u16::from(self.ligature.is_some() || self.aat.is_some());
         let block = u16::try_from(form.block()).ok()?;
         first
             .checked_add(block.checked_mul(covered)?)?
             .checked_add(plain - 1)
     }
 
-    /// The glyph index the ligature's own glyph has, if this face has one.
+    /// The glyph index the ligature's own glyph has, if this face has one —
+    /// its `GSUB` ligature's, or its `morx` ligature's.
     #[must_use]
     pub fn ligature_glyph(&self) -> Option<u16> {
-        self.ligature?;
+        if self.ligature.is_none() && self.aat.is_none() {
+            return None;
+        }
         u16::try_from(self.glyph_order().len() + 1).ok()
     }
 
@@ -656,7 +694,7 @@ fn build(face: &Face) -> Vec<u8> {
     // and that is the only way a test can tell the shaped measurement from the
     // per-character one: with every glyph the same width the two agree by
     // arithmetic and a build that measured the wrong one would pass.
-    let joined_from = order.len() + 1 + usize::from(face.ligature.is_some());
+    let joined_from = order.len() + 1 + usize::from(face.ligature.is_some() || face.aat.is_some());
     let mut hmtx = Vec::with_capacity(glyph_count * 4);
     for glyph in 0..glyph_count {
         let advance = match face.joined_advance {
@@ -732,6 +770,18 @@ fn build(face: &Face) -> Vec<u8> {
     }
     if let Some(gsub) = gsub.as_ref() {
         tables.push((b"GSUB", gsub));
+    }
+    let aat = face.aat.as_ref().map(|aat| {
+        (
+            morx_ligature(face, aat.ligature),
+            kerx_pair(face, aat.kern),
+            trak_normal(&aat.track),
+        )
+    });
+    if let Some((morx, kerx, trak)) = aat.as_ref() {
+        tables.push((b"morx", morx));
+        tables.push((b"kerx", kerx));
+        tables.push((b"trak", trak));
     }
     tables.extend([
         (b"cmap", &cmap),
@@ -1221,6 +1271,155 @@ fn gsub_ligature(face: &Face, ligature: Ligature) -> Vec<u8> {
     out.extend_from_slice(&joined.to_be_bytes());
     out.extend_from_slice(&2u16.to_be_bytes()); // componentCount
     out.extend_from_slice(&second.to_be_bytes()); // componentGlyphIDs[0]
+    out
+}
+
+/// An AAT lookup table of format 6 — single, a glyph and its value a unit,
+/// sorted, with its binary-search header and the `0xFFFF` guard (*AAT
+/// special tables*, "Lookup Tables").
+fn aat_lookup(pairs: &[(u16, u16)]) -> Vec<u8> {
+    let mut sorted = pairs.to_vec();
+    sorted.sort_unstable();
+    let units = u16::try_from(sorted.len()).expect("a fixture lookup is small");
+    let mut power = 1u16;
+    let mut log = 0u16;
+    while power <= units / 2 {
+        power *= 2;
+        log += 1;
+    }
+    let mut out = Vec::new();
+    for value in [6u16, 4, units, 4 * power, log, 4 * (units - power)] {
+        out.extend_from_slice(&value.to_be_bytes());
+    }
+    for (glyph, value) in sorted.iter().chain([&(0xFFFF, 0)]) {
+        out.extend_from_slice(&glyph.to_be_bytes());
+        out.extend_from_slice(&value.to_be_bytes());
+    }
+    out
+}
+
+/// Pads `bytes` to a multiple of four, as every AAT state table part is.
+fn pad4(bytes: &mut Vec<u8>) {
+    while bytes.len() % 4 != 0 {
+        bytes.push(0);
+    }
+}
+
+/// A `morx` of version 2: one chain, its default flags 1, holding one
+/// ligature subtable (type 2) for both orientations under flag 1 that forms
+/// `first` and `second` into the face's ligature glyph.
+///
+/// The subtable is the chapter's ligature machine at its smallest: its
+/// glyphs are classes 4 and 5 of an extended state table; state 0 pushes the
+/// first glyph and goes to state 1, where the second glyph is pushed and
+/// action 0 runs; the two actions pop the second and then the first, the
+/// last one storing the ligature list's entry their components sum to,
+/// every component zero, so the list's one entry, the ligature glyph.
+fn morx_ligature(face: &Face, (first, second): (char, char)) -> Vec<u8> {
+    let first = face.glyph_of(first).unwrap_or(0);
+    let second = face.glyph_of(second).unwrap_or(0);
+    let ligature = face.ligature_glyph().unwrap_or(0);
+    let words =
+        |values: &[u32]| -> Vec<u8> { values.iter().flat_map(|v| v.to_be_bytes()).collect() };
+    let halves =
+        |values: &[u16]| -> Vec<u8> { values.iter().flat_map(|v| v.to_be_bytes()).collect() };
+    // The extended state table's header and the three ligature offsets,
+    // filled in below, then its parts.
+    let mut body = vec![0u8; 28];
+    body[0..4].copy_from_slice(&6u32.to_be_bytes()); // nClasses
+    let class_at = body.len();
+    body.extend(aat_lookup(&[(first, 4), (second, 5)]));
+    pad4(&mut body);
+    let state_at = body.len();
+    body.extend(halves(&[0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 2]));
+    pad4(&mut body);
+    let entry_at = body.len();
+    // Each entry: the next state, the flags (`setComponent` 0x8000,
+    // `performAction` 0x2000) and the action's index.
+    body.extend(halves(&[0, 0, 0, 1, 0x8000, 0, 0, 0xA000, 0]));
+    pad4(&mut body);
+    let actions_at = body.len();
+    body.extend(words(&[0, 0x8000_0000]));
+    let components_at = body.len();
+    let components = usize::from(first.max(second)) + 1;
+    body.extend(halves(&vec![0; components]));
+    pad4(&mut body);
+    let ligatures_at = body.len();
+    body.extend(halves(&[ligature]));
+    pad4(&mut body);
+    for (at, value) in [
+        (4, class_at),
+        (8, state_at),
+        (12, entry_at),
+        (16, actions_at),
+        (20, components_at),
+        (24, ligatures_at),
+    ] {
+        let value = u32::try_from(value).expect("a fixture table is small");
+        body[at..at + 4].copy_from_slice(&value.to_be_bytes());
+    }
+    let length = u32::try_from(12 + body.len()).expect("small");
+    let mut subtable = words(&[length, 0x2000_0002, 1]);
+    subtable.extend(body);
+    let chain_length = u32::try_from(16 + subtable.len()).expect("small");
+    let mut out = halves(&[2, 0]);
+    out.extend(words(&[1, 1, chain_length, 0, 1]));
+    out.extend(subtable);
+    out
+}
+
+/// A `kerx` of version 2 holding one format 0 subtable for horizontal text:
+/// the one pair, kerned by its value.
+fn kerx_pair(face: &Face, (first, second, value): (char, char, i16)) -> Vec<u8> {
+    let first = face.glyph_of(first).unwrap_or(0);
+    let second = face.glyph_of(second).unwrap_or(0);
+    let mut body = Vec::new();
+    for word in [1u32, 6, 0, 0] {
+        // nPairs, searchRange, entrySelector, rangeShift
+        body.extend_from_slice(&word.to_be_bytes());
+    }
+    body.extend_from_slice(&first.to_be_bytes());
+    body.extend_from_slice(&second.to_be_bytes());
+    body.extend_from_slice(&value.to_be_bytes());
+    pad4(&mut body);
+    let mut out = Vec::new();
+    out.extend_from_slice(&2u16.to_be_bytes()); // version
+    out.extend_from_slice(&0u16.to_be_bytes()); // padding
+    out.extend_from_slice(&1u32.to_be_bytes()); // nTables
+    let length = u32::try_from(12 + body.len()).expect("small");
+    out.extend_from_slice(&length.to_be_bytes());
+    out.extend_from_slice(&0u32.to_be_bytes()); // coverage: format 0, horizontal
+    out.extend_from_slice(&0u32.to_be_bytes()); // tupleCount
+    out.extend(body);
+    out
+}
+
+/// A `trak` of version 1.0 and format 0 holding horizontal data alone: one
+/// track, the normal one (0), at each size `values` lists.
+fn trak_normal(values: &[(i32, i16)]) -> Vec<u8> {
+    let sizes = u16::try_from(values.len()).expect("a few sizes");
+    // The header is twelve bytes, the track data's eight, its one entry's
+    // eight; then the size table, then the values.
+    let size_table_at = 12u32 + 8 + 8;
+    let values_at = size_table_at + 4 * u32::from(sizes);
+    let mut out = Vec::new();
+    out.extend_from_slice(&0x0001_0000u32.to_be_bytes()); // version
+    for value in [0u16, 12, 0, 0] {
+        // format, horizOffset, vertOffset, reserved
+        out.extend_from_slice(&value.to_be_bytes());
+    }
+    out.extend_from_slice(&1u16.to_be_bytes()); // nTracks
+    out.extend_from_slice(&sizes.to_be_bytes()); // nSizes
+    out.extend_from_slice(&size_table_at.to_be_bytes());
+    out.extend_from_slice(&0i32.to_be_bytes()); // track: normal
+    out.extend_from_slice(&256u16.to_be_bytes()); // nameIndex
+    out.extend_from_slice(&u16::try_from(values_at).expect("small").to_be_bytes());
+    for (size, _) in values {
+        out.extend_from_slice(&(size << 16).to_be_bytes());
+    }
+    for (_, value) in values {
+        out.extend_from_slice(&value.to_be_bytes());
+    }
     out
 }
 

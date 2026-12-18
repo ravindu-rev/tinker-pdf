@@ -210,7 +210,8 @@ pub struct Run<'a> {
     /// document build in one face share their plans and indexes, and at the
     /// coordinates a variable face is drawn at ([`at_instance`]).
     pub shaper: Shaper<'a>,
-    /// The font size, in points.
+    /// The font size, in points: what the run is drawn at, and shaped at
+    /// ([`at_size`]).
     pub size: f64,
     /// 9.4.2's text matrix, which puts the run on the page.
     pub matrix: [f64; 6],
@@ -264,12 +265,31 @@ pub fn at_instance(program: &[u8], instance: &FontInstance) -> Option<Instanced>
     })
 }
 
+/// `shaper` at `points`, the size a run is set at: the 16.16 integer
+/// [`Shaper::with_size`] takes, so a face shaped through its AAT tables is
+/// tracked by its `trak` there (`docs/design/shaping.md`, *AAT shaping*,
+/// *`trak`*). A size that is not a positive finite number of points a 16.16
+/// integer holds sets none, and the run is not tracked. Nothing but `trak`
+/// reads the size, so a face that carries none shapes as it does without it.
+#[must_use]
+pub fn at_size(shaper: Shaper<'_>, points: f64) -> Shaper<'_> {
+    let fixed = (points * 65_536.0).round();
+    if fixed.is_finite() && fixed >= 1.0 && fixed <= f64::from(i32::MAX) {
+        // In range and whole, so the cast is exact.
+        shaper.with_size(fixed as i32)
+    } else {
+        shaper
+    }
+}
+
 /// Shapes a run and writes it as one composite-font text object, **as one
 /// line in visual order** — or, for a run in a colour face, as one text
 /// object of the face's Type 3 glyphs ([`Run::colour`]).
 ///
 /// The whole of milestone 7 in one call, for a caller that has a face, a
-/// string and a content stream.
+/// string and a content stream. The run is shaped at its size
+/// ([`at_size`]), so a face shaped through its AAT tables is tracked where
+/// it is drawn.
 ///
 /// The text is one line, so UAX #9's rule L2 is applied here: the bidi runs
 /// are drawn in the order L2 gives their levels and a right-to-left run's
@@ -295,6 +315,7 @@ pub fn write_run(builder: &mut DocumentBuilder, out: &mut Vec<u8>, run: &Run<'_>
         direction,
         colour,
     } = run;
+    let shaper = at_size(shaper, size);
     let paragraph = Paragraph::new(text, direction);
     let items = itemize(text, &paragraph);
     let levels: Vec<_> = items.iter().map(|item| item.level).collect();

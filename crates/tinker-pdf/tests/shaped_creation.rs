@@ -20,7 +20,7 @@
 
 mod epub_support;
 
-use epub_support::typeface::{Face, Ligature, VariableKern};
+use epub_support::typeface::{Aat, Face, Ligature, VariableKern};
 use tinker_pdf::shaping::{at_instance, place, write_run, Run};
 use tinker_pdf::{FontCoordinate, FontInstance, TextOptions};
 use tinker_pdf_cos::build::DocumentBuilder;
@@ -567,6 +567,110 @@ fn a_run_at_an_instance_is_drawn_where_it_was_shaped() {
         assert!(
             (width - measured).abs() < 0.01,
             "{label}: the line is drawn {width} wide and was measured {measured}"
+        );
+    }
+}
+
+/// The AAT fixture (FT-07c.16): `A`, `C`, `V`, `f` and `i`, every glyph 500
+/// units of a 1000-unit em, shaped through its AAT tables alone — its `morx`
+/// forms `f` and `i` into one glyph, its `kerx` draws `A` 200 units nearer
+/// `V`, and its `trak`'s normal track adds 60 units to every glyph at 12
+/// points and 20 at 24.
+fn aat_face() -> Face {
+    Face::new("Fixture AAT", "ACVfi").with_aat(Aat {
+        ligature: ('f', 'i'),
+        kern: ('A', 'V', -200),
+        track: vec![(12, 60), (24, 20)],
+    })
+}
+
+/// **A built AAT run is tracked at its size and extracts as typed**
+/// (FT-07c.16).
+///
+/// `shaping::write_run` shapes the run at the size it draws it at, so the
+/// face's `trak` reaches the page. Worked from the face: at 12 points every
+/// glyph is 60 units wider, so from x = 20 `A` advances (500 − 200 + 60) ×
+/// 12 / 1000 = 4.32 points to `V` at 24.32, and `V` and the `fi` ligature
+/// each (500 + 60) × 0.012 = 6.72, putting the ligature at 31.04 and `C` at
+/// 37.76; at 24 points the track is 20, so `V` is at 20 + 320 × 0.024 =
+/// 27.68, the ligature at 40.16 and `C` at 52.64. The measured run ends where
+/// the drawn one does, and the page reads `AVfiC`.
+#[test]
+fn a_built_aat_run_is_tracked_at_its_size_and_extracts_as_typed() {
+    let face = aat_face();
+    let program = face.build();
+    let ligature = face
+        .ligature_glyph()
+        .expect("the face has a ligature glyph");
+    for (size, expected) in [
+        (12.0, [20.0, 24.32, 31.04, 37.76]),
+        (24.0, [20.0, 27.68, 40.16, 52.64]),
+    ] {
+        let label = format!("an AAT run at {size} points");
+        let sfnt = Sfnt::parse(&program).expect("a valid sfnt");
+        let shaper = Shaper::new(&sfnt);
+        let tracked = tinker_pdf::shaping::at_size(shaper, size);
+        let (_, runs) = tracked.shape_text("AVfiC", BaseDirection::LeftToRight);
+        let glyphs: Vec<u16> = runs
+            .iter()
+            .flat_map(|run| run.glyphs().iter().map(|glyph| glyph.glyph))
+            .collect();
+        assert_eq!(
+            glyphs.len(),
+            4,
+            "{label}: f and i are one glyph: {glyphs:?}"
+        );
+        assert_eq!(glyphs[2], ligature, "{label}: {glyphs:?}");
+        let measured: f64 = runs
+            .iter()
+            .map(|run| f64::from(run.advance()) * size / 1000.0)
+            .sum();
+
+        let mut builder = DocumentBuilder::new();
+        assert!(builder.add_cid_font(b"C0", b"Fixture", &program));
+        let mut content = Vec::new();
+        assert!(
+            write_run(
+                &mut builder,
+                &mut content,
+                &Run {
+                    font: b"C0",
+                    shaper,
+                    size,
+                    matrix: [1.0, 0.0, 0.0, 1.0, 20.0, 40.0],
+                    text: "AVfiC",
+                    direction: BaseDirection::LeftToRight,
+                    colour: None,
+                },
+            ),
+            "{label}: the run was written"
+        );
+        builder.add_page(200.0, 80.0, |page| {
+            page.raw(&content);
+        });
+        let document = authored(&label, builder.finish());
+        let text = document.page(0).expect("a page").text().plain_text();
+        assert!(text.contains("AVfiC"), "{label}: read back {text:?}");
+        let drawn = drawn_glyphs(&document);
+        let left_of = |wanted: &str| {
+            drawn
+                .iter()
+                .find(|(text, _, _)| text.starts_with(wanted))
+                .map(|(_, left, _)| *left)
+                .unwrap_or_else(|| panic!("{label}: no {wanted:?} in {drawn:?}"))
+        };
+        for (glyph, at) in ["A", "V", "f", "C"].into_iter().zip(expected) {
+            let left = left_of(glyph);
+            assert!(
+                (left - at).abs() < 0.01,
+                "{label}: {glyph:?} is drawn at {left}, not {at}: the run was not \
+                 tracked at its size: {drawn:?}"
+            );
+        }
+        let end = expected[3] + (500.0 + if size == 12.0 { 60.0 } else { 20.0 }) * size / 1000.0;
+        assert!(
+            (20.0 + measured - end).abs() < 0.01,
+            "{label}: measured {measured} and drawn to {end}"
         );
     }
 }

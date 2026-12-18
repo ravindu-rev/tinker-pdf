@@ -92,7 +92,14 @@ anything is written, so a right-to-left value is drawn in the order a
 reader of it expects. The advances the run is measured at are the shaper's
 own, and the `TJ` numbers absorb the difference between those and the `/W`
 a viewer will advance by, glyph by glyph — one measurement path per run,
-which is the rule `tinker-pdf-layout`'s `metrics.rs` states.
+which is the rule `tinker-pdf-layout`'s `metrics.rs` states. Each line is
+shaped at the size it is drawn at, so a face shaped through its AAT tables
+is tracked by its `trak` there: the `/DA`'s size, or, for a field
+auto-sized to its box, the size the lines fit at — found from the lines
+shaped at no size, then fitted again to the lines shaped at that size, at
+most three times, so the line drawn and quadded is the line shaped at its
+size. Nothing but `trak` reads the size, so a face without one fits as it
+always has.
 
 **Which encodings.** Going from a glyph back to a *code* means reading an
 encoding CMap backwards, and 9.7.5's are written to be read forwards —
@@ -635,7 +642,10 @@ its wrapper at `/W`'s
 advances, naming a character its `/ToUnicode` never mentions and one whose
 CID the program lacks, and refused with no `/ToUnicode`; a simple TrueType
 font carrying a `GPOS` placement as `TJ` numbers and `Ts`, and keeping the
-byte path for a line whose ligature no byte reaches; and it asserts each
+byte path for a line whose ligature no byte reaches; a face shaped through
+its AAT tables — a `morx` ligature, a `kerx` pair and a `trak` — tracked at
+the `/DA`'s size, the `TJ` numbers moving with it, and auto-sized to the
+tracked line (`an_aat_field_value_is_tracked_at_its_size`); and it asserts each
 remaining refusal by name: a program that is no font, the CID whose code a
 `cidchar` took, and the registry CMap whose table a `cmap-predefined`-off
 build leaves out.

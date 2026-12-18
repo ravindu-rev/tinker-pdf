@@ -117,7 +117,7 @@ mod written_support;
 
 use std::sync::Arc;
 
-use epub_support::typeface::{Face, Form, Joining, Ligature, Placement, VerticalKern};
+use epub_support::typeface::{Aat, Face, Form, Joining, Ligature, Placement, VerticalKern};
 use tinker_pdf_cos::{
     CosDocument, DocumentEditor, ObjRef, ProgramKey, WarningKind, WriteMode, WriteOptions,
 };
@@ -240,6 +240,9 @@ struct Fixture<'a> {
     quadding: i64,
     /// Whether the field is multi-line: `/Ff` bit 13 (Table 228).
     multiline: bool,
+    /// The `/DA`'s font size, written verbatim: `12`, or `0` for a field
+    /// auto-sized to its box (12.7.4.3).
+    size: &'a str,
 }
 
 impl<'a> Fixture<'a> {
@@ -259,6 +262,7 @@ impl<'a> Fixture<'a> {
             to_unicode: None,
             quadding: 0,
             multiline: false,
+            size: "12",
         }
     }
 
@@ -282,10 +286,13 @@ fn form_document(fixture: &Fixture<'_>) -> Arc<CosDocument> {
     let mut pdf: Vec<u8> = Vec::new();
     pdf.extend_from_slice(b"%PDF-1.7\n");
     pdf.extend_from_slice(
-        b"1 0 obj\n\
-<< /Type /Catalog /Pages 2 0 R /AcroForm\n\
-   << /Fields [10 0 R] /DA (/F0 12 Tf 0 g)\n\
-      /DR << /Font << /F0 5 0 R >> >> >> >>\nendobj\n",
+        format!(
+            "1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm\n\
+             << /Fields [10 0 R] /DA (/F0 {} Tf 0 g)\n\
+             /DR << /Font << /F0 5 0 R >> >> >> >>\nendobj\n",
+            fixture.size
+        )
+        .as_bytes(),
     );
     pdf.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n");
     pdf.extend_from_slice(
@@ -1496,5 +1503,83 @@ fn the_value_round_trips_through_the_saved_document() {
             .map(|field| field.value.as_text())
             .expect("the field is still there");
         assert_eq!(value, WORD, "the value did not survive the fill");
+    }
+}
+
+/// The AAT fixture (FT-07c.16): `A`, `C`, `V`, `f` and `i`, every glyph 500
+/// units of a 1000-unit em, shaped through its AAT tables alone — its `morx`
+/// forms `f` and `i` into one glyph, its `kerx` draws `A` 200 units nearer
+/// `V`, and its `trak`'s normal track is `track`.
+fn aat_face(track: Vec<(i32, i16)>) -> Face {
+    Face::new("Fixture AAT", "ACVfi").with_aat(Aat {
+        ligature: ('f', 'i'),
+        kern: ('A', 'V', -200),
+        track,
+    })
+}
+
+/// **An AAT field value is tracked at its size** (FT-07c.16).
+///
+/// The value is shaped at the size its `/DA` draws it at, so the face's
+/// `trak` reaches the field. Worked from the face, whose track adds 60 units
+/// at 12 points and 20 at 24, against the reader's `/DW` of 500: at 12 points
+/// `A` advances 500 − 200 + 60 = 360 and `V`, the ligature and `C` 560 each,
+/// so the `TJ` numbers, each the reader's pen less the shaper's, are 140
+/// before `V` and −60 before the ligature and before `C`; at 24 points
+/// they are 180, −20 and −20. Auto-sized, the size follows the tracked line:
+/// forty `C`s under a track of 100 at every size are 24 ems, which the
+/// field's 176-point width holds at 176 / 24 = 7.33 points, where the 20 ems
+/// they are untracked would be drawn at 8.80.
+#[test]
+fn an_aat_field_value_is_tracked_at_its_size() {
+    let face = aat_face(vec![(12, 60), (24, 20)]);
+    let program = face.build();
+    let glyph = |c: char| u32::from(face.glyph_of(c).expect("covered"));
+    let ligature = u32::from(face.ligature_glyph().expect("a ligature glyph"));
+    for (size, numbers) in [("12", ["140", "-60", "-60"]), ("24", ["180", "-20", "-20"])] {
+        let doc = form_document(&Fixture {
+            size,
+            ..Fixture::named(&program, "/Identity-H")
+        });
+        let (filled_doc, content) = filled(&doc, "AVfiC");
+        assert_draws(
+            &content,
+            &[
+                (glyph('A'), 2),
+                (glyph('V'), 2),
+                (ligature, 2),
+                (glyph('C'), 2),
+            ],
+        );
+        let run = format!(
+            "[<{:04X}> {} <{:04X}> {} <{ligature:04X}> {} <{:04X}>] TJ",
+            glyph('A'),
+            numbers[0],
+            glyph('V'),
+            numbers[1],
+            numbers[2],
+            glyph('C'),
+        );
+        assert!(
+            content.contains(&run),
+            "at {size} points the value is not tracked at its size: {run:?} in\n{content}"
+        );
+        assert!(unrepresentable(&filled_doc).is_empty());
+    }
+
+    // Auto-sized: the size the tracked line fits at.
+    let wide = aat_face(vec![(12, 100)]).build();
+    let plain = Face::new("Fixture Plain", "ACVfi").build();
+    let forty = "C".repeat(40);
+    for (program, expected) in [(&wide, "7.33 Tf"), (&plain, "8.80 Tf")] {
+        let doc = form_document(&Fixture {
+            size: "0",
+            ..Fixture::named(program, "/Identity-H")
+        });
+        let (_, content) = filled(&doc, &forty);
+        assert!(
+            content.contains(expected),
+            "the auto-sized field is not drawn at {expected:?}:\n{content}"
+        );
     }
 }

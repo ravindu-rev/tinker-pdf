@@ -110,8 +110,8 @@ mod written_support;
 
 use epub_support::book::{chapters_book, faces_book, faces_book_with, one_face_book};
 use epub_support::typeface::{
-    origin_of, shown_glyphs, text_objects, Face, Form, Joining, Kern, Ligature, Pair, Placement,
-    VariableKern,
+    origin_of, shown_glyphs, text_objects, Aat, Face, Form, Joining, Kern, Ligature, Pair,
+    Placement, VariableKern,
 };
 use tinker_pdf::{Document, OpenOptions, RenderOptions, TextOptions};
 use written_support::synthesised;
@@ -2802,4 +2802,79 @@ fn a_variable_face_is_measured_and_drawn_at_its_instance() {
              measured and drawn at its instance: {drawn:?}"
         );
     }
+}
+
+// ---- an AAT face (FT-07c.16) ------------------------------------------------------
+
+/// **An AAT face is shaped, tracked and measured as drawn** (FT-07c.16).
+///
+/// A face carrying a `morx`, a `kerx` and a `trak` and no `GSUB` or `GPOS`
+/// is shaped through its AAT tables, measured by layout and drawn by the
+/// painter at the size it is set at, so its `trak` reaches the page. Worked
+/// from the face, every glyph 500 units of a 1000-unit em: the paragraph is
+/// set at 24 px, which is 18 points, where the normal track adds 40 units to
+/// every glyph — 60 at 12 points, 20 at 24 — so the `fi` ligature its `morx`
+/// forms is (500 + 40) × 0.018 = 9.72 points wide, `A`, which its `kerx`
+/// draws 200 nearer `V`, 340 × 0.018 = 6.12, and `V` 9.72 again. `C` is
+/// outside the span, so where it lands is the span's width as layout
+/// measured it: 25.56 points after the ligature, which only a measurement
+/// that tracked as the painter draws gives.
+#[test]
+fn an_aat_face_is_shaped_tracked_and_measured_as_drawn() {
+    let face = Face::new("Fixture AAT", "ACVfi").with_aat(Aat {
+        ligature: ('f', 'i'),
+        kern: ('A', 'V', -200),
+        track: vec![(12, 60), (18, 40), (24, 20)],
+    });
+    let doc = synthesised(
+        "an AAT face is shaped, tracked and measured as drawn",
+        Document::open(one_face_book(
+            "Fixture AAT",
+            &face.build(),
+            24,
+            "<span style=\"color: #c00000\">fiAV</span>C",
+        ))
+        .expect("a book"),
+    );
+    let ligature = face
+        .ligature_glyph()
+        .expect("the face has a ligature glyph");
+    let shown: String = text_objects(&page_content(&doc))
+        .iter()
+        .map(|(_, object)| shown_glyphs(object))
+        .collect();
+    assert!(
+        shown.contains(&format!("{ligature:04X}")),
+        "the ligature is not drawn: {shown}"
+    );
+    let f = face.glyph_of('f').expect("the face covers f");
+    assert!(
+        !shown.contains(&format!("{f:04X}")),
+        "f is drawn unligated: {shown}"
+    );
+
+    let drawn = drawn_left_to_right(&doc);
+    let text: String = drawn.iter().map(|(text, _)| text.as_str()).collect();
+    assert_eq!(text, "fiAVC", "{drawn:?}");
+    let left_of = |wanted: &str| {
+        drawn
+            .iter()
+            .find(|(text, _)| text.starts_with(wanted))
+            .map(|(_, left)| *left)
+            .unwrap_or_else(|| panic!("no {wanted:?} in {drawn:?}"))
+    };
+    let origin = left_of("f");
+    for (glyph, offset) in [("A", 9.72), ("V", 15.84), ("C", 25.56)] {
+        let expected = origin + offset;
+        let x = left_of(glyph);
+        assert!(
+            (x - expected).abs() < 0.01,
+            "{glyph:?} is drawn at {x}, not {expected}: the run was not shaped, \
+             kerned and tracked as it was measured: {drawn:?}"
+        );
+    }
+    assert_eq!(
+        doc.page(0).expect("a page").text().plain_text().trim(),
+        "fiAVC"
+    );
 }

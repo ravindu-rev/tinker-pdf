@@ -2420,8 +2420,12 @@ What it does:
   track or no horizontal data is not tracked. A `trak` of vertical data met
   in an upright run is refused by name (`Warning::VerticalTrackingNotRun`),
   and a `trak` this crate cannot read is named in a run shaped at a size
-  (`Warning::TableNotRun`). No consumer passes a size yet, so no page is
-  tracked. The `shape` fuzz target drives `morx`, `kerx`, `trak`, `feat` and
+  (`Warning::TableNotRun`). Every consumer that shapes passes the size it
+  draws at — a book's runs, measured and painted, and an SVG image's text in
+  a book face, `shaping::write_run`, and a form field's value — through
+  `shaping::at_size` in the facade, so an AAT face is tracked wherever it is
+  drawn; no committed face carries an AAT table, so no committed page moves.
+  The `shape` fuzz target drives `morx`, `kerx`, `trak`, `feat` and
   `ankr` two ways — the tables a face's directory names, its `kerx` reading
   points from the face, and the same bytes read as each of the five — over
   its glyph run along a line either way and down a column, holding each run
