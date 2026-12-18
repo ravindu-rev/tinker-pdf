@@ -3090,6 +3090,13 @@ corpora already vendored here. So every name stays on the list.
   with no variation data, and one whose `fvar` names no axes, shaped as
   they stand at any coordinates. The `shape_text` fuzz target shapes every
   paragraph at its face's extremes as well, through the kept `Plans` too.
+  `fingerprints.rs`'s `varied_shaping_is_stable_across_targets` hashes the
+  runs of a variable face built there through `tests/variation_face` —
+  feature variations in `GSUB` and `GPOS`, `GDEF` deltas on values and
+  anchors and an `HVAR`, a left-to-right and a right-to-left run — as it
+  stands and at instances across its design space, through one kept `Plans`
+  as without, on every target, after checking the glyphs it shaped and the
+  glyphs its instances moved.
 - `crates/tinker-pdf-shape/tests/person_written.rs` — the person-written
   bar, with no case delivered: its `RAN` line says so and `PERSON_WRITTEN`
   is empty. Its comparison is held by `SHARAN-1/1` written into the format

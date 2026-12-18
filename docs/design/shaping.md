@@ -1625,9 +1625,9 @@ each of the five, so a set that shrinks cannot read as one that passes.
    `the_shaped_page_renders_to_the_bytes_it_always_did` unchanged, and
    `fill.rs` unchanged.
 6. **FT-07a.6, the fingerprint.** `fingerprints.rs`'s
-   `varied_shaping_is_stable_across_targets`: synthetic variable faces with
+   `varied_shaping_is_stable_across_targets`: a synthetic variable face with
    feature variations, varied `GPOS` and `HVAR` shaped at several instances,
-   checked for how much they shaped and moved before hashing, folded into
+   checked for how much it shaped and moved before hashing, folded into
    `VARIED`, on Linux, Windows and `wasm32-wasip1`; `SHAPING` and `BIDI`
    unchanged; `xtask/src/determinism.rs`'s roster names the test.
 7. **FT-07a.7a and FT-07a.7b, the speed row.** `shape a paragraph at a

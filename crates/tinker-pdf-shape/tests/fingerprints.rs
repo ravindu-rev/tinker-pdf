@@ -31,7 +31,7 @@
 //!
 //! # What the corpora are
 //!
-//! Five, because there are five things to pin. The shaping one drives the
+//! Six, because there are six things to pin. The shaping one drives the
 //! committed text-rendering-tests faces through [`Shaper::shape_text`], the
 //! entry point a consumer calls, and Hangul syllables through a face built
 //! here that covers their jamo and not them, and folds in every field of
@@ -48,16 +48,20 @@
 //! warning count and every field of every glyph (FT-07c.18). The Graphite
 //! one drives the vendored Graphite faces and the synthetic ones
 //! `graphite.rs` assembles through [`Shaper::shape_text`], and folds in the
-//! same (FT-07d.15).
+//! same (FT-07d.15). The variation one drives texts through a variable face
+//! built here — feature variations in `GSUB` and `GPOS`, `GDEF` deltas and an
+//! `HVAR` — as it stands and at instances across its design space, and folds
+//! in each instance's coordinates and the same (FT-07a.6).
 //!
 //! The first two, the AAT sections and the vendored Graphite faces are
 //! `include_str!`/`include_bytes!` rather than read from disk, and the jamo
-//! face, the vertical faces, the AAT one and the synthetic Graphite ones are
-//! built here byte by byte (the jamo and vertical ones by `column_face`,
-//! which `vertical.rs` shares, and the Graphite ones by `graphite_face`,
-//! which `graphite.rs` shares), because the fourth target is `wasm32-wasip1`
-//! under wasmtime and it has no filesystem unless somebody remembers to grant
-//! one.
+//! face, the vertical faces, the AAT one, the synthetic Graphite ones and the
+//! variable one are built here byte by byte (the jamo and vertical ones by
+//! `column_face`, which `vertical.rs` shares, the Graphite ones by
+//! `graphite_face`, which `graphite.rs` shares, and the variable one by
+//! `variation_face`, which `synthetic.rs` and `variations.rs` share), because
+//! the fourth target is `wasm32-wasip1` under wasmtime and it has no
+//! filesystem unless somebody remembers to grant one.
 
 use std::collections::BTreeMap;
 
@@ -1580,6 +1584,286 @@ fn graphite() -> (String, usize, usize) {
     (digest.finish(), glyphs, changed)
 }
 
+// --- the variation corpus (FT-07a.6) -----------------------------------------
+
+// The variable-face assembler `synthetic.rs` and `variations.rs` write their
+// tables with.
+mod variation_face;
+
+/// [`varied_face`]'s glyphs: `.notdef`, `a`, `b`, `c`, `d`, `a`'s required
+/// variation alternate, `b`'s varied ligature-stage alternate, a combining
+/// acute, alef, bet and a space.
+const VARIED_A: u16 = 1;
+/// See [`VARIED_A`].
+const VARIED_B: u16 = 2;
+/// See [`VARIED_A`].
+const VARIED_C: u16 = 3;
+/// See [`VARIED_A`].
+const VARIED_D: u16 = 4;
+/// See [`VARIED_A`].
+const VARIED_A_ALT: u16 = 5;
+/// See [`VARIED_A`].
+const VARIED_B_ALT: u16 = 6;
+/// See [`VARIED_A`].
+const VARIED_ACUTE: u16 = 7;
+/// See [`VARIED_A`].
+const VARIED_ALEF: u16 = 8;
+/// See [`VARIED_A`].
+const VARIED_BET: u16 = 9;
+/// See [`VARIED_A`].
+const VARIED_SPACE: u16 = 10;
+
+/// A whole axis's range, in 2.14.
+const AXIS: i16 = 0x4000;
+/// Half of it.
+const HALF_AXIS: i16 = 0x2000;
+/// A region's entry for an axis it does not span.
+const UNSPANNED: (i16, i16, i16) = (0, 0, 0);
+
+/// The variable face the variation corpus shapes: two axes, `wght` 100 to
+/// 900 and `wdth` 50 to 200, carrying
+///
+/// - `GSUB` feature variations, three records in order: where the weight is
+///   at least half its way to the heaviest and the width at least half its
+///   way to the narrowest, `rvrn` takes `a` to its alternate and `liga` `b`
+///   to its own; where the weight alone is, `rvrn`; where the width alone
+///   is, `liga`;
+/// - `GPOS` feature variations: where the weight is at least half its way to
+///   the lightest, `kern` adds a single adjustment of `a` and its alternate;
+/// - `GPOS` values and anchors moved through `VariationIndex` tables by
+///   `GDEF`'s store: `c` kerned before `d`, alef before bet, the acute on
+///   `d`, and that single adjustment;
+/// - and an `HVAR` moving every advance but the acute's.
+fn varied_face() -> Vec<u8> {
+    use variation_face::{
+        anchor3, axis_range, feature_variations, fvar, gdef, hvar, item_variation_store,
+        layout_table, lookup, mark_base_pos, pair_pos, single_pos, single_subst, variation_index,
+        Data, Face, Record, Value,
+    };
+    let heavy = || axis_range(0, HALF_AXIS, AXIS);
+    let narrow = || axis_range(1, -AXIS, -HALF_AXIS);
+    let light = || axis_range(0, -AXIS, -HALF_AXIS);
+    let gsub = layout_table(
+        &[*b"DFLT"],
+        &[(*b"rvrn", vec![]), (*b"liga", vec![])],
+        &[
+            lookup(1, &[single_subst(&[(VARIED_A, VARIED_A_ALT)])]),
+            lookup(1, &[single_subst(&[(VARIED_B, VARIED_B_ALT)])]),
+        ],
+        Some(feature_variations(&[
+            Record::new(&[heavy(), narrow()], &[(0, vec![0]), (1, vec![1])]),
+            Record::new(&[heavy()], &[(0, vec![0])]),
+            Record::new(&[narrow()], &[(1, vec![1])]),
+        ])),
+    );
+    let gpos = layout_table(
+        &[*b"DFLT"],
+        &[(*b"kern", vec![0, 2]), (*b"mark", vec![1])],
+        &[
+            lookup(
+                2,
+                &[pair_pos(VARIED_C, VARIED_D, &Value::advance(-80, 0, 0))],
+            ),
+            lookup(
+                4,
+                &[mark_base_pos(
+                    VARIED_ACUTE,
+                    anchor3(
+                        0,
+                        600,
+                        Some(variation_index(0, 1)),
+                        Some(variation_index(0, 2)),
+                    ),
+                    VARIED_D,
+                    anchor3(
+                        250,
+                        650,
+                        Some(variation_index(0, 3)),
+                        Some(variation_index(0, 4)),
+                    ),
+                )],
+            ),
+            lookup(
+                2,
+                &[pair_pos(
+                    VARIED_ALEF,
+                    VARIED_BET,
+                    &Value::advance(-60, 0, 5),
+                )],
+            ),
+            lookup(
+                1,
+                &[single_pos(
+                    &[VARIED_A, VARIED_A_ALT],
+                    &Value::advance(35, 0, 6),
+                )],
+            ),
+        ],
+        Some(feature_variations(&[Record::new(
+            &[light()],
+            &[(0, vec![0, 2, 3])],
+        )])),
+    );
+    let gdef_regions = vec![
+        vec![(0, AXIS, AXIS), UNSPANNED],
+        vec![UNSPANNED, (-AXIS, -AXIS, 0)],
+        vec![(0, HALF_AXIS, AXIS), UNSPANNED],
+        vec![(-AXIS, -AXIS, 0), UNSPANNED],
+    ];
+    let gdef_rows = Data {
+        regions: vec![0, 1, 2, 3],
+        rows: vec![
+            vec![-30, 20, -10, 12],
+            vec![5, 0, 3, -2],
+            vec![0, 12, 0, 4],
+            vec![40, -15, 9, -11],
+            vec![25, 0, -7, 3],
+            vec![-18, 22, 6, -9],
+            vec![14, -8, 0, 27],
+        ],
+    };
+    let hvar_regions = vec![
+        vec![(0, AXIS, AXIS), UNSPANNED],
+        vec![UNSPANNED, (-AXIS, -AXIS, 0)],
+        vec![UNSPANNED, (0, AXIS, AXIS)],
+        vec![(-AXIS, -AXIS, 0), UNSPANNED],
+        vec![(0, HALF_AXIS, AXIS), UNSPANNED],
+    ];
+    let hvar_rows = Data {
+        regions: vec![0, 1, 2, 3, 4],
+        rows: vec![
+            vec![0, 0, 0, 0, 0],
+            vec![60, -40, 30, -25, 9],
+            vec![80, -50, 45, -30, -7],
+            vec![40, -20, 25, -15, 3],
+            vec![70, -35, 35, -28, 11],
+            vec![90, -30, 20, -10, 0],
+            vec![20, -60, 10, -5, 5],
+            vec![0, 0, 0, 0, 0],
+            vec![55, -25, 15, -20, 6],
+            vec![65, -45, 30, -22, -4],
+            vec![10, -15, 20, -5, 0],
+        ],
+    };
+    Face {
+        advances: vec![500, 520, 540, 480, 560, 600, 450, 0, 510, 530, 250],
+        fvar: Some(fvar(
+            &[(*b"wght", 100, 400, 900), (*b"wdth", 50, 100, 200)],
+            &[vec![700, 100], vec![400, 50], vec![900, 200]],
+        )),
+        hvar: Some(hvar(item_variation_store(
+            2,
+            &hvar_regions,
+            &[Some(hvar_rows)],
+        ))),
+        gdef: Some(gdef(
+            &[(VARIED_D, 1), (VARIED_ACUTE, 3)],
+            None,
+            Some(item_variation_store(2, &gdef_regions, &[Some(gdef_rows)])),
+        )),
+        gsub: Some(gsub),
+        gpos: Some(gpos),
+        ..Face::new(
+            11,
+            &[
+                ('a', VARIED_A),
+                ('b', VARIED_B),
+                ('c', VARIED_C),
+                ('d', VARIED_D),
+                ('\u{301}', VARIED_ACUTE),
+                ('\u{5D0}', VARIED_ALEF),
+                ('\u{5D1}', VARIED_BET),
+                (' ', VARIED_SPACE),
+            ],
+        )
+    }
+    .build()
+}
+
+/// The texts the variation corpus shapes: each a left-to-right run and a
+/// right-to-left one, the acute on `d` and on `a`.
+const VARIED_TEXTS: &[&str] = &[
+    "abcd\u{301} \u{5D0}\u{5D1}",
+    "dcba\u{301} \u{5D1}\u{5D0}\u{5D1}",
+];
+
+/// The instances the variation corpus shapes at, in 2.14, beside the face as
+/// it stands: the default, each axis's extremes alone and together, points on
+/// the records' bounds and between them, and one coordinate for two axes.
+const VARIED_INSTANCES: &[&[i16]] = &[
+    &[0, 0],
+    &[-AXIS, 0],
+    &[AXIS, 0],
+    &[0, -AXIS],
+    &[0, AXIS],
+    &[AXIS, -AXIS],
+    &[-AXIS, AXIS],
+    &[HALF_AXIS, -HALF_AXIS],
+    &[-HALF_AXIS, -HALF_AXIS],
+    &[0x1555, -0x1800],
+    &[0x3000, 0x0CCD],
+    &[-0x0F5C, 0x3333],
+    &[-0x3000],
+];
+
+/// The variation fingerprint, how many glyphs went into it, and how many an
+/// instance moved off the face as it stands: every text of [`VARIED_TEXTS`]
+/// shaped through [`varied_face`] with no coordinates and at each of
+/// [`VARIED_INSTANCES`], through `plans` where it is given.
+fn varied_with(plans: Option<&Plans>) -> (String, usize, usize) {
+    let bytes = varied_face();
+    let face = Sfnt::parse(&bytes).expect("a face built here is a valid sfnt");
+    let mut digest = Digest::new();
+    digest.bytes(&face.units_per_em.to_be_bytes());
+    let (mut glyphs, mut moved) = (0usize, 0usize);
+    for text in VARIED_TEXTS {
+        let shape = |coordinates: Option<&[i16]>| {
+            let shaper = Shaper::new(&face);
+            let shaper = match plans {
+                Some(plans) => shaper.with_plans(plans),
+                None => shaper,
+            };
+            let shaper = match coordinates {
+                Some(coordinates) => shaper.with_coordinates(coordinates),
+                None => shaper,
+            };
+            shaper.shape_text(text, BaseDirection::Auto).1
+        };
+        let standing = shape(None);
+        let positions = core::iter::once(None).chain(VARIED_INSTANCES.iter().copied().map(Some));
+        for coordinates in positions {
+            digest.bytes(text.as_bytes());
+            match coordinates {
+                None => digest.byte(0),
+                Some(at) => {
+                    digest.byte(1);
+                    digest.bytes(&len32(at.len()).to_be_bytes());
+                    for coordinate in at {
+                        digest.bytes(&coordinate.to_be_bytes());
+                    }
+                }
+            }
+            for (index, run) in shape(coordinates).iter().enumerate() {
+                glyphs += fold_run(&mut digest, &face, run).0;
+                if let Some(still) = standing.get(index) {
+                    moved += run
+                        .glyphs()
+                        .iter()
+                        .zip(still.glyphs())
+                        .filter(|(at, stood)| at != stood)
+                        .count();
+                }
+            }
+        }
+    }
+    (digest.finish(), glyphs, moved)
+}
+
+/// [`varied_with`], through no `Plans`.
+fn varied() -> (String, usize, usize) {
+    varied_with(None)
+}
+
 /// Every `(font, text)` a fixture names.
 fn cases(fixture: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
@@ -1695,6 +1979,14 @@ const AAT: &str = "14d7288d5f8473b5";
 /// it computed.
 const GRAPHITE: &str = "76a1a929bf2f00a2";
 
+/// The variation fingerprint (FT-07a.6): [`varied_with`]'s corpus, the
+/// variation corpus's texts through [`varied_face`] as it stands and at each
+/// of its instances. A run's output, recorded where Linux and
+/// `wasm32-wasip1` agree on it; a move fails
+/// `varied_shaping_is_stable_across_targets` alone, which prints the value it
+/// computed.
+const VARIED: &str = "75415c749c5ed69b";
+
 /// The least each corpus may produce before its fingerprint means anything.
 ///
 /// `determinism.rs`'s `least_ink`, transposed: a corpus that shaped nothing
@@ -1722,6 +2014,12 @@ const LEAST_AAT_MOVED: usize = 30;
 const LEAST_GRAPHITE_GLYPHS: usize = 64;
 /// See [`LEAST_GRAPHITE_GLYPHS`].
 const LEAST_GRAPHITE_CHANGED: usize = 40;
+/// The variation corpus's floors: the glyphs its texts shape to at every
+/// position, and the glyphs an instance moves off the face as it stands —
+/// another glyph, advance or offset.
+const LEAST_VARIED_GLYPHS: usize = 238;
+/// See [`LEAST_VARIED_GLYPHS`].
+const LEAST_VARIED_MOVED: usize = 191;
 
 #[test]
 fn shaping_is_stable_across_targets() {
@@ -1836,6 +2134,46 @@ fn graphite_shaping_is_stable_across_targets() {
         fingerprint, GRAPHITE,
         "Graphite shaping moved. If that was deliberate, update this constant \
          in the same commit and say what changed; if two targets disagree, the \
+         constant is not the thing to change"
+    );
+}
+
+/// **Varied shaping is stable across targets** (FT-07a.6): the variation
+/// corpus's texts shaped through [`varied_face`] — its `GSUB` and `GPOS`
+/// feature variations, its `GDEF` deltas and its `HVAR` — as it stands and at
+/// each of [`VARIED_INSTANCES`] hash to [`VARIED`], after checking that they
+/// shaped what they claim: the glyphs, and the glyphs the instances moved,
+/// since a face whose variations stopped applying hashes as stably as one
+/// whose variations apply. Shaped again through one [`Plans`], built and then
+/// read back across every instance, it hashes the same. [`SHAPING`] and
+/// [`BIDI`] are not moved by it: a move in either is a finding.
+#[test]
+fn varied_shaping_is_stable_across_targets() {
+    let (fingerprint, glyphs, moved) = varied();
+    assert!(
+        glyphs >= LEAST_VARIED_GLYPHS,
+        "the variation corpus produced {glyphs} glyphs, fewer than the \
+         {LEAST_VARIED_GLYPHS} it is supposed to: it is measuring less than it \
+         claims, and its fingerprint is not evidence about anything until that \
+         is fixed"
+    );
+    assert!(
+        moved >= LEAST_VARIED_MOVED,
+        "the variation corpus's instances moved {moved} glyphs, fewer than the \
+         {LEAST_VARIED_MOVED} its feature variations, deltas and advances move"
+    );
+    let plans = Plans::new();
+    let counted = (fingerprint.clone(), glyphs, moved);
+    assert_eq!(varied_with(Some(&plans)), counted, "a Plans being built");
+    assert!(
+        plans.plans_built() > 0,
+        "the corpus was not shaped through its Plans"
+    );
+    assert_eq!(varied_with(Some(&plans)), counted, "a kept Plans read back");
+    assert_eq!(
+        fingerprint, VARIED,
+        "varied shaping moved. If that was deliberate, update this constant in \
+         the same commit and say what changed; if two targets disagree, the \
          constant is not the thing to change"
     );
 }

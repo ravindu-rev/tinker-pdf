@@ -553,6 +553,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf-shape/tests/fingerprints.rs",
         test: "graphite_shaping_is_stable_across_targets",
     },
+    // FT-07a.6: a variable face built in the test, shaped as it stands and
+    // at instances across its design space.
+    Fingerprint {
+        file: "crates/tinker-pdf-shape/tests/fingerprints.rs",
+        test: "varied_shaping_is_stable_across_targets",
+    },
     // FT-20.4: a pattern of each construct family searched under every
     // combination of the search options' switches, its hits' quads pinned.
     Fingerprint {
