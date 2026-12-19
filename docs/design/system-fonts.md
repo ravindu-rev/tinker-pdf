@@ -192,7 +192,8 @@ where FT-13.6 has said which they are:
    no serif or fixed-pitch flag and no PANOSE that classifies: every text face
    is made for those alphabets, so their chains are a default order, and a
    stated style chooses among the faces that draw the text by likeness, so a
-   serif or monospaced font that is not installed keeps its style.
+   serif or monospaced font that is not installed keeps its style, as ruling
+   23's answer to FT-13.6 has it.
 4. **Likeness**: every face but ornamental, script and symbol ones
    (`sFamilyClass` 9, 10 and 12, which only step 1 takes), ranked by the
    PANOSE distance where the request has a PANOSE — the digits that differ,

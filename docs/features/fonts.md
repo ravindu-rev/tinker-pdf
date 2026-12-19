@@ -1633,24 +1633,24 @@ PANOSE that classifies: every text face is made for those alphabets, so their
 chains are a default order rather than a face made for the script, and a
 stated style chooses among the faces that draw the text by likeness, so that a
 serif or monospaced font that is not installed is drawn with a serif or
-monospaced face. Step 4 ranks every face but ornamental, script and
-symbol ones (`sFamilyClass` 9, 10 and 12) by PANOSE distance where the query
-has one — each digit that differs counting one, the family kind, serif style,
-weight and proportion two, and a digit of 0 or 1 differing from none — and
-otherwise by `sFamilyClass` against the serif flag, classes 1 to 5 and 7 serif
-and 8 sans serif; then by fixed pitch, weight and slope. A PANOSE whose family
-kind is 0 or 1 (*any*, *no fit*) classifies nothing, since the other nine
-digits mean what the kind says they mean, as the zeros of a face that
-classifies nothing do: a query's is ranked by `sFamilyClass`, and a face's, or
-a face with no PANOSE, is past every face whose PANOSE classifies it. A tie
-goes to the face whose family sorts first, then to the face first in the
-slice. A symbolic simple font is answered by step 1 alone; a composite font in
-a registry collection only with a face of its region, by steps 1 and 2; one in
-any other collection, or one that names none, only where the query names its
-characters, by steps 1, 3 and 4, since its `/ToUnicode` is then the engine's
-one route and a CID is never read as a glyph index (ruling 23, FT-01.3); and a
-query no step answers is declined, which leaves the page reporting
-`UnreadableFont` as it would with no provider
+monospaced face (ruling 23's answer to FT-13.6). Step 4 ranks every face but
+ornamental, script and symbol ones (`sFamilyClass` 9, 10 and 12) by PANOSE
+distance where the query has one — each digit that differs counting one, the
+family kind, serif style, weight and proportion two, and a digit of 0 or 1
+differing from none — and otherwise by `sFamilyClass` against the serif flag,
+classes 1 to 5 and 7 serif and 8 sans serif; then by fixed pitch, weight and
+slope. A PANOSE whose family kind is 0 or 1 (*any*, *no fit*) classifies
+nothing, since the other nine digits mean what the kind says they mean, as the
+zeros of a face that classifies nothing do: a query's is ranked by
+`sFamilyClass`, and a face's, or a face with no PANOSE, is past every face whose
+PANOSE classifies it. A tie goes to the face whose family sorts first, then to
+the face first in the slice. A symbolic simple font is answered by step 1 alone;
+a composite font in a registry collection only with a face of its region, by
+steps 1 and 2; one in any other collection, or one that names none, only where
+the query names its characters, by steps 1, 3 and 4, since its `/ToUnicode` is
+then the engine's one route and a CID is never read as a glyph index (ruling 23,
+FT-01.3); and a query no step answers is declined, which leaves the page
+reporting `UnreadableFont` as it would with no provider
 (`tools/sysfonts/tests/policy_table.rs`'s `every_name_resolves_to_its_face`,
 over faces written as `describe_faces` hands them back).
 
