@@ -400,6 +400,7 @@ fn fixed<const B: usize>(part: &[u8], what: &str) -> [u8; B] {
 
 /// Every pixel format the facade has, which a stored bitmap names by its
 /// `Debug` name.
+#[cfg(not(tinker_planning_baseline))]
 const FORMATS: [PixelFormat; 8] = [
     PixelFormat::Gray8,
     PixelFormat::GrayA8,
@@ -409,6 +410,18 @@ const FORMATS: [PixelFormat; 8] = [
     PixelFormat::LabA8,
     PixelFormat::Bgr8,
     PixelFormat::Bgra8,
+];
+
+/// The formats the planning baseline's facade has, which has no blue-first
+/// orders.
+#[cfg(tinker_planning_baseline)]
+const FORMATS: [PixelFormat; 6] = [
+    PixelFormat::Gray8,
+    PixelFormat::GrayA8,
+    PixelFormat::Rgb8,
+    PixelFormat::Rgba8,
+    PixelFormat::CmykA8,
+    PixelFormat::LabA8,
 ];
 
 /// A bitmap of `data`, with no warnings and no statistics, as a caller
@@ -4137,7 +4150,9 @@ pub fn embed_pages(pages: usize, seed: u64) -> Vec<u8> {
 /// The ICC profiles the soft-proofing tests write byte by byte,
 /// `tests/icc_support/`'s: [`cmyk_proof_profile`] is its LUT CMYK proof
 /// profile and [`proof_page`]'s `ICCBased` fills its matrix/TRC RGB display
-/// profile.
+/// profile. The planning baseline's own `tests/` holds no `icc_support`, so
+/// its build leaves the module out.
+#[cfg(not(tinker_planning_baseline))]
 #[path = "../../tests/icc_support/mod.rs"]
 mod icc_proofs;
 
@@ -4145,7 +4160,8 @@ mod icc_proofs;
 /// (`tests/icc_support/`'s `cmyk_proof_profile`): an `A2B0` and a `B2A0`,
 /// `B2A1` and `B2A2` of two points an axis over Lab, printed on a warm
 /// paper. What the render group's proofed row draws its page through
-/// (RC-05.6a).
+/// (RC-05.6a). The planning baseline proofs nothing and asks for none.
+#[cfg(not(tinker_planning_baseline))]
 pub fn cmyk_proof_profile() -> Vec<u8> {
     icc_proofs::cmyk_proof_profile()
 }
@@ -4156,7 +4172,25 @@ pub fn cmyk_proof_profile() -> Vec<u8> {
 /// each rectangle its own colour — and its bottom half [`photo`] at
 /// [`scan_part`]`(4)`'s size, seed 2, Flate-coded DeviceRGB. Written as the
 /// bytes of the file, which every revision reads alike.
+#[cfg(not(tinker_planning_baseline))]
 pub fn proof_page() -> Vec<u8> {
+    proof_page_over(&icc_proofs::rgb_profile())
+}
+
+/// The same page on the planning baseline, whose own `tests/` holds no
+/// `icc_support`: its `ICCBased` space over the matrix/TRC RGB profile the
+/// fuzz corpus commits in both trees, `rgb-gamma-curve.icc`. A paired run
+/// reads the head's bytes from the store in this one's place.
+#[cfg(tinker_planning_baseline)]
+pub fn proof_page() -> Vec<u8> {
+    let path = in_tree("../../fuzz/corpus/icc_profile/rgb-gamma-curve.icc");
+    let profile = std::fs::read(&path)
+        .unwrap_or_else(|error| panic!("the committed profile {}: {error}", path.display()));
+    proof_page_over(&profile)
+}
+
+/// [`proof_page`] with its `ICCBased` space over `rgb_profile`.
+fn proof_page_over(rgb_profile: &[u8]) -> Vec<u8> {
     let (width, height) = scan_part(4);
     let samples = tinker_pdf_filters::zlib_compress(&photo(width, height, 2));
     let mut content = String::new();
@@ -4194,7 +4228,7 @@ pub fn proof_page() -> Vec<u8> {
           /Contents 4 0 R >>"
             .to_vec(),
         stream("", content.as_bytes()),
-        stream("/N 3", &icc_proofs::rgb_profile()),
+        stream("/N 3", rgb_profile),
         stream(
             &format!(
                 "/Type /XObject /Subtype /Image /Width {width} /Height {height} \

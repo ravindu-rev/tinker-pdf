@@ -18,26 +18,49 @@ use std::hint::black_box;
 
 use criterion::{criterion_group, criterion_main, Criterion};
 use support::{inputs, Group, Per};
+#[cfg(not(tinker_planning_baseline))]
 use tinker_pdf_font::cff::Machine;
 #[cfg(not(tinker_planning_baseline))]
 use tinker_pdf_font::variation::{gvar::Gvar, DesignSpace, Instance};
-use tinker_pdf_font::{glyf, Cff, Outline, Sfnt};
+use tinker_pdf_font::{glyf, Cff, Sfnt};
 #[cfg(not(tinker_planning_baseline))]
-use tinker_pdf_font::{instance, Cff2};
+use tinker_pdf_font::{instance, Cff2, Outline};
 use tinker_pdf_shape::bidi::BaseDirection;
 #[cfg(not(tinker_planning_baseline))]
-use tinker_pdf_shape::{unicode::Script, Layout};
-use tinker_pdf_shape::{Plans, ShapedRun, Shaper};
+use tinker_pdf_shape::{unicode::Script, Layout, Plans};
+use tinker_pdf_shape::{ShapedRun, Shaper};
+
+/// The planning baseline keeps no plans: each shaping call there builds its
+/// run's plan, as every caller of that revision does, so its arm's plans are
+/// nothing and the operations hand them on unchanged.
+#[cfg(tinker_planning_baseline)]
+struct Plans;
+
+#[cfg(tinker_planning_baseline)]
+impl Plans {
+    /// A face's plans, of which the planning baseline keeps none.
+    fn new() -> Plans {
+        Plans
+    }
+}
 
 /// One call of a shaping operation: a [`Shaper`] over the face made with the
 /// face's kept [`Plans`], as every caller makes one, and the paragraph shaped
 /// through it. The plans and indexes are built when the paragraph is first
 /// asserted, before anything is timed, as a caller's are by its first run.
+#[cfg(not(tinker_planning_baseline))]
 fn shape(face: &Sfnt<'_>, plans: &Plans, text: &str) -> Vec<ShapedRun> {
     Shaper::new(face)
         .with_plans(plans)
         .shape_text(text, BaseDirection::Auto)
         .1
+}
+
+/// The planning baseline's arm: the paragraph shaped through a [`Shaper`]
+/// over the face, which builds each run's plan as it shapes it.
+#[cfg(tinker_planning_baseline)]
+fn shape(face: &Sfnt<'_>, _plans: &Plans, text: &str) -> Vec<ShapedRun> {
+    Shaper::new(face).shape_text(text, BaseDirection::Auto).1
 }
 
 /// `text` shaped in `face` holds glyphs, and none of them is `.notdef`.
@@ -158,6 +181,7 @@ fn assert_outlines(bytes: &[u8], glyphs: u16, name: &str) {
 /// glyph's outline read into one outline through one machine per program, as
 /// a caller reading a whole face keeps them (`Cff::outline_into`). How many
 /// outlines that is: a program the parser refuses has none.
+#[cfg(not(tinker_planning_baseline))]
 fn outline_programs(programs: &[&[u8]]) -> usize {
     let mut outlines = 0;
     for program in programs {
@@ -172,6 +196,27 @@ fn outline_programs(programs: &[&[u8]]) -> usize {
                 outlines += 1;
             }
             black_box(&outline);
+        }
+    }
+    outlines
+}
+
+/// The planning baseline's arm: each program parsed, then every glyph's
+/// outline read through `Cff::outline`, a machine and an outline a glyph,
+/// since that revision keeps neither between glyphs. How many outlines that
+/// is.
+#[cfg(tinker_planning_baseline)]
+fn outline_programs(programs: &[&[u8]]) -> usize {
+    let mut outlines = 0;
+    for program in programs {
+        let Some(cff) = Cff::parse(program) else {
+            continue;
+        };
+        for glyph in 0..cff.glyph_count() {
+            let glyph = u16::try_from(glyph).expect("a CFF glyph index fits 16 bits");
+            if black_box(cff.outline(glyph)).is_some() {
+                outlines += 1;
+            }
         }
     }
     outlines
