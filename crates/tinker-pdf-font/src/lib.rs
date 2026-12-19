@@ -1,6 +1,7 @@
 //! Font-program parsing: bytes in, metrics and outlines out — and a TrueType
-//! glyph's points as stored, in integer font units, for the shaper's AAT
-//! attachments (`glyf::points`); no PDF types.
+//! glyph's points as stored or at an instance, in integer font units, for
+//! the shaper's AAT attachments (`glyf::points`, `glyf::points_at`); no PDF
+//! types.
 //!
 //! Feature documentation: `docs/features/fonts.md`.
 

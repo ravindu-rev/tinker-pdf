@@ -1124,13 +1124,17 @@ impl<'a> Shaper<'a> {
     /// advance is the instance's — `hmtx`'s plus `HVAR`'s delta, or a `glyf`
     /// face's phantom points as `gvar` moves them where it has no `HVAR` —
     /// rounded once, so a run takes the advances of the static instance
-    /// FT-05 writes there. A shaper given none shapes the face as it stands:
-    /// values as written, `hmtx`'s advances, and the records the default
-    /// instance selects. A face with no `fvar` given coordinates is read as
-    /// such a static instance, its layout tables' variation data applied at
-    /// them; a face whose `fvar` has no axes, or one the reader refuses, does
-    /// not vary at any. What reading the variation data refuses is named
-    /// once a run ([`Warning::VariationDataRefused`],
+    /// FT-05 writes there. A face shaped through its AAT tables is kerned
+    /// there by its `kerx` vectors, each default plus its deltas scaled by
+    /// `gvar`'s shared tuples, and attached by its glyphs' control points as
+    /// `gvar` moves them (`docs/design/shaping.md`, *Variation vectors*). A
+    /// shaper given none shapes the face as it stands: values as written,
+    /// `hmtx`'s advances, each `kerx` vector's default, and the records the
+    /// default instance selects. A face with no `fvar` given coordinates is
+    /// read as such a static instance, its layout tables' variation data
+    /// applied at them; a face whose `fvar` has no axes, or one the reader
+    /// refuses, does not vary at any. What reading the variation data
+    /// refuses is named once a run ([`Warning::VariationDataRefused`],
     /// [`Warning::VariationBudgetExceeded`]).
     ///
     /// An upright run's metrics are `vmtx`'s, and a Graphite run's the
@@ -2135,10 +2139,18 @@ impl<'a> Shaper<'a> {
             // A face shaped through its AAT tables is kerned by its `kerx`,
             // in the positioning stage where `GPOS` would run, unless the
             // caller turned kerning off (`css-fonts-4` §6.4's
-            // `font-kerning: none`, `kern` set to 0).
+            // `font-kerning: none`, `kern` set to 0) — at the run's
+            // instance, where its vectors and its attachments' control
+            // points vary (`docs/design/shaping.md`, *Variation vectors*).
+            // A `gvar` refusal the advances named already is named once.
             if let Some(kerx) = this.aat.and_then(|aat| aat.kerx) {
                 if this.kerning_on() {
-                    warnings.extend(kerx.run(&mut buffer, &limits));
+                    let kerx = kerx.at(this.layout.coordinates(), this.layout.axes());
+                    for warning in kerx.run(&mut buffer, &limits) {
+                        if !warnings.contains(&warning) {
+                            warnings.push(warning);
+                        }
+                    }
                 }
             }
             // Tracked after `kerx`, every glyph alike, before a face with

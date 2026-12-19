@@ -12,11 +12,16 @@
 //! design settles from the manual; it cannot catch a misreading the two
 //! share. Where the manual gives a worked example, the example is transcribed
 //! as bytes, each misprint corrected and named where it is, and the manual's
-//! own answer is the expectation; the text-rendering-tests `MORX` sections,
+//! own answer is the expectation; a variable face's scalars are computed from
+//! the shared tuples the test wrote, by the overview's interpolation in
+//! `variation_face`; the text-rendering-tests `MORX` sections,
 //! whose expected output their authors wrote, are what hold the chain to
 //! faces a compiler built (`tests/text_rendering.rs`).
 
+mod variation_face;
+
 use std::collections::BTreeMap;
+use tinker_pdf_font::variation::{Fixed, VariationError};
 use tinker_pdf_font::Sfnt;
 
 use tinker_pdf_shape::aat::Trak;
@@ -31,7 +36,8 @@ use tinker_pdf_shape::bidi::{BaseDirection, Level};
 use tinker_pdf_shape::shape::Run;
 use tinker_pdf_shape::unicode::Script;
 use tinker_pdf_shape::{
-    Buffer, Direction, Insertion, Limits, Orientation, ShapedGlyph, ShapedRun, Shaper, Tag, Warning,
+    Buffer, Direction, Insertion, Layout, Limits, Orientation, ShapedGlyph, ShapedRun, Shaper, Tag,
+    Warning,
 };
 
 // --- bytes ---------------------------------------------------------------
@@ -4976,36 +4982,6 @@ fn kern_set_to_zero_turns_kerx_off() {
     );
 }
 
-/// A subtable of a version-4 table whose `tupleCount` is above 0 holds
-/// vectors for a variable face, and is refused by name, kerning nothing; the
-/// count means nothing in a table of version 2 or 3.
-#[test]
-fn a_variation_tuple_is_refused_by_name() {
-    let body = kerx_pairs(&[(KA, KV, -80)]);
-    let face = kerning_face().with(
-        b"kerx",
-        kerx_table(
-            4,
-            &[
-                kerx_subtable(KERX_VARIATION, 2, &body),
-                kerx_subtable(0, 0, &kerx_pairs(&[(KT, KO, -50)])),
-            ],
-        ),
-    );
-    let (out, warnings) = kerned(&face, "AVTo");
-    assert_eq!(
-        warnings,
-        vec![Warning::VariationKerningNotRun { site: kerx_site(0) }]
-    );
-    assert_eq!(out, moved_by(&face, "AVTo", &[0, 0, -50, 0]));
-    for version in [2u16, 3] {
-        let face = kerning_face().with(b"kerx", kerx_table(version, &[kerx_subtable(0, 2, &body)]));
-        let (out, warnings) = kerned(&face, "AV");
-        assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(out, moved_by(&face, "AV", &[-80, 0]), "version {version}");
-    }
-}
-
 /// A subtable of vertical kerning values runs in no line and names nothing
 /// there; in an upright run it is refused by name, and a horizontal subtable
 /// is not for the run.
@@ -5374,9 +5350,15 @@ fn contextual_kerning_reproduces_the_manuals_worked_examples() {
 /// by −20 and the first `A` by −10. Classes: `A` 4 and `V` 5. States 0 and 1
 /// are the start, 2 after an `A` and 3 after `A V`.
 fn triple_machine(coverage: u32) -> Vec<u8> {
+    triple_machine_of(coverage, 0, &value_list(&[-30, -20, -10]))
+}
+
+/// [`triple_machine`]'s machine in a subtable of `tuple_count`, its value
+/// list `values`: in a subtable of vectors, a list of vectors.
+fn triple_machine_of(coverage: u32, tuple_count: u32, values: &[u16]) -> Vec<u8> {
     kerx_subtable(
         coverage | 1,
-        0,
+        tuple_count,
         &kerx_contextual(
             &[(KA, 4), (KV, 5)],
             &[
@@ -5391,7 +5373,7 @@ fn triple_machine(coverage: u32) -> Vec<u8> {
                 (3, PUSH, NO_VALUES),
                 (0, PUSH, 0),
             ],
-            &value_list(&[-30, -20, -10]),
+            values,
         ),
     )
 }
@@ -6325,7 +6307,8 @@ fn a_control_point_action_on_a_cff_face_is_refused_by_name() {
 
 /// "The value of the tupleCount field does not affect the interpretation of
 /// a type 4 'kerx' subtable": in a version-4 table an attachment subtable
-/// whose `tupleCount` is above 0 runs, where a pair subtable's is refused.
+/// whose `tupleCount` is above 0 runs as any other of its format, where a
+/// pair subtable's holds vectors.
 #[test]
 fn a_tuple_count_leaves_an_attachment_subtable_running() {
     let mut subtable = base_and_marks(0, CONTROL_POINTS, &[3, 1]);
@@ -6334,6 +6317,673 @@ fn a_tuple_count_leaves_an_attachment_subtable_running() {
     let (out, warnings) = kerned(&face, "bm");
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(out, placed_at(&face, "bm", &[(0, 0), (190 - 501, 690)]));
+}
+
+// --- kerx: variation vectors (FT-07c.21) -----------------------------------
+//
+// A subtable of a version-4 table whose `tupleCount` is 1 or more holds a
+// vector where it would hold a value — its default, then a delta for each of
+// `gvar`'s shared tuples — and a run shaped at an instance kerns by the
+// default plus each delta times its tuple's scalar there, rounded once; an
+// attachment's control points are its glyphs' points as `gvar` moves them.
+// Each scalar is computed here from the shared tuples the test wrote, by the
+// overview's interpolation (`variation_face::region_scalar`).
+
+/// The variable kerning faces' two axes, `wght` and `wdth`, as their `fvar`
+/// states them.
+fn weight_and_width() -> Vec<u8> {
+    variation_face::fvar(&[(*b"wght", 100, 400, 900), (*b"wdth", 75, 100, 125)], &[])
+}
+
+/// A `gvar` of `axes` axes whose shared tuples are the peaks `shared`, and
+/// whose glyphs' variation data `glyphs` gives, `None` an empty range; its
+/// offsets long (`gvar`, 'gvar header' and 'Shared tuples records').
+fn gvar_table(axes: u16, shared: &[&[i16]], glyphs: &[Option<Vec<u8>>]) -> Vec<u8> {
+    let shared_at = 20 + (glyphs.len() + 1) * 4;
+    let array_at = shared_at + shared.len() * usize::from(axes) * 2;
+    let mut out = u16s(&[1, 0, axes, count16(shared.len())]);
+    out.extend(count32(shared_at).to_be_bytes());
+    out.extend(u16s(&[count16(glyphs.len()), 1]));
+    out.extend(count32(array_at).to_be_bytes());
+    let mut array: Vec<u8> = Vec::new();
+    out.extend(0u32.to_be_bytes());
+    for glyph in glyphs {
+        if let Some(data) = glyph {
+            array.extend_from_slice(data);
+        }
+        out.extend(count32(array.len()).to_be_bytes());
+    }
+    for peak in shared {
+        assert_eq!(peak.len(), usize::from(axes), "a coordinate an axis");
+        out.extend(peak.iter().flat_map(|coordinate| coordinate.to_be_bytes()));
+    }
+    out.extend(array);
+    out
+}
+
+/// One tuple variation table of a glyph: the shared tuple it names, the
+/// points it moves, and their X and Y deltas.
+type GlyphTuple<'t> = (u16, &'t [u16], &'t [i16], &'t [i16]);
+
+/// One glyph's `GlyphVariationData`: each table names a shared tuple, lists
+/// the points it moves as private point numbers — one run of byte
+/// differences — and gives their X and Y deltas, each axis one run of words.
+fn glyph_variation(tuples: &[GlyphTuple<'_>]) -> Vec<u8> {
+    let mut headers: Vec<u8> = Vec::new();
+    let mut data: Vec<u8> = Vec::new();
+    for (shared, points, x, y) in tuples {
+        let count = u8::try_from(points.len()).expect("a few points");
+        let mut serialized = vec![count, count - 1];
+        let mut last = 0u16;
+        for point in points.iter() {
+            serialized.push(u8::try_from(point - last).expect("a near point"));
+            last = *point;
+        }
+        for deltas in [x, y] {
+            let run = u8::try_from(deltas.len() - 1).expect("a few deltas");
+            serialized.push(0x40 | run);
+            serialized.extend(deltas.iter().flat_map(|delta| delta.to_be_bytes()));
+        }
+        // PRIVATE_POINT_NUMBERS, and the shared tuple's index.
+        headers.extend(u16s(&[count16(serialized.len()), 0x2000 | *shared]));
+        data.extend(serialized);
+    }
+    let mut out = u16s(&[count16(tuples.len()), count16(4 + headers.len())]);
+    out.extend(headers);
+    out.extend(data);
+    out
+}
+
+/// The scalar a shared tuple, a peak, has at `coordinates`, in 16.16: the
+/// region a peak implies — from zero to the peak, on its side, an axis whose
+/// peak is zero ignored — by the overview's interpolation, computed here.
+fn peak_scalar(peak: &[i16], coordinates: &[i16]) -> i64 {
+    let region: variation_face::Region = peak
+        .iter()
+        .map(|peak| match *peak {
+            p if p > 0 => (0, p, p),
+            p if p < 0 => (p, p, 0),
+            _ => (0, 0, 0),
+        })
+        .collect();
+    variation_face::region_scalar(&region, coordinates)
+}
+
+/// What `vector` kerns by at `coordinates` in a face whose shared tuples are
+/// `shared`: its default and, for each tuple a delta has a place for, the
+/// delta times the tuple's scalar, summed in 16.16 and rounded once, a half
+/// rounding up; its default alone with no coordinates.
+fn kerned_by(vector: &[i16], shared: &[&[i16]], coordinates: Option<&[i16]>) -> i32 {
+    let mut sum = i64::from(vector[0]) << 16;
+    if let Some(coordinates) = coordinates {
+        for (delta, peak) in vector[1..].iter().zip(shared) {
+            sum += i64::from(*delta) * peak_scalar(peak, coordinates);
+        }
+    }
+    i32::try_from((sum + (1 << 15)) >> 16).expect("a small kerning")
+}
+
+/// What `text` shapes to along a line through `face` at `coordinates`, or as
+/// it stands with none, under `limits` where they are given, and what the
+/// runs said.
+fn kerned_at(
+    face: &Face,
+    text: &str,
+    coordinates: Option<&[i16]>,
+    limits: Option<Limits>,
+) -> (Vec<ShapedGlyph>, Vec<Warning>) {
+    let bytes = face.build();
+    let sfnt = Sfnt::parse(&bytes).expect("the face parses");
+    let mut shaper = Shaper::new(&sfnt);
+    if let Some(coordinates) = coordinates {
+        shaper = shaper.with_coordinates(coordinates);
+    }
+    if let Some(limits) = limits {
+        shaper = shaper.with_limits(limits);
+    }
+    let runs = line_runs(&shaper, text);
+    let warnings = runs
+        .iter()
+        .flat_map(|run| run.warnings().iter().copied())
+        .collect();
+    (glyphs(&runs), warnings)
+}
+
+/// A format 0 subtable's body holding vectors: `nPairs` and the search
+/// fields, the pairs sorted by their key, each holding the offset of its
+/// vector from the start of the subtable, twelve bytes before the body, and
+/// then the vectors.
+fn kerx_pair_vectors(pairs: &[(u16, u16, &[i16])]) -> Vec<u8> {
+    let mut sorted = pairs.to_vec();
+    sorted.sort_by_key(|(left, right, _)| (*left, *right));
+    let units = count16(sorted.len());
+    let [range, selector, shift] = search_fields(6, units);
+    let mut out = u32s(&[
+        u32::from(units),
+        u32::from(range),
+        u32::from(selector),
+        u32::from(shift),
+    ]);
+    let mut at = 12 + 16 + sorted.len() * 6;
+    for (left, right, vector) in &sorted {
+        out.extend(u16s(&[*left, *right, count16(at)]));
+        at += vector.len() * 2;
+    }
+    for (_, _, vector) in &sorted {
+        out.extend(vector.iter().flat_map(|value| value.to_be_bytes()));
+    }
+    out
+}
+
+/// A format 2 subtable's body holding vectors: `left` and `right` give
+/// glyphs their row and column, and `cells` each cell's vector, `None` a cell
+/// whose offset is zero, which names none. Every offset, a class's and a
+/// cell's, is from the start of the subtable, twelve bytes before the body;
+/// the vectors follow the array.
+fn kerx_class_vectors(
+    left: &[(u16, u16)],
+    right: &[(u16, u16)],
+    cells: &[&[Option<&[i16]>]],
+) -> Vec<u8> {
+    let columns = cells.first().map_or(0, |row| row.len());
+    let width = count16(columns * 2);
+    let left_table = lookup_single(
+        &left
+            .iter()
+            .map(|(glyph, row)| (*glyph, row * width))
+            .collect::<Vec<_>>(),
+    );
+    let right_table = lookup_single(
+        &right
+            .iter()
+            .map(|(glyph, column)| (*glyph, column * 2))
+            .collect::<Vec<_>>(),
+    );
+    let left_at = 12 + 16;
+    let right_at = left_at + left_table.len();
+    let array_at = right_at + right_table.len();
+    let vectors_at = array_at + cells.len() * columns * 2;
+    let mut array: Vec<u8> = Vec::new();
+    let mut vectors: Vec<u8> = Vec::new();
+    for row in cells {
+        for cell in *row {
+            match cell {
+                None => array.extend(0u16.to_be_bytes()),
+                Some(vector) => {
+                    array.extend(count16(vectors_at + vectors.len()).to_be_bytes());
+                    vectors.extend(vector.iter().flat_map(|value| value.to_be_bytes()));
+                }
+            }
+        }
+    }
+    let mut out = u32s(&[
+        u32::from(width),
+        count32(left_at),
+        count32(right_at),
+        count32(array_at),
+    ]);
+    out.extend(left_table);
+    out.extend(right_table);
+    out.extend(array);
+    out.extend(vectors);
+    out
+}
+
+/// A format 6 subtable's body holding vectors: `rows` and `columns` give
+/// glyphs their row and column index, the row's pre-multiplied by the column
+/// count; `cells` each cell's vector by its place in `vectors`, the first of
+/// which the uncovered glyphs' row and column name; and `kerningVectorOffset`
+/// the vectors' start, from which each cell's offset is measured — two
+/// bytes, or four where `long` sets `valuesAreLong`, which the index tables'
+/// values take too.
+fn kerx_index_vectors(
+    rows: &[(u16, u64)],
+    columns: &[(u16, u64)],
+    cells: &[&[usize]],
+    vectors: &[&[i16]],
+    long: bool,
+) -> Vec<u8> {
+    let size: u16 = if long { 4 } else { 2 };
+    let column_count = count16(cells.first().map_or(0, |row| row.len()));
+    let premultiplied: Vec<(u16, u64)> = rows
+        .iter()
+        .map(|(glyph, row)| (*glyph, row * u64::from(column_count)))
+        .collect();
+    let row_table = lookup_pairs(size, &premultiplied);
+    let column_table = lookup_pairs(size, columns);
+    let rows_at = 12 + 24;
+    let columns_at = rows_at + row_table.len();
+    let array_at = columns_at + column_table.len();
+    let vectors_at = array_at + cells.len() * usize::from(column_count) * usize::from(size);
+    let mut offsets: Vec<usize> = Vec::new();
+    let mut at = 0usize;
+    for vector in vectors {
+        offsets.push(at);
+        at += vector.len() * 2;
+    }
+    let mut out = u32s(&[u32::from(long)]);
+    out.extend(u16s(&[count16(cells.len()), column_count]));
+    out.extend(u32s(&[
+        count32(rows_at),
+        count32(columns_at),
+        count32(array_at),
+        count32(vectors_at),
+    ]));
+    out.extend(row_table);
+    out.extend(column_table);
+    for row in cells {
+        for cell in *row {
+            let offset = offsets[*cell];
+            if long {
+                out.extend(count32(offset).to_be_bytes());
+            } else {
+                out.extend(count16(offset).to_be_bytes());
+            }
+        }
+    }
+    for vector in vectors {
+        out.extend(vector.iter().flat_map(|value| value.to_be_bytes()));
+    }
+    out
+}
+
+/// A format 1 value list of vectors: each vector's values, one after the
+/// other, then the single `0xFFFF` that ends the list.
+fn vector_list(vectors: &[&[i16]]) -> Vec<u16> {
+    vectors
+        .iter()
+        .flat_map(|vector| vector.iter())
+        .map(|value| u16::from_be_bytes(value.to_be_bytes()))
+        .chain([0xFFFF])
+        .collect()
+}
+
+/// Skia's eight global coordinates, as the `kerx` chapter's *Variation Font
+/// Support* lists them, `wght` then `wdth` in 2.14: "(1, 0), (-1, 0), (0, 1),
+/// (0, -1), (-1, -1), (1, -1), (1, 1), and (-1, 1)".
+const SKIA: [[i16; 2]; 8] = [
+    [16_384, 0],
+    [-16_384, 0],
+    [0, 16_384],
+    [0, -16_384],
+    [-16_384, -16_384],
+    [16_384, -16_384],
+    [16_384, 16_384],
+    [-16_384, 16_384],
+];
+
+/// The shared tuples the format tests kern at: the heaviest weight, the
+/// narrowest width, and the corner halfway to both maxima.
+const THREE: [[i16; 2]; 3] = [[16_384, 0], [0, -16_384], [8_192, 8_192]];
+
+/// The two instances the format tests kern at, in 2.14: `wght` 0.75 and
+/// `wdth` −0.5, and `wght` 0.25 and `wdth` 0.5.
+const TWO_INSTANCES: [[i16; 2]; 2] = [[12_288, -8_192], [4_096, 8_192]];
+
+/// A subtable of vectors a format test kerns by: its name, its bytes, and
+/// the vectors of the two pairs it kerns.
+type FormatCase<'v> = (&'static str, Vec<u8>, &'v [i16], &'v [i16]);
+
+/// A kerning face of the two axes, its `gvar`'s shared tuples `shared`, its
+/// `kerx` `kerx`.
+fn varied_kerning_face(shared: &[[i16; 2]], kerx: Vec<u8>) -> Face {
+    let shared: Vec<&[i16]> = shared.iter().map(<[i16; 2]>::as_slice).collect();
+    kerning_face()
+        .with(b"fvar", weight_and_width())
+        .with(b"gvar", gvar_table(2, &shared, &[]))
+        .with(b"kerx", kerx)
+}
+
+/// A vector kerns by its default plus each delta times the scalar of the
+/// shared tuple of its place, in 16.16, rounded once.
+///
+/// The chapter's worked example: two axes, Skia's eight global coordinates,
+/// `wght` at 0.4 and `wdth` at −0.25, and the vector its text prints,
+/// `[100, 5, -10, -15, 20, 0, 0, -25, 30]`. Its walk applies the first delta
+/// at 0.4, skips the second and the third, applies "(-0.25 / -1.0) × -15" at
+/// the fourth coordinate, (0, −1), and applies the sixth's zero, for 98.25:
+/// it reads −15 as the fourth delta, where the printed vector holds it third
+/// and 20 fourth — the example's misprint. The walk is held with the vector
+/// it reads, the third and fourth deltas transposed back: at the model's 2.14
+/// coordinates, 6 554 and −4 096, and its 16.16 scalars it is 98.2501…,
+/// which rounds to 98; the vector as printed gives 107.0001…, which rounds to
+/// 107.
+///
+/// Then a vector of each of formats 0, 1, 2 and 6, at two instances, against
+/// the scalars computed here from the shared tuples: format 0's six values
+/// two deltas past the three tuples, which add nothing, and format 2's three
+/// none for the third, which is zero; format 2's row and column 0 naming no
+/// vector by an offset of zero, and format 6's the zero vector at the
+/// kerning vectors' start. In a table of version 2 or 3 the count means
+/// nothing, and a subtable holds values at any instance.
+#[test]
+fn a_kerning_vector_is_its_default_plus_its_scaled_deltas() {
+    // The chapter's example.
+    let skia: Vec<&[i16]> = SKIA.iter().map(<[i16; 2]>::as_slice).collect();
+    let printed: &[i16] = &[100, 5, -10, -15, 20, 0, 0, -25, 30];
+    let walked: &[i16] = &[100, 5, -10, 20, -15, 0, 0, -25, 30];
+    let example = kerx_subtable(
+        KERX_VARIATION,
+        9,
+        &kerx_pair_vectors(&[(KA, KV, walked), (KT, KO, printed)]),
+    );
+    let face = varied_kerning_face(&SKIA, kerx_table(4, &[example]));
+    // `wght` 0.4 is 26 214 in 16.16 and 6 554 in 2.14; −0.25 is −4 096.
+    let instance = [
+        Fixed::from_f64(0.4).to_f2dot14(),
+        Fixed::from_f64(-0.25).to_f2dot14(),
+    ];
+    assert_eq!(instance, [6_554, -4_096]);
+    // The first coordinate's scalar is 26 216, the fourth's 16 384 and the
+    // sixth's their product, 6 554; every other's zero.
+    let scalars: Vec<i64> = skia
+        .iter()
+        .map(|peak| peak_scalar(peak, &instance))
+        .collect();
+    assert_eq!(scalars, vec![26_216, 0, 0, 16_384, 0, 6_554, 0, 0]);
+    // 100 + 5 × 26 216 / 65 536 − 15 × 16 384 / 65 536: 6 438 920 in 16.16,
+    // 98.2501…
+    assert_eq!((100 << 16) + 5 * 26_216 - 15 * 16_384, 6_438_920);
+    assert_eq!(kerned_by(walked, &skia, Some(&instance)), 98);
+    assert_eq!(kerned_by(printed, &skia, Some(&instance)), 107);
+    let (out, warnings) = kerned_at(&face, "AVTo", Some(&instance), None);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(out, moved_by(&face, "AVTo", &[98, 0, 107, 0]));
+
+    // A vector of each format, at two instances.
+    let three: Vec<&[i16]> = THREE.iter().map(<[i16; 2]>::as_slice).collect();
+    let av: &[i16] = &[-80, 20, -12, 9];
+    let to: &[i16] = &[-50, -15, 9, 31];
+    let six = |vector: &[i16]| -> Vec<i16> { [vector, &[40, -40]].concat() };
+    let (av_six, to_six) = (six(av), six(to));
+    let (av_three, to_three) = (&av[..3], &to[..3]);
+    let index_array = |long: bool| {
+        kerx_subtable(
+            6,
+            4,
+            &kerx_index_vectors(
+                &[(KA, 1), (KT, 2)],
+                &[(KV, 1), (KO, 2)],
+                &[&[0, 0, 0], &[0, 1, 0], &[0, 0, 2]],
+                &[&[0, 0, 0, 0], av, to],
+                long,
+            ),
+        )
+    };
+    // Each format's subtable, and its `AV` and `To` vectors.
+    let cases: Vec<FormatCase<'_>> = vec![
+        (
+            "format 0, six values",
+            kerx_subtable(
+                0,
+                6,
+                &kerx_pair_vectors(&[(KA, KV, &av_six), (KT, KO, &to_six)]),
+            ),
+            &av_six,
+            &to_six,
+        ),
+        (
+            "format 2, three values",
+            kerx_subtable(
+                2,
+                3,
+                &kerx_class_vectors(
+                    &[(KA, 1), (KT, 2)],
+                    &[(KV, 1), (KO, 2)],
+                    &[
+                        &[None, None, None],
+                        &[None, Some(av_three), None],
+                        &[None, None, Some(to_three)],
+                    ],
+                ),
+            ),
+            av_three,
+            to_three,
+        ),
+        ("format 6", index_array(false), av, to),
+        ("format 6, long values", index_array(true), av, to),
+    ];
+    for (name, subtable, av, to) in cases {
+        let face = varied_kerning_face(&THREE, kerx_table(4, &[subtable]));
+        for instance in &TWO_INSTANCES {
+            let expected = [
+                kerned_by(av, &three, Some(instance)),
+                0,
+                kerned_by(to, &three, Some(instance)),
+                0,
+                0,
+            ];
+            assert!(
+                expected[0] != i32::from(av[0]) && expected[2] != i32::from(to[0]),
+                "{name} at {instance:?} moves nothing off its defaults"
+            );
+            let (out, warnings) = kerned_at(&face, "AVTox", Some(instance), None);
+            assert!(warnings.is_empty(), "{name}: {warnings:?}");
+            assert_eq!(
+                out,
+                moved_by(&face, "AVTox", &expected),
+                "{name} at {instance:?}"
+            );
+            // `VA`, `oT` and `xA`: pairs the subtable does not hold.
+            let (out, _) = kerned_at(&face, "VAoTxA", Some(instance), None);
+            assert_eq!(out, moved_by(&face, "VAoTxA", &[0; 6]), "{name}");
+        }
+    }
+
+    // Format 1: the triple machine's list as three vectors, the last pushed
+    // popped first.
+    let vectors: [&[i16]; 3] = [&[-30, 6, 4, -8], &[-20, -10, 2, 12], &[-10, 3, -5, 7]];
+    let face = varied_kerning_face(
+        &THREE,
+        kerx_table(4, &[triple_machine_of(0, 4, &vector_list(&vectors))]),
+    );
+    for instance in &TWO_INSTANCES {
+        let expected: Vec<i32> = [2, 1, 0]
+            .iter()
+            .map(|n| kerned_by(vectors[*n], &three, Some(instance)))
+            .collect();
+        assert_ne!(expected, vec![-10, -20, -30], "at {instance:?}");
+        let (out, warnings) = kerned_at(&face, "AVA", Some(instance), None);
+        assert!(warnings.is_empty(), "format 1: {warnings:?}");
+        assert_eq!(
+            out,
+            moved_by(&face, "AVA", &expected),
+            "format 1 at {instance:?}"
+        );
+    }
+
+    // Versions 2 and 3 hold values, whatever `tupleCount` says.
+    for version in [2u16, 3] {
+        let face = varied_kerning_face(
+            &THREE,
+            kerx_table(
+                version,
+                &[kerx_subtable(0, 4, &kerx_pairs(&[(KA, KV, -80)]))],
+            ),
+        );
+        let (out, warnings) = kerned_at(&face, "AV", Some(&TWO_INSTANCES[0]), None);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(out, moved_by(&face, "AV", &[-80, 0]), "version {version}");
+    }
+}
+
+/// With no coordinates a vector kerns by its default, and so it does at the
+/// default instance, where every shared tuple here peaks away from, at an
+/// instance of a face with no `gvar`, which names nothing, and at one of a
+/// face whose `gvar` the variation reader refuses, which names the refusal
+/// once; and a value list of vectors pops by the defaults.
+#[test]
+fn a_kerning_vector_with_no_coordinates_kerns_by_its_default() {
+    let av: &[i16] = &[-80, 20, -12, 9];
+    let to: &[i16] = &[-50, -15, 9, 31];
+    let pairs = kerx_table(
+        4,
+        &[kerx_subtable(
+            0,
+            4,
+            &kerx_pair_vectors(&[(KA, KV, av), (KT, KO, to)]),
+        )],
+    );
+    let face = varied_kerning_face(&THREE, pairs);
+    let defaults = [-80, 0, -50, 0];
+    for coordinates in [None, Some(&[0i16, 0][..])] {
+        let (out, warnings) = kerned_at(&face, "AVTo", coordinates, None);
+        assert!(warnings.is_empty(), "{coordinates:?}: {warnings:?}");
+        assert_eq!(out, moved_by(&face, "AVTo", &defaults), "{coordinates:?}");
+    }
+    let instance: &[i16] = &TWO_INSTANCES[0];
+    let without = face.clone().without(b"gvar");
+    let (out, warnings) = kerned_at(&without, "AVTo", Some(instance), None);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(out, moved_by(&without, "AVTo", &defaults));
+    // A `gvar` of three axes in a face of two.
+    let refused = face
+        .clone()
+        .with(b"gvar", gvar_table(3, &[&[16_384, 0, 0]], &[]));
+    let (out, warnings) = kerned_at(&refused, "AVTo", Some(instance), None);
+    assert_eq!(out, moved_by(&refused, "AVTo", &defaults));
+    assert_eq!(
+        warnings,
+        vec![Warning::VariationDataRefused {
+            table: Tag::new(b"gvar"),
+            error: VariationError::AxisCount {
+                table: *b"gvar",
+                found: 3,
+                expected: 2,
+            },
+        }]
+    );
+    // The value list of vectors, with no coordinates.
+    let vectors: [&[i16]; 3] = [&[-30, 6, 4, -8], &[-20, -10, 2, 12], &[-10, 3, -5, 7]];
+    let face = varied_kerning_face(
+        &THREE,
+        kerx_table(4, &[triple_machine_of(0, 4, &vector_list(&vectors))]),
+    );
+    let (out, warnings) = kerned_at(&face, "AVA", None, None);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(out, moved_by(&face, "AVA", &[-10, -20, -30]));
+}
+
+/// The attachment face's `gvar`, on one axis whose maximum is its one shared
+/// tuple: there the base's point 3 moves by (30, −20) and the first mark's
+/// point 1 by (−9, 5), the other points of each glyph inferred from them and
+/// no phantom point listed, so every advance stays `hmtx`'s. `cut` drops that
+/// many bytes from the end of the mark's data.
+fn attachment_gvar(cut: usize) -> Vec<u8> {
+    let mark = glyph_variation(&[(0, &[1], &[-9], &[5])]);
+    gvar_table(
+        1,
+        &[&[16_384]],
+        &[
+            None,
+            Some(glyph_variation(&[(0, &[3], &[30], &[-20])])),
+            Some(mark[..mark.len() - cut].to_vec()),
+            None,
+            None,
+        ],
+    )
+}
+
+/// At an instance an attachment's control points are its glyphs' points as
+/// `gvar` moves them there, each coordinate rounded once, a half up — the
+/// base's point 3 and the mark's point 1, by control points or, on a face
+/// with no `ankr`, as anchor points — while `ankr`'s anchors and an action's
+/// coordinates do not vary; at the axis's minimum and with no coordinates
+/// nothing moves. A mark whose points `gvar` refuses takes its stored points,
+/// the refusal named once, and past `Limits::max_variation_reads` every
+/// glyph takes its stored points, the allowance named once.
+#[test]
+fn an_attachment_at_an_instance_takes_its_varied_points() {
+    let base_advance = 501;
+    let one_axis = || variation_face::fvar(&[(*b"wght", 100, 400, 900)], &[]);
+    // A coordinate stored at `stored` and moved by `delta` at `coordinate`:
+    // the delta times the shared tuple's scalar there, rounded once.
+    let moved = |stored: i32, delta: i32, coordinate: i16| -> i32 {
+        let sum =
+            (i64::from(stored) << 16) + i64::from(delta) * peak_scalar(&[16_384], &[coordinate]);
+        i32::try_from((sum + (1 << 15)) >> 16).expect("a small coordinate")
+    };
+    for (name, kind, actions, ankr) in [
+        ("control points", CONTROL_POINTS, vec![3, 1], false),
+        ("anchor points, no ankr", ANCHOR_POINTS, vec![3, 1], false),
+        ("anchor points of an ankr", ANCHOR_POINTS, vec![0, 1], true),
+        (
+            "coordinates",
+            COORDINATES,
+            fwords(&[300, 650, 40, 10]),
+            false,
+        ),
+    ] {
+        let mut face = attachment_face(kerx_table(4, &[base_and_marks(0, kind, &actions)]), true)
+            .with(b"fvar", one_axis())
+            .with(b"gvar", attachment_gvar(0));
+        if ankr {
+            face = face.with(b"ankr", attachment_anchors());
+        }
+        for coordinate in [None, Some(-8_192i16), Some(8_192), Some(16_384)] {
+            let at = coordinate.unwrap_or(0);
+            let (x, y) = match (kind, ankr) {
+                (COORDINATES, _) => (300 - 40, 650 - 10),
+                (_, true) => (240 - 55, 710 - 25),
+                _ => (
+                    moved(250, 30, at) - moved(60, -9, at),
+                    moved(720, -20, at) - moved(30, 5, at),
+                ),
+            };
+            let instance = coordinate.map(|coordinate| [coordinate]);
+            let (out, warnings) =
+                kerned_at(&face, "bm", instance.as_ref().map(|c| c.as_slice()), None);
+            assert!(warnings.is_empty(), "{name}: {warnings:?}");
+            assert_eq!(
+                out,
+                placed_at(&face, "bm", &[(0, 0), (x - base_advance, y)]),
+                "{name} at {coordinate:?}"
+            );
+        }
+    }
+    // Halfway: the base's point at (265, 710), the mark's (55.5, 32.5)
+    // rounded to (56, 33).
+    assert_eq!((moved(250, 30, 8_192), moved(720, -20, 8_192)), (265, 710));
+    assert_eq!((moved(60, -9, 8_192), moved(30, 5, 8_192)), (56, 33));
+
+    // The mark's data cut short: its points as stored, the base's moved.
+    let face = attachment_face(
+        kerx_table(4, &[base_and_marks(0, CONTROL_POINTS, &[3, 1])]),
+        true,
+    )
+    .with(b"fvar", one_axis())
+    .with(b"gvar", attachment_gvar(2));
+    let (out, warnings) = kerned_at(&face, "bm", Some(&[8_192]), None);
+    assert_eq!(
+        out,
+        placed_at(&face, "bm", &[(0, 0), (265 - 60 - base_advance, 710 - 30)])
+    );
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        matches!(
+            warnings[0],
+            Warning::VariationDataRefused { table, .. } if table == Tag::new(b"gvar")
+        ),
+        "{warnings:?}"
+    );
+
+    // No allowance: every point as stored, and the allowance named once.
+    let face = face.with(b"gvar", attachment_gvar(0));
+    let spent = Limits {
+        max_variation_reads: 0,
+        ..Limits::DEFAULT
+    };
+    let (out, warnings) = kerned_at(&face, "bm", Some(&[8_192]), Some(spent));
+    assert_eq!(
+        out,
+        placed_at(&face, "bm", &[(0, 0), (250 - 60 - base_advance, 720 - 30)])
+    );
+    assert_eq!(
+        warnings,
+        vec![Warning::VariationBudgetExceeded {
+            table: Tag::new(b"gvar")
+        }]
+    );
 }
 
 // --- trak (FT-07c.15) -------------------------------------------------------
@@ -6645,12 +7295,15 @@ fn a_run_shaped_without_a_size_is_tracked_as_the_design_states() {
 // `fuzz/fuzz_targets/shape.rs` reads two control bytes, a glyph run and a
 // face, and drives the face's AAT tables two ways: the `morx`, `kerx`,
 // `trak`, `feat` and `ankr` its sfnt directory names, its `kerx` reading
-// points from the face, and the same bytes read as each of the five tables.
-// Its AAT seeds are written here — one for each `morx` subtable type, the
-// noncontextual one through every lookup format, one for each `kerx` format,
-// one each for `trak`, `feat` and `ankr`, and a face carrying them all — each
-// checked for what it was written to reach before it is written; and the
-// committed corpus is held to the writer's bytes and to reaching it again.
+// points from the face, and the same bytes read as each of the five tables;
+// and kerns again at each axis's minimum, default and maximum. Its AAT seeds
+// are written here — one for each `morx` subtable type, the noncontextual
+// one through every lookup format, one for each `kerx` format, one each for
+// `trak`, `feat` and `ankr`, a face carrying them all, and a variable face
+// whose `kerx` holds vectors of formats 0, 1, 2 and 6 beside an attachment
+// `gvar` moves — each checked for what it was written to reach before it is
+// written; and the committed corpus is held to the writer's bytes and to
+// reaching it again.
 
 use tinker_pdf_shape::aat::Ankr;
 
@@ -6678,6 +7331,10 @@ enum Reach {
     /// and a `feat`: its chain run, and its `kerx` attaching by the face's
     /// anchor points.
     Face,
+    /// A variable face whose `kerx` holds vectors of formats 0, 1, 2 and 6
+    /// and an attachment: kerned at an instance, through its `gvar`, other
+    /// than as it stands.
+    Vectors,
 }
 
 /// A seed of `glyphs` and `face`, laid out as the target reads it.
@@ -6706,6 +7363,61 @@ fn carve(seed: &[u8]) -> (Vec<u16>, &[u8]) {
 /// the attachment it feeds.
 fn x_made_the_base() -> Vec<u8> {
     morx_table(2, &[chain(1, &[], &[noncontextual(1, &[(AX, AB)])])])
+}
+
+/// The vectors seed's face: the attachment face on the two axes, its `gvar`'s
+/// shared tuples [`THREE`], the first moving the base's point 3 and the first
+/// mark's point 1; its `kerx` of version 4 a vector of each of formats 0, 2
+/// and 6 for the pairs of `b m b m` — the base and its mark, glyphs 1 and 2,
+/// which the triple machine's classes name as it names `A` and `V` — format 1
+/// over its first three glyphs, and the attachment of each mark to its base
+/// by control points.
+fn vectors_seed_face() -> Face {
+    let three: Vec<&[i16]> = THREE.iter().map(<[i16; 2]>::as_slice).collect();
+    let forward: &[i16] = &[-40, 12, -6, 9];
+    let back: &[i16] = &[30, -8, 4, -12];
+    let gvar = gvar_table(
+        2,
+        &three,
+        &[
+            None,
+            Some(glyph_variation(&[(0, &[3], &[30], &[-20])])),
+            Some(glyph_variation(&[(0, &[1], &[-9], &[5])])),
+            None,
+            None,
+        ],
+    );
+    let kerx = kerx_table(
+        4,
+        &[
+            kerx_subtable(0, 4, &kerx_pair_vectors(&[(AB, AM, forward)])),
+            kerx_subtable(
+                2,
+                4,
+                &kerx_class_vectors(
+                    &[(AM, 1)],
+                    &[(AB, 1)],
+                    &[&[None, None], &[None, Some(back)]],
+                ),
+            ),
+            kerx_subtable(
+                6,
+                4,
+                &kerx_index_vectors(
+                    &[(AB, 1)],
+                    &[(AM, 1)],
+                    &[&[0, 0], &[0, 1]],
+                    &[&[0, 0, 0, 0], forward],
+                    true,
+                ),
+            ),
+            triple_machine_of(0, 4, &vector_list(&[forward, back, forward])),
+            base_and_marks(0, CONTROL_POINTS, &[3, 1]),
+        ],
+    );
+    attachment_face(kerx, true)
+        .with(b"fvar", weight_and_width())
+        .with(b"gvar", gvar)
 }
 
 /// Every AAT seed: its file name under `fuzz/corpus/shape`, what it reaches
@@ -6829,6 +7541,11 @@ fn aat_seeds() -> Vec<(&'static str, Reach, Vec<u8>)> {
             aat_seed(&[AB, AM, AN], &attachment_anchors()),
         ),
         ("aat-face", Reach::Face, aat_seed(&[AX, AM], &face.build())),
+        (
+            "aat-kerx-vectors",
+            Reach::Vectors,
+            aat_seed(&[AB, AM, AB, AM], &vectors_seed_face().build()),
+        ),
     ]
 }
 
@@ -6837,7 +7554,12 @@ fn shape_corpus() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus/shape")
 }
 
-/// A face's AAT tables, read as the target reads them.
+/// The axes the target kerns a `kerx` read from bare bytes on, and a face's
+/// that names none.
+const SEED_AXES: usize = 3;
+
+/// A face's AAT tables, read as the target reads them, and the axes its
+/// `kerx` is kerned on at a position.
 #[derive(Clone, Copy)]
 struct SeedTables<'a> {
     morx: Option<Morx<'a>>,
@@ -6845,6 +7567,7 @@ struct SeedTables<'a> {
     trak: Option<Trak<'a>>,
     feat: Option<Feat<'a>>,
     ankr: Option<Ankr<'a>>,
+    axes: usize,
 }
 
 impl<'a> SeedTables<'a> {
@@ -6856,13 +7579,18 @@ impl<'a> SeedTables<'a> {
             trak: Trak::parse(bytes),
             feat: Feat::parse(bytes),
             ankr: Ankr::parse(bytes),
+            axes: SEED_AXES,
         }
     }
 
     /// The tables a face's directory names, its `kerx` reading its points
-    /// from the face.
+    /// and its `gvar` from the face, on the face's axes.
     fn from_face(sfnt: &'a Sfnt<'a>) -> Self {
         let table = |tag: &[u8; 4]| sfnt.table(u32::from_be_bytes(*tag));
+        let axes = match Layout::parse(sfnt).axes() {
+            0 => SEED_AXES,
+            axes => axes,
+        };
         Self {
             morx: table(b"morx").and_then(Morx::parse),
             kerx: table(b"kerx")
@@ -6871,6 +7599,7 @@ impl<'a> SeedTables<'a> {
             trak: table(b"trak").and_then(Trak::parse),
             feat: table(b"feat").and_then(Feat::parse),
             ankr: table(b"ankr").and_then(Ankr::parse),
+            axes,
         }
     }
 }
@@ -6919,8 +7648,8 @@ fn hold_seed_run(name: &str, buffer: &Buffer, glyphs: &[u16], limits: &Limits, s
 }
 
 /// One run through `tables` as the target makes it: the chain asked for
-/// `selection`, every advance 1 000, `kerx`, and the normal track at twelve
-/// points.
+/// `selection`, every advance 1 000, `kerx` at `coordinates` where they are
+/// given, and the normal track at twelve points.
 fn seed_run(
     name: &str,
     tables: &SeedTables<'_>,
@@ -6928,6 +7657,7 @@ fn seed_run(
     glyphs: &[u16],
     direction: Direction,
     limits: &Limits,
+    coordinates: Option<&[i16]>,
 ) -> (Vec<ShapedGlyph>, Vec<Warning>) {
     let mut buffer = run_of(glyphs, direction);
     let mut warnings = Vec::new();
@@ -6939,8 +7669,8 @@ fn seed_run(
     for at in 0..buffer.len() {
         buffer.glyph_mut(at).expect("in the run").x_advance = 1000;
     }
-    if let Some(kerx) = &tables.kerx {
-        let said = kerx.run(&mut buffer, limits);
+    if let Some(kerx) = tables.kerx {
+        let said = kerx.at(coordinates, tables.axes).run(&mut buffer, limits);
         hold_seed_run(name, &buffer, glyphs, limits, &said);
         warnings.extend(said);
     }
@@ -7002,9 +7732,26 @@ fn drive_seed(name: &str, glyphs: &[u16], face: &[u8], limits: &Limits) {
                 Direction::RightToLeft,
                 Direction::TopToBottom,
             ] {
-                let once = seed_run(name, tables, &selection, glyphs, direction, limits);
-                let twice = seed_run(name, tables, &selection, glyphs, direction, limits);
+                let once = seed_run(name, tables, &selection, glyphs, direction, limits, None);
+                let twice = seed_run(name, tables, &selection, glyphs, direction, limits, None);
                 assert_eq!(once, twice, "{name}: AAT shaping is not deterministic");
+            }
+        }
+        for coordinate in [-0x4000i16, 0, 0x4000] {
+            let coordinates = vec![coordinate; tables.axes];
+            let at = Some(coordinates.as_slice());
+            for direction in [
+                Direction::LeftToRight,
+                Direction::RightToLeft,
+                Direction::TopToBottom,
+            ] {
+                let selection = Selection::defaults();
+                let once = seed_run(name, tables, &selection, glyphs, direction, limits, at);
+                let twice = seed_run(name, tables, &selection, glyphs, direction, limits, at);
+                assert_eq!(
+                    once, twice,
+                    "{name}: AAT shaping at a position is not deterministic"
+                );
             }
         }
     }
@@ -7112,8 +7859,15 @@ fn assert_reaches(name: &str, reach: Reach, seed: &[u8]) {
                     && tables.ankr.is_some(),
                 "{name}'s directory names the five tables"
             );
-            let (out, warnings) =
-                seed_run(name, &tables, &Selection::defaults(), &glyphs, ltr, &limits);
+            let (out, warnings) = seed_run(
+                name,
+                &tables,
+                &Selection::defaults(),
+                &glyphs,
+                ltr,
+                &limits,
+                None,
+            );
             assert!(warnings.is_empty(), "{name}: {warnings:?}");
             assert_ne!(out[0].glyph, glyphs[0], "{name}'s chain changed nothing");
             assert_ne!(
@@ -7122,6 +7876,47 @@ fn assert_reaches(name: &str, reach: Reach, seed: &[u8]) {
                 "{name}'s mark is attached by nothing"
             );
             assert_ne!(out[0].x_advance, 1000, "{name} is tracked by nothing");
+        }
+        Reach::Vectors => {
+            let sfnt = Sfnt::parse(face).unwrap_or_else(|| panic!("{name} parses as a face"));
+            let tables = SeedTables::from_face(&sfnt);
+            let kerx = tables
+                .kerx
+                .unwrap_or_else(|| panic!("{name}'s directory names a kerx"));
+            let (subtables, warnings) = kerx.subtables(&limits);
+            assert!(warnings.is_empty(), "{name}: {warnings:?}");
+            for format in [0u8, 1, 2, 6] {
+                assert!(
+                    subtables
+                        .iter()
+                        .any(|subtable| subtable.format() == format && subtable.tuple_count > 0),
+                    "{name} holds no vectors of format {format}"
+                );
+            }
+            assert!(
+                subtables.iter().any(|subtable| subtable.format() == 4),
+                "{name} holds no attachment"
+            );
+            let selection = Selection::defaults();
+            let heaviest = vec![0x4000i16; tables.axes];
+            let (still, said) = seed_run(name, &tables, &selection, &glyphs, ltr, &limits, None);
+            assert!(said.is_empty(), "{name}: {said:?}");
+            let at = Some(heaviest.as_slice());
+            let (varied, said) = seed_run(name, &tables, &selection, &glyphs, ltr, &limits, at);
+            assert!(said.is_empty(), "{name}: {said:?}");
+            let advances = |run: &[ShapedGlyph]| -> Vec<i32> {
+                run.iter().map(|glyph| glyph.x_advance).collect()
+            };
+            assert_ne!(
+                advances(&varied),
+                advances(&still),
+                "{name}'s vectors kern alike at an instance"
+            );
+            assert_ne!(
+                (varied[1].x_offset, varied[1].y_offset),
+                (still[1].x_offset, still[1].y_offset),
+                "{name}'s mark is attached alike at an instance"
+            );
         }
     }
 }

@@ -28,7 +28,9 @@
 //!   a kerning stack [`KERNING_STACK`] deep, and the attachment machine of
 //!   format 4, which puts a glyph's point on a marked glyph's — TrueType
 //!   control points, [`Ankr`] anchor points or coordinates — run over a run
-//!   in layout order, along the line or across it;
+//!   in layout order, along the line or across it, and at an instance
+//!   ([`Kerx::at`]) its subtables' variation vectors and its glyphs' control
+//!   points as the face's `gvar` moves them;
 //! - [`Ankr`], the anchor point table, each glyph's points by number;
 //! - [`Trak`], the tracking table: a track's value at a size, interpolated
 //!   between the sizes it lists;

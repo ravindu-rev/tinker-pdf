@@ -398,14 +398,6 @@ pub enum Warning {
         /// The subtable.
         site: aat::Site,
     },
-    /// A `kerx` subtable of a version-4 table whose `tupleCount` is above 0,
-    /// its values vectors for a variable face's instances, so it was not
-    /// run: variable kerning is ROADMAP step FT-07c.21's, and refused by
-    /// name until it lands (ruling 3).
-    VariationKerningNotRun {
-        /// The subtable.
-        site: aat::Site,
-    },
     /// A `kerx` subtable of vertical kerning values met in an upright run,
     /// so it was not run: vertical `kerx` is ROADMAP row FT-07b's, and
     /// refused by name until it is (ruling 3). Along a line such a subtable
@@ -489,8 +481,10 @@ pub enum Warning {
     /// whose values then keep the table's own; and a run's advances at an
     /// instance, from an `HVAR` refused, its store, its advance map or a
     /// delta set past them, or a `gvar` refused or a glyph's phantom points
-    /// it refuses, whose advances are then `hmtx`'s. The first refusal of a
-    /// run for each table, once.
+    /// it refuses, whose advances are then `hmtx`'s; and a `kerx` at an
+    /// instance, from a `gvar` refused, whose vectors then kern by their
+    /// defaults, or a glyph's points it refuses, which an attachment then
+    /// reads as stored. The first refusal of a run for each table, once.
     VariationDataRefused {
         /// The table whose data was refused, as the face's table directory
         /// spells it.
@@ -503,9 +497,13 @@ pub enum Warning {
     /// `FeatureVariations` selection selected no record, and the table's
     /// features resolved through its feature list as written; `GDEF`'s or
     /// `HVAR`'s item variation store, whose regions or rows a run read past
-    /// it, added nothing more; and `gvar`'s phantom points, whose decoded
-    /// point deltas a run's advances read past it, moved no more advances,
-    /// which were then `hmtx`'s. Recorded once a run for each table.
+    /// it, added nothing more; `gvar`'s phantom points, whose decoded point
+    /// deltas a run's advances read past it, moved no more advances, which
+    /// were then `hmtx`'s; `kerx`'s vectors, whose shared tuples' axes and
+    /// deltas a run read past it, which then kerned by their defaults; and
+    /// the control points `gvar` moves for a `kerx` attachment, whose
+    /// decoded point deltas a run read past it, which were then read as
+    /// stored. Recorded once a run for each table.
     VariationBudgetExceeded {
         /// The table, as the face's table directory spells it.
         table: Tag,

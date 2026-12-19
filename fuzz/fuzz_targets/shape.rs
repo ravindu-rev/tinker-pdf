@@ -46,9 +46,14 @@
 //! them: the `morx` chain asked for the face's defaults, for OpenType
 //! features named and for features set over them, then the advances, then
 //! `kerx`, then the normal track at twelve points; along a line either way
-//! and down a column. Every accessor is asked first: each chain, feature
-//! entry and subtable, each `kerx` subtable, `trak` at sizes past either end
-//! and between, each `feat` record and setting, and each glyph's anchors.
+//! and down a column. The run is kerned again at each axis's minimum,
+//! default and maximum (`Kerx::at`), so a subtable's vectors are read there
+//! by the scalars of the face's `gvar`'s shared tuples and an attachment's
+//! control points moved by it — on the face's `fvar`'s axes, or three where
+//! it names none, as the bytes read as tables are placed. Every accessor is
+//! asked first: each chain, feature entry and subtable, each `kerx`
+//! subtable, `trak` at sizes past either end and between, each `feat` record
+//! and setting, and each glyph's anchors.
 //!
 //! The Graphite tables are driven the same two ways (*Graphite shaping*):
 //! the description a face's directory names, run through
@@ -543,7 +548,8 @@ const TRAK_TRACKS: [i32; 5] = [i32::MIN, -(1 << 16), 0, 1 << 16, i32::MAX];
 /// The size a run's normal track is added at: twelve points.
 const RUN_SIZE: i32 = 12 << 16;
 
-/// A face's AAT tables, wherever they were read from.
+/// A face's AAT tables, wherever they were read from, and the axes its
+/// `kerx` is kerned on at a position.
 #[derive(Clone, Copy)]
 struct Aat<'a> {
     morx: Option<Morx<'a>>,
@@ -551,12 +557,14 @@ struct Aat<'a> {
     trak: Option<Trak<'a>>,
     feat: Option<Feat<'a>>,
     ankr: Option<Ankr<'a>>,
+    axes: usize,
 }
 
 impl<'a> Aat<'a> {
     /// The same bytes read as each of the five tables, so a malformed chain
     /// is reachable without a valid directory in front of it; its `kerx`
-    /// reads no face, so an attachment action names no point.
+    /// reads no face, so an attachment action names no point and a vector
+    /// at a position is its default, and is placed on [`TABLE_AXES`].
     fn from_bytes(bytes: &'a [u8]) -> Self {
         Self {
             morx: Morx::parse(bytes),
@@ -564,14 +572,21 @@ impl<'a> Aat<'a> {
             trak: Trak::parse(bytes),
             feat: Feat::parse(bytes),
             ankr: Ankr::parse(bytes),
+            axes: usize::from(TABLE_AXES),
         }
     }
 
     /// The tables the face's directory names, its `kerx` reading its glyphs'
-    /// points from the face — its `glyf` and its `ankr` — as the shaper's
-    /// does.
-    fn from_face(sfnt: &'a Sfnt<'a>) -> Self {
+    /// points from the face — its `glyf` and its `ankr` — and, at a
+    /// position, its `gvar`, as the shaper's does, on the axes `layout`
+    /// reads the face's variation data against, or [`TABLE_AXES`] for a face
+    /// that names none.
+    fn from_face(sfnt: &'a Sfnt<'a>, layout: &Layout<'_>) -> Self {
         let table = |tag: Tag| sfnt.table(tag.0);
+        let axes = match layout.axes() {
+            0 => usize::from(TABLE_AXES),
+            axes => axes,
+        };
         Self {
             morx: table(MORX).and_then(Morx::parse),
             kerx: table(KERX)
@@ -580,6 +595,7 @@ impl<'a> Aat<'a> {
             trak: table(TRAK).and_then(Trak::parse),
             feat: table(FEAT).and_then(Feat::parse),
             ankr: table(ANKR).and_then(Ankr::parse),
+            axes,
         }
     }
 }
@@ -672,21 +688,38 @@ fn drive_aat(aat: &Aat<'_>, glyphs: &[u16], limits: Limits) {
     check_warnings(&refused);
     for selection in [Selection::defaults(), named, set] {
         for direction in AAT_DIRECTIONS {
-            let once = shape_aat(aat, &selection, glyphs, direction, limits);
-            let twice = shape_aat(aat, &selection, glyphs, direction, limits);
+            let once = shape_aat(aat, &selection, glyphs, direction, limits, None);
+            let twice = shape_aat(aat, &selection, glyphs, direction, limits, None);
             assert!(once == twice, "AAT shaping is not deterministic");
+        }
+    }
+    // At each axis's minimum, default and maximum, where `kerx` reads its
+    // vectors and its attachments' control points.
+    for coordinate in [-0x4000i16, 0, 0x4000] {
+        let coordinates = vec![coordinate; aat.axes];
+        for direction in AAT_DIRECTIONS {
+            let at = Some(coordinates.as_slice());
+            let selection = Selection::defaults();
+            let once = shape_aat(aat, &selection, glyphs, direction, limits, at);
+            let twice = shape_aat(aat, &selection, glyphs, direction, limits, at);
+            assert!(
+                once == twice,
+                "AAT shaping at a position is not deterministic"
+            );
         }
     }
 }
 
 /// One run through a face's AAT tables: `morx` asked for `selection`, the
-/// advances filled after it, `kerx`, and the normal track at [`RUN_SIZE`].
+/// advances filled after it, `kerx` at `coordinates` where they are given,
+/// and the normal track at [`RUN_SIZE`].
 fn shape_aat(
     aat: &Aat<'_>,
     selection: &Selection,
     glyphs: &[u16],
     direction: Direction,
     limits: Limits,
+    coordinates: Option<&[i16]>,
 ) -> (Vec<ShapedGlyph>, Vec<Warning>) {
     let mut buffer = Buffer::from_glyphs(glyphs);
     buffer.set_direction(direction);
@@ -702,8 +735,8 @@ fn shape_aat(
             glyph.x_advance = 1000;
         }
     }
-    if let Some(kerx) = &aat.kerx {
-        let refused = kerx.run(&mut buffer, &limits);
+    if let Some(kerx) = aat.kerx {
+        let refused = kerx.at(coordinates, aat.axes).run(&mut buffer, &limits);
         check_warnings(&refused);
         check_buffer(&buffer, glyphs, limits);
         warnings.extend(refused);
@@ -1023,7 +1056,7 @@ fuzz_target!(|data: &[u8]| {
             assert!(once == twice, "shaping is not deterministic");
         }
         drive_positions(&layout, &glyphs, limits, marks);
-        drive_aat(&Aat::from_face(&sfnt), &glyphs, limits);
+        drive_aat(&Aat::from_face(&sfnt, &layout), &glyphs, limits);
         if let Some(tables) = Tables::parse(&sfnt, &limits) {
             drive_graphite(&sfnt, &tables, &glyphs, limits);
         }

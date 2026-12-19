@@ -256,7 +256,12 @@ move their values by `GDEF`'s item variation store;
 `crates/tinker-pdf-shape/tests/synthetic.rs`'s
 `every_fuzz_seed_shapes_without_panicking` replays the corpus at the same
 three positions, and its `write_the_fuzz_seeds` writes both from the tables
-its tests assert against.
+its tests assert against. A third, `aat-kerx-vectors`, carries an `fvar` and
+a `gvar`, so the target kerns its `kerx` at the same positions by its
+vectors and its attachment's moved control points;
+`crates/tinker-pdf-shape/tests/aat.rs`'s
+`every_aat_fuzz_seed_shapes_without_panicking` replays it there, and its
+`write_the_aat_fuzz_seeds` writes it.
 
 ### A fuzz run that never happened means less still
 

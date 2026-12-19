@@ -2,7 +2,9 @@
 //! feature variations and deltas to tables a test wrote, `variations.rs`,
 //! which shapes whole variable faces at instances, and `fingerprints.rs`,
 //! which hashes such runs on every target (`docs/design/shaping.md`,
-//! *Variation-aware shaping*); and `justify_face`, which writes the faces
+//! *Variation-aware shaping*); `aat.rs`, whose `kerx` vectors are kerned at
+//! the instances of an `fvar` written here, by scalars computed here (*AAT
+//! shaping*, *Variation vectors*); and `justify_face`, which writes the faces
 //! `justify.rs` and `fingerprints.rs` justify runs through, a `JSTF` among
 //! their tables (*Justification*).
 //!
@@ -16,7 +18,7 @@
 
 #![allow(
     dead_code,
-    reason = "shared by four test binaries; each uses a different subset"
+    reason = "shared by five test binaries; each uses a different subset"
 )]
 
 pub fn u16s(values: &[u16]) -> Vec<u8> {

@@ -30,7 +30,14 @@ as the outline places it, a component placed by matching points at none.
 Where the outline draws what it can of a glyph past those bounds or of 64
 records, or one cut short, `points` answers `None`, as it does past 65 536
 points: a list missing a component would number every point after it
-wrongly. Character lookup goes through the font's `cmap`,
+wrongly. `glyf::points_at` numbers them at a location of a variable face's
+design space: a simple glyph's points moved by `gvar`'s deltas there, an
+untouched one's inferred, and a component placed by an offset at the offset
+plus its delta, as `glyf::outline_at` moves them, each coordinate rounded
+once, a half toward +∞, before a composite places it — the points the
+static instance there stores, which a test holds glyph by glyph at the
+committed variable face's instances. Character lookup goes through the
+font's `cmap`,
 including the 9.6.6.4 route for symbolic fonts whose (3,0) subtable maps codes
 into the private-use block. A symbolic font asks its `cmap` for the code
 first and for the character its `/ToUnicode` names after, a non-symbolic font
@@ -1204,6 +1211,9 @@ gives the four phantom points there, the advances and side bearings of a
 face without `HVAR`: the advance width the horizontal pair's distance and the
 advance height the vertical pair's, a composite with a `USE_MY_METRICS`
 component taking that component's — the last such one's — and not its own.
+`glyf::points_at` gives a glyph's numbered points there, each coordinate
+rounded to the whole unit the static instance stores, for the shaper's
+`kerx` attachments at an instance (*TrueType*, above).
 Every table is decoded at every location and charged, a table times its
 points, to an outline's budget of `MAX_GLYPH_DELTA_WORK` (2²²) across every
 glyph it draws, so a glyph is refused at every location or at none. Refused
@@ -2398,9 +2408,25 @@ What it does:
   glyph's, resolved once every subtable has run by the arithmetic that
   places a `GPOS` mark on its base (`Buffer::propagate_attachments`), the
   marked glyph on either side of the attached one and the run either way;
-  its `tupleCount` read as nothing, as the chapter says. All of it unless
-  `kern` is set to 0, `font-kerning: none`, or a caller naming its own
-  features names no `kern`. The stack holds the chapter's eight glyphs
+  its `tupleCount` read as nothing, as the chapter says. A subtable of
+  another format whose `tupleCount` is 1 or more, in a version-4 table,
+  holds vectors where it would hold values, read at the run's instance
+  (`Shaper::with_coordinates`, `aat::Kerx::at`): formats 0 and 2 an offset
+  from the subtable's start to each, a zero naming none; format 6 one from
+  its `kerningVectorOffset`, two bytes or four as `valuesAreLong` says; and
+  format 1 a value list of vectors, each popping one glyph, ended by a
+  single `0xFFFF`. A vector kerns by its default plus each delta times the
+  scalar, there, of the face's `gvar` shared tuple of its place, read as a
+  peak by FT-05's model, summed in 16.16 and rounded once, a half toward
+  +∞; with no coordinates, on a face with no `gvar` — a static instance
+  FT-05 writes among them, which drops it — or one whose `gvar` the reader
+  refuses, it kerns by its default, and a delta past the shared tuples
+  adds nothing. At an instance an attachment's control points are
+  `glyf::points_at`'s, its glyphs' points as `gvar` moves them there, so it
+  lands where the static instance's does; `ankr`'s anchors and an action's
+  coordinates do not vary. All of it unless `kern` is set to 0,
+  `font-kerning: none`, or a caller naming its own features names no
+  `kern`. The stack holds the chapter's eight glyphs
   (`aat::KERNING_STACK`): a push onto a full one is refused and named
   (`Warning::KerningStackFull`), and a value with no glyph to pop ends its
   list, named (`Warning::KerningStackEmpty`). A control-point action on a
@@ -2408,14 +2434,20 @@ What it does:
   (`Warning::NoControlPoints`), a point a glyph does not hold attaches
   nothing, named (`Warning::AttachmentPointMissing`), and an `ankr` that
   cannot be read is named where an action asks it for a point
-  (`Warning::TableNotRun`). A version-4 pair or contextual subtable of
-  variation tuples (`Warning::VariationKerningNotRun`), a vertical subtable
-  in an upright run (`Warning::VerticalKerningNotRun`) and a format the
-  chapter does not define (`Warning::SubtableTypeNotRun`) are refused by
-  name, a cell, value list, action or state a subtable points past is named
-  as malformed, a machine stops at `Limits::max_transitions`, and
-  `Limits::max_subtables` bounds the subtables read. A face carrying `GSUB`
-  or `GPOS` is not kerned by its `kerx`. Such a face is then tracked by its
+  (`Warning::TableNotRun`). A `gvar` the variation reader refuses, or a
+  glyph's points it refuses, is named (`Warning::VariationDataRefused`) and
+  the vectors kern by their defaults or the glyph takes its stored points;
+  the vectors and the moved points each read under their own
+  `Limits::max_variation_reads`, past which a vector kerns by its default
+  and a glyph takes its stored points, the allowance named once
+  (`Warning::VariationBudgetExceeded`, `kerx` and `gvar`). A vertical
+  subtable in an upright run (`Warning::VerticalKerningNotRun`) and a
+  format the chapter does not define (`Warning::SubtableTypeNotRun`) are
+  refused by name, a cell, value list, vector, action or state a subtable
+  points past is named as malformed, a machine stops at
+  `Limits::max_transitions`, and `Limits::max_subtables` bounds the
+  subtables read. A face carrying `GSUB` or `GPOS` is not kerned by its
+  `kerx`. Such a face is then tracked by its
   `trak` where the shaper has a size, `Shaper::with_size`, points as a 16.16
   integer: `aat::Trak` reads the table's horizontal data, and the normal
   track's value at the size — the value a listed size lists, the line
@@ -2435,15 +2467,19 @@ What it does:
   The `shape` fuzz target drives `morx`, `kerx`, `trak`, `feat` and
   `ankr` two ways — the tables a face's directory names, its `kerx` reading
   points from the face, and the same bytes read as each of the five — over
-  its glyph run along a line either way and down a column, holding each run
-  to the glyph ceiling, clusters that never go backwards, determinism and
-  each warning once. `tests/aat.rs` writes its AAT seeds, `aat-*` under
+  its glyph run along a line either way and down a column, and kerns it
+  again at each axis's minimum, default and maximum, holding each run to the
+  glyph ceiling, clusters that never go backwards, determinism and each
+  warning once. `tests/aat.rs` writes its AAT seeds, `aat-*` under
   `fuzz/corpus/shape`: one for each `morx` subtable type, the noncontextual
   one through all six lookup formats, one for each `kerx` format, one each
-  for `trak`, `feat` and `ankr`, and a face carrying all five; and
+  for `trak`, `feat` and `ankr`, a face carrying all five, and a variable
+  face whose `kerx` holds vectors of formats 0, 1, 2 and 6 beside an
+  attachment its `gvar` moves; and
   `every_aat_fuzz_seed_shapes_without_panicking` drives each committed seed
-  through both paths under small ceilings and the default ones, and holds it
-  to its writer's bytes and to reaching what it was written for.
+  through both paths, at those positions too, under small ceilings and the
+  default ones, and holds it to its writer's bytes and to reaching what it
+  was written for.
 
 - **A layout seam, and one path owning a run.** `Shaper` sits beside `Metrics`
   in `crates/tinker-pdf-layout/src/metrics.rs` as plain structs and `f64`, so
@@ -2997,6 +3033,7 @@ corpora already vendored here. So every name stays on the list.
 | A `FeatureVariations` this crate does not read — a major version other than 1, or past its table — and a record it cannot read at a position: a condition of a format other than 1, a condition on an axis past the face's, a set or a condition past the table, or a matching record's substitution table of another major version, out of ascending order of feature index or naming an alternate table past it; and a selection that reads `Limits::max_variation_reads` entries | `tinker_pdf_shape::Warning::FeatureVariationsNotRead`, `VariationRecordRefused { record }` — the first record of a run — and `VariationBudgetExceeded`, each once a run; the table's features resolve through the next record that holds, or its feature list as written | The chapter has a condition of an unrecognised format fail its set, a record with an invalid axis index ignored and one whose substitution table's version is unsupported rejected; a walk a hostile table makes long is bounded (ruling 1) | [shaping](../design/shaping.md), *Variation-aware shaping* |
 | `GDEF`'s item variation store refused by the variation reader, or of another axis count than the face's, a delta set a value names past it — an outer index past its subtables, an inner one past a subtable's rows — and a run that reads the store past `Limits::max_variation_reads` | `tinker_pdf_shape::Warning::VariationDataRefused { table: GDEF, error }` — the first of a run — and `VariationBudgetExceeded { table: GDEF }`, once a run; each such value keeps the table's own | The reader's refusal is the one FT-05 gives every client of the store, named with its reason; a store whose regions and rows a hostile face makes long is bounded (ruling 1) | [shaping](../design/shaping.md), *Deltas, in integers* |
 | A run's advances at an instance from an `HVAR` the variation reader refuses — its header, its store, its advance map or a delta set past them — or a `gvar` it refuses, or a glyph's phantom points it refuses; and a run whose phantom points or `HVAR` store read past `Limits::max_variation_reads` | `tinker_pdf_shape::Warning::VariationDataRefused { table: HVAR or gvar, error }` — the first of a run — and `VariationBudgetExceeded`, once a run; each such glyph takes `hmtx`'s advance | The reader's refusal is FT-05's, named with its reason; the work a hostile `gvar` asks of a run is bounded (ruling 1) | [shaping](../design/shaping.md), *A run's advances* |
+| A `kerx` at an instance whose face's `gvar` the variation reader refuses, or a glyph's points it refuses for an attachment; and a run whose `kerx` vectors or moved control points read past `Limits::max_variation_reads` | `tinker_pdf_shape::Warning::VariationDataRefused { table: gvar, error }` — the first of a run — and `VariationBudgetExceeded { table: kerx or gvar }`, once a run; a vector kerns by its default, a glyph's control points are its stored ones | The reader's refusal is FT-05's, named with its reason; the work a hostile `kerx` or `gvar` asks of a run is bounded (ruling 1) | [shaping](../design/shaping.md), *Variation vectors* |
 | An `fvar` or `avar` the variation reader refuses, on a face whose `GSUB` or `GPOS` carries a `FeatureVariations` or whose `GDEF` carries an item variation store, or one shaped at coordinates | `tinker_pdf_shape::Warning::VariationDataRefused { table: fvar, error }`, once a run; the face is shaped as one that does not vary | FT-05 draws such a face at its default, and its variation data has no axes to be read against | [shaping](../design/shaping.md), *Variation-aware shaping* |
 | A `JstfMax` lookup of contextual positioning — type 7 or 8, once an extension is followed — or of no `GPOS` type, or whose offset is NULL or its header past the table; a `JSTF` language system of more priorities than `Limits::max_jstf_priorities` (64); and a kashida extender past `Limits::max_glyphs` | `tinker_pdf_shape::Warning::JstfMaxLookupNotRun { priority, lookup }`, the priority's other lookups run; `Warning::JstfPriorityBudgetExceeded`, once a call, the priorities past the ceiling untried; `Warning::KashidaBudgetExceeded { glyph, cluster }`, once a call, it and every extender after it not inserted | The `JSTF` chapter excludes contextual positioning from a `JstfMax`, whose lookups index no list a nested lookup could name; each priority tried re-shapes the run once, so the count is how often a hostile face could make one line be shaped (ruling 1) | [shaping](../design/shaping.md), *Justification* |
 | A `kerx` attachment action naming a glyph's control points — or its anchor points where the face carries no `ankr` — on a CFF face | `tinker_pdf_shape::Warning::NoControlPoints`, once a run; the glyph is not attached | A CFF face's outlines are not numbered points, so there is no point to put on another; coordinates and `ankr` anchors attach on it | [shaping](../design/shaping.md), *AAT shaping* |

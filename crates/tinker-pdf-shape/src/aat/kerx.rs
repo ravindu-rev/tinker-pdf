@@ -20,8 +20,8 @@
 //! | `0x000000FF` | `formatMask` | the format: 0, 1, 2, 4 and 6 are defined |
 //!
 //! A subtable whose `tupleCount` is above 0 in a version-4 table holds
-//! "tupleCount-dimensional vectors of kerning values" for a variable face, and
-//! is refused by name ([`Warning::VariationKerningNotRun`]); "The subtable's
+//! "tupleCount-dimensional vectors of kerning values" for a variable face,
+//! read at the run's instance (*Variation vectors* below); "The subtable's
 //! tupleCount will be ignored if the 'kerx' table version is less than 4".
 //! "Since the adjustments made by these tables are additive", the subtables
 //! run in order, over the run in layout order as `morx`'s do: a right-to-left
@@ -118,8 +118,9 @@
 //! offset and the advances the pen crosses between the two, as it places a
 //! `GPOS` mark on its base. Both axes are placed, whatever the subtable's
 //! `crossStream` bit. A glyph's TrueType points are
-//! `tinker_pdf_font::glyf::points`', in point-number order, read once a glyph
-//! a run. A face with no `glyf` — a CFF face, whose outlines number no points
+//! `tinker_pdf_font::glyf::points`', in point-number order — at an instance
+//! `glyf::points_at`'s (*Variation vectors* below) — read once a glyph a
+//! run. A face with no `glyf` — a CFF face, whose outlines number no points
 //! — has none, and a control-point action on it, or an anchor-point action on
 //! it with no `ankr`, is refused by name ([`Warning::NoControlPoints`]), as
 //! it is on a table read without its face. A point its glyph does not hold —
@@ -140,6 +141,51 @@
 //! the interpretation of a type 4 'kerx' subtable", so a version-4 subtable
 //! whose `tupleCount` is above 0 runs as any other of its format.
 //!
+//! # Variation vectors
+//!
+//! The chapter's *Variation Font Support*: in a subtable of vectors "the
+//! glyph pair is associated with a tupleCount-dimensional vector of two-byte
+//! FUnit values. These are used in connection with the global tuple
+//! coordinates defined in the font's 'gvar' table. The first value in the
+//! vector is the default kerning value for the glyph pair. The remaining
+//! values are deltas associated with one of the global coordinates", and
+//! "Any delta not explicitly present is set equal to 0". Where each format
+//! holds its vectors:
+//!
+//! | Format | Where a value would be | A vector |
+//! | --- | --- | --- |
+//! | 0 | a pair's value | "offsets from the beginning of the subtable to a tupleCount-dimensional vector" |
+//! | 2 | a kerning array cell | the same |
+//! | 6 | a kerning array cell, two bytes or four as `valuesAreLong` says | "offsets from the beginning of the kerningVectors table", which `kerningVectorOffset`, after `kerningArrayOffset`, places from the subtable's start |
+//! | 1 | the value list | "a list of tupleCount-dimensional vectors of FUnit kerning values. Each pops one glyph from the kerning stack and applies the kerning vector to it. The end of the list is marked by the single value 0xFFFF" |
+//!
+//! An offset of zero in formats 0 and 2 would name the subtable's own header,
+//! and names no vector, as a zero `Offset16` is absent in OpenType Layout
+//! ([`Bytes::offset16`]): this engine's reading, where the chapter does not
+//! say. A run shaped at an instance ([`Kerx::at`]) kerns by each vector's
+//! default plus each delta times the scalar of `gvar`'s shared tuple of its
+//! place — "The calculation of the scalar is exactly analogous to the
+//! calculations done for the 'gvar' table itself": the tuple is a peak, its
+//! region the one a peak implies ([`RegionAxis::from_peak`]) and its scalar
+//! the numeric model's ([`region_scalar`]) — summed in 16.16 and rounded
+//! once, a half rounding toward +∞, as every varied value in this crate is.
+//! A run at no instance, a face of no axes or with no `gvar`, and one whose
+//! `gvar` the variation reader refuses ([`Warning::VariationDataRefused`])
+//! kern by the defaults alone, and a delta past `gvar`'s shared tuples adds
+//! nothing. A vector is read for its default and the deltas the shared tuples
+//! have a place for; one of those past the subtable is named as malformed and
+//! kerns nothing.
+//!
+//! An attachment subtable is read as it is at any instance, and "the 'gvar'
+//! contain appropriate information to reposition the control points used in
+//! kerning": at an instance a glyph's TrueType points are
+//! `tinker_pdf_font::glyf::points_at`'s, its stored points moved by `gvar`
+//! there and rounded as the static instance there stores them, so an
+//! attachment at an instance lands where the static instance's does. A
+//! glyph whose points `gvar` refuses takes its stored points, named
+//! ([`Warning::VariationDataRefused`]); `ankr`'s anchors and an action's
+//! coordinates do not vary.
+//!
 //! # Bounds
 //!
 //! The subtables of one table read and run are held to
@@ -153,9 +199,20 @@
 //! kept stay under [`POINTS_KEPT`] and again past it, so the ceiling changes
 //! how fast a face is kerned and never what it is kerned to; each read is
 //! held to `glyf::points`' own bounds.
+//!
+//! At an instance two readers read the face's variation data, each under its
+//! own allowance of [`Limits::max_variation_reads`]: the vectors' — each
+//! shared tuple's axis evaluated once a run, and each delta a vector is read
+//! for, counting one — and the control points', each glyph's point deltas
+//! `gvar` decodes counting as FT-05 counts them. Past its allowance a reader
+//! stops where it stands — a vector kerns by its default, a glyph takes its
+//! stored points — and names its table once
+//! ([`Warning::VariationBudgetExceeded`], `kerx` and `gvar`).
 
 use std::collections::BTreeMap;
 
+use tinker_pdf_font::variation::gvar::Gvar;
+use tinker_pdf_font::variation::{region_scalar, Fixed, Location, RegionAxis};
 use tinker_pdf_font::{glyf, Sfnt};
 
 use super::ankr::{Ankr, ANKR};
@@ -193,6 +250,12 @@ const PAIRS_HEADER: usize = 16;
 const PAIR: usize = 6;
 /// Format 6's `valuesAreLong`.
 const VALUES_ARE_LONG: u32 = 0x0000_0001;
+/// Where format 6's `kerningVectorOffset` sits, after `kerningArrayOffset`:
+/// "only present if the tupleCount for this subtable is 1 or more".
+const KERNING_VECTORS: usize = SUBTABLE_HEADER + 20;
+/// `gvar`, whose shared tuples a vector's deltas are scaled by and whose
+/// deltas move an attachment's control points.
+const GVAR: Tag = Tag::new(b"gvar");
 
 /// The kerning stack's depth: "a stack of up to eight glyphs".
 pub const KERNING_STACK: usize = 8;
@@ -236,8 +299,13 @@ pub struct Kerx<'a> {
     version: u16,
     count: u32,
     /// The face a format 4 subtable reads its glyphs' points from: their
-    /// TrueType points and its `ankr`. See [`Kerx::with_face`].
+    /// TrueType points and its `ankr`; and, at an instance, whose `gvar`
+    /// gives the vectors' scalars and moves those points. See
+    /// [`Kerx::with_face`].
     face: Option<&'a Sfnt<'a>>,
+    /// The instance the table kerns at: the normalised coordinates, and how
+    /// many axes the face's design space has. See [`Kerx::at`].
+    instance: Option<(&'a [i16], usize)>,
 }
 
 impl<'a> Kerx<'a> {
@@ -246,7 +314,9 @@ impl<'a> Kerx<'a> {
     ///
     /// The table is read without its face, so an attachment subtable's
     /// control-point and anchor-point actions find no points
-    /// ([`Warning::NoControlPoints`]) until [`Kerx::with_face`] names it.
+    /// ([`Warning::NoControlPoints`]) until [`Kerx::with_face`] names it, and
+    /// at no instance, so a vector kerns by its default until [`Kerx::at`]
+    /// names one.
     #[must_use]
     pub fn parse(bytes: &'a [u8]) -> Option<Kerx<'a>> {
         let data = Bytes::new(bytes);
@@ -260,16 +330,36 @@ impl<'a> Kerx<'a> {
             version,
             count,
             face: None,
+            instance: None,
         })
     }
 
     /// The same table, its attachment subtables reading their glyphs' points
     /// from `face`: the TrueType points its `glyf` stores, and the anchor
     /// points of its `ankr` (*Attachment, format 4* in the module
-    /// documentation).
+    /// documentation); and at an instance, its `gvar` read there.
     #[must_use]
     pub const fn with_face(mut self, face: &'a Sfnt<'a>) -> Kerx<'a> {
         self.face = Some(face);
+        self
+    }
+
+    /// The same table, kerning at an instance of its face (*Variation
+    /// vectors* in the module documentation): `coordinates` are 2.14, one an
+    /// axis in `fvar`'s order, after `avar` — the coordinates
+    /// `Shaper::with_coordinates` takes — in a design space of `axes` axes,
+    /// and an axis past the end of the slice is at its default. At an
+    /// instance a vector kerns by its default and its deltas scaled by the
+    /// shared tuples of the face's `gvar`, and an attachment's control points
+    /// are its glyphs' points as that `gvar` moves them, which needs the face
+    /// [`Kerx::with_face`] names. `None`, or no axes, is the face as it
+    /// stands: each vector's default, each glyph's stored points.
+    #[must_use]
+    pub const fn at(mut self, coordinates: Option<&'a [i16]>, axes: usize) -> Kerx<'a> {
+        self.instance = match coordinates {
+            Some(coordinates) if axes > 0 => Some((coordinates, axes)),
+            _ => None,
+        };
         self
     }
 
@@ -341,13 +431,42 @@ impl<'a> Kerx<'a> {
     /// a vertical one is refused by name there, and a horizontal one is not
     /// for it. The attachments format 4 records are resolved once every
     /// subtable has run, the run back in its own order
-    /// ([`Buffer::propagate_attachments`]).
+    /// ([`Buffer::propagate_attachments`]). At the instance [`Kerx::at`]
+    /// names, a subtable of vectors kerns by them there, and an attachment's
+    /// control points are the ones `gvar` moves there.
     pub fn run(&self, buffer: &mut Buffer, limits: &Limits) -> Vec<Warning> {
         let direction = buffer.direction();
         let rtl = direction == Direction::RightToLeft;
         let vertical = direction.is_vertical();
         let (subtables, mut warnings) = self.subtables(limits);
-        let mut points = GlyphPoints::new(self.face);
+        let instance = if vertical {
+            None
+        } else {
+            self.instance(&subtables, &mut warnings)
+        };
+        let along = |subtable: &&KerxSubtable<'a>| subtable.coverage & KERX_VERTICAL == 0;
+        let holds_vectors = subtables
+            .iter()
+            .filter(along)
+            .any(|subtable| self.width(subtable).is_some());
+        let mut vectors = match &instance {
+            Some(instance) if holds_vectors => Vectors::at(instance, limits, &mut warnings),
+            _ => Vectors::none(limits),
+        };
+        let attaches = subtables
+            .iter()
+            .filter(along)
+            .any(|subtable| subtable.format() == 4);
+        let mut points = GlyphPoints::new(
+            self.face,
+            instance.filter(|_| attaches).map(|instance| Moved {
+                gvar: instance.gvar,
+                location: instance.location,
+                left: limits.max_variation_reads,
+                refused: false,
+                spent: false,
+            }),
+        );
         if rtl {
             buffer.reverse();
         }
@@ -362,24 +481,28 @@ impl<'a> Kerx<'a> {
             if vertical {
                 continue;
             }
-            // "The value of the tupleCount field does not affect the
-            // interpretation of a type 4 'kerx' subtable."
-            if self.version >= 4 && subtable.tuple_count > 0 && subtable.format() != 4 {
-                warnings.push(Warning::VariationKerningNotRun { site });
-                continue;
-            }
             let cross = subtable.coverage & CROSS_STREAM != 0;
+            let mut values = Values {
+                width: self.width(subtable),
+                vectors: &mut vectors,
+            };
             let outcome = match subtable.format() {
-                0 => Pairs::parse(subtable.bytes)
-                    .map(|table| kern_pairs(&table, buffer, cross, site, &mut warnings))
+                0 => Pairs::parse(subtable.bytes, values.width.is_some())
+                    .map(|table| {
+                        kern_pairs(&table, buffer, cross, site, &mut values, &mut warnings)
+                    })
                     .map_err(|refused| refused.warning(site)),
-                1 => kern_contextually(subtable, buffer, limits, site, &mut warnings),
-                2 => ClassArray::parse(subtable.bytes)
-                    .map(|table| kern_pairs(&table, buffer, cross, site, &mut warnings))
+                1 => kern_contextually(subtable, buffer, limits, site, &mut values, &mut warnings),
+                2 => ClassArray::parse(subtable.bytes, values.width.is_some())
+                    .map(|table| {
+                        kern_pairs(&table, buffer, cross, site, &mut values, &mut warnings)
+                    })
                     .map_err(|refused| refused.warning(site)),
                 4 => attach(subtable, buffer, limits, site, &mut points, &mut warnings),
-                6 => IndexArray::parse(subtable.bytes)
-                    .map(|table| kern_pairs(&table, buffer, cross, site, &mut warnings))
+                6 => IndexArray::parse(subtable.bytes, values.width.is_some())
+                    .map(|table| {
+                        kern_pairs(&table, buffer, cross, site, &mut values, &mut warnings)
+                    })
                     .map_err(|refused| refused.warning(site)),
                 kind => Err(Refused::Format(kind).warning(site)),
             };
@@ -391,8 +514,169 @@ impl<'a> Kerx<'a> {
             buffer.reverse();
         }
         buffer.propagate_attachments();
+        warnings.append(&mut points.warnings);
         dedup(warnings)
     }
+
+    /// How many values a vector of `subtable` holds, its `tupleCount`, where
+    /// it is a subtable of vectors: of a version-4 table, its `tupleCount`
+    /// above 0, and of any format but 4 — "The value of the tupleCount field
+    /// does not affect the interpretation of a type 4 'kerx' subtable", and
+    /// "The subtable's tupleCount will be ignored if the 'kerx' table version
+    /// is less than 4".
+    fn width(&self, subtable: &KerxSubtable<'_>) -> Option<u32> {
+        (self.version >= 4 && subtable.tuple_count > 0 && subtable.format() != 4)
+            .then_some(subtable.tuple_count)
+    }
+
+    /// The instance a run along a line kerns at, where one of `subtables`
+    /// reads the face's `gvar` there — a subtable of vectors, whose deltas
+    /// its shared tuples scale, or an attachment, whose control points it
+    /// moves: the `gvar` read for the face's axes and the coordinates as a
+    /// location. `None` at no instance, for a table read without its face
+    /// or a face carrying no `gvar`, which kern by the defaults, and for a
+    /// `gvar` the variation reader refuses, which is named.
+    fn instance(
+        &self,
+        subtables: &[KerxSubtable<'a>],
+        warnings: &mut Vec<Warning>,
+    ) -> Option<Instance<'a>> {
+        let (coordinates, axes) = self.instance?;
+        let reads = subtables.iter().any(|subtable| {
+            subtable.coverage & KERX_VERTICAL == 0
+                && (subtable.format() == 4 || self.width(subtable).is_some())
+        });
+        if !reads {
+            return None;
+        }
+        let table = self.face?.table(GVAR.0)?;
+        // `fvar`'s axes are under `MAX_AXES`, inside sixteen bits; a static
+        // instance's coordinates are too.
+        let count = u16::try_from(axes).unwrap_or(u16::MAX);
+        match Gvar::parse(table, count) {
+            Ok(gvar) => Some(Instance {
+                gvar,
+                location: Location::new(coordinates.to_vec()),
+                axes,
+            }),
+            Err(error) => {
+                warnings.push(Warning::VariationDataRefused { table: GVAR, error });
+                None
+            }
+        }
+    }
+}
+
+/// The instance a run kerns at: the face's `gvar`, read for its axes, and
+/// the location.
+struct Instance<'a> {
+    gvar: Gvar<'a>,
+    location: Location,
+    axes: usize,
+}
+
+/// What a run reads a table's vectors with (*Variation vectors* in the
+/// module documentation): each of `gvar`'s shared tuples' scalars at the
+/// run's instance, and what is left of the allowance the vectors are read
+/// under.
+struct Vectors {
+    /// Each shared tuple's scalar, in `gvar`'s order: none at no instance,
+    /// for a face with no `gvar` this crate reads, and where the scalars
+    /// would pass the allowance.
+    scalars: Vec<Fixed>,
+    /// What is left of [`Limits::max_variation_reads`].
+    left: u32,
+    /// Whether the allowance ran out, which is named once.
+    spent: bool,
+}
+
+impl Vectors {
+    /// No instance: every vector kerns by its default.
+    const fn none(limits: &Limits) -> Vectors {
+        Vectors {
+            scalars: Vec::new(),
+            left: limits.max_variation_reads,
+            spent: false,
+        }
+    }
+
+    /// The scalars of `instance`'s shared tuples, each read as a peak whose
+    /// region is the one it implies and evaluated by the numeric model, each
+    /// axis of each tuple charged one; past the allowance there are none, and
+    /// the allowance is named ([`Warning::VariationBudgetExceeded`]).
+    fn at(instance: &Instance<'_>, limits: &Limits, warnings: &mut Vec<Warning>) -> Vectors {
+        let mut out = Vectors::none(limits);
+        let shared = instance.gvar.shared_tuples();
+        let axes = u32::try_from(instance.axes).unwrap_or(u32::MAX);
+        if !out.charge(u32::from(shared.len()).saturating_mul(axes), warnings) {
+            return out;
+        }
+        out.scalars = (0..shared.len())
+            .map(|index| {
+                shared.get(index).map_or(Fixed::ZERO, |peak| {
+                    let region: Vec<RegionAxis> = peak
+                        .iter()
+                        .map(|peak| RegionAxis::from_peak(*peak))
+                        .collect();
+                    region_scalar(&region, &instance.location)
+                })
+            })
+            .collect();
+        out
+    }
+
+    /// Spends `cost` of what is left, naming the allowance once where it is
+    /// not there.
+    fn charge(&mut self, cost: u32, warnings: &mut Vec<Warning>) -> bool {
+        if self.spent {
+            return false;
+        }
+        if let Some(rest) = self.left.checked_sub(cost) {
+            self.left = rest;
+            return true;
+        }
+        self.left = 0;
+        self.spent = true;
+        warnings.push(Warning::VariationBudgetExceeded { table: KERX });
+        false
+    }
+
+    /// What `vector`, a vector of `width` values, kerns by: its default plus
+    /// each delta the shared tuples have a place for times that tuple's
+    /// scalar, summed in 16.16 and rounded once, a half rounding toward +∞,
+    /// and held to the `i32` range; its default alone where the allowance
+    /// has run out. `None` where a value it is read for lies past the
+    /// subtable.
+    fn value(&mut self, vector: Bytes<'_>, width: u32, warnings: &mut Vec<Warning>) -> Option<i32> {
+        let default = vector.i16(0)?;
+        let deltas = usize::try_from(width.saturating_sub(1))
+            .unwrap_or(usize::MAX)
+            .min(self.scalars.len());
+        let mut sum = Fixed::from_int(i32::from(default));
+        // Fewer deltas than shared tuples, so under sixteen bits.
+        let cost = u32::try_from(deltas).unwrap_or(u32::MAX);
+        if deltas > 0 && self.charge(cost, warnings) {
+            for (place, scalar) in self.scalars.iter().take(deltas).enumerate() {
+                let delta = place
+                    .checked_add(1)
+                    .and_then(|value| value.checked_mul(2))
+                    .and_then(|at| vector.i16(at))?;
+                sum = sum.saturating_add(scalar.scaled(i32::from(delta)));
+            }
+        }
+        let rounded = sum.round();
+        Some(i32::try_from(rounded).unwrap_or(if rounded < 0 { i32::MIN } else { i32::MAX }))
+    }
+}
+
+/// How one subtable's cells and value lists are read: as values, or, in a
+/// subtable of vectors, as vectors of `width` values each, read at the run's
+/// instance by `vectors`.
+struct Values<'v> {
+    /// The values a vector holds, the subtable's `tupleCount`, where it is a
+    /// subtable of vectors.
+    width: Option<u32>,
+    vectors: &'v mut Vectors,
 }
 
 /// Where in `kerx` subtable `index` stands: chain 0, a table without chains.
@@ -493,46 +777,81 @@ impl From<LookupError> for Refused {
 
 /// What a pair format's table says of one pair.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Cell {
-    /// No kerning: the table does not hold the pair.
+enum Cell<'a> {
+    /// No kerning: the table does not hold the pair, or names no vector for
+    /// it.
     Absent,
     /// The value, in font units.
     Value(i32),
+    /// In a subtable of vectors, the pair's vector: the bytes from its first
+    /// value on.
+    Vector(Bytes<'a>),
     /// The table's values point past it.
     Malformed,
 }
 
 /// A pair format: the cell for a left glyph and a right one.
 trait PairTable {
-    fn cell(&self, left: u16, right: u16) -> Cell;
+    fn cell(&self, left: u16, right: u16) -> Cell<'_>;
+}
+
+/// The cell a subtable of vectors holds where a value would be: the vector
+/// `offset` bytes into `base`, the bytes a format measures its offsets from;
+/// none where the offset is zero and the base the subtable, whose own header
+/// an offset of zero would name; malformed past the subtable.
+fn vector_at(base: Bytes<'_>, offset: u32, subtable: bool) -> Cell<'_> {
+    if offset == 0 && subtable {
+        return Cell::Absent;
+    }
+    usize::try_from(offset)
+        .ok()
+        .and_then(|offset| base.at(offset))
+        .map_or(Cell::Malformed, Cell::Vector)
 }
 
 /// Kerns each pair of neighbours of `buffer`, in layout order, by `table`: the
-/// left glyph's advance, or the right glyph's `y_offset` across the line.
+/// left glyph's advance, or the right glyph's `y_offset` across the line, by
+/// the pair's value, or its vector's at the run's instance.
 fn kern_pairs<T: PairTable>(
     table: &T,
     buffer: &mut Buffer,
     cross: bool,
     site: Site,
+    values: &mut Values<'_>,
     warnings: &mut Vec<Warning>,
 ) {
     for at in 1..buffer.len() {
         let (Some(left), Some(right)) = (buffer.glyph_id(at - 1), buffer.glyph_id(at)) else {
             continue;
         };
-        match table.cell(left, right) {
-            Cell::Absent | Cell::Value(0) => {}
-            Cell::Value(value) => {
-                let (moved, field) = if cross { (at, true) } else { (at - 1, false) };
-                if let Some(glyph) = buffer.glyph_mut(moved) {
-                    if field {
-                        glyph.y_offset = glyph.y_offset.saturating_add(value);
-                    } else {
-                        glyph.x_advance = glyph.x_advance.saturating_add(value);
+        let value = match table.cell(left, right) {
+            Cell::Absent => continue,
+            Cell::Value(value) => value,
+            Cell::Vector(vector) => {
+                let width = values.width.unwrap_or(1);
+                match values.vectors.value(vector, width, warnings) {
+                    Some(value) => value,
+                    None => {
+                        note(warnings, Warning::MalformedAatSubtable { site });
+                        continue;
                     }
                 }
             }
-            Cell::Malformed => note(warnings, Warning::MalformedAatSubtable { site }),
+            Cell::Malformed => {
+                note(warnings, Warning::MalformedAatSubtable { site });
+                continue;
+            }
+        };
+        if value == 0 {
+            continue;
+        }
+        let (moved, field) = if cross { (at, true) } else { (at - 1, false) };
+        if let Some(glyph) = buffer.glyph_mut(moved) {
+            if field {
+                glyph.y_offset = glyph.y_offset.saturating_add(value);
+            } else {
+                glyph.x_advance = glyph.x_advance.saturating_add(value);
+            }
         }
     }
 }
@@ -541,15 +860,18 @@ fn kern_pairs<T: PairTable>(
 struct Pairs<'a> {
     pairs: Bytes<'a>,
     count: usize,
+    /// In a subtable of vectors, the subtable, which a pair's offset is
+    /// measured from.
+    vectors: Option<Bytes<'a>>,
 }
 
 impl<'a> Pairs<'a> {
     /// Reads the pairs after the subtable's header, as many as `nPairs`
-    /// says and the subtable holds.
-    fn parse(subtable: &'a [u8]) -> Result<Pairs<'a>, Refused> {
-        let body = Bytes::new(subtable)
-            .at(SUBTABLE_HEADER)
-            .ok_or(Refused::Malformed)?;
+    /// says and the subtable holds, each value an offset to its vector where
+    /// the subtable holds `vectors`.
+    fn parse(subtable: &'a [u8], vectors: bool) -> Result<Pairs<'a>, Refused> {
+        let whole = Bytes::new(subtable);
+        let body = whole.at(SUBTABLE_HEADER).ok_or(Refused::Malformed)?;
         let claimed = usize::try_from(body.u32(0).ok_or(Refused::Malformed)?)
             .map_err(|_| Refused::Malformed)?;
         let pairs = body.at(PAIRS_HEADER).ok_or(Refused::Malformed)?;
@@ -557,6 +879,7 @@ impl<'a> Pairs<'a> {
         Ok(Pairs {
             pairs,
             count: claimed.min(room),
+            vectors: vectors.then_some(whole),
         })
     }
 
@@ -570,7 +893,7 @@ impl<'a> Pairs<'a> {
 }
 
 impl PairTable for Pairs<'_> {
-    fn cell(&self, left: u16, right: u16) -> Cell {
+    fn cell(&self, left: u16, right: u16) -> Cell<'_> {
         let wanted = (u32::from(left) << 16) | u32::from(right);
         let (mut low, mut high) = (0usize, self.count);
         while low < high {
@@ -584,11 +907,17 @@ impl PairTable for Pairs<'_> {
         if low >= self.count || self.key(low) != Some(wanted) {
             return Cell::Absent;
         }
-        let value = low
+        let Some(value) = low
             .checked_mul(PAIR)
             .and_then(|at| at.checked_add(4))
-            .and_then(|at| self.pairs.i16(at));
-        value.map_or(Cell::Malformed, |value| Cell::Value(i32::from(value)))
+            .and_then(|at| self.pairs.u16(at))
+        else {
+            return Cell::Malformed;
+        };
+        match self.vectors {
+            Some(subtable) => vector_at(subtable, u32::from(value), true),
+            None => Cell::Value(i32::from(i16::from_be_bytes(value.to_be_bytes()))),
+        }
     }
 }
 
@@ -598,12 +927,15 @@ struct ClassArray<'a> {
     left: Lookup<'a>,
     right: Lookup<'a>,
     array: usize,
+    /// Whether each cell is an offset from the subtable's start to a vector.
+    vectors: bool,
 }
 
 impl<'a> ClassArray<'a> {
     /// Reads the header after the subtable's: `rowWidth`, and the offsets of
-    /// the two class tables and the array from the subtable's start.
-    fn parse(subtable: &'a [u8]) -> Result<ClassArray<'a>, Refused> {
+    /// the two class tables and the array from the subtable's start; each
+    /// cell an offset to its vector where the subtable holds `vectors`.
+    fn parse(subtable: &'a [u8], vectors: bool) -> Result<ClassArray<'a>, Refused> {
         let data = Bytes::new(subtable);
         let offset = |at: usize| -> Result<usize, Refused> {
             data.u32(at)
@@ -622,20 +954,27 @@ impl<'a> ClassArray<'a> {
             left: lookup(SUBTABLE_HEADER + 4)?,
             right: lookup(SUBTABLE_HEADER + 8)?,
             array: offset(SUBTABLE_HEADER + 12)?,
+            vectors,
         })
     }
 }
 
 impl PairTable for ClassArray<'_> {
-    fn cell(&self, left: u16, right: u16) -> Cell {
+    fn cell(&self, left: u16, right: u16) -> Cell<'_> {
         let row = usize::from(self.left.value16(left).unwrap_or(0));
         let column = usize::from(self.right.value16(right).unwrap_or(0));
         let at = self
             .array
             .checked_add(row)
             .and_then(|at| at.checked_add(column));
-        at.and_then(|at| self.subtable.i16(at))
-            .map_or(Cell::Malformed, |value| Cell::Value(i32::from(value)))
+        let Some(value) = at.and_then(|at| self.subtable.u16(at)) else {
+            return Cell::Malformed;
+        };
+        if self.vectors {
+            vector_at(self.subtable, u32::from(value), true)
+        } else {
+            Cell::Value(i32::from(i16::from_be_bytes(value.to_be_bytes())))
+        }
     }
 }
 
@@ -646,13 +985,18 @@ struct IndexArray<'a> {
     array: Bytes<'a>,
     cells: u64,
     long: bool,
+    /// In a subtable of vectors, the kerning vectors, which each cell's
+    /// offset is measured from.
+    vectors: Option<Bytes<'a>>,
 }
 
 impl<'a> IndexArray<'a> {
     /// Reads the header after the subtable's: `flags`, `rowCount`,
     /// `columnCount`, and the offsets of the two index tables and the array
-    /// from the subtable's start.
-    fn parse(subtable: &'a [u8]) -> Result<IndexArray<'a>, Refused> {
+    /// from the subtable's start; and, where the subtable holds `vectors`,
+    /// the offset of the kerning vectors after them, each cell an offset
+    /// into them.
+    fn parse(subtable: &'a [u8], vectors: bool) -> Result<IndexArray<'a>, Refused> {
         let data = Bytes::new(subtable);
         let flags = data.u32(SUBTABLE_HEADER).ok_or(Refused::Malformed)?;
         let rows = data.u16(SUBTABLE_HEADER + 4).ok_or(Refused::Malformed)?;
@@ -674,12 +1018,17 @@ impl<'a> IndexArray<'a> {
             array: section(SUBTABLE_HEADER + 16)?,
             cells: u64::from(rows) * u64::from(columns),
             long,
+            vectors: if vectors {
+                Some(section(KERNING_VECTORS)?)
+            } else {
+                None
+            },
         })
     }
 }
 
 impl PairTable for IndexArray<'_> {
-    fn cell(&self, left: u16, right: u16) -> Cell {
+    fn cell(&self, left: u16, right: u16) -> Cell<'_> {
         let row = self.rows.value(left).unwrap_or(0);
         let column = self.columns.value(right).unwrap_or(0);
         let Some(index) = row.checked_add(column).filter(|index| *index < self.cells) else {
@@ -688,18 +1037,28 @@ impl PairTable for IndexArray<'_> {
         let Ok(index) = usize::try_from(index) else {
             return Cell::Malformed;
         };
-        let value = if self.long {
-            index
-                .checked_mul(4)
-                .and_then(|at| self.array.u32(at))
-                .map(|value| i32::from_be_bytes(value.to_be_bytes()))
+        // The cell's bits, two bytes or four: a signed value, or in a
+        // subtable of vectors an unsigned offset.
+        let bits = if self.long {
+            index.checked_mul(4).and_then(|at| self.array.u32(at))
         } else {
             index
                 .checked_mul(2)
-                .and_then(|at| self.array.i16(at))
-                .map(i32::from)
+                .and_then(|at| self.array.u16(at))
+                .map(u32::from)
         };
-        value.map_or(Cell::Malformed, Cell::Value)
+        let Some(bits) = bits else {
+            return Cell::Malformed;
+        };
+        match self.vectors {
+            Some(vectors) => vector_at(vectors, bits, false),
+            None if self.long => Cell::Value(i32::from_be_bytes(bits.to_be_bytes())),
+            None => {
+                // Two bytes were read, so the high half is zero.
+                let short = u16::try_from(bits).unwrap_or(0);
+                Cell::Value(i32::from(i16::from_be_bytes(short.to_be_bytes())))
+            }
+        }
     }
 }
 
@@ -718,6 +1077,7 @@ fn kern_contextually(
     buffer: &mut Buffer,
     limits: &Limits,
     site: Site,
+    values: &mut Values<'_>,
     warnings: &mut Vec<Warning>,
 ) -> Result<(), Warning> {
     let body = subtable
@@ -733,7 +1093,7 @@ fn kern_contextually(
         return Ok(());
     }
     let data = Bytes::new(body);
-    let values = data
+    let table_of_values = data
         .u32(VALUE_TABLE)
         .and_then(|offset| usize::try_from(offset).ok())
         .and_then(|offset| data.at(offset))
@@ -761,50 +1121,88 @@ fn kern_contextually(
             }
             let first = entry.field(0).unwrap_or(NO_VALUES);
             if first != NO_VALUES {
-                pop_values(values, first, &mut stack, buffer, cross, site, warnings);
+                let list = List {
+                    table: table_of_values,
+                    first,
+                    cross,
+                    site,
+                };
+                pop_values(&list, &mut stack, buffer, values, warnings);
             }
             Ok(())
         };
     table.run(buffer, traversal, limits, site, &mut act)
 }
 
-/// Kerns the glyphs on `stack` by the value list starting at value `first`:
-/// each value pops one glyph and is added to its advance, or across the line
-/// to its `y_offset`, until the list's `0xFFFF`. A value with no glyph to pop
-/// ends the list, named ([`Warning::KerningStackEmpty`]), as does one the
-/// value table does not hold, named as malformed; a list is bounded by the
-/// stack, its eight glyphs and the end.
-fn pop_values(
-    values: Bytes<'_>,
+/// A format 1 value list: the value table, the index of its first value in
+/// it, and how its values move their glyphs.
+struct List<'a> {
+    /// The kerning value array, from its first value.
+    table: Bytes<'a>,
+    /// The index of the list's first value, in the array's 16-bit values.
     first: u16,
+    /// Whether the values move their glyphs across the line.
+    cross: bool,
+    /// The subtable.
+    site: Site,
+}
+
+/// Kerns the glyphs on `stack` by `list`: each value pops one glyph and is
+/// added to its advance, or across the line to its `y_offset`, until the
+/// list's `0xFFFF`. In a subtable of vectors each is a vector of `values`'
+/// width, read at the run's instance, the end the single `0xFFFF`. A value
+/// with no glyph to pop ends the list, named ([`Warning::KerningStackEmpty`]),
+/// as does one the value table does not hold, named as malformed; a list is
+/// bounded by the stack, its eight glyphs and the end.
+fn pop_values(
+    list: &List<'_>,
     stack: &mut Vec<usize>,
     buffer: &mut Buffer,
-    cross: bool,
-    site: Site,
+    values: &mut Values<'_>,
     warnings: &mut Vec<Warning>,
 ) {
-    let mut index = usize::from(first);
+    let malformed = Warning::MalformedAatSubtable { site: list.site };
+    // A value is one 16-bit value of the array, and a vector its width of
+    // them.
+    let step = values
+        .width
+        .map_or(1, |width| usize::try_from(width).unwrap_or(usize::MAX));
+    let mut index = usize::from(list.first);
     loop {
-        let Some(raw) = index.checked_mul(2).and_then(|at| values.u16(at)) else {
-            note(warnings, Warning::MalformedAatSubtable { site });
+        let Some(raw) = index.checked_mul(2).and_then(|at| list.table.u16(at)) else {
+            note(warnings, malformed);
             return;
         };
         if raw == END_OF_VALUES {
             return;
         }
-        let Some(at) = stack.pop() else {
-            note(warnings, Warning::KerningStackEmpty { site });
+        if stack.is_empty() {
+            note(warnings, Warning::KerningStackEmpty { site: list.site });
+            return;
+        }
+        let value = match values.width {
+            None => Some(i32::from(i16::from_be_bytes(raw.to_be_bytes()))),
+            Some(width) => index
+                .checked_mul(2)
+                .and_then(|at| list.table.at(at))
+                .and_then(|vector| values.vectors.value(vector, width, warnings)),
+        };
+        let Some(value) = value else {
+            note(warnings, malformed);
             return;
         };
-        let value = i32::from(i16::from_be_bytes(raw.to_be_bytes()));
+        // The stack holds a glyph: it was asked above.
+        let Some(at) = stack.pop() else {
+            return;
+        };
         if let Some(glyph) = buffer.glyph_mut(at) {
-            if cross {
+            if list.cross {
                 glyph.y_offset = glyph.y_offset.saturating_add(value);
             } else {
                 glyph.x_advance = glyph.x_advance.saturating_add(value);
             }
         }
-        index = match index.checked_add(1) {
+        index = match index.checked_add(step) {
             Some(next) => next,
             None => return,
         };
@@ -957,9 +1355,13 @@ fn place(
 
 /// Where an attachment subtable's actions find their points, for one run of
 /// a table: the face's TrueType points, each glyph's read once while the
-/// points kept stay under [`POINTS_KEPT`], and its `ankr`, read once.
+/// points kept stay under [`POINTS_KEPT`] — at the run's instance, as `gvar`
+/// moves them there — and its `ankr`, read once.
 struct GlyphPoints<'a> {
     face: Option<&'a Sfnt<'a>>,
+    /// Where the run is at an instance and the face carries a `gvar`, what
+    /// moves its glyphs' TrueType points there.
+    moved: Option<Moved<'a>>,
     /// Each glyph's points read so far, `None` where they cannot be numbered.
     outlines: BTreeMap<u16, Option<Vec<[i32; 2]>>>,
     /// How many points `outlines` holds.
@@ -967,15 +1369,73 @@ struct GlyphPoints<'a> {
     /// The face's `ankr`, once asked for: `None` where it carries none, and
     /// `Some(None)` where it carries one this crate cannot read.
     ankr: Option<Option<Option<Ankr<'a>>>>,
+    /// What moving the points refused or ran out of, each once.
+    warnings: Vec<Warning>,
+}
+
+/// What moves a face's TrueType points at a run's instance: its `gvar` and
+/// the location, and what is left of the allowance their point deltas are
+/// read under.
+struct Moved<'a> {
+    gvar: Gvar<'a>,
+    location: Location,
+    /// What is left of [`Limits::max_variation_reads`].
+    left: u32,
+    /// Whether a refusal has been named.
+    refused: bool,
+    /// Whether the allowance ran out.
+    spent: bool,
+}
+
+impl Moved<'_> {
+    /// `glyph`'s points as `gvar` moves them at the location
+    /// (`glyf::points_at`), charged the point deltas it decoded; its stored
+    /// points where `gvar` refuses the glyph — named, the first of a run — or
+    /// the allowance is spent, named once.
+    fn points(
+        &mut self,
+        face: &Sfnt<'_>,
+        glyph: u16,
+        warnings: &mut Vec<Warning>,
+    ) -> Option<Vec<[i32; 2]>> {
+        if self.spent {
+            return glyf::points(face, glyph);
+        }
+        let (points, work) = glyf::points_at_counted(face, glyph, Some(&self.gvar), &self.location);
+        match u32::try_from(work)
+            .ok()
+            .and_then(|work| self.left.checked_sub(work))
+        {
+            Some(left) => self.left = left,
+            None => {
+                self.left = 0;
+                self.spent = true;
+                warnings.push(Warning::VariationBudgetExceeded { table: GVAR });
+                return glyf::points(face, glyph);
+            }
+        }
+        match points {
+            Ok(points) => points,
+            Err(error) => {
+                if !self.refused {
+                    self.refused = true;
+                    warnings.push(Warning::VariationDataRefused { table: GVAR, error });
+                }
+                glyf::points(face, glyph)
+            }
+        }
+    }
 }
 
 impl<'a> GlyphPoints<'a> {
-    fn new(face: Option<&'a Sfnt<'a>>) -> GlyphPoints<'a> {
+    fn new(face: Option<&'a Sfnt<'a>>, moved: Option<Moved<'a>>) -> GlyphPoints<'a> {
         GlyphPoints {
             face,
+            moved,
             outlines: BTreeMap::new(),
             kept: 0,
             ankr: None,
+            warnings: Vec::new(),
         }
     }
 
@@ -1014,7 +1474,10 @@ impl<'a> GlyphPoints<'a> {
                 .and_then(|all| all.get(usize::from(number)))
                 .copied(),
             None => {
-                let read = glyf::points(face, glyph);
+                let read = match self.moved.as_mut() {
+                    Some(moved) => moved.points(face, glyph, &mut self.warnings),
+                    None => glyf::points(face, glyph),
+                };
                 let point = read
                     .as_ref()
                     .and_then(|all| all.get(usize::from(number)))
@@ -1041,10 +1504,15 @@ impl<'a> GlyphPoints<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{pop_values, Cell, ClassArray, IndexArray, PairTable, Pairs, Refused};
+    use super::{
+        pop_values, vector_at, Cell, ClassArray, IndexArray, List, PairTable, Pairs, Refused,
+        Values, Vectors,
+    };
     use crate::buffer::Buffer;
+    use crate::limits::Limits;
     use crate::read::Bytes;
     use crate::Warning;
+    use tinker_pdf_font::variation::Fixed;
 
     fn u16s(values: &[u16]) -> Vec<u8> {
         values.iter().flat_map(|v| v.to_be_bytes()).collect()
@@ -1062,6 +1530,42 @@ mod tests {
         out
     }
 
+    /// Pops `stack` by the value list starting at value `first` of `table`,
+    /// read as values, at no instance.
+    fn pop(
+        table: Bytes<'_>,
+        first: u16,
+        cross: bool,
+        stack: &mut Vec<usize>,
+        buffer: &mut Buffer,
+        warnings: &mut Vec<Warning>,
+    ) {
+        let mut vectors = Vectors::none(&Limits::DEFAULT);
+        let mut values = Values {
+            width: None,
+            vectors: &mut vectors,
+        };
+        let list = List {
+            table,
+            first,
+            cross,
+            site: super::site(0),
+        };
+        pop_values(&list, stack, buffer, &mut values, warnings);
+    }
+
+    /// Vectors read at an instance whose shared tuples' scalars are
+    /// `scalars`, in 16.16, under an allowance of `reads`.
+    fn at_scalars(scalars: &[i64], reads: u32) -> Vectors {
+        let limits = Limits {
+            max_variation_reads: reads,
+            ..Limits::DEFAULT
+        };
+        let mut vectors = Vectors::none(&limits);
+        vectors.scalars = scalars.iter().map(|bits| Fixed::from_bits(*bits)).collect();
+        vectors
+    }
+
     /// Format 0 bisects its ordered pairs by the key the two glyphs make,
     /// a pair it does not hold answering nothing, and reads no more pairs
     /// than the subtable holds whatever `nPairs` claims.
@@ -1073,7 +1577,7 @@ mod tests {
             body.extend(value.to_be_bytes());
         }
         let bytes = subtable(0, &body);
-        let table = Pairs::parse(&bytes).expect("readable");
+        let table = Pairs::parse(&bytes, false).expect("readable");
         assert_eq!(table.count, 4, "the four pairs held, not the 400 claimed");
         assert_eq!(table.cell(1, 2), Cell::Value(-10));
         assert_eq!(table.cell(1, 5), Cell::Value(20));
@@ -1083,7 +1587,7 @@ mod tests {
             assert_eq!(table.cell(left, right), Cell::Absent, "{left} {right}");
         }
         assert_eq!(
-            Pairs::parse(&subtable(0, &[0, 0])).err(),
+            Pairs::parse(&subtable(0, &[0, 0]), false).err(),
             Some(Refused::Malformed)
         );
     }
@@ -1108,7 +1612,7 @@ mod tests {
         body.extend((-55i16).to_be_bytes());
         let bytes = subtable(2, &body);
         assert_eq!(bytes.len(), 68);
-        let table = ClassArray::parse(&bytes).expect("readable");
+        let table = ClassArray::parse(&bytes, false).expect("readable");
         assert_eq!(table.cell(5, 6), Cell::Value(-55));
         assert_eq!(table.cell(5, 9), Cell::Value(0), "column 0");
         assert_eq!(table.cell(9, 6), Cell::Value(0), "row 0");
@@ -1153,7 +1657,7 @@ mod tests {
             body.extend(columns);
             body.extend(array);
             let bytes = subtable(6, &body);
-            let table = IndexArray::parse(&bytes).expect("readable");
+            let table = IndexArray::parse(&bytes, false).expect("readable");
             assert_eq!(table.cell(3, 4), Cell::Value(-70), "size {size}");
             assert_eq!(table.cell(3, 9), Cell::Value(0), "size {size}");
             assert_eq!(table.cell(9, 4), Cell::Value(0), "size {size}");
@@ -1174,29 +1678,13 @@ mod tests {
         let mut buffer = Buffer::from_glyphs(&[1, 2, 3]);
         let mut stack: Vec<usize> = vec![0, 1, 2];
         let mut warnings: Vec<Warning> = Vec::new();
-        pop_values(
-            values,
-            0,
-            &mut stack,
-            &mut buffer,
-            false,
-            site,
-            &mut warnings,
-        );
+        pop(values, 0, false, &mut stack, &mut buffer, &mut warnings);
         let advances: Vec<i32> = buffer.glyphs().iter().map(|g| g.x_advance).collect();
         assert_eq!(advances, vec![0, -20, 10], "the top popped first");
         assert_eq!(stack, vec![0], "the list's two values popped two");
         assert!(warnings.is_empty(), "{warnings:?}");
         // Across the line: 7 pops glyph 0, and 8 finds the stack empty.
-        pop_values(
-            values,
-            3,
-            &mut stack,
-            &mut buffer,
-            true,
-            site,
-            &mut warnings,
-        );
+        pop(values, 3, true, &mut stack, &mut buffer, &mut warnings);
         assert_eq!(buffer.glyphs()[0].y_offset, 7);
         assert_eq!(buffer.glyphs()[0].x_advance, 0);
         assert!(stack.is_empty());
@@ -1205,15 +1693,7 @@ mod tests {
         // on the stack is neither kerned nor popped.
         let mut held: Vec<usize> = vec![1];
         for _ in 0..2 {
-            pop_values(
-                values,
-                9,
-                &mut held,
-                &mut buffer,
-                false,
-                site,
-                &mut warnings,
-            );
+            pop(values, 9, false, &mut held, &mut buffer, &mut warnings);
         }
         assert_eq!(held, vec![1]);
         assert_eq!(buffer.glyphs()[1].x_advance, -20);
@@ -1224,5 +1704,132 @@ mod tests {
                 Warning::MalformedAatSubtable { site },
             ]
         );
+    }
+
+    /// A vector kerns by its default plus each delta times its shared tuple's
+    /// scalar, summed in 16.16 and rounded once, a half toward +∞: 11.5 to
+    /// 12 and −11.5 to −11. A delta past the shared tuples adds nothing and is
+    /// not read, one the vector does not hold is zero, and a vector holding
+    /// fewer values than it is read for is malformed; at no instance a vector
+    /// is its default.
+    #[test]
+    fn a_vector_is_its_default_plus_its_scaled_deltas_rounded_once() {
+        let mut warnings: Vec<Warning> = Vec::new();
+        let words =
+            |values: &[i16]| -> Vec<u8> { values.iter().flat_map(|v| v.to_be_bytes()).collect() };
+        // Scalars of one half, one quarter and one.
+        let mut vectors = at_scalars(&[32_768, 16_384, 65_536], 1_000);
+        let mut value = |vector: &[i16], width: u32| {
+            let bytes = words(vector);
+            vectors.value(Bytes::new(&bytes), width, &mut warnings)
+        };
+        assert_eq!(
+            value(&[100, 5, -10, 7], 4),
+            Some(107),
+            "100 + 2.5 − 2.5 + 7"
+        );
+        assert_eq!(
+            value(&[100, 6, -10, 7], 4),
+            Some(108),
+            "100 + 3 − 2.5 + 7: 107.5"
+        );
+        assert_eq!(value(&[10, 3], 2), Some(12), "11.5");
+        assert_eq!(value(&[-10, -3], 2), Some(-11), "−11.5");
+        assert_eq!(
+            value(&[10, 3], 1),
+            Some(10),
+            "a vector of its default alone"
+        );
+        assert_eq!(
+            value(&[10, 3, 4, 1], 9),
+            Some(14),
+            "10 + 1.5 + 1 + 1, the five deltas past the tuples unread"
+        );
+        assert_eq!(value(&[10, 3], 3), None, "a second delta the vector lacks");
+        assert_eq!(value(&[], 1), None, "no default");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let mut none = Vectors::none(&Limits::DEFAULT);
+        let bytes = words(&[-40, 9, 9]);
+        assert_eq!(none.value(Bytes::new(&bytes), 3, &mut warnings), Some(-40));
+        assert_eq!(
+            none.value(Bytes::new(&bytes[..2]), 3, &mut warnings),
+            Some(-40)
+        );
+    }
+
+    /// The deltas a vector is read for are charged to the allowance: past it
+    /// a vector is its default, and the allowance is named once.
+    #[test]
+    fn a_vector_past_the_allowance_is_its_default() {
+        let mut warnings: Vec<Warning> = Vec::new();
+        let mut vectors = at_scalars(&[65_536, 65_536], 3);
+        let bytes: Vec<u8> = [10i16, 1, 2].iter().flat_map(|v| v.to_be_bytes()).collect();
+        let vector = Bytes::new(&bytes);
+        assert_eq!(vectors.value(vector, 3, &mut warnings), Some(13));
+        for _ in 0..2 {
+            assert_eq!(vectors.value(vector, 3, &mut warnings), Some(10));
+        }
+        assert_eq!(
+            warnings,
+            vec![Warning::VariationBudgetExceeded { table: super::KERX }]
+        );
+    }
+
+    /// A cell of a subtable of vectors names the vector its offset reaches:
+    /// from the subtable, where zero, which would name its header, names
+    /// none; from format 6's kerning vectors, where zero is the first; and
+    /// past the bytes, nothing a reader can use.
+    #[test]
+    fn a_cell_of_vectors_names_the_vector_its_offset_reaches() {
+        let bytes = u16s(&[1, 2, 3, 4]);
+        let base = Bytes::new(&bytes);
+        assert_eq!(vector_at(base, 0, true), Cell::Absent);
+        assert_eq!(vector_at(base, 0, false), Cell::Vector(base));
+        assert_eq!(
+            vector_at(base, 4, true),
+            base.at(4).map_or(Cell::Malformed, Cell::Vector)
+        );
+        assert_eq!(vector_at(base, 8, true), Cell::Vector(Bytes::new(&[])));
+        assert_eq!(vector_at(base, 9, false), Cell::Malformed);
+        // Format 0's pair names its vector by an offset from the subtable's
+        // start: here 34, past the header, the search fields and the pair.
+        let mut body = u32s(&[1, 6, 0, 0]);
+        body.extend(u16s(&[1, 2, 34, 77, 3]));
+        let bytes = subtable(0, &body);
+        let table = Pairs::parse(&bytes, true).expect("readable");
+        match table.cell(1, 2) {
+            Cell::Vector(vector) => assert_eq!((vector.u16(0), vector.u16(2)), (Some(77), Some(3))),
+            other => panic!("not a vector: {other:?}"),
+        }
+        assert_eq!(table.cell(2, 1), Cell::Absent);
+    }
+
+    /// A value list of vectors pops one glyph a vector, each a vector's width
+    /// of values on from the last, and ends at the single `0xFFFF`: two
+    /// vectors of three, a default and two deltas at scalars of one and one
+    /// half.
+    #[test]
+    fn a_value_list_of_vectors_steps_a_vector_at_a_time() {
+        let table = u16s(&[10, 2, 4, 0xFFF6, 0xFFFE, 6, 0xFFFF]);
+        let mut buffer = Buffer::from_glyphs(&[1, 2, 3]);
+        let mut stack: Vec<usize> = vec![0, 1, 2];
+        let mut warnings: Vec<Warning> = Vec::new();
+        let mut vectors = at_scalars(&[65_536, 32_768], 1_000);
+        let mut values = Values {
+            width: Some(3),
+            vectors: &mut vectors,
+        };
+        let list = List {
+            table: Bytes::new(&table),
+            first: 0,
+            cross: false,
+            site: super::site(0),
+        };
+        pop_values(&list, &mut stack, &mut buffer, &mut values, &mut warnings);
+        let advances: Vec<i32> = buffer.glyphs().iter().map(|g| g.x_advance).collect();
+        // 10 + 2 + 2 on the top, glyph 2; −10 − 2 + 3 on glyph 1.
+        assert_eq!(advances, vec![0, -9, 14]);
+        assert_eq!(stack, vec![0]);
+        assert!(warnings.is_empty(), "{warnings:?}");
     }
 }

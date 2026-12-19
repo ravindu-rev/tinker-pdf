@@ -267,13 +267,16 @@ pub struct Limits {
     /// readers are each table's `FeatureVariations` selection — a record, a
     /// condition and a substitution record counting one each — `GDEF`'s and
     /// `HVAR`'s item variation stores — a region's axis, a data subtable's
-    /// region index and a row's delta counting one each — and the point
-    /// deltas `gvar` decodes for a run's phantom-point advances. Each reads
-    /// under its own allowance. A record list, a condition set, a region list
-    /// and a row are lengths a face writes, and a shipped face's selection
-    /// reads a few dozen entries and its store a few thousand a run; past the
-    /// ceiling the reader stops where it stands — a selection selects no
-    /// record, a store adds nothing more — and names its table once
+    /// region index and a row's delta counting one each — the point deltas
+    /// `gvar` decodes for a run's phantom-point advances, `kerx`'s vectors —
+    /// a shared tuple's axis and a vector's delta counting one each — and
+    /// the point deltas `gvar` decodes for a `kerx` attachment's control
+    /// points. Each reads under its own allowance. A record list, a
+    /// condition set, a region list and a row are lengths a face writes, and
+    /// a shipped face's selection reads a few dozen entries and its store a
+    /// few thousand a run; past the ceiling the reader stops where it stands
+    /// — a selection selects no record, a store adds nothing more, a vector
+    /// kerns by its default — and names its table once
     /// ([`crate::Warning::VariationBudgetExceeded`]). Scaled by
     /// [`Limits::for_glyphs`].
     pub max_variation_reads: u32,

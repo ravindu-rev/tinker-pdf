@@ -1,9 +1,9 @@
 //! TrueType: the table directory, `cmap` in every format read, and `glyf`
 //! outlines and points including composites, whose recursion is the
-//! interesting part — and a variable face's: its design space, its outlines
-//! and phantom points as `gvar` moves them, and its `HVAR`, `VVAR`, `MVAR`
-//! and `cvt ` values, at its default, at each named instance and at its
-//! design space's corners.
+//! interesting part — and a variable face's: its design space, its outlines,
+//! points and phantom points as `gvar` moves them, and its `HVAR`, `VVAR`,
+//! `MVAR` and `cvt ` values, at its default, at each named instance and at
+//! its design space's corners.
 //!
 //! The face is also measured for the autohinter from its own `cmap` and
 //! outlines, and each glyph fitted by it at three sizes, as a render of a
@@ -130,6 +130,7 @@ fuzz_target!(|data: &[u8]| {
         for glyph in 0..VARIED_GLYPHS {
             let _ = glyf::outline_at(&font, glyph, gvar.as_ref(), &location);
             let _ = glyf::phantom_points_at(&font, glyph, gvar.as_ref(), &location);
+            let _ = glyf::points_at(&font, glyph, gvar.as_ref(), &location);
             if let (Some(hvar), Some(scalars)) = (&hvar, &horizontal) {
                 let _ = hvar.advance_at(&font, glyph, &location);
                 let _ = hvar.left_side_bearing_delta(glyph, scalars);

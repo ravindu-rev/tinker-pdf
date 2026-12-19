@@ -29,7 +29,9 @@
 //! [`points`] numbers a glyph's points as they are stored, a composite's
 //! through its components placed as [`outline`] places them, in integer font
 //! units and with no midpoint resolved: the points an AAT `kerx` control
-//! point names by number.
+//! point names by number. [`points_at`] numbers them at a [`Location`], each
+//! moved by its delta there as [`outline_at`] moves it and rounded to a
+//! whole unit, the points the static instance there stores.
 
 use crate::outline::{Outline, Segment};
 use crate::sfnt::Sfnt;
@@ -507,54 +509,181 @@ const MAX_POINTS: usize = 1 << 16;
 #[must_use]
 pub fn points(sfnt: &Sfnt, glyph: u16) -> Option<Vec<[i32; 2]>> {
     let mut budget = MAX_COMPONENTS;
-    glyph_points(sfnt, glyph, 0, &mut budget)
+    // With nothing to vary, nothing is refused: the result is always `Ok`.
+    glyph_points(sfnt, glyph, 0, &mut budget, None).unwrap_or(None)
+}
+
+/// A glyph's points at a location of its face's design space, in [`points`]'
+/// numbering: each simple glyph's points moved by `gvar`'s deltas there —
+/// [`Gvar::simple_deltas`], an untouched point's inferred — and each
+/// component placed by an offset at the offset plus its delta
+/// ([`Gvar::composite_deltas`]), a component placed by matching points
+/// ignoring its delta, as [`outline_at`] moves them; each moved coordinate
+/// rounded to a whole unit, a half rounding toward +∞ — `floor(v + ½)`, the
+/// numeric model's — before a composite places it. So the points are the
+/// ones the static instance [`crate::instantiate`] writes at the location
+/// stores, which [`points`] numbers there; and they are [`points`]' where
+/// `gvar` is `None` or nothing moves. A glyph of no points reads no
+/// deltas.
+///
+/// Integer arithmetic throughout, as [`points`]' is, and its bounds.
+///
+/// # Errors
+///
+/// As [`outline_at`]: a `gvar` refusal for a glyph whose points it numbers,
+/// and [`VariationError::GlyphDeltaWork`] where those glyphs pass
+/// [`crate::variation::gvar::MAX_GLYPH_DELTA_WORK`] between them. A caller
+/// takes such a glyph's points at its default.
+pub fn points_at(
+    sfnt: &Sfnt,
+    glyph: u16,
+    gvar: Option<&Gvar>,
+    location: &Location,
+) -> Result<Option<Vec<[i32; 2]>>, VariationError> {
+    points_at_counted(sfnt, glyph, gvar, location).0
+}
+
+/// What [`points_at`] answers: a glyph's points, `None` where they cannot
+/// be numbered, or the `gvar` refusal that stopped them.
+type PointsAt = Result<Option<Vec<[i32; 2]>>, VariationError>;
+
+/// [`points_at`], and the point deltas its glyphs' tables decoded, a table
+/// times its items each, as [`outline_at_counted`] counts them: what the
+/// shaper charges a run whose attachments read points at an instance.
+pub fn points_at_counted(
+    sfnt: &Sfnt,
+    glyph: u16,
+    gvar: Option<&Gvar>,
+    location: &Location,
+) -> (PointsAt, u64) {
+    let mut budget = MAX_COMPONENTS;
+    let Some(gvar) = gvar else {
+        return (glyph_points(sfnt, glyph, 0, &mut budget, None), 0);
+    };
+    let mut vary = Varying {
+        gvar,
+        location,
+        work: 0,
+    };
+    let points = glyph_points(sfnt, glyph, 0, &mut budget, Some(&mut vary));
+    (points, vary.work)
 }
 
 /// [`points`] for a glyph met at `depth`, `budget` the glyphs it may still
-/// draw.
-fn glyph_points(sfnt: &Sfnt, glyph: u16, depth: u32, budget: &mut u32) -> Option<Vec<[i32; 2]>> {
+/// number — at a location where `vary` says one, which is the only way this
+/// refuses.
+fn glyph_points(
+    sfnt: &Sfnt,
+    glyph: u16,
+    depth: u32,
+    budget: &mut u32,
+    mut vary: Option<&mut Varying>,
+) -> PointsAt {
     if depth > MAX_COMPONENT_DEPTH || *budget == 0 {
-        return None;
+        return Ok(None);
     }
     *budget -= 1;
-    let glyf = sfnt.table(TAG_GLYF)?;
-    let (start, end) = glyph_slot(sfnt, glyph)?;
+    let Some(glyf) = sfnt.table(TAG_GLYF) else {
+        return Ok(None);
+    };
+    let Some((start, end)) = glyph_slot(sfnt, glyph) else {
+        return Ok(None);
+    };
     if end <= start {
-        return Some(Vec::new());
+        return Ok(Some(Vec::new()));
     }
-    let data = glyf.get(start..end)?;
-    let contours = i16_at(data, 0)?;
+    let Some(data) = glyf.get(start..end) else {
+        return Ok(None);
+    };
+    let Some(contours) = i16_at(data, 0) else {
+        return Ok(None);
+    };
     if let Ok(contours) = usize::try_from(contours) {
         // A glyph of no contours stores no point, but its header, its
         // instruction length and its instructions all the same: data that
         // ends before them is cut short, as data ending before a point is.
         // Where there are contours, the flags read after them say as much.
         let length_at = 10 + contours * 2;
-        let instructions = usize::from(be16(data, length_at)?);
-        if data.len() < length_at + 2 + instructions {
-            return None;
+        let Some(instructions) = be16(data, length_at) else {
+            return Ok(None);
+        };
+        if data.len() < length_at + 2 + usize::from(instructions) {
+            return Ok(None);
         }
-        let parsed = parse_simple(data, contours, &mut 0)?;
-        return Some(
-            parsed
-                .xs
+        let Some(parsed) = parse_simple(data, contours, &mut 0) else {
+            return Ok(None);
+        };
+        let Some(vary) = vary.filter(|_| !parsed.xs.is_empty()) else {
+            return Ok(Some(
+                parsed
+                    .xs
+                    .iter()
+                    .zip(&parsed.ys)
+                    .map(|(x, y)| [*x, *y])
+                    .collect(),
+            ));
+        };
+        // The deltas are the raw-point form's, the phantom points after the
+        // contour points; the phantom points are not among a glyph's points.
+        let raw = parsed.into_raw(phantom_points(sfnt, glyph));
+        let deltas = vary
+            .gvar
+            .simple_deltas_charged(glyph, &raw, vary.location, &mut vary.work)?;
+        let stored = raw.contour_points();
+        return Ok(Some(
+            raw.points
                 .iter()
-                .zip(&parsed.ys)
-                .map(|(x, y)| [*x, *y])
+                .take(stored)
+                .enumerate()
+                .map(|(index, point)| {
+                    let delta = deltas.get(index).copied().unwrap_or([Fixed::ZERO; 2]);
+                    [moved(point[0], delta[0]), moved(point[1], delta[1])]
+                })
                 .collect(),
-        );
+        ));
     }
+    // At a location, a component's delta is its place among all of the
+    // composite's records, as `outline_at` reads them.
+    let deltas = match vary.as_deref_mut() {
+        Some(vary) => Some(vary.gvar.composite_deltas_charged(
+            glyph,
+            all_components(data).len(),
+            vary.location,
+            &mut vary.work,
+        )?),
+        None => None,
+    };
     let mut points: Vec<[i32; 2]> = Vec::new();
     let mut at = 10usize;
-    for _ in 0..MAX_RECORDS {
-        let (component, next) = read_component(data, at)?;
+    for index in 0..MAX_RECORDS {
+        let Some((component, next)) = read_component(data, at) else {
+            return Ok(None);
+        };
         at = next;
-        let placed = glyph_points(sfnt, component.glyph, depth + 1, budget)?;
+        let Some(placed) = glyph_points(
+            sfnt,
+            component.glyph,
+            depth + 1,
+            budget,
+            vary.as_deref_mut(),
+        )?
+        else {
+            return Ok(None);
+        };
         if points.len().saturating_add(placed.len()) > MAX_POINTS {
-            return None;
+            return Ok(None);
         }
         let offset = if component.offset_is_xy() {
-            component.arguments
+            let delta = usize::try_from(index)
+                .ok()
+                .and_then(|index| deltas.as_ref()?.get(index));
+            match delta {
+                Some([x, y]) => [
+                    moved(component.arguments[0], *x),
+                    moved(component.arguments[1], *y),
+                ],
+                None => component.arguments,
+            }
         } else {
             [0, 0]
         };
@@ -564,10 +693,16 @@ fn glyph_points(sfnt: &Sfnt, glyph: u16, depth: u32, budget: &mut u32) -> Option
                 .map(|point| place(point, component.transform, offset)),
         );
         if component.flags & Component::MORE_COMPONENTS == 0 {
-            return Some(points);
+            return Ok(Some(points));
         }
     }
-    None
+    Ok(None)
+}
+
+/// A coordinate in whole font units moved by a delta in 16.16, rounded back
+/// to a whole unit, a half rounding toward +∞, and held to the `i32` range.
+fn moved(value: i32, delta: Fixed) -> i32 {
+    saturate(Fixed::from_int(value).saturating_add(delta).round())
 }
 
 /// A component's point in its composite: moved by the component's 2×2 in
@@ -2023,5 +2158,253 @@ mod tests {
             let sfnt = Sfnt::parse(&data).expect("a font");
             assert_eq!(points(&sfnt, 1), None, "cut at {cut}");
         }
+    }
+
+    /// One tuple variation table of a glyph: the shared tuple it names, the
+    /// points it lists — `None` for every point — and its X and Y deltas.
+    struct Tuple<'t> {
+        shared: u16,
+        points: Option<&'t [u16]>,
+        x: &'t [i16],
+        y: &'t [i16],
+    }
+
+    /// A glyph's `GlyphVariationData` (`gvar`, 'The GlyphVariationData
+    /// table'): its tables' headers, each naming a shared tuple and carrying
+    /// private point numbers, then each table's points — one run of byte
+    /// differences, or a zero for every point — and its deltas as one run of
+    /// words for each axis.
+    fn glyph_variation(tuples: &[Tuple<'_>]) -> Vec<u8> {
+        let mut headers = Vec::new();
+        let mut data = Vec::new();
+        for tuple in tuples {
+            let mut serialized = Vec::new();
+            match tuple.points {
+                None => serialized.push(0),
+                Some(listed) => {
+                    serialized.push(listed.len() as u8);
+                    serialized.push(listed.len() as u8 - 1);
+                    let mut last = 0u16;
+                    for point in listed {
+                        serialized.push((point - last) as u8);
+                        last = *point;
+                    }
+                }
+            }
+            for deltas in [tuple.x, tuple.y] {
+                serialized.push(0x40 | (deltas.len() as u8 - 1));
+                for delta in deltas {
+                    serialized.extend_from_slice(&delta.to_be_bytes());
+                }
+            }
+            headers.extend_from_slice(&(serialized.len() as u16).to_be_bytes());
+            // PRIVATE_POINT_NUMBERS, and the shared tuple's index.
+            headers.extend_from_slice(&(0x2000 | tuple.shared).to_be_bytes());
+            data.extend(serialized);
+        }
+        let mut out = Vec::new();
+        out.extend_from_slice(&(tuples.len() as u16).to_be_bytes());
+        out.extend_from_slice(&(4 + headers.len() as u16).to_be_bytes());
+        out.extend(headers);
+        out.extend(data);
+        out
+    }
+
+    /// A `gvar` of one axis whose shared tuples are the peaks `shared`, and
+    /// whose glyphs' variation data is `glyphs`, `None` an empty range; its
+    /// offsets long.
+    fn gvar_table(shared: &[i16], glyphs: &[Option<Vec<u8>>]) -> Vec<u8> {
+        let shared_at = 20 + (glyphs.len() + 1) * 4;
+        let array_at = shared_at + shared.len() * 2;
+        let mut out = Vec::new();
+        for value in [1u16, 0, 1, shared.len() as u16] {
+            out.extend_from_slice(&value.to_be_bytes());
+        }
+        out.extend_from_slice(&(shared_at as u32).to_be_bytes());
+        out.extend_from_slice(&(glyphs.len() as u16).to_be_bytes());
+        out.extend_from_slice(&1u16.to_be_bytes());
+        out.extend_from_slice(&(array_at as u32).to_be_bytes());
+        let mut array = Vec::new();
+        out.extend_from_slice(&0u32.to_be_bytes());
+        for glyph in glyphs {
+            if let Some(data) = glyph {
+                array.extend_from_slice(data);
+            }
+            out.extend_from_slice(&(array.len() as u32).to_be_bytes());
+        }
+        for peak in shared {
+            out.extend_from_slice(&peak.to_be_bytes());
+        }
+        out.extend(array);
+        out
+    }
+
+    /// The face FT-05 commits: four axes behind an `avar`, seven named
+    /// instances, and simple, composite and empty glyphs `gvar` moves.
+    const VARIABLE_GLYF: &[u8] = include_bytes!("../tests/variable/variable-glyf.ttf");
+
+    /// A glyph's points at a location are its stored points moved by the
+    /// deltas `gvar` gives there, each coordinate rounded once, a half toward
+    /// +∞: the triangle's first two points as its one table lists them, its
+    /// third inferred from them — the nearer listed one's X delta, no Y delta
+    /// where the two listed ones disagree — and a composite's components
+    /// moved with their glyphs, its first record's offset moved by its own
+    /// delta before it places them and its second, placed by matching points,
+    /// ignoring its own. At the axis's minimum and at its default nothing
+    /// moves, and a glyph with no variation data, a glyph with no outline and
+    /// a face read with no `gvar` take [`points`]' points; a glyph whose data
+    /// `gvar` refuses is refused as [`outline_at`] refuses it, and so is a
+    /// composite drawing it. And at every named instance of FT-05's committed
+    /// face, and three more locations, every glyph's points are the ones the
+    /// static instance [`crate::instantiate`] writes there stores.
+    #[test]
+    fn points_at_an_instance_are_the_points_moved_by_gvar() {
+        let composite = composite_glyph(&[
+            // WORDS|XY|MORE: the triangle at (200, 0).
+            component(0x0023, 0, 200, 0, &[]),
+            // The triangle placed by matching points 1 and 2: at no offset.
+            component(0x0000, 0, 1, 2, &[]),
+        ]);
+        let data = font_with_glyphs(&[&triangle(), &composite, &curve(), &[]]);
+        let sfnt = Sfnt::parse(&data).expect("a font");
+        let triangle_moves = glyph_variation(&[Tuple {
+            shared: 0,
+            points: Some(&[0, 1]),
+            x: &[10, 21],
+            y: &[0, -5],
+        }]);
+        // Every item of the composite: its two records, then its four
+        // phantom points.
+        let records_move = glyph_variation(&[Tuple {
+            shared: 0,
+            points: None,
+            x: &[7, 50, 0, 0, 0, 0],
+            y: &[-3, 60, 0, 0, 0, 0],
+        }]);
+        let table = gvar_table(
+            &[16_384],
+            &[
+                Some(triangle_moves.clone()),
+                Some(records_move.clone()),
+                None,
+                None,
+            ],
+        );
+        let gvar = Gvar::parse(&table, 1).expect("the gvar parses");
+        let at = |coordinate: i16, glyph: u16| {
+            points_at(&sfnt, glyph, Some(&gvar), &Location::new(vec![coordinate]))
+        };
+
+        // Halfway, a scalar of one half: the listed points move by (5, 0) and
+        // (10.5, −2.5), which round to (11, −2), and the third point by the
+        // first's X delta, 5. The composite's first record moves by
+        // (3.5, −1.5), to (203.5, −1.5), which rounds to (204, −1).
+        let half_triangle = vec![[5, 0], [111, -2], [5, 100]];
+        assert_eq!(at(8_192, 0), Ok(Some(half_triangle.clone())));
+        let mut half_composite: Vec<[i32; 2]> = half_triangle
+            .iter()
+            .map(|[x, y]| [x + 204, y - 1])
+            .collect();
+        half_composite.extend(half_triangle);
+        assert_eq!(at(8_192, 1), Ok(Some(half_composite)));
+        // At the peak, a scalar of one.
+        let whole_triangle = vec![[10, 0], [121, -5], [10, 100]];
+        assert_eq!(at(16_384, 0), Ok(Some(whole_triangle.clone())));
+        let mut whole_composite: Vec<[i32; 2]> = whole_triangle
+            .iter()
+            .map(|[x, y]| [x + 207, y - 3])
+            .collect();
+        whole_composite.extend(whole_triangle);
+        assert_eq!(at(16_384, 1), Ok(Some(whole_composite)));
+        // Below the default, and at it, nothing moves; nor does a glyph with
+        // no variation data, at any location, and a glyph with no outline has
+        // no points to move.
+        for coordinate in [-8_192, 0, 8_192, 16_384] {
+            for glyph in 0..4u16 {
+                let stored = points(&sfnt, glyph);
+                if coordinate <= 0 || glyph >= 2 {
+                    assert_eq!(
+                        at(coordinate, glyph),
+                        Ok(stored.clone()),
+                        "glyph {glyph} at {coordinate}"
+                    );
+                }
+                assert_eq!(
+                    points_at(&sfnt, glyph, None, &Location::new(vec![coordinate])),
+                    Ok(stored),
+                    "glyph {glyph} with no gvar"
+                );
+            }
+        }
+        assert_eq!(at(16_384, 3), Ok(Some(Vec::new())));
+
+        // The work is the point deltas decoded, a table times its items: the
+        // triangle's one table over its three points and four phantom ones,
+        // and the composite's one over its six items and the triangle's
+        // twice. None with no `gvar`.
+        let half = Location::new(vec![8_192]);
+        assert_eq!(points_at_counted(&sfnt, 0, Some(&gvar), &half).1, 7);
+        assert_eq!(points_at_counted(&sfnt, 1, Some(&gvar), &half).1, 20);
+        assert_eq!(points_at_counted(&sfnt, 1, None, &half).1, 0);
+
+        // The triangle's data cut short: refused as `outline_at` refuses it,
+        // and the composite drawing it with it.
+        let short = triangle_moves[..triangle_moves.len() - 2].to_vec();
+        let refusing = gvar_table(&[16_384], &[Some(short), Some(records_move), None, None]);
+        let refusing = Gvar::parse(&refusing, 1).expect("the gvar parses");
+        for glyph in [0u16, 1] {
+            let refused = points_at(&sfnt, glyph, Some(&refusing), &half).err();
+            assert!(refused.is_some(), "glyph {glyph}");
+            assert_eq!(
+                refused,
+                outline_at(&sfnt, glyph, Some(&refusing), &half).err(),
+                "glyph {glyph}"
+            );
+        }
+
+        // The committed face, at each named instance and three locations
+        // between them: every glyph's points the static instance's.
+        let face = Sfnt::parse(VARIABLE_GLYF).expect("the committed face");
+        let space = crate::variation::DesignSpace::read(&face).expect("its design space");
+        let gvar = Gvar::read(&face, &space)
+            .expect("its gvar is read")
+            .expect("it carries one");
+        let glyphs = face.glyph_count().expect("a glyph count");
+        let user = |coordinates: &[(&[u8; 4], f64)]| {
+            crate::variation::Instance::User(
+                coordinates
+                    .iter()
+                    .map(|(tag, value)| crate::variation::UserCoordinate::new(**tag, *value))
+                    .collect(),
+            )
+        };
+        let named = u16::try_from(space.instances().len()).expect("a few instances");
+        let mut instances: Vec<crate::variation::Instance> =
+            (0..named).map(crate::variation::Instance::Named).collect();
+        instances.push(user(&[(b"wght", 250.0), (b"wdth", 90.0)]));
+        instances.push(user(&[(b"wght", 820.0), (b"slnt", -6.0), (b"opsz", 30.0)]));
+        instances.push(user(&[(b"wdth", 110.0), (b"opsz", 9.0)]));
+        assert!(named > 0, "the face names its instances");
+        let mut moved = 0;
+        for instance in &instances {
+            let location = space.location(instance).expect("a location in the face");
+            let written = crate::instantiate(VARIABLE_GLYF, instance).expect("an instance");
+            let written = Sfnt::parse(&written).expect("the instance parses");
+            for glyph in 0..glyphs {
+                let varied = points_at(&face, glyph, Some(&gvar), &location);
+                assert_eq!(
+                    varied,
+                    Ok(points(&written, glyph)),
+                    "glyph {glyph} at {instance:?}"
+                );
+                if varied != Ok(points(&face, glyph)) {
+                    moved += 1;
+                }
+            }
+        }
+        assert!(
+            moved > 0,
+            "no instance moved a point, so the test holds nothing"
+        );
     }
 }

@@ -1242,10 +1242,10 @@ FT-05's numeric model, called as it stands.
 - **Anchor and caret format 2**, a contour point: the crate reads no outline,
   and the `GPOS` chapter asks a variable font to state every varied position
   "directly as X and Y values", which formats 1 and 3 are.
-- **AAT's `kerx` variation vectors**, a subtable's `tupleCount` above 0: the
-  AAT row's FT-07c.21 (*AAT shaping*, *Variation vectors*), which reads them
-  at the coordinates this section threads through the shaper. A `morx` and a
-  `trak` carry no variation data.
+- **AAT's `kerx` variation vectors**, a subtable's `tupleCount` above 0, and
+  its attachments' control points at an instance: *AAT shaping*'s
+  (*Variation vectors*), read at the coordinates this section threads
+  through the shaper. A `morx` and a `trak` carry no variation data.
 - **A Graphite run's metrics at an instance.** A Graphite description states
   no variation data, and a run the shaper takes through a face's passes reads
   the face's own `hmtx` and `glyf`. A producer shapes the static instance it
@@ -1531,9 +1531,12 @@ Ruling 1 bounds the work a hostile face can ask for, in `Limits`:
   — a record, a condition and a substitution record counting one each —
   `GDEF`'s store and `HVAR`'s — each region's axis, each region index of a
   data subtable and each delta of a row counting one — and the phantom
-  points, each a glyph's decoded point deltas, as FT-05 counts them. Each
-  reader reads under its own allowance, so a run reads at most five times
-  it: two selections, two stores and the phantom points. **One million, or
+  points, each a glyph's decoded point deltas, as FT-05 counts them; and,
+  for a face shaped through its AAT tables, `kerx`'s vectors and the control
+  points `gvar` moves for its attachments (*AAT shaping*, *Variation
+  vectors*). Each reader reads under its own allowance, so a run reads at
+  most seven times it: two selections, two stores, the phantom points, the
+  vectors and the control points. **One million, or
   four thousand a glyph where that is more**, scaled by
   `Limits::for_glyphs`: a shipped face's selection reads a few dozen
   entries, its store a few thousand a run, and a phantom point a few
@@ -1676,8 +1679,9 @@ the text-rendering-tests sections the suite will run.
   insertion (5) — over the shared lookup tables and extended state tables.
 - **`kerx`** (FT-07c.11 to FT-07c.14): its pair formats 0, 2 and 6, its
   state-machine formats 1 (contextual kerning) and 4 (attachment), with
-  `ankr` and a glyph's TrueType points for format 4; and its variation
-  vectors at an instance (FT-07c.21).
+  `ankr` and a glyph's TrueType points for format 4; and, at an instance,
+  its variation vectors and its attachments' points as `gvar` moves them
+  (FT-07c.21).
 - **`trak`** (FT-07c.15, FT-07c.16): the normal track at the size the
   consumer passes.
 - **`feat`**: which feature settings are exclusive, read for the chain.
@@ -1916,11 +1920,12 @@ length, a coverage and a `tupleCount`. Coverage `0x80000000` is vertical,
 `0x40000000` cross-stream, `0x20000000` variation, `0x10000000` the
 processing direction of formats 1 and 4, and the low byte the format. A
 subtable with a `tupleCount` above 0 in a version-4 table holds variation
-vectors, refused by name until FT-07c.21 reads them (*Variation vectors*,
-below), except one of format 4: "The value of the tupleCount field does not
-affect the interpretation of a type 4 'kerx' subtable"; a vertical subtable
-runs in no line and is refused by name in an upright run (FT-07b); a format
-the chapter does not define is skipped and recorded. Subtables are additive and run in order, over the run in layout
+vectors, read at the run's instance (*Variation vectors*, below), whatever
+its variation bit says, except one of format 4: "The value of the
+tupleCount field does not affect the interpretation of a type 4 'kerx'
+subtable"; a vertical subtable runs in no line and is refused by name in an
+upright run (FT-07b); a format the chapter does not define is skipped and
+recorded. Subtables are additive and run in order, over the run in layout
 order as `morx`'s do.
 
 **Values.** A kerning value is in font units, "If this value is greater than
@@ -2013,21 +2018,49 @@ coordinates", and "Any delta not explicitly present is set equal to 0".
 Formats 0 and 2 hold an offset from the subtable's start to the vector where
 they hold a value; format 6 an offset from its `kerningVectorOffset`, two
 bytes or four as `valuesAreLong` says; format 1's value list is a list of
-vectors, each popping one glyph, ended by a single `0xFFFF`. Format 4 is read
-as it is, and "the 'gvar' contain appropriate information to reposition the
-control points used in kerning": at an instance its control points are its
-glyphs' points moved by `gvar` there (`glyf::points_at`, beside
-`glyf::points`). A run shaped at coordinates (*Variation-aware shaping*)
-takes each vector's default plus each delta times the scalar of `gvar`'s
-shared tuple of its place — a peak, whose region is the one FT-05's model
-implies from a peak (`RegionAxis::from_peak`), its scalar the model's step 6
-— summed in 16.16 and rounded once, a half rounding toward +∞, as every
-varied value in this crate is; a run with no coordinates takes the default
-alone, a vector's delta past `gvar`'s shared tuples adds nothing, and a face
-with no `gvar` kerns by the defaults. The chapter's worked example — two axes,
-Skia's eight global coordinates, the vector `[100, 5, -10, -15, 20, 0, 0, -25,
-30]` at `wght` 0.4 and `wdth` −0.25 — gives 98.25, and the model's 2.14
-coordinates and 16.16 scalars give 98.2501…, which rounds to 98.
+vectors, each popping one glyph, ended by a single `0xFFFF`, the entry's
+index still a 16-bit value's in the array. An offset of zero in formats 0
+and 2 would name the subtable's own header, and names no vector, as a zero
+`Offset16` is absent in OpenType Layout: this engine's reading, where the
+chapter does not say. Format 4 is read as it is, and "the 'gvar' contain
+appropriate information to reposition the control points used in kerning":
+at an instance its control points are its glyphs' points moved by `gvar`
+there (`glyf::points_at`, beside `glyf::points`), each coordinate rounded
+once, a half rounding toward +∞, so they are the points the static instance
+there stores and an attachment lands where the static instance's does;
+`ankr`'s anchors and an action's coordinates do not vary. A run shaped at
+coordinates (*Variation-aware shaping*; `aat::Kerx::at`, which takes the
+placed layout's coordinates and axes) takes each vector's default plus each
+delta times the scalar of `gvar`'s shared tuple of its place — a peak,
+whose region is the one FT-05's model implies from a peak
+(`RegionAxis::from_peak`), its scalar the model's step 6 — summed in 16.16
+and rounded once, a half rounding toward +∞, as every varied value in this
+crate is; a run with no coordinates takes the default alone, a vector's
+delta past `gvar`'s shared tuples adds nothing, and a face with no `gvar` —
+a static instance FT-05 writes among them, which drops it — kerns by the
+defaults. A vector is read for its default and the deltas the shared tuples
+have a place for; one of those the subtable does not hold is named as
+malformed and kerns nothing. A `gvar` the variation reader refuses kerns by
+the defaults, and a glyph whose points it refuses takes its stored ones,
+each named (`Warning::VariationDataRefused`, the first of a run); the
+vectors — each shared tuple's axis once a run and each delta read — and the
+moved points — each glyph's decoded point deltas — read under their own
+allowances of `Limits::max_variation_reads`, past which a vector kerns by
+its default and a glyph takes its stored points, each named once
+(`Warning::VariationBudgetExceeded`, `kerx` and `gvar`).
+
+The chapter's worked example — two axes, Skia's eight global coordinates
+"(1, 0), (-1, 0), (0, 1), (0, -1), (-1, -1), (1, -1), (1, 1), and (-1, 1)",
+and `wght` 0.4 and `wdth` −0.25 — prints the vector `[100, 5, -10, -15, 20,
+0, 0, -25, 30]` and walks it to 98.25: it applies the first delta, skips
+the second and the third, adds "(-0.25 / -1.0) × -15" at the fourth
+coordinate and applies the sixth's zero. The walk reads −15 as the fourth
+delta, where the printed vector holds it third and 20 fourth, a misprint;
+the test holds the walk with the vector it reads, the two transposed back,
+`[100, 5, -10, 20, -15, 0, 0, -25, 30]`, which the model's 2.14
+coordinates, 6 554 and −4 096, and its 16.16 scalars take to 98.2501…,
+rounding to 98; and the vector as printed, which gives 107.0001…, rounding
+to 107.
 
 #### `trak`
 
@@ -2083,21 +2116,24 @@ stopped at a state, an entry or a class column its tables do not hold
 (`Warning::MalformedAatSubtable`), or at its ceiling
 (`Warning::TransitionBudgetExceeded`); a contextual index past its table; a
 component or kerning stack full or empty; a glyph insertion past
-`Limits::max_glyphs`; a `kerx` variation tuple or vertical subtable refused; a
-control-point action on a CFF face; an attachment point its glyph does not
-hold; an OpenType tag no AAT feature answers
-(`Warning::FeatureNotInAat`). `Limits::max_transitions` is the ceiling on one
-machine's transitions in one subtable — `max(4 096, 32 × (glyphs + 1))`,
-scaled as `Limits::for_glyphs` scales the others — past which the subtable
-stops, leaving the run as it stood. Every count a table states that a run
-spends is bounded the same way: `Limits::max_subtables` (4 096) on the chains
-and subtables of one table read and run, each counting one
-(`Warning::SubtableBudgetExceeded`), and `Limits::max_feature_entries` (4 096)
-on the feature entries of one chain read to compute its flags
-(`Warning::FeatureEntryBudgetExceeded`), both a face's ceilings that
-`for_glyphs` leaves alone. The stacks are the chapters' sizes, 16 components
-and 8 kerning glyphs; every read is `read::Bytes`', so a truncated table or an
-offset past its end answers `None` (ruling 1).
+`Limits::max_glyphs`; a `kerx` vertical subtable refused; a `gvar` a `kerx`
+at an instance reads, or a glyph's points in it, refused
+(`Warning::VariationDataRefused`); a control-point action on a CFF face; an
+attachment point its glyph does not hold; an OpenType tag no AAT feature
+answers (`Warning::FeatureNotInAat`). `Limits::max_transitions` is the
+ceiling on one machine's transitions in one subtable — `max(4 096, 32 ×
+(glyphs + 1))`, scaled as `Limits::for_glyphs` scales the others — past
+which the subtable stops, leaving the run as it stood. Every count a table
+states that a run spends is bounded the same way: `Limits::max_subtables`
+(4 096) on the chains and subtables of one table read and run, each
+counting one (`Warning::SubtableBudgetExceeded`), and
+`Limits::max_feature_entries` (4 096) on the feature entries of one chain
+read to compute its flags (`Warning::FeatureEntryBudgetExceeded`), both a
+face's ceilings that `for_glyphs` leaves alone; and
+`Limits::max_variation_reads`, the vectors' allowance and the moved points'
+(*Variation vectors*). The stacks are the chapters' sizes, 16 components
+and 8 kerning glyphs; every read is `read::Bytes`', so a truncated table or
+an offset past its end answers `None` (ruling 1).
 
 #### The manual's worked examples
 
@@ -2112,7 +2148,7 @@ By chapter and figure, for each of the six state machines:
 | `kerx` format 1, contextual kerning | **None** in the `kerx` chapter. The `kern` chapter's *Kerning Table Example* (figures FF48, FF78 and FF45) is a `kern` format-1 machine whose value lists end in an odd value and reset the cross-stream baseline with `0x8000`, conventions `kerx`'s value list does not share, and is not transcribed | H-142 |
 | `kerx` format 4, attachment | **None** | H-142 |
 
-Beside them, three worked examples that are no state machine are transcribed:
+Beside them, the worked examples that are no state machine are transcribed:
 the `mort` chapter's *Example: Non-contextual Glyph Substitution*, whose
 lookup (offsets 64 to 87: glyphs 11 and 12 to 135 and 136) is a `morx`
 noncontextual subtable's whole body, carried into a `morx` chain with the
@@ -2124,8 +2160,11 @@ arithmetic (FT-07c.5); the `trak` chapter's *Tracking Table Example*, three
 tracks at 12 and 24 points, its third track entry printed at offset 38 read at
 36 (FT-07c.15); and the `feat` chapter's *Feature Name Table Example*, its
 number-spacing feature read with the two settings it lists rather than the one
-its count says (FT-07c.5). Each transcription names its corrections in its
-test.
+its count says (FT-07c.5); and the `kerx` chapter's *Variation Font Support*
+example, its walk held with the vector it reads, its printed vector's third
+and fourth deltas transposed back, and its printed vector beside it
+(FT-07c.21, *Variation vectors*). Each transcription names its corrections
+in its test.
 
 #### The test sections
 
@@ -2188,7 +2227,7 @@ row here reads.
    pass whole, counted in `EXPECTED`, `PASSING` and `WHOLE`.
 10. **FT-07c.11, `kerx` pairs.** Exit: `each_kerx_pair_format_kerns_its_pairs`,
     `a_cross_stream_subtable_moves_glyphs_off_the_baseline`,
-    `kern_set_to_zero_turns_kerx_off`, `a_variation_tuple_is_refused_by_name`.
+    `kern_set_to_zero_turns_kerx_off`.
 11. **FT-07c.12, contextual kerning.** Exit:
     `contextual_kerning_reproduces_the_manuals_worked_examples` (none),
     `a_kerning_stack_past_its_ceiling_is_refused_and_named`.
@@ -2223,8 +2262,7 @@ row here reads.
     worked example, and a vector of each of formats 0, 1, 2 and 6 at two
     instances against the scalars the test computes from `gvar`'s shared
     tuples — `a_kerning_vector_with_no_coordinates_kerns_by_its_default` and
-    `an_attachment_at_an_instance_takes_its_varied_points`, in place of
-    `a_variation_tuple_is_refused_by_name`; `glyf.rs`'s
+    `an_attachment_at_an_instance_takes_its_varied_points`; `glyf.rs`'s
     `points_at_an_instance_are_the_points_moved_by_gvar`; `text_rendering.rs`
     and the AAT fingerprint unchanged.
 
@@ -2232,7 +2270,7 @@ row here reads.
 
 | Risk | Mitigation |
 | --- | --- |
-| The manual's worked examples carry misprints, and a transcription that copies one tests the misprint | Each correction is named here and in its test: the contextual example's class count, substitution-table offset and unit offsets, the ligature example's third segment, the `trak` example's offset, the `feat` example's count, the noncontextual example's comment |
+| The manual's worked examples carry misprints, and a transcription that copies one tests the misprint | Each correction is named here and in its test: the contextual example's class count, substitution-table offset and unit offsets, the ligature example's third segment, the `trak` example's offset, the `feat` example's count, the noncontextual example's comment, the `kerx` variation example's vector, whose third and fourth deltas its walk reads the other way round |
 | A behaviour the manual leaves open is read one way where a face expects another | The default mark, the end-of-text entry and an insertion's advance are pinned by named test sections; the rest are stated here as this engine's readings |
 | A rearrangement under a reverse traversal reads its span the other way | Spans are layout positions whatever the traversal; no test section rearranges in reverse, so `MORX-37` to `MORX-40` hold the traversal and FT-07c.6's verb test the spans |
 | `kerx` format 2's sentences on where a value lies disagree, its first saying the left values are "offset by the offset of the array" | The chapter's last sentence and its zero for an uncovered glyph decide: the array's address plus the two class values, the `kern` chapter's subtable-relative layout being the one an uncovered zero breaks; a face built the other way kerns by the wrong cell, never out of bounds |
