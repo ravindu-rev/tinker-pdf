@@ -435,7 +435,8 @@ the reader takes each where it is said.
    a glyph is the one that holds it (`TextChar::stated`), since a span
    replaces everything inside it. A line all of whose glyphs one span holds
    reads as its text; a span holding some of a line's glyphs is one unit of
-   the line's order, read as U+FFFC OBJECT REPLACEMENT CHARACTER is, and
+   the line's order, read as its text's first strong character — or as
+   U+FFFC OBJECT REPLACEMENT CHARACTER is, where its text holds none — and
    stands for its text there; a span whose glyphs stand on several lines
    puts its text on the first of them the page reads. Each character of the
    text stands on a glyph of the span that draws it — the first not yet taken

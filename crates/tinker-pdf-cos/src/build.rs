@@ -1349,6 +1349,19 @@ pub struct PlacedGlyph<'a> {
     pub rise: f64,
 }
 
+/// Glyphs of a run [`DocumentBuilder::glyph_run_stated`] or
+/// [`DocumentBuilder::colour_glyph_run_stated`] draws inside
+/// `/Span <</ActualText …>> BDC … EMC`, in the run's own text object
+/// (14.9.4): a reader reads `text` for them, in place of what their
+/// `/ToUnicode` entries say, and nothing for them where `text` is empty.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StatedGlyphs<'a> {
+    /// The glyphs it holds, by their places in the run.
+    pub glyphs: core::ops::Range<usize>,
+    /// What a reader reads for them.
+    pub text: &'a str,
+}
+
 /// One colour glyph's procedure, for [`DocumentBuilder::add_colour_glyph`]
 /// (`docs/design/colour-fonts.md`, *The PDF object*).
 ///
@@ -2297,6 +2310,57 @@ pub(crate) fn close_array(out: &mut Vec<u8>, open: &mut bool) {
     if *open {
         out.extend_from_slice(b"] TJ\n");
         *open = false;
+    }
+}
+
+/// Whether `stated` are spans [`DocumentBuilder::glyph_run_stated`] can draw
+/// in a run of `count` glyphs: each holding a glyph, none reaching past the
+/// run, each beginning where the one before it ended or after.
+fn stated_in_order(stated: &[StatedGlyphs<'_>], count: usize) -> bool {
+    let mut ended = 0usize;
+    stated.iter().all(|span| {
+        let fits = span.glyphs.start >= ended
+            && span.glyphs.start < span.glyphs.end
+            && span.glyphs.end <= count;
+        ended = span.glyphs.end;
+        fits
+    })
+}
+
+/// Writes `/Span <</ActualText …>> BDC` before glyph `place` of a run, where
+/// the next of `spans` begins there: the `TJ` array open is closed first, as
+/// marked content cannot go inside one, and the pen goes on from where it
+/// left off.
+fn begin_stated_glyphs(
+    out: &mut Vec<u8>,
+    open: &mut bool,
+    spans: &mut core::iter::Peekable<core::slice::Iter<'_, StatedGlyphs<'_>>>,
+    place: usize,
+    version: (u8, u8),
+) {
+    if let Some(span) = spans.peek().filter(|span| span.glyphs.start == place) {
+        close_array(out, open);
+        out.extend_from_slice(b"/Span <</ActualText ");
+        crate::write::write_string(out, &encode_text_string(span.text, version));
+        out.extend_from_slice(b">> BDC\n");
+    }
+}
+
+/// Writes the `EMC` that ends the next of `spans` after glyph `place` of a
+/// run, where it ends there, the `TJ` array open closed first.
+fn end_stated_glyphs(
+    out: &mut Vec<u8>,
+    open: &mut bool,
+    spans: &mut core::iter::Peekable<core::slice::Iter<'_, StatedGlyphs<'_>>>,
+    place: usize,
+) {
+    if spans
+        .peek()
+        .is_some_and(|span| span.glyphs.end == place + 1)
+    {
+        close_array(out, open);
+        out.extend_from_slice(b"EMC\n");
+        spans.next();
     }
 }
 
@@ -5359,6 +5423,10 @@ pub struct DocumentBuilder {
     /// this builder does not own. Merged with every page's own record at
     /// `finish`; see that method for why the record is the document's.
     drawn: BTreeMap<Vec<u8>, BTreeMap<u16, String>>,
+    /// The glyphs of each composite or colour font a run decided stand for no
+    /// text ([`DocumentBuilder::decide_glyph_text`]): `/ToUnicode` maps none
+    /// of them, whatever a later drawing gives one.
+    silent: BTreeMap<Vec<u8>, BTreeSet<u16>>,
     /// The codes the operators a caller wrote itself showed in each font
     /// resource ([`shown`]): every page's [`PageBuilder::raw`] content, read
     /// as the page is pushed; every form's and tiling pattern's content, read
@@ -5455,6 +5523,7 @@ impl DocumentBuilder {
             embedded: Vec::new(),
             cid_fonts: Vec::new(),
             drawn: BTreeMap::new(),
+            silent: BTreeMap::new(),
             shown: BTreeMap::new(),
             shown_inherited: false,
             colour_fonts: Vec::new(),
@@ -6167,6 +6236,55 @@ impl DocumentBuilder {
         true
     }
 
+    /// The text `/ToUnicode` gives glyph `id` of `font`, a registered
+    /// composite or colour font, decided where nothing has decided it yet
+    /// (9.10.3): the first non-empty text a run drew the glyph with — through
+    /// [`DocumentBuilder::glyph_run`] or [`DocumentBuilder::colour_glyph_run`]
+    /// — or the empty text where a run decided it stands for none. A glyph
+    /// still undecided takes `text`, the text the caller is about to draw it
+    /// with, empty or not, and keeps it whatever a later run draws it with:
+    /// an empty text is a decision too, so a glyph a run draws as part of
+    /// another glyph's character keeps reading as nothing.
+    ///
+    /// So a caller that asks before it draws knows what a reader of the
+    /// finished document reads for every glyph it draws, as no other glyph a
+    /// later run draws can change it: a glyph drawn in two clusters for two
+    /// texts reads as the first (`docs/design/shaping.md`, *A cluster that
+    /// reads otherwise*). `None`, deciding nothing, for a resource that is no
+    /// composite or colour font of this document.
+    pub fn decide_glyph_text(&mut self, font: &[u8], id: u16, text: &str) -> Option<String> {
+        let decided = if self.composite.contains_key(font) {
+            self.drawn.get(font).and_then(|glyphs| glyphs.get(&id))
+        } else {
+            self.colour_fonts
+                .iter()
+                .find(|face| face.resource == font)?
+                .texts
+                .get(&id)
+        };
+        if let Some(decided) = decided.filter(|decided| !decided.is_empty()) {
+            return Some(decided.clone());
+        }
+        if self
+            .silent
+            .get(font)
+            .is_some_and(|silent| silent.contains(&id))
+        {
+            return Some(String::new());
+        }
+        if text.is_empty() {
+            self.silent.entry(font.to_vec()).or_default().insert(id);
+        } else if self.composite.contains_key(font) {
+            self.drawn
+                .entry(font.to_vec())
+                .or_default()
+                .insert(id, text.to_owned());
+        } else if let Some(face) = self.colour_fonts.iter_mut().find(|f| f.resource == font) {
+            face.texts.insert(id, text.to_owned());
+        }
+        Some(text.to_owned())
+    }
+
     /// Writes one composite-font text run into a content stream the caller is
     /// assembling itself, and records its glyphs (gap 30, milestone 7).
     ///
@@ -6209,10 +6327,35 @@ impl DocumentBuilder {
         matrix: [f64; 6],
         glyphs: &[PlacedGlyph<'_>],
     ) -> bool {
+        self.glyph_run_stated(out, font, size, matrix, glyphs, &[])
+    }
+
+    /// [`DocumentBuilder::glyph_run`], the glyphs each of `stated` holds drawn
+    /// inside `/Span <</ActualText …>> BDC … EMC` in the run's own text
+    /// object (14.9.4), its text a text string of the version this document
+    /// declares: what a reader reads for them in place of their
+    /// `/ToUnicode` texts. The run stays one text object, so a reader that
+    /// asks a glyph after a text object's end to continue where the last one
+    /// stopped reads the run as one line, however far a mark that opens a
+    /// span is drawn from its letter's pen. With no spans this is
+    /// `glyph_run`, byte for byte.
+    ///
+    /// Returns false, having written nothing, where `glyph_run` does, and
+    /// where a span is empty, reaches past the run, or begins before the one
+    /// before it ends.
+    pub fn glyph_run_stated(
+        &mut self,
+        out: &mut Vec<u8>,
+        font: &[u8],
+        size: f64,
+        matrix: [f64; 6],
+        glyphs: &[PlacedGlyph<'_>],
+        stated: &[StatedGlyphs<'_>],
+    ) -> bool {
         let Some(codes) = self.composite.get(font).cloned() else {
             return false;
         };
-        if glyphs.is_empty() {
+        if glyphs.is_empty() || !stated_in_order(stated, glyphs.len()) {
             return false;
         }
         if !size.is_finite() || size <= 0.0 || !matrix.iter().all(|v| v.is_finite()) {
@@ -6242,10 +6385,17 @@ impl DocumentBuilder {
                 .map_or(1.0, |width| width.round() / 1000.0)
         };
 
+        // The first non-empty text a glyph is drawn with stands, but for a
+        // glyph a run decided stands for none
+        // ([`DocumentBuilder::decide_glyph_text`]).
+        let silent = self.silent.get(font);
         let mapping = self.drawn.entry(font.to_vec()).or_default();
         for placed in glyphs {
             let text = mapping.entry(placed.glyph.id).or_default();
-            if text.is_empty() && !placed.glyph.text.is_empty() {
+            if text.is_empty()
+                && !placed.glyph.text.is_empty()
+                && !silent.is_some_and(|silent| silent.contains(&placed.glyph.id))
+            {
                 *text = placed.glyph.text.to_string();
             }
         }
@@ -6264,10 +6414,13 @@ impl DocumentBuilder {
         // the baseline: `Ts` is a text-state parameter and cannot go inside
         // one, and it is the only spelling of a vertical offset that leaves
         // the pen where it was.
+        let version = self.declared_version();
+        let mut spans = stated.iter().peekable();
         let mut pen = 0.0f64;
         let mut rise = 0.0f64;
         let mut open = false;
-        for placed in glyphs {
+        for (place, placed) in glyphs.iter().enumerate() {
+            begin_stated_glyphs(out, &mut open, &mut spans, place, version);
             if placed.rise != rise {
                 close_array(out, &mut open);
                 rise = placed.rise;
@@ -6297,6 +6450,7 @@ impl DocumentBuilder {
             let code = codes.code(placed.glyph.id);
             out.extend_from_slice(format!("<{code:04X}>").as_bytes());
             pen = placed.x + advance(code) * size;
+            end_stated_glyphs(out, &mut open, &mut spans, place);
         }
         close_array(out, &mut open);
         if rise != 0.0 {
@@ -6443,10 +6597,34 @@ impl DocumentBuilder {
         matrix: [f64; 6],
         glyphs: &[PlacedGlyph<'_>],
     ) -> bool {
+        self.colour_glyph_run_stated(out, font, size, matrix, glyphs, &[])
+    }
+
+    /// [`DocumentBuilder::colour_glyph_run`], the glyphs each of `stated`
+    /// holds drawn inside `/Span <</ActualText …>> BDC … EMC` in the run's
+    /// own text object, as [`DocumentBuilder::glyph_run_stated`] draws a
+    /// composite font's. With no spans this is `colour_glyph_run`, byte for
+    /// byte.
+    ///
+    /// Returns false, having written nothing, where `colour_glyph_run` does,
+    /// and where a span is empty, reaches past the run, or begins before the
+    /// one before it ends.
+    pub fn colour_glyph_run_stated(
+        &mut self,
+        out: &mut Vec<u8>,
+        font: &[u8],
+        size: f64,
+        matrix: [f64; 6],
+        glyphs: &[PlacedGlyph<'_>],
+        stated: &[StatedGlyphs<'_>],
+    ) -> bool {
         let Some(at) = self.colour_fonts.iter().position(|f| f.resource == font) else {
             return false;
         };
         if glyphs.is_empty() || !size.is_finite() || size <= 0.0 || !all_finite(&matrix) {
+            return false;
+        }
+        if !stated_in_order(stated, glyphs.len()) {
             return false;
         }
         if !glyphs.iter().all(|g| g.x.is_finite() && g.rise.is_finite()) {
@@ -6501,68 +6679,78 @@ impl DocumentBuilder {
             }
         }
 
+        let silent = self.silent.get(font);
         let face = &mut self.colour_fonts[at];
         for placed in glyphs {
             let text = face.texts.entry(placed.glyph.id).or_default();
-            if text.is_empty() && !placed.glyph.text.is_empty() {
+            if text.is_empty()
+                && !placed.glyph.text.is_empty()
+                && !silent.is_some_and(|silent| silent.contains(&placed.glyph.id))
+            {
                 *text = placed.glyph.text.to_string();
             }
         }
 
+        let version = self.declared_version();
         let face = &self.colour_fonts[at];
         out.extend_from_slice(b"BT ");
+        let mut spans = stated.iter().peekable();
         let mut current: Option<usize> = None;
         let mut pen = 0.0f64;
         let mut rise = 0.0f64;
         let mut open = false;
-        for placed in glyphs {
-            let id = placed.glyph.id;
-            let (Some(&(part, code)), Some(procedure)) =
-                (face.codes.get(&id), face.glyphs.get(&id))
-            else {
-                continue;
-            };
-            if current != Some(part) {
-                close_array(out, &mut open);
-                let Some(selected) = face.parts.get(part) else {
-                    continue;
+        for (place, placed) in glyphs.iter().enumerate() {
+            begin_stated_glyphs(out, &mut open, &mut spans, place, version);
+            'glyph: {
+                let id = placed.glyph.id;
+                let (Some(&(part, code)), Some(procedure)) =
+                    (face.codes.get(&id), face.glyphs.get(&id))
+                else {
+                    break 'glyph;
                 };
-                crate::write::write_name(out, &selected.resource);
-                out.extend_from_slice(format!(" {} Tf", number(size)).as_bytes());
-                if current.is_none() {
-                    for value in matrix {
-                        out.push(b' ');
-                        out.extend_from_slice(number(value).as_bytes());
+                if current != Some(part) {
+                    close_array(out, &mut open);
+                    let Some(selected) = face.parts.get(part) else {
+                        break 'glyph;
+                    };
+                    crate::write::write_name(out, &selected.resource);
+                    out.extend_from_slice(format!(" {} Tf", number(size)).as_bytes());
+                    if current.is_none() {
+                        for value in matrix {
+                            out.push(b' ');
+                            out.extend_from_slice(number(value).as_bytes());
+                        }
+                        out.extend_from_slice(b" Tm");
                     }
-                    out.extend_from_slice(b" Tm");
+                    out.push(b'\n');
+                    current = Some(part);
                 }
-                out.push(b'\n');
-                current = Some(part);
-            }
-            if placed.rise != rise {
-                close_array(out, &mut open);
-                rise = placed.rise;
-                out.extend_from_slice(format!("{} Ts\n", number(rise)).as_bytes());
-            }
-            if !open {
-                out.push(b'[');
-                open = true;
-            }
-            // 9.4.3, as `glyph_run` reads it: the number that puts this glyph
-            // at `x` is the gap between the pen and `x`, negated, in
-            // thousandths of the font size.
-            let adjust = (pen - placed.x) * 1000.0 / size;
-            if number(adjust) != "0" {
-                if out.last() == Some(&b'>') {
+                if placed.rise != rise {
+                    close_array(out, &mut open);
+                    rise = placed.rise;
+                    out.extend_from_slice(format!("{} Ts\n", number(rise)).as_bytes());
+                }
+                if !open {
+                    out.push(b'[');
+                    open = true;
+                }
+                // 9.4.3, as `glyph_run` reads it: the number that puts this
+                // glyph at `x` is the gap between the pen and `x`, negated, in
+                // thousandths of the font size.
+                let adjust = (pen - placed.x) * 1000.0 / size;
+                if number(adjust) != "0" {
+                    if out.last() == Some(&b'>') {
+                        out.push(b' ');
+                    }
+                    out.extend_from_slice(number(adjust).as_bytes());
                     out.push(b' ');
                 }
-                out.extend_from_slice(number(adjust).as_bytes());
-                out.push(b' ');
+                out.extend_from_slice(format!("<{code:02X}>").as_bytes());
+                // 9.4.4: the displacement is the `/Widths` entry through the
+                // 0.001 of `/FontMatrix`, times the size.
+                pen = placed.x + procedure.width / 1000.0 * size;
             }
-            out.extend_from_slice(format!("<{code:02X}>").as_bytes());
-            // 9.4.4: the displacement is the `/Widths` entry through the
-            // 0.001 of `/FontMatrix`, times the size.
-            pen = placed.x + procedure.width / 1000.0 * size;
+            end_stated_glyphs(out, &mut open, &mut spans, place);
         }
         close_array(out, &mut open);
         if rise != 0.0 {
@@ -9315,10 +9503,14 @@ impl DocumentBuilder {
             // function from code to text and a glyph drawn twice with two
             // meanings has to resolve to one of them.
             for (resource, glyphs) in &page.drawn {
+                let silent = self.silent.get(resource);
                 let into = drawn.entry(resource.clone()).or_default();
                 for (id, text) in glyphs {
                     let slot = into.entry(*id).or_default();
-                    if slot.is_empty() && !text.is_empty() {
+                    if slot.is_empty()
+                        && !text.is_empty()
+                        && !silent.is_some_and(|silent| silent.contains(id))
+                    {
                         slot.clone_from(text);
                     }
                 }
@@ -13506,6 +13698,96 @@ mod graphics_tests {
     /// page names, the descendant is where the metrics and the descriptor
     /// live, and the encoding and the map are what turn a two-byte code into a
     /// glyph number.
+    /// **A run that states some of its glyphs is one text object**
+    /// (14.9.4): each span's `BDC … EMC` inside the run's `BT … ET`, the
+    /// `TJ` array closed before it and after it, and the pen going on where
+    /// it left off; with no spans the run is `glyph_run`'s, byte for byte;
+    /// and a span that holds no glyph, reaches past the run or begins
+    /// before the one before it ends is refused, writing nothing.
+    #[test]
+    fn a_stated_run_is_one_text_object_with_its_spans_inside() {
+        let placed = |id: u16, text: &'static str, x: f64| PlacedGlyph {
+            glyph: Glyph { id, text },
+            x,
+            rise: 0.0,
+        };
+        let glyphs = [
+            placed(2, "A", 0.0),
+            placed(3, "B", 7.0),
+            placed(2, "", 14.0),
+        ];
+        let matrix = [1.0, 0.0, 0.0, 1.0, 5.0, 20.0];
+        let mut builder = DocumentBuilder::new();
+        assert!(builder.add_cid_font(b"C0", b"Metric", &metric_font(1000, true)));
+        let mut plain = Vec::new();
+        assert!(builder.glyph_run(&mut plain, b"C0", 12.0, matrix, &glyphs));
+        let mut unstated = Vec::new();
+        assert!(builder.glyph_run_stated(&mut unstated, b"C0", 12.0, matrix, &glyphs, &[]));
+        assert_eq!(unstated, plain, "no span, the same run");
+        let spans = [
+            StatedGlyphs {
+                glyphs: 1..2,
+                text: "b",
+            },
+            StatedGlyphs {
+                glyphs: 2..3,
+                text: "",
+            },
+        ];
+        let mut stated = Vec::new();
+        assert!(builder.glyph_run_stated(&mut stated, b"C0", 12.0, matrix, &glyphs, &spans));
+        let written = String::from_utf8(stated).expect("a content stream in ASCII");
+        assert_eq!(written.matches("BT ").count(), 1, "{written}");
+        assert_eq!(written.matches("ET\n").count(), 1, "{written}");
+        assert!(
+            written.contains("] TJ\n/Span <</ActualText (b)>> BDC\n["),
+            "{written}"
+        );
+        assert!(
+            written.contains("] TJ\nEMC\n/Span <</ActualText ()>> BDC\n["),
+            "{written}"
+        );
+        assert!(written.ends_with("] TJ\nEMC\nET\n"), "{written}");
+        // Each glyph where `glyph_run` puts it: the arrays, joined, are its.
+        let joined = written
+            .replace("] TJ\n/Span <</ActualText (b)>> BDC\n[", " ")
+            .replace("] TJ\nEMC\n/Span <</ActualText ()>> BDC\n[", " ")
+            .replace("] TJ\nEMC\nET\n", "] TJ\nET\n");
+        let words = |text: &str| {
+            text.split_whitespace()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            words(&joined),
+            words(&String::from_utf8(plain).expect("ASCII"))
+        );
+        for refused in [
+            vec![StatedGlyphs {
+                glyphs: 1..1,
+                text: "x",
+            }],
+            vec![StatedGlyphs {
+                glyphs: 2..4,
+                text: "x",
+            }],
+            vec![
+                StatedGlyphs {
+                    glyphs: 0..2,
+                    text: "x",
+                },
+                StatedGlyphs {
+                    glyphs: 1..3,
+                    text: "y",
+                },
+            ],
+        ] {
+            let mut out = Vec::new();
+            assert!(!builder.glyph_run_stated(&mut out, b"C0", 12.0, matrix, &glyphs, &refused));
+            assert!(out.is_empty(), "a refused run writes nothing");
+        }
+    }
+
     #[test]
     fn a_composite_font_is_identity_h_over_a_cid_font_with_an_identity_map() {
         let mut builder = DocumentBuilder::new();

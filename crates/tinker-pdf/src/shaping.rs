@@ -33,6 +33,26 @@
 //!   drawn inside a span that states nothing ([`draw`]), because no entry in
 //!   `/ToUnicode` reads as nothing.
 //!
+//! The run's first glyph also takes the run's text before its own cluster:
+//! the default-ignorable characters the shaper drew no glyph for there.
+//!
+//! # A cluster that reads otherwise
+//!
+//! `/ToUnicode` is one function from a glyph to its text, so a glyph stands
+//! for one text in a document, and a cluster's glyphs do not always give its
+//! text back (`docs/design/shaping.md`, *A cluster that reads otherwise*):
+//! a face drawing several letters from one dotless form, as Noto Sans Arabic
+//! does, draws a later letter with a glyph an earlier one's text claimed; a
+//! default-ignorable character the shaper draws no glyph for, U+200D among
+//! them, stands on no glyph of its own; and a reader reads a base glyph's
+//! marks in the order they are drawn, which in a right-to-left run is the
+//! reverse of the order typed. So [`draw`] reads each typographic character
+//! back as a reader will — each glyph's text as the document's runs decide
+//! it (`DocumentBuilder::decide_glyph_text`), a glyph standing for the
+//! default-ignorable characters of its text never — and writes one that
+//! reads otherwise inside `/Span <</ActualText (…)>> BDC … EMC` carrying its
+//! text as typed (14.9.4). Every other character is written as it was.
+//!
 //! # What is drawn is what was measured
 //!
 //! The positions written are the shaper's own advances, accumulated. They are
@@ -71,11 +91,13 @@
 
 use crate::colour_glyphs::ColourFace;
 use crate::FontInstance;
-use tinker_pdf_cos::build::{DocumentBuilder, Glyph, PlacedGlyph};
+use core::ops::Range;
+use tinker_pdf_cos::build::{DocumentBuilder, Glyph, PlacedGlyph, StatedGlyphs};
 use tinker_pdf_font::variation::DesignSpace;
 use tinker_pdf_font::Sfnt;
 use tinker_pdf_shape::bidi::{reorder, BaseDirection, Paragraph};
 use tinker_pdf_shape::shape::itemize;
+use tinker_pdf_shape::unicode::{bidi_class, default_ignorable, BidiClass};
 use tinker_pdf_shape::{ShapedRun, Shaper};
 
 /// One glyph of a shaped run, ready to be written.
@@ -100,6 +122,11 @@ pub struct Placed {
     /// kashida inserted, drawn and standing for no text, which [`draw`]
     /// writes inside a span that says so.
     pub inserted: bool,
+    /// The cluster the shaper gave the glyph
+    /// (`tinker_pdf_shape::ShapedGlyph::cluster`): the byte offset, in the
+    /// text the run was shaped from, of the first character it stands for —
+    /// what [`draw`] gathers a typographic character's glyphs by.
+    pub cluster: u32,
 }
 
 impl Placed {
@@ -132,6 +159,14 @@ impl Placed {
 /// slice.
 #[must_use]
 pub fn cluster_texts<'a>(text: &'a str, run: &ShapedRun) -> Vec<&'a str> {
+    cluster_texts_from(text, run, 0)
+}
+
+/// [`cluster_texts`], the run's first cluster taking the run's text before it
+/// from `floor` on only: a run shaped with its neighbours' text either side
+/// of its own, which starts at `floor`, keeps the neighbour's text to the
+/// neighbour.
+pub(crate) fn cluster_texts_from<'a>(text: &'a str, run: &ShapedRun, floor: usize) -> Vec<&'a str> {
     let glyphs = run.glyphs();
     let mut out = vec![""; glyphs.len()];
     let mut start = 0usize;
@@ -145,7 +180,14 @@ pub fn cluster_texts<'a>(text: &'a str, run: &ShapedRun) -> Vec<&'a str> {
             .get(start..)
             .and_then(|rest| rest.iter().position(|next| next.cluster != glyph.cluster))
             .map_or(glyphs.len(), |length| start.saturating_add(length));
+        // The first cluster takes what the run holds before it too: the
+        // default-ignorable characters the shaper drew no glyph for there.
         let from = usize::try_from(glyph.cluster).unwrap_or(0);
+        let from = if start == 0 {
+            from.min(run.text().start.max(floor))
+        } else {
+            from
+        };
         let to = glyphs.get(end).map_or(run.text().end, |next| {
             usize::try_from(next.cluster).unwrap_or(from)
         });
@@ -188,6 +230,7 @@ pub fn place(text: &str, run: &ShapedRun, size: f64) -> Vec<Placed> {
             x: pen + scale(glyph.x_offset),
             rise: scale(glyph.y_offset),
             inserted: glyph.inserted,
+            cluster: glyph.cluster,
         });
         pen += scale(glyph.x_advance);
     }
@@ -350,6 +393,7 @@ pub fn write_run(builder: &mut DocumentBuilder, out: &mut Vec<u8>, run: &Run<'_>
                 x: pen + scale(glyph.x_offset),
                 rise: slot.rise,
                 inserted: slot.inserted,
+                cluster: slot.cluster,
             });
             pen += scale(glyph.x_advance);
         }
@@ -386,9 +430,35 @@ pub fn write_run(builder: &mut DocumentBuilder, out: &mut Vec<u8>, run: &Run<'_>
 /// stretch its own text object at the same matrix, so every glyph is where
 /// the line put it.
 ///
-/// A line with no inserted glyph is one call, written byte for byte as it
-/// was. Returns false, having written nothing, for the reasons the call
-/// returns false, the checks made before any stretch is written.
+/// # A character that reads otherwise is drawn inside a span stating it
+///
+/// The line is read back first as a reader will read it (this module's *A
+/// cluster that reads otherwise*). A **typographic character** is a cluster
+/// and the clusters after it that begin with a nonspacing mark (`Bidi_Class`
+/// `NSM`), as a reader keeps a mark with its base; its text is theirs, as
+/// typed. Each glyph's text is what `/ToUnicode` will give it, decided now
+/// where the document's runs have not decided it
+/// ([`DocumentBuilder::decide_glyph_text`]): its own text, less the
+/// default-ignorable characters it stands for, which no glyph is mapped to,
+/// and nothing for a glyph the shaper inserted. A character reads its base
+/// glyphs' texts and then its marks', each in the order drawn, as a reader
+/// reads them; one that reads otherwise than typed — a glyph another
+/// character's text claimed, a joiner on no glyph, two marks a right-to-left
+/// run draws the other way round — is written inside
+/// `/Span <</ActualText (…)>> BDC … EMC` carrying its text, its inserted
+/// glyphs inside with it, and characters whose glyphs the drawing
+/// interleaves together in one span. Such a line is one text object, its
+/// spans inside it, a stretch of inserted glyphs outside them inside a span
+/// stating nothing ([`DocumentBuilder::glyph_run_stated`]): a reader asks a
+/// glyph after a text object's end to continue where the last glyph
+/// stopped, and a span that opens on a mark drawn over the far side of its
+/// letter would otherwise begin a line of its own. A line every character
+/// of which reads as typed is written as it was: one call where nothing was
+/// inserted, the stretches above where something was.
+///
+/// Returns false, having written nothing, for the reasons the call returns
+/// false, the checks made before any glyph's text is decided or any stretch
+/// is written.
 pub(crate) fn draw(
     builder: &mut DocumentBuilder,
     out: &mut Vec<u8>,
@@ -398,20 +468,30 @@ pub(crate) fn draw(
     placed: &[Placed],
     colour: bool,
 ) -> bool {
-    let run = |builder: &mut DocumentBuilder, out: &mut Vec<u8>, glyphs: &[Placed]| {
-        let borrowed: Vec<PlacedGlyph<'_>> = glyphs.iter().map(Placed::as_glyph).collect();
+    let run = |builder: &mut DocumentBuilder,
+               out: &mut Vec<u8>,
+               glyphs: &[Placed],
+               texts: &[String],
+               stated: &[StatedGlyphs<'_>]| {
+        let borrowed: Vec<PlacedGlyph<'_>> = glyphs
+            .iter()
+            .zip(texts)
+            .map(|(glyph, text)| PlacedGlyph {
+                glyph: Glyph { id: glyph.id, text },
+                x: glyph.x,
+                rise: glyph.rise,
+            })
+            .collect();
         if colour {
-            builder.colour_glyph_run(out, font, size, matrix, &borrowed)
+            builder.colour_glyph_run_stated(out, font, size, matrix, &borrowed, stated)
         } else {
-            builder.glyph_run(out, font, size, matrix, &borrowed)
+            builder.glyph_run_stated(out, font, size, matrix, &borrowed, stated)
         }
     };
-    if !placed.iter().any(|glyph| glyph.inserted) {
-        return run(builder, out, placed);
-    }
-    // What the call refuses for the whole line, refused before any stretch
-    // is written, so a refusal writes nothing.
-    let drawable = size.is_finite()
+    // What the call refuses for the whole line, refused before any glyph's
+    // text is decided or any stretch is written.
+    let drawable = !placed.is_empty()
+        && size.is_finite()
         && size > 0.0
         && matrix.iter().all(|value| value.is_finite())
         && placed
@@ -420,19 +500,263 @@ pub(crate) fn draw(
     if !drawable {
         return false;
     }
-    let mut written = Vec::new();
-    for stretch in placed.chunk_by(|one, next| one.inserted == next.inserted) {
-        let silent = stretch.first().is_some_and(|glyph| glyph.inserted);
-        if silent {
-            written.extend_from_slice(b"/Span <</ActualText ()>> BDC\n");
+    // Each glyph's own text less the default-ignorable characters it stands
+    // for, and what a reader reads for it: its text as the document's runs
+    // decide it, this one's where none has.
+    let claims = claims_of(placed);
+    let mut reads: Vec<String> = Vec::with_capacity(placed.len());
+    for (glyph, claim) in placed.iter().zip(&claims) {
+        if glyph.inserted {
+            reads.push(String::new());
+            continue;
         }
-        if !run(builder, &mut written, stretch) {
+        let Some(read) = builder.decide_glyph_text(font, glyph.id, claim) else {
             return false;
-        }
-        if silent {
-            written.extend_from_slice(b"EMC\n");
-        }
+        };
+        reads.push(read);
     }
-    out.extend_from_slice(&written);
-    true
+    let Some(spans) = spans_read(placed, &reads) else {
+        if !placed.iter().any(|glyph| glyph.inserted) {
+            return run(builder, out, placed, &claims, &[]);
+        }
+        // Each stretch of inserted glyphs its own text object at the same
+        // matrix, inside a span stating nothing, and each stretch of the rest
+        // one as it is.
+        let mut written = Vec::new();
+        let mut at = 0usize;
+        for stretch in placed.chunk_by(|one, next| one.inserted == next.inserted) {
+            let end = at + stretch.len();
+            let silent = stretch.first().is_some_and(|glyph| glyph.inserted);
+            if silent {
+                written.extend_from_slice(b"/Span <</ActualText ()>> BDC\n");
+            }
+            let Some(texts) = claims.get(at..end) else {
+                return false;
+            };
+            if !run(builder, &mut written, stretch, texts, &[]) {
+                return false;
+            }
+            if silent {
+                written.extend_from_slice(b"EMC\n");
+            }
+            at = end;
+        }
+        out.extend_from_slice(&written);
+        return true;
+    };
+    let stated: Vec<StatedGlyphs<'_>> = spans
+        .iter()
+        .map(|(glyphs, text)| StatedGlyphs {
+            glyphs: glyphs.clone(),
+            text,
+        })
+        .collect();
+    run(builder, out, placed, &claims, &stated)
+}
+
+/// Each glyph's own text less the default-ignorable characters it stands
+/// for, which no glyph is mapped to, and nothing for a glyph the shaper
+/// inserted: what [`draw`] draws it with.
+fn claims_of(placed: &[Placed]) -> Vec<String> {
+    placed
+        .iter()
+        .map(|glyph| {
+            if glyph.inserted {
+                String::new()
+            } else {
+                glyph
+                    .text
+                    .chars()
+                    .filter(|c| !default_ignorable(*c))
+                    .collect()
+            }
+        })
+        .collect()
+}
+
+/// The spans [`draw`] writes a line's glyphs in, each glyph read back as
+/// `reads` says: `None` where every character reads as typed, and otherwise
+/// each span's glyphs and the text it states — a character that reads
+/// otherwise its text, a stretch of inserted glyphs outside one nothing.
+fn spans_read(placed: &[Placed], reads: &[String]) -> Option<Vec<(Range<usize>, String)>> {
+    let characters = Characters::of(placed, reads);
+    if (0..placed.len()).all(|at| characters.stated(at).is_none()) {
+        return None;
+    }
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Kind {
+        Plain,
+        Silent,
+        Stated(usize),
+    }
+    let kind = |at: usize| match characters.stated(at) {
+        Some(group) => Kind::Stated(group),
+        None if placed.get(at).is_some_and(|glyph| glyph.inserted) => Kind::Silent,
+        None => Kind::Plain,
+    };
+    let mut spans = Vec::new();
+    let mut at = 0usize;
+    while at < placed.len() {
+        let this = kind(at);
+        let mut end = at + 1;
+        while end < placed.len() && kind(end) == this {
+            end += 1;
+        }
+        match this {
+            Kind::Plain => {}
+            Kind::Silent => spans.push((at..end, String::new())),
+            Kind::Stated(group) => spans.push((at..end, characters.text(group).to_owned())),
+        }
+        at = end;
+    }
+    Some(spans)
+}
+
+/// One line's glyphs as a reader reads them back ([`draw`]): each glyph's
+/// typographic character, and the characters that read otherwise than typed,
+/// gathered where the drawing interleaves them.
+struct Characters {
+    /// Each glyph's group of characters that read otherwise, by its place in
+    /// the line, `None` for a glyph of a character that reads as typed.
+    group_of: Vec<Option<usize>>,
+    /// Each group's text: its characters' texts, as typed, in logical order.
+    texts: Vec<String>,
+}
+
+impl Characters {
+    /// `placed`'s characters, each glyph read as `reads` says.
+    fn of(placed: &[Placed], reads: &[String]) -> Characters {
+        let is_mark = |text: &str| {
+            text.chars()
+                .next()
+                .is_some_and(|c| bidi_class(c) == BidiClass::NSM)
+        };
+        // The glyphs in logical order: by cluster, and within a cluster as
+        // drawn, one glyph of it carrying the cluster's text.
+        let mut order: Vec<usize> = (0..placed.len()).collect();
+        crate::sort::by_key(&mut order, |&at| {
+            (placed.get(at).map_or(u32::MAX, |glyph| glyph.cluster), at)
+        });
+        // Each glyph's character, and each character's text as typed: a
+        // cluster whose text begins with a nonspacing mark rides on the
+        // character before it.
+        let mut character_of = vec![0usize; placed.len()];
+        let mut typed: Vec<String> = Vec::new();
+        let mut at = 0usize;
+        while let Some(&first) = order.get(at) {
+            let cluster = placed.get(first).map_or(u32::MAX, |glyph| glyph.cluster);
+            let mut end = at;
+            let mut text = String::new();
+            while let Some(&glyph) = order.get(end) {
+                match placed.get(glyph) {
+                    Some(this) if this.cluster == cluster => text.push_str(&this.text),
+                    _ => break,
+                }
+                end += 1;
+            }
+            let rides = text.is_empty() || is_mark(&text);
+            if !rides || typed.is_empty() {
+                typed.push(String::new());
+            }
+            let character = typed.len() - 1;
+            if let Some(slot) = typed.last_mut() {
+                slot.push_str(&text);
+            }
+            for &glyph in order.get(at..end).unwrap_or_default() {
+                if let Some(slot) = character_of.get_mut(glyph) {
+                    *slot = character;
+                }
+            }
+            at = end.max(at + 1);
+        }
+        // What each character reads: its base glyphs' texts, then its marks',
+        // each in the order drawn.
+        let mut bases = vec![String::new(); typed.len()];
+        let mut marks = vec![String::new(); typed.len()];
+        for (glyph, read) in reads.iter().enumerate() {
+            let Some(&character) = character_of.get(glyph) else {
+                continue;
+            };
+            let into = if is_mark(read) {
+                &mut marks
+            } else {
+                &mut bases
+            };
+            if let Some(slot) = into.get_mut(character) {
+                slot.push_str(read);
+            }
+        }
+        let otherwise: Vec<bool> = typed
+            .iter()
+            .zip(bases.iter().zip(&marks))
+            .map(|(typed, (base, mark))| {
+                typed.len() != base.len() + mark.len()
+                    || !typed.starts_with(base.as_str())
+                    || !typed.ends_with(mark.as_str())
+            })
+            .collect();
+        // Each character's stretch of the drawing, and the characters whose
+        // stretches overlap gathered into one group, read otherwise where any
+        // of them does.
+        let mut extent = vec![(usize::MAX, 0usize); typed.len()];
+        for (glyph, &character) in character_of.iter().enumerate() {
+            if let Some((lo, hi)) = extent.get_mut(character) {
+                *lo = (*lo).min(glyph);
+                *hi = (*hi).max(glyph);
+            }
+        }
+        let mut by_start: Vec<usize> = (0..typed.len()).collect();
+        crate::sort::by_key(&mut by_start, |&character| {
+            (extent.get(character).map_or(usize::MAX, |e| e.0), character)
+        });
+        let mut group_of_character = vec![0usize; typed.len()];
+        let mut groups: Vec<(usize, bool, Vec<usize>)> = Vec::new();
+        for character in by_start {
+            let Some(&(lo, hi)) = extent.get(character) else {
+                continue;
+            };
+            let reads_otherwise = otherwise.get(character).copied().unwrap_or(false);
+            match groups.last_mut() {
+                Some((end, any, members)) if lo <= *end => {
+                    *end = (*end).max(hi);
+                    *any |= reads_otherwise;
+                    members.push(character);
+                }
+                _ => groups.push((hi, reads_otherwise, vec![character])),
+            }
+            if let Some(slot) = group_of_character.get_mut(character) {
+                *slot = groups.len() - 1;
+            }
+        }
+        let texts: Vec<String> = groups
+            .iter_mut()
+            .map(|(_, _, members)| {
+                crate::sort::ascending(members);
+                members
+                    .iter()
+                    .filter_map(|character| typed.get(*character))
+                    .map(String::as_str)
+                    .collect()
+            })
+            .collect();
+        let group_of = character_of
+            .iter()
+            .map(|character| {
+                let group = *group_of_character.get(*character)?;
+                groups.get(group)?.1.then_some(group)
+            })
+            .collect();
+        Characters { group_of, texts }
+    }
+
+    /// The group of characters that read otherwise the glyph at `at` belongs
+    /// to, if it does.
+    fn stated(&self, at: usize) -> Option<usize> {
+        self.group_of.get(at).copied().flatten()
+    }
+
+    /// A group's text, as typed.
+    fn text(&self, group: usize) -> &str {
+        self.texts.get(group).map_or("", String::as_str)
+    }
 }

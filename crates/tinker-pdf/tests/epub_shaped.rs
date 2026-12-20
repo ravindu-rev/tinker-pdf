@@ -1520,9 +1520,18 @@ fn a_joiner_inside_a_word_does_not_cut_it() {
         "a joiner inside a word does not cut it",
         Document::open(one_face_book("Fixture Arabic", &face.build(), 24, body)).expect("a book"),
     );
-    let drawn = drawn_left_to_right(&doc);
-    // The joiner is in the text of the glyph it rides on, `ب`'s, and is
-    // drawn as nothing of its own.
+    // The joiner draws nothing of its own: it stands on the glyph of the
+    // letter before it, `ب`'s, which no glyph in `/ToUnicode` stands for, so
+    // `ب` is written inside a span stating it and the joiner (FT-02.10), and
+    // a reader reads the joiner with it, where it was typed.
+    assert_eq!(
+        doc.page(0).expect("a page").text().plain_text().trim_end(),
+        body
+    );
+    let drawn: Vec<(String, f64)> = drawn_left_to_right(&doc)
+        .into_iter()
+        .filter(|(text, _)| text != "\u{200D}")
+        .collect();
     let order: Vec<String> = drawn
         .iter()
         .map(|(text, _)| text.replace('\u{200D}', ""))
@@ -1541,6 +1550,39 @@ fn a_joiner_inside_a_word_does_not_cut_it() {
             "{text:?} is drawn at {x}, not {expected}: {drawn:?}"
         );
     }
+}
+
+/// **A joining book whose face draws two letters' forms with one glyph reads
+/// as typed** (FT-02.10): beh, teh and yeh in a face that draws yeh with
+/// teh's glyph, so that yeh's joined forms are teh's too, as a face drawing
+/// several letters from one dotless form does. `بيت` maps the shared medial
+/// glyph to yeh in `/ToUnicode`, the first text it is drawn with; `بتت`,
+/// after it, draws its medial teh with that glyph, which is written inside a
+/// span stating teh — the one span on the page — and the line reads as
+/// typed.
+#[test]
+fn a_joining_book_whose_face_shares_its_forms_extracts_as_typed() {
+    let face = Face::new("Fixture Arabic", " \u{628}\u{62A}")
+        .with_shared('\u{64A}', '\u{62A}')
+        .with_joining(Joining { script: *b"arab" });
+    assert_eq!(
+        face.form_glyph('\u{64A}', Form::Medial),
+        face.form_glyph('\u{62A}', Form::Medial),
+        "yeh and teh share their medial form"
+    );
+    let body = "\u{628}\u{64A}\u{62A} \u{628}\u{62A}\u{62A}";
+    let doc = synthesised(
+        "a joining book whose face shares its forms",
+        Document::open(one_face_book("Fixture Arabic", &face.build(), 24, body)).expect("a book"),
+    );
+    let content = page_content(&doc);
+    assert_eq!(
+        content.matches("/Span <</ActualText").count(),
+        1,
+        "one letter stated: {content}"
+    );
+    let extracted = doc.page(0).expect("a page").text().plain_text();
+    assert_eq!(extracted.trim_end(), body);
 }
 
 // ---- a run measured in its context --------------------------------------------

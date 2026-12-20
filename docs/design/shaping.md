@@ -159,6 +159,48 @@ value outside the single-byte range, writing a CID-keyed run into the
 synthesized appearance (12.7's variable text), with the quadding and comb
 logic (12.7.4.3) operating on shaped advances.
 
+**A cluster that reads otherwise** (FT-02.10). `/ToUnicode` is one function
+from a code to text, so a glyph stands for one text in a document, and a
+shaped cluster's glyphs do not always give its text back: a face that draws
+several letters from one dotless form, as Noto Sans Arabic does, draws a
+later letter with a glyph an earlier letter's text claimed; a
+default-ignorable character the shaper draws no glyph for, U+200D among
+them, stands on no glyph of its own; and a reader keeps a base glyph's marks
+with it in the order they are drawn, which a right-to-left run draws from
+its last glyph to its first, the reverse of the order typed. So the writer
+the facade and the EPUB painter share (`tinker_pdf::shaping`'s `draw`) reads
+each line back as a reader will before it writes it:
+
+- **A glyph's text is decided by its first drawing**: the first non-empty
+  text a run draws it with, as before, or nothing where a run first draws it
+  as one glyph of another's character, a decomposition's or a dotless form's
+  dots — `DocumentBuilder::decide_glyph_text`, which keeps that decision
+  whatever a later run draws the glyph with, so every glyph's reading is
+  known when it is drawn. A glyph the shaper inserted decides nothing.
+- **A glyph stands for no default-ignorable character**: its text in
+  `/ToUnicode` is its cluster's less those, and the first cluster of a run
+  also takes the ones before it.
+- **A typographic character** is a cluster and the clusters after it that
+  begin with a nonspacing mark (`Bidi_Class` `NSM`), as a reader keeps a mark
+  with its base; it reads its base glyphs' texts and then its marks', each in
+  the order drawn.
+
+A character that reads otherwise than typed is written inside
+`/Span <</ActualText (…)>> BDC … EMC` carrying its text (14.9.4), its
+inserted glyphs inside with it, and characters whose glyphs the drawing
+interleaves in one span; every other character is written byte for byte as
+before. A line that states a character is one text object, its spans inside
+it (`DocumentBuilder::glyph_run_stated`), a stretch of inserted glyphs
+outside them in a span stating nothing: a reader asks a glyph after a text
+object's end to continue within half an em of where the last one stopped,
+and a span that opens on a mark drawn over the far side of its letter, as
+a right-to-left run draws a letter's marks before it, would begin a line of
+its own. The reader reads a span holding part of a line as one unit of the
+line's order with its text's direction — its text's first strong character
+([features/content-and-text.md](../features/content-and-text.md)) — so a
+letter of a right-to-left word stated alone stands in its word, and the span
+is read where its glyphs are drawn.
+
 **Vendored data.** Beyond the UCD in `crates/tinker-pdf-unicode/data/ucd`
 (`LineBreak.txt`, `EastAsianWidth.txt`, `DerivedGeneralCategory.txt`,
 `emoji-data.txt`), `tinker-pdf-shape/data/ucd` vendors, at the *same pinned

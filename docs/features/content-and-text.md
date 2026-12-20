@@ -939,8 +939,11 @@ outermost span open when it was shown (`TextChar::stated`, an index into
 inside it too. A line all of whose glyphs one span holds reads as the span's
 text, its direction the one its line is declared in (above), or else the
 text's first strong character's; a span holding
-part of a line is one unit of the line's order, read as U+FFFC OBJECT
-REPLACEMENT CHARACTER, a neutral, and stands for its text there; a span
+part of a line is one unit of the line's order, read as its text's first
+strong character (`Bidi_Class` `L`, `R` or `AL`), so that a span stating a
+letter of a right-to-left word stands in the word as its letters do — or as
+U+FFFC OBJECT REPLACEMENT CHARACTER, a neutral, where its text holds no
+strong character — and stands for its text there; a span
 holding part of a line ruling 14 does not reorder stands for its text at its
 first glyph; and a span whose glyphs stand on several lines puts its text on
 the first of them the page reads, its glyphs on the others reading nothing.

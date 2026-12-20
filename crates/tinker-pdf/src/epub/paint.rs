@@ -5645,7 +5645,7 @@ fn placed_glyphs(
         // The text each glyph stands for is worked out in **logical** order,
         // because that is the order clusters are monotonic in; the reversal
         // for drawing happens after.
-        let texts = crate::shaping::cluster_texts(whole, run);
+        let texts = crate::shaping::cluster_texts_from(whole, run, own.start);
         let order: Vec<usize> = if run.direction().is_forward() {
             (0..glyphs.len()).collect()
         } else {
@@ -5678,6 +5678,7 @@ fn placed_glyphs(
                 x: pen - start + letter_spacing * spaced as f64 + widened + scale(glyph.x_offset),
                 rise: scale(glyph.y_offset),
                 inserted: glyph.inserted,
+                cluster: glyph.cluster,
             });
             pen += scale(glyph.x_advance);
             let spaces = stands_for.chars().filter(|c| *c == ' ').count();

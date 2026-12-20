@@ -860,8 +860,8 @@ fn a_span_inside_a_left_to_right_line_stands_where_its_glyphs_do() {
 }
 
 /// **A span holding part of a right-to-left line is one unit of its order**,
-/// read as U+FFFC, a neutral that takes the level of the letters either
-/// side: drawn left of `שלום`, it is read after it.
+/// read as its text's first strong character, a right-to-left letter here:
+/// drawn left of `שלום`, it is read after it.
 #[test]
 fn a_span_inside_a_right_to_left_line_is_one_unit_of_its_order() {
     let drawn: Vec<Stroke> = visual(&format!("\u{5D5}\u{5D7} {}", reversed(SHALOM)));

@@ -2537,8 +2537,30 @@ What it does:
   one a typed U+25CC in the same face maps reads as that. So a broken
   Balinese cluster drawn on its dotted circle extracts as typed, with no
   U+25CC, beside a typed one or not, and a line with no inserted glyph is
-  written byte for byte as before. The EPUB painter draws through the same
-  writer. `shaping::at_instance` writes a variable face's static instance at
+  written byte for byte as before. **A character whose glyphs read
+  otherwise** is stated (FT-02.10, [design/shaping.md](../design/shaping.md),
+  *A cluster that reads otherwise*): a glyph's `/ToUnicode` text is decided by
+  its first drawing (`DocumentBuilder::decide_glyph_text`), nothing where it
+  is first drawn as one glyph of another's character, and never stands for a
+  default-ignorable character; a typographic character — a cluster and the
+  clusters after it that begin with a nonspacing mark — reads its base
+  glyphs' texts and then its marks', in the order drawn; and one that reads
+  otherwise than typed — a letter drawn with a glyph another letter's text
+  claimed, as Noto Sans Arabic draws several from one dotless form, a
+  letter carrying a U+200D the shaper drew no glyph for, two marks a
+  right-to-left run draws the other way round — is written inside
+  `/Span <</ActualText (…)>> BDC … EMC` carrying its text, in the line's
+  one text object (`DocumentBuilder::glyph_run_stated`), so a span opening
+  on a mark drawn past half an em from its letter's pen does not part the
+  line; every other character byte for byte as before. A reader reads such a span as one unit
+  of its line with its text's direction ([content and
+  text](content-and-text.md)), so the letter reads in its word
+  (`shaped_creation.rs`'s
+  `a_cluster_whose_glyph_another_claims_extracts_as_typed`,
+  `a_zero_width_joiner_extracts_as_typed` and
+  `marks_drawn_out_of_typed_order_extract_as_typed`; `epub_shaped.rs`'s
+  `a_joining_book_whose_face_shares_its_forms_extracts_as_typed`). The EPUB
+  painter draws through the same writer. `shaping::at_instance` writes a variable face's static instance at
   a `FontInstance` — the program `add_cid_font_at` embeds there — with its
   normalised coordinates, and a run in it shaped at them is kerned and
   advanced as the instance is drawn, whether the caller registers that

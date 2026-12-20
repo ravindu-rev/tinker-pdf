@@ -232,6 +232,12 @@ pub struct Face {
     ///
     /// `None` — the default — is a face with no `JSTF`.
     pub jstf: Option<Jstf>,
+    /// Characters the face draws with another's glyph, each `(character,
+    /// like)`: the `cmap` maps the first to the glyph of the second, a
+    /// covered character, as a face drawing several letters from one form
+    /// does — so a joining face shares the forms too. Empty — the default —
+    /// is a face whose every character has a glyph of its own.
+    pub shared: Vec<(char, char)>,
 }
 
 /// A `JSTF` of one script, whose default language system has one priority
@@ -469,7 +475,16 @@ impl Face {
             aat: None,
             tatweel: None,
             jstf: None,
+            shared: Vec::new(),
         }
+    }
+
+    /// The same face, drawing `ch` with the glyph of `like`, which it covers
+    /// ([`Face::shared`]).
+    #[must_use]
+    pub fn with_shared(mut self, ch: char, like: char) -> Face {
+        self.shared.push((ch, like));
+        self
     }
 
     /// The same face, covering U+0640 ARABIC TATWEEL at `advance` units,
@@ -654,6 +669,11 @@ impl Face {
     /// of the font it is testing.
     #[must_use]
     pub fn glyph_of(&self, ch: char) -> Option<u16> {
+        let ch = self
+            .shared
+            .iter()
+            .find(|(shared, _)| *shared == ch)
+            .map_or(ch, |(_, like)| *like);
         let at = self.glyph_order().iter().position(|c| *c == ch)?;
         u16::try_from(at + 1).ok()
     }
@@ -764,7 +784,25 @@ fn build(face: &Face) -> Vec<u8> {
     maxp[6..8].copy_from_slice(&4u16.to_be_bytes()); // maxPoints
     maxp[8..10].copy_from_slice(&1u16.to_be_bytes()); // maxContours
 
-    let cmap = cmap_format_4(&order);
+    let mut mapped: Vec<(char, u16)> = order
+        .iter()
+        .enumerate()
+        .map(|(at, ch)| {
+            (
+                *ch,
+                u16::try_from(at + 1).expect("a fixture face has few glyphs"),
+            )
+        })
+        .collect();
+    for (ch, _) in &face.shared {
+        let glyph = face
+            .glyph_of(*ch)
+            .expect("a shared character's like is a covered one");
+        mapped.push((*ch, glyph));
+    }
+    mapped.sort_unstable();
+    mapped.dedup_by_key(|(ch, _)| *ch);
+    let cmap = cmap_format_4(&mapped);
     let name = name_table(&face.family);
 
     let gsub = match (face.ligature, face.joining) {
@@ -1547,19 +1585,18 @@ fn trak_normal(values: &[(i32, i16)]) -> Vec<u8> {
 /// `idRangeOffset` array is needed. A face covering three scattered characters
 /// gets three segments and a face covering a range gets one, and both read
 /// back the same.
-fn cmap_format_4(order: &[char]) -> Vec<u8> {
+fn cmap_format_4(mapped: &[(char, u16)]) -> Vec<u8> {
     // Only the BMP: a format 4 subtable has nowhere to put anything else, and
     // a fixture that silently dropped an astral character would look like a
     // face that does not cover it.
     let mut codes: Vec<(u16, u16)> = Vec::new();
-    for (at, ch) in order.iter().enumerate() {
+    for (ch, glyph) in mapped {
         let code = u32::from(*ch);
         assert!(
             code < 0xFFFF,
             "a fixture face may only cover the BMP; {ch:?} is not in it"
         );
-        let glyph = u16::try_from(at + 1).expect("a fixture face has few glyphs");
-        codes.push((code as u16, glyph));
+        codes.push((code as u16, *glyph));
     }
 
     let mut segments: Vec<(u16, u16, u16)> = Vec::new(); // start, end, first glyph

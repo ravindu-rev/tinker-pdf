@@ -1147,9 +1147,14 @@ pub(crate) fn stated_chars(text: &str, glyphs: &[&TextChar], span: Option<u32>) 
 }
 
 /// `units` with each `/ActualText` span's clusters one unit, where the first
-/// of them is drawn, read as U+FFFC OBJECT REPLACEMENT CHARACTER: a neutral,
-/// which takes its level from the letters either side (14.9.4).
-fn stated_units(units: Units, chars: &[TextChar]) -> Units {
+/// of them is drawn, read as the first strong character of the text it
+/// states (14.9.4), `Bidi_Class` `L`, `R` or `AL`, as P2 reads a span's text
+/// whole ([`first_strong_rtl`]): a span stating a letter of a right-to-left
+/// word, or the word, stands in the line as that word's letters do, and one
+/// stating a Latin word as Latin letters do. A span whose text holds no
+/// strong character is read as U+FFFC OBJECT REPLACEMENT CHARACTER: a
+/// neutral, which takes its level from the letters either side.
+fn stated_units(units: Units, chars: &[TextChar], stated: Stated<'_>) -> Units {
     let mut first: BTreeMap<u32, usize> = BTreeMap::new();
     let mut clusters: Vec<Vec<usize>> = Vec::with_capacity(units.clusters.len());
     let mut texts: Vec<String> = Vec::with_capacity(units.texts.len());
@@ -1168,7 +1173,10 @@ fn stated_units(units: Units, chars: &[TextChar]) -> Units {
                 None => {
                     first.insert(span, clusters.len());
                     clusters.push(cluster);
-                    texts.push("\u{FFFC}".to_owned());
+                    let strong = stated.text(span).chars().find(|c| {
+                        matches!(bidi_class(*c), BidiClass::L | BidiClass::R | BidiClass::AL)
+                    });
+                    texts.push(strong.unwrap_or('\u{FFFC}').to_string());
                 }
             },
             None => {
@@ -1896,7 +1904,8 @@ fn logical_line_reading(
 
     // Steps 3 and 4: the paragraph's direction, and the order the visual line
     // is read in — found together, one search in the direction chosen. A span
-    // holding part of the line is one unit of it, read as U+FFFC. A reading
+    // holding part of the line is one unit of it, read as its text's first
+    // strong character, or as U+FFFC where it holds none. A reading
     // the join found reads off the line, which a declared direction is not.
     let read = if held || declared.is_some() {
         None
@@ -1906,7 +1915,7 @@ fn logical_line_reading(
     let Read { units, reading } = read.unwrap_or_else(|| {
         let mut units = drawn_units(&line.chars);
         if held {
-            units = stated_units(units, &line.chars);
+            units = stated_units(units, &line.chars, stated);
         }
         let visual: Vec<&str> = units.texts.iter().map(String::as_str).collect();
         let reading = reading_of(&visual);

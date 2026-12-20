@@ -270,6 +270,14 @@ fn occurrences(haystack: &[u8], needle: &[u8]) -> usize {
         .count()
 }
 
+/// Where `needle` first occurs in `haystack`.
+fn find(haystack: &[u8], needle: &[u8]) -> usize {
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
+        .unwrap_or_else(|| panic!("no {:?}", String::from_utf8_lossy(needle)))
+}
+
 /// A broken cluster is drawn on the face's dotted circle and extracts as it
 /// was typed: the circle is among the glyphs written, standing for no text,
 /// and the vowel it stands under keeps its own, so the page's text is the
@@ -449,6 +457,145 @@ fn a_syllable_the_face_cannot_draw_is_drawn_as_its_jamo() {
     assert_eq!(drawn(&whole), [(syllable, SYLLABLE.to_string())]);
     let text = extracted(&whole, "a Hangul syllable drawn whole");
     assert!(text.contains(SYLLABLE), "{text:?}");
+}
+
+// ---- a character that reads otherwise (FT-02.10) ------------------------------
+
+/// The span a character whose glyphs read otherwise is drawn inside, opened:
+/// its replacement text follows (ISO 32000-2 14.9.4).
+const STATED: &[u8] = b"/Span <</ActualText ";
+
+/// The content stream `write_run` writes for `text` in `face`, in the
+/// paragraph direction `direction`.
+fn written_in(face: &Face, text: &str, direction: BaseDirection) -> Vec<u8> {
+    let program = face.build();
+    let sfnt = Sfnt::parse(&program).expect("a valid sfnt");
+    let mut builder = DocumentBuilder::new();
+    assert!(builder.add_cid_font(b"C0", b"Fixture", &program));
+    let mut content = Vec::new();
+    assert!(
+        write_run(
+            &mut builder,
+            &mut content,
+            &Run {
+                font: b"C0",
+                shaper: Shaper::new(&sfnt),
+                size: 12.0,
+                matrix: [1.0, 0.0, 0.0, 1.0, 20.0, 40.0],
+                text,
+                direction,
+                colour: None,
+            },
+        ),
+        "the run was written"
+    );
+    content
+}
+
+/// The first page's text, every line, as `Page::text` reads it.
+fn read_back(label: &str, bytes: Vec<u8>) -> String {
+    authored(label, bytes)
+        .page(0)
+        .expect("a page")
+        .text()
+        .lines()
+        .iter()
+        .map(|line| line.text.clone())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// **A glyph another character's text claimed first is drawn inside a span
+/// stating its own**: a face drawing `b` with `a`'s glyph, as a face drawing
+/// several letters from one form does, maps the glyph to `a` in `/ToUnicode`,
+/// the first text it is drawn with — so `b`, drawn with it after, would read
+/// `a`. It is written inside `/Span <</ActualText (b)>>`, the one span the
+/// run holds, inside the line's one text object, and the line reads as
+/// typed.
+#[test]
+fn a_cluster_whose_glyph_another_claims_extracts_as_typed() {
+    const TYPED: &str = "a b a";
+    let face = Face::new("Fixture Shared", "a ").with_shared('b', 'a');
+    assert_eq!(face.glyph_of('b'), face.glyph_of('a'), "one glyph for both");
+    let content = written_in(&face, TYPED, BaseDirection::LeftToRight);
+    assert_eq!(occurrences(&content, STATED), 1, "one character stated");
+    assert_eq!(
+        occurrences(&content, b"/Span <</ActualText (b)>> BDC"),
+        1,
+        "the span states `b`"
+    );
+    assert_eq!(occurrences(&content, b"EMC"), 1);
+    // In the line's one text object, the span inside it.
+    assert_eq!(occurrences(&content, b"BT "), 1, "one text object");
+    let (bt, bdc, emc, et) = (
+        find(&content, b"BT "),
+        find(&content, STATED),
+        find(&content, b"EMC"),
+        find(&content, b"ET\n"),
+    );
+    assert!(bt < bdc && bdc < emc && emc < et, "the span is inside it");
+    let text = read_back(
+        "a glyph another character claimed",
+        document(&face, TYPED, BaseDirection::LeftToRight),
+    );
+    assert_eq!(text, TYPED);
+    // A face with a glyph of each writes the run as it always did.
+    let own = Face::new("Fixture Own", "ab ");
+    assert_eq!(
+        occurrences(&written_in(&own, TYPED, BaseDirection::LeftToRight), b"BDC"),
+        0
+    );
+}
+
+/// **A joiner the shaper draws no glyph for is stated with its character**:
+/// U+200D is default-ignorable and deleted after `GSUB`, so it stands on the
+/// glyph of the letter before it, and no glyph is mapped to it in
+/// `/ToUnicode`. The letter it follows is written inside a span stating the
+/// letter and the joiner; the same letter with none is not, and the line
+/// reads as typed.
+#[test]
+fn a_zero_width_joiner_extracts_as_typed() {
+    const TYPED: &str = "a a\u{200D}b";
+    let face = Face::new("Fixture Joiner", "ab ");
+    let content = written_in(&face, TYPED, BaseDirection::LeftToRight);
+    assert_eq!(occurrences(&content, STATED), 1, "one character stated");
+    assert_eq!(occurrences(&content, b"EMC"), 1);
+    assert_eq!(occurrences(&content, b"BT "), 1, "one text object");
+    let text = read_back(
+        "a zero width joiner",
+        document(&face, TYPED, BaseDirection::LeftToRight),
+    );
+    assert_eq!(text, TYPED);
+}
+
+/// **Marks a right-to-left run draws in another order than typed are stated
+/// with their letter**: `שָׁ` — shin, qamats, shin dot — is drawn from its
+/// last glyph to its first, so its two marks stand before the letter in the
+/// order the other way round, and a reader reads a letter's marks in the
+/// order drawn. The letter is written inside a span stating it as typed, and
+/// reads so; a letter with one mark, `בָ`, which no order changes, is
+/// written as it was, with no span, and reads as typed too.
+#[test]
+fn marks_drawn_out_of_typed_order_extract_as_typed() {
+    const TYPED: &str = "\u{5E9}\u{5B8}\u{5C1}";
+    const ONE_MARK: &str = "\u{5D1}\u{5B8}";
+    let face = Face::new("Fixture Hebrew", "\u{5E9}\u{5D1}\u{5B8}\u{5C1}");
+    let content = written_in(&face, TYPED, BaseDirection::RightToLeft);
+    assert_eq!(occurrences(&content, STATED), 1, "the letter stated");
+    assert_eq!(occurrences(&content, b"EMC"), 1);
+    assert_eq!(occurrences(&content, b"BT "), 1, "one text object");
+    let text = read_back(
+        "marks drawn out of typed order",
+        document(&face, TYPED, BaseDirection::RightToLeft),
+    );
+    assert_eq!(text, TYPED);
+    let content = written_in(&face, ONE_MARK, BaseDirection::RightToLeft);
+    assert_eq!(occurrences(&content, b"BDC"), 0, "one mark, in its order");
+    let text = read_back(
+        "a letter with one mark",
+        document(&face, ONE_MARK, BaseDirection::RightToLeft),
+    );
+    assert_eq!(text, ONE_MARK);
 }
 
 // ---- a variable face at an instance (FT-07a.5) --------------------------------
