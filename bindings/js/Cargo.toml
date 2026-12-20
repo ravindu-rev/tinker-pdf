@@ -28,6 +28,18 @@ bundled-fonts = ["tinker-pdf/bundled-fonts"]
 # `bundled-fonts` carries them too, so this profile is that one less the
 # twelve Latin faces, and the default carries neither.
 cjk-fonts = ["tinker-pdf/cjk-fonts"]
+# The fallback groups (FT-02, ruling 19): each group's faces an opt-in profile
+# of its own, held at its own figure, which a host takes for the scripts,
+# emoji, mathematics, music or symbols it renders; the default carries none.
+# `fallback-fonts`, all seven at once, is the facade's and not a profile: a
+# host that wants every group names the seven.
+fallback-scripts = ["tinker-pdf/fallback-scripts"]
+fallback-scripts-limited = ["tinker-pdf/fallback-scripts-limited"]
+fallback-scripts-historic = ["tinker-pdf/fallback-scripts-historic"]
+fallback-emoji = ["tinker-pdf/fallback-emoji"]
+fallback-math = ["tinker-pdf/fallback-math"]
+fallback-music = ["tinker-pdf/fallback-music"]
+fallback-symbols = ["tinker-pdf/fallback-symbols"]
 
 [dependencies]
 tinker-pdf = { path = "../../crates/tinker-pdf", default-features = false }

@@ -36,7 +36,7 @@ recorded in the roadmap row it closes:
 | Instruction counts, on Linux | `cargo xtask bench-count --group NAME`, a group or a part of one at a time, with valgrind installed |
 | Peak memory, on Linux | `cargo test --release -p tinker-pdf --test peak_memory -- --ignored`, in both builds |
 | The bindings | each surface built, then `cargo xtask bindings-parity --require-all` |
-| The wasm footprint | each profile built as `release.yml`'s npm job builds it, with the paths the build would write into the wasm remapped, `RUSTFLAGS="-D warnings $(cargo xtask remap-paths)" wasm-pack build --release --target web --out-dir pkg bindings/js`, with `-- --features bundled-fonts` or `-- --features cjk-fonts` for those profiles, then `cargo xtask footprint --profile NAME --gzipped BYTES --run REV@HOST --date DAY`, the bytes `gzip -9 -c bindings/js/pkg/tinker_pdf_js_bg.wasm \| wc -c` |
+| The wasm footprint | each profile built as `release.yml`'s npm job builds it, with the paths the build would write into the wasm remapped, `RUSTFLAGS="-D warnings $(cargo xtask remap-paths)" wasm-pack build --release --target web --out-dir pkg bindings/js`, with `-- --features NAME` for every profile but the default (`bundled-fonts`, `cjk-fonts`, and each fallback group's: `fallback-scripts`, `fallback-scripts-limited`, `fallback-scripts-historic`, `fallback-emoji`, `fallback-math`, `fallback-music`, `fallback-symbols`), then `cargo xtask footprint --profile NAME --gzipped BYTES --run REV@HOST --date DAY`, the bytes `gzip -9 -c bindings/js/pkg/tinker_pdf_js_bg.wasm \| wc -c` |
 | Licences | `cargo deny check` |
 | The oracle suites — the EPUB corpus, the VP8 vectors, the CommonMark spec, PngSuite | their fetch scripts, then their tests |
 
