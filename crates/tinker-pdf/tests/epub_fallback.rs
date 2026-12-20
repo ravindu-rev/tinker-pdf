@@ -2215,18 +2215,9 @@ fn a_run_of_neutrals_opening_a_right_to_left_line_is_drawn_as_typed() {
             Document::open(bytes.clone()).expect("the book opens"),
         );
         let (question, bang) = (drawn_at(&doc, "?"), drawn_at(&doc, "!"));
-        // Where the build's face draws the Hebrew, a run that holds the
-        // neutrals and the word is drawn as the face's run is, its
-        // standard-14 stretch as typed, which the line reads as written; a
-        // run of the neutrals alone is drawn in its level's order there too.
-        let level_order = !cfg!(feature = "fallback-scripts") || body.contains("<i>");
         assert!(
-            if level_order {
-                bang < question
-            } else {
-                question < bang
-            },
-            "{body}: the run is not drawn in the order it is held to: ? at {question}, ! at {bang}"
+            bang < question,
+            "{body}: the run is drawn in its level's order, ? rightmost: ? at {question}, ! at {bang}"
         );
         let text = doc.page(0).expect("a page").text().plain_text();
         assert!(text.contains(&format!("?! {SHALOM}")), "{body}: {text:?}");

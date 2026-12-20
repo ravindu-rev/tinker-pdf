@@ -588,15 +588,20 @@ to try is read once, for whether it states its text. A line the rules read
 right is drawn by the rules, and states nothing. A run with a stretch in an
 embedded face — a face of the book's own, or a fallback face — is shaped, so
 it is read as the page draws it, each glyph where the shaper put it, its
-standard-14 stretches as the rules draw them (`paint::Fonts::read_unplanned`),
-and drawn one way: the search tries the other runs' drawings. A line with
-such a run is read right only where a reader reads it as one line: a run's
-text object ends where its last glyph does, and the gap a letter spacing of
-half an em or more leaves before the next is past the half em a reader
-resumes a line within, so a reading of its words on more lines than one is
-searched on as one of its letters (`paint::read_as_line`). A line with such
-a run that no drawing reads right states each run's own text in a span of
-its own where that reads the line's words as one line, so that each
+standard-14 stretches as the drawing tried draws them
+(`paint::Fonts::read_unplanned`): its embedded stretches are drawn one way,
+and the search tries the run's drawings that write its standard-14 stretches
+otherwise (`paint::Fonts::coded_stretches`) with the other runs' — so
+`<p dir="rtl">?! שלום</p>`, its word in a fallback face, draws its `?!` in
+its level's order, `?` rightmost, and reads as typed
+(`a_run_of_neutrals_opening_a_right_to_left_line_is_drawn_as_typed`). A
+line with such a run is read right only where a reader reads it as one line:
+a run's text object ends where its last glyph does, and the gap a letter
+spacing of half an em or more leaves before the next is past the half em a
+reader resumes a line within, so a reading of its words on more lines than
+one is searched on as one of its letters (`paint::read_as_line`). A line
+with such a run that no drawing reads right states each run's own text in a
+span of its own where that reads the line's words as one line, so that each
 element's text is its own, and the whole line otherwise
 (`neutrals_a_reader_reads_with_the_word_beside_them_are_drawn_for_that_reading`,
 `a_line_a_reader_cuts_where_it_is_spaced_apart_is_drawn_to_read_whole`,

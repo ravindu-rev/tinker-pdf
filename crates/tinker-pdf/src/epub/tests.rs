@@ -2800,8 +2800,12 @@ fn a_line_whose_rules_drawing_reads_its_letters_in_order_is_searched_for_its_wor
         "p { letter-spacing: 0.6em; white-space: nowrap }",
         &format!("<p>{spaced}\u{666}\u{660}.</p>"),
     ));
-    // Where the build's face draws the Hebrew, each of its runs is shaped
-    // and drawn one way, and the read-back tries the drawings of the rest.
+    // Where the build's face draws the Hebrew, a word is shaped and written
+    // one way whatever the drawing, and a run's drawings differ only where
+    // they write its standard-14 stretches otherwise
+    // (`paint::Fonts::coded_stretches`): here its word spaces and `!`s, which
+    // each drawing writes alike, so the line is read back twice and states
+    // its text.
     let budget = if cfg!(feature = "fallback-scripts") {
         2
     } else {
@@ -2816,8 +2820,11 @@ fn a_line_whose_rules_drawing_reads_its_letters_in_order_is_searched_for_its_wor
         "p { word-spacing: 1em; white-space: nowrap }",
         "<p dir=\"rtl\">كتاب 25\u{66A} <b>مدرسة</b> \u{661}\u{662}\u{663} الطالب 2010\u{60C} جميل.</p>",
     ));
+    // Shaped in the face the build carries, no drawing of the line reads its
+    // words: the search reads each drawing that writes a run's standard-14
+    // stretches otherwise, and the line states its text.
     let together = if cfg!(feature = "fallback-scripts") {
-        4
+        22
     } else {
         2
     };
@@ -2832,11 +2839,12 @@ fn a_line_whose_rules_drawing_reads_its_letters_in_order_is_searched_for_its_wor
     ));
     // Shaped in the face the build carries, the line's rules' drawing reads
     // its words on more lines than one, which is searched on as a reading of
-    // its letters (`paint::read_as_line`): twice more, the styled run's two
-    // drawings, before the line states its text.
+    // its letters (`paint::read_as_line`): through the styled run's drawings
+    // and those that write the words' runs' standard-14 stretches otherwise,
+    // before the line states its text.
     assert!(
         if cfg!(feature = "fallback-scripts") {
-            turned == 3
+            turned == 8
         } else {
             turned > 1
         },
@@ -2895,8 +2903,10 @@ fn a_line_of_units_the_read_back_has_read_is_not_searched_again() {
         .collect();
     let line = format!("<p>{words}\u{666}\u{660}.</p>");
     let (read, searched) = searches_to_open(stored_book("he", spaced, &line));
-    // Where the build's face draws the Hebrew, each of its runs is shaped
-    // and drawn one way, and the read-back tries the drawings of the rest.
+    // Where the build's face draws the Hebrew, a word is shaped and written
+    // one way whatever the drawing, and a run's drawings differ only where
+    // they write its standard-14 stretches otherwise
+    // (`paint::Fonts::coded_stretches`).
     let fallback = cfg!(feature = "fallback-scripts");
     assert_eq!(
         read,
@@ -2938,8 +2948,8 @@ fn a_line_of_units_the_read_back_has_read_is_not_searched_again() {
             "a line of styled neutrals under word spacing, read in its declared direction",
             "p { word-spacing: 0.5em; white-space: nowrap }",
             neutrals.clone(),
-            if fallback { 2 } else { 1 },
-            if fallback { 3 } else { 127 },
+            if fallback { 8 } else { 1 },
+            if fallback { 6 } else { 127 },
         ),
         (
             "the same under scaleX(2), searched over its distinct drawings",
@@ -2950,7 +2960,7 @@ fn a_line_of_units_the_read_back_has_read_is_not_searched_again() {
             if cfg!(feature = "bundled-fonts") {
                 94
             } else if fallback {
-                3
+                26
             } else {
                 93
             },

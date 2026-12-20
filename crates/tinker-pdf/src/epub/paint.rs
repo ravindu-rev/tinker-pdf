@@ -2134,11 +2134,12 @@ impl<'a> Fonts<'a> {
     /// try ([`drawings_of`]) is read once, for whether it states its text;
     /// and a line with no right-to-left character is not read. A run with a
     /// stretch in an embedded face, a face of the book's own or a fallback
-    /// face, is read as the page draws it ([`Fonts::read_unplanned`]) and
-    /// drawn one way, its standard-14 stretches by the rules: the search
-    /// tries the other runs' drawings, a line with such a run reads right
-    /// only as one line ([`read_as_line`]), and a line none of them reads
-    /// right states its text.
+    /// face, is read as the page draws it ([`Fonts::read_unplanned`]), its
+    /// embedded stretches drawn one way and its standard-14 stretches as the
+    /// drawing tried says: the search tries the run's drawings that write
+    /// those otherwise ([`Fonts::coded_stretches`]) with the other runs', a
+    /// line with such a run reads right only as one line ([`read_as_line`]),
+    /// and a line none of them reads right states its text.
     ///
     /// The work is linear in the line, once a reading, and a line is read at
     /// most [`READINGS_PER_LINE`] times, and twice that and once more under a
@@ -2498,12 +2499,27 @@ impl<'a> Fonts<'a> {
             let rules = self.plan_run(place, run, Drawing::default());
             let plans = self.plans.borrow();
             let writes = plans.get(&mine);
-            let again = plans.get(&rules) == writes
-                || kept
-                    .iter()
-                    .filter(|(other, _)| *other == key)
-                    .any(|&(_, earlier)| plans.get(&(place, earlier)) == writes);
+            // A run with a stretch in an embedded face has no plan
+            // ([`Fonts::plan_anew`]) whichever its drawing: what tells its
+            // drawings apart is what each writes for its standard-14
+            // stretches ([`Fonts::coded_stretches`]).
+            let unplanned = matches!(writes, Some(None));
+            let again = !unplanned
+                && (plans.get(&rules) == writes
+                    || kept
+                        .iter()
+                        .filter(|(other, _)| *other == key)
+                        .any(|&(_, earlier)| plans.get(&(place, earlier)) == writes));
             drop(plans);
+            let again = again
+                || (unplanned && {
+                    let stretches = self.coded_stretches(run, drawing);
+                    stretches == self.coded_stretches(run, Drawing::default())
+                        || kept
+                            .iter()
+                            .filter(|(other, _)| *other == key)
+                            .any(|&(_, earlier)| self.coded_stretches(run, earlier) == stretches)
+                });
             if !again {
                 kept.push((key, drawing));
             }
@@ -2552,6 +2568,32 @@ impl<'a> Fonts<'a> {
             self.plans.borrow_mut().insert(key, plan);
         }
         key
+    }
+
+    /// The text objects [`plan_coded`] writes for each standard-14 stretch
+    /// of `run` drawn as `drawing` says, in the order drawn, each planned
+    /// from where the run starts: for a run with a stretch in an embedded
+    /// face, which [`Fonts::plan_anew`] does not plan, what one of its
+    /// drawings writes otherwise than another ([`Fonts::distinct`]). Its
+    /// embedded stretches are shaped and drawn one way whatever the drawing
+    /// ([`draw_run_against`], [`Fonts::read_unplanned`]), and its standard-14
+    /// stretches as the drawing says: the `?! ` of `<p dir="rtl">?!
+    /// שלום</p>`, whose word a fallback face draws, is drawn in its level's
+    /// order by one of the run's drawings and as typed by another.
+    fn coded_stretches(&self, run: &TextRun, drawing: Drawing) -> Vec<Vec<Vec<Segment>>> {
+        let font = request(run);
+        let mut segments = face_runs(self.faces, &font, &run.text);
+        if reads_right_to_left(run) {
+            segments.reverse();
+        }
+        segments
+            .into_iter()
+            .filter(|(_, chosen)| matches!(chosen, Chosen::Standard(_)))
+            .map(|(range, _)| {
+                let slice = run.text.get(range).unwrap_or("");
+                plan_coded(run, self, slice, run.x, drawing).0
+            })
+            .collect()
     }
 
     /// [`Fonts::plan_run`]'s plan, made.
