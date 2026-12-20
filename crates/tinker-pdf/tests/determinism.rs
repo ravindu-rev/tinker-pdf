@@ -2173,6 +2173,202 @@ fn epub_book() -> Vec<u8> {
     include_bytes!("epub/pandoc-book-cover.epub").to_vec()
 }
 
+/// The characters [`fallback_produced_page`] and [`fallback_read_page`]
+/// draw, each with the faces the lookup asks for it in order: Armenian HO,
+/// Georgian KHAR, Ethiopic GLOTTAL A, Cherokee TSA and N-ARY SUMMATION.
+#[cfg(feature = "fallback-fonts")]
+const FALLBACK_CHARACTERS: [(char, &[&str]); 5] = [
+    ('\u{0540}', &["Noto Sans Armenian"]),
+    ('\u{10E5}', &["Noto Sans Georgian"]),
+    ('\u{12A0}', &["Noto Sans Ethiopic"]),
+    ('\u{13E3}', &["Noto Sans Cherokee"]),
+    ('\u{2211}', &["Noto Sans", "Noto Sans Math"]),
+];
+
+/// **A page set in several fallback faces through the producing path**
+/// (FT-02.7; `docs/design/fallback-faces.md`, "The two paths"): an HTML
+/// document laid out by `DocumentBuilder::from_html` with a word each of
+/// Armenian, Georgian, Ethiopic and Cherokee and a line of mathematics,
+/// each drawn in the face the fallback lookup gives it and embedded as a
+/// composite font. It asserts the document embeds at least two of the
+/// fallback faces, so the hash is about them.
+#[cfg(feature = "fallback-fonts")]
+fn fallback_produced_page() -> Vec<u8> {
+    use tinker_pdf::{DocumentBuilder, FromHtml, PageBox};
+    let html = concat!(
+        r#"<?xml version="1.0" encoding="utf-8"?>"#,
+        r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><title>t</title></head><body>"#,
+        "<p>\u{0540}\u{0561}\u{0575}\u{0565}\u{0580}\u{0565}\u{0576}</p>",
+        "<p>\u{10E5}\u{10D0}\u{10E0}\u{10D7}\u{10E3}\u{10DA}\u{10D8}</p>",
+        "<p>\u{12A0}\u{121B}\u{122D}\u{129B}</p>",
+        "<p>\u{13E3}\u{13B3}\u{13A9}</p>",
+        "<p>\u{2211} \u{222B} \u{221A} \u{2202}</p>",
+        "</body></html>"
+    );
+    let (builder, _) = DocumentBuilder::from_html(html, "", PageBox::new(200.0, 200.0))
+        .expect("the markup lays out");
+    let bytes = builder.finish();
+    let doc = written_support::authored("fallback produced page", &bytes);
+    let faces: std::collections::BTreeSet<String> = doc
+        .fonts()
+        .into_iter()
+        .map(|font| font.name)
+        .filter(|name| name.starts_with("NotoSans"))
+        .collect();
+    assert!(
+        faces.len() >= 2,
+        "the page draws from fewer than two fallback faces: {faces:?}"
+    );
+    bytes
+}
+
+/// **A page drawn through the reading path in several fallback faces**
+/// (FT-02.7; `docs/design/fallback-faces.md`, "The two paths"): an
+/// unembedded simple TrueType font whose `/Differences` names
+/// [`FALLBACK_CHARACTERS`] by their `uni` names, which no provider and no
+/// stand-in draws, each glyph shown alone forty points from the last. Before
+/// it hands the page on it renders it once and holds each glyph's ink to the
+/// box its face's outline fills there, so the page draws from five fallback
+/// faces and the hash is about them.
+#[cfg(feature = "fallback-fonts")]
+fn fallback_read_page() -> Vec<u8> {
+    let names: String = FALLBACK_CHARACTERS
+        .iter()
+        .map(|(c, _)| format!(" /uni{:04X}", u32::from(*c)))
+        .collect();
+    let content = "BT /F0 24 Tf 20 40 Td (A) Tj 40 0 Td (B) Tj 40 0 Td (C) Tj 40 0 Td (D) Tj \
+                   40 0 Td (E) Tj ET";
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_string(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 240 80] \
+         /Resources << /Font << /F0 5 0 R >> >> /Contents 4 0 R >>"
+            .to_string(),
+        format!(
+            "<< /Length {} >>\nstream\n{content}\nendstream",
+            content.len()
+        ),
+        format!(
+            "<< /Type /Font /Subtype /TrueType /BaseFont /Unembedded \
+             /Encoding << /Differences [65{names}] >> /FirstChar 65 /LastChar 69 \
+             /Widths [600 600 600 600 600] /FontDescriptor 6 0 R >>"
+        ),
+        "<< /Type /FontDescriptor /FontName /Unembedded /Flags 32 \
+         /FontBBox [0 -200 1000 800] /ItalicAngle 0 /Ascent 800 /Descent -200 \
+         /CapHeight 700 /StemV 80 >>"
+            .to_string(),
+    ];
+    let mut out = String::from("%PDF-1.7\n");
+    let mut offsets = Vec::new();
+    for (at, object) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.push_str(&format!("{} 0 obj\n{object}\nendobj\n", at + 1));
+    }
+    let xref = out.len();
+    out.push_str(&format!(
+        "xref\n0 {}\n0000000000 65535 f \n",
+        objects.len() + 1
+    ));
+    for offset in &offsets {
+        out.push_str(&format!("{offset:010} 00000 n \n"));
+    }
+    out.push_str(&format!(
+        "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+        objects.len() + 1
+    ));
+    let bytes = out.into_bytes();
+    static HELD: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+    HELD.get_or_init(|| held_to_its_faces(&bytes));
+    bytes
+}
+
+/// Holds [`fallback_read_page`]'s glyphs to their faces: rendered at 1x and
+/// reporting nothing, each glyph's ink lies inside the box its face's
+/// outline fills at its place, a pixel either way, and fills most of it.
+#[cfg(feature = "fallback-fonts")]
+fn held_to_its_faces(bytes: &[u8]) {
+    use tinker_pdf_font::{glyf, Segment, Sfnt};
+    let bitmap = Document::open(bytes.to_vec())
+        .expect("it opens")
+        .page(0)
+        .expect("a page")
+        .render(&RenderOptions::default());
+    assert!(bitmap.warnings.is_empty(), "{:?}", bitmap.warnings);
+    let height = f64::from(bitmap.height);
+    let mut faces = std::collections::BTreeSet::new();
+    for (at, (c, families)) in FALLBACK_CHARACTERS.iter().enumerate() {
+        let origin = (20.0 + 40.0 * at as f64, 40.0);
+        let (family, program) = families
+            .iter()
+            .find_map(|family| {
+                let program = tinker_pdf_font::bundled::fallback_face(family)?;
+                let sfnt = Sfnt::parse(&program)?;
+                sfnt.glyph_for_char(*c)
+                    .filter(|glyph| *glyph != 0)
+                    .map(|_| (*family, program.clone()))
+            })
+            .unwrap_or_else(|| panic!("no face of {families:?} maps {c:?}"));
+        let sfnt = Sfnt::parse(&program).expect("the face reads");
+        let glyph = sfnt.glyph_for_char(*c).expect("the face maps it");
+        let outline = glyf::outline(&sfnt, glyph).expect("the glyph reads");
+        let units = f64::from(sfnt.units_per_em);
+        let mut want = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+        for segment in &outline.segments {
+            let points: Vec<(f64, f64)> = match *segment {
+                Segment::MoveTo { x, y } | Segment::LineTo { x, y } => vec![(x, y)],
+                Segment::QuadTo { cx, cy, x, y } => vec![(cx, cy), (x, y)],
+                Segment::CurveTo {
+                    c1x,
+                    c1y,
+                    c2x,
+                    c2y,
+                    x,
+                    y,
+                } => vec![(c1x, c1y), (c2x, c2y), (x, y)],
+                Segment::Close => vec![],
+            };
+            for (x, y) in points {
+                let (x, y) = (
+                    origin.0 + x * 24.0 / units,
+                    height - (origin.1 + y * 24.0 / units),
+                );
+                want = [
+                    want[0].min(x),
+                    want[1].min(y),
+                    want[2].max(x),
+                    want[3].max(y),
+                ];
+            }
+        }
+        let mut drawn: Option<[usize; 4]> = None;
+        let (from, to) = (origin.0 as usize, (origin.0 + 40.0) as usize);
+        for y in 0..bitmap.height as usize {
+            for x in from..to.min(bitmap.width as usize) {
+                let pixel = y * bitmap.stride + x * bitmap.components();
+                if bitmap.data.get(pixel).is_some_and(|value| *value < 128) {
+                    drawn = Some(match drawn {
+                        None => [x, y, x, y],
+                        Some([x0, y0, x1, y1]) => [x0.min(x), y0.min(y), x1.max(x), y1.max(y)],
+                    });
+                }
+            }
+        }
+        let drawn = drawn.unwrap_or_else(|| panic!("{c:?} inks nothing"));
+        let inside = drawn[0] as f64 >= want[0] - 1.0
+            && drawn[1] as f64 >= want[1] - 1.0
+            && drawn[2] as f64 <= want[2] + 1.0
+            && drawn[3] as f64 <= want[3] + 1.0;
+        let filling = (drawn[2] - drawn[0] + 1) as f64 >= 0.7 * (want[2] - want[0])
+            && (drawn[3] - drawn[1] + 1) as f64 >= 0.7 * (want[3] - want[1]);
+        assert!(
+            inside && filling,
+            "{c:?} is not drawn as {family} draws it: inks {drawn:?}, the face {want:?}"
+        );
+        faces.insert(family);
+    }
+    assert!(faces.len() >= 2, "drawn from {faces:?}");
+}
+
 /// The long words of [`hyphenated_text`]: British English of twelve letters
 /// and more, each ASCII and none holding a hyphen, so a line whose last word
 /// does not fit has letters enough to break inside it.
@@ -3287,6 +3483,32 @@ const GOLDEN: &[Fixture] = &[
         options: RenderOptions::default,
         least_ink: 600,
     },
+    // A page set in five fallback faces through the producing path
+    // (FT-02.7, `fallback_produced_page`), in a build with the faces: a line
+    // each of Armenian, Georgian, Ethiopic and Cherokee, and one of
+    // mathematics, each embedded in the face the lookup gives it. The page
+    // asserts it embeds two fallback faces at least, so the hash is about
+    // them; a page whose faces stop drawing lands under the floor.
+    #[cfg(feature = "fallback-fonts")]
+    Fixture {
+        name: "fallback_produced",
+        build: fallback_produced_page,
+        open: Open::Closed,
+        options: RenderOptions::default,
+        least_ink: 100,
+    },
+    // The same scripts' glyphs drawn through the reading path
+    // (`fallback_read_page`): an unembedded simple font no substitute draws,
+    // each glyph drawn in the face the lookup gives its character, which the
+    // page asserts of each glyph's ink before anything hashes it.
+    #[cfg(feature = "fallback-fonts")]
+    Fixture {
+        name: "fallback_read",
+        build: fallback_read_page,
+        open: Open::Closed,
+        options: RenderOptions::default,
+        least_ink: 100,
+    },
 ];
 
 /// The committed render fingerprint of every page in [`GOLDEN`], by name.
@@ -3624,6 +3846,16 @@ const FINGERPRINTS: &[(&str, &str)] = &[
     (
         "metric_matched",
         "8d686ff858fe27e57167e8cc4f0179144ae848c2848c737dba36cfd022e2d709",
+    ),
+    #[cfg(feature = "fallback-fonts")]
+    (
+        "fallback_produced",
+        "305f6be9d429ba45fca1708db1b4a069412f66ea6c0f52505fa118ae26a1cd4f",
+    ),
+    #[cfg(feature = "fallback-fonts")]
+    (
+        "fallback_read",
+        "3fb1d7c3243de7a1b4c9a4edaf2eb9662531ac5e1103fa77e0710776ae24ad57",
     ),
 ];
 
@@ -4101,6 +4333,16 @@ const FINGERPRINTS16: &[(&str, &str)] = &[
         "metric_matched",
         "1ace472a4ecf26e44413c027ebb36a7a5500811215c490b7d98b3ca55b11ec76",
     ),
+    #[cfg(feature = "fallback-fonts")]
+    (
+        "fallback_produced",
+        "9e015f0b0d20ace5d350316c1421de9cda3ca000dd29035aa548f3b5af578252",
+    ),
+    #[cfg(feature = "fallback-fonts")]
+    (
+        "fallback_read",
+        "36dae7631b5d12da989b2a935d8ad6c1f306f57d06402089bb21df01fcedae74",
+    ),
 ];
 
 /// **Rendering at sixteen bits is stable across targets** (RC-07.15): every
@@ -4573,6 +4815,16 @@ fn svg_output_is_stable_across_targets() {
         (
             "metric_matched",
             "d9e135bbe9644cbd6504188bdb65a7c22ba079a5d20dc2197748adb8be29ca6c",
+        ),
+        #[cfg(feature = "fallback-fonts")]
+        (
+            "fallback_produced",
+            "0f61514a935c42f47cb15493f7ae0311daaf30028ab880d76b24b9e7fe6c036c",
+        ),
+        #[cfg(feature = "fallback-fonts")]
+        (
+            "fallback_read",
+            "9e8d0c948d2e180c4e81b70d28529d239ec22e2aac4ff02d29ffc18cb050d7b6",
         ),
     ];
     assert_eq!(
@@ -5952,6 +6204,16 @@ const MARK_BOXES: &[(&str, &str)] = &[
         "metric_matched",
         "(10.758571428571429, 14.0, 69.00120169160567, 76.28) (10, 23, 60, 63)",
     ),
+    #[cfg(feature = "fallback-fonts")]
+    (
+        "fallback_produced",
+        "(42.516, 62.672000000000004, 102.264, 151.16) (42, 48, 61, 90)",
+    ),
+    #[cfg(feature = "fallback-fonts")]
+    (
+        "fallback_read",
+        "(21.032, 34.0, 199.224, 58.24) (21, 21, 179, 25)",
+    ),
 ];
 
 /// **The page analysis's box is the same number on every target.** The box is
@@ -6341,6 +6603,16 @@ const COMMAND_STREAMS: &[(&str, &str)] = &[
     (
         "metric_matched",
         "118a165833130f2f956a2d612a77a1fb0d051df58a6edcdace8443c7928bf2e5",
+    ),
+    #[cfg(feature = "fallback-fonts")]
+    (
+        "fallback_produced",
+        "4975b307559a3918feb451e25ed7772e9c646ffd25ed5546a941b6a7c96c3b85",
+    ),
+    #[cfg(feature = "fallback-fonts")]
+    (
+        "fallback_read",
+        "b7bc6a75013f0a140833f6f93271ebd707938d0bf1f24efaa6efba4e7901178d",
     ),
 ];
 

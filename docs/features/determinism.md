@@ -59,8 +59,9 @@ each page of its table — `text`, `curves`, `shading`, `pattern`, `optional`,
 `jpeg_minified`, `jpx_minified`, `intents`, `substituted_cjk`,
 `substituted_symbols`, `multiple_master`, `colour_glyphs`, `overprint`,
 `darkened_text`, `hinted_text`, `variable_instances`, `variable_cff2`,
-`type42`, `metric_matched`, and
-in a build with the `hyphenation` feature `hyphenation` — each a hash of
+`type42`, `metric_matched`,
+in a build with the `hyphenation` feature `hyphenation`, and in a build with
+`fallback-fonts` `fallback_produced` and `fallback_read` — each a hash of
 rendered pixels
 plus the page dimensions and
 ink counts it is computed from. `strokes` is the stroker's whole pen: the
@@ -215,6 +216,21 @@ that at least one of the page's lines ends in one, at an automatic point,
 before it is hashed. It needs the dictionaries, so the page, and its entry
 in each of the file's tables, exist only in a build with the feature, and
 the file is run once without it and once with it on every target.
+`fallback_produced` is an HTML document laid out by
+`DocumentBuilder::from_html`, a word each of Armenian, Georgian, Ethiopic
+and Cherokee and a line of mathematics, each drawn in the face the fallback
+lookup gives it and embedded as a composite font ([fonts](fonts.md), "The
+fallback lookup"): the lookup, the faces' shaping and their embedding are one
+picture on every target, and the page asserts it embeds two fallback faces at
+least before it is hashed. `fallback_read` draws the same scripts'
+characters through the reading path: an unembedded simple font whose
+`/Differences` names them, which no provider and no stand-in draws, each
+glyph a character of its own in the face the lookup gives it; before it is
+hashed each glyph's ink is held to the box its face's outline fills there,
+so the page draws from five fallback faces. They need the faces, so the two
+pages, and their entries in each of the file's tables, exist only in a build
+with `fallback-fonts`, which runs the file natively and under
+`wasm32-wasip1`.
 
 The `analytic_` pages are a different kind of fixture from the rest: their
 pixels have a **closed-form right answer**, which
