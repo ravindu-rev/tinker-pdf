@@ -1537,6 +1537,7 @@ fn a_family_this_build_does_not_have_falls_through_to_the_next() {
             features: &[],
             variations: &[],
             optical_sizing: tinker_pdf_css::property::FontOpticalSizing::Auto,
+            language: None,
         })
     };
 
@@ -1627,6 +1628,7 @@ fn an_unencodable_character_gets_one_stable_code() {
         features: Vec::new(),
         variations: Vec::new(),
         optical_sizing: tinker_pdf_css::property::FontOpticalSizing::Auto,
+        language: None,
         paragraph_rtl: Some(false),
         paragraph: 0,
         embeddings: Default::default(),
@@ -1754,6 +1756,7 @@ fn characters_past_the_overflow_font_are_counted() {
         features: Vec::new(),
         variations: Vec::new(),
         optical_sizing: tinker_pdf_css::property::FontOpticalSizing::Auto,
+        language: None,
         paragraph_rtl: Some(false),
         paragraph: 0,
         embeddings: Default::default(),
@@ -1797,6 +1800,7 @@ fn an_east_asian_character_is_one_em_wide() {
         features: &[],
         variations: &[],
         optical_sizing: tinker_pdf_css::property::FontOpticalSizing::Auto,
+        language: None,
     };
     let metrics = BookMetrics::STANDARD;
     assert!((metrics.advance('\u{65e5}', &font) - 20.0).abs() < 1e-9);
@@ -1862,6 +1866,7 @@ fn a_run_cut_in_a_piece_per_character_finds_each_glyphs_piece_by_search() {
         features: Vec::new(),
         variations: Vec::new(),
         optical_sizing: tinker_pdf_css::property::FontOpticalSizing::Auto,
+        language: None,
         paragraph_rtl: Some(false),
         paragraph: 1,
         embeddings: Default::default(),
@@ -2440,6 +2445,7 @@ fn the_public_draw_page_still_tags_a_page_from_its_element_tree() {
         features: Vec::new(),
         variations: Vec::new(),
         optical_sizing: tinker_pdf_css::property::FontOpticalSizing::Auto,
+        language: None,
         paragraph_rtl: Some(false),
         paragraph: 0,
         embeddings: Default::default(),
@@ -2539,6 +2545,7 @@ fn a_run_is_drawn_from_its_plan_by_its_place_in_the_page() {
         features: Vec::new(),
         variations: Vec::new(),
         optical_sizing: tinker_pdf_css::property::FontOpticalSizing::Auto,
+        language: None,
         paragraph_rtl: Some(true),
         paragraph: 1,
         embeddings: Default::default(),
@@ -2793,8 +2800,15 @@ fn a_line_whose_rules_drawing_reads_its_letters_in_order_is_searched_for_its_wor
         "p { letter-spacing: 0.6em; white-space: nowrap }",
         &format!("<p>{spaced}\u{666}\u{660}.</p>"),
     ));
+    // Where the build's face draws the Hebrew, each of its runs is shaped
+    // and drawn one way, and the read-back tries the drawings of the rest.
+    let budget = if cfg!(feature = "fallback-scripts") {
+        2
+    } else {
+        128
+    };
     assert_eq!(
-        cut, 128,
+        cut, budget,
         "the letter-spaced line was read back {cut} times, not the whole budget"
     );
     let joined = readings_to_open(stored_book(
@@ -2802,8 +2816,13 @@ fn a_line_whose_rules_drawing_reads_its_letters_in_order_is_searched_for_its_wor
         "p { word-spacing: 1em; white-space: nowrap }",
         "<p dir=\"rtl\">كتاب 25\u{66A} <b>مدرسة</b> \u{661}\u{662}\u{663} الطالب 2010\u{60C} جميل.</p>",
     ));
+    let together = if cfg!(feature = "fallback-scripts") {
+        4
+    } else {
+        2
+    };
     assert_eq!(
-        joined, 2,
+        joined, together,
         "a line whose rules' drawing runs two words together was read back {joined} times"
     );
     let turned = readings_to_open(stored_book(
@@ -2811,8 +2830,16 @@ fn a_line_whose_rules_drawing_reads_its_letters_in_order_is_searched_for_its_wor
         "p { word-spacing: 0.6em }",
         "<p dir=\"rtl\">كتاب <b>?!</b> مدرسة.</p>",
     ));
+    // Shaped in the face the build carries, the line's rules' drawing reads
+    // its words on more lines than one, which is searched on as a reading of
+    // its letters (`paint::read_as_line`): twice more, the styled run's two
+    // drawings, before the line states its text.
     assert!(
-        turned > 1,
+        if cfg!(feature = "fallback-scripts") {
+            turned == 3
+        } else {
+            turned > 1
+        },
         "a line whose rules' drawing reads its letters out of order was read back {turned} times"
     );
 }
@@ -2868,8 +2895,12 @@ fn a_line_of_units_the_read_back_has_read_is_not_searched_again() {
         .collect();
     let line = format!("<p>{words}\u{666}\u{660}.</p>");
     let (read, searched) = searches_to_open(stored_book("he", spaced, &line));
+    // Where the build's face draws the Hebrew, each of its runs is shaped
+    // and drawn one way, and the read-back tries the drawings of the rest.
+    let fallback = cfg!(feature = "fallback-scripts");
     assert_eq!(
-        read, 128,
+        read,
+        if fallback { 2 } else { 128 },
         "the letter-spaced line was read back {read} times, not the whole budget"
     );
     let pair: String = (0..8)
@@ -2886,29 +2917,29 @@ fn a_line_of_units_the_read_back_has_read_is_not_searched_again() {
             "the line under scaleX(2), read on the page",
             scaled,
             line.clone(),
-            128,
-            searched,
+            if fallback { 3 } else { 128 },
+            if fallback { 10 } else { searched },
         ),
         (
             "a pair of words repeated eight times",
             spaced,
             format!("<p>{pair}\u{666}\u{660}.</p>"),
-            128,
-            3,
+            if fallback { 2 } else { 128 },
+            if fallback { 2 } else { 3 },
         ),
         (
             "the line twice on one page",
             spaced,
             format!("{line}{line}"),
-            256,
+            if fallback { 4 } else { 256 },
             searched,
         ),
         (
             "a line of styled neutrals under word spacing, read in its declared direction",
             "p { word-spacing: 0.5em; white-space: nowrap }",
             neutrals.clone(),
-            1,
-            127,
+            if fallback { 2 } else { 1 },
+            if fallback { 3 } else { 127 },
         ),
         (
             "the same under scaleX(2), searched over its distinct drawings",
@@ -2918,6 +2949,8 @@ fn a_line_of_units_the_read_back_has_read_is_not_searched_again() {
             // than the overflow font does.
             if cfg!(feature = "bundled-fonts") {
                 94
+            } else if fallback {
+                3
             } else {
                 93
             },
@@ -3343,6 +3376,7 @@ fn a_run_folds_each_family_once_whatever_its_length() {
         features: &[],
         variations: &[],
         optical_sizing: tinker_pdf_css::property::FontOpticalSizing::Auto,
+        language: None,
     };
     for length in [1usize, 10, 1000] {
         let text: String = "body text \u{3042}7 \u{e9}"
@@ -3423,6 +3457,7 @@ fn the_plan_chooses_what_choose_chose() {
                     features: &[],
                     variations: &[],
                     optical_sizing: tinker_pdf_css::property::FontOpticalSizing::Auto,
+                    language: None,
                 };
                 let plan = FamilyPlan::new(&faces, &font);
                 for ch in characters {
@@ -3488,6 +3523,7 @@ fn variable_request(
         features: &[],
         variations: &[],
         optical_sizing,
+        language: None,
     }
 }
 

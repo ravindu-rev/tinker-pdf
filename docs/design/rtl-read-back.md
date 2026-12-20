@@ -13,7 +13,14 @@ costs.
 ## Scope
 
 - The cases below, each reproduced from its pinning test in the default and
-  `bundled-fonts` builds.
+  `bundled-fonts` builds. In a build whose `fallback-scripts` faces draw the
+  scripts, each case is pinned at its reading there by
+  `crates/tinker-pdf/tests/epub_support/fallback_readings.tsv`, keyed by its
+  language, style and body (`epub_support::reading::Case::key`), where that
+  reading is not the default build's: those faces are shaped, so a case is
+  drawn at their widths, and their own positioning — their kerning, and an
+  attachment a face states between two glyphs — sets glyphs over others,
+  each such case held to the count it paints (`Expect::Drawing`).
 - For each, the mechanism, named by the code that decides it, and the rule:
   what it reads, what it costs and the tests that hold it.
 - What decides a change, by the owner's rules in ruling 14: a change of the
@@ -444,7 +451,21 @@ the reader takes each where it is said.
    line of them reads in the text's direction, the line it is read on first
    (`text_order::read_in`) — and takes its quad, `/MCID`, stream and font,
    so that search finds the text where it is drawn and the structure tree's
-   order holds; a character no glyph draws takes the span's box.
+   order holds. A character no glyph's text gives back is read in the
+   sequence of the character before it: a stretch of them whose letters are
+   as many as the glyphs left untaken between their neighbours' glyphs, or
+   in the whole span, stands on those glyphs in order, as a face that draws
+   several letters with one glyph draws them; a mark after such a letter
+   rides on its box; white space takes the span's box; and any other
+   character — a letter with no glyph left to stand on among them — takes a
+   box of no width at the edge of the character before it, or where the one
+   after it starts, and the span's box where neither stands on a glyph. A span across
+   several marked-content sequences — a line stated whole, each run an
+   element's — whose glyphs give back as many characters, white space,
+   nonspacing marks and default-ignorable characters aside, as its text
+   holds is cut into each sequence's share, the sequences in the order the
+   content stream drew them, so each element keeps its own characters
+   (`text_order::stated_by_sequence`).
    `/ActualText` on a structure element stays the structured view's: an
    element can span lines and pages, where the line has no place for it.
 
@@ -680,7 +701,7 @@ that reads the line whole.
 
 | Risk | Mitigation |
 |---|---|
-| An atomic inline read as U+FFFC gives its neighbours other levels, and a line reads otherwise | Every case of both suites is held to its reading in both builds (`epub_support::reading::check`), so a line that reads otherwise fails its pin |
+| An atomic inline read as U+FFFC gives its neighbours other levels, and a line reads otherwise | Every case of both suites is held to its reading in each build (`epub_support::reading::check`), so a line that reads otherwise fails its pin |
 | Moving a box moves what else reads its fragment: a link's rectangle, a clip, a figure's tag | Every reader of `LayoutPage::boxes` and `LayoutPage::replaced` moves with it |
 | Which elements are atomic inlines is decided twice, by layout and by the writer, and the two drift | Decided once: layout records each atomic inline on its page (`Page::atomics`), and the writer sets its stand-ins from that record |
 | A left-to-right page moves | `visual_lines` touches no line without a right-to-left character; `no_left_to_right_page_moves` and the determinism fingerprints hold that |

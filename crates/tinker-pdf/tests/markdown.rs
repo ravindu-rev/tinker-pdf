@@ -322,18 +322,25 @@ fn bytes_that_are_not_utf_8_are_counted() {
             .expect("opens"),
     );
     // The replacement character is then a character the standard 14 have no
-    // glyph for, which is the second warning and a true one.
-    assert_eq!(
-        warnings(&document),
-        [
-            ArchiveWarning::Translation {
-                item: String::new(),
-                defect: TranslationDefect::NotUtf8,
-                count: 2
-            },
-            ArchiveWarning::UncoveredCharacters { characters: 2 }
-        ]
-    );
+    // glyph for, which is the second warning and a true one; a build whose
+    // `fallback-scripts` faces carry it draws it from Noto Sans, and counts
+    // the bytes alone.
+    let not_utf8 = ArchiveWarning::Translation {
+        item: String::new(),
+        defect: TranslationDefect::NotUtf8,
+        count: 2,
+    };
+    if cfg!(feature = "fallback-scripts") {
+        assert_eq!(warnings(&document), [not_utf8]);
+    } else {
+        assert_eq!(
+            warnings(&document),
+            [
+                not_utf8,
+                ArchiveWarning::UncoveredCharacters { characters: 2 }
+            ]
+        );
+    }
     assert_eq!(
         Document::open_markdown(Vec::new(), &OpenOptions::default()).err(),
         Some(OpenError::Empty)

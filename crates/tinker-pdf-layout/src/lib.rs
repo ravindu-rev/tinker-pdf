@@ -135,7 +135,7 @@ mod tests;
 use std::fmt;
 use std::sync::Arc;
 
-use tinker_pdf_css::cascade::ComputedStyle;
+use tinker_pdf_css::cascade::{ComputedStyle, Language};
 use tinker_pdf_css::property::{
     BorderStyle, Color, FeatureSetting, FontFamily, FontKerning, FontOpticalSizing, FontStyle,
     FontVariant, Sides, TextDecoration, VariationSetting,
@@ -680,6 +680,11 @@ pub struct TextRun {
     pub variations: Vec<VariationSetting>,
     /// `font-optical-sizing`, for the same instance.
     pub optical_sizing: FontOpticalSizing,
+    /// The content language of the element the run's characters came from
+    /// ([`style::Consumed::language`]), for the face the painter draws them
+    /// in, as layout measured them ([`metrics::FontRequest::language`]).
+    /// `None` where the element has no language.
+    pub language: Option<Language>,
     /// The base direction of the paragraph this run is set in: its block
     /// container's `direction` (`css-writing-modes-3` §2.1), or `None` where
     /// the container's `unicode-bidi: plaintext` asks for UAX #9's P2 and P3.

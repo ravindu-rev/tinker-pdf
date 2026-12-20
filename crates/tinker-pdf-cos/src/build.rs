@@ -2298,11 +2298,25 @@ fn literal_codes(out: &mut Vec<u8>, codes: &[u8]) {
 /// a floating-point accident. One ten-thousandth of a text space unit is two
 /// orders below what any rasteriser resolves.
 pub(crate) fn number(value: f64) -> String {
+    format!("{}", written_number(value))
+}
+
+/// The number a reader reads back where this crate writes `value` as an
+/// operand of a run's text object — [`DocumentBuilder::glyph_run`]'s `Tm`,
+/// `TJ` adjustments and `Ts` among them: `value` rounded to a ten-thousandth,
+/// which `f64`'s `Display` writes so that it parses back exactly, and `0`
+/// for `-0`. What a caller that reads a run back as a reader of the page
+/// will places each glyph from.
+#[must_use]
+pub fn written_number(value: f64) -> f64 {
     let rounded = (value * 1.0e4).round() / 1.0e4;
     // `-0` is a PDF number and a pointless one, and it is a second spelling of
     // a stream that is otherwise the same bytes.
-    let rounded = if rounded == 0.0 { 0.0 } else { rounded };
-    format!("{rounded}")
+    if rounded == 0.0 {
+        0.0
+    } else {
+        rounded
+    }
 }
 
 /// Closes an open `TJ` array, if one is open.
@@ -2553,9 +2567,12 @@ impl TaggedNode {
     }
 
     /// The order a kid appended now takes: past every kid already here, so a
-    /// stable sort leaves it after them.
+    /// stable sort leaves it after them, and the element's own where it has
+    /// none — a sequence resumed in an element whose only one was taken back
+    /// unwritten, as a span opening at its first glyph on a page takes it,
+    /// reads where the element does, and not before everything.
     fn next_order(&self) -> u64 {
-        self.reach.last().copied().unwrap_or(0)
+        self.reach.last().copied().unwrap_or(self.order)
     }
 
     /// Appends `kid`, and where the kids now reach.
@@ -4036,6 +4053,23 @@ impl PageBuilder {
         spacing: (f64, f64),
         pieces: &[TextPiece<'_>],
     ) -> bool {
+        self.text_pieces_stated(size, y, spacing, pieces, &[])
+    }
+
+    /// [`PageBuilder::text_pieces`], each piece `stated` names, by its place
+    /// among `pieces`, drawn inside `/Span <</ActualText …>> BDC … EMC` in
+    /// the one text object (14.9.4), its text a text string of the version
+    /// this document declares: what a reader reads for the piece in place of
+    /// what its codes or glyphs give back. With none this is `text_pieces`,
+    /// byte for byte.
+    pub fn text_pieces_stated(
+        &mut self,
+        size: f64,
+        y: f64,
+        spacing: (f64, f64),
+        pieces: &[TextPiece<'_>],
+        stated: &[(usize, &str)],
+    ) -> bool {
         let (character_spacing, word_spacing) = spacing;
         if ![size, y, character_spacing, word_spacing]
             .iter()
@@ -4044,9 +4078,10 @@ impl PageBuilder {
         {
             return false;
         }
-        let drawable: Vec<&TextPiece<'_>> = pieces
+        let drawable: Vec<(usize, &TextPiece<'_>)> = pieces
             .iter()
-            .filter(|piece| match piece.text {
+            .enumerate()
+            .filter(|(_, piece)| match piece.text {
                 PieceText::Codes { .. } | PieceText::UnspacedCodes { .. } => true,
                 PieceText::Glyphs(_) => self.composite.contains_key(piece.font),
             })
@@ -4060,7 +4095,7 @@ impl PageBuilder {
         // (`inf 0 Td`): refused as a position that is not finite is.
         if drawable
             .windows(2)
-            .any(|pair| matches!(pair, [from, to] if !(to.x - from.x).is_finite()))
+            .any(|pair| matches!(pair, [(_, from), (_, to)] if !(to.x - from.x).is_finite()))
         {
             return false;
         }
@@ -4069,7 +4104,19 @@ impl PageBuilder {
         let mut font: Option<&[u8]> = None;
         let mut spaced: Option<f64> = None;
         let mut at: Option<f64> = None;
-        for piece in &drawable {
+        for &(place, piece) in &drawable {
+            let states = stated
+                .iter()
+                .find(|(stated_place, _)| *stated_place == place)
+                .map(|(_, text)| *text);
+            if let Some(text) = states {
+                self.content.extend_from_slice(b"\n/Span <</ActualText ");
+                crate::write::write_string(
+                    &mut self.content,
+                    &encode_text_string(text, self.version),
+                );
+                self.content.extend_from_slice(b">> BDC\n");
+            }
             if font != Some(piece.font) {
                 self.content.push(b' ');
                 self.resource_name(piece.font);
@@ -4134,6 +4181,9 @@ impl PageBuilder {
                     self.content.extend_from_slice(hex.as_bytes());
                     self.content.extend_from_slice(b"> Tj");
                 }
+            }
+            if states.is_some() {
+                self.content.extend_from_slice(b"\nEMC\n");
             }
         }
         self.content.extend_from_slice(b" ET\n");
@@ -11073,12 +11123,24 @@ mod tests {
         assert_eq!(kids(3), [(1, Some(0))]);
     }
 
+    /// **An element with no kid gives a kid its own order**: a sequence
+    /// resumed where the element's only one was taken back unwritten — a
+    /// span opening at its first glyph on a page — reads where the element
+    /// does, so a paragraph continued on the next page does not sort before
+    /// its first page.
+    #[test]
+    fn an_element_with_no_kid_gives_a_kid_its_own_order() {
+        let node = TaggedNode::new(b"P".to_vec(), None, 7, None, false);
+        assert_eq!(node.next_order(), 7);
+    }
+
     /// **Where an element's kids reach is the greatest of their orders,
     /// whatever joined and left.** A fixed pseudo-random script over one
     /// page — draw, open and close an element (keyed at an arbitrary order
     /// or not), `continue_at` an arbitrary order, a link, an empty and a
     /// drawn layer — and after every step, every open element's
-    /// `next_order` is the maximum over its kids, worked out the slow way.
+    /// `next_order` is the maximum over its kids, worked out the slow way,
+    /// or the element's own order where it has none.
     #[test]
     fn next_order_is_the_greatest_order_among_the_kids() {
         let target = Target::Uri("https://example.org/".to_string());
@@ -11112,7 +11174,12 @@ mod tests {
                 _ => {}
             }
             for node in &page.tag_stack {
-                let slow = node.kids.iter().map(TaggedKid::order).max().unwrap_or(0);
+                let slow = node
+                    .kids
+                    .iter()
+                    .map(TaggedKid::order)
+                    .max()
+                    .unwrap_or(node.order);
                 assert_eq!(node.next_order(), slow);
             }
         }

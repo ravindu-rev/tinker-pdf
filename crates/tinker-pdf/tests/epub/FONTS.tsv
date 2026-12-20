@@ -1,10 +1,37 @@
-book	uncovered	unrepresented	face-defects
-calibre-book-cover.epub	24	0	0
-calibre-book-nocover.epub	24	0	0
-calibre-embedded-font.epub	6	0	0
-kcc-fixed-layout.epub	0	0	0
-pandoc-book-cover.epub	25	0	0
-pandoc-book-epub2.epub	25	0	0
-pandoc-book-nocover.epub	25	0	0
-pandoc-embedded-font.epub	6	0	1
-pandoc-plates.epub	0	0	0
+build	book	uncovered	unrepresented	face-defects
+default	calibre-book-cover.epub	24	0	0
+default	calibre-book-nocover.epub	24	0	0
+default	calibre-embedded-font.epub	6	0	0
+default	kcc-fixed-layout.epub	0	0	0
+default	pandoc-book-cover.epub	25	0	0
+default	pandoc-book-epub2.epub	25	0	0
+default	pandoc-book-nocover.epub	25	0	0
+default	pandoc-embedded-font.epub	6	0	1
+default	pandoc-plates.epub	0	0	0
+bundled-fonts	calibre-book-cover.epub	0	0	0
+bundled-fonts	calibre-book-nocover.epub	0	0	0
+bundled-fonts	calibre-embedded-font.epub	0	0	0
+bundled-fonts	kcc-fixed-layout.epub	0	0	0
+bundled-fonts	pandoc-book-cover.epub	1	0	0
+bundled-fonts	pandoc-book-epub2.epub	1	0	0
+bundled-fonts	pandoc-book-nocover.epub	1	0	0
+bundled-fonts	pandoc-embedded-font.epub	0	0	1
+bundled-fonts	pandoc-plates.epub	0	0	0
+fallback-fonts	calibre-book-cover.epub	24	0	0
+fallback-fonts	calibre-book-nocover.epub	24	0	0
+fallback-fonts	calibre-embedded-font.epub	6	0	0
+fallback-fonts	kcc-fixed-layout.epub	0	0	0
+fallback-fonts	pandoc-book-cover.epub	24	0	0
+fallback-fonts	pandoc-book-epub2.epub	24	0	0
+fallback-fonts	pandoc-book-nocover.epub	24	0	0
+fallback-fonts	pandoc-embedded-font.epub	6	0	1
+fallback-fonts	pandoc-plates.epub	0	0	0
+fallback-fonts+cjk-fonts	calibre-book-cover.epub	0	0	0
+fallback-fonts+cjk-fonts	calibre-book-nocover.epub	0	0	0
+fallback-fonts+cjk-fonts	calibre-embedded-font.epub	0	0	0
+fallback-fonts+cjk-fonts	kcc-fixed-layout.epub	0	0	0
+fallback-fonts+cjk-fonts	pandoc-book-cover.epub	0	0	0
+fallback-fonts+cjk-fonts	pandoc-book-epub2.epub	0	0	0
+fallback-fonts+cjk-fonts	pandoc-book-nocover.epub	0	0	0
+fallback-fonts+cjk-fonts	pandoc-embedded-font.epub	0	0	1
+fallback-fonts+cjk-fonts	pandoc-plates.epub	0	0	0

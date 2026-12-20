@@ -84,6 +84,27 @@
 //! above) still goes to the overflow font and is still counted. Without the
 //! feature nothing changes: the standard-14 limit stays, and
 //! [`Fonts::unrepresented`] counts what it costs.
+//!
+//! # The fallback faces, where this build carries them
+//!
+//! With a fallback group on (`fallback-fonts` turns on all seven), or FT-01's
+//! region faces (`cjk-fonts`, which `bundled-fonts` turns on), a character
+//! no face of the book's own and no stand-in covers is drawn in
+//! the face the fallback lookup gives it (`crate::fallback`,
+//! `docs/design/fallback-faces.md`, "The two paths"): asked with the run it
+//! is shaped in — a `Common` or `Inherited` character takes its run's
+//! script, a pictograph its U+FE0F — and the run's content language, which
+//! layout carried into the run ([`FontRequest::language`]) and which chooses
+//! Han's region face. The face is one of the set's, past the book's own and
+//! their instances ([`FaceSet::fallback_face`]): made a face of the book the
+//! first time a run is drawn in it, shaped and measured in it as a face of
+//! the book's own is, and embedded as a composite font beside them. So the
+//! Japanese line above is drawn in Source Han Sans where the build carries
+//! `cjk-fonts` too, and [`Fonts::uncovered`] counts only what no face the
+//! build carries covers. A character of a stretch drawn in a standard face
+//! is asked again only of the standard faces ([`FamilyPlan::choose_standard`]),
+//! since the lookup gave its run nothing. A build with neither, the default
+//! one, draws such a character in the overflow font, as above.
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeMap;
@@ -92,7 +113,7 @@ use tinker_pdf_cos::build::{
     DeviceSpace, DocumentBuilder, ExtGState, Function, Glyph, PageBuilder, PieceText, Shading,
     Target, TextPiece, TilingPattern, TilingType,
 };
-use tinker_pdf_css::cascade::StyleTree;
+use tinker_pdf_css::cascade::{Language, StyleTree};
 
 use tinker_pdf_css::property::{
     BackgroundSize, BorderStyle, Color, ColorStop, ComputedOffset, FeatureSetting, FontFamily,
@@ -115,7 +136,9 @@ use tinker_pdf_shape::bidi::{
     drawn_direction, order_units, reorder, BaseDirection, Level, Paragraph,
 };
 use tinker_pdf_shape::shape::itemize;
-use tinker_pdf_shape::unicode::{bidi_class, joining_type, BidiClass, JoiningType};
+use tinker_pdf_shape::unicode::{
+    bidi_class, canonical_composite, joining_type, mark_category, BidiClass, JoiningType,
+};
 use tinker_pdf_shape::{ShapedRun, Tag};
 use tinker_pdf_svg::transform::{concat, invert, rotation, IDENTITY};
 
@@ -282,12 +305,15 @@ pub struct FamilyPlan<'f> {
     /// lands on, or the face itself — resolved the first time the plan
     /// chooses the face.
     drawn: Vec<OnceCell<usize>>,
+    /// The run's content language ([`FontRequest::language`]), which the
+    /// fallback lookup chooses a Han face by.
+    language: Option<&'f str>,
 }
 
 impl<'f> FamilyPlan<'f> {
     /// The plan of `font`'s family list against `faces`.
     #[must_use]
-    pub fn new(faces: &'f FaceSet, font: &FontRequest<'_>) -> FamilyPlan<'f> {
+    pub fn new(faces: &'f FaceSet, font: &FontRequest<'f>) -> FamilyPlan<'f> {
         // Each distinct name, folded and resolved once, kept by its spelling.
         let mut named: Vec<(&str, PlannedFamily)> = Vec::new();
         let mut families = Vec::with_capacity(font.families.len());
@@ -326,6 +352,7 @@ impl<'f> FamilyPlan<'f> {
             programs: (0..faces.faces().len()).map(|_| OnceCell::new()).collect(),
             wanted: Wanted::of(font),
             drawn: (0..faces.faces().len()).map(|_| OnceCell::new()).collect(),
+            language: font.language,
         }
     }
 
@@ -399,13 +426,226 @@ impl<'f> FamilyPlan<'f> {
     }
 
     /// Which face `ch` is drawn in: [`choose`]'s answer, a variable face at
-    /// the instance the run asks of it.
+    /// the instance the run asks of it — for a character, the answer of
+    /// [`FamilyPlan::choose_in`] with the character as its own run.
     #[must_use]
     pub fn choose(&self, ch: Option<char>) -> Chosen {
+        match ch {
+            Some(ch) => self.choose_in(&[ch], 0),
+            None => self.walk(None).unwrap_or_else(|| self.last_resort()),
+        }
+    }
+
+    /// Which face the character of `run` at `at` is drawn in: the family
+    /// list, the book's own faces and the stand-ins as [`choose`] walks them,
+    /// and past them the face the build carries that the fallback lookup
+    /// gives the character in `run` and the run's language
+    /// ([`FaceSet::fallback_face`]), where the initial `serif` face, the last
+    /// resort, would draw it as a `.notdef`; that face where it draws it, or
+    /// where no face does. `run` is what the asking path shapes as
+    /// one: a run's text, measured or drawn. The lookup reads a `Common` or
+    /// `Inherited` character's script from its run, and U+FE0F and U+FE0E
+    /// after a pictograph, so a character is asked with the run it is drawn
+    /// in.
+    #[must_use]
+    pub fn choose_in(&self, run: &[char], at: usize) -> Chosen {
+        let Some(&ch) = run.get(at) else {
+            return self.last_resort();
+        };
+        self.walk(Some(ch))
+            .or_else(|| self.drawn_last(ch))
+            .or_else(|| self.fallback(run, at))
+            .unwrap_or_else(|| self.last_resort())
+    }
+
+    /// [`FamilyPlan::choose_in`] for each character of `text`, `text` the
+    /// run: each character's byte offset, the character and its face, in
+    /// order. The run's characters are gathered only where one of them
+    /// reaches the fallback lookup. Where the set asks it, a base and the
+    /// marks after it are matched whole ([`FamilyPlan::cluster`]).
+    fn each_in<'t>(
+        &'t self,
+        text: &'t str,
+    ) -> impl Iterator<Item = (usize, char, Chosen)> + use<'t, 'f> {
+        let run: OnceCell<Vec<char>> = OnceCell::new();
+        let clustered = self.faces.has_fallback();
+        let mut chars = text.char_indices().enumerate().peekable();
+        let mut pending: std::collections::VecDeque<(usize, char, Chosen)> =
+            std::collections::VecDeque::new();
+        // The face the character before was drawn in.
+        let mut previous: Option<Chosen> = None;
+        core::iter::from_fn(move || {
+            if let Some(next) = pending.pop_front() {
+                previous = Some(next.2);
+                return Some(next);
+            }
+            let (index, (at, ch)) = chars.next()?;
+            let run_chars = || run.get_or_init(|| text.chars().collect());
+            // A default-ignorable character no family draws, a variation
+            // selector among them, is drawn in the face of the character
+            // before it, as the standard faces draw one with no face
+            // before it: it has no glyph to ask a face for, and its text
+            // rides on that character's (`crate::shaping::draw`).
+            if clustered && tinker_pdf_shape::unicode::default_ignorable(ch) && !cluster_mark(ch) {
+                let chosen = self
+                    .walk(Some(ch))
+                    .or(previous)
+                    .unwrap_or_else(|| self.drawn_last(ch).unwrap_or_else(|| self.last_resort()));
+                previous = Some(chosen);
+                return Some((at, ch, chosen));
+            }
+            let base = self.single(&run, text, index, ch);
+            if !clustered || cluster_mark(ch) {
+                previous = Some(base);
+                return Some((at, ch, base));
+            }
+            let mut marks: Vec<(usize, char)> = Vec::new();
+            while let Some(&(_, (mark_at, mark))) = chars.peek() {
+                if !cluster_mark(mark) {
+                    break;
+                }
+                marks.push((mark_at, mark));
+                chars.next();
+            }
+            if marks.is_empty() {
+                previous = Some(base);
+                return Some((at, ch, base));
+            }
+            let faces = self.cluster(run_chars(), index, base, &marks);
+            for ((mark_at, mark), chosen) in marks.iter().zip(faces.iter().skip(1)) {
+                pending.push_back((*mark_at, *mark, *chosen));
+            }
+            let chosen = faces.first().copied().unwrap_or(base);
+            previous = Some(chosen);
+            Some((at, ch, chosen))
+        })
+    }
+
+    /// The face the character of `text` at `index` takes alone: the walk,
+    /// the last resort where it draws the character, the face the lookup
+    /// gives it where the set asks it, and the last resort.
+    fn single(&self, run: &OnceCell<Vec<char>>, text: &str, index: usize, ch: char) -> Chosen {
+        self.walk(Some(ch))
+            .or_else(|| self.drawn_last(ch))
+            .or_else(|| {
+                self.faces.has_fallback().then_some(())?;
+                self.fallback(run.get_or_init(|| text.chars().collect()), index)
+            })
+            .unwrap_or_else(|| self.last_resort())
+    }
+
+    /// The faces a base, the character of `run` at `at`, and `marks`, the
+    /// marks after it, are drawn in, the base's first: `css-fonts-4` §5.4's
+    /// cluster matching (`docs/design/fallback-faces.md`, "A base and its
+    /// marks"). `base` is the face the base takes alone. That face keeps the
+    /// cluster where it draws all of it, or the one character canonically
+    /// equivalent to it (§5.4's step 1.2), which a standard face draws and
+    /// states as typed ([`compositions`]); else the cluster goes to the
+    /// first face of the lookup's order for the base that draws all of it;
+    /// else the longest stretch from the base that the base's face, or a
+    /// face of the lookup's order, draws stays together in it, and each mark
+    /// after it is matched alone (step 3).
+    fn cluster(
+        &self,
+        run: &[char],
+        at: usize,
+        base: Chosen,
+        marks: &[(usize, char)],
+    ) -> Vec<Chosen> {
+        let base_char = run.get(at).copied().unwrap_or(' ');
+        let whole: Vec<char> = core::iter::once(base_char)
+            .chain(marks.iter().map(|(_, mark)| *mark))
+            .collect();
+        let together = |count: usize| -> Option<Chosen> {
+            let stretch = whole.get(..=count)?;
+            if self.draws_whole(base, stretch) {
+                return Some(base);
+            }
+            let marks: Vec<char> = stretch.iter().skip(1).copied().collect();
+            self.faces
+                .fallback_face_drawing(run, at, &marks, self.language)
+                .map(Chosen::Embedded)
+        };
+        for count in (1..whole.len()).rev() {
+            if let Some(face) = together(count) {
+                let mut out = vec![face; count + 1];
+                // Each mark the stretch leaves, matched alone.
+                for (offset, &(_, mark)) in marks.iter().enumerate().skip(count) {
+                    out.push(self.single_in(run, at + 1 + offset, mark));
+                }
+                return out;
+            }
+        }
+        let mut out = vec![base];
+        for (offset, &(_, mark)) in marks.iter().enumerate() {
+            out.push(self.single_in(run, at + 1 + offset, mark));
+        }
+        out
+    }
+
+    /// [`FamilyPlan::single`] for the character of `run` at `at`.
+    fn single_in(&self, run: &[char], at: usize, ch: char) -> Chosen {
+        self.walk(Some(ch))
+            .or_else(|| self.drawn_last(ch))
+            .or_else(|| self.fallback(run, at))
+            .unwrap_or_else(|| self.last_resort())
+    }
+
+    /// Whether `chosen` draws all of `cluster`, a base and the marks after
+    /// it: every character of it, or, in a standard face, the one character
+    /// canonically equivalent to it (§5.4's step 1.2).
+    fn draws_whole(&self, chosen: Chosen, cluster: &[char]) -> bool {
+        match chosen {
+            Chosen::Embedded(index) => cluster.iter().all(|ch| self.faces.face_covers(index, *ch)),
+            Chosen::Standard(face) => {
+                cluster.iter().all(|ch| face.covers(*ch))
+                    || canonical_composite(cluster).is_some_and(|composite| face.covers(composite))
+            }
+        }
+    }
+
+    /// [`FamilyPlan::choose`] short of the faces the build carries: the face
+    /// a character of a stretch drawn in a standard face is drawn in, whose
+    /// run the lookup gave nothing — the same face for every character of
+    /// it, whatever the run it is asked without.
+    #[must_use]
+    pub(crate) fn choose_standard(&self, ch: char) -> Chosen {
+        self.walk(Some(ch)).unwrap_or_else(|| self.last_resort())
+    }
+
+    /// The face the lookup gives the character of `run` at `at`, as the set
+    /// indexes it.
+    fn fallback(&self, run: &[char], at: usize) -> Option<Chosen> {
+        self.faces
+            .fallback_face(run, at, self.language)
+            .map(Chosen::Embedded)
+    }
+
+    /// The last resort where it draws `ch`, a character of its encoding
+    /// ([`Face::covers`]): the lookup replaces a `.notdef`, and no face that
+    /// draws the character.
+    fn drawn_last(&self, ch: char) -> Option<Chosen> {
+        let last = self.last_resort();
+        matches!(last, Chosen::Standard(face) if face.covers(ch)).then_some(last)
+    }
+
+    /// The initial `serif` face at the run's weight and slope: where a
+    /// character no face covers is drawn.
+    fn last_resort(&self) -> Chosen {
+        Chosen::Standard(Face {
+            generic: Generic::Serif,
+            bold: self.bold,
+            italic: self.italic,
+        })
+    }
+
+    /// [`choose`]'s walk over the family list, then the book's own faces and
+    /// the stand-ins: `None` where it reaches its end.
+    fn walk(&self, ch: Option<char>) -> Option<Chosen> {
         for family in &self.families {
             for &index in &family.embedded {
                 if ch.is_none_or(|ch| self.covers(index, ch)) {
-                    return Chosen::Embedded(self.drawn(index));
+                    return Some(Chosen::Embedded(self.drawn(index)));
                 }
             }
             if let Some(generic) = family.standard {
@@ -415,7 +655,7 @@ impl<'f> FamilyPlan<'f> {
                     italic: self.italic,
                 };
                 if ch.is_none_or(|ch| face.covers(ch)) {
-                    return Chosen::Standard(face);
+                    return Some(Chosen::Standard(face));
                 }
             }
         }
@@ -424,19 +664,11 @@ impl<'f> FamilyPlan<'f> {
         // standard 14 are not — a book that ships a CJK face under a family
         // its `body` rule never mentions still gets its Japanese line drawn —
         // and then the stand-ins this build carries.
-        if let Some(ch) = ch {
-            if let Some(index) = (0..self.programs.len()).find(|&index| self.covers(index, ch)) {
-                return Chosen::Embedded(self.drawn(index));
-            }
-            if let Some(face) = Face::system_fallback(ch, self.bold, self.italic) {
-                return Chosen::Standard(face);
-            }
+        let ch = ch?;
+        if let Some(index) = (0..self.programs.len()).find(|&index| self.covers(index, ch)) {
+            return Some(Chosen::Embedded(self.drawn(index)));
         }
-        Chosen::Standard(Face {
-            generic: Generic::Serif,
-            bold: self.bold,
-            italic: self.italic,
-        })
+        Face::system_fallback(ch, self.bold, self.italic).map(Chosen::Standard)
     }
 }
 
@@ -510,6 +742,60 @@ pub(crate) fn choose_by_walk(faces: &FaceSet, font: &FontRequest<'_>, ch: Option
     })
 }
 
+/// Whether `c` is a mark cluster matching keeps with the base before it
+/// ([`FamilyPlan::cluster`]): `General_Category` `M`, but for a variation
+/// selector, which is matched as the lookup matches it, after its base.
+fn cluster_mark(c: char) -> bool {
+    mark_category(c).is_some() && !matches!(c, '\u{FE00}'..='\u{FE0F}' | '\u{E0100}'..='\u{E01EF}')
+}
+
+/// The one character canonically equivalent to `cluster`, a base and the
+/// marks after it, where the standard face `face` draws it and not every
+/// character of the cluster, and the set asks the fallback lookup: §5.4's
+/// step 1.2, which keeps the cluster in the face its base is drawn in
+/// ([`FamilyPlan::cluster`]). In a set that asks no lookup nothing is
+/// composed.
+fn composite_in(faces: &FaceSet, face: Face, cluster: &[char]) -> Option<char> {
+    if !faces.has_fallback() || cluster.len() < 2 || cluster.iter().all(|c| face.covers(*c)) {
+        return None;
+    }
+    canonical_composite(cluster).filter(|composite| face.covers(*composite))
+}
+
+/// The clusters of `slice`, a stretch drawn in the standard face `face`,
+/// that it draws as the one character canonically equivalent to them
+/// ([`composite_in`]), each a base and the marks riding on it
+/// ([`mark_clusters`]): each one's byte range in the slice and that
+/// character.
+fn compositions(faces: &FaceSet, face: Face, slice: &str) -> Vec<(core::ops::Range<usize>, char)> {
+    let mut out = Vec::new();
+    if !faces.has_fallback() {
+        return out;
+    }
+    let mut at = 0usize;
+    for unit in mark_clusters(slice) {
+        let cluster: Vec<char> = unit.chars().collect();
+        if let Some(composite) = composite_in(faces, face, &cluster) {
+            out.push((at..at + unit.len(), composite));
+        }
+        at += unit.len();
+    }
+    out
+}
+
+/// `slice` with each of `compositions` drawn as its one character.
+fn composed(slice: &str, compositions: &[(core::ops::Range<usize>, char)]) -> String {
+    let mut out = String::with_capacity(slice.len());
+    let mut from = 0usize;
+    for (range, composite) in compositions {
+        out.push_str(slice.get(from..range.start).unwrap_or(""));
+        out.push(*composite);
+        from = range.end;
+    }
+    out.push_str(slice.get(from..).unwrap_or(""));
+    out
+}
+
 /// The maximal stretches of `text` that [`choose`] answers the same for, as
 /// byte ranges.
 ///
@@ -535,8 +821,7 @@ pub fn face_runs(
 ) -> Vec<(core::ops::Range<usize>, Chosen)> {
     let plan = FamilyPlan::new(faces, font);
     let mut out: Vec<(core::ops::Range<usize>, Chosen)> = Vec::new();
-    for (at, ch) in text.char_indices() {
-        let chosen = plan.choose(Some(ch));
+    for (at, ch, chosen) in plan.each_in(text) {
         let end = at + ch.len_utf8();
         match out.last_mut() {
             Some((range, last)) if *last == chosen => range.end = end,
@@ -870,9 +1155,12 @@ impl BookMetrics<'_> {
     }
 }
 
-impl Metrics for BookMetrics<'_> {
-    fn advance(&self, ch: char, font: &FontRequest<'_>) -> f64 {
-        match choose(self.faces(), font, Some(ch)) {
+impl BookMetrics<'_> {
+    /// `ch`'s advance in `chosen`, the face it is drawn in, at the request's
+    /// size: what a stretch of one face is measured by, character by
+    /// character, so that it is measured in the face its run chose for it.
+    pub(crate) fn advance_in_face(&self, chosen: Chosen, ch: char, font: &FontRequest<'_>) -> f64 {
+        match chosen {
             // The file's own `hmtx`, which is the only number that can agree
             // with the glyphs a viewer will draw from the program this
             // document embeds.
@@ -889,6 +1177,28 @@ impl Metrics for BookMetrics<'_> {
                 standard_width(face, ch) / 1000.0 * font.size
             }
         }
+    }
+}
+
+impl Metrics for BookMetrics<'_> {
+    /// `ch` alone, in the face [`choose`] gives it as a run of its own.
+    fn advance(&self, ch: char, font: &FontRequest<'_>) -> f64 {
+        self.advance_in_face(choose(self.faces(), font, Some(ch)), ch, font)
+    }
+
+    /// `text` as one run: each character in the face [`face_runs`] gives it
+    /// there, summed in order, as an SVG's text is drawn.
+    fn measure(&self, text: &str, font: &FontRequest<'_>) -> f64 {
+        face_runs(self.faces(), font, text)
+            .into_iter()
+            .flat_map(|(range, chosen)| {
+                text.get(range)
+                    .unwrap_or("")
+                    .chars()
+                    .map(move |ch| (chosen, ch))
+            })
+            .map(|(chosen, ch)| self.advance_in_face(chosen, ch, font))
+            .sum()
     }
 
     fn vertical(&self, font: &FontRequest<'_>) -> Vertical {
@@ -1118,7 +1428,7 @@ impl BookMetrics<'_> {
                 }
                 (Chosen::Standard(_), None) => None,
             };
-            let mut shaped = shaped.unwrap_or_else(|| self.unshaped(slice, font, rtl));
+            let mut shaped = shaped.unwrap_or_else(|| self.unshaped(slice, font, rtl, chosen));
             // A cluster is a byte offset into the text the run was shaped
             // from, and that was the *segment*. Adding the segment's own start
             // is what makes the offsets index the caller's string, which is
@@ -1139,7 +1449,8 @@ impl BookMetrics<'_> {
 }
 
 impl BookMetrics<'_> {
-    /// One glyph per character, at this provider's own advances.
+    /// One glyph per character, at this provider's own advances in
+    /// `chosen`, the face the stretch is drawn in.
     ///
     /// The answer for a standard-14 run, and for an embedded face whose sfnt
     /// this build could not read. The glyph index is zero throughout because
@@ -1147,11 +1458,17 @@ impl BookMetrics<'_> {
     /// consumer that draws this run resolves that itself, through
     /// [`Coded`]. What layout needs from this is the advance, and that is the
     /// provider's own.
-    fn unshaped(&self, text: &str, font: &FontRequest<'_>, rtl: bool) -> ShapedText {
+    fn unshaped(
+        &self,
+        text: &str,
+        font: &FontRequest<'_>,
+        rtl: bool,
+        chosen: Chosen,
+    ) -> ShapedText {
         let mut glyphs = Vec::new();
         let mut advance = 0.0;
         for (at, ch) in text.char_indices() {
-            let width = self.advance(ch, font);
+            let width = self.advance_in_face(chosen, ch, font);
             glyphs.push(PlacedGlyph {
                 glyph: 0,
                 cluster: u32::try_from(at).unwrap_or(u32::MAX),
@@ -1623,46 +1940,54 @@ impl<'a> Fonts<'a> {
     /// Records every character one run will draw.
     pub fn note(&mut self, run: &TextRun) {
         let font = request(run);
-        let plan = FamilyPlan::new(self.faces, &font);
-        for ch in run.text.chars() {
-            match plan.choose(Some(ch)) {
+        for (range, chosen) in face_runs(self.faces, &font, &run.text) {
+            let slice = run.text.get(range).unwrap_or("");
+            match chosen {
                 Chosen::Embedded(index) => {
                     if let Some(slot) = self.used_embedded.get_mut(index) {
                         *slot = true;
                     }
                 }
                 Chosen::Standard(face) => {
-                    let index = face.index();
-                    self.used[index] = true;
-                    if winansi_code(ch).is_some() {
-                        continue;
+                    // A cluster the face draws as its one equivalent
+                    // character is that character ([`compositions`]).
+                    let drawn = composed(slice, &compositions(self.faces, face, slice));
+                    for ch in drawn.chars() {
+                        self.note_standard(face, ch);
                     }
-                    // Drawn, with its own glyph and its own `/ToUnicode`
-                    // entry, in the stand-in: neither a code spent nor a
-                    // notdef.
-                    if fallback_glyph(face, ch).is_some() {
-                        self.fallback[index] = true;
-                        continue;
-                    }
-                    if !self.overflow[index].contains(&ch) {
-                        if self.overflow[index].len() >= OVERFLOW_CODES {
-                            // No code at all: it is not on the page and not in
-                            // `Page::text()` either, which is a different fact
-                            // from being drawn as a notdef and is counted
-                            // separately.
-                            self.unrepresented += 1;
-                            continue;
-                        }
-                        self.overflow[index].push(ch);
-                    }
-                    // It has a code, so it extracts; the face has no glyph, so
-                    // the page shows a notdef. Counted **per occurrence**,
-                    // because the number a host wants is how much of the book
-                    // is blank rather than how many distinct characters are.
-                    self.uncovered += 1;
                 }
             }
         }
+    }
+
+    /// [`Fonts::note`] for `ch`, drawn in the standard face `face`.
+    fn note_standard(&mut self, face: Face, ch: char) {
+        let index = face.index();
+        self.used[index] = true;
+        if winansi_code(ch).is_some() {
+            return;
+        }
+        // Drawn, with its own glyph and its own `/ToUnicode` entry, in the
+        // stand-in: neither a code spent nor a notdef.
+        if fallback_glyph(face, ch).is_some() {
+            self.fallback[index] = true;
+            return;
+        }
+        if !self.overflow[index].contains(&ch) {
+            if self.overflow[index].len() >= OVERFLOW_CODES {
+                // No code at all: it is not on the page and not in
+                // `Page::text()` either, which is a different fact from being
+                // drawn as a notdef and is counted separately.
+                self.unrepresented += 1;
+                return;
+            }
+            self.overflow[index].push(ch);
+        }
+        // It has a code, so it extracts; the face has no glyph, so the page
+        // shows a notdef. Counted **per occurrence**, because the number a
+        // host wants is how much of the book is blank rather than how many
+        // distinct characters are.
+        self.uncovered += 1;
     }
 
     /// Records, for every run on a page, the text of its logical neighbours
@@ -1807,8 +2132,13 @@ impl<'a> Fonts<'a> {
     /// ([`Fonts::stated`], `PageBuilder::begin_stated`). A line the rules'
     /// drawing reads right is drawn by the rules; a line with no drawing to
     /// try ([`drawings_of`]) is read once, for whether it states its text;
-    /// and a line with no right-to-left character, or a run of a face of the
-    /// book's own, which [`plan_coded`] does not draw, is not read.
+    /// and a line with no right-to-left character is not read. A run with a
+    /// stretch in an embedded face, a face of the book's own or a fallback
+    /// face, is read as the page draws it ([`Fonts::read_unplanned`]) and
+    /// drawn one way, its standard-14 stretches by the rules: the search
+    /// tries the other runs' drawings, a line with such a run reads right
+    /// only as one line ([`read_as_line`]), and a line none of them reads
+    /// right states its text.
     ///
     /// The work is linear in the line, once a reading, and a line is read at
     /// most [`READINGS_PER_LINE`] times, and twice that and once more under a
@@ -1867,6 +2197,9 @@ impl<'a> Fonts<'a> {
         // Each line no drawing tried reads right, by the places of its first
         // and last runs in the page's list.
         let mut spans: Vec<(usize, usize)> = Vec::new();
+        // Each run of a line no drawing tried reads right that is stated
+        // alone, by its place in the page's list.
+        let mut alone: Vec<usize> = Vec::new();
         for mut line in page_lines(&painted, &|run| self.along(run)) {
             if !line
                 .iter()
@@ -1905,11 +2238,11 @@ impl<'a> Fonts<'a> {
                 let Some((_, known)) = reads.get_mut(font) else {
                     continue;
                 };
-                for ch in run.text.chars() {
-                    if let Some(read) = *known.entry(ch).or_insert_with(|| self.read_as(run, ch)) {
-                        typed.push(read);
-                    }
-                }
+                typed.extend(
+                    self.given_back(run, known)
+                        .into_iter()
+                        .filter_map(|(_, read)| read),
+                );
             }
             let written = Words::of(&typed);
             let page = self.search(&line, &places, &matrices, frame, &written, &options);
@@ -1948,7 +2281,30 @@ impl<'a> Fonts<'a> {
                 // No drawing tried reads the line right: it is drawn by the
                 // rules, and states its text ([`Fonts::stated`]).
                 None => {
-                    if let (Some(&first), Some(&last)) = (places.first(), places.last()) {
+                    // A line with a run in an embedded face, a glyph of which
+                    // may read otherwise than the character it draws, states
+                    // each run alone where that reads the line's words, as
+                    // one line, so that each element's text is its own.
+                    // Where the runs' spans read as several lines — a run
+                    // drawn more than half an em past the one before it, at
+                    // a reader's letter spacing — the line is stated whole,
+                    // read on the first line its glyphs stand on.
+                    let by_run = line.iter().any(|run| self.reads_otherwise(run))
+                        && self
+                            .read_back_with(
+                                &line,
+                                &places,
+                                &matrices,
+                                frame,
+                                &BTreeMap::new(),
+                                true,
+                            )
+                            .is_some_and(|(read, _)| {
+                                read_as_line(true, &written, &read) == Read::Words
+                            });
+                    if by_run {
+                        alone.extend(places.iter().copied());
+                    } else if let (Some(&first), Some(&last)) = (places.first(), places.last()) {
                         spans.push((first.min(last), first.max(last)));
                     }
                 }
@@ -1968,7 +2324,7 @@ impl<'a> Fonts<'a> {
             }
         }
         let mut stated = BTreeMap::new();
-        for (first, last) in merged {
+        for &(first, last) in &merged {
             let mut text = String::new();
             for run in runs
                 .get(first..=last)
@@ -1980,19 +2336,48 @@ impl<'a> Fonts<'a> {
                 let Some((_, known)) = reads.get_mut(font) else {
                     continue;
                 };
-                for ch in run.text.chars() {
-                    if known
-                        .entry(ch)
-                        .or_insert_with(|| self.read_as(run, ch))
-                        .is_some()
-                    {
-                        text.push(ch);
-                    }
-                }
+                text.extend(
+                    self.given_back(run, known)
+                        .into_iter()
+                        .filter_map(|(ch, read)| read.map(|_| ch)),
+                );
             }
             stated.insert(first, (last, text));
         }
+        // Each run stated alone, its own text, but where a line's span holds
+        // it.
+        crate::sort::ascending(&mut alone);
+        for place in alone {
+            if merged
+                .iter()
+                .any(|(first, last)| (*first..=*last).contains(&place))
+            {
+                continue;
+            }
+            let Some(run) = runs.get(place).filter(|run| run.painted && !run.generated) else {
+                continue;
+            };
+            let font = font_of(&mut reads, run);
+            let Some((_, known)) = reads.get_mut(font) else {
+                continue;
+            };
+            let text: String = self
+                .given_back(run, known)
+                .into_iter()
+                .filter_map(|(ch, read)| read.map(|_| ch))
+                .collect();
+            stated.insert(place, (place, text));
+        }
         *self.stated.borrow_mut() = stated;
+    }
+
+    /// Whether a glyph `run` draws may read otherwise than the character it
+    /// draws: a run with a stretch in an embedded face, whose `/ToUnicode`
+    /// gives a glyph one text in the document (`crate::shaping::draw`).
+    fn reads_otherwise(&self, run: &TextRun) -> bool {
+        face_runs(self.faces, &request(run), &run.text)
+            .into_iter()
+            .any(|(_, chosen)| matches!(chosen, Chosen::Embedded(_)))
     }
 
     /// [`Fonts::set_readings`]'s search for one line under `matrices`: the
@@ -2014,10 +2399,11 @@ impl<'a> Fonts<'a> {
         options: &[(RunKey, Drawing)],
     ) -> Search {
         let tried = std::cell::Cell::new(0usize);
+        let shaped = line.iter().any(|run| self.reads_otherwise(run));
         let reads_right = |chosen: &BTreeMap<RunKey, Drawing>| {
             tried.set(tried.get() + 1);
             self.read_back(line, places, matrices, frame, chosen)
-                .map(|(read, over)| (written.read_as(&read), over))
+                .map(|(read, over)| (read_as_line(shaped, written, &read), over))
         };
         // Whether the rules' drawing reads the line's letters in order, and
         // how many glyphs it sets over another: a drawing that sets more is
@@ -2143,8 +2529,9 @@ impl<'a> Fonts<'a> {
         written: &Words,
         found: &BTreeMap<RunKey, Drawing>,
     ) -> bool {
+        let shaped = line.iter().any(|run| self.reads_otherwise(run));
         self.read_back(line, places, matrices, frame, found)
-            .is_some_and(|(read, _)| written.read_as(&read) == Read::Words)
+            .is_some_and(|(read, _)| read_as_line(shaped, written, &read) == Read::Words)
     }
 
     /// The text objects [`plan_coded`] writes for the whole of `run` drawn as
@@ -2195,7 +2582,11 @@ impl<'a> Fonts<'a> {
     /// the font this registry draws it in gives it back ([`Segment::read_as`]),
     /// or `None` where it has no code and is not drawn ([`Fonts::encode`]).
     fn read_as(&self, run: &TextRun, ch: char) -> Option<char> {
-        let chosen = choose(self.faces, &request(run), Some(ch));
+        // A line read back is one drawn a code at a time, every run of it
+        // in standard faces ([`Fonts::plan_anew`]), whose characters the
+        // lookup gave nothing in their runs.
+        let font = request(run);
+        let chosen = FamilyPlan::new(self.faces, &font).choose_standard(ch);
         match self.encode(chosen, ch)? {
             Coded::Composite { .. } => Some(ch),
             Coded::Simple { resource, code } => Some(match chosen {
@@ -2205,6 +2596,45 @@ impl<'a> Fonts<'a> {
                 _ => base_char(BaseEncoding::WinAnsi, code).unwrap_or(ch),
             }),
         }
+    }
+
+    /// Each character of `run` and what a reader of the page reads where it
+    /// is drawn: a character of a stretch in an embedded face itself, which
+    /// its composite font's `/ToUnicode` gives back, and so a character of a
+    /// cluster a standard face draws as its one equivalent character, which
+    /// the span round it states ([`composite_in`]); and any other of a
+    /// standard face's stretch as [`Fonts::read_as`] says, `known` holding
+    /// what is worked out for `run`'s font.
+    fn given_back(
+        &self,
+        run: &TextRun,
+        known: &mut BTreeMap<char, Option<char>>,
+    ) -> Vec<(char, Option<char>)> {
+        let mut out = Vec::with_capacity(run.text.len());
+        for (range, chosen) in face_runs(self.faces, &request(run), &run.text) {
+            let slice = run.text.get(range).unwrap_or("");
+            // A cluster drawn as its one equivalent character is given back
+            // as typed, by the span stating it ([`composite_in`]).
+            let composed = match chosen {
+                Chosen::Standard(face) => compositions(self.faces, face, slice),
+                Chosen::Embedded(_) => Vec::new(),
+            };
+            for (at, ch) in slice.char_indices() {
+                let read = match chosen {
+                    Chosen::Embedded(_) => Some(ch),
+                    Chosen::Standard(_)
+                        if composed.iter().any(|(within, _)| within.contains(&at)) =>
+                    {
+                        Some(ch)
+                    }
+                    Chosen::Standard(_) => {
+                        *known.entry(ch).or_insert_with(|| self.read_as(run, ch))
+                    }
+                };
+                out.push((ch, read));
+            }
+        }
+        out
     }
 
     /// [`overflow_reads_as`], looked up once a book for each character.
@@ -2225,8 +2655,9 @@ impl<'a> Fonts<'a> {
     /// `TextDevice` and read in logical order (ruling 14), and the glyphs it
     /// draws, to count those it sets over others ([`Overprint`]). Each glyph
     /// is read as the page's font gives it back ([`Segment::read_as`]), as a
-    /// reader of the page reads it. `None` for a line with a run in a face of
-    /// the book's own, which [`draw_shaped`] draws.
+    /// reader of the page reads it. A run with a stretch in an embedded face,
+    /// which [`draw_shaped`] draws, is read as the page draws it
+    /// ([`Fonts::read_unplanned`]).
     ///
     /// A line of units the page's read-back has put in logical order before
     /// is read as it was then ([`Fonts::readings`]): its reading is a
@@ -2242,6 +2673,21 @@ impl<'a> Fonts<'a> {
         frame: &Frame,
         drawings: &BTreeMap<RunKey, Drawing>,
     ) -> Option<(String, Overprint)> {
+        self.read_back_with(line, places, matrices, frame, drawings, false)
+    }
+
+    /// [`Fonts::read_back`], each run inside a span stating its text, as
+    /// typed, where `by_run` says so: a line stated run by run
+    /// ([`Fonts::set_readings`]).
+    fn read_back_with(
+        &self,
+        line: &[&TextRun],
+        places: &[usize],
+        matrices: &[[f64; 6]],
+        frame: &Frame,
+        drawings: &BTreeMap<RunKey, Drawing>,
+        by_run: bool,
+    ) -> Option<(String, Overprint)> {
         #[cfg(test)]
         READINGS.with(|readings| readings.set(readings.get().saturating_add(1)));
         let keys: Vec<(usize, Drawing)> = line
@@ -2253,97 +2699,42 @@ impl<'a> Fonts<'a> {
             })
             .collect();
         let plans = self.plans.borrow();
-        if keys
-            .iter()
-            .any(|key| plans.get(key).is_none_or(Option::is_none))
-        {
+        if keys.iter().any(|key| plans.get(key).is_none()) {
             return None;
         }
         let mut device = tinker_pdf_content::TextDevice::new();
+        let mut known: BTreeMap<char, Option<char>> = BTreeMap::new();
         for ((at, run), key) in line.iter().enumerate().zip(&keys) {
-            let Some(Some((objects, _))) = plans.get(key) else {
-                continue;
-            };
             // The `cm`s [`OnPage::open`] writes before the run's text object.
             let [a, b, c, d, e, f] = matrices.get(at).copied().unwrap_or(IDENTITY);
             let page = tinker_pdf_content::Matrix { a, b, c, d, e, f };
-            let size = run.font_size * PX_TO_PT;
-            let y = frame.y(run.y);
-            let letters = run.letter_spacing * PX_TO_PT;
-            let words = run.word_spacing * PX_TO_PT;
-            for object in objects {
-                for segment in object {
-                    // As [`flush`] writes it: the overflow font and the
-                    // stand-in at no word spacing.
-                    let spacing = if segment.composite || (segment.unspaced && words != 0.0) {
-                        0.0
-                    } else {
-                        words
-                    };
-                    let mut state = tinker_pdf_content::GraphicsState::new(page);
-                    state.text.size = size;
-                    state.text.char_spacing = letters;
-                    state.text.word_spacing = spacing;
-                    let font_id = segment
-                        .resource
-                        .iter()
-                        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-                            (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
-                        });
-                    let mut pen = frame.x(segment.x);
-                    for (at, ch) in segment.characters.chars().enumerate() {
-                        let code = if segment.composite {
-                            segment.glyphs.get(at).map_or(0, |(id, _)| u32::from(*id))
-                        } else {
-                            segment.codes.get(at).map_or(0, |code| u32::from(*code))
-                        };
-                        // As wide as its font says: a simple font's
-                        // `/Widths` are the widths layout measured with,
-                        // and the stand-in's `/W` that width rounded to a
-                        // thousandth of an em ([`EXACT_MARK_INSET`]).
-                        let measured = segment.advances.get(at).copied().unwrap_or_default();
-                        let advance = if segment.composite && run.font_size > 0.0 {
-                            (measured / run.font_size * 1000.0).round() / 1000.0 * run.font_size
-                        } else {
-                            measured
-                        } * PX_TO_PT;
-                        let text = segment.read_as(ch, code, self);
-                        let glyph = tinker_pdf_content::Glyph {
-                            code,
-                            text: text.to_string(),
-                            // 9.4.4's text rendering matrix: the glyph
-                            // in text space, then the page's matrix.
-                            transform: tinker_pdf_content::Matrix {
-                                a: size,
-                                b: 0.0,
-                                c: 0.0,
-                                d: size,
-                                e: pen,
-                                f: y,
-                            }
-                            .then(&page),
-                            baseline: None,
-                            advance,
-                            size,
-                            vertical: false,
-                            font_id,
-                            font_name: None,
-                            glyph_id: None,
-                            extent: None,
-                            show: None,
-                            bold: false,
-                        };
-                        tinker_pdf_content::Device::show_glyph(&mut device, &glyph, &state);
-                        pen += advance
-                            + letters
-                            + if code == 32 && !segment.composite {
-                                spacing
-                            } else {
-                                0.0
-                            };
-                    }
-                }
-                tinker_pdf_content::Device::end_text(&mut device);
+            if by_run {
+                known.clear();
+                let text: String = self
+                    .given_back(run, &mut known)
+                    .into_iter()
+                    .filter_map(|(ch, read)| read.map(|_| ch))
+                    .collect();
+                let props = tinker_pdf_content::MarkedProps {
+                    actual_text: Some(text),
+                    ..tinker_pdf_content::MarkedProps::default()
+                };
+                tinker_pdf_content::Device::begin_marked_content(
+                    &mut device,
+                    b"Span",
+                    true,
+                    None,
+                    Some(&props),
+                );
+            }
+            match plans.get(key) {
+                Some(Some((objects, _))) => self.feed_coded(&mut device, run, objects, page, frame),
+                // A run with a stretch in an embedded face, which
+                // [`draw_shaped`] draws: read as the page draws it.
+                _ => self.read_unplanned(&mut device, run, key.1, page, frame),
+            }
+            if by_run {
+                tinker_pdf_content::Device::end_marked_content(&mut device);
             }
         }
         let mut page = device.finish();
@@ -2365,6 +2756,182 @@ impl<'a> Fonts<'a> {
                 .join("\n"),
             over,
         ))
+    }
+
+    /// Feeds `device` the text objects [`plan_coded`] planned for `run`,
+    /// under `page`, the matrix the page draws it under: each glyph where the
+    /// page has it, as wide as its font says, and read back as the page's
+    /// font gives it back ([`Segment::read_as`]).
+    fn feed_coded(
+        &self,
+        device: &mut tinker_pdf_content::TextDevice,
+        run: &TextRun,
+        objects: &[Vec<Segment>],
+        page: tinker_pdf_content::Matrix,
+        frame: &Frame,
+    ) {
+        let size = run.font_size * PX_TO_PT;
+        let y = frame.y(run.y);
+        let letters = run.letter_spacing * PX_TO_PT;
+        let words = run.word_spacing * PX_TO_PT;
+        for object in objects {
+            for segment in object {
+                // As [`flush`] writes a cluster drawn as its one equivalent
+                // character: inside a span stating it as typed.
+                if let Some(text) = segment.stated.clone() {
+                    let props = tinker_pdf_content::MarkedProps {
+                        actual_text: Some(text),
+                        ..tinker_pdf_content::MarkedProps::default()
+                    };
+                    tinker_pdf_content::Device::begin_marked_content(
+                        device,
+                        b"Span",
+                        true,
+                        None,
+                        Some(&props),
+                    );
+                }
+                // As [`flush`] writes it: the overflow font and the
+                // stand-in at no word spacing.
+                let spacing = if segment.composite || (segment.unspaced && words != 0.0) {
+                    0.0
+                } else {
+                    words
+                };
+                let mut state = tinker_pdf_content::GraphicsState::new(page);
+                state.text.size = size;
+                state.text.char_spacing = letters;
+                state.text.word_spacing = spacing;
+                let font_id = segment
+                    .resource
+                    .iter()
+                    .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+                        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+                    });
+                let mut pen = frame.x(segment.x);
+                for (at, ch) in segment.characters.chars().enumerate() {
+                    let code = if segment.composite {
+                        segment.glyphs.get(at).map_or(0, |(id, _)| u32::from(*id))
+                    } else {
+                        segment.codes.get(at).map_or(0, |code| u32::from(*code))
+                    };
+                    // As wide as its font says: a simple font's
+                    // `/Widths` are the widths layout measured with,
+                    // and the stand-in's `/W` that width rounded to a
+                    // thousandth of an em ([`EXACT_MARK_INSET`]).
+                    let measured = segment.advances.get(at).copied().unwrap_or_default();
+                    let advance = if segment.composite && run.font_size > 0.0 {
+                        (measured / run.font_size * 1000.0).round() / 1000.0 * run.font_size
+                    } else {
+                        measured
+                    } * PX_TO_PT;
+                    let text = segment.read_as(ch, code, self);
+                    let glyph = tinker_pdf_content::Glyph {
+                        code,
+                        text: text.to_string(),
+                        // 9.4.4's text rendering matrix: the glyph
+                        // in text space, then the page's matrix.
+                        transform: tinker_pdf_content::Matrix {
+                            a: size,
+                            b: 0.0,
+                            c: 0.0,
+                            d: size,
+                            e: pen,
+                            f: y,
+                        }
+                        .then(&page),
+                        baseline: None,
+                        advance,
+                        size,
+                        vertical: false,
+                        font_id,
+                        font_name: None,
+                        glyph_id: None,
+                        extent: None,
+                        show: None,
+                        bold: false,
+                    };
+                    tinker_pdf_content::Device::show_glyph(device, &glyph, &state);
+                    pen += advance
+                        + letters
+                        + if code == 32 && !segment.composite {
+                            spacing
+                        } else {
+                            0.0
+                        };
+                }
+                if segment.stated.is_some() {
+                    tinker_pdf_content::Device::end_marked_content(device);
+                }
+            }
+            tinker_pdf_content::Device::end_text(device);
+        }
+    }
+
+    /// Feeds `device` the glyphs `run` draws as `drawing` says, a run
+    /// [`Fonts::plan_anew`] does not plan because a stretch of it is in an
+    /// embedded face, under `page`, the matrix the page draws it under: each
+    /// face segment as [`draw_run_against`] draws it ([`drawn_segments`]), a
+    /// standard-14 one's text objects as [`plan_coded`] plans them and an
+    /// embedded face's pieces as [`draw_shaped`] draws them
+    /// ([`shaped_pieces`]), each glyph where the shaper put it, as wide as
+    /// the face's `hmtx` rounded to a thousandth of an em says, read back as
+    /// its own text, and a character [`crate::shaping::draw`] states inside
+    /// the span it writes ([`crate::shaping::read_back`]).
+    fn read_unplanned(
+        &self,
+        device: &mut tinker_pdf_content::TextDevice,
+        run: &TextRun,
+        drawing: Drawing,
+        page: tinker_pdf_content::Matrix,
+        frame: &Frame,
+    ) {
+        let font = request(run);
+        let (before, after) = self.context_of(run);
+        let (segments, elongated) = drawn_segments(self, run, &font, (&before, &after));
+        let size = run.font_size * PX_TO_PT;
+        let y = frame.y(run.y);
+        let mut x = run.x;
+        for (range, chosen, context) in segments {
+            let slice = run.text.get(range.clone()).unwrap_or("");
+            match chosen {
+                Chosen::Embedded(index) => {
+                    let Some(face) = self.faces.face(index) else {
+                        continue;
+                    };
+                    let sfnt = Sfnt::parse(&face.program);
+                    let units = sfnt
+                        .as_ref()
+                        .map_or(1000.0, |sfnt| f64::from(sfnt.units_per_em.max(1)));
+                    let justified = elongated.get(&range.start);
+                    let (pieces, end) =
+                        shaped_pieces(run, face, (slice, justified), context, size, x);
+                    let font_id = face
+                        .resource
+                        .iter()
+                        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+                            (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+                        });
+                    for (at, shaped) in &pieces {
+                        let origin = (frame.x(*at), y);
+                        feed_shaped(
+                            device,
+                            shaped,
+                            (sfnt.as_ref(), units, font_id),
+                            origin,
+                            size,
+                            page,
+                        );
+                    }
+                    x = end;
+                }
+                Chosen::Standard(_) => {
+                    let (objects, end) = plan_coded(run, self, slice, x, drawing);
+                    self.feed_coded(device, run, &objects, page, frame);
+                    x = end;
+                }
+            }
+        }
     }
 
     /// What the span that begins at the run `place` stands for in the page's
@@ -2465,11 +3032,9 @@ impl<'a> Fonts<'a> {
         }
         let font = request(run);
         let plan = FamilyPlan::new(self.faces, &font);
-        let unshaped = run
-            .text
-            .chars()
-            .filter(|c| !c.is_whitespace())
-            .any(|c| matches!(plan.choose(Some(c)), Chosen::Standard(_)));
+        let unshaped = plan
+            .each_in(&run.text)
+            .any(|(_, c, chosen)| !c.is_whitespace() && matches!(chosen, Chosen::Standard(_)));
         (kerning && unshaped, features && unshaped)
     }
 
@@ -2657,6 +3222,7 @@ pub fn request(run: &TextRun) -> FontRequest<'_> {
         features: &run.features,
         variations: &run.variations,
         optical_sizing: run.optical_sizing,
+        language: run.language.as_ref().map(Language::as_str),
     }
 }
 
@@ -4982,6 +5548,10 @@ fn drawable(style: BorderStyle) -> bool {
 /// ([`Fonts::plan_run`]).
 #[derive(Clone, Debug, PartialEq)]
 struct Segment {
+    /// What a span around the segment's text object states it stands for,
+    /// as typed: a cluster drawn as its one equivalent character
+    /// ([`composite_in`]); `None` for every other segment.
+    stated: Option<String>,
     resource: Vec<u8>,
     composite: bool,
     /// Whether it is the overflow font's ([`Face::overflow_resource`]),
@@ -5266,6 +5836,20 @@ impl Overprint {
     }
 }
 
+/// How a reading of a line compares with its text, as [`Words::read_as`]
+/// says, for a line `shaped` where a run has a stretch in an embedded face:
+/// such a line read with its words on more lines than one is read with its
+/// letters in order and not its words ([`Read::Letters`]). A reader cuts a
+/// line where a text object of the face ends at its slack, half an em, the
+/// face's run spaced so: the search goes on for a drawing that reads it as
+/// one line, and a line none does states its text, which reads whole.
+fn read_as_line(shaped: bool, written: &Words, read: &str) -> Read {
+    match written.read_as(read) {
+        Read::Words if shaped && read.contains('\n') => Read::Letters,
+        other => other,
+    }
+}
+
 /// What [`Fonts::search`] found for a line.
 enum Search {
     /// The rules' drawing reads the line right, or the line is not read back.
@@ -5405,6 +5989,114 @@ fn drawings_of(run: &TextRun, along: f64) -> Vec<(RunKey, Drawing)> {
 /// Which run a context belongs to: its document order and where it is drawn,
 /// which no two runs on a page share.
 type RunKey = (usize, u64, u64);
+
+/// Feeds `device` one piece [`draw_shaped`] draws, `shaped`, in the face
+/// whose program `sfnt` is, of `units` to the em and the device's `font_id`,
+/// from `origin`, the page's point the piece is put at, at `size`, under
+/// `page`, the matrix the page draws it under: as a reader of the page reads
+/// what `crate::shaping::draw` writes. The positions are those the content
+/// stream states — the `Tm`, each `TJ` adjustment between where the
+/// writer's pen is and where the shaper put the glyph, and each `Ts`, as the
+/// writer rounds them (`tinker_pdf_cos::build::written_number`), and each
+/// glyph's width as its `/W` states it — and each glyph is placed and the
+/// pen moved by them as the content interpreter does (9.4.3, 9.4.4), so that
+/// a gap at the reader's thresholds is read as the page's reader reads it.
+/// Each glyph reads back as its own text, and a character the writer states
+/// inside the span it writes ([`crate::shaping::read_back`]).
+fn feed_shaped(
+    device: &mut tinker_pdf_content::TextDevice,
+    shaped: &Shaped,
+    (sfnt, units, font_id): (Option<&Sfnt<'_>>, f64, u64),
+    origin: (f64, f64),
+    size: f64,
+    page: tinker_pdf_content::Matrix,
+) {
+    use tinker_pdf_content::{Device, Matrix};
+    use tinker_pdf_cos::build::written_number;
+    let (texts, spans) = crate::shaping::read_back(&shaped.glyphs);
+    let mut spans = spans.iter().peekable();
+    // What the reader's text state holds: the size `Tf` states, no `Tc` and
+    // no `Tw`, which [`draw_shaped`] writes before the piece, and the text
+    // matrix `Tm` sets.
+    let read_size = written_number(size);
+    let mut state = tinker_pdf_content::GraphicsState::new(page);
+    state.text.size = read_size;
+    let mut matrix = Matrix {
+        a: written_number(1.0),
+        b: written_number(0.0),
+        c: written_number(0.0),
+        d: written_number(1.0),
+        e: written_number(origin.0),
+        f: written_number(origin.1),
+    };
+    // The writer's pen and rise, as `glyph_run` keeps them, and the rise the
+    // reader's `Ts` holds.
+    let mut pen = 0.0f64;
+    let mut rise = 0.0f64;
+    let mut read_rise = 0.0f64;
+    for (place, glyph) in shaped.glyphs.iter().enumerate() {
+        if let Some((_, text)) = spans.peek().filter(|(glyphs, _)| glyphs.start == place) {
+            let props = tinker_pdf_content::MarkedProps {
+                actual_text: Some(text.clone()),
+                ..tinker_pdf_content::MarkedProps::default()
+            };
+            device.begin_marked_content(b"Span", true, None, Some(&props));
+        }
+        if glyph.rise != rise {
+            rise = glyph.rise;
+            read_rise = written_number(rise);
+        }
+        let adjust = written_number((pen - glyph.x) * 1000.0 / size);
+        if adjust != 0.0 {
+            let shift = -adjust / 1000.0 * read_size;
+            matrix = Matrix::translate(shift, 0.0).then(&matrix);
+        }
+        // `/W`'s entry: the advance in thousandths of an em, rounded.
+        let width = sfnt
+            .and_then(|sfnt| sfnt.advance(glyph.id))
+            .map_or(1000.0, |advance| {
+                (f64::from(advance) * 1000.0 / units).round()
+            });
+        let scale = Matrix {
+            a: read_size,
+            b: 0.0,
+            c: 0.0,
+            d: read_size,
+            e: 0.0,
+            f: read_rise,
+        };
+        let baseline = (read_rise != 0.0).then(|| {
+            let at = Matrix { f: 0.0, ..scale }.then(&matrix).then(&page);
+            (at.e, at.f)
+        });
+        let shown = tinker_pdf_content::Glyph {
+            code: u32::from(glyph.id),
+            text: texts.get(place).cloned().unwrap_or_default(),
+            transform: scale.then(&matrix).then(&page),
+            baseline,
+            advance: width / 1000.0 * read_size,
+            size: read_size,
+            vertical: false,
+            font_id,
+            font_name: None,
+            glyph_id: None,
+            extent: None,
+            show: None,
+            bold: false,
+        };
+        device.show_glyph(&shown, &state);
+        pen = glyph.x + width / 1000.0 * size;
+        matrix = Matrix::translate(width / 1000.0 * read_size, 0.0).then(&matrix);
+        if spans
+            .peek()
+            .is_some_and(|(glyphs, _)| glyphs.end == place + 1)
+        {
+            device.end_marked_content();
+            spans.next();
+        }
+    }
+    device.end_text();
+}
 
 /// Where `run`'s font is in `reads`, what each font a page's runs ask for
 /// gives back of each character ([`Fonts::read_as`]), added where it is not
@@ -5777,51 +6469,8 @@ fn draw_run_against(
     }
     #[cfg(test)]
     UNPLANNED.with(|unplanned| unplanned.set(unplanned.get().saturating_add(1)));
-    // `css-fonts-4` §5.3 first, then shaping: see [`face_runs`]. An embedded
-    // face's stretch is shaped whole; a standard-14 one keeps the
-    // character-at-a-time path, because a simple font addresses a code and
-    // there is no sfnt in this process to shape against.
-    let mut segments = face_runs(fonts.faces(), &font, &run.text);
-    // The neighbours' text belongs to the logically first and last segments,
-    // which [`Fonts::continues`] has already checked are in the neighbours'
-    // face; worked out before the drawing order reverses them.
-    let first = segments.first().map(|(range, _)| range.start);
-    let last = segments.last().map(|(range, _)| range.end);
-    if reads_right_to_left(run) {
-        segments.reverse();
-    }
-    // A run its line justified by its glyphs is drawn with the glyphs that
-    // took the slack: its justification asked again with the offer layout
-    // recorded, in the context layout measured it in ([`elongations`]). An
-    // extender kashida inserted is written with no text, inside a span that
-    // states none ([`crate::shaping::draw`]).
-    let elongated = run
-        .justified
-        .filter(|justified| justified.taken > 0.0)
-        .map(|justified| {
-            elongations(
-                fonts.faces(),
-                &run.text,
-                &font,
-                false,
-                (&before[..], &after[..]),
-                justified.offered,
-            )
-        })
-        .unwrap_or_default();
-    for (range, chosen) in segments {
-        let context = (
-            if Some(range.start) == first {
-                before.as_str()
-            } else {
-                ""
-            },
-            if Some(range.end) == last {
-                after.as_str()
-            } else {
-                ""
-            },
-        );
+    let (segments, elongated) = drawn_segments(fonts, run, &font, (&before, &after));
+    for (range, chosen, context) in segments {
         let justified = elongated.get(&range.start);
         let slice = run.text.get(range).unwrap_or("");
         match chosen {
@@ -5850,6 +6499,70 @@ fn draw_run_against(
 
     decorate(page, run, frame, x);
     refused
+}
+
+/// `run`'s face segments in the order [`draw_run_against`] draws them, each
+/// with the neighbours' text it is shaped against, and the glyphs its line's
+/// justification took, by the segment's start: what the page draws and what
+/// [`Fonts::read_back`] reads.
+///
+/// `css-fonts-4` §5.3 first, then shaping: see [`face_runs`]. An embedded
+/// face's stretch is shaped whole; a standard-14 one keeps the
+/// character-at-a-time path, because a simple font addresses a code and
+/// there is no sfnt in this process to shape against. The neighbours' text
+/// belongs to the logically first and last segments, which
+/// [`Fonts::continues`] has already checked are in the neighbours' face;
+/// worked out before the drawing order reverses them. A run its line
+/// justified by its glyphs is drawn with the glyphs that took the slack: its
+/// justification asked again with the offer layout recorded, in the context
+/// layout measured it in ([`elongations`]). An extender kashida inserted is
+/// written with no text, inside a span that states none
+/// ([`crate::shaping::draw`]).
+#[allow(clippy::type_complexity)]
+fn drawn_segments<'c>(
+    fonts: &Fonts<'_>,
+    run: &TextRun,
+    font: &FontRequest<'_>,
+    (before, after): (&'c str, &'c str),
+) -> (
+    Vec<(core::ops::Range<usize>, Chosen, (&'c str, &'c str))>,
+    BTreeMap<usize, Elongated>,
+) {
+    let mut segments = face_runs(fonts.faces(), font, &run.text);
+    let first = segments.first().map(|(range, _)| range.start);
+    let last = segments.last().map(|(range, _)| range.end);
+    if reads_right_to_left(run) {
+        segments.reverse();
+    }
+    let elongated = run
+        .justified
+        .filter(|justified| justified.taken > 0.0)
+        .map(|justified| {
+            elongations(
+                fonts.faces(),
+                &run.text,
+                font,
+                false,
+                (before, after),
+                justified.offered,
+            )
+        })
+        .unwrap_or_default();
+    let segments = segments
+        .into_iter()
+        .map(|(range, chosen)| {
+            let context = (
+                if Some(range.start) == first {
+                    before
+                } else {
+                    ""
+                },
+                if Some(range.end) == last { after } else { "" },
+            );
+            (range, chosen, context)
+        })
+        .collect();
+    (segments, elongated)
 }
 
 /// Whether a run reads right to left, by UAX #9's own P2 and P3 over its text.
@@ -7786,11 +8499,61 @@ fn draw_shaped(
     context: (&str, &str),
     size: f64,
     baseline: f64,
-    mut x: f64,
+    x: f64,
 ) -> (f64, usize) {
     let Some(face) = fonts.faces().face(index) else {
         return (x, 0);
     };
+    let (pieces, end) = shaped_pieces(run, face, (slice, elongated), context, size, x);
+    let mut refused = 0usize;
+    for (at, shaped) in &pieces {
+        if shaped.glyphs.is_empty() {
+            continue;
+        }
+        // Neither writer sets `Tc` or `Tw`, and both are **text state** that
+        // survives a `BT`/`ET` pair — so a composite draw after a simple one
+        // would inherit the simple one's spacing. Zero for both here:
+        // `letter-spacing` is already in the glyph positions, and a `Tc` on
+        // top of them would be charged twice.
+        page.raw(b"0 Tc 0 Tw");
+        // Through the one writer `shaping::write_run` uses, so a dotted
+        // circle the shaper inserted is drawn inside a span that states
+        // nothing (`crate::shaping::draw`).
+        let mut bytes = Vec::new();
+        if crate::shaping::draw(
+            builder,
+            &mut bytes,
+            &face.resource,
+            size,
+            [1.0, 0.0, 0.0, 1.0, frame.x(*at), baseline],
+            &shaped.glyphs,
+            false,
+        ) {
+            page.raw(&bytes);
+        } else {
+            // Ruling 10: the writer refusing a run is a fact about the page,
+            // and a page short of a word that says nothing is the failure
+            // this whole file is organised against. Counted here and named by
+            // the caller.
+            refused += 1;
+        }
+    }
+    (end, refused)
+}
+
+/// The pieces [`draw_shaped`] draws `slice` of `run` in, in the order drawn,
+/// from `x`: each one's start, in the run's units, and its glyphs as
+/// [`shaped_glyphs`] places them, and where the pen ends. A piece the face
+/// cannot shape ends the slice where it starts, as nothing more of it is
+/// drawn.
+fn shaped_pieces(
+    run: &TextRun,
+    face: &EmbeddedFace,
+    (slice, elongated): (&str, Option<&Elongated>),
+    context: (&str, &str),
+    size: f64,
+    mut x: f64,
+) -> (Vec<(f64, Shaped)>, f64) {
     let settings = settings_of(run.kerning, &run.features);
     let pieces: Vec<&str> = if run.word_spacing == 0.0 {
         vec![slice]
@@ -7807,7 +8570,6 @@ fn draw_shaped(
             Some(start)
         })
         .collect();
-    let mut refused = 0usize;
     let count = pieces.len();
     // The pieces in the order they are drawn: UAX #9's rule L2 over the
     // slice, each piece at the level of its strong characters, so a
@@ -7826,6 +8588,7 @@ fn draw_shaped(
         Some(_) => (0..pieces.len()).collect(),
         None => piece_order(slice, &pieces),
     };
+    let mut out = Vec::with_capacity(count);
     for at in order {
         let Some(piece) = pieces.get(at).copied() else {
             continue;
@@ -7863,46 +8626,64 @@ fn draw_shaped(
                 direction.unwrap_or_else(|| own_direction(piece)),
             ),
         };
-        let Some(shaped) = shaped else {
-            return (x, refused);
+        let Some(mut shaped) = shaped else {
+            return (out, x);
         };
-        if !shaped.glyphs.is_empty() {
-            // Neither writer sets `Tc` or `Tw`, and both are **text state**
-            // that survives a `BT`/`ET` pair — so a composite draw after a
-            // simple one would inherit the simple one's spacing. Zero for both
-            // here: `letter-spacing` is already in the glyph positions, and a
-            // `Tc` on top of them would be charged twice.
-            page.raw(b"0 Tc 0 Tw");
-            // Through the one writer `shaping::write_run` uses, so a dotted
-            // circle the shaper inserted is drawn inside a span that states
-            // nothing (`crate::shaping::draw`).
-            let mut bytes = Vec::new();
-            if crate::shaping::draw(
-                builder,
-                &mut bytes,
-                &face.resource,
-                size,
-                [1.0, 0.0, 0.0, 1.0, frame.x(x), baseline],
-                &shaped.glyphs,
-                false,
-            ) {
-                page.raw(&bytes);
-            } else {
-                // Ruling 10: the writer refusing a run is a fact about the
-                // page, and a page short of a word that says nothing is the
-                // failure this whole file is organised against. Counted here
-                // and named by the caller.
-                refused += 1;
+        base_first(&mut shaped.glyphs);
+        // Marks the slice opens with, their letter in the run or the face
+        // segment drawn before it at its left: drawn inside that letter, as
+        // [`plan_coded`] draws a standard face's ([`leading_mark_at`]), which
+        // is where a reader keeps a mark with its letter.
+        let opens_on_marks = at == 0
+            && !reads_right_to_left(run)
+            && piece
+                .chars()
+                .next()
+                .is_some_and(|c| bidi_class(c) == BidiClass::NSM);
+        if opens_on_marks {
+            let inside = (leading_mark_at(x, run.letter_spacing, run.font_size) - x) * PX_TO_PT;
+            let first = shaped.glyphs.first().map(|glyph| glyph.cluster);
+            for glyph in shaped
+                .glyphs
+                .iter_mut()
+                .take_while(|glyph| Some(glyph.cluster) == first)
+            {
+                glyph.x += inside;
             }
         }
-        x += shaped.advance / PX_TO_PT
+        let advance = shaped.advance / PX_TO_PT
             + if piece.ends_with(' ') {
                 run.word_spacing
             } else {
                 0.0
             };
+        out.push((x, shaped));
+        x += advance;
     }
-    (x, refused)
+    (out, x)
+}
+
+/// `glyphs`, a piece [`draw_shaped`] draws, with the base its first glyphs,
+/// marks, ride on drawn before them: a right-to-left run's shaper draws a
+/// letter's marks before the letter, and a reader
+/// resumes a line after a text object's end only within half an em of
+/// where the last one stopped, which a mark its face's `GPOS` sets over the
+/// far side of its letter is not. The glyphs are drawn where they were put;
+/// only the order they are written in moves.
+fn base_first(glyphs: &mut [Placed]) {
+    let mark = |glyph: &Placed| {
+        glyph
+            .text
+            .chars()
+            .next()
+            .is_none_or(|first| bidi_class(first) == BidiClass::NSM)
+    };
+    let base = glyphs.iter().position(|glyph| !mark(glyph));
+    if let Some(base) = base.filter(|base| *base > 0) {
+        if let Some(stretch) = glyphs.get_mut(..=base) {
+            stretch.rotate_right(1);
+        }
+    }
 }
 
 /// The order `pieces` — consecutive substrings of `slice`, in logical order —
@@ -8462,20 +9243,104 @@ fn plan_coded(
     };
 
     let plan = FamilyPlan::new(fonts.faces(), &font);
+    // Each cluster the face draws as its one equivalent character, by where
+    // its base is drawn ([`composite_in`]): the character, how many marks it
+    // draws with the base, and the cluster as typed, which a span around its
+    // own text object states (14.9.4).
+    let mut composed: BTreeMap<usize, (char, usize, String)> = BTreeMap::new();
+    if fonts.faces().has_fallback() {
+        let mut at = 0usize;
+        while let Some(&(ch, rides)) = order.get(at) {
+            let marks = order
+                .get(at + 1..)
+                .unwrap_or_default()
+                .iter()
+                .take_while(|(_, rides)| *rides)
+                .count();
+            if !rides && marks > 0 {
+                let cluster: Vec<char> = order
+                    .get(at..=at + marks)
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|(c, _)| *c)
+                    .collect();
+                if let Chosen::Standard(face) = plan.choose_standard(ch) {
+                    if let Some(composite) = composite_in(fonts.faces(), face, &cluster) {
+                        composed.insert(at, (composite, marks, cluster.iter().collect()));
+                    }
+                }
+            }
+            at += marks + 1;
+        }
+    }
+    let mut skip = 0usize;
     for (at, &(ch, rides)) in order.iter().enumerate() {
+        if skip > 0 {
+            skip -= 1;
+            continue;
+        }
+        if let Some((composite, marks, typed)) = composed.get(&at) {
+            let chosen = plan.choose_standard(ch);
+            if let Some(coded) = fonts.encode(chosen, *composite) {
+                // As wide as layout measured the cluster: its base, and
+                // marks of no advance.
+                let advance: f64 = order
+                    .get(at..=at + marks)
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|(c, _)| metrics.advance_in_face(chosen, *c, &font))
+                    .sum();
+                // A piece of the text object open, as a mark's is, in a
+                // slice that holds marks; and what follows it a piece of its
+                // own.
+                let joined = one_object || inside.is_some_and(|(lo, hi)| lo < at && at <= hi);
+                if !joined && !object.is_empty() {
+                    objects.push(std::mem::take(&mut object));
+                }
+                // Drawn a millionth of an em past where layout put its
+                // letter, so that its box ends where the box of a mark on
+                // that letter would ([`EXACT_MARK_INSET`]): the next run is a
+                // spacing less a millionth of an em away, within half an em
+                // at half an em, as after a mark.
+                let mut segment = Segment {
+                    stated: Some(typed.clone()),
+                    resource: coded.resource().to_vec(),
+                    composite: matches!(coded, Coded::Composite { .. }),
+                    unspaced: false,
+                    codes: Vec::new(),
+                    glyphs: Vec::new(),
+                    characters: composite.to_string(),
+                    advances: vec![advance],
+                    x: x + run.font_size * (0.001 - EXACT_MARK_INSET),
+                };
+                match coded {
+                    Coded::Simple { code, .. } => segment.codes.push(code),
+                    Coded::Composite { id, .. } => segment.glyphs.push((id, *composite)),
+                }
+                object.push(segment);
+                base = Some((x, advance, true));
+                leading = false;
+                after_mark = true;
+                x += advance + run.letter_spacing;
+                skip = *marks;
+                continue;
+            }
+        }
         let mark = rides || bidi_class(ch) == BidiClass::NSM;
         if !mark {
             base = None;
             leading = false;
         }
-        let chosen = plan.choose(Some(ch));
+        // A stretch drawn in a standard face, whose characters the lookup
+        // gave nothing in their run ([`face_runs`]).
+        let chosen = plan.choose_standard(ch);
         let Some(coded) = fonts.encode(chosen, ch) else {
             // No code at all: the character is not drawn. Counted by
             // `Fonts::note` when the run was walked, so the page is short of
             // exactly as many characters as the report says.
             continue;
         };
-        let advance = metrics.advance(ch, &font);
+        let advance = metrics.advance_in_face(chosen, ch, &font);
         let placed = match (mark && advance == 0.0, rides) {
             (false, _) => None,
             (true, true) => base.map(|(at, width, exact)| mark_at(at, width, run.font_size, exact)),
@@ -8494,9 +9359,9 @@ fn plan_coded(
         // to ([`EXACT_MARK_INSET`]).
         let alone = matches!(coded, Coded::Composite { .. })
             && !mark
-            && order
-                .get(at + 1)
-                .is_some_and(|&(next, rides)| rides && metrics.advance(next, &font) == 0.0);
+            && order.get(at + 1).is_some_and(|&(next, rides)| {
+                rides && metrics.advance_in_face(plan.choose_standard(next), next, &font) == 0.0
+            });
         let same = object
             .last()
             .is_some_and(|open| open.resource == coded.resource());
@@ -8515,6 +9380,7 @@ fn plan_coded(
                 objects.push(std::mem::take(&mut object));
             }
             object.push(Segment {
+                stated: None,
                 resource: coded.resource().to_vec(),
                 composite: matches!(coded, Coded::Composite { .. }),
                 // The overflow font's code 32 is a character of the book's,
@@ -8887,6 +9753,30 @@ fn flush(
     run: &TextRun,
     frame: &Frame,
 ) {
+    // A cluster drawn as its one equivalent character, inside a span stating
+    // it as typed (14.9.4, [`composite_in`]).
+    let stated = match object {
+        [segment] => segment.stated.as_deref(),
+        _ => None,
+    };
+    if let Some(text) = stated {
+        page.begin_stated(text);
+    }
+    flush_object(page, object, size, y, run, frame);
+    if stated.is_some() {
+        page.end_stated();
+    }
+}
+
+/// [`flush`]'s text object.
+fn flush_object(
+    page: &mut PageBuilder,
+    object: &[Segment],
+    size: f64,
+    y: f64,
+    run: &TextRun,
+    frame: &Frame,
+) {
     let spacing = (run.letter_spacing * PX_TO_PT, run.word_spacing * PX_TO_PT);
     let texts: Vec<Vec<String>> = object
         .iter()
@@ -8951,7 +9841,7 @@ fn flush(
         );
         return;
     }
-    let pieces: Vec<TextPiece<'_>> = object
+    let kept: Vec<(&Segment, &Vec<Glyph<'_>>)> = object
         .iter()
         .zip(&drawn)
         .filter(|(segment, glyphs)| {
@@ -8961,6 +9851,16 @@ fn flush(
                 !segment.codes.is_empty()
             }
         })
+        .collect();
+    // Each piece of a cluster drawn as its one equivalent character, inside
+    // a span stating it as typed in the text object (14.9.4).
+    let stated: Vec<(usize, &str)> = kept
+        .iter()
+        .enumerate()
+        .filter_map(|(at, (segment, _))| segment.stated.as_deref().map(|text| (at, text)))
+        .collect();
+    let pieces: Vec<TextPiece<'_>> = kept
+        .into_iter()
         .map(|(segment, glyphs)| TextPiece {
             font: &segment.resource,
             x: frame.x(segment.x),
@@ -8980,7 +9880,7 @@ fn flush(
         })
         .collect();
     if !pieces.is_empty() {
-        page.text_pieces(size, y, spacing, &pieces);
+        page.text_pieces_stated(size, y, spacing, &pieces, &stated);
     }
 }
 

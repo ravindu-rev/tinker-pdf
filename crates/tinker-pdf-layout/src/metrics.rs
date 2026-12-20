@@ -57,6 +57,13 @@ pub struct FontRequest<'a> {
     /// The computed `font-optical-sizing`: whether a variable face's `opsz`
     /// follows [`FontRequest::size`].
     pub optical_sizing: FontOpticalSizing,
+    /// The element's content language, as a BCP 47 tag the document wrote
+    /// (`selectors-4` §6.5.1): the one [`crate::style::Consumed::language`]
+    /// carries, read rather than carried a second time. A provider whose
+    /// fallback chooses a face by language — Han drawn in Japanese, Chinese
+    /// or Korean forms — measures with the face it draws with. `None` where
+    /// the element has no language.
+    pub language: Option<&'a str>,
 }
 
 /// How tall a line of one face is.

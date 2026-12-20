@@ -1842,9 +1842,49 @@ lookup names; `fallback_faces` lists the faces a build carries). Every table
 a file unpacks to is the published face's — `glyf` and `loca` by every glyph
 they give, since WOFF2 §5.1 rebuilds them — but `head`'s flags and
 `checkSumAdjustment`, the two WOFF2 §5 changes the files show, and no face
-names a reserved font name. The facade forwards all eight features, and
-neither the producing nor the reading path asks the faces: a build with them
-renders what a build without them renders.
+names a reserved font name. The facade forwards all eight features.
+`fallback.rs`'s `carried` is the one table of the faces a build carries that
+both paths ask: every face of the groups its features turn on, in
+`fallback_faces`' order, then FT-01's four region faces where `cjk-fonts` is
+on, each made ready and its `cmap` read into ranges of the scalar values it
+maps to a glyph other than glyph 0 once a process, on the first question
+about it, so a question after is a search of those ranges; a face the build
+does not carry covers nothing. The paths ask it in a build that carries a
+fallback group or FT-01's region faces: a `bundled-fonts` build, which
+carries the region faces and no group, draws the CJK scripts from them
+(ruling 23).
+
+**The producing path** (`epub/paint.rs`, for a book, a Markdown document and
+an HTML document alike) asks the lookup for a character no face of the
+book's own and no Liberation stand-in covers, with the run it is shaped in
+and the run's content language — the `lang` or `xml:lang` layout carries
+into its computed style and from there into `metrics::FontRequest::language`
+and the run, so that the face it is measured in is the face it is drawn in.
+The face is one of the book's face set past its own faces and their
+instances (`FaceSet::fallback_face`): made a face of the set the first time
+a run is drawn in it, shaped and measured in it as a face of the book's own
+is, embedded as a composite font under `/Identity-H` beside them, and
+written under a resource named for its slot in the table, `Bz` and the
+slot. `Fonts::uncovered` counts what no face the build carries covers, and
+a stretch drawn in a standard face is asked again of the standard faces
+alone, since the lookup gave its run nothing. A base and the marks after
+it are matched as one, by `css-fonts-4` §5.4's cluster matching
+([design/fallback-faces.md](../design/fallback-faces.md), "A base and its
+marks"): the base's face keeps the cluster where it draws all of it, or the
+one character canonically equivalent to it, which a standard face draws and
+states as the cluster typed in an `/ActualText` span; else the first face of
+the lookup's order that draws all of it takes it; else the longest stretch
+from the base a face draws stays together and each mark after it is matched
+alone. A default-ignorable character no family draws rides on the face of
+the character before it. A shaped run reads as the page draws it, each
+cluster's glyphs giving back the text typed
+([design/shaping.md](../design/shaping.md)), and a line holding
+one that no drawing reads right states each run's text, or the whole line's
+([epub](epub.md), "Each line is read back"). `fallback_faces.rs` holds it: a
+Markdown page per script and per class group draws no `.notdef` and reports
+nothing, and Han is drawn in the face its language selects. The reading path
+does not ask the faces yet: a build with them renders a PDF as a build
+without them does.
 
 **The fallback lookup** (`fallback.rs`,
 [design/fallback-faces.md](../design/fallback-faces.md), "The lookup") takes a
@@ -1862,7 +1902,11 @@ has, and answers the face to draw it with from the faces a build carries
    `Common` or `Inherited` character taking its run's script;
 4. `Math` the mathematics face;
 5. `Sm`, `So` and `Common`'s `No`, the symbol faces in their fixed order;
-6. a `Common` character, the Latin face.
+6. a `Common` or `Inherited` character no face before covers, the Latin face
+   and then the symbol faces in their order — punctuation, spaces and
+   combining marks whose shapes no script's face owns, the musical
+   notations' combining marks, `Common` and `Inherited` and no symbol, among
+   them.
 
 The classes are `tinker-pdf-unicode`'s tables, compiled from its vendored
 `emoji-data.txt`, `DerivedCoreProperties.txt` and
@@ -3894,6 +3938,22 @@ corpora already vendored here. So every name stays on the list.
   `the_record_is_whole` and to the published faces by
   `the_record_is_the_published_faces`, `RAN`/`SKIPPED`; and `xtask`'s
   `each_fallback_face_crate_publishes_its_faces_under_the_ceiling`.
+- The producing path's fallback faces, with `fallback-fonts`:
+  `crates/tinker-pdf/tests/fallback_faces.rs`'s
+  `a_page_per_script_draws_no_notdef_and_reports_nothing` — a Markdown page
+  for each script the design's three tables give a face, for FT-01's scripts
+  where `cjk-fonts` is on too, and for each class group, of the first 64 of
+  the script's letters, or of the class's characters, that its faces cover
+  past `WinAnsiEncoding`, each page embedding its face, showing glyph 0 in no
+  font it embeds as its text-showing operators read through the font's
+  encoding, counting no character uncovered and rendering with no warning —,
+  `the_measure_finds_glyph_0_where_a_page_shows_it`, and, in any build with
+  `cjk-fonts` (`bundled-fonts` among them),
+  `han_is_drawn_in_the_face_its_language_selects`, an HTML document's
+  inherited or own `lang` choosing the one region face it embeds; and
+  `fallback.rs`'s
+  `a_mark_no_face_before_covers_takes_the_latin_face_then_the_symbol_faces`
+  beside the lookup's other tests.
 - `crates/tinker-pdf/tests/fallback_coverage.rs` — the census FT-02's faces
   are priced with ([design/fallback-faces.md](../design/fallback-faces.md)),
   `#[ignore]`d, printing `RAN`/`SKIPPED`: each candidate's characters of each

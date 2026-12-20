@@ -354,7 +354,9 @@ pub enum Expect {
     Pinned(&'static str),
     /// [`Expect::Pinned`], and exactly this many glyphs drawn over others
     /// ([`Reading::overprint`]): a case whose `apart` a transform's own
-    /// painting keeps from holding, held to the count it paints.
+    /// painting keeps from holding, or a face's own positioning — its `GPOS`
+    /// kerning, or an attachment it states between two glyphs — held to the
+    /// count it paints.
     Drawing(&'static str, usize),
     /// Not asserted in this build: the case is the other build's.
     Neither,
@@ -403,15 +405,58 @@ impl Case {
         }
     }
 
-    /// This build's expectation.
+    /// This build's expectation: in a build whose `fallback-scripts` faces
+    /// draw the scripts, the reading [`FALLBACK_READINGS`] pins the case at
+    /// where it pins one.
     pub fn expect(&self) -> Expect {
         if cfg!(feature = "bundled-fonts") {
             self.bundled
+        } else if cfg!(feature = "fallback-scripts") {
+            self.fallback().unwrap_or(self.default)
         } else {
             self.default
         }
     }
+
+    /// What identifies the case in [`FALLBACK_READINGS`]: FNV-1a of its
+    /// language, style and body, in hexadecimal.
+    pub fn key(&self) -> String {
+        let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+        for byte in [self.language, self.style, &self.body]
+            .join("\u{1F}")
+            .bytes()
+        {
+            hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+        }
+        format!("{hash:016x}")
+    }
+
+    /// The reading [`FALLBACK_READINGS`] pins the case at, exactly: its
+    /// verdicts and the glyphs drawn over others.
+    fn fallback(&self) -> Option<Expect> {
+        let key = self.key();
+        FALLBACK_READINGS
+            .lines()
+            .filter(|line| !line.starts_with('#') && !line.is_empty())
+            .find_map(|line| {
+                let mut fields = line.split('\t');
+                let (_, at, verdicts, over) = (
+                    fields.next()?,
+                    fields.next()?,
+                    fields.next()?,
+                    fields.next()?,
+                );
+                (at == key).then(|| Expect::Drawing(verdicts, over.parse().unwrap_or(usize::MAX)))
+            })
+    }
 }
+
+/// Each case a build whose `fallback-scripts` faces draw its scripts reads
+/// otherwise than its default build, and its reading there: the case's name,
+/// its key ([`Case::key`]), the verdicts that hold and the glyphs drawn over
+/// others. Each glyph drawn over another is a face's own positioning — a
+/// pair Noto's `GPOS` kerns — or a transform's own painting.
+pub const FALLBACK_READINGS: &str = include_str!("fallback_readings.tsv");
 
 /// Whether `reading` is what `expect` asks, and if not, why.
 ///

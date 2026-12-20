@@ -466,8 +466,11 @@ that names a face whose `cmap` covers `c`:
    Musical Notation, Noto Sans Mayan Numerals, Noto Sans Indic Siyaq Numbers,
    Noto Serif Ottoman Siyaq, the mathematics face and the emoji face, which
    draws a pictograph asked in text presentation.
-6. **The Latin face**, Noto Sans, for a `Common` character no face before it
-   covers: punctuation and spaces, whose shapes no script's face owns.
+6. **The Latin face, then the symbol faces**: Noto Sans, and after it the
+   symbol faces in their order, for a `Common` or `Inherited` character no
+   face before it covers — punctuation, spaces and combining marks whose
+   shapes no script's face owns, the musical notations' combining marks,
+   `Common` or `Inherited` and no symbol, among them.
 7. **None.** The character is counted as uncovered, by the path that asked.
 
 A run is what the asking path shapes or shows as one: a shaping run of the
@@ -475,6 +478,30 @@ producing path, and the string of one text-showing operator in one font on
 the reading path. The result is a function of the character, the run's
 script, the language or collection and the features the build carries, so a
 build draws a page the same way every time (ruling 4).
+
+**A base and its marks.** Where the build asks the lookup, the producing path
+matches a base and the marks after it — `General_Category` `M`, the
+variation selectors apart — as one, by `css-fonts-4` §5.4's cluster
+matching, so that a mark is drawn in the face its letter is and reads
+after it as typed:
+
+1. The face the base takes alone keeps the cluster where it draws every
+   character of it, or, a standard face, the one character canonically
+   equivalent to the cluster (§5.4's step 1.2,
+   `tinker_pdf_shape::unicode::canonical_composite`, by the Unicode
+   Standard's §3.7). That character is drawn, and the cluster is stated as
+   typed in an `/ActualText` span, so it extracts as typed.
+2. Else the cluster goes to the first face, in the lookup's order for the
+   base, that draws every character of it.
+3. Else the longest stretch from the base that the base's face, or a face
+   of the lookup's order, draws stays together in that face, and each mark
+   after it is matched alone.
+
+A default-ignorable character no family draws — a variation selector or a
+bidirectional control among them — is drawn in the face of the character
+before it: it has no glyph to ask a face for, and its text rides on that
+character's. A build that asks the lookup nowhere matches each character
+alone.
 
 **Han, and the scripts whose forms vary by language.** Han's forms differ by
 region, so step 2 chooses among FT-01's faces by the caller's BCP 47 tag:
@@ -496,8 +523,10 @@ forms.
 **Where the producing path takes the language.** From the element's computed
 style: the `lang` and `xml:lang` FT-15 resolves and carries into layout's
 computed style (FT-15.7), read where `paint.rs` shapes a run rather than
-carried a second time. A Markdown document has no element language and asks
-with none; neither does the builder's own text.
+carried a second time — layout hands it on in `metrics::FontRequest::language`
+and in each run it sets (`TextRun::language`), so a run is measured and drawn
+in the one face. A Markdown document has no element language and asks with
+none; neither does the builder's own text.
 
 **The reading path, drawn and reported.** The reading path draws a glyph a
 character at the producer's position, so it admits a script only where that
@@ -746,11 +775,27 @@ group is split into numbered crates.
 profile `cargo xtask footprint` holds at its own figure and tolerance (ruling
 19), the default profile carrying none of them.
 
+**The faces both paths ask.** `fallback.rs`'s `carried` is one table a
+process: every face of the groups the build's features turn on, in the font
+crate's order, then FT-01's four region faces, by `HanFace::family`, where
+`cjk-fonts` is on. A face is made ready and its `cmap` read into ranges of
+the scalar values it maps to a glyph other than glyph 0 on the first
+question about it, and a question after is a search of those ranges; a face
+the build does not carry covers nothing. The paths ask the lookup in a build
+that carries a fallback group or FT-01's region faces: a `bundled-fonts`
+build, which carries the region faces and no group, draws the CJK scripts
+from them (ruling 23's answer to FT-02.5).
+
 **The two paths.** The producing path asks for a character no book face and
 no Liberation stand-in covers, with its run's script and its element's
 language; it shapes the run in the face the lookup gives, embeds that face as
 a composite font as it embeds the stand-in, and measures the run in it,
-because layout's `metrics::FontRequest` carries the language. The reading
+because layout's `metrics::FontRequest` carries the language. The face is one
+of the book's face set past its own faces and their instances
+(`FaceSet::fallback_face`), made a face of the set the first time a run is
+drawn in it and written under a resource named for its slot in the table; a
+stretch the walk gave a standard face is asked again of the standard faces
+alone, so a character is measured and drawn in one face. The reading
 path asks for a character of an unembedded font whose font-level substitute
 lacks its glyph, with its run's script and the font's collection; it draws
 the glyph from the face the lookup gives where the script is drawn, and
@@ -796,8 +841,12 @@ Each run's revision, machine and day go in its commit's message.
 every script the tables give a face, and for each class group, FT-02.5
 generates a Markdown page and opens it with `Document::open_markdown`, the
 features on: the first 64 of the script's letters — `General_Category` `L`,
-in code point order — that its face covers, or the first 64 of the class's
-characters its group's faces cover. "No `.notdef`" is three facts of that
+in code point order — that its face covers (of its characters, for
+SignWriting, which has no letter), or the first 64 of the class's
+characters its group's faces cover, each past `WinAnsiEncoding`, which the
+producing path draws in the standard 14 before it asks any other face; and
+a page for each of FT-01's scripts where `cjk-fonts` is on. Each page embeds
+the face its characters were chosen for. "No `.notdef`" is three facts of that
 document: no font it embeds is shown glyph 0 anywhere on the page, read from
 the page's own text-showing operators through the font's encoding; the
 producing path's `Fonts::uncovered` counts no character; and the page

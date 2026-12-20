@@ -1059,7 +1059,11 @@ const MAX_GLYPH_TEXT: usize = 16;
 /// content stream drew them, not yet taken, whose text `text` continues with
 /// — with that glyph's quad, `/MCID`, stream and font, so that search finds
 /// the text where it is drawn and the structure tree's order holds; and a
-/// character no glyph draws on the span's box. Each step asks each length of
+/// character no glyph's text gives back in the sequence of the character
+/// before it, on a glyph left untaken at its place, its letter's box or the
+/// span's ([`stand_on_glyphs_left`]). A span across several marked-content
+/// sequences is cut into each sequence's characters first, where their
+/// counts allow ([`stated_by_sequence`]). Each step asks each length of
 /// glyph text up to [`MAX_GLYPH_TEXT`] once, so it is linear in the text.
 ///
 /// `span` is the page's number for the span, which each character carries
@@ -1067,6 +1071,14 @@ const MAX_GLYPH_TEXT: usize = 16;
 /// element's `/ActualText` a table cell stands on its glyphs, where each
 /// character keeps its glyph's own.
 pub(crate) fn stated_chars(text: &str, glyphs: &[&TextChar], span: Option<u32>) -> Vec<TextChar> {
+    if let Some(placed) = stated_by_sequence(text, glyphs, span) {
+        return placed;
+    }
+    stated_chars_matched(text, glyphs, span)
+}
+
+/// [`stated_chars`]'s placing of `text` on `glyphs` by their texts.
+fn stated_chars_matched(text: &str, glyphs: &[&TextChar], span: Option<u32>) -> Vec<TextChar> {
     let Some(first) = glyphs.first() else {
         return Vec::new();
     };
@@ -1091,6 +1103,9 @@ pub(crate) fn stated_chars(text: &str, glyphs: &[&TextChar], span: Option<u32>) 
         .reduce(enclose)
         .unwrap_or(first.quad);
     let mut out = Vec::with_capacity(text.len());
+    // The glyph each character of `out` stands on, where its text gave one.
+    let mut placed: Vec<Option<usize>> = Vec::with_capacity(text.len());
+    let mut taken = vec![false; glyphs.len()];
     let mut rest = text;
     while let Some(next) = rest.chars().next() {
         let mut best: Option<(usize, usize)> = None;
@@ -1107,19 +1122,30 @@ pub(crate) fn stated_chars(text: &str, glyphs: &[&TextChar], span: Option<u32>) 
                 }
             }
         }
-        match best.and_then(|(at, end)| Some((glyphs.get(at)?, end))) {
-            Some((glyph, end)) => {
+        match best.and_then(|(at, end)| Some((at, glyphs.get(at)?, end))) {
+            Some((at, glyph, end)) => {
                 if let Some(queue) = rest.get(..end).and_then(|p| by_text.get_mut(p)) {
                     queue.pop_front();
+                }
+                if let Some(slot) = taken.get_mut(at) {
+                    *slot = true;
                 }
                 let mut c = (*glyph).clone();
                 if span.is_some() {
                     c.stated = span;
                 }
                 out.push(c);
+                placed.push(Some(at));
                 rest = rest.get(end..).unwrap_or_default();
             }
             None => {
+                // Typed after the character before it, so read in that
+                // one's marked-content sequence where there is one.
+                let (mcid, stream) = out
+                    .last()
+                    .map_or((first.mcid, first.stream), |before: &TextChar| {
+                        (before.mcid, before.stream)
+                    });
                 out.push(TextChar {
                     inserted: false,
                     show: None,
@@ -1127,8 +1153,8 @@ pub(crate) fn stated_chars(text: &str, glyphs: &[&TextChar], span: Option<u32>) 
                     quad: whole,
                     size: first.size,
                     origin: first.origin,
-                    mcid: first.mcid,
-                    stream: first.stream,
+                    mcid,
+                    stream,
                     font: first.font.clone(),
                     stated: span.or(first.stated),
                     artifact: first.artifact,
@@ -1139,11 +1165,260 @@ pub(crate) fn stated_chars(text: &str, glyphs: &[&TextChar], span: Option<u32>) 
                     flags: first.flags,
                     lang: first.lang.clone(),
                 });
+                placed.push(None);
                 rest = rest.get(next.len_utf8()..).unwrap_or_default();
             }
         }
     }
+    stand_on_glyphs_left(&mut out, &placed, glyphs, &taken, span);
     out
+}
+
+/// Each stretch of [`stated_chars`]' characters no glyph's text gave back,
+/// `placed` saying which glyph each of `out` stands on, put on the glyphs
+/// left untaken between the glyphs of the characters either side of it,
+/// where its letters are as many as those glyphs: each letter on the glyph
+/// at its place, in order, with its quad, sequence and font, each mark
+/// after a letter on that letter's box, white space on the span's box, and
+/// any other character on a box of no width at the edge of the character
+/// before it, or of the one after it where it opens the stretch. So
+/// a glyph a face draws several letters with, which reads as the first
+/// letter drawn with it, stands for the letter drawn at its place, rather
+/// than the span's box standing over its neighbours. Any other stretch
+/// stays on the span's box.
+fn stand_on_glyphs_left(
+    out: &mut [TextChar],
+    placed: &[Option<usize>],
+    glyphs: &[&TextChar],
+    taken: &[bool],
+    span: Option<u32>,
+) {
+    let letter = |c: &TextChar| {
+        c.text.chars().next().is_some_and(|first| {
+            bidi_class(first) != BidiClass::NSM
+                && !tinker_pdf_shape::unicode::default_ignorable(first)
+        })
+    };
+    let mut at = 0usize;
+    while at < out.len() {
+        if placed.get(at).copied().flatten().is_some() {
+            at += 1;
+            continue;
+        }
+        let start = at;
+        while at < out.len() && placed.get(at).copied().flatten().is_none() {
+            at += 1;
+        }
+        let low = start
+            .checked_sub(1)
+            .and_then(|before| placed.get(before).copied().flatten())
+            .map_or(0, |glyph| glyph + 1);
+        let high = placed.get(at).copied().flatten().unwrap_or(glyphs.len());
+        let untaken = |glyph: &usize| {
+            !taken.get(*glyph).copied().unwrap_or(true)
+                && glyphs
+                    .get(*glyph)
+                    .is_some_and(|g| !g.text.is_empty() && !g.inserted)
+        };
+        let letters: Vec<usize> = (start..at)
+            .filter(|k| out.get(*k).is_some_and(letter))
+            .collect();
+        // The glyphs left between its neighbours' glyphs, or, where they are
+        // not as many as its letters, every glyph of the span left where
+        // those are: a right-to-left run draws a letter's marks before it.
+        let mut left: Vec<usize> = (low..high.max(low)).filter(untaken).collect();
+        if left.len() != letters.len() {
+            let all: Vec<usize> = (0..glyphs.len()).filter(untaken).collect();
+            if all.len() == letters.len() {
+                left = all;
+            }
+        }
+        // The character before the stretch, which a glyph draws.
+        let mut stands: Option<TextChar> = start
+            .checked_sub(1)
+            .filter(|before| placed.get(*before).copied().flatten().is_some())
+            .and_then(|before| out.get(before).cloned());
+        let after: Option<Quad> = placed
+            .get(at)
+            .copied()
+            .flatten()
+            .and_then(|_| out.get(at).map(|c| c.quad));
+        let mut next = (!left.is_empty() && left.len() == letters.len()).then(|| left.iter());
+        for k in start..at {
+            let Some(c) = out.get(k) else {
+                continue;
+            };
+            let glyph = if letter(c) {
+                next.as_mut()
+                    .and_then(|next| next.next())
+                    .and_then(|g| glyphs.get(*g))
+            } else {
+                None
+            };
+            if let Some(glyph) = glyph {
+                let mut on = (*glyph).clone();
+                on.text = c.text.clone();
+                if span.is_some() {
+                    on.stated = span;
+                }
+                stands = Some(on.clone());
+                if let Some(slot) = out.get_mut(k) {
+                    *slot = on;
+                }
+            } else if let Some(letter) = stands.as_ref().filter(|_| {
+                c.text
+                    .chars()
+                    .next()
+                    .is_some_and(|first| bidi_class(first) == BidiClass::NSM)
+            }) {
+                // A mark rides on its letter's box.
+                let (quad, origin, mcid, stream) =
+                    (letter.quad, letter.origin, letter.mcid, letter.stream);
+                if let Some(slot) = out.get_mut(k) {
+                    slot.quad = quad;
+                    slot.origin = origin;
+                    slot.mcid = mcid;
+                    slot.stream = stream;
+                }
+            } else if !c.text.chars().all(char::is_whitespace) {
+                // No glyph of its own: a box of no width where the
+                // character before it ends, toward what follows, or where
+                // the one after it starts, which stands over nothing. White
+                // space stands on the span's box, as a reader's inserted
+                // space would.
+                let (quad, mcid, stream) = match (&stands, after) {
+                    (Some(before), after) => {
+                        (edge_of(before.quad, after), before.mcid, before.stream)
+                    }
+                    (None, Some(after)) => (start_edge(after), c.mcid, c.stream),
+                    (None, None) => continue,
+                };
+                let text = c.text.clone();
+                if let Some(slot) = out.get_mut(k) {
+                    slot.quad = quad;
+                    slot.origin = (quad.ll.0, quad.ll.1);
+                    slot.mcid = mcid;
+                    slot.stream = stream;
+                    slot.text = text;
+                }
+            }
+        }
+    }
+}
+
+/// The edge `quad` starts at along its baseline, as a quad of no width
+/// there.
+fn start_edge(quad: Quad) -> Quad {
+    Quad {
+        ul: quad.ul,
+        ur: quad.ul,
+        ll: quad.ll,
+        lr: quad.ll,
+    }
+}
+
+/// The edge of `quad` nearer `toward`'s centre, the far edge along its
+/// baseline where there is none, as a quad of no width there.
+fn edge_of(quad: Quad, toward: Option<Quad>) -> Quad {
+    let start = start_edge(quad);
+    let end = Quad {
+        ul: quad.ur,
+        ur: quad.ur,
+        ll: quad.lr,
+        lr: quad.lr,
+    };
+    let Some(toward) = toward else {
+        return end;
+    };
+    let (x0, y0, x1, y1) = toward.bounds();
+    let centre = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+    let distance = |q: &Quad| (q.ll.0 - centre.0).hypot(q.ll.1 - centre.1);
+    if distance(&start) < distance(&end) {
+        start
+    } else {
+        end
+    }
+}
+
+/// Whether `c` begins a typographic character [`stated_by_sequence`]
+/// counts: one that is no white space, which a reader may insert or a
+/// drawing leave out, no nonspacing mark (`Bidi_Class` `NSM`), which rides
+/// on its base, and no default-ignorable character, which no glyph draws.
+fn counted(c: char) -> bool {
+    !c.is_whitespace()
+        && bidi_class(c) != BidiClass::NSM
+        && !tinker_pdf_shape::unicode::default_ignorable(c)
+}
+
+/// How many typographic characters `text` holds ([`counted`]).
+fn typographic_count(text: &str) -> usize {
+    text.chars().filter(|c| counted(*c)).count()
+}
+
+/// [`stated_chars`] for a span across several marked-content sequences —
+/// a line stated whole, its runs each an element's — whose glyphs give back
+/// as many typographic characters ([`typographic_count`]) as `text` holds:
+/// the sequences in the order the content stream opened them, `text` cut
+/// into a stretch for each that is as many typographic characters as its
+/// glyphs give back, and each stretch placed on its sequence's glyphs. So
+/// each element keeps its own characters where a glyph of it reads
+/// otherwise than the letter it draws, as a face that draws several
+/// letters with one glyph draws them. `None` for a span of one sequence,
+/// and where the counts differ.
+fn stated_by_sequence(
+    text: &str,
+    glyphs: &[&TextChar],
+    span: Option<u32>,
+) -> Option<Vec<TextChar>> {
+    type Sequence = (Option<u32>, u64);
+    let mut sequences: Vec<(Sequence, u32, Vec<&TextChar>, usize)> = Vec::new();
+    for glyph in glyphs.iter().copied() {
+        if glyph.text.is_empty() || glyph.inserted {
+            continue;
+        }
+        let key = (glyph.mcid, glyph.stream);
+        let place = glyph.glyph.unwrap_or(u32::MAX);
+        let count = typographic_count(&glyph.text);
+        match sequences.iter_mut().find(|(seen, ..)| *seen == key) {
+            Some((_, first, members, given)) => {
+                *first = (*first).min(place);
+                members.push(glyph);
+                *given += count;
+            }
+            None => sequences.push((key, place, vec![glyph], count)),
+        }
+    }
+    if sequences.len() < 2 {
+        return None;
+    }
+    crate::sort::by_key(&mut sequences, |(_, first, ..)| *first);
+    let total: usize = sequences.iter().map(|(.., given)| *given).sum();
+    if total != typographic_count(text) {
+        return None;
+    }
+    // Each sequence's stretch: up to its count of typographic characters,
+    // and the white space, marks and default-ignorable characters after the
+    // last.
+    let mut out = Vec::with_capacity(text.len());
+    let mut rest = text;
+    let last = sequences.len() - 1;
+    for (at, (_, _, members, given)) in sequences.iter().enumerate() {
+        let mut taken = 0usize;
+        let mut end = 0usize;
+        for (offset, c) in rest.char_indices() {
+            if counted(c) {
+                if taken == *given && at != last {
+                    break;
+                }
+                taken += 1;
+            }
+            end = offset + c.len_utf8();
+        }
+        let stretch = rest.get(..end).unwrap_or_default();
+        out.extend(stated_chars_matched(stretch, members, span));
+        rest = rest.get(end..).unwrap_or_default();
+    }
+    Some(out)
 }
 
 /// `units` with each `/ActualText` span's clusters one unit, where the first

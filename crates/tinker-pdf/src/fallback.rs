@@ -18,22 +18,34 @@
 //! 4. **Mathematics** — `Math` — the mathematics face.
 //! 5. **Symbols** — `Sm`, `So`, and `No` of the `Common` script — the symbol
 //!    faces in their fixed order.
-//! 6. **The Latin face**, for a `Common` character no face before it covers.
+//! 6. **The Latin face, then the symbol faces** in their order, for a
+//!    `Common` or `Inherited` character no face before it covers.
 //! 7. **None.**
 //!
 //! The answer is a function of the run, the character's place in it, the
 //! caller's language or collection and the faces the build carries
 //! ([`FaceTable`]), so a build draws a page the same way every time
 //! (ruling 4).
-#![cfg_attr(
-    not(test),
-    allow(
-        dead_code,
-        reason = "the producing and the reading paths ask the lookup at the \
-                  roadmap's FT-02.5 and FT-02.6; its own tests ask it here"
-    )
-)]
+//!
+//! # The faces the build carries
+//!
+//! [`carried`] is the one table both paths ask: every face of the fallback
+//! groups the build's features turn on, in the font crate's order
+//! (`tinker_pdf_font::bundled::fallback_faces`), then FT-01's four region
+//! faces by [`HanFace::family`] where `cjk-fonts` is on. A face is made
+//! ready, and its `cmap` read into ranges of the scalar values it maps to a
+//! glyph other than glyph 0, once a process, on the first question about it
+//! ([`CarriedFace`]); a question after is a search of those ranges. A face
+//! the build does not carry covers nothing, so a build with none of the
+//! features answers every character with none.
+//!
+//! The paths ask it in a build that carries a face to give ([`asked`]): a
+//! fallback group, or FT-01's region faces, so a `bundled-fonts` build, which
+//! carries those and no group, draws the CJK scripts from them.
 
+use std::sync::{Arc, OnceLock};
+
+use tinker_pdf_font::Sfnt;
 use tinker_pdf_layout::unicode::{
     is_emoji_presentation, is_extended_pictographic, is_math, is_math_or_other_symbol,
     is_other_number,
@@ -45,6 +57,228 @@ pub(crate) trait FaceTable {
     /// Whether the build carries the face of `family` and its `cmap` maps
     /// `c`.
     fn covers(&self, family: &str, c: char) -> bool;
+}
+
+/// One face the build carries, made ready: its program, shared with the font
+/// crate that made it, and the characters its `cmap` maps.
+pub(crate) struct CarriedFace {
+    /// The family, as the design's tables and the lookup name it.
+    family: &'static str,
+    /// The program, as `tinker_pdf_font::bundled` made it ready.
+    program: Arc<Vec<u8>>,
+    /// The scalar values the face's `cmap` maps to a glyph other than glyph
+    /// 0 (`Sfnt::char_map`), as inclusive ranges, ascending and apart.
+    coverage: Vec<(u32, u32)>,
+}
+
+impl CarriedFace {
+    /// The family, as the lookup names it.
+    pub(crate) fn family(&self) -> &'static str {
+        self.family
+    }
+
+    /// The program.
+    pub(crate) fn program(&self) -> &Arc<Vec<u8>> {
+        &self.program
+    }
+
+    /// Whether the face's `cmap` maps `c` to a glyph other than glyph 0: a
+    /// search of its ranges.
+    pub(crate) fn covers(&self, c: char) -> bool {
+        let code = u32::from(c);
+        let at = self.coverage.partition_point(|&(_, end)| end < code);
+        self.coverage
+            .get(at)
+            .is_some_and(|&(start, _)| start <= code)
+    }
+
+    /// The face of `family`, made ready, its `cmap` read: `None` where the
+    /// build carries no face of the family or its file would not become one.
+    fn made_ready(family: &'static str) -> Option<CarriedFace> {
+        let program = program_of(family)?;
+        let mut coverage: Vec<(u32, u32)> = Vec::new();
+        for (c, _) in Sfnt::parse(&program)?.char_map() {
+            let code = u32::from(c);
+            match coverage.last_mut() {
+                Some((_, end)) if end.checked_add(1) == Some(code) => *end = code,
+                _ => coverage.push((code, code)),
+            }
+        }
+        Some(CarriedFace {
+            family,
+            program,
+            coverage,
+        })
+    }
+}
+
+/// The program of the face of `family` the build carries, as the font crate
+/// makes it ready once a process: one of FT-01's region faces by
+/// [`HanFace::family`], or a fallback group's face by its family.
+fn program_of(family: &str) -> Option<Arc<Vec<u8>>> {
+    #[cfg(feature = "cjk-fonts")]
+    if let Some(face) = HAN_ORDER.into_iter().find(|face| face.family() == family) {
+        return tinker_pdf_font::bundled::cjk_face(face.region());
+    }
+    group_program(family)
+}
+
+/// The fallback groups' faces' families, in the font crate's order.
+#[cfg(any(
+    feature = "fallback-scripts",
+    feature = "fallback-scripts-limited",
+    feature = "fallback-scripts-historic",
+    feature = "fallback-emoji",
+    feature = "fallback-math",
+    feature = "fallback-music",
+    feature = "fallback-symbols",
+))]
+fn group_families() -> impl Iterator<Item = &'static str> {
+    tinker_pdf_font::bundled::fallback_faces().map(|face| face.family)
+}
+
+/// None, in a build that carries no fallback group.
+#[cfg(not(any(
+    feature = "fallback-scripts",
+    feature = "fallback-scripts-limited",
+    feature = "fallback-scripts-historic",
+    feature = "fallback-emoji",
+    feature = "fallback-math",
+    feature = "fallback-music",
+    feature = "fallback-symbols",
+)))]
+fn group_families() -> impl Iterator<Item = &'static str> {
+    core::iter::empty()
+}
+
+/// The program of a fallback group's face of `family`, made ready once a
+/// process.
+#[cfg(any(
+    feature = "fallback-scripts",
+    feature = "fallback-scripts-limited",
+    feature = "fallback-scripts-historic",
+    feature = "fallback-emoji",
+    feature = "fallback-math",
+    feature = "fallback-music",
+    feature = "fallback-symbols",
+))]
+fn group_program(family: &str) -> Option<Arc<Vec<u8>>> {
+    tinker_pdf_font::bundled::fallback_face(family)
+}
+
+/// None, in a build that carries no fallback group.
+#[cfg(not(any(
+    feature = "fallback-scripts",
+    feature = "fallback-scripts-limited",
+    feature = "fallback-scripts-historic",
+    feature = "fallback-emoji",
+    feature = "fallback-math",
+    feature = "fallback-music",
+    feature = "fallback-symbols",
+)))]
+fn group_program(_family: &str) -> Option<Arc<Vec<u8>>> {
+    None
+}
+
+/// FT-01's region faces' families, in [`HAN_ORDER`].
+#[cfg(feature = "cjk-fonts")]
+fn region_families() -> impl Iterator<Item = &'static str> {
+    HAN_ORDER.into_iter().map(HanFace::family)
+}
+
+/// None, in a build without `cjk-fonts`.
+#[cfg(not(feature = "cjk-fonts"))]
+fn region_families() -> impl Iterator<Item = &'static str> {
+    core::iter::empty()
+}
+
+/// The faces the build carries, each by a slot: the table [`carried`] gives.
+pub(crate) struct Carried {
+    /// Each slot's family: the fallback groups' faces in the font crate's
+    /// order, then the region faces in [`HAN_ORDER`].
+    families: Vec<&'static str>,
+    /// Each family's slot, by the family, ascending: what a family is found
+    /// by.
+    slots: Vec<(&'static str, usize)>,
+    /// Each slot's face, made ready on the first question about it.
+    faces: Vec<OnceLock<Option<CarriedFace>>>,
+}
+
+/// Whether the producing and the reading paths ask the lookup: in a build
+/// that carries one of the seven fallback groups or FT-01's region faces
+/// (`cjk-fonts`, which `bundled-fonts` turns on); a build with neither has no
+/// face to give.
+pub(crate) const fn asked() -> bool {
+    cfg!(any(
+        feature = "cjk-fonts",
+        feature = "fallback-scripts",
+        feature = "fallback-scripts-limited",
+        feature = "fallback-scripts-historic",
+        feature = "fallback-emoji",
+        feature = "fallback-math",
+        feature = "fallback-music",
+        feature = "fallback-symbols",
+    ))
+}
+
+/// The faces this build carries: one table a process, which the producing
+/// and the reading paths both ask.
+pub(crate) fn carried() -> &'static Carried {
+    static CARRIED: OnceLock<Carried> = OnceLock::new();
+    CARRIED.get_or_init(Carried::of_build)
+}
+
+impl Carried {
+    /// The table of this build's faces, none of them made ready yet.
+    fn of_build() -> Carried {
+        let families: Vec<&'static str> = group_families().chain(region_families()).collect();
+        let mut slots: Vec<(&'static str, usize)> = Vec::with_capacity(families.len());
+        for (slot, family) in families.iter().enumerate() {
+            if !slots.iter().any(|(seen, _)| seen == family) {
+                slots.push((family, slot));
+            }
+        }
+        crate::sort::ascending(&mut slots);
+        let faces = families.iter().map(|_| OnceLock::new()).collect();
+        Carried {
+            families,
+            slots,
+            faces,
+        }
+    }
+
+    /// How many faces the build carries.
+    pub(crate) fn len(&self) -> usize {
+        self.families.len()
+    }
+
+    /// The slot of the face of `family`, where the build carries one.
+    pub(crate) fn slot(&self, family: &str) -> Option<usize> {
+        let at = self
+            .slots
+            .binary_search_by(|(seen, _)| (*seen).cmp(family))
+            .ok()?;
+        self.slots.get(at).map(|&(_, slot)| slot)
+    }
+
+    /// The face in `slot`, made ready the first time any caller asks for it
+    /// in the process; `None` past the slots, and where its file would not
+    /// become a face, which the font crate's own tests rule out.
+    pub(crate) fn face(&self, slot: usize) -> Option<&CarriedFace> {
+        let family = *self.families.get(slot)?;
+        self.faces
+            .get(slot)?
+            .get_or_init(|| CarriedFace::made_ready(family))
+            .as_ref()
+    }
+}
+
+impl FaceTable for Carried {
+    fn covers(&self, family: &str, c: char) -> bool {
+        self.slot(family)
+            .and_then(|slot| self.face(slot))
+            .is_some_and(|face| face.covers(c))
+    }
 }
 
 /// The feature a face's group is (`docs/design/fallback-faces.md`, "The
@@ -268,6 +502,18 @@ pub(crate) const HAN_ORDER: [HanFace; 4] = [
 ];
 
 impl HanFace {
+    /// FT-01's region whose face this is.
+    #[cfg(feature = "cjk-fonts")]
+    pub(crate) const fn region(self) -> tinker_pdf_font::bundled::Region {
+        use tinker_pdf_font::bundled::Region;
+        match self {
+            HanFace::Japanese => Region::Japan,
+            HanFace::SimplifiedChinese => Region::SimplifiedChinese,
+            HanFace::TraditionalChinese => Region::TraditionalChinese,
+            HanFace::Korean => Region::Korea,
+        }
+    }
+
     /// The face's family.
     pub(crate) const fn family(self) -> &'static str {
         match self {
@@ -405,8 +651,25 @@ pub(crate) fn fallback_face(
     asked: Asked<'_>,
     faces: &dyn FaceTable,
 ) -> Option<&'static str> {
+    fallback_face_drawing(run, at, &[], asked, faces)
+}
+
+/// [`fallback_face`] for the character of `run` at `at` and `marks`, the
+/// marks after it: the first face of the lookup's order for the character
+/// that covers it and every one of them (`docs/design/fallback-faces.md`,
+/// "A base and its marks"), or `None` where none does.
+pub(crate) fn fallback_face_drawing(
+    run: &[char],
+    at: usize,
+    marks: &[char],
+    asked: Asked<'_>,
+    faces: &dyn FaceTable,
+) -> Option<&'static str> {
     let c = *run.get(at)?;
-    let covered = |family: &'static str| faces.covers(family, c).then_some(family);
+    let covered = |family: &'static str| {
+        (faces.covers(family, c) && marks.iter().all(|mark| faces.covers(family, *mark)))
+            .then_some(family)
+    };
     let next = run.get(at + 1).copied();
 
     // 1. Emoji presentation, which U+FE0E turns off and U+FE0F asks of a
@@ -456,9 +719,13 @@ pub(crate) fn fallback_face(
         }
     }
 
-    // 6. The Latin face, for `Common`'s punctuation and spaces.
-    if own == Script::Common {
-        return covered(LATIN_FACE);
+    // 6. The Latin face, then the symbol faces in their order, for a
+    //    `Common` or `Inherited` character no face before covers: punctuation,
+    //    spaces and combining marks whose shapes no script's face owns — the
+    //    musical notations' combining marks, `Common` and `Inherited` and no
+    //    symbol, among them.
+    if matches!(own, Script::Common | Script::Inherited) {
+        return covered(LATIN_FACE).or_else(|| SYMBOL_ORDER.into_iter().find_map(covered));
     }
     None
 }
@@ -758,6 +1025,41 @@ mod tests {
             face("\u{3042}\u{3001}", 1, Asked::default(), &all),
             Some(HanFace::Japanese.family())
         );
+    }
+
+    /// **A `Common` or `Inherited` character no face before covers takes the
+    /// Latin face, then the symbol faces**: a combining acute on an Arabic
+    /// letter the Arabic face lacks is the Latin face's, and the musical
+    /// notations' combining marks — `Common` and `Inherited`, and no symbol,
+    /// in a run with no script of its own — are the first symbol face's that
+    /// has them: Western notation's combining stem and tremolo Noto Music's,
+    /// and a Znamenny combining mark, after its neume or a space, Noto
+    /// Znamenny Musical Notation's.
+    #[test]
+    fn a_mark_no_face_before_covers_takes_the_latin_face_then_the_symbol_faces() {
+        let faces = Faces::default()
+            .with("Noto Sans Arabic", |c| {
+                ('\u{0600}'..='\u{06FF}').contains(&c)
+            })
+            .with(LATIN_FACE, |c| {
+                c.is_ascii() || ('\u{0300}'..='\u{036F}').contains(&c)
+            })
+            .with("Noto Music", |c| ('\u{1D100}'..='\u{1D1FF}').contains(&c))
+            .with("Noto Znamenny Musical Notation", |c| {
+                ('\u{1CF00}'..='\u{1CFCF}').contains(&c)
+            });
+        let asked = Asked::default();
+        assert_eq!(face("\u{0628}\u{0301}", 1, asked, &faces), Some(LATIN_FACE));
+        for (text, want) in [
+            ("\u{1D158}\u{1D165}", "Noto Music"),
+            ("\u{1D158}\u{1D167}", "Noto Music"),
+            ("\u{1CF50}\u{1CF00}", "Noto Znamenny Musical Notation"),
+            (" \u{1CF00}", "Noto Znamenny Musical Notation"),
+        ] {
+            assert_eq!(face(text, 1, asked, &faces), Some(want), "{text:?}");
+        }
+        // And none where no face has it.
+        assert_eq!(face("\u{1CF50}\u{2E2E}", 1, asked, &faces), None);
     }
 
     /// **A character no face covers resolves to none**: a script the tables

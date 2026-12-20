@@ -3456,9 +3456,17 @@ const FINGERPRINTS: &[(&str, &str)] = &[
     // box tree, UAX #14's line breaker, fragmentation,
     // `DocumentBuilder`'s links and outline, and `CosDocument`'s parse of
     // what it wrote, as well as the renderer every other row here covers.
+    #[cfg(not(feature = "fallback-scripts"))]
     (
         "epub",
         "2c1529c716041766c264c05ca487ef245c4d4b28bb9381871ce623f1b5cf10c6",
+    ),
+    // Where the build carries the `fallback-scripts` faces, Noto Sans draws
+    // the page's NON-BREAKING HYPHEN (FT-02.5).
+    #[cfg(feature = "fallback-scripts")]
+    (
+        "epub",
+        "3e7c648939003cbf6e35931150f7768f161b586506a1444e90620c5949c07d5b",
     ),
     // Enrolled with the analytic tier's own pages (milestone 2). Their
     // right answer is an equation `render_analytic.rs` evaluates per pixel;
@@ -3983,9 +3991,17 @@ const FINGERPRINTS16: &[(&str, &str)] = &[
         "xps",
         "aff5b63bfecb27b77ec6b3536cd8921461c0f312739346d16c6b03d19c13e0d4",
     ),
+    #[cfg(not(feature = "fallback-scripts"))]
     (
         "epub",
         "85e8365ae933bb5eb6cc140c84718cba1435651c1af7aa7e882fd78650adcc39",
+    ),
+    // Where the build carries the `fallback-scripts` faces, Noto Sans draws
+    // the page's NON-BREAKING HYPHEN (FT-02.5).
+    #[cfg(feature = "fallback-scripts")]
+    (
+        "epub",
+        "f8ae847f186eff7c07948628ffff4958591f7d80362c7228079411f76ac10c9d",
     ),
     (
         "analytic_axial",
@@ -4452,9 +4468,17 @@ fn svg_output_is_stable_across_targets() {
             "xps",
             "7002837758fdfcf2bb8a3753f44a4c2f53f0385546704109d421986df6531840",
         ),
+        #[cfg(not(feature = "fallback-scripts"))]
         (
             "epub",
             "1da99f221f55c8814cd4f6130484c3bab2df9dd6cd0a6b81216e3174c99166ec",
+        ),
+        // Where the build carries the `fallback-scripts` faces, Noto Sans
+        // draws the page's NON-BREAKING HYPHEN (FT-02.5).
+        #[cfg(feature = "fallback-scripts")]
+        (
+            "epub",
+            "04edd533b64dc6dc1ded3af82509d84ab373a883a3e7d0a332c98757086ec592",
         ),
         (
             "analytic_axial",
@@ -6205,9 +6229,24 @@ const COMMAND_STREAMS: &[(&str, &str)] = &[
         "xps",
         "b7d5f36c52d3a2358b2cf974504ed458454bfbf3c0e1def04a354ba6f0184602",
     ),
+    #[cfg(not(feature = "fallback-scripts"))]
     (
         "epub",
         "0c9a62679f75175b23e6a278687ee96bfaa8a0aa99f2411cc593ae67c4324054",
+    ),
+    // Where the build carries the `fallback-scripts` faces, Noto Sans draws
+    // the page's NON-BREAKING HYPHEN (FT-02.5), under a resource named for
+    // its slot among the faces the build carries, which FT-01's region
+    // faces move.
+    #[cfg(all(feature = "fallback-scripts", not(feature = "cjk-fonts")))]
+    (
+        "epub",
+        "3546257c0a1423e28b368422e95dd1ffc19a22853370766e0130f3255aa5c58d",
+    ),
+    #[cfg(all(feature = "fallback-scripts", feature = "cjk-fonts"))]
+    (
+        "epub",
+        "dcd3a362a2022e385176f6792423f0702436d7bbfe5c6e41e0c4f6efbddce34e",
     ),
     (
         "analytic_axial",
@@ -6791,9 +6830,10 @@ fn the_synthesised_book_is_the_same_bytes_on_every_target() {
         (b"/Outlines", 2, "the navigation document, as an outline"),
         (
             b"/FontFile2",
-            0,
+            usize::from(cfg!(feature = "fallback-scripts")),
             "the book embeds no face, so the writer has none to subset: this is \
-             the `FontProvider` handover, as a zero",
+             the `FontProvider` handover, as a zero, but for the Noto Sans that \
+             draws the NON-BREAKING HYPHEN where the build carries it",
         ),
         (b"/DCTDecode", 0, "the cover is SVG and is refused by name"),
         (b"/ImageMask", 0, "nothing here is a stencil"),
@@ -6809,7 +6849,7 @@ fn the_synthesised_book_is_the_same_bytes_on_every_target() {
     let hash = sha(&pdf);
     assert_eq!(
         hash,
-        "bcc9bb59d4898bcf5ff43fab0578945473a5c3ac80325a0fb220f63e7be82868",
+        book_digests().0,
         "the synthesised book is not the bytes it was; see this test's doc \
          comment for what that means and how to tell it apart from a rendering \
          change. The document is {} bytes.",
@@ -6828,6 +6868,34 @@ fn sha(bytes: &[u8]) -> String {
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
+}
+
+/// The synthesised book's digests at [`BOOK_BOX`] and [`OTHER_BOOK_BOX`] in
+/// this build: its Japanese line drawn from FT-01's Source Han Sans JP where
+/// the build carries the region faces (ruling 23), and its NON-BREAKING
+/// HYPHEN from Noto Sans where it carries the `fallback-scripts` faces.
+const fn book_digests() -> (&'static str, &'static str) {
+    match (
+        cfg!(feature = "cjk-fonts"),
+        cfg!(feature = "fallback-scripts"),
+    ) {
+        (false, false) => (
+            "bcc9bb59d4898bcf5ff43fab0578945473a5c3ac80325a0fb220f63e7be82868",
+            "3b288a033d40d0fd80d010901c4a79dbd8c45c68e3f79ffd5974e21678f19f9d",
+        ),
+        (true, false) => (
+            "5667ee882b581fd0d2adc7a90aa9a60de76489cb00ff34eef2c2c8e66611283a",
+            "56bf155b0157d8664e655f1dbcc391f6d20e1607c6854b716c3aae02d41e88bb",
+        ),
+        (false, true) => (
+            "69e3e3473a25216253286a09ac62250f09912c4f0aa78939afa78e741c79f034",
+            "a0f8179c19a34db05ce53cd5fc4cfde59a724625eafaaa62407b6a3e9d52ecf6",
+        ),
+        (true, true) => (
+            "c33ade0e944961157943c5206f40751f0a400536f4d360617c6707fbf93c679f",
+            "d23ea181ba435db96c7517f5efe04a275b940fff5ec2fa6ca7f203dc31364893",
+        ),
+    }
 }
 
 /// The book, read and written at one page box.
@@ -6895,12 +6963,12 @@ fn a_book_is_stable_at_each_page_box_and_the_two_boxes_differ() {
     assert_eq!(sha(&other), sha(&other_again), "600 x 800 is not stable");
     assert_eq!(
         sha(&first),
-        "bcc9bb59d4898bcf5ff43fab0578945473a5c3ac80325a0fb220f63e7be82868",
+        book_digests().0,
         "the book at 432 x 648 is not the bytes it was"
     );
     assert_eq!(
         sha(&other),
-        "3b288a033d40d0fd80d010901c4a79dbd8c45c68e3f79ffd5974e21678f19f9d",
+        book_digests().1,
         "the book at 600 x 800 is not the bytes it was"
     );
 

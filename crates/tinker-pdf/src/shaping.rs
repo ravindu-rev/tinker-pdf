@@ -612,6 +612,28 @@ fn spans_read(placed: &[Placed], reads: &[String]) -> Option<Vec<(Range<usize>, 
     Some(spans)
 }
 
+/// A line's glyphs as a reader of the page reads them back, where each is
+/// the first drawing of its glyph ([`DocumentBuilder::decide_glyph_text`]):
+/// each glyph's text, and the spans [`draw`] writes it in, by the glyphs
+/// each holds — a stretch of inserted glyphs in a line no character of
+/// which reads otherwise among them, stating nothing.
+pub(crate) fn read_back(placed: &[Placed]) -> (Vec<String>, Vec<(Range<usize>, String)>) {
+    let claims = claims_of(placed);
+    let spans = spans_read(placed, &claims).unwrap_or_else(|| {
+        let mut silent = Vec::new();
+        let mut at = 0usize;
+        for stretch in placed.chunk_by(|one, next| one.inserted == next.inserted) {
+            let end = at + stretch.len();
+            if stretch.first().is_some_and(|glyph| glyph.inserted) {
+                silent.push((at..end, String::new()));
+            }
+            at = end;
+        }
+        silent
+    });
+    (claims, spans)
+}
+
 /// One line's glyphs as a reader reads them back ([`draw`]): each glyph's
 /// typographic character, and the characters that read otherwise than typed,
 /// gathered where the drawing interleaves them.

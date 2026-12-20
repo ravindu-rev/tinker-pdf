@@ -585,8 +585,19 @@ middle of a line. The reader reads the span's text in place of its glyphs,
 each character on the glyph that draws it, on whichever line that is
 ([content-and-text](content-and-text.md)), and a line with no other drawing
 to try is read once, for whether it states its text. A line the rules read
-right is drawn by the rules, and states nothing; a line with a run in a face
-of the book's own is not read back, since that face is shaped
+right is drawn by the rules, and states nothing. A run with a stretch in an
+embedded face — a face of the book's own, or a fallback face — is shaped, so
+it is read as the page draws it, each glyph where the shaper put it, its
+standard-14 stretches as the rules draw them (`paint::Fonts::read_unplanned`),
+and drawn one way: the search tries the other runs' drawings. A line with
+such a run is read right only where a reader reads it as one line: a run's
+text object ends where its last glyph does, and the gap a letter spacing of
+half an em or more leaves before the next is past the half em a reader
+resumes a line within, so a reading of its words on more lines than one is
+searched on as one of its letters (`paint::read_as_line`). A line with such
+a run that no drawing reads right states each run's own text in a span of
+its own where that reads the line's words as one line, so that each
+element's text is its own, and the whole line otherwise
 (`neutrals_a_reader_reads_with_the_word_beside_them_are_drawn_for_that_reading`,
 `a_line_a_reader_cuts_where_it_is_spaced_apart_is_drawn_to_read_whole`,
 `a_line_no_drawing_reads_right_states_its_text_round_its_runs_sequences`).
@@ -800,10 +811,35 @@ run's other end, so no drawing reads the mark with its letter, and the line
 is stated: `<p dir="rtl">א <b>ח</b>ָו ב.</p>` is drawn inside a `/Span`
 whose `/ActualText` is the line as typed, and extracts as written
 (`a_standard_14_right_to_left_mark_styled_apart_reads_with_its_letter`).
+Where a face the build carries draws the Hebrew, its runs are shaped, and
+the line is stated run by run, each run inside a span of its own text, so
+each element's text is its own. A shaped piece is written base first: a
+right-to-left shaper draws a letter's marks before the letter, and a reader
+resumes a line after a text object's end only within half an em of where it
+stopped, so marks a piece opens with are written after the base they ride
+on, each where the shaper put it (`paint::base_first`); and a left-to-right
+shaped slice that opens on marks, their letter in the segment drawn before
+it, is drawn inside that letter, as a standard face's is
+(`paint::leading_mark_at`).
 
 Faces are subset to what the book draws; every run that could not be
 represented is counted (`UnrepresentedCharacters`, `UncoveredCharacters`),
 and a run the writer refused is `UnwritableTextRun`.
+
+**A character no face covers** — no face of the book's own and no
+Liberation stand-in — is drawn, in a build that carries a fallback group
+(`fallback-fonts`) or FT-01's region faces (`cjk-fonts`, which
+`bundled-fonts` turns on), in the face the fallback lookup gives it
+([fonts](fonts.md), "The fallback lookup"): asked with the run it is shaped
+in and the element's content language, the `lang` or `xml:lang` layout
+carries into the run, so that Han is drawn in the region face its language
+selects where the build carries `cjk-fonts` too. The face is shaped and
+measured as a face of the book's own is and embedded beside them as a
+composite font, and a Markdown or an HTML document is drawn the same way;
+`UncoveredCharacters` counts what no face the build carries covers
+(`fallback_faces.rs`). A `bundled-fonts` build, which carries the region
+faces and no group, draws the CJK scripts so; a default build, which carries
+neither, draws as below.
 
 **`opacity`** (`css-color-4` §15.1) is an `/ExtGState` whose `/ca` and `/CA`
 are the product of every opacity from the root down, set around each
@@ -1223,7 +1259,7 @@ inside its `Link` element, with no `/Contents` and no `/Alt`, on a page with no
 | The same inside a flex line | `tinker_pdf_layout::Warning::FlexLineTallerThanPage` | same, and two variants: a host with no table in its book must not be told a table row overflowed | [ROADMAP.md](../ROADMAP.md) |
 | A float whose **content-stream** order differs from its reading order | `tinker_pdf_layout::Warning::FloatBrokenAcrossPages`, and the content-order figure pinned in `epub_fetched.rs` | **A statement about two orders, both measured.** §9.5.1 places a float by geometry, so `clear` can push its box a page past the text it was written among — and a glyph is only on the page it is drawn on. So the *content stream* of `pg16328-beowulf.epub` reads characters out of source order, and `epub_fetched.rs` pins that figure because it is true of any extractor that ignores the structure tree, which is what §14.8 says to do when there is none. **In logical order the same book conserves exactly.** ISO 32000 §14.7.2 Table 323 lets a structure element's kids name different pages, so the gloss sits under its own element in source position while its marked content stays on the page its glyphs landed on, written as an `/MCR` with its own `/Pg` | [design/tagged-pdf.md](../design/tagged-pdf.md) |
 | `local()` sources | `ArchiveWarning::FontFace(FaceDefect::LocalUnavailable)` | names a face installed on the reading system, and this engine reads no font directories **by policy** — that is an operating-system dependency `wasm32-unknown-unknown` does not have ([fonts](fonts.md)). Permanent for the engine; a host with installed faces answers it through `FontProvider`. WOFF and WOFF2 are unpacked, and only a container that will not unpack is refused, by `FaceDefect::PackedContainer` carrying the decoder's own reason | [fonts](fonts.md) |
-| Characters no face covers | `ArchiveWarning::{UnrepresentedCharacters, UncoveredCharacters}` | counted, never silently dropped — conservation still holds for the text. In a `bundled-fonts` build a character outside `WinAnsiEncoding` that the Liberation stand-in of its run's family covers — or, past the family list, the first stand-in that does — is drawn in it as a composite font (`/Identity-H`, so no 224-code ceiling and no notdef), and only what no stand-in has reaches either count; in a default build there is no face to key a CID font to and the ceiling stays (`epub_fallback.rs` asserts both) | [fonts](fonts.md) |
+| Characters no face covers | `ArchiveWarning::{UnrepresentedCharacters, UncoveredCharacters}` | counted, never silently dropped — conservation still holds for the text. In a `bundled-fonts` build a character outside `WinAnsiEncoding` that the Liberation stand-in of its run's family covers — or, past the family list, the first stand-in that does — is drawn in it as a composite font (`/Identity-H`, so no 224-code ceiling and no notdef), and only what no stand-in has reaches either count; in a default build there is no face to key a CID font to and the ceiling stays (`epub_fallback.rs` asserts both). In a build with a fallback group or the region faces — `bundled-fonts` carries the second — what no stand-in has is drawn in the face the fallback lookup gives it, and only what no face the build carries covers is counted (`fallback_faces.rs`) | [fonts](fonts.md) |
 | Fonts attached after open | `ArchiveWarning::FontsAttachedAfterPagination` | advances decide line breaks, so faces must arrive in `OpenOptions` | — |
 | Page box or font size the caller passed that cannot be used | `ArchiveWarning::UnusableOption(BookOptionDefect::{PageWidth, PageHeight, FontSize})`, and `Margin` from a creation call ([creation](creation.md)), which a book never reports since its margin is never the caller's | the default is laid out instead and the caller is told which number was thrown away — a warning, not a refusal, because it is a claim about the caller, not the file | — |
 | Encrypted resources, missing rootfile, unreadable package document, unsupported package version, empty spine, a book that could not be paginated | `ArchiveRefusal::{EncryptedResources, RootfileMissing, UnreadablePackageDocument, UnsupportedPackageVersion, EmptySpine, UnpaginatedBook, UnreadableContainer}` | refused at open, by name | [cbz](cbz.md) |

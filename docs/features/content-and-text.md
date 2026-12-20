@@ -953,8 +953,20 @@ the line the text is read on first and then each other line's, each line's
 in the order a line of them reads in the text's direction (as drawn, on a
 vertical line), so that a letter a right-to-left word repeats stands on its
 own glyph — with that glyph's quad, `/MCID`, stream and font, so search
-finds the text where it is drawn and a structure tree's order holds; a
-character no glyph draws stands on the span's box. The structured view and
+finds the text where it is drawn and a structure tree's order holds. A
+character no glyph's text gives back is read in the sequence of the
+character before it: a stretch of them whose letters are as many as the
+glyphs left untaken between their neighbours' glyphs, or in the whole span,
+stands on those glyphs in order, as a face that draws several letters with
+one glyph draws them; a mark after such a letter rides on its box; white
+space stands on the span's box; and any other character — a letter with no
+glyph left to stand on among them — on a box of no width at the edge of the
+character before it, or where the one after it starts, and on the span's box
+where neither stands on a glyph. A span across several marked-content sequences whose
+glyphs give back as many characters as its text holds — white space,
+nonspacing marks and default-ignorable characters aside — is cut into each
+sequence's share first, in the order the content stream drew them, so each
+element keeps its own characters (`text_order::stated_by_sequence`). The structured view and
 a stated table's cells take those characters for a property list's
 `/ActualText`, so its run is spelled by them, and take its text with none
 only where no character carries it: the glyphs read nothing, or the page

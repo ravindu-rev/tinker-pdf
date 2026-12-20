@@ -579,6 +579,7 @@ impl Consumed {
             features: &self.font_features,
             variations: &self.font_variations,
             optical_sizing: self.font_optical_sizing,
+            language: self.language.as_ref().map(Language::as_str),
         }
     }
 

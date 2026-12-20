@@ -906,6 +906,39 @@ pub(crate) fn canonical_decomposition(c: char) -> Option<&'static [char]> {
         .map(|(_, parts)| *parts)
 }
 
+/// The one character canonically equivalent to `sequence`, a base and the
+/// marks after it, where there is one (the Unicode Standard's §3.7, D70):
+/// the character whose full canonical decomposition is the sequence's NFD,
+/// each character decomposed and the marks put in canonical order
+/// ([`canonical_order`]). The lowest such character where two are, as
+/// U+00C5 is before U+212B. `None` for a sequence of fewer than two
+/// characters, and where none is equivalent — `css-fonts-4` §5.4's step 1.2
+/// asks a face for this character.
+#[must_use]
+pub fn canonical_composite(sequence: &[char]) -> Option<char> {
+    if sequence.len() < 2 {
+        return None;
+    }
+    let mut decomposed: Vec<(char, u32)> = Vec::with_capacity(sequence.len() + 2);
+    for &c in sequence {
+        match canonical_decomposition(c) {
+            Some(parts) => decomposed.extend(parts.iter().map(|part| (*part, 0))),
+            None => decomposed.push((c, 0)),
+        }
+    }
+    canonical_order(&mut decomposed);
+    CANONICAL_DECOMPOSITION
+        .iter()
+        .find(|(_, parts)| {
+            parts.len() == decomposed.len()
+                && parts
+                    .iter()
+                    .zip(&decomposed)
+                    .all(|(part, (c, _))| part == c)
+        })
+        .map(|(c, _)| *c)
+}
+
 /// A character's `Canonical_Combining_Class`, from field 3 of the vendored
 /// `UnicodeData.txt`: 0 for a starter and for every code point the file does
 /// not list, which is the property's own default.
@@ -1459,6 +1492,34 @@ mod tests {
         for c in ['1', '\u{00AA}', '\u{02B0}', '\u{4E2D}', ' '] {
             assert_eq!(letter_case(c), None, "{c:?}");
         }
+    }
+
+    /// A base and its marks compose to the one character canonically
+    /// equivalent to them, whatever order marks of different classes were
+    /// typed in; a sequence nothing is equivalent to, and one character
+    /// alone, compose to nothing.
+    #[test]
+    fn a_base_and_its_marks_compose_to_their_canonical_equivalent() {
+        use super::canonical_composite;
+        assert_eq!(canonical_composite(&['e', '\u{301}']), Some('\u{E9}'));
+        assert_eq!(canonical_composite(&['A', '\u{30A}']), Some('\u{C5}'));
+        // Dot below (220) and circumflex (230), typed either way round.
+        assert_eq!(
+            canonical_composite(&['e', '\u{323}', '\u{302}']),
+            Some('\u{1EC7}')
+        );
+        assert_eq!(
+            canonical_composite(&['e', '\u{302}', '\u{323}']),
+            Some('\u{1EC7}')
+        );
+        // A precomposed base and a further mark.
+        assert_eq!(canonical_composite(&['\u{E9}', '\u{302}']), None);
+        assert_eq!(
+            canonical_composite(&['\u{EA}', '\u{301}']),
+            Some('\u{1EBF}')
+        );
+        assert_eq!(canonical_composite(&['q', '\u{301}']), None);
+        assert_eq!(canonical_composite(&['e']), None);
     }
 
     /// FT-08.15: a precomposed Hangul syllable's jamo, by the Unicode

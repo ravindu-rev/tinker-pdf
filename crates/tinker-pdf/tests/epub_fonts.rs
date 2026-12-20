@@ -793,6 +793,17 @@ fn a_character_no_face_covers_is_named_rather_than_left_blank() {
         Document::open(bytes).expect("a book"),
     );
     let warnings = doc.archive().expect("a report").warnings().to_vec();
+    if cfg!(feature = "cjk-fonts") {
+        // A build that carries FT-01's region faces draws the kanji from
+        // Source Han Sans: no place is blank (ruling 23).
+        assert!(
+            !warnings
+                .iter()
+                .any(|w| matches!(w, ArchiveWarning::UncoveredCharacters { .. })),
+            "the region face did not draw the kanji: {warnings:?}"
+        );
+        return;
+    }
     assert!(
         warnings.contains(&ArchiveWarning::UncoveredCharacters { characters: 4 }),
         "four blank places, three distinct characters, and the count is of \
@@ -837,14 +848,28 @@ fn an_embedded_face_removes_the_overflow_ceiling_and_the_warning() {
         Document::open(three_face_book(&[], "serif", &text)).expect("a book"),
     );
     let warnings = bare.archive().expect("a report").warnings().to_vec();
-    assert!(
-        warnings.contains(&ArchiveWarning::UnrepresentedCharacters { characters: 76 }),
-        "the control does not lose the excess past 224: {warnings:?}"
-    );
-    assert!(
-        warnings.contains(&ArchiveWarning::UncoveredCharacters { characters: 224 }),
-        "the control does not draw 224 notdefs: {warnings:?}"
-    );
+    if cfg!(feature = "cjk-fonts") {
+        // A build that carries FT-01's region faces draws the control's Han
+        // from Source Han Sans: nothing is lost and nothing is a notdef
+        // (ruling 23).
+        assert!(
+            !warnings.iter().any(|w| matches!(
+                w,
+                ArchiveWarning::UnrepresentedCharacters { .. }
+                    | ArchiveWarning::UncoveredCharacters { .. }
+            )),
+            "the region face did not draw the control: {warnings:?}"
+        );
+    } else {
+        assert!(
+            warnings.contains(&ArchiveWarning::UnrepresentedCharacters { characters: 76 }),
+            "the control does not lose the excess past 224: {warnings:?}"
+        );
+        assert!(
+            warnings.contains(&ArchiveWarning::UncoveredCharacters { characters: 224 }),
+            "the control does not draw 224 notdefs: {warnings:?}"
+        );
+    }
 
     // And the same book with a face that covers every one of them.
     let bytes = three_face_book(
@@ -1723,6 +1748,7 @@ fn the_three_generic_families_measure_at_their_own_published_advances() {
             features: &[],
             variations: &[],
             optical_sizing: tinker_pdf_css::property::FontOpticalSizing::Auto,
+            language: None,
         };
         BookMetrics::STANDARD.advance('a', &font)
     };
@@ -1744,6 +1770,7 @@ fn the_three_generic_families_measure_at_their_own_published_advances() {
             features: &[],
             variations: &[],
             optical_sizing: tinker_pdf_css::property::FontOpticalSizing::Auto,
+            language: None,
         };
         let v = BookMetrics::STANDARD.vertical(&font);
         (v.ascent, v.descent)
@@ -1776,6 +1803,24 @@ fn corpus_book(name: &str) -> Vec<u8> {
     std::fs::read(&path).unwrap_or_else(|e| panic!("reading {name}: {e}"))
 }
 
+/// The build `tests/epub/FONTS.tsv` keys a book's census by: the faces it
+/// carries past the standard 14, FT-01's region faces and the
+/// `fallback-scripts` faces among them.
+fn census_build() -> &'static str {
+    match (
+        cfg!(feature = "bundled-fonts"),
+        cfg!(feature = "fallback-scripts"),
+        cfg!(feature = "cjk-fonts"),
+    ) {
+        (true, true, _) => "bundled-fonts+fallback-fonts",
+        (true, false, _) => "bundled-fonts",
+        (false, true, true) => "fallback-fonts+cjk-fonts",
+        (false, true, false) => "fallback-fonts",
+        (false, false, true) => "cjk-fonts",
+        (false, false, false) => "default",
+    }
+}
+
 /// **The font census, per book, against the record.**
 ///
 /// Milestone 8's census had a hole in it that its own `Still owed` named: *"a
@@ -1793,10 +1838,13 @@ fn corpus_book(name: &str) -> Vec<u8> {
 /// satisfying the file trivially:
 ///
 /// - **the numbers are not all zero**, so a build that reported nothing could
-///   not pass by writing zeroes into the record;
-/// - **`pandoc-plates.epub` is zero and the others are not**, which is what
-///   says the figure is a property of the book rather than a constant — it is
-///   the one committed book with no Japanese line in it;
+///   not pass by writing zeroes into the record — but in a build carrying
+///   FT-01's region faces and the `fallback-scripts` faces, which draw every
+///   character of every committed book;
+/// - **`pandoc-plates.epub` is zero and the others are not**, where the
+///   build's faces leave their Japanese line uncovered, which is what says
+///   the figure is a property of the book rather than a constant — it is the
+///   one committed book with no Japanese line in it;
 /// - and **nothing is unrepresented**, which is the other half of the pair: a
 ///   character drawn as a notdef is in `Page::text()` and a character with no
 ///   code is not, and a build that folded the two together would report one
@@ -1807,11 +1855,18 @@ fn the_font_census_is_the_one_the_record_states() {
         .join("tests")
         .join("epub")
         .join("FONTS.tsv");
+    // Each build's own rows: what a book draws as a notdef depends on the
+    // faces the build carries.
+    let build = census_build();
     let recorded: Vec<String> = std::fs::read_to_string(&path)
         .expect("tests/epub/FONTS.tsv")
         .lines()
         .skip(1)
         .filter(|line| !line.trim().is_empty())
+        .filter_map(|line| {
+            line.strip_prefix(build)
+                .and_then(|rest| rest.strip_prefix('\t'))
+        })
         .map(str::to_owned)
         .collect();
 
@@ -1846,9 +1901,15 @@ fn the_font_census_is_the_one_the_record_states() {
             "{name}: a character got no code at all, which no committed book does"
         );
     }
-    assert_eq!(measured, recorded, "tests/epub/FONTS.tsv is out of date");
     assert!(
-        uncovered_total > 0,
+        !recorded.is_empty(),
+        "tests/epub/FONTS.tsv records no build {build}"
+    );
+    assert_eq!(measured, recorded, "tests/epub/FONTS.tsv is out of date");
+    // A build carrying the region faces and the `fallback-scripts` faces
+    // draws every character of every committed book.
+    assert!(
+        uncovered_total > 0 || (cfg!(feature = "fallback-scripts") && cfg!(feature = "cjk-fonts")),
         "no committed book draws a notdef, which five of the six do"
     );
 }
@@ -1882,7 +1943,20 @@ fn the_notdef_count_is_a_property_of_the_book_and_not_a_constant() {
         0,
         "the book with no line of Japanese reported one"
     );
-    assert!(uncovered("calibre-book-cover.epub") > 0);
+    if cfg!(feature = "fallback-scripts") {
+        // Noto Sans draws the NON-BREAKING HYPHEN only pandoc's book holds,
+        // and what the two report is the Japanese line, or nothing where the
+        // region faces draw that too.
+        assert_eq!(
+            uncovered("calibre-book-cover.epub"),
+            uncovered("pandoc-book-cover.epub"),
+            "the two books' counts are not their Japanese line's"
+        );
+        return;
+    }
+    // Where the region faces draw the Japanese line, calibre's book reports
+    // nothing (ruling 23).
+    assert!(cfg!(feature = "cjk-fonts") || uncovered("calibre-book-cover.epub") > 0);
     assert_ne!(
         uncovered("calibre-book-cover.epub"),
         uncovered("pandoc-book-cover.epub"),
@@ -2254,9 +2328,15 @@ fn the_uncovered_characters_are_the_japanese_and_the_text_still_holds_them() {
                 _ => None,
             })
             .sum();
+        // A build that carries FT-01's region faces draws the phrase from
+        // Source Han Sans (ruling 23).
+        let phrase = if cfg!(feature = "cjk-fonts") {
+            0
+        } else {
+            LINE.chars().count()
+        };
         assert_eq!(
-            uncovered,
-            LINE.chars().count(),
+            uncovered, phrase,
             "{name}: a different number of characters went uncovered than the \
              phrase this book carries has"
         );

@@ -455,7 +455,8 @@ pub struct BookCost {
     /// `(table, script, language, features)` a stage of its text asked for,
     /// each built once per face however many runs, lines and pages ask
     /// again (`tinker_pdf_shape::Plans::plans_built`), an instance of a
-    /// variable face counting as a face. Bounded per face by
+    /// variable face, and a face the build carries that its text was drawn
+    /// in, counting as a face. Bounded per face by
     /// `tinker_pdf_shape::Limits::max_index_bytes`.
     pub shaping_plans: usize,
     /// Lookup coverage indexes the book's embedded faces built: once per
@@ -463,8 +464,9 @@ pub struct BookCost {
     pub shaping_indexes: usize,
 }
 
-/// What a book's embedded faces, and the instances of its variable ones,
-/// built of their shaping plans and indexes, summed:
+/// What a book's embedded faces, the instances of its variable ones and the
+/// faces the build carries that its text was drawn in built of their shaping
+/// plans and indexes, summed:
 /// [`BookCost::shaping_plans`] and [`BookCost::shaping_indexes`].
 fn shaping_built(faces: &FaceSet) -> (usize, usize) {
     let (plans, indexes) = faces

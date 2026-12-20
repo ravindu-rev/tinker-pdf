@@ -237,10 +237,13 @@ impl FaceDefect {
 }
 
 /// One face a book embedded, with its program and the descriptors it was
-/// declared under.
+/// declared under — or one the build carries that the fallback lookup gave
+/// a character no face of the book's own and no stand-in covers
+/// ([`FaceSet::fallback_face`]).
 #[derive(Clone, Debug)]
 pub struct EmbeddedFace {
-    /// The `@font-face` family, lower-cased.
+    /// The `@font-face` family, lower-cased; a fallback face's family as the
+    /// lookup names it.
     pub family: String,
     /// The `font-weight` descriptor, as a range.
     pub weight: (u16, u16),
@@ -368,6 +371,13 @@ pub struct FaceSet {
     /// asked for; none for a set with no faces. Behind a box so that
     /// [`FaceSet::EMPTY`] holds no cell a `const` may not point at.
     instances: Option<Box<Instances>>,
+    /// The faces the build carries (`crate::fallback::carried`), one a slot
+    /// of that table, each made a face of the set the first time a run of it
+    /// is drawn in one ([`FaceSet::fallback_face`]); none for a set that asks
+    /// the lookup nothing — [`FaceSet::EMPTY`], [`FaceSet::new`] — and in a
+    /// build that carries no face. Behind a box for the reason
+    /// [`FaceSet::instances`] is.
+    fallback: Option<Box<[OnceLock<Option<EmbeddedFace>>]>>,
 }
 
 /// What a run asks of a variable face: the inputs `css-fonts-4` §7.2 turns
@@ -529,6 +539,7 @@ impl FaceSet {
         faces: Vec::new(),
         defects: Vec::new(),
         instances: None,
+        fallback: None,
     };
 
     /// A book with no `@font-face` at all.
@@ -546,7 +557,129 @@ impl FaceSet {
             faces,
             defects: Vec::new(),
             instances,
+            fallback: None,
         }
+    }
+
+    /// The set, with the faces the build carries behind it: a character no
+    /// face of the set and no standard face's stand-in covers is drawn in
+    /// the face the fallback lookup gives it (`docs/design/fallback-faces.md`,
+    /// "The two paths"). A build that carries no fallback group adds nothing
+    /// (`crate::fallback::asked`).
+    #[must_use]
+    pub(crate) fn with_fallback(mut self) -> FaceSet {
+        if crate::fallback::asked() {
+            let carried = crate::fallback::carried().len();
+            self.fallback = (carried > 0).then(|| (0..carried).map(|_| OnceLock::new()).collect());
+        }
+        self
+    }
+
+    /// Whether the set draws a character no face covers in a face the build
+    /// carries ([`FaceSet::with_fallback`]).
+    #[must_use]
+    pub(crate) fn has_fallback(&self) -> bool {
+        self.fallback.is_some()
+    }
+
+    /// The index a [`super::paint::Chosen::Embedded`] names the face the
+    /// fallback lookup gives the character of `run` at `at` by
+    /// (`crate::fallback::fallback_face`), asked with `language`, the run's
+    /// content language, and no character collection: the face the build
+    /// carries, made a face of the set — its program, resource and shaping
+    /// plans — the first time a run asks for it, and shared by every run
+    /// after. `None` where the set asks no fallback face, the lookup gives
+    /// none, or the face will not become one.
+    pub(crate) fn fallback_face(
+        &self,
+        run: &[char],
+        at: usize,
+        language: Option<&str>,
+    ) -> Option<usize> {
+        self.fallback.as_ref()?;
+        let asked = crate::fallback::Asked {
+            language,
+            collection: None,
+        };
+        let family = crate::fallback::fallback_face(run, at, asked, crate::fallback::carried())?;
+        self.fallback_slot(family)
+    }
+
+    /// [`FaceSet::fallback_face`] for the character of `run` at `at` and
+    /// `marks`, the marks after it: the index of the first face of the
+    /// lookup's order that draws the character and every one of them
+    /// (`crate::fallback::fallback_face_drawing`).
+    pub(crate) fn fallback_face_drawing(
+        &self,
+        run: &[char],
+        at: usize,
+        marks: &[char],
+        language: Option<&str>,
+    ) -> Option<usize> {
+        self.fallback.as_ref()?;
+        let asked = crate::fallback::Asked {
+            language,
+            collection: None,
+        };
+        let family = crate::fallback::fallback_face_drawing(
+            run,
+            at,
+            marks,
+            asked,
+            crate::fallback::carried(),
+        )?;
+        self.fallback_slot(family)
+    }
+
+    /// The index of the fallback face of `family`, made a face of the set
+    /// the first time a run asks for it ([`FaceSet::fallback_face`]).
+    fn fallback_slot(&self, family: &str) -> Option<usize> {
+        let slots = self.fallback.as_deref()?;
+        let carried = crate::fallback::carried();
+        let slot = carried.slot(family)?;
+        let made = slots.get(slot)?.get_or_init(|| {
+            carried.face(slot).map(|face| EmbeddedFace {
+                family: face.family().to_owned(),
+                weight: (400, 400),
+                style: FontStyle::Normal,
+                variations: Vec::new(),
+                path: String::new(),
+                program: face.program().as_ref().clone(),
+                resource: format!("Bz{slot}").into_bytes(),
+                plans: Plans::new(),
+                coordinates: Vec::new(),
+            })
+        });
+        made.as_ref()?;
+        Some(self.fallback_base() + slot)
+    }
+
+    /// Whether the face `index` names, as a
+    /// [`super::paint::Chosen::Embedded`] does, draws `ch`: a fallback face
+    /// by the coverage the build carries for it, any other by its `cmap`.
+    pub(crate) fn face_covers(&self, index: usize, ch: char) -> bool {
+        let fallback = index
+            .checked_sub(self.fallback_base())
+            .filter(|_| self.fallback.is_some());
+        match fallback {
+            Some(slot) => crate::fallback::carried()
+                .face(slot)
+                .is_some_and(|face| face.covers(ch)),
+            None => self.face(index).is_some_and(|face| face.covers(ch)),
+        }
+    }
+
+    /// How many slots the instances of the set's variable faces hold.
+    fn instance_slots(&self) -> usize {
+        self.instances
+            .as_deref()
+            .map_or(0, |instances| instances.slots.len())
+    }
+
+    /// The index of the first fallback face: past the declared faces and
+    /// every slot of their instances.
+    fn fallback_base(&self) -> usize {
+        self.faces.len() + self.instance_slots()
     }
 
     /// The faces, in declaration order.
@@ -556,37 +689,45 @@ impl FaceSet {
     }
 
     /// The face a [`super::paint::Chosen::Embedded`] index names: one of
-    /// [`FaceSet::faces`], or past them an instance of one a run asked for.
-    /// `None` for an index that names neither.
+    /// [`FaceSet::faces`], past them an instance of one a run asked for, and
+    /// past those a face the build carries that a run was drawn in
+    /// ([`FaceSet::fallback_face`]). `None` for an index that names none.
     #[must_use]
     pub fn face(&self, index: usize) -> Option<&EmbeddedFace> {
         if let Some(face) = self.faces.get(index) {
             return Some(face);
         }
         let slot = index.checked_sub(self.faces.len())?;
-        self.instances
+        let instances = self.instance_slots();
+        if slot < instances {
+            return self
+                .instances
+                .as_deref()?
+                .slots
+                .get(slot)?
+                .get()?
+                .face
+                .as_ref()
+                .ok();
+        }
+        self.fallback
             .as_deref()?
-            .slots
-            .get(slot)?
+            .get(slot - instances)?
             .get()?
-            .face
             .as_ref()
-            .ok()
     }
 
-    /// How many indices [`FaceSet::face`] may answer for: the declared faces
-    /// and a slot for every instance the set may write.
+    /// How many indices [`FaceSet::face`] may answer for: the declared faces,
+    /// a slot for every instance the set may write and one for every face
+    /// the build carries that the set may draw in.
     #[must_use]
     pub fn face_count(&self) -> usize {
-        self.faces.len()
-            + self
-                .instances
-                .as_deref()
-                .map_or(0, |instances| instances.slots.len())
+        self.fallback_base() + self.fallback.as_deref().map_or(0, <[_]>::len)
     }
 
     /// Every face a page may draw in, by its index: the declared faces, then
-    /// each instance written so far.
+    /// each instance written so far, then each face the build carries that a
+    /// run was drawn in.
     pub fn drawn(&self) -> impl Iterator<Item = (usize, &EmbeddedFace)> {
         (0..self.face_count()).filter_map(|index| self.face(index).map(|face| (index, face)))
     }
@@ -819,7 +960,9 @@ fn refused_by_hint(format: Option<&FontFormat>) -> Option<String> {
 ///
 /// Faces are registered in declaration order and resource names follow that
 /// order, so a document's font resources are a function of the book rather
-/// than of the order the reader happened to meet its stylesheets in.
+/// than of the order the reader happened to meet its stylesheets in. Behind
+/// them stand the faces the build carries ([`FaceSet::with_fallback`]), each
+/// named by its slot in the build's table, `Bz` and the slot.
 ///
 /// # One face per file, and the caller cannot do this part
 ///
@@ -876,7 +1019,7 @@ pub fn load<R: Resources + ?Sized>(
         }
     }
     out.instances = Instances::over(&out.faces);
-    out
+    out.with_fallback()
 }
 
 /// Walks one rule's `src` list and returns the first entry that produced a

@@ -152,6 +152,18 @@ fn past_the_simple_font_limit_the_excess_is_counted() {
         "past the simple font limit the excess is counted",
         Document::open(book()).expect("the book opens"),
     );
+    if cfg!(feature = "fallback-scripts") {
+        // The faces the build carries draw every one of them: none is a
+        // notdef, none goes uncoded, and the page holds each.
+        assert_eq!(unrepresented(&doc), 0, "characters were lost");
+        assert_eq!(uncovered(&doc), 0, "characters were drawn as a notdef");
+        let extracted = text(&doc);
+        assert!(
+            characters().iter().all(|ch| extracted.contains(*ch)),
+            "a character is not on the page"
+        );
+        return;
+    }
     let distinct = characters().len();
     assert_eq!(unrepresented(&doc), distinct - 224);
     assert_eq!(uncovered(&doc), 224);
@@ -187,6 +199,7 @@ fn a_fallback_character_is_measured_in_the_face_it_is_drawn_in() {
         features: &[],
         variations: &[],
         optical_sizing: tinker_pdf_css::property::FontOpticalSizing::Auto,
+        language: None,
     };
     let sfnt = Sfnt::parse(face(Family::Serif, false, false)).expect("the bundled face parses");
     for ch in ['\u{416}', '\u{3A9}', '\u{11F}'] {
@@ -275,6 +288,7 @@ fn asking(
         features: &[],
         variations: &[],
         optical_sizing: tinker_pdf_css::property::FontOpticalSizing::Auto,
+        language: None,
     }
 }
 
@@ -480,6 +494,12 @@ fn a_monospace_and_a_sans_serif_line_keep_their_families_past_the_encoding() {
         );
         let read: String = text(&doc).chars().filter(|c| !c.is_whitespace()).collect();
         assert_eq!(read, format!("{words}{words}"));
+    } else if cfg!(feature = "fallback-scripts") {
+        // The faces the build carries draw the six, and the lines read as
+        // typed.
+        assert_eq!(uncovered(&doc), 0, "a character was drawn as a notdef");
+        let read: String = text(&doc).chars().filter(|c| !c.is_whitespace()).collect();
+        assert_eq!(read, format!("{words}{words}"));
     } else {
         assert_eq!(uncovered(&doc), 6, "each of the six characters is counted");
     }
@@ -512,6 +532,7 @@ fn a_standard_14_mark_is_measured_at_no_advance() {
         features: &[],
         variations: &[],
         optical_sizing: tinker_pdf_css::property::FontOpticalSizing::Auto,
+        language: None,
     };
     assert!(
         tinker_pdf_layout::unicode::is_east_asian('\u{3099}'),
@@ -530,7 +551,9 @@ fn a_standard_14_mark_is_measured_at_no_advance() {
     assert!(BookMetrics::STANDARD.advance('\u{5D0}', &request) > 0.0);
 
     // And the overflow font's `/Widths` say the same: a mark's code is
-    // written at zero, so a reader moves no pen for it either.
+    // written at zero, so a reader moves no pen for it either. Where the
+    // build's own faces draw the marks, the face's `/W`, from its `hmtx`,
+    // says so.
     let book = styled_book(
         "ar",
         "",
@@ -561,7 +584,13 @@ fn a_standard_14_mark_is_measured_at_no_advance() {
                 c.text,
                 x1 - x0
             );
-        } else if !c.text.trim().is_empty() {
+        } else if !c.text.trim().is_empty()
+            && (!cfg!(feature = "fallback-scripts") || c.glyph.is_some())
+        {
+            // Where the build's face draws the Arabic, a letter drawn with
+            // a glyph another letter's text gives back stands, in the line's
+            // stated text, on no glyph of its own (`text_order::stated_chars`):
+            // the letters held are those a glyph draws.
             assert!(
                 x1 - x0 > thousandth,
                 "{:?} is written with no width",
@@ -725,6 +754,11 @@ fn drawn_text(doc: &Document) -> String {
 /// Inside its base's box is where `text_order.rs` reads a mark with its base
 /// whatever is drawn beside it; past either end of it, rounding or the glyph
 /// drawn next decides.
+///
+/// A mark a face of its own draws is placed by the face's `GPOS`, in the
+/// order its shaper draws it, as a build whose `fallback-scripts` faces draw
+/// a cluster draws it (`docs/design/fallback-faces.md`, "A base and its
+/// marks"): there the marks the standard faces draw are held so.
 fn marks_ride_on_their_letters(doc: &Document) {
     let page = doc.page(0).expect("a page");
     let drawn = page.text_with(&TextOptions {
@@ -741,6 +775,9 @@ fn marks_ride_on_their_letters(doc: &Document) {
                 .is_some_and(|first| bidi_class(first) == BidiClass::NSM);
             if !mark {
                 base = Some(c);
+                continue;
+            }
+            if cfg!(feature = "fallback-scripts") && drawn_by_a_face(c) {
                 continue;
             }
             let base = base.unwrap_or_else(|| panic!("{:?} rides on nothing", c.text));
@@ -814,8 +851,14 @@ fn a_standard_14_pointed_hebrew_word_keeps_each_point_on_its_letter() {
         Document::open(shalom.clone()).expect("the book opens"),
     );
     let drawn = drawn_text(&doc);
+    // Where the build's face draws the Hebrew, it is drawn there, its marks
+    // in the order its shaper draws them, each where its `GPOS` puts it.
     assert!(
-        drawn.contains(SHALOM_DRAWN),
+        if cfg!(feature = "fallback-scripts") {
+            drawn_in_face(&doc, "NotoSansHebrew")
+        } else {
+            drawn.contains(SHALOM_DRAWN)
+        },
         "a point is not drawn after its own letter: {drawn:?}"
     );
     reads_as_written(&shalom, &doc, &format!("{SHALOM}, Hebrew."));
@@ -861,8 +904,14 @@ fn a_standard_14_arabic_word_keeps_each_haraka_on_its_letter() {
     );
 
     let drawn = drawn_text(&doc);
+    // Where the build's face draws the Arabic, it is drawn there, its marks
+    // in the order its shaper draws them, each where its `GPOS` puts it.
     assert!(
-        drawn.contains(KATABA_DRAWN),
+        if cfg!(feature = "fallback-scripts") {
+            drawn_in_face(&doc, "NotoSansArabic")
+        } else {
+            drawn.contains(KATABA_DRAWN)
+        },
         "a haraka is not drawn after its own letter: {drawn:?}"
     );
     reads_as_written(&bytes, &doc, &format!("{KATABA} \u{643}\u{62A}\u{628}."));
@@ -1040,17 +1089,56 @@ fn a_standard_14_overflow_letter_at_code_32_takes_no_word_spacing() {
     }
 }
 
+/// Whether a face of the book's or the build's own draws `c`: a composite
+/// font, written as a subset, its `/BaseFont` tagged.
+fn drawn_by_a_face(c: &tinker_pdf::TextChar) -> bool {
+    c.font.as_deref().is_some_and(|name| name.contains('+'))
+}
+
+/// Whether `doc` embeds the face `family` is written under, as a subset.
+fn drawn_in_face(doc: &Document, family: &str) -> bool {
+    doc.fonts()
+        .into_iter()
+        .any(|font| font.base_font.ends_with(&format!("+{family}")))
+}
+
 /// Every two glyphs drawn on one baseline of page 0 whose boxes overlap by
 /// more than a hundredth of an em, sorted along it: a letter drawn over
 /// another. Nonspacing marks, drawn inside their letters, and whitespace are
-/// left out.
+/// left out; and, in a build whose `fallback-scripts` faces draw the
+/// scripts, two glyphs a face draws one after the other in its run, which
+/// its own `GPOS` places — a pair it kerns.
 fn overprinted(doc: &Document) -> Vec<String> {
     let page = doc.page(0).expect("a page");
     let drawn = page.text_with(&TextOptions {
         content_order: true,
         ..Default::default()
     });
-    let mut boxes: Vec<(i64, f64, f64, f64, &str)> = drawn
+    // Each glyph the content drew, in order, and its font: where a run of
+    // one face's glyphs is unbroken, a glyph that stands for no text, a
+    // letter's dots, no break in it.
+    let mut fonts: std::collections::BTreeMap<u32, Option<&str>> =
+        std::collections::BTreeMap::new();
+    for c in drawn.lines().iter().flat_map(|line| line.chars.iter()) {
+        if let Some(glyph) = c.glyph {
+            fonts.insert(glyph, c.font.as_deref());
+        }
+    }
+    let kerned = |before: &tinker_pdf::TextChar, after: &tinker_pdf::TextChar| {
+        let (Some(a), Some(b)) = (before.glyph, after.glyph) else {
+            return false;
+        };
+        let (low, high) = (a.min(b), a.max(b));
+        cfg!(feature = "fallback-scripts")
+            && drawn_by_a_face(before)
+            && before.font == after.font
+            && (low..=high).all(|glyph| {
+                fonts
+                    .get(&glyph)
+                    .is_none_or(|font| *font == before.font.as_deref())
+            })
+    };
+    let mut boxes: Vec<(i64, f64, f64, f64, &str, &tinker_pdf::TextChar)> = drawn
         .lines()
         .iter()
         .flat_map(|line| line.chars.iter())
@@ -1065,14 +1153,18 @@ fn overprinted(doc: &Document) -> Vec<String> {
             let (x0, _, x1, _) = c.quad.bounds();
             // A hundredth of a point groups a baseline.
             let baseline = (c.origin.1 * 100.0).round() as i64;
-            (baseline, x0, x1, c.size, c.text.as_str())
+            (baseline, x0, x1, c.size, c.text.as_str(), c)
         })
         .collect();
     boxes.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
     boxes
         .windows(2)
         .filter_map(|pair| match pair {
-            [before, after] if before.0 == after.0 && after.1 < before.2 - 0.01 * after.3 => {
+            [before, after]
+                if before.0 == after.0
+                    && after.1 < before.2 - 0.01 * after.3
+                    && !kerned(before.5, after.5) =>
+            {
                 Some(format!(
                     "{:?} from {:.3} to {:.3} under {:?} from {:.3}",
                     before.4, before.1, before.2, after.4, after.1
@@ -1245,8 +1337,16 @@ fn a_standard_14_right_to_left_mark_styled_apart_reads_with_its_letter() {
         pages.first().expect("a page"),
     ))
     .into_owned();
+    // Where the build's faces draw the Hebrew, a glyph of the line may read
+    // otherwise than its letter, and the line is stated run by run, each
+    // element its own text (`paint::Fonts::set_readings`).
+    let stated = if cfg!(feature = "fallback-scripts") {
+        "/ActualText <FEFF05D00020>"
+    } else {
+        "/ActualText <FEFF05D0002005D705B805D5002005D1002E>"
+    };
     assert!(
-        content.contains("/ActualText <FEFF05D0002005D705B805D5002005D1002E>"),
+        content.contains(stated),
         "the line is not stated: {content}"
     );
 }
@@ -1707,10 +1807,19 @@ fn a_standard_14_run_ending_on_a_mark_is_cut_past_half_an_em_as_its_letter_is() 
         ("p { letter-spacing: 0.5001em }", &['e'][..]),
     ] {
         for letter in letters {
+            // A letter the build's own face draws with its mark, as the
+            // `fallback-scripts` faces draw the alpha's, ends where the face's
+            // `GPOS` puts the mark, and keeps to what follows past half an
+            // em (`epub.md`, "A base and its marks").
+            let kept = cfg!(feature = "fallback-scripts") && *letter != 'e';
             for (body, expected) in [
                 (
                     format!("<p>x <b>{letter}\u{301}</b>y z.</p>"),
-                    format!("x \n{letter}\u{301}\ny z.\n"),
+                    if kept {
+                        format!("x \n{letter}\u{301}y z.\n")
+                    } else {
+                        format!("x \n{letter}\u{301}\ny z.\n")
+                    },
                 ),
                 (
                     format!("<p>x <b>{letter}</b>y z.</p>"),
@@ -1797,14 +1906,35 @@ fn a_standard_14_right_to_left_line_at_exactly_half_an_em_reads_whole() {
     };
     for spacing in ["0.4999em", "0.5em", "0.5001em"] {
         let style = format!("p {{ font-family: sans-serif; letter-spacing: {spacing} }}");
+        let shaped = cfg!(feature = "fallback-scripts");
         let pointed = read(&style, KATABA);
-        let plain = read(&style, "\u{628}\u{62A}\u{643}");
+        // Where the build's face shapes the Arabic, a letter's width is its
+        // joining form's, so the twin with no mark is the word's own
+        // letters, and not the three in the other order.
+        let plain = read(
+            &style,
+            if shaped {
+                "\u{643}\u{62A}\u{628}"
+            } else {
+                "\u{628}\u{62A}\u{643}"
+            },
+        );
+        // There a line a reader would cut where a mark ends a text object
+        // states its text, which lists its characters in the text's order,
+        // each on its glyph: the places are compared as a set.
+        let places = |starts: &[f64]| -> Vec<f64> {
+            let mut places = starts.to_vec();
+            if shaped {
+                places.sort_by(f64::total_cmp);
+            }
+            places
+        };
+        let (pointed_at, plain_at) = (places(&pointed.2), places(&plain.2));
         assert!(
-            pointed.2.len() == plain.2.len()
-                && pointed
-                    .2
+            pointed_at.len() == plain_at.len()
+                && pointed_at
                     .iter()
-                    .zip(&plain.2)
+                    .zip(&plain_at)
                     .all(|(a, b)| (a - b).abs() < 1e-9),
             "at `{spacing}` the pointed words are not drawn where the unpointed ones are"
         );
@@ -1865,9 +1995,17 @@ fn a_narrower_pointed_word_breaks_its_line_where_the_unpointed_word_does() {
         pointed.1, plain.1,
         "the pointed paragraph's lines are not the unpointed one's"
     );
+    // Where the build's face draws the Hebrew, a line a reader would read
+    // as more lines than one states its text (`paint::read_as_line`), so the
+    // justified first line reads whole too.
+    let first = if cfg!(feature = "fallback-scripts") {
+        format!("{HET_VAV} cafe naive")
+    } else {
+        format!("{HET_VAV}\ncafe naive")
+    };
     assert_eq!(
         plain.1,
-        format!("{HET_VAV}\ncafe naive\nNguyen q o {HET_VAV}.\n"),
+        format!("{first}\nNguyen q o {HET_VAV}.\n"),
         "the last line does not read as written"
     );
     assert!(
@@ -1889,8 +2027,10 @@ fn a_narrower_pointed_word_breaks_its_line_where_the_unpointed_word_does() {
 /// `284.96400000000006 561.204 Td` — 97 of the review's 1 891 books with no
 /// mark were other bytes, every one of them letter-spaced. The pen moves by
 /// the one sum again, and the round-3 probe's 3 042 books with no mark are
-/// cd407d5's bytes in either build. The overflow font is a default build's.
-#[cfg(not(feature = "bundled-fonts"))]
+/// cd407d5's bytes in either build. The overflow font is a default build's:
+/// a `bundled-fonts` build draws the Greek in its stand-in, and a build with
+/// the `fallback-scripts` faces in Noto Sans.
+#[cfg(not(any(feature = "bundled-fonts", feature = "fallback-scripts")))]
 #[test]
 fn a_letter_spaced_book_with_no_mark_is_written_as_at_cd407d5() {
     let body: String = (0..20)
@@ -2075,9 +2215,18 @@ fn a_run_of_neutrals_opening_a_right_to_left_line_is_drawn_as_typed() {
             Document::open(bytes.clone()).expect("the book opens"),
         );
         let (question, bang) = (drawn_at(&doc, "?"), drawn_at(&doc, "!"));
+        // Where the build's face draws the Hebrew, a run that holds the
+        // neutrals and the word is drawn as the face's run is, its
+        // standard-14 stretch as typed, which the line reads as written; a
+        // run of the neutrals alone is drawn in its level's order there too.
+        let level_order = !cfg!(feature = "fallback-scripts") || body.contains("<i>");
         assert!(
-            bang < question,
-            "{body}: the run is drawn in its level's order, ? rightmost: ? at {question}, ! at {bang}"
+            if level_order {
+                bang < question
+            } else {
+                question < bang
+            },
+            "{body}: the run is not drawn in the order it is held to: ? at {question}, ! at {bang}"
         );
         let text = doc.page(0).expect("a page").text().plain_text();
         assert!(text.contains(&format!("?! {SHALOM}")), "{body}: {text:?}");
@@ -3288,8 +3437,9 @@ const MONO_JUSTIFIED: &str =
 ///   way round" condition (`paint::opens_with_its_word_space`), and the
 ///   ` :-)`, ` #1` and Hebrew monospace ` ?!` slices beside it.
 /// - `5°<i>W</i>.` at `0.5em`: a right-to-left paragraph, which declares its
-///   direction, reads in its structure tree's order; with no `dir` it does
-///   not, and is pinned at what it reads.
+///   direction, reads in its structure tree's order, and with no `dir` so
+///   does the line no drawing reads right, its stated text read on each
+///   element's own glyphs (`text_order::stated_chars`).
 #[test]
 fn a_neutral_beside_a_number_or_a_styled_word_is_drawn_for_its_lines_reading() {
     let mut cases = Vec::new();
@@ -3456,7 +3606,7 @@ fn a_neutral_beside_a_number_or_a_styled_word_is_drawn_for_its_lines_reading() {
             " dir=\"rtl\"",
             Expect::Holds("cons logical whole found apart"),
         ),
-        ("", Expect::Pinned("cons whole found apart")),
+        ("", Expect::Holds("cons logical whole found apart")),
     ] {
         cases.push(Case::both(
             "5°<i>W</i>. word-spaced (fv_extra m/ar/n4/glued)",
@@ -4407,8 +4557,16 @@ fn a_styled_mark_between_letters_the_page_gives_back_as_spaces_reads_as_typed() 
             .chars()
             .filter(|c| !c.is_whitespace())
             .collect();
+        // Where the build's face draws the Adlam, its letters read as
+        // typed too, the line in order.
         let read = if stated {
             reading.text.trim_end() == typed
+        } else if cfg!(feature = "fallback-scripts") {
+            marks
+                == typed
+                    .chars()
+                    .filter(|c| !c.is_whitespace())
+                    .collect::<String>()
         } else {
             marks == "?!25\u{66A}."
         };

@@ -115,6 +115,7 @@ fn request_of<'a>(font: &tinker_pdf_svg::TextStyle, families: &'a [FontFamily]) 
         // the size as `font-optical-sizing`'s initial value asks.
         variations: &[],
         optical_sizing: FontOpticalSizing::Auto,
+        language: None,
     }
 }
 
@@ -1776,7 +1777,10 @@ fn draw_text(
                 // shaper's own advance came to: the book was paginated with
                 // these numbers and a second answer here would put SVG text
                 // and book text on two different grids.
-                pen += metrics.measure(slice, &request);
+                pen += slice
+                    .chars()
+                    .map(|ch| metrics.advance_in_face(chosen, ch, &request))
+                    .sum::<f64>();
             }
             Chosen::Standard(_) => {
                 pen += draw_coded(out, fonts, metrics, &request, chosen, slice, pen);
@@ -1862,7 +1866,7 @@ fn draw_coded(
     // so what follows starts a string of its own at the pen.
     let mut after_placed = false;
     for ch in text.chars() {
-        let advance = metrics.advance(ch, request);
+        let advance = metrics.advance_in_face(chosen, ch, request);
         let mark = bidi_class(ch) == BidiClass::NSM;
         let placed = base
             .filter(|_| mark && advance == 0.0)
@@ -1976,6 +1980,7 @@ fn note_nodes(nodes: &[Node], fonts: &mut Fonts<'_>) {
             // As [`request_of`] asks, so the instance noted is the one drawn.
             variations: Vec::new(),
             optical_sizing: FontOpticalSizing::Auto,
+            language: None,
             paragraph_rtl: Some(false),
             paragraph: 0,
             embeddings: Default::default(),

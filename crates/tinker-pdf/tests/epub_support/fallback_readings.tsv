@@ -1,0 +1,184 @@
+# The reading of each case `epub_support::reading` checks that a build whose
+# `fallback-scripts` faces draw its scripts reads otherwise than the default
+# build, pinned exactly (`Case::expect`, `Expect::Drawing`): the case's name,
+# its key (`Case::key`), the verdicts that hold, and the glyphs drawn over
+# others. A glyph drawn over another is a pair the face's own `GPOS` kerns,
+# or a transform's own painting; a case that does not read whole breaks its
+# line at an opportunity the faces' widths reach.
+25، <b><i>W</i></b> at 0.75em, he (H2-7e)	cee23b4787b1cf9e	cons logical whole found	1
+25٪ <b>W</b> at 1em, dir-less (H3)	8a914c6823046435	cons logical whole found	1
+25٪ <b>W</b> at 1em, the word after (H4(1))	b40966ce5de9058b	cons logical whole found	1
+25٪ <b>W</b> at 1em, the word after, dir-less (H4(1))	6e39b637e17565df	cons logical whole found	1
+5°<i>W</i>. word-spaced (fv_extra m/ar/n4/glued)	0ee8fd1b82dbce5d	cons logical whole found	3
+5°<i>W</i>. word-spaced (fv_extra m/ar/n4/glued)	0f387d235eb814a9	cons logical whole found	3
+Adlam (hunt, as at every tree)	b52ba1895b8c1905	cons logical whole found apart	0
+Arabic numbers each closed by a LEFT-TO-RIGHT MARK, right to left	208d1b683b4c748c	cons logical whole found	3
+Arabic prose under scaleX(3), letter-spaced by 0.3em (the rules, f6 sweep)	faaec8b0d033a643	cons logical whole found	1
+Arabic with LRE and RLE embeddings, no dir, at word-spacing: 1em	fbf45bb93a22e3e0	cons logical whole found	3
+Hebrew with LRE and RLE embeddings, no dir	365bf7031a9da4d0	cons logical whole found	4
+Hebrew with ZERO WIDTH JOINERs at a word space, justified	e74b3c63e6b6e568	cons logical whole	5
+a Greek cell before a pointed Hebrew one (H2)	5f996baa84b4bb7c	cons logical whole found	1
+a Latin or Greek cell touching an Arabic one (R1-TABLECOST's cost)	866390fff7c2f20a	cons logical whole found	2
+a Latin or Greek cell touching an Arabic one (R1-TABLECOST's cost)	a1b61e83637bf9a0	cons logical whole found	2
+a bdi of Latin with Hebrew in it in a Hebrew paragraph at 1em (V5)	cbada99d09e10860	cons logical whole found	1
+a bold 1 234 in a dir-less Arabic line (guard)	600eca8a8c71fe9f	cons logical whole found	1
+a dir-less Arabic paragraph's styled ?! in an inline block widened by scaleX(2) (pinned)	0c2935ea998c2ef6	cons logical whole found	10
+a dir-less Arabic paragraph's styled ?! in an inline block widened by scaleX(2) (pinned)	22b72d96d3b6798c	cons logical whole found	10
+a dir-less Arabic paragraph's styled ?! in an inline block widened by scaleX(2) (pinned)	23407ddc7df7cf0e	cons logical whole found	10
+a dir-less Arabic paragraph's styled ?! in an inline block widened by scaleX(2) (pinned)	2cdfda8333f1bfcd	cons logical whole found	10
+a dir-less Arabic paragraph's styled ?! in an inline block widened by scaleX(2) (pinned)	3364c03aea62a1a1	cons logical whole found	10
+a dir-less Arabic paragraph's styled ?! in an inline block widened by scaleX(2) (pinned)	53c4112ca4213544	cons logical whole found	10
+a dir-less Arabic paragraph's styled ?! in an inline block widened by scaleX(2) (pinned)	879e9cc57219c2b0	cons logical whole found	10
+a dir-less Arabic paragraph's styled ?! in an inline block widened by scaleX(2) (pinned)	a7fbce1ee2ae430d	cons logical whole found	10
+a dir-less Arabic paragraph's styled ?! in an inline block widened by scaleX(2) (pinned)	af6dd8194544327a	cons logical whole found	10
+a dir-less Arabic paragraph's styled ?! in an inline block widened by scaleX(2) (pinned)	bcf55436523d2d11	cons logical whole found	10
+a dir-less Arabic paragraph's styled ?! in an inline block widened by scaleX(2) (pinned)	cf921e1c3db598ce	cons logical whole found	10
+a dir-less Arabic paragraph's styled ?! in an inline block widened by scaleX(2) (pinned)	d9524009b9f11829	cons logical whole found	10
+a dir-less Arabic paragraph's styled ?! in an inline block widened by scaleX(2) (pinned)	d9db6a50f4820f62	cons logical whole found	10
+a dir-less Arabic paragraph's styled ?! in an inline block widened by scaleX(2) (pinned)	dde74571ac493da5	cons logical whole found	10
+a dir-less Arabic paragraph's styled ?! in an inline block widened by scaleX(2) (pinned)	e4b5433a8555f212	cons logical whole found	10
+a dir-less Hebrew line of 1 234، under scaleX(2) at 0.6em	77950cbbd0379d9f	cons logical whole found	1
+a dir-less Hebrew paragraph with inline blocks under scaleX(0.5) at 0.6em (guard)	25b3046c1742a188	cons logical whole found	2
+a dir-less paragraph ending ٦٠., its own first letter at code 32	e749cd0c230276d7	cons logical whole found	1
+a dir-less paragraph's styled ?! in an inline block squeezed by scaleX(sx)	1e35e2f3bd951292	cons logical whole found	1
+a dir-less paragraph's styled ?! in an inline block squeezed by scaleX(sx)	3c4bd48d1c4b34d5	cons logical whole found	1
+a dir-less paragraph's styled ?! in an inline block squeezed by scaleX(sx)	40e910640418a67e	cons logical whole found	1
+a dir-less paragraph's styled ?! in an inline block squeezed by scaleX(sx)	42466072502ed083	cons logical whole found	1
+a dir-less paragraph's styled ?! in an inline block squeezed by scaleX(sx)	487b660bb070ef75	cons logical whole found	1
+a dir-less paragraph's styled ?! in an inline block squeezed by scaleX(sx)	5c6f736400ab7a0e	cons logical whole found	1
+a dir-less paragraph's styled ?! in an inline block squeezed by scaleX(sx)	60e9c1bf98ae3949	cons logical whole found	1
+a dir-less paragraph's styled ?! in an inline block squeezed by scaleX(sx)	67b503a33d896061	cons logical whole found	1
+a dir-less paragraph's styled ?! in an inline block squeezed by scaleX(sx)	6ae7023ac9559362	cons logical whole found	1
+a dir-less paragraph's styled ?! in an inline block squeezed by scaleX(sx)	7c8b8cef93bf5852	cons logical whole found	1
+a dir-less paragraph's styled ?! in an inline block squeezed by scaleX(sx)	bf6e7304b16a352e	cons logical whole found	1
+a dir-less paragraph's styled ?! in an inline block squeezed by scaleX(sx)	c10c09c60c6e545f	cons logical whole found	1
+a dir-less paragraph's styled ?! in an inline block squeezed by scaleX(sx)	d2be08bb85a65615	cons logical whole found	1
+a dir-less paragraph's styled ?! in an inline block squeezed by scaleX(sx)	e2817e8fb25cc277	cons logical whole found	1
+a dir-less paragraph's styled ?! in an inline block squeezed by scaleX(sx)	e3ce73a8d7bce49d	cons logical whole found	1
+a dir-less paragraph's styled ?! in an inline block squeezed by scaleX(sx)	ef237bd3ba11845e	cons logical whole found	1
+a dir-less paragraph's styled ?! in an inline block squeezed by scaleX(sx)	f6ba16dd99c9de62	cons logical whole found	1
+a dir-less paragraph's styled ?! in an inline block squeezed by scaleX(sx)	fb51b3dcd6f2cb2a	cons logical whole found	1
+a right-to-left table's أصبحنا نعرف cells (CR3)	4d949668a8128232	cons logical whole found	2
+a right-to-left table's أصبحنا نعرف cells (CR3)	69a97af43a2423f4	cons logical whole found	2
+a right-to-left table's أصبحنا نعرف cells (CR3)	ca8e48bc9b0d4007	cons logical whole found	2
+a right-to-left table's أصبحنا نعرف cells (CR3)	f0f9243abee8cef9	cons logical whole found	2
+a run of stops opening a line after a break, no spacing (H6, PRICE-RESIDUAL)	0ffa4f4f326834a1	cons logical whole found	1
+a run of stops opening a line after a break, no spacing (H6, PRICE-RESIDUAL)	1a61046ad793497c	cons logical whole found	1
+a run of stops opening a line after a break, no spacing (H6, PRICE-RESIDUAL)	2ef8773fa5c2368a	cons logical whole found	1
+a run of stops opening a line after a break, no spacing (H6, PRICE-RESIDUAL)	581a6bf46c092ba8	cons logical whole found	1
+a run of stops opening a line after a break, no spacing (H6, PRICE-RESIDUAL)	6995c9c4f3928dbf	cons logical whole found	1
+a run of stops opening a line after a break, no spacing (H6, PRICE-RESIDUAL)	6c2728424a2cd487	cons logical whole found	1
+a run of stops opening a line after a break, no spacing (H6, PRICE-RESIDUAL)	dd29d9c86fd68479	cons logical whole found	1
+a run of stops opening a line after a break, no spacing (H6, PRICE-RESIDUAL)	fdcded4ec99bed52	cons logical whole found	1
+a run of stops opening a line after a break, word-spaced (H6, PRICE-RESIDUAL)	015dd63a73a2360f	cons logical whole found	1
+a run of stops opening a line after a break, word-spaced (H6, PRICE-RESIDUAL)	0233e5632204e2ee	cons logical whole found	1
+a run of stops opening a line after a break, word-spaced (H6, PRICE-RESIDUAL)	0b19e8b45575f891	cons logical whole found	1
+a run of stops opening a line after a break, word-spaced (H6, PRICE-RESIDUAL)	1d6c83075c639867	cons logical whole found	1
+a run of stops opening a line after a break, word-spaced (H6, PRICE-RESIDUAL)	2deffc5946318b73	cons logical whole found	1
+a run of stops opening a line after a break, word-spaced (H6, PRICE-RESIDUAL)	3834e5cf7bdde249	cons logical whole found	1
+a run of stops opening a line after a break, word-spaced (H6, PRICE-RESIDUAL)	3d18c1da09a234ec	cons logical whole found	1
+a run of stops opening a line after a break, word-spaced (H6, PRICE-RESIDUAL)	79321e3a5f1de822	cons logical whole found	1
+a run of stops opening a line after a break, word-spaced (H6, PRICE-RESIDUAL)	b735efdadb652ed7	cons logical whole found	1
+a run of stops opening a line after a break, word-spaced (H6, PRICE-RESIDUAL)	d0163853f3711038	cons logical whole found	1
+a run of stops opening a line after a break, word-spaced (H6, PRICE-RESIDUAL)	eec4c5a652582faa	cons logical whole found	1
+a run of stops opening a line after a break, word-spaced (H6, PRICE-RESIDUAL)	f4e2a20efeeb6e1a	cons logical whole found	1
+a run that mixes the stops opening a line after a break, no spacing (H6)	0bc23474ca99423a	cons logical whole found	1
+a run that mixes the stops opening a line after a break, no spacing (H6)	62f3be1221acc1f7	cons logical whole found	1
+a run that mixes the stops opening a line after a break, no spacing (H6)	688766b391e4c4be	cons logical whole found	1
+a run that mixes the stops opening a line after a break, no spacing (H6)	f7d2de84978c7b83	cons logical whole found	1
+a sign after European digits before a bold word at 1em	a3a05f468161a75a	cons logical whole found	1
+a sign after European digits before a bold word under scaleX(1.4) (V1, since round 5)	895387a59bbeb1b4	cons logical whole found	1
+a sign after a number opening a wrapped Arabic line (hunt H1)	3db3549470e9e2ee	cons logical found apart	0
+a styled ... glued to a word (hunt H4)	4e3944552dcc0a3c	cons logical whole found	1
+a styled ?! glued to a word, a Syriac caption (H2-1)	3939373cf0d28c50	cons logical whole found	2
+a styled ?! glued to an Arabic word under scaleX(2) (V1)	48c43c87baf6510d	cons logical whole found	1
+a styled ?! glued to the word after it (hunt H3)	2dc8acd4d9ae09ff	cons logical found apart	0
+a styled ?! glued to the word after it, he (hunt H3)	c641739cde6c70e8	cons logical found apart	0
+an Arabic paragraph after a generated § at 0.6em (V5)	29ef44c6301c4133	whole found	1
+an Armenian word an inline block cuts (H2-3)	c9ec17d8561b5135	cons logical	1
+an abc (x). cell touching a right-to-left one (R1-TABLECOST)	2a16e0b630445e96	cons logical whole found	2
+an inline word-spacing span cutting a word (CR1)	25d0b71f085e7037	cons logical whole found	3
+breadth A an/dot	1ac04f431b33f466	cons logical whole found	2
+breadth A an/dot	c0fb1788bcb163c6	cons logical whole found	2
+breadth A en/dot	d5ec4b72f8142d5e	cons logical whole found	2
+dir-less (W) W ending several marks, ar (V1)	304509bca0aa8f37	cons logical whole found	1
+dir-less (W) W ending several marks, ar (V1)	3244133823555020	cons logical whole found	1
+dir-less (W) W ending several marks, ar (V1)	59694bd6a9f33ba2	cons logical whole found	1
+dir-less (W) W ending several marks, ar (V1)	8c9a2efe9ff0938a	cons logical whole found	1
+dir-less (W) W ending several marks, ar (V1)	8ce9a2fddd9905c3	cons logical whole found	1
+dir-less (W) W ending several marks, ar (V1)	d5c2c2a219aa816c	cons logical whole found	1
+dir-less (W) W ending several marks, ar (V1)	e89f4b1d82c35dec	cons logical whole found	1
+dir-less (W) W ending several marks, ar (V1)	f56d66b4f43f40f4	cons logical whole found	1
+dir-less (abc W) W ending a stop outside the rule's, he (H2-7d)	1f24acb4918fa125	cons logical whole found	2
+dir-less (abc W) W ending a stop outside the rule's, he (H2-7d)	8ceed88dc10e6484	cons logical whole found	2
+dir-less (abc W) W ending a stop outside the rule's, he (H2-7d)	9497339b0cf7ad1a	cons logical whole found	2
+ofscripts hen/prose/nat	5a46f0397bdc3413	cons logical whole found	3
+ofscripts hen/prose/nat	88073df616864de7	cons logical whole found	3
+ofscripts hen/prose/nat, monospace, justified (conserved at 56dfd93 only)	c2ffcbeb16d3fb83	cons logical whole found	3
+ofscripts hen/prose/nat, monospace, justified (conserved at 56dfd93 only)	ff8a2da1b63e49cf	cons logical whole found	3
+one under a half turn at 1em (guard; whole by the tie of a glyph three ems back)	72223fe91edc257a	cons logical whole found	1
+price !! after a break, ar (CR2, F6)	dd84157c2c816166	cons logical whole found	1
+price ". after a break, he (CR2, F6)	82895afa6a5d5826	cons logical whole found	1
+price ". after a soft wrap, he (CR2)	627f158b22d4761a	cons logical found	1
+price … after a break, ar (the ellipsis the owner named)	b6240809ec758b86	cons logical whole found	1
+price, before styled brackets under word spacing (PRICE-RESIDUAL)	314618cd6d601881	cons logical whole found	3
+price, before styled brackets under word spacing (PRICE-RESIDUAL)	57c8139e0fbe2a99	cons logical whole found	1
+price, before styled brackets under word spacing (PRICE-RESIDUAL)	71528ececf3f935c	cons logical whole found	3
+price, before styled brackets under word spacing (PRICE-RESIDUAL)	8b688afa36889759	cons logical whole found	1
+price, before styled brackets under word spacing (PRICE-RESIDUAL)	8c5e2a761cd49a04	cons logical whole found	1
+price, before styled brackets under word spacing (PRICE-RESIDUAL)	97e54bfff98cdde2	cons logical whole found	1
+price, before styled brackets under word spacing (PRICE-RESIDUAL)	a8da7db4696d3fe2	cons logical whole found	1
+price, before styled brackets under word spacing (PRICE-RESIDUAL)	aa9963a3dc41f6c1	cons logical whole found	3
+price, before styled brackets under word spacing (PRICE-RESIDUAL)	c29c275a42c84a04	cons logical whole found	1
+price, before styled brackets under word spacing (PRICE-RESIDUAL)	c81a402c6bb7cf47	cons logical whole found	1
+price, before styled brackets under word spacing (PRICE-RESIDUAL)	eeb5d877a44bcfb4	cons logical whole found	1
+price, before styled brackets under word spacing (PRICE-RESIDUAL)	f2e41b04a4981a99	cons logical whole found	1
+styled neutrals glued on both sides (V2)	29d266358ef75d26	cons logical whole found	2
+styled neutrals glued on both sides (V2)	3bfc91af65268449	cons logical whole found	4
+styled neutrals glued on both sides (V2)	46c308f648cebe1e	cons logical whole found	1
+styled neutrals glued on both sides (V2)	63d7ddfa01fa1e82	cons logical whole found	4
+styled neutrals glued on both sides (V2)	80903b9d612d6ba7	cons logical whole found	2
+styled neutrals glued on both sides (V2)	e25f11d0d64c74b7	cons logical whole found	1
+styled neutrals glued to a word, word-spaced (hunt gaps, H4 and CR1)	0f1d95ae6445d3f2	cons logical whole found	1
+styled neutrals glued to a word, word-spaced (hunt gaps, H4 and CR1)	1434c8272d32ea02	cons logical whole found	1
+styled neutrals glued to a word, word-spaced (hunt gaps, H4 and CR1)	28e5a80ecf3fbe22	cons logical whole found	1
+styled neutrals glued to a word, word-spaced (hunt gaps, H4 and CR1)	485e6e9be281ca48	cons logical whole found	1
+styled neutrals glued to a word, word-spaced (hunt gaps, H4 and CR1)	8674391a2ef7f808	cons logical whole found	1
+styled neutrals glued to a word, word-spaced (hunt gaps, H4 and CR1)	8c67c28569d821e9	cons logical whole found	1
+styled neutrals glued to a word, word-spaced (hunt gaps, H4 and CR1)	8e06a50123f95f91	cons logical whole found	1
+styled neutrals glued to a word, word-spaced (hunt gaps, H4 and CR1)	9eb034883bbc2f0c	cons logical whole found	1
+styled neutrals glued to a word, word-spaced (hunt gaps, H4 and CR1)	aeb896618c6af161	cons logical whole found	1
+styled neutrals glued to a word, word-spaced (hunt gaps, H4 and CR1)	e5a42373faeaf079	cons logical whole found	1
+styled neutrals glued to a word, word-spaced (hunt gaps, H4 and CR1)	ea7dc8b7d86bace9	cons logical whole found	1
+styled neutrals glued to a word, word-spaced (hunt gaps, H4 and CR1)	fa0553a502fbd061	cons logical whole found	1
+the punctuation shape at 0.6em unturned (the rotate(12deg) row's twin)	1aae589015f24b6d	cons logical whole found	1
+the punctuation shape at line-height 0.6	ad92c40bfc1879a0	cons logical whole found	1
+the punctuation shape under a transform at 0.6em (f6 sweep)	673e680ae5576db4	cons logical whole found	1
+the punctuation shape under a transform at 0.6em (f6 sweep)	f7f9457f3be45f14	cons logical whole found	7
+the punctuation shape with no dir under a transform at 0.6em (f6 sweep)	7852835e4515145b	cons logical whole found	9
+the punctuation shape with no dir under a transform at 0.6em (f6 sweep)	91b8a0a6b00f7f32	cons logical whole found	7
+the punctuation shape with no dir under a transform at 0.6em (f6 sweep)	b0236a1beca8d9c8	cons logical whole found	7
+the punctuation shape with no dir under a transform at 0.6em (f6 sweep)	b2bd8813a7f36778	cons logical whole found	7
+the punctuation shape with no dir under a transform at 0.6em (f6 sweep)	e5cc7957edf6bfa4	cons logical whole found	7
+the same at 1em (V5)	c75f85c179f60940	whole found	1
+the same at 1em (guard)	30361cd3b2bab241	cons logical whole found	2
+the same at word-spacing: 1em	c8956a572c2f2cb1	cons logical whole found	4
+the same unturned (the guard's twin)	a3a05f468161a75a	cons logical whole found	1
+the same unturned (the half turn's twin)	1580fd0ad61983b4	cons logical whole found	1
+the same with no dir (V1's class, in either build)	07891cadb1240015	cons logical whole found	1
+the same, right to left (guard)	344d533a1dd1bf97	cons logical whole found	1
+three such sentences under a half turn at 1em (as unturned; the 25٪ line read alone)	e29d928756988054	cons logical whole found	1
+two such sentences at 1em	ed48848509c4bb39	cons logical whole found	1
+two touching right-to-left cells, no dir, Arabic (V3)	66b5aa7c1900cbe1	cons logical whole found	1
+ש, then a dir-less paragraph ending 60.	7a247069d3b99efa	cons logical whole found	1
+ש, then a dir-less paragraph ending no number (control)	d2bc8755c6cda0e6	cons logical whole found	1
+ש, then a dir-less paragraph ending ٦٠.	d04879f2b32422ee	cons logical whole found	1
+ש, then a dir-less paragraph ending ٦٠:	4e8351c4832be58a	cons logical whole found	1
+ש, then a dir=ltr paragraph ending ٦٠.	23f23a5530b938fe	cons logical whole found	1
+٥٪ <b>W</b> once, dir-less, word-spaced (V3)	281d09d0f128442b	cons logical whole found	1
+٥٪ <b>W</b> three times, dir-less, word-spaced (V3)	850095e30d5b7ce2	cons logical whole found	2
+﴾٢٥﴿ <b>W</b> after a break, he (H2-4)	d66fdb72fd9d5e03	cons logical whole found	2
+﴾٢٥﴿ <b>W</b> at 0.5em (guard)	3631bfa3e9d6a2b8	cons logical whole found	1
+﴾٢٥﴿ <b>W</b> at 0.75em (H2-4)	c836c7f842aacff7	cons logical whole found	1
+﴾٢٥﴿ <b>W</b> at 1em (H2-4)	eb88c975fd41abd2	cons logical whole found	1
+﴾٢٥﴿ <b>W</b>. at 0.75em (guard)	33b07dda6ee218a2	cons logical whole found	1
