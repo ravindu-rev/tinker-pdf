@@ -32,6 +32,27 @@ bundled-fonts = ["tinker-pdf-font/bundled-fonts", "cjk-fonts"]
 # (`docs/design/fallback-faces.md`). Off by default for ruling 19's reason:
 # they are an opt-in profile's data, the wasm CJK profile's.
 cjk-fonts = ["tinker-pdf-font/cjk-fonts"]
+# The fallback faces of every script, emoji, mathematics, music and symbols,
+# a feature a group (`docs/design/fallback-faces.md`, "Every script, emoji,
+# mathematics, music and symbols"), each `tinker-pdf-font`'s of the name, and
+# `fallback-fonts` all seven. Off by default, and `bundled-fonts` turns none
+# of them on, for ruling 19's reason: each group is an opt-in profile's data.
+fallback-scripts = ["tinker-pdf-font/fallback-scripts"]
+fallback-scripts-limited = ["tinker-pdf-font/fallback-scripts-limited"]
+fallback-scripts-historic = ["tinker-pdf-font/fallback-scripts-historic"]
+fallback-emoji = ["tinker-pdf-font/fallback-emoji"]
+fallback-math = ["tinker-pdf-font/fallback-math"]
+fallback-music = ["tinker-pdf-font/fallback-music"]
+fallback-symbols = ["tinker-pdf-font/fallback-symbols"]
+fallback-fonts = [
+  "fallback-scripts",
+  "fallback-scripts-limited",
+  "fallback-scripts-historic",
+  "fallback-emoji",
+  "fallback-math",
+  "fallback-music",
+  "fallback-symbols",
+]
 # The eight vendored hyphenation dictionaries `hyphens: auto` breaks words by
 # (`tinker_pdf_layout::hyphenate`, docs/design/hyphenation.md). Off by default
 # for ruling 19's reason: they are locale data, an opt-in profile's; without

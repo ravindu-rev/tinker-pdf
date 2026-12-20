@@ -8,9 +8,11 @@ on one command line, which passes Windows's limit (os error 206); clippy; the
 workspace's tests; the determinism and shaping fingerprints, with the lines
 that say they ran, the determinism ones again with `hyphenation`, whose page
 needs the dictionaries; the font crate and the facade without default features;
-the facade with `bundled-fonts`, and its clippy; the eight examples, each
-with the line it must print; and `xtask check`. CI runs the test gates alone,
-on pull requests (`.github/workflows/ci.yml`). Name gates to run only those.
+the facade with `bundled-fonts`, and its clippy; the fallback faces' tests
+with `fallback-fonts`, the font crate's and the facade's, and their clippy;
+the eight examples, each with the line it must print; and `xtask check`. CI
+runs the test gates alone, on pull requests (`.github/workflows/ci.yml`). Name
+gates to run only those.
 
 Each gate's whole output goes to `target/gates/<gate>.log`. The screen gets
 one line per gate, ok or FAIL with its time and, for tests, the counts; a
@@ -75,6 +77,13 @@ GATES = [
     ('bundled-fonts', [(['cargo', 'test', '-p', 'tinker-pdf', '--features', 'bundled-fonts'], [], False)]),
     ('clippy-bundled-fonts', [(['cargo', 'clippy', '-p', 'tinker-pdf', '--features', 'bundled-fonts', '--all-targets',
                                 '--', '-D', 'warnings'], [], False)]),
+    ('fallback-fonts', [(['cargo', 'test', '-p', 'tinker-pdf-font', '--lib', '--features', 'fallback-fonts'], [], False),
+                        (['cargo', 'test', '-p', 'tinker-pdf', '--features', 'fallback-fonts', '--test', 'fallback_tables'],
+                         [], False)]),
+    ('clippy-fallback-fonts', [(['cargo', 'clippy', '-p', 'tinker-pdf-font', '--features', 'fallback-fonts',
+                                 '--all-targets', '--', '-D', 'warnings'], [], False),
+                                (['cargo', 'clippy', '-p', 'tinker-pdf', '--features', 'fallback-fonts', '--all-targets',
+                                  '--', '-D', 'warnings'], [], False)]),
     ('examples', [(['cargo', 'run', '-p', 'tinker-pdf', '--example', name], [re.escape(line)], True)
                   for name, line in EXAMPLES]),
     ('xtask', [(['cargo', 'run', '-p', 'xtask', '--', 'check'], [], False)]),

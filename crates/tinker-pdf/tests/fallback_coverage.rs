@@ -16,11 +16,14 @@
 //!
 //! # Fetched, never committed
 //!
-//! The candidates are fetched once into a directory of the operator's, from
-//! the upstreams the design names, and `TINKER_FALLBACK_FACES` names it;
-//! nothing of them reaches the tree until FT-02.4 vendors a face (ruling 18).
-//! A candidate's WOFF2 form, made by the reference encoder outside the
-//! engine, is read from the same directory under its stem with `.woff2`.
+//! The candidates are fetched once, as published, into a directory of the
+//! operator's, from the upstreams the design names, and
+//! `TINKER_FALLBACK_FACES` names it; the published files never reach the
+//! tree. The faces the groups carry are vendored as their WOFF2 forms, in
+//! their groups' crates, which `fallback_tables.rs` beside this file holds to
+//! the published faces (ruling 18). A candidate's WOFF2 form, made by the
+//! reference encoder outside the engine, is read from the same directory
+//! under its stem with `.woff2`.
 //! Without the variable, or with one naming no directory, the census prints
 //! [`SKIPPED`]; with it, [`RAN`] and its four tables, a candidate the
 //! directory lacks marked absent.

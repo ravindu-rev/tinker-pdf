@@ -8,9 +8,11 @@ policy: that is an operating-system dependency `wasm32-unknown-unknown` does
 not have. It bundles no font programs **by default** either — a face is a
 licensing decision, and the host that has one supplies it — but the
 `bundled-fonts` feature carries twelve Liberation faces for the host that has
-none, and `cjk-fonts`, which it turns on, four CJK fallback faces for the
-registry's CJK collections. A document that embeds its fonts needs nothing
-else; one that does not
+none, `cjk-fonts`, which it turns on, four CJK fallback faces for the
+registry's CJK collections, and the seven fallback groups' features, which
+`fallback-fonts` turns on together, the fallback faces of every script,
+emoji, mathematics, music and symbols. A document that embeds its fonts needs
+nothing else; one that does not
 draws no text without a host-supplied [`FontProvider`](#api), and the gap is
 reported, never silent.
 
@@ -1812,6 +1814,37 @@ through `woff.rs` on its region's first request and shared after
 (`tinker_pdf_font::bundled::cjk_face`). Every table a file unpacks to is the
 published face's but the three WOFF2 §5 changes, and the faces keep the name
 their licence reserves.
+
+**The fallback faces.** Seven features, off by default and turned on by
+none but `fallback-fonts`, which turns on all seven — `bundled-fonts` turns
+on none of them — each carry one group of the Noto faces the fallback lookup
+below draws a character with ([design/fallback-faces.md](../design/fallback-faces.md),
+"The candidates" and "The class groups"):
+
+| Feature | The faces it carries |
+| --- | --- |
+| `fallback-scripts` | a face for each of UAX #31's Recommended Scripts but `Common`, `Inherited` and the CJK scripts |
+| `fallback-scripts-limited` | a face for each of its Limited Use Scripts but Bopomofo |
+| `fallback-scripts-historic` | a face for each of its Excluded Scripts that an admitted face covers |
+| `fallback-emoji` | Noto Emoji, a monochrome outline face |
+| `fallback-math` | Noto Sans Math, the mathematics candidate FT-02.2's census chose |
+| `fallback-music` | Noto Music and Noto Znamenny Musical Notation |
+| `fallback-symbols` | Noto Sans Symbols, Symbols 2, Mayan Numerals, Indic Siyaq Numbers and Ottoman Siyaq |
+
+Each group's faces are the census's, each group's bytes are its `group` row
+(`fallback_coverage.tsv`), and each group is the only data of a crate of its
+own, `tinker-pdf-font-fallback-scripts` and its six siblings, so a build
+carries a group whole or not at all, each an opt-in profile's data (ruling
+19). Each face is stored as WOFF2, the reference encoder's, and made ready once a
+process: decoded through `woff.rs` on the face's first request and shared
+after (`tinker_pdf_font::bundled::fallback_face`, asked by the family the
+lookup names; `fallback_faces` lists the faces a build carries). Every table
+a file unpacks to is the published face's — `glyf` and `loca` by every glyph
+they give, since WOFF2 §5.1 rebuilds them — but `head`'s flags and
+`checkSumAdjustment`, the two WOFF2 §5 changes the files show, and no face
+names a reserved font name. The facade forwards all eight features, and
+neither the producing nor the reading path asks the faces: a build with them
+renders what a build without them renders.
 
 **The fallback lookup** (`fallback.rs`,
 [design/fallback-faces.md](../design/fallback-faces.md), "The lookup") takes a
@@ -3823,6 +3856,22 @@ corpora already vendored here. So every name stays on the list.
   `a_cjk_request_is_answered_by_no_latin_face`,
   `a_collection_of_no_region_falls_to_the_latin_families` and
   `without_the_latin_faces_only_a_cjk_request_is_answered`.
+- The fallback faces, with each group's feature or `fallback-fonts`:
+  `bundled.rs`'s `every_fallback_face_is_compiled_in_once_and_reads` — the
+  groups the features turn on, in order, each face WOFF2, no family, file or
+  file's bytes repeated, each unpacking to a TrueType sfnt with every table
+  it draws by and a character its `cmap` maps to an outline —,
+  `each_fallback_face_is_made_ready_once`, a count over many requests from
+  several threads, and `a_family_the_build_does_not_carry_is_no_face`;
+  `crates/tinker-pdf/tests/fallback_tables.rs`'s
+  `each_group_carries_the_census_faces`, each group's faces and bytes the
+  census's, `each_fallback_face_hashes_to_the_sha256_thirdparty_records` and
+  `each_fallback_face_holds_every_table_of_the_published_face`, every table
+  but `glyf` and `loca` held to the published face's and those two by every
+  glyph, through the record `fallback_tables.tsv`, held whole by
+  `the_record_is_whole` and to the published faces by
+  `the_record_is_the_published_faces`, `RAN`/`SKIPPED`; and `xtask`'s
+  `each_fallback_face_crate_publishes_its_faces_under_the_ceiling`.
 - `crates/tinker-pdf/tests/fallback_coverage.rs` — the census FT-02's faces
   are priced with ([design/fallback-faces.md](../design/fallback-faces.md)),
   `#[ignore]`d, printing `RAN`/`SKIPPED`: each candidate's characters of each

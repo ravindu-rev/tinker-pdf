@@ -517,10 +517,11 @@ A reported script's character is not drawn from any face: the page reports
 font's own `.notdef`, as an unreached glyph is. The tables below give each
 script's side.
 
-**The candidates.** Each is fetched once to be measured and never committed
-until FT-02.4 vendors it, and each carries `OFL-1.1`, which `deny.toml`
-admits (H-91 ratifies the entry; ruling 18). Every face of the three script
-tables is its family's Regular as the Noto project publishes it,
+**The candidates.** Each carries `OFL-1.1`, which `deny.toml` admits (H-91
+ratifies the entry; ruling 18). Each a group carries is vendored, as WOFF2,
+in its group's crate (below), and the one candidate no group carries, STIX
+Two Math, is fetched to be measured and never committed. Every face of the
+three script tables is its family's Regular as the Noto project publishes it,
 [notofonts/notofonts.github.io](https://github.com/notofonts/notofonts.github.io)
 at `3460ae9`, `fonts/<Family>/unhinted/ttf/<Family>-Regular.ttf`, its
 family's sans-serif face, or its serif face where the family has no sans.
@@ -723,17 +724,22 @@ seven groups on; `bundled-fonts` turns none of them on, so the bundled
 profile grows by FT-01's faces alone.
 
 **The storage form, and where the faces live.** As FT-01's: WOFF2, the
-reference encoder's, named with its version in each face's provenance, made
-ready once a process behind a `OnceLock` on its first request. The test that
-holds each file to its published face (`crates/tinker-pdf/tests/cjk_faces.rs`
-is FT-01's) holds every table but `glyf` and `loca` byte for byte, and those
-two by the outlines they give each glyph: WOFF2 §5.1 transforms `glyf`, and
-its reconstruction need not be the published bytes. No Noto face names a
-reserved font name, so the transform changes no name. Each group is a data
-crate of its own, `tinker-pdf-font-fallback-<group>`, split into numbered
-crates where its faces pass `CRATES_IO_CEILING`, each holding whole faces and
-their licences, an edge for `cargo xtask dag` and a manifest for `cargo xtask
+reference encoder's, named with its version in each face's provenance
+(`THIRDPARTY.md`), made ready once a process behind a `OnceLock` on its first
+request (`tinker_pdf_font::bundled::fallback_face`, by the family the lookup
+names). The test that holds each file to its published face,
+`crates/tinker-pdf/tests/fallback_tables.rs` beside FT-01's `cjk_faces.rs`,
+holds every table but `glyf` and `loca` byte for byte, and those two by every
+glyph they give, as the engine's `glyf` reader reads it, through its record
+`fallback_tables.tsv`: WOFF2 §5.1 transforms `glyf`, and its reconstruction
+need not be the published bytes. No Noto face names a reserved font name, so
+the transform changes no name. Each group is a data crate of its own,
+`tinker-pdf-font-fallback-<group>`, holding its faces whole and their
+licence, with an edge for `cargo xtask dag` and a manifest for `cargo xtask
 versions`, depended on by `tinker-pdf-font` through the group's feature.
+Every group's faces are under `CRATES_IO_CEILING`, which `release.rs`'s
+`each_fallback_face_crate_publishes_its_faces_under_the_ceiling` holds, so no
+group is split into numbered crates.
 
 **The features and the profiles.** Each group's feature is declared in
 `tinker-pdf-font`, forwarded by the facade and by `bindings/js`, and is a wasm
@@ -846,6 +852,6 @@ reported ones.
 | A script the reading path draws unshaped draws wrongly after all | The rule is read from the vendored properties and errs toward reporting; a script found wrong moves to the reported side by name, with a test |
 | A `Common` character takes the wrong script's face | It takes its run's script, the face drawing its neighbours, and the Latin face only where no face before covers it |
 | A group passes crates.io's ceiling | Numbered crates of whole faces, never a split file |
-| A face of the census is not the face vendored | FT-02.4 holds each vendored file to its published face, table by table, and to the SHA-256 `THIRDPARTY.md` records |
+| A face of the census is not the face vendored | `fallback_tables.rs` holds each vendored file to the census's bytes, to its published face, table by table, and to the SHA-256 `THIRDPARTY.md` records |
 | The historic group's faces make its profile large | It is a profile of its own, off by default, held at its own figure (ruling 19) |
 | Han drawn in another region's forms where a document names no language | The collection chooses where the font names one; otherwise the faces are asked by the census's coverage, a stated order rather than a guess |

@@ -26,6 +26,13 @@ members = [
   "crates/tinker-pdf-font-cjk-cn",
   "crates/tinker-pdf-font-cjk-tw",
   "crates/tinker-pdf-font-cjk-kr",
+  "crates/tinker-pdf-font-fallback-scripts",
+  "crates/tinker-pdf-font-fallback-scripts-limited",
+  "crates/tinker-pdf-font-fallback-scripts-historic",
+  "crates/tinker-pdf-font-fallback-emoji",
+  "crates/tinker-pdf-font-fallback-math",
+  "crates/tinker-pdf-font-fallback-music",
+  "crates/tinker-pdf-font-fallback-symbols",
   "crates/tinker-pdf-shape",
   "crates/tinker-pdf-color",
   "crates/tinker-pdf-math",
@@ -73,6 +80,13 @@ default-members = [
   "crates/tinker-pdf-font-cjk-cn",
   "crates/tinker-pdf-font-cjk-tw",
   "crates/tinker-pdf-font-cjk-kr",
+  "crates/tinker-pdf-font-fallback-scripts",
+  "crates/tinker-pdf-font-fallback-scripts-limited",
+  "crates/tinker-pdf-font-fallback-scripts-historic",
+  "crates/tinker-pdf-font-fallback-emoji",
+  "crates/tinker-pdf-font-fallback-math",
+  "crates/tinker-pdf-font-fallback-music",
+  "crates/tinker-pdf-font-fallback-symbols",
   "crates/tinker-pdf-shape",
   "crates/tinker-pdf-color",
   "crates/tinker-pdf-math",
@@ -126,6 +140,13 @@ tinker-pdf-font-cjk-jp = { path = "crates/tinker-pdf-font-cjk-jp", version = "0.
 tinker-pdf-font-cjk-cn = { path = "crates/tinker-pdf-font-cjk-cn", version = "0.0.1" }
 tinker-pdf-font-cjk-tw = { path = "crates/tinker-pdf-font-cjk-tw", version = "0.0.1" }
 tinker-pdf-font-cjk-kr = { path = "crates/tinker-pdf-font-cjk-kr", version = "0.0.1" }
+tinker-pdf-font-fallback-scripts = { path = "crates/tinker-pdf-font-fallback-scripts", version = "0.0.1" }
+tinker-pdf-font-fallback-scripts-limited = { path = "crates/tinker-pdf-font-fallback-scripts-limited", version = "0.0.1" }
+tinker-pdf-font-fallback-scripts-historic = { path = "crates/tinker-pdf-font-fallback-scripts-historic", version = "0.0.1" }
+tinker-pdf-font-fallback-emoji = { path = "crates/tinker-pdf-font-fallback-emoji", version = "0.0.1" }
+tinker-pdf-font-fallback-math = { path = "crates/tinker-pdf-font-fallback-math", version = "0.0.1" }
+tinker-pdf-font-fallback-music = { path = "crates/tinker-pdf-font-fallback-music", version = "0.0.1" }
+tinker-pdf-font-fallback-symbols = { path = "crates/tinker-pdf-font-fallback-symbols", version = "0.0.1" }
 tinker-pdf-shape = { path = "crates/tinker-pdf-shape", version = "0.0.1" }
 tinker-pdf-svg = { path = "crates/tinker-pdf-svg", version = "0.0.1" }
 tinker-pdf-color = { path = "crates/tinker-pdf-color", version = "0.0.1" }

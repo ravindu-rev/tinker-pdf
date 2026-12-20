@@ -1,0 +1,21 @@
+[package]
+name = "tinker-pdf-font-fallback-scripts-limited"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# The faces are the package, and OFL-1.1's: the one source file is
+# this repository's own and the workspace's licence, so the expression names
+# both. `cargo deny` reads it against `deny.toml`, which admits each.
+license = "OFL-1.1 AND (MIT OR Apache-2.0)"
+repository.workspace = true
+authors.workspace = true
+description = "The Noto faces of UAX #31's Limited Use Scripts in WOFF2, the faces tinker-pdf-font's fallback-scripts-limited feature draws with"
+# A crate of its own because each fallback group is a feature of its own,
+# an opt-in profile's data by ruling 19, and a group's faces are its crate's
+# only data
+# (`docs/design/fallback-faces.md`, "The storage form, and where the faces
+# live"); the group's faces are under `CRATES_IO_CEILING`
+# (`xtask/src/release.rs`), so one crate holds them all. `data/` ships, since
+# the library is its `include_bytes!`, and with it the licence the OFL has
+# travel with the faces.
+exclude = ["target/"]

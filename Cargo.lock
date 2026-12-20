@@ -662,6 +662,13 @@ dependencies = [
  "tinker-pdf-font-cjk-jp",
  "tinker-pdf-font-cjk-kr",
  "tinker-pdf-font-cjk-tw",
+ "tinker-pdf-font-fallback-emoji",
+ "tinker-pdf-font-fallback-math",
+ "tinker-pdf-font-fallback-music",
+ "tinker-pdf-font-fallback-scripts",
+ "tinker-pdf-font-fallback-scripts-historic",
+ "tinker-pdf-font-fallback-scripts-limited",
+ "tinker-pdf-font-fallback-symbols",
 ]
 
 [[package]]
@@ -678,6 +685,34 @@ version = "0.0.1"
 
 [[package]]
 name = "tinker-pdf-font-cjk-tw"
+version = "0.0.1"
+
+[[package]]
+name = "tinker-pdf-font-fallback-emoji"
+version = "0.0.1"
+
+[[package]]
+name = "tinker-pdf-font-fallback-math"
+version = "0.0.1"
+
+[[package]]
+name = "tinker-pdf-font-fallback-music"
+version = "0.0.1"
+
+[[package]]
+name = "tinker-pdf-font-fallback-scripts"
+version = "0.0.1"
+
+[[package]]
+name = "tinker-pdf-font-fallback-scripts-historic"
+version = "0.0.1"
+
+[[package]]
+name = "tinker-pdf-font-fallback-scripts-limited"
+version = "0.0.1"
+
+[[package]]
+name = "tinker-pdf-font-fallback-symbols"
 version = "0.0.1"
 
 [[package]]

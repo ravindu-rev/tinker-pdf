@@ -84,6 +84,9 @@ crates/tinker-pdf-font/data/** -text linguist-vendored
 # byte for byte for cmap-resources' reason. `linguist-vendored` keeps
 # seventeen megabytes of fonts out of the language statistics.
 crates/tinker-pdf-font-cjk-*/data/** -text linguist-vendored
+# The fallback faces, a crate a group (THIRDPARTY.md): WOFF2 files and the
+# licence they travel with, for the CJK faces' two reasons.
+crates/tinker-pdf-font-fallback-*/data/** -text linguist-vendored
 
 # The UCD (gap 31 milestone 7, THIRDPARTY.md), in the leaf both the layout and
 # the object model break text by. `-text` for cmap-resources' reason and one

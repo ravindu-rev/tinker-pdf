@@ -57,6 +57,39 @@ cjk-fonts = [
   "dep:tinker-pdf-font-cjk-tw",
   "dep:tinker-pdf-font-cjk-kr",
 ]
+# The fallback faces of every script, emoji, mathematics, music and symbols
+# (`docs/design/fallback-faces.md`, "Every script, emoji, mathematics, music
+# and symbols"): Noto faces in WOFF2, a feature a group, each group the only
+# data of a crate of its own and decoded a face at a time, once a process,
+# through `woff.rs`, on the face's first request. Off by default, and
+# `bundled-fonts` turns none of them on, for ruling 19's reason: each group is
+# an opt-in profile's data.
+#
+# UAX #31's Recommended Scripts, but `Common`, `Inherited` and the CJK
+# scripts, whose faces are `cjk-fonts`'.
+fallback-scripts = ["dep:tinker-pdf-font-fallback-scripts"]
+# Its Limited Use Scripts, but Bopomofo.
+fallback-scripts-limited = ["dep:tinker-pdf-font-fallback-scripts-limited"]
+# Its Excluded Scripts that an admitted face covers.
+fallback-scripts-historic = ["dep:tinker-pdf-font-fallback-scripts-historic"]
+# Noto Emoji, a monochrome outline face, for emoji presentation.
+fallback-emoji = ["dep:tinker-pdf-font-fallback-emoji"]
+# Noto Sans Math, the mathematics candidate the census's rule chooses.
+fallback-math = ["dep:tinker-pdf-font-fallback-math"]
+# Noto Music and Noto Znamenny Musical Notation, for the musical blocks.
+fallback-music = ["dep:tinker-pdf-font-fallback-music"]
+# The five symbol faces, for `So`, `Sm`, `Common`'s `No` and Braille.
+fallback-symbols = ["dep:tinker-pdf-font-fallback-symbols"]
+# All seven groups.
+fallback-fonts = [
+  "fallback-scripts",
+  "fallback-scripts-limited",
+  "fallback-scripts-historic",
+  "fallback-emoji",
+  "fallback-math",
+  "fallback-music",
+  "fallback-symbols",
+]
 
 [dependencies]
 # Inflating the compiled tables. A sibling leaf crate with no dependencies of
@@ -79,6 +112,16 @@ tinker-pdf-font-cjk-jp = { workspace = true, optional = true }
 tinker-pdf-font-cjk-cn = { workspace = true, optional = true }
 tinker-pdf-font-cjk-tw = { workspace = true, optional = true }
 tinker-pdf-font-cjk-kr = { workspace = true, optional = true }
+# The fallback faces' bytes, a crate a group, each behind its group's feature
+# and, like the CJK crates, one `static` over crates with nothing under them
+# (xtask's `ALLOWED`, the seventeenth amendment).
+tinker-pdf-font-fallback-scripts = { workspace = true, optional = true }
+tinker-pdf-font-fallback-scripts-limited = { workspace = true, optional = true }
+tinker-pdf-font-fallback-scripts-historic = { workspace = true, optional = true }
+tinker-pdf-font-fallback-emoji = { workspace = true, optional = true }
+tinker-pdf-font-fallback-math = { workspace = true, optional = true }
+tinker-pdf-font-fallback-music = { workspace = true, optional = true }
+tinker-pdf-font-fallback-symbols = { workspace = true, optional = true }
 
 [build-dependencies]
 # The same crate's deflate encoder, at build time. A build-dependency never

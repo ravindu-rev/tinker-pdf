@@ -11,9 +11,21 @@ pub mod autohint;
 pub mod base14;
 /// The faces a build carries: with `bundled-fonts`, the twelve Liberation
 /// faces (9.6.2.2's standard 14, less the two symbolic ones); with
-/// `cjk-fonts`, which `bundled-fonts` turns on, the four CJK fallback faces
+/// `cjk-fonts`, which `bundled-fonts` turns on, the four CJK fallback faces;
+/// and with each of the seven fallback groups' features, which
+/// `fallback-fonts` turns on together, that group's faces
 /// (`docs/design/fallback-faces.md`).
-#[cfg(any(feature = "bundled-fonts", feature = "cjk-fonts"))]
+#[cfg(any(
+    feature = "bundled-fonts",
+    feature = "cjk-fonts",
+    feature = "fallback-scripts",
+    feature = "fallback-scripts-limited",
+    feature = "fallback-scripts-historic",
+    feature = "fallback-emoji",
+    feature = "fallback-math",
+    feature = "fallback-music",
+    feature = "fallback-symbols",
+))]
 pub mod bundled;
 pub mod cbdt;
 pub mod cff;

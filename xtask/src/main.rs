@@ -884,6 +884,22 @@ fn quiet(task: &str, outcome: Result<(), String>) -> ExitCode {
 /// edge can cycle; both point down into it, which ruling 8 allows without
 /// argument; and `layout` re-exports the three modules, so every path to
 /// them through it is what it was.
+///
+/// **`font -> font-fallback-scripts`, `-scripts-limited`, `-scripts-historic`,
+/// `-emoji`, `-math`, `-music` and `-symbols` are the seventeenth amendment**,
+/// the fifteenth's shape for FT-02's faces: each crate is one fallback
+/// group's Noto faces in WOFF2, as one `static`, beside the OFL text they
+/// travel with. A group is a crate rather than a tree under `font`'s `data/`
+/// because each group is a feature of its own, an opt-in profile's data
+/// (ruling 19, `docs/design/fallback-faces.md`, "The storage form, and where
+/// the faces live"), so a build carries a group whole or not at all; and every
+/// group's faces are under `CRATES_IO_CEILING`, so none is split.
+///
+/// They are leaves on ruling 8's definition, bytes and nothing else, and the
+/// edges are optional ones behind each group's feature, so a build without
+/// the feature does not link the crate. Each points down into a crate with
+/// nothing under it, so none can cycle, and `font` is the one crate that
+/// reads the bytes, through its own `woff.rs`.
 const ALLOWED: &[(&str, &[&str])] = &[
     // The bottom: nothing at all, internal or otherwise.
     ("tinker-pdf-math", &[]),
@@ -896,8 +912,9 @@ const ALLOWED: &[(&str, &[&str])] = &[
     // what it schedules.
     ("tinker-pdf-filters", &["tinker-pdf-pool"]),
     ("tinker-pdf-crypto", &[]),
-    // And the four CJK fallback faces, a crate a region behind `cjk-fonts`.
-    // See the fifteenth amendment above.
+    // And the four CJK fallback faces, a crate a region behind `cjk-fonts`,
+    // and the seven fallback groups' faces, a crate a group behind its
+    // feature. See the fifteenth and seventeenth amendments above.
     (
         "tinker-pdf-font",
         &[
@@ -906,6 +923,13 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "tinker-pdf-font-cjk-cn",
             "tinker-pdf-font-cjk-tw",
             "tinker-pdf-font-cjk-kr",
+            "tinker-pdf-font-fallback-scripts",
+            "tinker-pdf-font-fallback-scripts-limited",
+            "tinker-pdf-font-fallback-scripts-historic",
+            "tinker-pdf-font-fallback-emoji",
+            "tinker-pdf-font-fallback-math",
+            "tinker-pdf-font-fallback-music",
+            "tinker-pdf-font-fallback-symbols",
         ],
     ),
     // The fourth leaf-to-leaf edge: ASN.1 is structure walking on hostile
@@ -942,6 +966,16 @@ const ALLOWED: &[(&str, &[&str])] = &[
     // and the UCD tables they read, below both `layout` and `cos`, which
     // break text by them. See the sixteenth amendment above.
     ("tinker-pdf-unicode", &[]),
+    // The twenty-first to the twenty-seventh leaves, with nothing internal
+    // under them: the fallback groups' faces, one group's Noto faces each, as
+    // a `static` of WOFF2 bytes. See the seventeenth amendment above.
+    ("tinker-pdf-font-fallback-scripts", &[]),
+    ("tinker-pdf-font-fallback-scripts-limited", &[]),
+    ("tinker-pdf-font-fallback-scripts-historic", &[]),
+    ("tinker-pdf-font-fallback-emoji", &[]),
+    ("tinker-pdf-font-fallback-math", &[]),
+    ("tinker-pdf-font-fallback-music", &[]),
+    ("tinker-pdf-font-fallback-symbols", &[]),
     // The eighth leaf, and the first with nothing under it since `crypto`.
     ("tinker-pdf-xml", &[]),
     // The ninth, and the fourth crate here with no internal dependency at all.

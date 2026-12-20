@@ -50,6 +50,13 @@ fails the same allowlist a crate licence would.
 | `crates/tinker-pdf-font-cjk-cn/data/source-han-sans` | The same release, `SubsetOTF/CN/SourceHanSansCN-Regular.otf`, made WOFF2 by the same encoder | `OFL-1.1` |
 | `crates/tinker-pdf-font-cjk-tw/data/source-han-sans` | The same release, `SubsetOTF/TW/SourceHanSansTW-Regular.otf`, made WOFF2 by the same encoder | `OFL-1.1` |
 | `crates/tinker-pdf-font-cjk-kr/data/source-han-sans` | The same release, `SubsetOTF/KR/SourceHanSansKR-Regular.otf`, made WOFF2 by the same encoder | `OFL-1.1` |
+| `crates/tinker-pdf-font-fallback-scripts/data/noto` | [notofonts/notofonts.github.io](https://github.com/notofonts/notofonts.github.io) at `3460ae9` (2026-11-13), the Regular of each family that draws one of UAX #31's Recommended Scripts, `fonts/<Family>/unhinted/ttf/<Family>-Regular.ttf`, made WOFF2 by Debian's `woff2` 1.0.2-2 | `OFL-1.1` |
+| `crates/tinker-pdf-font-fallback-scripts-limited/data/noto` | The same commit, the Regular of each family that draws one of its Limited Use Scripts, made WOFF2 by the same encoder | `OFL-1.1` |
+| `crates/tinker-pdf-font-fallback-scripts-historic/data/noto` | The same commit, the Regular of each family that draws one of its Excluded Scripts, made WOFF2 by the same encoder | `OFL-1.1` |
+| `crates/tinker-pdf-font-fallback-emoji/data/noto-emoji` | [google/fonts](https://github.com/google/fonts) at `29b4ec6` (2026-11-13), `ofl/notoemoji/NotoEmoji[wght].ttf`, made WOFF2 by the same encoder | `OFL-1.1` |
+| `crates/tinker-pdf-font-fallback-math/data/noto` | notofonts.github.io at `3460ae9`, `fonts/NotoSansMath/unhinted/ttf/NotoSansMath-Regular.ttf`, made WOFF2 by the same encoder | `OFL-1.1` |
+| `crates/tinker-pdf-font-fallback-music/data/noto` | notofonts.github.io at `3460ae9`, the Regular of Noto Music and of Noto Znamenny Musical Notation, made WOFF2 by the same encoder | `OFL-1.1` |
+| `crates/tinker-pdf-font-fallback-symbols/data/noto` | notofonts.github.io at `3460ae9`, the Regular of each of the five symbol families, made WOFF2 by the same encoder | `OFL-1.1` |
 | `crates/tinker-pdf-content/data/cldr` | CLDR's `Latin-ASCII` transform, `common/transforms/Latin-ASCII.xml` from [unicode-org/cldr](https://github.com/unicode-org/cldr) at tag `release-49`, commit `96e54b2` (2026-10-21) | `Unicode-3.0` |
 
 ### `crates/tinker-pdf-font/data/cmap-resources`
@@ -421,6 +428,764 @@ holds its face by `include_bytes!`, and `tinker-pdf-font` decodes a region's
 face once a process, on its first request, behind `cjk-fonts`, which
 `bundled-fonts` turns on. A build without the feature links none of the
 four.
+
+### `crates/tinker-pdf-font-fallback-*/data`
+
+The fallback faces [docs/design/fallback-faces.md](docs/design/fallback-faces.md)
+names for every script, emoji, mathematics, music and symbols: the faces
+`tinker-pdf-font`'s seven fallback groups draw a character with, each group a
+feature and the only data of a crate of its own —
+`tinker-pdf-font-fallback-scripts`, `-scripts-limited` and `-scripts-historic`
+for UAX #31's Recommended, Limited Use and Excluded Scripts, and
+`tinker-pdf-font-fallback-emoji`, `-math`, `-music` and `-symbols` for the
+classes. They are exactly the faces FT-02.2's census priced and its `group`
+rows count, each group's every candidate but, of the two mathematics
+candidates, Noto Sans Math alone, the one the census's rule chooses; STIX Two
+Math is not vendored. Their bytes, as published and as WOFF2, are the
+census's `storage` rows, and what each group adds to a build its `group` row
+(`crates/tinker-pdf/tests/fallback_coverage.tsv`, ruling 16).
+
+Each face is stored in WOFF2 as its published file's stem with `.woff2`, in
+its group's crate, under `data/noto/` — or `data/noto-emoji/` for Noto Emoji —
+beside the licence it travels with:
+
+| File | Crate | What it is |
+| --- | --- | --- |
+| `NotoSansArabic-Regular.woff2` | `tinker-pdf-font-fallback-scripts` | Noto Sans Arabic: `fonts/NotoSansArabic/unhinted/ttf/NotoSansArabic-Regular.ttf`, as WOFF2 |
+| `NotoSansArmenian-Regular.woff2` | `tinker-pdf-font-fallback-scripts` | Noto Sans Armenian: `fonts/NotoSansArmenian/unhinted/ttf/NotoSansArmenian-Regular.ttf`, as WOFF2 |
+| `NotoSansBengali-Regular.woff2` | `tinker-pdf-font-fallback-scripts` | Noto Sans Bengali: `fonts/NotoSansBengali/unhinted/ttf/NotoSansBengali-Regular.ttf`, as WOFF2 |
+| `NotoSans-Regular.woff2` | `tinker-pdf-font-fallback-scripts` | Noto Sans: `fonts/NotoSans/unhinted/ttf/NotoSans-Regular.ttf`, as WOFF2 |
+| `NotoSansDevanagari-Regular.woff2` | `tinker-pdf-font-fallback-scripts` | Noto Sans Devanagari: `fonts/NotoSansDevanagari/unhinted/ttf/NotoSansDevanagari-Regular.ttf`, as WOFF2 |
+| `NotoSansEthiopic-Regular.woff2` | `tinker-pdf-font-fallback-scripts` | Noto Sans Ethiopic: `fonts/NotoSansEthiopic/unhinted/ttf/NotoSansEthiopic-Regular.ttf`, as WOFF2 |
+| `NotoSansGeorgian-Regular.woff2` | `tinker-pdf-font-fallback-scripts` | Noto Sans Georgian: `fonts/NotoSansGeorgian/unhinted/ttf/NotoSansGeorgian-Regular.ttf`, as WOFF2 |
+| `NotoSansGujarati-Regular.woff2` | `tinker-pdf-font-fallback-scripts` | Noto Sans Gujarati: `fonts/NotoSansGujarati/unhinted/ttf/NotoSansGujarati-Regular.ttf`, as WOFF2 |
+| `NotoSansGurmukhi-Regular.woff2` | `tinker-pdf-font-fallback-scripts` | Noto Sans Gurmukhi: `fonts/NotoSansGurmukhi/unhinted/ttf/NotoSansGurmukhi-Regular.ttf`, as WOFF2 |
+| `NotoSansHebrew-Regular.woff2` | `tinker-pdf-font-fallback-scripts` | Noto Sans Hebrew: `fonts/NotoSansHebrew/unhinted/ttf/NotoSansHebrew-Regular.ttf`, as WOFF2 |
+| `NotoSansKannada-Regular.woff2` | `tinker-pdf-font-fallback-scripts` | Noto Sans Kannada: `fonts/NotoSansKannada/unhinted/ttf/NotoSansKannada-Regular.ttf`, as WOFF2 |
+| `NotoSansKhmer-Regular.woff2` | `tinker-pdf-font-fallback-scripts` | Noto Sans Khmer: `fonts/NotoSansKhmer/unhinted/ttf/NotoSansKhmer-Regular.ttf`, as WOFF2 |
+| `NotoSansLao-Regular.woff2` | `tinker-pdf-font-fallback-scripts` | Noto Sans Lao: `fonts/NotoSansLao/unhinted/ttf/NotoSansLao-Regular.ttf`, as WOFF2 |
+| `NotoSansMalayalam-Regular.woff2` | `tinker-pdf-font-fallback-scripts` | Noto Sans Malayalam: `fonts/NotoSansMalayalam/unhinted/ttf/NotoSansMalayalam-Regular.ttf`, as WOFF2 |
+| `NotoSansMyanmar-Regular.woff2` | `tinker-pdf-font-fallback-scripts` | Noto Sans Myanmar: `fonts/NotoSansMyanmar/unhinted/ttf/NotoSansMyanmar-Regular.ttf`, as WOFF2 |
+| `NotoSansOriya-Regular.woff2` | `tinker-pdf-font-fallback-scripts` | Noto Sans Oriya: `fonts/NotoSansOriya/unhinted/ttf/NotoSansOriya-Regular.ttf`, as WOFF2 |
+| `NotoSansSinhala-Regular.woff2` | `tinker-pdf-font-fallback-scripts` | Noto Sans Sinhala: `fonts/NotoSansSinhala/unhinted/ttf/NotoSansSinhala-Regular.ttf`, as WOFF2 |
+| `NotoSansTamil-Regular.woff2` | `tinker-pdf-font-fallback-scripts` | Noto Sans Tamil: `fonts/NotoSansTamil/unhinted/ttf/NotoSansTamil-Regular.ttf`, as WOFF2 |
+| `NotoSansTelugu-Regular.woff2` | `tinker-pdf-font-fallback-scripts` | Noto Sans Telugu: `fonts/NotoSansTelugu/unhinted/ttf/NotoSansTelugu-Regular.ttf`, as WOFF2 |
+| `NotoSansThaana-Regular.woff2` | `tinker-pdf-font-fallback-scripts` | Noto Sans Thaana: `fonts/NotoSansThaana/unhinted/ttf/NotoSansThaana-Regular.ttf`, as WOFF2 |
+| `NotoSansThai-Regular.woff2` | `tinker-pdf-font-fallback-scripts` | Noto Sans Thai: `fonts/NotoSansThai/unhinted/ttf/NotoSansThai-Regular.ttf`, as WOFF2 |
+| `NotoSerifTibetan-Regular.woff2` | `tinker-pdf-font-fallback-scripts` | Noto Serif Tibetan: `fonts/NotoSerifTibetan/unhinted/ttf/NotoSerifTibetan-Regular.ttf`, as WOFF2 |
+| `NotoSansAdlam-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans Adlam: `fonts/NotoSansAdlam/unhinted/ttf/NotoSansAdlam-Regular.ttf`, as WOFF2 |
+| `NotoSansBalinese-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans Balinese: `fonts/NotoSansBalinese/unhinted/ttf/NotoSansBalinese-Regular.ttf`, as WOFF2 |
+| `NotoSansBamum-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans Bamum: `fonts/NotoSansBamum/unhinted/ttf/NotoSansBamum-Regular.ttf`, as WOFF2 |
+| `NotoSansBatak-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans Batak: `fonts/NotoSansBatak/unhinted/ttf/NotoSansBatak-Regular.ttf`, as WOFF2 |
+| `NotoSansChakma-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans Chakma: `fonts/NotoSansChakma/unhinted/ttf/NotoSansChakma-Regular.ttf`, as WOFF2 |
+| `NotoSansCanadianAboriginal-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans Canadian Aboriginal: `fonts/NotoSansCanadianAboriginal/unhinted/ttf/NotoSansCanadianAboriginal-Regular.ttf`, as WOFF2 |
+| `NotoSansCham-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans Cham: `fonts/NotoSansCham/unhinted/ttf/NotoSansCham-Regular.ttf`, as WOFF2 |
+| `NotoSansCherokee-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans Cherokee: `fonts/NotoSansCherokee/unhinted/ttf/NotoSansCherokee-Regular.ttf`, as WOFF2 |
+| `NotoSerifNPHmong-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Serif NP Hmong: `fonts/NotoSerifNPHmong/unhinted/ttf/NotoSerifNPHmong-Regular.ttf`, as WOFF2 |
+| `NotoSansJavanese-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans Javanese: `fonts/NotoSansJavanese/unhinted/ttf/NotoSansJavanese-Regular.ttf`, as WOFF2 |
+| `NotoSansKayahLi-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans Kayah Li: `fonts/NotoSansKayahLi/unhinted/ttf/NotoSansKayahLi-Regular.ttf`, as WOFF2 |
+| `NotoSansTaiTham-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans Tai Tham: `fonts/NotoSansTaiTham/unhinted/ttf/NotoSansTaiTham-Regular.ttf`, as WOFF2 |
+| `NotoSansLepcha-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans Lepcha: `fonts/NotoSansLepcha/unhinted/ttf/NotoSansLepcha-Regular.ttf`, as WOFF2 |
+| `NotoSansLimbu-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans Limbu: `fonts/NotoSansLimbu/unhinted/ttf/NotoSansLimbu-Regular.ttf`, as WOFF2 |
+| `NotoSansLisu-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans Lisu: `fonts/NotoSansLisu/unhinted/ttf/NotoSansLisu-Regular.ttf`, as WOFF2 |
+| `NotoSansMandaic-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans Mandaic: `fonts/NotoSansMandaic/unhinted/ttf/NotoSansMandaic-Regular.ttf`, as WOFF2 |
+| `NotoSansMeeteiMayek-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans Meetei Mayek: `fonts/NotoSansMeeteiMayek/unhinted/ttf/NotoSansMeeteiMayek-Regular.ttf`, as WOFF2 |
+| `NotoSansNewa-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans Newa: `fonts/NotoSansNewa/unhinted/ttf/NotoSansNewa-Regular.ttf`, as WOFF2 |
+| `NotoSansNKo-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans NKo: `fonts/NotoSansNKo/unhinted/ttf/NotoSansNKo-Regular.ttf`, as WOFF2 |
+| `NotoSansOlChiki-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans Ol Chiki: `fonts/NotoSansOlChiki/unhinted/ttf/NotoSansOlChiki-Regular.ttf`, as WOFF2 |
+| `NotoSansOsage-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans Osage: `fonts/NotoSansOsage/unhinted/ttf/NotoSansOsage-Regular.ttf`, as WOFF2 |
+| `NotoSansMiao-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans Miao: `fonts/NotoSansMiao/unhinted/ttf/NotoSansMiao-Regular.ttf`, as WOFF2 |
+| `NotoSansHanifiRohingya-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans Hanifi Rohingya: `fonts/NotoSansHanifiRohingya/unhinted/ttf/NotoSansHanifiRohingya-Regular.ttf`, as WOFF2 |
+| `NotoSansSaurashtra-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans Saurashtra: `fonts/NotoSansSaurashtra/unhinted/ttf/NotoSansSaurashtra-Regular.ttf`, as WOFF2 |
+| `NotoSansSundanese-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans Sundanese: `fonts/NotoSansSundanese/unhinted/ttf/NotoSansSundanese-Regular.ttf`, as WOFF2 |
+| `NotoSansSylotiNagri-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans Syloti Nagri: `fonts/NotoSansSylotiNagri/unhinted/ttf/NotoSansSylotiNagri-Regular.ttf`, as WOFF2 |
+| `NotoSansSyriac-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans Syriac: `fonts/NotoSansSyriac/unhinted/ttf/NotoSansSyriac-Regular.ttf`, as WOFF2 |
+| `NotoSansTaiLe-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans Tai Le: `fonts/NotoSansTaiLe/unhinted/ttf/NotoSansTaiLe-Regular.ttf`, as WOFF2 |
+| `NotoSansNewTaiLue-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans New Tai Lue: `fonts/NotoSansNewTaiLue/unhinted/ttf/NotoSansNewTaiLue-Regular.ttf`, as WOFF2 |
+| `NotoSansTaiViet-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans Tai Viet: `fonts/NotoSansTaiViet/unhinted/ttf/NotoSansTaiViet-Regular.ttf`, as WOFF2 |
+| `NotoSansTifinagh-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans Tifinagh: `fonts/NotoSansTifinagh/unhinted/ttf/NotoSansTifinagh-Regular.ttf`, as WOFF2 |
+| `NotoSansVai-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans Vai: `fonts/NotoSansVai/unhinted/ttf/NotoSansVai-Regular.ttf`, as WOFF2 |
+| `NotoSansWancho-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans Wancho: `fonts/NotoSansWancho/unhinted/ttf/NotoSansWancho-Regular.ttf`, as WOFF2 |
+| `NotoSansYi-Regular.woff2` | `tinker-pdf-font-fallback-scripts-limited` | Noto Sans Yi: `fonts/NotoSansYi/unhinted/ttf/NotoSansYi-Regular.ttf`, as WOFF2 |
+| `NotoSansCaucasianAlbanian-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Caucasian Albanian: `fonts/NotoSansCaucasianAlbanian/unhinted/ttf/NotoSansCaucasianAlbanian-Regular.ttf`, as WOFF2 |
+| `NotoSerifAhom-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Serif Ahom: `fonts/NotoSerifAhom/unhinted/ttf/NotoSerifAhom-Regular.ttf`, as WOFF2 |
+| `NotoSansImperialAramaic-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Imperial Aramaic: `fonts/NotoSansImperialAramaic/unhinted/ttf/NotoSansImperialAramaic-Regular.ttf`, as WOFF2 |
+| `NotoSansAvestan-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Avestan: `fonts/NotoSansAvestan/unhinted/ttf/NotoSansAvestan-Regular.ttf`, as WOFF2 |
+| `NotoSansBassaVah-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Bassa Vah: `fonts/NotoSansBassaVah/unhinted/ttf/NotoSansBassaVah-Regular.ttf`, as WOFF2 |
+| `NotoSansBhaiksuki-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Bhaiksuki: `fonts/NotoSansBhaiksuki/unhinted/ttf/NotoSansBhaiksuki-Regular.ttf`, as WOFF2 |
+| `NotoSansBrahmi-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Brahmi: `fonts/NotoSansBrahmi/unhinted/ttf/NotoSansBrahmi-Regular.ttf`, as WOFF2 |
+| `NotoSansBuginese-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Buginese: `fonts/NotoSansBuginese/unhinted/ttf/NotoSansBuginese-Regular.ttf`, as WOFF2 |
+| `NotoSansBuhid-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Buhid: `fonts/NotoSansBuhid/unhinted/ttf/NotoSansBuhid-Regular.ttf`, as WOFF2 |
+| `NotoSansCarian-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Carian: `fonts/NotoSansCarian/unhinted/ttf/NotoSansCarian-Regular.ttf`, as WOFF2 |
+| `NotoSansChorasmian-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Chorasmian: `fonts/NotoSansChorasmian/unhinted/ttf/NotoSansChorasmian-Regular.ttf`, as WOFF2 |
+| `NotoSansCoptic-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Coptic: `fonts/NotoSansCoptic/unhinted/ttf/NotoSansCoptic-Regular.ttf`, as WOFF2 |
+| `NotoSansCyproMinoan-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Cypro Minoan: `fonts/NotoSansCyproMinoan/unhinted/ttf/NotoSansCyproMinoan-Regular.ttf`, as WOFF2 |
+| `NotoSansCypriot-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Cypriot: `fonts/NotoSansCypriot/unhinted/ttf/NotoSansCypriot-Regular.ttf`, as WOFF2 |
+| `NotoSerifDivesAkuru-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Serif Dives Akuru: `fonts/NotoSerifDivesAkuru/unhinted/ttf/NotoSerifDivesAkuru-Regular.ttf`, as WOFF2 |
+| `NotoSerifDogra-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Serif Dogra: `fonts/NotoSerifDogra/unhinted/ttf/NotoSerifDogra-Regular.ttf`, as WOFF2 |
+| `NotoSansDeseret-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Deseret: `fonts/NotoSansDeseret/unhinted/ttf/NotoSansDeseret-Regular.ttf`, as WOFF2 |
+| `NotoSansDuployan-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Duployan: `fonts/NotoSansDuployan/unhinted/ttf/NotoSansDuployan-Regular.ttf`, as WOFF2 |
+| `NotoSansEgyptianHieroglyphs-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Egyptian Hieroglyphs: `fonts/NotoSansEgyptianHieroglyphs/unhinted/ttf/NotoSansEgyptianHieroglyphs-Regular.ttf`, as WOFF2 |
+| `NotoSansElbasan-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Elbasan: `fonts/NotoSansElbasan/unhinted/ttf/NotoSansElbasan-Regular.ttf`, as WOFF2 |
+| `NotoSansElymaic-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Elymaic: `fonts/NotoSansElymaic/unhinted/ttf/NotoSansElymaic-Regular.ttf`, as WOFF2 |
+| `NotoSansGlagolitic-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Glagolitic: `fonts/NotoSansGlagolitic/unhinted/ttf/NotoSansGlagolitic-Regular.ttf`, as WOFF2 |
+| `NotoSansGunjalaGondi-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Gunjala Gondi: `fonts/NotoSansGunjalaGondi/unhinted/ttf/NotoSansGunjalaGondi-Regular.ttf`, as WOFF2 |
+| `NotoSansMasaramGondi-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Masaram Gondi: `fonts/NotoSansMasaramGondi/unhinted/ttf/NotoSansMasaramGondi-Regular.ttf`, as WOFF2 |
+| `NotoSansGothic-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Gothic: `fonts/NotoSansGothic/unhinted/ttf/NotoSansGothic-Regular.ttf`, as WOFF2 |
+| `NotoSansGrantha-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Grantha: `fonts/NotoSansGrantha/unhinted/ttf/NotoSansGrantha-Regular.ttf`, as WOFF2 |
+| `NotoSansHanunoo-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Hanunoo: `fonts/NotoSansHanunoo/unhinted/ttf/NotoSansHanunoo-Regular.ttf`, as WOFF2 |
+| `NotoSansHatran-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Hatran: `fonts/NotoSansHatran/unhinted/ttf/NotoSansHatran-Regular.ttf`, as WOFF2 |
+| `NotoSansAnatolianHieroglyphs-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Anatolian Hieroglyphs: `fonts/NotoSansAnatolianHieroglyphs/unhinted/ttf/NotoSansAnatolianHieroglyphs-Regular.ttf`, as WOFF2 |
+| `NotoSansPahawhHmong-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Pahawh Hmong: `fonts/NotoSansPahawhHmong/unhinted/ttf/NotoSansPahawhHmong-Regular.ttf`, as WOFF2 |
+| `NotoSansOldHungarian-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Old Hungarian: `fonts/NotoSansOldHungarian/unhinted/ttf/NotoSansOldHungarian-Regular.ttf`, as WOFF2 |
+| `NotoSansOldItalic-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Old Italic: `fonts/NotoSansOldItalic/unhinted/ttf/NotoSansOldItalic-Regular.ttf`, as WOFF2 |
+| `NotoSansKawi-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Kawi: `fonts/NotoSansKawi/unhinted/ttf/NotoSansKawi-Regular.ttf`, as WOFF2 |
+| `NotoSansKharoshthi-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Kharoshthi: `fonts/NotoSansKharoshthi/unhinted/ttf/NotoSansKharoshthi-Regular.ttf`, as WOFF2 |
+| `NotoSansKhojki-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Khojki: `fonts/NotoSansKhojki/unhinted/ttf/NotoSansKhojki-Regular.ttf`, as WOFF2 |
+| `NotoSerifKhitanSmallScript-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Serif Khitan Small Script: `fonts/NotoSerifKhitanSmallScript/unhinted/ttf/NotoSerifKhitanSmallScript-Regular.ttf`, as WOFF2 |
+| `NotoSansKaithi-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Kaithi: `fonts/NotoSansKaithi/unhinted/ttf/NotoSansKaithi-Regular.ttf`, as WOFF2 |
+| `NotoSansLinearA-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Linear A: `fonts/NotoSansLinearA/unhinted/ttf/NotoSansLinearA-Regular.ttf`, as WOFF2 |
+| `NotoSansLinearB-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Linear B: `fonts/NotoSansLinearB/unhinted/ttf/NotoSansLinearB-Regular.ttf`, as WOFF2 |
+| `NotoSansLycian-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Lycian: `fonts/NotoSansLycian/unhinted/ttf/NotoSansLycian-Regular.ttf`, as WOFF2 |
+| `NotoSansLydian-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Lydian: `fonts/NotoSansLydian/unhinted/ttf/NotoSansLydian-Regular.ttf`, as WOFF2 |
+| `NotoSerifMakasar-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Serif Makasar: `fonts/NotoSerifMakasar/unhinted/ttf/NotoSerifMakasar-Regular.ttf`, as WOFF2 |
+| `NotoSansMahajani-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Mahajani: `fonts/NotoSansMahajani/unhinted/ttf/NotoSansMahajani-Regular.ttf`, as WOFF2 |
+| `NotoSansManichaean-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Manichaean: `fonts/NotoSansManichaean/unhinted/ttf/NotoSansManichaean-Regular.ttf`, as WOFF2 |
+| `NotoSansMarchen-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Marchen: `fonts/NotoSansMarchen/unhinted/ttf/NotoSansMarchen-Regular.ttf`, as WOFF2 |
+| `NotoSansMedefaidrin-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Medefaidrin: `fonts/NotoSansMedefaidrin/unhinted/ttf/NotoSansMedefaidrin-Regular.ttf`, as WOFF2 |
+| `NotoSansMendeKikakui-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Mende Kikakui: `fonts/NotoSansMendeKikakui/unhinted/ttf/NotoSansMendeKikakui-Regular.ttf`, as WOFF2 |
+| `NotoSansMeroitic-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Meroitic: `fonts/NotoSansMeroitic/unhinted/ttf/NotoSansMeroitic-Regular.ttf`, as WOFF2 |
+| `NotoSansModi-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Modi: `fonts/NotoSansModi/unhinted/ttf/NotoSansModi-Regular.ttf`, as WOFF2 |
+| `NotoSansMongolian-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Mongolian: `fonts/NotoSansMongolian/unhinted/ttf/NotoSansMongolian-Regular.ttf`, as WOFF2 |
+| `NotoSansMro-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Mro: `fonts/NotoSansMro/unhinted/ttf/NotoSansMro-Regular.ttf`, as WOFF2 |
+| `NotoSansMultani-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Multani: `fonts/NotoSansMultani/unhinted/ttf/NotoSansMultani-Regular.ttf`, as WOFF2 |
+| `NotoSansNagMundari-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Nag Mundari: `fonts/NotoSansNagMundari/unhinted/ttf/NotoSansNagMundari-Regular.ttf`, as WOFF2 |
+| `NotoSansOldNorthArabian-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Old North Arabian: `fonts/NotoSansOldNorthArabian/unhinted/ttf/NotoSansOldNorthArabian-Regular.ttf`, as WOFF2 |
+| `NotoSansNandinagari-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Nandinagari: `fonts/NotoSansNandinagari/unhinted/ttf/NotoSansNandinagari-Regular.ttf`, as WOFF2 |
+| `NotoSansNabataean-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Nabataean: `fonts/NotoSansNabataean/unhinted/ttf/NotoSansNabataean-Regular.ttf`, as WOFF2 |
+| `NotoSansNushu-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Nushu: `fonts/NotoSansNushu/unhinted/ttf/NotoSansNushu-Regular.ttf`, as WOFF2 |
+| `NotoSansOgham-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Ogham: `fonts/NotoSansOgham/unhinted/ttf/NotoSansOgham-Regular.ttf`, as WOFF2 |
+| `NotoSansOldTurkic-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Old Turkic: `fonts/NotoSansOldTurkic/unhinted/ttf/NotoSansOldTurkic-Regular.ttf`, as WOFF2 |
+| `NotoSansOsmanya-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Osmanya: `fonts/NotoSansOsmanya/unhinted/ttf/NotoSansOsmanya-Regular.ttf`, as WOFF2 |
+| `NotoSerifOldUyghur-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Serif Old Uyghur: `fonts/NotoSerifOldUyghur/unhinted/ttf/NotoSerifOldUyghur-Regular.ttf`, as WOFF2 |
+| `NotoSansPalmyrene-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Palmyrene: `fonts/NotoSansPalmyrene/unhinted/ttf/NotoSansPalmyrene-Regular.ttf`, as WOFF2 |
+| `NotoSansPauCinHau-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Pau Cin Hau: `fonts/NotoSansPauCinHau/unhinted/ttf/NotoSansPauCinHau-Regular.ttf`, as WOFF2 |
+| `NotoSansOldPermic-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Old Permic: `fonts/NotoSansOldPermic/unhinted/ttf/NotoSansOldPermic-Regular.ttf`, as WOFF2 |
+| `NotoSansPhagsPa-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Phags Pa: `fonts/NotoSansPhagsPa/unhinted/ttf/NotoSansPhagsPa-Regular.ttf`, as WOFF2 |
+| `NotoSansInscriptionalPahlavi-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Inscriptional Pahlavi: `fonts/NotoSansInscriptionalPahlavi/unhinted/ttf/NotoSansInscriptionalPahlavi-Regular.ttf`, as WOFF2 |
+| `NotoSansPsalterPahlavi-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Psalter Pahlavi: `fonts/NotoSansPsalterPahlavi/unhinted/ttf/NotoSansPsalterPahlavi-Regular.ttf`, as WOFF2 |
+| `NotoSansPhoenician-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Phoenician: `fonts/NotoSansPhoenician/unhinted/ttf/NotoSansPhoenician-Regular.ttf`, as WOFF2 |
+| `NotoSansInscriptionalParthian-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Inscriptional Parthian: `fonts/NotoSansInscriptionalParthian/unhinted/ttf/NotoSansInscriptionalParthian-Regular.ttf`, as WOFF2 |
+| `NotoSansRejang-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Rejang: `fonts/NotoSansRejang/unhinted/ttf/NotoSansRejang-Regular.ttf`, as WOFF2 |
+| `NotoSansRunic-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Runic: `fonts/NotoSansRunic/unhinted/ttf/NotoSansRunic-Regular.ttf`, as WOFF2 |
+| `NotoSansSamaritan-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Samaritan: `fonts/NotoSansSamaritan/unhinted/ttf/NotoSansSamaritan-Regular.ttf`, as WOFF2 |
+| `NotoSansOldSouthArabian-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Old South Arabian: `fonts/NotoSansOldSouthArabian/unhinted/ttf/NotoSansOldSouthArabian-Regular.ttf`, as WOFF2 |
+| `NotoSansSignWriting-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Sign Writing: `fonts/NotoSansSignWriting/unhinted/ttf/NotoSansSignWriting-Regular.ttf`, as WOFF2 |
+| `NotoSansShavian-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Shavian: `fonts/NotoSansShavian/unhinted/ttf/NotoSansShavian-Regular.ttf`, as WOFF2 |
+| `NotoSansSharada-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Sharada: `fonts/NotoSansSharada/unhinted/ttf/NotoSansSharada-Regular.ttf`, as WOFF2 |
+| `NotoSansSiddham-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Siddham: `fonts/NotoSansSiddham/unhinted/ttf/NotoSansSiddham-Regular.ttf`, as WOFF2 |
+| `NotoSansKhudawadi-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Khudawadi: `fonts/NotoSansKhudawadi/unhinted/ttf/NotoSansKhudawadi-Regular.ttf`, as WOFF2 |
+| `NotoSansSoraSompeng-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Sora Sompeng: `fonts/NotoSansSoraSompeng/unhinted/ttf/NotoSansSoraSompeng-Regular.ttf`, as WOFF2 |
+| `NotoSansSogdian-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Sogdian: `fonts/NotoSansSogdian/unhinted/ttf/NotoSansSogdian-Regular.ttf`, as WOFF2 |
+| `NotoSansOldSogdian-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Old Sogdian: `fonts/NotoSansOldSogdian/unhinted/ttf/NotoSansOldSogdian-Regular.ttf`, as WOFF2 |
+| `NotoSansSoyombo-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Soyombo: `fonts/NotoSansSoyombo/unhinted/ttf/NotoSansSoyombo-Regular.ttf`, as WOFF2 |
+| `NotoSansSunuwar-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Sunuwar: `fonts/NotoSansSunuwar/unhinted/ttf/NotoSansSunuwar-Regular.ttf`, as WOFF2 |
+| `NotoSansTagbanwa-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Tagbanwa: `fonts/NotoSansTagbanwa/unhinted/ttf/NotoSansTagbanwa-Regular.ttf`, as WOFF2 |
+| `NotoSansTakri-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Takri: `fonts/NotoSansTakri/unhinted/ttf/NotoSansTakri-Regular.ttf`, as WOFF2 |
+| `NotoSerifTangut-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Serif Tangut: `fonts/NotoSerifTangut/unhinted/ttf/NotoSerifTangut-Regular.ttf`, as WOFF2 |
+| `NotoSansTagalog-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Tagalog: `fonts/NotoSansTagalog/unhinted/ttf/NotoSansTagalog-Regular.ttf`, as WOFF2 |
+| `NotoSansTirhuta-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Tirhuta: `fonts/NotoSansTirhuta/unhinted/ttf/NotoSansTirhuta-Regular.ttf`, as WOFF2 |
+| `NotoSansTangsa-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Tangsa: `fonts/NotoSansTangsa/unhinted/ttf/NotoSansTangsa-Regular.ttf`, as WOFF2 |
+| `NotoSerifTodhri-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Serif Todhri: `fonts/NotoSerifTodhri/unhinted/ttf/NotoSerifTodhri-Regular.ttf`, as WOFF2 |
+| `NotoSerifToto-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Serif Toto: `fonts/NotoSerifToto/unhinted/ttf/NotoSerifToto-Regular.ttf`, as WOFF2 |
+| `NotoSansUgaritic-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Ugaritic: `fonts/NotoSansUgaritic/unhinted/ttf/NotoSansUgaritic-Regular.ttf`, as WOFF2 |
+| `NotoSansVithkuqi-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Vithkuqi: `fonts/NotoSansVithkuqi/unhinted/ttf/NotoSansVithkuqi-Regular.ttf`, as WOFF2 |
+| `NotoSansWarangCiti-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Warang Citi: `fonts/NotoSansWarangCiti/unhinted/ttf/NotoSansWarangCiti-Regular.ttf`, as WOFF2 |
+| `NotoSansOldPersian-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Old Persian: `fonts/NotoSansOldPersian/unhinted/ttf/NotoSansOldPersian-Regular.ttf`, as WOFF2 |
+| `NotoSansCuneiform-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Cuneiform: `fonts/NotoSansCuneiform/unhinted/ttf/NotoSansCuneiform-Regular.ttf`, as WOFF2 |
+| `NotoSerifYezidi-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Serif Yezidi: `fonts/NotoSerifYezidi/unhinted/ttf/NotoSerifYezidi-Regular.ttf`, as WOFF2 |
+| `NotoSansZanabazarSquare-Regular.woff2` | `tinker-pdf-font-fallback-scripts-historic` | Noto Sans Zanabazar Square: `fonts/NotoSansZanabazarSquare/unhinted/ttf/NotoSansZanabazarSquare-Regular.ttf`, as WOFF2 |
+| `NotoEmoji[wght].woff2` | `tinker-pdf-font-fallback-emoji` | Noto Emoji: google/fonts' `ofl/notoemoji/NotoEmoji[wght].ttf`, as WOFF2 |
+| `NotoSansMath-Regular.woff2` | `tinker-pdf-font-fallback-math` | Noto Sans Math: `fonts/NotoSansMath/unhinted/ttf/NotoSansMath-Regular.ttf`, as WOFF2 |
+| `NotoMusic-Regular.woff2` | `tinker-pdf-font-fallback-music` | Noto Music: `fonts/NotoMusic/unhinted/ttf/NotoMusic-Regular.ttf`, as WOFF2 |
+| `NotoZnamennyMusicalNotation-Regular.woff2` | `tinker-pdf-font-fallback-music` | Noto Znamenny Musical Notation: `fonts/NotoZnamennyMusicalNotation/unhinted/ttf/NotoZnamennyMusicalNotation-Regular.ttf`, as WOFF2 |
+| `NotoSansSymbols-Regular.woff2` | `tinker-pdf-font-fallback-symbols` | Noto Sans Symbols: `fonts/NotoSansSymbols/unhinted/ttf/NotoSansSymbols-Regular.ttf`, as WOFF2 |
+| `NotoSansSymbols2-Regular.woff2` | `tinker-pdf-font-fallback-symbols` | Noto Sans Symbols 2: `fonts/NotoSansSymbols2/unhinted/ttf/NotoSansSymbols2-Regular.ttf`, as WOFF2 |
+| `NotoSansMayanNumerals-Regular.woff2` | `tinker-pdf-font-fallback-symbols` | Noto Sans Mayan Numerals: `fonts/NotoSansMayanNumerals/unhinted/ttf/NotoSansMayanNumerals-Regular.ttf`, as WOFF2 |
+| `NotoSansIndicSiyaqNumbers-Regular.woff2` | `tinker-pdf-font-fallback-symbols` | Noto Sans Indic Siyaq Numbers: `fonts/NotoSansIndicSiyaqNumbers/unhinted/ttf/NotoSansIndicSiyaqNumbers-Regular.ttf`, as WOFF2 |
+| `NotoSerifOttomanSiyaq-Regular.woff2` | `tinker-pdf-font-fallback-symbols` | Noto Serif Ottoman Siyaq: `fonts/NotoSerifOttomanSiyaq/unhinted/ttf/NotoSerifOttomanSiyaq-Regular.ttf`, as WOFF2 |
+| `LICENSE` | each but `tinker-pdf-font-fallback-emoji`, in `data/noto/` | notofonts.github.io's `fonts/LICENSE` at the commit, verbatim |
+| `LICENSE` | `tinker-pdf-font-fallback-emoji`, in `data/noto-emoji/` | google/fonts' `ofl/notoemoji/OFL.txt` at the commit, verbatim, under the name `cargo xtask vendor` asks for |
+
+**Where the faces come from.** Every face but Noto Emoji from
+[notofonts/notofonts.github.io](https://github.com/notofonts/notofonts.github.io),
+the Noto project's publication of its families' builds, at commit `3460ae9`,
+in full `3460ae9d93e7ac7a90d38a247d5d4d0f6147d239`: each family's sans-serif
+Regular, or its serif one where the family has no sans, in
+`fonts/<Family>/unhinted/ttf/`. Noto Emoji from
+[google/fonts](https://github.com/google/fonts) at commit `29b4ec6`, in full
+`29b4ec6df2522a8aee279414b78a07910b065874`: its variable face, which draws
+its Regular at its default instance. Each was fetched from the commit's raw
+content by its path, and each is byte for byte the file of that path in the
+commit's tree, whose git object ids are
+
+```text
+5466f861fcd30084f640badd377945c284f876bf  fonts/NotoSansArabic/unhinted/ttf/NotoSansArabic-Regular.ttf
+7a086a76c1cfdf538b8bd3261fbd0bc4cebc5958  fonts/NotoSansArmenian/unhinted/ttf/NotoSansArmenian-Regular.ttf
+30612718a5df3903cb9e131037954764bb593f87  fonts/NotoSansBengali/unhinted/ttf/NotoSansBengali-Regular.ttf
+cb427d582a6eec36a8fc64783f1ce6a022aa4f39  fonts/NotoSans/unhinted/ttf/NotoSans-Regular.ttf
+dfec2d7318031ff8ee83b1de001a779bf0bb8017  fonts/NotoSansDevanagari/unhinted/ttf/NotoSansDevanagari-Regular.ttf
+550395cb549435dc38cf30219b31cc77b439c7fe  fonts/NotoSansEthiopic/unhinted/ttf/NotoSansEthiopic-Regular.ttf
+d189f4d8c727ec2f5676ae0480d252e29e071174  fonts/NotoSansGeorgian/unhinted/ttf/NotoSansGeorgian-Regular.ttf
+3011bb6ff0c47af01a7839487fb9919157ce9b19  fonts/NotoSansGujarati/unhinted/ttf/NotoSansGujarati-Regular.ttf
+e74a8562d7734482fd0dc2f13a4cfe25c972cbc2  fonts/NotoSansGurmukhi/unhinted/ttf/NotoSansGurmukhi-Regular.ttf
+6c71d56f76c8b2f8889fc16e85236146a88dc406  fonts/NotoSansHebrew/unhinted/ttf/NotoSansHebrew-Regular.ttf
+9e644e23d80f2a1b5ac84c4f5e86b752d7fcf647  fonts/NotoSansKannada/unhinted/ttf/NotoSansKannada-Regular.ttf
+654126feecd707ef9d84dbe1272ca63b57cc8504  fonts/NotoSansKhmer/unhinted/ttf/NotoSansKhmer-Regular.ttf
+92a1a73ae6a34791cabdd794f935242d20eccdb7  fonts/NotoSansLao/unhinted/ttf/NotoSansLao-Regular.ttf
+a5a0fe65abb3b1798870ffe5f918ceda5d7b6823  fonts/NotoSansMalayalam/unhinted/ttf/NotoSansMalayalam-Regular.ttf
+00dd3b24ebc5ef1d4a805c6c15ad078608dd6ae1  fonts/NotoSansMyanmar/unhinted/ttf/NotoSansMyanmar-Regular.ttf
+aab55a7f3f389a931cb29593208319f240718f4a  fonts/NotoSansOriya/unhinted/ttf/NotoSansOriya-Regular.ttf
+d53e623aa9233da5866fbdb2e6d44368a029b513  fonts/NotoSansSinhala/unhinted/ttf/NotoSansSinhala-Regular.ttf
+0a62a26ec048fb376c3df7222b5195c80513b9b1  fonts/NotoSansTamil/unhinted/ttf/NotoSansTamil-Regular.ttf
+37463d50cbbf91d6ab0b03daa01e53b861d90c91  fonts/NotoSansTelugu/unhinted/ttf/NotoSansTelugu-Regular.ttf
+8b15530ece7e506299873dc3a056d86a2b3dcff4  fonts/NotoSansThaana/unhinted/ttf/NotoSansThaana-Regular.ttf
+d2f9f8289aa439efc1ea4b21eed7d7f5cf39415b  fonts/NotoSansThai/unhinted/ttf/NotoSansThai-Regular.ttf
+06b817d5ca2cd37aa5105ee8c667d1e61b2231be  fonts/NotoSerifTibetan/unhinted/ttf/NotoSerifTibetan-Regular.ttf
+784fad10e040fc016e2b02087a952d075e006cf5  fonts/NotoSansAdlam/unhinted/ttf/NotoSansAdlam-Regular.ttf
+528a32810cfcf79f2e347c2120f999caa78ba1f1  fonts/NotoSansBalinese/unhinted/ttf/NotoSansBalinese-Regular.ttf
+82874d6fc15b3574e4434538e956a7bea9d2629e  fonts/NotoSansBamum/unhinted/ttf/NotoSansBamum-Regular.ttf
+65dd05490584afded431e0ed9127ed24e89b76c3  fonts/NotoSansBatak/unhinted/ttf/NotoSansBatak-Regular.ttf
+fbf42512f33467979f731e06d1b0b56cb1030c52  fonts/NotoSansChakma/unhinted/ttf/NotoSansChakma-Regular.ttf
+e733bd24279ce62e493b13b1b0b5d27a5109ac83  fonts/NotoSansCanadianAboriginal/unhinted/ttf/NotoSansCanadianAboriginal-Regular.ttf
+d48424e487bbf8a9eca4acffa8557787f8dc864b  fonts/NotoSansCham/unhinted/ttf/NotoSansCham-Regular.ttf
+d01fa2242c734cd5564b5d70fa3190c4bb1339be  fonts/NotoSansCherokee/unhinted/ttf/NotoSansCherokee-Regular.ttf
+34642326aafb37e919cda71ed605f8b50cd2813a  fonts/NotoSerifNPHmong/unhinted/ttf/NotoSerifNPHmong-Regular.ttf
+63e0f29e6a42a02c852a6d72231ea53836793d03  fonts/NotoSansJavanese/unhinted/ttf/NotoSansJavanese-Regular.ttf
+eebdc7bd0003d5ca7da80934c96d096bf9a58b0c  fonts/NotoSansKayahLi/unhinted/ttf/NotoSansKayahLi-Regular.ttf
+cc423500f321ff45f4922c278bd1a8c505541f97  fonts/NotoSansTaiTham/unhinted/ttf/NotoSansTaiTham-Regular.ttf
+5dd1a6977af1000cc47da4fdb4b1b64d95242262  fonts/NotoSansLepcha/unhinted/ttf/NotoSansLepcha-Regular.ttf
+2daf97572d2a09eddf63821d409b6c4b312c7607  fonts/NotoSansLimbu/unhinted/ttf/NotoSansLimbu-Regular.ttf
+06dfa25634e5d05829277cbca3bf0adbba6d3ac2  fonts/NotoSansLisu/unhinted/ttf/NotoSansLisu-Regular.ttf
+32f42ee05f8b66c5c99dcb7cb4cfda3239c9e3b4  fonts/NotoSansMandaic/unhinted/ttf/NotoSansMandaic-Regular.ttf
+8af41a418671df390976a3515244281a4bc5c920  fonts/NotoSansMeeteiMayek/unhinted/ttf/NotoSansMeeteiMayek-Regular.ttf
+2315810d151cf5f2c205db5ea1a971764d97213a  fonts/NotoSansNewa/unhinted/ttf/NotoSansNewa-Regular.ttf
+40449f9c9d7e7e612ec4e574f30d8a469da7d420  fonts/NotoSansNKo/unhinted/ttf/NotoSansNKo-Regular.ttf
+a88f94834a4d8beb7c5ce74ab33013bf5508ebb2  fonts/NotoSansOlChiki/unhinted/ttf/NotoSansOlChiki-Regular.ttf
+ed953ea18239b5bd3c7a350529b9b0b7a53a73bb  fonts/NotoSansOsage/unhinted/ttf/NotoSansOsage-Regular.ttf
+98640a5376c66c24aa09d2ba205037437ec81518  fonts/NotoSansMiao/unhinted/ttf/NotoSansMiao-Regular.ttf
+380578501c7b74d0ec13add3cbb8119dc4b816a2  fonts/NotoSansHanifiRohingya/unhinted/ttf/NotoSansHanifiRohingya-Regular.ttf
+256280e85b5d7628e2a69a53625ea4a71c18de48  fonts/NotoSansSaurashtra/unhinted/ttf/NotoSansSaurashtra-Regular.ttf
+f04815c56740bfd54e41d26b43ea331a5a82eb83  fonts/NotoSansSundanese/unhinted/ttf/NotoSansSundanese-Regular.ttf
+5e695124edafeea5824adad14894bf0b8062ee6e  fonts/NotoSansSylotiNagri/unhinted/ttf/NotoSansSylotiNagri-Regular.ttf
+d0a0a15941df5db0fe6b4aa6e29d81c103ed88d2  fonts/NotoSansSyriac/unhinted/ttf/NotoSansSyriac-Regular.ttf
+eddba9766387ce4629dbd434033f0f0d883c1a8e  fonts/NotoSansTaiLe/unhinted/ttf/NotoSansTaiLe-Regular.ttf
+b4e7ed035e14015ddacf1429c693b633cb6dd143  fonts/NotoSansNewTaiLue/unhinted/ttf/NotoSansNewTaiLue-Regular.ttf
+8a53dbac3047fd171921fc1d570443266109f0c5  fonts/NotoSansTaiViet/unhinted/ttf/NotoSansTaiViet-Regular.ttf
+43db7a24a4f26329ee02d6c5cab5b3b8110eff94  fonts/NotoSansTifinagh/unhinted/ttf/NotoSansTifinagh-Regular.ttf
+8747fe6273c8b8a8a70cc240e111faf63c38add3  fonts/NotoSansVai/unhinted/ttf/NotoSansVai-Regular.ttf
+f661e1bbe6850da04b3aa6474da8423dd6ca1ba3  fonts/NotoSansWancho/unhinted/ttf/NotoSansWancho-Regular.ttf
+cd8c49b3e696c226dc3602c59bb0154633c3d72e  fonts/NotoSansYi/unhinted/ttf/NotoSansYi-Regular.ttf
+b4717b5873dc0ace0e865bc9b55d9ecd3b18adc7  fonts/NotoSansCaucasianAlbanian/unhinted/ttf/NotoSansCaucasianAlbanian-Regular.ttf
+23da0b9e4743150c60c1309f0c5a190d732457a3  fonts/NotoSerifAhom/unhinted/ttf/NotoSerifAhom-Regular.ttf
+3575fe6e071e980bff6288c565e72887c7182209  fonts/NotoSansImperialAramaic/unhinted/ttf/NotoSansImperialAramaic-Regular.ttf
+e664741776cf9139dd972f85f6fa8a23e11a462a  fonts/NotoSansAvestan/unhinted/ttf/NotoSansAvestan-Regular.ttf
+b524befd0d69ee2f4f32739e005fce0d81179f08  fonts/NotoSansBassaVah/unhinted/ttf/NotoSansBassaVah-Regular.ttf
+0799c28a02ef315ac7aba9796f8192fbf1252b7c  fonts/NotoSansBhaiksuki/unhinted/ttf/NotoSansBhaiksuki-Regular.ttf
+051bfd2f52506f535e89c8f9c1266a6288720e30  fonts/NotoSansBrahmi/unhinted/ttf/NotoSansBrahmi-Regular.ttf
+b3369cbef496db1b33955fd77ef88c2cf8916ccf  fonts/NotoSansBuginese/unhinted/ttf/NotoSansBuginese-Regular.ttf
+69553bdefbe2b9506d7064c1d7620bc3a75eaeff  fonts/NotoSansBuhid/unhinted/ttf/NotoSansBuhid-Regular.ttf
+8ba10d66c8904bef8e1647c0b2997894b749ea82  fonts/NotoSansCarian/unhinted/ttf/NotoSansCarian-Regular.ttf
+7d93e07713a400e0c41fc4c256f3f9170b8a6ac6  fonts/NotoSansChorasmian/unhinted/ttf/NotoSansChorasmian-Regular.ttf
+fc79cc291d0710bb061475d8962e4aef98922373  fonts/NotoSansCoptic/unhinted/ttf/NotoSansCoptic-Regular.ttf
+ab775e1971d39aac5ef70d4471f09a377ab45944  fonts/NotoSansCyproMinoan/unhinted/ttf/NotoSansCyproMinoan-Regular.ttf
+881698d1a0af9b5dfe68fa4ac2e8499e51befc59  fonts/NotoSansCypriot/unhinted/ttf/NotoSansCypriot-Regular.ttf
+67975bf4dcc3e0ec5cbad1817f782cedde54efe3  fonts/NotoSerifDivesAkuru/unhinted/ttf/NotoSerifDivesAkuru-Regular.ttf
+d5b841f2038feeb0762699bdd009222c209e4879  fonts/NotoSerifDogra/unhinted/ttf/NotoSerifDogra-Regular.ttf
+de4a3db8a75e1ac37a97501cbb372aa7fef4c9a0  fonts/NotoSansDeseret/unhinted/ttf/NotoSansDeseret-Regular.ttf
+7009e03267e5eb7c1577273925ace404e079ea8f  fonts/NotoSansDuployan/unhinted/ttf/NotoSansDuployan-Regular.ttf
+57d9bfa41e7ac28091d6b7abe0cc5b96ac8b9e34  fonts/NotoSansEgyptianHieroglyphs/unhinted/ttf/NotoSansEgyptianHieroglyphs-Regular.ttf
+2c472eccce2fbd3d12973320e0e12e8412c79e70  fonts/NotoSansElbasan/unhinted/ttf/NotoSansElbasan-Regular.ttf
+ab110a9993ac2b8b17b624de8fd1aaf2d1f6a56d  fonts/NotoSansElymaic/unhinted/ttf/NotoSansElymaic-Regular.ttf
+1b95b697649d25f8661ba397fa387513065b8c17  fonts/NotoSansGlagolitic/unhinted/ttf/NotoSansGlagolitic-Regular.ttf
+49ce0ce34d7662aa001fedb3651c57bc0d13d518  fonts/NotoSansGunjalaGondi/unhinted/ttf/NotoSansGunjalaGondi-Regular.ttf
+e31e8bbe4e8ae2708bee48d9b5042c4bb26da6e0  fonts/NotoSansMasaramGondi/unhinted/ttf/NotoSansMasaramGondi-Regular.ttf
+c39fbd74e5d5fc81dee58d28296ea376d56ecf70  fonts/NotoSansGothic/unhinted/ttf/NotoSansGothic-Regular.ttf
+c1c1884bc5ab26bb2ceeadee6ce1d20f04609a1a  fonts/NotoSansGrantha/unhinted/ttf/NotoSansGrantha-Regular.ttf
+680844c7760c5fa96afd4a4fcc394dcf8ef295dd  fonts/NotoSansHanunoo/unhinted/ttf/NotoSansHanunoo-Regular.ttf
+f5afcfa17c3b8a26d5241fecc4a8a6f4ef297406  fonts/NotoSansHatran/unhinted/ttf/NotoSansHatran-Regular.ttf
+88375a7c909aeb06f576aa0282bbca06021b6a98  fonts/NotoSansAnatolianHieroglyphs/unhinted/ttf/NotoSansAnatolianHieroglyphs-Regular.ttf
+e4a11d5a628e70c35f2a5da7f126312420ffec78  fonts/NotoSansPahawhHmong/unhinted/ttf/NotoSansPahawhHmong-Regular.ttf
+b9b6e36b7cc904776ad16ec76bc4b2ae164f779f  fonts/NotoSansOldHungarian/unhinted/ttf/NotoSansOldHungarian-Regular.ttf
+ae474197473252a2ad5e746ce64759dc1341fa29  fonts/NotoSansOldItalic/unhinted/ttf/NotoSansOldItalic-Regular.ttf
+865c77963b6bf8c3b44a795682bb3caf0acba94e  fonts/NotoSansKawi/unhinted/ttf/NotoSansKawi-Regular.ttf
+6cbeba4293309e7bc21956591ed4c2e00be02740  fonts/NotoSansKharoshthi/unhinted/ttf/NotoSansKharoshthi-Regular.ttf
+5afd53677e4af1dce1ca8ae623b2e00a99d8da37  fonts/NotoSansKhojki/unhinted/ttf/NotoSansKhojki-Regular.ttf
+be4fa0687bc200716f85fa94161b672678019e49  fonts/NotoSerifKhitanSmallScript/unhinted/ttf/NotoSerifKhitanSmallScript-Regular.ttf
+a7044d9b407945451cecc947bf422cb4f382d541  fonts/NotoSansKaithi/unhinted/ttf/NotoSansKaithi-Regular.ttf
+bc821ce016832194bef95a71d10713f3d3913971  fonts/NotoSansLinearA/unhinted/ttf/NotoSansLinearA-Regular.ttf
+17a5a60626c5a9c436a9a9f742a6065bde36fbd1  fonts/NotoSansLinearB/unhinted/ttf/NotoSansLinearB-Regular.ttf
+a74e5e7a7d9fbbfdda2bcc27bbfe19f4fb55f036  fonts/NotoSansLycian/unhinted/ttf/NotoSansLycian-Regular.ttf
+0a3a4a7d462a111082a7609dce1265d15087d803  fonts/NotoSansLydian/unhinted/ttf/NotoSansLydian-Regular.ttf
+5b1a9e120e96dc898f9b519f4ea3b6af43529a9f  fonts/NotoSerifMakasar/unhinted/ttf/NotoSerifMakasar-Regular.ttf
+69b97861a87a547bf52ca2d6032396e6d9a63261  fonts/NotoSansMahajani/unhinted/ttf/NotoSansMahajani-Regular.ttf
+5a32328f0ca3871b68987d193537b5fc11046c1b  fonts/NotoSansManichaean/unhinted/ttf/NotoSansManichaean-Regular.ttf
+fd6bb81eecc546567ab204fb88827bd8d41da846  fonts/NotoSansMarchen/unhinted/ttf/NotoSansMarchen-Regular.ttf
+7b20a1235bb1ff82c2f3d3a6972effbb6bb03b06  fonts/NotoSansMedefaidrin/unhinted/ttf/NotoSansMedefaidrin-Regular.ttf
+b1b7e08b37a229d798acd017e61ef2d94ec7bf2a  fonts/NotoSansMendeKikakui/unhinted/ttf/NotoSansMendeKikakui-Regular.ttf
+52a4505bca05ad2084cb30a46789fcdf6d08de96  fonts/NotoSansMeroitic/unhinted/ttf/NotoSansMeroitic-Regular.ttf
+ff12475b7596f42932586d76ca45b71dee8bdf0b  fonts/NotoSansModi/unhinted/ttf/NotoSansModi-Regular.ttf
+2713950664d338c61e7374a4ea06ce0af9760952  fonts/NotoSansMongolian/unhinted/ttf/NotoSansMongolian-Regular.ttf
+543b62cff7bd4e186f30567a49a2185ab7ff70f0  fonts/NotoSansMro/unhinted/ttf/NotoSansMro-Regular.ttf
+9c3502977cc5588df48302af4e24beb9d8809e92  fonts/NotoSansMultani/unhinted/ttf/NotoSansMultani-Regular.ttf
+a12ea2a50f322c9fc53ac2028a377c48a6ad27f7  fonts/NotoSansNagMundari/unhinted/ttf/NotoSansNagMundari-Regular.ttf
+ab11abd8209b1a36f7df37cb203eb0a01f5afe65  fonts/NotoSansOldNorthArabian/unhinted/ttf/NotoSansOldNorthArabian-Regular.ttf
+c6cef65d6410889e85492378c6458497737aa698  fonts/NotoSansNandinagari/unhinted/ttf/NotoSansNandinagari-Regular.ttf
+2294576ea4a0f730b4382a098afa50e9084049ba  fonts/NotoSansNabataean/unhinted/ttf/NotoSansNabataean-Regular.ttf
+8583b3d91bab8fe5aa0deb65759772a8a047d72e  fonts/NotoSansNushu/unhinted/ttf/NotoSansNushu-Regular.ttf
+f7a62e1fb205fd9031f22e988fb384e7876d7cee  fonts/NotoSansOgham/unhinted/ttf/NotoSansOgham-Regular.ttf
+debf11c0957a4664c75a103fca44c319133f6e60  fonts/NotoSansOldTurkic/unhinted/ttf/NotoSansOldTurkic-Regular.ttf
+813c04e55469bbbb6f1a580eb0adf0a7b3a0f1db  fonts/NotoSansOsmanya/unhinted/ttf/NotoSansOsmanya-Regular.ttf
+a8e69bb45b43a2d0c6ed94f4c1233cb3c84c70b0  fonts/NotoSerifOldUyghur/unhinted/ttf/NotoSerifOldUyghur-Regular.ttf
+9120a4d8849ebb049576b5df041515b332bff0a8  fonts/NotoSansPalmyrene/unhinted/ttf/NotoSansPalmyrene-Regular.ttf
+e90edaf8c74192973b1841f02bccb51e7c064328  fonts/NotoSansPauCinHau/unhinted/ttf/NotoSansPauCinHau-Regular.ttf
+5e36dbc7ba307a1b812256328e2915cd356b8d8c  fonts/NotoSansOldPermic/unhinted/ttf/NotoSansOldPermic-Regular.ttf
+e8a94388be53ddc86613c353862d7ac81e13d3b4  fonts/NotoSansPhagsPa/unhinted/ttf/NotoSansPhagsPa-Regular.ttf
+de94099920799c2bd3fb187c729289cd6564cb8a  fonts/NotoSansInscriptionalPahlavi/unhinted/ttf/NotoSansInscriptionalPahlavi-Regular.ttf
+280fd11a62214af1a12c8f9eb87c13fe602b64d1  fonts/NotoSansPsalterPahlavi/unhinted/ttf/NotoSansPsalterPahlavi-Regular.ttf
+f879447ad292389dd998ae5371d4b2485b36bf32  fonts/NotoSansPhoenician/unhinted/ttf/NotoSansPhoenician-Regular.ttf
+32e52d380980aa676a052a3c0e003efdc50df3b5  fonts/NotoSansInscriptionalParthian/unhinted/ttf/NotoSansInscriptionalParthian-Regular.ttf
+1c9707ae389566a01a11572e0405a6c3b7532b2c  fonts/NotoSansRejang/unhinted/ttf/NotoSansRejang-Regular.ttf
+a4cf9421a5c18da9fbe5614d3513fdb7ec778737  fonts/NotoSansRunic/unhinted/ttf/NotoSansRunic-Regular.ttf
+9366041020160256ae5546c898fffa96b93e2050  fonts/NotoSansSamaritan/unhinted/ttf/NotoSansSamaritan-Regular.ttf
+efb88b06fd5d7dcc936b09af1b51db9664b9d32b  fonts/NotoSansOldSouthArabian/unhinted/ttf/NotoSansOldSouthArabian-Regular.ttf
+9fdf73a6b55f3fbc2b7b9d681d5485e2f2741473  fonts/NotoSansSignWriting/unhinted/ttf/NotoSansSignWriting-Regular.ttf
+4a282ee5e7f008b73f65f08a98a3a7c7c94fcbb5  fonts/NotoSansShavian/unhinted/ttf/NotoSansShavian-Regular.ttf
+638c676aecf9a67defabd92275eb94ffdaf38026  fonts/NotoSansSharada/unhinted/ttf/NotoSansSharada-Regular.ttf
+88c2c0313b0ff864b2e00b185acb6cb072464456  fonts/NotoSansSiddham/unhinted/ttf/NotoSansSiddham-Regular.ttf
+c0b2c3d0aa1489094a9ae8c11da44525fb6d0213  fonts/NotoSansKhudawadi/unhinted/ttf/NotoSansKhudawadi-Regular.ttf
+b292f2192fc29c05a1a353eadca814dc04756969  fonts/NotoSansSoraSompeng/unhinted/ttf/NotoSansSoraSompeng-Regular.ttf
+cbf49a67d0c0076d330a72e7621af5df0f9e66df  fonts/NotoSansSogdian/unhinted/ttf/NotoSansSogdian-Regular.ttf
+1ac676a754f12777be5482a494d65e9e1c4012eb  fonts/NotoSansOldSogdian/unhinted/ttf/NotoSansOldSogdian-Regular.ttf
+250c2e611c01842be917e3eeae9f99b428b59551  fonts/NotoSansSoyombo/unhinted/ttf/NotoSansSoyombo-Regular.ttf
+d8c11438f1dc445f84ecd9c9a8f0a93162d132b8  fonts/NotoSansSunuwar/unhinted/ttf/NotoSansSunuwar-Regular.ttf
+2c178168fd92b548973b9bd7ea6b7293b4def5b7  fonts/NotoSansTagbanwa/unhinted/ttf/NotoSansTagbanwa-Regular.ttf
+712b01317c84e570b0582a7d2b864b0edf8e7759  fonts/NotoSansTakri/unhinted/ttf/NotoSansTakri-Regular.ttf
+e1331c043bd07b512f7f35a7b8c4a668ad4e6bc0  fonts/NotoSerifTangut/unhinted/ttf/NotoSerifTangut-Regular.ttf
+eb7b504bce703c130050004937fda63d49857083  fonts/NotoSansTagalog/unhinted/ttf/NotoSansTagalog-Regular.ttf
+952c97e1d0d104d33ec13ff9fc81379c43589fd8  fonts/NotoSansTirhuta/unhinted/ttf/NotoSansTirhuta-Regular.ttf
+5fd5ac3aaea456e17cc5e7f4fee7fd355cdbd012  fonts/NotoSansTangsa/unhinted/ttf/NotoSansTangsa-Regular.ttf
+af8aca51b49b018d53f0a3e9b3ca5e68aace3649  fonts/NotoSerifTodhri/unhinted/ttf/NotoSerifTodhri-Regular.ttf
+5a058550de607424cb5b618654f541a29ffcc3ff  fonts/NotoSerifToto/unhinted/ttf/NotoSerifToto-Regular.ttf
+03d2ab8b85402634cabdb53c5b806d164d1e1ee1  fonts/NotoSansUgaritic/unhinted/ttf/NotoSansUgaritic-Regular.ttf
+2870cf9182e1c9e6189c6fd2e539ebac72ff1d0f  fonts/NotoSansVithkuqi/unhinted/ttf/NotoSansVithkuqi-Regular.ttf
+c37f4a4b509f6df26fbc3a8072d3856ef447af7c  fonts/NotoSansWarangCiti/unhinted/ttf/NotoSansWarangCiti-Regular.ttf
+a4f882be4123720059e0ccc603e8f3d8fc3638fe  fonts/NotoSansOldPersian/unhinted/ttf/NotoSansOldPersian-Regular.ttf
+b1b1630ba0b8fdc255024e007c39a141e3253640  fonts/NotoSansCuneiform/unhinted/ttf/NotoSansCuneiform-Regular.ttf
+abdf736b079003e06a59d6794e52c340634275e9  fonts/NotoSerifYezidi/unhinted/ttf/NotoSerifYezidi-Regular.ttf
+e775d5e383d65ce71b5bb4c2fb277e90a3dd162c  fonts/NotoSansZanabazarSquare/unhinted/ttf/NotoSansZanabazarSquare-Regular.ttf
+c2c26ab612a88a8610ff9cfbb89299bf2aea6c7a  ofl/notoemoji/NotoEmoji[wght].ttf
+c7d5c6c486b2ead7c88fab72f703bb17b8cec8e9  fonts/NotoSansMath/unhinted/ttf/NotoSansMath-Regular.ttf
+f899927c68fb8a0cfb584788a15eb8e303852844  fonts/NotoMusic/unhinted/ttf/NotoMusic-Regular.ttf
+90beef720f35fe83f2ce0d1ee19cd0182fd120d0  fonts/NotoZnamennyMusicalNotation/unhinted/ttf/NotoZnamennyMusicalNotation-Regular.ttf
+e6de00cc4eedd71d35b11d6900c8836007d6e1b4  fonts/NotoSansSymbols/unhinted/ttf/NotoSansSymbols-Regular.ttf
+a0a8cfe09d1b8bc0a0c2b43f8279fa392e9eb411  fonts/NotoSansSymbols2/unhinted/ttf/NotoSansSymbols2-Regular.ttf
+735740b88bed5fa5bec94d61099dea3e04700a73  fonts/NotoSansMayanNumerals/unhinted/ttf/NotoSansMayanNumerals-Regular.ttf
+99abf58afe561c8420ae2565c16ef41c315776bc  fonts/NotoSansIndicSiyaqNumbers/unhinted/ttf/NotoSansIndicSiyaqNumbers-Regular.ttf
+8adb2fde2f8b130fb4958b52f890ca8e668bb51e  fonts/NotoSerifOttomanSiyaq/unhinted/ttf/NotoSerifOttomanSiyaq-Regular.ttf
+9651ea7d51c39a7778cc327a423fb200350aa948  fonts/LICENSE
+d09d3d0e09169f6747754e6b25faf5ba5ef6402d  ofl/notoemoji/OFL.txt
+```
+
+**Who made the WOFF2 bytes.** The reference encoder, `woff2_compress`, of
+Debian 12's `woff2` package, version `1.0.2-2`, with its `libwoff1`
+`1.0.2-2`, over `libbrotli1` `1.0.9-2+deb12u1` — the encoder of FT-01's
+faces — each package unpacked with `dpkg-deb -x` and the encoder run from
+them on Ubuntu 24.04, on each published face and on nothing else. The
+packages, from Debian's archive and its security archive, hash to
+
+```text
+31399555ca39074f0cea7b45af6b1cc11874c37073a984cba2925e26a1e80627  woff2_1.0.2-2_amd64.deb
+b34b287d9a63dc70902063a7a738451613b09fcac8481958bb423c24dab8518e  libwoff1_1.0.2-2_amd64.deb
+e27b3d655fa6fadd7a56f706687e94573c0af68b7d6df394a32a381a3a6c6d8b  libbrotli1_1.0.9-2+deb12u1_amd64.deb
+```
+
+Ruling 23 asks an established encoder named with its version, and that no
+outside program vouch for its output: `crates/tinker-pdf/tests/fallback_tables.rs`
+unpacks each file with the engine's own `woff.rs` and holds every table it
+gives back to the published face's, through
+`crates/tinker-pdf/tests/fallback_tables.tsv`: every table but `glyf` and
+`loca` by its length and SHA-256, and those two, which WOFF2 §5.1 transforms
+and a decoder rebuilds in its own packing, by a digest of every glyph as the
+engine's `glyf` reader reads it. Two things differ, each by WOFF2 §5, and
+nothing else: bit 11 of `head`'s flags is set, as §5 has an encoder set it;
+and `head`'s `checkSumAdjustment` is the one a decoder recalculates for the
+font it assembles, as §5 has it do. No published face carries a `DSIG` table,
+so §5's removal of one removes nothing here. The files carry no WOFF metadata
+and no private data.
+
+The SHA-256 of each file: the WOFF2 files a build compiles in, the published
+faces they were made from, and the two licences, by their upstream paths:
+
+```text
+dd0eeffbf91bc598cbde6276109f14a2d490d7e053a981a5277a8a2f106b2381  NotoSansArabic-Regular.woff2
+03871ce20df67ca4ee995ab65ea64e76c8819733d0bc84fc4fc7afe6fdddb98b  NotoSansArmenian-Regular.woff2
+0d76695bbb16d01846e130e60a573af6ef511b4987a3f92a9bfef79c3f44f9b9  NotoSansBengali-Regular.woff2
+d74f41b39e8de6c56ae0ce235364ddfe58fe5aa6e07e9988e1d6e6855797ff1e  NotoSans-Regular.woff2
+148af5b115be0f2a92b9fd16a75fa1c87a3c2c9e29822879bd2f0e0361f5eae7  NotoSansDevanagari-Regular.woff2
+e9d3915068f907e36bc69725ae31b626dc3631f7ffad73a496d028573520c7fa  NotoSansEthiopic-Regular.woff2
+ef7942bbec207b37920bfc4300f5a032d3879bfd0a5fb3076e3e22f022c17fdc  NotoSansGeorgian-Regular.woff2
+f1123b2cf518bc325b6cc1c1366c9ddae864ef1622a08fe7ecaf084d37136380  NotoSansGujarati-Regular.woff2
+9c5a4573dbc25c27e47c6ae569c59663cec8cbf604f4c26454c07ee216af7ae7  NotoSansGurmukhi-Regular.woff2
+06068dc89adf6045e66e3811eb19dd805e0073c5fa37c7d769004ee960e90efb  NotoSansHebrew-Regular.woff2
+122e2399e6f7f606f0139ae2ad1dac893415c7033bfa3b8567a99be99bdbbc4b  NotoSansKannada-Regular.woff2
+cb704ed823d2008d9ea54f7ad2a35614b215116b8b53d18ade52c6528894c312  NotoSansKhmer-Regular.woff2
+9e0f3c6e90e03cf4b5d1f3d822182f3b548b5689e7d8d5072b01db03549a579d  NotoSansLao-Regular.woff2
+3367faa93e80ddeb39fa62e3b031d70b5677f807f42ef7bedc66c994b42f1cf9  NotoSansMalayalam-Regular.woff2
+009f762bc9b0a253a701bb14c6cb2459929ae6fc1e32bb1bf091280843567fb5  NotoSansMyanmar-Regular.woff2
+06c20538598c75b2ccc73ca46f0dff38a6e3bd53dfba0dc9637b32e01138007e  NotoSansOriya-Regular.woff2
+03c15ddd073fe184d55393bec9e69f94181b5c013c24e5980d17e9325fcfa9f6  NotoSansSinhala-Regular.woff2
+6f34b437960b19f653af78c3a41b42724e6da3df2cb0e6b462e68fdc44cd3c99  NotoSansTamil-Regular.woff2
+c95c60efb367b1773087567f206b881a8ba49205f7267abd85402f88fa0034d3  NotoSansTelugu-Regular.woff2
+2d80f35b4ce659e76e66cd34671a1ddbe8e4866fd854eb077c5de9bbfd35b058  NotoSansThaana-Regular.woff2
+ce1d8dfafff80e58768d6c389086eec7b7b996f2532e8e0203eaf41f9152ca65  NotoSansThai-Regular.woff2
+3b217b5ad3c99e33a16c55faa4879e9f7f9ea0598759a562fed8e2ef6927a147  NotoSerifTibetan-Regular.woff2
+ad9f0344b141b07fed05331410b9c20e9aabe820671e548156679ed61ec6e37a  NotoSansAdlam-Regular.woff2
+98420542d3301b55ac4d8fdab0d6d4069b001b6dc418c8f0f7d5cc491637bbfc  NotoSansBalinese-Regular.woff2
+f71c9418cb337657e54f0c74fed70e4dd1648e27de3431073b2b493e1c418230  NotoSansBamum-Regular.woff2
+097ef5cb4d0ba9bb85a09188f674fbeaa1d45b11a2010cac85bbe63b79fa0f78  NotoSansBatak-Regular.woff2
+c343870ab862a6b375854babfb73d6ad75c69319dd364ab20b867ce6385c1b13  NotoSansChakma-Regular.woff2
+d533d6ef8271d5cf8b8dc511b6321ef054cb24302f8b50a3cd3734c15e9a47a5  NotoSansCanadianAboriginal-Regular.woff2
+966cb2d886df8e1f8e5501104f44c785748ee413ad50ba9b56be729aff0f12d1  NotoSansCham-Regular.woff2
+6478474ec3c8d1b236d0840a469a5280eb44cd1800b26f6c04f2dd134958c458  NotoSansCherokee-Regular.woff2
+10deb0c21551236a0cba865ea61c610a197984bdee2d7df9e1e59e1730733061  NotoSerifNPHmong-Regular.woff2
+d740f5ca762fe694672e146cfebd1eceb8934fc888dcd9ef195ac4e3d4899314  NotoSansJavanese-Regular.woff2
+f10075c9c3fe22f63a81f42712a2444b2c330c5abbcaec705fb35bbc10d16125  NotoSansKayahLi-Regular.woff2
+19452e701471fe8b47b6e432df735af798ae480f8851fe0909bea25dda8c4912  NotoSansTaiTham-Regular.woff2
+7f0cb20ca0a764d1e3e850ce0fa8f3958647bef5d2795fbffc4e0114e224a628  NotoSansLepcha-Regular.woff2
+3a864c4a55d728f825e2684699b93a9bb30e4e8b5fa52487c2efafdadd35d371  NotoSansLimbu-Regular.woff2
+92fc0e375b7cea299a0f73fa3b916b61382cd452356ba0afc30b04b58375bbb4  NotoSansLisu-Regular.woff2
+6b051e883c41a7c8e03b440b131f67dec74961f68f6dc5f4c8b37f7915930b8d  NotoSansMandaic-Regular.woff2
+639adf026f26daf399fd6a543b88cd97e76079b0c624f81a8577f702b9921e67  NotoSansMeeteiMayek-Regular.woff2
+6d46cf0606549ca96fb7406e9ff1234f0d523742639e8f00ccc95ca45a2b1a8e  NotoSansNewa-Regular.woff2
+e96cfa2b768239c298ed333fd7ab94e21d10ed4f751cae983c9e394fb317450f  NotoSansNKo-Regular.woff2
+95aef3ed44c8d2502d84ef87395316e04987309d4d8fb3ec6d2001c9aa40c260  NotoSansOlChiki-Regular.woff2
+bf74b4300a4e2d5a86b0ee705f2d9a4614de108b2437f1f2a0db1c4e2ddafe4a  NotoSansOsage-Regular.woff2
+9fd99e40314e725bdd5d4b438030a2affab9c4409a7cddafb6824572a3ad6e07  NotoSansMiao-Regular.woff2
+2989cfab08852cd4a4f95955f94452bf5beaf63f30d4b22ae3127116fb1364ea  NotoSansHanifiRohingya-Regular.woff2
+cdcc2ae48a591e0671186206629fbba90b0744d9804b8adfdffa414925644e48  NotoSansSaurashtra-Regular.woff2
+ebfe33af16b0d1402de694f37baa6fd4d3af162369b0d9573f741109e01b5d26  NotoSansSundanese-Regular.woff2
+84fab2aa7a7f45e6a7c432e19bc4ff8a798f695819773a51d38fde3e6f03a75c  NotoSansSylotiNagri-Regular.woff2
+89ce144a80e165f2854b2ba78111f9a1283c377ef67f95e818a7093d77c88371  NotoSansSyriac-Regular.woff2
+efeeba9893a58284800fb592a09f1e0d77d444f2ce8c47d188dceaf1903ebf48  NotoSansTaiLe-Regular.woff2
+65e0d94db67fa85c3a38998d2d79514cf4a428c703041607f72f4356feb7149f  NotoSansNewTaiLue-Regular.woff2
+a468a71f30907736dcbae3419608f78f22e3bfc80f8bc9d57310b3220b1ef5d1  NotoSansTaiViet-Regular.woff2
+a2be05931b45e0b231682cd76b26fadc9b0ec8c2f6dcb04f1034fe3c54a17ba9  NotoSansTifinagh-Regular.woff2
+d91618403f24258a60087d113d5ffb38302e8eaab8feb27025a2fd3e9d8e5304  NotoSansVai-Regular.woff2
+6515bbc7400b8a28a820213933926f99892159125b2f95bba227658ea3632161  NotoSansWancho-Regular.woff2
+627b90f1f4335c9ec780c604706073b225d9e197e9ef243b05383e21f2c31af8  NotoSansYi-Regular.woff2
+0dd387c572f97be4b60d08b513320b59bdf5a76bde0fd7c9ec5c0d9890399146  NotoSansCaucasianAlbanian-Regular.woff2
+addeb83e27a93e7dfd52f901aa1693d8d85b7e45f5c2743c090558c37e8c17ea  NotoSerifAhom-Regular.woff2
+e746cbc388f052cfedd6d1bc4738e13e87360d33f2e792719ef5d6021a7a2588  NotoSansImperialAramaic-Regular.woff2
+731d4774b90a9ddf49eb22045bf164631b07e319f8376a01bb55410d7c9a9e5c  NotoSansAvestan-Regular.woff2
+0bf4b578be63230a55996832b14c4f141df1aab9be72d4a5122526f044603c8c  NotoSansBassaVah-Regular.woff2
+9905fa317a5071cb99e006cb8e242a655e411f64b0e93d04d79cd4a0f1265b64  NotoSansBhaiksuki-Regular.woff2
+a2849fdc4e72d957bda6b6717137540c65237f5ec8b0845cf27e898d3841cfcd  NotoSansBrahmi-Regular.woff2
+1efe79259b77a4379fa81344adfb0f528e1cf1fb0172f96836efd6af9aa22c4d  NotoSansBuginese-Regular.woff2
+fc926e3e6fa5809247316cc0b2551f03ddd35ebda51a303e7ed8a3c8cd458a72  NotoSansBuhid-Regular.woff2
+0fa1308e2614e22a5e14249ac86f497857d45472624d12f0e5535a27f3ec4fa7  NotoSansCarian-Regular.woff2
+d0ba8763f36149727423080881b7f71fd18835875cc8df31e3494ee185fc83c4  NotoSansChorasmian-Regular.woff2
+7c4cbf0f215b838dd79ecbef214504a013bf64c022afee649af6a246eb23e9d5  NotoSansCoptic-Regular.woff2
+e77e5bd9356f30edc1f1406d2e7336b21383f72ebebef5f9fe0109fbab6113b4  NotoSansCyproMinoan-Regular.woff2
+a75f68a8d2af4c5e59d04789c7f6a0bede5a9585222892c5a38b23643952b08a  NotoSansCypriot-Regular.woff2
+6bb31780624361f2c25f91641fc25f38fa4adc6390475b6944b4afdce6f8efb0  NotoSerifDivesAkuru-Regular.woff2
+fcb11afb56b739850a36ed25dea4ce0f850007ce35cc36d2a3cedde160776af5  NotoSerifDogra-Regular.woff2
+f37f684f82f17ae3e9d092a6a6ad8f74bce421603cb287e546faefae0d90f6f8  NotoSansDeseret-Regular.woff2
+0bbfb3355f6f77044094031699e8951589ad2060e3ba8f2a1663b39ce166a5df  NotoSansDuployan-Regular.woff2
+c7cf50400b861ff958734be476558a08c0a1fd67c3cc72c969d4d2460cf16ceb  NotoSansEgyptianHieroglyphs-Regular.woff2
+6bf7047ef0ce7e26e828e1cfbef92a4c6161301d02e1f7e4c582d8c42fa16a3b  NotoSansElbasan-Regular.woff2
+dd7a29d1c232f454a622d1cf444e483e64d0ff92cd5e5f6c1aed697d8773eb38  NotoSansElymaic-Regular.woff2
+fcc92ca28293396655959ae577cd579c9a8fc83aff485e11635045d8b29d3db3  NotoSansGlagolitic-Regular.woff2
+96635ef8025e613a9ab66e42d2cfda2e1184b403764e51d451124b250c07badf  NotoSansGunjalaGondi-Regular.woff2
+f37435cb7109ad90e9daa6d566539fcbd41f74f9ac6c7d0b828a16622c7ba65e  NotoSansMasaramGondi-Regular.woff2
+7cf8e074404bc0fc749dc5b0c5c13aa81bb8019de9397fd237ab436902860995  NotoSansGothic-Regular.woff2
+1b6311c08db0906d90b8e6f6ef3ae471f1c2a4022837498e40a21dd0efb0402c  NotoSansGrantha-Regular.woff2
+c6cc5e8166a5c520d2a339829e92ce424762c8f0242aecb44c9460c5fd69778c  NotoSansHanunoo-Regular.woff2
+dc62bd57ce55bcef27988d68cbd99ab111aebc60dcb9cb6741061add616abb07  NotoSansHatran-Regular.woff2
+984ee72993d33a792e872d87adbea9a73cdf9f4fd7a3bbb491a37d748391fc91  NotoSansAnatolianHieroglyphs-Regular.woff2
+db515e64024b4de33140d44417fbb3b2bbe76ef9406e1110d3255c09a43c5d08  NotoSansPahawhHmong-Regular.woff2
+f01c794cec4182b0a724227c2ec23555ed4fc1322727edaaf581717883d85571  NotoSansOldHungarian-Regular.woff2
+df4bd6933a869db638093b72ae0612e1ce42c69921ea176ef14421d31e220a1b  NotoSansOldItalic-Regular.woff2
+310f45db0c15bf78045f19dc57a45f629874e2f067d0623be2d2261c5226b804  NotoSansKawi-Regular.woff2
+aea9aede2e98d6e3d595fbb607ec48475a6d24f10358b00b040f2540b793c9df  NotoSansKharoshthi-Regular.woff2
+1cca84fb993085bca91835df3f7e4684cbb3a0a7528b36874011d9bf60a2a1a1  NotoSansKhojki-Regular.woff2
+d6ffcea579a47bd7209d36eacd5498021e008561e70db96cc056726a9d5b39bf  NotoSerifKhitanSmallScript-Regular.woff2
+17340a8614efe0623764f04b3cf7cb6e81f21ac5a5c1f772732a67ff263a30b9  NotoSansKaithi-Regular.woff2
+c061b3728c8d5e556f848ecf814491f0c8f11325b530efb151f53775eca9780d  NotoSansLinearA-Regular.woff2
+483870a6b1c806e9bbf127a74d4b34870b9c81de15504224d3c188f8c039b970  NotoSansLinearB-Regular.woff2
+f03af61fdb97ded385d78c889c27d5291968f36be7b48b2b7b5ddbf084c84ce1  NotoSansLycian-Regular.woff2
+fb54c0d13d9b7cf6066660f388527dbd92f99c41c14f70ffdbaf158f5ca1d662  NotoSansLydian-Regular.woff2
+550ffff30eafac31db8455fca9ea82fac699941fe43bc39c8be75817ef828a6e  NotoSerifMakasar-Regular.woff2
+3d32d21d60e702b39dee1264eb964c0a0e949e81b15b29174a9b9b3a5f3fec50  NotoSansMahajani-Regular.woff2
+41c0f0a2818db8bbcbaddafcc8b5fa6ae08dc04536e35194f560bee66798c6cc  NotoSansManichaean-Regular.woff2
+9b313f62cafcb28f0b9d83908a5dab5ab88393bc1c7cdfeb9782fd4091c85f99  NotoSansMarchen-Regular.woff2
+061196981d5b8009617a29ac3b7d35faf27f46e3dd4174ead6ba89fbfd6e7dec  NotoSansMedefaidrin-Regular.woff2
+34de6a4ea9781aada967af99290f7afffdeda464e0fdefdf4e549bfbd8f6cce0  NotoSansMendeKikakui-Regular.woff2
+8add2ad8d311e4be3815d1435d40c242e6c2793a486935c8d137dfe925db9f27  NotoSansMeroitic-Regular.woff2
+1b5d00cec4fb2f2cf208ff331427217549a87169d90ffe00524da4a39fa7c9c8  NotoSansModi-Regular.woff2
+1a9dcb4c45e733bb50d208aff579538bf128dc061684589bd521656bbd648848  NotoSansMongolian-Regular.woff2
+e0e26309d9490860b8cfa2e5e2ce508af2639ce0066189a6b4c430660f0a0df2  NotoSansMro-Regular.woff2
+f2056f8ec53157cad20f2f0f067216289615ba92ced0e080e44bbeefb2fa2df0  NotoSansMultani-Regular.woff2
+e2a75019ca6d9bf1b5b58e35e0ac3cf43fc9d2bcab5b07b7bd4e9e5b35cd8393  NotoSansNagMundari-Regular.woff2
+701c19f7fe81839f8f96095a3f4ff2e7a58fa75d2b795b5ca59005a878d50a63  NotoSansOldNorthArabian-Regular.woff2
+8449fc3e1da386ebce45d446758c8585fd356ee8769e101f7ee7f4fa720b78b5  NotoSansNandinagari-Regular.woff2
+58e763f611b75e26e82cb635bc62a07e91d1b7af180e7390ff19ba28b9cae7b4  NotoSansNabataean-Regular.woff2
+cedc0e66e35dcff73098c733298d772b9a75795e47fbc6f69a68dfcd8537c24f  NotoSansNushu-Regular.woff2
+618d945bf4984ba95e5eeaa354e00d56e59c1d1e47704a3832e61a899fc94650  NotoSansOgham-Regular.woff2
+10d38657b8583843195125d36a306da150d9b52d46fa6ddadf7de9e4ef02b7e7  NotoSansOldTurkic-Regular.woff2
+150b514e08ec1192d88a445b948d32098a347e8eb35ef8d99b7092f240604b89  NotoSansOsmanya-Regular.woff2
+ebe4f1c28a5b07d79b3caeee47a45dde9a215d03fbf48211c0c8a21dc42490ea  NotoSerifOldUyghur-Regular.woff2
+091fed840df780389fa5d23ae41788ca034d1ff7fbd9e3b2f3425113e6977eb7  NotoSansPalmyrene-Regular.woff2
+bd9eeaf714fc013021aa8908118689edb0ecb986cfe25536ea9db54dca78ce6d  NotoSansPauCinHau-Regular.woff2
+e0dcd10355725ce3bfb8c4ca04143e3e605dbb1384d88a2de1b4cb01def5e5d1  NotoSansOldPermic-Regular.woff2
+b3f8aa85efb17e9017f2eff478e8f2f680b7e67c1de36c0281f93cb8ba4f5063  NotoSansPhagsPa-Regular.woff2
+307e053677bd47dec29190539d42e28087c04cc2677b0321695d5ba24297d444  NotoSansInscriptionalPahlavi-Regular.woff2
+903e406337032d99c76da2c8bf07617516d54309c9ccae1a34667d35e711ba0b  NotoSansPsalterPahlavi-Regular.woff2
+e9f92078457c892b6cdb79bf5c4f9ff60070f973c76f1da26bfcc33bfcf8ce98  NotoSansPhoenician-Regular.woff2
+9412c315e03b86182e07d04c3fea9d68cf9d31555571c13420e4696b3462df6c  NotoSansInscriptionalParthian-Regular.woff2
+40037554a71db6d14d0fa41cf07f8713383d1f7e53a2f3da8955d12fded203a3  NotoSansRejang-Regular.woff2
+02cac4b8dc69d4e3f022c0ac5ff7c687e2c9ac8c034a4bca2e92a8f2366bf878  NotoSansRunic-Regular.woff2
+0359378d4ee10a5ae1d79db154e27ac54d47716c6a5439407f1dd1cbbd166f5b  NotoSansSamaritan-Regular.woff2
+e32cbe2ae7d30cdee5ef1c1feef0965493ba33694120491b5433cdadab393482  NotoSansOldSouthArabian-Regular.woff2
+d2181c84b9f54418aa44cd931fd3bee605794bd94745c24a63c70ac7aa2b9afd  NotoSansSignWriting-Regular.woff2
+4ec88ae6e4c3d64d39bd276f2e1d6b9185aabf3c3979265cf44df30f8caa4fee  NotoSansShavian-Regular.woff2
+9080636b9362a3b2aa79fd0adf0e8b87f57ea7fab13420e5fd05228930cd90b5  NotoSansSharada-Regular.woff2
+5609912a5026c9e3efe92f115ee3ad6a9e11f44f8a038c41b4bff2e259ff990c  NotoSansSiddham-Regular.woff2
+3ec9311ab0e0263fec15202020f11e6aaa7076f1c013d2f784bbb34ddb2aa29e  NotoSansKhudawadi-Regular.woff2
+cdfdeb9fd568a618f1e64f36aae7685bcf74f56cb59efafe13a2061e407c16d9  NotoSansSoraSompeng-Regular.woff2
+3bb3809f061cfae89cfd03e4900f7fc0ca99737ed53e4c5f97600977547f12a2  NotoSansSogdian-Regular.woff2
+49e6e5184e10dea75ee8948094dc2b21f317aa33ab7ea96a5fdef5ff5a76d963  NotoSansOldSogdian-Regular.woff2
+e6a1cd5ec19b1c85d408a2080c2b9bcf8163091bc40ec9708c3fccdc6ba3ce16  NotoSansSoyombo-Regular.woff2
+f96f88d77eea726c21d5138a9441acc831e0c5eefae792b4f15a9f0d4b54f139  NotoSansSunuwar-Regular.woff2
+0451afd604d426c0e80bc2aa09223960b3ee6ca80346d9a8a0412828569f3644  NotoSansTagbanwa-Regular.woff2
+18177e167ff160350b7193ea256ae8c63f1020fbc2598fbf32d5b1b4a3e675d9  NotoSansTakri-Regular.woff2
+693f88ab17ef43d9869c67107c8c213ed4718c9015dd5b7d4b5d2a30a4589922  NotoSerifTangut-Regular.woff2
+84676982781ede611af94543f1bf01759c5ea47d3e4735c5359624d1722333ee  NotoSansTagalog-Regular.woff2
+37e684e3252b5f46944776e6d3df9a29c9f5e9b5fc030cf39e288cb031ffb8d3  NotoSansTirhuta-Regular.woff2
+1a2885d4252d07faf5b013dc80c842ff1caee6e9624f884cd519592b5d13edca  NotoSansTangsa-Regular.woff2
+31dc3cb4653890c98bcdd42ade71ed152f90b68dc7d30fb5a5407350bcc36aa3  NotoSerifTodhri-Regular.woff2
+d08a74b85b8183ed8035d049adf817c37b6a2860a99c79a406fd5e03cea30db6  NotoSerifToto-Regular.woff2
+5e15a85ffcab43977ef7304348f8eba53b90f479968ad5f162c5d29de2e354a6  NotoSansUgaritic-Regular.woff2
+d0130b0e288a5a0395f5f116c47016e3e86235f1d069a8a97622cca1827cf198  NotoSansVithkuqi-Regular.woff2
+304e1d013f26e5dbe823866a2419eb4e19421e66a3d91dc1ded348eeb6f142aa  NotoSansWarangCiti-Regular.woff2
+8bf70441f3bff990b37d5ce7e5bee2ef50effa81aee744fe5bcc87ec3e7050d8  NotoSansOldPersian-Regular.woff2
+a6445f9363e34f5d5f3194eacf1cde9beb402c074c5b96ca1047a36d18bc557b  NotoSansCuneiform-Regular.woff2
+2a3945e67f1e69d604e93d90cac2eeb2652e681dcbf957fa2e8e3c2732376556  NotoSerifYezidi-Regular.woff2
+e45ead9e0e30e4c2a5e3f80f61a851f0f48e80d239dbcc8ebf38ae86359f501f  NotoSansZanabazarSquare-Regular.woff2
+04f79c94a3b29cbfc882c6cddbe4a2daade6e7e5bcee3e1989c1fed40f6e63ba  NotoEmoji[wght].woff2
+98946a67c0feaead52758ec7e0a981b62a40e8bfa2c925415f6a219058098820  NotoSansMath-Regular.woff2
+6cc768ce66ef3e6c4d909005c39a94182106060fc2b0acec86bf0fd9bcaf4cf8  NotoMusic-Regular.woff2
+adafa251df73a0c300ca03e0fdb4c3b457e4b5cd122ac3570ec123958b29dd96  NotoZnamennyMusicalNotation-Regular.woff2
+8e1e700971f33bba9fe36c13b6b1e4788ed59dd526b6457f6c33f82760f2b811  NotoSansSymbols-Regular.woff2
+39029a9928c61b81e63d3e2f3428da05984b970aa47fb3cb022dab5068fa6d61  NotoSansSymbols2-Regular.woff2
+a9bf3fb075e8b7f1a8635e29c736049a564de7a08081c3f7360abb38ea89b098  NotoSansMayanNumerals-Regular.woff2
+e6285aa3aae1252d48034cdb94fda0f45fbb1e379e1de48152c05aec954653a5  NotoSansIndicSiyaqNumbers-Regular.woff2
+5d7e12ffd57648c2bb25b51e6136ec81deea00494e28c47516ef26ee29815a03  NotoSerifOttomanSiyaq-Regular.woff2
+bd86ca02f087d7f3c3788ba458fb6b73744c7639ed276b8d870dba6def6c40d0  NotoSansArabic-Regular.ttf
+73bde9f3c63aa5ed39236e8a2837224605210a98b54d65724676c0119fcaa24c  NotoSansArmenian-Regular.ttf
+5dceda02816fece18ea6796f474f5d3170f1d862f21b1e809cdc94b1caa4b6ec  NotoSansBengali-Regular.ttf
+f3961a9cde016d41a4879aecda1474d3a36d6bf54fa0e4643de029cc2248b0e8  NotoSans-Regular.ttf
+9c7d935139ea6a1e6ad9dbac4f6d27ece1e04bca8123c8888d00a0f9df4724cd  NotoSansDevanagari-Regular.ttf
+86b9c07c049e68438388d00a34033fa28cabeef91b26e1bbed67512d360166d4  NotoSansEthiopic-Regular.ttf
+f4b229b126859725b75031dd8c051335d20c85e4eb6d525af28f3e83e471baa4  NotoSansGeorgian-Regular.ttf
+18727143b8eadade0a59dca80959ef784bf8d55e07285d1b4096594dbf829f0a  NotoSansGujarati-Regular.ttf
+2454c944fda799d2861f11c03e492c453e33083dd1e8d99bd6baac8de71ad0f0  NotoSansGurmukhi-Regular.ttf
+04272f5600d0ec816d31d0df73b23aa8d3501ea359ebe820da31c11ffcf00853  NotoSansHebrew-Regular.ttf
+2870274619c2a4abe5d6b11fcb7c4a372eba765b6b7881d459b0eb0a609a68eb  NotoSansKannada-Regular.ttf
+60c10dbfae33a44f1897cd939789bd173aedb7c7dc0a9af389a737e33cb7e548  NotoSansKhmer-Regular.ttf
+d3976b0ac08702c54999ff42eae295d1597fd73b44e0c57d7f4917524e18afbe  NotoSansLao-Regular.ttf
+cc39bb1f7d63b582a2aec1abf2469a43b805a3523a27e0a0eee8cd32702541d5  NotoSansMalayalam-Regular.ttf
+f4be6ef43871516d8347c5217a2033991b8ecda2dd1200007c2fb431a66d64db  NotoSansMyanmar-Regular.ttf
+a16645d056017927406546aa78e4ce15e782fd8783467267b75450453d007415  NotoSansOriya-Regular.ttf
+46d5b54952a624e6e3981e0968aecc5464f3b1081131dd7a1fcd42fbf7966471  NotoSansSinhala-Regular.ttf
+6634d9cc97a726e670df41281dd32b167a6b9b71f2036e19671ff08fdde0c292  NotoSansTamil-Regular.ttf
+dcb86a5da09365a2d73d725e429403dca988e6d50c1b1d564579a25dbc18bd29  NotoSansTelugu-Regular.ttf
+7543935bdcef770c9d3dd54222651b29040e5ec82f3bc58542392b2c7a9cbd3c  NotoSansThaana-Regular.ttf
+d4303fe9c63ebb72759ca8b6d2040c8ae81689f7d08d7b91c656154382b49313  NotoSansThai-Regular.ttf
+7292b2c76cf5c9b81e5362d88e0cb0a16b9d92827f86f945203014b049fd2fc5  NotoSerifTibetan-Regular.ttf
+e723b210127ffd4aa2f467c3d417d0764168296c9457ca42e498c7258956f2ce  NotoSansAdlam-Regular.ttf
+cee58a184e7e00c4332087ac01870a69ac52fd5fa17ea3783ac728c945af1827  NotoSansBalinese-Regular.ttf
+cdcda48acdf2bf3d39accd6b3ba8d4a61a34df5e80c58e10366a346c97388ec6  NotoSansBamum-Regular.ttf
+e92e4bffffc64f7265ca9da1097e8b8be31fb963b8148edd06d1a22e1a449160  NotoSansBatak-Regular.ttf
+dc9af5661f93742f3c8ae5ae524268c77d915c8e1c70d02e37a5b57dca97d34e  NotoSansChakma-Regular.ttf
+dc212a1c1cd2d9c30d954b3fbda0abfbd2e30273032a3d4352e1a8644f50e39a  NotoSansCanadianAboriginal-Regular.ttf
+d48a34e02b4096eb3f2e008b74459789540598c2274d65fc53012517d0b08d92  NotoSansCham-Regular.ttf
+4460410f1a089f79af329d5d26e09381ba553a05baa7c1f3c352fc43bb96878d  NotoSansCherokee-Regular.ttf
+e9b64378074f005e35de1a563a05aba00c2de83116d5e923532a77b2d9a37b2f  NotoSerifNPHmong-Regular.ttf
+016f43b042c0b01e29688f71607e5d6fdb0effef6fc7aa3aa8eae6b4427fdca8  NotoSansJavanese-Regular.ttf
+b4ed32acfe50f0019f55b5440a6ea67cc3806b9f9522d542391ecc9beb5d4772  NotoSansKayahLi-Regular.ttf
+f07591d877c315027d1e8945143c6aed351f43561af1b102364ad9ea70d47d2f  NotoSansTaiTham-Regular.ttf
+e3f52772d537a0156efa2dbfb7057f154485990df555ef15bd37e5046907dee6  NotoSansLepcha-Regular.ttf
+5cea5d0f2a089c36ea24e8481f65a2aff5d4b0890db440326cea2c808f82d582  NotoSansLimbu-Regular.ttf
+61bbab80b823643a4db2ec31c1f64167dd023fc85b245f0f53de4cdbb853e849  NotoSansLisu-Regular.ttf
+a4b3656eda324e5d895abdef3796b56e96bff04818b07c0298b85c1e5f061c85  NotoSansMandaic-Regular.ttf
+2b66fa8f6a094d50a55b5db6385567f2252b1a89e765a9c30c8b66c5bdf466fa  NotoSansMeeteiMayek-Regular.ttf
+b772e089e2298380589f8cdea1f53da9e8ad0aa3e2edbaaaeb8704cd5072309c  NotoSansNewa-Regular.ttf
+72107ca6885331147fb0ca4d7a71f96e6b3e989a75d66ef979a96966b28f8526  NotoSansNKo-Regular.ttf
+47cff9f151ef1eeffb79f1bf2fb303896e1f817a2b14dcdb23b9acb649cc55ce  NotoSansOlChiki-Regular.ttf
+c40ee76873264230f5052e3609dc2069ba77b13782652e156bc1af1fa9005f19  NotoSansOsage-Regular.ttf
+d8cb66dfa18893b9eb525f204d7225d8d7ee675eb2140164aa0e583f51c52936  NotoSansMiao-Regular.ttf
+d0ac376c8eefb67d3df502b81248c9f2c340385016398c6ccd7b14dcf82a4b44  NotoSansHanifiRohingya-Regular.ttf
+3fe489f7eb2e7b235f24e05a4403777d3b2c9ad735deecafe05303bb4716d2d2  NotoSansSaurashtra-Regular.ttf
+509e8c42367fab9d06dfcbd0327fd9512149812609c7f500c7b159ed17c5fe05  NotoSansSundanese-Regular.ttf
+4b594b82bb7481e9154cbc8eb7fcdbd02748c73cbc7c40790961044033ceb946  NotoSansSylotiNagri-Regular.ttf
+1ec0391c549b5e63e4f8d810b4485a64c5551445bfb2bdbf309ce8368bef9d4c  NotoSansSyriac-Regular.ttf
+34263113e4d53e377faeaafc53d2c7b142a0e344e190b9de7b185a66756c4631  NotoSansTaiLe-Regular.ttf
+8fbdf8c1ad04aad87ba087069db7b7ec6194e251522da01489fe28a73153aec9  NotoSansNewTaiLue-Regular.ttf
+6857db6428a228ee990a511dfb931fb74b99568e26e71afc12942bf6bbe56450  NotoSansTaiViet-Regular.ttf
+bfc82bcdf511b49a1579023610a7aeb98256b7d8dab5cb0c75d7a09eac2d5431  NotoSansTifinagh-Regular.ttf
+ea03a953e2c578c56e17c5baa2e717e9ef0218ccb4ab221c11ec0604814377b3  NotoSansVai-Regular.ttf
+01668a00c1c7a3a65f6269c27c3295c09aa714a7677914bba137ebf18e7918a7  NotoSansWancho-Regular.ttf
+ab2c82578a368ad99e08ec4b299303c7f16830768df7278605d382fa1d0ee14b  NotoSansYi-Regular.ttf
+8bd42b9e9a852e38dfc7d6821d8c939697886e691e15cf644d1eccc40f7ac2b4  NotoSansCaucasianAlbanian-Regular.ttf
+8153650d7fc1362a40b6cb355291e1d2718d82835790cd542a2521cba53c8fd4  NotoSerifAhom-Regular.ttf
+5b3bd3e7b17591a957bdb22fd411202e37badecabe6386a1b419e60116e3199f  NotoSansImperialAramaic-Regular.ttf
+ef45f335aa9dd2d3feecd52ee4195dfe509a6f17dfb06f31c7b955724feb734f  NotoSansAvestan-Regular.ttf
+7d8e76424575d11c8bd1e749e3c88bed1849a7d7678afe9f4792534f6672e110  NotoSansBassaVah-Regular.ttf
+da638c47aecc6d7fdb945ce98ddcddbbe8a141e4bfbaf34380254e70f1b239ff  NotoSansBhaiksuki-Regular.ttf
+5607e874c4793381e22ba7800b748de43f801829e6b9b49f7b7b2cc3973027f6  NotoSansBrahmi-Regular.ttf
+bc005e5bec25e6f80514023397c620850f766783f194316c341a14db610ad36f  NotoSansBuginese-Regular.ttf
+c617e108d7b95c105cfe8cccf3113b25c05b06466c21e44d2595e57d608e9718  NotoSansBuhid-Regular.ttf
+51684a2abf9bdb8a2709e4792d7577aa80ac7d31d505735b5d6750406f11b43d  NotoSansCarian-Regular.ttf
+9d5a0971077f541748b88fa93f8a01c21f6089aaf7fe446b6bd9f20e5300edef  NotoSansChorasmian-Regular.ttf
+37712bf2c7e2d0b9597769663a7b7db97a7845a34ae1bff85d8285a45a4771c0  NotoSansCoptic-Regular.ttf
+cdf993c13853889cad11d6f840d6cf8926ce28b0e6dd1fbfd6305f538fef43e3  NotoSansCyproMinoan-Regular.ttf
+23f97e6a1d6f64d464e6a209e607da9e2b1fc3b2aab39ffe285371df72d70723  NotoSansCypriot-Regular.ttf
+330cbe918a0cf52cc3e1eaa27114a077466d680af7819867b85cb27b64a2b07d  NotoSerifDivesAkuru-Regular.ttf
+f2a5287a3b9d0a9a833c80b6c037fc998bc70544ee5f91f0245869013e171ae3  NotoSerifDogra-Regular.ttf
+0813aa095d67ca91a8741cc30e08ad0bda57e3444ce5240c9fc1821a7a978d70  NotoSansDeseret-Regular.ttf
+969d84fe2f971de6bc7bf9b25698a63019967ca2739e4ec9ddb7e355aebbe0f5  NotoSansDuployan-Regular.ttf
+38a33a230624671eebedce95bd4237f7b3b2bb1fa25688ff959bed4070a1ea95  NotoSansEgyptianHieroglyphs-Regular.ttf
+4c0703284483476a1077ae50b93976573197a9e673193bb2eb7202bf6e2f3446  NotoSansElbasan-Regular.ttf
+29571749fede39715b09cbadbfedcac089acf33475137a0aac7addd91d333181  NotoSansElymaic-Regular.ttf
+bff02d40f6854f3e1c8bc2825277876f29b79a95c1ab26acf973237d8b17883e  NotoSansGlagolitic-Regular.ttf
+a95ad487aa1249e0fb2a52c0f760c5e539d345c55afb72f714f616b046a3a762  NotoSansGunjalaGondi-Regular.ttf
+da26087eb956e722a316a531a42f9f1ee8f8b60bf1a313c5763d71361c729c80  NotoSansMasaramGondi-Regular.ttf
+244b01edb423d34cd4e4ee3b10ff442adafb6debc1e69bd268efae0ec917c0f1  NotoSansGothic-Regular.ttf
+8b1ee1ea887d181bd68fe41792c75feabe387f8e663da51348233a2193ab277f  NotoSansGrantha-Regular.ttf
+00c44c4375203825b1a2e2ad489291f6695724c7340418c725be919581a55d5d  NotoSansHanunoo-Regular.ttf
+fe2ef794621b1f9a491c027a5537b6c6f96db5a30ff561cfb2a7cb037e843403  NotoSansHatran-Regular.ttf
+42d15a8dbf397f967f23f662a57990c269137002f52ca5087c444c1465da0dd2  NotoSansAnatolianHieroglyphs-Regular.ttf
+5282a795a69ccf857dee740255293c6eaadc14d0d2744d69a54ea604bfc82814  NotoSansPahawhHmong-Regular.ttf
+eb429f5e054e264205f20264aac9e1df1afaf2f9fb51f404e28d850e563dd87c  NotoSansOldHungarian-Regular.ttf
+71ceb944bcbb377b2684110fb700cf8274e9064c7043354baca00c8e9bb939da  NotoSansOldItalic-Regular.ttf
+a39966194d54a22e284f381ff3d39b5b6739bb8dc1132cce3fe1dafc985d9981  NotoSansKawi-Regular.ttf
+c1f02de3088c06cbe8824f8c92707e34fd56593a7a0e3a33b92288b558b93e76  NotoSansKharoshthi-Regular.ttf
+763f5d2042c2816ccf43b48372b25d31275788bfe7edd6f24643b83497980a26  NotoSansKhojki-Regular.ttf
+53434afa8313ffb127235c1b0b9a9eb396b8f831a75bcf111e8887eff20ebf57  NotoSerifKhitanSmallScript-Regular.ttf
+ba33fd78d18df942260c53df4080254901aa7c3b69678c7571d680bf063a5e2d  NotoSansKaithi-Regular.ttf
+d02555d4ac3b990d8078c7aa83cb38e95ea25860383b2071dba7c39279569dce  NotoSansLinearA-Regular.ttf
+122f80a3b0a582b175fbd7cc3c30d8fba36b9bb965316f85ee9e9afe9415de4e  NotoSansLinearB-Regular.ttf
+917624bc78331f84dd338eab83f21e0cdddd91ef94a2bb6f1dfff631fb3e634d  NotoSansLycian-Regular.ttf
+6dbc48fbf04ae04021c78273492dbab284eb8ffc2cd12fd3d0b61813b123162b  NotoSansLydian-Regular.ttf
+59f80cf2f403ada5b38d0d03fa59bf68acdc48165dc35b39817bcaf951f1015a  NotoSerifMakasar-Regular.ttf
+b1d815db4fccdf7053d798d0c98a5a40574529ac9b1bcf08050c47edabaac079  NotoSansMahajani-Regular.ttf
+8d4b476b91110463e44d6eb91885b4457167598a6566f39bdbe13208e3460256  NotoSansManichaean-Regular.ttf
+fb40b1294e8f7f4e93f9276b2c3d2972a2643511394eb3db806e0e257b62b893  NotoSansMarchen-Regular.ttf
+4c0c75d21179cf4064275febe19948c4142ce9922e5c7b6d14ca949af917c383  NotoSansMedefaidrin-Regular.ttf
+b102ac61dfe23f1f8344559ff38f4a5e99837edc66a65b6431c630d74d5d2dc1  NotoSansMendeKikakui-Regular.ttf
+2baf503fa5c041fd025493de311e45b8680c9f0bb471a8a2418aa4e47a4b7edb  NotoSansMeroitic-Regular.ttf
+d4515137b7da6ede55d1b0fb2bb34ac83822f847b8243a4960709c67739bce48  NotoSansModi-Regular.ttf
+2986e50b7c66b7cbc42a0d82cc8143697a25ef56e134fe19adfd685c5f4ea57f  NotoSansMongolian-Regular.ttf
+7751f55ca7a4648cb08def4be602de973a5783bcd7a67e302c5b186eaccf3821  NotoSansMro-Regular.ttf
+aaf2224f8be8042764e7d6f38331c95918459d416fa3cdb7b60260cdfc0630d5  NotoSansMultani-Regular.ttf
+9a5453c6749680e2fa4b21335aca32077dea6476f71e4c406a8650bf72eaac40  NotoSansNagMundari-Regular.ttf
+807b2d62cd2a99986bd9f17a56f0a5e93c720eb223bee3dda47a126a9b7365b3  NotoSansOldNorthArabian-Regular.ttf
+8a8aec2e37aec3e34c0601fc61c4b54ec9e3facb1b62bc3e18b7910df1ffd442  NotoSansNandinagari-Regular.ttf
+7ce0e1a9d18e15b1a7925a6e10ec8681e6fee131eb5536e80b0e7d7f3d2e2e33  NotoSansNabataean-Regular.ttf
+1a596b0a53d4352e92aefe9f462b29461a70cb6705f38bb2c9ff2fdead35e0c4  NotoSansNushu-Regular.ttf
+05bc7419c03f7346b9a4199fd7b6cfc29dbf7f9b27f6a769ccff482f6dd242d6  NotoSansOgham-Regular.ttf
+48618c6966523002d336fbad247b01d26ccfa084d93cf7d029784980ea1162c8  NotoSansOldTurkic-Regular.ttf
+70f7728a382ef1aa6974e7cd66e6eb7b1ca433742d27747e143c139bca64d097  NotoSansOsmanya-Regular.ttf
+43dbcace1c1cdaea006a6d7d7c9d9b3486125b438b0419d1408ca64c93cc7539  NotoSerifOldUyghur-Regular.ttf
+22796645aff3c6eca0fc0d329aa5f2a9cd760402af19260e5bcdf325989a19e4  NotoSansPalmyrene-Regular.ttf
+e86c01e4f3a893853ab01aaebf03fb44bf1f7e1dbd9d4d2f799b8ef4a4211e06  NotoSansPauCinHau-Regular.ttf
+e3a949984a83c0d8b37ba44f82857f2ca1e2c23ae91e7d11cfd414039d356abf  NotoSansOldPermic-Regular.ttf
+ad1d57202a3d71241822d984d53b4f458a89fa403c73e56010ea65fb367a9299  NotoSansPhagsPa-Regular.ttf
+1776a4a688e99a5c9720058e798fb82775b5763d57553f8912ef0fed3433ccbc  NotoSansInscriptionalPahlavi-Regular.ttf
+24e4b484f2d59453af1f01b90c422d0d21ed9fd137acb8f4b576c3be99f266e8  NotoSansPsalterPahlavi-Regular.ttf
+2634eebf43388ca27d9079c8b2fcae53eb026af46ba166ef4c977392f862219f  NotoSansPhoenician-Regular.ttf
+70c2c24e5442cf4ae70af6b8274fccedc4807317fa7c3cf78272349c35bfb506  NotoSansInscriptionalParthian-Regular.ttf
+ac84f549caba39e85d0d22a62f4fcf7dcacdf263d01527eb44388e96ce58d785  NotoSansRejang-Regular.ttf
+3510a352a373b87ebc4564109903a833d9f8239251601189f5f0719b9b389acf  NotoSansRunic-Regular.ttf
+03d28559df8c63f62311222b8bf568855b6175e7bbf2a8456af0811b54877395  NotoSansSamaritan-Regular.ttf
+a4b93a852a42903fe8537f2d365e6121f0099506907ae9bdb4c6426d8bfccd8a  NotoSansOldSouthArabian-Regular.ttf
+40fc556a170e3d22ecf943a610bee9efe3200d50604f17b0e25207f6535daad5  NotoSansSignWriting-Regular.ttf
+d438d0b0df1fc1a70738418da70815336fa3b417b96323af7b9e3a678b9a5d56  NotoSansShavian-Regular.ttf
+18642acfd4e849da32c5205ba7f55b9d946abc47292c24d88bfeecefb9430e8f  NotoSansSharada-Regular.ttf
+eec5b7fffcee0a05f68d6cf390048bc90e8f6e0ec67590bfa1059f37175b3a02  NotoSansSiddham-Regular.ttf
+9efe023882dd36fbf7d838a7c5ec30e1b22a44f9733af8209dc7b8b30fdd0711  NotoSansKhudawadi-Regular.ttf
+387b007c076d16255f8e336ea2a6c3e1daa131528c1c05ef6bf0477ace32b132  NotoSansSoraSompeng-Regular.ttf
+d549e30091f1039520f8e4aa372576a6174c7d7d6182d48e145deae10b287e15  NotoSansSogdian-Regular.ttf
+a3b8c9799aab7b9b9170b6eb4955e8d8c58e52c37266faaca168d9fbaea65fec  NotoSansOldSogdian-Regular.ttf
+e8bea2a22cc0502ce995b1615bb1c7d63598646458142e23b2386578bf7c3e50  NotoSansSoyombo-Regular.ttf
+0d66add3f652f618c9ed996efb1b425a515231b313881b4c06b2e1c6d0700525  NotoSansSunuwar-Regular.ttf
+7907b4a45f437347ff9f17bf3738f63a89bf42aec614f391eebdb11f4d3d518b  NotoSansTagbanwa-Regular.ttf
+c14fb3d442ee9330d54d22aed37a9ee78ec4038055faa195d62661e4bb9988f9  NotoSansTakri-Regular.ttf
+edcc5b7727fa4d1345d2fca93305c8b90ad88d4975152d4aed79564c9117db91  NotoSerifTangut-Regular.ttf
+69087a0b8ad9a405b065aefefe0c298d9aa7f61b0de345566baf282c9e8282e0  NotoSansTagalog-Regular.ttf
+3e3afdd9e75a3170565686f97d9b2024b77ef471000527275949a051c124011b  NotoSansTirhuta-Regular.ttf
+38d92ec4dbba7a23966c2de72736224f94d02e5fb2b4d839344e732cdf3a4cad  NotoSansTangsa-Regular.ttf
+4ded6e98752b13363cf01dad267efdd9481d556b9f2d5291ddcbda7fc7342727  NotoSerifTodhri-Regular.ttf
+d0e8fa7de36fec052bb7074b8d705acf5bf2d451148610f4c2f97214b7e759b2  NotoSerifToto-Regular.ttf
+971c2b4cc83996eb42b69f4da755f5f17abbf7de809edcf2dd97904d84899fb1  NotoSansUgaritic-Regular.ttf
+599b581fdd5456aec9330bbb39a6f4ef72296c8e321dd87894868188b14bf894  NotoSansVithkuqi-Regular.ttf
+faac53f5072d5b682f347c620d30068530a707a032c127359b6c55647700f3aa  NotoSansWarangCiti-Regular.ttf
+9dd27b6ae6aec1a8a79e4778dfb2d7371a1a342635b9bbba2a7b32c7671d936c  NotoSansOldPersian-Regular.ttf
+e287671738e7f686d4f5ad2166a03d66ee4f6eb6c087aa47778fe2039f84f2cc  NotoSansCuneiform-Regular.ttf
+b222255b6e83acf0569734741b143eb0bfc3b0f7b18e06f31cf7cc9e52d251e7  NotoSerifYezidi-Regular.ttf
+52f57958db04b118f4e8a61ab19d0a8da4cd3a29421fbce9e04f8a463ee1fc0b  NotoSansZanabazarSquare-Regular.ttf
+de6c18832938afc99caf132b39d6a30a19bac7f2e812e28db2535b4608d27551  NotoEmoji[wght].ttf
+b127e84699212b6b2ef50aff58e0ebebeec04ffe6db1b9eb9e209c8c3d97b4aa  NotoSansMath-Regular.ttf
+26c0a28d7c6f96c70f1401db23066c5ea0ee1cdf155c79bc01ad2efb040de816  NotoMusic-Regular.ttf
+b6ed2a11d2a653e14137a35e4c6fdaf5093434ac12964791ee195270828e7508  NotoZnamennyMusicalNotation-Regular.ttf
+6eea9cb4cd39269ea9f95ba5c2735f80ae74049dfc9e1a7c932a5cfc8f0c3030  NotoSansSymbols-Regular.ttf
+c4a0a80f0041ce4be81e2478faad22776d23edb98ae3f0d19bd37044820ecf9d  NotoSansSymbols2-Regular.ttf
+ba50b51c3e404a5bb64ccc89fed3d6737c2379deeb7428e24c2bb9f6b52585cf  NotoSansMayanNumerals-Regular.ttf
+5cf6d646800be777ca5fa822ff26101aa714c339b1eb8ca21629882014336e7f  NotoSansIndicSiyaqNumbers-Regular.ttf
+bbbe47b57cd6145e63d084e2b62d84c6dcfde2fbce9cc3512c48c367ced44654  NotoSerifOttomanSiyaq-Regular.ttf
+f2095b08bed08b23a6fe26112fcd679a2bee3f002eef077eb05d215ed1051bd8  fonts/LICENSE
+500bb1ccf43df7bbb522112f9133a52b16e1c35e809632f5d8609b179152de5b  ofl/notoemoji/OFL.txt
+```
+
+`fallback_tables.rs` holds each crate's compiled-in bytes to the WOFF2
+digests above, and, wherever `TINKER_FALLBACK_FACES` names a directory holding
+the published faces, each published face to its digest and its tables and
+glyphs to the record.
+
+**The licence, and no reserved name.** Each face is under the SIL Open Font
+License 1.1. For the faces of notofonts.github.io it is `fonts/LICENSE`,
+`Copyright 2022 The Noto Project Authors`, the licence of the tree every face
+is published in, which no family's directory overrides; the repository's
+root `LICENSE` is the Apache License 2.0 its site's code is under, and covers
+no face. For Noto Emoji it is google/fonts' `ofl/notoemoji/OFL.txt`,
+`Copyright 2013 Google LLC`. The OFL lets a font travel with any software as
+long as it is not sold by itself, and clause 2 requires its copyright notice
+and licence to travel with it, which they do: each face's notice in its own
+`name` table, and the licence in full beside the faces in each crate.
+Neither licence nor any face's `name` table reserves a font name, so clause 3
+binds no name of these, and a WOFF2 form whose font data are the published
+face's but for the compression, which the test above holds, is no Modified
+Version in the OFL FAQ's reading either way. `deny.toml` already allows `OFL-1.1`, and
+each crate's manifest names it.
+
+**Compiled into the library behind a feature.** Each crate's one `static`
+holds its group's faces by `include_bytes!`, and `tinker-pdf-font` decodes a
+face once a process, on its first request, behind its group's feature —
+`fallback-scripts`, `fallback-scripts-limited`, `fallback-scripts-historic`,
+`fallback-emoji`, `fallback-math`, `fallback-music` or `fallback-symbols` —
+which `fallback-fonts` turns on together and `bundled-fonts` does not. A build
+without a group's feature links none of its faces.
 
 ### `crates/tinker-pdf-unicode/data/ucd`
 

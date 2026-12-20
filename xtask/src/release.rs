@@ -1372,11 +1372,15 @@ mod tests {
     /// With the flag, no crate step carries a "cannot be proved" note; without
     /// it, sixteen do.
     ///
-    /// The sixteen is the measurement the flag exists for: nine of the
-    /// twenty-five crates have no internal dependency and can always be
-    /// dry-run, and the other sixteen cannot be without it. The nine with none
-    /// are `math`, `crypto`, `pool`, `xml`, `css` and the four CJK face crates,
-    /// `font-cjk-cn`, `font-cjk-jp`, `font-cjk-kr` and `font-cjk-tw`.
+    /// The sixteen is the measurement the flag exists for: seventeen of the
+    /// thirty-three crates have no internal dependency and can always be
+    /// dry-run, and the other sixteen cannot be without it. The seventeen
+    /// with none are `math`, `crypto`, `pool`, `xml`, `css`, `unicode`, the
+    /// four CJK face crates, `font-cjk-cn`, `font-cjk-jp`, `font-cjk-kr` and
+    /// `font-cjk-tw`, and the seven fallback face crates, `font-fallback-emoji`,
+    /// `font-fallback-math`, `font-fallback-music`, `font-fallback-scripts`,
+    /// `font-fallback-scripts-historic`, `font-fallback-scripts-limited` and
+    /// `font-fallback-symbols`.
     ///
     /// The number moves whenever a crate gains its first internal dependency
     /// (`filters → pool` made `filters` one of the sixteen), and moving it is
@@ -1523,6 +1527,75 @@ mod tests {
                     .iter()
                     .any(|path| path == "data/source-han-sans/LICENSE.txt"),
                 "{name} publishes the licence its face travels with: {listed:?}"
+            );
+            let files = u64::try_from(listed.len()).expect("a count");
+            let bound = bytes + bytes / 1000 + files * 1536 + 1024 + (64 << 10);
+            assert!(
+                bound < CRATES_IO_CEILING,
+                "{name}: {bytes} bytes on disk, at most {bound} packaged, against \
+                 crates.io's {CRATES_IO_CEILING}"
+            );
+        }
+    }
+
+    /// **Each fallback face crate publishes its faces and their licence,
+    /// under the ceiling** (FT-02.4). Each of the seven fallback groups is a
+    /// crate of its own because each is a feature of its own, an opt-in
+    /// profile's data, and each group's faces are under `CRATES_IO_CEILING`,
+    /// so no group is split into numbered crates
+    /// (`docs/design/fallback-faces.md`, "The storage form, and where the
+    /// faces live"). Each crate is held to that: its package lists its WOFF2
+    /// files, the very ones its `data/` tree holds, and the OFL text they
+    /// travel with, and is under the ceiling, bounded as the CJK crates' are
+    /// above.
+    #[test]
+    fn each_fallback_face_crate_publishes_its_faces_under_the_ceiling() {
+        let graph = released_graph(&repo_root());
+        let groups: Vec<&String> = graph
+            .iter()
+            .map(|(name, _)| name)
+            .filter(|name| name.starts_with("tinker-pdf-font-fallback-"))
+            .collect();
+        assert_eq!(
+            groups,
+            [
+                "tinker-pdf-font-fallback-emoji",
+                "tinker-pdf-font-fallback-math",
+                "tinker-pdf-font-fallback-music",
+                "tinker-pdf-font-fallback-scripts",
+                "tinker-pdf-font-fallback-scripts-historic",
+                "tinker-pdf-font-fallback-scripts-limited",
+                "tinker-pdf-font-fallback-symbols",
+            ],
+            "a crate a group, and no group split"
+        );
+        for name in groups {
+            let tree = if name == "tinker-pdf-font-fallback-emoji" {
+                "data/noto-emoji/"
+            } else {
+                "data/noto/"
+            };
+            let mut faces: Vec<String> =
+                std::fs::read_dir(crate_directory(&repo_root(), name).join(tree))
+                    .unwrap_or_else(|error| panic!("{name}'s {tree}: {error}"))
+                    .flatten()
+                    .map(|entry| format!("{tree}{}", entry.file_name().to_string_lossy()))
+                    .filter(|path| path.ends_with(".woff2"))
+                    .collect();
+            faces.sort();
+            assert!(!faces.is_empty(), "{name} holds faces under {tree}");
+            let (listed, bytes) =
+                package_contents(&repo_root(), name).expect("cargo package --list");
+            let mut published: Vec<String> = listed
+                .iter()
+                .filter(|path| path.ends_with(".woff2"))
+                .cloned()
+                .collect();
+            published.sort();
+            assert_eq!(published, faces, "{name} publishes every face it holds");
+            assert!(
+                listed.iter().any(|path| *path == format!("{tree}LICENSE")),
+                "{name} publishes the licence its faces travel with: {listed:?}"
             );
             let files = u64::try_from(listed.len()).expect("a count");
             let bound = bytes + bytes / 1000 + files * 1536 + 1024 + (64 << 10);
