@@ -997,6 +997,46 @@ fn a_right_to_left_word_a_span_states_keeps_each_letter_on_its_own_glyph() {
     );
 }
 
+/// **A letter a span inside a stated line states stands on the glyph that
+/// draws it** (14.9.4): `aba` stated round three glyphs that each read `a`,
+/// the second inside a span stating `b`, as a writer states a cluster whose
+/// glyph another letter's text claimed and then a line round it, reads
+/// `aba`, each letter on its own glyph from the left — the `b` on the
+/// second, not on the third, where the glyphs' own texts would put it.
+#[test]
+fn a_letter_a_span_inside_a_stated_line_states_stands_on_its_glyph() {
+    let bytes = stated_page(
+        1,
+        &[
+            Item::Open(stating("aba")),
+            Item::Run(0, vec![('a', 0.0)]),
+            Item::Open(stating("b")),
+            Item::Run(0, vec![('a', ADVANCE)]),
+            Item::Close,
+            Item::Run(0, vec![('a', 2.0 * ADVANCE)]),
+            Item::Close,
+        ],
+    );
+    let doc = converted(
+        "a letter a span inside a stated line states stands on its glyph",
+        Document::open(bytes).expect("opens"),
+    );
+    for content_order in [false, true] {
+        let text = doc.page(0).expect("a page").text_with(&TextOptions {
+            content_order,
+            ..Default::default()
+        });
+        let lines = text.lines();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].text, "aba");
+        let starts: Vec<f64> = lines[0].chars.iter().map(|c| c.quad.bounds().0).collect();
+        assert!(
+            starts.windows(2).all(|pair| pair[0] < pair[1]),
+            "each letter stands on its own glyph, from the left: {starts:?}"
+        );
+    }
+}
+
 /// [`stated_page`]'s `/Span` holding the marked-content sequence `/MCID
 /// mcid` of the stream it is drawn in (14.7.4.2).
 fn sequence(mcid: u32) -> Item {

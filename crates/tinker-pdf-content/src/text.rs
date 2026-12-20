@@ -498,6 +498,20 @@ pub struct TextPage {
     /// Each `/ActualText` span's text (14.9.4), by the index
     /// [`TextChar::stated`] names, in the order the spans opened.
     pub stated: Vec<String>,
+    /// Each glyph shown inside a span that another span encloses, by its
+    /// place ([`TextChar::glyph`]), and the spans open inside the outermost
+    /// when it was shown, outermost first, each an index into
+    /// [`TextPage::stated`] — up to eight of them (`MAX_NESTED_SPANS`).
+    ///
+    /// The outermost span's text replaces what it encloses, the spans inside
+    /// it too ([`TextChar::stated`]), but an inner span still says which of
+    /// its glyphs stand for which of its characters: a writer that states a
+    /// cluster whose glyph another letter's text claims, and then a line
+    /// round it, says of that glyph that it draws the cluster. A reader that
+    /// puts the outer span's text on its glyphs puts each inner span's text
+    /// on that span's glyphs first, and the outer text's characters on
+    /// those, so that a letter stands on the glyph that draws it.
+    pub nested: BTreeMap<u32, Vec<u32>>,
     /// What extraction had to tolerate.
     ///
     /// Ruling 2 applies to text as much as to pixels: a page whose font could
@@ -549,6 +563,7 @@ impl TextPage {
             blocks,
             mcid_props,
             stated,
+            nested: BTreeMap::new(),
             warnings,
             forms: crate::search::Forms::default(),
         }
@@ -1380,6 +1395,9 @@ pub struct TextDevice {
     stated: Vec<u32>,
     /// Each span's text, in the order the spans opened.
     stated_texts: Vec<String>,
+    /// The spans open inside the outermost for each glyph shown inside more
+    /// than one ([`TextPage::nested`]).
+    nested: BTreeMap<u32, Vec<u32>>,
     /// The codes reported as [`TextWarning::UnmappedCode`], so that a glyph
     /// whose code was reported costs one lookup and not a walk of the
     /// warnings: a page of a font with no `/ToUnicode` shows such a code at
@@ -1417,6 +1435,12 @@ struct Scope {
 /// stream of nothing but `BDC` cannot turn a bounded page into unbounded
 /// memory; past it a span is not recorded, and its glyphs read as drawn.
 const MAX_STATED: usize = 1 << 16;
+
+/// How many spans inside the outermost a glyph records ([`TextPage::nested`]):
+/// a writer states a cluster inside a line, two deep, and a stream that nests
+/// spans past this does not cost a glyph more than this many indices. A
+/// deeper span's glyphs stand for the deepest recorded one's text.
+const MAX_NESTED_SPANS: usize = 8;
 
 /// How many distinct `/MCID`s one page retains 14.9 values for.
 ///
@@ -1663,12 +1687,13 @@ impl TextDevice {
             block.align = block_alignment(block);
         }
 
-        let page = TextPage::new(
+        let mut page = TextPage::new(
             blocks,
             std::mem::take(&mut self.mcid_props),
             std::mem::take(&mut self.stated_texts),
             std::mem::take(&mut self.warnings),
         );
+        page.nested = std::mem::take(&mut self.nested);
         (page, std::mem::take(&mut self.held))
     }
 
@@ -2688,6 +2713,10 @@ impl TextDevice {
             let stated = self.stated.first().copied();
             if let Some(asked) = asked {
                 self.held.hold(ordinal, stated, asked);
+            }
+            if let Some(inner) = self.stated.get(1..).filter(|inner| !inner.is_empty()) {
+                let inner = inner.get(..MAX_NESTED_SPANS).unwrap_or(inner);
+                self.nested.insert(ordinal, inner.to_vec());
             }
             line.chars.push(TextChar {
                 inserted: false,
@@ -4489,6 +4518,49 @@ mod tests {
             texts.push(page.plain_text());
         }
         assert!(texts.iter().all(|text| text == "ab\ncd\n"), "{texts:?}");
+    }
+
+    /// **A glyph shown inside a span another span encloses keeps the spans
+    /// inside the outermost** (`TextPage::nested`), outermost first, by the
+    /// glyph's place: a glyph inside one span keeps none, and one inside
+    /// spans nested deeper than `MAX_NESTED_SPANS` keeps that many, the
+    /// outermost of them first.
+    #[test]
+    fn a_glyph_inside_nested_spans_keeps_the_spans_inside_the_outermost() {
+        let mut d = TextDevice::new();
+        let state = GraphicsState::new(Matrix::IDENTITY);
+        let stating = |text: &str| MarkedProps {
+            actual_text: Some(text.to_owned()),
+            ..MarkedProps::default()
+        };
+        d.begin_marked_content(b"Span", true, None, Some(&stating("ab")));
+        d.show_glyph(&glyph("a", 0.0, 700.0, 10.0), &state);
+        d.begin_marked_content(b"Span", true, None, Some(&stating("b")));
+        d.show_glyph(&glyph("a", 5.0, 700.0, 10.0), &state);
+        d.end_marked_content();
+        d.end_marked_content();
+        let deep = MAX_NESTED_SPANS + 4;
+        for depth in 0..deep {
+            d.begin_marked_content(b"Span", true, None, Some(&stating(&depth.to_string())));
+        }
+        d.show_glyph(&glyph("c", 10.0, 700.0, 10.0), &state);
+        for _ in 0..deep {
+            d.end_marked_content();
+        }
+        let page = d.finish();
+        assert_eq!(page.stated.len(), 2 + deep, "every span is recorded");
+        assert_eq!(page.nested.get(&0), None, "inside one span");
+        assert_eq!(
+            page.nested.get(&1),
+            Some(&vec![1]),
+            "inside the span stating b"
+        );
+        let inner: Vec<u32> = (3..).take(MAX_NESTED_SPANS).collect();
+        assert_eq!(
+            page.nested.get(&2),
+            Some(&inner),
+            "bounded, the outermost first"
+        );
     }
 
     /// An `/ActualText` character placed on its span's box rather than on a

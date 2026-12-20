@@ -936,7 +936,9 @@ while each character keeps its span (`TextChar::stated`) and the page its
 spans' texts (`TextPage::stated`). `TextDevice` holds each glyph to the
 outermost span open when it was shown (`TextChar::stated`, an index into
 `TextPage::stated`), since a span replaces everything inside it, the spans
-inside it too. A line all of whose glyphs one span holds reads as the span's
+inside it too, and records for each glyph shown inside more than one the
+spans inside the outermost, up to eight (`TextPage::nested`). A line all of
+whose glyphs one span holds reads as the span's
 text, its direction the one its line is declared in (above), or else the
 text's first strong character's; a span holding
 part of a line is one unit of the line's order, read as its text's first
@@ -953,7 +955,14 @@ the line the text is read on first and then each other line's, each line's
 in the order a line of them reads in the text's direction (as drawn, on a
 vertical line), so that a letter a right-to-left word repeats stands on its
 own glyph — with that glyph's quad, `/MCID`, stream and font, so search
-finds the text where it is drawn and a structure tree's order holds. A
+finds the text where it is drawn and a structure tree's order holds. A span
+open inside it (`TextPage::nested`, the spans inside the outermost each
+glyph was shown in) has its own text put on its own glyphs first, by the
+same rule, and the outer text's characters stand on those characters: a
+writer that states a cluster whose glyph another letter's text claimed, and
+then a line round it, has each letter of the line stand on the glyph that
+draws it, not the glyph whose text it is (`text_logical_order.rs`'s
+`a_letter_a_span_inside_a_stated_line_states_stands_on_its_glyph`). A
 character no glyph's text gives back is read in the sequence of the
 character before it: a stretch of them whose letters are as many as the
 glyphs left untaken between their neighbours' glyphs, or in the whole span,

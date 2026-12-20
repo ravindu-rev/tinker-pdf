@@ -799,6 +799,7 @@ fn in_logical_order(
     // changes its blocks only through `blocks_mut`, which drops what a
     // search kept of them.
     let stated = std::mem::take(&mut page.stated);
+    let nested = std::mem::take(&mut page.nested);
     let blocks = page.blocks_mut();
     let mut reads: Vec<Vec<Option<Read>>> = Vec::with_capacity(blocks.len());
     for block in blocks.iter_mut() {
@@ -813,6 +814,7 @@ fn in_logical_order(
     };
     let texts = Stated {
         texts: &stated,
+        nested: Some(&nested),
         elsewhere: Some(&elsewhere),
         as_drawn,
     };
@@ -832,6 +834,7 @@ fn in_logical_order(
         }
     }
     page.stated = stated;
+    page.nested = nested;
     changed
 }
 
@@ -845,10 +848,12 @@ pub(crate) fn state_in_content_order(page: &mut TextPage) {
     }
     // Taken out for the walk and put back, as `in_logical_order` does.
     let stated = std::mem::take(&mut page.stated);
+    let nested = std::mem::take(&mut page.nested);
     let blocks = page.blocks_mut();
     let elsewhere = keep_stated_on_first_line(blocks, None);
     let texts = Stated {
         texts: &stated,
+        nested: Some(&nested),
         elsewhere: Some(&elsewhere),
         as_drawn: false,
     };
@@ -856,6 +861,7 @@ pub(crate) fn state_in_content_order(page: &mut TextPage) {
         state_in_place(line, texts);
     }
     page.stated = stated;
+    page.nested = nested;
 }
 
 /// Drops each `/ActualText` span's glyphs from every line after the first the
@@ -940,6 +946,9 @@ fn keep_stated_on_first_line(
 struct Stated<'a> {
     /// Each span's text, by its index.
     texts: &'a [String],
+    /// The spans inside the outermost each glyph was shown in, by its place
+    /// (`TextPage::nested`).
+    nested: Option<&'a BTreeMap<u32, Vec<u32>>>,
     /// Each span's glyphs on lines after its first, a line's at a time.
     elsewhere: Option<&'a BTreeMap<u32, Vec<Vec<TextChar>>>>,
     /// Whether every unit is read as drawn and no span's text is placed
@@ -980,6 +989,81 @@ impl<'a> Stated<'a> {
             glyphs.extend(read_in(line.iter().collect(), direction));
         }
         glyphs
+    }
+
+    /// The characters span `span`'s text stands as on `glyphs`
+    /// ([`stated_chars`]), each span inside it put on its own glyphs first
+    /// ([`Stated::inside`]).
+    fn chars(self, span: u32, glyphs: &[&TextChar]) -> Vec<TextChar> {
+        let text = self.text(span);
+        match self.inside(span, glyphs, 0) {
+            Some(resolved) => {
+                let resolved: Vec<&TextChar> = resolved.iter().collect();
+                stated_chars(text, &resolved, Some(span))
+            }
+            None => stated_chars(text, glyphs, Some(span)),
+        }
+    }
+
+    /// `glyphs`, those of span `span`, with each span open inside it at
+    /// `depth` below the outermost (`TextPage::nested`) put on its own
+    /// glyphs: its text's characters, each on the glyph of its own that its
+    /// text says draws it ([`stated_chars`]), the spans inside it put on
+    /// theirs first, in place of those glyphs, where the first of them
+    /// stands. `None` where no glyph of `glyphs` was shown inside one.
+    ///
+    /// The outer span's text replaces what it encloses (14.9.4), and it is
+    /// put on these: so a letter whose glyph reads as another letter's,
+    /// which an inner span states, stands on that glyph, and not on a box
+    /// of no width beside the letter whose text the glyph gives back.
+    fn inside(self, span: u32, glyphs: &[&TextChar], depth: usize) -> Option<Vec<TextChar>> {
+        let nested = self.nested.filter(|nested| !nested.is_empty())?;
+        let inner = |glyph: &TextChar| {
+            glyph
+                .glyph
+                .and_then(|place| nested.get(&place))
+                .and_then(|spans| spans.get(depth))
+                .copied()
+        };
+        if !glyphs.iter().any(|glyph| inner(glyph).is_some()) {
+            return None;
+        }
+        // Each inner span's glyphs, in the order given, and where in that
+        // order its first one stands.
+        let mut members: BTreeMap<u32, Vec<&TextChar>> = BTreeMap::new();
+        let mut order: Vec<Result<&TextChar, u32>> = Vec::with_capacity(glyphs.len());
+        for glyph in glyphs {
+            match inner(glyph) {
+                None => order.push(Ok(glyph)),
+                Some(own) => {
+                    let first = !members.contains_key(&own);
+                    members.entry(own).or_default().push(glyph);
+                    if first {
+                        order.push(Err(own));
+                    }
+                }
+            }
+        }
+        let mut out = Vec::with_capacity(glyphs.len());
+        for item in order {
+            match item {
+                Ok(glyph) => out.push(glyph.clone()),
+                Err(own) => {
+                    let Some(group) = members.get(&own) else {
+                        continue;
+                    };
+                    let placed = match self.inside(span, group, depth + 1) {
+                        Some(resolved) => {
+                            let resolved: Vec<&TextChar> = resolved.iter().collect();
+                            stated_chars(self.text(own), &resolved, Some(span))
+                        }
+                        None => stated_chars(self.text(own), group, Some(span)),
+                    };
+                    out.extend(placed);
+                }
+            }
+        }
+        Some(out)
     }
 }
 
@@ -1039,7 +1123,7 @@ fn state_in_place(line: &mut TextLine, stated: Stated<'_>) -> bool {
                         .then(|| stated_direction(text, None));
                     let here = held.iter().filter_map(|k| chars.get(*k)).collect();
                     let glyphs = stated.glyphs(span, here, direction);
-                    out.extend(stated_chars(text, &glyphs, Some(span)));
+                    out.extend(stated.chars(span, &glyphs));
                 }
             }
         }
@@ -2166,7 +2250,7 @@ fn logical_line_reading(
         let text = stated.text(span);
         let direction = stated_direction(text, declared);
         let glyphs = stated.glyphs(span, line.chars.iter().collect(), Some(direction));
-        let chars = stated_chars(text, &glyphs, Some(span));
+        let chars = stated.chars(span, &glyphs);
         line.chars = chars;
         line.text = line.chars.iter().map(|c| c.text.as_str()).collect();
         line.rtl = declared.map_or_else(
@@ -2214,7 +2298,7 @@ fn logical_line_reading(
                     crate::sort::ascending(&mut at);
                     let here = at.iter().filter_map(|k| chars.get(*k)).collect();
                     let glyphs = stated.glyphs(span, here, Some(reading.direction));
-                    out.extend(stated_chars(stated.text(span), &glyphs, Some(span)));
+                    out.extend(stated.chars(span, &glyphs));
                 }
                 None => out.extend(cluster.iter().filter_map(|at| chars.get(*at)).cloned()),
             }
@@ -3225,6 +3309,74 @@ mod tests {
             ]
         );
         assert!(chars.iter().all(|c| c.stated == Some(0)));
+    }
+
+    /// **An outer span's text stands on the glyphs its inner spans state**
+    /// (`Stated::inside`): three glyphs that each read `a`, the second
+    /// inside a span stating `b`, inside one stating `aba` — a cluster a
+    /// writer states because its glyph is the one another letter's text
+    /// claimed, and a line stated round it — put each letter on the glyph
+    /// that draws it, where by the glyphs' own texts alone the second `a`
+    /// would take the second glyph and the `b` the third. So too two spans
+    /// deep: `xacb` round `ac` round `c`.
+    #[test]
+    fn an_outer_spans_text_stands_on_the_glyphs_its_inner_spans_state() {
+        let glyph = |text: &str, place: u32| {
+            let mut c = ch(text, 5.0 * f64::from(place), 5.0);
+            c.glyph = Some(place);
+            c.stated = Some(0);
+            c
+        };
+        let starts = |chars: &[TextChar]| -> Vec<(String, f64)> {
+            chars
+                .iter()
+                .map(|c| (c.text.clone(), c.quad.bounds().0))
+                .collect()
+        };
+        let one = [glyph("a", 0), glyph("a", 1), glyph("a", 2)];
+        let texts = ["aba".to_owned(), "b".to_owned()];
+        let nested = BTreeMap::from([(1, vec![1])]);
+        let stated = Stated {
+            texts: &texts,
+            nested: Some(&nested),
+            elsewhere: None,
+            as_drawn: false,
+        };
+        let refs: Vec<&TextChar> = one.iter().collect();
+        assert_eq!(
+            starts(&stated.chars(0, &refs)),
+            [("a".into(), 0.0), ("b".into(), 5.0), ("a".into(), 10.0)]
+        );
+        assert_eq!(
+            starts(&stated_chars("aba", &refs, Some(0))),
+            [("a".into(), 0.0), ("b".into(), 10.0), ("a".into(), 5.0)],
+            "the glyphs' own texts alone put the b on the third glyph"
+        );
+
+        let two = [glyph("x", 0), glyph("a", 1), glyph("b", 2), glyph("b", 3)];
+        let texts = ["xacb".to_owned(), "ac".to_owned(), "c".to_owned()];
+        let nested = BTreeMap::from([(1, vec![1]), (2, vec![1, 2])]);
+        let stated = Stated {
+            texts: &texts,
+            nested: Some(&nested),
+            elsewhere: None,
+            as_drawn: false,
+        };
+        let refs: Vec<&TextChar> = two.iter().collect();
+        let chars = stated.chars(0, &refs);
+        assert_eq!(
+            starts(&chars),
+            [
+                ("x".into(), 0.0),
+                ("a".into(), 5.0),
+                ("c".into(), 10.0),
+                ("b".into(), 15.0)
+            ]
+        );
+        assert!(
+            chars.iter().all(|c| c.stated == Some(0)),
+            "the outer span's"
+        );
     }
 
     /// A line of `text` read `rtl` or not, its characters five wide from

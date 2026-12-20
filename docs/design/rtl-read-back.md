@@ -451,7 +451,12 @@ the reader takes each where it is said.
    line of them reads in the text's direction, the line it is read on first
    (`text_order::read_in`) — and takes its quad, `/MCID`, stream and font,
    so that search finds the text where it is drawn and the structure tree's
-   order holds. A character no glyph's text gives back is read in the
+   order holds. A span open inside it has its own text put on its own
+   glyphs first, by the same rule, and the outer text stands on those
+   characters (`text_order::Stated::inside`): a cluster `shaping::draw`
+   states because its glyph is the one another letter's text claimed, inside
+   a line the read-back states whole, keeps its letter on that glyph. A
+   character no glyph's text gives back is read in the
    sequence of the character before it: a stretch of them whose letters are
    as many as the glyphs left untaken between their neighbours' glyphs, or
    in the whole span, stands on those glyphs in order, as a face that draws

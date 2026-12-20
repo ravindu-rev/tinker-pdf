@@ -584,13 +584,7 @@ fn a_standard_14_mark_is_measured_at_no_advance() {
                 c.text,
                 x1 - x0
             );
-        } else if !c.text.trim().is_empty()
-            && (!cfg!(feature = "fallback-scripts") || c.glyph.is_some())
-        {
-            // Where the build's face draws the Arabic, a letter drawn with
-            // a glyph another letter's text gives back stands, in the line's
-            // stated text, on no glyph of its own (`text_order::stated_chars`):
-            // the letters held are those a glyph draws.
+        } else if !c.text.trim().is_empty() {
             assert!(
                 x1 - x0 > thousandth,
                 "{:?} is written with no width",

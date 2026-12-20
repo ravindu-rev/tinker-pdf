@@ -13,7 +13,7 @@
 5°<i>W</i>. word-spaced (fv_extra m/ar/n4/glued)	0f387d235eb814a9	cons logical whole found	3
 Adlam (hunt, as at every tree)	b52ba1895b8c1905	cons logical whole found apart	0
 Arabic numbers each closed by a LEFT-TO-RIGHT MARK, right to left	208d1b683b4c748c	cons logical whole found	3
-Arabic prose under scaleX(3), letter-spaced by 0.3em (the rules, f6 sweep)	faaec8b0d033a643	cons logical whole found	1
+Arabic prose under scaleX(3), letter-spaced by 0.3em (the rules, f6 sweep)	faaec8b0d033a643	cons logical whole found apart	0
 Arabic with LRE and RLE embeddings, no dir, at word-spacing: 1em	fbf45bb93a22e3e0	cons logical whole found	3
 Hebrew with LRE and RLE embeddings, no dir	365bf7031a9da4d0	cons logical whole found	4
 Hebrew with ZERO WIDTH JOINERs at a word space, justified	e74b3c63e6b6e568	cons logical whole	5
