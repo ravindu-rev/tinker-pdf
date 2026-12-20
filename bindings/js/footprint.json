@@ -6,8 +6,8 @@
     "job's `RUSTFLAGS`, `-D warnings` and the `--remap-path-prefix` flags",
     "`cargo xtask remap-paths` prints, so the wasm names no path of the",
     "machine: `wasm-pack build --release --target web --out-dir pkg",
-    "bindings/js`, followed by `-- --features bundled-fonts` or `-- --features",
-    "cjk-fonts` for those profiles, counts `gzip -9 -c",
+    "bindings/js`, followed by `-- --features NAME` for every profile but the",
+    "default, counts `gzip -9 -c",
     "bindings/js/pkg/tinker_pdf_js_bg.wasm | wc -c` and passes the number in.",
     "Each feature `bindings/js/Cargo.toml` forwards beside `cmap-predefined`",
     "is a profile of its own name. A size over `figure.bytes` plus",
@@ -35,67 +35,221 @@
   "profiles": {
     "bundled-fonts": {
       "figure": {
-        "bytes": 22641192,
-        "date": "2026-11-16",
-        "run": "43edb940@x86_64-pc-windows-msvc"
+        "bytes": 23049977,
+        "date": "2026-12-20",
+        "run": "e81c3eda@x86_64-unknown-linux-gnu#1"
       },
       "tolerance": {
-        "bytes": 2269,
+        "bytes": 3952,
         "runs": [
-          "b629b285@x86_64-pc-windows-msvc#1",
-          "b629b285@x86_64-pc-windows-msvc#2",
-          "b629b285@x86_64-pc-windows-msvc#3",
-          "b629b285@x86_64-pc-windows-msvc#4",
-          "b629b285@x86_64-pc-windows-msvc#5",
-          "b629b285@x86_64-pc-windows-msvc#6"
+          "e81c3eda@x86_64-unknown-linux-gnu#1",
+          "e81c3eda@x86_64-unknown-linux-gnu#2",
+          "e81c3eda@x86_64-unknown-linux-gnu#3",
+          "e81c3eda@x86_64-unknown-linux-gnu#4",
+          "e81c3eda@x86_64-unknown-linux-gnu#5",
+          "e81c3eda@x86_64-unknown-linux-gnu#6"
         ],
         "toolchains": [
-          "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
-          "rustc 1.98.1 (48a229cea 2026-09-01)"
+          "rustc 1.100.1 (20ddd0171 2026-11-25)",
+          "rustc 1.99.1 (58cf8f9c3 2026-10-13)"
         ]
       }
     },
     "cjk-fonts": {
       "figure": {
-        "bytes": 20262164,
-        "date": "2026-11-16",
-        "run": "43edb940@x86_64-pc-windows-msvc"
+        "bytes": 20674381,
+        "date": "2026-12-20",
+        "run": "e81c3eda@x86_64-unknown-linux-gnu#1"
       },
       "tolerance": {
-        "bytes": 3098,
+        "bytes": 1771,
         "runs": [
-          "20a3fbda@x86_64-pc-windows-msvc#1",
-          "20a3fbda@x86_64-pc-windows-msvc#2",
-          "20a3fbda@x86_64-pc-windows-msvc#3",
-          "20a3fbda@x86_64-pc-windows-msvc#4",
-          "20a3fbda@x86_64-pc-windows-msvc#5",
-          "20a3fbda@x86_64-pc-windows-msvc#6"
+          "e81c3eda@x86_64-unknown-linux-gnu#1",
+          "e81c3eda@x86_64-unknown-linux-gnu#2",
+          "e81c3eda@x86_64-unknown-linux-gnu#3",
+          "e81c3eda@x86_64-unknown-linux-gnu#4",
+          "e81c3eda@x86_64-unknown-linux-gnu#5",
+          "e81c3eda@x86_64-unknown-linux-gnu#6"
         ],
         "toolchains": [
-          "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
-          "rustc 1.98.1 (48a229cea 2026-09-01)"
+          "rustc 1.100.1 (20ddd0171 2026-11-25)",
+          "rustc 1.99.1 (58cf8f9c3 2026-10-13)"
         ]
       }
     },
     "default": {
       "figure": {
-        "bytes": 3241777,
-        "date": "2026-11-16",
-        "run": "43edb940@x86_64-pc-windows-msvc"
+        "bytes": 3650543,
+        "date": "2026-12-20",
+        "run": "e81c3eda@x86_64-unknown-linux-gnu#1"
       },
       "tolerance": {
-        "bytes": 5675,
+        "bytes": 1268,
         "runs": [
-          "b629b285@x86_64-pc-windows-msvc#1",
-          "b629b285@x86_64-pc-windows-msvc#2",
-          "b629b285@x86_64-pc-windows-msvc#3",
-          "b629b285@x86_64-pc-windows-msvc#4",
-          "b629b285@x86_64-pc-windows-msvc#5",
-          "b629b285@x86_64-pc-windows-msvc#6"
+          "e81c3eda@x86_64-unknown-linux-gnu#1",
+          "e81c3eda@x86_64-unknown-linux-gnu#2",
+          "e81c3eda@x86_64-unknown-linux-gnu#3",
+          "e81c3eda@x86_64-unknown-linux-gnu#4",
+          "e81c3eda@x86_64-unknown-linux-gnu#5",
+          "e81c3eda@x86_64-unknown-linux-gnu#6"
         ],
         "toolchains": [
-          "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
-          "rustc 1.98.1 (48a229cea 2026-09-01)"
+          "rustc 1.100.1 (20ddd0171 2026-11-25)",
+          "rustc 1.99.1 (58cf8f9c3 2026-10-13)"
+        ]
+      }
+    },
+    "fallback-emoji": {
+      "figure": {
+        "bytes": 4707925,
+        "date": "2026-12-20",
+        "run": "e81c3eda@x86_64-unknown-linux-gnu#1"
+      },
+      "tolerance": {
+        "bytes": 664,
+        "runs": [
+          "e81c3eda@x86_64-unknown-linux-gnu#1",
+          "e81c3eda@x86_64-unknown-linux-gnu#2",
+          "e81c3eda@x86_64-unknown-linux-gnu#3",
+          "e81c3eda@x86_64-unknown-linux-gnu#4",
+          "e81c3eda@x86_64-unknown-linux-gnu#5",
+          "e81c3eda@x86_64-unknown-linux-gnu#6"
+        ],
+        "toolchains": [
+          "rustc 1.100.1 (20ddd0171 2026-11-25)",
+          "rustc 1.99.1 (58cf8f9c3 2026-10-13)"
+        ]
+      }
+    },
+    "fallback-math": {
+      "figure": {
+        "bytes": 3899577,
+        "date": "2026-12-20",
+        "run": "e81c3eda@x86_64-unknown-linux-gnu#1"
+      },
+      "tolerance": {
+        "bytes": 1414,
+        "runs": [
+          "e81c3eda@x86_64-unknown-linux-gnu#1",
+          "e81c3eda@x86_64-unknown-linux-gnu#2",
+          "e81c3eda@x86_64-unknown-linux-gnu#3",
+          "e81c3eda@x86_64-unknown-linux-gnu#4",
+          "e81c3eda@x86_64-unknown-linux-gnu#5",
+          "e81c3eda@x86_64-unknown-linux-gnu#6"
+        ],
+        "toolchains": [
+          "rustc 1.100.1 (20ddd0171 2026-11-25)",
+          "rustc 1.99.1 (58cf8f9c3 2026-10-13)"
+        ]
+      }
+    },
+    "fallback-music": {
+      "figure": {
+        "bytes": 3701827,
+        "date": "2026-12-20",
+        "run": "e81c3eda@x86_64-unknown-linux-gnu#1"
+      },
+      "tolerance": {
+        "bytes": 1622,
+        "runs": [
+          "e81c3eda@x86_64-unknown-linux-gnu#1",
+          "e81c3eda@x86_64-unknown-linux-gnu#2",
+          "e81c3eda@x86_64-unknown-linux-gnu#3",
+          "e81c3eda@x86_64-unknown-linux-gnu#4",
+          "e81c3eda@x86_64-unknown-linux-gnu#5",
+          "e81c3eda@x86_64-unknown-linux-gnu#6"
+        ],
+        "toolchains": [
+          "rustc 1.100.1 (20ddd0171 2026-11-25)",
+          "rustc 1.99.1 (58cf8f9c3 2026-10-13)"
+        ]
+      }
+    },
+    "fallback-scripts": {
+      "figure": {
+        "bytes": 4563455,
+        "date": "2026-12-20",
+        "run": "e81c3eda@x86_64-unknown-linux-gnu#1"
+      },
+      "tolerance": {
+        "bytes": 1602,
+        "runs": [
+          "e81c3eda@x86_64-unknown-linux-gnu#1",
+          "e81c3eda@x86_64-unknown-linux-gnu#2",
+          "e81c3eda@x86_64-unknown-linux-gnu#3",
+          "e81c3eda@x86_64-unknown-linux-gnu#4",
+          "e81c3eda@x86_64-unknown-linux-gnu#5",
+          "e81c3eda@x86_64-unknown-linux-gnu#6"
+        ],
+        "toolchains": [
+          "rustc 1.100.1 (20ddd0171 2026-11-25)",
+          "rustc 1.99.1 (58cf8f9c3 2026-10-13)"
+        ]
+      }
+    },
+    "fallback-scripts-historic": {
+      "figure": {
+        "bytes": 7824100,
+        "date": "2026-12-20",
+        "run": "e81c3eda@x86_64-unknown-linux-gnu#1"
+      },
+      "tolerance": {
+        "bytes": 1700,
+        "runs": [
+          "e81c3eda@x86_64-unknown-linux-gnu#1",
+          "e81c3eda@x86_64-unknown-linux-gnu#2",
+          "e81c3eda@x86_64-unknown-linux-gnu#3",
+          "e81c3eda@x86_64-unknown-linux-gnu#4",
+          "e81c3eda@x86_64-unknown-linux-gnu#5",
+          "e81c3eda@x86_64-unknown-linux-gnu#6"
+        ],
+        "toolchains": [
+          "rustc 1.100.1 (20ddd0171 2026-11-25)",
+          "rustc 1.99.1 (58cf8f9c3 2026-10-13)"
+        ]
+      }
+    },
+    "fallback-scripts-limited": {
+      "figure": {
+        "bytes": 4249683,
+        "date": "2026-12-20",
+        "run": "e81c3eda@x86_64-unknown-linux-gnu#1"
+      },
+      "tolerance": {
+        "bytes": 431,
+        "runs": [
+          "e81c3eda@x86_64-unknown-linux-gnu#1",
+          "e81c3eda@x86_64-unknown-linux-gnu#2",
+          "e81c3eda@x86_64-unknown-linux-gnu#3",
+          "e81c3eda@x86_64-unknown-linux-gnu#4",
+          "e81c3eda@x86_64-unknown-linux-gnu#5",
+          "e81c3eda@x86_64-unknown-linux-gnu#6"
+        ],
+        "toolchains": [
+          "rustc 1.100.1 (20ddd0171 2026-11-25)",
+          "rustc 1.99.1 (58cf8f9c3 2026-10-13)"
+        ]
+      }
+    },
+    "fallback-symbols": {
+      "figure": {
+        "bytes": 3958314,
+        "date": "2026-12-20",
+        "run": "e81c3eda@x86_64-unknown-linux-gnu#1"
+      },
+      "tolerance": {
+        "bytes": 1715,
+        "runs": [
+          "e81c3eda@x86_64-unknown-linux-gnu#1",
+          "e81c3eda@x86_64-unknown-linux-gnu#2",
+          "e81c3eda@x86_64-unknown-linux-gnu#3",
+          "e81c3eda@x86_64-unknown-linux-gnu#4",
+          "e81c3eda@x86_64-unknown-linux-gnu#5",
+          "e81c3eda@x86_64-unknown-linux-gnu#6"
+        ],
+        "toolchains": [
+          "rustc 1.100.1 (20ddd0171 2026-11-25)",
+          "rustc 1.99.1 (58cf8f9c3 2026-10-13)"
         ]
       }
     }

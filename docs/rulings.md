@@ -827,6 +827,8 @@ instead of living in one feature's head.
     | FT-02.5 | A shaped cluster whose glyphs, read through its font's `/ToUnicode`, do not give back its text | FT-02.10 draws such a cluster inside an `/ActualText` span carrying its text first, in any embedded face; FT-02.5 to FT-02.7 then land with every suite passing with the fallback features on |
     | FT-02.5 | The lookup in a build carrying FT-01's faces and no fallback group | asked there too: a `bundled-fonts` build's books draw the CJK scripts from FT-01's faces, and that build's pinned counts are recorded again |
     | FT-02.11 | The fallback builds' tests and the gates | the build carrying `bundled-fonts` and `fallback-fonts` has its outcomes recorded, and the `fallback-fonts` gate runs the facade's tests in that build and in the `fallback-fonts` build; CI runs as it does |
+    | FT-02.8 | The default wasm profile past its figure's tolerance, by code the engine grew after the figure was measured | raised: its figure and tolerance measured again by `footprint.json`'s method at FT-02.8's revision and recorded, the growth the owner's price (ruling 19) |
+    | FT-02.8 | The `bundled-fonts` and `cjk-fonts` profiles, past theirs by the same code | raised the same way |
 
 24. **A moved pin is decided by correctness, and a decision takes the
     complete solution.** Binds every pin, golden, fingerprint and pinned
