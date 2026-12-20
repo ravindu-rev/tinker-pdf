@@ -110,9 +110,10 @@ fn ink(bitmap: &tinker_pdf::Bitmap) -> usize {
 /// Without a provider **and without the bundled faces**, which is what this
 /// crate's default build is. `cfg`-gated rather than deleted: it is still the
 /// claim a default build makes, and a `bundled-fonts` build makes the opposite
-/// one three tests below.
+/// one three tests below, as a build carrying the `fallback-scripts` faces
+/// does in [`without_a_provider_the_fallback_faces_draw_the_text`].
 #[test]
-#[cfg(not(feature = "bundled-fonts"))]
+#[cfg(not(any(feature = "bundled-fonts", feature = "fallback-scripts")))]
 fn without_a_provider_the_text_is_extracted_but_not_drawn() {
     let doc = Document::open(document()).expect("it opens");
     let page = doc.page(0).expect("a page");
@@ -200,11 +201,12 @@ fn the_substituted_glyphs_land_where_the_text_is() {
 /// A provider that declines leaves the page exactly as it was, rather than
 /// drawing a placeholder nobody asked for.
 ///
-/// Not true of a `bundled-fonts` build, and deliberately so: there, a
-/// declining provider falls through to the faces this build carries, which is
-/// the whole point of the chain.
+/// Not true of a `bundled-fonts` build, nor of one carrying the
+/// `fallback-scripts` faces, and deliberately so: there, a declining provider
+/// falls through to the faces this build carries, which is the whole point of
+/// the chain ([`without_a_provider_the_fallback_faces_draw_the_text`]).
 #[test]
-#[cfg(not(feature = "bundled-fonts"))]
+#[cfg(not(any(feature = "bundled-fonts", feature = "fallback-scripts")))]
 fn a_declining_provider_changes_nothing() {
     struct Declines;
     impl FontProvider for Declines {
@@ -1367,6 +1369,334 @@ fn inked(
     bitmap.data.get(at).is_some_and(|value| *value < 128)
 }
 
+/// **Without a provider, the fallback faces draw the text** of an unembedded
+/// font no font-level substitute draws (`docs/design/fallback-faces.md`,
+/// "The two paths"): Helvetica's `HELLO`, from Noto Sans, the Latin face,
+/// reporting nothing — and the same behind a provider that declines.
+#[test]
+#[cfg(all(feature = "fallback-scripts", not(feature = "bundled-fonts")))]
+fn without_a_provider_the_fallback_faces_draw_the_text() {
+    struct Declines;
+    impl FontProvider for Declines {
+        fn substitute(&self, _request: &FontRequest) -> Option<Arc<Vec<u8>>> {
+            None
+        }
+    }
+    for declining in [false, true] {
+        let mut doc = Document::open(document()).expect("it opens");
+        if declining {
+            doc = doc.with_fonts(Arc::new(Declines));
+        }
+        let page = doc.page(0).expect("a page");
+        assert!(page.text().plain_text().contains("HELLO"));
+        let bitmap = page.render(&RenderOptions::default());
+        assert!(ink(&bitmap) > 0, "the Latin face draws the text");
+        assert!(bitmap.warnings.is_empty(), "{:?}", bitmap.warnings);
+    }
+}
+
+/// The box a glyph's ink fills on a 1x render, `[x0, y0, x1, y1]` in pixels,
+/// within the columns `from..to`; `None` where it inks none of them.
+#[cfg(feature = "fallback-scripts")]
+fn ink_box(bitmap: &tinker_pdf::Bitmap, from: usize, to: usize) -> Option<[usize; 4]> {
+    let mut found: Option<[usize; 4]> = None;
+    for y in 0..bitmap.height as usize {
+        for x in from..to.min(bitmap.width as usize) {
+            let at = y * bitmap.stride + x * bitmap.components();
+            if bitmap.data.get(at).is_some_and(|value| *value < 128) {
+                found = Some(match found {
+                    None => [x, y, x, y],
+                    Some([x0, y0, x1, y1]) => [x0.min(x), y0.min(y), x1.max(x), y1.max(y)],
+                });
+            }
+        }
+    }
+    found
+}
+
+/// The box, in pixels on a 1x render of a page `height` points tall, the
+/// glyph of `c` in the first of `families` the build carries that maps it
+/// fills at `size` points from `origin`: its outline's points' extent.
+#[cfg(feature = "fallback-scripts")]
+fn face_box(families: &[&str], c: char, size: f64, origin: (f64, f64), height: f64) -> [f64; 4] {
+    use tinker_pdf_font::{glyf, Segment, Sfnt};
+    for family in families {
+        let Some(program) = tinker_pdf_font::bundled::fallback_face(family) else {
+            continue;
+        };
+        let sfnt = Sfnt::parse(&program).expect("the face reads");
+        let Some(glyph) = sfnt.glyph_for_char(c).filter(|glyph| *glyph != 0) else {
+            continue;
+        };
+        let outline = glyf::outline(&sfnt, glyph).expect("the glyph reads");
+        let units = f64::from(sfnt.units_per_em);
+        let mut extent = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+        for segment in &outline.segments {
+            let points: Vec<(f64, f64)> = match *segment {
+                Segment::MoveTo { x, y } | Segment::LineTo { x, y } => vec![(x, y)],
+                Segment::QuadTo { cx, cy, x, y } => vec![(cx, cy), (x, y)],
+                Segment::CurveTo {
+                    c1x,
+                    c1y,
+                    c2x,
+                    c2y,
+                    x,
+                    y,
+                } => vec![(c1x, c1y), (c2x, c2y), (x, y)],
+                Segment::Close => vec![],
+            };
+            for (x, y) in points {
+                let (x, y) = (
+                    origin.0 + x * size / units,
+                    height - (origin.1 + y * size / units),
+                );
+                extent = [
+                    extent[0].min(x),
+                    extent[1].min(y),
+                    extent[2].max(x),
+                    extent[3].max(y),
+                ];
+            }
+        }
+        return extent;
+    }
+    panic!("no face of {families:?} maps {c:?}");
+}
+
+/// **A glyph the substitute lacks is drawn from its script's face**
+/// (`docs/design/fallback-faces.md`, "The two paths"): an unembedded simple
+/// font whose `/Differences` names Ethiopic HA, Cherokee A and N-ARY
+/// SUMMATION by their `uni` names, with no font-level substitute to draw
+/// them, draws each in the
+/// face the lookup gives it — Noto Sans Ethiopic, Noto Sans Cherokee, and
+/// the Latin face's summation, the mathematics face's where it has none —
+/// each glyph's ink inside the box its outline fills at its place, and
+/// filling most of it, and reports nothing.
+#[test]
+#[cfg(all(
+    feature = "fallback-scripts",
+    feature = "fallback-scripts-limited",
+    feature = "fallback-math",
+    not(feature = "bundled-fonts"),
+))]
+fn a_glyph_the_substitute_lacks_is_drawn_from_its_scripts_face() {
+    let encoding = "/Encoding << /Differences [65 /uni1200 /uni13A0 /uni2211] >>";
+    let text = Document::open(simple_with("Unembedded", 32, encoding))
+        .expect("it opens")
+        .page(0)
+        .expect("a page")
+        .text()
+        .plain_text();
+    assert_eq!(text.trim(), "\u{1200}\u{13A0}\u{2211}");
+    for (code, c, families) in [
+        ('A', '\u{1200}', &["Noto Sans Ethiopic"][..]),
+        ('B', '\u{13A0}', &["Noto Sans Cherokee"][..]),
+        ('C', '\u{2211}', &["Noto Sans", "Noto Sans Math"][..]),
+    ] {
+        // Each alone on a page of its own, from (20, 40) at 24 points.
+        let bytes = font_page(
+            &format!(
+                "<< /Type /Font /Subtype /TrueType /BaseFont /Unembedded {encoding} \
+                 /FirstChar 65 /LastChar 67 /Widths [600 600 600] /FontDescriptor 6 0 R >>"
+            ),
+            &["<< /Type /FontDescriptor /FontName /Unembedded /Flags 32 \
+               /FontBBox [0 -200 1000 800] /ItalicAngle 0 /Ascent 800 /Descent -200 \
+               /CapHeight 700 /StemV 80 >>"
+                .to_string()],
+            &format!("BT /F0 24 Tf 20 40 Td ({code}) Tj ET"),
+        );
+        let bitmap = Document::open(bytes)
+            .expect("it opens")
+            .page(0)
+            .expect("a page")
+            .render(&RenderOptions::default());
+        assert!(bitmap.warnings.is_empty(), "{c:?}: {:?}", bitmap.warnings);
+        let height = f64::from(bitmap.height);
+        let want = face_box(families, c, 24.0, (20.0, 40.0), height);
+        let drawn = ink_box(&bitmap, 0, bitmap.width as usize)
+            .unwrap_or_else(|| panic!("{c:?} inks nothing"));
+        let inside = drawn[0] as f64 >= want[0] - 1.0
+            && drawn[1] as f64 >= want[1] - 1.0
+            && drawn[2] as f64 <= want[2] + 1.0
+            && drawn[3] as f64 <= want[3] + 1.0;
+        let filling = (drawn[2] - drawn[0] + 1) as f64 >= 0.7 * (want[2] - want[0])
+            && (drawn[3] - drawn[1] + 1) as f64 >= 0.7 * (want[3] - want[1]);
+        assert!(
+            inside && filling,
+            "{c:?} is not drawn as its face draws it: inks {drawn:?}, the face {want:?}"
+        );
+    }
+}
+
+/// **A script the reading path refuses is reported by name**
+/// (`docs/design/fallback-faces.md`, "The reading path, drawn and
+/// reported"): an unembedded font whose `/Differences` names two Arabic
+/// letters, which a glyph a character at a time would draw unjoined, draws
+/// neither from Noto Sans Arabic, and the page reports
+/// `RenderWarning::ScriptNotDrawn` naming the font and `Arab`, once.
+#[test]
+#[cfg(feature = "fallback-scripts")]
+fn a_script_the_reading_path_refuses_is_reported_by_name() {
+    let bytes = simple_with(
+        "Unembedded",
+        32,
+        "/Encoding << /Differences [65 /uni0628 /uni062A /uni0041] >>",
+    );
+    let doc = Document::open(bytes).expect("it opens");
+    let bitmap = doc
+        .page(0)
+        .expect("a page")
+        .render(&RenderOptions::default());
+    let refused = tinker_pdf::RenderWarning::ScriptNotDrawn {
+        font: "F0".to_string(),
+        script: "Arab".to_string(),
+    };
+    let named: Vec<&tinker_pdf::RenderWarning> = bitmap
+        .warnings
+        .iter()
+        .filter(|warning| matches!(warning, tinker_pdf::RenderWarning::ScriptNotDrawn { .. }))
+        .collect();
+    assert_eq!(named, [&refused], "{:?}", bitmap.warnings);
+    // The two letters' cells ink nothing; the Latin letter after them is
+    // drawn.
+    assert!(
+        ink_box(&bitmap, 20, 48).is_none(),
+        "an Arabic letter was drawn"
+    );
+    assert!(
+        ink_box(&bitmap, 49, 63).is_some(),
+        "the Latin letter was not drawn"
+    );
+}
+
+/// **An embedded font's missing glyph is still the font's own `.notdef`**
+/// (`docs/design/fallback-faces.md`, "The two paths"): a composite font
+/// embedding Noto Sans, the Latin face, whose `/CIDToGIDMap` gives CID 1 no
+/// glyph and whose `/ToUnicode` says it is Ethiopic HA, draws no glyph of
+/// Noto Sans Ethiopic for it, reports the glyph it could not reach, and
+/// refuses no script.
+#[test]
+#[cfg(feature = "fallback-scripts")]
+fn an_embedded_fonts_missing_glyph_is_its_own_notdef() {
+    let program = tinker_pdf_font::bundled::fallback_face("Noto Sans").expect("Noto Sans");
+    let to_unicode = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap \
+        /CMapName /HA def 1 begincodespacerange <0000> <FFFF> endcodespacerange \
+        1 beginbfchar <0001> <1200> endbfchar endcmap \
+        CMapName currentdict /CMap defineresource pop end end";
+    let mut bytes = Vec::new();
+    let mut offsets = Vec::new();
+    let mut object = |bytes: &mut Vec<u8>, body: &[u8]| {
+        offsets.push(bytes.len());
+        bytes.extend_from_slice(format!("{} 0 obj\n", offsets.len()).as_bytes());
+        bytes.extend_from_slice(body);
+        bytes.extend_from_slice(b"\nendobj\n");
+    };
+    bytes.extend_from_slice(b"%PDF-1.7\n");
+    object(&mut bytes, b"<< /Type /Catalog /Pages 2 0 R >>");
+    object(&mut bytes, b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>");
+    object(
+        &mut bytes,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] \
+          /Resources << /Font << /F0 4 0 R >> >> /Contents 6 0 R >>",
+    );
+    object(
+        &mut bytes,
+        b"<< /Type /Font /Subtype /Type0 /BaseFont /NotoSans /Encoding /Identity-H \
+          /DescendantFonts [5 0 R] /ToUnicode 9 0 R >>",
+    );
+    object(
+        &mut bytes,
+        b"<< /Type /Font /Subtype /CIDFontType2 /BaseFont /NotoSans \
+          /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> \
+          /FontDescriptor 7 0 R /CIDToGIDMap 10 0 R /DW 600 >>",
+    );
+    let content = b"BT /F0 24 Tf 20 40 Td <0001> Tj ET";
+    let mut stream = format!("<< /Length {} >>\nstream\n", content.len()).into_bytes();
+    stream.extend_from_slice(content);
+    stream.extend_from_slice(b"\nendstream");
+    object(&mut bytes, &stream);
+    object(
+        &mut bytes,
+        b"<< /Type /FontDescriptor /FontName /NotoSans /Flags 32 \
+          /FontBBox [0 -200 1000 800] /ItalicAngle 0 /Ascent 800 /Descent -200 \
+          /CapHeight 700 /StemV 80 /FontFile2 8 0 R >>",
+    );
+    let mut stream = format!("<< /Length {} >>\nstream\n", program.len()).into_bytes();
+    stream.extend_from_slice(&program);
+    stream.extend_from_slice(b"\nendstream");
+    object(&mut bytes, &stream);
+    let mut stream = format!("<< /Length {} >>\nstream\n", to_unicode.len()).into_bytes();
+    stream.extend_from_slice(to_unicode.as_bytes());
+    stream.extend_from_slice(b"\nendstream");
+    object(&mut bytes, &stream);
+    // CIDs 0 and 1, both glyph 0: CID 1 is one the font does not carry.
+    let mut stream = b"<< /Length 4 >>\nstream\n".to_vec();
+    stream.extend_from_slice(&[0, 0, 0, 0]);
+    stream.extend_from_slice(b"\nendstream");
+    object(&mut bytes, &stream);
+    let xref = bytes.len();
+    bytes.extend_from_slice(
+        format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len() + 1).as_bytes(),
+    );
+    for offset in &offsets {
+        bytes.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    bytes.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            offsets.len() + 1
+        )
+        .as_bytes(),
+    );
+
+    let doc = Document::open(bytes).expect("it opens");
+    let page = doc.page(0).expect("a page");
+    assert_eq!(
+        page.text().plain_text().trim(),
+        "\u{1200}",
+        "the text is HA"
+    );
+    let bitmap = page.render(&RenderOptions::default());
+    assert!(
+        reports(&bitmap),
+        "the missing glyph is not reported: {:?}",
+        bitmap.warnings
+    );
+    assert!(
+        !bitmap
+            .warnings
+            .iter()
+            .any(|warning| matches!(warning, tinker_pdf::RenderWarning::ScriptNotDrawn { .. })),
+        "{:?}",
+        bitmap.warnings
+    );
+    // Not Noto Sans Ethiopic's HA: its ink is not the box that face's glyph
+    // fills there.
+    let height = f64::from(bitmap.height);
+    let want = face_box(
+        &["Noto Sans Ethiopic"],
+        '\u{1200}',
+        24.0,
+        (20.0, 40.0),
+        height,
+    );
+    let drawn = ink_box(
+        &bitmap,
+        want[0].floor() as usize,
+        want[2].ceil() as usize + 1,
+    );
+    let as_ha = drawn.is_some_and(|[x0, y0, x1, y1]| {
+        (x0 as f64 - want[0]).abs() <= 1.0
+            && (y0 as f64 - want[1]).abs() <= 1.0
+            && (x1 as f64 - want[2]).abs() <= 1.0
+            && (y1 as f64 - want[3]).abs() <= 1.0
+    });
+    assert!(
+        !as_ha,
+        "the embedded font's glyph was drawn from the lookup's face"
+    );
+}
+
 /// A host provider answering every request with `face`, symbolic ones
 /// included, as a CJK font's descriptor says it is.
 fn provider_of(face: Vec<u8>) -> Arc<SimpleFontProvider> {
@@ -1615,7 +1945,14 @@ fn a_simple_font_takes_only_the_readings_a_cmap_admits() {
         format!("BT /F {CJK_SIZE} Tf 20 20 Td (A) Tj ET BT /F {CJK_SIZE} Tf 120 20 Td (B) Tj ET");
     let page = simple_font_page(&content);
     let bitmap = drawn_with(page.clone(), fallback_face(true, false));
-    assert!(reports(&bitmap), "B is reported: {:?}", bitmap.warnings);
+    // Where the build carries the `fallback-scripts` faces, the glyph the
+    // face lacks is the Latin face's `B`, and nothing is reported.
+    let lookup = cfg!(feature = "fallback-scripts");
+    assert!(
+        reports(&bitmap) != lookup,
+        "B is reported where no face the build carries draws it: {:?}",
+        bitmap.warnings
+    );
     assert!(
         inked(&bitmap, 120.0, (20.0, 20.0), CJK_SIZE, centre(UPPER_RIGHT)),
         "A"
@@ -1625,7 +1962,7 @@ fn a_simple_font_takes_only_the_readings_a_cmap_admits() {
         "A, not a decoy"
     );
     assert!(
-        inked(&bitmap, 120.0, (120.0, 20.0), CJK_SIZE, centre(NOTDEF_BOX)),
+        lookup || inked(&bitmap, 120.0, (120.0, 20.0), CJK_SIZE, centre(NOTDEF_BOX)),
         "B, .notdef"
     );
     assert!(
@@ -2028,12 +2365,22 @@ fn a_differences_name_wins_over_the_built_in_encoding() {
             "draw {at} is {name}"
         );
     }
-    assert_eq!(
-        symbol_ink(&bitmap, 4),
-        Some(symbol_expected(4, 0)),
-        "a WinAnsi `a` reaches nothing and draws .notdef"
-    );
-    assert!(reports(&bitmap), "and reports it: {:?}", bitmap.warnings);
+    if cfg!(feature = "fallback-scripts") {
+        // The build's Latin face draws the `a` the face lacks.
+        let drawn = symbol_ink(&bitmap, 4);
+        assert!(
+            drawn.is_some() && drawn != Some(symbol_expected(4, 0)),
+            "a WinAnsi `a` is drawn from the Latin face: {drawn:?}"
+        );
+        assert!(!reports(&bitmap), "{:?}", bitmap.warnings);
+    } else {
+        assert_eq!(
+            symbol_ink(&bitmap, 4),
+            Some(symbol_expected(4, 0)),
+            "a WinAnsi `a` reaches nothing and draws .notdef"
+        );
+        assert!(reports(&bitmap), "and reports it: {:?}", bitmap.warnings);
+    }
 }
 
 /// **An embedded Symbol program keeps its own encoding.** A TrueType font
@@ -2107,8 +2454,18 @@ fn a_face_read_by_its_symbol_subtable_alone_still_draws() {
         Some(symbol_expected(0, beta)),
         "what the subtable maps"
     );
-    assert_eq!(symbol_ink(&bitmap, 1), Some(symbol_expected(1, 0)));
-    assert!(reports(&bitmap), "0x43 is reported: {:?}", bitmap.warnings);
+    if cfg!(feature = "fallback-scripts") {
+        // The build's Latin face draws the `Chi` the face lacks.
+        let drawn = symbol_ink(&bitmap, 1);
+        assert!(
+            drawn.is_some() && drawn != Some(symbol_expected(1, 0)),
+            "0x43 is drawn from the Latin face: {drawn:?}"
+        );
+        assert!(!reports(&bitmap), "{:?}", bitmap.warnings);
+    } else {
+        assert_eq!(symbol_ink(&bitmap, 1), Some(symbol_expected(1, 0)));
+        assert!(reports(&bitmap), "0x43 is reported: {:?}", bitmap.warnings);
+    }
 }
 
 /// **Zapf Chancery is no ZapfDingbats.** A text face of that family is read

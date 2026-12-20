@@ -541,9 +541,11 @@ a face combines their characters by its own layout tables, which no
 property states: Duployan's joining, SignWriting's fills and rotations, and
 Egyptian Hieroglyphs' quadrat controls. Every other script is **drawn**.
 A reported script's character is not drawn from any face: the page reports
-`RenderWarning::ScriptNotDrawn` naming the script, once a font a page, which
-`features/fonts.md`'s refusal table lists, and the character's glyph is the
-font's own `.notdef`, as an unreached glyph is. The tables below give each
+`RenderWarning::ScriptNotDrawn` naming the font and the script, once a
+render for each font and script, which `features/fonts.md`'s refusal table
+lists, and the character's glyph is the font's own `.notdef`, as an
+unreached glyph is. `fallback.rs`'s `REPORTED` lists the reported scripts,
+held to these tables by `the_reading_path_reports_the_scripts_the_design_reports`. The tables below give each
 script's side.
 
 **The candidates.** Each carries `OFL-1.1`, which `deny.toml` admits (H-91
@@ -796,11 +798,17 @@ of the book's face set past its own faces and their instances
 drawn in it and written under a resource named for its slot in the table; a
 stretch the walk gave a standard face is asked again of the standard faces
 alone, so a character is measured and drawn in one face. The reading
-path asks for a character of an unembedded font whose font-level substitute
-lacks its glyph, with its run's script and the font's collection; it draws
-the glyph from the face the lookup gives where the script is drawn, and
-reports it by name where the script is reported. An embedded font's missing
-glyph is the font's own: neither path asks the lookup for it.
+path asks for a character of an unembedded font that no font-level
+substitute draws — the font has none, or the one it has reaches no glyph
+for the code — with the font's collection; it draws a glyph a character at a
+time, so the character is its own run, and a `Common` or `Inherited`
+character asks the Latin face and then the symbol faces. Where a face
+covers the character it draws the glyph from that face where the script is
+drawn, and reports it by name where the script is reported
+(`RenderWarning::ScriptNotDrawn`, the font's resource name and the script's
+ISO 15924 code, once a render for each font and script); where none covers
+it the glyph is unreached, as it was. An embedded font's missing glyph is
+the font's own: neither path asks the lookup for it.
 
 **The census** (FT-02.2) prices the faces and chooses none of them but the
 mathematics face, by the rule above. `fallback_face_coverage_census`,

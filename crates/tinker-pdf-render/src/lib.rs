@@ -466,6 +466,22 @@ pub enum RenderWarning {
         /// What broke.
         reason: String,
     },
+    /// A glyph of an unembedded font whose substitute, where it has one,
+    /// lacks it, of a script the reading path does not draw unshaped
+    /// (`docs/design/fallback-faces.md`, "The reading path, drawn and
+    /// reported"): a script one of whose characters joins its neighbours,
+    /// forms a conjunct or is drawn before the character it follows, which
+    /// a glyph drawn a character at a time at the producer's position would
+    /// draw unjoined or out of order. The glyph is the font's own `.notdef`.
+    ///
+    /// `script` is the script's ISO 15924 code, `Arab`. Reported once a
+    /// render for each font and script.
+    ScriptNotDrawn {
+        /// The resource name the font is selected by.
+        font: String,
+        /// The script, by its ISO 15924 code.
+        script: String,
+    },
 }
 
 /// Why a page to be proofed through its own output intent was drawn

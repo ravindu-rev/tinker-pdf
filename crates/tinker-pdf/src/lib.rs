@@ -3743,6 +3743,9 @@ pub(crate) struct Met {
     pub(crate) renderer: Vec<RenderWarning>,
     /// Whether the resources met a font they could not resolve.
     pub(crate) missing_fonts: bool,
+    /// The scripts the reading path reported rather than drew, each with the
+    /// font it was met in ([`RenderWarning::ScriptNotDrawn`]).
+    pub(crate) refused: Vec<resources::Refusal>,
     /// The images the resources decoded with something tolerated, as
     /// `(resource name, what was tolerated)`, in the order they were met.
     pub(crate) damaged: Vec<(String, String)>,
@@ -3788,6 +3791,18 @@ impl Met {
         // blank in that spot with nothing said about why.
         if self.missing_fonts && !warnings.contains(&RenderWarning::UnreadableFont) {
             warnings.push(RenderWarning::UnreadableFont);
+        }
+        // Each script the reading path reported rather than drew, once for
+        // each font, in the order of the font and the script, which a page
+        // drawn in bands meets in no one order.
+        let mut refused = self.refused.clone();
+        crate::sort::ascending(&mut refused);
+        refused.dedup();
+        for (font, script) in refused {
+            let warning = RenderWarning::ScriptNotDrawn { font, script };
+            if !warnings.contains(&warning) {
+                warnings.push(warning);
+            }
         }
         // Ruling 10: an image that decoded with a damaged row replicated, or
         // short, is drawn *and* named. The decoders have always returned these
@@ -4985,6 +5000,12 @@ fn side_scale(w: f64, h: f64, scale: f64) -> f64 {
 pub(crate) trait Drawn: tinker_pdf_render::GlyphSource + Sized {
     /// Whether the resources met a font they could not resolve.
     fn met_missing_fonts(&self) -> bool;
+    /// The scripts they reported rather than drew, each with its font
+    /// ([`RenderWarning::ScriptNotDrawn`]): none for a source with no
+    /// unembedded font to draw.
+    fn refused_scripts(&self) -> Vec<resources::Refusal> {
+        Vec::new()
+    }
     /// The images they decoded with something tolerated, in the order met.
     fn damaged_images(&self) -> Vec<(String, String)>;
     /// The colour spaces they read with a repair, in the order met.
@@ -5030,6 +5051,10 @@ impl Drawn for resources::PageResources {
 
     fn met_missing_fonts(&self) -> bool {
         !self.missing_fonts().is_empty()
+    }
+
+    fn refused_scripts(&self) -> Vec<resources::Refusal> {
+        resources::PageResources::refused_scripts(self)
     }
 
     fn damaged_images(&self) -> Vec<(String, String)> {
@@ -5621,6 +5646,7 @@ pub(crate) fn sheeted<S: Drawn>(
     let met = Met {
         renderer: warnings,
         missing_fonts: source.met_missing_fonts(),
+        refused: source.refused_scripts(),
         damaged: source.damaged_images(),
         repaired: source.repaired_spaces(),
         reduced: source.reduced_images(),

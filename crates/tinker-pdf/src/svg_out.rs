@@ -668,6 +668,14 @@ impl<'a> Writer<'a> {
         if !resources.missing_fonts().is_empty() {
             self.warn(SvgWarning::Render(RenderWarning::UnreadableFont));
         }
+        let mut refused = resources.refused_scripts();
+        crate::sort::ascending(&mut refused);
+        for (font, script) in refused {
+            self.warn(SvgWarning::Render(RenderWarning::ScriptNotDrawn {
+                font,
+                script,
+            }));
+        }
         for (name, reason) in resources.damaged_images() {
             self.warn(SvgWarning::Render(RenderWarning::DamagedImage {
                 name,

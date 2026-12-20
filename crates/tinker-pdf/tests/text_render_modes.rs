@@ -219,13 +219,16 @@ fn a_clip_mode_with_no_resolvable_glyphs_clips_everything() {
 3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 40]\n\
    /Resources << /Font << /F0 5 0 R >> >> /Contents 4 0 R >>\nendobj\n\
 4 0 obj\n<< /Length {} >>\nstream\n{content}\nendstream\nendobj\n\
-5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Symbol >>\nendobj\n\
+5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Symbol\n\
+   /Encoding << /Differences [72 /g72 101 /g101 108 /g108 111 /g111] >> >>\nendobj\n\
 trailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF\n",
         content.len()
     )
     .into_bytes();
 
-    // No font provider, so no glyph outline resolves — which is the point.
+    // No font provider, and glyph names that stand for no character, so no
+    // glyph outline resolves in any build — not even from the fallback
+    // faces, which draw a character and not a name — which is the point.
     let bitmap = tinker_pdf::Document::open(bytes)
         .expect("it opens")
         .page(0)

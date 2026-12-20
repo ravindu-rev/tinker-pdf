@@ -945,6 +945,9 @@ pub(crate) struct FormKey {
 pub(crate) struct KeptForm {
     pub(crate) recording: Arc<FormRecording>,
     pub(crate) missing_fonts: Vec<String>,
+    /// The scripts the reading path reported rather than drew in it, each
+    /// with the font met in, said again as `missing_fonts` are.
+    pub(crate) refused: Vec<crate::resources::Refusal>,
 }
 
 /// What a tiling pattern's cell is kept under (P-23.2): the pattern's

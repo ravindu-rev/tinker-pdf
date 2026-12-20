@@ -55,7 +55,12 @@ use tinker_pdf_shape::unicode::LetterCase;
 /// Beside it, the font the extraction reported as resolving no glyph for the
 /// code, if it did — so a later render that meets the code from the cache
 /// says what the first one said ([`PageResources::for_one_render`]).
-type OutlineCache = Flights<(u64, u32), (Option<Arc<Outline>>, Option<String>)>;
+type OutlineCache = Flights<(u64, u32), (Option<Arc<Outline>>, Option<String>, Option<Refusal>)>;
+
+/// A script the reading path reports rather than draws, met in a font: the
+/// font's resource name and the script's ISO 15924 code
+/// ([`tinker_pdf_render::RenderWarning::ScriptNotDrawn`]).
+pub(crate) type Refusal = (String, String);
 
 /// The most image names [`Caches::images`] keeps. A page names what it names,
 /// so an honest one never reaches it; past it each draw of a new name decodes
@@ -1759,6 +1764,12 @@ pub struct PageResources {
     /// taken by [`GlyphSource::outline`] into the cache entry beside the
     /// outline so a render that meets it there can say it again.
     unresolved: Mutex<Option<String>>,
+    /// The scripts met in a font that the reading path reports rather than
+    /// draws, each once, in the order met.
+    refused: Mutex<Vec<Refusal>>,
+    /// The refusal the glyph lookup under way met, taken into the cache
+    /// entry beside the outline as [`PageResources::unresolved`] is.
+    refusing: Mutex<Option<Refusal>>,
     /// The forms being recorded in this scope for the document's cache,
     /// innermost last, each with what the scope has been told since its
     /// interpretation began (`FontSource::kept_form`).
@@ -3377,6 +3388,16 @@ impl PageResources {
             .unwrap_or_default()
     }
 
+    /// The scripts met in a font that the reading path reports rather than
+    /// draws, each with the font's resource name, once each, in the order
+    /// met ([`tinker_pdf_render::RenderWarning::ScriptNotDrawn`]).
+    pub(crate) fn refused_scripts(&self) -> Vec<Refusal> {
+        self.refused
+            .lock()
+            .map(|refused| refused.clone())
+            .unwrap_or_default()
+    }
+
     /// Images that decoded with a leniency, and which leniency (ruling 10).
     #[must_use]
     pub fn damaged_images(&self) -> Vec<(String, String)> {
@@ -3480,6 +3501,8 @@ impl PageResources {
             repaired_spaces: Mutex::new(Vec::new()),
             image_capture: Mutex::new(None),
             unresolved: Mutex::new(None),
+            refused: Mutex::new(Vec::new()),
+            refusing: Mutex::new(None),
             recording: Mutex::new(Vec::new()),
             provider: self.provider.clone(),
             op,
@@ -3652,6 +3675,8 @@ impl PageResources {
             repaired_spaces: Mutex::new(Vec::new()),
             image_capture: Mutex::new(None),
             unresolved: Mutex::new(None),
+            refused: Mutex::new(Vec::new()),
+            refusing: Mutex::new(None),
             recording: Mutex::new(Vec::new()),
             provider: provider.cloned(),
             op,
@@ -5647,6 +5672,9 @@ impl FontSource for PageResources {
                 for name in &kept.missing_fonts {
                     self.note_missing_font(name.clone());
                 }
+                for refusal in &kept.refused {
+                    self.note_refusal(refusal.clone());
+                }
                 Some(Arc::clone(&kept.recording))
             }
             Err(asked) => {
@@ -5655,6 +5683,7 @@ impl FontSource for PageResources {
                         key,
                         asked,
                         missing_fonts: Vec::new(),
+                        refused: Vec::new(),
                         repaired: false,
                     });
                 }
@@ -5699,6 +5728,12 @@ impl FontSource for PageResources {
             .missing_fonts
             .iter()
             .map(String::len)
+            .chain(
+                capture
+                    .refused
+                    .iter()
+                    .map(|(font, script)| font.len() + script.len()),
+            )
             .fold(0usize, usize::saturating_add);
         let bytes = recording
             .kept_bytes()
@@ -5710,6 +5745,7 @@ impl FontSource for PageResources {
             Arc::new(KeptForm {
                 recording: Arc::new(recording),
                 missing_fonts: capture.missing_fonts,
+                refused: capture.refused,
             }),
             u64::try_from(bytes).unwrap_or(u64::MAX),
             capture.asked,
@@ -6664,10 +6700,13 @@ impl GlyphSource for PageResources {
             return self.extract_outline(font_id, code);
         }
         let made = Cell::new(false);
-        let (outline, unresolved) = self.caches.outlines.read((font_id, code), || {
+        let (outline, unresolved, refusal) = self.caches.outlines.read((font_id, code), || {
             made.set(true);
             self.count(Counter::GlyphOutlineMisses);
             if let Ok(mut marker) = self.unresolved.lock() {
+                *marker = None;
+            }
+            if let Ok(mut marker) = self.refusing.lock() {
                 *marker = None;
             }
             let outline = self.extract_outline(font_id, code).map(Arc::new);
@@ -6676,7 +6715,12 @@ impl GlyphSource for PageResources {
                 .lock()
                 .ok()
                 .and_then(|mut marker| marker.take());
-            let found = (outline, unresolved);
+            let refusal = self
+                .refusing
+                .lock()
+                .ok()
+                .and_then(|mut marker| marker.take());
+            let found = (outline, unresolved, refusal);
             if self.caches.outlines.len() <= MAX_CACHED_OUTLINES {
                 Filled::Keep(found)
             } else {
@@ -6689,6 +6733,9 @@ impl GlyphSource for PageResources {
             // the glyph too, and a render of its own would have.
             if let Some(name) = unresolved {
                 self.note_missing_font(name);
+            }
+            if let Some(refusal) = refusal {
+                self.note_refusal(refusal);
             }
         }
         outline.map(|o| (*o).clone())
@@ -7542,6 +7589,10 @@ struct FormCapture {
     /// Fonts the scope was told it has none for: said again by every render
     /// that replays the drawing.
     missing_fonts: Vec<String>,
+    /// Scripts the scope was told the reading path reports, and the fonts
+    /// they were met in: said again by every render that replays the
+    /// drawing.
+    refused: Vec<Refusal>,
     /// Whether the scope was told of a colour space read with a repair: the
     /// drawing is then not kept.
     repaired: bool,
@@ -8022,6 +8073,27 @@ impl PageResources {
 
     /// Adds a font to what this render could not resolve, once, and to what
     /// every form being recorded here has met.
+    /// Notes a script the reading path reports rather than draws, met in a
+    /// font: once each, and in every form being recorded, which says it again
+    /// wherever its drawing is replayed.
+    fn note_refusal(&self, refusal: Refusal) {
+        if let Ok(mut recording) = self.recording.lock() {
+            for capture in recording.iter_mut() {
+                if capture.refused.len() < 64 && !capture.refused.contains(&refusal) {
+                    capture.refused.push(refusal.clone());
+                }
+            }
+        }
+        if let Ok(mut marker) = self.refusing.lock() {
+            *marker = Some(refusal.clone());
+        }
+        if let Ok(mut refused) = self.refused.lock() {
+            if refused.len() < 64 && !refused.contains(&refusal) {
+                refused.push(refusal);
+            }
+        }
+    }
+
     fn note_missing_font(&self, name: String) {
         if let Ok(mut recording) = self.recording.lock() {
             for capture in recording.iter_mut() {
@@ -8412,17 +8484,33 @@ impl PageResources {
             .collect()
     }
 
-    /// Pulls one glyph's outline out of an embedded font program.
+    /// Pulls one glyph's outline out of an embedded font program, or the
+    /// substitute's, or, for an unembedded font where no font-level
+    /// substitute draws it, the fallback lookup's face
+    /// ([`PageResources::fallback_outline`]).
     fn extract_outline(&self, font_id: u64, code: u32) -> Option<Outline> {
-        let FontProgram {
+        let Some(FontProgram {
             bytes: program,
             substituted,
             reading,
-        } = self.program(font_id)?;
+        }) = self.program(font_id)
+        else {
+            // An unembedded font with no substitute at all.
+            return self
+                .font_by_id(font_id)
+                .and_then(|found| self.fallback_outline(&found, code));
+        };
 
         // The font's own character mapping decides which glyph a code means.
         let found = self.font_by_id(font_id)?;
         let (name, font) = (&found.name, &found.font);
+
+        // A glyph the substitute lacks is the lookup's, where it gives one.
+        if substituted && crate::fallback::asked() && substitute_lacks(&program, font, code) {
+            if let Some(outline) = self.fallback_outline(&found, code) {
+                return Some(outline);
+            }
+        }
 
         match &reading {
             ProgramReading::Bare => {}
@@ -8538,6 +8626,55 @@ impl PageResources {
             Some(matched) => matched.apply(&outline),
             None => outline,
         })
+    }
+
+    /// The glyph `code` of the unembedded font `found`, which no font-level
+    /// substitute draws, as the fallback lookup draws it
+    /// (`docs/design/fallback-faces.md`, "The two paths"): its character's
+    /// outline, over the em, in the face the lookup gives it alone and the
+    /// font's character collection. `None` where the build carries no face,
+    /// where the code stands for no one character, and where no face the
+    /// build carries covers it; and where its script is one the reading path
+    /// reports rather than draws unshaped, `None` with the refusal noted
+    /// ([`tinker_pdf_render::RenderWarning::ScriptNotDrawn`]), so the glyph
+    /// drawn is the font's `.notdef`, as an unreached glyph is.
+    fn fallback_outline(&self, found: &ScopeFont, code: u32) -> Option<Outline> {
+        use crate::fallback::{carried, reading, Reading};
+        if !crate::fallback::asked() || found.font.kind() == cos_font::FontKind::Type3 {
+            return None;
+        }
+        let text = found.font.text_of(code);
+        let mut chars = text.chars();
+        let (Some(c), None) = (chars.next(), chars.next()) else {
+            return None;
+        };
+        let collection = found
+            .font
+            .character_collection()
+            .map(|collection| (collection.registry.as_str(), collection.ordering.as_str()));
+        match reading(c, collection) {
+            Reading::Drawn(family) => {
+                let table = carried();
+                let face = table.face(table.slot(family)?)?;
+                let sfnt = Sfnt::parse(face.program())?;
+                let glyph = sfnt.glyph_for_char(c).filter(|glyph| *glyph != 0)?;
+                if let Some(cff) = sfnt.table(0x4346_4620).and_then(Cff::parse) {
+                    return cff_em_outline(&cff, glyph);
+                }
+                let units = f64::from(sfnt.units_per_em.max(1));
+                Some(scale(&glyf::outline(&sfnt, glyph)?, 1.0 / units))
+            }
+            Reading::Reported(script) => {
+                if !self.op.quiet_glyphs {
+                    self.note_refusal((
+                        String::from_utf8_lossy(&fonts::shown(&found.name)).into_owned(),
+                        String::from_utf8_lossy(&script.iso15924()).into_owned(),
+                    ));
+                }
+                None
+            }
+            Reading::Uncovered => None,
+        }
     }
 
     /// Whether this scope draws `font`'s substituted glyphs metric-matched
@@ -12195,6 +12332,19 @@ impl Substituted {
             Route::Unreached | Route::Index { reported: true }
         )
     }
+}
+
+/// Whether the substituted face `program` reaches no glyph for `code` of
+/// `font`: [`substitute_choice`] reports it, as the renderer draws it,
+/// `.notdef`. A face that is neither an `sfnt` nor a bare CFF — a Type 1
+/// program — is read by names, and is taken to reach it.
+fn substitute_lacks(program: &[u8], font: &cos_font::Font, code: u32) -> bool {
+    if let Some(sfnt) = Sfnt::parse(program) {
+        let cff = sfnt.table(0x4346_4620).and_then(Cff::parse);
+        return substitute_choice(program, Some(&sfnt), cff.as_ref(), font, code).reported();
+    }
+    Cff::parse(program)
+        .is_some_and(|cff| substitute_choice(program, None, Some(&cff), font, code).reported())
 }
 
 /// Which glyph of a **substituted** face — a host's or a bundled one, never

@@ -1882,9 +1882,26 @@ cluster's glyphs giving back the text typed
 one that no drawing reads right states each run's text, or the whole line's
 ([epub](epub.md), "Each line is read back"). `fallback_faces.rs` holds it: a
 Markdown page per script and per class group draws no `.notdef` and reports
-nothing, and Han is drawn in the face its language selects. The reading path
-does not ask the faces yet: a build with them renders a PDF as a build
-without them does.
+nothing, and Han is drawn in the face its language selects.
+
+**The reading path** (`resources.rs`, `PageResources::fallback_outline`)
+asks the lookup for a glyph of an unembedded font that no font-level
+substitute draws — where the host's provider and the bundled faces give the
+font none, or give one the glyph's code reaches nothing in
+(`substitute_choice` reports it) — with the character the code stands for,
+`/ToUnicode`'s or the encoding's, and the font's character collection. It
+draws a glyph at a time at the producer's position, so the character is its
+own run: a `Common` or `Inherited` character asks the Latin face and then
+the symbol faces. Where a face the build carries covers the character, a
+script the reading path draws unshaped is drawn from that face, its
+outline over the em; a script it reports
+([design/fallback-faces.md](../design/fallback-faces.md), "The reading
+path, drawn and reported") is not drawn from it, the glyph is the font's
+`.notdef` as an unreached glyph's is, and the page reports
+`RenderWarning::ScriptNotDrawn` with the font's resource name and the
+script's ISO 15924 code, once a render for each font and script, in the
+order of the font and the script. An embedded font's missing glyph is its
+own: the lookup is not asked. `substitute_fonts.rs` holds it.
 
 **The fallback lookup** (`fallback.rs`,
 [design/fallback-faces.md](../design/fallback-faces.md), "The lookup") takes a
@@ -3140,8 +3157,9 @@ corpora already vendored here. So every name stays on the list.
 | A CFF subset that comes out no smaller than the face | `SubsetRefusal::SubsetNotSmaller`; the whole face is embedded | A producer's own subset has nothing left to remove, and the face is also the one it tested | this page |
 | A **CID-keyed** CFF under `add_cid_font` whose charset is not one-to-one | `add_cid_font` returns false | 9.7.4.2 reads a CID through the charset, which answers with the first glyph claiming it, so a glyph whose CID another also claims is one no code reaches. A one-to-one charset is accepted and each glyph written as its CID | this page |
 | EPUB text past 224 characters outside `WinAnsiEncoding` in one standard face, in a build **without** `bundled-fonts` | `ArchiveWarning::UnrepresentedCharacters` | a simple font has 256 codes and that build carries no face to key a composite font to; with the feature, the Liberation stand-in is embedded as an `/Identity-H` composite font for every character it covers | [epub](epub.md) |
-| Symbol and ZapfDingbats when nothing embeds them | `RenderWarning::UnreadableFont`, in a `bundled-fonts` build too | No face with their repertoire and metrics is under a licence `deny.toml` admits — URW's base-35 stand-ins are AGPL-3.0 with a font exception — and a text face drawn for a symbolic font puts letters where the document meant arrows. A host's `FontProvider` may supply one | this page |
+| Symbol and ZapfDingbats when nothing embeds them | `RenderWarning::UnreadableFont`, in a `bundled-fonts` build too; a build with the fallback faces draws each code's character from the face the lookup gives it, by the character its built-in encoding names (above) | No face with their repertoire and metrics is under a licence `deny.toml` admits — URW's base-35 stand-ins are AGPL-3.0 with a font exception — and a text face drawn for a symbolic font puts letters where the document meant arrows. A host's `FontProvider` may supply one | this page |
 | A CID the descendant font does not carry | `.notdef` drawn + `RenderWarning::UnreadableFont`; extraction: `TextWarning::UnknownFont` | Drawing whichever glyph the code happens to number is the invisible failure | this page |
+| A glyph of an unembedded font, which no font-level substitute draws, of a script the reading path reports — one that joins, forms conjuncts or draws a character before the one it follows, and Duployan, SignWriting and Egyptian Hieroglyphs — where a fallback face covers it | `.notdef` drawn + `RenderWarning::ScriptNotDrawn { font, script }`, `script` its ISO 15924 code | The reading path draws a glyph a character at a time at the producer's position, unshaped, which would draw such a script unjoined or out of order | [design](../design/fallback-faces.md) |
 | A predefined CMap name outside Adobe's registry | `WarningKind::PredefinedCMapUnknown` | A guessed codespace mis-splits the string, so glyphs *and* advances go wrong silently | [rulings](../rulings.md) ruling 10 |
 | Registry CID tables in a `cmap-predefined`-off build | `WarningKind::PredefinedCMapApproximate`, `CMap::is_approximate` | Codespaces still ship so strings split right; the CIDs are admitted guesses | this page |
 | A `usecmap` parent that cannot be resolved | `WarningKind::CMap(cmap::Warning::ParentUnresolved)` | The child keeps what it declared itself rather than inheriting from nothing | 9.7.5.3 |
@@ -3953,7 +3971,16 @@ corpora already vendored here. So every name stays on the list.
   inherited or own `lang` choosing the one region face it embeds; and
   `fallback.rs`'s
   `a_mark_no_face_before_covers_takes_the_latin_face_then_the_symbol_faces`
-  beside the lookup's other tests.
+  and `the_reading_path_reports_the_scripts_the_design_reports` beside the
+  lookup's other tests.
+- The reading path's fallback faces, with the features:
+  `crates/tinker-pdf/tests/substitute_fonts.rs`'s
+  `a_glyph_the_substitute_lacks_is_drawn_from_its_scripts_face` — an
+  unembedded simple font whose `/Differences` names Ethiopic, Cherokee and
+  N-ARY SUMMATION, each drawn inside the box its face's outline fills and
+  reporting nothing —, `a_script_the_reading_path_refuses_is_reported_by_name`,
+  `an_embedded_fonts_missing_glyph_is_its_own_notdef` and
+  `without_a_provider_the_fallback_faces_draw_the_text`.
 - `crates/tinker-pdf/tests/fallback_coverage.rs` — the census FT-02's faces
   are priced with ([design/fallback-faces.md](../design/fallback-faces.md)),
   `#[ignore]`d, printing `RAN`/`SKIPPED`: each candidate's characters of each

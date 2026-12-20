@@ -1325,6 +1325,11 @@ fn merged(
     Met {
         renderer,
         missing_fonts: parts.iter().any(|part| part.met.missing_fonts),
+        // Every band's, each once: `Met::warnings` puts them in one order.
+        refused: parts
+            .iter()
+            .flat_map(|part| part.met.refused.iter().cloned())
+            .collect(),
         damaged,
         repaired,
         reduced,
@@ -2857,6 +2862,7 @@ trailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF\n",
             met: Met {
                 renderer,
                 missing_fonts: false,
+                refused: Vec::new(),
                 damaged: damaged
                     .iter()
                     .map(|((name, reason), _)| (name.to_string(), reason.to_string()))

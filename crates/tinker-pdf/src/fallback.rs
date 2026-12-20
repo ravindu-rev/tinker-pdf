@@ -281,6 +281,60 @@ impl FaceTable for Carried {
     }
 }
 
+/// The scripts the reading path reports by name rather than draws, by their
+/// ISO 15924 codes, as the design's three tables give them
+/// (`docs/design/fallback-faces.md`, "The reading path, drawn and
+/// reported"): each a script one of whose characters joins its neighbours,
+/// forms a conjunct or is drawn before the character it follows, and
+/// Duployan, SignWriting and Egyptian Hieroglyphs, whose faces combine their
+/// characters by layout tables of their own. Ascending.
+const REPORTED: [[u8; 4]; 64] = [
+    *b"Adlm", *b"Ahom", *b"Arab", *b"Bali", *b"Beng", *b"Bhks", *b"Brah", *b"Bugi", *b"Cakm",
+    *b"Cham", *b"Chrs", *b"Deva", *b"Diak", *b"Dogr", *b"Dupl", *b"Egyp", *b"Gong", *b"Gonm",
+    *b"Gran", *b"Gujr", *b"Guru", *b"Java", *b"Kawi", *b"Khar", *b"Khmr", *b"Khoj", *b"Knda",
+    *b"Kthi", *b"Lana", *b"Lepc", *b"Maka", *b"Mand", *b"Mani", *b"Marc", *b"Mlym", *b"Modi",
+    *b"Mong", *b"Mtei", *b"Mymr", *b"Nand", *b"Newa", *b"Nkoo", *b"Orya", *b"Ougr", *b"Phag",
+    *b"Phlp", *b"Rohg", *b"Saur", *b"Sgnw", *b"Shrd", *b"Sidd", *b"Sind", *b"Sinh", *b"Sogd",
+    *b"Soyo", *b"Sund", *b"Sylo", *b"Syrc", *b"Takr", *b"Taml", *b"Telu", *b"Tibt", *b"Tirh",
+    *b"Zanb",
+];
+
+/// What the reading path does with a character of an unembedded font no
+/// font-level substitute draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reading {
+    /// Draws it in the face of this family the build carries.
+    Drawn(&'static str),
+    /// Reports it by its script, which a glyph a character at a time would
+    /// draw unjoined or out of order, where a face the build carries covers
+    /// it: the glyph is the font's `.notdef`.
+    Reported(Script),
+    /// No face the build carries covers it.
+    Uncovered,
+}
+
+/// What the reading path does with `c`, a character of an unembedded font
+/// no font-level substitute draws, asked with `collection`, the composite
+/// font's character collection where it has one (`docs/design/fallback-faces.md`,
+/// "The two paths"). The reading path draws a glyph at a time, so `c` is
+/// its own run: a `Common` or `Inherited` character asks the Latin face, and
+/// then the symbol faces.
+pub(crate) fn reading(c: char, collection: Option<(&str, &str)>) -> Reading {
+    let asked = Asked {
+        language: None,
+        collection,
+    };
+    let Some(face) = fallback_face(&[c], 0, asked, carried()) else {
+        return Reading::Uncovered;
+    };
+    let asking = run_script(&[c], 0);
+    if REPORTED.binary_search(&asking.iso15924()).is_ok() {
+        Reading::Reported(asking)
+    } else {
+        Reading::Drawn(face)
+    }
+}
+
 /// The feature a face's group is (`docs/design/fallback-faces.md`, "The
 /// candidates" and "The class groups").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -735,6 +789,35 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
     use tinker_pdf_layout::unicode::is_letter_or_number;
+
+    /// **The reading path reports the scripts the design reports**: the
+    /// codes of [`REPORTED`] are, ascending, those of the design's three
+    /// tables' rows whose reading path is `reported`.
+    #[test]
+    fn the_reading_path_reports_the_scripts_the_design_reports() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../docs/design/fallback-faces.md");
+        let design = std::fs::read_to_string(&path).expect("the design reads");
+        let mut reported: Vec<[u8; 4]> = Vec::new();
+        for line in design.lines() {
+            let cells: Vec<&str> = line
+                .trim()
+                .trim_matches('|')
+                .split('|')
+                .map(str::trim)
+                .collect();
+            if let [_, scripts, "reported"] = cells.as_slice() {
+                for code in scripts.split('`').skip(1).step_by(2) {
+                    reported.push(code.as_bytes().try_into().expect("a script code"));
+                }
+            }
+        }
+        crate::sort::ascending(&mut reported);
+        assert_eq!(
+            reported, REPORTED,
+            "the reported scripts are not the design's"
+        );
+    }
 
     /// A face table given here: each family's coverage a predicate.
     #[derive(Default)]
