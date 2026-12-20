@@ -824,6 +824,8 @@ instead of living in one feature's head.
     | FT-01.8 | Where the CJK fallback face lives, when the collection the census chooses passes `CRATES_IO_CEILING` in every form | a data crate per region, each holding one Source Han Sans region face (JP for Japan1, CN for GB1, TW for CNS1, KR for Korea1 and KR) in WOFF2 under the ceiling; the CIDs only the collection reaches are the price the owner took |
     | FT-01.8 | Who makes a vendored face's WOFF2 bytes | an established WOFF2 encoder, named with its version in the face's provenance; a test decodes each file with `woff.rs` and holds every table to the published face's, so no outside program vouches for the bytes |
     | FT-13.6 | A styled Latin, Greek or Cyrillic font the system lacks | the alphabets' script chains are walked only for a request that states no style; a request with a serif or fixed-pitch flag or a PANOSE that classifies is answered by likeness among the faces that draw its text, so it keeps its style |
+    | FT-02.5 | A shaped cluster whose glyphs, read through its font's `/ToUnicode`, do not give back its text | FT-02.10 draws such a cluster inside an `/ActualText` span carrying its text first, in any embedded face; FT-02.5 to FT-02.7 then land with every suite passing with the fallback features on |
+    | FT-02.5 | The lookup in a build carrying FT-01's faces and no fallback group | asked there too: a `bundled-fonts` build's books draw the CJK scripts from FT-01's faces, and that build's pinned counts are recorded again |
 
 24. **A moved pin is decided by correctness, and a decision takes the
     complete solution.** Binds every pin, golden, fingerprint and pinned
