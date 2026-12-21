@@ -12382,8 +12382,13 @@ fn substitute_lacks(program: &[u8], font: &cos_font::Font, code: u32) -> bool {
 /// none reaches draws `.notdef`, reported. A face with no names to be read by
 /// and no `cmap` keeps the readings above, as it does for a composite font.
 ///
-/// A function of the face and the font and nothing else, so the renderer
-/// that draws through it and the save door that embeds what it drew
+/// A non-symbolic simple font's code whose character the face lacks is read
+/// as the code itself only where the faces the build carries have nothing
+/// for that character ([`substitute_glyph_by_cmap`]): the lookup answers it
+/// instead.
+///
+/// A function of the face, the font and the faces the build carries, so the
+/// renderer that draws through it and the save door that embeds what it drew
 /// (`docs/design/font-embedding.md`) read the face one way.
 pub(crate) fn substitute_choice(
     program: &[u8],
@@ -12419,7 +12424,7 @@ pub(crate) fn substitute_choice(
             return cff_glyph(cff, font, code).map_or(unreached, stated);
         }
         if let Some(sfnt) = mapped {
-            return simple_glyph_by_cmap(sfnt, font, code).map_or(unreached, stated);
+            return substitute_glyph_by_cmap(sfnt, font, code).map_or(unreached, stated);
         }
         // No `cmap` to read the code by: 9.6.6.4's closing guess, the code
         // as the glyph, which an embedded program of this shape gets too.
@@ -12560,6 +12565,37 @@ pub(crate) fn simple_glyph_by_cmap(
     } else {
         by_text().or_else(by_code)
     }
+}
+
+/// [`simple_glyph_by_cmap`] over a **substituted** face, which reads a
+/// non-symbolic font's code as the code itself only where the faces the
+/// build carries have nothing for the character the code stands for: where
+/// one draws it, or the reading path reports its script
+/// (`crate::fallback::reading`), the face reaches nothing and the lookup
+/// answers it ([`PageResources::extract_outline`]). Read by its code, the
+/// face would draw the glyph of another character where the document named
+/// this one: Liberation's `A` for the Arabic letter a `/Differences` names
+/// at code 65, and a Latin letter for every Armenian, Ethiopic or Cherokee
+/// one (`docs/design/fallback-faces.md`, "The two paths"). A build that asks
+/// no lookup reads the code as before.
+fn substitute_glyph_by_cmap(sfnt: &Sfnt<'_>, font: &cos_font::Font, code: u32) -> Option<u16> {
+    if crate::fallback::asked() && !font.is_symbolic() {
+        let text = font.text_of(code);
+        let mut chars = text.chars();
+        if let (Some(c), None) = (chars.next(), chars.next()) {
+            let lacks = sfnt.glyph_for_char(c).is_none_or(|glyph| glyph == 0);
+            if lacks
+                && char::from_u32(code) != Some(c)
+                && !matches!(
+                    crate::fallback::reading(c, None),
+                    crate::fallback::Reading::Uncovered
+                )
+            {
+                return None;
+            }
+        }
+    }
+    simple_glyph_by_cmap(sfnt, font, code)
 }
 
 /// Whether an sfnt's `post` table names its glyphs: versions 1.0, 2.0 and 2.5

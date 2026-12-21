@@ -801,7 +801,10 @@ stretch the walk gave a standard face is asked again of the standard faces
 alone, so a character is measured and drawn in one face. The reading
 path asks for a character of an unembedded font that no font-level
 substitute draws — the font has none, or the one it has reaches no glyph
-for the code — with the font's collection; it draws a glyph a character at a
+for the code, as it reaches none for a non-symbolic simple font's code whose
+character it lacks where a face the build carries draws that character or
+reports its script, rather than read the code as another character — with
+the font's collection; it draws a glyph a character at a
 time, so the character is its own run, and a `Common` or `Inherited`
 character asks the Latin face and then the symbol faces. Where a face
 covers the character it draws the glyph from that face where the script is

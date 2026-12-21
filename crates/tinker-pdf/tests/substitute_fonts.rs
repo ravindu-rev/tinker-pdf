@@ -1192,6 +1192,12 @@ fn composite_with(
 /// A simple TrueType font named `name`, unembedded, of descriptor flags
 /// `flags`, stating widths for codes 65 to 67, its encoding `encoding`.
 fn simple_with(name: &str, flags: u32, encoding: &str) -> Vec<u8> {
+    simple_showing(name, flags, encoding, "ABC")
+}
+
+/// [`simple_with`]'s font showing `shown`, a literal string's bytes, from
+/// (20, 40) at 24 points.
+fn simple_showing(name: &str, flags: u32, encoding: &str, shown: &str) -> Vec<u8> {
     font_page(
         &format!(
             "<< /Type /Font /Subtype /TrueType /BaseFont /{name} {encoding} \
@@ -1202,7 +1208,7 @@ fn simple_with(name: &str, flags: u32, encoding: &str) -> Vec<u8> {
              /FontBBox [0 -200 1000 800] /ItalicAngle 0 /Ascent 800 /Descent -200 \
              /CapHeight 700 /StemV 80 >>"
         )],
-        "BT /F0 24 Tf 20 40 Td (ABC) Tj ET",
+        &format!("BT /F0 24 Tf 20 40 Td ({shown}) Tj ET"),
     )
 }
 
@@ -1397,7 +1403,7 @@ fn without_a_provider_the_fallback_faces_draw_the_text() {
 
 /// The box a glyph's ink fills on a 1x render, `[x0, y0, x1, y1]` in pixels,
 /// within the columns `from..to`; `None` where it inks none of them.
-#[cfg(feature = "fallback-scripts")]
+#[cfg(any(feature = "fallback-scripts", feature = "bundled-fonts"))]
 fn ink_box(bitmap: &tinker_pdf::Bitmap, from: usize, to: usize) -> Option<[usize; 4]> {
     let mut found: Option<[usize; 4]> = None;
     for y in 0..bitmap.height as usize {
@@ -1472,12 +1478,16 @@ fn face_box(families: &[&str], c: char, size: f64, origin: (f64, f64), height: f
 /// the Latin face's summation, the mathematics face's where it has none —
 /// each glyph's ink inside the box its outline fills at its place, and
 /// filling most of it, and reports nothing.
+///
+/// With `bundled-fonts` the Liberation substitute draws the summation, which
+/// it has, and the Ethiopic and Cherokee letters, which it lacks, are the
+/// lookup's all the same: read by their codes it would draw its `A` and `B`
+/// (`substitute_glyph_by_cmap`).
 #[test]
 #[cfg(all(
     feature = "fallback-scripts",
     feature = "fallback-scripts-limited",
     feature = "fallback-math",
-    not(feature = "bundled-fonts"),
 ))]
 fn a_glyph_the_substitute_lacks_is_drawn_from_its_scripts_face() {
     let encoding = "/Encoding << /Differences [65 /uni1200 /uni13A0 /uni2211] >>";
@@ -1493,6 +1503,9 @@ fn a_glyph_the_substitute_lacks_is_drawn_from_its_scripts_face() {
         ('B', '\u{13A0}', &["Noto Sans Cherokee"][..]),
         ('C', '\u{2211}', &["Noto Sans", "Noto Sans Math"][..]),
     ] {
+        if cfg!(feature = "bundled-fonts") && c == '\u{2211}' {
+            continue;
+        }
         // Each alone on a page of its own, from (20, 40) at 24 points.
         let bytes = font_page(
             &format!(
@@ -1528,6 +1541,97 @@ fn a_glyph_the_substitute_lacks_is_drawn_from_its_scripts_face() {
     }
 }
 
+/// The box, in pixels on a 1x render of a page `height` points tall, the
+/// glyph of `c` in FT-01's Simplified Chinese face fills at `size` points
+/// from `origin`: its CFF outline's points' extent.
+#[cfg(feature = "bundled-fonts")]
+fn han_box(c: char, size: f64, origin: (f64, f64), height: f64) -> [f64; 4] {
+    use tinker_pdf_font::bundled::{cjk_face, Region};
+    use tinker_pdf_font::{Cff, Segment, Sfnt};
+    let program = cjk_face(Region::SimplifiedChinese).expect("the region's face");
+    let sfnt = Sfnt::parse(&program).expect("the face reads");
+    let glyph = sfnt
+        .glyph_for_char(c)
+        .filter(|glyph| *glyph != 0)
+        .expect("the face maps it");
+    let cff = sfnt
+        .table(u32::from_be_bytes(*b"CFF "))
+        .and_then(Cff::parse)
+        .expect("its CFF outlines read");
+    let outline = cff.outline(glyph).expect("the glyph reads");
+    let units = f64::from(sfnt.units_per_em);
+    let mut extent = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+    for segment in &outline.segments {
+        let points: Vec<(f64, f64)> = match *segment {
+            Segment::MoveTo { x, y } | Segment::LineTo { x, y } => vec![(x, y)],
+            Segment::QuadTo { cx, cy, x, y } => vec![(cx, cy), (x, y)],
+            Segment::CurveTo {
+                c1x,
+                c1y,
+                c2x,
+                c2y,
+                x,
+                y,
+            } => vec![(c1x, c1y), (c2x, c2y), (x, y)],
+            Segment::Close => vec![],
+        };
+        for (x, y) in points {
+            let (x, y) = (
+                origin.0 + x * size / units,
+                height - (origin.1 + y * size / units),
+            );
+            extent = [
+                extent[0].min(x),
+                extent[1].min(y),
+                extent[2].max(x),
+                extent[3].max(y),
+            ];
+        }
+    }
+    extent
+}
+
+/// **A character the substitute lacks is the lookup's, not its code's**
+/// (`docs/design/fallback-faces.md`, "The two paths"): an unembedded simple
+/// font whose `/Differences` names 日 at code 65, for which the bundled
+/// faces give the Liberation substitute, which has no Han, draws Source Han
+/// Sans's 日, its ink inside the box that face's outline fills at its place
+/// and filling most of it, and reports nothing. Read by its code, the
+/// substitute would draw its `A` there (`substitute_glyph_by_cmap`).
+#[test]
+#[cfg(feature = "bundled-fonts")]
+fn a_character_the_substitute_lacks_is_drawn_from_the_lookups_face() {
+    let bytes = font_page(
+        "<< /Type /Font /Subtype /TrueType /BaseFont /Unembedded \
+         /Encoding << /Differences [65 /uni65E5] >> /FirstChar 65 /LastChar 65 \
+         /Widths [1000] /FontDescriptor 6 0 R >>",
+        &["<< /Type /FontDescriptor /FontName /Unembedded /Flags 32 \
+           /FontBBox [0 -200 1000 800] /ItalicAngle 0 /Ascent 800 /Descent -200 \
+           /CapHeight 700 /StemV 80 >>"
+            .to_string()],
+        "BT /F0 24 Tf 20 40 Td (A) Tj ET",
+    );
+    let bitmap = Document::open(bytes)
+        .expect("it opens")
+        .page(0)
+        .expect("a page")
+        .render(&RenderOptions::default());
+    assert!(bitmap.warnings.is_empty(), "{:?}", bitmap.warnings);
+    let height = f64::from(bitmap.height);
+    let want = han_box('\u{65E5}', 24.0, (20.0, 40.0), height);
+    let drawn = ink_box(&bitmap, 0, bitmap.width as usize).expect("日 inks");
+    let inside = drawn[0] as f64 >= want[0] - 1.0
+        && drawn[1] as f64 >= want[1] - 1.0
+        && drawn[2] as f64 <= want[2] + 1.0
+        && drawn[3] as f64 <= want[3] + 1.0;
+    let filling = (drawn[2] - drawn[0] + 1) as f64 >= 0.7 * (want[2] - want[0])
+        && (drawn[3] - drawn[1] + 1) as f64 >= 0.7 * (want[3] - want[1]);
+    assert!(
+        inside && filling,
+        "日 is not drawn as Source Han Sans draws it: inks {drawn:?}, the face {want:?}"
+    );
+}
+
 /// **A script the reading path refuses is reported by name**
 /// (`docs/design/fallback-faces.md`, "The reading path, drawn and
 /// reported"): an unembedded font whose `/Differences` names two Arabic
@@ -1537,11 +1641,8 @@ fn a_glyph_the_substitute_lacks_is_drawn_from_its_scripts_face() {
 #[test]
 #[cfg(feature = "fallback-scripts")]
 fn a_script_the_reading_path_refuses_is_reported_by_name() {
-    let bytes = simple_with(
-        "Unembedded",
-        32,
-        "/Encoding << /Differences [65 /uni0628 /uni062A /uni0041] >>",
-    );
+    let encoding = "/Encoding << /Differences [65 /uni0628 /uni062A /uni0041] >>";
+    let bytes = simple_with("Unembedded", 32, encoding);
     let doc = Document::open(bytes).expect("it opens");
     let bitmap = doc
         .page(0)
@@ -1557,12 +1658,34 @@ fn a_script_the_reading_path_refuses_is_reported_by_name() {
         .filter(|warning| matches!(warning, tinker_pdf::RenderWarning::ScriptNotDrawn { .. }))
         .collect();
     assert_eq!(named, [&refused], "{:?}", bitmap.warnings);
-    // The two letters' cells ink nothing; the Latin letter after them is
-    // drawn.
-    assert!(
-        ink_box(&bitmap, 20, 48).is_none(),
-        "an Arabic letter was drawn"
-    );
+    // The two letters' cells ink nothing, the font having no program; with
+    // `bundled-fonts` each inks the Liberation substitute's own `.notdef`,
+    // the one glyph for both, where read by their codes they would be its
+    // `A` and `B` (`substitute_glyph_by_cmap`): each alone on a page of its
+    // own inks what the other does, and the Latin letter alone inks
+    // otherwise. The Latin letter after them is drawn.
+    if cfg!(feature = "bundled-fonts") {
+        let alone = |shown: &str| {
+            Document::open(simple_showing("Unembedded", 32, encoding, shown))
+                .expect("it opens")
+                .page(0)
+                .expect("a page")
+                .render(&RenderOptions::default())
+                .data
+        };
+        let (beh, teh, latin) = (alone("A"), alone("B"), alone("C"));
+        assert!(
+            beh.iter().any(|value| *value < 128),
+            "the substitute's .notdef inks nothing"
+        );
+        assert!(beh == teh, "the two letters are not the one .notdef");
+        assert!(beh != latin, "the Latin letter is drawn as the .notdef");
+    } else {
+        assert!(
+            ink_box(&bitmap, 20, 48).is_none(),
+            "an Arabic letter was drawn"
+        );
+    }
     assert!(
         ink_box(&bitmap, 49, 63).is_some(),
         "the Latin letter was not drawn"
