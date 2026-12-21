@@ -3140,6 +3140,36 @@ fn close(left: f64, right: f64) -> bool {
     (left - right).abs() < 1e-9
 }
 
+/// **A cell set at its own max-content width keeps its line** (§17.5.2.2).
+///
+/// The cell's max-content width is its trial line's runs, each measured
+/// whole, and the line filler sums the same advances from one break
+/// opportunity to the next; the two sums, taken in another order, can differ
+/// by a rounding error. At a tenth of a point an advance, `abcd efg` summed
+/// whole falls a rounding error short of `abcd ` and `efg` summed apart, and
+/// the cell broke its line at the width measured for it. A line that fits to
+/// within `flow.rs`'s `EPSILON` fits, so it is one line.
+#[test]
+fn a_cell_at_its_max_content_width_keeps_its_line_past_a_rounding_error() {
+    const TENTH: FixedPitch = FixedPitch {
+        advance: 0.01,
+        ..METRICS
+    };
+    let tree = table_of(vec![row_of(vec![cell_of("abcd efg"), cell_of("x")])]);
+    let laid = layout(&tree, &TENTH, &Options::new(200.0, 400.0), &Limits::DEFAULT)
+        .expect("the fixture is under every cap");
+    let runs: Vec<(&str, f64)> = laid.pages[0]
+        .runs
+        .iter()
+        .filter(|run| !run.generated && run.text.trim() != "x")
+        .map(|run| (run.text.as_str(), run.y))
+        .collect();
+    assert!(
+        !runs.is_empty() && runs.iter().all(|(_, y)| *y == runs[0].1),
+        "the cell broke its line: {runs:?}"
+    );
+}
+
 // ---- §17.2.1, the anonymous table objects ----------------------------------
 
 /// Step 1: a `table-column` box's children generate nothing.

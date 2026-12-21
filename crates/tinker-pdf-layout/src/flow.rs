@@ -90,12 +90,14 @@ use crate::{
     Refusal, TextRun, Warning,
 };
 
-/// Slack for the comparisons a float's geometry needs, in points.
+/// Slack for the comparisons a float's geometry and a line's fit need, in
+/// points.
 ///
 /// [`crate::fragment`]'s figure and [`crate::floats`]'s, for the same reason:
-/// a word that fits the measure to within a thousandth of a point fits, and
+/// a word that fits the measure to within a millionth of a point fits, and
 /// the alternative is a rounding error sending a line under a figure it was
-/// beside.
+/// beside, or breaking a line at the width it was measured to fill
+/// ([`Builder::fit`]).
 const EPSILON: f64 = 1e-6;
 
 /// The measure a max-content trial is run at, in points.
@@ -5159,7 +5161,13 @@ impl<M: Metrics> Builder<'_, M> {
             } else {
                 self.hyphen_width(content, spans, pieces, automatic, opportunity.at)
             };
-            if width - trailing + hyphen <= available {
+            // A line that fits to within `EPSILON` fits. The width a line is
+            // filled to can be the sum of the same advances taken in another
+            // order — a cell's max-content width is its trial line's runs,
+            // each measured whole ([`Builder::measure_content`]), where this
+            // sums from one opportunity to the next — and a rounding error is
+            // no reason to break a line there.
+            if width - trailing + hyphen <= available + EPSILON {
                 if hard {
                     return (opportunity.at, true);
                 }
@@ -5220,7 +5228,7 @@ impl<M: Metrics> Builder<'_, M> {
             .take_while(|&&boundary| boundary <= limit)
         {
             width += self.measure(content, spans, pieces, at, next, start);
-            if width > available && last.is_some() {
+            if width > available + EPSILON && last.is_some() {
                 return last;
             }
             last = Some(next);
