@@ -17,6 +17,8 @@
 //! ```text
 //! cargo test -p tinker-pdf --test text_defaults -- --ignored write_text_defaults --exact
 //! cargo test -p tinker-pdf --features bundled-fonts --test text_defaults -- --ignored write_text_defaults --exact
+//! cargo test -p tinker-pdf --features fallback-fonts --test text_defaults -- --ignored write_text_defaults --exact
+//! cargo test -p tinker-pdf --features bundled-fonts,fallback-fonts --test text_defaults -- --ignored write_text_defaults --exact
 //! ```
 //!
 //! A book or an XPS document is laid out or converted by this engine with the
@@ -52,10 +54,15 @@ const SETS: &[(&str, &[&str])] = &[
     ("crates/tinker-pdf/tests/xps_interleaved", &["xps"]),
 ];
 
-/// The builds whose rows the table must hold: the two the gates test the
-/// facade in. A page of either with no row fails as unrecorded; a build of
+/// The builds whose rows the table must hold: the four the gates test the
+/// facade in. A page of one with no row fails as unrecorded; a build of
 /// other features with no row at all is passed over and says so.
-const RECORDED_BUILDS: [&str; 2] = ["default", "bundled-fonts"];
+const RECORDED_BUILDS: [&str; 4] = [
+    "default",
+    "bundled-fonts",
+    "fallback-fonts",
+    "bundled-fonts+fallback-fonts",
+];
 
 /// The table's column header, the line after its `#` comments.
 const COLUMNS: &str = "build\tdocument\tpage\tdigest";
@@ -74,32 +81,72 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// The seven fallback groups, each a feature of the facade's
+/// (`docs/design/fallback-faces.md`, FT-02), in the order [`build`] names
+/// them.
+const GROUPS: [&str; 7] = [
+    "fallback-scripts",
+    "fallback-scripts-limited",
+    "fallback-scripts-historic",
+    "fallback-emoji",
+    "fallback-math",
+    "fallback-music",
+    "fallback-symbols",
+];
+
 /// This build, by the features that change what a document reads as:
-/// `cmap-predefined`, which decodes a predefined CMap's codes, and
-/// `bundled-fonts` and `hyphenation`, which lay out a book. `default` and
-/// `bundled-fonts` are the gates' two; any other is named by its features.
+/// `cmap-predefined`, which decodes a predefined CMap's codes; the faces a
+/// book is set in, `bundled-fonts`, `cjk-fonts` where the bundled set does not
+/// carry it, and the seven fallback groups, `fallback-fonts` where all seven
+/// are on; and `hyphenation`, which lays out a book. `default`,
+/// `bundled-fonts`, `fallback-fonts` and `bundled-fonts+fallback-fonts` are
+/// the gates' four; any other is named by its features.
 fn build() -> String {
     let predefined = cfg!(feature = "cmap-predefined");
-    let bundled = cfg!(feature = "bundled-fonts");
     let hyphenation = cfg!(feature = "hyphenation");
-    match (predefined, bundled, hyphenation) {
-        (true, false, false) => "default".to_owned(),
-        (true, true, false) => "bundled-fonts".to_owned(),
-        _ => {
-            let mut parts = vec![if predefined {
-                "cmap-predefined"
-            } else {
-                "no-default-features"
-            }];
-            if bundled {
-                parts.push("bundled-fonts");
-            }
-            if hyphenation {
-                parts.push("hyphenation");
-            }
-            parts.join("+")
-        }
+    let on = [
+        cfg!(feature = "fallback-scripts"),
+        cfg!(feature = "fallback-scripts-limited"),
+        cfg!(feature = "fallback-scripts-historic"),
+        cfg!(feature = "fallback-emoji"),
+        cfg!(feature = "fallback-math"),
+        cfg!(feature = "fallback-music"),
+        cfg!(feature = "fallback-symbols"),
+    ];
+    let mut faces = Vec::new();
+    if cfg!(feature = "bundled-fonts") {
+        faces.push("bundled-fonts");
+    } else if cfg!(feature = "cjk-fonts") {
+        faces.push("cjk-fonts");
     }
+    if on.iter().all(|on| *on) {
+        faces.push("fallback-fonts");
+    } else {
+        faces.extend(
+            GROUPS
+                .iter()
+                .zip(on)
+                .filter(|(_, on)| *on)
+                .map(|(group, _)| *group),
+        );
+    }
+    if predefined && !hyphenation {
+        return if faces.is_empty() {
+            "default".to_owned()
+        } else {
+            faces.join("+")
+        };
+    }
+    let mut parts = vec![if predefined {
+        "cmap-predefined"
+    } else {
+        "no-default-features"
+    }];
+    parts.extend(faces);
+    if hyphenation {
+        parts.push("hyphenation");
+    }
+    parts.join("+")
 }
 
 /// The documents of [`SETS`], each by its path from the repository root with
@@ -334,6 +381,8 @@ const HEADER: &str = "\
 # the others':
 # cargo test -p tinker-pdf --test text_defaults -- --ignored write_text_defaults --exact
 # cargo test -p tinker-pdf --features bundled-fonts --test text_defaults -- --ignored write_text_defaults --exact
+# cargo test -p tinker-pdf --features fallback-fonts --test text_defaults -- --ignored write_text_defaults --exact
+# cargo test -p tinker-pdf --features bundled-fonts,fallback-fonts --test text_defaults -- --ignored write_text_defaults --exact
 # A digest that moves is decided by ruling 24: written again only when the
 # change that moved it is checked correct, never re-pinned to match.
 ";
@@ -458,12 +507,17 @@ fn the_committed_table_is_the_writers_shape() {
         );
     }
     for row in &table {
+        let face = |part: &str| {
+            ["bundled-fonts", "cjk-fonts", "fallback-fonts"].contains(&part)
+                || GROUPS.contains(&part)
+        };
+        let parts: Vec<&str> = row.build.split('+').collect();
         let named = row.build == "default"
-            || row.build == "bundled-fonts"
-            || row.build.split('+').enumerate().all(|(at, part)| match at {
-                0 => part == "cmap-predefined" || part == "no-default-features",
-                _ => part == "bundled-fonts" || part == "hyphenation",
-            });
+            || parts.iter().all(|part| face(part))
+            || (["cmap-predefined", "no-default-features"].contains(&parts[0])
+                && parts[1..]
+                    .iter()
+                    .all(|part| face(part) || *part == "hyphenation"));
         assert!(named, "{row:?}: a build the writer names");
         assert!(
             SETS.iter()

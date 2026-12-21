@@ -3982,9 +3982,25 @@ corpora already vendored here. So every name stays on the list.
   `a_glyph_the_substitute_lacks_is_drawn_from_its_scripts_face` — an
   unembedded simple font whose `/Differences` names Ethiopic, Cherokee and
   N-ARY SUMMATION, each drawn inside the box its face's outline fills and
-  reporting nothing —, `a_script_the_reading_path_refuses_is_reported_by_name`,
+  reporting nothing, the summation the Liberation substitute's where
+  `bundled-fonts` gives the font one —,
+  `a_character_the_substitute_lacks_is_drawn_from_the_lookups_face`, with
+  `bundled-fonts`, a Han character a `/Differences` names at code 65 drawn
+  from Source Han Sans and not as the substitute's `A`,
+  `a_script_the_reading_path_refuses_is_reported_by_name`,
   `an_embedded_fonts_missing_glyph_is_its_own_notdef` and
   `without_a_provider_the_fallback_faces_draw_the_text`.
+- The facade's whole test set in the builds the faces change: the
+  `fallback-fonts` gate runs it with `fallback-fonts` and with
+  `bundled-fonts,fallback-fonts`, beside the `bundled-fonts` gate's run. A
+  build carrying both draws what a Liberation stand-in covers in the stand-in
+  and the rest from the fallback faces, so it reads and renders otherwise than
+  either alone, and each outcome that moves with the faces is recorded for the
+  build it holds in: `epub_support::reading::Case::expect` reads
+  `fallback_readings.tsv` by its build column; `tests/epub/FONTS.tsv`,
+  `text_defaults.tsv` and `text_format_fields.tsv` hold rows for each build;
+  and `determinism.rs` holds an entry for each build that draws a page
+  otherwise.
 - `crates/tinker-pdf/tests/fallback_coverage.rs` — the census FT-02's faces
   are priced with ([design/fallback-faces.md](../design/fallback-faces.md)),
   `#[ignore]`d, printing `RAN`/`SKIPPED`: each candidate's characters of each

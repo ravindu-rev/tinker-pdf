@@ -2225,11 +2225,12 @@ fn fallback_produced_page() -> Vec<u8> {
 /// **A page drawn through the reading path in several fallback faces**
 /// (FT-02.7; `docs/design/fallback-faces.md`, "The two paths"): an
 /// unembedded simple TrueType font whose `/Differences` names
-/// [`FALLBACK_CHARACTERS`] by their `uni` names, which no provider and no
-/// stand-in draws, each glyph shown alone forty points from the last. Before
-/// it hands the page on it renders it once and holds each glyph's ink to the
-/// box its face's outline fills there, so the page draws from five fallback
-/// faces and the hash is about them.
+/// [`FALLBACK_CHARACTERS`] by their `uni` names, which no provider draws,
+/// each glyph shown alone forty points from the last. With `bundled-fonts`
+/// the font's Liberation substitute draws what it has, the summation, and the
+/// lookup the four it lacks. Before it hands the page on it renders it once
+/// and holds each glyph's ink to the box its face's outline fills there, so
+/// the page draws from the fallback faces and the hash is about them.
 #[cfg(feature = "fallback-fonts")]
 fn fallback_read_page() -> Vec<u8> {
     let names: String = FALLBACK_CHARACTERS
@@ -2298,14 +2299,15 @@ fn held_to_its_faces(bytes: &[u8]) {
     let mut faces = std::collections::BTreeSet::new();
     for (at, (c, families)) in FALLBACK_CHARACTERS.iter().enumerate() {
         let origin = (20.0 + 40.0 * at as f64, 40.0);
-        let (family, program) = families
-            .iter()
-            .find_map(|family| {
-                let program = tinker_pdf_font::bundled::fallback_face(family)?;
-                let sfnt = Sfnt::parse(&program)?;
-                sfnt.glyph_for_char(*c)
-                    .filter(|glyph| *glyph != 0)
-                    .map(|_| (*family, program.clone()))
+        let (family, program) = substitute_for(*c)
+            .or_else(|| {
+                families.iter().find_map(|family| {
+                    let program = tinker_pdf_font::bundled::fallback_face(family)?;
+                    let sfnt = Sfnt::parse(&program)?;
+                    sfnt.glyph_for_char(*c)
+                        .filter(|glyph| *glyph != 0)
+                        .map(|_| (*family, program.clone()))
+                })
             })
             .unwrap_or_else(|| panic!("no face of {families:?} maps {c:?}"));
         let sfnt = Sfnt::parse(&program).expect("the face reads");
@@ -2367,6 +2369,28 @@ fn held_to_its_faces(bytes: &[u8]) {
         faces.insert(family);
     }
     assert!(faces.len() >= 2, "drawn from {faces:?}");
+}
+
+/// The face that draws `c` before the lookup is asked in
+/// [`fallback_read_page`]'s font: with `bundled-fonts` its Liberation
+/// substitute, the sans-serif face the bundled set gives an unknown name with
+/// no serif flag, where it maps `c`; none without them.
+#[cfg(feature = "fallback-fonts")]
+fn substitute_for(c: char) -> Option<(&'static str, std::sync::Arc<Vec<u8>>)> {
+    #[cfg(feature = "bundled-fonts")]
+    {
+        use tinker_pdf_font::bundled::{face, Family};
+        let program = face(Family::Sans, false, false);
+        tinker_pdf_font::Sfnt::parse(program)?
+            .glyph_for_char(c)
+            .filter(|glyph| *glyph != 0)
+            .map(|_| ("Liberation Sans", std::sync::Arc::new(program.to_vec())))
+    }
+    #[cfg(not(feature = "bundled-fonts"))]
+    {
+        let _ = c;
+        None
+    }
 }
 
 /// The long words of [`hyphenated_text`]: British English of twelve letters
@@ -3852,10 +3876,18 @@ const FINGERPRINTS: &[(&str, &str)] = &[
         "fallback_produced",
         "305f6be9d429ba45fca1708db1b4a069412f66ea6c0f52505fa118ae26a1cd4f",
     ),
-    #[cfg(feature = "fallback-fonts")]
+    // With `bundled-fonts` as well, the page's font's Liberation substitute draws the
+    // summation, which it has, and the lookup the four letters it lacks
+    // (`substitute_glyph_by_cmap`).
+    #[cfg(all(feature = "fallback-fonts", not(feature = "bundled-fonts")))]
     (
         "fallback_read",
         "3fb1d7c3243de7a1b4c9a4edaf2eb9662531ac5e1103fa77e0710776ae24ad57",
+    ),
+    #[cfg(all(feature = "fallback-fonts", feature = "bundled-fonts"))]
+    (
+        "fallback_read",
+        "cc1ee7953e28523bba9964eb45f8b8e05f7e92359139b7d51765092f72060b35",
     ),
 ];
 
@@ -4338,10 +4370,18 @@ const FINGERPRINTS16: &[(&str, &str)] = &[
         "fallback_produced",
         "9e015f0b0d20ace5d350316c1421de9cda3ca000dd29035aa548f3b5af578252",
     ),
-    #[cfg(feature = "fallback-fonts")]
+    // With `bundled-fonts` as well, the page's font's Liberation substitute draws the
+    // summation, which it has, and the lookup the four letters it lacks
+    // (`substitute_glyph_by_cmap`).
+    #[cfg(all(feature = "fallback-fonts", not(feature = "bundled-fonts")))]
     (
         "fallback_read",
         "36dae7631b5d12da989b2a935d8ad6c1f306f57d06402089bb21df01fcedae74",
+    ),
+    #[cfg(all(feature = "fallback-fonts", feature = "bundled-fonts"))]
+    (
+        "fallback_read",
+        "5c118ae9b913e52b76199e39c23daf23e8ea96291388a03840c4e08383a8aa7b",
     ),
 ];
 
@@ -4821,10 +4861,18 @@ fn svg_output_is_stable_across_targets() {
             "fallback_produced",
             "0f61514a935c42f47cb15493f7ae0311daaf30028ab880d76b24b9e7fe6c036c",
         ),
-        #[cfg(feature = "fallback-fonts")]
+        // With `bundled-fonts` as well, the page's font's Liberation substitute draws the
+        // summation, which it has, and the lookup the four letters it lacks
+        // (`substitute_glyph_by_cmap`).
+        #[cfg(all(feature = "fallback-fonts", not(feature = "bundled-fonts")))]
         (
             "fallback_read",
             "9e8d0c948d2e180c4e81b70d28529d239ec22e2aac4ff02d29ffc18cb050d7b6",
+        ),
+        #[cfg(all(feature = "fallback-fonts", feature = "bundled-fonts"))]
+        (
+            "fallback_read",
+            "409f459ddd47bfd228d9bb4a6eb42b4efcf143b9054d544966586a7bfcd27b5b",
         ),
     ];
     assert_eq!(
@@ -6209,10 +6257,18 @@ const MARK_BOXES: &[(&str, &str)] = &[
         "fallback_produced",
         "(42.516, 62.672000000000004, 102.264, 151.16) (42, 48, 61, 90)",
     ),
-    #[cfg(feature = "fallback-fonts")]
+    // With `bundled-fonts` as well, the page's font's Liberation substitute draws the
+    // summation, which it has, and the lookup the four letters it lacks
+    // (`substitute_glyph_by_cmap`).
+    #[cfg(all(feature = "fallback-fonts", not(feature = "bundled-fonts")))]
     (
         "fallback_read",
         "(21.032, 34.0, 199.224, 58.24) (21, 21, 179, 25)",
+    ),
+    #[cfg(all(feature = "fallback-fonts", feature = "bundled-fonts"))]
+    (
+        "fallback_read",
+        "(21.032, 34.0, 195.5625, 58.24) (21, 21, 175, 25)",
     ),
 ];
 
@@ -6604,15 +6660,31 @@ const COMMAND_STREAMS: &[(&str, &str)] = &[
         "metric_matched",
         "118a165833130f2f956a2d612a77a1fb0d051df58a6edcdace8443c7928bf2e5",
     ),
-    #[cfg(feature = "fallback-fonts")]
+    // With `bundled-fonts` as well, the page's standard-14 spaces are drawn through their
+    // Liberation substitute and not through the reading path: the pixels are the same, the
+    // stream is not.
+    #[cfg(all(feature = "fallback-fonts", not(feature = "bundled-fonts")))]
     (
         "fallback_produced",
         "4975b307559a3918feb451e25ed7772e9c646ffd25ed5546a941b6a7c96c3b85",
     ),
-    #[cfg(feature = "fallback-fonts")]
+    #[cfg(all(feature = "fallback-fonts", feature = "bundled-fonts"))]
+    (
+        "fallback_produced",
+        "f8cba62f54837914b21fb11c140d752444207faf1ceef653583565304949ebbb",
+    ),
+    // With `bundled-fonts` as well, the page's font's Liberation substitute draws the
+    // summation, which it has, and the lookup the four letters it lacks
+    // (`substitute_glyph_by_cmap`).
+    #[cfg(all(feature = "fallback-fonts", not(feature = "bundled-fonts")))]
     (
         "fallback_read",
         "b7bc6a75013f0a140833f6f93271ebd707938d0bf1f24efaa6efba4e7901178d",
+    ),
+    #[cfg(all(feature = "fallback-fonts", feature = "bundled-fonts"))]
+    (
+        "fallback_read",
+        "09c8ecf9c156e4b0cd6a56376cf4c50fa86e894afeea90275d7a9ea2b51f7f91",
     ),
 ];
 

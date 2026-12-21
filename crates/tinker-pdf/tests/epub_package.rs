@@ -1016,10 +1016,19 @@ fn pdf_naming_a_font_it_does_not_embed() -> Vec<u8> {
     // `Symbol` rather than `Helvetica`, so the control stays a document with a
     // missing face in a `bundled-fonts` build too: the bundled set declines
     // symbolic faces by name, because drawing a text face for one puts letters
-    // where the document meant arrows. The seam this test is about — a
-    // provider passed at `open` reaching the render — is unaffected, since
-    // `SimpleFontProvider` answers for it.
-    builder.add_base_font(b"F1", b"Symbol");
+    // where the document meant arrows. And each code named by a glyph name
+    // that names no character, so it stays one in a build carrying the
+    // fallback faces too: the reading path draws a code's character from
+    // them, and Symbol's `HELLO` is Greek capitals they draw
+    // (`docs/design/fallback-faces.md`, "The two paths"). The seam this test
+    // is about — a provider passed at `open` reaching the render — is
+    // unaffected, since `SimpleFontProvider` answers for it: its face has no
+    // `cmap` and no names, and keeps the reading by code.
+    let names: Vec<String> = (b'E'..=b'O')
+        .map(|code| format!("g{}", code as char))
+        .collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    assert!(builder.add_named_font(b"F1", b"Symbol", b'E', &names, &vec![600; names.len()]));
     builder.add_page(200.0, 100.0, |page| {
         page.text(b"F1", 24.0, 20.0, 40.0, "HELLO");
     });

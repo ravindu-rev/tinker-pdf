@@ -6,17 +6,19 @@
 //! drawn in the face the fallback lookup gives it and its element's language,
 //! embedded as a composite font and measured in it. For every script the
 //! design's three tables give a face, for FT-01's scripts where the build
-//! carries their faces, and for each class group, a Markdown page is
-//! generated and opened with `Document::open_markdown`: the first 64 of the
-//! script's letters — `General_Category` `L`, in code point order — that its
-//! face covers (of its characters, for SignWriting, which has no letter), or
-//! the first 64 of the class's characters its group's faces cover, each past
-//! `WinAnsiEncoding`, which the producing path draws in the standard 14
-//! before it asks any other face. "No `.notdef`" is three facts of that document: no font it embeds
-//! is shown glyph 0, read from each page's text-showing operators through the
-//! font's encoding; `Fonts::uncovered` counts no character
-//! (`ArchiveWarning::UncoveredCharacters`); and each page renders reporting
-//! nothing.
+//! carries their faces, and for each class group, a Markdown page is generated
+//! and opened with `Document::open_markdown`: the first 64 of the script's
+//! letters — `General_Category` `L`, in code point order — that its face covers
+//! (of its characters, for SignWriting, which has no letter), or the first 64
+//! of the class's characters its group's faces cover, each past
+//! `WinAnsiEncoding`, which the producing path draws in the standard 14 before
+//! it asks any other face, and in a `bundled-fonts` build past what the
+//! Liberation stand-in for Times covers, which it draws the page's text in
+//! before it asks the lookup. "No `.notdef`" is three facts of that document:
+//! no font it embeds is shown glyph 0, read from each page's text-showing
+//! operators through the font's encoding; `Fonts::uncovered` counts no
+//! character (`ArchiveWarning::UncoveredCharacters`); and each page renders
+//! reporting nothing.
 //!
 //! The faces are FT-02.4's, so the pages need the seven groups
 //! (`--features fallback-fonts`), and FT-01's scripts' pages FT-01's faces
@@ -490,11 +492,33 @@ mod every_script {
 
     /// Whether `face`'s `cmap` maps `c` to a glyph other than glyph 0, and the
     /// standard 14's `WinAnsiEncoding`, which the producing path draws in a
-    /// standard face before any other, has no code for it: a character the
+    /// standard face before any other, has no code for it, nor the Liberation
+    /// stand-in a page's text is set in ([`stand_in_covers`]): a character the
     /// producing path draws in a face the build carries.
     fn drawn_by(face: &Sfnt<'_>, c: char) -> bool {
         tinker_pdf::epub::paint::winansi_code(c).is_none()
+            && !stand_in_covers(c)
             && face.glyph_for_char(c).is_some_and(|glyph| glyph != 0)
+    }
+
+    /// Whether the Liberation stand-in for Times, which a Markdown page's
+    /// text is set in, maps `c` to a glyph other than glyph 0: in a
+    /// `bundled-fonts` build the producing path draws such a character in the
+    /// stand-in before it asks the lookup (`docs/design/fallback-faces.md`,
+    /// "The two paths"). A build without the stand-ins has none to cover it.
+    fn stand_in_covers(c: char) -> bool {
+        #[cfg(feature = "bundled-fonts")]
+        {
+            use tinker_pdf_font::bundled::{face, Family};
+            Sfnt::parse(face(Family::Serif, false, false))
+                .and_then(|serif| serif.glyph_for_char(c))
+                .is_some_and(|glyph| glyph != 0)
+        }
+        #[cfg(not(feature = "bundled-fonts"))]
+        {
+            let _ = c;
+            false
+        }
     }
 
     /// The names `UnicodeData.txt` begins the four musical blocks' characters

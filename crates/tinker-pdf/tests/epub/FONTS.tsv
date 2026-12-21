@@ -17,6 +17,15 @@ bundled-fonts	pandoc-book-epub2.epub	1	0	0
 bundled-fonts	pandoc-book-nocover.epub	1	0	0
 bundled-fonts	pandoc-embedded-font.epub	0	0	1
 bundled-fonts	pandoc-plates.epub	0	0	0
+bundled-fonts+fallback-fonts	calibre-book-cover.epub	0	0	0
+bundled-fonts+fallback-fonts	calibre-book-nocover.epub	0	0	0
+bundled-fonts+fallback-fonts	calibre-embedded-font.epub	0	0	0
+bundled-fonts+fallback-fonts	kcc-fixed-layout.epub	0	0	0
+bundled-fonts+fallback-fonts	pandoc-book-cover.epub	0	0	0
+bundled-fonts+fallback-fonts	pandoc-book-epub2.epub	0	0	0
+bundled-fonts+fallback-fonts	pandoc-book-nocover.epub	0	0	0
+bundled-fonts+fallback-fonts	pandoc-embedded-font.epub	0	0	1
+bundled-fonts+fallback-fonts	pandoc-plates.epub	0	0	0
 fallback-fonts	calibre-book-cover.epub	24	0	0
 fallback-fonts	calibre-book-nocover.epub	24	0	0
 fallback-fonts	calibre-embedded-font.epub	6	0	0

@@ -27,6 +27,16 @@ use epub_support::typeface::covering;
 use tinker_pdf::{ArchiveWarning, Document, TextOptions};
 use tinker_pdf_shape::unicode::{bidi_class, BidiClass};
 
+/// Whether a face the fallback lookup gives draws the Hebrew, the Greek and
+/// the Latin a Liberation stand-in covers: the `fallback-scripts` faces in a
+/// build without `bundled-fonts`. With it the stand-in draws them, before the
+/// lookup is asked (`docs/design/fallback-faces.md`, "The two paths"), and
+/// only what no stand-in covers, the Arabic among it, is a fallback face's.
+const FALLBACK_DRAWS_THE_STAND_INS_SCRIPTS: bool = cfg!(all(
+    feature = "fallback-scripts",
+    not(feature = "bundled-fonts")
+));
+
 /// Every character of the test text, once each, in code point order.
 fn characters() -> Vec<char> {
     // The seven of U+0100..U+017F that `WinAnsiEncoding` already has a code
@@ -848,7 +858,7 @@ fn a_standard_14_pointed_hebrew_word_keeps_each_point_on_its_letter() {
     // Where the build's face draws the Hebrew, it is drawn there, its marks
     // in the order its shaper draws them, each where its `GPOS` puts it.
     assert!(
-        if cfg!(feature = "fallback-scripts") {
+        if FALLBACK_DRAWS_THE_STAND_INS_SCRIPTS {
             drawn_in_face(&doc, "NotoSansHebrew")
         } else {
             drawn.contains(SHALOM_DRAWN)
@@ -1334,7 +1344,7 @@ fn a_standard_14_right_to_left_mark_styled_apart_reads_with_its_letter() {
     // Where the build's faces draw the Hebrew, a glyph of the line may read
     // otherwise than its letter, and the line is stated run by run, each
     // element its own text (`paint::Fonts::set_readings`).
-    let stated = if cfg!(feature = "fallback-scripts") {
+    let stated = if FALLBACK_DRAWS_THE_STAND_INS_SCRIPTS {
         "/ActualText <FEFF05D00020>"
     } else {
         "/ActualText <FEFF05D0002005D705B805D5002005D1002E>"
@@ -1802,10 +1812,11 @@ fn a_standard_14_run_ending_on_a_mark_is_cut_past_half_an_em_as_its_letter_is() 
     ] {
         for letter in letters {
             // A letter the build's own face draws with its mark, as the
-            // `fallback-scripts` faces draw the alpha's, ends where the face's
-            // `GPOS` puts the mark, and keeps to what follows past half an
-            // em (`epub.md`, "A base and its marks").
-            let kept = cfg!(feature = "fallback-scripts") && *letter != 'e';
+            // `fallback-scripts` faces draw the alpha's where no stand-in
+            // does, ends where the face's `GPOS` puts the mark, and keeps to
+            // what follows past half an em (`epub.md`, "A base and its
+            // marks").
+            let kept = FALLBACK_DRAWS_THE_STAND_INS_SCRIPTS && *letter != 'e';
             for (body, expected) in [
                 (
                     format!("<p>x <b>{letter}\u{301}</b>y z.</p>"),
@@ -1992,7 +2003,7 @@ fn a_narrower_pointed_word_breaks_its_line_where_the_unpointed_word_does() {
     // Where the build's face draws the Hebrew, a line a reader would read
     // as more lines than one states its text (`paint::read_as_line`), so the
     // justified first line reads whole too.
-    let first = if cfg!(feature = "fallback-scripts") {
+    let first = if FALLBACK_DRAWS_THE_STAND_INS_SCRIPTS {
         format!("{HET_VAV} cafe naive")
     } else {
         format!("{HET_VAV}\ncafe naive")

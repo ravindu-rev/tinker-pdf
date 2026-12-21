@@ -224,13 +224,17 @@ fallback lookup"): the lookup, the faces' shaping and their embedding are one
 picture on every target, and the page asserts it embeds two fallback faces at
 least before it is hashed. `fallback_read` draws the same scripts'
 characters through the reading path: an unembedded simple font whose
-`/Differences` names them, which no provider and no stand-in draws, each
-glyph a character of its own in the face the lookup gives it; before it is
+`/Differences` names them, which no provider draws, each glyph a character
+of its own in the face the lookup gives it, and with `bundled-fonts` the
+summation in the font's Liberation substitute, which has it; before it is
 hashed each glyph's ink is held to the box its face's outline fills there,
-so the page draws from five fallback faces. They need the faces, so the two
+so the page draws from the fallback faces. They need the faces, so the two
 pages, and their entries in each of the file's tables, exist only in a build
 with `fallback-fonts`, which runs the file natively and under
-`wasm32-wasip1`.
+`wasm32-wasip1`; a build with `bundled-fonts` as well holds entries of its
+own where it draws a page otherwise: `fallback_read`'s summation, and
+`fallback_produced`'s spaces drawn through their substitute, its command
+stream alone.
 
 The `analytic_` pages are a different kind of fixture from the rest: their
 pixels have a **closed-form right answer**, which

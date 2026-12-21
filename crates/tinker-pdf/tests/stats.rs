@@ -28,7 +28,9 @@
 //!   reads once a font and keeps — a font with no program, kept as absent too;
 //! - a font with no program of its own asks for a substitute once, from the
 //!   dictionary its scope read: in a `bundled-fonts` build the bundled faces
-//!   answer, and in the default build there is no one to ask;
+//!   answer, and in the default build there is no one to ask; in a build
+//!   carrying the `fallback-scripts` faces and not the bundled ones, none
+//!   answers and the reading path draws its glyphs from those faces;
 //! - `Do` on a form asks for its scope twice, the interpreter and the
 //!   renderer each, and a form's scope is built once and kept;
 //! - an image XObject is decoded once a page and kept, an inline image every
@@ -83,9 +85,11 @@ use tinker_pdf::{
     PixelRegion, RenderOptions, SliceSource, Stats, TextOptions, WriteMode, WriteOptions,
 };
 
-/// Whether this build carries the bundled faces, which answer for a font with
-/// no program of its own.
-const BUNDLED: bool = cfg!(feature = "bundled-fonts");
+/// Whether this build draws a font with no program of its own: the bundled
+/// faces answer for it, or the reading path draws its glyphs from the
+/// `fallback-scripts` faces (`docs/design/fallback-faces.md`, "The two
+/// paths").
+const UNEMBEDDED_DRAWN: bool = cfg!(any(feature = "bundled-fonts", feature = "fallback-scripts"));
 
 /// A PDF of `objects`, numbered from 1 in order, with a cross-reference table
 /// so that it opens without repair.
@@ -308,8 +312,9 @@ fn glyphs_and_an_image_stats() -> Stats {
     let mut expected = Stats::default();
     expected.glyphs_shown = shown;
     // Every glyph the embedded face has an outline for; the two fonts with no
-    // program draw only where the bundled faces stand in.
-    expected.outlines_filled = if BUNDLED {
+    // program draw only where the bundled faces stand in or the fallback
+    // faces draw their glyphs.
+    expected.outlines_filled = if UNEMBEDDED_DRAWN {
         shown
     } else {
         SHOWN[0].1.len() as u64
@@ -439,7 +444,10 @@ fn render_stats_count_what_a_generated_page_draws() {
     let page = document.page(index).expect("a page");
     let stats = counted(&page);
     let expected = glyphs_and_an_image_render();
-    assert_eq!(stats, expected, "bundled faces: {BUNDLED}");
+    assert_eq!(
+        stats, expected,
+        "unembedded fonts drawn: {UNEMBEDDED_DRAWN}"
+    );
     assert_eq!(stats.glyphs_shown, 14, "six, five and three glyphs");
     assert_eq!(stats.images_decoded, 1, "one decode");
     assert_eq!(stats.image_hits, 1, "one cache hit");
@@ -482,7 +490,7 @@ fn render_stats_count_what_a_generated_page_draws() {
     let mut at_three = expected;
     // The canvas is the page's, three times as wide and as tall.
     at_three.pixels_rendered = 600 * 300;
-    if BUNDLED {
+    if UNEMBEDDED_DRAWN {
         at_three.glyph_masks_rasterised -= 1;
         at_three.glyph_mask_hits += 1;
         at_three.outlines_filled -= 1;
@@ -2007,7 +2015,7 @@ fn decodes_are_counted_per_stream_and_operation() {
     assert_eq!(
         render.streams_decoded,
         1 + 1 + 1,
-        "bundled faces: {BUNDLED}"
+        "unembedded fonts drawn: {UNEMBEDDED_DRAWN}"
     );
     assert_eq!(
         render.most_decodes_of_one_stream, 1,

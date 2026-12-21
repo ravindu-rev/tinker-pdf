@@ -15,12 +15,15 @@ costs.
 - The cases below, each reproduced from its pinning test in the default and
   `bundled-fonts` builds. In a build whose `fallback-scripts` faces draw the
   scripts, each case is pinned at its reading there by
-  `crates/tinker-pdf/tests/epub_support/fallback_readings.tsv`, keyed by its
-  language, style and body (`epub_support::reading::Case::key`), where that
-  reading is not the default build's: those faces are shaped, so a case is
-  drawn at their widths, and their own positioning — their kerning, and an
-  attachment a face states between two glyphs — sets glyphs over others,
-  each such case held to the count it paints (`Expect::Drawing`).
+  `crates/tinker-pdf/tests/epub_support/fallback_readings.tsv`, keyed by the
+  build and by its language, style and body
+  (`epub_support::reading::Case::key`), where that reading is not the
+  build's without those faces: the default build's, or with `bundled-fonts`,
+  whose Liberation stand-ins draw what they cover and those faces the rest,
+  the bundled build's. Those faces are shaped, so a case is drawn at their
+  widths, and their own positioning — their kerning, and an attachment a face
+  states between two glyphs — sets glyphs over others, each such case held to
+  the count it paints (`Expect::Drawing`).
 - For each, the mechanism, named by the code that decides it, and the rule:
   what it reads, what it costs and the tests that hold it.
 - What decides a change, by the owner's rules in ruling 14: a change of the

@@ -482,16 +482,18 @@ The table, `crates/tinker-pdf/tests/text_defaults.tsv`, is a header of `#`
 lines naming the command that writes it, then one row a page: `build`,
 `document` (its path from the repository root), `page` (from 0), `digest`. A
 book or an XPS document is laid out or converted by this engine with the faces
-its build bundles, so every row is kept per build: the build is `default` or
-`bundled-fonts`, the two builds the gates test the facade in, or another
-build's name of the features that change a reading (`cmap-predefined`,
-`bundled-fonts`, `hyphenation`). The writer, the `#[ignore]`d
+its build bundles, so every row is kept per build: the build is `default`,
+`bundled-fonts`, `fallback-fonts` or `bundled-fonts+fallback-fonts`, the four
+builds the gates test the facade in, or another build's name of the features
+that change a reading (`cmap-predefined`; the faces a book is set in,
+`bundled-fonts`, `cjk-fonts` and the seven fallback groups, `fallback-fonts`
+where all seven are on; `hyphenation`). The writer, the `#[ignore]`d
 `write_text_defaults`, run by name in one build, writes that build's rows and
 keeps the others'. The check, `default_extraction_of_every_committed_fixture_is_pinned`,
 fails on every page whose digest moved, naming the document and the page, on
-every page of the `default` and `bundled-fonts` builds with no row, as
-unrecorded, and on a row naming a page that is not there; in another build with
-no rows it prints a `SKIPPED` line. It prints a `RAN` line with the documents
+every page of those four builds with no row, as unrecorded, and on a row
+naming a page that is not there; in another build with no rows it prints a
+`SKIPPED` line. It prints a `RAN` line with the documents
 and pages read. A digest that moves is decided by ruling 24: an option moves
 none, so a move one makes is a bug in it, and a change to the default reading
 is checked against the specification and its design and writes the table

@@ -2805,8 +2805,14 @@ fn a_line_whose_rules_drawing_reads_its_letters_in_order_is_searched_for_its_wor
     // they write its standard-14 stretches otherwise
     // (`paint::Fonts::coded_stretches`): here its word spaces and `!`s, which
     // each drawing writes alike, so the line is read back twice and states
-    // its text.
-    let budget = if cfg!(feature = "fallback-scripts") {
+    // its text. With `bundled-fonts` as well the stand-in draws the Hebrew, a
+    // standard-14 stretch each drawing writes otherwise, and the search
+    // spends the budget as without the fallback faces; the digits are a
+    // fallback face's, an embedded stretch, so the line, which states its
+    // text, is read once more for whether each run states its own.
+    let budget = if cfg!(all(feature = "fallback-scripts", feature = "bundled-fonts")) {
+        129
+    } else if cfg!(feature = "fallback-scripts") {
         2
     } else {
         128
@@ -2906,11 +2912,21 @@ fn a_line_of_units_the_read_back_has_read_is_not_searched_again() {
     // Where the build's face draws the Hebrew, a word is shaped and written
     // one way whatever the drawing, and a run's drawings differ only where
     // they write its standard-14 stretches otherwise
-    // (`paint::Fonts::coded_stretches`).
-    let fallback = cfg!(feature = "fallback-scripts");
+    // (`paint::Fonts::coded_stretches`). With `bundled-fonts` as well the
+    // stand-in draws the Hebrew and a fallback face the digits, and a line
+    // that states its text with a run in an embedded face is read once more
+    // ([`a_line_whose_rules_drawing_reads_its_letters_in_order_is_searched_for_its_words`]).
+    let combined = cfg!(all(feature = "fallback-scripts", feature = "bundled-fonts"));
+    let fallback = cfg!(feature = "fallback-scripts") && !combined;
     assert_eq!(
         read,
-        if fallback { 2 } else { 128 },
+        if combined {
+            129
+        } else if fallback {
+            2
+        } else {
+            128
+        },
         "the letter-spaced line was read back {read} times, not the whole budget"
     );
     let pair: String = (0..8)
@@ -2927,29 +2943,59 @@ fn a_line_of_units_the_read_back_has_read_is_not_searched_again() {
             "the line under scaleX(2), read on the page",
             scaled,
             line.clone(),
-            if fallback { 3 } else { 128 },
+            if combined {
+                129
+            } else if fallback {
+                3
+            } else {
+                128
+            },
             if fallback { 10 } else { searched },
         ),
         (
             "a pair of words repeated eight times",
             spaced,
             format!("<p>{pair}\u{666}\u{660}.</p>"),
-            if fallback { 2 } else { 128 },
+            if combined {
+                129
+            } else if fallback {
+                2
+            } else {
+                128
+            },
             if fallback { 2 } else { 3 },
         ),
         (
             "the line twice on one page",
             spaced,
             format!("{line}{line}"),
-            if fallback { 4 } else { 256 },
+            if combined {
+                258
+            } else if fallback {
+                4
+            } else {
+                256
+            },
             searched,
         ),
         (
             "a line of styled neutrals under word spacing, read in its declared direction",
             "p { word-spacing: 0.5em; white-space: nowrap }",
             neutrals.clone(),
-            if fallback { 8 } else { 1 },
-            if fallback { 6 } else { 127 },
+            if combined {
+                25
+            } else if fallback {
+                8
+            } else {
+                1
+            },
+            if combined {
+                8
+            } else if fallback {
+                6
+            } else {
+                127
+            },
         ),
         (
             "the same under scaleX(2), searched over its distinct drawings",
@@ -2957,7 +3003,9 @@ fn a_line_of_units_the_read_back_has_read_is_not_searched_again() {
             neutrals,
             // The stand-in draws one more of the line's drawings distinctly
             // than the overflow font does.
-            if cfg!(feature = "bundled-fonts") {
+            if combined {
+                120
+            } else if cfg!(feature = "bundled-fonts") {
                 94
             } else if fallback {
                 26

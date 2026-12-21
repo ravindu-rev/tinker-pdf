@@ -407,14 +407,22 @@ impl Case {
 
     /// This build's expectation: in a build whose `fallback-scripts` faces
     /// draw the scripts, the reading [`FALLBACK_READINGS`] pins the case at
-    /// where it pins one.
+    /// for that build where it pins one — its `fallback-fonts` rows for a
+    /// build without `bundled-fonts`, `cjk-fonts` among them, and its
+    /// `bundled-fonts+fallback-fonts` rows for one with it, where the
+    /// Liberation stand-ins draw what they cover and those faces the rest —
+    /// and otherwise the build's own expectation.
     pub fn expect(&self) -> Expect {
-        if cfg!(feature = "bundled-fonts") {
-            self.bundled
-        } else if cfg!(feature = "fallback-scripts") {
-            self.fallback().unwrap_or(self.default)
-        } else {
-            self.default
+        match (
+            cfg!(feature = "bundled-fonts"),
+            cfg!(feature = "fallback-scripts"),
+        ) {
+            (true, true) => self
+                .recorded("bundled-fonts+fallback-fonts")
+                .unwrap_or(self.bundled),
+            (true, false) => self.bundled,
+            (false, true) => self.recorded("fallback-fonts").unwrap_or(self.default),
+            (false, false) => self.default,
         }
     }
 
@@ -431,28 +439,32 @@ impl Case {
         format!("{hash:016x}")
     }
 
-    /// The reading [`FALLBACK_READINGS`] pins the case at, exactly: its
-    /// verdicts and the glyphs drawn over others.
-    fn fallback(&self) -> Option<Expect> {
+    /// The reading [`FALLBACK_READINGS`] pins the case at in `build`,
+    /// exactly: its verdicts and the glyphs drawn over others.
+    fn recorded(&self, build: &str) -> Option<Expect> {
         let key = self.key();
         FALLBACK_READINGS
             .lines()
             .filter(|line| !line.starts_with('#') && !line.is_empty())
             .find_map(|line| {
                 let mut fields = line.split('\t');
-                let (_, at, verdicts, over) = (
+                let (of, _, at, verdicts, over) = (
+                    fields.next()?,
                     fields.next()?,
                     fields.next()?,
                     fields.next()?,
                     fields.next()?,
                 );
-                (at == key).then(|| Expect::Drawing(verdicts, over.parse().unwrap_or(usize::MAX)))
+                (of == build && at == key)
+                    .then(|| Expect::Drawing(verdicts, over.parse().unwrap_or(usize::MAX)))
             })
     }
 }
 
 /// Each case a build whose `fallback-scripts` faces draw its scripts reads
-/// otherwise than its default build, and its reading there: the case's name,
+/// otherwise than the build without them — the default build, or with
+/// `bundled-fonts` the bundled one — and its reading there: the build
+/// (`fallback-fonts`, or `bundled-fonts+fallback-fonts`), the case's name,
 /// its key ([`Case::key`]), the verdicts that hold and the glyphs drawn over
 /// others. Each glyph drawn over another is a face's own positioning — a
 /// pair Noto's `GPOS` kerns — or a transform's own painting.

@@ -767,32 +767,67 @@ fn a_host_provider_is_asked_first_and_the_bundled_faces_only_after() {
 /// document meant arrows: legible, plausible and wrong, which is worse than
 /// the gap it replaces. So this is the one row of the standard 14 the feature
 /// deliberately does not close, and it is asserted rather than assumed.
+///
+/// With `fallback-scripts` as well, no font-level substitute draws the font
+/// all the same, and the reading path draws each code's character, the one
+/// Symbol's built-in encoding names (Annex D.5) — `abgd` is αβγδ — from the
+/// face the fallback lookup gives it (`docs/design/fallback-faces.md`, "The
+/// two paths"): `b` alone inks the box Noto Sans's β fills, below the
+/// baseline where a text face's `b` stops at it.
 #[test]
 #[cfg(feature = "bundled-fonts")]
 fn a_symbolic_font_is_declined_by_the_bundled_faces_too() {
-    let mut builder = DocumentBuilder::new();
-    builder.add_base_font(b"F0", b"Symbol");
-    builder.add_page(200.0, 100.0, |page| {
-        page.text(b"F0", 24.0, 20.0, 40.0, "abgd");
-    });
-
-    let doc = Document::open(built(
-        "a symbolic font is declined by the bundled faces too",
-        builder,
-    ))
-    .expect("it opens");
-    let bitmap = doc
+    let drawn = |text: &str| {
+        let mut builder = DocumentBuilder::new();
+        builder.add_base_font(b"F0", b"Symbol");
+        builder.add_page(200.0, 100.0, |page| {
+            page.text(b"F0", 24.0, 20.0, 40.0, text);
+        });
+        Document::open(built(
+            "a symbolic font is declined by the bundled faces too",
+            builder,
+        ))
+        .expect("it opens")
         .page(0)
         .expect("a page")
-        .render(&RenderOptions::default());
-    assert_eq!(ink(&bitmap), 0, "a symbolic font draws nothing");
-    assert!(
-        bitmap
-            .warnings
-            .contains(&tinker_pdf::RenderWarning::UnreadableFont),
-        "and says so: {:?}",
-        bitmap.warnings
-    );
+        .render(&RenderOptions::default())
+    };
+    let bitmap = drawn("abgd");
+    #[cfg(not(feature = "fallback-scripts"))]
+    {
+        assert_eq!(ink(&bitmap), 0, "a symbolic font draws nothing");
+        assert!(
+            bitmap
+                .warnings
+                .contains(&tinker_pdf::RenderWarning::UnreadableFont),
+            "and says so: {:?}",
+            bitmap.warnings
+        );
+    }
+    #[cfg(feature = "fallback-scripts")]
+    {
+        assert!(ink(&bitmap) > 0, "the fallback faces draw αβγδ");
+        assert!(bitmap.warnings.is_empty(), "{:?}", bitmap.warnings);
+        let beta = drawn("b");
+        let want = face_box(
+            &["Noto Sans"],
+            '\u{3B2}',
+            24.0,
+            (20.0, 40.0),
+            f64::from(beta.height),
+        );
+        let ink = ink_box(&beta, 0, beta.width as usize).expect("β inks");
+        let inside = ink[0] as f64 >= want[0] - 1.0
+            && ink[1] as f64 >= want[1] - 1.0
+            && ink[2] as f64 <= want[2] + 1.0
+            && ink[3] as f64 <= want[3] + 1.0;
+        let filling = (ink[2] - ink[0] + 1) as f64 >= 0.7 * (want[2] - want[0])
+            && (ink[3] - ink[1] + 1) as f64 >= 0.7 * (want[3] - want[1]);
+        assert!(
+            inside && filling,
+            "β is not drawn as Noto Sans draws it: inks {ink:?}, the face {want:?}"
+        );
+    }
 }
 
 /// What `builder` writes, held to the validate-on-save helper as a document

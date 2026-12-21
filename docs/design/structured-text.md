@@ -445,8 +445,8 @@ which are written where the model is:
    back — JSON with `text_serialize.rs`'s strict parser moved into
    `tests/text_support`, XML and HTML with `tinker-pdf-xml`'s readers, an HTML
    span's text read as its element's whole text content — and digests the
-   version-1 fields of the table above alone, per build (default and
-   `bundled-fonts`) in `text_format_fields.tsv`; it prints a `RAN` line with the
+   version-1 fields of the table above alone, per build (each build the
+   gates test the facade in) in `text_format_fields.tsv`; it prints a `RAN` line with the
    documents, pages and formats read and fails naming the document, page,
    format and field that moved; `text_serialize.rs` passes on the moved parser.
 2. **FT-18.3, the style flags.** Exit: `text_model.rs` (new)
