@@ -1865,7 +1865,44 @@ fn draw_coded(
     // Whether the string being written holds a mark drawn inside its letter,
     // so what follows starts a string of its own at the pen.
     let mut after_placed = false;
-    for ch in text.chars() {
+    // Each cluster the face draws as its one equivalent character, as a
+    // page's text draws it (`css-fonts-4` §5.4's step 1.2,
+    // [`paint::compositions`]): that character is what `Fonts::note` gave a
+    // code, and the cluster's own marks have none.
+    let mut composed = match chosen {
+        Chosen::Standard(face) => paint::compositions(fonts.faces(), face, text),
+        Chosen::Embedded(_) => Vec::new(),
+    }
+    .into_iter()
+    .peekable();
+    let mut past = 0usize;
+    for (offset, ch) in text.char_indices() {
+        if offset < past {
+            continue;
+        }
+        if let Some((range, composite)) = composed.next_if(|(range, _)| range.start == offset) {
+            // As wide as layout measured the cluster, its base and marks of
+            // no advance; a string of its own, inside a span stating the
+            // cluster as typed (14.9.4), as a page writes it.
+            let cluster = text.get(range.clone()).unwrap_or("");
+            let advance: f64 = cluster
+                .chars()
+                .map(|c| metrics.advance_in_face(chosen, c, request))
+                .sum();
+            flush(out, current.take(), at);
+            if let Some(Coded::Simple { resource, code }) = fonts.encode(chosen, composite) {
+                out.extend_from_slice(b"/Span <</ActualText ");
+                text_string(out, cluster);
+                out.extend_from_slice(b">> BDC\n");
+                flush(out, Some((resource, vec![code])), pen);
+                out.extend_from_slice(b"EMC\n");
+            }
+            base = Some((pen, advance));
+            after_placed = false;
+            pen += advance;
+            past = range.end;
+            continue;
+        }
         let advance = metrics.advance_in_face(chosen, ch, request);
         let mark = bidi_class(ch) == BidiClass::NSM;
         let placed = base
@@ -1903,6 +1940,16 @@ fn draw_coded(
     }
     flush(out, current.take(), at);
     pen
+}
+
+/// `text` as a PDF text string, UTF-16BE behind its byte-order mark in
+/// hexadecimal (7.9.2.2): what a span's `/ActualText` states.
+fn text_string(out: &mut Vec<u8>, text: &str) {
+    out.extend_from_slice(b"<FEFF");
+    for unit in text.encode_utf16() {
+        out.extend_from_slice(format!("{unit:04X}").as_bytes());
+    }
+    out.push(b'>');
 }
 
 /// Records every character an SVG's text runs need a code for.

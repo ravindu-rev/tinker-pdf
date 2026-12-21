@@ -1256,8 +1256,12 @@ fn text_anchor_is_applied_where_the_metrics_are() {
 /// metrics, so the mark drawn where the pen stood after its letter lay at
 /// the letter's end: its box, a thousandth of an em running right, was the
 /// `s`'s, not the `e`'s. It is drawn where a page's mark is, inside its
-/// letter's box. A default build only: with `bundled-fonts` the stand-in
-/// draws the accent, and SVG text draws no stand-in glyph at all.
+/// letter's box. In a build whose fallback faces draw the accent, Times
+/// draws the letter and the accent as their one equivalent character, `é`,
+/// inside a span stating them as typed (`css-fonts-4` §5.4's step 1.2), as a
+/// page's text draws them, and the accent reads with its letter there too.
+/// Not with `bundled-fonts`: there the Liberation stand-in draws the accent,
+/// a composite font's glyph, and SVG text writes a simple font's codes only.
 #[cfg(not(feature = "bundled-fonts"))]
 #[test]
 fn a_standard_14_mark_in_svg_text_is_drawn_inside_its_letter() {

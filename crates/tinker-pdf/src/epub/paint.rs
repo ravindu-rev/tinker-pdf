@@ -767,7 +767,11 @@ fn composite_in(faces: &FaceSet, face: Face, cluster: &[char]) -> Option<char> {
 /// ([`composite_in`]), each a base and the marks riding on it
 /// ([`mark_clusters`]): each one's byte range in the slice and that
 /// character.
-fn compositions(faces: &FaceSet, face: Face, slice: &str) -> Vec<(core::ops::Range<usize>, char)> {
+pub(super) fn compositions(
+    faces: &FaceSet,
+    face: Face,
+    slice: &str,
+) -> Vec<(core::ops::Range<usize>, char)> {
     let mut out = Vec::new();
     if !faces.has_fallback() {
         return out;
