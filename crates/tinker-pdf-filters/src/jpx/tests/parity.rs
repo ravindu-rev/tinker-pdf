@@ -187,3 +187,101 @@ fn every_band_sample_of_an_odd_origin_reaches_the_picture() {
         );
     }
 }
+
+// --- a line of one sample, through the 9/7 (F.3.6) ------------------------
+
+/// The same tile over the irreversible path: the 9/7, and a step a band
+/// (Table A.28's scalar expounded), each of exponent 8 and mantissa 0.
+fn one_level_irreversible(x0: u32, y0: u32, x1: u32, y1: u32) -> Spec {
+    Spec {
+        transform: 0,
+        quant_style: 2,
+        ..one_level(x0, y0, x1, y1)
+    }
+}
+
+/// A lone sample as T.800 reconstructs it, from the index `q` its one
+/// coefficient carries in the sub-band `orientation`.
+///
+/// (E-4) and Table E.1: `Rb = RI + log2(gain)`, the gain two in each
+/// direction the band is high-pass in. (E-3): `Δb = 2^(Rb − 8)` at exponent 8
+/// and mantissa 0. (E-6) with the middle of the interval: `(q ± 1/2) Δb`.
+/// F.3.6, along the row and then the column: "sets the value of X(i0) to
+/// Y(i0) if i0 is an even integer, and X(i0) to Y(i0)/2 if i0 is an odd
+/// integer". The image is `RI = 8` bits.
+fn lone_sample(orientation: Orientation, q: i32) -> f64 {
+    let (high_x, high_y) = match orientation {
+        Orientation::Ll => (0, 0),
+        Orientation::Hl => (1, 0),
+        Orientation::Lh => (0, 1),
+        Orientation::Hh => (1, 1),
+    };
+    let step = f64::from(1 << (high_x + high_y));
+    let y = (f64::from(q) + 0.5 * f64::from(q.signum())) * step;
+    y / f64::from(1 << high_x) / f64::from(1 << high_y)
+}
+
+/// **A lone sample at an odd index is halved once, not twice.**
+///
+/// An image of one sample at each of the four parities, one decomposition
+/// level, so its one coefficient is in LL, HL, LH or HH. The halving of F.3.6
+/// is what undoes Table E.1's gain in the step, and this decoder's plane
+/// carries no gain — it scales the high band by `2/K` where (F-7) has `1/K`
+/// — so in the plane there is nothing left for a lone sample to be halved
+/// by.
+#[test]
+fn a_lone_irreversible_sample_is_what_f_3_6_makes_of_it_at_every_parity() {
+    for ((x0, y0), resolution, orientation) in [
+        ((0, 0), 0, Orientation::Ll),
+        ((1, 0), 1, Orientation::Hl),
+        ((0, 1), 1, Orientation::Lh),
+        ((1, 1), 1, Orientation::Hh),
+    ] {
+        for q in [-90, -3, 1, 20, 77] {
+            let value = move |at: At| {
+                if (at.resolution, at.orientation) == (resolution, orientation) {
+                    q
+                } else {
+                    0
+                }
+            };
+            let spec = one_level_irreversible(x0, y0, x0 + 1, y0 + 1);
+            // G.1's shift, and the sample rounded half up.
+            let want = (lone_sample(orientation, q) + 128.0 + 0.5).floor();
+            assert_eq!(
+                decoded(&spec, &value),
+                [want as u8],
+                "{orientation:?} at ({x0}, {y0}), index {q}"
+            );
+        }
+    }
+}
+
+/// A column one sample wide decodes alike whether it stands at an even
+/// column or an odd one, when its bands carry the same indices: at an odd
+/// one LL and LH are HL and HH, whose steps are twice as large (Table E.1),
+/// and F.3.6 halves the row of one sample. The same for a row one sample
+/// high.
+#[test]
+fn a_line_of_one_sample_is_the_same_picture_at_either_parity() {
+    let index = |k: u32| [31, -4, 9, -58, 12][k as usize % 5];
+    let column = |x0: u32| {
+        let value = move |at: At| {
+            // The vertical bands, whichever way the row of one went.
+            match at.orientation {
+                Orientation::Ll | Orientation::Hl => index(at.y),
+                Orientation::Lh | Orientation::Hh => index(at.y + 2) / 2,
+            }
+        };
+        decoded(&one_level_irreversible(x0, 0, x0 + 1, 9), &value)
+    };
+    assert_eq!(column(0), column(1), "a column at 0 and at 1");
+    let row = |y0: u32| {
+        let value = move |at: At| match at.orientation {
+            Orientation::Ll | Orientation::Lh => index(at.x),
+            Orientation::Hl | Orientation::Hh => index(at.x + 2) / 2,
+        };
+        decoded(&one_level_irreversible(0, y0, 9, y0 + 1), &value)
+    };
+    assert_eq!(row(0), row(1), "a row at 0 and at 1");
+}

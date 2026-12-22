@@ -374,7 +374,10 @@ a line's ends by index: the 5/3 in its `i32` samples, wrapping, and the 9/7
 in its own `i32` samples wherever the samples a pass reads are small enough
 that no intermediate leaves them (within `2^25` at Q12, 8 192 sample units),
 in `i64` rows otherwise, every product and rounding in the standard's order
-either way.
+either way. A line of one sample is scaled rather than lifted (F.3.6): the
+5/3 halves one at an odd index, and the 9/7 leaves it as it is, because its
+planes hold a coefficient without its sub-band's gain (Table E.1), and at an
+odd index the halving is what takes that gain out.
 
 **A decode can drop resolution levels.** `jpx_decode_request` takes a
 `JpxRequest` whose `discard` drops the top levels of every tile-component:

@@ -135,9 +135,9 @@ fn reference_97(y: &mut [f64], i0: u32) {
         return;
     }
     if n == 1 {
-        if i0 % 2 == 1 {
-            y[0] /= 2.0;
-        }
+        // F.3.6 halves a lone sample at an odd index, and Table E.1's gain
+        // doubles it there: in the plane's scale, which has no gain, neither
+        // happens. `parity.rs` works it from (E-3), (E-4) and F.3.6.
         return;
     }
     let odd_first = i0 % 2 == 1;
@@ -764,7 +764,7 @@ fn a_synthesis_copies_no_line_into_scratch() {
     );
 
     // A row of 9/7 samples past the in-place bound: its horizontal pass
-    // widens the row, and its one-row vertical pass halves in place.
+    // widens the row, and its one-row vertical pass has nothing to lift.
     let mut wide: Vec<Fixed> = (0..9)
         .map(|_| Fixed::dyadic(noise(&mut seed, PLANE_BOUND), -12))
         .collect();

@@ -125,6 +125,12 @@ pub(crate) const DELTA: i64 = 7_440_810;
 /// a colour-management problem rather than a wavelet one — which is exactly
 /// how milestone 4's halved dequantisation looked before the oracle caught
 /// it.
+///
+/// T.800 writes the same arithmetic another way. (F-7) scales the high band
+/// by `1/K`, and (E-3) and (E-4) put a factor of two for each high-pass
+/// direction, Table E.1's gain, into the band's quantisation step. This
+/// decoder's step is without it ([`dequantise`]) and its scaling carries it,
+/// so its planes hold each coefficient without its band's gain.
 pub(crate) const K: i64 = 20_638_897;
 /// Table F.4's `2/K`, as `round(1.625786132231922 * 2^24)`.
 pub(crate) const TWO_OVER_K: i64 = 27_276_165;
@@ -371,11 +377,8 @@ impl Arith for Fixed {
     /// strips of [`STRIP`].
     fn vertical(rows: &mut [&mut [Self]], i0: u32) {
         if rows.len() < 2 {
-            for line in rows.iter_mut() {
-                let line: &mut [Self] = line;
-                lone(line, i0, |Fixed(v)| Fixed(v / 2));
-                clamp_fixed(line);
-            }
+            // Columns of one sample each, which are what they came in as
+            // ([`lift_97`]).
             return;
         }
         if magnitude(rows) <= IN_PLACE_BOUND {
@@ -515,10 +518,11 @@ const fn parities(i0: u32) -> (usize, usize) {
     }
 }
 
-/// F.3.7: a line of a single sample is scaled rather than lifted, and only
+/// F.3.6: a line of a single sample is scaled rather than lifted, and only
 /// when it sits on an odd index — `halve` it then. Every sample of `samples`
 /// is such a line: the one a row of one column holds, or each of a row's
-/// samples where a column holds one row.
+/// samples where a column holds one row. The 5/3's alone, whose coefficients
+/// carry their gain; [`lift_97`] says why the 9/7 halves nothing.
 fn lone<T: Copy>(samples: &mut [T], i0: u32, halve: impl Fn(T) -> T) {
     if i0 % 2 == 1 {
         for v in samples {
@@ -613,6 +617,13 @@ fn high_53(Exact(x): Exact, Exact(a): Exact, Exact(b): Exact) -> Exact {
 /// alpha. Table F.4 gives alpha and beta as negative and gamma and delta as
 /// positive and all four equations subtract, so with the constants'
 /// magnitudes the two middle steps add.
+///
+/// **A line of one sample is left as it is**, at either parity. F.3.6 takes a
+/// lone sample at an even index as it stands and halves one at an odd index,
+/// and at an odd index the sample is a high-pass one, whose coefficient in
+/// T.800's scale is twice what this plane holds, by Table E.1's gain
+/// ([`K`]). The halving and the gain are one factor of two, and the plane has
+/// already left it out.
 fn lift_97<T: Copy>(
     line: &mut [T],
     i0: u32,
@@ -620,7 +631,6 @@ fn lift_97<T: Copy>(
     narrow: impl Fn(i64) -> T + Copy,
 ) {
     if line.len() < 2 {
-        lone(line, i0, |v| narrow(wide(v) / 2));
         return;
     }
     let (low, high) = parities(i0);
@@ -756,7 +766,7 @@ fn synthesise_53(y: &mut [i32], i0: u32) {
         return;
     }
     if n == 1 {
-        // F.3.7: a single sample is scaled rather than lifted, and only when
+        // F.3.6: a single sample is scaled rather than lifted, and only when
         // it sits on an odd index.
         if i0 % 2 == 1 {
             y[0] /= 2;
@@ -804,12 +814,8 @@ pub(crate) fn synthesise_97(y: &mut [i64], i0: u32) {
         return;
     }
     if n == 1 {
-        // F.3.7 again, and it is the reversible rule: a lone sample has no
-        // partner band to lift against, so the scaling has nothing to
-        // normalise either.
-        if i0 % 2 == 1 {
-            y[0] /= 2;
-        }
+        // F.3.6's halving of a lone sample at an odd index is Table E.1's
+        // gain, which the plane does not carry ([`lift_97`]).
         return;
     }
 
