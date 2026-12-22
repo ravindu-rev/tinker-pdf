@@ -35,7 +35,7 @@ fails the same allowlist a crate licence would.
 | `crates/tinker-pdf-xml/data/xhtml-entities` | XHTML 1.0's three entity sets as XHTML Modularization 1.1 (2010-07-29) publishes them, from [w3c/markup-validator](https://github.com/w3c/markup-validator) `htdocs/sgml-lib/REC-xhtml-modularization-20100729/` at `724a15b` (fetched 2026-09-26) | `W3C` |
 | `crates/tinker-pdf-content/data/ucd` | The Unicode Character Database, version 17.0.0, via [unicode-org/unicodetools](https://github.com/unicode-org/unicodetools) `unicodetools/data/ucd/17.0.0` at `0509b4b` (fetched 2026-09-26) | `Unicode-3.0` |
 | `crates/tinker-pdf-archive/data/zstd-golden` | [facebook/zstd](https://github.com/facebook/zstd) `tests/golden-decompression/` and `tests/golden-decompression-errors/`, branch `dev` as served on 2026-09-26 (no commit could be resolved; pinned by SHA-256 below) | `BSD-3-Clause` |
-| `crates/tinker-pdf-xml/data/encoding-indexes` | The WHATWG Encoding Standard's single-byte indexes and label table, from [whatwg/encoding](https://github.com/whatwg/encoding) at `a985b62` (2026-05-21) | `BSD-3-Clause` |
+| `crates/tinker-pdf-xml/data/encoding-indexes` | The WHATWG Encoding Standard's indexes, single-byte and multi-byte, and its label table, from [whatwg/encoding](https://github.com/whatwg/encoding) at `a985b62` (2026-05-21) | `BSD-3-Clause` |
 | `crates/tinker-pdf-xml/data/html-entities` | HTML's named character references, `entities/out/entities.json` from [whatwg/html-build](https://github.com/whatwg/html-build) at `283a353` (fetched 2026-10-03) | `BSD-3-Clause` |
 | `crates/tinker-pdf-xml/data/html5lib-tests` | [html5lib/html5lib-tests](https://github.com/html5lib/html5lib-tests) `tree-construction/`, `tokenizer/` and `encoding/` at `9329e64` (2026-06-22), the last commit holding the tree-construction tests | `MIT` |
 | `crates/tinker-pdf-layout/data/hyphenation-af` | Afrikaans hyphenation patterns, `hyph-af.tex` of the hyph-utf8 collection, [hyphenation/tex-hyphen](https://github.com/hyphenation/tex-hyphen) at `5684c0f` (fetched 2026-11-13) | `MIT` |
@@ -1627,25 +1627,33 @@ neither consults the other's.
 
 ### `crates/tinker-pdf-xml/data/encoding-indexes`
 
-The Encoding Standard's **single-byte indexes** — the code points each of its
-twenty-seven distinct single-byte tables gives bytes 0x80 to 0xFF, with
-ISO-8859-8-I reading ISO-8859-8's — and `encodings.json`, its table of every
-label every encoding answers to. `tinker-pdf-xml`'s `build.rs` compiles the
-indexes into `[u16; 128]` arrays and the labels into one sorted
+The Encoding Standard's **indexes** and `encodings.json`, its table of every
+label every encoding answers to. The **single-byte** indexes are the code
+points each of its twenty-seven distinct single-byte tables gives bytes 0x80 to
+0xFF, with ISO-8859-8-I reading ISO-8859-8's. `tinker-pdf-xml`'s `build.rs`
+compiles them into `[u16; 128]` arrays and the labels into one sorted
 `(label, name)` array, and `tinker_pdf_xml::encoding` decodes by them: an FB2
 whose declaration names `windows-1251` or `koi8-r` (tier 5's FB2 row). It
 encodes by them too, the same arrays read backwards: layout text written in a
-single-byte encoding (`docs/design/layout-text.md`). The multi-byte indexes
-(GBK, Big5, JIS, EUC-KR, gb18030) are **not** here; nothing decodes or encodes
-those, and their labels are recognised from `encodings.json` only to say so.
+single-byte encoding (`docs/design/layout-text.md`). The **multi-byte** ones —
+index gb18030 and its ranges, Big5, jis0208, jis0212, ISO-2022-JP katakana and
+EUC-KR — are the code points of the seven multi-byte encodings' pointers.
+`build.rs` compiles all but jis0212, and `tinker_pdf_xml::encoding` encodes by
+them: layout text in gb18030, GBK, Big5, EUC-JP, ISO-2022-JP, Shift_JIS or
+EUC-KR. Index jis0212 is the standard's for EUC-JP's decoder alone, so no
+encoder reads it, and `tests/encode_indexes.rs` holds that EUC-JP's writes
+nothing of what only it maps. Nothing decodes a multi-byte encoding, whose
+labels are recognised from `encodings.json` to say so.
 
 Cloned from `https://github.com/whatwg/encoding` on 3 October 2026, at commit
 `a985b62a9b45c17da3e17a9f0a0b4e30c34c4a8a` (committed 2026-05-21); every file
 is byte-for-byte that commit's. Each index carries its own `# Identifier:` hash
 and `# Date:` line in its header, and `build.rs` refuses a file whose rows are
-not `pointer TAB 0xHEX`, a pointer past 127 or given twice, a code point outside
-the BMP, and an `encodings.json` whose *Legacy single-byte encodings* group is
-not exactly the twenty-eight it compiles.
+not `pointer TAB 0xHEX`, whose pointers do not ascend, a single-byte one with a
+pointer past 127 or a code point outside the BMP, a multi-byte one of another
+number of rows than it was vendored with, and an `encodings.json` whose
+*Legacy single-byte encodings* group is not exactly the twenty-eight it
+compiles.
 
 | File | Bytes | SHA-256 |
 | --- | ---: | --- |
@@ -1678,6 +1686,13 @@ not exactly the twenty-eight it compiles.
 | `index-windows-1257.txt` | 5 478 | `7e56420f3460befff856365b37733f9eabc1342e82be5999ce34c5eb518fddda` |
 | `index-windows-1258.txt` | 5 521 | `2236cdac45f5970629881d09908d13af96965f1c67617160734cbefb54aa3176` |
 | `index-x-mac-cyrillic.txt` | 5 485 | `a01be0035d0cfbb8da0af780eeb6e7c6169ab26d748d03d15ccd4cd969c5b786` |
+| `index-gb18030.txt` | 843 967 | `746b3c55f1a8ec4b90b451f384437a17fd37cd51cd668456a28071a758d10784` |
+| `index-gb18030-ranges.txt` | 3 110 | `874c6b6f6f74cf7d427ad228d5b41ddd9354fffd92a2259bf429f86e6baa7a1e` |
+| `index-big5.txt` | 688 943 | `08e24270c8e95d998c994c03f907e972480dc01f58743e078654cc466203c8ff` |
+| `index-jis0208.txt` | 275 768 | `341dcde7e8b984e9c7bbf5ed75c8da7c6087d47083a1a2b3ed558bfd5bef9468` |
+| `index-jis0212.txt` | 210 734 | `6ac698a473822b282ff4f4d4f17873b970612ef9bd232e03941854c09b67c7ee` |
+| `index-iso-2022-jp-katakana.txt` | 2 530 | `185c3c20c896eca514cde0aabf570523d3ae3624d0a3d39f71455f2d3ff0e207` |
+| `index-euc-kr.txt` | 671 621 | `89af20dd867c84cefb710b1790229786cfef2bf11916361a210d81b90381e267` |
 
 **The licence, and why this tree is `BSD-3-Clause` and not `CC-BY-4.0`.** The
 repository's `LICENSE`, vendored here verbatim, reads: *"This work is licensed
@@ -1693,8 +1708,8 @@ BSD-3-Clause", the BSD part for the data derived from the standard). The
 notice and disclaimer travel with the files in `LICENSE`, which is what
 BSD-3-Clause's first two conditions ask. Were the reading ever judged wrong,
 the remedy is the allowlist's and not this file's: the data would leave the
-tree with the decoders that read it, and an 8-bit FB2 would be an empty page
-again.
+tree with the decoders and encoders that read it, and an 8-bit FB2 would be an
+empty page again.
 
 ### `crates/tinker-pdf-xml/data/html-entities`
 

@@ -209,14 +209,16 @@ Each encoding is held to the published table its bytes come from:
 | `Utf8` | UTF-8, no byte-order mark, which the Unicode Standard neither requires nor recommends for UTF-8 | the Unicode Standard §3.9, D92 |
 | `Utf16Le`, `Utf16Be` | UTF-16 in that byte order, after the byte-order mark U+FEFF in it | the Unicode Standard §3.9, D91, and §3.10's encoding scheme with its mark, so an unlabelled file says its own order |
 | `SingleByte(…)`, the Encoding Standard's 28 | §9's single-byte encoder: an ASCII code point is its byte, any other the index's pointer plus 0x80 | the vendored `crates/tinker-pdf-xml/data/encoding-indexes/index-*.txt`, the arithmetic `SingleByte::char` decodes by |
-| `MultiByte(…)`: gb18030, GBK, Big5, EUC-JP, ISO-2022-JP, Shift_JIS, EUC-KR | each one's encoder in the Encoding Standard, §10 to §13 | the standard's multi-byte indexes, vendored by FT-19.7 |
+| `MultiByte(…)`: gb18030, GBK, Big5, EUC-JP, ISO-2022-JP, Shift_JIS, EUC-KR | each one's encoder in the Encoding Standard, §10 to §13: an ASCII code point is its byte, any other the bytes the encoding's arithmetic makes of its pointer | the standard's multi-byte indexes, vendored beside the single-byte ones |
 
 `iso-8859-1`, `latin1`, `ascii` and `us-ascii` are labels of windows-1252 in
 the standard, so asking for them writes windows-1252's bytes; the standard's
 labels are what every reader of the same bytes decodes them by.
-`TextEncoding::MultiByte` is answered `LayoutWarning::EncodingUnavailable {
-name }` and no bytes until FT-19.7 lands, never approximated by a single-byte
-encoding.
+
+A multi-byte encoding's bytes are the standard's encoder's over the text with
+each character it lacks replaced, as below, so ISO-2022-JP, the one encoding
+whose encoder holds a state, shifts between its character sets only where the
+text it writes does, and a text in it ends in ASCII.
 
 A character an encoding lacks — no byte of a single-byte index, no pointer of
 a multi-byte one — is transliterated where
@@ -260,8 +262,21 @@ grant, by one upstream, so they **join the existing tree**,
 tree of their own. Ruling 18 (H-116's answer) admits data only under a licence
 `deny.toml` admits, and the tree stands on reading the WHATWG grant as
 BSD-3-Clause for data compiled into source, which ruling 23 (H-90) confirms
-for these indexes too. FI-23.1 vendors the same files for its decoders:
-whichever of the two lands first vendors them, the other adds a consumer. The single-byte encoders add a consumer to the tree as it stands.
+for these indexes too.
+
+`tinker-pdf-xml`'s `build.rs` compiles each index into two arrays of sixteen
+bits an entry: the code point of every pointer, and the pointers in the order
+of their code points, which is what an encoder searches. The second costs a
+text one binary search a character, and an index of code points beside their
+pointers would weigh as much and serve no decoder. The choices the standard
+makes among several pointers of one code point stay in the code that makes
+them, `tinker_pdf_xml::encoding`: the first, but for Shift_JIS, which passes
+over the pointers of NEC's selection of IBM's extensions, and Big5, which
+passes over the Hong Kong extensions and takes the last pointer of six
+characters. gb18030's characters past its index are arithmetic from its 207
+ranges, and the eighteen private use characters GB18030-2005 placed are a
+table of the encoder's own. Index jis0212 is EUC-JP's decoder's alone: no
+encoder writes from it, and nothing is compiled from it.
 
 ### The command line
 

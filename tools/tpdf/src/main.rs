@@ -189,11 +189,12 @@ options:
   --encoding LABEL
                with --layout, the encoding the text is written in, by an
                Encoding Standard label: utf-8 (the default), utf-16le or
-               utf-16be after a byte-order mark, or a single-byte encoding
-               such as windows-1252 or koi8-r, a character it lacks written
-               as the replacement the UCD's decompositions and CLDR's
-               Latin-ASCII transform give it where the encoding holds one,
-               and otherwise as `?`, each counted on standard error
+               utf-16be after a byte-order mark, a single-byte encoding such
+               as windows-1252 or koi8-r, or a multi-byte one such as gb18030,
+               big5, shift_jis or euc-kr, a character it lacks written as the
+               replacement the UCD's decompositions and CLDR's Latin-ASCII
+               transform give it where the encoding holds one, and otherwise
+               as `?`, each counted on standard error
   --no-diagonal
                with --layout, lines leaning five degrees or more from both
                of the page's axes, a watermark set across it, left out
@@ -5785,9 +5786,8 @@ mod tests {
             );
         }
         // `--encoding` reaches the facade's label lookup: the Encoding
-        // Standard's labels, Latin-1's among windows-1252's, a multi-byte
-        // encoding named for the facade to answer, and a label naming none
-        // refused.
+        // Standard's labels, Latin-1's among windows-1252's and a multi-byte
+        // encoding's, and a label naming none refused.
         for label in [
             "latin1",
             "utf-16be",

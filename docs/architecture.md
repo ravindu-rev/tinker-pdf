@@ -237,7 +237,7 @@ Convenient shortcuts between crates are how seams die.
 | `tinker-pdf-barcode` | barcode symbologies: the postal codes whose posts publish them freely, and the Reed-Solomon coding the symbologies share | [design/barcodes.md](design/barcodes.md) | — (no untrusted input) |
 | `tinker-pdf-zip` | ZIP reader | [cbz](features/cbz.md) | `zip_archive` |
 | `tinker-pdf-archive` | the containers that are not ZIP: tar, 7z, RAR | [cbz](features/cbz.md), [design/comic-archives.md](design/comic-archives.md) | `tar`, `sevenz`, `rar`, `bzip2`, `ppmd`, `zstd` |
-| `tinker-pdf-xml` | XML pull parser; WHATWG HTML tokenizer and tree builder; the Encoding Standard's single-byte decoders | [xps](features/xps.md), [opening](features/opening.md) | `xml`, `html` |
+| `tinker-pdf-xml` | XML pull parser; WHATWG HTML tokenizer and tree builder; the Encoding Standard's single-byte decoders and its legacy encoders | [xps](features/xps.md), [opening](features/opening.md) | `xml`, `html` |
 | `tinker-pdf-css` | CSS engine | [epub](features/epub.md) | `css` |
 | `tinker-pdf-svg` | SVG 1.1: markup in, a display list out | [epub](features/epub.md) | `svg` |
 | `tinker-pdf-layout` | box model, fragmentation, line breaking | [epub](features/epub.md) | `layout` |

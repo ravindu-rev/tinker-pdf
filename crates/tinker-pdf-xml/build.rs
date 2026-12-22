@@ -1,9 +1,10 @@
 //! Compiles the vendored XHTML 1.0 entity sets into one sorted table, and the
-//! WHATWG Encoding Standard's single-byte indexes and labels into two more.
+//! WHATWG Encoding Standard's labels and its single-byte and multi-byte
+//! indexes into theirs.
 //!
 //! THIRDPARTY.md's promise about vendored data is that *"the raw files never
 //! reach a released binary"*, and this is the half of it that keeps the
-//! promise: three `.ent` files in, one `.rs` out — and the indexes in, a second
+//! promise: three `.ent` files in, one `.rs` out — and the indexes in, two more
 //! — and nothing under `data/` is opened at run time. `tinker-pdf-layout/build.rs` does the same for the UCD
 //! and this file is deliberately in its register.
 //!
@@ -31,7 +32,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The three sets, and how many declarations each must hold.
 const SETS: [(&str, usize); 3] = [
@@ -44,6 +45,7 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     xhtml_entities();
     single_byte_encodings();
+    multi_byte_indexes();
     html_entities();
 }
 
@@ -266,7 +268,7 @@ const fn is_xml_char(c: char) -> bool {
         | '\u{10000}'..='\u{10FFFF}')
 }
 
-// ---- The WHATWG Encoding Standard's single-byte indexes ----------------------
+// ---- The WHATWG Encoding Standard's indexes and labels -----------------------
 
 /// The Encoding Standard's single-byte encodings, by the name it gives each,
 /// and the index file that is its table. ISO-8859-8-I has no file of its own:
@@ -309,17 +311,15 @@ const SINGLE_BYTE: [(&str, &str); 28] = [
 /// What stops the build rather than being skipped, for the reason the XHTML
 /// half gives — a table that silently lost a row is one nobody would see:
 ///
-/// - a line that is not `pointer TAB 0xHEX TAB …` once comments are stripped;
-/// - a pointer past 127, or one given twice;
-/// - a code point outside the Basic Multilingual Plane, or a surrogate — no
-///   single-byte index holds either, and the table's `u16` relies on it;
+/// - a row [`index_rows`] refuses, one given twice among them;
+/// - a pointer past 127;
+/// - a code point outside the Basic Multilingual Plane — no single-byte index
+///   holds one, and the table's `u16` relies on it;
 /// - `encodings.json`'s *Legacy single-byte encodings* naming an encoding this
 ///   list does not, or this list naming one it does not;
 /// - a label given twice.
 fn single_byte_encodings() {
-    let dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets this"))
-        .join("data")
-        .join("encoding-indexes");
+    let dir = index_dir();
     println!("cargo:rerun-if-changed=data/encoding-indexes");
 
     let mut out = String::new();
@@ -334,41 +334,22 @@ fn single_byte_encodings() {
         SINGLE_BYTE.len()
     );
     for (name, file) in SINGLE_BYTE {
-        let path = dir.join(file);
-        let text =
-            std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let rows = index_rows(&dir, file);
         let mut table = [0u16; 128];
-        let mut seen = [false; 128];
-        for line in text.lines() {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
-                continue;
-            }
-            let mut fields = line.split('\t');
-            let pointer: usize = fields
-                .next()
-                .and_then(|p| p.trim().parse().ok())
-                .unwrap_or_else(|| panic!("{file}: `{line}` has no pointer"));
-            let scalar = fields
-                .next()
-                .and_then(|c| c.trim().strip_prefix("0x"))
-                .and_then(|hex| u32::from_str_radix(hex, 16).ok())
-                .unwrap_or_else(|| panic!("{file}: `{line}` has no code point"));
+        for &(pointer, scalar) in &rows {
             assert!(
                 pointer < 128,
                 "{file}: pointer {pointer} is past a byte's upper half"
             );
-            assert!(!seen[pointer], "{file}: pointer {pointer} is given twice");
             assert!(
-                scalar != 0 && scalar <= 0xFFFF && !(0xD800..=0xDFFF).contains(&scalar),
+                scalar <= 0xFFFF,
                 "{file}: pointer {pointer} maps to U+{scalar:04X}, which a u16 table cannot hold"
             );
-            seen[pointer] = true;
-            table[pointer] = scalar as u16;
+            table[pointer as usize] = scalar as u16;
         }
         // ISO-8859-6, the sparsest, maps 83 of the 128.
         assert!(
-            seen.iter().filter(|&&s| s).count() >= 80,
+            rows.len() >= 80,
             "{file}: fewer than 80 pointers mapped; this is not a single-byte index"
         );
         let _ = write!(out, "    ({name:?}, [");
@@ -421,6 +402,169 @@ fn single_byte_encodings() {
     let target =
         PathBuf::from(std::env::var("OUT_DIR").expect("cargo sets this")).join("single_byte.rs");
     std::fs::write(&target, out).unwrap_or_else(|e| panic!("{}: {e}", target.display()));
+}
+
+/// Where the Encoding Standard's files are vendored.
+fn index_dir() -> PathBuf {
+    PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets this"))
+        .join("data")
+        .join("encoding-indexes")
+}
+
+/// An index file's rows, each a pointer and its code point, as the standard
+/// says to read one: a line a row, `pointer TAB 0xHEX TAB …`, but for a blank
+/// line or one that starts with `#`.
+///
+/// Every index is published in the order of its pointers, so a row that is not
+/// past the one before it — a pointer given twice among them — stops the build,
+/// and so does a line of another shape, and a code point that is no scalar value
+/// or is ASCII, which every encoding here gives its own byte.
+fn index_rows(dir: &Path, file: &str) -> Vec<(u32, u32)> {
+    let path = dir.join(file);
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let mut rows: Vec<(u32, u32)> = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let mut fields = line.split('\t');
+        let pointer: u32 = fields
+            .next()
+            .and_then(|p| p.trim().parse().ok())
+            .unwrap_or_else(|| panic!("{file}: `{line}` has no pointer"));
+        let scalar = fields
+            .next()
+            .and_then(|c| c.trim().strip_prefix("0x"))
+            .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+            .unwrap_or_else(|| panic!("{file}: `{line}` has no code point"));
+        assert!(
+            rows.last().is_none_or(|&(before, _)| before < pointer),
+            "{file}: pointer {pointer} is not past the one before it"
+        );
+        assert!(
+            char::from_u32(scalar).is_some_and(|c| !c.is_ascii()),
+            "{file}: pointer {pointer} maps to U+{scalar:04X}"
+        );
+        rows.push((pointer, scalar));
+    }
+    rows
+}
+
+/// The Encoding Standard's indexes an encoder of its multi-byte encodings
+/// reads: what each is called in `multi_byte.rs`, its file, and its rows.
+/// GBK and gb18030 share one index, and EUC-JP, ISO-2022-JP and Shift_JIS
+/// another; index jis0212 is EUC-JP's decoder's alone (§5), so nothing is
+/// compiled from it.
+const MULTI_BYTE: [(&str, &str, usize); 4] = [
+    ("GB18030", "index-gb18030.txt", 23_940),
+    ("BIG5", "index-big5.txt", 18_590),
+    ("JIS0208", "index-jis0208.txt", 7_724),
+    ("EUC_KR", "index-euc-kr.txt", 17_048),
+];
+
+/// `data/encoding-indexes` into `multi_byte.rs`: the four indexes above, each
+/// an `Index` of `encoding.rs` — the code point of every pointer, and the
+/// pointers in the order of their code points, which is what an encoder
+/// searches — and the two that work otherwise, gb18030's ranges and
+/// ISO-2022-JP's katakana.
+///
+/// What stops the build, beside a row [`index_rows`] refuses:
+///
+/// - a file of another number of rows than its own;
+/// - a pointer past `u16`, or a code point outside planes 0 and 2, whose low
+///   sixteen bits `encoding.rs` could not place;
+/// - ranges whose code points do not ascend with their pointers, or that do not
+///   end at pointer 189000 with U+10000, which the arithmetic past them starts
+///   from;
+/// - katakana that are not the 63 from pointer 0.
+fn multi_byte_indexes() {
+    let dir = index_dir();
+    let mut out = String::new();
+    out.push_str("// Generated by build.rs from data/encoding-indexes. Do not edit.\n");
+    for (name, file, count) in MULTI_BYTE {
+        let rows = index_rows(&dir, file);
+        assert_eq!(rows.len(), count, "{file} is not the index vendored");
+        let last = rows.last().map_or(0, |&(pointer, _)| pointer as usize);
+        let mut codes = vec![0u16; last + 1];
+        for &(pointer, scalar) in &rows {
+            assert!(
+                pointer <= u32::from(u16::MAX) && matches!(scalar >> 16, 0 | 2),
+                "{file}: pointer {pointer} maps to U+{scalar:04X}, which its table cannot hold"
+            );
+            codes[pointer as usize] = scalar as u16;
+        }
+        let mut order = rows;
+        order.sort_by_key(|&(pointer, scalar)| (scalar, pointer));
+        let basic = order
+            .iter()
+            .filter(|&&(_, scalar)| scalar <= 0xFFFF)
+            .count();
+        let order: Vec<u16> = order.iter().map(|&(pointer, _)| pointer as u16).collect();
+        let _ = writeln!(
+            out,
+            "/// The standard's `{file}`.\nstatic {name}: Index = Index {{\n    codes: &["
+        );
+        numbers(&mut out, &codes);
+        out.push_str("    ],\n    order: &[\n");
+        numbers(&mut out, &order);
+        let _ = writeln!(out, "    ],\n    basic: {basic},\n}};");
+    }
+
+    let ranges = index_rows(&dir, "index-gb18030-ranges.txt");
+    assert!(
+        ranges.len() == 207
+            && ranges.windows(2).all(|pair| pair[0].1 < pair[1].1)
+            && ranges.last() == Some(&(189_000, 0x1_0000)),
+        "index-gb18030-ranges.txt is not the 207 ranges vendored"
+    );
+    let _ = writeln!(
+        out,
+        "/// The standard's `index-gb18030-ranges.txt`: the pointer and the code point each\n\
+         /// range starts at, both ascending.\n\
+         static GB18030_RANGES: [(u32, u32); {}] = [",
+        ranges.len()
+    );
+    for (pointer, scalar) in &ranges {
+        let _ = writeln!(out, "    ({pointer}, 0x{scalar:04X}),");
+    }
+    out.push_str("];\n");
+
+    let katakana = index_rows(&dir, "index-iso-2022-jp-katakana.txt");
+    assert!(
+        katakana.len() == 63
+            && katakana
+                .iter()
+                .zip(0u32..)
+                .all(|(&(pointer, _), at)| pointer == at),
+        "index-iso-2022-jp-katakana.txt is not the 63 vendored"
+    );
+    let _ = writeln!(
+        out,
+        "/// The standard's `index-iso-2022-jp-katakana.txt`: the full-width character of\n\
+         /// each half-width one from U+FF61.\n\
+         static KATAKANA: [u32; {}] = [",
+        katakana.len()
+    );
+    for (_, scalar) in &katakana {
+        let _ = writeln!(out, "    0x{scalar:04X},");
+    }
+    out.push_str("];\n");
+
+    let target =
+        PathBuf::from(std::env::var("OUT_DIR").expect("cargo sets this")).join("multi_byte.rs");
+    std::fs::write(&target, out).unwrap_or_else(|e| panic!("{}: {e}", target.display()));
+}
+
+/// `values` as the elements of an array, sixteen a line.
+fn numbers(out: &mut String, values: &[u16]) {
+    for row in values.chunks(16) {
+        out.push_str("       ");
+        for value in row {
+            let _ = write!(out, " {value},");
+        }
+        out.push('\n');
+    }
 }
 
 /// `encodings.json` as `(heading, name, labels)` rows, read by the shape the

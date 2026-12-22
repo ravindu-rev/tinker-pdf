@@ -14,12 +14,12 @@
 mod epub_support;
 mod written_support;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use epub_support::typeface::Face;
 use tinker_pdf::{
-    CharBoxes, Document, LayoutMode, LayoutOptions, LayoutWarning, LineEnding, MultiByte,
-    PageBreak, SingleByte, TextClip, TextEncoding, TextOptions, TextRect,
+    CharBoxes, Document, LayoutMode, LayoutOptions, LayoutText, LayoutWarning, LineEnding,
+    MultiByte, PageBreak, SingleByte, TextClip, TextEncoding, TextOptions, TextRect,
 };
 use tinker_pdf_cos::build::{DocumentBuilder, Glyph, PlacedGlyph};
 
@@ -1042,9 +1042,10 @@ fn utf16(text: &str, order: fn(u16) -> [u8; 2]) -> Vec<u8> {
 /// writes each character's byte and a `?` for each it lacks that the
 /// transliteration tables give no replacement it holds, counted — the e
 /// acute in windows-1251 is its `e`, counted as transliterated, and a `?`
-/// where the tables are not asked; a
-/// multi-byte one is unavailable and writes nothing; and a page with no text
-/// is no bytes in any encoding. The labels are the Encoding Standard's.
+/// where the tables are not asked; a multi-byte one writes each character's
+/// bytes by the same rules, ISO-2022-JP's shifts in its row and none left open
+/// at its end; and a page with no text is no bytes in any encoding. The labels
+/// are the Encoding Standard's.
 #[test]
 fn the_layout_text_is_written_in_each_encoding() {
     let drawn = "caf\u{e9} \u{20AC}5 \u{2713} \u{416} ";
@@ -1186,29 +1187,77 @@ fn the_layout_text_is_written_in_each_encoding() {
         "the e acute, the check mark and U+1F600"
     );
 
-    // A multi-byte encoding is named, unavailable, and writes nothing.
-    assert_eq!(
-        TextEncoding::for_label("sjis"),
-        Some(TextEncoding::MultiByte(MultiByte::ShiftJis))
-    );
-    let refused = laid(TextEncoding::MultiByte(MultiByte::ShiftJis));
-    assert!(refused.bytes.is_empty());
-    assert_eq!(
-        refused.warnings,
-        [LayoutWarning::EncodingUnavailable { name: "Shift_JIS" }]
-    );
-    let refused = doc.layout_text(
-        0..2,
-        &LayoutOptions {
-            encoding: TextEncoding::MultiByte(MultiByte::Big5),
+    // A multi-byte encoding, by any of its labels: each character's bytes as
+    // its code chart gives them, the e acute its letter where the encoding
+    // lacks it, and a `?` for each it lacks that no table replaces.
+    for (label, multi, row, counts) in [
+        (
+            "gb18030",
+            MultiByte::Gb18030,
+            &b"caf\xA8\xA6 \xA2\xE35 \x81\x37\xBD\x37 \xA7\xA8 \x94\x39\xFC\x36\n"[..],
+            (0, 0),
+        ),
+        (
+            "gb2312",
+            MultiByte::Gbk,
+            b"caf\xA8\xA6 \x805 ? \xA7\xA8 ?\n",
+            (0, 2),
+        ),
+        (
+            "big5-hkscs",
+            MultiByte::Big5,
+            b"cafe \xA3\xE15 ? \xC7\xFA ?\n",
+            (1, 2),
+        ),
+        (
+            "euc-jp",
+            MultiByte::EucJp,
+            b"cafe ?5 ? \xA7\xA8 ?\n",
+            (1, 3),
+        ),
+        (
+            "iso-2022-jp",
+            MultiByte::Iso2022Jp,
+            b"cafe ?5 ? \x1B$B\x27\x28\x1B(B ?\n",
+            (1, 3),
+        ),
+        (
+            "sjis",
+            MultiByte::ShiftJis,
+            b"cafe ?5 ? \x84\x47 ?\n",
+            (1, 3),
+        ),
+        (
+            "ks_c_5601-1987",
+            MultiByte::EucKr,
+            b"cafe \xA2\xE65 ? \xAC\xA8 ?\n",
+            (1, 2),
+        ),
+    ] {
+        let encoding = TextEncoding::MultiByte(multi);
+        assert_eq!(TextEncoding::for_label(label), Some(encoding), "{label:?}");
+        let written = laid(encoding);
+        assert_eq!(written.bytes, row, "{label}");
+        assert_eq!(
+            (written.transliterated, written.unencodable),
+            counts,
+            "{label}"
+        );
+        assert!(written.warnings.is_empty(), "{label}");
+        // A document is one text: each page's rows and its form feed, and the
+        // empty page's form feed alone.
+        let options = LayoutOptions {
+            encoding,
             ..LayoutOptions::default()
-        },
-    );
-    assert!(refused.bytes.is_empty());
-    assert_eq!(
-        refused.warnings,
-        [LayoutWarning::EncodingUnavailable { name: "Big5" }]
-    );
+        };
+        assert_eq!(
+            doc.layout_text(0..2, &options).bytes,
+            [row, b"\x0C\x0C"].concat(),
+            "{label}"
+        );
+        let empty = doc.page(1).expect("a page").layout_text(&options);
+        assert_eq!(empty, LayoutText::default(), "{label}");
+    }
 
     // The rest of the labels.
     assert_eq!(TextEncoding::for_label("utf8"), Some(TextEncoding::Utf8));
@@ -1241,6 +1290,31 @@ fn vendored(path: &str) -> String {
         .join("..")
         .join(path);
     std::fs::read_to_string(&full).unwrap_or_else(|e| panic!("{}: {e}", full.display()))
+}
+
+/// The code points a multi-byte encoding's encoder in the Encoding Standard
+/// has bytes for past ASCII, read here from the vendored indexes: those its
+/// index maps — Big5's past the Hong Kong extensions, which its encoder writes
+/// none of — and those the encoder names itself; or `None` for gb18030, which
+/// has them for every character but U+E5E5.
+fn multi_byte_codes(encoding: MultiByte) -> Option<BTreeSet<u32>> {
+    let name = match encoding {
+        MultiByte::Gb18030 => return None,
+        MultiByte::Gbk => "gb18030",
+        MultiByte::Big5 => "big5",
+        MultiByte::EucKr => "euc-kr",
+        _ => "jis0208",
+    };
+    let first = if encoding == MultiByte::Big5 { 5024 } else { 0 };
+    let mut codes: BTreeSet<u32> = index_rows(name)
+        .into_iter()
+        .filter(|&(pointer, _)| pointer >= first)
+        .map(|(_, code)| code)
+        .collect();
+    if name == "jis0208" {
+        codes.extend((0xFF61..=0xFF9F).chain([0xA5, 0x203E, 0x2212]));
+    }
+    Some(codes)
 }
 
 /// What `UnicodeData.txt` says of a code point, read here from the vendored
@@ -1349,19 +1423,13 @@ fn latin_ascii() -> BTreeMap<char, String> {
     rules
 }
 
-/// A single-byte encoding's index, read here from the vendored file the
-/// Encoding Standard publishes — ISO-8859-8-I reads ISO-8859-8's — as each
-/// code point it maps with the first pointer that maps to it.
-fn single_byte_index(encoding: SingleByte) -> BTreeMap<u32, u32> {
-    let name = match encoding.name() {
-        "ISO-8859-8-I" => "ISO-8859-8",
-        other => other,
-    };
+/// The rows of one of the Encoding Standard's indexes, read here from the
+/// vendored file it publishes: each a pointer and the code point it maps to.
+fn index_rows(name: &str) -> Vec<(u32, u32)> {
     let text = vendored(&format!(
-        "tinker-pdf-xml/data/encoding-indexes/index-{}.txt",
-        name.to_ascii_lowercase()
+        "tinker-pdf-xml/data/encoding-indexes/index-{name}.txt"
     ));
-    let mut first = BTreeMap::new();
+    let mut rows = Vec::new();
     for line in text.lines().map(str::trim) {
         if line.is_empty() || line.starts_with('#') {
             continue;
@@ -1376,9 +1444,82 @@ fn single_byte_index(encoding: SingleByte) -> BTreeMap<u32, u32> {
             .and_then(|c| c.trim().strip_prefix("0x"))
             .and_then(|hex| u32::from_str_radix(hex, 16).ok())
             .expect("a code point");
+        rows.push((pointer, code));
+    }
+    rows
+}
+
+/// A single-byte encoding's index — ISO-8859-8-I reads ISO-8859-8's — as each
+/// code point it maps with the first pointer that maps to it.
+fn single_byte_index(encoding: SingleByte) -> BTreeMap<u32, u32> {
+    let name = match encoding.name() {
+        "ISO-8859-8-I" => "ISO-8859-8",
+        other => other,
+    };
+    let mut first = BTreeMap::new();
+    for (pointer, code) in index_rows(&name.to_ascii_lowercase()) {
         first.entry(code).or_insert(pointer);
     }
     first
+}
+
+/// Whether an encoding holds a code point.
+type Holds = Box<dyn Fn(u32) -> bool>;
+
+/// The bytes an encoding writes of a text whose every character it holds.
+type Bytes = Box<dyn Fn(&str) -> Vec<u8>>;
+
+/// An encoding and what it holds and writes, by the published tables as this
+/// test reads them.
+struct Encoder {
+    encoding: TextEncoding,
+    holds: Holds,
+    bytes: Bytes,
+}
+
+/// The twenty-eight single-byte encodings, each character its index's byte,
+/// and the seven multi-byte ones, written by their own encoder, which
+/// `tinker-pdf-xml`'s `encode_indexes.rs` holds to the published indexes.
+fn encoders() -> Vec<Encoder> {
+    let single = SingleByte::ALL.into_iter().map(|encoding| {
+        let index = std::rc::Rc::new(single_byte_index(encoding));
+        let byte = move |c: u32| -> Option<u8> {
+            if c < 0x80 {
+                u8::try_from(c).ok()
+            } else {
+                index.get(&c).and_then(|p| u8::try_from(p + 0x80).ok())
+            }
+        };
+        let of = byte.clone();
+        Encoder {
+            encoding: TextEncoding::SingleByte(encoding),
+            holds: Box::new(move |c| byte(c).is_some()),
+            bytes: Box::new(move |text| {
+                text.chars()
+                    .map(|c| of(u32::from(c)).expect("the encoding holds it"))
+                    .collect()
+            }),
+        }
+    });
+    let multi = MultiByte::ALL.into_iter().map(|encoding| {
+        let codes = multi_byte_codes(encoding);
+        Encoder {
+            encoding: TextEncoding::MultiByte(encoding),
+            holds: Box::new(move |c| {
+                c < 0x80
+                    || match &codes {
+                        Some(codes) => codes.contains(&c),
+                        None => c != 0xE5E5,
+                    }
+            }),
+            bytes: Box::new(move |text| {
+                let (bytes, lacked) = encoding.encode(text);
+                assert_eq!(lacked, 0, "{}: {text:?}", encoding.name());
+                bytes
+            }),
+        }
+    });
+    single.chain(multi).collect()
 }
 
 /// The characters of the transliterated page's one row, in the order drawn:
@@ -1396,11 +1537,12 @@ const TRANSLITERATED: &str = "a\u{E9}\u{151}\u{FB01}\u{B2}\u{2026}\u{1C4}\u{BD}\
 
 /// **Characters an encoding lacks are transliterated by the table.** A built
 /// page whose one row holds the characters [`TRANSLITERATED`] lists is
-/// written in each of the twenty-eight single-byte encodings, and each
-/// character comes out as the design computes it here from the vendored
-/// files — `UnicodeData.txt`'s decompositions and categories, the
-/// `Latin-ASCII` rules and the encoding's index, each read by this test: its
-/// own byte where the encoding holds it; otherwise its full decomposition a
+/// written in each of the twenty-eight single-byte encodings and the seven
+/// multi-byte ones, and each character comes out as the design computes it
+/// here from the vendored files — `UnicodeData.txt`'s decompositions and
+/// categories, the `Latin-ASCII` rules and the encoding's index, each read by
+/// this test: its own bytes where the encoding holds it; otherwise its full
+/// decomposition a
 /// character at a time, one the encoding holds kept, a mark dropped and any
 /// other replaced by its rule where every character of it is held, in that
 /// encoding's bytes and counted as transliterated; and `?`, counted as
@@ -1462,58 +1604,59 @@ fn characters_an_encoding_lacks_are_transliterated_by_the_table() {
     );
 
     let (mut transliterated, mut unencodable) = (0, 0);
-    for encoding in SingleByte::ALL {
-        let index = single_byte_index(encoding);
-        let byte = |c: u32| -> Option<u8> {
-            if c < 0x80 {
-                u8::try_from(c).ok()
-            } else {
-                index.get(&c).and_then(|p| u8::try_from(p + 0x80).ok())
-            }
-        };
+    let encoders = encoders();
+    assert_eq!(encoders.len(), 28 + 7);
+    for Encoder {
+        encoding,
+        holds,
+        bytes,
+    } in &encoders
+    {
         // The design's transliteration, over the tables as read here.
-        let replaced = |c: char| -> Option<Vec<u8>> {
-            let mut out = Vec::new();
+        let replaced = |c: char| -> Option<String> {
+            let mut out = String::new();
             for part in ucd.decomposed(u32::from(c)) {
-                if let Some(b) = byte(part) {
-                    out.push(b);
+                let part_c = char::from_u32(part)?;
+                if holds(part) {
+                    out.push(part_c);
                 } else if !ucd.mark(part) {
-                    let rule = char::from_u32(part).and_then(|part| rules.get(&part))?;
-                    let written: Option<Vec<u8>> =
-                        rule.chars().map(|r| byte(u32::from(r))).collect();
-                    out.extend(written?);
+                    let rule = rules.get(&part_c)?;
+                    if !rule.chars().all(|r| holds(u32::from(r))) {
+                        return None;
+                    }
+                    out.push_str(rule);
                 }
             }
             (!out.is_empty()).then_some(out)
         };
-        let mut want = Vec::new();
-        let mut untried = Vec::new();
+        let mut want = String::new();
+        let mut untried = String::new();
         let (mut given, mut lacked) = (0, 0);
         for c in TRANSLITERATED.chars() {
-            if let Some(b) = byte(u32::from(c)) {
-                want.push(b);
-                untried.push(b);
+            if holds(u32::from(c)) {
+                want.push(c);
+                untried.push(c);
                 continue;
             }
-            untried.push(b'?');
+            untried.push('?');
             match replaced(c) {
-                Some(bytes) => {
-                    want.extend(bytes);
+                Some(text) => {
+                    want.push_str(&text);
                     given += 1;
                 }
                 None => {
-                    want.push(b'?');
+                    want.push('?');
                     lacked += 1;
                 }
             }
         }
-        want.push(b'\n');
-        untried.push(b'\n');
+        want.push('\n');
+        untried.push('\n');
         let laid = page.layout_text(&LayoutOptions {
-            encoding: TextEncoding::SingleByte(encoding),
+            encoding: *encoding,
             ..LayoutOptions::default()
         });
-        assert_eq!(laid.bytes, want, "{}", encoding.name());
+        assert_eq!(laid.bytes, bytes(&want), "{}", encoding.name());
         assert_eq!(
             (laid.transliterated, laid.unencodable),
             (given, lacked),
@@ -1522,11 +1665,11 @@ fn characters_an_encoding_lacks_are_transliterated_by_the_table() {
         );
         assert!(laid.warnings.is_empty(), "{:?}", laid.warnings);
         let not_asked = page.layout_text(&LayoutOptions {
-            encoding: TextEncoding::SingleByte(encoding),
+            encoding: *encoding,
             transliterate: false,
             ..LayoutOptions::default()
         });
-        assert_eq!(not_asked.bytes, untried, "{}", encoding.name());
+        assert_eq!(not_asked.bytes, bytes(&untried), "{}", encoding.name());
         assert_eq!(
             (not_asked.transliterated, not_asked.unencodable),
             (0, given + lacked),

@@ -2044,18 +2044,21 @@ the Unicode Standard neither requires nor recommends for UTF-8 (§3.9, D92);
 `Utf16Le` and `Utf16Be`, UTF-16 in that byte order after the byte-order mark
 U+FEFF in it (§3.9, D91, and §3.10's encoding scheme with its mark), so an
 unlabelled file says its own order — once, at the start of a document's text;
-and `SingleByte(…)`, the Encoding Standard's twenty-eight, through §9's
+`SingleByte(…)`, the Encoding Standard's twenty-eight, through §9's
 single-byte encoder over the indexes `tinker-pdf-xml` vendors and compiles —
 an ASCII code point is its byte and any other the first index pointer that
 maps to it plus 0x80, the arithmetic `SingleByte::char` decodes by,
-`SingleByte::encode` (`tinker_pdf_xml::encoding`). A character a single-byte
-encoding lacks is transliterated where `LayoutOptions::transliterate` asks,
-as it does by default, and is otherwise, or where no replacement is found,
-written as `?`, which every one of them maps to itself, and counted in
-`LayoutText::unencodable`. `MultiByte(…)` — gb18030, GBK, Big5,
-EUC-JP, ISO-2022-JP, Shift_JIS, EUC-KR — is answered
-`LayoutWarning::EncodingUnavailable { name }` and no bytes, never approximated
-by a single-byte one: this build carries none of their indexes. An empty
+`SingleByte::encode` (`tinker_pdf_xml::encoding`); and `MultiByte(…)` —
+gb18030, GBK, Big5, EUC-JP, ISO-2022-JP, Shift_JIS, EUC-KR — through §10 to
+§13's encoders over the indexes vendored beside them, `MultiByte::encode`: an
+ASCII code point is its byte and any other the two bytes its pointer makes by
+the encoding's arithmetic, or gb18030's four from its ranges, half-width
+katakana, the yen sign and the overline as each Japanese encoding places them,
+and ISO-2022-JP's escape sequences where the text changes character set, the
+last back to ASCII. A character an encoding lacks is transliterated where
+`LayoutOptions::transliterate` asks, as it does by default, and is otherwise,
+or where no replacement is found, written as `?`, which every one of them maps
+to itself, and counted in `LayoutText::unencodable`. An empty
 text is no bytes in every encoding. `TextEncoding::for_label` is the Encoding
 Standard's §4.2 lookup (`tinker_pdf_xml::encoding::lookup`): ASCII white space
 trimmed and case ignored, `iso-8859-1`, `latin1`, `ascii` and `us-ascii`
@@ -3035,7 +3038,6 @@ crate has an API of its own; see [architecture](../architecture.md).
 | Which namespace a type lands in after a **bare-name** `/RoleMapNS` value, or after the global `/RoleMap` moves a type that named a namespace | `StructElement::standard_namespace` is `None` | the Arlington model permits the bare name and the errata quote only the `[type ns]` pair and the global map's use for elements in no namespace; neither says which namespace either result is in, and `None` is that, said rather than guessed. The type itself is still resolved | ISO 32000-2 14.8.6.2 |
 | Table attributes reached through an element's `/C` and the root's `/ClassMap` | — | `StructElement::table` reads the `/Table` owner's attribute objects in `/A` only; 14.7.6.2's classes are a second source of the same attributes that no writer here emits for a table, so it is named rather than half-read. A Layout `/WritingMode` is read through both (declared direction, above) | 14.7.6.2 |
 | A written link that wraps across lines as **one** annotation with `/QuadPoints` | — | `PageBuilder::link` takes one rectangle, so a wrapped link is one annotation per rectangle, each an `/OBJR` of the one `/Link` element — which ISO 32000-1 14.8.4.4.2 permits ("one or more link annotations") and which the PDF Association's approved erratum 133 to ISO 32000-2 replaces, for a 2.0 document, with a single `/OBJR` to one annotation whose `/QuadPoints` mark each line | 14.8.4.4.2; ISO 32000-2 14.8.4.7.3 |
-| Layout text in a multi-byte encoding — gb18030, GBK, Big5, EUC-JP, ISO-2022-JP, Shift_JIS, EUC-KR | `LayoutWarning::EncodingUnavailable { name }` | no bytes rather than the text in another encoding: the Encoding Standard's multi-byte indexes are not vendored, so no encoder for them exists | [ROADMAP](../ROADMAP.md) FT-19.7 |
 
 The rendering side of a hidden layer is reported too —
 `RenderWarning::HiddenOptionalContent { layer }` names which layer was not
@@ -3367,12 +3369,14 @@ refusing what is not four finite numbers.
 accented letter, the euro sign, a check mark, a Cyrillic letter and a
 character past U+FFFF to the bytes the test builds in UTF-8 and in both UTF-16
 forms, the byte-order mark first and once a document, a single-byte encoding
-to each character's byte and a counted `?` or its counted transliteration, a
-multi-byte one to no bytes and its warning, and the labels to the standard's.
+to each character's byte and a counted `?` or its counted transliteration,
+each of the seven multi-byte ones to the same row in its code chart's bytes,
+and the labels to the standard's.
 `characters_an_encoding_lacks_are_transliterated_by_the_table` writes a row of
 accented letters, ligatures, compatibility characters, letters and
 punctuation `Latin-ASCII` replaces and characters neither table replaces in
-each of the twenty-eight single-byte encodings and holds every character to
+each of the twenty-eight single-byte encodings and the seven multi-byte ones
+and holds every character to
 the design's transliteration computed in the test from the vendored files —
 `UnicodeData.txt`, `Latin-ASCII.xml` and the encoding's index, each read
 there — with both counts, and to `?` for each character an encoding lacks
@@ -3384,7 +3388,13 @@ time.
 `every_single_byte_index_encodes_as_published` reads each vendored
 `index-*.txt` itself and holds every single-byte encoding to it: each code
 point the index maps encodes to its first pointer plus 0x80, ASCII to itself,
-and every other code point is unencodable. `crates/tinker-pdf-content/src/layout_text.rs`'s unit tests
+and every other code point is unencodable; its
+`every_multi_byte_index_encodes_as_published` reads the multi-byte indexes the
+same way and holds every code point of the two planes they map, in each of the
+seven encodings, to the bytes the standard's arithmetic makes of the pointer
+its encoder takes, or to being unencodable. `encoding.rs`'s unit tests hold a
+word in each to its code chart's bytes and ISO-2022-JP's shifts to the
+standard's encoder's. `crates/tinker-pdf-content/src/layout_text.rs`'s unit tests
 hold the width tables to their files, the axes, the pitch, the leading, the
 segments, the caps, a diagonal line left out and the order a segment is
 written in on hand-built pages,

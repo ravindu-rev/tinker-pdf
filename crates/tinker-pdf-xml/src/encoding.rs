@@ -1,11 +1,12 @@
-//! The WHATWG Encoding Standard's labels, and its single-byte decoders and
-//! encoders.
+//! The WHATWG Encoding Standard's labels, its single-byte decoders and
+//! encoders, and its multi-byte encoders.
 //!
-//! Three jobs, all of them tables: which encoding a label names (§4.2's *get
+//! Four jobs, all of them tables: which encoding a label names (§4.2's *get
 //! an encoding*), what each byte of a single-byte encoding is (§9's *single-
-//! byte decoder* over the encoding's index), and which byte a character is in
-//! one (§9's *single-byte encoder*, the same index read backwards). Both
-//! tables are vendored verbatim from `whatwg/encoding` under
+//! byte decoder* over the encoding's index), which byte a character is in
+//! one (§9's *single-byte encoder*, the same index read backwards), and which
+//! bytes one is in a multi-byte encoding (§10 to §13's encoders over theirs).
+//! The tables are vendored verbatim from `whatwg/encoding` under
 //! `data/encoding-indexes` and compiled by `build.rs`; nothing under `data/`
 //! is opened at run time.
 //!
@@ -17,19 +18,27 @@
 //! C1 control ISO 8859-1 puts there. A reader that took the label at its word
 //! would set every such byte as an invisible control.
 //!
-//! **Only the single-byte encodings decode and encode.** The multi-byte ones —
-//! GBK, gb18030, Big5, EUC-JP, ISO-2022-JP, Shift_JIS, EUC-KR — are labels
-//! this module recognises and a caller is told it does not decode
-//! ([`Label::Unsupported`], whose name [`MultiByte::named`] reads), because
-//! each is a state machine over an index of thousands of rows and none of
-//! them is what the rows that asked for this module (FB2 in `windows-1251`
-//! and `koi8-r`, HTML's windows-1252 default) need.
+//! **Only the single-byte encodings decode.** The multi-byte ones — GBK,
+//! gb18030, Big5, EUC-JP, ISO-2022-JP, Shift_JIS, EUC-KR — are labels this
+//! module recognises and a caller is told it does not decode
+//! ([`Label::Unsupported`], whose name [`MultiByte::named`] reads): it writes
+//! them ([`MultiByte::encode`]), which layout text asks for, and reads none.
 //!
 //! Decoding cannot expand: one byte in is one `char` out, three bytes of UTF-8
 //! at most, and an unmapped byte is U+FFFD — the standard's own *replacement*
 //! error mode — counted so the caller can say how many there were.
+//!
+//! **Encoding goes by the standard's own choice of pointer.** An index may map
+//! several pointers to one character, and the encoders do not all take the
+//! first: Shift_JIS passes over NEC's selection of IBM's extensions, and Big5
+//! passes over the Hong Kong extensions its decoder reads and takes the last
+//! pointer of six characters (§5). gb18030 writes every character but one, by
+//! its index or by arithmetic from its ranges, and GBK what its index holds.
+//! A character costs a binary search of its index and is at most five bytes:
+//! gb18030's four, or ISO-2022-JP's two after an escape sequence of three.
 
 include!(concat!(env!("OUT_DIR"), "/single_byte.rs"));
+include!(concat!(env!("OUT_DIR"), "/multi_byte.rs"));
 
 /// One of the Encoding Standard's single-byte encodings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -201,8 +210,9 @@ impl SingleByte {
 static EMPTY: [u16; 128] = [0; 128];
 
 /// One of the Encoding Standard's multi-byte encodings, which this crate
-/// recognises by its labels and neither decodes nor encodes: [`lookup`]
-/// answers [`Label::Unsupported`] with the name [`MultiByte::name`] gives.
+/// writes and does not read: [`lookup`] answers its labels
+/// [`Label::Unsupported`] with the name [`MultiByte::name`] gives, and
+/// [`MultiByte::encode`] is the standard's encoder for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum MultiByte {
@@ -248,6 +258,280 @@ impl MultiByte {
     pub fn named(name: &str) -> Option<MultiByte> {
         MultiByte::ALL.into_iter().find(|m| m.name() == name)
     }
+
+    /// Whether the encoding has bytes for `c`. gb18030 has them for every
+    /// character but the private use U+E5E5; ISO-2022-JP has none for
+    /// U+000E, U+000F and U+001B, which are its own shifts.
+    #[must_use]
+    pub fn holds(self, c: char) -> bool {
+        self.written(u32::from(c)).is_some()
+    }
+
+    /// `text` in this encoding, by the standard's encoder for it, each
+    /// character the encoding lacks written as `?`, and how many there were.
+    ///
+    /// ISO-2022-JP writes the escape sequence of a character's set where the
+    /// one before it was in another, and ends in ASCII, as the standard's
+    /// encoder does; the others write each character by itself.
+    #[must_use]
+    pub fn encode(self, text: &str) -> (Vec<u8>, usize) {
+        let mut out = Vec::with_capacity(text.len());
+        let mut lacked = 0;
+        let mut set = Iso2022Set::Ascii;
+        for c in text.chars() {
+            let mut code = u32::from(c);
+            let written = self.written(code).unwrap_or_else(|| {
+                lacked += 1;
+                code = u32::from(b'?');
+                Written::One(b'?')
+            });
+            if self == MultiByte::Iso2022Jp {
+                let next = set.after(code);
+                if next != set {
+                    out.extend_from_slice(next.escape());
+                    set = next;
+                }
+            }
+            out.extend_from_slice(written.bytes());
+        }
+        if set != Iso2022Set::Ascii {
+            out.extend_from_slice(Iso2022Set::Ascii.escape());
+        }
+        (out, lacked)
+    }
+
+    /// `code`'s bytes in this encoding, or `None` where it lacks it: §10 to
+    /// §13's encoders, each step of them but ISO-2022-JP's state, which is
+    /// [`Iso2022Set`]'s.
+    fn written(self, code: u32) -> Option<Written> {
+        if let Ok(ascii @ 0..=0x7F) = u8::try_from(code) {
+            // Shift out, shift in and escape are how ISO-2022-JP writes its
+            // sets, so its text holds none of them.
+            let shift = matches!(ascii, 0x0E | 0x0F | 0x1B);
+            return (self != MultiByte::Iso2022Jp || !shift).then_some(Written::One(ascii));
+        }
+        match self {
+            MultiByte::Gbk if code == 0x20AC => Some(Written::One(0x80)),
+            MultiByte::Gbk => gb18030_two(code),
+            MultiByte::Gb18030 => gb18030_two(code).or_else(|| gb18030_four(code)),
+            MultiByte::Big5 => {
+                let pointer = big5_pointer(code)?;
+                let trail = pointer % 157;
+                let offset = if trail < 0x3F { 0x40 } else { 0x62 };
+                Written::two(pointer / 157 + 0x81, trail + offset)
+            }
+            MultiByte::EucKr => {
+                let pointer = EUC_KR.pointers(code).first()?;
+                Written::two(pointer / 190 + 0x81, pointer % 190 + 0x41)
+            }
+            MultiByte::EucJp | MultiByte::ShiftJis | MultiByte::Iso2022Jp => self.japanese(code),
+        }
+    }
+
+    /// `code`, past ASCII, in one of the three Japanese encodings (§12): the
+    /// yen sign and the overline are the two places JIS X 0201's Roman set
+    /// parts from ASCII, half-width katakana is a byte of its own in two of
+    /// them and full-width in the third, the minus sign is the full-width
+    /// hyphen, and the rest index jis0208's.
+    fn japanese(self, code: u32) -> Option<Written> {
+        let katakana = code
+            .checked_sub(0xFF61)
+            .filter(|at| *at <= 0xFF9F - 0xFF61)
+            .and_then(|at| u8::try_from(at).ok());
+        let code = match (code, katakana) {
+            (0xA5, _) => return Some(Written::One(0x5C)),
+            (0x203E, _) => return Some(Written::One(0x7E)),
+            (0x80, _) if self == MultiByte::ShiftJis => return Some(Written::One(0x80)),
+            (_, Some(at)) => match self {
+                MultiByte::EucJp => return Some(Written::Two([0x8E, at + 0xA1])),
+                MultiByte::ShiftJis => return Some(Written::One(at + 0xA1)),
+                _ => *KATAKANA.get(usize::from(at))?,
+            },
+            (0x2212, _) => 0xFF0D,
+            _ => code,
+        };
+        let pointers = JIS0208.pointers(code);
+        if self == MultiByte::ShiftJis {
+            // §5's index Shift_JIS pointer.
+            let pointer = pointers.iter().find(|p| !(8272..=8835).contains(*p))?;
+            let (lead, trail) = (pointer / 188, pointer % 188);
+            let lead_offset = if lead < 0x1F { 0x81 } else { 0xC1 };
+            let offset = if trail < 0x3F { 0x40 } else { 0x41 };
+            return Written::two(lead + lead_offset, trail + offset);
+        }
+        let pointer = pointers.first()?;
+        let offset = if self == MultiByte::EucJp { 0xA1 } else { 0x21 };
+        Written::two(pointer / 94 + offset, pointer % 94 + offset)
+    }
+}
+
+/// A character's bytes in a multi-byte encoding.
+enum Written {
+    One(u8),
+    Two([u8; 2]),
+    Four([u8; 4]),
+}
+
+impl Written {
+    /// Two bytes, where both are bytes, as every pointer of an index gives.
+    fn two(lead: u16, trail: u16) -> Option<Written> {
+        Some(Written::Two([
+            u8::try_from(lead).ok()?,
+            u8::try_from(trail).ok()?,
+        ]))
+    }
+
+    fn bytes(&self) -> &[u8] {
+        match self {
+            Written::One(byte) => core::slice::from_ref(byte),
+            Written::Two(bytes) => bytes,
+            Written::Four(bytes) => bytes,
+        }
+    }
+}
+
+/// The set ISO-2022-JP's encoder has shifted to (§12.2's *ISO-2022-JP encoder
+/// state*).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Iso2022Set {
+    Ascii,
+    /// JIS X 0201's Roman set, ASCII but for U+005C and U+007E, whose places
+    /// hold the yen sign and the overline.
+    Roman,
+    Jis0208,
+}
+
+impl Iso2022Set {
+    /// The set `code` is written in after a character of this one: an ASCII
+    /// character stays in Roman where Roman holds it, as the standard's encoder
+    /// has it stay.
+    fn after(self, code: u32) -> Iso2022Set {
+        match code {
+            0xA5 | 0x203E => Iso2022Set::Roman,
+            0x5C | 0x7E => Iso2022Set::Ascii,
+            0..=0x7F if self == Iso2022Set::Roman => Iso2022Set::Roman,
+            0..=0x7F => Iso2022Set::Ascii,
+            _ => Iso2022Set::Jis0208,
+        }
+    }
+
+    /// The escape sequence that shifts to the set.
+    fn escape(self) -> &'static [u8] {
+        match self {
+            Iso2022Set::Ascii => b"\x1B(B",
+            Iso2022Set::Roman => b"\x1B(J",
+            Iso2022Set::Jis0208 => b"\x1B$B",
+        }
+    }
+}
+
+/// One of the standard's multi-byte indexes (§5): pointers, and the code point
+/// each maps to. `build.rs` compiles each from its file.
+struct Index {
+    /// The low sixteen bits of each pointer's code point, 0 for a pointer the
+    /// index does not map.
+    codes: &'static [u16],
+    /// Every pointer the index maps, in the order of its code point, and in
+    /// its own where several map to one.
+    order: &'static [u16],
+    /// How many of `order` map below U+10000. The rest map into plane 2, the
+    /// one plane past the first an index reaches.
+    basic: usize,
+}
+
+impl Index {
+    /// The pointers that map to `code`, the first first.
+    fn pointers(&self, code: u32) -> &'static [u16] {
+        let (plane, order) = if code < 0x1_0000 {
+            (0, self.order.get(..self.basic))
+        } else {
+            (0x2_0000, self.order.get(self.basic..))
+        };
+        let low = code
+            .checked_sub(plane)
+            .and_then(|low| u16::try_from(low).ok());
+        let (Some(order), Some(low)) = (order, low) else {
+            return &[];
+        };
+        let mapped = |pointer: u16| self.codes.get(usize::from(pointer)).copied();
+        let start = order.partition_point(|&pointer| mapped(pointer) < Some(low));
+        let from = order.get(start..).unwrap_or(&[]);
+        let count = from.partition_point(|&pointer| mapped(pointer) == Some(low));
+        from.get(..count).unwrap_or(&[])
+    }
+}
+
+/// §5's *index Big5 pointer*: past the Hong Kong extensions, which the encoder
+/// writes none of, the last pointer of six characters and the first of every
+/// other.
+fn big5_pointer(code: u32) -> Option<u16> {
+    let mut pointers = BIG5
+        .pointers(code)
+        .iter()
+        .copied()
+        .filter(|&pointer| pointer >= (0xA1 - 0x81) * 157);
+    match code {
+        0x2550 | 0x255E | 0x2561 | 0x256A | 0x5341 | 0x5345 => pointers.next_back(),
+        _ => pointers.next(),
+    }
+}
+
+/// The private use characters gb18030's encoder writes where GB18030-2005 put
+/// them, though its index gives those bytes to the characters Unicode has since
+/// assigned (§10.2's encoder's table).
+const GB18030_2005: [(u32, [u8; 2]); 18] = [
+    (0xE78D, [0xA6, 0xD9]),
+    (0xE78E, [0xA6, 0xDA]),
+    (0xE78F, [0xA6, 0xDB]),
+    (0xE790, [0xA6, 0xDC]),
+    (0xE791, [0xA6, 0xDD]),
+    (0xE792, [0xA6, 0xDE]),
+    (0xE793, [0xA6, 0xDF]),
+    (0xE794, [0xA6, 0xEC]),
+    (0xE795, [0xA6, 0xED]),
+    (0xE796, [0xA6, 0xF3]),
+    (0xE81E, [0xFE, 0x59]),
+    (0xE826, [0xFE, 0x61]),
+    (0xE82B, [0xFE, 0x66]),
+    (0xE82C, [0xFE, 0x67]),
+    (0xE832, [0xFE, 0x6D]),
+    (0xE843, [0xFE, 0x7E]),
+    (0xE854, [0xFE, 0x90]),
+    (0xE864, [0xFE, 0xA0]),
+];
+
+/// `code`'s two bytes in GBK and gb18030, from the table above or the index.
+fn gb18030_two(code: u32) -> Option<Written> {
+    if let Some((_, bytes)) = GB18030_2005.iter().find(|(from, _)| *from == code) {
+        return Some(Written::Two(*bytes));
+    }
+    let pointer = GB18030.pointers(code).first()?;
+    let trail = pointer % 190;
+    let offset = if trail < 0x3F { 0x40 } else { 0x41 };
+    Written::two(pointer / 190 + 0x81, trail + offset)
+}
+
+/// `code`'s four bytes in gb18030, by §5's *index gb18030 ranges pointer*:
+/// every character its index lacks but U+E5E5, whose two bytes the index gives
+/// to U+3000.
+fn gb18030_four(code: u32) -> Option<Written> {
+    let pointer = match code {
+        0xE5E5 => return None,
+        0xE7C7 => 7457,
+        _ => {
+            let past = GB18030_RANGES.partition_point(|&(_, start)| start <= code);
+            let (pointer, start) = GB18030_RANGES.get(past.checked_sub(1)?)?;
+            pointer + (code - start)
+        }
+    };
+    // Four digits, the second and the last of ten, the third of 126.
+    let digit = |value: u32, offset: u32| u8::try_from(value + offset).ok();
+    Some(Written::Four([
+        digit(pointer / 12_600, 0x81)?,
+        digit(pointer / 1_260 % 10, 0x30)?,
+        digit(pointer / 10 % 126, 0x81)?,
+        digit(pointer % 10, 0x30)?,
+    ]))
 }
 
 /// What a label names.
@@ -379,6 +663,91 @@ mod tests {
         assert_eq!(SingleByte::Windows1252.encode('\u{5E9}'), None);
         assert_eq!(SingleByte::Windows1251.encode('\u{416}'), Some(0xC6));
         assert_eq!(SingleByte::Koi8R.encode('\u{416}'), Some(0xF6));
+    }
+
+    /// A word in each multi-byte encoding, against the bytes its code chart
+    /// gives it — written out by hand rather than by running an encoder — and
+    /// a character each lacks as a `?`, counted. gb18030 lacks one alone.
+    #[test]
+    fn a_word_is_written_in_each_multi_byte_encoding() {
+        for (multi, text, bytes, lacked) in [
+            (
+                MultiByte::Gbk,
+                "汉字 €\u{F4}",
+                &b"\xBA\xBA\xD7\xD6 \x80?"[..],
+                1,
+            ),
+            (
+                MultiByte::Gb18030,
+                "汉字 €\u{F4}\u{1F600}\u{E5E5}",
+                b"\xBA\xBA\xD7\xD6 \xA2\xE3\x81\x30\x8B\x30\x94\x39\xFC\x36?",
+                1,
+            ),
+            (MultiByte::Big5, "漢字 é", b"\xBA\x7E\xA6\x72 ?", 1),
+            (
+                MultiByte::EucJp,
+                "漢字カナｶﾅ é",
+                b"\xB4\xC1\xBB\xFA\xA5\xAB\xA5\xCA\x8E\xB6\x8E\xC5 ?",
+                1,
+            ),
+            (
+                MultiByte::ShiftJis,
+                "漢字カナｶﾅ é",
+                b"\x8A\xBF\x8E\x9A\x83\x4A\x83\x69\xB6\xC5 ?",
+                1,
+            ),
+            (
+                MultiByte::Iso2022Jp,
+                "漢字カナｶﾅ é",
+                b"\x1B$B\x34\x41\x3B\x7A\x25\x2B\x25\x4A\x25\x2B\x25\x4A\x1B(B ?",
+                1,
+            ),
+            (MultiByte::EucKr, "한글 é", b"\xC7\xD1\xB1\xDB ?", 1),
+        ] {
+            assert_eq!(
+                multi.encode(text),
+                (bytes.to_vec(), lacked),
+                "{}",
+                multi.name()
+            );
+            assert_eq!(multi.encode(""), (Vec::new(), 0), "{}", multi.name());
+            assert!(multi.holds('?') && multi.holds('\n') && !multi.holds('\u{E5E5}'));
+        }
+    }
+
+    /// ISO-2022-JP shifts between its sets as the standard's encoder does: its
+    /// published example, the yen sign alone, shifts to Roman and back; an
+    /// ASCII letter after it stays in Roman, a tilde, which Roman lacks, does
+    /// not; a line feed after a kanji is ASCII's; a character the encoding
+    /// lacks is a `?` in the set an ASCII character would take there; and its
+    /// own shifts, as text, are lacked.
+    #[test]
+    fn iso_2022_jp_shifts_between_its_sets() {
+        let encode = |text: &str| MultiByte::Iso2022Jp.encode(text);
+        assert_eq!(encode("\u{A5}"), (b"\x1B(J\x5C\x1B(B".to_vec(), 0));
+        assert_eq!(
+            encode("a\u{A5}b\u{203E}c~\\d"),
+            (b"a\x1B(J\x5Cb\x7Ec\x1B(B~\\d".to_vec(), 0)
+        );
+        assert_eq!(
+            encode("漢\n漢\u{A5}漢"),
+            (
+                b"\x1B$B\x34\x41\x1B(B\n\x1B$B\x34\x41\x1B(J\x5C\x1B$B\x34\x41\x1B(B".to_vec(),
+                0
+            )
+        );
+        assert_eq!(
+            encode("漢é\u{A5}é漢"),
+            (
+                b"\x1B$B\x34\x41\x1B(B?\x1B(J\x5C?\x1B$B\x34\x41\x1B(B".to_vec(),
+                2
+            )
+        );
+        assert_eq!(encode("a\u{E}\u{F}\u{1B}(J"), (b"a???(J".to_vec(), 3));
+        assert_eq!(
+            MultiByte::EucJp.encode("\u{E}\u{F}\u{1B}"),
+            (b"\x0E\x0F\x1B".to_vec(), 0)
+        );
     }
 
     /// The seven multi-byte encodings are found by the names `lookup` gives
