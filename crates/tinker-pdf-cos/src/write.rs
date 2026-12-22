@@ -937,6 +937,12 @@ pub(crate) fn maybe_compress(
         return data.to_vec();
     }
 
+    // 7.3.8.2: `/DecodeParms` are the parameters of the filters `/Filter`
+    // names. This stream named none, so any it carries described nothing, and
+    // left beside the filter written here they would be read as its own.
+    if dict.contains_key(Name::DECODE_PARMS) {
+        *dict = crate::edit::without(dict, Name::DECODE_PARMS);
+    }
     let flate = names.intern(b"FlateDecode");
     dict.insert(Name::FILTER, Object::Name(flate));
     packed
@@ -2583,6 +2589,48 @@ mod tests {
         let mut dct = Dict::new();
         dct.insert(Name::FILTER, Object::Name(table.intern(b"DCTDecode")));
         assert_eq!(maybe_compress(&data, &mut dct, &table, true), data);
+    }
+
+    /// **Parameters that belong to no filter are not left for the one the
+    /// writer adds** (7.3.8.2). A stream with a predictor in its
+    /// `/DecodeParms` and no `/Filter` is its bytes as they stand; compressed
+    /// with the predictor kept, it would read back as rows nothing had
+    /// predicted. A write that does not compress it says what it was given.
+    #[test]
+    fn parameters_of_no_filter_are_not_left_for_the_writers_own() {
+        let table = names();
+        let (mut objects, trailer) = a_set_of_streams(1, &table);
+        let data: Vec<u8> = b"0 0 m 100 100 l S ".repeat(40);
+        let mut parms = Dict::new();
+        parms.insert(table.intern(b"Predictor"), Object::Int(12));
+        parms.insert(table.intern(b"Columns"), Object::Int(4));
+        let mut dict = Dict::new();
+        dict.insert(Name::DECODE_PARMS, Object::Dict(parms));
+        objects.insert_stream(
+            2,
+            StreamData {
+                dict,
+                data: data.clone(),
+            },
+        );
+        for compress in [false, true] {
+            let options = WriteOptions {
+                compress,
+                ..WriteOptions::default()
+            };
+            let bytes = rewrite(&objects, &trailer, &options, &table);
+            crate::written_support::authored("a stream with parameters and no filter", &bytes);
+            let doc = crate::CosDocument::open(bytes).expect("it opens");
+            let stream = doc.get(ObjRef::new(2, 0)).expect("the stream");
+            let dict = stream.as_stream().expect("a stream").dict.clone();
+            assert_eq!(dict.contains_key(Name::FILTER), compress);
+            assert_eq!(dict.contains_key(Name::DECODE_PARMS), !compress);
+            assert_eq!(
+                doc.stream_decoded(ObjRef::new(2, 0)).ok(),
+                Some(data.clone()),
+                "compress: {compress}"
+            );
+        }
     }
 
     /// A catalog, and `streams` streams of text that deflates, each its own,

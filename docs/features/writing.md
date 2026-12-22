@@ -120,7 +120,9 @@ project's own encoder and records `/FlateDecode`. Two hard rules: a stream
 that already declares a `/Filter` is handed through untouched — that is a
 contract, not an optimisation, since pass-through image data depends on its
 declared filter still describing its bytes — and a result no smaller than
-the input is discarded, so an already-compressed image never grows. A
+the input is discarded, so an already-compressed image never grows. A stream
+compressed here loses any `/DecodeParms` it carried: with no `/Filter` they
+described nothing (7.3.8.2), and would be read as the new filter's. A
 `/Type /Metadata` stream is never compressed at all: a packet scanner reads
 XMP from the raw bytes without decoding PDF filters, and ISO 19005 forbids a
 filter on one, so `compress` does not reach it — the editor's
