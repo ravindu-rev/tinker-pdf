@@ -1456,6 +1456,11 @@ pub(crate) fn matrix_operand(operands: &[Token]) -> Option<Matrix> {
     })
 }
 
+/// How many `q`s one stream holds open. One past them saves nothing, and the
+/// `Q` written for it then restores the state of the one before: a writer of
+/// content opens none there.
+pub const MAX_SAVED_STATES: usize = 64;
+
 /// How many operands an operator is handed, brackets counted: its last this
 /// many. A longer list — a stream with no operators, or a `TJ` of a few
 /// hundred pieces — loses its earliest, so a writer of content keeps each
@@ -2420,7 +2425,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
         match op {
             // 8.4.4 graphics state
             b"q" => {
-                if self.saved.len() < 64 {
+                if self.saved.len() < MAX_SAVED_STATES {
                     self.saved.push(self.gs.clone());
                     self.device.save_state();
                 }

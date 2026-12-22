@@ -207,7 +207,7 @@ impl fmt::Debug for Reader {
 
 /// The resources `page`'s content resolves its names in, as a render of it
 /// does.
-fn scope_of(shared: &Shared, page: &cos_pages::Page) -> Arc<PageResources> {
+pub(super) fn scope_of(shared: &Shared, page: &cos_pages::Page) -> Arc<PageResources> {
     let operation = Operation::new(shared.work.clone()).reporting_no_glyphs();
     Arc::new(PageResources::new_in(&shared.view, page, None, operation))
 }

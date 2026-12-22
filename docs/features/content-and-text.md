@@ -1143,8 +1143,10 @@ placement, since a form drawn twice draws under two states:
   recorder is handed at the same call, inside a transparency group as 11.6.6
   resets it (`an_objects_state_is_the_state_it_was_drawn_with`); its CTM from
   its own stream's frame; a run's text and line matrices before it and after,
-  and the one its first glyph is placed by; and the clip and the marked-content
-  scope it stands in, each linked to the one around it, with their operators.
+  and the one its first glyph is placed by; the clip and the marked-content
+  scope it stands in, each linked to the one around it, with their operators;
+  and how many `q`s are open round it, of the `MAX_SAVED_STATES` (64) one stream
+  may hold open.
 - **Its state knows the operators that made it** (`SetBy`): for each parameter
   the last operator in force to set it, put back by a `Q` with the parameter,
   the operator that chose a colour's space beside the one that chose the

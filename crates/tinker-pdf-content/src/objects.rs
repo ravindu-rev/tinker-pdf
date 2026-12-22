@@ -139,6 +139,9 @@ pub struct Object {
     /// The innermost marked-content scope it stands in, by its index in
     /// [`StreamObjects::scopes`].
     pub scope: Option<usize>,
+    /// How many `q`s are open where it is drawn, of at most
+    /// [`MAX_SAVED_STATES`](crate::MAX_SAVED_STATES).
+    pub saves: usize,
     /// Whether something drawn later begins at the current point this leaves.
     /// 8.5.2.1 has every path begin with `m` or `re`, so only a stream that
     /// breaks it does.
@@ -1387,6 +1390,7 @@ impl Frame {
             kind,
             state: Arc::clone(&self.now),
             scope: self.scope(),
+            saves: self.saved.len(),
             read_later: false,
         });
         Some(self.out.objects.len() - 1)
@@ -2741,6 +2745,8 @@ mod tests {
             ]
         );
         assert_eq!(read.page.gaps[1].saves, 1);
+        let saves: Vec<usize> = read.page.objects.iter().map(|o| o.saves).collect();
+        assert_eq!(saves, [1, 1, 1, 0]);
         assert_eq!(read.page.gaps[1].scope, None);
         let within = read.page.gaps[2].inside.expect("nothing outside `BT`");
         assert_eq!(within.object, Some(0));

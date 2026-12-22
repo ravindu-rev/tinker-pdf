@@ -148,14 +148,48 @@ impl DocumentEditor {
             return None;
         };
         let mut resources = self.effective_resources(&dict);
+        // What is copied onto the page keeps the numbers the file states.
+        let table = self.resource_table(&resources, self.intern(category));
+        let mut stated = Vec::new();
+        for (_, value) in resources.iter().chain(table.iter()) {
+            crate::write::long_reals(value, &mut stated);
+        }
+        let name = self.name_resource(&mut resources, category, prefix, object)?;
+        dict.insert(Name::RESOURCES, Object::Dict(resources));
+        self.put_among(reference, Object::Dict(dict), stated);
+        Some(name)
+    }
+
+    /// The `/Resources` the page `page` draws with, as this editor has it: its
+    /// own, or the nearest ancestor's (7.7.3.4). A copy, whichever it is of.
+    ///
+    /// `None` for an object that is no dictionary.
+    #[must_use]
+    pub fn page_resources(&self, page: ObjRef) -> Option<Dict> {
+        match DocumentEditor::get(self, page)? {
+            Object::Dict(dict) => Some(self.effective_resources(&dict)),
+            _ => None,
+        }
+    }
+
+    /// Puts `object` into `category` of `resources`, a resource dictionary its
+    /// caller goes on to write, under a name the category does not use, and
+    /// returns the name: what [`DocumentEditor::add_resource`] does to a page's,
+    /// for a caller that decides several things before it writes any of them.
+    ///
+    /// Returns `None`, changing nothing, for an empty `category`.
+    pub fn name_resource(
+        &self,
+        resources: &mut Dict,
+        category: &[u8],
+        prefix: &[u8],
+        object: Object,
+    ) -> Option<Vec<u8>> {
+        if category.is_empty() {
+            return None;
+        }
         let category_key = self.intern(category);
-        let mut table = match resources.get(category_key) {
-            Some(value) => Resolve::resolve(self, value)
-                .as_dict()
-                .cloned()
-                .unwrap_or_default(),
-            None => Dict::new(),
-        };
+        let mut table = self.resource_table(resources, category_key);
 
         // A table of `len` entries can hold at most `len` of the candidates,
         // so one of the first `len + 1` is free.
@@ -169,16 +203,21 @@ impl DocumentEditor {
             }
         }
         let name = name?;
-        // What is copied onto the page keeps the numbers the file states.
-        let mut stated = Vec::new();
-        for (_, value) in resources.iter().chain(table.iter()) {
-            crate::write::long_reals(value, &mut stated);
-        }
         table.insert(self.intern(&name), object);
         resources.insert(category_key, Object::Dict(table));
-        dict.insert(Name::RESOURCES, Object::Dict(resources));
-        self.put_among(reference, Object::Dict(dict), stated);
         Some(name)
+    }
+
+    /// The dictionary `category` names in `resources`, wherever it stands;
+    /// empty where there is none.
+    fn resource_table(&self, resources: &Dict, category: Name) -> Dict {
+        match resources.get(category) {
+            Some(value) => Resolve::resolve(self, value)
+                .as_dict()
+                .cloned()
+                .unwrap_or_default(),
+            None => Dict::new(),
+        }
     }
 
     /// Draws the form XObject at `form` on page `page`, over or under what the
@@ -749,5 +788,32 @@ trailer\n<< /Size 5 /Root 1 0 R >>\n%%EOF\n",
         let second = editor.add_resource(0, b"XObject", b"Stamp", Object::Null);
         assert_eq!(first.as_deref(), Some(&b"Stamp0"[..]));
         assert_eq!(second.as_deref(), Some(&b"Stamp1"[..]));
+    }
+
+    /// A caller names several things in a copy of the page's resources before
+    /// it writes one: each past the names the page has and the ones named since,
+    /// and nothing of the document changed.
+    #[test]
+    fn a_resource_is_named_in_the_callers_copy() {
+        let (mut editor, _) = editor("");
+        let page = ObjRef::new(3, 0);
+        assert_eq!(editor.page_resources(page), Some(Dict::new()));
+        editor.add_resource(0, b"ExtGState", b"GS", Object::Null);
+        let revision = editor.revision();
+
+        let mut resources = editor.page_resources(page).expect("the page has them");
+        let mut named = |category: &[u8], object: i64| {
+            editor.name_resource(&mut resources, category, b"GS", Object::Int(object))
+        };
+        assert_eq!(named(b"ExtGState", 1).as_deref(), Some(&b"GS1"[..]));
+        assert_eq!(named(b"ExtGState", 2).as_deref(), Some(&b"GS2"[..]));
+        assert_eq!(named(b"Font", 3).as_deref(), Some(&b"GS0"[..]));
+        assert_eq!(named(b"", 4), None);
+        let states = resources.get_dict(editor.intern(b"ExtGState"));
+        let states = states.expect("the category's own");
+        assert_eq!(states.get_int(editor.intern(b"GS2")), Some(2));
+        assert_eq!(editor.revision(), revision, "the page is as it was");
+        assert_ne!(editor.page_resources(page), Some(resources));
+        assert_eq!(editor.page_resources(ObjRef::new(99, 0)), None);
     }
 }

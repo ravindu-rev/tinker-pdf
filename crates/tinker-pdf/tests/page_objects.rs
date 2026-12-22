@@ -25,7 +25,8 @@ use written_support::{authored, Handed};
 /// A document with everything the pages here draw registered, and its embedded
 /// faces kept whole: `/F0`, a simple font; `/C0`, a composite one; `/Im0`, a
 /// four-pixel image; `/Sh0`, an axial shading; `/Fm0`, a form of a rectangle
-/// and a word at its own scale; and `/GS0`, half alpha multiplied.
+/// and a word at its own scale; `/GS0`, half alpha multiplied; and `/Spot`, a
+/// Separation.
 fn builder() -> DocumentBuilder {
     let mut builder = DocumentBuilder::new();
     builder.set_subset_fonts(false);
@@ -70,6 +71,17 @@ fn builder() -> DocumentBuilder {
             blend_mode: Some(BlendMode::Multiply),
             ..ExtGState::default()
         }
+    ));
+    assert!(builder.add_separation_color_space(
+        b"Spot",
+        b"Reflex Blue",
+        DeviceSpace::Rgb,
+        &Function::Exponential {
+            domain: [0.0, 1.0],
+            c0: vec![1.0, 1.0, 1.0],
+            c1: vec![0.0, 0.0, 0.5],
+            n: 1.0,
+        },
     ));
     builder
 }
@@ -963,4 +975,473 @@ fn an_edit_refused_writes_nothing() {
     let left = editor.stream_bytes(editor.page_contents(editor.page_ref(0).expect("a page"))[0]);
     let left = String::from_utf8(left.expect("a stream")).expect("ASCII");
     assert!(left.contains("10 10 50 50 re\nn 60 60 70 70 v S"), "{left}");
+}
+
+/// What `make` changes of the object at place 2, once and with each thing.
+fn changing(make: &[Change]) -> Vec<Edit> {
+    let object = || ObjectId::from(2);
+    make.iter()
+        .map(|change| match change.clone() {
+            Change::Matrix(matrix) => Edit::Matrix {
+                object: object(),
+                matrix,
+            },
+            Change::Fill(color) => Edit::Fill {
+                object: object(),
+                color,
+            },
+            Change::Stroke(color) => Edit::Stroke {
+                object: object(),
+                color,
+            },
+            Change::Blend(mode) => Edit::Blend {
+                object: object(),
+                mode,
+            },
+            Change::Dash(dashes, phase) => Edit::Dash {
+                object: object(),
+                dashes,
+                phase,
+            },
+        })
+        .collect()
+}
+
+/// One thing to change of an object's state.
+#[derive(Clone, Debug)]
+enum Change {
+    Matrix([f64; 6]),
+    Fill(ObjectColor),
+    Stroke(ObjectColor),
+    Blend(BlendMode),
+    Dash(Vec<f64>, f64),
+}
+
+/// The object an edit was to change is as it was asked to be, and every other
+/// is what it was.
+#[track_caller]
+fn reads_as_changed(label: &str, was: &PageObjects, is: &PageObjects, changes: &[Change]) {
+    let (was, is) = (was.objects(), is.objects());
+    assert_eq!(was.len(), is.len(), "{label}");
+    for (place, (was, is)) in was.iter().zip(is).enumerate() {
+        if place != 2 {
+            assert_eq!(was, is, "{label}: object {place} is as it was");
+            continue;
+        }
+        for change in changes {
+            match change {
+                Change::Matrix(matrix) => assert_eq!(&is.matrix, matrix, "{label}"),
+                Change::Fill(color) => assert_eq!(&is.fill.color, color, "{label}"),
+                Change::Stroke(color) => assert_eq!(&is.stroke.color, color, "{label}"),
+                Change::Blend(mode) => assert_eq!(&is.blend, mode, "{label}"),
+                Change::Dash(dashes, phase) => {
+                    let line = (&is.line.dashes, &is.line.dash_phase);
+                    assert_eq!(line, (dashes, phase), "{label}");
+                }
+            }
+        }
+    }
+}
+
+/// **An object given another matrix, colour, blend mode or dash draws as the
+/// page built with it so** (ED-01.11): every kind of object that is no text,
+/// each edit that shows on it and several at once, between things drawn before
+/// it and after it in states of their own; the same picture to the byte, every
+/// other operator's bytes kept, and the objects reading back as asked.
+#[test]
+fn a_state_edit_renders_as_the_page_built_with_that_state() {
+    use Change::{Blend, Dash, Fill, Matrix, Stroke};
+    let magenta = || ObjectColor::Rgb([1.0, 0.0, 1.0]);
+    let cyan = || ObjectColor::Cmyk([1.0, 0.0, 0.0, 0.0]);
+    let filled = "0 0.5 0 rg 100 60 60 40 re f";
+    let stroked = "0.5 0 0 RG 5 w 110 60 m 160 120 l 180 70 l s";
+    let both = "0 1 1 rg 0 0 1 RG 4 w [6 3] 0 d 100 60 60 40 re B*";
+    let clips = "0 1 1 rg 100 60 60 40 re W* f";
+    let image = "q 60 0 0 40 100 60 cm /Im0 Do Q";
+    let shading = "q 100 60 80 80 re W n /Sh0 sh Q";
+    let form = "0.2 g /Fm0 Do";
+    let inline = "q 60 0 0 40 100 60 cm BI /W 2 /H 1 /BPC 8 /CS /G ID a~ EI Q";
+    let cases: [(&str, &str, Vec<Change>, &str); 20] = [
+        (
+            "a filled path moved",
+            filled,
+            vec![Matrix([1.5, 0.0, 0.0, 0.75, -20.0, 30.0])],
+            "0 0.5 0 rg q 1.5 0 0 0.75 -20 30 cm 100 60 60 40 re f Q",
+        ),
+        (
+            "a filled path recoloured",
+            filled,
+            vec![Fill(magenta())],
+            "1 0 1 rg 100 60 60 40 re f",
+        ),
+        (
+            "a filled path in CMYK",
+            filled,
+            vec![Fill(cyan())],
+            "1 0 0 0 k 100 60 60 40 re f",
+        ),
+        (
+            "a filled path in a named space",
+            filled,
+            vec![Fill(ObjectColor::In {
+                space: b"Spot".to_vec(),
+                components: vec![0.6],
+                pattern: None,
+            })],
+            "/Spot cs 0.6 scn 100 60 60 40 re f",
+        ),
+        (
+            "a filled path multiplied",
+            filled,
+            vec![Blend(BlendMode::Multiply)],
+            "0 0.5 0 rg /GM gs 100 60 60 40 re f",
+        ),
+        (
+            "a stroked path recoloured",
+            stroked,
+            vec![Stroke(magenta())],
+            "1 0 1 RG 5 w 110 60 m 160 120 l 180 70 l s",
+        ),
+        (
+            "a stroked path dashed",
+            stroked,
+            vec![Dash(vec![9.0, 4.0], 2.0)],
+            "0.5 0 0 RG 5 w [9 4] 2 d 110 60 m 160 120 l 180 70 l s",
+        ),
+        (
+            "a dashed path made solid",
+            both,
+            vec![Dash(vec![], 0.0)],
+            "0 1 1 rg 0 0 1 RG 4 w 100 60 60 40 re B*",
+        ),
+        (
+            "a stroked path turned, its width with it",
+            stroked,
+            vec![Matrix([0.0, 1.5, -1.0, 0.0, 220.0, 10.0])],
+            "0.5 0 0 RG 5 w q 0 1.5 -1 0 220 10 cm 110 60 m 160 120 l 180 70 l s Q",
+        ),
+        (
+            "everything at once",
+            both,
+            vec![
+                Matrix([1.25, 0.25, 0.0, 1.0, -20.0, 30.0]),
+                Fill(magenta()),
+                Stroke(cyan()),
+                Blend(BlendMode::Darken),
+                Dash(vec![2.0], 1.0),
+            ],
+            "1 0 1 rg 1 0 0 0 K 4 w [2] 1 d /GD gs q 1.25 0.25 0 1 -20 30 cm \
+             100 60 60 40 re B* Q",
+        ),
+        (
+            "a path that clips recoloured",
+            clips,
+            vec![Fill(magenta())],
+            "1 0 1 rg 100 60 60 40 re W* f",
+        ),
+        (
+            "a path that clips moved, its clip staying",
+            clips,
+            vec![Matrix([1.0, 0.0, 0.0, 1.0, 30.0, 10.0])],
+            "0 1 1 rg 130 70 60 40 re f 100 60 60 40 re W* n",
+        ),
+        (
+            "an image moved",
+            image,
+            vec![Matrix([90.0, 0.0, 0.0, 60.0, 120.0, 70.0])],
+            "q 90 0 0 60 120 70 cm /Im0 Do Q",
+        ),
+        (
+            "an image multiplied",
+            image,
+            vec![Blend(BlendMode::Multiply)],
+            "q /GM gs 60 0 0 40 100 60 cm /Im0 Do Q",
+        ),
+        (
+            "a shading under another matrix",
+            shading,
+            vec![Matrix([0.5, 0.0, 0.0, 0.5, 40.0, 0.0])],
+            "q 100 60 80 80 re W n 0.5 0 0 0.5 40 0 cm /Sh0 sh Q",
+        ),
+        (
+            "a shading taken as a difference",
+            shading,
+            vec![Blend(BlendMode::Difference)],
+            "q 100 60 80 80 re W n /GX gs /Sh0 sh Q",
+        ),
+        (
+            "a form moved",
+            form,
+            vec![Matrix([0.5, 0.0, 0.0, 1.0, 10.0, 40.0])],
+            "0.2 g q 0.5 0 0 1 10 40 cm /Fm0 Do Q",
+        ),
+        (
+            "a form taken as a difference",
+            form,
+            vec![Blend(BlendMode::Difference)],
+            "0.2 g /GX gs /Fm0 Do",
+        ),
+        (
+            "an inline image moved",
+            inline,
+            vec![Matrix([30.0, 0.0, 0.0, 80.0, 100.0, 60.0])],
+            "q 30 0 0 80 100 60 cm BI /W 2 /H 1 /BPC 8 /CS /G ID a~ EI Q",
+        ),
+        (
+            "an inline image darkened",
+            inline,
+            vec![Blend(BlendMode::Darken)],
+            "q /GD gs 60 0 0 40 100 60 cm BI /W 2 /H 1 /BPC 8 /CS /G ID a~ EI Q",
+        ),
+    ];
+    for (label, drawn, changes, built) in cases {
+        let bytes = page_of(&[BEFORE, drawn, AFTER]);
+        let changed = edited(label, &bytes, &changing(&changes));
+        // What the built page sets for the object is its own, but for a clip,
+        // which the object makes for what follows too.
+        let built = if drawn == clips {
+            page_with_modes(&[BEFORE, built, AFTER])
+        } else {
+            page_with_modes(&[BEFORE, "q", built, "Q", AFTER])
+        };
+        draws_as(label, &changed, &built);
+        assert_ne!(
+            pictures(&changed, 0)[0].data,
+            pictures(&open(&bytes), 0)[0].data,
+            "{label}: it was to be seen"
+        );
+        let is = page_objects::read(&changed.editor(), 0).expect("the page reads");
+        reads_as_changed(label, &objects(&bytes, 0), &is, &changes);
+        assert_eq!(characters(&changed), characters(&open(&built)), "{label}");
+        let (was, is) = (content(&open(&bytes), 0), content(&changed, 0));
+        keeps_the_rest(label, &was, &is, drawn, AFTER);
+    }
+}
+
+/// [`page_of`] with `/GM`, `/GD` and `/GX` registered besides, graphics states
+/// that multiply, darken and take the difference and set nothing else.
+fn page_with_modes(parts: &[&str]) -> Vec<u8> {
+    let mut builder = builder();
+    for (name, mode) in [
+        (b"GM", BlendMode::Multiply),
+        (b"GD", BlendMode::Darken),
+        (b"GX", BlendMode::Difference),
+    ] {
+        assert!(builder.add_ext_gstate(
+            name,
+            &ExtGState {
+                blend_mode: Some(mode),
+                ..ExtGState::default()
+            }
+        ));
+    }
+    builder.add_page(300.0, 300.0, |page| {
+        for part in parts {
+            page.raw(part.as_bytes());
+        }
+    });
+    builder.finish()
+}
+
+/// An edit that asks for what an object already is changes nothing, however it
+/// is spelled, and neither does one a later edit of the list takes back.
+#[test]
+fn an_edit_that_restates_the_state_writes_nothing() {
+    let drawn = "/GS0 gs 0 1 1 rg /DeviceCMYK CS 0 0 0 0.5 SCN 4 w [6 3] 1 d \
+                 q 2 0 0 2 9 9 cm 10 6 6 4 re B Q";
+    let bytes = page_of(&[BEFORE, drawn, AFTER]);
+    let mut editor = open(&bytes).editor();
+    let page = page_objects::read(&editor, 0).expect("the page reads");
+    let named = |space: &[u8], components: &[f64]| ObjectColor::In {
+        space: space.to_vec(),
+        components: components.to_vec(),
+        pattern: None,
+    };
+    let same = [
+        Change::Matrix([2.0, 0.0, 0.0, 2.0, 9.0, 9.0]),
+        Change::Fill(ObjectColor::Rgb([0.0, 1.0, 1.0])),
+        Change::Fill(named(b"DeviceRGB", &[0.0, 1.0, 1.0])),
+        Change::Stroke(named(b"DeviceCMYK", &[0.0, 0.0, 0.0, 0.5])),
+        Change::Stroke(ObjectColor::Cmyk([0.0, 0.0, 0.0, 0.5])),
+        Change::Blend(BlendMode::Multiply),
+        Change::Dash(vec![6.0, 3.0], 1.0),
+    ];
+    let undone = [
+        Change::Fill(ObjectColor::Gray(0.5)),
+        Change::Fill(ObjectColor::Rgb([0.0, 1.0, 1.0])),
+    ];
+    let every = changing(&same);
+    for edits in [changing(&same[..1]), every, changing(&undone)] {
+        let applied = page_objects::apply(&mut editor, &page, &edits);
+        assert_eq!(applied, Ok(Applied::default()));
+        assert!(!editor.is_dirty());
+    }
+}
+
+/// A blend mode is a graphics state the page's resources have or are given:
+/// one that sets the mode alone is used where there is one, and a page whose
+/// resources are inherited, or shared with another page, is given a dictionary
+/// of its own, the other's untouched.
+#[test]
+fn a_blend_mode_is_registered_on_the_page_alone() {
+    let multiply = changing(&[Change::Blend(BlendMode::Multiply)]);
+    let bytes = page_with_modes(&[BEFORE, "0 1 0 rg 100 60 60 40 re f", AFTER]);
+    let reused = edited("one it has", &bytes, &multiply);
+    let text = String::from_utf8(content(&reused, 0)).expect("ASCII");
+    assert!(text.contains("/GM gs"), "{text}");
+
+    let rectangles = "1 g 0 0 9 9 re f 0 g 20 20 9 9 re f 0.5 g 5 5 40 40 re f";
+    let pdf = format!(
+        "%PDF-1.7\n\
+         1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+         2 0 obj\n<< /Type /Pages /Count 3 /Kids [3 0 R 4 0 R 5 0 R] \
+         /MediaBox [0 0 99 99] /Resources << /ExtGState << /GS0 << /BM /Multiply /ca 0.5 >> >> \
+         >> >>\nendobj\n\
+         3 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 7 0 R >>\nendobj\n\
+         4 0 obj\n<< /Type /Page /Parent 2 0 R /Resources 6 0 R /Contents 7 0 R >>\nendobj\n\
+         5 0 obj\n<< /Type /Page /Parent 2 0 R /Resources 6 0 R /Contents 7 0 R >>\nendobj\n\
+         6 0 obj\n<< /ProcSet [/PDF] >>\nendobj\n\
+         7 0 obj\n<< /Length {} >>\nstream\n{rectangles}\nendstream\nendobj\n\
+         trailer\n<< /Size 8 /Root 1 0 R >>\n%%EOF\n",
+        rectangles.len()
+    );
+    for (index, name) in [(0, "/GS1 gs"), (1, "/GS0 gs")] {
+        let mut editor = open(pdf.as_bytes()).editor();
+        let page = page_objects::read(&editor, index).expect("the page reads");
+        page_objects::apply(&mut editor, &page, &multiply).expect("it applies");
+        for untouched in [2, 6, 7] {
+            let object = tinker_pdf::ObjRef::new(untouched, 0);
+            assert!(!editor.has_changed(object), "object {untouched}");
+        }
+        let saved = editor.save(&WriteOptions::default());
+        let document = written_support::rewritten(
+            "resources of a page's own",
+            pdf.as_bytes(),
+            Handed::from(saved).with_copies(editor.copies()),
+        );
+        for other in (0..3).filter(|page| *page != index) {
+            assert_eq!(
+                content(&document, other),
+                content(&open(pdf.as_bytes()), other)
+            );
+        }
+        content_grammar_support::holds("resources of a page's own", &document, index);
+        let text = String::from_utf8(content(&document, index)).expect("ASCII");
+        assert!(text.contains(name), "{text}");
+        let read = page_objects::read(&document.editor(), index).expect("the page reads");
+        assert_eq!(read.objects()[2].blend, BlendMode::Multiply);
+        assert_eq!(read.objects()[2].fill.alpha, 1.0);
+    }
+}
+
+/// Operators a producer wrote inside a path come out of it, before the `q`,
+/// where they do for the path and for what follows it all that they did.
+#[test]
+fn operators_inside_a_path_are_taken_out_of_it() {
+    let drawn = "100 60 60 40 re 0 0.5 0 rg 5 w 110 70 20 20 re [3] 0 d B";
+    let after = "150 90 100 60 re B";
+    let mut builder = builder();
+    builder.add_page(300.0, 300.0, |page| {
+        page.raw([BEFORE, drawn, after].join("\n").as_bytes());
+    });
+    let bytes = builder.finish();
+    let red = Change::Stroke(ObjectColor::Rgb([1.0, 0.0, 0.0]));
+    let changed = edited("operators in a path", &bytes, &changing(&[red]));
+    let built = "0 0.5 0 rg 5 w [3] 0 d q 1 0 0 RG 100 60 60 40 re 110 70 20 20 re B Q";
+    draws_as(
+        "operators in a path",
+        &changed,
+        &page_of(&[BEFORE, built, after]),
+    );
+}
+
+/// What cannot be done is refused by name, and nothing is written: a matrix no
+/// other can be reached from, or that draws nothing; a number an operator does
+/// not take; a name the page has not; a colour of the wrong length; and a `q`
+/// too many.
+#[test]
+fn a_state_edit_that_cannot_be_made_is_refused() {
+    let flat = "q 0 0 0 0 50 50 cm 0 0 5 5 re f Q";
+    let deep = format!("{} 0 0 5 5 re f {}", "q ".repeat(64), "Q ".repeat(64));
+    let plain = "0 0 5 5 re f";
+    let mixed = "0 0 5 5 re /Im0 Do 1 1 5 5 re f";
+    let object = || ObjectId::from(2);
+    let grey = |components: Vec<f64>| {
+        Change::Fill(ObjectColor::In {
+            space: b"Spot".to_vec(),
+            components,
+            pattern: None,
+        })
+    };
+    let missing = |space: &[u8], pattern: Option<&[u8]>| {
+        Change::Stroke(ObjectColor::In {
+            space: space.to_vec(),
+            components: Vec::new(),
+            pattern: pattern.map(<[u8]>::to_vec),
+        })
+    };
+    let matrix = [1.0, 0.0, 0.0, 1.0, 5.0, 5.0];
+    let singular = EditError::Singular { object: object() };
+    let bad = EditError::BadNumber { object: object() };
+    let absent = |name: &[u8]| EditError::NoSuchResource {
+        object: object(),
+        name: name.to_vec(),
+    };
+    for (drawn, change, refused) in [
+        (flat, Change::Matrix(matrix), singular.clone()),
+        (
+            plain,
+            Change::Matrix([1.0, 2.0, 2.0, 4.0, 0.0, 0.0]),
+            singular,
+        ),
+        (plain, Change::Matrix([f64::NAN; 6]), bad.clone()),
+        (
+            plain,
+            Change::Fill(ObjectColor::Gray(f64::INFINITY)),
+            bad.clone(),
+        ),
+        (plain, Change::Dash(vec![1.0, -1.0], 0.0), bad.clone()),
+        (plain, Change::Dash(vec![0.0, 0.0], 0.0), bad.clone()),
+        (plain, Change::Dash(vec![1.0], -1.0), bad),
+        (plain, missing(b"Gone", None), absent(b"Gone")),
+        (plain, missing(b"Pattern", Some(b"P9")), absent(b"P9")),
+        (
+            plain,
+            grey(vec![0.5, 0.5]),
+            EditError::BadColor { object: object() },
+        ),
+        (
+            deep.as_str(),
+            Change::Blend(BlendMode::Screen),
+            EditError::TooDeep { object: object() },
+        ),
+        (
+            "BT /F0 9 Tf (a) Tj ET",
+            Change::Blend(BlendMode::Screen),
+            EditError::InTextObject { object: object() },
+        ),
+        (
+            // The image is drawn before the path it stands in is.
+            mixed,
+            Change::Blend(BlendMode::Screen),
+            EditError::Entangled { object: 3.into() },
+        ),
+    ] {
+        let bytes = page_of(&[BEFORE, drawn, AFTER]);
+        let mut editor = open(&bytes).editor();
+        let page = page_objects::read(&editor, 0).expect("the page reads");
+        let mut edits = changing(&[change]);
+        if drawn == mixed {
+            edits = vec![Edit::Blend {
+                object: 3.into(),
+                mode: BlendMode::Screen,
+            }];
+        }
+        assert_eq!(
+            page_objects::apply(&mut editor, &page, &edits),
+            Err(refused.clone()),
+            "{drawn}"
+        );
+        assert!(!editor.is_dirty(), "{refused}");
+    }
 }

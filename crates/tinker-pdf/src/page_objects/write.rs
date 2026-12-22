@@ -10,14 +10,15 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use tinker_pdf_content::objects::{StreamObjects, TextPlace, TextReads, TextRun};
 use tinker_pdf_content::splice::{self, splice, Replacement, SpliceError};
-use tinker_pdf_content::{write_operation, Matrix, Token};
+use tinker_pdf_content::{write_operation, FontSource, Matrix, Token, MAX_SAVED_STATES};
 use tinker_pdf_cos::pages::Contents;
-use tinker_pdf_cos::{Dict, Name, ObjRef, Object, StreamData};
+use tinker_pdf_cos::{Dict, Name, ObjRef, Object, Resolve, StreamData};
 
-use super::read::Source;
-use super::{remove, Applied, Edit, EditError, ObjectId, PageObjects};
+use super::read::{scope_of, Source};
+use super::state::{self, Change};
+use super::{remove, Applied, Edit, EditError, ObjectColor, ObjectId, ObjectKind, PageObjects};
 use crate::redact::plain_stream_dict;
-use crate::DocumentEditor;
+use crate::{BlendMode, DocumentEditor};
 
 /// Applies `edits` to the page `page` was read from.
 ///
@@ -49,22 +50,141 @@ pub fn apply(
         return Err(EditError::OtherDocument);
     }
     unchanged(editor, source)?;
-    let mut rewrite = Rewrite::new(&source.read.page);
+    let resources = editor.page_resources(source.page.reference);
+    let mut scope = Scope::new(resources.unwrap_or_default());
+    let mut rewrite = Rewrite::new(&source.read.page, &source.content.bytes);
     for (index, wanted) in wanted(page, edits)? {
         if wanted.removed {
             remove::remove(&mut rewrite, index)?;
+        } else if !wanted.change.is_empty() {
+            holds(page, index, &wanted.change, editor, &scope)?;
+            state::change(&mut rewrite, index, &wanted.change, editor, &mut scope)?;
         }
     }
-    write(editor, source, &rewrite.finish()?)
+    write(editor, source, &rewrite.finish()?, &scope)
 }
 
 /// What an edit list asks of one object.
 #[derive(Clone, Debug, Default)]
 struct Wanted {
     removed: bool,
+    change: Change,
 }
 
-/// What `edits` ask of each object of the page's own content, by its place.
+/// Refuses a change that names a colour space or a pattern the page's resources
+/// do not hold, or gives a space another number of components than it has.
+fn holds(
+    page: &PageObjects,
+    index: usize,
+    change: &Change,
+    editor: &DocumentEditor,
+    scope: &Scope,
+) -> Result<(), EditError> {
+    for color in [&change.fill, &change.stroke].into_iter().flatten() {
+        let ObjectColor::In {
+            space,
+            components,
+            pattern,
+        } = color
+        else {
+            continue;
+        };
+        let object = || ObjectId::from(index);
+        let missing = |name: &[u8]| EditError::NoSuchResource {
+            object: object(),
+            name: name.to_vec(),
+        };
+        // 8.6.3: the device spaces, and a pattern space that states no other,
+        // are named without a resource.
+        let device = matches!(
+            space.as_slice(),
+            b"DeviceGray" | b"DeviceRGB" | b"DeviceCMYK" | b"Pattern"
+        );
+        if !device && scope.named(editor, b"ColorSpace", space).is_none() {
+            return Err(missing(space));
+        }
+        if let Some(pattern) = pattern {
+            if scope.named(editor, b"Pattern", pattern).is_none() {
+                return Err(missing(pattern));
+            }
+            continue;
+        }
+        let resources = scope_of(&page.source.shared, &page.source.page);
+        let wants = FontSource::color_components(&*resources, space);
+        if wants.is_some_and(|wants| wants != components.len()) {
+            return Err(EditError::BadColor { object: object() });
+        }
+    }
+    Ok(())
+}
+
+/// The resources a stream's names resolve in, as the editor has them, with what
+/// the edits planned so far add.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Scope {
+    resources: Dict,
+    changed: bool,
+}
+
+impl Scope {
+    fn new(resources: Dict) -> Scope {
+        Scope {
+            resources,
+            changed: false,
+        }
+    }
+
+    /// What `name` is in `category`; `None` where nothing is.
+    pub(super) fn named(
+        &self,
+        editor: &DocumentEditor,
+        category: &[u8],
+        name: &[u8],
+    ) -> Option<Object> {
+        let table = Resolve::resolve_key(editor, &self.resources, editor.intern(category));
+        table.as_dict()?.get(editor.intern(name)).cloned()
+    }
+
+    /// The name of a graphics state that sets the blend mode to `mode` and
+    /// nothing else: one the resources have, or a new one's.
+    pub(super) fn blend(&mut self, editor: &DocumentEditor, mode: BlendMode) -> Vec<u8> {
+        let wanted = mode.pdf_name();
+        let table = Resolve::resolve_key(editor, &self.resources, editor.intern(b"ExtGState"));
+        let sets_it = |entry: &Object| {
+            let state = Resolve::resolve(editor, entry);
+            state.as_dict().is_some_and(|state| {
+                let only = state
+                    .iter()
+                    .all(|(key, _)| [Name::TYPE, editor.intern(b"BM")].contains(key));
+                let mode = Resolve::resolve_key(editor, state, editor.intern(b"BM"));
+                let mode = mode.as_name();
+                only && mode == Some(editor.intern(wanted))
+            })
+        };
+        let found = table
+            .as_dict()
+            .and_then(|table| table.iter().find(|(_, entry)| sets_it(entry)))
+            .and_then(|(name, _)| editor.document().name_bytes(*name));
+        if let Some(name) = found {
+            return name.to_vec();
+        }
+        let mut state = Dict::new();
+        state.insert(Name::TYPE, Object::Name(editor.intern(b"ExtGState")));
+        state.insert(editor.intern(b"BM"), Object::Name(editor.intern(wanted)));
+        self.changed = true;
+        editor
+            .name_resource(
+                &mut self.resources,
+                b"ExtGState",
+                b"GS",
+                Object::Dict(state),
+            )
+            .unwrap_or_default()
+    }
+}
+
+/// What `edits` ask of each object of the page's own content, by its place, less
+/// what each already is. Of two edits that set one thing the later wins.
 fn wanted(page: &PageObjects, edits: &[Edit]) -> Result<BTreeMap<usize, Wanted>, EditError> {
     let mut wanted: BTreeMap<usize, Wanted> = BTreeMap::new();
     for edit in edits {
@@ -79,8 +199,33 @@ fn wanted(page: &PageObjects, edits: &[Edit]) -> Result<BTreeMap<usize, Wanted>,
         if asked.removed {
             return Err(EditError::Removed { object });
         }
+        let change = &mut asked.change;
         match edit {
             Edit::Remove { .. } => asked.removed = true,
+            Edit::Matrix { matrix, .. } => {
+                let [a, b, c, d, e, f] = *matrix;
+                change.matrix = Some(Matrix { a, b, c, d, e, f });
+            }
+            Edit::Fill { color, .. } => change.fill = Some(color.clone()),
+            Edit::Stroke { color, .. } => change.stroke = Some(color.clone()),
+            Edit::Blend { mode, .. } => change.blend = Some(*mode),
+            Edit::Dash { dashes, phase, .. } => change.dash = Some((dashes.clone(), *phase)),
+        }
+    }
+    for (index, wanted) in &mut wanted {
+        let Some(object) = page.objects().get(*index).filter(|_| !wanted.removed) else {
+            continue;
+        };
+        if !wanted.change.is_writable() {
+            return Err(EditError::BadNumber {
+                object: ObjectId::from(*index),
+            });
+        }
+        wanted.change.settle(object);
+        if matches!(object.kind, ObjectKind::Text(_)) && !wanted.change.is_empty() {
+            return Err(EditError::InTextObject {
+                object: ObjectId::from(*index),
+            });
         }
     }
     Ok(wanted)
@@ -90,6 +235,8 @@ fn wanted(page: &PageObjects, edits: &[Edit]) -> Result<BTreeMap<usize, Wanted>,
 pub(super) struct Rewrite<'r> {
     /// What it was read as, whose spans are of its bytes.
     pub(super) read: &'r StreamObjects,
+    /// Its bytes.
+    bytes: &'r [u8],
     /// What puts a text object's matrices back, before the operator there that
     /// reads one.
     places: BTreeMap<usize, Matrix>,
@@ -98,9 +245,10 @@ pub(super) struct Rewrite<'r> {
 }
 
 impl<'r> Rewrite<'r> {
-    fn new(read: &'r StreamObjects) -> Rewrite<'r> {
+    fn new(read: &'r StreamObjects, bytes: &'r [u8]) -> Rewrite<'r> {
         Rewrite {
             read,
+            bytes,
             places: BTreeMap::new(),
             replaced: Vec::new(),
         }
@@ -114,6 +262,27 @@ impl<'r> Rewrite<'r> {
     /// Puts `with` in place of `span`, which is of the object at `index`.
     pub(super) fn replace(&mut self, index: usize, span: Range<usize>, with: Vec<u8>) {
         self.replaced.push((index, Replacement { span, with }));
+    }
+
+    /// The bytes written at `span`.
+    pub(super) fn written(&self, span: &Range<usize>) -> &'r [u8] {
+        self.bytes.get(span.clone()).unwrap_or_default()
+    }
+
+    /// Refuses a `q` round the object at `index` where the interpreter would
+    /// not hold one open.
+    pub(super) fn saves(&self, index: usize) -> Result<(), EditError> {
+        let open = self.read.objects.get(index).map_or(0, |o| o.saves);
+        if open < MAX_SAVED_STATES {
+            return Ok(());
+        }
+        let object = self.id(index);
+        Err(EditError::TooDeep { object })
+    }
+
+    pub(super) fn singular(&self, index: usize) -> EditError {
+        let object = self.id(index);
+        EditError::Singular { object }
     }
 
     pub(super) fn no_such_object(&self, index: usize) -> EditError {
@@ -252,11 +421,12 @@ fn named_streams(editor: &DocumentEditor) -> HashMap<u32, usize> {
 }
 
 /// Splices `replacements` into the page's content and puts each stream they
-/// change.
-pub(super) fn write(
+/// change, and the page with `scope` where the edits add to its resources.
+fn write(
     editor: &mut DocumentEditor,
     source: &Source,
     replacements: &[Replacement],
+    scope: &Scope,
 ) -> Result<Applied, EditError> {
     let Contents { bytes, parts } = &source.content;
     splice::check(bytes.len(), replacements).map_err(refused)?;
@@ -326,12 +496,20 @@ pub(super) fn write(
         renamed = true;
     }
     let page = source.page.reference;
-    if let (true, Some(Object::Dict(mut dict))) = (renamed, editor.get(page)) {
-        let contents = match streams.as_slice() {
-            [stream] => Object::Ref(*stream),
-            several => Object::Array(several.iter().copied().map(Object::Ref).collect()),
-        };
-        dict.insert(Name::CONTENTS, contents);
+    let named_anew = renamed || scope.changed;
+    if let (true, Some(Object::Dict(mut dict))) = (named_anew, editor.get(page)) {
+        if renamed {
+            let contents = match streams.as_slice() {
+                [stream] => Object::Ref(*stream),
+                several => Object::Array(several.iter().copied().map(Object::Ref).collect()),
+            };
+            dict.insert(Name::CONTENTS, contents);
+        }
+        // Direct, and on this page alone: the dictionary it stands for may be
+        // inherited from the page tree or shared with other pages (7.7.3.4).
+        if scope.changed {
+            dict.insert(Name::RESOURCES, Object::Dict(scope.resources.clone()));
+        }
         editor.put(page, Object::Dict(dict));
         applied.written.push(page);
     }
@@ -481,7 +659,8 @@ mod tests {
         let contents = ["/Contents [100 0 R 101 0 R 102 0 R 103 0 R]"];
         let mut editor = document(&parts, &contents);
         let (page, list) = replacing(&editor, 0, "0 0 5 5 re f", "0 0 6 6 re f");
-        let applied = write(&mut editor, &page.source, &list).expect("it applies");
+        let applied =
+            write(&mut editor, &page.source, &list, &Scope::default()).expect("it applies");
         assert_eq!(applied.written, [stream(100)]);
         assert_eq!(text(&editor, 100), "1 g 0 0 6 6 re f");
         for untouched in [101, 102, 103, 3] {
@@ -496,7 +675,8 @@ mod tests {
         // Across the line feed that joins them.
         let mut editor = document(&parts, &contents);
         let (page, list) = replacing(&editor, 0, "0 0 9 9\nre S", "1 1 8 8 re S");
-        let applied = write(&mut editor, &page.source, &list).expect("it applies");
+        let applied =
+            write(&mut editor, &page.source, &list, &Scope::default()).expect("it applies");
         assert_eq!(applied.written, [stream(101), stream(102)]);
         assert_eq!(text(&editor, 101), "1 1 8 8 re S");
         assert_eq!(text(&editor, 102), " 0 0 7 7 re f");
@@ -505,7 +685,8 @@ mod tests {
         // A span that begins at the line feed is the stream's after it.
         let mut editor = document(&parts, &contents);
         let (page, list) = replacing(&editor, 0, "\n3 w", "\n4 w");
-        let applied = write(&mut editor, &page.source, &list).expect("it applies");
+        let applied =
+            write(&mut editor, &page.source, &list, &Scope::default()).expect("it applies");
         assert_eq!(applied.written, [stream(103)]);
         assert_eq!(text(&editor, 103), "\n4 w");
     }
@@ -516,7 +697,8 @@ mod tests {
         let mut editor = document(&["1 g 0 0 5 5 re f"], &["/Contents 100 0 R"]);
         let (page, list) = replacing(&editor, 0, "1 g", "1 g");
         for list in [Vec::new(), list] {
-            let applied = write(&mut editor, &page.source, &list).expect("it applies");
+            let applied =
+                write(&mut editor, &page.source, &list, &Scope::default()).expect("it applies");
             assert_eq!(applied, Applied::default());
             assert!(!editor.is_dirty());
         }
@@ -546,7 +728,8 @@ mod tests {
                 with: b"0.5 g".to_vec(),
             }]
         };
-        let applied = write(&mut editor, &first.source, &grey(&first)).expect("it applies");
+        let applied = write(&mut editor, &first.source, &grey(&first), &Scope::default())
+            .expect("it applies");
         let page = stream(3);
         let [copy] = editor.page_contents(page)[..] else {
             panic!("one stream");
@@ -560,7 +743,13 @@ mod tests {
         assert!(!editor.has_changed(stream(100)), "the second page draws it");
 
         // Which is now the only one that does.
-        let applied = write(&mut editor, &second.source, &grey(&second)).expect("it applies");
+        let applied = write(
+            &mut editor,
+            &second.source,
+            &grey(&second),
+            &Scope::default(),
+        )
+        .expect("it applies");
         assert_eq!(applied.written, [stream(100)]);
         assert_eq!(editor.page_contents(stream(4)), [stream(100), stream(101)]);
 
@@ -568,7 +757,7 @@ mod tests {
         let page = Reader::new(&editor)
             .and_then(|reader| reader.page(0))
             .expect("a page");
-        write(&mut editor, &page.source, &grey(&page)).expect("it applies");
+        write(&mut editor, &page.source, &grey(&page), &Scope::default()).expect("it applies");
         let [copy, same] = editor.page_contents(stream(3))[..] else {
             panic!("two streams");
         };
@@ -589,7 +778,8 @@ mod tests {
             let page = Reader::new(&editor)
                 .and_then(|reader| reader.page(0))
                 .expect("a page");
-            let applied = write(&mut editor, &page.source, &drawn).expect("it applies");
+            let applied =
+                write(&mut editor, &page.source, &drawn, &Scope::default()).expect("it applies");
             let streams = editor.page_contents(stream(3));
             let (new, before) = streams.split_last().expect("a stream");
             assert_eq!(before, kept);
@@ -614,7 +804,7 @@ mod tests {
         let page = read(&editor);
         assert_eq!(apply(&mut editor, &page, &[]), Ok(Applied::default()));
         let (_, list) = replacing(&editor, 0, "1 g", "0 g");
-        write(&mut editor, &page.source, &list).expect("it applies");
+        write(&mut editor, &page.source, &list, &Scope::default()).expect("it applies");
         assert_eq!(apply(&mut editor, &page, &[]), Err(EditError::Stale));
         let again = read(&editor);
         assert_eq!(apply(&mut editor, &again, &[]), Ok(Applied::default()));
@@ -656,7 +846,7 @@ mod tests {
                 span: 0..page.source.content.bytes.len().min(1),
                 with: b"0.5".to_vec(),
             }];
-            write(&mut editor, &page.source, &list).expect("it applies");
+            write(&mut editor, &page.source, &list, &Scope::default()).expect("it applies");
             let uses = page.source.shared.uses.0.lock().expect("held");
             let kept = uses.as_ref().expect("counted");
             assert_eq!(kept.revision, editor.revision());

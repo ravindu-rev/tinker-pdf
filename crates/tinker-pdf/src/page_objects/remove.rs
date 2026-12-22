@@ -132,7 +132,7 @@ fn displacement(text: &TextState, from: &Matrix, to: &Matrix, vertical: bool) ->
 }
 
 /// `value` and the numbers next to it, nearest first.
-fn neighbours(value: f64) -> impl Iterator<Item = f64> {
+pub(super) fn neighbours(value: f64) -> impl Iterator<Item = f64> {
     let bits = value.to_bits() as i64;
     (0..=2 * NEIGHBOURS).filter_map(move |turn| {
         let step = (turn + 1) / 2 * if turn % 2 == 0 { 1 } else { -1 };

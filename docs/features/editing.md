@@ -274,7 +274,11 @@ returns the name. The page's resource dictionary may be inherited from the
 page tree (7.7.3.4) or shared by reference with other pages, so the
 *effective* dictionary is copied — with the category's sub-dictionary — and
 the copy written onto this page; the shared or inherited original is never
-changed. `stamp(page, form, StampPlacement::Over | Under)` registers a form
+changed. A caller that names several things before it writes any does it in a
+copy of its own: `page_resources(page)` is the effective dictionary, and
+`name_resource(&mut resources, category, prefix, object)` names in it what
+`add_resource` would on the page (`a_resource_is_named_in_the_callers_copy`).
+`stamp(page, form, StampPlacement::Over | Under)` registers a form
 XObject that way and adds a stream invoking it to the page's `/Contents`
 array — before the page's streams for `Under`, after them for `Over` — and
 the page's own streams are not rewritten or copied, so an incremental save
@@ -366,6 +370,33 @@ operator shows from there, after what a `'` and a `"` do besides showing
 nothing. An object that content written as 8.2 does not admit ties to what is
 around it — a form whose last point a later path begins at — is refused as
 `Entangled`.
+
+`Edit::Matrix`, `Edit::Fill`, `Edit::Stroke`, `Edit::Blend` and `Edit::Dash`
+change the state one object is drawn in, and the page draws as one built with
+it so (`a_state_edit_renders_as_the_page_built_with_that_state`, over every kind
+but text). The object's operators stand between a `q` and its `Q`, behind the
+operators that set what changed, so nothing drawn after it sees the change:
+
+- **a matrix** is the one the object is to be drawn under, whatever is in force
+  there. The `cm` written is it times the inverse of the one in force, its six
+  numbers searched to the last place for the ones the interpreter composes back
+  to exactly the matrix asked for. The object's clip and its soft mask stay
+  where they are;
+- **a colour** is an `ObjectColor`: a device operator's numbers, or a space the
+  page's resources name with its components and its pattern;
+- **a blend mode** is a `gs` naming a graphics state that sets `/BM` and nothing
+  else: one the page has, or one added to a `/Resources` of the page's own
+  (`a_blend_mode_is_registered_on_the_page_alone`);
+- **a dash** is `d`'s array and its phase, in the user space the object is drawn
+  in.
+
+A path that also clips is painted between the `q` and the `Q` and clips after
+them, by its own construction ended by `n`, where it did. Operators that only
+set a parameter, which producers write inside a path though 8.2 admits none
+there, go before it (`operators_inside_a_path_are_taken_out_of_it`); any other
+there refuses the edit as `Entangled`. Of two edits that set one thing of one
+object the later wins, and an edit that asks for what the object already has is
+no edit (`an_edit_that_restates_the_state_writes_nothing`).
 
 `Applied::written` lists the objects written. A page is read again to be edited
 again: `page` is what it was, and applying to one whose content has changed since
@@ -914,10 +945,11 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `move_page()`, `rotate_page()`, `set_crop_box()`, `insert_page()`,
 `import_page()`,
 `keep_pages()`, `append_content()`, `add_resource()`, `add_form()`,
-`import_page_as_form()`, `stamp()`, `page_contents()`, `page_box()`,
-`flatten_annotations()`, `add_annotation()`, `add_uri_link()`,
-`link_regions()`, `add_to_unicode()`, `set_page_boundary()`,
-`set_trim_box()`, `set_art_box()`,
+`import_page_as_form()`, `stamp()`, `page_contents()`, `page_resources()`,
+`name_resource()`, `page_box()`, `flatten_annotations()`,
+`add_annotation()`, `add_uri_link()`, `link_regions()`,
+`add_to_unicode()`, `set_page_boundary()`, `set_trim_box()`,
+`set_art_box()`,
 `set_bleed_box()`, `set_page_labels()`, `attach_file()`, `set_outline()`,
 `set_title()`, `set_author()`, `set_subject()`, `set_keywords()`,
 `set_creator()`, `set_producer()`, `set_creation_date()`,
@@ -998,8 +1030,9 @@ one page and `Reader::new(&editor)` with `page(index)` and `page_count()` for
 several, each handing back a `PageObjects` — `objects()`, `object(&ObjectId)`,
 `walk()`, `clips()`, `scopes()`, `index()`, `drawn()`, `kept()` — or a
 `ReadError`: `NoSuchPage`, or `Unreadable` where the edited document does not
-read back. `apply(&mut editor, &page, &[Edit])` edits one and returns `Applied`
-or an `EditError`.
+read back. `apply(&mut editor, &page, &[Edit])` edits one — `Edit::Remove`,
+`Matrix`, `Fill`, `Stroke`, `Blend`, `Dash` — and returns `Applied` or an
+`EditError`.
 
 **From the command line.** `tpdf`'s write half is these calls (ruling 11,
 `tools/tpdf/src/writing.rs`): `merge` is `import_page` for every page of each
@@ -1073,6 +1106,7 @@ encrypted input decrypted; whether the save doors refuse is
 | Removing an element from an array other than one in an action slot or `/Annots` | never done; an action found there stays | a name tree's `/Names` is positional pairs, and one element out would shift every key onto the wrong value | 7.9.6 |
 | Removing an action's `/Next` successors that are not themselves removed | they go with the action when nothing else reaches them | the chain is part of the action (12.6.2); what else still reaches stays | 12.6.2 |
 | Reading an XFA form's scripts to decide what to keep | `/XFA` is removed whole under `javascript` (`Removal::XfaForm`) | XFA's packets carry `<script>` elements this engine does not parse | [forms](forms.md); [ROADMAP](../ROADMAP.md) AN-27, AN-30 |
+| Changing how a page's object is drawn where it cannot be: under a matrix that draws nothing, or where the one in force cannot be undone; by a number its operator does not admit; in a colour space or a pattern the page's resources do not name, or with another number of components than the space has; where 64 graphics states are saved already; and any change of a **text run**'s state | `EditError::Singular`, `BadNumber`, `NoSuchResource`, `BadColor`, `TooDeep` and `InTextObject`, each naming the object, and nothing written (`a_state_edit_that_cannot_be_made_is_refused`) | the object would be drawn otherwise than asked, or not at all: the interpreter opens no `q` past the sixty-fourth, and 8.2 admits none inside a text object | 8.4.2, 8.6.8; [ROADMAP](../ROADMAP.md) ED-01 |
 | Paying for the walk on a save that changed one annotation | `FontPolicy::Keep` on `write::save`, or `DocumentEditor::save`, which does not subset | the pass is whole-document and order-dependent and costs a full interpretation of every page. The default is `Subset`, because forgetting costs a disclosure and paying costs time | [writing](writing.md) |
 
 ## Verified
@@ -1095,7 +1129,8 @@ encrypted input decrypted; whether the save doors refuse is
   what has to be closed — and every stream an edit writes is held to it, with
   the strict validator beside it. A page with an object of each kind removed is
   the page built without it to the byte, at two scales, with every other
-  operator's bytes kept and the text left where it was.
+  operator's bytes kept and the text left where it was; and one with an object
+  moved, recoloured, blended or dashed is the page built with it so.
 - `crates/tinker-pdf/tests/editor_stamp.rs` — a stamp over paints on top and
   one under beneath; the page's own content streams are the same objects,
   unredefined by the update, with the same bytes; two pages sharing one

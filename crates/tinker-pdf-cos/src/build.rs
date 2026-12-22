@@ -591,7 +591,10 @@ pub enum BlendMode {
 }
 
 impl BlendMode {
-    const fn pdf_name(self) -> &'static [u8] {
+    /// The name a graphics state's `/BM` gives the mode (11.3.5, Tables 136 and
+    /// 137), without its slash.
+    #[must_use]
+    pub const fn pdf_name(self) -> &'static [u8] {
         match self {
             BlendMode::Normal => b"Normal",
             BlendMode::Multiply => b"Multiply",

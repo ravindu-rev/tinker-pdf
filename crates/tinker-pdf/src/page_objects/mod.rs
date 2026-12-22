@@ -19,6 +19,7 @@
 
 mod read;
 mod remove;
+mod state;
 mod write;
 
 use std::fmt;
@@ -395,6 +396,47 @@ pub enum Edit {
         /// The object.
         object: ObjectId,
     },
+    /// Draws an object under another matrix, moving, scaling or turning it. What
+    /// it is clipped by and masked by stay where they are.
+    Matrix {
+        /// The object.
+        object: ObjectId,
+        /// The matrix it is to be drawn under, as [`PageObject::matrix`] gives
+        /// the one it is: from its stream's own space, whatever is in force.
+        matrix: [f64; 6],
+    },
+    /// Fills an object with another colour.
+    Fill {
+        /// The object.
+        object: ObjectId,
+        /// The colour, whose space and pattern are names the page's resources
+        /// hold.
+        color: ObjectColor,
+    },
+    /// Strokes an object with another colour.
+    Stroke {
+        /// The object.
+        object: ObjectId,
+        /// The colour, as [`Edit::Fill`]'s.
+        color: ObjectColor,
+    },
+    /// Draws an object in another blend mode (11.3.5).
+    Blend {
+        /// The object.
+        object: ObjectId,
+        /// The mode.
+        mode: BlendMode,
+    },
+    /// Strokes an object with another dash (8.4.3.6).
+    Dash {
+        /// The object.
+        object: ObjectId,
+        /// The lengths of the dashes and the gaps in turn, in the user space it
+        /// is drawn in; none for a solid line.
+        dashes: Vec<f64>,
+        /// How far into them it starts.
+        phase: f64,
+    },
 }
 
 impl Edit {
@@ -402,7 +444,12 @@ impl Edit {
     #[must_use]
     pub fn object(&self) -> &ObjectId {
         match self {
-            Edit::Remove { object } => object,
+            Edit::Remove { object }
+            | Edit::Matrix { object, .. }
+            | Edit::Fill { object, .. }
+            | Edit::Stroke { object, .. }
+            | Edit::Blend { object, .. }
+            | Edit::Dash { object, .. } => object,
         }
     }
 }
@@ -456,6 +503,42 @@ pub enum EditError {
         /// The object.
         object: ObjectId,
     },
+    /// The object is shown inside a text object, where 8.2 admits no `q`.
+    InTextObject {
+        /// The object.
+        object: ObjectId,
+    },
+    /// The object is drawn under a matrix that cannot be undone, or is asked to
+    /// be drawn under one that draws nothing.
+    Singular {
+        /// The object.
+        object: ObjectId,
+    },
+    /// A number asked for is not one its operator admits: one that is not
+    /// finite, or a dash below zero or of nothing but zeros.
+    BadNumber {
+        /// The object.
+        object: ObjectId,
+    },
+    /// A colour asked for gives its space another number of components than the
+    /// space has.
+    BadColor {
+        /// The object.
+        object: ObjectId,
+    },
+    /// An edit names a resource the object's stream does not have.
+    NoSuchResource {
+        /// The object.
+        object: ObjectId,
+        /// The name.
+        name: Vec<u8>,
+    },
+    /// The object is drawn where as many graphics states are saved as the
+    /// interpreter holds, 64, so that no `q` can be opened round it.
+    TooDeep {
+        /// The object.
+        object: ObjectId,
+    },
 }
 
 impl fmt::Display for EditError {
@@ -478,6 +561,30 @@ impl fmt::Display for EditError {
                 f,
                 "object {object} cannot be taken apart from what is drawn around it"
             ),
+            EditError::InTextObject { object } => {
+                write!(f, "object {object} is shown inside a text object")
+            }
+            EditError::Singular { object } => {
+                write!(f, "a matrix object {object} is drawn under is singular")
+            }
+            EditError::BadNumber { object } => {
+                write!(
+                    f,
+                    "a number asked for object {object} is not one it can take"
+                )
+            }
+            EditError::BadColor { object } => write!(
+                f,
+                "the colour asked for object {object} has the wrong number of components"
+            ),
+            EditError::NoSuchResource { object, name } => write!(
+                f,
+                "object {object} has no resource /{}",
+                String::from_utf8_lossy(name)
+            ),
+            EditError::TooDeep { object } => {
+                write!(f, "object {object} is drawn inside 64 saved states")
+            }
         }
     }
 }
