@@ -564,9 +564,13 @@ of vertical lines have none (`tests/text_model.rs`'s
 `a_blocks_alignment_is_what_its_line_edges_show`).
 
 A simple font's code that its `/ToUnicode` maps to nothing reads as its
-encoding gives it (9.10.2). A `/Differences` name reads as the character the
-Adobe Glyph List gives it: `quoteright` U+2019 and `quotesingle` U+0027,
-`quoteleft` U+2018 and `grave` U+0060. Any other code reads as the character
+encoding gives it (9.10.2). A `/Differences` name of the standard Latin
+character set (Annex D.2) or of the Symbol font (D.5), and one of the forms
+`uniXXXX` and `uXXXX` to `uXXXXXX`, reads as the character the Adobe Glyph
+List gives it, a suffix after a period passed over: `quoteright` U+2019 and
+`quotesingle` U+0027, `quoteleft` U+2018 and `grave` U+0060, `eacute` and
+`eacute.case` alike U+00E9. Any other name reads as nothing, a glyph's number
+such as `g42` among them. Any other code reads as the character
 Annex D.2 gives it in the base encoding, MacRomanEncoding's `currency` at
 0xDB and `space` at 0xCA among them; and a code MacRomanEncoding does not
 encode, one of the fifteen ISO 32000-2 Table 113 adds to it, reads as Mac OS

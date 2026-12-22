@@ -1436,6 +1436,38 @@ fn without_a_provider_the_fallback_faces_draw_the_text() {
     }
 }
 
+/// **A glyph name Annex D lists draws and reads as its character** (9.6.5.4,
+/// 9.10.2): an unembedded font whose `/Differences` names `eacute`, `Scaron`
+/// and `alpha` is, to the pixel and in its text, the one that names them by
+/// their values, `uni00E9`, `uni0160` and `uni03B1`, and not the letters its
+/// codes are in the standard encoding. The face is the host's, so every build
+/// draws it alike.
+#[test]
+fn a_listed_glyph_name_draws_and_reads_as_its_character() {
+    let sans = include_bytes!("../../tinker-pdf-font/data/liberation/LiberationSans-Regular.ttf");
+    let named = |names: &str| {
+        let encoding = format!("/Encoding << /Differences [65 {names}] >>");
+        let page = simple_with("Unembedded", 32, &encoding);
+        let text = Document::open(page.clone())
+            .expect("it opens")
+            .page(0)
+            .expect("a page")
+            .text()
+            .plain_text();
+        let drawn = drawn_with(page, sans.to_vec());
+        assert!(drawn.warnings.is_empty(), "{names}: {:?}", drawn.warnings);
+        (text.trim().to_string(), drawn.data)
+    };
+    let (text, drawn) = named("/eacute /Scaron /alpha");
+    let (by_value, drawn_by_value) = named("/uni00E9 /uni0160 /uni03B1");
+    let (letters, drawn_letters) = named("/A /B /C");
+    assert_eq!(text, "éŠα");
+    assert_eq!(by_value, text);
+    assert_eq!(letters, "ABC");
+    assert!(drawn == drawn_by_value, "the glyphs the values name");
+    assert!(drawn != drawn_letters, "and not the letters of the codes");
+}
+
 /// The box a glyph's ink fills on a 1x render, `[x0, y0, x1, y1]` in pixels,
 /// within the columns `from..to`; `None` where it inks none of them.
 #[cfg(any(feature = "fallback-scripts", feature = "bundled-fonts"))]

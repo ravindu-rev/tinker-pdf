@@ -1469,13 +1469,17 @@ mod tests {
     /// from 0x20 but 0x7F read as the character of the name D.2 gives it, and
     /// as nothing where D.2 encodes nothing; and every character
     /// WinAnsiEncoding encodes. It holds its names' characters and not the
-    /// second codes its notes give `space` and `hyphen`.
+    /// second codes its notes give `space` and `hyphen`. The font crate reads
+    /// each name as the character it has here.
     #[test]
     fn the_standard_latin_set_is_d2s_names() {
-        use tinker_pdf_font::{base_char, base_glyph_name, BaseEncoding};
+        use tinker_pdf_font::{base_char, base_glyph_name, glyph_name_to_char, BaseEncoding};
 
         let latin = latin();
         assert_eq!(latin.names.len(), STANDARD_LATIN.len(), "each name once");
+        for (name, c) in STANDARD_LATIN {
+            assert_eq!(glyph_name_to_char(name), Some(c), "/{name}");
+        }
         for code in 0..=u8::MAX {
             if let (Some(name), Some(c)) = (
                 base_glyph_name(BaseEncoding::Standard, code),

@@ -130,8 +130,8 @@ code is the first of these that reaches a glyph other than glyph 0:
    else (3,1), else a platform 0 subtable of encoding 0 to 4 or 6 (encoding 5
    maps variation sequences, not characters). The value is
    `BuiltInEncoding::unicode_of`, else `glyph_name_to_char`'s, which reads the
-   Glyph List's algorithmic `uniXXXX` and `uXXXX` forms and the common names;
-   a name neither knows has none.
+   names of D.2 and D.5 and the Glyph List's algorithmic `uniXXXX` and `uXXXX`
+   forms; a name neither knows has none.
 3. **The code through a (3,0) symbol subtable, at `0xF000` plus the code**:
    today's reading, kept last, so a face that reaches a code only that way —
    the face that draws a Symbol page today — still reaches it.

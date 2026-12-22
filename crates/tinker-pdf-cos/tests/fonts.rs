@@ -1261,6 +1261,31 @@ fn a_reading_of_last_resort_is_not_the_text_a_font_states() {
     );
 }
 
+/// **A `/Differences` name Annex D lists reads as its character** (9.10.2):
+/// an accented letter of the standard Latin character set and a letter or an
+/// operator of the Symbol font's, in a font that is symbolic and in one that
+/// is not. A glyph's number is no text, and neither is a name of ZapfDingbats'
+/// own list in another font.
+#[test]
+fn a_listed_glyph_name_reads_as_its_character() {
+    for flags in [4, 32] {
+        let doc = document(&[
+            b"<< /Type /Font /Subtype /TrueType /BaseFont /F /FontDescriptor 4 0 R \
+              /Encoding << /Differences [65 /eacute /Scaron /agrave /ntilde /alpha /Omega \
+              /summation /g17 /a9] >> >>"
+                .to_vec(),
+            format!("<< /Type /FontDescriptor /FontName /F /Flags {flags} >>").into_bytes(),
+        ]);
+        let font = font_at(&doc, 3);
+        let read: Vec<String> = (65..74).map(|code| font.text_of(code)).collect();
+        assert_eq!(
+            read,
+            ["é", "Š", "à", "ñ", "α", "\u{2126}", "∑", "", ""],
+            "/Flags {flags}"
+        );
+    }
+}
+
 /// **What looking a code up may take is its CMaps'**: a font with neither a
 /// `/ToUnicode` nor an encoding CMap reads no entry for one, and a font with
 /// both reads the entries of each.

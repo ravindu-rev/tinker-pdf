@@ -9,6 +9,9 @@
 //! [`BuiltInEncoding`] holds with the Unicode value the published glyph lists
 //! give each name (`docs/design/symbol-faces.md`).
 
+use std::collections::BTreeMap;
+use std::sync::OnceLock;
+
 /// The four base encodings a simple font may name (9.6.5).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BaseEncoding {
@@ -1145,6 +1148,38 @@ const NAMED: [(&str, char); 72] = [
     ("hyphen", '-'),
 ];
 
+/// Every name Annex D gives a character, with the character the Adobe Glyph
+/// List has for it: D.5's Symbol set, whose table states each value, and D.2's
+/// standard Latin character set, by the codes MacRomanEncoding and
+/// WinAnsiEncoding give its names and by [`NAMED`] and [`ASCII_NAMES`], the
+/// later of them standing where two give one name: `space` and `hyphen`, which
+/// the encodings give second codes, are U+0020 and U+002D.
+///
+/// ZapfDingbats' `a` names are of a list of their own, which
+/// [`BuiltInEncoding::unicode_of`] reads for the font they belong to.
+fn listed_names() -> &'static BTreeMap<&'static str, char> {
+    static LISTED: OnceLock<BTreeMap<&'static str, char>> = OnceLock::new();
+    LISTED.get_or_init(|| {
+        let mut names: BTreeMap<&'static str, char> = SYMBOL
+            .iter()
+            .map(|entry| (entry.name, entry.unicode))
+            .collect();
+        for (encoding, own) in [
+            (BaseEncoding::MacRoman, &MAC_ROMAN_NAMES[..]),
+            (BaseEncoding::WinAnsi, &WIN_ANSI_NAMES[..]),
+        ] {
+            for &(code, name) in own {
+                if let Some(c) = base_char(encoding, code) {
+                    names.insert(name, c);
+                }
+            }
+        }
+        names.extend(NAMED);
+        names.extend(ASCII_NAMES.map(|(code, name)| (name, char::from(code))));
+        names
+    })
+}
+
 /// The glyph name a character is known by, the inverse of
 /// [`glyph_name_to_char`].
 ///
@@ -1171,18 +1206,19 @@ pub fn glyph_name_for_char(c: char) -> Option<String> {
 
 /// The character a glyph name stands for, as the Adobe Glyph List gives it.
 ///
-/// Covers the ASCII names, the common named glyphs, and the algorithmic
-/// `uniXXXX` and `uXXXX[XX]` forms of the Adobe Glyph List specification. A
-/// name this does not know returns `None`, which the caller reports rather
-/// than substituting something plausible. A name stands for its character,
+/// Covers the names 9.10.2 has a reader know, those of the standard Latin
+/// character set (D.2) and of the Symbol font (D.5), and the algorithmic
+/// `uniXXXX` and `uXXXX[XX]` forms of the Adobe Glyph List specification; a
+/// name with a suffix, such as `a.sc` or `one.oldstyle`, denotes a variant of
+/// the glyph it is suffixed to and stands for that one's character. A name
+/// this does not know returns `None`, which the caller reports rather than
+/// substituting something plausible: `g42` and `cid7` among them, which number
+/// a glyph and say nothing of a character. A name stands for its character,
 /// never for a code an encoding puts it at: `quoteright` is U+2019, though
 /// StandardEncoding's 0x27 names it.
 #[must_use]
 pub fn glyph_name_to_char(name: &str) -> Option<char> {
-    if let Some((code, _)) = ASCII_NAMES.iter().find(|(_, n)| *n == name) {
-        return Some(char::from(*code));
-    }
-    if let Some((_, c)) = NAMED.iter().find(|(n, _)| *n == name) {
+    if let Some(c) = listed_names().get(name) {
         return Some(*c);
     }
 
@@ -1202,14 +1238,6 @@ pub fn glyph_name_to_char(name: &str) -> Option<char> {
         }
     }
 
-    // A name of the form `gXX` or `cidXX` identifies a glyph by index, which
-    // carries no character meaning at all.
-    if name.starts_with('g') || name.starts_with("cid") {
-        return None;
-    }
-
-    // Suffixed names such as `a.sc` or `one.oldstyle` denote a variant of the
-    // base glyph and extract as the base character.
     name.split_once('.')
         .and_then(|(base, _)| (!base.is_empty()).then(|| glyph_name_to_char(base))?)
 }
@@ -1385,6 +1413,49 @@ mod tests {
         assert_eq!(glyph_name_to_char("g42"), None, "a glyph index is not text");
         assert_eq!(glyph_name_to_char("cid7"), None);
         assert_eq!(glyph_name_to_char("nosuchglyph"), None);
+    }
+
+    /// **Every name Annex D gives a character stands for it**, the names
+    /// 9.10.2 has a reader know: each name of the four base encodings, for the
+    /// character of its code, and each of the Symbol font's, for the Glyph
+    /// List's value. A variant of one stands for the same character, one whose
+    /// name begins as a glyph's number does among them; a number, suffixed or
+    /// not, and a name of ZapfDingbats' own list stand for none.
+    #[test]
+    fn every_name_of_annex_d_stands_for_its_character() {
+        for encoding in [
+            BaseEncoding::Standard,
+            BaseEncoding::WinAnsi,
+            BaseEncoding::MacRoman,
+            BaseEncoding::PdfDoc,
+        ] {
+            for code in 0..=u8::MAX {
+                let Some(name) = base_glyph_name(encoding, code) else {
+                    continue;
+                };
+                let c = base_char(encoding, code);
+                assert!(c.is_some(), "{encoding:?} {code:#04X} {name}");
+                assert_eq!(glyph_name_to_char(name), c, "{encoding:?} {name}");
+            }
+        }
+        for entry in SYMBOL {
+            let c = Some(entry.unicode);
+            assert_eq!(glyph_name_to_char(entry.name), c, "{}", entry.name);
+        }
+        for (name, c) in [
+            ("eacute", Some('é')),
+            ("eacute.case", Some('é')),
+            ("gamma", Some('γ')),
+            ("gamma.alt", Some('γ')),
+            ("g.sc", Some('g')),
+            ("cent.oldstyle", Some('¢')),
+            ("g42.alt", None),
+            ("cid7.vert", None),
+            ("a9", None),
+            (".notdef", None),
+        ] {
+            assert_eq!(glyph_name_to_char(name), c, "{name}");
+        }
     }
 
     /// `ASCII_NAMES` holds every printable code but 0x27 and 0x60, in order,
