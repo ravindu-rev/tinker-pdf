@@ -46,18 +46,6 @@ list, each held to first-party evidence.
 | FT-03.5 | build | Only if H-94 admits a face: vendor it with its licence file and `THIRDPARTY.md` row and section, and `BundledFonts` answers Symbol and ZapfDingbats with it while `family_for` keeps declining every other symbolic name; `features/fonts.md`'s refusal row for the two goes, and its bundled-faces section and `THIRDPARTY.md`'s 'What is deliberately not here' say what changed. *Note:* Runs only if H-94 admits a face; FT-03.6 runs otherwise. The face rides in `bundled-fonts`: the bytes it adds are recorded for H-04, and a figure MS-06's ratchet must raise past its tolerance is H-78's to approve before landing, never this step's. FT-01.9 also changes `family_for`; whichever lands second keeps the other's answers. | `crates/tinker-pdf-font/data/symbol` (new), `crates/tinker-pdf-font/src/bundled.rs`, `crates/tinker-pdf/src/fonts.rs`, `crates/tinker-pdf-font/Cargo.toml`, `THIRDPARTY.md`, `crates/tinker-pdf/tests/substitute_fonts.rs`, `docs/features/fonts.md` | `substitute_fonts.rs` (new, `bundled-fonts`) `a_bundled_build_draws_every_code_of_both_built_in_encodings`: every code of both encodings draws the glyph the face's own tables give its name, read in the test, with no `UnreadableFont`; `bundled.rs`'s `the_two_symbolic_standard_faces_are_declined_by_name` becomes the test that they are answered and Wingdings still declined; `cargo xtask vendor` passes. | FT-03.3, FT-03.4, H-94 |
 | FT-03.6 | doc | Only if H-94 rules no face admissible: add the row the exit names to the fonts tier, `docs/roadmap/FT.md`, first-party outlines for the 189 Symbol and 188 Dingbats glyphs, with its design doc `design/symbol-faces.md`, carrying FT-03.3's census as its evidence, and have the refusal row in `features/fonts.md` point at it. *Note:* Runs only if FT-03.5 does not. `symbol-faces.md` is FT-03.1's doc. | `docs/roadmap/FT.md`, `docs/ROADMAP.md`, `docs/features/fonts.md`, `docs/design/symbol-faces.md` (new) | The new row stands in the fonts tier with its item, exit criterion, doc and steps; `features/fonts.md`'s refusal row names it; `symbol-faces.md` records that the row starts from the census and FT-03.4's route. | FT-03.3, H-94 |
 
-## FT-04a — Stem darkening
-
-**Stem darkening** at small pixel sizes
-
-**Exit criterion.** stem width at 8–16 px measured in the test against the darkening amount the row's design states, on four targets
-
-**Doc:** [design/hinting.md](../design/hinting.md#stem-darkening), *Stem darkening* · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| FT-04a.5 | measure | Stem darkening's speed row: an operation in MS-04's render group that renders the text page with an embedded face at 150 dpi with `stem_darkening` on, beside the same page with it off, with its baseline entry. *Note:* No target is invented here (H-77). | `crates/tinker-pdf/benches/render.rs`, `crates/tinker-pdf/benches/baseline.json` | `xtask/src/bench.rs`'s `the_committed_baseline_agrees_with_the_tree` holds the bench files and `baseline.json` to one list with the new operation, and `cargo bench -p tinker-pdf` reports its time. | FT-04a.3, MS-04 |
-
 ## FT-04b — The TrueType bytecode interpreter
 
 **The TrueType bytecode interpreter** (`fpgm`, `prep`, `cvt `, glyph programs) for hinted rendering at small sizes and monochrome output, behind an option

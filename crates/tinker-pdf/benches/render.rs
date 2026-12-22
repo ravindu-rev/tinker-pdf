@@ -18,7 +18,8 @@
 //! The coverage rows — the 250 paths under the centre and any-part rules and
 //! at a 4-bit graphics level, and the text page at a 4-bit text level — stand
 //! beside the default renders of the same pages, which the planning
-//! baseline's arm draws in their place, and are untimed too. So are the two
+//! baseline's arm draws in their place, and are untimed too, as is the text
+//! page with stem darkening on, beside the same render. So are the two
 //! separations rows, a page's plates, whose pages the planning baseline's arm
 //! draws as their process inks in their place, and the two command stream
 //! rows, the text page's stream written and the page drawn from it, in whose
@@ -117,6 +118,23 @@ fn stripes_at_150() -> RenderOptions {
 /// render in their place, the operation the gate pairs this one with.
 #[cfg(tinker_planning_baseline)]
 fn stripes_at_150() -> RenderOptions {
+    RenderOptions::at_dpi(150.0)
+}
+
+/// 150 dpi with every filled glyph's stems darkened (FT-04a.5,
+/// `docs/design/hinting.md`, "Stem darkening").
+#[cfg(not(tinker_planning_baseline))]
+fn darkened_at_150() -> RenderOptions {
+    RenderOptions {
+        stem_darkening: true,
+        ..RenderOptions::at_dpi(150.0)
+    }
+}
+
+/// The planning baseline darkens no stem: its arm draws the default render
+/// in its place, the operation the gate pairs this one with.
+#[cfg(tinker_planning_baseline)]
+fn darkened_at_150() -> RenderOptions {
     RenderOptions::at_dpi(150.0)
 }
 
@@ -1314,6 +1332,33 @@ fn render(c: &mut Criterion) {
                     .chunks_exact(3)
                     .any(|pixel| pixel[0] != pixel[2]),
                 "the text is drawn in stripes"
+            );
+        }
+        op.per(renders(text_page, 150.0, 2));
+        op.iter(move || {
+            for _ in 0..2 {
+                black_box(text_page.render(&options));
+            }
+        });
+    });
+
+    // FT-04a.5: the text page beside its default render, which the planning
+    // baseline's arm draws in its place: its 9 pt glyphs, 18.75 pixels an em
+    // at 150 dpi, each moved outward by the design's amount before it is
+    // filled, two renders an iteration as that one makes.
+    group.operation("the text page at 150 dpi with stem darkening on", |op| {
+        let text_page: &Page = &text_page;
+        let options = darkened_at_150();
+        #[cfg(not(tinker_planning_baseline))]
+        {
+            holds_the_page(text_page, &options, "the text page with its stems darkened");
+            let default = text_page.render(&RenderOptions::at_dpi(150.0));
+            let darkened = text_page.render(&options);
+            assert!(
+                inked(&darkened) > inked(&default),
+                "darkened stems ink more of the page: {} pixels against {}",
+                inked(&darkened),
+                inked(&default)
             );
         }
         op.per(renders(text_page, 150.0, 2));

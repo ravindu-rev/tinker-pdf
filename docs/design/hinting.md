@@ -921,10 +921,11 @@ pixels.
 3. **FT-04a.4, every target.** Exit: the stem-width test in K-07's roster, and
    `determinism.rs`'s darkened text page as a fingerprint, passing on Linux,
    Windows and `wasm32-wasip1`.
-4. **FT-04a.5, the speed row.** Exit: `xtask/src/bench.rs`'s
-   `the_committed_baseline_agrees_with_the_tree` with the operation that
-   renders the text page with an embedded face at 150 dpi with
-   `stem_darkening` on, beside the same page off.
+4. **FT-04a.5, the speed row.** `render/the text page at 150 dpi with stem
+   darkening on` in MS-04's render group: the text page, whose face is
+   embedded, beside `render/the text page at 150 dpi`, the same page off.
+   Exit: `xtask/src/bench.rs`'s `the_committed_baseline_agrees_with_the_tree`
+   with the operation listed.
 
 ### Risks
 
