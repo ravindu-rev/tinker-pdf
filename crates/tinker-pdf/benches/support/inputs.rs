@@ -668,10 +668,24 @@ pub fn serif() -> Vec<u8> {
 /// Liberation Serif Regular embedded whole, so subset-on-save has a program
 /// to cut.
 pub fn dense(pages: usize, seed: u64) -> Vec<u8> {
+    dense_in(b"LiberationSerif", &serif(), pages, seed)
+}
+
+/// [`dense`]'s pages in Liberation Sans Regular, embedded whole: a face whose
+/// `gasp` asks for grid-fitting from 9 pixels an em, where Liberation Serif
+/// Regular's asks for none up to 10, so its instructions fit the pages' 9 pt
+/// text at 72 dpi.
+pub fn dense_sans(pages: usize, seed: u64) -> Vec<u8> {
+    let sans = liberation("LiberationSans-Regular.ttf");
+    dense_in(b"LiberationSans", &sans, pages, seed)
+}
+
+/// [`dense`]'s pages in `face`, embedded whole under `name`.
+fn dense_in(name: &[u8], face: &[u8], pages: usize, seed: u64) -> Vec<u8> {
     let mut builder = DocumentBuilder::new();
     builder.set_subset_fonts(false);
     assert!(
-        builder.add_embedded_font(b"F0", b"LiberationSerif", &serif()),
+        builder.add_embedded_font(b"F0", name, face),
         "the face is embedded"
     );
     for lines in dense_text(pages, seed) {

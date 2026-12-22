@@ -710,10 +710,14 @@ crate calls none today, so it joins clean and stays so.
 13. **FT-04b.14, every target.** Exit: `hinting_fingerprints.rs` in K-07's
     roster, and `determinism.rs`'s hinted monochrome text page, passing on
     Linux, Windows and `wasm32-wasip1`.
-14. **FT-04b.15, the speed rows.** Exit: `xtask/src/bench.rs`'s
-    `the_committed_baseline_agrees_with_the_tree` with the two operations —
-    a Liberation face's every glyph hinted at 12 pixels an em, and the text
-    page at 72 dpi with `hinting` on.
+14. **FT-04b.15, the speed rows.** In MS-04's fonts group `every glyph of
+    Liberation Sans Regular hinted at 12 ppem`, beside the same face's
+    outlines unhinted; in its render group `the sans text page at 72 dpi,
+    hinting off` and `hinting on`, the text page's text in Liberation Sans,
+    because Liberation Serif, the text page's face, asks its `gasp` for no
+    grid-fitting at the 9 pixels an em that text is drawn at. Exit:
+    `xtask/src/bench.rs`'s `the_committed_baseline_agrees_with_the_tree` with
+    the operations listed.
 15. **FT-04b.16, the example.** Exit: `cargo run -p tinker-pdf --example
     small_text` writes one PNG per size from 8 to 16 pixels, hinting off and
     on, anti-aliased and monochrome, and the gates' examples gate finds its

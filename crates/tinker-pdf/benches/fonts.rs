@@ -1,5 +1,5 @@
-//! The fonts group: paragraphs shaped, glyph outlines read, and variable
-//! faces drawn and written at a named instance.
+//! The fonts group: paragraphs shaped, glyph outlines read and hinted, and
+//! variable faces drawn and written at a named instance.
 //!
 //! The harness, the sampling and the rules every name here keeps are
 //! `support/mod.rs`'s; `baseline.json`'s `fonts` list names these operations
@@ -7,9 +7,10 @@
 //! paragraph shapes to glyphs and no `.notdef`, each Brahmic one through a
 //! face that declares its script, the column to runs standing
 //! upright and sideways, every face has its glyph count, every glyph of
-//! every program yields an outline, each variable face's instance stands
-//! away from its default and draws every glyph but the space, and each
-//! static instance is a face with no variation table.
+//! every program yields an outline, the hinted face runs nine in ten of its
+//! glyphs' programs, each variable face's instance stands away from its
+//! default and draws every glyph but the space, and each static instance is a
+//! face with no variation table.
 
 mod support;
 
@@ -24,7 +25,7 @@ use tinker_pdf_font::cff::Machine;
 use tinker_pdf_font::variation::{gvar::Gvar, DesignSpace, Instance};
 use tinker_pdf_font::{glyf, Cff, Sfnt};
 #[cfg(not(tinker_planning_baseline))]
-use tinker_pdf_font::{instance, Cff2, Outline};
+use tinker_pdf_font::{hint, instance, Cff2, Outline};
 use tinker_pdf_shape::bidi::BaseDirection;
 #[cfg(not(tinker_planning_baseline))]
 use tinker_pdf_shape::{unicode::Script, Layout, Plans};
@@ -222,6 +223,39 @@ fn outline_programs(programs: &[&[u8]]) -> usize {
     outlines
 }
 
+/// The size the hinted operations fit at, in whole pixels an em.
+const HINTED_PPEM: u16 = 12;
+
+/// Calls an iteration of the hinted TrueType operation makes.
+const HINTED_CALLS: u64 = 8;
+
+/// One call of the hinted TrueType operation: the face parsed and read for
+/// hinting, its `fpgm` run once and its `prep` once at [`HINTED_PPEM`] pixels
+/// an em, drawn in grey levels, then every glyph's program run and the
+/// outline it fits read. How many of them a program ran over.
+#[cfg(not(tinker_planning_baseline))]
+fn hint_face(bytes: &[u8]) -> usize {
+    let face = Sfnt::parse(bytes).expect("the face parses");
+    // 26.6, in pixels and in points alike: an em of 12 points at 72 dpi.
+    let size = i32::from(HINTED_PPEM) * 64;
+    let at_size = hint::Face::new(&face, None)
+        .and_then(|hinted| hinted.at_size(size, size, false, None))
+        .expect("the face is hinted at the size");
+    (0..glyph_count(&face))
+        .filter(|&glyph| {
+            black_box(at_size.glyph(&face, glyph, None).expect("a hinted outline")).ran_program
+        })
+        .count()
+}
+
+/// The planning baseline runs no instruction: its arm reads the face's
+/// outlines as its font states them, the operation the gate pairs this one
+/// with.
+#[cfg(tinker_planning_baseline)]
+fn hint_face(bytes: &[u8]) -> usize {
+    outline_face(bytes)
+}
+
 /// The named instance the variable operations draw and write, by its index
 /// among each face's `fvar` instances: the fifth of both, `Condensed Bold`
 /// (`wght` 700, `wdth` 75) in the `glyf` face and `Wide Black` (`wght` 900,
@@ -399,6 +433,11 @@ fn fonts(c: &mut Criterion) {
             inputs::liberation("LiberationSerif-Regular.ttf")
         })
     });
+    let sans = LazyCell::new(|| {
+        face("LiberationSans-Regular.ttf", || {
+            inputs::liberation("LiberationSans-Regular.ttf")
+        })
+    });
     let arabic = LazyCell::new(|| {
         face("TestShapeAran.ttf", || {
             inputs::shape_face("text-rendering-tests/fonts/TestShapeAran.ttf")
@@ -533,12 +572,9 @@ fn fonts(c: &mut Criterion) {
         });
     });
     group.operation("outlines of Liberation Sans Regular", |op| {
-        let sans = face("LiberationSans-Regular.ttf", || {
-            inputs::liberation("LiberationSans-Regular.ttf")
-        });
         assert_outlines(&sans, 2620, "Liberation Sans Regular");
         op.per(Per::Outlines(49 * 2620));
-        op.iter(move || {
+        op.iter(|| {
             for _ in 0..49 {
                 black_box(outline_face(&sans));
             }
@@ -588,6 +624,32 @@ fn fonts(c: &mut Criterion) {
             }
         });
     });
+
+    // The faces' own hints at 12 pixels an em, each operation beside the
+    // unhinted outlines of what it reads (`docs/design/hinting.md`).
+    //
+    // FT-04b.15: every glyph of Liberation Sans Regular, the face the render
+    // group's hinted page is set in, through its instructions.
+    group.operation(
+        "every glyph of Liberation Sans Regular hinted at 12 ppem",
+        |op| {
+            assert_outlines(&sans, 2620, "Liberation Sans Regular");
+            #[cfg(not(tinker_planning_baseline))]
+            {
+                let ran = hint_face(&sans);
+                assert!(
+                    ran > 2620 * 9 / 10,
+                    "Liberation Sans Regular's programs: {ran} of 2620 glyphs run one"
+                );
+            }
+            op.per(Per::Outlines(HINTED_CALLS * 2620));
+            op.iter(|| {
+                for _ in 0..HINTED_CALLS {
+                    black_box(hint_face(&sans));
+                }
+            });
+        },
+    );
 
     // The variable faces at a named instance (FT-05.17a): the two faces
     // `tinker-pdf-font` commits for its variation tests, read by path, every

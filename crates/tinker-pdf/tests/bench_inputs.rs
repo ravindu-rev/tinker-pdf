@@ -631,6 +631,46 @@ fn the_hyphenated_book_is_a_page_a_chapter_and_breaks_at_its_points() {
     }
 }
 
+/// The render group's hinted page is one its face hints: the text page's text
+/// in Liberation Sans, whose instructions fit its 9 pt type at 72 dpi. The
+/// text page's own face, Liberation Serif, asks its `gasp` for no
+/// grid-fitting there, so that page draws alike with hinting off and on, and
+/// an operation over it would time no hinting.
+#[test]
+fn the_sans_text_page_is_hinted_at_72_dpi_where_the_text_page_is_not() {
+    use tinker_pdf::{Document, Hinting};
+
+    let drawn = |bytes: Vec<u8>, name: &str| {
+        let doc = Document::open(bytes).expect("the page opens");
+        assert!(
+            doc.fonts()
+                .iter()
+                .any(|font| font.name == name && font.program.is_some()),
+            "the page embeds {name}"
+        );
+        let page = doc.page(0).expect("a page");
+        let off = page.render(&RenderOptions::at_dpi(72.0));
+        let on = page.render(&RenderOptions {
+            hinting: Hinting::Font,
+            ..RenderOptions::at_dpi(72.0)
+        });
+        assert!(off.warnings.is_empty(), "{name}: {:?}", off.warnings);
+        assert!(on.warnings.is_empty(), "{name}: {:?}", on.warnings);
+        (page.text().plain_text(), off.data != on.data)
+    };
+    let (text, moved) = drawn(inputs::dense(1, 0), "LiberationSerif");
+    assert!(
+        !moved,
+        "Liberation Serif is not hinted at 9 pixels an em, and the text page moved"
+    );
+    let (sans, moved) = drawn(inputs::dense_sans(1, 0), "LiberationSans");
+    assert!(
+        moved,
+        "Liberation Sans is hinted at 9 pixels an em, and its page did not move"
+    );
+    assert_eq!(sans, text, "one text in two faces");
+}
+
 /// How many of a render's pixels are inked — a channel under half — and how
 /// many of those are a colour rather than a grey, their largest and smallest
 /// channels a quarter of the range apart or more.

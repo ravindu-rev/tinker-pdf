@@ -19,8 +19,9 @@
 //! at a 4-bit graphics level, and the text page at a 4-bit text level — stand
 //! beside the default renders of the same pages, which the planning
 //! baseline's arm draws in their place, and are untimed too, as is the text
-//! page with stem darkening on, beside the same render. So are the two
-//! separations rows, a page's plates, whose pages the planning baseline's arm
+//! page with stem darkening on, beside the same render, and the text page's
+//! text in Liberation Sans with hinting off and on (FT-04b.15). So are the
+//! two separations rows, a page's plates, whose pages the planning baseline's arm
 //! draws as their process inks in their place, and the two command stream
 //! rows, the text page's stream written and the page drawn from it, in whose
 //! place that arm draws the text page at 150 dpi; and so is the page of
@@ -136,6 +137,55 @@ fn darkened_at_150() -> RenderOptions {
 #[cfg(tinker_planning_baseline)]
 fn darkened_at_150() -> RenderOptions {
     RenderOptions::at_dpi(150.0)
+}
+
+/// 72 dpi with each glyph drawn from what its face's instructions fit at its
+/// size (FT-04b.15, `docs/design/hinting.md`).
+#[cfg(not(tinker_planning_baseline))]
+fn hinted_at_72() -> RenderOptions {
+    RenderOptions {
+        hinting: tinker_pdf::Hinting::Font,
+        ..RenderOptions::at_dpi(72.0)
+    }
+}
+
+/// The planning baseline runs no instruction: its arm draws the page
+/// unhinted in its place, the operation the gate pairs this one with.
+#[cfg(tinker_planning_baseline)]
+fn hinted_at_72() -> RenderOptions {
+    RenderOptions::at_dpi(72.0)
+}
+
+/// The text page's text in Liberation Sans ([`inputs::dense_sans`]), opened:
+/// held before it is timed to draw through the face it embeds, reporting
+/// nothing and inking its glyphs, and with hinting on to draw otherwise than
+/// it does unhinted, so the hinted row draws outlines the face's instructions
+/// fitted.
+fn sans_text_page() -> Page {
+    let page = Document::open(stored("dense-sans-1.pdf", || inputs::dense_sans(1, 0)))
+        .expect("the sans text page opens")
+        .page(0)
+        .expect("a page");
+    let unhinted = page.render(&RenderOptions::at_dpi(72.0));
+    let hinted = page.render(&hinted_at_72());
+    for (drawn, what) in [(&unhinted, "unhinted"), (&hinted, "hinted")] {
+        assert!(
+            drawn.warnings.is_empty(),
+            "the sans text page draws cleanly {what}: {:?}",
+            drawn.warnings
+        );
+        assert!(
+            inked(drawn) > 10_000,
+            "the sans text page inks its glyphs {what}: {} pixels",
+            inked(drawn)
+        );
+    }
+    #[cfg(not(tinker_planning_baseline))]
+    assert!(
+        hinted.data != unhinted.data,
+        "the face's instructions fit the page's glyphs at 9 pixels an em"
+    );
+    page
 }
 
 /// The square of 256 pixels in the middle of an A4 page at 300 dpi
@@ -1365,6 +1415,34 @@ fn render(c: &mut Criterion) {
         op.iter(move || {
             for _ in 0..2 {
                 black_box(text_page.render(&options));
+            }
+        });
+    });
+
+    // FT-04b.15: the text page's text in Liberation Sans, a face whose `gasp`
+    // asks for grid-fitting at the 9 pixels an em its 9 pt text is drawn at
+    // here — the text page's own face, Liberation Serif, asks for none up to
+    // 10, so it would draw unhinted — with hinting off and on, two renders an
+    // iteration as the text page at 72 dpi makes. On, each render runs the
+    // face's `fpgm` and its `prep` once and each of the page's glyphs' own
+    // program once; the planning baseline draws the page off in its place.
+    let sans_page = LazyCell::new(sans_text_page);
+    group.operation("the sans text page at 72 dpi, hinting off", |op| {
+        let page: &Page = &sans_page;
+        op.per(renders(page, 72.0, 2));
+        op.iter(move || {
+            for _ in 0..2 {
+                black_box(page.render(&RenderOptions::at_dpi(72.0)));
+            }
+        });
+    });
+    group.operation("the sans text page at 72 dpi, hinting on", |op| {
+        let page: &Page = &sans_page;
+        let options = hinted_at_72();
+        op.per(renders(page, 72.0, 2));
+        op.iter(move || {
+            for _ in 0..2 {
+                black_box(page.render(&options));
             }
         });
     });
