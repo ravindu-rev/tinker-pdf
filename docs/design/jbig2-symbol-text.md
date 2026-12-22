@@ -38,6 +38,11 @@ placeholder-plus-warning contract of rulings 2 and 10 in
   reached the same way. Shared dictionaries in `/JBIG2Globals` (ISO 32000-1
   7.4.7) need no plumbing of their own: globals segments are enumerated ahead
   of the image's own in `decode`.
+- **The rest of T.88** ([ROADMAP](../ROADMAP.md) row FI-16): the random-access
+  file organisation of Annex D.2, the colour palettes and coloured regions of
+  Amendment 3 (05/2011) and the extended template of Amendment 2 (06/2003).
+  Amendment 1 (06/2003) adds advice to encoders and nothing to read. See "The
+  rest of T.88" below.
 - **Bounds** in the `crates/tinker-pdf/tests/bounds_ledger.rs` style: symbol
   count, total dictionary pixel budget, text-instance count, and one symbol's
   extent against its page, each a named constant checked before allocation (the
@@ -54,13 +59,9 @@ placeholder-plus-warning contract of rulings 2 and 10 in
   segment. One clause fact matters there: on C.5's MMR road every plane rides
   one datastream ended by T.6's EOFB, and 6.2.6 byte aligns after it, so
   without the alignment the second plane would start one bit late.
-- **Colour palette segments** (type 54) and the T.88 amendment features
-  (EXTTEMPLATE, colour extension). A colour palette segment and a region at the
-  extended template refuse by name (`UnhandledSegmentType`, `ExtendedTemplate`),
-  and a coloured region is drawn as its shape and named (`ColourExtension`).
-  [ROADMAP](../ROADMAP.md) row FI-16.
-- **The random-access file organisation** (Annex D.1), refused in `segments()`
-  as `RandomAccessOrganisation`. [ROADMAP](../ROADMAP.md) row FI-16.
+- **Writing what the amendments add, or a random-access file.** The encoder's
+  regions are bilevel and at the four templates of T.88 itself, its streams are
+  D.3's embedded ones, and `jbig2_file` frames those as D.1's sequential file.
 - **Encoding a symbol dictionary, text region or refinement.** Only the generic
   region is written (see "The generic-region encoder" below). An encoder for
   this lineage could only be held to a round trip against this file's own
@@ -337,6 +338,117 @@ every selector after the gap), and a delta that sizes an instance to nothing
 (`RefinedSizeOutOfRange`). `a_refining_huffman_region_still_refuses_what_it_cannot_read`
 asserts the selector and size cases by name.
 
+### The rest of T.88
+
+Three things T.88 and its amendments define are read by their own steps. None
+of them can be in a PDF by its own rules — ISO 32000-1 7.4.7 has a stream use
+the embedded organisation, and an image of the filter is one bit a pixel — so
+each matters for a file pasted into a stream whole, or a producer that did not
+read that clause. None is met in silence before its step lands: the
+organisation, the palette and the extended template are refused by name
+(`RandomAccessOrganisation`, `UnhandledSegmentType(54)`, `ExtendedTemplate`),
+and a coloured region is drawn as its shape and named (`ColourExtension`).
+
+**Random access (FI-16.2).** D.2 is D.4's header with bit 0 of the flags byte
+clear, every segment's header in order, and then every segment's data in the
+same order. `read_segment` splits where 7.2 does: `read_header` reads the
+number, the type, the referred-to numbers, the page and the length, and
+`SegmentHeader::take` the data from wherever the reader stands. The sequential
+and the embedded organisation take each header's data at once; the
+random-access one reads headers to the end-of-file segment's and then takes
+each one's data in its turn. What comes out is the same list of `Segment`s, so
+nothing past `segments()` knows which organisation it was.
+
+- The end-of-file segment is what says where the headers end: D.2 makes it the
+  last because "otherwise, it is impossible for the decoder to determine when
+  it has read the last segment header". A file whose headers stop short of one
+  is refused by name (`UnendedHeaders`) and is malformed.
+- 7.2.7's unknown data length is found as in the other organisations, by the
+  region's own terminator, when the data before it has been taken. The scans
+  cover disjoint bytes, so the read stays linear in the file.
+- Data cut short ends the list at the segment it was cut in, as it does where
+  the header stands beside it: the headers after it say what else there was,
+  and `Truncated` says it is gone.
+
+A header is eleven bytes at least, so the input bounds the headers kept. The
+instrument is the twin: the standard's own file, Annex H.1, put in D.2's order.
+Its segments come out the same list, and each of its pages the same page.
+
+**Colour (FI-16.3).** Amendment 3 gives a region a colour. What it defines:
+
+- A *colour palette* segment (type 54, 7.4.16) is a flags byte — bit 0 says
+  another follows, bits 1 to 4 the space, RGB, sRGB or Adobe RGB, bits 5 to 7
+  nothing — then CPNCOMP and CPCOMPLEN, a byte each, the latter 1, 2 or 4, then
+  CPNVALS in four bytes (7.4.16.1.4; Table AMD3-1 says eight bits, and the
+  syntax clause is the one a reader follows), then the values, CPNCOMP fields
+  of CPCOMPLEN bytes each. It refers to nothing (7.3.1).
+- A region's colours are the thirty-two of Table AMD3-3 and after them the
+  values of every palette it refers to, in reference order. The table prints
+  id 16 as `288, 168, 0` and as `#ffa500`; no component is 288, so the
+  hexadecimal column is the one read, for every id.
+- Bit 3 of 7.4.1.5's region flags is COLEXTFLAG, for generic and text regions.
+  The region's operator is REPLACE and its background transparent, so only what
+  it paints replaces anything.
+- A coloured generic region is one colour, whose id is the last four bytes of
+  its data (6.2.7). A coloured text region has a colour an instance, in a
+  section at the end of its data (6.4.12): the ids as a T.45 codestream of one
+  component of one byte and SBNUMINSTANCES values, then the section's length in
+  four bytes, those four counted.
+- Bit 7 of the page's flags says it may hold such regions, and then its
+  background is transparent whatever bit 2 says.
+
+The two readings of a coloured page:
+
+- `jbig2_decode` gives one bit a pixel, because that is what its caller's image
+  is. A coloured region leaves its shape there: black where it paints, whatever
+  the colour, the page as it was where it does not, and `ColourExtension` for
+  the colours lost.
+- `jbig2_decode_coloured` gives the same page with them: the one-bit rows, a
+  two-byte index for each pixel — 0 where no colour is on it, else one more than
+  the colour's place in a list — and the list, each colour its space, its bytes
+  a component and its components as the palette wrote them. A pixel a plain
+  region sets after is black again and has no colour. Nothing is converted:
+  what a value of a space means is colour management's to say, and this crate
+  has none (ruling 8). The indices are made when the first coloured region is,
+  and `max_output` covers them with the rows. It has no caller outside the
+  tests until a row opens a JBIG2 file for itself.
+
+A palette's values are in its segment, so its data bounds them and CPNVALS is
+checked against it before anything is kept; an id past the colours refuses the
+region by name (`ColourIndexOutOfRange`), and a colour section whose T.45
+header is not 6.4.12's does too (`ColourSectionMismatch`). The runs are read by
+a reader that takes any number of components and any length of them, because
+T.45's Appendix I publishes one codestream and its ten colours, of three
+components each, and it is the only example any of this has.
+
+**The extended template (FI-16.4).** Amendment 2 gives template 0 twelve
+adaptive pixels where it had four: EXTTEMPLATE, bit 4 of 7.4.6.2's flags, read
+only where MMR is 0 and GBTEMPLATE 0. Four pixels are fixed, (−1, −1), (0, −1),
+(1, −1) and (−1, 0); the nominal places of A1 to A12 are (−2, 0), (0, −2),
+(−2, −1), (−1, −2), (1, −2), (2, −1), (−3, 0), (−4, 0), (2, −2), (3, −1),
+(−2, −2) and (−3, −1).
+
+- 7.4.6.3 calls the field 32 bytes and lists bytes 0 to 23, twelve pairs; the
+  list is what is read. `unknown_length_extent` starts its search past all of
+  them.
+- Those sixteen places are the sixteen template 0 reads with its own four at
+  their nominal ones, and which slot of the context holds which is unobservable
+  ("Refinement", above), so a region at the extended template's nominal places
+  is, coded byte for coded byte, the region at template 0's. That makes Annex
+  H.1's segment 11 an example for a feature nobody published one of: its nine
+  coded bytes behind twenty-four adaptive ones are the same picture.
+- 6.2.5.7's pseudo-context for TPGDON is unchanged, and is a set of the
+  template's slots, not of places on the page: the slot an adaptive pixel is
+  moved out of keeps its part in it. So a slot is numbered by its nominal
+  place, which puts all sixteen where template 0 has them, and
+  `tpgdon_context(0)` serves both.
+- The adaptive pixels travel as a slice, four or twelve, through
+  `RolledContext` and `context()`. A region whose twelve are all at their
+  nominal places takes template 0's rolled road.
+- D.4.2's flags gain two bits, 2 for a file with such regions and 3 for one
+  with coloured ones. They announce and decide nothing, so neither is checked
+  against what the file holds.
+
 ### Bounds
 
 Four caps, each `pub`, each a row of `crates/tinker-pdf/tests/bounds_ledger.rs`
@@ -446,6 +558,14 @@ numbering to the figures.
 8. **Corpus closure and docs.** Every JBIG2-bearing corpus file renders without
    a placeholder warning; a JBIG2 fingerprint in `determinism.rs`; the
    symbol/text refusal rows leave [../features/filters.md](../features/filters.md).
+
+The rest of T.88 lands a step at a time, each held by unit tests in `jbig2.rs`:
+
+| Step | What lands | Exit test |
+| --- | --- | --- |
+| FI-16.2 | Random access: `read_header` and `SegmentHeader::take`, headers to the end-of-file segment's, then the data | `a_random_access_file_decodes_as_its_sequential_twin`, `a_random_access_file_finds_an_unknown_length_in_its_turn`, `a_random_access_file_cut_short_is_its_twin_cut_short`, `a_random_access_file_with_no_end_is_refused_by_name` |
+| FI-16.3 | Palettes, coloured regions, `jbig2_decode_coloured` | `a_colour_palette_reads_as_7_4_16_lays_it_out`, `the_default_colours_are_table_amd3_3s`, `t_45_s_published_codestream_reads_to_its_colours`, `a_coloured_generic_region_is_its_shape_in_one_colour`, `a_coloured_text_region_gives_each_instance_its_own`, `a_coloured_region_is_drawn_as_its_shape_and_named` unchanged |
+| FI-16.4 | The extended template | `annex_h_s_region_decodes_at_the_extended_template_s_nominal_pixels`, `the_extended_template_round_trips_wherever_its_pixels_are`, and `an_extended_template_is_refused_and_the_next_region_draws` drawing both regions |
 
 ## Dependencies
 
