@@ -235,7 +235,9 @@ has them closed for it, so a form cannot leave its caller inside a layer;
 
 **Inline images (8.9.7).** The span from `BI` to `EI` is scanned at the byte
 level — `EI` is accepted only where what follows looks like a content stream
-again — and handed to the device as dictionary bytes plus data bytes. The
+again — and handed to the device as dictionary bytes plus data bytes. One the
+stream ends inside, with no `EI`, has every byte there is of its data
+(`an_inline_image_the_stream_ends_inside_keeps_its_last_samples`). The
 facade expands Table 93's abbreviations *name by name* (`/F` →
 `/Filter`, `/AHx` → `/ASCIIHexDecode`, `/Fl` → `/FlateDecode`, `/CCF` →
 `/CCITTFaxDecode`, `/DCT` → `/DCTDecode`, and the rest of Tables 93 and 6),

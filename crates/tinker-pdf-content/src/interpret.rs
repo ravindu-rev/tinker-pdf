@@ -2286,7 +2286,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
             }
             match image {
                 Some(span) => {
-                    let (dict, data) = split_inline_image(span);
+                    let (dict, data) = split_inline_image(span, ended);
                     self.device.draw_image(
                         &ImageRef {
                             name: Vec::new(),
@@ -4677,15 +4677,17 @@ fn word_spacing(code: u32, ts: &crate::state::TextState) -> f64 {
 /// Splits an inline image's span into its dictionary and its data (8.9.7).
 ///
 /// `ID` is followed by exactly one whitespace byte before the data starts, and
-/// the span ends at `EI`. A span with no `ID` at all is all dictionary and no
-/// data, which is what a truncated stream leaves behind.
+/// the span ends at `EI` where it is `ended`: where the stream ends inside the
+/// image, what is there of the data goes on to its end. A span with no `ID` at
+/// all is all dictionary and no data, which is what a truncated stream leaves
+/// behind.
 ///
 /// The whitespace byte *before* `EI` belongs to the syntax too, and is dropped
 /// for the same reason 7.3.8.2 drops the end-of-line before `endstream`. It
 /// costs nothing on unfiltered samples, whose length the dictionary already
 /// gives — but on a filtered image it is one byte past the end of a complete
 /// zlib or LZW stream, which every decoder here reports as trailing garbage.
-fn split_inline_image(span: &[u8]) -> (&[u8], &[u8]) {
+fn split_inline_image(span: &[u8], ended: bool) -> (&[u8], &[u8]) {
     let mut i = 0usize;
     while i + 1 < span.len() {
         if span[i] == b'I' && span[i + 1] == b'D' {
@@ -4695,6 +4697,9 @@ fn split_inline_image(span: &[u8]) -> (&[u8], &[u8]) {
                 let dict = &span[..i];
                 // One whitespace byte separates `ID` from the samples.
                 let start = (i + 3).min(span.len());
+                if !ended {
+                    return (dict, &span[start..]);
+                }
                 let mut end = span.len().saturating_sub(2).max(start);
                 if end > start && span.get(end - 1).is_some_and(is_inline_space) {
                     end -= 1;
@@ -9185,6 +9190,36 @@ mod tests {
         assert_eq!(read.operators(), ["44:q", "44:BI", "44:$"]);
         assert_eq!(read.reports[1].span, 1..content.len());
         assert_eq!(read.reports[2].span, content.len()..content.len());
+    }
+
+    /// The `EI` that ends an inline image's data and the white space before it
+    /// are not of the data (8.9.7), and where the stream ends with no `EI`
+    /// every byte that is there is.
+    #[test]
+    fn an_inline_image_the_stream_ends_inside_keeps_its_last_samples() {
+        let samples = |content: &[u8]| {
+            let mut device = RecordingDevice::new();
+            interpret(content, Matrix::IDENTITY, &mut device, &Simple);
+            let images = device.events().iter().filter_map(|event| match event {
+                Event::DrawImage { image, .. } => {
+                    Some((image.inline_dict.clone(), image.inline_data.clone()))
+                }
+                _ => None,
+            });
+            images.collect::<Vec<_>>()
+        };
+        for (content, data) in [
+            (&b"BI /W 1 ID abc\nEI Q"[..], &b"abc"[..]),
+            (b"BI /W 1 ID abc \nEI", b"abc "),
+            (b"BI /W 1 ID abc", b"abc"),
+            (b"BI /W 1 ID abc \n", b"abc \n"),
+            (b"BI /W 1 ID abEI", b"abEI"),
+            (b"BI /W 1 ID ", b""),
+            (b"BI /W 1 ID", b""),
+        ] {
+            assert_eq!(samples(content), [(b" /W 1 ".to_vec(), data.to_vec())]);
+        }
+        assert_eq!(samples(b"BI /W 1"), [(b" /W 1".to_vec(), Vec::new())]);
     }
 
     /// **A device that reads no operations hears what it heard**: the page's
