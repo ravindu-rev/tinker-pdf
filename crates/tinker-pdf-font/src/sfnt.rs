@@ -580,15 +580,36 @@ impl<'a> Sfnt<'a> {
     /// asking often keeps it.
     #[must_use]
     pub fn char_map(&self) -> Vec<(char, u16)> {
-        let Some(choice) = *self.cmap.get_or_init(|| self.choose_cmap(&mut 0)) else {
-            return Vec::new();
-        };
-        let Some(sub) = self
-            .table(TAG_CMAP)
-            .and_then(|cmap| cmap.get(choice.offset..))
-        else {
-            return Vec::new();
-        };
+        (*self.cmap.get_or_init(|| self.choose_cmap(&mut 0)))
+            .and_then(|choice| self.map_through(&choice))
+            .unwrap_or_default()
+    }
+
+    /// [`Sfnt::char_map`] of the face's (3,1) subtable, whichever subtable the
+    /// lookup itself asks: the one 9.6.5.4 has a reader look the characters of
+    /// a non-symbolic simple font's glyph names up in. `None` for a face
+    /// without one.
+    #[must_use]
+    pub fn windows_char_map(&self) -> Option<Vec<(char, u16)>> {
+        let cmap = self.table(TAG_CMAP)?;
+        let count = usize::from(be16(cmap, 2)?);
+        let offset = (0..count.min(64))
+            .map(|i| 4 + i * 8)
+            .find(|at| (be16(cmap, *at), be16(cmap, at + 2)) == (Some(3), Some(1)))
+            .and_then(|at| be32(cmap, at + 4))? as usize;
+        self.map_through(&CmapChoice {
+            score: 4,
+            platform: 3,
+            encoding: 1,
+            offset,
+            ordered: in_order(cmap.get(offset..)?, &mut 0),
+        })
+    }
+
+    /// The scalar values the subtable `choice` names maps to a glyph other
+    /// than glyph 0, as [`Sfnt::char_map`] states them.
+    fn map_through(&self, choice: &CmapChoice) -> Option<Vec<(char, u16)>> {
+        let sub = self.table(TAG_CMAP)?.get(choice.offset..)?;
         let mut codes = subtable_codes(sub, choice.ordered);
         codes.sort_unstable_by_key(|(code, _)| *code);
         let mut out = Vec::with_capacity(codes.len());
@@ -613,7 +634,7 @@ impl<'a> Sfnt<'a> {
             }
         }
         out.sort_unstable_by_key(|(c, _)| *c);
-        out
+        Some(out)
     }
 
     /// The scalar values of [`Sfnt::char_map`], ascending.
@@ -3080,6 +3101,39 @@ mod tests {
             assert!(sfnt.char_map().is_empty());
             assert!(sfnt.code_points().is_empty());
         }
+    }
+
+    /// The (3,1) subtable is listed whichever subtable the lookup asks, and a
+    /// face without one, or whose record points past the table, lists none.
+    #[test]
+    fn the_windows_subtable_is_listed_whichever_the_lookup_asks() {
+        let data = sfnt_with_tables(&[(
+            b"cmap",
+            cmap_of(&[
+                (3, 1, format_4(&[(0x41, 4), (0x3B1, 5)])),
+                (3, 10, format_groups(12, &[(0x41, 0x42, 7)])),
+            ]),
+        )]);
+        let sfnt = Sfnt::parse(&data).expect("a directory");
+        assert_eq!(sfnt.char_map(), vec![('A', 7), ('B', 8)]);
+        assert_eq!(
+            sfnt.windows_char_map(),
+            Some(vec![('A', 4), ('\u{3B1}', 5)])
+        );
+
+        for encoding in [(3, 0), (3, 10), (0, 3), (1, 0)] {
+            let data = mapped_face(encoding.0, encoding.1, format_4(&[(0x41, 4)]));
+            let sfnt = Sfnt::parse(&data).expect("a directory");
+            assert_eq!(sfnt.windows_char_map(), None, "{encoding:?}");
+        }
+        let mut past = cmap_of(&[(3, 1, format_4(&[(0x41, 4)]))]);
+        past[8..12].copy_from_slice(&0xFFFF_FFF0u32.to_be_bytes());
+        let data = sfnt_with_tables(&[(b"cmap", past)]);
+        let sfnt = Sfnt::parse(&data).expect("a directory");
+        assert_eq!(sfnt.windows_char_map(), None, "a record past the table");
+        let data = sfnt_with(b"head", &head());
+        let sfnt = Sfnt::parse(&data).expect("a directory");
+        assert_eq!(sfnt.windows_char_map(), None, "no cmap");
     }
 
     /// A subtable whose counts claim more than it holds is read as far as

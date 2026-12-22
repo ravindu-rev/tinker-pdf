@@ -109,16 +109,40 @@ and one font — each grapheme cluster (UAX #29) in the first font that has it,
 so a letter and its marks are never drawn in two — and each run is shaped with
 the text either side of it in view ([fonts](fonts.md)) and drawn in rule L2's
 order, a tab or a line separator set as a space. Each font is registered the
-first time a line draws in it and found again after, by its bytes
-(`DocumentBuilder::text_font`): one composite font under `/Identity-H`
-whatever the pages, its program cut down to the glyphs the document draws
-([fonts](fonts.md)), its descriptor the face's own box, heights, angle and
-flags. A page begun before a font was registered is given it with the content
-that names it (`DocumentBuilder::draw_on`).
+first time a line draws in it and found again after, by its bytes, and what a
+line draws in it is drawn in one of two fonts over the one program, whatever
+the pages:
+
+- **a simple font** (`DocumentBuilder::simple_text_font`), one byte a glyph,
+  where every glyph of the stretch has a name a reader finds it by (9.6.5):
+  over TrueType outlines, that of a character the face's `(3,1)` `cmap`
+  subtable maps to it and the Adobe Glyph List names, which Latin, Greek and
+  Cyrillic text, its punctuation and its ligatures are; over a `CFF ` table,
+  the name its charset gives. Text `WinAnsiEncoding` has keeps its codes there
+  and needs nothing more said. Any other letter takes a code of its own under
+  its name in `/Differences`, the letters of an alphabet in a row, and then
+  `/ToUnicode` says what every code reads as. A font holds 255 of them, a
+  glyph drawn for two texts one for each;
+- **a composite font** under `/Identity-H` (`DocumentBuilder::text_font`) for
+  every other stretch: a script with no glyph names, a character the list does
+  not have (`₽`, `ẞ`, `Ț`), a glyph no character maps to, `.notdef`, a
+  CID-keyed face, and what the simple font has no code left for.
+
+The two embed one program, cut down to the glyphs both draw
+([fonts](fonts.md)), and state the face's own box, heights, angle and flags
+and each advance to a thousandth of a thousandth of an em, so that a line its
+face does not kern is one string. A page begun before a font was registered is
+given it with the content that names it (`DocumentBuilder::draw_on`). Under an
+`ArchivalProfile` of PDF/A-1, which lets a TrueType font have no
+`/Differences` (ISO 19005-1 6.3.7), the simple font holds what
+`WinAnsiEncoding` has.
 
 The page reads as typed. A glyph's `/ToUnicode` text, and the span that states
 a character whose glyphs read otherwise, are `tinker_pdf::shaping`'s
-([fonts](fonts.md), *Shaped runs into a document*). The line is then read back
+([fonts](fonts.md), *Shaped runs into a document*). A letter its face draws in
+pieces, `ç` as a c and a cedilla, is drawn in a simple font as the pieces, each
+reading as what it is, inside a span stating the letter. The line is then read
+back
 as it is written, its own operators run through this engine's reader with each
 code's text and width as the finished document gives them
 (`DocumentBuilder::glyph_readings`), and a line that does not read as typed is
@@ -514,7 +538,7 @@ outside any `/AF` sequence, and the call answers `false`
 | What | How it shows | Why | See |
 | --- | --- | --- | --- |
 | Any image encoder but deflate | `Rgb8`/`Gray8` are deflated; JPEG and PNG-IDAT pass through; nothing is encoded to JPEG, CCITT, JBIG2 or JPX | `tinker-pdf-filters` has CCITT G4, JBIG2 generic-region, baseline JPEG and JPEG 2000 encoders, and this builder calls none of them. What is missing is not a coder. It is the decision of *when* a raster is better off lossy, or as a fax coding, than as deflate — and, per codec, the framing: for JBIG2 D.3's embedded-stream assembly, which the filter crate deliberately does not write, for JPEG the `/DCTDecode` XObject's own colour and `/Decode` agreement, and for JPX 7.4.9's rule that the image's own colour stands unless the XObject names a space over it | [filters](filters.md), [ROADMAP](../ROADMAP.md) |
-| Shaped text in a simple font, in a CJK font the document does not embed, and in a text box | `typeset` sets lines, each font embedded as a composite one | `text` and `glyphs` run neither GSUB nor GPOS; `typeset::SetText` is the shaped call, and these forms of it are a roadmap row | [fonts](fonts.md), [design/shaping.md](../design/shaping.md), [ROADMAP](../ROADMAP.md) ED-45 |
+| Shaped text in a CJK font the document does not embed, and in a text box | `typeset` sets lines, each font embedded | `text` and `glyphs` run neither GSUB nor GPOS; `typeset::SetText` is the shaped call, and these forms of it are a roadmap row | [fonts](fonts.md), [design/shaping.md](../design/shaping.md), [ROADMAP](../ROADMAP.md) ED-45 |
 | A `Target::Uri` outside 7-bit ASCII | `link` returns `false` | 12.6.4.7's `/URI` is ASCII; an unwritable target writes nothing rather than a plausible-and-wrong action | [ROADMAP](../ROADMAP.md) ED-47 |
 | Layout on the builder's own methods | none — positions are the caller's | a programmatic layout API is [ROADMAP](../ROADMAP.md) ED-44; [epub](epub.md)'s layout engine is a *consumer* of this API, and `FromHtml` is where a caller reaches it: a constructor in the facade, because ruling 8 keeps the layout engine out of `tinker-pdf-cos` | — |
 | A cascade or layout cap spent | `HtmlError::{StyleRefused, LayoutRefused}` | a book keeps the page as a placeholder; a creation call has no page count to keep, so it is refused by which half refused it | [epub](epub.md) |
@@ -537,12 +561,22 @@ outside any `/AF` sequence, and the call answers `false`
   `bundled-fonts` builds; a line of two directions reads as typed in a
   paragraph of either, where its glyphs alone would not; a line is drawn as
   wide as it is measured; a cluster is set in the first font that has it, and
-  the characters none has are named; lines in one font on several pages embed
+  the characters none has are named; a paragraph and a line of odd letters in
+  each of the Latin, Greek and Cyrillic alphabets, and all three together, are
+  one simple font each, read as typed, draw pixel for pixel what a composite
+  font over the same face draws and make the smaller document
+  (`simple_fonts_for_small_alphabets`), where a character with no name, more
+  letters than a font has codes and a CID-keyed face are set in a composite
+  one over the same embedded program; lines in one font on several pages embed
   it once, cut down; text belongs to the element open on a tagged page; a
   font is read from each of its containers and refused by name; and what
-  cannot be drawn draws nothing. `build.rs`'s unit tests hold
-  `text_font`, `draw_on`, `glyph_readings`, `write_stated` and the
-  descriptor's figures.
+  cannot be drawn draws nothing. An archival document's Greek is in a
+  composite font under PDF/A-1 and a simple one under PDF/A-2
+  (`archival_text_is_set_in_the_font_its_part_allows`). `build.rs`'s unit tests
+  hold `text_font`, `draw_on`, `glyph_readings`, `write_stated` and the
+  descriptor's figures, and `build/text.rs`'s the simple font: which code and
+  which name each character takes, what is refused whole, the ranges its
+  `/ToUnicode` is written in, and where a run moves its pen.
 - `crates/tinker-pdf/tests/writer_layers.rs` reads every written layer back
   through `Document::layers()` with its name and default, renders a hidden
   layer unpainted until the editor shows it, renders an element in a hidden

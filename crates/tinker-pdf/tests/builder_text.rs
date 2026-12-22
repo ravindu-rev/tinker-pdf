@@ -9,15 +9,25 @@
 //! call besides: a line's width, the font each character is set in, one font
 //! embedded however many lines draw in it, and the bytes a font is read from.
 
+mod embed_support;
 mod epub_support;
+mod pdfa_support;
 mod written_support;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use epub_support::typeface::{Face, Kern, Ligature};
+use tinker_pdf::shaping::{write_run, Run};
 use tinker_pdf::typeset::{BaseDirection, SetText, TextFont, TextFontError, TextStyle};
-use tinker_pdf::{Document, DocumentBuilder, FontCoordinate, FontInstance, TextOptions};
+use tinker_pdf::{
+    ArchivalLevel, ArchivalPart, ArchivalProfile, Document, DocumentBuilder, FontCoordinate,
+    FontInstance, FontKind, RenderOptions, TextOptions,
+};
+use tinker_pdf_cos::DeviceSpace;
+use tinker_pdf_font::Sfnt;
+use tinker_pdf_shape::Shaper;
 use written_support::authored;
 
 /// The shaping crate's committed fixtures.
@@ -363,9 +373,13 @@ fn a_cluster_is_set_in_the_first_font_that_has_it() {
     builder.push_page(page);
     let doc = authored("two fonts", builder.finish());
     assert_eq!(line_of(&doc, 0), text);
-    let mut names: Vec<String> = doc.fonts().into_iter().map(|font| font.name).collect();
-    names.sort();
-    assert_eq!(names, ["First", "Second"]);
+    // The first's `.notdef` has no name, so what is drawn beside it is in a
+    // composite font and the rest in a simple one, over one program.
+    let fonts = doc.fonts();
+    let mut names: Vec<&str> = fonts.iter().map(|font| font.name.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["First", "First", "Second"]);
+    assert_eq!(programs_of(&doc), 2);
     assert!(first.covers("a\u{200D}b e") && !first.covers("e\u{301}"));
     assert!(second.covers("e\u{301}"));
 }
@@ -398,6 +412,240 @@ fn lines_in_one_font_embed_it_once() {
     let doc = authored("one font", bytes);
     assert_eq!(doc.fonts().len(), 1);
     assert_eq!(line_of(&doc, 2), "and a third.");
+}
+
+/// How many font programs `doc` embeds.
+fn programs_of(doc: &Document) -> usize {
+    let mut programs: Vec<_> = doc
+        .fonts()
+        .iter()
+        .map(|font| font.program.as_ref().expect("an embedded font").stream)
+        .collect();
+    programs.sort_unstable();
+    programs.dedup();
+    programs.len()
+}
+
+/// The kinds of the fonts `doc` has, in the order it lists them.
+fn kinds_of(doc: &Document) -> Vec<FontKind> {
+    doc.fonts().iter().map(|font| font.kind).collect()
+}
+
+/// The first page's pixels, two to the point.
+fn pixels_of(doc: &Document) -> Vec<u8> {
+    let options = RenderOptions {
+        scale: 2.0,
+        ..RenderOptions::default()
+    };
+    doc.page(0).expect("a page").render(&options).data
+}
+
+/// `lines`, each set in `font` on a page of one document.
+fn set_lines(font: &TextFont, lines: &[&str]) -> Vec<u8> {
+    let mut builder = DocumentBuilder::new();
+    let mut page = builder.begin_page(420.0, 100.0);
+    for (line, text) in (0u32..).zip(lines) {
+        let y = 84.0 - 20.0 * f64::from(line);
+        let set = builder
+            .set_text(&mut page, &TextStyle::new(font, 12.0), 20.0, y, text)
+            .expect("the line is drawn");
+        assert!(set.missing().is_empty(), "{text:?}: {:?}", set.missing());
+    }
+    builder.push_page(page);
+    builder.finish()
+}
+
+/// What [`set_lines`] draws, in a composite font over the same program.
+fn set_composite(program: &[u8], base_font: &[u8], lines: &[&str]) -> Vec<u8> {
+    let program: Arc<[u8]> = program.into();
+    let sfnt = Sfnt::parse(&program).expect("a face");
+    let mut builder = DocumentBuilder::new();
+    let font = builder.text_font(base_font, &program).expect("a font");
+    let mut page = builder.begin_page(420.0, 100.0);
+    for (line, text) in (0u32..).zip(lines) {
+        let mut run = Vec::new();
+        let y = 84.0 - 20.0 * f64::from(line);
+        assert!(write_run(
+            &mut builder,
+            &mut run,
+            &Run {
+                font: &font,
+                shaper: Shaper::new(&sfnt),
+                size: 12.0,
+                matrix: [1.0, 0.0, 0.0, 1.0, 20.0, y],
+                text,
+                direction: BaseDirection::Auto,
+                colour: None,
+            },
+        ));
+        assert!(builder.draw_on(&mut page, &run));
+    }
+    builder.push_page(page);
+    builder.finish()
+}
+
+/// A paragraph in each of the small alphabets — the first article of the
+/// Universal Declaration of Human Rights in Polish, Greek and Russian — and a
+/// line of the letters other languages add to the alphabet.
+const SMALL_ALPHABETS: [(&str, &[&str]); 3] = [
+    (
+        "Latin",
+        &[
+            "Wszyscy ludzie rodzą się wolni i równi pod względem swej godności",
+            "i swych praw. Są oni obdarzeni rozumem i sumieniem i powinni",
+            "postępować wobec innych w duchu braterstwa.",
+            "„Příliš žluťoučký kůň”, Işık, œuvre, Ærø, Þjóð: 5 € & 3½ %",
+        ],
+    ),
+    (
+        "Greek",
+        &[
+            "Όλοι οι άνθρωποι γεννιούνται ελεύθεροι και ίσοι στην αξιοπρέπεια",
+            "και τα δικαιώματα. Είναι προικισμένοι με λογική και συνείδηση, και",
+            "οφείλουν να συμπεριφέρονται μεταξύ τους με πνεύμα αδελφοσύνης.",
+            "ΆΈΉΊΌΎΏ ΪΫ ΐΰ, 12 «στίχοι»",
+        ],
+    ),
+    (
+        "Cyrillic",
+        &[
+            "Все люди рождаются свободными и равными в своем достоинстве и",
+            "правах. Они наделены разумом и совестью и должны поступать в",
+            "отношении друг друга в духе братства.",
+            "Їжак, ґанок, Ђорђе, џеп, Ў і ў, ещё съешь № 7",
+        ],
+    ),
+];
+
+/// **Text in a small alphabet is set in a simple font**, one byte a glyph
+/// (9.6), its codes past the standard Latin set's under the names the Adobe
+/// Glyph List gives its letters: it reads as typed, draws pixel for pixel
+/// what the composite font over the same program draws, and is a smaller
+/// document. All of the alphabets together still fit one simple font.
+#[test]
+fn simple_fonts_for_small_alphabets() {
+    for face in ["LiberationSans-Regular.ttf", "LiberationSerif-Italic.ttf"] {
+        let program = liberation(face);
+        let font = TextFont::new(program.clone()).expect("a face");
+        let every: Vec<&str> = SMALL_ALPHABETS
+            .iter()
+            .filter_map(|(_, lines)| lines.first().copied())
+            .collect();
+        for (alphabet, lines) in SMALL_ALPHABETS.into_iter().chain([("each", &every[..])]) {
+            let label = format!("{alphabet}, {face}");
+            let bytes = set_lines(&font, lines);
+            let composite = set_composite(&program, font.name().as_bytes(), lines);
+            assert!(
+                bytes.len() < composite.len(),
+                "{label}: {} bytes and {} in a composite font",
+                bytes.len(),
+                composite.len()
+            );
+            let doc = authored(&label, bytes);
+            assert_eq!(kinds_of(&doc), [FontKind::TrueType], "{label}");
+            assert_eq!(line_of(&doc, 0), lines.join("\n"), "{label}");
+            let twin = authored(&label, composite);
+            assert_eq!(kinds_of(&twin), [FontKind::Type0], "{label}");
+            assert_eq!(line_of(&twin, 0), lines.join("\n"), "{label}");
+            assert!(pixels_of(&doc) == pixels_of(&twin), "{label}: other pixels");
+        }
+    }
+}
+
+/// **What a simple font does not hold is set in a composite one**: a line
+/// with a character the glyph list has no name for, and one that would need
+/// more codes than a byte has beside what is already set. The lines that fit
+/// keep the simple font, and one program serves the two.
+#[test]
+fn a_line_a_simple_font_does_not_hold_is_set_in_a_composite_one() {
+    let font = TextFont::new(liberation("LiberationSans-Regular.ttf")).expect("a face");
+    let both = [FontKind::TrueType, FontKind::Type0];
+    let lines = ["Ціна товару:", "250 ₴ за кг", "усього й нічого"];
+    let doc = authored("a hryvnia sign", set_lines(&font, &lines));
+    assert_eq!(kinds_of(&doc), both);
+    assert_eq!(programs_of(&doc), 1);
+    assert_eq!(line_of(&doc, 0), lines.join("\n"));
+
+    // Every letter with a name, sixty to a page: more than the codes there
+    // are.
+    let letters: Vec<char> = ('A'..='\u{45F}')
+        .filter(|c| c.is_alphabetic() && !('\u{370}'..='\u{373}').contains(c))
+        .filter(|c| tinker_pdf_font::agl::names_of(*c).next().is_some())
+        .filter(|c| font.covers(&c.to_string()))
+        .collect();
+    assert!(letters.len() > 350, "{}", letters.len());
+    let pages: Vec<String> = letters.chunks(60).map(|c| c.iter().collect()).collect();
+    let mut builder = DocumentBuilder::new();
+    for text in &pages {
+        let mut page = builder.begin_page(900.0, 60.0);
+        assert!(builder
+            .set_text(&mut page, &TextStyle::new(&font, 12.0), 20.0, 20.0, text)
+            .is_some());
+        builder.push_page(page);
+    }
+    let doc = authored("more letters than codes", builder.finish());
+    assert_eq!(kinds_of(&doc), both);
+    assert_eq!(programs_of(&doc), 1);
+    for (page, text) in (0u32..).zip(&pages) {
+        assert_eq!(&line_of(&doc, page), text);
+    }
+}
+
+/// **A face with `CFF ` outlines is a Type 1 font whose codes go by the names
+/// its charset gives its glyphs** (9.6.5.2), a name of its own among them.
+#[test]
+fn a_cff_face_is_set_by_its_own_glyph_names() {
+    let face = embed_support::Face::covering("FixtureNames", "ab c", 500).named('b', "beta.end");
+    let program = face.opentype_cff();
+    let font = TextFont::new(program.clone()).expect("a face");
+    let lines = ["ab c", "cab"];
+    let doc = authored("a CFF's names", set_lines(&font, &lines));
+    assert_eq!(kinds_of(&doc), [FontKind::Type1]);
+    assert_eq!(line_of(&doc, 0), lines.join("\n"));
+    let twin = authored(
+        "its twin",
+        set_composite(&program, font.name().as_bytes(), &lines),
+    );
+    assert_eq!(kinds_of(&twin), [FontKind::Type0]);
+    assert!(pixels_of(&doc) == pixels_of(&twin), "other pixels");
+    // A glyph of a CID-keyed face has a number and no name.
+    let cids: Vec<u16> = (1u16..).take(face.glyphs.len()).collect();
+    let font = TextFont::new(face.opentype_cid_cff("Adobe", "Identity", 0, &cids)).expect("a face");
+    let doc = authored("a CID-keyed face", set_lines(&font, &lines));
+    assert_eq!(kinds_of(&doc), [FontKind::Type0]);
+    assert_eq!(line_of(&doc, 0), lines.join("\n"));
+}
+
+/// **An archival document's text is set in the font its part allows**: ISO
+/// 19005-1 gives a TrueType font no names of its own (6.3.7), so Greek under
+/// it is in a composite font, and in a simple one under the parts after it.
+#[test]
+fn archival_text_is_set_in_the_font_its_part_allows() {
+    let font = TextFont::new(liberation("LiberationSans-Regular.ttf")).expect("a face");
+    for (part, greek) in [
+        (ArchivalPart::One, FontKind::Type0),
+        (ArchivalPart::Two, FontKind::TrueType),
+    ] {
+        for (text, kind) in [("Façade, 5 €", FontKind::TrueType), ("Πρόσοψη", greek)] {
+            let mut builder = DocumentBuilder::archival(ArchivalProfile {
+                part,
+                level: Some(ArchivalLevel::B),
+                destination_profile: pdfa_support::srgb_like(),
+                destination_space: DeviceSpace::Rgb,
+                output_condition: "Custom".to_owned(),
+                language: None,
+            });
+            let mut page = builder.begin_page(200.0, 60.0);
+            assert!(builder
+                .set_text(&mut page, &TextStyle::new(&font, 12.0), 20.0, 20.0, text)
+                .is_some());
+            builder.push_page(page);
+            let bytes = builder.finish_archival().expect("nothing is refused");
+            let doc = authored("archival text", bytes);
+            assert_eq!(kinds_of(&doc), [kind], "{part:?}, {text}");
+            assert_eq!(line_of(&doc, 0), text);
+        }
+    }
 }
 
 /// Text set while an element is open is that element's, however many fonts

@@ -15,10 +15,13 @@
 //!
 //! # What is embedded
 //!
-//! Nothing is registered by hand. Each font a line draws in is registered as
-//! the document's the first time a line draws in it
-//! (`DocumentBuilder::text_font`), a composite font under `/Identity-H`, and
-//! every line in it after that, on any page, draws in the same one, so a
+//! Nothing is registered by hand. What a line draws in one font is drawn in a
+//! simple font over it, one byte a glyph, where every glyph has a name a
+//! reader finds it by, as Latin, Greek and Cyrillic text's have
+//! (`DocumentBuilder::simple_text_font`), and otherwise in a composite one
+//! under `/Identity-H` (`DocumentBuilder::text_font`). Either is registered
+//! the first time a line draws in it, and every line after that, on any page,
+//! draws in the same one; the two embed one program between them, so a
 //! document embeds a font once and cuts it down to the glyphs its lines draw.
 //!
 //! # A line in several fonts
@@ -39,10 +42,10 @@
 //! 5.` in a right-to-left paragraph is drawn `.Page 5`, and nothing on the
 //! page says so. Each line is therefore read back as it is written — its own
 //! operators run through the reader's interpreter and put in logical order as
-//! `Page::text` puts them (ruling 14), each code read as the finished
-//! document's `/ToUnicode` and `/W` give it — and one that does not read as
-//! typed is drawn inside a span stating its text (14.9.4), which is what a
-//! reader reads in place of its glyphs.
+//! `Page::text` puts them (ruling 14), each code's text and width the
+//! finished document's — and one that does not read as typed is drawn inside
+//! a span stating its text (14.9.4), which is what a reader reads in place of
+//! its glyphs.
 
 use core::fmt;
 use core::ops::Range;
@@ -51,7 +54,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice};
-use tinker_pdf_cos::build::{DocumentBuilder, PageBuilder};
+use tinker_pdf_cos::build::{DocumentBuilder, Glyph, PageBuilder};
 use tinker_pdf_font::{Cff, Sfnt, Type1};
 use tinker_pdf_layout::grapheme;
 pub use tinker_pdf_shape::bidi::BaseDirection;
@@ -61,7 +64,7 @@ use tinker_pdf_shape::unicode::{bidi_class, canonical_composite, default_ignorab
 use tinker_pdf_shape::Shaper;
 
 use crate::font_metrics::{unpacked, FontMetricsError};
-use crate::shaping::{self, Placed};
+use crate::shaping::{self, Placed, Setting};
 use crate::FontInstance;
 
 const TAG_GLYF: u32 = u32::from_be_bytes(*b"glyf");
@@ -730,9 +733,25 @@ impl Line {
         let mut reads = Reads::default();
         for segment in &self.segments {
             let face = &segment.font.face;
-            let Some(resource) = builder.text_font(&face.base_font, &face.program) else {
-                return false;
-            };
+            let claims = Setting::Simple.claims(&segment.glyphs);
+            let glyphs: Vec<Glyph<'_>> = segment
+                .glyphs
+                .iter()
+                .zip(&claims)
+                .map(|(placed, text)| Glyph {
+                    id: placed.id,
+                    text,
+                })
+                .collect();
+            let (base_font, program) = (&face.base_font, &face.program);
+            let (resource, setting) =
+                if let Some(resource) = builder.simple_text_font(base_font, program, &glyphs) {
+                    (resource, Setting::Simple)
+                } else if let Some(resource) = builder.text_font(base_font, program) {
+                    (resource, Setting::Composite)
+                } else {
+                    return false;
+                };
             if !shaping::draw(
                 builder,
                 &mut written,
@@ -740,11 +759,11 @@ impl Line {
                 self.size,
                 matrix,
                 &segment.glyphs,
-                false,
+                setting,
             ) {
                 return false;
             }
-            reads.learn(builder, &resource, &segment.glyphs);
+            reads.learn(builder, &resource, &glyphs);
         }
         if written.is_empty() || reads.line(&written) == self.text {
             out.extend_from_slice(&written);
@@ -756,21 +775,25 @@ impl Line {
 }
 
 /// How the finished document gives back the codes a line is drawn with: the
-/// text and the width of each, by the resource it is shown in.
+/// text and the width of each, by the resource it is shown in and its bytes.
 #[derive(Default)]
 struct Reads {
-    fonts: BTreeMap<Vec<u8>, BTreeMap<u32, (String, f64)>>,
+    fonts: BTreeMap<Vec<u8>, Codes>,
 }
 
+/// One font's codes, by their bytes: what each reads as, and its width.
+type Codes = BTreeMap<Vec<u8>, (String, f64)>;
+
 impl Reads {
-    /// Learns what `glyphs`, drawn in the composite font `resource`, read as.
-    fn learn(&mut self, builder: &DocumentBuilder, resource: &[u8], glyphs: &[Placed]) {
-        let mut ids: Vec<u16> = glyphs.iter().map(|glyph| glyph.id).collect();
-        ids.sort_unstable();
-        ids.dedup();
+    /// Learns what `glyphs`, drawn in the font `resource`, read as.
+    fn learn(&mut self, builder: &DocumentBuilder, resource: &[u8], glyphs: &[Glyph<'_>]) {
         let codes = self.fonts.entry(resource.to_vec()).or_default();
-        for reading in builder.glyph_readings(resource, &ids).into_iter().flatten() {
-            codes.insert(u32::from(reading.code), (reading.text, reading.width));
+        for reading in builder
+            .glyph_readings(resource, glyphs)
+            .into_iter()
+            .flatten()
+        {
+            codes.insert(reading.code, (reading.text, reading.width));
         }
     }
 
@@ -790,21 +813,24 @@ impl Reads {
 }
 
 impl FontSource for Reads {
+    /// Every code of the string is one the line learnt, and no font has codes
+    /// of two lengths where one begins another.
     fn decode(&self, font: &[u8], bytes: &[u8]) -> Vec<(u32, String, f64)> {
-        let codes = self.fonts.get(font);
-        bytes
-            .chunks_exact(2)
-            .map(|pair| {
-                let code = pair
-                    .iter()
-                    .fold(0, |code, byte| code << 8 | u32::from(*byte));
-                let (text, width) = codes
-                    .and_then(|codes| codes.get(&code))
-                    .cloned()
-                    .unwrap_or((String::new(), 1000.0));
-                (code, text, width)
-            })
-            .collect()
+        let Some(codes) = self.fonts.get(font) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        let mut rest = bytes;
+        while let Some((code, (text, width))) =
+            (1..=rest.len().min(4)).find_map(|len| codes.get_key_value(rest.get(..len)?))
+        {
+            let number = code
+                .iter()
+                .fold(0, |number, byte| number << 8 | u32::from(*byte));
+            out.push((number, text.clone(), *width));
+            rest = rest.get(code.len()..).unwrap_or_default();
+        }
+        out
     }
 
     /// 9.7.4.3's defaults, which no line asks for: none is vertical.
@@ -859,6 +885,58 @@ impl SetText for DocumentBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::subset::tests_support::written_support::authored;
+    use crate::{FontKind, TextOptions};
+
+    /// **A letter its face draws in pieces is drawn as the pieces and stated
+    /// whole**: a c and a cedilla, each a code of the simple font that reads
+    /// as what it is, in a span that says which letter the two make. So a
+    /// reader of the span reads the letter, and one of the codes alone the
+    /// letter's canonical decomposition.
+    #[test]
+    fn a_letter_drawn_in_pieces_is_stated_whole() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../tinker-pdf-font/data/liberation/LiberationSans-Regular.ttf"
+        );
+        let program = std::fs::read(path).expect("the face is committed");
+        let font = TextFont::new(program.clone()).expect("a face");
+        let sfnt = Sfnt::parse(&program).expect("a face");
+        let glyph = |c: char| sfnt.glyph_for_char(c).expect("a glyph");
+        let mut line = TextStyle::new(&font, 10.0).line("un \u{E7}a c");
+        // As a face whose `ccmp` takes the letter apart shapes it.
+        let glyphs = &mut line.segments[0].glyphs;
+        let letter = glyphs[3].clone();
+        assert_eq!(
+            (letter.id, letter.text.as_str()),
+            (glyph('\u{E7}'), "\u{E7}")
+        );
+        let base = Placed {
+            id: glyph('c'),
+            ..letter.clone()
+        };
+        let mark = Placed {
+            id: glyph('\u{327}'),
+            text: String::new(),
+            ..letter
+        };
+        glyphs.splice(3..4, [base, mark]);
+
+        let mut builder = DocumentBuilder::new();
+        let mut page = builder.begin_page(100.0, 40.0);
+        assert!(line.draw(&mut builder, &mut page, [1.0, 0.0, 0.0, 1.0, 10.0, 15.0]));
+        builder.push_page(page);
+        let doc = authored("a letter in pieces", builder.finish());
+        let kinds: Vec<FontKind> = doc.fonts().iter().map(|font| font.kind).collect();
+        assert_eq!(kinds, [FontKind::TrueType]);
+        let page = doc.page(0).expect("a page");
+        assert_eq!(page.text().plain_text(), "un \u{E7}a c\n");
+        let codes = TextOptions {
+            ignore_actual_text: true,
+            ..TextOptions::default()
+        };
+        assert_eq!(page.text_with(&codes).plain_text(), "un c\u{327}a c\n");
+    }
 
     /// **A line has no separators and no tabs**: each is a space, CR LF one.
     #[test]

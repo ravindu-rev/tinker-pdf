@@ -20,6 +20,9 @@ use crate::text_string::encode_text_string;
 use crate::write::{rewrite, ObjectSet, StreamData, WriteOptions};
 
 mod shown;
+mod text;
+
+use text::{text_width, Code, SimpleFont, TextRun};
 
 /// Image data to embed.
 ///
@@ -1372,15 +1375,17 @@ pub struct StatedGlyphs<'a> {
     pub text: &'a str,
 }
 
-/// One glyph of a composite font as a reader of the finished document reads
-/// it ([`DocumentBuilder::glyph_readings`]).
+/// One glyph of a font text is drawn in as a reader of the finished document
+/// reads it ([`DocumentBuilder::glyph_readings`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct GlyphReading {
-    /// The code it is shown by, two bytes of a string (9.7.6.2).
-    pub code: u16,
-    /// The text `/ToUnicode` gives the code; empty where it gives none.
+    /// The bytes of a string that show it: two in a composite font (9.7.6.2),
+    /// one in a simple one.
+    pub code: Vec<u8>,
+    /// The text the document gives the code; empty where it gives none.
     pub text: String,
-    /// How far its `/W` entry moves the pen, in thousandths of an em.
+    /// How far its `/W` or `/Widths` entry moves the pen, in thousandths of
+    /// an em.
     pub width: f64,
 }
 
@@ -1910,10 +1915,17 @@ pub fn subset_tag(program: &[u8]) -> Vec<u8> {
 /// with no entry. Writing 500 for every glyph, which the simple-font path does
 /// because 9.6.6.4 leaves it no choice, would be a number this document made
 /// up presented as the font's.
-fn width_array(program: &FontProgram<'_>, ids: impl Iterator<Item = u16>) -> Option<Vec<Object>> {
+///
+/// `text` where the font is one text is set in, whose widths are stated
+/// finer ([`text_width`]).
+fn width_array(
+    program: &FontProgram<'_>,
+    ids: impl Iterator<Item = u16>,
+    text: bool,
+) -> Option<Vec<Object>> {
     let mut runs: Vec<(u16, Vec<Object>)> = Vec::new();
     for id in ids {
-        let width = program.width(program.glyph_for_code(id))?.round();
+        let width = written_width(program.width(program.glyph_for_code(id))?, text);
         match runs.last_mut() {
             // `ids` arrives from a `BTreeMap`'s keys, so it is sorted and
             // duplicate-free; a run therefore continues exactly when the next
@@ -2240,10 +2252,22 @@ impl Figures {
 /// em: the glyph's the code selects in its program, rounded as the array is —
 /// `.notdef`'s for a glyph a CID-keyed program does not carry — and `/DW`,
 /// which this writer states as one em, where the program gives none (9.7.4.3).
-fn stated_width(program: Option<&FontProgram<'_>>, code: u16) -> f64 {
+/// `text` as [`width_array`] takes it.
+fn stated_width(program: Option<&FontProgram<'_>>, code: u16, text: bool) -> f64 {
     program
         .and_then(|program| program.width(program.glyph_for_code(code)))
-        .map_or(1000.0, f64::round)
+        .map_or(1000.0, |width| written_width(width, text))
+}
+
+/// A glyph's advance as a composite font's `/W` states it: to a whole
+/// thousandth of an em, or as [`text_width`] rounds it in a font text is set
+/// in.
+fn written_width(width: f64, text: bool) -> f64 {
+    if text {
+        text_width(width)
+    } else {
+        width.round()
+    }
 }
 
 /// How a composite font's two-byte code is reached from the glyph a caller
@@ -2401,10 +2425,10 @@ fn to_unicode_cmap(mapping: &BTreeMap<u16, String>) -> Option<Vec<u8>> {
 /// under `/Identity-H`, one for a simple font's string, whose codespace
 /// `<00> <FF>` says so to a reader that only has this stream.
 fn to_unicode_cmap_in(mapping: &BTreeMap<u16, String>, bytes: u8) -> Option<Vec<u8>> {
-    let every = CodespaceRange {
-        bytes,
-        low: 0,
-        high: if bytes == 1 { 0xFF } else { 0xFFFF },
+    let every = if bytes == 1 {
+        ONE_BYTE_CODES
+    } else {
+        TWO_BYTE_CODES
     };
     let entries = mapping
         .iter()
@@ -2422,7 +2446,37 @@ pub(crate) fn to_unicode_cmap_over<'t>(
     if entries.is_empty() {
         return None;
     }
+    let mut sections = Vec::new();
+    for chunk in entries.chunks(ENTRIES_PER_SECTION) {
+        sections.extend_from_slice(format!("{} beginbfchar\n", chunk.len()).as_bytes());
+        for &(code, bytes, text) in chunk {
+            let digits = 2 * usize::from(bytes);
+            sections.extend_from_slice(format!("<{code:0digits$X}> <").as_bytes());
+            for unit in text.encode_utf16() {
+                sections.extend_from_slice(format!("{unit:04X}").as_bytes());
+            }
+            sections.extend_from_slice(b">\n");
+        }
+        sections.extend_from_slice(b"endbfchar\n");
+    }
+    Some(to_unicode_stream(codespaces, &sections))
+}
 
+/// The codespace of a simple font's codes, and of `/Identity-H`'s.
+const ONE_BYTE_CODES: CodespaceRange = CodespaceRange {
+    bytes: 1,
+    low: 0,
+    high: 0xFF,
+};
+const TWO_BYTE_CODES: CodespaceRange = CodespaceRange {
+    bytes: 2,
+    low: 0,
+    high: 0xFFFF,
+};
+
+/// A `/ToUnicode` stream over the codes of `codespaces`, whose mappings are
+/// `sections`.
+fn to_unicode_stream(codespaces: &[CodespaceRange], sections: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(b"/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n");
     out.extend_from_slice(
@@ -2440,20 +2494,9 @@ pub(crate) fn to_unicode_cmap_over<'t>(
         }
         out.extend_from_slice(b"endcodespacerange\n");
     }
-    for chunk in entries.chunks(ENTRIES_PER_SECTION) {
-        out.extend_from_slice(format!("{} beginbfchar\n", chunk.len()).as_bytes());
-        for &(code, bytes, text) in chunk {
-            let digits = 2 * usize::from(bytes);
-            out.extend_from_slice(format!("<{code:0digits$X}> <").as_bytes());
-            for unit in text.encode_utf16() {
-                out.extend_from_slice(format!("{unit:04X}").as_bytes());
-            }
-            out.extend_from_slice(b">\n");
-        }
-        out.extend_from_slice(b"endbfchar\n");
-    }
+    out.extend_from_slice(sections);
     out.extend_from_slice(b"endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n");
-    Some(out)
+    out
 }
 
 /// Writes `codes` as the inside of a literal string (7.3.4.2): the three
@@ -2500,6 +2543,19 @@ pub fn written_number(value: f64) -> f64 {
     } else {
         rounded
     }
+}
+
+/// Begins a text object that shows a font at a size under a text matrix:
+/// `BT`, `Tf` and `Tm` (9.4.2).
+fn begin_text(out: &mut Vec<u8>, font: &[u8], size: f64, matrix: [f64; 6]) {
+    out.extend_from_slice(b"BT ");
+    crate::write::write_name(out, font);
+    out.extend_from_slice(format!(" {} Tf ", number(size)).as_bytes());
+    for value in matrix {
+        out.extend_from_slice(number(value).as_bytes());
+        out.push(b' ');
+    }
+    out.extend_from_slice(b"Tm\n");
 }
 
 /// Closes an open `TJ` array, if one is open.
@@ -5697,6 +5753,9 @@ pub struct DocumentBuilder {
     /// Composite fonts, written at `finish` for the same reason — with the
     /// glyphs rather than the characters deciding the subset.
     cid_fonts: Vec<CidFont>,
+    /// The simple fonts text is set in ([`DocumentBuilder::simple_text_font`]),
+    /// written at `finish` for the same reason.
+    simple_fonts: Vec<SimpleFont>,
     /// Glyphs drawn by [`DocumentBuilder::glyph_run`], into a content stream
     /// this builder does not own. Merged with every page's own record at
     /// `finish`; see that method for why the record is the document's.
@@ -5803,6 +5862,7 @@ impl DocumentBuilder {
             composite: BTreeMap::new(),
             embedded: Vec::new(),
             cid_fonts: Vec::new(),
+            simple_fonts: Vec::new(),
             drawn: BTreeMap::new(),
             silent: BTreeMap::new(),
             shown: BTreeMap::new(),
@@ -6518,7 +6578,9 @@ impl DocumentBuilder {
     /// The composite font this document sets text in `program` with,
     /// registered the first time and found again after: the resource name to
     /// hand [`DocumentBuilder::glyph_run`] and
-    /// [`DocumentBuilder::draw_on`].
+    /// [`DocumentBuilder::draw_on`]. It draws every glyph the program has;
+    /// [`DocumentBuilder::simple_text_font`] is the smaller one to ask for
+    /// first, which draws those a glyph name reaches.
     ///
     /// [`DocumentBuilder::add_cid_font`] for a caller that sets text wherever
     /// its document needs some and keeps no list of what it registered: every
@@ -6528,17 +6590,18 @@ impl DocumentBuilder {
     /// caller hands the same `Arc` over, and a font `add_cid_font` registered
     /// over it is found as well. The name is this builder's own choice,
     /// `Text.` and a number, passing over the names already taken. The font's
-    /// descriptor states the program's own figures (9.8.1 Table 120).
+    /// descriptor states the program's own figures (9.8.1 Table 120), and its
+    /// `/W` each advance to a thousandth of a thousandth of an em, so a run
+    /// at its shaper's positions is few strings and fewer corrections.
     ///
     /// `None`, registering nothing, for a program `add_cid_font` refuses and
     /// for one whose outlines are only in `CFF2`, which no document embeds: a
     /// caller hands an instance of it instead.
     pub fn text_font(&mut self, base_font: &[u8], program: &Arc<[u8]>) -> Option<Vec<u8>> {
-        let same = |font: &CidFont| Arc::ptr_eq(&font.program, program);
         if let Some(font) = self
             .cid_fonts
             .iter()
-            .find(|font| same(font))
+            .find(|font| Arc::ptr_eq(&font.program, program))
             .or_else(|| self.cid_fonts.iter().find(|font| font.program == *program))
         {
             return Some(font.resource.clone());
@@ -6551,7 +6614,8 @@ impl DocumentBuilder {
     /// The resource name the next font text calls share takes: `Text.` and
     /// the first number from the count of those registered that no font has.
     fn text_font_name(&self) -> Vec<u8> {
-        let mut number = self.cid_fonts.iter().filter(|font| font.text).count();
+        let composite = self.cid_fonts.iter().filter(|font| font.text).count();
+        let mut number = composite + self.simple_font_count();
         loop {
             let name = format!("Text.{number}").into_bytes();
             if !holds(&self.resources.fonts, &name) {
@@ -6642,9 +6706,18 @@ impl DocumentBuilder {
     /// finished document reads for every glyph it draws, as no other glyph a
     /// later run draws can change it: a glyph drawn in two clusters for two
     /// texts reads as the first (`docs/design/shaping.md`, *A cluster that
-    /// reads otherwise*). `None`, deciding nothing, for a resource that is no
-    /// composite or colour font of this document.
+    /// reads otherwise*). A simple font text is set in
+    /// ([`DocumentBuilder::simple_text_font`]) gives a glyph a code for each
+    /// text it stands for, so there it is `text`, and the glyph's own
+    /// character for a `text` of nothing, where the font holds the two.
+    /// `None`, deciding nothing, for a glyph and text it does not hold, and
+    /// for a resource that is none of these fonts of this document.
     pub fn decide_glyph_text(&mut self, font: &[u8], id: u16, text: &str) -> Option<String> {
+        if let Some(simple) = self.simple_font(font) {
+            let glyph = Glyph { id, text };
+            simple.code_of(&glyph)?;
+            return simple.text_of(&glyph).map(str::to_owned);
+        }
         let decided = if self.composite.contains_key(font) {
             self.drawn.get(font).and_then(|glyphs| glyphs.get(&id))
         } else {
@@ -6677,45 +6750,63 @@ impl DocumentBuilder {
         Some(text.to_owned())
     }
 
-    /// How a reader of the finished document reads each of `glyphs`, glyphs of
-    /// the program registered as the composite font `font`: the code
+    /// How a reader of the finished document reads each of `glyphs`, drawn in
+    /// `font`, a composite font or a simple one text is set in
+    /// ([`DocumentBuilder::simple_text_font`]): the code
     /// [`DocumentBuilder::glyph_run`] shows it by, the text the document's
-    /// runs have decided `/ToUnicode` gives it
+    /// runs have decided the code gives
     /// ([`DocumentBuilder::decide_glyph_text`]) — empty where none has — and
-    /// its `/W`. What a caller that reads its own content back, as one that
-    /// states a line's text where a reader would order it otherwise does,
-    /// reads it with. `None` for a resource that is no composite font of this
-    /// document.
+    /// the width stated for it. What a caller that reads its own content back,
+    /// as one that states a line's text where a reader would order it
+    /// otherwise does, reads it with. `None` for a resource that is neither
+    /// font of this document, and for a glyph and text a simple font does not
+    /// hold.
     #[must_use]
-    pub fn glyph_readings(&self, font: &[u8], glyphs: &[u16]) -> Option<Vec<GlyphReading>> {
+    pub fn glyph_readings(&self, font: &[u8], glyphs: &[Glyph<'_>]) -> Option<Vec<GlyphReading>> {
+        if let Some(simple) = self.simple_font(font) {
+            return glyphs
+                .iter()
+                .map(|glyph| {
+                    let (code, width) = simple.shown(glyph)?;
+                    Some(GlyphReading {
+                        code: code.bytes().to_vec(),
+                        text: simple.text_of(glyph)?.to_owned(),
+                        width,
+                    })
+                })
+                .collect();
+        }
         let codes = self.composite.get(font)?;
-        let program = self.composite_program(font);
+        let (program, text) = self.composite_program(font);
         let kind = program.as_deref().and_then(FontProgram::parse);
         let drawn = self.drawn.get(font);
         Some(
             glyphs
                 .iter()
                 .map(|glyph| {
-                    let code = codes.code(*glyph);
+                    let code = codes.code(glyph.id);
                     GlyphReading {
-                        code,
+                        code: Code::two(code).bytes().to_vec(),
                         text: drawn
-                            .and_then(|drawn| drawn.get(glyph))
+                            .and_then(|drawn| drawn.get(&glyph.id))
                             .cloned()
                             .unwrap_or_default(),
-                        width: stated_width(kind.as_ref(), code),
+                        width: stated_width(kind.as_ref(), code, text),
                     }
                 })
                 .collect(),
         )
     }
 
-    /// The program registered as the composite font `font`.
-    fn composite_program(&self, font: &[u8]) -> Option<Arc<[u8]>> {
+    /// The program registered as the composite font `font`, and whether the
+    /// font is one text is set in ([`DocumentBuilder::text_font`]).
+    fn composite_program(&self, font: &[u8]) -> (Option<Arc<[u8]>>, bool) {
         self.cid_fonts
             .iter()
             .find(|held| held.resource == font)
-            .map(|held| Arc::clone(&held.program))
+            .map_or((None, false), |held| {
+                (Some(Arc::clone(&held.program)), held.text)
+            })
     }
 
     /// Writes `content`, whole operators of a content stream, into `out`
@@ -6768,9 +6859,16 @@ impl DocumentBuilder {
     /// be extracted is exactly the half-answer this builder exists to make
     /// impossible.
     ///
-    /// Returns false, having written nothing, when `font` is not a registered
-    /// **composite** font, when there are no glyphs, or when the size, the
-    /// matrix or a placement is not a number a content stream can carry.
+    /// `font` is a composite font, or a simple one text is set in, which draws
+    /// the glyphs [`DocumentBuilder::simple_text_font`] gave it by. In either
+    /// font text calls share the codes that follow each other are one string,
+    /// and the pen is corrected only where it is a twentieth of a thousandth
+    /// of an em or more from where the next glyph goes.
+    ///
+    /// Returns false, having written nothing, when `font` is neither, when a
+    /// simple font does not hold a glyph with its text, when there are no
+    /// glyphs, or when the size, the matrix or a placement is not a number a
+    /// content stream can carry.
     pub fn glyph_run(
         &mut self,
         out: &mut Vec<u8>,
@@ -6804,9 +6902,6 @@ impl DocumentBuilder {
         glyphs: &[PlacedGlyph<'_>],
         stated: &[StatedGlyphs<'_>],
     ) -> bool {
-        let Some(codes) = self.composite.get(font).cloned() else {
-            return false;
-        };
         if glyphs.is_empty() || !stated_in_order(stated, glyphs.len()) {
             return false;
         }
@@ -6816,14 +6911,52 @@ impl DocumentBuilder {
         if !glyphs.iter().all(|g| g.x.is_finite() && g.rise.is_finite()) {
             return false;
         }
+        let version = self.declared_version();
+        // A font text is set in, where every pen correction is a number too.
+        let write = |codes: &[(Code, f64)], out: &mut Vec<u8>| {
+            let run = TextRun {
+                font,
+                size,
+                matrix,
+                glyphs,
+                codes,
+                stated,
+                version,
+            };
+            run.write(out);
+        };
+        let correctable = || {
+            glyphs
+                .iter()
+                .all(|placed| (placed.x * 20_000.0 / size).is_finite())
+        };
+        if let Some(simple) = self.simple_font(font) {
+            let codes: Option<Vec<(Code, f64)>> = glyphs
+                .iter()
+                .map(|placed| simple.shown(&placed.glyph))
+                .collect();
+            return match codes.filter(|_| correctable()) {
+                Some(codes) => {
+                    write(&codes, out);
+                    true
+                }
+                None => false,
+            };
+        }
+        let Some(codes) = self.composite.get(font).cloned() else {
+            return false;
+        };
+        let (program, text) = self.composite_program(font);
+        if text && !correctable() {
+            return false;
+        }
 
         // The advances the reader will use, which are `/W`'s and not `hmtx`'s
         // raw numbers: `width_array` rounds to a whole thousandth, so a pen
         // model built on the unrounded figure would drift a glyph at a time
         // away from where the reader puts it.
-        let program = self.composite_program(font);
         let kind = program.as_deref().and_then(FontProgram::parse);
-        let advance = |code: u16| stated_width(kind.as_ref(), code) / 1000.0;
+        let advance = |code: u16| stated_width(kind.as_ref(), code, text);
 
         // The first non-empty text a glyph is drawn with stands, but for a
         // glyph a run decided stands for none
@@ -6840,21 +6973,25 @@ impl DocumentBuilder {
             }
         }
 
-        out.extend_from_slice(b"BT ");
-        crate::write::write_name(out, font);
-        out.extend_from_slice(format!(" {} Tf ", number(size)).as_bytes());
-        for value in matrix {
-            out.extend_from_slice(number(value).as_bytes());
-            out.push(b' ');
+        if text {
+            let codes: Vec<(Code, f64)> = glyphs
+                .iter()
+                .map(|placed| {
+                    let code = codes.code(placed.glyph.id);
+                    (Code::two(code), advance(code))
+                })
+                .collect();
+            write(&codes, out);
+            return true;
         }
-        out.extend_from_slice(b"Tm\n");
+
+        begin_text(out, font, size, matrix);
 
         // The pen, in unscaled text space, and the rise the text state is
         // currently in. A run is one `TJ` array until a glyph asks to sit off
         // the baseline: `Ts` is a text-state parameter and cannot go inside
         // one, and it is the only spelling of a vertical offset that leaves
         // the pen where it was.
-        let version = self.declared_version();
         let mut spans = stated.iter().peekable();
         let mut pen = 0.0f64;
         let mut rise = 0.0f64;
@@ -6889,7 +7026,7 @@ impl DocumentBuilder {
             }
             let code = codes.code(placed.glyph.id);
             out.extend_from_slice(format!("<{code:04X}>").as_bytes());
-            pen = placed.x + advance(code) * size;
+            pen = placed.x + advance(code) / 1000.0 * size;
             end_stated_glyphs(out, &mut open, &mut spans, place);
         }
         close_array(out, &mut open);
@@ -8324,6 +8461,71 @@ impl DocumentBuilder {
         descriptor
     }
 
+    /// Writes an embedded font program's stream, `entry` what
+    /// [`FontProgram::file_entry`] gives for it.
+    fn write_font_file(
+        &mut self,
+        file: ObjRef,
+        entry: (&'static [u8], Option<&'static [u8]>),
+        program: Vec<u8>,
+    ) {
+        let mut dict = Dict::new();
+        match entry.1 {
+            // 9.9 Table 126: a `/FontFile3` stream states what kind of program
+            // it carries, and it is the only thing in the file that does.
+            Some(subtype) => {
+                dict.insert(
+                    self.names.intern(b"Subtype"),
+                    Object::Name(self.names.intern(subtype)),
+                );
+            }
+            // /Length1 is the embedded program's length — the subset's, not
+            // the original's, since the subset is what the stream contains.
+            None => {
+                dict.insert(
+                    self.names.intern(b"Length1"),
+                    Object::Int(program.len() as i64),
+                );
+            }
+        }
+        self.objects.insert_stream(
+            file.num,
+            StreamData {
+                dict,
+                data: program,
+            },
+        );
+    }
+
+    /// `program` as the font `resource` embeds it, cut down to `glyphs`, and
+    /// the name it is embedded under: `base_font`, with the subset's tag
+    /// (9.6.4) where it was cut. A program that cannot be cut smaller is
+    /// embedded whole and reported (ruling 10).
+    fn cut_program(
+        &mut self,
+        resource: &[u8],
+        base_font: &[u8],
+        program: &[u8],
+        glyphs: &BTreeSet<u16>,
+    ) -> (Vec<u8>, Vec<u8>) {
+        if self.subset_fonts {
+            match subset_smaller_than(program, glyphs) {
+                Ok(reduced) => {
+                    let mut tagged = subset_tag(&reduced);
+                    tagged.extend_from_slice(base_font);
+                    return (reduced, tagged);
+                }
+                Err(reason) => self.embedded_whole.push(EmbeddedWhole {
+                    resource: resource.to_vec(),
+                    base_font: base_font.to_vec(),
+                    bytes: program.len(),
+                    reason,
+                }),
+            }
+        }
+        (program.to_vec(), base_font.to_vec())
+    }
+
     fn write_font_objects(&mut self, font: &Embedded, program: &[u8], base_font: &[u8]) {
         // Widths come from the *original* program. Subsetting never moves a
         // glyph identifier, so the `hmtx` entry is still the right one, and
@@ -8349,33 +8551,8 @@ impl DocumentBuilder {
             widths.push(Object::Real(width.round()));
         }
 
-        let (file_key, file_subtype) = kind.file_entry(false);
-        let mut file_dict = Dict::new();
-        match file_subtype {
-            // 9.9 Table 126: a `/FontFile3` stream states what kind of program
-            // it carries, and it is the only thing in the file that does.
-            Some(subtype) => {
-                file_dict.insert(
-                    self.names.intern(b"Subtype"),
-                    Object::Name(self.names.intern(subtype)),
-                );
-            }
-            // /Length1 is the embedded program's length — the subset's, not
-            // the original's, since the subset is what the stream contains.
-            None => {
-                file_dict.insert(
-                    self.names.intern(b"Length1"),
-                    Object::Int(program.len() as i64),
-                );
-            }
-        }
-        self.objects.insert_stream(
-            font.file_ref.num,
-            StreamData {
-                dict: file_dict,
-                data: program.to_vec(),
-            },
-        );
+        let entry = kind.file_entry(false);
+        self.write_font_file(font.file_ref, entry, program.to_vec());
 
         // 9.8.2 Table 123: bit 6 marks a non-symbolic font, which is what an
         // explicit /Encoding requires; a symbolic one is read through its own
@@ -8383,7 +8560,7 @@ impl DocumentBuilder {
         let descriptor = self.font_descriptor(
             base_font,
             &Figures::assumed(NONSYMBOLIC),
-            (file_key, font.file_ref),
+            (entry.0, font.file_ref),
         );
         self.objects
             .insert(font.descriptor_ref.num, Object::Dict(descriptor));
@@ -8423,6 +8600,9 @@ impl DocumentBuilder {
     /// they are written from three different places: the **subset** from the
     /// glyph ids, `/W` from the *original* program's `hmtx` for those ids, and
     /// `/ToUnicode` from the text. None of the three can stand in for another.
+    ///
+    /// A simple font text was set in over the same program draws from the same
+    /// stream, so the subset keeps its glyphs too.
     fn write_cid_fonts(&mut self, drawn: &BTreeMap<Vec<u8>, BTreeMap<u16, String>>) {
         let fonts = std::mem::take(&mut self.cid_fonts);
         let empty = BTreeMap::new();
@@ -8434,41 +8614,33 @@ impl DocumentBuilder {
             // reader cannot fall back through.
             let mut ids: BTreeSet<u16> = crate::sort::set(mapping.keys().copied());
             ids.insert(0);
+            // One stream serves both where 9.9 Table 126 gives it one key and
+            // one subtype under either, as it does an sfnt.
+            let shared = FontProgram::parse(&font.program)
+                .filter(|kind| kind.file_entry(true) == kind.file_entry(false))
+                .and_then(|_| {
+                    self.simple_fonts
+                        .iter()
+                        .position(|simple| simple.wants(&font.program))
+                });
+            if let Some(simple) = shared.and_then(|at| self.simple_fonts.get(at)) {
+                ids.extend(simple.glyphs());
+            }
 
-            let (program, subsetted) = if self.subset_fonts {
-                match subset_smaller_than(&font.program, &ids) {
-                    Ok(reduced) => (reduced, true),
-                    Err(reason) => {
-                        // Ruling 10, for `write_embedded_fonts`'s reason.
-                        self.embedded_whole.push(EmbeddedWhole {
-                            resource: font.resource.clone(),
-                            base_font: font.base_font.clone(),
-                            bytes: font.program.len(),
-                            reason,
-                        });
-                        (font.program.to_vec(), false)
-                    }
-                }
-            } else {
-                (font.program.to_vec(), false)
-            };
+            let (program, base_font) =
+                self.cut_program(&font.resource, &font.base_font, &font.program, &ids);
+            if let Some(simple) = shared.and_then(|at| self.simple_fonts.get_mut(at)) {
+                simple.set_embedded(font.file_ref, &base_font);
+            }
 
-            let base_font = if subsetted {
-                let mut tagged = subset_tag(&program);
-                tagged.extend_from_slice(&font.base_font);
-                tagged
-            } else {
-                font.base_font.clone()
-            };
-
-            self.write_cid_font_objects(&font, &program, &base_font, mapping);
+            self.write_cid_font_objects(&font, program, &base_font, mapping);
         }
     }
 
     fn write_cid_font_objects(
         &mut self,
         font: &CidFont,
-        program: &[u8],
+        program: Vec<u8>,
         base_font: &[u8],
         mapping: &BTreeMap<u16, String>,
     ) {
@@ -8495,29 +8667,8 @@ impl DocumentBuilder {
             }
         }
 
-        let (file_key, file_subtype) = kind.file_entry(true);
-        let mut file_dict = Dict::new();
-        match file_subtype {
-            Some(subtype) => {
-                file_dict.insert(
-                    self.names.intern(b"Subtype"),
-                    Object::Name(self.names.intern(subtype)),
-                );
-            }
-            None => {
-                file_dict.insert(
-                    self.names.intern(b"Length1"),
-                    Object::Int(program.len() as i64),
-                );
-            }
-        }
-        self.objects.insert_stream(
-            font.file_ref.num,
-            StreamData {
-                dict: file_dict,
-                data: program.to_vec(),
-            },
-        );
+        let entry = kind.file_entry(true);
+        self.write_font_file(font.file_ref, entry, program);
 
         // 9.8.2 Table 123 bit 3: symbolic. A composite font under
         // `/Identity-H` has no `/Encoding` a code could be looked up in, so it
@@ -8528,7 +8679,7 @@ impl DocumentBuilder {
         } else {
             Figures::assumed(SYMBOLIC)
         };
-        let descriptor = self.font_descriptor(base_font, &figures, (file_key, font.file_ref));
+        let descriptor = self.font_descriptor(base_font, &figures, (entry.0, font.file_ref));
         self.objects
             .insert(font.descriptor_ref.num, Object::Dict(descriptor));
 
@@ -8566,7 +8717,7 @@ impl DocumentBuilder {
         // so the absence of a `/W` entry has a stated answer rather than one a
         // reader has to know the default of.
         descendant.insert(self.names.intern(b"DW"), Object::Int(1000));
-        if let Some(widths) = width_array(&kind, by_code.keys().copied()) {
+        if let Some(widths) = width_array(&kind, by_code.keys().copied(), font.text) {
             descendant.insert(self.names.intern(b"W"), Object::Array(widths));
         }
         // 9.7.4.2: `/Identity` makes the CID the glyph index. This is the
@@ -9975,6 +10126,7 @@ impl DocumentBuilder {
         self.join_shown(&mut used, &mut drawn);
         self.write_embedded_fonts(&used);
         self.write_cid_fonts(&drawn);
+        self.write_simple_fonts();
         self.write_colour_fonts();
 
         // 14.7.4.4: the `/ParentTree` entry for each page, and the elements
@@ -14427,7 +14579,7 @@ mod graphics_tests {
             number_of(&doc, &resource(&doc, b"ExtGState", b"Half"), b"ca"),
             Some(0.5)
         );
-        assert!(content(&doc).contains("<0002>"), "{}", content(&doc));
+        assert!(content(&doc).contains("(\0\x02) Tj"), "{:?}", content(&doc));
     }
 
     /// The number a key holds.
@@ -14516,20 +14668,21 @@ mod graphics_tests {
             builder.decide_glyph_text(b"C0", 3, "late").as_deref(),
             Some("")
         );
-        let reading = |code: u16, text: &str, width: f64| GlyphReading {
-            code,
+        let reading = |code: u8, text: &str, width: f64| GlyphReading {
+            code: vec![0, code],
             text: text.to_owned(),
             width,
         };
+        let glyph = |id: u16| Glyph { id, text: "" };
         assert_eq!(
-            builder.glyph_readings(b"C0", &[2, 3, 1]),
+            builder.glyph_readings(b"C0", &[glyph(2), glyph(3), glyph(1)]),
             Some(vec![
                 reading(2, "A", 400.0),
                 reading(3, "", 450.0),
                 reading(1, "", 350.0)
             ])
         );
-        assert_eq!(builder.glyph_readings(b"F9", &[2]), None);
+        assert_eq!(builder.glyph_readings(b"F9", &[glyph(2)]), None);
 
         let mut out = b"q\n".to_vec();
         builder.write_stated(&mut out, "5 (five)", b"0 g");

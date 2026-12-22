@@ -23,7 +23,10 @@
 //! - **Where several glyphs share a cluster, the first takes the text and the
 //!   rest take nothing.** A decomposition — one character that became a base
 //!   and two marks — would otherwise put the character into the extracted text
-//!   three times, and a reader would find `naïve` spelled `naïïïve`.
+//!   three times, and a reader would find `naïve` spelled `naïïïve`. A code of
+//!   a simple font always reads as something, though, by its glyph's name
+//!   where nothing else says so (9.10.2), so there each of them reads as what
+//!   it is and a span states the character ([`Setting::Simple`]).
 //! - **A glyph the shaper inserted takes nothing**, and the first glyph of
 //!   its cluster that it did not insert takes the text in its place
 //!   (`tinker_pdf_shape::ShapedGlyph::inserted`). The dotted circle under a
@@ -414,13 +417,62 @@ pub fn write_run(builder: &mut DocumentBuilder, out: &mut Vec<u8>, run: &Run<'_>
             return false;
         }
     }
-    draw(builder, out, font, size, matrix, &placed, colour.is_some())
+    let setting = match colour {
+        Some(_) => Setting::Colour,
+        None => Setting::Composite,
+    };
+    draw(builder, out, font, size, matrix, &placed, setting)
 }
 
-/// Writes `placed` — one line's glyphs, in drawing order — as a composite
-/// font's text through [`DocumentBuilder::glyph_run`], or, `colour`, a colour
-/// face's through `DocumentBuilder::colour_glyph_run`, its glyphs' procedures
-/// already added.
+/// The kind of font [`draw`] draws a line in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Setting {
+    /// A composite font (9.7), whose codes are glyphs, each read as one text.
+    Composite,
+    /// A simple font text is set in (`DocumentBuilder::simple_text_font`),
+    /// whose codes are glyphs drawn for a text.
+    Simple,
+    /// A colour face, whose codes are its glyphs' procedures
+    /// (`docs/design/colour-fonts.md`).
+    Colour,
+}
+
+impl Setting {
+    /// What each of `placed`'s glyphs is drawn for: its own text less the
+    /// default-ignorable characters it stands for, which no glyph is mapped
+    /// to, and nothing for a glyph the shaper inserted.
+    ///
+    /// Where a character is drawn with several glyphs the first is drawn for
+    /// it and the rest for nothing, but in a simple font. A code there reads
+    /// as what its glyph's name stands for where no text is given, so every
+    /// glyph of the character is drawn for nothing: `ç` drawn as a c and a
+    /// cedilla reads as the two they are, and the span [`draw`] states them
+    /// in says which letter they make.
+    pub(crate) fn claims(self, placed: &[Placed]) -> Vec<String> {
+        let mut claims = claims_of(placed);
+        if self != Setting::Simple {
+            return claims;
+        }
+        let mut clusters: Vec<u32> = placed
+            .iter()
+            .filter(|glyph| !glyph.inserted)
+            .map(|glyph| glyph.cluster)
+            .collect();
+        crate::sort::ascending(&mut clusters);
+        for (glyph, claim) in placed.iter().zip(&mut claims) {
+            let first = clusters.partition_point(|cluster| *cluster < glyph.cluster);
+            if clusters.get(first + 1) == Some(&glyph.cluster) {
+                claim.clear();
+            }
+        }
+        claims
+    }
+}
+
+/// Writes `placed` — one line's glyphs, in drawing order — as text in `font`,
+/// the kind of font `setting` says: a composite or a simple one's through
+/// [`DocumentBuilder::glyph_run`], a colour face's through
+/// `DocumentBuilder::colour_glyph_run`, its glyphs' procedures already added.
 ///
 /// # A glyph the shaper inserted is drawn inside a span that states nothing
 ///
@@ -444,9 +496,8 @@ pub fn write_run(builder: &mut DocumentBuilder, out: &mut Vec<u8>, run: &Run<'_>
 /// `NSM`), as a reader keeps a mark with its base; its text is theirs, as
 /// typed. Each glyph's text is what `/ToUnicode` will give it, decided now
 /// where the document's runs have not decided it
-/// ([`DocumentBuilder::decide_glyph_text`]): its own text, less the
-/// default-ignorable characters it stands for, which no glyph is mapped to,
-/// and nothing for a glyph the shaper inserted. A character reads its base
+/// ([`DocumentBuilder::decide_glyph_text`]) from what it is drawn for
+/// ([`Setting::claims`]). A character reads its base
 /// glyphs' texts and then its marks', each in the order drawn, as a reader
 /// reads them; one that reads otherwise than typed — a glyph another
 /// character's text claimed, a joiner on no glyph, two marks a right-to-left
@@ -472,7 +523,7 @@ pub(crate) fn draw(
     size: f64,
     matrix: [f64; 6],
     placed: &[Placed],
-    colour: bool,
+    setting: Setting,
 ) -> bool {
     let run = |builder: &mut DocumentBuilder,
                out: &mut Vec<u8>,
@@ -488,7 +539,7 @@ pub(crate) fn draw(
                 rise: glyph.rise,
             })
             .collect();
-        if colour {
+        if setting == Setting::Colour {
             builder.colour_glyph_run_stated(out, font, size, matrix, &borrowed, stated)
         } else {
             builder.glyph_run_stated(out, font, size, matrix, &borrowed, stated)
@@ -506,10 +557,9 @@ pub(crate) fn draw(
     if !drawable {
         return false;
     }
-    // Each glyph's own text less the default-ignorable characters it stands
-    // for, and what a reader reads for it: its text as the document's runs
-    // decide it, this one's where none has.
-    let claims = claims_of(placed);
+    // What each glyph is drawn for, and what a reader reads for it: its text
+    // as the document's runs decide it, this one's where none has.
+    let claims = setting.claims(placed);
     let mut reads: Vec<String> = Vec::with_capacity(placed.len());
     for (glyph, claim) in placed.iter().zip(&claims) {
         if glyph.inserted {
@@ -562,7 +612,7 @@ pub(crate) fn draw(
 
 /// Each glyph's own text less the default-ignorable characters it stands
 /// for, which no glyph is mapped to, and nothing for a glyph the shaper
-/// inserted: what [`draw`] draws it with.
+/// inserted: what [`draw`] draws it with in a composite font.
 fn claims_of(placed: &[Placed]) -> Vec<String> {
     placed
         .iter()

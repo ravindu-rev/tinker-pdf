@@ -8793,7 +8793,7 @@ fn draw_shaped(
             size,
             [1.0, 0.0, 0.0, 1.0, frame.x(*at), baseline],
             &shaped.glyphs,
-            false,
+            crate::shaping::Setting::Composite,
         ) {
             page.raw(&bytes);
         } else {
