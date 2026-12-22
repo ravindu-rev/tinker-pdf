@@ -28,7 +28,8 @@ use libfuzzer_sys::fuzz_target;
 use std::collections::BTreeSet;
 use tinker_pdf_font::{
     glyf, glyphs_for, subset, substitute_glyph, BuiltInEncoding, ColourBitmaps, Colr, Cpal,
-    PaletteChoice, Sbix, Sfnt, StrikeChoice, SvgTable, MAX_SVG_DOCUMENT,
+    GrowthAxis, KernCorner, MathConstant, MathTable, PaletteChoice, Sbix, Sfnt, StrikeChoice,
+    SvgTable, MAX_SVG_DOCUMENT,
 };
 
 fuzz_target!(|data: &[u8]| {
@@ -163,6 +164,41 @@ fuzz_target!(|data: &[u8]| {
                     PaletteChoice::DarkBackground,
                 ] {
                     let _ = colr.layers(glyph, cpal, cpal.choose(choice));
+                }
+            }
+        }
+    }
+
+    // The mathematics table (`docs/design/mathml.md`): every constant, and for
+    // the face's first glyphs what each adds to them, the kerning of each
+    // corner under, among and over its heights, and the sizes and the parts it
+    // grows by along each axis.
+    if let Some(math) = MathTable::of(&font) {
+        for constant in MathConstant::ALL {
+            let _ = math.constant(constant);
+        }
+        let _ = math.min_connector_overlap();
+        for glyph in (0..64u16).chain([u16::MAX]) {
+            let _ = math.italics_correction(glyph);
+            let _ = math.top_accent_attachment(glyph);
+            let _ = math.is_extended_shape(glyph);
+            for corner in [
+                KernCorner::TopRight,
+                KernCorner::TopLeft,
+                KernCorner::BottomRight,
+                KernCorner::BottomLeft,
+            ] {
+                for height in [i32::MIN, 0, i32::MAX] {
+                    let _ = math.kern(glyph, corner, height);
+                }
+            }
+            for axis in [GrowthAxis::Vertical, GrowthAxis::Horizontal] {
+                if let Some(construction) = math.construction(glyph, axis) {
+                    let _ = construction.variants().count();
+                    if let Some(assembly) = construction.assembly() {
+                        let _ = assembly.italics_correction();
+                        let _ = assembly.parts().count();
+                    }
                 }
             }
         }

@@ -465,7 +465,9 @@ for UAX #31's Recommended, Limited Use and Excluded Scripts, and
 classes. They are exactly the faces FT-02.2's census priced and its `group`
 rows count, each group's every candidate but, of the two mathematics
 candidates, Noto Sans Math alone, the one the census's rule chooses; STIX Two
-Math is not vendored. Their bytes, as published and as WOFF2, are the
+Math is not vendored. Noto Sans Math is also the face the tests of the `MATH`
+table's reader and of the MathML layout are computed from
+(`docs/design/mathml.md`), read from this crate's data in every build. Their bytes, as published and as WOFF2, are the
 census's `storage` rows, and what each group adds to a build its `group` row
 (`crates/tinker-pdf/tests/fallback_coverage.tsv`, ruling 16).
 

@@ -178,7 +178,10 @@ corpus needs its refusal cases: `type1/truncated-eexec.pfb` does not parse on
 purpose, and `truetype/cmap12-glyph-id-overflow.ttf` is exactly what its name
 says.
 
-The `sfnt` corpus's colour seeds — `colr-v0.ttf`, `colr-v1.ttf`, `sbix.ttf`,
+The `sfnt` corpus's `math.ttf`, a value in every subtable of `MATH`, is held
+to the bytes and the reading of
+`crates/tinker-pdf-font/tests/math_table.rs`, which writes it. The same
+corpus's colour seeds — `colr-v0.ttf`, `colr-v1.ttf`, `sbix.ttf`,
 `cbdt.ttf` and `svg.ttf` — are each held by name to the readers they are
 there for: `crates/tinker-pdf-font/tests/colour_tables.rs` reads the
 committed seed through its directory and asserts what it reaches, a glyph's

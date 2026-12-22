@@ -308,6 +308,21 @@ Private dictionary's `/ForceBold` and `/StdVW`, read before its `/Subrs` and
 `/WeightVector` and `/BlendAxisTypes [/Weight …]` define no `/Weight`, and an
 absent entry takes the same defaults, the Type 1 book stating none.
 
+**The mathematics table** (OpenType 1.9.1's MATH chapter,
+[design](../design/mathml.md)). `MathTable::of` reads a face's `MATH`:
+`constant` each of the fifty-six `MathConstant`s, in font units or as the
+percentage the chapter makes it; `italics_correction`,
+`top_accent_attachment` and `is_extended_shape` a glyph's own; `kern` what a
+glyph's corner kerns by at a height, each range of heights closed below;
+`construction` how a glyph grows along a `GrowthAxis` — its larger variants,
+each with its measure, and its `GlyphAssembly`'s parts from left to right or
+bottom to top, with their connectors and which of them extend — and
+`min_connector_overlap` the least two parts overlap by. Every value is read
+where it stands, coverage tables of both formats bisected in place, and an
+offset, count or record past the table's end reads as absent, which is what a
+face that says nothing says. Device and variation corrections to a value are
+not applied. `glyf`'s boxes give a glyph's ink, which the table does not.
+
 **Colour tables** (OpenType 1.9.1's CPAL and COLR chapters,
 [design](../design/colour-fonts.md)). `Cpal` reads both versions of the
 palette table: every palette's entries as `Rgba` — sRGB, not premultiplied,
@@ -3741,6 +3756,12 @@ corpora already vendored here. So every name stays on the list.
   embedded by `add_embedded_font_at` and `add_cid_font_at` and read back out
   of the document to the instance's outlines and widths
   ([creation](creation.md), *Verified*).
+- `crates/tinker-pdf-font/tests/math_table.rs` — the mathematics table over
+  Noto Sans Math, every constant, correction, attachment, extended shape,
+  variant and part of every glyph held to the table's bytes as the test
+  decodes them; over a face the test writes with a value in each subtable,
+  kerning included, which is the `sfnt` fuzz target's `math.ttf` seed; and
+  every cut and changed byte of either answering without a panic.
 - `crates/tinker-pdf-font/tests/colour_tables.rs` — the colour tables over
   bytes the test writes from the OpenType chapters' layouts: COLR version 0's
   layers bottom first with each palette's colours, a slice two glyphs share,
