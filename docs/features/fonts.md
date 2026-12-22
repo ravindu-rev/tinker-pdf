@@ -993,8 +993,9 @@ are read as a reader reads a content stream — `Tf` selects a font resource,
 `TJ` show their strings' codes in it, and an inline image's data is passed
 over to its `EI` — and each code is taken in the encoding the builder writes
 its font with: a simple font's code is the character `WinAnsiEncoding` gives
-it, and a composite font's an `/Identity-H` CID, the glyph its program gives
-that CID, which `/W` measures too; and the codes of a CJK font the document
+it, or a bullet where that uses it for none (Annex D.2), which `/Widths`
+measures too; a composite font's is an `/Identity-H` CID, the glyph its program
+gives that CID, which `/W` measures; and the codes of a CJK font the document
 names without embedding are the text's characters in UTF-16, whose widths `/W`
 states. Content that shows text before it selects a font of its own shows it in
 whatever font is current where it is drawn, so then every embedded font keeps

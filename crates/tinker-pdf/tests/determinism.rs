@@ -9010,7 +9010,7 @@ fn edited_page() -> Vec<u8> {
 /// What `an_edited_document_is_the_same_bytes_on_every_target` hashes: the
 /// saved file, recorded from the first target it runs on, which prints the line
 /// to paste, and held on every other.
-const EDITED_DOCUMENT: &str = "f73f2f2a9303bd8e35bc6353233be07db5eaa281474822e663c98cb09cad390c";
+const EDITED_DOCUMENT: &str = "ef897347735541f0a10d60aa01278237aa50d30e969f4e6f64b9505523418adf";
 
 /// **An edited document is the same bytes on every target** (ED-01.18): the page
 /// [`edited_page`] edits and rewrites, by the SHA-256 of its file. A render sees

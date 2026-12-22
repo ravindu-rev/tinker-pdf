@@ -423,6 +423,63 @@ fn embedded_widths_come_from_the_font_program() {
     );
 }
 
+/// **Each code is as wide as the glyph its encoding gives it**, `WinAnsi`'s
+/// (Annex D.2): a dash, a quotation mark or a euro sign no less than a letter,
+/// the two codes that are a space and a hyphen again as wide as those, and the
+/// codes it does not use as wide as the bullet they stand for, which the subset
+/// keeps where one of them is shown.
+#[test]
+fn an_embedded_font_s_codes_are_measured_in_its_encoding() {
+    let face = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../tinker-pdf-font/data/liberation/LiberationSerif-Regular.ttf"
+    );
+    let face = std::fs::read(face).expect("a committed font");
+    let mut builder = DocumentBuilder::new();
+    assert!(builder.add_embedded_font(b"F0", b"LiberationSerif", &face));
+    builder.add_page(100.0, 100.0, |page| {
+        page.raw(b"BT /F0 12 Tf 10 50 Td <418180> Tj ET");
+    });
+    let what = "an embedded font's codes are measured in its encoding";
+    let doc = CosDocument::open(built(what, builder)).expect("it opens");
+
+    let widths = doc.resolve_key(&font_on(&doc, 0, b"F0"), doc.intern(b"Widths"));
+    let widths = widths.as_array().expect("an array");
+    let sfnt = tinker_pdf_font::Sfnt::parse(&face).expect("a font");
+    for (code, c) in [
+        (b'A', 'A'),
+        (0x7f, '\u{2022}'),
+        (0x80, '\u{20ac}'),
+        (0x81, '\u{2022}'),
+        (0x85, '\u{2026}'),
+        (0x91, '\u{2018}'),
+        (0x94, '\u{201d}'),
+        (0x95, '\u{2022}'),
+        (0x96, '\u{2013}'),
+        (0x97, '\u{2014}'),
+        (0x9c, '\u{153}'),
+        (0xa0, ' '),
+        (0xad, '-'),
+        (0xe6, '\u{e6}'),
+    ] {
+        let glyph = sfnt.glyph_for_char(c).expect("the face has it");
+        let advance = f64::from(sfnt.advance(glyph).expect("an advance")) * 1000.0 / 2048.0;
+        let stated = widths[usize::from(code) - 32].as_number();
+        assert_eq!(stated, Some(advance.round()), "{code:#x}");
+    }
+
+    let (subset, _) = program_of(&doc, b"F0");
+    for (c, shown) in [
+        ('A', true),
+        ('B', false),
+        ('\u{2022}', true),
+        ('\u{20ac}', true),
+    ] {
+        let glyph = sfnt.glyph_for_char(c).expect("the face has it");
+        assert_eq!(draws(&subset, glyph), shown, "{c}");
+    }
+}
+
 /// Bytes that are not a font are refused rather than written into a dictionary
 /// pointing at nothing.
 #[test]

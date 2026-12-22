@@ -8489,8 +8489,6 @@ impl DocumentBuilder {
         let inherited = self.shown_inherited.take();
         let every = inherited.is_some();
         self.join_shown_cjk(&shown, &inherited.unwrap_or_default());
-        let win_ansi =
-            |code: u8| tinker_pdf_font::base_char(tinker_pdf_font::BaseEncoding::WinAnsi, code);
         for font in &self.embedded {
             let codes = shown.get(&font.font_ref.num);
             if codes.is_none() && !every {
@@ -8498,10 +8496,10 @@ impl DocumentBuilder {
             }
             let characters = used.entry(font.font_ref.num).or_default();
             if every {
-                characters.extend((0..=u8::MAX).filter_map(win_ansi));
+                characters.extend((0..=u8::MAX).map(win_ansi_char));
             } else if let Some(codes) = codes {
                 let bytes = codes.iter().filter_map(|&code| u8::try_from(code).ok());
-                characters.extend(bytes.filter_map(win_ansi));
+                characters.extend(bytes.map(win_ansi_char));
             }
         }
         for font in &self.cid_fonts {
@@ -8713,15 +8711,14 @@ impl DocumentBuilder {
         };
 
         // 9.6.6.4: /FirstChar../LastChar with one width each, in glyph space
-        // thousandths. WinAnsi is assumed because that is what the encoding
-        // below declares; a font used with another encoding needs the widths
-        // that encoding implies.
+        // thousandths: that of the glyph the encoding declared below gives the
+        // code, whose characters from 0x80 to 0x9F are not Latin-1's.
         const FIRST: u8 = 32;
         const LAST: u8 = 255;
         let mut widths = Vec::with_capacity(usize::from(LAST - FIRST) + 1);
         for code in FIRST..=LAST {
             let width = kind
-                .glyph_for_char(char::from(code))
+                .glyph_for_char(win_ansi_char(code))
                 .and_then(|glyph| kind.width(glyph))
                 .unwrap_or(500.0);
             widths.push(Object::Real(width.round()));
@@ -11267,6 +11264,15 @@ impl DocumentBuilder {
             other => other == profile.destination_space,
         }
     }
+}
+
+/// The character `code` is in `WinAnsiEncoding`, the encoding an embedded simple
+/// font is written with. One past the space that the encoding does not use is a
+/// bullet (Annex D.2).
+fn win_ansi_char(code: u8) -> char {
+    tinker_pdf_font::base_char(tinker_pdf_font::BaseEncoding::WinAnsi, code)
+        .filter(|c| code <= b' ' || !c.is_control())
+        .unwrap_or('\u{2022}')
 }
 
 /// The device colour space an image's samples are in, where it has one.
