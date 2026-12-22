@@ -247,6 +247,12 @@ pub enum Against {
     /// [`Calibration`] operation the planning baseline timed in the same
     /// round.
     Calibrated(f64),
+    /// No side: the planning baseline cannot run the operation, whose file
+    /// keeps it out of that build by the feature it needs, and no target is
+    /// stated for it to be calibrated at. The head's figure is reported and
+    /// nothing is judged against that revision; a target is the owner's to
+    /// state (H-77), and its relations hold as any operation's do.
+    NoSide,
 }
 
 /// How one operation's per-call time is held to another's of its group,
@@ -326,7 +332,7 @@ pub struct Relation {
 /// its relations to the other operations of its group.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Gate {
-    /// A floor, held, or a calibrated target.
+    /// A floor, held, a calibrated target, or no side to hold it by.
     pub against: Against,
     /// The operation of its group the planning baseline runs in its place,
     /// under its id, where that revision cannot express it and the Gate
@@ -885,14 +891,22 @@ const CALIBRATION: &str = "\"calibration\":";
 
 /// The keys of which a gate names exactly one: what holds it against the
 /// planning baseline.
-const AGAINST: [&str; 4] = ["floor", "held", "calibrated_ms", "calibrated_per_second"];
+const AGAINST: [&str; 5] = [
+    "floor",
+    "held",
+    "calibrated_ms",
+    "calibrated_per_second",
+    "no_side",
+];
 
 /// One gate, read from the text inside its braces, for an operation one
 /// call of which processes `per_call` of its unit (`None` for the unit
 /// `none`): exactly one of `floor`, a number of 1 or more; `held`, `true`;
-/// `calibrated_ms`, a target above 0 in milliseconds a call; and
+/// `calibrated_ms`, a target above 0 in milliseconds a call;
 /// `calibrated_per_second`, a target above 0 in its unit a second, read as
-/// the milliseconds a call takes at that rate; beside a floor or held,
+/// the milliseconds a call takes at that rate; and `no_side`, `true`, for one
+/// the planning baseline cannot run and no target is stated for; beside a
+/// floor or held,
 /// `paired_with`, the operation of its group the planning baseline runs in
 /// its place; and `relations`, an array of objects each naming the other
 /// operation in `to` and one bound above 0, `at_most` or
@@ -928,12 +942,17 @@ fn gate_in(object: &str, per_call: Option<f64>) -> Result<Gate, String> {
             }
             None => return Err("`floor` is no number".to_string()),
         },
-        ["held"] => {
-            let at = own.find("\"held\":").unwrap_or_default() + "\"held\":".len();
+        [key @ ("held" | "no_side")] => {
+            let named = format!("\"{key}\":");
+            let at = own.find(&named).unwrap_or_default() + named.len();
             if !own[at..].trim_start().starts_with("true") {
-                return Err("`held` is not `true`".to_string());
+                return Err(format!("`{key}` is not `true`"));
             }
-            Against::Held
+            if *key == "held" {
+                Against::Held
+            } else {
+                Against::NoSide
+            }
         }
         ["calibrated_ms"] => match number_after(own, "calibrated_ms") {
             Some(ms) if ms > 0.0 => Against::Calibrated(ms),
@@ -1094,6 +1113,13 @@ fn gate_in(object: &str, per_call: Option<f64>) -> Result<Gate, String> {
             return Err(
                 "a calibrated operation has no side on the planning baseline, so \
                  nothing runs in its place"
+                    .to_string(),
+            )
+        }
+        Some(Some(_)) if against == Against::NoSide => {
+            return Err(
+                "`no_side` says the planning baseline runs nothing for it, and \
+                 `paired_with` names what it runs in its place"
                     .to_string(),
             )
         }
@@ -1923,11 +1949,9 @@ pub fn declared_features(manifest: &str) -> Vec<String> {
     declared
 }
 
-/// Each operation a group file declares under a facade feature, and the
-/// feature: the one the `#[cfg(...)]` attribute on the line over the
-/// declaration names.
-#[must_use]
-pub fn declared_under(source: &str) -> Vec<(String, String)> {
+/// Each operation a group file declares under a `#[cfg(...)]` attribute, on
+/// the line over its declaration, and the attribute.
+fn declared_when(source: &str) -> Vec<(String, &str)> {
     let mut out = Vec::new();
     for call in [".operation(", ".calibrated("] {
         for (at, name) in literals_at(source, call) {
@@ -1937,13 +1961,41 @@ pub fn declared_under(source: &str) -> Vec<(String, String)> {
             let statement = source[..called].rfind('\n').unwrap_or(0);
             let over = source[..statement].lines().last().unwrap_or("").trim();
             if over.starts_with("#[cfg(") {
-                if let Some(feature) = string_after(over, "feature = ") {
-                    out.push((name, feature));
-                }
+                out.push((name, over));
             }
         }
     }
     out
+}
+
+/// Each operation a group file declares under a facade feature, and the
+/// feature: the one the `#[cfg(...)]` attribute on the line over the
+/// declaration names.
+#[must_use]
+pub fn declared_under(source: &str) -> Vec<(String, String)> {
+    declared_when(source)
+        .into_iter()
+        .filter_map(|(name, over)| Some((name, string_after(over, "feature = ")?)))
+        .collect()
+}
+
+/// The `cfg` the planning baseline's build declares and no other does.
+const PLANNING_CFG: &str = "tinker_planning_baseline";
+
+/// Each operation a group file keeps out of the planning baseline's build by
+/// the `#[cfg(...)]` attribute on the line over its declaration: one that
+/// names a facade feature, which that revision's build is without, and does
+/// not admit that build beside it, or one that shuts that build out by name.
+#[must_use]
+pub fn kept_from_the_planning_build(source: &str) -> Vec<String> {
+    declared_when(source)
+        .into_iter()
+        .filter(|(_, over)| {
+            over.contains(&format!("not({PLANNING_CFG})"))
+                || (over.contains("feature = ") && !over.contains(PLANNING_CFG))
+        })
+        .map(|(name, _)| name)
+        .collect()
 }
 
 /// The name of every `[[bench]]` a manifest declares, in its order.
@@ -2041,11 +2093,13 @@ fn once(names: &[String]) -> Vec<&String> {
 }
 
 /// What one group's file declares under facade features: each operation it
-/// does, with the feature ([`declared_under`]).
+/// does, with the feature ([`declared_under`]), and those it keeps out of
+/// the planning baseline's build by it ([`kept_from_the_planning_build`]).
 struct UnderAFeature {
     group: String,
     file: String,
     operations: Vec<(String, String)>,
+    without_planning: Vec<String>,
 }
 
 /// What `cargo xtask check` holds the speed ratchet to.
@@ -2056,7 +2110,8 @@ struct UnderAFeature {
 /// and nothing else makes them agree. So the agreement is checked where a
 /// build can fail on it, each file's declarations held to the gates as well:
 /// a calibrated operation is declared `calibrated`, which the planning
-/// baseline's build leaves out, and every other has a side there.
+/// baseline's build leaves out, one gated `no_side` is kept from that build
+/// by the feature it needs, and every other has a side there.
 pub fn check(root: &Path) -> Result<(), Vec<String>> {
     let mut problems = Vec::new();
 
@@ -2135,6 +2190,7 @@ pub fn check(root: &Path) -> Result<(), Vec<String>> {
             group: target.clone(),
             file: file.clone(),
             operations: declared_under(&source),
+            without_planning: kept_from_the_planning_build(&source),
         });
         left_to_calibration.push((
             target.clone(),
@@ -2342,8 +2398,8 @@ pub fn check(root: &Path) -> Result<(), Vec<String>> {
                     problems.push(format!(
                         "the `{}` list gives `{}` no gate; every operation is held \
                          against the planning baseline as tier P's Gate column holds \
-                         it, by a floor, held or a calibrated target, or the paired \
-                         run has nothing to hold it to",
+                         it, by a floor, held or a calibrated target, or says it has \
+                         no side there, or the paired run has nothing to hold it to",
                         list.name, operation.name
                     ));
                     continue;
@@ -2367,13 +2423,18 @@ pub fn check(root: &Path) -> Result<(), Vec<String>> {
                              in its place",
                             list.name, operation.name
                         ));
-                    } else if other
-                        .and_then(|other| other.gate.as_ref())
-                        .is_some_and(|other| matches!(other.against, Against::Calibrated(_)))
+                    } else if let Some(why) =
+                        other
+                            .and_then(|other| other.gate.as_ref())
+                            .and_then(|other| match other.against {
+                                Against::Calibrated(_) => Some("calibrated"),
+                                Against::NoSide => Some("`no_side`"),
+                                Against::Floor(_) | Against::Held => None,
+                            })
                     {
                         problems.push(format!(
                             "the `{}` list pairs `{}` with `{paired}`, which the planning \
-                             baseline lacks: its gate is calibrated",
+                             baseline lacks: its gate is {why}",
                             list.name, operation.name
                         ));
                     }
@@ -2399,15 +2460,49 @@ pub fn check(root: &Path) -> Result<(), Vec<String>> {
                             operation.name
                         ));
                     }
-                    (Some((file, true)), Against::Floor(_) | Against::Held) => {
+                    (Some((file, true)), Against::Floor(_) | Against::Held | Against::NoSide) => {
                         problems.push(format!(
                             "`{file}` declares `{}` with `calibrated`, which the planning \
-                             baseline's build leaves out, and its gate in {BASELINE_PATH} \
-                             holds it against that baseline's own figure for it",
-                            operation.name
+                             baseline's build leaves out, and its gate in {BASELINE_PATH} {}",
+                            operation.name,
+                            if gate.against == Against::NoSide {
+                                "states no target"
+                            } else {
+                                "holds it against that baseline's own figure for it"
+                            }
                         ));
                     }
                     _ => {}
+                }
+                // One its file keeps from that build by the feature it needs
+                // has no side there to be held to, and its gate says so; and
+                // one whose gate says so is kept from it.
+                if let Some(under) = under_a_feature.iter().find(|of| of.group == list.name) {
+                    let kept = under.without_planning.contains(&operation.name);
+                    let file = &under.file;
+                    match gate.against {
+                        Against::Floor(_) | Against::Held if kept => problems.push(format!(
+                            "`{file}` declares `{}` under a feature the planning baseline's \
+                             build is without, and its gate in {BASELINE_PATH} holds it \
+                             against that baseline's own figure for it: admit that build \
+                             beside the feature with `{PLANNING_CFG}`, or gate it `no_side`",
+                            operation.name
+                        )),
+                        Against::NoSide
+                            if !kept
+                                && defined.iter().any(|(group, _, names)| {
+                                    group == &list.name && names.contains(&operation.name)
+                                }) =>
+                        {
+                            problems.push(format!(
+                                "the `{}` list gates `{}` `no_side`, and `{file}` does not \
+                                 keep it from the planning baseline's build by a feature \
+                                 that build is without, on the line over its declaration",
+                                list.name, operation.name
+                            ));
+                        }
+                        _ => {}
+                    }
                 }
                 for relation in &gate.relations {
                     if relation.to == operation.name {
@@ -2452,13 +2547,18 @@ pub fn check(root: &Path) -> Result<(), Vec<String>> {
                         calibration.operation
                     )),
                     Some(Some(Gate {
-                        against: Against::Calibrated(_),
+                        against: against @ (Against::Calibrated(_) | Against::NoSide),
                         ..
                     })) => problems.push(format!(
                         "{BASELINE_PATH} calibrates against `{}`, whose own gate is \
-                         calibrated; the calibration is the planning baseline's to \
+                         {}; the calibration is the planning baseline's to \
                          time, so it is held against that baseline",
-                        calibration.operation
+                        calibration.operation,
+                        if *against == Against::NoSide {
+                            "`no_side`"
+                        } else {
+                            "calibrated"
+                        }
                     )),
                     Some(_) => {}
                 }
@@ -3381,6 +3481,9 @@ pub struct Planned {
     /// Ids the planning baseline timed that no floor and no calibration
     /// reads.
     pub unread: Vec<String>,
+    /// Ids of the head's whose gate says the planning baseline has no side
+    /// on them, which are reported and held to that revision by nothing.
+    pub alone: Vec<String>,
 }
 
 impl Planned {
@@ -3415,9 +3518,10 @@ impl Planned {
 ///
 /// Refused when a side's rounds are not whole, an operation the lists hold
 /// has no gate or no figure on the head, a floor or a held operation has
-/// none on the planning baseline, or a calibrated one has no calibration
-/// to read: a gate the data says can be judged and the rounds cannot is a
-/// fault, never a pass.
+/// none on the planning baseline, a calibrated one has no calibration to
+/// read, or one gated `no_side` was timed there: a gate the data says can be
+/// judged and the rounds cannot is a fault, never a pass, and so is a side
+/// the data says there is not.
 pub fn against_planning(
     planning: &Side,
     head: &Side,
@@ -3453,47 +3557,62 @@ pub fn against_planning(
             let in_its_place = gate.paired_with.as_ref().map_or(String::new(), |other| {
                 format!(", the {PLANNING} running `{}` in its place", list.id(other))
             });
-            let (against, bound, named) = match gate.against {
-                Against::Floor(floor) => (
+            let judged = match gate.against {
+                Against::Floor(floor) => Some((
                     id.clone(),
                     1.0 / floor,
                     format!("floor {floor}{in_its_place}"),
-                ),
-                Against::Held => (id.clone(), 1.0, format!("held{in_its_place}")),
+                )),
+                Against::Held => Some((id.clone(), 1.0, format!("held{in_its_place}"))),
                 Against::Calibrated(ms) => {
                     let calibration = calibration.ok_or_else(|| {
                         format!("`{id}` is calibrated, and the head's lists name no calibration")
                     })?;
-                    (
+                    Some((
                         calibration.operation.clone(),
                         ms / calibration.planning_ms,
                         format!(
                             "calibrated at {ms} ms of `{}`'s {} ms",
                             calibration.operation, calibration.planning_ms
                         ),
-                    )
+                    ))
+                }
+                Against::NoSide if planning_ids.contains(&id) => {
+                    return Err(format!(
+                        "`{id}` is gated `no_side`, and the {PLANNING} timed it: an \
+                         operation with a side there is held to it"
+                    ));
+                }
+                Against::NoSide => {
+                    planned.alone.push(id.clone());
+                    None
                 }
             };
-            if !planning_ids.contains(&against) {
-                return Err(if against == id {
-                    format!(
-                        "`{id}` is held against the {PLANNING}, which did not time it: \
-                         its mapping onto that revision is missing, and an operation \
-                         whose gate names a baseline side is refused without one"
-                    )
-                } else {
-                    format!("`{id}` is calibrated against `{against}`, which the {PLANNING} did not time")
+            if let Some((against, bound, named)) = judged {
+                if !planning_ids.contains(&against) {
+                    return Err(if against == id {
+                        format!(
+                            "`{id}` is held against the {PLANNING}, which did not time it: \
+                             its mapping onto that revision is missing, and an operation \
+                             whose gate names a baseline side is refused without one"
+                        )
+                    } else {
+                        format!(
+                            "`{id}` is calibrated against `{against}`, which the {PLANNING} \
+                             did not time"
+                        )
+                    });
+                }
+                planned.judged.push(Judged {
+                    id: id.clone(),
+                    gate: named,
+                    ratios: ratios((head, &id), (planning, &against)),
+                    bound,
+                    band_percent: operation.paired_band,
+                    own: against == id,
                 });
+                read.push(against);
             }
-            planned.judged.push(Judged {
-                id: id.clone(),
-                gate: named,
-                ratios: ratios((head, &id), (planning, &against)),
-                bound,
-                band_percent: operation.paired_band,
-                own: against == id,
-            });
-            read.push(against);
             for relation in &gate.relations {
                 // A floor held inside one run is a plain run's, read by
                 // `bench-check --machine` from that run's estimates: the
@@ -3584,6 +3703,9 @@ fn run_planning(planning: &Path, head: &Path) -> Result<(), String> {
             judged.id,
             judged.gate
         );
+    }
+    for id in &planned.alone {
+        println!("  the head's alone, reported, not judged: {id}");
     }
     for id in &planned.unread {
         println!("  the {PLANNING}'s alone, reported, not judged: {id}");
@@ -6429,6 +6551,60 @@ fn render(c: &mut Criterion) {
         );
     }
 
+    /// An operation whose gate says the planning baseline has no side on it
+    /// is the head's alone: reported, held to that revision by nothing, and
+    /// out of the geometric mean, while its relations hold as any other's do.
+    /// The planning baseline timing it all the same, or the head not timing
+    /// it, is refused.
+    #[test]
+    fn an_operation_with_no_side_is_reported_and_not_judged() {
+        let text = GATED.replace(
+            "\"gate\": { \"floor\": 1, \"relations\": [\n          { \"to\": \"every page's",
+            "\"gate\": { \"no_side\": true, \"relations\": [\n          { \"to\": \"every page's",
+        );
+        assert_ne!(text, GATED);
+        let lists = groups(&text, "x").expect("the lists parse");
+        let calibration = calibration(&text).expect("it reads").expect("one is named");
+        let against = |planning_ids: &[&str], head_ids: &[&str]| {
+            against_planning(
+                &side_of(planning_ids, planning_figure),
+                &side_of(head_ids, holding),
+                &lists,
+                Some(&calibration),
+            )
+        };
+        let without: Vec<&str> = PLANNED_IDS
+            .into_iter()
+            .filter(|id| *id != SIZES_10000)
+            .collect();
+        let planned = against(&without, &HEAD_IDS).expect("the sides are judged");
+        assert_eq!(planned.alone, [SIZES_10000]);
+        assert!(planned.unread.is_empty(), "{:?}", planned.unread);
+        let of_it: Vec<&str> = planned
+            .judged
+            .iter()
+            .filter(|judged| judged.id == SIZES_10000)
+            .map(|judged| judged.gate.as_str())
+            .collect();
+        assert_eq!(of_it, [format!("at most 3.6 x `{SIZES_3000}`")]);
+        assert_eq!(planned.own(), 5, "{:?}", planned.judged);
+
+        let refused = against(&PLANNED_IDS, &HEAD_IDS).expect_err("a side the gate denies");
+        assert!(
+            refused.contains(&format!("`{SIZES_10000}` is gated `no_side`")),
+            "{refused}"
+        );
+        let heads: Vec<&str> = HEAD_IDS
+            .into_iter()
+            .filter(|id| *id != SIZES_10000)
+            .collect();
+        let refused = against(&without, &heads).expect_err("the head's own figure is missing");
+        assert!(
+            refused.contains(&format!("the head did not time `{SIZES_10000}`")),
+            "{refused}"
+        );
+    }
+
     /// A calibrated target is the head's per-call time over the planning
     /// baseline's figure for the calibration in the same round, held to the
     /// target over the calibration's planning figure: 0.5 ms of a 751 ms
@@ -6718,7 +6894,8 @@ fn render(c: &mut Criterion) {
                             .baseline
                             .replace("\"gate\": { \"held\": true }", "\"gate\": { }");
                     },
-                    "names none of `floor`, `held`, `calibrated_ms`, `calibrated_per_second`",
+                    "names none of `floor`, `held`, `calibrated_ms`, `calibrated_per_second`, \
+                     `no_side`",
                 ),
                 (
                     "a gate holding it two ways",
@@ -6747,6 +6924,26 @@ fn render(c: &mut Criterion) {
                         tree.baseline = tree.baseline.replace("\"held\": true", "\"held\": false");
                     },
                     "`held` is not `true`",
+                ),
+                (
+                    "no side other than true",
+                    |tree| {
+                        tree.baseline = tree
+                            .baseline
+                            .replace("\"held\": true", "\"no_side\": false");
+                    },
+                    "`no_side` is not `true`",
+                ),
+                (
+                    "a side the planning baseline has none of, and what it runs there",
+                    |tree| {
+                        tree.baseline = tree.baseline.replace(
+                            "\"gate\": { \"held\": true }",
+                            "\"gate\": { \"no_side\": true, \"paired_with\": \
+                             \"render a full-page axial shading at 150 dpi\" }",
+                        );
+                    },
+                    "`no_side` says the planning baseline runs nothing for it",
                 ),
                 (
                     "a relation with no bound",
@@ -6943,19 +7140,21 @@ fn render(c: &mut Criterion) {
     /// The planning baseline times every operation its gate holds against
     /// it and leaves each calibrated one to the calibration. In the committed
     /// tree a calibrated operation is declared with `calibrated`, which that
-    /// build leaves out, every other with `operation` (the frozen group's
-    /// through criterion's own call, which both builds run), and a pairing
-    /// names another operation of its group with a side of its own. And
-    /// `cargo xtask baseline` refuses each side removed: an operation held
-    /// against the baseline left out of its build, a calibrated one given a
-    /// side there, and a pairing with an operation its group does not hold,
-    /// with itself, or with one the planning baseline lacks.
+    /// build leaves out, one gated `no_side` is kept from it by the feature
+    /// over its declaration, every other is declared with `operation` (the
+    /// frozen group's through criterion's own call, which both builds run),
+    /// and a pairing names another operation of its group with a side of its
+    /// own. And `cargo xtask baseline` refuses each side removed: an operation
+    /// held against the baseline left out of its build, by `calibrated` or by
+    /// a feature, a calibrated one or one of no side given a side there, and
+    /// a pairing with an operation its group does not hold, with itself, or
+    /// with one the planning baseline lacks.
     #[test]
     fn every_operation_has_a_baseline_side_or_a_calibration() {
         let root = repo_root();
         let text = std::fs::read_to_string(root.join(BASELINE_PATH)).expect("the committed file");
         let lists = groups(&text, BASELINE_PATH).expect("it parses");
-        let (mut sides, mut calibrated) = (0, 0);
+        let (mut sides, mut calibrated, mut without) = (0, 0, 0);
         let mut wrong = Vec::new();
         for list in &lists {
             let file = format!("{BENCH_DIR}/{}.rs", list.name);
@@ -6968,17 +7167,21 @@ fn render(c: &mut Criterion) {
             } else {
                 declared(&source)
             };
+            let kept = kept_from_the_planning_build(&source);
             for operation in &list.operations {
                 let gate = operation.gate.as_ref().expect("every operation is gated");
                 let left_out = declarations
                     .iter()
                     .find(|(name, _)| name == &operation.name)
                     .map(|(_, left_out)| *left_out);
-                match (gate.against, left_out) {
-                    (Against::Calibrated(_), Some(true)) => calibrated += 1,
-                    (Against::Floor(_) | Against::Held, Some(false)) => sides += 1,
-                    (against, left_out) => wrong.push(format!(
-                        "{}/{}: {against:?}, left out of the planning build: {left_out:?}",
+                let kept = kept.contains(&operation.name);
+                match (gate.against, left_out, kept) {
+                    (Against::Calibrated(_), Some(true), _) => calibrated += 1,
+                    (Against::Floor(_) | Against::Held, Some(false), false) => sides += 1,
+                    (Against::NoSide, Some(false), true) => without += 1,
+                    (against, left_out, kept) => wrong.push(format!(
+                        "{}/{}: {against:?}, left out of the planning build: {left_out:?}, \
+                         kept from it by a feature: {kept}",
                         list.name, operation.name
                     )),
                 }
@@ -6988,7 +7191,9 @@ fn render(c: &mut Criterion) {
                         .iter()
                         .find(|other| &other.name == paired)
                         .and_then(|other| other.gate.as_ref())
-                        .is_some_and(|other| !matches!(other.against, Against::Calibrated(_)));
+                        .is_some_and(|other| {
+                            matches!(other.against, Against::Floor(_) | Against::Held)
+                        });
                     if paired == &operation.name || !side {
                         wrong.push(format!(
                             "{}/{} is paired with `{paired}`",
@@ -7000,10 +7205,10 @@ fn render(c: &mut Criterion) {
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
         let listed: usize = lists.iter().map(|list| list.operations.len()).sum();
-        assert_eq!(sides + calibrated, listed);
+        assert_eq!(sides + calibrated + without, listed);
         assert!(
-            sides > 0 && calibrated > 0,
-            "{sides} with a side, {calibrated} calibrated"
+            sides > 0 && calibrated > 0 && without > 0,
+            "{sides} with a side, {calibrated} calibrated, {without} with none"
         );
 
         refuses(
@@ -7091,8 +7296,67 @@ fn render(c: &mut Criterion) {
                     },
                     "with `render text at 150 dpi`, which the planning baseline lacks",
                 ),
+                (
+                    "an operation held against the planning baseline, kept from its build by \
+                     a feature",
+                    |tree| {
+                        *tree = without_a_side();
+                        tree.baseline =
+                            tree.baseline.replace("\"no_side\": true", "\"held\": true");
+                    },
+                    "declares `render text at 150 dpi` under a feature the planning baseline's \
+                     build is without, and its gate in \
+                     crates/tinker-pdf/benches/baseline.json holds it",
+                ),
+                (
+                    "an operation of no side that its file gives one",
+                    |tree| {
+                        *tree = without_a_side();
+                        let source = tree.file("render.rs");
+                        *source = source.replace(
+                            "#[cfg(feature = \"cjk-fonts\")]",
+                            "#[cfg(any(feature = \"cjk-fonts\", tinker_planning_baseline))]",
+                        );
+                    },
+                    "gates `render text at 150 dpi` `no_side`, and \
+                     `crates/tinker-pdf/benches/render.rs` does not keep it from",
+                ),
+                (
+                    "an operation of no side declared as a calibrated one",
+                    |tree| {
+                        *tree = without_a_side();
+                        let source = tree.file("render.rs");
+                        *source = source.replace(
+                            "group.operation(\"render text at 150 dpi\"",
+                            "group.calibrated(\"render text at 150 dpi\"",
+                        );
+                    },
+                    "leaves out, and its gate in crates/tinker-pdf/benches/baseline.json \
+                     states no target",
+                ),
+                (
+                    "a pairing with an operation of no side",
+                    |tree| {
+                        *tree = without_a_side();
+                        tree.baseline = tree.baseline.replace(
+                            "\"gate\": { \"floor\": 1, \"relations\"",
+                            "\"gate\": { \"floor\": 1, \"paired_with\": \
+                             \"render text at 150 dpi\", \"relations\"",
+                        );
+                    },
+                    "which the planning baseline lacks: its gate is `no_side`",
+                ),
+                (
+                    "a calibration with no side",
+                    |tree| {
+                        *tree = without_a_side();
+                        tree.baseline = tree.baseline.replace("  \"groups\": [", TREE_CALIBRATION);
+                    },
+                    "whose own gate is `no_side`",
+                ),
             ],
         );
+        assert_eq!(without_a_side().problems("no-side"), Vec::<String>::new());
 
         // Their neighbour, which passes: a calibrated operation declared with
         // `calibrated` against a calibration with a side, and a pairing with
@@ -7125,6 +7389,20 @@ fn render(c: &mut Criterion) {
                 .and_then(|gate| gate.paired_with.as_deref()),
             Some("render text at 150 dpi")
         );
+    }
+
+    /// An agreeing tree whose held operation the planning baseline has no side
+    /// on: its file declares it under a feature of the set's own build, which
+    /// that revision's is without, and its gate says so.
+    fn without_a_side() -> Tree {
+        let mut tree = Tree::agreeing();
+        let source = tree.file("render.rs");
+        *source = source.replace(
+            "    group.operation(\"render text at 150 dpi\"",
+            "    #[cfg(feature = \"cjk-fonts\")]\n    group.operation(\"render text at 150 dpi\"",
+        );
+        tree.baseline = tree.baseline.replace("\"held\": true", "\"no_side\": true");
+        tree
     }
 
     // ---- operations built apart ----------------------------------------------
@@ -7247,6 +7525,29 @@ fn render(c: &mut Criterion) {
                 ("first".to_string(), "one".to_string()),
                 ("third".to_string(), "two".to_string()),
             ]
+        );
+    }
+
+    /// What keeps an operation from the planning baseline's build: a feature
+    /// that build is without, unless the attribute admits it beside the
+    /// feature, and its name shut out. A `calibrated` one's attribute is read
+    /// as an `operation`'s is, and one with neither is in that build.
+    #[test]
+    fn a_feature_keeps_a_declaration_from_the_planning_build() {
+        let source = concat!(
+            "    #[cfg(any(feature = \"one\", tinker_planning_baseline))]\n",
+            "    group.operation(\"admitted\", |op| {});\n",
+            "    #[cfg(feature = \"two\")]\n",
+            "    group.operation(\n        \"kept\",\n        |op| {},\n    );\n",
+            "    group.operation(\"plain\", |op| {});\n",
+            "    #[cfg(not(tinker_planning_baseline))]\n",
+            "    group.operation(\"shut out\", |op| {});\n",
+            "    #[cfg(feature = \"two\")]\n",
+            "    group.calibrated(\"calibrated\", |op| {});\n",
+        );
+        assert_eq!(
+            kept_from_the_planning_build(source),
+            ["kept", "shut out", "calibrated"]
         );
     }
 

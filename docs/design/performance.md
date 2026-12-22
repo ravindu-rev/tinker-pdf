@@ -634,7 +634,7 @@ head's order, group by group as its files declare them. Each build's ids
 come from its binaries' `--list` (`lib.rs:969-982`), which runs no routine
 (`benchmark_group.rs:331-335`); an id one build lists and another does not
 is timed where it is listed and reported, not judged (MS-02.2). Ten rounds
-of 138 operations on three builds are 4 140 processes.
+on three builds are thirty processes an operation.
 
 Each process writes into `CRITERION_HOME`, criterion's first choice of
 output directory (`lib.rs:133-145`), set to `rounds/<build>/round-NN/`, so
@@ -788,6 +788,7 @@ alone. H-109 approves the bands; a band wider than the rule gives is H-78's.
 | Each operation's floor, 1 to start, or held | its entry in `baseline.json`'s group list, as `gate`, beside its unit (MS-04, "`baseline.json`'s lists") | MS-02.3, from tier P's Gate column | raised by a P row in its closing commit; lowered only by H-78 |
 | The operation `61adcde` runs in another's place | the same `gate`, naming it; the bench files' `cfg` arm runs it | MS-02.3 and MS-02.4 | the row that adds the operation |
 | Calibrated targets | the same `gate`, in milliseconds a call or as the rate tier P states; the calibration operation and its 37.6 ms named once, ahead of the groups | MS-02.3 | re-stated by H-77; loosened by H-78 |
+| An operation `61adcde` cannot run and no target is stated for | the same `gate`, as `no_side`; the feature over its declaration keeps it from that build | the row that adds the operation | a calibrated target, once H-77 states one |
 | Relations | the same `gate`: the other operation of the group, the bound and its direction | MS-02.3 | as calibrated targets |
 | A/A bands | each operation's entry: its spread and its band; the fifteen runs named once, beside the calibration | MS-02.7 | approved by H-109; widened by H-78 |
 
@@ -868,73 +869,43 @@ built fails the run, since a pair that cannot be judged is red, not green
 
 #### What a run costs
 
-A run is three release builds and thirty runs of the set. Its parts, what
-each costs, and where the cost is read from:
+A run is three release builds and thirty runs of the set. With n the
+operations `baseline.json` lists and Σt the time one iteration of each takes,
+its parts are:
 
-| Part | Cost | By tier P's figures | Read from |
-| --- | --- | --- | --- |
-| Three checkouts, the toolchain and the cache | once | — | the run's log |
-| Three release builds of the thirteen bench binaries and `tpdf` | 3 × b, each bench binary a link under the release profile's thin LTO and single codegen unit (`Cargo.toml:86-88`) | — | the run's log |
-| 10 rounds × 3 builds × 138 operations, 11 iterations each | 330 × Σt | Σt, the time of one iteration of every operation, 207.7 s: 1 142 min | MS-04.10's figures |
-| Setup inside an iteration, untimed | 330 × s | s, the 150-dpi first render of `the quarter-size JPEG page at 300 dpi, second render in 64 MiB` (`iter_batched`), taken at tier P's 652 ms for the A4 JPEG page at 72 dpi, whose JPEG holds sixteen times its samples, as a bound: 3.6 min | MS-04.10's figures |
-| 4 140 processes: start, criterion's analysis, its files | 4 140 × p | — | the run's log |
-| Two calls of `bench-check --paired`, and keeping the rounds | once | — | the run's log |
+| Part | Cost | Read from |
+| --- | --- | --- |
+| Three checkouts, the toolchain and the cache | once | the run's log |
+| Three release builds of the bench binaries and `tpdf` | 3 × b, each bench binary a link under the release profile's thin LTO and single codegen unit (`Cargo.toml:86-88`) | the run's log |
+| 10 rounds × 3 builds × n operations, 11 iterations each | 330 × Σt | MS-04.10's figures |
+| Setup inside an iteration, untimed | 330 × s, s the first render before `the quarter-size JPEG page at 300 dpi, second render in 64 MiB` (`iter_batched`) | MS-04.10's figures |
+| 30 × n processes: start, criterion's analysis, its files | 30 × n × p | the run's log |
+| Two calls of `bench-check --paired`, and keeping the rounds | once | the run's log |
 
-Σt takes MS-04's figures and the estimates its section makes: tier P's
-Today at `61adcde` with each operation's `calls`; an in-process twin at its
-CLI figure; every page's size over 10 000 pages at MS-04's 28 500 ms; an
-operation tier P states only against another at what that statement gives
-it — the analysis group at its relations' bounds over a 751 ms text, the
-stroked curves at their page's figure, the second JPEG render at the
-first's, the four bands at their relation's bound — and the standard-14 text
-and the annotated page at the dense text's and the text page's; the layout
-group's unmeasured operations at three times their targets; any other
-operation with a target and no Today at its target; a range at its top; and
-an operation with neither at 25 ms, the size MS-04's `calls` give one. The
-base and the head are taken at `61adcde`'s figures, since no P row that moves
-one has landed.
+**The rounds are the run.** An operation inside MS-04's window takes 20 ms or
+more an iteration, so they cost at least 330 × n × 20 ms at any figures; and
+the operations over the window cost most of what they do cost, the three that
+read 10 000 pages and `rewrite 3000 pages` before all others: at tier P's
+figures a run is most of a day of one machine. The planning baseline's third,
+110 × Σt, never shrinks: a P row makes the head faster, and `61adcde` stays
+what it was.
 
-| Group | Operations | Σt | Its rounds in the run |
-| --- | ---: | ---: | ---: |
-| text | 12 | 79.9 s | 439 min |
-| render | 33 | 39.5 s | 217 min |
-| open | 6 | 31.3 s | 172 min |
-| layout | 39 | 17.6 s | 97 min |
-| write | 16 | 15.3 s | 84 min |
-| analysis | 8 | 11.6 s | 64 min |
-| decode | 9 | 10.4 s | 57 min |
-| encode | 4 | 1.0 s | 5.3 min |
-| calibration | 1 | 0.8 s | 4.1 min |
-| fonts | 7 | 0.2 s | 1.0 min |
-| sign | 3 | 0.2 s | 0.8 min |
-| the set | 138 | 207.7 s | 1 142 min |
+What a run can give up, each alone:
 
-**What a run takes, by these figures.**
+| What gives | Rounds saved | What it costs |
+| --- | --- | --- |
+| The number of rounds: one | 33 × Σt | a sign test of 8 in 10 needs ten |
+| The planning baseline's half, to a run of its own | none: 220 × Σt in each of two runs | the baseline's run times the head beside it, since a pair is one machine's |
+| The operations over MS-04's window | 330 × their Σt | the operations left out go unjudged |
 
-- **The rounds** take 19.0 hours before a build: most of a day of one
-  machine. `rewrite 3000 pages` at 5.48 s alone needs 330 × 5.48 s, 30.1
-  minutes, and the three that read 10 000 pages are 100.5 s of Σt's 207.7.
-- **At any figures inside MS-04's window**, 138 operations of 20 ms or more
-  cost at least 138 × 330 × 20 ms, 15.2 minutes of rounds.
-- **The planning baseline's third**, 110 × Σt, is 6.3 hours and never
-  shrinks: a P row makes the head faster, and `61adcde` stays what it was.
-
-What a run can give up, each alone and at the same figures:
-
-| What gives | Rounds | What it costs |
-| --- | ---: | --- |
-| The number of rounds: one | 33 × Σt, 1.9 h | a sign test of 8 in 10 needs ten |
-| The planning baseline's half, to a run of its own | 220 × Σt, 12.7 h, in each of two runs | the baseline's run times the head beside it, since a pair is one machine's |
-| The operations the paired run times: the 82 inside 20–300 ms | 330 × 8.3 s, 45.7 min | the rest of the set goes unjudged |
-
-These are priced again on MS-04.10's measured figures, never on tier P's
-column, before MS-02.6 builds the run.
+Each is priced on MS-04.10's measured figures, never on tier P's column,
+before MS-02.6 builds the run.
 
 ### Risks
 
 | Risk | Mitigation |
 | --- | --- |
-| A run takes most of a day of one machine | The costs above give the figures — 19.0 hours of rounds at tier P's, at least 15.2 minutes at any figures inside the window — and are priced again on MS-04.10's figures before the run is built |
+| A run takes most of a day of one machine | The costs above name the parts and what each could give up, and are priced on MS-04.10's figures before the run is built |
 | A pair times two inputs, because two engines wrote them | Every input through `TINKER_BENCH_FIXTURES`, written by the head first and read by all three builds |
 | Two builds' times are taken on unlike hosts | Both sides of every pair run in one run on one machine, so the host divides out of a ratio |
 | The host drifts while a round runs | An operation's three processes run back to back, so a pair spans one operation's run, and the first build rotates by round |
@@ -952,7 +923,7 @@ column, before MS-02.6 builds the run.
 ## MS-04 — The benchmark set, replacing the seven
 
 In this design, `cargo bench` times every operation of tier P's target table
-that the tree can run, and the row's own, in twelve groups of one file each,
+that the tree can run, and the row's own, in groups of one file each,
 MS-09's `threads` among them, over inputs the benches generate or the tree
 holds. `baseline.json` lists the operations, and each is held by `cargo xtask
 bench-check --machine` to the band its machine's entry there records, from a
@@ -963,7 +934,7 @@ the commit that adds the capability.
 
 ### Scope
 
-- **The fourteen groups**: open, text, analysis, render, encode, decode,
+- **The groups**: open, text, analysis, render, encode, decode,
   write, sign, layout, fonts, threads, scripts, OCR and calibration, one bench
   file each over a shared support module; scripts and OCR arrive with the rows
   that add their operations, and threads is MS-09's.
@@ -1372,7 +1343,7 @@ window is *untimed*.
 | `render/the substituted text page at 150 dpi, metric matching off` | pixels · 2 × 1240×1755 | `producer(1)`, the text page's text in unembedded standard-14 Helvetica, drawn through Liberation Sans as a host's provider's face; held before it is timed to draw through the face, reporting nothing and inking its glyphs | not in tier P's table; floor 1 | untimed | built |
 | `render/the substituted text page at 150 dpi, metric matching on` | pixels · 2 × 1240×1755 | the same page with the document's metric matching on, each glyph fitted to Helvetica's widths and drawn unhinted; held as the off page is, and to draw otherwise than it; the planning baseline, which has no metric matching, draws the off page in its place (`paired_with`) | not in tier P's table; floor 1 | untimed | built |
 | `render/the substituted bold italic page at 150 dpi, metric matching on` | pixels · 2 × 1240×1755 | `bold_italic_page()` drawn through Liberation Sans Regular as a host's provider's one face, with the document's metric matching on: each glyph emboldened, scaled to its font's heights, fitted to its width and sheared, and drawn unhinted (FT-14.7, [metric substitution](metric-substitution.md)); held as the substituted text page is, and to draw otherwise than with metric matching off; the planning baseline, which has no metric matching, draws the page in the face's own glyphs in its place | not in tier P's table; floor 1; a target is the owner's (H-77) | untimed | built |
-| `render/the CJK page at 150 dpi, bundled face, first render, CLI` | pixels · 1240×1755 | `cjk_page()`: an A4 page of unembedded Adobe-Japan1 text under `UniJIS-UTF16-H`, drawn through Source Han Sans JP; `tpdf render` built with `cjk-fonts`, a process a call, so each call makes the face ready — its WOFF2 file unpacked — and inverts the collection's CMaps before it draws; held after its runs to one PNG of the page and no warning | not in tier P's table; floor 1; the planning baseline has no CJK face and no side; a target is the owner's (H-77) | untimed | built |
+| `render/the CJK page at 150 dpi, bundled face, first render, CLI` | pixels · 1240×1755 | `cjk_page()`: an A4 page of unembedded Adobe-Japan1 text under `UniJIS-UTF16-H`, drawn through Source Han Sans JP; `tpdf render` built with `cjk-fonts`, a process a call, so each call makes the face ready — its WOFF2 file unpacked — and inverts the collection's CMaps before it draws; held after its runs to one PNG of the page and no warning | not in tier P's table; `no_side`, since the planning baseline has no CJK face; a target is the owner's (H-77) | untimed | built |
 | `render/the CJK page at 150 dpi, bundled face, second render` | pixels · 1240×1755 | the same page, opened once and drawn once untimed, so the face is ready and the collection inverted; held before it is timed to draw through the face, reporting nothing and inking its glyphs | the same | untimed | built |
 
 The two CJK operations (FT-01.11) are declared with `cjk-fonts`, which the

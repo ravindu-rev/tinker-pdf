@@ -18,11 +18,13 @@
     "An entry's `gate` is tier P's Gate column for it, what `bench-check",
     "--paired --planning` holds it to against the planning baseline, 61adcde:",
     "a `floor`, 1 until the P row that owns it raises it; `held`, a floor of 1",
-    "no row raises; or a target the planning baseline lacks the operation for,",
+    "no row raises; a target the planning baseline lacks the operation for,",
     "in milliseconds a call (`calibrated_ms`) or in its unit a second",
     "(`calibrated_per_second`), held as that fraction of the planning",
     "baseline's figure for `calibration`'s operation in the same round, whose",
-    "`planning_ms` is its figure on the planning machine. Beside a floor or",
+    "`planning_ms` is its figure on the planning machine; or `no_side`, for an",
+    "operation the planning baseline cannot run and no target is stated for,",
+    "whose figure is reported and not judged. Beside a floor or",
     "held, `paired_with` names the operation of its group the planning",
     "baseline runs in its place, where that revision cannot express it. Its",
     "`relations` each name another operation of its group, `to`, and hold its",
@@ -336,9 +338,9 @@
         { "name": "the substituted bold italic page at 150 dpi, metric matching on",
           "unit": "pixels", "per_iteration": 4352400, "calls": 2, "gate": { "floor": 1 } },
         { "name": "the CJK page at 150 dpi, bundled face, first render, CLI", "unit": "pixels",
-          "per_iteration": 2176200, "calls": 1, "gate": { "floor": 1 } },
+          "per_iteration": 2176200, "calls": 1, "gate": { "no_side": true } },
         { "name": "the CJK page at 150 dpi, bundled face, second render", "unit": "pixels",
-          "per_iteration": 2176200, "calls": 1, "gate": { "floor": 1 } }
+          "per_iteration": 2176200, "calls": 1, "gate": { "no_side": true } }
       ]
     },
     {

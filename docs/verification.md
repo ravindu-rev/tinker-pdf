@@ -1817,7 +1817,10 @@ baseline lacks is calibrated: its target, in milliseconds a call
 figure for the calibration operation in the same round — the file names that
 operation once, ahead of its groups, with `planning_ms`, its figure on the
 planning machine — so a target reads as the same fraction on whatever machine
-the run is on. A relation holds two of the head's operations of one group in
+the run is on. `no_side` is for an operation the planning baseline cannot run
+and no target is stated for: the head's figure is reported and that revision
+holds it to nothing, until the owner states a target (H-77). A relation holds
+two of the head's operations of one group in
 one round: one's time `at_most` so many times the other's, or its
 `speedup_at_least` so many times over the other; one marked `in_one_run` is a
 plain run's instead, held inside each run as above. An operation tier P's table
@@ -1835,8 +1838,9 @@ the two builds equally fast, a floor of 1 read that way fails about one run in
 two. A gate whose operations carry no band is reported, never failed. A gate
 the rounds cannot judge is refused rather than reported: an operation the
 head's lists hold and the head did not time, a floor or a held operation the
-planning baseline did not time, and a calibrated one beside which the planning
-baseline timed no calibration.
+planning baseline did not time, a calibrated one beside which the planning
+baseline timed no calibration, and one gated `no_side` that the planning
+baseline timed all the same.
 
 **The planning baseline builds the head's bench files.** `61adcde` is checked
 out beside the head, its own `crates/tinker-pdf/benches/` replaced by the
@@ -1849,10 +1853,14 @@ computes the same thing from what it has. An operation the planning baseline
 lacks altogether is declared through `Group::calibrated`, which that build
 leaves out, and its gate holds it against the calibration operation instead;
 an operation whose gate names `paired_with` is one the planning baseline
-cannot express, and its arm there runs the named operation of its group under
-its id. `cargo xtask baseline` holds each declaration to its gate: a
-calibrated operation is declared `calibrated`, every other through
-`operation`, and a pairing names another operation of its group that has a
+cannot express, and its arm there runs the named operation of its group under its id. An
+operation that needs a facade feature `61adcde` has nothing of is kept from
+that build by the `cfg` over its declaration, which names the feature alone,
+and is gated `no_side`; where that build can stand in for it, the `cfg` admits
+the build beside the feature. `cargo xtask baseline` holds each declaration to
+its gate: a calibrated operation is declared `calibrated`, every other through
+`operation`, one gated `no_side` is kept from the planning build by its feature
+and no other is, and a pairing names another operation of its group that has a
 side of its own. The build sets no `-D warnings`, since a lint a later stable
 adds must not fail a frozen revision, and that revision's own `tpdf` builds in
 the same target directory under the same flags, for the CLI-marked
@@ -1888,7 +1896,7 @@ apart. The planning baseline declares none of the three and builds without
 them. Its `cfg` takes in the hyphenated book, laying it out as that revision
 does, with no word broken, and the book of every fallback script, drawing what
 that revision's fonts cover of it; the CJK page's two operations have no side
-there, so the head's are reported and not judged.
+there and are gated so (`no_side`), and the head's are reported and not judged.
 
 **A pinned machine names its host.** An entry for one host held still
 carries `cpu`, that host's `/proc/cpuinfo` model name, and `held`, the
