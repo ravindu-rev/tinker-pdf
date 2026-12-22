@@ -1086,6 +1086,25 @@ of children than its notation has is a row, as Core has it
 element's colour, drawn and tagged as that element's content, and no shadow
 falls from it (`a_rule_is_drawn_and_tagged_as_its_elements_own`).
 
+**Its operators grow to what they stand beside** (Core 3.2.4.3 and 5.3). A fence
+covers the ink of its row, evenly about the math axis; an arrow, a brace or an
+accent is as wide as what it is over or under; and a radical's sign is as tall as
+what the radical covers. Each is the first of the face's sizes that reaches, or
+past the last the assembly of its parts, the repeated ones as many as reach and
+all of them overlapped alike; `stretchy`, `symmetric`, `minsize` and `maxsize`
+are honoured. A sum or an integral takes the face's display size in a displayed
+formula (`a_stretched_operator_is_the_variant_or_assembly_its_target_asks_for`,
+`large_operators_take_the_display_size`). In a face with no table for it an
+operator is set larger or built from the characters Core's B.4 lists, whichever
+is nearer the text's own size. In a formula read from right to left it is drawn
+as its mirror image, or as the glyph the face's `rtlm` feature has for it, which
+Symbol has none of for a radical, a sum or an integral
+(`a_formula_read_from_the_right_is_drawn_facing_left`). Whatever draws it, it is
+one character of the page's text
+(`a_grown_operator_reads_as_itself_and_is_its_elements_own`), and one that asks
+for more than `MAX_MATH_ASSEMBLY_GLYPHS` parts stops short of its size and is
+counted (`OperatorPartsCapped`).
+
 **A formula is styled by the cascade.** MathML Core's user agent sheet is each
 element's own declarations (`Element::user_agent`), found once by its name and
 its place, so no rule of it is tried on an element of a book without a formula;
@@ -1357,7 +1376,7 @@ inside its `Link` element, with no `/Contents` and no `/Alt`, on a page with no
 | Page box or font size the caller passed that cannot be used | `ArchiveWarning::UnusableOption(BookOptionDefect::{PageWidth, PageHeight, FontSize})`, and `Margin` from a creation call ([creation](creation.md)), which a book never reports since its margin is never the caller's | the default is laid out instead and the caller is told which number was thrown away — a warning, not a refusal, because it is a claim about the caller, not the file | — |
 | Encrypted resources, missing rootfile, unreadable package document, unsupported package version, empty spine, a book that could not be paginated | `ArchiveRefusal::{EncryptedResources, RootfileMissing, UnreadablePackageDocument, UnsupportedPackageVersion, EmptySpine, UnpaginatedBook, UnreadableContainer}` | refused at open, by name | [cbz](cbz.md) |
 | Scripting, media overlays | `ArchiveWarning::UnimplementedFeature` | declared in `properties`, reported, content rendered as its fallback text | [ROADMAP](../ROADMAP.md) CD-05, CD-12 |
-| A formula's tables, and its stretched and large operators | `ArchiveWarning::UnimplementedFeature`, for the `mathml` a manifest item declares | a table's entries are set one after another as a row, and an operator, an accent and a radical's sign at their own size: every character is drawn, and a table's not where it belongs | [ROADMAP](../ROADMAP.md) CD-04 |
+| A formula's tables | `ArchiveWarning::UnimplementedFeature`, for the `mathml` a manifest item declares | a table's entries are set one after another as a row: every character is drawn, and not where it belongs | [ROADMAP](../ROADMAP.md) CD-04 |
 | `menclose`'s notations, and MathML 3's elementary mathematics (`mstack`, `mlongdiv`, `msgroup`, `msrow`, `mscarries`, `mscarry`, `msline`) | `tinker_pdf_layout::Warning::NotationNotDrawn` | MathML Core leaves both out, so the layout rules this engine follows have no place for their lines. Each is a row of what it holds, every character drawn, and is counted (`a_notation_core_leaves_out_is_a_row_and_is_counted`) | [design/mathml.md](../design/mathml.md) |
 | Breaking a formula across lines | `tinker_pdf_layout::Warning::LineOverflowed` | MathML Core has no algorithm for it: a formula wider than its line runs past it | [design/mathml.md](../design/mathml.md) |
 | An element inside a formula that floats or is positioned absolutely | `tinker_pdf_layout::Warning::OutOfFlowInFormula` | it is laid out in its place in the formula. A relative position moves it, as it does any box | [design/mathml.md](../design/mathml.md) |
@@ -1560,8 +1579,8 @@ rather than zero.
 - `mathml.rs` — formulas laid out over the committed Noto Sans Math, whose
   `MATH` table, `glyf` boxes and advances the test decodes for itself and
   computes every expected box from; the layout crate's `src/math/tests.rs` and
-  the `notations.rs` under it, the same rules over a face of round figures and
-  the figures worked out by hand, and its `math_operators.rs`, the
+  the `notations.rs` and `operators.rs` under it, the same rules over a face of
+  round figures and the figures worked out by hand, and its `math_operators.rs`, the
   dictionary held to rows of MathML Core's Appendix B; `src/epub/mathml.rs`'s
   tests, each child's computed `math-depth`, `math-style` and `math-shift`
   against Appendix A's selectors; and `src/epub/math_face.rs`'s, what the

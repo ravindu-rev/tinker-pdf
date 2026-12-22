@@ -2,8 +2,11 @@
 
 use tinker_pdf_css::property::{Direction, MathStyle};
 
+use super::operator::Grown;
 use super::{put, row, Drawn, Engine, Ink, Laid, Size};
 use crate::math::{MathElement, MathLength};
+use crate::metrics::StretchAxis;
+use crate::Refusal;
 
 impl Engine<'_> {
     /// 3.3.2, a fraction: its numerator and its denominator, each as far from
@@ -76,27 +79,34 @@ impl Engine<'_> {
 
     /// 3.3.3, a radical: the row an `msqrt` holds or an `mroot`'s first child
     /// under its sign and bar, and an `mroot`'s index before it.
-    pub(super) fn radical(&self, laid: &mut Laid<'_>, sign: char) -> Size {
+    pub(super) fn radical(&mut self, laid: &mut Laid<'_>, sign: char) -> Result<Size, Refusal> {
         if laid.node.element == MathElement::Root {
             let base = laid.kids[0].item.size();
-            let radical = self.covered(laid, base, sign);
-            self.degree(laid, radical)
+            let radical = self.covered(laid, base, sign)?;
+            Ok(self.degree(laid, radical))
         } else {
+            self.stretch_row(laid, None)?;
             let base = row(laid);
             self.covered(laid, base, sign)
         }
     }
 
-    /// 3.3.3.2, a radical's sign, and the bar from it over `base`, what the
-    /// radical covers, whose children are moved past the sign.
-    fn covered(&self, laid: &mut Laid<'_>, base: Size, sign: char) -> Size {
+    /// 3.3.3.2, a radical's sign, grown to the height of what the radical
+    /// covers, and the bar from it over `base`, which that is and whose children
+    /// are moved past the sign.
+    fn covered(&mut self, laid: &mut Laid<'_>, base: Size, sign: char) -> Result<Size, Refusal> {
         let constants = self.constants(&laid.style);
         let bar = constants.radical_rule_thickness;
         let gap = match laid.node.style.math_style {
             MathStyle::Normal => constants.radical_display_style_vertical_gap,
             MathStyle::Compact => constants.radical_vertical_gap,
         };
-        let glyph = self.glyph(sign, &laid.style);
+        let tall = bar + gap + base.ink_ascent + base.ink_descent;
+        let own = self.facing(sign, &laid.style);
+        let grown = self
+            .grow(own, StretchAxis::Block, &laid.style, tall)
+            .unwrap_or_else(|| Grown::own(own, self.glyph(own, &laid.style)));
+        let glyph = grown.shaped.size;
         let extra = constants.radical_extra_ascender;
         let ascent = base.ascent.max(base.ink_ascent + gap + bar + extra);
         let descent = base
@@ -111,19 +121,15 @@ impl Engine<'_> {
         for kid in &mut laid.kids {
             kid.x += base_x;
         }
-        laid.ink.push(Ink {
-            x: sign_x,
-            y: top + glyph.ascent,
-            width: glyph.width,
-            drawn: Drawn::Text(sign.to_string()),
-        });
+        let hung = (sign_x, top + glyph.ascent);
+        self.place(laid, &sign.to_string(), grown, hung)?;
         laid.ink.push(Ink {
             x: base_x,
             y: top + bar,
             width: base.width,
             drawn: Drawn::Rule(bar),
         });
-        Size::plain(glyph.width + base.width, ascent, descent)
+        Ok(Size::plain(glyph.width + base.width, ascent, descent))
     }
 
     /// 3.3.3.3, a radical's index, the second child, in the crook of

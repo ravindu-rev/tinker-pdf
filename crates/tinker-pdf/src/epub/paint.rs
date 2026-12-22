@@ -111,7 +111,7 @@ use std::collections::BTreeMap;
 
 use tinker_pdf_cos::build::{
     DeviceSpace, DocumentBuilder, ExtGState, Function, Glyph, PageBuilder, PieceText, Shading,
-    Target, TextPiece, TilingPattern, TilingType,
+    StatedGlyphs, Target, TextPiece, TilingPattern, TilingType,
 };
 use tinker_pdf_css::cascade::{Language, StyleTree};
 
@@ -145,6 +145,7 @@ use tinker_pdf_shape::unicode::{
 use tinker_pdf_shape::{ShapedRun, Tag};
 use tinker_pdf_svg::transform::{concat, invert, rotation, IDENTITY};
 
+use super::math_face::{grown, Grown};
 use super::read::PX_TO_PT;
 use super::tagging::{
     ancestry, draw_figure, figure_orders, table_cells, tag_runs, writing_modes, Tagging,
@@ -1986,6 +1987,21 @@ impl<'a> Fonts<'a> {
                 }
             }
             return;
+        }
+        match grown(run, self.faces) {
+            Some(Grown::Glyphs(index, _)) => {
+                if let Some(slot) = self.used_embedded.get_mut(index) {
+                    *slot = true;
+                }
+                return;
+            }
+            Some(Grown::Characters(pieces)) => {
+                for piece in &pieces {
+                    self.note(piece);
+                }
+                return;
+            }
+            None => {}
         }
         let font = request(run);
         for (range, chosen) in face_runs(self.faces, &font, &run.text) {
@@ -6790,6 +6806,20 @@ fn draw_run_against(
         fill(page, frame.x(run.x), baseline, width, height * PX_TO_PT);
         return refused;
     }
+    match grown(run, fonts.faces()) {
+        Some(Grown::Glyphs(index, glyphs)) => {
+            return draw_grown(builder, page, run, index, &glyphs, frame, fonts);
+        }
+        Some(Grown::Characters(pieces)) => {
+            page.begin_stated(&run.text);
+            for piece in &pieces {
+                refused += draw_run(builder, page, piece, None, frame, fonts);
+            }
+            page.end_stated();
+            return refused;
+        }
+        None => {}
+    }
     if super::math_face::is_symbol(run) {
         draw_symbol(page, run, frame, fonts, size, baseline);
         decorate(page, run, frame, run.x + run.width);
@@ -6846,8 +6876,53 @@ fn draw_run_against(
 fn rule_height(run: &TextRun) -> Option<f64> {
     match run.math {
         Some(MathRun::Rule { height }) => Some(height),
-        Some(MathRun::Text) | None => None,
+        _ => None,
     }
+}
+
+/// An operator of a formula drawn with glyphs its own character has none of:
+/// one of a larger size, which reads as the operator, or several that build it,
+/// inside a span that says it (14.9.4). How many runs the writer refused, as
+/// [`draw_shaped`] counts them.
+fn draw_grown(
+    builder: &mut DocumentBuilder,
+    page: &mut PageBuilder,
+    run: &TextRun,
+    index: usize,
+    glyphs: &[Placed],
+    frame: &Frame,
+    fonts: &Fonts<'_>,
+) -> usize {
+    let Some(face) = fonts.faces().face(index) else {
+        return 0;
+    };
+    let size = run.font_size * PX_TO_PT;
+    let matrix = [1.0, 0.0, 0.0, 1.0, frame.x(run.x), frame.y(run.y)];
+    let mut bytes = Vec::new();
+    let drawn = if let [_] = glyphs {
+        crate::shaping::draw(
+            builder,
+            &mut bytes,
+            &face.resource,
+            size,
+            matrix,
+            glyphs,
+            crate::shaping::Setting::Composite,
+        )
+    } else {
+        let placed: Vec<_> = glyphs.iter().map(Placed::as_glyph).collect();
+        let whole = StatedGlyphs {
+            glyphs: 0..placed.len(),
+            text: &run.text,
+        };
+        builder.glyph_run_stated(&mut bytes, &face.resource, size, matrix, &placed, &[whole])
+    };
+    if drawn {
+        // The text state a simple font's run left, as [`draw_shaped`] has it.
+        page.raw(b"0 Tc 0 Tw");
+        page.raw(&bytes);
+    }
+    usize::from(!drawn)
 }
 
 /// A formula's run in Symbol, whose every character [`Fonts::note`] gave a
@@ -10325,14 +10400,18 @@ fn decorate(page: &mut PageBuilder, run: &TextRun, frame: &Frame, end_px: f64) {
 /// Padded by a fifth of the font size above the baseline and a tenth below,
 /// which is the box a reader expects to be able to click: a rectangle exactly
 /// on the baseline has no height at all, and `DocumentBuilder::link` refuses
-/// one that encloses no area. A formula's rule covers itself.
+/// one that encloses no area. A formula's rule covers itself, and so does an
+/// operator that has grown.
 #[must_use]
 pub fn run_rect(run: &TextRun, frame: &Frame) -> (f64, f64, f64, f64) {
     let size = run.font_size * PX_TO_PT;
     let baseline = frame.y(run.y);
-    let (below, above) = match rule_height(run) {
-        Some(height) => (0.0, height * PX_TO_PT),
-        None => (size * 0.25, size * 0.85),
+    let (below, above) = match &run.math {
+        Some(MathRun::Rule { height }) => (0.0, height * PX_TO_PT),
+        Some(MathRun::Grown {
+            ascent, descent, ..
+        }) => (descent * PX_TO_PT, ascent * PX_TO_PT),
+        Some(MathRun::Text) | None => (size * 0.25, size * 0.85),
     };
     (
         frame.x(run.x),

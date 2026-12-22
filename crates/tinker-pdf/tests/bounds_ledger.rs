@@ -135,6 +135,17 @@
 //! `MAX_PAGE_PIXELS`'s dpi. The `render_page` fuzz target draws a page's
 //! separations, so its path holds the plates beside its canvas.
 //!
+//! *Amended, a formula's operators (CD-04.5).* **One more row,
+//! `MAX_MATH_ASSEMBLY_GLYPHS`, the glyphs one stretched operator is built
+//! from.** A fence repeats a piece of the face's own choosing until it is as
+//! tall as what it stands beside, which a book states in a word, so neither
+//! bounds the count; past the cap the operator stops short of its target and
+//! the layout says so, `Warning::OperatorPartsCapped`. Each glyph is charged as
+//! a box as well. Its `fixtures` is the cap — the firing test builds an
+//! assembly to it — its comic and fixed-document columns are zeros, since
+//! neither lays a formula out, and its book column is a brace as tall as a
+//! page.
+//!
 //! *Amended, the OCR import seam (OC-01).* **One more row,
 //! `MAX_IMPORTED_WORDS`, a cap on what a recogniser's file asks a page to
 //! hold.** An hOCR, ALTO or PAGE XML file states its words, and a page of
@@ -785,6 +796,9 @@ const LAYOUT_TESTS: &str = include_str!("../../tinker-pdf-layout/src/tests.rs");
 /// The hyphenator, whose cap is in `LAYOUT_LIMITS` and whose tests are beside
 /// it rather than in `LAYOUT_TESTS`.
 const LAYOUT_HYPHENATE: &str = include_str!("../../tinker-pdf-layout/src/hyphenate.rs");
+/// The growing of a formula's operators, whose cap and tests are kept the same
+/// way.
+const LAYOUT_STRETCH: &str = include_str!("../../tinker-pdf-layout/src/math/arrange/stretch.rs");
 const XPS: &str = include_str!("../src/xps.rs");
 const XPS_TESTS: &str = include_str!("xps_opc.rs");
 const XPS_MARKUP_TESTS: &str = include_str!("xps_markup.rs");
@@ -3084,6 +3098,26 @@ fn ledger() -> Vec<Bound> {
             fires_in: ("a_word_past_the_cap_has_no_points", LAYOUT_HYPHENATE),
         },
         Bound {
+            name: "MAX_MATH_ASSEMBLY_GLYPHS",
+            cap: layout_limits::MAX_MATH_ASSEMBLY_GLYPHS as u128,
+            published: "1 024",
+            // The firing test builds an assembly to the cap.
+            fixtures: layout_limits::MAX_MATH_ASSEMBLY_GLYPHS as u128,
+            // Neither a comic nor a fixed document lays out a formula.
+            comic: 0,
+            document: 0,
+            // A brace as tall as a page of 1 056 pixels in type of six, each
+            // piece of it an em and a little: about 170.
+            book: 170,
+            // `<mspace height="1e9px">` beside a fence asks for more than any
+            // count, and each glyph is charged as a box.
+            reachable: layout_limits::MAX_BOX_TREE_NODES as u128,
+            reachable_because: "one fence beside a strut of any height a book states, its glyphs \
+                                the whole of MAX_BOX_TREE_NODES",
+            declared_in: LAYOUT_LIMITS,
+            fires_in: ("an_assembly_stops_at_the_cap_on_its_glyphs", LAYOUT_STRETCH),
+        },
+        Bound {
             name: "MAX_NAMED_COLOURS",
             cap: MAX_NAMED_COLOURS as u128,
             published: "65 536",
@@ -3836,7 +3870,8 @@ fn segment_size() -> u128 {
 /// sweep adds `MAX_JBIG2_WORK_MULTIPLE`; and the OCR import seam adds
 /// `MAX_IMPORTED_WORDS`; and the formats-in tier's Netpbm decoder adds
 /// `MAX_NETPBM_SAMPLES`; and the hyphenation row adds
-/// `MAX_HYPHENATED_WORD`; and the ICC engine's named colours add
+/// `MAX_HYPHENATED_WORD`, and a formula's operators
+/// `MAX_MATH_ASSEMBLY_GLYPHS`; and the ICC engine's named colours add
 /// `MAX_NAMED_COLOURS`, its multi-process elements `MAX_MPE_ELEMENTS`, and
 /// its calculator `MAX_CALC_OPERATIONS`, `MAX_CALC_STACK`, `MAX_CALC_DEPTH`,
 /// `MAX_CALC_TEMPORARIES` and `MAX_CALC_WORK`, and its spectral connection
@@ -3849,13 +3884,13 @@ fn segment_size() -> u128 {
 /// vector graphics as data adds `MAX_VECTOR_BYTES`; and the text index adds
 /// `MAX_DOCUMENT_WORDS`, its queries `MAX_PROXIMITY` and its error-tolerant
 /// terms `MAX_EDIT_DISTANCE`; and the structured-text model's vector blocks
-/// add `MAX_VECTOR_BLOCKS`; and a page's viewports add `MAX_MEASURE_BYTES`
-/// and its 3D annotations `MAX_ARTWORK_BYTES`;
-/// and the tables written out add `MAX_TABLE_SLOTS`, and those inside one
-/// another `MAX_TABLE_DEPTH`; and page objects add `MAX_OBJECT_BYTES` and
-/// `MAX_REPLACED_BYTES`; and 3D artwork adds `MAX_INSTANCES`,
-/// `MAX_DECODED_BYTES` and `MAX_DECODE_STEPS`, and pictures of it
-/// `MAX_DRAWN_SAMPLES`. All **one hundred and one** are here, and a bound added
+/// add `MAX_VECTOR_BLOCKS`; and a page's viewports add `MAX_MEASURE_BYTES` and
+/// its 3D annotations `MAX_ARTWORK_BYTES`; and the tables written out add
+/// `MAX_TABLE_SLOTS`, and those inside one another `MAX_TABLE_DEPTH`; and page
+/// objects add `MAX_OBJECT_BYTES` and `MAX_REPLACED_BYTES`; and 3D artwork
+/// adds `MAX_INSTANCES`, `MAX_DECODED_BYTES` and `MAX_DECODE_STEPS`, and
+/// pictures of it `MAX_DRAWN_SAMPLES`. All **one hundred and two** are here, and a bound added
+/// without a row fails this.
 /// without a row fails this.
 #[test]
 fn the_sweep_covers_every_bound_these_three_gaps_added() {
@@ -3934,6 +3969,7 @@ fn the_sweep_covers_every_bound_these_three_gaps_added() {
             "MAX_EMBEDDING_DEPTH",
             "MAX_IMPORTED_WORDS",
             "MAX_HYPHENATED_WORD",
+            "MAX_MATH_ASSEMBLY_GLYPHS",
             "MAX_NAMED_COLOURS",
             "MAX_MPE_ELEMENTS",
             "MAX_CALC_OPERATIONS",
@@ -4069,7 +4105,7 @@ fn no_bound_refuses_a_dense_fixed_document() {
         "gap 30's yardstick covers {measured} rows and the ledger has {}",
         ledger().len(),
     );
-    assert_eq!(measured, 101, "the ledger is one hundred and one rows");
+    assert_eq!(measured, 102, "the ledger is one hundred and two rows");
 }
 
 /// Gap 31's yardstick: **a 300-page reflowable book**, on every row.
@@ -4103,8 +4139,8 @@ fn no_bound_refuses_a_real_book() {
     // A sweep that found nothing to sweep is a sweep that does not run.
     assert_eq!(
         ledger().len(),
-        101,
-        "the ledger is one hundred and one rows"
+        102,
+        "the ledger is one hundred and two rows"
     );
 }
 
@@ -4406,6 +4442,7 @@ fn every_bound_names_a_test_that_exists() {
         CSS_BOUNDS_TESTS,
         LAYOUT_TESTS,
         LAYOUT_HYPHENATE,
+        LAYOUT_STRETCH,
         ICC,
         JBIG2,
         PAGE_GEOMETRY_TESTS,

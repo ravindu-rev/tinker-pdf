@@ -327,16 +327,42 @@ impl MathFace {
         self.measure(self.glyph_of(c))
     }
 
-    /// How a character's glyph grows across the line, or along it.
+    /// How the glyph `id` grows across the line, or along it.
     #[track_caller]
-    pub fn growth(&self, c: char, along: bool) -> &Growth {
+    pub fn growth(&self, id: u16, along: bool) -> &Growth {
         let from = if along {
             &self.horizontal
         } else {
             &self.vertical
         };
-        from.get(&self.glyph_of(c))
-            .unwrap_or_else(|| panic!("{c:?} does not grow"))
+        from.get(&id)
+            .unwrap_or_else(|| panic!("glyph {id} does not grow"))
+    }
+
+    /// The glyph `rtlm` puts in the place of `id`, where text reads from right
+    /// to left (OpenType 1.9.1's GSUB, single substitutions by lists).
+    #[track_caller]
+    pub fn facing_left(&self, id: u16) -> u16 {
+        let gsub = self.at(b"GSUB");
+        let (features, lookups) = (gsub + self.u(gsub + 6), gsub + self.u(gsub + 8));
+        let feature = (0..self.u(features))
+            .map(|n| features + 2 + n * 6)
+            .find(|record| &self.sfnt[*record..*record + 4] == b"rtlm")
+            .map(|record| features + self.u(record + 4))
+            .expect("rtlm");
+        for n in 0..self.u(feature + 2) {
+            let lookup = lookups + self.u(lookups + 2 + self.u(feature + 4 + n * 2) * 2);
+            assert_eq!(self.u(lookup), 1, "a single substitution");
+            for n in 0..self.u(lookup + 4) {
+                let table = lookup + self.u(lookup + 6 + n * 2);
+                assert_eq!(self.u(table), 2, "by a list");
+                let covered = self.coverage(table + self.u(table + 2));
+                if let Some(place) = covered.iter().position(|glyph| *glyph == id) {
+                    return self.u(table + 6 + place * 2) as u16;
+                }
+            }
+        }
+        panic!("glyph {id} faces one way")
     }
 }
 

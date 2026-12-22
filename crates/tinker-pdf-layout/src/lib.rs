@@ -863,10 +863,24 @@ pub struct TextRun {
 }
 
 /// What a run drawn by a formula is ([`TextRun::math`]).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum MathRun {
     /// Characters, a token's or a radical's sign, set as text is.
     Text,
+    /// One operator, or a radical's sign, that its own glyph does not draw:
+    /// the run's text is its character, once, and what draws it is these
+    /// glyphs. It has grown to the size of what it stands beside, or it faces
+    /// the other way in a formula that reads from right to left.
+    Grown {
+        /// The glyphs: one of a size of its own, the parts of an assembly, or
+        /// the mirror image alone.
+        parts: Vec<MathPart>,
+        /// How far they reach above the run's baseline together, in CSS
+        /// pixels.
+        ascent: f64,
+        /// How far below.
+        descent: f64,
+    },
     /// A rule, in the run's colour: the bar of a fraction, the one over what a
     /// radical covers. The run has no text, and [`TextRun::width`] is the
     /// rule's, [`TextRun::x`] its left edge and [`TextRun::y`] its lower one.
@@ -874,6 +888,17 @@ pub enum MathRun {
         /// How far it reaches above its lower edge, in CSS pixels.
         height: f64,
     },
+}
+
+/// One glyph of an operator that has grown ([`MathRun::Grown`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MathPart {
+    /// The glyph, at the run's own size.
+    pub glyph: metrics::MathGlyph,
+    /// Its origin from the run's, in CSS pixels, rightwards.
+    pub x: f64,
+    /// The same, downwards.
+    pub y: f64,
 }
 
 /// One explicit level an inline box opens round its content
@@ -1187,6 +1212,10 @@ pub enum Warning {
     /// the lines it would draw round them are not. MathML Core has neither.
     /// Counted per element.
     NotationNotDrawn,
+    /// An operator of a formula drawn shorter than what it stands beside,
+    /// since what builds it at that size is more than
+    /// [`limits::MAX_MATH_ASSEMBLY_GLYPHS`] glyphs. Counted per operator.
+    OperatorPartsCapped,
     /// A table row taller than a whole page, drawn past the page bottom.
     /// Milestone 11.
     ///
@@ -1279,6 +1308,9 @@ impl fmt::Display for Warning {
             Warning::NotationNotDrawn => f.write_str(
                 "an enclosure or an elementary notation of a formula was set as a row of its parts",
             ),
+            Warning::OperatorPartsCapped => {
+                f.write_str("an operator of a formula was drawn shorter than what it stands beside")
+            }
             Warning::TableRowTallerThanPage => {
                 f.write_str("a table row is taller than a page and overflows it")
             }

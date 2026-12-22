@@ -14,8 +14,8 @@ mod mathml_support;
 
 use std::collections::BTreeMap;
 
-use mathml_support::face::{data_url, Glyph, MathFace};
-use mathml_support::formulas;
+use mathml_support::face::{data_url, Glyph, Growth, MathFace, Part};
+use mathml_support::{formulas, markup};
 use tinker_pdf::epub::ocf::Encryption;
 use tinker_pdf::epub::paint::BookMetrics;
 use tinker_pdf::epub::read::{read_dom, Context, Resources, Unavailable, UA_STYLESHEET};
@@ -26,6 +26,7 @@ use tinker_pdf_css::media::MediaContext;
 use tinker_pdf_css::parser::parse as css_parse;
 use tinker_pdf_css::property::MathScale;
 use tinker_pdf_css::{Budget as CssBudget, NoImports};
+use tinker_pdf_layout::metrics::MathGlyph;
 use tinker_pdf_layout::{layout, MathRun, Options, Page, TextRun};
 
 /// The size every formula here is set at, in CSS pixels, and with a thousand
@@ -124,6 +125,34 @@ impl Laid {
                     run.x - self.origin.0,
                     self.origin.1 - run.y,
                 )
+            })
+            .collect()
+    }
+
+    /// The glyphs of `face` that draw the one character of the element `id`:
+    /// each one's left edge, and how far its baseline is above the formula's.
+    #[track_caller]
+    fn glyphs(&self, face: &MathFace, id: &str) -> Vec<(u16, f64, f64)> {
+        let drawn: Vec<&TextRun> = self
+            .drawn(id)
+            .filter(|run| !matches!(run.math, Some(MathRun::Rule { .. })))
+            .collect();
+        let [run] = drawn.as_slice() else {
+            panic!("#{id} is drawn as {drawn:?}");
+        };
+        let (x, up) = (run.x - self.origin.0, self.origin.1 - run.y);
+        let Some(MathRun::Grown { parts, .. }) = &run.math else {
+            let own = run.text.parse().expect("one character");
+            return vec![(face.glyph_of(own), x, up)];
+        };
+        parts
+            .iter()
+            .map(|part| {
+                let id = match part.glyph {
+                    MathGlyph::Glyph { id, .. } => id,
+                    MathGlyph::Char(c) => face.glyph_of(c),
+                };
+                (id, x + part.x, up - part.y)
             })
             .collect()
     }
@@ -963,6 +992,476 @@ fn scripts_and_limits_are_placed_by_the_constants() {
         .collect();
     let end = second + (lean + g.width) + space;
     assert_box(shown.at("s"), holding(&parts, end), "mmultiscripts");
+}
+
+/// What draws a character at a size, and the box it is drawn in.
+struct Grown {
+    /// Each glyph, and where along the axis it starts: its left edge from the
+    /// left of the whole, or its ink's lower edge from the foot of it.
+    glyphs: Vec<(u16, f64)>,
+    whole: Glyph,
+}
+
+/// 5.3.2 over a glyph's construction, in design units: itself where it is as
+/// large as `target` along the axis, or the first of the sizes that is, or
+/// 5.3.1's assembly, or the largest of the sizes.
+///
+/// The assembly's repetitions are found by trying each number in turn, over the
+/// joints that number has.
+#[track_caller]
+fn grown(face: &MathFace, own: Glyph, along: bool, target: f64) -> Grown {
+    let one = |id: u16| Grown {
+        glyphs: vec![(id, 0.0)],
+        whole: face.measure(id),
+    };
+    let Growth {
+        sizes,
+        parts,
+        italic,
+    } = face.growth(own.id, along);
+    if measure(&own, along) >= target {
+        return one(own.id);
+    }
+    if let Some((id, _)) = sizes.iter().find(|(_, size)| *size >= target) {
+        return one(*id);
+    }
+    if parts.is_empty() {
+        return one(sizes.last().expect("a size").0);
+    }
+    let mut times = 0;
+    loop {
+        let drawn: Vec<Part> = parts
+            .iter()
+            .flat_map(|part| std::iter::repeat_n(*part, if part.extender { times } else { 1 }))
+            .collect();
+        times += 1;
+        let laid_out: f64 = drawn.iter().map(|part| part.advance).sum();
+        let joints = drawn.len().max(1) as f64 - 1.0;
+        let meeting = drawn
+            .windows(2)
+            .map(|pair| pair[0].end.min(pair[1].start))
+            .fold(f64::INFINITY, f64::min);
+        let least = face.min_overlap.min(meeting);
+        if laid_out - least * joints < target {
+            continue;
+        }
+        let overlap = if joints > 0.0 {
+            ((laid_out - target) / joints).min(meeting)
+        } else {
+            0.0
+        };
+        let mut glyphs = Vec::with_capacity(drawn.len());
+        let mut from = 0.0;
+        for part in &drawn {
+            glyphs.push((part.glyph, from));
+            from += part.advance - overlap;
+        }
+        let size = laid_out - overlap * joints;
+        let most = |of: fn(&Glyph) -> f64| {
+            let boxes = parts.iter().map(|part| of(&face.measure(part.glyph)));
+            boxes.fold(f64::NEG_INFINITY, f64::max)
+        };
+        let (advance, top, bottom) = if along {
+            (size, most(|box_| box_.top), -most(|box_| -box_.bottom))
+        } else {
+            (most(|box_| box_.advance), size, 0.0)
+        };
+        return Grown {
+            glyphs,
+            whole: Glyph {
+                id: 0,
+                advance,
+                top,
+                bottom,
+                italic: *italic,
+                accent: advance / 2.0,
+            },
+        };
+    }
+}
+
+/// How large a glyph is along an axis.
+fn measure(glyph: &Glyph, along: bool) -> f64 {
+    if along {
+        glyph.advance
+    } else {
+        glyph.top - glyph.bottom
+    }
+}
+
+/// Sizes to ask of a glyph, in design units: one it is already, one between
+/// each of the face's sizes and the next, and four past the last.
+#[track_caller]
+fn targets(face: &MathFace, own: Glyph, along: bool) -> Vec<f64> {
+    let mut last = measure(&own, along);
+    let mut out = vec![last * 0.7];
+    for (_, size) in &face.growth(own.id, along).sizes {
+        if *size > last {
+            out.push((last + size) / 2.0);
+            last = *size;
+        }
+    }
+    out.extend([1.1, 1.6, 2.7, 4.2].map(|by| last * by));
+    out
+}
+
+#[track_caller]
+fn assert_glyphs(found: &[(u16, f64, f64)], expected: &[(u16, f64, f64)], what: &str) {
+    let same = found.len() == expected.len()
+        && found
+            .iter()
+            .zip(expected)
+            .all(|(a, b)| a.0 == b.0 && near(a.1, b.1) && near(a.2, b.2));
+    assert!(same, "{what}: found {found:?}, expected {expected:?}");
+}
+
+/// 5.3 and 3.2.4.3: a stretched operator is the glyph or the assembly the
+/// face's table has for what it covers, across the line and along it, centred
+/// on it.
+#[test]
+fn a_stretched_operator_is_the_variant_or_assembly_its_target_asks_for() {
+    let face = MathFace::committed();
+    let axis = face.constant("axisHeight");
+    let mut built = 0;
+
+    // Across the line, each beside a strut that asks for the size: a fence is
+    // even about the axis, whichever side of it asks, and an arrow is not.
+    for (c, even) in [
+        ('(', true),
+        ('{', true),
+        ('\u{2016}', true),
+        ('\u{230A}', true),
+        ('\u{27E8}', true),
+        ('\u{2191}', false),
+    ] {
+        let own = face.glyph(c);
+        let least = own.top - own.bottom;
+        let sizes = targets(&face, own, false);
+        // How far above the baseline and below it each strut reaches.
+        let struts: Vec<(f64, f64)> = sizes
+            .iter()
+            .enumerate()
+            .map(|(n, size)| match (even, n % 2) {
+                (true, 0) => (size / 2.0 + axis, 0.0),
+                (true, _) => (0.0, size / 2.0 - axis),
+                (false, _) => (size * 0.7, size * 0.3),
+            })
+            .collect();
+        let rows: String = struts
+            .iter()
+            .enumerate()
+            .map(|(n, (height, depth))| {
+                // A space by itself would leave the row an operator, which the
+                // rest of the formula would stretch: with no scripts it is a
+                // base like any other.
+                format!(
+                    "<mrow><mo id=\"o{n}\" lspace=\"0px\" rspace=\"0px\">{c}</mo>\
+                     <mmultiscripts><mspace width=\"10px\" height=\"{}px\" depth=\"{}px\"/>\
+                     </mmultiscripts></mrow>",
+                    height * UNIT,
+                    depth * UNIT
+                )
+            })
+            .collect();
+        let shown = formula(&face, "", &rows);
+        let mut x = 0.0;
+        for (n, size) in sizes.iter().enumerate() {
+            let what = format!("{c} over {size}");
+            // No smaller than its own glyph, which `minsize` is all of.
+            let target = size.max(least);
+            let Grown { glyphs, whole } = grown(&face, own, false, target);
+            built += usize::from(glyphs.len() > 1);
+            // How far the middle of what it covers is above the baseline.
+            let middle = if even {
+                axis
+            } else {
+                (size * 0.7 - axis) * target / size + axis - target / 2.0
+            };
+            let tall = whole.top - whole.bottom;
+            let foot = middle - tall / 2.0;
+            let expected = Box {
+                x,
+                width: whole.advance * UNIT,
+                ascent: (foot + tall) * UNIT,
+                descent: -foot * UNIT,
+            };
+            assert_box(shown.at(&format!("o{n}")), expected, &what);
+            let expected: Vec<_> = glyphs
+                .iter()
+                .map(|(id, from)| (*id, x, (foot + from - face.measure(*id).bottom) * UNIT))
+                .collect();
+            assert_glyphs(&shown.glyphs(&face, &format!("o{n}")), &expected, &what);
+            x += whole.advance * UNIT + 10.0;
+        }
+    }
+
+    // Along it, over a strut as wide as the size or under it: from the middle of
+    // the strut by its own accent, or by half its width. The last is one the
+    // dictionary has no word of, and so stretches when it is told to.
+    for (c, over) in [
+        ('\u{2192}', true),
+        ('\u{2190}', false),
+        ('\u{23DE}', true),
+        ('\u{23DF}', false),
+        ('\u{302}', true),
+        ('\u{20D7}', true),
+    ] {
+        let own = face.glyph(c);
+        let sizes = targets(&face, own, true);
+        let name = if over { "mover" } else { "munder" };
+        let accent = if over { "accent" } else { "accentunder" };
+        let stacks: String = sizes
+            .iter()
+            .enumerate()
+            .map(|(n, size)| {
+                format!(
+                    "<{name} {accent}=\"true\">\
+                     <mspace id=\"s{n}\" width=\"{}px\" height=\"10px\"/>\
+                     <mo id=\"o{n}\" stretchy=\"true\">{c}</mo></{name}>",
+                    size * UNIT
+                )
+            })
+            .collect();
+        let shown = formula(&face, "", &stacks);
+        for (n, size) in sizes.iter().enumerate() {
+            let what = format!("{c} along {size}");
+            let Grown { glyphs, whole } = grown(&face, own, true, *size);
+            built += usize::from(glyphs.len() > 1);
+            let strut = shown.at(&format!("s{n}"));
+            assert!(near(strut.width, size * UNIT), "{what}");
+            let middle = strut.x + strut.width / 2.0;
+            let (x, up) = if over {
+                // Its foot is where an accent's may be, the strut being lower.
+                let foot = face.constant("accentBaseHeight") * UNIT;
+                assert!(foot > 10.0);
+                (middle - whole.accent * UNIT, foot - whole.bottom * UNIT)
+            } else {
+                (middle - whole.advance * UNIT / 2.0, -whole.top * UNIT)
+            };
+            let own_box = token(&[whole], x, UNIT);
+            let expected = placed(own_box, x, up);
+            assert_box(shown.at(&format!("o{n}")), expected, &what);
+            let expected: Vec<_> = glyphs
+                .iter()
+                .map(|(id, from)| (*id, x + from * UNIT, up))
+                .collect();
+            assert_glyphs(&shown.glyphs(&face, &format!("o{n}")), &expected, &what);
+        }
+    }
+
+    // A radical's sign, over what it covers with the gap and the bar, which it
+    // hangs from (3.3.3.2).
+    let c = |name: &str| face.constant(name) * UNIT;
+    let sign = face.glyph('\u{221A}');
+    let sizes = targets(&face, sign, false);
+    let above = c("radicalRuleThickness") + c("radicalVerticalGap");
+    let radicals: String = sizes
+        .iter()
+        .enumerate()
+        .map(|(n, size)| {
+            format!(
+                "<msqrt id=\"r{n}\"><mspace width=\"10px\" height=\"{}px\" depth=\"1px\"/></msqrt>",
+                size * UNIT - above - 1.0
+            )
+        })
+        .collect();
+    let shown = formula(&face, "", &radicals);
+    let mut x = 0.0;
+    for (n, size) in sizes.iter().enumerate() {
+        let what = format!("a radical over {size}");
+        let Grown { glyphs, whole } = grown(&face, sign, false, *size);
+        built += usize::from(glyphs.len() > 1);
+        let tall = (whole.top - whole.bottom) * UNIT;
+        // The bar's upper edge.
+        let top = size * UNIT - 1.0;
+        let ascent = top + c("radicalExtraAscender");
+        let expected = Box {
+            x,
+            width: whole.advance * UNIT + 10.0,
+            ascent,
+            descent: (tall - top).max(1.0),
+        };
+        assert_box(shown.at(&format!("r{n}")), expected, &what);
+        let expected: Vec<_> = glyphs
+            .iter()
+            .map(|(id, from)| {
+                let foot = top - tall + from * UNIT;
+                (*id, x, foot - face.measure(*id).bottom * UNIT)
+            })
+            .collect();
+        assert_glyphs(&shown.glyphs(&face, &format!("r{n}")), &expected, &what);
+        x += whole.advance * UNIT + 10.0;
+    }
+    assert!(built > 40, "{built} of them are assemblies");
+}
+
+/// 3.2.4.3's large operators, in a displayed formula and not in one in a line,
+/// with their limits and their scripts by the glyph that is drawn.
+#[test]
+fn large_operators_take_the_display_size() {
+    let face = MathFace::committed();
+    let c = |name: &str| face.constant(name) * UNIT;
+    let least = face.constant("displayOperatorMinHeight");
+    let script = UNIT * face.constant("scriptPercentScaleDown") / 100.0;
+    let one = token(&[face.glyph('1')], 0.0, script);
+    let g = token(&[face.glyph('g')], 0.0, script);
+    let attach = face.glyph('g').accent * script;
+    let mut reaching = 0;
+    for sign in ['\u{2211}', '\u{220F}', '\u{22C3}', '\u{222B}', '\u{222E}'] {
+        let own = face.glyph(sign);
+        let sizes = &face.growth(own.id, false).sizes;
+        let tall = sizes.iter().find(|(_, size)| *size >= least);
+        reaching += usize::from(tall.is_some());
+        let (large, _) = tall
+            .or_else(|| sizes.iter().rev().find(|(id, _)| *id != own.id))
+            .expect("a larger one");
+        let large = face.measure(*large);
+        assert!(measure(&large, false) > measure(&own, false), "{sign}");
+
+        let operator = format!("<mo id=\"o\" lspace=\"0px\" rspace=\"0px\">{sign}</mo>");
+        for (display, stated, drawn) in [
+            (true, "", large),
+            (true, "largeop=\"false\"", own),
+            (false, "", own),
+        ] {
+            let what = format!("{sign}, displayed {display}, {stated}");
+            let math = format!("displaystyle=\"{display}\"");
+            let operator = operator.replace("<mo ", &format!("<mo {stated} "));
+            let shown = formula(&face, &math, &operator);
+            assert_box(shown.at("o"), token(&[drawn], 0.0, UNIT), &what);
+            assert_glyphs(&shown.glyphs(&face, "o"), &[(drawn.id, 0.0, 0.0)], &what);
+        }
+
+        // 3.4.2.3 and 3.4.2.4: under and over the middle of it, each moved by
+        // half its lean.
+        let at = token(&[large], 0.0, UNIT);
+        let lean = large.italic * UNIT;
+        let shown = formula(
+            &face,
+            "displaystyle=\"true\"",
+            &format!(
+                "<munderover id=\"s\">{operator}<mn id=\"under\">1</mn>\
+                 <mi id=\"over\" mathvariant=\"normal\">g</mi></munderover>"
+            ),
+        );
+        let down = c("lowerLimitBaselineDropMin").max(c("lowerLimitGapMin") + one.ascent);
+        let up = c("upperLimitBaselineRiseMin").max(c("upperLimitGapMin") + g.descent);
+        let middle = at.width / 2.0;
+        let under = placed(
+            one,
+            middle - lean / 2.0 - one.width / 2.0,
+            -(at.descent + down),
+        );
+        let over = placed(g, middle + lean / 2.0 - attach, at.ascent + up);
+        let start = under.x.min(over.x).min(0.0);
+        for (id, part) in [("o", at), ("under", under), ("over", over)] {
+            let x = part.x - start;
+            assert_box(shown.at(id), Box { x, ..part }, &format!("{sign}: {id}"));
+        }
+
+        // 3.4.1: a script under it is brought in by the whole of it.
+        let shown = formula(
+            &face,
+            "displaystyle=\"true\"",
+            &format!(
+                "<msubsup>{operator}<mn id=\"sub\">1</mn>\
+                 <mi id=\"sup\" mathvariant=\"normal\">g</mi></msubsup>"
+            ),
+        );
+        let (down, up) = shifts(&face, at, Some(one), Some(g), false);
+        assert_box(shown.at("sub"), placed(one, at.width - lean, -down), "sub");
+        assert_box(shown.at("sup"), placed(g, at.width, up), "sup");
+    }
+    assert!(reaching > 0 && reaching < 5, "some have one that tall");
+}
+
+/// UAX #9's L4: a formula read from the right is drawn with mirror images. A
+/// fence's is the other fence, and a radical's, which is no character, the
+/// glyph the face puts in its place; each grows as itself, and the bar runs to
+/// the left of the sign.
+#[test]
+fn a_formula_read_from_the_right_is_drawn_facing_left() {
+    let face = MathFace::committed();
+    let c = |name: &str| face.constant(name) * UNIT;
+    let fence = face.glyph(')');
+    let radical = face.glyph_of('\u{221A}');
+    let sign = face.measure(face.facing_left(radical));
+    assert_ne!(sign.id, radical);
+    let above = c("radicalRuleThickness") + c("radicalVerticalGap");
+    let mut built = 0;
+    // Each its own glyph, one of the sizes, and two assemblies.
+    for size in [500.0, 1500.0, 5000.0, 9000.0] {
+        let height = (size / 2.0 + face.constant("axisHeight")) * UNIT;
+        let inside = size * UNIT - above - 1.0;
+        let shown = formula(
+            &face,
+            "dir=\"rtl\"",
+            &format!(
+                "<mrow id=\"row\"><mo id=\"o\" lspace=\"0px\" rspace=\"0px\">(</mo>\
+                 <mmultiscripts><mspace width=\"10px\" height=\"{height}px\"/></mmultiscripts>\
+                 </mrow><msqrt id=\"r\"><mspace width=\"10px\" height=\"{inside}px\" \
+                 depth=\"1px\"/></msqrt>"
+            ),
+        );
+        // The fence opens the row at its right end.
+        let least = measure(&fence, false);
+        let Grown { glyphs, whole } = grown(&face, fence, false, size.max(least));
+        built += usize::from(glyphs.len() > 1);
+        let row = shown.at("row");
+        let at = shown.at("o");
+        assert!(near(at.width, whole.advance * UNIT));
+        assert!(near(at.x, row.x + 10.0));
+        let foot = face.constant("axisHeight") - measure(&whole, false) / 2.0;
+        let expected: Vec<_> = glyphs
+            .iter()
+            .map(|(id, from)| (*id, at.x, (foot + from - face.measure(*id).bottom) * UNIT))
+            .collect();
+        assert_glyphs(&shown.glyphs(&face, "o"), &expected, "the fence");
+
+        let Grown { glyphs, whole } = grown(&face, sign, false, size);
+        built += usize::from(glyphs.len() > 1);
+        let at = shown.at("r");
+        assert!(near(at.width, whole.advance * UNIT + 10.0));
+        let bar = shown.rules("r")[0];
+        assert!(near(bar.x, at.x) && near(bar.width, 10.0), "{bar:?}");
+        let foot = bar.ascent - measure(&whole, false) * UNIT;
+        let expected: Vec<_> = glyphs
+            .iter()
+            .map(|(id, from)| {
+                let up = foot + (from - face.measure(*id).bottom) * UNIT;
+                (*id, at.x + 10.0, up)
+            })
+            .collect();
+        assert_glyphs(&shown.glyphs(&face, "r"), &expected, "the radical");
+    }
+    assert_eq!(built, 4);
+}
+
+/// What an operator is drawn with is one character to a reader, whether that
+/// is a glyph of another size or a dozen of its parts, and the content of its
+/// own element.
+#[test]
+fn a_grown_operator_reads_as_itself_and_is_its_elements_own() {
+    let face = MathFace::committed();
+    let source = "<math><mrow><mo>(</mo><mspace width=\"4px\" height=\"200px\" depth=\"150px\"/>\
+                  <mo>)</mo></mrow><mrow><mo>[</mo>\
+                  <mspace width=\"4px\" height=\"30px\" depth=\"25px\"/><mo>]</mo></mrow>\
+                  <mover><mspace width=\"150px\"/><mo>\u{2192}</mo></mover></math>";
+    let html = format!(
+        "<!DOCTYPE html><title>t</title><style>\
+         @font-face {{ font-family: Face; src: url({}) }} math {{ font-family: Face }}\
+         body {{ font-size: {SIZE}px }}</style><p>{source}</p>",
+        data_url(&face.sfnt)
+    );
+    let document = Document::open(html.into_bytes()).expect("an HTML document");
+    let page = document.page(0).expect("a page");
+    let mut said: Vec<char> = page.text().plain_text().chars().collect();
+    said.retain(|c| !c.is_whitespace());
+    said.sort_unstable();
+    assert_eq!(said, ['(', ')', '[', ']', '\u{2192}']);
+    let formulas = formulas(&document);
+    assert_eq!(formulas.len(), 1);
+    assert_eq!(markup(&document, &formulas[0]), source);
 }
 
 /// A bar is drawn in its element's colour, where its element's structure has

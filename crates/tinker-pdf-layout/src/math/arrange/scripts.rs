@@ -3,9 +3,10 @@
 
 use tinker_pdf_css::property::{MathShift, MathStyle};
 
-use super::{put, Engine, Item, Laid, Size};
+use super::{put, Engine, Item, Laid, Size, Stretch};
 use crate::math::MathElement;
 use crate::metrics::{MathConstants, StretchAxis};
+use crate::Refusal;
 
 /// How far beside its base a script is moved for the base's italic correction:
 /// a large operator's subscript is brought back under it, and any other base's
@@ -137,16 +138,19 @@ impl Engine<'_> {
     /// among the children and whether it is an accent. An operator whose
     /// limits move has them beside it where the formula is not displayed.
     pub(super) fn limits(
-        &self,
+        &mut self,
         laid: &mut Laid<'_>,
+        stretch: Option<Stretch>,
         under: Option<(usize, bool)>,
         over: Option<(usize, bool)>,
-    ) -> Size {
+    ) -> Result<Size, Refusal> {
         let core = laid.kids[0].item.core().copied();
         let compact = laid.node.style.math_style == MathStyle::Compact;
         if compact && core.is_some_and(|core| core.movablelimits) {
-            return self.scripts(laid, under.map(|(at, _)| at), over.map(|(at, _)| at));
+            self.stretch_first(laid, stretch)?;
+            return Ok(self.scripts(laid, under.map(|(at, _)| at), over.map(|(at, _)| at)));
         }
+        self.stretch_stack(laid, stretch)?;
         let constants = self.constants(&laid.style);
         let base = laid.kids[0].item.size();
         let large = core.is_some_and(|core| core.largeop);
@@ -212,7 +216,7 @@ impl Engine<'_> {
         for (at, x, y) in places {
             put(laid, at, x - start, y, width);
         }
-        Size::plain(width, ascent, descent)
+        Ok(Size::plain(width, ascent, descent))
     }
 
     /// 3.4.3.1, pairs of a subscript and a superscript after the first child

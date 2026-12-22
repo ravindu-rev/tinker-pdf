@@ -7,24 +7,31 @@ use super::*;
 use crate::MathRun;
 
 /// A digit, at eighteen pixels eighteen wide and 12.6 tall.
-fn digit(text: &str) -> MathNode {
+pub(super) fn digit(text: &str) -> MathNode {
     token("mn", &[], text)
 }
 
 /// A token at half the size, as wide and as tall as that makes it.
-fn small(text: &str) -> MathNode {
+pub(super) fn small(text: &str) -> MathNode {
     let mut style = style();
     style.font_size = 9.0;
     MathNode::new(read("mn", &[], text), style, Vec::new())
 }
 
-/// An operator with no spaces round it.
-fn operator(text: &str) -> MathNode {
-    token("mo", &[("lspace", "0px"), ("rspace", "0px")], text)
+/// An operator with no spaces round it, as small as it is in a line of text.
+pub(super) fn operator(text: &str) -> MathNode {
+    let mut node = token("mo", &[("lspace", "0px"), ("rspace", "0px")], text);
+    node.style.math_style = MathStyle::Compact;
+    node
 }
 
 /// `name` over `children` in a displayed formula, or in one that is not.
-fn set(display: bool, name: &str, attributes: &[(&str, &str)], kids: Vec<MathNode>) -> MathNode {
+pub(super) fn set(
+    display: bool,
+    name: &str,
+    attributes: &[(&str, &str)],
+    kids: Vec<MathNode>,
+) -> MathNode {
     let mut style = style();
     if display {
         style.math_style = MathStyle::Normal;
@@ -35,14 +42,14 @@ fn set(display: bool, name: &str, attributes: &[(&str, &str)], kids: Vec<MathNod
 }
 
 /// The formula's rules, as left edge, top, width and height.
-fn rules(layout: &Layout) -> Vec<(f64, f64, f64, f64)> {
+pub(super) fn rules(layout: &Layout) -> Vec<(f64, f64, f64, f64)> {
     layout.pages[0]
         .runs
         .iter()
-        .filter_map(|run| match run.math {
+        .filter_map(|run| match &run.math {
             Some(MathRun::Rule { height }) => {
                 assert_eq!(run.text, "", "a rule has no text");
-                Some((run.x, run.y - height, run.width, height))
+                Some((run.x, run.y - height, run.width, *height))
             }
             _ => None,
         })
@@ -50,7 +57,7 @@ fn rules(layout: &Layout) -> Vec<(f64, f64, f64, f64)> {
 }
 
 /// The runs that are not rules.
-fn characters(layout: &Layout) -> Vec<(&str, f64, f64)> {
+pub(super) fn characters(layout: &Layout) -> Vec<(&str, f64, f64)> {
     layout.pages[0]
         .runs
         .iter()
@@ -95,7 +102,7 @@ fn assert_set(
 }
 
 /// The element with a background, whose box is then on the page.
-fn painted(mut node: MathNode) -> MathNode {
+pub(super) fn painted(mut node: MathNode) -> MathNode {
     node.style.background_color = WHITE;
     node
 }
@@ -574,18 +581,18 @@ fn limits_move_beside_an_operator_in_a_line() {
         &beside,
         &[],
     );
-    let fixed = [
-        ("lspace", "0px"),
-        ("rspace", "0px"),
-        ("movablelimits", "false"),
-    ];
+    let mut fixed = operator("\u{2211}");
+    fixed.element = read(
+        "mo",
+        &[
+            ("lspace", "0px"),
+            ("rspace", "0px"),
+            ("movablelimits", "false"),
+        ],
+        "\u{2211}",
+    );
     assert_set(
-        set(
-            false,
-            "munderover",
-            &[],
-            kids(token("mo", &fixed, "\u{2211}")),
-        ),
+        set(false, "munderover", &[], kids(fixed)),
         (18.0, 14.4 + 3.0 + 6.3, 5.4 + 14.0),
         &[("\u{2211}", 0.0, 0.0), ("1", 4.5, -19.4), ("3", 4.5, 17.4)],
         &[],

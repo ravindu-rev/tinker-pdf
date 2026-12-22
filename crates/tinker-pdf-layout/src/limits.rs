@@ -36,6 +36,8 @@
 //! which every run's stack of bidi levels stops at.
 //! [`MAX_HYPHENATED_WORD`] is per-item and bounds a lookup: the longest word a
 //! hyphenation dictionary is asked about.
+//! [`MAX_MATH_ASSEMBLY_GLYPHS`] is per-item and bounds an output: the glyphs one
+//! stretched operator of a formula is built from.
 //!
 //! # `MAX_BOX_DEPTH` exists where gap 31's plan said a depth cap would not
 //!
@@ -351,6 +353,28 @@ pub const MAX_EMBEDDING_DEPTH: usize = 125;
 /// is three fixed buffers of about this size and allocates nothing.
 pub const MAX_HYPHENATED_WORD: usize = 64;
 
+/// The glyphs one operator of a formula is built from when it is stretched past
+/// the largest size its face has ready (MathML Core 5.3.1).
+///
+/// | | Glyphs |
+/// | --- | --- |
+/// | The most any fixture in this repository spends | 1 024 (the assembly built *to* this cap, for a target past it) |
+/// | A 400-page novel | 0 |
+/// | A page's height of a brace, in type of six pixels | about 170 |
+/// | A 200-page comic | 0 |
+/// | A 200-page fixed document | 0 |
+/// | **This cap** | **1 024** |
+///
+/// A per-item cap on an **output**, and an operator past it stops short of its
+/// target and is counted ([`crate::Warning::OperatorPartsCapped`]). An operator
+/// is as tall as what it stands beside, which a book states in a word
+/// (`<mspace height="1e6px">`), and it repeats a glyph of the face's own
+/// choosing, so neither the target nor the glyph bounds the count. Each glyph
+/// is charged to [`MAX_BOX_TREE_NODES`] as well, which bounds what a book of
+/// such operators holds; what this buys is that one of them is not a book's
+/// whole budget.
+pub const MAX_MATH_ASSEMBLY_GLYPHS: usize = 1_024;
+
 /// The relations, in a `const` block so a build that broke one **does not
 /// compile**.
 ///
@@ -395,5 +419,10 @@ const _: () = {
         MAX_HYPHENATED_WORD < MAX_LINE_BREAK_WORK,
         "a word's letters are charged as break work, so a word cap at or above the break \
          total could never fire"
+    );
+    assert!(
+        MAX_MATH_ASSEMBLY_GLYPHS < MAX_BOX_TREE_NODES,
+        "an assembly's glyphs are charged as boxes, so a cap on them at or above the box \
+         cap could never fire"
     );
 };

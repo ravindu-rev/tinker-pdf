@@ -3,9 +3,10 @@
 //!
 //! Two passes over the tree. The first, [`Engine::lay`], makes each element's
 //! box from its children's, bottom up: [`Engine::settle`] is one element's own
-//! arrangement, a function of the boxes its children already have. The second,
-//! [`Engine::emit`], turns offsets into places on the formula's own line and
-//! writes down what is drawn, in document order.
+//! arrangement, a function of the boxes its children already have, and is asked
+//! again where an operator in it is stretched. The second, [`Engine::emit`],
+//! turns offsets into places on the formula's own line and writes down what is
+//! drawn, in document order.
 //!
 //! Within an element, `x` runs from the left edge of its content box and `y`
 //! down from its baseline, both to the left edge and the baseline of a child's
@@ -13,7 +14,9 @@
 //! turned round where the element reads right to left (3.1.1).
 
 mod notation;
+mod operator;
 mod scripts;
+mod stretch;
 
 use std::rc::Rc;
 
@@ -21,6 +24,7 @@ use tinker_pdf_css::property::{
     BorderStyle, BoxSizing, Direction, Display, LengthPercentage, Position, Side, Size as CssSize,
 };
 
+use self::operator::{Grown, Stretch};
 use super::operators::{self, Form};
 use super::{
     is_grouping, is_invisible_operator, Core, MathChild, MathElement, MathLength, MathNode,
@@ -28,7 +32,8 @@ use super::{
 };
 use crate::flow::InlineBox;
 use crate::metrics::{
-    FaceMeasures, FontRequest, MathConstants, MathInk, MathMetrics, Metrics, StretchAxis,
+    FaceMeasures, FontRequest, Growth, MathConstants, MathGlyph, MathInk, MathMetrics, Metrics,
+    StretchAxis,
 };
 use crate::position::{relative_offset, Containing};
 use crate::style::{clamp_size, consume, max_length, min_length, Consumed};
@@ -111,6 +116,15 @@ impl Size {
             ..Size::default()
         }
     }
+
+    /// The box of what is set `width` wide with this ink.
+    fn of(width: f64, ink: MathInk) -> Size {
+        Size {
+            italic: ink.italic,
+            accent: ink.accent,
+            ..Size::plain(width, ink.ascent, ink.descent)
+        }
+    }
 }
 
 /// An embellished operator's properties (3.2.4.2), lengths in CSS pixels at its
@@ -118,6 +132,7 @@ impl Size {
 #[derive(Clone, Copy, Debug)]
 struct Properties {
     stretchy: bool,
+    symmetric: bool,
     largeop: bool,
     movablelimits: bool,
     lspace: f64,
@@ -195,6 +210,8 @@ enum Drawn {
     Text(String),
     /// The characters of an operator nothing draws, which a reader still has.
     Unseen(String),
+    /// A character whose glyph has grown, its baseline at `y`.
+    Grown(String, Grown),
     /// A rule this tall, its lower edge at `y`.
     Rule(f64),
 }
@@ -312,6 +329,24 @@ impl MathMetrics for Plain<'_> {
             ..MathInk::default()
         }
     }
+
+    fn glyph(&self, glyph: MathGlyph, font: &FontRequest<'_>) -> (f64, MathInk) {
+        let (MathGlyph::Char(c) | MathGlyph::Glyph { of: c, .. }) = glyph;
+        let text = c.to_string();
+        (self.width(&text, font), self.ink(&text, font))
+    }
+
+    fn growth(&self, _: MathGlyph, _: StretchAxis, _: &FontRequest<'_>) -> Growth {
+        Growth::Unstated
+    }
+
+    fn covers(&self, _: char, _: &FontRequest<'_>) -> bool {
+        false
+    }
+
+    fn mirrored(&self, ch: char, _: &FontRequest<'_>) -> MathGlyph {
+        MathGlyph::Char(ch)
+    }
 }
 
 impl Engine<'_> {
@@ -329,18 +364,10 @@ impl Engine<'_> {
         self.face(|face| face.constants(&style.font()))
     }
 
-    /// The box of a character's own glyph.
-    fn glyph(&self, c: char, style: &Consumed) -> Size {
-        let text = c.encode_utf8(&mut [0; 4]).to_owned();
-        let font = style.font();
-        self.face(|face| {
-            let ink = face.ink(&text, &font);
-            Size {
-                italic: ink.italic,
-                accent: ink.accent,
-                ..Size::plain(face.width(&text, &font), ink.ascent, ink.descent)
-            }
-        })
+    /// The box of a glyph.
+    fn glyph(&self, glyph: MathGlyph, style: &Consumed) -> Size {
+        let (width, ink) = self.face(|face| face.glyph(glyph, &style.font()));
+        Size::of(width, ink)
     }
 
     /// One element and everything in it.
@@ -420,40 +447,68 @@ impl Engine<'_> {
             ink: Vec::new(),
             core,
         };
-        self.settle(&mut laid);
+        self.settle(&mut laid, None)?;
         Ok(laid)
     }
 
-    /// Arranges an element from its children's boxes.
-    fn settle(&mut self, laid: &mut Laid<'_>) {
+    /// Arranges an element from its children's boxes, `stretch` the size its
+    /// operator is asked to cover where it is an embellished one that is asked
+    /// to: again, then, and in place of what it was.
+    fn settle(&mut self, laid: &mut Laid<'_>, stretch: Option<Stretch>) -> Result<(), Refusal> {
         let node = laid.node;
+        laid.ink.clear();
         laid.centred = node.element == MathElement::Math && node.style.display == Display::Math;
         let content = match (&node.element, laid.kids.len()) {
-            (MathElement::Token { text, .. } | MathElement::Operator(Operator { text, .. }), _) => {
-                self.token(laid, text)
-            }
+            (MathElement::Token { text, .. }, _) => self.token(laid, text),
+            (MathElement::Operator(operator), _) => self.operator(laid, operator, stretch)?,
             (MathElement::Space(space), _) => blank(space, laid.style.font_size),
             (MathElement::Padded(padding), _) => {
+                self.stretch_row(laid, stretch)?;
                 let inner = row(laid);
                 padded(laid, padding, inner)
             }
-            (MathElement::Fraction { thickness }, 2) => self.fraction(laid, *thickness),
-            (MathElement::SquareRoot | MathElement::Root, _) => match node.sign() {
-                Some(sign) => self.radical(laid, sign),
-                None => row(laid),
-            },
-            (MathElement::Sub, 2) => self.scripts(laid, Some(1), None),
-            (MathElement::Super, 2) => self.scripts(laid, None, Some(1)),
-            (MathElement::SubSuper, 3) => self.scripts(laid, Some(1), Some(2)),
-            (MathElement::Under { accent }, 2) => self.limits(laid, Some((1, *accent)), None),
-            (MathElement::Over { accent }, 2) => self.limits(laid, None, Some((1, *accent))),
-            (MathElement::UnderOver { under, over }, 3) => {
-                self.limits(laid, Some((1, *under)), Some((2, *over)))
+            (MathElement::Fraction { thickness }, 2) => {
+                self.stretch_first(laid, stretch)?;
+                self.fraction(laid, *thickness)
             }
-            (MathElement::MultiScripts, _) if scripts::are_paired(laid) => self.multiscripts(laid),
+            (MathElement::SquareRoot | MathElement::Root, _) => match node.sign() {
+                Some(sign) => self.radical(laid, sign)?,
+                None => {
+                    self.stretch_row(laid, stretch)?;
+                    row(laid)
+                }
+            },
+            (MathElement::Sub, 2) => {
+                self.stretch_first(laid, stretch)?;
+                self.scripts(laid, Some(1), None)
+            }
+            (MathElement::Super, 2) => {
+                self.stretch_first(laid, stretch)?;
+                self.scripts(laid, None, Some(1))
+            }
+            (MathElement::SubSuper, 3) => {
+                self.stretch_first(laid, stretch)?;
+                self.scripts(laid, Some(1), Some(2))
+            }
+            (MathElement::Under { accent }, 2) => {
+                self.limits(laid, stretch, Some((1, *accent)), None)?
+            }
+            (MathElement::Over { accent }, 2) => {
+                self.limits(laid, stretch, None, Some((1, *accent)))?
+            }
+            (MathElement::UnderOver { under, over }, 3) => {
+                self.limits(laid, stretch, Some((1, *under)), Some((2, *over)))?
+            }
+            (MathElement::MultiScripts, _) if scripts::are_paired(laid) => {
+                self.stretch_first(laid, stretch)?;
+                self.multiscripts(laid)
+            }
             // A row, and an element with another number of children than its
             // notation has, which 3.3.2, 3.3.3 and 3.4 each lay out as one.
-            _ => row(laid),
+            _ => {
+                self.stretch_row(laid, stretch)?;
+                row(laid)
+            }
         };
         laid.content = if laid.whole {
             content
@@ -462,6 +517,7 @@ impl Engine<'_> {
         };
         let rtl = laid.style.direction == Direction::Rtl;
         laid.size = laid.edges.around(laid.content, rtl);
+        Ok(())
     }
 
     /// 3.2.1.1, a token's text.
@@ -489,15 +545,14 @@ impl Engine<'_> {
             let leading = (style.line_height - line.height()) / 2.0;
             Size::plain(width, line.ascent + leading, line.descent + leading)
         } else {
-            let ink = self.face(|face| face.ink(text, &style.font()));
+            let own = Size::of(width, self.face(|face| face.ink(text, &style.font())));
             Size {
-                italic: ink.italic,
                 // A glyph's own is from its left.
-                accent: ink.accent.map(|accent| match style.direction {
+                accent: own.accent.map(|accent| match style.direction {
                     Direction::Ltr => accent,
                     Direction::Rtl => width - accent,
                 }),
-                ..Size::plain(width, ink.ascent, ink.descent)
+                ..own
             }
         };
         laid.ink.push(ink(width, Drawn::Text(text.to_owned())));
@@ -523,11 +578,17 @@ impl Engine<'_> {
             decorate(node, &style, content, &edges, (x, y), out);
         }
         for ink in ink {
-            let (text, painted, math) = match ink.drawn {
-                Drawn::Text(text) => (text, true, MathRun::Text),
-                Drawn::Unseen(text) => (text, false, MathRun::Text),
+            let run = |text: String| crate::flow::run_of(&style, text, ink.width);
+            let (run, math) = match ink.drawn {
+                Drawn::Text(text) => (run(text), MathRun::Text),
+                Drawn::Unseen(text) => {
+                    let painted = false;
+                    let run = run(text);
+                    (TextRun { painted, ..run }, MathRun::Text)
+                }
+                Drawn::Grown(text, grown) => self.grown(run(text), grown),
                 Drawn::Rule(height) if ink.width > 0.0 => {
-                    (String::new(), true, MathRun::Rule { height })
+                    (run(String::new()), MathRun::Rule { height })
                 }
                 Drawn::Rule(_) => continue,
             };
@@ -536,11 +597,11 @@ impl Engine<'_> {
                 x: x + ink.x,
                 y: y + ink.y,
                 paragraph_rtl: Some(style.direction == Direction::Rtl),
-                painted: painted && style.visible,
+                painted: run.painted && style.visible,
                 anchor: node.anchor,
                 order: out.stamps,
                 math: Some(math),
-                ..crate::flow::run_of(&style, text, ink.width)
+                ..run
             });
         }
         for kid in kids {
@@ -821,6 +882,7 @@ fn properties(operator: &Operator, form: Form, style: &Consumed) -> Properties {
     };
     Properties {
         stretchy: operator.stretchy.unwrap_or(entry.stretchy),
+        symmetric: operator.symmetric.unwrap_or(entry.symmetric),
         largeop: operator.largeop.unwrap_or(entry.largeop),
         movablelimits: operator.movablelimits.unwrap_or(entry.movablelimits),
         lspace: space(operator.lspace, entry.lspace),

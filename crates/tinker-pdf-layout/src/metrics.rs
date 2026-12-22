@@ -599,13 +599,79 @@ pub struct MathInk {
     pub accent: Option<f64>,
 }
 
+/// A glyph a formula is drawn with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MathGlyph {
+    /// The glyph of a character, which is set as any character is.
+    Char(char),
+    /// One of a face's, most often one no character has.
+    Glyph {
+        /// A character of the face: the one the glyph is drawn for.
+        of: char,
+        /// Its index.
+        id: u16,
+    },
+}
+
+/// How a glyph grows along one axis, by the face it is of.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Growth {
+    /// As the face states: its `MathGlyphConstruction` for the glyph.
+    Stated(Construction),
+    /// Not at all: the face says how others grow, and nothing of this one.
+    Fixed,
+    /// The face says nothing of how any glyph grows, so the glyph is drawn
+    /// larger, or built from the characters MathML Core's B.4 lists for it.
+    Unstated,
+}
+
+/// How a face builds a glyph at larger sizes (5.3), its measures in CSS pixels
+/// at the size asked for.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Construction {
+    /// The ready-made sizes, smallest first: each one's glyph, and its measure
+    /// along the axis (`advanceMeasurement`). The glyph itself, where the face
+    /// lists it among them, is the one that was asked about.
+    pub sizes: Vec<(MathGlyph, f64)>,
+    /// The parts it is built from past those, where it is.
+    pub assembly: Option<Assembly>,
+}
+
+/// The parts a glyph is built from at any size (5.3.1).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Assembly {
+    /// The parts, from left to right or from the bottom to the top.
+    pub parts: Vec<AssemblyPart>,
+    /// The least that two of them overlap.
+    pub min_overlap: f64,
+    /// The italics correction of what they build.
+    pub italic: f64,
+}
+
+/// One part of an [`Assembly`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AssemblyPart {
+    /// The glyph.
+    pub glyph: MathGlyph,
+    /// Its measure along the axis (`fullAdvance`).
+    pub measure: f64,
+    /// How much of its start, the left or the lower end, may lie under the
+    /// part before it.
+    pub start: f64,
+    /// The same of its other end.
+    pub end: f64,
+    /// Whether the part may be repeated, and left out.
+    pub extender: bool,
+}
+
 /// What a formula asks of a face that the text around it does not: MathML
 /// Core's chapter 5, answered in numbers so that nothing here reads a font
 /// (`docs/design/mathml.md`).
 ///
 /// A provider hands one out from [`Metrics::math`]. One that does not lays
 /// formulas out all the same, by its advances and its ascent and descent and
-/// 5.1's fallbacks: every position is this crate's, whoever answers.
+/// 5.1's fallbacks: the choice of a size, the count of an assembly's parts and
+/// every position are this crate's, whoever answers.
 pub trait MathMetrics {
     /// The constants of the first available face of `font`.
     fn constants(&self, font: &FontRequest<'_>) -> MathConstants;
@@ -618,4 +684,18 @@ pub trait MathMetrics {
     /// The ink of `text` set as `font` asks, and, where it is one glyph, its
     /// italics correction and its top accent attachment.
     fn ink(&self, text: &str, font: &FontRequest<'_>) -> MathInk;
+
+    /// The advance and the ink of a glyph.
+    fn glyph(&self, glyph: MathGlyph, font: &FontRequest<'_>) -> (f64, MathInk);
+
+    /// How a glyph grows along `axis`, by the face it is of.
+    fn growth(&self, glyph: MathGlyph, axis: StretchAxis, font: &FontRequest<'_>) -> Growth;
+
+    /// Whether one of the faces a formula's characters are drawn in has `ch`.
+    fn covers(&self, ch: char, font: &FontRequest<'_>) -> bool;
+
+    /// The glyph drawn for `ch` where a formula reads from right to left (UAX
+    /// #9's rule L4): that of its mirror image, or the one its face has for the
+    /// purpose, or its own.
+    fn mirrored(&self, ch: char, font: &FontRequest<'_>) -> MathGlyph;
 }

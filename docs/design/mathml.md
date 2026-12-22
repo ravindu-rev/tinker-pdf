@@ -69,7 +69,7 @@ operators         tinker-pdf-layout  math/operators.rs  the dictionary, B.1's al
 letters           tinker-pdf-layout  math/letters.rs    the italic and the other styles
 the formula       tinker-pdf-layout  math/mod.rs        the elements, a MathNode each
 its layout        tinker-pdf-layout  math/arrange.rs    MathNode in, positioned pieces out
-its notations     tinker-pdf-layout  math/arrange/      fractions and radicals; scripts and limits
+its notations     tinker-pdf-layout  math/arrange/      operators; fractions and radicals; scripts and limits
 its style         tinker-pdf-css     property.rs        the math properties, computed
 its tree          tinker-pdf         epub/mathml.rs     <math> to MathNode, and its sheet
 its face          tinker-pdf         epub/math_face.rs  the seam's answers
@@ -80,11 +80,13 @@ its structure     tinker-pdf         epub/tagging.rs    Formula and the MathML u
 The layout crate reads no font (ruling 8). What a formula asks of a face goes
 through `metrics::MathMetrics`, which `Metrics::math` hands out as
 `Metrics::shaper` hands out the shaper: the constants, a token's width, its ink,
-its italics correction and top accent, and the larger glyphs and the assembly a
-character grows by, all in CSS pixels at the size asked for. The choice of a
-variant, the count of an assembly's extenders and every position are the layout
-crate's, computed from those answers. A provider that has no `MathMetrics` lays
-formulas out by its advances and its ascent and descent.
+its italics correction and top accent, the larger glyphs and the assembly a
+glyph grows by, and the glyph a character's mirror image is, all in CSS pixels at
+the size asked for. A glyph is named by its character, or by its index in the
+face that draws a character (`MathGlyph`). The choice of a variant, the count of
+an assembly's extenders and every position are the layout crate's, computed from
+those answers. A provider that has no `MathMetrics` lays formulas out by its
+advances and its ascent and descent.
 
 ### The tree
 
@@ -170,7 +172,9 @@ figures draw or its own notes state:
 | 3.4.2.3, 3.4.2.4, a script on a base that stretches along the line | `StretchStackGapAboveMin` for the one under it, `StretchStackGapBelowMin` for the one over it, which OpenType describes the other way about | as written |
 | 3.3.1.2, a row's italic correction | the last in-flow child's | an operator's own only where the row is that operator, since its scripts are then set by it and its spaces close the row otherwise |
 | 3.4.3.1, `mmultiscripts`'s width | postscripts widen it with the corrections' signs exchanged, and without the last space | the signs they are placed with, the space counted, so one pair is an `msubsup` as the note says |
-| 5.3.1, an assembly's connectors | every part's connectors bound the overlap, the first part's start and the last's end included | the connectors a joint uses |
+| 3.2.4.3, a stretched operator's share of a formula's intrinsic width | the widest of every size and assembly its glyph has | the width it is drawn at, so that a formula takes as much of a line or a column as it fills |
+| 5.3.1, an assembly's connectors | every part's bound the overlap, the first part's start and the last's end included, and each is at least the least overlap or the assembly is not used | the ones that meet at a joint bound it, and one shorter than the least overlap overlaps by what it has: faces state nought for the outer ends of a fence and for an arrow's shaft |
+| 5.3.2, a grown glyph's top accent attachment | not said | the drawn glyph's own, or half an assembly's width |
 
 ### Operators
 
@@ -192,11 +196,22 @@ embellishes, and its properties are its attributes', then the dictionary's.
   its stack. The glyph drawn is the first of the face's variants that reaches
   the target, else its assembly, each extender repeated until the parts reach
   the target at the least overlap and then overlapped evenly (5.3.1), else the
-  largest variant.
+  largest variant. A radical's sign grows so to what the radical covers.
 - **Large** (`largeop` where `math-style` is `normal`): the first variant at
   least `DisplayOperatorMinHeight` tall, else the largest.
 - An assembly of more than `MAX_MATH_ASSEMBLY_GLYPHS` glyphs stops there,
   short of its target, and is counted.
+- **In a face with no `MathVariants` table**, where 5.3.2's note leaves the
+  construction to the engine: the glyph set larger, or B.4's characters end to
+  end and set smaller, whichever is nearer the size of the text about it, so
+  that the strokes are nearly as thick as the text's, and exactly as large as the
+  target. Along the line only B.4's characters are used, since a glyph set wider
+  is as much taller.
+- **Mirrored** (UAX #9's L4) where the element's direction is right to left:
+  the character's mirror image is what is drawn, grown or not, or, for the ones
+  Unicode gives none — a radical, a summation, an integral — the glyph the face's
+  `rtlm` feature has for it. In a face without one they are drawn as they are
+  from left to right.
 
 ### Faces
 
@@ -207,8 +222,8 @@ serif the build has. A family a book names and does not carry, whose name ends i
 author states otherwise is honoured, as any `font-family` is.
 
 A face with no `MATH` table is laid out by 5.1's fallback constants, from its
-`OS/2` heights and its underline thickness, and an operator with no construction
-of its own is built from B.4's characters where the face has them.
+`OS/2` heights and its underline thickness, and its operators grow by themselves
+or by B.4's characters.
 
 In a build that carries no mathematics face and a book that embeds none, a
 formula is set in the standard 14, whose metrics the font crate carries: an

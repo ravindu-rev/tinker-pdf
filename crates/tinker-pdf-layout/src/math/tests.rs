@@ -4,6 +4,7 @@
 //! counts in, is a pixel.
 
 mod notations;
+mod operators;
 
 use tinker_pdf_css::cascade::ComputedStyle;
 use tinker_pdf_css::property::{
@@ -12,7 +13,10 @@ use tinker_pdf_css::property::{
 };
 
 use super::*;
-use crate::metrics::{FontRequest, MathConstants, MathInk, MathMetrics, Metrics, Vertical};
+use crate::metrics::{
+    Assembly, AssemblyPart, Construction, FontRequest, Growth, MathConstants, MathGlyph, MathInk,
+    MathMetrics, Metrics, StretchAxis, Vertical,
+};
 use crate::{
     layout_with, BoxNode, Budget, Content, Layout, Limits, Options, Refusal, TextRun, Warning,
 };
@@ -21,11 +25,40 @@ use crate::{
 /// seven tenths; `g` and `y` reach a fifth below the baseline; `+` stands from
 /// a tenth of an em to six, and an arrow to four; a large operator's reaches
 /// eight tenths up and three down, and a radical's nine and three. An italic
-/// letter leans a tenth, and an integral a fifth.
+/// letter leans a tenth, and an integral a fifth. A parenthesis is evenly about
+/// the axis, an em tall.
 ///
 /// Its constants are no two alike where a layout could take one for the other,
-/// and each a number of eighteenths of an em.
+/// and each a number of eighteenths of an em, as [`GLYPHS`] are.
+///
+/// It grows as [`Face::growth`] has it: as a mathematics face states it for some
+/// characters, and as a face with no word on it for a few.
 struct Face;
+
+/// The glyphs no character has, by number: how wide each is, how far its ink
+/// reaches above the baseline and below, and how far it leans.
+const GLYPHS: [(u16, [f64; 4]); 14] = [
+    // A parenthesis at two larger sizes, and one that closes.
+    (2, [20.0, 17.0, 7.0, 0.0]),
+    (3, [22.0, 20.0, 10.0, 0.0]),
+    (7, [21.0, 17.0, 7.0, 0.0]),
+    // The foot, the bar and the head of anything tall.
+    (4, [19.0, 8.0, 2.0, 0.0]),
+    (5, [19.0, 6.0, 2.0, 0.0]),
+    (6, [19.0, 9.0, 1.0, 0.0]),
+    // An arrow's shaft and its head.
+    (11, [8.0, 5.0, -3.0, 0.0]),
+    (12, [10.0, 7.0, -1.0, 0.0]),
+    // A sum as tall as a displayed one is asked to be, and one taller, and an
+    // integral that is not.
+    (21, [24.0, 17.0, 8.0, 0.0]),
+    (22, [40.0, 30.0, 10.0, 0.0]),
+    (23, [20.0, 15.0, 8.0, 6.0]),
+    // A radical and a brace over a row, a size up, and a sum that faces left.
+    (31, [20.0, 28.0, 2.0, 0.0]),
+    (32, [30.0, 4.0, 0.0, 0.0]),
+    (33, [17.0, 16.0, 6.0, 0.0]),
+];
 
 impl Metrics for Face {
     fn advance(&self, _: char, font: &FontRequest<'_>) -> f64 {
@@ -110,6 +143,7 @@ impl MathMetrics for Face {
             '\u{2192}' => (0.4, -0.1),
             '\u{2211}' | '\u{222B}' => (0.8, 0.3),
             '\u{221A}' => (0.9, 0.3),
+            '(' | ')' => (13.0 / 18.0, 5.0 / 18.0),
             _ => (0.5, 0.0),
         };
         let mut out = MathInk {
@@ -131,6 +165,103 @@ impl MathMetrics for Face {
             };
         }
         out
+    }
+
+    fn glyph(&self, glyph: MathGlyph, font: &FontRequest<'_>) -> (f64, MathInk) {
+        let id = match glyph {
+            MathGlyph::Char(c) => {
+                let text = c.to_string();
+                return (self.width(&text, font), self.ink(&text, font));
+            }
+            MathGlyph::Glyph { id, .. } => id,
+        };
+        let (_, measures) = GLYPHS
+            .into_iter()
+            .find(|(known, _)| *known == id)
+            .expect("a glyph a construction names");
+        let [advance, ascent, descent, italic] = measures.map(|of| of * font.size / 18.0);
+        let ink = MathInk {
+            ascent,
+            descent,
+            italic,
+            accent: None,
+        };
+        (advance, ink)
+    }
+
+    fn growth(&self, glyph: MathGlyph, axis: StretchAxis, font: &FontRequest<'_>) -> Growth {
+        let MathGlyph::Char(of) = glyph else {
+            return Growth::Fixed;
+        };
+        let units = |eighteenths: f64| eighteenths * font.size / 18.0;
+        let assembly = |parts: &[(u16, f64, (f64, f64), bool)]| Assembly {
+            parts: parts
+                .iter()
+                .map(|&(id, measure, (start, end), extender)| AssemblyPart {
+                    glyph: MathGlyph::Glyph { of, id },
+                    measure: units(measure),
+                    start: units(start),
+                    end: units(end),
+                    extender,
+                })
+                .collect(),
+            min_overlap: units(1.0),
+            italic: 0.0,
+        };
+        // Ends of ten and a bar of eight, that overlap by four at the most.
+        let tall = || {
+            assembly(&[
+                (4, 10.0, (0.0, 4.0), false),
+                (5, 8.0, (6.0, 6.0), true),
+                (6, 10.0, (4.0, 0.0), false),
+            ])
+        };
+        // The sizes, nought for the glyph itself.
+        let (along, sizes, assembly): (_, &[(u16, f64)], _) = match of {
+            '(' => (
+                StretchAxis::Block,
+                &[(0, 18.0), (2, 24.0), (3, 30.0)],
+                Some(tall()),
+            ),
+            ')' => (StretchAxis::Block, &[(7, 24.0)], None),
+            '\u{221A}' => (StretchAxis::Block, &[(31, 30.0)], Some(tall())),
+            '\u{2211}' => (
+                StretchAxis::Block,
+                &[(0, 19.8), (21, 25.0), (22, 40.0)],
+                None,
+            ),
+            '\u{222B}' => (StretchAxis::Block, &[(23, 23.0)], None),
+            '\u{2192}' => {
+                let parts = [(11, 8.0, (0.0, 6.0), true), (12, 10.0, (4.0, 0.0), false)];
+                (StretchAxis::Inline, &[], Some(assembly(&parts)))
+            }
+            '\u{23DE}' => (StretchAxis::Inline, &[(0, 18.0), (32, 30.0)], None),
+            '[' | '\u{27E8}' | '\u{2190}' | '\u{21D0}' => return Growth::Unstated,
+            _ => return Growth::Fixed,
+        };
+        if axis != along {
+            return Growth::Fixed;
+        }
+        let size = |&(id, measure): &(u16, f64)| match id {
+            0 => (glyph, units(measure)),
+            id => (MathGlyph::Glyph { of, id }, units(measure)),
+        };
+        Growth::Stated(Construction {
+            sizes: sizes.iter().map(size).collect(),
+            assembly,
+        })
+    }
+
+    fn covers(&self, ch: char, _: &FontRequest<'_>) -> bool {
+        matches!(ch, '\u{23A1}'..='\u{23A3}' | '\u{2190}' | '\u{23AF}')
+    }
+
+    fn mirrored(&self, ch: char, _: &FontRequest<'_>) -> MathGlyph {
+        match ch {
+            '(' => MathGlyph::Char(')'),
+            '\u{2211}' => MathGlyph::Glyph { of: ch, id: 33 },
+            ch => MathGlyph::Char(ch),
+        }
     }
 }
 

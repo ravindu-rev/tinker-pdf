@@ -41,6 +41,10 @@ pub enum MathLength {
     Percent(f64),
 }
 
+/// The largest a number of a formula is read as, which is past what a page
+/// could show and keeps every position made of it a number.
+const FARTHEST: f64 = 1e9;
+
 impl MathLength {
     /// Reads an attribute's value: a number and a CSS unit or `%`, a bare
     /// zero, or one of the spaces MathML 3 names (2.1.5.2), which books write
@@ -82,7 +86,7 @@ impl MathLength {
         if !digit(number.chars().last()) {
             return None;
         }
-        let number: f64 = number.parse().ok()?;
+        let number = number.parse::<f64>().ok()?.clamp(-FARTHEST, FARTHEST);
         let px = |per: f64| Some(MathLength::Px(number * per));
         match unit.to_ascii_lowercase().as_str() {
             "" => (number == 0.0).then_some(MathLength::Px(0.0)),

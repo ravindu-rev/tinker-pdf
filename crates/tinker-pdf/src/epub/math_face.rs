@@ -13,25 +13,33 @@
 //! in the italic face, and the rest in Symbol. [`dress`] sets it so, and what
 //! it does is what [`BookMetrics`] has measured, by the one function both ask
 //! ([`stretches`]).
+//!
+//! **An operator that has grown** is glyphs of the face that draws its
+//! character, named by that face's table, or characters where the face has no
+//! word on growing; [`grown`] is what the page is drawn from.
 
-use tinker_pdf_css::property::{FontFamily, FontStyle};
+use tinker_pdf_css::property::{FeatureSetting, FontFamily, FontStyle};
 use tinker_pdf_font::base14::Standard14;
 use tinker_pdf_font::cff::Cff;
 use tinker_pdf_font::encoding::BuiltInEncoding;
-use tinker_pdf_font::math_table::{MathConstant as C, MathTable};
+use tinker_pdf_font::math_table::{GrowthAxis, MathConstant as C, MathTable};
 use tinker_pdf_font::outline::{Outline, Segment};
 use tinker_pdf_font::{glyf, Sfnt};
 use tinker_pdf_layout::math::letters::{self, Variant};
+use tinker_pdf_layout::math::operators;
 use tinker_pdf_layout::metrics::{
-    FaceMeasures, FontRequest, MathConstants, MathInk, MathMetrics, PlacedGlyph, Shaper,
-    ShapingContext,
+    Assembly, AssemblyPart, Construction, FaceMeasures, FontRequest, Growth, MathConstants,
+    MathGlyph, MathInk, MathMetrics, PlacedGlyph, Shaper, ShapingContext, StretchAxis,
 };
-use tinker_pdf_layout::TextRun;
+use tinker_pdf_layout::{MathRun, TextRun};
+use tinker_pdf_shape::unicode;
 
 use super::paint::{
     choose, request, shape_with, stand_in, BookMetrics, Chosen, Face, FamilyPlan, Generic,
 };
+use super::read::PX_TO_PT;
 use super::typeface::{EmbeddedFace, FaceSet};
+use crate::shaping::Placed;
 
 /// The family of a run drawn in Symbol ([`dress`]): a name no stylesheet can
 /// write, since CSS reads U+0000 as U+FFFD (`css-syntax-3` 3.3).
@@ -134,8 +142,8 @@ fn like(face: Face, variant: Variant) -> Option<Face> {
     })
 }
 
-/// Gives each run of a formula the face that draws it, on every page of a
-/// chapter: a run with characters no face of its style covers is cut into the
+/// Gives each run of a formula's text the face that draws it, on every page of
+/// a chapter: a run with characters no face of its style covers is cut into the
 /// stretches they are drawn in, each as wide as it was measured. Before
 /// anything else reads a page's runs.
 pub(crate) fn dress(runs: &mut Vec<TextRun>, faces: &FaceSet) {
@@ -146,7 +154,7 @@ pub(crate) fn dress(runs: &mut Vec<TextRun>, faces: &FaceSet) {
     let taken = std::mem::take(runs);
     runs.reserve(taken.len());
     for run in taken {
-        if run.math.is_none() {
+        if run.math != Some(MathRun::Text) {
             runs.push(run);
             continue;
         }
@@ -184,6 +192,82 @@ pub(crate) fn dress(runs: &mut Vec<TextRun>, faces: &FaceSet) {
             runs.push(piece);
         }
     }
+}
+
+/// What draws an operator its own glyph does not ([`MathRun::Grown`]).
+pub(super) enum Grown {
+    /// Glyphs of an embedded face, by its index, each placed from the run's
+    /// origin, in points, and with what it reads as.
+    Glyphs(usize, Vec<Placed>),
+    /// Characters, each a run of its own in the face that has it.
+    Characters(Vec<TextRun>),
+}
+
+/// How `run` is drawn, where it is an operator its own glyph does not draw: in
+/// the face its measures were taken of.
+///
+/// A glyph alone reads as the operator. The parts of an assembly are drawn
+/// inside a span that says it, and each reads as the piece of it Unicode names,
+/// where it is that piece's glyph, for a reader that asks the glyphs.
+pub(super) fn grown(run: &TextRun, faces: &FaceSet) -> Option<Grown> {
+    let Some(MathRun::Grown { parts, .. }) = &run.math else {
+        return None;
+    };
+    let font = request(run);
+    let metrics = BookMetrics::with(faces);
+    let mut glyphs: Vec<Placed> = Vec::new();
+    let mut drawn_for = None;
+    let mut characters: Vec<TextRun> = Vec::new();
+    for part in parts {
+        match part.glyph {
+            MathGlyph::Glyph { of, id } => {
+                drawn_for = Some(of);
+                glyphs.push(Placed {
+                    id,
+                    text: run.text.clone(),
+                    x: part.x * PX_TO_PT,
+                    rise: -part.y * PX_TO_PT,
+                    inserted: false,
+                    cluster: 0,
+                });
+            }
+            MathGlyph::Char(c) => {
+                let text = c.to_string();
+                characters.push(TextRun {
+                    x: run.x + part.x,
+                    y: run.y + part.y,
+                    width: metrics.width(&text, &font),
+                    text,
+                    math: Some(MathRun::Text),
+                    ..run.clone()
+                });
+            }
+        }
+    }
+    let face = drawn_for.map(|of| (of, choose(faces, &font, Some(of))));
+    let Some((of, Chosen::Embedded(index))) = face else {
+        dress(&mut characters, faces);
+        return Some(Grown::Characters(characters));
+    };
+    let sfnt = faces
+        .face(index)
+        .and_then(|face| Sfnt::parse(&face.program));
+    if let (Some(sfnt), Some(pieces), 2..) = (sfnt, operators::pieces(of), glyphs.len()) {
+        let named = [
+            Some(pieces.start),
+            Some(pieces.extender),
+            pieces.middle,
+            pieces.end,
+        ]
+        .map(|piece| piece.and_then(|c| Some((sfnt.glyph_for_char(c)?, c))));
+        for glyph in &mut glyphs {
+            let piece = named.iter().flatten().find(|(id, _)| *id == glyph.id);
+            if let Some((_, c)) = piece {
+                glyph.text = c.to_string();
+            }
+        }
+    }
+    Some(Grown::Glyphs(index, glyphs))
 }
 
 /// The spacing a run's style adds to `text`, as layout measured it.
@@ -252,6 +336,14 @@ impl BookMetrics<'_> {
                 italic: false,
             }),
             Chosen::Standard(face) => Err(face),
+        }
+    }
+
+    /// The embedded face that draws `ch`, where one does.
+    fn face_of(&self, ch: char, font: &FontRequest<'_>) -> Option<&EmbeddedFace> {
+        match choose(self.faces(), font, Some(ch)) {
+            Chosen::Embedded(index) => self.faces().face(index),
+            Chosen::Standard(_) => None,
         }
     }
 }
@@ -365,6 +457,130 @@ impl MathMetrics for BookMetrics<'_> {
             .iter()
             .map(|stretch| self.advance_of(stretch, font))
             .sum()
+    }
+
+    fn glyph(&self, glyph: MathGlyph, font: &FontRequest<'_>) -> (f64, MathInk) {
+        let (of, id) = match glyph {
+            MathGlyph::Char(c) => {
+                let mut text = [0; 4];
+                let text = c.encode_utf8(&mut text);
+                return (self.width(text, font), self.ink(text, font));
+            }
+            MathGlyph::Glyph { of, id } => (of, id),
+        };
+        let face = self.face_of(of, font);
+        let Some(sfnt) = face.and_then(|face| Sfnt::parse(&face.program)) else {
+            return (0.0, MathInk::default());
+        };
+        let scale = font.size / f64::from(sfnt.units_per_em.max(1));
+        let (low, high) = Boxes::of(&sfnt).vertical(id).unwrap_or_default();
+        let table = MathTable::of(&sfnt);
+        let units = |value: Option<i16>| value.map(|units| f64::from(units) * scale);
+        let ink = MathInk {
+            ascent: high * scale,
+            descent: -low * scale,
+            italic: units(table.and_then(|table| table.italics_correction(id))).unwrap_or(0.0),
+            accent: units(table.and_then(|table| table.top_accent_attachment(id))),
+        };
+        (f64::from(sfnt.advance(id).unwrap_or(0)) * scale, ink)
+    }
+
+    fn growth(&self, glyph: MathGlyph, axis: StretchAxis, font: &FontRequest<'_>) -> Growth {
+        let (MathGlyph::Char(of) | MathGlyph::Glyph { of, .. }) = glyph;
+        let face = self.face_of(of, font);
+        let Some(sfnt) = face.and_then(|face| Sfnt::parse(&face.program)) else {
+            return Growth::Unstated;
+        };
+        let Some((table, least)) =
+            MathTable::of(&sfnt).and_then(|table| Some((table, table.min_connector_overlap()?)))
+        else {
+            return Growth::Unstated;
+        };
+        let own = match glyph {
+            MathGlyph::Char(c) => sfnt.glyph_for_char(c),
+            MathGlyph::Glyph { id, .. } => Some(id),
+        };
+        let axis = match axis {
+            StretchAxis::Inline => GrowthAxis::Horizontal,
+            StretchAxis::Block => GrowthAxis::Vertical,
+        };
+        let Some(construction) = own.and_then(|own| table.construction(own, axis)) else {
+            return Growth::Fixed;
+        };
+        let scale = font.size / f64::from(sfnt.units_per_em.max(1));
+        let units = |units: u16| f64::from(units) * scale;
+        let size = |id: u16| {
+            if Some(id) == own {
+                glyph
+            } else {
+                MathGlyph::Glyph { of, id }
+            }
+        };
+        Growth::Stated(Construction {
+            sizes: construction
+                .variants()
+                .map(|variant| (size(variant.glyph), units(variant.advance)))
+                .collect(),
+            assembly: construction.assembly().map(|assembly| Assembly {
+                parts: assembly
+                    .parts()
+                    .map(|part| AssemblyPart {
+                        glyph: MathGlyph::Glyph { of, id: part.glyph },
+                        measure: units(part.full_advance),
+                        start: units(part.start_connector),
+                        end: units(part.end_connector),
+                        extender: part.extender,
+                    })
+                    .collect(),
+                min_overlap: units(least),
+                italic: f64::from(assembly.italics_correction()) * scale,
+            }),
+        })
+    }
+
+    fn covers(&self, ch: char, font: &FontRequest<'_>) -> bool {
+        stretches(self.faces(), font, ch.encode_utf8(&mut [0; 4]))
+            .iter()
+            .all(|stretch| match stretch.dress {
+                Dress::Like(_) | Dress::Symbol => true,
+                Dress::Asked(Chosen::Standard(face)) => face.covers(ch),
+                Dress::Asked(Chosen::Embedded(index)) => self
+                    .faces()
+                    .face(index)
+                    .and_then(|face| Sfnt::parse(&face.program))
+                    .and_then(|sfnt| sfnt.glyph_for_char(ch))
+                    .is_some_and(|glyph| glyph != 0),
+            })
+    }
+
+    fn mirrored(&self, ch: char, font: &FontRequest<'_>) -> MathGlyph {
+        if let Some(image) = unicode::mirrored(ch) {
+            return MathGlyph::Char(image);
+        }
+        // `rtlm` is for the characters that leaves: a radical, a summation, an
+        // integral.
+        let own = MathGlyph::Char(ch);
+        let Some(face) = self.face_of(ch, font) else {
+            return own;
+        };
+        let asked = FontRequest {
+            features: &[FeatureSetting {
+                tag: *b"rtlm",
+                value: 1,
+            }],
+            ..*font
+        };
+        let known = Sfnt::parse(&face.program).and_then(|sfnt| sfnt.glyph_for_char(ch));
+        match shape_with(face, ch.encode_utf8(&mut [0; 4]), &asked, false) {
+            Some(shaped) => match shaped.glyphs.as_slice() {
+                [only] if known.is_some_and(|known| known != only.glyph) => MathGlyph::Glyph {
+                    of: ch,
+                    id: only.glyph,
+                },
+                _ => own,
+            },
+            None => own,
+        }
     }
 }
 
@@ -773,6 +989,73 @@ mod tests {
             x += run.width;
         }
         assert!((x - whole.x - whole.width).abs() < 1e-9);
+    }
+
+    /// A tall fence in a face with no word on growing: its pieces in Symbol, by
+    /// `Symbol.afm`'s boxes (`parenleftbt` −293 to 926, `parenleftex` −85 to
+    /// 925, `parenlefttp` −293 to 926), each standing on the last and all of
+    /// them as tall as what they stand beside, about its axis.
+    #[cfg(not(feature = "fallback-math"))]
+    #[test]
+    fn a_tall_fence_is_built_from_symbols_pieces() {
+        let styled = |display: Display| {
+            let mut style = ComputedStyle::initial();
+            style.display = display;
+            style.font_size = 100.0;
+            style
+        };
+        let element = |name: &str, text: &str, stated: &'static [(&str, &str)]| {
+            let of = |name: &str| {
+                let mut stated = stated.iter();
+                stated
+                    .find(|(own, _)| *own == name)
+                    .map(|(_, value)| *value)
+            };
+            let element = MathElement::read(name, of, text, None);
+            MathNode::new(element, styled(Display::InlineMath), Vec::new())
+        };
+        let strut: &[_] = &[("width", "10px"), ("height", "500px"), ("depth", "0px")];
+        let children = vec![
+            element("mo", "(", &[]).into(),
+            element("mspace", "", strut).into(),
+            element("mn", "1", &[]).into(),
+        ];
+        let row = MathElement::read("math", |_| None, "", None);
+        let tree = BoxNode::math(MathNode::new(row, styled(Display::Math), children));
+        let faces = FaceSet::new();
+        let metrics = BookMetrics::with(&faces);
+        let options = Options::new(1000.0, 1000.0);
+        let laid = layout(&tree, &metrics, &options, &Limits::DEFAULT).expect("a layout");
+        let [run, one] = laid.pages[0].runs.as_slice() else {
+            panic!("a fence and a figure");
+        };
+        assert_eq!((run.text.as_str(), one.text.as_str()), ("(", "1"));
+        let Some(Grown::Characters(pieces)) = grown(run, &faces) else {
+            panic!("it is built of characters: {run:?}");
+        };
+        let said: String = pieces.iter().map(|piece| piece.text.as_str()).collect();
+        let bars = said.chars().count() - 2;
+        let expected = format!("\u{239D}{}\u{239B}", "\u{239C}".repeat(bars));
+        assert_eq!(said, expected, "from the foot up");
+        assert!(pieces.iter().all(is_symbol));
+
+        // The strut is 500 over a baseline the axis is 22.5 above, so the fence
+        // is 955 tall and its middle is on the axis.
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
+        let mut top = one.y + 455.0;
+        for piece in &pieces {
+            let (high, low) = if piece.text == "\u{239C}" {
+                (925.0, 85.0)
+            } else {
+                (926.0, 293.0)
+            };
+            let unit = piece.font_size / 1000.0;
+            let foot = piece.y + low * unit;
+            assert!(near(foot, top), "{piece:?} stands on {top}");
+            assert!(near(piece.x, run.x));
+            top = piece.y - high * unit;
+        }
+        assert!(near(top, one.y - 500.0), "the top is at {top}");
     }
 
     /// 5.1's constants of a face with no `MATH` table, over what Times-Roman

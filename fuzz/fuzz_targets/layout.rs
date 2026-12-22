@@ -66,10 +66,14 @@ use tinker_pdf_css::property::{
     PageBreak, PageBreakInside, Sides, Size,
     TextAlign, TextTransform, UnicodeBidi, Visibility, WhiteSpace, WordBreak,
 };
+use tinker_pdf_layout::limits::MAX_MATH_ASSEMBLY_GLYPHS;
 use tinker_pdf_layout::math::{MathChild, MathElement, MathNode, Operator};
-use tinker_pdf_layout::metrics::FixedPitch;
+use tinker_pdf_layout::metrics::{
+    Assembly, AssemblyPart, Construction, FaceMeasures, FixedPitch, FontRequest, Growth,
+    MathConstants, MathGlyph, MathInk, MathMetrics, Metrics, StretchAxis, Vertical,
+};
 use tinker_pdf_layout::uax14::{self, opportunities, Tailoring};
-use tinker_pdf_layout::{layout_with, BoxNode, Budget, Content, Limits, Options};
+use tinker_pdf_layout::{layout_with, BoxNode, Budget, Content, Limits, MathRun, Options};
 
 /// The alphabet the generator writes text out of.
 ///
@@ -488,6 +492,141 @@ fn expected_of(element: &MathNode, out: &mut String) {
     }
 }
 
+/// [`FixedPitch`], and where there are bytes for it a face with a word on how
+/// its glyphs grow, made of the input's own: sizes in no order, parts whose
+/// connectors are longer than they are, an assembly that repeating does not
+/// lengthen, whatever a damaged table states.
+struct Face<'a> {
+    plain: FixedPitch,
+    grows_by: &'a [u8],
+}
+
+impl Face<'_> {
+    /// From the last byte back, which the tree is made of last.
+    fn byte(&self, at: usize) -> u8 {
+        let last = self.grows_by.len() - 1;
+        self.grows_by[last - at % self.grows_by.len()]
+    }
+
+    /// Up to four ems.
+    fn length(&self, at: usize, font: &FontRequest<'_>) -> f64 {
+        f64::from(self.byte(at)) * font.size / 64.0
+    }
+}
+
+impl Metrics for Face<'_> {
+    fn advance(&self, ch: char, font: &FontRequest<'_>) -> f64 {
+        self.plain.advance(ch, font)
+    }
+
+    fn vertical(&self, font: &FontRequest<'_>) -> Vertical {
+        self.plain.vertical(font)
+    }
+
+    fn math(&self) -> Option<&dyn MathMetrics> {
+        (!self.grows_by.is_empty()).then_some(self)
+    }
+}
+
+impl MathMetrics for Face<'_> {
+    fn constants(&self, font: &FontRequest<'_>) -> MathConstants {
+        let em = font.size;
+        MathConstants {
+            display_operator_min_height: self.length(0, font),
+            ..MathConstants::fallback(&FaceMeasures {
+                em,
+                x_height: em * 0.5,
+                rule: em * 0.05,
+                subscript_offset: em * 0.15,
+                superscript_offset: em * 0.35,
+            })
+        }
+    }
+
+    fn width(&self, text: &str, font: &FontRequest<'_>) -> f64 {
+        self.measure(text, font)
+    }
+
+    fn ink(&self, text: &str, font: &FontRequest<'_>) -> MathInk {
+        let line = self.vertical(font);
+        MathInk {
+            ascent: line.ascent,
+            descent: line.descent,
+            italic: self.length(text.len(), font),
+            accent: None,
+        }
+    }
+
+    fn glyph(&self, glyph: MathGlyph, font: &FontRequest<'_>) -> (f64, MathInk) {
+        match glyph {
+            MathGlyph::Char(c) => {
+                let mut text = [0; 4];
+                let text = c.encode_utf8(&mut text);
+                (self.width(text, font), self.ink(text, font))
+            }
+            MathGlyph::Glyph { id, .. } => {
+                let at = usize::from(id);
+                let ink = MathInk {
+                    ascent: self.length(at + 1, font),
+                    descent: self.length(at + 2, font) - font.size,
+                    italic: self.length(at + 3, font),
+                    accent: (self.byte(at) & 1 != 0).then(|| self.length(at + 4, font)),
+                };
+                (self.length(at, font), ink)
+            }
+        }
+    }
+
+    fn growth(&self, glyph: MathGlyph, axis: StretchAxis, font: &FontRequest<'_>) -> Growth {
+        let MathGlyph::Char(of) = glyph else {
+            return Growth::Fixed;
+        };
+        let at = of as usize + usize::from(axis == StretchAxis::Block);
+        let shape = self.byte(at);
+        let glyph = |n: u8| MathGlyph::Glyph {
+            of,
+            id: u16::from(n),
+        };
+        match shape & 3 {
+            0 => return Growth::Unstated,
+            1 => return Growth::Fixed,
+            _ => {}
+        }
+        let parts = usize::from(shape >> 5);
+        Growth::Stated(Construction {
+            sizes: (0..usize::from((shape >> 2) & 3))
+                .map(|n| (glyph(self.byte(at + n)), self.length(at + n + 1, font)))
+                .collect(),
+            assembly: (parts > 0).then(|| Assembly {
+                parts: (0..parts)
+                    .map(|n| at + n * 5)
+                    .map(|at| AssemblyPart {
+                        glyph: glyph(self.byte(at)),
+                        measure: self.length(at + 1, font),
+                        start: self.length(at + 2, font),
+                        end: self.length(at + 3, font),
+                        extender: self.byte(at + 4) & 1 != 0,
+                    })
+                    .collect(),
+                min_overlap: self.length(at + 9, font),
+                italic: self.length(at + 10, font),
+            }),
+        })
+    }
+
+    fn covers(&self, ch: char, _: &FontRequest<'_>) -> bool {
+        self.byte(ch as usize) & 1 != 0
+    }
+
+    fn mirrored(&self, ch: char, _: &FontRequest<'_>) -> MathGlyph {
+        match self.byte(ch as usize) & 3 {
+            0 => MathGlyph::Char(ch),
+            1 => MathGlyph::Char(')'),
+            _ => MathGlyph::Glyph { of: ch, id: 9 },
+        }
+    }
+}
+
 // **Two control bytes, not one, and that is milestone 13's correction.**
 //
 // This target took one byte and read five two-bit fields out of it. Five
@@ -559,7 +698,15 @@ fuzz_target!(|data: &[u8]| {
     };
     let tree = node(&mut bytes, 0);
     let options = Options::new(width, height);
-    let metrics = FixedPitch::COURIER;
+    let metrics = Face {
+        plain: FixedPitch::COURIER,
+        // The next bit, where there are formulas.
+        grows_by: if bytes.formulas && more & 16 != 0 {
+            body
+        } else {
+            &[]
+        },
+    };
 
     let mut budget = Budget::new(&limits);
     let Ok(laid) = layout_with(&tree, &metrics, &options, &limits, &mut budget) else {
@@ -607,6 +754,16 @@ fuzz_target!(|data: &[u8]| {
             assert!(run.y.is_finite(), "a run's y is not finite");
             assert!(run.width.is_finite(), "a run's width is not finite");
             assert!(run.font_size.is_finite() && run.font_size > 0.0);
+            if let Some(MathRun::Grown {
+                parts,
+                ascent,
+                descent,
+            }) = &run.math
+            {
+                assert!(ascent.is_finite() && descent.is_finite());
+                assert!((1..=MAX_MATH_ASSEMBLY_GLYPHS).contains(&parts.len()));
+                assert!(parts.iter().all(|part| part.x.is_finite() && part.y.is_finite()));
+            }
         }
         for fragment in &page.boxes {
             assert!(fragment.x.is_finite() && fragment.y.is_finite());
