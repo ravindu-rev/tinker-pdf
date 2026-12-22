@@ -160,8 +160,6 @@ fn parted(base: &(Spot, Spot), path: Vec<PathStep>) -> Difference {
 
 /// A view that can say what a stream's stored bytes are.
 pub(crate) trait Stored: Resolve {
-    /// Whether `r` is a stream.
-    fn is_stream(&self, r: ObjRef) -> bool;
     /// `r`'s data, decrypted and still encoded as its `/Filter` says; `None`
     /// where it is no stream or cannot be read.
     fn stored(&self, r: ObjRef) -> Option<Vec<u8>>;
@@ -172,10 +170,6 @@ pub(crate) trait Stored: Resolve {
 }
 
 impl Stored for CosDocument {
-    fn is_stream(&self, r: ObjRef) -> bool {
-        CosDocument::get(self, r).is_ok_and(|object| object.as_stream().is_some())
-    }
-
     fn stored(&self, r: ObjRef) -> Option<Vec<u8>> {
         self.stream_raw(r).ok()
     }

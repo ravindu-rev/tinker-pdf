@@ -6,10 +6,14 @@ use crate::resolve::Resolve;
 
 use super::border::Border;
 use super::cloud::Cloud;
-use super::entries::{color_of, drawn_rect, name_of, numbers_of, points_of, Entry, Malformed};
-use super::line::{ending, leaving, Ending};
-use super::paint::{boxed, op, set_up, Paint, Point};
+use super::entries::{
+    border_width, color_of, drawn_rect, name_of, numbers_of, points_of, Entry, Malformed,
+};
+use super::extent::{painted, Extent};
+use super::line::{ending, Ending};
+use super::paint::{boxed, op, set_up, Paint};
 use super::text::{default_appearance, has_words, size_for, Quadding, Setting};
+use super::track::Track;
 use super::typeface::{Line, Typeface};
 use super::Look;
 
@@ -107,12 +111,12 @@ pub(super) fn free_text(
         }
     };
     if paint.strokes() {
-        if let Some((points, kind)) = &callout {
+        if let Some((track, kind)) = &callout {
             let ending_paint = Paint {
                 fill: interior,
                 ..paint
             };
-            draw_callout(points, *kind, &ending_paint, dashed, out);
+            draw_callout(track, *kind, &ending_paint, dashed, out);
         }
     }
 
@@ -176,7 +180,7 @@ impl Intent {
 ///
 /// [`Malformed`]: a `/CL` that is not four or six finite numbers, and an `/LE`
 /// that is not a name Table 176 lists.
-fn callout_of(doc: &dyn Resolve, annotation: &Dict) -> Entry<(Vec<Point>, Ending)> {
+fn callout_of(doc: &dyn Resolve, annotation: &Dict) -> Entry<(Track, Ending)> {
     let Some(numbers) = numbers_of(doc, annotation, b"CL")? else {
         return Ok(None);
     };
@@ -187,25 +191,17 @@ fn callout_of(doc: &dyn Resolve, annotation: &Dict) -> Entry<(Vec<Point>, Ending
         None => Ending::None,
         Some(name) => Ending::from_name(&name).ok_or(Malformed)?,
     };
-    Ok(Some((points_of(&numbers)?, kind)))
+    Ok(Track::through(&points_of(&numbers)?).map(|track| (track, kind)))
 }
 
-/// Strokes a callout's points as the border is stroked, and draws its
-/// ending, filled with `paint`'s fill, at the first. A callout whose points
-/// all coincide has no direction to draw in, and draws nothing.
-fn draw_callout(points: &[Point], kind: Ending, paint: &Paint, dashed: bool, out: &mut Vec<u8>) {
-    let (Some(&first), Some(start)) = (
-        points.first(),
-        points
-            .first()
-            .and_then(|p| leaving(*p, points.iter().copied())),
-    ) else {
+/// Strokes a callout as the border is stroked, and draws its ending, filled with
+/// `paint`'s fill, at its first point. A callout whose points all coincide has no
+/// direction to draw in, and draws nothing.
+fn draw_callout(track: &Track, kind: Ending, paint: &Paint, dashed: bool, out: &mut Vec<u8>) {
+    let Some(start) = track.leaves() else {
         return;
     };
-    op(out, &[first.0, first.1], b"m");
-    for (x, y) in points.iter().skip(1) {
-        op(out, &[*x, *y], b"l");
-    }
+    track.write(out);
     out.extend_from_slice(b"S\n");
     if dashed {
         out.extend_from_slice(b"[] 0 d\n");
@@ -213,5 +209,28 @@ fn draw_callout(points: &[Point], kind: Ending, paint: &Paint, dashed: bool, out
     if let Some(fill) = paint.fill.filter(|_| kind.is_closed()) {
         op(out, &fill, b"rg");
     }
-    ending(out, kind, first, (-start.0, -start.1), start, paint);
+    ending(out, kind, track.start(), (-start.0, -start.1), start, paint);
+}
+
+/// How far a free text's callout goes: its line and its ending, without the box.
+///
+/// `None` for a text box and a typewriter's text, which have none, for one with
+/// nothing to stroke it with, and for an entry that is malformed.
+pub(super) fn callout_extent(doc: &dyn Resolve, annotation: &Dict) -> Option<Extent> {
+    if Intent::of(doc, annotation).ok()? != Intent::Callout {
+        return None;
+    }
+    let (track, kind) = callout_of(doc, annotation).ok()??;
+    let paint = Paint {
+        stroke: Some([0.0; 3]),
+        fill: color_of(doc, annotation, b"IC").ok()?,
+        width: border_width(doc, annotation).ok()?,
+    };
+    if !paint.strokes() {
+        return None;
+    }
+    let mut out = Vec::new();
+    op(&mut out, &[paint.width], b"w");
+    draw_callout(&track, kind, &paint, false, &mut out);
+    Some(painted(&out))
 }

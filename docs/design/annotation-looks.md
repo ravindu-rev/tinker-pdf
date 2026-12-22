@@ -46,6 +46,12 @@ coordinates and nothing outside `/Rect` shows. A look's size is `/Rect`'s: a
 picture is drawn in the largest square that fits, centred, and called *the
 square* below; its side is divided into 24 units, `u`, from the lower left.
 
+An annotation that its own points place — a line, a polygon, a polyline, ink, a text
+markup, a redaction's regions — is made without a `/Rect`, and is given the one that
+holds what its look paints: every path as far as its stroke reaches, joins and
+endings and all, out to the hundredth of a unit, and a unit more on every side. A
+callout's `/Rect` is widened by the same rule to hold its line, and its `/RD` as much.
+
 **The colour.** `/C` is what 12.5.2 says it is, the background of the
 annotation's icon: the body of an icon is filled with it. An absent `/C` takes
 the default each look states. An empty one is 12.5.2's transparent: the body is
@@ -399,7 +405,8 @@ other disc.
   no cloud, and the border is straight; one outside 0 to 2 is taken as the nearer
   of them.
 - **The outline** is the shape's own — `/Rect` less `/RD` for a square and a text
-  box, the ellipse inside that for a circle, the vertices for a polygon — with
+  box, the ellipse inside that for a circle, the vertices for a polygon, or the
+  lines of its `/Path` and each of that one's curves as thirty-two — with
   each corner of it, and of a circle's box, brought inside `/Rect` by a disc's
   radius and half the border's width, so that no scallop is cut off.
 - **The points** are at each corner, and evenly between one and the next, as few

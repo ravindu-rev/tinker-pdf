@@ -153,7 +153,8 @@ impl std::error::Error for AttachError {}
 /// a date whose zone is unknown. A document declaring less than 2.0 gets the
 /// closing apostrophe ISO 32000-1 wrote (`+HH'mm'`); 2.0 dropped it, and the
 /// reader here accepts both.
-pub(crate) fn pdf_date(date: &Date, version: (u8, u8)) -> Option<String> {
+#[must_use]
+pub fn pdf_date(date: &Date, version: (u8, u8)) -> Option<String> {
     let in_range = (0..=9999).contains(&date.year)
         && (1..=12).contains(&date.month)
         && (1..=31).contains(&date.day)
@@ -188,7 +189,8 @@ pub(crate) fn pdf_date(date: &Date, version: (u8, u8)) -> Option<String> {
 /// `/F` beside `/UF` (7.11.3): the file name in bytes a pre-1.7 reader takes,
 /// which is the name itself when it is printable ASCII and the name with every
 /// other character replaced by `_` when it is not. `/UF` carries the real one.
-fn byte_file_name(name: &str) -> Vec<u8> {
+#[must_use]
+pub fn byte_file_name(name: &str) -> Vec<u8> {
     name.chars()
         .map(|c| match u8::try_from(c) {
             Ok(b) if (0x20..0x7f).contains(&b) => b,

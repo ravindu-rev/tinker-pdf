@@ -6,12 +6,14 @@ use crate::pages::Rect;
 use crate::resolve::Resolve;
 
 use super::caption::Caption;
-use super::cloud::Cloud;
+use super::cloud::{self, Cloud};
 use super::entries::{
     border_width, color_of, number_of, numbers_in, numbers_of, points_of, stroke_color_of,
     Malformed,
 };
+use super::extent::{painted, Extent};
 use super::paint::{circle, op, set_up, unit, Paint, Point};
+use super::track::Track;
 use super::Look;
 
 /// `tan 30°`, the half-angle of an arrowhead, written out so that drawing one
@@ -290,6 +292,18 @@ pub(super) fn line(doc: &dyn Resolve, annotation: &Dict, look: &mut Look) -> Opt
     Some(())
 }
 
+/// How far a line goes: its two points and what is drawn of it.
+pub(super) fn line_extent(doc: &dyn Resolve, annotation: &Dict) -> Option<Extent> {
+    let ends = points_of(&numbers_of(doc, annotation, b"L").ok()??).ok()?;
+    let mut extent = Extent::of(ends);
+    let mut look = Look::default();
+    if line(doc, annotation, &mut look).is_some() {
+        extent.join(painted(&look.out));
+        extent.join(Extent::of(look.lettered));
+    }
+    Some(extent)
+}
+
 /// What is left of a line, `length` long in the direction `along`, outside a gap
 /// given by how far from its start it begins and ends: all of it where there is
 /// none or it is off the line's ends.
@@ -310,24 +324,31 @@ fn outside(
     before.into_iter().chain(after)
 }
 
-/// The direction a path leaves `from` by: towards the first of `rest` that
-/// is not `from` itself, so a vertex written twice does not turn an ending
-/// to face nowhere. `None` when every point is `from`.
-pub(super) fn leaving(from: Point, rest: impl Iterator<Item = Point>) -> Option<Point> {
-    rest.filter_map(|(x, y)| unit(x - from.0, y - from.1))
-        .next()
+/// The path a polygon or a polyline follows: its `/Path` (ISO 32000-2), where it
+/// has one, "in which case" its `/Vertices` "shall be ignored", and its
+/// `/Vertices` joined by straight lines where it has none. `None` where it has
+/// neither.
+///
+/// [`Malformed`]: a `/Path` [`Track::of_path`] refuses, and `/Vertices` that are not
+/// an even count of finite numbers.
+pub(super) fn track_of(doc: &dyn Resolve, annotation: &Dict) -> Result<Option<Track>, Malformed> {
+    if let Some(track) = Track::of_path(doc, annotation)? {
+        return Ok(Some(track));
+    }
+    let vertices = numbers_of(doc, annotation, b"Vertices")?.unwrap_or_default();
+    Ok(Track::through(&points_of(&vertices)?))
 }
 
-/// A polygon or a polyline (12.5.6.9): `/Vertices` joined by straight
-/// lines in `/C` at the `/BS` width and dash — closed and filled with
-/// `/IC` for a polygon, in a cloud where `/BE` says so; open for a polyline, with `/LE`'s endings at its
-/// first and last vertex and `/IC` filling only the closed ones (Table 178:
-/// "the polygon's (or polyline's line endings)").
+/// A polygon or a polyline (12.5.6.9): its path ([`track_of`]) in `/C` at the
+/// `/BS` width and dash — closed and filled with `/IC` for a polygon, in a cloud
+/// where `/BE` says so; open for a polyline, with `/LE`'s endings where it starts
+/// and ends and `/IC` filling only the closed ones (Table 178: "the polygon's (or
+/// polyline's line endings)").
 ///
 /// An absent `/C` strokes black, as a line's does — the outline is what a
-/// polygon is, where a square's border is optional. Fewer than two
-/// distinct vertices join nothing, and draw nothing; `/Vertices` that are
-/// not an even count of finite numbers decline the shape ([`Malformed`]).
+/// polygon is, where a square's border is optional. A path that goes nowhere —
+/// fewer than two distinct vertices — draws nothing, and a malformed one declines
+/// the shape.
 pub(super) fn polygon(
     doc: &dyn Resolve,
     annotation: &Dict,
@@ -335,9 +356,8 @@ pub(super) fn polygon(
     out: &mut Vec<u8>,
     closed: bool,
 ) -> Option<()> {
-    let points = points_of(&numbers_of(doc, annotation, b"Vertices").ok()??).ok()?;
-    let (&first, &last) = (points.first()?, points.last()?);
-    let start = leaving(first, points.iter().copied())?;
+    let track = track_of(doc, annotation).ok()??;
+    let start = track.leaves()?;
     let paint = Paint {
         stroke: stroke_color_of(doc, annotation).ok()?,
         fill: color_of(doc, annotation, b"IC").ok()?,
@@ -367,15 +387,12 @@ pub(super) fn polygon(
 
     let dashed = set_up(doc, annotation, &paint, out)?;
     if let Some(cloud) = cloud {
-        cloud.polygon(out, &points);
+        cloud.track(out, &track);
         out.extend_from_slice(painter);
         return Some(());
     }
     if closed || paint.strokes() {
-        op(out, &[first.0, first.1], b"m");
-        for (x, y) in points.iter().skip(1) {
-            op(out, &[*x, *y], b"l");
-        }
+        track.write(out);
         if closed {
             out.extend_from_slice(b"h\n");
         }
@@ -387,13 +404,37 @@ pub(super) fn polygon(
     if dashed {
         out.extend_from_slice(b"[] 0 d\n");
     }
-    // The last segment's direction, from the last distinct vertex before
-    // the end to the end.
-    let (bx, by) = leaving(last, points.iter().rev().copied())?;
-    let end = (-bx, -by);
-    ending(out, first_end, first, (-start.0, -start.1), start, &paint);
-    ending(out, last_end, last, end, end, &paint);
+    let end = track.arrives()?;
+    ending(
+        out,
+        first_end,
+        track.start(),
+        (-start.0, -start.1),
+        start,
+        &paint,
+    );
+    ending(out, last_end, track.end(), end, end, &paint);
     Some(())
+}
+
+/// How far a polygon or a polyline goes: the points of its path and what is drawn
+/// of it, and round a polygon the cloud its border is.
+pub(super) fn polygon_extent(doc: &dyn Resolve, annotation: &Dict, closed: bool) -> Option<Extent> {
+    let track = track_of(doc, annotation).ok()??;
+    if closed {
+        let width = border_width(doc, annotation).ok()?;
+        if let Some(room) = cloud::room(doc, annotation, &track, width).ok()? {
+            return Some(room);
+        }
+    }
+    let mut out = Vec::new();
+    let mut extent = Extent::of(track.outline().0);
+    // The rectangle is a cloud's alone.
+    let anywhere = extent.rect()?;
+    if polygon(doc, annotation, anywhere, &mut out, closed).is_some() {
+        extent.join(painted(&out));
+    }
+    Some(extent)
 }
 
 /// `/InkList` (12.5.6.13 Table 182): one path per element, each an array of
@@ -426,8 +467,8 @@ pub(super) fn ink_paths(doc: &dyn Resolve, dict: &Dict) -> Result<Vec<Vec<Point>
     Ok(paths)
 }
 
-/// An ink annotation (12.5.6.13): each of `/InkList`'s paths stroked in
-/// `/C` at the `/BS` width and dash.
+/// An ink annotation (12.5.6.13): each of `/InkList`'s paths, or ISO 32000-2's
+/// `/Path` in the place of them all, stroked in `/C` at the `/BS` width and dash.
 ///
 /// Table 182 leaves how the points are joined to the implementation —
 /// "straight lines or curves" — and this joins them with straight lines,
@@ -435,7 +476,7 @@ pub(super) fn ink_paths(doc: &dyn Resolve, dict: &Dict) -> Result<Vec<Vec<Point>
 /// joins, the shape a pen leaves; a path of one point is a dot. An absent
 /// `/C` strokes black, as a line's does.
 pub(super) fn ink(doc: &dyn Resolve, annotation: &Dict, out: &mut Vec<u8>) -> Option<()> {
-    let paths = ink_paths(doc, annotation).ok()?;
+    let paths = scrawl(doc, annotation).ok()?;
     let paint = Paint {
         stroke: stroke_color_of(doc, annotation).ok()?,
         fill: None,
@@ -447,19 +488,38 @@ pub(super) fn ink(doc: &dyn Resolve, annotation: &Dict, out: &mut Vec<u8>) -> Op
     set_up(doc, annotation, &paint, out)?;
     out.extend_from_slice(b"1 J\n1 j\n");
     for path in paths {
-        let mut points = path.iter();
-        let Some(&(x, y)) = points.next() else {
-            continue;
-        };
-        op(out, &[x, y], b"m");
-        if path.len() == 1 {
+        path.write(out);
+        if path.is_a_point() {
             // 8.5.3.2: a subpath of no length is a dot under round caps.
+            let (x, y) = path.start();
             op(out, &[x, y], b"l");
-        }
-        for (x, y) in points {
-            op(out, &[*x, *y], b"l");
         }
     }
     out.extend_from_slice(b"S\n");
     Some(())
+}
+
+/// How far an ink annotation goes: its points and the strokes through them.
+pub(super) fn ink_extent(doc: &dyn Resolve, annotation: &Dict) -> Option<Extent> {
+    let mut extent = Extent::default();
+    for path in scrawl(doc, annotation).ok()? {
+        extent.join(Extent::of(path.outline().0));
+    }
+    let mut out = Vec::new();
+    if ink(doc, annotation, &mut out).is_some() {
+        extent.join(painted(&out));
+    }
+    Some(extent)
+}
+
+/// The paths an ink annotation follows: its `/Path`, or `/InkList`'s.
+fn scrawl(doc: &dyn Resolve, annotation: &Dict) -> Result<Vec<Track>, Malformed> {
+    if let Some(track) = Track::of_path(doc, annotation)? {
+        return Ok(vec![track]);
+    }
+    let paths = ink_paths(doc, annotation)?;
+    Ok(paths
+        .iter()
+        .filter_map(|points| Track::through(points))
+        .collect())
 }

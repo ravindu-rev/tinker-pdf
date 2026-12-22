@@ -40,6 +40,17 @@ impl Resolve for DocumentEditor {
         }
     }
 
+    fn is_stream(&self, r: ObjRef) -> bool {
+        if self.deleted.contains(&r.num) {
+            return false;
+        }
+        match self.overlay.get(&r.num) {
+            Some(Written::Object(_)) => false,
+            Some(Written::Stream(_)) => true,
+            None => Resolve::is_stream(&*self.doc, r),
+        }
+    }
+
     fn trailer(&self) -> Cow<'_, Dict> {
         if self.trailer.is_empty() {
             Cow::Borrowed(self.doc.trailer())
@@ -62,13 +73,6 @@ impl Resolve for DocumentEditor {
 }
 
 impl Stored for DocumentEditor {
-    fn is_stream(&self, r: ObjRef) -> bool {
-        match self.overlay.get(&r.num) {
-            Some(written) => matches!(written, Written::Stream(_)),
-            None => !self.deleted.contains(&r.num) && self.doc.is_stream(r),
-        }
-    }
-
     fn stored(&self, r: ObjRef) -> Option<Vec<u8>> {
         if self.deleted.contains(&r.num) {
             return None;
@@ -167,9 +171,6 @@ impl DocumentEditor {
     /// (7.9.2.2): the one the document declares — the header's, or this
     /// editor's catalog `/Version` when that is later (7.7.2) — and 1.7 when
     /// it declares none.
-    ///
-    /// Plumbing, hidden: the facade's merge writes the titles of outline items.
-    #[doc(hidden)]
     #[must_use]
     pub fn text_version(&self) -> (u8, u8) {
         crate::outline::text_version(self)

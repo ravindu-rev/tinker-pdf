@@ -74,6 +74,26 @@ pub trait Resolve {
         }
     }
 
+    /// Whether what `r` names is a stream. A view may hand one of its own back as
+    /// its dictionary alone ([`Resolve::get`] over an editor), so it is asked here
+    /// rather than read off the object.
+    fn is_stream(&self, r: ObjRef) -> bool {
+        self.get(r).is_ok_and(|object| object.as_stream().is_some())
+    }
+
+    /// The stream `object` refers to, followed as [`Resolve::resolve`] follows it,
+    /// or `None` where that is anything else.
+    fn stream_named(&self, object: &Object) -> Option<ObjRef> {
+        let mut at = object.as_objref()?;
+        for _ in 0..limits::MAX_RESOLVE_DEPTH {
+            if self.is_stream(at) {
+                return Some(at);
+            }
+            at = self.get(at).ok()?.as_objref()?;
+        }
+        None
+    }
+
     /// The catalog (7.7.2): the trailer's `/Root`, as this view has it.
     fn catalog(&self) -> Option<Arc<Dict>> {
         let root = self.trailer().get_ref(Name::ROOT)?;
@@ -192,6 +212,10 @@ impl<R: Resolve + ?Sized> Resolve for Counting<'_, R> {
 
     fn resolve_key(&self, dict: &Dict, key: Name) -> Arc<Object> {
         self.inner.resolve_key(dict, key)
+    }
+
+    fn is_stream(&self, r: ObjRef) -> bool {
+        self.inner.is_stream(r)
     }
 
     fn catalog(&self) -> Option<Arc<Dict>> {
@@ -352,6 +376,10 @@ impl<R: Resolve + ?Sized> Resolve for Cached<'_, R> {
 
     fn resolve_key(&self, dict: &Dict, key: Name) -> Arc<Object> {
         self.inner.resolve_key(dict, key)
+    }
+
+    fn is_stream(&self, r: ObjRef) -> bool {
+        self.inner.is_stream(r)
     }
 
     fn catalog(&self) -> Option<Arc<Dict>> {

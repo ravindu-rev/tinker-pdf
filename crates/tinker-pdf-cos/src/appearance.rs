@@ -51,15 +51,16 @@
 //!   the caption `/Cap` asks for, a stated look: `/Contents` in the line or on
 //!   top of it.
 //! - `Square` and `Circle` (12.5.6.8) read `/RD` too.
-//! - `Polygon` and `PolyLine` (12.5.6.9): `/Vertices`, closed and filled for
-//!   a polygon, open with a line's endings for a polyline.
+//! - `Polygon` and `PolyLine` (12.5.6.9): `/Vertices`, or ISO 32000-2's `/Path`
+//!   in their place, closed and filled for a polygon, open with a line's endings
+//!   for a polyline.
 //! - `Squiggly` (12.5.6.10), the fourth text markup: a zigzag in each quad's
 //!   own frame, at a cost per quad that does not grow with its length.
 //! - `Caret` (12.5.6.11): the typographic caret, filled, inside `/RD`, and a
 //!   pilcrow beside it where `/Sy` asks for one — stated looks, since 12.5.6.11
 //!   names the symbols and not their outlines.
-//! - `Ink` (12.5.6.13): each of `/InkList`'s paths, stroked with round caps
-//!   and joins.
+//! - `Ink` (12.5.6.13): each of `/InkList`'s paths, or ISO 32000-2's `/Path` in
+//!   their place, stroked with round caps and joins.
 //! - `FreeText` (12.5.6.6): the box, its border, `/Contents` laid out in it,
 //!   and the callout.
 //!
@@ -99,6 +100,7 @@ mod caption;
 mod caret;
 mod cloud;
 mod entries;
+mod extent;
 mod faces;
 mod free_text;
 mod icons;
@@ -114,19 +116,22 @@ mod redact;
 mod shapes;
 mod stamp;
 mod text;
+mod track;
 mod typeface;
 mod watermark;
 mod widget;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use own::{StandIn, StandInAsked, StandIns};
 pub(crate) use widget::{button, signature, ButtonStyle};
 
 pub(crate) use entries::blend_of;
-use entries::{drawable, opacity_of, rect_of};
+use entries::{drawable, opacity_of, quads_of, rect_of};
+use extent::Extent;
 use own::Objects;
+use paint::Point;
 
 /// The subtypes whose appearance their dictionary does not determine and no
 /// design can state (12.5.6, and ISO 32000-2's additions), which [`synthesize`]
@@ -161,6 +166,9 @@ struct Look {
     resources: Vec<(&'static [u8], Vec<u8>, Object)>,
     /// The indirect objects of its own those resources refer to.
     objects: Objects,
+    /// The corners of the boxes a look placed by its own points sets text in, for
+    /// [`extent`], which measures the rest from the content.
+    lettered: Vec<Point>,
 }
 
 /// A form XObject this module drew, and the indirect objects it brings with it: the
@@ -374,6 +382,37 @@ pub(crate) fn synthesize_in(doc: &dyn Resolve, annotation: &Dict) -> Option<Draw
 pub fn redaction_overlay(doc: &dyn Resolve, redaction: &Dict, rect: Rect) -> Option<Drawn> {
     let rect = drawable(rect)?;
     Some(redact::overlay(doc, redaction, rect)?.form(doc, rect, None))
+}
+
+/// How far what an annotation's own points place goes: the least upright
+/// rectangle that holds a line with its leader lines, its endings and its caption;
+/// a polygon with its border and its cloud; a polyline with its endings; an ink
+/// annotation's strokes; the quadrilaterals of a text markup and of a redaction;
+/// and a free text's callout, without the box it leads to.
+///
+/// `/Rect` is not read: this is what an annotation's `/Rect` has to hold, for
+/// whoever writes one ([`crate::edit::annot::place`]).
+///
+/// `None` for an annotation that is placed by its `/Rect`, which is every other
+/// one, and where the entry that places it is absent or malformed.
+#[must_use]
+pub fn extent(doc: &dyn Resolve, annotation: &Dict) -> Option<Rect> {
+    let subtype = subtype_of(doc, annotation)?;
+    match subtype.as_ref() {
+        b"Line" => line::line_extent(doc, annotation)?,
+        b"Polygon" => line::polygon_extent(doc, annotation, true)?,
+        b"PolyLine" => line::polygon_extent(doc, annotation, false)?,
+        b"Ink" => line::ink_extent(doc, annotation)?,
+        b"Highlight" | b"Underline" | b"StrikeOut" | b"Squiggly" | b"Redact" => {
+            let quads = quads_of(doc, annotation).ok()?;
+            Extent::of(quads.iter().flat_map(|[ax, ay, bx, by, cx, cy, dx, dy]| {
+                [(*ax, *ay), (*bx, *by), (*cx, *cy), (*dx, *dy)]
+            }))
+        }
+        b"FreeText" => free_text::callout_extent(doc, annotation)?,
+        _ => return None,
+    }
+    .rect()
 }
 
 /// The appearance of a rubber stamp that is the image XObject `image` (ISO

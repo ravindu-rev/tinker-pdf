@@ -55,7 +55,9 @@ pub use forms::{
     WidgetDefect,
 };
 
-pub use docops::{AttachError, EmbeddedFile, PageLabelError, PageLabelRange};
+pub use docops::{
+    byte_file_name, pdf_date, AttachError, EmbeddedFile, PageLabelError, PageLabelRange,
+};
 pub use graft::GraftMap;
 pub use layers::{LayerUsage, PageElement, PrintElement};
 pub use metadata::MetadataSync;

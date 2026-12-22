@@ -10,7 +10,9 @@ use crate::pages::Rect;
 use crate::resolve::Resolve;
 
 use super::entries::{dict_in, name_of, number_of, Entry, Malformed};
+use super::extent::Extent;
 use super::paint::{arc, halfway, inset, op, Point, QUARTER};
+use super::track::Track;
 
 /// A disc's radius for each unit of intensity.
 const PER_INTENSITY: f64 = 5.0;
@@ -111,14 +113,45 @@ impl Cloud {
         write(out, &row(&outline, end, radius), radius);
     }
 
-    /// Writes the path of the cloud round the polygon whose corners are
-    /// `vertices`.
-    pub(super) fn polygon(&self, out: &mut Vec<u8>, vertices: &[Point]) {
-        let length = lengths(vertices).pop().unwrap_or(0.0);
+    /// Writes the path of the cloud round the outline `track` closes, with a corner
+    /// at each point it is given by.
+    pub(super) fn track(&self, out: &mut Vec<u8>, track: &Track) {
+        let (points, given) = track.outline();
+        let length = lengths(&points).pop().unwrap_or(0.0);
         let (radius, within) = self.sized(length);
-        let outline: Vec<Point> = vertices.iter().map(|at| nearest(within, *at)).collect();
-        write(out, &row(&outline, |_| true, radius), radius);
+        let outline: Vec<Point> = points.iter().map(|at| nearest(within, *at)).collect();
+        let corner = |index: usize| given.get(index).copied().unwrap_or(true);
+        write(out, &row(&outline, corner, radius), radius);
     }
+}
+
+/// The rectangle a cloud round the outline `track` closes needs, its border `width`
+/// thick: the outline's own, and on each side of it a radius and half the border's
+/// width. `Ok(None)` where the border has no effect.
+///
+/// A cloud's discs are no larger than a quarter of the shorter side of its `/Rect`,
+/// and `/Rect` is what is asked for here, so the radius is the largest that is a
+/// quarter of the side it makes: half of the outline's shorter side and the
+/// border's width together.
+pub(super) fn room(
+    doc: &dyn Resolve,
+    annotation: &Dict,
+    track: &Track,
+    width: f64,
+) -> Entry<Extent> {
+    let Some(intensity) = intensity_of(doc, annotation)? else {
+        return Ok(None);
+    };
+    let (points, _) = track.outline();
+    let length = lengths(&points).pop().unwrap_or(0.0);
+    let extent = Extent::of(points);
+    let Some(shorter) = extent.shorter() else {
+        return Ok(None);
+    };
+    let radius = (PER_INTENSITY * intensity)
+        .min((shorter + width) / 2.0)
+        .max(length / LONGEST);
+    Ok(Some(extent.widened(radius + width / 2.0)))
 }
 
 /// The point of `within` nearest to `(x, y)`.
@@ -846,7 +879,8 @@ mod tests {
             },
             {
                 let mut out = Vec::new();
-                cloud(0.7, 1.0).polygon(&mut out, &[(0.0, 0.0), (60.0, 0.0), (30.0, 30.0)]);
+                let triangle = Track::through(&[(0.0, 0.0), (60.0, 0.0), (30.0, 30.0)]);
+                cloud(0.7, 1.0).track(&mut out, &triangle.expect("three points"));
                 (out, 1.0)
             },
         ] {
@@ -858,6 +892,50 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The rectangle a cloud is given room in is one its discs are as large in as
+    /// the intensity asks or the outline allows, and none of the outline is brought
+    /// in to fit; and round a wide outline of no height the discs are no larger than
+    /// the border is thick.
+    #[test]
+    fn a_cloud_is_given_the_room_it_needs() {
+        let doc = super::super::tests::helvetica_form();
+        let outlines: [(&[Point], f64); 4] = [
+            (&[(0.0, 0.0), (60.0, 0.0), (30.0, 40.0)], 40.0),
+            (
+                &[(10.0, 10.0), (16.0, 10.0), (16.0, 18.0), (10.0, 18.0)],
+                6.0,
+            ),
+            (&[(-5.0, 7.0), (400.0, 90.0), (250.0, 300.0)], 293.0),
+            (&[(0.0, 5.0), (90.0, 5.0)], 0.0),
+        ];
+        for (outline, shorter) in outlines {
+            let track = Track::through(outline).expect("points");
+            for (intensity, width) in [(0.4, 1.0), (1.0, 3.0), (2.0, 0.5)] {
+                let effect = format!("<< /BE << /S /C /I {intensity} >> >>");
+                let effect = super::super::tests::parsed(&doc, &effect);
+                let room = room(&doc, &effect, &track, width)
+                    .expect("a well-formed effect")
+                    .expect("a cloud");
+                let rect = room.rect().expect("a rectangle");
+                let cloud = Cloud {
+                    intensity,
+                    rect,
+                    width,
+                };
+                let (radius, within) = cloud.sized(0.0);
+                let wanted = (5.0 * intensity).min((shorter + width) / 2.0);
+                assert!((radius - wanted).abs() < 1e-9, "{radius} is not {wanted}");
+                for (x, y) in outline {
+                    let (nx, ny) = nearest(within, (*x, *y));
+                    assert!((nx - x).abs() < 1e-9 && (ny - y).abs() < 1e-9);
+                }
+            }
+        }
+        let none = super::super::tests::parsed(&doc, "<< /BE << /S /S /I 2 >> >>");
+        let track = Track::through(&[(0.0, 0.0), (9.0, 9.0)]).expect("points");
+        assert!(matches!(room(&doc, &none, &track, 1.0), Ok(None)));
     }
 
     /// Whatever the outline: each ring is closed, an arc starts where the last

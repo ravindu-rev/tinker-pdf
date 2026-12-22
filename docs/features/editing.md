@@ -1544,10 +1544,11 @@ does not name; an `/LE` that is not names Table 176 lists; a negative
 than 0, 1 or 2; a negative `/DA` size — declines the appearance rather than
 being read past (`a_malformed_entry_declines_the_appearance`). Declining
 repairs nothing, so it is not a leniency with a warning to emit; the
-annotation is left as it came, as one of an unknown subtype is. Constructors for the common
-shapes live in `tinker_pdf_cos::annot`: `highlight(doc, quads, color)`, `square(doc, rect,
-color, width)`, `text_note(doc, rect, contents, open)` and `link(doc, rect,
-page)`. `flatten_annotations(page)` paints every annotation's normal
+annotation is left as it came, as one of an unknown subtype is. For a caller that
+works with dictionaries, `tinker_pdf_cos::annot` makes the common shapes':
+`highlight(doc, quads, color)`, `square(doc, rect, color, width)`,
+`text_note(doc, rect, contents, open)` and `link(doc, rect, page)`.
+`flatten_annotations(page)` paints every annotation's normal
 appearance into the page content and removes the annotation, returning how
 many it flattened. What it paints is what the page shows when it is viewed
 (12.5.3, 12.5.5): the state `/AS` names or the only one there is, fitted to the
@@ -1561,6 +1562,50 @@ the page's; and outside whatever those leave changed or open. One
 whose annotation has a `/BM` (ISO 32000-2) is still painted in that blend mode,
 which a graphics state of the page's selects, as one transparency group: its form
 where that says it is one, and else a copy of the form that does.
+
+**Making an annotation.** `annotate::add(&mut editor, page, &annotation)` writes an
+`Annotation`, the type `Page::annotations()` answers with
+([document-model](document-model.md)), at the end of a page's `/Annots`, with the
+appearance above, and returns its reference. A constructor makes one with what its
+subtype's own table requires: `Annotation::text`, `free_text`, `callout`,
+`typewriter`, `line`, `square`, `circle`, `polygon`, `polyline`, `highlight`,
+`underline`, `squiggly`, `strike_out`, `caret`, `stamp`, `ink`, `file_attachment`,
+`sound`, `redact`, `redact_rect` and `projection`, which are the markup annotations
+of 12.5.6. It prints (`/F` 4), and everything else of it is at its table's default
+until the caller sets the field that holds it: Table 164's entries and Table 170's,
+the subtype's own in `payload`, and what ISO 32000-2 adds to them — `/ca`, `/BM`,
+`/Lang`, `/AF`, `/ExData`, and the `/Path` of a polygon, a polyline and an ink
+annotation. `Border::solid`, `dashed`, `styled` and `with_corner_radii` make a
+border, `AnnotationFlags::with_print` and its nine like set a flag, and
+`set_modified` and `set_created` spell a date.
+
+What is written is what was given: it reads back as it was made, over the editor and
+from the saved file, and is drawn as its entries say
+(`every_subtype_writes_reads_and_draws`). A number is written as it was given; an
+entry at its table's default is not written; `/P` names the page; a `/Contents`' own
+line ends are written as the carriage returns 12.5.6.2 separates paragraphs by; a
+file specification is an object of its own (7.11.3); and a border is a `/BS`, or a
+`/Border` where its corners are round or the subtype's table has no `/BS`.
+
+An annotation its own points place — a line, a polygon, a polyline, an ink
+annotation, a text markup, a redaction over quadrilaterals — needs no `/Rect` of its
+caller's. A `rect` of zeros, which its constructor gives it, is worked out from what
+its look draws: that, out to the hundredth of a unit, and a unit more on every side.
+One a caller gives is written as it is, and cuts off what is drawn outside it
+(12.5.5), but for a text box's, which is widened to hold its callout with `/RD` as
+much wider, so that the box stays where it was given.
+
+`annotate::read(&editor, reference)` and `annotate::on_page(&editor, page)` read
+annotations as the editor has them, before anything is saved. What a table does not
+allow is refused as `AnnotateError::Invalid` with the entry's key, and nothing is
+written (`what_a_table_does_not_allow_is_refused`): a required entry left out, or a
+reference to nothing (`Fault::Missing`); a number that is not finite (`NotFinite`),
+or one the entry has no meaning for, or a count of them (`OutOfRange`); a name its
+table does not list, a reference to another type of object, an entry the subtype's
+tables do not have (`NotAllowed`); what is another object's to say, as a pop-up's
+text is its parent's (`Elsewhere`); and what the model names without reading, which
+a copy could not say again (`Unread`). An annotation that was itself read
+incompletely is refused whole, and so is one with another subtype's payload.
 
 **Annotation looks.** What each reads from its dictionary; the looks themselves are
 stated in [annotation-looks](../design/annotation-looks.md):
@@ -2010,7 +2055,8 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `stamp_marked()`, `page_forms()`, `restamp()`, `unstamp()`,
 `delete_unreached()`, `page_contents()`, `page_resources()`,
 `name_resource()`, `page_box()`, `flatten_annotations()`,
-`add_annotation()`, `add_image_stamp()`, `add_popup_window()`, `add_drawn()`,
+`add_annotation()`, `add_annotation_stated()`, `add_image_stamp()`,
+`add_popup_window()`, `add_drawn()`,
 `set_stand_ins()`, `add_uri_link()`,
 `link_regions()`,
 `add_to_unicode()`, `set_page_boundary()`, `set_trim_box()`,
@@ -2142,6 +2188,9 @@ since a non-empty list means some text was never tested against the
 rectangles at all)
 because glyph coverage needs both the content tokenizer and font metrics
 (ruling 8, [rulings.md](../rulings.md)).
+
+`annotate::{add, read, on_page, AnnotateError, Fault}` are on the facade, with
+`Annotation`'s constructors, `Border`'s and `AnnotationFlags`' setters.
 
 `measure::{Viewport, Measure, RectilinearMeasure, NumberFormat, FractionStyle,
 UnitPlace, Measured, MeasureError, Fault, add_viewport, set_viewport,
@@ -2545,6 +2594,19 @@ password that opens it.
   `/Aspect`, a screen's icon under each icon fit and turn, a 3D artwork's ground
   for each way a view is named and its view box, each medium's mark, and a
   registration target on every plate its page has.
+- `crates/tinker-pdf/tests/annotation_editing.rs` — annotations made through
+  `annotate`, each said three ways: as the model has it, as the dictionary its
+  tables give it, and as colours at points of the page worked out by hand.
+  `every_subtype_writes_reads_and_draws` makes one of every markup subtype, and each
+  of a subtype's own entries, over a ground, with one opacity for what is stroked,
+  another for what is filled and a blend mode: the file holds that dictionary entry
+  by entry, the reader answers with the annotation that was made, over the editor
+  and from the file and for a copy made of what it read, and the page has those
+  colours; one its points place has a `/Rect` that cuts nothing off and is no more
+  than a unit and a pixel larger than what is drawn and what it is about, the text
+  under a mark or a line's two points. And
+  `what_a_table_does_not_allow_is_refused` gives a wrong value for each entry that
+  can have one and finds its key and its fault in the error and the editor as it was.
 - `crates/tinker-pdf/tests/annotation_borders.rs` — a border's effect and its
   style, held to
   the geometry [annotation-looks](../design/annotation-looks.md) gives it, in the

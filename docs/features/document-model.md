@@ -463,13 +463,16 @@ Table 164's common entries and Table 170's
 markup ones: `/Rect` normalised so `x0 <= x1` (7.9.5), `/Contents`, `/T`, `/M`
 both as the file's own text *and* as a parsed 7.9.4 date, `/F` as a raw
 `AnnotationFlags` with Table 165's ten bit accessors, `/Popup`, `/Parent`, and
-whether `/AP` carries an `/N`; and `/AS`, `/NM`, `/C`, the border (`/BS`, or
-the legacy `/Border` with its corner radii and dash array, 12.5.4), and on a
-markup annotation — Table 169's, and ISO 32000-2's projection — `/CA`, `/RC`
+whether `/AP` carries an `/N`; `/AS`, `/NM`, `/C`, `/StructParent`, the border
+(`/BS`, or the legacy `/Border` with its corner radii and dash array, 12.5.4), and
+the entries ISO 32000-2 gives every annotation, `/CA`, `/ca`, `/BM` and `/Lang`,
+with `/OC` and `/AF` named by reference; and on a
+markup annotation — Table 169's, and ISO 32000-2's projection — `/RC`
 (a text string decoded, a stream named by
 reference and not decoded, since decoding would add to the document's
-warnings), `/Subj`, `/CreationDate` as text and as a date, `/IRT`, `/RT` and
-`/IT`. A pop-up's `/Contents`, `/T`, `/M` and `/C` come from its `/Parent`
+warnings), `/Subj`, `/CreationDate` as text and as a date, `/IRT`, `/RT`, `/IT`
+and ISO 32000-2's `/ExData`, by reference. A pop-up's `/Contents`, `/T`, `/M` and
+`/C` come from its `/Parent`
 (12.5.6.14 Table 183, whose list includes `/C`) — and only that way: a markup
 annotation's text is never read through its own `/Popup`, which the clause
 does not licence and which would report a note's text as whatever its window
@@ -486,7 +489,9 @@ entries with its table's defaults: `Text` (Table 172: `/Open`, `/Name`,
 `/IC`, `/LL`, `/LLE`, `/LLO`, `/Cap`, `/CP`, `/CO`), `Shape` (177), `Polygon`
 (178: `/Vertices`, a polyline's `/LE`), `TextMarkup` (179: `/QuadPoints` as
 the file orders the corners), `Caret` (180), `Stamp` (181), `Ink` (182:
-`/InkList`, one path per stroke), `Popup` (183), `FileAttachment` (184: `/FS`
+`/InkList`, one path per stroke), each of `Polygon` and `Ink` with the `/Path` ISO
+32000-2 lets stand in for its points, a list of `PathSegment`s; `Popup` (183),
+`FileAttachment` (184: `/FS`
 as a `FileSpec` — `/UF` before `/F`, `/Desc`, the embedded stream), `Sound`
 (185), `Movie` (186), `Screen` (187), `Widget` (188), `PrinterMark`,
 `TrapNet`, `Watermark` (190), `Redact` (191), `ThreeD` (13.6.2), and ISO
@@ -495,9 +500,13 @@ a sound, a movie, 3D artwork (`Page::artworks()` reads it,
 [editing](editing.md)), rich media, a redaction's overlay — is a
 `Linked`: the reference, or `Direct` for one written inline. Geometry that is
 not what its table says is not half read: a partial quad, an odd vertex, a
-non-number in an ink path, a `/L` of three numbers each come back as nothing.
+non-number in an ink path, a `/L` of three numbers, a `/Path` with a step of three
+each come back as nothing.
 `carries_required()` says whether the entries the family's table marks
 required are present, and is what the census counts.
+
+An annotation is made, and read over an editor, as this same type
+([editing](editing.md)).
 
 `Page::links()` is the narrower navigation view over the
 same array: `/Link` annotations with their destinations **resolved**, which is

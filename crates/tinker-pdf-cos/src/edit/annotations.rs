@@ -151,14 +151,36 @@ impl DocumentEditor {
     /// overlay it leaves once it is applied. A pop-up is given none, which
     /// 12.5.6.14 forbids it; [`DocumentEditor::add_popup_window`] draws its
     /// window for whoever shows it open.
+    ///
+    /// Its numbers are written as this engine writes those it works out
+    /// ([`DocumentEditor::put`]); [`DocumentEditor::add_annotation_stated`] writes
+    /// them as they are given.
     pub fn add_annotation(&mut self, page: u32, annotation: Dict) -> Option<ObjRef> {
+        self.added(page, annotation, Self::put)
+    }
+
+    /// [`DocumentEditor::add_annotation`] for a dictionary whose numbers are its
+    /// caller's own: each is written as it is given
+    /// ([`DocumentEditor::put_stated`]).
+    pub fn add_annotation_stated(&mut self, page: u32, annotation: Dict) -> Option<ObjRef> {
+        self.added(page, annotation, Self::put_stated)
+    }
+
+    /// Adds `annotation` to a page with the appearance it is given, written by
+    /// `put`.
+    fn added(
+        &mut self,
+        page: u32,
+        annotation: Dict,
+        put: fn(&mut Self, ObjRef, Object),
+    ) -> Option<ObjRef> {
         self.page_dict(page)?;
         let look = if annotation.contains_key(self.intern(b"AP")) {
             None
         } else {
             crate::appearance::appearance_of(self, &annotation)
         };
-        self.append_annotation(page, annotation, look)
+        self.append_annotation(page, annotation, look, put)
     }
 
     /// Writes the window of the pop-up annotation `popup` (12.5.6.14) as a form
@@ -245,7 +267,7 @@ impl DocumentEditor {
             normal,
             rollover: None,
         };
-        self.append_annotation(page, annotation, Some(look))
+        self.append_annotation(page, annotation, Some(look), Self::put)
     }
 
     /// Page `page`'s reference and dictionary, as this editor has them.
@@ -258,12 +280,13 @@ impl DocumentEditor {
     }
 
     /// Writes `annotation` as an object of its own at the end of the page's
-    /// `/Annots`, with `look`, where there is one, as its `/AP`.
+    /// `/Annots`, by `put`, with `look`, where there is one, as its `/AP`.
     fn append_annotation(
         &mut self,
         page: u32,
         mut annotation: Dict,
         look: Option<Appearance>,
+        put: fn(&mut Self, ObjRef, Object),
     ) -> Option<ObjRef> {
         let (reference, mut dict) = self.page_dict(page)?;
         if let Some(Appearance { normal, rollover }) = look {
@@ -278,7 +301,7 @@ impl DocumentEditor {
         }
 
         let annot_ref = self.allocate();
-        self.put(annot_ref, Object::Dict(annotation));
+        put(self, annot_ref, Object::Dict(annotation));
 
         let annots = self.intern(b"Annots");
         // /Annots may be direct or indirect; both are read, and the result is

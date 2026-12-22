@@ -59,14 +59,16 @@
 //! would report a note's text as whatever its pop-up window happened to
 //! carry, usually nothing. Both directions have a test.
 
-use std::sync::Arc;
+use tinker_pdf_cos::{parse_date, Date, Dict, ObjRef, Object, Resolve};
 
-use tinker_pdf_cos::{parse_date, CosDocument, Date, Dict, ObjRef, Object};
-
+mod create;
+mod entries;
 mod payload;
 
-use payload::Read;
+pub(crate) use entries::{entries, restated};
 pub use payload::{AnnotationPayload, BorderEffect, FileSpec, Linked, MAX_ANNOTATION_BYTES};
+
+use payload::Read;
 
 /// How many `/Annots` entries one page reports.
 ///
@@ -80,12 +82,9 @@ pub use payload::{AnnotationPayload, BorderEffect, FileSpec, Linked, MAX_ANNOTAT
 /// Not a warning: a warning would have to go on
 /// [`crate::Document::warnings`], and appending to it here would make a read
 /// change what the document reports about itself, which is the module
-/// comment's second argument against building this on `cos::font::read`.
-/// Until September 2026 that argument ended at "so it says nothing", and the
-/// roadmap carried the gap; the count in the returned value is the answer that
-/// does not mutate anything. `a_hostile_annots_array_is_capped` pins the bound
-/// and the count — before it existed raising this constant to `usize::MAX`
-/// passed every other test in the crate.
+/// comment's second argument against building this on `cos::font::read`; the
+/// count in the returned value changes nothing. `a_hostile_annots_array_is_capped`
+/// pins the bound and the count.
 pub(crate) const MAX_ANNOTS: usize = 4096;
 
 /// How far a pop-up's `/Parent` chain is followed before it is abandoned.
@@ -339,6 +338,14 @@ impl AnnotationFlags {
         self.raw & (1 << (n - 1)) != 0
     }
 
+    /// The same flags with bit `n` set or cleared.
+    const fn with(self, n: u32, on: bool) -> AnnotationFlags {
+        let bit = 1 << (n - 1);
+        AnnotationFlags {
+            raw: if on { self.raw | bit } else { self.raw & !bit },
+        }
+    }
+
     /// Bit 1: do not render an annotation whose subtype this reader does not
     /// know.
     #[must_use]
@@ -398,6 +405,66 @@ impl AnnotationFlags {
     #[must_use]
     pub const fn locked_contents(self) -> bool {
         self.bit(10)
+    }
+
+    /// The same flags with [`AnnotationFlags::invisible`] as `on` says.
+    #[must_use]
+    pub const fn with_invisible(self, on: bool) -> AnnotationFlags {
+        self.with(1, on)
+    }
+
+    /// The same flags with [`AnnotationFlags::hidden`] as `on` says.
+    #[must_use]
+    pub const fn with_hidden(self, on: bool) -> AnnotationFlags {
+        self.with(2, on)
+    }
+
+    /// The same flags with [`AnnotationFlags::print`] as `on` says.
+    #[must_use]
+    pub const fn with_print(self, on: bool) -> AnnotationFlags {
+        self.with(3, on)
+    }
+
+    /// The same flags with [`AnnotationFlags::no_zoom`] as `on` says.
+    #[must_use]
+    pub const fn with_no_zoom(self, on: bool) -> AnnotationFlags {
+        self.with(4, on)
+    }
+
+    /// The same flags with [`AnnotationFlags::no_rotate`] as `on` says.
+    #[must_use]
+    pub const fn with_no_rotate(self, on: bool) -> AnnotationFlags {
+        self.with(5, on)
+    }
+
+    /// The same flags with [`AnnotationFlags::no_view`] as `on` says.
+    #[must_use]
+    pub const fn with_no_view(self, on: bool) -> AnnotationFlags {
+        self.with(6, on)
+    }
+
+    /// The same flags with [`AnnotationFlags::read_only`] as `on` says.
+    #[must_use]
+    pub const fn with_read_only(self, on: bool) -> AnnotationFlags {
+        self.with(7, on)
+    }
+
+    /// The same flags with [`AnnotationFlags::locked`] as `on` says.
+    #[must_use]
+    pub const fn with_locked(self, on: bool) -> AnnotationFlags {
+        self.with(8, on)
+    }
+
+    /// The same flags with [`AnnotationFlags::toggle_no_view`] as `on` says.
+    #[must_use]
+    pub const fn with_toggle_no_view(self, on: bool) -> AnnotationFlags {
+        self.with(9, on)
+    }
+
+    /// The same flags with [`AnnotationFlags::locked_contents`] as `on` says.
+    #[must_use]
+    pub const fn with_locked_contents(self, on: bool) -> AnnotationFlags {
+        self.with(10, on)
     }
 }
 
@@ -469,8 +536,12 @@ impl AnnotationList {
 /// entries (Table 170), and the family's own in [`Annotation::payload`]
 /// (12.5.6's tables, one variant per family).
 ///
-/// `#[non_exhaustive]` since the payloads arrived: a struct a caller only
-/// reads should be able to grow a field without breaking them.
+/// One is read ([`crate::Page::annotations`], [`crate::annotate::read`]) or made by
+/// the constructor of its subtype — [`Annotation::line`], [`Annotation::stamp`] —
+/// and its fields say the rest; [`crate::annotate::add`] writes it.
+///
+/// `#[non_exhaustive]`: it grows a field when a table does, without breaking a
+/// caller.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Annotation {
@@ -483,10 +554,15 @@ pub struct Annotation {
     ///
     /// All zeros when `/Rect` is absent or unreadable, which 12.5.2 makes a
     /// malformed annotation — reported as a degenerate rectangle rather than
-    /// by dropping the entry, so the list stays total.
+    /// by dropping the entry, so the list stays total. An annotation that its own
+    /// points place and that is given none is written with the one it needs
+    /// ([`crate::annotate::add`]).
     pub rect: (f64, f64, f64, f64),
     /// `/Contents`: the text of a markup annotation, or the alternate
     /// description of one that has no text of its own (Table 164).
+    ///
+    /// Its paragraphs are separated by a carriage return (12.5.6.2), which is what
+    /// a line feed is written as.
     ///
     /// For a pop-up whose `/Parent` is present this is the **parent's**
     /// `/Contents`, per 12.5.6.14.
@@ -508,7 +584,8 @@ pub struct Annotation {
     ///
     /// The convenience beside the fidelity. `None` where [`Self::modified`]
     /// is `Some` means the producer wrote something that is not a date, which
-    /// is a fact about the file worth being able to see.
+    /// is a fact about the file worth being able to see. It is read from the text
+    /// and never written: [`Annotation::set_modified`] sets both.
     pub modified_date: Option<Date>,
     /// `/F` (12.5.3, Table 165).
     pub flags: AnnotationFlags,
@@ -535,10 +612,29 @@ pub struct Annotation {
     pub colour: Option<Vec<f64>>,
     /// `/BS` or `/Border` (12.5.4).
     pub border: Option<Border>,
-    /// `/CA` (Table 170): the opacity a markup annotation is drawn at.
-    /// `None` when the file says nothing, which 12.5.6.2 makes 1.0; only read
-    /// on a markup annotation.
+    /// `/CA`: the opacity the annotation is drawn at — a markup annotation's in
+    /// Table 170, and any annotation's in ISO 32000-2, where it is that of what is
+    /// stroked. `None` when the file says nothing, which is 1.0.
     pub opacity: Option<f64>,
+    /// `/ca` (ISO 32000-2): the opacity of what is filled. `None` when the file
+    /// says nothing, which is [`Annotation::opacity`].
+    pub fill_opacity: Option<f64>,
+    /// `/BM` (ISO 32000-2): the blend mode the annotation is painted onto the page
+    /// with, one of 11.3.5's names. `None` when the file says nothing, which is
+    /// `Normal`.
+    pub blend_mode: Option<String>,
+    /// `/OC`: the optional content group or membership dictionary that says when
+    /// the annotation is shown (8.11).
+    pub optional_content: Option<Linked>,
+    /// `/Lang` (ISO 32000-2): the language of the annotation's text, over the
+    /// document's.
+    pub language: Option<String>,
+    /// `/AF` (ISO 32000-2): the file specifications of the files associated with
+    /// the annotation, which [`crate::Document::associated_files_of`] reads.
+    pub associated_files: Vec<Linked>,
+    /// `/StructParent`: the annotation's key in the structure tree's parent tree
+    /// (14.7.4.4).
+    pub struct_parent: Option<i64>,
     /// `/RC` (Table 170): rich text. Markup annotations only.
     pub rich_text: Option<RichText>,
     /// `/Subj` (Table 170): the subject. Markup annotations only.
@@ -546,7 +642,8 @@ pub struct Annotation {
     /// `/CreationDate` (Table 170), as the file wrote it. Markup annotations
     /// only.
     pub created: Option<String>,
-    /// [`Annotation::created`] parsed as a 7.9.4 date, when it is one.
+    /// [`Annotation::created`] parsed as a 7.9.4 date, when it is one. Read from
+    /// the text and never written: [`Annotation::set_created`] sets both.
     pub created_date: Option<Date>,
     /// `/IRT` (Table 170): the annotation this one replies to.
     pub in_reply_to: Option<ObjRef>,
@@ -556,6 +653,9 @@ pub struct Annotation {
     /// `/IT` (Table 170): the intent — `FreeTextCallout`, `LineArrow`,
     /// `PolygonCloud`, … Markup annotations only.
     pub intent: Option<String>,
+    /// `/ExData` (Table 170): the external data dictionary the annotation's
+    /// comment is about, a 3D artwork's or a map's. Markup annotations only.
+    pub external_data: Option<Linked>,
     /// The family's own entries (12.5.6).
     pub payload: AnnotationPayload,
     /// Whether an entry was left unread because this page's listing spent
@@ -569,7 +669,7 @@ pub struct Annotation {
 /// The returned list is the same length as the array, capped at
 /// [`MAX_ANNOTS`]; the list says how many entries the cap left unread, and
 /// how many it read with an entry left out.
-pub(crate) fn of_page(doc: &Arc<CosDocument>, page: ObjRef) -> AnnotationList {
+pub(crate) fn of_page(doc: &dyn Resolve, page: ObjRef) -> AnnotationList {
     let mut list = AnnotationList {
         annotations: Vec::new(),
         dropped: 0,
@@ -597,6 +697,14 @@ pub(crate) fn of_page(doc: &Arc<CosDocument>, page: ObjRef) -> AnnotationList {
     list
 }
 
+/// The annotation `reference` names, read with a budget of its own, or `None` where
+/// it names no dictionary.
+pub(crate) fn of_reference(doc: &dyn Resolve, reference: ObjRef) -> Option<Annotation> {
+    let mut read = Read::new(doc, MAX_ANNOTATION_BYTES);
+    let annotation = read_one(&mut read, &Object::Ref(reference));
+    (annotation.kind != AnnotationKind::Unreadable).then_some(annotation)
+}
+
 fn read_one(read: &mut Read<'_>, entry: &Object) -> Annotation {
     let doc = read.doc;
     read.cut = false;
@@ -605,30 +713,11 @@ fn read_one(read: &mut Read<'_>, entry: &Object) -> Annotation {
     let Some(dict) = resolved.as_dict() else {
         return Annotation {
             reference,
-            kind: AnnotationKind::Unreadable,
-            rect: (0.0, 0.0, 0.0, 0.0),
-            contents: None,
-            title: None,
-            modified: None,
-            modified_date: None,
-            flags: AnnotationFlags::default(),
-            popup: None,
-            parent: None,
-            has_appearance: false,
-            appearance_state: None,
-            unique_name: None,
-            colour: None,
-            border: None,
-            opacity: None,
-            rich_text: None,
-            subject: None,
-            created: None,
-            created_date: None,
-            in_reply_to: None,
-            reply_type: None,
-            intent: None,
-            payload: AnnotationPayload::None,
-            incomplete: false,
+            ..Annotation::saying(
+                AnnotationKind::Unreadable,
+                (0.0, 0.0, 0.0, 0.0),
+                AnnotationPayload::None,
+            )
         };
     };
 
@@ -680,13 +769,13 @@ fn read_one(read: &mut Read<'_>, entry: &Object) -> Annotation {
         // 12.5.6.14 names `/C` among the entries a parent overrides.
         colour: read.colour(&text_source, b"C"),
         border: border_of(read, dict),
-        opacity: if markup {
-            doc.resolve_key(dict, doc.intern(b"CA"))
-                .as_number()
-                .filter(|n| n.is_finite())
-        } else {
-            None
-        },
+        opacity: finite(doc, dict, b"CA"),
+        fill_opacity: finite(doc, dict, b"ca"),
+        blend_mode: read.name(dict, b"BM"),
+        optional_content: read.linked(dict, b"OC"),
+        language: read.text(dict, b"Lang"),
+        associated_files: read.links(dict, b"AF"),
+        struct_parent: doc.resolve_key(dict, doc.intern(b"StructParent")).as_int(),
         rich_text: if markup {
             rich_text_of(read, dict)
         } else {
@@ -706,12 +795,24 @@ fn read_one(read: &mut Read<'_>, entry: &Object) -> Annotation {
         },
         reply_type: if markup { read.name(dict, b"RT") } else { None },
         intent: if markup { read.name(dict, b"IT") } else { None },
+        external_data: if markup {
+            read.linked(dict, b"ExData")
+        } else {
+            None
+        },
         payload,
         kind,
         incomplete: false,
     };
     annotation.incomplete = read.cut;
     annotation
+}
+
+/// A number entry, where it is a finite one.
+fn finite(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Option<f64> {
+    doc.resolve_key(dict, doc.intern(key))
+        .as_number()
+        .filter(|n| n.is_finite())
 }
 
 /// `/BS`, or `/Border` where there is no `/BS` (12.5.4).
@@ -726,7 +827,9 @@ fn border_of(read: &mut Read<'_>, dict: &Dict) -> Option<Border> {
                 .filter(|w| w.is_finite())
                 .unwrap_or(1.0),
             style: read.name(bs, b"S").unwrap_or_else(|| "S".to_string()),
-            dash: read.numbers(bs, b"D").unwrap_or_else(|| vec![3.0]),
+            dash: read
+                .numbers(bs, b"D")
+                .unwrap_or_else(|| vec![create::DASHES]),
             corner_radii: None,
         });
     }
@@ -756,10 +859,8 @@ fn border_of(read: &mut Read<'_>, dict: &Dict) -> Option<Border> {
 fn rich_text_of(read: &mut Read<'_>, dict: &Dict) -> Option<RichText> {
     let doc = read.doc;
     let entry = dict.get(doc.intern(b"RC"))?;
-    if let Some(r) = entry.as_objref() {
-        if doc.resolve(entry).as_stream().is_some() {
-            return Some(RichText::Stream(r));
-        }
+    if doc.stream_named(entry).is_some() {
+        return entry.as_objref().map(RichText::Stream);
     }
     read.text(dict, b"RC").map(RichText::Text)
 }
@@ -769,7 +870,7 @@ fn rich_text_of(read: &mut Read<'_>, dict: &Dict) -> Option<RichText> {
 /// Bounded and cycle-guarded: a file whose pop-up is its own parent, or whose
 /// parent chain runs in a circle, costs a few hops and then falls back to the
 /// pop-up's own entries.
-fn parent_dict(doc: &CosDocument, popup: &Dict) -> Option<Dict> {
+fn parent_dict(doc: &dyn Resolve, popup: &Dict) -> Option<Dict> {
     let mut seen: Vec<ObjRef> = Vec::new();
     let mut at = popup.get_ref(doc.intern(b"Parent"))?;
     for _ in 0..MAX_PARENT_HOPS {
@@ -801,7 +902,7 @@ fn parent_dict(doc: &CosDocument, popup: &Dict) -> Option<Dict> {
 /// corner first and immediately adds that a reader should normalise it, which
 /// is the same instruction 7.9.5 gives for every rectangle. Producers do get
 /// it backwards.
-pub(crate) fn rect_of(doc: &CosDocument, dict: &Dict) -> (f64, f64, f64, f64) {
+pub(crate) fn rect_of(doc: &dyn Resolve, dict: &Dict) -> (f64, f64, f64, f64) {
     let value = doc.resolve_key(dict, doc.intern(b"Rect"));
     // Four or it is not a rectangle, and checked before anything is copied:
     // a `/Rect` of a million numbers shared by every annotation on the page
@@ -823,7 +924,7 @@ pub(crate) fn rect_of(doc: &CosDocument, dict: &Dict) -> (f64, f64, f64, f64) {
 
 /// Whether `/AP` has an `/N` entry, following a dictionary of states one
 /// level (12.5.5).
-fn has_normal_appearance(doc: &CosDocument, dict: &Dict) -> bool {
+fn has_normal_appearance(doc: &dyn Resolve, dict: &Dict) -> bool {
     let ap = doc.resolve_key(dict, doc.intern(b"AP"));
     let Some(ap) = ap.as_dict() else {
         return false;
@@ -831,21 +932,20 @@ fn has_normal_appearance(doc: &CosDocument, dict: &Dict) -> bool {
     let Some(normal) = ap.get(doc.intern(b"N")) else {
         return false;
     };
-    let resolved = doc.resolve(normal);
-    if resolved.as_stream().is_some() {
+    if doc.stream_named(normal).is_some() {
         return true;
     }
     // A dictionary of substates: a checkbox's on and off appearances.
-    resolved.as_dict().is_some_and(|states| {
-        states
-            .iter()
-            .any(|(_, v)| doc.resolve(v).as_stream().is_some())
-    })
+    doc.resolve(normal)
+        .as_dict()
+        .is_some_and(|states| states.iter().any(|(_, v)| doc.stream_named(v).is_some()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tinker_pdf_content::PathSegment;
+    use tinker_pdf_cos::Name;
 
     /// **ISO 32000-1 Table 169, transcribed a second time**, from the clause
     /// rather than from the code above, and compared against it.
@@ -1232,13 +1332,14 @@ mod tests {
         assert!(!first.incomplete);
         assert!(matches!(
             &first.payload,
-            AnnotationPayload::Ink { strokes } if strokes.len() == 1 && strokes[0].len() == 2048
+            AnnotationPayload::Ink { strokes, .. }
+                if strokes.len() == 1 && strokes[0].len() == 2048
         ));
         let last = &list.annotations[4095];
         assert!(last.incomplete, "the last one lost its strokes and says so");
         assert!(matches!(
             &last.payload,
-            AnnotationPayload::Ink { strokes } if strokes.is_empty()
+            AnnotationPayload::Ink { strokes, .. } if strokes.is_empty()
         ));
         assert_eq!(doc.warnings().len(), warnings);
     }
@@ -1286,7 +1387,6 @@ mod tests {
         assert_eq!(square.intent.as_deref(), Some("SquareCloud"));
         assert!(!square.incomplete);
 
-        // A link is not a markup annotation: `/CA` is not read on it.
         let link = &annots[1];
         assert_eq!(link.colour, Some(Vec::new()), "an empty /C is transparent");
         assert_eq!(
@@ -1299,7 +1399,11 @@ mod tests {
             }),
             "the legacy /Border, with its dash array"
         );
-        assert_eq!(link.opacity, None, "Table 170 is markup-only");
+        assert_eq!(
+            link.opacity,
+            Some(0.25),
+            "ISO 32000-2's Table 166 has every annotation have a /CA"
+        );
 
         // A stream `/RC` is named, not decoded.
         assert_eq!(
@@ -1413,6 +1517,7 @@ mod tests {
             payload(5),
             AnnotationPayload::Polygon {
                 vertices: vec![(0.0, 0.0), (10.0, 10.0), (20.0, 0.0)],
+                path: Vec::new(),
                 endings: ("Butt".into(), "Slash".into()),
                 interior_colour: Some(vec![0.0, 0.0, 0.0, 1.0]),
                 border_effect: None,
@@ -1447,6 +1552,7 @@ mod tests {
                     vec![(0.0, 0.0), (1.0, 1.0), (2.0, 2.0)],
                     vec![(5.0, 5.0), (6.0, 6.0)],
                 ],
+                path: Vec::new(),
             }
         );
         assert_eq!(payload(10), AnnotationPayload::Popup { open: true });
@@ -1543,6 +1649,7 @@ mod tests {
             payload(23),
             AnnotationPayload::Polygon {
                 vertices: vec![(0.0, 0.0), (10.0, 0.0), (5.0, 5.0)],
+                path: Vec::new(),
                 endings: ("None".into(), "None".into()),
                 interior_colour: None,
                 border_effect: None,
@@ -1746,7 +1853,8 @@ mod tests {
         assert!(
             matches!(
                 &annots[2].payload,
-                AnnotationPayload::Ink { strokes } if strokes == &vec![vec![(1.0, 1.0), (2.0, 2.0)]]
+                AnnotationPayload::Ink { strokes, .. }
+                    if strokes == &vec![vec![(1.0, 1.0), (2.0, 2.0)]]
             ),
             "the path with a name in it is not a path"
         );
@@ -1757,6 +1865,171 @@ mod tests {
         assert_eq!(annots[3].payload.carries_required(), Some(false));
     }
 
+    /// `/Path` (ISO 32000-2 Tables 181 and 185) is a point to start from, and then
+    /// two numbers for a line and six for a curve; one that is anything else is not
+    /// half read. It stands in for the vertices a polygon is otherwise required to
+    /// have, and not for an ink annotation's list.
+    #[test]
+    fn a_path_is_read_as_its_operators() {
+        let read = |entries: &str| {
+            let doc = page_with(
+                "/Annots [20 0 R]",
+                &format!("20 0 obj\n<< /Rect [0 0 9 9] {entries} >>\nendobj\n"),
+            );
+            let mut annotations = doc.page(0).expect("a page").annotations();
+            let annotation = annotations.pop().expect("one");
+            let required = annotation.payload.carries_required();
+            match annotation.payload {
+                AnnotationPayload::Polygon { path, .. } | AnnotationPayload::Ink { path, .. } => {
+                    (path, required)
+                }
+                other => panic!("{other:?}"),
+            }
+        };
+        let path = vec![
+            PathSegment::MoveTo { x: 1.0, y: 2.0 },
+            PathSegment::LineTo { x: 3.0, y: 4.0 },
+            PathSegment::CurveTo {
+                x1: 5.0,
+                y1: 6.0,
+                x2: 7.0,
+                y2: 8.0,
+                x3: 9.0,
+                y3: 10.0,
+            },
+        ];
+        let stated = "/Path [[1 2] [3 4] [5 6 7 8 9 10]]";
+        for (subtype, required) in [("Polygon", true), ("PolyLine", true), ("Ink", false)] {
+            let read = read(&format!("/Subtype /{subtype} {stated}"));
+            assert_eq!(read, (path.clone(), Some(required)), "{subtype}");
+        }
+        for wrong in [
+            "/Path [[1 2 3 4 5 6] [3 4]]",
+            "/Path [[1 2] [3 4 5]]",
+            "/Path [[1 2] [/x 4]]",
+            "/Path [[1 2] 3 4]",
+            "/Path /None",
+        ] {
+            let read = read(&format!("/Subtype /Polygon {wrong}"));
+            assert_eq!(read, (Vec::new(), Some(false)), "{wrong}");
+        }
+    }
+
+    /// The entries every annotation may have, those ISO 32000-2 adds among them, are
+    /// read of each, and one that is not of its table's type is not there.
+    #[test]
+    fn the_entries_of_every_annotation_are_read() {
+        let doc = page_with(
+            "/Annots [20 0 R 21 0 R 22 0 R]",
+            "20 0 obj\n<< /Subtype /Link /Rect [0 0 1 1] /CA 0.5 /ca 0.25 /BM /Multiply \
+                          /OC 30 0 R /Lang (en-GB) /AF [31 0 R << /F (a) >>] /StructParent 4 \
+                          /ExData 30 0 R >>\nendobj\n\
+             21 0 obj\n<< /Subtype /Square /Rect [0 0 1 1] /CA (x) /ca /y /BM [/Multiply] \
+                          /OC 40 0 R /Lang /en /AF 31 0 R /StructParent 1.5 >>\nendobj\n\
+             22 0 obj\n<< /Subtype /Projection /Rect [0 0 1 1] /ExData << >> >>\nendobj\n\
+             30 0 obj\n<< /Type /OCG /Name (A) >>\nendobj\n\
+             31 0 obj\n<< /Type /Filespec /F (b) >>\nendobj\n",
+        );
+        let annots = doc.page(0).expect("a page").annotations();
+        let object = |num| Linked::Object(ObjRef { num, gen: 0 });
+        let link = &annots[0];
+        assert_eq!((link.opacity, link.fill_opacity), (Some(0.5), Some(0.25)));
+        assert_eq!(link.blend_mode.as_deref(), Some("Multiply"));
+        assert_eq!(link.optional_content, Some(object(30)));
+        assert_eq!(link.language.as_deref(), Some("en-GB"));
+        assert_eq!(link.associated_files, [object(31), Linked::Direct]);
+        assert_eq!(link.struct_parent, Some(4));
+        assert_eq!(link.external_data, None, "a markup annotation's");
+
+        let wrong = &annots[1];
+        assert_eq!((wrong.opacity, wrong.fill_opacity), (None, None));
+        assert_eq!((&wrong.blend_mode, &wrong.language), (&None, &None));
+        assert_eq!(wrong.optional_content, None, "it names nothing");
+        assert_eq!(wrong.associated_files, []);
+        assert_eq!(wrong.struct_parent, None);
+        assert_eq!(annots[2].external_data, Some(Linked::Direct));
+    }
+
+    /// Over an editor, what it wrote is read: a stream of its own is one where rich
+    /// text and an appearance are looked for, alone and as a state's.
+    #[test]
+    fn an_editors_own_streams_are_streams() {
+        let doc = page_with(
+            "/Annots [20 0 R]",
+            "20 0 obj\n<< /Subtype /Square /Rect [0 0 9 9] >>\nendobj\n",
+        );
+        let mut editor = doc.editor();
+        let stream = editor.allocate();
+        let dict = Dict::new();
+        let data = Vec::new();
+        editor.put_stream(stream, tinker_pdf_cos::write::StreamData { dict, data });
+        let square = ObjRef { num: 20, gen: 0 };
+        let page = ObjRef { num: 3, gen: 0 };
+        let mut read = |normal: Object| {
+            let mut appearance = Dict::new();
+            appearance.insert(editor.intern(b"N"), normal);
+            let mut dict = editor
+                .get(square)
+                .and_then(|object| object.as_dict().cloned())
+                .expect("the square");
+            dict.insert(editor.intern(b"RC"), Object::Ref(stream));
+            dict.insert(editor.intern(b"AP"), Object::Dict(appearance));
+            editor.put(square, Object::Dict(dict));
+            let read = of_page(&editor, page).annotations.remove(0);
+            assert_eq!(Some(&read), of_reference(&editor, square).as_ref());
+            assert_eq!(read.rich_text, Some(RichText::Stream(stream)));
+            read.has_appearance
+        };
+        assert!(read(Object::Ref(stream)));
+        let mut states = Dict::new();
+        states.insert(Name::TYPE, Object::Ref(stream));
+        assert!(read(Object::Dict(states)));
+        assert!(
+            !read(Object::Ref(page)),
+            "a dictionary with no stream in it"
+        );
+    }
+
+    /// Each flag is set, and taken back, under its own name and leaves the others.
+    #[test]
+    fn a_flag_is_set_by_its_name() {
+        type Get = fn(AnnotationFlags) -> bool;
+        type Set = fn(AnnotationFlags, bool) -> AnnotationFlags;
+        let flags: [(Get, Set); 10] = [
+            (AnnotationFlags::invisible, AnnotationFlags::with_invisible),
+            (AnnotationFlags::hidden, AnnotationFlags::with_hidden),
+            (AnnotationFlags::print, AnnotationFlags::with_print),
+            (AnnotationFlags::no_zoom, AnnotationFlags::with_no_zoom),
+            (AnnotationFlags::no_rotate, AnnotationFlags::with_no_rotate),
+            (AnnotationFlags::no_view, AnnotationFlags::with_no_view),
+            (AnnotationFlags::read_only, AnnotationFlags::with_read_only),
+            (AnnotationFlags::locked, AnnotationFlags::with_locked),
+            (
+                AnnotationFlags::toggle_no_view,
+                AnnotationFlags::with_toggle_no_view,
+            ),
+            (
+                AnnotationFlags::locked_contents,
+                AnnotationFlags::with_locked_contents,
+            ),
+        ];
+        let none = AnnotationFlags::default();
+        let mut all = none;
+        for (index, (is_set, set)) in flags.iter().enumerate() {
+            let one = set(none, true);
+            assert_eq!(one.raw(), 1 << index);
+            for (other, (is_other_set, _)) in flags.iter().enumerate() {
+                assert_eq!(is_other_set(one), other == index);
+            }
+            assert_eq!(set(one, false), none);
+            all = set(all, true);
+            assert!(is_set(all));
+        }
+        assert_eq!(all.raw(), 0x3FF);
+        assert!(!flags[4].1(all, false).no_rotate());
+        assert_eq!(flags[4].1(all, false).raw(), 0x3EF);
+    }
+
     /// A page with no `/Annots` has no annotations, which is an ordinary
     /// answer and not an error.
     #[test]
@@ -1765,7 +2038,7 @@ mod tests {
         assert!(doc.page(0).expect("a page").annotations().is_empty());
     }
 
-    fn page_with(page_extra: &str, objects: &str) -> crate::Document {
+    pub(super) fn page_with(page_extra: &str, objects: &str) -> crate::Document {
         let bytes = format!(
             "%PDF-1.7\n\
 1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\

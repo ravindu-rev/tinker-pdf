@@ -20,7 +20,10 @@
 //! census counts: whether the entries the family's table marks *required* are
 //! there.
 
-use tinker_pdf_cos::{decode_text_string, CosDocument, Dict, ObjRef, Object};
+use tinker_pdf_content::PathSegment;
+use tinker_pdf_cos::{decode_text_string, Dict, ObjRef, Object, Resolve};
+
+use super::AnnotationKind;
 
 /// A point in default user space.
 pub type Point = (f64, f64);
@@ -148,8 +151,12 @@ pub enum AnnotationPayload {
     /// `/Polygon` and `/PolyLine`, 12.5.6.9 Table 178.
     #[non_exhaustive]
     Polygon {
-        /// `/Vertices`, required.
+        /// `/Vertices`, required but where there is a `/Path`.
         vertices: Vec<Point>,
+        /// `/Path` (ISO 32000-2): the outline as straight lines and curves, beside
+        /// which `/Vertices` "shall be ignored". One `MoveTo`, and `LineTo`s and
+        /// `CurveTo`s after it. Empty where there is none.
+        path: Vec<PathSegment>,
         /// `/LE`, a polyline's endings. `None` and `None` by default, and
         /// for a polygon, which has no ends.
         endings: (String, String),
@@ -183,8 +190,13 @@ pub enum AnnotationPayload {
     /// `/Ink`, 12.5.6.13 Table 182.
     #[non_exhaustive]
     Ink {
-        /// `/InkList`, required: one path per stroke.
+        /// `/InkList`, required: one path per stroke. Beside a `/Path` it is
+        /// what a reader that knows no `/Path` draws, and no other.
         strokes: Vec<Vec<Point>>,
+        /// `/Path` (ISO 32000-2): the scrawl as straight lines and curves, drawn
+        /// in the place of `/InkList`; its segments are a polygon's. Empty where
+        /// there is none.
+        path: Vec<PathSegment>,
     },
     /// `/Popup`, 12.5.6.14 Table 183.
     #[non_exhaustive]
@@ -334,7 +346,8 @@ impl AnnotationPayload {
     /// entries. The requirements, by table: 174 `/DA`, 175 `/L`, 178
     /// `/Vertices`, 179 `/QuadPoints`, 182 `/InkList`, 184 `/FS`, 185
     /// `/Sound`, 186 `/Movie`, 189a `/LastModified` or both of `/Version` and
-    /// `/AnnotStates`, 298 `/3DD`, and ISO 32000-2's `/RichMediaContent`.
+    /// `/AnnotStates`, 298 `/3DD`, and ISO 32000-2's `/RichMediaContent`. ISO
+    /// 32000-2 has a `/Path` do for 178's.
     #[must_use]
     pub fn carries_required(&self) -> Option<bool> {
         match self {
@@ -342,9 +355,11 @@ impl AnnotationPayload {
                 default_appearance, ..
             } => Some(default_appearance.is_some()),
             AnnotationPayload::Line { line, .. } => Some(line.is_some()),
-            AnnotationPayload::Polygon { vertices, .. } => Some(!vertices.is_empty()),
+            AnnotationPayload::Polygon { vertices, path, .. } => {
+                Some(!vertices.is_empty() || !path.is_empty())
+            }
             AnnotationPayload::TextMarkup { quads } => Some(!quads.is_empty()),
-            AnnotationPayload::Ink { strokes } => Some(!strokes.is_empty()),
+            AnnotationPayload::Ink { strokes, .. } => Some(!strokes.is_empty()),
             AnnotationPayload::FileAttachment { file, .. } => Some(file.is_some()),
             AnnotationPayload::Sound { sound, .. } => Some(sound.is_some()),
             AnnotationPayload::Movie { movie, .. } => Some(movie.is_some()),
@@ -357,6 +372,42 @@ impl AnnotationPayload {
             _ => None,
         }
     }
+
+    /// Whether these are the entries `kind`'s own table adds.
+    pub(crate) fn is_of(&self, kind: &AnnotationKind) -> bool {
+        use AnnotationKind as Kind;
+        match self {
+            AnnotationPayload::None => !kind.is_covered(),
+            AnnotationPayload::Text { .. } => matches!(kind, Kind::Text),
+            AnnotationPayload::Link { .. } => matches!(kind, Kind::Link),
+            AnnotationPayload::FreeText { .. } => matches!(kind, Kind::FreeText),
+            AnnotationPayload::Line { .. } => matches!(kind, Kind::Line),
+            AnnotationPayload::Shape { .. } => matches!(kind, Kind::Square | Kind::Circle),
+            AnnotationPayload::Polygon { .. } => {
+                matches!(kind, Kind::Polygon | Kind::PolyLine)
+            }
+            AnnotationPayload::TextMarkup { .. } => matches!(
+                kind,
+                Kind::Highlight | Kind::Underline | Kind::Squiggly | Kind::StrikeOut
+            ),
+            AnnotationPayload::Caret { .. } => matches!(kind, Kind::Caret),
+            AnnotationPayload::Stamp { .. } => matches!(kind, Kind::Stamp),
+            AnnotationPayload::Ink { .. } => matches!(kind, Kind::Ink),
+            AnnotationPayload::Popup { .. } => matches!(kind, Kind::Popup),
+            AnnotationPayload::FileAttachment { .. } => matches!(kind, Kind::FileAttachment),
+            AnnotationPayload::Sound { .. } => matches!(kind, Kind::Sound),
+            AnnotationPayload::Movie { .. } => matches!(kind, Kind::Movie),
+            AnnotationPayload::Screen { .. } => matches!(kind, Kind::Screen),
+            AnnotationPayload::Widget { .. } => matches!(kind, Kind::Widget),
+            AnnotationPayload::PrinterMark { .. } => matches!(kind, Kind::PrinterMark),
+            AnnotationPayload::TrapNet { .. } => matches!(kind, Kind::TrapNet),
+            AnnotationPayload::Watermark { .. } => matches!(kind, Kind::Watermark),
+            AnnotationPayload::Redact { .. } => matches!(kind, Kind::Redact),
+            AnnotationPayload::ThreeD { .. } => matches!(kind, Kind::ThreeD),
+            AnnotationPayload::Projection => matches!(kind, Kind::Projection),
+            AnnotationPayload::RichMedia { .. } => matches!(kind, Kind::RichMedia),
+        }
+    }
 }
 
 /// How many bytes one page's annotation listing may copy out of the document.
@@ -366,9 +417,8 @@ impl AnnotationPayload {
 /// object is parsed once and may be named by every one of the 4 096 entries
 /// `/Annots` is read to, so one 9 MB `/Contents` string — or one `/InkList` of
 /// a million numbers — named four thousand times asks for tens of gigabytes.
-/// That was true of `/Contents`, `/T` and `/M` from the day the model landed;
-/// the per-family payloads made it true of every array in 12.5.6's tables. So
-/// the listing spends one budget, charged before each copy is made, and an
+/// It is as true of every array in 12.5.6's tables as of `/Contents`, `/T` and
+/// `/M`. So the listing spends one budget, charged before each copy is made, and an
 /// entry the budget cannot pay for reads as absent **and says so**:
 /// [`crate::Annotation::incomplete`] on the annotation, and
 /// [`crate::AnnotationList::incomplete`] on the list (ruling 10, without
@@ -395,17 +445,23 @@ impl AnnotationPayload {
 /// annotations naming one shared array and is what fires it.
 pub const MAX_ANNOTATION_BYTES: usize = 64 << 20;
 
+/// The file the movie dictionary `movie` names (Table 295).
+pub(super) fn movie_file(doc: &dyn Resolve, movie: ObjRef) -> Option<FileSpec> {
+    let movie = doc.get(movie).ok()?;
+    Read::new(doc, MAX_ANNOTATION_BYTES).file_spec(movie.as_dict()?, b"F")
+}
+
 /// One page's copy budget, and whether the annotation being read has been
 /// cut by it.
 pub(super) struct Read<'d> {
-    pub(super) doc: &'d CosDocument,
+    pub(super) doc: &'d dyn Resolve,
     left: usize,
     /// Whether the annotation being read lost an entry to the budget.
     pub(super) cut: bool,
 }
 
 impl<'d> Read<'d> {
-    pub(super) fn new(doc: &'d CosDocument, budget: usize) -> Read<'d> {
+    pub(super) fn new(doc: &'d dyn Resolve, budget: usize) -> Read<'d> {
         Read {
             doc,
             left: budget,
@@ -524,6 +580,34 @@ impl<'d> Read<'d> {
         }
     }
 
+    /// `/Path` (ISO 32000-2): the operands of a path's operators, an array to
+    /// each. One that is anything else — an element of another length, a first
+    /// that is no point — is not half read.
+    fn path(&mut self, dict: &Dict) -> Vec<PathSegment> {
+        let list = self.key(dict, b"Path");
+        let items = list.as_array().unwrap_or_default();
+        if !self.charge(items.len().saturating_mul(8)) {
+            return Vec::new();
+        }
+        let mut path = Vec::with_capacity(items.len());
+        for item in items {
+            path.push(match self.numbers_of(item).as_deref() {
+                Some(&[x, y]) if path.is_empty() => PathSegment::MoveTo { x, y },
+                Some(&[x, y]) => PathSegment::LineTo { x, y },
+                Some(&[x1, y1, x2, y2, x3, y3]) if !path.is_empty() => PathSegment::CurveTo {
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    x3,
+                    y3,
+                },
+                _ => return Vec::new(),
+            });
+        }
+        path
+    }
+
     /// `/RD`: four non-negative insets.
     fn rect_differences(&mut self, dict: &Dict) -> Option<[f64; 4]> {
         match self.numbers(dict, b"RD")?.as_slice() {
@@ -566,8 +650,25 @@ impl<'d> Read<'d> {
         })
     }
 
-    fn linked(&self, dict: &Dict, key: &[u8]) -> Option<Linked> {
-        match dict.get(self.doc.intern(key))? {
+    pub(super) fn linked(&self, dict: &Dict, key: &[u8]) -> Option<Linked> {
+        self.linked_to(dict.get(self.doc.intern(key))?)
+    }
+
+    /// The elements of an array entry, each named rather than read.
+    pub(super) fn links(&mut self, dict: &Dict, key: &[u8]) -> Vec<Linked> {
+        let value = self.key(dict, key);
+        let items = value.as_array().unwrap_or_default();
+        if !self.charge(std::mem::size_of_val(items)) {
+            return Vec::new();
+        }
+        items
+            .iter()
+            .filter_map(|item| self.linked_to(item))
+            .collect()
+    }
+
+    fn linked_to(&self, object: &Object) -> Option<Linked> {
+        match object {
             Object::Ref(r) => {
                 // A reference to nothing — a free object, or one the file
                 // never had — is not an entry.
@@ -676,6 +777,7 @@ impl<'d> Read<'d> {
             },
             b"Polygon" | b"PolyLine" => AnnotationPayload::Polygon {
                 vertices: self.points(dict, b"Vertices"),
+                path: self.path(dict),
                 endings: if subtype == b"PolyLine" {
                     self.endings(dict)
                 } else {
@@ -711,7 +813,10 @@ impl<'d> Read<'d> {
                 } else {
                     Vec::new()
                 };
-                AnnotationPayload::Ink { strokes }
+                AnnotationPayload::Ink {
+                    strokes,
+                    path: self.path(dict),
+                }
             }
             b"Popup" => AnnotationPayload::Popup {
                 open: self.bool(dict, b"Open", false),

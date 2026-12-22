@@ -44,6 +44,7 @@ macro_rules! through_controls {
 }
 
 mod analysis;
+pub mod annotate;
 mod annotations;
 mod annots;
 mod artwork;
@@ -4918,7 +4919,7 @@ impl Page {
     /// [`Document::warnings`] is left as it was.
     #[must_use]
     pub fn annotation_list(&self) -> AnnotationList {
-        annotations::of_page(&self.doc, self.inner.reference)
+        annotations::of_page(&*self.doc, self.inner.reference)
     }
 
     /// The page's text, every line in **logical** order (ruling 14,

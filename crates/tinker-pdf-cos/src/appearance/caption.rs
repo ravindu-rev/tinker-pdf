@@ -160,6 +160,14 @@ impl Placed<'_, '_> {
     pub(super) fn write(&self, look: &mut Look) -> Option<()> {
         let caption = self.caption;
         let (cos, sin) = self.reading;
+        let Rect { x0, y0, x1, y1 } = self.frame;
+        look.lettered
+            .extend([(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|(x, y)| {
+                (
+                    self.origin.0 + x * cos - y * sin,
+                    self.origin.1 + x * sin + y * cos,
+                )
+            }));
         let out = &mut look.out;
         out.extend_from_slice(b"q\n");
         op(

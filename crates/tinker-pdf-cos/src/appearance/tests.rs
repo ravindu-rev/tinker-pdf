@@ -443,7 +443,7 @@ fn the_first_seven_draw_what_an_entry_they_did_not_read_says() {
 
 /// An annotation dictionary written as PDF text, its names interned in
 /// `doc`'s table.
-pub(super) fn parsed(doc: &CosDocument, text: &str) -> Dict {
+pub(crate) fn parsed(doc: &CosDocument, text: &str) -> Dict {
     let mut sink = crate::warn::WarningSink::new();
     let parsed = crate::parse::parse_object_at(text.as_bytes(), 0, doc.names_table(), &mut sink);
     match parsed.object {
@@ -1181,7 +1181,7 @@ fn an_ink_annotation_strokes_each_of_its_paths() {
 
 /// A one-page file whose interactive form's `/DR` holds `fonts`, with
 /// `objects` from object 4 on, all written as PDF text.
-pub(super) fn form_doc(fonts: &str, objects: &[&str]) -> CosDocument {
+pub(crate) fn form_doc(fonts: &str, objects: &[&str]) -> CosDocument {
     form_doc_saying("", fonts, objects)
 }
 
