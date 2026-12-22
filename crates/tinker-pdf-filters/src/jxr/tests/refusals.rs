@@ -115,6 +115,36 @@ fn an_unreadable_separate_alpha_plane_leaves_an_opaque_image_and_says_so() {
     );
 }
 
+/// **A separate alpha plane the file ends before is one it has lost, and not
+/// one it never had**: the picture is opaque and says so, wherever in the plane
+/// the file ends.
+#[test]
+fn a_separate_alpha_plane_cut_short_is_named() {
+    let file = include_bytes!("../../../tests/jxr/bgra32.jxr");
+    let whole = jxr_decode(file, &limits()).expect("it decodes");
+    assert_eq!((whole.complete, whole.warnings.len()), (true, 0));
+    // The file's IMAGE_OFFSET, IMAGE_BYTE_COUNT, ALPHA_OFFSET and
+    // ALPHA_BYTE_COUNT: the plane is the last thing in it.
+    let (image_end, alpha_end) = (162 + 3660, 3822 + 1440);
+    assert_eq!((image_end, alpha_end), (3822, file.len()));
+
+    for end in [image_end, image_end + 1, 4000, alpha_end - 1] {
+        let cut = jxr_decode(&file[..end], &limits()).expect("the picture survives");
+        assert_eq!(cut.warnings, [JxrWarning::AlphaPlaneDropped], "{end}");
+        assert!(!cut.complete, "{end}");
+        let colours = |image: &crate::jxr::JxrImage| {
+            let pixels = image.data.chunks_exact(4);
+            pixels.map(|px| [px[0], px[1], px[2]]).collect::<Vec<_>>()
+        };
+        assert!(colours(&cut) == colours(&whole), "{end}");
+        assert!(cut.data.chunks_exact(4).all(|px| px[3] == 0xFF), "{end}");
+    }
+    assert_eq!(
+        jxr_decode(&file[..image_end - 1], &limits()),
+        Err(JxrError::Truncated)
+    );
+}
+
 #[test]
 fn subsampled_internal_colour_formats_are_refused_by_name() {
     for internal in [1u64, 2] {

@@ -1522,9 +1522,10 @@ quietly become decoration.
 **JPEG XR damage is a warning, not a refusal.** A tile that will not parse is
 dropped to zero and reported as `JxrWarning::TileDroppedAsZero`, which is
 8.7.10.1's own NOTE 1 and ruling 2's degrade path; an alpha plane that will
-not decode leaves an opaque image and `JxrWarning::AlphaPlaneDropped`. Both
-set `complete` to false. The distinction is deliberate: damage that costs
-*pixels* leaves a partial image, and damage that costs *meaning* is refused.
+not decode, or that the file ends before, leaves an opaque image and
+`JxrWarning::AlphaPlaneDropped`. Both set `complete` to false. The distinction
+is deliberate: damage that costs *pixels* leaves a partial image, and damage
+that costs *meaning* is refused.
 
 ### JPEG XR: decoded but unadjudicated
 

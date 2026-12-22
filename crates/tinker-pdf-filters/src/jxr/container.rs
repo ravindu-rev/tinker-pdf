@@ -223,6 +223,7 @@ pub(crate) struct Container {
     pub(crate) spatial_transform: u8,
     /// Present when a *separate* alpha image plane is carried (A.3.2): a
     /// second, complete `CODED_IMAGE( )` that decodes to the alpha channel.
+    /// The byte range the file states for it, which may end past the file.
     pub(crate) alpha: Option<core::ops::Range<usize>>,
     /// 0xBC82 and 0xBC83, in pixels per inch.
     ///
@@ -444,15 +445,11 @@ pub(crate) fn read(file: &[u8]) -> Result<Container, JxrError> {
         find(tag::ALPHA_OFFSET).and_then(|e| e.scalar(file)),
         find(tag::ALPHA_BYTE_COUNT).and_then(|e| e.scalar(file)),
     ) {
+        // As it is stated, wherever the file ends: a plane that ends after it
+        // is one the file has lost, and not one it never had.
         (Some(o), Some(n)) => {
-            let s = usize::try_from(o).map_err(|_| JxrError::Truncated)?;
-            let l = usize::try_from(n).map_err(|_| JxrError::Truncated)?;
-            let e = s.checked_add(l).ok_or(JxrError::Truncated)?;
-            if e <= file.len() {
-                Some(s..e)
-            } else {
-                None
-            }
+            let [start, len] = [o, n].map(|v| usize::try_from(v).unwrap_or(usize::MAX));
+            Some(start..start.saturating_add(len))
         }
         _ => None,
     };
