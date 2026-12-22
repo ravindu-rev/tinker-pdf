@@ -87,6 +87,8 @@ mod optional;
 mod outline_matches;
 mod output_intents;
 pub mod page_objects;
+
+pub mod pagination;
 mod parallel;
 mod patch;
 pub mod pdfa;

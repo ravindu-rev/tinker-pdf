@@ -463,7 +463,9 @@ pub fn page_labels(doc: &CosDocument, page_count: u32) -> Vec<String> {
     out
 }
 
-fn format_number(style: LabelStyle, n: i64) -> String {
+/// `n` as 12.4.2 writes it in `style`.
+#[must_use]
+pub fn format_number(style: LabelStyle, n: i64) -> String {
     match style {
         LabelStyle::None => String::new(),
         LabelStyle::Decimal => n.to_string(),

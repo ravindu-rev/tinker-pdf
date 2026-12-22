@@ -718,6 +718,37 @@ an index past the last page, margins that leave no room for a line, and a font
 the document's archival part refuses are each a `TocError`, and nothing is
 changed.
 
+**Text that differs from page to page.** What stands at the top or the foot of
+every page is one text, in which what differs from page to page is a token:
+`Page {page} of {pages}`. `tinker_pdf::pagination::Tokens` says what each
+stands for: `pages`, a `PageSet`, is the places of the first page the text is
+on and of the last, and whether it is on all of them or, by `Parity`, on the
+odd or the even ones; `start` is the number of the first page of that run, its
+place in the document unless it is set; `date` is the caller's, since nothing
+here asks a clock; `file` is the name of the file; and `bates` is a
+`BatesCounter`, a prefix, a suffix, the least digits a number has and the first
+number. `expand(text, index, count, labels)` is what a text says on one page.
+
+| Token | What it stands for |
+| --- | --- |
+| `{page}` | the number of the page, which every page of the run has, the text on it or not |
+| `{last}` | the number of the last page of the run |
+| `{pages}` | how many pages the document has |
+| `{label}` | the page's label (12.4.2), or its place, counted from one, in a document that has none |
+| `{date}` | the date, `2026-03-09` |
+| `{file}`, `{file:stem}` | the name of the file, and the same without its extension |
+| `{bates}` | the page's Bates number, which counts the pages the text is on and no other |
+| `{{`, `}}` | a brace |
+
+A number may have a format after a colon: `i`, `I`, `a` or `A` for small or
+capital Roman numerals or letters, as 12.4.2 counts them, or zeros for how many
+digits it has at the least, `{page:000}`. So may a date: `YYYY` or `YY`, `MM`
+or `M`, `DD` or `D`, `hh` or `h`, `mm` or `m` and `ss` or `s`, two of a letter
+for two digits, and anything but the letters from A to Z for itself,
+`{date:D.M.YYYY}`. A brace that opens or closes nothing, a token there is none
+of, a format it does not take, and a `{file}` or `{bates}` with nothing to
+stand for are each a `TokenError`, with where in the text it is.
+
 **Transactions.** `transaction(|tx| ...)` snapshots every field an edit
 changes — the objects written and deleted, the object-number counter, the
 page order, the trailer entries, whether anything came from an encrypted
@@ -1401,6 +1432,10 @@ contents.heading = Some(("Contents".to_string(), TextStyle::new(&font, 18.0)));
 let inserted = contents.insert(&mut editor, 1)?;
 ```
 
+`pagination::Tokens` (`new`, `expand`) with its public fields, `PageSet`,
+`Parity` and `BatesCounter`, and the errors `TokenError` and `TokenProblem` say
+what a text with tokens in it reads on each page.
+
 `redact::{Redaction, RedactionReport, RedactionWarning, apply}`
 and the two caps `redact::{MAX_PLACEMENTS, MAX_FORM_COPY_BYTES}` live in the facade
 (`apply` returns `Option<RedactionReport>`, `None` for a page that does not
@@ -1651,6 +1686,9 @@ encrypted input decrypted; whether the save doors refuse is
   cannot be made is refused, changing nothing. The determinism suite holds the
   bytes and the pixels of two pages of contents
   ([determinism](determinism.md)).
+- `crates/tinker-pdf/tests/pagination.rs` — a table of texts, sets of pages and
+  what each page then says (`tokens_expand_per_page`), and every way a token
+  can stand for nothing.
 - `crates/tinker-pdf-cos/tests/page_operations.rs` — every way of changing
   the page order over a page tree with a node that hands its pages resources,
   a size, a crop and a turn, each page read afterwards as it was; delete,
