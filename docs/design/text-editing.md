@@ -78,8 +78,9 @@ grouped in three steps.
 1. The page's text is in **blocks**, those of the region segmentation
    ([reading-order](reading-order.md)): a column is a region, so no block spans two, a
    wide step down or another size begins another block, and a cell of a table is a block
-   of its own. The segmentation has all of the page's text, what artifacts draw and what
-   the tree claims among it, since what stands beside a line says where its column ends.
+   of its own. The segmentation has all of the page's text as it is drawn, whatever is
+   stated in its place, and what artifacts draw and the tree claims among it, since what
+   stands beside a line says where its column ends.
 2. The lines of a block are cut where a **column** goes down between two parts of them,
    as between a list's labels and its items, two fields side by side, and columns too
    short for the segmentation to tell. A space says so by itself where it is 2.75 ems
@@ -108,7 +109,8 @@ grouped in three steps.
 They come in the order the segmentation reads the first glyph of each. A glyph is found
 in the segmentation's blocks by its em box, which both have from one interpretation's
 arithmetic, bit for bit; one that says nothing is in no block, and goes with the one
-before it in its run.
+before it in its run, or with the text beside the run where nothing in that says
+anything.
 
 Either way the glyphs of the runs are put on **lines** by where they are drawn. A line
 is what stands along one baseline, by the rule a placeholder is looked for by: `Ts`
@@ -130,8 +132,9 @@ layer hides: a page in two languages has the lines of one over those of the othe
 
 A line reads as extraction reads it (ruling 14): its glyphs as they stand, marks with
 their letters, in the logical order the bidi algorithm gives the drawn line, with a
-space where the glyphs stand apart as far as extraction has a space from. Glyphs in a
-sequence that states a text (14.9.4) read one by one where they say as much
+space where the glyphs stand apart as far as extraction has a space from. A glyph that
+says nothing and is drawn over a letter is of that, as the dots of an Arabic letter are
+in a font that has them apart. Glyphs in a sequence that states a text (14.9.4) read one by one where they say as much
 themselves, and are one unit with that text where they do not. Those on several lines
 that do not are read on the first of them.
 

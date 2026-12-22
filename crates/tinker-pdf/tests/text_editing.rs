@@ -1,7 +1,7 @@
 //! A page's text read and edited as paragraphs (`docs/design/text-editing.md`):
 //! the lines a box of the page holds, as one text.
 
-use tinker_pdf::page_objects::{ObjectId, ObjectKind, PageObjects, Paragraph};
+use tinker_pdf::page_objects::{ObjectId, ObjectKind, PageObject, PageObjects, Paragraph};
 use tinker_pdf::{Alignment, Document, DocumentBuilder, PageBuilder, Quad, Tag, WritingMode};
 
 mod content_grammar_support;
@@ -1348,5 +1348,96 @@ fn what_a_layer_hides_is_a_paragraph_of_its_own() {
             let mut elements = page.paragraphs().iter().map(|one| one.element.is_some());
             assert!(elements.all(|one| one == held));
         }
+    }
+}
+
+/// **Every glyph of an untagged page is in the paragraph it is drawn in**, whatever is
+/// stated in its place and whether it says anything itself: a text of more letters
+/// than its glyphs, or of fewer, one of several lines, and glyphs of no text in a line,
+/// at the beginning of one and at the end, stated or not.
+#[test]
+fn an_untagged_paragraph_has_every_glyph_drawn_in_it() {
+    let says = |text: &str, show: &str| format!("/Span <</ActualText ({text})>> BDC {show} EMC");
+    let silent = "/F2 10 Tf (abc) Tj /F1 10 Tf";
+    let content = |lines: &[String]| {
+        let lines = lines.join(" T* ");
+        format!("BT /F1 10 Tf 12 TL 40 300 Td {lines} ET")
+    };
+    let page = |content: &str| {
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 400 400] >>".to_owned(),
+            "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << \
+             /Font << /F1 5 0 R /F2 6 0 R >> >> >>"
+                .to_owned(),
+            format!(
+                "<< /Length {} >>\nstream\n{content}\nendstream",
+                content.len()
+            ),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Pictures /FirstChar 97 /LastChar 99 \
+             /Widths [500 500 500] /Encoding << /Type /Encoding \
+             /Differences [97 /picture.one /picture.two /picture.three] >> >>"
+                .to_owned(),
+        ];
+        read(&open(&numbered(&objects)).editor(), 0)
+    };
+    for (lines, reads) in [
+        (
+            vec![
+                format!("{} ( art of setting) Tj", says("fine", "(xyz) Tj")),
+                "(type by hand) Tj".to_owned(),
+            ],
+            "fine art of setting type by hand",
+        ),
+        (
+            vec![
+                format!("{} ( art of setting) Tj", says("a", "(xyz) Tj")),
+                "(type by hand) Tj".to_owned(),
+            ],
+            "a art of setting type by hand",
+        ),
+        (
+            vec![
+                format!(
+                    "(By ) Tj {}",
+                    says("two whole lines", "(qqqqqq) Tj T* (zzzzzzzzz) Tj")
+                ),
+                "(and on) Tj".to_owned(),
+            ],
+            "By two whole lines and on",
+        ),
+        (
+            vec![
+                format!("(Press ) Tj {} ( to go on) Tj", says("Enter", silent)),
+                "(or stop) Tj".to_owned(),
+            ],
+            "Press Enter to go on or stop",
+        ),
+        (
+            vec![
+                format!("{silent} ( leads the line and) Tj"),
+                format!("(then ends it ) Tj {silent}"),
+            ],
+            " leads the line and then ends it ",
+        ),
+    ] {
+        let content = content(&lines);
+        let page = page(&content);
+        assert_eq!(texts(page.paragraphs()), [reads], "{content}");
+        let runs = page.paragraphs()[0]
+            .lines
+            .iter()
+            .flat_map(|line| &line.runs);
+        let shown: usize = runs.map(|run| run.glyphs.len()).sum();
+        let of = |object: &PageObject| match &object.kind {
+            ObjectKind::Text(run) => run.glyphs.len(),
+            _ => 0,
+        };
+        assert_eq!(
+            shown,
+            page.objects().iter().map(of).sum::<usize>(),
+            "{content}"
+        );
     }
 }

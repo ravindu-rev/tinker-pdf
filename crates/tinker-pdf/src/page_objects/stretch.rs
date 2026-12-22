@@ -207,6 +207,30 @@ impl Baseline {
     }
 }
 
+/// What a glyph stands for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Says {
+    /// Nothing its font has a text for: what is drawn over a letter that says it all, as
+    /// the dots of one are in a font that has them apart, or a picture.
+    Nothing,
+    /// White space.
+    Space,
+    /// A mark, which is drawn over a letter and takes no room of its own.
+    Mark,
+    Letter,
+}
+
+impl Says {
+    fn of(text: &str) -> Says {
+        match text.chars().next() {
+            None => Says::Nothing,
+            Some(first) if bidi_class(first) == BidiClass::NSM => Says::Mark,
+            Some(_) if text.chars().all(char::is_whitespace) => Says::Space,
+            Some(_) => Says::Letter,
+        }
+    }
+}
+
 /// A glyph where it stands on its baseline.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Stood {
@@ -222,17 +246,19 @@ pub(super) struct Stood {
     pen: f64,
     /// An em of it along the baseline.
     pub(super) em: f64,
-    /// Whether it is a mark, which is drawn over a letter and takes no room of
-    /// its own.
-    marks: bool,
+    says: Says,
     /// What it stands on.
     pub(super) on: Baseline,
 }
 
 impl Stood {
+    fn middle(&self) -> f64 {
+        (self.from + self.to) / 2.0
+    }
+
     /// How far the middle of it is from standing over `other`.
     fn off(&self, other: &Stood) -> f64 {
-        let middle = (self.from + self.to) / 2.0;
+        let middle = self.middle();
         (other.from - middle).max(middle - other.to).max(0.0)
     }
 }
@@ -241,9 +267,10 @@ impl Stood {
 #[derive(Clone, Debug)]
 pub(super) struct Stretch {
     pub(super) baseline: Baseline,
-    /// In the order they stand, a letter's marks after it in the order drawn.
+    /// In the order they stand, what is drawn over a letter after it in the order drawn.
     pub(super) glyphs: Vec<Stood>,
-    /// Which of them are marks of the letter before them.
+    /// Which of them are drawn over the letter before them: its marks, and what says
+    /// nothing itself.
     rides: Vec<bool>,
 }
 
@@ -278,8 +305,10 @@ struct Gathering {
     baseline: Baseline,
     /// In the order drawn.
     glyphs: Vec<Stood>,
-    /// What those that take up room take, by where each begins: where it ends.
+    /// What those that take up room take, by where each begins: where it ends. What says
+    /// nothing is drawn over what says something and is not in its way.
     room: BTreeMap<Along, f64>,
+    silent: BTreeMap<Along, f64>,
 }
 
 impl Gathering {
@@ -288,6 +317,7 @@ impl Gathering {
             baseline: glyph.on,
             glyphs: Vec::new(),
             room: BTreeMap::new(),
+            silent: BTreeMap::new(),
         };
         gathering.take(glyph);
         gathering
@@ -299,7 +329,11 @@ impl Gathering {
         if !self.baseline.holds(&glyph.on) {
             return false;
         }
-        if !glyph.marks && glyph.to > glyph.from {
+        let room = match glyph.says {
+            Says::Nothing => &mut self.silent,
+            _ => &mut self.room,
+        };
+        if glyph.says != Says::Mark && glyph.to > glyph.from {
             // Into the one beside it by no more than half of either, as a kern
             // or a tight spacing has it.
             let clear = |(from, to): (f64, f64), (next, end): (f64, f64)| {
@@ -307,14 +341,14 @@ impl Gathering {
             };
             let own = (glyph.from, glyph.to);
             let other = |(from, to): (&Along, &f64)| (from.0, *to);
-            let before = self.room.range(..=Along(glyph.from)).next_back();
-            let after = self.room.range(Along(glyph.from)..).next();
+            let before = room.range(..=Along(glyph.from)).next_back();
+            let after = room.range(Along(glyph.from)..).next();
             if !before.is_none_or(|before| clear(other(before), own))
                 || !after.is_none_or(|after| clear(own, other(after)))
             {
                 return false;
             }
-            self.room.insert(Along(glyph.from), glyph.to);
+            room.insert(Along(glyph.from), glyph.to);
         }
         if glyph.on.tall > self.baseline.tall {
             self.baseline = glyph.on;
@@ -325,22 +359,37 @@ impl Gathering {
 
     fn end(self) -> Stretch {
         let glyphs = self.glyphs;
+        // What says nothing is of the letter it is drawn over.
+        let letters = glyphs.iter().enumerate();
+        let letters = letters.filter(|(_, glyph)| glyph.says == Says::Letter);
+        let mut letters: Vec<usize> = letters.map(|(at, _)| at).collect();
+        crate::sort::by_key(&mut letters, |at| Along(glyphs[*at].from));
+        let over = |glyph: &Stood| {
+            let middle = glyph.middle();
+            let begun = letters.partition_point(|at| glyphs[*at].from <= middle);
+            let letter = *letters.get(begun.checked_sub(1)?)?;
+            let is_over = glyph.says == Says::Nothing && middle <= glyphs[letter].to;
+            is_over.then_some(letter)
+        };
+        let over: Vec<Option<usize>> = glyphs.iter().map(over).collect();
+        let stands = |at: usize| glyphs[at].says != Says::Mark && over[at].is_none();
         // A mark is of the letter drawn before it or after it, whichever it
         // stands over or nearer to, as extraction has it: which of the two it is
         // written beside is the producer's habit.
         let mut after: Vec<Option<usize>> = Vec::with_capacity(glyphs.len());
         let mut next = None;
-        for (at, glyph) in glyphs.iter().enumerate().rev() {
+        for at in (0..glyphs.len()).rev() {
             after.push(next);
-            next = if glyph.marks { next } else { Some(at) };
+            next = if stands(at) { Some(at) } else { next };
         }
         after.reverse();
         let mut before = None;
         let mut order: Vec<(usize, usize)> = Vec::with_capacity(glyphs.len());
         for (at, (glyph, after)) in glyphs.iter().zip(after).enumerate() {
-            let letter = match (before, after) {
-                _ if !glyph.marks => at,
-                (Some(before), Some(after)) => {
+            let letter = match (over[at], before, after) {
+                _ if stands(at) => at,
+                (Some(letter), ..) => letter,
+                (None, Some(before), Some(after)) => {
                     let (first, second): (&Stood, &Stood) = (&glyphs[before], &glyphs[after]);
                     let nearer = glyph.off(second) < glyph.off(first);
                     if nearer {
@@ -349,9 +398,9 @@ impl Gathering {
                         before
                     }
                 }
-                (one, other) => one.or(other).unwrap_or(at),
+                (None, one, other) => one.or(other).unwrap_or(at),
             };
-            before = if glyph.marks { before } else { Some(at) };
+            before = if stands(at) { Some(at) } else { before };
             order.push((letter, at));
         }
         crate::sort::by_key(&mut order, |(letter, at)| {
@@ -532,7 +581,7 @@ pub(super) fn standing(
             to: from + ems * em,
             pen: at(&written.to),
             em,
-            marks: shown.text.chars().next().is_some_and(marks),
+            says: Says::of(&shown.text),
             on: baseline,
         };
         let sound = [stood.from, stood.to, stood.pen];
@@ -727,7 +776,7 @@ impl Stretch {
     }
 
     /// The glyphs at `places` as units in the sequence `stated`, in the order
-    /// they stand: each by itself, and a mark with its letter.
+    /// they stand: each by itself, and what is drawn over a letter with that.
     fn drawn(
         &self,
         read: &StreamObjects,
@@ -779,7 +828,7 @@ impl Stretch {
         (reading.order, reading.direction)
     }
 
-    /// Its glyphs but for the marks over them, each by its place, in the order they
+    /// Its glyphs but for what is drawn over them, each by its place, in the order they
     /// stand.
     pub(super) fn letters(&self) -> impl Iterator<Item = (usize, &Stood)> {
         let glyphs = self.glyphs.iter().zip(&self.rides).enumerate();
@@ -797,7 +846,7 @@ impl Stretch {
         })
     }
 
-    /// From where to where along the baseline `unit` stands, the marks over its
+    /// From where to where along the baseline `unit` stands, what is drawn over its
     /// letters apart.
     pub(super) fn room(&self, unit: &Unit) -> (f64, f64) {
         let glyphs = self.glyphs.iter().zip(&self.rides).skip(unit.glyphs.start);
@@ -825,11 +874,6 @@ impl Stretch {
     }
 }
 
-/// Whether a character is drawn over the one before it.
-fn marks(character: char) -> bool {
-    bidi_class(character) == BidiClass::NSM
-}
-
 #[cfg(test)]
 mod tests {
     use std::rc::Rc;
@@ -843,12 +887,14 @@ mod tests {
     /// Page 0 of a document that draws `drawn`, `/F1` Helvetica, whose widths a
     /// reader has with no program (9.6.2.2), and `/F2` two Hebrew letters, alef
     /// and bet by the codes `a` and `b`, 0.6 of an em wide, with three points of
-    /// no width by `c`, `d` and `e`.
+    /// no width by `c`, `d` and `e`, and two pictures that stand for nothing by `f`, of
+    /// no width, and `g`, 0.3 of an em wide.
     fn page(drawn: &str) -> PageObjects {
         let mut builder = DocumentBuilder::new();
         assert!(builder.add_base_font(b"F1", b"Helvetica"));
-        let names = ["uni05D0", "uni05D1", "uni05B8", "uni05BC", "uni05C1"];
-        let widths = [600, 600, 0, 0, 0];
+        let letters = ["uni05D0", "uni05D1", "uni05B8", "uni05BC", "uni05C1"];
+        let names = [&letters[..], &["picture.one", "picture.two"]].concat();
+        let widths = [600, 600, 0, 0, 0, 0, 300];
         assert!(builder.add_named_font(b"F2", b"Helvetica", b'a', &names, &widths));
         builder.add_page(600.0, 600.0, |page| page.raw(drawn.as_bytes()));
         let document = authored(drawn, builder.finish());
@@ -877,6 +923,21 @@ mod tests {
             out
         };
         stretches(&content).iter().map(says).collect()
+    }
+
+    /// What the one stretch of `drawn` reads as, unit by unit: the text of each, how
+    /// many glyphs show it and whether a sequence states it.
+    fn units(drawn: &str) -> Vec<(String, usize, bool)> {
+        let page = page(drawn);
+        let content = content(&page);
+        let [stretch] = &stretches(&content)[..] else {
+            panic!("one line");
+        };
+        let reading = stretch.reading(&Stating::of(content.read));
+        let units = reading.units.into_iter();
+        units
+            .map(|unit| (unit.text, unit.glyphs.len(), unit.stated.is_some()))
+            .collect()
     }
 
     /// **Every glyph is written where the interpreter shows it**: whatever
@@ -1000,24 +1061,31 @@ mod tests {
         }
     }
 
+    /// What stands for nothing itself is of the letter it is drawn over, whichever of the
+    /// two is drawn first and whatever its width, and parts no word; beside the letters
+    /// it is by itself.
+    #[test]
+    fn what_says_nothing_is_of_the_letter_it_is_drawn_over() {
+        for (show, of) in [
+            ("[(b) 300 (f) -300 (a)] TJ", [1, 2]),
+            ("[-300 (f) 300 (b) (a)] TJ", [1, 2]),
+            ("[(b) 450 (g) -150 (a)] TJ", [1, 2]),
+            ("[(b) -150 (g) 450 (a) 300 (f)] TJ", [3, 1]),
+        ] {
+            let drawn = format!("BT /F2 10 Tf 20 50 Td {show} ET");
+            assert_eq!(reads(&drawn), ["\u{5D0}\u{5D1}"], "{show}");
+            let units = units(&drawn);
+            assert_eq!([0, 1].map(|at: usize| units[at].1), of, "{show}");
+        }
+        let beside = units("BT /F2 10 Tf 20 50 Td (bga) Tj ET");
+        let texts: Vec<&str> = beside.iter().map(|(text, ..)| &**text).collect();
+        assert_eq!(texts, ["\u{5D0}", "", "\u{5D1}"]);
+    }
+
     /// What a sequence states is one unit of all that is shown in it, and its
     /// glyphs are their own where they say the same.
     #[test]
     fn a_stated_text_is_one_unit() {
-        let units = |drawn: &str| -> Vec<(String, usize, bool)> {
-            let page = page(drawn);
-            let content = content(&page);
-            let [stretch] = &stretches(&content)[..] else {
-                panic!("one line");
-            };
-            let units = stretch
-                .reading(&Stating::of(content.read))
-                .units
-                .into_iter();
-            units
-                .map(|unit| (unit.text, unit.glyphs.len(), unit.stated.is_some()))
-                .collect()
-        };
         let one = |text: &str, stated| (text.to_string(), 1, stated);
         assert_eq!(
             units("BT /F1 10 Tf 20 50 Td (a) Tj /Span <</ActualText (fi)>> BDC (xyz) Tj EMC ET"),

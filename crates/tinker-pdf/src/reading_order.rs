@@ -1389,10 +1389,10 @@ impl Batch {
 /// inference has it in, each block's in the order they read, and each cell of a table a
 /// block of its own.
 ///
-/// It is all of the page's text, whatever a structure tree claims of it and whatever
-/// is marked as an artifact, and one interpretation of the page alone: nothing is
-/// compared with the pages around it, since a running head is a block by itself
-/// whether it is known for one or not.
+/// It is all of the page's text, whatever a structure tree claims of it, whatever is
+/// marked as an artifact and whatever is stated in its place, and one interpretation of
+/// the page alone: nothing is compared with the pages around it, since a running head is
+/// a block by itself whether it is known for one or not.
 pub(crate) fn glyph_blocks(
     doc: &Arc<CosDocument>,
     page: &tinker_pdf_cos::pages::Page,
@@ -1407,7 +1407,7 @@ pub(crate) fn glyph_blocks(
         proofs: std::sync::Arc::default(),
     };
     stats::count(work.map(|work| &**work), Counter::PagesInterpreted);
-    let observed = Observed::read_counted(&page, true, work);
+    let observed = Observed::drawn_counted(&page, work);
     // The cell each character is in, of whatever table; those with rules are read as
     // units, as [`Page::inferred_order`] reads them.
     let mut cells: BTreeMap<usize, (usize, usize)> = BTreeMap::new();

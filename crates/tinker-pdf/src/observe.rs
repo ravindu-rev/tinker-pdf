@@ -193,6 +193,23 @@ impl Observed {
         colors: bool,
         work: Option<&Arc<Work>>,
     ) -> Observed {
+        Observed::read_by(page, keep_artifacts, false, colors, work)
+    }
+
+    /// [`Observed::read_counted`], artifacts kept and every glyph read as it is drawn,
+    /// whatever an `/ActualText` (14.9.4) says in its place: each character of the
+    /// page is where a glyph is, and each glyph that says anything is a character.
+    pub(crate) fn drawn_counted(page: &Page, work: Option<&Arc<Work>>) -> Observed {
+        Observed::read_by(page, true, true, false, work)
+    }
+
+    fn read_by(
+        page: &Page,
+        keep_artifacts: bool,
+        as_drawn: bool,
+        colors: bool,
+        work: Option<&Arc<Work>>,
+    ) -> Observed {
         let content = stats::content(&page.doc, &page.inner, work);
         // `Page::text`'s own resources: no glyph outlines are needed, so no
         // provider is consulted. One operation, which decodes each stream
@@ -222,7 +239,7 @@ impl Observed {
             ..
         } = observer;
         let mut text = text.finish();
-        page.put_in_logical_order(&mut text);
+        page.put_in_logical_order_reading(&mut text, as_drawn);
         // Past the cap a page's rules are not read at all, rather than read
         // up to an arbitrary first part of the content stream; and its fills
         // the same way, so a shading the cap happened to keep is not read

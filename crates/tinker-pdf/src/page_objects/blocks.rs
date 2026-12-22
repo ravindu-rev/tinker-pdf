@@ -104,7 +104,65 @@ fn read_in(blocks: &[Vec<Quad>], drawings: &[Placed<'_>], free: &Free<'_>) -> Pl
             *place = last;
         }
     }
+    go_on(&mut places, drawings, free);
     places
+}
+
+/// How far from the glyph it goes on after one stands at the most, in ems.
+const GOES_ON: f64 = 0.5;
+
+/// Whether one of two em boxes begins where the other ends, along a line or down a
+/// column.
+fn touches(a: &Quad, b: &Quad) -> bool {
+    let apart = |p: (f64, f64), q: (f64, f64)| (p.0 - q.0).hypot(p.1 - q.1);
+    let near = GOES_ON * apart(a.ul, a.ll).max(apart(b.ul, b.ll));
+    let edges = [(a.lr, b.ll), (a.ll, b.lr), (a.ll, b.ul), (a.ul, b.ll)];
+    edges.iter().any(|(end, begin)| apart(*end, *begin) <= near)
+}
+
+/// Has each run none of whose glyphs says anything be with the one drawn before it, or
+/// else after it, where it is of the same and stands beside it.
+fn go_on(places: &mut Places, drawings: &[Placed<'_>], free: &Free<'_>) {
+    let boxes = |(at, index): (usize, usize)| {
+        let object = drawings.get(at)?.objects.get(index)?;
+        let ObjectKind::Text(run) = &object.kind else {
+            return None;
+        };
+        Some((run.glyphs.first()?.quad, run.glyphs.last()?.quad))
+    };
+    let runs: Vec<(usize, usize)> = free.keys().copied().collect();
+    let pairs = || runs.iter().zip(runs.get(1..).unwrap_or_default());
+    let forwards = pairs().map(|(before, after)| (*before, *after, true));
+    let backwards = pairs()
+        .rev()
+        .map(|(before, after)| (*after, *before, false));
+    for (from, to, on) in forwards.chain(backwards) {
+        let silent = |run: &Vec<Option<_>>| run.iter().all(Option::is_none);
+        if from.0 != to.0
+            || free.get(&from) != free.get(&to)
+            || !places.get(&to).is_some_and(silent)
+        {
+            continue;
+        }
+        let Some(((first, last), (begin, end))) = boxes(from).zip(boxes(to)) else {
+            continue;
+        };
+        let place = places.get(&from).and_then(|run| match on {
+            true => run
+                .last()
+                .copied()
+                .flatten()
+                .filter(|_| touches(&last, &begin)),
+            false => run
+                .first()
+                .copied()
+                .flatten()
+                .filter(|_| touches(&end, &first)),
+        });
+        if let (Some(place), Some(run)) = (place, places.get_mut(&to)) {
+            run.fill(Some(place));
+        }
+    }
 }
 
 /// The runs `free` has by the blocks they are read in, as `places` has it.
