@@ -720,10 +720,12 @@ the child's `/WMode` wins over an inherited one is kept.
 
 **Standard-14 metrics** (9.6.2.2, Annex D.5). A simple font naming one of the
 standard faces may omit `/Widths`, so `Standard14` carries Adobe's AFM
-advances for the printable ASCII range exactly, with the aliases every viewer
-honours (Arial for Helvetica, TimesNewRoman for Times). Above 0x7F a width is
-approximated from the glyph's base letter, and the approximation is reported
-by the flag `Standard14::advance` returns beside the width, never silently.
+advance of every character their files list a glyph for, the accented letters,
+punctuation and signs past ASCII as well as ASCII itself, with the aliases every
+viewer honours (Arial for Helvetica, TimesNewRoman for Times). An accented
+letter the files do not list is approximated by its base letter and any other
+character by the space, and an approximation is reported by the flag
+`Standard14::advance` returns beside the width, never silently.
 Symbol and ZapfDingbats are measured by glyph name: `cos::Font::width_of`
 lays a code of a font named either out with the advance `Symbol.afm` or
 `ZapfDingbats.afm` gives the code's name (`Standard14::advance_of_name`) —

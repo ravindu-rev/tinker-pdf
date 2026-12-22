@@ -3719,14 +3719,14 @@ const FINGERPRINTS: &[(&str, &str)] = &[
     #[cfg(not(feature = "fallback-scripts"))]
     (
         "epub",
-        "2c1529c716041766c264c05ca487ef245c4d4b28bb9381871ce623f1b5cf10c6",
+        "322a50fa507b8bae052a78e86e689ec5d7b99a76fb03f42fe915e9e7a4967fa8",
     ),
     // Where the build carries the `fallback-scripts` faces, Noto Sans draws
     // the page's NON-BREAKING HYPHEN (FT-02.5).
     #[cfg(feature = "fallback-scripts")]
     (
         "epub",
-        "3e7c648939003cbf6e35931150f7768f161b586506a1444e90620c5949c07d5b",
+        "5f404a5e588d54a323b531425f5f1f74daae7a75d23ba3be1dabe47aa3b2608c",
     ),
     // Enrolled with the analytic tier's own pages (milestone 2). Their
     // right answer is an equation `render_analytic.rs` evaluates per pixel;
@@ -4276,14 +4276,14 @@ const FINGERPRINTS16: &[(&str, &str)] = &[
     #[cfg(not(feature = "fallback-scripts"))]
     (
         "epub",
-        "85e8365ae933bb5eb6cc140c84718cba1435651c1af7aa7e882fd78650adcc39",
+        "acecde31ead028b5f6c0378292e9863d5cac5cd29e7fb30dbb68747db51b58a8",
     ),
     // Where the build carries the `fallback-scripts` faces, Noto Sans draws
     // the page's NON-BREAKING HYPHEN (FT-02.5).
     #[cfg(feature = "fallback-scripts")]
     (
         "epub",
-        "f8ae847f186eff7c07948628ffff4958591f7d80362c7228079411f76ac10c9d",
+        "2ac3db8f52003eabda3b8242ed6e1f60e22f811c9e1dc40d4b3e6e2ec706a749",
     ),
     (
         "analytic_axial",
@@ -4775,14 +4775,14 @@ fn svg_output_is_stable_across_targets() {
         #[cfg(not(feature = "fallback-scripts"))]
         (
             "epub",
-            "1da99f221f55c8814cd4f6130484c3bab2df9dd6cd0a6b81216e3174c99166ec",
+            "bca8af1703074f24d393f13aed1080bf835b7083f7c7b31f5ecc616b4abf3d4e",
         ),
         // Where the build carries the `fallback-scripts` faces, Noto Sans
         // draws the page's NON-BREAKING HYPHEN (FT-02.5).
         #[cfg(feature = "fallback-scripts")]
         (
             "epub",
-            "04edd533b64dc6dc1ded3af82509d84ab373a883a3e7d0a332c98757086ec592",
+            "e1f65a5018564ef25a4ab0018f1f4022559172a8aa84ca4f41693b83b567a424",
         ),
         (
             "analytic_axial",
@@ -6580,7 +6580,7 @@ const COMMAND_STREAMS: &[(&str, &str)] = &[
     #[cfg(not(feature = "fallback-scripts"))]
     (
         "epub",
-        "0c9a62679f75175b23e6a278687ee96bfaa8a0aa99f2411cc593ae67c4324054",
+        "8273134398e8d2cda0f6e3217d802ce67295a0b2fa8dfc232502cc1a30eb3599",
     ),
     // Where the build carries the `fallback-scripts` faces, Noto Sans draws
     // the page's NON-BREAKING HYPHEN (FT-02.5), under a resource named for
@@ -6589,12 +6589,12 @@ const COMMAND_STREAMS: &[(&str, &str)] = &[
     #[cfg(all(feature = "fallback-scripts", not(feature = "cjk-fonts")))]
     (
         "epub",
-        "3546257c0a1423e28b368422e95dd1ffc19a22853370766e0130f3255aa5c58d",
+        "dce300aca8c71fd284f75bcbd296d6d04e94524cf8e43841f7b7d866860e07bc",
     ),
     #[cfg(all(feature = "fallback-scripts", feature = "cjk-fonts"))]
     (
         "epub",
-        "dcd3a362a2022e385176f6792423f0702436d7bbfe5c6e41e0c4f6efbddce34e",
+        "177cd48c98669cec9c5120b40de9ec27165b35db2518f8fc96dcdcca793272be",
     ),
     (
         "analytic_axial",
@@ -7258,20 +7258,20 @@ const fn book_digests() -> (&'static str, &'static str) {
         cfg!(feature = "fallback-scripts"),
     ) {
         (false, false) => (
-            "bcc9bb59d4898bcf5ff43fab0578945473a5c3ac80325a0fb220f63e7be82868",
-            "3b288a033d40d0fd80d010901c4a79dbd8c45c68e3f79ffd5974e21678f19f9d",
+            "0df5d2982c4e01093a0fdb87826af08b5536453fe96e89ca19622db0fc1db5c1",
+            "462302c7a115661c0f198b1334d0b3e94012a395d767928816bc38abc59b0353",
         ),
         (true, false) => (
-            "5667ee882b581fd0d2adc7a90aa9a60de76489cb00ff34eef2c2c8e66611283a",
-            "56bf155b0157d8664e655f1dbcc391f6d20e1607c6854b716c3aae02d41e88bb",
+            "23ce9999bb883c5eecb441c210d3644fe6e5fccca12151ef5770dc9ab9a51ec9",
+            "da22b3cdcf5d2daa870297be31329bca7893483869a3c403da216372c3f34017",
         ),
         (false, true) => (
-            "69e3e3473a25216253286a09ac62250f09912c4f0aa78939afa78e741c79f034",
-            "a0f8179c19a34db05ce53cd5fc4cfde59a724625eafaaa62407b6a3e9d52ecf6",
+            "3c489eaa452bf94df6d2464d98116bb9a7c83576283f31d9f7710af286700c5a",
+            "2e64b1bf192430d607f91b1ca0a663828547f4f4f435a9cdf88e8578154b7d1e",
         ),
         (true, true) => (
-            "c33ade0e944961157943c5206f40751f0a400536f4d360617c6707fbf93c679f",
-            "d23ea181ba435db96c7517f5efe04a275b940fff5ec2fa6ca7f203dc31364893",
+            "b339f295a3a21d08ac32865b90ab444a67fe08ef74a6458c514c7c339843942c",
+            "c3c17f5cfdc6f33028782089aaf89be211879236f4adcdff1265fcda187f36e3",
         ),
     }
 }
@@ -12986,7 +12986,7 @@ fn merged_documents_are_the_same_bytes_on_every_target() {
 /// What `pages_of_every_format_put_into_a_pdf_are_the_same_bytes_on_every_target`
 /// hashes: the saved file. Recorded from the first target it runs on, which prints
 /// what to paste, and held on every other.
-const INSERTED_FORMATS: &str = "4501e511f70726b7e9e50a3eb9f13a8ade9f774e0e226607510342983b5bb4f3";
+const INSERTED_FORMATS: &str = "0cf2b872e9567ac8b79ab21265b4d731dcfd08d8850f39596568e1452c98f113";
 
 /// **A PDF with pages of every other format among its own is the same bytes on
 /// every target** (ED-42.2, `docs/design/merge.md`): the documents of

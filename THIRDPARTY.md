@@ -2333,11 +2333,14 @@ The rows were read as the page's index and name cells, the run from index 0,
 
 ### The standard fonts' published metrics
 
-Transcribed into `crates/tinker-pdf-font/src/base14.rs` (`SYMBOL_ADVANCES`,
-`DINGBATS_ADVANCES`), as the twelve text faces' advances there are, and not
-vendored: each glyph name the two files' character metrics list and its
-advance, `WX`, sorted by name — 190 rows from `Symbol.afm` and 202 from
-`ZapfDingbats.afm`.
+Transcribed into `crates/tinker-pdf-font/src/base14.rs` and not vendored. The
+symbolic fonts' (`SYMBOL_ADVANCES`, `DINGBATS_ADVANCES`) are each glyph name
+the two files' character metrics list and its advance, `WX`, sorted by name —
+190 rows from `Symbol.afm` and 202 from `ZapfDingbats.afm`. The text faces' are
+each character the glyphs stand for and its advance: the printable ASCII range
+in a table a face, and the 219 past it in `LATIN`, a row each with the six
+proportional faces' advances. The two obliques list the advances their uprights
+do, and every glyph of the four Couriers is 600.
 
 And into `crates/tinker-pdf-font/src/base14/ink.rs`, how far each glyph's ink
 reaches above and below the baseline, the two heights of its bounding box `B`:
@@ -2363,12 +2366,12 @@ file with those line ends.
 
 | Table | Source | Revision | Bytes | SHA-256 |
 | --- | --- | --- | ---: | --- |
-| `HELVETICA`, `HELVETICA_MARKS` | `Helvetica.afm` | `Version 002.000`, created 1997-05-01 | 77 343 | `da33f1870474c8e68bfe3e2353ff107ab6c6eea1f9836ce2aaf1e1a07b17982f` |
-| `HELVETICA_BOLD`, `HELVETICA_BOLD_MARKS` | `Helvetica-Bold.afm` | `Version 002.000`, created 1997-05-01 | 72 096 | `b880d96baf56d0cc059f258f60b4d764ef49b555ab9db294b959c0016dee41f2` |
-| `TIMES_ROMAN`, `TIMES_ROMAN_MARKS` | `Times-Roman.afm` | `Version 002.000`, created 1997-05-01 | 62 879 | `768e1cabea085d489a63da3e80b96bc5abf0ec98d3073c9b4d6ba76e7bccba64` |
-| `TIMES_BOLD`, `TIMES_BOLD_MARKS` | `Times-Bold.afm` | `Version 002.000`, created 1997-05-01 | 66 839 | `b4a000ed85cb22c6cdd985aa0fd3f6f78ed5079b7c6860dc4f0234e0d0e3c522` |
-| `TIMES_ITALIC`, `TIMES_ITALIC_MARKS` | `Times-Italic.afm` | `Version 002.000`, created 1997-05-01 | 68 995 | `ed37fa2e6a67b5b17dfd47f36fc7e90df32891a4408860dbc8d4cbbe9959e242` |
-| `TIMES_BOLD_ITALIC`, `TIMES_BOLD_ITALIC_MARKS` | `Times-BoldItalic.afm` | `Version 002.000`, created 1997-05-01 | 62 026 | `93c4744ba955215de02c4aae0b777133442ada2f7ab5a2af30a040b792b3c55d` |
+| `HELVETICA`, `LATIN`, `HELVETICA_MARKS` | `Helvetica.afm` | `Version 002.000`, created 1997-05-01 | 77 343 | `da33f1870474c8e68bfe3e2353ff107ab6c6eea1f9836ce2aaf1e1a07b17982f` |
+| `HELVETICA_BOLD`, `LATIN`, `HELVETICA_BOLD_MARKS` | `Helvetica-Bold.afm` | `Version 002.000`, created 1997-05-01 | 72 096 | `b880d96baf56d0cc059f258f60b4d764ef49b555ab9db294b959c0016dee41f2` |
+| `TIMES_ROMAN`, `LATIN`, `TIMES_ROMAN_MARKS` | `Times-Roman.afm` | `Version 002.000`, created 1997-05-01 | 62 879 | `768e1cabea085d489a63da3e80b96bc5abf0ec98d3073c9b4d6ba76e7bccba64` |
+| `TIMES_BOLD`, `LATIN`, `TIMES_BOLD_MARKS` | `Times-Bold.afm` | `Version 002.000`, created 1997-05-01 | 66 839 | `b4a000ed85cb22c6cdd985aa0fd3f6f78ed5079b7c6860dc4f0234e0d0e3c522` |
+| `TIMES_ITALIC`, `LATIN`, `TIMES_ITALIC_MARKS` | `Times-Italic.afm` | `Version 002.000`, created 1997-05-01 | 68 995 | `ed37fa2e6a67b5b17dfd47f36fc7e90df32891a4408860dbc8d4cbbe9959e242` |
+| `TIMES_BOLD_ITALIC`, `LATIN`, `TIMES_BOLD_ITALIC_MARKS` | `Times-BoldItalic.afm` | `Version 002.000`, created 1997-05-01 | 62 026 | `93c4744ba955215de02c4aae0b777133442ada2f7ab5a2af30a040b792b3c55d` |
 | `COURIER`, `COURIER_MARKS` | `Courier.afm` | `Version 003.000`, created 1997-05-01 | 15 677 | `521e0d7c7521efd4be78a5a9c5398e4c67d0771e396115b0346bc4ef74ada53d` |
 
 **The files' codes agree with Annex D.** Each file's encoded `C`/`N` pairs are
