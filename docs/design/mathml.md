@@ -301,16 +301,26 @@ for its attributes. The extension is declared for it as for the HTML path.
 
 CommonMark passes raw HTML through, and the document path sets it as text,
 because a tag that is not XML would stop the reader. A `<math>` element is the
-exception: where raw HTML opens one, the source up to its end tag is taken whole
-— so that Markdown reads no emphasis in `<mo>*</mo>` — and kept if it is a
-well-formed element. One that is not is text, as before. An element ends no later
-than its paragraph or its HTML block does, as CommonMark has it.
+exception (`markdown/formula.rs`): where raw HTML opens one, the source up to its
+end tag is taken whole, so that Markdown reads no emphasis in `<mo>*</mo>`. The
+source is HTML, as raw HTML is, so the engine's HTML parser reads it, with the
+unquoted attributes, the entity names and the missing end tags a browser takes,
+and the tree is written into the XHTML as XML. A source that is not one `math`
+element to HTML, as where a `<p>` in it ends the formula, is text with the rest.
+An element ends no later than its paragraph or its HTML block does, and either
+ends at a blank line, as CommonMark has it. A title and a picture's description
+take a formula's characters.
 
 ### Bounds
 
 A formula's nodes, and each piece it draws, are charged to the budget the
 document's boxes are, so a formula costs what the same number of spans does. Its
-depth is the box tree's. An assembly is held by `MAX_MATH_ASSEMBLY_GLYPHS`. The
+depth is the box tree's. In Markdown the tags are paired in one pass over a
+paragraph or a block; a formula is at most 64 times as long in XML as it is
+written, since HTML opens a formatting element again in every paragraph after the
+one it was left open in; and what is read and turns out to be no formula is
+charged to a budget of four times the document's length, or 400 KiB if that is
+more. An assembly is held by `MAX_MATH_ASSEMBLY_GLYPHS`. The
 `MATH` table's reader allocates nothing: every table is walked in place, and a
 range that leaves the table reads as absent.
 

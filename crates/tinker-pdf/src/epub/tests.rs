@@ -899,18 +899,11 @@ fn manifest_properties_are_read_and_an_unknown_token_is_kept_as_written() {
     assert_eq!(read.items()[2].properties, ["svg", "calibre:title-page"]);
     assert_eq!(Property::from_token("calibre:title-page"), None);
 
-    // Counted per book with the count, and `nav` and `cover-image` are absent
-    // because they are honoured rather than unimplemented.
+    // Counted per book with the count, and `nav`, `cover-image` and `mathml`
+    // are absent because they are honoured rather than unimplemented.
     let mut counted = read.unimplemented();
     counted.sort_by_key(|(p, _)| format!("{p:?}"));
-    assert_eq!(
-        counted,
-        vec![
-            (Property::MathMl, 1),
-            (Property::Scripted, 1),
-            (Property::Svg, 1)
-        ]
-    );
+    assert_eq!(counted, vec![(Property::Scripted, 1), (Property::Svg, 1)]);
 }
 
 /// §3.5.1's fallback chain, and the two rules that bound it.

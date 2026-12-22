@@ -222,7 +222,7 @@ pub trait FromHtml: Sized {
     /// formats row): `text` is translated by [`crate::markdown`] into an XHTML
     /// document and laid out exactly as that document would be, the
     /// stylesheet applied ahead of it. What the translation had to do — raw
-    /// HTML set as text, containers past
+    /// HTML other than a `<math>` set as text, containers past
     /// [`crate::markdown::MAX_MARKDOWN_NESTING`] — comes first in the report,
     /// as [`ArchiveWarning::Translation`].
     ///

@@ -572,14 +572,14 @@ impl Package {
     /// Deduplicated per book and counted, which is gap 31's third honesty
     /// device: *"a book with `float: left` on four hundred elements must produce
     /// **one** warning naming the property with a count"*. The same argument
-    /// holds a level up — the fetched corpus has a book with seventy-one
-    /// `mathml` items — and it is why this is a tally rather than a warning per
-    /// page.
+    /// holds a level up, where every chapter of a book may carry one property,
+    /// and it is why this is a tally rather than a warning per page.
     ///
     /// `nav` and `cover-image` are absent from the answer because they are
     /// recorded rather than unimplemented: they name a resource this build
-    /// finds and later milestones read. The other five name behaviour it does
-    /// not have.
+    /// finds and later milestones read. `mathml` is absent because a formula is
+    /// laid out as one ([`super::mathml`]). The other four name behaviour this
+    /// build does not have.
     #[must_use]
     pub fn unimplemented(&self) -> Vec<(Property, u32)> {
         let mut out: Vec<(Property, u32)> = Vec::new();
@@ -588,7 +588,10 @@ impl Package {
                 let Some(property) = Property::from_token(token) else {
                     continue;
                 };
-                if matches!(property, Property::Nav | Property::CoverImage) {
+                if matches!(
+                    property,
+                    Property::Nav | Property::CoverImage | Property::MathMl
+                ) {
                     continue;
                 }
                 match out.iter_mut().find(|(p, _)| *p == property) {

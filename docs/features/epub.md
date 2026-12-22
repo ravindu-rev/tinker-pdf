@@ -1070,7 +1070,10 @@ left out is read as well: the `mathvariant` values, inherited from an `mstyle`,
 as the characters they stand for; `mfenced` as its fences and separators; MathML
 3's named spaces and its bare numbers; and the quotes an `ms` states
 (`mathml.rs`'s `tokens_rows_and_spaces_have_the_metrics_of_the_face`, each box
-computed in the test from the face's own tables).
+computed in the test from the face's own tables). An HTML document's formulas and
+a Markdown file's are laid out the same
+(`a_book_an_html_file_and_a_markdown_file_draw_their_formulas`, the glyphs and
+the bars of the PDF where the test computes them).
 
 **Its notations are placed by the face's constants** (Core 3.3.2, 3.3.3 and 3.4).
 A fraction's parts stand off its bar on the math axis, or off each other where

@@ -41,8 +41,8 @@ carries its own bytes; anything else is missing and named under `from_html`,
 and asked of the caller's `epub::read::Resources` under `from_html_with`.
 `from_markdown(text, stylesheet, PageBox)` is the same call for Markdown:
 `tinker_pdf::markdown` translates CommonMark 0.31.2 into an XHTML document
-and `from_html` lays it out, with what the translation did — raw HTML set as
-text, a container past the nesting cap — first in the report as
+and `from_html` lays it out, with what the translation did — raw HTML other than
+a `<math>` set as text, a container past the nesting cap — first in the report as
 `ArchiveWarning::Translation` ([opening](opening.md)).
 
 **Pages.** `add_page(width, height, |page| ...)` hands a `PageBuilder` to a

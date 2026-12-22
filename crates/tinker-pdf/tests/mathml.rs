@@ -10,17 +10,22 @@
 //! An element's box is asked of the page: each is given a background, whose
 //! rectangle is its border box, and a run's baseline is its own.
 
+mod epub_support;
 mod mathml_support;
+mod written_support;
 
 use std::collections::BTreeMap;
 
+use epub_support::{ocf_zip, OcfEntry};
 use mathml_support::face::{data_url, Glyph, Growth, MathFace, Part};
 use mathml_support::{formulas, markup};
 use tinker_pdf::epub::ocf::Encryption;
 use tinker_pdf::epub::paint::BookMetrics;
 use tinker_pdf::epub::read::{read_dom, Context, Resources, Unavailable, UA_STYLESHEET};
 use tinker_pdf::epub::{typeface, xhtml, Limits};
-use tinker_pdf::{Document, ItemKind, StructKid, VectorOptions, VectorScope};
+use tinker_pdf::{
+    ArchiveWarning, Document, ItemKind, OpenOptions, StructKid, VectorOptions, VectorScope,
+};
 use tinker_pdf_css::cascade::ComputedStyle;
 use tinker_pdf_css::media::MediaContext;
 use tinker_pdf_css::parser::parse as css_parse;
@@ -28,6 +33,7 @@ use tinker_pdf_css::property::MathScale;
 use tinker_pdf_css::{Budget as CssBudget, NoImports};
 use tinker_pdf_layout::metrics::MathGlyph;
 use tinker_pdf_layout::{layout, MathRun, Options, Page, TextRun};
+use written_support::synthesised;
 
 /// The size every formula here is set at, in CSS pixels, and with a thousand
 /// units to an em the pixels of a unit.
@@ -479,6 +485,7 @@ fn a_documents_own_face_scales_its_scripts() {
             data_url(face)
         );
         let document = Document::open(html.into_bytes()).expect("an HTML document");
+        let document = synthesised("scripts of its own face", document);
         let text = document.page(0).expect("a page").text();
         let lines = text.lines();
         let mut digits: Vec<(String, f64)> = lines
@@ -1766,6 +1773,7 @@ fn a_grown_operator_reads_as_itself_and_is_its_elements_own() {
         data_url(&face.sfnt)
     );
     let document = Document::open(html.into_bytes()).expect("an HTML document");
+    let document = synthesised("grown operators", document);
     let page = document.page(0).expect("a page");
     let mut said: Vec<char> = page.text().plain_text().chars().collect();
     said.retain(|c| !c.is_whitespace());
@@ -1791,6 +1799,7 @@ fn a_rule_is_drawn_and_tagged_as_its_elements_own() {
         data_url(&face.sfnt)
     );
     let document = Document::open(html.into_bytes()).expect("an HTML document");
+    let document = synthesised("two fractions", document);
     let page = document.page(0).expect("a page");
     let shown = page.vector_data(&VectorOptions::default());
     let fills: Vec<_> = shown
@@ -1862,5 +1871,270 @@ fn a_rule_is_drawn_and_tagged_as_its_elements_own() {
                 .any(|kid| matches!(kid, StructKid::Content { mcid: own, .. } if *own == mcid)),
             "{fraction:?} has no {mcid}"
         );
+    }
+}
+
+/// Where `½ + 3` has what it draws, from its left edge on its baseline.
+struct Drawing {
+    /// Each character with its left edge, how far up it is and its size.
+    glyphs: Vec<(char, f64, f64, f64)>,
+    /// The bar's left, right, foot and top.
+    bar: [f64; 4],
+    width: f64,
+}
+
+/// What `½ + 3` is set by, everything in ems.
+struct Numbers {
+    /// Each character's advance, and how far its ink reaches up and down.
+    glyphs: BTreeMap<char, (f64, f64, f64)>,
+    /// A script's size, the axis and the bar.
+    script: f64,
+    axis: f64,
+    bar: f64,
+    /// In a line, and displayed: how far up the numerator goes at least, how
+    /// far down the denominator, and what is between either and the bar.
+    least: [(f64, f64, f64); 2],
+}
+
+impl Numbers {
+    /// Those of the committed face: its `MATH` table's.
+    fn of(face: &MathFace) -> Numbers {
+        let c = |name: &str| face.constant(name) / 1000.0;
+        // One gap is the other in this face, each way up.
+        for (over, under) in [
+            ("fractionNumeratorGapMin", "fractionDenominatorGapMin"),
+            (
+                "fractionNumDisplayStyleGapMin",
+                "fractionDenomDisplayStyleGapMin",
+            ),
+        ] {
+            assert_eq!(c(over), c(under));
+        }
+        Numbers {
+            glyphs: "123+"
+                .chars()
+                .map(|character| {
+                    let glyph = face.glyph(character);
+                    let ems = [glyph.advance, glyph.top, -glyph.bottom].map(|n| n / 1000.0);
+                    (character, (ems[0], ems[1], ems[2]))
+                })
+                .collect(),
+            script: face.constant("scriptPercentScaleDown") / 100.0,
+            axis: c("axisHeight"),
+            bar: c("fractionRuleThickness"),
+            least: [
+                (
+                    c("fractionNumeratorShiftUp"),
+                    c("fractionDenominatorShiftDown"),
+                    c("fractionNumeratorGapMin"),
+                ),
+                (
+                    c("fractionNumeratorDisplayStyleShiftUp"),
+                    c("fractionDenominatorDisplayStyleShiftDown"),
+                    c("fractionNumDisplayStyleGapMin"),
+                ),
+            ],
+        }
+    }
+
+    /// Times', which has no such table: the metrics the standard 14 are
+    /// published with, and what 5.1 and `css-fonts` make of them. The axis is
+    /// at half the height of the `x`, the bar is as thick as an underline, the
+    /// gaps are one bar and three, no shift is asked for, and a script is 0.71
+    /// of its base.
+    fn of_times() -> Numbers {
+        Numbers {
+            glyphs: BTreeMap::from([
+                ('1', (0.5, 0.676, 0.0)),
+                ('2', (0.5, 0.676, 0.0)),
+                ('3', (0.5, 0.676, 0.014)),
+                ('+', (0.564, 0.506, 0.0)),
+            ]),
+            script: 0.71,
+            axis: 0.45 / 2.0,
+            bar: 0.05,
+            least: [(0.0, 0.0, 0.05), (0.0, 0.0, 0.15)],
+        }
+    }
+
+    /// `½ + 3` at a size, where a pixel is `pixel` long.
+    fn half_and_three(&self, displayed: bool, size: f64, pixel: f64) -> Drawing {
+        let (up, down, gap) = self.least[usize::from(displayed)];
+        let part = if displayed { size } else { size * self.script };
+        let (one, two) = (self.glyphs[&'1'], self.glyphs[&'2']);
+        let (axis, bar) = (self.axis * size, self.bar * size);
+        // 3.3.2.1, with a pixel of padding on either side.
+        let up = f64::max(up * size, axis + bar / 2.0 + gap * size + one.2 * part);
+        let down = f64::max(down * size, bar / 2.0 + gap * size + two.1 * part - axis);
+        let wide = f64::max(one.0, two.0) * part;
+        let centred = |glyph: (f64, f64, f64)| pixel + (wide - glyph.0 * part) / 2.0;
+        // The dictionary's four eighteenths of an em round a plus.
+        let plus = wide + 2.0 * pixel + size * 4.0 / 18.0;
+        let three = plus + self.glyphs[&'+'].0 * size + size * 4.0 / 18.0;
+        let glyphs = vec![
+            ('1', centred(one), up, part),
+            ('2', centred(two), -down, part),
+            ('+', plus, 0.0, size),
+            ('3', three, 0.0, size),
+        ];
+        Drawing {
+            glyphs,
+            bar: [pixel, pixel + wide, axis - bar / 2.0, axis + bar / 2.0],
+            width: three + self.glyphs[&'3'].0 * size,
+        }
+    }
+}
+
+/// A formula in a sentence and one displayed, in a book, in a loose HTML file
+/// and in a Markdown one: each character and each bar is where the numbers of
+/// the face put it, from where the words before it end or from the middle of
+/// the page, and nothing is said to be left out.
+#[test]
+fn a_book_an_html_file_and_a_markdown_file_draw_their_formulas() {
+    let face = MathFace::committed();
+    const NAMESPACE: &str = "xmlns=\"http://www.w3.org/1998/Math/MathML\"";
+    let inside = "<mfrac><mn>1</mn><mn>2</mn></mfrac><mo>+</mo><mn>3</mn>";
+    let sheet = |url: &str| {
+        format!("@font-face {{ font-family: Face; src: url({url}) }} math {{ font-family: Face }}")
+    };
+    let options = OpenOptions::default();
+
+    let html = format!(
+        "<!DOCTYPE html><html lang=en><title>t</title><style>{}</style>\
+         <p>Half <math>{inside}</math> in all.</p><math display=block>{inside}</math>",
+        sheet(&data_url(&face.sfnt))
+    );
+    let chapter = format!(
+        "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title>\
+         <style>{}</style></head><body><p>Half <math {NAMESPACE}>{inside}</math> in all.</p>\
+         <math {NAMESPACE} display=\"block\">{inside}</math></body></html>",
+        sheet("math.ttf")
+    );
+    let package = "<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" \
+                   unique-identifier=\"i\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\
+                   <dc:identifier id=\"i\">i</dc:identifier><dc:title>t</dc:title>\
+                   <dc:language>en</dc:language></metadata><manifest>\
+                   <item id=\"c\" href=\"c.xhtml\" media-type=\"application/xhtml+xml\" \
+                   properties=\"mathml\"/>\
+                   <item id=\"f\" href=\"math.ttf\" media-type=\"font/ttf\"/></manifest>\
+                   <spine><itemref idref=\"c\"/></spine></package>";
+    let container = "<container version=\"1.0\" \
+                     xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles>\
+                     <rootfile full-path=\"p.opf\" \
+                     media-type=\"application/oebps-package+xml\"/></rootfiles></container>";
+    let entries = [
+        OcfEntry::stored("mimetype", b"application/epub+zip"),
+        OcfEntry::deflated("META-INF/container.xml", container.as_bytes()),
+        OcfEntry::deflated("p.opf", package.as_bytes()),
+        OcfEntry::deflated("c.xhtml", chapter.as_bytes()),
+        OcfEntry::deflated("math.ttf", &face.sfnt),
+    ];
+    let markdown = format!(
+        "Half <math>{inside}</math> in *all*.\n\n<math display=\"block\">\n{inside}\n</math>\n"
+    );
+
+    // Markdown states no face, so what it is set in is the build's.
+    let carried = if cfg!(feature = "fallback-math") {
+        Numbers::of(&face)
+    } else {
+        Numbers::of_times()
+    };
+    // The HTML is written as HTML, which its report says of it.
+    let html_is_html = ArchiveWarning::Markup {
+        item: String::new(),
+        defect: xhtml::MarkupDefect::NotXml,
+    };
+    let documents = [
+        (
+            "a book",
+            Document::open(ocf_zip(&entries, &[0, 1, 2, 3, 4])),
+            Numbers::of(&face),
+            vec![],
+        ),
+        (
+            "an HTML file",
+            Document::open(html.into_bytes()),
+            Numbers::of(&face),
+            vec![html_is_html],
+        ),
+        (
+            "a Markdown file",
+            Document::open_markdown(markdown.into_bytes(), &options),
+            carried,
+            vec![],
+        ),
+    ];
+    for (name, document, numbers, said) in documents {
+        let document = synthesised(name, document.expect(name));
+        let warnings = document.archive().expect("a report").warnings();
+        assert_eq!(warnings, said, "{name}");
+        assert_eq!(document.page_count(), 1, "{name}");
+        let page = document.page(0).expect("a page");
+        let text = page.text();
+        let characters: Vec<_> = text
+            .blocks()
+            .iter()
+            .flat_map(|block| &block.lines)
+            .flat_map(|line| &line.chars)
+            .collect();
+        let shown = page.vector_data(&VectorOptions::default());
+        let mut bars: Vec<_> = shown
+            .items
+            .iter()
+            .filter(|item| item.kind == ItemKind::Fill)
+            .map(|item| item.bbox.expect("a box"))
+            .collect();
+        bars.sort_by(|a, b| b.1.total_cmp(&a.1));
+        assert_eq!(bars.len(), 2, "{name}: {bars:?}");
+
+        // Three quarters of a point to a pixel, and the text's own size.
+        let (size, pixel) = (options.font_size, 0.75);
+        for (displayed, found) in [false, true].into_iter().zip(bars) {
+            let what = format!("{name}, displayed {displayed}");
+            let Drawing { glyphs, bar, width } = numbers.half_and_three(displayed, size, pixel);
+            // The one of each character that is in this formula: higher up the
+            // page for the one in the sentence.
+            let of = |wanted: char| {
+                let mut found: Vec<_> = characters
+                    .iter()
+                    .filter(|c| c.text.chars().eq([wanted]))
+                    .collect();
+                found.sort_by(|a, b| b.origin.1.total_cmp(&a.origin.1));
+                assert_eq!(found.len(), 2, "{what}: {wanted}");
+                *found[usize::from(displayed)]
+            };
+            let (left, baseline) = if displayed {
+                (options.page.0 / 2.0 - width / 2.0, of('+').origin.1)
+            } else {
+                // From the space after the words before it, which is a quarter
+                // of an em in Times.
+                let last = characters.iter().find(|c| c.text == "f").expect("an f");
+                (last.origin.0 + (0.333 + 0.25) * size, last.origin.1)
+            };
+            let near = |a: f64, b: f64| (a - b).abs() < 2e-3;
+            for (character, x, up, size) in glyphs {
+                let found = of(character);
+                assert!(
+                    near(found.origin.0, left + x)
+                        && near(found.origin.1, baseline + up)
+                        && near(found.size, size),
+                    "{what}: {character} is at {:?}, {} large, and not at {:?}, {size}",
+                    found.origin,
+                    found.size,
+                    (left + x, baseline + up)
+                );
+            }
+            let expected = [
+                left + bar[0],
+                baseline + bar[2],
+                left + bar[1],
+                baseline + bar[3],
+            ];
+            let found = [found.0, found.1, found.2, found.3];
+            assert!(
+                found.iter().zip(expected).all(|(a, b)| near(*a, b)),
+                "{what}: the bar is {found:?} and not {expected:?}"
+            );
+        }
     }
 }

@@ -313,6 +313,114 @@ fn raw_html_is_set_as_text_and_counted() {
     assert!(words.contains("and <span>inline</span> tags"), "{words:?}");
 }
 
+/// **A `<math>` is a formula and no raw HTML**, in a paragraph, in a heading and
+/// in an HTML block: what is between its tags is no Markdown, it is read as the
+/// HTML raw HTML is, and only what is round it is set as text. `to_html` passes
+/// it through with the rest, as CommonMark's examples have it.
+#[test]
+fn a_math_element_is_a_formula_and_not_raw_html() {
+    use tinker_pdf::markdown::{to_html, to_xhtml};
+    const MATH: &str = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"";
+    let body = |source: &str| {
+        let (xhtml, defects) = to_xhtml(source);
+        let (_, body) = xhtml.split_once("<body>\n").expect("a body");
+        let body = body.split_once("\n</body>").expect("its end").0;
+        (body.to_owned(), defects)
+    };
+    for (source, expected, raw) in [
+        // Two stars that would be an emphasis, and HTML's own spellings.
+        (
+            "*So* <math><mi>a</mi><mo>*</mo><mi>b</mi><mo stretchy=false>*</mo></math> it *is*",
+            format!(
+                "<p><em>So</em> {MATH}><mi>a</mi><mo>*</mo><mi>b</mi>\
+                 <mo stretchy=\"false\">*</mo></math> it <em>is</em></p>"
+            ),
+            0,
+        ),
+        // Over two lines, in the elements Markdown makes.
+        (
+            "> - **<math\n>   display=\"block\"><mo>&sum;</mo></math>**\n",
+            format!(
+                "<blockquote>\n<ul>\n<li><strong>{MATH} display=\"block\">\
+                 <mo>\u{2211}</mo></math></strong></li>\n</ul>\n</blockquote>"
+            ),
+            0,
+        ),
+        // Alone in a block, and two in one with a tag either side.
+        (
+            "<math>\n<mi>x</mi>\n</math>\n\nafter",
+            format!("<p>{MATH}>\n<mi>x</mi>\n</math></p>\n<p>after</p>"),
+            0,
+        ),
+        (
+            "<div>\n<math><mi>x</mi></math> or\n<math><mi>y</mi></math>\n</div>",
+            format!(
+                "<p>&lt;div&gt;\n{MATH}><mi>x</mi></math> or\n{MATH}><mi>y</mi></math>\n\
+                 &lt;/div&gt;</p>"
+            ),
+            2,
+        ),
+        // One HTML ends at a paragraph, one with no end, and one in code.
+        (
+            "<math><p>x</p></math>",
+            "<p>&lt;math&gt;&lt;p&gt;x&lt;/p&gt;&lt;/math&gt;</p>".to_owned(),
+            4,
+        ),
+        (
+            "<math><mi>x</mi>",
+            "<p>&lt;math&gt;&lt;mi&gt;x&lt;/mi&gt;</p>".to_owned(),
+            3,
+        ),
+        (
+            "`<math><mi>x</mi></math>`",
+            "<p><code>&lt;math&gt;&lt;mi&gt;x&lt;/mi&gt;&lt;/math&gt;</code></p>".to_owned(),
+            0,
+        ),
+    ] {
+        let (found, defects) = body(source);
+        assert_eq!(found, expected, "{source}");
+        let counted: Vec<_> = (raw > 0)
+            .then_some((TranslationDefect::RawHtmlAsText, raw))
+            .into_iter()
+            .collect();
+        assert_eq!(defects, counted, "{source}");
+    }
+    assert_eq!(
+        to_html("a <math><mi>x</mi></math>\n"),
+        "<p>a <math><mi>x</mi></math></p>\n"
+    );
+
+    // A title and a picture's description have its characters.
+    let (xhtml, _) = to_xhtml(
+        "# On <math><mi>n</mi><mo>+</mo><mn>1</mn></math>\n\n\
+         ![at <math><mi>n</mi></math>](p.png)\n",
+    );
+    assert!(xhtml.contains("<title>On n+1</title>"), "{xhtml}");
+    assert!(xhtml.contains("alt=\"at n\""), "{xhtml}");
+}
+
+/// A formula that would nest past the reader's cap is set as its source, and
+/// counted, where the same formula with less round it is drawn.
+#[test]
+fn a_formula_nested_past_the_cap_is_set_as_its_source() {
+    use tinker_pdf::markdown::to_xhtml;
+
+    let formula = format!(
+        "<math>{}<mi>x</mi>{}</math>",
+        "<mrow>".repeat(150),
+        "</mrow>".repeat(150)
+    );
+    let (xhtml, defects) = to_xhtml(&formula);
+    assert_eq!(defects, []);
+    assert!(xhtml.contains("<mrow><mi>x</mi></mrow>"));
+    // Sixty blocks and their paragraph round a hundred and fifty two.
+    let (xhtml, defects) = to_xhtml(&format!("{}{formula}", "> ".repeat(60)));
+    assert_eq!(defects, [(TranslationDefect::NestingTooDeep, 1)]);
+    assert!(xhtml.contains("&lt;mrow&gt;&lt;mi&gt;x&lt;/mi&gt;&lt;/mrow&gt;"));
+    let dom = tinker_pdf::epub::read::markup(xhtml.as_bytes(), &tinker_pdf_xml::Limits::DEFAULT);
+    assert_eq!(dom.defects, []);
+}
+
 /// **Bytes that are not UTF-8 are read as U+FFFD and counted.**
 #[test]
 fn bytes_that_are_not_utf_8_are_counted() {

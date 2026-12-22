@@ -120,14 +120,16 @@ pub enum TranslationDefect {
     NotUtf8,
     /// Raw HTML in Markdown, set as the text it is rather than passed through:
     /// a tag that is not well-formed XML would stop the reader and lose the
-    /// rest of the document. Counted per tag or block.
+    /// rest of the document. Counted per tag, or per block, or per piece of one
+    /// that a formula divides; a `math` element is a formula and no raw HTML.
     RawHtmlAsText,
     /// A Markdown block quote or list item that would have opened past
     /// [`crate::markdown::MAX_MARKDOWN_NESTING`], read as text instead; or an
     /// emphasis, strong emphasis or link that would have nested its element
     /// past the 202 elements that cap bounds a document to, set without the
-    /// element and with its text, so that the XML reader is never stopped by
-    /// depth and nothing after the nest is lost.
+    /// element and with its text, or a formula that would have, set as its
+    /// source, so that the XML reader is never stopped by depth and nothing
+    /// after the nest is lost.
     NestingTooDeep,
     /// A Markdown reference link read as the text it is written as, because
     /// the document's references had already copied

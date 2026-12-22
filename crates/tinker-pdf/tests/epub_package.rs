@@ -766,15 +766,16 @@ fn a_missing_required_metadata_element_warns_rather_than_refuses() {
 /// §5.6.2's properties this build does not honour are counted once per book.
 ///
 /// Deduplicated with a count rather than one warning per item, which is gap
-/// 31's third honesty device: the fetched corpus holds a book with seventy-one
-/// `mathml` items, and seventy-one identical warnings would destroy the
-/// distinction between "it opened" and "it opened cleanly".
+/// 31's third honesty device: a book may declare one on every chapter it has,
+/// and that many identical warnings would destroy the distinction between "it
+/// opened" and "it opened cleanly". `nav` and `mathml` are honoured, and so are
+/// not among them.
 #[test]
 fn an_unimplemented_manifest_property_is_named_once_with_its_count() {
     let doc = synthesised("an unimplemented manifest property is named once with its count", Document::open(book_with(&package(
         concat!(
-            r#"<item id="c1" href="text/ch1.xhtml" media-type="application/xhtml+xml" properties="mathml"/>"#,
-            r#"<item id="c2" href="text/ch2.xhtml" media-type="application/xhtml+xml" properties="mathml scripted"/>"#,
+            r#"<item id="c1" href="text/ch1.xhtml" media-type="application/xhtml+xml" properties="scripted"/>"#,
+            r#"<item id="c2" href="text/ch2.xhtml" media-type="application/xhtml+xml" properties="mathml remote-resources scripted"/>"#,
             r#"<item id="c3" href="text/ch3.xhtml" media-type="application/xhtml+xml" properties="nav"/>"#
         ),
         concat!(
@@ -797,8 +798,9 @@ fn an_unimplemented_manifest_property_is_named_once_with_its_count() {
         .collect();
     assert_eq!(
         counted,
-        [(Property::MathMl, 2), (Property::Scripted, 1)],
-        "`nav` names a resource this build finds rather than behaviour it lacks"
+        [(Property::Scripted, 2), (Property::RemoteResources, 1)],
+        "`nav` names a resource this build finds and `mathml` what it lays out, \
+         rather than behaviour it lacks"
     );
 }
 

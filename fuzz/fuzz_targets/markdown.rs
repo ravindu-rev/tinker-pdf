@@ -17,7 +17,8 @@
 //! offset — and three properties beyond that:
 //!
 //! - **The document path's XHTML is well-formed XML**, always. Raw HTML is
-//!   escaped, XML 1.0's forbidden characters are replaced, and an inline that
+//!   escaped, a `<math>` element is what the HTML parser reads written as XML,
+//!   XML 1.0's forbidden characters are replaced, and an inline that
 //!   would nest past `tinker_pdf_xml::limits::MAX_XML_DEPTH` is set without
 //!   its element, so the reader never stops: a `Truncated` is a tag, a
 //!   character or a depth the translation let through.
@@ -30,7 +31,9 @@
 //!   construct that *does* multiply is a reference link, which copies its
 //!   definition, and its copies are held to
 //!   `MAX_MARKDOWN_REFERENCE_BYTES` or the input's length, so the bound is the
-//!   input's multiple plus that budget's.
+//!   input's multiple plus that budget's. A formula, which HTML may read as many
+//!   times its source, is held to 64 times it, and so the document path to the
+//!   same bound twice over, a formula in a title being in the body as well.
 //!
 //! # What this target cannot find, and what covers it instead
 //!
@@ -57,6 +60,12 @@ fuzz_target!(|data: &[u8]| {
     );
 
     let (xhtml, _) = to_xhtml(&text);
+    assert!(
+        xhtml.len() <= 128 * text.len() + 16 * text.len().max(MAX_MARKDOWN_REFERENCE_BYTES) + 128,
+        "{} bytes of Markdown became {} of XHTML",
+        text.len(),
+        xhtml.len()
+    );
     let dom = markup(xhtml.as_bytes(), &tinker_pdf_xml::Limits::DEFAULT);
     assert!(
         dom.defects.is_empty(),

@@ -1281,6 +1281,38 @@ fn markdown_never_panics_hangs_or_hands_the_reader_bad_xml() {
         ("cdata", "<![CDATA[".repeat(n / 8)),
         ("declarations", "<!X".repeat(n / 3)),
         ("open tags", "<a x=\"".repeat(n / 6)),
+        ("open formulas", "<math>".repeat(n / 6)),
+        (
+            "formulas round a fault",
+            "<math>".repeat(n / 13) + "<p>x</p>" + &"</math>".repeat(n / 13),
+        ),
+        (
+            "formulas round a fault in a block",
+            "<div>\n".to_owned()
+                + &"<math>".repeat(n / 13)
+                + "<p>x</p>"
+                + &"</math>".repeat(n / 13),
+        ),
+        // A `<b>` left open is opened again in every paragraph after it.
+        (
+            "formulas that multiply",
+            format!(
+                "<math><mtext><p><b title=\"{}\">{}</mtext></math> ",
+                "t".repeat(n / 40),
+                "<p>x".repeat(n / 160)
+            )
+            .repeat(20),
+        ),
+        (
+            "deep formulas",
+            "> ".repeat(90)
+                + &("<math>".to_owned()
+                    + &"<mrow>".repeat(120)
+                    + "x"
+                    + &"</mrow>".repeat(120)
+                    + "</math> ")
+                    .repeat(20),
+        ),
         (
             "entities",
             "&#".repeat(n / 2) + "&amp" + &"&x".repeat(n / 2),
@@ -1336,7 +1368,9 @@ fn markdown_never_panics_hangs_or_hands_the_reader_bad_xml() {
 
     let note = "# Title\n\nSome *emphasis*, `code`, [a link](http://x.org \"t\") and ![pic](p.png).\n\n\
                 > - quoted list\n>   continued\n\n1. one\n2. two\n\n    indented\n\n```\nfenced\n```\n\n\
-                <div>raw</div>\n\n[ref]: /url\n";
+                <div>raw</div>\n\n[ref]: /url\n\n\
+                Let <math><mi>x</mi><mo stretchy=false>*</mo><mtext><b a='1'>b</b></mtext></math>.\n\n\
+                <math display=\"block\">\n<mfrac><mn>1</mn><mn>2</mn></mfrac>&sum;\n</math>\n";
     let mut rng = Rng(0x4D41_524B_444F_574E);
     for case in 0..sweep(2000) {
         let mutated = mutate(note.as_bytes(), &mut rng);

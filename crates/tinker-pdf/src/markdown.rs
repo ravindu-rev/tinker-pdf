@@ -24,6 +24,10 @@
 //!   reader at that point and lose the rest of the document. So the document
 //!   path escapes it — every character of the source still reaches the page —
 //!   and counts it in [`crate::standalone::TranslationDefect::RawHtmlAsText`].
+//!   **A `<math>` is the exception**: the element is taken whole, read as HTML
+//!   and written into the document as XML, so a formula is laid out as one
+//!   (`markdown/formula.rs`). One HTML does not read as a single element is text
+//!   with the rest.
 //! - **A character XML 1.0 §2.2 forbids** — a C0 control other than tab, line
 //!   feed and carriage return — is U+FFFD, as CommonMark already makes U+0000.
 //!
@@ -42,7 +46,10 @@
 //!   nothing after a deep nest is lost. [`to_html`] nests as deep as
 //!   CommonMark says.
 
+mod formula;
+
 use crate::standalone::TranslationDefect;
+use formula::Formula;
 
 /// The deepest a Markdown document's container blocks — block quotes, lists
 /// and list items — may nest.
@@ -232,7 +239,8 @@ struct Block {
     content: String,
     start_line: usize,
     end_line: usize,
-    /// The inline tree a paragraph or heading became, after phase 2.
+    /// The inline tree a paragraph or heading became, after phase 2, and on the
+    /// document path an HTML block's formulas and the source between them.
     inlines: Option<Tree<Inline>>,
 }
 
@@ -1418,6 +1426,7 @@ enum Inline {
     LineBreak,
     Code(String),
     Html(String),
+    Formula(Box<Formula>),
     Emph,
     Strong,
     Link { destination: String, title: String },
@@ -1454,6 +1463,8 @@ struct Memo {
     no_pi_end_from: Option<usize>,
     no_cdata_end_from: Option<usize>,
     no_declaration_end_from: Option<usize>,
+    /// Where the subject's `math` elements stand ([`formula::elements`]).
+    formulas: Option<Vec<std::ops::Range<usize>>>,
 }
 
 struct InlineParser<'a> {
@@ -1469,6 +1480,9 @@ struct InlineParser<'a> {
     /// Bytes of destination and title references may still copy, for the
     /// whole document.
     budget: &'a mut usize,
+    /// Where a `math` element is a formula and not two tags, the bytes the
+    /// document's that turn out to be none may still cost ([`Formula::read`]).
+    formulas: Option<&'a mut usize>,
     defects: &'a mut Defects,
     memo: Memo,
 }
@@ -1498,6 +1512,7 @@ impl<'a> InlineParser<'a> {
         subject: &'a str,
         refmap: &'a RefMap,
         budget: &'a mut usize,
+        formulas: Option<&'a mut usize>,
         defects: &'a mut Defects,
     ) -> Self {
         InlineParser {
@@ -1510,6 +1525,7 @@ impl<'a> InlineParser<'a> {
             inactive_below: 0,
             refmap,
             budget,
+            formulas,
             defects,
             memo: Memo::default(),
         }
@@ -2085,6 +2101,11 @@ impl<'a> InlineParser<'a> {
     }
 
     fn html_tag(&mut self) -> bool {
+        if let Some((formula, end)) = self.formula() {
+            self.append(Inline::Formula(Box::new(formula)));
+            self.pos = end;
+            return true;
+        }
         let Some(end) = self.raw_html_end() else {
             return false;
         };
@@ -2092,6 +2113,22 @@ impl<'a> InlineParser<'a> {
         self.append(Inline::Html(raw));
         self.pos = end;
         true
+    }
+
+    /// The formula at the cursor and its end, where formulas are kept.
+    fn formula(&mut self) -> Option<(Formula, usize)> {
+        let vain = self.formulas.as_deref_mut()?;
+        let name = self.subject.as_bytes().get(self.pos + 1..self.pos + 5)?;
+        if !name.eq_ignore_ascii_case(b"math") {
+            return None;
+        }
+        let subject = self.subject;
+        let all = &mut self.memo.formulas;
+        let all = all.get_or_insert_with(|| formula::elements(subject));
+        let at = all.binary_search_by_key(&self.pos, |element| element.start);
+        let element = all.get(at.ok()?)?.clone();
+        let source = subject.get(element.clone())?;
+        Some((Formula::read(source, vain)?, element.end))
     }
 
     /// §6.6's HTML tag at the cursor, memoising the searches that can fail
@@ -2135,6 +2172,32 @@ impl<'a> InlineParser<'a> {
             None => false,
         }
     }
+}
+
+/// An HTML block's formulas, and the source before, between and after them as
+/// the raw HTML it is.
+fn html_block(literal: &str, vain: &mut usize) -> Tree<Inline> {
+    let mut pieces = Vec::new();
+    let mut from = 0;
+    let raw = |range: std::ops::Range<usize>| literal.get(range).unwrap_or("").to_owned();
+    for element in formula::elements(literal) {
+        // One inside another went with it.
+        let source = literal
+            .get(element.clone())
+            .filter(|_| element.start >= from);
+        if let Some(formula) = source.and_then(|source| Formula::read(source, vain)) {
+            pieces.push(Inline::Html(raw(from..element.start)));
+            pieces.push(Inline::Formula(Box::new(formula)));
+            from = element.end;
+        }
+    }
+    pieces.push(Inline::Html(raw(from..literal.len())));
+    let mut tree = Tree::new(Inline::Root);
+    for piece in pieces {
+        let node = tree.push(piece);
+        tree.append(0, node);
+    }
+    tree
 }
 
 /// The end of `needle` searched for from `from`, past it; remembering where a
@@ -2644,7 +2707,10 @@ impl Renderer<'_> {
         match self.raw {
             RawHtml::Pass => self.out.push_str(text),
             RawHtml::Text => {
-                self.defects.note(TranslationDefect::RawHtmlAsText);
+                // What stands between two formulas may be no markup.
+                if text.contains(['<', '&']) {
+                    self.defects.note(TranslationDefect::RawHtmlAsText);
+                }
                 self.esc(text);
             }
         }
@@ -2740,11 +2806,13 @@ impl Renderer<'_> {
                     }
                     BlockKind::Html { literal, .. } => {
                         cr(&mut self.out);
-                        if self.raw == RawHtml::Text {
+                        if let Some(inlines) = &block.inlines {
                             // As a paragraph of its own source, so the text
                             // lands in a block of its own.
                             self.out.push_str("<p>");
-                            self.raw_html(literal);
+                            self.depth += 1;
+                            self.inlines(inlines);
+                            self.depth = self.depth.saturating_sub(1);
                             self.out.push_str("</p>");
                         } else {
                             self.out.push_str(literal);
@@ -2837,6 +2905,16 @@ impl Renderer<'_> {
                             self.raw_html(raw);
                         }
                     }
+                    Inline::Formula(formula) => {
+                        if images > 0 {
+                            self.esc(&formula.text);
+                        } else if self.depth + formula.depth <= self.ceiling {
+                            self.out.push_str(&formula.markup);
+                        } else {
+                            self.defects.note(TranslationDefect::NestingTooDeep);
+                            self.esc(&formula.source);
+                        }
+                    }
                     Inline::Emph | Inline::Strong | Inline::Link { .. } => {
                         // Room for this element and a leaf inside it — a
                         // `<code>`, an `<img />` or a `<br />` — which is what
@@ -2922,8 +3000,9 @@ impl Renderer<'_> {
     }
 }
 
-/// Phases 1 and 2 over a whole document.
-fn parse(text: &str, defects: &mut Defects) -> Parser {
+/// Phases 1 and 2 over a whole document, whose raw HTML is `raw`: a `math`
+/// element in it is a formula where the rest is set as text.
+fn parse(text: &str, raw: RawHtml, defects: &mut Defects) -> Parser {
     let mut parser = Parser::new();
     // Line endings are LF, CR or CRLF (§2.1), and a final one ends the last
     // line rather than starting another.
@@ -2963,13 +3042,16 @@ fn parse(text: &str, defects: &mut Defects) -> Parser {
             break;
         }
     }
-    // Phase 2, over every paragraph and heading still in the tree.
+    // Phase 2, over every paragraph and heading still in the tree, and over an
+    // HTML block for the formulas in it.
     let mut stack = vec![0usize];
     let mut leaves = Vec::new();
     while let Some(at) = stack.pop() {
         let node = &parser.tree.nodes[at];
-        if matches!(node.kind.kind, BlockKind::Paragraph | BlockKind::Heading(_)) {
-            leaves.push(at);
+        match node.kind.kind {
+            BlockKind::Paragraph | BlockKind::Heading(_) => leaves.push(at),
+            BlockKind::Html { .. } if raw == RawHtml::Text => leaves.push(at),
+            _ => {}
         }
         let mut child = node.first;
         while let Some(c) = child {
@@ -2978,10 +3060,18 @@ fn parse(text: &str, defects: &mut Defects) -> Parser {
         }
     }
     let mut budget = text.len().max(MAX_MARKDOWN_REFERENCE_BYTES);
+    // The same floor, and four elements deep a document is misread whole.
+    let mut vain = budget.saturating_mul(4);
     for at in leaves {
-        let content = std::mem::take(&mut parser.tree.nodes[at].kind.content);
-        let subject = content.trim_matches(is_ascii_ws);
-        let inlines = InlineParser::new(subject, &parser.refmap, &mut budget, defects).parse();
+        let block = &mut parser.tree.nodes[at].kind;
+        let content = std::mem::take(&mut block.content);
+        let inlines = if let BlockKind::Html { literal, .. } = &block.kind {
+            html_block(literal, &mut vain)
+        } else {
+            let subject = content.trim_matches(is_ascii_ws);
+            let formulas = (raw == RawHtml::Text).then_some(&mut vain);
+            InlineParser::new(subject, &parser.refmap, &mut budget, formulas, defects).parse()
+        };
         parser.tree.nodes[at].kind.inlines = Some(inlines);
     }
     parser
@@ -2995,7 +3085,7 @@ fn parse(text: &str, defects: &mut Defects) -> Parser {
 #[must_use]
 pub fn to_html(text: &str) -> String {
     let mut defects = Defects::default();
-    let parser = parse(text, &mut defects);
+    let parser = parse(text, RawHtml::Pass, &mut defects);
     let mut renderer = Renderer {
         out: String::new(),
         raw: RawHtml::Pass,
@@ -3010,13 +3100,13 @@ pub fn to_html(text: &str) -> String {
 /// A Markdown document as a whole XHTML document the EPUB reader can read,
 /// and what had to be done to make it one.
 ///
-/// The body is [`to_html`]'s with raw HTML set as text and XML's forbidden
-/// characters replaced; the title is the first heading's text, when there is
+/// The body is [`to_html`]'s with raw HTML set as text, but for a `math`
+/// element, which is one, and XML's forbidden characters replaced; the title is the first heading's text, when there is
 /// one, so the document has the `/Title` its own first line names.
 #[must_use]
 pub fn to_xhtml(text: &str) -> (String, Vec<(TranslationDefect, usize)>) {
     let mut defects = Defects::default();
-    let parser = parse(text, &mut defects);
+    let parser = parse(text, RawHtml::Text, &mut defects);
     let mut renderer = Renderer {
         out: String::new(),
         raw: RawHtml::Text,
@@ -3059,6 +3149,7 @@ fn first_heading_text(tree: &Tree<Block>) -> String {
                     };
                     match &inline.kind {
                         Inline::Text(t) | Inline::Code(t) => text.push_str(t),
+                        Inline::Formula(formula) => text.push_str(&formula.text),
                         Inline::SoftBreak | Inline::LineBreak => text.push(' '),
                         _ => {}
                     }

@@ -782,10 +782,10 @@ pub enum ArchiveWarning {
     /// with the number of manifest items carrying it (gap 31, milestone 4).
     ///
     /// **Deduplicated per book and counted**, which is gap 31's third honesty
-    /// device rather than a convenience: the fetched corpus holds a book with
-    /// seventy-one `mathml` items, and seventy-one identical warnings would
-    /// destroy the distinction between "it opened" and "it opened cleanly"
-    /// before anybody had looked at one.
+    /// device rather than a convenience: a book may declare one property on
+    /// every chapter it has, and that many identical warnings would destroy the
+    /// distinction between "it opened" and "it opened cleanly" before anybody
+    /// had looked at one.
     UnimplementedFeature {
         /// Which property.
         property: crate::epub::package::Property,
