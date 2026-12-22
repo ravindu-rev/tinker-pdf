@@ -8,9 +8,9 @@ use tinker_pdf::page_objects::{
     PageObject, PageObjects, ReadError, Reader, TextRun,
 };
 use tinker_pdf::{
-    Bitmap, BlendMode, DeviceSpace, Document, DocumentBuilder, ExtGState, FontKind, FormXObject,
-    Function, Glyph, ImageData, ImagePath, LineCap, Object, RenderOptions, Shading, WriteMode,
-    WriteOptions,
+    Bitmap, BlendMode, CieSpace, DeviceSpace, Document, DocumentBuilder, ExtGState, FontKind,
+    FormXObject, Function, Glyph, ImageData, ImagePath, LineCap, Object, Quad, RenderOptions,
+    Shading, WriteMode, WriteOptions,
 };
 use tinker_pdf_content::interpret::skip_inline_image;
 use tinker_pdf_content::{Token, Tokenizer};
@@ -1416,11 +1416,6 @@ fn a_state_edit_that_cannot_be_made_is_refused() {
             EditError::TooDeep { object: object() },
         ),
         (
-            "BT /F0 9 Tf (a) Tj ET",
-            Change::Blend(BlendMode::Screen),
-            EditError::InTextObject { object: object() },
-        ),
-        (
             // The image is drawn before the path it stands in is.
             mixed,
             Change::Blend(BlendMode::Screen),
@@ -1443,5 +1438,404 @@ fn a_state_edit_that_cannot_be_made_is_refused() {
             "{drawn}"
         );
         assert!(!editor.is_dirty(), "{refused}");
+    }
+}
+
+/// Three runs in one text object, the second between things that set its state
+/// and whatever `tail` does after it, and what a page draws round them.
+fn three_runs(state: &str, tail: &str) -> Vec<u8> {
+    let text = format!(
+        "q {state} BT /F0 20 Tf 0.5 Tc 24 TL 20 200 Td (first ) Tj (second ) Tj {tail} ET Q"
+    );
+    page_of(&["0.9 g 0 190 300 30 re f", &text, AFTER])
+}
+
+/// The place of the run whose text is `text` among `page`'s objects.
+fn place(page: &PageObjects, text: &str) -> usize {
+    let found = page
+        .objects()
+        .iter()
+        .position(|o| run_text(o) == Some(text));
+    found.unwrap_or_else(|| panic!("a run of {text:?}"))
+}
+
+/// `run` alone in a text object, set down where `object` was read, after
+/// `state`.
+fn alone(state: &str, object: &PageObject) -> String {
+    let shown = run(object);
+    let [a, b, c, d, e, f] = shown.text_matrix;
+    let text: String = shown.text.replace('(', "\\(");
+    format!(
+        "q {state} BT /F0 {} Tf {} Tc {a} {b} {c} {d} {e} {f} Tm ({text}) Tj ET Q",
+        shown.size, shown.char_spacing
+    )
+}
+
+/// **A run in the middle of a text object given another colour, blend mode, dash
+/// or matrix draws as the page built with it so** (ED-01.12), and what is shown
+/// before it and after it in the same text object draws as it did, wherever the
+/// next operator takes the pen from: the pen, the line, a matrix of its own, or
+/// nowhere.
+#[test]
+fn a_text_run_state_edit_renders_as_built() {
+    use Change::{Blend, Dash, Fill, Matrix, Stroke};
+    let magenta = || ObjectColor::Rgb([1.0, 0.0, 1.0]);
+    let stroked = "0 0.4 0 rg 0 0 0.6 RG 1 Tr 1.5 w";
+    let edits: [(&str, &str, Vec<Change>, &str); 7] = [
+        (
+            "recoloured",
+            "0 0.4 0 rg",
+            vec![Fill(magenta())],
+            "1 0 1 rg",
+        ),
+        (
+            "blended",
+            "0 0.4 0 rg",
+            vec![Blend(BlendMode::Multiply)],
+            "0 0.4 0 rg /GM gs",
+        ),
+        (
+            "dashed",
+            stroked,
+            vec![Dash(vec![3.0, 1.0], 0.5)],
+            "0 0 0.6 RG 1 Tr 1.5 w [3 1] 0.5 d",
+        ),
+        (
+            "stroked in another colour",
+            stroked,
+            vec![Stroke(magenta())],
+            "1 0 1 RG 1 Tr 1.5 w",
+        ),
+        (
+            "moved",
+            "0 0.4 0 rg",
+            vec![Matrix([1.5, 0.0, 0.0, 1.5, -30.0, -240.0])],
+            "0 0.4 0 rg 1.5 0 0 1.5 -30 -240 cm",
+        ),
+        (
+            "turned, its stroke with it",
+            stroked,
+            vec![Matrix([0.0, 1.5, -1.0, 0.0, 300.0, -60.0])],
+            "0 0 0.6 RG 1 Tr 1.5 w 0 1.5 -1 0 300 -60 cm",
+        ),
+        (
+            "everything",
+            stroked,
+            vec![
+                Matrix([1.0, 0.0, 0.0, 1.0, 10.0, -40.0]),
+                Stroke(magenta()),
+                Blend(BlendMode::Multiply),
+                Dash(vec![2.0], 0.0),
+            ],
+            "1 0 1 RG 1 Tr 1.5 w [2] 0 d /GM gs 1 0 0 1 10 -40 cm",
+        ),
+    ];
+    let tails = [
+        "(third) Tj",
+        "[-300 (third) 9] TJ",
+        "T* (third) Tj",
+        "0 -30 Td (third) Tj",
+        "(third) '",
+        "1 0 0 1 90 160 Tm (third) Tj",
+        "0.5 g [-800] TJ (third) Tj",
+        "",
+    ];
+    for (what, state, changes, built) in edits {
+        for tail in tails {
+            let label = format!("a run {what}, before {tail:?}");
+            let bytes = three_runs(state, tail);
+            let was = objects(&bytes, 0);
+            let second = place(&was, "second ");
+            assert_eq!(second, 2);
+            let changed = edited(&label, &bytes, &changing(&changes));
+
+            // Every run in a text object of its own, where it was read.
+            let mut parts = vec!["0.9 g 0 190 300 30 re f".to_string()];
+            for object in &was.objects()[1..was.objects().len() - 2] {
+                let own = match run(object).text.as_str() {
+                    "second " => alone(built, object),
+                    _ if tail.starts_with("0.5 g") && run(object).text == "third" => {
+                        alone(&format!("{state} 0.5 g"), object)
+                    }
+                    _ => alone(state, object),
+                };
+                parts.push(own);
+            }
+            parts.push(AFTER.to_string());
+            let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+            let built = page_with_modes(&parts);
+            draws_as(&label, &changed, &built);
+            assert_eq!(characters(&changed), characters(&open(&built)), "{label}");
+
+            let is = page_objects::read(&changed.editor(), 0).expect("the page reads");
+            reads_as_changed(&label, &was, &is, &changes);
+            let (was, is) = (content(&open(&bytes), 0), content(&changed, 0));
+            keeps_the_rest(&label, &was, &is, " (second ) Tj", AFTER);
+            let text = |content: &[u8]| String::from_utf8_lossy(content).into_owned();
+            // The pen is put back where it is next read, and not before.
+            let shows = tail.strip_prefix("0.5 g ").unwrap_or(tail);
+            for kept in ["20 200 Td (first ) Tj", shows] {
+                assert!(text(&is).contains(kept), "{label}: {}", text(&is));
+            }
+        }
+    }
+}
+
+/// A colour is put back by the operators that set it, so one of a space no
+/// device operator spells is what it was, to the last component; a page that
+/// set none is given the black it began with; and one whose resources take
+/// DeviceGray for another space, which no operator then chooses, has the run set
+/// apart instead.
+#[test]
+fn a_colour_is_put_back_as_it_was_written() {
+    let spot = "/Spot cs 0.123456789 scn";
+    for (state, after) in [
+        (spot, "1 0 1 rg (second ) Tj\n/Spot cs 0.123456789 scn"),
+        (
+            "0.25 0.5 0.75 rg",
+            "1 0 1 rg (second ) Tj\n 0.25 0.5 0.75 rg",
+        ),
+        ("", "1 0 1 rg (second ) Tj\n0 g"),
+    ] {
+        let bytes = three_runs(state, "(third) Tj");
+        // Nothing before the text object sets a colour but its own `state`.
+        let text = String::from_utf8(content(&open(&bytes), 0)).expect("ASCII");
+        let bytes = page_of(&[&text["0.9 g 0 190 300 30 re f".len()..]]);
+        let was = objects(&bytes, 0);
+        let edits = [Edit::Fill {
+            object: place(&was, "second ").into(),
+            color: ObjectColor::Rgb([1.0, 0.0, 1.0]),
+        }];
+        let changed = edited(state, &bytes, &edits);
+        let text = String::from_utf8(content(&changed, 0)).expect("ASCII");
+        let squeezed: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let wanted: String = after.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(squeezed.contains(&wanted), "{state}: {text}");
+        let is = page_objects::read(&changed.editor(), 0).expect("the page reads");
+        let third = |page: &PageObjects| page.objects()[place(page, "third")].clone();
+        assert_eq!(third(&was), third(&is), "{state}");
+    }
+
+    // 8.6.5.6: `0 g` would choose the space that stands for DeviceGray here,
+    // and the black the page begins with is DeviceGray's.
+    let mut builder = builder();
+    assert!(builder.add_cie_color_space(
+        b"DefaultGray",
+        &CieSpace::CalGray {
+            white: [0.9505, 1.0, 1.089],
+            black: [0.0; 3],
+            gamma: 2.2,
+        }
+    ));
+    builder.add_page(300.0, 300.0, |page| {
+        page.raw(b"BT /F0 20 Tf 20 200 Td (first ) Tj (second ) Tj (third) Tj ET");
+    });
+    let bytes = builder.finish();
+    let was = objects(&bytes, 0);
+    let edits = [Edit::Fill {
+        object: 1.into(),
+        color: ObjectColor::Rgb([1.0, 0.0, 1.0]),
+    }];
+    let changed = edited("a default space", &bytes, &edits);
+    let text = String::from_utf8(content(&changed, 0)).expect("ASCII");
+    assert!(text.contains("ET\nq\n1 0 1 rg\nBT"), "{text}");
+    let is = page_objects::read(&changed.editor(), 0).expect("the page reads");
+    assert_eq!(was.objects()[2], is.objects()[2]);
+}
+
+/// A run in a marked-content sequence opened inside its text object keeps its
+/// place in both, where it can be placed by its text matrix alone, which carries
+/// its glyphs as the matrix asked for would; a stroke's width such a matrix
+/// would scale it cannot, and neither can a run be taken out of a text object
+/// that clips as one: each is refused by name.
+#[test]
+fn a_run_that_cannot_be_set_apart_is_placed_or_refused() {
+    let scaled = [1.5, 0.0, 0.0, 1.5, -30.0, -60.0];
+    let moved = [1.0, 0.0, 0.0, 1.0, 0.0, -40.0];
+    let tagged = |mode: &str| {
+        format!(
+            "0 0.4 0 rg {mode} BT /F0 20 Tf 20 200 Td (first ) Tj /P <</MCID 0>> BDC \
+             (second ) Tj EMC (third) Tj ET"
+        )
+    };
+    let clipping = "0 0.4 0 rg q BT /F0 40 Tf 7 Tr 20 200 Td (first ) Tj (second ) Tj \
+                    (third) Tj ET 1 0 0 rg 0 0 300 300 re f Q";
+    let run = |matrix: [f64; 6]| {
+        [Edit::Matrix {
+            object: 1.into(),
+            matrix,
+        }]
+    };
+    for (label, drawn, matrix) in [
+        ("tagged, scaled", tagged("0 Tr"), scaled),
+        (
+            "tagged, stroked and moved",
+            tagged("1 Tr 2 w 0 0 1 RG"),
+            moved,
+        ),
+        ("clipping", clipping.to_string(), scaled),
+    ] {
+        let bytes = page_of(&[&drawn]);
+        let was = objects(&bytes, 0);
+        let changed = edited(label, &bytes, &run(matrix));
+        let is = page_objects::read(&changed.editor(), 0).expect("the page reads");
+        for kept in [0, 2] {
+            assert_eq!(was.objects()[kept], is.objects()[kept], "{label}");
+        }
+        // The glyphs stand where the matrix would have carried them.
+        let quads = |object: &PageObject| -> Vec<Quad> {
+            crate::run(object)
+                .glyphs
+                .iter()
+                .map(|glyph| glyph.quad)
+                .collect()
+        };
+        let [a, b, c, d, e, f] = matrix;
+        let carry = |(x, y): (f64, f64)| (a * x + c * y + e, b * x + d * y + f);
+        for (was, is) in quads(&was.objects()[1]).iter().zip(quads(&is.objects()[1])) {
+            for (was, is) in [(was.ll, is.ll), (was.ur, is.ur)] {
+                let was = carry(was);
+                assert!((was.0 - is.0).abs() < 1e-9 && (was.1 - is.1).abs() < 1e-9);
+            }
+        }
+        let text = String::from_utf8(content(&changed, 0)).expect("ASCII");
+        assert_eq!(text.matches("BT").count(), 1, "{label}: {text}");
+        assert_eq!(was.objects()[1].scope, is.objects()[1].scope, "{label}");
+    }
+
+    let object = || ObjectId::from(1);
+    for (drawn, refused, said) in [
+        (
+            tagged("1 Tr 2 w 0 0 1 RG"),
+            EditError::SplitsSequence { object: object() },
+            "object 1 stands in marked content opened inside its text object",
+        ),
+        (
+            clipping.replace("7 Tr", "5 Tr"),
+            EditError::ClippingText { object: object() },
+            "the text object of object 1 clips as one",
+        ),
+    ] {
+        let mut editor = open(&page_of(&[&drawn])).editor();
+        let page = page_objects::read(&editor, 0).expect("the page reads");
+        assert_eq!(refused.to_string(), said);
+        let applied = page_objects::apply(&mut editor, &page, &run(scaled));
+        assert_eq!(applied, Err(refused));
+        assert!(!editor.is_dirty());
+    }
+}
+
+/// A `'` and a `"` do more than show, and a run they show, given another colour
+/// or matrix, still does the rest: the line feed, and the spacings that outlast
+/// the text object.
+#[test]
+fn a_run_of_a_quote_keeps_what_else_it_does() {
+    for shown in ["(second ) '", "4 1 (second ) \""] {
+        for tail in [
+            "(third one) Tj",
+            "(third one) '",
+            "ET BT 90 40 Td (third one) Tj",
+        ] {
+            let label = format!("{shown} {tail}");
+            let drawn =
+                format!("0 0.4 0 rg BT /F0 20 Tf 24 TL 20 200 Td (first ) Tj {shown} {tail} ET");
+            let bytes = page_of(&[&drawn]);
+            let was = objects(&bytes, 0);
+            for (edit, set) in [
+                (
+                    Edit::Matrix {
+                        object: 1.into(),
+                        matrix: [1.0, 0.25, 0.0, 1.0, 20.0, -60.0],
+                    },
+                    "1 0.25 0 1 20 -60 cm",
+                ),
+                (
+                    Edit::Fill {
+                        object: 1.into(),
+                        color: ObjectColor::Rgb([1.0, 0.0, 1.0]),
+                    },
+                    "1 0 1 rg",
+                ),
+            ] {
+                let changed = edited(&label, &bytes, &[edit]);
+                let is = page_objects::read(&changed.editor(), 0).expect("the page reads");
+                for kept in [0, 2] {
+                    assert_eq!(was.objects()[kept], is.objects()[kept], "{label}");
+                }
+                let [first, second, third] = was.objects() else {
+                    panic!("three runs");
+                };
+                let spaced = |object: &PageObject, state: &str| {
+                    let spacing = run(object).word_spacing;
+                    alone(&format!("{state} {spacing} Tw"), object)
+                };
+                let built = page_of(&[
+                    &spaced(first, "0 0.4 0 rg"),
+                    &spaced(second, &format!("0 0.4 0 rg {set}")),
+                    &spaced(third, "0 0.4 0 rg"),
+                ]);
+                draws_as(&label, &changed, &built);
+            }
+        }
+    }
+}
+
+/// 8.2 admits text in a text object alone, and content that shows some outside
+/// any, or draws a form that does, shows it from where the last text object
+/// left the pen: it stays where it was when a run of that object is taken off
+/// the page or moved, or the edit is refused where one operator reads both of
+/// 9.4.2's matrices and they stand apart.
+#[test]
+fn what_is_shown_outside_a_text_object_stays_where_it_was() {
+    let mut builder = builder();
+    assert!(builder.add_form(
+        b"Stray",
+        &FormXObject {
+            bbox: [0.0, 0.0, 300.0, 300.0],
+            matrix: None,
+            group: None,
+            content: b"(in form) Tj",
+        }
+    ));
+    let contents = [
+        "BT /F0 20 Tf 20 200 Td (first ) Tj (second ) Tj ET 0.5 g (third) Tj",
+        "BT /F0 20 Tf 20 200 Td (first ) Tj (second ) Tj ET 0 -30 Td (third) Tj",
+        "BT /F0 20 Tf 20 200 Td (first ) Tj (second ) Tj ET /Stray Do",
+        "/F0 20 Tf (first) Tj (second) Tj",
+    ];
+    for content in contents {
+        builder.add_page(300.0, 300.0, |page| page.raw(content.as_bytes()));
+    }
+    let bytes = builder.finish();
+    let removed = |place: usize| Edit::Remove {
+        object: place.into(),
+    };
+    let moved = |place: usize| Edit::Matrix {
+        object: place.into(),
+        matrix: [1.0, 0.0, 0.0, 1.0, 30.0, 40.0],
+    };
+    for (index, edit, applies) in [
+        (0, removed(1), true),
+        (0, moved(1), true),
+        (1, removed(1), true),
+        (1, moved(1), true),
+        (2, removed(1), true),
+        (2, moved(1), false),
+        (3, removed(0), true),
+        (3, moved(0), false),
+    ] {
+        let label = format!("page {index}, {edit:?}");
+        let mut editor = open(&bytes).editor();
+        let was = page_objects::read(&editor, index).expect("the page reads");
+        let object = edit.object().clone();
+        let applied = page_objects::apply(&mut editor, &was, std::slice::from_ref(&edit));
+        if !applies {
+            assert_eq!(applied, Err(EditError::Entangled { object }), "{label}");
+            assert!(!editor.is_dirty(), "{label}");
+            continue;
+        }
+        assert!(applied.is_ok(), "{label}: {applied:?}");
+        let is = page_objects::read(&editor, index).expect("the page reads");
+        assert_eq!(was.objects().last(), is.objects().last(), "{label}");
     }
 }

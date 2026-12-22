@@ -331,7 +331,9 @@ pub struct TextObject {
     /// Whether a run of it is shown in a mode that clips (9.3.6), so that its
     /// outlines join the clip at `ET`.
     pub clips: bool,
-    /// The operators in it that read or set its matrices, in order.
+    /// The operators that read or set its matrices, in order: the ones in it,
+    /// and the ones between its `ET` and the next `BT`, which 8.2 does not admit
+    /// there and which go on from where it left them.
     pub moves: Vec<TextMove>,
     /// Whether [`MAX_OBJECT_BYTES`] cut `moves` short, so that
     /// [`TextObject::reads_after`] cannot say what the last of it reads.
@@ -341,27 +343,32 @@ pub struct TextObject {
 impl TextObject {
     /// Where the first operator at or after `at` that reads the pen begins,
     /// and where the first that reads the line matrix does — each `None` where
-    /// the matrix is set, or the text object ends, before anything reads it.
+    /// the matrix is set, or another text object begins, before anything reads
+    /// it. One place for both is one that has to find both as they stand.
     #[must_use]
     pub fn reads_after(&self, at: usize) -> TextReads {
         let first = self.moves.partition_point(|m| m.at < at);
-        let pen = self
-            .moves
-            .get(first)
-            .filter(|m| m.kind == MoveKind::Shows)
-            .map(|m| m.at);
+        let Some(first) = self.moves.get(first) else {
+            return TextReads::default();
+        };
         // `next` skips a run of showing operators, which read and move the
         // pen and leave the line matrix alone.
-        let line = self
-            .moves
-            .get(first)
-            .and_then(|m| match m.kind {
-                MoveKind::Shows => self.moves.get(m.next),
-                _ => Some(m),
-            })
-            .filter(|m| m.kind == MoveKind::Lines)
-            .map(|m| m.at);
-        TextReads { pen, line }
+        let line = match first.kind {
+            MoveKind::Shows => self.moves.get(first.next),
+            _ => Some(first),
+        };
+        match line.map(|line| (line.kind, line.at)) {
+            Some((MoveKind::Inherits, _)) => TextReads {
+                pen: Some(first.at),
+                line: Some(first.at),
+            },
+            line => TextReads {
+                pen: (first.kind == MoveKind::Shows).then_some(first.at),
+                line: line
+                    .filter(|(kind, _)| *kind == MoveKind::Lines)
+                    .map(|(_, at)| at),
+            },
+        }
     }
 }
 
@@ -396,6 +403,10 @@ pub enum MoveKind {
     Lines,
     /// `Tm`, and a `BT` inside `BT`: sets both and reads neither.
     Sets,
+    /// A `Do` whose form shows or moves outside any text object of its own,
+    /// from where the stream that draws it stands: reads both, and leaves both
+    /// as they are.
+    Inherits,
 }
 
 /// The state something is drawn with, and the operators that made it.
@@ -826,6 +837,13 @@ struct Frame {
     in_text: bool,
     /// Whether it has shown something in a mode that clips.
     text_clips: bool,
+    /// The text object last ended, whose matrices are still the ones in force:
+    /// the interpreter resets them where the next begins (9.4.1).
+    left: Option<usize>,
+    /// Whether the matrices in force are ones this stream set, and whether it
+    /// read the ones it was run with.
+    own_pen: bool,
+    reads_pen: bool,
     path: Option<Building>,
     /// Who set the current point and the subpath's start as they stand, and
     /// whether a path here read one that nothing here had set.
@@ -1046,6 +1064,9 @@ impl Frame {
             text: None,
             in_text: false,
             text_clips: false,
+            left: None,
+            own_pen: false,
+            reads_pen: false,
             path: None,
             point: Owner::Outside,
             start: Owner::Outside,
@@ -1149,7 +1170,7 @@ impl Frame {
         if let Some((gap, _)) = self.gap.take() {
             self.out.gaps.push(gap);
         }
-        self.close_moves();
+        self.link_moves();
     }
 
     /// Weighs the boundary at `at` as the place for an object between the last
@@ -1208,8 +1229,10 @@ impl Frame {
             // of the one open.
             Verb::BeginText if self.in_text => self.moved(did.span.start, MoveKind::Sets, budget),
             Verb::BeginText => {
+                self.link_moves();
                 self.in_text = true;
                 self.text_clips = false;
+                self.own_pen = true;
                 if self.take(ENTRY_BYTES, budget) {
                     self.text = Some(self.out.texts.len());
                     self.out.texts.push(TextObject {
@@ -1223,7 +1246,8 @@ impl Frame {
             }
             Verb::EndText => {
                 self.in_text = false;
-                let closed = self.close_moves();
+                let closed = self.text.take();
+                self.left = closed.or(self.left);
                 if let Some(text) = closed.and_then(|closed| self.out.texts.get_mut(closed)) {
                     text.end = Some(did.span);
                 }
@@ -1565,10 +1589,12 @@ impl Frame {
         }
     }
 
-    /// Notes an operator of the text object open that reads or sets its
-    /// matrices.
+    /// Notes an operator that reads or sets the matrices of the text object
+    /// open, or of the one last ended.
     fn moved(&mut self, at: usize, kind: MoveKind, budget: &mut Budget) {
-        let Some(open) = self.text else {
+        let Some(open) = self.text.or(self.left) else {
+            self.reads_pen |= !self.own_pen && kind != MoveKind::Sets;
+            self.own_pen |= kind == MoveKind::Sets;
             return;
         };
         let taken = self.take(ITEM_BYTES, budget);
@@ -1581,19 +1607,21 @@ impl Frame {
         }
     }
 
-    /// Ends the text object open, saying for each operator that shows which
-    /// after it is the first that does not; hands back its index.
-    fn close_moves(&mut self) -> Option<usize> {
-        let closed = self.text.take()?;
-        let moves = &mut self.out.texts.get_mut(closed)?.moves;
-        let mut next = moves.len();
-        for (index, entry) in moves.iter_mut().enumerate().rev() {
+    /// Says of each operator that shows in the text object open, or the one
+    /// last ended, which after it is the first that does not: nothing after
+    /// this reads its matrices.
+    fn link_moves(&mut self) {
+        let last = self.text.take().or(self.left.take());
+        let Some(text) = last.and_then(|last| self.out.texts.get_mut(last)) else {
+            return;
+        };
+        let mut next = text.moves.len();
+        for (index, entry) in text.moves.iter_mut().enumerate().rev() {
             entry.next = next;
             if entry.kind != MoveKind::Shows {
                 next = index;
             }
         }
-        Some(closed)
     }
 
     /// The XObject a `Do` drew: an image, or a form, entered or not.
@@ -1624,8 +1652,12 @@ impl Frame {
             return;
         };
         let form = *form;
-        // What its paths read of the point is read here, before it.
+        // What its paths read of the point, and its text of the pen, is read
+        // here, before it.
         self.read_points(form.read_outside.0, form.read_outside.1);
+        if form.reads_pen {
+            self.moved(invoked.span.start, MoveKind::Inherits, budget);
+        }
         let leaves_clip = form
             .path
             .as_ref()
@@ -2001,6 +2033,8 @@ mod tests {
             b"Self" => (10, b"/Self Do 0 0 1 1 re f", Matrix::IDENTITY, false),
             b"Open" => (11, b"q 5 w /P BMC 0 0 1 1 re W", Matrix::IDENTITY, false),
             b"Lean" => (12, b"1 1 2 2 v S 7 7 l S", Matrix::IDENTITY, false),
+            b"Stray" => (13, b"0 0 1 1 re f (z) Tj", Matrix::IDENTITY, false),
+            b"Placed" => (14, b"1 0 0 1 0 0 Tm (z) Tj", Matrix::IDENTITY, false),
             _ => return None,
         })
     }
@@ -2509,6 +2543,44 @@ mod tests {
             "the stream ends inside it"
         );
         assert_eq!(runs[6].inside, Some(1));
+    }
+
+    /// The matrices a text object leaves are in force until the next begins, so
+    /// what 8.2 admits nowhere — text shown outside any, by the stream or by a
+    /// form it draws — reads them there, and a form that does reads both and
+    /// moves neither.
+    #[test]
+    fn a_text_objects_matrices_outlast_it() {
+        let after = |content: &[u8]| {
+            let read = read(content);
+            read.page.texts[0].reads_after(run(&read.page.objects[0]).span.end)
+        };
+        let both = |at: usize| TextReads {
+            pen: Some(at),
+            line: Some(at),
+        };
+        assert_eq!(
+            after(b"BT (a) Tj ET 2 w (b) Tj (c) Tj T* (d) Tj"),
+            TextReads {
+                pen: Some(16),
+                line: Some(30)
+            }
+        );
+        assert_eq!(after(b"BT (a) Tj ET BT (b) Tj ET"), TextReads::default());
+        assert_eq!(after(b"BT (a) Tj ET /Stray Do (b) Tj"), both(12));
+        assert_eq!(after(b"BT (a) Tj (b) Tj /Stray Do ET"), both(9));
+        assert_eq!(
+            after(b"BT (a) Tj /Placed Do (b) Tj ET"),
+            TextReads {
+                pen: Some(20),
+                line: None
+            }
+        );
+        // Shown before any text object, it stands in none and goes on from
+        // nothing that does.
+        let read = read(b"(a) Tj BT (b) Tj ET");
+        assert_eq!(run(&read.page.objects[0]).inside, None);
+        assert_eq!(read.page.texts[0].moves.len(), 1);
     }
 
     /// A state knows the operators that made it: the last to set each

@@ -24,7 +24,9 @@ pub(super) fn remove(rewrite: &mut Rewrite<'_>, index: usize) -> Result<(), Edit
         // it, and what follows is not then drawn as it was.
         _ if object.read_later => return Err(rewrite.entangled(index)),
         ObjectKind::Form(form) if form.leaves_clip => return Err(rewrite.entangled(index)),
-        ObjectKind::Text(run) => remove_run(rewrite, index, run, &object.state.graphics.text),
+        ObjectKind::Text(run) => {
+            remove_run(rewrite, index, run, &object.state.graphics.text)?;
+        }
         _ => {
             for span in object.spans() {
                 rewrite.replace(index, span, Vec::new());
@@ -36,7 +38,12 @@ pub(super) fn remove(rewrite: &mut Rewrite<'_>, index: usize) -> Result<(), Edit
 
 /// Takes a run out, leaving the pen where the run would have for what shows
 /// next from it.
-fn remove_run(rewrite: &mut Rewrite<'_>, index: usize, run: &TextRun, text: &TextState) {
+fn remove_run(
+    rewrite: &mut Rewrite<'_>,
+    index: usize,
+    run: &TextRun,
+    text: &TextState,
+) -> Result<(), EditError> {
     let reads = rewrite.reads_after(run);
     let mut with = Vec::new();
     let mut from = run.before.text;
@@ -53,17 +60,18 @@ fn remove_run(rewrite: &mut Rewrite<'_>, index: usize, run: &TextRun, text: &Tex
     if reads.pen.is_some() && from != to {
         match displacement(text, &from, &to, run.vertical) {
             Some(numbers) => write_displacement(&mut with, &numbers),
-            None => rewrite.put_back(reads, &run.after),
+            None => rewrite.put_back(index, reads, &run.after)?,
         }
     }
     if !with.is_empty() {
         with.insert(0, b'\n');
     }
     rewrite.replace(index, run.span.clone(), with);
+    Ok(())
 }
 
 /// The `Tw` and `Tc` a `"` sets, as operators of their own.
-fn spacings(out: &mut Vec<u8>, run: &TextRun) {
+pub(super) fn spacings(out: &mut Vec<u8>, run: &TextRun) {
     if run.show != Show::DoubleQuote {
         return;
     }

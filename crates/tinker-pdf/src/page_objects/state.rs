@@ -144,12 +144,17 @@ fn write_color(out: &mut Vec<u8>, color: &ObjectColor, stroke: bool) {
 }
 
 /// `gs`, naming a graphics state that sets the blend mode and nothing else.
-fn write_blend(out: &mut Vec<u8>, mode: BlendMode, editor: &DocumentEditor, scope: &mut Scope) {
+pub(super) fn write_blend(
+    out: &mut Vec<u8>,
+    mode: BlendMode,
+    editor: &DocumentEditor,
+    scope: &mut Scope,
+) {
     let name = scope.blend(editor, mode);
     write_operation(out, &[Token::Name(name)], b"gs");
 }
 
-fn write_dash(out: &mut Vec<u8>, dashes: &[f64], phase: f64) {
+pub(super) fn write_dash(out: &mut Vec<u8>, dashes: &[f64], phase: f64) {
     let mut operands = vec![Token::ArrayOpen];
     operands.extend(dashes.iter().copied().map(Token::Number));
     operands.extend([Token::ArrayClose, Token::Number(phase)]);
@@ -248,7 +253,7 @@ fn change_path(
 /// ones the interpreter composes `from` with to `to` exactly, where any do, and
 /// the nearest otherwise; `None` where `from` cannot be undone, or either is no
 /// place a thing can be drawn.
-fn carrying(from: &Matrix, to: &Matrix) -> Option<Matrix> {
+pub(super) fn carrying(from: &Matrix, to: &Matrix) -> Option<Matrix> {
     let determinant = |m: &Matrix| m.a * m.d - m.b * m.c;
     let draws = |m: &Matrix| m.is_finite() && determinant(m).is_normal();
     if !draws(from) || !draws(to) {

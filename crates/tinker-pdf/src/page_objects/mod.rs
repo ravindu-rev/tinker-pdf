@@ -20,6 +20,7 @@
 mod read;
 mod remove;
 mod state;
+mod text;
 mod write;
 
 use std::fmt;
@@ -503,9 +504,18 @@ pub enum EditError {
         /// The object.
         object: ObjectId,
     },
-    /// The object is shown inside a text object, where 8.2 admits no `q`.
-    InTextObject {
-        /// The object.
+    /// The run cannot be drawn so but in a text object of its own, and the one
+    /// it stands in clips by all its outlines together (9.3.6), so that ending
+    /// it for the run would clip what follows by less.
+    ClippingText {
+        /// The run.
+        object: ObjectId,
+    },
+    /// The run cannot be drawn so but in a text object of its own, and it stands
+    /// in a marked-content sequence opened inside the one it is in, which 14.6.1
+    /// has end before the text object does.
+    SplitsSequence {
+        /// The run.
         object: ObjectId,
     },
     /// The object is drawn under a matrix that cannot be undone, or is asked to
@@ -561,9 +571,13 @@ impl fmt::Display for EditError {
                 f,
                 "object {object} cannot be taken apart from what is drawn around it"
             ),
-            EditError::InTextObject { object } => {
-                write!(f, "object {object} is shown inside a text object")
+            EditError::ClippingText { object } => {
+                write!(f, "the text object of object {object} clips as one")
             }
+            EditError::SplitsSequence { object } => write!(
+                f,
+                "object {object} stands in marked content opened inside its text object"
+            ),
             EditError::Singular { object } => {
                 write!(f, "a matrix object {object} is drawn under is singular")
             }

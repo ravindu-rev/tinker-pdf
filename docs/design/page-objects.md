@@ -237,7 +237,18 @@ A text object that opens must stand where the one that ended stood, and 9.4.2
 has two matrices to put back. `Tm` sets both, so the text matrix is put back
 where the next operator shows, and the line matrix just before the first
 operator that reads it — `Td`, `TD`, `T*`, `'` or `"` — each by a `Tm` whose six
-numbers read back bit for bit. Nothing is put back that nothing reads.
+numbers read back bit for bit. Nothing is put back that nothing reads. The
+interpreter keeps the matrices until the next `BT`, so text a stream shows
+outside any text object, or a form it draws does, counts among what reads them;
+where one operator reads both and they stand apart, the edit is refused.
+
+A run in marked content opened inside its text object cannot be set apart, since
+14.6.1 has the sequence end first, nor one in a text object that clips, whose
+outlines join the clip together at `ET` (9.3.6). Such a run given a matrix is
+placed by its text matrix instead, `Tm` before it and what reads the matrices
+next put right after it. That carries its glyphs as the CTM would and leaves the
+width and the dash of a stroke alone, so a stroked run is moved so and never
+scaled: `SplitsSequence` and `ClippingText` refuse the rest.
 
 **Text and font.** Each character of the new text is written as the code the
 font's own mapping gives it: read backwards from `/ToUnicode` or the encoding,

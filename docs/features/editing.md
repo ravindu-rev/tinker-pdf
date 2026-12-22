@@ -398,6 +398,29 @@ there refuses the edit as `Entangled`. Of two edits that set one thing of one
 object the later wins, and an edit that asks for what the object already has is
 no edit (`an_edit_that_restates_the_state_writes_nothing`).
 
+A **run** takes the same edits inside its text object, where 8.2 admits no `q`,
+and what is shown before it and after it there draws as it did
+(`a_text_run_state_edit_renders_as_built`). A colour, a blend mode and a dash
+are set before the run and put back after it, the colour by the bytes of the
+operators that set it, so that one of a `/Separation` or an ICC space is what it
+was to the last component (`a_colour_is_put_back_as_it_was_written`), and what
+else a `'` and a `"` do is still done (`a_run_of_a_quote_keeps_what_else_it_does`).
+For a matrix the run is **set apart**: its text object ends before it, it stands
+in one of its own between a `q` and its `Q`, and another opens after it, whose
+text matrix is put back where the next operator shows from it and whose line
+matrix where the next moves from it, each by a `Tm` that reads back bit for bit.
+So it is for a colour no operator there can put back: the black a page begins
+with, where its resources take DeviceGray for another space (8.6.5.6). Text shown
+outside any text object, which 8.2 does not admit, stays where it was as well
+(`what_is_shown_outside_a_text_object_stays_where_it_was`).
+
+Two things keep a run in its text object: marked content opened inside the
+object, which 14.6.1 has end before the object does, and a render mode that
+clips by all the object's outlines together (9.3.6). A run there is placed by its
+text matrix instead, which carries its glyphs as the matrix asked for would; the
+width and the dash of a stroke it does not carry, so a stroked run there is
+moved and not scaled (`a_run_that_cannot_be_set_apart_is_placed_or_refused`).
+
 `Applied::written` lists the objects written. A page is read again to be edited
 again: `page` is what it was, and applying to one whose content has changed since
 is refused as `Stale`, one the editor no longer has as `PageGone`, and one read
@@ -1106,7 +1129,8 @@ encrypted input decrypted; whether the save doors refuse is
 | Removing an element from an array other than one in an action slot or `/Annots` | never done; an action found there stays | a name tree's `/Names` is positional pairs, and one element out would shift every key onto the wrong value | 7.9.6 |
 | Removing an action's `/Next` successors that are not themselves removed | they go with the action when nothing else reaches them | the chain is part of the action (12.6.2); what else still reaches stays | 12.6.2 |
 | Reading an XFA form's scripts to decide what to keep | `/XFA` is removed whole under `javascript` (`Removal::XfaForm`) | XFA's packets carry `<script>` elements this engine does not parse | [forms](forms.md); [ROADMAP](../ROADMAP.md) AN-27, AN-30 |
-| Changing how a page's object is drawn where it cannot be: under a matrix that draws nothing, or where the one in force cannot be undone; by a number its operator does not admit; in a colour space or a pattern the page's resources do not name, or with another number of components than the space has; where 64 graphics states are saved already; and any change of a **text run**'s state | `EditError::Singular`, `BadNumber`, `NoSuchResource`, `BadColor`, `TooDeep` and `InTextObject`, each naming the object, and nothing written (`a_state_edit_that_cannot_be_made_is_refused`) | the object would be drawn otherwise than asked, or not at all: the interpreter opens no `q` past the sixty-fourth, and 8.2 admits none inside a text object | 8.4.2, 8.6.8; [ROADMAP](../ROADMAP.md) ED-01 |
+| Changing how a page's object is drawn where it cannot be: under a matrix that draws nothing, or where the one in force cannot be undone; by a number its operator does not admit; in a colour space or a pattern the page's resources do not name, or with another number of components than the space has; and where 64 graphics states are saved already | `EditError::Singular`, `BadNumber`, `NoSuchResource`, `BadColor` and `TooDeep`, each naming the object, and nothing written (`a_state_edit_that_cannot_be_made_is_refused`) | the object would be drawn otherwise than asked, or not at all: the interpreter opens no `q` past the sixty-fourth | 8.4.2, 8.6.8 |
+| Scaling or turning a **stroked** run that cannot leave its text object: one in marked content opened inside the object, or in an object that clips by its outlines | `EditError::SplitsSequence` and `ClippingText`, and nothing written (`a_run_that_cannot_be_set_apart_is_placed_or_refused`) | a text matrix scales no stroke (9.3.6 has its width in user space), and the CTM cannot be changed inside `BT`; ending the object there would cut the sequence in two, or clip what follows by less. Permanent | 8.2, 9.3.6, 14.6.1 |
 | Paying for the walk on a save that changed one annotation | `FontPolicy::Keep` on `write::save`, or `DocumentEditor::save`, which does not subset | the pass is whole-document and order-dependent and costs a full interpretation of every page. The default is `Subset`, because forgetting costs a disclosure and paying costs time | [writing](writing.md) |
 
 ## Verified

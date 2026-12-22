@@ -1161,7 +1161,9 @@ placement, since a form drawn twice draws under two states:
 - **A text object says what it reads next** (`TextObject::reads_after`): where
   the first operator after a point shows from the pen as it stands, and where
   the first moves from the line matrix, which is all that an edit ending the
-  text object early has to put back.
+  text object early has to put back. The matrices are in force until the next
+  text object begins, so text shown between two, by the stream or by a form it
+  draws, is among what reads them (`a_text_objects_matrices_outlast_it`).
 
 What the objects of one interpretation hold is bounded by `MAX_OBJECT_BYTES`
 (64 MiB, the display list's budget), counted by constants that are the same on

@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use tinker_pdf_content::objects::{StreamObjects, TextPlace, TextReads, TextRun};
+use tinker_pdf_content::objects::{self, StreamObjects, TextPlace, TextReads, TextRun};
 use tinker_pdf_content::splice::{self, splice, Replacement, SpliceError};
 use tinker_pdf_content::{write_operation, FontSource, Matrix, Token, MAX_SAVED_STATES};
 use tinker_pdf_cos::pages::Contents;
@@ -16,7 +16,7 @@ use tinker_pdf_cos::{Dict, Name, ObjRef, Object, Resolve, StreamData};
 
 use super::read::{scope_of, Source};
 use super::state::{self, Change};
-use super::{remove, Applied, Edit, EditError, ObjectColor, ObjectId, ObjectKind, PageObjects};
+use super::{remove, text, Applied, Edit, EditError, ObjectColor, ObjectId, PageObjects};
 use crate::redact::plain_stream_dict;
 use crate::{BlendMode, DocumentEditor};
 
@@ -57,8 +57,14 @@ pub fn apply(
         if wanted.removed {
             remove::remove(&mut rewrite, index)?;
         } else if !wanted.change.is_empty() {
-            holds(page, index, &wanted.change, editor, &scope)?;
-            state::change(&mut rewrite, index, &wanted.change, editor, &mut scope)?;
+            let change = &wanted.change;
+            holds(page, index, change, editor, &scope)?;
+            match &source.read.page.objects[index].kind {
+                objects::ObjectKind::Text(run) => {
+                    text::change(&mut rewrite, index, run, change, editor, &mut scope)?;
+                }
+                _ => state::change(&mut rewrite, index, change, editor, &mut scope)?,
+            }
         }
     }
     write(editor, source, &rewrite.finish()?, &scope)
@@ -222,11 +228,6 @@ fn wanted(page: &PageObjects, edits: &[Edit]) -> Result<BTreeMap<usize, Wanted>,
             });
         }
         wanted.change.settle(object);
-        if matches!(object.kind, ObjectKind::Text(_)) && !wanted.change.is_empty() {
-            return Err(EditError::InTextObject {
-                object: ObjectId::from(*index),
-            });
-        }
     }
     Ok(wanted)
 }
@@ -269,6 +270,12 @@ impl<'r> Rewrite<'r> {
         self.bytes.get(span.clone()).unwrap_or_default()
     }
 
+    /// An operator that set part of a state, as it was written; `None` where
+    /// the interpreter read less of it than that, and another reader more.
+    pub(super) fn whole(&self, set: &objects::SetOperator) -> Option<&'r [u8]> {
+        set.complete.then(|| self.written(&set.span))
+    }
+
     /// Refuses a `q` round the object at `index` where the interpreter would
     /// not hold one open.
     pub(super) fn saves(&self, index: usize) -> Result<(), EditError> {
@@ -295,12 +302,14 @@ impl<'r> Rewrite<'r> {
         EditError::Entangled { object }
     }
 
-    /// Where the operators after `run` in its text object first show from the
-    /// pen and first move from the line matrix. A run in no text object that
-    /// was kept may be followed by either.
+    /// Where the operators after `run` first show from the pen and first move
+    /// from the line matrix, as its text object leaves them. A run before any,
+    /// or in one not kept whole, may be followed by either.
     pub(super) fn reads_after(&self, run: &TextRun) -> TextReads {
-        let text = run.inside.and_then(|inside| self.read.texts.get(inside));
-        match text.filter(|text| !text.cut) {
+        let begun = |text: &objects::TextObject| text.begin.start < run.span.start;
+        let texts = &self.read.texts;
+        let text = texts.partition_point(begun).checked_sub(1);
+        match text.and_then(|last| texts.get(last)).filter(|t| !t.cut) {
             Some(text) => text.reads_after(run.span.end),
             None => TextReads {
                 pen: Some(run.span.end),
@@ -309,18 +318,33 @@ impl<'r> Rewrite<'r> {
         }
     }
 
-    /// Has the text object go on from `place` after `at`, its matrices no
-    /// longer what the operators there left them: the text matrix is put back
-    /// where the next operator shows from it, and the line matrix where the
-    /// next moves from it (9.4.2), each by a `Tm`, which sets both. What
-    /// nothing reads is not put back.
-    pub(super) fn put_back(&mut self, reads: TextReads, place: &TextPlace) {
+    /// Has what follows the run at `index` go on from `place`, the matrices no
+    /// longer what the operators before it left them: the text matrix is put
+    /// back where the next operator shows from it, and the line matrix where the
+    /// next moves from it (9.4.2), each by a `Tm`, which sets both. What nothing
+    /// reads is not put back.
+    ///
+    /// # Errors
+    ///
+    /// Where one place may read both and the two differ, which no `Tm` makes
+    /// them.
+    pub(super) fn put_back(
+        &mut self,
+        index: usize,
+        reads: TextReads,
+        place: &TextPlace,
+    ) -> Result<(), EditError> {
+        let at_once = reads.pen.is_some() && reads.pen == reads.line;
+        if at_once && place.text != place.line {
+            return Err(self.entangled(index));
+        }
         if let Some(at) = reads.pen {
             self.places.insert(at, place.text);
         }
         if let Some(at) = reads.line {
             self.places.insert(at, place.line);
         }
+        Ok(())
     }
 
     /// Every replacement, in the order of the stream: at one place what puts the
