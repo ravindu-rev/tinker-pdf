@@ -464,13 +464,18 @@ names a coding per image kind and, optionally, a resolution
   it takes;
 - a **bilevel** image (one bit, one component: an `/ImageMask`, a fax and a
   JBIG2 page included) as `BilevelCodec::Keep`, `Flate`, `CcittG4` (`/K -1`,
-  `BlackIs1` false, so a sample's bits go through as they are) or
-  `Jbig2Generic` (D.3's embedded organisation: a page information segment and
-  one immediate lossless generic region at template 0 with TPGDON and the
-  nominal AT pixels, and no segment to end the page or the file, which ISO
-  32000-1 7.4.7 keeps out of a PDF — the assembly the filter crate
-  deliberately leaves to its caller — with the samples inverted, because T.88
-  codes 1 for black);
+  `BlackIs1` false, so a sample's bits go through as they are),
+  `Jbig2Generic` or `Jbig2Symbols`. The last two are what `jbig2_page` writes
+  ([filters](filters.md)), of the samples inverted, because T.88 codes 1 for
+  black. `Jbig2Generic` is a page information segment and one immediate
+  lossless generic region, and nothing to end the page or the file, which ISO
+  32000-1 7.4.7 keeps out of a PDF. `Jbig2Symbols` codes a shape the image
+  repeats once, and is two streams: the shapes, which the image's
+  `/DecodeParms` names under `/JBIG2Globals` and the report in
+  `Recoded::globals`, and the image's own, where each of them stands and a
+  generic region of what is left. Two shapes are one symbol where every pixel
+  of them is the same, so nothing is lost. An image this makes no smaller than
+  one region is one, and is reported as `Jbig2Generic`;
 - `max_ppi`: the finest a continuous image is left at, on either axis,
   wherever it is placed. An axis drawn `L` units of default user space long —
   `√(a² + b²)` for the `x` axis of a placement `[a b c d e f]`, a square root
@@ -551,13 +556,17 @@ read off those.
 
 An image that is another's soft or stencil mask is coded losslessly whatever
 the continuous codec, since a quantiser's ringing on an edge of alpha is a
-halo. A recoding is kept only if it is **smaller** than the stream stored.
+halo. A recoding is kept only if it is **smaller** than the stream stored, and
+the second stream of an image coded as symbols counts with what it costs the
+file beside its bytes: its object, its cross-reference entry, the key that
+names it and a cipher's vector and padding.
 `Saved::images` is an `ImageOutcome` with `SubsetOutcome`'s three shapes —
 `Kept`, `Recoded(ImageReport)` and `RecodedButTheOriginalsRemain(report)` for an
 appended save, whose prefix keeps every stored image — and the report names
 every image by object reference: `recoded` (coding, size before and after,
-bytes before and after, and `resolution_kept` when a resample was asked and
-not done) and `untouched` with an `UntouchedImageReason`.
+bytes before and after, `resolution_kept` when a resample was asked and not
+done, and the soft mask or the symbols written beside it) and `untouched` with
+an `UntouchedImageReason`.
 
 **Why the switch is not `WriteOptions::images`:** font subsetting's reason,
 and one of its own. A
@@ -576,8 +585,8 @@ images (8.9.7) live in content streams and are not touched.
 
 From the command line, every `tpdf` command that writes takes the policy:
 `--images keep|flate|jpeg` for the continuous kind, `--bilevel
-keep|flate|g4|jbig2` for the one-bit kind, and `--max-ppi N`, none of them
-meaning `ImagePolicy::Keep`. `--max-ppi` takes `--resample
+keep|flate|g4|jbig2|jbig2-symbols` for the one-bit kind, and `--max-ppi N`,
+none of them meaning `ImagePolicy::Keep`. `--max-ppi` takes `--resample
 box|average|bicubic` and `--threshold-ppi N` beside it, each refused without
 it. `--images jpeg` needs its tables, because this door takes the caller's and
 the CLI chooses none (ruling 11): `--jpeg-preset NAME`, a preset by the name
@@ -894,7 +903,15 @@ stream as stored. `lossless_codings_give_back_exactly_the_samples_written`
 saves eight-bit grey and RGB, four-bit grey and an indexed image deflated, and
 a one-bit grey image and a stencil mask under each of deflate, G4 and JBIG2,
 and reads back exactly the samples the test wrote and a page drawn to the same
-pixels. `downsampling_is_an_exact_box_filter_at_the_finest_placement` places
+pixels. `bilevel_images_symbol_code` does the same with a scan of letters, a
+stencil of it, a fax and a JBIG2 page, coded as their symbols: a dictionary in
+the stream `/JBIG2Globals` names, a text region and a generic one in the
+image's own, in fewer bytes than one region takes, where an image that repeats
+nothing is one region to the byte. `an_image_coded_as_symbols_never_lengthens_its_file`
+hands the pass an image that is those very segments in one stream, with a
+comment after them of a length to try, and holds the file to being shorter than
+the one that keeps the image wherever the pass recodes it, encrypted and in the
+clear. `downsampling_is_an_exact_box_filter_at_the_finest_placement` places
 one image twice and another only inside a form whose `/Matrix` halves it, and
 holds the factors, the dimensions and every block mean against a box filter
 written in the test, and `recode.rs`'s
@@ -937,7 +954,7 @@ averaged, and `an_image_nothing_is_asked_of_is_not_decoded` counts the decodes.
 `what_a_stream_cannot_say_of_a_codecs_image_is_left_whole` reach every
 `UntouchedImageReason` a page can, and
 `a_hostile_document_never_panics_the_pass` saves mutated documents, codecs'
-images among them, under four policies.
+images and a scan among them, under five policies.
 
 The embedding pass is `crates/tinker-pdf/tests/embed_missing.rs`, over faces
 `tests/embed_support` builds byte by byte, each glyph a box of its own size so

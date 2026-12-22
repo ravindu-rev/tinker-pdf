@@ -710,6 +710,12 @@ fn image_lines(outcome: &ImageOutcome) -> Vec<String> {
                 mask.num, mask.gen
             ));
         }
+        if let Some(globals) = &done.globals {
+            line.push_str(&format!(
+                "; its symbols in the stream {} {} R",
+                globals.num, globals.gen
+            ));
+        }
         if let Some(why) = &done.resolution_kept {
             line.push_str(&format!("; its resolution kept: {why}"));
         }
@@ -2280,6 +2286,67 @@ mod tests {
         (bytes, rgb, bits)
     }
 
+    /// A page of print is coded as the shapes it repeats when that is asked
+    /// for, with every sample as it was, and the stream of them is named on its
+    /// image's line.
+    #[test]
+    fn a_page_of_print_is_coded_as_its_symbols_when_asked() {
+        // Four letters in cells of eight pixels square, set bits their ink.
+        const LETTERS: [[u8; 8]; 4] = [
+            [0xFC, 0x80, 0x80, 0xF8, 0x80, 0x80, 0xFC, 0],
+            [0x78, 0x84, 0x84, 0x84, 0x84, 0x84, 0x78, 0],
+            [0x84, 0x84, 0x84, 0xFC, 0x84, 0x84, 0x84, 0],
+            [0xFE, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0],
+        ];
+        let mut state = 7u32;
+        let cells: Vec<&[u8; 8]> = (0..50 * 50)
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                &LETTERS[(state >> 30) as usize]
+            })
+            .collect();
+        let bits: Vec<u8> = cells
+            .chunks(50)
+            .flat_map(|line| (0..8).flat_map(move |row| line.iter().map(move |cell| !cell[row])))
+            .collect();
+        let mut builder = DocumentBuilder::new();
+        assert!(builder.add_image(
+            b"Im0",
+            &ImageData::Compressed(tinker_pdf::CompressedImage {
+                width: 400,
+                height: 400,
+                bits_per_component: 1,
+                color_space: tinker_pdf::ImageColorSpace::DeviceGray,
+                filter: None,
+                data: &bits,
+                color_key_mask: None,
+                soft_mask: None,
+            })
+        ));
+        builder.add_page(200.0, 200.0, |page| {
+            page.image(b"Im0", 0.0, 0.0, 200.0, 200.0);
+        });
+        let bytes = builder.finish();
+        authored("a page of print, stored unfiltered", &bytes);
+
+        let dir = scratch("symbols");
+        let source = write(&dir, "print.pdf", &bytes);
+        let coded = format!("{dir}/coded.pdf");
+        let asked = parse(&[&source, "--bilevel", "jbig2-symbols", "--out", &coded]);
+        let lines = merge(&asked).expect("merges");
+        assert!(
+            lines.iter().any(|line| {
+                line.contains(" recoded as Jbig2Symbols, 400x400 to 400x400, 20000 bytes to ")
+                    && line.contains("; its symbols in the stream ")
+            }),
+            "{lines:?}"
+        );
+        let doc = reopen(&coded, None);
+        assert_eq!(image_filters(&doc), vec!["JBIG2Decode"]);
+        assert_eq!(doc.page(0).expect("page").images()[0].samples, bits);
+        held("the recoded page", (&source, None), &coded, None);
+    }
+
     /// Each image XObject's `/Filter` name, in object order, empty for none.
     fn image_filters(doc: &Document) -> Vec<String> {
         let cos = doc.cos();
@@ -2305,12 +2372,12 @@ mod tests {
             .collect()
     }
 
-    /// A soft mask the image pass writes, for the opacity a codestream carried
-    /// within itself, is an object the file did not have, and is on its
-    /// image's line.
+    /// A stream the image pass writes beside an image is an object the file did
+    /// not have, and is on its image's line: the soft mask for the opacity a
+    /// codestream carried within itself, and the symbols of a JBIG2 image.
     #[test]
-    fn a_soft_mask_the_image_pass_writes_is_named_on_its_images_line() {
-        let done = |soft_mask| tinker_pdf::Recoded {
+    fn a_stream_the_image_pass_writes_beside_an_image_is_named_on_its_line() {
+        let done = |soft_mask, globals| tinker_pdf::Recoded {
             image: ObjRef::new(7, 0),
             coding: tinker_pdf::ImageCoding::Flate,
             size: (24, 16),
@@ -2319,9 +2386,11 @@ mod tests {
             after: 300,
             resolution_kept: None,
             soft_mask,
+            globals,
         };
+        let nine = Some(ObjRef::new(9, 0));
         let outcome = ImageOutcome::Recoded(tinker_pdf::ImageReport {
-            recoded: vec![done(Some(ObjRef::new(9, 0))), done(None)],
+            recoded: vec![done(nine, None), done(None, nine), done(None, None)],
             untouched: Vec::new(),
         });
         let line = "  images: image 7 0 R recoded as Flate, 24x16 to 12x8, 900 bytes to 300";
@@ -2329,6 +2398,7 @@ mod tests {
             image_lines(&outcome)[1..],
             [
                 format!("{line}; its own opacity as the soft mask 9 0 R"),
+                format!("{line}; its symbols in the stream 9 0 R"),
                 line.to_string(),
             ]
         );
@@ -2557,7 +2627,8 @@ mod tests {
             (
                 "--bilevel",
                 "g3",
-                "`--bilevel g3`: the codings are `keep`, `flate`, `g4` and `jbig2`",
+                "`--bilevel g3`: the codings are `keep`, `flate`, `g4`, `jbig2` and \
+                 `jbig2-symbols`",
             ),
         ] {
             let args = strings(&[&source, flag, raw]);

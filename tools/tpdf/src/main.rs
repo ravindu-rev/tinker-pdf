@@ -242,8 +242,10 @@ writing options:
   --jpeg-optimised
                with --images jpeg, Huffman tables made for each image: the same
                samples in fewer bytes
-  --bilevel keep|flate|g4|jbig2
-               how one-bit images are coded on the way out
+  --bilevel keep|flate|g4|jbig2|jbig2-symbols
+               how one-bit images are coded on the way out; the last codes a
+               shape an image repeats once and names where it stands, and an
+               image that makes no smaller as `jbig2` does
   --max-ppi N  no placement of an image finer than N pixels an inch
   --resample box|average|bicubic
                with --max-ppi, what a new sample is made of: the mean of a
@@ -1112,10 +1114,12 @@ impl Options {
                         "flate" => BilevelCodec::Flate,
                         "g4" => BilevelCodec::CcittG4,
                         "jbig2" => BilevelCodec::Jbig2Generic,
+                        "jbig2-symbols" => BilevelCodec::Jbig2Symbols,
                         _ => {
                             return Err(format!(
-                            "`--bilevel {raw}`: the codings are `keep`, `flate`, `g4` and `jbig2`"
-                        ))
+                                "`--bilevel {raw}`: the codings are `keep`, `flate`, `g4`, \
+                                 `jbig2` and `jbig2-symbols`"
+                            ))
                         }
                     });
                 }

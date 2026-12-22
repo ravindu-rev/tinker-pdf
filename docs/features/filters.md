@@ -802,11 +802,11 @@ T.88's Figures 8 to 11, transcribed pixel by pixel, are what pin it
 rather than the one the annex uses.
 
 **One caller outside the tests, and only when asked**: the facade's save
-door recodes image XObjects through G4 and a JBIG2 generic region (and
-`jpeg_encode`) when `SaveOptions::images` names them, assembling the D.3
-embedded stream this crate leaves to its caller ([writing](writing.md)). The
-cos writer's contract — it never re-encodes image bytes — is unchanged
-([creation](creation.md), [ROADMAP](../ROADMAP.md)).
+door recodes image XObjects through G4 and `jbig2_page` (and `jpeg_encode`)
+when `SaveOptions::images` names them, and writes a page's globals as a stream
+of their own ([writing](writing.md)). The cos writer's contract — it never
+re-encodes image bytes — is unchanged ([creation](creation.md),
+[ROADMAP](../ROADMAP.md)).
 
 **And a JPEG encoder.** `jpeg_encode` takes a `JpegSource` — the same borrowed
 raster, explicit stride and plain numbers as the other three — and writes

@@ -1222,14 +1222,15 @@ so the caps are properties of inputs, not of machines.
   gone from every stream — each of its flags alone taking out only what it
   names, and no flag at all refused. The image flags are held the same way: no
   flag leaves every stream as stored, `--images flate --bilevel g4` gives back
-  exactly the samples written, `--max-ppi 36` halves a 72 ppi image and names
-  the one-bit image it would not resample, `--resample` and `--threshold-ppi`
-  bring the image to each filter's size or leave it, and `--images jpeg` writes
-  `DCTDecode` with the tables named, from a file or by a preset's name, whose
-  samples `--jpeg-optimised` and `--jpeg-progressive` leave as they are in a
-  smaller file. What a writer would ignore is refused with nothing written — a
-  flag it does not take, `--password` on an input that is not encrypted, and a
-  page or a split piece the list names twice.
+  exactly the samples written, and so does `--bilevel jbig2-symbols` of a page
+  of print, naming the stream of its letters; `--max-ppi 36` halves a 72 ppi
+  image and names the one-bit image it would not resample, `--resample` and
+  `--threshold-ppi` bring the image to each filter's size or leave it, and
+  `--images jpeg` writes `DCTDecode` with the tables named, from a file or by a
+  preset's name, whose samples `--jpeg-optimised` and `--jpeg-progressive` leave
+  as they are in a smaller file. What a writer would ignore is refused with
+  nothing written — a flag it does not take, `--password` on an input that is
+  not encrypted, and a page or a split piece the list names twice.
 - **`pdfcmp`** (`tools/pdfcmp`): the canonical perceptual comparator. Gates
   on the fraction of pixels where any channel moves more than a threshold —
   a glyph moving one pixel barely moves a mean, so the metric is changed

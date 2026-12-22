@@ -20,7 +20,7 @@ use tinker_pdf::{
     JpegTables, RenderOptions, Resampling, SampleCodec, SampleRefusal, SaveOptions,
     UntouchedImageReason,
 };
-use tinker_pdf_cos::{CosDocument, ObjRef, WriteMode, WriteOptions};
+use tinker_pdf_cos::{CosDocument, Encryption, Name, ObjRef, WriteMode, WriteOptions};
 
 // Every save here rewrites a document the test assembled by hand, with no
 // cross-reference table, so each is held to the validate-on-save helper as a
@@ -125,6 +125,72 @@ fn bilevel(width: usize, height: usize) -> Vec<u8> {
                 out[y * stride + x / 8] |= 0x80 >> (x % 8);
             }
         }
+    }
+    out
+}
+
+/// A scan of print, 1 for white and rows padded with zero bits: ten letters in
+/// no order over lines, two of them struck through, and dust.
+fn scan(width: usize, height: usize) -> Vec<u8> {
+    // Five dots across by seven down, each dot two pixels square.
+    const LETTERS: [[u8; 7]; 10] = [
+        [
+            0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001,
+        ],
+        [
+            0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b11111,
+        ],
+        [
+            0b10001, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001,
+        ],
+        [
+            0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b11111,
+        ],
+        [
+            0b10001, 0b11001, 0b10101, 0b10011, 0b10001, 0b10001, 0b10001,
+        ],
+        [
+            0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110,
+        ],
+        [
+            0b11110, 0b10001, 0b10001, 0b11110, 0b10100, 0b10010, 0b10001,
+        ],
+        [
+            0b01111, 0b10000, 0b10000, 0b01110, 0b00001, 0b00001, 0b11110,
+        ],
+        [
+            0b11111, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100,
+        ],
+        [
+            0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110,
+        ],
+    ];
+    let mut state = 0x2545_F491u32;
+    let mut below = |n: usize| {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (state >> 16) as usize % n
+    };
+    let mut ink = vec![false; width * height];
+    for y in (4..height.saturating_sub(14)).step_by(20) {
+        let mut x = 4;
+        while x + 10 < width {
+            let letter = &LETTERS[below(10)];
+            for (dy, dx) in (0..14).flat_map(|dy| (0..10).map(move |dx| (dy, dx))) {
+                ink[(y + dy) * width + x + dx] = letter[dy / 2] & (0b10000 >> (dx / 2)) != 0;
+            }
+            x += 13 + below(4);
+        }
+    }
+    for row in [11, 51].into_iter().filter(|&row| row < height) {
+        ink[row * width..][..width / 2].fill(true);
+    }
+    for _ in 0..40 {
+        ink[below(height) * width + below(width)] = true;
+    }
+    let stride = width.div_ceil(8);
+    let mut out = vec![0; stride * height];
+    for (at, _) in ink.iter().enumerate().filter(|(_, ink)| !**ink) {
+        out[at / width * stride + at % width / 8] |= 0x80 >> (at % width % 8);
     }
     out
 }
@@ -886,6 +952,8 @@ fn lossless_codings_give_back_exactly_the_samples_written() {
         BilevelCodec::Flate,
         BilevelCodec::CcittG4,
         BilevelCodec::Jbig2Generic,
+        // As the one above codes them: nothing in them repeats.
+        BilevelCodec::Jbig2Symbols,
     ] {
         let (document, report) = saved(bytes.clone(), &recode(ContinuousCodec::Flate, codec));
         assert!(
@@ -1010,6 +1078,202 @@ fn a_jbig2_image_is_written_with_no_segment_to_end_it() {
         .stream_image_input(ObjRef::new(5, 0))
         .expect("the coded bytes");
     assert_eq!(segment_types(&stream), [48, 39]);
+}
+
+/// A page the size of a `width` by `height` image, object 5, that draws it and
+/// nothing else.
+fn page_of(object: Vec<u8>, width: usize, height: usize) -> Vec<u8> {
+    pdf(
+        &format!("0 0.2 0.8 rg q {width} 0 0 {height} 0 0 cm /Im Do Q"),
+        width as u32,
+        height as u32,
+        "<< /XObject << /Im 5 0 R >> >>",
+        &[object],
+    )
+}
+
+/// **A scan is coded as the letters it repeats, and loses nothing.** Each
+/// letter once, in the stream the image's `/JBIG2Globals` names; where they
+/// stand, and what is no letter, in the image's own; and both in fewer bytes
+/// than one region. Whichever coding the scan came in, its samples are exactly
+/// the ones this file wrote and the page draws the same pixels. An image with
+/// nothing to repeat is coded as one region, in the very bytes
+/// [`BilevelCodec::Jbig2Generic`] writes, and reported as that.
+#[test]
+fn bilevel_images_symbol_code() {
+    let five = ObjRef::new(5, 0);
+    let (width, height) = (403, 304);
+    let ink = scan(width, height);
+    let size = format!("/Width {width} /Height {height}");
+    let grey = format!("{size} /ColorSpace /DeviceGray /BitsPerComponent 1");
+    let fax_parms = format!("/DecodeParms << /K -1 /Columns {width} /Rows {height} >>");
+    let cases = [
+        ("samples", hex_image(&grey, &ink)),
+        (
+            "samples turned over",
+            hex_image(&format!("{grey} /Decode [1 0]"), &ink),
+        ),
+        (
+            "a stencil",
+            hex_image(&format!("{size} /ImageMask true"), &ink),
+        ),
+        (
+            "a fax",
+            image(
+                &format!("{grey} /Filter /CCITTFaxDecode {fax_parms}"),
+                &fax(&ink, width, height),
+            ),
+        ),
+        (
+            "a JBIG2 page of one region",
+            image(
+                &format!("{grey} /Filter /JBIG2Decode"),
+                &jbig2(&ink, width, height),
+            ),
+        ),
+    ];
+    let symbols = recode(ContinuousCodec::Keep, BilevelCodec::Jbig2Symbols);
+    let generic = recode(ContinuousCodec::Keep, BilevelCodec::Jbig2Generic);
+    for (what, object) in cases {
+        let source = page_of(object, width, height);
+        let page = render(&Document::open(source.clone()).expect("it opens"));
+
+        let (document, report) = saved(source.clone(), &symbols);
+        let [done] = &report.recoded[..] else {
+            panic!("{what}: {report:?}");
+        };
+        assert_eq!(done.coding, ImageCoding::Jbig2Symbols, "{what}");
+        let cos = document.cos();
+        let dict = dict_of(cos, 5);
+        let filter = name_of(cos, &dict, b"Filter");
+        assert_eq!(filter.as_deref(), Some("JBIG2Decode"), "{what}");
+        let named = dict
+            .get_dict(Name::DECODE_PARMS)
+            .and_then(|parms| parms.get_ref(cos.intern(b"JBIG2Globals")));
+        assert!(named.is_some(), "{what}: the stream of its letters");
+        assert_eq!(named, done.globals, "{what}: the stream the report names");
+        // T.88 7.3: a symbol dictionary, and on the image's own page its
+        // information, a text region and a generic one, both lossless.
+        let letters = cos.stream_decoded(named.expect("one")).expect("it decodes");
+        let stream = cos.stream_image_input(five).expect("the coded bytes");
+        assert_eq!(segment_types(&letters), [0], "{what}");
+        assert_eq!(segment_types(&stream), [48, 7, 39], "{what}");
+        assert_eq!(done.after, letters.len() + stream.len(), "{what}: both");
+
+        let is = document.image_samples(five).expect("its samples");
+        assert!(is.warnings.is_empty(), "{what}: {:?}", is.warnings);
+        assert!(
+            bits(&is.samples, width, height) == bits(&ink, width, height),
+            "{what}: the samples, exactly"
+        );
+        assert!(render(&document) == page, "{what}: the same pixels");
+
+        let (_, region) = saved(source, &generic);
+        assert!(
+            done.after < region.recoded[0].after,
+            "{what}: {} bytes and {} as one region",
+            done.after,
+            region.recoded[0].after
+        );
+    }
+
+    let plain = hex_image(
+        "/Width 37 /Height 20 /ColorSpace /DeviceGray /BitsPerComponent 1",
+        &bilevel(37, 20),
+    );
+    let [as_symbols, as_region] = [&symbols, &generic].map(|options| {
+        let (document, report) = saved(page_of(plain.clone(), 37, 20), options);
+        assert_eq!(report.recoded.len(), 1, "{report:?}");
+        assert_eq!(report.recoded[0].globals, None);
+        let cos = document.cos();
+        assert!(!dict_of(cos, 5).contains_key(Name::DECODE_PARMS));
+        (report, cos.stream_image_input(five).expect("the bytes"))
+    });
+    assert_eq!(as_symbols.0.recoded[0].coding, ImageCoding::Jbig2Generic);
+    assert_eq!(as_symbols, as_region);
+}
+
+/// **An image is coded as its symbols only where the file is shorter for it.**
+/// The second stream is an object, which the file pays for beside its bytes and
+/// an encrypted one again in its cipher's vector and padding. The image here
+/// comes as the very segments the pass would write, all in its own stream, and
+/// after them a comment (T.88 7.4.15.1) of a length to try: dropping it is all
+/// a recoding saves. Wherever the pass recodes, the file is shorter than the
+/// save that keeps the image; and it does both.
+#[test]
+fn an_image_coded_as_symbols_never_lengthens_its_file() {
+    let (width, height) = (300, 200);
+    let grey = "/Width 300 /Height 200 /ColorSpace /DeviceGray /BitsPerComponent 1";
+    let symbols = recode(ContinuousCodec::Keep, BilevelCodec::Jbig2Symbols);
+    let (document, report) = saved(
+        page_of(hex_image(grey, &scan(width, height)), width, height),
+        &symbols,
+    );
+    let globals = report.recoded[0].globals.expect("a stream of its letters");
+    let cos = document.cos();
+    let mut segments = cos.stream_decoded(globals).expect("the letters");
+    let own = cos.stream_image_input(ObjRef::new(5, 0)).expect("its own");
+    segments.extend_from_slice(&own);
+
+    for encrypted in [false, true] {
+        let mut outcomes = Vec::new();
+        for length in [6, 60, 110, 130, 150, 170, 400] {
+            // Segment 9, an extension on page 1: comments in ISO 8859-1, one
+            // name with no value to it, and the end of them.
+            let mut data = 0x2000_0000u32.to_be_bytes().to_vec();
+            data.resize(length - 2, b'-');
+            data.extend_from_slice(&[0; 3]);
+            let mut stream = segments.clone();
+            stream.extend_from_slice(&[0, 0, 0, 9, 62, 0, 1]);
+            stream.extend_from_slice(&(data.len() as u32).to_be_bytes());
+            stream.extend_from_slice(&data);
+            let object = image(&format!("{grey} /Filter /JBIG2Decode"), &stream);
+            let document = Document::open(page_of(object, width, height)).expect("it opens");
+            let written = |images: ImagePolicy| {
+                let encryption = encrypted.then(|| Encryption {
+                    user_password: String::new(),
+                    owner_password: "owner".to_string(),
+                    permissions: -1,
+                    entropy: [7; 48],
+                });
+                let options = SaveOptions {
+                    images,
+                    write: WriteOptions {
+                        encryption,
+                        ..WriteOptions::default()
+                    },
+                    ..SaveOptions::default()
+                };
+                save(&mut document.editor(), &options)
+            };
+            let (kept, asked) = (
+                written(ImagePolicy::Keep).bytes.len(),
+                written(symbols.images.clone()),
+            );
+            let report = asked.images.report().expect("the pass ran");
+            let recoded = match (&report.recoded[..], &report.untouched[..]) {
+                ([done], []) => {
+                    assert_eq!(done.coding, ImageCoding::Jbig2Symbols);
+                    assert!(
+                        asked.bytes.len() < kept,
+                        "a comment of {length}, encrypted {encrypted}: {} bytes and {kept} kept",
+                        asked.bytes.len()
+                    );
+                    true
+                }
+                ([], [left]) => {
+                    assert_eq!(left.reason, UntouchedImageReason::NotSmaller);
+                    assert_eq!(asked.bytes.len(), kept);
+                    false
+                }
+                _ => panic!("one image: {report:?}"),
+            };
+            outcomes.push(recoded);
+        }
+        assert!(outcomes.is_sorted(), "{outcomes:?}");
+        assert_eq!(outcomes.first(), Some(&false), "for the least of them");
+        assert_eq!(outcomes.last(), Some(&true), "for the longest");
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2298,6 +2562,7 @@ fn codec_images_recode() {
             (BilevelCodec::Flate, ImageCoding::Flate),
             (BilevelCodec::CcittG4, ImageCoding::CcittG4),
             (BilevelCodec::Jbig2Generic, ImageCoding::Jbig2Generic),
+            (BilevelCodec::Jbig2Symbols, ImageCoding::Jbig2Generic),
         ]
         .map(|(codec, coding)| (recode(ContinuousCodec::Keep, codec), coding))
         .to_vec()
@@ -3180,6 +3445,14 @@ fn a_hostile_document_never_panics_the_pass() {
                 ),
             ],
         ),
+        page_of(
+            hex_image(
+                "/Width 300 /Height 200 /ColorSpace /DeviceGray /BitsPerComponent 1",
+                &scan(300, 200),
+            ),
+            300,
+            200,
+        ),
     ];
     let mut chrominance = [1u8; 64];
     chrominance[63] = 0;
@@ -3201,6 +3474,7 @@ fn a_hostile_document_never_panics_the_pass() {
             .with_max_ppi(5.0)
             .with_resampling(Resampling::Bicubic)
             .with_threshold_ppi(8.0),
+        ImageRecoding::new(ContinuousCodec::Keep, BilevelCodec::Jbig2Symbols),
     ];
     let mut state = 0x9E37_79B9_7F4A_7C15u64;
     let mut next = move || {
@@ -3211,7 +3485,7 @@ fn a_hostile_document_never_panics_the_pass() {
     };
     let mut ran = 0usize;
     for page in &pages {
-        for round in 0..45 {
+        for round in 0..55 {
             let mut bytes = page.clone();
             for _ in 0..1 + next() % 5 {
                 let at = (next() as usize) % bytes.len().max(1);

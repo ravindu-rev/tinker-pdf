@@ -431,7 +431,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-27.6 | build | The writer uses it: bilevel images recoded to symbol-coded JBIG2 when it is smaller, behind the recoding options and the CLI's `--bilevel`. | `crates/tinker-pdf/src/recode.rs`, `crates/tinker-pdf/tests/image_recode.rs`, `tools/tpdf/src/writing.rs`, `docs/features/writing.md` | `bilevel_images_symbol_code`: a recoded scan decodes to its samples exactly and the page draws the same pixels. | ED-27.5 |
 | ED-27.7 | test | A fuzz target encoding arbitrary bitmaps and decoding them, the encoder's speed row and its fingerprint. | `fuzz/fuzz_targets/jbig2_encode.rs` (new), `fuzz/Cargo.toml`, `fuzz/README.md`, `crates/tinker-pdf/benches/encode.rs`, `crates/tinker-pdf/tests/determinism.rs` | The target asserts decode equals input and runs clean in the fuzz check; the speed row is in the benchmark set; the fingerprint holds on every K-07 target. | ED-27.6, MS-04.8, K-07 |
 
 ## ED-28 — JPEG encoder breadth

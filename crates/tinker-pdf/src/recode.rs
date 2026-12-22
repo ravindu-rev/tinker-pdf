@@ -41,12 +41,11 @@
 //!
 //! - **Bilevel**: one component at one bit (an `/ImageMask`, a one-bit
 //!   `DeviceGray`, a one-bit `/Indexed`, a fax, a JBIG2 page), coded as
-//!   [`BilevelCodec`] says:
-//!   deflate, ITU-T T.6 (`/CCITTFaxDecode` with `/K -1`), or a T.88 generic
-//!   region (`/JBIG2Decode`, an embedded stream of two segments). All three
-//!   are lossless, so the samples come back bit for bit, and none is ever
-//!   downsampled — a mean of black and white is grey, which a one-bit image
-//!   cannot hold.
+//!   [`BilevelCodec`] says: deflate, ITU-T T.6 (`/CCITTFaxDecode` with
+//!   `/K -1`), or T.88 (`/JBIG2Decode`) as one generic region or as the shapes
+//!   the image repeats and where they stand. Each is lossless, so the samples
+//!   come back bit for bit, and none is ever downsampled — a mean of black and
+//!   white is grey, which a one-bit image cannot hold.
 //! - **Continuous**: everything else, coded as [`ContinuousCodec`] says:
 //!   deflate, lossless at any depth, or JPEG (T.81) with **the caller's
 //!   quantisation tables**, their own or a [`JpegPreset`]'s, which needs eight
@@ -76,7 +75,9 @@
 //! resampled.
 //!
 //! **The result is kept only if it is smaller** than the stream the file
-//! stored, as the font pass keeps a face whose subset came out no smaller.
+//! stored, as the font pass keeps a face whose subset came out no smaller. An
+//! image coded as symbols is two streams, and the second counts with all its
+//! object costs the file.
 //!
 //! **An image there is nothing to do with is not decoded to find it so.** Its
 //! dictionary, and the header of a codec that states its own frame, say its
@@ -314,7 +315,7 @@ impl JpegTables {
     }
 }
 
-/// How a bilevel image is coded. All three are lossless.
+/// How a bilevel image is coded. Every coding is lossless.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum BilevelCodec {
@@ -326,6 +327,13 @@ pub enum BilevelCodec {
     CcittG4,
     /// An ITU-T T.88 generic region, `/JBIG2Decode`.
     Jbig2Generic,
+    /// `/JBIG2Decode` by ITU-T T.88's symbols: each shape the image repeats
+    /// coded once, in a stream of its own ([`Recoded::globals`]), where it
+    /// stands each time, and a generic region of the rest. Two shapes are one
+    /// symbol where every pixel of them is the same, so nothing is
+    /// substituted. An image this makes no smaller is coded as
+    /// [`BilevelCodec::Jbig2Generic`] codes it, and reported as that.
+    Jbig2Symbols,
 }
 
 /// The coding an image carries after the pass.
@@ -340,6 +348,9 @@ pub enum ImageCoding {
     CcittG4,
     /// `/JBIG2Decode`, one generic region.
     Jbig2Generic,
+    /// `/JBIG2Decode`, the symbols of [`Recoded::globals`] where they stand,
+    /// and a generic region of the rest.
+    Jbig2Symbols,
 }
 
 /// Why an image was left as the file stored it, or kept its resolution.
@@ -521,7 +532,8 @@ pub struct Recoded {
     pub resized: (u32, u32),
     /// The stream's stored bytes before.
     pub before: usize,
-    /// And after, those of [`Recoded::soft_mask`] among them.
+    /// And after, those of [`Recoded::soft_mask`] and [`Recoded::globals`]
+    /// among them.
     pub after: usize,
     /// Downsampling was asked for and not done to this image, and why.
     pub resolution_kept: Option<UntouchedImageReason>,
@@ -529,6 +541,10 @@ pub struct Recoded {
     /// within its own codestream and was masked by (Table 89's
     /// `/SMaskInData 1`), deflated.
     pub soft_mask: Option<ObjRef>,
+    /// The stream written for the symbols of an image coded as
+    /// [`ImageCoding::Jbig2Symbols`], which its `/DecodeParms` names under
+    /// `/JBIG2Globals` (7.4.7).
+    pub globals: Option<ObjRef>,
 }
 
 /// One image written through as the file stored it.
@@ -1608,7 +1624,8 @@ fn plan(pass: &Pass<'_>, job: &Job<'_>, layout: &Layout) -> Result<Plan, Untouch
             BilevelCodec::Keep => None,
             BilevelCodec::Flate => Some(Target::Flate),
             BilevelCodec::CcittG4 => Some(Target::CcittG4),
-            BilevelCodec::Jbig2Generic => Some(Target::Jbig2),
+            BilevelCodec::Jbig2Generic => Some(Target::Jbig2 { symbols: false }),
+            BilevelCodec::Jbig2Symbols => Some(Target::Jbig2 { symbols: true }),
         }
     } else {
         match pass.recoding.continuous {
@@ -1803,20 +1820,27 @@ fn recode_one(
         None => None,
     };
     let before = stored_len(&pass.view, reference);
-    let after = coded.data.len() + mask.as_ref().map_or(0, |mask| mask.data.len());
-    if after >= before {
+    let after = coded.stored() + mask.as_ref().map_or(0, Coded::stored);
+    let object = if coded.globals.is_empty() {
+        0
+    } else {
+        GLOBALS_OBJECT
+    };
+    if after + object >= before {
         return Err(UntouchedImageReason::NotSmaller);
     }
-    let soft_mask = write(editor, job.image, &image, &resized, coded, mask);
+    let coding = coded.coding;
+    let Beside { soft_mask, globals } = write(editor, job.image, &image, &resized, coded, mask);
     Ok(Recoded {
         image: reference,
-        coding: target.coding(),
+        coding,
         size: (layout.width, layout.height),
         resized: (resized.width, resized.height),
         before,
         after,
         resolution_kept,
         soft_mask,
+        globals,
     })
 }
 
@@ -1829,16 +1853,21 @@ enum Target {
         huffman: JpegHuffman,
     },
     CcittG4,
-    Jbig2,
+    Jbig2 {
+        /// As the shapes the image repeats, where that is shorter than one
+        /// region.
+        symbols: bool,
+    },
 }
 
-impl Target {
-    fn coding(self) -> ImageCoding {
+impl ImageCoding {
+    /// The `/Filter` that reads it.
+    fn filter(self) -> &'static [u8] {
         match self {
-            Target::Flate => ImageCoding::Flate,
-            Target::Jpeg { .. } => ImageCoding::Jpeg,
-            Target::CcittG4 => ImageCoding::CcittG4,
-            Target::Jbig2 => ImageCoding::Jbig2Generic,
+            ImageCoding::Flate => b"FlateDecode",
+            ImageCoding::Jpeg => b"DCTDecode",
+            ImageCoding::CcittG4 => b"CCITTFaxDecode",
+            ImageCoding::Jbig2Generic | ImageCoding::Jbig2Symbols => b"JBIG2Decode",
         }
     }
 }
@@ -1902,12 +1931,39 @@ fn reduction(layout: &Layout, placed: Shortest, max_ppi: f64) -> (u32, u32) {
     )
 }
 
-/// An image's new stream: the bytes, the `/Filter` and the `/DecodeParms`.
+/// An image's new stream: what it is coded as, the bytes, and what its
+/// `/DecodeParms` says of them.
 struct Coded {
+    coding: ImageCoding,
     data: Vec<u8>,
-    filter: &'static [u8],
-    parms: Option<Dict>,
+    parms: Dict,
+    /// The segments its `/DecodeParms` names in a stream of their own
+    /// (7.4.7's `/JBIG2Globals`), or nothing where it names none.
+    globals: Vec<u8>,
 }
+
+impl Coded {
+    /// `data`, which a reader needs no parameters for.
+    fn plain(coding: ImageCoding, data: Vec<u8>) -> Coded {
+        Coded {
+            coding,
+            data,
+            parms: Dict::new(),
+            globals: Vec::new(),
+        }
+    }
+
+    /// The bytes of its streams.
+    fn stored(&self) -> usize {
+        self.data.len() + self.globals.len()
+    }
+}
+
+/// What a globals stream costs the file beside its bytes, at the most: its
+/// object's number, keywords and dictionary, its entry in the cross-reference
+/// table (7.5.4), the `/DecodeParms` that names it, and the vector and padding
+/// a cipher adds to a stream (7.6.2).
+const GLOBALS_OBJECT: usize = 160;
 
 /// Codes the samples as `target` says.
 fn encode(
@@ -1918,11 +1974,10 @@ fn encode(
 ) -> Result<Coded, UntouchedImageReason> {
     let encoder = |e: &dyn core::fmt::Display| UntouchedImageReason::Encoder(e.to_string());
     match target {
-        Target::Flate => Ok(Coded {
-            data: tinker_pdf_filters::zlib_compress(samples),
-            filter: b"FlateDecode",
-            parms: None,
-        }),
+        Target::Flate => Ok(Coded::plain(
+            ImageCoding::Flate,
+            tinker_pdf_filters::zlib_compress(samples),
+        )),
         Target::Jpeg {
             tables,
             process,
@@ -1962,11 +2017,7 @@ fn encode(
                 },
             )
             .map_err(|e| encoder(&e))?;
-            Ok(Coded {
-                data: coded,
-                filter: b"DCTDecode",
-                parms: None,
-            })
+            Ok(Coded::plain(ImageCoding::Jpeg, coded))
         }
         Target::CcittG4 => {
             let coded = tinker_pdf_filters::ccitt_g4_encode(&tinker_pdf_filters::CcittSource {
@@ -1992,75 +2043,51 @@ fn encode(
                 Object::Int(i64::from(layout.height)),
             );
             Ok(Coded {
-                data: coded,
-                filter: b"CCITTFaxDecode",
-                parms: Some(parms),
+                parms,
+                ..Coded::plain(ImageCoding::CcittG4, coded)
             })
         }
-        Target::Jbig2 => {
+        Target::Jbig2 { symbols } => {
+            use tinker_pdf_filters::{jbig2_page, Jbig2PageCoding, Jbig2Raster};
             // T.88 6.2.2 codes 1 for black, and a one-bit sample is 0 for
             // black: the inversion the read side undoes in `jbig2_samples`.
             let inverted: Vec<u8> = samples.iter().map(|b| !b).collect();
-            let region = tinker_pdf_filters::jbig2_generic_region_segment(
-                &tinker_pdf_filters::Jbig2GenericSource {
-                    width: layout.width,
-                    height: layout.height,
-                    template: 0,
-                    tpgdon: true,
-                    // 6.2.5.3's nominal positions for template 0.
-                    at: [(3, -1), (-3, -1), (2, -2), (-2, -2)],
-                    stride: layout.stride(),
-                    data: &inverted,
-                },
-                0,
-                0,
-                0,
-            )
-            .map_err(|e| encoder(&e))?;
+            let raster = Jbig2Raster {
+                width: layout.width,
+                height: layout.height,
+                stride: layout.stride(),
+                data: &inverted,
+            };
+            let asked = if symbols {
+                Jbig2PageCoding::Symbols {
+                    overhead: GLOBALS_OBJECT,
+                }
+            } else {
+                Jbig2PageCoding::Generic
+            };
+            let page = jbig2_page(&raster, asked).map_err(|e| encoder(&e))?;
+            let coding = if page.globals.is_empty() {
+                ImageCoding::Jbig2Generic
+            } else {
+                ImageCoding::Jbig2Symbols
+            };
             Ok(Coded {
-                data: embedded_jbig2(layout.width, layout.height, &region),
-                filter: b"JBIG2Decode",
-                parms: None,
+                globals: page.globals,
+                ..Coded::plain(coding, page.stream)
             })
         }
     }
 }
 
-/// T.88 Annex D.3's embedded organisation, which is what `/JBIG2Decode` reads
-/// (7.4.7): a page information segment and one immediate lossless generic
-/// region, both on page 1. The file header and the segments that end a page
-/// and a file are a file's, and 7.4.7 keeps them out of a PDF.
-fn embedded_jbig2(width: u32, height: u32, region: &[u8]) -> Vec<u8> {
-    // 7.2's header, short form: number, flags (the type in the low six bits),
-    // one byte of referred-to count and retention, a one-byte page
-    // association, and the data length.
-    let segment = |number: u32, kind: u8, data: &[u8]| -> Vec<u8> {
-        let mut out = Vec::with_capacity(data.len() + 11);
-        out.extend_from_slice(&number.to_be_bytes());
-        out.push(kind & 0x3F);
-        out.push(0);
-        out.push(1);
-        out.extend_from_slice(&u32::try_from(data.len()).unwrap_or(u32::MAX).to_be_bytes());
-        out.extend_from_slice(data);
-        out
-    };
-    // 7.4.8: width, height, two unknown resolutions, flags (bit 0: the page
-    // is eventually lossless; default pixel 0, white) and no striping.
-    let mut page = Vec::with_capacity(19);
-    page.extend_from_slice(&width.to_be_bytes());
-    page.extend_from_slice(&height.to_be_bytes());
-    page.extend_from_slice(&0u32.to_be_bytes());
-    page.extend_from_slice(&0u32.to_be_bytes());
-    page.push(0x01);
-    page.extend_from_slice(&0u16.to_be_bytes());
-    let mut out = segment(0, 48, &page);
-    // 7.3: type 39, the immediate *lossless* generic region — it is.
-    out.extend_from_slice(&segment(1, 39, region));
-    out
+/// The objects an image was written with, beside its own.
+struct Beside {
+    soft_mask: Option<ObjRef>,
+    globals: Option<ObjRef>,
 }
 
 /// Replaces the image's stream, keeping every key that still describes it,
-/// and answers the soft mask `mask` was written as.
+/// and answers what was written beside it: the soft mask `mask` became, and
+/// the globals `coded` has.
 fn write(
     editor: &mut DocumentEditor,
     found: &Found,
@@ -2068,7 +2095,7 @@ fn write(
     layout: &Layout,
     coded: Coded,
     mask: Option<Coded>,
-) -> Option<ObjRef> {
+) -> Beside {
     // What the new bytes make stale: the coding, its parameters under either
     // name a reader takes them by, the stored length (written for the stream)
     // and the decoded length hint, and the dimensions, which are written again
@@ -2129,19 +2156,19 @@ fn write(
     if let Some(mask) = soft_mask {
         dict.insert(editor.intern(b"SMask"), Object::Ref(mask));
     }
-    put(editor, found.reference, dict, layout, coded);
-    soft_mask
+    let globals = put(editor, found.reference, dict, layout, coded);
+    Beside { soft_mask, globals }
 }
 
 /// Writes an image's stream: `dict`, the size `layout` says and the filter
-/// that reads `coded`.
+/// that reads `coded`. Answers the stream its globals were written as.
 fn put(
     editor: &mut DocumentEditor,
     reference: ObjRef,
     mut dict: Dict,
     layout: &Layout,
     coded: Coded,
-) {
+) -> Option<ObjRef> {
     dict.insert(
         editor.intern(b"Width"),
         Object::Int(i64::from(layout.width)),
@@ -2150,8 +2177,24 @@ fn put(
         editor.intern(b"Height"),
         Object::Int(i64::from(layout.height)),
     );
-    dict.insert(Name::FILTER, Object::Name(editor.intern(coded.filter)));
-    if let Some(parms) = coded.parms {
+    dict.insert(
+        Name::FILTER,
+        Object::Name(editor.intern(coded.coding.filter())),
+    );
+    let mut parms = coded.parms;
+    let globals = (!coded.globals.is_empty()).then(|| {
+        let globals = editor.allocate();
+        editor.put_stream(
+            globals,
+            StreamData {
+                dict: Dict::new(),
+                data: coded.globals,
+            },
+        );
+        parms.insert(editor.intern(b"JBIG2Globals"), Object::Ref(globals));
+        globals
+    });
+    if !parms.is_empty() {
         dict.insert(Name::DECODE_PARMS, Object::Dict(parms));
     }
     editor.put_stream(
@@ -2161,6 +2204,7 @@ fn put(
             data: coded.data,
         },
     );
+    globals
 }
 
 #[cfg(test)]
