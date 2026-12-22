@@ -80,7 +80,7 @@ pub(super) struct Claims {
 }
 
 /// What claims a sequence, and which claim of the page's that is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Claimed {
     pub(super) place: usize,
     pub(super) holder: usize,

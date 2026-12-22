@@ -70,13 +70,45 @@ like, and whatever else a paragraph or a heading holds), in the order of the tre
 note, a figure, a formula, a form field, a warichu and the annotation over a ruby are
 apart from its lines, and their text is a paragraph of their own.
 
-**Where no element claims the text**, the lines are the blocks of the region
-segmentation ([reading-order](reading-order.md)): a column is a region, so no block
-spans two, and a wide space or another size begins another block. A block is divided
-again where its lines are not one paragraph's: after a line that ends short of what
-the next one's first word needs, and before one that is indented as the first of a
-paragraph is. So is the text of an element that only groups others, a `Sect` or a
-`Div`. A page may have both, some of its text tagged and some not.
+**Where no element claims the text**, its lines say it, and they say it of the text of
+an element that only groups others too, a `Sect` or a `Div`. A page may have both, some
+of its text tagged and some not: the paragraphs of the tree come first, and the rest is
+grouped in three steps.
+
+1. The page's text is in **blocks**, those of the region segmentation
+   ([reading-order](reading-order.md)): a column is a region, so no block spans two, a
+   wide step down or another size begins another block, and a cell of a table is a block
+   of its own. The segmentation has all of the page's text, what artifacts draw and what
+   the tree claims among it, since what stands beside a line says where its column ends.
+2. The lines of a block are cut where a **column** goes down between two parts of them,
+   as between a list's labels and its items, two fields side by side, and columns too
+   short for the segmentation to tell. A space says so by itself where it is 2.75 ems
+   wider than one between two words. One a quarter of an em wider says so where the line
+   above or the one below has an edge at either end of it and neither goes on over it;
+   and one three quarters of an em wider where they say nothing, but not in a line that
+   fills the box as one of them does, whose spaces are stretched. How wide a space
+   between two words is is the font's to say, or two of them, as a typewriter ends a
+   sentence. A part of a line is in the column of the lines over it where it stands
+   under that column alone, nothing else of its line does, and the two are of one size.
+3. A column is divided into **paragraphs**. Another one begins:
+
+   - after a step down a quarter wider than those beside it;
+   - after a line that had room for the word that begins the next one, with a space
+     before it and a tenth of an em to spare. The word goes to the first space, or to
+     where a line may end beside an ideograph (UAX #14): not everything that sets text
+     ends a line after a hyphen. The room is behind a line that stands by its beginning,
+     before one that stands by its end, and on both sides of one in the middle;
+   - with the next item of a list, told by the mark, the number or the letter that
+     stands before it, in its line or in the column beside it;
+   - where a line begins half an em further in or out than the one over it, which is an
+     indent. But the first line of a paragraph may itself stand in or out from the
+     others, so the second one begins no paragraph by standing further in, unless the
+     third goes back out: then the first was a paragraph by itself.
+
+They come in the order the segmentation reads the first glyph of each. A glyph is found
+in the segmentation's blocks by its em box, which both have from one interpretation's
+arithmetic, bit for bit; one that says nothing is in no block, and goes with the one
+before it in its run.
 
 Either way the glyphs of the runs are put on **lines** by where they are drawn. A line
 is what stands along one baseline, by the rule a placeholder is looked for by: `Ts`
@@ -90,7 +122,9 @@ lowest line and more than an em beside all of them, are of another box: a `P` th
 from the foot of one column to the head of the next is two paragraphs.
 
 A run belongs to a paragraph by its glyphs and not whole, since one `TJ` may show
-the cells of two columns. What another paragraph or nothing claims of it stays.
+the cells of two columns. What another paragraph or nothing claims of it stays. A run
+that a layer hides (8.11.3.2) is of no paragraph with one that is seen, or that another
+layer hides: a page in two languages has the lines of one over those of the other.
 
 ### What it reads as
 

@@ -1,6 +1,7 @@
 //! A page's text as paragraphs: the runs one element of the structure tree
-//! claims, put on the lines they are drawn on and read as one text
-//! (`docs/design/text-editing.md`, "What a paragraph is").
+//! claims, or the lines one block of the page has where none does, put on the lines
+//! they are drawn on and read as one text (`docs/design/text-editing.md`, "What a
+//! paragraph is").
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -14,6 +15,7 @@ use tinker_pdf_layout::unicode::{
     is_east_asian, is_extended_pictographic, line_break_class, Class,
 };
 
+use super::blocks::{self, Free};
 use super::claims::{Claimed, Sequence};
 use super::edges::Frame;
 use super::read::scope_of;
@@ -36,7 +38,8 @@ pub struct Paragraph {
     /// Its lines, from the top down, or from the right of a text that goes down
     /// columns.
     pub lines: Vec<ParagraphLine>,
-    /// The element of the structure tree whose text it is.
+    /// The element of the structure tree whose text it is; `None` of text none
+    /// claims.
     pub element: Option<ParagraphElement>,
     /// The box its lines stand in, in the page's default user space: along them from
     /// the least place one begins at to the greatest one ends at, and across them from
@@ -109,13 +112,13 @@ pub struct ParagraphRun {
 }
 
 /// One drawing of a stream: the page's content, or a form's.
-struct Placed<'p> {
+pub(super) struct Placed<'p> {
     /// The forms it is drawn inside, outermost first, itself the last.
     path: Vec<usize>,
-    read: &'p StreamObjects,
+    pub(super) read: &'p StreamObjects,
     /// The same as the page has them.
-    objects: &'p [PageObject],
-    names: Arc<PageResources>,
+    pub(super) objects: &'p [PageObject],
+    pub(super) names: Arc<PageResources>,
 }
 
 impl Placed<'_> {
@@ -181,62 +184,86 @@ fn sequences(scopes: &[ObjectScope]) -> Vec<Option<Sequence>> {
 /// page's it is claimed by and its place in the stream.
 type Runs = BTreeSet<(usize, usize)>;
 
-/// The paragraphs of `page`, in the order the structure tree has them.
+/// What a run is of: the holder that claims it, and the layer that hides it, since what
+/// is seen and what is not are never one text.
+pub(super) type Whose<'p> = (usize, Option<&'p str>);
+
+/// The paragraphs of `page`: those of the structure tree in its order, and after
+/// them the rest of the text as its lines show it, in the order they are read in.
 pub(super) fn paragraphs(page: &PageObjects) -> Vec<Paragraph> {
     let drawings = placed(page);
     let sequences = sequences(page.scopes());
     let of = |object: &PageObject| sequences.get(object.scope?).copied().flatten();
-    let shows = |object: &&PageObject| matches!(object.kind, ObjectKind::Text(_));
-    let runs = drawings
-        .iter()
-        .flat_map(|drawing| drawing.objects)
-        .filter(shows);
-    let shown = crate::sort::set(runs.filter_map(of));
-    let claims = page.source.shared.claims();
+    let runs = || {
+        let drawings = drawings.iter().enumerate();
+        let objects = drawings.flat_map(|(at, drawing)| {
+            let objects = drawing.objects.iter().enumerate();
+            objects.map(move |(index, object)| (at, index, object))
+        });
+        objects.filter(|(_, _, object)| matches!(object.kind, ObjectKind::Text(_)))
+    };
+    let shown = crate::sort::set(runs().filter_map(|(_, _, object)| of(object)));
+    let shared = &page.source.shared;
+    let claims = shared.claims();
     let claimed = claims.on(page.index(), &shown);
 
-    // What each holder has of each drawing.
-    let mut held: BTreeMap<(usize, usize), Runs> = BTreeMap::new();
-    for (at, drawing) in drawings.iter().enumerate() {
-        for (index, object) in drawing.objects.iter().enumerate() {
-            let Some(Claimed { place, holder }) = of(object).and_then(|of| claimed.get(&of)) else {
-                continue;
-            };
-            let claimed = held.entry((*holder, at)).or_default();
-            claimed.insert((*place, index));
+    // What each holder has of each drawing, and the runs no paragraph has.
+    let mut held: BTreeMap<(Whose<'_>, usize), Runs> = BTreeMap::new();
+    let mut free = Free::new();
+    for (at, index, object) in runs() {
+        let claimed = of(object).and_then(|of| claimed.get(&of).copied());
+        let Claimed { place, holder } = claimed.unwrap_or_default();
+        let whose = (holder, object.hidden_by.as_deref());
+        match claims
+            .holder(holder)
+            .is_some_and(|holder| holder.is_paragraph)
+        {
+            true => {
+                held.entry((whose, at)).or_default().insert((place, index));
+            }
+            false => {
+                free.insert((at, index), whose);
+            }
         }
     }
-    let mut order: Vec<((usize, usize), Runs)> = held.into_iter().collect();
+    let mut order: Vec<((Whose<'_>, usize), Runs)> = held.into_iter().collect();
     crate::sort::by_key(&mut order, |((_, drawing), runs)| {
         (runs.first().map(|(place, _)| *place), *drawing)
     });
 
-    // What states a text in each drawing something is claimed of.
-    let mut stating: BTreeMap<usize, Stating<'_>> = BTreeMap::new();
-    let mut out = Vec::new();
-    for ((holder, at), runs) in order {
-        let holder = claims.holder(holder).filter(|holder| holder.is_paragraph);
-        let (Some(holder), Some(drawing)) = (holder, drawings.get(at)) else {
+    // What states a text in each of them.
+    let stating: Vec<Stating<'_>> = drawings
+        .iter()
+        .map(|drawing| Stating::of(drawing.read))
+        .collect();
+    let mut found = Vec::new();
+    for (((holder, _), at), runs) in order {
+        let Some(drawing) = drawings.get(at) else {
             continue;
         };
-        let stating = stating
-            .entry(at)
-            .or_insert_with(|| Stating::of(drawing.read));
         let glyphs = runs.iter().filter_map(|(_, index)| {
             let object = drawing.read.objects.get(*index)?;
             let to_the_page = &object.state.graphics.ctm;
             standing(object, *index, &drawing.names, to_the_page)
         });
-        for lines in boxes(glyphs.flatten()) {
-            out.extend(
-                paragraph(&lines, drawing, stating, &of).map(|paragraph| Paragraph {
-                    element: holder.element.clone(),
-                    ..paragraph
-                }),
-            );
-        }
+        let boxes = boxes(glyphs.flatten()).into_iter();
+        found.extend(boxes.map(|lines| (holder, at, lines)));
     }
-    out
+    if !free.is_empty() {
+        let blocks = shared.blocks(&page.source.page);
+        found.append(&mut blocks::paragraphs(&blocks, &drawings, &free, &stating));
+    }
+    let found = found.into_iter().filter_map(|(holder, at, lines)| {
+        let paragraph = paragraph(&lines, drawings.get(at)?, stating.get(at)?, &of)?;
+        let element = claims
+            .holder(holder)
+            .and_then(|holder| holder.element.clone());
+        Some(Paragraph {
+            element,
+            ..paragraph
+        })
+    });
+    found.collect()
 }
 
 /// The paragraph `lines` are, drawn by `drawing`; `None` where there are none.
@@ -249,7 +276,7 @@ fn paragraph(
     let readings = readings(lines, stating);
     let frame = Frame::of(lines, &readings)?;
     let vertical = lines.first()?.baseline.vertical;
-    let texts: Vec<String> = readings.iter().map(text_of).collect();
+    let texts: Vec<String> = readings.iter().map(Reading::text).collect();
     let text = joined(&texts);
     let first_scope = drawing.first_scope();
     let lines = lines.iter().zip(&readings).zip(&frame.lines).zip(texts);
@@ -272,11 +299,6 @@ fn paragraph(
             false => WritingMode::Horizontal,
         },
     })
-}
-
-/// What `reading` says.
-fn text_of(reading: &Reading) -> String {
-    reading.units.iter().map(|unit| &*unit.text).collect()
 }
 
 /// What each of `lines` reads as. The text a sequence states for glyphs on
@@ -452,6 +474,23 @@ fn joined(lines: &[String]) -> String {
     out
 }
 
+/// Whether the line break class of `c` is one of `classes`.
+fn is_of(c: char, classes: &[Class]) -> bool {
+    classes.contains(&line_break_class(c))
+}
+
+/// Whether `c` is Hangul, which may break between any two syllables, and has spaces
+/// between words.
+fn hangul(c: char) -> bool {
+    is_of(c, &[Class::H2, Class::H3, Class::JL, Class::JV, Class::JT])
+}
+
+/// Whether `c` is of a script that has no spaces between words and breaks beside
+/// any letter.
+pub(super) fn ideographic(c: char) -> bool {
+    is_east_asian(c) && !is_extended_pictographic(c) && !hangul(c)
+}
+
 /// Whether the break between a line that ends as `above` does and one that begins
 /// as `below` stood for a space neither of the two has.
 fn parted(above: &str, below: &str) -> bool {
@@ -467,13 +506,9 @@ fn parted(above: &str, below: &str) -> bool {
     if matches!(last, '-' | '/' | '\u{2010}'..='\u{2015}') {
         return ends.next().is_some_and(char::is_whitespace);
     }
-    let is = |c: char, classes: &[Class]| classes.contains(&line_break_class(c));
-    // Hangul may break between any two syllables, and has spaces between words.
-    let hangul = |c| is(c, &[Class::H2, Class::H3, Class::JL, Class::JV, Class::JT]);
-    let ideographic = |c| is_east_asian(c) && !is_extended_pictographic(c) && !hangul(c);
     let unspaced = ideographic(last) || ideographic(first) || (hangul(last) && hangul(first));
     // Thai and its like break between words, by a dictionary, and set no space there.
-    if is(last, &[Class::SA]) && is(first, &[Class::SA]) {
+    if is_of(last, &[Class::SA]) && is_of(first, &[Class::SA]) {
         return false;
     }
     !(unspaced && may_break(above, below))

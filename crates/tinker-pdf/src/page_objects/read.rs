@@ -20,9 +20,8 @@ use super::{
 };
 use crate::resources::{Operation, PageResources};
 use crate::stats::Work;
-use crate::structure;
 use crate::vector::{self, PathSegment};
-use crate::DocumentEditor;
+use crate::{reading_order, structure, DocumentEditor, Quad};
 
 /// A box in the page's default user space, `(x0, y0, x1, y1)`.
 pub(super) type Area = (f64, f64, f64, f64);
@@ -72,6 +71,12 @@ impl Shared {
     pub(super) fn claims(&self) -> &Claims {
         let read = || Claims::of(structure::bind_counted(&self.view, self.work()));
         self.claims.get_or_init(read)
+    }
+
+    /// The text of `page` in the blocks the region segmentation has it in, each the
+    /// em boxes of its glyphs in the order they read.
+    pub(super) fn blocks(&self, page: &cos_pages::Page) -> Vec<Vec<Quad>> {
+        reading_order::glyph_blocks(&self.view, page, self.work())
     }
 
     /// Whether nothing at all has changed in `editor` since the pages were read.
@@ -368,10 +373,17 @@ impl PageObjects {
         &self.scopes
     }
 
-    /// The page's text as the paragraphs its structure tree has it in: what each
-    /// element that holds text claims of what one stream draws, in the order of the
-    /// tree. An element inside the lines of another (a span, a link) is part of it,
-    /// and text that goes on in another column is another paragraph.
+    /// The page's text as paragraphs, of what one stream draws each.
+    ///
+    /// First those of the structure tree, in its order: what each element that holds
+    /// text claims. An element inside the lines of another (a span, a link) is part
+    /// of it, and text that goes on in another column is another paragraph.
+    ///
+    /// Then the text no such element claims, which on a page of a document with no
+    /// structure tree is all of it, as its lines show it, in the order the region
+    /// segmentation has them read in ([`Page::regions`](crate::Page::regions)):
+    /// another paragraph begins in another column or block, after a wider step or a
+    /// line that ends before it has to, and where a line is indented.
     ///
     /// ```
     /// use tinker_pdf::page_objects;

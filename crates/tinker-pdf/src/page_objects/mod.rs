@@ -18,6 +18,7 @@
 //!
 //! [`DocumentEditor`]: crate::DocumentEditor
 
+mod blocks;
 mod carry;
 mod claims;
 mod clusters;

@@ -133,8 +133,10 @@ fn a_tagged_paragraph_is_read_with_its_lines() {
             "A heading",
             "The first line is set in a bold face, and the second in one run alone.",
             "What a span shows is in its line, as a link is.",
+            "No element has this",
         ]
     );
+    assert_eq!(paragraphs[3].element, None);
     let mut runs = 0;
     for (paragraph, (tag, _, _, lines)) in paragraphs.iter().zip(drawn) {
         let element = paragraph.element.as_ref().expect("an element has it");
@@ -845,4 +847,506 @@ fn a_paragraph_is_read_page_by_page() {
         read[0].paragraphs()[0].element,
         read[1].paragraphs()[0].element
     );
+}
+
+/// `text` broken as a producer breaks it into lines of `/F0` at 10 points, of which
+/// that at `n` is no wider than `measure(n)`.
+fn broken(text: &str, measure: impl Fn(usize) -> f64) -> Vec<String> {
+    broken_by(text, |text| wide(text, "F0", 10.0), measure)
+}
+
+/// The same, each as wide as `wide` has it.
+fn broken_by(
+    text: &str,
+    wide: impl Fn(&str) -> f64,
+    measure: impl Fn(usize) -> f64,
+) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for word in text.split(' ') {
+        let at = lines.len().saturating_sub(1);
+        match lines.last_mut() {
+            Some(line) if wide(&format!("{line} {word}")) <= measure(at) => {
+                line.push(' ');
+                line.push_str(word);
+            }
+            _ => lines.push(word.to_owned()),
+        }
+    }
+    lines
+}
+
+/// Draws `text` in `/F0` at 10 points, 12 from line to line, in a column from `x` on
+/// that is `measure` wide, the first line `indent` in; and says where the next is.
+fn flow(page: &mut PageBuilder, text: &str, (x, y): (f64, f64), measure: f64, indent: f64) -> f64 {
+    let begins = |line: usize| if line == 0 { indent } else { 0.0 };
+    let mut y = y;
+    for (at, line) in broken(text, |line| measure - begins(line))
+        .iter()
+        .enumerate()
+    {
+        let x = x + begins(at);
+        page.raw(format!("BT /F0 10 Tf {x} {y} Td ({line}) Tj ET").as_bytes());
+        y -= 12.0;
+    }
+    y
+}
+
+/// Four paragraphs of several lines each.
+const PROSE: [&str; 4] = [
+    "The first paragraph of the page goes on over several lines, each of which ends where \
+     the next word would not fit, as the lines of any text do, and its last one ends where \
+     its text does.",
+    "The second one stands under it, and is not a part of it, however near the two are, for \
+     whoever set them left something between them that says so.",
+    "The third is a short one.",
+    "The fourth again has lines enough to be told for what it is, and a last one after which \
+     nothing comes.",
+];
+
+/// The exit criterion of ED-02.3: on pages no element claims anything of, several
+/// paragraphs one under another and two columns of them come to the paragraphs the
+/// builder drew, and none of them spans a column.
+#[test]
+fn an_untagged_paragraph_is_grouped() {
+    // Told apart by an indent, by the space between them, and by neither, where only
+    // a line that ends short says it.
+    let any = [150.0, 220.0, 320.0];
+    let ends_short = [150.0, 200.0, 320.0];
+    for (indent, apart, measures) in [(15.0, 0.0, any), (0.0, 6.0, any), (0.0, 0.0, ends_short)] {
+        for measure in measures {
+            let (_, page) = page("paragraphs one under another", |page| {
+                page.raw(b"BT /F1 16 Tf 40 385 Td (A heading over them) Tj ET");
+                let mut y = 360.0;
+                for text in PROSE {
+                    y = flow(page, text, (40.0, y), measure, indent) - apart;
+                }
+            });
+            let mut drawn = vec!["A heading over them"];
+            drawn.extend(PROSE);
+            let paragraphs = page.paragraphs();
+            assert_eq!(texts(paragraphs), drawn, "{indent} {apart} {measure}");
+            assert!(paragraphs.iter().all(|one| one.element.is_none()));
+        }
+    }
+
+    // Two columns, each drawn whole or a line of the two at a time.
+    let columns = [[PROSE[0], PROSE[2]], [PROSE[1], PROSE[3]]];
+    for by_rows in [false, true] {
+        let (_, page) = page("two columns", |page| {
+            let mut shown = Vec::new();
+            for (texts, x) in columns.iter().zip([40.0, 210.0]) {
+                let mut y = 360.0;
+                for text in texts {
+                    for (at, line) in broken(text, |_| 150.0).into_iter().enumerate() {
+                        let indent = if at == 0 { 10.0 } else { 0.0 };
+                        shown.push((x + indent, y, line));
+                        y -= 12.0;
+                    }
+                }
+            }
+            if by_rows {
+                shown.sort_by(|a, b| f64::total_cmp(&b.1, &a.1));
+            }
+            for (x, y, line) in shown {
+                page.raw(format!("BT /F0 10 Tf {x} {y} Td ({line}) Tj ET").as_bytes());
+            }
+        });
+        let paragraphs = page.paragraphs();
+        assert_eq!(texts(paragraphs), columns.concat());
+        for (paragraph, x) in paragraphs.iter().zip([40.0, 40.0, 210.0, 210.0]) {
+            let (from, _, to, _) = paragraph.area.bounds();
+            assert!(from >= x - 1e-9 && to <= x + 160.0, "{from} {to}");
+        }
+    }
+}
+
+/// A column goes down between two parts of a line where the lines beside it leave it
+/// room to: the labels of a list and the cells of a table are paragraphs of their
+/// own, and a line set wide between two others is one line.
+#[test]
+fn a_line_is_cut_where_a_column_goes_down() {
+    let items = [PROSE[2], PROSE[1], "An item of one line.", PROSE[3]];
+    let (_, list) = page("a list", |page| {
+        let mut y = 360.0;
+        for (at, text) in items.iter().enumerate() {
+            page.raw(format!("BT /F0 10 Tf 40 {y} Td ({}.) Tj ET", at + 1).as_bytes());
+            y = flow(page, text, (60.0, y), 200.0, 0.0);
+        }
+    });
+    let labels = ["1.", "2.", "3.", "4."];
+    let drawn: Vec<&str> = labels
+        .into_iter()
+        .zip(items)
+        .flat_map(|(a, b)| [a, b])
+        .collect();
+    assert_eq!(texts(list.paragraphs()), drawn);
+
+    let (_, table) = page("cells", |page| {
+        for (row, cells) in [["Apples", "12"], ["Pears and", "7"], ["Quinces", "30"]]
+            .iter()
+            .enumerate()
+        {
+            for (cell, x) in cells.iter().zip([40, 110]) {
+                let y = 330 - 20 * row;
+                page.raw(format!("BT /F0 10 Tf {x} {y} Td ({cell}) Tj ET").as_bytes());
+            }
+        }
+    });
+    assert_eq!(
+        texts(table.paragraphs()),
+        ["Apples", "12", "Pears and", "7", "Quinces", "30"]
+    );
+
+    // A justified paragraph of few words a line, each in a text object of its own.
+    let (_, narrow) = page("few words", |page| {
+        let lines: [&[(&str, f64)]; 4] = [
+            &[("Considerable", 40.0), ("room", 117.0)],
+            &[("stands", 40.0), ("here", 86.0), ("then", 120.0)],
+            &[("between", 40.0), ("another", 104.0)],
+            &[("two.", 40.0)],
+        ];
+        for (line, words) in lines.iter().enumerate() {
+            for (word, x) in *words {
+                let y = 330 - 12 * line;
+                page.raw(format!("BT /F0 10 Tf {x} {y} Td ({word}) Tj ET").as_bytes());
+            }
+        }
+    });
+    assert_eq!(
+        texts(narrow.paragraphs()),
+        ["Considerable room stands here then between another two."]
+    );
+}
+
+/// A list whose labels stand in its lines is divided into its items, whether what goes
+/// on under one stands in from the label or not, and whether a line has room left or
+/// not; and a paragraph whose first line alone stands out is one.
+#[test]
+fn a_list_is_divided_into_its_items() {
+    let read = |hangs: f64, texts: &[&str]| {
+        let (_, page) = page("items", |page| {
+            let mut y = 360.0;
+            for text in texts {
+                let begins = |line: usize| if line == 0 { 0.0 } else { hangs };
+                for (at, line) in broken(text, |line| 180.0 - begins(line)).iter().enumerate() {
+                    let x = 40.0 + begins(at);
+                    page.raw(format!("BT /F0 10 Tf {x} {y} Td ({line}) Tj ET").as_bytes());
+                    y -= 12.0;
+                }
+            }
+        });
+        let texts = page
+            .paragraphs()
+            .iter()
+            .map(|paragraph| paragraph.text.clone());
+        texts.collect::<Vec<String>>()
+    };
+    let dashes = [
+        "- The first of the items goes on over its line, and over another one that is as long.",
+        "- The next one has a second line, and fills the measure of the two of them",
+        "- So nothing but the dash says that this is another of them.",
+    ];
+    let numbers = [
+        "1. The first of the items goes on over its line, and over another one that is as long.",
+        "2) The next is one line, and it is full",
+        "\\(iii\\) So nothing but its number says that this is another of them.",
+    ];
+    for hangs in [0.0, 7.0, 20.0] {
+        assert_eq!(read(hangs, &dashes), dashes, "{hangs}");
+        let numbers = numbers.map(|text| text.replace('\\', ""));
+        let drawn = numbers
+            .each_ref()
+            .map(|text| text.replace('(', "\\(").replace(')', "\\)"));
+        assert_eq!(
+            read(hangs, &drawn.each_ref().map(|text| &**text)),
+            numbers,
+            "{hangs}"
+        );
+    }
+    // With no label the entries of a glossary are told by how their first lines stand.
+    let entries = [PROSE[0], PROSE[1], PROSE[3]];
+    assert_eq!(read(20.0, &entries), entries);
+}
+
+/// One line over an indented one is a paragraph where a line after that goes back out
+/// again, and is the first of a paragraph where none does.
+#[test]
+fn an_indent_is_told_by_the_line_after_it() {
+    let read = |drawn: &[(f64, &str)]| {
+        let (_, page) = page("indents", |page| {
+            for (line, (x, text)) in drawn.iter().enumerate() {
+                let y = 330 - 12 * line;
+                page.raw(format!("BT /F0 10 Tf {x} {y} Td ({text}) Tj ET").as_bytes());
+            }
+        });
+        let texts = page
+            .paragraphs()
+            .iter()
+            .map(|paragraph| paragraph.text.clone());
+        texts.collect::<Vec<String>>()
+    };
+    let one = "One line that fills the whole measure";
+    let two = "and an indented one that does so too";
+    assert_eq!(
+        read(&[(40.0, one), (52.0, two), (40.0, "and goes on under it.")]),
+        [
+            one,
+            "and an indented one that does so too and goes on under it."
+        ]
+    );
+    assert_eq!(
+        read(&[(40.0, one), (52.0, two), (52.0, "and goes on under it.")]),
+        [[one, two, "and goes on under it."].join(" ")]
+    );
+    assert_eq!(read(&[(40.0, one), (52.0, two)]), [[one, two].join(" ")]);
+}
+
+/// A page may have text both ways: what a paragraph of the tree has is told first, and
+/// the rest as its lines show it, what an element that only groups others has by itself.
+#[test]
+fn a_tagged_page_has_the_rest_of_its_text() {
+    let section = "What a section holds without a paragraph is told by its lines.";
+    let (_, page) = page("tagged in part", |page| {
+        flow(page, "A running head", (40.0, 385.0), 200.0, 0.0);
+        page.tagged(b"Sect", |page| {
+            flow(page, section, (40.0, 340.0), 150.0, 0.0);
+            page.tagged(b"P", |page| {
+                flow(page, PROSE[2], (40.0, 300.0), 100.0, 0.0);
+            });
+        });
+        page.raw(b"/Artifact BMC");
+        flow(page, "Page 1", (40.0, 40.0), 200.0, 0.0);
+        page.raw(b"EMC");
+    });
+    let of = |paragraph: &Paragraph| {
+        let element = paragraph.element.as_ref();
+        let element = element.map(|element| element.standard_type.clone());
+        (paragraph.text.clone(), element)
+    };
+    let read: Vec<(String, Option<String>)> = page.paragraphs().iter().map(of).collect();
+    let told = |text: &str, element: Option<&str>| (text.to_owned(), element.map(str::to_owned));
+    assert_eq!(read[0], told(PROSE[2], Some("P")));
+    let mut rest = read[1..].to_vec();
+    rest.sort_unstable();
+    assert_eq!(
+        rest,
+        [
+            told("A running head", None),
+            told("Page 1", None),
+            told(section, Some("Sect")),
+        ]
+    );
+}
+
+/// A space is as wide as its font has it: neither the lines of a typewriter's text nor
+/// those with ideographic spaces are cut at one, even where one stands under another.
+#[test]
+fn a_wide_space_of_a_font_cuts_no_line() {
+    let mut builder = builder();
+    assert!(builder.add_base_font(b"F2", b"Courier"));
+    let lines = [
+        "One word stands over the other in",
+        "all the lines of this text, as it",
+        "may.  Two spaces end a sentence.",
+        "Yes.  And one after another does.",
+    ];
+    builder.add_page(400.0, 400.0, |page| {
+        for (line, text) in lines.iter().enumerate() {
+            let y = 330 - 12 * line;
+            page.raw(format!("BT /F2 10 Tf 40 {y} Td ({text}) Tj ET").as_bytes());
+        }
+    });
+    let document = authored("a typewriter's text", builder.finish());
+    let page = read(&document.editor(), 0);
+    assert_eq!(texts(page.paragraphs()), [lines.join(" ")]);
+}
+
+/// The lines of a paragraph in the middle of the page are one, as those at its other
+/// side are, and as lines turned and columns are.
+#[test]
+fn an_untagged_paragraph_is_of_any_setting() {
+    let text = PROSE[1];
+    let at = |place: &dyn Fn(f64) -> f64| {
+        page("lines at a place", |page| {
+            for (line, text) in broken(text, |_| 160.0).iter().enumerate() {
+                let (x, y) = (place(wide(text, "F0", 10.0)), 330 - 12 * line);
+                page.raw(format!("BT /F0 10 Tf {x} {y} Td ({text}) Tj ET").as_bytes());
+            }
+        })
+        .1
+    };
+    let centred = at(&|wide| 200.0 - wide / 2.0);
+    assert_eq!(texts(centred.paragraphs()), [text]);
+    let right = at(&|wide| 300.0 - wide);
+    assert_eq!(texts(right.paragraphs()), [text]);
+    assert_eq!(right.paragraphs()[0].alignment, Alignment::Right);
+
+    let lines = broken(text, |_| 160.0).join(") Tj T* (");
+    let turned = page("lines turned", |page| {
+        page.raw(format!("BT /F0 10 Tf 12 TL 0 1 -1 0 60 40 Tm ({lines}) Tj ET").as_bytes());
+    });
+    assert_eq!(texts(turned.1.paragraphs()), [text]);
+
+    let mut builder = builder();
+    builder.add_page(400.0, 400.0, |page| {
+        // Every letter of a column is an em of it.
+        let down = |text: &str| 10.0 * text.chars().count() as f64;
+        for (column, line) in broken_by(text, down, |_| 220.0).iter().enumerate() {
+            let x = 300.0 - 12.0 * column as f64;
+            page.glyphs(b"C0", 10.0, x, 300.0, &in_glyphs(line));
+        }
+    });
+    let page = read(&open(&down(&builder.finish())).editor(), 0);
+    assert_eq!(texts(page.paragraphs()), [text]);
+    assert_eq!(page.paragraphs()[0].wmode, WritingMode::Vertical);
+}
+
+/// Paragraphs of a script with no spaces between words, whose lines may end beside any
+/// letter of it, are told by their indents and by a line that ends short of them; and
+/// those of one that reads from the right by what its lines leave free at the left.
+#[test]
+fn an_untagged_paragraph_is_of_its_script() {
+    let draw = |lines: &[(f64, &str)]| {
+        let (_, page) = page("lines of a script", |page| {
+            for (line, (x, text)) in lines.iter().enumerate() {
+                // The ideographs by letters of one width.
+                let drawn = ["\u{4E00}H", "\u{4E8C}N", "\u{4E09}U", "\u{3002}D"]
+                    .iter()
+                    .fold((*text).to_owned(), |drawn, as_drawn| {
+                        let (from, to) = as_drawn.split_at(3);
+                        drawn.replace(from, to)
+                    });
+                let mut glyphs = in_glyphs(&drawn);
+                for (glyph, (at, c)) in glyphs.iter_mut().zip(text.char_indices()) {
+                    glyph.text = &text[at..at + c.len_utf8()];
+                }
+                page.glyphs(b"C0", 10.0, *x, 300.0 - 15.0 * line as f64, &glyphs);
+            }
+        });
+        let texts = page
+            .paragraphs()
+            .iter()
+            .map(|paragraph| paragraph.text.clone());
+        texts.collect::<Vec<String>>()
+    };
+    let em = 10.0 * width(&SANS, 'H');
+    let [one, two] = ["\u{4E00}", "\u{4E8C}"].map(|c| c.repeat(12));
+    // Its last line full too: an indent says where the next one begins.
+    let indented = [
+        (60.0 + 2.0 * em, &one[..30]),
+        (60.0, &one[..]),
+        (60.0 + 2.0 * em, &two[..30]),
+        (60.0, &two[..]),
+    ];
+    let whole = |text: &str| [&text[..30], text].concat();
+    assert_eq!(draw(&indented), [whole(&one), whole(&two)]);
+    // One letter short, before what no line begins with, a line is full.
+    let stop = "\u{4E09}\u{3002}\u{4E09}";
+    let flush = [
+        (60.0, &one[..]),
+        (60.0, &one[..33]),
+        (60.0, stop),
+        (60.0, &two[..]),
+        (60.0, &two[..9]),
+    ];
+    assert_eq!(
+        draw(&flush),
+        [
+            [&one[..], &one[..33], stop].concat(),
+            [&two[..], &two[..9]].concat()
+        ]
+    );
+
+    // As drawn, from the left: what reads first is at the right.
+    let words = |letter: char, words: &[usize]| {
+        let words = words
+            .iter()
+            .map(|length| letter.to_string().repeat(*length));
+        words.collect::<Vec<String>>().join(" ")
+    };
+    let right = |text: &str| 260.0 - text.chars().map(|c| width(&SANS, c)).sum::<f64>() * 10.0;
+    let lines = [
+        words('\u{5D0}', &[4, 6, 5, 6]),
+        words('\u{5D0}', &[3, 4]),
+        words('\u{5D1}', &[6, 5, 4, 6]),
+        words('\u{5D1}', &[4]),
+    ];
+    let placed: Vec<(f64, &str)> = lines.iter().map(|line| (right(line), &**line)).collect();
+    let read = |line: &str| line.split(' ').rev().collect::<Vec<&str>>().join(" ");
+    assert_eq!(
+        draw(&placed),
+        [0, 2].map(|at| [read(&lines[at]), read(&lines[at + 1])].join(" "))
+    );
+}
+
+/// What a form draws is in paragraphs of its own, once for each time it is drawn, and
+/// each of them has the runs of that drawing.
+#[test]
+fn a_form_has_paragraphs_of_its_own() {
+    let lines = broken(PROSE[3], |_| 150.0).join(") Tj T* (");
+    let content = format!("BT /F1 10 Tf 12 TL 0 88 Td ({lines}) Tj ET");
+    let page = "BT /F1 10 Tf 40 380 Td (A line of the page) Tj ET \
+                q 1 0 0 1 40 200 cm /A Do Q q 0.5 0 0 0.5 220 200 cm /A Do Q";
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 400 400] >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /Font << /F1 6 0 R >> \
+         /XObject << /A 5 0 R >> >> >>"
+            .to_owned(),
+        format!("<< /Length {} >>\nstream\n{page}\nendstream", page.len()),
+        format!(
+            "<< /Type /XObject /Subtype /Form /BBox [0 0 200 100] /Length {} \
+             /Resources << /Font << /F1 6 0 R >> >> >>\nstream\n{content}\nendstream",
+            content.len()
+        ),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+    ];
+    let page = read(&open(&numbered(&objects)).editor(), 0);
+    let paragraphs = page.paragraphs();
+    assert_eq!(
+        texts(paragraphs),
+        ["A line of the page", PROSE[3], PROSE[3]]
+    );
+    for (paragraph, (form, size)) in paragraphs[1..].iter().zip([("1/", 10.0), ("2/", 5.0)]) {
+        let mut runs = paragraph.lines.iter().flat_map(|line| &line.runs);
+        assert!(runs.all(|run| run.object.to_string().starts_with(form)));
+        assert!((paragraph.leading - 1.2 * size).abs() < 1e-9);
+    }
+}
+
+/// What a layer that is off hides is read, as extraction reads it, and is a paragraph
+/// apart from the text that is seen, untagged or of one element.
+#[test]
+fn what_a_layer_hides_is_a_paragraph_of_its_own() {
+    let untagged = "BT /F1 10 Tf 40 300 Td (On the page) Tj ET \
+                    /OC /L BDC BT /F1 10 Tf 40 288 Td (on another day) Tj ET EMC";
+    let tagged = format!("/P <</MCID 0>> BDC {untagged} EMC");
+    let objects = |page: &str, off: &str| {
+        [
+            format!(
+                "<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 7 0 R \
+                 /OCProperties << /OCGs [6 0 R] /D << /OFF [{off}] >> >> >>"
+            ),
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 400 400] >>".to_owned(),
+            "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << \
+             /Font << /F1 5 0 R >> /Properties << /L 6 0 R >> >> >>"
+                .to_owned(),
+            format!("<< /Length {} >>\nstream\n{page}\nendstream", page.len()),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+            "<< /Type /OCG /Name (A layer) >>".to_owned(),
+            "<< /Type /StructTreeRoot /K 8 0 R >>".to_owned(),
+            "<< /Type /StructElem /S /P /P 7 0 R /Pg 3 0 R /K 0 >>".to_owned(),
+        ]
+    };
+    for (page, held) in [(untagged, false), (&tagged, true)] {
+        for (off, says) in [
+            ("", &["On the page on another day"][..]),
+            ("6 0 R", &["On the page", "on another day"]),
+        ] {
+            let page = read(&open(&numbered(&objects(page, off))).editor(), 0);
+            assert_eq!(texts(page.paragraphs()), says);
+            let mut elements = page.paragraphs().iter().map(|one| one.element.is_some());
+            assert!(elements.all(|one| one == held));
+        }
+    }
 }

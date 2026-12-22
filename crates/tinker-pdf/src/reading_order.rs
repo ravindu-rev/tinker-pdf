@@ -62,7 +62,7 @@ use tinker_pdf_cos::CosDocument;
 use crate::observe::Observed;
 use crate::stats::{self, Counter, Stats, Work};
 use crate::structure::StructuredText;
-use crate::tables::{TableRule, MAX_TABLE_RULES};
+use crate::tables::{TableEvidence, TableRule, MAX_TABLE_RULES};
 use crate::{Document, Page};
 
 /// The narrowest vertical whitespace gap that can separate two columns, in
@@ -1383,6 +1383,65 @@ impl Batch {
         self.margins = self.margins.split_off(&needed);
         inferred.with_ink(observed)
     }
+}
+
+/// The em boxes of the glyphs that show the text of `page`, in the blocks the
+/// inference has it in, each block's in the order they read, and each cell of a table a
+/// block of its own.
+///
+/// It is all of the page's text, whatever a structure tree claims of it and whatever
+/// is marked as an artifact, and one interpretation of the page alone: nothing is
+/// compared with the pages around it, since a running head is a block by itself
+/// whether it is known for one or not.
+pub(crate) fn glyph_blocks(
+    doc: &Arc<CosDocument>,
+    page: &tinker_pdf_cos::pages::Page,
+    work: Option<&Arc<Work>>,
+) -> Vec<Vec<Quad>> {
+    let page = Page {
+        doc: Arc::clone(doc),
+        inner: page.clone(),
+        fonts: None,
+        outlines: std::sync::Arc::default(),
+        cache: None,
+        proofs: std::sync::Arc::default(),
+    };
+    stats::count(work.map(|work| &**work), Counter::PagesInterpreted);
+    let observed = Observed::read_counted(&page, true, work);
+    // The cell each character is in, of whatever table; those with rules are read as
+    // units, as [`Page::inferred_order`] reads them.
+    let mut cells: BTreeMap<usize, (usize, usize)> = BTreeMap::new();
+    let mut ruled: Vec<Held> = Vec::new();
+    for (table, found) in crate::tables::drawn_tables(&observed).iter().enumerate() {
+        let held = Held::of(found);
+        for (cell, chars) in held.cells.iter().enumerate() {
+            cells.extend(chars.iter().map(|at| (*at, (table, cell))));
+        }
+        if found.evidence == TableEvidence::Ruled {
+            ruled.push(held);
+        }
+    }
+    let order = infer(
+        &observed.text,
+        page.crop_box(),
+        &[],
+        &observed.rules,
+        &ruled,
+    )
+    .order;
+    let mut places = order.permutation.iter();
+    let mut out = Vec::with_capacity(order.blocks.len());
+    for block in &order.blocks {
+        let mut parts: BTreeMap<Option<(usize, usize)>, Vec<Quad>> = BTreeMap::new();
+        for c in block.lines.iter().flat_map(|line| &line.chars) {
+            let cell = places.next().and_then(|at| cells.get(at)).copied();
+            if c.glyph.is_some() {
+                parts.entry(cell).or_default().push(c.quad);
+            }
+        }
+        out.extend(parts.into_values());
+    }
+    out
 }
 
 /// Whether the catalog names a structure tree root that is a dictionary —

@@ -576,6 +576,13 @@ and those boxes. So MS-04's `reading order inferred over 5 pages` times the
 interpretation the regions need, and the regions add no speed row of their
 own.
 
+**The paragraphs of untagged text** ([text-editing](text-editing.md)) stand on
+the same inference (`glyph_blocks`): its blocks, each cell of a table a block
+of its own, by the em boxes of their glyphs. They ask with the tree hidden, for
+the tables of aligned text beside the ruled ones, and with no page beside this
+one, since a running head is a block of its own whether it is known for one or
+not.
+
 **`tpdf text --regions`** prints each region of each page in the walk's order,
 indented by its depth: its role, its rectangle at three decimals, its band and
 column, and the blocks it holds; on standard error, that the regions are

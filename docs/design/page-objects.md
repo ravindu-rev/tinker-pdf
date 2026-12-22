@@ -729,7 +729,8 @@ holds what knows a document:
   them; and `sequence.rs`, what a sequence states;
 - `paragraph.rs`, the text of a page as paragraphs ([text-editing](text-editing.md)),
   their lines gathered by `stretch.rs`, over `claims.rs`, what the structure tree claims
-  of each page, and `edges.rs`, how a paragraph is set;
+  of each page, `blocks.rs`, what the lines of the rest say, and `edges.rs`, how a
+  paragraph is set;
 - `forms.rs`, the order the streams are worked out in and the choice between a
   form and a copy of it;
 - `write.rs`, what reaches the editor.

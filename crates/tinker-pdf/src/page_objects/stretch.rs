@@ -225,6 +225,8 @@ pub(super) struct Stood {
     /// Whether it is a mark, which is drawn over a letter and takes no room of
     /// its own.
     marks: bool,
+    /// What it stands on.
+    pub(super) on: Baseline,
 }
 
 impl Stood {
@@ -247,7 +249,7 @@ pub(super) struct Stretch {
 
 /// A place along a baseline, to be put in order by.
 #[derive(Clone, Copy, Debug)]
-struct Along(f64);
+pub(super) struct Along(pub(super) f64);
 
 impl Ord for Along {
     fn cmp(&self, other: &Along) -> Ordering {
@@ -281,21 +283,20 @@ struct Gathering {
 }
 
 impl Gathering {
-    fn begin(baseline: Baseline, glyph: Stood) -> Gathering {
+    fn begin(glyph: Stood) -> Gathering {
         let mut gathering = Gathering {
-            baseline,
+            baseline: glyph.on,
             glyphs: Vec::new(),
             room: BTreeMap::new(),
         };
-        gathering.take(&baseline, glyph);
+        gathering.take(glyph);
         gathering
     }
 
-    /// Takes in `glyph`, which stands on `baseline`, wherever along this one it
-    /// does; not where it is on another line, or drawn over what stands there, as
-    /// a line drawn twice is.
-    fn take(&mut self, baseline: &Baseline, glyph: Stood) -> bool {
-        if !self.baseline.holds(baseline) {
+    /// Takes in `glyph`, wherever along the baseline it stands; not where it is on
+    /// another line, or drawn over what stands there, as a line drawn twice is.
+    fn take(&mut self, glyph: Stood) -> bool {
+        if !self.baseline.holds(&glyph.on) {
             return false;
         }
         if !glyph.marks && glyph.to > glyph.from {
@@ -315,8 +316,8 @@ impl Gathering {
             }
             self.room.insert(Along(glyph.from), glyph.to);
         }
-        if baseline.tall > self.baseline.tall {
-            self.baseline = *baseline;
+        if glyph.on.tall > self.baseline.tall {
+            self.baseline = glyph.on;
         }
         self.glyphs.push(glyph);
         true
@@ -371,12 +372,10 @@ pub(super) fn stretches(stream: &Stream<'_>) -> Vec<Stretch> {
     let mut open: Option<Gathering> = None;
     for (index, object) in stream.read.objects.iter().enumerate() {
         let standing = standing(object, index, &stream.names, &object.state.matrix);
-        for (baseline, glyph) in standing.unwrap_or_default() {
-            let goes_on = open
-                .as_mut()
-                .is_some_and(|open| open.take(&baseline, glyph));
+        for glyph in standing.unwrap_or_default() {
+            let goes_on = open.as_mut().is_some_and(|open| open.take(glyph));
             if !goes_on {
-                let ended = open.replace(Gathering::begin(baseline, glyph));
+                let ended = open.replace(Gathering::begin(glyph));
                 out.extend(ended.map(Gathering::end));
             }
         }
@@ -402,30 +401,30 @@ struct Lines {
 }
 
 impl Lines {
-    fn begin(baseline: Baseline, glyph: Stood) -> Lines {
+    fn begin(glyph: Stood) -> Lines {
         Lines {
-            gathered: vec![Gathering::begin(baseline, glyph)],
-            places: BTreeSet::from([(Along(baseline.across), 0)]),
+            gathered: vec![Gathering::begin(glyph)],
+            places: BTreeSet::from([(Along(glyph.on.across), 0)]),
             last: 0,
             room: (glyph.from, glyph.to),
         }
     }
 
-    /// Takes in `glyph`, which stands on `baseline`, on a line there is or on one
-    /// of its own; not where it is in another box.
-    fn take(&mut self, baseline: &Baseline, glyph: Stood) -> bool {
-        let line = if self.on(self.last, baseline, glyph) {
+    /// Takes in `glyph`, on a line there is or on one of its own; not where it is
+    /// in another box.
+    fn take(&mut self, glyph: Stood) -> bool {
+        let line = if self.on(self.last, glyph) {
             Some(self.last)
-        } else if self.is_elsewhere(baseline, &glyph) {
+        } else if self.is_elsewhere(&glyph) {
             return false;
         } else {
-            let mut near = self.near(baseline).into_iter();
-            near.find(|line| self.on(*line, baseline, glyph))
+            let mut near = self.near(&glyph.on).into_iter();
+            near.find(|line| self.on(*line, glyph))
         };
         self.last = line.unwrap_or_else(|| {
             let line = self.gathered.len();
-            self.gathered.push(Gathering::begin(*baseline, glyph));
-            self.places.insert((Along(baseline.across), line));
+            self.gathered.push(Gathering::begin(glyph));
+            self.places.insert((Along(glyph.on.across), line));
             line
         });
         self.room = (self.room.0.min(glyph.from), self.room.1.max(glyph.to));
@@ -433,12 +432,12 @@ impl Lines {
     }
 
     /// Whether the line at `line` takes `glyph` in.
-    fn on(&mut self, line: usize, baseline: &Baseline, glyph: Stood) -> bool {
+    fn on(&mut self, line: usize, glyph: Stood) -> bool {
         let Some(gathering) = self.gathered.get_mut(line) else {
             return false;
         };
         let was = gathering.baseline.across;
-        let taken = gathering.take(baseline, glyph);
+        let taken = gathering.take(glyph);
         let is = gathering.baseline.across;
         if is != was {
             self.places.remove(&(Along(was), line));
@@ -450,7 +449,7 @@ impl Lines {
     /// Whether `glyph` goes on in another box: its text runs another way, or it is
     /// back above the lowest line and beside them all, as what goes on at the head
     /// of the next column is.
-    fn is_elsewhere(&self, baseline: &Baseline, glyph: &Stood) -> bool {
+    fn is_elsewhere(&self, glyph: &Stood) -> bool {
         let lowest = self
             .places
             .first()
@@ -458,9 +457,9 @@ impl Lines {
         let Some(lowest) = lowest.map(|line| line.baseline) else {
             return false;
         };
-        let above = baseline.across - lowest.across > lowest.give(baseline);
+        let above = glyph.on.across - lowest.across > lowest.give(&glyph.on);
         let beside = glyph.from - self.room.1 > glyph.em || self.room.0 - glyph.to > glyph.em;
-        !lowest.is_along(baseline) || (above && beside)
+        !lowest.is_along(&glyph.on) || (above && beside)
     }
 
     /// The lines nearest to `baseline`, the nearest first.
@@ -488,15 +487,13 @@ impl Lines {
 
 /// `glyphs`, in the order they are to be read as far as anything says one, on the
 /// lines they stand on, and those in the boxes that hold them.
-pub(super) fn boxes(glyphs: impl IntoIterator<Item = (Baseline, Stood)>) -> Vec<Vec<Stretch>> {
+pub(super) fn boxes(glyphs: impl IntoIterator<Item = Stood>) -> Vec<Vec<Stretch>> {
     let mut out: Vec<Vec<Stretch>> = Vec::new();
     let mut open: Option<Lines> = None;
-    for (baseline, glyph) in glyphs {
-        let goes_on = open
-            .as_mut()
-            .is_some_and(|open| open.take(&baseline, glyph));
+    for glyph in glyphs {
+        let goes_on = open.as_mut().is_some_and(|open| open.take(glyph));
         if !goes_on {
-            let ended = open.replace(Lines::begin(baseline, glyph));
+            let ended = open.replace(Lines::begin(glyph));
             out.extend(ended.map(Lines::end));
         }
     }
@@ -511,7 +508,7 @@ pub(super) fn standing(
     index: usize,
     names: &PageResources,
     matrix: &Matrix,
-) -> Option<Vec<(Baseline, Stood)>> {
+) -> Option<Vec<Stood>> {
     let ObjectKind::Text(run) = &object.kind else {
         return None;
     };
@@ -536,12 +533,13 @@ pub(super) fn standing(
             pen: at(&written.to),
             em,
             marks: shown.text.chars().next().is_some_and(marks),
+            on: baseline,
         };
         let sound = [stood.from, stood.to, stood.pen];
         if !sound.iter().all(|number| number.is_finite()) {
             return None;
         }
-        out.push((baseline, stood));
+        out.push(stood);
     }
     Some(out)
 }
@@ -616,6 +614,14 @@ pub(super) struct Unit {
     pub(super) stated: Option<usize>,
 }
 
+impl Unit {
+    /// Whether it is white space. A glyph that says nothing is not: something is
+    /// drawn there.
+    pub(super) fn is_blank(&self) -> bool {
+        !self.text.is_empty() && self.text.chars().all(char::is_whitespace)
+    }
+}
+
 /// What a stretch reads as.
 #[derive(Clone, Debug)]
 pub(super) struct Reading {
@@ -626,6 +632,11 @@ pub(super) struct Reading {
 }
 
 impl Reading {
+    /// What it says.
+    pub(super) fn text(&self) -> String {
+        self.units.iter().map(|unit| &*unit.text).collect()
+    }
+
     /// Whether it reads from right to left.
     pub(super) fn is_right_to_left(&self) -> bool {
         self.direction == BaseDirection::RightToLeft
@@ -766,6 +777,24 @@ impl Stretch {
         let texts: Vec<&str> = units.iter().map(|unit| &*unit.text).collect();
         let reading = drawn_reading(&texts);
         (reading.order, reading.direction)
+    }
+
+    /// Its glyphs but for the marks over them, each by its place, in the order they
+    /// stand.
+    pub(super) fn letters(&self) -> impl Iterator<Item = (usize, &Stood)> {
+        let glyphs = self.glyphs.iter().zip(&self.rides).enumerate();
+        glyphs.filter_map(|(place, (glyph, rides))| (!rides).then_some((place, glyph)))
+    }
+
+    /// The glyphs at `places` alone, on the baseline of the largest of them.
+    pub(super) fn part(&self, places: Range<usize>) -> Option<Stretch> {
+        let glyphs = self.glyphs.get(places.clone())?;
+        let larger = |a: Baseline, b: Baseline| if b.tall > a.tall { b } else { a };
+        Some(Stretch {
+            baseline: glyphs.iter().map(|glyph| glyph.on).reduce(larger)?,
+            glyphs: glyphs.to_vec(),
+            rides: self.rides.get(places)?.to_vec(),
+        })
     }
 
     /// From where to where along the baseline `unit` stands, the marks over its

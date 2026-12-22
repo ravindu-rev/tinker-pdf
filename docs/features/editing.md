@@ -1444,16 +1444,19 @@ of a pixel apart elsewhere. The thinnest stroke drawn is 0.6 pixels wide on text
 text apart reach text alone.
 
 **Paragraphs** ([design](../design/text-editing.md)). `PageObjects::paragraphs()` has
-the text of a tagged page as the paragraphs its structure tree has it in, in the order of
-the tree: a `Paragraph` for what each element with text of its own claims of what one
-stream draws (`a_tagged_paragraph_is_read_with_its_lines`). It has:
+the text of a page as paragraphs, each of what one stream draws. First come those of the
+structure tree, in its order, one for what each element with text of its own claims
+(`a_tagged_paragraph_is_read_with_its_lines`); then the text no such element claims,
+which on an untagged page is all of it, as its lines show it
+(`an_untagged_paragraph_is_grouped`, `a_tagged_page_has_the_rest_of_its_text`). A
+`Paragraph` has:
 
-- its **element**, by its object, its type as the file has it and the standard type that
-  stands for. A `P`, a heading, the label and the body of a list's item and a table's cell
-  hold text, and so does an element of a type nothing says anything of. A span, a link and
-  what else stands in a line of one is part of it, and a note, a figure and a paragraph
-  inside one are not (`what_is_in_a_line_is_of_the_paragraph`,
-  `text_is_held_by_what_has_its_lines`);
+- its **element**, where one claims it, by its object, its type as the file has it and
+  the standard type that stands for. A `P`, a heading, the label and the body of a
+  list's item and a table's cell hold text, and so does an element of a type nothing
+  says anything of. A span, a link and what else stands in a line of one is part of it,
+  and a note, a figure and a paragraph inside one are not
+  (`what_is_in_a_line_is_of_the_paragraph`, `text_is_held_by_what_has_its_lines`);
 - its **lines**, from the top down, or from the right where text goes down columns, by
   where their glyphs stand, whatever order and however many pieces they are drawn in
   (`lines_are_read_where_they_stand`). Text that goes on at the head of the next column,
@@ -1481,8 +1484,24 @@ What a form draws is claimed by the sequence the form stands in, or by one of it
 by the stream the `/MCR` names, or where it names none by the only one with a sequence of
 that number, which is how `Document::structure` joins it to the page's text
 (`what_a_form_draws_is_claimed_where_it_is_drawn`). The tree is read once a `Reader`,
-whatever number of its pages are asked, and the paragraphs of a page once. A page whose
-document has no structure tree has none, and text no element claims is in none.
+whatever number of its pages are asked, and the paragraphs of a page once.
+
+Text no element claims is one paragraph where it is of one block of the region
+segmentation ([content-and-text](content-and-text.md)) and of one column of it. The
+labels of a list that stand apart from its items, the cells of a table and the parts of
+a line set side by side are paragraphs of their own
+(`a_line_is_cut_where_a_column_goes_down`), and words that a line filled to its box or a
+font with wide spaces sets apart are not (`a_wide_space_of_a_font_cuts_no_line`).
+Another paragraph begins after a wider step down, after a line that had room for the
+word that begins the next, with the next item of a list, and at an indent
+(`a_list_is_divided_into_its_items`, `an_indent_is_told_by_the_line_after_it`),
+whichever side the lines are held to and whichever way they run
+(`an_untagged_paragraph_is_of_any_setting`, `an_untagged_paragraph_is_of_its_script`),
+and in each drawing of a form (`a_form_has_paragraphs_of_its_own`). Two that nothing of
+this parts, the last line of the first being full, read as one. They come in the order
+the segmentation reads them, what an artifact draws among them. What a layer that is off
+hides is read as extraction reads it, tagged or not, and is a paragraph apart from the
+text that is seen (`what_a_layer_hides_is_a_paragraph_of_its_own`).
 
 **Transactions.** `transaction(|tx| ...)` snapshots every field an edit
 changes — the objects written and deleted, the object-number counter, the

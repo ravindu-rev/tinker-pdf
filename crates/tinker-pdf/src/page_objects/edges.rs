@@ -12,7 +12,7 @@ const LEADING_EMS: f64 = 1.2;
 
 /// How far the space between two words may be from that between two others, in
 /// ems, and neither be stretched: a kern beside a space moves it by nearly as much.
-const KERNED_EMS: f64 = 0.06;
+pub(super) const KERNED_EMS: f64 = 0.06;
 
 /// Where one line stands.
 #[derive(Clone, Copy, Debug)]
@@ -28,11 +28,8 @@ pub(super) struct Edges {
 
 impl Edges {
     /// Those of `line`, which reads as `reading`.
-    fn of(line: &Stretch, reading: &Reading) -> Edges {
-        // A glyph that says nothing is drawn all the same.
-        let blank =
-            |unit: &Unit| !unit.text.is_empty() && unit.text.chars().all(char::is_whitespace);
-        let last = reading.units.iter().rposition(|unit| !blank(unit));
+    pub(super) fn of(line: &Stretch, reading: &Reading) -> Edges {
+        let last = reading.units.iter().rposition(|unit| !unit.is_blank());
         let shown = last.and_then(|last| reading.units.get(..=last));
         let rooms = shown.unwrap_or_default().iter().map(|unit| line.room(unit));
         let (from, to) = rooms.reduce(both).unwrap_or_else(|| {
@@ -43,7 +40,7 @@ impl Edges {
         let mut units: Vec<&Unit> = reading.units.iter().collect();
         crate::sort::by_key(&mut units, |unit| (unit.glyphs.start, unit.glyphs.end));
         let spaces = units.windows(3).filter_map(|units| match units {
-            [before, space, after] if !blank(before) && !blank(after) => {
+            [before, space, after] if !before.is_blank() && !after.is_blank() => {
                 let one = matches!(&*space.text, " " | "\u{A0}");
                 one.then(|| line.room(after).0 - line.room(before).1)
             }
@@ -60,6 +57,14 @@ impl Edges {
     /// Whether it shows anything but white space.
     fn shows(&self) -> bool {
         self.to > self.from
+    }
+
+    /// Where it is read from and to: what reads from the right is measured back.
+    pub(super) fn read(&self, rtl: bool) -> (f64, f64) {
+        match rtl {
+            true => (-self.to, -self.from),
+            false => (self.from, self.to),
+        }
     }
 
     /// From where to where across it an em box goes, as extraction has one: of a
@@ -178,7 +183,7 @@ impl Frame {
 
 /// How `lines` are set, which read from right to left or not, `space` what stands
 /// between two words where nothing stretches it.
-fn alignment(lines: &[&Edges], rtl: bool, space: Option<f64>) -> Alignment {
+pub(super) fn alignment(lines: &[&Edges], rtl: bool, space: Option<f64>) -> Alignment {
     let (start, end) = match rtl {
         true => (Alignment::Right, Alignment::Left),
         false => (Alignment::Left, Alignment::Right),
@@ -186,11 +191,7 @@ fn alignment(lines: &[&Edges], rtl: bool, space: Option<f64>) -> Alignment {
     let ([_, after @ ..], [body @ .., _]) = (lines, lines) else {
         return start;
     };
-    // Where each is read from and to: what reads from the right is measured back.
-    let read = |line: &&Edges| match rtl {
-        true => (-line.to, -line.from),
-        false => (line.from, line.to),
-    };
+    let read = |line: &&Edges| line.read(rtl);
     // Whether each of some lines is where it is to be, by how far off that it is.
     let flush = |lines: &[&Edges], off: &dyn Fn((f64, f64)) -> f64| {
         let near = |line: &&Edges| off(read(line)).abs() <= FLUSH_EMS * line.baseline.tall;
@@ -229,12 +230,12 @@ fn alignment(lines: &[&Edges], rtl: bool, space: Option<f64>) -> Alignment {
 }
 
 /// From the lesser to the greater of two places along a line, of two pairs of them.
-fn both(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
+pub(super) fn both(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
     (a.0.min(b.0), a.1.max(b.1))
 }
 
 /// The middle one of `values`, the lesser of two.
-fn middle(mut values: Vec<f64>) -> Option<f64> {
+pub(super) fn middle(mut values: Vec<f64>) -> Option<f64> {
     crate::sort::by(&mut values, f64::total_cmp);
     values.get(values.len().checked_sub(1)? / 2).copied()
 }

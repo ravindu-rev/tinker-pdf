@@ -1244,6 +1244,12 @@ pub(crate) fn ruled_tables(observed: &Observed) -> Vec<InferredTable> {
     tables_of(observed, false).tables.tables
 }
 
+/// Every table an observed page draws, ruled or of aligned text — what tells the text
+/// of a cell from that beside it (`crate::reading_order::glyph_blocks`).
+pub(crate) fn drawn_tables(observed: &Observed) -> Vec<InferredTable> {
+    tables_of(observed, true).tables.tables
+}
+
 fn tables_of(observed: &Observed, aligned: bool) -> Inference {
     let read = rules_of(observed);
     let mut warnings = read.warnings.clone();
