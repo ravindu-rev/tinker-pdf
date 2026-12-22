@@ -812,7 +812,9 @@ grid, up to A.5.1's 65 535 of them, each coded on its own as one tile-part in
 index order, and `subsampling` gives each component its separation: such a
 component is coded from the raster's samples at its own grid points (B.2),
 with no filter, and the factors are the caller's to name, as `jpeg_encode`'s
-are. The design lists what is never written, with the reasons.
+are. `precincts` divides each resolution into precincts, one packet each, in
+the decoder's own B.5 to B.7 geometry. The design lists what is never written,
+with the reasons.
 
 **J.10 is what adjudicates it.** T.800's worked example publishes nine samples
 and the hundred bytes its encoder made of them, and `jpx_encode` makes the
@@ -1407,7 +1409,10 @@ wants the reason to survive it.
   codestream's own steps, T.800's filters and every rounding; RGB through the
   RCT decodes exactly and through the ICT within the bound; tiled, offset and
   subsampled encodes do both, tiles one sample wide at either parity among
-  them; and every refusal fires by its own name with its own figures.
+  them; precincts from one coefficient to the default decode exactly, their
+  geometry held to partitions worked by hand in
+  `src/jpx/tests/encode_tier2.rs`, since the two halves share it; and every
+  refusal fires by its own name with its own figures.
 - `crates/tinker-pdf-filters/tests/jpx_reference.rs` — the JPX decoder
   against committed reference decodes: codestreams made with `opj_compress`
   from this repository's own images, lossy references decoded once by

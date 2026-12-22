@@ -12,7 +12,8 @@ use super::tier2::FIGURE_B12;
 use super::writer::Spec;
 use crate::jpx::codestream::parse;
 use crate::jpx::tier2::encoder::{HeaderBits, PacketWriter, Share, TagTreeWriter};
-use crate::jpx::tier2::{build_tile, decode_tiles, layout_for_test, partition_size};
+use crate::jpx::tier2::{build_tile, decode_tiles, layout_for_test, partition_size, Orientation};
+use crate::jpx::{jpx_encode, JpxGrid, JpxOptions, JpxSource};
 
 /// The bits `text` prints, its spaces dropped, packed into whole bytes from
 /// the high end, the last filled with zeros. None of these examples assembles
@@ -392,6 +393,215 @@ fn every_written_packet_reads_back_through_the_packet_reader() {
         }
     }
     assert!(stuffed, "no header was long enough to need stuffing");
+}
+
+/// One axis of a sub-band's partition worked by hand: for each precinct along
+/// it, where that precinct's code-blocks begin and end. A precinct the band has
+/// nothing in has none.
+type Axis = &'static [&'static [(u32, u32)]];
+
+/// One sub-band: the axis across and the axis down.
+type Partition = (Orientation, Axis, Axis);
+
+/// A tile-component and its partition, worked from the equations by hand.
+struct Worked {
+    /// `(tcx0, tcy0)` and `(tcx1, tcy1)`.
+    from: (u32, u32),
+    to: (u32, u32),
+    /// `PPx` and `PPy` a resolution, the lowest first.
+    precincts: &'static [(u8, u8)],
+    /// `xcb` and `ycb`.
+    code_block: (u8, u8),
+    resolutions: &'static [&'static [Partition]],
+}
+
+use Orientation::{Hh, Hl, Lh, Ll};
+
+const WORKED: [Worked; 3] = [
+    // One level from the origin. Resolution 0 is ceil(13/2) by ceil(9/2), 7 by
+    // 5, in precincts of 4 by 2, whose height (B-18) cuts a code-block of 4 to.
+    // Resolution 1 is 13 by 9 in precincts of 8 by 4, which are 4 by 2 of each
+    // sub-band (B.7); (B-15) makes HL 6 by 5, LH 7 by 4 and HH 6 by 4, so the
+    // third row of precincts holds HL's fifth row and nothing of the others.
+    Worked {
+        from: (0, 0),
+        to: (13, 9),
+        precincts: &[(2, 1), (3, 2)],
+        code_block: (2, 2),
+        resolutions: &[
+            &[(
+                Ll,
+                &[&[(0, 4)], &[(4, 7)]],
+                &[&[(0, 2)], &[(2, 4)], &[(4, 5)]],
+            )],
+            &[
+                (
+                    Hl,
+                    &[&[(0, 4)], &[(4, 6)]],
+                    &[&[(0, 2)], &[(2, 4)], &[(4, 5)]],
+                ),
+                (Lh, &[&[(0, 4)], &[(4, 7)]], &[&[(0, 2)], &[(2, 4)], &[]]),
+                (Hh, &[&[(0, 4)], &[(4, 6)]], &[&[(0, 2)], &[(2, 4)], &[]]),
+            ],
+        ],
+    },
+    // Two levels from (5, 3), odd both ways. (B-14): resolution 0 is 2 to 5 by
+    // 1 to 4, resolution 1 is 3 to 9 by 2 to 7. The precinct grids start at the
+    // origin and not at the tile (B.6), so each first precinct is what is left
+    // of one. (B-15) puts HL2 on 1 to 4 by 1 to 4, LH2 on 2 to 5 by 1 to 3, HH2
+    // on 1 to 4 by 1 to 3; resolution 1's three precincts across are 0 to 2, 2
+    // to 4 and 4 to 6 of each, so HL2 and HH2 have nothing in the last and LH2
+    // nothing in the first.
+    Worked {
+        from: (5, 3),
+        to: (18, 14),
+        precincts: &[(1, 1), (2, 2), (3, 3)],
+        code_block: (2, 2),
+        resolutions: &[
+            &[(Ll, &[&[(2, 4)], &[(4, 5)]], &[&[(1, 2)], &[(2, 4)]])],
+            &[
+                (Hl, &[&[(1, 2)], &[(2, 4)], &[]], &[&[(1, 2)], &[(2, 4)]]),
+                (Lh, &[&[], &[(2, 4)], &[(4, 5)]], &[&[(1, 2)], &[(2, 3)]]),
+                (Hh, &[&[(1, 2)], &[(2, 4)], &[]], &[&[(1, 2)], &[(2, 3)]]),
+            ],
+            &[
+                (
+                    Hl,
+                    &[&[(2, 4)], &[(4, 8)], &[(8, 9)]],
+                    &[&[(2, 4)], &[(4, 7)]],
+                ),
+                (
+                    Lh,
+                    &[&[(3, 4)], &[(4, 8)], &[(8, 9)]],
+                    &[&[(1, 4)], &[(4, 7)]],
+                ),
+                (
+                    Hh,
+                    &[&[(2, 4)], &[(4, 8)], &[(8, 9)]],
+                    &[&[(1, 4)], &[(4, 7)]],
+                ),
+            ],
+        ],
+    },
+    // One level from (7, 10), in precincts of several code-blocks 4 wide and 8
+    // high. Resolution 0 is 4 to 20 by 5 to 15 in precincts of 8 by 16, so
+    // three across and one down, the code-blocks' own grid cutting the first
+    // from 4 and the rows at 8. Resolution 1 is 7 to 40 by 10 to 29 in
+    // precincts of 32 by 16, two by two, each 16 by 8 of a sub-band: HL is 3 to
+    // 20 by 5 to 15, LH 4 to 20 by 5 to 14, HH 3 to 20 by 5 to 14.
+    Worked {
+        from: (7, 10),
+        to: (40, 29),
+        precincts: &[(3, 4), (5, 4)],
+        code_block: (2, 3),
+        resolutions: &[
+            &[(
+                Ll,
+                &[&[(4, 8)], &[(8, 12), (12, 16)], &[(16, 20)]],
+                &[&[(5, 8), (8, 15)]],
+            )],
+            &[
+                (
+                    Hl,
+                    &[&[(3, 4), (4, 8), (8, 12), (12, 16)], &[(16, 20)]],
+                    &[&[(5, 8)], &[(8, 15)]],
+                ),
+                (
+                    Lh,
+                    &[&[(4, 8), (8, 12), (12, 16)], &[(16, 20)]],
+                    &[&[(5, 8)], &[(8, 14)]],
+                ),
+                (
+                    Hh,
+                    &[&[(3, 4), (4, 8), (8, 12), (12, 16)], &[(16, 20)]],
+                    &[&[(5, 8)], &[(8, 14)]],
+                ),
+            ],
+        ],
+    },
+];
+
+/// **The precincts and code-blocks the encoder codes are the ones (B-14) to
+/// (B-18) give**, worked by hand for three tile-components.
+///
+/// The encoder lays a tile out with the reader's own geometry, so nothing a
+/// round trip does can see it wrong, and the committed reference decodes are
+/// all of the default precinct. The samples are sixteen bits of noise, which
+/// leaves no code-block of even one coefficient without something to code, so
+/// one the encoder coded comes back with passes in it: what is compared is what
+/// the codestream carries.
+#[test]
+fn the_written_precincts_are_b_6_and_b_7s_equations() {
+    let mut seed = 0x4259_5F48_414E_4421u64;
+    for worked in &WORKED {
+        let (width, height) = (worked.to.0 - worked.from.0, worked.to.1 - worked.from.1);
+        let data: Vec<u8> = (0..2 * width * height)
+            .map(|_| {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                (seed >> 32) as u8
+            })
+            .collect();
+        let codestream = jpx_encode(
+            &JpxSource {
+                width,
+                height,
+                components: 1,
+                precision: 16,
+                signed: false,
+                stride: 2 * width as usize,
+                data: &data,
+            },
+            &JpxOptions {
+                levels: worked.resolutions.len() as u8 - 1,
+                code_block: worked.code_block,
+                precincts: worked.precincts.to_vec(),
+                grid: JpxGrid {
+                    image_offset: worked.from,
+                    ..JpxGrid::default()
+                },
+                ..JpxOptions::default()
+            },
+        )
+        .expect("it encodes");
+        let stream = parse(&codestream).expect("it parses");
+        assert_eq!(stream.cod.style.precincts, worked.precincts);
+        let tiles = decode_tiles(&stream).expect("its packets read");
+        let resolutions = &tiles[0].components[0].resolutions;
+        assert_eq!(resolutions.len(), worked.resolutions.len());
+
+        for (r, (resolution, bands)) in resolutions.iter().zip(worked.resolutions).enumerate() {
+            assert_eq!(resolution.bands.len(), bands.len());
+            for (band, (orientation, across, down)) in resolution.bands.iter().zip(*bands) {
+                let what = format!("{:?}, resolution {r}, {orientation:?}", worked.from);
+                assert_eq!(band.orientation, *orientation, "{what}");
+                assert_eq!(
+                    (resolution.pw as usize, resolution.ph as usize),
+                    (across.len(), down.len()),
+                    "{what}: precincts across and down"
+                );
+                assert_eq!(band.precincts.len(), across.len() * down.len());
+                for (p, precinct) in band.precincts.iter().enumerate() {
+                    let (columns, rows) = (across[p % across.len()], down[p / across.len()]);
+                    let got: Vec<_> = precinct
+                        .blocks
+                        .iter()
+                        .map(|b| (b.x0, b.y0, b.x1, b.y1))
+                        .collect();
+                    let want: Vec<_> = rows
+                        .iter()
+                        .flat_map(|&(y0, y1)| columns.iter().map(move |&(x0, x1)| (x0, y0, x1, y1)))
+                        .collect();
+                    assert_eq!(got, want, "{what}, precinct {p}");
+                    assert!(
+                        precinct.blocks.iter().all(|b| b.passes > 0),
+                        "{what}, precinct {p}: a code-block of noise with no passes"
+                    );
+                }
+            }
+        }
+    }
 }
 
 /// A partition is counted as it is laid out: `partition_size` is what the

@@ -154,6 +154,14 @@ pub struct JpxOptions {
     /// Table A.18): 2 to 10 each, 12 together. It is made smaller where a
     /// precinct is ((B-17), (B-18)).
     pub code_block: (u8, u8),
+    /// Each resolution's precinct width and height as exponents of two (`PPx`
+    /// and `PPy`, Table A.21), the lowest resolution first, so `levels + 1` of
+    /// them: 1 to 15 each, and 0 in the lowest resolution alone. Empty is 15
+    /// for all of them, which leaves a resolution whole up to 32 768 samples.
+    ///
+    /// A precinct is what one packet holds of a resolution, so small ones let a
+    /// reader of a window read the packets it needs, at a header a precinct.
+    pub precincts: Vec<(u8, u8)>,
     pub grid: JpxGrid,
     /// Each component's horizontal and vertical separation on the reference
     /// grid, `XRsiz` and `YRsiz`, 1 to 255; empty is 1 and 1 for all of them.
@@ -168,14 +176,15 @@ pub struct JpxOptions {
 
 impl Default for JpxOptions {
     /// Reversible, no component transform, five levels, 64 by 64 code-blocks,
-    /// the largest square Table A.18 allows, and one tile at the origin with
-    /// every component at full size.
+    /// the largest square Table A.18 allows, no precincts named, and one tile at
+    /// the origin with every component at full size.
     fn default() -> JpxOptions {
         JpxOptions {
             coding: JpxCoding::Reversible,
             component_transform: false,
             levels: 5,
             code_block: (6, 6),
+            precincts: Vec::new(),
             grid: JpxGrid::default(),
             subsampling: Vec::new(),
         }
@@ -208,6 +217,16 @@ pub enum JpxEncodeError {
     BadLevels(u8),
     /// A code-block Table A.18 does not allow, as its two exponents.
     BadCodeBlock { width: u8, height: u8 },
+    /// Precincts that are not one size for each resolution.
+    PrecinctCount { have: usize, need: usize },
+    /// A precinct Table A.21 does not allow, as its two exponents: past 15, or
+    /// 0 above the lowest resolution, whose sub-bands would hold half a sample
+    /// of it (B.6).
+    BadPrecinct {
+        resolution: usize,
+        width: u8,
+        height: u8,
+    },
     /// The image area ends past the reference grid's 2^32 - 1.
     PastGrid { offset: (u32, u32) },
     /// A tile with no width or no height.
@@ -278,6 +297,17 @@ impl core::fmt::Display for JpxEncodeError {
             Self::BadCodeBlock { width, height } => {
                 write!(f, "code-block exponents {width} and {height}")
             }
+            Self::PrecinctCount { have, need } => {
+                write!(f, "{have} precinct sizes for {need} resolutions")
+            }
+            Self::BadPrecinct {
+                resolution,
+                width,
+                height,
+            } => write!(
+                f,
+                "precinct exponents {width} and {height} at resolution {resolution}"
+            ),
             Self::PastGrid { offset: (x, y) } => {
                 write!(f, "an image from ({x}, {y}) ends past the reference grid")
             }
@@ -414,6 +444,25 @@ impl Plan {
                 height: cb_height,
             });
         }
+        if !options.precincts.is_empty() {
+            let need = usize::from(levels) + 1;
+            if options.precincts.len() != need {
+                return Err(JpxEncodeError::PrecinctCount {
+                    have: options.precincts.len(),
+                    need,
+                });
+            }
+            for (resolution, &(width, height)) in options.precincts.iter().enumerate() {
+                let legal = u8::from(resolution > 0)..=15;
+                if !legal.contains(&width) || !legal.contains(&height) {
+                    return Err(JpxEncodeError::BadPrecinct {
+                        resolution,
+                        width,
+                        height,
+                    });
+                }
+            }
+        }
         let siz = image_and_tiles(source, options)?;
         let mct = options.component_transform;
         if mct {
@@ -442,7 +491,7 @@ impl Plan {
                     cb_height,
                     cb_style: 0,
                     reversible: options.coding == JpxCoding::Reversible,
-                    precincts: Vec::new(),
+                    precincts: options.precincts.clone(),
                 },
             },
             coc: vec![None; components],
@@ -988,8 +1037,9 @@ fn qcd_body(quant: &Quant) -> Vec<u8> {
 /// A.6.1's fields after `Lcod`.
 fn cod_body(cod: &Cod) -> Vec<u8> {
     let style = &cod.style;
-    // Scod: default precincts, no SOP and no EPH. Then the progression order.
-    let mut body = vec![0, 0];
+    // Scod: whether the precincts are named, no SOP and no EPH. Then the
+    // progression order.
+    let mut body = vec![u8::from(!style.precincts.is_empty()), 0];
     body.extend_from_slice(&cod.layers.to_be_bytes());
     body.push(u8::from(cod.mct));
     body.extend_from_slice(&[
@@ -1000,6 +1050,8 @@ fn cod_body(cod: &Cod) -> Vec<u8> {
         // Table A.20: 1 is the reversible 5/3 and 0 the irreversible 9/7.
         u8::from(style.reversible),
     ]);
+    // Table A.21: `PPx` in the low four bits.
+    body.extend(style.precincts.iter().map(|(ppx, ppy)| ppy << 4 | ppx));
     body
 }
 

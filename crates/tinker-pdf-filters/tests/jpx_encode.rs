@@ -968,6 +968,89 @@ fn a_grid_past_a_5_1s_65535_tiles_is_refused_by_name() {
     );
 }
 
+// --- precincts -------------------------------------------------------------
+
+/// **A resolution divided into precincts decodes exactly**, from precincts of
+/// one coefficient of the lowest sub-band, the smallest there are, to the
+/// default: under code-blocks smaller than the precinct and larger, at an
+/// origin and off it, in tiles, and with subsampled components, whose
+/// precincts hold less of the image and are oftener partly empty.
+#[test]
+fn precinct_partitions_decode_exactly() {
+    let partitions: [&[(u8, u8)]; 7] = [
+        &[(0, 0), (1, 1), (1, 1)],
+        &[(0, 3), (1, 4), (2, 1)],
+        &[(2, 2), (3, 3), (4, 4)],
+        &[(5, 1), (1, 5), (6, 6)],
+        &[(3, 3), (15, 2), (2, 15)],
+        &[(15, 15), (15, 15), (15, 15)],
+        &[],
+    ];
+    let mut seed = 0x5052_4543_494E_4354;
+    for (k, precincts) in partitions.into_iter().enumerate() {
+        for (j, code_block) in [(2, 2), (4, 4), (6, 6), (2, 10)].into_iter().enumerate() {
+            for (i, (image_offset, tile_size)) in
+                [((0, 0), None), ((5, 3), None), ((7, 2), Some((19, 16)))]
+                    .into_iter()
+                    .enumerate()
+            {
+                let picture = Picture::generated(&mut seed, (45, 38), 3, 8, i == 1);
+                let options = JpxOptions {
+                    levels: 2,
+                    code_block,
+                    precincts: precincts.to_vec(),
+                    grid: JpxGrid {
+                        image_offset,
+                        tile_size,
+                        ..JpxGrid::default()
+                    },
+                    subsampling: if (i + j + k) % 2 == 0 {
+                        vec![(1, 1), (2, 2), (3, 1)]
+                    } else {
+                        Vec::new()
+                    },
+                    ..JpxOptions::default()
+                };
+                let what = format!("{options:?}");
+                let codestream = round_trips(&picture, &options, &what);
+
+                // A.6.1: Scod's bit 0 and a byte a resolution, PPx in the low
+                // four bits, or neither.
+                let cod = segment(&codestream, COD);
+                assert_eq!(cod[0], u8::from(!precincts.is_empty()), "{what}: Scod");
+                let named: Vec<(u8, u8)> = cod[10..].iter().map(|b| (b & 15, b >> 4)).collect();
+                assert_eq!(named, precincts, "{what}: SPcod");
+            }
+        }
+    }
+}
+
+/// The irreversible path's bound does not depend on the partition, and nor do
+/// its samples: what a precinct changes is which packet a code-block is in.
+#[test]
+fn precincts_change_no_sample_of_an_irreversible_decode() {
+    let mut seed = 0x5341_4D45_5F39_5F37;
+    let picture = Picture::generated(&mut seed, (61, 50), 1, 8, false);
+    let of = |precincts: &[(u8, u8)]| {
+        let options = JpxOptions {
+            coding: JpxCoding::Irreversible(expounded(8, 2)),
+            levels: 2,
+            code_block: (2, 2),
+            precincts: precincts.to_vec(),
+            ..JpxOptions::default()
+        };
+        stays_within(&picture, &options, "precincts");
+        let codestream = picture.encode(&options).expect("it encodes");
+        (codestream.len(), decoded(&codestream, "precincts").samples)
+    };
+    let (whole, samples) = of(&[]);
+    for precincts in [[(2, 2), (3, 3), (3, 3)], [(5, 3), (4, 6), (5, 5)]] {
+        let (length, divided) = of(&precincts);
+        assert!(divided == samples, "{precincts:?}");
+        assert!(length > whole, "a header a precinct");
+    }
+}
+
 // --- refusals -------------------------------------------------------------
 
 /// The refusal's name. No wildcard: a variant added to the enum does not
@@ -982,6 +1065,8 @@ fn name(error: &JpxEncodeError) -> &'static str {
         JpxEncodeError::SampleOutOfRange { .. } => "SampleOutOfRange",
         JpxEncodeError::BadLevels(_) => "BadLevels",
         JpxEncodeError::BadCodeBlock { .. } => "BadCodeBlock",
+        JpxEncodeError::PrecinctCount { .. } => "PrecinctCount",
+        JpxEncodeError::BadPrecinct { .. } => "BadPrecinct",
         JpxEncodeError::PastGrid { .. } => "PastGrid",
         JpxEncodeError::BadTileSize { .. } => "BadTileSize",
         JpxEncodeError::BadTileOffset { .. } => "BadTileOffset",
@@ -998,7 +1083,7 @@ fn name(error: &JpxEncodeError) -> &'static str {
     }
 }
 
-const REFUSALS: [&str; 21] = [
+const REFUSALS: [&str; 23] = [
     "BadDimensions",
     "BadComponents",
     "BadPrecision",
@@ -1007,6 +1092,8 @@ const REFUSALS: [&str; 21] = [
     "SampleOutOfRange",
     "BadLevels",
     "BadCodeBlock",
+    "PrecinctCount",
+    "BadPrecinct",
     "PastGrid",
     "BadTileSize",
     "BadTileOffset",
@@ -1076,6 +1163,12 @@ fn every_refusal_fires_by_its_own_name() {
         ..JpxOptions::default()
     };
     jpx_encode(&good, &on_grid(Some((5, 5)), (5, 0))).expect("a legal grid");
+    let divided = |precincts: &[(u8, u8)]| JpxOptions {
+        levels: 1,
+        precincts: precincts.to_vec(),
+        ..JpxOptions::default()
+    };
+    jpx_encode(&good, &divided(&[(0, 0), (1, 15)])).expect("legal precincts");
 
     let wide = 1 << 25;
     let cases: Vec<(JpxSource<'_>, JpxOptions, JpxEncodeError)> = vec![
@@ -1224,6 +1317,29 @@ fn every_refusal_fires_by_its_own_name() {
             JpxEncodeError::BadCodeBlock {
                 width: 7,
                 height: 6,
+            },
+        ),
+        (
+            good,
+            divided(&[(4, 4)]),
+            JpxEncodeError::PrecinctCount { have: 1, need: 2 },
+        ),
+        (
+            good,
+            divided(&[(4, 16), (4, 4)]),
+            JpxEncodeError::BadPrecinct {
+                resolution: 0,
+                width: 4,
+                height: 16,
+            },
+        ),
+        (
+            good,
+            divided(&[(0, 0), (0, 4)]),
+            JpxEncodeError::BadPrecinct {
+                resolution: 1,
+                width: 0,
+                height: 4,
             },
         ),
         (
