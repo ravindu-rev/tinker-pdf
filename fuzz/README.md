@@ -112,7 +112,9 @@ machine with Docker running Linux containers:
 
 ```sh
 git archive HEAD | docker build -f fuzz/service/Dockerfile -t tinker-pdf-fuzz-service -
-docker run --rm --privileged -e FUZZING_LANGUAGE=rust -e SANITIZER=address \n  -e FUZZING_ENGINE=libfuzzer -e ARCHITECTURE=x86_64 \n  -v "$PWD/target/fuzz-service:/out" tinker-pdf-fuzz-service compile
+docker run --rm --privileged -e FUZZING_LANGUAGE=rust -e SANITIZER=address \
+  -e FUZZING_ENGINE=libfuzzer -e ARCHITECTURE=x86_64 \
+  -v "$PWD/target/fuzz-service:/out" tinker-pdf-fuzz-service compile
 cargo xtask fuzz --service-out target/fuzz-service
 ```
 
