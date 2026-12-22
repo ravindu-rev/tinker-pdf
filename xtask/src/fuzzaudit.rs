@@ -201,6 +201,10 @@ const UNSIGNED: &[(&str, &str)] = &[
         "content_tokenizer",
         "a content stream is unframed operator text",
     ),
+    (
+        "coordinate_system",
+        "a coordinate system's definition, which is text",
+    ),
     ("cos_object", "one COS object, which has no file header"),
     (
         "cos_syntax",

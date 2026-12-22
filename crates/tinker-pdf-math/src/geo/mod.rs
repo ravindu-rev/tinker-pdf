@@ -1,17 +1,24 @@
-//! Where on the earth a place is: the arithmetic between a map's coordinates,
-//! latitudes and longitudes, and another datum's.
+//! Where on the earth a place is: coordinate systems, and the arithmetic
+//! between a map's coordinates, latitudes and longitudes, and another datum's.
 //!
 //! Design: `docs/design/geospatial.md`.
 //!
-//! Angles are in radians and lengths in metres. Every value is the same bits
-//! on every target, as the rest of the crate's are: the arithmetic is IEEE
-//! 754's and the functions the crate's own.
+//! [`System::parse`] reads the well-known text a document defines a system
+//! by; [`System::place`] and [`System::coordinates`] go between its
+//! coordinates and a latitude and a longitude; [`Datum::to_wgs84`] goes from
+//! its datum to WGS 84 where the definition says how. Angles are in radians
+//! and lengths in metres except where a definition's own units are named.
+//!
+//! Every value is the same bits on every target, as the rest of the crate's
+//! are: the arithmetic is IEEE 754's and the functions the crate's own.
 
 mod datum;
 mod projections;
+mod wkt;
 
 pub use datum::{Ellipsoid, Position, SevenParameters};
 pub use projections::{Method, Projection};
+pub use wkt::{Datum, System, WktError};
 
 use crate::{abs, atan2, exp, ln, sin, sqrt};
 

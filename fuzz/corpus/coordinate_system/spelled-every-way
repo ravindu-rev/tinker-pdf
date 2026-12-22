@@ -1,0 +1,2 @@
+
+	 geogcs ( "a ""quoted"" name" , datum ( "d" , spheroid ( "s" , +6.378137E6 , 298.25 ) , authority ( "x" , "1" ) ) , primem ( "p" , 0.0 ) , unit ( "u" , 1.74532925199433e-2 ) ) 

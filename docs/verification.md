@@ -215,6 +215,13 @@ UTF-16 document, which XML permits, and `css/repeated-class` carries raw
 exception list is a check that has been talked out of firing. `svg` has a
 replay of its own in `crates/tinker-pdf-svg/src/tests.rs`.
 
+`coordinate_system` is a map's definition, which is text as well, and its
+seeds' names say what each is for:
+`crates/tinker-pdf-math/tests/coordinate_system_seeds.rs`'s
+`every_seed_does_what_its_name_says` holds each to it, one that begins
+`refused-` to a refusal and every other to a system that takes a place there
+and back.
+
 `regex` is text too: a knob byte, a search pattern and a text after its first
 NUL. `crates/tinker-pdf-content/tests/regex_seeds.rs`'s
 `every_seed_reaches_the_matcher` restates the target's carving and holds

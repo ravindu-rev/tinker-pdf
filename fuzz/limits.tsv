@@ -14,6 +14,7 @@ command_stream	1439	129	512
 content_objects	617	129	512
 content_stream	1485	257	512
 content_tokenizer	327	5	512
+coordinate_system	329	7	512
 cos_document	1223	257	512
 cos_object	611	257	512
 cos_syntax	935	257	512

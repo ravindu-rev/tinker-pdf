@@ -1,0 +1,1 @@
+PROJCS["map",GEOGCS["g",DATUM["d",SPHEROID["sphere",6371000,0]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["Sinusoidal"],PARAMETER["central_meridian",-96],UNIT["metre",1]]

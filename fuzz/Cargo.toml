@@ -30,6 +30,7 @@ tinker-pdf-svg = { path = "../crates/tinker-pdf-svg" }
 # dictionary's walk and not only the no-table path.
 tinker-pdf-layout = { path = "../crates/tinker-pdf-layout", features = ["hyphenation"] }
 tinker-pdf-shape = { path = "../crates/tinker-pdf-shape" }
+tinker-pdf-math = { path = "../crates/tinker-pdf-math" }
 
 # Detaches from the parent workspace so `cargo build` at the root never tries
 # to build a libFuzzer target on a stable toolchain.
@@ -463,5 +464,11 @@ doc = false
 [[bin]]
 name = "regex"
 path = "fuzz_targets/regex.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "coordinate_system"
+path = "fuzz_targets/coordinate_system.rs"
 test = false
 doc = false

@@ -184,6 +184,7 @@ dependencies = [
  "tinker-pdf-filters",
  "tinker-pdf-font",
  "tinker-pdf-layout",
+ "tinker-pdf-math",
  "tinker-pdf-pki",
  "tinker-pdf-shape",
  "tinker-pdf-svg",

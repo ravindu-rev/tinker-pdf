@@ -4803,6 +4803,16 @@ fn fuzz_paths() -> Vec<FuzzPath> {
             vec![buffer(Input, 2, 1, "one token, a string at most the input")],
         ),
         path(
+            "coordinate_system",
+            vec![buffer(
+                Input,
+                3,
+                1,
+                "the definition read as UTF-8, a malformed byte the three of U+FFFD; the \
+                 reader copies nothing out of it",
+            )],
+        ),
+        path(
             "cos_document",
             vec![
                 buffer(Input, PARSED, 1, "the objects parsed out of the input"),
