@@ -214,6 +214,19 @@ impl DocumentEditor {
         prefix: &[u8],
         object: Object,
     ) -> Option<Vec<u8>> {
+        self.add_resources(page, category, prefix, vec![object])?
+            .pop()
+    }
+
+    /// [`DocumentEditor::add_resource`] for several objects of one category, with
+    /// their names in their order.
+    pub(super) fn add_resources(
+        &mut self,
+        page: u32,
+        category: &[u8],
+        prefix: &[u8],
+        objects: Vec<Object>,
+    ) -> Option<Vec<Vec<u8>>> {
         if category.is_empty() {
             return None;
         }
@@ -228,10 +241,10 @@ impl DocumentEditor {
         for (_, value) in resources.iter().chain(table.iter()) {
             crate::write::long_reals(value, &mut stated);
         }
-        let name = self.name_resource(&mut resources, category, prefix, object)?;
+        let names = self.name_resources(&mut resources, category, prefix, objects)?;
         dict.insert(Name::RESOURCES, Object::Dict(resources));
         self.put_among(reference, Object::Dict(dict), stated);
-        Some(name)
+        Some(names)
     }
 
     /// The `/Resources` the page `page` draws with, as this editor has it: its
@@ -259,27 +272,41 @@ impl DocumentEditor {
         prefix: &[u8],
         object: Object,
     ) -> Option<Vec<u8>> {
+        self.name_resources(resources, category, prefix, vec![object])?
+            .pop()
+    }
+
+    /// [`DocumentEditor::name_resource`] for several objects, with their names in
+    /// their order.
+    fn name_resources(
+        &self,
+        resources: &mut Dict,
+        category: &[u8],
+        prefix: &[u8],
+        objects: Vec<Object>,
+    ) -> Option<Vec<Vec<u8>>> {
         if category.is_empty() {
             return None;
         }
         let category_key = self.intern(category);
         let mut table = self.resource_table(resources, category_key);
 
-        // A table of `len` entries can hold at most `len` of the candidates,
-        // so one of the first `len + 1` is free.
-        let mut name = None;
-        for n in 0..=table.len() {
+        // A table of `len` entries can hold at most `len` of the candidates, so the
+        // objects' names are all among the first `len` and as many more as there are
+        // objects.
+        let mut candidates = (0..=table.len().saturating_add(objects.len())).map(|n| {
             let mut candidate = prefix.to_vec();
             candidate.extend_from_slice(n.to_string().as_bytes());
-            if table.get(self.intern(&candidate)).is_none() {
-                name = Some(candidate);
-                break;
-            }
+            candidate
+        });
+        let mut names = Vec::with_capacity(objects.len());
+        for object in objects {
+            let name = candidates.find(|name| table.get(self.intern(name)).is_none())?;
+            table.insert(self.intern(&name), object);
+            names.push(name);
         }
-        let name = name?;
-        table.insert(self.intern(&name), object);
         resources.insert(category_key, Object::Dict(table));
-        Some(name)
+        Some(names)
     }
 
     /// The dictionary `category` names in `resources`, wherever it stands;
@@ -364,25 +391,41 @@ impl DocumentEditor {
         }
         let opening = opening(marked, self.doc.names_table())?;
         let reference = self.page_ref(page)?;
-        let Some(Object::Dict(_)) = DocumentEditor::get(self, reference) else {
+        let name = self.add_resource(page, b"XObject", b"Stamp", Object::Ref(form))?;
+        let mut invocation = drawn(&opening, &name);
+        invocation.push(b'\n');
+        self.run_beside(reference, &invocation, placement)?;
+        Some(name)
+    }
+
+    /// Runs `operators` over or under what page `page` draws, in the page's initial
+    /// graphics state, from a content stream of their own: how
+    /// [`DocumentEditor::stamp`] draws, whose documentation has the rest.
+    ///
+    /// Returns `None`, changing nothing, where `page` is not a dictionary.
+    pub(super) fn run_beside(
+        &mut self,
+        page: ObjRef,
+        operators: &[u8],
+        placement: StampPlacement,
+    ) -> Option<()> {
+        let Some(Object::Dict(mut dict)) = DocumentEditor::get(self, page) else {
             return None;
         };
-        let existing = self.page_contents(reference);
+        let existing = self.page_contents(page);
         let bracket = match placement {
             StampPlacement::Over => self.bracket_for(&existing),
             StampPlacement::Under => Bracket::default(),
         };
 
-        let name = self.add_resource(page, b"XObject", b"Stamp", Object::Ref(form))?;
-        let mut invocation = Vec::with_capacity(name.len() + 8 + 4 * bracket.close.len());
+        let mut run = Vec::with_capacity(operators.len() + 1 + 4 * bracket.close.len());
         for closer in &bracket.close {
-            invocation.push(b'\n');
-            invocation.extend_from_slice(closer);
+            run.push(b'\n');
+            run.extend_from_slice(closer);
         }
-        invocation.push(b'\n');
-        invocation.extend_from_slice(&drawn(&opening, &name));
-        invocation.push(b'\n');
-        let drawn = self.new_content(invocation);
+        run.push(b'\n');
+        run.extend_from_slice(operators);
+        let drawn = self.new_content(run);
 
         let mut parts = Vec::with_capacity(existing.len() + 2);
         match placement {
@@ -399,15 +442,12 @@ impl DocumentEditor {
             }
         }
 
-        let Some(Object::Dict(mut dict)) = DocumentEditor::get(self, reference) else {
-            return None;
-        };
         dict.insert(
             Name::CONTENTS,
             Object::Array(parts.into_iter().map(Object::Ref).collect()),
         );
-        self.put(reference, Object::Dict(dict));
-        Some(name)
+        self.put(page, Object::Dict(dict));
+        Some(())
     }
 
     /// Writes a form XObject (8.10) as a new object and returns it, for

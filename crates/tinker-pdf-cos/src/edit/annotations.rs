@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use super::{without, DocumentEditor};
+use super::{without, DocumentEditor, StampPlacement};
 use crate::appearance::{Appearance, Drawn};
 use crate::dest::{no_border, uri_action};
 use crate::name::Name;
@@ -40,6 +40,11 @@ impl DocumentEditor {
     /// without an appearance draws nothing: inventing something for it is the
     /// appearance synthesizer's job, not this.
     ///
+    /// They are drawn over the page as a stamp is ([`DocumentEditor::stamp`]): the
+    /// page's own content streams stay the objects they were, what they leave open or
+    /// changed reaches no appearance, and the page's resources, its own or those it
+    /// inherits, are kept beside the appearances under names none of them has.
+    ///
     /// Returns how many were flattened.
     pub fn flatten_annotations(&mut self, page: u32) -> Option<usize> {
         let reference = self.page_ref(page)?;
@@ -56,41 +61,42 @@ impl DocumentEditor {
         let rotate = self.intern(b"Rotate");
         let turn = self.inherited(&dict, rotate, Object::as_int).unwrap_or(0);
         let turn = pages::normalize_rotation(turn);
-        let mut painted = Vec::new();
-        let mut count = 0usize;
-        for entry in list {
-            let shown = Resolve::resolve(self, entry)
-                .as_dict()
-                .and_then(|annotation| on_page::appearance(self, annotation, turn));
-            let Some(shown) = shown else {
-                continue;
-            };
-            // The appearance becomes an ordinary XObject resource of the page,
-            // beside whatever the page draws with already.
-            let form = Object::Ref(shown.form);
-            let name = self.add_resource(page, b"XObject", b"TpdfFlat", form)?;
-            let layer = match shown.layer {
-                Some(layer) => Some(self.add_resource(page, b"Properties", b"TpdfLayer", layer)?),
-                None => None,
-            };
-            on_page::draw(&mut painted, &shown.matrix, &name, layer.as_deref());
-            count += 1;
-        }
-
-        if count == 0 {
+        let shown: Vec<on_page::Appearance> = list
+            .iter()
+            .filter_map(|entry| {
+                let annotation = Resolve::resolve(self, entry);
+                on_page::appearance(self, annotation.as_dict()?, turn)
+            })
+            .collect();
+        if shown.is_empty() {
             return Some(0);
         }
 
+        // The appearances become ordinary XObject resources of the page, beside
+        // whatever the page draws with already, and the layers they are in
+        // properties of it.
+        let forms = shown.iter().map(|shown| Object::Ref(shown.form));
+        let names = self.add_resources(page, b"XObject", b"TpdfFlat", forms.collect())?;
+        let layers: Vec<Object> = shown.iter().filter_map(|s| s.layer.clone()).collect();
+        let layers = if layers.is_empty() {
+            Vec::new()
+        } else {
+            self.add_resources(page, b"Properties", b"TpdfLayer", layers)?
+        };
+        let mut layers = layers.iter().map(Vec::as_slice);
+        let mut painted = Vec::new();
+        for (shown, name) in shown.iter().zip(&names) {
+            let layer = shown.layer.as_ref().and_then(|_| layers.next());
+            on_page::draw(&mut painted, &shown.matrix, name, layer);
+        }
+        self.run_beside(reference, &painted, StampPlacement::Over)?;
+
         // The annotations go: a flattened one that stayed would be drawn
         // twice, once as content and once as itself.
-        let Some(Object::Dict(dict)) = self.get(reference) else {
-            return None;
-        };
-        let dict = without(&dict, annots_key);
-        self.put(reference, Object::Dict(dict));
-
-        self.append_content(page, &painted);
-        Some(count)
+        if let Some(Object::Dict(dict)) = self.get(reference) {
+            self.put(reference, Object::Dict(without(&dict, annots_key)));
+        }
+        Some(names.len())
     }
 
     /// Adds an annotation to a page (12.5).

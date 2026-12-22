@@ -222,6 +222,29 @@ fn keeping_an_index_that_does_not_exist_changes_nothing() {
     assert!(!editor.is_dirty(), "nothing was written");
 }
 
+/// 7.7.3.3: a page's `/Contents` is a stream or an array of them, and the array may
+/// be an object of its own.
+#[test]
+fn content_is_appended_after_an_array_that_is_an_object() {
+    let doc = document(1, "src");
+    let mut editor = DocumentEditor::new(Arc::clone(&doc));
+    let page = pages::collect(&doc)[0].reference;
+    let Some(Object::Dict(mut dict)) = editor.get(page) else {
+        panic!("the page is a dictionary");
+    };
+    let contents = editor.intern(b"Contents");
+    let own = dict.get(contents).cloned().expect("the page's content");
+    let parts = editor.allocate();
+    editor.put(parts, Object::Array(vec![own]));
+    dict.insert(contents, Object::Ref(parts));
+    editor.put(page, Object::Dict(dict));
+
+    assert!(editor.append_content(0, b"3 4 5 6 re f"));
+    let content = text_of(&saved(&editor), 0);
+    let (drawn, appended) = (content.find("src page 0"), content.find("3 4 5 6 re f"));
+    assert!(drawn.is_some() && drawn < appended, "{content}");
+}
+
 /// Flattening makes an annotation permanent: it stops being a separate object
 /// a viewer may decline to draw or a user may delete.
 #[test]

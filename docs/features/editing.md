@@ -1554,6 +1554,9 @@ annotation's rectangle, upright on a turned page where `NoRotate` asks for it,
 and in the layer the annotation's `/OC` names (8.11.3.3); one that is hidden,
 not viewed or a pop-up draws nothing. A 3D annotation is its normal appearance
 there, so a markup made for a view of its artwork (13.6.6) draws nothing either.
+The appearances are drawn as a stamp over the page is: under names the page's
+resources, its own or inherited, do not have; from a stream of their own after
+the page's; and outside whatever those leave changed or open.
 
 **Annotation looks.** What each reads from its dictionary; the looks themselves are
 stated in [annotation-looks](../design/annotation-looks.md):
@@ -2514,6 +2517,10 @@ password that opens it.
   font keeps its encoding's and its `/ToUnicode`'s, and to a composite one is
   written in the widths of its codes; a code no string shows is named and left;
   adding nothing writes nothing; and each refusal writes nothing.
+- `crates/tinker-pdf/tests/flatten_policies.rs` — a page's pixels before its
+  annotations are flattened and after, twice over, where it draws with resources
+  it inherits and its content ends with the state changed, a save open and a
+  hidden layer's sequence open.
 - `crates/tinker-pdf-cos/tests/form_transactions.rs` — `transaction`
   restores the first four fields (the fifth, the trailer entries, is
   `trailer_overlay.rs`'s).
