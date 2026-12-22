@@ -11,6 +11,7 @@
 //! sets the variable the whole process shares. They reach the harness's list
 //! reader, `benches/support/list.rs`, the same way.
 
+mod annotation_support;
 mod written_support;
 
 use std::cell::Cell;
@@ -1067,6 +1068,46 @@ fn the_sans_text_page_is_hinted_at_72_dpi_where_the_text_page_is_not() {
         "Liberation Sans is hinted at 9 pixels an em, and its page did not move"
     );
     assert_eq!(sans, text, "one text in two faces");
+}
+
+/// The page whose annotations the text group reads carries one of each subtype
+/// `annotation_text.rs`'s fixture page does, and each reads, character for
+/// character and box for box, as its appearance reads where the document's
+/// second page draws it.
+#[test]
+fn the_annotated_page_reads_as_the_page_that_draws_its_forms() {
+    use tinker_pdf::Document;
+
+    assert_eq!(inputs::ANNOTATION_SUBTYPES, annotation_support::SUBTYPES);
+    let doc = Document::open(inputs::annotated_kinds()).expect("it opens");
+    let (annotated, drawn) = (doc.page(0).expect("a page"), doc.page(1).expect("a page"));
+    assert_eq!(
+        annotated.annotations().len(),
+        inputs::ANNOTATION_SUBTYPES.len()
+    );
+    assert_eq!(annotated.text().plain_text(), "", "the page draws nothing");
+    let characters = |text: &tinker_pdf::TextPage| -> Vec<(String, tinker_pdf::Quad)> {
+        let lines = text.lines();
+        let chars = lines.iter().flat_map(|line| &line.chars);
+        chars.map(|c| (c.text.clone(), c.quad)).collect()
+    };
+    let read: Vec<_> = (0..inputs::ANNOTATION_SUBTYPES.len())
+        .flat_map(|index| {
+            let text = annotated.annotation_text(index).expect("an appearance");
+            assert_eq!(text.lines().len(), 5, "annotation {index}");
+            characters(&text)
+        })
+        .collect();
+    let drawn = characters(&drawn.text());
+    assert_eq!(read.len(), drawn.len(), "one text");
+    for (at, ((c, quad), (d, other))) in read.iter().zip(&drawn).enumerate() {
+        let near =
+            |(x, y): (f64, f64), (u, v): (f64, f64)| (x - u).abs() < 1e-9 && (y - v).abs() < 1e-9;
+        assert!(
+            c == d && near(quad.ll, other.ll) && near(quad.ur, other.ur),
+            "character {at}: {c:?} {quad:?} against {d:?} {other:?}"
+        );
+    }
 }
 
 /// The pages the text group's document searches cross hold their words on the

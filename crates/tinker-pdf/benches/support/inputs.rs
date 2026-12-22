@@ -4324,6 +4324,101 @@ pub fn embed_pages(pages: usize, seed: u64) -> Vec<u8> {
     raw_document(&objects)
 }
 
+/// The subtypes an annotation's text is read from: every one `AnnotationKind`
+/// names but `/Popup`, which draws no appearance, each as `/Subtype` spells it.
+pub const ANNOTATION_SUBTYPES: [&str; 27] = [
+    "Text",
+    "Link",
+    "FreeText",
+    "Line",
+    "Square",
+    "Circle",
+    "Polygon",
+    "PolyLine",
+    "Highlight",
+    "Underline",
+    "Squiggly",
+    "StrikeOut",
+    "Caret",
+    "Stamp",
+    "Ink",
+    "FileAttachment",
+    "Sound",
+    "Movie",
+    "Screen",
+    "Widget",
+    "PrinterMark",
+    "TrapNet",
+    "Watermark",
+    "Redact",
+    "3D",
+    "Projection",
+    "RichMedia",
+];
+
+/// Two A4 pages of one text. The first carries an annotation of each of
+/// [`ANNOTATION_SUBTYPES`], in that order down three columns, its normal
+/// appearance a form of its own writing five short lines of [`dense`]'s words
+/// in standard-14 Helvetica at 8 points; the second draws the same forms from
+/// its content, each where the first page's annotation stands.
+pub fn annotated_kinds() -> Vec<u8> {
+    let font = "/Font << /F0 5 0 R >>";
+    let text = dense_text(2, 0).concat();
+    let mut annotations = Vec::new();
+    let mut drawing = Vec::new();
+    let (mut kids, mut forms) = (Vec::new(), Vec::new());
+    for (at, subtype) in ANNOTATION_SUBTYPES.iter().enumerate() {
+        let (x, y) = (40 + 175 * (at % 3), 760 - 85 * (at / 3));
+        let mut content = b"BT /F0 8 Tf 11 TL 4 56 Td\n".to_vec();
+        for line in &text[5 * at..5 * at + 5] {
+            let line = words_within(line, 34);
+            content
+                .extend_from_slice(format!("{} Tj T*\n", hex_string(&win_ansi(&line))).as_bytes());
+        }
+        content.extend_from_slice(b"ET\n");
+        // Each annotation and its appearance after it, from object 8.
+        let object = 8 + 2 * at;
+        kids.push(format!("{object} 0 R"));
+        forms.push(format!("/A{at} {} 0 R", object + 1));
+        drawing.extend_from_slice(format!("q 1 0 0 1 {x} {y} cm /A{at} Do Q\n").as_bytes());
+        annotations.push(
+            format!(
+                "<< /Type /Annot /Subtype /{subtype} /Rect [{x} {y} {} {}] /F 4 \
+                 /AP << /N {} 0 R >> >>",
+                x + 165,
+                y + 70,
+                object + 1
+            )
+            .into_bytes(),
+        );
+        annotations.push(raw_stream(
+            &format!("/Type /XObject /Subtype /Form /BBox [0 0 165 70] /Resources << {font} >>"),
+            &content,
+        ));
+    }
+    let page = |entries: &str| {
+        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] {entries} >>").into_bytes()
+    };
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>".to_vec(),
+        page(&format!(
+            "/Resources << >> /Contents 6 0 R /Annots [{}]",
+            kids.join(" ")
+        )),
+        page(&format!(
+            "/Resources << /XObject << {} >> >> /Contents 7 0 R",
+            forms.join(" ")
+        )),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+            .to_vec(),
+        raw_stream("", b""),
+        raw_stream("", &drawing),
+    ];
+    objects.extend(annotations);
+    raw_document(&objects)
+}
+
 /// The width [`bold_italic_page`]'s font states for `code`, in thousandths of
 /// an em: its character's advance in Liberation Sans Regular and 25 to 45
 /// more, so that no glyph of that face has the width asked of it.

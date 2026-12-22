@@ -24,6 +24,15 @@
 //! not within a tenth of it (`docs/verification.md`, "Where prebuilt-text
 //! search spends its time").
 
+//!
+//! Beside the reads they extend stand the text layer's other capabilities:
+//! outline boxes, layout text, an annotation's text, the text model, a search
+//! of a document from either end, a search for patterns, a selection copied,
+//! the word-box formats, and a text index built and asked. Tier P's table
+//! lists none of them and no run has timed one, so the design's text table
+//! gives their window as untimed; the planning baseline, which has none, does
+//! at each the nearest work it has, which the arm there names.
+
 mod support;
 
 use std::cell::LazyCell;
@@ -167,6 +176,23 @@ fn text(c: &mut Criterion) {
         );
         op.per(Per::Pages(20));
         op.iter(move || black_box(every_page_text(&producer)));
+    });
+
+    // FT-27.4: the text of an annotation of each subtype with an appearance,
+    // read from each appearance as a page's text is read from its content.
+    group.operation("extract the text of a page's annotations", |op| {
+        let doc =
+            Document::open(inputs::store().bytes("annotated-kinds.pdf", inputs::annotated_kinds))
+                .expect("it opens");
+        let content = doc.page(1).expect("a page").text().plain_text().len();
+        assert!(content > 4_000, "{content} bytes of text");
+        assert_eq!(annotation_text(&doc), content, "the text the forms write");
+        op.per(Per::Pages(10));
+        op.iter(move || {
+            for _ in 0..10 {
+                black_box(annotation_text(&doc));
+            }
+        });
     });
 
     group.operation("text of 1000 small pages", |op| {
@@ -1090,6 +1116,25 @@ fn laid_out(bytes: &Arc<[u8]>) -> usize {
 #[cfg(tinker_planning_baseline)]
 fn laid_out(bytes: &Arc<[u8]>) -> usize {
     every_page_text(bytes)
+}
+
+/// The text of each annotation of the document's first page.
+#[cfg(not(tinker_planning_baseline))]
+fn annotation_text(doc: &Document) -> usize {
+    let page = doc.page(0).expect("a page");
+    (0..inputs::ANNOTATION_SUBTYPES.len())
+        .map(|index| {
+            let text = page.annotation_text(index).expect("an appearance");
+            text.plain_text().len()
+        })
+        .sum()
+}
+
+/// The planning baseline reads no annotation's text: its arm reads the second
+/// page, whose content draws the annotations' appearances.
+#[cfg(tinker_planning_baseline)]
+fn annotation_text(doc: &Document) -> usize {
+    doc.page(1).expect("a page").text().plain_text().len()
 }
 
 /// The options that report each character with the box of its glyph's outline

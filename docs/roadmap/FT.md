@@ -244,18 +244,6 @@ list, each held to first-party evidence.
 | FT-25.10 | test | The row's exit as a suite over the committed fixtures and books: every PDF in `testdata/` (the encrypted ones with their README passwords) and every committed book in `crates/tinker-pdf/tests/epub/` exported, its Markdown re-read to the same headings, lists and tables and its chunks held to the sentence rule; with the export's determinism fingerprint. *Note:* No corpus is fetched; the books are the committed ones `tests/epub_support` already reads. A document that will not round-trip is a finding fixed in the step that owns its mechanism, never an exclusion. The `wasm32-wasip1` run grants no filesystem, so the fingerprint's book is built in the test. | `crates/tinker-pdf/tests/markdown_export.rs` (new), `crates/tinker-pdf/tests/determinism.rs`, `docs/features/determinism.md` | `crates/tinker-pdf/tests/markdown_export.rs` `every_committed_fixture_and_book_round_trips` passes in the default and `bundled-fonts` builds, asserting for each document a non-zero count of exported blocks so an export of nothing fails; `determinism.rs` `markdown_export_is_stable_across_targets` (new), a built book's Markdown and chunks hashed, passes under `cargo test` on Linux and Windows (CI runs it on every pull request) and under `--target wasm32-wasip1` locally, recorded here. | FT-25.8, FT-25.9 |
 | FT-25.11 | measure | The capability's speed rows in MS-04's analysis group: the Markdown export and chunking of 100 generated tagged pages and of 100 untagged ones, each sized into MS-04's 20 to 300 ms window, with their baseline entries. *Note:* The operation joins its group's file and list, and each machine entry of `baseline.json` names it unmeasured until its figure is recorded as MS-04 records a new operation's. The row gives no target, so none is set here (H-77). | `crates/tinker-pdf/benches/analysis.rs`, `crates/tinker-pdf/benches/baseline.json` | `cargo xtask baseline` holds the operation in MS-04's analysis group with the bench file and `baseline.json` agreeing (`xtask/src/bench.rs`'s `the_committed_baseline_agrees_with_the_tree`), and `cargo bench -p tinker-pdf` reports its time. | FT-25.10, MS-04 |
 
-## FT-27 — Text of annotation appearances
-
-**Text of annotation appearances** extracted
-
-**Exit criterion.** fixtures for each appearance-bearing subtype with known text
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| FT-27.4 | measure | The annotation text's speed row: `extract the text of a page's annotations`, over a generated page carrying one annotation of each subtype FT-27.1 reads, sized into MS-04's window, joins MS-04's text group with its baseline entry; the row leaves the roadmap. *Note:* The bench file is the text group's. | `crates/tinker-pdf/benches/text.rs`, `crates/tinker-pdf/benches/baseline.json`, `docs/roadmap/FT.md`, `docs/ROADMAP.md` | `xtask/src/bench.rs` `the_committed_baseline_agrees_with_the_tree` holds the bench file and `baseline.json` to one list with the operation in its text group, and `cargo bench -p tinker-pdf` reports its time. | FT-27.3, MS-04 |
-
 ## FT-29 — Image extraction as files
 
 **Image extraction as files**: the original encoded bytes passed through (JPEG, JPEG 2000, CCITT, JBIG2 as a stand-alone file), samples as PNG with the soft mask as alpha and the ICC profile embedded, and each placement's effective resolution
