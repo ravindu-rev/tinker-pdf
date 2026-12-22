@@ -1060,8 +1060,9 @@ fn a_squiggly_quad_costs_the_same_however_long_it_is() {
 }
 
 /// 12.5.6.11: the caret fills the rectangle `/RD` leaves inside `/Rect`,
-/// from its bottom corners to the middle of its top; `/Sy /P` draws the
-/// same caret, and its paragraph symbol nowhere.
+/// from its bottom corners to the middle of its top, alone under `/Sy
+/// /None`, which is Table 180's default, and under `/Sy /P` before the
+/// paragraph symbol associated with it.
 #[test]
 fn a_caret_is_drawn_inside_its_rect_differences() {
     let doc = doc();
@@ -1081,7 +1082,10 @@ fn a_caret_is_drawn_inside_its_rect_differences() {
         "black without /C, in the whole /Rect without /RD"
     );
     assert_eq!(caret("/C []"), None, "a transparent caret draws nothing");
-    assert_eq!(caret("/Sy /P"), caret("/Sy /None"));
+    let alone = caret("").expect("a caret");
+    assert_eq!(caret("/Sy /None").as_deref(), Some(alone.as_str()));
+    let with_symbol = caret("/Sy /P").expect("a caret and its symbol");
+    assert!(with_symbol.starts_with(&alone) && with_symbol.len() > alone.len());
 }
 
 /// 12.5.6.13: each path of `/InkList` is a subpath of one stroke, joined
@@ -2028,6 +2032,7 @@ fn synthesis_never_panics_whatever_the_numbers() {
             );
         }
         dict.insert(doc.intern(b"Repeat"), Object::Bool(take % 2 == 0));
+        dict.insert(doc.intern(b"Sy"), name([&b"P"[..], b"None"][take % 2]));
         dict.insert(doc.intern(b"Cap"), Object::Bool(take % 3 != 0));
         dict.insert(doc.intern(b"CP"), name([&b"Inline"[..], b"Top"][take % 2]));
         if take > 3 {

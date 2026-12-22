@@ -55,6 +55,45 @@ impl Stroke {
     }
 }
 
+/// Reads every pixel of a look's page, `sheet` in size, that no edge goes through or
+/// near against `shown`, which has a point's colour, or `None` where this file does
+/// not say what is there. How many were paper, and how many were not.
+fn holds(
+    look: &Look,
+    sheet: Point,
+    shown: impl Fn(Point) -> Option<[f64; 3]>,
+    what: &str,
+) -> [usize; 2] {
+    let pixels = look.pixels([0.0, 0.0, sheet.0, sheet.1]);
+    let wanted: Vec<_> = pixels.iter().map(|(at, _)| shown(*at)).collect();
+    let across = (sheet.0 * Look::SCALE) as usize;
+    let mut read = [0usize; 2];
+    for (index, &(at, got)) in pixels.iter().enumerate() {
+        // An edge is somewhere between two pixels that are not to be the same.
+        let is_clear = [across + 1, across, across - 1, 1].iter().all(|by| {
+            let beside = [index.checked_sub(*by), index.checked_add(*by)];
+            let mut beside = beside.iter().flatten().filter_map(|at| wanted.get(*at));
+            beside.all(|want| *want == wanted[index])
+        });
+        let Some(want) = wanted[index].filter(|_| is_clear) else {
+            continue;
+        };
+        // A corner can end between them, and not between many more points.
+        let is_clear = || {
+            let far = |step: i32| 0.02 * f64::from(step);
+            (-10..=10)
+                .flat_map(|x| (-10..=10).map(move |y| (far(x), far(y))))
+                .all(|(x, y)| shown((at.0 + x, at.1 + y)) == Some(want))
+        };
+        assert!(
+            near(got, bytes(want), 1) || !is_clear(),
+            "{what}: {at:?} is {got:?}, and it is {want:?}"
+        );
+        read[usize::from(want != [1.0; 3])] += 1;
+    }
+    read
+}
+
 /// A line annotation, and what the design makes of it.
 #[derive(Clone)]
 struct Line {
@@ -230,34 +269,7 @@ impl Line {
             let dict = unlooked(editor, FIRST_OBJECT);
             editor.add_annotation(0, dict).expect("it is added");
         }));
-        let shown = self.shown();
-        let pixels = look.pixels([0.0, 0.0, SHEET.0, SHEET.1]);
-        let wanted: Vec<_> = pixels.iter().map(|(at, _)| shown(*at)).collect();
-        let across = (SHEET.0 * Look::SCALE) as usize;
-        let mut read = [0usize; 2];
-        for (index, &(at, got)) in pixels.iter().enumerate() {
-            // An edge is somewhere between two pixels that are not to be the same.
-            let is_clear = [across + 1, across, across - 1, 1].iter().all(|by| {
-                let beside = [index.checked_sub(*by), index.checked_add(*by)];
-                let mut beside = beside.iter().flatten().filter_map(|at| wanted.get(*at));
-                beside.all(|want| *want == wanted[index])
-            });
-            let Some(want) = wanted[index].filter(|_| is_clear) else {
-                continue;
-            };
-            // A corner can end between them, and not between many more points.
-            let is_clear = || {
-                let far = |step: i32| 0.02 * f64::from(step);
-                (-10..=10)
-                    .flat_map(|x| (-10..=10).map(move |y| (far(x), far(y))))
-                    .all(|(x, y)| shown((at.0 + x, at.1 + y)) == Some(want))
-            };
-            assert!(
-                near(got, bytes(want), 1) || !is_clear(),
-                "{entries}: {at:?} is {got:?}, and it is {want:?}"
-            );
-            read[usize::from(want != [1.0; 3])] += 1;
-        }
+        let read = holds(&look, SHEET, self.shown(), &entries);
         assert!(read[0] > 100_000 && read[1] > 500, "{entries}: {read:?}");
     }
 }
@@ -370,5 +382,86 @@ fn captions_and_leaders_place_as_computed() {
             ..plain((105.0, 40.0), (40.0, 75.0))
         }
         .is_drawn();
+    }
+}
+
+/// Whether a point is in the caret that fills `[x0, y0, x1, y1]`: its two sides are
+/// cubics from the lower corners to the middle of the top, whose control points are
+/// the middle of the bottom and of the box. `None` beside its spike where that is
+/// thinner than what this test reads a page by.
+fn in_caret([x0, y0, x1, y1]: [f64; 4], (x, y): Point) -> Option<bool> {
+    let up = (y - y0) / (y1 - y0);
+    if !(0.0..=1.0).contains(&up) {
+        return Some(false);
+    }
+    // How far along the side this height is, which only grows with it.
+    let (mut low, mut high) = (0.0, 1.0);
+    for _ in 0..40 {
+        let t: f64 = (low + high) / 2.0;
+        if 1.5 * (1.0 - t) * t * t + t * t * t < up {
+            low = t;
+        } else {
+            high = t;
+        }
+    }
+    let half = (x1 - x0) / 2.0 * (1.0 - low) * (1.0 - low) * (1.0 - low);
+    let off = (x - (x0 + x1) / 2.0).abs();
+    (half > 0.3 || off > 0.5).then_some(off <= half)
+}
+
+/// Whether a point is in a pilcrow of this height that stands at `foot`, its lower
+/// left ("The pilcrow" of the design, in sixteenths of the height): two stems, a bar
+/// along their heads and the left half of a disc.
+fn in_pilcrow(foot: Point, height: f64, at: Point) -> bool {
+    let (x, y) = (
+        (at.0 - foot.0) * 16.0 / height,
+        (at.1 - foot.1) * 16.0 / height,
+    );
+    let within = |from: f64, to: f64| (from..=to).contains(&x);
+    let stems = (within(3.5, 4.5) || within(7.5, 8.5)) && (0.0..=16.0).contains(&y);
+    let bar = within(3.5, 9.5) && (15.0..=16.0).contains(&y);
+    let bowl = x <= 3.5 && (x - 3.5).hypot(y - 12.5) <= 3.5;
+    stems || bar || bowl
+}
+
+/// **A caret's paragraph symbol** ("A caret's paragraph symbol" of the design;
+/// Table 180's `/Sy /P`): the pilcrow in the upper right quarter of the box `/RD`
+/// leaves of `/Rect`, as high as nine tenths of it or as wide, in the caret's ink,
+/// beside the caret that `/Sy /None` draws alone. Every pixel of the page is held to
+/// the two shapes.
+#[test]
+fn the_carets_paragraph_symbol_is_drawn() {
+    let ink = [0.1, 0.4, 0.3];
+    for (rect, differences) in [
+        ([10.0, 10.0, 70.0, 90.0], [0.0; 4]),
+        ([10.0, 10.0, 120.0, 50.0], [0.0; 4]),
+        ([20.0, 5.0, 40.0, 105.0], [0.0; 4]),
+        ([5.0, 5.0, 125.0, 105.0], [30.0, 8.0, 12.0, 20.0]),
+    ] {
+        let [x0, y0, x1, y1] = rect;
+        let [left, top, right, bottom] = differences;
+        let caret = [x0 + left, y0 + bottom, x1 - right, y1 - top];
+        let (middle, half) = ((caret[0] + caret[2]) / 2.0, (caret[1] + caret[3]) / 2.0);
+        let (wide, high) = (caret[2] - middle, caret[3] - half);
+        let height = 0.9 * f64::min(high, wide * 16.0 / 9.5);
+        let foot = (middle + (wide - height * 9.5 / 16.0) / 2.0, half);
+        for (symbol, is_drawn) in [("/Sy /P", true), ("/Sy /None", false), ("", false)] {
+            let annotation = format!(
+                "<< /Type /Annot /Subtype /Caret /Rect [{x0} {y0} {x1} {y1}] \
+                 /RD [{left} {top} {right} {bottom}] /C [{} {} {}] {symbol} >>",
+                ink[0], ink[1], ink[2]
+            );
+            let look = Look::alone(SHEET, &[], &annotation);
+            let shown = |at: Point| {
+                let symbol = is_drawn && in_pilcrow(foot, height, at);
+                Some(if in_caret(caret, at)? || symbol {
+                    ink
+                } else {
+                    [1.0; 3]
+                })
+            };
+            let read = holds(&look, SHEET, shown, &annotation);
+            assert!(read[0] > 100_000 && read[1] > 500, "{annotation}: {read:?}");
+        }
     }
 }

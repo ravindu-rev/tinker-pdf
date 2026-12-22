@@ -33,18 +33,6 @@ rows. Form JavaScript has its own tier, next.
 | AN-03.1 | build | Free text in a composite `/DA` font, a font `/DR` lacks, a symbolic font, or an encoding with no byte for a character, shaped and drawn through `fill.rs`'s composite path as a field's value is. | `crates/tinker-pdf-cos/src/appearance.rs`, `crates/tinker-pdf-cos/src/fill.rs`, `crates/tinker-pdf/tests/free_text.rs` (new), `docs/features/editing.md` | `free_text.rs` (new) `free_text_in_every_font_case_draws`: each case gets an `/AP` whose text renders where its layout puts it and extracts as written, in both builds. | — |
 | AN-03.2 | build | Callout lines (`/CL` with `/LE`), quadding (`/Q`) and the typewriter intent. | `crates/tinker-pdf-cos/src/appearance.rs`, `crates/tinker-pdf/tests/free_text.rs` (new) | `callouts_quadding_and_typewriter`: the callout's geometry and line ending, each quadding's text position, and the typewriter's bare look equal what the test computes. | AN-03.1 |
 
-## AN-05 — Line captions and leaders; a caret's paragraph symbol
-
-**Line captions and leaders; a caret's paragraph symbol**
-
-**Exit criterion.** caption placement computed from `/CP` and `/CO` in the test; leader geometry from `/LL`, `/LLE`, `/LLO`; the ¶ drawn, or the owner's ruling that it is refused
-
-**Doc:** — · **Depends on:** H-12
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| AN-05.2 | build | A caret's paragraph symbol (`/Sy /P`) drawn. | `crates/tinker-pdf-cos/src/appearance.rs`, `crates/tinker-pdf/tests/line_captions.rs` (new) | `the_carets_paragraph_symbol_is_drawn`: the ¶ is drawn in the caret's box as a golden awaiting H-66, or, if H-12 refuses it, the refusal is recorded. | H-12, K-08.2 |
-
 ## AN-06 — Annotation editing, complete
 
 **Annotation editing, complete**: create every markup subtype with every property; vertices, ink strokes and quad points added and cleared; line endings; intents; popups and open state; reply (`/IRT`, `/RT`) set and replies deleted; rotation, optional content and blend; an update cycle that regenerates stale appearances; appearances set from a display list; rollover and down states; synthesised appearances kept out of the file until saved; links updated and deleted

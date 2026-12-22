@@ -1,14 +1,13 @@
 # The looks of annotations
 
-*For [ROADMAP](../ROADMAP.md) row AN-05.* ISO 32000 says what most markup
-annotations look like by saying what is in them: a line is its two points, a
-highlight its quadrilaterals. For the rest it names a picture and
-draws none — a stamp is "Approved", a file is attached with a "PushPin", a
-border "shall appear cloudy". This document draws them. Each look below is this
-repository's own: stated here in its own words and its own geometry, built from
-these numbers alone, and held to them by tests that compute the same geometry
-again. The [editing](../features/editing.md) feature doc says which of them
-the engine draws.
+ISO 32000 says what most markup annotations look like by saying what is in them:
+a line is its two points, a highlight its quadrilaterals. For the rest it names a
+picture and draws none — a stamp is "Approved", a file is attached with a
+"PushPin", a border "shall appear cloudy". This document draws them. Each look
+below is this repository's own: stated here in its own words and its own
+geometry, built from these numbers alone, and held to them by tests that compute
+the same geometry again. The [editing](../features/editing.md) feature doc says
+how the engine draws them.
 
 Ruling 23 (H-12) is why they are drawn: a file whose annotation has no
 appearance shows nothing in a reader that draws only `/AP`, and a stated look
@@ -380,9 +379,10 @@ caption that is off the line leaves it whole.
 
 ## A caret's paragraph symbol
 
-`/Sy /P` draws a [pilcrow](#the-pilcrow) beside the caret, in its colour: in
-the upper right quarter of the caret's box, standing at half its height, nine
-tenths of the quarter high, or as wide as the quarter allows.
+`/Sy /P` draws a [pilcrow](#the-pilcrow) beside the caret, in its colour, in the
+upper right quarter of the caret's box: its foot at half the box's height, nine
+tenths of the quarter high, or nine tenths of its width wide where that is less,
+and in the middle of its width.
 
 ## What has no look
 

@@ -159,6 +159,15 @@ const SURFACES: &[Surface] = &[
         },
     },
     Surface {
+        name: "caret-looks",
+        clause: "ISO 32000-2 12.5.6.11 Table 183; annotation-looks.md, A caret's paragraph symbol",
+        golden: Kind::Raster {
+            draw: caret_looks,
+            // About half of what the page paints, 620 pixels.
+            least_ink: 310,
+        },
+    },
+    Surface {
         name: "visible-signature",
         clause: "ISO 32000-1 12.7.4.5, 12.5.5",
         golden: Kind::Raster {
@@ -253,6 +262,7 @@ const UNREVIEWED: &[&str] = &[
     "cloud-looks",
     "border-looks",
     "caption-looks",
+    "caret-looks",
     "visible-signature",
     "epub-page",
     "html-page",
@@ -673,6 +683,20 @@ fn caption_looks() -> Bitmap {
     .map(line);
     let name = "caption looks";
     drawn(name, &annotated(name, (130.0, 90.0), &[], &annotations))
+}
+
+/// Three carets: one with a paragraph symbol, one without, and one whose box is
+/// narrow for its symbol.
+fn caret_looks() -> Bitmap {
+    let caret = |entries: &str| format!("<< /Type /Annot /Subtype /Caret {entries} >>");
+    let annotations = [
+        "/Rect [2 2 42 38] /C [0.1 0.3 0.6] /Sy /P",
+        "/Rect [44 2 60 38] /C [0.1 0.3 0.6] /Sy /None",
+        "/Rect [62 2 78 38] /C [0.6 0.1 0.1] /Sy /P",
+    ]
+    .map(caret);
+    let name = "caret looks";
+    drawn(name, &annotated(name, (80.0, 40.0), &[], &annotations))
 }
 
 /// [`surface_support::visible_signature`]'s page, rendered with its widget.

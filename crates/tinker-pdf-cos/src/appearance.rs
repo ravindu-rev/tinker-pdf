@@ -55,8 +55,9 @@
 //!   a polygon, open with a line's endings for a polyline.
 //! - `Squiggly` (12.5.6.10), the fourth text markup: a zigzag in each quad's
 //!   own frame, at a cost per quad that does not grow with its length.
-//! - `Caret` (12.5.6.11): the typographic caret, filled, inside `/RD` — a
-//!   stated look, since 12.5.6.11 names the symbol and not its outline.
+//! - `Caret` (12.5.6.11): the typographic caret, filled, inside `/RD`, and a
+//!   pilcrow beside it where `/Sy` asks for one — stated looks, since 12.5.6.11
+//!   names the symbols and not their outlines.
 //! - `Ink` (12.5.6.13): each of `/InkList`'s paths, stroked with round caps
 //!   and joins.
 //! - `FreeText` (12.5.6.6), when its `/DA` names a simple font the form's
