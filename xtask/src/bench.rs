@@ -219,6 +219,10 @@ pub struct Listed {
     /// words, from the entry's `outside_window`; `None` for every
     /// operation sized inside it, which `--sizes` holds there.
     pub outside_window: Option<String>,
+    /// The facade feature it is built with beside the set's own, in a build
+    /// apart from the set's, because under it the set's other operations
+    /// would do other work; `None` for an operation of the set's own build.
+    pub feature: Option<String>,
     /// What the planning baseline pair holds it to, from the entry's
     /// `gate`: tier P's Gate column. `None` where the entry has none, which
     /// [`check`] refuses in the tree and a side read for its `calls` alone
@@ -598,6 +602,12 @@ impl core::fmt::Display for BaselineError {
                     "the `{group}` list gives `{name}` no `calls` of one or more; it \
                      is how many calls one iteration makes"
                 ),
+                "feature" => write!(
+                    f,
+                    "the `{group}` list gives `{name}` a `feature` that names none; it is \
+                     the facade feature the operation is built apart for, and one of the \
+                     set's own build gives no `feature`"
+                ),
                 _ => write!(
                     f,
                     "the `{group}` list holds an operation with no readable `{key}`"
@@ -813,6 +823,14 @@ pub fn groups(text: &str, path: &str) -> Result<Vec<Group>, BaselineError> {
             };
             let outside_window = string_after(entry, "\"outside_window\":")
                 .filter(|reason| !reason.trim().is_empty());
+            let feature = match entry.contains(FEATURE) {
+                true => Some(
+                    string_after(entry, FEATURE)
+                        .filter(|feature| !feature.trim().is_empty())
+                        .ok_or_else(|| refused("feature"))?,
+                ),
+                false => None,
+            };
             let per_call = (unit != Unit::None).then(|| per_iteration as f64 / calls as f64);
             let gate = match entry.find(GATE) {
                 Some(at) => Some(
@@ -834,6 +852,7 @@ pub fn groups(text: &str, path: &str) -> Result<Vec<Group>, BaselineError> {
                 calls,
                 paired_band,
                 outside_window,
+                feature,
                 gate,
             });
         }
@@ -856,6 +875,10 @@ pub fn groups(text: &str, path: &str) -> Result<Vec<Group>, BaselineError> {
 
 /// The key an operation's gate follows in its list entry.
 const GATE: &str = "\"gate\":";
+
+/// The key of the facade feature an operation is built apart for, in its list
+/// entry.
+const FEATURE: &str = "\"feature\":";
 
 /// The key the calibration follows, ahead of the groups.
 const CALIBRATION: &str = "\"calibration\":";
@@ -1881,6 +1904,48 @@ pub const GROUP_OPENED: &str = "Group::new(c, ";
 /// counts that input and call as the text group's operation.
 pub const FROZEN: &[&str] = &["calibration"];
 
+/// The features a manifest declares: the keys of its `[features]` table, in
+/// its order. A name met anywhere else, a dependency's own feature list among
+/// them, declares nothing.
+#[must_use]
+pub fn declared_features(manifest: &str) -> Vec<String> {
+    let mut declared = Vec::new();
+    let mut in_features = false;
+    for line in manifest.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_features = line == "[features]";
+        } else if in_features {
+            if let Some((key, _)) = line.split_once('=') {
+                declared.push(key.trim().trim_matches('"').to_string());
+            }
+        }
+    }
+    declared
+}
+
+/// Each operation a group file declares under a facade feature, and the
+/// feature: the one the `#[cfg(...)]` attribute on the line over the
+/// declaration names.
+#[must_use]
+pub fn declared_under(source: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for call in [".operation(", ".calibrated("] {
+        for (at, name) in literals_at(source, call) {
+            let Some(called) = source[..at].rfind(call) else {
+                continue;
+            };
+            let statement = source[..called].rfind('\n').unwrap_or(0);
+            let over = source[..statement].lines().last().unwrap_or("").trim();
+            if over.starts_with("#[cfg(") {
+                if let Some(feature) = string_after(over, "feature = ") {
+                    out.push((name, feature));
+                }
+            }
+        }
+    }
+    out
+}
+
 /// The name of every `[[bench]]` a manifest declares, in its order.
 #[must_use]
 pub fn bench_targets(manifest: &str) -> Vec<String> {
@@ -1975,6 +2040,14 @@ fn once(names: &[String]) -> Vec<&String> {
     out
 }
 
+/// What one group's file declares under facade features: each operation it
+/// does, with the feature ([`declared_under`]).
+struct UnderAFeature {
+    group: String,
+    file: String,
+    operations: Vec<(String, String)>,
+}
+
 /// What `cargo xtask check` holds the speed ratchet to.
 ///
 /// The files carry one list of operations a group — each `[[bench]]` names a
@@ -2004,6 +2077,7 @@ pub fn check(root: &Path) -> Result<(), Vec<String>> {
     // names, the ones it declares `calibrated`.
     let mut defined: Vec<(String, String, Vec<String>)> = Vec::new();
     let mut left_to_calibration: Vec<(String, String, Vec<String>)> = Vec::new();
+    let mut under_a_feature: Vec<UnderAFeature> = Vec::new();
     for target in &targets {
         let file = format!("{BENCH_DIR}/{target}.rs");
         let source = match std::fs::read_to_string(root.join(&file)) {
@@ -2057,6 +2131,11 @@ pub fn check(root: &Path) -> Result<(), Vec<String>> {
             declared(&source)
         };
         let names: Vec<String> = declarations.iter().map(|(name, _)| name.clone()).collect();
+        under_a_feature.push(UnderAFeature {
+            group: target.clone(),
+            file: file.clone(),
+            operations: declared_under(&source),
+        });
         left_to_calibration.push((
             target.clone(),
             file.clone(),
@@ -2178,6 +2257,74 @@ pub fn check(root: &Path) -> Result<(), Vec<String>> {
                      operations in different orders; a list is in the order its \
                      file declares them"
                 ));
+            }
+        }
+
+        // An operation built apart names a feature its file declares it
+        // under, which the facade declares, the harness runs apart and the
+        // set's own build is without; and one its file declares under such a
+        // feature names it, or the set's runs look for an operation their
+        // build leaves out.
+        let harness = format!("{BENCH_DIR}/support/mod.rs");
+        let harness_source = std::fs::read_to_string(root.join(&harness)).unwrap_or_default();
+        let facade = declared_features(&manifest);
+        for list in lists {
+            let Some(UnderAFeature {
+                file,
+                operations: under,
+                ..
+            }) = under_a_feature.iter().find(|of| of.group == list.name)
+            else {
+                continue;
+            };
+            for operation in &list.operations {
+                let declared = under
+                    .iter()
+                    .find(|(name, _)| name == &operation.name)
+                    .map(|(_, feature)| feature.as_str());
+                let of_the_set = |feature: &str| crate::count::BENCH_FEATURES.contains(&feature);
+                match (operation.feature.as_deref(), declared) {
+                    (None, Some(feature)) if !of_the_set(feature) => problems.push(format!(
+                        "`{file}` declares `{}` under `{feature}`, which the set's own build \
+                         is without, and the `{}` list does not say so: name it in the \
+                         entry's `feature`, and the operation is built apart",
+                        operation.name, list.name
+                    )),
+                    (Some(feature), declared) => {
+                        if of_the_set(feature) {
+                            problems.push(format!(
+                                "the `{}` list builds `{}` apart with `{feature}`, which the \
+                                 set's own build carries",
+                                list.name, operation.name
+                            ));
+                        }
+                        if !facade.iter().any(|declared| declared == feature) {
+                            problems.push(format!(
+                                "the `{}` list builds `{}` apart with `{feature}`, which \
+                                 {BENCH_MANIFEST} does not declare",
+                                list.name, operation.name
+                            ));
+                        }
+                        if declared != Some(feature) {
+                            problems.push(format!(
+                                "the `{}` list builds `{}` apart with `{feature}`, and \
+                                 `{file}` does not declare it under that feature, on the \
+                                 line over its declaration, so the set's own build would \
+                                 run it",
+                                list.name, operation.name
+                            ));
+                        }
+                        if !harness_source.contains(&format!("feature = \"{feature}\"")) {
+                            problems.push(format!(
+                                "the `{}` list builds `{}` apart with `{feature}`, and \
+                                 `{harness}` does not know the feature, so a build with it \
+                                 would run the set's other operations and not this one",
+                                list.name, operation.name
+                            ));
+                        }
+                    }
+                    _ => {}
+                }
             }
         }
 
@@ -6977,6 +7124,129 @@ fn render(c: &mut Criterion) {
                 .as_ref()
                 .and_then(|gate| gate.paired_with.as_deref()),
             Some("render text at 150 dpi")
+        );
+    }
+
+    // ---- operations built apart ----------------------------------------------
+
+    /// An agreeing tree whose shading is built apart with `faces`: the facade
+    /// declares the feature, its file declares the operation under it, the
+    /// harness knows it and its list entry names it.
+    fn built_apart() -> Tree {
+        let mut tree = Tree::agreeing();
+        tree.manifest = tree.manifest.replace(
+            "[[bench]]\nname = \"open\"",
+            "[features]\ndefault = []\nfaces = []\n\n[[bench]]\nname = \"open\"",
+        );
+        let source = tree.file("render.rs");
+        *source = source.replace(
+            "    group.operation(\n",
+            "    #[cfg(any(feature = \"faces\", tinker_planning_baseline))]\n    \
+             group.operation(\n",
+        );
+        let harness = tree.file("support/mod.rs");
+        harness.push_str("const APART: bool = cfg!(feature = \"faces\");\n");
+        tree.baseline = tree.baseline.replace(
+            "\"per_iteration\": 2176200, \"calls\": 1,\n",
+            "\"per_iteration\": 2176200, \"calls\": 1, \"feature\": \"faces\",\n",
+        );
+        tree
+    }
+
+    /// An operation built apart for a feature is held to it from every side: a
+    /// feature its list names and its file, the facade or the harness does
+    /// not, one the set's own build carries, one its file alone names, and an
+    /// entry whose `feature` names nothing, are each refused, since the set's
+    /// runs would look for an operation no build of theirs holds, or time one
+    /// beside operations the feature changes.
+    #[test]
+    fn an_operation_built_apart_is_held_to_its_feature() {
+        let tree = built_apart();
+        assert_eq!(tree.problems("apart"), Vec::<String>::new());
+        let parsed = groups(&tree.baseline, "x").expect("it parses");
+        assert_eq!(parsed[1].operations[1].feature.as_deref(), Some("faces"));
+        assert_eq!(parsed[1].operations[0].feature, None);
+
+        refuses(
+            "apart-refused",
+            &[
+                (
+                    "a feature the file does not declare the operation under",
+                    |tree| {
+                        *tree = built_apart();
+                        let source = tree.file("render.rs");
+                        *source = source.replace("#[cfg(any(feature = \"faces\", ", "#[cfg(any(");
+                    },
+                    "does not declare it under that feature",
+                ),
+                (
+                    "a feature the list does not name",
+                    |tree| {
+                        *tree = built_apart();
+                        tree.baseline = tree.baseline.replace(" \"feature\": \"faces\",", "");
+                    },
+                    "under `faces`, which the set's own build is without",
+                ),
+                (
+                    "a feature the facade does not declare",
+                    |tree| {
+                        *tree = built_apart();
+                        tree.manifest = tree.manifest.replace("faces = []\n", "");
+                    },
+                    "with `faces`, which crates/tinker-pdf/Cargo.toml does not declare",
+                ),
+                (
+                    "a feature the harness does not know",
+                    |tree| {
+                        *tree = built_apart();
+                        *tree.file("support/mod.rs") = "//! What the group files share.\n".into();
+                    },
+                    "does not know the feature",
+                ),
+                (
+                    "a feature the set's own build carries",
+                    |tree| {
+                        *tree = built_apart();
+                        tree.manifest = tree.manifest.replace("faces", "cjk-fonts");
+                        tree.rename("\"faces\"", "\"cjk-fonts\"");
+                    },
+                    "with `cjk-fonts`, which the set's own build carries",
+                ),
+                (
+                    "a feature that names nothing",
+                    |tree| {
+                        *tree = built_apart();
+                        tree.baseline = tree
+                            .baseline
+                            .replace("\"feature\": \"faces\"", "\"feature\": \"\"");
+                    },
+                    "a `feature` that names none",
+                ),
+            ],
+        );
+    }
+
+    /// The feature over a declaration is the one its own `#[cfg(...)]` names,
+    /// on the line above it, whether the call opens on the line of its literal
+    /// or before it; an attribute over another declaration, or one that names
+    /// no feature, is not its.
+    #[test]
+    fn a_declaration_is_under_the_feature_on_the_line_over_it() {
+        let source = concat!(
+            "    #[cfg(any(feature = \"one\", other))]\n",
+            "    group.operation(\"first\", |op| {});\n",
+            "    group.operation(\"second\", |op| {});\n",
+            "    #[cfg(feature = \"two\")]\n",
+            "    group.operation(\n        \"third\",\n        |op| {},\n    );\n",
+            "    #[cfg(other)]\n",
+            "    group.calibrated(\"fourth\", |op| {});\n",
+        );
+        assert_eq!(
+            declared_under(source),
+            [
+                ("first".to_string(), "one".to_string()),
+                ("third".to_string(), "two".to_string()),
+            ]
         );
     }
 

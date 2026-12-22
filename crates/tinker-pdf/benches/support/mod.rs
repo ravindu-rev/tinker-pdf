@@ -94,6 +94,17 @@
 //! its time ([`Op::iter_batched`]) counts that setup too, since nothing
 //! outside the process can tell its instructions from the routine's.
 //!
+//! # Operations built apart
+//!
+//! The set is built with the facade features `docs/verification.md`, "The
+//! benches", names, each of which changes what no operation but its own does.
+//! An operation that needs one of which that is not so names it in its list
+//! (`feature`), and is built apart: a build carrying the feature runs the
+//! operations that name it and no other, and the set's own build leaves them
+//! out. `fallback-fonts` is one: with the fallback faces on, a page of text in
+//! a font it does not embed, which draws nothing in the set's build, is drawn,
+//! so every render of a book in the standard fonts would time other work.
+//!
 //! # The host
 //!
 //! When it measures a group, the harness writes [`HOST_RECORD`] into the
@@ -356,6 +367,23 @@ fn excluded_here() -> Vec<String> {
     }
 }
 
+/// The facade feature this build carries that a list names an operation built
+/// apart for ([`list::Listed::feature`]), or `None` in the set's own build and
+/// the planning baseline's, whose facade has no such feature.
+const APART: Option<&str> = if cfg!(feature = "fallback-fonts") {
+    Some("fallback-fonts")
+} else {
+    None
+};
+
+/// Whether this build runs the operation `listed`: the set's own build runs
+/// each that names no feature, a build with a feature apart runs those that
+/// name it and no other, and the planning baseline's build, whose arm stands
+/// for each, every one it declares.
+fn runs_here(listed: &list::Listed) -> bool {
+    cfg!(tinker_planning_baseline) || listed.feature.as_deref() == APART
+}
+
 /// One group of the set as its file declares it: criterion's group, flat
 /// sampled, with its list from `baseline.json`; or in count mode the one
 /// operation `TINKER_BENCH_COUNT` names.
@@ -400,6 +428,19 @@ impl<'c> Group<'c> {
                          cannot run"
                     );
                     std::process::exit(2);
+                }
+                if let Some(feature) = APART {
+                    let here = list::committed(id).iter().any(|listed| {
+                        format!("{id}/{}", listed.name) == operation && runs_here(listed)
+                    });
+                    if !here {
+                        eprintln!(
+                            "count-mode: this build carries `{feature}`, under which it runs \
+                             the operations whose list entry names it and no other, and \
+                             {operation} is none of those in the {id} group"
+                        );
+                        std::process::exit(2);
+                    }
                 }
                 Mode::Count {
                     operation,
@@ -466,6 +507,9 @@ impl<'c> Group<'c> {
                             self.id
                         )
                     });
+                if !runs_here(listed) {
+                    return;
+                }
                 let committed =
                     Per::listed(&listed.unit, listed.per_iteration).unwrap_or_else(|| {
                         panic!("{id}: its list gives it the unit `{}`", listed.unit)

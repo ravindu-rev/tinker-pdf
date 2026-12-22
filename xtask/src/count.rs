@@ -18,7 +18,9 @@
 //! target directory of its own, so a CLI operation runs its own side's
 //! `tpdf`; the bench binary with each of [`BENCH_FEATURES`] its facade's
 //! manifest declares, as every run of the set is built, so an operation a
-//! feature brings is in its group's binary on a side that has the feature. Each operation then runs in count mode under cachegrind
+//! feature brings is in its group's binary on a side that has the feature, and
+//! an operation its list builds apart in a second binary with the feature it
+//! names. Each operation then runs in count mode under cachegrind
 //! ([`COUNTER`]) at one iteration and at two, on each side. Every process is
 //! traced, so a CLI operation's `tpdf` children count with the bench, and
 //! each writes its own log; a run's count is the sum of its logs' `I refs`,
@@ -48,6 +50,7 @@
 //! their builds stay under [`WORK_DIR`], so the next part of one pair builds
 //! nothing again.
 
+use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -516,6 +519,10 @@ fn lists(dir: &Path, side: &str) -> Result<Vec<Group>, String> {
 /// render group's two CJK operations draw through and which no other
 /// operation's input asks for. A side from before a feature was declared
 /// builds without it, and its lists hold no operation that needs it.
+///
+/// An operation that needs a feature under which others would do other work
+/// names it in its list ([`Listed::feature`]) and is counted in a build apart,
+/// with that feature beside these ([`Side::binary`]).
 pub const BENCH_FEATURES: &[&str] = &["hyphenation", "cjk-fonts"];
 
 /// The facade's manifest, from a checkout's root.
@@ -531,30 +538,73 @@ const TPDF_MANIFEST: &str = "tools/tpdf/Cargo.toml";
 /// anywhere else — a dependency's own feature list — declares nothing.
 #[must_use]
 pub fn declared_bench_features(manifest: &str) -> Vec<&'static str> {
-    let mut declared: Vec<&str> = Vec::new();
-    let mut in_features = false;
-    for line in manifest.lines().map(str::trim) {
-        if line.starts_with('[') {
-            in_features = line == "[features]";
-        } else if in_features {
-            if let Some((key, _)) = line.split_once('=') {
-                declared.push(key.trim().trim_matches('"'));
-            }
-        }
-    }
+    let declared = bench::declared_features(manifest);
     BENCH_FEATURES
         .iter()
         .copied()
-        .filter(|feature| declared.contains(feature))
+        .filter(|feature| declared.iter().any(|name| name == feature))
         .collect()
+}
+
+/// The features a side's bench binary is built with, for the set's own
+/// operations or, `apart`, for those built apart for a feature: each of
+/// [`BENCH_FEATURES`] its facade's `manifest` declares, and `apart` after
+/// them.
+#[must_use]
+pub fn build_features(manifest: &str, apart: Option<&str>) -> Vec<String> {
+    declared_bench_features(manifest)
+        .into_iter()
+        .chain(apart)
+        .map(str::to_string)
+        .collect()
+}
+
+/// One side of a pair: its checkout, and the bench binaries of the group
+/// counted it has built, one for the set's own operations and one for each
+/// feature an operation is built apart for, each at the first operation that
+/// needs it.
+struct Side<'a> {
+    which: &'static str,
+    dir: &'a Path,
+    group: &'a str,
+    built: BTreeMap<Option<String>, PathBuf>,
+}
+
+impl<'a> Side<'a> {
+    fn new(which: &'static str, dir: &'a Path, group: &'a str) -> Side<'a> {
+        Side {
+            which,
+            dir,
+            group,
+            built: BTreeMap::new(),
+        }
+    }
+
+    /// The binary `listed` is counted in, built now where no operation before
+    /// it needed one: the set's, or the one with the feature its list names.
+    fn binary(&mut self, root: &Path, listed: &Listed) -> Result<PathBuf, String> {
+        if let Some(built) = self.built.get(&listed.feature) {
+            return Ok(built.clone());
+        }
+        let apart = listed.feature.as_deref();
+        println!(
+            "bench-count: building the {} in {}{}",
+            self.which,
+            under(root, self.dir),
+            apart.map_or(String::new(), |feature| format!(" with `{feature}`"))
+        );
+        let binary = build(self.dir, self.group, apart)?;
+        self.built.insert(listed.feature.clone(), binary.clone());
+        Ok(binary)
+    }
 }
 
 /// The release `tpdf` and the group's release bench binary, built in the
 /// checkout at `dir` into its own target directory, so the CLI operations
-/// run the `tpdf` beside the bench, the bench with the [`BENCH_FEATURES`] the
-/// checkout's facade declares and `tpdf` with those its own manifest
+/// run the `tpdf` beside the bench, the bench with [`build_features`] of the
+/// checkout's facade and `tpdf` with the [`BENCH_FEATURES`] its own manifest
 /// declares: the bench binary's path.
-fn build(dir: &Path, group: &str) -> Result<PathBuf, String> {
+fn build(dir: &Path, group: &str, apart: Option<&str>) -> Result<PathBuf, String> {
     let target = dir.join("target");
     let cargo = |args: &[&str]| {
         let mut command = Command::new(env!("CARGO"));
@@ -584,7 +634,7 @@ fn build(dir: &Path, group: &str) -> Result<PathBuf, String> {
     }
     let manifest = std::fs::read_to_string(dir.join(FACADE_MANIFEST))
         .map_err(|error| format!("{}: {error}", dir.join(FACADE_MANIFEST).display()))?;
-    let features = declared_bench_features(&manifest).join(",");
+    let features = build_features(&manifest, apart).join(",");
     let mut bench = vec![
         "bench",
         "-p",
@@ -735,27 +785,14 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
     let base_lists = lists(&base_dir, "base")?;
     let base_group = base_lists.iter().find(|listed| listed.name == group.name);
 
-    println!(
-        "bench-count: building the head in {}",
-        under(root, &head_dir)
-    );
-    let head_binary = build(&head_dir, &group.name)?;
-    let base_binary = match base_group {
-        Some(_) => {
-            println!(
-                "bench-count: building the base in {}",
-                under(root, &base_dir)
-            );
-            Some(build(&base_dir, &group.name)?)
-        }
-        None => {
-            println!(
-                "bench-count: the base lists no `{}` group, so each operation is new at the head",
-                group.name
-            );
-            None
-        }
-    };
+    if base_group.is_none() {
+        println!(
+            "bench-count: the base lists no `{}` group, so each operation is new at the head",
+            group.name
+        );
+    }
+    let mut head_side = Side::new("head", &head_dir, &group.name);
+    let mut base_side = Side::new("base", &base_dir, &group.name);
 
     let logs = root.join(WORK_DIR).join("logs").join(match asked.part {
         Some((k, n)) => format!("{}-{k}-of-{n}", group.name),
@@ -774,11 +811,13 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
     let mut new = 0usize;
     for listed in &mine {
         let id = group.id(&listed.name);
-        let base_counted = match (at_base(base_group, &listed.name), &base_binary) {
-            (Some(at), Some(binary)) => {
-                Some(warm(binary, &base_dir, &logs.join("base"), &id, at.calls)?)
+        let head_binary = head_side.binary(root, listed)?;
+        let base_counted = match at_base(base_group, &listed.name) {
+            Some(at) => {
+                let binary = base_side.binary(root, at)?;
+                Some(warm(&binary, &base_dir, &logs.join("base"), &id, at.calls)?)
             }
-            _ => None,
+            None => None,
         };
         let head_counted = warm(
             &head_binary,
@@ -1096,5 +1135,38 @@ hyphenation = []
         let child = std::fs::read_to_string(crate::repo_root().join(TPDF_MANIFEST))
             .expect("tpdf's manifest");
         assert_eq!(declared_bench_features(&child), ["cjk-fonts"]);
+    }
+
+    /// An operation its list builds apart is counted in a binary with its
+    /// feature beside the set's, and every other in the set's: so a side whose
+    /// facade is from before the set's features builds with its own alone. The
+    /// committed lists build one apart, with a feature the set's build is
+    /// without.
+    #[test]
+    fn an_operation_built_apart_is_counted_with_its_feature() {
+        let declares = "[features]\nhyphenation = []\ncjk-fonts = []\nfaces = []\n";
+        assert_eq!(build_features(declares, None), BENCH_FEATURES);
+        assert_eq!(
+            build_features(declares, Some("faces")),
+            ["hyphenation", "cjk-fonts", "faces"]
+        );
+        let before = "[features]\nfaces = []\n";
+        assert_eq!(build_features(before, Some("faces")), ["faces"]);
+        let text = std::fs::read_to_string(crate::repo_root().join(bench::BASELINE_PATH))
+            .expect("the committed lists");
+        let groups = bench::groups(&text, bench::BASELINE_PATH).expect("they parse");
+        let apart: Vec<(&str, &str)> = groups
+            .iter()
+            .flat_map(|group| &group.operations)
+            .filter_map(|listed| Some((listed.name.as_str(), listed.feature.as_deref()?)))
+            .collect();
+        assert_eq!(
+            apart,
+            [(
+                "open and paginate a book of every fallback script",
+                "fallback-fonts"
+            )]
+        );
+        assert!(!BENCH_FEATURES.contains(&"fallback-fonts"));
     }
 }

@@ -902,9 +902,16 @@ reported ones.
    with the features, on Linux, Windows and `wasm32-wasip1`.
 8. **FT-02.8: the profiles.** Exit: a local MS-06 footprint check with a row
    per feature at its committed figure, the default profile's unchanged.
-9. **FT-02.9: the speed row.** Exit: `xtask/src/bench.rs`
-   `the_committed_baseline_agrees_with_the_tree` with the layout group's
-   operation over every covered script's sample, and its time reported.
+9. **FT-02.9: the speed row.** `open and paginate a book of every fallback
+   script` in MS-04's layout group: a book of a sample of every script the
+   faces serve, opened and paginated, under `fallback-fonts`. The faces change
+   what other operations of the set draw — the committed books set in the
+   standard fonts, whose text no face of the set's build draws — so the
+   operation is built apart from them (`docs/verification.md`, "One operation
+   is built apart"). Exit: `xtask/src/bench.rs`
+   `the_committed_baseline_agrees_with_the_tree` with the operation and
+   `an_operation_built_apart_is_held_to_its_feature`, and `bench_inputs.rs`'s
+   `the_scripts_book_is_drawn_in_the_fallback_faces`.
 
 ### Risks
 

@@ -31,7 +31,7 @@ recorded in the roadmap row it closes:
 | The fingerprints on `wasm32-wasip1` | the roster's tests with `--target wasm32-wasip1`, each by name, wasmtime as the runner granted the test's manifest directory and, for the facade's, the JPX decoder's fixtures beside it, under the paths the build spells them ([CONTRIBUTING.md](../CONTRIBUTING.md)), and `determinism.rs` again with `--features hyphenation` |
 | Native against wasm, over fuzz corpora | `wasm_parity.rs` natively, then on `wasm32-wasip1` under wasmtime granted the same documents and held to the native list ("Native against wasm") |
 | The corpora | `cargo xtask corpus-fetch`, then `cargo xtask corpus-run --check` |
-| The benches | `cargo build --release -p tpdf --features cjk-fonts`, `cargo bench -p tinker-pdf --features hyphenation,cjk-fonts`, then `cargo xtask bench-check --machine NAME` |
+| The benches | `cargo build --release -p tpdf --features cjk-fonts`, `cargo bench -p tinker-pdf --features hyphenation,cjk-fonts`, `cargo bench -p tinker-pdf --features hyphenation,cjk-fonts,fallback-fonts --bench layout` for the operation built apart, then `cargo xtask bench-check --machine NAME` |
 | The benches on `wasm32-wasip1` | the set built plain and with `+simd128` and run under wasmtime beside a native run, each leg into its own tree ("The wasm legs") |
 | Instruction counts, on Linux | `cargo xtask bench-count --group NAME`, a group or a part of one at a time, with valgrind installed |
 | Peak memory, on Linux | `cargo test --release -p tinker-pdf --test peak_memory -- --ignored`, in both builds |
@@ -1288,6 +1288,28 @@ cjk-fonts`. Every run held to the whole set — the wasm legs, the paired run,
 the counts — builds with both, `cargo xtask bench-count` on each side whose
 manifests declare them.
 
+**One operation is built apart.** The layout group's `open and paginate a book
+of every fallback script` needs the faces `fallback-fonts` carries, and those
+do change what others do: with them on, text in a font a document does not
+embed, which the set's build draws nothing for, is drawn, so the committed
+books in the standard fonts would each time other work. So its entry in
+`baseline.json` names the feature, `feature`, and it is built apart: the set's
+own build leaves it out, and a build with `fallback-fonts` beside the set's
+features runs it and no other operation, whichever group's file is asked for
+(`benches/support/mod.rs`, "Operations built apart"). A run held to the whole
+set is therefore two commands, the second adding its estimates to the tree the
+first wrote:
+
+```sh
+cargo bench -p tinker-pdf --features hyphenation,cjk-fonts
+cargo bench -p tinker-pdf --features hyphenation,cjk-fonts,fallback-fonts --bench layout
+```
+
+`cargo xtask bench-count` builds a second binary on each side for it. `cargo
+xtask baseline` holds each such entry to its feature: the facade declares it,
+the set's own build is without it, the operation's file declares the operation
+under it, and the harness knows it.
+
 Twenty-eight operations time `tpdf` itself: those tier P marks CLI — the
 render group's eight quarter-size pages to PNG on 1 and 4 jobs among them —
 and the `threads` group's four, which time the CLI's page walk,
@@ -1377,7 +1399,9 @@ parent unless named, so a change is counted against its parent. Each side is
 checked out as a detached worktree of the repository under
 `target/bench-count/<commit>` and builds its release `tpdf` and the group's
 release bench binary there, into a target directory of its own, so a CLI
-operation runs its own side's `tpdf`. The checkouts and their builds stay, so
+operation runs its own side's `tpdf`; an operation built apart is counted in a
+second bench binary, built with its feature when it is reached. The checkouts
+and their builds stay, so
 the next part of one pair builds nothing again, and `git worktree remove`
 takes one out; a directory there that is not its commit's checkout is
 refused, and so is a checkout whose bench harness has no count mode, before
@@ -1828,6 +1852,7 @@ local run's own commands.
 export TINKER_BENCH_FIXTURES="$(mktemp -d)"
 cargo build -p tpdf --features cjk-fonts
 cargo test -p tinker-pdf --benches --features hyphenation,cjk-fonts
+cargo test -p tinker-pdf --bench layout --features hyphenation,cjk-fonts,fallback-fonts
 git worktree add --detach ../planning 61adcde
 rm -r ../planning/crates/tinker-pdf/benches
 cp -r crates/tinker-pdf/benches ../planning/crates/tinker-pdf/benches
@@ -1846,11 +1871,13 @@ every operation with a side on it once, beside a debug `tpdf`, on those
 bytes, and writes none of its own. A timed run builds both with
 `--release`. The head builds with `--features hyphenation,cjk-fonts`, which
 the layout group's hyphenated book and the render group's CJK page need, as
-every run of the set does, and its `tpdf` with `cjk-fonts`; the planning
-baseline declares neither feature and builds without them. Its `cfg` takes
-the hyphenated book in, laying it out as that revision does, with no word
-broken; the CJK page's two operations have no side there, so the head's
-are reported and not judged.
+every run of the set does, and its `tpdf` with `cjk-fonts`; and its layout
+group a second time with `fallback-fonts` beside them, for the operation built
+apart. The planning baseline declares none of the three and builds without
+them. Its `cfg` takes in the hyphenated book, laying it out as that revision
+does, with no word broken, and the book of every fallback script, drawing what
+that revision's fonts cover of it; the CJK page's two operations have no side
+there, so the head's are reported and not judged.
 
 **A pinned machine names its host.** An entry for one host held still
 carries `cpu`, that host's `/proc/cpuinfo` model name, and `held`, the
@@ -1933,8 +1960,11 @@ CARGO_TARGET_WASM32_WASIP1_RUNNER="wasmtime run $grant \
   cargo bench -p tinker-pdf --features hyphenation,cjk-fonts --target wasm32-wasip1
 ```
 
-The `+simd128` leg builds into a target directory of its own, so neither
-leg's build is redone for the other's flags. A leg's tree is the set less the
+Each of the three `cargo bench` lines is run again, under the same variables,
+with `--features hyphenation,cjk-fonts,fallback-fonts --bench layout` in place
+of its features, for the operation built apart, whose estimates join that
+leg's tree. The `+simd128` leg builds into a target directory of its own, so
+neither leg's build is redone for the other's flags. A leg's tree is the set less the
 exclusions, whole: a tree short of an operation the list does not exclude is
 refused by that operation, and so is one that holds an excluded operation's
 estimate, which no wasm build times, so the tree holds another run's.

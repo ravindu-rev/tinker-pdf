@@ -1189,6 +1189,7 @@ target computes the same bytes) and through the tree's own writers elsewhere.
 | `tiling(fills)` | one tiling pattern (`add_tiling_pattern`, `build.rs:6276`) filling an A4 page in one rectangle, or in 50 strips that together cover what the one covers | the builder | "a page filled by one tiling pattern 50 times / once" |
 | `annotated(base)` | `base` with one 100×100 pt square annotation on its first page, appearance included (`DocumentEditor::add_annotation`, `crates/tinker-pdf-cos/src/edit/annotations.rs:214`; `annot::square`, `edit/annot.rs:84`) | the editor | "a changed 100×100 pt annotation", "a 1 000-page file", "a 10-page one" |
 | `book(chapters)` | an EPUB of a heading and one paragraph of about 600 characters a chapter, each chapter a page at the default box, Liberation Serif embedded through `@font-face` in the one stylesheet every chapter links so its glyphs are drawn in both builds | `tests/epub_support`'s OCF writer (`crates/tinker-pdf/tests/epub_support/mod.rs:543`), by path | "a generated 30-chapter book", "10 chapters" |
+| `scripts_book()` | an EPUB of one chapter with a paragraph for every script the fallback script faces serve, 159 of them, each the script's first sixteen letters in code point order that one of the faces maps, in words of four | `inputs.rs`, from the faces' own `cmap`s and the shape crate's script and letter tables, over `tests/epub_support`'s OCF writer; the planning baseline's build reads the head's bytes | — (FT-02.9's lookup) |
 | `html_report()`, `markdown()` | 20 pages each at the default page box. The report is 20 sections, each a heading, two paragraphs and a ruled table of six rows on a page of its own; the Markdown is 20 sections, each a heading, three paragraphs and a list of five items, in one flow, CommonMark having no table | `FromHtml` (`crates/tinker-pdf/src/html.rs:181`); CommonMark for `Document::open_markdown` (`crates/tinker-pdf/src/lib.rs:1472`) | "a generated 20-page HTML report / 20-page Markdown document" |
 | `message()` | 10 000 000 seeded bytes, and their RSA-2048 PKCS #1 v1.5 signature made in the bench with `pss-vect.txt`'s Example 10 key (`crates/tinker-pdf-crypto/tests/data/pkcs1/pss-vect.txt`) through `Modulus::pow` (`crates/tinker-pdf-crypto/src/bignum.rs:468`) | `inputs.rs` | "over 10 MB" |
 | `colour_face()`, `colour_lines()` | a TrueType face whose 26 capitals are each a `COLR` version 1 graph of three layers — a disc under a radial gradient, two eyes in a solid of the brown at one or three quarters, a mouth under a linear gradient — over a `CPAL` of eight entries, and their outlines the discs; and 25 lines of 21 of them, the `j`th of line `k` the `(7k + 11j) mod 26`th | `inputs.rs`, by integer formula | — (FT-06.17a's page of colour glyphs) |
@@ -1520,6 +1521,7 @@ container's synthesised PDF is `doc.cos().bytes()`
 | `layout/open and paginate the 10-chapter book` | pages · 2 × its count | `book(10)` | the relation's other side | ×2 | built |
 | `layout/render the 10-chapter book at 72 dpi` | pages · its count | `book(10)` | the relation's other side; 33 at 300 pages/s | in | built |
 | `layout/open and paginate the 10-chapter hyphenated book` | pages · 2 × its count | `hyphenated_book(10)`: `book`'s shape in British English, its paragraphs long words set in `hyphens: auto`, under the `hyphenation` feature | not in tier P's table; floor 1, the planning baseline paginating the same book unhyphenated | untimed | built |
+| `layout/open and paginate a book of every fallback script` | pages · its count | `scripts_book()`: every script a fallback face serves, each paragraph drawn in the face the lookup gives its script, the face embedded and cut to its letters (FT-02.9, [fallback faces](fallback-faces.md)); under the `fallback-fonts` feature, so built apart from the set (`docs/verification.md`, "One operation is built apart"); held before it is timed to count no character without a glyph and to embed more than 150 faces; the planning baseline, which carries none, opens the same book and draws what its own fonts cover | not in tier P's table; floor 1; a target is the owner's (H-77) | untimed | built |
 | `layout/the 20-page HTML report to PDF` | pages · 3 × 20 | `html_report()`, laid out and finished | not measured → ≤ 60; calibrated | ×3 | built |
 | `layout/the 20-page Markdown document to PDF` | pages · 3 × 20 | `markdown()` | not measured → ≤ 50; calibrated | ×3 | built |
 | `layout/open each SVG fixture, render page 1` | pages · 4 × 17 | every committed `.svg`, its first page at 72 dpi | not measured; relation ≤ 1.5 × its synthesised PDF | ×4 | built |
@@ -1785,7 +1787,11 @@ and its list cannot drift apart unseen on any machine. The planning
 baseline's build holds nothing to the list, since its own engine computes
 what its operations declare and the list is the head's. An operation the owner names outside the
 window carries `"outside_window"`, its reason, which `bench-check --sizes`
-reports instead of failing; the set names none. A machine entry carries `"unmeasured"`, the ids it has no figure
+reports instead of failing; the set names none. An operation that needs a
+facade feature under which others of the set would do other work carries
+`"feature"`, the feature: it is built apart, in a build that runs the
+operations naming that feature and no other
+(`docs/verification.md`, "One operation is built apart"). A machine entry carries `"unmeasured"`, the ids it has no figure
 for, ahead of its `"operations"`, so a hole is named and never silent. The
 reader cuts the file at `"machines"` first, so no list entry can fall into a
 machine's chunk. MS-02.3 adds each operation's
@@ -1794,8 +1800,11 @@ gate beside its unit, in the same list.
 `cargo xtask baseline` then holds three things to each other: each
 `[[bench]]`, its group file's names and its list; and it refuses a name
 criterion would rewrite, a unit outside the
-five, a `per_iteration` or `calls` under one, and a machine entry naming an
-operation as both measured and unmeasured.
+five, a `per_iteration` or `calls` under one, a machine entry naming an
+operation as both measured and unmeasured, and a `feature` the facade does
+not declare, the set's own build carries, the group file does not declare
+the operation under or the harness does not know, as it does a declaration
+under a feature the set's build is without whose entry names none.
 
 #### Sampling, and a run's length
 

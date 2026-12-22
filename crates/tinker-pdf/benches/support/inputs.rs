@@ -2687,6 +2687,115 @@ pub fn hyphenated_book(chapters: usize) -> Vec<u8> {
     ocf_zip(&entries, &directory)
 }
 
+/// How many of a script's letters its sample in [`scripts_book`] holds.
+pub const SCRIPT_LETTERS: usize = 16;
+
+/// A sample of every script a fallback face the build carries serves: the
+/// first [`SCRIPT_LETTERS`] letters of the script, in code point order, that
+/// one of the script groups' faces maps — of its characters but marks, for a
+/// script with no letter, SignWriting — each past U+00FF, where the standard
+/// 14's encoding draws none. By the scripts' ISO 15924 codes, in order.
+#[cfg(feature = "fallback-fonts")]
+pub fn script_samples() -> Vec<([u8; 4], String)> {
+    use std::collections::{BTreeMap, BTreeSet};
+    use tinker_pdf_font::bundled::{fallback_face, fallback_faces};
+    use tinker_pdf_shape::unicode::{
+        general_class, letter_case, mark_category, script, GeneralClass, Script,
+    };
+
+    let mut letters: BTreeMap<[u8; 4], BTreeSet<char>> = BTreeMap::new();
+    let mut others: BTreeMap<[u8; 4], BTreeSet<char>> = BTreeMap::new();
+    for face in fallback_faces().filter(|face| face.group.starts_with("fallback-scripts")) {
+        let program = fallback_face(face.family).expect("a face the build carries");
+        let face = Sfnt::parse(&program).expect("a carried face parses");
+        for (c, glyph) in face.char_map() {
+            let of = script(c);
+            let drawn = glyph != 0 && u32::from(c) > 0xFF && mark_category(c).is_none();
+            if !drawn || matches!(of, Script::Common | Script::Inherited | Script::Unknown) {
+                continue;
+            }
+            let letter = letter_case(c).is_some() || general_class(c) == Some(GeneralClass::Lo);
+            let held = if letter { &mut letters } else { &mut others };
+            held.entry(of.iso15924()).or_default().insert(c);
+        }
+    }
+    for (code, characters) in others {
+        letters.entry(code).or_insert(characters);
+    }
+    letters
+        .into_iter()
+        .map(|(code, held)| (code, held.into_iter().take(SCRIPT_LETTERS).collect()))
+        .collect()
+}
+
+/// A book of one chapter holding [`script_samples`], a paragraph a script,
+/// its letters in words of four, in the standard serif: a document whose
+/// every line the fallback lookup finds a face for.
+#[cfg(feature = "fallback-fonts")]
+pub fn scripts_book() -> Vec<u8> {
+    paragraphs_book(script_samples().into_iter().map(|(_, sample)| sample))
+}
+
+/// The same book on the planning baseline, which carries no fallback face to
+/// read a script's letters from: the three scripts' words this file holds in
+/// their place. A paired run reads the head's bytes from the store in this
+/// one's place.
+#[cfg(tinker_planning_baseline)]
+pub fn scripts_book() -> Vec<u8> {
+    paragraphs_book(
+        [
+            arabic_paragraph(),
+            devanagari_paragraph(),
+            kannada_paragraph(),
+        ]
+        .into_iter(),
+    )
+}
+
+/// A book of one chapter whose paragraphs are `samples`, each cut into words
+/// of four characters where it holds no space.
+#[cfg(any(feature = "fallback-fonts", tinker_planning_baseline))]
+fn paragraphs_book(samples: impl Iterator<Item = String>) -> Vec<u8> {
+    let body: String = samples
+        .map(|sample| {
+            let words: Vec<String> = if sample.contains(' ') {
+                vec![sample]
+            } else {
+                let characters: Vec<char> = sample.chars().collect();
+                characters.chunks(4).map(String::from_iter).collect()
+            };
+            format!("<p>{}</p>", words.join(" "))
+        })
+        .collect();
+    let package = concat!(
+        r#"<?xml version="1.0" encoding="utf-8"?>"#,
+        r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="pub-id">"#,
+        r#"<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">"#,
+        r#"<dc:identifier id="pub-id">urn:uuid:1f0c2c1e-0000-4000-8000-0000000000b2</dc:identifier>"#,
+        r#"<dc:title>A Book of Every Script</dc:title>"#,
+        r#"<dc:language>en</dc:language>"#,
+        r#"</metadata><manifest>"#,
+        r#"<item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/>"#,
+        r#"</manifest><spine><itemref idref="c1"/></spine></package>"#
+    );
+    let xhtml = format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="utf-8"?>"#,
+            r#"<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en"><head>"#,
+            r#"<title>Every Script</title></head><body>{body}</body></html>"#
+        ),
+        body = body
+    );
+    let entries = vec![
+        OcfEntry::stored("mimetype", OCF_MEDIA_TYPE),
+        OcfEntry::deflated("META-INF/container.xml", CONTAINER_XML.as_bytes()),
+        OcfEntry::deflated("EPUB/content.opf", package.as_bytes()),
+        OcfEntry::deflated("EPUB/c1.xhtml", xhtml.as_bytes()),
+    ];
+    let directory: Vec<usize> = (0..entries.len()).collect();
+    ocf_zip(&entries, &directory)
+}
+
 /// How many sections [`html_report`] and [`markdown`] hold: what lays out
 /// into their 20 pages at the default box.
 const REPORT_SECTIONS: usize = 20;

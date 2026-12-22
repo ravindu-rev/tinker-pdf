@@ -26,6 +26,10 @@ pub struct Listed {
     pub unit: String,
     /// How much of its unit one iteration processes, every call included.
     pub per_iteration: u64,
+    /// The facade feature it is built with beside the set's own, in a build
+    /// apart from the set's, because under it the set's other operations
+    /// would do other work; `None` for an operation of the set's own build.
+    pub feature: Option<String>,
 }
 
 /// The group `group`'s list, as the committed `benches/baseline.json` holds
@@ -108,6 +112,10 @@ pub fn list(text: &str, group: &str) -> Result<Vec<Listed>, String> {
                         "the `{group}` list's entry {at} has a `per_iteration` that is no count"
                     )
                 })?,
+                feature: operation
+                    .get("feature")
+                    .map(|_| text("feature"))
+                    .transpose()?,
             })
         })
         .collect()

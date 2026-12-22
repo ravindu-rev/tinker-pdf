@@ -288,7 +288,8 @@ const LISTS: &str = r#"{
   "groups": [
     { "group": "open", "operations": [
         { "name": "open the AES-256 file", "unit": "none",
-          "per_iteration": 6, "calls": 6, "gate": { "floor": 1 } },
+          "per_iteration": 6, "calls": 6, "feature": "one-of-its-own",
+          "gate": { "floor": 1 } },
         { "name": "open a 3-page document", "unit": "bytes",
           "per_iteration": 10985, "calls": 1,
           "gate": { "held": true, "relations": [ { "to": "x", "at_most": 3.6e0 } ] },
@@ -308,11 +309,13 @@ fn a_list_is_read_by_its_group_whatever_surrounds_it() {
                 name: "open the AES-256 file".to_string(),
                 unit: "none".to_string(),
                 per_iteration: 6,
+                feature: Some("one-of-its-own".to_string()),
             },
             list::Listed {
                 name: "open a 3-page document".to_string(),
                 unit: "bytes".to_string(),
                 per_iteration: 10985,
+                feature: None,
             },
         ])
     );
@@ -329,6 +332,10 @@ fn a_list_the_reader_cannot_read_is_refused_by_what_is_wrong() {
     assert!(refused(&LISTS.replace("10985", "10985.5"), "open").contains("no count"));
     assert!(refused(&LISTS.replace("\"unit\": \"bytes\",", ""), "open").contains("no `unit`"));
     assert!(refused(&LISTS.replace("\"x\"]", "\"x\""), "open").contains("in an array"));
+    assert!(
+        refused(&LISTS.replace("\"one-of-its-own\"", "true"), "open")
+            .contains("a `feature` that is no string")
+    );
     assert!(refused(&LISTS[..LISTS.len() / 2], "open").contains("at byte"));
 }
 
@@ -1068,6 +1075,49 @@ fn the_sans_text_page_is_hinted_at_72_dpi_where_the_text_page_is_not() {
         "Liberation Sans is hinted at 9 pixels an em, and its page did not move"
     );
     assert_eq!(sans, text, "one text in two faces");
+}
+
+/// The book the layout group opens through the fallback faces holds a sample
+/// of every script they serve, and each is drawn in one of them: the document
+/// it opens to counts no character without a glyph or a code, embeds a face
+/// for nearly every sample, and draws with nothing to report.
+#[cfg(feature = "fallback-fonts")]
+#[test]
+fn the_scripts_book_is_drawn_in_the_fallback_faces() {
+    use tinker_pdf::{Document, OpenOptions};
+
+    let samples = inputs::script_samples();
+    assert!(samples.len() > 150, "{} scripts", samples.len());
+    for (code, sample) in &samples {
+        let letters = sample.chars().count();
+        assert!(
+            (1..=inputs::SCRIPT_LETTERS).contains(&letters),
+            "{}: {letters} letters",
+            String::from_utf8_lossy(code)
+        );
+    }
+    let doc = Document::open_with(inputs::scripts_book(), &OpenOptions::at_page(432.0, 648.0))
+        .expect("the book opens");
+    let warnings = doc.archive().expect("a synthesised document").warnings();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let embedded = doc
+        .fonts()
+        .iter()
+        .filter(|font| font.program.is_some())
+        .count();
+    assert!(embedded > 150, "{embedded} faces embedded");
+    let drawn: String = doc
+        .pages()
+        .iter()
+        .map(|page| page.text().plain_text())
+        .collect();
+    let read = |text: &str| -> usize { text.chars().filter(|c| !c.is_whitespace()).count() };
+    let written: usize = samples.iter().map(|(_, sample)| read(sample)).sum();
+    assert_eq!(read(&drawn), written, "every letter of it is on a page");
+    for page in doc.pages() {
+        let drawn = page.render(&RenderOptions::at_dpi(72.0));
+        assert!(drawn.warnings.is_empty(), "{:?}", drawn.warnings);
+    }
 }
 
 /// The page whose images the encode group writes as files holds one of each

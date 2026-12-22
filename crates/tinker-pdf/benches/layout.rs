@@ -34,6 +34,12 @@
 //! (`docs/verification.md`, "The benches") and a build without it leaves that
 //! operation out; the planning baseline, which has no `hyphens: auto`, lays the
 //! same book out without breaking a word in its place.
+//!
+//! The book of every fallback script (FT-02.9) needs the faces `fallback-fonts`
+//! carries, and is built apart (`support/mod.rs`, "Operations built apart"): a
+//! build with that feature runs it and no other operation of the set, since
+//! under it the committed books' text in the standard fonts, which no face
+//! draws in the set's build, is drawn.
 
 mod support;
 
@@ -323,6 +329,27 @@ fn hyphenated(chapters: usize) -> (Arc<[u8]>, Document) {
         );
     }
     (bytes, doc)
+}
+
+/// The book of every script a fallback face serves ([`inputs::scripts_book`]),
+/// asserted, where the build carries the faces, to draw every letter of it in
+/// one: nothing counted without a glyph, and a face embedded for nearly every
+/// script. Its bytes and its page count.
+#[cfg(any(feature = "fallback-fonts", tinker_planning_baseline))]
+fn scripts() -> (Arc<[u8]>, u64) {
+    let bytes: Arc<[u8]> = inputs::store()
+        .bytes("scripts-book.epub", inputs::scripts_book)
+        .into();
+    let doc = Document::open_with(Arc::clone(&bytes), &at_box()).expect("the book opens");
+    #[cfg(not(tinker_planning_baseline))]
+    {
+        let warnings = doc.archive().expect("a synthesised document").warnings();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let fonts = doc.fonts();
+        let embedded = fonts.iter().filter(|font| font.program.is_some()).count();
+        assert!(embedded > 150, "{embedded} faces embedded");
+    }
+    (bytes, u64::from(doc.page_count()))
 }
 
 /// [`open_and_render`] `calls` times an iteration, a page a fixture a call.
@@ -655,6 +682,26 @@ fn layout(c: &mut Criterion) {
                         .page_count(),
                 );
             }
+        });
+    });
+
+    // A book of a sample of every script a fallback face serves (FT-02.9),
+    // each paragraph drawn in the face the lookup gives its script, embedded
+    // and cut to its letters. It needs the faces, under which the books above
+    // set in the standard fonts would draw text the set's build leaves
+    // undrawn, so its list builds it apart, with `fallback-fonts`. The
+    // planning baseline, which has no fallback face, opens the same book and
+    // draws what its own fonts cover of it.
+    #[cfg(any(feature = "fallback-fonts", tinker_planning_baseline))]
+    group.operation("open and paginate a book of every fallback script", |op| {
+        let (bytes, pages) = scripts();
+        op.per(Per::Pages(pages));
+        op.iter(move || {
+            black_box(
+                Document::open_with(Arc::clone(&bytes), &at_box())
+                    .expect("it opens")
+                    .page_count(),
+            )
         });
     });
 
