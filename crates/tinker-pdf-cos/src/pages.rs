@@ -882,22 +882,13 @@ fn descend(doc: &CosDocument, index: u32, work: Option<&Work>) -> Descent {
 /// does, and producers write the array as an object of its own too.
 #[must_use]
 pub fn contents(doc: &CosDocument, page: &Page) -> Vec<ObjRef> {
-    contents_counted(doc, page, None)
-}
-
-/// [`contents`], counting what it reads into `work` when the operation is
-/// counting.
-fn contents_counted(doc: &CosDocument, page: &Page, work: Option<&Work>) -> Vec<ObjRef> {
     let Ok(object) = doc.get(page.reference) else {
         return Vec::new();
     };
     let entry = object.as_dict().and_then(|dict| dict.get(Name::CONTENTS));
     named_contents(entry, |named| {
-        let read = match work {
-            Some(work) => doc.get_counted(named, work),
-            None => doc.get(named),
-        };
-        read.ok().map(|object| ContentsEntry::of(&object))
+        let read = doc.get(named).ok()?;
+        Some(ContentsEntry::of(&read))
     })
 }
 
@@ -975,18 +966,18 @@ pub struct Contents {
 /// in the bytes.
 #[must_use]
 pub fn joined_contents(doc: &CosDocument, page: &Page, work: Option<&Work>) -> Contents {
-    let mut contents = Contents::default();
-    for part in contents_counted(doc, page, work) {
+    let mut joined = Contents::default();
+    for part in contents(doc, page) {
         let span = doc.stream_decoded_counted(part, work).ok().map(|bytes| {
-            let start = contents.bytes.len();
-            contents.bytes.extend_from_slice(&bytes);
-            let end = contents.bytes.len();
-            contents.bytes.push(b'\n');
+            let start = joined.bytes.len();
+            joined.bytes.extend_from_slice(&bytes);
+            let end = joined.bytes.len();
+            joined.bytes.push(b'\n');
             start..end
         });
-        contents.parts.push((part, span));
+        joined.parts.push((part, span));
     }
-    contents
+    joined
 }
 
 #[cfg(test)]
