@@ -56,6 +56,7 @@ mod command_stream;
 mod copies;
 mod display;
 mod document_search;
+mod drawers;
 mod embed;
 pub mod epub;
 mod fallback;

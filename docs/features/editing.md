@@ -846,20 +846,24 @@ a copy is itself a different outcome. Placements that cut the same share one
 stream, and a form nothing was cut from is not written at all. The form's
 own object keeps an uncut outcome when there is one, so another page that
 draws it draws it as it was. When every placement cut something, the object
-is left as it was if anything else **draws** the form — another page, a form
-or an annotation appearance there, a Type 3 glyph's procedure anywhere — and
-every placement on the redacted page draws a copy; only when nothing else
-draws it does it take the first placement's outcome, so it is never left in
-the file holding covered text with nothing drawing it. Drawn rather than
-named, because one `/Resources` shared by every page names every form, and
-counting that would leave exactly such a stream behind. That read is made
-once per redaction, and only when such a form arises (`redact.rs`'s
-`forms_elsewhere`, a page two that
-draws the form directly, through a form of its own, as an annotation's
-appearance and from a glyph procedure, and one whose resources only name
-it). The read follows a form again when it meets it shallower than before,
-since one met past the depth the read stops at was read for nothing
-(`a_form_met_deep_and_then_shallow_on_another_page_is_read`).
+is left as it was if anything else **draws** the form — another page, a form,
+a pattern or an annotation appearance there, a Type 3 glyph's procedure
+anywhere — and every placement on the redacted page draws a copy; only when
+nothing else draws it does it take the first placement's outcome, so it is
+never left in the file holding covered text with nothing drawing it. Drawn
+rather than named, because one `/Resources` shared by every page names every
+form, and counting that would leave exactly such a stream behind. That read
+(`drawers.rs`) is made once per redaction, and only when such a form arises
+(`redact.rs`'s `forms_elsewhere`, a page two that draws the form directly,
+through a form of its own, as an annotation's appearance, from a glyph
+procedure and from a pattern's cell, and one whose resources only name it). It
+reads the tokens of every stream the pages reach, at any depth, and a stream
+that brings no resources in the scope of everything that runs it (8.10.1),
+since one name is another form in each
+(`a_form_another_page_draws_through_one_without_resources_is_left_whole`).
+What it may read over again that way is bounded, `MAX_READ_AGAIN`; past it a
+form no drawer was found of is cut in place and named `RepeatedForm`
+(`a_form_whose_drawers_were_not_all_read_is_cut_in_place_and_named`).
 A form cut in place (below) is cut for everything that draws
 it, so when something else does, the widened cut is named `RepeatedForm`
 even at one placement here (`a_form_cut_in_place_that_another_page_draws_is_named`). The
@@ -1423,10 +1427,12 @@ encrypted input decrypted; whether the save doors refuse is
   they cut is read back by the extractor as well as by ink. `forms_elsewhere`:
   a form cut at every placement on page one, left whole for a page two that
   draws it directly, through a form of its own, as an annotation's
-  appearance or from a glyph procedure — page two extracting and rendering
-  exactly as before — and cut in place when page two's resources only name
-  it; a form page two meets deep and then shallow followed into; and a form
-  cut in place that page two draws named. `appearance_streams`:
+  appearance, from a glyph procedure or from a pattern's cell — page two
+  extracting and rendering exactly as before — and cut in place when page
+  two's resources only name it; a form page two meets deep and then shallow
+  followed into; one drawn through a form without resources that two pages
+  share looked up on each; and a form cut in place that page two draws named,
+  as is one whose drawers were not all read. `appearance_streams`:
   an annotation's appearance cut where 12.5.5 fits it onto `/Rect`, a
   quarter-turned one where its `/Matrix` turns it, both states of `/N` and of
   `/D`, the `/R` and a hidden annotation's appearance all cut, one appearance

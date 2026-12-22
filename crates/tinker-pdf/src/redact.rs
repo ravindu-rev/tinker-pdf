@@ -226,8 +226,8 @@
 //! object keeps an uncut outcome when there is one, so another page that
 //! draws the form draws it as it was. When every placement cut something,
 //! the answer depends on whether anything else **draws** the form — another
-//! page, a form or an annotation there, a Type 3 glyph's procedure anywhere
-//! ([`Elsewhere`], read once and only when this case arises): if something
+//! page, a form, a pattern or an annotation there, a Type 3 glyph's procedure
+//! anywhere ([`Elsewhere`], read once and only when this case arises): if something
 //! does, the object is left as it was for that drawer and every placement
 //! here draws a copy; if nothing does, it takes the first placement's
 //! outcome, so it is still drawn by this page and is never left in the file
@@ -568,6 +568,8 @@ use tinker_pdf_cos::{
 #[cfg(test)]
 use tinker_pdf_cos::CosDocument;
 
+use crate::drawers::{Drawers, Way};
+
 /// What a redaction covers and how it is marked.
 #[derive(Clone, Copy, Debug)]
 pub struct Redaction {
@@ -675,6 +677,11 @@ pub enum RedactionWarning {
     /// covered glyph goes whole, a partly covered image goes whole), because
     /// the alternative is the leak. But it is not free, and it is not
     /// something a caller can see from `glyphs` alone — so it is named here.
+    ///
+    /// A form cut exactly is named here too where whether another page draws it
+    /// could not be told, a document asking for more reading than is done to
+    /// know: its one stream takes a placement's cut, as when nothing else draws
+    /// it.
     ///
     /// A **tiling pattern's cell** (8.7.3.1) cut at the tiles a rectangle
     /// meets is named here too, under the pattern's resource name with the
@@ -1111,6 +1118,16 @@ pub fn apply(
     page: u32,
     areas: &[Redaction],
 ) -> Option<RedactionReport> {
+    apply_reading(editor, page, areas, Drawers::read)
+}
+
+/// [`apply`], with what else draws a form read by `read`.
+fn apply_reading(
+    editor: &mut DocumentEditor,
+    page: u32,
+    areas: &[Redaction],
+    read: fn(&DocumentEditor) -> Drawers,
+) -> Option<RedactionReport> {
     // The page **as this editor has it**: its place in the editor's page
     // order, its content as the editor now holds it, and its resources read
     // through the editor. See [`EditorPage`] for the three ways reading the
@@ -1164,7 +1181,8 @@ pub fn apply(
         .map(|appearance| walk.appearance(editor, appearance, &resources, areas, &mut report))
         .collect();
 
-    let targets = settle(editor, &walk, reference, areas, &mut report);
+    let elsewhere = Elsewhere::new(reference, read);
+    let targets = settle(editor, &walk, elsewhere, areas, &mut report);
     // 8.7.3.1: every tiling pattern this page's streams painted with, its cell
     // cut at each tile the rectangles meet, in its own stream ([`cut_cells`]).
     cut_cells(editor, &walk.cells, areas, &mut report);
@@ -2596,8 +2614,9 @@ type Outcome = (usize, Vec<(usize, ObjRef)>);
 /// - an **uncut** outcome keeps it untouched, when some placement cut nothing
 ///   — so every other page that draws the form draws it as it was;
 /// - when every placement cut something and **something other than this
-///   page's walk draws the form** — another page, a form or an annotation
-///   there, a Type 3 glyph's procedure anywhere ([`Elsewhere`]) — it is left
+///   page's walk draws the form** — another page, a form, a pattern or an
+///   annotation there, a Type 3 glyph's procedure anywhere ([`Elsewhere`]) —
+///   it is left
 ///   untouched too and every placement here draws a copy: what it holds is
 ///   what that other drawer shows, and none of it is under these rectangles
 ///   there;
@@ -2630,7 +2649,7 @@ type Outcome = (usize, Vec<(usize, ObjRef)>);
 fn settle(
     editor: &mut DocumentEditor,
     walk: &Walk,
-    page: ObjRef,
+    mut elsewhere: Elsewhere,
     areas: &[Redaction],
     report: &mut RedactionReport,
 ) -> Vec<Target> {
@@ -2702,7 +2721,6 @@ fn settle(
     }
     close_downward(&mut old_way, &kids);
 
-    let mut elsewhere = Elsewhere::new(page);
     for &form in &order {
         if exact(&old_way, form) {
             decide(editor, walk, form, &mut targets, report, &mut elsewhere);
@@ -2779,8 +2797,24 @@ fn decide(
     // copy ([`settle`] says which).
     let home: Option<Outcome> = match outcomes.iter().find(|o| unchanged(o)) {
         Some(uncut) => Some(uncut.clone()),
-        None if elsewhere.draws(editor, entry.reference) => None,
-        None => outcomes.first().cloned(),
+        None => match elsewhere.draws(editor, entry.reference) {
+            Some(true) => None,
+            known => {
+                // The cut may reach a drawer that was not read. It is made all
+                // the same, or what it covers could stay in a stream nothing
+                // draws, and it is named.
+                if known.is_none() {
+                    note(
+                        &mut report.warnings,
+                        RedactionWarning::RepeatedForm {
+                            form: entry.name.clone(),
+                            placements: entry.nodes.len(),
+                        },
+                    );
+                }
+                outcomes.first().cloned()
+            }
+        },
     };
 
     // (object, the placement whose scope it is written in, its outcome)
@@ -2838,8 +2872,8 @@ fn decide(
     }
 }
 
-/// Which forms something other than the redacted page's walk draws, read
-/// once, the first time [`decide`] needs to know.
+/// Which forms something other than the redacted page's walk draws
+/// ([`Drawers`]), read once, the first time [`decide`] needs to know.
 ///
 /// It is asked only about a form every placement of which on this page cut
 /// something — the one case where the form's own object would otherwise take
@@ -2848,246 +2882,36 @@ fn decide(
 /// name that loss when it cannot be avoided. Read lazily for that reason, and
 /// for the reason it is safe to: until the first such form, [`decide`] has
 /// written only copies, and [`union`] writes only cuts, which remove text and
-/// keep every `Do` and `Tf` the read follows, so the forms the read follows
-/// are, for it, the objects as they were before this redaction.
+/// keep every operator that names a resource, so what draws what is, for it,
+/// as it was before this redaction.
 struct Elsewhere {
     page: ObjRef,
-    drawn: Option<HashSet<u32>>,
+    read: fn(&DocumentEditor) -> Drawers,
+    drawers: Option<Drawers>,
 }
 
 impl Elsewhere {
-    fn new(page: ObjRef) -> Elsewhere {
-        Elsewhere { page, drawn: None }
-    }
-
-    /// Whether something other than this page's walk draws `form`.
-    fn draws(&mut self, editor: &DocumentEditor, form: ObjRef) -> bool {
-        let page = self.page;
-        self.drawn
-            .get_or_insert_with(|| drawn_elsewhere(editor, page))
-            .contains(&form.num)
-    }
-}
-
-/// Every form drawn by something other than `page`'s walk, by object
-/// number.
-///
-/// **Drawn, not named.** A page's resources naming a form is not a page
-/// drawing it — one `/Resources` dictionary shared by every page is an
-/// ordinary way to write a file — and counting a name would leave a form
-/// whose every placement here was cut whole in the file with nothing drawing
-/// it, holding exactly what the rectangles covered. So each other page's
-/// content is read for its `Do`s, resolved in the scope that makes them
-/// (8.10.1), into every form at any depth, every appearance of every
-/// annotation on it (12.5.5, every state, as the walk reads them), and the
-/// glyph procedures of every Type 3 face it selects (9.6.5).
-///
-/// This page is read too, for one thing only: the glyph procedures of the
-/// Type 3 faces it selects, whose `Do`s the walk does not enter — it
-/// measures a procedure rather than cutting it ([`cut_stream`]) — and whose
-/// forms are drawn, through the procedure, as they are in the file.
-///
-/// A procedure's `Do` is resolved in the enclosing scope, where this
-/// engine's interpreter runs it, **and** in the face's own `/Resources`,
-/// where 9.6.5 puts it: a drawer either reader would find counts. Every
-/// procedure of a face counts, not only those of the glyphs shown, and a face
-/// is read in the first scope that selects it; both err toward *drawn*,
-/// which costs a copy rather than a cut. A soft mask's group is drawn
-/// through the `gs` that sets its state, and read there. Not read, as the
-/// walk does not read one: a tiling pattern's cell.
-///
-/// One read of each stream for each of the two roles, so the work is the
-/// document's size; [`MAX_FORM_DEPTH`] bounds the nesting, as it bounds the
-/// walk's.
-fn drawn_elsewhere(editor: &DocumentEditor, page: ObjRef) -> HashSet<u32> {
-    let mut scan = Scan {
-        editor,
-        drawn: HashSet::new(),
-        entered: HashMap::new(),
-        faces: HashSet::new(),
-    };
-    for other in editor.page_refs() {
-        let counting = other != page;
-        let Some(read) = EditorPage::read(editor, other) else {
-            continue;
-        };
-        scan.stream(&read.content, &read.resources, counting, 0);
-        for appearance in appearances_on(editor, other) {
-            if counting {
-                scan.drawn.insert(appearance.stream.num);
-            }
-            scan.form(
-                appearance.stream,
-                &appearance.dict,
-                &read.resources,
-                counting,
-                1,
-            );
-        }
-    }
-    scan.drawn
-}
-
-/// One [`drawn_elsewhere`] read in progress.
-struct Scan<'a> {
-    editor: &'a DocumentEditor,
-    drawn: HashSet<u32>,
-    /// Forms read, and whether their `Do`s counted — one drawn on this page
-    /// is read for its procedures, and again if a procedure draws it — with
-    /// the shallowest depth each was read at. A form met again shallower is
-    /// read again, since a read at a depth past [`MAX_FORM_DEPTH`] reads
-    /// nothing and one nearer it reads less; until October 2026 the first
-    /// visit was the only one, however deep. Each form is read at most once
-    /// per depth, so the work stays bounded.
-    entered: HashMap<(u32, bool), u32>,
-    /// Type 3 faces whose procedures were read: by object, or by resource
-    /// name for a face written directly into a resource dictionary.
-    faces: HashSet<Vec<u8>>,
-}
-
-impl Scan<'_> {
-    /// Reads one content stream's `Do`s and `Tf`s.
-    fn stream(&mut self, content: &[u8], scope: &Dict, counting: bool, depth: u32) {
-        if depth > MAX_FORM_DEPTH {
-            return;
-        }
-        let mut tokens = Tokenizer::new(content);
-        let mut operands: Vec<Token> = Vec::new();
-        while let Some(token) = tokens.next_token() {
-            let Token::Operator(op) = &token else {
-                operands.push(token);
-                continue;
-            };
-            match op.as_slice() {
-                // 8.9.7: the samples are not tokens, and a `Do` spelled by
-                // them is not a `Do`.
-                b"BI" => {
-                    let consumed = tinker_pdf_content::interpret::skip_inline_image(tokens.rest());
-                    let at = tokens.position();
-                    tokens.seek(at.saturating_add(consumed));
-                }
-                b"Do" => {
-                    if let Some(Token::Name(name)) = operands.last() {
-                        let name = name.clone();
-                        self.xobject(scope, &name, counting, depth);
-                    }
-                }
-                // 11.6.5.2: a state that sets a soft mask draws its group.
-                b"gs" => {
-                    if let Some(Token::Name(name)) = operands.last() {
-                        let name = name.clone();
-                        if let Some((reference, dict)) =
-                            resolve_mask_group(self.editor, scope, &name)
-                        {
-                            if counting {
-                                self.drawn.insert(reference.num);
-                            }
-                            self.form(reference, &dict, scope, counting, depth + 1);
-                        }
-                        // 8.4.5: a state that selects a font selects its face
-                        // as a `Tf` does.
-                        if let Some((font, _)) =
-                            crate::fonts::font_of_state(self.editor, scope, &name)
-                        {
-                            self.face(scope, &font, depth);
-                        }
-                    }
-                }
-                b"Tf" => {
-                    let named = operands.len().checked_sub(2).and_then(|i| operands.get(i));
-                    if let Some(Token::Name(name)) = named {
-                        let name = name.clone();
-                        self.face(scope, &name, depth);
-                    }
-                }
-                _ => {}
-            }
-            operands.clear();
+    fn new(page: ObjRef, read: fn(&DocumentEditor) -> Drawers) -> Elsewhere {
+        Elsewhere {
+            page,
+            read,
+            drawers: None,
         }
     }
 
-    fn xobject(&mut self, scope: &Dict, name: &[u8], counting: bool, depth: u32) {
-        let Some((reference, dict)) = resolve_xobject(self.editor, scope, name) else {
-            return;
-        };
-        let subtype = Resolve::resolve_key(self.editor, &dict, self.editor.intern(b"Subtype"))
-            .as_name()
-            .and_then(|n| self.editor.document().name_bytes(n));
-        if subtype.as_deref() != Some(b"Form".as_slice()) {
-            return;
-        }
-        if counting {
-            self.drawn.insert(reference.num);
-        }
-        self.form(reference, &dict, scope, counting, depth + 1);
-    }
-
-    /// Reads a form's content in its own resources, or the scope that drew
-    /// it (8.10.1).
-    fn form(&mut self, reference: ObjRef, dict: &Dict, scope: &Dict, counting: bool, depth: u32) {
-        let key = (reference.num, counting);
-        if self.entered.get(&key).is_some_and(|&read| read <= depth) {
-            return;
-        }
-        self.entered.insert(key, depth);
-        let Some(content) = self.editor.stream_bytes(reference) else {
-            return;
-        };
-        let resources = Resolve::resolve_key(self.editor, dict, Name::RESOURCES)
-            .as_dict()
-            .cloned()
-            .unwrap_or_else(|| scope.clone());
-        self.stream(&content, &resources, counting, depth);
-    }
-
-    /// Reads every glyph procedure of the Type 3 face `name` selects, which
-    /// draws for any page that shows its glyphs — so its `Do`s count
-    /// wherever it was selected.
-    fn face(&mut self, scope: &Dict, name: &[u8], depth: u32) {
-        let editor = self.editor;
-        let fonts = Resolve::resolve_key(editor, scope, editor.intern(b"Font"));
-        let entry = match fonts.as_dict().and_then(|f| f.get(editor.intern(name))) {
-            Some(entry) => entry.clone(),
-            // A reserved name a graphics state gave spells the object itself
-            // (`fonts::state_font`).
-            None => match crate::fonts::reserved_reference(name) {
-                Some(reference) => Object::Ref(reference),
-                None => return,
-            },
-        };
-        let (key, font) = match &entry {
-            Object::Ref(r) => (
-                format!("R{} {}", r.num, r.gen).into_bytes(),
-                editor.get(*r).and_then(|o| o.as_dict().cloned()),
-            ),
-            Object::Dict(d) => ([b"/".as_slice(), name].concat(), Some(d.clone())),
-            _ => return,
-        };
-        let Some(font) = font else {
-            return;
-        };
-        let subtype = font
-            .get_name(editor.intern(b"Subtype"))
-            .and_then(|n| editor.document().name_bytes(n));
-        if subtype.as_deref() != Some(b"Type3".as_slice()) || !self.faces.insert(key) {
-            return;
-        }
-        let own = Resolve::resolve_key(editor, &font, Name::RESOURCES)
-            .as_dict()
-            .cloned();
-        let procs = Resolve::resolve_key(editor, &font, editor.intern(b"CharProcs"));
-        let Some(procs) = procs.as_dict() else {
-            return;
-        };
-        for (_, value) in procs.iter() {
-            let Some(content) = value.as_objref().and_then(|r| editor.stream_bytes(r)) else {
-                continue;
-            };
-            self.stream(&content, scope, true, depth + 1);
-            if let Some(own) = &own {
-                self.stream(&content, own, true, depth + 1);
-            }
-        }
+    /// Whether something other than this page's walk draws `form`; `None` where
+    /// the document asks for more reading than is done to know.
+    ///
+    /// The walk does not enter the glyph procedures of the Type 3 faces this page
+    /// selects: it measures a procedure rather than cutting it ([`cut_stream`]),
+    /// so the forms one draws are drawn, through it, as they are in the file, and
+    /// the procedure is another drawer. It does not enter the forms the cell of a
+    /// tiling pattern draws either, and names such a cell
+    /// ([`RedactionWarning::PatternOrMask`]); on this page the cell is no other
+    /// drawer, or what it draws under a rectangle would stay.
+    fn draws(&mut self, editor: &DocumentEditor, form: ObjRef) -> Option<bool> {
+        let drawers = self.drawers.get_or_insert_with(|| (self.read)(editor));
+        drawers.elsewhere(form, self.page, |way| way != Way::Glyph)
     }
 }
 
@@ -3154,7 +2978,8 @@ fn union(
     // 2026 only the first was named, and a page sharing a form this page
     // cut the old way lost what these rectangles covered with nothing said.
     let placements = entry.nodes.len();
-    let widened = removed && (placements >= 2 || elsewhere.draws(editor, entry.reference));
+    let widened =
+        removed && (placements >= 2 || elsewhere.draws(editor, entry.reference) != Some(false));
     if removed {
         let dict = plain_stream_dict(editor, &entry.dict);
         editor.put_stream(entry.reference, StreamData { dict, data });
@@ -3721,7 +3546,7 @@ enum AnnotationAt {
 
 /// One appearance stream an annotation on the page can show, and where
 /// 12.5.5 puts it.
-struct AppearanceAt {
+pub(crate) struct AppearanceAt {
     annotation: AnnotationAt,
     /// The annotation's dictionary as the walk read it, which is where an
     /// inline one is edited from.
@@ -3730,7 +3555,7 @@ struct AppearanceAt {
     key: &'static [u8],
     /// The state, when the entry is a dictionary of them.
     state: Option<Name>,
-    stream: ObjRef,
+    pub(crate) stream: ObjRef,
     /// The stream's dictionary.
     dict: Dict,
     /// 12.5.5's matrix **A**: what maps the form's space, after its own
@@ -3748,7 +3573,7 @@ struct AppearanceAt {
 /// `/Rect` enclosing any area, or an appearance whose `/BBox` 12.5.5 cannot
 /// fit onto it, is drawn nowhere by this engine's renderer
 /// (`annots::prepare`) and is not measured either.
-fn appearances_on(editor: &DocumentEditor, page: ObjRef) -> Vec<AppearanceAt> {
+pub(crate) fn appearances_on(editor: &DocumentEditor, page: ObjRef) -> Vec<AppearanceAt> {
     let mut out = Vec::new();
     let Some(Object::Dict(page)) = editor.get(page) else {
         return out;
@@ -10920,6 +10745,163 @@ mod forms_elsewhere {
         assert_eq!(
             lines_on(after, 1),
             vec![(50.0, "PUBLIC SECRET".to_string())]
+        );
+    }
+
+    /// [`two_pages`] and a third. Pages two and three draw one form that brings
+    /// no resources, and what it draws under one name is an empty form on page
+    /// two and `/Fm0` on page three (8.10.1).
+    fn drawn_through_one_without_resources() -> Vec<u8> {
+        let mut editor = DocumentEditor::new(open(two_pages(b"")));
+        let [page_one, page_two] = editor.page_refs()[..] else {
+            panic!("two pages");
+        };
+        let Some(Object::Dict(page)) = editor.get(page_one) else {
+            panic!("page one is a dictionary");
+        };
+        let resources = inherited_resources(&editor, &page);
+        let (secret, _) = resolve_xobject(&editor, &resources, b"Fm0").expect("Fm0 is in scope");
+        let mut dict = Dict::new();
+        dict.insert(Name::SUBTYPE, Object::Name(editor.intern(b"Form")));
+        dict.insert(
+            editor.intern(b"BBox"),
+            Object::Array([0, 0, 400, 300].iter().map(|v| Object::Int(*v)).collect()),
+        );
+        let mut add = |content: &[u8]| {
+            let form = editor.allocate();
+            let (dict, data) = (dict.clone(), content.to_vec());
+            editor.put_stream(form, StreamData { dict, data });
+            form
+        };
+        let (shared, empty) = (add(b"/X Do"), add(b""));
+        editor.insert_page(2, 400.0, 300.0).expect("page three");
+        for (at, drawn) in [(page_two, empty), (editor.page_refs()[2], secret)] {
+            let Some(Object::Dict(mut page)) = editor.get(at) else {
+                panic!("a page is a dictionary");
+            };
+            let mut forms = Dict::new();
+            forms.insert(editor.intern(b"Fs"), Object::Ref(shared));
+            forms.insert(editor.intern(b"X"), Object::Ref(drawn));
+            let mut resources = Dict::new();
+            resources.insert(Name::XOBJECT, Object::Dict(forms));
+            page.insert(Name::RESOURCES, Object::Dict(resources));
+            let content = editor.allocate();
+            editor.put_stream(
+                content,
+                StreamData {
+                    dict: Dict::new(),
+                    data: b"/Fs Do".to_vec(),
+                },
+            );
+            page.insert(Name::CONTENTS, Object::Ref(content));
+            editor.put(at, Object::Dict(page));
+        }
+        saved(&editor)
+    }
+
+    /// Read in the scope of one page alone, that form draws nothing, and page
+    /// three's `/Fm0` is missed.
+    #[test]
+    fn a_form_another_page_draws_through_one_without_resources_is_left_whole() {
+        let bytes = drawn_through_one_without_resources();
+        let drawn = vec![(50.0, "PUBLIC SECRET".to_string())];
+        assert_eq!(lines_on(bytes.clone(), 2), drawn);
+
+        let (after, report) = redact(open(bytes), &bands());
+        page_one_is_cut_exactly(&after, &report);
+        assert_eq!(lines_on(after, 2), drawn, "page three lost nothing");
+    }
+
+    /// Where there was more to read than is read, whether another page draws the
+    /// form is not known: it is cut in place, so that nothing covered stays in a
+    /// stream nothing draws, and the cut is named for the drawer it may reach.
+    #[test]
+    fn a_form_whose_drawers_were_not_all_read_is_cut_in_place_and_named() {
+        let bytes = drawn_through_one_without_resources();
+        let mut editor = DocumentEditor::new(open(bytes));
+        let nothing_twice = |editor: &DocumentEditor| Drawers::read_at_most(editor, 0);
+        let report = apply_reading(&mut editor, 0, &bands(), nothing_twice).expect("page one");
+        assert_eq!(
+            report.warnings,
+            vec![RedactionWarning::RepeatedForm {
+                form: b"Fm0".to_vec(),
+                placements: 2,
+            }]
+        );
+        let after = saved(&editor);
+        assert_eq!(
+            lines_of(after.clone()),
+            vec![(50.0, "PUBLIC".to_string()), (200.0, "SECRET".to_string())]
+        );
+        let first = vec![(50.0, "PUBLIC".to_string())];
+        assert_eq!(lines_on(after, 2), first, "the first placement's cut");
+    }
+
+    /// Page two paints with a pattern whose cell draws `/Fm0` (8.7.3.1).
+    #[test]
+    fn a_form_a_pattern_on_another_page_paints_is_left_whole() {
+        let mut editor =
+            DocumentEditor::new(open(two_pages(b"/Pattern cs /P scn 0 0 400 300 re f")));
+        let page_two = editor.page_refs()[1];
+        let Some(Object::Dict(mut page)) = editor.get(page_two) else {
+            panic!("page two is a dictionary");
+        };
+        let mut resources = inherited_resources(&editor, &page);
+        let (form, _) = resolve_xobject(&editor, &resources, b"Fm0").expect("Fm0 is in scope");
+        let numbers =
+            |values: &[i64]| Object::Array(values.iter().map(|v| Object::Int(*v)).collect());
+        let named = |category: Name, name: &[u8], object: ObjRef| {
+            let mut table = Dict::new();
+            table.insert(editor.intern(name), Object::Ref(object));
+            let mut resources = Dict::new();
+            resources.insert(category, Object::Dict(table));
+            resources
+        };
+        let mut dict = Dict::new();
+        for (key, value) in [
+            (b"PatternType".as_slice(), Object::Int(1)),
+            (b"PaintType", Object::Int(1)),
+            (b"TilingType", Object::Int(1)),
+            (b"BBox", numbers(&[0, 0, 400, 300])),
+            (b"XStep", Object::Int(400)),
+            (b"YStep", Object::Int(300)),
+            (
+                b"Resources",
+                Object::Dict(named(Name::XOBJECT, b"Fm0", form)),
+            ),
+        ] {
+            dict.insert(editor.intern(key), value);
+        }
+        let cell = editor.allocate();
+        let data = b"/Fm0 Do".to_vec();
+        editor.put_stream(cell, StreamData { dict, data });
+        let mut patterns = Dict::new();
+        patterns.insert(editor.intern(b"P"), Object::Ref(cell));
+        resources.insert(Name::PATTERN, Object::Dict(patterns));
+        page.insert(Name::RESOURCES, Object::Dict(resources));
+        editor.put(page_two, Object::Dict(page));
+        let bytes = saved(&editor);
+        let before = render_page(bytes.clone(), 1);
+        let secret = Rect {
+            x0: 57.0,
+            y0: 51.0,
+            x1: 99.0,
+            y1: 58.0,
+        };
+        assert!(ink_in(&before, 300.0, secret) > 20, "the cell draws SECRET");
+
+        let (after, report) = redact(open(bytes), &bands());
+        page_one_is_cut_exactly(&after, &report);
+        let nowhere = Rect {
+            x0: 0.0,
+            y0: 0.0,
+            x1: 0.0,
+            y1: 0.0,
+        };
+        assert_eq!(
+            differing_outside(&before, &render_page(after, 1), 300.0, nowhere),
+            0,
+            "page two's pattern renders exactly as it did"
         );
     }
 
