@@ -410,6 +410,15 @@ impl CMap {
             + compiled.sum::<u64>()
     }
 
+    /// Whether this CMap, a `/ToUnicode`, says what codes it speaks of: a
+    /// codespace, or the text of any code. One that maps no code of its
+    /// codespace states that none stands for a text; one that holds neither
+    /// did not read as a CMap and states nothing.
+    #[must_use]
+    pub fn states_codes(&self) -> bool {
+        !self.codespaces.is_empty() || !self.single.is_empty() || !self.ranges.is_empty()
+    }
+
     /// The text a code maps to, with a range's offset applied.
     ///
     /// `bfrange` with a destination string means consecutive codes take

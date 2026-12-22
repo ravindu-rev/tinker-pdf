@@ -442,7 +442,12 @@ the reader takes each where it is said.
    the line's order, read as its text's first strong character — or as
    U+FFFC OBJECT REPLACEMENT CHARACTER is, where its text holds none — and
    stands for its text there; a span whose glyphs stand on several lines
-   puts its text on the first of them the page reads. Each character of the
+   puts its text on the first of them the page reads. A span none of whose
+   glyphs reads, their codes mapping to no text, keeps them with none, its
+   text's letters saying whether the line reads right to left, since the text
+   stands for what the span encloses whether or not a reader could read
+   that; a span that states nothing keeps its glyphs too, for the line to go
+   on over them. Each character of the
    text stands on a glyph of the span that draws it — the first not yet taken
    whose text the text continues with, each line's glyphs in the order a
    line of them reads in the text's direction, the line it is read on first

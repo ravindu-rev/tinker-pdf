@@ -775,6 +775,15 @@ impl Font {
     /// statement of what the glyph means; the encoding is the fallback. An
     /// empty result means nothing could map the code, which a caller reports
     /// rather than papering over with a replacement character.
+    ///
+    /// A composite font has no encoding to fall back to: its codes select
+    /// CIDs through a CMap (9.7.5), and no simple font's encoding (9.6.5)
+    /// names them. A code its `/ToUnicode` leaves out stands for nothing,
+    /// however low it is: the later glyphs of a cluster a writer states once
+    /// are such codes, and code 0x41 among them is the glyph at 65 and not an
+    /// `A`. Where the font has no `/ToUnicode` that read as a CMap, a code
+    /// below 256 reads as the byte StandardEncoding gives it, 9.10.2's
+    /// character of a processor's own choosing.
     #[must_use]
     pub fn text_of(&self, code: u32) -> String {
         if let Some(cmap) = &self.to_unicode {
@@ -782,6 +791,9 @@ impl Font {
                 if !text.is_empty() {
                     return text;
                 }
+            }
+            if self.kind == FontKind::Type0 && cmap.states_codes() {
+                return String::new();
             }
         }
         self.char_of(code).map(String::from).unwrap_or_default()

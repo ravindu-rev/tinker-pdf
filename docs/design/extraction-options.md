@@ -253,9 +253,11 @@ quad spanning the gap; `-100` and a drawn space add nothing.
 `ignore_actual_text: false` reads an `/ActualText` on a marked-content property
 list where its glyphs stand (14.9.4, ruling 14's *What a page says*), as
 today. With `true`, `Page::text_with` reads the glyphs instead: the device
-still records each span (`TextPage::stated`, `TextChar::stated`), and the
-facade places no stated text — `text_order`'s placement in content order and
-in logical order reads every unit as drawn. `StructureTree::text_for_page_with
+still records each span (`TextPage::stated`, `TextChar::stated`), drops a
+glyph whose code maps to no text inside a span as outside one
+(`ExtractionOptions::as_drawn`), and the facade places no stated text —
+`text_order`'s placement in content order and in logical order reads every
+unit as drawn. `StructureTree::text_for_page_with
 (index, page, &TextOptions)` reads the option too: with it, an element's
 `/ActualText` replaces nothing either, and every run reports
 `TextSource::Glyphs`; `text_for_page` is `text_for_page_with` of the default,
@@ -276,7 +278,10 @@ A glyph whose code maps to no text — `Glyph::text` empty: no `/ToUnicode`
 entry and no encoding that names it — is reported under every mode (FT-17.2,
 below). Then:
 
-- **`Unmapped::Drop`**, the default, drops it, as today.
+- **`Unmapped::Drop`**, the default, drops it, as today, but for the glyphs
+  of an `/ActualText` span none of which reads, kept with no text for the
+  span's to stand on, and those of a span that states nothing, kept with no
+  text for the line to go on over, unless option 4 reads the glyphs.
 - **`Unmapped::Code`** keeps it as one character standing for its code,
   `Glyph::code` (the byte of a simple font, the CMap code of a composite one):
   U+F0000 plus the code, in Supplementary Private Use Area-A, for a code up to

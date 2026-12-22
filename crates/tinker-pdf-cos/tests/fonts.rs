@@ -965,6 +965,54 @@ fn a_to_unicode_cmap_inherits_as_well() {
     );
 }
 
+/// **A composite font's code its `/ToUnicode` leaves out reads as nothing**
+/// (9.10.2): it is a CID and no byte of a simple font's encoding, however low
+/// it is, so neither 0x41 nor 0xC6 reads as the letter `StandardEncoding`
+/// gives the byte; nor does any code where the map leaves out every one.
+/// Where the font has no `/ToUnicode`, or one that is no CMap, a code below
+/// 256 keeps the reading chosen for it, the byte's.
+#[test]
+fn a_composite_fonts_code_its_to_unicode_leaves_out_reads_as_nothing() {
+    let type0 = |to_unicode: &str| {
+        format!(
+            "<< /Type /Font /Subtype /Type0 /BaseFont /Fixture /Encoding /Identity-H \
+             /DescendantFonts [4 0 R] {to_unicode} >>"
+        )
+        .into_bytes()
+    };
+    let doc = document(&[
+        type0("/ToUnicode 5 0 R"),
+        b"<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Fixture \
+           /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> >>"
+            .to_vec(),
+        stream(
+            b"1 begincodespacerange <0000> <FFFF> endcodespacerange\n\
+              1 beginbfchar <0007> <0061> endbfchar\n\
+              1 beginbfrange <0050> <0052> <0070> endbfrange",
+        ),
+        type0("/ToUnicode 7 0 R"),
+        stream(b"1 begincodespacerange <0000> <FFFF> endcodespacerange"),
+        type0(""),
+        type0("/ToUnicode 10 0 R"),
+        stream(b"no CMap at all"),
+    ]);
+    let shown = [0x00, 0x07, 0x00, 0x41, 0x00, 0x51, 0x00, 0xC6, 0x01, 0x02];
+    let read = |font: &font::Font| -> Vec<String> {
+        font.decode(&shown)
+            .into_iter()
+            .map(|code| code.text)
+            .collect()
+    };
+    assert_eq!(read(&font_at(&doc, 3)), ["a", "", "q", "", ""]);
+    assert_eq!(read(&font_at(&doc, 6)), ["", "", "", "", ""]);
+    for stating_nothing in [8, 9] {
+        let font = font_at(&doc, stating_nothing);
+        assert_eq!(font.kind(), FontKind::Type0);
+        let texts = [0x41, 0x51, 0x102].map(|code| font.text_of(code));
+        assert_eq!(texts, ["A", "Q", ""], "{stating_nothing}");
+    }
+}
+
 /// Every shape of `/UseCMap` a hostile file can write. None may panic
 /// (ruling 1), and none may leave the font unusable.
 #[test]

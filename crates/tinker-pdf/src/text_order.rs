@@ -323,6 +323,7 @@ impl TextOptions {
             normalize_whitespace: self.normalize_whitespace,
             insert_spaces: self.insert_spaces,
             indent_breaks: self.indent_breaks,
+            as_drawn: self.ignore_actual_text,
         }
     }
 }
@@ -831,10 +832,11 @@ pub(crate) fn sequences_without_language(page: &TextPage) -> BTreeSet<(u64, u32)
 /// ([`rejoin_split_lines`]), a piece with no right-to-left character among
 /// them.
 pub(crate) fn sequences_read(page: &TextPage) -> BTreeSet<(u64, u32)> {
+    let rtl = stated_rtl(&page.stated);
     crate::sort::set(
         page.blocks()
             .iter()
-            .filter(|block| block.lines.iter().any(|line| holds_rtl(&line.chars)))
+            .filter(|block| block.lines.iter().any(|line| holds_rtl(&line.chars, &rtl)))
             .flat_map(|block| block.lines.iter())
             .flat_map(|line| line.chars.iter())
             .filter_map(|c| c.mcid.map(|mcid| (c.stream, mcid))),
@@ -859,10 +861,15 @@ fn in_logical_order(
     // search kept of them.
     let stated = std::mem::take(&mut page.stated);
     let nested = std::mem::take(&mut page.nested);
+    let rtl = if as_drawn {
+        Vec::new()
+    } else {
+        stated_rtl(&stated)
+    };
     let blocks = page.blocks_mut();
     let mut reads: Vec<Vec<Option<Read>>> = Vec::with_capacity(blocks.len());
     for block in blocks.iter_mut() {
-        let (joined, read) = rejoin_split_lines(&mut block.lines);
+        let (joined, read) = rejoin_split_lines(&mut block.lines, &rtl);
         changed += joined;
         reads.push(read);
     }
@@ -873,6 +880,7 @@ fn in_logical_order(
     };
     let texts = Stated {
         texts: &stated,
+        rtl: &rtl,
         nested: Some(&nested),
         elsewhere: Some(&elsewhere),
         as_drawn,
@@ -881,7 +889,7 @@ fn in_logical_order(
         let lines = &mut block.lines;
         // Nothing to put in order: each line stands as it was collected, but
         // for the text a page states of it.
-        if !lines.iter().any(|line| holds_rtl(&line.chars)) {
+        if !lines.iter().any(|line| holds_rtl(&line.chars, &rtl)) {
             for line in lines.iter_mut() {
                 if put_in_order(line, How::AsDrawn, texts, None) {
                     changed += 1;
@@ -931,6 +939,7 @@ pub(crate) fn state_in_content_order(page: &mut TextPage) {
     let elsewhere = keep_stated_on_first_line(blocks, None);
     let texts = Stated {
         texts: &stated,
+        rtl: &[],
         nested: Some(&nested),
         elsewhere: Some(&elsewhere),
         as_drawn: false,
@@ -1024,6 +1033,9 @@ fn keep_stated_on_first_line(
 struct Stated<'a> {
     /// Each span's text, by its index.
     texts: &'a [String],
+    /// Whether each span's text holds a right-to-left character
+    /// ([`stated_rtl`]).
+    rtl: &'a [bool],
     /// The spans inside the outermost each glyph was shown in, by its place
     /// (`TextPage::nested`).
     nested: Option<&'a BTreeMap<u32, Vec<u32>>>,
@@ -1240,6 +1252,9 @@ pub(crate) fn stated_chars(text: &str, glyphs: &[&TextChar], span: Option<u32>) 
 }
 
 /// [`stated_chars`]'s placing of `text` on `glyphs` by their texts.
+///
+/// A span none of whose glyphs reads (`TextChar::text` empty) has its text on
+/// them by their number alone ([`stand_on_glyphs_left`]).
 fn stated_chars_matched(text: &str, glyphs: &[&TextChar], span: Option<u32>) -> Vec<TextChar> {
     let Some(first) = glyphs.first() else {
         return Vec::new();
@@ -1347,7 +1362,9 @@ fn stated_chars_matched(text: &str, glyphs: &[&TextChar], span: Option<u32>) -> 
 /// a glyph a face draws several letters with, which reads as the first
 /// letter drawn with it, stands for the letter drawn at its place, rather
 /// than the span's box standing over its neighbours. Any other stretch
-/// stays on the span's box.
+/// stays on the span's box. A glyph with no text is no letter's to stand on,
+/// but in a span none of whose glyphs has one ([`unread`]), where the text
+/// has no other to stand on.
 fn stand_on_glyphs_left(
     out: &mut [TextChar],
     placed: &[Option<usize>],
@@ -1361,6 +1378,7 @@ fn stand_on_glyphs_left(
                 && !tinker_pdf_shape::unicode::default_ignorable(first)
         })
     };
+    let textless = unread(glyphs);
     let mut at = 0usize;
     while at < out.len() {
         if placed.get(at).copied().flatten().is_some() {
@@ -1380,7 +1398,7 @@ fn stand_on_glyphs_left(
             !taken.get(*glyph).copied().unwrap_or(true)
                 && glyphs
                     .get(*glyph)
-                    .is_some_and(|g| !g.text.is_empty() && !g.inserted)
+                    .is_some_and(|g| (textless || !g.text.is_empty()) && !g.inserted)
         };
         let letters: Vec<usize> = (start..at)
             .filter(|k| out.get(*k).is_some_and(letter))
@@ -1502,6 +1520,15 @@ fn edge_of(quad: Quad, toward: Option<Quad>) -> Quad {
     }
 }
 
+/// Whether no glyph of a span reads: every one of `glyphs` a glyph whose code
+/// maps to no text, which the text device keeps for the span's text to stand
+/// on (`TextChar::text`).
+fn unread(glyphs: &[&TextChar]) -> bool {
+    glyphs
+        .iter()
+        .all(|glyph| glyph.text.is_empty() || glyph.inserted)
+}
+
 /// Whether `c` begins a typographic character [`stated_by_sequence`]
 /// counts: one that is no white space, which a reader may insert or a
 /// drawing leave out, no nonspacing mark (`Bidi_Class` `NSM`), which rides
@@ -1525,8 +1552,9 @@ fn typographic_count(text: &str) -> usize {
 /// glyphs give back, and each stretch placed on its sequence's glyphs. So
 /// each element keeps its own characters where a glyph of it reads
 /// otherwise than the letter it draws, as a face that draws several
-/// letters with one glyph draws them. `None` for a span of one sequence,
-/// and where the counts differ.
+/// letters with one glyph draws them. In a span none of whose glyphs reads
+/// ([`unread`]) each counts as one typographic character. `None` for a span
+/// of one sequence, and where the counts differ.
 fn stated_by_sequence(
     text: &str,
     glyphs: &[&TextChar],
@@ -1534,13 +1562,18 @@ fn stated_by_sequence(
 ) -> Option<Vec<TextChar>> {
     type Sequence = (Option<u32>, u64);
     let mut sequences: Vec<(Sequence, u32, Vec<&TextChar>, usize)> = Vec::new();
+    let textless = unread(glyphs);
     for glyph in glyphs.iter().copied() {
-        if glyph.text.is_empty() || glyph.inserted {
+        if (glyph.text.is_empty() && !textless) || glyph.inserted {
             continue;
         }
         let key = (glyph.mcid, glyph.stream);
         let place = glyph.glyph.unwrap_or(u32::MAX);
-        let count = typographic_count(&glyph.text);
+        let count = if textless {
+            1
+        } else {
+            typographic_count(&glyph.text)
+        };
         match sequences.iter_mut().find(|(seen, ..)| *seen == key) {
             Some((_, first, members, given)) => {
                 *first = (*first).min(place);
@@ -1811,7 +1844,10 @@ fn search(visual: &[&str], declared: Option<BaseDirection>) -> DrawnReading {
 /// ([`faces_outward`]), linear in its characters, and read only where it has
 /// it — a reading [`read_alone`] is handed where the chain is joined whole,
 /// and that a group joined on its own would have read in part anyway.
-fn rejoin_split_lines(lines: &mut Vec<TextLine>) -> (usize, Vec<Option<Read>>) {
+///
+/// `stated` says which spans' texts hold a right-to-left character
+/// ([`stated_rtl`]), which a piece holding a glyph of one holds.
+fn rejoin_split_lines(lines: &mut Vec<TextLine>, stated: &[bool]) -> (usize, Vec<Option<Read>>) {
     // First, where each chain starts, whether it holds a right-to-left
     // character, and where each of its groups starts: read off the pieces
     // where they lie, nothing moved yet.
@@ -1821,7 +1857,7 @@ fn rejoin_split_lines(lines: &mut Vec<TextLine>) -> (usize, Vec<Option<Read>>) {
     // right-to-left character.
     let mut group: Option<(Reach, bool)> = None;
     for (at, line) in lines.iter().enumerate() {
-        let rtl = holds_rtl(&line.chars);
+        let rtl = holds_rtl(&line.chars, stated);
         if let (Some(reached), Some(chain)) = (reach.as_mut(), chains.last_mut()) {
             if let Some(along) = continues_on_page(reached, line) {
                 reached.grow(lines.get(chain.start..=at).unwrap_or_default(), along);
@@ -2067,9 +2103,27 @@ fn continues_on_page(reach: &Reach, next: &TextLine) -> Option<(f64, f64)> {
     (gap.is_finite() && gap <= slack && overlap <= shorter * 0.5).then_some((lo2, hi2))
 }
 
-/// Whether any of `chars` holds a right-to-left character.
-fn holds_rtl(chars: &[TextChar]) -> bool {
-    chars.iter().any(|c| c.text.chars().any(right_to_left))
+/// Whether any of `chars` holds a right-to-left character: its text does, or
+/// the text of the `/ActualText` span it stands for, which is what is read
+/// there whatever the glyph's code maps to — nothing, or another letter
+/// where a font says nothing of what its codes mean — `stated` saying which
+/// spans' texts do ([`stated_rtl`]).
+fn holds_rtl(chars: &[TextChar], stated: &[bool]) -> bool {
+    chars.iter().any(|c| {
+        c.text.chars().any(right_to_left)
+            || c.stated
+                .and_then(|span| stated.get(usize::try_from(span).ok()?))
+                .copied()
+                .unwrap_or(false)
+    })
+}
+
+/// Whether each of a page's spans' texts holds a right-to-left character.
+fn stated_rtl(texts: &[String]) -> Vec<bool> {
+    texts
+        .iter()
+        .map(|text| text.chars().any(right_to_left))
+        .collect()
 }
 
 /// Adds the text of `chars`, in their order, to `text`.
@@ -2204,7 +2258,10 @@ struct Read {
 }
 
 /// Steps 1 and 2 of [`read_alone`] over `chars`: each mark kept with its
-/// base, and the clusters in visual order.
+/// base, and the clusters in visual order. A cluster that reads as nothing —
+/// a glyph an `/ActualText` span's text stands on ([`unread`]) — reads as
+/// U+FFFC OBJECT REPLACEMENT CHARACTER, a neutral, which takes its place
+/// from the letters either side and from the direction it is read in.
 fn drawn_units(chars: &[TextChar]) -> Units {
     let count = chars.len();
     let axis = baseline(chars);
@@ -2277,11 +2334,16 @@ fn drawn_units(chars: &[TextChar]) -> Units {
     let texts: Vec<String> = clusters
         .iter()
         .map(|cluster| {
-            cluster
+            let text: String = cluster
                 .iter()
                 .filter_map(|at| chars.get(*at))
                 .map(|c| c.text.as_str())
-                .collect()
+                .collect();
+            if text.is_empty() {
+                String::from('\u{FFFC}')
+            } else {
+                text
+            }
         })
         .collect();
     Units { clusters, texts }
@@ -2310,7 +2372,7 @@ fn read_alone(
     declared: Option<BaseDirection>,
     reading_of: impl FnOnce(&[&str]) -> DrawnReading,
 ) -> How {
-    if line.wmode == WritingMode::Vertical || !holds_rtl(&line.chars) {
+    if line.wmode == WritingMode::Vertical || !holds_rtl(&line.chars, stated.rtl) {
         return How::AsDrawn;
     }
     let held = holds_stated(line, stated);
@@ -2984,7 +3046,7 @@ mod tests {
             line(vec![ch(ALEF, 0.0, 5.0)], true),
             line(vec![ch(BET, 15.0, 5.0)], true),
         ];
-        assert_eq!(rejoin_split_lines(&mut lines).0, 0);
+        assert_eq!(rejoin_split_lines(&mut lines, &[]).0, 0);
         assert_eq!(lines.len(), 2);
     }
 
@@ -2996,7 +3058,7 @@ mod tests {
             line(vec![ch(ALEF, 0.0, 5.0)], true),
             line(vec![lower], true),
         ];
-        assert_eq!(rejoin_split_lines(&mut lines).0, 0);
+        assert_eq!(rejoin_split_lines(&mut lines, &[]).0, 0);
     }
 
     /// **A line drawn twice is two lines, not one line of each letter
@@ -3039,7 +3101,7 @@ mod tests {
             line(vec![ch(BET, 15.0, 5.0), ch(ALEF, 10.0, 5.0)], true),
             line(vec![ch(QAMATS, 17.0, 0.0)], true),
         ];
-        assert_eq!(rejoin_split_lines(&mut lines).0, 1);
+        assert_eq!(rejoin_split_lines(&mut lines, &[]).0, 1);
         assert_eq!(lines.len(), 1);
     }
 
@@ -3159,7 +3221,7 @@ mod tests {
                     grown(whole, &line);
                     match groups.last_mut() {
                         Some((group, count))
-                            if (holds_rtl(&group.chars) || holds_rtl(&line.chars))
+                            if (holds_rtl(&group.chars, &[]) || holds_rtl(&line.chars, &[]))
                                 && continues(group, &line) =>
                         {
                             grown(group, &line);
@@ -3174,7 +3236,7 @@ mod tests {
         }
         let mut joined = 0usize;
         for (pieces, whole, groups) in chains {
-            if pieces.len() < 2 || !pieces.iter().any(|piece| holds_rtl(&piece.chars)) {
+            if pieces.len() < 2 || !pieces.iter().any(|piece| holds_rtl(&piece.chars, &[])) {
                 lines.extend(pieces);
             } else if groups.len() < 2 || turned_whole(&pieces).is_some() {
                 joined += pieces.len() - 1;
@@ -3263,7 +3325,7 @@ mod tests {
             }
             let mut kept = lines.clone();
             let mut reread = lines;
-            let joined = rejoin_split_lines(&mut kept).0;
+            let joined = rejoin_split_lines(&mut kept, &[]).0;
             assert_eq!(joined, rejoin_by_rereading(&mut reread));
             assert_eq!(format!("{kept:?}"), format!("{reread:?}"));
             joins += joined;
@@ -3360,7 +3422,7 @@ mod tests {
             line(vec![ch("c", 5.0, 5.0), ch(")", 10.0, 5.0)], false),
         ];
         let collected = format!("{lines:?}");
-        assert_eq!(rejoin_split_lines(&mut lines).0, 0);
+        assert_eq!(rejoin_split_lines(&mut lines, &[]).0, 0);
         assert_eq!(format!("{lines:?}"), collected);
     }
 
@@ -3373,7 +3435,7 @@ mod tests {
             line(vec![ch("c", 10.0, 5.0)], false),
             line(vec![ch("b", 5.0, 5.0)], false),
         ];
-        assert_eq!(rejoin_split_lines(&mut lines).0, 0);
+        assert_eq!(rejoin_split_lines(&mut lines, &[]).0, 0);
         assert_eq!(lines.len(), 3);
     }
 
@@ -3571,6 +3633,7 @@ mod tests {
         let nested = BTreeMap::from([(1, vec![1])]);
         let stated = Stated {
             texts: &texts,
+            rtl: &[],
             nested: Some(&nested),
             elsewhere: None,
             as_drawn: false,
@@ -3591,6 +3654,7 @@ mod tests {
         let nested = BTreeMap::from([(1, vec![1]), (2, vec![1, 2])]);
         let stated = Stated {
             texts: &texts,
+            rtl: &[],
             nested: Some(&nested),
             elsewhere: None,
             as_drawn: false,

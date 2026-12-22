@@ -155,7 +155,10 @@ fn painted(glyph: &Glyph, state: &GraphicsState, size: f64, type3: bool) -> Char
 /// One extracted character.
 #[derive(Clone, Debug)]
 pub struct TextChar {
-    /// The text it stands for; more than one character for a ligature.
+    /// The text it stands for; more than one character for a ligature. Empty
+    /// for a glyph whose code maps to no text, in an `/ActualText` span none
+    /// of whose glyphs reads, or that states nothing ([`TextChar::stated`]):
+    /// the span's text is what stands there (14.9.4), on such glyphs' boxes.
     pub text: String,
     /// Where it sits.
     pub quad: Quad,
@@ -891,6 +894,13 @@ pub struct ExtractionOptions {
     /// `docs/design/extraction-options.md`'s option 9). `false` groups lines
     /// into blocks by their vertical gap alone.
     pub indent_breaks: bool,
+    /// Whether the page is read as its glyphs draw it, no `/ActualText`
+    /// span's text put in their place by whoever reads the page (option 4):
+    /// a glyph whose code maps to no text is then dropped inside a span as
+    /// outside one. `false` keeps the glyphs of a span none of whose glyphs
+    /// reads, for its text to stand on, and those of a span that states
+    /// nothing ([`TextChar::text`]).
+    pub as_drawn: bool,
 }
 
 /// Whether a character whose box is `quad` is inside `(x0, y0, x1, y1)`
@@ -1462,6 +1472,13 @@ pub struct TextDevice {
     /// The spans open inside the outermost for each glyph shown inside more
     /// than one ([`TextPage::nested`]).
     nested: BTreeMap<u32, Vec<u32>>,
+    /// The glyphs of the outermost span open whose codes map to no text, in
+    /// the order shown, held until one of the span's glyphs reads as
+    /// something, which drops them, or the span ends ([`Unread`]).
+    unread: Vec<Unread>,
+    /// Whether a glyph of the outermost span open became a character, so
+    /// that the span's text has a glyph to stand on.
+    span_reads: bool,
     /// The codes reported as [`TextWarning::UnmappedCode`], so that a glyph
     /// whose code was reported costs one lookup and not a walk of the
     /// warnings: a page of a font with no `/ToUnicode` shows such a code at
@@ -1491,6 +1508,75 @@ struct Scope {
     carried_stated: bool,
     /// Whether it pushed onto [`TextDevice::langs`], for the same reason.
     carried_lang: bool,
+}
+
+/// What a glyph's character takes from where the glyph was shown, beside the
+/// glyph itself.
+struct Shown {
+    /// The glyph's place among those handed ([`TextChar::glyph`]).
+    ordinal: u32,
+    /// The innermost sequence open, by its stream and its `/MCID`.
+    sequence: Option<(u64, u32)>,
+    /// The outermost `/ActualText` span open.
+    stated: Option<u32>,
+    /// The spans open inside it, to [`MAX_NESTED_SPANS`].
+    nested: Vec<u32>,
+    /// Whether an `/Artifact` scope was open.
+    artifact: bool,
+    /// The language in force.
+    lang: Option<Arc<str>>,
+    /// The clip in force.
+    clip: Clip,
+    /// `Tc` and `Tw` (9.3.2, 9.3.3).
+    spacing: (f64, f64),
+    /// What its painting flags it as ([`painted`]).
+    flags: CharFlags,
+}
+
+/// **A glyph whose code maps to no text, shown inside an `/ActualText`
+/// span** (14.9.4): the span's text replaces what the span encloses, whether
+/// or not a reader could read it, so where none of the span's glyphs reads
+/// the text still stands where they are drawn. The glyph is held until the
+/// span ends, since only then is it known that none of them does, and
+/// becomes a character with no text, which the span's text is put on
+/// ([`TextChar::stated`]). Where one does read, the span's text stands on
+/// that one and the glyphs held are dropped, as any glyph that stands for no
+/// text is.
+struct Unread {
+    glyph: Glyph,
+    shown: Shown,
+    /// What ended after it and before the next glyph held
+    /// ([`TextDevice::end`]).
+    ended: Option<Ended>,
+}
+
+/// What the content stream ended between two glyphs, the lesser first.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Ended {
+    /// A text object (9.4.1): the pen is put down, and the line goes on only
+    /// where the next glyph continues it ([`PendingLine::closed`]).
+    Object,
+    /// The line, at an artifact's edge (14.8.2.2).
+    Line,
+}
+
+/// How a glyph's text reads, for what the device decides by it: its own
+/// text, or its span's where the glyph has none ([`Unread`]).
+#[derive(Clone, Copy)]
+struct Reads {
+    /// Whether it is white space alone, and some.
+    blank: bool,
+    /// The direction it reads in ([`strong`]).
+    strong: Option<Strong>,
+}
+
+impl Reads {
+    fn of(text: &str) -> Reads {
+        Reads {
+            blank: !text.is_empty() && text.chars().all(char::is_whitespace),
+            strong: strong(text),
+        }
+    }
 }
 
 /// How many `/ActualText` spans one page records (14.9.4).
@@ -1659,8 +1745,18 @@ impl TextDevice {
     /// change no decision it makes.
     #[must_use]
     pub fn finish_held(mut self) -> (TextPage, HeldBoxes) {
+        // A span the stream left open ends with it (14.6.2).
+        self.read_unread();
         self.flush();
 
+        // The spans whose text no line would carry if a line drawing white
+        // space alone were dropped; none on a page read as drawn.
+        let texts: &[String] = if self.options.as_drawn {
+            &[]
+        } else {
+            &self.stated_texts
+        };
+        let spans = SpanTexts::of(texts, &self.lines);
         // Each line, and whether it is horizontal and measured on the page's
         // own axes ([`Frame::Page`]), which option 9 asks of a block's lines.
         let lines: Vec<(TextLine, bool)> = self
@@ -1671,12 +1767,16 @@ impl TextDevice {
                     return None;
                 }
                 let text: String = pending.chars.iter().map(|c| c.text.as_str()).collect();
-                if text.trim().is_empty() && text.chars().all(char::is_whitespace) {
+                let blank = text.chars().all(char::is_whitespace);
+                if blank && !spans.unread_on(&pending.chars) {
                     return None;
                 }
                 let quad = enclosing(pending.chars.iter().map(|c| c.quad))?;
                 let size = pending.chars.iter().map(|c| c.size).fold(0.0f64, f64::max);
-                let rtl = is_rtl(&text);
+                let rtl = match spans.read_for(&pending.chars) {
+                    Some(reads) => is_rtl(&reads),
+                    None => is_rtl(&text),
+                };
                 let upright =
                     pending.wmode == WritingMode::Horizontal && pending.frame == Frame::Page;
                 Some((
@@ -2373,6 +2473,10 @@ impl Device for TextDevice {
         if let Some(text) = stated {
             let at = u32::try_from(self.stated_texts.len()).unwrap_or(u32::MAX);
             self.stated_texts.push(text.clone());
+            if self.stated.is_empty() {
+                self.unread.clear();
+                self.span_reads = false;
+            }
             self.stated.push(at);
         }
         // 14.9.2: a scope's `/Lang` holds for what it encloses, with an
@@ -2393,7 +2497,7 @@ impl Device for TextDevice {
             // dropped, and the ones before it must not be joined to the ones
             // after as though nothing had been between them; or they are kept,
             // and are lines of their own.
-            self.flush();
+            self.end(Ended::Line);
             self.artifacts += 1;
         }
     }
@@ -2407,12 +2511,15 @@ impl Device for TextDevice {
         }
         if scope.carried_stated {
             self.stated.pop();
+            if self.stated.is_empty() {
+                self.read_unread();
+            }
         }
         if scope.carried_lang {
             self.langs.pop();
         }
         if scope.artifact {
-            self.flush();
+            self.end(Ended::Line);
             self.artifacts = self.artifacts.saturating_sub(1);
         }
     }
@@ -2486,9 +2593,7 @@ impl Device for TextDevice {
         // same direction, and within half an em of where the last one ended —
         // rather than merely land somewhere on the same line, which is what two
         // cells of a table row do.
-        if let Some(line) = &mut self.current {
-            line.closed = true;
-        }
+        self.end(Ended::Object);
         // 9.3.6: the glyphs a clipping mode showed join the clip here.
         self.clips.end_text();
     }
@@ -2523,11 +2628,13 @@ impl TextDevice {
         // the glyph is dropped: a page with text that could not be decoded
         // must not read as a page with less text (ruling 2). A caller who
         // asked for a fallback has the glyph kept, standing for its code or
-        // its glyph ([`Unmapped`]).
+        // its glyph ([`Unmapped`]); and one inside an `/ActualText` span is
+        // kept for what the span states ([`TextDevice::show_unread`]).
         let fallback: String;
         let text: &str = if glyph.text.is_empty() {
             self.warn(TextWarning::UnmappedCode { code: glyph.code });
             let Some(stands_for) = self.options.unmapped.text(glyph.code, glyph.glyph_id) else {
+                self.show_unread(glyph, state, type3, ordinal);
                 return;
             };
             fallback = stands_for.to_string();
@@ -2538,7 +2645,123 @@ impl TextDevice {
         if !glyph.transform.is_finite() {
             return;
         }
+        let shown = self.shown_here(glyph, state, type3, ordinal);
+        self.place(glyph, text, Reads::of(text), shown);
+    }
 
+    /// Ends what `ended` says, after the last glyph held of a span
+    /// ([`Unread`]) where one is, and on the line being built otherwise.
+    fn end(&mut self, ended: Ended) {
+        if let Some(held) = self.unread.last_mut() {
+            held.ended = held.ended.max(Some(ended));
+            return;
+        }
+        match ended {
+            Ended::Object => {
+                if let Some(line) = &mut self.current {
+                    line.closed = true;
+                }
+            }
+            Ended::Line => self.flush(),
+        }
+    }
+
+    /// A glyph shown whose code maps to no text: kept inside an
+    /// `/ActualText` span, on a page whose spans' texts are read, and dropped
+    /// outside one.
+    ///
+    /// In a span stating something, it is held for the span's text to stand
+    /// on where no glyph of the span reads ([`Unread`]). In a span stating
+    /// nothing — around the tatweels a justified line is elongated with, or
+    /// the dotted circle under a mark that has no letter — no glyph stands
+    /// for anything whatever its code maps to, and each is a character with
+    /// no text, so that the line's pen moves over it as over one whose code
+    /// does map to something.
+    fn show_unread(&mut self, glyph: &Glyph, state: &GraphicsState, type3: bool, ordinal: u32) {
+        if self.options.as_drawn || !glyph.transform.is_finite() {
+            return;
+        }
+        let states_nothing = match self
+            .stated
+            .first()
+            .and_then(|span| self.stated_texts.get(usize::try_from(*span).ok()?))
+        {
+            Some(text) => text.is_empty(),
+            None => return,
+        };
+        if !states_nothing && self.span_reads {
+            return;
+        }
+        let shown = self.shown_here(glyph, state, type3, ordinal);
+        if states_nothing {
+            self.place(glyph, "", Reads::of(""), shown);
+        } else {
+            self.unread.push(Unread {
+                glyph: glyph.clone(),
+                shown,
+                ended: None,
+            });
+        }
+    }
+
+    /// What `glyph`, the glyph at place `ordinal`, takes from where it is
+    /// shown ([`Shown`]).
+    fn shown_here(&self, glyph: &Glyph, state: &GraphicsState, type3: bool, ordinal: u32) -> Shown {
+        let inner = self.stated.get(1..).unwrap_or_default();
+        Shown {
+            ordinal,
+            sequence: self.mcids.last().copied(),
+            stated: self.stated.first().copied(),
+            nested: inner.get(..MAX_NESTED_SPANS).unwrap_or(inner).to_vec(),
+            artifact: self.artifacts > 0,
+            lang: self.langs.last().cloned(),
+            clip: self.clips.clip(),
+            spacing: (state.text.char_spacing, state.text.word_spacing),
+            flags: painted(glyph, state, glyph.transform.expansion(), type3),
+        }
+    }
+
+    /// A glyph of the outermost span reads as something, so its text stands
+    /// on that one: the glyphs held before it are dropped, and what ended
+    /// among them ends the line it would join.
+    fn drop_unread(&mut self) {
+        self.span_reads = true;
+        let held = std::mem::take(&mut self.unread);
+        if let Some(ended) = held.iter().filter_map(|unread| unread.ended).max() {
+            self.end(ended);
+        }
+    }
+
+    /// Ends the outermost span: the glyphs of it held become characters with
+    /// no text, which its text is put on ([`Unread`]), none being held where
+    /// one of its glyphs read.
+    fn read_unread(&mut self) {
+        let held = std::mem::take(&mut self.unread);
+        let Some(reads) = held
+            .first()
+            .and_then(|first| first.shown.stated)
+            .and_then(|span| self.stated_texts.get(usize::try_from(span).ok()?))
+            .map(|text| Reads::of(text))
+        else {
+            return;
+        };
+        for Unread {
+            glyph,
+            shown,
+            ended,
+        } in held
+        {
+            self.place(&glyph, "", reads, shown);
+            if let Some(ended) = ended {
+                self.end(ended);
+            }
+        }
+    }
+
+    /// The character `glyph` is, its text `text` and read as `reads`, put on
+    /// the line it continues or one of its own. It is none where its box is
+    /// no number, or outside the rectangle asked for (option 8).
+    fn place(&mut self, glyph: &Glyph, text: &str, reads: Reads, shown: Shown) {
         // The glyph's em box: the advance wide, 0.8 of an em above the
         // baseline and 0.2 below, which is close enough for a selection
         // rectangle and needs no font program to compute. Every decision the
@@ -2559,6 +2782,9 @@ impl TextDevice {
             if !inside(clip, asked.as_ref().unwrap_or(&quad)) {
                 return;
             }
+        }
+        if shown.stated.is_some() && !text.is_empty() && !self.span_reads {
+            self.drop_unread();
         }
 
         let origin = (t.e, t.f);
@@ -2625,7 +2851,7 @@ impl TextDevice {
                 let carried = wmode == WritingMode::Horizontal
                     && line
                         .stretched
-                        .is_some_and(|stretch| stretch.carries(line, strong(text), along, size));
+                        .is_some_and(|stretch| stretch.carries(line, reads.strong, along, size));
                 let disjoint = line.closed
                     && !carried
                     && match wmode {
@@ -2694,14 +2920,13 @@ impl TextDevice {
         }
 
         if let Some(line) = &mut self.current {
-            let blank = text.chars().all(char::is_whitespace);
+            let blank = reads.blank;
             // Option 3 (`docs/design/extraction-options.md`): a space before
             // a glyph that continues the line past a word space's width from
             // the word before it, with no white space drawn between.
             if self.options.insert_spaces && !starts_new_line && !blank {
-                let span = self.stated.first().copied();
-                if let Some(mut space) = inserted_space(line, &quad, size, wmode, span) {
-                    space.flags.insert(self.clips.clip().flag(&space.quad));
+                if let Some(mut space) = inserted_space(line, &quad, size, wmode, shown.stated) {
+                    space.flags.insert(shown.clip.flag(&space.quad));
                     line.chars.push(space);
                     line.in_word = false;
                     line.word_extent = None;
@@ -2728,7 +2953,7 @@ impl TextDevice {
             // mark or a joiner belongs to the word before it.
             if blank {
                 line.in_word = false;
-            } else if let Some(own) = strong(text) {
+            } else if let Some(own) = reads.strong {
                 let rtl = own == Strong::RightToLeft;
                 (line.word, line.word_rtl) = match line.word {
                     Some(word) if line.in_word => (Some(word.with(own)), line.word_rtl || rtl),
@@ -2758,12 +2983,9 @@ impl TextDevice {
                 // alone — and the pen is carried to where the interpreter drew
                 // the next glyph.
                 WritingMode::Horizontal if line.word.is_some() => {
-                    let tw = if glyph.code == 32 && blank {
-                        state.text.word_spacing
-                    } else {
-                        0.0
-                    };
-                    let spacing = (state.text.char_spacing + tw) / glyph.size;
+                    let (tc, tw) = shown.spacing;
+                    let tw = if glyph.code == 32 && blank { tw } else { 0.0 };
+                    let spacing = (tc + tw) / glyph.size;
                     let advance = em_advance(glyph.advance, glyph.size);
                     let at = line.frame.along(t.apply(advance + spacing, 0.0));
                     (at.is_finite() && at > line.pen).then_some(Stretch {
@@ -2773,13 +2995,11 @@ impl TextDevice {
                 }
                 _ => None,
             };
-            let stated = self.stated.first().copied();
             if let Some(asked) = asked {
-                self.held.hold(ordinal, stated, asked);
+                self.held.hold(shown.ordinal, shown.stated, asked);
             }
-            if let Some(inner) = self.stated.get(1..).filter(|inner| !inner.is_empty()) {
-                let inner = inner.get(..MAX_NESTED_SPANS).unwrap_or(inner);
-                self.nested.insert(ordinal, inner.to_vec());
+            if !shown.nested.is_empty() {
+                self.nested.insert(shown.ordinal, shown.nested);
             }
             line.chars.push(TextChar {
                 inserted: false,
@@ -2787,17 +3007,71 @@ impl TextDevice {
                 quad,
                 size,
                 origin,
-                mcid: self.mcids.last().map(|(_, mcid)| *mcid),
-                stream: self.mcids.last().map_or(0, |(stream, _)| *stream),
+                mcid: shown.sequence.map(|(_, mcid)| mcid),
+                stream: shown.sequence.map_or(0, |(stream, _)| stream),
                 font: glyph.font_name.clone(),
-                stated,
-                artifact: self.artifacts > 0,
-                glyph: Some(ordinal),
+                stated: shown.stated,
+                artifact: shown.artifact,
+                glyph: Some(shown.ordinal),
                 show: glyph.show,
-                flags: painted(glyph, state, size, type3).union(self.clips.clip().flag(&quad)),
-                lang: self.langs.last().cloned(),
+                flags: shown.flags.union(shown.clip.flag(&quad)),
+                lang: shown.lang,
             });
         }
+    }
+}
+
+/// What the page's `/ActualText` spans state for characters that read as
+/// nothing, or as white space alone, of [`TextDevice::finish_held`]'s lines.
+struct SpanTexts<'a> {
+    texts: &'a [String],
+    /// Whether the span states something more than white space and none of
+    /// its characters, on any line, reads as more.
+    unread: Vec<bool>,
+}
+
+impl<'a> SpanTexts<'a> {
+    fn of(texts: &'a [String], lines: &[PendingLine]) -> SpanTexts<'a> {
+        let states = |text: &String| !text.chars().all(char::is_whitespace);
+        let mut unread: Vec<bool> = texts.iter().map(states).collect();
+        if unread.contains(&true) {
+            for c in lines.iter().flat_map(|line| line.chars.iter()) {
+                let Some(slot) = c.stated.and_then(|span| unread.get_mut(span as usize)) else {
+                    continue;
+                };
+                *slot = *slot && c.text.chars().all(char::is_whitespace);
+            }
+        }
+        SpanTexts { texts, unread }
+    }
+
+    /// Whether dropping a line of these characters would lose a span's text.
+    fn unread_on(&self, chars: &[TextChar]) -> bool {
+        chars
+            .iter()
+            .filter_map(|c| c.stated)
+            .any(|span| self.unread.get(span as usize).copied().unwrap_or(false))
+    }
+
+    /// The text a line of `chars` reads as where a character of it reads as
+    /// nothing: each such character's span's text, once, among the others'
+    /// own; `None` where every character has a text.
+    fn read_for(&self, chars: &[TextChar]) -> Option<String> {
+        if chars.iter().all(|c| !c.text.is_empty()) {
+            return None;
+        }
+        let mut out = String::new();
+        let mut placed = BTreeSet::new();
+        for c in chars {
+            match c.stated.filter(|_| c.text.is_empty()) {
+                Some(span) if placed.insert(span) => {
+                    out.push_str(self.texts.get(span as usize).map_or("", String::as_str));
+                }
+                Some(_) => {}
+                None => out.push_str(&c.text),
+            }
+        }
+        Some(out)
     }
 }
 
@@ -4777,6 +5051,281 @@ mod tests {
             Some(&inner),
             "bounded, the outermost first"
         );
+    }
+
+    /// What [`spanned`] tells a device, in order.
+    enum Step<'a> {
+        /// A span stating this text opens.
+        Open(&'a str),
+        /// The innermost scope ends.
+        Close,
+        /// An artifact opens.
+        Artifact,
+        /// A glyph reading as this text is shown at this `x`; one of a code
+        /// that maps to none where it is empty.
+        Show(&'a str, f64),
+        /// The text object ends and another begins (9.4.1).
+        NextObject,
+    }
+
+    /// The page a device under `options` makes of `steps`.
+    fn spanned(options: &ExtractionOptions, steps: &[Step<'_>]) -> TextPage {
+        told(TextDevice::with_options(options), steps)
+    }
+
+    /// The page `d` makes of `steps`.
+    fn told(mut d: TextDevice, steps: &[Step<'_>]) -> TextPage {
+        let state = GraphicsState::new(Matrix::IDENTITY);
+        for step in steps {
+            match step {
+                Step::Open(text) => d.begin_marked_content(
+                    b"Span",
+                    true,
+                    None,
+                    Some(&MarkedProps {
+                        actual_text: Some((*text).to_owned()),
+                        ..MarkedProps::default()
+                    }),
+                ),
+                Step::Close => d.end_marked_content(),
+                Step::Artifact => d.begin_marked_content(b"Artifact", true, None, None),
+                Step::Show("", x) => d.show_glyph(&unmapped(1, *x), &state),
+                Step::Show(text, x) => d.show_glyph(&glyph(text, *x, 700.0, 10.0), &state),
+                Step::NextObject => {
+                    d.end_text();
+                    d.begin_text();
+                }
+            }
+        }
+        d.finish()
+    }
+
+    /// Each line's characters: their texts, the left edges of their boxes
+    /// and the spans they stand for.
+    fn standing(page: &TextPage) -> Vec<Vec<(String, f64, Option<u32>)>> {
+        page.lines()
+            .iter()
+            .map(|line| {
+                line.chars
+                    .iter()
+                    .map(|c| (c.text.clone(), c.quad.bounds().0, c.stated))
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// **A span none of whose glyphs reads keeps them, for its text to stand
+    /// on** (14.9.4): characters of no text on the glyphs' own boxes, among
+    /// the line's others where they are drawn, their codes reported as ever.
+    /// A page read as drawn has no text put on them and drops them.
+    #[test]
+    fn a_span_none_of_whose_glyphs_reads_keeps_them() {
+        let kept = |text: &'static str| {
+            [
+                Step::Show("a", 0.0),
+                Step::Open(text),
+                Step::Show("", 5.0),
+                Step::Show("", 10.0),
+                Step::Close,
+                Step::Show("b", 15.0),
+            ]
+        };
+        let own = |text: &str, x: f64| (text.to_owned(), x, None);
+        let on = |x: f64| (String::new(), x, Some(0));
+        let default = ExtractionOptions::default();
+        let page = spanned(&default, &kept("xy"));
+        assert_eq!(
+            standing(&page),
+            [[own("a", 0.0), on(5.0), on(10.0), own("b", 15.0)]]
+        );
+        assert_eq!(page.warnings, [TextWarning::UnmappedCode { code: 1 }]);
+        let as_drawn = ExtractionOptions {
+            as_drawn: true,
+            ..ExtractionOptions::default()
+        };
+        let drawn = spanned(&as_drawn, &kept("xy"));
+        assert_eq!(standing(&drawn), [[own("a", 0.0), own("b", 15.0)]]);
+        assert_eq!(drawn.warnings, page.warnings);
+    }
+
+    /// **The glyphs of a span that states nothing hold their place on the
+    /// line whatever their codes map to**: a line elongated by tatweels, each
+    /// drawn in a text object of its own as the letters either side are, is
+    /// one line where the tatweels read as something and where they do not,
+    /// and two where nothing is drawn between the letters. A line of nothing
+    /// else is none.
+    #[test]
+    fn the_glyphs_of_a_span_that_states_nothing_hold_their_place() {
+        let elongated = |tatweel: &'static str| {
+            let mut steps = vec![Step::Show("a", 0.0), Step::NextObject, Step::Open("")];
+            for x in [5.0, 10.0, 15.0, 20.0] {
+                steps.extend([Step::Show(tatweel, x), Step::NextObject]);
+            }
+            steps.extend([Step::Close, Step::Show("b", 25.0)]);
+            steps
+        };
+        let default = ExtractionOptions::default();
+        let own = |text: &str, x: f64| (text.to_owned(), x, None);
+        for tatweel in ["\u{640}", ""] {
+            let on = |x: f64| (tatweel.to_owned(), x, Some(0));
+            assert_eq!(
+                standing(&spanned(&default, &elongated(tatweel))),
+                [[
+                    own("a", 0.0),
+                    on(5.0),
+                    on(10.0),
+                    on(15.0),
+                    on(20.0),
+                    own("b", 25.0)
+                ]],
+                "{tatweel:?}"
+            );
+        }
+        let apart = [
+            Step::Show("a", 0.0),
+            Step::NextObject,
+            Step::Show("b", 25.0),
+        ];
+        assert_eq!(
+            standing(&spanned(&default, &apart)),
+            [[own("a", 0.0)], [own("b", 25.0)]]
+        );
+        let alone = [Step::Open(""), Step::Show("", 0.0), Step::Close];
+        assert_eq!(spanned(&default, &alone).lines().len(), 0);
+    }
+
+    /// **One glyph of a span that reads is what its text stands on**,
+    /// whether it is shown before the glyphs that do not or after them, and
+    /// those are dropped; the span after it is its own.
+    #[test]
+    fn a_span_one_of_whose_glyphs_reads_drops_the_others() {
+        let default = ExtractionOptions::default();
+        let on = |text: &str, x: f64, span: u32| (text.to_owned(), x, Some(span));
+        for (shown, at) in [
+            ([("f", 0.0), ("", 5.0), ("", 10.0)], 0.0),
+            ([("", 0.0), ("", 5.0), ("f", 10.0)], 10.0),
+        ] {
+            let mut steps = vec![Step::Open("fix")];
+            steps.extend(shown.map(|(text, x)| Step::Show(text, x)));
+            steps.extend([
+                Step::Close,
+                Step::Open("y"),
+                Step::Show("", 15.0),
+                Step::Close,
+            ]);
+            assert_eq!(
+                standing(&spanned(&default, &steps)),
+                [[on("f", at, 0), on("", 15.0, 1)]]
+            );
+        }
+    }
+
+    /// **A line drawing nothing that reads is kept where its span's text
+    /// would be lost with it**: one of white space, or of glyphs whose codes
+    /// map to nothing, in a span whose glyphs read nowhere as more, and one a
+    /// span the stream never closes ends. Its direction is the text's. White
+    /// space alone in a span stating white space, or whose text stands on a
+    /// glyph of another line, is dropped as outside a span.
+    #[test]
+    fn a_line_of_white_space_is_kept_for_the_text_its_span_states() {
+        let default = ExtractionOptions::default();
+        let lines = |steps: &[Step<'_>]| -> Vec<(usize, bool)> {
+            spanned(&default, steps)
+                .lines()
+                .iter()
+                .map(|line| (line.chars.len(), line.rtl))
+                .collect()
+        };
+        for (text, rtl) in [("word", false), ("\u{5e9}\u{5dc}", true)] {
+            assert_eq!(
+                lines(&[Step::Open(text), Step::Show("", 0.0), Step::Show("", 5.0)]),
+                [(2, rtl)],
+                "{text}: codes that map to nothing"
+            );
+            assert_eq!(
+                lines(&[Step::Open(text), Step::Show(" ", 0.0), Step::Close]).len(),
+                1,
+                "{text}: white space"
+            );
+        }
+        assert_eq!(
+            lines(&[Step::Open(" "), Step::Show(" ", 0.0), Step::Close]),
+            []
+        );
+        assert_eq!(
+            lines(&[Step::Open("  "), Step::Show("", 0.0), Step::Close]),
+            []
+        );
+        assert_eq!(
+            lines(&[
+                Step::Open("word"),
+                Step::Show("w", 0.0),
+                Step::NextObject,
+                Step::Show(" ", 200.0),
+                Step::Close,
+            ]),
+            [(1, false)],
+            "the text stands on the first line"
+        );
+    }
+
+    /// **The glyphs a span held are laid out as any are**, so their lines
+    /// stand where the same page's do whose glyphs read: a text object that
+    /// ended between two of them ends the line where the next stands apart
+    /// and not where it goes on, one that ended after them moves nothing
+    /// before them, and an artifact inside the span is a line of its own
+    /// where it is kept and breaks the line where it is not.
+    #[test]
+    fn a_span_of_unread_glyphs_breaks_its_lines_where_any_does() {
+        use Step::{Artifact, Close, NextObject, Open, Show};
+        let edges = |page: &TextPage| -> Vec<Vec<f64>> {
+            standing(page)
+                .iter()
+                .map(|line| line.iter().map(|(_, x, _)| *x).collect())
+                .collect()
+        };
+        // Each span's inside after a glyph outside it, and how many lines the
+        // two are, the artifact kept and not.
+        let cases: [(&[Step<'_>], usize, usize); 6] = [
+            (&[Show("", 0.0), NextObject, Show("", 200.0)], 2, 2),
+            (&[Show("", 0.0), NextObject, Show("", 5.0)], 1, 1),
+            (&[Show("", 60.0), NextObject], 1, 1),
+            (&[NextObject, Show("", 200.0), Show("", 205.0)], 2, 2),
+            (
+                &[
+                    Show("", 0.0),
+                    Artifact,
+                    Show("", 5.0),
+                    Close,
+                    Show("", 10.0),
+                ],
+                3,
+                2,
+            ),
+            (&[Artifact, Show("", 5.0), Close], 2, 1),
+        ];
+        for (at, (inside, keeping, dropping)) in cases.iter().enumerate() {
+            let page = |text: &str, reads: bool, d: TextDevice| {
+                let mut steps = vec![Show("a", -5.0), Open(text)];
+                steps.extend(inside.iter().map(|step| match step {
+                    Show(_, x) if reads => Show("x", *x),
+                    Show(text, x) => Show(text, *x),
+                    Artifact => Artifact,
+                    NextObject => NextObject,
+                    Open(_) | Close => Close,
+                }));
+                steps.push(Close);
+                told(d, &steps)
+            };
+            for (d, lines) in [
+                (TextDevice::keeping_artifacts as fn() -> TextDevice, keeping),
+                (TextDevice::new, dropping),
+            ] {
+                let unread = page("two", false, d());
+                assert_eq!(edges(&unread), edges(&page("two", true, d())), "case {at}");
+                assert_eq!(unread.lines().len(), *lines, "case {at}");
+            }
+        }
     }
 
     /// An `/ActualText` character placed on its span's box rather than on a

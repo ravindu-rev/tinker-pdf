@@ -619,10 +619,18 @@ such as `g42` among them. Any other code reads as the character
 Annex D.2 gives it in the base encoding, MacRomanEncoding's `currency` at
 0xDB and `space` at 0xCA among them; and a code MacRomanEncoding does not
 encode, one of the fifteen ISO 32000-2 Table 113 adds to it, reads as Mac OS
-Roman reads it, the mapping of its own choosing 9.6.5.4 leaves a reader.
+Roman reads it, the mapping of its own choosing 9.6.5.4 leaves a reader. A
+composite font's codes select CIDs (9.7.5), which no encoding names: a code its
+`/ToUnicode` leaves out reads as nothing, however low it is, as the later
+glyphs of a cluster a writer states once are left out; and where the font has
+no `/ToUnicode` that reads as a CMap, a code below 256 reads as the byte
+StandardEncoding gives it, a reading of last resort (`crates/tinker-pdf-cos`'s
+`a_composite_fonts_code_its_to_unicode_leaves_out_reads_as_nothing`).
 
 A glyph whose code no `/ToUnicode` entry and no encoding names stands for no
-text, and is dropped; the device says so first, as
+text, and is dropped, but for the glyphs of an `/ActualText` span none of
+which reads, or that states nothing (*Stated text*, below); the device says so
+first, as
 `TextWarning::UnmappedCode { code }`, once for each such code a page shows,
 in the order first met, so a page with text this build could not decode does
 not read as a page with less text (ruling 2). The report is the page's
@@ -1070,6 +1078,21 @@ strong character — and stands for its text there; a span
 holding part of a line ruling 14 does not reorder stands for its text at its
 first glyph; and a span whose glyphs stand on several lines puts its text on
 the first of them the page reads, its glyphs on the others reading nothing.
+The text stands whether or not a reader could read what it replaces: a span
+none of whose glyphs reads, each of a code that maps to no text, keeps them
+for its text to stand on, characters of no text (`TextChar::text`) laid on
+the page's lines as any glyph is and read in the direction of the span's
+text — the device holds them until a glyph of the span reads, which drops
+them, or the span ends — and a line that draws white space alone is kept
+where a span's text would be lost with it (`text_logical_order.rs`'s
+`a_span_none_of_whose_glyphs_reads_reads_as_its_text` and
+`a_span_over_white_space_reads_as_its_text`). A span that states nothing, as
+the tatweels of an elongated line are drawn in, reads as nothing whatever its
+glyphs' codes map to, and its glyphs hold their place on the line, which is
+not cut where they stand
+(`the_glyphs_of_a_span_that_states_nothing_hold_their_place`). A page read as
+drawn drops the glyphs of both that read as nothing
+(`ExtractionOptions::as_drawn`).
 Each character of the text stands on a glyph of the span that draws it —
 the first not yet taken whose text the text continues with, the glyphs of
 the line the text is read on first and then each other line's, each line's
@@ -1099,7 +1122,7 @@ sequence's share first, in the order the content stream drew them, so each
 element keeps its own characters (`text_order::stated_by_sequence`). The structured view and
 a stated table's cells take those characters for a property list's
 `/ActualText`, so its run is spelled by them, and take its text with none
-only where no character carries it: the glyphs read nothing, or the page
+only where no character carries it: the sequence shows no glyph, or the page
 holds more spans than extraction states. An
 `/ActualText` on a structure element stays the structured view's: an
 element can span lines and pages, where a line has no place for it, and its
@@ -3215,7 +3238,7 @@ crate has an API of its own; see [architecture](../architecture.md).
 | What | Typed name | Why (one line) | See |
 | --- | --- | --- | --- |
 | A font resource the page names but the build cannot resolve | `TextWarning::UnknownFont { name }` | emitted by `Page::text()`, deduplicated, naming which resource — absence stays distinguishable from emptiness | ruling 2, [rulings](../rulings.md) |
-| A code with no `/ToUnicode` entry and no encoding that names it | `TextWarning::UnmappedCode { code }` | emitted by `Page::text()` once for each such code a page shows, at most 64, before its glyph is dropped: a glyph that decodes to no text is reported rather than invented, so a page with text this build could not decode is told from a page with less text; `TextOptions::unmapped` keeps it instead as a private-use character standing for its code or its glyph, reported all the same, and `TextOptions::match_outlines` reads it where a known font draws its glyph | 9.10.2, ruling 2 |
+| A code with no `/ToUnicode` entry and no encoding that names it | `TextWarning::UnmappedCode { code }` | emitted by `Page::text()` once for each such code a page shows, at most 64, before its glyph is dropped, or kept with no text in an `/ActualText` span none of whose glyphs reads or that states nothing: a glyph that decodes to no text is reported rather than invented, so a page with text this build could not decode is told from a page with less text; `TextOptions::unmapped` keeps it instead as a private-use character standing for its code or its glyph, reported all the same, and `TextOptions::match_outlines` reads it where a known font draws its glyph | 9.10.2, ruling 2 |
 | A glyph read by its outline that two known glyphs, standing for different text, each draw | `TextWarning::OutlineAmbiguous { code }` | under `TextOptions::match_outlines`, once for each code, at most 64: a wrong character is worse than none, so the glyph is read as neither, and its code as it is without the option | [design](../design/glyph-matching.md), ruling 10 |
 | A search for a glyph's outline past 2²⁷ steps, one a page's look-ups have spent before it, or one that finds nothing where a font was left out of the known ones | `MAX_MATCH_STEPS`, `TextWarning::OutlineSearchCapped { code }` | under `TextOptions::match_outlines`, once for each code, at most 64: outlines and fonts are a hostile file's to make many, and a glyph not found because the search stopped is told from one no known font draws | [design](../design/glyph-matching.md), ruling 2 |
 | A matched text not written into its font: a code whose text would have another glyph drawn, or that no string of the font can show; a composite font of a published character collection, or under a predefined CMap that is not an identity one; a font written into a resource dictionary itself; and one that does not read, or would state more than a `/ToUnicode` is written with | `CorrectionOutcome::Stated`'s `left_out`, `CorrectionOutcome::OfCollection`, `OutlineMatches::direct`, `CorrectionOutcome::NotRead` and `TooLarge` | under `write_matched_to_unicode`: a correction may change nothing a page draws and hide no text the document states, by the collection's own map among it, and a font that is no object has nothing to be written to | [design](../design/glyph-matching.md), 9.10.2, ruling 10 |

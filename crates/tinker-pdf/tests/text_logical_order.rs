@@ -877,6 +877,7 @@ fn an_indented_line_starts_a_paragraph() {
 }
 
 /// What [`stated_page`] writes into the content stream, in order.
+#[derive(Clone)]
 enum Item {
     /// `/Span << … >> BDC`, the dictionary's entries as given.
     Open(String),
@@ -884,6 +885,9 @@ enum Item {
     Close,
     /// A run of strokes on a line, `0` the top one.
     Run(usize, Vec<Stroke>),
+    /// A run whose glyphs' codes the font's `/ToUnicode` maps to nothing:
+    /// glyphs no [`Item::Run`] of the page may draw too.
+    Unread(usize, Vec<Stroke>),
 }
 
 /// `text` as a PDF text string: UTF-16BE behind its byte-order mark
@@ -947,8 +951,24 @@ fn stated_content(
                 content.extend_from_slice(format!("/Span <<{dict}>> BDC\n").as_bytes())
             }
             Item::Close => content.extend_from_slice(b"EMC\n"),
-            Item::Run(row, strokes) => {
-                let texts: Vec<String> = strokes.iter().map(|(ch, _)| ch.to_string()).collect();
+            Item::Run(row, strokes) | Item::Unread(row, strokes) => {
+                let unread = matches!(item, Item::Unread(..));
+                let texts: Vec<String> = strokes
+                    .iter()
+                    .map(|(ch, _)| {
+                        if unread {
+                            let id = face.glyph_of(*ch).expect("the face covers the page");
+                            assert_eq!(
+                                builder.decide_glyph_text(b"F0", id, "").as_deref(),
+                                Some(""),
+                                "another run reads {ch:?}"
+                            );
+                            String::new()
+                        } else {
+                            ch.to_string()
+                        }
+                    })
+                    .collect();
                 let glyphs: Vec<PlacedGlyph<'_>> = strokes
                     .iter()
                     .zip(texts.iter())
@@ -1237,6 +1257,196 @@ fn a_letter_a_span_inside_a_stated_line_states_stands_on_its_glyph() {
             "each letter stands on its own glyph, from the left: {starts:?}"
         );
     }
+}
+
+/// Each line of `bytes`' one page as `options` read it: its text, and where
+/// each of its characters' boxes starts and ends, in advances from the first
+/// place a glyph is drawn at.
+fn read_lines(bytes: &[u8], options: &TextOptions) -> Vec<(String, Vec<(i64, i64)>)> {
+    let doc = converted(
+        "read lines",
+        Document::open(bytes.to_vec()).expect("the page opens"),
+    );
+    let text = doc.page(0).expect("a page").text_with(options);
+    let place = |x: f64| ((x - 40.0) / ADVANCE).round() as i64;
+    text.lines()
+        .into_iter()
+        .map(|line| {
+            let boxes = line
+                .chars
+                .iter()
+                .map(|c| {
+                    let (x0, _, x1, _) = c.quad.bounds();
+                    (place(x0), place(x1))
+                })
+                .collect();
+            (line.text.clone(), boxes)
+        })
+        .collect()
+}
+
+/// **A span none of whose glyphs reads still reads as its text** (14.9.4):
+/// the text replaces what the span encloses, though the font's `/ToUnicode`
+/// maps none of the codes that draw it, as a writer leaves a glyph out that
+/// another cluster drew first for no text. Its letters stand on its glyphs,
+/// one each where they are as many and otherwise on the span's box; it takes
+/// its place in the line's order, a right-to-left line's among them, whether
+/// or not a glyph beside it reads; and read as drawn it reads as nothing, as
+/// the glyphs do.
+#[test]
+fn a_span_none_of_whose_glyphs_reads_reads_as_its_text() {
+    let default = TextOptions::default();
+    let stream = TextOptions {
+        content_order: true,
+        ..TextOptions::default()
+    };
+    let as_drawn = TextOptions {
+        ignore_actual_text: true,
+        ..TextOptions::default()
+    };
+    let letters = |at: i64, count: i64| -> Vec<(i64, i64)> {
+        (at..at + count).map(|at| (at, at + 1)).collect()
+    };
+
+    // As many letters as glyphs, and two letters on one glyph.
+    let beside = stated_page(
+        1,
+        &[
+            Item::Run(0, visual("s")),
+            Item::Open(stating("wa")),
+            Item::Unread(0, vec![('e', ADVANCE), ('o', 2.0 * ADVANCE)]),
+            Item::Close,
+            Item::Open(stating("bo")),
+            Item::Unread(0, vec![('(', 3.0 * ADVANCE)]),
+            Item::Close,
+            Item::Run(0, vec![('n', 4.0 * ADVANCE)]),
+        ],
+    );
+    let boxes = vec![(0, 1), (1, 2), (2, 3), (3, 4), (3, 4), (4, 5)];
+    for options in [&default, &stream] {
+        assert_eq!(
+            read_lines(&beside, options),
+            [("swabon".to_owned(), boxes.clone())]
+        );
+    }
+    assert_eq!(
+        read_lines(&beside, &as_drawn),
+        [
+            ("s".to_owned(), vec![(0, 1)]),
+            ("n".to_owned(), vec![(4, 5)])
+        ],
+        "read as drawn, with nothing between the two"
+    );
+
+    // A Hebrew word drawn from its last letter, each letter in a span of its
+    // own, alone and beside a word whose glyphs read; and stated whole.
+    let word: Vec<char> = SHALOM.chars().rev().collect();
+    let each: Vec<Item> = word
+        .iter()
+        .enumerate()
+        .flat_map(|(at, letter)| {
+            [
+                Item::Open(stating(&letter.to_string())),
+                Item::Unread(0, vec![(*letter, at as f64 * ADVANCE)]),
+                Item::Close,
+            ]
+        })
+        .collect();
+    let from_the_right: Vec<(i64, i64)> = letters(0, 4).into_iter().rev().collect();
+    // Alone on the page, where the font states no text at all and its codes
+    // read as a processor's own choosing (9.10.2), and above a line that
+    // reads, where they read as nothing.
+    assert_eq!(
+        read_lines(&stated_page(1, &each), &default),
+        [(SHALOM.to_owned(), from_the_right.clone())]
+    );
+    let mut above = each.clone();
+    above.push(Item::Run(1, visual("sea")));
+    let above = stated_page(2, &above);
+    let sea = ("sea".to_owned(), letters(0, 3));
+    assert_eq!(
+        read_lines(&above, &default),
+        [(SHALOM.to_owned(), from_the_right), sea.clone()]
+    );
+    assert_eq!(read_lines(&above, &as_drawn), [sea]);
+    let mut two_words = each;
+    two_words.push(Item::Run(
+        0,
+        visual(&format!(" {}", reversed(PRIT)))
+            .into_iter()
+            .map(|(ch, x)| (ch, x + 4.0 * ADVANCE))
+            .collect(),
+    ));
+    assert_eq!(
+        extract(stated_page(1, &two_words)),
+        format!("{PRIT} {SHALOM}")
+    );
+    let whole = stated_page(
+        1,
+        &[
+            Item::Open(stating(SHALOM)),
+            Item::Unread(0, visual(&reversed(SHALOM))),
+            Item::Close,
+        ],
+    );
+    let doc = converted("stated whole", Document::open(whole).expect("opens"));
+    let text = doc.page(0).expect("a page").text();
+    assert_eq!(text.lines().len(), 1);
+    assert_eq!(text.lines()[0].text, SHALOM);
+    assert!(
+        text.lines()[0].rtl,
+        "the text says which way the line reads"
+    );
+    let starts: Vec<f64> = text.lines()[0]
+        .chars
+        .iter()
+        .map(|c| c.quad.bounds().0)
+        .collect();
+    assert!(
+        starts.windows(2).all(|pair| pair[1] < pair[0]),
+        "{starts:?}"
+    );
+}
+
+/// **A span's text is read where its glyphs draw white space alone**, on a
+/// line of its own or beside other text, as a page holds an image of a word
+/// and a space stating it; and a line that draws and states nothing but
+/// white space is no line, as before.
+#[test]
+fn a_span_over_white_space_reads_as_its_text() {
+    let spaced = |stated: &str| {
+        stated_page(
+            2,
+            &[
+                Item::Run(0, visual("sea")),
+                Item::Open(stating(stated)),
+                Item::Run(1, vec![(' ', 0.0)]),
+                Item::Close,
+            ],
+        )
+    };
+    let read = |bytes: Vec<u8>| -> Vec<String> {
+        extract_lines(bytes)
+            .into_iter()
+            .map(|(text, _)| text)
+            .collect()
+    };
+    assert_eq!(read(spaced("won")), ["sea", "won"]);
+    assert_eq!(read(spaced(" ")), ["sea"]);
+    assert_eq!(read(spaced("")), ["sea"]);
+
+    // Where the span reads on another line, the text stands there and the
+    // line of white space is dropped, as it is where no span holds it.
+    let elsewhere = stated_page(
+        2,
+        &[
+            Item::Open(stating("sea ")),
+            Item::Run(0, vec![(' ', 0.0)]),
+            Item::Run(1, visual("sea")),
+            Item::Close,
+        ],
+    );
+    assert_eq!(read(elsewhere), ["sea "]);
 }
 
 /// [`stated_page`]'s `/Span` holding the marked-content sequence `/MCID
