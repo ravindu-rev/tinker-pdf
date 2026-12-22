@@ -32,12 +32,14 @@ a placed page, whose objects keep the numbers their document states
 (`a_placed_page_keeps_its_numbers`). The editor does it as an object is put: a
 real the object already held, or the object it is a recorded copy of holds, is
 the file's and stays, and any other is rounded; the objects of an imported page,
-of one made a form and of one parted from its double, and the resources
-`add_resource` copies onto a page, keep all of theirs. So a font matrix's
-`0.00048828125` and a position on the earth come through a rewrite, an update,
-an object stream and a linearized layout unchanged, beside an edit's own
+of one made a form and of one parted from its double, the resources
+`add_resource` copies onto a page, and the entries of a tree that is written
+afresh to hold one more destination or attachment keep all of theirs. So a font
+matrix's `0.00048828125` and a position on the earth come through a rewrite, an
+update, an object stream and a linearized layout unchanged, beside an edit's own
 `0.333333` (`edit::tests::a_save_keeps_the_numbers_a_file_states`,
-`an_edits_own_numbers_take_six_decimals`).
+`an_edits_own_numbers_take_six_decimals`, and `editor_structures.rs`'s
+`a_destination_added_leaves_the_others_as_they_are_stated`).
 
 **Full rewrite.** Every reachable revision of the document is flattened
 and re-emitted. Garbage collection (`WriteOptions::garbage_collect`) is

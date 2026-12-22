@@ -578,7 +578,10 @@ impl DocumentEditor {
                 encode_text_string(&file.name, version).bytes,
                 Object::Ref(spec_ref),
             ));
-            let root = editor.add_name_tree(entries).map_err(AttachError::Tree)?;
+            // The entries beside this one are the file's, numbers and all.
+            let root = editor
+                .add_name_tree_stated(entries)
+                .map_err(AttachError::Tree)?;
             editor.set_names_entry(tree_key, Some(Object::Ref(root)));
             if let Some(old) = &old {
                 editor.retire(old, &[Name::KIDS]);

@@ -1,7 +1,6 @@
 //! Named destinations (12.3.2.3) on an existing document.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use super::DocumentEditor;
 use crate::dest::DestKind;
@@ -67,15 +66,14 @@ impl DocumentEditor {
         if entries.iter().any(|(key, _)| key.as_slice() == name) {
             return false;
         }
-        let doc = Arc::clone(&self.doc);
-        entries.push((
-            name.to_vec(),
-            crate::dest::destination_array(doc.names_table(), page_ref, &view),
-        ));
+        // The other entries' numbers are the file's, and this one's worked out.
+        let mut added = crate::dest::destination_array(self.doc.names_table(), page_ref, &view);
+        crate::write::round_reals(&mut added, &[]);
+        entries.push((name.to_vec(), added));
 
         // Every refusal the tree writer can make is made before it writes a
         // node, so an `Err` here leaves the editor exactly as it was.
-        let Ok(root) = self.add_name_tree(entries) else {
+        let Ok(root) = self.add_name_tree_stated(entries) else {
             return false;
         };
         names_dict.insert(dests_key, Object::Ref(root));

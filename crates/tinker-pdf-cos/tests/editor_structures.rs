@@ -21,9 +21,9 @@ mod written_support;
 use std::sync::Arc;
 
 use tinker_pdf_cos::{
-    attachments, outline, page_labels, pages, validate, AttachError, CosDocument, Date, Dict,
-    DocumentEditor, EmbeddedFile, LabelStyle, Name, ObjRef, Object, OutlineEntry, PageLabelRange,
-    WriteMode, WriteOptions,
+    attachments, outline, page_labels, pages, validate, AttachError, CosDocument, Date, DestKind,
+    Dict, DocumentEditor, EmbeddedFile, LabelStyle, Name, ObjRef, Object, OutlineEntry,
+    PageLabelRange, WriteMode, WriteOptions,
 };
 
 const MODES: [WriteMode; 2] = [WriteMode::Incremental, WriteMode::Rewrite];
@@ -359,6 +359,35 @@ endobj"
         let after = saved(&editor, mode);
         let names: Vec<String> = attachments(&after).into_iter().map(|a| a.name).collect();
         assert_eq!(names, ["new.txt", "old.txt"], "{mode:?}");
+    }
+}
+
+// ---- destinations ------------------------------------------------------------
+
+/// A destination added leaves the others as the file states them, a coordinate
+/// of more than six decimals among them, though the tree that holds them all is
+/// written afresh; and its own is taken to six, as a number worked out is.
+#[test]
+fn a_destination_added_leaves_the_others_as_they_are_stated() {
+    let doc = document(
+        "/Names << /Dests << /Names [(a) [3 0 R /XYZ 0.123456789 10 null]] >> >>",
+        "",
+    );
+    let mut editor = DocumentEditor::new(doc);
+    let view = DestKind::Xyz {
+        left: Some(0.123_456_789),
+        top: None,
+        zoom: None,
+    };
+    assert!(editor.add_named_destination(b"b", 1, view));
+    for mode in MODES {
+        let after = DocumentEditor::new(Arc::new(saved(&editor, mode)));
+        let left = |entry: usize| {
+            let path = format!("/Root/Names/Dests/Names/{}/2", 2 * entry + 1);
+            after.object_at(&path)
+        };
+        assert_eq!(left(0), Ok(Object::Real(0.123_456_789)), "{mode:?}");
+        assert_eq!(left(1), Ok(Object::Real(0.123_457)), "{mode:?}");
     }
 }
 
