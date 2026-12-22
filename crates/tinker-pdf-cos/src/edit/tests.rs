@@ -540,6 +540,57 @@ fn appended_content_keeps_what_an_indirect_array_draws() {
     assert!(editor.page_contents(gone).is_empty());
 }
 
+/// An editor's revision is new after every change to what it holds and after a
+/// rollback, the same while nothing changes, and never another editor's.
+#[test]
+fn a_revision_is_one_state_of_one_editor() {
+    let doc = document(3);
+    let mut editor = DocumentEditor::new(doc.clone());
+    let mut other = DocumentEditor::new(doc);
+    assert_eq!((editor.revision(), other.revision()), (0, 0), "untouched");
+
+    let mut seen = vec![0];
+    let mut new = |editor: &DocumentEditor, what: &str| {
+        let revision = editor.revision();
+        assert!(!seen.contains(&revision), "{what}");
+        assert_eq!(revision, editor.revision(), "{what}, asked twice");
+        seen.push(revision);
+    };
+    let object = editor.allocate();
+    assert_eq!(editor.revision(), 0, "a number handed out is no change");
+    let before = editor.checkpoint();
+    editor.put(object, Object::Null);
+    new(&editor, "an object");
+    other.put(object, Object::Null);
+    new(&other, "the same in another editor");
+    let dict = Dict::new();
+    editor.put_stream(
+        object,
+        StreamData {
+            dict,
+            data: Vec::new(),
+        },
+    );
+    new(&editor, "a stream");
+    editor.delete(object);
+    new(&editor, "a deletion");
+    assert!(editor.move_page(0, 2));
+    new(&editor, "the page order");
+    editor.restore(&before);
+    new(&editor, "a rollback");
+    assert!(!editor.delete_page(9));
+    let _ = (
+        editor.page_refs(),
+        editor.page_count(),
+        editor.view().is_ok(),
+    );
+    assert_eq!(
+        Some(&editor.revision()),
+        seen.last(),
+        "reading is no change"
+    );
+}
+
 #[test]
 fn annotations_reach_the_page() {
     let doc = document(1);

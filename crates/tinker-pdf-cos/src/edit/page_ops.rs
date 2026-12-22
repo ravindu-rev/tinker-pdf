@@ -52,6 +52,7 @@ impl DocumentEditor {
     }
 
     fn ensure_order(&mut self) -> &mut Vec<ObjRef> {
+        self.changes();
         if self.page_order.is_none() {
             self.page_order = Some(self.page_refs());
         }

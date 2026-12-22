@@ -4005,7 +4005,7 @@ fn repoint_appearances(
 /// the plain operators, and the saved file carried a stream no reader can
 /// decode: the form drew nothing at all, the text it was *not* asked to
 /// remove included.
-fn plain_stream_dict(editor: &DocumentEditor, dict: &Dict) -> Dict {
+pub(crate) fn plain_stream_dict(editor: &DocumentEditor, dict: &Dict) -> Dict {
     let encoding: Vec<Name> = [
         b"Filter".as_slice(),
         b"DecodeParms",

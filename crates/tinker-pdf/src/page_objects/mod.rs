@@ -7,7 +7,8 @@
 //! draws — paths, text runs, images, shadings and forms with what they draw
 //! inside them — each with its matrix, its colours, its line, its clip and its
 //! marked content. [`Reader`] reads any number of pages from one view of the
-//! editor.
+//! editor, and [`apply`] makes a list of edits to one and writes back the
+//! streams they change.
 //!
 //! The objects are the interpreter's own reading
 //! ([`tinker_pdf_content::objects`]), over the resources a render resolves
@@ -17,6 +18,7 @@
 //! [`DocumentEditor`]: crate::DocumentEditor
 
 mod read;
+mod write;
 
 use std::fmt;
 
@@ -27,6 +29,7 @@ pub use read::{read, PageObjects, Reader};
 /// How a run's glyphs are painted (9.3.6): re-exported so a caller can name
 /// what it is handed (ruling 11).
 pub use tinker_pdf_content::TextRenderMode;
+pub use write::apply;
 
 use crate::vector::{ColorFamily, LineState, PathSegment};
 use crate::{BlendMode, Quad};
@@ -358,3 +361,57 @@ impl fmt::Display for ReadError {
 }
 
 impl std::error::Error for ReadError {}
+
+/// One change to a page that was read, for [`apply`].
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum Edit {}
+
+/// What [`apply`] wrote.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Applied {
+    /// The objects written, in the order they were: the page's streams that
+    /// changed, and the page itself where it names another stream than it did.
+    /// None where the edits changed nothing.
+    pub written: Vec<ObjRef>,
+}
+
+/// Why a list of edits was not applied, none of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum EditError {
+    /// The page was read from an editor of another document.
+    OtherDocument,
+    /// The editor no longer has the page.
+    PageGone,
+    /// The page's content has changed since it was read: read it again.
+    Stale,
+    /// The edits would write more into one stream than the 64 MiB one splice
+    /// may ([`tinker_pdf_content::splice::MAX_REPLACED_BYTES`]).
+    TooLarge {
+        /// How many bytes they would write.
+        bytes: usize,
+    },
+    /// Two edits would replace one operator, which only content written as 8.2
+    /// does not admit can ask of them.
+    Entangled,
+}
+
+impl fmt::Display for EditError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            EditError::OtherDocument => f.write_str("the page was read from another document"),
+            EditError::PageGone => f.write_str("the document no longer has the page"),
+            EditError::Stale => f.write_str("the page has changed since it was read"),
+            EditError::TooLarge { bytes } => {
+                write!(f, "the edits write {bytes} bytes into one stream")
+            }
+            EditError::Entangled => {
+                f.write_str("two edits replace one operator of malformed content")
+            }
+        }
+    }
+}
+
+impl std::error::Error for EditError {}

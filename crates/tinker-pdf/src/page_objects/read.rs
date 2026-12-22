@@ -7,11 +7,12 @@ use std::fmt;
 use std::sync::Arc;
 
 use tinker_pdf_content::objects::{
-    self as drawn, ClipSource, ColourSetBy, ObjectDevice, SetOperator, StreamObjects,
+    self as drawn, ClipSource, ColourSetBy, ObjectDevice, Objects, SetOperator, StreamObjects,
 };
 use tinker_pdf_content::{interpret, interpret_counted, GraphicsState, Matrix, Token};
 use tinker_pdf_cos::{pages as cos_pages, CosDocument};
 
+use super::write::Uses;
 use super::{
     ClipShape, FillRule, ObjectClip, ObjectColor, ObjectId, ObjectKind, ObjectPaint, ObjectScope,
     PageObject, ReadError, RunFont, ShownGlyph, TextRun,
@@ -37,11 +38,26 @@ pub struct Reader {
 }
 
 /// What the pages of one [`Reader`] share.
-struct Shared {
-    /// The document with the editor's edits.
+pub(super) struct Shared {
+    /// The document the editor edits, which is whose objects these are.
+    pub(super) document: Arc<CosDocument>,
+    /// The same with the editor's edits.
     view: Arc<CosDocument>,
     /// The editor's tally, when it is counting.
     work: Option<Arc<Work>>,
+    /// Which streams the pages draw between them, counted when an edit first
+    /// asks.
+    pub(super) uses: Uses,
+}
+
+/// What a page was read from, which its edits are made in.
+pub(super) struct Source {
+    pub(super) shared: Arc<Shared>,
+    pub(super) page: cos_pages::Page,
+    /// Its content as read, and where each of its streams stands in it.
+    pub(super) content: cos_pages::Contents,
+    /// The interpreter's own objects, whose spans are of that content.
+    pub(super) read: Objects,
 }
 
 /// Reads page `index` of `editor` into the objects it draws.
@@ -94,8 +110,10 @@ impl Reader {
         let view = editor.view().map_err(ReadError::Unreadable)?;
         Ok(Reader {
             shared: Arc::new(Shared {
+                document: editor.shared_document(),
                 view,
                 work: editor.work().cloned(),
+                uses: Uses::default(),
             }),
         })
     }
@@ -171,8 +189,12 @@ impl Reader {
             objects,
             clips: tables.clips,
             scopes: tables.scopes,
-            drawn: read.drawn,
-            kept: read.kept,
+            source: Arc::new(Source {
+                shared: Arc::clone(&self.shared),
+                page,
+                content,
+                read,
+            }),
         }
     }
 }
@@ -197,8 +219,7 @@ pub struct PageObjects {
     objects: Vec<PageObject>,
     clips: Vec<ObjectClip>,
     scopes: Vec<ObjectScope>,
-    drawn: usize,
-    kept: usize,
+    pub(super) source: Arc<Source>,
 }
 
 impl PageObjects {
@@ -270,7 +291,7 @@ impl PageObjects {
     /// How many objects the page draws, those of its forms among them.
     #[must_use]
     pub fn drawn(&self) -> usize {
-        self.drawn
+        self.source.read.drawn
     }
 
     /// How many of them are here: fewer than [`PageObjects::drawn`] only where
@@ -278,7 +299,7 @@ impl PageObjects {
     /// the first of them.
     #[must_use]
     pub fn kept(&self) -> usize {
-        self.kept
+        self.source.read.kept
     }
 }
 

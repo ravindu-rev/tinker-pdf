@@ -1,0 +1,535 @@
+//! Writing an edited page back. The edits are planned whole over what was
+//! read, as replacements of spans of the page's content, and only then written:
+//! each stream of `/Contents` whose bytes come out other than they were, and
+//! nothing else.
+
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use tinker_pdf_content::splice::{self, splice, Replacement, SpliceError};
+use tinker_pdf_cos::pages::Contents;
+use tinker_pdf_cos::{Dict, Name, ObjRef, Object, StreamData};
+
+use super::read::Source;
+use super::{Applied, Edit, EditError, PageObjects};
+use crate::redact::plain_stream_dict;
+use crate::DocumentEditor;
+
+/// Applies `edits` to the page `page` was read from.
+///
+/// The whole list applies or none of it does: it is planned over what was read
+/// before anything is written, so a refusal leaves the editor as it was. Each
+/// edit names its object as the page was read, whatever comes before it in the
+/// list.
+///
+/// **What is written is what changed.** The content is spliced, every byte no
+/// edit replaces copied as it is, and of the streams `/Contents` names each one
+/// whose bytes come out as they were is left alone: an incremental save carries
+/// the others and nothing else. A stream another page draws too is copied for
+/// this one, whose `/Contents` then names the copy. Edits that change nothing
+/// write nothing, and leave an untouched editor untouched.
+///
+/// The page is read again to edit it again: `page` says what it was, and
+/// applying to a page that has changed since is refused.
+///
+/// # Errors
+///
+/// [`EditError`], naming what is refused.
+pub fn apply(
+    editor: &mut DocumentEditor,
+    page: &PageObjects,
+    edits: &[Edit],
+) -> Result<Applied, EditError> {
+    let source = &*page.source;
+    if !Arc::ptr_eq(&editor.shared_document(), &source.shared.document) {
+        return Err(EditError::OtherDocument);
+    }
+    unchanged(editor, source)?;
+    let replacements = plan(page, edits)?;
+    write(editor, source, &replacements)
+}
+
+/// The replacements `edits` make in the page's own content.
+fn plan(_page: &PageObjects, edits: &[Edit]) -> Result<Vec<Replacement>, EditError> {
+    match edits.first() {
+        None => Ok(Vec::new()),
+        Some(edit) => match *edit {},
+    }
+}
+
+/// Refuses a page the editor no longer has, or whose content is not what was
+/// read: an edit made from an old reading would undo what has happened since.
+fn unchanged(editor: &DocumentEditor, source: &Source) -> Result<(), EditError> {
+    let page = source.page.reference;
+    // Where it was, unless a page before it has come, gone or moved.
+    let there = editor.page_ref(source.page.index) == Some(page);
+    if !there && !editor.page_refs().contains(&page) {
+        return Err(EditError::PageGone);
+    }
+    let streams = editor.page_contents(page);
+    let read = &source.content.parts;
+    if streams.len() != read.len() || streams.iter().zip(read).any(|(now, (was, _))| now != was) {
+        return Err(EditError::Stale);
+    }
+    for (stream, span) in read {
+        // What the editor has not written is the file's, as it was read.
+        if editor.has_changed(*stream) {
+            let was = span.clone().map(|span| &source.content.bytes[span]);
+            if editor.stream_bytes(*stream).as_deref() != was {
+                return Err(EditError::Stale);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// How often the pages' `/Contents` name each stream, as an editor had them at
+/// one revision.
+///
+/// Counted once for every page edited from one reading of a document: an apply
+/// keeps it as the edits it makes leave it, and one that finds the editor
+/// changed by anything else counts again.
+#[derive(Debug, Default)]
+pub(super) struct Uses(Mutex<Option<Counted>>);
+
+/// The counts, and the revision of the editor they are of.
+#[derive(Debug)]
+struct Counted {
+    revision: u64,
+    named: HashMap<u32, usize>,
+}
+
+/// How often the pages name each stream, a page that stands in the document
+/// twice counted once: both places draw one page.
+fn named_streams(editor: &DocumentEditor) -> HashMap<u32, usize> {
+    let mut pages = HashSet::new();
+    let mut named = HashMap::new();
+    for page in editor.page_refs() {
+        if pages.insert(page.num) {
+            for stream in editor.page_contents(page) {
+                *named.entry(stream.num).or_insert(0) += 1;
+            }
+        }
+    }
+    named
+}
+
+/// Splices `replacements` into the page's content and puts each stream they
+/// change.
+pub(super) fn write(
+    editor: &mut DocumentEditor,
+    source: &Source,
+    replacements: &[Replacement],
+) -> Result<Applied, EditError> {
+    let Contents { bytes, parts } = &source.content;
+    splice::check(bytes.len(), replacements).map_err(refused)?;
+    // The streams that decode, which are the ones the content is made of.
+    let drawn: Vec<(usize, Range<usize>)> = parts
+        .iter()
+        .enumerate()
+        .filter_map(|(index, (_, span))| Some((index, span.clone()?)))
+        .collect();
+    let spans: Vec<Range<usize>> = drawn.iter().map(|(_, span)| span.clone()).collect();
+    let own = split(&spans, replacements);
+    let mut changed: Vec<(usize, Vec<u8>)> = Vec::new();
+    for ((index, span), own) in drawn.iter().zip(&own) {
+        let part = bytes.get(span.clone()).unwrap_or_default();
+        if let Cow::Owned(bytes) = splice(part, own).map_err(refused)? {
+            changed.push((*index, bytes));
+        }
+    }
+    // A page that draws nothing has no stream to write into.
+    let new: Vec<u8> = if drawn.is_empty() {
+        replacements.iter().flat_map(|r| r.with.clone()).collect()
+    } else {
+        Vec::new()
+    };
+    if changed.is_empty() && new.is_empty() {
+        return Ok(Applied::default());
+    }
+
+    let uses = &source.shared.uses;
+    let mut uses = uses.0.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut named = match uses.take() {
+        Some(kept) if kept.revision == editor.revision() => kept.named,
+        _ => named_streams(editor),
+    };
+    let mut applied = Applied::default();
+    let mut streams: Vec<ObjRef> = parts.iter().map(|(stream, _)| *stream).collect();
+    let mut renamed = false;
+    for (index, data) in changed {
+        let Some(stream) = streams.get_mut(index) else {
+            continue;
+        };
+        let dict = stream_dict(editor, *stream);
+        // One that says it is an XObject as well may be drawn as one.
+        let either = dict.contains_key(editor.intern(b"Subtype"));
+        let used = named.entry(stream.num).or_insert(1);
+        let dict = if *used > 1 || either {
+            *used = used.saturating_sub(1);
+            let copy = editor.allocate();
+            editor.record_copy(copy, *stream);
+            named.insert(copy.num, 1);
+            *stream = copy;
+            renamed = true;
+            Dict::new()
+        } else {
+            plain_stream_dict(editor, &dict)
+        };
+        editor.put_stream(*stream, StreamData { dict, data });
+        applied.written.push(*stream);
+    }
+    if !new.is_empty() {
+        let stream = editor.allocate();
+        let dict = Dict::new();
+        editor.put_stream(stream, StreamData { dict, data: new });
+        named.insert(stream.num, 1);
+        streams.push(stream);
+        applied.written.push(stream);
+        renamed = true;
+    }
+    let page = source.page.reference;
+    if let (true, Some(Object::Dict(mut dict))) = (renamed, editor.get(page)) {
+        let contents = match streams.as_slice() {
+            [stream] => Object::Ref(*stream),
+            several => Object::Array(several.iter().copied().map(Object::Ref).collect()),
+        };
+        dict.insert(Name::CONTENTS, contents);
+        editor.put(page, Object::Dict(dict));
+        applied.written.push(page);
+    }
+    *uses = Some(Counted {
+        revision: editor.revision(),
+        named,
+    });
+    Ok(applied)
+}
+
+/// `replacements`, spans of the joined content, as each stream's own: the
+/// streams stand at `spans` in it, apart by the line feed that joins them,
+/// which is neither's.
+///
+/// What a replacement writes goes to the first stream its span holds a byte
+/// of, and every other gives up what of the span is its own: an operator whose
+/// operands end one stream and which begins the next is written in the first
+/// and gone from the second. An insertion goes to the stream it stands in, or
+/// ends.
+fn split(spans: &[Range<usize>], replacements: &[Replacement]) -> Vec<Vec<Replacement>> {
+    let mut own: Vec<Vec<Replacement>> = vec![Vec::new(); spans.len()];
+    for Replacement { span, with } in replacements {
+        let within = |part: &Range<usize>| {
+            let at = |place: usize| place.clamp(part.start, part.end) - part.start;
+            at(span.start)..at(span.end)
+        };
+        let first = spans.partition_point(|part| part.end <= span.start);
+        let mut held = spans
+            .iter()
+            .enumerate()
+            .skip(first)
+            .take_while(|(_, part)| part.start < span.end)
+            .peekable();
+        if held.peek().is_none() {
+            let before = spans.partition_point(|part| part.start <= span.start);
+            let at = before.saturating_sub(1);
+            if let (Some(part), Some(own)) = (spans.get(at), own.get_mut(at)) {
+                own.push(Replacement {
+                    span: within(part),
+                    with: with.clone(),
+                });
+            }
+            continue;
+        }
+        let mut with = Some(with.clone());
+        for (index, part) in held {
+            own[index].push(Replacement {
+                span: within(part),
+                with: with.take().unwrap_or_default(),
+            });
+        }
+    }
+    own
+}
+
+fn stream_dict(editor: &DocumentEditor, stream: ObjRef) -> Dict {
+    editor
+        .get(stream)
+        .and_then(|object| object.as_dict().cloned())
+        .unwrap_or_default()
+}
+
+fn refused(error: SpliceError) -> EditError {
+    match error {
+        SpliceError::TooLarge { bytes } => EditError::TooLarge { bytes },
+        _ => EditError::Entangled,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::Reader;
+    use super::*;
+    use tinker_pdf_cos::CosDocument;
+
+    /// A document whose pages draw `pages`, each a list of the content streams
+    /// it names by their place in `streams`, the first of them object 100.
+    fn document(streams: &[&str], pages: &[&str]) -> DocumentEditor {
+        let mut out =
+            String::from("%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+        let kids: Vec<String> = (0..pages.len())
+            .map(|at| format!("{} 0 R", 3 + at))
+            .collect();
+        out += &format!(
+            "2 0 obj\n<< /Type /Pages /Count {} /Kids [{}] /MediaBox [0 0 99 99] >>\nendobj\n",
+            pages.len(),
+            kids.join(" ")
+        );
+        for (at, contents) in pages.iter().enumerate() {
+            out += &format!(
+                "{} 0 obj\n<< /Type /Page /Parent 2 0 R {contents} >>\nendobj\n",
+                3 + at
+            );
+        }
+        for (at, stream) in streams.iter().enumerate() {
+            out += &format!(
+                "{} 0 obj\n<< /Length {} /Mine {at} >>\nstream\n{stream}\nendstream\nendobj\n",
+                100 + at,
+                stream.len()
+            );
+        }
+        out += "trailer\n<< /Size 200 /Root 1 0 R >>\n%%EOF\n";
+        DocumentEditor::new(Arc::new(
+            CosDocument::open(out.into_bytes()).expect("it opens"),
+        ))
+    }
+
+    fn stream(num: u32) -> ObjRef {
+        ObjRef::new(num, 0)
+    }
+
+    /// A replacement of the first `from` in what page `index` draws.
+    fn replacing(
+        editor: &DocumentEditor,
+        index: u32,
+        from: &str,
+        with: &str,
+    ) -> (PageObjects, Vec<Replacement>) {
+        let page = Reader::new(editor)
+            .and_then(|reader| reader.page(index))
+            .expect("the page reads");
+        let content = &page.source.content.bytes;
+        let at = content
+            .windows(from.len())
+            .position(|window| window == from.as_bytes())
+            .expect("the page writes it");
+        let replacement = Replacement {
+            span: at..at + from.len(),
+            with: with.as_bytes().to_vec(),
+        };
+        (page, vec![replacement])
+    }
+
+    fn text(editor: &DocumentEditor, num: u32) -> String {
+        String::from_utf8(editor.stream_bytes(stream(num)).expect("a stream")).expect("ASCII")
+    }
+
+    /// **A replacement rewrites the stream it is in and no other**: each keeps
+    /// its object, its dictionary's entries and its bytes; and one whose
+    /// operands end one stream and whose operator begins the next rewrites
+    /// both, what it writes going to the first.
+    #[test]
+    fn a_replacement_rewrites_only_its_own_part() {
+        let parts = ["1 g 0 0 5 5 re f", "0 0 9 9", "re S 0 0 7 7 re f", "3 w"];
+        let contents = ["/Contents [100 0 R 101 0 R 102 0 R 103 0 R]"];
+        let mut editor = document(&parts, &contents);
+        let (page, list) = replacing(&editor, 0, "0 0 5 5 re f", "0 0 6 6 re f");
+        let applied = write(&mut editor, &page.source, &list).expect("it applies");
+        assert_eq!(applied.written, [stream(100)]);
+        assert_eq!(text(&editor, 100), "1 g 0 0 6 6 re f");
+        for untouched in [101, 102, 103, 3] {
+            assert!(!editor.has_changed(stream(untouched)), "{untouched}");
+        }
+        let Some(Object::Dict(dict)) = editor.get(stream(100)) else {
+            panic!("a stream");
+        };
+        assert_eq!(dict.get_int(editor.intern(b"Mine")), Some(0));
+        assert!(dict.get(Name::LENGTH).is_none(), "the save's to compute");
+
+        // Across the line feed that joins them.
+        let mut editor = document(&parts, &contents);
+        let (page, list) = replacing(&editor, 0, "0 0 9 9\nre S", "1 1 8 8 re S");
+        let applied = write(&mut editor, &page.source, &list).expect("it applies");
+        assert_eq!(applied.written, [stream(101), stream(102)]);
+        assert_eq!(text(&editor, 101), "1 1 8 8 re S");
+        assert_eq!(text(&editor, 102), " 0 0 7 7 re f");
+        assert!(!editor.has_changed(stream(100)) && !editor.has_changed(stream(103)));
+
+        // A span that begins at the line feed is the stream's after it.
+        let mut editor = document(&parts, &contents);
+        let (page, list) = replacing(&editor, 0, "\n3 w", "\n4 w");
+        let applied = write(&mut editor, &page.source, &list).expect("it applies");
+        assert_eq!(applied.written, [stream(103)]);
+        assert_eq!(text(&editor, 103), "\n4 w");
+    }
+
+    /// Nothing replaced, and a span replaced by its own bytes, write nothing.
+    #[test]
+    fn a_result_equal_to_what_was_read_writes_nothing() {
+        let mut editor = document(&["1 g 0 0 5 5 re f"], &["/Contents 100 0 R"]);
+        let (page, list) = replacing(&editor, 0, "1 g", "1 g");
+        for list in [Vec::new(), list] {
+            let applied = write(&mut editor, &page.source, &list).expect("it applies");
+            assert_eq!(applied, Applied::default());
+            assert!(!editor.is_dirty());
+        }
+    }
+
+    /// A stream another page draws, or this one draws twice, is copied for the
+    /// place edited: what else draws it draws what it did. The copy is recorded
+    /// as one, and the stream nothing else draws any more is written where it is.
+    #[test]
+    fn a_stream_something_else_draws_is_copied() {
+        let mut editor = document(
+            &["1 g 0 0 5 5 re f", "0 0 7 7 re f"],
+            &[
+                "/Contents 100 0 R",
+                "/Contents [100 0 R 101 0 R]",
+                "/Contents 101 0 R",
+            ],
+        );
+        let reader = Reader::new(&editor).expect("a reader");
+        let first = reader.page(0).expect("a page");
+        let second = reader.page(1).expect("a page");
+        let grey = |page: &PageObjects| {
+            let content = &page.source.content.bytes;
+            assert!(content.starts_with(b"1 g"));
+            vec![Replacement {
+                span: 0..3,
+                with: b"0.5 g".to_vec(),
+            }]
+        };
+        let applied = write(&mut editor, &first.source, &grey(&first)).expect("it applies");
+        let page = stream(3);
+        let [copy] = editor.page_contents(page)[..] else {
+            panic!("one stream");
+        };
+        assert_eq!(applied.written, [copy, page]);
+        assert_eq!(
+            editor.stream_bytes(copy).as_deref(),
+            Some(&b"0.5 g 0 0 5 5 re f"[..])
+        );
+        assert_eq!(editor.copies(), [(copy, stream(100))]);
+        assert!(!editor.has_changed(stream(100)), "the second page draws it");
+
+        // Which is now the only one that does.
+        let applied = write(&mut editor, &second.source, &grey(&second)).expect("it applies");
+        assert_eq!(applied.written, [stream(100)]);
+        assert_eq!(editor.page_contents(stream(4)), [stream(100), stream(101)]);
+
+        let mut editor = document(&["1 g"], &["/Contents [100 0 R 100 0 R]"]);
+        let page = Reader::new(&editor)
+            .and_then(|reader| reader.page(0))
+            .expect("a page");
+        write(&mut editor, &page.source, &grey(&page)).expect("it applies");
+        let [copy, same] = editor.page_contents(stream(3))[..] else {
+            panic!("two streams");
+        };
+        assert_eq!(same, stream(100));
+        assert_eq!(editor.stream_bytes(copy).as_deref(), Some(&b"0.5 g"[..]));
+    }
+
+    /// A page with no content is given a stream, and one whose content does not
+    /// decode keeps it beside the new one.
+    #[test]
+    fn a_page_with_no_content_is_given_a_stream() {
+        let drawn = [Replacement {
+            span: 0..0,
+            with: b"\n1 g\n".to_vec(),
+        }];
+        for (contents, kept) in [("", vec![]), ("/Contents [2 0 R]", vec![stream(2)])] {
+            let mut editor = document(&[], &[contents]);
+            let page = Reader::new(&editor)
+                .and_then(|reader| reader.page(0))
+                .expect("a page");
+            let applied = write(&mut editor, &page.source, &drawn).expect("it applies");
+            let streams = editor.page_contents(stream(3));
+            let (new, before) = streams.split_last().expect("a stream");
+            assert_eq!(before, kept);
+            assert_eq!(applied.written, [*new, stream(3)]);
+            assert_eq!(editor.stream_bytes(*new).as_deref(), Some(&b"\n1 g\n"[..]));
+        }
+    }
+
+    /// An edit from an old reading is refused, whatever changed the page since:
+    /// an edit of its own, a stream written over, or another stream named.
+    #[test]
+    fn an_old_reading_is_refused() {
+        let contents = ["/Contents 100 0 R", "/Contents 101 0 R"];
+        let fresh = || document(&["1 g 0 0 5 5 re f", "2 w"], &contents);
+        let read = |editor: &DocumentEditor| {
+            Reader::new(editor)
+                .and_then(|reader| reader.page(0))
+                .expect("a page")
+        };
+
+        let mut editor = fresh();
+        let page = read(&editor);
+        assert_eq!(apply(&mut editor, &page, &[]), Ok(Applied::default()));
+        let (_, list) = replacing(&editor, 0, "1 g", "0 g");
+        write(&mut editor, &page.source, &list).expect("it applies");
+        assert_eq!(apply(&mut editor, &page, &[]), Err(EditError::Stale));
+        let again = read(&editor);
+        assert_eq!(apply(&mut editor, &again, &[]), Ok(Applied::default()));
+
+        let mut editor = fresh();
+        let page = read(&editor);
+        assert!(editor.append_content(0, b"1 w"));
+        assert_eq!(apply(&mut editor, &page, &[]), Err(EditError::Stale));
+
+        let mut editor = fresh();
+        let page = read(&editor);
+        assert!(editor.append_content(1, b"1 w"), "another page");
+        assert_eq!(apply(&mut editor, &page, &[]), Ok(Applied::default()));
+        assert!(editor.move_page(0, 1), "moved, it is the page it was");
+        assert_eq!(apply(&mut editor, &page, &[]), Ok(Applied::default()));
+        assert!(editor.delete_page(1));
+        assert_eq!(apply(&mut editor, &page, &[]), Err(EditError::PageGone));
+
+        let mut other = fresh();
+        assert_eq!(apply(&mut other, &page, &[]), Err(EditError::OtherDocument));
+    }
+
+    /// The counts an apply keeps are the ones a count over the editor gives, so
+    /// pages edited one after another are counted once between them.
+    #[test]
+    fn what_the_pages_share_is_counted_once() {
+        let mut editor = document(
+            &["1 g", "2 g", "3 g"],
+            &[
+                "/Contents [100 0 R 101 0 R]",
+                "/Contents [100 0 R 102 0 R]",
+                "",
+            ],
+        );
+        let reader = Reader::new(&editor).expect("a reader");
+        for index in 0..3 {
+            let page = reader.page(index).expect("a page");
+            let list = [Replacement {
+                span: 0..page.source.content.bytes.len().min(1),
+                with: b"0.5".to_vec(),
+            }];
+            write(&mut editor, &page.source, &list).expect("it applies");
+            let uses = page.source.shared.uses.0.lock().expect("held");
+            let kept = uses.as_ref().expect("counted");
+            assert_eq!(kept.revision, editor.revision());
+            for (stream, times) in &named_streams(&editor) {
+                assert_eq!(
+                    kept.named.get(stream),
+                    Some(times),
+                    "{stream} after page {index}"
+                );
+            }
+        }
+    }
+}

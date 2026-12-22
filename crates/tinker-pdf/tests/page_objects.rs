@@ -4,7 +4,7 @@
 //! built with the edit made.
 
 use tinker_pdf::page_objects::{
-    self, ClipShape, FillRule, ObjectColor, ObjectId, ObjectKind, PageObject, PageObjects,
+    self, Applied, ClipShape, FillRule, ObjectColor, ObjectId, ObjectKind, PageObject, PageObjects,
     ReadError, Reader, TextRun,
 };
 use tinker_pdf::{
@@ -15,6 +15,7 @@ use tinker_pdf_content::interpret::skip_inline_image;
 use tinker_pdf_content::{Token, Tokenizer};
 use tinker_pdf_cos::StreamData;
 
+mod content_grammar_support;
 mod render_support;
 use render_support::curvy_font;
 mod written_support;
@@ -565,4 +566,108 @@ fn a_page_reads_with_the_resources_it_inherits() {
     let empty = objects(pdf.as_bytes(), 1);
     assert!(empty.objects().is_empty());
     assert_eq!((empty.drawn(), empty.kept()), (0, 0));
+}
+
+/// Every PDF in the repository's fixtures and in the render target's corpus
+/// that opens without a password, by its path.
+fn committed_documents() -> Vec<(String, Document)> {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../");
+    let mut paths: Vec<std::path::PathBuf> = ["testdata", "fuzz/corpus/render_page"]
+        .iter()
+        .flat_map(|directory| std::fs::read_dir(format!("{root}{directory}")).expect("committed"))
+        .map(|entry| entry.expect("an entry").path())
+        .collect();
+    paths.sort();
+    paths
+        .into_iter()
+        .filter_map(|path| {
+            let document = Document::open(std::fs::read(&path).expect("it reads")).ok()?;
+            let locked = document.is_encrypted() && document.authenticate("").is_err();
+            let a_pdf = document.archive().is_none();
+            (a_pdf && !locked).then(|| (path.display().to_string(), document))
+        })
+        .collect()
+}
+
+/// **An edit list that asks for nothing writes nothing** (ED-01.9): over every
+/// page of every document committed here that opens, whatever its content
+/// holds, and over pages with comments, inline images and content in parts, the
+/// editor is as untouched as it was.
+#[test]
+fn a_no_op_edit_writes_nothing() {
+    let mut documents = committed_documents();
+    let read = documents.len();
+    assert!(read >= 12, "{read} documents");
+    let kinds = each_kind();
+    documents.push(("every kind".to_string(), open(&kinds)));
+    let cut = split_at_every_operator(&kinds);
+    documents.push(("every kind, in parts".to_string(), open(&cut)));
+    let mut drawn = 0;
+    for (label, document) in documents {
+        let mut editor = document.editor();
+        let reader = Reader::new(&editor).expect("a reader");
+        for index in 0..reader.page_count() {
+            let page = reader.page(index).expect("the page reads");
+            drawn += page.drawn();
+            let applied = page_objects::apply(&mut editor, &page, &[]);
+            assert_eq!(applied, Ok(Applied::default()), "{label}, page {index}");
+        }
+        assert!(!editor.is_dirty(), "{label}");
+    }
+    assert!(drawn > 40, "{drawn} objects");
+}
+
+/// The harness every edited stream here is held to refuses what 8.2 does: one
+/// line of each thing a careless edit could write, and none of what the
+/// builder does.
+#[test]
+fn the_grammar_harness_rejects_what_8_2_forbids() {
+    for (content, wrong) in [
+        ("BT q (a) Tj Q ET", "q at 3: does not stand inside Text"),
+        ("BT BT (a) Tj ET ET", "BT at 3: does not stand inside Text"),
+        ("0 0 1 1 re f Q", "Q at 13: has no q"),
+        ("q 0 0 1 1 re f", "the end: 1 q have no Q"),
+        (
+            "BT 1 0 0 1 3 3 cm ET",
+            "cm at 15: does not stand inside Text",
+        ),
+        ("0 0 1 1 re 1 g f", "g at 13: does not stand inside Path"),
+        (
+            "0 0 1 1 re W 1 1 l f",
+            "l at 17: does not stand inside ClippingPath",
+        ),
+        ("1 1 l S", "l at 4: does not stand inside Page"),
+        ("(a) Tj", "Tj at 4: does not stand inside Page"),
+        ("0 0 1 1 re", "the end: inside Path"),
+        ("BT /P BMC (a) Tj ET EMC", "ET at 17: ends no text object"),
+        (
+            "/P BMC BT EMC (a) Tj ET",
+            "EMC at 10: ends no marked content",
+        ),
+        ("/P BMC", "the end: [Marked] are open"),
+        ("0 0 1 re f", "re at 6: takes `nnnn` and is given `nnn`"),
+        ("(a) 1 0 0 rg", "rg at 10: takes `nnn` and is given `snnn`"),
+        ("1 2 3", "the end: 3 operands are left over"),
+        ("1 x", "x at 2: is no operator of Annex A"),
+        ("BI /W 1 ID x", "BI at 0: the image has no EI"),
+    ] {
+        let found = content_grammar_support::violations(content.as_bytes());
+        assert!(
+            found.iter().any(|said| said.starts_with(wrong)),
+            "{content}: {found:?}"
+        );
+    }
+    let admitted: &[u8] = b"q 2 0 0 2 1 1 cm /P <</MCID 0 /X true>> BDC BT /F1 9 Tf \
+        [(a) -9 (b)] TJ 1 2 (c) \" 0.5 g T* EMC ET Q";
+    let found = content_grammar_support::violations(admitted);
+    assert_eq!(found.len(), 2, "marked content opened outside: {found:?}");
+    let admitted: &[u8] = b"/P <</MCID 0 /X true>> BDC q 2 0 0 2 1 1 cm BT /F1 9 Tf \
+        [(a) -9 (b)] TJ 1 2 (c) \" 0.5 g T* ET Q EMC % the end\n\
+        0 0 m 1 1 l 2 2 3 3 v h W* B* /Cs1 cs 1 2 /P1 scn BI /W 1 ID xx EI /Im Do";
+    assert!(content_grammar_support::violations(admitted).is_empty());
+
+    let kinds = each_kind();
+    content_grammar_support::holds("every kind", &open(&kinds), 0);
+    let cut = split_at_every_operator(&kinds);
+    content_grammar_support::holds("every kind, in parts", &open(&cut), 0);
 }

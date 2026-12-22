@@ -334,6 +334,33 @@ a caller reading several pages takes a `Reader`, whose one view serves them all.
 Nothing read borrows the editor, and an edit made after the view is not in what
 is read from it (`a_page_reads_as_its_editor_has_it`).
 
+**Editing a page's objects.** `page_objects::apply(&mut editor, &page, &edits)`
+makes a list of `Edit`s to a page that was read, the whole list or none of it:
+the edits are planned over what was read before anything is written, so one
+refused, an `EditError` by name, leaves the editor as it was. The content is
+spliced, each edited object's operators replaced and every other byte copied as
+it is, and written back stream by stream:
+
+- **only a stream whose bytes changed is written**, in its own object, so an
+  incremental save carries it and nothing else; an operator whose operands end
+  one stream of `/Contents` and which begins the next rewrites both
+  (`a_replacement_rewrites_only_its_own_part`). It is written as plain operators,
+  its filter gone, and compressed again only by a save asked to compress;
+- **a stream another page draws**, or this one draws twice, is copied, and the
+  page's `/Contents` names the copy (`a_stream_something_else_draws_is_copied`);
+- **a page with no content** is given a stream;
+- **edits that change nothing write nothing**: no object, and the editor stays
+  as clean as it was (`a_no_op_edit_writes_nothing`, over every page of every
+  document committed here).
+
+`Applied::written` lists the objects written. A page is read again to be edited
+again: `page` is what it was, and applying to one whose content has changed since
+is refused as `Stale`, one the editor no longer has as `PageGone`, and one read
+from another document as `OtherDocument` (`an_old_reading_is_refused`). Which
+streams the pages share is counted once for every page edited from one `Reader`,
+and again only where the editor was changed by something else
+(`DocumentEditor::revision`, a number no two states of any editor share).
+
 **Transactions.** `transaction(|tx| ...)` snapshots every field an edit
 changes — the objects written and deleted, the object-number counter, the
 page order, the trailer entries, whether anything came from an encrypted
@@ -859,7 +886,7 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 ```
 
 `DocumentEditor` (facade re-export of `tinker_pdf_cos::DocumentEditor`):
-`document()`, `is_dirty()`, `has_changed()`, `changed_numbers()`,
+`document()`, `is_dirty()`, `has_changed()`, `changed_numbers()`, `revision()`,
 `allocate()`, `get()`, `put()`,
 `put_stream()`, `delete()`, `intern()`, `stream_bytes()`, `catalog()`,
 `update_catalog()`,
@@ -957,7 +984,8 @@ one page and `Reader::new(&editor)` with `page(index)` and `page_count()` for
 several, each handing back a `PageObjects` — `objects()`, `object(&ObjectId)`,
 `walk()`, `clips()`, `scopes()`, `index()`, `drawn()`, `kept()` — or a
 `ReadError`: `NoSuchPage`, or `Unreadable` where the edited document does not
-read back.
+read back. `apply(&mut editor, &page, &[Edit])` edits one and returns `Applied`
+or an `EditError`.
 
 **From the command line.** `tpdf`'s write half is these calls (ruling 11,
 `tools/tpdf/src/writing.rs`): `merge` is `import_page` for every page of each
@@ -1047,7 +1075,11 @@ encrypted input decrypted; whether the save doors refuse is
   composite font's run reads through its mapping, and a run whose font nothing
   holds has no glyph; a hidden layer is named on what it hides, a form's
   children among them; a page reads as its editor has it, moved and appended
-  to, and with the resources it inherits.
+  to, and with the resources it inherits. An empty edit list leaves every page
+  of every committed document untouched. `content_grammar_support` is 8.2
+  transcribed — which operators each graphics object admits, their operands, and
+  what has to be closed — and every stream an edit writes is held to it, with
+  the strict validator beside it.
 - `crates/tinker-pdf/tests/editor_stamp.rs` — a stamp over paints on top and
   one under beneath; the page's own content streams are the same objects,
   unredefined by the update, with the same bytes; two pages sharing one

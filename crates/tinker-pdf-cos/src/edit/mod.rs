@@ -15,6 +15,7 @@
 //! operation added later is a new file rather than a longer one.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use crate::doc::{CosDocument, CosError};
@@ -130,15 +131,26 @@ pub struct DocumentEditor {
     /// **Not restored by a rollback**: a rolled-back edit's work was done,
     /// and a count is of work done, not of what was kept.
     work: Option<Arc<Work>>,
+    /// Which state of which editor this is ([`DocumentEditor::revision`]).
+    ///
+    /// **Not restored by a rollback**, which makes a new one: what a caller
+    /// worked out from the state rolled back is not to be taken for the
+    /// state rolled back to.
+    revision: u64,
 }
+
+/// The next revision any editor's change makes: one count for them all, so
+/// that no two states are ever given the same one.
+static REVISIONS: AtomicU64 = AtomicU64::new(1);
 
 /// Everything a rollback restores: an editor's state, taken as a value.
 ///
 /// Exhaustive by construction: [`DocumentEditor`] holds these seven fields and
-/// two more -- the `Arc<CosDocument>` it overlays, which is immutable and
-/// therefore has nothing to restore, and the tally
+/// three more -- the `Arc<CosDocument>` it overlays, which is immutable and
+/// therefore has nothing to restore; the tally
 /// [`DocumentEditor::count_work`] starts, which a rollback keeps because the
-/// work it counted was done. A field added to the editor without being added
+/// work it counted was done; and the revision, which a rollback advances as any
+/// change does. A field added to the editor without being added
 /// here is a silent hole in every transaction, which is why the two
 /// declarations sit next to each other.
 ///
@@ -202,7 +214,25 @@ impl DocumentEditor {
             encrypted_source: false,
             copies: BTreeMap::new(),
             work: None,
+            revision: 0,
         }
+    }
+
+    /// Which state this editor is in: 0 until something is changed, and from
+    /// then on a number no other state of this editor or of any other has had.
+    ///
+    /// For something worked out from what an editor holds — which streams its
+    /// pages share, say — to be kept while the editor holds it: the same number
+    /// is the same objects and the same page order, and any other says to work
+    /// it out again. A rollback is a change like any other.
+    #[must_use]
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Notes that what this editor holds is about to be other than it was.
+    fn changes(&mut self) {
+        self.revision = REVISIONS.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Counts the work done over this editor from now until it is dropped,
@@ -489,6 +519,7 @@ impl DocumentEditor {
     /// The checkpoint is borrowed rather than consumed, so one checkpoint can
     /// undo several attempts -- the retry loop a closure cannot express.
     pub fn restore(&mut self, saved: &EditCheckpoint) {
+        self.changes();
         self.overlay = saved.overlay.clone();
         self.deleted = saved.deleted.clone();
         self.next = saved.next;
@@ -557,6 +588,7 @@ impl DocumentEditor {
     /// reason.
     #[doc(hidden)]
     pub fn put_stated(&mut self, r: ObjRef, object: Object) {
+        self.changes();
         self.deleted.remove(&r.num);
         self.overlay.insert(r.num, Written::Object(object));
     }
@@ -565,6 +597,7 @@ impl DocumentEditor {
     /// [`DocumentEditor::put`].
     #[doc(hidden)]
     pub fn put_stream_stated(&mut self, r: ObjRef, stream: StreamData) {
+        self.changes();
         self.deleted.remove(&r.num);
         self.overlay.insert(r.num, Written::Stream(stream));
     }
@@ -642,6 +675,7 @@ impl DocumentEditor {
     /// earlier revision is exactly the mistake that makes "deleted" content
     /// recoverable.
     pub fn delete(&mut self, r: ObjRef) {
+        self.changes();
         self.overlay.remove(&r.num);
         self.deleted.insert(r.num);
     }
