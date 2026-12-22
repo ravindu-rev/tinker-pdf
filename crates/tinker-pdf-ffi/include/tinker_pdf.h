@@ -456,8 +456,8 @@ typedef enum TpdfDestKind {
 typedef enum TpdfTargetKind {
   // A page in this document, positioned as `view` says.
   TPDF_TARGET_KIND_PAGE = 0,
-  // A URI, written as the `/URI` action of 12.6.4.7. 7-bit ASCII per that
-  // clause; anything else is refused by the writer rather than mangled.
+  // A URI, written as the `/URI` action of 12.6.4.7, or an IRI, written as
+  // the URI RFC 3987 maps it to; one with a character no IRI has is refused.
   TPDF_TARGET_KIND_URI = 1,
 } TpdfTargetKind;
 

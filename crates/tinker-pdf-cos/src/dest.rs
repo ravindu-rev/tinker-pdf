@@ -567,37 +567,74 @@ pub(crate) fn destination_array(names: &NameTable, page: ObjRef, view: &DestKind
     Object::Array(out)
 }
 
-/// Whether a URI can be written as a `/URI` action (12.6.4.7).
+/// The URI that `iri` stands for: the string of a `/URI` action, which
+/// 12.6.4.7 makes 7-bit ASCII.
 ///
-/// 12.6.4.7 makes the URI "encoded in 7-bit ASCII", so a byte with its top bit
-/// set is refused rather than written: a caller with a non-ASCII URI owes it
-/// RFC 3986's percent-encoding, and doing that here would mean guessing which
-/// encoding the bytes were in. ASCII control characters go the same way, since
-/// no URI contains one and a literal string would carry it into the file
-/// intact.
+/// RFC 3987 3.1 is the mapping. A character outside ASCII is the octets of its
+/// UTF-8, each written as `%` and two hexadecimal digits, in a host as in a
+/// path or a query and without normalising the text first. A printable ASCII
+/// character that no URI has (RFC 3986 2) — a space, `"`, `<`, `>`, `\`, `^`,
+/// `` ` ``, `{`, `|` or `}` — is written the same way, as 3.1 allows. The rest
+/// stays as it is, `%` among it, so a URI is its own, and mapping one twice is
+/// mapping it once. Spaces around it are no part of it (RFC 3986 appendix C).
 ///
-/// An **empty** URI is refused too. `/URI ()` is a well-formed action that
-/// resolves to nothing, which is the class of output this repository's plans
-/// call worse than none.
+/// `None` where nothing is left, since `/URI ()` is an action that goes
+/// nowhere, and for a character no IRI has (RFC 3987 2.2): a control
+/// character, a noncharacter, or one of the few others its `ucschar` and
+/// `iprivate` leave out, U+FFFD among them.
+///
 /// Public because a caller that builds a [`crate::build::Target::Uri`] has to
 /// be able to ask **before** it builds one: `PageBuilder::link` refuses an
 /// unwritable target by returning false, and a caller that could not tell that
 /// apart from "the rectangle was degenerate" would report the wrong thing.
 #[must_use]
-pub fn is_writable_uri(uri: &str) -> bool {
-    !uri.is_empty() && uri.bytes().all(|b| (0x20..0x7f).contains(&b))
+pub fn uri_of(iri: &str) -> Option<String> {
+    let iri = iri.trim_matches(' ');
+    if iri.is_empty() {
+        return None;
+    }
+    let mut uri = String::with_capacity(iri.len());
+    for ch in iri.chars() {
+        let stays = match ch {
+            ' ' | '"' | '<' | '>' | '\\' | '^' | '`' | '{' | '|' | '}' => false,
+            '!'..='~' => true,
+            _ if is_iri_character(ch) => false,
+            _ => return None,
+        };
+        if stays {
+            uri.push(ch);
+        } else {
+            for octet in ch.encode_utf8(&mut [0; 4]).bytes() {
+                uri.push_str(&format!("%{octet:02X}"));
+            }
+        }
+    }
+    Some(uri)
 }
 
-/// The `/A` dictionary for a URI action (12.6.4.7).
-pub(crate) fn uri_action(names: &NameTable, uri: &str) -> Dict {
+/// Whether an IRI can have `ch`, which is not ASCII, somewhere in it: RFC 3987
+/// 2.2's `ucschar` and `iprivate`.
+fn is_iri_character(ch: char) -> bool {
+    match u32::from(ch) {
+        0xA0..=0xFDCF | 0xFDF0..=0xFFEF => true,
+        0xE_0000..=0xE_0FFF => false,
+        // Every other plane but its last two code points.
+        at => at >= 0x1_0000 && at & 0xFFFF < 0xFFFE,
+    }
+}
+
+/// The `/A` dictionary for a URI action (12.6.4.7) that opens `iri`, or `None`
+/// where [`uri_of`] gives it no URI.
+pub(crate) fn uri_action(names: &NameTable, iri: &str) -> Option<Dict> {
+    let uri = uri_of(iri)?;
     let mut dict = Dict::new();
     dict.insert(Name::TYPE, Object::Name(names.intern(b"Action")));
     dict.insert(names.intern(b"S"), Object::Name(names.intern(b"URI")));
     dict.insert(
         names.intern(b"URI"),
-        Object::String(PdfString::literal(uri.as_bytes().to_vec())),
+        Object::String(PdfString::literal(uri.into_bytes())),
     );
-    dict
+    Some(dict)
 }
 
 /// `/Border [0 0 0]` — a link a viewer does not draw a box around.

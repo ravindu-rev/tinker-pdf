@@ -445,7 +445,12 @@ archival profile refuses a layer by that clause.
 `Uri(String)`, and exactly one of `/Dest` or `/A` is written, decided by the
 variant — the malformed both-at-once shape is not expressible (ruling 6,
 [rulings.md](../rulings.md)). A `Target::Page` past the last page writes
-*no* destination rather than a link to whichever page was last.
+*no* destination rather than a link to whichever page was last. An IRI in a
+`Target::Uri` is written as the URI RFC 3987 3.1 maps it to, by
+`dest::uri_of`: a character outside ASCII, and an ASCII one no URI has, as the
+percent-encoded octets of its UTF-8, in a host as in a path or a query; so
+`https://bücher.example/` is `https://b%C3%BCcher.example/`, and a URI is
+itself.
 `add_named_destination(name, index, view)` registers a name, and `finish`
 writes the catalog's `/Names /Dests` tree (12.3.2.3) through the same tree
 writer the editor uses; a `Target::Named` keeps the name in `/Dest` as a byte
@@ -641,7 +646,7 @@ outside any `/AF` sequence, and the call answers `false`
 | What | How it shows | Why | See |
 | --- | --- | --- | --- |
 | Any image encoder but deflate | `Rgb8`/`Gray8` are deflated; JPEG and PNG-IDAT pass through; nothing is encoded to JPEG, CCITT, JBIG2 or JPX | `tinker-pdf-filters` has CCITT G4, JBIG2 generic-region, baseline JPEG and JPEG 2000 encoders, and this builder calls none of them. What is missing is not a coder. It is the decision of *when* a raster is better off lossy, or as a fax coding, than as deflate — and, per codec, the framing: for JBIG2 D.3's embedded-stream assembly, which the filter crate deliberately does not write, for JPEG the `/DCTDecode` XObject's own colour and `/Decode` agreement, and for JPX 7.4.9's rule that the image's own colour stands unless the XObject names a space over it | [filters](filters.md), [ROADMAP](../ROADMAP.md) |
-| A `Target::Uri` outside 7-bit ASCII | `link` returns `false` | 12.6.4.7's `/URI` is ASCII; an unwritable target writes nothing rather than a plausible-and-wrong action | [ROADMAP](../ROADMAP.md) ED-47 |
+| A `Target::Uri` with nothing in it, or with a character no IRI has: a control character, a noncharacter, U+FFFD | `link` and `set_outline` return `false` | it stands for no URI (RFC 3987 2.2), and an unwritable target writes nothing rather than a plausible-and-wrong action | [document-model](document-model.md) |
 | Layout on the builder's own methods | none — positions are the caller's | a programmatic layout API is [ROADMAP](../ROADMAP.md) ED-44; [epub](epub.md)'s layout engine is a *consumer* of this API, and `FromHtml` is where a caller reaches it: a constructor in the facade, because ruling 8 keeps the layout engine out of `tinker-pdf-cos` | — |
 | A cascade or layout cap spent | `HtmlError::{StyleRefused, LayoutRefused}` | a book keeps the page as a placeholder; a creation call has no page count to keep, so it is refused by which half refused it | [epub](epub.md) |
 | A barcode symbology other than Intelligent Mail, Australia Post's and Japan Post's | there is no encoder of its name, and `tpdf barcode` names the ones there are | each is held to its specification's own worked examples, and waits for that specification | [design/barcodes.md](../design/barcodes.md), [ROADMAP](../ROADMAP.md) ED-49 |
@@ -703,6 +708,12 @@ outside any `/AF` sequence, and the call answers `false`
   to the circle point by point and to the way round it was asked for, and
   holds the paint and the line's operators to the style, and what cannot be
   drawn to nothing at all.
+- `crates/tinker-pdf-cos/tests/iri_links.rs` writes targets with characters
+  outside ASCII in their hosts, paths and queries through every writer of a
+  `/URI` action — the builder's links and outline and the editor's — and reads
+  each back as the URI worked out by hand
+  (`non_ascii_targets_write_the_rfc_3987_mapping`), and holds what is no IRI to
+  be written by none.
 - `crates/tinker-pdf/tests/writer_layers.rs` reads every written layer back
   through `Document::layers()` with its name and default, renders a hidden
   layer unpainted until the editor shows it, renders an element in a hidden

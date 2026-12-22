@@ -2,7 +2,7 @@
 //! the regions a page's links already make live.
 
 use super::{without, DocumentEditor};
-use crate::dest::{is_writable_uri, no_border, uri_action};
+use crate::dest::{no_border, uri_action};
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::pages::Rect;
@@ -262,20 +262,17 @@ impl DocumentEditor {
     /// rectangle holding them all, since a reader ignores `/QuadPoints` with
     /// a corner outside it; it draws no border (`/Border [0 0 0]`, where
     /// Table 164's default is a box), prints (`/F` 4), and its action is a
-    /// `/URI` one.
+    /// `/URI` one, an IRI's the URI it stands for ([`crate::dest::uri_of`]).
     ///
     /// `None`, and nothing added, where the page does not exist, no quad is
-    /// given, a corner is not a finite number, or `uri` is no URI a `/URI`
-    /// carries ([`crate::dest::is_writable_uri`]: 7-bit ASCII, no control
-    /// character, not empty).
+    /// given, a corner is not a finite number, or `uri` is empty or has a
+    /// character no IRI has.
     pub fn add_uri_link(&mut self, page: u32, quads: &[[f64; 8]], uri: &str) -> Option<ObjRef> {
         self.page_ref(page)?;
-        if quads.is_empty()
-            || !quads.iter().flatten().all(|value| value.is_finite())
-            || !is_writable_uri(uri)
-        {
+        if quads.is_empty() || !quads.iter().flatten().all(|value| value.is_finite()) {
             return None;
         }
+        let action = uri_action(self.doc.names_table(), uri)?;
         let mut rect = Rect {
             x0: f64::INFINITY,
             y0: f64::INFINITY,
@@ -310,7 +307,6 @@ impl DocumentEditor {
         dict.insert(self.intern(b"Border"), no_border());
         // 12.5.2: /F bit 3 is Print, as every annotation `annot` builds sets.
         dict.insert(self.intern(b"F"), Object::Int(4));
-        let action = uri_action(self.doc.names_table(), uri);
         dict.insert(self.intern(b"A"), Object::Dict(action));
         self.add_annotation(page, dict)
     }
@@ -450,14 +446,14 @@ mod tests {
         assert_eq!(editor.link_regions(1), None, "no second page");
     }
 
-    /// No link is added where its URI is none a `/URI` carries, its quads are
-    /// none or not numbers, or its page is missing.
+    /// No link is added where its target is no IRI, its quads are none or not
+    /// numbers, or its page is missing.
     #[test]
     fn an_unwritable_link_is_refused() {
         let mut editor = editor();
         let quad = [[0.0, 0.0, 10.0, 0.0, 10.0, 10.0, 0.0, 10.0]];
         assert!(editor
-            .add_uri_link(0, &quad, "https://b\u{fc}cher.example/")
+            .add_uri_link(0, &quad, "https://b\u{fffd}cher.example/")
             .is_none());
         assert!(editor
             .add_uri_link(0, &quad, "https://example.com/\u{7}")

@@ -559,7 +559,8 @@ builds read the same text — as link annotations through `create_links`, a
 turned line's among them, saves the document, holds it to the validate-on-save
 helper and its SHA-256 to a committed value (`CREATED_LINKS`): each
 annotation's `/Rect`, `/QuadPoints` and `/URI` action. Before it hashes, it
-holds five links to be written and one reported for a host outside ASCII.
+holds six links to be written, the one with a host outside ASCII as the URI
+RFC 3987 maps it to.
 
 **An edited page is pinned as a file.**
 `an_edited_document_is_the_same_bytes_on_every_target` saves the page the render

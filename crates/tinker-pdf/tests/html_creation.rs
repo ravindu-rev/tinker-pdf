@@ -29,8 +29,8 @@ use render_support::{curvy_font, ink};
 use tinker_pdf::epub::read::PX_TO_PT;
 use tinker_pdf::epub::BookOptionDefect;
 use tinker_pdf::{
-    ArchiveWarning, Bitmap, Document, DocumentBuilder, FromHtml, HtmlError, OpenOptions, PageBox,
-    RenderOptions, SimpleFontProvider,
+    Action, ArchiveWarning, Bitmap, Document, DocumentBuilder, FromHtml, HtmlError, OpenOptions,
+    PageBox, RenderOptions, SimpleFontProvider,
 };
 use written_support::{authored, synthesised};
 
@@ -427,6 +427,23 @@ fn a_provider_answers_what_the_markup_names() {
         [0, 255, 0],
         "the sheet did not apply"
     );
+}
+
+/// **A link out of the document opens the URI its IRI stands for** (RFC 3987
+/// 3.1), and one that stands for none is no link.
+#[test]
+fn a_link_out_opens_the_uri_its_iri_stands_for() {
+    let markup = document(
+        "<p><a href=\"https://b\u{fc}cher.example/katalog?q=\u{65e5}\">One</a> and \
+         <a href=\"https://exa\u{fffd}ple.com/\">two</a>.</p>",
+    );
+    let links = made(&markup, "", PageBox::new(400.0, 300.0))
+        .page(0)
+        .expect("a page")
+        .links();
+    let targets: Vec<Option<Action>> = links.into_iter().map(|link| link.target).collect();
+    let mapped = b"https://b%C3%BCcher.example/katalog?q=%E6%97%A5".to_vec();
+    assert_eq!(targets, [Some(Action::Uri(mapped))]);
 }
 
 // ---- the reftest pairs, through the creation call ------------------------------

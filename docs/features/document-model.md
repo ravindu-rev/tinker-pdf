@@ -502,7 +502,7 @@ a question about targets rather than about annotations (ruling 6).
 | No readable version in header or catalog | `WarningKind::HeaderMissing` | the 1.7 baseline is reported and the guess stays on the record | [ruling 10](../rulings.md) |
 | `/Launch` and every other action | `Action::Launch`, `Action::Other` | reported, never executed — running a program because a document asked is not a service; every action typed and handed to the host as a request is a roadmap row, and the engine launches nothing | [architecture](../architecture.md); [ROADMAP](../ROADMAP.md) AN-20 |
 | Writing a view with a NaN coordinate, a negative zoom or an empty `/FitR` | `DestKind::is_writable` → `false` | `NaN` is not a PDF number, and an empty rectangle asks for infinite magnification | [ruling 6](../rulings.md) |
-| Writing a URI that is empty, non-ASCII or control-bearing | `is_writable_uri` → `false`; `PageBuilder::link` returns `false` | 12.6.4.7 makes `/URI` 7-bit ASCII; percent-encoding is the caller's, since only the caller knows the bytes' encoding | [ruling 6](../rulings.md) |
+| Writing a URI that is empty, or has a character no IRI has | `uri_of` → `None`; `PageBuilder::link` returns `false` | 12.6.4.7 makes `/URI` 7-bit ASCII and RFC 3987 3.1 maps an IRI to that; a control character, a noncharacter or U+FFFD has no place in either | [ruling 6](../rulings.md) |
 
 ## Verified
 

@@ -3305,8 +3305,8 @@ pub unsafe extern "C" fn tpdf_destination_init_fit(out: *mut TpdfDestination) ->
 pub enum TpdfTargetKind {
     /// A page in this document, positioned as `view` says.
     Page = 0,
-    /// A URI, written as the `/URI` action of 12.6.4.7. 7-bit ASCII per that
-    /// clause; anything else is refused by the writer rather than mangled.
+    /// A URI, written as the `/URI` action of 12.6.4.7, or an IRI, written as
+    /// the URI RFC 3987 maps it to; one with a character no IRI has is refused.
     Uri = 1,
 }
 

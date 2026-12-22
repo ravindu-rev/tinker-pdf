@@ -62,18 +62,19 @@
 //! `/QuadPoints` a quadrilateral a line, the corners counter-clockwise from
 //! the lower left as Table 173 orders them, its `/Rect` the smallest rectangle
 //! holding them, no border, and a `/URI` action opening its target — `mailto:`
-//! and the address for an e-mail address (12.6.4.7). A link is not written
+//! and the address for an e-mail address (12.6.4.7), and the URI RFC 3987 maps
+//! it to for a target with characters outside ASCII. A link is not written
 //! where a link annotation already on the page covers its text: where the
 //! centre of any of its quads lies in a region a link makes live, its
 //! `/QuadPoints` or, where it has none a reader uses, its `/Rect`. The links
-//! it writes count too, so a second run writes nothing. A target `/URI`
-//! cannot carry — a character outside 7-bit ASCII, an IRI that RFC 3987's
-//! mapping would percent-encode — is reported and not written.
+//! it writes count too, so a second run writes nothing. A target with a
+//! character no IRI has, U+FFFD for one, stands for no URI, and is reported and
+//! not written.
 
 use std::ops::Range;
 
 use tinker_pdf_content::{Quad, TextLine, TextPage};
-use tinker_pdf_cos::dest::is_writable_uri;
+use tinker_pdf_cos::dest::uri_of;
 use tinker_pdf_cos::{DocumentEditor, ObjRef};
 
 use crate::Page;
@@ -97,7 +98,7 @@ pub struct DetectedLink {
     pub kind: DetectedLinkKind,
     /// Its text as the page writes it, a line break it runs across left out.
     pub text: String,
-    /// The URI it points at.
+    /// The URI it points at, or the IRI: its characters as the text has them.
     pub target: String,
     /// A quad for each line it lies on, in order, in user space.
     pub quads: Vec<Quad>,
@@ -125,9 +126,9 @@ pub enum LinkOutcome {
     /// Not written: a link annotation on the page already covers its text —
     /// the centre of one of its quads lies in a region a link makes live.
     Covered,
-    /// Not written: its target holds a character a `/URI` cannot carry, which
-    /// 12.6.4.7 makes 7-bit ASCII — an internationalised domain or path, or a
-    /// control character.
+    /// Not written: its target has a character no IRI has (RFC 3987 2.2) — a
+    /// control character, a noncharacter, U+FFFD — and so no form in the 7-bit
+    /// ASCII 12.6.4.7 makes a `/URI`.
     NotAscii,
     /// Not written: none of its quads is a box of finite numbers, so nothing
     /// says where it is.
@@ -139,7 +140,7 @@ pub enum LinkOutcome {
 /// and says what it did with each, in their order (see the module
 /// documentation of `links`): written as a link annotation live over its
 /// quads with a `/URI` action, or not written, where a link on the page
-/// already covers it, its target is no ASCII `/URI`, or it has no box.
+/// already covers it, its target stands for no URI, or it has no box.
 ///
 /// `None`, and nothing written, where `editor` has no page `page`.
 pub fn create_links(
@@ -158,7 +159,7 @@ pub fn create_links(
             .any(|quad| regions.iter().any(|region| holds(region, centre(quad))))
         {
             LinkOutcome::Covered
-        } else if !is_writable_uri(&link.target) {
+        } else if uri_of(&link.target).is_none() {
             LinkOutcome::NotAscii
         } else {
             // 12.5.6.5 Table 173: counter-clockwise from the lower left, so

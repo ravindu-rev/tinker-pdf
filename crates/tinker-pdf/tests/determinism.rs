@@ -8731,7 +8731,7 @@ fn layout_text_is_stable_across_targets() {
 /// What `created_links_are_the_same_bytes_on_every_target` hashes: the saved
 /// file, recorded from the first target it runs on, which prints the line to
 /// paste, and held on every other.
-const CREATED_LINKS: &str = "797e9354bf6ca66267fc5c256c4391a95fadf23fd65c11e40e90abf488ef51f9";
+const CREATED_LINKS: &str = "313af4b7d8d36f80d0c7bef0a6c184a07be3345db1f8d538399a1a8850b59c7c";
 
 /// The page the link fingerprint reads, built here so the `wasm32-wasip1` leg
 /// needs no file: lines drawn through a face synthesised to cover them, so a
@@ -8786,12 +8786,12 @@ fn linked_page() -> Vec<u8> {
 /// annotations through the editor (`tinker_pdf::create_links`) and saved, the
 /// file held to the validate-on-save helper and its SHA-256 pinned — each
 /// annotation's `/Rect`, its `/QuadPoints`, a turned line's among them, and its
-/// `/URI` action. Before it hashes, it holds five links to be written and the
-/// one whose host is not ASCII reported, so a page that stops finding its
-/// links fails rather than becoming the pin.
+/// `/URI` action. Before it hashes, it holds six links to be written, the one
+/// whose host is not ASCII to the URI RFC 3987 maps it to, so a page that stops
+/// finding its links fails rather than becoming the pin.
 #[test]
 fn created_links_are_the_same_bytes_on_every_target() {
-    use tinker_pdf::{create_links, LinkOutcome};
+    use tinker_pdf::{create_links, Action, LinkOutcome};
 
     let input = linked_page();
     let document = Document::open(input.clone()).expect("it opens");
@@ -8802,10 +8802,14 @@ fn created_links_are_the_same_bytes_on_every_target() {
         .iter()
         .filter(|outcome| matches!(outcome, LinkOutcome::Created(_)))
         .count();
-    assert_eq!(written, 5, "{links:?} {outcomes:?}");
-    assert!(outcomes.contains(&LinkOutcome::NotAscii));
+    assert_eq!((written, links.len()), (6, 6), "{links:?} {outcomes:?}");
     let saved = editor.save(&tinker_pdf::WriteOptions::default());
-    written_support::rewritten("the link fingerprint's links", &input, &saved);
+    let read = written_support::rewritten("the link fingerprint's links", &input, &saved);
+    let read = read.page(0).expect("the page").links();
+    let mapped = b"https://b%C3%BCcher.example/katalog".to_vec();
+    assert!(read
+        .iter()
+        .any(|link| link.target == Some(Action::Uri(mapped.clone()))));
     let hash = sha(&saved);
     assert_eq!(
         hash, CREATED_LINKS,

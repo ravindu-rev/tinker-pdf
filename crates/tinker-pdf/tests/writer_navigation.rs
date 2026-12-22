@@ -171,16 +171,17 @@ fn a_page_carries_both_kinds_of_link_in_order() {
 fn a_target_that_cannot_be_written_is_refused_and_leaves_nothing_behind() {
     let document = round_trip(|builder| {
         builder.add_page(200.0, 300.0, |page| {
-            // 12.6.4.7 makes a URI 7-bit ASCII; this one is not.
+            // No IRI holds U+FFFD (RFC 3987 2.2), so this one stands for no
+            // URI.
             assert!(
                 !page.link(
                     0.0,
                     0.0,
                     10.0,
                     10.0,
-                    &Target::Uri("https://exa\u{2014}ple".into())
+                    &Target::Uri("https://exa\u{fffd}ple".into())
                 ),
-                "a URI outside 7-bit ASCII is refused"
+                "a target that is no IRI is refused"
             );
         });
     });
@@ -487,12 +488,12 @@ fn an_unwritable_outline_leaves_the_previous_one_standing() {
             children: Vec::new(),
         }]));
 
-        // A tree carrying a target that cannot be written: 12.6.4.7 makes a URI
-        // 7-bit ASCII and this one is not.
+        // A tree carrying a target that cannot be written: no IRI holds U+FFFD
+        // (RFC 3987 2.2), so this one stands for no URI.
         assert!(
             !builder.set_outline(vec![OutlineEntry {
                 title: "Rejected".to_string(),
-                target: Some(Target::Uri("https://exa\u{2014}ple".to_string())),
+                target: Some(Target::Uri("https://exa\u{fffd}ple".to_string())),
                 open: true,
                 children: Vec::new(),
             }]),

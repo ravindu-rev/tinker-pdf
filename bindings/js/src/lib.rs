@@ -846,8 +846,8 @@ impl PdfPageBuilder {
         }
     }
 
-    /// The same, to a URI (12.6.4.7). 7-bit ASCII per that clause; anything
-    /// else the writer refuses rather than mangles.
+    /// The same, to a URI (12.6.4.7). An IRI is written as the URI RFC 3987
+    /// maps it to; one with a character no IRI has is refused.
     #[wasm_bindgen(js_name = linkToUri)]
     pub fn link_to_uri(
         &mut self,

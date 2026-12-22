@@ -751,18 +751,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-44.7 | measure | A 10 000-row table streamed through the layout API onto ED-38's streaming writer, its peak memory held in an MS-05 band. | `crates/tinker-pdf/src/layout_api.rs` (new), `crates/tinker-pdf/tests/layout_api.rs` (new) | The 10 000-row table's peak lies in the same committed MS-05 band as a 1 000-row table's. | ED-44.4, ED-38.3, MS-05 |
 | ED-44.8 | measure | The API's speed row and fingerprint, and its feature doc. | `crates/tinker-pdf/benches/layout.rs`, `crates/tinker-pdf/tests/determinism.rs`, `docs/features/creation.md` | A 20-page generated layout runs in the benchmark set; its bytes are fingerprinted on every K-07 target. | ED-44.5, ED-44.6, MS-04, K-07 |
 
-## ED-47 — Links to non-ASCII targets
-
-**Links to non-ASCII targets**: IRIs percent-encoded to URIs on write
-
-**Exit criterion.** fixtures with non-ASCII targets write the RFC 3987 mapping and read back
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-47.1 | build | IRIs mapped to URIs on write by RFC 3987 3.1 (UTF-8, then percent-encoding), in `PageBuilder::link` and every writer of URI actions. | `crates/tinker-pdf-cos/src/build.rs`, `crates/tinker-pdf-cos/src/edit/annotations.rs`, `crates/tinker-pdf-cos/tests/iri_links.rs` (new), `docs/features/creation.md` | `iri_links.rs` (new) `non_ascii_targets_write_the_rfc_3987_mapping`: fixtures with non-ASCII hosts, paths and queries write the mapping and read back to it. | — |
-
 ## ED-48 — An SVG or another document's page placed as vector content
 
 **An SVG or another document's page placed as vector content**: an SVG drawn as a form on a page or used as an image source in the builder

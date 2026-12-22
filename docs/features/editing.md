@@ -754,8 +754,9 @@ streams is the [renderer](rendering.md)'s job; the editor adds and removes.
 the quadrilaterals it is live over — its `/QuadPoints`, counter-clockwise
 from the lower left as 12.5.6.5 Table 173 orders a link's, its `/Rect` the
 smallest rectangle holding them, no border, printing — and adds it through
-`add_annotation`, refusing a URI that is not 7-bit ASCII without a control
-character, an empty one, no quads and a corner that is not a finite number;
+`add_annotation`, an IRI as the URI it stands for
+([creation](creation.md), "Navigation"); it refuses a target with a character
+no IRI has, an empty one, no quads and a corner that is not a finite number.
 `link_regions` lists the regions a page's links make live as the editor has
 the page, each link's `/QuadPoints` where it has a whole number of
 quadrilaterals inside its `/Rect`, and its `/Rect` otherwise.

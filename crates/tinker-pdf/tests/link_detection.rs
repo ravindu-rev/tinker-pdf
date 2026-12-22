@@ -297,7 +297,7 @@ fn known_links_are_reported_and_nothing_else() {
     assert_eq!(prose.detected_links(), Vec::new(), "prose writes no link");
 }
 
-/// The page of a link whose target is no ASCII `/URI`, beside one that is.
+/// The page of a link whose host is not ASCII, beside one that is.
 const IRI: &[&[&str]] =
     &[&["Read https://b\u{fc}cher.example/katalog or write to info@example.com today."]];
 
@@ -324,15 +324,15 @@ fn close(written: &[f64], wanted: &[f64]) {
 }
 
 /// **Created links validate and read back**: the link page, a page of an
-/// address beside a URL whose target is no ASCII `/URI`, and the page of
-/// prose, with a link of the producer's own over `www.example.net`, have
-/// their detected links written as link annotations through the editor —
-/// every one but the link the page's own covers and the one whose target
-/// `/URI` cannot carry, which is reported. The saved file passes the strict
-/// validator, its annotations read back as links whose `/URI` actions are the
-/// detected targets, each live over its quads in `/QuadPoints` inside a
-/// `/Rect` holding them, and running it again — on the same editor, and on
-/// the saved file — writes nothing.
+/// address beside a URL whose host is not ASCII, and the page of prose, with a
+/// link of the producer's own over `www.example.net`, have their detected
+/// links written as link annotations through the editor — every one but the
+/// link the page's own covers. The saved file passes the strict validator, its
+/// annotations read back as links whose `/URI` actions are the detected
+/// targets, the one that is not ASCII as the URI RFC 3987 maps it to, each live
+/// over its quads in `/QuadPoints` inside a `/Rect` holding them, and running
+/// it again — on the same editor, and on the saved file — writes nothing. A
+/// target with a character no IRI has is reported and not written.
 #[test]
 fn created_links_validate_and_read_back() {
     let pages: &[&[&[&str]]] = &[LINKS, IRI, PROSE];
@@ -370,20 +370,28 @@ fn created_links_validate_and_read_back() {
             assert!(matches!(outcome, LinkOutcome::Created(_)), "{}", link.text);
         }
     }
-    // The address is written; the URL whose host is no ASCII is reported.
+    // The address and the URL whose host is not ASCII are both written; that
+    // host as U+FFFD stands for no URI, and is reported.
     let (links, outcomes) = &detected[1];
     let read: Vec<(&str, LinkOutcome)> = links
         .iter()
         .map(|link| link.text.as_str())
         .zip(outcomes.iter().copied())
         .collect();
-    assert_eq!(
-        read[0],
-        ("https://b\u{fc}cher.example/katalog", LinkOutcome::NotAscii)
-    );
+    assert_eq!(read[0].0, "https://b\u{fc}cher.example/katalog");
     assert_eq!(read[1].0, "info@example.com");
-    assert!(matches!(read[1].1, LinkOutcome::Created(_)));
     assert_eq!(read.len(), 2);
+    assert!(read
+        .iter()
+        .all(|(_, outcome)| matches!(outcome, LinkOutcome::Created(_))));
+    let mut lost = links[0].clone();
+    lost.target = "https://b\u{fffd}cher.example/katalog".to_owned();
+    let mut other = document.editor();
+    assert_eq!(
+        create_links(&mut other, 1, &[lost]),
+        Some(vec![LinkOutcome::NotAscii])
+    );
+    assert!(!other.is_dirty(), "and nothing is written for it");
     assert!(detected[2].0.is_empty(), "prose writes no link");
 
     // Twice on one editor: nothing more.
@@ -410,7 +418,8 @@ fn created_links_validate_and_read_back() {
         }
         for (link, outcome) in links.iter().zip(outcomes) {
             if matches!(outcome, LinkOutcome::Created(_)) {
-                wanted.push((link.target.clone(), quad_points(link)));
+                let uri = link.target.replace('\u{fc}', "%C3%BC");
+                wanted.push((uri, quad_points(link)));
             }
         }
         let read = page.links();

@@ -4810,7 +4810,7 @@ impl PageBuilder {
     ///   in — the same refusal [`DocumentBuilder::add_form`] makes of a
     ///   degenerate `/BBox`;
     /// - a target that cannot be written: see [`crate::dest::DestKind::is_writable`]
-    ///   and [`crate::dest::is_writable_uri`];
+    ///   and [`crate::dest::uri_of`];
     /// - a page already carrying [`crate::limits::MAX_ARRAY_LEN`] links, which
     ///   is where this repository's own reader stops walking an `/Annots`
     ///   array.
@@ -5052,10 +5052,10 @@ pub enum Target {
         /// How the page is positioned when the link is followed (Table 151).
         view: DestKind,
     },
-    /// A URI, written as the `/URI` action of 12.6.4.7.
-    ///
-    /// 7-bit ASCII, per that clause; see [`crate::dest::is_writable_uri`] for
-    /// what is refused and why.
+    /// A URI, written as the `/URI` action of 12.6.4.7, or an IRI, written as
+    /// the URI it stands for: RFC 3987 3.1 maps `https://b\u{fc}cher.example/` to
+    /// `https://b%C3%BCcher.example/`. [`crate::dest::uri_of`] is the mapping,
+    /// and says what is refused.
     Uri(String),
     /// A named destination (12.3.2.3), written as a byte string `/Dest` and
     /// resolved through the catalog's `/Names /Dests` tree, which `finish`
@@ -5073,7 +5073,7 @@ impl Target {
     pub(crate) fn is_writable(&self) -> bool {
         match self {
             Target::Page { view, .. } => view.is_writable(),
-            Target::Uri(uri) => crate::dest::is_writable_uri(uri),
+            Target::Uri(uri) => crate::dest::uri_of(uri).is_some(),
             Target::Named(name) => !name.is_empty(),
         }
     }
@@ -5116,10 +5116,9 @@ impl Target {
                 }
             }
             Target::Uri(uri) => {
-                dict.insert(
-                    names.intern(b"A"),
-                    Object::Dict(crate::dest::uri_action(names, uri)),
-                );
+                if let Some(action) = crate::dest::uri_action(names, uri) {
+                    dict.insert(names.intern(b"A"), Object::Dict(action));
+                }
             }
             // 12.3.2.3: in PDF 1.2 and later a name in `/Dest` is a byte
             // string, looked up in the `/Names /Dests` tree, whose keys are

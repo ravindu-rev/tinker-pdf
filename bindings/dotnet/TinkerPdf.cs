@@ -2420,8 +2420,8 @@ public sealed partial class PageBuilder : IDisposable
     }
 
     /// <summary>Adds a link annotation over a rectangle, to a URI (12.6.4.7).
-    /// 7-bit ASCII per that clause; anything else the writer refuses rather
-    /// than mangles.</summary>
+    /// An IRI is written as the URI RFC 3987 maps it to; one with a character
+    /// no IRI has is refused.</summary>
     public void LinkToUri(double x0, double y0, double x1, double y1, string uri)
     {
         ArgumentNullException.ThrowIfNull(uri);

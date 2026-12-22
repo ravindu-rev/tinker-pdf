@@ -100,7 +100,7 @@ pub mod xhtml;
 use std::collections::{BTreeMap, BTreeSet};
 
 use tinker_pdf_cos::build::{ImageData, OutlineEntry, Target};
-use tinker_pdf_cos::dest::is_writable_uri;
+use tinker_pdf_cos::dest::uri_of;
 use tinker_pdf_cos::DocumentBuilder;
 use tinker_pdf_css::cascade::ComputedStyle;
 use tinker_pdf_css::font_face::FontFace;
@@ -2189,10 +2189,11 @@ fn resolve_target(
                     .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
         });
     if scheme.is_some() {
-        // 12.6.4.7's `/URI` is 7-bit ASCII; `is_writable_uri` is the writer's
-        // own predicate, asked here so a refusal is a link this build did not
-        // write rather than a `link()` that silently returned false.
-        return is_writable_uri(trimmed).then(|| Target::Uri(trimmed.to_owned()));
+        // 12.6.4.7's `/URI` is 7-bit ASCII; `uri_of` is the writer's own
+        // mapping of an IRI to one, asked here so a refusal is a link this
+        // build did not write rather than a `link()` that silently returned
+        // false.
+        return uri_of(trimmed).map(Target::Uri);
     }
 
     let (path, fragment) = match trimmed.split_once('#') {
