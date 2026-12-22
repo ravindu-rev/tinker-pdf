@@ -700,6 +700,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "a_table_of_contents_is_the_same_on_every_target",
     },
+    // ED-15.4: a header and a footer of tokens on a turned page, the saved
+    // file and the page's pixels.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "a_paginated_page_is_the_same_on_every_target",
+    },
 ];
 
 /// `cargo xtask determinism`: the roster against its files.

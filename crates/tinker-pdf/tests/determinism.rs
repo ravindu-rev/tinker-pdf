@@ -12214,3 +12214,108 @@ fn a_table_of_contents_is_the_same_on_every_target() {
          const TABLE_OF_CONTENTS: &str = \"{hash}\";\n"
     );
 }
+
+// ---- a page with a header and a footer (ED-15) -----------------------------------
+
+/// What `a_paginated_page_is_the_same_on_every_target` hashes: the saved
+/// document and the pixels of its last page, recorded from the first target it
+/// runs on, which prints the line to paste, and held on every other.
+const PAGINATED_PAGE: &str = "7505de11f173559836791b6250cad61297cf7da5afa28443c1ed081589f3fc20";
+
+/// **A page with a header and a footer is the same bytes and the same pixels
+/// on every target** (ED-15.4): five texts of tokens in an embedded face, in
+/// colour, put on the pages of a document whose last is shown turned and
+/// cropped, saved, and that page rendered. What it holds is what each token
+/// says, where the texts at the middle and at the right stand by their widths,
+/// how a turned page is written upright, and the record of what was put there.
+/// Before it hashes, it holds the page to say what the tokens stand for, and
+/// the record to be found again, so a page that stops being paginated fails
+/// rather than becoming the pin.
+#[test]
+fn a_paginated_page_is_the_same_on_every_target() {
+    use tinker_pdf::pagination::{HeaderFooter, Tokens};
+    use tinker_pdf::typeset::{TextFont, TextStyle};
+    use tinker_pdf::{Date, InferenceOptions};
+
+    let mut builder = DocumentBuilder::new();
+    for page in 0..12 {
+        builder.add_page(220.0, 160.0, |drawn| {
+            drawn.fill_rect(60.0, 60.0, 40.0 + f64::from(page), 30.0, 0.5);
+            if page == 11 {
+                drawn.set_crop_box(10.0, 0.0, 220.0, 150.0);
+            }
+        });
+    }
+    let input = built("the pagination fingerprint's document", builder);
+    let document = Document::open(input.clone()).expect("it opens");
+
+    let face = include_bytes!("../../tinker-pdf-font/data/liberation/LiberationSans-Regular.ttf");
+    let face = TextFont::new(face.to_vec()).expect("a face");
+    let mut settings = HeaderFooter::new(Tokens::new(Date {
+        year: 2026,
+        month: 3,
+        day: 9,
+        hour: 7,
+        minute: 5,
+        second: 4,
+        utc_offset_minutes: Some(0),
+    }));
+    settings.tokens.file = Some("r\u{E9}sum\u{E9}.pdf".to_owned());
+    settings.header.left = "{file:stem}".to_owned();
+    settings.header.right = "{date:DD.MM.YYYY}".to_owned();
+    settings.footer.left = "{page:i}".to_owned();
+    settings.footer.center = "{label}".to_owned();
+    settings.footer.right = "{page:000}/{pages}".to_owned();
+    settings.margins = [12.0, 9.0, 12.0, 9.0];
+    settings.color = Some([0.7, 0.1, 0.2]);
+    let mut editor = document.editor();
+    assert!(editor.rotate_page(11, 90));
+    let laid = settings
+        .add(&mut editor, &TextStyle::new(&face, 8.0))
+        .expect("it is drawn");
+    assert_eq!(laid.pages, (0..12).collect::<Vec<u32>>());
+    assert!(laid.without_room.is_empty() && laid.missing.is_empty());
+    let saved = editor.save(&tinker_pdf::WriteOptions::default());
+    let made = written_support::rewritten("the pagination fingerprint's file", &input, &saved);
+    let recorded = HeaderFooter::recorded(&made.editor());
+    assert_eq!(recorded.len(), 1);
+    assert_eq!(recorded[0].settings, settings);
+
+    let page = made.page(11).expect("the last page");
+    // What is drawn there is no content of the page's: it is read with it.
+    let all = InferenceOptions {
+        hide_structure: true,
+    };
+    let lines = page.inferred_order(&all).blocks.into_iter();
+    let lines = lines.flat_map(|block| block.lines);
+    let mut said: Vec<String> = lines
+        .flat_map(|line| {
+            let words = line.text.split_whitespace().map(str::to_owned);
+            words.collect::<Vec<_>>()
+        })
+        .collect();
+    said.sort();
+    assert_eq!(
+        said,
+        ["012/12", "09.03.2026", "12", "r\u{E9}sum\u{E9}", "xii"]
+    );
+    let bitmap = page.render(&RenderOptions {
+        scale: 2.0,
+        ..RenderOptions::default()
+    });
+    assert_eq!((bitmap.width, bitmap.height), (300, 420));
+    assert!(ink(&bitmap) > 500, "the page draws its bar and its texts");
+    let mut hashed = saved;
+    hashed.extend_from_slice(&bitmap.width.to_be_bytes());
+    hashed.extend_from_slice(&bitmap.height.to_be_bytes());
+    hashed.extend_from_slice(&bitmap.data);
+
+    let hash = sha(&hashed);
+    assert_eq!(
+        hash, PAGINATED_PAGE,
+        "the header and the footer are not what they were. If two targets \
+         disagree, this is a determinism bug; if how they are laid or drawn \
+         changed on purpose, read the page first, then paste:\n\n\
+         const PAGINATED_PAGE: &str = \"{hash}\";\n"
+    );
+}

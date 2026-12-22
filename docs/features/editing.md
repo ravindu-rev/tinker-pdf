@@ -1602,8 +1602,15 @@ later file, `split` is `keep_pages` per piece, `rotate` is `rotate_page`,
 `attach` is `attach_file`, `stamp` is `import_page_as_form` and then `stamp`
 per page, `sanitise` is `sanitise` with each flag one `Sanitise` field and
 `--all` `Sanitise::ALL` (no flag at all is refused, since the facade's
-`Sanitise::default()` is nothing), and `encrypt` and `decrypt` change only
-`WriteOptions::encryption`.
+`Sanitise::default()` is nothing), `header-footer` is `HeaderFooter::add`, and
+with `--update` or `--remove` the `replace` or the `remove` of what `recorded`
+finds, and `encrypt` and `decrypt` change only `WriteOptions::encryption`.
+`header-footer` asks for the face and the size, `--font` and `--size`, since
+the facade has no default for either; an update keeps the recorded size, and
+everything else that is not given. It fills in what a host knows: `{file}` is
+the name of the file it writes, and `{date}` the time, in UTC, unless `--date`
+says another. With pages given, `--update` and `--remove` mean the sets that
+are on none but those pages.
 Every one saves through `write::save` as a rewrite and takes `--font-policy
 subset|keep`, defaulting to the facade's subset and printing the report
 above, a program left whole named with its reason; the image policy is there

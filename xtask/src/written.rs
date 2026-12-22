@@ -69,8 +69,16 @@ pub const HELPER: [&str; 3] = [
 pub const DOORS: [&str; 4] = ["authored", "rewritten", "expecting", "synthesised"];
 
 /// The CLI's writing commands, every one of which writes through `save_to`.
-pub const COMMANDS: [&str; 8] = [
-    "merge", "split", "rotate", "encrypt", "decrypt", "attach", "stamp", "sanitise",
+pub const COMMANDS: [&str; 9] = [
+    "merge",
+    "split",
+    "rotate",
+    "encrypt",
+    "decrypt",
+    "attach",
+    "stamp",
+    "sanitise",
+    "header_footer",
 ];
 
 /// The file whose own test module calls [`COMMANDS`] as free functions.

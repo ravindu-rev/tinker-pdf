@@ -593,6 +593,16 @@ where its number and its dots stand, and the links. Before it hashes, it holds
 the contents to two pages, a link an entry, and the last number to be its
 page's place.
 
+**A paginated page is pinned as a document and as pixels.**
+`a_paginated_page_is_the_same_on_every_target` puts a header and a footer of
+tokens on the pages of a built document ([editing](editing.md), *Headers and
+footers*), in colour and in an embedded Liberation face the test gives, saves
+the document, renders its last page, which is cropped and shown turned, and
+holds the SHA-256 of the file and the pixels to a committed value
+(`PAGINATED_PAGE`): what each token stands for there, where each text stands
+by its width, and the record of what was put on. Before it hashes, it holds
+the page to say those things and the record to be read back.
+
 **An annotation's text is pinned by its JSON.**
 `annotation_text_is_stable_across_targets` reads every annotation of the
 subtype fixture page `annotation_text.rs` reads — one of each subtype but
@@ -945,6 +955,7 @@ a search pattern's hits under every switch, a
 selection's hits, quads and copied text, the five word-box formats' bytes,
 the links written from a page's detected links, a filled text box's document,
 a table of contents' document and its pages' pixels,
+a paginated document and one page's pixels,
 every annotation's text, the
 inferred reading order with its regions, a document's tables in their four
 formats, a page's vector data with its drawings and a template's values, a

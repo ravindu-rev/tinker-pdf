@@ -252,18 +252,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-14.1 | build | Bates numbering over an ordered set of documents through ED-15's tokens: prefix, suffix, digits and placement, numbers continuous across files, a range report per file, written as removable artifacts. | `crates/tinker-pdf/src/bates.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/bates.rs` (new), `docs/features/editing.md` | `bates.rs` (new) `numbers_run_on_across_files`: numbers are continuous across three generated files and the report matches each file's first and last. | ED-15.3 |
 | ED-14.2 | build | Removal, `tpdf bates` and a fingerprint of one numbered page. | `crates/tinker-pdf/src/bates.rs` (new), `tools/tpdf/src/writing.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/bates.rs` (new), `crates/tinker-pdf/tests/determinism.rs` | `removal_restores_the_render`: removing the numbers renders byte-identically to the original; `tpdf bates` runs over `testdata/` fixtures; the fingerprint holds on every K-07 target. | ED-14.1, K-07 |
 
-## ED-15 — Headers, footers and page numbers
-
-**Headers, footers and page numbers** from tokens (page n of N, dates, file name, Bates), per range and odd/even, shaped and embedded, written as `/Artifact /Pagination` so PDF/UA stays valid, recorded so they can be updated or removed
-
-**Exit criterion.** outputs pass the PDF/UA artifact rules; update and removal restore the original render; `tpdf header-footer` runs it on `testdata/` fixtures
-
-**Doc:** — · **Depends on:** ED-45
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-15.4 | build | `tpdf header-footer` and a fingerprint of one paginated page. | `tools/tpdf/src/writing.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/determinism.rs` | `tpdf header-footer` runs over `testdata/` fixtures to the facade's output; the fingerprint holds on every K-07 target. | ED-15.3, K-07 |
-
 ## ED-16 — Watermarks and backgrounds that can be updated or removed
 
 **Watermarks and backgrounds that can be updated or removed**: text, image or page sources, rotation, opacity, front or behind, as a `/Watermark` annotation with `/FixedPrint` or as layered content

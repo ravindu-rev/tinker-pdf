@@ -1210,7 +1210,8 @@ so the caps are properties of inputs, not of machines.
 - **`tpdf`** (`tools/tpdf`): the CLI over the facade. Its read commands are
   `info`, `text`, `render`, `fields`, `fonts`, `images`, `outline`,
   `objects`, `check` and `probe`, and its write commands `merge`, `split`,
-  `rotate`, `encrypt`, `decrypt`, `attach`, `stamp` and `sanitise`.
+  `rotate`, `encrypt`, `decrypt`, `attach`, `stamp`, `sanitise` and
+  `header-footer`.
   `check --strict` runs the validator and exits by its verdict; `probe` is
   what the corpus runner spawns, and its record carries the strict pass.
   `render` writes `<stem>-NNNN.png` through `Bitmap::to_png` — PNG always,

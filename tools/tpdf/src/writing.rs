@@ -1,6 +1,6 @@
 //! The write half: `merge`, `split`, `rotate`, `encrypt`, `decrypt`,
-//! `attach`, `stamp` and `sanitise` — the commands that write a document out
-//! again.
+//! `attach`, `stamp`, `sanitise` and `header-footer` — the commands that write
+//! a document out again. The last is in a module of its own, [`furniture`].
 //!
 //! Each is a wrapper over the facade (ruling 11): what a command decides,
 //! the facade decides, the two refusals about an encrypted input included
@@ -85,6 +85,9 @@ use tinker_pdf::{
 };
 
 use crate::{open, Options, Reads};
+
+mod furniture;
+pub(crate) use furniture::{header_footer, Furniture};
 
 /// Where `encrypt` reads its 48 bytes of randomness when `--entropy` names
 /// no file: the operating system's own source.
@@ -973,8 +976,11 @@ fn plural(count: usize, one: &str, many: &str) -> String {
 mod tests {
     use super::*;
     use crate::written_support::{authored, rewritten, Handed, Key, Locked};
+    use tinker_pdf::pagination::{HeaderFooter, PageSet, Parity, Tokens};
+    use tinker_pdf::typeset::{TextFont, TextStyle};
     use tinker_pdf::{
-        AuthLevel, Dict, DocumentBuilder, ImageData, ObjRef, Object, PdfString, Target, XrefEntry,
+        AuthLevel, Date, Dict, DocumentBuilder, ImageData, ObjRef, Object, PdfString,
+        RenderOptions, Target, XrefEntry,
     };
 
     /// An empty directory of this test's own, named after it.
@@ -2236,6 +2242,7 @@ mod tests {
             (attach(&bare), "attach needs --attach FILE"),
             (stamp(&bare), "stamp needs --stamp FILE"),
             (sanitise(&bare), "sanitise needs --out FILE"),
+            (header_footer(&bare), "header-footer needs --out FILE"),
         ] {
             assert_eq!(refused.err().as_deref(), Some(why));
         }
@@ -2632,6 +2639,319 @@ mod tests {
             ),
         ] {
             let args = strings(&[&source, flag, raw]);
+            assert_eq!(Options::parse(&args).err().as_deref(), Some(why));
+        }
+    }
+
+    /// The committed files with a text of their own, and how the pages of a
+    /// document look at half the usual resolution.
+    const FURNISHED: [&str; 3] = ["simple-text.pdf", "outline-3level.pdf", "form-fields.pdf"];
+
+    fn pictures(doc: &Document) -> Vec<Vec<u8>> {
+        let options = RenderOptions::at_dpi(36.0);
+        let pages = (0..doc.page_count()).map(|index| doc.page(index).expect("the page"));
+        pages.map(|page| page.render(&options).data).collect()
+    }
+
+    /// The bytes the facade's save gives, as every command here saves.
+    fn facade(editor: &mut DocumentEditor) -> Vec<u8> {
+        let write = rewrite();
+        let options = SaveOptions {
+            write,
+            ..SaveOptions::default()
+        };
+        save(editor, &options).bytes
+    }
+
+    /// **`header-footer` is the facade's own**: what it writes over each
+    /// committed file is what the same settings give through the facade, to
+    /// the byte; `--update` changes what is given and nothing else; and
+    /// `--remove` leaves every page as it looked.
+    #[test]
+    fn header_footer_does_what_the_facade_does() {
+        let dir = scratch("header-footer");
+        let font = write(&dir, "face.ttf", &face());
+        let style = |size: f64| TextStyle::new(&TextFont::new(face()).expect("a face"), size);
+        for name in FURNISHED {
+            let source = fixture(name);
+            let original = reopen(&source, None);
+            let last = original.page_count();
+            let range = format!("1-{last}");
+            let out = format!("{dir}/headed-{name}");
+            let lines = header_footer(&parse(&[
+                &source,
+                "--header-right",
+                "{date:D.M.YYYY hh:mm}",
+                "--footer-left",
+                "{file:stem}",
+                "--footer-center",
+                "{page} of {last}",
+                "--font",
+                &font,
+                "--size",
+                "9",
+                "--color",
+                "cc3300",
+                "--margins",
+                "20,18,20,18",
+                "--date",
+                "2026-03-09T07:05:04",
+                "--start",
+                "5",
+                "--pages",
+                &range,
+                "--odd",
+                "--out",
+                &out,
+            ]))
+            .expect("it is headed");
+            let odd: Vec<u32> = (0..last).step_by(2).collect();
+            assert_eq!(lines[0], format!("  {source}: put on {}", pages(odd.len())));
+
+            let mut settings = HeaderFooter::new(Tokens::new(Date {
+                year: 2026,
+                month: 3,
+                day: 9,
+                hour: 7,
+                minute: 5,
+                second: 4,
+                utc_offset_minutes: None,
+            }));
+            settings.header.right = "{date:D.M.YYYY hh:mm}".to_string();
+            settings.footer.left = "{file:stem}".to_string();
+            settings.footer.center = "{page} of {last}".to_string();
+            settings.margins = [20.0, 18.0, 20.0, 18.0];
+            settings.color = Some([0.8, 0.2, 0.0]);
+            settings.tokens.start = Some(5);
+            settings.tokens.file = Some(format!("headed-{name}"));
+            settings.tokens.pages = PageSet {
+                first: 0,
+                last: Some(last - 1),
+                parity: Parity::Odd,
+            };
+            let mut editor = original.editor();
+            let laid = settings.add(&mut editor, &style(9.0)).expect("laid");
+            assert_eq!(laid.pages, odd);
+            let bytes = std::fs::read(&out).expect("it is written");
+            assert!(bytes == facade(&mut editor), "{name}");
+            held("the headed file", (&source, None), &out, None);
+            let headed = reopen(&out, None);
+            assert_ne!(pictures(&headed), pictures(&original), "{name}");
+
+            // What is not given stays, the size and the date among it.
+            let updated = format!("{dir}/updated-{name}");
+            let lines = header_footer(&parse(&[
+                &out,
+                "--update",
+                "--header-right",
+                "",
+                "--header-left",
+                "Final",
+                "--font",
+                &font,
+                "--out",
+                &updated,
+            ]))
+            .expect("it is updated");
+            assert_eq!(
+                lines[0],
+                format!("  {out}: changed on {}", pages(odd.len()))
+            );
+            settings.header.right = String::new();
+            settings.header.left = "Final".to_string();
+            settings.tokens.file = Some(format!("updated-{name}"));
+            let mut editor = headed.editor();
+            let recorded = HeaderFooter::recorded(&editor).pop().expect("one");
+            recorded
+                .replace(&mut editor, &settings, &style(9.0))
+                .expect("laid");
+            let bytes = std::fs::read(&updated).expect("it is written");
+            assert!(bytes == facade(&mut editor), "{name}");
+            held("the updated file", (&out, None), &updated, None);
+
+            let restored = format!("{dir}/restored-{name}");
+            let lines = header_footer(&parse(&[&updated, "--remove", "--out", &restored]))
+                .expect("it is taken off");
+            assert_eq!(
+                lines[0],
+                format!("  {updated}: taken off {}", pages(odd.len()))
+            );
+            held("the restored file", (&updated, None), &restored, None);
+            let doc = reopen(&restored, None);
+            assert_eq!(pictures(&doc), pictures(&original), "{name}");
+            assert!(HeaderFooter::recorded(&doc.editor()).is_empty());
+        }
+    }
+
+    /// The pages given say which of a file's headers are meant: those on none
+    /// but them.
+    #[test]
+    fn header_footer_changes_the_headers_of_the_pages_given() {
+        let dir = scratch("header-footer-pages");
+        let font = write(&dir, "face.ttf", &face());
+        let mut from = fixture("simple-text.pdf");
+        for (pages, text) in [("1", "First"), ("2-3", "Rest")] {
+            let out = format!("{dir}/{text}.pdf");
+            let args = ["--header-left", text, "--font", &font, "--size", "9"];
+            let args = [&[from.as_str(), "--pages", pages, "--out", &out], &args[..]].concat();
+            header_footer(&parse(&args)).expect("it is headed");
+            from = out;
+        }
+        let said = |path: &str| -> Vec<(String, Vec<u32>)> {
+            let recorded = HeaderFooter::recorded(&reopen(path, None).editor());
+            let said = recorded.into_iter();
+            said.map(|had| (had.settings.header.left, had.pages))
+                .collect()
+        };
+        let both = [
+            ("First".to_string(), vec![0]),
+            ("Rest".to_string(), vec![1, 2]),
+        ];
+        assert_eq!(said(&from), both);
+
+        let out = format!("{dir}/removed.pdf");
+        for (given, left) in [
+            (&["--pages", "2-3"][..], &both[..1]),
+            (&["--page", "1"], &both[1..]),
+            (&["--odd"], &both[1..]),
+            (&[], &[]),
+        ] {
+            let args = [&[from.as_str(), "--remove", "--out", &out], given].concat();
+            header_footer(&parse(&args)).expect("it is taken off");
+            assert_eq!(said(&out), left, "{given:?}");
+        }
+        for given in [&["--page", "2"][..], &["--even"]] {
+            let args = [&[from.as_str(), "--remove", "--out", &out], given].concat();
+            assert_eq!(
+                header_footer(&parse(&args)).err(),
+                Some(format!(
+                    "{from} has no header or footer that header-footer put on these pages alone"
+                )),
+                "{given:?}"
+            );
+        }
+    }
+
+    /// `--font bundled` is the sans serif face a build with `bundled-fonts`
+    /// carries, and a build that carries none says so and writes nothing.
+    #[test]
+    fn header_footer_sets_its_text_in_the_face_a_build_carries() {
+        let dir = scratch("header-footer-bundled");
+        let source = fixture("simple-text.pdf");
+        let out = format!("{dir}/out.pdf");
+        let args = [
+            source.as_str(),
+            "--footer-left",
+            "Page {page}",
+            "--font",
+            "bundled",
+            "--size",
+            "9",
+            "--out",
+            &out,
+        ];
+        let ran = header_footer(&parse(&args));
+        if cfg!(feature = "bundled-fonts") {
+            ran.expect("it is headed");
+            held("the headed file", (&source, None), &out, None);
+            let fonts = reopen(&out, None).fonts();
+            assert!(
+                fonts
+                    .iter()
+                    .any(|font| font.is_embedded() && font.name == "LiberationSans"),
+                "{fonts:?}"
+            );
+        } else {
+            let refused = ran.err().unwrap_or_default();
+            assert!(
+                refused.starts_with("--font bundled: this build carries no faces"),
+                "{refused}"
+            );
+            assert!(!Path::new(&out).exists());
+        }
+    }
+
+    /// What `header-footer` is not given, or cannot do, it says, and writes
+    /// nothing.
+    #[test]
+    fn header_footer_refuses_what_it_cannot_set() {
+        let dir = scratch("header-footer-refused");
+        let font = write(&dir, "face.ttf", &face());
+        let none = write(&dir, "none.ttf", b"no face");
+        let source = fixture("simple-text.pdf");
+        let out = format!("{dir}/out.pdf");
+        let named = ["--footer-left", "x", "--font", &font, "--size", "9"];
+        for (args, why) in [
+            (
+                &["--font", &font, "--size", "9"][..],
+                "header-footer needs a text",
+            ),
+            (
+                &["--footer-left", "x", "--size", "9"],
+                "header-footer needs --font FILE",
+            ),
+            (
+                &["--footer-left", "x", "--font", &font],
+                "header-footer needs --size N",
+            ),
+            (
+                &["--footer-left", "x", "--font", &none, "--size", "9"],
+                &format!("--font {none}: "),
+            ),
+            (
+                &[&named[..], &["--header-left", "{pgae}"]].concat(),
+                &format!("{source}: in \"{{pgae}}\": no token is named `pgae`"),
+            ),
+            (
+                &[&named[..], &["--pages", "1,3"]].concat(),
+                "the pages are numbered as one run",
+            ),
+            (
+                &[&named[..], &["--pages", "2-4"]].concat(),
+                &format!("{source} has 3 pages, so there is no page 4"),
+            ),
+            (
+                &[&named[..], &["--under"]].concat(),
+                "header-footer takes no --under",
+            ),
+            (
+                &["--remove", "--size", "9"],
+                "header-footer takes no --size",
+            ),
+            (&["--remove"], &format!("{source} has no header or footer")),
+            (
+                &["--update", "--header-left", "x"],
+                &format!("{source} has no header or footer"),
+            ),
+        ] {
+            let args = [&[source.as_str(), "--out", &out], args].concat();
+            let refused = header_footer(&parse(&args)).err().unwrap_or_default();
+            assert!(refused.starts_with(why), "{args:?}: {refused}");
+            assert!(!Path::new(&out).exists(), "{args:?}: nothing was written");
+        }
+        for (args, why) in [
+            (&["--size", "0"][..], "`--size 0` is not a size in points"),
+            (
+                &["--color", "red"],
+                "`--color red` is not a colour `RRGGBB`",
+            ),
+            (
+                &["--margins", "1,2"],
+                "`--margins 1,2` is not a margin, or four `LEFT,BOTTOM,RIGHT,TOP`, in points",
+            ),
+            (&["--start", "-1"], "`--start -1` is not a page number"),
+            (&["--odd", "--even"], "choose one of --odd and --even"),
+            (
+                &["--update", "--remove"],
+                "choose one of --update and --remove",
+            ),
+            (
+                &["--header-middle", "x"],
+                "unknown option `--header-middle`",
+            ),
+            (&["--font"], "`--font` needs a value"),
+        ] {
+            let args = strings(&[&[source.as_str()], args].concat());
             assert_eq!(Options::parse(&args).err().as_deref(), Some(why));
         }
     }
