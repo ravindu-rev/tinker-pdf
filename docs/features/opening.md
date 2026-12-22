@@ -192,15 +192,31 @@ types read as references to null (7.5.8.3); hybrid files via `/XRefStm`
 (7.5.8.4); `/Prev` chains with a visited-offset set and a depth cap; and
 incremental updates (7.5.6) recorded per revision — each `Revision` carries
 the byte range a signature covers and the offset its own `startxref` names
-(7.5.5 Table 15). An update begins where what it updates ends, so sections that
-do not stand so are one revision: a linearized file's two, whose first ends
-nothing though it may have an `%%EOF` of its own (F.3.4;
-`sections_written_together_are_one_revision`,
-`a_signature_over_the_front_of_a_two_section_file_covers_no_revision`). The merged table is built newest-revision-first with
+(7.5.5 Table 15). The merged table is built newest-revision-first with
 first-writer-wins, dense to a documented cap and spilling to a map above it,
 because `/Size` is a claim, not a fact. Objects inside object streams (7.5.7)
 are decompressed once and cached; 7.5.7's two rules — generation 0, never
 itself a stream — are enforced rather than assumed.
+
+**Revisions.** A file saved incrementally keeps all it was: each save appends
+the objects it changed, a section placing them and an `%%EOF` (7.5.6).
+`CosDocument::revision_count` says how many revisions a file holds, 1 being the
+file as it was first written and the count the file as it is;
+`CosDocument::revisions` lists the same ones from the newest. An update begins
+where what it updates ends, so sections that do not stand so are one revision:
+a linearized file's two, the front one of which ends nothing though it may have
+an `%%EOF` of its own (F.3.4), and a hybrid table's stream is its table's
+(`sections_written_together_are_one_revision`,
+`a_signature_over_the_front_of_a_two_section_file_covers_no_revision`).
+`CosDocument::revision_range(n)` is the bytes revision n added, exactly those
+its save wrote (`revisions_are_counted_with_their_ranges`): from where the
+revision before it ends to the end of the line its `%%EOF` is on, where a
+`Revision`'s own range ends at the marker, which is as far as a signature may
+reach. What follows the last revision's line is no revision's, and the line
+feed an update gives a file that ends without one counts to the line it ends
+(`a_revision_ends_with_its_last_line`). A chain that breaks ends the count
+there, with the warning for what broke it, and a file no section of which reads
+is one revision to its last byte (`a_chain_that_breaks_ends_the_count`).
 
 **The leniency ladder.** No offset is trusted: every table entry is validated
 against its `N G obj` header when the document opens, eagerly, so the ladder
@@ -365,7 +381,7 @@ objects to it, as the open did; an object it reads through the document it
 was appended to stays charged where it is held.
 
 On `CosDocument`: `get`, `resolve`, `trailer`,
-`revisions`, `xref`, and the tiers `stream_raw_encrypted` / `stream_raw` /
+`revisions`, `revision_count`, `revision_range`, `xref`, and the tiers `stream_raw_encrypted` / `stream_raw` /
 `stream_decoded` (plus `stream_image_input`, decoded up to but not through an
 image codec, and `stream_decoded_unrecorded`, `stream_decoded`'s bytes with
 what its filters and the recovery of its extent tolerate dropped rather
@@ -539,6 +555,11 @@ The tests that cover opening ([verification](../verification.md)):
   sees two repairs that open at `Trust` with no warning: an entry whose offset
   points a few bytes *before* its object, and one whose generation the table
   invented — the reader lexes forward for the first and normalises the second.
+- **`crates/tinker-pdf-cos/tests/revisions.rs`** — files saved one to five
+  times over classic tables, cross-reference streams and a linearized layout,
+  each held to a revision a save, of the bytes the test saw that save append;
+  a table in two sections and a hybrid one; every way an `%%EOF`'s line can
+  end; and chains that break.
 - **`crates/tinker-pdf-cos/tests/document.rs`, `object_grammar.rs`,
   `proptest_lexer.rs`, `proptest_document.rs`** — the grammar, the store and
   property-tested round-trips for string and name escaping.

@@ -1567,6 +1567,12 @@ impl CosDocument {
         self.buffer.whole()
     }
 
+    /// The bytes of `range`, as many as the document has, or `None` where a
+    /// streamed source cannot supply them.
+    pub(crate) fn bytes_at(&self, range: Range<u64>) -> Option<Arc<[u8]>> {
+        self.buffer.window(range).ok()
+    }
+
     /// What an update written after this document needs of it
     /// (`crate::write::update_section`): its length, and whether its last
     /// byte is a newline.

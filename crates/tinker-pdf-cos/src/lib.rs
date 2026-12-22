@@ -97,6 +97,7 @@ mod objstm;
 mod on_page;
 mod operators;
 mod repair;
+mod revisions;
 mod sort;
 mod store;
 mod streams;
