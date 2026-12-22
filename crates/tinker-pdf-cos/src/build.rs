@@ -4799,6 +4799,8 @@ impl PageBuilder {
     /// glyphs in its subset (`docs/features/fonts.md`): a simple font's codes
     /// read through the `WinAnsiEncoding` it is written with, a composite
     /// font's through `/Identity-H`, which also states their widths in `/W`.
+    /// A CJK font's the document names ([`DocumentBuilder::cjk_font`]) are the
+    /// text in UTF-16, and `/W` states the widths of its characters.
     pub fn raw(&mut self, operators: &[u8]) {
         let start = self.content.len();
         self.content.extend_from_slice(operators);
@@ -5804,12 +5806,14 @@ pub struct DocumentBuilder {
     /// as the page is pushed; every form's and tiling pattern's content, read
     /// as it is added; and the procedure of every colour glyph a run drew,
     /// read at `finish`. Joined there to what the builder's own calls drew.
-    shown: BTreeMap<Vec<u8>, BTreeSet<u16>>,
-    /// Whether such content showed text before selecting a font of its own:
-    /// a form, pattern or glyph procedure drawn in whatever font is current
-    /// where it is drawn, which may be any, so every embedded font keeps
-    /// every glyph its codes reach.
-    shown_inherited: bool,
+    shown: BTreeMap<Vec<u8>, BTreeSet<u32>>,
+    /// Where such content showed text before selecting a font of its own,
+    /// the characters that text is in UTF-16: a form, pattern or glyph
+    /// procedure is drawn in whatever font is current where it is drawn,
+    /// which may be any, so every embedded font keeps every glyph its codes
+    /// reach, and a CJK font the document names states these characters'
+    /// widths.
+    shown_inherited: Option<BTreeSet<u32>>,
     /// Colour faces, written as Type 3 fonts at `finish`, once the glyphs
     /// their runs drew and the codes those took are known.
     colour_fonts: Vec<ColourFont>,
@@ -5903,7 +5907,7 @@ impl DocumentBuilder {
             drawn: BTreeMap::new(),
             silent: BTreeMap::new(),
             shown: BTreeMap::new(),
-            shown_inherited: false,
+            shown_inherited: None,
             colour_fonts: Vec::new(),
             subset_fonts: true,
             embedded_whole: Vec::new(),
@@ -8374,15 +8378,19 @@ impl DocumentBuilder {
     /// subset is cut by. A composite font's are `/Identity-H` CIDs, each the
     /// glyph its program gives it — `.notdef` for one the program does not
     /// carry — which its subset keeps and `/W` measures, with no text for
-    /// `/ToUnicode`, since the operators state none. Content that showed text
-    /// in the font it is drawn in gives every embedded font every code.
+    /// `/ToUnicode`, since the operators state none. A CJK font's the document
+    /// names are the characters themselves, whose widths it states. Content
+    /// that showed text in the font it is drawn in gives every embedded font
+    /// every code, and every CJK font its characters.
     fn join_shown(
         &mut self,
         used: &mut BTreeMap<Vec<u8>, BTreeSet<char>>,
         drawn: &mut BTreeMap<Vec<u8>, BTreeMap<u16, String>>,
     ) {
         let shown = std::mem::take(&mut self.shown);
-        let every = self.shown_inherited;
+        let inherited = self.shown_inherited.take();
+        let every = inherited.is_some();
+        self.join_shown_cjk(&shown, &inherited.unwrap_or_default());
         let win_ansi =
             |code: u8| tinker_pdf_font::base_char(tinker_pdf_font::BaseEncoding::WinAnsi, code);
         for font in &self.embedded {
@@ -8413,7 +8421,7 @@ impl DocumentBuilder {
                     glyphs.entry(glyph).or_default();
                 }
             } else if let Some(codes) = codes {
-                for &code in codes {
+                for code in codes.iter().filter_map(|&code| u16::try_from(code).ok()) {
                     // 9.7.6.3: a CID with no glyph is drawn as CID 0's.
                     let glyph = kind.glyph_for_code(code);
                     glyphs
@@ -9604,11 +9612,23 @@ impl DocumentBuilder {
         // What `raw` drew, which no call recorded: the content is whole now.
         if !page.raw_spans.is_empty() {
             let found = shown::shown(&page.content, shown::Read::Page(&page.raw_spans), |font| {
-                page.composite.contains_key(font)
+                self.strings_of(&page.composite, font)
             });
             self.note_shown(found);
         }
         self.pages.push(page);
+    }
+
+    /// How the strings shown in `font`, a font resource, are read where
+    /// `composite` are the composite ones.
+    fn strings_of(&self, composite: &BTreeMap<Vec<u8>, Codes>, font: &[u8]) -> shown::Strings {
+        if self.cjk(font).is_some() {
+            shown::Strings::Utf16
+        } else if composite.contains_key(font) {
+            shown::Strings::Pairs
+        } else {
+            shown::Strings::Bytes
+        }
     }
 
     /// Joins what [`shown::shown`] read in content a caller wrote to the
@@ -9617,7 +9637,11 @@ impl DocumentBuilder {
         for (font, codes) in found.codes {
             self.shown.entry(font).or_default().extend(codes);
         }
-        self.shown_inherited |= found.inherited;
+        if let Some(characters) = found.inherited {
+            self.shown_inherited
+                .get_or_insert_default()
+                .extend(characters);
+        }
     }
 
     /// What `content`, a form's or tiling pattern's that a caller wrote
@@ -9625,7 +9649,7 @@ impl DocumentBuilder {
     /// `/Resources` can name.
     fn note_shown_whole(&mut self, content: &[u8]) {
         let found = shown::shown(content, shown::Read::Whole, |font| {
-            self.composite.contains_key(font)
+            self.strings_of(&self.composite, font)
         });
         self.note_shown(found);
     }
@@ -10186,7 +10210,7 @@ impl DocumentBuilder {
             .flat_map(|face| face.codes.keys().filter_map(|id| face.glyphs.get(id)))
             .map(|procedure| {
                 shown::shown(&procedure.content, shown::Read::Whole, |font| {
-                    self.composite.contains_key(font)
+                    self.strings_of(&self.composite, font)
                 })
             })
             .collect();

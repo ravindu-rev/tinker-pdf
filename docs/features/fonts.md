@@ -994,9 +994,12 @@ are read as a reader reads a content stream — `Tf` selects a font resource,
 over to its `EI` — and each code is taken in the encoding the builder writes
 its font with: a simple font's code is the character `WinAnsiEncoding` gives
 it, and a composite font's an `/Identity-H` CID, the glyph its program gives
-that CID, which `/W` measures too. Content that shows text before it selects a
-font of its own shows it in whatever font is current where it is drawn, so then
-every embedded font keeps every glyph its codes reach.
+that CID, which `/W` measures too; and the codes of a CJK font the document
+names without embedding are the text's characters in UTF-16, whose widths `/W`
+states. Content that shows text before it selects a font of its own shows it in
+whatever font is current where it is drawn, so then every embedded font keeps
+every glyph its codes reach, and every such CJK font measures that text's
+characters.
 
 The 9.6.4 six-letter tag is prefixed to `/BaseFont`. A face that is not cut
 down is embedded whole — larger and correct (ruling 2) — and

@@ -13,7 +13,7 @@
 //! collection answers another for: a no-break space reads as the space whose
 //! glyph it is, and a radical as the ideograph drawn the same.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use tinker_pdf_font::base14::Standard14;
@@ -419,6 +419,21 @@ impl DocumentBuilder {
         }
     }
 
+    /// Records what operators a caller wrote itself show in the CJK fonts:
+    /// each font resource's characters, and those shown in whatever font the
+    /// content is drawn in, which may be any of these.
+    pub(super) fn join_shown_cjk(
+        &mut self,
+        shown: &BTreeMap<Vec<u8>, BTreeSet<u32>>,
+        inherited: &BTreeSet<u32>,
+    ) {
+        for held in &mut self.cjk_fonts {
+            let own = shown.get(&held.resource).into_iter().flatten();
+            let characters = own.chain(inherited).copied().filter_map(char::from_u32);
+            held.drawn.extend(characters.map(|c| (utf16_code(c), c)));
+        }
+    }
+
     /// Writes every CJK font the document names (9.7.6, 9.7.4, 9.8).
     pub(super) fn write_cjk_fonts(&mut self) {
         for held in std::mem::take(&mut self.cjk_fonts) {
@@ -797,6 +812,70 @@ mod tests {
                 ("\u{20B9F}".to_owned(), 1000.0),
             ]
         );
+    }
+
+    /// **What a caller's own operators show in it is drawn in it like any
+    /// text**: the same document as a run's, whichever way the operators
+    /// reach a page, on it, or in a form that names the font or is drawn in
+    /// it.
+    #[test]
+    fn a_callers_own_operators_state_what_they_show() {
+        // A character each way of being said: an advance that is no em, a
+        // surrogate pair, and one its collection reads otherwise.
+        let text = "\u{4EBA}A\u{20B9F}i\u{A0}";
+        let named = font("Japan1", 4);
+        let said = |doc: &CosDocument| {
+            let (dict, font) = read(doc);
+            let descendants = doc.resolve_key(&dict, doc.intern(b"DescendantFonts"));
+            let descendant = doc.resolve(&descendants.as_array().expect("one")[0]);
+            let descendant = descendant.as_dict().expect("a dictionary");
+            let widths = doc.resolve_key(descendant, doc.intern(b"W"));
+            let codes: Vec<u8> = text.encode_utf16().flat_map(u16::to_be_bytes).collect();
+            let read = font.decode(&codes).into_iter();
+            let read: Vec<(String, f64)> = read.map(|code| (code.text, code.width)).collect();
+            (format!("{:?}", (*widths).clone()), read)
+        };
+        let (run, _) = drawn(&named, text);
+        let as_run = said(&run);
+        assert_eq!(as_run.1.len(), 5, "{as_run:?}");
+
+        let codes: String = text
+            .encode_utf16()
+            .map(|unit| format!("{unit:04X}"))
+            .collect();
+        let in_font = format!("BT /Text.0 10 Tf <{codes}> Tj ET");
+        let in_any = format!("BT <{codes}> Tj ET");
+        type Draw<'a> = &'a dyn Fn(&mut DocumentBuilder) -> Vec<u8>;
+        let form = |builder: &mut DocumentBuilder, content: &str| {
+            assert!(builder.add_form(
+                b"Fm",
+                &crate::build::FormXObject {
+                    bbox: [0.0, 0.0, 400.0, 60.0],
+                    matrix: None,
+                    group: None,
+                    content: content.as_bytes(),
+                },
+            ));
+        };
+        let ways: [(&str, Draw<'_>); 3] = [
+            ("on the page", &|_| in_font.clone().into_bytes()),
+            ("in a form that names the font", &|builder| {
+                form(builder, &in_font);
+                b"/Fm Do".to_vec()
+            }),
+            ("in a form drawn in it", &|builder| {
+                form(builder, &in_any);
+                b"BT /Text.0 10 Tf ET /Fm Do".to_vec()
+            }),
+        ];
+        for (way, draw) in ways {
+            let mut builder = DocumentBuilder::new();
+            assert_eq!(builder.cjk_font(&named).as_deref(), Some(&b"Text.0"[..]));
+            let operators = draw(&mut builder);
+            builder.add_page(400.0, 60.0, |page| page.raw(&operators));
+            let doc = crate::written_support::authored("its own operators", builder.finish());
+            assert_eq!(said(&doc), as_run, "{way}");
+        }
     }
 
     /// **A character the collection answers another for is stated**: a

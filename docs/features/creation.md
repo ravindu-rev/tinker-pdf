@@ -158,7 +158,8 @@ font, what Helvetica draws it with, or Times-Roman under
 `CjkFont::with_serifs`. `DocumentBuilder::cjk_font` writes the font: Type 0
 under the CMap's name, over a CIDFontType0 with no program, those widths in
 its `/W`, so that whatever font a reader draws with is spaced as the line was
-measured. Its codes are the text itself, and a reader finds what they read as
+measured, what a caller's own operators show in it included. Its codes are the
+text itself, in UTF-16, and a reader finds what they read as
 through the collection (9.10.2): the font says so itself, in `/ToUnicode`,
 only where it draws a character the collection reads otherwise, as a no-break
 space is read as a space and a radical as its ideograph, or has no glyph for.
