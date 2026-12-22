@@ -14,12 +14,13 @@ use std::collections::HashMap;
 
 use tinker_pdf_filters::xxh64;
 
+use super::unstamp::SAVE;
 use super::DocumentEditor;
 use crate::build::{all_finite, is_box, FormXObject};
 use crate::copy::Copies;
 use crate::doc::CosDocument;
 use crate::limits;
-use crate::name::Name;
+use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object};
 use crate::operators::{contained, Next, Opened, Operators};
 use crate::pages::{self, named_contents, ContentsEntry};
@@ -78,16 +79,16 @@ const NEUTRAL: [&[u8]; 28] = [
 /// What an over-stamp needs around a page's content to run in the page's
 /// **initial** graphics state, outside every sequence the page opened.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct Bracket {
+pub(super) struct Bracket {
     /// A `q` before the page's content: the content changes the state
     /// outside any `q` of its own, so only a save taken before it can put
     /// the initial state back.
-    open: bool,
+    pub(super) open: bool,
     /// Operators after the page's content and before the stamp: a closer for
     /// everything the content left open, innermost first — `EMC` for a
     /// marked-content sequence, `ET` for a text object, `Q` for a save — and
     /// then the `Q` that matches [`Self::open`].
-    close: Vec<&'static [u8]>,
+    pub(super) close: Vec<&'static [u8]>,
 }
 
 impl Bracket {
@@ -282,21 +283,7 @@ impl DocumentEditor {
         if !self.is_form(form) {
             return None;
         }
-        let mut opened = Vec::new();
-        if let Some((tag, properties)) = marked {
-            crate::write::write_name(&mut opened, tag);
-            if properties.is_empty() {
-                opened.extend_from_slice(b" BMC\n");
-            } else {
-                let properties = Object::Dict(properties.clone());
-                if refers(&properties, 0) {
-                    return None;
-                }
-                opened.push(b' ');
-                crate::write::write_object(&mut opened, &properties, self.doc.names_table());
-                opened.extend_from_slice(b" BDC\n");
-            }
-        }
+        let opening = opening(marked, self.doc.names_table())?;
         let reference = self.page_ref(page)?;
         let Some(Object::Dict(_)) = DocumentEditor::get(self, reference) else {
             return None;
@@ -314,12 +301,8 @@ impl DocumentEditor {
             invocation.extend_from_slice(closer);
         }
         invocation.push(b'\n');
-        invocation.extend_from_slice(&opened);
-        crate::write::write_name(&mut invocation, &name);
-        invocation.extend_from_slice(b" Do\n");
-        if marked.is_some() {
-            invocation.extend_from_slice(b"EMC\n");
-        }
+        invocation.extend_from_slice(&drawn(&opening, &name));
+        invocation.push(b'\n');
         let drawn = self.new_content(invocation);
 
         let mut parts = Vec::with_capacity(existing.len() + 2);
@@ -330,7 +313,7 @@ impl DocumentEditor {
             }
             StampPlacement::Over => {
                 if bracket.open {
-                    parts.push(self.new_content(b"q\n".to_vec()));
+                    parts.push(self.new_content(SAVE.to_vec()));
                 }
                 parts.extend_from_slice(&existing);
                 parts.push(drawn);
@@ -523,7 +506,7 @@ impl DocumentEditor {
     }
 
     /// Whether `form` is a form XObject stream as this editor has it.
-    fn is_form(&self, form: ObjRef) -> bool {
+    pub(super) fn is_form(&self, form: ObjRef) -> bool {
         if self.deleted.contains(&form.num) {
             return false;
         }
@@ -566,7 +549,7 @@ impl DocumentEditor {
     /// What an over-stamp needs around a page's content, run to its end: see
     /// [`Bracket`]. [`Bracket::blind`] whenever the content cannot be
     /// followed.
-    fn bracket_for(&self, parts: &[ObjRef]) -> Bracket {
+    pub(super) fn bracket_for(&self, parts: &[ObjRef]) -> Bracket {
         let mut content = Vec::new();
         for part in parts {
             let Some(bytes) = self.stream_bytes(*part) else {
@@ -644,7 +627,7 @@ impl DocumentEditor {
     }
 
     /// A new, unfiltered content stream holding `data`.
-    fn new_content(&mut self, data: Vec<u8>) -> ObjRef {
+    pub(super) fn new_content(&mut self, data: Vec<u8>) -> ObjRef {
         let reference = self.allocate();
         self.put_stream(
             reference,
@@ -655,6 +638,42 @@ impl DocumentEditor {
         );
         reference
     }
+}
+
+/// What opens the marked-content sequence a stamp is drawn in: its tag and
+/// property list, and nothing where it is drawn in none. `None` for a list
+/// that refers to an object.
+pub(super) fn opening(marked: Option<(&[u8], &Dict)>, names: &NameTable) -> Option<Vec<u8>> {
+    let mut opening = Vec::new();
+    let Some((tag, properties)) = marked else {
+        return Some(opening);
+    };
+    crate::write::write_name(&mut opening, tag);
+    if properties.is_empty() {
+        opening.extend_from_slice(b" BMC\n");
+        return Some(opening);
+    }
+    let mut properties = Object::Dict(properties.clone());
+    if refers(&properties, 0) {
+        return None;
+    }
+    // In a dictionary of the file its numbers would be rounded as it is put.
+    crate::write::round_reals(&mut properties, &[]);
+    opening.push(b' ');
+    crate::write::write_object(&mut opening, &properties, names);
+    opening.extend_from_slice(b" BDC\n");
+    Some(opening)
+}
+
+/// The drawing of the XObject `name` in the sequence `opening` opens.
+pub(super) fn drawn(opening: &[u8], name: &[u8]) -> Vec<u8> {
+    let mut drawn = opening.to_vec();
+    crate::write::write_name(&mut drawn, name);
+    drawn.extend_from_slice(b" Do");
+    if !opening.is_empty() {
+        drawn.extend_from_slice(b"\nEMC");
+    }
+    drawn
 }
 
 /// Removes the innermost `kind` from `open`, and says whether there was one.

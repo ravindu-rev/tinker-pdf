@@ -320,6 +320,25 @@ drawn in a marked-content sequence of its own (14.6), a tag and a property
 list written out where it stands: `Artifact`, for what is no part of the
 document's content (14.8.2.2).
 
+**Taking a stamp off.** `page_forms(page)` lists the forms a page can draw,
+each by the name its resources have for it, which for a stamp is what `stamp`
+returned. `unstamp(page, name)` takes one off: every drawing of it in the
+page's content, the marked-content sequence a drawing is alone in, and the
+resource. Where nothing but this editor's stamps has changed the content
+since, what is left is what the page had, its own streams: the `q` and the
+closers a stamp over it needed go with the last stamp that needs them, and a
+resource dictionary that says what the page would inherit is the page's own no
+longer. A producer may have joined the page's streams since, or parted them
+between any two tokens (7.8.2); the drawing is found all the same, and a stream
+it shares with something else is written anew without it. `restamp(page, name,
+form, marked)` has the same name draw another form at the same place in the
+content, over and under what the stamp was over and under. Both return the
+objects the page names no longer, and `delete_unreached(&objects)` deletes
+those nothing in the document reaches any more, with what only they reached. It
+walks the whole document to know, so it is called once for all an edit cut
+loose; until it is, or a save collects garbage, what was taken off is still in
+the file.
+
 `add_form(&FormXObject, resources)` writes a form in the editor, and
 `import_page_as_form(source, page, matrix)` turns another document's page into
 one: its content joined, its crop box the `/BBox`, its `/Group` its own, and
@@ -1328,7 +1347,8 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `import_page()`, `import_pages()`,
 `keep_pages()`, `append_content()`, `add_resource()`, `add_form()`,
 `import_page_as_form()`, `import_pages_as_forms()`, `stamp()`,
-`stamp_marked()`, `page_contents()`, `page_resources()`,
+`stamp_marked()`, `page_forms()`, `restamp()`, `unstamp()`,
+`delete_unreached()`, `page_contents()`, `page_resources()`,
 `name_resource()`, `page_box()`, `flatten_annotations()`,
 `add_annotation()`, `add_uri_link()`, `link_regions()`,
 `add_to_unicode()`, `set_page_boundary()`, `set_trim_box()`,
@@ -1597,10 +1617,20 @@ encrypted input decrypted; whether the save doors refuse is
   another document's page stamps as a form with its image, and leaves its
   structure's marks behind and brings its layers; pages brought in together
   share what they draw with; a stamp in a marked sequence stands outside
-  whatever the page left open; and a page whose annotation is flattened
-  renders pixel for pixel as it did, at every turn, with and without
+  whatever the page left open; stamps found in the saved file are drawn as
+  another form, and taken off, which leaves the page's picture, its content and
+  the count of the file's objects as they were
+  (`a_stamp_is_changed_and_taken_off_again`); and a page whose annotation is
+  flattened renders pixel for pixel as it did, at every turn, with and without
   `NoRotate` and in its layer; every saved file is clean under the strict
   validator.
+- `crates/tinker-pdf-cos/src/edit/unstamp.rs`'s tests — over pages whose
+  content changes the state, leaves a save, a text object or a sequence open,
+  or closes more than it opened, stamps over and under taken off in every
+  order leave the page's own streams and its own or inherited resources; a
+  drawing is found in streams joined and parted between any two tokens, and
+  nothing that only looks like one is; and what is deleted is what nothing
+  reaches.
 - `crates/tinker-pdf/tests/drawn_pages.rs` — what `Stamps` draws on a page of
   any turn and crop box is, pixel for pixel, the same calls made on a new page
   as large as that one is shown

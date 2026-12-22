@@ -685,6 +685,73 @@ fn a_stamp_is_drawn_in_a_sequence_of_its_own() {
     assert_eq!(at(&stamped, 0, 5.0, 30.0), RED);
 }
 
+/// A stamp is found in the saved file by the form the page draws, has another
+/// form drawn where it was, and is taken off again, which leaves the page as
+/// it was and nothing of the stamp in the file.
+#[test]
+fn a_stamp_is_changed_and_taken_off_again() {
+    let document = authored("a blue square", blue_square());
+    let rewrite = |editor: &DocumentEditor| editor.save(&WriteOptions::default());
+    let bar = |editor: &mut DocumentEditor, content: &'static [u8]| {
+        let form = FormXObject {
+            bbox: [0.0, 0.0, PAGE, PAGE],
+            matrix: None,
+            group: None,
+            content,
+        };
+        editor.add_form(&form, Dict::new()).expect("a form")
+    };
+    let mut editor = document.editor();
+    let red = stripe(&mut editor);
+    let green = bar(&mut editor, b"0 1 0 rg 25 0 10 60 re f");
+    for (form, placement) in [(red, StampPlacement::Over), (green, StampPlacement::Under)] {
+        assert!(editor.stamp(0, form, placement).is_some());
+    }
+    let stamped = authored("a page with two stamps", rewrite(&editor));
+    assert_eq!(at(&stamped, 0, 30.0, 30.0), RED, "over the square");
+    assert_eq!(at(&stamped, 0, 30.0, 5.0), GREEN, "under it");
+
+    let mut editor = stamped.editor();
+    let forms = editor.page_forms(0);
+    let names: Vec<&[u8]> = forms.iter().map(|(name, _)| name.as_slice()).collect();
+    assert_eq!(names, [b"Stamp0", b"Stamp1"]);
+    let yellow = bar(&mut editor, b"1 1 0 rg 0 25 60 10 re f");
+    let gone = editor.restamp(0, names[0], yellow, None).expect("drawn");
+    assert_eq!(
+        editor.delete_unreached(&gone),
+        2,
+        "the form and its drawing"
+    );
+    let changed = rewritten(
+        "another stamp",
+        stamped.cos().bytes().to_vec(),
+        rewrite(&editor),
+    );
+    assert_eq!(at(&changed, 0, 30.0, 30.0), YELLOW, "where the red one was");
+    assert_eq!(at(&changed, 0, 30.0, 5.0), GREEN, "and the other as it was");
+
+    let mut editor = changed.editor();
+    let mut gone = Vec::new();
+    for name in names {
+        gone.extend(editor.unstamp(0, name).expect("a stamp"));
+    }
+    assert!(editor.page_forms(0).is_empty());
+    assert_eq!(editor.delete_unreached(&gone), 4);
+    let restored = rewritten("no stamp", changed.cos().bytes().to_vec(), rewrite(&editor));
+    let drawn = |document: &Document| {
+        let page = document.page(0).expect("the page");
+        page.render(&tinker_pdf::RenderOptions::default())
+    };
+    same_picture(
+        drawn(&restored),
+        drawn(&document),
+        "a page with its stamps gone",
+    );
+    assert_eq!(contents(&restored, 0).len(), 1);
+    let size = |document: &Document| document.cos().xref().iter().count();
+    assert_eq!(size(&restored), size(&document), "nothing of them is left");
+}
+
 /// The content of the form XObject at `form`, and the names in its dictionary
 /// and its resources', all of them.
 fn said_by(document: &Document, form: ObjRef) -> (String, String) {

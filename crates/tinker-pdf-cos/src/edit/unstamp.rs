@@ -1,0 +1,642 @@
+//! Stamps taken off a page again, or changed where they are.
+//!
+//! [`DocumentEditor::stamp`] adds content streams beside the page's own and
+//! leaves those the objects they were, so what it added can be told from what
+//! the page had for as long as the page's content is a page's: whoever has
+//! joined the streams, or parted them elsewhere, since, the drawing is still
+//! one `Do` of the name the stamp was registered under, alone in the
+//! marked-content sequence it was given.
+
+use std::collections::{BTreeMap, HashSet};
+use std::ops::Range;
+
+use super::save::refs_in;
+use super::stamp::{drawn, opening, Bracket};
+use super::{without, DocumentEditor};
+use crate::lexer::TokenKind;
+use crate::limits;
+use crate::name::Name;
+use crate::object::{Dict, ObjRef, Object};
+use crate::operators::{Next, Operators};
+use crate::resolve::Resolve;
+
+/// The stream a stamp drawn over a page puts before the page's own, where
+/// their content changes the state it is to run in.
+pub(super) const SAVE: &[u8] = b"q\n";
+
+impl DocumentEditor {
+    /// Takes the stamp registered as `name` off page `page`, `name` being what
+    /// [`DocumentEditor::stamp`] returned: every drawing of it in the page's
+    /// content, with the marked-content sequence it is alone in
+    /// ([`DocumentEditor::stamp_marked`]), and the resource itself.
+    ///
+    /// The page draws what it drew without the stamp. Where nothing but this
+    /// editor's stamps has changed its content since, that is what it had: its
+    /// own streams, with neither the stream that drew the stamp nor the `q`
+    /// and the closers a stamp over the page may have needed around them, once
+    /// no stamp is left that needs them. A stream the drawing shares with
+    /// something else — another writer may have joined the page's streams into
+    /// one — is written anew without it, and the old one stays what it was for
+    /// any other page that draws it.
+    ///
+    /// Returns the objects the page names no longer, the form and the streams
+    /// that are gone or written anew, for
+    /// [`DocumentEditor::delete_unreached`]; or `None`, having changed
+    /// nothing, for a page that does not exist or has no form XObject by that
+    /// name.
+    pub fn unstamp(&mut self, page: u32, name: &[u8]) -> Option<Vec<ObjRef>> {
+        let (reference, form) = self.stamped(page, name)?;
+        let mut gone = vec![form];
+        self.redraw(reference, name, None, &mut gone);
+        self.rename(reference, name, None);
+        Some(gone)
+    }
+
+    /// Has the stamp registered as `name` on page `page` draw `form` instead
+    /// of the form it draws, in the marked-content sequence `marked` says
+    /// ([`DocumentEditor::stamp_marked`]): under the same name and at the same
+    /// place in the page's content, over and under what it was over and under.
+    ///
+    /// Returns the objects the page names no longer, as
+    /// [`DocumentEditor::unstamp`] does; or `None`, having changed nothing,
+    /// for a page that does not exist or draws no form XObject by that name,
+    /// and for what `stamp_marked` refuses.
+    pub fn restamp(
+        &mut self,
+        page: u32,
+        name: &[u8],
+        form: ObjRef,
+        marked: Option<(&[u8], &Dict)>,
+    ) -> Option<Vec<ObjRef>> {
+        if !self.is_form(form) {
+            return None;
+        }
+        let opening = opening(marked, self.doc.names_table())?;
+        let (reference, old) = self.stamped(page, name)?;
+        let mut gone = Vec::new();
+        if !self.redraw(reference, name, Some(&drawn(&opening, name)), &mut gone) {
+            return None;
+        }
+        self.rename(reference, name, Some(form));
+        if old != form {
+            gone.push(old);
+        }
+        Some(gone)
+    }
+
+    /// Deletes those of `objects` that nothing in the document reaches any
+    /// more, and with each what only it reached: the fonts and images of a
+    /// form no page draws. Returns how many objects that is.
+    ///
+    /// A save writes every object there is unless it is asked to collect, so
+    /// what an edit has cut loose stays in the file, and what it says with it,
+    /// until it is deleted. This walks the whole document to know: call it
+    /// once for all an edit cut loose.
+    pub fn delete_unreached(&mut self, objects: &[ObjRef]) -> usize {
+        if objects.is_empty() {
+            return 0;
+        }
+        let live = self.reached(&self.merged_trailer(), &BTreeMap::new());
+        let mut queue = objects.to_vec();
+        let mut seen = HashSet::new();
+        let mut loose = Vec::new();
+        while let Some(object) = queue.pop() {
+            if live.contains(&object.num) || !seen.insert(object.num) {
+                continue;
+            }
+            // 7.3.10: a reference to no object is one to null.
+            let held = Resolve::get(self, object)
+                .ok()
+                .filter(|held| !held.is_null());
+            if let Some(held) = held {
+                refs_in(&held, &mut queue, 0);
+                loose.push(object);
+            }
+        }
+        for object in &loose {
+            self.delete(*object);
+        }
+        loose.len()
+    }
+
+    /// The form XObjects page `page` can draw, each with the name its
+    /// resources have it by, which for one that [`DocumentEditor::stamp`] drew
+    /// is the name it returned. Empty for a page that does not exist.
+    #[must_use]
+    pub fn page_forms(&self, page: u32) -> Vec<(Vec<u8>, ObjRef)> {
+        let named = self.page_ref(page).map(|page| self.xobjects(page));
+        let named = named.unwrap_or_default();
+        let forms = named.iter().filter_map(|(name, object)| {
+            let form = object.as_objref().filter(|form| self.is_form(*form))?;
+            Some((self.doc.name_bytes(*name)?.to_vec(), form))
+        });
+        forms.collect()
+    }
+
+    /// Page `page` and the form XObject its resources have as `name`.
+    fn stamped(&self, page: u32, name: &[u8]) -> Option<(ObjRef, ObjRef)> {
+        let reference = self.page_ref(page)?;
+        let form = self.xobjects(reference).get_ref(self.intern(name))?;
+        self.is_form(form).then_some((reference, form))
+    }
+
+    /// The external objects the resources of `page` name, its own or the ones
+    /// it inherits.
+    fn xobjects(&self, page: ObjRef) -> Dict {
+        let Some(Object::Dict(page)) = self.get(page) else {
+            return Dict::new();
+        };
+        let read = |value: &Object| value.as_dict().cloned();
+        let resources = self.inherited(&page, Name::RESOURCES, read);
+        let named = resources.map(|resources| {
+            let named = self.resolve_key(&resources, self.intern(b"XObject"));
+            named.as_dict().cloned().unwrap_or_default()
+        });
+        named.unwrap_or_default()
+    }
+
+    /// Has the page's resources have `form` as the XObject `name`, or none by
+    /// that name, in a copy that is the page's own, as
+    /// [`DocumentEditor::add_resource`] makes one.
+    fn rename(&mut self, page: ObjRef, name: &[u8], form: Option<ObjRef>) {
+        let Some(Object::Dict(mut dict)) = self.get(page) else {
+            return;
+        };
+        let read = |value: &Object| value.as_dict().cloned();
+        let Some(mut resources) = self.inherited(&dict, Name::RESOURCES, read) else {
+            return;
+        };
+        let (key, name) = (self.intern(b"XObject"), self.intern(name));
+        let table = self.resolve_key(&resources, key);
+        let table = table.as_dict().cloned().unwrap_or_default();
+        let table = match form {
+            Some(form) => {
+                let mut table = table;
+                table.insert(name, Object::Ref(form));
+                table
+            }
+            None => without(&table, name),
+        };
+        if table.is_empty() {
+            resources = without(&resources, key);
+        } else {
+            resources.insert(key, Object::Dict(table));
+        }
+        // What the page would inherit is no page's own.
+        let bare = without(&dict, Name::RESOURCES);
+        if self.inherited(&bare, Name::RESOURCES, read).as_ref() == Some(&resources) {
+            dict = bare;
+        } else {
+            dict.insert(Name::RESOURCES, Object::Dict(resources));
+        }
+        self.put(page, Object::Dict(dict));
+    }
+
+    /// Writes `with` for the first drawing of the XObject `name` in the
+    /// content of `page`, or nothing for it, and nothing for any other.
+    /// Returns whether there is one, and adds to `gone` the streams the page
+    /// draws no longer.
+    fn redraw(
+        &mut self,
+        page: ObjRef,
+        name: &[u8],
+        with: Option<&[u8]>,
+        gone: &mut Vec<ObjRef>,
+    ) -> bool {
+        let had = self.page_contents(page);
+        let read: Vec<Vec<u8>> = had
+            .iter()
+            .map(|part| self.stream_bytes(*part).unwrap_or_default())
+            .collect();
+        let cuts = cuts(&read, name);
+        if cuts.iter().all(Vec::is_empty) {
+            return false;
+        }
+        let (taken, mut with) = (with.is_none(), with);
+        let mut parts = Vec::with_capacity(had.len());
+        for ((part, content), cuts) in had.iter().zip(&read).zip(&cuts) {
+            if cuts.is_empty() {
+                parts.push(*part);
+                continue;
+            }
+            let left = cut(content, cuts, with.take());
+            if !left.iter().all(|byte| is_space(*byte)) {
+                parts.push(self.new_content(left));
+            }
+        }
+        if taken {
+            // One round a stamp over content nothing here can follow, each of
+            // which has a bracket of its own.
+            for _ in 0..limits::MAX_NEST_DEPTH {
+                if !self.unbracket(&mut parts) {
+                    break;
+                }
+            }
+        }
+        let kept = crate::sort::set(parts.iter().copied());
+        gone.extend(had.into_iter().filter(|part| !kept.contains(part)));
+
+        if let Some(Object::Dict(mut dict)) = self.get(page) {
+            let mut parts = parts.into_iter().map(Object::Ref);
+            match (parts.next(), parts.len()) {
+                (None, _) => dict = without(&dict, Name::CONTENTS),
+                (Some(only), 0) => {
+                    dict.insert(Name::CONTENTS, only);
+                }
+                (Some(first), _) => {
+                    let all = std::iter::once(first).chain(parts).collect();
+                    dict.insert(Name::CONTENTS, Object::Array(all));
+                }
+            }
+            self.put(page, Object::Dict(dict));
+        }
+        true
+    }
+
+    /// Takes the closers a stamp over the page put after its content, and the
+    /// `q` it put before, out of `parts`, where nothing follows them any more:
+    /// a last stream that is the closers of what is before it and nothing
+    /// else. Returns whether it did.
+    fn unbracket(&self, parts: &mut Vec<ObjRef>) -> bool {
+        let Some((last, before)) = parts.split_last() else {
+            return false;
+        };
+        let Some(close) = self.stream_bytes(*last).and_then(|last| closers(&last)) else {
+            return false;
+        };
+        let saved = before
+            .iter()
+            .position(|part| self.stream_bytes(*part).as_deref() == Some(SAVE));
+        if let Some((under, [_, own @ ..])) = saved.map(|at| before.split_at(at)) {
+            let around = Bracket {
+                open: true,
+                close: close.clone(),
+            };
+            if self.bracket_for(under) == Bracket::default() && self.bracket_for(own) == around {
+                *parts = [under, own].concat();
+                return true;
+            }
+        }
+        let follows = self.bracket_for(before) == Bracket { open: false, close };
+        if follows {
+            parts.pop();
+        }
+        follows
+    }
+}
+
+/// The closers `content` is, where it is written as a stamp over a page leaves
+/// them once it is gone, and holds nothing else.
+fn closers(content: &[u8]) -> Option<Vec<&'static [u8]>> {
+    let lines = content.strip_prefix(b"\n")?.strip_suffix(b"\n")?;
+    lines
+        .split(|byte| *byte == b'\n')
+        .map(|line| {
+            let closers: [&[u8]; 3] = [b"Q", b"ET", b"EMC"];
+            closers.into_iter().find(|closer| *closer == line)
+        })
+        .collect()
+}
+
+/// Where each of `parts`, a page's content streams, draws the XObject `name`,
+/// or some of a drawing that goes on in the next.
+fn cuts(parts: &[Vec<u8>], name: &[u8]) -> Vec<Vec<Range<usize>>> {
+    // 7.8.2: they are one stream, parted between any two tokens.
+    let mut content = Vec::with_capacity(parts.iter().map(|part| part.len() + 1).sum());
+    let mut starts = Vec::with_capacity(parts.len());
+    for part in parts {
+        starts.push(content.len());
+        content.extend_from_slice(part);
+        content.push(b'\n');
+    }
+    let (drawn, all) = drawings(&content, name);
+    if !all || drawn.is_empty() {
+        // Something of it cannot be followed, and it may be nothing of the
+        // stream the drawing is in.
+        return parts.iter().map(|part| drawings(part, name).0).collect();
+    }
+    let within = |(part, start): (&Vec<u8>, &usize)| {
+        let of = |at: usize| at.saturating_sub(*start).min(part.len());
+        let cuts = drawn.iter().map(|drawn| of(drawn.start)..of(drawn.end));
+        cuts.filter(|cut| !cut.is_empty()).collect()
+    };
+    parts.iter().zip(&starts).map(within).collect()
+}
+
+/// Where `content` draws the XObject `name`, each with the marked-content
+/// sequence it is all of, and whether the content could be read to its end.
+fn drawings(content: &[u8], name: &[u8]) -> (Vec<Range<usize>>, bool) {
+    let mut operators = Operators::new(content);
+    let mut found: Vec<Range<usize>> = Vec::new();
+    // The start of the sequence the operator before opened, and of the one the
+    // drawing before is the first thing in.
+    let (mut opened, mut around) = (None, None);
+    loop {
+        let operator = match operators.next() {
+            Next::Operator(operator) => operator,
+            Next::End => return (found, true),
+            Next::Lost => return (found, false),
+        };
+        if let (b"EMC", Some(start), Some(last)) = (operator.name, around, found.last_mut()) {
+            *last = start..operator.span.end;
+        }
+        around = None;
+        let operand = operators.operands().last().map(|operand| &operand.kind);
+        if operator.name == b"Do" && matches!(operand, Some(TokenKind::Name(of)) if of == name) {
+            around = opened;
+            found.push(operator.span.clone());
+        }
+        opened = matches!(operator.name, b"BMC" | b"BDC").then_some(operator.span.start);
+    }
+}
+
+/// `content` without `cuts`, and `with` for the first of them. A line that
+/// was nothing but a cut is no line of what is left.
+fn cut(content: &[u8], cuts: &[Range<usize>], with: Option<&[u8]>) -> Vec<u8> {
+    let mut out = Vec::with_capacity(content.len() + with.map_or(0, <[u8]>::len));
+    let (mut from, mut with) = (0, with);
+    for cut in cuts {
+        out.extend_from_slice(content.get(from..cut.start).unwrap_or_default());
+        from = cut.end;
+        if let Some(with) = with.take() {
+            out.extend_from_slice(with);
+        } else if out.last().is_none_or(|byte| *byte == b'\n') && content.get(from) == Some(&b'\n')
+        {
+            from += 1;
+        }
+    }
+    out.extend_from_slice(content.get(from..).unwrap_or_default());
+    out
+}
+
+/// White space (7.2.2 Table 1).
+fn is_space(byte: u8) -> bool {
+    matches!(byte, 0 | b'\t' | b'\n' | 0x0c | b'\r' | b' ')
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::doc::CosDocument;
+    use crate::edit::StampPlacement;
+    use crate::write::{StreamData, Written};
+
+    /// An editor over one page whose content is `parts`, a stream each: the
+    /// objects from 10 on. Objects 5 and 6 are forms, and the page inherits
+    /// its resources, which name the first of them `/Fm`.
+    fn editor(parts: &[&str]) -> DocumentEditor {
+        editor_of(parts, "")
+    }
+
+    /// The same, the page having `own` too.
+    fn editor_of(parts: &[&str], own: &str) -> DocumentEditor {
+        let streams: String = (10..)
+            .zip(parts)
+            .map(|(number, part)| {
+                let length = part.len();
+                format!(
+                    "{number} 0 obj\n<< /Length {length} >>\nstream\n{part}\nendstream\nendobj\n"
+                )
+            })
+            .collect();
+        let named: Vec<String> = (10..)
+            .zip(parts)
+            .map(|(number, _)| format!("{number} 0 R"))
+            .collect();
+        let contents = match named.as_slice() {
+            [] => String::new(),
+            [one] => format!("/Contents {one}"),
+            all => format!("/Contents [{}]", all.join(" ")),
+        };
+        let form = |number: u32| {
+            format!(
+                "{number} 0 obj\n<< /Type /XObject /Subtype /Form /BBox [0 0 9 9] /Length 1 >>\n\
+                 stream\nn\nendstream\nendobj\n"
+            )
+        };
+        let bytes = format!(
+            "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+             2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R]\n\
+             /Resources << /XObject << /Fm 5 0 R >> >> >>\nendobj\n\
+             3 0 obj\n<< /Type /Page /Parent 2 0 R {own} /MediaBox [0 0 9 9] {contents} >>\nendobj\n\
+             {}{}{streams}trailer\n<< /Size 40 /Root 1 0 R >>\n%%EOF\n",
+            form(5),
+            form(6),
+        );
+        let bytes = bytes.into_bytes();
+        DocumentEditor::new(Arc::new(CosDocument::open(bytes).expect("it opens")))
+    }
+
+    fn page(editor: &DocumentEditor) -> Dict {
+        match editor.get(ObjRef::new(3, 0)) {
+            Some(Object::Dict(page)) => page,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// The page's content as its streams have it, one after another.
+    fn content(editor: &DocumentEditor) -> Vec<String> {
+        let parts = editor.page_contents(ObjRef::new(3, 0));
+        let read = parts.iter().map(|part| editor.stream_bytes(*part));
+        read.map(|part| String::from_utf8(part.expect("read")).expect("text"))
+            .collect()
+    }
+
+    const FORM: ObjRef = ObjRef { num: 5, gen: 0 };
+    const OTHER: ObjRef = ObjRef { num: 6, gen: 0 };
+
+    /// Whatever the page's content does to its state or leaves open, the page
+    /// is what it was once the stamps on it are gone, in whichever order they
+    /// go: the streams it had, and the resources, its own or the ones it
+    /// inherits.
+    #[test]
+    fn a_stamp_taken_off_leaves_the_page_as_it_was() {
+        let contents: [&[&str]; 8] = [
+            &[],
+            &["0 0 5 5 re f"],
+            &["0 0 5 5 re f", "q 1 0 0 rg 0 0 1 1 re f Q"],
+            &["2 0 0 2 0 0 cm 0 0 5 5 re f"],
+            &["q 0 0 5 5 re f", "BT (x) Tj"],
+            &["2 0 0 2 0 0 cm q /P BMC", "0 0 5 5 re f"],
+            // More closed than opened, which nothing can follow.
+            &["Q 0 0 5 5 re f"],
+            // A page bracketed by its own writer.
+            &["q\n", "2 0 0 2 0 0 cm", "Q\n"],
+        ];
+        let own = [
+            "",
+            "/Resources << >>",
+            "/Resources << /Font << >> /XObject << /Fm 6 0 R >> >>",
+        ];
+        let (over, under) = (StampPlacement::Over, StampPlacement::Under);
+        let of = contents.iter().zip(own.iter().cycle());
+        for (parts, own) in of.chain([(&contents[1], &own[0]), (&contents[3], &own[1])]) {
+            for placed in [
+                [over, over, under],
+                [under, over, over],
+                [under, under, over],
+            ] {
+                for order in [[0, 1, 2], [2, 1, 0], [1, 0, 2], [1, 2, 0]] {
+                    let mut editor = editor_of(parts, own);
+                    let had = page(&editor);
+                    let names = placed.map(|place| editor.stamp(0, FORM, place));
+                    for at in order {
+                        let name = names[at].as_deref().expect("a form and a page");
+                        let gone = editor.unstamp(0, name).expect("it is there");
+                        assert!(gone.contains(&FORM));
+                        assert!(editor.unstamp(0, name).is_none(), "once");
+                    }
+                    let what = format!("{own} {parts:?}, {placed:?}, {order:?}");
+                    assert_eq!(page(&editor), had, "{what}");
+                }
+            }
+        }
+    }
+
+    /// What a stamp that is still there needs stays.
+    #[test]
+    fn the_bracket_stays_for_the_stamps_that_need_it() {
+        let mut editor = editor(&["2 0 0 2 0 0 cm"]);
+        let mut stamp = || editor.stamp(0, FORM, StampPlacement::Over).expect("a form");
+        let (first, second) = (stamp(), stamp());
+        assert!(editor.unstamp(0, &first).is_some());
+        assert_eq!(
+            content(&editor),
+            ["q\n", "2 0 0 2 0 0 cm", "\nQ\n", "\n/Stamp1 Do\n"]
+        );
+        assert!(editor.unstamp(0, &second).is_some());
+        assert_eq!(content(&editor), ["2 0 0 2 0 0 cm"]);
+    }
+
+    /// Another writer may join a page's streams, or part them anywhere
+    /// between two tokens (7.8.2), and put things around them: the drawing is
+    /// found, with the sequence it is all of, and the rest stands.
+    #[test]
+    fn a_drawing_is_found_in_whatever_streams_it_is() {
+        let cases: [(&[&str], &[&str]); 9] = [
+            // One stream of it all, or a sequence parted between streams.
+            (
+                &["0 0 5 5 re f\n/Artifact <</Type /Pagination>> BDC\n/Fm Do\nEMC\nq Q"],
+                &["0 0 5 5 re f\nq Q"],
+            ),
+            (
+                &["1 w /Artifact <</Type", "/Pagination>> BDC", "/Fm Do EMC f"],
+                &["1 w ", " f"],
+            ),
+            (&["/Artifact BMC /Fm", "Do", "EMC"], &[]),
+            // In a sequence with something else, it is not all of it.
+            (
+                &["/Artifact BMC /Fm Do 0 0 1 1 re f EMC"],
+                &["/Artifact BMC  0 0 1 1 re f EMC"],
+            ),
+            (
+                &["/OC /L BDC /Artifact BMC /Fm Do EMC EMC"],
+                &["/OC /L BDC  EMC"],
+            ),
+            (&["q 1 0 0 1 0 0 cm /Fm Do Q"], &["q 1 0 0 1 0 0 cm  Q"]),
+            // Every drawing of it, and none that only looks like one.
+            (&["/Fm Do", "f /Fm Do f"], &["f  f"]),
+            (
+                &["(/Fm Do) Tj /Fm2 Do BI /W 1 ID /Fm Do EI /F#6d Do"],
+                &["(/Fm Do) Tj /Fm2 Do BI /W 1 ID /Fm Do EI "],
+            ),
+            // The stream before it cannot be followed.
+            (&["ID (", "/Artifact BMC\n/Fm Do\nEMC\n"], &["ID ("]),
+        ];
+        for (parts, left) in cases {
+            let mut editor = editor(parts);
+            let gone = editor.unstamp(0, b"Fm").expect("a form of the page's");
+            assert_eq!(content(&editor), left, "{parts:?}");
+            // What is gone is what the page no longer names, and the streams
+            // it had are not written over.
+            let kept = editor.page_contents(ObjRef::new(3, 0));
+            for (number, _) in (10..).zip(parts) {
+                let part = ObjRef::new(number, 0);
+                assert_ne!(gone.contains(&part), kept.contains(&part), "{parts:?}");
+                assert!(!editor.overlay.contains_key(&number), "{parts:?}");
+            }
+        }
+    }
+
+    /// A stamp drawn anew is where it was, under the name it had.
+    #[test]
+    fn a_stamp_is_changed_where_it_is() {
+        let mut editor = editor(&["2 0 0 2 0 0 cm"]);
+        let mut stamp = |form| {
+            let place = StampPlacement::Over;
+            let tag = Some((&b"Artifact"[..], Dict::new()));
+            let marked = tag.as_ref().map(|(tag, list)| (*tag, list));
+            editor.stamp_marked(0, form, place, marked).expect("a form")
+        };
+        let (first, second) = (stamp(FORM), stamp(FORM));
+        let mut list = Dict::new();
+        list.insert(editor.intern(b"Type"), Object::Name(editor.intern(b"Page")));
+        // Worked out, so to a millionth, as in a dictionary of the file.
+        list.insert(editor.intern(b"Third"), Object::Real(1.0 / 3.0));
+        let marked = Some((&b"Artifact"[..], &list));
+        let gone = editor
+            .restamp(0, &first, OTHER, marked)
+            .expect("it is there");
+        assert!(gone.contains(&FORM));
+        assert_eq!(
+            content(&editor),
+            [
+                "q\n",
+                "2 0 0 2 0 0 cm",
+                "\nQ\n/Artifact <</Type /Page/Third 0.333333>> BDC\n/Stamp0 Do\nEMC\n",
+                "\n/Artifact BMC\n/Stamp1 Do\nEMC\n",
+            ]
+        );
+        let forms = |editor: &DocumentEditor, name: &[u8]| editor.stamped(0, name).map(|at| at.1);
+        assert_eq!(forms(&editor, &first), Some(OTHER));
+        assert_eq!(forms(&editor, &second), Some(FORM));
+
+        // What is refused changes nothing: no form, a list no content stream
+        // can hold, a form the page does not draw.
+        list.insert(editor.intern(b"X"), Object::Ref(FORM));
+        let had = (page(&editor), content(&editor));
+        assert!(editor.restamp(0, &first, ObjRef::new(1, 0), None).is_none());
+        let refers = Some((&b"Artifact"[..], &list));
+        assert!(editor.restamp(0, &first, FORM, refers).is_none());
+        assert!(editor.restamp(0, b"Fm", OTHER, None).is_none());
+        assert!(editor.restamp(1, &first, OTHER, None).is_none());
+        assert_eq!((page(&editor), content(&editor)), had);
+    }
+
+    /// What only the objects given reached goes with them, and nothing the
+    /// document still reaches.
+    #[test]
+    fn what_nothing_reaches_is_deleted() {
+        let mut editor = editor(&["f"]);
+        let mut put = |object| {
+            let at = editor.allocate();
+            editor.put(at, object);
+            at
+        };
+        let shared = put(Object::Int(1));
+        let own = put(Object::Array(vec![Object::Ref(shared), Object::Ref(FORM)]));
+        let absent = ObjRef::new(39, 0);
+        let mut resources = Dict::new();
+        let held = Object::Array(vec![Object::Ref(own), Object::Ref(absent)]);
+        resources.insert(editor.intern(b"Font"), held);
+        let form = editor.allocate();
+        let (dict, data) = (resources.clone(), b"n".to_vec());
+        editor.put_stream(form, StreamData { dict, data });
+        editor.update_catalog(|catalog| {
+            catalog.insert(Name::INFO, Object::Ref(shared));
+        });
+
+        assert_eq!(editor.delete_unreached(&[]), 0);
+        assert_eq!(editor.delete_unreached(&[shared, FORM, absent]), 0);
+        assert_eq!(editor.delete_unreached(&[form]), 2, "it, and the array");
+        assert!(matches!(editor.get(shared), Some(Object::Int(1))));
+        assert!(!editor.overlay.contains_key(&own.num));
+        assert!(!matches!(
+            editor.overlay.get(&form.num),
+            Some(Written::Stream(_))
+        ));
+        assert_eq!(editor.delete_unreached(&[form]), 0, "once");
+    }
+}

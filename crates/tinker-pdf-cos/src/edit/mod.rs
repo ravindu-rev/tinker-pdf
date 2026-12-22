@@ -43,6 +43,7 @@ mod tests;
 mod to_unicode;
 mod trailer;
 mod trees;
+mod unstamp;
 mod view;
 
 pub use forms::{
