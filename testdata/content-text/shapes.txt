@@ -1,0 +1,40 @@
+% Lines, shapes and colours on four pages: one like any other, one that is
+% turned, one whose lower left corner is not at the origin, and an empty one.
+% The comments that begin with a percent sign and an at sign are directives;
+% docs/features/creation.md, "Pages from text", says what each does.
+
+%@media 0 0 200 160
+
+%@page
+0.2 0.4 0.8 rg
+20 20 60 40 re f
+% A dashed line round two corners, which leaves nothing behind it.
+q
+0.8 0.1 0.1 RG 3 w 1 J 1 j [9 6] 2 d
+100 30 m 140 70 l 180 30 l S
+Q
+% The colour of the box again, and a line the graphics state begins with.
+120 100 m 120 130 170 130 170 100 c h B
+q
+20 80 60 60 re W n
+0 0.6 0.3 rg 10 70 40 40 re f
+0.9 0.8 0.1 rg 40 100 60 60 re f
+Q
+
+%@page
+%@rotate 90
+q 0.5 g 10 10 180 20 re f Q
+q 1 0 0 RG 6 w 20 60 m 180 140 l S Q
+q 0 0 1 RG 4 w 0 J 2 j 60 50 50 30 re S Q
+
+%@page
+%@rotate 0
+%@media -50 -40 70 60
+q 0.1 0.6 0.6 rg -40 -30 80 60 re 0 -10 20 20 re f* Q
+q 32 0 0 32 20 10 cm
+BI /W 2 /H 2 /BPC 8 /CS /RGB /F /AHx ID
+C81414 14C828 2832DC F0C814 >
+EI
+Q
+
+%@page

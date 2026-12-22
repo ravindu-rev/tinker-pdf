@@ -31,16 +31,13 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
 use tinker_pdf_cos::Rect;
-use tinker_pdf_font::{woff, BuiltInEncoding, Cff, Cff2, Outline, Segment, Sfnt, Type1, Type42};
+use tinker_pdf_font::container::{unpacked, FaceRefusal, Unpacked, MAX_UNPACKED_FACE};
+use tinker_pdf_font::{BuiltInEncoding, Cff, Cff2, Outline, Segment, Sfnt, Type1};
 
 use crate::glyph_match::{FaceIndex, FaceOutlines, KnownFace};
 
 /// How many glyphs a block of per-glyph answers holds, read with one parse.
 const BLOCK: usize = 256;
-
-/// The most bytes a WOFF or WOFF 2.0 container is decoded to: the bound the
-/// EPUB reader holds a book's faces to.
-const MAX_UNPACKED_FACE: usize = 16 << 20;
 
 const TAG_GLYF: u32 = u32::from_be_bytes(*b"glyf");
 const TAG_CFF: u32 = u32::from_be_bytes(*b"CFF ");
@@ -250,7 +247,10 @@ impl FontMetrics {
         let Unpacked {
             program: bytes,
             charstring_names,
-        } = unpacked(bytes)?;
+        } = unpacked(bytes, MAX_UNPACKED_FACE).map_err(|refusal| match refusal {
+            FaceRefusal::Container(_) => FontMetricsError::Container,
+            _ => FontMetricsError::NotAFont,
+        })?;
         let faces = Sfnt::faces(&bytes);
         let measured = if faces > 0 || bytes.get(..4) == Some(b"ttcf") {
             if face != 0 && face >= faces {
@@ -547,37 +547,6 @@ impl Measured {
             }
         }
     }
-}
-
-/// A font program out of the container its bytes were.
-pub(crate) struct Unpacked {
-    pub(crate) program: Vec<u8>,
-    /// The names a Type 42 program's `/CharStrings` gives the face's glyphs.
-    pub(crate) charstring_names: Option<Vec<(Vec<u8>, u16)>>,
-}
-
-/// A program out of the container its bytes are, where they are one: a WOFF or
-/// WOFF 2.0 file's face, decoded, and a Type 42 program's, with the names its
-/// `/CharStrings` gives the face's glyphs. Any other bytes are as they were.
-pub(crate) fn unpacked(mut bytes: Vec<u8>) -> Result<Unpacked, FontMetricsError> {
-    if woff::packaging(&bytes).is_some() {
-        bytes = woff::decode(&bytes, MAX_UNPACKED_FACE).map_err(|_| FontMetricsError::Container)?;
-    }
-    if !Type42::is_type42(&bytes) {
-        return Ok(Unpacked {
-            program: bytes,
-            charstring_names: None,
-        });
-    }
-    let program = Type42::parse(&bytes).map_err(|_| FontMetricsError::NotAFont)?;
-    let names = program
-        .glyph_names()
-        .map(|(name, glyph)| (name.to_vec(), glyph))
-        .collect();
-    Ok(Unpacked {
-        program: program.face().to_vec(),
-        charstring_names: Some(names),
-    })
 }
 
 /// Whether bytes begin as a CFF header does (TN #5176 section 6): major

@@ -21,6 +21,9 @@ use std::sync::Arc;
 use tinker_pdf::three_d::scene::Budget;
 use tinker_pdf::{Document, RenderOptions, ShreddedSource, SliceSource};
 
+/// The run `fuzz/fuzz_targets/content_text.rs` makes of an input.
+#[path = "../../../fuzz/src/content_text.rs"]
+mod content_text;
 mod written_support;
 use written_support::{authored, synthesised};
 
@@ -652,6 +655,48 @@ fn mutated_form_data_never_panics() {
             }
         }
     }
+}
+
+/// Annotated content text (`DocumentBuilder::add_content_text`): the seeds of
+/// `fuzz/corpus/content_text/`, each of which is pages, cut at every byte and
+/// damaged the same way. The run is the fuzz target's own, which holds a
+/// refused text to leaving nothing in the document and an accepted one to a
+/// document without a defect whose pages are content without a slip.
+#[test]
+fn mutated_content_texts_are_pages_or_leave_nothing() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus/content_text");
+    let seeds = std::fs::read_dir(&dir).expect("the target has a corpus");
+    let mut seeds: Vec<(String, Vec<u8>)> = seeds
+        .flatten()
+        .map(|seed| {
+            let text = std::fs::read(seed.path()).expect("a seed reads");
+            (seed.file_name().to_string_lossy().into_owned(), text)
+        })
+        .collect();
+    seeds.sort();
+    assert!(!seeds.is_empty(), "no seed, so this proves nothing");
+
+    let (mut made, mut refused) = (0, 0);
+    for (name, seed) in &seeds {
+        if let Err(slip) = content_text::exercise(seed) {
+            panic!("the seed {name} is no pages: {slip}");
+        }
+        let mut rng = Rng(0x0043_5458_0001 ^ name.len() as u64);
+        let cut = (0..seed.len()).map(|at| seed[..at].to_vec());
+        let damaged = (0..sweep(4000)).map(|_| mutate(seed, &mut rng));
+        for (case, text) in cut.chain(damaged).enumerate() {
+            let label = format!("{name} case {case}");
+            let _guard = Guard(&label);
+            match content_text::exercise(&text) {
+                Ok(_) => made += 1,
+                Err(_) => refused += 1,
+            }
+        }
+    }
+    assert!(
+        made > 0 && refused > 0,
+        "{made} were pages and {refused} none, so one half of this proves nothing"
+    );
 }
 
 /// What the form data readers hand back stays inside `MAX_FORM_DATA_BYTES`,

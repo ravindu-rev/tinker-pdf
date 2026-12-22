@@ -566,14 +566,19 @@ pub use tinker_pdf_cos::FullOpen;
 ///
 /// `StreamCoding` is what [`WriteOptions::coding`] holds, and `BrotliLevel`
 /// what its Brotli arm does.
+
+///
+/// `ContentTextError` is what `DocumentBuilder::add_content_text` refuses a
+/// text with, which names the line, and `ContentTextProblem` what is wrong
+/// there.
 pub use tinker_pdf_cos::{
     is_language_tag, is_standard_namespace, ArchivalLevel, ArchivalPart, ArchivalProfile,
-    ArchivalRefusal, BrotliLevel, DeveloperExtension, DocumentBuilder, DocumentEditor,
-    EditCheckpoint, EmbeddedWhole, Encryption, FileRelationship, FillError, FillRejection,
-    ImageData, LayoutWritingMode, NamespaceId, NewAssociatedFile, NewOutputIntent, OutlineEntry,
-    PageBuilder, SkippedWidget, StreamCoding, SubsetRefusal, TableAttributes, TableScope, Tag,
-    Target, WidgetDefect, WriteMode, WriteOptions, MATHML_NAMESPACE, PDF_1_7_NAMESPACE,
-    PDF_2_0_NAMESPACE,
+    ArchivalRefusal, BrotliLevel, ContentTextError, ContentTextProblem, DeveloperExtension,
+    DocumentBuilder, DocumentEditor, EditCheckpoint, EmbeddedWhole, Encryption, FileRelationship,
+    FillError, FillRejection, ImageData, LayoutWritingMode, NamespaceId, NewAssociatedFile,
+    NewOutputIntent, OutlineEntry, PageBuilder, SkippedWidget, StreamCoding, SubsetRefusal,
+    TableAttributes, TableScope, Tag, Target, WidgetDefect, WriteMode, WriteOptions,
+    MATHML_NAMESPACE, PDF_1_7_NAMESPACE, PDF_2_0_NAMESPACE,
 };
 /// Creating form fields (12.7.3), behind [`DocumentEditor::add_field`].
 ///

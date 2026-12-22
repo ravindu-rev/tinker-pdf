@@ -64,6 +64,7 @@ use std::sync::Arc;
 
 use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice};
 use tinker_pdf_cos::build::{CjkFont, DocumentBuilder, Glyph, PageBuilder};
+use tinker_pdf_font::container::{face_program, FaceRefusal, MAX_UNPACKED_FACE};
 use tinker_pdf_font::{Cff, Sfnt, Type1};
 use tinker_pdf_layout::grapheme;
 pub use tinker_pdf_shape::bidi::BaseDirection;
@@ -72,7 +73,6 @@ use tinker_pdf_shape::shape::{itemize, Plans, Run};
 use tinker_pdf_shape::unicode::{bidi_class, canonical_composite, default_ignorable, BidiClass};
 use tinker_pdf_shape::Shaper;
 
-use crate::font_metrics::{unpacked, FontMetricsError};
 use crate::shaping::{self, Placed, Setting};
 use crate::{Alignment, FontInstance};
 
@@ -239,25 +239,12 @@ impl TextFont {
         face: u32,
         instance: &FontInstance,
     ) -> Result<TextFont, TextFontError> {
-        let bytes = unpacked(bytes)
-            .map_err(|error| match error {
-                FontMetricsError::Container => TextFontError::Container,
+        let program =
+            face_program(bytes, face, MAX_UNPACKED_FACE).map_err(|refusal| match refusal {
+                FaceRefusal::Container(_) => TextFontError::Container,
+                FaceRefusal::NoSuchFace { faces } => TextFontError::NoSuchFace { faces },
                 _ => TextFontError::NotAFont,
-            })?
-            .program;
-        let faces = Sfnt::faces(&bytes);
-        if face != 0 && face >= faces.max(1) {
-            return Err(TextFontError::NoSuchFace {
-                faces: faces.max(1),
-            });
-        }
-        let program = if bytes.get(..4) == Some(b"ttcf") {
-            Sfnt::parse_face(&bytes, face)
-                .and_then(|member| member.write_face())
-                .ok_or(TextFontError::NotAFont)?
-        } else {
-            bytes
-        };
+            })?;
         let Some(sfnt) = Sfnt::parse(&program) else {
             let outlines_alone = Cff::parse(&program).is_some() || Type1::parse(&program).is_some();
             return Err(if outlines_alone {
@@ -366,10 +353,7 @@ impl Face {
                 f64::from(i16::from_be_bytes([bytes[0], bytes[1]]))
                     / f64::from(sfnt.units_per_em.max(1))
             });
-        let base_font = facts
-            .postscript_name
-            .map(String::into_bytes)
-            .unwrap_or_else(|| name_from_family(&sfnt));
+        let base_font = facts.base_font(&program);
         let ascent = em(facts.ascent).unwrap_or(PLAIN_ASCENT).max(0.0);
         let descent = em(facts.descent).map_or(PLAIN_DESCENT, |depth| (-depth).max(0.0));
         Ok(Face {
@@ -404,23 +388,6 @@ impl Program {
             shaper.with_coordinates(&self.coordinates)
         };
         shaping::at_size(shaper, size)
-    }
-}
-
-/// A `/BaseFont` for a face that states no PostScript name: its family's
-/// letters, digits and hyphens, as 9.6.3 has a reader make one by removing
-/// the spaces, or `Font` where that leaves none.
-fn name_from_family(sfnt: &Sfnt<'_>) -> Vec<u8> {
-    let family = sfnt.name(16).or_else(|| sfnt.name(1)).unwrap_or_default();
-    let name: Vec<u8> = family
-        .bytes()
-        .filter(|byte| byte.is_ascii_alphanumeric() || *byte == b'-')
-        .take(63)
-        .collect();
-    if name.is_empty() {
-        b"Font".to_vec()
-    } else {
-        name
     }
 }
 

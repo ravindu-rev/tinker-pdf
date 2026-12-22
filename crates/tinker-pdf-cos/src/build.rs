@@ -21,6 +21,7 @@ use crate::text_string::encode_text_string;
 use crate::write::{rewrite, ObjectSet, StreamData, WriteOptions};
 
 mod cjk;
+mod content_text;
 mod draw;
 mod placed;
 mod shown;
@@ -500,6 +501,74 @@ pub struct CompressedImage<'a> {
     pub color_key_mask: Option<&'a [(u32, u32)]>,
     /// 11.6.5.3 `/SMask`, written as its own image XObject.
     pub soft_mask: Option<SoftMask<'a>>,
+}
+
+impl CompressedImage<'_> {
+    /// Whether all it says is of one image, which is all a document asks of it
+    /// but that a colour space it names is registered there.
+    pub(crate) fn holds_together(&self) -> bool {
+        if self.width == 0 || self.height == 0 || self.data.is_empty() {
+            return false;
+        }
+        if !is_legal_depth(self.bits_per_component) {
+            return false;
+        }
+        let components = self.color_space.components();
+        if !filter_describes(self.filter, components, self.bits_per_component, self.width) {
+            return false;
+        }
+
+        // 8.6.6.3: `/hival` is at most 255, and every index the samples can
+        // name has to be one the table holds — so a 4-bit indexed image may
+        // carry sixteen entries and a 1-bit one may carry two.
+        if let ImageColorSpace::Indexed { base, lookup } = self.color_space {
+            let per = base.components() as usize;
+            if lookup.is_empty() || lookup.len() % per != 0 {
+                return false;
+            }
+            let entries = lookup.len() / per;
+            if self.bits_per_component > 8 || entries > 1usize << self.bits_per_component {
+                return false;
+            }
+        }
+
+        // Table 89: a `/JPXDecode` image states neither its depth nor its
+        // space, so a colour-key mask would be ranges over samples of a width
+        // the dictionary does not say. Refused rather than written.
+        let jpx = self.filter == Some(ImageFilter::Jpx);
+        if jpx && self.color_key_mask.is_some() {
+            return false;
+        }
+
+        if let Some(ranges) = self.color_key_mask {
+            // 8.9.6.4: 2 x n integers, "each in the range 0 to
+            // 2^BitsPerComponent - 1", and a min above its max names an empty
+            // range that would mask nothing while looking as though it did.
+            if ranges.len() != components as usize {
+                return false;
+            }
+            let ceiling = max_sample(self.bits_per_component);
+            if ranges.iter().any(|&(lo, hi)| lo > hi || hi > ceiling) {
+                return false;
+            }
+        }
+
+        if let Some(mask) = &self.soft_mask {
+            if mask.width == 0 || mask.height == 0 || mask.data.is_empty() {
+                return false;
+            }
+            if !is_legal_depth(mask.bits_per_component) {
+                return false;
+            }
+            // A soft mask is one-component `/DeviceGray`, so its own predictor
+            // parameters are checked against that rather than against the
+            // image's.
+            if !filter_describes(mask.filter, 1, mask.bits_per_component, mask.width) {
+                return false;
+            }
+        }
+        true
+    }
 }
 
 /// Table 89: the five depths an image sample may have.
@@ -1650,6 +1719,19 @@ pub(crate) fn all_finite(values: &[f64]) -> bool {
     values.iter().all(|v| v.is_finite())
 }
 
+/// The box between two opposite corners (7.9.5), its lower-left one first, in
+/// the numbers the file will state it in; or `None` for a corner that is no
+/// finite number and for a box those numbers give no area.
+pub(crate) fn box_between(corners: [f64; 4]) -> Option<[f64; 4]> {
+    if !all_finite(&corners) {
+        return None;
+    }
+    let [x0, y0, x1, y1] = corners.map(crate::write::written_real);
+    let [left, bottom, right, top] = [x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)];
+    let has_area = right > left && top > bottom && all_finite(&[right - left, top - bottom]);
+    has_area.then_some([left, bottom, right, top])
+}
+
 /// 11.6.4.4's range for an alpha constant.
 ///
 /// Refused rather than clamped. A caller that asks for 1.5 has made an
@@ -2361,6 +2443,27 @@ struct Composite {
     codes: Codes,
 }
 
+/// The names a document or a page has for its fonts: every one of them among
+/// its resources, and those of composite fonts.
+type FontNames<'a> = (&'a mut ResourceSet, &'a mut BTreeMap<Vec<u8>, Composite>);
+
+/// Has `resource` stand for `font` in `names`, whatever font it stood for: for
+/// a composite font, with the code each of its glyphs is drawn by.
+fn name_font(names: FontNames<'_>, resource: &[u8], font: ObjRef, composite: Option<Codes>) {
+    let (resources, composites) = names;
+    let resource = resource.to_vec();
+    match composite {
+        Some(codes) => {
+            let font = font.num;
+            composites.insert(resource.clone(), Composite { font, codes });
+        }
+        None => {
+            composites.remove(&resource);
+        }
+    }
+    resources.fonts.push((resource, font));
+}
+
 /// Why a font program was embedded whole rather than cut down.
 ///
 /// Not an error: the whole face is larger and correct, which is the right way
@@ -2705,6 +2808,11 @@ pub struct PageBuilder {
     /// order: what they show is read from there as the page is pushed, since
     /// nothing else records it.
     raw_spans: Vec<std::ops::Range<usize>>,
+    /// `/MediaBox`, where it is not `[0 0 width height]`. See
+    /// [`PageBuilder::set_media_box`].
+    media_box: Option<[f64; 4]>,
+    /// `/Rotate`, from 0 to 270. See [`PageBuilder::set_rotation`].
+    rotation: i64,
     /// `/CropBox`, when the caller stated one. See [`PageBuilder::set_crop_box`].
     crop_box: Option<[f64; 4]>,
     /// `/BleedBox`, likewise.
@@ -3541,6 +3649,34 @@ pub fn is_language_tag(text: &str) -> bool {
 }
 
 impl PageBuilder {
+    /// Sets `/MediaBox` (7.7.3.3) to the box between two opposite corners, in
+    /// either order (7.9.5), in place of the `[0 0 width height]` the page was
+    /// begun with: a page whose lower-left corner is not the origin.
+    ///
+    /// Returns false, changing nothing, for a corner that is no finite number
+    /// and for a box with no area, as the file would state it.
+    pub fn set_media_box(&mut self, x0: f64, y0: f64, x1: f64, y1: f64) -> bool {
+        let corners = box_between([x0, y0, x1, y1]);
+        if corners.is_some() {
+            self.media_box = corners;
+        }
+        corners.is_some()
+    }
+
+    /// Turns the page clockwise by `degrees` where it is shown or printed
+    /// (`/Rotate`, 7.7.3.3): a multiple of 90, of which the page keeps the
+    /// quarter turns past whole ones. What is drawn on it is drawn in the same
+    /// coordinates whatever it is turned by.
+    ///
+    /// Returns false, changing nothing, for any other number of degrees.
+    pub fn set_rotation(&mut self, degrees: i64) -> bool {
+        if degrees % 90 != 0 {
+            return false;
+        }
+        self.rotation = degrees.rem_euclid(360);
+        true
+    }
+
     /// Sets `/CropBox`, as `[x0 y0 x1 y1]` in points from the bottom-left.
     ///
     /// 7.7.3.3: the region a viewer displays, defaulting to `/MediaBox` when
@@ -6390,6 +6526,13 @@ impl DocumentBuilder {
         if self.refuses_unembedded_font(resource) {
             return false;
         }
+        let font = self.base_font(base_font);
+        self.name_font(resource, font, None);
+        true
+    }
+
+    /// [`DocumentBuilder::add_base_font`]'s font, which no name stands for yet.
+    fn base_font(&mut self, base_font: &[u8]) -> ObjRef {
         let r = self.allocate();
         let mut dict = Dict::new();
         dict.insert(Name::TYPE, Object::Name(self.names.intern(b"Font")));
@@ -6411,26 +6554,14 @@ impl DocumentBuilder {
             );
         }
         self.objects.insert(r.num, Object::Dict(dict));
-        self.name_font(resource, r, None);
-        true
+        r
     }
 
     /// Has `resource` stand for `font` from here on, whatever font it stood
     /// for: for a composite font, with the code each of its glyphs is drawn by.
     fn name_font(&mut self, resource: &[u8], font: ObjRef, composite: Option<Codes>) {
-        match composite {
-            Some(codes) => {
-                let held = Composite {
-                    font: font.num,
-                    codes,
-                };
-                self.composite.insert(resource.to_vec(), held);
-            }
-            None => {
-                self.composite.remove(resource);
-            }
-        }
-        self.resources.fonts.push((resource.to_vec(), font));
+        let names = (&mut self.resources, &mut self.composite);
+        name_font(names, resource, font, composite);
     }
 
     /// A name that stands for `font`, which was registered as `resource`: that
@@ -6604,9 +6735,22 @@ impl DocumentBuilder {
         base_font: &[u8],
         program: Vec<u8>,
     ) -> bool {
-        if FontProgram::parse(&program).is_none() {
+        let Some(font) = self.embed_font(resource, base_font, program) else {
             return false;
-        }
+        };
+        self.name_font(resource, font, None);
+        true
+    }
+
+    /// The simple font [`DocumentBuilder::register_embedded_font`] registers,
+    /// which no name stands for yet: `resource` is what a report calls it.
+    fn embed_font(
+        &mut self,
+        resource: &[u8],
+        base_font: &[u8],
+        program: Vec<u8>,
+    ) -> Option<ObjRef> {
+        FontProgram::parse(&program)?;
 
         // Object numbers are reserved now, so page resources can name the
         // font; nothing is written until `finish`, because the subset depends
@@ -6623,8 +6767,7 @@ impl DocumentBuilder {
             descriptor_ref,
             font_ref,
         });
-        self.name_font(resource, font_ref, None);
-        true
+        Some(font_ref)
     }
 
     /// Registers a **composite** font, embedding its program (9.7).
@@ -6786,13 +6929,27 @@ impl DocumentBuilder {
         program: Arc<[u8]>,
         text: bool,
     ) -> bool {
-        // The codes are worked out now, from the charset, so that a page —
-        // which never sees the program — writes the CID a glyph answers to
-        // rather than its index. Until October 2026 a CID-keyed CFF was
-        // refused here instead, because the index was all a page could write.
-        let Some(codes) = FontProgram::parse(&program).and_then(|kind| kind.codes()) else {
+        let Some((font, codes)) = self.embed_cid_font(resource, base_font, program, text) else {
             return false;
         };
+        self.name_font(resource, font, Some(codes));
+        true
+    }
+
+    /// The composite font [`DocumentBuilder::register_cid_font`] registers,
+    /// which no name stands for yet, and the codes that draw its glyphs:
+    /// `resource` is what a report calls it.
+    fn embed_cid_font(
+        &mut self,
+        resource: &[u8],
+        base_font: &[u8],
+        program: Arc<[u8]>,
+        text: bool,
+    ) -> Option<(ObjRef, Codes)> {
+        // The codes are worked out now, from the charset, so that a page —
+        // which never sees the program — writes the CID a glyph answers to
+        // rather than its index.
+        let codes = FontProgram::parse(&program)?.codes()?;
 
         let file_ref = self.allocate();
         let descriptor_ref = self.allocate();
@@ -6812,8 +6969,7 @@ impl DocumentBuilder {
             to_unicode_ref,
             text,
         });
-        self.name_font(resource, font_ref, Some(codes));
-        true
+        Some((font_ref, codes))
     }
 
     /// The text `/ToUnicode` gives glyph `id` of `font`, a registered
@@ -9181,14 +9337,28 @@ impl DocumentBuilder {
     /// Returns false when the data does not describe an image of the size it
     /// claims, rather than writing a stream a reader would choke on.
     pub fn add_image(&mut self, resource: &[u8], image: &ImageData<'_>) -> bool {
+        let Some(image) = self.embed_image(image) else {
+            return false;
+        };
+        self.resources.images.push((resource.to_vec(), image));
+        true
+    }
+
+    /// What of the document's profile has it refuse `image`.
+    fn image_refusal(&self, image: &ImageData<'_>) -> Option<ArchivalRefusal> {
         // 6.2.3.3 again, on the other surface a device colour reaches a page
         // through: an image's samples are values in a colour space just as an
         // `rg` operator's operands are.
-        if let Some(space) = image_device_space(image) {
-            if !DocumentBuilder::admits_device_space(self.profile.as_ref(), space) {
-                self.refuse(ArchivalRefusal::DeviceColour { space });
-                return false;
-            }
+        let space = image_device_space(image)?;
+        let admitted = DocumentBuilder::admits_device_space(self.profile.as_ref(), space);
+        (!admitted).then_some(ArchivalRefusal::DeviceColour { space })
+    }
+
+    /// [`DocumentBuilder::add_image`]'s image, which no name stands for yet.
+    fn embed_image(&mut self, image: &ImageData<'_>) -> Option<ObjRef> {
+        if let Some(refusal) = self.image_refusal(image) {
+            self.refuse(refusal);
+            return None;
         }
         let r = self.allocate();
         let mut dict = Dict::new();
@@ -9203,9 +9373,7 @@ impl DocumentBuilder {
                 // The dimensions live in the JPEG's own SOF marker and must
                 // agree with /Width and /Height, so they are read out of it
                 // rather than taken on trust.
-                let Some((width, height, components)) = jpeg_shape(bytes) else {
-                    return false;
-                };
+                let (width, height, components) = jpeg_shape(bytes)?;
                 dict.insert(self.names.intern(b"Width"), Object::Int(i64::from(width)));
                 dict.insert(self.names.intern(b"Height"), Object::Int(i64::from(height)));
                 dict.insert(self.names.intern(b"BitsPerComponent"), Object::Int(8));
@@ -9239,7 +9407,7 @@ impl DocumentBuilder {
                     .saturating_mul(*height as usize)
                     .saturating_mul(n);
                 if *width == 0 || *height == 0 || data.len() < expected {
-                    return false;
+                    return None;
                 }
                 dict.insert(self.names.intern(b"Width"), Object::Int(i64::from(*width)));
                 dict.insert(
@@ -9257,17 +9425,11 @@ impl DocumentBuilder {
                 );
                 data.get(..expected).unwrap_or(data).to_vec()
             }
-            ImageData::Compressed(image) => {
-                let Some(data) = self.compressed_image(&mut dict, image) else {
-                    return false;
-                };
-                data
-            }
+            ImageData::Compressed(image) => self.compressed_image(&mut dict, image)?,
         };
 
         self.objects.insert_stream(r.num, StreamData { dict, data });
-        self.resources.images.push((resource.to_vec(), r));
-        true
+        Some(r)
     }
 
     /// Stops later pages from inheriting the images registered so far.
@@ -9301,72 +9463,10 @@ impl DocumentBuilder {
         dict: &mut Dict,
         image: &CompressedImage<'_>,
     ) -> Option<Vec<u8>> {
-        if image.width == 0 || image.height == 0 || image.data.is_empty() {
+        if !image.holds_together() {
             return None;
         }
-        if !is_legal_depth(image.bits_per_component) {
-            return None;
-        }
-        let components = image.color_space.components();
-        if !filter_describes(
-            image.filter,
-            components,
-            image.bits_per_component,
-            image.width,
-        ) {
-            return None;
-        }
-
-        // 8.6.6.3: `/hival` is at most 255, and every index the samples can
-        // name has to be one the table holds — so a 4-bit indexed image may
-        // carry sixteen entries and a 1-bit one may carry two.
-        let mut entries = 0usize;
-        if let ImageColorSpace::Indexed { base, lookup } = image.color_space {
-            let per = base.components() as usize;
-            if lookup.is_empty() || lookup.len() % per != 0 {
-                return None;
-            }
-            entries = lookup.len() / per;
-            if image.bits_per_component > 8 || entries > 1usize << image.bits_per_component {
-                return None;
-            }
-        }
-
-        // Table 89: a `/JPXDecode` image states neither its depth nor its
-        // space, so a colour-key mask would be ranges over samples of a width
-        // the dictionary does not say. Refused rather than written.
         let jpx = image.filter == Some(ImageFilter::Jpx);
-        if jpx && image.color_key_mask.is_some() {
-            return None;
-        }
-
-        if let Some(ranges) = image.color_key_mask {
-            // 8.9.6.4: 2 x n integers, "each in the range 0 to
-            // 2^BitsPerComponent - 1", and a min above its max names an empty
-            // range that would mask nothing while looking as though it did.
-            if ranges.len() != components as usize {
-                return None;
-            }
-            let ceiling = max_sample(image.bits_per_component);
-            if ranges.iter().any(|&(lo, hi)| lo > hi || hi > ceiling) {
-                return None;
-            }
-        }
-
-        if let Some(mask) = &image.soft_mask {
-            if mask.width == 0 || mask.height == 0 || mask.data.is_empty() {
-                return None;
-            }
-            if !is_legal_depth(mask.bits_per_component) {
-                return None;
-            }
-            // A soft mask is one-component `/DeviceGray`, so its own predictor
-            // parameters are checked against that rather than against the
-            // image's.
-            if !filter_describes(mask.filter, 1, mask.bits_per_component, mask.width) {
-                return None;
-            }
-        }
 
         dict.insert(
             self.names.intern(b"Width"),
@@ -9457,7 +9557,7 @@ impl DocumentBuilder {
                 Object::Name(self.names.intern(b"Indexed")),
                 Object::Name(self.names.intern(base.pdf_name())),
                 // Checked above to be at least one, so this cannot wrap.
-                Object::Int(entries as i64 - 1),
+                Object::Int((lookup.len() / base.components() as usize) as i64 - 1),
                 // A hex string rather than a literal: a palette is arbitrary
                 // bytes, and hex needs no escaping decisions at all.
                 Object::String(PdfString::hex(lookup.to_vec())),
@@ -9661,6 +9761,8 @@ impl DocumentBuilder {
             used: BTreeMap::new(),
             drawn: BTreeMap::new(),
             raw_spans: Vec::new(),
+            media_box: None,
+            rotation: 0,
             crop_box: None,
             bleed_box: None,
             links: Vec::new(),
@@ -10433,15 +10535,16 @@ impl DocumentBuilder {
             let mut dict = Dict::new();
             dict.insert(Name::TYPE, Object::Name(self.names.intern(b"Page")));
             dict.insert(Name::PARENT, Object::Ref(pages_ref));
-            dict.insert(
-                Name::MEDIA_BOX,
-                Object::Array(vec![
+            let media_box = match page.media_box {
+                Some(corners) => corners.map(Object::Real).to_vec(),
+                None => vec![
                     Object::Int(0),
                     Object::Int(0),
                     Object::Real(page.width),
                     Object::Real(page.height),
-                ]),
-            );
+                ],
+            };
+            dict.insert(Name::MEDIA_BOX, Object::Array(media_box));
             // Written only when the caller stated one, and in 7.7.3.3's own
             // order after the media box, so a page's boxes read down the
             // dictionary the way the specification lists them.
@@ -10457,6 +10560,10 @@ impl DocumentBuilder {
                     name,
                     Object::Array(rect.iter().map(|v| Object::Real(*v)).collect()),
                 );
+            }
+            if page.rotation != 0 {
+                let rotate = self.names.intern(b"Rotate");
+                dict.insert(rotate, Object::Int(page.rotation));
             }
             dict.insert(Name::RESOURCES, Object::Dict(resources));
             dict.insert(Name::CONTENTS, Object::Ref(content_ref));
@@ -14815,6 +14922,49 @@ mod graphics_tests {
         let readings = builder.glyph_readings(b"Text.0", &glyphs).expect("a font");
         assert_eq!(readings[0].width, 800.0);
         assert_eq!(builder.cid_fonts.len(), 2, "no program is embedded again");
+    }
+
+    /// **A page has the box and the turn it is given**, as the file states
+    /// them: two opposite corners in either order and off the origin, and the
+    /// quarter turns past whole ones. What is no box in the numbers the file
+    /// would have, and what is no quarter turn, changes neither.
+    #[test]
+    fn a_page_has_the_box_and_the_turn_it_is_given() {
+        let mut builder = DocumentBuilder::new();
+        let mut page = builder.begin_page(10.0, 20.0);
+        assert!(page.set_media_box(70.0, 60.5, -50.0, -40.000_000_4));
+        assert!(page.set_rotation(-450));
+        for [x0, y0, x1, y1] in [
+            [0.0, 0.0, 0.0, 9.0],
+            [0.0, 9.0, 9.0, 9.0],
+            [0.0, 0.0, 0.000_000_1, 9.0],
+            [f64::NAN, 0.0, 9.0, 9.0],
+            [0.0, 0.0, f64::INFINITY, 9.0],
+            [-f64::MAX, 0.0, f64::MAX, 9.0],
+        ] {
+            assert!(!page.set_media_box(x0, y0, x1, y1), "{x0} {y0} {x1} {y1}");
+        }
+        for degrees in [1, 45, -91, i64::MAX] {
+            assert!(!page.set_rotation(degrees), "{degrees}");
+        }
+        builder.push_page(page);
+        builder.add_page(10.0, 20.0, |_| {});
+        let doc = crate::written_support::authored("a box and a turn", builder.finish());
+        let pages = crate::pages::collect(&doc);
+        let held: Vec<_> = pages
+            .iter()
+            .map(|page| {
+                let held = page.media_box;
+                ([held.x0, held.y0, held.x1, held.y1], page.rotation)
+            })
+            .collect();
+        assert_eq!(
+            held,
+            [
+                ([-50.0, -40.0, 70.0, 60.5], 270),
+                ([0.0, 0.0, 10.0, 20.0], 0)
+            ]
+        );
     }
 
     /// **Symbol and ZapfDingbats keep the encodings they are built with**: a

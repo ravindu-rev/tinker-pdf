@@ -1,0 +1,9 @@
+% Three pages: a box, a line on a turned page whose origin is inside it, and an empty one.
+%@media 0 0 90 60
+%@page
+q 1 0 0 rg 10 10 30 20 re f Q
+%@page
+%@rotate 90
+%@media -10 50 50 -10
+0 0 1 RG 2 w [3 1] 0 d 5 5 m 40 20 l 10 20 30 40 45 45 c S
+%@page

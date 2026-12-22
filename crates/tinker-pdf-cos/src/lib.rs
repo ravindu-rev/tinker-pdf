@@ -89,7 +89,9 @@ pub mod xref;
 // The three-tier stream API lives on `CosDocument`, and the scanner, the slot
 // store and the object-stream cache are implementation of the ladder rather
 // than surface for callers.
+mod build_text;
 mod copy;
+mod image_file;
 mod objstm;
 mod on_page;
 mod operators;
@@ -113,6 +115,7 @@ pub use build::{
     TableScope, Tag, Target, TextPiece, TilingPattern, TilingType, TransparencyGroup,
     MATHML_NAMESPACE, PDF_1_7_NAMESPACE, PDF_2_0_NAMESPACE, QUARTER_ARC, STANDARD_STRUCTURE_TYPES,
 };
+pub use build_text::{ContentTextError, ContentTextProblem};
 // `calc::keystroke` and `calc::validate` are deliberately *not* re-exported
 // here: this root already has a `validate`, which is the strict structural
 // validator, and a second meaning of that word at the same path would be

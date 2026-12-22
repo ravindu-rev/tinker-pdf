@@ -1,0 +1,5 @@
+%@media 0 0 40 40
+q 30 0 0 30 5 5 cm
+BI /W 2 /H 2 /BPC 8 /CS /G /F /AHx %@rotate 180
+ID 00 80 C0 FF >
+EI Q

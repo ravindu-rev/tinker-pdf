@@ -1,0 +1,23 @@
+% An image file of each format a document can hold a picture of, a pixel two
+% points wide and high. The fourth is partly transparent, and shows what is
+% drawn before it.
+
+%@media 0 0 340 260
+%@image /Png (../../crates/tinker-pdf/tests/cbz/source/page1.png)
+%@image /Jpeg (../../crates/tinker-pdf/tests/cbz/source/page3.jpg)
+%@image /Gif (../../crates/tinker-pdf-filters/tests/images/gif/pillow-interlaced-40x24.gif)
+%@image /Webp (../../crates/tinker-pdf-filters/tests/images/webp/pillow-lossless-rgba-m6-96x64.webp)
+%@image /Bmp (../../crates/tinker-pdf-filters/tests/images/bmp/pillow-palette-13x7.bmp)
+%@image /Tiff (../../crates/tinker-pdf-filters/tests/images/tiff/tifffile-cmyk-deflate-13x7.tif)
+%@image /Jpx (../../crates/tinker-pdf-filters/tests/jpx/c1-2.jp2)
+%@image /Jxr (../../crates/tinker-pdf-filters/tests/jxr/bgra32.jxr)
+
+q 0.9 g 0 0 340 260 re f Q
+q 120 0 0 160 10 90 cm /Png Do Q
+q 96 0 0 192 140 60 cm /Jpeg Do Q
+q 80 0 0 48 250 200 cm /Gif Do Q
+q 192 0 0 128 40 10 cm /Webp Do Q
+q 26 0 0 14 250 170 cm /Bmp Do Q
+q 26 0 0 14 290 170 cm /Tiff Do Q
+q 64 0 0 48 250 110 cm /Jpx Do Q
+q 96 0 0 64 240 10 cm /Jxr Do Q

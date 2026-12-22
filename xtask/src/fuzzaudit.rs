@@ -201,6 +201,10 @@ const UNSIGNED: &[(&str, &str)] = &[
         "a structured generator: the body chooses a page's operators, resources and render",
     ),
     (
+        "content_text",
+        "operators and comments as they are typed, which have no header",
+    ),
+    (
         "content_tokenizer",
         "a content stream is unframed operator text",
     ),

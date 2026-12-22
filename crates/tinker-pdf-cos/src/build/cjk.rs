@@ -396,15 +396,25 @@ impl DocumentBuilder {
         if self.refuses_unembedded_font(&resource) {
             return None;
         }
-        let font_ref = self.allocate();
+        let font_ref = self.held_cjk(font, &resource);
         self.name_font(&resource, font_ref, None);
+        Some(resource)
+    }
+
+    /// The one font of the document that `font` is, registered now where none
+    /// is yet: `resource` is then the name it is found under again.
+    pub(super) fn held_cjk(&mut self, font: &CjkFont, resource: &[u8]) -> ObjRef {
+        if let Some(held) = self.cjk_fonts.iter().find(|held| held.font == *font) {
+            return held.font_ref;
+        }
+        let font_ref = self.allocate();
         self.cjk_fonts.push(RegisteredCjk {
             font: font.clone(),
-            resource: resource.clone(),
+            resource: resource.to_vec(),
             font_ref,
             drawn: BTreeMap::new(),
         });
-        Some(resource)
+        font_ref
     }
 
     /// Where the CJK font `resource` stands for is held.

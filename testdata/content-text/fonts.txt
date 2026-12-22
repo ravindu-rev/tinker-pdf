@@ -1,0 +1,32 @@
+% Text in fonts of the three kinds a content stream names by itself: a face out
+% of a file, shown by characters or by its glyphs' numbers, and a standard font
+% the document does not hold. What a string shows is what its bytes say in the
+% font's own encoding, so an accented letter is written as an escape.
+
+%@media 0 0 300 200
+%@font /Serif (../../crates/tinker-pdf-font/data/liberation/LiberationSerif-Regular.ttf)
+%@font /Slant (../../crates/tinker-pdf-font/data/liberation/LiberationSans-BoldItalic.ttf) 0 /WinAnsiEncoding
+%@font /Glyphs (../../crates/tinker-pdf-font/data/liberation/LiberationMono-Regular.ttf) /Identity-H
+%@font /Packed (../../crates/tinker-pdf-font/tests/woff/synthetic-2.woff2) /Identity-H
+%@font /Own /Helvetica
+
+%@page
+BT
+/Serif 24 Tf
+20 160 Td (Serifs \(and a caf\351\)) Tj
+/Slant 18 Tf
+0 -30 Td (leaning over) Tj
+/Own 18 Tf
+0 -30 Td (AAA) Tj
+% A glyph's number does not say what the glyph stands for, so the page does.
+/Glyphs 18 Tf
+0 -30 Td /Span <</ActualText (Test)>> BDC <0037004800560057> Tj EMC
+/Packed 40 Tf
+0 -40 Td /Span <</ActualText (boxes)>> BDC <002100220100> Tj EMC
+ET
+
+% The names are the same on the next page, but for the one said anew.
+%@page
+%@font /Own (../../crates/tinker-pdf-font/data/liberation/LiberationSerif-Italic.ttf)
+BT /Own 30 Tf 20 100 Td (another face) Tj ET
+q 1 0 0 rg BT /Serif 30 Tf 20 50 Td (and an old one) Tj ET Q

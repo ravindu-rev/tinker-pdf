@@ -3,10 +3,10 @@
 `DocumentBuilder` is a thin authoring layer over the [writer](writing.md):
 pages, content, fonts, images, graphics state, patterns, shadings, links,
 metadata and an outline. Its own methods do no layout: they place what a
-caller already positioned. The facade composes over it, a line of text in any
-script and a box of them (*Shaped text*, below), and a whole document from
-HTML. The container formats use it: a CBZ, XPS or EPUB becomes a PDF through
-exactly
+caller already positioned, or the operators of a page written as text (*Pages
+from text*, below). The facade composes over it: a line of text in any script
+and a box of them (*Shaped text*), and a whole document from HTML. The
+container formats use it: a CBZ, XPS or EPUB becomes a PDF through exactly
 this API, which is why it carries what those formats needed (CID fonts,
 ExtGStates, patterns, links, outlines) and nothing speculative.
 
@@ -48,6 +48,8 @@ text, a container past the nesting cap — first in the report as
 **Pages.** `add_page(width, height, |page| ...)` hands a `PageBuilder` to a
 closure; the page's `/MediaBox` is the given size, and `set_crop_box` /
 `set_bleed_box` add the two 14.11.2 boxes a fixed-layout source may state.
+`set_media_box` states a media box whose corner is not at the origin, and
+`set_rotation` the quarter turns a page is shown at (7.7.3.3).
 Content is emitted as operators into the page's stream in the order the
 closure calls are made.
 
@@ -508,6 +510,81 @@ Its values and the outline's titles are text strings, written by
 text, UTF-16BE where it does not, and UTF-8 instead of UTF-16BE in a
 document made with `DocumentBuilder::with_version(2, 0)` or later.
 
+**Pages from text.** `add_content_text(text, files)` adds pages that are
+written as text: the operators of a page's content (7.8.2) as they are typed,
+and in comments what a page has beside them. A comment that begins with `%@` is
+a directive; any other is part of the page's content, as the operators are.
+
+```text
+%@media 0 0 595 842
+%@font /Body (Serif.ttf)
+
+%@page
+BT /Body 12 Tf 72 720 Td (The first page.) Tj ET
+
+%@page
+%@rotate 90
+%@image /Photo (photo.jpg)
+q 300 0 0 200 72 500 cm /Photo Do Q
+```
+
+| Directive | What it says |
+| --- | --- |
+| `%@page` | A page begins here |
+| `%@media 0 0 595 842` | The media box, by two opposite corners (7.9.5) |
+| `%@rotate 90` | The degrees the page is turned by when it is shown, a multiple of 90 |
+| `%@font /F1 /Helvetica` | `F1` is one of the standard 14 fonts (9.6.2.2), which the document names and does not hold |
+| `%@font /F2 (Serif.ttf)` | `F2` is the face in the file, embedded and shown by characters: a byte of a string is one in `WinAnsiEncoding` |
+| `%@font /F3 (Serif.ttf) /Identity-H` | The face shown by its glyphs' numbers, two bytes each (9.7.5.2) |
+| `%@cjk /F4 /Ryumin-Light /Japan1 6 /Serif` | A Chinese, Japanese or Korean font the document names, as `CjkFont` does: its name; its collection, `/GB1`, `/CNS1`, `/Japan1` or `/Korea1`; the collection's supplement; and `/Serif` where it has serifs. A string is the text in UTF-16, the high byte first |
+| `%@image /Im1 (photo.jpg)` | `Im1` is the picture in the file |
+
+- **Where a directive stands.** Wherever a comment can (7.2.4): on a line of its
+  own, after an operator, or between two operands, and not in a string or an
+  inline image's data. Its arguments are objects as content has them, on the
+  rest of its line or up to another `%`. A file's name is a string of UTF-8.
+  After a font's file may stand the number of a face in it, from 0, for a
+  collection, and `/WinAnsiEncoding`, which is what is taken where no encoding
+  is said.
+- **How long it holds.** For the whole of the page it stands on, before it as
+  well as after, and for every page that follows until another says it anew;
+  what is said before the first `%@page` holds for all of them. One page is told
+  each thing once. A text that draws something before any `%@page` begins its
+  first page there, and that page has everything from the text's start. No media
+  box is assumed.
+- **The files.** `files` gives the bytes of a file by the name the text has for
+  it, or says why it cannot, so which files a text may name is the caller's to
+  decide. A font is in any container `TextFont` reads, or a Type 1 program,
+  which is embedded as the CFF it makes ([fonts](fonts.md)); one that varies is
+  at its default, and the glyphs of a CID-keyed one go by their CIDs. A picture
+  is known by its first bytes: JPEG and JPEG 2000, which go in as they are, PNG,
+  GIF, WebP, BMP, TIFF or JPEG XR, and one with an opacity of its own keeps it.
+  The document has each font and picture once, however many names a text gives
+  it, and none that no page shows.
+- **The names.** A text's names are its own: each stands for what the text says
+  on the text's pages, over anything the document has under that name, and for
+  nothing on a page added after. A name the text does not give is the
+  document's: a form, a pattern, a graphics state or a layer registered before
+  can be drawn with as in any other page.
+- **What a page is.** What the same content gives through `PageBuilder::raw`: an
+  embedded font keeps what the strings show and states their widths. The number
+  of a glyph says nothing of the characters it stands for, and a page says them
+  as `/Span <</ActualText (fi)>> BDC <00C5> Tj EMC` (14.9.4).
+- **A slip is an error**, a `ContentTextError` that names its line and what is
+  wrong there (`ContentTextProblem`): a directive there is none of, or with
+  other arguments than it takes; an operator there is none of outside
+  `BX … EX` (7.8.2), or with other operands; a string or an array that does not
+  end; a `q`, `BT`, `BMC`, `BDC` or `BX` that is not ended on its page, and an
+  end that nothing began; an inline image that is not one; a resource nobody
+  gives, and more of a kind on one page than the 4096 a dictionary is read to;
+  and a file that cannot be read, is no font or picture, or is a damaged one. A
+  reader passes over each of these or mends it, which would be a page with
+  something missing and no word of it. A font or a picture the builder refuses
+  under an archival profile is refused here with the same `ArchivalRefusal`,
+  which `refusals()` has too. All of it is found before anything of the text is
+  in the document, which a refused text leaves as it was. The order the
+  operators may come in (8.2, Figure 9) is not among what is checked.
+
 **Version.** `DocumentBuilder::new()` declares 1.7; `with_version(major,
 minor)` declares another, fixed at construction because text is encoded for
 it as it arrives; an archival profile declares its part's version instead.
@@ -604,6 +681,17 @@ while let Some(at) = from {
     b.push_page(page);
     from = filled.overflow();
 }
+let pdf = b.finish();
+```
+
+Pages written as text, with the files they name beside them:
+
+```rust
+use tinker_pdf::DocumentBuilder;
+
+let mut b = DocumentBuilder::new();
+let text = std::fs::read("letters/first.txt")?;
+let pages = b.add_content_text(&text, |file| std::fs::read(Path::new("letters").join(file)))?;
 let pdf = b.finish();
 ```
 
@@ -761,6 +849,17 @@ outside any `/AF` sequence, and the call answers `false`
   hold the named font to its collection: the supplements it can have, which
   characters each holds, the widths its glyphs are drawn in, and when it says
   what its codes read as.
+- `crates/tinker-pdf/tests/build_text.rs` makes the documents of
+  `testdata/content-text/`, and the same pages through the builder's own calls,
+  and holds each to its twin pixel for pixel and word for word
+  (`annotated_text_renders_as_its_builder_twin`): lines, shapes and clips, a
+  page that is turned and one whose corner is not at the origin, embedded faces
+  by characters and by glyph numbers, a standard font, a font of each CJK
+  collection, and a picture of each format.
+  `crates/tinker-pdf-cos/tests/build_text.rs` holds a text to the bytes its twin
+  makes, each directive to the pages it holds for, a font or a picture with
+  several names to one object, a text's names to its own pages, every slip to
+  its line and its words, and a refused text to leaving nothing behind.
 - `crates/tinker-pdf-cos/tests/drawing_helpers.rs` reads the operators of the
   page each helper is drawn on and holds them to the shape's points worked out
   in closed form (`each_helper_draws_its_geometry`), holds every arc's curves

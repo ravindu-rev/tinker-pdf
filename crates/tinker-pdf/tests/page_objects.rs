@@ -592,6 +592,7 @@ fn committed_documents() -> Vec<(String, Document)> {
         .iter()
         .flat_map(|directory| std::fs::read_dir(format!("{root}{directory}")).expect("committed"))
         .map(|entry| entry.expect("an entry").path())
+        .filter(|path| path.is_file())
         .collect();
     paths.sort();
     paths

@@ -1,0 +1,5 @@
+%@media 0 0 100 60
+%@image /Photo (photo.jpg)
+%@image /Plan (plan.gif)
+q 40 0 0 40 5 10 cm /Photo Do Q
+q 39 0 0 21 50 20 cm /Plan Do Q

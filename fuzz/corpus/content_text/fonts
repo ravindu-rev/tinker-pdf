@@ -1,0 +1,6 @@
+%@media 0 0 200 90
+%@font /Codes (face.ttf)
+%@font /Glyphs (face.ttf) 0 /Identity-H
+%@font /Own /Helvetica-Bold
+BT /Codes 20 Tf 10 60 Td (A caf\351) Tj /Glyphs 20 Tf 0 -25 Td <002100220100> Tj
+/Own 20 Tf 0 -25 Td [(A) -80 (V)] TJ ET

@@ -4940,6 +4940,41 @@ fn fuzz_paths() -> Vec<FuzzPath> {
             ],
         ),
         path(
+            "content_text",
+            vec![
+                buffer(
+                    Input,
+                    PARSED,
+                    1,
+                    "the text's tokens, directives and names, and after them those of the \
+                     pages' content, each made a text again",
+                ),
+                Buffer {
+                    held: Input,
+                    unit: std::mem::size_of::<tinker_pdf::PageBuilder>() as u128,
+                    per: 7,
+                    copies: 1,
+                    what: "the pages begun, one for each `%@page` and the end of its line",
+                },
+                Buffer {
+                    held: Input,
+                    unit: 12 * PARSED,
+                    per: 7,
+                    copies: 1,
+                    what: "the objects of those pages, as the document is written of them and \
+                           then as it is opened: a page's dictionary and its content's have \
+                           twelve values between them, the four numbers of its box among them",
+                },
+                Buffer {
+                    held: Input,
+                    unit: 256,
+                    per: 7,
+                    copies: 1,
+                    what: "the document, some two hundred bytes a page (estimate)",
+                },
+            ],
+        ),
+        path(
             "content_tokenizer",
             vec![buffer(Input, 2, 1, "one token, a string at most the input")],
         ),

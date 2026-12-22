@@ -113,6 +113,11 @@ impl<'a> Operators<'a> {
 /// skip that disagreed would count operators inside the image's data that the
 /// page does not run.
 pub(crate) fn inline_image_end(rest: &[u8]) -> usize {
+    inline_image_close(rest).unwrap_or(rest.len())
+}
+
+/// [`inline_image_end`], where there is an `EI`.
+pub(crate) fn inline_image_close(rest: &[u8]) -> Option<usize> {
     let mut i = 0usize;
     while i + 1 < rest.len() {
         if rest.get(i) == Some(&b'E') && rest.get(i + 1) == Some(&b'I') {
@@ -124,12 +129,241 @@ pub(crate) fn inline_image_end(rest: &[u8]) -> usize {
                 .get(i + 2)
                 .is_none_or(|b| b.is_ascii_whitespace() || is_delimiter(*b));
             if before_ok && after_ok {
-                return i + 2;
+                return Some(i + 2);
             }
         }
         i += 1;
     }
-    rest.len()
+    None
+}
+
+/// What an operator takes before it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Takes {
+    /// Nothing.
+    Nothing,
+    /// So many numbers.
+    Numbers(usize),
+    /// A colour's components, however many its space has.
+    Components,
+    /// A colour's components, a pattern's name, or the first and then the
+    /// second.
+    ComponentsOrPattern,
+    /// A name.
+    Name,
+    /// A name and a number.
+    NameNumber,
+    /// A string.
+    String,
+    /// Two numbers and a string.
+    NumbersString,
+    /// An array of strings and numbers.
+    StringsArray,
+    /// An array of numbers, and a number.
+    NumbersArray,
+    /// A tag, and a property list: a dictionary, or the name of one.
+    Properties,
+}
+
+/// The operators a page's content is made of and what each takes (Annex A,
+/// and the clause it gives for each). `d0` and `d1` are a glyph procedure's
+/// alone (9.6.4), and `BI`, `ID` and `EI` are an inline image, whose operands
+/// lie inside it.
+const OPERATORS: [(&[u8], Takes); 68] = [
+    // Graphics state (8.4.4).
+    (b"q", Takes::Nothing),
+    (b"Q", Takes::Nothing),
+    (b"cm", Takes::Numbers(6)),
+    (b"w", Takes::Numbers(1)),
+    (b"J", Takes::Numbers(1)),
+    (b"j", Takes::Numbers(1)),
+    (b"M", Takes::Numbers(1)),
+    (b"d", Takes::NumbersArray),
+    (b"ri", Takes::Name),
+    (b"i", Takes::Numbers(1)),
+    (b"gs", Takes::Name),
+    // Paths (8.5.2, 8.5.3, 8.5.4).
+    (b"m", Takes::Numbers(2)),
+    (b"l", Takes::Numbers(2)),
+    (b"c", Takes::Numbers(6)),
+    (b"v", Takes::Numbers(4)),
+    (b"y", Takes::Numbers(4)),
+    (b"h", Takes::Nothing),
+    (b"re", Takes::Numbers(4)),
+    (b"S", Takes::Nothing),
+    (b"s", Takes::Nothing),
+    (b"f", Takes::Nothing),
+    (b"F", Takes::Nothing),
+    (b"f*", Takes::Nothing),
+    (b"B", Takes::Nothing),
+    (b"B*", Takes::Nothing),
+    (b"b", Takes::Nothing),
+    (b"b*", Takes::Nothing),
+    (b"n", Takes::Nothing),
+    (b"W", Takes::Nothing),
+    (b"W*", Takes::Nothing),
+    // Colour and shading (8.6.8, 8.7.4.2).
+    (b"CS", Takes::Name),
+    (b"cs", Takes::Name),
+    (b"SC", Takes::Components),
+    (b"sc", Takes::Components),
+    (b"SCN", Takes::ComponentsOrPattern),
+    (b"scn", Takes::ComponentsOrPattern),
+    (b"G", Takes::Numbers(1)),
+    (b"g", Takes::Numbers(1)),
+    (b"RG", Takes::Numbers(3)),
+    (b"rg", Takes::Numbers(3)),
+    (b"K", Takes::Numbers(4)),
+    (b"k", Takes::Numbers(4)),
+    (b"sh", Takes::Name),
+    // External objects (8.8).
+    (b"Do", Takes::Name),
+    // Text (9.3, 9.4).
+    (b"BT", Takes::Nothing),
+    (b"ET", Takes::Nothing),
+    (b"Tc", Takes::Numbers(1)),
+    (b"Tw", Takes::Numbers(1)),
+    (b"Tz", Takes::Numbers(1)),
+    (b"TL", Takes::Numbers(1)),
+    (b"Tf", Takes::NameNumber),
+    (b"Tr", Takes::Numbers(1)),
+    (b"Ts", Takes::Numbers(1)),
+    (b"Td", Takes::Numbers(2)),
+    (b"TD", Takes::Numbers(2)),
+    (b"Tm", Takes::Numbers(6)),
+    (b"T*", Takes::Nothing),
+    (b"Tj", Takes::String),
+    (b"TJ", Takes::StringsArray),
+    (b"'", Takes::String),
+    (b"\"", Takes::NumbersString),
+    // Marked content (14.6.1) and compatibility sections (7.8.2).
+    (b"MP", Takes::Name),
+    (b"DP", Takes::Properties),
+    (b"BMC", Takes::Name),
+    (b"BDC", Takes::Properties),
+    (b"EMC", Takes::Nothing),
+    (b"BX", Takes::Nothing),
+    (b"EX", Takes::Nothing),
+];
+
+impl Takes {
+    /// What `operator` takes; `None` for what is no operator of a page's
+    /// content.
+    pub(crate) fn of(operator: &[u8]) -> Option<Takes> {
+        let known = OPERATORS.iter().find(|(name, _)| *name == operator);
+        known.map(|(_, takes)| *takes)
+    }
+
+    /// Whether `operands` are that and nothing else.
+    pub(crate) fn admits(self, operands: &[Token]) -> bool {
+        let number = |token: &Token| matches!(token.kind, TokenKind::Int(_) | TokenKind::Real(_));
+        let name = |token: &Token| matches!(token.kind, TokenKind::Name(_));
+        let string = |token: &Token| matches!(token.kind, TokenKind::String(_));
+        match (self, operands) {
+            (Takes::Nothing, operands) => operands.is_empty(),
+            (Takes::Numbers(count), operands) => {
+                operands.len() == count && operands.iter().all(number)
+            }
+            (Takes::Components, operands) => !operands.is_empty() && operands.iter().all(number),
+            (Takes::ComponentsOrPattern, [components @ .., last]) => {
+                (number(last) || name(last)) && components.iter().all(number)
+            }
+            (Takes::Name, [only]) => name(only),
+            (Takes::NameNumber, [first, second]) => name(first) && number(second),
+            (Takes::String, [only]) => string(only),
+            (Takes::NumbersString, [first, second, last]) => {
+                number(first) && number(second) && string(last)
+            }
+            (Takes::StringsArray, operands) => {
+                array(operands).is_some_and(|items| items.iter().all(|i| string(i) || number(i)))
+            }
+            (Takes::NumbersArray, [dashes @ .., phase]) => {
+                number(phase) && array(dashes).is_some_and(|items| items.iter().all(number))
+            }
+            (Takes::Properties, [tag, list @ ..]) => {
+                name(tag) && (matches!(list, [only] if name(only)) || dictionary(list).is_some())
+            }
+            _ => false,
+        }
+    }
+
+    /// It in words.
+    pub(crate) fn words(self) -> &'static str {
+        match self {
+            Takes::Nothing => "no operand",
+            Takes::Numbers(1) => "a number",
+            Takes::Numbers(2) => "two numbers",
+            Takes::Numbers(3) => "three numbers",
+            Takes::Numbers(4) => "four numbers",
+            Takes::Numbers(_) => "six numbers",
+            Takes::Components => "a colour's components",
+            Takes::ComponentsOrPattern => "a colour's components or a pattern's name",
+            Takes::Name => "a name",
+            Takes::NameNumber => "a name and a number",
+            Takes::String => "a string",
+            Takes::NumbersString => "two numbers and a string",
+            Takes::StringsArray => "an array of strings and numbers",
+            Takes::NumbersArray => "an array of numbers and a number",
+            Takes::Properties => "a tag and a property list",
+        }
+    }
+}
+
+/// What is between the brackets where `tokens` are one array and no more.
+fn array(tokens: &[Token]) -> Option<&[Token]> {
+    let (first, rest) = tokens.split_first()?;
+    let (last, items) = rest.split_last()?;
+    (first.kind == TokenKind::ArrayOpen
+        && last.kind == TokenKind::ArrayClose
+        && past_value(tokens, 0) == tokens.len())
+    .then_some(items)
+}
+
+/// The entries where `tokens` are one dictionary and no more: each key, and
+/// the tokens of its value.
+pub(crate) fn dictionary(tokens: &[Token]) -> Option<Vec<(&[u8], &[Token])>> {
+    let (first, rest) = tokens.split_first()?;
+    let (last, items) = rest.split_last()?;
+    if first.kind != TokenKind::DictOpen || last.kind != TokenKind::DictClose {
+        return None;
+    }
+    entries(items)
+}
+
+/// The key and value pairs `tokens` are, and nothing else: a dictionary's
+/// content, or what stands between an inline image's `BI` and its `ID`.
+pub(crate) fn entries(tokens: &[Token]) -> Option<Vec<(&[u8], &[Token])>> {
+    let mut entries = Vec::new();
+    let mut at = 0;
+    while let Some(key) = tokens.get(at) {
+        let TokenKind::Name(key) = &key.kind else {
+            return None;
+        };
+        let end = past_value(tokens, at + 1);
+        let value = tokens.get(at + 1..end).filter(|value| closed(value))?;
+        entries.push((key.as_slice(), value));
+        at = end;
+    }
+    Some(entries)
+}
+
+/// Whether `value` is a value, and each bracket in it is closed by its own.
+fn closed(value: &[Token]) -> bool {
+    let mut open = Vec::new();
+    for token in value {
+        match token.kind {
+            TokenKind::ArrayOpen => open.push(TokenKind::ArrayClose),
+            TokenKind::DictOpen => open.push(TokenKind::DictClose),
+            TokenKind::ArrayClose | TokenKind::DictClose => {
+                if open.pop().as_ref() != Some(&token.kind) {
+                    return false;
+                }
+            }
+            TokenKind::ProcOpen | TokenKind::ProcClose | TokenKind::Unknown => return false,
+            _ => {}
+        }
+    }
+    open.is_empty() && !value.is_empty()
 }
 
 /// Something content opens and may leave open when it ends (7.8.2: a page's
@@ -331,6 +565,73 @@ mod tests {
         ];
         assert_eq!(read, expected.map(|(n, text)| (n, text.to_owned())));
         assert!(matches!(Operators::new(b"ID x").next(), Next::Lost));
+    }
+
+    /// **Each operator takes the operands its clause gives it**, no fewer, no
+    /// more and no others, whatever stands between them.
+    #[test]
+    fn an_operator_admits_what_it_takes() {
+        let admitted = |content: &str| {
+            let mut operators = Operators::new(content.as_bytes());
+            let Next::Operator(operator) = operators.next() else {
+                panic!("{content}: no operator");
+            };
+            Takes::of(operator.name).map(|takes| takes.admits(operators.operands()))
+        };
+        for content in [
+            "q",
+            "1 0 0 1 .5 -2 cm",
+            "[] 0 d",
+            "[3 2.5] 1 d",
+            "0.5 sc",
+            "0 0 0 1 SC",
+            "/P1 scn",
+            "1 0 /P1 SCN",
+            "/F1 12 Tf",
+            "(a) Tj",
+            "<0041> '",
+            "1 2 (a) \"",
+            "[(a) -20 <62>] TJ",
+            "[ % nothing (\n ] TJ",
+            "/Span BMC",
+            "/OC /Layer BDC",
+            "/Span << /Lang (en) /E [ << /K 1 >> true null ] >> DP",
+            "/Span << >> BDC",
+        ] {
+            assert_eq!(admitted(content), Some(true), "{content}");
+        }
+        for content in [
+            "1 q",
+            "1 0 0 1 0 cm",
+            "1 0 0 1 0 0 0 cm",
+            "(a) 0 0 1 0 0 cm",
+            "0 d",
+            "[(a)] 0 d",
+            "[3 2 0 d",
+            "[3] [2] 0 d",
+            "3 2] 0 d",
+            "sc",
+            "/P1 sc",
+            "/P1 1 scn",
+            "scn",
+            "12 /F1 Tf",
+            "[[(a)]] TJ",
+            "[/a] TJ",
+            "/Span BDC",
+            "/Span << /Lang >> BDC",
+            "/Span << (en) 1 >> BDC",
+            "/Span << /K [ >> BDC",
+            "/Span << /K << ] >> BDC",
+            "/Span /P1 /P2 BDC",
+            "[(a)] Tj",
+            "true gs",
+            "null Do",
+        ] {
+            assert_eq!(admitted(content), Some(false), "{content}");
+        }
+        for name in ["Tq", "BI", "d0", "d1", "QQ", "tj", "R*", ")"] {
+            assert_eq!(Takes::of(name.as_bytes()), None, "{name}");
+        }
     }
 
     /// What says nothing of where the content was stands byte for byte.

@@ -242,6 +242,12 @@ parser refuses or that carries no text reaches nothing past the carving; the
 corpus holds a seed for each construct of the syntax and for each hostile
 family.
 
+`content_text` is operators and comments as they are typed.
+`crates/tinker-pdf/tests/hostile_input.rs`'s
+`mutated_content_texts_are_pages_or_leave_nothing` holds **every** seed to
+being pages, and each seed cut at every byte and damaged to the run the target
+makes of it, whose file the test includes by path.
+
 `cff_charstrings`, `content_stream`, `cos_syntax`, `crypt`, `crypt_ciphers`,
 `css_structured`, `form_script`, `glyf_outlines`, `html_structured`,
 `jbig2_encode`, `jpx_codestream`, `layout`, `render_page`, `render_rewrite`,

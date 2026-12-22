@@ -34,6 +34,7 @@ pub mod cff2;
 pub mod cff_subset;
 pub mod cmap;
 pub mod colr;
+pub mod container;
 pub mod cpal;
 pub mod encoding;
 pub mod facts;

@@ -1,0 +1,16 @@
+% The same words in a font of each of the four collections of Chinese, Japanese
+% and Korean characters a reader draws without the document holding the font. A
+% string is the text in UTF-16, its high byte first.
+
+%@media 0 0 240 200
+%@cjk /China /STSong-Light /GB1 5 /Serif
+%@cjk /Taiwan /MSung-Light /CNS1 6 /Serif
+%@cjk /Japan /KozMinPr6N-Regular /Japan1 6 /Serif
+%@cjk /Korea /HYGothic-Medium /Korea1 2
+
+BT
+/China 40 Tf 20 150 Td <65E5672C> Tj
+/Taiwan 40 Tf 100 0 Td <65E5672C> Tj
+/Japan 40 Tf -100 -100 Td <65E5672C8A9E> Tj
+/Korea 40 Tf 120 0 Td <65E5672C> Tj
+ET

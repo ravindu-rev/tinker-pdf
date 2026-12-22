@@ -35,3 +35,14 @@ with this engine and asserts the ladder level, the validator's verdict, the
 field shapes and the skipped-widget report. Regenerate with
 `python testdata/form-fields.py testdata/form-fields.pdf`; the bytes are fixed,
 so a regeneration that changes them is a change to the aid.
+
+`content-text/` holds this repository's own texts that make documents, in the
+syntax of `docs/features/creation.md`, *Pages from text*: `shapes.txt` (lines,
+shapes, clips, an inline image, and pages with a rotation, with another corner
+and with nothing on them), `fonts.txt` (an embedded face by characters and by
+glyph numbers, a web font, a standard font), `cjk.txt` (a font of each of the
+four character collections) and `images.txt` (a picture of each format). They
+name the fonts and the pictures committed with the crates that read them, by
+paths relative to the text. `crates/tinker-pdf/tests/build_text.rs` draws each
+of them beside the same pages built through `DocumentBuilder`'s own calls, and
+the two change together.

@@ -1,0 +1,10 @@
+%@font /F /Courier
+%@media 0 0 60 30
+%@page
+BT /F 12 Tf 5 5 Td (one) Tj ET
+%@page
+%@font /F (face.ttf)
+%@media 0 0 30 60
+BT /F 12 Tf 5 5 Td (two) Tj ET
+%@page
+BT /F 12 Tf 5 5 Td (three) Tj ET
