@@ -1,4 +1,4 @@
-//! Brotli (RFC 7932), decompression only.
+//! Brotli (RFC 7932), read: `brotli_encode.rs` writes what this reads.
 //!
 //! Feature documentation: `docs/features/filters.md`.
 //!
@@ -62,16 +62,16 @@
 use crate::{Limits, Tail, Warning, Warnings};
 
 /// Appendix A's `DICT`, vendored verbatim (`THIRDPARTY.md`).
-const DICTIONARY: &[u8] = include_bytes!("../data/brotli/dictionary.bin");
+pub(crate) const DICTIONARY: &[u8] = include_bytes!("../data/brotli/dictionary.bin");
 
 /// §8: the bit-depth array that says how many words there are of each length.
-const NDBITS: [u8; 25] = [
+pub(crate) const NDBITS: [u8; 25] = [
     0, 0, 0, 0, 10, 10, 11, 11, 10, 10, 10, 10, 10, 9, 9, 8, 7, 7, 8, 7, 7, 6, 6, 5, 5,
 ];
 
 /// §8's `DOFFSET` recursion, evaluated once at first use rather than at
 /// compile time, as every table the codec crates derive is (P-19.1).
-static DOFFSET: std::sync::LazyLock<[u32; 25]> = std::sync::LazyLock::new(|| {
+pub(crate) static DOFFSET: std::sync::LazyLock<[u32; 25]> = std::sync::LazyLock::new(|| {
     let mut out = [0u32; 25];
     for length in 0..24usize {
         let words = if length < 4 {
@@ -88,6 +88,9 @@ static DOFFSET: std::sync::LazyLock<[u32; 25]> = std::sync::LazyLock::new(|| {
 /// The longest code any prefix code in this format may have (§3.5's
 /// `32768 >> code length` bookkeeping bottoms out at 15).
 const MAX_CODE_BITS: u32 = 15;
+/// The bits a prefix code's table is looked up by, at most: a code that long
+/// or shorter is one look, and few symbols have a longer one.
+const TABLE_BITS: u32 = 9;
 
 /// §4: the most extra bits a distance code has, under a window of §9.1's.
 const MAX_DISTANCE_BITS: u32 = 24;
@@ -100,8 +103,8 @@ const MAX_LARGE_DISTANCE_BITS: u32 = 62;
 const MAX_LARGE_DISTANCE: u128 = (1 << 63) - 4;
 
 /// §8: a static-dictionary copy length outside this range is invalid.
-const MIN_DICT_WORD: usize = 4;
-const MAX_DICT_WORD: usize = 24;
+pub(crate) const MIN_DICT_WORD: usize = 4;
+pub(crate) const MAX_DICT_WORD: usize = 24;
 
 /// Why a Brotli stream did not decode.
 ///
@@ -199,20 +202,19 @@ pub(crate) fn brotli_bytes(
 // ---- the bit reader ---------------------------------------------------------
 
 /// §1.5.1: elements are packed from the least significant bit of each byte
-/// upward, integers least-significant-bit first, prefix codes most-significant
-/// bit of the code first (which is what makes `read_bit` the natural unit for
-/// [`PrefixCode::decode`] and `read_bits` the natural unit for everything
-/// else).
-struct Bits<'a> {
+/// upward, integers least-significant-bit first and prefix codes
+/// most-significant bit of the code first.
+pub(crate) struct Bits<'a> {
     data: &'a [u8],
     /// Position in **bits** from the start of `data`.
     at: usize,
-    /// Reads made: each bit, each field and each byte of a run of bytes.
+    /// Reads made: each bit, each field, each symbol and each byte of a run
+    /// of bytes.
     reads: u64,
 }
 
 impl<'a> Bits<'a> {
-    fn new(data: &'a [u8]) -> Bits<'a> {
+    pub(crate) fn new(data: &'a [u8]) -> Bits<'a> {
         Bits {
             data,
             at: 0,
@@ -220,32 +222,43 @@ impl<'a> Bits<'a> {
         }
     }
 
-    fn read_bit(&mut self) -> Result<u32, BrotliError> {
+    /// The bits ahead, the first of them lowest: at least 57, with zeros past
+    /// the input's end.
+    fn ahead(&self) -> u64 {
+        let rest = self.data.get(self.at >> 3..).unwrap_or_default();
+        let word = match rest.first_chunk() {
+            Some(bytes) => u64::from_le_bytes(*bytes),
+            None => rest
+                .iter()
+                .rev()
+                .fold(0, |word, &byte| word << 8 | u64::from(byte)),
+        };
+        word >> (self.at & 7)
+    }
+
+    /// Reads the next `n` of the bits [`Bits::ahead`] shows, if the input has
+    /// them all.
+    fn take(&mut self, n: u32) -> Result<(), BrotliError> {
         self.reads = self.reads.saturating_add(1);
-        let byte = *self.data.get(self.at >> 3).ok_or(BrotliError::Truncated)?;
-        let bit = (byte >> (self.at & 7)) & 1;
-        self.at += 1;
-        Ok(u32::from(bit))
+        let to = self.at + n as usize;
+        if to.div_ceil(8) > self.data.len() {
+            return Err(BrotliError::Truncated);
+        }
+        self.at = to;
+        Ok(())
+    }
+
+    fn read_bit(&mut self) -> Result<u32, BrotliError> {
+        self.read_bits(1)
     }
 
     /// `n` integer bits, least significant first. `n` is at most 24 anywhere
-    /// in this format, which is what lets the accumulator be four bytes wide.
+    /// in this format.
     fn read_bits(&mut self, n: u32) -> Result<u32, BrotliError> {
-        self.reads = self.reads.saturating_add(1);
         debug_assert!(n <= 24, "no field in RFC 7932 is wider than 24 bits");
-        if n == 0 {
-            return Ok(0);
-        }
-        let first = self.at >> 3;
-        let shift = (self.at & 7) as u32;
-        let bytes = (shift + n).div_ceil(8) as usize;
-        let mut acc = 0u64;
-        for i in 0..bytes {
-            let byte = *self.data.get(first + i).ok_or(BrotliError::Truncated)?;
-            acc |= u64::from(byte) << (8 * i);
-        }
-        self.at += n as usize;
-        Ok(((acc >> shift) & ((1u64 << n) - 1)) as u32)
+        let value = self.ahead() & ((1u64 << n) - 1);
+        self.take(n)?;
+        Ok(value as u32)
     }
 
     /// `n` integer bits, least significant first, for the one field wider
@@ -301,9 +314,13 @@ impl<'a> Bits<'a> {
 
 // ---- prefix codes -----------------------------------------------------------
 
-/// A canonical prefix code (§3.2), stored as the counts-and-symbols form that
-/// decodes with one comparison per bit and no allocation per symbol.
-struct PrefixCode {
+/// A canonical prefix code (§3.2): a table for the codes of at most
+/// [`TABLE_BITS`], and the counts-and-symbols form for the longer ones.
+pub(crate) struct PrefixCode {
+    /// By the next bits, as many as the longest code has or [`TABLE_BITS`]:
+    /// the symbol their code stands for and the code's length, or a length of
+    /// 0 where the code is longer.
+    table: Vec<(u16, u8)>,
     /// `counts[len]` is how many symbols have a code of that length.
     counts: [u16; MAX_CODE_BITS as usize + 1],
     /// Symbols ordered by `(code length, symbol)`, which *is* the canonical
@@ -317,6 +334,7 @@ struct PrefixCode {
 impl PrefixCode {
     fn single(symbol: u16) -> PrefixCode {
         PrefixCode {
+            table: Vec::new(),
             counts: [0; MAX_CODE_BITS as usize + 1],
             symbols: Vec::new(),
             single: Some(symbol),
@@ -376,7 +394,27 @@ impl PrefixCode {
             next[len as usize] = slot + 1;
         }
 
+        let longest = (1..=MAX_CODE_BITS)
+            .rev()
+            .find(|&len| counts[len as usize] != 0)
+            .unwrap_or(0);
+        let mut table = vec![(0, 0); 1 << longest.min(TABLE_BITS)];
+        let mut code = 0u16;
+        let mut coded = symbols.iter();
+        for len in 1..=longest.min(TABLE_BITS) {
+            for &symbol in coded.by_ref().take(usize::from(counts[len as usize])) {
+                // A code's first bit is read first, and is its highest.
+                let first = usize::from(code.reverse_bits() >> (u16::BITS - len));
+                for entry in table.iter_mut().skip(first).step_by(1 << len) {
+                    *entry = (symbol, len as u8);
+                }
+                code += 1;
+            }
+            code <<= 1;
+        }
+
         Ok(PrefixCode {
+            table,
             counts,
             symbols,
             single: None,
@@ -384,20 +422,39 @@ impl PrefixCode {
     }
 
     /// Reads one symbol, most significant bit of the code first (§1.5.1).
-    fn decode(&self, bits: &mut Bits<'_>) -> Result<u16, BrotliError> {
+    pub(crate) fn decode(&self, bits: &mut Bits<'_>) -> Result<u16, BrotliError> {
         if let Some(symbol) = self.single {
             return Ok(symbol);
         }
+        let ahead = bits.ahead();
+        let looked = ahead as usize & self.table.len().wrapping_sub(1);
+        let (symbol, len) = match self.table.get(looked) {
+            Some(&(symbol, len)) if len != 0 => (symbol, u32::from(len)),
+            _ => self.longer(ahead)?,
+        };
+        // Where the input ends inside the code, the zeros `ahead` puts there
+        // complete one longer than what is left of it.
+        bits.take(len)?;
+        Ok(symbol)
+    }
+
+    /// The symbol the code at the start of `ahead` stands for, and the code's
+    /// length, by one comparison for each length.
+    fn longer(&self, ahead: u64) -> Result<(u16, u32), BrotliError> {
         let mut code = 0u32;
         let mut first = 0u32;
         let mut index = 0usize;
-        for len in 1..=MAX_CODE_BITS as usize {
-            code |= bits.read_bit()?;
-            let count = u32::from(self.counts[len]);
+        for len in 1..=MAX_CODE_BITS {
+            code |= (ahead >> (len - 1)) as u32 & 1;
+            let count = u32::from(self.counts[len as usize]);
             if code - first < count {
                 let at = index + (code - first) as usize;
-                return self.symbols.get(at).copied().ok_or(BrotliError::Malformed(
-                    "a prefix code index ran off its table",
+                let symbol = self.symbols.get(at).copied();
+                return Ok((
+                    symbol.ok_or(BrotliError::Malformed(
+                        "a prefix code index ran off its table",
+                    ))?,
+                    len,
                 ));
             }
             index += count as usize;
@@ -414,7 +471,7 @@ impl PrefixCode {
 }
 
 /// §3.4's `ALPHABET_BITS`: the smallest width that can hold every symbol.
-fn alphabet_bits(size: usize) -> u32 {
+pub(crate) fn alphabet_bits(size: usize) -> u32 {
     match size.checked_sub(1) {
         None | Some(0) => 0,
         Some(top) => usize::BITS - top.leading_zeros(),
@@ -423,7 +480,10 @@ fn alphabet_bits(size: usize) -> u32 {
 
 /// Reads one prefix code: simple (§3.4) or complex (§3.5), told apart by the
 /// first two bits.
-fn read_prefix_code(bits: &mut Bits<'_>, alphabet: usize) -> Result<PrefixCode, BrotliError> {
+pub(crate) fn read_prefix_code(
+    bits: &mut Bits<'_>,
+    alphabet: usize,
+) -> Result<PrefixCode, BrotliError> {
     if alphabet == 0 {
         return Err(BrotliError::Malformed(
             "a prefix code over an empty alphabet",
@@ -490,7 +550,7 @@ fn read_simple_prefix_code(
 }
 
 /// §3.5: the order the code-length alphabet's own lengths arrive in.
-const CODE_LENGTH_ORDER: [usize; 18] =
+pub(crate) const CODE_LENGTH_ORDER: [usize; 18] =
     [1, 2, 3, 4, 0, 5, 17, 6, 16, 7, 8, 9, 10, 11, 12, 13, 14, 15];
 
 /// §3.5's fixed variable-length code over code lengths 0..5, written as the
@@ -636,7 +696,7 @@ fn read_complex_prefix_code(
 // ---- length and count tables ------------------------------------------------
 
 /// §5's insert length code alphabet: `(extra bits, first length)`.
-const INSERT_LENGTHS: [(u32, u32); 24] = [
+pub(crate) const INSERT_LENGTHS: [(u32, u32); 24] = [
     (0, 0),
     (0, 1),
     (0, 2),
@@ -664,7 +724,7 @@ const INSERT_LENGTHS: [(u32, u32); 24] = [
 ];
 
 /// §5's copy length code alphabet: `(extra bits, first length)`.
-const COPY_LENGTHS: [(u32, u32); 24] = [
+pub(crate) const COPY_LENGTHS: [(u32, u32); 24] = [
     (0, 2),
     (0, 3),
     (0, 4),
@@ -692,7 +752,7 @@ const COPY_LENGTHS: [(u32, u32); 24] = [
 ];
 
 /// §6's block count code alphabet: `(extra bits, first count)`.
-const BLOCK_COUNTS: [(u32, u32); 26] = [
+pub(crate) const BLOCK_COUNTS: [(u32, u32); 26] = [
     (2, 1),
     (2, 5),
     (2, 9),
@@ -723,7 +783,7 @@ const BLOCK_COUNTS: [(u32, u32); 26] = [
 
 /// §5's insert-and-copy table, as the `(insert code base, copy code base,
 /// distance is an implicit zero)` of each 64-symbol cell.
-const INSERT_AND_COPY: [(u16, u16, bool); 11] = [
+pub(crate) const INSERT_AND_COPY: [(u16, u16, bool); 11] = [
     (0, 0, true),
     (0, 8, true),
     (0, 0, false),
@@ -741,7 +801,7 @@ const INSERT_AND_COPY: [(u16, u16, bool); 11] = [
 
 /// One literal block type's context mode (§7.1), as the integers §7.1 assigns.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum ContextMode {
+pub(crate) enum ContextMode {
     Lsb6,
     Msb6,
     Utf8,
@@ -749,13 +809,16 @@ enum ContextMode {
 }
 
 impl ContextMode {
+    /// Every mode, at the number §7.1 gives it.
+    pub(crate) const ALL: [ContextMode; 4] = [
+        ContextMode::Lsb6,
+        ContextMode::Msb6,
+        ContextMode::Utf8,
+        ContextMode::Signed,
+    ];
+
     fn from_bits(value: u32) -> ContextMode {
-        match value & 3 {
-            0 => ContextMode::Lsb6,
-            1 => ContextMode::Msb6,
-            2 => ContextMode::Utf8,
-            _ => ContextMode::Signed,
-        }
+        ContextMode::ALL[value as usize & 3]
     }
 
     fn context(self, p1: u8, p2: u8) -> usize {
@@ -766,6 +829,18 @@ impl ContextMode {
             ContextMode::Signed => (LUT2[p1 as usize] << 3) | LUT2[p2 as usize],
         };
         usize::from(id)
+    }
+
+    /// The context of the byte at `at` in `out`, by the two before it; the
+    /// output's first bytes stand after zeros.
+    pub(crate) fn context_at(self, out: &[u8], at: usize) -> usize {
+        let back = |by: usize| {
+            at.checked_sub(by)
+                .and_then(|before| out.get(before))
+                .copied()
+                .unwrap_or(0)
+        };
+        self.context(back(1), back(2))
     }
 }
 
@@ -844,7 +919,7 @@ fn read_block_count(bits: &mut Bits<'_>, code: &PrefixCode) -> Result<u32, Brotl
 }
 
 /// §9.2's `1..11 bits` count, used for `NBLTYPES*` and `NTREES*`.
-fn read_type_count(bits: &mut Bits<'_>) -> Result<usize, BrotliError> {
+pub(crate) fn read_type_count(bits: &mut Bits<'_>) -> Result<usize, BrotliError> {
     if bits.read_bit()? == 0 {
         return Ok(1);
     }
@@ -856,7 +931,7 @@ fn read_type_count(bits: &mut Bits<'_>) -> Result<usize, BrotliError> {
     Ok((1usize << n) + 1 + extra as usize)
 }
 
-struct Decoder<'a> {
+pub(crate) struct Decoder<'a> {
     bits: Bits<'a>,
     /// What has decoded so far, kept whole: it is the window the copies read.
     /// On an error it holds every byte up to where the decode stopped.
@@ -870,7 +945,7 @@ struct Decoder<'a> {
 }
 
 impl<'a> Decoder<'a> {
-    fn new(input: &'a [u8], limits: &Limits, admits_large: bool) -> Decoder<'a> {
+    pub(crate) fn new(input: &'a [u8], limits: &Limits, admits_large: bool) -> Decoder<'a> {
         Decoder {
             bits: Bits::new(input),
             out: Vec::new(),
@@ -1062,16 +1137,20 @@ impl<'a> Decoder<'a> {
                     "an insert length ran past the meta-block",
                 ));
             }
+            // The two bytes before each literal, which stand after zeros at
+            // the output's start.
+            let behind = |by: usize| {
+                let at = self.out.len().checked_sub(by);
+                at.and_then(|at| self.out.get(at)).copied().unwrap_or(0)
+            };
+            let (mut one, mut two) = (behind(1), behind(2));
             for _ in 0..insert {
                 literal_blocks.step(&mut self.bits)?;
                 let mode = modes
                     .get(literal_blocks.current)
                     .copied()
                     .ok_or(BrotliError::Malformed("no context mode for a block type"))?;
-                let len = self.out.len();
-                let p1 = if len >= 1 { self.out[len - 1] } else { 0 };
-                let p2 = if len >= 2 { self.out[len - 2] } else { 0 };
-                let context = mode.context(p1, p2);
+                let context = mode.context(one, two);
                 let tree = literal_map
                     .get(64 * literal_blocks.current + context)
                     .copied()
@@ -1081,6 +1160,7 @@ impl<'a> Decoder<'a> {
                     .ok_or(BrotliError::Malformed("a literal context map entry"))?;
                 let byte = code.decode(&mut self.bits)? as u8;
                 self.push_byte(byte)?;
+                (one, two) = (byte, one);
             }
 
             if self.out.len() - start == mlen {
@@ -1192,15 +1272,17 @@ impl<'a> Decoder<'a> {
             .len()
             .checked_sub(distance)
             .ok_or(BrotliError::Malformed("a copy reached before the output"))?;
-        // §10: "the referenced string may overlap the current position", so
-        // this is a byte-at-a-time copy on purpose rather than a slice move —
-        // <length 5, distance 2> over `XY` has to produce `XYXYX`.
-        for from in start..start + fits {
-            let byte = *self
-                .out
-                .get(from)
-                .ok_or(BrotliError::Malformed("a copy reached past the output"))?;
-            self.out.push(byte);
+        // §10: "the referenced string may overlap the current position" —
+        // <length 5, distance 2> over `XY` has to produce `XYXYX` — so what
+        // there is of the string is copied, which doubles it, until there is
+        // enough.
+        let end = self.out.len() + fits;
+        while self.out.len() < end {
+            let there = (self.out.len() - start).min(end - self.out.len());
+            if there == 0 {
+                return Err(BrotliError::Malformed("a copy of nothing behind it"));
+            }
+            self.out.extend_from_within(start..start + there);
         }
         if fits < length {
             return Err(BrotliError::ExceedsOutputLimit { limit: self.limit });
@@ -1257,7 +1339,11 @@ impl<'a> Decoder<'a> {
 
     /// §7.3's context map: a prefix code, run-length coding for zeros, and an
     /// optional inverse move-to-front pass.
-    fn read_context_map(&mut self, size: usize, trees: usize) -> Result<Vec<u8>, BrotliError> {
+    pub(crate) fn read_context_map(
+        &mut self,
+        size: usize,
+        trees: usize,
+    ) -> Result<Vec<u8>, BrotliError> {
         if trees < 2 {
             return Ok(vec![0u8; size]);
         }
@@ -1307,7 +1393,7 @@ impl<'a> Decoder<'a> {
 ///
 /// A free function rather than a method because it needs the reader mutably
 /// and the ring buffer by value, and the ring buffer is four words of `Copy`.
-fn distance_from_symbol(
+pub(crate) fn distance_from_symbol(
     bits: &mut Bits<'_>,
     last: &[i64; 4],
     symbol: usize,
@@ -1316,18 +1402,7 @@ fn distance_from_symbol(
     most: u32,
 ) -> Result<i64, BrotliError> {
     if symbol < 16 {
-        // §4's sixteen short codes: four straight references to the ring
-        // buffer, then -1, +1, -2, +2, -3, +3 against each of the first two.
-        let (slot, delta) = match symbol {
-            0..=3 => (symbol, 0i64),
-            other => {
-                let slot = (other - 4) / 6;
-                let step = (other - 4) % 6;
-                let magnitude = (step as i64 / 2) + 1;
-                let sign = if step % 2 == 0 { -1 } else { 1 };
-                (slot, sign * magnitude)
-            }
-        };
+        let (slot, delta) = short_code(symbol);
         let base = *last
             .get(slot)
             .ok_or(BrotliError::Malformed("a distance short code out of range"))?;
@@ -1355,6 +1430,20 @@ fn distance_from_symbol(
     // No symbol of a large window's alphabet reaches past `MAX_LARGE_DISTANCE`
     // and none of a regular one's past 2^29, so this always fits.
     i64::try_from(distance).map_err(|_| BrotliError::Malformed("a distance past 2^63"))
+}
+
+/// Which of the last four distances short code `code` counts from, and what it
+/// adds: §4's sixteen are four straight references to the ring buffer, then
+/// -1, +1, -2, +2, -3, +3 against each of the first two.
+pub(crate) fn short_code(code: usize) -> (usize, i64) {
+    match code.checked_sub(4) {
+        None => (code, 0),
+        Some(past) => {
+            let step = past % 6;
+            let magnitude = (step as i64 / 2) + 1;
+            (past / 6, if step % 2 == 0 { -magnitude } else { magnitude })
+        }
+    }
 }
 
 /// §4's formula for the distance `code`, a distance symbol past the NDIRECT
@@ -1484,7 +1573,7 @@ fn ferment(word: &mut [u8], at: usize) -> usize {
 }
 
 /// One of Appendix B's 121 transformations: `prefix + T(word) + suffix`.
-fn apply_transform(word: &[u8], transform: usize) -> Vec<u8> {
+pub(crate) fn apply_transform(word: &[u8], transform: usize) -> Vec<u8> {
     let Some(&(prefix, elementary, suffix)) = TRANSFORMS.get(transform) else {
         return Vec::new();
     };
@@ -1539,7 +1628,7 @@ fn apply_transform(word: &[u8], transform: usize) -> Vec<u8> {
 /// Transcribed from the RFC and checked against it: Appendix B says how to
 /// re-encode this table as a byte sequence and publishes that sequence's
 /// CRC-32, which `the_transform_table_matches_the_published_crc32` recomputes.
-const TRANSFORMS: [(&[u8], u8, &[u8]); 121] = [
+pub(crate) const TRANSFORMS: [(&[u8], u8, &[u8]); 121] = [
     (b"", 0, b""),              // Identity
     (b"", 0, b" "),             // Identity
     (b" ", 0, b" "),            // Identity

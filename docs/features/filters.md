@@ -83,7 +83,9 @@ wherever Flate does — page content, images, object streams and
 cross-reference streams. `brotli.rs` is an own decoder of the whole format:
 simple and complex prefix codes, context maps, block types and their
 switches, the ring of last distances, stored and metadata meta-blocks, and
-the static dictionary under its 121 transforms. It has two doors.
+the static dictionary under its 121 transforms. A symbol is one look in a
+table of its code's bits, nine at most, and a walk of the canonical code past
+that. It has two doors.
 `apply_chain`'s keeps this crate's contract: a stream cut short, a broken
 rule or the output ceiling keeps every byte decoded before it, as
 `TruncatedInput`, `CorruptBrotliStream` or `OutputCapHit`. It also reads the
@@ -92,6 +94,28 @@ reserves, a window of up to 62 bits, and distance codes of up to 62 extra
 bits, none able to reach past 2^63 − 4. `brotli_decode` is the strict door
 WOFF2 uses, RFC 7932 alone: it returns the whole stream or a `BrotliError`,
 because part of a font program is not a font.
+
+**And a Brotli encoder.** `brotli_compress` writes a whole input as one RFC
+7932 stream, and `brotli_encode.rs` is where. The stream's window is the
+smallest that holds the input, up to 4 MiB. A meta-block takes 256 KiB of it at
+most, and is stored where its codes would save nothing. Cutting one into
+commands, literals and then a copy, is what a `BrotliLevel` decides. `Fast`
+takes the copy that saves most where it stands, of the last two distances and
+four candidates of the same four bytes, and codes the block with one prefix
+code of each kind. `Ratio` looks among ten of §4's short codes, forty-eight
+candidates and every word of the static dictionary under every transform but
+those that drop a word's first letters, and gives a copy up for a better one up
+to four bytes on. `Dense` starts from `Ratio`'s commands, prices every symbol
+at what the codes they would take charge for it, finds the commands that cost
+least over every position by a shortest path, and does that again at the new
+prices, keeping whichever parse was smallest. Above `Fast` a block's symbols
+are cut into block types where what they are changes, contexts share a prefix
+code where one of their own would save less than it costs to send (each
+literal block type under the cheapest of §7.1's four modes), and the distance
+alphabet takes the cheapest of twenty pairs of its two parameters. Every one
+of those choices is made on a cost in sixty-five-thousandths of a bit, by
+integer arithmetic, so a stream's bytes are a function of its input and level
+alone.
 
 **What follows a filter's end of data** — after the zlib checksum, `>`,
 `~>`, RunLength's 128, or the byte LZW's code 257 or a Brotli stream's last
@@ -1201,6 +1225,7 @@ and `jpx_reference.rs`, the seed replay and the `jpx` fuzz target each hold it
 to agree with the decode it stands in for. The encoder half is `deflate`,
 `zlib_compress`, the streaming `Deflater` and `ZlibDeflater` and their
 whole-input `deflate_at` and `zlib_compress_at`, each at a `DeflateLevel`,
+`brotli_compress` (takes the input and a `BrotliLevel`),
 `png_encode` and `png_encode_counted` (the file and a `PngHeld`)
 (takes a `PngSource`, returns the file or a `PngEncodeError`),
 `png_encode_samples` (takes a `PngFormat`, a stride and the rows, returns the
@@ -1425,6 +1450,16 @@ wants the reason to survive it.
   stopped at every ceiling, damaged, and followed by bytes; its large-window
   streams are built from RFC 9841 §6, one of them copying from more than
   16 MiB back.
+- `src/brotli_encode/tests.rs` — the Brotli encoder at every level: text,
+  operators, records, noise, single bytes and repeats at distances and lengths
+  the test draws, read back by the decoder; each part read back alone — prefix
+  codes, context maps, type counts, distances under every alphabet, commands
+  against §5's table; the dictionary's words found under every transform the
+  finder knows and written shorter for it; a copy from the window's far edge
+  and none from past it; and a slower level's stream smaller than a faster
+  one's. `tests/props.rs` reads back what proptest draws, and
+  `determinism.rs`'s `brotli_encoding_is_stable_across_targets` pins the bytes
+  of each level.
 - `crates/tinker-pdf/tests/brotli_filter.rs` — the same committed streams
   through a PDF's `/Filter /BrotliDecode`; the filter in a chain and under
   Table 10's predictors; what it tolerates, warned about on its stream; a page

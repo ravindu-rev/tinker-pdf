@@ -122,6 +122,61 @@ fn holds_the_files(page: &Page) {
     assert_eq!(files_of(page), 4, "the page's images");
 }
 
+/// The bytes of one line of `page_like()`'s words: the rows from the first
+/// line's top to the second's.
+const LINE: std::ops::Range<usize> = 60 * 1240 * 3..84 * 1240 * 3;
+
+/// `data` as a Brotli stream at the level that shares a deflate's place, its
+/// search bounded.
+#[cfg(not(tinker_planning_baseline))]
+fn brotli_ratio(data: &[u8]) -> Vec<u8> {
+    tinker_pdf_filters::brotli_compress(data, tinker_pdf_filters::BrotliLevel::Ratio)
+}
+
+/// One line of `page` as a Brotli stream at the densest level.
+#[cfg(not(tinker_planning_baseline))]
+fn brotli_dense(page: &[u8]) -> Vec<u8> {
+    tinker_pdf_filters::brotli_compress(&page[LINE], tinker_pdf_filters::BrotliLevel::Dense)
+}
+
+/// The planning baseline writes no Brotli: its arm of both operations
+/// deflates the whole of the page-like data, the operation the gate pairs
+/// each with (`baseline.json`'s `paired_with`).
+#[cfg(tinker_planning_baseline)]
+fn brotli_ratio(page: &[u8]) -> Vec<u8> {
+    tinker_pdf_filters::deflate(page)
+}
+
+#[cfg(tinker_planning_baseline)]
+fn brotli_dense(page: &[u8]) -> Vec<u8> {
+    tinker_pdf_filters::deflate(page)
+}
+
+/// Both levels give `page` back, and each in fewer bytes than the ratio
+/// level's deflate of the same.
+#[cfg(not(tinker_planning_baseline))]
+fn brotli_round_trips(page: &[u8]) {
+    for (data, coded) in [
+        (page, brotli_ratio(page)),
+        (&page[LINE], brotli_dense(page)),
+    ] {
+        let back = tinker_pdf_filters::brotli_decode(&coded, &Limits::new(data.len()));
+        assert!(
+            back.is_ok_and(|back| back == data),
+            "Brotli gives the input back"
+        );
+        assert!(
+            coded.len() < deflate_ratio(data).len(),
+            "Brotli is no smaller than deflate"
+        );
+    }
+}
+
+/// The deflate the planning baseline runs is checked where the page-like data
+/// is made.
+#[cfg(tinker_planning_baseline)]
+fn brotli_round_trips(_page: &[u8]) {}
+
 /// What the two JPEG 2000 operations read, at `size`: the samples of
 /// `photo(310, 438, 0)`, the picture the decode group's lossless codestream
 /// holds.
@@ -280,6 +335,16 @@ fn encode(c: &mut Criterion) {
         deflate_round_trip(&photo_like, deflate_fast);
         op.per(Per::Bytes(photo_like.len() as u64));
         op.iter(|| black_box(deflate_fast(&photo_like)));
+    });
+    group.operation("Brotli page-like data", |op| {
+        brotli_round_trips(&page_like);
+        op.per(Per::Bytes(page_like.len() as u64));
+        op.iter(|| black_box(brotli_ratio(&page_like)));
+    });
+    group.operation("Brotli a line of page-like data, dense level", |op| {
+        brotli_round_trips(&page_like);
+        op.per(Per::Bytes(LINE.len() as u64));
+        op.iter(|| black_box(brotli_dense(&page_like)));
     });
     group.operation("reversible JPEG 2000 of the 310x438 photo", |op| {
         jpeg_2000_round_trip(&picture, picture_size, true);

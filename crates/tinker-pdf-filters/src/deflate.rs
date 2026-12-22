@@ -421,7 +421,7 @@ const fn reversed(code: u16, length: u8) -> u16 {
 }
 
 /// A code as the writer writes it: reversed, and its length.
-type Code = (u16, u8);
+pub(crate) type Code = (u16, u8);
 
 fn fixed_literals() -> [Code; 288] {
     let mut codes = [(0u16, 0u8); 288];
@@ -451,15 +451,15 @@ fn fixed_distances() -> [Code; 30] {
 
 /// The streaming writer's bits, low bit first, into the caller's output: at
 /// most 31 are held between writes, fewer than 8 between blocks.
-#[derive(Default)]
-struct Bits {
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Bits {
     held: u64,
-    count: u32,
+    pub(crate) count: u32,
 }
 
 impl Bits {
-    /// Writes the low `count` bits of `value`, `count` at most 16.
-    fn put(&mut self, out: &mut Vec<u8>, value: u32, count: u32) {
+    /// Writes the low `count` bits of `value`, `count` at most 32.
+    pub(crate) fn put(&mut self, out: &mut Vec<u8>, value: u32, count: u32) {
         self.held |= (u64::from(value) & ((1u64 << count) - 1)) << self.count;
         self.count += count;
         if self.count >= 32 {
@@ -470,7 +470,7 @@ impl Bits {
     }
 
     /// Writes a code.
-    fn code(&mut self, out: &mut Vec<u8>, (code, length): Code) {
+    pub(crate) fn code(&mut self, out: &mut Vec<u8>, (code, length): Code) {
         self.put(out, u32::from(code), u32::from(length));
     }
 
@@ -484,7 +484,7 @@ impl Bits {
     }
 
     /// Pads to a byte and writes everything held.
-    fn align(&mut self, out: &mut Vec<u8>) {
+    pub(crate) fn align(&mut self, out: &mut Vec<u8>) {
         self.bytes(out);
         if self.count > 0 {
             out.push(self.held as u8);
@@ -652,7 +652,7 @@ const LENGTH_ORDER: [usize; 19] = [
 /// the counts leave out stand in, counted once; every code is then complete,
 /// its lengths satisfying Kraft's equality. `counts` holds at least two
 /// symbols and at most `2^limit`.
-fn code_lengths(counts: &[u32], limit: usize) -> Vec<u8> {
+pub(crate) fn code_lengths(counts: &[u32], limit: usize) -> Vec<u8> {
     let mut lengths = vec![0u8; counts.len()];
     let mut leaves: Vec<(u64, usize)> = counts
         .iter()
@@ -741,7 +741,7 @@ fn code_lengths(counts: &[u32], limit: usize) -> Vec<u8> {
 
 /// RFC 1951 §3.2.2's canonical code for `lengths`, each code reversed for
 /// writing, into `codes`.
-fn canonical(lengths: &[u8], codes: &mut [Code]) {
+pub(crate) fn canonical(lengths: &[u8], codes: &mut [Code]) {
     let mut count = [0u32; MAX_BITS + 1];
     for &length in lengths {
         count[usize::from(length)] += 1;
@@ -918,7 +918,7 @@ impl Dynamic {
 }
 
 /// The length of the run `here` and `there` share, both the same length.
-fn common(here: &[u8], there: &[u8]) -> usize {
+pub(crate) fn common(here: &[u8], there: &[u8]) -> usize {
     let mut len = 0;
     for (a, b) in here.chunks_exact(8).zip(there.chunks_exact(8)) {
         let word = |bytes: &[u8]| <[u8; 8]>::try_from(bytes).map_or(0, u64::from_le_bytes);

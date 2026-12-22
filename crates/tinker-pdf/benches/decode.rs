@@ -27,8 +27,8 @@ use criterion::{criterion_group, criterion_main, Criterion};
 use support::{inputs, Group, Per};
 use tinker_pdf::Document;
 use tinker_pdf_filters::{
-    ccitt_decode, deflate, inflate_raw, jbig2_decode, jpeg_decode, jpx_decode, lzw_decode,
-    CcittParams, FilterError, Jbig2Params, JpxImage, Limits,
+    brotli_decode, ccitt_decode, deflate, inflate_raw, jbig2_decode, jpeg_decode, jpx_decode,
+    lzw_decode, CcittParams, FilterError, Jbig2Params, JpxImage, Limits,
 };
 #[cfg(not(tinker_planning_baseline))]
 use tinker_pdf_filters::{jpeg_decode_strips, JpegError, JpegLayout, JpegScale, JpegSink};
@@ -44,6 +44,21 @@ const IRREVERSIBLE_REDUCED_CALLS: u64 = 4;
 /// The decodes an iteration of the 5/3 codestream with two levels discarded
 /// makes: tier P's 2.8 ms target a call, eight times, is above 20 ms.
 const REVERSIBLE_REDUCED_CALLS: u64 = 8;
+
+/// `data` as a Brotli stream, at the encoder's middle level.
+#[cfg(not(tinker_planning_baseline))]
+fn brotli(data: &[u8]) -> Vec<u8> {
+    tinker_pdf_filters::brotli_compress(data, tinker_pdf_filters::BrotliLevel::Ratio)
+}
+
+/// The planning baseline writes no Brotli and decodes what the head wrote,
+/// which a paired run hands it: the head runs first (`inputs.rs`).
+#[cfg(tinker_planning_baseline)]
+fn brotli(_data: &[u8]) -> Vec<u8> {
+    panic!(
+        "the planning baseline has no Brotli encoder: run it beside a head, whose stream it reads"
+    )
+}
 
 /// Width times height.
 fn area((width, height): (u32, u32)) -> u64 {
@@ -296,6 +311,12 @@ fn decode(c: &mut Criterion) {
         );
         lzw
     });
+    let brotlied = LazyCell::new(|| {
+        let brotlied = store.bytes("page-like.br", || brotli(&page_like));
+        let back = brotli_decode(&brotlied, &limits).expect("the Brotli decodes");
+        assert!(back == *page_like, "Brotli gives the page-like data back");
+        brotlied
+    });
 
     // The image codecs, each asserted to decode its whole picture.
     let baseline = LazyCell::new(|| {
@@ -398,6 +419,14 @@ fn decode(c: &mut Criterion) {
         op.iter(|| {
             for _ in 0..5 {
                 let _ = black_box(lzw_decode(&lzw, &limits, true, None));
+            }
+        });
+    });
+    group.operation("Brotli decode page-like data", |op| {
+        op.per(Per::Bytes(8 * page_like.len() as u64));
+        op.iter(|| {
+            for _ in 0..8 {
+                let _ = black_box(brotli_decode(&brotlied, &limits));
             }
         });
     });

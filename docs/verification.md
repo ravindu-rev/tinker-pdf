@@ -390,11 +390,12 @@ exempt: each fuzzes a *writer*, and its round trip goes through **this
 repository's own** parser, so a misreading of the format shared by writer and
 reader round-trips perfectly and draws the wrong glyphs everywhere else.
 
-`brotli` asserts only self-consistency, and it is the one case where the
-missing check **cannot** be supplied from anywhere in the tree:
-`CONTRIBUTING.md` rule 1 leaves no encoder to round-trip against and ruling 13
-bars asking another decoder. Everywhere else the check exists and is somewhere
-else, and each header names where.
+`brotli` is in the same place: it holds what the engine's own encoder writes to
+decode to what it was given, and an encoder and a decoder that misread RFC 7932
+alike agree. What holds the decoder's reading is `brotli_vectors.rs`, whose
+committed streams another encoder wrote and whose plaintexts are stated in
+arithmetic. Every target's check on correctness is somewhere else like this, and
+its header names where.
 
 **A green mutating session is not evidence that a defect is absent.**
 A twenty-second session replays the target's corpus and then mutates from it
@@ -1382,6 +1383,16 @@ draws the bytes a first render at 300 dpi draws — and tier P's relation
 holds it at 30 % of `the quarter-size JPEG page at 300 dpi`, the first
 render. The planning baseline keeps nothing past a render, so its arm
 decodes everything again.
+
+The encode group's two Brotli operations write the page-like data the deflates
+write: whole, at the level that searches a few bytes ahead, and one line of it
+at the densest level, whose shortest path costs many times more a byte. Each is
+held before its runs to decode to what it was given, in fewer bytes than the
+ratio level's deflate of it. The planning baseline writes no Brotli, so its arm
+of both deflates the whole page. The decode group's Brotli operation reads the
+stream the first writes, which the planning baseline reads too. No run has timed
+the three, so the named machine's entry names them unmeasured, and a floor of 1
+is their only gate.
 
 The encode group's two JPEG 2000 operations write one generated 310 × 438 RGB
 picture by the encoder's two paths ([design](design/jpx-encoder.md)): by the

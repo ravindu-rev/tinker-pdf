@@ -48,10 +48,9 @@
 //! plausible photograph, not noise, so a structural check cannot distinguish
 //! it from a good one by looking.
 //!
-//! This is the shape `brotli` records at length, and the difference is worth
-//! keeping in view: there, nothing in the tree can supply the missing check
-//! at all — rule 1 leaves no encoder to round-trip against and ruling 13 bars
-//! a second decoder. Here the check exists, and it is somewhere else.
+//! This is the shape `brotli` records at length: an answer checked only
+//! against other answers of the same tree, which a misreading they share
+//! passes.
 //!
 #![no_main]
 use libfuzzer_sys::fuzz_target;

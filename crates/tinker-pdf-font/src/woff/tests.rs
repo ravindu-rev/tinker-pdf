@@ -858,11 +858,10 @@ fn nothing_here_panics_on_nonsense() {
 
 /// One uncompressed meta-block holding `data`, as §9.2 describes it.
 ///
-/// Hand-built because there is no encoder in this tree — `tinker-pdf-filters`
-/// decodes Brotli and does not produce it — and because an uncompressed
-/// meta-block is the one shape whose bits can be written out by hand in a
-/// dozen lines. Every WOFF2 above needs *a* valid stream and none of them
-/// cares what compression was applied to it.
+/// Hand-built because an uncompressed meta-block is the one shape whose bits
+/// can be written out by hand in a dozen lines, so what a WOFF2 above holds
+/// rests on no encoder. Each needs *a* valid stream and none of them cares
+/// what compression was applied to it.
 fn brotli_uncompressed(data: &[u8]) -> Vec<u8> {
     assert!(!data.is_empty() && data.len() <= 0x0100_0000);
     let mut bits: Vec<bool> = Vec::new();

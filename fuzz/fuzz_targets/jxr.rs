@@ -46,10 +46,9 @@
 //! decode, which is otherwise a soft plausible picture with faint seams at
 //! the block edges.
 //!
-//! This is the shape `brotli` records at length, and the difference is worth
-//! keeping in view: there, nothing in the tree can supply the missing check
-//! at all — rule 1 leaves no encoder to round-trip against and ruling 13 bars
-//! a second decoder. Here the check exists, and it is somewhere else.
+//! This is the shape `brotli` records at length: an answer checked only
+//! against other answers of the same tree, which a misreading they share
+//! passes.
 //!
 #![no_main]
 use libfuzzer_sys::fuzz_target;
@@ -111,7 +110,10 @@ fuzz_target!(|data: &[u8]| {
                     "a successful decode returned a raster that is not the size \
                      its own geometry implies"
                 );
-                assert!(image.data.len() <= ceiling, "the output ceiling was exceeded");
+                assert!(
+                    image.data.len() <= ceiling,
+                    "the output ceiling was exceeded"
+                );
                 assert!(
                     image.bits_per_component() == 8 || image.bits_per_component() == 16,
                     "an output depth that is neither 8 nor 16"

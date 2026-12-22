@@ -1384,6 +1384,8 @@ as they take the set's.
 | `encode/deflate photo-like data` | bytes · 6 528 600 | `photo_like()`, the same | 28 → 40 MB/s (233 → 163); 1.4×; size likewise | in | built |
 | `encode/deflate page-like data, fast level` | bytes · 6 528 600 | `page_like()`, `deflate_at` at `DeflateLevel::Fast` (`deflate.rs:1297`); the planning baseline runs `deflate` in its place | ≥ 300 MB/s; 7.5×, paired with the baseline's deflate, at floor 1 until P-04.6 | untimed | built |
 | `encode/deflate photo-like data, fast level` | bytes · 6 528 600 | `photo_like()`, the same | ≥ 150 MB/s; 5.27×, paired likewise, at floor 1 until P-04.6 | untimed | built |
+| `encode/Brotli page-like data` | bytes · 6 528 600 | `page_like()`, `brotli_compress` at `BrotliLevel::Ratio`; held before it is timed to decode to the input, in fewer bytes than the ratio level's deflate; the planning baseline, which writes no Brotli, runs `deflate` in its place | not in tier P's table; floor 1, paired with the baseline's deflate of the same bytes; a target is the owner's (H-77) | untimed | built |
+| `encode/Brotli a line of page-like data, dense level` | bytes · 89 280 | the 24 rows of `page_like()`'s first line of words, `brotli_compress` at `BrotliLevel::Dense`, held likewise; the planning baseline deflates the whole of `page_like()` in its place | not in tier P's table; floor 1, paired with the baseline's deflate of the whole, whose time is of the same order; a target is the owner's (H-77) | untimed | built |
 | `encode/reversible JPEG 2000 of the 310x438 photo` | pixels · 310×438 | `photo(310, 438, 0)`, `jpx_encode` by the 5/3 behind the RCT, at the encoder's defaults otherwise; held before it is timed to decode to the photo; the planning baseline, which writes no JPEG 2000, decodes `data/reversible-310x438.jp2`, the same picture without loss, in its place | not in tier P's table; floor 1, against the planning baseline's decode of the same picture; a target is the owner's (H-77) | untimed | built |
 | `encode/irreversible JPEG 2000 of the 310x438 photo` | pixels · 310×438 | the same photo by the 9/7 behind the ICT, in derived steps, 256 over the range of each sub-band of the highest resolution and twice as many at each resolution below; held before it is timed to decode at a peak signal-to-noise ratio of 40 dB or more, and not to the photo itself; the planning baseline runs the same decode in its place | the same | untimed | built |
 | `encode/write a page's images as files` | pages · 1 | `kinds_of_image_page()`, `Page::image_files`: each image decoded for the list, then the JPEG, the fax in a TIFF and the JBIG2 segments passed through and the 16-bit RGB samples written as a PNG with their soft mask as its alpha (FT-29.10, [image files](image-files.md)); held before it is timed to a file of each kind that carries all its image says; the planning baseline, which writes no image file, lists the page's images with their samples in its place | not in tier P's table; floor 1; a target is the owner's (H-77) | untimed | built |
@@ -1393,6 +1395,13 @@ No run has timed them or the image files' operation (FT-29.10), whose images
 are sized by their pixels, so the named machine's entry names the three
 unmeasured, and their window is *untimed*: MS-04.10's fifteen runs size them
 as they size the set.
+
+The two Brotli encodes (FO-18.1, [filters](../features/filters.md)) take the
+encoder's two parses: the one that looks a few bytes ahead, over the whole
+page, and the shortest path of the densest level, over a line of it, since that
+one is many times slower a byte. No run has timed them or the decode beside
+them, so the named machine's entry names the three unmeasured and their window
+is *untimed*: FO-18.1b takes their figures in the timing phase.
 
 The two JPEG 2000 encodes (ED-26.14a, `docs/design/jpx-encoder.md`) write one
 picture by the encoder's two paths. A decode is the nearest work the planning
@@ -1409,6 +1418,7 @@ their figures in the timing phase.
 | `decode/inflate page-like data` | bytes out · 6 × 6 528 600 | `deflate(page_like())` | 279 → 500 MB/s (23.4 → 13.1 a call); 1.79× | ×6 | built |
 | `decode/inflate near-incompressible data` | bytes out · 3 × 6 528 600 | `deflate(noise())` | 141 → 150 MB/s (46.3 → 43.5 a call); 1.06× | ×3 | built |
 | `decode/LZW decode page-like data` | bytes out · 5 × 6 528 600 | `lzw(page_like())` | not measured → ≥ 200 MB/s (≤ 32.6 a call); calibrated | ×5 | built |
+| `decode/Brotli decode page-like data` | bytes out · 8 × 6 528 600 | `brotli_compress(page_like())` at `BrotliLevel::Ratio`, `brotli_decode`; the planning baseline writes no Brotli and reads the head's stream, which a paired run hands it | not in tier P's table; floor 1; a target is the owner's (H-77) | untimed | built |
 | `decode/baseline JPEG 1240x1754` | pixels · 1240×1754 | `baseline_jpeg_part(2)` | 111.5 → 15, rescaled from 2480×3508's 446 → 60; 7.43× | in | built |
 | `decode/progressive JPEG 1240x1754` | pixels · 1240×1754 | `data/progressive-1240x1754.jpg` | 114.5 → 30, rescaled from 2480×3508's 458 → 120; 3.81× | in | built |
 | `decode/JPEG decode at quarter scale` | pixels · 2 × 1240×1754, the stream's | `baseline_jpeg_part(2)` decoded at 1/4 through `jpeg_decode_strips` and gathered into one image; the planning baseline runs `jpeg_decode` at full size in its place | not available → ≤ 5, rescaled from 2480×3508's 20; 22.3×, paired with the baseline's full-size decode, at floor 1 until P-09.11 | ×2 | built |
@@ -1659,8 +1669,8 @@ committed.
 
 #### Fixtures the tree cannot write
 
-The tree writes baseline JPEG, G4, JBIG2 generic regions, JPEG 2000, PNG and
-deflate. It writes no progressive JPEG
+The tree writes baseline JPEG, G4, JBIG2 generic regions, JPEG 2000, PNG,
+Brotli and deflate. It writes no progressive JPEG
 (`crates/tinker-pdf-filters/src/jpeg/encode.rs:12-16`) and no LZW that
 compresses, and it commits no face covering Devanagari. Nor can it write
 another encoder's JPEG 2000, which is what the decodes are timed on: its own

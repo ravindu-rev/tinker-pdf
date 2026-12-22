@@ -11171,6 +11171,109 @@ fn jpx_encoding_is_stable_across_targets() {
     );
 }
 
+// ---- the Brotli encoder (FO-18.1) --------------------------------------------------
+
+/// What `brotli_encoding_is_stable_across_targets` hashes: the stream
+/// `tinker_pdf_filters::brotli_compress` writes for [`brotli_input`] at each
+/// level, recorded from the first target it runs on, which prints the lines to
+/// paste, and held on every other.
+const BROTLI_ENCODINGS: [&str; 3] = [
+    "614ea91b78cbf08852b4f1dae50c411b205bc22aa6bec75adc2088621a3feb39",
+    "4d00f4d343f3d6495d47da68384178676d48df87127c3a72f8da4aa83e907691",
+    "45e6f5baf5901088d03dd0010f8afe4339d00cfa760dca5a34ba77488cfeaa97",
+];
+
+/// Bytes that put every part of the encoder to work: a content stream's
+/// operators, sentences of the words the format's own dictionary holds, one
+/// byte repeated to past the end of the first meta-block, bytes no code
+/// shortens, records that differ in a count, and the operators' start again
+/// from across all of it.
+fn brotli_input() -> Vec<u8> {
+    let mut state = 0x2545_F491u32;
+    let mut next = |bound: u32| {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        (state >> 8) % bound
+    };
+    let mut out = Vec::new();
+    let (mut x, mut y) = (7200, 72_000);
+    while out.len() < 5000 {
+        x += next(900);
+        if x > 54_000 {
+            (x, y) = (7200, y - 1350);
+        }
+        let at = format!("{}.{:02} {}.{:02}", x / 100, x % 100, y / 100, y % 100);
+        let operator = match next(3) {
+            0 => format!("{at} m\n"),
+            1 => format!("{at} l S\n"),
+            _ => format!("1 0 0 1 {at} Tm ({}) Tj\n", next(1000)),
+        };
+        out.extend_from_slice(operator.as_bytes());
+    }
+    let words = ["the", "information", "of", "their", "Government", "with"];
+    while out.len() < 8000 {
+        let word = words[next(words.len() as u32) as usize];
+        let ends = [" ", ", ", ". The ", " and ", "=\""][next(5) as usize];
+        out.extend_from_slice(word.as_bytes());
+        out.extend_from_slice(ends.as_bytes());
+    }
+    out.resize((1 << 18) + 500, 0x20);
+    for _ in 0..3000 {
+        out.push(next(256) as u8);
+    }
+    for record in 0..800u16 {
+        out.push(1);
+        out.extend_from_slice(&(record * 37).to_be_bytes());
+        out.push(0);
+    }
+    out.extend_from_within(..2000);
+    out
+}
+
+/// **The Brotli encoder writes the same bytes on every target** (FO-18.1,
+/// K-07): the stream of [`brotli_input`] at each level, hashed to its
+/// committed value. What a command, a literal and a split are worth is worked
+/// out in sixty-five-thousandths of a bit, by integer arithmetic over a table
+/// of logarithms integer arithmetic made, and nothing holds the filters crate
+/// to that but this, so a width assumption, or an order a target gives two
+/// equal prices, is another hash. Before it hashes, it holds each stream to
+/// decode to its input and a slower level to write less, so an encoder that
+/// stops writing the input fails rather than becomes the pin.
+#[test]
+fn brotli_encoding_is_stable_across_targets() {
+    use tinker_pdf_filters::{brotli_compress, brotli_decode, BrotliLevel, Limits};
+    let input = brotli_input();
+    let mut moved = String::new();
+    let mut last = input.len();
+    for (level, pinned) in BrotliLevel::ALL.into_iter().zip(BROTLI_ENCODINGS) {
+        let written = brotli_compress(&input, level);
+        let decoded = brotli_decode(&written, &Limits::new(input.len()));
+        assert!(
+            decoded.is_ok_and(|decoded| decoded == input),
+            "{level:?}: the stream decodes to something else"
+        );
+        assert!(
+            written.len() < last,
+            "{level:?}: {} bytes, against {last} of the level before",
+            written.len()
+        );
+        last = written.len();
+        let hash = sha(&written);
+        if hash != pinned {
+            moved.push_str(&format!("    \"{hash}\",\n"));
+        }
+    }
+    assert!(
+        moved.is_empty(),
+        "the Brotli encoder's output is not what it was. If two targets \
+         disagree, this is a determinism bug -- find the arithmetic that is not \
+         target-stable, do not update the pin. If the encoder writes something \
+         else on purpose, `tinker-pdf-filters`' `brotli_encode/tests.rs` holds \
+         what it writes now; then paste into `BROTLI_ENCODINGS`:\n\n{moved}"
+    );
+}
+
 // ---- the full-text index (FT-22.5) -------------------------------------------
 
 /// What `text_index_answers_are_stable_across_targets` hashes: the index's

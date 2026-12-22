@@ -33,10 +33,11 @@
 use std::path::{Path, PathBuf};
 
 use tinker_pdf_filters::{
-    apply_chain, ascii85_decode, ascii_hex_decode, bmp_decode, brotli_decode, ccitt_decode,
-    flate_decode, gif_decode, jpeg_decode, jpeg_decode_strips, lzw_decode, png_decode, png_scan,
-    run_length_decode, tiff_decode, tiff_scan, webp_decode, BrotliError, CcittParams, ChainOutput,
-    Filter, FilterSpec, JpegLayout, JpegScale, JpegSink, Limits,
+    apply_chain, ascii85_decode, ascii_hex_decode, bmp_decode, brotli_compress, brotli_decode,
+    ccitt_decode, flate_decode, gif_decode, jpeg_decode, jpeg_decode_strips, lzw_decode,
+    png_decode, png_scan, run_length_decode, tiff_decode, tiff_scan, webp_decode, BrotliError,
+    BrotliLevel, CcittParams, ChainOutput, Filter, FilterSpec, JpegLayout, JpegScale, JpegSink,
+    Limits,
 };
 
 /// One corpus directory, or `None` when the fuzz tree is not in this checkout.
@@ -218,6 +219,14 @@ fn the_brotli_seeds_reach_the_decoder() {
                 brotli_decode(body, &roomier).ok().as_ref(),
                 Some(&out),
                 "{label}: the ceiling changed the output"
+            );
+            // And its other one: what the encoder writes, at the level the
+            // seed asks for, decodes to what it was given.
+            let level = BrotliLevel::ALL[usize::from(data[0] >> 2) % BrotliLevel::ALL.len()];
+            assert_eq!(
+                brotli_decode(&brotli_compress(&out, level), &roomy).ok(),
+                Some(out),
+                "{label}: {level:?} wrote another stream than it was given"
             );
         }
     }

@@ -452,11 +452,12 @@ fn mutations_of_real_streams_never_panic() {
 /// run that rewrites it is a diff to look at rather than to apply blindly.
 ///
 /// Each seed is the target's **control byte** and then a stream, because the
-/// first byte is what picks the output ceiling. Two seeds carry a control byte
-/// of zero — a ceiling of one byte — since that is the only value from which
-/// `ExceedsOutputLimit` fires on an otherwise perfectly good stream, and a
-/// corpus that never reaches a refusal is the corpus half of gap 18a milestone
-/// 8's failure.
+/// first byte is what picks the output ceiling and the level the target's
+/// encoder writes at. Two seeds carry a control byte of zero — a ceiling of
+/// one byte — since that is the only value from which `ExceedsOutputLimit`
+/// fires on an otherwise perfectly good stream, and a corpus that never
+/// reaches a refusal explores none. Every other seed leaves the encoder at its
+/// fastest level but those named for another.
 #[test]
 #[ignore = "writes into fuzz/corpus/brotli, which is committed"]
 fn write_the_fuzz_seeds() {
@@ -485,15 +486,23 @@ fn write_the_fuzz_seeds() {
         [&[0x03u8][..], &large_window()].concat(),
     )
     .expect("the corpus directory is there");
-    // The same streams against a one-byte ceiling.
-    for file in ["repeated-byte-q11.br", "english-prose-q11.br"] {
+    // The same streams against a one-byte ceiling, and written back at the
+    // encoder's other two levels.
+    for (file, name, control) in [
+        ("repeated-byte-q11", "tight", 0x00u8),
+        ("english-prose-q11", "tight", 0x00),
+        ("english-prose-q11", "ratio", 0x07),
+        ("english-prose-q11", "dense", 0x0b),
+        ("interleaved-periods-q11", "ratio", 0x07),
+        ("interleaved-periods-q11", "dense", 0x0b),
+    ] {
         let (_, _, stream) = VECTORS
             .iter()
-            .find(|(f, _, _)| f == &file)
+            .find(|(f, _, _)| f.trim_end_matches(".br") == file)
             .expect("a named vector");
         std::fs::write(
-            base.join(format!("{}-tight", file.trim_end_matches(".br"))),
-            [&[0x00u8][..], stream].concat(),
+            base.join(format!("{file}-{name}")),
+            [&[control][..], stream].concat(),
         )
         .expect("the corpus directory is there");
     }

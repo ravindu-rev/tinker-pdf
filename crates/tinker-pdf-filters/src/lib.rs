@@ -56,6 +56,7 @@
 mod ascii;
 mod bmp;
 mod brotli;
+mod brotli_encode;
 mod ccitt;
 mod crc32;
 pub mod deflate;
@@ -84,6 +85,7 @@ use core::fmt;
 
 pub use bmp::{bmp_decode, bmp_decode_counted, BmpError, BmpImage, MAX_BMP_SAMPLES};
 pub use brotli::{brotli_decode, brotli_decode_counted, BrotliError};
+pub use brotli_encode::{brotli_compress, BrotliLevel};
 pub use ccitt::{
     decode as ccitt_decode, decode_counted as ccitt_decode_counted, g4_encode as ccitt_g4_encode,
     CcittEncodeError, CcittParams, CcittSource, T6Rows,

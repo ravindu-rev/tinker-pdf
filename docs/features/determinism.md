@@ -714,6 +714,18 @@ decode, through the engine's decoder, to its picture: exactly by the 5/3, and
 by the 9/7 to near every sample and not to all of them. One table serves both
 builds, and nothing is read at run time.
 
+**The Brotli encoder is pinned by its bytes.**
+`brotli_encoding_is_stable_across_targets` writes one input through
+`tinker_pdf_filters::brotli_compress` ([filters](filters.md)) at each level — a
+content stream's operators, sentences of the words the format's dictionary
+holds, one byte repeated past the first meta-block's end, noise, records that
+differ in a count, and the operators' start again from across all of it — and
+holds the SHA-256 of each stream to a committed value (`BROTLI_ENCODINGS`). The
+encoder weighs what a command, a literal or a split costs by integer arithmetic
+over a table of logarithms that integer arithmetic made. Before it hashes, the
+test holds each stream to decode to its input and a slower level to write less.
+One table serves both builds, and nothing is read at run time.
+
 **A full-text index is pinned by its answers.**
 `text_index_answers_are_stable_across_targets` indexes the five PDFs of
 `testdata/`, included by their bytes and the two encrypted ones opened with

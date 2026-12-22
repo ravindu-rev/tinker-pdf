@@ -1,5 +1,6 @@
 //! Brotli (RFC 7932): the bit reader, both prefix-code representations, the
-//! block-switching machinery, the context maps, and the static dictionary.
+//! block-switching machinery, the context maps, and the static dictionary; and
+//! the encoder, over what the decoder made of a stream.
 //!
 //! What makes a fuzzer the right instrument here is that a Brotli meta-block
 //! is **four independent description systems layered over one bit stream**,
@@ -18,12 +19,12 @@
 //! names that case rather than trusting the input to make progress, and a hang
 //! here is as much a bug as a panic.
 //!
-//! The control byte picks the **bounds** rather than the input, in the shape
-//! `zip_archive` landed and `png` copied: gap 18 milestone 8 found a work cap
-//! set above the most its own inputs could ask for, so a target whose limits
-//! are all shipped defaults never explores a refusal. One byte is deliberately
-//! in the set, because it is the only ceiling from which `ExceedsOutputLimit`
-//! fires on an otherwise perfectly good stream.
+//! The control byte's low bits pick the **bounds** rather than the input, in
+//! the shape `zip_archive` and `png` have: a target whose limits are all
+//! shipped defaults never explores a refusal. One byte is deliberately in the
+//! set, because it is the only ceiling from which `ExceedsOutputLimit` fires
+//! on an otherwise perfectly good stream. The bits above them pick the
+//! encoder's level.
 //!
 //! What is asserted beyond "it did not panic":
 //!
@@ -44,38 +45,40 @@
 //!   refuses the filter calls incomplete — but for the one form it alone
 //!   reads, RFC 9841 §6's large window, which the stream's first seven bits
 //!   name.
+//! - **What the encoder writes decodes to what it was given**, whatever that
+//!   is: the bytes a stream decoded to, which a fuzzer's streams fill with the
+//!   repeats, dictionary words and block switches an encoder looks for, or,
+//!   where nothing decoded, the stream itself.
 //!
 //! # What this target cannot find, and what has to cover it instead
 //!
-//! Every assertion above is about the decoder's **agreement with itself**: it
-//! did not panic, it stayed under its ceiling, it gave the same answer under a
-//! roomier one, it named the ceiling it refused for. None of them asks whether
-//! the bytes are what the stream *means*, because nothing here knows — there is
-//! no encoder in this tree to round-trip against (`CONTRIBUTING.md` rule 1) and
-//! ruling 13 bars asking another decoder.
+//! Every assertion above is about this tree's **agreement with itself**: the
+//! decoder did not panic, stayed under its ceiling, gave the same answer under
+//! a roomier one and named the ceiling it refused for, and it reads what the
+//! encoder beside it writes. The two share their tables and one reading of the
+//! format, and ruling 13 bars asking another decoder, so this target is blind,
+//! by construction, to a whole class: **a stream that decodes to the wrong
+//! bytes**. A decoder and an encoder that both pushed §4's distance symbol 0
+//! to the ring buffer of last distances would pass every assertion in this
+//! file and misread every other encoder's streams.
 //!
-//! So this target is blind, by construction, to a whole class: **a stream that
-//! decodes to the wrong bytes**. On 2026-08-31 one of those was found — §4's
-//! rule that a distance symbol 0 is not pushed to the ring buffer of last
-//! distances, which this decoder was not honouring. It produced output of the
-//! right length, with no panic, identically under every ceiling, from a
-//! perfectly valid stream. Every assertion in this file passes on it. No
-//! budget, no corpus and no amount of running time would have surfaced it here.
-//!
-//! What found it was a real encoder's output whose plaintext was already known
-//! — a WOFF2 fontTools packed, decoding to a `glyf` substream that did not
-//! reconstruct — and what pins it now is `tests/brotli_vectors.rs`, whose
-//! forty-two committed streams a third party produced and whose plaintexts this
-//! repository can state in arithmetic. That file is where a correctness
-//! regression in this decoder gets caught; this one covers the shapes a corpus
-//! of well-formed streams never contains. The two are not substitutes and the
-//! seed corpus here is not evidence of correctness.
+//! `crates/tinker-pdf-filters/tests/brotli_vectors.rs` is what holds that: its
+//! committed streams were written by another encoder and their plaintexts are
+//! stated in arithmetic. That file is where a correctness regression in this
+//! decoder gets caught; this one covers the shapes a corpus of well-formed
+//! streams never contains. The two are not substitutes and the seed corpus
+//! here is not evidence of correctness.
 #![no_main]
 use libfuzzer_sys::fuzz_target;
 
 use tinker_pdf_filters::{
-    apply_chain, brotli_decode, BrotliError, ChainOutput, Filter, FilterSpec, Limits,
+    apply_chain, brotli_compress, brotli_decode, BrotliError, BrotliLevel, ChainOutput, Filter,
+    FilterSpec, Limits,
 };
+
+/// The most the encoder is given: its slowest level takes milliseconds over a
+/// few kilobytes, and what it looks for is all there in one.
+const WRITTEN: usize = 1 << 11;
 
 fuzz_target!(|data: &[u8]| {
     let (control, body) = data.split_at(data.len().min(1));
@@ -92,6 +95,15 @@ fuzz_target!(|data: &[u8]| {
     });
 
     let strict = brotli_decode(body, &limits);
+
+    let plain = strict.as_deref().unwrap_or(body);
+    let plain = &plain[..plain.len().min(WRITTEN)];
+    let level = BrotliLevel::ALL[usize::from(knobs >> 2) % BrotliLevel::ALL.len()];
+    assert_eq!(
+        brotli_decode(&brotli_compress(plain, level), &Limits::new(WRITTEN)).as_deref(),
+        Ok(plain),
+        "{level:?} wrote another stream than it was given"
+    );
 
     // A chain of this one filter carries no parameters to refuse.
     let chain = [FilterSpec::new(Filter::Brotli)];

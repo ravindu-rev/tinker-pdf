@@ -913,11 +913,11 @@ fn an_embedded_face_removes_the_overflow_ceiling_and_the_warning() {
 /// The WOFF2 that `crates/tinker-pdf-font/tests/woff/` holds, packed from this
 /// repository's own face by fontTools on 2026-08-31.
 ///
-/// Reached across the crate boundary rather than rebuilt here, because there
-/// is no Brotli **encoder** in this tree and there is not going to be one
-/// (`CONTRIBUTING.md` rule 1). Its provenance — which command produced it,
-/// from which face, and the argument that fontTools generated it and
-/// adjudicates nothing (ruling 13) — is written down in
+/// Reached across the crate boundary rather than rebuilt here, because
+/// nothing in this tree writes a WOFF2, and one the engine wrote itself would
+/// not say that it reads another producer's. Its provenance — which command
+/// produced it, from which face, and the argument that fontTools generated it
+/// and adjudicates nothing (ruling 13) — is written down in
 /// `crates/tinker-pdf-font/tests/woff_fixtures.rs` and in the generator beside
 /// the file.
 ///

@@ -232,6 +232,11 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "a_corrected_to_unicode_is_stable_across_targets",
     },
+    // The streams the Brotli encoder writes at each of its levels (FO-18.1).
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "brotli_encoding_is_stable_across_targets",
+    },
     // The archival packet's hash.
     Fingerprint {
         file: "crates/tinker-pdf/tests/pdfa_writer.rs",
