@@ -212,18 +212,6 @@ list, each held to first-party evidence.
 | FT-14.5b | measure | The wall-clock figures of metric matching's price — `render/the substituted text page at 150 dpi, metric matching off` and `render/the substituted text page at 150 dpi, metric matching on`, and `layout/paginate and render a book at 432x648 pt, metric matching off` and `layout/paginate and render a book at 432x648 pt, metric matching on` — in release and in debug, taken in the timing phase on the named machine with nothing else running (ruling 15) by MS-04.10's fifteen runs, and committed as ruling 16 says, the release figures to `baseline.json`. *Note:* Split from FT-14.5 by the owner's timing choice; FT-14.5a landed the four operations unmeasured, the text page two calls an iteration as the text page at 150 dpi makes and the book three, sized by analogy with their neighbours and never by a run. They are not in tier P's table and sit at a floor of 1, each on operation `paired_with` its off one; one outside MS-04's window on a run is sized again before its figure is committed. | `crates/tinker-pdf/benches/baseline.json` | The figures are committed and `cargo xtask baseline` holds them. | FT-14.5a, MS-04.10 |
 | FT-14.9 | measure | Close the row on the corpora (ruling 15): a local `cargo xtask corpus-run --check` over the fetched corpora, in its three settings, holds "rendered with something reported" at or under its bars with metric matching as FT-14.6 left it; then FT-14 leaves the roadmap. *Note:* FT-14.8, the watch step that held this exit, left with the corpus workflow. | `corpus/ratchet.json`, `corpus/ratchet-fonts.json`, `docs/roadmap/FT.md` | The local run prints no regression line for "rendered with something reported", recorded here. | FT-14.6, FT-14.7 |
 
-## FT-16 — A font measurement API
-
-**A font measurement API** on the facade: advance, bounding box, `has_glyph`, text length, valid code points, glyph-name tables, flags
-
-**Exit criterion.** each answer held to the committed faces' tables read independently in the test
-
-**Doc:** [design/font-metrics.md](../design/font-metrics.md) · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| FT-16.6 | measure | The measurement API's speed row in MS-04's fonts group: every answer for every glyph and code point of each committed Liberation face, sized into MS-04's window, with its baseline entry. *Note:* MS-04 splits `benches/` by group; the operation goes in the fonts group's file. No target is invented here; one is the owner's (H-77). | `crates/tinker-pdf/benches/fonts.rs`, `crates/tinker-pdf/benches/baseline.json` | `xtask/src/bench.rs`'s `the_committed_baseline_agrees_with_the_tree` holds the bench file and `baseline.json` to one list with the new operation in it, and `cargo bench -p tinker-pdf` reports its time. | FT-16.4, MS-04 |
-
 ## FT-17 — Extraction options parity
 
 **Extraction options parity**: keep ligatures, keep whitespace, no inserted spaces, ignore `/ActualText`, code or glyph-id fallback for unmapped characters, outline-accurate boxes, ascenders and side bearings, clip to the page or a rectangle, paragraph breaks by first-line indent; image blocks kept in the structured output; spans kept unmerged

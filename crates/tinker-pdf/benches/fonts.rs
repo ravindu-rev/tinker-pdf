@@ -1,23 +1,28 @@
-//! The fonts group: paragraphs shaped, glyph outlines read and hinted, and
-//! variable faces drawn and written at a named instance.
+//! The fonts group: paragraphs shaped and justified, faces described and
+//! measured, glyph outlines read and hinted, and variable faces drawn and
+//! written at a named instance.
 //!
 //! The harness, the sampling and the rules every name here keeps are
 //! `support/mod.rs`'s; `baseline.json`'s `fonts` list names these operations
-//! in this order. Each input is asserted before its operation is timed: every
-//! paragraph shapes to glyphs and no `.notdef`, each Brahmic one through a
-//! face that declares its script, the column to runs standing
-//! upright and sideways, the varied one otherwise at its instance than the
-//! face as it stands, the AAT one through every table of its face, the
-//! Graphite one through its description whole and the justified one to a
-//! measure its lines fill, every member of the collection draws its every
-//! character, every face has its glyph count, every glyph of
-//! every program yields an outline, the hinted face runs nine in ten of its
-//! glyphs' programs and the hinted CFF and Type 1 programs fit every glyph
-//! that draws, the autohinter fits the count of the committed faces' glyphs
-//! recorded beside it, the Type 42 program draws what the face it wraps does
-//! and the multiple-master one its every glyph, each variable face's instance
-//! stands away from its default and draws every glyph but the space, and each
-//! static instance is a face with no variation table.
+//! in this order. Each input is asserted before its operation is timed:
+//!
+//! - every paragraph shapes to glyphs and no `.notdef`, each Brahmic one
+//!   through a face that declares its script, the column to runs standing
+//!   upright and sideways, the varied one otherwise at its instance than the
+//!   face as it stands, the AAT one through every table of its face, the
+//!   Graphite one through its description whole, and the justified one to a
+//!   measure its lines fill;
+//! - every member of the collection draws its every character, and every
+//!   Liberation face is measured at its every glyph and character;
+//! - every face has its glyph count and every glyph of every program yields
+//!   an outline; the hinted face runs nine in ten of its glyphs' programs, the
+//!   hinted CFF and Type 1 programs fit every glyph that draws, and the
+//!   autohinter fits the count of the committed faces' glyphs recorded beside
+//!   it; the Type 42 program draws what the face it wraps does, and the
+//!   multiple-master one its every glyph;
+//! - each variable face's instance stands away from its default and draws
+//!   every glyph but the space, and each static instance is a face with no
+//!   variation table.
 
 mod support;
 
@@ -27,7 +32,7 @@ use std::hint::black_box;
 use criterion::{criterion_group, criterion_main, Criterion};
 use support::{inputs, Group, Per};
 #[cfg(not(tinker_planning_baseline))]
-use tinker_pdf::{describe_faces, face_of_member, FaceDescription};
+use tinker_pdf::{describe_faces, face_of_member, FaceDescription, FontMetrics};
 #[cfg(not(tinker_planning_baseline))]
 use tinker_pdf_font::autohint::FaceAnalysis;
 #[cfg(not(tinker_planning_baseline))]
@@ -602,6 +607,88 @@ fn read_collection(bytes: &[u8]) -> (Vec<usize>, Vec<u8>) {
     (outlined, bytes.to_vec())
 }
 
+/// The size the measurement operation asks its scaled answers at, a
+/// fractional one, as a caller fitting text to a box asks.
+#[cfg(not(tinker_planning_baseline))]
+const MEASURED_AT: f64 = 10.5;
+
+/// A face the measurement operation measures: its bytes, and the characters
+/// it maps, found before anything is timed by asking the face for each of the
+/// basic plane's.
+struct Measured {
+    bytes: Vec<u8>,
+    characters: Vec<char>,
+}
+
+impl Measured {
+    fn of(bytes: &[u8]) -> Measured {
+        let face = Sfnt::parse(bytes).expect("the face parses");
+        let characters = ('\0'..='\u{FFFF}')
+            .filter(|&c| face.glyph_for_char(c).is_some_and(|glyph| glyph != 0))
+            .collect();
+        Measured {
+            bytes: bytes.to_vec(),
+            characters,
+        }
+    }
+}
+
+/// One call of the measurement operation: each face measured from its bytes,
+/// and every question `FontMetrics` answers asked of it — the font's own, then
+/// each glyph's advance, box and name both ways, in font units and at a size,
+/// each code point and its glyph, and the length of a text of them all. How
+/// many glyphs and code points that asks about.
+#[cfg(not(tinker_planning_baseline))]
+fn measure_faces(faces: &[Measured]) -> (usize, usize) {
+    let (mut glyphs, mut points) = (0, 0);
+    for Measured { bytes, .. } in faces {
+        let metrics = FontMetrics::from_bytes(bytes.clone()).expect("the face measures");
+        black_box((metrics.format(), metrics.units_per_em(), metrics.flags()));
+        black_box((metrics.font_box(), metrics.font_box_at(MEASURED_AT)));
+        for glyph in 0..metrics.glyph_count() {
+            black_box((
+                metrics.advance(glyph),
+                metrics.advance_at(glyph, MEASURED_AT),
+            ));
+            black_box((
+                metrics.glyph_box(glyph),
+                metrics.glyph_box_at(glyph, MEASURED_AT),
+            ));
+            let name = metrics.glyph_name(glyph);
+            black_box(name.and_then(|name| metrics.glyph_for_name(name)));
+        }
+        let mapped = metrics.code_points();
+        for &c in &mapped {
+            black_box((metrics.has_glyph(c), metrics.glyph_for_char(c)));
+        }
+        let text: String = mapped.iter().collect();
+        black_box(metrics.text_length(&text, MEASURED_AT));
+        glyphs += usize::from(metrics.glyph_count());
+        points += mapped.len();
+    }
+    (glyphs, points)
+}
+
+/// The planning baseline measures no face: its arm reads the answers off the
+/// tables that revision reads, each glyph's advance and the box of its
+/// outline's points, and each character's glyph.
+#[cfg(tinker_planning_baseline)]
+fn measure_faces(faces: &[Measured]) -> (usize, usize) {
+    let (mut glyphs, mut points) = (0, 0);
+    for Measured { bytes, characters } in faces {
+        let face = Sfnt::parse(bytes).expect("the face parses");
+        for glyph in 0..glyph_count(&face) {
+            black_box((face.advance(glyph), glyf::outline(&face, glyph)));
+        }
+        for &c in characters {
+            black_box(face.glyph_for_char(c));
+        }
+        glyphs += usize::from(glyph_count(&face));
+        points += characters.len();
+    }
+    (glyphs, points)
+}
+
 /// Calls an iteration of the Type 42 operation makes.
 const TYPE42_CALLS: u64 = 15;
 
@@ -1112,6 +1199,27 @@ fn fonts(c: &mut Criterion) {
         op.iter(move || {
             for _ in 0..2 {
                 black_box(read_collection(&bytes));
+            }
+        });
+    });
+
+    // FT-16.6: every answer the font measurement API gives, of every glyph
+    // and code point of the twelve Liberation faces.
+    group.operation("measure every glyph of the Liberation faces", |op| {
+        let faces: Vec<Measured> = inputs::store()
+            .set("liberation-faces.bundle", inputs::liberation_faces)
+            .iter()
+            .map(|fixture| Measured::of(&fixture.bytes))
+            .collect();
+        let mapped: usize = faces.iter().map(|face| face.characters.len()).sum();
+        assert_eq!(
+            (faces.len(), mapped, measure_faces(&faces)),
+            (12, 27_821, (30_599, 27_821)),
+            "the faces, the characters each maps, and what is asked of them"
+        );
+        op.iter(move || {
+            for _ in 0..3 {
+                black_box(measure_faces(&faces));
             }
         });
     });

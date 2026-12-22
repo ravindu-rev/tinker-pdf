@@ -368,10 +368,11 @@ document's warning count is the same after as before.
    committed Liberation face, text lengths at fractional sizes among them,
    entered in K-07's roster, holding its hash on Linux, Windows and
    `wasm32-wasip1`.
-5. **FT-16.6, the speed row.** Exit: `xtask/src/bench.rs`'s
-   `the_committed_baseline_agrees_with_the_tree` with the operation that asks
-   every answer for every glyph and code point of each committed Liberation
-   face, and `cargo bench -p tinker-pdf` reporting its time.
+5. **FT-16.6, the speed row.** `measure every glyph of the Liberation faces`
+   in MS-04's fonts group: each committed Liberation face measured from its
+   bytes and asked every answer for its every glyph and code point. Exit:
+   `xtask/src/bench.rs`'s `the_committed_baseline_agrees_with_the_tree` with
+   the operation listed.
 
 ## Risks
 
