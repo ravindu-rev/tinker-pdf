@@ -1,0 +1,348 @@
+# Merging documents
+
+`DocumentEditor::import_page` copies a page with everything it reaches and
+nothing that reaches it: no field, outline item, named destination, tag, label
+or layer list of the page's own document comes along. This design is the merge
+that brings them (ROADMAP row ED-13): every page of one document put into
+another, and each structure of its catalog joined to the one the other has, so
+that a form still fills, a link still lands, a layer still hides and a tagged
+page is still tagged.
+
+The merge is the facade's (`crates/tinker-pdf/src/merge/`), over the editor's
+grafts ([editing](../features/editing.md)). Inserting any opened document into a
+PDF (ED-42) is this merge at an index, and mail merge (AN-21) is this merge of
+one form's filled copies.
+
+## Scope
+
+- **The object map** (ED-13.2): one `GraftMap` a source, the pages first and
+  every other structure after them through the same map, so that whatever names a
+  page, a field or a layer names the copy.
+- **Names** (ED-13.3): the name trees, joined, with the one renaming policy.
+- **Forms** (ED-13.4): fields, default resources, calculation order.
+- **Structure** (ED-13.5): the trees, the parent tree, the role and class maps,
+  the identifiers and the namespaces.
+- **Outlines and page labels** (ED-13.6), **layers, output intents and viewer
+  preferences** (ED-13.7), with every other entry a catalog can have.
+- `tpdf merge` over all of it, and the fingerprint (ED-13.8).
+
+## Non-goals
+
+- **Some of a source's pages.** A merge takes a document whole. Splitting is
+  ED-12's, and dropping what names a page that is gone is ED-34's; a document
+  cut by either merges like any other.
+- **Rewriting a script.** A script that names a field, a destination or a page
+  by its name is text of a language this engine does not edit. The merge says
+  which scripts name something it renamed.
+- **One field of two.** Two documents' fields of one name are two fields, which
+  keep a value each. Filling both from one record is the caller's.
+- **One font of two subsets** of a face: ED-24. Two streams that are the same
+  are written once by `deduplicate_streams`.
+- **A source's signatures.** A signature signs the bytes of its own file, and no
+  copy of it says anything of another.
+- **Document parts** (`/DPartRoot`) and **portfolios** (`/Collection`): a
+  source's are reported and not carried. SD-14 and ED-21 read them.
+
+## Design
+
+### The call
+
+```rust
+let mut merge = Merge::new(&mut editor, MergeOptions::default());
+merge.append(&second, "second")?;
+merge.insert(&third, "third", 4)?;
+let merged = merge.finish();
+```
+
+`Merge` holds the editor of the document merged **into**, called *the document*
+below, and what it has learnt of it: which names are taken, which layers there
+are, where each source's pages came to. `insert` copies one source's pages to an
+index and returns where they are; `append` is `insert` at the end. What the
+catalog holds is written once, by `finish`, however many sources there were, so a
+merge of a thousand documents reads each structure of each document once and
+writes each joined structure once: its cost is linear in what it is given.
+
+A `Merge` dropped before `finish` leaves the editor as it was before `new`, by a
+checkpoint taken there, so nothing is ever half joined. `insert` fails only
+before it has changed anything: the index is past the last page, or a document
+still needs its password (`MergeError`).
+
+Nothing of a source is needed once `insert` returns, so sources are opened,
+added and dropped one at a time.
+
+**A kind no source has is not touched.** A merge of documents with nothing but
+pages is what `import_page` for each page gives, but that what the pages of one
+source share is copied once.
+
+### One map a source
+
+Everything of a source goes through one `GraftMap`, in this order: the pages,
+then each structure of the table below. A reference to a page is the reference
+to its copy wherever it stands, which is what lands a link, an outline item, a
+bead, a structure element's `/Pg` and a calculation's field on the right object
+without any of them being looked for. Three objects are not copied but **set**
+in the map, so that a copy names the document's own: the outline's root, the
+structure tree's root, and each namespace the two documents have alike.
+
+What has to read otherwise here is changed in the source's object as the map
+copies it, so that no object is written twice and what a change takes out is not
+copied at all. The map asks one function of each object it is about to copy;
+the function knows dictionaries by the entries the standard gives them:
+
+| Entry | Is copied as |
+| --- | --- |
+| `/StructParent`, `/StructParents` | the number the joined parent tree files the entry under, and left out where the source's tree files none: a number left as it was would be claimed by an element of the other document |
+| `/Dest`, and `/D` of a go-to action | a renamed destination's new name; an explicit destination that says its page by number says the page |
+| `/DA` | the operand of `Tf`, `gs`, `cs`, `CS`, `scn` and `SCN` as the joined default resources call it |
+| `/T` of a hide action, `/Fields` of a submit or a reset action and of a signature field's lock | the renamed field's new name, a child's with it |
+| `/V` of a signature field | left out |
+| a structure element's `/S`, `/C`, `/ID`; `/Headers` of a table attribute | as the joined tree calls them |
+| `/DPart` of a page | left out |
+
+A plain `import_page` carries no structure tree, so the pages it copies from
+another document claim no place in one: `/StructParent` and `/StructParents` are
+left out there too.
+
+### The renaming policy
+
+One policy serves every name a merge can find taken: destinations, embedded
+files, scripts and the entries of the other name trees, fields, default
+resources, structure types, classes and identifiers.
+
+- **A name keeps its bytes unless it is taken.** It is taken where the document,
+  or a source merged before, has the name for something else.
+- **The same thing under the same name is one thing.** Two entries whose values
+  are the same (`DocumentEditor::difference`) are one, and nothing is renamed:
+  the script every form of one producer carries, `/Helv` in two forms' default
+  resources, a role map's `/Body /P`. A value that reaches a page is never the
+  same as another document's, nor is a field's, which has a value to keep.
+- **A taken name is renamed in the source**, never in the document:
+  `Renaming::Numbered` writes `name_2`, or the next number that neither the
+  documents merged so far nor the source itself uses; `Renaming::Named` writes
+  the source's name in front, `second_name`, and numbers that where it is taken
+  too. What a source renames is compared with the last thing the same name was
+  given to as well, so a hundred documents that agree with each other and not
+  with the first share one new name.
+- **The bytes are kept** with the addition written in their own encoding: a name
+  that is a UTF-16BE text string has it in UTF-16BE. A full stop in a source's
+  name is written `_` in a field's, where it would say a child (12.7.3.2).
+- **Everything of the source that says the name says the new one**: by the table
+  above, and nothing else does. `Merged::renamed` lists each, with what it is a
+  name of.
+
+A name is compared by its bytes, which is how a tree is searched (7.9.6), and a
+field's as the text it is.
+
+### What each structure becomes
+
+`/Names` (7.7.4), each entry a name tree but where it says:
+
+| Entry | The joined document has |
+| --- | --- |
+| `/Dests`, and the catalog's own `/Dests` (12.3.2.3) | both documents' entries, each in the kind of table it was in; the two tables are one set of names, because a reader looks a name up in both. A named destination stays named (ruling 6) |
+| `/EmbeddedFiles`, `/JavaScript`, `/AP`, `/Renditions`, `/AlternatePresentations`, `/Pages`, `/Templates` | both documents' entries |
+| `/URLS` | both documents' entries; a URL both have names both their content sets, in one array (14.10.3) |
+| `/IDS` | both documents' entries; a digest both have is one content set, the document's |
+| any other | the source's, as it stands, where the document has none; otherwise joined as a name tree |
+
+The catalog (ISO 32000-2 Table 29):
+
+| Entry | The joined document has |
+| --- | --- |
+| `/Version` | the later, written where a source declares 2.0 or later and the document does not |
+| `/Extensions` | every extension either declares, by `declare_extension` |
+| `/PageLabels`, `/Outlines`, `/AcroForm`, `/StructTreeRoot`, `/MarkInfo`, `/Lang`, `/OCProperties`, `/OutputIntents` | as below |
+| `/Threads`, `/AF` | the source's after the document's |
+| `/Requirements` | the source's after the document's, but those the document has alike |
+| `/AA` | for each event, the document's action and then each source's, chained by `/Next` (12.6.2) |
+| `/ViewerPreferences`, `/URI`, `/SpiderInfo`, `/PieceInfo`, `/Legal`, `/Perms`, `/DSS`, `/Collection`, `/DPartRoot`, and an entry this table does not name | the document's; a source's that is not the same is reported, `MergeWarning::NotCarried` with its key |
+| `/OpenAction` | the document's: a document opens in one place. A source's is reported where it is more than a place to go to |
+| `/PageLayout`, `/PageMode`, `/Metadata`, `/NeedsRendering`, and the trailer's `/Info` | the document's |
+
+A document that says of itself what a source does not say (a PDF/A, PDF/UA or
+PDF/X claim in its metadata) is left saying it, and `MergeWarning::ClaimNotShared`
+names the claim.
+
+A document with no pages of its own says nothing of any: what the sources say of
+theirs, `/Marked` and `/Lang`, is then the joined document's.
+
+### Forms
+
+The source's root fields follow the document's in `/Fields`; every widget they
+have is on a page already copied, so a field and its widget are the objects the
+page shows.
+
+- **A field is renamed at its root**, by the first name on the way down, which is
+  what tells every field under it apart from the other document's. Two root
+  fields of one name are one field to a reader (12.7.3.2) and are renamed alike.
+- **`/DR`** has the document's resources and the source's, category by category,
+  under the policy.
+- **What the source's form said for its fields is said on them.** A form's `/DA`
+  and `/Q` hold for each field that has none (12.7.2), and a joined form has
+  one of each, so where the source's differ they are written on its root fields.
+- **`/CO`** is the document's order and then the source's.
+- **`/NeedAppearances`** and `/SigFlags`' first bit are set where either sets
+  them. The second, which asks for updates only, is about a signature and stays
+  the document's.
+- **A signature field arrives unsigned**, `MergeWarning::SignatureDropped` for
+  each. What it draws stays.
+- **`/XFA`** describes one document's pages and fields. A source's is not
+  carried, and the document's stays although it knows none of the fields added:
+  either is reported.
+- **A script that names a renamed field** is reported once a field,
+  `MergeWarning::ScriptNamesField`, with how many scripts do. A script names a
+  field where one of its string literals is the field's name, alone, in a list
+  separated by commas, or before a full stop, so that a field called `a` is not
+  found in every script with that letter.
+
+Where the document has no form, the source's is the form.
+
+### Structure
+
+The source's elements hang from the document's root, their `/P` with them.
+
+- **Where they go.** Among the root's children in the order of the pages: before
+  the first child whose content all comes after the pages inserted, and inside a
+  `Document` that the insertion falls in the middle of. At the end for pages
+  appended.
+- **One `Document` in PDF 2.0.** Where the document's root has one child, a
+  `Document` of the PDF 2.0 namespace, the joined root has one too: the two
+  documents stand inside a new `Document` of that namespace, which the next
+  source joins, and a source whose root holds anything else is given a `Document`
+  of its own.
+- **The parent tree** (14.7.4.4) has the document's entries under their numbers
+  and the source's under the numbers after: `/ParentTreeNextKey`, or past the
+  greatest key the tree has. Where the document has no tree, past every number
+  its pages, annotations and forms still state.
+- **`/RoleMap` and `/ClassMap`** are joined under the policy. A type the document
+  has a meaning for is taken: one its role map maps to something else, a standard
+  type the source maps, and one an element of the document uses and maps nowhere.
+- **`/IDTree`** has both documents' identifiers. An identifier is taken where an
+  element of the document has it, in its tree or not.
+- **`/Namespaces`** of one URI that map their types alike are one, the document's,
+  and otherwise two dictionaries: a namespace's types are named by whoever owns
+  the URI, so they are not renamed, and an element says which it means by
+  reference.
+- **`/PronunciationLexicon` and `/AF`**: the source's after the document's.
+- **Language.** The catalog's `/Lang` is the document's. Where the source states
+  another, its top elements that state none are given it. One that states none is
+  left as it is.
+- **Headings.** A document's headings are either all `H` or all numbered
+  (14.8.4.3.5), and a document of each kind joined would be neither. The one with
+  `H` is numbered: a heading's level is one more than the number of elements
+  around its own whose heading has been read, which starts at `H1` and never
+  skips a level. `MergeWarning::HeadingsNumbered` counts them.
+- **`/MarkInfo`.** `/Marked` stays what the document says. A source that says
+  otherwise is reported, `MergeWarning::Tagging`: its pages are not tagged and the
+  document says they are, or the reverse. `/UserProperties` and `/Suspects` are
+  set where either sets them.
+
+So a check that both documents pass, the joined document passes.
+
+### Outlines
+
+The items themselves are copied, with their colours, styles, actions and
+structure elements, and linked into one list.
+
+`OutlineMode::Joined` puts a source's top items among the document's, in the
+order of the pages: before the first item that leads to a page after those
+inserted, at the end for pages appended. `OutlineMode::PerDocument` gives every
+document an item called by its name that leads to its first page and holds its
+outline, closed; the document merged into has the first, under the name the mode
+gives it. A document with no outline has its item all the same.
+
+A `/Next` or `/Last` that does not hold is not followed: the top items are those
+a reader meets from `/First`, and each is given its neighbours and its parent
+afresh. The root's `/Count` is worked out from the top items' own.
+
+### Page labels
+
+Every page keeps the label its own document gives it. A range is moved with the
+pages it covers, and one an insertion falls inside is continued after it at the
+number it had reached.
+
+A document without labels shows its pages' numbers. Where the document has none
+and a source has some, the document's pages are given their numbers as labels.
+Where a source has none, nothing is written for its pages, and the range they
+fall in runs on. Where none has any, nothing is written.
+
+### Layers
+
+A group is shown when the joined document opens if it was shown when its own
+document did. The joined `/D` is the document's, with the source's groups added
+to `/OCGs`, to `/ON` or `/OFF` as `/BaseState` leaves them wrong, and to
+`/Order`, `/RBGroups`, `/Locked` and `/AS` after its own.
+
+- **`/Intent`** is the document's, with the source's names added where a group of
+  the source's would otherwise have no effect (8.11.2.3). A group that had none
+  in its own document, and that the wider set would give one, is listed as shown.
+- **`/Configs`** has both documents' alternates. An alternate decides its own
+  document's groups and leaves the others as `/D` shows them, so each that starts
+  from `/ON` or `/OFF` is rewritten to start from `/Unchanged` and to list its
+  own document's groups. `MAX_LISTED_GROUPS` bounds what that writes in all, and
+  an alternate past it is left out and reported.
+
+### Output intents
+
+A source's intent the document has alike is the document's. One of a subtype the
+document has none of is added. One of a subtype the document has another of is
+not, since two would leave what a device colour means undecided:
+`MergeWarning::OutputIntentDiffers` names it, and where the joined document is
+PDF 2.0 the source's pages carry it instead (ISO 32000-2 7.7.3.3), unless they
+state their own.
+
+### Bounds
+
+| Bound | Over it |
+| --- | --- |
+| `limits::MAX_TREE_ENTRIES` entries of one joined tree, which is what a reader reads | the entries past it are left out, `MergeWarning::EntriesDropped` |
+| `MAX_COMPARED` entries of a list without names, compared by value with each new one: `/Requirements`, `/OutputIntents` | added without being compared |
+| `MAX_LISTED_GROUPS` groups listed by the alternates of all documents | above |
+| `limits::MAX_SCRIPT_TOTAL` bytes of one source's scripts searched for a renamed field | `MergeWarning::ScriptsUnread` |
+
+Every walk of a source keeps its place in a list and visits an object once, so a
+cycle ends and depth costs no stack.
+
+### What the rows that wait on this one take from it
+
+- **ED-42** takes `insert`, with the document any format opened as.
+- **AN-21** takes `append` of one form's copies and the field policy.
+- **ED-34** takes the inverse of each table: what names a page.
+- **ED-21** and **SD-14** take the two entries reported here and not carried.
+
+## Milestones
+
+1. **The map** (ED-13.2). Exit: `merge.rs`'s `links_land_on_the_right_pages`:
+   links and destinations in both sources, by reference, by number and by name,
+   from annotations, outline items and actions, land on their own pages, for
+   pages appended and inserted.
+2. **Names** (ED-13.3). Exit: `name_trees_merge_and_rename`: each tree holds both
+   sources' entries, a name in conflict is renamed as each policy says, and every
+   link to a renamed destination lands where it did.
+3. **Forms** (ED-13.4). Exit: `two_forms_merge_and_fill`: both forms' fields fill
+   through the form API, the calculation order is both documents', and each
+   filled field's appearance is regenerated in its own font.
+4. **Structure** (ED-13.5). Exit:
+   `a_merged_tagged_document_passes_what_each_source_passed`, over pairs of tagged
+   documents that share types, classes, identifiers and heading kinds and mean
+   different things by them.
+5. **Outlines and labels** (ED-13.6). Exit: `outlines_and_labels_merge`: both
+   modes, and the labels of every page, as the test works them out from the
+   sources.
+6. **The rest of the catalog** (ED-13.7). Exit:
+   `layers_intents_and_preferences_merge`: the visibility of every group under
+   every configuration, the intents and the preferences read back as this design
+   states, each warning typed.
+7. **The command and the fingerprint** (ED-13.8). Exit: `tpdf merge`'s tests over
+   two forms and two tagged documents write what the facade writes, and one
+   merged document's bytes and picture are the same on every target.
+
+## Risks
+
+| Risk | Answer |
+| --- | --- |
+| A merge that gave pages now gives a form, an outline and scripts nobody asked for | each is what the source's own pages rely on, and a kind no source has is left alone; the document's own never changes its names |
+| A renamed name is said somewhere the table does not list | the entries the standard gives a name are the table; a script is searched and reported; anything private to a producer (`/PieceInfo`) is not read by any other |
+| A hostile source makes a joined structure large | every bound above is on what is written, and what a map copies is what the source holds |
+| Two documents' scripts share one global scope | a function both define is the later one's, which no renaming mends; the scripts are kept under their names, once where they are the same |
+| A check passed by each source fails for the two | milestone 4's test runs every check the validator has over the joined document and compares it with each source's |
