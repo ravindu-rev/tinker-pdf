@@ -169,10 +169,15 @@ impl DocumentEditor {
             }
         }
         let name = name?;
+        // What is copied onto the page keeps the numbers the file states.
+        let mut stated = Vec::new();
+        for (_, value) in resources.iter().chain(table.iter()) {
+            crate::write::long_reals(value, &mut stated);
+        }
         table.insert(self.intern(&name), object);
         resources.insert(category_key, Object::Dict(table));
         dict.insert(Name::RESOURCES, Object::Dict(resources));
-        self.put(reference, Object::Dict(dict));
+        self.put_among(reference, Object::Dict(dict), stated);
         Some(name)
     }
 

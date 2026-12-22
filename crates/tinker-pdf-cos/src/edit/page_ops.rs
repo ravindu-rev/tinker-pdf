@@ -241,7 +241,8 @@ impl DocumentEditor {
         let copied = self.copy_value(source, &Object::Dict(dict), &mut mapping, 0)?;
 
         let reference = self.allocate();
-        self.put(reference, copied);
+        // Every number is the source's own.
+        self.put_stated(reference, copied);
         // A duplicate of one of the document's own pages, and every object it
         // reaches, is recorded with what it copies, for the save path's
         // readers (`DocumentEditor::record_copy`).
@@ -300,11 +301,11 @@ impl DocumentEditor {
                         // references inside it remapped.
                         let data = source.stream_raw(*r).unwrap_or_default();
                         let dict = self.copy_dict(source, &stream.dict, mapping, depth + 1)?;
-                        self.put_stream(target, StreamData { dict, data });
+                        self.put_stream_stated(target, StreamData { dict, data });
                     }
                     other => {
                         let copied = self.copy_value(source, other, mapping, depth + 1)?;
-                        self.put(target, copied);
+                        self.put_stated(target, copied);
                     }
                 }
                 Some(Object::Ref(target))

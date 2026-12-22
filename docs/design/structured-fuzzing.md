@@ -41,9 +41,9 @@ wasm one.
   their own, and every committed seed of theirs is a sequence of choices in
   that reader's order. Moving them would read each seed as another input.
 - **The object writer's round trip.** `tinker_pdf_cos::write_object` writes a
-  real to six decimal places and an integral real as an integer, which 7.3.3
-  lets a reader treat alike, so a structural equality over its output fails on
-  conforming bytes. The writer is held where its output is used:
+  real to fifteen significant digits and an integral real as an integer, which
+  7.3.3 lets a reader treat alike, so a structural equality over its output
+  fails on conforming bytes. The writer is held where its output is used:
   `render_rewrite` renders what a rewrite wrote.
 - **Damage in `cos_syntax` beyond a dishonest `/Length`.** Offsets that lie and
   broken sections or chains are what the leniency ladder repairs, and

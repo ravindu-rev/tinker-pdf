@@ -21,7 +21,7 @@ use crate::doc::CosDocument;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::work::Work;
-use crate::write::{StreamData, Written};
+use crate::write::{self, StreamData, Written};
 
 pub mod annot;
 mod annotations;
@@ -510,15 +510,99 @@ impl DocumentEditor {
     }
 
     /// Replaces an object.
+    ///
+    /// A real the object already holds, or the object it is a copy of does
+    /// ([`DocumentEditor::record_copy`]), stays the number the file states;
+    /// any other is one an edit worked out, and is taken to six decimals.
     pub fn put(&mut self, r: ObjRef, object: Object) {
+        self.put_among(r, object, Vec::new());
+    }
+
+    /// [`DocumentEditor::put`] for an object that takes in part of another,
+    /// whose reals six decimals do not state are `stated`
+    /// ([`write::long_reals`]).
+    pub(super) fn put_among(&mut self, r: ObjRef, mut object: Object, stated: Vec<u64>) {
+        let long = |found: &mut Vec<u64>| write::long_reals(&object, found);
+        if let Some(stated) = self.stated_reals(r, long, stated) {
+            write::round_reals(&mut object, &stated);
+        }
+        self.put_stated(r, object);
+    }
+
+    /// Replaces or adds a stream, the reals of its dictionary taken as
+    /// [`DocumentEditor::put`] takes an object's.
+    pub fn put_stream(&mut self, r: ObjRef, mut stream: StreamData) {
+        let long = |found: &mut Vec<u64>| {
+            for (_, value) in stream.dict.iter() {
+                write::long_reals(value, found);
+            }
+        };
+        if let Some(stated) = self.stated_reals(r, long, Vec::new()) {
+            for value in stream.dict.values_mut() {
+                write::round_reals(value, &stated);
+            }
+        }
+        self.put_stream_stated(r, stream);
+    }
+
+    /// [`DocumentEditor::put`] for an object whose every number a file or a
+    /// caller states: each keeps the fifteen significant digits a save writes,
+    /// and does so through later edits of the object. An object copied from
+    /// another document is one, and one that holds geographic positions is
+    /// another: a latitude's sixth decimal is a tenth of a metre.
+    ///
+    /// Plumbing, hidden as [`DocumentEditor::record_copy`] is and for its
+    /// reason.
+    #[doc(hidden)]
+    pub fn put_stated(&mut self, r: ObjRef, object: Object) {
         self.deleted.remove(&r.num);
         self.overlay.insert(r.num, Written::Object(object));
     }
 
-    /// Replaces or adds a stream.
-    pub fn put_stream(&mut self, r: ObjRef, stream: StreamData) {
+    /// [`DocumentEditor::put_stream`], as [`DocumentEditor::put_stated`] is
+    /// [`DocumentEditor::put`].
+    #[doc(hidden)]
+    pub fn put_stream_stated(&mut self, r: ObjRef, stream: StreamData) {
         self.deleted.remove(&r.num);
         self.overlay.insert(r.num, Written::Stream(stream));
+    }
+
+    /// The reals six decimals do not state of `r` as it stands and of the
+    /// object it is a copy of, with those already in `found`, sorted by their
+    /// bits; `None` where `long`, which finds those of what is to replace
+    /// `r`, finds none, and nothing needs asking.
+    fn stated_reals(
+        &self,
+        r: ObjRef,
+        long: impl Fn(&mut Vec<u64>),
+        mut found: Vec<u64>,
+    ) -> Option<Vec<u64>> {
+        let mut asked = Vec::new();
+        long(&mut asked);
+        if asked.is_empty() {
+            return None;
+        }
+        for r in [Some(r), self.copies.get(&r.num).copied()]
+            .into_iter()
+            .flatten()
+        {
+            match self.overlay.get(&r.num) {
+                Some(Written::Object(object)) => write::long_reals(object, &mut found),
+                Some(Written::Stream(stream)) => {
+                    for (_, value) in stream.dict.iter() {
+                        write::long_reals(value, &mut found);
+                    }
+                }
+                None if self.deleted.contains(&r.num) => {}
+                None => {
+                    if let Ok(object) = self.doc.get(r) {
+                        write::long_reals(&object, &mut found);
+                    }
+                }
+            }
+        }
+        found.sort_unstable();
+        Some(found)
     }
 
     /// Deletes an object.

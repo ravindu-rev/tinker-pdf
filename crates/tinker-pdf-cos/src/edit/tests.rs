@@ -1160,3 +1160,264 @@ fn copies_are_recorded_with_their_sources_and_rolled_back() {
     editor.restore(&before);
     assert!(editor.copies().is_empty(), "the rollback forgets them");
 }
+
+/// Numbers six decimals do not state: a font matrix's 1/2048, a position on
+/// the earth, and a scale far below a millionth.
+const STATED: [f64; 5] = [
+    0.000_488_281_25,
+    53.611_990_361_111_1,
+    -1.664_442_222_222_22,
+    7.25e-9,
+    72.3,
+];
+
+/// `STATED` as an array, and the array `key` names in `dict` read back.
+fn stated() -> Object {
+    Object::Array(STATED.map(Object::Real).to_vec())
+}
+
+fn numbers(dict: &Dict, key: Name) -> Vec<f64> {
+    dict.get_array(key)
+        .expect("the array")
+        .iter()
+        .filter_map(Object::as_number)
+        .collect()
+}
+
+/// A page whose own dictionary, a dictionary it names and the dictionary of a
+/// stream it names each hold [`STATED`], and the numbers of those two.
+fn stating() -> (Arc<CosDocument>, ObjRef, ObjRef) {
+    let mut editor = DocumentEditor::new(document(1));
+    let (matrix, box_) = (editor.intern(b"Matrix"), editor.intern(b"BBox"));
+    let (named, form) = (editor.allocate(), editor.allocate());
+    let mut dict = Dict::new();
+    dict.insert(matrix, stated());
+    editor.put_stated(named, Object::Dict(dict.clone()));
+    dict.insert(box_, Object::Array([0, 0, 1, 1].map(Object::Int).to_vec()));
+    editor.put_stream_stated(
+        form,
+        StreamData {
+            dict,
+            data: b"q Q".to_vec(),
+        },
+    );
+    let page = editor.page_ref(0).expect("the page");
+    let Some(Object::Dict(mut page_dict)) = editor.get(page) else {
+        panic!("a page is a dictionary");
+    };
+    page_dict.insert(matrix, stated());
+    page_dict.insert(editor.intern(b"Named"), Object::Ref(named));
+    page_dict.insert(editor.intern(b"Form"), Object::Ref(form));
+    editor.put_stated(page, Object::Dict(page_dict));
+    let bytes = editor.save(&WriteOptions::default());
+    let doc = CosDocument::open(bytes).expect("the fixture opens");
+    (Arc::new(doc), named, form)
+}
+
+/// The three arrays of [`stating`] as `doc` reads them, through its page.
+fn read_stated(doc: &CosDocument, page: u32) -> [Vec<f64>; 3] {
+    let matrix = doc.intern(b"Matrix");
+    let page = pages::at(doc, page).expect("the page").reference;
+    let page = doc.get(page).expect("the page reads");
+    let page = page.as_dict().expect("a dictionary");
+    let of = |key: &[u8]| {
+        let r = page.get_ref(doc.intern(key)).expect("a reference");
+        let object = doc.get(r).expect("it reads");
+        match object.as_ref() {
+            Object::Stream(stream) => numbers(&stream.dict, matrix),
+            other => numbers(other.as_dict().expect("a dictionary"), matrix),
+        }
+    };
+    [numbers(page, matrix), of(b"Named"), of(b"Form")]
+}
+
+/// **Every save keeps the numbers a file states.** Rounded to the six decimals
+/// this engine states its own to, a font matrix's 1/2048 scales each glyph by
+/// a two-thousandth less and a position on the earth moves by centimetres,
+/// though nothing asked for either: a rewrite, packed into object streams or
+/// laid out for the first page, an update of an object that states them, and
+/// an import into another document each write them as they were read.
+#[test]
+fn a_save_keeps_the_numbers_a_file_states() {
+    let (doc, named, form) = stating();
+    let want = [STATED.to_vec(), STATED.to_vec(), STATED.to_vec()];
+    assert_eq!(read_stated(&doc, 0), want, "the fixture states them");
+
+    for (what, options) in [
+        ("a rewrite", WriteOptions::default()),
+        (
+            "a packed rewrite",
+            WriteOptions {
+                object_streams: true,
+                compress: true,
+                ..WriteOptions::default()
+            },
+        ),
+        (
+            "a linearized rewrite",
+            WriteOptions {
+                linearize: true,
+                ..WriteOptions::default()
+            },
+        ),
+    ] {
+        let bytes = DocumentEditor::new(Arc::clone(&doc)).save(&options);
+        rewritten(what, doc.bytes(), &bytes);
+        let saved = CosDocument::open(bytes).expect("it opens");
+        assert_eq!(read_stated(&saved, 0), want, "{what}");
+    }
+
+    // An update that writes all three again, each with something added.
+    let mut editor = DocumentEditor::new(Arc::clone(&doc));
+    let added = editor.intern(b"Added");
+    let page = editor.page_ref(0).expect("the page");
+    for r in [page, named] {
+        let Some(Object::Dict(mut dict)) = editor.get(r) else {
+            panic!("a dictionary");
+        };
+        dict.insert(added, Object::Bool(true));
+        editor.put(r, Object::Dict(dict));
+    }
+    let Some(Object::Stream(stream)) = editor.get(form) else {
+        panic!("a stream");
+    };
+    let (mut dict, data) = (stream.dict, b"q Q".to_vec());
+    dict.insert(added, Object::Bool(true));
+    editor.put_stream(form, StreamData { dict, data });
+    for mode in [WriteMode::Incremental, WriteMode::Rewrite] {
+        assert_eq!(read_stated(&reopen(&editor, mode), 0), want, "{mode:?}");
+    }
+
+    // The page brought into another document, and beside itself in its own.
+    let mut other = DocumentEditor::new(document(1));
+    assert!(other.import_page(&doc, 0, 1).is_some());
+    let mut own = DocumentEditor::new(Arc::clone(&doc));
+    assert!(own.import_page(&doc, 0, 1).is_some());
+    for editor in [other, own] {
+        let saved = reopen(&editor, WriteMode::Rewrite);
+        assert_eq!(read_stated(&saved, 1), want, "an imported page");
+    }
+}
+
+/// **A number an edit works out takes six decimals, beside the ones the file
+/// states.** The object keeps those the replaced one held, wherever in it they
+/// move to, and so does a recorded copy of it; a new object has none to keep.
+#[test]
+fn an_edits_own_numbers_take_six_decimals() {
+    let (doc, named, _) = stating();
+    let mut editor = DocumentEditor::new(Arc::clone(&doc));
+    let (matrix, own) = (editor.intern(b"Matrix"), editor.intern(b"Own"));
+    let third = 1.0 / 3.0;
+    let mixed = Object::Array(vec![
+        Object::Real(third),
+        Object::Real(STATED[1]),
+        Object::Real(0.1 + 0.2),
+        Object::Real(STATED[0]),
+    ]);
+    let mut dict = Dict::new();
+    dict.insert(own, mixed.clone());
+    let kept = vec![0.333_333, STATED[1], 0.3, STATED[0]];
+    let read = |editor: &DocumentEditor, r: ObjRef| {
+        let Some(Object::Dict(dict)) = editor.get(r) else {
+            panic!("a dictionary");
+        };
+        numbers(&dict, own)
+    };
+
+    // A copy, recorded before it is written.
+    let copy = editor.allocate();
+    editor.record_copy(copy, named);
+    editor.put(copy, Object::Dict(dict.clone()));
+    assert_eq!(read(&editor, copy), kept);
+
+    // The object itself, and again over what that wrote.
+    for _ in 0..2 {
+        editor.put(named, Object::Dict(dict.clone()));
+        assert_eq!(read(&editor, named), kept);
+    }
+
+    // A new object states nothing the file did.
+    let new = editor.allocate();
+    editor.put(new, Object::Dict(dict.clone()));
+    let rounded = vec![0.333_333, 53.611_99, 0.3, 0.000_488];
+    assert_eq!(read(&editor, new), rounded);
+
+    // A stream's dictionary goes by the same rule.
+    let mut stream = Dict::new();
+    stream.insert(matrix, stated());
+    stream.insert(own, mixed);
+    let form = editor.allocate();
+    let data = StreamData {
+        dict: stream,
+        data: Vec::new(),
+    };
+    editor.put_stream(form, data.clone());
+    assert_eq!(read(&editor, form), rounded);
+    editor.record_copy(form, named);
+    editor.put_stream(form, data);
+    assert_eq!(read(&editor, form), kept);
+}
+
+/// **Resources copied onto a page keep the numbers the file states**, the
+/// inherited dictionary's and those of a table it names, where the copy is
+/// written on the page alone ([`DocumentEditor::add_resource`]); what is added
+/// beside them is this engine's own.
+#[test]
+fn a_page_given_its_own_resources_keeps_their_numbers() {
+    let mut editor = DocumentEditor::new(document(1));
+    let keys = [&b"ColorSpace"[..], b"ExtGState", b"Gamma"];
+    let [spaces, state, gamma] = keys.map(|name| editor.intern(name));
+    let mut calibrated = Dict::new();
+    calibrated.insert(gamma, stated());
+    let table = editor.allocate();
+    let mut listed = Dict::new();
+    listed.insert(gamma, Object::Dict(calibrated.clone()));
+    editor.put_stated(table, Object::Dict(listed));
+
+    // The page tree's node holds the resources, one table of them direct and
+    // one an object of its own; the page has none.
+    let page = editor.page_ref(0).expect("the page");
+    let Some(Object::Dict(own)) = editor.get(page) else {
+        panic!("a dictionary");
+    };
+    let tree = own.get_ref(Name::PARENT).expect("the page's parent");
+    let Some(Object::Dict(mut node)) = editor.get(tree) else {
+        panic!("a dictionary");
+    };
+    let mut resources = Dict::new();
+    resources.insert(state, Object::Dict(calibrated));
+    resources.insert(spaces, Object::Ref(table));
+    node.insert(Name::RESOURCES, Object::Dict(resources));
+    editor.put_stated(tree, Object::Dict(node));
+    let mut bare = Dict::new();
+    for (key, value) in own.iter().filter(|(key, _)| *key != Name::RESOURCES) {
+        bare.insert(*key, value.clone());
+    }
+    editor.put(page, Object::Dict(bare));
+    let bytes = editor.save(&WriteOptions::default());
+    let doc = Arc::new(CosDocument::open(bytes).expect("the fixture opens"));
+
+    let mut editor = DocumentEditor::new(doc);
+    let [spaces, state, gamma] = keys.map(|name| editor.intern(name));
+    let mut added = Dict::new();
+    added.insert(gamma, Object::Array(vec![Object::Real(1.0 / 3.0)]));
+    let name = editor
+        .add_resource(0, b"ColorSpace", b"Cs", Object::Dict(added))
+        .expect("it is added");
+    let name = editor.intern(&name);
+    let Some(Object::Dict(page)) = editor.get(editor.page_ref(0).expect("the page")) else {
+        panic!("a dictionary");
+    };
+    let resources = page.get_dict(Name::RESOURCES).expect("its own");
+    let table = resources.get_dict(spaces).expect("its own");
+    let state = resources.get_dict(state).expect("the direct one");
+    assert_eq!(numbers(state, gamma), STATED);
+    assert_eq!(
+        numbers(table.get_dict(gamma).expect("copied"), gamma),
+        STATED
+    );
+    assert_eq!(
+        numbers(table.get_dict(name).expect("added"), gamma),
+        [0.333_333]
+    );
+}

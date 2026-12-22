@@ -238,7 +238,15 @@ pub(crate) fn write_name(out: &mut Vec<u8>, bytes: &[u8]) {
     }
 }
 
-/// Formats a real number without an exponent, which PDF does not allow.
+/// Formats a real number without an exponent, which PDF does not allow: to six
+/// decimals, or to fifteen significant digits where those are more.
+///
+/// Fifteen are the digits a double keeps of every decimal, so a real a file
+/// states in as many — a `/FontMatrix` of `0.00048828125`, a latitude to the
+/// millimetre — is written as the file states it and reads back as the same
+/// real, and one stated in more is rounded there. A number this engine works
+/// out has digits nobody stated: it is taken to six decimals before it reaches
+/// the writer ([`round_reals`]).
 pub(crate) fn write_real(out: &mut Vec<u8>, value: f64) {
     if !value.is_finite() {
         out.extend_from_slice(b"0");
@@ -248,9 +256,8 @@ pub(crate) fn write_real(out: &mut Vec<u8>, value: f64) {
         out.extend_from_slice(format!("{}", value as i64).as_bytes());
         return;
     }
-    // Six decimals is more precision than any coordinate needs, and trailing
-    // zeros are trimmed so the output stays compact.
-    let text = format!("{value:.6}");
+    // Trailing zeros are trimmed so the output stays compact.
+    let text = format!("{value:.*}", decimals_of(value));
     let trimmed = text.trim_end_matches('0').trim_end_matches('.');
     out.extend_from_slice(if trimmed.is_empty() { "0" } else { trimmed }.as_bytes());
     // 7.3.3: digits with no decimal point are an integer, and one past what an
@@ -265,19 +272,115 @@ pub(crate) fn write_real(out: &mut Vec<u8>, value: f64) {
 /// where an integer token stops reading back as the value written.
 const INTEGER_TOKEN_LIMIT: f64 = 9_223_372_036_854_775_808.0;
 
-/// The number a reader takes from what [`write_real`] writes for `value`:
+/// The decimals this engine gives a number of its own: a millionth of a unit
+/// of user space, well inside what any page shows.
+const OWN_DECIMALS: usize = 6;
+
+/// The significant digits every decimal keeps through a double.
+const SIGNIFICANT_DIGITS: usize = 15;
+
+/// The zeros after the point past which a real is no longer told from zero:
+/// Annex C's smallest real, `1.175 × 10^-38`, has 37 of them.
+const MAX_LEADING_ZEROS: usize = 37;
+
+/// How many decimals [`write_real`] writes `value` to, before it trims them.
+fn decimals_of(value: f64) -> usize {
+    let magnitude = value.abs();
+    let mut power = 1.0;
+    if magnitude >= 1.0 {
+        let mut digits = 0;
+        while digits < SIGNIFICANT_DIGITS && magnitude >= power {
+            digits += 1;
+            power *= 10.0;
+        }
+        return (SIGNIFICANT_DIGITS - digits).max(OWN_DECIMALS);
+    }
+    let mut zeros = 0;
+    while zeros < MAX_LEADING_ZEROS && magnitude < 1.0 / (power * 10.0) {
+        zeros += 1;
+        power *= 10.0;
+    }
+    SIGNIFICANT_DIGITS + zeros
+}
+
+/// The number this engine writes for a `value` of its own working out:
 /// `value` to six decimal places, or 0 where it is not finite.
 ///
 /// For a caller that must hold a value to a rule **as the file will state
 /// it** — a white point's `X` of a ten-millionth is positive, and is written
 /// as `0`, which Table 63 forbids.
 pub(crate) fn written_real(value: f64) -> f64 {
-    let mut text = Vec::new();
-    write_real(&mut text, value);
-    std::str::from_utf8(&text)
-        .ok()
-        .and_then(|text| text.parse().ok())
-        .unwrap_or(0.0)
+    if !value.is_finite() {
+        return 0.0;
+    }
+    format!("{value:.*}", OWN_DECIMALS).parse().unwrap_or(0.0)
+}
+
+/// Whether six decimals state `value`, so that rounding it changes nothing.
+///
+/// A whole number of millionths below 2^53 divides by a million to the double
+/// nearest its decimal, which is the double that decimal reads as.
+fn is_short(value: f64) -> bool {
+    value == value.trunc() || (value.abs() < 1e9 && (value * 1e6).round() / 1e6 == value)
+}
+
+/// Every real of `object` six decimals do not state, by its bits, added to
+/// `found`: the numbers a file or a caller stated more closely than this
+/// engine states its own, which [`round_reals`] leaves.
+pub(crate) fn long_reals(object: &Object, found: &mut Vec<u64>) {
+    fn walk(object: &Object, found: &mut Vec<u64>, depth: u32) {
+        if depth > crate::limits::MAX_NEST_DEPTH {
+            return;
+        }
+        match object {
+            Object::Real(value) if !is_short(*value) => found.push(value.to_bits()),
+            Object::Array(items) => items.iter().for_each(|item| walk(item, found, depth + 1)),
+            Object::Dict(dict) => dict
+                .iter()
+                .for_each(|(_, value)| walk(value, found, depth + 1)),
+            Object::Stream(stream) => stream
+                .dict
+                .iter()
+                .for_each(|(_, value)| walk(value, found, depth + 1)),
+            _ => {}
+        }
+    }
+    walk(object, found, 0);
+}
+
+/// Takes every real of `object` to the six decimals this engine states its
+/// own numbers to ([`written_real`]), but those among `stated`, which is
+/// sorted: numbers a file or a caller stated.
+///
+/// Where a number was worked out, its fifteen digits are the arithmetic's
+/// rather than anybody's: `/Rect` `72.1 + 0.2` would read `72.3000000000000`
+/// and a third `0.333333333333333`.
+pub(crate) fn round_reals(object: &mut Object, stated: &[u64]) {
+    fn walk(object: &mut Object, stated: &[u64], depth: u32) {
+        // Past this the writer writes `null`.
+        if depth > crate::limits::MAX_NEST_DEPTH {
+            return;
+        }
+        match object {
+            Object::Real(value) => {
+                if !is_short(*value) && stated.binary_search(&value.to_bits()).is_err() {
+                    *value = written_real(*value);
+                }
+            }
+            Object::Array(items) => items
+                .iter_mut()
+                .for_each(|item| walk(item, stated, depth + 1)),
+            Object::Dict(dict) => dict
+                .values_mut()
+                .for_each(|value| walk(value, stated, depth + 1)),
+            Object::Stream(stream) => stream
+                .dict
+                .values_mut()
+                .for_each(|value| walk(value, stated, depth + 1)),
+            _ => {}
+        }
+    }
+    walk(object, stated, 0);
 }
 
 /// Writes one object.
@@ -377,6 +480,20 @@ impl ObjectSet {
     /// Adds or replaces a stream.
     pub fn insert_stream(&mut self, num: u32, stream: StreamData) {
         self.entries.insert(num, Written::Stream(stream));
+    }
+
+    /// Takes every real the set holds to six decimals: a set whose numbers
+    /// this engine worked out ([`round_reals`]).
+    pub(crate) fn round_reals(&mut self) {
+        for entry in self.entries.values_mut() {
+            match entry {
+                Written::Object(object) => round_reals(object, &[]),
+                Written::Stream(stream) => stream
+                    .dict
+                    .values_mut()
+                    .for_each(|value| round_reals(value, &[])),
+            }
+        }
     }
 
     /// Records a trailer entry for a cross-reference stream to carry.
@@ -2136,6 +2253,93 @@ mod tests {
             // not `i64::MAX`, which is what a clamped integer would be.
             assert!(((read - value) / value).abs() <= 1e-15, "{text}: {read}");
         }
+    }
+
+    /// A real of up to fifteen significant digits is written as the file
+    /// states it and reads back as itself, whatever its magnitude: six
+    /// decimals would take `0.00048828125`, the matrix of a font of 2048 units
+    /// to the em, to `0.000488`, and a latitude to the tenth of a metre. One
+    /// of more digits is rounded at the fifteenth, and is written the same by
+    /// every save after.
+    #[test]
+    fn a_real_is_written_with_the_digits_it_was_read_with() {
+        let read = |text: &str| -> f64 {
+            let mut sink = crate::warn::WarningSink::new();
+            let parsed = crate::parse::parse_object_at(text.as_bytes(), 0, &names(), &mut sink);
+            assert!(sink.take().is_empty(), "{text} needed a repair");
+            parsed.object.as_real().expect("a real")
+        };
+        for stated in [
+            "0.00048828125",
+            "-0.00048828125",
+            "53.6119903611111",
+            "-1.66444222222222",
+            "359.999999999999",
+            "0.1",
+            "0.3",
+            "0.0000001",
+            "0.000000000000123456789012345",
+            "0.999999999999999",
+            "9.99999999999999",
+            "99999.9999999999",
+            "99999999999999.5",
+            "422297.79234567",
+            "6378206.4",
+            "123456789.123457",
+        ] {
+            let value = read(stated);
+            let written = rendered(&Object::Real(value));
+            assert_eq!(written, stated);
+            assert_eq!(read(&written).to_bits(), value.to_bits());
+        }
+        let long = read("595.2755905511811");
+        let written = rendered(&Object::Real(long));
+        assert_eq!(written, "595.275590551181");
+        assert_eq!(rendered(&Object::Real(read(&written))), written);
+        // Annex C's smallest real is told from zero, and nothing prints past
+        // what a double can hold.
+        assert_ne!(rendered(&Object::Real(1.175e-38)), "0");
+        assert_eq!(rendered(&Object::Real(f64::MIN_POSITIVE)), "0");
+    }
+
+    /// A number this engine works out takes six decimals, at any depth, and
+    /// one of the numbers stated beside it does not.
+    #[test]
+    fn a_number_worked_out_takes_six_decimals() {
+        let stated = 0.000_488_281_25;
+        let mut dict = Dict::new();
+        dict.insert(Name::TYPE, Object::Real(1.0 / 3.0));
+        dict.insert(
+            Name::MEDIA_BOX,
+            Object::Array(vec![
+                Object::Real(0.1 + 0.2),
+                Object::Real(stated),
+                Object::Real(-2.0 / 3.0),
+                Object::Real(1e-9),
+                Object::Real(f64::NAN),
+                Object::Real(12_345_678_901.123_457),
+                Object::Int(7),
+            ]),
+        );
+        let mut object = Object::Array(vec![Object::Dict(dict)]);
+
+        let mut found = Vec::new();
+        long_reals(&Object::Real(stated), &mut found);
+        long_reals(&Object::Real(0.25), &mut found);
+        assert_eq!(found, [stated.to_bits()], "0.25 is stated by six decimals");
+
+        round_reals(&mut object, &found);
+        assert_eq!(
+            rendered(&object),
+            "[<</Type 0.333333/MediaBox [0.3 0.00048828125 -0.666667 0 0 12345678901.123457 7]>>]"
+        );
+        let once = object.clone();
+        round_reals(&mut object, &found);
+        assert_eq!(rendered(&object), rendered(&once), "rounded once");
+        // The rule a colour space is held to before it is written.
+        assert_eq!(written_real(1.0 / 3.0), 0.333_333);
+        assert_eq!(written_real(4e-7), 0.0);
+        assert_eq!(written_real(f64::INFINITY), 0.0);
     }
 
     #[test]

@@ -10285,6 +10285,9 @@ impl DocumentBuilder {
             version: self.declared_version(),
             ..WriteOptions::default()
         };
+        // Every number here is one the builder was given or worked out, and is
+        // stated to six decimals.
+        self.objects.round_reals();
         let bytes = rewrite(&self.objects, &trailer, &options, &self.names);
         (bytes, std::mem::take(&mut self.embedded_whole))
     }

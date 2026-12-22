@@ -22,6 +22,21 @@ dictionary. A rewrite opens with the declared version header
 7.5.2, and nesting past the depth limit degrades to `null` rather than
 overflowing the stack.
 
+**Numbers.** A real is written to six decimals, or to fifteen significant
+digits where those are more: the digits a double keeps of every decimal, so a
+number a file states in as many is written as the file states it and reads back
+as the same real, whatever its magnitude. A number this engine works out has
+digits nobody stated, and is taken to six decimals first, a millionth of a unit
+of user space. `DocumentBuilder::finish` does that for everything it writes. The
+editor does it as an object is put: a real the object already held, or the
+object it is a recorded copy of holds, is the file's and stays, and any other is
+rounded; an imported page's objects, and the resources `add_resource` copies
+onto a page, keep all of theirs. So a font matrix's `0.00048828125` and a
+position on the earth come through a rewrite, an update, an object stream and
+a linearized layout unchanged, beside an edit's own `0.333333`
+(`edit::tests::a_save_keeps_the_numbers_a_file_states`,
+`an_edits_own_numbers_take_six_decimals`).
+
 **Full rewrite.** Every reachable revision of the document is flattened
 and re-emitted. Garbage collection (`WriteOptions::garbage_collect`) is
 opt-in mark-and-sweep from the trailer, walking every key of every

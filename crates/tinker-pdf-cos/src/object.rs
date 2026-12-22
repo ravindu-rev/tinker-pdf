@@ -245,10 +245,10 @@ impl Dict {
 
     /// Iterates the entries in file order, allowing values to be rewritten.
     ///
-    /// The one writer is the decryption pass (7.6.2), which replaces string
-    /// bytes in place after the containing object has been parsed. Keys are
-    /// not exposed mutably: rewriting one would break the uniqueness the
-    /// lookup relies on.
+    /// For the decryption pass (7.6.2), which replaces string bytes in place
+    /// after the containing object has been parsed, and for the writer's
+    /// rounding of the numbers this engine works out. Keys are not exposed
+    /// mutably: rewriting one would break the uniqueness the lookup relies on.
     pub fn values_mut(&mut self) -> impl Iterator<Item = &mut Object> {
         self.entries.iter_mut().map(|(_, v)| v)
     }
