@@ -453,7 +453,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-28.3 | build | Optimised tables in progressive scans: K.2's procedure per scan over its own symbols, end-of-band runs included. | `crates/tinker-pdf-filters/src/jpeg/encode.rs` | A unit test: each scan's tables equal K.2 recomputed for it, and the output decodes to the baseline samples exactly. | ED-28.2 |
 | ED-28.4 | doc | Named table presets: each a stated scaling of Annex K's tables, documented table by table in the feature doc and taken by name from the save options and the CLI, with no 1-to-100 scale. | `crates/tinker-pdf-filters/src/jpeg/encode.rs`, `crates/tinker-pdf/src/write.rs`, `docs/features/filters.md`, `crates/tinker-pdf/tests/determinism.rs` | A test holds each preset's tables to the ones the feature doc lists; a progressive encode with optimised tables is fingerprinted on every K-07 target. | ED-28.3, K-07 |
 
 ## ED-29 — Undo and redo

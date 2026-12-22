@@ -808,8 +808,8 @@ what other encoders do:
   coefficients are kept, two bytes each, and the scan runs over them twice,
   once to count its symbols and once to write them. A frame carries its
   tables, so every decoder reads either, and the coefficients and every
-  decoded sample are the same; the stream is smaller. A progressive frame is
-  coded with Annex K's tables whichever is named.
+  decoded sample are the same; the stream is smaller. In a progressive frame
+  every scan has tables of its own, end-of-band runs among their symbols.
 - **Progressive scans.** A progressive frame holds the baseline frame's
   coefficients and decodes to its samples, and sends them for the whole image
   in every scan, coarse before fine. G.1.1.1 bounds a script and publishes
@@ -818,7 +818,9 @@ what other encoders do:
   band 6 to 63, but their last two bits; its next bit; the last bit of the DC
   coefficients; and the last bit of the rest. No coefficient is finished
   before the last scan, so writer and reader both keep all of them, which is
-  why the process is the caller's to name. An MCU is one block where a scan
+  why the process is the caller's to name. Blocks with nothing more to code in
+  a band are ended together, up to Table G.1's 32 767 of them, on the scan's
+  own tables; Annex K's have a code for one. An MCU is one block where a scan
   has one component (A.2.2), and `restart_interval` counts those.
 
 **An image whose dimensions are not a multiple of the MCU size** is completed
@@ -1484,7 +1486,8 @@ wants the reason to survive it.
   sixteen bits and past the thirty-two its figures allow for. A progressive
   frame's scans are held to G.1.1.1's control — the order of its bands, one
   bit a scan, one component to an AC scan — and come to the baseline frame's
-  coefficients and samples.
+  coefficients and samples, and each scan of an optimised one has K.2's tables
+  for its own symbols.
 - `src/brotli_encode/tests.rs` — the Brotli encoder at every level: text,
   operators, records, noise, single bytes and repeats at distances and lengths
   the test draws, read back by the decoder; each part read back alone — prefix

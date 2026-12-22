@@ -111,7 +111,7 @@
 //! has been coded, so the coefficients are kept, two bytes each, and the scan
 //! runs over them twice: once to count its symbols and once to write them. The
 //! coefficients are the same ones either way, and so is every decoded sample.
-//! A progressive frame is coded with Annex K's tables whichever is named.
+//! In a progressive frame every scan has tables of its own (`progressive`).
 //!
 //! ## The progressive process, and the scans it is written in
 //!
@@ -187,9 +187,11 @@
 //!   published_table_bytes` finds them there. A table transcribed wrong changes
 //!   those bytes and the test fails; no decoder is involved on either side.
 //! - **Every DHT segment of an optimised frame is K.2's procedure over the
-//!   symbols that frame codes.** `the_optimised_tables_are_k_2_s_over_the_
-//!   symbols_the_scan_codes` reads the symbols back out of the coded segment
-//!   and works the procedure through on its own.
+//!   symbols that frame codes**, and of a progressive one, over each scan's.
+//!   `the_optimised_tables_are_k_2_s_over_the_symbols_the_scan_codes` and
+//!   `every_progressive_scan_has_k_2_s_tables_for_its_own_symbols` read the
+//!   symbols back out of the coded segments and work the procedure through on
+//!   their own.
 //! - **Two whole entropy-coded segments are derived from the published code
 //!   words rather than from this crate.** Tables K.3 and K.5 print a code
 //!   length and a binary code word per symbol, and for two images the coded
@@ -323,9 +325,10 @@ pub enum JpegHuffman {
     /// T.81 Tables K.3 to K.6 exactly as printed, which code every image.
     #[default]
     AnnexK,
-    /// Tables of the frame's own symbols, by T.81 K.2's procedure. The
-    /// coefficients are kept, two bytes each, and coded twice: once to count
-    /// what the tables are built from, and once with them.
+    /// Tables of the frame's own symbols, by T.81 K.2's procedure, and of each
+    /// scan's own in a progressive frame. The coefficients are kept, two bytes
+    /// each, and coded twice: once to count what the tables are built from,
+    /// and once with them.
     Optimised,
 }
 
@@ -353,8 +356,6 @@ pub struct JpegOptions {
     /// no RST markers. An MCU is what A.2 makes it for each scan: where a
     /// progressive frame scans a component alone, one block.
     pub restart_interval: u16,
-    /// A progressive frame is coded with [`JpegHuffman::AnnexK`]'s tables
-    /// whichever is named.
     pub huffman: JpegHuffman,
     pub process: JpegProcess,
 }
@@ -763,6 +764,14 @@ impl Counts {
         }
     }
 
+    /// K.2's tables for the symbols counted.
+    fn tables(&self) -> BuiltTables {
+        BuiltTables {
+            dc: self.dc.each_ref().map(optimise::table),
+            ac: self.ac.each_ref().map(optimise::table),
+        }
+    }
+
     fn count(tables: &mut [[u64; 256]; 2], table: u8, symbol: u8) {
         if let Some(count) = tables
             .get_mut(usize::from(table))
@@ -788,10 +797,25 @@ impl Sink for Counts {
 }
 
 /// The Huffman tables a scan is coded with, by destination: 0 for luminance, 1
-/// for chrominance.
+/// for chrominance. One the scan never asks for may have no codes.
 struct Tables<'a> {
     dc: [HuffSpec<'a>; 2],
     ac: [HuffSpec<'a>; 2],
+}
+
+/// The tables K.2 builds for a scan.
+struct BuiltTables {
+    dc: [optimise::Built; 2],
+    ac: [optimise::Built; 2],
+}
+
+impl BuiltTables {
+    fn specs(&self) -> Tables<'_> {
+        Tables {
+            dc: self.dc.each_ref().map(optimise::Built::spec),
+            ac: self.ac.each_ref().map(optimise::Built::spec),
+        }
+    }
 }
 
 /// T.81 Tables K.3 to K.6.
@@ -1240,9 +1264,9 @@ pub fn jpeg_encode(
     frame_header(&mut out, code, (width, height), &components);
 
     let mut out = match (options.process, options.huffman) {
-        (JpegProcess::Progressive, _) => {
+        (JpegProcess::Progressive, huffman) => {
             let mut blocks = Kept::of(planes, &quantisers);
-            progressive::segments(out, &components, &mut blocks, grid)
+            progressive::segments(out, &components, &mut blocks, grid, huffman)
         }
         (JpegProcess::Baseline, JpegHuffman::AnnexK) => {
             let mut blocks = Passing {
@@ -1255,13 +1279,8 @@ pub fn jpeg_encode(
             let mut blocks = Kept::of(planes, &quantisers);
             let mut counts = Counts::new();
             sequential_scan(&components, &mut blocks, grid, &mut counts);
-            let dc = counts.dc.each_ref().map(optimise::table);
-            let ac = counts.ac.each_ref().map(optimise::table);
-            let tables = Tables {
-                dc: dc.each_ref().map(optimise::Built::spec),
-                ac: ac.each_ref().map(optimise::Built::spec),
-            };
-            sequential_segments(out, &components, &mut blocks, grid, &tables)
+            let built = counts.tables();
+            sequential_segments(out, &components, &mut blocks, grid, &built.specs())
         }
     };
     out.extend_from_slice(&[0xFF, 0xD9]); // EOI
@@ -1296,12 +1315,17 @@ fn sequential_segments(
     segment.finish()
 }
 
-/// The DHT segments of every table `components` are coded with.
+/// The DHT segments of every table of `tables` that `components` are coded
+/// with.
 fn define_tables(out: &mut Vec<u8>, components: &[Component], tables: &Tables<'_>) {
-    for (destination, (dc, ac)) in (0u8..).zip(tables.dc.iter().zip(&tables.ac)) {
-        if uses(components, destination) {
-            dht(out, 0, destination, dc);
-            dht(out, 1, destination, ac);
+    for (destination, pair) in (0u8..).zip(tables.dc.iter().zip(&tables.ac)) {
+        if !uses(components, destination) {
+            continue;
+        }
+        for (class, spec) in [(0, pair.0), (1, pair.1)] {
+            if !spec.values.is_empty() {
+                dht(out, class, destination, spec);
+            }
         }
     }
 }

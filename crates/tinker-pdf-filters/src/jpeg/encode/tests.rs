@@ -789,6 +789,93 @@ fn a_progressive_frame_decodes_to_the_baseline_frames_samples() {
     assert!(long_runs > before, "a refinement coded a run past fifteen");
 }
 
+/// **Every scan of an optimised progressive frame has K.2's tables for its own
+/// symbols**, end-of-band runs among them, a scan of correction bits alone has
+/// none, and the frame decodes to the baseline frame's samples.
+#[test]
+fn every_progressive_scan_has_k_2_s_tables_for_its_own_symbols() {
+    let mut runs = 0;
+    for picture in pictures() {
+        for plain in codings(picture.colour) {
+            let label = format!("{} {:?} {plain:?}", picture.label, picture.size);
+            let baseline = picture.encode(&plain);
+            let on_annex_k = picture.encode(&JpegOptions {
+                process: JpegProcess::Progressive,
+                ..plain
+            });
+            let optimised = picture.encode(&JpegOptions {
+                process: JpegProcess::Progressive,
+                huffman: JpegHuffman::Optimised,
+                ..plain
+            });
+
+            let stream = parse(&optimised);
+            let (held, counts) = read_whole(&stream);
+            for (scan, counts) in stream.scans.iter().zip(&counts) {
+                for (counts, tables) in counts.iter().zip([&scan.dc, &scan.ac]) {
+                    for (counts, table) in counts.iter().zip(tables) {
+                        // A table the scan does not ask for may be a scan's
+                        // before it.
+                        if counts.iter().any(|&count| count != 0) {
+                            assert_eq!(table, &Some(k_2(counts)), "{label}");
+                        }
+                    }
+                    runs += (1..=14)
+                        .map(|n| counts.iter().map(|c| c[n << 4]).sum::<u64>())
+                        .sum::<u64>();
+                }
+            }
+
+            let sequential = parse(&baseline);
+            let (want, _) = read_whole(&sequential);
+            assert_eq!(shown(&stream, &held), shown(&sequential, &want), "{label}");
+            assert_eq!(
+                samples(&label, &optimised),
+                samples(&label, &baseline),
+                "{label}"
+            );
+            assert!(
+                optimised.len() < on_annex_k.len(),
+                "{label}: {} bytes against {}",
+                optimised.len(),
+                on_annex_k.len()
+            );
+        }
+    }
+    assert!(runs > 0, "no band ended over several blocks");
+}
+
+/// G.1.2.2: "if an EOB run is greater than 32 767, it is coded as a sequence of
+/// EOB runs of length 32 767 followed by a final EOB run". A flat image has one
+/// run in each AC scan, over every block it has.
+#[test]
+fn an_end_of_band_run_past_table_g_1_is_coded_in_several() {
+    let (width, height) = (8 * 200u32, 8 * 170u32);
+    let picture = Picture {
+        label: "flat",
+        size: (width, height),
+        colour: JpegSourceColour::Gray,
+        data: vec![128; (width * height) as usize],
+    };
+    let bytes = picture.encode(&JpegOptions {
+        process: JpegProcess::Progressive,
+        huffman: JpegHuffman::Optimised,
+        ..JpegOptions::default()
+    });
+    let stream = parse(&bytes);
+    let (held, counts) = read_whole(&stream);
+    assert!(held.blocks[0].iter().all(|block| *block == [0; 64]));
+    for (scan, counts) in stream.scans.iter().zip(&counts) {
+        if scan.band.0 != 0 {
+            // 34 000 blocks: EOB14's 32 767, and EOB10's 1 233.
+            let mut want = [0; 256];
+            (want[0xE0], want[0xA0]) = (1, 1);
+            assert_eq!(counts[1][0], want);
+        }
+    }
+    assert_eq!(samples("flat", &bytes), picture.data);
+}
+
 /// A frame on Annex K's tables defines them once, before its first scan, and
 /// ends every block's band by itself: K.5 and K.6 have no code for a run of
 /// more.

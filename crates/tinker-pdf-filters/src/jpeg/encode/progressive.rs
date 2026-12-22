@@ -37,10 +37,23 @@
 //! that becomes non-zero, `K = EOB`, would leave that coefficient among the
 //! correction bits; G.1.2.3's text has it coded, with a run that four bits
 //! hold. The run is broken there too.
+//!
+//! # The tables
+//!
+//! Every scan has symbols of its own — the first bits of a low band and the
+//! last bits of a high one have next to nothing in common — so an optimised
+//! frame ([`JpegHuffman::Optimised`]) gives every scan tables of its own: K.2's
+//! procedure over that scan's symbols, end-of-band runs among them, defined
+//! just before it in place of the last scan's. A run is then as long as Table
+//! G.1 has codes for.
+//!
+//! A frame on Annex K's tables defines them once, before its first scan, and
+//! codes no run past one block: K.5 and K.6 have a code for EOB0, which a
+//! sequential scan calls EOB, and none for EOB1 to EOB14.
 
 use super::{
     category, define_tables, magnitude_bits, restart_definition, scan_header, walk, Blocks,
-    Component, Grid, Next, Segment, Sink, ANNEX_K_TABLES,
+    Component, Counts, Grid, JpegHuffman, Next, Segment, Sink, ANNEX_K_TABLES,
 };
 
 /// The scans one step of the script takes.
@@ -89,25 +102,29 @@ const SCRIPT: [Step; 6] = [
     },
 ];
 
-/// The blocks an end-of-band code can stand for with Annex K's tables: one.
-/// Tables K.5 and K.6 have a code for EOB0, which a sequential scan calls
-/// EOB, and none for EOB1 to EOB14.
+/// The longest end-of-band run Annex K's tables can code.
 const ANNEX_K_RUN: u32 = 1;
 
-/// A progressive frame from its Huffman tables on: the tables, the restart
-/// interval, and the script's scans.
+/// The longest Table G.1 can: EOB14's, all of whose fourteen bits are ones.
+const LONGEST_RUN: u32 = 0x7FFF;
+
+/// A progressive frame from its restart interval on: the script's scans, and
+/// the Huffman tables they are coded with.
 pub(super) fn segments(
     mut out: Vec<u8>,
     components: &[Component],
     blocks: &mut impl Blocks,
     grid: Grid,
+    huffman: JpegHuffman,
 ) -> Vec<u8> {
-    define_tables(&mut out, components, &ANNEX_K_TABLES);
+    if huffman == JpegHuffman::AnnexK {
+        define_tables(&mut out, components, &ANNEX_K_TABLES);
+    }
     restart_definition(&mut out, grid.restart_interval);
     let every: Vec<usize> = (0..components.len()).collect();
     for step in SCRIPT {
-        let scans = if step.together { every.len() } else { 1 };
-        for parts in every.chunks(scans) {
+        let per_scan = if step.together { every.len() } else { 1 };
+        for parts in every.chunks(per_scan) {
             let headed: Vec<(u8, u8, u8)> = parts
                 .iter()
                 .filter_map(|&at| components.get(at))
@@ -118,17 +135,33 @@ pub(super) fn segments(
                     _ => (c.id, 0, c.table),
                 })
                 .collect();
+            let (longest, built) = match huffman {
+                JpegHuffman::AnnexK => (ANNEX_K_RUN, None),
+                JpegHuffman::Optimised => {
+                    let mut counts = Counts::new();
+                    code(
+                        components,
+                        parts,
+                        step,
+                        blocks,
+                        grid,
+                        LONGEST_RUN,
+                        &mut counts,
+                    );
+                    (LONGEST_RUN, Some(counts.tables()))
+                }
+            };
+            let tables = match &built {
+                None => ANNEX_K_TABLES,
+                Some(built) => {
+                    let tables = built.specs();
+                    define_tables(&mut out, components, &tables);
+                    tables
+                }
+            };
             scan_header(&mut out, &headed, step.band, step.bits);
-            let mut segment = Segment::after(out, &ANNEX_K_TABLES);
-            code(
-                components,
-                parts,
-                step,
-                blocks,
-                grid,
-                ANNEX_K_RUN,
-                &mut segment,
-            );
+            let mut segment = Segment::after(out, &tables);
+            code(components, parts, step, blocks, grid, longest, &mut segment);
             out = segment.finish();
         }
     }

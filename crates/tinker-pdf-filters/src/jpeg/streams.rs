@@ -379,6 +379,8 @@ pub(super) fn encoded() -> Vec<(String, Vec<u8>)> {
                 (3, JpegHuffman::Optimised, JpegProcess::Baseline),
                 (0, JpegHuffman::AnnexK, JpegProcess::Progressive),
                 (3, JpegHuffman::AnnexK, JpegProcess::Progressive),
+                (0, JpegHuffman::Optimised, JpegProcess::Progressive),
+                (3, JpegHuffman::Optimised, JpegProcess::Progressive),
             ] {
                 let samples = raster(width, height, colour);
                 let source = JpegSource {
