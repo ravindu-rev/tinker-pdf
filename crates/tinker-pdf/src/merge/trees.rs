@@ -472,6 +472,11 @@ impl NameTrees {
         }
     }
 
+    /// What the destination `name` is, by whichever table has it.
+    pub(super) fn destination(&self, name: &[u8]) -> Option<&Object> {
+        self.tree.get(name).or_else(|| self.dictionary.get(name))
+    }
+
     /// Has the document's own destinations be what `own` makes of them, before
     /// the pages they say by their numbers have others.
     pub(super) fn change_own(&mut self, editor: &DocumentEditor, own: &Rewriting) {

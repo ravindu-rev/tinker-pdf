@@ -16,7 +16,9 @@ mod copying;
 mod elements;
 mod forms;
 mod joined;
+mod labels;
 mod names;
+mod outline;
 mod place;
 mod report;
 mod rest;
@@ -38,6 +40,7 @@ use tinker_pdf_cos::{
 use crate::Document;
 use joined::Joined;
 pub use names::{NameKind, Renamed, Renaming};
+pub use outline::OutlineMode;
 use report::Report;
 pub use report::{MergeWarning, MergeWarningKind, Merged};
 
@@ -53,10 +56,11 @@ pub use report::{MergeWarning, MergeWarningKind, Merged};
 /// led nowhere leads nowhere. What the pages of one source share is copied once.
 ///
 /// What a document has beside its pages comes with them: its destinations, the
-/// files embedded in it, the scripts it opens with, its form, and what its pages
-/// are tagged with. A name that is taken for something else is renamed, with
-/// everything of its document that says it, as [`MergeOptions::renaming`] has
-/// it, and [`Merged::renamed`] lists it.
+/// files embedded in it, the scripts it opens with, its form, what its pages are
+/// tagged with, their labels, and its outline, as [`MergeOptions::outline`] has
+/// it. A name that is taken for something else is renamed, with everything of its
+/// document that says it, as [`MergeOptions::renaming`] has it, and
+/// [`Merged::renamed`] lists it.
 ///
 /// **Nothing is changed until [`Merge::finish`]**: one that is dropped before it
 /// leaves the editor as it was.
@@ -96,6 +100,8 @@ pub struct Merge<'e> {
 pub struct MergeOptions {
     /// What a name is called that something else in the joined document has.
     pub renaming: Renaming,
+    /// What becomes of their outlines.
+    pub outline: OutlineMode,
 }
 
 /// Why a document was not put in. Nothing was changed.
@@ -192,7 +198,8 @@ impl<'e> Merge<'e> {
     /// copies.
     ///
     /// `name` is what the document is called where something here is called
-    /// after it ([`Renaming::Named`]); it may be empty.
+    /// after it ([`Renaming::Named`], [`OutlineMode::PerDocument`]); it may be
+    /// empty.
     ///
     /// # Errors
     ///

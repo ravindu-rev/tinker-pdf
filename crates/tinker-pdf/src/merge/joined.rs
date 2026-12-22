@@ -13,6 +13,8 @@ use tinker_pdf_cos::{CosDocument, DocumentEditor, EditCheckpoint, Name, ObjRef, 
 use super::alike::{Alike, Fuel};
 use super::copying::Copying;
 use super::forms::{self, Forms};
+use super::labels::Labels;
+use super::outline::{self, Outline};
 use super::report::{MergeWarning, MergeWarningKind, Merged, Report};
 use super::rewrite::{Called, Rewriting};
 use super::room::Room;
@@ -41,6 +43,8 @@ pub(super) struct Joined {
     names: NameTrees,
     forms: Forms,
     structure: Structure,
+    outline: Outline,
+    labels: Labels,
     fuel: Fuel,
     /// How many bytes the documents have by now.
     bytes: u64,
@@ -71,6 +75,8 @@ impl Joined {
             names: NameTrees::of(editor),
             forms: Forms::of(editor, &Room::of(bytes)),
             structure: Structure::of(editor),
+            outline: Outline::default(),
+            labels: Labels::of(editor),
             fuel: Fuel::of(editor.document()),
             bytes,
         }
@@ -93,6 +99,8 @@ impl Joined {
         let named = trees::Source::of(source);
         let form = forms::Source::of(source, &room);
         let tagged = structure::Source::of(source, &pages, &room);
+        let outlined = outline::Source::of(source, &pages);
+        let labels = Labels::of_source(source, u32::try_from(pages.len()).unwrap_or(u32::MAX));
         let is_said = named.is_said() || form.is_said() || tagged.is_there();
         let moves = index < editor.page_count() && !self.by_reference;
         if moves || (is_said && !self.heard) {
@@ -101,6 +109,10 @@ impl Joined {
         if tagged.is_there() {
             let pages = Arc::clone(&self.own_pages);
             self.structure.begin(editor, &pages, report.merged);
+        }
+        if outlined.is_there(&options.outline) {
+            let own = (&self.names, &self.own_pages[..], &self.pages);
+            self.outline.begin(editor, own, &options.outline);
         }
 
         let theirs = pages.iter().map(|page| page.num).collect();
@@ -119,6 +131,7 @@ impl Joined {
         let at = (&alike, &room, index);
         let (of_structure, mut elements) = self.structure.settle(tagged, call, at, report);
         called.structure = of_structure;
+        let outlined = self.outline.settle(outlined, label, &alike, report);
         let renamed = report.merged.renamed.iter().skip(renamed);
         called.scripts = Scripts::of(renamed);
 
@@ -126,10 +139,18 @@ impl Joined {
         let rewriting = Rewriting::new(&**source, false, pages, called, room);
         let mut copying = Copying::of(editor, source, rewriting);
         self.structure.prepare(&mut copying, &mut elements);
+        self.outline.prepare(&mut copying, &outlined);
         let copies = copying.pages(count, index);
+        self.pages.extend(copies.iter().map(|page| page.num));
         self.names.add(&mut copying, names, report);
         self.forms.add(&mut copying, fields, report);
         self.structure.add(&mut copying, elements, &copies, report);
+        let put_in = (&self.names, &copies[..], &self.pages);
+        let place = (&options.outline, index);
+        self.outline.add(&mut copying, outlined, put_in, place);
+        let count = u32::try_from(copies.len()).unwrap_or(u32::MAX - index);
+        self.labels
+            .add(&mut copying, labels, (index, count), report);
         let called = &copying.rewriting.called;
         self.names.heard(called);
         self.forms.heard(&called.form);
@@ -139,13 +160,12 @@ impl Joined {
             report.warn(MergeWarningKind::NotAllRewritten);
         }
 
-        self.pages.extend(copies.iter().map(|page| page.num));
         let copies: Arc<[ObjRef]> = copies.into();
         for holder in copying.end() {
             let pages = Arc::clone(&copies);
             self.counting.push(Counting { holder, pages });
         }
-        index..index + u32::try_from(copies.len()).unwrap_or(u32::MAX - index)
+        index..index + count
     }
 
     /// Reads the document's own objects: hears what they say by name, and where
@@ -198,6 +218,8 @@ impl Joined {
         self.names.write(editor, &mut catalog, &mut replaced);
         self.forms.write(editor, &mut catalog, &mut replaced);
         (self.structure).write(editor, &mut catalog, &mut replaced, merged);
+        self.outline.write(editor, &mut catalog);
+        self.labels.write(editor, &mut catalog, &mut replaced);
         if catalog != was {
             editor.put_dict_stated(root, catalog);
         }

@@ -12,11 +12,11 @@ use std::sync::Arc;
 
 use tinker_pdf::{
     ByteSource, Destination, Document, DocumentEditor, FieldKind, Merge, MergeError, MergeOptions,
-    MergeWarning, MergeWarningKind, Merged, NameKind, ObjRef, OutlineItem, PdfACoverage, PdfUaPart,
-    Renaming, RenderOptions, SliceSource, SourceMiss, StructElement, StructKid, WriteMode,
-    WriteOptions, CHUNK_SIZE,
+    MergeWarning, MergeWarningKind, Merged, NameKind, ObjRef, OutlineItem, OutlineMode,
+    PdfACoverage, PdfUaPart, Renaming, RenderOptions, SliceSource, SourceMiss, StructElement,
+    StructKid, WriteMode, WriteOptions, CHUNK_SIZE,
 };
-use tinker_pdf_cos::{limits, trees, Dict, Name, Object, Resolve, Resolver, StreamData};
+use tinker_pdf_cos::{limits, trees, Dict, Name, Object, PdfString, Resolve, Resolver, StreamData};
 
 /// `objects` as a file of its own, numbered from one, the first the catalog.
 fn file(objects: &[&str]) -> Vec<u8> {
@@ -76,9 +76,23 @@ fn merged(
     sources: &[(&Document, &str, u32)],
     renaming: Renaming,
 ) -> (Merged, Vec<(WriteMode, Document)>) {
+    let options = MergeOptions {
+        renaming,
+        ..MergeOptions::default()
+    };
+    merged_as(label, first, sources, options)
+}
+
+/// [`merged`], as `options` has it.
+fn merged_as(
+    label: &str,
+    first: &[u8],
+    sources: &[(&Document, &str, u32)],
+    options: MergeOptions,
+) -> (Merged, Vec<(WriteMode, Document)>) {
     let doc = opened(first);
     let mut editor = doc.editor();
-    let mut merge = Merge::new(&mut editor, MergeOptions { renaming });
+    let mut merge = Merge::new(&mut editor, options);
     for (source, name, at) in sources {
         let pages = merge.insert(source, name, *at).expect("it is put in");
         assert_eq!(pages, *at..*at + source.page_count(), "{label}");
@@ -467,7 +481,15 @@ fn links_land_on_the_right_pages() {
                 let said = said_on(origin, (*width as usize) % 100);
                 assert_eq!(said_on(&doc, at), said, "{what}: page {width}");
             }
-            assert_eq!(outline(&doc), outline(&first), "{what}");
+            for origin in [&first, &second, &third] {
+                let items = outline(origin);
+                let is_its =
+                    |(_, page): &(String, Option<f64>)| items.iter().any(|(_, own)| own == page);
+                let mut there = outline(&doc);
+                there.retain(is_its);
+                let is_in = expected.contains(&widths(origin)[0]);
+                assert_eq!(there, if is_in { items } else { Vec::new() }, "{what}");
+            }
             let opens = doc.editor().entry_at("/Root/OpenAction/0");
             let reader = Reader::new(&doc);
             let opens = reader.page(&opens.expect("it is there"));
@@ -3477,13 +3499,14 @@ fn a_tree_is_read_however_deep_it_is() {
 
 /// What a table's attributes and an action call an element it is still called:
 /// an action whose way comes back to its own document says an element of it by
-/// its identifier, and one that never leaves it, by reference.
+/// its identifier, and one that never leaves it, by reference, as an item of an
+/// outline does.
 #[test]
 fn what_says_an_element_says_it_still() {
     let of = |width, annots: &'static [&'static str]| {
         let of = Tagged {
             width,
-            catalog: MARKED,
+            catalog: "/MarkInfo << /Marked true >> /Lang (en) /Outlines 43 0 R",
             root: "/IDTree << /Names [(cell) 15 0 R] >>",
             elements: &[(0, "/S /P /ID (cell)", Some(0))],
             page: "/Annots [40 0 R 41 0 R 42 0 R]",
@@ -3499,13 +3522,17 @@ fn what_says_an_element_says_it_still() {
          /SD [(cell) /Fit] /T << /R /C /N (x) /T << /R /P >> >> >> >>",
         "<< /Type /Annot /Subtype /Link /Rect [9 9 99 99] /A << /S /GoToE /D [0 /Fit] \
          /SD [(cell) /Fit] /T << /R /C /N (x) >> >> >>",
+        "<< /Type /Outlines /First 44 0 R /Last 44 0 R /Count 1 >>",
+        "<< /Title (Cell) /Parent 43 0 R /Dest [9 0 R /Fit] /SE 15 0 R >>",
     ];
     let (first, second) = (of(100, annots), opened(&of(200, annots)));
     let (_, doc) = tagged("said", &first, &[(&second, "", 3)]);
     let editor = doc.editor();
-    for (page, element, id) in [(0, 0, "cell"), (3, 1, "cell_2")] {
+    for (page, element, id, item) in [(0, 0, "cell", "First"), (3, 1, "cell_2", "Last")] {
         let annots = format!("/Root/Pages/Kids/{page}/Annots");
         let element = editor.entry_at(&format!("/Root/StructTreeRoot/K/{element}"));
+        let of_item = editor.entry_at(&format!("/Root/Outlines/{item}/SE"));
+        assert_eq!(of_item, element, "{page}");
         let said = |nth: u32| editor.entry_at(&format!("{annots}/{nth}/A/SD/0"));
         assert_eq!(said(0), element, "{page}");
         let said = |nth| {
@@ -3684,4 +3711,797 @@ fn what_the_structure_has_no_room_for_is_told_of() {
         "{}",
         &all[..99]
     );
+}
+
+// ---- outlines and page labels -------------------------------------------------
+
+/// Four pages, `width` points wide and each a point wider than the one before,
+/// with an outline and page labels where they are given.
+#[derive(Clone, Copy, Default)]
+struct Listed<'t> {
+    width: u32,
+    /// The items: how many each is in, whether it is open, and what it says
+    /// besides how they hang together.
+    items: &'t [(usize, bool, &'t str)],
+    /// The ranges of the labels: the first page of each, its style, its prefix
+    /// and the number it begins at.
+    labels: &'t [(u32, char, &'t str, u32)],
+}
+
+/// The number of the object that is the first item of a [`Listed`] document.
+const ITEMS: usize = 8;
+
+impl Listed<'_> {
+    /// The item that `at` is in.
+    fn holder(&self, at: usize) -> Option<usize> {
+        let depth = self.items[at].0;
+        self.items[..at]
+            .iter()
+            .rposition(|(other, ..)| *other < depth)
+    }
+
+    /// Those that are in `holder`, or in none.
+    fn within(&self, holder: Option<usize>) -> Vec<usize> {
+        let all = 0..self.items.len();
+        all.filter(|at| self.holder(*at) == holder).collect()
+    }
+
+    /// How many items there are to see in `holder` once it is open.
+    fn seen(&self, holder: Option<usize>) -> i64 {
+        let within = self.within(holder).into_iter();
+        let seen = within.map(|at| match self.items[at].1 {
+            true => 1 + self.seen(Some(at)),
+            false => 1,
+        });
+        seen.sum()
+    }
+
+    fn file(&self) -> Vec<u8> {
+        let r = |at: usize| format!("{} 0 R", ITEMS + at);
+        // What `holder` says of those in it, `sign` being whether they are seen.
+        let ends = |holder: Option<usize>, sign: i64| {
+            let within = self.within(holder);
+            let (Some(first), Some(last)) = (within.first(), within.last()) else {
+                return String::new();
+            };
+            let count = sign * self.seen(holder);
+            format!("/First {} /Last {} /Count {count}", r(*first), r(*last))
+        };
+        let ranges = self.labels.iter().map(|(first, style, prefix, start)| {
+            let style = match style {
+                '-' => String::new(),
+                style => format!("/S /{style}"),
+            };
+            format!("{first} << {style} /P ({prefix}) /St {start} >> ")
+        });
+        let labels = match self.labels {
+            [] => String::new(),
+            _ => format!("/PageLabels << /Nums [{}] >>", ranges.collect::<String>()),
+        };
+        let outline = if self.items.is_empty() {
+            ""
+        } else {
+            "/Outlines 7 0 R"
+        };
+        let mut objects = vec![
+            format!(
+                "<< /Type /Catalog /Pages 2 0 R {outline} {labels} /Dests << /old << /D \
+                 [5 0 R /FitB] >> >> /Names << /Dests << /Names [(third) [5 0 R /Fit]] >> >> >>"
+            ),
+            "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R 6 0 R] /Count 4 >>".to_string(),
+        ];
+        for page in 0..4 {
+            let width = self.width + page;
+            objects.push(format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} 50] /Resources << >> >>"
+            ));
+        }
+        objects.push(format!("<< /Type /Outlines {} >>", ends(None, 1)));
+        for (at, (_, open, says)) in self.items.iter().enumerate() {
+            let holder = self.holder(at);
+            let beside = self.within(holder);
+            let nth = beside.iter().position(|other| *other == at).expect("it is");
+            let next_to = |key: &str, other: Option<&usize>| {
+                other.map_or(String::new(), |other| format!("/{key} {}", r(*other)))
+            };
+            let prev = next_to("Prev", nth.checked_sub(1).and_then(|nth| beside.get(nth)));
+            let next = next_to("Next", beside.get(nth + 1));
+            let holder = holder.map_or("7 0 R".to_string(), r);
+            let ends = ends(Some(at), if *open { 1 } else { -1 });
+            objects.push(format!(
+                "<< {says} /Parent {holder} {prev} {next} {ends} >>"
+            ));
+        }
+        file(&objects.iter().map(String::as_str).collect::<Vec<_>>())
+    }
+}
+
+/// An item as it reads: how many it is in, what it is, and the page it leads to
+/// by its width.
+type Read = (usize, String, Option<f64>);
+
+/// The outline of `doc`, an item after the one it is in.
+fn items_of(doc: &Document) -> Vec<Read> {
+    let widths = widths(doc);
+    let resolver = Resolver::new(doc.cos());
+    let items = doc.outline();
+    let items = OutlineItem::flatten(&items).into_iter();
+    let items = items.map(|(depth, item)| {
+        let there = match &item.destination {
+            Some(Destination::Named(name)) => resolver.resolve_named(name),
+            there => there.clone(),
+        };
+        let (says, page) = match there {
+            Some(Destination::Explicit {
+                page_index, kind, ..
+            }) => {
+                let page = page_index.and_then(|at| widths.get(at as usize).copied());
+                (format!("{kind:?}"), page)
+            }
+            there => (format!("{there:?}"), None),
+        };
+        // One that holds nothing is not open, whatever it says.
+        let is_open = item.open && !item.children.is_empty();
+        let open = if is_open { "open" } else { "closed" };
+        (
+            depth as usize,
+            format!("{} {open} {says}", item.title),
+            page,
+        )
+    });
+    items.collect()
+}
+
+/// What a page is labelled: with which style and prefix, and the number that has
+/// come to there.
+#[derive(Clone, Copy)]
+struct Label<'t> {
+    style: char,
+    prefix: &'t str,
+    number: u32,
+}
+
+impl Label<'_> {
+    fn text(&self) -> String {
+        let roman = |n: u32| {
+            let ones = ["", "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix"];
+            format!("{}{}", "x".repeat(n as usize / 10), ones[n as usize % 10])
+        };
+        let number = match self.style {
+            'D' => self.number.to_string(),
+            'r' => roman(self.number),
+            'R' => roman(self.number).to_uppercase(),
+            'a' => char::from(b'a' + self.number as u8 - 1).to_string(),
+            _ => String::new(),
+        };
+        format!("{}{number}", self.prefix)
+    }
+}
+
+/// A document as a merge is to have it, worked out from what each of those it is
+/// of says.
+struct Expected<'t> {
+    pages: Vec<(f64, Label<'t>)>,
+    is_labelled: bool,
+    /// The items that are in none, each with all that are in it.
+    items: Vec<Vec<Read>>,
+}
+
+impl<'t> Expected<'t> {
+    /// Of `doc` alone, which labels no page, and whose outline is in an item called
+    /// `name` where that is given.
+    fn read(doc: &Document, name: Option<&str>) -> Expected<'t> {
+        let widths = widths(doc);
+        let mut items: Vec<Vec<Read>> = Vec::new();
+        for item in items_of(doc) {
+            match items.last_mut().filter(|_| item.0 > 0) {
+                Some(last) => last.push(item),
+                None => items.push(vec![item]),
+            }
+        }
+        if let Some(name) = name {
+            let mut all = vec![(0, format!("{name} closed Fit"), widths.first().copied())];
+            let within = items.into_iter().flatten();
+            all.extend(within.map(|(depth, says, page)| (depth + 1, says, page)));
+            items = vec![all];
+        }
+        let label = |number| Label {
+            style: 'D',
+            prefix: "",
+            number,
+        };
+        let pages = widths.into_iter().zip(1..);
+        Expected {
+            pages: pages.map(|(page, number)| (page, label(number))).collect(),
+            is_labelled: false,
+            items,
+        }
+    }
+
+    /// Of `listed` alone.
+    fn of(listed: &Listed<'t>, name: Option<&str>) -> Expected<'t> {
+        let mut expected = Expected::read(&opened(&listed.file()), name);
+        for ((_, label), page) in expected.pages.iter_mut().zip(0..) {
+            let mut ranges = listed.labels.iter().rev();
+            if let Some((first, style, prefix, start)) = ranges.find(|(first, ..)| *first <= page) {
+                *label = Label {
+                    style: *style,
+                    prefix,
+                    number: start + page - first,
+                };
+            }
+        }
+        expected.is_labelled = !listed.labels.is_empty();
+        expected
+    }
+
+    /// With `theirs` put in at `at`.
+    fn insert(&mut self, at: usize, theirs: Expected<'t>) {
+        // Before the first item that leads to a page after them, or has one in it
+        // that does and none that leads to another before.
+        let after: Vec<f64> = self.pages[at..].iter().map(|(page, _)| *page).collect();
+        let leads = |item: &Vec<Read>| item.iter().find_map(|(.., page)| *page);
+        let place = self.items.iter();
+        let place = place
+            .map(leads)
+            .position(|page| page.is_some_and(|page| after.contains(&page)));
+        let place = place.unwrap_or(self.items.len());
+        self.items.splice(place..place, theirs.items);
+
+        let last = self.pages.last().map(|(_, label)| *label);
+        let last = last.filter(|_| at == self.pages.len() && !theirs.is_labelled);
+        let pages = theirs
+            .pages
+            .into_iter()
+            .zip(1..)
+            .map(|((page, label), nth)| {
+                let goes_on = last.map(|last| Label {
+                    number: last.number + nth,
+                    ..last
+                });
+                (page, goes_on.unwrap_or(label))
+            });
+        self.pages.splice(at..at, pages.collect::<Vec<_>>());
+        self.is_labelled |= theirs.is_labelled;
+    }
+
+    /// Holds `doc` to it.
+    fn is(&self, doc: &Document, what: &str) {
+        let pages: Vec<f64> = self.pages.iter().map(|(page, _)| *page).collect();
+        assert_eq!(widths(doc), pages, "{what}");
+        assert_eq!(items_of(doc), self.items.concat(), "{what}");
+        let labels = self.pages.iter().filter(|_| self.is_labelled);
+        let labels: Vec<String> = labels.map(|(_, label)| label.text()).collect();
+        assert_eq!(doc.page_labels(), labels, "{what}");
+    }
+}
+
+/// Five documents that have an outline or not, and labels or not.
+const LISTED: [Listed<'static>; 5] = [
+    Listed {
+        width: 100,
+        items: &[
+            (0, true, "/Title (Cover) /Dest [3 0 R /Fit]"),
+            (0, true, "/Title (Part) /C [1 0 0] /F 2"),
+            (1, false, "/Title (By name) /Dest (third)"),
+            (2, false, "/Title (By number) /Dest [1 /FitH 9]"),
+            (1, true, "/Title (By action) /A << /S /GoTo /D /old >>"),
+            (
+                0,
+                false,
+                "/Title (Away) /A << /S /URI /URI (http://example.com/) >>",
+            ),
+            (
+                0,
+                false,
+                "/Title (End) /Dest [6 0 R /XYZ 0.123456789 10 null]",
+            ),
+        ],
+        labels: &[(0, 'r', "", 1), (2, 'D', "A-", 5)],
+    },
+    Listed {
+        width: 200,
+        items: &[
+            (0, true, "/Title (Shut)"),
+            (1, false, "/Title (Within) /Dest /old"),
+            (0, false, "/Title (Back) /Dest [0 /Fit]"),
+        ],
+        labels: &[(0, 'a', "", 1)],
+    },
+    Listed {
+        width: 300,
+        items: &[],
+        labels: &[],
+    },
+    Listed {
+        width: 400,
+        items: &[],
+        labels: &[(0, 'D', "", 1), (1, 'R', "x", 9), (3, '-', "Index", 1)],
+    },
+    Listed {
+        width: 500,
+        items: &[(0, false, "/Title (Only) /Dest [4 0 R /FitB]")],
+        labels: &[],
+    },
+];
+
+/// **Outlines and page labels are joined**: each item reads as it did and leads
+/// where it did, among the others in the order of the pages or in an item of its
+/// document, and each page has the label its own document has for it, wherever
+/// the pages went.
+#[test]
+fn outlines_and_labels_merge() {
+    let names = ["first", "second", "third", "fourth", "fifth"];
+    let docs = LISTED.map(|listed| opened(&listed.file()));
+    let per_document = OutlineMode::PerDocument {
+        first: "The first".to_string(),
+    };
+    for outline in [OutlineMode::Joined, per_document] {
+        let called = |name: &'static str| (outline != OutlineMode::Joined).then_some(name);
+        let options = MergeOptions {
+            outline: outline.clone(),
+            ..MergeOptions::default()
+        };
+        let pairs = (0..5).flat_map(|one| (0..5).map(move |two| (one, two)));
+        let mut ways: Vec<(usize, Vec<(usize, u32)>)> = Vec::new();
+        for (one, two) in pairs.filter(|(one, two)| one != two) {
+            ways.extend((0..=4).map(|at| (one, vec![(two, at)])));
+        }
+        // All of them, one after another, and each inside the last.
+        for first in 0..5 {
+            let others: Vec<usize> = (0..5).filter(|other| *other != first).collect();
+            let after = others.iter().zip(1..).map(|(other, nth)| (*other, 4 * nth));
+            ways.push((first, after.collect()));
+            let inside = others.iter().zip(1..).map(|(other, nth)| (*other, 2 * nth));
+            ways.push((first, inside.collect()));
+        }
+        for (first, others) in ways {
+            let what = format!("{outline:?}, {first}: {others:?}");
+            let mut expected = Expected::of(&LISTED[first], called("The first"));
+            for (other, at) in &others {
+                let theirs = Expected::of(&LISTED[*other], called(names[*other]));
+                expected.insert(*at as usize, theirs);
+            }
+            let sources: Vec<(&Document, &str, u32)> = others
+                .iter()
+                .map(|(other, at)| (&docs[*other], names[*other], *at))
+                .collect();
+            let bytes = LISTED[first].file();
+            let (merged, docs) = merged_as(&what, &bytes, &sources, options.clone());
+            assert_eq!(merged.warnings, [], "{what}");
+            for (mode, doc) in docs {
+                let what = format!("{what}, {mode:?}");
+                expected.is(&doc, &what);
+                assert_eq!(outline_defects(&doc), Vec::<String>::new(), "{what}");
+            }
+        }
+    }
+}
+
+/// What the strict validator says of the outline of `doc`.
+fn outline_defects(doc: &Document) -> Vec<String> {
+    let defects = doc.validate();
+    let kinds = defects.iter().map(|defect| defect.kind.as_str());
+    let kinds = kinds.filter(|kind| kind.starts_with("outline"));
+    kinds.map(ToString::to_string).collect()
+}
+
+/// What a document says of how its outline hangs together that does not hold:
+/// what its catalog has, what its first page does besides, and the objects from
+/// 7 on.
+const TANGLED: [(&str, &str, &str, &[&str]); 11] = [
+    (
+        "a list that comes back",
+        "/Outlines 7 0 R",
+        "",
+        &[
+            "<< /Type /Outlines /First 8 0 R /Last 9 0 R /Count 2 >>",
+            "<< /Title (One) /Parent 7 0 R /Next 9 0 R /Dest [5 0 R /Fit] >>",
+            "<< /Title (Two) /Parent 7 0 R /Prev 8 0 R /Next 8 0 R /First 8 0 R /Last 9 0 R \
+             /Count 7 >>",
+        ],
+    ),
+    (
+        "an item in two others",
+        "/Outlines 7 0 R",
+        "",
+        &[
+            "<< /First 8 0 R /Last 9 0 R /Count 4 >>",
+            "<< /Title (One) /Parent 7 0 R /Next 9 0 R /First 10 0 R /Last 10 0 R /Count 1 >>",
+            "<< /Title (Two) /Parent 7 0 R /Prev 8 0 R /First 10 0 R /Last 10 0 R /Count 1 >>",
+            "<< /Title (Both) /Parent 9 0 R /Dest [4 0 R /Fit] >>",
+        ],
+    ),
+    (
+        "an item that is a page",
+        "/Outlines 7 0 R",
+        "/Title (Page) /Next 8 0 R /Dest [4 0 R /Fit]",
+        &[
+            "<< /First 3 0 R /Last 8 0 R /Count 2 >>",
+            "<< /Title (Next) /Parent 7 0 R /Prev 3 0 R /First 4 0 R /Last 4 0 R /Count -1 >>",
+        ],
+    ),
+    (
+        "neighbours that are not said",
+        "/Outlines 7 0 R",
+        "",
+        &[
+            "<< /First 8 0 R >>",
+            "<< /Title (One) /Next 9 0 R /Dest [3 0 R /Fit] >>",
+            "<< /Title (Two) /Next 10 0 R /First 11 0 R >>",
+            "<< /Title (Three) /Next 12 0 R /First 13 0 R /Count 40 >>",
+            "<< /Title (In two) /Dest [6 0 R /Fit] /Count 0 >>",
+            "<< /Title (Four) /Prev 8 0 R /Count -3 >>",
+            "<< /Title (In three) /Parent 8 0 R >>",
+        ],
+    ),
+    (
+        "written in the catalog",
+        "/Outlines << /First 8 0 R /Last 8 0 R /Count 1 >>",
+        "",
+        &["null", "<< /Title (One) /Dest [4 0 R /Fit] >>"],
+    ),
+    (
+        "in the catalog itself",
+        "/Outlines 1 0 R /First 8 0 R /Last 8 0 R /Count 1",
+        "",
+        &[
+            "null",
+            "<< /Title (One) /Parent 1 0 R /Dest [4 0 R /Fit] >>",
+        ],
+    ),
+    (
+        "in a page",
+        "/Outlines 3 0 R",
+        "/First 8 0 R /Last 8 0 R /Count 1",
+        &[
+            "null",
+            "<< /Title (One) /Parent 3 0 R /Dest [3 0 R /Fit] >>",
+        ],
+    ),
+    (
+        "an item that is a stream",
+        "/Outlines 7 0 R",
+        "",
+        &[
+            "<< /First 8 0 R /Last 9 0 R /Count 2 >>",
+            "<< /Title (One) /Next 9 0 R /Dest [4 0 R /Fit] /First 10 0 R /Count 1 /Length 2 >>\n\
+             stream\nBT\nendstream",
+            "<< /Title (Two) /Prev 8 0 R >>",
+            "<< /Title (In one) /Parent 8 0 R >>",
+        ],
+    ),
+    (
+        "items that are not there",
+        "/Outlines 7 0 R",
+        "",
+        &[
+            "<< /First 8 0 R /Last 30 0 R /Count 9 >>",
+            "<< /Title (One) /Parent 7 0 R /Next 30 0 R /First 9 0 R /Last 9 0 R /Count 1 >>",
+            "[(no item)]",
+        ],
+    ),
+    (
+        "kinds that none has",
+        "/Outlines 7 0 R",
+        "",
+        &[
+            "8 0 R",
+            "<< /Type /Outline /First 9 0 R /Last 10 0 R /Count 2 >>",
+            "<< /Type /OutlineItem /Title (One) /Parent 8 0 R /Next 10 0 R /Dest [5 0 R /Fit] >>",
+            "<< /Type /Annot /Title (Two) /Parent 8 0 R /Prev 9 0 R /Dest [6 0 R /Fit] >>",
+        ],
+    ),
+    (
+        "nothing in it",
+        "/Outlines 7 0 R",
+        "",
+        &["<< /Type /Outlines /Count 0 >>"],
+    ),
+];
+
+/// The document of one of [`TANGLED`], its pages from `width` points on.
+fn tangled(width: u32, (_, catalog, page, objects): (&str, &str, &str, &[&str])) -> Vec<u8> {
+    let mut all = vec![
+        format!("<< /Type /Catalog /Pages 2 0 R {catalog} >>"),
+        "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R 6 0 R] /Count 4 >>".to_string(),
+    ];
+    for nth in 0..4 {
+        let (width, says) = (width + nth, if nth == 0 { page } else { "" });
+        all.push(format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} 50] /Resources << >> {says} >>"
+        ));
+    }
+    all.extend(objects.iter().map(ToString::to_string));
+    file(&all.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// **The joined outline is what a reader meets of each document's**, however the
+/// one or the other hangs together, and each of its links holds. What its links
+/// led to that is something else as well, a page or the catalog, stays that.
+#[test]
+fn an_outline_is_read_however_it_is_written() {
+    let plain = LISTED[4].file();
+    let per_document = OutlineMode::PerDocument {
+        first: "first".to_string(),
+    };
+    for wild in TANGLED {
+        let bytes = tangled(600, wild);
+        let (other, sane) = (opened(&bytes), opened(&plain));
+        let is_empty = items_of(&other).is_empty();
+        assert_eq!(is_empty, wild.0 == "nothing in it", "{}", wild.0);
+        for outline in [OutlineMode::Joined, per_document.clone()] {
+            let is_joined = outline == OutlineMode::Joined;
+            for (first, source, second) in [(&bytes, &sane, &other), (&plain, &other, &sane)] {
+                for at in [0, 2, 4] {
+                    let what = format!("{}, {outline:?}, at {at}", wild.0);
+                    let called = |name| (!is_joined).then_some(name);
+                    let mut expected = Expected::read(second, called("first"));
+                    expected.insert(at as usize, Expected::read(source, called("source")));
+                    let options = MergeOptions {
+                        outline: outline.clone(),
+                        ..MergeOptions::default()
+                    };
+                    let sources = [(source, "source", at)];
+                    let (merged, docs) = merged_as(&what, first, &sources, options);
+                    assert_eq!(merged, Merged::default(), "{what}");
+                    for (mode, doc) in docs {
+                        expected.is(&doc, &format!("{what}, {mode:?}"));
+                        assert_eq!(outline_defects(&doc), Vec::<String>::new(), "{what}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// An outline as deep as it has items is joined whole, and costs no stack.
+#[test]
+fn an_outline_is_joined_however_deep_it_is() {
+    let deep = 20_000;
+    let mut objects = vec!["<< /First 8 0 R /Last 8 0 R /Count 1 >>".to_string()];
+    for nth in 0..deep {
+        let (above, below) = (7 + nth, 9 + nth);
+        let within = match nth + 1 < deep {
+            true => format!("/First {below} 0 R /Last {below} 0 R /Count 1"),
+            false => "/Dest [6 0 R /Fit]".to_string(),
+        };
+        objects.push(format!("<< /Title ({nth}) /Parent {above} 0 R {within} >>"));
+    }
+    let objects: Vec<&str> = objects.iter().map(String::as_str).collect();
+    let bytes = tangled(600, ("", "/Outlines 7 0 R", "", &objects));
+    let plain = LISTED[4].file();
+    // What is at the bottom leads to the last page, and so all above it do.
+    for (first, source, at, nth) in [(&bytes, &plain, 3, 1), (&plain, &bytes, 4, 1)] {
+        let first = opened(first);
+        let mut editor = first.editor();
+        let mut merge = Merge::new(&mut editor, MergeOptions::default());
+        merge.insert(&opened(source), "", at).expect("it is put in");
+        merge.finish();
+        let doc = opened(&saved(&editor, WriteMode::Rewrite));
+        let cos = doc.cos();
+        let [below, next, above] = [&b"First"[..], b"Next", b"Parent"].map(|key| cos.intern(key));
+        let entry = |at: ObjRef, key| {
+            let item = cos.get(at).expect("an item");
+            item.as_dict().expect("a dictionary").get_ref(key)
+        };
+        let root = cos.catalog().expect("a catalog");
+        let mut holder = root.get_ref(cos.intern(b"Outlines")).expect("an outline");
+        let mut item = entry(holder, below).expect("an item");
+        for _ in 0..nth {
+            item = entry(item, next).expect("another");
+        }
+        for depth in 0..deep {
+            assert_eq!(entry(item, above), Some(holder), "{depth}");
+            let dict = cos.get(item).expect("an item");
+            let count = dict.as_dict().and_then(|item| item.get_int(Name::COUNT));
+            let within = i64::from(deep - depth - 1);
+            assert_eq!(count, Some(within).filter(|within| *within > 0), "{depth}");
+            holder = item;
+            item = entry(item, below).unwrap_or(item);
+        }
+        assert_eq!(holder, item, "the last holds none");
+    }
+}
+
+/// What else the root of an outline has is joined, one entry at a time, and what
+/// names the outline of its document names the one there is.
+#[test]
+fn what_else_the_root_of_an_outline_has_is_joined() {
+    let of = |width, root: &str| {
+        let root = format!("<< /Type /Outlines /First 8 0 R /Last 8 0 R /Count 1 {root} >>");
+        let item = "<< /Title (One) /Parent 7 0 R /Dest [3 0 R /Fit] >>";
+        let objects = [&root[..], item];
+        tangled(width, ("", "/Outlines 7 0 R", "/Vendor 7 0 R", &objects))
+    };
+    let first = of(100, "/Own (a) /Both (a) /Alike 0.50");
+    let second = opened(&of(200, "/Its 0.123456789 /Both (b) /Alike 0.5"));
+    let (told, docs) = joined("the root", &first, &[(&second, "")], Renaming::Numbered);
+    let kind = MergeWarningKind::NotCarried {
+        entry: "Outlines/Both".to_string(),
+    };
+    assert_eq!(told.warnings, [MergeWarning { document: 1, kind }]);
+    for (mode, doc) in docs {
+        let editor = doc.editor();
+        let at = |key: &str| editor.object_at(&format!("/Root/Outlines/{key}"));
+        let text = |of: &[u8]| Ok(Object::String(PdfString::literal(of.to_vec())));
+        assert_eq!(at("Own"), text(b"a"), "{mode:?}");
+        assert_eq!(at("Both"), text(b"a"), "{mode:?}");
+        assert_eq!(at("Alike"), Ok(Object::Real(0.5)), "{mode:?}");
+        assert_eq!(at("Its"), Ok(Object::Real(0.123_456_789)), "{mode:?}");
+        assert_eq!(at("Count"), Ok(Object::Int(2)), "{mode:?}");
+        for page in [0, 4] {
+            let named = editor.entry_at(&format!("/Root/Pages/Kids/{page}/Vendor"));
+            assert_eq!(named, editor.entry_at("/Root/Outlines"), "{mode:?}");
+        }
+    }
+}
+
+/// **The item of a document is called what the document was put in as**, or what
+/// it calls itself. One that has no outline has one all the same, one without a
+/// page leads nowhere, and one with neither has none.
+#[test]
+fn a_document_is_called_what_it_was_put_in_as() {
+    let called = |listed: &Listed<'_>, title: &str| {
+        let mut editor = opened(&listed.file()).editor();
+        editor.set_info(b"Title", title);
+        saved(&editor, WriteMode::Rewrite)
+    };
+    // A title with letters its document's encoding of text has none of.
+    let first = called(&LISTED[4], "Erste \u{4e00}");
+    let titled = opened(&called(&LISTED[2], "Zweite"));
+    let untitled = opened(&LISTED[2].file());
+    let bare = |outline: &[&str]| {
+        let mut objects = vec![
+            "<< /Type /Catalog /Pages 2 0 R /Outlines 3 0 R >>",
+            "<< /Type /Pages /Kids [] /Count 0 >>",
+        ];
+        objects.extend(outline);
+        opened(&file(&objects))
+    };
+    let headed = bare(&[
+        "<< /First 4 0 R /Last 4 0 R /Count 1 >>",
+        "<< /Title (Heading) /Parent 3 0 R >>",
+    ]);
+    let empty = bare(&["<< /Count 0 >>"]);
+    let sources = [
+        (&titled, "", 4),
+        (&titled, "Second", 8),
+        (&untitled, "", 12),
+        (&headed, "Pageless", 16),
+        (&empty, "Empty", 16),
+    ];
+    let options = |first: &str| MergeOptions {
+        outline: OutlineMode::PerDocument {
+            first: first.to_string(),
+        },
+        ..MergeOptions::default()
+    };
+    for (first_is, name) in [("", "Erste \u{4e00}"), ("Given", "Given")] {
+        let (told, docs) = merged_as(name, &first, &sources, options(first_is));
+        assert_eq!(told.warnings, []);
+        for (mode, doc) in docs {
+            let item = |depth, says: &str, page| (depth, says.to_string(), page);
+            let expected = [
+                item(0, &format!("{name} closed Fit"), Some(500.0)),
+                item(1, "Only closed FitB", Some(501.0)),
+                item(0, "Zweite closed Fit", Some(300.0)),
+                item(0, "Second closed Fit", Some(300.0)),
+                item(0, " closed Fit", Some(300.0)),
+                item(0, "Pageless closed None", None),
+                item(1, "Heading closed None", None),
+            ];
+            assert_eq!(items_of(&doc), expected, "{mode:?}");
+        }
+    }
+
+    // Into one without a page, which has an item where it has an outline.
+    for (first, own) in [
+        (
+            &headed,
+            vec![(0, "Own closed None"), (1, "Heading closed None")],
+        ),
+        (&empty, vec![]),
+    ] {
+        let bytes = saved(&first.editor(), WriteMode::Rewrite);
+        let (_, docs) = merged_as("pageless", &bytes, &[(&titled, "T", 0)], options("Own"));
+        for (mode, doc) in docs {
+            let own = own
+                .iter()
+                .map(|(depth, says)| (*depth, says.to_string(), None));
+            let theirs = (0, "T closed Fit".to_string(), Some(300.0));
+            let expected: Vec<Read> = own.chain([theirs]).collect();
+            assert_eq!(items_of(&doc), expected, "{mode:?}");
+        }
+    }
+}
+
+/// Every page has the label its own document has for it, however that says it: in
+/// one tree or parts of it, in place or in objects that ranges share, with nothing
+/// for some, and for pages there are none of.
+#[test]
+fn labels_are_joined_however_they_are_written() {
+    // What the catalog has, and the objects from 7 on.
+    let trees: [(&str, &[&str]); 6] = [
+        ("<< /Nums [1 << /S /D /St 7 >>] >>", &[]),
+        (
+            "<< /Nums [0 7 0 R 2 7 0 R 5 << /S /R /P (past) >>] >>",
+            &["<< /S 8 0 R /P 9 0 R /St 10 0 R >>", "/a", "(x-)", "25"],
+        ),
+        (
+            "7 0 R",
+            &[
+                "<< /Kids [8 0 R 9 0 R] >>",
+                "<< /Limits [0 1] /Nums [0 << /P (Cover) >> 1 << /S /R /P (i) >>] >>",
+                "<< /Limits [3 3] /Nums [3 << >>] >>",
+            ],
+        ),
+        ("<< /Nums [0 << /S /D /St 9223372036854775806 >>] >>", &[]),
+        (
+            "<< /Nums [0 null 1 (no label) 2 << /S /r /St 0 >> 3 7 0 R] >>",
+            &["null"],
+        ),
+        ("<< /Nums [0 << /S /D >>] >>", &[]),
+    ];
+    let of = |width, (tree, objects): (&str, &[&str])| {
+        tangled(width, ("", &format!("/PageLabels {tree}"), "", objects))
+    };
+    let docs = trees.map(|tree| opened(&of(200, tree)));
+    for (nth, tree) in trees.into_iter().enumerate() {
+        let first = of(100, tree);
+        let own = opened(&first).page_labels();
+        assert_eq!(own.len(), 4, "{nth}");
+        for (other, source) in docs.iter().enumerate() {
+            for at in 0..=4 {
+                let what = format!("{other} into {nth} at {at}");
+                let mut expected = own.clone();
+                expected.splice(at..at, source.page_labels());
+                let sources = [(source, "", u32::try_from(at).expect("an index"))];
+                let (told, docs) = merged(&what, &first, &sources, Renaming::Numbered);
+                assert_eq!(told, Merged::default(), "{what}");
+                for (mode, doc) in docs {
+                    assert_eq!(doc.page_labels(), expected, "{what}, {mode:?}");
+                }
+            }
+        }
+    }
+}
+
+/// As many ranges are labelled as a tree is read to have entries, and those past
+/// them are told of. A document's own tree that may go on past what is read of it
+/// stays as it is.
+#[test]
+fn ranges_past_what_is_read_are_dropped_and_told_of() {
+    let most = limits::MAX_TREE_ENTRIES;
+    // One page in every place, which is what a page tree may say.
+    let of = |pages: usize, ranges: usize| {
+        let ranges: String = (0..ranges).map(|at| format!("{at} 4 0 R ")).collect();
+        file(&[
+            &format!("<< /Type /Catalog /Pages 2 0 R /PageLabels << /Nums [{ranges}] >> >>"),
+            &format!(
+                "<< /Type /Pages /Kids [{}] /Count {pages} >>",
+                "3 0 R ".repeat(pages)
+            ),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Resources << >> >>",
+            "<< /S /D >>",
+        ])
+    };
+    let source = opened(&of(3, 3));
+    for (ranges, dropped) in [(most - 1, 2), (most, 3)] {
+        let first = opened(&of(most - 1, ranges));
+        let mut editor = first.editor();
+        let mut merge = Merge::new(&mut editor, MergeOptions::default());
+        merge.append(&source, "").expect("it is put in");
+        let kind = MergeWarningKind::EntriesDropped {
+            names: NameKind::Other("PageLabels".to_string()),
+            count: dropped,
+        };
+        assert_eq!(
+            merge.finish().warnings,
+            [MergeWarning { document: 1, kind }]
+        );
+        let doc = opened(&saved(&editor, WriteMode::Rewrite));
+        let labels = doc.page_labels();
+        assert_eq!(labels[most - 2..], ["1", "1", "2", "3"], "{ranges}");
+    }
 }

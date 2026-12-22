@@ -158,7 +158,11 @@ impl DocumentEditor {
     /// (7.9.2.2): the one the document declares — the header's, or this
     /// editor's catalog `/Version` when that is later (7.7.2) — and 1.7 when
     /// it declares none.
-    pub(crate) fn text_version(&self) -> (u8, u8) {
+    ///
+    /// Plumbing, hidden: the facade's merge writes the titles of outline items.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn text_version(&self) -> (u8, u8) {
         let catalog = self
             .catalog()
             .and_then(|c| c.get_name(self.intern(b"Version")))

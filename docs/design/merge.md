@@ -300,29 +300,40 @@ So a check that both documents pass, the joined document passes.
 ### Outlines
 
 The items themselves are copied, with their colours, styles, actions and
-structure elements, and linked into one list.
+structure elements, and linked into one outline.
 
 `OutlineMode::Joined` puts a source's top items among the document's, in the
 order of the pages: before the first item that leads to a page after those
-inserted, at the end for pages appended. `OutlineMode::PerDocument` gives every
-document an item called by its name that leads to its first page and holds its
-outline, closed; the document merged into has the first, under the name the mode
-gives it. A document with no outline has its item all the same.
+inserted, at the end for pages appended. An item leads to the page of its own
+destination or, where it has none, to that of the first item in it that has one.
+`OutlineMode::PerDocument` gives every document an item that leads to its first
+page and holds its outline, closed, and puts the items in the order of the pages
+too. It is called by the name the document was put in as, or by the document's own
+title where that is empty; that of the document merged into is called what the
+mode says. A document with no outline has its item all the same, and one with
+neither an outline nor a page has none.
 
-A `/Next` or `/Last` that does not hold is not followed: the top items are those
-a reader meets from `/First`, and each is given its neighbours and its parent
-afresh. The root's `/Count` is worked out from the top items' own.
+What is linked is what a reader meets of each outline from the root's `/First`
+on: an item, those in it, and its `/Next`. An item is met once, so a list that
+comes back to one ends there. Whatever an item says of its parent, its
+neighbours, its ends and its count that is then not so is written afresh. Where a
+damaged outline comes to something that is no item, a page or a stream, that stays
+what it is, and an item of its own has what Table 153 lets one say; a root that
+is the catalog or a page is dealt with alike. Any other entry of the root is the
+document's where it has one, and a source's that is not the same is `NotCarried`.
 
 ### Page labels
 
 Every page keeps the label its own document gives it. A range is moved with the
 pages it covers, and one an insertion falls inside is continued after it at the
-number it had reached.
+number it had reached. Pages that a tree has no range for have a range that says
+nothing, and a range of the document's past its last page, which labels none, is
+left out: it would label the pages that come to stand there.
 
-A document without labels shows its pages' numbers. Where the document has none
-and a source has some, the document's pages are given their numbers as labels.
-Where a source has none, nothing is written for its pages, and the range they
-fall in runs on. Where none has any, nothing is written.
+A document without labels shows its pages' numbers. Where another has labels,
+those numbers are written as its pages' labels, but for a source put in after the
+last page: its pages go on from the label that one has, as every page added there
+does. Where no document has labels, nothing is written.
 
 ### Layers
 
@@ -365,7 +376,8 @@ state their own.
 
 Every walk of a source keeps its place in a list and visits an object once, so a
 cycle ends and depth costs no stack. A joined tree of more elements than
-`Document::structure` reads is written whole, and is read as far as that goes.
+`Document::structure` reads is written whole, and is read as far as that goes, and
+so is an outline deeper or longer than `Document::outline` reads.
 
 ### What the rows that wait on this one take from it
 

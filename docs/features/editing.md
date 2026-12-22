@@ -373,6 +373,32 @@ element written in place, a list that is an object, a tree that leads back into
 itself and one as deep as it has elements are each read once and whole
 (`a_tree_is_read_however_it_is_written`, `a_tree_is_read_however_deep_it_is`).
 
+The outlines are one (12.3.3), as `MergeOptions::outline` has it.
+`OutlineMode::Joined`, the default, puts a source's items among the document's in
+the order of the pages, before the first that leads to a page after its own.
+`OutlineMode::PerDocument` gives every document an item, closed, that leads to its
+first page and holds its outline: called what the document was put in as, or by
+the document's own title where that is nothing, and for the one they are put into
+what the mode says (`outlines_and_labels_merge`,
+`a_document_is_called_what_it_was_put_in_as`). An item keeps its title, its colour
+and style, whether it is open and where it leads. The joined outline is what a
+reader meets of each document's from its first item on: a list that comes back to
+itself ends there, a page that an outline comes to is given an item of its own, and
+every item's parent, neighbours, ends and count are written as they then are
+(`an_outline_is_read_however_it_is_written`,
+`an_outline_is_joined_however_deep_it_is`). Any other entry of an outline's root is
+the document's where that has one
+(`what_else_the_root_of_an_outline_has_is_joined`).
+
+A page is labelled as its own document labels it (12.4.2), wherever it is now, and
+a range that pages were put into the middle of goes on after them at the number it
+had come to. Where some of the documents label their pages, the pages of one that
+does not are labelled by their numbers in it, but for those put in after the last
+page, which go on from its label as any page added there does; where none does,
+nothing is written (`outlines_and_labels_merge`,
+`labels_are_joined_however_they_are_written`). A document's range for pages it has
+not is left out, since others would come to stand there.
+
 **Scripts are not edited.** One that finds a field, a destination or a file by
 its name goes on asking for the old name, which may be the document's, and
 `ScriptNames` tells which renamed names a source's scripts say and how many do:
@@ -388,7 +414,8 @@ many entries as one is read to have (`limits::MAX_TREE_ENTRIES`), and a source's
 past them are `EntriesDropped`; the document's own tree, where it was read to
 that end, is left as it is (`names_past_what_is_read_are_dropped_and_told_of`), and
 so it is for the parent tree, the role map and the class map of its structure
-(`what_the_structure_has_no_room_for_is_told_of`).
+(`what_the_structure_has_no_room_for_is_told_of`), and for the page labels
+(`ranges_past_what_is_read_are_dropped_and_told_of`).
 The catalog's `/Dests` has as many as a dictionary is read to have, and a
 source's past them go to the name tree, said by strings
 (`a_full_dictionary_of_destinations_overflows_into_the_tree`). An entry of the
@@ -1911,8 +1938,8 @@ for set in Watermark::recorded(&editor) {
 `Merge` is on the facade — `new(&mut editor, MergeOptions)`,
 `append(&document, name)`, `insert(&document, name, index)`, `editor()`, for
 asking `check_save` of what has been put in so far, and `finish()` — with
-`MergeOptions`, `Renaming`, `MergeError`, `Merged`, `Renamed`, `NameKind`,
-`MergeWarning` and `MergeWarningKind`.
+`MergeOptions`, `Renaming`, `OutlineMode`, `MergeError`, `Merged`, `Renamed`,
+`NameKind`, `MergeWarning` and `MergeWarningKind`.
 `redact::{Redaction, RedactionReport, RedactionWarning, apply}`
 and the two caps `redact::{MAX_PLACEMENTS, MAX_FORM_COPY_BYTES}` live in the facade
 (`apply` returns `Option<RedactionReport>`, `None` for a page that does not
@@ -2086,7 +2113,7 @@ password that opens it.
 | Subsetting a program a `/FontDescriptor` embeds that **no font dictionary names** | whole face, `NoFontNamesIt` (`a_program_no_font_dictionary_names_is_left_whole_and_reported`) | there is no font, so no encoding and no glyph usage — nothing to subset it against. It is *reported* because a `Rewrite` keeps unreferenced objects unless `garbage_collect` asks otherwise, so every outline is still in the output | 9.8.1 |
 | Running the subsetter automatically from `DocumentEditor::save` | it cannot: `save` takes `&self` and the pass rewrites the editor, and `WriteOptions` is a crate below the interpreter that drives the walk. That door writes every program through as it arrived and does not offer to do otherwise | a flag the crate carrying it cannot act on would read as done and do nothing, on the one path where that is a disclosure. The switch is `tinker_pdf::write::SaveOptions::fonts`, which **defaults to subsetting** | [writing](writing.md) |
 | Dropping every reference to a page `keep_pages` or `delete_page` removed | the page leaves the page tree and nothing else: an outline item, a named destination, a link, the structure tree or `/OpenAction` that names it still does, so a rewrite keeps the page and its content outside the tree, and `garbage_collect` keeps them too, because they are reached — page 6 of `outline-3level.pdf` kept alone still carries the four pages its outline names (`tools/tpdf/src/writing.rs`'s `a_page_the_outline_names_stays_in_a_piece_that_dropped_it`) | which references to null and which entries to drop — an outline item, a link annotation, a structure element — is a sweep over every object the editor has with a decision per kind, and none is made. **Not permanent**: [ROADMAP](../ROADMAP.md) ED-34. A document cut down with `keep_pages` is not a redaction | 7.7.3, 12.3 |
-| Merging what a source's catalog holds of its pages beside what it names, its form and its structure: its outline and page labels, its layers and output intents | `Merge` copies the source's pages with what they reach, what the catalog names, the form and the structure, and leaves these behind | **not permanent**: [ROADMAP](../ROADMAP.md) ED-13 | [design](../design/merge.md) |
+| Merging a source's layers and its output intents, and whatever else its catalog holds that is not above | `Merge` copies the source's pages with what they reach, what the catalog names, the form, the structure, the outline and the labels, and leaves these behind | **not permanent**: [ROADMAP](../ROADMAP.md) ED-13 | [design](../design/merge.md) |
 | Keeping `/Info` and the XMP packet in step | each `/Info` setter and `set_xmp_metadata` returns `MetadataSync::OtherHalfUnchanged` when the other half exists and was left as it was (`a_caller_supplied_packet_is_written_verbatim_and_uncompressed`) | `tinker-pdf-cos` neither parses nor rewrites XML, and deriving `/Info` from a caller's packet would be a second XMP reader; the caller who is told is the one who can make them agree | [document model](document-model.md) |
 | Page labels with no range at page 0, past the last page, numbering from 0, or two at one page | `PageLabelError`, nothing written (`page_label_refusals_write_nothing`) | 12.4.2 requires page 0's entry and Table 159 a `/St` of at least 1; which of two ranges at one page the caller meant is theirs to say | 12.4.2 |
 | Text for the codes of an object that is no font a content stream selects, a composite font's descendant among them; of a composite font whose `/Encoding` is no CMap that reads; or of a font that would state more than 65 536 codes or 2²⁰ UTF-16 units | `ToUnicodeError::NotAFont`, `EncodingUnread`, `TooLarge`, nothing written | only a font that is selected has a `/ToUnicode` a reader looks in; a CMap over codes nobody knows says nothing; and what is written is bounded as what is read is | 9.5, 9.7.5, 9.10.3 |
@@ -2121,7 +2148,12 @@ password that opens it.
   page says of pages is what it said in its own document, in an update and in a
   rewrite. Documents with something alike, something of their own and something
   no other has under each kind of name: every tree holds what the policy has it
-  hold, each entry told whose it is by what it says.
+  hold, each entry told whose it is by what it says. Documents of four pages with
+  an outline or none and labels or none, each put into each other at every index
+  and all into one: the outline and the labels are those worked out from what each
+  says alone, in both modes. Outlines that hang together wrongly, one way each: the
+  joined one is what a reader meets of them, and the validator finds nothing wrong
+  with it.
 - `crates/tinker-pdf/tests/incremental_reopen.rs` — an edit appended through
   `write::append` reads, page for page, as a fresh open of the file and its
   update ([writing](writing.md) gives the cases); `edit/tests.rs`'s
