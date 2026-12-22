@@ -407,7 +407,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-25.3 | build | Images drawn only by a tiling pattern's cell, a Type 3 glyph or a soft mask's group placed by the walk, so they are resampled rather than left `Unplaced`. | `crates/tinker-pdf/src/recode.rs`, `crates/tinker-pdf/tests/image_recode.rs` | `images_in_patterns_glyphs_and_masks_resample`: each case is resampled at its drawn resolution and equals the box filter computed in the test. | — |
 | ED-25.4 | build | Average and bicubic resampling and a threshold resolution beside the box filter. | `crates/tinker-pdf/src/recode.rs`, `crates/tinker-pdf/src/write.rs`, `crates/tinker-pdf/tests/image_recode.rs`, `docs/features/writing.md` | `every_filter_equals_its_computation`: each filter's output equals the filter computed in the test; an image under the threshold is left alone. | ED-25.3 |
 | ED-25.5 | measure | The corpus measurement: a census, run locally over the fetched corpora, recoding every image of the corpora and recording the bytes saved and each refusal by reason. | `crates/tinker-pdf/tests/image_recode_census.rs` (new), `docs/features/writing.md` | The census prints `RAN` and its figures in a local run over the fetched corpora, recorded here, and the feature doc quotes them. | ED-25.2, ED-25.4, MS-11 |
 

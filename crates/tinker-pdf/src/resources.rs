@@ -4229,11 +4229,9 @@ impl PageResources {
 
     /// Whether the XObject `name` selects is a stencil mask, which paints in the
     /// colour in force (8.9.6.2).
-    pub(crate) fn is_stencil(&self, name: &[u8]) -> bool {
-        self.xobject(name).is_some_and(|(dict, _)| {
-            let stencil = self.doc.resolve_key(&dict, self.name(b"ImageMask"));
-            stencil.as_bool() == Some(true)
-        })
+    pub(crate) fn names_stencil(&self, name: &[u8]) -> bool {
+        self.xobject(name)
+            .is_some_and(|(dict, _)| self.is_stencil(&dict))
     }
 
     pub(crate) fn xobject(&self, name: &[u8]) -> Option<(Dict, tinker_pdf_cos::ObjRef)> {
@@ -7357,18 +7355,21 @@ impl PageResources {
             .and_then(|(_, frame)| frame)
     }
 
+    /// Whether image XObject `dict` is a stencil mask (8.9.6.2).
+    pub(crate) fn is_stencil(&self, dict: &Dict) -> bool {
+        self.doc
+            .resolve_key(dict, self.name(b"ImageMask"))
+            .as_bool()
+            .unwrap_or(false)
+    }
+
     /// How image XObject `dict`'s colours take a rendering intent
     /// ([`ImageColour`]), `name` the resource name its space is read under.
     fn image_colour(&self, dict: &Dict, name: &[u8]) -> ImageColour {
         // 8.9.6.2: an image mask has no colour of its own. Its paint is the
         // fill colour, which converts in the intent in force like any flat
         // colour, so Table 89's `/Intent` is not read for it.
-        let mask = self
-            .doc
-            .resolve_key(dict, self.name(b"ImageMask"))
-            .as_bool()
-            .unwrap_or(false);
-        if mask {
+        if self.is_stencil(dict) {
             return ImageColour::default();
         }
         ImageColour {
@@ -8319,11 +8320,11 @@ impl PageResources {
         read
     }
 
-    /// Reads the font `name` selects, as [`PageResources::scope_font`] keeps
-    /// it: the scope's `/Font` first, so no name that resolves there resolves
-    /// differently, and a reserved name's object after. Counted as a font
-    /// dictionary resolved when a dictionary is read.
-    fn read_scope_font(&self, name: &[u8]) -> Option<ScopeFont> {
+    /// The dictionary of the font `name` selects, with the id its glyphs carry
+    /// and the object it is, where it is one: the scope's `/Font` first, so no
+    /// name that resolves there resolves differently, and a reserved name's
+    /// object after.
+    fn font_dictionary(&self, name: &[u8]) -> Option<(u64, Option<ObjRef>, Arc<Object>)> {
         let bound = self.resources.as_deref().and_then(|resources| {
             let table = resources.get(Name::FONT)?;
             read_resolved(&self.doc, table, |table| {
@@ -8334,25 +8335,42 @@ impl PageResources {
                 Some((u64::from(key.id()), entry.as_objref(), dict))
             })
         });
-        let (id, object, dict) = match bound {
-            Some(bound) => bound,
-            None => {
-                let reference = fonts::reserved_reference(name)?;
-                let object = self.doc.get(reference).ok()?;
-                object.as_dict()?;
-                (fonts::reserved_id(reference), Some(reference), object)
-            }
-        };
+        if bound.is_some() {
+            return bound;
+        }
+        let reference = fonts::reserved_reference(name)?;
+        let object = self.doc.get(reference).ok()?;
+        object.as_dict()?;
+        Some((fonts::reserved_id(reference), Some(reference), object))
+    }
+
+    /// Whether a font's own `/Subtype` is the name `/Type3`, as written.
+    fn says_type3(&self, font: &Dict) -> bool {
+        font.get_name(Name::SUBTYPE)
+            .and_then(|n| self.doc.name_bytes(n))
+            .is_some_and(|subtype| subtype.as_ref() == b"Type3")
+    }
+
+    /// Whether the text font `name` selects in this scope is a Type 3 font
+    /// (9.6.5), told from its dictionary alone: a walk of what a page draws
+    /// images by ([`crate::recode`]) asks it of every font, and reads the ones
+    /// whose glyphs are content.
+    pub(crate) fn is_type3_font(&self, name: &[u8]) -> bool {
+        self.font_dictionary(name)
+            .is_some_and(|(_, _, font)| font.as_dict().is_some_and(|font| self.says_type3(font)))
+    }
+
+    /// Reads the font `name` selects, as [`PageResources::scope_font`] keeps
+    /// it. Counted as a font dictionary resolved when a dictionary is read.
+    fn read_scope_font(&self, name: &[u8]) -> Option<ScopeFont> {
+        let (id, object, dict) = self.font_dictionary(name)?;
         let font_dict = dict.as_dict()?;
         self.count(Counter::FontDictionariesResolved);
         // Through the operation's view: the CMaps reading the font decodes
         // are decoded once the operation, whichever of its scopes reads the
         // font first, and counted, with any key it spells out, when it counts.
         let font = self.op.read_font(&self.doc, font_dict);
-        let type3 = font_dict
-            .get_name(Name::SUBTYPE)
-            .and_then(|n| self.doc.name_bytes(n))
-            .is_some_and(|subtype| subtype.as_ref() == b"Type3");
+        let type3 = self.says_type3(font_dict);
         Some(ScopeFont {
             name: name.to_vec(),
             id,

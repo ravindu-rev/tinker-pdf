@@ -16,11 +16,13 @@
 //!   inch" is a property of where an image is *drawn*, not of the image: the
 //!   same object placed as a thumbnail and as a full page has two resolutions.
 //!   Placements come from interpreting every content stream that draws it —
-//!   pages, form XObjects at any depth, annotation appearances — and the
-//!   interpreter is `tinker-pdf-content`, which `tinker-pdf-cos` does not
-//!   depend on (`cargo xtask dag`). A `WriteOptions::images` carrying a
-//!   resolution would be a field the crate holding it cannot act on, the
-//!   silent-flag shape `write.rs`'s module header rejects for fonts.
+//!   pages, form XObjects at any depth, annotation appearances, and what each
+//!   of them draws through: a tiling pattern's cell, a Type 3 glyph's
+//!   procedure, a soft mask's group — and the interpreter is
+//!   `tinker-pdf-content`, which `tinker-pdf-cos` does not depend on
+//!   (`cargo xtask dag`). A `WriteOptions::images` carrying a resolution would
+//!   be a field the crate holding it cannot act on, the silent-flag shape
+//!   `write.rs`'s module header rejects for fonts.
 //! - **`WriteOptions` describes bytes on disk**, and it promises — in
 //!   `crate::ImageData::Compressed`'s contract, on the cos side — that the
 //!   writer never re-encodes image bytes. That is a promise worth keeping on
@@ -119,10 +121,9 @@
 //! - **`/Indexed`**: samples are palette indices, which neither a quantiser
 //!   nor a mean means anything for.
 //! - **Depth or components** a coding cannot carry.
-//! - **No placement** a walked content stream draws — an image reached only
-//!   through a tiling pattern's cell, a Type 3 glyph or a soft mask's group,
-//!   which this pass does not interpret — is recoded but never resampled,
-//!   because there is no resolution to measure.
+//! - **No placement**: an image no page and no appearance draws — one nothing
+//!   names, or a pattern nothing is painted with — is recoded but never
+//!   resampled, because there is no resolution to measure.
 //!
 //! **A `/Decode` array is preserved by every operation this pass performs**,
 //! so no image is left whole for one: a lossless coding keeps the samples it
@@ -138,14 +139,17 @@ use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 
-use tinker_pdf_content::{interpret, Device, FontSource, Form, GraphicsState, ImageRef, Matrix};
+use tinker_pdf_content::{
+    interpret, Device, FontSource, Form, Glyph, GraphicsState, ImageRef, MaskGroup, Matrix,
+    PathSegment, StateParameters, Token, Tokenizer, Type3Glyph,
+};
 use tinker_pdf_cos::{
     CosDocument, Dict, DocumentEditor, Name, ObjRef, Object, StreamData, XrefEntry,
 };
 pub use tinker_pdf_filters::{JpegHuffman, JpegPreset, JpegProcess};
 
 use crate::images::{ImageOpacity, ImageSpace, SampleCodec};
-use crate::resources::{Operation, PageResources};
+use crate::resources::{CellWalk, Operation, PageResources};
 use crate::samples::{ImageSamples, SampleRefusal};
 use crate::Parallelism;
 
@@ -370,8 +374,9 @@ pub enum UntouchedImageReason {
     },
     /// One bit: a box filter would make grey.
     Bilevel,
-    /// No walked content stream places it, so there is no resolution to
-    /// measure.
+    /// No page and no annotation's normal appearance draws it, itself or
+    /// through a form, a pattern, a glyph or a soft mask, so there is no
+    /// resolution to measure.
     Unplaced,
     /// The new coding was no smaller than the stored one.
     NotSmaller,
@@ -425,7 +430,7 @@ impl core::fmt::Display for UntouchedImageReason {
                 write!(f, "{count} components, and a JPEG codes one or three")
             }
             UntouchedImageReason::Bilevel => f.write_str("one bit: a box filter makes grey"),
-            UntouchedImageReason::Unplaced => f.write_str("no walked content stream draws it"),
+            UntouchedImageReason::Unplaced => f.write_str("no page and no appearance draws it"),
             UntouchedImageReason::NotSmaller => f.write_str("the new coding was no smaller"),
             UntouchedImageReason::Encoder(why) => write!(f, "the encoder refused: {why}"),
         }
@@ -525,9 +530,9 @@ impl ImageReport {
 ///
 /// `work` is the save door's tally, when it is counting: the walk that finds
 /// each image's placements counts into it, and so does every stream the pass
-/// decodes — the pages' and appearances' content, each form the walk enters,
-/// and the samples of each image it recodes. `parallelism` is the threads a
-/// JPEG 2000 image is decoded on.
+/// decodes — the pages' and appearances' content, each form, cell, procedure
+/// and mask's group they draw through, and the samples of each image it
+/// recodes. `parallelism` is the threads a JPEG 2000 image is decoded on.
 pub(crate) fn apply(
     editor: &mut DocumentEditor,
     recoding: &ImageRecoding,
@@ -766,57 +771,259 @@ type Placements = BTreeMap<u32, Shortest>;
 /// Interprets every page and every annotation appearance, recording each
 /// image's placements.
 fn walk(view: &Arc<CosDocument>, work: Option<&Arc<crate::stats::Work>>) -> Placements {
-    let found: Arc<Mutex<Option<ObjRef>>> = Arc::new(Mutex::new(None));
-    let forms: Arc<Mutex<HashMap<u32, Arc<Vec<u8>>>>> = Arc::new(Mutex::new(HashMap::new()));
-    let mut device = Placer {
-        found: Arc::clone(&found),
-        placements: BTreeMap::new(),
-        unit: 1.0,
-    };
+    // One operation, so that a stream two pages draw is decoded once.
+    let op = Operation::new(work.cloned());
+    let mut device = Placer::over(PageResources::unscoped(view, op.clone()));
     for page in crate::stats::pages(view, work) {
         // Its content and its annotations' appearances are measured on it.
         device.unit = crate::images::user_unit(view, page.reference);
-        let scope = Scope {
-            doc: Arc::clone(view),
-            resources: page.resources.clone(),
-            ancestry: Vec::new(),
-            found: Arc::clone(&found),
-            forms: Arc::clone(&forms),
-            work: work.cloned(),
-        };
         let content = crate::stats::content(view, &page, work);
-        interpret(&content, Matrix::IDENTITY, &mut device, &scope);
-
+        let scope = PageResources::new_in(view, &page, None, op.clone());
+        device.run(&content, Matrix::IDENTITY, Arc::new(scope));
         for (content, resources, matrix) in appearances(view, page.reference, work) {
-            let scope = Scope {
-                doc: Arc::clone(view),
-                resources,
-                ancestry: Vec::new(),
-                found: Arc::clone(&found),
-                forms: Arc::clone(&forms),
-                work: work.cloned(),
-            };
-            interpret(&content, matrix, &mut device, &scope);
+            let resources = resources.unwrap_or_default();
+            let scope = PageResources::from_dict_in(view, resources, None, op.clone());
+            device.run(&content, matrix, Arc::new(scope));
         }
+        device.end_page();
     }
     device.placements
 }
 
+/// The most ways of laying it on the page a tiling pattern's cell is walked
+/// in as they are ([`Placer::walk_cell`]); past them it is walked at a scale
+/// finer than each of the others, a power of two, of which there are few.
+const MAX_CELL_ORIGINS: usize = 16;
+
 /// The device: an image's placement is the CTM at its `Do`.
+///
+/// An image is named in the scope of the content that draws it, so the device
+/// keeps that scope and changes it where the interpreter changes its own: at
+/// a form, a soft mask's group and a Type 3 glyph's procedure that bring
+/// `/Resources`, and at a tiling pattern's cell, which it walks itself where
+/// something is painted with the pattern.
 struct Placer {
-    /// The image the scope resolved for the `Do` being drawn.
-    found: Arc<Mutex<Option<ObjRef>>>,
+    /// The scope the content being run names its resources in.
+    scope: Arc<PageResources>,
+    /// The scopes around it, outermost first: one entry for each form, group
+    /// and procedure being run, `None` for one that brought none of its own.
+    outer: Vec<Option<Arc<PageResources>>>,
     placements: Placements,
     /// The `/UserUnit` of the page being walked.
     unit: f64,
+    /// How many tiling cells the content being run lies within.
+    cells: u32,
+    /// The pattern each name painted with selects in a scope, told by its
+    /// [`PageResources::scope_id`], so that a page of a thousand fills reads
+    /// its pattern once.
+    patterns: HashMap<(usize, Vec<u8>), Option<Arc<CellWalk>>>,
+    /// How each cell has been laid on the page so far, and within how many
+    /// others: by the pattern, and the scope its content named resources in,
+    /// or `usize::MAX` for its own.
+    walked: BTreeMap<(ObjRef, usize), Vec<(u32, Stretch)>>,
+    /// The scopes the two maps tell apart, held so that none is ever another
+    /// at the same address.
+    held: Vec<Arc<PageResources>>,
+    /// Which streams can draw nothing the walk places.
+    idle: Arc<Idle>,
+}
+
+impl Placer {
+    fn over(scope: PageResources) -> Placer {
+        Placer {
+            scope: Arc::new(scope),
+            outer: Vec::new(),
+            placements: BTreeMap::new(),
+            unit: 1.0,
+            cells: 0,
+            patterns: HashMap::new(),
+            walked: BTreeMap::new(),
+            held: Vec::new(),
+            idle: Arc::default(),
+        }
+    }
+
+    /// Runs `content` in `scope` from `ctm`, placing every image it draws.
+    fn run(&mut self, content: &[u8], ctm: Matrix, scope: Arc<PageResources>) {
+        let outer = std::mem::replace(&mut self.scope, Arc::clone(&scope));
+        let answers = Scope {
+            inner: scope,
+            idle: Arc::clone(&self.idle),
+        };
+        interpret(content, ctm, self, &answers);
+        self.scope = outer;
+    }
+
+    /// Lets go of what only the page just walked names: its scopes, and the
+    /// cells walked in them. A cell in its own `/Resources` is one cell on
+    /// every page.
+    fn end_page(&mut self) {
+        self.patterns.clear();
+        self.walked.retain(|(_, scope), _| *scope == usize::MAX);
+        self.held.clear();
+    }
+
+    /// Changes to the scope content brings with it, where it brings one.
+    fn enter(&mut self, nested: Option<Arc<PageResources>>) {
+        self.outer
+            .push(nested.map(|scope| std::mem::replace(&mut self.scope, scope)));
+    }
+
+    /// Changes back to the scope around the content that has ended.
+    fn leave(&mut self) {
+        if let Some(Some(outer)) = self.outer.pop() {
+            self.scope = outer;
+        }
+    }
+
+    /// The tiling pattern `name` selects in the current scope.
+    fn pattern(&mut self, name: &[u8]) -> Option<Arc<CellWalk>> {
+        let key = (self.scope.scope_id(), name.to_vec());
+        if let Some(read) = self.patterns.get(&key) {
+            return read.clone();
+        }
+        let read = self.scope.cell_walk(name).map(Arc::new);
+        self.held.push(Arc::clone(&self.scope));
+        self.patterns.insert(key, read.clone());
+        read
+    }
+
+    /// Walks the cell of the tiling pattern `name` selects in the current
+    /// scope as `state` paints with it, placing every image it draws: its
+    /// content run from the cell at pattern space's origin, `/Matrix` onto
+    /// the pattern space of the stream that paints (8.7.2), in the pattern's
+    /// own `/Resources` or the painting scope (8.7.3.2). The other cells of
+    /// the lattice are that one moved, which no resolution tells apart.
+    ///
+    /// A cell lies on the page once for each way something is painted with
+    /// it, and only the finest placement counts, so it is walked again only
+    /// where an earlier walk was not as fine in every direction. Forms of a
+    /// thousand scales could still ask for a thousand walks, so past
+    /// [`MAX_CELL_ORIGINS`] one at an even scale, no coarser in any direction
+    /// than the one asked for, stands for it and for all after it that are
+    /// coarser: an image is then taken to be drawn finer than it is, by less
+    /// than twice where the pattern keeps its proportions, and keeps samples
+    /// it could have lost.
+    fn walk_cell(&mut self, name: &[u8], state: &GraphicsState) {
+        // The renderer nests patterns no deeper.
+        if self.cells >= tinker_pdf_render::MAX_PATTERN_DEPTH {
+            return;
+        }
+        let Some(cell) = self.pattern(name) else {
+            return;
+        };
+        let mut origin = cell.tiling.matrix.then(&state.pattern_space);
+        if !origin.is_finite() {
+            return;
+        }
+        let scope = match cell.own {
+            Some(_) => usize::MAX,
+            None => self.scope.scope_id(),
+        };
+        let depth = self.cells;
+        let walks = self.walked.entry((cell.reference, scope)).or_default();
+        let known = |walks: &[(u32, Stretch)], stretch: &Stretch| {
+            walks
+                .iter()
+                .any(|(within, seen)| *within <= depth && seen.is_within(stretch))
+        };
+        let mut stretch = Stretch::of(&origin, self.unit);
+        if known(walks, &stretch) {
+            return;
+        }
+        if walks.len() >= MAX_CELL_ORIGINS {
+            let even = Stretch::least(&origin);
+            if even == 0.0 {
+                return;
+            }
+            origin = Matrix::scale(even, even);
+            stretch = Stretch::of(&origin, self.unit);
+            if known(walks, &stretch) {
+                return;
+            }
+        }
+        walks.push((depth, stretch));
+        #[cfg(test)]
+        CELL_WALKS.with(|walks| walks.set(walks.get() + 1));
+        let within = cell.own.clone().unwrap_or_else(|| Arc::clone(&self.scope));
+        self.cells += 1;
+        self.run(&cell.content, origin, within);
+        self.cells -= 1;
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many tiling cells [`Placer::walk_cell`] has walked on this thread,
+    /// for the test that holds it to few.
+    static CELL_WALKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// What a transform does to lengths: `M · Mᵀ` of its two rows, in which a
+/// vector `v` comes out `√(v · M Mᵀ · vᵀ)` long.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Stretch {
+    xx: f64,
+    xy: f64,
+    yy: f64,
+}
+
+impl Stretch {
+    /// `m`'s, on a page of `unit` seventy-seconds of an inch to a unit.
+    fn of(m: &Matrix, unit: f64) -> Stretch {
+        let (a, b, c, d) = (m.a * unit, m.b * unit, m.c * unit, m.d * unit);
+        Stretch {
+            xx: a * a + b * b,
+            xy: a * c + b * d,
+            yy: c * c + d * d,
+        }
+    }
+
+    /// Whether no vector comes out of this transform longer than it comes out
+    /// of `other`, to a part in a thousand million, which is what a turn of
+    /// the page costs in rounding: whether what is left of `other`'s form
+    /// after this one's is taken from it is negative nowhere.
+    fn is_within(&self, other: &Stretch) -> bool {
+        const SLACK: f64 = 1.0 + 1e-9;
+        let (xx, xy, yy) = (
+            other.xx * SLACK - self.xx,
+            other.xy * SLACK - self.xy,
+            other.yy * SLACK - self.yy,
+        );
+        xx >= 0.0 && yy >= 0.0 && xx * yy >= xy * xy
+    }
+
+    /// The length of the shortest vector `m` makes of a unit one, rounded
+    /// down to a power of two: 0 for a transform that flattens the plane.
+    fn least(m: &Matrix) -> f64 {
+        let Stretch { xx, xy, yy } = Stretch::of(m, 1.0);
+        let longest = ((xx + yy + ((xx - yy) * (xx - yy) + 4.0 * xy * xy).sqrt()) / 2.0).sqrt();
+        let least = (m.a * m.d - m.b * m.c).abs() / longest;
+        if !least.is_normal() {
+            return 0.0;
+        }
+        // The significand of a double is its low 52 bits.
+        f64::from_bits(least.to_bits() >> 52 << 52)
+    }
 }
 
 impl Device for Placer {
     fn draw_image(&mut self, image: &ImageRef, state: &GraphicsState) {
-        if image.inline {
-            return;
+        let drawn = if image.inline {
+            None
+        } else {
+            self.scope.xobject(&image.name)
+        };
+        // 8.9.6.2: a stencil mask is painted in the current colour, which a
+        // pattern can be. An inline image is taken for one, since one that is
+        // not measures its pattern no coarser than it is painted elsewhere.
+        if let Some(name) = &state.fill_pattern {
+            let stencil = |(dict, _): &(Dict, ObjRef)| self.scope.is_stencil(dict);
+            if image.inline || drawn.as_ref().is_some_and(stencil) {
+                self.walk_cell(name, state);
+            }
         }
-        let Some(reference) = self.found.lock().ok().and_then(|mut slot| slot.take()) else {
+        let Some((_, reference)) = drawn else {
             return;
         };
         // A placement that draws nothing measures nothing.
@@ -828,124 +1035,212 @@ impl Device for Placer {
             .and_modify(|seen| *seen = seen.finer(&axes))
             .or_insert(axes);
     }
-}
 
-/// A resource scope of the walk.
-///
-/// Its own `FontSource` rather than [`crate::resources::PageResources`],
-/// because the one question the walk asks is "which object did this `Do`
-/// name", and the interpreter asks the scope [`FontSource::form`] for every
-/// `Do` before it draws an image — so the scope that resolves the name is the
-/// one that knows the answer, in the scope the name means something in. It
-/// interprets nothing else: no fonts (a glyph draws no image), no Type 3
-/// procedures and no soft-mask groups (an image only they reach is
-/// [`UntouchedImageReason::Unplaced`]).
-struct Scope {
-    doc: Arc<CosDocument>,
-    resources: Option<Dict>,
-    /// The forms this scope is inside, so a form that draws itself is not
-    /// entered again (the interpreter's depth cap would stop it, after
-    /// sixteen copies).
-    ancestry: Vec<u32>,
-    found: Arc<Mutex<Option<ObjRef>>>,
-    /// Decoded form content, once per form however often it is drawn.
-    forms: Arc<Mutex<HashMap<u32, Arc<Vec<u8>>>>>,
-    /// The save door's tally, when it is counting: a form's decode counts
-    /// into it.
-    work: Option<Arc<crate::stats::Work>>,
-}
-
-impl Scope {
-    fn xobject(&self, name: &[u8]) -> Option<(ObjRef, Dict)> {
-        let resources = self.resources.as_ref()?;
-        let table = self.doc.resolve_key(resources, self.doc.intern(b"XObject"));
-        let reference = table.as_dict()?.get_ref(self.doc.intern(name))?;
-        let object = self.doc.get(reference).ok()?;
-        Some((reference, object.as_dict()?.clone()))
+    // 8.7.3: a tiling pattern's cell draws where a fill, a stroke or a glyph
+    // paints with it.
+    fn fill_path(&mut self, _path: &[PathSegment], state: &GraphicsState, _even_odd: bool) {
+        if let Some(name) = &state.fill_pattern {
+            self.walk_cell(name, state);
+        }
     }
 
-    fn subtype(&self, dict: &Dict) -> Option<Arc<[u8]>> {
-        self.doc
-            .resolve_key(dict, self.doc.intern(b"Subtype"))
-            .as_name()
-            .and_then(|n| self.doc.name_bytes(n))
+    fn stroke_path(&mut self, _path: &[PathSegment], state: &GraphicsState) {
+        if let Some(name) = &state.stroke_pattern {
+            self.walk_cell(name, state);
+        }
+    }
+
+    fn show_glyph(&mut self, _glyph: &Glyph, state: &GraphicsState) {
+        let mode = state.text.render_mode;
+        if let Some(name) = state.fill_pattern.as_ref().filter(|_| mode.fills()) {
+            self.walk_cell(name, state);
+        }
+        if let Some(name) = state.stroke_pattern.as_ref().filter(|_| mode.strokes()) {
+            self.walk_cell(name, state);
+        }
+    }
+
+    fn begin_form(&mut self, _id: u64, name: &[u8]) -> bool {
+        self.enter(FontSource::form_scope(&*self.scope, name));
+        true
+    }
+
+    fn end_form(&mut self, _id: u64) {
+        self.leave();
+    }
+
+    // 11.6.5.2: a soft mask's group is drawn at the `gs` that installs it, by
+    // the transform in force there, and accepting it is what runs it. One
+    // that can draw nothing the walk places is declined, unless a pattern it
+    // inherits is what it could paint with.
+    fn begin_soft_mask(
+        &mut self,
+        mask: &MaskGroup,
+        _bbox: &[PathSegment],
+        state: &GraphicsState,
+    ) -> bool {
+        let form = &mask.form;
+        let inherits = state.fill_pattern.is_some() || state.stroke_pattern.is_some();
+        if form.stream == 0 || !(inherits || self.idle.can_place(form.stream, &form.content)) {
+            return false;
+        }
+        self.enter(FontSource::mask_scope(&*self.scope, form.stream));
+        true
+    }
+
+    fn end_soft_mask(&mut self) {
+        self.leave();
+    }
+
+    // Table 121: a glyph's procedure names what its font's own `/Resources`
+    // hold where the font has them.
+    fn begin_type3_glyph(&mut self, font: u64) {
+        self.enter(FontSource::type3_scope(&*self.scope, font));
+    }
+
+    fn end_type3_glyph(&mut self) {
+        self.leave();
+    }
+}
+
+/// Which streams the walk has found to draw nothing it places, by the
+/// identity their runs carry ([`Form::stream`]), so that a page of glyphs
+/// drawn as paths is not interpreted a glyph at a time.
+#[derive(Default)]
+struct Idle(Mutex<HashMap<u64, bool>>);
+
+impl Idle {
+    /// Whether running `content`, the stream `stream` names, can place an
+    /// image: whether it names an XObject, shows text, sets a graphics state,
+    /// whose soft mask or font can draw one, or paints with a pattern. Told
+    /// from its operators, an inline image's data passed over (8.9.7).
+    fn can_place(&self, stream: u64, content: &[u8]) -> bool {
+        let Ok(mut told) = self.0.lock() else {
+            return true;
+        };
+        *told.entry(stream).or_insert_with(|| {
+            let mut tokens = Tokenizer::new(content);
+            while let Some(token) = tokens.next_token() {
+                let Token::Operator(operator) = token else {
+                    continue;
+                };
+                match operator.as_slice() {
+                    b"Do" | b"gs" | b"scn" | b"SCN" | b"Tj" | b"TJ" | b"'" | b"\"" => return true,
+                    b"BI" => {
+                        let data = tinker_pdf_content::interpret::skip_inline_image(tokens.rest());
+                        tokens.seek(tokens.position().saturating_add(data));
+                    }
+                    _ => {}
+                }
+            }
+            false
+        })
+    }
+}
+
+/// What the walk answers the interpreter with: the scope the content names its
+/// resources in ([`PageResources`]), as far as what is asked can draw an image
+/// or say how large one is drawn.
+///
+/// Colour and optional content are not answered, so that every layer is
+/// walked, whichever a reader shows; and of text only what an image is drawn
+/// by. A glyph of any font but a Type 3 one draws none itself, but the pattern
+/// it is painted with can, and no font is read to say where along the line it
+/// stands: one blank glyph stands for the string. A Type 3 glyph's procedure
+/// is content, and is run once a string for each code in it; of the codes
+/// whose procedures place nothing, one stands for them all, with [`PAINTED`]
+/// for its procedure.
+struct Scope {
+    inner: Arc<PageResources>,
+    idle: Arc<Idle>,
+}
+
+/// The code of the glyph [`Scope::decode`] has stand for a string of a font
+/// whose glyphs are not content. A Type 3 font's codes are bytes.
+const BLANK: u32 = u32::MAX;
+
+/// The procedure of a glyph that is paths and no more: a square filled and
+/// stroked, which lays the pattern its text is painted with where the glyph's
+/// own paths would, whatever the text's rendering mode (9.3.6).
+const PAINTED: &[u8] = b"0 0 1 1 re B";
+
+impl Scope {
+    /// The answers of the scope content brings with it.
+    fn nested(&self, inner: Arc<PageResources>) -> Arc<Scope> {
+        Arc::new(Scope {
+            inner,
+            idle: Arc::clone(&self.idle),
+        })
+    }
+
+    /// Whether running a glyph's procedure can place an image.
+    fn places(&self, glyph: &Type3Glyph) -> bool {
+        self.idle.can_place(glyph.stream, &glyph.content)
     }
 }
 
 impl FontSource for Scope {
-    fn decode(&self, _font: &[u8], _bytes: &[u8]) -> Vec<(u32, String, f64)> {
-        Vec::new()
+    fn decode(&self, font: &[u8], bytes: &[u8]) -> Vec<(u32, String, f64)> {
+        let glyph = |code: u32| (code, String::new(), 0.0);
+        if !self.inner.is_type3_font(font) {
+            return bytes.first().map(|_| glyph(BLANK)).into_iter().collect();
+        }
+        let mut codes = bytes.to_vec();
+        codes.sort_unstable();
+        codes.dedup();
+        let mut stands = false;
+        codes.retain(
+            |code| match FontSource::type3_glyph(&*self.inner, font, u32::from(*code)) {
+                Some(glyph) => self.places(&glyph) || !std::mem::replace(&mut stands, true),
+                None => false,
+            },
+        );
+        codes.into_iter().map(u32::from).map(glyph).collect()
     }
 
     fn vertical_metrics(&self, _font: &[u8], _code: u32) -> (f64, f64, f64) {
         (0.0, 0.0, 0.0)
     }
 
+    /// A form as plain content: the clip of its `/BBox` and the group it is
+    /// composited as change no image's size.
     fn form(&self, name: &[u8]) -> Option<Form> {
-        if let Ok(mut slot) = self.found.lock() {
-            *slot = None;
-        }
-        let (reference, dict) = self.xobject(name)?;
-        match self.subtype(&dict).as_deref() {
-            Some(b"Image") => {
-                if let Ok(mut slot) = self.found.lock() {
-                    *slot = Some(reference);
-                }
-                None
-            }
-            Some(b"Form") if !self.ancestry.contains(&reference.num) => {
-                let content = {
-                    let cached = self
-                        .forms
-                        .lock()
-                        .ok()
-                        .and_then(|cache| cache.get(&reference.num).cloned());
-                    match cached {
-                        Some(content) => content,
-                        None => {
-                            let content = Arc::new(
-                                crate::stats::decoded(&self.doc, reference, self.work.as_ref())
-                                    .ok()?,
-                            );
-                            if let Ok(mut cache) = self.forms.lock() {
-                                cache.insert(reference.num, Arc::clone(&content));
-                            }
-                            content
-                        }
-                    }
-                };
-                Some(Form {
-                    content: content.as_ref().clone(),
-                    matrix: matrix_of(&self.doc, &dict, b"Matrix").unwrap_or(Matrix::IDENTITY),
-                    bbox: None,
-                    group: None,
-                    stream: (u64::from(reference.num) << 16) | u64::from(reference.gen),
-                })
-            }
-            _ => None,
-        }
+        Some(Form {
+            bbox: None,
+            group: None,
+            ..FontSource::form(&*self.inner, name)?
+        })
     }
 
     fn form_scope(&self, name: &[u8]) -> Option<Arc<Self>> {
-        let (reference, dict) = self.xobject(name)?;
-        // Always a scope of its own, even for a form with no `/Resources`
-        // (which keeps the invoking one, 8.10.1), so the ancestry grows with
-        // every form entered and a cycle is seen whatever the form brought.
-        let own = self
-            .doc
-            .resolve_key(&dict, Name::RESOURCES)
-            .as_dict()
-            .cloned();
-        let mut ancestry = self.ancestry.clone();
-        ancestry.push(reference.num);
-        Some(Arc::new(Scope {
-            doc: Arc::clone(&self.doc),
-            resources: own.or_else(|| self.resources.clone()),
-            ancestry,
-            found: Arc::clone(&self.found),
-            forms: Arc::clone(&self.forms),
-            work: self.work.clone(),
-        }))
+        FontSource::form_scope(&*self.inner, name).map(|scope| self.nested(scope))
+    }
+
+    fn mask_scope(&self, stream: u64) -> Option<Arc<Self>> {
+        FontSource::mask_scope(&*self.inner, stream).map(|scope| self.nested(scope))
+    }
+
+    fn type3_scope(&self, font: u64) -> Option<Arc<Self>> {
+        FontSource::type3_scope(&*self.inner, font).map(|scope| self.nested(scope))
+    }
+
+    fn type3_glyph(&self, font: &[u8], code: u32) -> Option<Type3Glyph> {
+        if code == BLANK {
+            return None;
+        }
+        let mut glyph = FontSource::type3_glyph(&*self.inner, font, code)?;
+        if !self.places(&glyph) {
+            glyph.content = PAINTED.to_vec();
+        }
+        Some(glyph)
+    }
+
+    fn ext_g_state(&self, name: &[u8]) -> Option<Arc<StateParameters>> {
+        self.inner.ext_g_state(name)
+    }
+
+    fn color_components(&self, space: &[u8]) -> Option<usize> {
+        self.inner.color_components(space)
     }
 }
 
@@ -1868,13 +2163,12 @@ mod tests {
         assert_eq!(placed.on_page(f64::INFINITY), None, "no length on no page");
     }
 
-    /// A document of `objects`, numbered from 3 after a catalog and an empty
-    /// page tree.
-    fn document(objects: &[&str]) -> crate::Document {
-        let fixed = [
-            "<< /Type /Catalog /Pages 2 0 R >>",
-            "<< /Type /Pages /Kids [] /Count 0 >>",
-        ];
+    /// A document of `objects`, numbered from 3 after a catalog and a page
+    /// tree of the pages `kids` names.
+    fn document(kids: &[u32], objects: &[&str]) -> crate::Document {
+        let refs: String = kids.iter().map(|kid| format!("{kid} 0 R ")).collect();
+        let pages = format!("<< /Type /Pages /Kids [{refs}] /Count {} >>", kids.len());
+        let fixed = ["<< /Type /Catalog /Pages 2 0 R >>", &pages];
         let mut out = b"%PDF-1.7\n".to_vec();
         let mut rows = String::from("0000000000 65535 f \n");
         let bodies = fixed.iter().chain(objects);
@@ -1892,11 +2186,155 @@ mod tests {
         crate::Document::open(out).expect("the document opens")
     }
 
+    /// A stream of `keys` and `content`.
+    fn stream(keys: &str, content: &str) -> String {
+        let length = content.len();
+        format!("<< {keys} /Length {length} >>\nstream\n{content}\nendstream")
+    }
+
+    /// Where a page draws the 24 by 16 cell of its one pattern, which it paints
+    /// with through a form it draws under each of `transforms`, and how many
+    /// times the cell was walked to say so.
+    fn painted_under(transforms: &[Matrix]) -> (Shortest, usize) {
+        let page = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 99 99] /Contents 4 0 R \
+                    /Resources << /XObject << /F 5 0 R >> >> >>";
+        let content: String = transforms
+            .iter()
+            .map(|m| format!("q {} {} {} {} 0 0 cm /F Do Q\n", m.a, m.b, m.c, m.d))
+            .collect();
+        let form = stream(
+            "/Subtype /Form /BBox [0 0 9 9] /Resources << /Pattern << /P 6 0 R >> >>",
+            "/Pattern cs /P scn 0 0 9 9 re f",
+        );
+        let cell = stream(
+            "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 24 16] /XStep 24 /YStep 16 \
+             /Resources << /XObject << /Im 7 0 R >> >>",
+            "24 0 0 16 0 0 cm /Im Do",
+        );
+        let image = stream("/Subtype /Image /Width 1 /Height 1", "0");
+        let document = document(&[3], &[page, &stream("", &content), &form, &cell, &image]);
+        let view = document.editor().view().expect("it opens as edited");
+        CELL_WALKS.with(std::cell::Cell::take);
+        let placements = walk(&view, None);
+        (placements[&7], CELL_WALKS.with(std::cell::Cell::take))
+    }
+
+    /// A cell is walked again only where something is painted with it finer
+    /// than before, and at a thousand sizes no more than a few times: the
+    /// finest is then told to within a power of two, and never coarser.
+    #[test]
+    fn a_cell_is_walked_once_for_each_way_it_is_painted_finer() {
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-6 * b;
+        let turns: Vec<Matrix> = (0..200)
+            .map(|k| {
+                let (sin, cos) = (f64::from(k) / 10.0).sin_cos();
+                Matrix {
+                    a: cos,
+                    b: sin,
+                    c: -sin,
+                    d: cos,
+                    e: 0.0,
+                    f: 0.0,
+                }
+            })
+            .collect();
+        let (finest, walks) = painted_under(&turns);
+        assert!(near(finest.x, 24.0) && near(finest.y, 16.0), "{finest:?}");
+        assert_eq!(walks, 1, "a turn makes nothing finer");
+
+        let grows: Vec<Matrix> = (1..200)
+            .map(|k| Matrix::scale(f64::from(k), f64::from(k)))
+            .collect();
+        let (finest, walks) = painted_under(&grows);
+        assert!(near(finest.x, 24.0) && near(finest.y, 16.0), "{finest:?}");
+        assert_eq!(walks, 1, "nor does a larger one");
+
+        let across = [Matrix::scale(0.5, 2.0), Matrix::scale(2.0, 0.5)];
+        let (finest, walks) = painted_under(&across);
+        assert!(near(finest.x, 12.0) && near(finest.y, 8.0), "{finest:?}");
+        assert_eq!(walks, 2, "each is finer one way");
+
+        let least = 1.0 / 101.0;
+        let shrinks: Vec<Matrix> = (0..=1000)
+            .map(|k| {
+                let scale = 1.0 / (1.0 + f64::from(k) / 10.0);
+                Matrix::scale(scale, scale)
+            })
+            .collect();
+        let (finest, walks) = painted_under(&shrinks);
+        for (told, is) in [(finest.x, 24.0 * least), (finest.y, 16.0 * least)] {
+            assert!(told <= is * (1.0 + 1e-6) && told > is / 2.0, "{told}, {is}");
+        }
+        assert!(walks <= MAX_CELL_ORIGINS + 7, "{walks} walks");
+    }
+
+    /// One transform is within another where no vector comes out of it longer,
+    /// and the least length it gives a unit vector is told as the power of two
+    /// below it.
+    #[test]
+    fn a_stretch_is_told_in_every_direction() {
+        let m = |a, b, c, d| Matrix {
+            a,
+            b,
+            c,
+            d,
+            e: 7.0,
+            f: 9.0,
+        };
+        let within = |a: Matrix, b: Matrix| Stretch::of(&a, 1.0).is_within(&Stretch::of(&b, 1.0));
+        let wide = m(2.0, 0.0, 0.0, 1.0);
+        assert!(within(wide, wide), "itself");
+        assert!(within(wide, m(0.0, 2.0, -1.0, 0.0)), "itself, turned");
+        assert!(within(wide, Matrix::scale(2.0, 2.0)));
+        assert!(!within(Matrix::scale(2.0, 2.0), wide));
+        assert!(!within(wide, m(1.0, 0.0, 0.0, 2.0)), "each longer one way");
+        assert!(!within(m(1.0, 0.0, 0.0, 2.0), wide));
+        // Longer along neither axis, and along the diagonal between them.
+        let skewed = m(1.0, 0.0, 0.9, 0.1);
+        assert!(!within(skewed, Matrix::scale(1.0, 1.0)));
+        assert!(within(skewed, Matrix::scale(1.5, 1.5)));
+        assert!(Stretch::of(&wide, 0.5).is_within(&Stretch::of(&Matrix::IDENTITY, 1.0)));
+
+        assert_eq!(Stretch::least(&Matrix::IDENTITY), 1.0);
+        assert_eq!(Stretch::least(&m(0.0, 3.0, 5.9, 0.0)), 2.0);
+        assert_eq!(Stretch::least(&Matrix::scale(100.0, 0.3)), 0.25);
+        // Singular values of 1.38 and 0.0724.
+        assert_eq!(Stretch::least(&skewed), 0.0625);
+        assert_eq!(Stretch::least(&m(1.0, 2.0, 2.0, 4.0)), 0.0, "a line");
+        assert_eq!(Stretch::least(&m(0.0, 0.0, 0.0, 0.0)), 0.0);
+    }
+
+    /// A stream is run for its images only where one of its operators can
+    /// come to draw one, whatever the bytes of its inline images spell.
+    #[test]
+    fn a_stream_that_draws_no_image_xobject_is_told_by_its_operators() {
+        let idle = Idle::default();
+        let bitmap = b"1 0 0 0 8 8 d1 q 8 0 0 8 0 0 cm\nBI /W 8 /H 1 /IM true ID (Do) Tj gs\nEI Q";
+        for (stream, content, places) in [
+            (1, &b"1 0 0 0 1 1 d1 0 0 1 1 re f"[..], false),
+            (2, bitmap, false),
+            (3, b"/Do Tj_ (gs) pop /Pattern cs 0 1 0 rg", false),
+            (4, b"/Im Do", true),
+            (5, b"/G gs", true),
+            (6, b"/P scn", true),
+            (7, b"/P SCN", true),
+            (8, b"(a) Tj", true),
+            (9, b"[(a)] TJ", true),
+            (10, b"(a) '", true),
+            (11, b"0 0 (a) \"", true),
+            (12, b"BI /W 1 /H 1 /IM true ID 0\nEI /Im Do", true),
+        ] {
+            assert_eq!(idle.can_place(stream, content), places, "stream {stream}");
+        }
+        // Told once for a stream.
+        assert!(!idle.can_place(1, b"/Im Do"));
+    }
+
     /// 8.6.5.6's keys are found in whatever holds a resource dictionary: an
     /// object of its own, a page's, a form's, one within an array.
     #[test]
     fn a_default_colour_space_is_found_wherever_a_dictionary_names_it() {
-        let found = |objects: &[&str]| default_spaces(document(objects).cos());
+        let found = |objects: &[&str]| default_spaces(document(&[], objects).cos());
         assert_eq!(
             found(&["<< /ColorSpace << /Named /DeviceRGB >> >>", "[/DefaultRGB]"]),
             [false; 3],
@@ -1904,9 +2342,11 @@ mod tests {
         );
         let grey = "<< /DefaultGray [/CalGray << /WhitePoint [0.95 1 1.09] >>] >>";
         assert_eq!(found(&[grey]), [true, false, false]);
-        let form = "<< /Subtype /Form /BBox [0 0 1 1] /Length 0 /Resources \
-                    << /ColorSpace << /DefaultRGB 3 0 R >> >> >>\nstream\n\nendstream";
-        assert_eq!(found(&["[/CalRGB << >>]", form]), [false, true, false]);
+        let form = stream(
+            "/Subtype /Form /Resources << /ColorSpace << /DefaultRGB 3 0 R >> >>",
+            "",
+        );
+        assert_eq!(found(&["[/CalRGB << >>]", &form]), [false, true, false]);
         assert_eq!(
             found(&["[1 [<< /ColorSpace << /DefaultCMYK 4 0 R >> >>]]", grey]),
             [true, false, true]

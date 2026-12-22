@@ -471,12 +471,9 @@ names a coding per image kind and, optionally, a resolution
   leaves to its caller — with the samples inverted, because T.88 codes 1 for
   black);
 - `max_ppi`: an **integer box filter**, one whole factor per axis, chosen so
-  that no placement of the image is finer than that on either axis. Placements
-  come from interpreting every page, every form XObject it draws at any depth
-  (a form that draws itself is not re-entered) and every state of every
-  annotation's `/AP /N`, placed by 12.5.5's algorithm: an axis drawn `L`
-  units of default user space long — `√(a² + b²)` for the `x` axis of a
-  placement `[a b c d e f]`, a square root of a sum of squares and never
+  that no placement of the image is finer than that on either axis. An axis
+  drawn `L` units of default user space long — `√(a² + b²)` for the `x` axis of
+  a placement `[a b c d e f]`, a square root of a sum of squares and never
   `hypot` (ruling 4), measured as `Page::images` measures a placement's
   resolution — on a page whose `/UserUnit` is `u` shows its samples over
   `L · u / 72` inches (7.7.3.3), and the factor is
@@ -484,6 +481,27 @@ names a coding per image kind and, optionally, a resolution
   rounded half up, a partial block at the right or bottom edge the mean of
   what it holds. An image's `/SMask` or `/Mask` is placed wherever the image
   is.
+
+**Where an image is placed** is found by interpreting every page and every
+state of every annotation's `/AP /N`, that one laid on the page by 12.5.5's
+algorithm, and whatever they draw through: a form XObject at any depth, one
+that draws itself not re-entered; a soft mask's group, by the transform in
+force where the mask is set (11.6.5.2); a Type 3 glyph's procedure, by the
+font's `/FontMatrix` and the text it is shown in; and a tiling pattern's cell,
+wherever a path, a glyph or a stencil mask is painted with the pattern, by its
+`/Matrix` onto the space of the stream that paints (8.7.2), in cells as many
+deep as the renderer draws. Each names its images in its own `/Resources`, or
+where it has none in those of what draws it. Every optional layer is walked,
+whichever is shown.
+
+A cell is laid on the page once for each way something is painted with it, and
+is walked again only where it comes out finer in some direction than any walk
+of it before. Past sixteen such ways a walk at a power of two finer than what
+is asked for in every direction stands for the rest, so a page of a thousand
+fills at a thousand sizes costs a few walks of the cell and its images are
+measured finer than they are drawn, never coarser. Of the text, only what can
+draw an image is read: no font but a Type 3 one, and of a Type 3 font each code
+of a string once.
 
 **Whatever codec stored it.** The pass reads an image by
 `Document::image_samples`'s reader ([content and text](content-and-text.md)),
@@ -641,11 +659,11 @@ save counts its passes: the font pass's walk of the page tree, the fonts each
 page's scope reads, each glyph's font-dictionary lookup, each glyph it selects
 in the program of a font that is an object and each form's scope; the image
 pass's walk, which it makes only to find placements for `max_ppi`; and every
-stream they decode — the content each walk reads, and once the font pass each
-stream its scopes read, a font's program and CMaps at the first page that
-reads them and a form, a procedure or a cell however many pages draw it, the
-cut reading each program from the walk's decode ([editing](editing.md)), and
-the samples of each image the image pass codes again, one `images_decoded`
+stream they decode — the content each walk reads, and once a pass each stream
+its scopes read, a form, a procedure or a cell however many pages draw it and
+in the font pass a font's program and CMaps at the first page that reads them,
+the cut reading each program from the walk's decode ([editing](editing.md)),
+and the samples of each image the image pass codes again, one `images_decoded`
 each — and each stream the serializer decodes to compare when a rewrite
 deduplicates streams; and a save that
 encrypts counts the passes of the AES core its streams were sealed side by
@@ -715,7 +733,7 @@ of the page before the edit, by the rectangle the edit changed
 | Recoding an image codec's image that names no `/ColorSpace` in a document defining a default for the device space its samples are in, a JPEG 2000 image in a colour of its file's own, or one whose space has another number of components than its samples | `UntouchedImageReason::UnstatedSpace`, `CodestreamColour`, `SpaceMismatch { space, samples }` | a stream has to name its space, and none it could name is the one the page draws the image in | 8.6.5.6, 7.4.9 |
 | Recoding a JPEG 2000 image masked by an opacity its colours are multiplied by, or that also names an `/SMask`, or that is itself a mask | `UntouchedImageReason::Opacity` | no soft mask alone says what the page does with it: it divides the colours, or applies two masks | Table 89 |
 | Recoding a JPEG of twelve bits, a JPEG 2000 image of sixteen in DeviceGray or DeviceRGB, or either codec's image under a colour-key `/Mask` | `UntouchedImageReason::Depth { bits }`, `ColourKeyMask` | the page would change: no stream has twelve bits a component, a codestream's sixteen are drawn by their high byte and a stream's by the nearest, and a colour key is passed over on these two codecs and honoured on a stream | 8.9.5.1, 8.9.6.4 |
-| A lossy coding or a resample of an image with a colour-key `/Mask`; a resample of a `/Matte` soft mask or its image, an `/Indexed` image, one not at eight bits, a bilevel one, or one no walked stream draws | `UntouchedImageReason::ColourKeyMask`, `Matte`, `Indexed`, `Depth { bits }`, `Bilevel`, `Unplaced` — on `untouched`, or on `Recoded::resolution_kept` when a lossless coding still ran | each would change what the page shows: masked pixels decided by exact equality, a matte relation that needs equal dimensions, palette indices, grey from black and white, or a resolution with nothing to measure it by (a tiling pattern's cell, a Type 3 glyph and a soft mask's group are not walked) | 8.9.6.4, 11.6.5.3 |
+| A lossy coding or a resample of an image with a colour-key `/Mask`; a resample of a `/Matte` soft mask or its image, an `/Indexed` image, one not at eight bits, a bilevel one, or one no page and no appearance draws | `UntouchedImageReason::ColourKeyMask`, `Matte`, `Indexed`, `Depth { bits }`, `Bilevel`, `Unplaced` — on `untouched`, or on `Recoded::resolution_kept` when a lossless coding still ran | each would change what the page shows: masked pixels decided by exact equality, a matte relation that needs equal dimensions, palette indices, grey from black and white, or a resolution with nothing to measure it by | 8.9.6.4, 11.6.5.3 |
 | JPEG for four components or an image that is not eight bits | `UntouchedImageReason::Components { count }`, `Depth { bits }` | T.81 as `jpeg_encode` writes it: one or three components, eight bits | [filters](filters.md) |
 | A recoding no smaller than what the file stored | `UntouchedImageReason::NotSmaller` | the stored stream is both smaller and the producer's own | — |
 | Recoding into an incremental save | `ImageOutcome::RecodedButTheOriginalsRemain` | 7.5.6: every stored image stays in the prefix, so the file grows; the pass still runs, because the recoded streams are what a reader draws | 7.5.6 |
@@ -865,7 +883,15 @@ holds the factors, the dimensions and every block mean against a box filter
 written in the test, and `recode.rs`'s
 `the_reduction_is_measured_on_the_paper_of_the_pages_unit` holds a placement
 on a page whose `/UserUnit` is 2 to the factor its resolution on the paper
-gives. `jpeg_decodes_within_the_bound_the_callers_tables_give`
+gives. `images_in_patterns_glyphs_and_masks_resample` draws an image only
+through a pattern's cell — painted by a fill, a stroke, text and a stencil
+mask, nested to the depth the renderer draws and a cell past it, and at more
+than one size — a Type 3 glyph or a soft mask's group, in its own resources
+and in the page's, and holds each to the factors arithmetic on its transforms
+gives; `recode.rs`'s
+`a_cell_is_walked_once_for_each_way_it_is_painted_finer` counts the walks of
+a cell painted at a thousand sizes and in two hundred turns.
+`jpeg_decodes_within_the_bound_the_callers_tables_give`
 codes a textured grey and RGB image with the caller's tables, finds exactly
 those tables in the DQT segments, and holds every sample within a bound
 computed from them: T.81 A.3.3's basis applied to half of each quantiser,

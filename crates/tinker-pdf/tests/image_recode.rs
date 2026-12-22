@@ -1085,6 +1085,268 @@ fn downsampling_is_an_exact_box_filter_at_the_finest_placement() {
     );
 }
 
+/// **An image drawn only by a tiling pattern's cell, a Type 3 glyph's
+/// procedure or a soft mask's group is resampled at the resolution it is drawn
+/// at there**: the pattern's `/Matrix` onto the space of the stream that
+/// paints with it, the font's onto the text it is shown in, and the transform
+/// in force where the mask is set. 24 samples an inch are asked for, so an
+/// axis drawn `s` points to a sample is averaged by `ceil(3 / s)`.
+#[test]
+fn images_in_patterns_glyphs_and_masks_resample() {
+    let (w, h) = (24usize, 16usize);
+    let tones = grey(w, h);
+    let object = hex_image(
+        "/Width 24 /Height 16 /ColorSpace /DeviceGray /BitsPerComponent 8",
+        &tones,
+    );
+    let own = "/Resources << /XObject << /Im 5 0 R >> >>";
+    let draw = "24 0 0 16 0 0 cm /Im Do";
+    // A pattern of a 24 by 16 cell, which draws the image a sample a unit
+    // unless `content` says otherwise.
+    let cell = |matrix: &str, resources: &str, content: &str| {
+        stream(
+            &format!(
+                "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 24 16] \
+                 /XStep 24 /YStep 16 /Matrix [{matrix}] {resources}"
+            ),
+            content.as_bytes(),
+        )
+    };
+    let form = |keys: &str, content: &str| {
+        stream(
+            &format!("/Type /XObject /Subtype /Form /BBox [0 0 200 200] {keys}"),
+            content.as_bytes(),
+        )
+    };
+    // Glyphs a unit square, which `matrix` takes onto text of one unit.
+    let font = |matrix: &str, resources: &str| {
+        format!(
+            "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1 1] /FontMatrix [{matrix}] \
+             /CharProcs << /a 7 0 R >> /Encoding << /Differences [97 /a] >> \
+             /FirstChar 97 /LastChar 97 /Widths [1] {resources} >>"
+        )
+        .into_bytes()
+    };
+    let glyphs = "0.5 0 0 0.25 0 0";
+    let procedure = |content: &str| stream("", content.as_bytes());
+    let fill = "/Pattern cs /P scn 0 0 72 72 re f";
+    let pattern = "/Pattern << /P 6 0 R >>";
+    let page_image = "/XObject << /Im 5 0 R >>";
+    let helvetica = "/Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>";
+    let type3 = "/Font << /T 6 0 R >>";
+    let masked = "/ExtGState << /M << /SMask << /S /Luminosity /G 7 0 R >> >> >>";
+    let group = "/Group << /S /Transparency /CS /DeviceGray >>";
+    let painted_by = |a: &str, b: &str| {
+        let painting = |matrix: &str| {
+            form(
+                &format!("/Matrix [{matrix}] /Resources << {pattern} >>"),
+                fill,
+            )
+        };
+        vec![cell("1 0 0 1 0 0", own, draw), painting(a), painting(b)]
+    };
+    let forms = "/XObject << /A 7 0 R /B 8 0 R >>";
+
+    // What the page draws, by its content, its resources and the objects from
+    // 6 on, and the factors its image is averaged by; `None` where nothing a
+    // reader draws reaches it.
+    type Case<'a> = (
+        &'a str,
+        &'a str,
+        String,
+        Vec<Vec<u8>>,
+        Option<(usize, usize)>,
+    );
+    let mut cases: Vec<Case<'_>> = vec![
+        (
+            "a fill",
+            fill,
+            pattern.into(),
+            vec![cell("2 0 0 1 0 0", own, draw)],
+            Some((2, 3)),
+        ),
+        (
+            "a stroke, the cell drawing by a name of the page's",
+            "/Pattern CS /P SCN 10 w 0 36 m 72 36 l S",
+            format!("{pattern} {page_image}"),
+            vec![cell("0.5 0 0 1 0 0", "", draw)],
+            Some((6, 3)),
+        ),
+        (
+            "filled text",
+            "/Pattern cs /P scn BT /F 40 Tf 10 20 Td (Hi) Tj ET",
+            format!("{pattern} {helvetica}"),
+            vec![cell("1 0 0 0.5 0 0", own, draw)],
+            Some((3, 6)),
+        ),
+        (
+            "outlined text",
+            "/Pattern CS /P SCN BT 1 Tr /F 40 Tf 10 20 Td (Hi) Tj ET",
+            format!("{pattern} {helvetica}"),
+            vec![cell("0.5 0 0 2 0 0", own, draw)],
+            Some((6, 2)),
+        ),
+        (
+            "a stencil mask, the cell turned",
+            "/Pattern cs /P scn 72 0 0 72 0 0 cm /S Do",
+            format!("{pattern} /XObject << /S 7 0 R >>"),
+            vec![
+                cell("0 2 1 0 0 0", own, draw),
+                hex_image("/Width 8 /Height 1 /ImageMask true", &[0x55]),
+            ],
+            Some((2, 3)),
+        ),
+        (
+            "a cell in a cell",
+            fill,
+            pattern.into(),
+            vec![
+                cell(
+                    "2 0 0 2 0 0",
+                    "/Resources << /Pattern << /P 7 0 R >> >>",
+                    fill,
+                ),
+                cell("0.5 0 0 0.25 0 0", own, draw),
+            ],
+            Some((3, 6)),
+        ),
+        (
+            "one cell painted coarsely and then finely",
+            "/A Do /B Do",
+            forms.into(),
+            painted_by("1 0 0 1 0 0", "0.25 0 0 0.5 0 0"),
+            Some((12, 6)),
+        ),
+        (
+            "and finely first",
+            "/B Do /A Do",
+            forms.into(),
+            painted_by("1 0 0 1 0 0", "0.25 0 0 0.5 0 0"),
+            Some((12, 6)),
+        ),
+        (
+            "one painted finely across and one finely down",
+            "/A Do /B Do",
+            forms.into(),
+            painted_by("0.5 0 0 2 0 0", "2 0 0 0.5 0 0"),
+            Some((6, 6)),
+        ),
+        (
+            "a Type 3 glyph",
+            "BT /T 48 Tf 10 20 Td (a) Tj ET",
+            type3.into(),
+            vec![font(glyphs, own), procedure("1 0 d0 /Im Do")],
+            Some((3, 4)),
+        ),
+        (
+            "a Type 3 glyph drawing by a name of the page's",
+            "BT /T 96 Tf 10 20 Td (aa) Tj ET",
+            format!("{type3} {page_image}"),
+            vec![font(glyphs, ""), procedure("1 0 d0 /Im Do")],
+            Some((2, 2)),
+        ),
+        (
+            "a Type 3 glyph painted in a pattern of its own",
+            "BT /T 48 Tf 10 20 Td (a) Tj ET",
+            type3.into(),
+            vec![
+                font(glyphs, "/Resources << /Pattern << /P 8 0 R >> >>"),
+                procedure("1 0 d0 /Pattern cs /P scn 0 0 1 1 re f"),
+                cell("0.0625 0 0 0.0625 0 0", own, draw),
+            ],
+            Some((2, 4)),
+        ),
+        (
+            "a Type 3 glyph painted in the pattern of its text, whose mode is not its own",
+            "/Pattern cs /P scn BT 3 Tr /T 1 Tf 10 20 Td (a) Tj ET",
+            format!("{type3} /Pattern << /P 8 0 R >>"),
+            vec![
+                font("1 0 0 1 0 0", ""),
+                procedure("1 0 0 0 1 1 d1 0 0 1 1 re f"),
+                cell("2 0 0 1 0 0", own, draw),
+            ],
+            Some((2, 3)),
+        ),
+        (
+            "a soft mask's group, by the transform it is set in",
+            "0.5 0 0 0.25 0 0 cm /M gs 8 0 0 8 0 0 cm 0 0 30 30 re f",
+            masked.into(),
+            vec![
+                Vec::from(&b"null"[..]),
+                form(&format!("{group} {own}"), "48 0 0 32 0 0 cm /Im Do"),
+            ],
+            Some((3, 6)),
+        ),
+        (
+            "a soft mask's group that fills in the pattern it is set under",
+            "/Pattern cs /P scn /M gs 0 g 0 0 30 30 re f",
+            format!("{masked} {pattern}"),
+            vec![
+                cell("2 0 0 1 0 0", own, draw),
+                form(group, "0 0 72 72 re f"),
+            ],
+            Some((2, 3)),
+        ),
+        (
+            "a pattern nothing is painted with",
+            "/Pattern cs /P scn 0 g 0 0 72 72 re f",
+            pattern.into(),
+            vec![cell("2 0 0 1 0 0", own, draw)],
+            None,
+        ),
+    ];
+    // A cell is drawn in cells four deep, and in no deeper.
+    let within = |deep: usize| -> Vec<Vec<u8>> {
+        let next = |number: usize| format!("/Resources << /Pattern << /P {number} 0 R >> >>");
+        (1..=deep)
+            .map(|depth| match depth {
+                _ if depth == deep => cell("2 0 0 1 0 0", own, draw),
+                _ => cell("1 0 0 1 0 0", &next(6 + depth), fill),
+            })
+            .collect()
+    };
+    cases.push((
+        "the fourth cell in",
+        fill,
+        pattern.into(),
+        within(4),
+        Some((2, 3)),
+    ));
+    cases.push(("the fifth", fill, pattern.into(), within(5), None));
+
+    let options = SaveOptions {
+        images: ImagePolicy::Recode(
+            ImageRecoding::new(ContinuousCodec::Keep, BilevelCodec::Keep).with_max_ppi(24.0),
+        ),
+        ..SaveOptions::default()
+    };
+    for (what, content, resources, rest, factors) in cases {
+        let mut objects = vec![object.clone()];
+        objects.extend(rest);
+        let source = pdf(content, 72, 72, &format!("<< {resources} >>"), &objects);
+        let (document, report) = saved(source, &options);
+        let Some(factors) = factors else {
+            let left = report.untouched.iter().find(|left| left.image.num == 5);
+            assert_eq!(
+                left.map(|left| &left.reason),
+                Some(&UntouchedImageReason::Unplaced),
+                "{what}: {report:?}"
+            );
+            continue;
+        };
+        let (want, ow, oh) = means(&tones, w, h, 1, factors);
+        let done = report.recoded.iter().find(|done| done.image.num == 5);
+        let done = done.unwrap_or_else(|| panic!("{what}: {report:?}"));
+        assert_eq!(done.resized, (ow as u32, oh as u32), "{what}");
+        let got = document.cos().stream_decoded(ObjRef::new(5, 0));
+        assert_eq!(
+            got.expect("it decodes"),
+            want,
+            "{what}: the box filter's means"
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------
 // JPEG.
 // ---------------------------------------------------------------------------
@@ -2003,9 +2265,9 @@ fn an_image_nothing_is_asked_of_is_not_decoded() {
 /// nobody here knows, a colour-key mask, an indexed image, a CMYK image and a
 /// sixteen-bit one, each asked for JPEG; a soft mask asked for
 /// JPEG, which is coded losslessly instead; a `/Matte` pair and an image only
-/// a tiling pattern draws, asked to downsample, recoded at their own
-/// resolution and saying why; and an image already deflated, which deflates
-/// to no smaller.
+/// a pattern draws that nothing is painted with, asked to downsample, recoded
+/// at their own resolution and saying why; and an image already deflated,
+/// which deflates to no smaller.
 #[test]
 fn what_cannot_be_kept_is_left_whole_by_name() {
     let deflated = tinker_pdf_filters::zlib_compress(&grey(64, 48));
@@ -2076,7 +2338,7 @@ fn what_cannot_be_kept_is_left_whole_by_name() {
         ),
     ];
     let content = "q 10 0 0 10 0 0 cm /A Do /B Do /C Do /D Do /E Do /F Do /M Do Q \
-                   /Pattern cs /P scn 50 50 40 40 re f";
+                   /Pattern cs /P scn 0 g 50 50 40 40 re f";
     let resources = "<< /XObject << /A 5 0 R /B 6 0 R /C 7 0 R /D 8 0 R /E 9 0 R /F 10 0 R \
                      /H 12 0 R /M 15 0 R >> /Pattern << /P 13 0 R >> >>";
     let bytes = pdf(content, 200, 100, resources, &objects);
@@ -2160,7 +2422,7 @@ fn what_cannot_be_kept_is_left_whole_by_name() {
     assert_eq!(
         kept(14),
         Some(UntouchedImageReason::Unplaced),
-        "a pattern cell is not walked"
+        "nothing is painted with its pattern"
     );
     assert_eq!(kept(15), Some(UntouchedImageReason::Matte));
     assert_eq!(kept(16), Some(UntouchedImageReason::Matte));

@@ -428,7 +428,7 @@ impl Device for Taking {
 
     fn draw_image(&mut self, image: &ImageRef, state: &GraphicsState) {
         // 8.9.6.2: a stencil is filled, and any inline image may be one.
-        let stencil = image.inline || self.names.is_stencil(&image.name);
+        let stencil = image.inline || self.names.names_stencil(&image.name);
         self.painted(stencil, false, state);
         self.take(Parameters::of(&[P::FillAlpha, P::FillOverprint]), state);
     }
