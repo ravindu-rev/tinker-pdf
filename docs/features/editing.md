@@ -275,8 +275,8 @@ led to, and so do an action, a chain of them, an outline item and the entry the
 document opens by. That holds for a destination that says its page by reference,
 as 12.3.2.2 has it, and for one that says it by number, as producers write it:
 in a source, and in the document where pages go in before its last, such a one is
-written as the reference it stood for, and one whose number no page has as
-leading nowhere, which is where it led. The page a file is attached on, which
+written as the reference it stood for, and in either one whose number no page has
+as leading nowhere, which is where it led. The page a file is attached on, which
 an action that goes to the file can say by number alone (12.6.4.4), is given the
 number it has once every document is in (`links_land_on_the_right_pages`). A
 document put into itself is there twice, and the copies' links are among the

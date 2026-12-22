@@ -232,13 +232,6 @@ impl<'s> Source<'s> {
         let value = form.map(|form| self.doc.resolve_key(form, self.doc.intern(key)));
         value.unwrap_or_else(|| Arc::new(Object::Null))
     }
-
-    /// Whether it has anything that is said by its name.
-    pub(super) fn is_said(&self) -> bool {
-        let resources = self.entry(b"DR");
-        let resources = resources.as_dict();
-        !self.fields.named.is_empty() || resources.is_some_and(|dict| !dict.is_empty())
-    }
 }
 
 /// What a source adds to the joined form, each name settled and nothing copied.

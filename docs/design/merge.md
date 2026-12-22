@@ -107,9 +107,12 @@ the function knows dictionaries by the entries the standard gives them:
 | a structure element's `/S`, `/C`, `/ID`; `/Headers` of a table attribute | as the joined tree calls them |
 | `/DPart` of a page | left out |
 
-The document's own destinations that say a page by number are given the
-reference before the first insertion that moves a page, by the same function, and
-its own targets their pages' new numbers with the sources'. Appending moves none.
+The document's own objects are read by the same function as the first source is
+put in, for the names they say and for a page's number that none of its pages
+has, which then says none: a page put in after them would have it. Its own
+destinations that say a page by number are given the reference before the first
+insertion that moves a page, and its own targets their pages' new numbers with
+the sources'. Appending moves none.
 
 A plain `import_page` carries no structure tree, so the pages it copies from
 another document claim no place in one: `/StructParent` and `/StructParents` are

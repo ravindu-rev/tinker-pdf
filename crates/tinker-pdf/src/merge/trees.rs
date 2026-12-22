@@ -148,11 +148,6 @@ impl<'s> Source<'s> {
         dests.extend(keyed(doc, table.as_dict()).map(|(name, value)| (true, name, value)));
         Source { doc, trees, dests }
     }
-
-    /// Whether it has anything that is said by its name.
-    pub(super) fn is_said(&self) -> bool {
-        !self.dests.is_empty() || self.trees.iter().any(|(key, _)| key == FILES)
-    }
 }
 
 /// What a source adds to the joined names, each name settled and nothing

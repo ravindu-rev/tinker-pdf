@@ -16,7 +16,7 @@ use super::forms::{self, Forms};
 use super::labels::Labels;
 use super::outline::{self, Outline};
 use super::report::{MergeWarning, MergeWarningKind, Merged, Report};
-use super::rewrite::{Called, Rewriting};
+use super::rewrite::{Called, Rewriting, Whose};
 use super::room::Room;
 use super::scripts::Scripts;
 use super::structure::{self, Structure};
@@ -38,8 +38,10 @@ pub(super) struct Joined {
     by_reference: bool,
     /// Whether what the document says by name has been heard.
     heard: bool,
-    /// What says a page by its number and can say it no other way.
+    /// What says a page by its number and can say it no other way, and which of
+    /// the document's own objects are among it.
     counting: Vec<Counting>,
+    counted: HashSet<u32>,
     names: NameTrees,
     forms: Forms,
     structure: Structure,
@@ -72,6 +74,7 @@ impl Joined {
             by_reference: false,
             heard: false,
             counting: Vec::new(),
+            counted: HashSet::new(),
             names: NameTrees::of(editor),
             forms: Forms::of(editor, &Room::of(bytes)),
             structure: Structure::of(editor),
@@ -101,9 +104,8 @@ impl Joined {
         let tagged = structure::Source::of(source, &pages, &room);
         let outlined = outline::Source::of(source, &pages);
         let labels = Labels::of_source(source, u32::try_from(pages.len()).unwrap_or(u32::MAX));
-        let is_said = named.is_said() || form.is_said() || tagged.is_there();
         let moves = index < editor.page_count() && !self.by_reference;
-        if moves || (is_said && !self.heard) {
+        if moves || !self.heard {
             self.read_own(editor, moves, report.merged);
         }
         if tagged.is_there() {
@@ -136,7 +138,7 @@ impl Joined {
         called.scripts = Scripts::of(renamed);
 
         let count = pages.len();
-        let rewriting = Rewriting::new(&**source, false, pages, called, room);
+        let rewriting = Rewriting::new(&**source, Whose::Source, pages, called, room);
         let mut copying = Copying::of(editor, source, rewriting);
         self.structure.prepare(&mut copying, &mut elements);
         self.outline.prepare(&mut copying, &outlined);
@@ -168,16 +170,17 @@ impl Joined {
         index..index + count
     }
 
-    /// Reads the document's own objects: hears what they say by name, and where
-    /// its pages are about to have other numbers (`moves`) has what says one by
-    /// its number say it by reference.
+    /// Reads the document's own objects: hears what they say by name, has what
+    /// says a number that no page has say no page, since one that is put in would
+    /// have it, and where its pages are about to have other numbers (`moves`) has
+    /// what says one by its number say it by reference.
     fn read_own(&mut self, editor: &mut DocumentEditor, moves: bool, merged: &mut Merged) {
         let pages = Arc::clone(&self.own_pages);
         let room = Room::of(editor.document().bytes().len() as u64);
         let mut called = self.names.own();
         called.form = self.forms.own();
         called.structure = self.structure.own();
-        let own = Rewriting::new(editor, true, pages, called, room);
+        let own = Rewriting::new(editor, Whose::Own { moves }, pages, called, room);
         for num in editor.object_numbers() {
             if num >= self.first_new {
                 break;
@@ -186,8 +189,8 @@ impl Joined {
             let Ok(object) = Resolve::get(editor, r) else {
                 continue;
             };
-            let new = own.object(editor, Some(r), &object).filter(|_| moves);
-            if moves && own.counts_pages(editor, &object) {
+            let new = own.object(editor, Some(r), &object);
+            if own.counts_pages(editor, &object) && self.counted.insert(num) {
                 let pages = Arc::clone(&self.own_pages);
                 self.counting.push(Counting { holder: r, pages });
             }
@@ -195,10 +198,8 @@ impl Joined {
                 replace(editor, r, object);
             }
         }
-        if moves {
-            self.names.change_own(editor, &own);
-            cut(&own, merged);
-        }
+        self.names.change_own(editor, &own);
+        cut(&own, merged);
         self.names.heard(&own.called);
         self.forms.heard(&own.called.form);
         self.structure.heard(&own.called.structure);
@@ -239,7 +240,8 @@ impl Joined {
         // One that was no page's is still none's.
         let past = order.len() as i64;
         let (pages, room) = (Arc::from([]), Room::of(self.bytes));
-        let ours = Rewriting::new(editor, true, pages, Called::default(), room);
+        let whose = Whose::Own { moves: true };
+        let ours = Rewriting::new(editor, whose, pages, Called::default(), room);
         for Counting { holder, pages } in std::mem::take(&mut self.counting) {
             let now = |number: usize| {
                 let page = pages.get(number);
@@ -249,8 +251,9 @@ impl Joined {
             let Ok(object) = Resolve::get(editor, holder) else {
                 continue;
             };
-            if let Some(object) = ours.recounted(editor, &object, &now) {
-                replace(editor, holder, object);
+            let new = ours.recounted(editor, &object, &now);
+            if let Some(new) = new.filter(|new| *new != *object) {
+                replace(editor, holder, new);
             }
         }
         cut(&ours, merged);

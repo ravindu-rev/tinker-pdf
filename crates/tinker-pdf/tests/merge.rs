@@ -126,10 +126,16 @@ fn joined(
 /// so that a page is known by its width wherever it stands, and everything that
 /// can say one of them: by reference, by number and by name, in place and in an
 /// object of its own, in a link, an action, a chain of them, an outline and the
-/// entry the document opens by. Among them are a number and a name no page has,
-/// and numbers and names that are of other files. Every such document has the
-/// same names, and a file embedded under one that tells whose it is.
+/// entry the document opens by. Among them are a number no page has, which one has
+/// once another document is put in, a name of one and one of nothing, and numbers
+/// and names that are of other files. Every such document has the same names, and a
+/// file embedded under one that tells whose it is.
 fn linked(width: u32) -> Vec<u8> {
+    linking(width, "4")
+}
+
+/// [`linked`], with `past` for the number that no page has.
+fn linking(width: u32, past: &str) -> Vec<u8> {
     let wide = |page: u32| format!("/MediaBox [0 0 {} 50]", width + page);
     let link = |target: &str| {
         format!("<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] /P 3 0 R {target} >>")
@@ -157,13 +163,19 @@ fn linked(width: u32) -> Vec<u8> {
         &link("/Dest 17 0 R"),
         &link("/A << /S /GoTo /D [4 0 R /FitH 5] >>"),
         &link("/A << /S /GoTo /D [2 /Fit] /Next << /S /GoTo /D 17 0 R >> >>"),
-        &link("/Dest [9 /Fit]"),
+        &link(&format!("/Dest [{past} /Fit]")),
         &link("/A << /S /GoToR /F (other.pdf) /D [2 /Fit] >>"),
         &link("/A << /S /GoToE /D [0 /Fit] /T << /R /C /P 1 /A 0 /T << /R /C /P 5 /A 0 >> >> >>"),
         &link("/A << /S /GoToE /D [0 /Fit] /T 22 0 R >>"),
         &link("/A << /S /GoToE /F (host.pdf) /D [0 /Fit] /T << /R /C /P 2 /A 0 >> >>"),
-        "[<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] /Dest [1 /Fit] >> 23 0 R 24 0 R 25 0 R \
-         26 0 R 27 0 R 28 0 R 29 0 R 30 0 R 31 0 R]",
+        &format!(
+            "[<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] /Dest [1 /Fit] >> 23 0 R 24 0 R \
+             25 0 R 26 0 R 27 0 R 28 0 R 29 0 R 30 0 R 31 0 R {} {}]",
+            link(&format!(
+                "/A << /S /GoToE /D [0 /Fit] /T << /R /C /P {past} /A 0 >> >>"
+            )),
+            link("/Dest (past)")
+        ),
         "[0 /Fit]",
         "<< /Type /Outlines /First 19 0 R /Last 21 0 R /Count 3 >>",
         "<< /Title (By number) /Parent 18 0 R /Next 20 0 R /Dest [2 /Fit] >>",
@@ -185,8 +197,10 @@ fn linked(width: u32) -> Vec<u8> {
              /T << /R /C /P 0 /A 1 /T << /R /P >> >> >> >> >>",
         ),
         "(three)",
-        "<< /Dests << /Names [(one) [4 0 R /Fit] (three) 17 0 R (two) << /D [2 /FitH 7] >>] >> \
-         /EmbeddedFiles 34 0 R >>",
+        &format!(
+            "<< /Dests << /Names [(one) [4 0 R /Fit] (past) [{past} /Fit] (three) 17 0 R \
+             (two) << /D [2 /FitH 7] >>] >> /EmbeddedFiles 34 0 R >>"
+        ),
         &format!("<< /Names [(file) << /Type /Filespec /F (of {width}) >>] >>"),
     ])
 }
@@ -451,6 +465,9 @@ fn links_land_on_the_right_pages() {
             page(202.0),
             page(200.0),
             page(202.0),
+            Says::None,
+            Says::Elsewhere(0),
+            Says::None,
         ]
     );
 
@@ -516,7 +533,7 @@ fn a_document_merged_into_itself_links_among_its_copies() {
     let merged = merge.finish();
     // Its destinations are the copies' own. The file is one both have alike.
     let renamed: Vec<String> = merged.renamed.iter().map(ToString::to_string).collect();
-    let expected = ["one", "three", "two", "old", "by number"];
+    let expected = ["one", "past", "three", "two", "old", "by number"];
     let expected = expected.map(|name| format!("destination {name:?} is \"{name}_2\""));
     assert_eq!(renamed, expected);
     for (mode, saved) in saves("into itself", &bytes, &editor) {
@@ -554,8 +571,8 @@ fn a_document_merged_into_itself_links_among_its_copies() {
 
 /// **A merge of documents whose pages share nothing writes what importing each
 /// page writes**, to the byte, whatever the document they are put into has that
-/// they have none of, and one of documents whose pages do writes what they share
-/// once.
+/// they have none of, but a number of a page that it has not; and one of documents
+/// whose pages do writes what they share once.
 #[test]
 fn pages_merge_to_what_importing_them_gives() {
     let alone = |text: &str| {
@@ -592,7 +609,7 @@ fn pages_merge_to_what_importing_them_gives() {
     };
     let first = opened(&fixture("simple-text.pdf"));
     let has_all = [
-        linked(100),
+        linking(100, "null"),
         naming(100),
         Vec::from(seven_tagged()).swap_remove(0),
     ];

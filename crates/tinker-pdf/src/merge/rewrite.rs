@@ -92,6 +92,19 @@ pub(super) struct Called {
     pub(super) scripts: Scripts,
 }
 
+/// Whose objects are read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Whose {
+    /// A source's, which are about to be copied.
+    Source,
+    /// The document's own, which stay where they are.
+    Own {
+        /// Whether its pages are about to have other numbers. Where they are not,
+        /// what says one by its number goes on doing so.
+        moves: bool,
+    },
+}
+
 /// What becomes of an entry of a dictionary.
 enum Entry {
     /// It stays, and what is written in it is read in turn.
@@ -105,9 +118,7 @@ enum Entry {
 /// What one document's objects are to say in a joined one.
 pub(super) struct Rewriting {
     keys: Keys,
-    /// Whether they are the document's own, which stay where they are, and not
-    /// a source's, which are about to be copied.
-    own: bool,
+    whose: Whose,
     /// The document's pages, by number.
     pages: Arc<[ObjRef]>,
     pub(super) called: Called,
@@ -141,11 +152,11 @@ fn as_it_is(number: usize) -> i64 {
 
 impl Rewriting {
     /// What the objects `view` reads are to say, whose pages are `pages` and
-    /// whose names are called as `called` has them: the document's `own`, or a
-    /// source's. As much of that is written as there is `room` for.
+    /// whose names are called as `called` has them. As much of that is written as
+    /// there is `room` for.
     pub(super) fn new<R: Resolve + ?Sized>(
         view: &R,
-        own: bool,
+        whose: Whose,
         pages: Arc<[ObjRef]>,
         called: Called,
         room: Room,
@@ -182,11 +193,16 @@ impl Rewriting {
                 table: name(b"Table"),
                 template: name(b"TemplateInstantiated"),
             },
-            own,
+            whose,
             pages,
             called,
             room,
         }
+    }
+
+    /// Whether a page that is said by its number goes on being said so.
+    fn keeps_numbers(&self) -> bool {
+        self.whose == (Whose::Own { moves: false })
     }
 
     /// Whether there was more that says something else here than there was room
@@ -244,7 +260,7 @@ impl Rewriting {
     /// parent tree of its document.
     fn filed(&self, number: &Object) -> Entry {
         let structure = &self.called.structure;
-        if self.own {
+        if matches!(self.whose, Whose::Own { .. }) {
             if let Some(number) = number.as_int() {
                 structure.state(number);
             }
@@ -276,7 +292,8 @@ impl Rewriting {
             return self.destination(view, value);
         }
         if let Some(said) = self.embedded(view, dict, key, Some(&as_it_is)) {
-            return Some(said.value).filter(|said| said != value);
+            let is_new = !self.keeps_numbers() && said.value != *value;
+            return is_new.then_some(said.value);
         }
         if key == keys.template {
             return self.template(view, value);
@@ -338,7 +355,7 @@ impl Rewriting {
     }
 
     /// Whether `object` says a page of its document by a number it cannot say
-    /// otherwise.
+    /// otherwise, and which may have to be another here.
     pub(super) fn counts_pages<R: Resolve + ?Sized>(&self, view: &R, object: &Object) -> bool {
         let found = Cell::new(false);
         rewritten(object, 0, &|dict, key, _| {
@@ -382,11 +399,12 @@ impl Rewriting {
             return self.destination_named(view, &read);
         };
         let number = usize::try_from(items.first()?.as_int()?).ok()?;
+        let page = self.pages.get(number);
+        if page.is_some() && self.keeps_numbers() {
+            return None;
+        }
         let mut items = items.to_vec();
-        *items.first_mut()? = self
-            .pages
-            .get(number)
-            .map_or(Object::Null, |page| Object::Ref(*page));
+        *items.first_mut()? = page.map_or(Object::Null, |page| Object::Ref(*page));
         Some(Object::Array(items))
     }
 
@@ -480,6 +498,9 @@ impl Rewriting {
         let way = self.way(view, dict)?;
         let numbered = |value: &Object| {
             let number = usize::try_from(value.as_int()?).ok()?;
+            if now.is_none() && self.keeps_numbers() && number < self.pages.len() {
+                return None;
+            }
             Some(now.map_or(0, |now| now(number)))
         };
         if key == keys.d {
