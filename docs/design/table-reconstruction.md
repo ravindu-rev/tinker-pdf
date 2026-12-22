@@ -8,7 +8,9 @@ answer is a type of its own, `TableSource::Inferred`, never the default and
 never a structure element, so that a grid this engine guessed is not mistaken
 for one the producer tagged. The tables a producer stated are read as well,
 and the `/Table` elements the corpus carries are the adjudicator
-([ROADMAP](../ROADMAP.md) row FT-31).
+([ROADMAP](../ROADMAP.md) row FT-31). A table is read inside another's cell,
+joined across the pages it runs over, and written out as CSV, Markdown, JSON
+and HTML (row FT-32).
 
 ## Scope
 
@@ -31,18 +33,22 @@ and the `/Table` elements the corpus carries are the adjudicator
 - **The measurement**: `table_census.rs` over every tagged file that carries
   a `Table` element, inferring with the tree hidden and scoring found, grid
   and cell assignment against it.
-- **Surfacing**: `tpdf text --tables`.
+- **Nested tables**: a lattice inside another table's cell is that cell's
+  child table.
+- **Tables across pages**: `Document::tables` reads a run of pages and joins a
+  table a page break cut.
+- **Exports**: `TableFormat`, one table or a document's, as CSV, Markdown,
+  JSON or HTML.
+- **Surfacing**: `tpdf text --tables`, and `--format` for the exports.
 
 ## Non-goals
 
 - **Tables in images.** A scanned table is pixels, and nothing here reads a
   raster. Tables in images are [ROADMAP](../ROADMAP.md) row OC-15a.
-- **Tables across pages.** A table continued on the next page is two tables
-  here, each named `TableWarning::MayContinue` when its last rule lies in the
-  page's foot band. Joining them is [ROADMAP](../ROADMAP.md) row FT-32.
-- **Nested tables.** A lattice inside another's frame is refused by name
-  (`TableWarning::NestedLattice`) and the outer table is returned.
-  [ROADMAP](../ROADMAP.md) row FT-32.
+- **A table across the columns of one page**, and **a row a page break cut in
+  two**: the parts on two pages are joined, and a row whose text runs on
+  overleaf is two rows, since nothing on either page says that the second is
+  the rest of the first.
 - **Writing a `/Table`.** No inferred grid enters a structure tree, a written
   document, or a PDF/UA verdict — the same line
   [design/reading-order.md](reading-order.md) draws for orders. Auto-tagging
@@ -52,8 +58,8 @@ and the `/Table` elements the corpus carries are the adjudicator
   merged cell's meaning: a producer states them or nobody does.
 - **A probability.** Evidence is named (`Ruled`, `Aligned`) and warnings are
   typed; no score pretends to a calibration nobody has.
-- **Serialisation.** CSV and JSON are [ROADMAP](../ROADMAP.md) row FT-32's;
-  `InferredTable` is shaped so that row can write it.
+- **A spreadsheet package.** XLSX is [ROADMAP](../ROADMAP.md) row FO-14c's,
+  over the tables this design joins.
 
 ## What the corpus carries
 
@@ -205,13 +211,204 @@ of prose** (`COLUMN_MIN_WIDTH_EMS`, the reading-order inference's constant),
 which is a page set in columns rather than a table. Every threshold is in ems
 of the page's median line size and lives in one place.
 
+### Nested tables
+
+*FT-32.6.* The frames that hold one another make a forest: a lattice's parent
+is the smallest frame around its own. The tables are built from the outermost
+in, and a lattice whose frame lies in the rectangle of one cell of its parent's
+table, a cell merged from several among them, is that cell's child,
+`InferredCell::tables`: a `NestedTable { chars, table }`, the child an
+`InferredTable` read as any lattice's is and `chars` the run of the cell's
+characters that spells it.
+
+- **The table around it is what it is without it.** Its grid and its spans come
+  from its own lines, and its cell's `text`, `chars` and place in the
+  permutation hold the child's characters once each, as a stated `TD`'s subtree
+  holds the text of a `Table` in it. They stand together, in the child's own
+  order, after the cell's lines whose middle is above the child's top, or level
+  with the child and before it in the table's direction, and before the rest.
+  So a character is in one table of a page's list, and the reading order, which
+  takes a page's ruled table as one block in its permutation's order, reads the
+  child row by row.
+- **A lattice in no one cell** crosses the borders of the cells it lies over:
+  it straddles a boundary a rule draws only in part, or a shape of merged cells
+  that is no rectangle and stays its grid cells. It is not read, its characters
+  stay in the cells their centres are in, and the table around it says
+  `NestedLattice`. So does one more than `MAX_TABLE_DEPTH` (8, a
+  `bounds_ledger.rs` row) tables deep: a cell keeps its own copy of the
+  characters in it, so a page's text is held once for each table round it.
+- **A lattice that is no table hides nothing.** The lattices inside one refused
+  for want of text, a form's frame, are read as if it were not there. One inside
+  a lattice that crosses another (`LatticesCross`) is not read, as neither of
+  those is.
+
+A lattice whose lines come within `LATTICE_MERGE_EMS` of the cell's own is one
+lattice with the table around it, and its inner lines are more of that table's
+rows and columns.
+
+### Tables across pages
+
+*FT-32.5.* `Document::tables(pages, &TableOptions)` reads a range of pages in
+order and hands out a `TablePage` for each: the page's index, the tables that
+begin on it and its warnings, once each of those tables is known to have ended.
+A `DocumentTable` is a grid, `TableGrid::Stated` or `TableGrid::Inferred` as
+`Page::tables` answers for the page it begins on, its place among that page's
+tables, and its `parts`: for each page it lies on, the rows it gives the grid
+and its rectangle there.
+
+**Which tables may go on.** `TableWarning::MayContinue` marks a table whose last
+rule, or an aligned one's last line, lies in the page's foot band
+(`MARGIN_BAND`), and one that ends in the lowest quarter of the page
+(`TABLE_FOOT`) with nothing under it but what lies in that band, since many a
+page's body ends above the band. It says *may*: a table that is whole ends there
+too, and the next page decides.
+
+**What the next page must show.** A table `A` that may go on takes a table `B`
+of the next page as its next part where every one of these holds:
+
+- **`B` opens the page.** Each line of the page whose middle is above `B`'s top
+  lies in the head band or is furniture: it stands on `A`'s page as well, at the
+  same height and with the same text, digits aside. So a running head, a page
+  number and a header block ruled as a table of its own stand between the two
+  and part nothing, and a heading, a caption or a paragraph does.
+- **The same columns.** Both are ruled, or both aligned; both are counted in the
+  same direction; and they have as many columns, each edge as far from the
+  table's first to within half an em (`LATTICE_MERGE_EMS`), for an aligned table
+  the edges its columns start at. The two may stand further left or right on
+  their pages, as a two-sided book's do.
+- **No header of its own.** `B` repeats `A`'s first rows, or nothing sets its
+  first row apart. A first row that is shaded, or has the heavier rule under it,
+  and that does not repeat `A`'s is another table's header — but for the shading
+  of a table whose rows are striped, in `A` or in `B`.
+- **A reason to have broken.** `B` repeats `A`'s header, or `A` ended for want
+  of room: between `A`'s last line and the lowest line of the body on `A`'s page
+  or on one beside it, furniture aside, there is less than `B`'s first row's
+  height.
+
+Neither table is furniture itself: one whose every line stands on the other's
+page, at the same height and reading the same, is a page's header or footer
+block and joins nothing. A `B` that may go on is then an `A` for the page after,
+so a table runs over as many pages as it needs. Where several tables of a page
+may go on, set side by side, each takes the first table left that fits it.
+
+**The repeated header.** The rows of `B` that repeat `A`'s are its leading rows
+that match `A`'s leading rows cell for cell, in place, spans and text with white
+space aside, up to a row no span crosses out of; each holds a letter, or the ink
+sets `A`'s first row apart, so a row of zeros is not taken for a header. They are
+left out of the joined grid and kept in the part, `TablePart::repeated`, so
+nothing is lost to a caller who reads the join as wrong. A `B` that is all
+repeated rows is a second copy of the table, and is not joined.
+
+**The joined grid.** `B`'s other rows follow `A`'s, their spans as they are; the
+warnings are both tables', a row named in `B`'s counted in the joined grid, and
+`MayContinue` stays only where the last part has it. The cells keep their
+rectangles and the permutation its positions, each on the page of its part, and
+the joined table's `bounds` are the first part's.
+
+**A stated table** over several pages is one element of the tree, and
+`Page::stated_tables` gives its whole grid on each, with the text it claims
+there. `Document::tables` gives it once: the parts of one element on consecutive
+pages are one table, each cell's text and characters its parts' in page order.
+
+**What it does not join.** A table whose parts differ in their columns, as one
+does whose rows on a page are all merged across a column line; one with a page
+between its parts that shows none of it; and a row span the break cut, whose
+rest is a cell of its own. Two tables a producer set as one — the same columns,
+the first ended for want of room, the second at the head of its page with
+nothing said between them and no header set apart — are joined, and `parts`
+says where.
+
+### Exports
+
+*FT-32.2 (CSV and Markdown), FT-32.3 (JSON and HTML) and FT-32.4 (a document's
+tables).* `TableFormat` is `Csv`, `Markdown`, `Json` or `Html`.
+`InferredTable::serialize` and `StatedTable::serialize` write one table alone,
+and a `TableWriter` the pages `Document::tables` gives, each table under a
+heading.
+
+**The text of a cell** is `plain_text()`, on an `InferredCell` as on a
+`StatedCell`: its lines, a line feed between two and a space between two runs
+that share a baseline, where neither has a white space there. `text` stays the
+characters end to end, which `chars` spells; `line_starts` says at which of them
+a further line of the page begins. A child table's rows are lines of the cell
+around it, a row's cells parted by a space.
+
+**How a span is written.** JSON and HTML state it. CSV and Markdown have none,
+so a cell's text is in the first slot it covers — its top row, its first column
+in the table's direction — and its other slots are empty: every row has the
+table's columns, and no text is written twice. A stated cell that the file's
+arithmetic leaves no column (`SpanInconsistent`) is a further field at the end
+of its row.
+
+| | CSV | Markdown | JSON | HTML |
+| --- | --- | --- | --- | --- |
+| A row | a record, ended by CR LF (RFC 4180) | a pipe row; the first is the header row, which a pipe table must have, whatever the evidence | cells, by `row` and `column` from 0 | a `<tr>`, empty where spans fill it |
+| A line of a cell | a line feed, in a quoted field | `<br>` | `\n` | `<br>` |
+| Escaping | a field with a quote, a comma, a CR or an LF, or a space at an end, is quoted, its quotes doubled | a backslash before each `\`, `` ` ``, `*`, `_`, `[`, `]`, `<`, `&`, `~` and `\|`; white space at a line's ends is dropped and a tab is a space, as a pipe table reads them | RFC 8259's, as the structured text's | `&`, `<`, `>`, `"` and `'` |
+| A character it cannot carry | a control other than tab, LF and CR is U+FFFD | the same | none | the same, and the noncharacters |
+| A child table | its rows, as lines | its rows, as lines | the cell's `tables`, each with `at`, the run of `text` it is | a `<table>` where it stands in the cell |
+| Which cells are headers | not said | not said | `header` and `scope`, of a stated cell | `<th>`, with `scope`, for a stated `TH` alone |
+| What the table is | not said | not said | `source`, `evidence`, `header_evidence`, `warnings` | `data-source`, `data-evidence`, `data-header-evidence` |
+
+An empty field in a table of one column is `""`, so no record is an empty line.
+A cell of an inferred table is never a header (`HeaderEvidence` is evidence), so
+its HTML is `<td>` whatever the ink shows. A table counted from the right is
+`dir="rtl"` in HTML and `"rtl":true` in JSON, and its first field is its
+rightmost cell in every format.
+
+**The JSON shape.** A table is an object, its keys in this order:
+
+```text
+source           "stated" or "inferred"
+evidence         an inferred table's: "ruled" or "aligned"
+header_evidence  an inferred table's: "none", "fill-beneath",
+                 "rule-beneath" or "first-row"
+summary          a stated table's /Summary, where the file states one
+rows, columns, rtl
+bbox             [x0, y0, x1, y1] in user space, or null
+cells            row, column, row_span, col_span, text, bbox; a stated cell's
+                 header, and its scope, id and headers where stated; and
+                 tables, where the cell holds any, each with at, the run
+                 [start, end) of the characters of text that is its own,
+                 before its keys
+warnings         kind, a TableWarning's name in lower case with hyphens, and
+                 its numbers by name
+parts            a document's table's: page, rows as [first, end), bbox, and
+                 repeated, how many header rows were left out
+```
+
+Numbers are written as the structured text's are, to three places. `/ID` and
+`/Headers` are byte strings, written as the characters of those codes.
+
+**A document's tables.** JSON is one object, `format` `"tinker-pdf/tables"`,
+`version` 1 and `pages`, a page an object of `index`, `tables` — each with
+`table`, its place on the page from 0 — and `warnings`. The others put a line
+above each table naming its pages and its place among the first's, both from 1,
+as the format's own headings are: `# page 1, table 2` in CSV, after an empty
+line but for the first, which no record is, so the two are told apart;
+`## Page 1, table 2` in Markdown; and `<h2>Page 1, table 2</h2>` in an HTML
+document whose `<main>` carries the format and the version. A table joined
+across pages is `pages 1-3, table 2`.
+
+**What an export costs.** The rows times the columns of an inferred table are at
+most `LATTICE_TEXT_SHARE` times its characters. A stated table's are the file's
+arithmetic: a row of tall cells over a column of single ones is a square of
+empty slots. So a stated table of more slots than `MAX_TABLE_SLOTS` (2^20, a
+`bounds_ledger.rs` row), and of more than 64 to a cell, says
+`TableWarning::SparseGrid`, and CSV and Markdown write each of its rows as its
+own cells alone.
+
 ### The surface and the handoff
 
 `tpdf text --tables` prints each page's tables instead of its text — the
 ones its structure tree states, or else the inferred ones labelled by their
 evidence, with their header evidence and warnings — a line for each table and
 one for each cell, a span written as a range, so the output is as long as the
-cells and not as the grid. The reading-order handoff is the sibling design's
+cells and not as the grid. With `--format csv`, `json`, `md` or `html` (FT-32.4)
+it writes the listed pages through `Document::tables` and a `TableWriter`, a run
+of consecutive pages at a time, so a table is joined across the pages listed one
+after another; any other format is a usage error, status 2. The reading-order
+handoff is the sibling design's
 `TableSuspected`: the reading-order inference asks for the page's **ruled**
 tables only (`ruled_tables`, the lattice half of the inference without the
 aligned pass) and reads each as one block in the permutation's order.
@@ -325,6 +522,30 @@ and the scores are over what producers said, which is the honest sentence.
 6. The surface: `tpdf text --tables`, the reading-order handoff
    (`TableSuspected` there, `TreePresent` here). Exit: every `TableWarning`
    variant reached by a fixture.
+7. **FT-32.2, CSV and Markdown.** Exit: `table_export.rs` (new)
+   `csv_and_markdown_read_back_to_the_grid`: each format, re-read by a parser in
+   the test, gives the grid's rows, columns and cell text, quotes, commas, pipes
+   and newlines in cells included.
+8. **FT-32.5, tables across pages.** Exit: `tables.rs`
+   `a_two_page_table_joins_as_its_tagged_twin`: a table split over two pages,
+   with a repeated header and without, is one grid equal to the stated `Table`
+   its tagged twin carries; two unrelated tables on consecutive pages stay
+   apart.
+9. **FT-32.6, nested tables.** Exit: `tables.rs`
+   `a_nested_table_recovers_as_its_tagged_twin`: a table holding a 2 × 2 table
+   in one cell is recovered with the child grid in that cell, equal to the
+   nested `Table` its tagged twin states, the outer grid unchanged; a lattice
+   crossing a cell border still yields `NestedLattice`.
+10. **FT-32.3, JSON and HTML.** Exit: `table_export.rs`
+    `json_and_html_read_back_to_the_grid`: the JSON re-read by a parser in the
+    test, and the HTML through the layout crate's tree builder, give the same
+    grid, spans included.
+11. **FT-32.4, the command.** Exit: a test of `tools/tpdf` runs each format over
+    a two-table fixture and re-reads both grids; an unknown format is a usage
+    error, status 2.
+12. **FT-32.7, the price and the fingerprint.** Exit: tables inferred, joined
+    and exported over a hundred generated pages is a benchmark operation, and
+    the four exports of a fixed table are a determinism fingerprint.
 
 ## Dependencies
 
@@ -348,3 +569,7 @@ and the scores are over what producers said, which is the honest sentence.
 | Junction finding is quadratic in rules | `MAX_TABLE_RULES` with a typed refusal, recorded in `bounds_ledger.rs` like every other cap |
 | Spans built from a producer's inconsistent arithmetic corrupt the grid | The six `fail` fixtures refuse rather than repair, and `Stated` reports what the file said with a warning rather than what a repair would want |
 | Two designs share the attribute reader and drift | One reader, `StructElement::table` in `structure.rs`, serves both |
+| Two tables on consecutive pages are joined into one | The second opens its page, shares every column edge, and repeats the first's header or follows it for want of room; a header of its own, or a line between the two, keeps them apart; `parts` names the pages, and holds the rows left out |
+| A page of frames inside frames copies its text once a frame | `MAX_TABLE_DEPTH`, past which a lattice is named and not read |
+| A stated table's arithmetic makes an export the square of the file | `MAX_TABLE_SLOTS` and `SparseGrid`: such a table is written in the size of its cells |
+| A cell that opens with `=`, `+`, `-` or `@` is a formula to a spreadsheet that opens the CSV | The field is written as the page draws it, since RFC 4180 has no formulas and a changed field would not read back: a caller who opens a stranger's tables in a spreadsheet imports the fields as text |
