@@ -735,9 +735,11 @@ image's are, so the same samples written as a stream in the same space draw
 the same bytes. A JPEG's samples take `/Decode` first; a codestream's take
 none (8.9.5.4), at its own precision, eight bits or sixteen — but that a
 sixteen-bit DeviceGray or DeviceRGB sample, which is its colour, keeps its high
-byte at eight bits, so that a page of sixteen gives it back whole. With no
-space named, the image is drawn in the codec's own colour: one component grey,
-three RGB, four CMYK, a codestream's colour specification read for nothing more.
+byte at eight bits, so that a page of sixteen gives it back whole, and that an
+`/Indexed` sample is the index the codestream coded, off the scale the decoder
+widens a sample of few bits by. With no space named, the image is drawn in the
+codec's own colour: one component grey, three RGB, four CMYK, a codestream's
+colour specification read for nothing more.
 A codestream's own colour has the light of the device space of its count without
 being that space, so what a page sets for its device colours — undercolour
 removal, a default space — passes it by. A space of another number of components

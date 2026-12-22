@@ -10218,13 +10218,14 @@ impl PageResources {
         // DeviceGray and DeviceRGB, where a sample is its colour: a byte of it
         // is its high one, which leaves a page of sixteen bits the whole of it
         // (`docs/design/sixteen-bit.md`, "Images and image runs").
-        let (samples, bits): (Cow<'_, [u8]>, u32) = match (image.precision > 8, &space) {
-            (true, ColorSpace::DeviceGray | ColorSpace::DeviceRgb) => {
+        let bits = if image.precision > 8 { 16 } else { 8 };
+        let (samples, bits): (Cow<'_, [u8]>, u32) = match (bits, &space) {
+            (16, ColorSpace::DeviceGray | ColorSpace::DeviceRgb) => {
                 let pairs = image.samples.chunks_exact(2);
                 (Cow::Owned(pairs.map(|pair| pair[0]).collect()), 8)
             }
-            (true, _) => (Cow::Borrowed(&image.samples), 16),
-            (false, _) => (Cow::Borrowed(&image.samples), 8),
+            (bits, ColorSpace::Indexed { .. }) => (jpx_indices(&image), bits),
+            (bits, _) => (Cow::Borrowed(&image.samples), bits),
         };
         // 8.9.5.4 ignores `/Decode`, so none is applied.
         let mut rgb = samples_in_space(
@@ -12072,24 +12073,51 @@ fn take_jpeg(image: &mut crate::PageImage, jpeg: tinker_pdf_filters::JpegImage) 
     take_samples(image, jpeg.data, 8);
 }
 
+/// A codestream's samples as an `/Indexed` space reads them, each the index it
+/// was coded as (8.6.6.3) in the bits the decoder holds it in: off the scale
+/// that fills those bits with a quantity.
+fn jpx_indices(image: &tinker_pdf_filters::JpxImage) -> Cow<'_, [u8]> {
+    let held = if image.precision > 8 { 16 } else { 8 };
+    if image.depth >= held {
+        return Cow::Borrowed(&image.samples);
+    }
+    let (coded, full) = ((1u32 << image.depth) - 1, (1u32 << held) - 1);
+    let index = |value: u32| (value * coded + full / 2) / full;
+    let samples = &image.samples;
+    Cow::Owned(if held == 8 {
+        let values = samples.iter().map(|&value| u32::from(value));
+        values.map(|value| byte_of(index(value))).collect()
+    } else {
+        let pairs = samples.chunks_exact(2);
+        let values = pairs.map(|pair| u32::from(u16::from_be_bytes([pair[0], pair[1]])));
+        let indices = values.map(|value| u16::try_from(index(value)).unwrap_or(u16::MAX));
+        indices.flat_map(u16::to_be_bytes).collect()
+    })
+}
+
 /// A JPEG 2000 codestream's own geometry, components, precision and
 /// samples (8.9.5.4), and its own opacity channel apart, as decoded, with the
-/// dictionary's `/SMaskInData` as written beside it.
+/// dictionary's `/SMaskInData` as written beside it. An `/Indexed` image's are
+/// its indices ([`jpx_indices`]).
 fn take_jpx(
     image: &mut crate::PageImage,
-    jpx: tinker_pdf_filters::JpxImage,
+    mut jpx: tinker_pdf_filters::JpxImage,
     smask_in_data: Option<i64>,
 ) {
     image.width = jpx.width;
     image.height = jpx.height;
     image.components = jpx.components;
-    image.opacity = jpx.opacity.map(|opacity| crate::ImageOpacity {
+    image.opacity = jpx.opacity.take().map(|opacity| crate::ImageOpacity {
         samples: opacity.samples,
         premultiplied: opacity.premultiplied,
         smask_in_data,
     });
     let bits = if jpx.precision > 8 { 16 } else { 8 };
-    take_samples(image, jpx.samples, bits);
+    let samples = match image.color_space {
+        Some(crate::ImageSpace::Indexed { .. }) => jpx_indices(&jpx).into_owned(),
+        _ => jpx.samples,
+    };
+    take_samples(image, samples, bits);
 }
 
 /// Applies a soft mask's luminance as the image's per-sample opacity

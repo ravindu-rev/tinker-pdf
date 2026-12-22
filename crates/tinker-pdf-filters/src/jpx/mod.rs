@@ -454,6 +454,11 @@ pub struct JpxImage {
     /// 8 or 16. The codestream's own precision decides it, not
     /// `/BitsPerComponent` (8.9.5.4).
     pub precision: u8,
+    /// The bits a sample was coded in, 1 to 16, which every channel shares and
+    /// [`samples`](JpxImage::samples) are scaled to `precision` from. A caller
+    /// whose samples are no quantity but an index into a table reads the scale
+    /// back off by it.
+    pub depth: u8,
     /// Interleaved samples, `components` per pixel, row-major, big-endian
     /// when `precision` is 16.
     pub samples: Vec<u8>,
@@ -1022,6 +1027,7 @@ fn decode_inner(
         height,
         components: u8::try_from(stride).map_err(|_| Refusal::Budget("output colour channels"))?,
         precision,
+        depth: plan.precision,
         samples,
         truncated: stream.short_tiles.iter().any(|short| *short),
         colour: header.map_or(JpxColour::Unstated, |h| h.colour),

@@ -530,6 +530,42 @@ fn a_jpx_image_in_a_device_space_draws_as_its_samples_do() {
     }
 }
 
+/// **Under an `/Indexed` space a codestream's samples are the indices it
+/// coded** (7.4.9, 8.6.6.3), in however few bits or many: one of one, two,
+/// four, seven, eight and twelve bits a sample draws as the same indices
+/// written in bytes do, and is listed with them.
+#[test]
+fn an_indexed_jpx_images_samples_are_the_indices_it_coded() {
+    for precision in [1u8, 2, 4, 7, 8, 12] {
+        let entries = 1usize << precision.min(8);
+        let colours: String = (0..entries)
+            .map(|i| format!("{:02x}{:02x}{:02x}", 255 - i, i * 97 % 256, i * 31 % 256))
+            .collect();
+        let space = format!("[/Indexed /DeviceRGB {} <{colours}>]", entries - 1);
+        let indices: Vec<u8> = (0..32 * 16).map(|i| (i * 7 % entries) as u8).collect();
+        let coded_as: Vec<u8> = match precision {
+            12 => indices.iter().flat_map(|&i| [0, i]).collect(),
+            _ => indices.clone(),
+        };
+        let keys = format!("/Width 32 /Height 16 /ColorSpace {space}");
+        let twin = page_under_state(&format!("{keys} /BitsPerComponent 8"), &indices, None);
+        let image = page_under_state(
+            &format!("{keys} /Filter /JPXDecode"),
+            &coded(&coded_as, 1, precision),
+            None,
+        );
+        for format in [PixelFormat::Rgb8, PixelFormat::CmykA8] {
+            assert!(
+                render_as(&image, format).data == render_as(&twin, format).data,
+                "{precision} bits, a page of {format:?}"
+            );
+        }
+        let listed = first_image(image);
+        assert_eq!(listed.refused, None, "{precision} bits");
+        assert!(listed.samples == coded_as, "{precision} bits: as listed");
+    }
+}
+
 /// **A codestream's own opacity masks it as the same samples in an `/SMask`
 /// image do** (`/SMaskInData 1`, Table 89), at eight bits and at sixteen — where
 /// the grey beside it keeps its high byte.

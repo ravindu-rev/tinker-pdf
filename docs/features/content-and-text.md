@@ -272,8 +272,8 @@ nothing in and is named in the `warnings` of an image drawn in its family. A
 JPEG's samples are the frame's own components, YCbCr turned into RGB and YCCK
 into CMYK where its marker or `/ColorTransform` says so and a CMYK sample as it
 is coded, `/Decode` saying which end of it is ink; a JPEG 2000 image's are the
-codestream's, at
-its precision, its colour channels alone, as decoded; a fax or JBIG2 image's
+codestream's, at its precision, its colour channels alone, as decoded, an
+`Indexed` one's the indices it coded; a fax or JBIG2 image's
 are one bit a pixel in PDF's polarity whatever the dictionary claims. A JPEG
 2000 image's own opacity channel, where its `cdef` box types one (T.800
 I.5.3.6), is listed apart, an XObject's and an inline image's alike, in

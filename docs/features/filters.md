@@ -1295,7 +1295,8 @@ write the image where it wants it without a second copy; every check is made
 before the first strip, so a decode that hands one out succeeds;
 `ccitt_decode` (takes `CcittParams`), `jbig2_decode` (takes `Jbig2Params`,
 which carries the `/JBIG2Globals` bytes) and `jpx_decode` (returns
-`JpxImage`) — `jpx_decode_request` the same decode asked for a
+`JpxImage`, its samples scaled to eight bits or sixteen and `depth` saying what
+they were coded in) — `jpx_decode_request` the same decode asked for a
 `JpxRequest`, returning the image and a `JpxCounts`, and `jpx_decode_on` the
 same handing its independent parts to an executor (`tinker_pdf_pool::Executor`,
 the engine's pool or a caller's own threads): its code-blocks, each decoded
