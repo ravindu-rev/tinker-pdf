@@ -80,6 +80,13 @@ goes to the walk without one, and an index at or past `MAX_PAGES` finds
 nothing, as the walk does. A linearized file's first-page entry and hint
 tables are asked first.
 
+**What a page draws.** `/Contents` is one stream or an array of them, written
+in the page's dictionary or behind a reference, as any value may be (7.3.10):
+what the entry names decides which it is
+(`contents_reached_through_a_reference_are_what_it_names`). The parts that
+decode are joined with a line feed after each, since 7.7.3.3 lets one end
+where a token does and no white space follow it.
+
 The three production boundaries of 14.11.2 — `/BleedBox`, `/TrimBox`,
 `/ArtBox` — are read beside them and are **not** inherited: Table 30 marks
 four attributes inheritable and these are not among them, so a value on a

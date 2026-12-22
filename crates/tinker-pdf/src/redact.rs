@@ -1296,16 +1296,7 @@ impl EditorPage {
             return None;
         };
 
-        // 7.7.3.3: `/Contents` is one stream or an array of them, and the
-        // array may itself be an indirect object.
-        let existing: Vec<ObjRef> = match dict.get(Name::CONTENTS) {
-            Some(Object::Ref(r)) => match editor.get(*r) {
-                Some(Object::Array(items)) => items.iter().filter_map(Object::as_objref).collect(),
-                _ => vec![*r],
-            },
-            Some(Object::Array(items)) => items.iter().filter_map(Object::as_objref).collect(),
-            _ => Vec::new(),
-        };
+        let existing = editor.page_contents(reference);
         let mut content = Vec::new();
         for part in &existing {
             if let Some(bytes) = editor.stream_bytes(*part) {

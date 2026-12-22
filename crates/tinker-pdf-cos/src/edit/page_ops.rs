@@ -417,16 +417,7 @@ impl DocumentEditor {
 
     /// A page's current content, joined.
     fn page_content(&self, reference: ObjRef) -> Vec<u8> {
-        let Some(Object::Dict(dict)) = self.get(reference) else {
-            return Vec::new();
-        };
-
-        let refs: Vec<ObjRef> = match dict.get(Name::CONTENTS) {
-            Some(Object::Ref(r)) => vec![*r],
-            Some(Object::Array(items)) => items.iter().filter_map(Object::as_objref).collect(),
-            _ => Vec::new(),
-        };
-
+        let refs = self.page_contents(reference);
         let mut out = Vec::new();
         for r in refs {
             // An overlay stream is this editor's own work; otherwise the

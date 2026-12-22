@@ -19,7 +19,7 @@ use crate::lexer::{Lexer, TokenKind};
 use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
-use crate::pages;
+use crate::pages::{self, named_contents, ContentsEntry};
 use crate::resolve::Resolve;
 use crate::warn::WarningSink;
 use crate::write::{StreamData, Written};
@@ -235,7 +235,7 @@ impl DocumentEditor {
         let Some(Object::Dict(_)) = DocumentEditor::get(self, reference) else {
             return None;
         };
-        let existing = self.content_parts(reference);
+        let existing = self.page_contents(reference);
         let bracket = match placement {
             StampPlacement::Over => self.bracket_for(&existing),
             StampPlacement::Under => Bracket::default(),
@@ -415,20 +415,26 @@ impl DocumentEditor {
         dict.get_name(self.intern(b"Subtype")) == Some(self.intern(b"Form"))
     }
 
-    /// The streams a page's `/Contents` names, as this editor has the page:
-    /// one reference, or an array of them, the array itself possibly indirect.
-    fn content_parts(&self, page: ObjRef) -> Vec<ObjRef> {
+    /// The streams `page`'s `/Contents` names, in order, as this editor has the
+    /// page: one stream or an array of them, either behind a reference
+    /// ([`pages::contents`], whose rule this is).
+    ///
+    /// Empty for a page with no content, and for an object that is no page.
+    #[must_use]
+    pub fn page_contents(&self, page: ObjRef) -> Vec<ObjRef> {
         let Some(Object::Dict(dict)) = DocumentEditor::get(self, page) else {
             return Vec::new();
         };
-        match dict.get(Name::CONTENTS) {
-            Some(Object::Ref(r)) => match DocumentEditor::get(self, *r) {
-                Some(Object::Array(items)) => items.iter().filter_map(Object::as_objref).collect(),
-                _ => vec![*r],
-            },
-            Some(Object::Array(items)) => items.iter().filter_map(Object::as_objref).collect(),
-            _ => Vec::new(),
-        }
+        named_contents(dict.get(Name::CONTENTS), |named| {
+            if self.deleted.contains(&named.num) {
+                return None;
+            }
+            match self.overlay.get(&named.num) {
+                Some(Written::Stream(_)) => Some(ContentsEntry::Stream),
+                Some(Written::Object(object)) => Some(ContentsEntry::of(object)),
+                None => self.doc.get(named).ok().map(|o| ContentsEntry::of(&o)),
+            }
+        })
     }
 
     /// What an over-stamp needs around a page's content, run to its end: see
@@ -626,7 +632,7 @@ trailer\n<< /Size 5 /Root 1 0 R >>\n%%EOF\n",
         );
         let doc = CosDocument::open(bytes.into_bytes()).expect("it opens");
         let editor = DocumentEditor::new(Arc::new(doc));
-        let parts = editor.content_parts(ObjRef::new(3, 0));
+        let parts = editor.page_contents(ObjRef::new(3, 0));
         (editor, parts)
     }
 

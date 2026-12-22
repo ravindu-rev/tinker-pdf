@@ -498,6 +498,48 @@ fn appended_content_does_not_disturb_what_was_there() {
     );
 }
 
+/// A page whose `/Contents` array is an object of its own keeps what it draws:
+/// what is appended to it goes after the streams the array names, and an array
+/// an edit has put is read as one the file holds is.
+#[test]
+fn appended_content_keeps_what_an_indirect_array_draws() {
+    let doc = document(1);
+    let mut editor = DocumentEditor::new(doc.clone());
+    let page = editor.page_ref(0).expect("the page");
+    let [drawn] = editor.page_contents(page)[..] else {
+        panic!("one stream");
+    };
+    let array = editor.allocate();
+    editor.put(array, Object::Array(vec![Object::Ref(drawn)]));
+    let Some(Object::Dict(mut dict)) = editor.get(page) else {
+        panic!("a page is a dictionary");
+    };
+    dict.insert(Name::CONTENTS, Object::Ref(array));
+    editor.put(page, Object::Dict(dict));
+    assert_eq!(editor.page_contents(page), [drawn], "as the edit has it");
+
+    let saved = reopen(&editor, WriteMode::Rewrite);
+    assert_eq!(
+        pages::contents(&saved, &pages::collect(&saved)[0]),
+        [drawn],
+        "and as the file does"
+    );
+    let mut editor = DocumentEditor::new(Arc::new(saved));
+    assert!(editor.append_content(0, b"1 0 0 rg 10 10 50 20 re f"));
+    let saved = reopen(&editor, WriteMode::Incremental);
+    let content = pages::content_bytes(&saved, &pages::collect(&saved)[0]);
+    let text = String::from_utf8_lossy(&content);
+    assert!(text.contains("page 0"), "the original drawing survives");
+    assert!(text.contains("1 0 0 rg"), "and the addition is present");
+
+    assert!(
+        editor.page_contents(drawn).is_empty(),
+        "a stream is no page"
+    );
+    let gone = ObjRef::new(9999, 0);
+    assert!(editor.page_contents(gone).is_empty());
+}
+
 #[test]
 fn annotations_reach_the_page() {
     let doc = document(1);

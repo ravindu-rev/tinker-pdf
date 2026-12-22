@@ -876,24 +876,71 @@ fn descend(doc: &CosDocument, index: u32, work: Option<&Work>) -> Descent {
 ///
 /// `/Contents` is one stream or an array of them, and the array's parts are
 /// concatenated with whitespace between (7.7.3.3) — so a caller wanting the
-/// content must join them, not pick one.
+/// content must join them, not pick one. Either may stand behind a reference
+/// (7.3.10), so what the entry names decides which it is: a stream always
+/// does, and producers write the array as an object of its own too.
 #[must_use]
 pub fn contents(doc: &CosDocument, page: &Page) -> Vec<ObjRef> {
+    contents_counted(doc, page, None)
+}
+
+/// [`contents`], counting what it reads into `work` when the operation is
+/// counting.
+fn contents_counted(doc: &CosDocument, page: &Page, work: Option<&Work>) -> Vec<ObjRef> {
     let Ok(object) = doc.get(page.reference) else {
         return Vec::new();
     };
-    let Some(dict) = object.as_dict() else {
-        return Vec::new();
-    };
+    let entry = object.as_dict().and_then(|dict| dict.get(Name::CONTENTS));
+    named_contents(entry, |named| {
+        let read = match work {
+            Some(work) => doc.get_counted(named, work),
+            None => doc.get(named),
+        };
+        read.ok().map(|object| ContentsEntry::of(&object))
+    })
+}
 
-    if let Some(single) = dict.get_ref(Name::CONTENTS) {
-        return vec![single];
+/// What a page's `/Contents`, or an object it names, is.
+pub(crate) enum ContentsEntry {
+    /// An array, by the references in it.
+    Parts(Vec<ObjRef>),
+    /// Another reference.
+    Named(ObjRef),
+    /// Anything else, which a page can draw only if it is a stream.
+    Stream,
+}
+
+impl ContentsEntry {
+    pub(crate) fn of(value: &Object) -> ContentsEntry {
+        if let Some(items) = value.as_array() {
+            return ContentsEntry::Parts(items.iter().filter_map(Object::as_objref).collect());
+        }
+        match value.as_objref() {
+            Some(named) => ContentsEntry::Named(named),
+            None => ContentsEntry::Stream,
+        }
     }
-    let value = doc.resolve_key(dict, Name::CONTENTS);
-    value
-        .as_array()
-        .map(|a| a.iter().filter_map(Object::as_objref).collect())
-        .unwrap_or_default()
+}
+
+/// The streams a page's `/Contents` entry names, `read` saying what an object
+/// is: the one rule for a document's page and for an editor's.
+pub(crate) fn named_contents(
+    entry: Option<&Object>,
+    mut read: impl FnMut(ObjRef) -> Option<ContentsEntry>,
+) -> Vec<ObjRef> {
+    let mut named = match entry.map(ContentsEntry::of) {
+        Some(ContentsEntry::Parts(parts)) => return parts,
+        Some(ContentsEntry::Named(named)) => named,
+        Some(ContentsEntry::Stream) | None => return Vec::new(),
+    };
+    for _ in 0..limits::MAX_RESOLVE_DEPTH {
+        match read(named) {
+            Some(ContentsEntry::Parts(parts)) => return parts,
+            Some(ContentsEntry::Named(next)) => named = next,
+            Some(ContentsEntry::Stream) | None => break,
+        }
+    }
+    vec![named]
 }
 
 /// Every page's content streams decoded and joined, ready for the interpreter.
@@ -907,7 +954,7 @@ pub fn content_bytes(doc: &CosDocument, page: &Page) -> Vec<u8> {
 #[must_use]
 pub fn content_bytes_counted(doc: &CosDocument, page: &Page, work: Option<&Work>) -> Vec<u8> {
     let mut out = Vec::new();
-    for part in contents(doc, page) {
+    for part in contents_counted(doc, page, work) {
         if let Ok(bytes) = doc.stream_decoded_counted(part, work) {
             out.extend_from_slice(&bytes);
             // 7.7.3.3: the parts divide at lexical boundaries only if
@@ -946,6 +993,42 @@ mod tests {
             .as_bytes(),
         );
         out
+    }
+
+    /// `/Contents` is one stream or an array of them (7.7.3.3, Table 31), and
+    /// either is written directly or through a reference, as any value may be
+    /// (7.3.10): an array reached through one, or through two, is the array.
+    #[test]
+    fn contents_reached_through_a_reference_are_what_it_names() {
+        let stream =
+            |text: &str| format!("<< /Length {} >>\nstream\n{text}\nendstream", text.len());
+        let read = |contents: &str| {
+            let doc = CosDocument::open(pdf(&[
+                "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+                "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_string(),
+                format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Contents {contents} >>"),
+                stream("1 g"),
+                stream("0 0 5 5 re f"),
+                "[4 0 R 5 0 R]".to_string(),
+                "6 0 R".to_string(),
+                "4 0 R".to_string(),
+            ]))
+            .expect("it opens");
+            let page = at(&doc, 0).expect("the page");
+            let parts: Vec<u32> = contents_of(&doc, &page);
+            (parts, content_bytes(&doc, &page))
+        };
+        let both = (vec![4, 5], b"1 g\n0 0 5 5 re f\n".to_vec());
+        assert_eq!(read("[4 0 R 5 0 R]"), both);
+        assert_eq!(read("6 0 R"), both, "an array behind a reference");
+        assert_eq!(read("7 0 R"), both, "and behind two");
+        let one = (vec![4], b"1 g\n".to_vec());
+        assert_eq!(read("4 0 R"), one);
+        assert_eq!(read("8 0 R"), one, "a stream behind two");
+    }
+
+    fn contents_of(doc: &CosDocument, page: &Page) -> Vec<u32> {
+        contents(doc, page).iter().map(|part| part.num).collect()
     }
 
     /// What `/Pages` node `level` of a generated tree writes besides its kids:

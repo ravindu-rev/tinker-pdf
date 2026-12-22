@@ -111,8 +111,14 @@ given size), `import_page` (a page and its resource closure copied from
 another `CosDocument`, or from the edited document itself, which duplicates
 the page and records every object it copies as a copy of its source —
 `record_copy`, below), `keep_pages` (the complement of delete, in one
-call), `append_content` (operators appended to a page's content array) and
-`page_box`. Page operations apply to whichever object set the save mode
+call), `append_content` (operators drawn after a page's content: `/Contents`
+becomes one new stream holding what its streams held between `q` and `Q`, then
+the operators between a `q` and `Q` of their own, and the page's old streams are
+left where they were) and
+`page_box`. `page_contents` lists the streams a page's `/Contents` names, in
+order, as the editor has the page, whether the entry is one stream or an array
+and whether either stands behind a reference
+(`appended_content_keeps_what_an_indirect_array_draws`). Page operations apply to whichever object set the save mode
 builds — rewrite or incremental — so a reordered `/Kids` reaches the file
 either way. `page_count` and `page_ref(index)` read the editor's own page
 order once an edit has made one, and the document's page index until then —
@@ -832,9 +838,10 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `move_page()`, `rotate_page()`, `set_crop_box()`, `insert_page()`,
 `import_page()`,
 `keep_pages()`, `append_content()`, `add_resource()`, `add_form()`,
-`import_page_as_form()`, `stamp()`, `page_box()`, `flatten_annotations()`,
-`add_annotation()`, `add_uri_link()`, `link_regions()`, `add_to_unicode()`,
-`set_page_boundary()`, `set_trim_box()`, `set_art_box()`,
+`import_page_as_form()`, `stamp()`, `page_contents()`, `page_box()`,
+`flatten_annotations()`, `add_annotation()`, `add_uri_link()`,
+`link_regions()`, `add_to_unicode()`, `set_page_boundary()`,
+`set_trim_box()`, `set_art_box()`,
 `set_bleed_box()`, `set_page_labels()`, `attach_file()`, `set_outline()`,
 `set_title()`, `set_author()`, `set_subject()`, `set_keywords()`,
 `set_creator()`, `set_producer()`, `set_creation_date()`,
