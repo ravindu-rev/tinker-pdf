@@ -166,6 +166,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "extraction_options_are_stable_across_targets",
     },
+    // The text model of a page showing every character flag and every kind of
+    // vector block, as it stands and turned, written as JSON (FT-18.12).
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "the_text_model_is_stable_across_targets",
+    },
     // A document search's hits, their quads and texts, under every option
     // (FT-21.2).
     Fingerprint {

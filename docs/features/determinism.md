@@ -728,6 +728,16 @@ committed face, whose outlines are its characters' boxes, and holds something
 each option reads otherwise: with any one of them off the JSON is another,
 which the test holds before it hashes.
 
+**The text model** is pinned the same way:
+`the_text_model_is_stable_across_targets` writes as JSON the model of a page
+showing every character flag and every kind of vector block, spaces inserted,
+as it stands and turned thirty degrees at three quarters of its size, where
+every rule and fill is measured in a line's own frame, and hashes the two
+together ([content and text](content-and-text.md)). The page is
+`tests/text_support/`'s, which `text_serialize.rs` reads back in each format;
+before it hashes, the test holds each flag to be on it, and on it turned as
+often.
+
 Three fixtures carry guarantees of different kinds: one is synthesised
 rather than parsed, so it pins the writer and parser to each other; one is
 a package a third-party serialiser wrote, so it can disagree with this
@@ -775,7 +785,7 @@ writes for a page over a Type 1 font it cuts down and the bytes a save asked
 to convert Type 1 programs writes for the same page, its program a cut CFF,
 the first-party sRGB
 profile's bytes, the ICC transforms' answers and the version 5 page, a page's
-JSON under every extraction option, a
+JSON under every extraction option, a page's text model, a
 document search's hits,
 a full-text index's dictionary and answers,
 a search pattern's hits under every switch, a

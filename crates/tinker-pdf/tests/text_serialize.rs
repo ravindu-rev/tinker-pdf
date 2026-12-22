@@ -16,7 +16,7 @@ mod text_support;
 
 use std::sync::Arc;
 
-use text_support::{parse, Json};
+use text_support::{every_field_page, parse, Json, CHAR_NAMES, VECTOR_NAMES};
 use tinker_pdf::{
     Document, PageFrame, Quad, TextBlock, TextChar, TextFormat, TextLine, TextPage, TextWarning,
     TextWriter, WriterOptions, WritingMode, TEXT_FORMAT_VERSION,
@@ -683,32 +683,6 @@ fn the_parser_is_strict_where_the_writer_could_go_wrong() {
 
 // ---- the model's fields (FT-18.11) -------------------------------------------
 
-/// The names a character's flags are written by, in their order
-/// (`docs/design/structured-text.md`, "The format"); `inserted` follows them.
-const CHAR_NAMES: [(tinker_pdf::CharFlags, &str); 8] = [
-    (tinker_pdf::CharFlags::FILLED, "filled"),
-    (tinker_pdf::CharFlags::STROKED, "stroked"),
-    (tinker_pdf::CharFlags::BOLD, "bold"),
-    (tinker_pdf::CharFlags::SYNTHETIC_BOLD, "synthetic-bold"),
-    (tinker_pdf::CharFlags::CLIPPED, "clipped"),
-    (tinker_pdf::CharFlags::CLIP_UNKNOWN, "clip-unknown"),
-    (tinker_pdf::CharFlags::UNDERLINE, "underline"),
-    (tinker_pdf::CharFlags::STRIKE_OUT, "strike-out"),
-];
-
-/// The names a vector block's flags are written by, in their order.
-const VECTOR_NAMES: [(tinker_pdf::VectorFlags, &str); 9] = [
-    (tinker_pdf::VectorFlags::FILLED, "filled"),
-    (tinker_pdf::VectorFlags::STROKED, "stroked"),
-    (tinker_pdf::VectorFlags::RECTANGLE, "rectangle"),
-    (tinker_pdf::VectorFlags::RULE, "rule"),
-    (tinker_pdf::VectorFlags::UNDERLINE, "underline"),
-    (tinker_pdf::VectorFlags::STRIKE_OUT, "strike-out"),
-    (tinker_pdf::VectorFlags::HIGHLIGHT, "highlight"),
-    (tinker_pdf::VectorFlags::ARTIFACT, "artifact"),
-    (tinker_pdf::VectorFlags::CLIP_UNKNOWN, "clip-unknown"),
-];
-
 /// A box, `(x0, y0, x1, y1)`.
 type Rect = (f64, f64, f64, f64);
 
@@ -1115,88 +1089,6 @@ fn holds(label: &str, read: &Fields, held: &Fields, model: &tinker_pdf::TextMode
     }
 }
 
-/// The page [`the_new_fields_round_trip_in_all_three_formats`] builds, with
-/// its paths or without: Helvetica as `/F1` and Helvetica-Bold as `/F2`, on
-/// a page 500 by 300 points whose catalog states no language.
-fn every_field_page(paths: bool) -> Vec<u8> {
-    let text = [
-        // A highlight, painted before the text it covers, the colour put back.
-        ("1 1 0 rg 18 238 52 16 re f 0 g", true),
-        ("BT /F1 12 Tf 20 240 Td (marked) Tj ET", false),
-        // A word underlined and one struck out, the rules after them.
-        ("BT /F1 12 Tf 100 240 Td (under) Tj ET", false),
-        ("100 237.5 30 1 re f", true),
-        ("BT /F1 12 Tf 200 240 Td (struck) Tj ET", false),
-        ("200 243 30 1 re f", true),
-        // Stroked text, a thick stroke over the fill and a bold face.
-        (
-            "BT /F1 10 Tf 0.2 w 20 200 Td 2 Tr (thick) Tj 60 0 Td 1 Tr (hollow) Tj 0 Tr ET",
-            false,
-        ),
-        ("BT /F2 12 Tf 200 200 Td (bold) Tj ET", false),
-        // One word inside a rectangular clip and one outside it.
-        (
-            "q 300 150 60 40 re W n BT /F1 12 Tf 310 160 Td (in) Tj 100 0 Td (out) Tj ET Q",
-            false,
-        ),
-        // A word, and a filled square, under a triangle's clip.
-        (
-            "q 20 100 m 140 100 l 80 160 l h W n BT /F1 12 Tf 50 110 Td (tri) Tj ET",
-            false,
-        ),
-        ("70 125 10 10 re f", true),
-        ("Q", false),
-        // An inserted space: a gap of half an em with no space drawn.
-        ("BT /F1 12 Tf 200 120 Td [(gap) -500 (here)] TJ ET", false),
-        // A block of two lines set left, the languages changing inside
-        // its spans: none, then German; French, then none, then the empty
-        // tag.
-        (
-            "BT /F1 12 Tf 200 60 Td (one ) Tj /Span << /Lang (de) >> BDC (zwei) Tj EMC ET",
-            false,
-        ),
-        (
-            "BT /F1 12 Tf 200 46 Td /Span << /Lang (fr) >> BDC (trois ) Tj EMC (four ) Tj \
-             /Span << /Lang () >> BDC (cinq) Tj EMC (longer) Tj ET",
-            false,
-        ),
-        // A stroked rectangle, an artifact's rule and a filled curve.
-        ("1 w 300 20 50 20 re S", true),
-        ("/Artifact BMC 1 w 400 30 m 480 30 l S EMC", true),
-        ("400 200 m 420 260 440 260 460 200 c f", true),
-    ];
-    let content: Vec<&str> = text
-        .iter()
-        .filter(|(_, path)| paths || !path)
-        .map(|(piece, _)| *piece)
-        .collect();
-    let content = content.join("\n");
-    let objects = [
-        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
-        "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_owned(),
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 300] \
-         /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R >>"
-            .to_owned(),
-        format!(
-            "<< /Length {} >>\nstream\n{content}\nendstream",
-            content.len()
-        ),
-        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
-            .to_owned(),
-        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"
-            .to_owned(),
-    ];
-    let mut out = String::from("%PDF-1.7\n");
-    for (index, object) in objects.iter().enumerate() {
-        out.push_str(&format!("{} 0 obj\n{object}\nendobj\n", index + 1));
-    }
-    out.push_str(&format!(
-        "trailer\n<< /Size {} /Root 1 0 R >>\n%%EOF\n",
-        objects.len() + 1
-    ));
-    out.into_bytes()
-}
-
 /// The model of the one page of `bytes`, spaces inserted.
 fn page_model(bytes: Vec<u8>) -> tinker_pdf::TextModel {
     let doc = Document::open(bytes).expect("it opens");
@@ -1229,7 +1121,7 @@ fn page_model(bytes: Vec<u8>) -> tinker_pdf::TextModel {
 fn the_new_fields_round_trip_in_all_three_formats() {
     use tinker_pdf::{Alignment, CharFlags, VectorFlags};
     assert_eq!(TEXT_FORMAT_VERSION, 1);
-    let model = page_model(every_field_page(true));
+    let model = page_model(every_field_page(true, None));
     let page = &model.pages[0];
 
     // The page holds what the test is about: every flag, inserted spaces,
@@ -1324,7 +1216,7 @@ fn the_new_fields_round_trip_in_all_three_formats() {
     }
 
     // A page with no vector block is written as its text is.
-    let plain = page_model(every_field_page(false));
+    let plain = page_model(every_field_page(false, None));
     let page = &plain.pages[0];
     assert!(page.vectors.is_empty() && page.warnings.is_empty());
     for format in [TextFormat::Json, TextFormat::Xml, TextFormat::Html] {

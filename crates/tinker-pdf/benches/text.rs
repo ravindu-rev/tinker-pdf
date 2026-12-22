@@ -35,7 +35,7 @@ use criterion::{criterion_group, criterion_main, Criterion};
 use support::cli::Cli;
 use support::{inputs, Group, Per};
 #[cfg(not(tinker_planning_baseline))]
-use tinker_pdf::{CharBoxes, TextOptions};
+use tinker_pdf::{CharBoxes, ModelOptions, TextOptions};
 use tinker_pdf::{Document, Page, Quad, SearchOptions, TextFormat, TextLine, TextPage, TextWriter};
 use tinker_pdf_content::{fold_diacritics, word_boundaries};
 
@@ -156,19 +156,29 @@ fn text(c: &mut Criterion) {
 
     group.operation("structured JSON of 5 pages", |op| {
         op.per(Per::Pages(5));
-        op.iter(|| {
-            let doc = Document::open(Arc::clone(&dense_5)).expect("it opens");
-            let mut writer = TextWriter::new(TextFormat::Json);
-            let mut written = 0usize;
-            for index in 0..doc.page_count() {
-                if let Some(page) = doc.page(index) {
-                    writer.page(&page.text_frame(), &page.text());
-                    written += writer.take().len();
-                }
-            }
-            written += writer.finish().len();
-            black_box(written)
-        });
+        op.iter(|| black_box(structured_json(&dense_5)));
+    });
+
+    // FT-18.12: the text model of the same text marked up with rules and
+    // fills, written as the JSON above: each path a vector block, merged
+    // where rules abut and read against the lines it decorates.
+    group.operation("structured JSON of 5 ruled pages, vector blocks", |op| {
+        let ruled = pages(
+            inputs::store().bytes("ruled-5.pdf", || inputs::ruled(5, 0)),
+            5,
+        );
+        #[cfg(not(tinker_planning_baseline))]
+        assert!(
+            Document::open(Arc::clone(&ruled))
+                .expect("it opens")
+                .text_model(0..5, &ModelOptions::default())
+                .pages
+                .iter()
+                .all(|page| page.vectors.len() == 48 && page.warnings.is_empty()),
+            "each page's paths are 48 vector blocks"
+        );
+        op.per(Per::Pages(5));
+        op.iter(move || black_box(model_json(&ruled)));
     });
 
     group.operation("search a phrase over 5 pages from scratch", |op| {
@@ -607,6 +617,37 @@ fn every_page_read(bytes: &Arc<[u8]>, read: impl Fn(&Page) -> TextPage) -> usize
         }
     }
     length
+}
+
+/// The document opened from `bytes`, its pages' text model read and written as
+/// JSON, vector blocks and all.
+#[cfg(not(tinker_planning_baseline))]
+fn model_json(bytes: &Arc<[u8]>) -> usize {
+    let doc = Document::open(Arc::clone(bytes)).expect("it opens");
+    let model = doc.text_model(0..doc.page_count(), &ModelOptions::default());
+    model.write(TextFormat::Json).len()
+}
+
+/// The planning baseline has no text model: its arm writes the same pages'
+/// text as JSON, as `structured JSON of 5 pages` writes the plain ones'.
+#[cfg(tinker_planning_baseline)]
+fn model_json(bytes: &Arc<[u8]>) -> usize {
+    structured_json(bytes)
+}
+
+/// The document opened from `bytes`, and every page's text written as JSON,
+/// as `tpdf text --json` writes it.
+fn structured_json(bytes: &Arc<[u8]>) -> usize {
+    let doc = Document::open(Arc::clone(bytes)).expect("it opens");
+    let mut writer = TextWriter::new(TextFormat::Json);
+    let mut written = 0usize;
+    for index in 0..doc.page_count() {
+        if let Some(page) = doc.page(index) {
+            writer.page(&page.text_frame(), &page.text());
+            written += writer.take().len();
+        }
+    }
+    written + writer.finish().len()
 }
 
 /// The options that report each character with the box of its glyph's outline

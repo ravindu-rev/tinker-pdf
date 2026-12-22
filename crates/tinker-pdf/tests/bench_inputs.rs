@@ -1069,6 +1069,48 @@ fn the_sans_text_page_is_hinted_at_72_dpi_where_the_text_page_is_not() {
     assert_eq!(sans, text, "one text in two faces");
 }
 
+/// The ruled pages the text group reads the text model of hold the dense
+/// pages' text and, beside it, each kind of decoration the model finds: an
+/// underline, a highlight and a strike-out where the page draws one, and the
+/// margin's rule, drawn in seventy pieces, one block.
+#[test]
+fn the_ruled_pages_are_the_dense_text_decorated() {
+    use tinker_pdf::{CharFlags, Document, ModelOptions, VectorFlags};
+
+    let plain = Document::open(inputs::dense(2, 0)).expect("it opens");
+    let ruled = Document::open(inputs::ruled(2, 0)).expect("it opens");
+    let model = ruled.text_model(0..2, &ModelOptions::default());
+    assert_eq!(model.pages.len(), 2);
+    for (page, dense) in model.pages.iter().zip(plain.pages()) {
+        assert!(page.warnings.is_empty(), "{:?}", page.warnings);
+        assert_eq!(page.text.plain_text(), dense.text().plain_text());
+        let carry = |flag: VectorFlags| {
+            let vectors = page.vectors.iter();
+            vectors.filter(|v| v.flags.contains(flag)).count()
+        };
+        assert_eq!(page.vectors.len(), 48);
+        assert_eq!(
+            [
+                carry(VectorFlags::UNDERLINE),
+                carry(VectorFlags::HIGHLIGHT),
+                carry(VectorFlags::STRIKE_OUT),
+                carry(VectorFlags::STROKED),
+            ],
+            [23, 14, 10, 1],
+            "the underlines, highlights, strike-outs and the margin's rule"
+        );
+        let flagged = |flag: CharFlags| {
+            let lines = page.text.lines();
+            let with = lines
+                .iter()
+                .filter(|line| line.chars.iter().any(|c| c.flags.contains(flag)));
+            with.count()
+        };
+        assert_eq!(flagged(CharFlags::UNDERLINE), 23, "lines underlined");
+        assert_eq!(flagged(CharFlags::STRIKE_OUT), 10, "lines struck out");
+    }
+}
+
 /// The render group's bold italic page takes every transform metric matching
 /// has, drawn through the upright regular face a host's provider answers it
 /// with: every glyph it draws is moved, and the `l`, a bare stem in that

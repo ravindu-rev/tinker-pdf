@@ -2326,6 +2326,9 @@ the head is the one every writer writes. A page past `MAX_VECTOR_BLOCKS`
 writes `{"kind":"too-many-vector-blocks","drawn":n}` after its text warnings
 in JSON and `<warning kind="too-many-vector-blocks" drawn="n"/>` in XML
 (`text_serialize.rs`'s `the_new_fields_round_trip_in_all_three_formats`).
+`determinism.rs`'s `the_text_model_is_stable_across_targets` pins the JSON of
+that test's page, as it stands and turned, on every target
+([determinism](determinism.md)).
 
 Escaping is per format: JSON per RFC 8259 §7, every control character escaped
 (and U+2028/U+2029 for JavaScript's sake), and lossless; XML with markup as

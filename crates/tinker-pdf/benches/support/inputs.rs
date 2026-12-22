@@ -692,6 +692,53 @@ pub fn dense_sans(pages: usize, seed: u64) -> Vec<u8> {
     dense_in(b"LiberationSans", &sans, pages, seed)
 }
 
+/// [`dense`]'s pages marked up as a reader marks them, with vector graphics
+/// for the text model to read beside the text: an underline under the first
+/// two words of every third line, a highlight painted behind them on every
+/// fifth and a strike-out through them on every seventh, and down the left
+/// margin a rule drawn in seventy pieces end to end. A page paints 117 paths,
+/// which are 48 blocks once the margin's pieces are one rule.
+pub fn ruled(pages: usize, seed: u64) -> Vec<u8> {
+    let face = serif();
+    let sfnt = Sfnt::parse(&face).expect("the committed face parses");
+    let width = |text: &str| -> f64 {
+        let units: u32 = text
+            .chars()
+            .filter_map(|c| sfnt.glyph_for_char(c).and_then(|glyph| sfnt.advance(glyph)))
+            .map(u32::from)
+            .sum();
+        f64::from(units) * 9.0 / 2048.0
+    };
+    let mut builder = DocumentBuilder::new();
+    builder.set_subset_fonts(false);
+    assert!(
+        builder.add_embedded_font(b"F0", b"LiberationSerif", &face),
+        "the face is embedded"
+    );
+    for lines in dense_text(pages, seed) {
+        builder.add_page(595.0, 842.0, |page| {
+            for (at, line) in lines.iter().enumerate() {
+                let y = 806.0 - 11.0 * at as f64;
+                let second = line.match_indices(' ').nth(1).map_or(line.len(), |m| m.0);
+                let wide = width(&line[..second]);
+                let bar = |up: f64, high: f64| format!("36 {} {wide:.3} {high} re f\n", y + up);
+                if at % 5 == 2 {
+                    page.raw(format!("1 0.9 0.3 rg {}0 g\n", bar(-1.8, 9.9)).as_bytes());
+                }
+                page.encoded_text(b"F0", 9.0, 36.0, y, (0.0, 0.0), &win_ansi(line), line);
+                if at % 3 == 1 {
+                    page.raw(bar(-1.5, 0.5).as_bytes());
+                }
+                if at % 7 == 3 {
+                    page.raw(bar(2.5, 0.5).as_bytes());
+                }
+                page.raw(format!("0.5 w 30 {} m 30 {} l S\n", y - 2.0, y + 9.0).as_bytes());
+            }
+        });
+    }
+    builder.finish()
+}
+
 /// [`dense`]'s pages in `face`, embedded whole under `name`.
 fn dense_in(name: &[u8], face: &[u8], pages: usize, seed: u64) -> Vec<u8> {
     let mut builder = DocumentBuilder::new();

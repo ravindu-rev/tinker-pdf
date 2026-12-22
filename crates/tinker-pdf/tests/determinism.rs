@@ -83,6 +83,8 @@ mod autohint_support;
 mod colour_support;
 mod epub_support;
 
+mod text_support;
+
 mod render_support;
 use render_support::{
     axial_page, bilevel_page, blend_grid_page, curvy_font, image_page as analytic_image_page, ink,
@@ -8369,6 +8371,101 @@ fn extraction_options_are_stable_across_targets() {
          two targets disagree, this is a determinism bug; if an option or the \
          writer changed on purpose, read its output first, then paste:\n\n\
          const EXTRACTION_OPTIONS: &str = \"{hash}\";\n"
+    );
+}
+
+// ---- the text model (FT-18.12) -------------------------------------------------
+
+/// What `the_text_model_is_stable_across_targets` hashes: its pages' models
+/// as JSON, recorded from the first target it runs on, which prints the line
+/// to paste, and held on every other.
+const TEXT_MODEL: &str = "a974033c2f44a173e9adef03e2618ef37433c561d44aa8315826ccce20224727";
+
+/// **The text model is the same JSON on every target** (FT-18.12,
+/// `docs/design/structured-text.md`): `text_support`'s page of every character
+/// flag and every kind of vector block, its model written as JSON with spaces
+/// inserted, as it stands and turned thirty degrees at three quarters of its
+/// size, so that each rule, fill and stroke is measured in a line's own frame.
+/// Before anything is hashed, the page as it stands is held to carry every
+/// flag of a character and of a block, an inserted space and a block set
+/// left, and turned to carry each as often, but that a turned rectangle is no
+/// clip a glyph can be outside of: what it cuts is of unknown clip.
+#[test]
+fn the_text_model_is_stable_across_targets() {
+    use text_support::{every_field_page, CHAR_NAMES, VECTOR_NAMES};
+    use tinker_pdf::{Alignment, CharFlags, ModelOptions, TextFormat, TextModel, TextOptions};
+
+    let options = ModelOptions {
+        text: TextOptions {
+            insert_spaces: true,
+            ..TextOptions::default()
+        },
+        ..ModelOptions::default()
+    };
+    let model = |matrix: Option<&str>| {
+        Document::open(every_field_page(true, matrix))
+            .expect("the page opens")
+            .text_model(0..1, &options)
+    };
+    let standing = model(None);
+    let turned = model(Some("0.649519 0.375 -0.375 0.649519 130 -20"));
+
+    // How many characters and how many vector blocks carry each flag, and
+    // how many spaces were inserted.
+    let counts = |model: &TextModel| {
+        let page = &model.pages[0];
+        let chars: Vec<_> = page
+            .text
+            .lines()
+            .iter()
+            .flat_map(|line| line.chars.iter())
+            .collect();
+        let of_chars = CHAR_NAMES.map(|(flag, name)| {
+            let carry = chars.iter().filter(|c| c.flags.contains(flag)).count();
+            (flag, name, carry)
+        });
+        let of_vectors = VECTOR_NAMES.map(|(flag, name)| {
+            let carry = page.vectors.iter().filter(|v| v.flags.contains(flag));
+            (name, carry.count())
+        });
+        let inserted = chars.iter().filter(|c| c.inserted).count();
+        (of_chars, of_vectors, inserted)
+    };
+    let (chars, vectors, inserted) = counts(&standing);
+    for (_, name, carry) in chars {
+        assert!(carry > 0, "no character is {name}");
+    }
+    for (name, carry) in vectors {
+        assert!(carry > 0, "no vector block is {name}");
+    }
+    assert!(inserted > 0, "no space was inserted");
+    let (turned_chars, turned_vectors, turned_inserted) = counts(&turned);
+    let clip = [CharFlags::CLIPPED, CharFlags::CLIP_UNKNOWN];
+    for ((flag, name, carry), (_, _, turned)) in chars.into_iter().zip(turned_chars) {
+        if clip.contains(&flag) {
+            assert_ne!(turned, carry, "characters {name}, turned and standing");
+        } else {
+            assert_eq!(turned, carry, "characters {name}, turned and standing");
+        }
+    }
+    assert_eq!(turned_vectors, vectors, "the vector blocks' flags, turned");
+    assert_eq!(turned_inserted, inserted);
+    for model in [&standing, &turned] {
+        let blocks = model.pages[0].text.blocks();
+        assert!(
+            blocks.iter().any(|b| b.align == Some(Alignment::Left)),
+            "a block set left"
+        );
+    }
+
+    let json = [&standing, &turned].map(|model| model.write(TextFormat::Json));
+    let hash = sha(json.concat().as_bytes());
+    assert_eq!(
+        hash, TEXT_MODEL,
+        "the text model's JSON is not what it was. If two targets disagree, \
+         this is a determinism bug; if a flag, a rule or the writer changed on \
+         purpose, read its output first, then paste:\n\n\
+         const TEXT_MODEL: &str = \"{hash}\";\n"
     );
 }
 

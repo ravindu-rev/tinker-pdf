@@ -515,12 +515,15 @@ which are written where the model is:
     fixture with the version-1 fields unchanged; `TEXT_FORMAT_VERSION` is 1.
 11. **FT-18.12, the fingerprint and the speed rows.** Exit: `determinism.rs`
     `the_text_model_is_stable_across_targets` (the JSON of a built page showing
-    every flag and vector kind), entered in `xtask/src/determinism.rs`'s roster,
-    holds its hash on Linux, Windows and `wasm32-wasip1`; `xtask/src/bench.rs`'s
+    every flag and vector kind, as it stands and turned), entered in
+    `xtask/src/determinism.rs`'s roster, holds its hash on Linux, Windows and
+    `wasm32-wasip1`; `xtask/src/bench.rs`'s
     `the_committed_baseline_agrees_with_the_tree` holds MS-04's text group's
-    new operation, the model of the 100 embedded-TrueType pages with vector
-    blocks, beside `structured JSON of 5 pages`, which is timed again with the
-    flags `Page::text()` now computes.
+    `structured JSON of 5 ruled pages, vector blocks`, the model of the
+    embedded-TrueType pages with rules and fills drawn about their text, beside
+    `structured JSON of 5 pages`, whose text carries the flags `Page::text()`
+    computes; `bench_inputs.rs`'s `the_ruled_pages_are_the_dense_text_decorated`
+    holds the pages.
 
 ## Risks
 
@@ -528,7 +531,7 @@ which are written where the model is:
 | --- | --- |
 | A threshold flags bold, an underline or a highlight a reader would not see | Each number is stated with its reason and each step's test puts a case on both sides of it; every flag is an inference a consumer can ignore, and the text it decorates is unchanged |
 | A table's rule or a box is read as an underline | The extent guard (half an em past the text) and the rectangle guard are FT-18.9's named cases, each with a fixture |
-| `Page::text()` slows: a structure lookup on every tagged page, a clip test and a sweep per block | Each is bounded (one lookup a stream, each element read once; eight comparisons a character); FT-18.12 times `structured JSON of 5 pages` again, and a slowdown past its band is the owner's to approve (H-78), never widened in the change |
+| `Page::text()` slows: a structure lookup on every tagged page, a clip test and a sweep per block | Each is bounded (one lookup a stream, each element read once; eight comparisons a character); MS-04's text group times `structured JSON of 5 pages` and, beside it, the model's own row (FT-18.12), and a slowdown past an operation's band is the owner's to approve (H-78), never widened in the change |
 | A new field moves a version-1 field | FT-18.2 pins the version-1 fields of every committed fixture before any field is added; every new key is appended and absent when empty, and vector blocks are an array of their own |
 | A hostile page draws paths without end or a thousand glyphs at one place | `MAX_VECTOR_BLOCKS` keeps none past the cap and says so; the copy sweep compares eight a character; the clip stack keeps `observe.rs`'s bound |
 | The model's text drifts from `Page::text_with` | One tee, one `TextDevice`, the facade's own steps after it; FT-18.8's test holds the two equal |
