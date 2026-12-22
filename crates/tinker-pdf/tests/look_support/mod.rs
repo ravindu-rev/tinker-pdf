@@ -272,6 +272,40 @@ impl Look {
         out
     }
 
+    /// Reads every pixel of the page that no edge goes through or near against
+    /// `shown`, which has a point's colour, or `None` where a test does not say what
+    /// is there. How many were paper, and how many were not.
+    pub fn shows(&self, shown: impl Fn(Point) -> Option<[f64; 3]>, what: &str) -> [usize; 2] {
+        let pixels = self.pixels([0.0, 0.0, f64::INFINITY, f64::INFINITY]);
+        let wanted: Vec<_> = pixels.iter().map(|(at, _)| shown(*at)).collect();
+        let across = self.bitmap.width as usize;
+        let mut read = [0usize; 2];
+        for (index, &(at, got)) in pixels.iter().enumerate() {
+            // An edge is somewhere between two pixels that are not to be the same.
+            let is_clear = [across + 1, across, across - 1, 1].iter().all(|by| {
+                let beside = [index.checked_sub(*by), index.checked_add(*by)];
+                let mut beside = beside.iter().flatten().filter_map(|at| wanted.get(*at));
+                beside.all(|want| *want == wanted[index])
+            });
+            let Some(want) = wanted[index].filter(|_| is_clear) else {
+                continue;
+            };
+            // A corner can end between them, and not between many more points.
+            let is_clear = || {
+                let far = |step: i32| 0.02 * f64::from(step);
+                (-10..=10)
+                    .flat_map(|x| (-10..=10).map(move |y| (far(x), far(y))))
+                    .all(|(x, y)| shown((at.0 + x, at.1 + y)) == Some(want))
+            };
+            assert!(
+                near(got, bytes(want), 1) || !is_clear(),
+                "{what}: {at:?} is {got:?}, and it is {want:?}"
+            );
+            read[usize::from(want != [1.0; 3])] += 1;
+        }
+        read
+    }
+
     /// The box of default user space the pixels of `within` that are not
     /// `ground` cover, or `None` when there are none.
     pub fn drawn_in(&self, within: [f64; 4], ground: [u8; 3]) -> Option<[f64; 4]> {
@@ -289,6 +323,81 @@ impl Look {
                 ]
             })
     }
+}
+
+/// A point of default user space.
+pub type Point = (f64, f64);
+
+/// How far each character of `/Cv` moves the pen, in ems, and its `A`: a wedge that
+/// stands on the baseline and is solid towards its lower left.
+pub const ADVANCE: f64 = 0.64;
+pub const WEDGE: (f64, f64) = (0.56, 0.70);
+
+/// Whether a point, in ems from the pen, is in the wedge: under the curve from its
+/// foot's right end to its top, a quadratic by way of its upper right.
+pub fn in_wedge((x, y): Point) -> bool {
+    let (x, y) = (x / WEDGE.0, y / WEDGE.1);
+    x >= 0.0 && y >= 0.0 && x <= 1.0 && y <= 1.0 && (1.0 - x).sqrt() + (1.0 - y).sqrt() >= 1.0
+}
+
+/// A stroke from a point as far as a length along a unit vector, cut square at its
+/// ends.
+pub struct Stroke {
+    from: Point,
+    along: Point,
+    length: f64,
+}
+
+impl Stroke {
+    pub fn between(a: Point, b: Point) -> Self {
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let length = dx.hypot(dy);
+        Self {
+            from: a,
+            along: (dx / length, dy / length),
+            length,
+        }
+    }
+
+    /// How far along the stroke's middle a point is, and how far to the right of it.
+    pub fn place(&self, at: Point) -> (f64, f64) {
+        let (x, y) = (at.0 - self.from.0, at.1 - self.from.1);
+        (
+            x * self.along.0 + y * self.along.1,
+            x * self.along.1 - y * self.along.0,
+        )
+    }
+
+    /// Whether a point is in the stroke, `half` of whose width is given.
+    pub fn has(&self, at: Point, half: f64) -> bool {
+        let (far, off) = self.place(at);
+        off.abs() <= half && (0.0..=self.length).contains(&far)
+    }
+}
+
+/// Whether a point is in the stroke along `points`, `half` of whose width is given:
+/// square at its ends, and mitred where it turns.
+pub fn along(points: &[Point], at: Point, half: f64) -> bool {
+    let strokes: Vec<Stroke> = points
+        .windows(2)
+        .map(|ends| Stroke::between(ends[0], ends[1]))
+        .collect();
+    let turns = |pair: &[Stroke]| {
+        let ((past, off), (before, across)) = (pair[0].place(at), pair[1].place(at));
+        past >= pair[0].length && before <= 0.0 && off.abs() <= half && across.abs() <= half
+    };
+    strokes.iter().any(|stroke| stroke.has(at, half)) || strokes.windows(2).any(turns)
+}
+
+/// How far a point is outside the convex shape with these corners: past the side it is
+/// the most past, and so less than nothing within it.
+pub fn outside(corners: &[Point], at: Point) -> f64 {
+    let next = corners.iter().cycle().skip(1);
+    let sides = corners.iter().zip(next);
+    let turn: f64 = sides.clone().map(|(a, b)| a.0 * b.1 - b.0 * a.1).sum();
+    sides
+        .map(|(a, b)| Stroke::between(*a, *b).place(at).1 * turn.signum())
+        .fold(f64::NEG_INFINITY, f64::max)
 }
 
 /// Blank paper.

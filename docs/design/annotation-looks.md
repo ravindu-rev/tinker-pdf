@@ -27,7 +27,8 @@ document (H-66).
   12.5.6.18, 13.6.2, ISO 32000-2 13.7.2).
 - **Borders**: the cloudy effect, the beveled, inset and underline styles, and
   a `/Border`'s rounded corners (12.5.2, 12.5.4).
-- **A line's caption** (12.5.6.7).
+- **A line's caption** (12.5.6.7), and a free text's callout and its typewriter
+  (12.5.6.6).
 
 ## Non-goals
 
@@ -160,6 +161,22 @@ that does. Where a reader taking the codes in the order they are drawn would hav
 something other than the line — it reads from the right, it holds a soft hyphen, a
 character is drawn as another — the line is marked content whose `/ActualText` is
 the line (14.9.4).
+
+## Free text
+
+A text box is what its dictionary states (12.5.6.6): its border, its ground, and its
+text in the box. Two of the intents `/IT` can name (Table 174) make it something else.
+
+**A callout** (`FreeTextCallout`) has a line too, `/CL`'s, from the point it is about
+to the box, drawn as the border is: at its width and dash, in the text's colour. At the
+point is the ending `/LE` names, as large as a line's and filled with `/IC`. A callout
+whose border has no width has no line.
+
+**A typewriter's text** (`FreeTextTypeWriter`, which files spell `FreeTextTypewriter`
+too) is typed on the page, with nothing round it: the text alone, where a box with no
+border has it. An annotation that says nothing of a border has one a unit wide
+(12.5.2), and this one has a border only where a `/BS` or a `/Border` is there to ask
+for it. Its ground is `/C`, where it has one, and no `/CL` is drawn.
 
 ## Rubber stamps
 

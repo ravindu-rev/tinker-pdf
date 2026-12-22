@@ -20,6 +20,9 @@ use super::Look;
 /// and, for `/IT /FreeTextCallout`, the `/CL` callout line with its `/LE`
 /// ending at the point it calls out.
 ///
+/// Under `/IT /FreeTextTypeWriter` it is its text and no more: a border only where
+/// `/BS` or `/Border` states one, and no callout.
+///
 /// ISO 32000-1 names no colour for the border; it and the callout are
 /// stroked in the text's colour, `/C` being 12.5.2's "background of the
 /// annotation's icon" — which a free text annotation's box is — and an
@@ -59,8 +62,16 @@ pub(super) fn free_text(
     // malformed declines the whole appearance (`Malformed`).
     let around = drawn_rect(doc, annotation, rect).ok()?;
     let quadding = Quadding::of(doc, annotation).ok()?;
-    let callout = callout_of(doc, annotation).ok()?;
-    let border = Border::of(doc, annotation).ok()?;
+    let intent = Intent::of(doc, annotation).ok()?;
+    let callout = match intent {
+        Intent::Callout => callout_of(doc, annotation).ok()?,
+        Intent::Box | Intent::Typewriter => None,
+    };
+    let border = match intent {
+        Intent::Typewriter => Border::stated(doc, annotation),
+        Intent::Box | Intent::Callout => Border::of(doc, annotation),
+    }
+    .ok()?;
     let paint = Paint {
         stroke: Some(da.color),
         fill: color_of(doc, annotation, b"C").ok()?,
@@ -134,17 +145,38 @@ pub(super) fn free_text(
     face.finish(look)
 }
 
-/// A free text callout (12.5.6.6 Table 174 `/CL`): two or three points from
-/// the point called out to the box, and `/LE`'s ending at the first. Table
-/// 174 makes `/CL` meaningful only under `/IT /FreeTextCallout`, and it is
-/// read only then; `Ok(None)` when the intent is another or `/CL` is absent.
-///
-/// [`Malformed`]: an `/IT` that is not a name, a `/CL` that is not four or
-/// six finite numbers, and an `/LE` that is not a name Table 176 lists.
-pub(super) fn callout_of(doc: &dyn Resolve, annotation: &Dict) -> Entry<(Vec<Point>, Ending)> {
-    if name_of(doc, annotation, b"IT")?.as_deref() != Some(b"FreeTextCallout".as_slice()) {
-        return Ok(None);
+/// What a free text annotation is for, its `/IT` (Table 174).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Intent {
+    /// `FreeText`, a text box, which is what one with no intent is and one whose
+    /// intent the table does not list.
+    Box,
+    /// `FreeTextCallout`: a text box and a line from it to what it is about.
+    Callout,
+    /// `FreeTextTypeWriter`: "a click-to-type or typewriter object and no callout
+    /// line is drawn". Files spell it `FreeTextTypewriter` too.
+    Typewriter,
+}
+
+impl Intent {
+    /// [`Malformed`]: an `/IT` that is not a name.
+    fn of(doc: &dyn Resolve, annotation: &Dict) -> Result<Self, Malformed> {
+        Ok(match name_of(doc, annotation, b"IT")?.as_deref() {
+            Some(b"FreeTextCallout") => Self::Callout,
+            Some(b"FreeTextTypeWriter" | b"FreeTextTypewriter") => Self::Typewriter,
+            _ => Self::Box,
+        })
     }
+}
+
+/// A free text callout (12.5.6.6 Table 174 `/CL`): two or three points from
+/// the point called out to the box, and `/LE`'s ending at the first; `Ok(None)`
+/// when `/CL` is absent. Table 174 makes the two meaningful only under `/IT
+/// /FreeTextCallout`, and they are read only then.
+///
+/// [`Malformed`]: a `/CL` that is not four or six finite numbers, and an `/LE`
+/// that is not a name Table 176 lists.
+fn callout_of(doc: &dyn Resolve, annotation: &Dict) -> Entry<(Vec<Point>, Ending)> {
     let Some(numbers) = numbers_of(doc, annotation, b"CL")? else {
         return Ok(None);
     };
@@ -161,13 +193,7 @@ pub(super) fn callout_of(doc: &dyn Resolve, annotation: &Dict) -> Entry<(Vec<Poi
 /// Strokes a callout's points as the border is stroked, and draws its
 /// ending, filled with `paint`'s fill, at the first. A callout whose points
 /// all coincide has no direction to draw in, and draws nothing.
-pub(super) fn draw_callout(
-    points: &[Point],
-    kind: Ending,
-    paint: &Paint,
-    dashed: bool,
-    out: &mut Vec<u8>,
-) {
+fn draw_callout(points: &[Point], kind: Ending, paint: &Paint, dashed: bool, out: &mut Vec<u8>) {
     let (Some(&first), Some(start)) = (
         points.first(),
         points

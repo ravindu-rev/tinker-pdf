@@ -1325,6 +1325,43 @@ fn a_free_text_callout_is_drawn_only_for_that_intent() {
     assert!(!content("/IT /FreeTextTypeWriter").contains("10 10 m"));
 }
 
+/// **A typewriter's text is alone** (Table 174, and the design's look for it), its
+/// intent spelled as the table does and as files do: it is where a box with no border has
+/// it, with no line round it but one the dictionary states and no ground but `/C`, and
+/// it has no callout.
+#[test]
+fn a_typewriters_text_is_bare_unless_its_entries_say_otherwise() {
+    let doc = helvetica_form();
+    let content = |intent: &str, rest: &str| {
+        let annotation = format!(
+            "<< /Subtype /FreeText /Rect [10 10 110 60] /DA (/Helv 10 Tf 1 0 0 rg) \
+             /Contents (Hello) /IT /{intent} {rest} >>"
+        );
+        content_of(&doc, &annotation).expect("an appearance")
+    };
+    let bare = content("FreeText", "/BS << /W 0 >>");
+    let clip = "1 0 0 RG\nq\n12 12 96 46 re\nW n\nBT\n";
+    assert!(bare.starts_with(clip), "{bare}");
+    assert_ne!(content("FreeText", ""), bare, "a box has 12.5.4's line");
+    for intent in ["FreeTextTypeWriter", "FreeTextTypewriter"] {
+        assert_eq!(content(intent, ""), bare);
+        assert_eq!(content(intent, "/CL [10 10 50 40] /LE /Butt"), bare);
+        assert_eq!(
+            content(intent, "/C [1 1 0]"),
+            content("FreeText", "/C [1 1 0] /BS << /W 0 >>")
+        );
+        for stated in [
+            "/BS << /S /S >>",
+            "/BS << /W 2 >>",
+            "/BS << /W 1 /S /U >> /C [1 1 0]",
+            "/Border [0 0 1]",
+            "/Border [4 4 2 [3]]",
+        ] {
+            assert_eq!(content(intent, stated), content("FreeText", stated));
+        }
+    }
+}
+
 /// The codes a line shows in one font, by the name the font is selected by.
 pub(super) type InFont = (String, Vec<u8>);
 

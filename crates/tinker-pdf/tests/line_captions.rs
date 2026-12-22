@@ -7,92 +7,12 @@ mod look_support;
 mod render_support;
 mod written_support;
 
-use look_support::{bytes, edited, near, page_file, unlooked, Look, FIRST_OBJECT};
-
-type Point = (f64, f64);
+use look_support::{
+    edited, in_wedge, page_file, unlooked, Look, Point, Stroke, ADVANCE, FIRST_OBJECT,
+};
 
 /// The page these tests draw on.
 const SHEET: (f64, f64) = (130.0, 110.0);
-
-/// How far each character of the tests' face moves the pen, in ems, and its `A`: a
-/// wedge that stands on the baseline and is solid towards its lower left
-/// (`render_support::curvy_font`).
-const ADVANCE: f64 = 0.64;
-const WEDGE: (f64, f64) = (0.56, 0.70);
-
-/// Whether a point, in ems from the pen, is in the wedge: under the curve from its
-/// foot's right end to its top, a quadratic by way of its upper right.
-fn in_wedge((x, y): Point) -> bool {
-    let (x, y) = (x / WEDGE.0, y / WEDGE.1);
-    x >= 0.0 && y >= 0.0 && x <= 1.0 && y <= 1.0 && (1.0 - x).sqrt() + (1.0 - y).sqrt() >= 1.0
-}
-
-/// A stroke from a point as far as a length along a unit vector, cut square at its
-/// ends.
-struct Stroke {
-    from: Point,
-    along: Point,
-    length: f64,
-}
-
-impl Stroke {
-    fn between(a: Point, b: Point) -> Self {
-        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-        let length = dx.hypot(dy);
-        Self {
-            from: a,
-            along: (dx / length, dy / length),
-            length,
-        }
-    }
-
-    /// Whether a point is in the stroke, `half` of whose width is given.
-    fn has(&self, at: Point, half: f64) -> bool {
-        let (x, y) = (at.0 - self.from.0, at.1 - self.from.1);
-        let off = x * self.along.1 - y * self.along.0;
-        let far = x * self.along.0 + y * self.along.1;
-        off <= half && off >= -half && far >= 0.0 && far <= self.length
-    }
-}
-
-/// Reads every pixel of a look's page, `sheet` in size, that no edge goes through or
-/// near against `shown`, which has a point's colour, or `None` where this file does
-/// not say what is there. How many were paper, and how many were not.
-fn holds(
-    look: &Look,
-    sheet: Point,
-    shown: impl Fn(Point) -> Option<[f64; 3]>,
-    what: &str,
-) -> [usize; 2] {
-    let pixels = look.pixels([0.0, 0.0, sheet.0, sheet.1]);
-    let wanted: Vec<_> = pixels.iter().map(|(at, _)| shown(*at)).collect();
-    let across = (sheet.0 * Look::SCALE) as usize;
-    let mut read = [0usize; 2];
-    for (index, &(at, got)) in pixels.iter().enumerate() {
-        // An edge is somewhere between two pixels that are not to be the same.
-        let is_clear = [across + 1, across, across - 1, 1].iter().all(|by| {
-            let beside = [index.checked_sub(*by), index.checked_add(*by)];
-            let mut beside = beside.iter().flatten().filter_map(|at| wanted.get(*at));
-            beside.all(|want| *want == wanted[index])
-        });
-        let Some(want) = wanted[index].filter(|_| is_clear) else {
-            continue;
-        };
-        // A corner can end between them, and not between many more points.
-        let is_clear = || {
-            let far = |step: i32| 0.02 * f64::from(step);
-            (-10..=10)
-                .flat_map(|x| (-10..=10).map(move |y| (far(x), far(y))))
-                .all(|(x, y)| shown((at.0 + x, at.1 + y)) == Some(want))
-        };
-        assert!(
-            near(got, bytes(want), 1) || !is_clear(),
-            "{what}: {at:?} is {got:?}, and it is {want:?}"
-        );
-        read[usize::from(want != [1.0; 3])] += 1;
-    }
-    read
-}
 
 /// A line annotation, and what the design makes of it.
 #[derive(Clone)]
@@ -269,7 +189,7 @@ impl Line {
             let dict = unlooked(editor, FIRST_OBJECT);
             editor.add_annotation(0, dict).expect("it is added");
         }));
-        let read = holds(&look, SHEET, self.shown(), &entries);
+        let read = look.shows(self.shown(), &entries);
         assert!(read[0] > 100_000 && read[1] > 500, "{entries}: {read:?}");
     }
 }
@@ -460,7 +380,7 @@ fn the_carets_paragraph_symbol_is_drawn() {
                     [1.0; 3]
                 })
             };
-            let read = holds(&look, SHEET, shown, &annotation);
+            let read = look.shows(shown, &annotation);
             assert!(read[0] > 100_000 && read[1] > 500, "{annotation}: {read:?}");
         }
     }

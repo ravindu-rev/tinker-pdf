@@ -19,7 +19,10 @@ use std::sync::Arc;
 
 use embed_support::Face;
 use epub_support::typeface::{Face as Letters, Form, Joining};
-use look_support::{edited, form_file, stream_object, unlooked, Look, FIRST_OBJECT, WHITE};
+use look_support::{
+    along, edited, form_file, in_wedge, outside, stream_object, unlooked, Look, Point, ADVANCE,
+    FIRST_OBJECT, WHITE,
+};
 use render_support::{symbol_box, symbol_face, symbol_glyph, to_unicode_body};
 use tinker_pdf::{Document, FontMetrics, SimpleFontProvider};
 use tinker_pdf_font::{Cff, Sfnt};
@@ -790,5 +793,262 @@ fn the_files_the_cases_edit_are_sound() {
             format!("/F1 {FIRST_OBJECT} 0 R")
         };
         authored(case.what, &form_file(SHEET, &fonts, "", &case.objects)[..]);
+    }
+}
+
+/// A free text of `A`s in the tests' face, and what 12.5.6.6 and the design make of it:
+/// its box is `/Rect` less `/RD`, [`Note::BOX`].
+#[derive(Clone)]
+struct Note {
+    /// `/IT`.
+    intent: &'static str,
+    /// The entries of its border, and the width they give it.
+    border: (&'static str, f64),
+    /// `/C`.
+    ground: Option<[f64; 3]>,
+    /// `/Contents`, and how many letters each line of it has.
+    text: (&'static str, &'static [usize]),
+    /// `/Q`.
+    quadding: u8,
+    /// `/CL`, `/LE` and `/IC`.
+    callout: Vec<Point>,
+    ending: &'static str,
+    interior: Option<[f64; 3]>,
+}
+
+impl Note {
+    const SHEET: Point = (130.0, 110.0);
+    const BOX: [f64; 4] = [55.0, 50.0, 121.0, 103.0];
+    const SIZE: f64 = 12.0;
+    const INK: [f64; 3] = [0.1, 0.3, 0.7];
+
+    fn of(intent: &'static str) -> Self {
+        Self {
+            intent,
+            border: ("/BS << /W 2 >>", 2.0),
+            ground: None,
+            text: ("AAAAAA\\nA\\nAAA", &[6, 1, 3]),
+            quadding: 0,
+            callout: Vec::new(),
+            ending: "None",
+            interior: None,
+        }
+    }
+
+    fn entries(&self) -> String {
+        let colour = |key: &str, colour: Option<[f64; 3]>| {
+            colour.map_or(String::new(), |[r, g, b]| format!("/{key} [{r} {g} {b}]"))
+        };
+        let callout = if self.callout.is_empty() {
+            String::new()
+        } else {
+            let points: Vec<String> = self
+                .callout
+                .iter()
+                .map(|(x, y)| format!("{x} {y}"))
+                .collect();
+            format!("/CL [{}] /LE /{}", points.join(" "), self.ending)
+        };
+        let [r, g, b] = Self::INK;
+        format!(
+            "/IT /{} {} {} /DA (/Cv {} Tf {r} {g} {b} rg) /Contents ({}) /Q {} {callout} {}",
+            self.intent,
+            self.border.0,
+            colour("C", self.ground),
+            Self::SIZE,
+            self.text.0,
+            self.quadding,
+            colour("IC", self.interior),
+        )
+    }
+
+    /// Whether a point is on the line of the ending at the callout's first point, and
+    /// whether it is in what is filled of it. Table 176 has the shapes, and each is
+    /// six times the line's width across, and no less than six units.
+    fn ending_at(&self, at: Point) -> (bool, bool) {
+        let (line, half) = (self.border.1 / 2.0, 3.0 * self.border.1.max(1.0));
+        let (start, next) = (self.callout[0], self.callout[1]);
+        let length = (next.0 - start.0).hypot(next.1 - start.1);
+        // Along the callout, and across it a quarter turn counter-clockwise.
+        let u = ((next.0 - start.0) / length, (next.1 - start.1) / length);
+        let point = |ahead: f64, aside: f64| {
+            (
+                start.0 + half * (ahead * u.0 - aside * u.1),
+                start.1 + half * (ahead * u.1 + aside * u.0),
+            )
+        };
+        let closed = |corners: &[Point]| {
+            let out = outside(corners, at);
+            (out.abs() <= line, out <= 0.0)
+        };
+        let open = |points: &[Point]| (along(points, at, line), false);
+        // An arrowhead has sides twice as long as its foot is from the point, cut at
+        // thirty degrees to the line.
+        let spread = 2.0 * 30f64.to_radians().tan();
+        match self.ending {
+            "None" => (false, false),
+            "Square" => closed(&[
+                point(1.0, 1.0),
+                point(1.0, -1.0),
+                point(-1.0, -1.0),
+                point(-1.0, 1.0),
+            ]),
+            "Diamond" => closed(&[
+                point(1.0, 0.0),
+                point(0.0, 1.0),
+                point(-1.0, 0.0),
+                point(0.0, -1.0),
+            ]),
+            "Circle" => {
+                let out = (at.0 - start.0).hypot(at.1 - start.1) - half;
+                (out.abs() <= line, out <= 0.0)
+            }
+            "OpenArrow" => open(&[point(2.0, spread), start, point(2.0, -spread)]),
+            "ClosedArrow" => closed(&[point(2.0, spread), start, point(2.0, -spread)]),
+            "ROpenArrow" => open(&[point(-2.0, spread), start, point(-2.0, -spread)]),
+            "RClosedArrow" => closed(&[point(-2.0, spread), start, point(-2.0, -spread)]),
+            "Butt" => open(&[point(0.0, 1.0), point(0.0, -1.0)]),
+            "Slash" => {
+                // Thirty degrees clockwise of the line's perpendicular.
+                let (sin, cos) = 30f64.to_radians().sin_cos();
+                open(&[point(sin, cos), point(-sin, -cos)])
+            }
+            other => panic!("Table 176 has no {other}"),
+        }
+    }
+
+    /// What the page shows at each point, or `None` where two lines are over each other,
+    /// whose edges are drawn one at a time.
+    fn shown(&self, at: Point) -> Option<[f64; 3]> {
+        let width = self.border.1;
+        let [x0, y0, x1, y1] = Self::BOX;
+        let within =
+            |by: f64| (x0 + by..=x1 - by).contains(&at.0) && (y0 + by..=y1 - by).contains(&at.1);
+        let mut lines = vec![within(0.0) && !within(width)];
+        if self.intent == "FreeTextCallout" {
+            let (is_line, is_in) = self.ending_at(at);
+            let filled = self.interior.filter(|_| is_in && !is_line);
+            if filled.is_some() {
+                return filled;
+            }
+            lines.extend([is_line, along(&self.callout, at, width / 2.0)]);
+        }
+        match lines.iter().filter(|is_on| **is_on).count() {
+            0 if !within(0.0) => return Some([1.0; 3]),
+            0 => {}
+            1 => return Some(Self::INK),
+            _ => return None,
+        }
+
+        // The text is two units in from the border.
+        let edge = width + 2.0;
+        let room = x1 - x0 - 2.0 * edge;
+        let em = Self::SIZE;
+        for (row, &letters) in self.text.1.iter().enumerate() {
+            let baseline = y1 - edge - (0.85 + 1.15 * row as f64) * em;
+            let left = room - letters as f64 * ADVANCE * em;
+            let from = x0 + edge + left * f64::from(self.quadding) / 2.0;
+            let cell = ((at.0 - from) / (ADVANCE * em)).floor();
+            let pen = from + cell * ADVANCE * em;
+            let is_letter = cell >= 0.0 && cell < letters as f64;
+            if is_letter && in_wedge(((at.0 - pen) / em, (at.1 - baseline) / em)) {
+                return Some(Self::INK);
+            }
+        }
+        Some(self.ground.unwrap_or([1.0; 3]))
+    }
+
+    /// Draws it on a page of its own and reads every pixel that no edge goes near.
+    fn is_drawn(&self) {
+        let entries = self.entries();
+        let annotation = format!(
+            "<< /Type /Annot /Subtype /FreeText /Rect [5 5 125 105] /RD [50 2 4 45] \
+             {entries} >>"
+        );
+        let look = Look::alone(Self::SHEET, &[], &annotation);
+        let read = look.shows(|at| self.shown(at), &entries);
+        assert!(read[0] > 100_000 && read[1] > 500, "{entries}: {read:?}");
+    }
+}
+
+/// **Callouts, quadding and the typewriter's intent** (12.5.6.6 Table 174): a callout's
+/// line runs from the point it is about, by way of its knee where it has one, to where it
+/// says, as wide as the border, with each of Table 176's endings at that point; each of
+/// `/Q`'s three has every line of the text at the left, in the middle or at the right of
+/// the box, whatever the lines are long; and what is typed on the page is its letters
+/// and nothing else, unless its dictionary has a border or a ground. Every pixel of each
+/// page is held to what this file works out from the entries.
+#[test]
+fn callouts_quadding_and_typewriter() {
+    let knee = vec![(20.0, 22.0), (32.0, 78.0), (55.0, 78.0)];
+    let straight = vec![(24.0, 26.0), (55.0, 60.0)];
+    let filled = Some([1.0, 0.8, 0.2]);
+    for (ending, callout, interior, border) in [
+        ("None", &knee, filled, ("/BS << /W 3 >>", 3.0)),
+        ("Square", &knee, filled, ("/BS << /W 1 >>", 1.0)),
+        ("Circle", &straight, filled, ("/Border [0 0 2]", 2.0)),
+        ("Diamond", &knee, None, ("", 1.0)),
+        ("OpenArrow", &straight, filled, ("/BS << /W 2 >>", 2.0)),
+        ("ClosedArrow", &knee, filled, ("/BS << /W 2 >>", 2.0)),
+        ("ROpenArrow", &knee, None, ("/BS << /W 2 >>", 2.0)),
+        ("RClosedArrow", &straight, None, ("/BS << /W 1.5 >>", 1.5)),
+        ("Butt", &straight, filled, ("/BS << /W 2 >>", 2.0)),
+        ("Slash", &knee, None, ("/BS << /W 2 >>", 2.0)),
+    ] {
+        Note {
+            callout: callout.clone(),
+            ending,
+            interior,
+            border,
+            ..Note::of("FreeTextCallout")
+        }
+        .is_drawn();
+    }
+
+    // Lines the box is too narrow for two of, nine letters being more than its 58
+    // units, and lines the text says.
+    let wrapped = ("AAAAA AAAA AAAAAA", &[5, 4, 6][..]);
+    for (quadding, text) in [
+        (0, wrapped),
+        (1, wrapped),
+        (2, wrapped),
+        (1, Note::of("FreeText").text),
+        (2, Note::of("FreeText").text),
+    ] {
+        Note {
+            quadding,
+            text,
+            ..Note::of("FreeText")
+        }
+        .is_drawn();
+    }
+
+    // Typed on the page: the callout its entries ask for is not drawn, and a border and
+    // a ground are where they do.
+    let bare = Note {
+        border: ("", 0.0),
+        callout: knee.clone(),
+        ending: "ClosedArrow",
+        interior: filled,
+        ..Note::of("FreeTextTypeWriter")
+    };
+    for note in [
+        bare.clone(),
+        Note {
+            intent: "FreeTextTypewriter",
+            quadding: 1,
+            ..bare.clone()
+        },
+        Note {
+            ground: Some([0.9, 0.95, 0.8]),
+            quadding: 2,
+            ..bare.clone()
+        },
+        Note {
+            border: ("/Border [0 0 1.5]", 1.5),
+            ..bare
+        },
+    ] {
+        note.is_drawn();
     }
 }

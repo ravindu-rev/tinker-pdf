@@ -1526,7 +1526,10 @@ delimiter ends a name, and a string that needs any leniency to lex — an
 exponent, an unterminated string, a stray delimiter — is not read, and the
 annotation is given no appearance. Under `/IT /FreeTextCallout`,
 Table 174's `/CL` callout is stroked as the border is, from the point it
-calls out to the box, with `/LE`'s ending at that point. Every
+calls out to the box, with `/LE`'s ending, filled with `/IC`, at that point; and
+under `/IT /FreeTextTypeWriter`, or `/FreeTextTypewriter` as files also spell it,
+the text is bare, with a border only where `/BS` or `/Border` states one and no
+callout ([Free text](../design/annotation-looks.md#free-text)). Every
 synthesised appearance carries 12.5.6.2's `/CA` (and ISO 32000-2's `/ca` for
 what is filled) as the `ExtGState` it selects, since a renderer reads
 opacity from the content and not from the annotation.
@@ -2559,7 +2562,11 @@ password that opens it.
   with a glyph their encoding has no byte for, a glyph an embedded font lacks,
   Hebrew, a letter and its mark, a symbolic font, a Type 3 font, and fonts the `/DR`
   lacks; its neighbours do the same for joined letters, a column, and characters
-  only Symbol, ZapfDingbats or a region's font has.
+  only Symbol, ZapfDingbats or a region's font has. And
+  `callouts_quadding_and_typewriter` works out from the entries what is at each point
+  of a page: a callout's line by way of its knee with each of Table 176's endings, the
+  lines of a text at each of `/Q`'s three places, and a typewriter's text with and
+  without a border and a ground of its own.
 - `crates/tinker-pdf/tests/appearance_synthesis.rs` — one fixture per
   subtype, its annotation written as PDF text with no `/AP`: added through
   the editor, saved, reopened through the facade and rendered, and the page

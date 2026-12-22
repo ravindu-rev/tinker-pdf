@@ -20,18 +20,6 @@ rows. Form JavaScript has its own tier, next.
 | --- | --- | --- | --- | --- | --- |
 | AN-01.2 | measure | Hold the per-family counts as floors in the census, and record them in the roadmap row's place in the feature doc. | `crates/tinker-pdf/tests/annotation_census.rs`, `docs/features/editing.md` | The census fails when a family's count falls below its committed floor and passes at AN-01.1's figures; the feature doc quotes them with the run. | MS-13.5b |
 
-## AN-03 — Free text completeness
-
-**Free text completeness**: a composite `/DA` font; callout lines (`/CL`, `/LE`), quadding, the typewriter intent
-
-**Exit criterion.** a free text annotation in a composite `/DA` font given an `/AP` whose text renders where its layout puts it; fixtures per case render and extract as written
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| AN-03.2 | build | Callout lines (`/CL` with `/LE`), quadding (`/Q`) and the typewriter intent. | `crates/tinker-pdf-cos/src/appearance.rs`, `crates/tinker-pdf/tests/free_text.rs` (new) | `callouts_quadding_and_typewriter`: the callout's geometry and line ending, each quadding's text position, and the typewriter's bare look equal what the test computes. | AN-03.1 |
-
 ## AN-06 — Annotation editing, complete
 
 **Annotation editing, complete**: create every markup subtype with every property; vertices, ink strokes and quad points added and cleared; line endings; intents; popups and open state; reply (`/IRT`, `/RT`) set and replies deleted; rotation, optional content and blend; an update cycle that regenerates stale appearances; appearances set from a display list; rollover and down states; synthesised appearances kept out of the file until saved; links updated and deleted

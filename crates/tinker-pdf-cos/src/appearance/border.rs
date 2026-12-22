@@ -48,6 +48,20 @@ impl Border {
         })
     }
 
+    /// The border `/BS` or `/Border` gives, and no line with neither.
+    pub(super) fn stated(doc: &dyn Resolve, annotation: &Dict) -> Result<Self, Malformed> {
+        let is_absent = |key: &[u8]| doc.resolve_key(annotation, doc.intern(key)).is_null();
+        let border = Self::of(doc, annotation)?;
+        Ok(if is_absent(b"BS") && is_absent(b"Border") {
+            Self {
+                width: 0.0,
+                ..border
+            }
+        } else {
+            border
+        })
+    }
+
     /// The border as a cloud has it, which honours the width and the dash
     /// (Table 167) and has no corners to round and no band.
     pub(super) fn of_a_cloud(self) -> Self {
