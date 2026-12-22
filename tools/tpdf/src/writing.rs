@@ -1,6 +1,7 @@
 //! The write half: `merge`, `split`, `rotate`, `encrypt`, `decrypt`,
-//! `attach`, `stamp`, `sanitise` and `header-footer` — the commands that write
-//! a document out again. The last is in a module of its own, [`furniture`].
+//! `attach`, `stamp`, `sanitise`, `header-footer` and `bates` — the commands
+//! that write a document out again. The last two are in a module of their own,
+//! [`furniture`].
 //!
 //! Each is a wrapper over the facade (ruling 11): what a command decides,
 //! the facade decides, the two refusals about an encrypted input included
@@ -87,7 +88,7 @@ use tinker_pdf::{
 use crate::{open, Options, Reads};
 
 mod furniture;
-pub(crate) use furniture::{header_footer, Furniture};
+pub(crate) use furniture::{bates, header_footer, Furniture};
 
 /// Where `encrypt` reads its 48 bytes of randomness when `--entropy` names
 /// no file: the operating system's own source.
@@ -976,7 +977,8 @@ fn plural(count: usize, one: &str, many: &str) -> String {
 mod tests {
     use super::*;
     use crate::written_support::{authored, rewritten, Handed, Key, Locked};
-    use tinker_pdf::pagination::{HeaderFooter, PageSet, Parity, Tokens};
+    use tinker_pdf::bates::BatesNumbering;
+    use tinker_pdf::pagination::{BatesCounter, HeaderFooter, PageSet, Parity, Tokens};
     use tinker_pdf::typeset::{TextFont, TextStyle};
     use tinker_pdf::{
         AuthLevel, Date, Dict, DocumentBuilder, ImageData, ObjRef, Object, PdfString,
@@ -2243,6 +2245,7 @@ mod tests {
             (stamp(&bare), "stamp needs --stamp FILE"),
             (sanitise(&bare), "sanitise needs --out FILE"),
             (header_footer(&bare), "header-footer needs --out FILE"),
+            (bates(&bare), "bates needs --out DIR"),
         ] {
             assert_eq!(refused.err().as_deref(), Some(why));
         }
@@ -2829,6 +2832,191 @@ mod tests {
                 )),
                 "{given:?}"
             );
+        }
+    }
+
+    /// **`bates` is the facade's own, file after file**: what it writes over
+    /// the committed files is what one numbering gives them through the
+    /// facade, to the byte; it says what each file got and what is next; and
+    /// `--remove` leaves every page as it looked.
+    #[test]
+    fn bates_does_what_the_facade_does() {
+        let dir = scratch("bates");
+        let font = write(&dir, "face.ttf", &face());
+        let style = TextStyle::new(&TextFont::new(face()).expect("a face"), 8.0);
+        let sources = FURNISHED.map(fixture);
+        let files: Vec<&str> = sources.iter().map(String::as_str).collect();
+        let day = Date {
+            year: 2026,
+            month: 3,
+            day: 9,
+            ..Date::default()
+        };
+        let counter = BatesCounter {
+            prefix: "ACME ".to_string(),
+            suffix: "-C".to_string(),
+            digits: 4,
+            start: 97,
+        };
+        // With no text the number is alone at the right of the foot, and with
+        // one it is where the texts have it.
+        let texts = ["--header-left", "{file}", "--footer-center", "No {bates}"];
+        for (given, has) in [(&[][..], false), (&texts, true)] {
+            let out = format!("{dir}/numbered-{has}");
+            let counted = ["--prefix", "ACME ", "--suffix", "-C", "--digits", "4"];
+            let set = ["--from", "97", "--font", &font, "--size", "8"];
+            let to = ["--date", "2026-03-09", "--out", &out];
+            let lines = bates(&parse(&[&files, given, &counted, &set, &to].concat()));
+            let lines = lines.expect("they are numbered");
+
+            let mut numbering = BatesNumbering::new(counter.clone(), day);
+            if has {
+                numbering.texts.footer.right = String::new();
+                numbering.texts.footer.center = "No {bates}".to_string();
+                numbering.texts.header.left = "{file}".to_string();
+            }
+            let mut said = Vec::new();
+            for (name, source) in FURNISHED.iter().zip(&files) {
+                let original = reopen(source, None);
+                let count = original.page_count();
+                numbering.texts.tokens.file = Some((*name).to_string());
+                let mut editor = original.editor();
+                let range = numbering.number(&mut editor, &style).expect("numbered");
+                said.push(match count {
+                    1 => format!("  {source}: {} on 1 page", range.first),
+                    _ => format!(
+                        "  {source}: {} to {} on {count} pages",
+                        range.first, range.last
+                    ),
+                });
+                let made = format!("{out}/{name}");
+                let bytes = std::fs::read(&made).expect("it is written");
+                assert!(bytes == facade(&mut editor), "{name}");
+                held("a numbered file", (source, None), &made, None);
+                assert_ne!(pictures(&reopen(&made, None)), pictures(&original));
+            }
+            let next = numbering.counter;
+            said.push(format!(
+                "  the next number is ACME {:04}-C, --from {}",
+                next.start, next.start
+            ));
+            let of = |line: &&String| line.contains("ACME ");
+            assert_eq!(
+                lines.iter().filter(of).collect::<Vec<_>>(),
+                said.iter().collect::<Vec<_>>()
+            );
+
+            let numbered = FURNISHED.map(|name| format!("{out}/{name}"));
+            let numbered: Vec<&str> = numbered.iter().map(String::as_str).collect();
+            let back = format!("{dir}/restored-{has}");
+            bates(&parse(
+                &[&numbered[..], &["--remove", "--out", &back]].concat(),
+            ))
+            .expect("they are taken off");
+            for (name, source) in FURNISHED.iter().zip(&files) {
+                let restored = format!("{back}/{name}");
+                held(
+                    "a restored file",
+                    (&format!("{out}/{name}"), None),
+                    &restored,
+                    None,
+                );
+                let restored = reopen(&restored, None);
+                assert_eq!(pictures(&restored), pictures(&reopen(source, None)));
+                assert!(BatesNumbering::recorded(&restored.editor()).is_empty());
+            }
+        }
+    }
+
+    /// `bates` writes no file where one is not to be numbered, and says how far
+    /// it came where one cannot be written.
+    #[test]
+    fn bates_refuses_a_set_it_cannot_number() {
+        let dir = scratch("bates-refused");
+        let font = write(&dir, "face.ttf", &face());
+        let one = write(&dir, "one.pdf", &pages_saying(&["One"]));
+        let two = write(&dir, "two.pdf", &pages_saying(&["One", "Two"]));
+        let none = write(&dir, "none.pdf", b"no document");
+        std::fs::create_dir_all(format!("{dir}/other")).expect("a directory");
+        let same = write(&format!("{dir}/other"), "ONE.pdf", &pages_saying(&["One"]));
+        let out = format!("{dir}/out");
+        let set = ["--font", &font, "--size", "8"];
+        for (files, given, why) in [
+            (&[&one, &two][..], &[][..], "bates needs --font FILE"),
+            (&[&one, &none], &set, &format!("{none}: ")),
+            (
+                &[&two, &one],
+                &[&set[..], &["--pages", "2"]].concat(),
+                &format!("{one} has 1 page, so there is no page 2"),
+            ),
+            (
+                &[&one, &two, &same],
+                &set,
+                &format!(
+                    "{same}: another of the files is named ONE.pdf, and both would be written to \
+                     {out}/ONE.pdf"
+                ),
+            ),
+            (
+                &[&one],
+                &[&set[..], &["--footer-left", "{page}"]].concat(),
+                &format!("{one}: none of the texts has a `{{bates}}`"),
+            ),
+            (
+                &[&one],
+                &[&set[..], &["--update"]].concat(),
+                "bates takes no --update",
+            ),
+            (
+                &[&one],
+                &["--remove", "--from", "9"],
+                "bates takes no --from",
+            ),
+            (
+                &[&two, &one],
+                &["--remove"],
+                &format!("{two} has no Bates number"),
+            ),
+        ] {
+            let files: Vec<&str> = files.iter().map(|file| file.as_str()).collect();
+            let args = [&files[..], given, &["--out", &out]].concat();
+            let refused = bates(&parse(&args)).err().unwrap_or_default();
+            assert!(refused.starts_with(why), "{args:?}: {refused}");
+            assert!(!Path::new(&out).exists(), "{args:?}: nothing was written");
+        }
+        let args = [&[one.as_str()], &set[..], &["--out", &dir]].concat();
+        assert_eq!(
+            bates(&parse(&args)).err(),
+            Some(format!(
+                "{one} is in {dir} itself, and would be written over"
+            ))
+        );
+
+        // A directory stands where the last of three is to be written.
+        std::fs::create_dir_all(format!("{out}/other.pdf")).expect("a directory");
+        let other = write(&dir, "other.pdf", &pages_saying(&["One"]));
+        let args = [
+            &[&two, &one, &other].map(String::as_str),
+            &set[..],
+            &["--out", &out],
+        ];
+        let failed = bates(&parse(&args.concat())).err().unwrap_or_default();
+        assert!(
+            failed.starts_with(&format!("writing {out}/other.pdf")),
+            "{failed}"
+        );
+        let came = format!(
+            "; the 2 files before it are written to {out}, and the numbers go on with --from 4"
+        );
+        assert!(failed.ends_with(&came), "{failed}");
+        assert_eq!(reopen(&format!("{out}/two.pdf"), None).page_count(), 2);
+        for (flag, value, what) in [
+            ("--digits", "300", "a number of digits"),
+            ("--from", "-1", "a Bates number"),
+        ] {
+            let args = strings(&[one.as_str(), flag, value]);
+            let why = format!("`{flag} {value}` is not {what}");
+            assert_eq!(Options::parse(&args).err(), Some(why));
         }
     }
 

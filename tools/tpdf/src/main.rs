@@ -5,10 +5,10 @@
 //! failure; it is the thing a corpus runner invokes, so every capability the
 //! runner needs has to be reachable from here; and its write half (`writing`)
 //! is how a person merges, splits, rotates, encrypts, decrypts, attaches to,
-//! stamps, sanitises and puts headers and footers on a document without
-//! writing Rust either — each a wrapper over the facade (ruling 11), with the
-//! two refusals of its own that `writing`'s documentation names and the facade
-//! does not make yet — and
+//! stamps, sanitises and puts headers, footers and Bates numbers on a document
+//! without writing Rust either — each a wrapper over the facade (ruling 11),
+//! with the two refusals of its own that `writing`'s documentation names and
+//! the facade does not make yet — and
 //! `barcode` is how one makes a symbol.
 //!
 //! Argument parsing is hand-rolled along with everything else. It is a
@@ -96,6 +96,11 @@ writing (each writes a new file, and takes --font-policy and the image flags):
                            [--margins M] [--color RRGGBB] [--date DATE]
                            [--start N] [--page N | --pages RANGE]
                            [--odd | --even] [--update | --remove]
+  tpdf bates <a.pdf> <b.pdf>... --out DIR --font FILE --size N
+                           [--prefix TEXT] [--suffix TEXT] [--digits N]
+                           [--from N] [the other flags of header-footer]
+  tpdf bates <a.pdf> <b.pdf>... --out DIR --remove [--page N | --pages RANGE]
+                           [--odd | --even]
 
 making (a page the size of one symbol, from the symbology's data):
   tpdf barcode <symbology> <data>... --out FILE [--scale S] [--text SIZE]
@@ -288,9 +293,11 @@ writing options:
   --all        with sanitise, all four
   --header-left, --header-center, --header-right TEXT,
   --footer-left, --footer-center, --footer-right TEXT
-               with header-footer, what stands at the top and at the foot of
-               the pages. What differs from page to page is a token: {page},
-               {last}, {pages}, {label}, {date}, {file}, {file:stem}, and {{
+               with header-footer and bates, what stands at the top and at the
+               foot of the pages. What differs from page to page is a token:
+               {page}, {last}, {pages}, {label}, {date}, {file}, {file:stem},
+               with bates {bates}, the page's number, which is alone at the
+               right of the foot where none of these is given, and {{
                and }} for a brace. A number may have a format after a colon,
                {page:i}, {page:I}, {page:a}, {page:A} or {page:000}, and a
                date too, {date:D.M.YYYY hh:mm}; {file} is the name of the file
@@ -308,13 +315,20 @@ writing options:
   --date DATE  what {date} stands for, YYYY-MM-DD, or with a time after a T,
                hh:mm:ss (default the time it is, in UTC)
   --start N    the number of the first page (default its place in the file)
+  --prefix TEXT, --suffix TEXT
+               with bates, what stands before the digits and after them
+  --digits N   with bates, how many digits a number has at the least
+               (default 6)
+  --from N     with bates, the number of the first page (default 1). The
+               numbers run on through the files in the order they are given,
+               each of which is written to DIR under its own name
   --odd, --even
                the pages at odd or at even places alone
   --update     with header-footer, change what header-footer has put on the
                file in what is given, and in nothing else; with pages given,
                the headers and footers that are on none but those
-  --remove     with header-footer, take off what header-footer has put on the
-               file; with pages given, what is on none but those
+  --remove     with header-footer and bates, take off what that command has
+               put on the file; with pages given, what is on none but those
 
 barcode options:
   --scale S    what the bars' own dimensions are multiplied by (default 1, the
@@ -556,6 +570,7 @@ fn main() -> ExitCode {
         "stamp" => writing::print(&options, writing::stamp(&options)),
         "sanitise" => writing::print(&options, writing::sanitise(&options)),
         "header-footer" => writing::print(&options, writing::header_footer(&options)),
+        "bates" => writing::print(&options, writing::bates(&options)),
         other => Err(format!("unknown command `{other}`; try --help")),
     };
 
@@ -735,7 +750,8 @@ struct Options {
     /// `--jpeg-optimised`, with `--images jpeg`: Huffman tables of each image's
     /// own symbols.
     jpeg_optimised: bool,
-    /// The flags of `header-footer`: what is laid on a document's pages.
+    /// The flags of `header-footer` and `bates`: what is laid on a document's
+    /// pages.
     furniture: writing::Furniture,
     /// `--files`, with `images --out`: each image written as the file the
     /// facade hands back (`Page::image_files`) rather than its samples;

@@ -603,6 +603,16 @@ holds the SHA-256 of the file and the pixels to a committed value
 by its width, and the record of what was put on. Before it hashes, it holds
 the page to say those things and the record to be read back.
 
+**A numbered page is pinned as a document and as pixels.**
+`a_numbered_page_is_the_same_on_every_target` numbers two built documents one
+after the other ([editing](editing.md), *Bates numbers*), the second of
+PDF 2.0, in an embedded Liberation face the test gives, saves them, renders the
+last page of each, and holds the SHA-256 of the files and the pixels to a
+committed value (`NUMBERED_PAGE`): how a number that outgrows its digits is
+written, where it stands by its width, and what kind of artifact it is. Before
+it hashes, it holds each page to bear the number its document's range says is
+the last.
+
 **An annotation's text is pinned by its JSON.**
 `annotation_text_is_stable_across_targets` reads every annotation of the
 subtype fixture page `annotation_text.rs` reads — one of each subtype but
@@ -955,7 +965,8 @@ a search pattern's hits under every switch, a
 selection's hits, quads and copied text, the five word-box formats' bytes,
 the links written from a page's detected links, a filled text box's document,
 a table of contents' document and its pages' pixels,
-a paginated document and one page's pixels,
+a paginated document and one page's pixels, two numbered documents and a
+page's pixels of each,
 every annotation's text, the
 inferred reading order with its regions, a document's tables in their four
 formats, a page's vector data with its drawings and a template's values, a

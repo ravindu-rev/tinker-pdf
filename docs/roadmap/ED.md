@@ -239,18 +239,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-13.7 | build | Optional content, output intents and viewer preferences: OCGs and configurations joined, an identical output intent kept once and a differing one warned, the first source's viewer preferences kept. | `crates/tinker-pdf/src/merge.rs` (new), `crates/tinker-pdf/tests/merge.rs` (new) | `layers_intents_and_preferences_merge`: each kind reads back as the design states, the warning typed. | ED-13.2 |
 | ED-13.8 | build | `tpdf merge` takes the renaming policy and the outline mode, and a fingerprint of one merged document. | `tools/tpdf/src/writing.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/determinism.rs`, `docs/features/editing.md` | CLI tests merge two forms and two tagged documents to the facade's output; the fingerprint holds on every K-07 target. | ED-13.3, ED-13.4, ED-13.5, ED-13.6, ED-13.7, K-07 |
 
-## ED-14 — Bates numbering
-
-**Bates numbering** across an ordered set of files, with prefix, suffix, digits, placement and a range report, removable
-
-**Exit criterion.** numbers continuous across files; the report matches; removal restores the render; `tpdf bates` runs it on `testdata/` fixtures
-
-**Doc:** — · **Depends on:** ED-15
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-14.2 | build | Removal, `tpdf bates` and a fingerprint of one numbered page. | `crates/tinker-pdf/src/bates.rs` (new), `tools/tpdf/src/writing.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/bates.rs` (new), `crates/tinker-pdf/tests/determinism.rs` | `removal_restores_the_render`: removing the numbers renders byte-identically to the original; `tpdf bates` runs over `testdata/` fixtures; the fingerprint holds on every K-07 target. | ED-14.1, K-07 |
-
 ## ED-16 — Watermarks and backgrounds that can be updated or removed
 
 **Watermarks and backgrounds that can be updated or removed**: text, image or page sources, rotation, opacity, front or behind, as a `/Watermark` annotation with `/FixedPrint` or as layered content

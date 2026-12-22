@@ -1646,13 +1646,18 @@ per page, `sanitise` is `sanitise` with each flag one `Sanitise` field and
 `--all` `Sanitise::ALL` (no flag at all is refused, since the facade's
 `Sanitise::default()` is nothing), `header-footer` is `HeaderFooter::add`, and
 with `--update` or `--remove` the `replace` or the `remove` of what `recorded`
-finds, and `encrypt` and `decrypt` change only `WriteOptions::encryption`.
-`header-footer` asks for the face and the size, `--font` and `--size`, since
-the facade has no default for either; an update keeps the recorded size, and
-everything else that is not given. It fills in what a host knows: `{file}` is
-the name of the file it writes, and `{date}` the time, in UTC, unless `--date`
-says another. With pages given, `--update` and `--remove` mean the sets that
-are on none but those pages.
+finds, `bates` is one `BatesNumbering` over its files in the order they are
+given, or with `--remove` the `remove` of what its `recorded` finds in each,
+and `encrypt` and `decrypt` change only `WriteOptions::encryption`.
+`header-footer` and `bates` ask for the face and the size, `--font` and
+`--size`, since the facade has no default for either; an update keeps the
+recorded size, and everything else that is not given. They fill in what a host
+knows: `{file}` is the name of the file that is written, and `{date}` the time,
+in UTC, unless `--date` says another. With pages given, `--update` and
+`--remove` mean the sets that are on none but those pages. `bates` writes each
+file into a directory under its own name, opens every one before it writes any,
+since a set half of which is numbered is none, and prints each one's
+`BatesRange` and the number that is next.
 Every one saves through `write::save` as a rewrite and takes `--font-policy
 subset|keep`, defaulting to the facade's subset and printing the report
 above, a program left whole named with its reason; the image policy is there
@@ -1830,7 +1835,12 @@ encrypted input decrypted; whether the save doors refuse is
   document is what its first and its last bear
   (`numbers_run_on_across_files`); a page without room leaves a gap that is
   named; a document that cannot be numbered leaves the counter where it was;
-  and numbers and headers are found, changed and taken off apart.
+  numbers and headers are found, changed and taken off apart; and numbers that
+  are taken off leave every page its picture and its content to the byte and
+  the file the objects it had, over the files and the pages the headers are
+  taken off, in both write modes (`removal_restores_the_render`). The
+  determinism suite holds the bytes and the pixels of a page with a header and
+  a footer and of numbered ones ([determinism](determinism.md)).
 - `crates/tinker-pdf-cos/tests/page_operations.rs` — every way of changing
   the page order over a page tree with a node that hands its pages resources,
   a size, a crop and a turn, each page read afterwards as it was; delete,

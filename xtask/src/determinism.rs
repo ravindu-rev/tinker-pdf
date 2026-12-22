@@ -706,6 +706,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "a_paginated_page_is_the_same_on_every_target",
     },
+    // ED-14.2: the Bates numbers of two documents, the saved files and the
+    // pixels of the last page of each.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "a_numbered_page_is_the_same_on_every_target",
+    },
 ];
 
 /// `cargo xtask determinism`: the roster against its files.

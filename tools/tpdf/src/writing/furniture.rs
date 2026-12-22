@@ -1,22 +1,27 @@
-//! `header-footer`: what is laid on the pages of a document and can be
-//! changed there or taken off again.
+//! `header-footer` and `bates`: what is laid on the pages of a document and can
+//! be changed there or taken off again.
 //!
-//! The facade does it ([`tinker_pdf::pagination`]): it sets the texts, records
-//! what they were made from and finds them again. What this adds is what a
-//! host has and the engine asks its caller for: the bytes of the fonts, the
-//! name of the file that is written, and the time.
+//! The facade does it ([`tinker_pdf::pagination`], [`tinker_pdf::bates`]): it
+//! sets the texts, records what they were made from and finds them again. What
+//! this adds is what a host has and the engine asks its caller for: the bytes
+//! of the fonts, the name of the file that is written, and the time.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::str::FromStr;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use tinker_pdf::bates::{BatesNumbering, BatesRange};
 use tinker_pdf::pagination::{
-    HeaderFooter, PageSet, Paginated, PaginationError, Parity, RecordedStyle, Tokens,
+    Band, BatesCounter, HeaderFooter, PageSet, Paginated, PaginationError, Parity,
+    RecordedHeaderFooter, RecordedStyle, Tokens,
 };
 use tinker_pdf::typeset::{TextFont, TextStyle};
-use tinker_pdf::Date;
+use tinker_pdf::{Date, Document};
 
-use super::{check, needs_out, only_input, open_input, pages, rewrite, save_to, takes, within};
+use super::{
+    check, needs_out, only_input, open_input, pages, plural, rewrite, save_to, takes, within,
+};
 use crate::{Options, BUNDLED};
 
 /// The flags of this module's commands, as they were given.
@@ -40,6 +45,13 @@ pub(crate) struct Furniture {
     header: [Option<String>; 3],
     /// `--footer-left`, `--footer-center` and `--footer-right`.
     footer: [Option<String>; 3],
+    /// `--prefix TEXT` and `--suffix TEXT`.
+    prefix: Option<String>,
+    suffix: Option<String>,
+    /// `--digits N`.
+    digits: Option<u8>,
+    /// `--from N`: the Bates number of the first page.
+    from: Option<u64>,
     /// `--update` or `--remove`.
     update: bool,
     remove: bool,
@@ -60,6 +72,9 @@ const LAID: [&str; 12] = [
     "--date",
     "--start",
 ];
+
+/// The flags that say how a Bates number is written.
+const NUMBERED: [&str; 4] = ["--prefix", "--suffix", "--digits", "--from"];
 
 /// The flags that say on which pages.
 const PAGES: [&str; 4] = ["--page", "--pages", "--odd", "--even"];
@@ -95,6 +110,10 @@ impl Furniture {
                 self.parity = Some(parity);
             }
             "--start" => self.start = Some(read(flag, &value()?, "a page number", parsed)?),
+            "--prefix" => self.prefix = Some(value()?),
+            "--suffix" => self.suffix = Some(value()?),
+            "--digits" => self.digits = Some(read(flag, &value()?, "a number of digits", parsed)?),
+            "--from" => self.from = Some(read(flag, &value()?, "a Bates number", parsed)?),
             "--update" | "--remove" => {
                 self.update |= flag == "--update";
                 self.remove |= flag == "--remove";
@@ -166,6 +185,38 @@ impl Furniture {
         tokens.start = self.start.or(tokens.start);
     }
 
+    /// The Bates numbers asked for: at the right side of the foot, or in the
+    /// texts that were given.
+    fn numbering(&self) -> BatesNumbering {
+        let usual = BatesCounter::default();
+        let counter = BatesCounter {
+            prefix: self.prefix.clone().unwrap_or(usual.prefix),
+            suffix: self.suffix.clone().unwrap_or(usual.suffix),
+            digits: self.digits.unwrap_or(usual.digits),
+            start: self.from.unwrap_or(usual.start),
+        };
+        let mut numbering = BatesNumbering::new(counter, now());
+        if self.has_texts() {
+            numbering.texts.footer = Band::default();
+        }
+        numbering
+    }
+
+    /// The document at `path`, which is to be written anew after `doing` what
+    /// it is opened for, and the pages of it that are asked for.
+    fn opened(
+        &self,
+        options: &Options,
+        path: &str,
+        doing: &str,
+    ) -> Result<(Document, PageSet), String> {
+        let doc = open_input(path, options)?;
+        let inputs = [(path, doc.is_encrypted())];
+        check(&doc.editor(), &rewrite(), &inputs, doing)?;
+        let set = self.pages(options, doc.page_count(), path)?;
+        Ok((doc, set))
+    }
+
     /// The pages asked for, in a document of `count`: every one where
     /// nothing is said.
     fn pages(&self, options: &Options, count: u32, path: &str) -> Result<PageSet, String> {
@@ -213,26 +264,20 @@ pub(crate) fn header_footer(options: &Options) -> Result<Vec<String>, String> {
              --footer-left, --footer-center or --footer-right; or --update or --remove"
         ));
     }
-    let doc = open_input(path, options)?;
+    let (doc, set) = asked.opened(options, path, "changing its headers")?;
     let mut editor = doc.editor();
-    let inputs = [(path, doc.is_encrypted())];
-    check(&editor, &rewrite(), &inputs, "changing its headers")?;
-    let set = asked.pages(options, doc.page_count(), path)?;
     let laid = |laid: Result<Paginated, PaginationError>, done: &str| match laid {
-        Ok(laid) => Ok(said(path, done, &laid)),
+        Ok(laid) => {
+            let on = pages(laid.pages.len());
+            Ok(said(format!("  {path}: {done} {on}"), &laid))
+        }
         Err(e) => Err(format!("{path}: {e}")),
     };
 
     let mut lines = Vec::new();
     if asked.update || asked.remove {
-        let mut recorded = HeaderFooter::recorded(&editor);
-        recorded.retain(|had| had.pages.iter().all(|page| set.contains(*page)));
-        if recorded.is_empty() {
-            return Err(format!(
-                "{path} has no header or footer that {COMMAND} put on these pages alone"
-            ));
-        }
-        for had in recorded {
+        let recorded = HeaderFooter::recorded(&editor);
+        for had in on_alone(recorded, set, path, "header or footer", COMMAND)? {
             if asked.remove {
                 lines.push(format!("  {path}: taken off {}", pages(had.pages.len())));
                 had.remove(&mut editor);
@@ -257,9 +302,148 @@ pub(crate) fn header_footer(options: &Options) -> Result<Vec<String>, String> {
     Ok(lines)
 }
 
-/// What was `done` to the pages of `path`, and what could not be.
-fn said(path: &str, done: &str, laid: &Paginated) -> Vec<String> {
-    let mut lines = vec![format!("  {path}: {done} {}", pages(laid.pages.len()))];
+/// `tpdf bates <a.pdf> <b.pdf>... --font FILE --size N --out DIR`: a number on
+/// every page of the files, which runs on from each to the next in the order
+/// they are given ([`BatesNumbering`]). Each file is written to DIR under its
+/// own name, and the first and the last number it got are said, and after all
+/// of them the number the next page would get, for `--from`.
+///
+/// The number stands at the right side of the foot, or where a text that is
+/// given has it. `--remove` takes off again what [`BatesNumbering::recorded`]
+/// finds, and leaves the pages as they were.
+///
+/// Every file is opened, and what would be refused is, before any is written:
+/// a set of which some files have their numbers and some do not is no use.
+/// What fails afterwards says how far it came.
+pub(crate) fn bates(options: &Options) -> Result<Vec<String>, String> {
+    const COMMAND: &str = "bates";
+    let asked = &options.furniture;
+    match asked.remove {
+        true => takes(options, COMMAND, &[&PAGES[..], &["--remove"]].concat())?,
+        false => takes(options, COMMAND, &[&LAID[..], &NUMBERED, &PAGES].concat())?,
+    }
+    let dir = needs_out(options, COMMAND, "DIR")?;
+    let files = each_into(dir, &options.files)?;
+    let style = match asked.remove {
+        true => None,
+        false => Some(asked.style(COMMAND, None)?),
+    };
+    let doing = "numbering its pages";
+    let has = |doc: &Document, set, path| {
+        let recorded = BatesNumbering::recorded(&doc.editor());
+        on_alone(recorded, set, path, "Bates number", COMMAND)
+    };
+    for (path, _) in &files {
+        let (doc, set) = asked.opened(options, path, doing)?;
+        if asked.remove {
+            has(&doc, set, path)?;
+        }
+    }
+
+    let mut numbering = asked.numbering();
+    let mut lines = Vec::new();
+    for (written, (path, out)) in files.iter().enumerate() {
+        let from = numbering.counter.start;
+        let mut one = || {
+            let (doc, set) = asked.opened(options, path, doing)?;
+            let mut editor = doc.editor();
+            let mut lines = Vec::new();
+            match &style {
+                Some(style) => {
+                    asked.change(&mut numbering.texts, out);
+                    numbering.texts.tokens.pages = set;
+                    let range = numbering.number(&mut editor, style);
+                    let range = range.map_err(|e| format!("{path}: {e}"))?;
+                    lines.extend(said(numbers(path, &range), &range.laid));
+                }
+                None => {
+                    for had in has(&doc, set, path)? {
+                        lines.push(format!("  {path}: taken off {}", pages(had.pages.len())));
+                        had.remove(&mut editor);
+                    }
+                }
+            }
+            std::fs::create_dir_all(dir).map_err(|e| format!("creating {dir}: {e}"))?;
+            lines.extend(save_to(options, &mut editor, out, rewrite())?);
+            Ok::<Vec<String>, String>(lines)
+        };
+        lines.extend(one().map_err(|e| {
+            let before = plural(written, "file before it is", "files before it are");
+            match (written, &style) {
+                (0, _) => e,
+                (_, None) => format!("{e}; the {before} written to {dir}"),
+                (_, Some(_)) => format!(
+                    "{e}; the {before} written to {dir}, and the numbers go on with --from {from}"
+                ),
+            }
+        })?);
+    }
+    if style.is_some() {
+        let next = &numbering.counter;
+        let bears = next.text(next.start);
+        lines.push(format!(
+            "  the next number is {bears}, --from {}",
+            next.start
+        ));
+    }
+    Ok(lines)
+}
+
+/// The numbers the pages of `path` got.
+fn numbers(path: &str, range: &BatesRange) -> String {
+    let on = pages(range.laid.pages.len());
+    match (range.numbers.is_empty(), range.first == range.last) {
+        (true, _) => format!("  {path}: none of its pages is to have a number"),
+        (_, true) => format!("  {path}: {} on {on}", range.first),
+        _ => format!("  {path}: {} to {} on {on}", range.first, range.last),
+    }
+}
+
+/// Where each of `files` is written: into `dir`, under its own name. Refused
+/// where that is one name for two of them, on a system that takes a capital
+/// for a small letter too, or where it is the file itself.
+fn each_into<'a>(dir: &str, files: &'a [String]) -> Result<Vec<(&'a str, String)>, String> {
+    let mut seen = BTreeSet::new();
+    let into = files.iter().map(|path| {
+        let name = file_name(path);
+        let out = format!("{dir}/{name}");
+        if !seen.insert(name.to_lowercase()) {
+            return Err(format!(
+                "{path}: another of the files is named {name}, and both would be written to {out}"
+            ));
+        }
+        let real = |path: &str| std::fs::canonicalize(path).ok();
+        if real(path).is_some_and(|path| Some(path) == real(&out)) {
+            return Err(format!(
+                "{path} is in {dir} itself, and would be written over"
+            ));
+        }
+        Ok((path.as_str(), out))
+    });
+    into.collect()
+}
+
+/// Those of `recorded`, each a `what` that `command` puts on a file, that are
+/// on none but the pages of `set`. Refused where `path` has none.
+fn on_alone(
+    mut recorded: Vec<RecordedHeaderFooter>,
+    set: PageSet,
+    path: &str,
+    what: &str,
+    command: &str,
+) -> Result<Vec<RecordedHeaderFooter>, String> {
+    recorded.retain(|had| had.pages.iter().all(|page| set.contains(*page)));
+    match recorded.is_empty() {
+        true => Err(format!(
+            "{path} has no {what} that {command} put on these pages alone"
+        )),
+        false => Ok(recorded),
+    }
+}
+
+/// `first`, what was done to a file's pages, and what could not be.
+fn said(first: String, laid: &Paginated) -> Vec<String> {
+    let mut lines = vec![first];
     let listed = |items: Vec<String>| items.join(", ");
     if !laid.without_room.is_empty() {
         let numbers = laid.without_room.iter().map(|page| (page + 1).to_string());

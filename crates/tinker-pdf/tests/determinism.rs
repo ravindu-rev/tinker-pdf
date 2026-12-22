@@ -12319,3 +12319,95 @@ fn a_paginated_page_is_the_same_on_every_target() {
          const PAGINATED_PAGE: &str = \"{hash}\";\n"
     );
 }
+
+// ---- a page with a Bates number (ED-14) -------------------------------------------
+
+/// What `a_numbered_page_is_the_same_on_every_target` hashes: the saved
+/// document and the pixels of its last page, recorded from the first target it
+/// runs on, which prints the line to paste, and held on every other.
+const NUMBERED_PAGE: &str = "7b14a294fc8d23b0c0f9be8aa6785a4325f78746baf849f136b3c0c140f96f8b";
+
+/// **A page with a Bates number is the same bytes and the same pixels on every
+/// target** (ED-14.2): two documents numbered one after the other in an
+/// embedded face, between a prefix and a suffix and beside a text of the same
+/// foot, the second a document of PDF 2.0, which is saved and its last page
+/// rendered. What it holds is the number that page gets, where it stands by its
+/// width, the artifact it is and the record of what was put there. Before it
+/// hashes, it holds the page to bear the number the range says is the last.
+#[test]
+fn a_numbered_page_is_the_same_on_every_target() {
+    use tinker_pdf::bates::BatesNumbering;
+    use tinker_pdf::pagination::BatesCounter;
+    use tinker_pdf::typeset::{TextFont, TextStyle};
+    use tinker_pdf::{Date, InferenceOptions, WriteMode, WriteOptions};
+
+    let face = include_bytes!("../../tinker-pdf-font/data/liberation/LiberationMono-Regular.ttf");
+    let face = TextFont::new(face.to_vec()).expect("a face");
+    let style = TextStyle::new(&face, 8.0);
+    let counter = BatesCounter {
+        prefix: "A\u{B7}".to_owned(),
+        suffix: "/x".to_owned(),
+        digits: 4,
+        start: 9_998,
+    };
+    let day = Date {
+        year: 2026,
+        month: 3,
+        day: 9,
+        ..Date::default()
+    };
+    let mut numbering = BatesNumbering::new(counter, day);
+    numbering.texts.footer.left = "{date}".to_owned();
+    numbering.texts.margins = [15.0, 12.0, 15.0, 12.0];
+    let mut hashed = Vec::new();
+    for (version, pages) in [((1, 7), 1), ((2, 0), 3)] {
+        let mut builder = DocumentBuilder::with_version(version.0, version.1);
+        for page in 0..pages {
+            builder.add_page(200.0, 120.0, |drawn| {
+                drawn.fill_rect(20.0, 40.0, 30.0 + f64::from(page), 40.0, 0.4);
+            });
+        }
+        let input = built("the numbering fingerprint's document", builder);
+        let document = Document::open(input.clone()).expect("it opens");
+        let mut editor = document.editor();
+        let range = numbering.number(&mut editor, &style).expect("numbered");
+        let saved = editor.save(&WriteOptions {
+            mode: WriteMode::Rewrite,
+            version,
+            ..WriteOptions::default()
+        });
+        let made = written_support::rewritten("the numbering fingerprint's file", &input, &saved);
+
+        let page = made.page(pages - 1).expect("the last page");
+        let all = InferenceOptions {
+            hide_structure: true,
+        };
+        let lines = page.inferred_order(&all).blocks.into_iter();
+        let lines = lines.flat_map(|block| block.lines);
+        let said: Vec<String> = lines.map(|line| line.text).collect();
+        let said = said.join(" ");
+        assert!(
+            said.contains("2026-03-09") && said.ends_with(&range.last),
+            "{said}: {range:?}"
+        );
+        let bitmap = page.render(&RenderOptions {
+            scale: 2.0,
+            ..RenderOptions::default()
+        });
+        assert!(ink(&bitmap) > 500, "the page draws its bar and its number");
+        hashed.extend_from_slice(&saved);
+        hashed.extend_from_slice(&bitmap.width.to_be_bytes());
+        hashed.extend_from_slice(&bitmap.height.to_be_bytes());
+        hashed.extend_from_slice(&bitmap.data);
+    }
+    assert_eq!(numbering.counter.start, 10_002);
+
+    let hash = sha(&hashed);
+    assert_eq!(
+        hash, NUMBERED_PAGE,
+        "the Bates numbers are not what they were. If two targets disagree, \
+         this is a determinism bug; if how they are written, laid or drawn \
+         changed on purpose, read the pages first, then paste:\n\n\
+         const NUMBERED_PAGE: &str = \"{hash}\";\n"
+    );
+}

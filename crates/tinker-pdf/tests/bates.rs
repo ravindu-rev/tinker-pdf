@@ -9,7 +9,9 @@ mod pagination_support;
 mod render_support;
 mod written_support;
 
-use pagination_support::{band, chars, content, lines, pages, report, saved, style, DATE, SIZE};
+use pagination_support::{
+    band, chars, content, drawn, lines, objects, originals, pages, report, saved, style, DATE, SIZE,
+};
 use tinker_pdf::bates::BatesNumbering;
 use tinker_pdf::pagination::{
     BatesCounter, HeaderFooter, PaginationError, Parity, TokenProblem, Tokens,
@@ -164,6 +166,55 @@ fn the_numbers_are_artifacts_of_their_kind() {
         for (kind, edge) in [("Header", "Top"), (kind, "Bottom")] {
             let list = format!("/Type/Pagination/Subtype/{kind}/Attached [/{edge}]");
             assert_eq!(content.matches(&list).count(), 1, "{version:?}: {content}");
+        }
+    }
+}
+
+/// **Taken off, the numbers leave every page as it was**: the same picture to
+/// the byte, the same content, and in a file written anew the objects it had.
+#[test]
+fn removal_restores_the_render() {
+    for mode in [WriteMode::Rewrite, WriteMode::Incremental] {
+        let mut numbering = BatesNumbering::new(counter(1), DATE);
+        numbering.texts.margins = [20.0; 4];
+        for (name, original) in originals() {
+            let count = original.page_count();
+            let before = numbering.counter.clone();
+            let mut editor = original.editor();
+            numbering.number(&mut editor, &style()).expect("numbered");
+            let numbered = saved(&format!("{name} numbered"), &original, &editor, mode);
+            for index in 0..count {
+                let what = format!("{name}, page {index}");
+                assert_ne!(
+                    drawn(&numbered, index).data,
+                    drawn(&original, index).data,
+                    "{what}"
+                );
+            }
+
+            let mut editor = numbered.editor();
+            let [recorded] = <[_; 1]>::try_from(BatesNumbering::recorded(&editor)).expect("one");
+            assert_eq!(recorded.settings.tokens.bates, Some(before), "{name}");
+            assert_eq!(recorded.pages, (0..count).collect::<Vec<u32>>(), "{name}");
+            recorded.remove(&mut editor);
+            let restored = saved(&format!("{name} restored"), &numbered, &editor, mode);
+            assert!(BatesNumbering::recorded(&restored.editor()).is_empty());
+            for index in 0..count {
+                let what = format!("{name}, page {index}");
+                assert_eq!(
+                    drawn(&restored, index).data,
+                    drawn(&original, index).data,
+                    "{what}"
+                );
+                assert_eq!(
+                    content(&restored, index),
+                    content(&original, index),
+                    "{what}"
+                );
+            }
+            if mode == WriteMode::Rewrite {
+                assert_eq!(objects(&restored), objects(&original), "{name}");
+            }
         }
     }
 }
