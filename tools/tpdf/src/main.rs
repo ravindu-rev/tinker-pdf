@@ -38,10 +38,10 @@ macro_rules! say {
 
 use tinker_pdf::{
     BilevelCodec, Bitmap, CosDocument, Dict, Document, FontPolicy, FontProvider, HeaderEvidence,
-    InferenceOptions, InferredOrder, LadderLevel, NetpbmKind, ObjRef, Object, OrderedText, Page,
-    PageTables, Parallelism, PixelFormat, ReadingOrder, RenderOptions, Sanitise, Screening,
-    SearchSources, SimpleFontProvider, StreamObj, StructureTree, TableEvidence, TableSource,
-    TextFormat, TextWriter, Tier, WriteMode, WriteOptions, XrefEntry,
+    InferenceOptions, InferredOrder, InferredTable, LadderLevel, NetpbmKind, ObjRef, Object,
+    OrderedText, Page, PageTables, Parallelism, PixelFormat, ReadingOrder, RenderOptions, Sanitise,
+    Screening, SearchSources, SimpleFontProvider, StreamObj, StructureTree, TableEvidence,
+    TableSource, TextFormat, TextWriter, Tier, WriteMode, WriteOptions, XrefEntry,
 };
 use tinker_pdf::{LayoutMode, LayoutOptions, LayoutText, LineEnding, PageBreak, TextEncoding};
 use tinker_pdf::{TextClip, TextOptions, TextRect};
@@ -161,7 +161,7 @@ options:
   --tables     with text, each page's tables instead of its text: the ones its
                structure tree states, or else ones inferred from what the page
                draws, labelled as such; a line for each table, then one for
-               each cell
+               each cell, and beneath a cell's the tables inside it
   --regions    with text, each page's regions instead of its text, inferred
                from its geometry: a line for each band, column, spanning
                block, running head or foot, page number, footnote area, table,
@@ -1855,25 +1855,74 @@ fn page_text(
     Ok((text.plain_text(), Some(label)))
 }
 
+/// The rows or columns a cell takes, counted from one.
+fn place(first: usize, span: usize) -> String {
+    if span > 1 {
+        format!("{}-{}", first + 1, first.saturating_add(span))
+    } else {
+        (first + 1).to_string()
+    }
+}
+
+/// `text` on one line.
+fn on_one_line(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
+}
+
+/// What an inferred table is: its evidence, its size, whether its first row is
+/// set apart, and what reading it had to tolerate.
+fn inferred_table(table: &InferredTable) -> String {
+    let evidence = match table.evidence {
+        TableEvidence::Ruled => "inferred from the page's rules",
+        TableEvidence::Aligned => "inferred from aligned text, no rule drawn",
+        _ => "inferred",
+    };
+    let header = match table.header {
+        HeaderEvidence::FillBeneath => ", the first row shaded",
+        HeaderEvidence::RuleBeneath => ", a heavier rule under the first row",
+        _ => "",
+    };
+    let mut out = format!(
+        "{evidence}, {} rows by {} columns{header}",
+        table.rows, table.columns
+    );
+    if !table.warnings.is_empty() {
+        let warnings: Vec<String> = table.warnings.iter().map(|w| format!("{w:?}")).collect();
+        out.push_str(&format!("; {}", warnings.join(", ")));
+    }
+    out
+}
+
+/// A line for each cell of `table`, `depth` steps in, and beneath a cell's the
+/// tables inside it.
+fn inferred_cells(table: &InferredTable, depth: usize, out: &mut String) {
+    let indent = "  ".repeat(depth);
+    for cell in &table.cells {
+        out.push_str(&format!(
+            "{indent}row {}, column {}: {}\n",
+            place(cell.row, cell.row_span),
+            place(cell.column, cell.col_span),
+            on_one_line(&cell.plain_text())
+        ));
+        for nested in &cell.tables {
+            out.push_str(&format!(
+                "{indent}  a table in it: {}\n",
+                inferred_table(&nested.table)
+            ));
+            inferred_cells(&nested.table, depth + 2, out);
+        }
+    }
+}
+
 /// Page `index`'s tables as lines: one naming each table — where it came
 /// from, its size, and for an inferred one its evidence and what it had to
 /// tolerate — then one for each cell, `row R, column C: text`, a span written
-/// as a range. A line a cell, so a table of a million columns that states
-/// three cells is three lines.
+/// as a range, and an inferred cell's own tables beneath it. A line a cell, so
+/// a table of a million columns that states three cells is three lines.
 fn page_tables(page: &Page, index: u32) -> String {
     let number = index + 1;
-    let flat = |text: &str| -> String {
-        text.chars()
-            .map(|c| if c.is_control() { ' ' } else { c })
-            .collect()
-    };
-    let place = |first: usize, span: usize| -> String {
-        if span > 1 {
-            format!("{}-{}", first + 1, first.saturating_add(span))
-        } else {
-            (first + 1).to_string()
-        }
-    };
     let mut out = String::new();
     match page.tables(TableSource::Inferred) {
         PageTables::Stated(tables) => {
@@ -1890,43 +1939,19 @@ fn page_tables(page: &Page, index: u32) -> String {
                         place(cell.row, cell.row_span),
                         place(cell.column, cell.col_span),
                         if cell.header { " (header)" } else { "" },
-                        flat(&cell.text)
+                        on_one_line(&cell.plain_text())
                     ));
                 }
             }
         }
         PageTables::Inferred(found) => {
             for (at, table) in found.tables.iter().enumerate() {
-                let evidence = match table.evidence {
-                    TableEvidence::Ruled => "inferred from the page's rules",
-                    TableEvidence::Aligned => "inferred from aligned text, no rule drawn",
-                    _ => "inferred",
-                };
-                let header = match table.header {
-                    HeaderEvidence::FillBeneath => ", the first row shaded",
-                    HeaderEvidence::RuleBeneath => ", a heavier rule under the first row",
-                    _ => "",
-                };
                 out.push_str(&format!(
-                    "page {number}, table {}: {evidence}, {} rows by {} columns{header}",
+                    "page {number}, table {}: {}\n",
                     at + 1,
-                    table.rows,
-                    table.columns
+                    inferred_table(table)
                 ));
-                if !table.warnings.is_empty() {
-                    let warnings: Vec<String> =
-                        table.warnings.iter().map(|w| format!("{w:?}")).collect();
-                    out.push_str(&format!("; {}", warnings.join(", ")));
-                }
-                out.push('\n');
-                for cell in &table.cells {
-                    out.push_str(&format!(
-                        "  row {}, column {}: {}\n",
-                        place(cell.row, cell.row_span),
-                        place(cell.column, cell.col_span),
-                        flat(&cell.text)
-                    ));
-                }
+                inferred_cells(table, 1, &mut out);
             }
         }
     }
@@ -6118,6 +6143,44 @@ mod tests {
              \x20 row 1, column 1: a\n\
              \x20 row 1, column 2: b\n\
              \x20 row 2, column 1-2: c\n"
+        );
+    }
+
+    /// **`--tables` lists a table inside a cell beneath the cell**, whose own
+    /// line is all it holds, the lines of it parted by a space.
+    #[test]
+    fn text_tables_lists_a_table_in_a_cell_beneath_it() {
+        let mut builder = DocumentBuilder::new();
+        builder.add_base_font(b"F0", b"Helvetica");
+        builder.add_page(612.0, 792.0, |page| {
+            page.raw(
+                b"0.5 w 72 520 180 80 re S 252 520 180 80 re S\n\
+                  90 560 60 20 re S 150 560 60 20 re S 90 540 60 20 re S 150 540 60 20 re S\n",
+            );
+            for (x, y, text) in [
+                (76.0, 588.0, "Sizes"),
+                (94.0, 566.0, "Small"),
+                (154.0, 566.0, "36"),
+                (94.0, 546.0, "Large"),
+                (154.0, 546.0, "44"),
+                (256.0, 588.0, "Price"),
+            ] {
+                page.text(b"F0", 10.0, x, y, text);
+            }
+        });
+        let bytes = builder.finish();
+        authored("a table in a cell", &bytes);
+        let doc = Document::open(bytes).expect("it opens");
+        assert_eq!(
+            page_tables(&doc.page(0).expect("a page"), 0),
+            "page 1, table 1: inferred from the page's rules, 1 rows by 2 columns\n\
+             \x20 row 1, column 1: Sizes Small 36 Large 44\n\
+             \x20   a table in it: inferred from the page's rules, 2 rows by 2 columns\n\
+             \x20     row 1, column 1: Small\n\
+             \x20     row 1, column 2: 36\n\
+             \x20     row 2, column 1: Large\n\
+             \x20     row 2, column 2: 44\n\
+             \x20 row 1, column 2: Price\n"
         );
     }
 

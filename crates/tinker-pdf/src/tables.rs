@@ -51,15 +51,20 @@
 //!
 //! **What is not a table.** A lattice of one cell is a box. One with text in
 //! fewer than two cells, or in fewer than one cell in [`LATTICE_TEXT_SHARE`],
-//! is a grid of empty boxes — a form — or a page of hatching. A lattice inside
-//! the frame of another — in one of its cells, or in a cell merged from
-//! several — is a nested table, refused by name
-//! ([`TableWarning::NestedLattice`]) with the outer one returned; two whose
-//! frames overlap with neither inside the other have lines that pass each
-//! other without meeting, which no table draws, and neither is read
-//! ([`TableWarning::LatticesCross`]). So no character is in two tables. On a
-//! page whose structure tree states a table, the stated one is the answer
-//! ([`TableWarning::TreePresent`]): a guess is never preferred to a statement.
+//! is a grid of empty boxes — a form — or a page of hatching. Two lattices
+//! whose frames overlap with neither inside the other have lines that pass
+//! each other without meeting, which no table draws, and neither is read
+//! ([`TableWarning::LatticesCross`]). On a page whose structure tree states a
+//! table, the stated one is the answer ([`TableWarning::TreePresent`]): a guess
+//! is never preferred to a statement.
+//!
+//! **A table in a cell.** A lattice inside one cell of another, a cell merged
+//! from several among them, is a table of that cell's
+//! ([`InferredCell::tables`]), and the table around it is what it is without
+//! it: its characters are the cell's too, together and in its own order, so of
+//! the tables a page lists no two hold one character. One that is in no one
+//! cell is not read and is named ([`TableWarning::NestedLattice`]). One inside a
+//! lattice that is no table is read as if that were not there.
 //!
 //! **A table a page break cut** is two on the pages it lies on. One that ends
 //! in the page's foot band, or in the lowest [`TABLE_FOOT`] of the page with
@@ -94,6 +99,7 @@ use tinker_pdf_content::{Quad, TextChar, TextPage};
 use tinker_pdf_cos::{ObjRef, TableScope};
 
 use crate::observe::{Fill, Observed};
+use crate::reading_order::ordered;
 use crate::structure::{self, ElementRun, StructElement, StructKid, StructureTree, TextSource};
 use crate::Page;
 
@@ -218,6 +224,29 @@ fn sparse_grid(rows: usize, columns: usize, cells: usize) -> bool {
     rows.saturating_mul(columns) > MAX_TABLE_SLOTS.max(cells.saturating_mul(SLOTS_A_CELL))
 }
 
+/// How many lattices, one inside another, are read: one with this many frames
+/// around it is not, whether or not each of those is a table, and
+/// [`TableWarning::NestedLattice`] says so.
+///
+/// A cell keeps its own copy of the characters in it, those of a table inside
+/// it among them, and a lattice is read for its text before it is known for a
+/// table: so a page's text is walked, and kept, once for each frame around it,
+/// and a page may draw thousands one inside another.
+///
+/// | | Deep |
+/// | --- | --- |
+/// | The most any fixture in this repository spends: the one built to spend it | 8 |
+/// | Any other fixture here: a table in a cell of a table | 2 |
+/// | A 200-page comic archive | 0 |
+/// | A 200-page fixed document | 1 |
+/// | A 300-page reflowable book | 2 |
+/// | **This cap** | **8** |
+///
+/// The fixed document is a report's ruled tables, and the book one that sets a
+/// table in a cell. Mark-up that lays a page out in tables nests them deeper,
+/// but draws rules round few of them.
+pub const MAX_TABLE_DEPTH: usize = 8;
+
 /// A straight, axis-aligned stretch of ink a table could be ruled with.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TableRule {
@@ -308,14 +337,26 @@ pub struct InferredCell {
     /// Its text, in the order its characters are read.
     pub text: String,
     /// Its characters, taken unchanged from the page the table was inferred
-    /// over.
+    /// over, those of the tables inside it among them.
     pub chars: Vec<TextChar>,
     /// Where in [`InferredCell::chars`] a further line of the page begins,
     /// ascending: none for a cell whose text is on one of the page's lines.
     /// [`InferredCell::plain_text`] breaks the text there.
     pub line_starts: Vec<usize>,
+    /// The tables inside it, in the order they are read.
+    pub tables: Vec<NestedTable>,
     /// The cell's rectangle, between the lattice lines that bound it.
     pub quad: Quad,
+}
+
+/// A table inside a cell of another ([`InferredCell::tables`]).
+#[derive(Clone, Debug)]
+pub struct NestedTable {
+    /// Which of the cell's characters ([`InferredCell::chars`]) are the
+    /// table's, in its own order.
+    pub chars: std::ops::Range<usize>,
+    /// The table.
+    pub table: InferredTable,
 }
 
 /// A table this engine **inferred** from what a page draws.
@@ -357,7 +398,8 @@ pub struct InferredTables {
     pub rules: Vec<TableRule>,
     /// Page-level warnings: the ink's ([`TableWarning::TooManyRules`],
     /// [`TableWarning::TooManyFills`], [`TableWarning::ClipNotRectangular`]),
-    /// [`TableWarning::LatticesCross`] and [`TableWarning::TreePresent`].
+    /// [`TableWarning::LatticesCross`], [`TableWarning::TreePresent`], and
+    /// [`TableWarning::NestedLattice`] of a lattice no table is around.
     pub warnings: Vec<TableWarning>,
 }
 
@@ -493,8 +535,11 @@ pub enum TableWarning {
     /// continue on the next page, where it is a second table;
     /// [`crate::Document::tables`] joins the two.
     MayContinue,
-    /// A lattice inside this table's frame — a nested table, in one of its
-    /// cells or in a cell merged from several — was not read.
+    /// A lattice inside this table's frame was not read: it lies in no one
+    /// cell of it, across a border a rule draws in part, or in a shape of
+    /// merged cells that is no rectangle; or it crosses another
+    /// ([`TableWarning::LatticesCross`]), or has [`MAX_TABLE_DEPTH`] frames
+    /// around it. Its characters are in the cells that hold their centres.
     NestedLattice,
     /// The ruling of a lattice merges grid cells into a shape that is not a
     /// rectangle where a rule is missing, so no span can be read from it; the
@@ -1225,65 +1270,24 @@ fn tables_of(observed: &Observed, aligned: bool) -> Inference {
         })
         .collect();
     let lines = lattice_lines(&read.rules, em);
-    let mut lattices = components(&lines, em);
-    // Two lattices are two components: no line of one meets a line of the
-    // other. So where their frames overlap, one lies in a cell of the other —
-    // a table in a cell, merged or not, which the first delivery does not
-    // read: the outer table is returned and says so — or their lines pass
-    // each other without meeting, which is hatching and no table. What is
-    // left has frames that do not overlap, so no character is in two tables.
-    // Every pair is one comparison of two rectangles: at the rule cap, a few
-    // million.
-    let frames: Vec<(f64, f64, f64, f64)> = lattices.iter().map(Lattice::bounds).collect();
-    let mut nested = vec![false; lattices.len()];
-    let mut crossed = vec![false; lattices.len()];
-    let mut refused_inside: Vec<usize> = vec![0; lattices.len()];
-    for (a, fa) in frames.iter().enumerate() {
-        for (b, fb) in frames.iter().enumerate().skip(a + 1) {
-            let (inner, outer) = if !overlaps(*fa, *fb) {
-                continue;
-            } else if contains(*fa, *fb) {
-                (b, a)
-            } else if contains(*fb, *fa) {
-                (a, b)
-            } else {
-                for at in [a, b] {
-                    if let Some(flag) = crossed.get_mut(at) {
-                        *flag = true;
-                    }
-                }
-                continue;
-            };
-            if let Some(flag) = nested.get_mut(inner) {
-                *flag = true;
-            }
-            if let Some(count) = refused_inside.get_mut(outer) {
-                *count += 1;
-            }
-        }
-    }
-    let crossing = crossed.iter().filter(|c| **c).count();
-    if crossing > 0 {
-        warnings.push(TableWarning::LatticesCross { lattices: crossing });
-    }
     let centres = Centres::of(&flat);
-    let mut tables: Vec<(InferredTable, Shape)> = Vec::new();
-    for (at, lattice) in lattices.drain(..).enumerate() {
-        if nested.get(at).copied().unwrap_or(false) || crossed.get(at).copied().unwrap_or(false) {
-            continue;
-        }
-        let within = centres.within(lattice.bounds());
-        let Some(mut table) = lattice.table(&within, &flat, &line_of, &observed.fills) else {
-            continue;
-        };
-        if refused_inside.get(at).copied().unwrap_or(0) > 0 {
-            table.warnings.push(TableWarning::NestedLattice);
-        }
-        let shape = Shape {
-            edges: lattice.xs,
-            rows: lattice.ys,
-        };
-        tables.push((table, shape));
+    let lattices = Lattices::of(
+        components(&lines, em),
+        Inked {
+            flat: &flat,
+            line_of: &line_of,
+            centres: &centres,
+            fills: &observed.fills,
+        },
+    );
+    if lattices.crossing > 0 {
+        warnings.push(TableWarning::LatticesCross {
+            lattices: lattices.crossing,
+        });
+    }
+    let (mut tables, too_deep) = lattices.tables();
+    if too_deep {
+        warnings.push(TableWarning::NestedLattice);
     }
     // Aligned text where no ruled table stands: the characters whose centres
     // a ruled table's frame holds are found frame by frame through the same
@@ -1321,6 +1325,159 @@ fn tables_of(observed: &Observed, aligned: bool) -> Inference {
     }
 }
 
+/// What the page draws, as a lattice is read against it.
+#[derive(Clone, Copy)]
+struct Inked<'a> {
+    /// The page's characters in stream order, the line each is on, and their
+    /// centres.
+    flat: &'a [&'a TextChar],
+    line_of: &'a [LineOf],
+    centres: &'a Centres,
+    fills: &'a [Fill],
+}
+
+/// A page's lattices, and which of them lies inside which.
+///
+/// Two lattices are two components: no line of one meets a line of the other.
+/// So where their frames overlap, either one lies in the other, or their lines
+/// pass each other without meeting, which is hatching and no table. Every pair
+/// is one comparison of two rectangles: at the rule cap, a few million.
+struct Lattices<'a> {
+    lattices: Vec<Lattice>,
+    frames: Vec<(f64, f64, f64, f64)>,
+    /// The lattices each is the smallest frame around.
+    inside: Vec<Vec<usize>>,
+    /// How many frames are around each.
+    depth: Vec<usize>,
+    /// Which are not read: those that cross another, and what lies in them.
+    crossed: Vec<bool>,
+    /// How many cross another.
+    crossing: usize,
+    page: Inked<'a>,
+}
+
+impl<'a> Lattices<'a> {
+    fn of(lattices: Vec<Lattice>, page: Inked<'a>) -> Lattices<'a> {
+        let frames: Vec<(f64, f64, f64, f64)> = lattices.iter().map(Lattice::bounds).collect();
+        let mut depth = vec![0usize; frames.len()];
+        // The smallest frame around each so far.
+        let mut around: Vec<Option<usize>> = vec![None; frames.len()];
+        let mut crossed = vec![false; frames.len()];
+        for (a, fa) in frames.iter().enumerate() {
+            for (b, fb) in frames.iter().enumerate().skip(a + 1) {
+                let (inner, outer, frame) = if !overlaps(*fa, *fb) {
+                    continue;
+                } else if contains(*fa, *fb) {
+                    (b, a, *fa)
+                } else if contains(*fb, *fa) {
+                    (a, b, *fb)
+                } else {
+                    for at in [a, b] {
+                        if let Some(flag) = crossed.get_mut(at) {
+                            *flag = true;
+                        }
+                    }
+                    continue;
+                };
+                if let Some(depth) = depth.get_mut(inner) {
+                    *depth += 1;
+                }
+                if let Some(slot) = around.get_mut(inner) {
+                    let smallest = slot.and_then(|at| frames.get(at));
+                    if smallest.is_none_or(|smallest| contains(*smallest, frame)) {
+                        *slot = Some(outer);
+                    }
+                }
+            }
+        }
+        let crossing = crossed.iter().filter(|crossed| **crossed).count();
+        // From the outermost in, so what lies in one that crosses is known by
+        // the frame next around it.
+        let mut order: Vec<usize> = (0..frames.len()).collect();
+        crate::sort::by_key(&mut order, |at| depth.get(*at).copied());
+        let mut inside = vec![Vec::new(); frames.len()];
+        for at in order {
+            let Some(outer) = around.get(at).copied().flatten() else {
+                continue;
+            };
+            if let Some(inside) = inside.get_mut(outer) {
+                inside.push(at);
+            }
+            if crossed.get(outer) == Some(&true) {
+                if let Some(flag) = crossed.get_mut(at) {
+                    *flag = true;
+                }
+            }
+        }
+        Lattices {
+            lattices,
+            frames,
+            inside,
+            depth,
+            crossed,
+            crossing,
+            page,
+        }
+    }
+
+    /// The tables of the page, and whether a lattice in none of them lies too
+    /// deep to be read ([`MAX_TABLE_DEPTH`]).
+    fn tables(&self) -> (Vec<(InferredTable, Shape)>, bool) {
+        let mut tables = Vec::new();
+        let mut too_deep = false;
+        let outermost = (0..self.lattices.len()).filter(|at| self.depth.get(*at) == Some(&0));
+        let mut pending: Vec<usize> = outermost.collect();
+        while let Some(at) = pending.pop() {
+            if self.crossed.get(at) != Some(&false) {
+                continue;
+            }
+            if !self.reads(at) {
+                too_deep = true;
+                continue;
+            }
+            let shape = self.lattices.get(at).map(Lattice::shape);
+            match self.table(at).zip(shape) {
+                Some(table) => tables.push(table),
+                None => pending.extend(self.inside.get(at).into_iter().flatten()),
+            }
+        }
+        (tables, too_deep)
+    }
+
+    /// Whether lattice `at` is one that is read: none that crosses another, or
+    /// lies in one that does, and none too deep.
+    fn reads(&self, at: usize) -> bool {
+        self.crossed.get(at) == Some(&false)
+            && self
+                .depth
+                .get(at)
+                .is_some_and(|depth| *depth < MAX_TABLE_DEPTH)
+    }
+
+    /// The table lattice `at` rules, with the tables inside its cells; `None`
+    /// for one that is none ([`Lattice::grid`]). Each is read inside the one
+    /// around it, no deeper than [`MAX_TABLE_DEPTH`].
+    fn table(&self, at: usize) -> Option<InferredTable> {
+        let lattice = self.lattices.get(at)?;
+        let mut grid = lattice.grid(&self.page.centres.within(lattice.bounds()), self.page.flat)?;
+        let mut pending: Vec<usize> = self.inside.get(at)?.clone();
+        while let Some(inner) = pending.pop() {
+            let frame = self.frames.get(inner).filter(|_| self.reads(inner));
+            let Some(cell) = frame.and_then(|frame| grid.around(lattice, *frame)) else {
+                if !grid.warnings.contains(&TableWarning::NestedLattice) {
+                    grid.warnings.push(TableWarning::NestedLattice);
+                }
+                continue;
+            };
+            match self.table(inner) {
+                Some(table) => cell.tables.push(table),
+                None => pending.extend(self.inside.get(inner).into_iter().flatten()),
+            }
+        }
+        Some(grid.table(lattice, &self.page))
+    }
+}
+
 /// Whether two `(x0, y0, x1, y1)` rectangles share any interior.
 fn overlaps(a: (f64, f64, f64, f64), b: (f64, f64, f64, f64)) -> bool {
     a.0 < b.2 && b.0 < a.2 && a.1 < b.3 && b.1 < a.3
@@ -1334,8 +1491,9 @@ fn contains(outer: (f64, f64, f64, f64), inner: (f64, f64, f64, f64)) -> bool {
 /// The page's characters by the centres of their boxes, along each axis, so a
 /// lattice reads only the characters within its frame: of the two runs a
 /// binary search finds — those within its columns' span, and those within
-/// its rows' — the shorter. The frames read do not overlap, so a page of a
-/// thousand small tables is not a thousand walks over every character.
+/// its rows' — the shorter. The frames read overlap only one inside another, to
+/// [`MAX_TABLE_DEPTH`], so a page of a thousand small tables is not a thousand
+/// walks over every character.
 struct Centres {
     by_x: Vec<(f64, usize)>,
     by_y: Vec<(f64, usize)>,
@@ -1774,6 +1932,14 @@ impl Lattice {
         )
     }
 
+    /// The lines its grid stands on.
+    fn shape(&self) -> Shape {
+        Shape {
+            edges: self.xs.clone(),
+            rows: self.ys.clone(),
+        }
+    }
+
     /// The row and column whose grid cell holds `(x, y)`, or `None` outside.
     fn slot(&self, x: f64, y: f64) -> Option<(usize, usize)> {
         let (x0, y0, x1, y1) = self.bounds();
@@ -1811,7 +1977,7 @@ impl Lattice {
             })
     }
 
-    /// The table this lattice rules, its text assigned and ordered; `None`
+    /// The cells this lattice rules, each with the characters it holds; `None`
     /// when fewer than two of its grid cells hold any text, or fewer than one
     /// in [`LATTICE_TEXT_SHARE`] — a grid of empty boxes, a form or a page of
     /// hatching, and not a table. Checked before any cell is made, so the
@@ -1820,53 +1986,25 @@ impl Lattice {
     /// A grid cell whose boundary with its neighbour is not ruled is one cell
     /// with it: the merged shape is a span when it is a rectangle, and named
     /// ([`TableWarning::SpanNotRectangular`]) and left as its grid cells when
-    /// it is not. Columns are counted, and cells read, right to left when most
-    /// of the table's characters are on right-to-left lines.
-    fn table(
-        &self,
-        within: &[usize],
-        flat: &[&TextChar],
-        line_of: &[LineOf],
-        fills: &[Fill],
-    ) -> Option<InferredTable> {
+    /// it is not.
+    fn grid(&self, within: &[usize], flat: &[&TextChar]) -> Option<RuledGrid> {
         let rows = self.ys.len().checked_sub(1)?;
         let columns = self.xs.len().checked_sub(1)?;
         let mut held: BTreeMap<(usize, usize), Vec<usize>> = BTreeMap::new();
-        let mut crossing = 0usize;
-        let mut rtl = 0usize;
-        let interior = self.xs.get(1..columns).unwrap_or_default();
         for &at in within {
-            let Some(c) = flat.get(at) else { continue };
-            if !c.quad.is_finite() {
-                continue;
-            }
-            let (x0, y0, x1, y1) = c.quad.bounds();
-            let Some(slot) = self.slot((x0 + x1) / 2.0, (y0 + y1) / 2.0) else {
+            let Some(c) = flat.get(at).filter(|c| c.quad.is_finite()) else {
                 continue;
             };
-            // A glyph runs across a rule when an interior column line passes
-            // through the middle half of its box; a glyph merely touching a
-            // rule at its edge does not. A binary search over the lines.
-            let quarter = (x1 - x0) / 4.0;
-            let next = interior.partition_point(|x| *x <= x0 + quarter);
-            if interior.get(next).is_some_and(|x| *x < x1 - quarter) {
-                crossing += 1;
+            let (x0, y0, x1, y1) = c.quad.bounds();
+            if let Some(slot) = self.slot((x0 + x1) / 2.0, (y0 + y1) / 2.0) {
+                held.entry(slot).or_default().push(at);
             }
-            if line_of.get(at).is_some_and(|l| l.rtl) {
-                rtl += 1;
-            }
-            held.entry(slot).or_default().push(at);
         }
         let slots = rows.checked_mul(columns)?;
         if held.len() < 2 || held.len().saturating_mul(LATTICE_TEXT_SHARE) < slots {
             return None;
         }
-        let total: usize = held.values().map(Vec::len).sum();
-        let right_to_left = rtl * 2 > total;
         let mut warnings = Vec::new();
-        if crossing > 0 {
-            warnings.push(TableWarning::TextCrossesRule { chars: crossing });
-        }
 
         // Grid cells joined across every boundary no rule draws.
         let mut parent: Vec<usize> = (0..slots).collect();
@@ -1940,60 +2078,49 @@ impl Lattice {
             }
         }
         crate::sort::ascending(&mut placed);
-        // Read in the table's direction.
-        let mirrored = |column: usize, span: usize| columns - column - span;
-        if right_to_left {
-            for cell in &mut placed {
-                cell.1 = mirrored(cell.1, cell.3);
-            }
-            crate::sort::ascending(&mut placed);
-        }
-
-        let mut permutation = Vec::new();
-        let mut out = Vec::with_capacity(placed.len());
+        let mut cells = Vec::with_capacity(placed.len());
+        let mut cell_of = vec![0usize; slots];
+        // Glyphs that run across a rule: one of their cell's sides, inside the
+        // table, passes through the middle half of their box. One merely
+        // touching a rule at its edge does not.
+        let mut crossing = 0usize;
         for (row, column, row_span, col_span) in placed {
-            // The grid columns the cell covers, back in left-to-right terms.
-            let first = if right_to_left {
-                mirrored(column, col_span)
-            } else {
-                column
-            };
+            let (x0, x1) = (at(&self.xs, column), at(&self.xs, column + col_span));
+            let (y1, y0) = (at(&self.ys, row), at(&self.ys, row + row_span));
             let mut chars: Vec<usize> = Vec::new();
             for r in row..row + row_span {
-                for c in first..first + col_span {
+                for c in column..column + col_span {
                     chars.extend(held.remove(&(r, c)).unwrap_or_default());
+                    if let Some(slot) = cell_of.get_mut(r * columns + c) {
+                        *slot = cells.len();
+                    }
                 }
             }
-            order_cell(&mut chars, line_of);
-            permutation.extend(chars.iter().copied());
-            let text_chars: Vec<TextChar> = chars
-                .iter()
-                .filter_map(|i| flat.get(*i).map(|c| (*c).clone()))
-                .collect();
-            let (x0, x1) = (at(&self.xs, first), at(&self.xs, first + col_span));
-            let (y1, y0) = (at(&self.ys, row), at(&self.ys, row + row_span));
-            out.push(InferredCell {
+            for c in chars.iter().filter_map(|at| flat.get(*at)) {
+                let (left, _, right, _) = c.quad.bounds();
+                let quarter = (right - left) / 4.0;
+                let before = column > 0 && x0 > left + quarter;
+                let after = column + col_span < columns && x1 < right - quarter;
+                crossing += usize::from(before || after);
+            }
+            cells.push(RuledCell {
                 row,
                 column,
                 row_span,
                 col_span,
-                text: text_chars.iter().map(|c| c.text.as_str()).collect(),
-                chars: text_chars,
-                line_starts: line_starts(&chars, line_of),
-                quad: rect(x0, y0, x1, y1),
+                frame: (x0, y0, x1, y1),
+                chars,
+                tables: Vec::new(),
             });
         }
-        let header = self.header(&out, rows, fills);
-        let (x0, y0, x1, y1) = self.bounds();
-        Some(InferredTable {
+        if crossing > 0 {
+            warnings.insert(0, TableWarning::TextCrossesRule { chars: crossing });
+        }
+        Some(RuledGrid {
             rows,
             columns,
-            cells: out,
-            right_to_left,
-            bounds: rect(x0, y0, x1, y1),
-            evidence: TableEvidence::Ruled,
-            header,
-            permutation,
+            cells,
+            cell_of,
             warnings,
         })
     }
@@ -2036,6 +2163,243 @@ impl Lattice {
         }
         HeaderEvidence::FirstRow
     }
+}
+
+/// The cells a lattice rules, row by row from the left, before their text is
+/// put in order.
+struct RuledGrid {
+    rows: usize,
+    columns: usize,
+    cells: Vec<RuledCell>,
+    /// The cell each grid cell is in, row by row.
+    cell_of: Vec<usize>,
+    warnings: Vec<TableWarning>,
+}
+
+/// One cell of a [`RuledGrid`].
+struct RuledCell {
+    row: usize,
+    column: usize,
+    row_span: usize,
+    col_span: usize,
+    /// Its rectangle.
+    frame: (f64, f64, f64, f64),
+    /// The characters whose centres it holds, by their places in the stream.
+    chars: Vec<usize>,
+    /// The tables inside it, which some of those are in.
+    tables: Vec<InferredTable>,
+}
+
+impl RuledGrid {
+    /// The one cell of `lattice`, whose grid this is, that holds `frame`, where
+    /// one does.
+    fn around(&mut self, lattice: &Lattice, frame: (f64, f64, f64, f64)) -> Option<&mut RuledCell> {
+        let (x0, y0, x1, y1) = frame;
+        let (row, column) = lattice.slot((x0 + x1) / 2.0, (y0 + y1) / 2.0)?;
+        let cell = self.cell_of.get(row * self.columns + column)?;
+        let cell = self.cells.get_mut(*cell)?;
+        contains(cell.frame, frame).then_some(cell)
+    }
+
+    /// The table `lattice`, whose grid this is, rules. Its columns are counted,
+    /// and its cells read, right to left when most of its characters are on
+    /// right-to-left lines: its own, since a table inside a cell has a
+    /// direction of its own.
+    fn table(self, lattice: &Lattice, page: &Inked) -> InferredTable {
+        let RuledGrid {
+            rows,
+            columns,
+            mut cells,
+            warnings,
+            ..
+        } = self;
+        for cell in cells.iter_mut().filter(|cell| !cell.tables.is_empty()) {
+            let inside = cell.tables.iter().flat_map(|table| &table.permutation);
+            let inside: BTreeSet<usize> = crate::sort::set(inside.copied());
+            cell.chars.retain(|at| !inside.contains(at));
+        }
+        let own = cells.iter().flat_map(|cell| &cell.chars);
+        let tables = cells.iter().flat_map(|cell| &cell.tables);
+        let right_to_left = mostly_right_to_left(own, page.line_of)
+            .or_else(|| {
+                let theirs = tables.flat_map(|table| &table.permutation);
+                mostly_right_to_left(theirs, page.line_of)
+            })
+            .unwrap_or(false);
+        if right_to_left {
+            for cell in &mut cells {
+                cell.column = columns - cell.column - cell.col_span;
+            }
+            crate::sort::by_key(&mut cells, |cell| (cell.row, cell.column));
+        }
+
+        let mut permutation = Vec::new();
+        let mut out = Vec::with_capacity(cells.len());
+        for cell in cells {
+            let (x0, y0, x1, y1) = cell.frame;
+            let (chars, tables) = arranged(cell.chars, cell.tables, right_to_left, page);
+            permutation.extend(&chars);
+            let text_chars: Vec<TextChar> = chars
+                .iter()
+                .filter_map(|i| page.flat.get(*i).map(|c| (*c).clone()))
+                .collect();
+            out.push(InferredCell {
+                row: cell.row,
+                column: cell.column,
+                row_span: cell.row_span,
+                col_span: cell.col_span,
+                text: text_chars.iter().map(|c| c.text.as_str()).collect(),
+                chars: text_chars,
+                line_starts: line_starts(&chars, page.line_of),
+                tables,
+                quad: rect(x0, y0, x1, y1),
+            });
+        }
+        // What shades a table inside a cell says nothing of the cell's row.
+        let inside = out.iter().flat_map(|cell| &cell.tables);
+        let inside: Vec<_> = inside.map(|t| t.table.bounds.bounds()).collect();
+        let own = |fill: &&Fill| !inside.iter().any(|frame| contains(*frame, fill.rect));
+        let header = if inside.is_empty() {
+            lattice.header(&out, rows, page.fills)
+        } else {
+            let fills: Vec<Fill> = page.fills.iter().filter(own).copied().collect();
+            lattice.header(&out, rows, &fills)
+        };
+        let (x0, y0, x1, y1) = lattice.bounds();
+        InferredTable {
+            rows,
+            columns,
+            cells: out,
+            right_to_left,
+            bounds: rect(x0, y0, x1, y1),
+            evidence: TableEvidence::Ruled,
+            header,
+            permutation,
+            warnings,
+        }
+    }
+}
+
+/// Whether most of `chars` are on right-to-left lines; `None` of none.
+fn mostly_right_to_left<'a>(
+    chars: impl Iterator<Item = &'a usize>,
+    line_of: &[LineOf],
+) -> Option<bool> {
+    let (mut all, mut rtl) = (0usize, 0usize);
+    for at in chars {
+        all += 1;
+        rtl += usize::from(line_of.get(*at).is_some_and(|line| line.rtl));
+    }
+    (all > 0).then_some(rtl * 2 > all)
+}
+
+/// The characters of a cell in the order they are read, those of the `tables`
+/// inside it among its `own`; and those tables, each with where its characters
+/// are.
+///
+/// A table's characters stand together, in its own order: after the characters
+/// of the cell's lines above it, and of those level with it that come before it
+/// in the direction the cell is read, and before the rest ([`read_before`]).
+fn arranged(
+    mut own: Vec<usize>,
+    mut tables: Vec<InferredTable>,
+    right_to_left: bool,
+    page: &Inked,
+) -> (Vec<usize>, Vec<NestedTable>) {
+    order_cell(&mut own, page.line_of);
+    if tables.is_empty() {
+        return (own, Vec::new());
+    }
+    // How far along the direction of reading something starts.
+    let along = |x0: f64, x1: f64| if right_to_left { -x1 } else { x0 };
+    let stands = |table: &InferredTable| {
+        let (x0, y0, x1, y1) = table.bounds.bounds();
+        (y1, y0, along(x0, x1))
+    };
+    crate::sort::by(&mut tables, |a, b| {
+        let (a, b) = (stands(a), stands(b));
+        b.0.total_cmp(&a.0).then(a.2.total_cmp(&b.2))
+    });
+    let line = |at: &usize| page.line_of.get(*at).map(|line| line.at);
+    let lines: Vec<(f64, Vec<f64>)> = own
+        .chunk_by(|a, b| line(a) == line(b))
+        .map(|chars| {
+            let boxes = chars.iter().filter_map(|at| page.flat.get(*at));
+            let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
+            let mut starts = Vec::with_capacity(chars.len());
+            for (x0, y0, x1, y1) in boxes.map(|c| c.quad.bounds()) {
+                (low, high) = (low.min(y0), high.max(y1));
+                let centre = (x0 + x1) / 2.0;
+                starts.push(along(centre, centre));
+            }
+            ((low + high) / 2.0, starts)
+        })
+        .collect();
+    let stand: Vec<(f64, f64, f64)> = tables.iter().map(stands).collect();
+    let before = read_before(&lines, &stand).into_iter().flatten();
+    let mut order: Vec<(usize, usize)> = before.zip(own).collect();
+    // Stable, so the characters read before one table keep their order.
+    crate::sort::by_key(&mut order, |(table, _)| *table);
+    let mut order = order.into_iter().peekable();
+    let mut chars = Vec::new();
+    let mut nested = Vec::with_capacity(tables.len());
+    for (place, table) in tables.into_iter().enumerate() {
+        while let Some((_, at)) = order.next_if(|(table, _)| *table <= place) {
+            chars.push(at);
+        }
+        let from = chars.len();
+        chars.extend(&table.permutation);
+        nested.push(NestedTable {
+            chars: from..chars.len(),
+            table,
+        });
+    }
+    chars.extend(order.map(|(_, at)| at));
+    (chars, nested)
+}
+
+/// Which of the `tables` inside a cell each character of its `lines` is read
+/// before, by the table's place: the next along the character's line of those
+/// level with it, or where there is none the first under the line; and how many
+/// tables there are, for a character read after them all.
+///
+/// Each line is the height of its middle, and how far along it each of its
+/// characters is; each table its top, its foot and how far along it starts, by
+/// their tops from the highest. The lines are asked from the highest down with
+/// the tables level with each kept by where they start, so a cell of many of
+/// both costs a sort and a logarithm each and not their product.
+fn read_before(lines: &[(f64, Vec<f64>)], tables: &[(f64, f64, f64)]) -> Vec<Vec<usize>> {
+    let height = |at: &usize| lines.get(*at).map_or(f64::NAN, |line| line.0);
+    let foot = |at: &usize| tables.get(*at).map_or(f64::NAN, |table| table.1);
+    let start = |at: usize| tables.get(at).map_or(0, |table| ordered(table.2));
+    let mut order: Vec<usize> = (0..lines.len()).collect();
+    crate::sort::by(&mut order, |a, b| height(b).total_cmp(&height(a)));
+    let mut ending: Vec<usize> = (0..tables.len()).collect();
+    crate::sort::by(&mut ending, |a, b| foot(b).total_cmp(&foot(a)));
+    let mut ending = ending.into_iter().peekable();
+    let mut level: BTreeSet<(u64, usize)> = BTreeSet::new();
+    let mut begun = 0usize;
+    let mut out = vec![Vec::new(); lines.len()];
+    for at in order {
+        let Some((middle, chars)) = lines.get(at) else {
+            continue;
+        };
+        while tables.get(begun).is_some_and(|table| table.0 >= *middle) {
+            level.insert((start(begun), begun));
+            begun += 1;
+        }
+        while let Some(ended) = ending.next_if(|table| foot(table) >= *middle) {
+            level.remove(&(start(ended), ended));
+        }
+        let next = |x: &f64| level.range((ordered(*x), 0)..).next();
+        if let Some(out) = out.get_mut(at) {
+            *out = chars
+                .iter()
+                .map(|x| next(x).map_or(begun, |(_, table)| *table))
+                .collect();
+        }
+    }
+    out
 }
 
 /// A cell's characters in the order they are read: the text device's lines
@@ -2377,6 +2741,7 @@ fn aligned_table(
                 text: held.iter().map(|ch| ch.text.as_str()).collect(),
                 chars: held,
                 line_starts: line_starts(&chars, line_of),
+                tables: Vec::new(),
                 quad: rect(x0, y0, x1, y1),
             });
         }
@@ -2531,7 +2896,7 @@ impl Occupancy {
 
 #[cfg(test)]
 mod tests {
-    use super::{highest_under, Centres, Occupancy};
+    use super::{highest_under, read_before, Centres, Occupancy};
 
     /// What a frame holds, by the sorted centres, against asking every
     /// character: points on a coarse grid so that edges are hit exactly, a
@@ -2616,6 +2981,52 @@ mod tests {
                 })
                 .collect();
             assert_eq!(highest_under(&tables, &marks), expect, "{count} marks");
+        }
+    }
+
+    /// Which table in its cell a character is read before, by the sweep,
+    /// against asking every table: ones that lie apart, side by side and one
+    /// under another, some starting at one place, and lines above, between,
+    /// beside and under them, at their very tops and feet too.
+    #[test]
+    fn what_a_character_is_read_before_is_what_asking_every_table_says() {
+        let mut state = 3u64;
+        let mut next = |modulo: u64| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (state >> 33) % modulo
+        };
+        for count in [0usize, 1, 2, 7, 25] {
+            // One table to a slot of a five by five grid, so that none lies
+            // over another: ten apart, and up to nine across and down.
+            let mut tables: Vec<(f64, f64, f64)> = (0..count)
+                .map(|slot| {
+                    let (x, y) = ((slot % 5 * 10) as f64, (slot / 5 * 10) as f64);
+                    let foot = y + next(3) as f64;
+                    (foot + 1.0 + next(6) as f64, foot, x + next(3) as f64)
+                })
+                .collect();
+            tables.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.2.total_cmp(&b.2)));
+            let lines: Vec<(f64, Vec<f64>)> = (0..80)
+                .map(|_| {
+                    let along = (0..6).map(|_| next(55) as f64 - 2.0).collect();
+                    (next(110) as f64 / 2.0 - 2.0, along)
+                })
+                .collect();
+            let asked = |middle: f64, x: f64| {
+                let level = tables.iter().enumerate().filter(|(_, (top, foot, start))| {
+                    *top >= middle && *foot < middle && *start >= x
+                });
+                let next = level.min_by(|a, b| a.1 .2.total_cmp(&b.1 .2).then(a.0.cmp(&b.0)));
+                let under = tables.iter().position(|(top, _, _)| *top < middle);
+                next.map_or(under.unwrap_or(tables.len()), |(at, _)| at)
+            };
+            let expect: Vec<Vec<usize>> = lines
+                .iter()
+                .map(|(middle, along)| along.iter().map(|x| asked(*middle, *x)).collect())
+                .collect();
+            assert_eq!(read_before(&lines, &tables), expect, "{count} tables");
         }
     }
 

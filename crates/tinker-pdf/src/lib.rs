@@ -222,8 +222,8 @@ pub use subset::{SubsetReport, Subsetted, Type3Subsetted, Untouched, UntouchedRe
 /// (`docs/design/table-reconstruction.md`).
 pub use tables::{
     DocumentTable, DocumentTables, HeaderEvidence, InferredCell, InferredTable, InferredTables,
-    PageTables, StatedCell, StatedTable, TableEvidence, TableFormat, TableGrid, TableOptions,
-    TablePage, TablePart, TableRule, TableRules, TableSource, TableWarning,
+    NestedTable, PageTables, StatedCell, StatedTable, TableEvidence, TableFormat, TableGrid,
+    TableOptions, TablePage, TablePart, TableRule, TableRules, TableSource, TableWarning,
 };
 /// The richer structured-text model: a page's text and the vector graphics
 /// it paints, as blocks of their own, behind [`Page::text_model`], and a

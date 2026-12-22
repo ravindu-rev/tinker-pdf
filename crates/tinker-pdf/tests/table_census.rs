@@ -199,8 +199,10 @@ type Place = (usize, usize, usize, usize);
 
 /// The design's scores for one stated table against the inferred ones.
 struct Score<'a> {
-    /// The inferred table found over it: one covering at least half the
-    /// stated table's characters' quad.
+    /// The inferred table found over it: of those covering at least half the
+    /// stated table's characters' quad, the one that covers the least else
+    /// for what it covers of that, since a table in a cell lies under the
+    /// table around it as well.
     found: Option<&'a InferredTable>,
     /// Whether its rows and columns are the stated ones, exactly.
     grid: bool,
@@ -213,6 +215,18 @@ struct Score<'a> {
     /// has a cell for at the same place with the same spans.
     spans: usize,
     spans_reproduced: usize,
+}
+
+/// Every one of `tables`, and those inside their cells.
+fn every(tables: &[InferredTable]) -> Vec<&InferredTable> {
+    let mut out: Vec<&InferredTable> = tables.iter().collect();
+    let mut at = 0;
+    while let Some(table) = out.get(at).copied() {
+        let inside = table.cells.iter().flat_map(|cell| &cell.tables);
+        out.extend(inside.map(|nested| &nested.table));
+        at += 1;
+    }
+    out
 }
 
 /// `tables.rs`'s scores, for the corpus: cell by cell against the stated
@@ -238,12 +252,23 @@ fn score_by<'a>(stated: &StatedTable, inferred: &'a [InferredTable]) -> Score<'a
         return score;
     };
     let (sx0, sy0, sx1, sy1) = quad.bounds();
-    let found = inferred.iter().find(|t| {
+    let area = (sx1 - sx0) * (sy1 - sy0);
+    // What of the two together is in both.
+    let shared = |t: &InferredTable| {
         let (x0, y0, x1, y1) = t.bounds.bounds();
         let overlap = (sx1.min(x1) - sx0.max(x0)).max(0.0) * (sy1.min(y1) - sy0.max(y0)).max(0.0);
-        overlap * 2.0 >= (sx1 - sx0) * (sy1 - sy0)
-    });
-    let Some(table) = found else {
+        let half = overlap * 2.0 >= area;
+        half.then(|| overlap / (area + (x1 - x0) * (y1 - y0) - overlap))
+    };
+    let mut found: Option<(f64, &InferredTable)> = None;
+    for table in every(inferred) {
+        if let Some(share) = shared(table) {
+            if found.is_none_or(|(most, _)| share > most) {
+                found = Some((share, table));
+            }
+        }
+    }
+    let Some((_, table)) = found else {
         return score;
     };
     score.found = Some(table);
@@ -279,7 +304,7 @@ fn score_by<'a>(stated: &StatedTable, inferred: &'a [InferredTable]) -> Score<'a
 /// the tree hidden, into `totals`.
 fn score_page(stated: &[StatedTable], inferred: &InferredTables, totals: &mut Totals) {
     if stated.is_empty() {
-        totals.extra += inferred.tables.len();
+        totals.extra += every(&inferred.tables).len();
     }
     for table in stated {
         let score = score_by(table, &inferred.tables);
@@ -589,7 +614,7 @@ fn every_stated_table_in_the_corpora_is_counted_and_read() {
                     .unwrap_or_default();
                 misspelled_cells.extend(misspelled(&file, index, &table, &types));
                 if span_fixture {
-                    for t in &inferred.tables {
+                    for t in every(&inferred.tables) {
                         let spans: Vec<String> = t
                             .cells
                             .iter()
@@ -816,6 +841,51 @@ fn the_census_scores_cells_with_their_spans() {
     assert_eq!((plain.found, plain.grid), (1, 1));
     assert_eq!((plain.placed, plain.placeable), (7, 7));
     assert_eq!((plain.spans_reproduced, plain.spans), (0, 0));
+}
+
+/// **A table in a cell is scored against itself.** A tagged table with a tagged
+/// table in one of its cells, both ruled: the table around it lies over both,
+/// and each stated one is found over the grid that is its own.
+#[test]
+fn the_census_finds_a_table_in_a_cell() {
+    let mut builder = DocumentBuilder::new();
+    builder.add_base_font(b"F1", b"Helvetica");
+    builder.add_page(612.0, 792.0, |page| {
+        let mut rules = String::from("0.5 w\n");
+        for (x, y, width, height) in [(72.0, 460.0, 150.0, 70.0), (100.0, 480.0, 50.0, 15.0)] {
+            for (column, row) in [(0.0, 0.0), (0.0, 1.0), (1.0, 0.0), (1.0, 1.0)] {
+                let (x, y) = (x + column * width, y + row * height);
+                rules.push_str(&format!("{x} {y} {width} {height} re S\n"));
+            }
+        }
+        page.raw(rules.as_bytes());
+        let cell = |page: &mut tinker_pdf::PageBuilder, x: f64, y: f64, text: &str| {
+            page.tagged_with(&Tag::new(b"TD"), |page| page.text(b"F1", 10.0, x, y, text));
+        };
+        page.tagged_with(&Tag::new(b"Table"), |page| {
+            page.tagged_with(&Tag::new(b"TR"), |page| {
+                cell(page, 76.0, 580.0, "a");
+                cell(page, 226.0, 580.0, "b");
+            });
+            page.tagged_with(&Tag::new(b"TR"), |page| {
+                page.tagged_with(&Tag::new(b"TD"), |page| {
+                    page.tagged_with(&Tag::new(b"Table"), |page| {
+                        for (y, texts) in [(499.0, ["c", "d"]), (484.0, ["e", "f"])] {
+                            page.tagged_with(&Tag::new(b"TR"), |page| {
+                                cell(page, 104.0, y, texts[0]);
+                                cell(page, 154.0, y, texts[1]);
+                            });
+                        }
+                    });
+                });
+                cell(page, 226.0, 510.0, "g");
+            });
+        });
+    });
+    let doc = open(built("a tagged table in a cell", builder)).expect("the fixture opens");
+    let totals = census_of(&doc);
+    assert_eq!((totals.found, totals.grid), (2, 2));
+    assert_eq!((totals.placed, totals.placeable), (11, 11));
 }
 
 /// **Header evidence is the found table's.** A stated table whose first row

@@ -161,21 +161,20 @@ lattice whose lines bound the cells. A rule is at least `RULE_MIN_EMS` (one
 em) long, because a one-line row with CSS's ordinary padding is about 1.75 em
 tall, and a lattice is at least two cells, since one cell is a framed
 paragraph. Each character goes to the cell holding its box's centre, so a
-text-device line across two cells is split at the rule, and a glyph a rule
-runs through the middle of is counted (`TextCrossesRule`). Rows read top to
-bottom, cells left to right, a cell's lines top first; the permutation gives
-every character's stream position.
+text-device line across two cells is split at the rule, and a glyph that a side
+of its cell inside the table runs through the middle of is counted
+(`TextCrossesRule`). Rows read top to bottom, cells left to right, a cell's
+lines top first; the permutation gives every character's stream position.
 
-Refused rather than guessed: a lattice of one cell (a box), one with text in
+Refused rather than guessed: a lattice of one cell (a box); one with text in
 fewer than two cells or fewer than one in `LATTICE_TEXT_SHARE` (four) — a
 form, or hatching, checked before any cell is made, so a lattice of forty
-thousand cells around one word costs nothing — and a lattice inside
-another's frame, in one of its cells or in one merged from several
-(`NestedLattice` on the outer); two whose frames overlap with neither inside
-the other are both refused (`LatticesCross`), so no character is in two
-tables, and each lattice reads only the characters whose centres fall in its
-frame, by binary search over two sorted copies. A table whose last rule lies
-in the foot band is `MayContinue`.
+thousand cells around one word costs nothing; and two whose frames overlap with
+neither inside the other (`LatticesCross`). One inside another is a table of the
+cell it lies in ([below](#nested-tables)), so no character is in two of a page's
+tables. Each lattice reads only the characters whose centres fall in its frame,
+by binary search over two sorted copies. A table whose last rule lies in the
+foot band is `MayContinue`.
 
 **Spans and header evidence.** A grid cell whose boundary with a neighbour
 no lattice segment rules — a segment at that line covering at least half the
@@ -214,17 +213,19 @@ of the page's median line size and lives in one place.
 
 ### Nested tables
 
-*FT-32.6.* The frames that hold one another make a forest: a lattice's parent
-is the smallest frame around its own. The tables are built from the outermost
-in, and a lattice whose frame lies in the rectangle of one cell of its parent's
-table, a cell merged from several among them, is that cell's child,
+The frames that hold one another make a forest: a lattice's parent is the
+smallest frame around its own. The tables are built from the outermost in, and a
+lattice whose frame lies in the rectangle of one cell of its parent's table, a
+cell merged from several among them, is that cell's child,
 `InferredCell::tables`: a `NestedTable { chars, table }`, the child an
 `InferredTable` read as any lattice's is and `chars` the run of the cell's
 characters that spells it.
 
-- **The table around it is what it is without it.** Its grid and its spans come
-  from its own lines, and its cell's `text`, `chars` and place in the
-  permutation hold the child's characters once each, as a stated `TD`'s subtree
+- **The table around it is what it is without it.** Its grid, its spans and its
+  header evidence come from its own lines and fills, one inside the child's frame
+  being the child's; its direction is its own characters', the child's where it
+  has none; and its cell's `text`, `chars` and place in the permutation hold the
+  child's characters once each, as a stated `TD`'s subtree
   holds the text of a `Table` in it. They stand together, in the child's own
   order, after the cell's lines whose middle is above the child's top, or level
   with the child and before it in the table's direction, and before the rest.
@@ -235,13 +236,16 @@ characters that spells it.
   it straddles a boundary a rule draws only in part, or a shape of merged cells
   that is no rectangle and stays its grid cells. It is not read, its characters
   stay in the cells their centres are in, and the table around it says
-  `NestedLattice`. So does one more than `MAX_TABLE_DEPTH` (8, a
-  `bounds_ledger.rs` row) tables deep: a cell keeps its own copy of the
-  characters in it, so a page's text is held once for each table round it.
+  `NestedLattice`.
+- **A depth.** So it does of a lattice with `MAX_TABLE_DEPTH` (8, a
+  `bounds_ledger.rs` row) frames around it, whether or not each of those is a
+  table, and the page says it where none of them is: a cell keeps its own copy
+  of the characters in it, and a lattice is read for its text before it is known
+  for a table, so a page's text is walked and held once for each frame round it.
 - **A lattice that is no table hides nothing.** The lattices inside one refused
-  for want of text, a form's frame, are read as if it were not there. One inside
-  a lattice that crosses another (`LatticesCross`) is not read, as neither of
-  those is.
+  for want of text, a form's frame, are read as if it were not there: the page's
+  own, or those of the cell it lies in. One inside a lattice that crosses another
+  (`LatticesCross`) is not read, as neither of those is.
 
 A lattice whose lines come within `LATTICE_MERGE_EMS` of the cell's own is one
 lattice with the table around it, and its inner lines are more of that table's
@@ -566,7 +570,7 @@ and the scores are over what producers said, which is the honest sentence.
    with a repeated header and without, is one grid equal to the stated `Table`
    its tagged twin carries; two unrelated tables on consecutive pages stay
    apart.
-9. **FT-32.6, nested tables.** Exit: `tables.rs`
+9. Nested tables. Exit: `tables.rs`
    `a_nested_table_recovers_as_its_tagged_twin`: a table holding a 2 × 2 table
    in one cell is recovered with the child grid in that cell, equal to the
    nested `Table` its tagged twin states, the outer grid unchanged; a lattice

@@ -3068,7 +3068,7 @@ pub(crate) fn within_reach<K: Ord + Copy>(
 }
 
 /// `value` as an integer that orders as the number does, `-0` with `0`.
-fn ordered(value: f64) -> u64 {
+pub(crate) fn ordered(value: f64) -> u64 {
     let bits = (value + 0.0).to_bits();
     if bits >> 63 == 1 {
         !bits

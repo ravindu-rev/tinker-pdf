@@ -16,11 +16,11 @@ mod epub_support;
 mod written_support;
 
 use epub_support::book::styled_book;
-use tinker_pdf::tables::MAX_TABLE_RULES;
+use tinker_pdf::tables::{MAX_TABLE_DEPTH, MAX_TABLE_RULES};
 use tinker_pdf::{
-    Document, DocumentTable, HeaderEvidence, InferredTable, PageTables, StatedTable,
-    TableAttributes, TableEvidence, TableGrid, TableOptions, TablePage, TableRule, TableRules,
-    TableScope, TableSource, TableWarning, Tag,
+    Document, DocumentTable, HeaderEvidence, InferredTable, NestedTable, PageBuilder, PageTables,
+    StatedTable, TableAttributes, TableEvidence, TableGrid, TableOptions, TablePage, TableRule,
+    TableRules, TableScope, TableSource, TableWarning, Tag,
 };
 use tinker_pdf_cos::build::{DocumentBuilder, FormXObject};
 
@@ -1131,9 +1131,9 @@ fn boxes_forms_and_untabled_pages_are_not_tables() {
     assert_eq!(extras, 0);
 }
 
-/// **A table in a cell is refused by name**, and the table around it
-/// returned; **a table ending in the foot band may continue**; **a glyph
-/// across a rule is counted**.
+/// **A table in a cell is that cell's**, and a page lists the table around it
+/// alone; **a table ending in the foot band may continue**; **a glyph across a
+/// rule is counted**.
 #[test]
 fn nested_continued_and_crossed_tables_are_named() {
     let (ys, xs) = grid_lines(3, 4);
@@ -1179,13 +1179,17 @@ fn nested_continued_and_crossed_tables_are_named() {
         .inferred_tables(&TableOptions::default());
     let shapes: Vec<(usize, usize)> = found.tables.iter().map(|t| (t.rows, t.columns)).collect();
     assert_eq!(shapes, [(2, 2)]);
-    assert!(
-        found.tables[0]
-            .warnings
-            .contains(&TableWarning::NestedLattice),
-        "{:?}",
-        found.tables[0].warnings
-    );
+    assert_eq!(found.tables[0].warnings, []);
+    let holders: Vec<usize> = found.tables[0]
+        .cells
+        .iter()
+        .map(|c| c.tables.len())
+        .collect();
+    assert_eq!(holders, [0, 0, 0, 1]);
+    let inner = &found.tables[0].cells[3].tables[0].table;
+    let texts: Vec<&str> = inner.cells.iter().map(|c| c.text.as_str()).collect();
+    assert_eq!((inner.rows, inner.columns), (2, 2));
+    assert_eq!(texts, ["d", "", "", "e"]);
 
     let doc = drawn(&content);
     let found = doc
@@ -1262,12 +1266,10 @@ fn held_once(tables: &[InferredTable]) -> usize {
 }
 
 /// **A table in a merged cell is nested too, and no character is in two
-/// tables.** A grid of two rows whose second row is one cell across both
-/// columns — no rule at x = 222 under y = 560 — holds a small grid of its own
-/// that straddles where that rule would be. It is in no one grid cell of the
-/// outer table, which is how nesting was first asked, and read that way both
-/// tables claimed its four letters; it lies inside the outer frame, which is
-/// how nesting is asked now.
+/// tables of the page's.** A grid of two rows whose second row is one cell
+/// across both columns — no rule at x = 222 under y = 560 — holds a small grid
+/// of its own that straddles where that rule would be: in no one grid cell of
+/// the outer table, and in the one cell those two make.
 #[test]
 fn a_table_in_a_merged_cell_is_nested_and_held_once() {
     let mut content = String::from("0.5 w\n");
@@ -1298,20 +1300,20 @@ fn a_table_in_a_merged_cell_is_nested_and_held_once() {
     let shapes: Vec<(usize, usize)> = found.tables.iter().map(|t| (t.rows, t.columns)).collect();
     assert_eq!(shapes, [(2, 2)]);
     let table = &found.tables[0];
-    assert!(
-        table.warnings.contains(&TableWarning::NestedLattice),
-        "{:?}",
-        table.warnings
-    );
+    assert_eq!(table.warnings, []);
     let merged = table
         .cells
         .iter()
         .find(|c| c.row == 1)
         .expect("the merged row");
     assert_eq!(merged.col_span, 2);
-    let mut letters: Vec<char> = merged.text.chars().filter(|c| !c.is_whitespace()).collect();
-    letters.sort_unstable();
-    assert_eq!(letters, ['c', 'd', 'e', 'f']);
+    assert_eq!(merged.text, "cdef");
+    let [inner] = merged.tables.as_slice() else {
+        panic!("one table in it: {:?}", merged.tables);
+    };
+    assert_eq!(inner.chars, 0..4);
+    let texts: Vec<&str> = inner.table.cells.iter().map(|c| c.text.as_str()).collect();
+    assert_eq!(texts, ["c", "d", "e", "f"]);
     assert_eq!(held_once(&found.tables), 6);
 }
 
@@ -1336,6 +1338,21 @@ fn lattices_whose_frames_cross_are_no_table() {
         "BT /F1 10 Tf 260 552 Td (c) Tj ET BT /F1 10 Tf 320 552 Td (d) Tj ET\n",
     );
     let found = drawn(content)
+        .page(0)
+        .expect("a page")
+        .inferred_tables(&TableOptions::default());
+    assert!(found.tables.is_empty(), "{:?}", found.tables);
+    assert_eq!(
+        found.warnings,
+        [TableWarning::LatticesCross { lattices: 2 }]
+    );
+
+    // Nor is a table inside one of them, whose text may be either's.
+    let mut inside = content.to_owned();
+    inside.push_str("85 590 m 155 590 l S 85 568 m 155 568 l S\n");
+    inside.push_str("85 568 m 85 590 l S 120 568 m 120 590 l S 155 568 m 155 590 l S\n");
+    inside.push_str("BT /F1 10 Tf 125 575 Td (e) Tj ET\n");
+    let found = drawn(&inside)
         .page(0)
         .expect("a page")
         .inferred_tables(&TableOptions::default());
@@ -1670,54 +1687,64 @@ fn a_one_row_table_has_no_header_evidence() {
     assert_eq!(header_of(&doc), HeaderEvidence::None);
 }
 
+/// The letters [`hebrew`] has a face for.
+const HEBREW: &str = "\u{5D0}\u{5D1}\u{5D2}\u{5D3}\u{5D4}\u{5D5}";
+
+/// A page of `ink`, and of Hebrew letters, each drawn twice over where it says
+/// at ten points, in visual order the way a producer draws them.
+fn hebrew(label: &str, ink: &str, letters: &[(char, f64, f64)]) -> Document {
+    use epub_support::typeface::Face;
+    use tinker_pdf_cos::build::{Glyph, PlacedGlyph};
+    let face = Face::new("Fixture Hebrew", HEBREW);
+    let program = face.build();
+    let mut builder = DocumentBuilder::new();
+    assert!(builder.add_cid_font(b"F0", b"FixtureHebrew", &program));
+    let mut content = ink.as_bytes().to_vec();
+    for (letter, x, y) in letters {
+        let text = letter.to_string();
+        let glyphs: Vec<PlacedGlyph<'_>> = (0..2)
+            .map(|i| PlacedGlyph {
+                glyph: Glyph {
+                    id: face.glyph_of(*letter).expect("covered"),
+                    text: &text,
+                },
+                x: i as f64 * 5.0,
+                rise: 0.0,
+            })
+            .collect();
+        assert!(builder.glyph_run(
+            &mut content,
+            b"F0",
+            10.0,
+            [1.0, 0.0, 0.0, 1.0, *x, *y],
+            &glyphs
+        ));
+    }
+    builder.add_page(612.0, 792.0, |page| page.raw(&content));
+    open(built(label, builder))
+}
+
 /// **A right-to-left table is read from the right.** A ruled two-by-three
 /// grid of Hebrew words, each set in visual order the way a producer draws
 /// one: most of the table's characters are on right-to-left lines, so column
 /// 0 is the rightmost and each row reads right to left.
 #[test]
 fn a_right_to_left_table_reads_from_the_right() {
-    use epub_support::typeface::Face;
-    use tinker_pdf_cos::build::{Glyph, PlacedGlyph};
-    const LETTERS: &str = "\u{5D0}\u{5D1}\u{5D2}\u{5D3}\u{5D4}\u{5D5}";
-    let face = Face::new("Fixture Hebrew", LETTERS);
-    let program = face.build();
-    let mut builder = DocumentBuilder::new();
-    assert!(builder.add_cid_font(b"F0", b"FixtureHebrew", &program));
-    let letters: Vec<char> = LETTERS.chars().collect();
-    let mut content = Vec::new();
-    content.extend_from_slice(
-        b"0.5 w 72 600 m 372 600 l S 72 580 m 372 580 l S 72 560 m 372 560 l S\n",
-    );
-    content.extend_from_slice(
-        b"72 560 m 72 600 l S 172 560 m 172 600 l S 272 560 m 272 600 l S 372 560 m 372 600 l S\n",
+    let letters: Vec<char> = HEBREW.chars().collect();
+    let ink = concat!(
+        "0.5 w 72 600 m 372 600 l S 72 580 m 372 580 l S 72 560 m 372 560 l S\n",
+        "72 560 m 72 600 l S 172 560 m 172 600 l S 272 560 m 272 600 l S 372 560 m 372 600 l S\n",
     );
     // Cell (row, grid column) holds two copies of one letter, so which cell
     // a reading puts first is visible in its text.
+    let mut drawn = Vec::new();
     for row in 0..2 {
         for column in 0..3 {
-            let letter = letters[row * 3 + column].to_string();
-            let glyphs: Vec<PlacedGlyph<'_>> = (0..2)
-                .map(|i| PlacedGlyph {
-                    glyph: Glyph {
-                        id: face.glyph_of(letters[row * 3 + column]).expect("covered"),
-                        text: &letter,
-                    },
-                    x: i as f64 * 5.0,
-                    rise: 0.0,
-                })
-                .collect();
             let (x, y) = (90.0 + column as f64 * 100.0, 586.0 - row as f64 * 20.0);
-            assert!(builder.glyph_run(
-                &mut content,
-                b"F0",
-                10.0,
-                [1.0, 0.0, 0.0, 1.0, x, y],
-                &glyphs
-            ));
+            drawn.push((letters[row * 3 + column], x, y));
         }
     }
-    builder.add_page(612.0, 792.0, |page| page.raw(&content));
-    let doc = open(built("a right to left table reads from the right", builder));
+    let doc = hebrew("a right to left table reads from the right", ink, &drawn);
     let found = doc
         .page(0)
         .expect("a page")
@@ -1999,6 +2026,394 @@ fn columns_aligned_with_spaces_are_found() {
     );
 }
 
+// ---- tables inside cells ------------------------------------------------------------
+
+/// The one table of `doc`'s one page, inferred.
+fn only(doc: &Document, options: &TableOptions) -> InferredTable {
+    let mut found = doc.page(0).expect("a page").inferred_tables(options);
+    assert_eq!(found.tables.len(), 1, "{:?}", found.tables);
+    found.tables.remove(0)
+}
+
+/// Draws `grid`'s text into `page`, tagged as a `Table` of its own; `inside` is
+/// another drawn so within the cell of that row and column.
+fn tag_grid(page: &mut PageBuilder, grid: &Ruled, inside: Option<((usize, usize), &Ruled)>) {
+    page.tagged_with(&Tag::new(b"Table"), |page| {
+        for row in 0..grid.rows.len() {
+            page.tagged_with(&Tag::new(b"TR"), |page| {
+                for cell in grid.cells().iter().filter(|cell| cell.0 == row) {
+                    let mut attributes = TableAttributes::default();
+                    attributes.row_span = (cell.2 > 1).then_some(cell.2 as u32);
+                    attributes.col_span = (cell.3 > 1).then_some(cell.3 as u32);
+                    let mut tag = Tag::new(b"TD");
+                    if !attributes.is_empty() {
+                        tag = tag.table(attributes);
+                    }
+                    page.tagged_with(&tag, |page| {
+                        let (x, y) = grid.place(cell);
+                        page.text(b"F1", 10.0, x, y, &cell.4);
+                        if let Some((_, inner)) = inside.filter(|(at, _)| *at == (cell.0, cell.1)) {
+                            tag_grid(page, inner, None);
+                        }
+                    });
+                }
+            });
+        }
+    });
+}
+
+/// **A table in a cell is read as that cell's, as its tagged twin states it.**
+/// Three rows of three tall cells, two merged in the second, and in the merged
+/// one a line of its own over a grid of two by two: the page has one table,
+/// whose grid is the one it is without the inner grid, and the inner grid is
+/// the merged cell's, both equal to the `Table` elements the twin states, one
+/// in a cell of the other. A grid that crosses a border of its cell instead is
+/// in no one cell, and is named and not read.
+#[test]
+fn a_nested_table_recovers_as_its_tagged_twin() {
+    let outer = Ruled {
+        height: 80.0,
+        rows: vec![
+            row(&["Shirt", "Cotton", "12.00"]),
+            row(&["Trousers", "Sizes", "<"]),
+            row(&["Socks", "Wool", "4.50"]),
+        ],
+        ..Ruled::new(600.0, &[])
+    };
+    let inner = Ruled {
+        xs: vec![240.0, 330.0, 450.0],
+        rows: vec![row(&["Small", "36"]), row(&["Large", "44"])],
+        ..Ruled::new(495.0, &[])
+    };
+    let mut builder = DocumentBuilder::new();
+    builder.add_base_font(b"F1", b"Helvetica");
+    builder.add_page(612.0, 792.0, |page| {
+        page.raw(outer.ink().as_bytes());
+        page.raw(inner.ink().as_bytes());
+        tag_grid(page, &outer, Some(((1, 1), &inner)));
+    });
+    let twin = open(built("a table in a cell, tagged", builder));
+    let stated = twin.page(0).expect("a page").stated_tables();
+    let [around, within] = stated.as_slice() else {
+        panic!("two elements, two tables: {stated:?}");
+    };
+    assert_eq!(stated_slots(within), (2, 2, inner.cells()));
+
+    let both = Leaf {
+        lines: Vec::new(),
+        grids: vec![outer.clone(), inner.clone()],
+    };
+    let plain = laid("a table in a cell", &[both], false);
+    for (doc, options) in [(&plain, TableOptions::default()), (&twin, hidden())] {
+        let table = only(doc, &options);
+        assert_eq!(table.warnings, []);
+        assert_eq!(inferred_slots(&table), stated_slots(around));
+        let holders: Vec<usize> = table.cells.iter().map(|cell| cell.tables.len()).collect();
+        assert_eq!(holders, [0, 0, 0, 0, 1, 0, 0, 0]);
+        let cell = &table.cells[4];
+        let NestedTable {
+            chars,
+            table: child,
+        } = &cell.tables[0];
+        assert_eq!(inferred_slots(child), stated_slots(within));
+        assert_eq!(
+            (child.warnings.len(), child.header),
+            (0, HeaderEvidence::FirstRow)
+        );
+
+        // The cell's text is its own line and the table's, its characters the
+        // table's in the table's order, and each once in the page's.
+        assert_eq!(cell.text, "SizesSmall36Large44");
+        assert_eq!(cell.plain_text(), "Sizes\nSmall 36\nLarge 44");
+        assert_eq!(*chars, 5..cell.chars.len());
+        let theirs: String = child.cells.iter().map(|cell| cell.text.as_str()).collect();
+        let held: String = cell.chars[chars.clone()]
+            .iter()
+            .map(|c| c.text.as_str())
+            .collect();
+        assert_eq!(held, theirs);
+        let from = table.cells[..4]
+            .iter()
+            .map(|cell| cell.chars.len())
+            .sum::<usize>();
+        assert_eq!(
+            table.permutation[from + chars.start..from + chars.end],
+            child.permutation
+        );
+        let page = doc.page(0).expect("a page");
+        let drawn = page
+            .text()
+            .blocks()
+            .iter()
+            .flat_map(|b| &b.lines)
+            .map(|l| l.chars.len())
+            .sum();
+        assert_eq!(held_once(std::slice::from_ref(&table)), drawn);
+
+        // Written out, the child is lines of its cell.
+        assert_eq!(
+            table.serialize(tinker_pdf::TableFormat::Markdown),
+            concat!(
+                "| Shirt | Cotton | 12.00 |\n| --- | --- | --- |\n",
+                "| Trousers | Sizes<br>Small 36<br>Large 44 |  |\n| Socks | Wool | 4.50 |\n"
+            )
+        );
+    }
+
+    // The table around it is what it is alone.
+    let bare = Leaf {
+        lines: Vec::new(),
+        grids: vec![outer.clone()],
+    };
+    let table = only(
+        &laid("the table around", &[bare], false),
+        &TableOptions::default(),
+    );
+    assert_eq!(inferred_slots(&table), (3, 3, outer.cells()));
+
+    // The line between two cells is drawn for the top of its row alone, and
+    // the inner grid stands across where it would go on.
+    let ink = concat!(
+        "0.5 w 72 600 m 472 600 l S 72 480 m 472 480 l S\n",
+        "72 480 m 72 600 l S 472 480 m 472 600 l S 272 530 m 272 600 l S\n",
+        "0.5 w 200 520 m 340 520 l S 200 490 m 340 490 l S\n",
+        "200 490 m 200 520 l S 250 490 m 250 520 l S 340 490 m 340 520 l S\n",
+        "BT /F1 10 Tf 80 586 Td (a) Tj ET BT /F1 10 Tf 280 586 Td (b) Tj ET\n",
+        "BT /F1 10 Tf 210 500 Td (c) Tj ET BT /F1 10 Tf 300 500 Td (d) Tj ET\n",
+    );
+    let table = only(&drawn(ink), &TableOptions::default());
+    assert_eq!(table.warnings, [TableWarning::NestedLattice]);
+    let texts: Vec<&str> = table.cells.iter().map(|cell| cell.text.as_str()).collect();
+    assert_eq!(texts, ["ac", "bd"]);
+    assert!(table.cells.iter().all(|cell| cell.tables.is_empty()));
+}
+
+/// **A nested table's text stands where the table does in its cell**: after
+/// the lines above it and what stands before it on its own lines, and before
+/// the rest, though one line of the page runs through all of it; two in one
+/// cell each in its place; and from the right in a table read from the right,
+/// whose direction is its own text's.
+#[test]
+fn a_nested_tables_text_stands_where_the_table_does() {
+    let outer = |rows: &[&[&str]]| Ruled {
+        xs: vec![72.0, 392.0, 472.0],
+        height: 120.0,
+        rows: rows.iter().map(|cells| row(cells)).collect(),
+        ..Ruled::new(600.0, &[])
+    };
+    let grid = |x: f64, top: f64, cells: [&str; 4]| Ruled {
+        xs: vec![x, x + 40.0, x + 80.0],
+        rows: vec![row(&cells[..2]), row(&cells[2..])],
+        ..Ruled::new(top, &[])
+    };
+    // On the inner grid's first line, "left", "a", "b" and "right" share a
+    // baseline.
+    let leaf = Leaf {
+        lines: vec![
+            (290.0, 556.0, "right"),
+            (80.0, 495.0, "under"),
+            (80.0, 556.0, "left"),
+        ],
+        grids: vec![
+            outer(&[&["above", "beside"]]),
+            grid(180.0, 570.0, ["a", "b", "c", "d"]),
+        ],
+    };
+    let table = only(
+        &laid("text round a table", &[leaf], false),
+        &TableOptions::default(),
+    );
+    let cell = &table.cells[0];
+    assert_eq!(cell.text, "aboveleftabcdrightunder");
+    assert_eq!(cell.tables[0].chars, 9..13);
+    assert_eq!(cell.plain_text(), "above\nleft\na b\nc d\nright\nunder");
+    assert_eq!(table.cells[1].text, "beside");
+
+    // Two side by side, and one under them.
+    let leaf = Leaf {
+        lines: vec![(185.0, 556.0, "then"), (80.0, 514.0, "last")],
+        grids: vec![
+            Ruled {
+                height: 140.0,
+                ..outer(&[&["first", "beside"]])
+            },
+            grid(230.0, 570.0, ["e", "f", "g", "h"]),
+            grid(90.0, 570.0, ["a", "b", "c", "d"]),
+            grid(120.0, 510.0, ["i", "j", "k", "l"]),
+        ],
+    };
+    let table = only(
+        &laid("three tables in a cell", &[leaf], false),
+        &TableOptions::default(),
+    );
+    let cell = &table.cells[0];
+    assert_eq!(cell.text, "firstabcdthenefghlastijkl");
+    let places: Vec<_> = cell
+        .tables
+        .iter()
+        .map(|nested| nested.chars.clone())
+        .collect();
+    assert_eq!(places, [5..9, 13..17, 21..25]);
+
+    // A letter in each: `left` stands before the inner grid from the left, and
+    // is read after it from the right.
+    let letters: Vec<char> = HEBREW.chars().collect();
+    let ink = outer(&[&["", ""]]).ink() + &grid(180.0, 570.0, [""; 4]).ink();
+    let places = [
+        (80.0, 556.0),
+        (190.0, 556.0),
+        (230.0, 556.0),
+        (190.0, 536.0),
+        (290.0, 556.0),
+        (400.0, 586.0),
+    ];
+    let drawn: Vec<_> = letters
+        .iter()
+        .zip(places)
+        .map(|(c, (x, y))| (*c, x, y))
+        .collect();
+    let doc = hebrew("a right to left table in a cell", &ink, &drawn);
+    let table = only(&doc, &TableOptions::default());
+    let read = |text: &str| -> Vec<usize> {
+        let place = |c: char| letters.iter().position(|letter| *letter == c);
+        text.chars().step_by(2).filter_map(place).collect()
+    };
+    assert!(table.right_to_left);
+    let texts: Vec<Vec<usize>> = table.cells.iter().map(|cell| read(&cell.text)).collect();
+    assert_eq!(texts, [vec![5], vec![4, 2, 1, 3, 0]]);
+    assert_eq!(table.cells[1].tables[0].chars, 2..8);
+    let child = &table.cells[1].tables[0].table;
+    assert!(child.right_to_left);
+    let texts: Vec<Vec<usize>> = child.cells.iter().map(|cell| read(&cell.text)).collect();
+    assert_eq!(texts, [vec![2], vec![1], vec![], vec![3]]);
+}
+
+/// `count` lattices one inside another, each a row of two cells: the next in
+/// the first, and a letter in the second where `text` says so, the innermost's
+/// two holding a letter each.
+fn inside_one_another(count: usize, text: bool) -> String {
+    let mut out = String::from("0.5 w\n");
+    for at in 0..count {
+        let step = at as f64 * 10.0;
+        let (x0, line, x1) = (20.0 + step, 560.0 - 5.0 * step, 600.0 - 5.0 * step);
+        let (y0, y1) = (300.0 + step, 780.0 - step);
+        out.push_str(&format!("{x0} {y0} {} {} re S\n", x1 - x0, y1 - y0));
+        out.push_str(&format!("{line} {y0} m {line} {y1} l S\n"));
+        if at + 1 == count {
+            out.push_str(&format!("BT /F1 10 Tf {} 500 Td (l) Tj ET\n", x0 + 10.0));
+        }
+        if text || at + 1 == count {
+            out.push_str(&format!("BT /F1 10 Tf {} 500 Td (r) Tj ET\n", line + 10.0));
+        }
+    }
+    out
+}
+
+/// **Tables are read one inside another to [`MAX_TABLE_DEPTH`]**, and one more
+/// is named by the table around it, or by the page where no table is; every
+/// character is held once whichever it is.
+#[test]
+fn tables_inside_one_another_are_read_to_the_cap() {
+    for past in [0, 1] {
+        let doc = drawn(&inside_one_another(MAX_TABLE_DEPTH + past, true));
+        let table = only(&doc, &TableOptions::default());
+        assert_eq!(
+            held_once(std::slice::from_ref(&table)),
+            MAX_TABLE_DEPTH + past + 1
+        );
+        let mut depth = 1;
+        let mut table = &table;
+        while let [nested] = table.cells[0].tables.as_slice() {
+            assert_eq!(table.warnings, []);
+            assert_eq!(table.cells[1].text, "r");
+            table = &nested.table;
+            depth += 1;
+        }
+        assert_eq!(depth, MAX_TABLE_DEPTH);
+        let texts: Vec<&str> = table.cells.iter().map(|cell| cell.text.as_str()).collect();
+        if past == 0 {
+            assert_eq!(table.warnings, []);
+            assert_eq!(texts, ["l", "r"]);
+        } else {
+            // The ninth's letters are the eighth's first cell's.
+            assert_eq!(table.warnings, [TableWarning::NestedLattice]);
+            assert_eq!(texts, ["lr", "r"]);
+        }
+    }
+    let page = |count: usize| {
+        let doc = drawn(&inside_one_another(count, false));
+        let found = doc
+            .page(0)
+            .expect("a page")
+            .inferred_tables(&TableOptions::default());
+        (found.tables.len(), found.warnings)
+    };
+    assert_eq!(page(MAX_TABLE_DEPTH), (1, vec![]));
+    assert_eq!(
+        page(MAX_TABLE_DEPTH + 1),
+        (0, vec![TableWarning::NestedLattice])
+    );
+}
+
+/// **A frame that is no table hides none inside it.** A form's frame of two
+/// boxes, one empty and a table in the other, is a lattice with text in one
+/// cell: the table inside is the page's own.
+#[test]
+fn a_frame_that_is_no_table_hides_none_inside_it() {
+    let inner = Ruled::new(560.0, &[HEADER, GOODS[0], GOODS[1]]);
+    let mut leaf = Leaf {
+        lines: Vec::new(),
+        grids: vec![inner.clone()],
+    };
+    let alone = laid("a table in no frame", std::slice::from_ref(&leaf), false);
+    let alone = only(&alone, &TableOptions::default());
+    leaf.grids.push(Ruled {
+        xs: vec![50.0, 500.0, 560.0],
+        height: 160.0,
+        rows: vec![row(&["", ""])],
+        ..Ruled::new(600.0, &[])
+    });
+    let framed = laid("a table in a frame", &[leaf], false);
+    let framed = only(&framed, &TableOptions::default());
+    assert_eq!(inferred_slots(&framed), (3, 3, inner.cells()));
+    assert_eq!(inferred_slots(&framed), inferred_slots(&alone));
+    assert_eq!(framed.bounds.bounds(), alone.bounds.bounds());
+    assert_eq!(framed.warnings, []);
+}
+
+/// **What shades a table inside a cell says nothing of the row around it**: a
+/// grid whose first row is shaded, over a row whose cell holds a table with a
+/// shaded row under the cell's middle, has a shaded header still.
+#[test]
+fn a_nested_tables_shading_is_its_own() {
+    let outer = Ruled {
+        xs: vec![72.0, 272.0, 472.0],
+        height: 100.0,
+        rows: vec![row(&["Item", "Sizes"]), row(&["Shirt", ""])],
+        shaded: vec![0],
+        ..Ruled::new(600.0, &[])
+    };
+    // The inner grid's one shaded row lies across the middle of its cell, at
+    // 450.
+    let inner = Ruled {
+        xs: vec![290.0, 350.0, 450.0],
+        rows: vec![row(&["Small", "36"]), row(&["Large", "44"])],
+        shaded: vec![0],
+        ..Ruled::new(460.0, &[])
+    };
+    let leaf = Leaf {
+        lines: Vec::new(),
+        grids: vec![outer, inner],
+    };
+    let table = only(
+        &laid("two shaded tables", &[leaf], false),
+        &TableOptions::default(),
+    );
+    assert_eq!(table.header, HeaderEvidence::FillBeneath);
+    let child = &table.cells[3].tables[0].table;
+    assert_eq!(child.header, HeaderEvidence::FillBeneath);
+}
+
 // ---- tables across pages ----------------------------------------------------------
 
 /// A page to lay out: its lines of text, each where it stands and at ten
@@ -2168,17 +2583,21 @@ fn laid(label: &str, leaves: &[Leaf], twin: bool) -> Document {
 /// A table's grid as a fixture has it, whoever read it.
 fn slots(grid: &TableGrid) -> (usize, usize, Vec<Slot>) {
     match grid {
-        TableGrid::Stated(table) => {
-            let cells = table.cells.iter();
-            let cells = cells.map(|c| (c.row, c.column, c.row_span, c.col_span, c.plain_text()));
-            (table.rows, table.columns, cells.collect())
-        }
-        TableGrid::Inferred(table) => {
-            let cells = table.cells.iter();
-            let cells = cells.map(|c| (c.row, c.column, c.row_span, c.col_span, c.plain_text()));
-            (table.rows, table.columns, cells.collect())
-        }
+        TableGrid::Stated(table) => stated_slots(table),
+        TableGrid::Inferred(table) => inferred_slots(table),
     }
+}
+
+fn stated_slots(table: &StatedTable) -> (usize, usize, Vec<Slot>) {
+    let cells = table.cells.iter();
+    let cells = cells.map(|c| (c.row, c.column, c.row_span, c.col_span, c.plain_text()));
+    (table.rows, table.columns, cells.collect())
+}
+
+fn inferred_slots(table: &InferredTable) -> (usize, usize, Vec<Slot>) {
+    let cells = table.cells.iter();
+    let cells = cells.map(|c| (c.row, c.column, c.row_span, c.col_span, c.plain_text()));
+    (table.rows, table.columns, cells.collect())
 }
 
 /// The inferred grid of a document's table.

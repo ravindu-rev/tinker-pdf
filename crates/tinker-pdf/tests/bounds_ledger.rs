@@ -3517,6 +3517,27 @@ fn ledger() -> Vec<Bound> {
                 TABLE_EXPORT_TESTS,
             ),
         },
+        Bound {
+            name: "MAX_TABLE_DEPTH",
+            cap: tinker_pdf::tables::MAX_TABLE_DEPTH as u128,
+            published: "8",
+            // The firing test draws the cap and one more; every other fixture
+            // a table in a cell of a table.
+            fixtures: tinker_pdf::tables::MAX_TABLE_DEPTH as u128,
+            // A comic page is one image and draws no table.
+            comic: 0,
+            // A report's ruled tables, none inside another.
+            document: 1,
+            // A table in a cell of a table.
+            book: 2,
+            // Two rules and three make a lattice of two cells, the least
+            // there is, and one page's are read to `MAX_TABLE_RULES`.
+            reachable: tinker_pdf::tables::MAX_TABLE_RULES as u128 / 5,
+            reachable_because: "`MAX_TABLE_RULES` rules, five to each of a page's lattices of two \
+                                cells, one inside another",
+            declared_in: TABLES,
+            fires_in: ("tables_inside_one_another_are_read_to_the_cap", TABLES_TESTS),
+        },
     ]
 }
 
@@ -3601,8 +3622,9 @@ fn segment_size() -> u128 {
 /// `MAX_DOCUMENT_WORDS`, its queries `MAX_PROXIMITY` and its error-tolerant
 /// terms `MAX_EDIT_DISTANCE`; and the structured-text model's vector blocks
 /// add `MAX_VECTOR_BLOCKS`; and a page's viewports add `MAX_MEASURE_BYTES`; and
-/// the tables written out add `MAX_TABLE_SLOTS`.
-/// All **ninety-three** are here, and a bound added without a row fails this.
+/// the tables written out add `MAX_TABLE_SLOTS`, and those inside one another
+/// `MAX_TABLE_DEPTH`.
+/// All **ninety-four** are here, and a bound added without a row fails this.
 #[test]
 fn the_sweep_covers_every_bound_these_three_gaps_added() {
     let names: Vec<&str> = ledger().iter().map(|b| b.name).collect();
@@ -3702,6 +3724,7 @@ fn the_sweep_covers_every_bound_these_three_gaps_added() {
             "MAX_EDIT_DISTANCE",
             "MAX_VECTOR_BLOCKS",
             "MAX_TABLE_SLOTS",
+            "MAX_TABLE_DEPTH",
         ],
         "a bound was added or renamed without a row in this sweep"
     );
@@ -3807,7 +3830,7 @@ fn no_bound_refuses_a_dense_fixed_document() {
         "gap 30's yardstick covers {measured} rows and the ledger has {}",
         ledger().len(),
     );
-    assert_eq!(measured, 93, "the ledger is ninety-three rows");
+    assert_eq!(measured, 94, "the ledger is ninety-four rows");
 }
 
 /// Gap 31's yardstick: **a 300-page reflowable book**, on every row.
@@ -3839,7 +3862,7 @@ fn no_bound_refuses_a_real_book() {
         );
     }
     // A sweep that found nothing to sweep is a sweep that does not run.
-    assert_eq!(ledger().len(), 93, "the ledger is ninety-three rows");
+    assert_eq!(ledger().len(), 94, "the ledger is ninety-four rows");
 }
 
 /// **And the yardstick is not a number somebody made up.**

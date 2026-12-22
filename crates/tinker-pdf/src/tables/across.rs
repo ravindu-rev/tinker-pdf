@@ -1292,6 +1292,7 @@ mod tests {
                     text: (*text).to_owned(),
                     chars: Vec::new(),
                     line_starts: Vec::new(),
+                    tables: Vec::new(),
                     quad: rect(0.0, 0.0, 1.0, 1.0),
                 });
             }

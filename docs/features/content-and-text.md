@@ -2472,10 +2472,19 @@ from columns of text whose edges three rows share, `TableEvidence::Aligned`
 with `TableWarning::NoRules`, never averaged with the ruled ones; each
 character is in the cell holding its centre, spans are read where an
 interior rule is missing, `HeaderEvidence` says what the ink shows about the
-first row, and the permutation back to stream order is beside them. On a
-page whose tree states a table the stated one is the answer, and
-`Page::tables(TableSource)` says which it gave. `tpdf text --tables` prints
-them, a line for each cell.
+first row, and the permutation back to stream order is beside them. A ruled grid
+inside one cell of another is a table of that cell's, `InferredCell::tables`,
+and the table around it is what it is without it: the cell's characters hold the
+inner table's, standing together where the table does. One that crosses a
+border of the cell it starts in is not read, nor is one with `MAX_TABLE_DEPTH`,
+eight, frames around it, and `TableWarning::NestedLattice` says so
+(`crates/tinker-pdf/tests/tables.rs`'s
+`a_nested_table_recovers_as_its_tagged_twin`,
+`a_nested_tables_text_stands_where_the_table_does` and
+`tables_inside_one_another_are_read_to_the_cap`). On a page whose tree states a
+table the stated one is the answer, and `Page::tables(TableSource)` says which
+it gave. `tpdf text --tables` prints them, a line for each cell and beneath a
+cell's the tables inside it.
 
 **A table is written out as CSV or Markdown.** `InferredTable::serialize` and
 `StatedTable::serialize` take a `TableFormat`: `Csv`, RFC 4180's records, each

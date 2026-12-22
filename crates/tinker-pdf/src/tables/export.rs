@@ -16,6 +16,8 @@
 //! [`MAX_TABLE_SLOTS`](super::MAX_TABLE_SLOTS) such a table is written in the
 //! size of its cells ([`TableWarning::SparseGrid`](super::TableWarning)).
 
+use std::ops::Range;
+
 use tinker_pdf_content::TextChar;
 
 use super::{sparse_grid, InferredCell, InferredTable, StatedCell, StatedTable};
@@ -58,11 +60,47 @@ impl InferredCell {
     /// The cell's text as it stands in the cell, a line of it to a line: its
     /// characters, with a line feed where a further line begins
     /// ([`InferredCell::line_starts`]), or a space where the two share a
-    /// baseline and neither has white space there.
+    /// baseline and neither has white space there. A table inside it is lines
+    /// of its own, one for each row with any text, the row's cells parted by a
+    /// space.
     #[must_use]
     pub fn plain_text(&self) -> String {
-        in_lines(&self.chars, &self.line_starts)
+        let lines = |range| in_lines(&self.chars, &self.line_starts, range);
+        if self.tables.is_empty() {
+            return lines(0..self.chars.len());
+        }
+        let mut out = String::new();
+        let mut from = 0;
+        for nested in &self.tables {
+            further(&mut out, &lines(from..nested.chars.start));
+            let mut cells = nested.table.cells.iter().peekable();
+            for row in 0..nested.table.rows {
+                let mut line = String::new();
+                while let Some(cell) = cells.next_if(|cell| cell.row <= row) {
+                    let text = cell.plain_text();
+                    if !line.is_empty() && !text.is_empty() {
+                        line.push(' ');
+                    }
+                    line.push_str(&text);
+                }
+                further(&mut out, &line);
+            }
+            from = nested.chars.end;
+        }
+        further(&mut out, &lines(from..self.chars.len()));
+        out
     }
+}
+
+/// Adds `text` to `out` as further lines, where it has more than white space.
+fn further(out: &mut String, text: &str) {
+    if text.trim().is_empty() {
+        return;
+    }
+    if !out.is_empty() {
+        out.push('\n');
+    }
+    out.push_str(text);
 }
 
 impl StatedCell {
@@ -74,19 +112,20 @@ impl StatedCell {
         if self.chars.is_empty() {
             return self.text.clone();
         }
-        in_lines(&self.chars, &self.line_starts)
+        in_lines(&self.chars, &self.line_starts, 0..self.chars.len())
     }
 }
 
-/// The text of `chars`, broken where `starts` says a further line of the page
-/// begins.
-fn in_lines(chars: &[TextChar], starts: &[usize]) -> String {
+/// The text of those of `chars` in `range`, broken where `starts` says a
+/// further line of the page begins.
+fn in_lines(chars: &[TextChar], starts: &[usize], range: Range<usize>) -> String {
     let mut out = String::new();
-    let mut starts = starts.iter().copied().peekable();
+    let first = starts.partition_point(|start| *start <= range.start);
+    let mut starts = starts.get(first..).unwrap_or_default().iter().peekable();
     let mut last: Option<&TextChar> = None;
-    for (at, c) in chars.iter().enumerate() {
-        while starts.next_if(|start| *start < at).is_some() {}
-        if let Some(before) = last.filter(|_| starts.peek() == Some(&at)) {
+    for (at, c) in range.clone().zip(chars.get(range).unwrap_or_default()) {
+        while starts.next_if(|start| **start < at).is_some() {}
+        if let Some(before) = last.filter(|_| starts.peek() == Some(&&at)) {
             let spaced =
                 out.ends_with(char::is_whitespace) || c.text.starts_with(char::is_whitespace);
             if !on_one_baseline(before, c) {
