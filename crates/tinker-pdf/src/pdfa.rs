@@ -2333,6 +2333,13 @@ pub(crate) fn validate_counting(
     (verdict, machinery.reaches())
 }
 
+/// The part of ISO 19005 a document claims in its XMP packet, whether or not
+/// it holds to it: `None` for one that claims none, or a part there is not.
+pub(crate) fn claimed_part(document: &tinker_pdf_cos::CosDocument) -> Option<Part> {
+    let (part, _, _) = pdfaid(&crate::stats::xmp(document, None)?)?;
+    Part::from_number(part.trim().parse().ok()?)
+}
+
 /// Reads `pdfaid:part` and `pdfaid:conformance` out of the XMP packet.
 fn flavour_of(
     document: &Document,

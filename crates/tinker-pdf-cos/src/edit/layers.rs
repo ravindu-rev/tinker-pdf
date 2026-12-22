@@ -4,6 +4,16 @@
 use super::{without, DocumentEditor};
 use crate::object::{Dict, ObjRef, Object};
 use crate::resolve::Resolve;
+use crate::text_string::encode_text_string;
+
+/// The catalog's `/OCProperties` (8.11.4.2) and its default configuration,
+/// taken out to be changed, each with its own number where it has one.
+struct OptionalContent {
+    properties_ref: Option<ObjRef>,
+    properties: Dict,
+    configuration_ref: Option<ObjRef>,
+    configuration: Dict,
+}
 
 impl DocumentEditor {
     /// Shows or hides the optional content group at `group` in the
@@ -32,23 +42,76 @@ impl DocumentEditor {
     /// never declared is not one of the document's layers, and 8.11.4.3's
     /// lists only mean anything for the ones it did.
     pub fn set_layer_visible(&mut self, group: ObjRef, visible: bool) -> bool {
-        let Some(catalog) = self.catalog() else {
+        let Some(mut content) = self.optional_content() else {
             return false;
         };
-        let properties_key = self.intern(b"OCProperties");
-        let Some((properties_ref, mut properties)) = self.dict_at(catalog.get(properties_key))
-        else {
-            return false;
-        };
-        let listed = self.refs_in(properties.get(self.intern(b"OCGs")));
+        let listed = self.refs_in(content.properties.get(self.intern(b"OCGs")));
         if !listed.contains(&group) {
             return false;
         }
+        self.show(&mut content.configuration, group, visible);
+        // A configuration with a number of its own is replaced there, and then
+        // nothing above it has changed and nothing above it is written.
+        if let Some(reference) = content.configuration_ref {
+            self.put(reference, Object::Dict(content.configuration));
+            return true;
+        }
+        self.put_optional_content(content)
+    }
 
-        let d_key = self.intern(b"D");
-        let (d_ref, mut configuration) = self
-            .dict_at(properties.get(d_key))
-            .unwrap_or((None, Dict::new()));
+    /// Lists `groups`, optional content groups written here, among the
+    /// document's layers (8.11.4.2), the document's own first: each shown or
+    /// hidden by the default configuration as its flag says, and named in
+    /// that configuration's `/Order` where it has one. A group in no
+    /// `/OCProperties` is one a reader shows whatever it was meant to be.
+    ///
+    /// A document with no layers gets the `/OCProperties` a new one with
+    /// layers is written with (`DocumentBuilder::add_layer`).
+    pub(super) fn list_layers(&mut self, groups: &[(ObjRef, bool)]) {
+        if groups.is_empty() {
+            return;
+        }
+        let every = |groups: &[(ObjRef, bool)]| -> Vec<Object> {
+            groups
+                .iter()
+                .map(|(group, _)| Object::Ref(*group))
+                .collect()
+        };
+        let mut content = self.optional_content().unwrap_or_else(|| {
+            let mut configuration = Dict::new();
+            let name = encode_text_string("Default", self.text_version());
+            configuration.insert(self.intern(b"Name"), Object::String(name));
+            configuration.insert(self.intern(b"Order"), Object::Array(Vec::new()));
+            OptionalContent {
+                properties_ref: None,
+                properties: Dict::new(),
+                configuration_ref: None,
+                configuration,
+            }
+        });
+        let groups_key = self.intern(b"OCGs");
+        let mut listed = self.refs_in(content.properties.get(groups_key));
+        listed.extend(groups.iter().map(|(group, _)| *group));
+        let listed = listed.into_iter().map(Object::Ref).collect();
+        content.properties.insert(groups_key, Object::Array(listed));
+        let order_key = self.intern(b"Order");
+        let order = Resolve::resolve_key(self, &content.configuration, order_key);
+        if let Some(order) = order.as_array() {
+            let mut order = order.to_vec();
+            order.extend(every(groups));
+            content
+                .configuration
+                .insert(order_key, Object::Array(order));
+        }
+        for (group, visible) in groups {
+            self.show(&mut content.configuration, *group, *visible);
+        }
+        self.put_optional_content(content);
+    }
+
+    /// Makes `configuration` show `group` or hide it, by `/BaseState` and the
+    /// exceptions to it.
+    fn show(&self, configuration: &mut Dict, group: ObjRef, visible: bool) {
         let base_off = configuration
             .get_name(self.intern(b"BaseState"))
             .and_then(|n| self.doc.name_bytes(n))
@@ -67,7 +130,7 @@ impl DocumentEditor {
         }
         for (key, list) in [(on_key, on), (off_key, off)] {
             if list.is_empty() {
-                configuration = without(&configuration, key);
+                *configuration = without(configuration, key);
             } else {
                 configuration.insert(
                     key,
@@ -75,22 +138,50 @@ impl DocumentEditor {
                 );
             }
         }
+    }
 
-        // An indirect `/D` is replaced where it lives, and then nothing above
-        // it has changed and nothing above it is written.
-        if let Some(reference) = d_ref {
-            self.put(reference, Object::Dict(configuration));
-            return true;
+    /// The catalog's `/OCProperties` and its `/D`, or `None` for a document
+    /// that declares no optional content.
+    fn optional_content(&self) -> Option<OptionalContent> {
+        let catalog = self.catalog()?;
+        let (properties_ref, properties) =
+            self.dict_at(catalog.get(self.intern(b"OCProperties")))?;
+        let (configuration_ref, configuration) = self
+            .dict_at(properties.get(self.intern(b"D")))
+            .unwrap_or((None, Dict::new()));
+        Some(OptionalContent {
+            properties_ref,
+            properties,
+            configuration_ref,
+            configuration,
+        })
+    }
+
+    /// Writes `content` back, each dictionary where it lives.
+    fn put_optional_content(&mut self, content: OptionalContent) -> bool {
+        let OptionalContent {
+            properties_ref,
+            mut properties,
+            configuration_ref,
+            configuration,
+        } = content;
+        match configuration_ref {
+            Some(reference) => self.put(reference, Object::Dict(configuration)),
+            None => {
+                properties.insert(self.intern(b"D"), Object::Dict(configuration));
+            }
         }
-        properties.insert(d_key, Object::Dict(configuration));
         match properties_ref {
             Some(reference) => {
                 self.put(reference, Object::Dict(properties));
                 true
             }
-            None => self.update_catalog(|catalog| {
-                catalog.insert(properties_key, Object::Dict(properties));
-            }),
+            None => {
+                let key = self.intern(b"OCProperties");
+                self.update_catalog(|catalog| {
+                    catalog.insert(key, Object::Dict(properties));
+                })
+            }
         }
     }
 
@@ -202,6 +293,46 @@ trailer\n<< /Size 30 /Root 1 0 R >>\n%%EOF\n"
 
     fn editor_without_properties() -> DocumentEditor {
         editor("", "")
+    }
+
+    /// Groups brought in are listed after the document's own, each shown or
+    /// hidden as it was where it came from, and put in the configuration's
+    /// order where it has one.
+    #[test]
+    fn groups_brought_in_are_listed_as_they_were_shown() {
+        /// The catalog's entries, and then the numbers `/OCGs`, `/Order`,
+        /// `/ON` and `/OFF` hold after two groups were brought in.
+        struct Case(&'static str, [&'static [u32]; 4]);
+        for Case(entries, [groups, order, on, off]) in [
+            Case("", [&[20, 21], &[20, 21], &[], &[21]]),
+            Case(
+                "/OCProperties << /OCGs [10 0 R] /D << /OFF [10 0 R] >> >>",
+                [&[10, 20, 21], &[], &[], &[10, 21]],
+            ),
+            Case(
+                "/OCProperties << /OCGs [10 0 R] /D << /BaseState /OFF /Order [10 0 R] >> >>",
+                [&[10, 20, 21], &[10, 20, 21], &[20], &[]],
+            ),
+        ] {
+            let mut editor = editor(entries, "");
+            editor.list_layers(&[]);
+            assert!(!editor.is_dirty(), "{entries}");
+            editor.list_layers(&[(ObjRef::new(20, 0), true), (ObjRef::new(21, 0), false)]);
+            assert_eq!(
+                lists(&editor),
+                (on.to_vec(), off.to_vec()),
+                "the states of {entries}"
+            );
+            let content = editor.optional_content().expect("optional content");
+            let numbers = |dict: &Dict, key: &[u8]| -> Vec<u32> {
+                let refs = editor.refs_in(dict.get(editor.intern(key)));
+                refs.iter().map(|r| r.num).collect()
+            };
+            assert_eq!(numbers(&content.properties, b"OCGs"), groups, "{entries}");
+            assert_eq!(numbers(&content.configuration, b"Order"), order);
+            let ordered = content.configuration.get(editor.intern(b"Order")).is_some();
+            assert_eq!(ordered, !order.is_empty(), "an order in {entries}");
+        }
     }
 
     /// A list the change empties is removed, since `/OFF []` is a statement

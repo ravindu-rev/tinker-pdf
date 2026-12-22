@@ -89,7 +89,10 @@ pub mod xref;
 // The three-tier stream API lives on `CosDocument`, and the scanner, the slot
 // store and the object-stream cache are implementation of the ladder rather
 // than surface for callers.
+mod copy;
 mod objstm;
+mod on_page;
+mod operators;
 mod repair;
 mod sort;
 mod store;
@@ -123,12 +126,13 @@ pub use calc::{
 pub use decrypt::{CryptFilterParams, Decryptor, EncryptParams, IdentityDecryptor};
 pub use dest::{links, Action, DestKind, Destination, Link, Resolver};
 pub use doc::{CosDocument, CosError, FullOpen, LadderLevel, OpenError, Reopened};
-pub use edit::StampPlacement;
 pub use edit::{
     annot, AddFieldError, DocumentEditor, EditCheckpoint, FillError, FillRejection, NewField,
     NewFieldKind, RadioButton, SkippedWidget, WidgetDefect,
 };
 pub use edit::{ToUnicodeAdded, ToUnicodeError};
+
+pub use edit::{PageForm, StampPlacement};
 // Document operations on the editor: page labels, embedded files and
 // metadata, each read back by the readers in `outline`.
 pub use edit::{

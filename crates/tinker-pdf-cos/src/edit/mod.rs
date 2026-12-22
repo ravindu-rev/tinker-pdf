@@ -56,7 +56,7 @@ pub use sanitise::{
     DeletedObject, EntryHolder, PathStep, Removal, RemovedEntry, Sanitise, SanitiseReport,
 };
 pub use save::SaveRefusal;
-pub use stamp::StampPlacement;
+pub use stamp::{PageForm, StampPlacement};
 pub use to_unicode::{ToUnicodeAdded, ToUnicodeError};
 
 /// A copy of `dict` with one key gone.

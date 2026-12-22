@@ -1,0 +1,378 @@
+//! A content stream (7.8.2) read operator by operator, for what puts one
+//! beside or inside another: what a page leaves open at its end, and a page's
+//! or a form's content as it can be drawn inside other content.
+
+use std::ops::Range;
+
+use crate::lexer::{is_delimiter, Lexer, Token, TokenKind};
+use crate::limits;
+use crate::warn::WarningSink;
+
+/// One operator of a content stream.
+pub(crate) struct Operator<'a> {
+    /// The operator itself.
+    pub(crate) name: &'a [u8],
+    /// The bytes it takes, from its first operand to its end: for `BI`, to the
+    /// end of the image's `EI`.
+    pub(crate) span: Range<usize>,
+}
+
+/// What comes next in a content stream.
+pub(crate) enum Next<'a> {
+    /// An operator, whose operands are [`Operators::operands`].
+    Operator(Operator<'a>),
+    /// Nothing: the stream is read to its end.
+    End,
+    /// What nothing here can follow.
+    Lost,
+}
+
+/// A content stream's operators, in order.
+///
+/// An inline image is one operator, `BI`: its data is passed over to its `EI`
+/// as the interpreter passes it over (8.9.7), so that bytes of it that spell
+/// operators are not taken for any.
+pub(crate) struct Operators<'a> {
+    content: &'a [u8],
+    lexer: Lexer<'a>,
+    sink: WarningSink,
+    operands: Vec<Token>,
+    at: usize,
+}
+
+impl<'a> Operators<'a> {
+    /// The operators of `content`.
+    pub(crate) fn new(content: &'a [u8]) -> Operators<'a> {
+        Operators {
+            content,
+            lexer: Lexer::new(content),
+            sink: WarningSink::new(),
+            operands: Vec::new(),
+            at: 0,
+        }
+    }
+
+    /// The operands of the operator [`Operators::next`] last found.
+    pub(crate) fn operands(&self) -> &[Token] {
+        &self.operands
+    }
+
+    /// The next operator.
+    pub(crate) fn next(&mut self) -> Next<'a> {
+        self.operands.clear();
+        // Every token takes a byte at the least, so this bounds the walk; the
+        // check that it gets on makes the bound unnecessary rather than load
+        // bearing.
+        for _ in 0..=self.content.len() {
+            let token = self.lexer.next_token(&mut self.sink);
+            let (start, end) = (place(token.start), place(token.end));
+            match token.kind {
+                TokenKind::Eof => return Next::End,
+                TokenKind::Unknown => {
+                    let Some(name) = self.content.get(start..end) else {
+                        return Next::Lost;
+                    };
+                    let first = self.operands.first();
+                    let start = first.map_or(start, |first| place(first.start));
+                    let mut span = start..end;
+                    match name {
+                        b"BI" => {
+                            let rest = self.content.get(end..).unwrap_or_default();
+                            span.end = end.saturating_add(inline_image_end(rest));
+                            self.lexer.seek(span.end as u64);
+                        }
+                        // Outside what `BI` passed over they mean that the
+                        // rule and the content disagree about where an image's
+                        // data ends.
+                        b"ID" | b"EI" => return Next::Lost,
+                        _ => {}
+                    }
+                    if span.end <= self.at {
+                        return Next::Lost;
+                    }
+                    self.at = span.end;
+                    return Next::Operator(Operator { name, span });
+                }
+                _ => self.operands.push(token),
+            }
+            if end <= self.at {
+                return Next::Lost;
+            }
+            self.at = end;
+        }
+        Next::Lost
+    }
+}
+
+/// How many bytes after `BI` an inline image runs, to the end of its `EI`
+/// (8.9.7) — `EI` preceded by white space and followed by white space, a
+/// delimiter or the end — or to the end of `rest` when there is none.
+///
+/// The rule `tinker-pdf-content`'s interpreter skips an inline image by,
+/// restated because that crate reads this one and not the other way round: a
+/// skip that disagreed would count operators inside the image's data that the
+/// page does not run.
+pub(crate) fn inline_image_end(rest: &[u8]) -> usize {
+    let mut i = 0usize;
+    while i + 1 < rest.len() {
+        if rest.get(i) == Some(&b'E') && rest.get(i + 1) == Some(&b'I') {
+            let before_ok = i == 0
+                || rest
+                    .get(i - 1)
+                    .is_some_and(|b| b.is_ascii_whitespace() || *b == 0);
+            let after_ok = rest
+                .get(i + 2)
+                .is_none_or(|b| b.is_ascii_whitespace() || is_delimiter(*b));
+            if before_ok && after_ok {
+                return i + 2;
+            }
+        }
+        i += 1;
+    }
+    rest.len()
+}
+
+/// Something content opens and may leave open when it ends (7.8.2: a page's
+/// content streams are one stream, so nothing closes at a stream boundary).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Opened {
+    /// `q` (8.4.2), closed by `Q`.
+    Save,
+    /// `BT` (9.4.1), closed by `ET`.
+    Text,
+    /// `BMC` or `BDC` (14.6), closed by `EMC`.
+    Marked,
+}
+
+impl Opened {
+    /// The operator that closes it.
+    pub(crate) const fn closer(self) -> &'static [u8] {
+        match self {
+            Opened::Save => b"Q",
+            Opened::Text => b"ET",
+            Opened::Marked => b"EMC",
+        }
+    }
+}
+
+/// `content`, a page's or a form's, as it is drawn inside other content, or
+/// `None` where it is that already.
+///
+/// What ties it to where it was goes: a marked-content sequence with an
+/// `/MCID` is content of a structure element of its own document (14.7.4.2),
+/// and a sequence marked `/Artifact` says what a piece is on its own page
+/// (14.8.2.2), where here the whole is content or an artifact as whoever draws
+/// it says. What such a sequence says besides, a replacement text or a
+/// language, stays. And it closes what it opens and nothing else (8.4.2, 9.4.1,
+/// 14.6.1): a `Q` or an `EMC` with nothing to close is taken out, and what is
+/// open at the end is closed there.
+///
+/// Content nothing here can follow stands as it is.
+pub(crate) fn contained(content: &[u8]) -> Option<Vec<u8>> {
+    let mut operators = Operators::new(content);
+    let mut cuts: Vec<Range<usize>> = Vec::new();
+    // What is open, outermost first, and whether what opened it stays.
+    let mut open: Vec<(Opened, bool)> = Vec::new();
+    loop {
+        let operator = match operators.next() {
+            Next::Operator(operator) => operator,
+            Next::End => break,
+            Next::Lost => return None,
+        };
+        match operator.name {
+            b"q" => open.push((Opened::Save, true)),
+            // 9.4.1: text objects do not nest; a second `BT` is the same
+            // object, and one `ET` ends it.
+            b"BT" if !open.contains(&(Opened::Text, true)) => open.push((Opened::Text, true)),
+            b"BMC" | b"BDC" => {
+                let (stays, cut) = match Mark::of(operators.operands()) {
+                    Mark::Whole => (true, None),
+                    Mark::Without(entry) => (true, Some(entry)),
+                    Mark::Gone => (false, Some(operator.span)),
+                };
+                cuts.extend(cut);
+                open.push((Opened::Marked, stays));
+            }
+            b"Q" | b"ET" | b"EMC" => {
+                let kind = match operator.name {
+                    b"Q" => Opened::Save,
+                    b"ET" => Opened::Text,
+                    _ => Opened::Marked,
+                };
+                // The innermost of its kind rather than the innermost of all:
+                // content that interleaves a save with a marked-content
+                // sequence still closes each where a reader closes it.
+                let opened = open.iter().rposition(|(opened, _)| *opened == kind);
+                let stays = opened.is_some_and(|at| open.remove(at).1);
+                if !stays {
+                    cuts.push(operator.span);
+                }
+            }
+            _ => {}
+        }
+        if open.len() > limits::MAX_NEST_DEPTH as usize {
+            return None;
+        }
+    }
+    open.retain(|(_, stays)| *stays);
+    if cuts.is_empty() && open.is_empty() {
+        return None;
+    }
+    let mut out = Vec::with_capacity(content.len());
+    let mut from = 0;
+    for cut in cuts {
+        out.extend_from_slice(content.get(from..cut.start).unwrap_or_default());
+        // The tokens either side of it stay two.
+        out.push(b' ');
+        from = cut.end;
+    }
+    out.extend_from_slice(content.get(from..).unwrap_or_default());
+    for (opened, _) in open.iter().rev() {
+        out.push(b'\n');
+        out.extend_from_slice(opened.closer());
+    }
+    Some(out)
+}
+
+/// What of a marked-content operator stays when its content is drawn
+/// elsewhere.
+enum Mark {
+    /// All of it.
+    Whole,
+    /// All of it but one entry of its property list, where that lies.
+    Without(Range<usize>),
+    /// Nothing, and nothing of the `EMC` that ends the sequence.
+    Gone,
+}
+
+impl Mark {
+    /// Of a `BMC` or a `BDC` with `operands`: a tag, and for a `BDC` a property
+    /// list, written there or the name of one among the resources — whose
+    /// `/MCID` the copy of the resources leaves out.
+    fn of(operands: &[Token]) -> Mark {
+        let Some((tag, list)) = operands.split_first() else {
+            return Mark::Whole;
+        };
+        if matches!(&tag.kind, TokenKind::Name(tag) if tag == b"Artifact") {
+            return Mark::Gone;
+        }
+        if !matches!(list.first(), Some(open) if open.kind == TokenKind::DictOpen) {
+            return Mark::Whole;
+        }
+        let (mut identifier, mut others) = (None, false);
+        let mut at = 1;
+        while let Some(key) = list.get(at) {
+            let TokenKind::Name(name) = &key.kind else {
+                break;
+            };
+            at = past_value(list, at + 1);
+            if name == b"MCID" {
+                let last = list.get(at - 1).unwrap_or(key);
+                identifier = Some(place(key.start)..place(last.end));
+            } else {
+                others = true;
+            }
+        }
+        match identifier {
+            Some(entry) if others => Mark::Without(entry),
+            Some(_) => Mark::Gone,
+            None => Mark::Whole,
+        }
+    }
+}
+
+/// Where the value that begins at `from` ends, which is past every bracket it
+/// opens; `from` itself where the dictionary it would be in ends instead.
+fn past_value(tokens: &[Token], from: usize) -> usize {
+    let (mut at, mut depth) = (from, 0usize);
+    while let Some(token) = tokens.get(at) {
+        match token.kind {
+            TokenKind::DictOpen | TokenKind::ArrayOpen => depth += 1,
+            TokenKind::DictClose | TokenKind::ArrayClose if depth == 0 => break,
+            TokenKind::DictClose | TokenKind::ArrayClose => depth -= 1,
+            _ => {}
+        }
+        at += 1;
+        if depth == 0 {
+            break;
+        }
+    }
+    at
+}
+
+/// A token's offset as an index into the content it was read from.
+fn place(at: u64) -> usize {
+    usize::try_from(at).unwrap_or(usize::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn drawn_elsewhere(content: &str) -> String {
+        let out = contained(content.as_bytes()).unwrap_or_else(|| content.as_bytes().to_vec());
+        String::from_utf8(out).expect("text")
+    }
+
+    #[test]
+    fn the_operators_are_read_with_their_operands() {
+        let content = b"1 0 0 rg /P << /MCID 0 >> BDC BI /W 1 ID q EI Q";
+        let mut operators = Operators::new(content);
+        let mut read = Vec::new();
+        while let Next::Operator(operator) = operators.next() {
+            let text = String::from_utf8_lossy(&content[operator.span.clone()]).into_owned();
+            read.push((operators.operands().len(), text));
+        }
+        let expected = [
+            (3, "1 0 0 rg"),
+            (5, "/P << /MCID 0 >> BDC"),
+            (0, "BI /W 1 ID q EI"),
+            (0, "Q"),
+        ];
+        assert_eq!(read, expected.map(|(n, text)| (n, text.to_owned())));
+        assert!(matches!(Operators::new(b"ID x").next(), Next::Lost));
+    }
+
+    /// What says nothing of where the content was stands byte for byte.
+    #[test]
+    fn content_that_is_whole_by_itself_is_left_as_it_is() {
+        for content in [
+            "",
+            "q 1 0 0 rg 0 0 5 5 re f Q",
+            "/OC /Layer BDC 0 0 5 5 re f EMC",
+            "/Span << /ActualText (MCID) /E [ << /MCID 1 >> ] >> BDC (x) Tj EMC",
+            "BT (/P <</MCID 0>> BDC) Tj ET % EMC",
+            "BI /W 1 /H 1 /BPC 8 /CS /G ID Q EI",
+        ] {
+            assert_eq!(contained(content.as_bytes()), None, "{content}");
+        }
+    }
+
+    #[test]
+    fn marks_of_the_document_it_was_in_are_taken_out() {
+        assert_eq!(
+            drawn_elsewhere("/P <</MCID 0>>BDC (a) Tj EMC /Artifact BMC (b) Tj EMC"),
+            "  (a) Tj     (b) Tj  "
+        );
+        assert_eq!(
+            drawn_elsewhere("/Artifact <</Type /Pagination>> BDC /OC /L BDC f EMC EMC"),
+            "  /OC /L BDC f EMC  "
+        );
+        // What the sequence says besides its place in the structure stays.
+        assert_eq!(
+            drawn_elsewhere("/Span <</MCID 3 /ActualText (x) >> BDC f EMC"),
+            "/Span <<  /ActualText (x) >> BDC f EMC"
+        );
+    }
+
+    #[test]
+    fn it_closes_what_it_opens_and_nothing_else() {
+        assert_eq!(drawn_elsewhere("f Q"), "f  ");
+        assert_eq!(drawn_elsewhere("EMC f ET"), "  f  ");
+        assert_eq!(
+            drawn_elsewhere("q /P <</MCID 0>> BDC /OC /L BDC BT (x) Tj"),
+            "q   /OC /L BDC BT (x) Tj\nET\nEMC\nQ"
+        );
+        assert_eq!(drawn_elsewhere("q /OC /L BDC Q EMC"), "q /OC /L BDC Q EMC");
+    }
+}

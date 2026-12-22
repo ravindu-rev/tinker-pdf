@@ -5,61 +5,21 @@ use super::{without, DocumentEditor};
 use crate::dest::{no_border, uri_action};
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
-use crate::pages::Rect;
+use crate::on_page;
+use crate::pages::{self, Rect};
 use crate::resolve::Resolve;
-
-/// 12.5.5's algorithm, reduced to the scale and offset a `cm` needs.
-///
-/// The transformed bounding box is fitted to the rectangle. A form with no box
-/// is drawn where its own matrix puts it, which is what a viewer does with one.
-fn fit(bbox: Option<Rect>, matrix: [f64; 6], rect: Rect) -> (f64, f64, f64, f64) {
-    let Some(bbox) = bbox.filter(|b| !b.is_empty()) else {
-        return (1.0, 1.0, 0.0, 0.0);
-    };
-
-    let corners = [
-        (bbox.x0, bbox.y0),
-        (bbox.x1, bbox.y0),
-        (bbox.x1, bbox.y1),
-        (bbox.x0, bbox.y1),
-    ];
-    let mapped: Vec<(f64, f64)> = corners
-        .iter()
-        .map(|(x, y)| {
-            (
-                matrix[0] * x + matrix[2] * y + matrix[4],
-                matrix[1] * x + matrix[3] * y + matrix[5],
-            )
-        })
-        .collect();
-
-    let (mut x0, mut y0) = mapped[0];
-    let (mut x1, mut y1) = mapped[0];
-    for (x, y) in &mapped {
-        x0 = x0.min(*x);
-        y0 = y0.min(*y);
-        x1 = x1.max(*x);
-        y1 = y1.max(*y);
-    }
-
-    let (dx, dy) = (x1 - x0, y1 - y0);
-    if dx <= f64::EPSILON || dy <= f64::EPSILON {
-        return (1.0, 1.0, 0.0, 0.0);
-    }
-
-    let sx = (rect.x1 - rect.x0) / dx;
-    let sy = (rect.y1 - rect.y0) / dy;
-    (sx, sy, rect.x0 - x0 * sx, rect.y0 - y0 * sy)
-}
 
 impl DocumentEditor {
     /// Draws a page's annotations into its content and removes them (12.5.5).
     ///
     /// Flattening is what makes an annotation permanent: a filled form or a
     /// highlight stops being a separate object a viewer may choose not to
-    /// draw, or a user may delete. Only annotations with a normal appearance
-    /// are flattened — one without has nothing to draw, and inventing
-    /// something for it is the appearance synthesizer's job, not this.
+    /// draw, or a user may delete. What is drawn is what the page shows of
+    /// each when it is viewed — its normal appearance, where 12.5.5 puts it
+    /// and, with `NoRotate` set, upright on a page that is turned, in the
+    /// layer the annotation is in (8.11.3.3). One that is hidden, a pop-up or
+    /// without an appearance draws nothing: inventing something for it is the
+    /// appearance synthesizer's job, not this.
     ///
     /// Returns how many were flattened.
     pub fn flatten_annotations(&mut self, page: u32) -> Option<usize> {
@@ -74,47 +34,27 @@ impl DocumentEditor {
             return Some(0);
         };
 
+        let rotate = self.intern(b"Rotate");
+        let turn = self.inherited(&dict, rotate, Object::as_int).unwrap_or(0);
+        let turn = pages::normalize_rotation(turn);
         let mut painted = Vec::new();
         let mut count = 0usize;
         for entry in list {
-            let Some(annot) = entry
-                .as_objref()
-                .and_then(|r| self.get(r))
-                .and_then(|o| o.as_dict().cloned())
-            else {
+            let shown = Resolve::resolve(self, entry)
+                .as_dict()
+                .and_then(|annotation| on_page::appearance(self, annotation, turn));
+            let Some(shown) = shown else {
                 continue;
             };
-
-            // 12.5.3: hidden and no-view annotations are not on the page, so
-            // flattening must not put them there.
-            let flags = annot.get_int(self.intern(b"F")).unwrap_or(0);
-            if flags & 2 != 0 || flags & 32 != 0 {
-                continue;
-            }
-
-            let Some(rect) = self
-                .resolve_key(&annot, self.intern(b"Rect"))
-                .as_array()
-                .and_then(Rect::from_array)
-            else {
-                continue;
-            };
-            let Some(form) = self.normal_appearance(&annot) else {
-                continue;
-            };
-
-            // 12.5.5 maps the form's bounding box onto the rectangle. The
-            // synthesizer writes them equal, and a form from elsewhere may
-            // not, so the scale is computed rather than assumed.
-            let (bbox, matrix) = self.appearance_box(form);
-            let (sx, sy, tx, ty) = fit(bbox, matrix, rect);
-
             // The appearance becomes an ordinary XObject resource of the page,
             // beside whatever the page draws with already.
-            let name = self.add_resource(page, b"XObject", b"TpdfFlat", Object::Ref(form))?;
-            painted.extend_from_slice(format!("q {sx} 0 0 {sy} {tx} {ty} cm ").as_bytes());
-            crate::write::write_name(&mut painted, &name);
-            painted.extend_from_slice(b" Do Q\n");
+            let form = Object::Ref(shown.form);
+            let name = self.add_resource(page, b"XObject", b"TpdfFlat", form)?;
+            let layer = match shown.layer {
+                Some(layer) => Some(self.add_resource(page, b"Properties", b"TpdfLayer", layer)?),
+                None => None,
+            };
+            on_page::draw(&mut painted, &shown.matrix, &name, layer.as_deref());
             count += 1;
         }
 
@@ -132,54 +72,6 @@ impl DocumentEditor {
 
         self.append_content(page, &painted);
         Some(count)
-    }
-
-    /// The `/AP` `/N` stream of an annotation, when it has one.
-    fn normal_appearance(&self, annot: &Dict) -> Option<ObjRef> {
-        let ap = self.resolve_key(annot, self.intern(b"AP"));
-        let normal = ap.as_dict()?.get(self.intern(b"N"))?.clone();
-        match normal {
-            Object::Ref(r) => {
-                let object = self.get(r)?;
-                let dict = object.as_dict()?;
-                if dict.get(self.intern(b"BBox")).is_some() {
-                    return Some(r);
-                }
-                // A dictionary of states: the one `/AS` names.
-                let state = annot.get_name(self.intern(b"AS"))?;
-                dict.get_ref(state)
-            }
-            Object::Dict(states) => {
-                let state = annot.get_name(self.intern(b"AS"))?;
-                states.get_ref(state)
-            }
-            _ => None,
-        }
-    }
-
-    /// An appearance stream's `/BBox` and `/Matrix`.
-    fn appearance_box(&self, form: ObjRef) -> (Option<Rect>, [f64; 6]) {
-        let Some(object) = self.get(form) else {
-            return (None, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
-        };
-        let Some(dict) = object.as_dict() else {
-            return (None, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
-        };
-
-        let bbox = self
-            .resolve_key(dict, self.intern(b"BBox"))
-            .as_array()
-            .and_then(Rect::from_array);
-
-        let matrix = self
-            .resolve_key(dict, self.intern(b"Matrix"))
-            .as_array()
-            .map(|a| a.iter().filter_map(Object::as_number).collect::<Vec<f64>>())
-            .filter(|v| v.len() >= 6 && v.iter().all(|x| x.is_finite()))
-            .map(|v| [v[0], v[1], v[2], v[3], v[4], v[5]])
-            .unwrap_or([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
-
-        (bbox, matrix)
     }
 
     /// Adds an annotation to a page (12.5).

@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::{without, DocumentEditor};
+use crate::copy::{Copies, CopyInto};
 use crate::doc::CosDocument;
 use crate::limits;
 use crate::name::Name;
@@ -20,6 +21,35 @@ fn rectangle(rect: &Rect) -> Object {
             .map(Object::Real)
             .to_vec(),
     )
+}
+
+impl CopyInto for DocumentEditor {
+    fn next_number(&mut self) -> ObjRef {
+        self.allocate()
+    }
+
+    fn symbol(&self, bytes: &[u8]) -> Name {
+        self.intern(bytes)
+    }
+
+    // Every number of a copy is the source's own.
+    fn write(&mut self, at: ObjRef, object: Object) {
+        self.put_stated(at, object);
+    }
+
+    fn write_stream(&mut self, at: ObjRef, stream: StreamData) {
+        self.put_stream_stated(at, stream);
+    }
+
+    fn copying(&mut self, source: &CosDocument, from: ObjRef, to: ObjRef) {
+        if self.is_own(source) {
+            self.record_copy(to, from);
+        }
+    }
+
+    fn has(&self, source: &CosDocument, object: ObjRef) -> bool {
+        self.is_own(source) && !self.deleted.contains(&object.num)
+    }
 }
 
 impl DocumentEditor {
@@ -247,8 +277,8 @@ impl DocumentEditor {
             );
         }
 
-        let mut mapping: HashMap<u32, ObjRef> = HashMap::new();
-        let mut copied = self.copy_dict(source, &dict, &mut mapping, 0)?;
+        self.hold_encrypted(source);
+        let mut copied = Copies::default().dict(self, source, &dict, 0)?;
         self.take_nothing_from_the_tree(&mut copied);
 
         let reference = self.allocate();
@@ -317,95 +347,11 @@ impl DocumentEditor {
         std::ptr::eq(source, Arc::as_ptr(&self.doc))
     }
 
-    /// Copies one value from `source`, following every reference it holds.
-    ///
-    /// Depth-capped and cycle-guarded through `mapping`: a page whose
-    /// resources refer back to it is unusual but legal, and following it
-    /// blindly does not terminate.
-    pub(super) fn copy_value(
-        &mut self,
-        source: &CosDocument,
-        value: &Object,
-        mapping: &mut HashMap<u32, ObjRef>,
-        depth: u32,
-    ) -> Option<Object> {
-        if depth > crate::limits::MAX_NEST_DEPTH {
-            return Some(Object::Null);
-        }
-        // What an encrypted document's objects say arrives here decrypted,
-        // and a save that writes no encryption writes it so.
-        if source.is_encrypted() {
-            self.encrypted_source = true;
-        }
-
-        match value {
-            Object::Ref(r) => {
-                if let Some(existing) = mapping.get(&r.num) {
-                    return Some(Object::Ref(*existing));
-                }
-                let target = self.allocate();
-                // Recorded *before* recursing, so a cycle finds the number
-                // rather than allocating forever.
-                mapping.insert(r.num, target);
-                if self.is_own(source) {
-                    self.record_copy(target, *r);
-                }
-
-                let loaded = source.get(*r).ok()?;
-                match loaded.as_ref() {
-                    Object::Stream(stream) => {
-                        // The raw bytes, which are plaintext once the source
-                        // has been authenticated, plus its dictionary with the
-                        // references inside it remapped.
-                        let data = source.stream_raw(*r).unwrap_or_default();
-                        let dict = self.copy_dict(source, &stream.dict, mapping, depth + 1)?;
-                        self.put_stream_stated(target, StreamData { dict, data });
-                    }
-                    other => {
-                        let copied = self.copy_value(source, other, mapping, depth + 1)?;
-                        self.put_stated(target, copied);
-                    }
-                }
-                Some(Object::Ref(target))
-            }
-            Object::Array(items) => {
-                let mut out = Vec::with_capacity(items.len());
-                for item in items {
-                    out.push(self.copy_value(source, item, mapping, depth + 1)?);
-                }
-                Some(Object::Array(out))
-            }
-            Object::Dict(dict) => Some(Object::Dict(self.copy_dict(
-                source,
-                dict,
-                mapping,
-                depth + 1,
-            )?)),
-            Object::Name(name) => {
-                // Names are interned per document, so the *bytes* travel and
-                // the number is re-derived. Copying the number would name
-                // whatever this document happens to have at that index.
-                let bytes = source.name_bytes(*name)?;
-                Some(Object::Name(self.intern(&bytes)))
-            }
-            other => Some(other.clone()),
-        }
-    }
-
-    fn copy_dict(
-        &mut self,
-        source: &CosDocument,
-        dict: &Dict,
-        mapping: &mut HashMap<u32, ObjRef>,
-        depth: u32,
-    ) -> Option<Dict> {
-        let mut out = Dict::with_capacity(dict.len());
-        for (key, value) in dict.iter() {
-            let key_bytes = source.name_bytes(*key)?;
-            let copied = self.copy_value(source, value, mapping, depth + 1)?;
-            out.insert(self.intern(&key_bytes), copied);
-        }
-        Some(out)
+    /// Remembers that something of `source` is copied here: what an encrypted
+    /// document's objects say arrives decrypted, and a save that writes no
+    /// encryption writes it so.
+    pub(super) fn hold_encrypted(&mut self, source: &CosDocument) {
+        self.encrypted_source |= source.is_encrypted();
     }
 
     /// Keeps only the pages in `keep`, in that order.

@@ -1507,6 +1507,50 @@ fn an_edits_own_numbers_take_six_decimals() {
     assert_eq!(read(&editor, form), kept);
 }
 
+/// **A page brought in as a form keeps the numbers its document states**, its
+/// box's and its resources', beside a matrix the caller worked out, which takes
+/// six decimals. A page asked for twice is one form, such numbers and all.
+#[test]
+fn a_page_made_a_form_keeps_its_numbers() {
+    let mut source = DocumentEditor::new(document(1));
+    let keys = [&b"CropBox"[..], b"ColorSpace", b"Gamma"];
+    let [crop, spaces, gamma] = keys.map(|name| source.intern(name));
+    let page = source.page_ref(0).expect("the page");
+    let Some(Object::Dict(mut dict)) = source.get(page) else {
+        panic!("a dictionary");
+    };
+    let mut calibrated = Dict::new();
+    calibrated.insert(gamma, stated());
+    let mut resources = Dict::new();
+    resources.insert(spaces, Object::Dict(calibrated));
+    dict.insert(Name::RESOURCES, Object::Dict(resources));
+    let shown = [0.0, 0.0, STATED[1], STATED[4]];
+    dict.insert(crop, Object::Array(shown.map(Object::Real).to_vec()));
+    source.put_stated(page, Object::Dict(dict));
+    let source = reopen(&source, WriteMode::Rewrite);
+
+    let mut editor = DocumentEditor::new(document(1));
+    let third = PageForm {
+        matrix: Some([1.0 / 3.0, 0.0, 0.0, 1.0 / 3.0, 0.0, 0.0]),
+        ..PageForm::default()
+    };
+    let forms = editor.import_pages_as_forms(&source, &[third.clone(), third]);
+    let [form, again] = forms.expect("the page is there")[..] else {
+        panic!("a form for each asked for");
+    };
+    assert_eq!(form, again);
+    let Some(Object::Dict(dict)) = editor.get(form) else {
+        panic!("a stream's dictionary");
+    };
+    assert_eq!(numbers(&dict, editor.intern(b"BBox")), shown);
+    let matrix = numbers(&dict, editor.intern(b"Matrix"));
+    assert_eq!(matrix, [0.333_333, 0.0, 0.0, 0.333_333, 0.0, 0.0]);
+    let resources = dict.get_dict(Name::RESOURCES).expect("its resources");
+    let calibrated = resources.get_dict(editor.intern(b"ColorSpace"));
+    let calibrated = calibrated.expect("the table");
+    assert_eq!(numbers(calibrated, editor.intern(b"Gamma")), STATED);
+}
+
 /// **Resources copied onto a page keep the numbers the file states**, the
 /// inherited dictionary's and those of a table it names, where the copy is
 /// written on the page alone ([`DocumentEditor::add_resource`]); what is added

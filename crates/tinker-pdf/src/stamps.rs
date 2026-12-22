@@ -1,0 +1,255 @@
+//! Drawing on the pages of an opened document with everything a new page is
+//! drawn with.
+//!
+//! Feature documentation: `docs/features/editing.md`, *Drawing on a page*.
+//!
+//! A [`DocumentBuilder`] makes a document and a [`DocumentEditor`] changes
+//! one, and what is drawn on a new page — a line of text, a path, an image, a
+//! placed page — is wanted on an old one as well: a number in a corner, an
+//! approval, a logo. [`Stamps`] holds a builder for that. A page drawn on it
+//! is as large as the editor's page is shown and the same way up, and
+//! [`Stamps::apply`] brings what was drawn into the document: each page's as a
+//! form XObject (8.10) that [`DocumentEditor::stamp`] draws over the page or
+//! under it, so the page's own content is not touched, with the fonts and the
+//! images they share brought once and two that are alike drawn as one form.
+//!
+//! # What the document says of itself stays true
+//!
+//! A document whose catalog says its content is marked (14.7.1) has every
+//! piece of it either in its structure or marked as an artifact (14.8.2.2),
+//! and what is stamped on its pages is in no structure, so there it is an
+//! artifact. A document that claims to be PDF/A is drawn on under that claim:
+//! the builder refuses what its part of ISO 19005 forbids — a font that is
+//! not embedded, a colour its output intent does not give a meaning, a
+//! transparency in part 1 — as it refuses it in a document built under the
+//! same profile, and [`DocumentBuilder::refusals`] says what.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use tinker_pdf_cos::pages::{self, Page};
+use tinker_pdf_cos::{
+    ArchivalLevel, ArchivalPart, ArchivalProfile, CosDocument, DeviceSpace, Dict, DocumentBuilder,
+    DocumentEditor, ObjRef, OpenError, PageBuilder, PageForm, StampPlacement,
+};
+
+use crate::output_intents::intents_in;
+use crate::pdfa::{claimed_part, Part};
+
+/// What is to be drawn on the pages of an opened document, made with a
+/// builder of its own.
+///
+/// ```
+/// use tinker_pdf::{Document, DocumentBuilder, StampPlacement, Stamps, WriteOptions};
+///
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// # let mut made = DocumentBuilder::new();
+/// # made.add_page(200.0, 100.0, |_| {});
+/// let document = Document::open(made.finish())?;
+/// let mut editor = document.editor();
+/// let mut stamps = Stamps::new(&editor)?;
+/// stamps.draw(0, StampPlacement::Over, |_, page| page.fill_rect(10.0, 10.0, 80.0, 4.0, 0.5));
+/// assert!(stamps.apply(&mut editor));
+/// let stamped = editor.save(&WriteOptions::default());
+/// # assert!(Document::open(stamped).is_ok());
+/// # Ok(())
+/// # }
+/// ```
+pub struct Stamps {
+    /// The document as the editor had it when this was made.
+    view: Arc<CosDocument>,
+    builder: DocumentBuilder,
+    /// The builder's pages, in the order they were pushed.
+    drawn: Vec<Drawn>,
+    /// Whether the document says its content is marked, so that what is in no
+    /// structure is an artifact.
+    marked: bool,
+}
+
+/// What one page of the builder is drawn on.
+struct Drawn {
+    page: ObjRef,
+    /// The page as it is shown to the page's own space.
+    matrix: [f64; 6],
+    placement: StampPlacement,
+}
+
+impl Stamps {
+    /// Nothing yet, for the pages `editor` has now.
+    ///
+    /// # Errors
+    ///
+    /// [`DocumentEditor::view`]'s: a document whose bytes cannot all be
+    /// fetched.
+    pub fn new(editor: &DocumentEditor) -> Result<Stamps, OpenError> {
+        let view = editor.view()?;
+        // Counting builds the page index, which every page drawn on is then
+        // looked up in rather than walked to.
+        let _ = pages::count(&view);
+        let builder = match profile_of(&view) {
+            Some(profile) => DocumentBuilder::archival(profile),
+            None => DocumentBuilder::new(),
+        };
+        let marked = view.catalog().is_some_and(|catalog| {
+            let info = view.resolve_key(&catalog, view.intern(b"MarkInfo"));
+            let marked = info.as_dict().map(|info| {
+                let marked = view.resolve_key(info, view.intern(b"Marked"));
+                marked.as_bool() == Some(true)
+            });
+            marked == Some(true) || catalog.get(view.intern(b"StructTreeRoot")).is_some()
+        });
+        Ok(Stamps {
+            view,
+            builder,
+            drawn: Vec::new(),
+            marked,
+        })
+    }
+
+    /// The builder what is drawn is made with: where a font, an image, a
+    /// graphics state or a form is registered, before the page that names it
+    /// is drawn.
+    pub fn builder(&mut self) -> &mut DocumentBuilder {
+        &mut self.builder
+    }
+
+    /// How wide and how high page `index` is shown, in points: its crop box,
+    /// turned as the page is. `None` past the last page.
+    #[must_use]
+    pub fn page_size(&self, index: u32) -> Option<(f64, f64)> {
+        pages::at(&self.view, index).map(|page| page.display_size())
+    }
+
+    /// Draws on page `index`, over what the page draws or under it.
+    ///
+    /// `draw` is given the builder and a page as large as page `index` is
+    /// shown ([`Stamps::page_size`]), whose origin is the corner shown at the
+    /// lower left and whose `y` goes up the page as it is read, whatever its
+    /// `/Rotate` and its crop box are. What it draws beyond the page's edges
+    /// is cut off there.
+    ///
+    /// Drawn after and drawn over is on top: two drawings on one page are laid
+    /// in the order they were drawn, those over the page after its content and
+    /// those under it before, the last one lowest.
+    ///
+    /// Returns `false`, having drawn nothing, past the last page.
+    pub fn draw(
+        &mut self,
+        index: u32,
+        placement: StampPlacement,
+        draw: impl FnOnce(&mut DocumentBuilder, &mut PageBuilder),
+    ) -> bool {
+        let Some(page) = pages::at(&self.view, index) else {
+            return false;
+        };
+        let (width, height) = page.display_size();
+        let mut drawn = self.builder.begin_page(width, height);
+        draw(&mut self.builder, &mut drawn);
+        self.builder.push_page(drawn);
+        self.drawn.push(Drawn {
+            page: page.reference,
+            matrix: as_shown(&page),
+            placement,
+        });
+        true
+    }
+
+    /// Puts everything drawn on the pages of `editor`, the editor this was
+    /// made for: each on the page it was drawn on, wherever in the document
+    /// that page is by now.
+    ///
+    /// Returns whether all of it is there. A page the editor no longer has is
+    /// passed over.
+    pub fn apply(self, editor: &mut DocumentEditor) -> bool {
+        if self.drawn.is_empty() {
+            return true;
+        }
+        let Ok(made) = CosDocument::open(self.builder.finish()) else {
+            return false;
+        };
+        let mut at = BTreeMap::new();
+        for (index, page) in (0u32..).zip(editor.page_refs()) {
+            at.entry(page).or_insert(index);
+        }
+        let wanted: Vec<PageForm> = (0u32..)
+            .zip(&self.drawn)
+            .map(|(page, drawn)| PageForm {
+                page,
+                matrix: Some(drawn.matrix),
+                entries: Dict::new(),
+            })
+            .collect();
+        let Some(forms) = editor.import_pages_as_forms(&made, &wanted) else {
+            return false;
+        };
+        let artifact = self.marked.then(|| (&b"Artifact"[..], Dict::new()));
+        let mut all = true;
+        for (drawn, form) in self.drawn.iter().zip(forms) {
+            let stamped = at.get(&drawn.page).and_then(|&index| {
+                let marked = artifact
+                    .as_ref()
+                    .map(|(tag, properties)| (*tag, properties));
+                editor.stamp_marked(index, form, drawn.placement, marked)
+            });
+            all &= stamped.is_some();
+        }
+        all
+    }
+}
+
+/// The profile a document that claims to be PDF/A is drawn on under: the part
+/// it claims and the destination profile of its PDF/A output intent (ISO
+/// 19005-1 6.2.2). One with no such intent has given no device colour a
+/// meaning, and grey alone is let through.
+///
+/// The claim of level A is the document's own, which drawing on it keeps by
+/// marking what is drawn an artifact; the builder's pages are no document of
+/// it, and are held to level B.
+fn profile_of(document: &Arc<CosDocument>) -> Option<ArchivalProfile> {
+    let part = match claimed_part(document)? {
+        Part::One => ArchivalPart::One,
+        Part::Two => ArchivalPart::Two,
+        Part::Three => ArchivalPart::Three,
+        Part::Four => ArchivalPart::Four,
+    };
+    let intents = document.catalog();
+    let intents = intents.map(|catalog| intents_in(document, &catalog));
+    let intent = intents.unwrap_or_default().into_iter().find(|intent| {
+        intent.subtype.as_deref() == Some("GTS_PDFA1") && intent.destination_profile.is_some()
+    });
+    let (destination_space, output_condition) = match &intent {
+        Some(intent) => (
+            match intent.components {
+                Some(3) => DeviceSpace::Rgb,
+                Some(4) => DeviceSpace::Cmyk,
+                _ => DeviceSpace::Gray,
+            },
+            intent.output_condition_identifier.clone(),
+        ),
+        None => (DeviceSpace::Gray, None),
+    };
+    let profile = intent.and_then(|intent| intent.destination_profile);
+    Some(ArchivalProfile {
+        part,
+        level: (part != ArchivalPart::Four).then_some(ArchivalLevel::B),
+        destination_profile: profile
+            .and_then(|profile| document.stream_decoded(profile).ok())
+            .unwrap_or_default(),
+        destination_space,
+        output_condition: output_condition.unwrap_or_default(),
+        language: None,
+    })
+}
+
+/// What takes a point of `page` as it is shown, from the corner at its lower
+/// left, to the page's own space: `/Rotate` turns the page clockwise
+/// (7.7.3.3), so this turns back.
+fn as_shown(page: &Page) -> [f64; 6] {
+    let crop = page.crop_box;
+    match page.rotation {
+        90 => [0.0, 1.0, -1.0, 0.0, crop.x1, crop.y0],
+        180 => [-1.0, 0.0, 0.0, -1.0, crop.x1, crop.y1],
+        270 => [0.0, -1.0, 1.0, 0.0, crop.x0, crop.y1],
+        _ => [1.0, 0.0, 0.0, 1.0, crop.x0, crop.y0],
+    }
+}

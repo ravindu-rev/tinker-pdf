@@ -15,7 +15,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
-use crate::lexer::{is_delimiter, is_whitespace, Lexer, TokenKind};
+use crate::lexer::{Lexer, TokenKind};
+use crate::operators::inline_image_end;
 use crate::warn::WarningSink;
 
 /// Which of a content stream's text-showing operators are read, and the font
@@ -165,27 +166,6 @@ pub(super) fn shown(content: &[u8], read: Read<'_>, two_bytes: impl Fn(&[u8]) ->
         ),
         inherited,
     }
-}
-
-/// How far past `BI` an inline image runs: to the end of the first `EI` with
-/// white space before it and white space, a delimiter or the end after it
-/// (8.9.7), the rule this repository's interpreter skips the data by; the
-/// whole of `rest` where there is none.
-fn inline_image_end(rest: &[u8]) -> usize {
-    let mut at = 0usize;
-    while at + 1 < rest.len() {
-        if rest[at] == b'E' && rest[at + 1] == b'I' {
-            let before = at == 0 || is_whitespace(rest[at - 1]);
-            let after = rest
-                .get(at + 2)
-                .is_none_or(|&b| b.is_ascii_whitespace() || is_delimiter(b));
-            if before && after {
-                return at + 2;
-            }
-        }
-        at += 1;
-    }
-    rest.len()
 }
 
 #[cfg(test)]

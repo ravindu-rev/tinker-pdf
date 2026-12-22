@@ -311,10 +311,47 @@ before an unclosed `q` is undone too. "Changes the state" includes `TD` and
 with nothing to restore — gets one `q` before and one `Q` after, which
 isolates the stamp only when that content's own operators balance. An `Under`
 stamp needs no bracket: it runs in the initial state and `Do` restores
-whatever the form changes (8.10.1). `add_form(&FormXObject, resources)` writes a form in the
-editor, and `import_page_as_form(source, page, matrix)` turns another
-document's page into one — its content joined, its crop box the `/BBox`, its
-resources deep-copied by the copy `import_page` uses.
+whatever the form changes (8.10.1). `stamp_marked` is `stamp` with the form
+drawn in a marked-content sequence of its own (14.6), a tag and a property
+list written out where it stands: `Artifact`, for what is no part of the
+document's content (14.8.2.2).
+
+`add_form(&FormXObject, resources)` writes a form in the editor, and
+`import_page_as_form(source, page, matrix)` turns another document's page into
+one: its content joined, its crop box the `/BBox`, its `/Group` its own, and
+its resources copied with everything they reach.
+`import_pages_as_forms(source, &[PageForm])` does so for many, copying what
+two of them draw with once and making one form of two that come out alike; a
+`PageForm` states a page, the form's `/Matrix` and what else its dictionary
+has. A page drawn inside other content is no piece of the structure it was
+written for, so marks that name an element of it (`/MCID`, 14.7.4.2) or say
+what is an artifact of its page are left out, of its content and of every form
+it draws, and what its content leaves open is closed. The layers it draws in
+come along, are listed in this document's `/OCProperties` and are shown or
+hidden as the source's default configuration has them; a page of the
+document's own draws in the layers it always did.
+
+**Drawing on a page.** `tinker_pdf::Stamps` draws on the pages of an opened
+document with everything a new page is drawn with: shaped text, paths and
+images ([creation](creation.md)). `Stamps::new(&editor)` holds a
+`DocumentBuilder` (`builder()`, where a font, an image or a form is
+registered), and `draw(index, StampPlacement, |builder, page| …)` hands over a
+page as large as page `index` is shown, `page_size(index)`, its origin the
+corner shown at the lower left and its `y` going up the page as it is read,
+whatever the page's crop box and `/Rotate` are. `apply(&mut editor)` then
+brings what was drawn into the document, each page's drawing a form that
+`stamp` draws over the page or under it, so the page's own content is not
+touched, and its fonts and images are written once for all of them. Two
+drawings that are alike are one form. A drawing stays with its page: moved, it
+is drawn where the page has gone, and `apply` returns `false` where a page is
+there no longer.
+
+What the document says of itself stays true. Where its catalog says its
+content is marked (14.7.1), what is drawn is an artifact, as everything outside
+the structure is (14.8.2.2). Where it claims to be PDF/A, the builder is one
+under that part, with the destination profile of its output intent, and refuses
+what the part forbids as it does in a document of its own
+([pdfa](pdfa.md)); `builder().refusals()` says what.
 
 **Page objects** ([design](../design/page-objects.md)). `page_objects::read(&editor,
 page)` reads a page into the things its content draws, a `PageObject` each, in
@@ -903,7 +940,11 @@ shapes live in `tinker_pdf_cos::annot`: `highlight(doc, quads, color)`, `square(
 color, width)`, `text_note(doc, rect, contents, open)` and `link(doc, rect,
 page)`. `flatten_annotations(page)` paints every annotation's normal
 appearance into the page content and removes the annotation, returning how
-many it flattened.
+many it flattened. What it paints is what the page shows when it is viewed
+(12.5.3, 12.5.5): the state `/AS` names or the only one there is, fitted to the
+annotation's rectangle, upright on a turned page where `NoRotate` asks for it,
+and in the layer the annotation's `/OC` names (8.11.3.3); one that is hidden,
+not viewed or a pop-up draws nothing.
 
 **Redaction.** The whole point is that the content is *gone*, not covered —
 a black rectangle over text leaves the text in the stream for any extractor
@@ -1236,7 +1277,8 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `move_page()`, `rotate_page()`, `set_crop_box()`, `insert_page()`,
 `import_page()`,
 `keep_pages()`, `append_content()`, `add_resource()`, `add_form()`,
-`import_page_as_form()`, `stamp()`, `page_contents()`, `page_resources()`,
+`import_page_as_form()`, `import_pages_as_forms()`, `stamp()`,
+`stamp_marked()`, `page_contents()`, `page_resources()`,
 `name_resource()`, `page_box()`, `flatten_annotations()`,
 `add_annotation()`, `add_uri_link()`, `link_regions()`,
 `add_to_unicode()`, `set_page_boundary()`, `set_trim_box()`,
@@ -1252,6 +1294,31 @@ facade beside it: `PageLabelRange`, `PageLabelError`, `LabelStyle`,
 enums, `PageBoundary`, `TreeWriteError`, `ToUnicodeAdded`, `ToUnicodeError`,
 and for sanitising `Sanitise`, `SanitiseReport`, `RemovedEntry`,
 `DeletedObject`, `EntryHolder`, `PathStep` and `Removal`.
+`Stamps` (`new`, `builder`, `page_size`, `draw`, `apply`) draws on the
+editor's pages with a builder:
+
+```rust
+use tinker_pdf::typeset::{SetText, TextFont, TextStyle};
+use tinker_pdf::{Document, StampPlacement, Stamps, WriteOptions};
+
+let document = Document::open(std::fs::read("contract.pdf")?)?;
+let mut editor = document.editor();
+let font = TextFont::new(std::fs::read("NotoSans-Regular.ttf")?)?;
+let style = TextStyle::new(&font, 9.0);
+
+let mut stamps = Stamps::new(&editor)?;
+for index in 0..document.page_count() {
+    let (width, _) = stamps.page_size(index).unwrap_or_default();
+    stamps.draw(index, StampPlacement::Over, |builder, page| {
+        let line = style.line("Approved");
+        let at = [1.0, 0.0, 0.0, 1.0, width - 36.0 - line.width(), 24.0];
+        line.draw(builder, page, at);
+    });
+}
+stamps.apply(&mut editor);
+let signed = editor.save(&WriteOptions::default());
+```
+
 `redact::{Redaction, RedactionReport, RedactionWarning, apply}`
 and the two caps `redact::{MAX_PLACEMENTS, MAX_FORM_COPY_BYTES}` live in the facade
 (`apply` returns `Option<RedactionReport>`, `None` for a page that does not
@@ -1465,8 +1532,21 @@ encrypted input decrypted; whether the save doors refuse is
   `TD` is bracketed, so a stamp positioned with `T*` lands where it would on a
   blank page, while one that used `Td` is not; inherited
   resources are copied onto the page and the tree node is not in the update;
-  another document's page stamps as a form with its image; every saved file
-  is clean under the strict validator.
+  another document's page stamps as a form with its image, and leaves its
+  structure's marks behind and brings its layers; pages brought in together
+  share what they draw with; a stamp in a marked sequence stands outside
+  whatever the page left open; and a page whose annotation is flattened
+  renders pixel for pixel as it did, at every turn, with and without
+  `NoRotate` and in its layer; every saved file is clean under the strict
+  validator.
+- `crates/tinker-pdf/tests/drawn_pages.rs` — what `Stamps` draws on a page of
+  any turn and crop box is, pixel for pixel, the same calls made on a new page
+  as large as that one is shown
+  (`what_is_drawn_stands_where_the_page_is_shown`); what drawings share is
+  written once and two alike are one form; they are laid over and under the
+  page in the order they were drawn; in a marked document they are artifacts,
+  and one that conforms to PDF/A-1 or PDF/A-2 still does; and a drawing goes
+  with its page.
 - `crates/tinker-pdf-cos/tests/page_operations.rs` — every way of changing
   the page order over a page tree with a node that hands its pages resources,
   a size, a crop and a turn, each page read afterwards as it was; delete,

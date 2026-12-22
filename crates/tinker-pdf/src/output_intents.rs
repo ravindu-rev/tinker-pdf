@@ -121,7 +121,7 @@ impl Page {
 
 /// The `/OutputIntents` array of `holder`, read, within
 /// [`MAX_OUTPUT_INTENT_BYTES`].
-fn intents_in(doc: &CosDocument, holder: &Dict) -> Vec<OutputIntent> {
+pub(crate) fn intents_in(doc: &CosDocument, holder: &Dict) -> Vec<OutputIntent> {
     let listed = doc.resolve_key(holder, doc.intern(b"OutputIntents"));
     let Some(entries) = listed.as_array() else {
         return Vec::new();

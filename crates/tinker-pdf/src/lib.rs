@@ -102,6 +102,7 @@ pub mod shaping;
 pub mod signature;
 mod soft_proof;
 mod sort;
+mod stamps;
 pub mod standalone;
 mod stats;
 pub mod structure;
@@ -219,6 +220,9 @@ pub use signature::{
     Anchor, Coverage, CoverageDefect, SecurityStore, SecurityStoreWarning, Signature,
     SignatureWarning, SubFilter, ValidationEntry,
 };
+/// Drawing on the pages of an opened document with everything a new page is
+/// drawn with.
+pub use stamps::Stamps;
 /// One-file documents that are not PDFs: what [`Document::open`] does with a
 /// standalone SVG, a bare image and a loose XHTML file (tier 5).
 pub use standalone::Standalone;
@@ -632,9 +636,10 @@ pub use tinker_pdf_cos::{
 /// [`PageBuilder::optional`] takes, so without it the two could not be joined
 /// from outside this workspace.
 ///
-/// [`StampPlacement`] is the argument to [`DocumentEditor::stamp`], for the
-/// same reason.
-pub use tinker_pdf_cos::{CalculatorOp, DeviceNAttributes, LayerId, StampPlacement};
+/// [`StampPlacement`] is the argument to [`DocumentEditor::stamp`] and
+/// [`PageForm`] that to [`DocumentEditor::import_pages_as_forms`], for the same
+/// reason.
+pub use tinker_pdf_cos::{CalculatorOp, DeviceNAttributes, LayerId, PageForm, StampPlacement};
 /// Signing on an incremental save (12.8.1), behind
 /// [`DocumentEditor::save_signed`].
 ///

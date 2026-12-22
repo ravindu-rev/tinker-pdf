@@ -9,14 +9,14 @@
 //! them is on top at a point is a question with one-channel answers.
 
 use tinker_pdf::{
-    Document, DocumentBuilder, DocumentEditor, FormXObject, ImageData, ObjRef, Object,
-    StampPlacement, WriteMode, WriteOptions,
+    Dict, Document, DocumentBuilder, DocumentEditor, FormXObject, ImageData, ObjRef, Object,
+    PageForm, StampPlacement, WriteMode, WriteOptions,
 };
 
 mod render_support;
-use render_support::pixel;
+use render_support::{pixel, placed_page, same_picture};
 mod written_support;
-use written_support::authored;
+use written_support::{authored, rewritten};
 
 const PAGE: f64 = 60.0;
 const WHITE: (u8, u8, u8) = (255, 255, 255);
@@ -636,4 +636,315 @@ fn add_resource_picks_a_name_the_page_does_not_use() {
         table.get(cos.intern(b"GS1")).is_some(),
         "the new one is added"
     );
+}
+
+/// 14.6: a stamp drawn in a marked-content sequence of its own, outside
+/// whatever the page left open, its property list written out where it
+/// stands.
+#[test]
+fn a_stamp_is_drawn_in_a_sequence_of_its_own() {
+    let mut builder = DocumentBuilder::new();
+    builder.add_page(PAGE, PAGE, |page| {
+        page.raw(b"/P BMC 0 0 1 rg 10 10 40 40 re f")
+    });
+    let document = authored("a page that leaves a sequence open", builder.finish());
+    let mut editor = document.editor();
+    let form = stripe(&mut editor);
+    let mut kind = Dict::new();
+    let pagination = Object::Name(editor.intern(b"Pagination"));
+    kind.insert(tinker_pdf::Name::TYPE, pagination);
+    let artifact = Some((&b"Artifact"[..], &kind));
+    let name = editor.stamp_marked(0, form, StampPlacement::Over, artifact);
+    assert_eq!(name.as_deref(), Some(&b"Stamp0"[..]));
+    let nothing = Dict::new();
+    let name = editor.stamp_marked(0, form, StampPlacement::Over, Some((b"Span", &nothing)));
+    assert_eq!(name.as_deref(), Some(&b"Stamp1"[..]));
+
+    // 7.8.2: a content stream says no reference, so one is refused before
+    // anything changes.
+    let checkpoint = format!("{:?}", editor.checkpoint());
+    let mut refers = Dict::new();
+    refers.insert(
+        editor.intern(b"MCR"),
+        Object::Array(vec![Object::Ref(form)]),
+    );
+    let refused = Some((&b"Artifact"[..], &refers));
+    assert!(editor
+        .stamp_marked(0, form, StampPlacement::Over, refused)
+        .is_none());
+    assert_eq!(format!("{:?}", editor.checkpoint()), checkpoint);
+
+    let stamped = authored("two stamps in sequences", incremental(&editor));
+    assert_eq!(last_stream(&stamped, 0), "\n/Span BMC\n/Stamp1 Do\nEMC\n");
+    let parts = contents(&stamped, 0);
+    let first = stamped.cos().stream_decoded(parts[parts.len() - 2]);
+    assert_eq!(
+        String::from_utf8_lossy(&first.expect("it decodes")),
+        "\nEMC\nQ\n/Artifact <</Type /Pagination>> BDC\n/Stamp0 Do\nEMC\n"
+    );
+    assert_eq!(at(&stamped, 0, 5.0, 30.0), RED);
+}
+
+/// The content of the form XObject at `form`, and the names in its dictionary
+/// and its resources', all of them.
+fn said_by(document: &Document, form: ObjRef) -> (String, String) {
+    fn names(document: &Document, value: &Object, seen: &mut Vec<u32>, out: &mut String) {
+        let cos = document.cos();
+        if let Some(r) = value.as_objref() {
+            if seen.contains(&r.num) {
+                return;
+            }
+            seen.push(r.num);
+        }
+        let value = cos.resolve(value);
+        if let Some(name) = value.as_name().and_then(|name| cos.name_bytes(name)) {
+            out.push_str(&String::from_utf8_lossy(&name));
+            out.push(' ');
+        }
+        for item in value.as_array().unwrap_or_default() {
+            names(document, item, seen, out);
+        }
+        for (key, item) in value.as_dict().iter().flat_map(|dict| dict.iter()) {
+            names(document, &Object::Name(*key), seen, out);
+            names(document, item, seen, out);
+        }
+    }
+    let content = document.cos().stream_decoded(form).expect("it decodes");
+    let mut out = String::new();
+    names(document, &Object::Ref(form), &mut Vec::new(), &mut out);
+    (String::from_utf8_lossy(&content).into_owned(), out)
+}
+
+/// What names an element of the structure a page is in, or says what is an
+/// artifact of it, means nothing where the page is a form.
+#[test]
+fn a_page_made_a_form_leaves_its_structure_behind() {
+    let mut builder = DocumentBuilder::new();
+    let square = FormXObject {
+        bbox: [0.0, 0.0, 10.0, 10.0],
+        matrix: None,
+        group: None,
+        content: b"/P <</MCID 7>> BDC 0 1 0 rg 0 0 10 10 re f EMC",
+    };
+    assert!(builder.add_form(b"Square", &square));
+    builder.add_page(PAGE, PAGE, |page| {
+        page.tagged(b"P", |page| page.raw(b"1 0 0 rg 10 10 20 20 re f"));
+        page.raw(b"/Artifact BMC /Square Do EMC\n");
+    });
+    let source = Document::open(builder.finish()).expect("it opens");
+    let own = contents(&source, 0)[0];
+    let own = source.cos().stream_decoded(own).expect("it decodes");
+    assert!(String::from_utf8_lossy(&own).contains("MCID"));
+
+    let document = authored("a blue square", blue_square());
+    let mut editor = document.editor();
+    let form = editor
+        .import_page_as_form(source.cos(), 0, None)
+        .expect("the source page");
+    assert!(editor.stamp(0, form, StampPlacement::Over).is_some());
+    let stamped = authored("a tagged page stamped", incremental(&editor));
+    let (content, names) = said_by(&stamped, form);
+    assert!(!content.contains("MCID"), "{content}");
+    assert!(!content.contains("Artifact"), "{content}");
+    assert!(!names.contains("StructParent"), "{names}");
+    let square = tinker_pdf::Name::RESOURCES;
+    let cos = stamped.cos();
+    let dict = cos.get(form).expect("the form");
+    let dict = dict.as_dict().expect("a form");
+    let forms = cos.resolve_key(dict, square);
+    let forms = cos.resolve_key(forms.as_dict().expect("resources"), cos.intern(b"XObject"));
+    let forms = forms.as_dict().expect("forms");
+    let square = forms.get_ref(cos.intern(b"Square")).expect("the square");
+    let (content, _) = said_by(&stamped, square);
+    assert!(!content.contains("MCID"), "{content}");
+    assert_eq!(at(&stamped, 0, 25.0, 25.0), RED);
+    assert_eq!(at(&stamped, 0, 5.0, 5.0), GREEN);
+    assert_eq!(at(&stamped, 0, 40.0, 40.0), BLUE);
+}
+
+/// A page of two layers, the second hidden: green on the left, red on the
+/// right.
+fn layered() -> Vec<u8> {
+    let mut builder = DocumentBuilder::new();
+    let shown = builder.add_layer("Left", true).expect("a layer");
+    let hidden = builder.add_layer("Right", false).expect("a layer");
+    builder.add_page(PAGE, PAGE, |page| {
+        page.optional(shown, |page| page.raw(b"0 1 0 rg 0 0 20 60 re f"));
+        page.optional(hidden, |page| page.raw(b"1 0 0 rg 40 0 20 60 re f"));
+    });
+    builder.finish()
+}
+
+/// What a panel lists of a document's layers, and whether each is shown.
+fn listed(document: &Document) -> Vec<(String, bool)> {
+    let layers = document.layers();
+    layers
+        .iter()
+        .map(|layer| (layer.name.clone(), layer.visible))
+        .collect()
+}
+
+/// 8.11.4.2: a group no `/OCProperties` lists is shown whatever it was meant
+/// to be, so the layers a page is drawn in are listed where it is brought,
+/// beside those already there.
+#[test]
+fn a_layer_comes_with_a_page_made_a_form() {
+    let source = authored("two layers", layered());
+    for own in [None, Some("Own")] {
+        let mut builder = DocumentBuilder::new();
+        let layer = own.map(|name| builder.add_layer(name, false).expect("a layer"));
+        builder.add_page(PAGE, PAGE, |page| {
+            let bar = b"0 0 1 rg 20 0 20 60 re f";
+            match layer {
+                Some(layer) => assert!(page.optional(layer, |page| page.raw(bar))),
+                None => page.raw(bar),
+            }
+        });
+        let document = authored("a page to stamp", builder.finish());
+        let mut editor = document.editor();
+        let form = editor
+            .import_page_as_form(source.cos(), 0, None)
+            .expect("the source page");
+        assert!(editor.stamp(0, form, StampPlacement::Over).is_some());
+        let stamped = authored("two layers stamped", incremental(&editor));
+        assert_eq!(at(&stamped, 0, 10.0, 30.0), GREEN);
+        assert_eq!(at(&stamped, 0, 50.0, 30.0), WHITE, "the hidden layer");
+        let middle = if own.is_some() { WHITE } else { BLUE };
+        assert_eq!(at(&stamped, 0, 30.0, 30.0), middle);
+        let mut expected: Vec<(String, bool)> =
+            own.iter().map(|name| ((*name).to_owned(), false)).collect();
+        expected.push(("Left".to_owned(), true));
+        expected.push(("Right".to_owned(), false));
+        assert_eq!(listed(&stamped), expected);
+    }
+
+    // A page of the document's own draws in the layers it has already.
+    let mut editor = source.editor();
+    let form = editor
+        .import_page_as_form(source.cos(), 0, None)
+        .expect("its own page");
+    assert!(editor.stamp(0, form, StampPlacement::Over).is_some());
+    let stamped = authored("a page over itself", incremental(&editor));
+    assert_eq!(listed(&stamped), listed(&source));
+}
+
+/// Pages brought in together bring what they share once, and two that come
+/// out alike are one form.
+#[test]
+fn pages_brought_in_together_share_what_they_draw_with() {
+    let mut builder = DocumentBuilder::new();
+    let pixel = ImageData::Rgb8 {
+        width: 1,
+        height: 1,
+        data: &[0, 255, 0],
+    };
+    assert!(builder.add_image(b"Dot", &pixel));
+    for x in [0.0, 0.0, 30.0] {
+        builder.add_page(PAGE, PAGE, |page| page.image(b"Dot", x, 0.0, 30.0, 30.0));
+    }
+    let source = authored("three pages of one image", builder.finish());
+    let document = authored("a blue square", blue_square());
+    let mut editor = document.editor();
+    let mut named = Dict::new();
+    let name = Object::Name(editor.intern(b"Kept"));
+    named.insert(editor.intern(b"TINK_Note"), name);
+    let page = |page, matrix, entries: &Dict| PageForm {
+        page,
+        matrix,
+        entries: entries.clone(),
+    };
+    let none = Dict::new();
+    let half = Some([0.5, 0.0, 0.0, 0.5, 0.0, 0.0]);
+    let wanted = [
+        page(0, None, &none),
+        page(1, None, &none),
+        page(2, None, &none),
+        page(1, half, &none),
+        page(0, None, &named),
+        page(1, half, &none),
+    ];
+    let forms = editor
+        .import_pages_as_forms(source.cos(), &wanted)
+        .expect("three pages");
+    let first = |form: &ObjRef| forms.iter().position(|other| other == form);
+    let first: Vec<_> = forms.iter().map(first).map(Option::unwrap).collect();
+    assert_eq!(first, [0, 0, 2, 3, 4, 3]);
+    let past = [page(0, None, &none), page(3, None, &none)];
+    assert!(editor.import_pages_as_forms(source.cos(), &past).is_none());
+    for form in [forms[0], forms[2]] {
+        assert!(editor.stamp(0, form, StampPlacement::Over).is_some());
+    }
+    let stamped = authored("two pages of three", incremental(&editor));
+    assert_eq!(at(&stamped, 0, 15.0, 15.0), GREEN);
+    assert_eq!(at(&stamped, 0, 45.0, 15.0), GREEN);
+    let cos = stamped.cos();
+    let subtype = cos.intern(b"Subtype");
+    let image = Object::Name(cos.intern(b"Image"));
+    let images = (1..=cos.max_object_number())
+        .filter_map(|number| cos.get(ObjRef::new(number, 0)).ok())
+        .filter(|object| object.as_dict().and_then(|dict| dict.get(subtype)) == Some(&image));
+    assert_eq!(images.count(), 1);
+    let kept = cos.get(forms[4]).expect("the form");
+    let kept = kept
+        .as_dict()
+        .and_then(|dict| dict.get(cos.intern(b"TINK_Note")));
+    assert_eq!(kept, Some(&Object::Name(cos.intern(b"Kept"))));
+}
+
+/// Flattening a page changes nothing of how it looks: the appearance stays
+/// where 12.5.5 puts it, upright on a turned page where `NoRotate` asks for
+/// it (12.5.3), and in the layer its annotation was in.
+#[test]
+fn a_flattened_page_looks_as_it_did() {
+    let picture = |document: &Document| {
+        let page = document.page(0).expect("the page");
+        page.render(&tinker_pdf::RenderOptions::default())
+    };
+    let quarter = Some([0.0, 2.0, -1.0, 0.0, 5.0, 5.0]);
+    for turn in [0, 90, 180, 270] {
+        for flags in [0, 4, 16, 2, 32] {
+            for matrix in [None, quarter] {
+                let what = format!("turned {turn}, /F {flags}, {matrix:?}");
+                let bytes = placed_page(turn, flags, [20.0, 30.0, 80.0, 60.0], matrix);
+                let document = Document::open(bytes.clone()).expect("it opens");
+                let mut editor = document.editor();
+                let drawn = if flags & 34 == 0 { 1 } else { 0 };
+                assert_eq!(editor.flatten_annotations(0), Some(drawn), "{what}");
+                let flat = rewritten(&what, bytes, editor.save(&WriteOptions::default()));
+                same_picture(picture(&flat), picture(&document), &what);
+            }
+        }
+    }
+}
+
+/// 8.11.3.3: an annotation is shown and hidden with the layer its `/OC` names,
+/// and what flattening draws in its place is content of that layer.
+#[test]
+fn a_flattened_annotation_stays_in_its_layer() {
+    let mut builder = DocumentBuilder::new();
+    assert!(builder.add_layer("Notes", false).is_some());
+    builder.add_page(PAGE, PAGE, |_| {});
+    let document = authored("a page and a layer", builder.finish());
+    let layer = document.layers()[0].reference;
+    let mut editor = document.editor();
+    let rect = tinker_pdf::Rect {
+        x0: 10.0,
+        y0: 10.0,
+        x1: 50.0,
+        y1: 50.0,
+    };
+    let red = tinker_pdf_cos::annot::Color {
+        r: 1.0,
+        g: 0.0,
+        b: 0.0,
+    };
+    let mut square = tinker_pdf_cos::annot::square(document.cos(), rect, red, 8.0);
+    square.insert(editor.intern(b"OC"), Object::Ref(layer));
+    assert!(editor.add_annotation(0, square).is_some());
+    assert_eq!(editor.flatten_annotations(0), Some(1));
+    for (visible, colour) in [(false, WHITE), (true, RED)] {
+        assert!(editor.set_layer_visible(layer, visible));
+        let flat = authored("a note flattened in its layer", incremental(&editor));
+        assert_eq!(at(&flat, 0, 13.0, 30.0), colour, "shown: {visible}");
+    }
 }

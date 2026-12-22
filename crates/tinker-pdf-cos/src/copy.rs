@@ -1,0 +1,255 @@
+//! Objects of one document copied into another: what an imported page, a page
+//! made a form and a page placed on another bring with them.
+//!
+//! Two documents number their objects and intern their names apart, so a value
+//! that travels takes what it refers to with it: every object it reaches is
+//! copied, once, under a number of the target's own, and every name is
+//! interned again from its bytes.
+//!
+//! Feature documentation: `docs/features/editing.md`, `docs/features/creation.md`.
+
+use std::collections::{HashMap, HashSet};
+
+use crate::doc::CosDocument;
+use crate::limits;
+use crate::name::Name;
+use crate::object::{Dict, ObjRef, Object};
+use crate::operators::contained;
+use crate::write::StreamData;
+
+/// The document copies are written into.
+pub(crate) trait CopyInto {
+    /// A number nothing in it has.
+    fn next_number(&mut self) -> ObjRef;
+
+    /// The symbol `bytes` has in it.
+    fn symbol(&self, bytes: &[u8]) -> Name;
+
+    /// Writes `object` at `at`.
+    fn write(&mut self, at: ObjRef, object: Object);
+
+    /// Writes a stream at `at`.
+    fn write_stream(&mut self, at: ObjRef, stream: StreamData);
+
+    /// Hears that `to` is about to be written as a copy of `from`, an object
+    /// of `source`.
+    fn copying(&mut self, _source: &CosDocument, _from: ObjRef, _to: ObjRef) {}
+
+    /// Whether `object` of `source` is an object of its own already.
+    fn has(&self, _source: &CosDocument, _object: ObjRef) -> bool {
+        false
+    }
+}
+
+/// What has been copied out of one document into another: one for everything
+/// brought in together, so that an object two pages share is copied once.
+#[derive(Default)]
+pub(crate) struct Copies {
+    /// Each object's number in the source, and the copy of it.
+    numbers: HashMap<u32, ObjRef>,
+    /// Whether what is copied is drawn as part of other content rather than
+    /// being a page of the target's own ([`Copies::drawn`]).
+    drawn: Option<Drawn>,
+}
+
+/// What is noted of copies that are drawn.
+#[derive(Default)]
+struct Drawn {
+    /// The layers among them, and whether the source shows each.
+    layers: Vec<(ObjRef, bool)>,
+    /// Which layers the source shows, read when the first is met.
+    shown: Option<Shown>,
+}
+
+impl Copies {
+    /// Copies of what is drawn as part of other content. They leave behind
+    /// what finds an object's place in the structure of the document it came
+    /// from — `/StructParent` and `/StructParents` (14.7.4.4) and a property
+    /// list's `/MCID` (14.7.4.2), which in the target would name elements of
+    /// its own — in the forms among them as in what draws those, and they
+    /// gather the layers met ([`Copies::layers`]).
+    pub(crate) fn drawn() -> Copies {
+        Copies {
+            drawn: Some(Drawn::default()),
+            ..Copies::default()
+        }
+    }
+
+    /// The optional content groups (8.11.2.1) copied since this was last
+    /// asked, and whether the source shows each until it is asked to do
+    /// otherwise: a group no `/OCProperties` lists is one a reader shows, so
+    /// the target has these to list. A group that is the target's own already
+    /// is not copied and not among them: what draws in it is shown and hidden
+    /// with everything else that does.
+    pub(crate) fn layers(&mut self) -> Vec<(ObjRef, bool)> {
+        let drawn = self.drawn.as_mut();
+        drawn.map_or_else(Vec::new, |drawn| std::mem::take(&mut drawn.layers))
+    }
+
+    /// `value` of `source` as `into` says it, with everything it reaches
+    /// copied there.
+    ///
+    /// Capped in depth, and guarded against a cycle by the numbers already
+    /// given: a page whose resources refer back to it is unusual but legal,
+    /// and following it blindly does not terminate.
+    pub(crate) fn value<T: CopyInto>(
+        &mut self,
+        into: &mut T,
+        source: &CosDocument,
+        value: &Object,
+        depth: u32,
+    ) -> Option<Object> {
+        if depth > limits::MAX_NEST_DEPTH {
+            return Some(Object::Null);
+        }
+        match value {
+            Object::Ref(r) => {
+                if let Some(copied) = self.numbers.get(&r.num) {
+                    return Some(Object::Ref(*copied));
+                }
+                let loaded = source.get(*r).ok()?;
+                let is_layer = self.drawn.is_some()
+                    && matches!(loaded.as_ref(), Object::Dict(dict)
+                        if dict.get_name(Name::TYPE) == Some(source.intern(b"OCG")));
+                if is_layer && into.has(source, *r) {
+                    self.numbers.insert(r.num, *r);
+                    return Some(Object::Ref(*r));
+                }
+                let target = into.next_number();
+                // Recorded before what it holds is followed, so a cycle finds
+                // the number rather than allocating forever.
+                self.numbers.insert(r.num, target);
+                into.copying(source, *r, target);
+                match loaded.as_ref() {
+                    Object::Stream(stream) => {
+                        let copied = self.stream(into, source, *r, &stream.dict, depth + 1)?;
+                        into.write_stream(target, copied);
+                    }
+                    other => {
+                        if let (Some(drawn), true) = (&mut self.drawn, is_layer) {
+                            let shown = drawn.shown.get_or_insert_with(|| Shown::of(source));
+                            drawn.layers.push((target, shown.has(*r)));
+                        }
+                        let copied = self.value(into, source, other, depth + 1)?;
+                        into.write(target, copied);
+                    }
+                }
+                Some(Object::Ref(target))
+            }
+            Object::Array(items) => {
+                let mut out = Vec::with_capacity(items.len());
+                for item in items {
+                    out.push(self.value(into, source, item, depth + 1)?);
+                }
+                Some(Object::Array(out))
+            }
+            Object::Dict(dict) => {
+                let copied = self.dict(into, source, dict, depth + 1)?;
+                Some(Object::Dict(copied))
+            }
+            // Names are interned per document, so the bytes travel and the
+            // number is derived again. Copying the number would name whatever
+            // the target happens to have at that index.
+            Object::Name(name) => Some(Object::Name(into.symbol(&source.name_bytes(*name)?))),
+            other => Some(other.clone()),
+        }
+    }
+
+    /// `dict` of `source` as `into` says it: [`Copies::value`] for each of its
+    /// entries.
+    pub(crate) fn dict<T: CopyInto>(
+        &mut self,
+        into: &mut T,
+        source: &CosDocument,
+        dict: &Dict,
+        depth: u32,
+    ) -> Option<Dict> {
+        let mut out = Dict::with_capacity(dict.len());
+        for (key, value) in dict.iter() {
+            let key = source.name_bytes(*key)?;
+            let structure = matches!(&*key, b"StructParent" | b"StructParents" | b"MCID");
+            if structure && self.drawn.is_some() {
+                continue;
+            }
+            let copied = self.value(into, source, value, depth + 1)?;
+            out.insert(into.symbol(&key), copied);
+        }
+        Some(out)
+    }
+
+    /// The stream at `r`, whose dictionary is `dict`: its raw bytes, which are
+    /// plaintext once the source has been authenticated, under its dictionary
+    /// with the references inside it remapped — and a drawn form's content
+    /// ([`contained`]) decoded, where it has marks of its document's structure
+    /// to leave behind.
+    fn stream<T: CopyInto>(
+        &mut self,
+        into: &mut T,
+        source: &CosDocument,
+        r: ObjRef,
+        dict: &Dict,
+        depth: u32,
+    ) -> Option<StreamData> {
+        let is_form = || {
+            let subtype = source.resolve_key(dict, source.intern(b"Subtype"));
+            subtype.as_name() == Some(source.intern(b"Form"))
+        };
+        if self.drawn.is_some() && is_form() {
+            let content = source.stream_decoded(r).ok();
+            if let Some(data) = content.and_then(|content| contained(&content)) {
+                let stored = [b"Filter".as_slice(), b"DecodeParms", b"Length"];
+                let stored = stored.map(|key| source.intern(key));
+                let mut plain = Dict::with_capacity(dict.len());
+                for (key, value) in dict.iter().filter(|(key, _)| !stored.contains(key)) {
+                    plain.insert(*key, value.clone());
+                }
+                let dict = self.dict(into, source, &plain, depth)?;
+                return Some(StreamData { dict, data });
+            }
+        }
+        let data = source.stream_raw(r).unwrap_or_default();
+        let dict = self.dict(into, source, dict, depth)?;
+        Some(StreamData { dict, data })
+    }
+}
+
+/// Which optional content groups a document shows until it is asked to do
+/// otherwise: its default configuration's `/BaseState`, `/ON` and `/OFF`
+/// (8.11.4.3, Table 101).
+struct Shown {
+    /// Whether a group neither list names is shown.
+    base: bool,
+    /// The groups the base state is not that of.
+    others: HashSet<u32>,
+}
+
+impl Shown {
+    fn of(source: &CosDocument) -> Shown {
+        let dict = |dict: Option<&Dict>, key: &[u8]| {
+            let value = source.resolve_key(dict?, source.intern(key));
+            value.as_dict().cloned()
+        };
+        let catalog = source.catalog();
+        let properties = dict(catalog.as_deref(), b"OCProperties");
+        let configuration = dict(properties.as_ref(), b"D").unwrap_or_default();
+        let base = configuration.get_name(source.intern(b"BaseState"));
+        let base = base != Some(source.intern(b"OFF"));
+        let listed = |key: &[u8]| -> HashSet<u32> {
+            let list = source.resolve_key(&configuration, source.intern(key));
+            let list = list.as_array().unwrap_or_default().iter();
+            list.filter_map(Object::as_objref).map(|r| r.num).collect()
+        };
+        let (on, off) = (listed(b"ON"), listed(b"OFF"));
+        // `/OFF` is read after `/ON`, so a group in both is hidden.
+        let others = match base {
+            true => off,
+            false => on.difference(&off).copied().collect(),
+        };
+        Shown { base, others }
+    }
+
+    /// Whether the document shows `group`.
+    fn has(&self, group: ObjRef) -> bool {
+        self.base != self.others.contains(&group.num)
+    }
+}

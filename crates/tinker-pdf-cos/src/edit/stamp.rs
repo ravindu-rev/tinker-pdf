@@ -12,17 +12,19 @@
 
 use std::collections::HashMap;
 
+use tinker_pdf_filters::xxh64;
+
 use super::DocumentEditor;
 use crate::build::{all_finite, is_box, FormXObject};
+use crate::copy::Copies;
 use crate::doc::CosDocument;
-use crate::lexer::{Lexer, TokenKind};
 use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
+use crate::operators::{contained, Next, Opened, Operators};
 use crate::pages::{self, named_contents, ContentsEntry};
 use crate::resolve::Resolve;
-use crate::warn::WarningSink;
-use crate::write::{StreamData, Written};
+use crate::write::{round_reals, written_real, StreamData, Written};
 
 /// Where [`DocumentEditor::stamp`] draws a form relative to the page's own
 /// content.
@@ -36,50 +38,42 @@ pub enum StampPlacement {
     Under,
 }
 
+/// A page of another document to be made a form XObject of
+/// ([`DocumentEditor::import_pages_as_forms`]), and what the form is given.
+#[derive(Clone, Debug, Default)]
+pub struct PageForm {
+    /// The page of the source, counted from zero.
+    pub page: u32,
+    /// The form's `/Matrix` (8.10.2 Table 95), or none, which leaves the
+    /// page's space as it is.
+    pub matrix: Option<[f64; 6]>,
+    /// What the form's dictionary has besides what makes it one — an `/OC`, a
+    /// `/PieceInfo` — in this document's names and objects.
+    pub entries: Dict,
+}
+
 /// Operators that leave the graphics state as they found it once they are
 /// done (8.4.4, Table 57): path construction and painting, the text-object
 /// operators whose effects end at `ET`, marked content, and the two that
 /// paint something self-contained.
 ///
 /// `Do` is here because 8.10.1 brackets a form's content in an implicit
-/// `q`/`Q`, and an image changes no parameter at all; `sh` paints within the
-/// clip and changes nothing either. Everything **not** here — `cm`, the
-/// colour operators, `gs`, `w`, the clip operators `W` and `W*`, and the text
-/// *state* operators (`Tf`, `Tc`, `Tw`, `Tz`, `TL`, `Tr`, `Ts`), whose values
-/// outlive `ET` — is a change a stamp drawn afterwards would inherit. Two text
-/// operators that look like positioning are among them, because Table 108
-/// gives each a text-state side effect: `TD` is `-ty TL tx ty Td` and sets the
-/// leading, and `"` sets the word and character spacing.
+/// `q`/`Q`, and an image, `BI`'s as much, changes no parameter at all; `sh`
+/// paints within the clip and changes nothing either. Everything **not** here
+/// — `cm`, the colour operators, `gs`, `w`, the clip operators `W` and `W*`,
+/// and the text *state* operators (`Tf`, `Tc`, `Tw`, `Tz`, `TL`, `Tr`, `Ts`),
+/// whose values outlive `ET` — is a change a stamp drawn afterwards would
+/// inherit. Two text operators that look like positioning are among them,
+/// because Table 108 gives each a text-state side effect: `TD` is
+/// `-ty TL tx ty Td` and sets the leading, and `"` sets the word and character
+/// spacing.
 ///
 /// `q`, `Q`, `BT`, `ET`, `BMC`, `BDC` and `EMC` are counted rather than
 /// listed: what matters about them is whether each is closed.
-const NEUTRAL: [&[u8]; 27] = [
+const NEUTRAL: [&[u8]; 28] = [
     b"m", b"l", b"c", b"v", b"y", b"h", b"re", b"S", b"s", b"f", b"F", b"f*", b"B", b"B*", b"b",
-    b"b*", b"n", b"Td", b"Tm", b"T*", b"Tj", b"TJ", b"'", b"MP", b"DP", b"Do", b"sh",
+    b"b*", b"n", b"Td", b"Tm", b"T*", b"Tj", b"TJ", b"'", b"MP", b"DP", b"Do", b"sh", b"BI",
 ];
-
-/// Something a page's content opened and may leave open when it ends
-/// (7.8.2: a page's content streams are one stream, so nothing closes at a
-/// stream boundary).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Opened {
-    /// `q` (8.4.2), closed by `Q`.
-    Save,
-    /// `BT` (9.4.1), closed by `ET`.
-    Text,
-    /// `BMC` or `BDC` (14.6), closed by `EMC`.
-    Marked,
-}
-
-impl Opened {
-    const fn closer(self) -> &'static [u8] {
-        match self {
-            Opened::Save => b"Q",
-            Opened::Text => b"ET",
-            Opened::Marked => b"EMC",
-        }
-    }
-}
 
 /// What an over-stamp needs around a page's content to run in the page's
 /// **initial** graphics state, outside every sequence the page opened.
@@ -267,8 +261,41 @@ impl DocumentEditor {
     /// Returns `None`, changing nothing, for a page that does not exist or a
     /// `form` that is not a form XObject stream.
     pub fn stamp(&mut self, page: u32, form: ObjRef, placement: StampPlacement) -> Option<Vec<u8>> {
+        self.stamp_marked(page, form, placement, None)
+    }
+
+    /// [`DocumentEditor::stamp`], with the form drawn in a marked-content
+    /// sequence of its own (14.6): a tag — `Artifact`, for what is no part of
+    /// the document's content (14.8.2.2) — and its property list, empty where
+    /// the tag says it all.
+    ///
+    /// Returns `None`, changing nothing, for what `stamp` returns it for, and
+    /// for a property list that refers to an object: a content stream has no
+    /// way to say one (7.8.2).
+    pub fn stamp_marked(
+        &mut self,
+        page: u32,
+        form: ObjRef,
+        placement: StampPlacement,
+        marked: Option<(&[u8], &Dict)>,
+    ) -> Option<Vec<u8>> {
         if !self.is_form(form) {
             return None;
+        }
+        let mut opened = Vec::new();
+        if let Some((tag, properties)) = marked {
+            crate::write::write_name(&mut opened, tag);
+            if properties.is_empty() {
+                opened.extend_from_slice(b" BMC\n");
+            } else {
+                let properties = Object::Dict(properties.clone());
+                if refers(&properties, 0) {
+                    return None;
+                }
+                opened.push(b' ');
+                crate::write::write_object(&mut opened, &properties, self.doc.names_table());
+                opened.extend_from_slice(b" BDC\n");
+            }
         }
         let reference = self.page_ref(page)?;
         let Some(Object::Dict(_)) = DocumentEditor::get(self, reference) else {
@@ -287,8 +314,12 @@ impl DocumentEditor {
             invocation.extend_from_slice(closer);
         }
         invocation.push(b'\n');
+        invocation.extend_from_slice(&opened);
         crate::write::write_name(&mut invocation, &name);
         invocation.extend_from_slice(b" Do\n");
+        if marked.is_some() {
+            invocation.extend_from_slice(b"EMC\n");
+        }
         let drawn = self.new_content(invocation);
 
         let mut parts = Vec::with_capacity(existing.len() + 2);
@@ -330,15 +361,7 @@ impl DocumentEditor {
         if !is_box(&form.bbox) || form.matrix.is_some_and(|m| !all_finite(&m)) {
             return None;
         }
-        let real =
-            |values: &[f64]| Object::Array(values.iter().map(|v| Object::Real(*v)).collect());
-        let mut dict = Dict::new();
-        dict.insert(Name::TYPE, Object::Name(self.intern(b"XObject")));
-        dict.insert(self.intern(b"Subtype"), Object::Name(self.intern(b"Form")));
-        dict.insert(self.intern(b"BBox"), real(&form.bbox));
-        if let Some(matrix) = form.matrix {
-            dict.insert(self.intern(b"Matrix"), real(&matrix));
-        }
+        let mut dict = self.form_dict(&form.bbox, form.matrix, resources);
         if let Some(group) = form.group {
             let mut entry = Dict::new();
             entry.insert(
@@ -357,7 +380,6 @@ impl DocumentEditor {
             }
             dict.insert(self.intern(b"Group"), Object::Dict(entry));
         }
-        dict.insert(Name::RESOURCES, Object::Dict(resources));
         let reference = self.allocate();
         self.put_stream(
             reference,
@@ -371,46 +393,126 @@ impl DocumentEditor {
 
     /// Turns page `page` of another document into a form XObject in this one,
     /// and returns it — a letterhead or a watermark drawn once, in its own
-    /// file, and stamped onto every page of this one.
-    ///
-    /// The page's content streams are decoded and joined as the form's
-    /// content, its `/BBox` is the page's crop box, and its resources are
-    /// copied with everything they reach by the deep copy
-    /// [`DocumentEditor::import_page`] uses, renumbered into this document.
-    /// `/Rotate` is **not** applied — a form has no such key — so a caller
-    /// importing a rotated page states the turn in `matrix`, which becomes
-    /// the form's `/Matrix`.
-    ///
-    /// Returns `None` for a page the source does not have, a degenerate crop
-    /// box, or a non-finite `matrix`.
+    /// file, and stamped onto every page of this one:
+    /// [`DocumentEditor::import_pages_as_forms`] for one page, with `matrix`
+    /// as the form's `/Matrix`.
     pub fn import_page_as_form(
         &mut self,
         source: &CosDocument,
         page: u32,
         matrix: Option<[f64; 6]>,
     ) -> Option<ObjRef> {
-        let from = pages::at_counted(source, page, self.work.as_deref())?;
-        let crop = from.crop_box;
-        let bbox = [crop.x0, crop.y0, crop.x1, crop.y1];
-        if !is_box(&bbox) || matrix.is_some_and(|m| !all_finite(&m)) {
-            return None;
-        }
-        let content = pages::content_bytes(source, &from);
-        let resources = Object::Dict(from.resources.clone().unwrap_or_default());
-        let mut mapping: HashMap<u32, ObjRef> = HashMap::new();
-        let Some(Object::Dict(resources)) = self.copy_value(source, &resources, &mut mapping, 0)
-        else {
-            return None;
+        let page = PageForm {
+            page,
+            matrix,
+            entries: Dict::new(),
         };
-        self.add_form(
-            &FormXObject {
-                bbox,
-                matrix,
-                group: None,
-                content: &content,
-            },
-            resources,
-        )
+        self.import_pages_as_forms(source, &[page])?.pop()
+    }
+
+    /// Turns pages of another document into form XObjects in this one, and
+    /// returns them in the order asked for.
+    ///
+    /// A page's content streams are decoded and joined as its form's content,
+    /// the form's `/BBox` is the page's crop box, its `/Group` the page's own,
+    /// where it has one, and its resources are copied with everything they
+    /// reach, renumbered into this document. What two of the pages draw with
+    /// is copied once, and two forms that come out alike are one. `/Rotate`
+    /// is **not** applied — a form has no such key — so a caller importing a
+    /// rotated page states the turn in [`PageForm::matrix`]. The page's
+    /// annotations stay behind.
+    ///
+    /// # What ties a page to its document
+    ///
+    /// Content drawn inside other content is no piece of the structure it was
+    /// written for: marks that name an element of it (`/MCID`, 14.7.4.2) or say
+    /// what is an artifact of the page it was on are left out, of the page's
+    /// content and of every form it draws. A layer (8.11) comes along and is
+    /// listed in this document's `/OCProperties`, shown or hidden as the
+    /// source's default configuration has it; one of a page of this document's
+    /// own is the layer it was. Whatever the content leaves open at its end is
+    /// closed there.
+    ///
+    /// Returns `None` for a page the source does not have, a degenerate crop
+    /// box, or a matrix that is not finite.
+    pub fn import_pages_as_forms(
+        &mut self,
+        source: &CosDocument,
+        pages: &[PageForm],
+    ) -> Option<Vec<ObjRef>> {
+        // Counting builds the source's page index, which each of many pages
+        // is then looked up in rather than walked to.
+        if pages.len() > 1 {
+            let _ = pages::count_counted(source, self.work.as_deref());
+        }
+        let mut read = Vec::with_capacity(pages.len());
+        for wanted in pages {
+            let page = pages::at_counted(source, wanted.page, self.work.as_deref())?;
+            let crop = page.crop_box;
+            let bbox = [crop.x0, crop.y0, crop.x1, crop.y1];
+            if !is_box(&bbox) || wanted.matrix.is_some_and(|m| !all_finite(&m)) {
+                return None;
+            }
+            read.push((page, bbox));
+        }
+        self.hold_encrypted(source);
+        let mut copies = Copies::drawn();
+        // The forms made of these pages, by the hash of their content.
+        let mut made: HashMap<u64, Vec<ObjRef>> = HashMap::new();
+        let mut forms = Vec::with_capacity(pages.len());
+        for (wanted, (page, bbox)) in pages.iter().zip(read) {
+            let data = pages::content_bytes(source, &page);
+            let data = contained(&data).unwrap_or(data);
+            let resources = page.resources.clone().unwrap_or_default();
+            let resources = copies.dict(self, source, &resources, 0)?;
+            // What is copied keeps the numbers its document states, and what is
+            // asked for is taken as an edit's numbers are.
+            let matrix = wanted.matrix.map(|matrix| matrix.map(written_real));
+            let mut dict = self.form_dict(&bbox, matrix, resources);
+            let own = source.get(page.reference).ok();
+            let own = own.as_deref().and_then(Object::as_dict);
+            if let Some(group) = own.and_then(|own| own.get(source.intern(b"Group"))) {
+                let group = copies.value(self, source, group, 0)?;
+                dict.insert(self.intern(b"Group"), group);
+            }
+            for (key, value) in wanted.entries.iter() {
+                let mut value = value.clone();
+                round_reals(&mut value, &[]);
+                dict.insert(*key, value);
+            }
+            let alike = made.entry(xxh64(&data)).or_default();
+            let same = alike.iter().find(|form| {
+                let form = self.overlay.get(&form.num);
+                matches!(form, Some(Written::Stream(form)) if form.dict == dict && form.data == data)
+            });
+            let form = match same {
+                Some(form) => *form,
+                None => {
+                    let form = self.allocate();
+                    self.put_stream_stated(form, StreamData { dict, data });
+                    alike.push(form);
+                    form
+                }
+            };
+            forms.push(form);
+        }
+        self.list_layers(&copies.layers());
+        Some(forms)
+    }
+
+    /// The dictionary of a form XObject.
+    fn form_dict(&self, bbox: &[f64; 4], matrix: Option<[f64; 6]>, resources: Dict) -> Dict {
+        let real =
+            |values: &[f64]| Object::Array(values.iter().map(|v| Object::Real(*v)).collect());
+        let mut dict = Dict::new();
+        dict.insert(Name::TYPE, Object::Name(self.intern(b"XObject")));
+        dict.insert(self.intern(b"Subtype"), Object::Name(self.intern(b"Form")));
+        dict.insert(self.intern(b"BBox"), real(bbox));
+        if let Some(matrix) = matrix {
+            dict.insert(self.intern(b"Matrix"), real(&matrix));
+        }
+        dict.insert(Name::RESOURCES, Object::Dict(resources));
+        dict
     }
 
     /// The `/Resources` a page draws with: its own, or the nearest
@@ -475,22 +577,18 @@ impl DocumentEditor {
             content.push(b'\n');
         }
 
-        let mut lexer = Lexer::new(&content);
-        let mut sink = WarningSink::new();
+        let mut operators = Operators::new(&content);
         // What is open, outermost first, and how many of it are saves.
         let mut open: Vec<Opened> = Vec::new();
         let mut saves = 0usize;
         let mut in_text = false;
         // Whether an operator outside every `q` changed the state.
         let mut changed = false;
-        let mut at = 0u64;
-        // Every token consumes at least a byte, so this bounds the walk; the
-        // progress check below makes the bound unnecessary rather than load
-        // bearing.
-        for _ in 0..=content.len() {
-            let token = lexer.next_token(&mut sink);
-            match token.kind {
-                TokenKind::Eof => {
+        loop {
+            let operator = match operators.next() {
+                Next::Operator(operator) => operator.name,
+                Next::Lost => return Bracket::blind(),
+                Next::End => {
                     let mut bracket = Bracket {
                         open: changed,
                         close: open.iter().rev().map(|opened| opened.closer()).collect(),
@@ -500,78 +598,49 @@ impl DocumentEditor {
                     }
                     return bracket;
                 }
-                TokenKind::Unknown => {
-                    let Some(operator) = usize::try_from(token.start)
-                        .ok()
-                        .zip(usize::try_from(token.end).ok())
-                        .and_then(|(start, end)| content.get(start..end))
-                    else {
-                        return Bracket::blind();
-                    };
-                    match operator {
-                        b"q" => {
-                            open.push(Opened::Save);
-                            saves += 1;
-                        }
-                        b"Q" => {
-                            // A `Q` with nothing to restore is an error some
-                            // readers ignore and others do not, which makes
-                            // it content whose state this cannot follow.
-                            if !close_last(&mut open, Opened::Save) {
-                                return Bracket::blind();
-                            }
-                            saves -= 1;
-                        }
-                        // 9.4.1: text objects do not nest; a second `BT` is
-                        // the same object, and one `ET` ends it.
-                        b"BT" if !in_text => {
-                            open.push(Opened::Text);
-                            in_text = true;
-                        }
-                        b"BT" => {}
-                        b"ET" => {
-                            close_last(&mut open, Opened::Text);
-                            in_text = false;
-                        }
-                        b"BMC" | b"BDC" => open.push(Opened::Marked),
-                        // A stray `EMC` or `ET` closes nothing and changes no
-                        // state, so it costs a stamp nothing.
-                        b"EMC" => {
-                            close_last(&mut open, Opened::Marked);
-                        }
-                        // 8.9.7: an inline image's data is not tokenizable,
-                        // so it is skipped to its `EI` by the rule the
-                        // interpreter skips it by.
-                        b"BI" => {
-                            let from = usize::try_from(token.end).unwrap_or(content.len());
-                            let rest = content.get(from..).unwrap_or_default();
-                            let end = from.saturating_add(skip_inline_image(rest));
-                            lexer.seek(u64::try_from(end).unwrap_or(u64::MAX));
-                        }
-                        // `ID` and `EI` outside what `BI` skipped mean the
-                        // skip and the content disagree about where an
-                        // image's data ends.
-                        b"ID" | b"EI" => return Bracket::blind(),
-                        other if saves == 0 && !NEUTRAL.contains(&other) => changed = true,
-                        _ => {}
-                    }
-                    // Deeper than any reader follows — Annex C puts the `q`
-                    // limit at 28, and this repository's interpreter keeps 64
-                    // saves — so past the parser's own nesting bound what a
-                    // reader restores is its own business. The bound also
-                    // keeps `close_last`'s search short.
-                    if open.len() > limits::MAX_NEST_DEPTH as usize {
-                        return Bracket::blind();
-                    }
+            };
+            match operator {
+                b"q" => {
+                    open.push(Opened::Save);
+                    saves += 1;
                 }
+                b"Q" => {
+                    // A `Q` with nothing to restore is an error some readers
+                    // ignore and others do not, which makes it content whose
+                    // state this cannot follow.
+                    if !close_last(&mut open, Opened::Save) {
+                        return Bracket::blind();
+                    }
+                    saves -= 1;
+                }
+                // 9.4.1: text objects do not nest; a second `BT` is the same
+                // object, and one `ET` ends it.
+                b"BT" if !in_text => {
+                    open.push(Opened::Text);
+                    in_text = true;
+                }
+                b"BT" => {}
+                b"ET" => {
+                    close_last(&mut open, Opened::Text);
+                    in_text = false;
+                }
+                b"BMC" | b"BDC" => open.push(Opened::Marked),
+                // A stray `EMC` or `ET` closes nothing and changes no state,
+                // so it costs a stamp nothing.
+                b"EMC" => {
+                    close_last(&mut open, Opened::Marked);
+                }
+                other if saves == 0 && !NEUTRAL.contains(&other) => changed = true,
                 _ => {}
             }
-            if token.end <= at {
+            // Deeper than any reader follows — Annex C puts the `q` limit at
+            // 28, and this repository's interpreter keeps 64 saves — so past
+            // the parser's own nesting bound what a reader restores is its own
+            // business. The bound also keeps `close_last`'s search short.
+            if open.len() > limits::MAX_NEST_DEPTH as usize {
                 return Bracket::blind();
             }
-            at = token.end;
         }
-        Bracket::blind()
     }
 
     /// A new, unfiltered content stream holding `data`.
@@ -603,38 +672,16 @@ fn close_last(open: &mut Vec<Opened>, kind: Opened) -> bool {
     }
 }
 
-/// How many bytes after `BI` an inline image runs, to the end of its `EI`
-/// (8.9.7) — `EI` preceded by white space and followed by white space, a
-/// delimiter or the end — or to the end of `rest` when there is none.
-///
-/// The rule `tinker-pdf-content`'s interpreter skips an inline image by,
-/// restated because that crate reads this one and not the other way round: a
-/// skip that disagreed would count operators inside the image's data that the
-/// page does not run.
-fn skip_inline_image(rest: &[u8]) -> usize {
-    let delimiter = |c: u8| {
-        matches!(
-            c,
-            b'(' | b')' | b'<' | b'>' | b'[' | b']' | b'{' | b'}' | b'/' | b'%'
-        )
-    };
-    let mut i = 0usize;
-    while i + 1 < rest.len() {
-        if rest.get(i) == Some(&b'E') && rest.get(i + 1) == Some(&b'I') {
-            let before_ok = i == 0
-                || rest
-                    .get(i - 1)
-                    .is_some_and(|b| b.is_ascii_whitespace() || *b == 0);
-            let after_ok = rest
-                .get(i + 2)
-                .is_none_or(|b| b.is_ascii_whitespace() || delimiter(*b));
-            if before_ok && after_ok {
-                return i + 2;
-            }
-        }
-        i += 1;
+/// Whether `value` holds a reference to an object, or is nested deeper than
+/// anything here is followed.
+fn refers(value: &Object, depth: u32) -> bool {
+    match value {
+        _ if depth > limits::MAX_NEST_DEPTH => true,
+        Object::Ref(_) | Object::Stream(_) => true,
+        Object::Array(items) => items.iter().any(|item| refers(item, depth + 1)),
+        Object::Dict(dict) => dict.iter().any(|(_, item)| refers(item, depth + 1)),
+        _ => false,
     }
-    rest.len()
 }
 
 #[cfg(test)]
