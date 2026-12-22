@@ -8469,6 +8469,225 @@ fn the_text_model_is_stable_across_targets() {
     );
 }
 
+// ---- layout text (FT-19.8) -----------------------------------------------------
+
+/// What `layout_text_is_stable_across_targets` hashes: its document's layout
+/// text in every encoding and mode, recorded from the first target it runs
+/// on, which prints the line to paste, and held on every other.
+const LAYOUT_TEXT: &str = "020e16523609cf21ca456d45abb97241d6f95341e5cf58d8daf1f50bb005caef";
+
+/// The characters the layout fingerprint writes that an encoding may lack: an
+/// accented letter, two ligatures, a superscript, an ellipsis, a fraction, a
+/// no-break space, letters with strokes, a sharp s, quotation marks, a dash
+/// and guillemets, each with a replacement in the transliteration tables; and
+/// a check mark, a Cyrillic letter and the euro sign, with none.
+const LACKED: &str = "a\u{E9}\u{151}\u{FB01}\u{153}\u{B2}\u{2026}\u{BD}\u{A0}\u{141}\u{F8}\u{DF}\
+                      \u{2018}\u{201C}\u{2014}\u{AB}\u{2713}\u{416}\u{20AC}";
+
+/// The document the layout fingerprint lays out, built here so the
+/// `wasm32-wasip1` leg needs no file: a page of a heading, two columns and a
+/// table in standard-14 Helvetica, whose advances make the pitch a median and
+/// each column a rounding, under a watermark across it; a page of a
+/// synthesised face drawing [`LACKED`], a Hebrew line as the eye sees it, wide
+/// characters among narrow ones and a line running up the page; and a page
+/// with nothing on it.
+fn layout_document() -> Document {
+    use tinker_pdf_cos::build::{Glyph, PlacedGlyph};
+
+    let hebrew = "\u{5DD}\u{5D5}\u{5DC}\u{5E9} \u{5DD}\u{5DC}\u{5D5}\u{5E2}";
+    let wide = "\u{4E2D}\u{6587} ab \u{65E5}\u{672C}";
+    let covers: String = [LACKED, hebrew, wide, "upthepage"].concat();
+    let face = epub_support::typeface::Face::new("Layout Fingerprint", &covers);
+    let mut builder = DocumentBuilder::new();
+    builder.add_base_font(b"F0", b"Helvetica");
+    assert!(builder.add_cid_font(b"F1", b"LayoutFingerprint", &face.build()));
+    assert!(builder.set_info(b"CreationDate", "D:20260102030405Z"));
+
+    let mut columns = String::from("BT /F0 14 Tf 50 780 Td (Two columns and a table) Tj ET\n");
+    for (at, (left, right)) in [
+        ("The left column runs on", "and the right one beside it,"),
+        ("at its own leading, each", "their lines' baselines a third"),
+        ("line of it shorter or", "of a point apart, so each row"),
+        ("longer than the last.", "of the grid holds two lines."),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let y = 750.0 - 11.5 * at as f64;
+        columns.push_str(&format!(
+            "BT /F0 9 Tf 50 {y} Td ({left}) Tj ET BT /F0 9 Tf 310.5 {} Td ({right}) Tj ET\n",
+            y - 1.0 / 3.0
+        ));
+    }
+    for (at, cells) in [
+        ["Item", "Count", "Price"],
+        ["Bolts", "1 200", "0.07"],
+        ["Washers", "36", "11.45"],
+    ]
+    .iter()
+    .enumerate()
+    {
+        let y = 660.0 - 13.7 * at as f64;
+        for (cell, x) in cells.iter().zip([61.3, 187.9, 254.6]) {
+            columns.push_str(&format!("BT /F0 10 Tf {x} {y} Td ({cell}) Tj ET\n"));
+        }
+    }
+    columns.push_str(
+        "BT /F0 60 Tf 0.70710678 0.70710678 -0.70710678 0.70710678 150 250 Tm (DRAFT) Tj ET\n",
+    );
+    builder.add_page(595.0, 842.0, |page| page.raw(columns.as_bytes()));
+
+    let mut content = Vec::new();
+    for (drawn, matrix) in [
+        (LACKED, [1.0, 0.0, 0.0, 1.0, 40.0, 780.0]),
+        (hebrew, [1.0, 0.0, 0.0, 1.0, 40.0, 750.0]),
+        (wide, [1.0, 0.0, 0.0, 1.0, 40.0, 720.0]),
+        ("upthepage", [0.0, 1.0, -1.0, 0.0, 400.0, 600.0]),
+    ] {
+        let texts: Vec<String> = drawn.chars().map(String::from).collect();
+        let glyphs: Vec<PlacedGlyph<'_>> = drawn
+            .chars()
+            .zip(&texts)
+            .enumerate()
+            .map(|(at, (c, text))| PlacedGlyph {
+                glyph: Glyph {
+                    id: face.glyph_of(c).expect("the face covers the page"),
+                    text,
+                },
+                x: 6.0 * at as f64,
+                rise: 0.0,
+            })
+            .collect();
+        assert!(builder.glyph_run(&mut content, b"F1", 12.0, matrix, &glyphs));
+    }
+    builder.add_page(595.0, 842.0, |page| page.raw(&content));
+    builder.add_page(595.0, 842.0, |_| {});
+    Document::open(built("the layout fingerprint's pages", builder)).expect("it opens")
+}
+
+/// **Layout text is the same bytes on every target** (FT-19.8,
+/// `docs/design/layout-text.md`): the layout text of [`layout_document`]'s
+/// pages in UTF-8, both UTF-16 byte orders and each of the Encoding Standard's
+/// single-byte encodings, transliterated and not, as a grid at the pages' own
+/// pitch and leading, as one at a pitch and a leading given in fractions with
+/// the watermark dropped and lines ended by CR LF, and in the order the stream
+/// drew, all hashed with their counts of what each encoding lacked. Before it
+/// hashes, it holds the UTF-16 to spell the UTF-8's text, some encodings to
+/// lack characters the tables replace and some characters no table does, and
+/// the three layouts to be three texts.
+#[test]
+fn layout_text_is_stable_across_targets() {
+    use tinker_pdf::{LayoutMode, LayoutOptions, LineEnding, PageBreak, SingleByte, TextEncoding};
+
+    let document = layout_document();
+    let grid = LayoutOptions::default();
+    let layouts = [
+        ("grid", grid),
+        (
+            "fixed grid",
+            LayoutOptions {
+                pitch: Some(5.3),
+                leading: Some(11.7),
+                drop_diagonal: true,
+                line_ending: LineEnding::CrLf,
+                ..grid
+            },
+        ),
+        (
+            "raw",
+            LayoutOptions {
+                mode: LayoutMode::Raw,
+                line_ending: LineEnding::Cr,
+                page_break: PageBreak::None,
+                ..grid
+            },
+        ),
+    ];
+    let encodings = [
+        TextEncoding::Utf8,
+        TextEncoding::Utf16Le,
+        TextEncoding::Utf16Be,
+    ]
+    .into_iter()
+    .chain(SingleByte::ALL.map(TextEncoding::SingleByte));
+
+    let mut answers = Vec::new();
+    let mut texts = Vec::new();
+    let (mut replaced, mut lacked) = (0usize, 0usize);
+    for encoding in encodings {
+        for (label, layout) in layouts {
+            for transliterate in [true, false] {
+                let laid = document.layout_text(
+                    0..document.page_count(),
+                    &LayoutOptions {
+                        encoding,
+                        transliterate,
+                        ..layout
+                    },
+                );
+                let name = encoding.name();
+                assert!(laid.warnings.is_empty(), "{name}, {label}: {laid:?}");
+                assert!(
+                    laid.bytes.len() > 300,
+                    "{name}, {label}: {}",
+                    laid.bytes.len()
+                );
+                match encoding {
+                    TextEncoding::Utf8 => {
+                        let text = String::from_utf8(laid.bytes.clone()).expect("UTF-8");
+                        texts.push(text);
+                    }
+                    TextEncoding::Utf16Le | TextEncoding::Utf16Be => {
+                        let unit = |pair: &[u8]| match encoding {
+                            TextEncoding::Utf16Le => u16::from_le_bytes([pair[0], pair[1]]),
+                            _ => u16::from_be_bytes([pair[0], pair[1]]),
+                        };
+                        let units: Vec<u16> = laid.bytes.chunks_exact(2).map(unit).collect();
+                        let text = String::from_utf16(&units).expect("UTF-16");
+                        let spelled = text.strip_prefix('\u{FEFF}').expect("its mark");
+                        assert!(texts.iter().any(|utf8| utf8 == spelled), "{name}, {label}");
+                    }
+                    _ => {
+                        replaced += laid.transliterated;
+                        lacked += laid.unencodable;
+                        assert_eq!(laid.transliterated > 0, transliterate, "{name}, {label}");
+                    }
+                }
+                answers.extend_from_slice(format!("{name}\0{label}\0{transliterate}\0").as_bytes());
+                for count in [laid.transliterated, laid.unencodable, laid.bytes.len()] {
+                    answers.extend_from_slice(&(count as u64).to_be_bytes());
+                }
+                answers.extend_from_slice(&laid.bytes);
+            }
+        }
+    }
+    assert!(replaced > 500, "{replaced} characters transliterated");
+    assert!(lacked > 500, "{lacked} characters written as `?`");
+    texts.dedup();
+    assert_eq!(texts.len(), layouts.len(), "three layouts, three texts");
+    let has = |text: &str| {
+        texts
+            .iter()
+            .map(|laid| laid.contains(text))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        has("The left column runs on   "),
+        [true, true, false],
+        "the grids keep the columns apart"
+    );
+    assert_eq!(has("DRAFT"), [false, false, true], "one stands on a line");
+
+    let hash = sha(&answers);
+    assert_eq!(
+        hash, LAYOUT_TEXT,
+        "the layout text is not the bytes it was. If two targets disagree, \
+         this is a determinism bug; if the grid, an encoding or a table \
+         changed on purpose, read its text first, then paste:\n\n\
+         const LAYOUT_TEXT: &str = \"{hash}\";\n"
+    );
+}
+
 // ---- link annotations from detected links (FT-36.2) ----------------------------
 
 /// What `created_links_are_the_same_bytes_on_every_target` hashes: the saved

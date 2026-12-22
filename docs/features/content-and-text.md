@@ -3270,7 +3270,9 @@ hold the width tables to their files, the axes, the pitch, the leading, the
 segments, the caps, a diagonal line left out and the order a segment is
 written in on hand-built pages,
 and a `cfg(test)` count holds the grid to one placement a character however a
-row collides.
+row collides. `determinism.rs`'s `layout_text_is_stable_across_targets` pins a
+document's layout text, as two grids and in the stream's order, in every
+encoding it is written in ([determinism](determinism.md)).
 
 `crates/tinker-pdf-content/tests/uax29_conformance.rs` runs every case of
 `WordBreakTest.txt` against the segmenter `words()` calls and every case of

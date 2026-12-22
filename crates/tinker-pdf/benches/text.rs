@@ -35,7 +35,7 @@ use criterion::{criterion_group, criterion_main, Criterion};
 use support::cli::Cli;
 use support::{inputs, Group, Per};
 #[cfg(not(tinker_planning_baseline))]
-use tinker_pdf::{CharBoxes, ModelOptions, TextOptions};
+use tinker_pdf::{CharBoxes, LayoutOptions, ModelOptions, TextOptions};
 use tinker_pdf::{Document, Page, Quad, SearchOptions, TextFormat, TextLine, TextPage, TextWriter};
 use tinker_pdf_content::{fold_diacritics, word_boundaries};
 
@@ -119,6 +119,29 @@ fn text(c: &mut Criterion) {
         }
         op.per(Per::Pages(5));
         op.iter(|| black_box(every_page_outlined(&dense_5)));
+    });
+
+    // FT-19.8: the same pages laid out as a grid of fixed-width cells, beside
+    // their plain text above.
+    group.operation("layout text of 5 dense pages", |op| {
+        #[cfg(not(tinker_planning_baseline))]
+        {
+            let doc = Document::open(Arc::clone(&dense_5)).expect("it opens");
+            let laid = doc.layout_text(0..5, &LayoutOptions::default());
+            assert!(laid.warnings.is_empty(), "{:?}", laid.warnings);
+            let laid = String::from_utf8(laid.bytes).expect("UTF-8");
+            let plain: String = doc
+                .pages()
+                .iter()
+                .map(|page| page.text().plain_text())
+                .collect();
+            let unspaced =
+                |text: &str| -> String { text.chars().filter(|c| !c.is_whitespace()).collect() };
+            assert_eq!(unspaced(&laid), unspaced(&plain), "one text, laid out");
+            assert_eq!(laid.matches('\u{c}').count(), 5, "a break a page");
+        }
+        op.per(Per::Pages(5));
+        op.iter(|| black_box(laid_out(&dense_5)));
     });
 
     group.operation("text of 20 standard-14 pages", |op| {
@@ -648,6 +671,23 @@ fn structured_json(bytes: &Arc<[u8]>) -> usize {
         }
     }
     written + writer.finish().len()
+}
+
+/// The document opened from `bytes` and its layout text written, as `tpdf
+/// text --layout` writes it.
+#[cfg(not(tinker_planning_baseline))]
+fn laid_out(bytes: &Arc<[u8]>) -> usize {
+    let doc = Document::open(Arc::clone(bytes)).expect("it opens");
+    doc.layout_text(0..doc.page_count(), &LayoutOptions::default())
+        .bytes
+        .len()
+}
+
+/// The planning baseline lays no page out: its arm reads the plain text, the
+/// operation the gate pairs this one with.
+#[cfg(tinker_planning_baseline)]
+fn laid_out(bytes: &Arc<[u8]>) -> usize {
+    every_page_text(bytes)
 }
 
 /// The options that report each character with the box of its glyph's outline

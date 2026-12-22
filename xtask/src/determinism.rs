@@ -172,6 +172,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "the_text_model_is_stable_across_targets",
     },
+    // A document's layout text, as two grids and in the stream's order, in
+    // UTF-8, UTF-16 and every single-byte encoding (FT-19.8).
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "layout_text_is_stable_across_targets",
+    },
     // A document search's hits, their quads and texts, under every option
     // (FT-21.2).
     Fingerprint {

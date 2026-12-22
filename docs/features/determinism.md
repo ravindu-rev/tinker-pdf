@@ -738,6 +738,16 @@ together ([content and text](content-and-text.md)). The page is
 before it hashes, the test holds each flag to be on it, and on it turned as
 often.
 
+**Layout text** is pinned as bytes: `layout_text_is_stable_across_targets`
+lays out a document built in the test — columns, a table and a watermark in
+standard-14 Helvetica, then characters many encodings lack, a right-to-left
+line, wide characters and a line running up the page — as a grid at the
+pages' own pitch and leading, as one at a fractional pitch and leading with
+the watermark dropped, and in the order the stream drew, each in UTF-8, both
+UTF-16 byte orders and each of the Encoding Standard's single-byte encodings,
+transliterated and not, and hashes the bytes with their counts of what each
+encoding lacked ([content and text](content-and-text.md)).
+
 Three fixtures carry guarantees of different kinds: one is synthesised
 rather than parsed, so it pins the writer and parser to each other; one is
 a package a third-party serialiser wrote, so it can disagree with this
@@ -785,7 +795,8 @@ writes for a page over a Type 1 font it cuts down and the bytes a save asked
 to convert Type 1 programs writes for the same page, its program a cut CFF,
 the first-party sRGB
 profile's bytes, the ICC transforms' answers and the version 5 page, a page's
-JSON under every extraction option, a page's text model, a
+JSON under every extraction option, a page's text model, a document's layout
+text in every encoding it writes, a
 document search's hits,
 a full-text index's dictionary and answers,
 a search pattern's hits under every switch, a
