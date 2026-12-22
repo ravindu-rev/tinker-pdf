@@ -160,6 +160,15 @@ impl MathFace {
         sfnt
     }
 
+    /// The face again with every glyph twice as large, its em stated as half as
+    /// many units.
+    pub fn twice_as_large(&self) -> Vec<u8> {
+        let units = self.at(b"head") + 18;
+        let mut sfnt = self.sfnt.clone();
+        sfnt[units..units + 2].copy_from_slice(&500_u16.to_be_bytes());
+        sfnt
+    }
+
     fn u(&self, at: usize) -> usize {
         usize::from(u16::from_be_bytes([self.sfnt[at], self.sfnt[at + 1]]))
     }

@@ -1448,6 +1448,10 @@ pub(crate) struct Operation {
     /// `docs/design/glyph-matching.md`): one reading of a page's look-ups,
     /// shared by its every scope. `None` for every other operation.
     lookups: Option<Arc<Lookups>>,
+    /// Whether a glyph's ink is that of the program the file embeds for it or
+    /// none ([`Operation::measuring_own_outlines`]): true for the reading of a
+    /// page's mathematics, false for every other operation.
+    own_outlines: bool,
     /// The soft proof the render draws through (`crate::RenderOptions::proof`),
     /// which every colour the operation's scopes read is taken to the device
     /// of: `None` for a render with none and every operation that is not a
@@ -1492,6 +1496,7 @@ impl Operation {
             parallelism: Parallelism::Serial,
             quiet_glyphs: false,
             lookups: None,
+            own_outlines: false,
             proof: None,
             grey: false,
             halftones: false,
@@ -1577,6 +1582,17 @@ impl Operation {
         }
     }
 
+    /// This operation, answering no ink for a glyph whose font the file does
+    /// not embed, whatever is drawn in its place: a page's mathematics is read
+    /// from where its producer put glyphs and bars by the faces it had, which a
+    /// face of this build's or of its host's says nothing of.
+    pub(crate) fn measuring_own_outlines(self) -> Operation {
+        Operation {
+            own_outlines: true,
+            ..self
+        }
+    }
+
     /// This operation, for a render at `magnification`, which its `/Zoom`
     /// recommendations read.
     pub(crate) fn at_magnification(self, magnification: f64) -> Operation {
@@ -1618,6 +1634,7 @@ impl Operation {
             parallelism: Parallelism::Serial,
             quiet_glyphs: false,
             lookups: None,
+            own_outlines: false,
             proof: None,
             grey: false,
             halftones: false,
@@ -5708,13 +5725,23 @@ impl FontSource for PageResources {
     /// control points included, which for a `glyf` glyph is its header's —
     /// of the outline a render draws ([`GlyphSource::outline`], at the
     /// instance a render reads). `None` for a glyph that draws nothing, a
-    /// font with no program and a Type 3 font.
+    /// font with no program and a Type 3 font, and, in an operation that
+    /// measures the file's own outlines alone
+    /// ([`Operation::measuring_own_outlines`]), for a glyph that is drawn from
+    /// any other.
     fn glyph_ink(&self, font: &[u8], code: u32) -> Option<(f64, f64, f64, f64)> {
-        if self.scope_font(font)?.type3 {
+        let found = self.scope_font(font)?;
+        if found.type3 {
             return None;
         }
-        let id = FontSource::font_id(self, font);
-        GlyphSource::outline(self, id, code)?.bounds()
+        let stands_in = || {
+            let program = self.program(found.id);
+            program.is_none_or(|program| program.substituted)
+        };
+        if self.op.own_outlines && stands_in() {
+            return None;
+        }
+        GlyphSource::outline(self, found.id, code)?.bounds()
     }
 
     fn type3_glyph(&self, font: &[u8], code: u32) -> Option<tinker_pdf_content::Type3Glyph> {

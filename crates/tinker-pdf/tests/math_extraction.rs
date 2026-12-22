@@ -12,14 +12,15 @@ mod mathml_support;
 mod written_support;
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use mathml_support::face::{data_url, MathFace};
 use tinker_pdf::math::{
     canonical, MathOptions, MathSource, MathWarning, MathZone, MAX_MATH_GLYPHS,
 };
 use tinker_pdf::{
-    Document, DocumentBuilder, FromHtml as _, PageBox, StructElement, StructKid, TextPage,
-    TextPosition,
+    Document, DocumentBuilder, FontProvider, FontRequest, FromHtml as _, PageBox, StructElement,
+    StructKid, TextPage, TextPosition,
 };
 
 /// A formula the tests lay out and read: what stands in its `math` element, and
@@ -1041,6 +1042,21 @@ fn drawn(content: &str) -> Document {
     written_support::authored("drawn", builder.finish())
 }
 
+/// [`drawn`]'s page with the faces of the build, and with those of a host that
+/// answers every name with one face, whose glyphs are twice as large as any the
+/// page was written for.
+#[track_caller]
+fn drawn_by_any(content: &str) -> [Document; 2] {
+    struct One(Arc<Vec<u8>>);
+    impl FontProvider for One {
+        fn substitute(&self, _request: &FontRequest) -> Option<Arc<Vec<u8>>> {
+            Some(Arc::clone(&self.0))
+        }
+    }
+    let one = Arc::new(One(Arc::new(MathFace::committed().twice_as_large())));
+    [drawn(content), drawn(content).with_fonts(one)]
+}
+
 /// The zones of [`drawn`]'s page, as they read.
 #[track_caller]
 fn zones_of(content: &str) -> Vec<String> {
@@ -1267,20 +1283,21 @@ fn scripts_another_writer_places_are_read() {
         at = x + on;
     }
     content += "ET";
-    let document = drawn(&content);
-    let zones = hidden(&document, 0);
-    assert_eq!(zones.len(), 1);
-    let tree = zones[0].mathml().expect("a tree");
-    assert_eq!(
-        canonical(&tree).expect("well formed"),
-        "<math display=\"block\">\
-         <msubsup><mi>x</mi><mi>i</mi><mn>2</mn></msubsup><mo>+</mo>\
-         <msub><mi>a</mi><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>∈</mo>\
-         <msup><mrow><mo>(</mo><msup><mi>y</mi><msup><mi>b</mi><mi>k</mi></msup></msup><mo>)</mo>\
-         </mrow><mi>q</mi></msup><mo>≤</mo>\
-         <msub><mi>U</mi><msub><mi>e</mi><mrow><mi>j</mi><mi>i</mi></mrow></msub></msub>\
-         <mn>3</mn></math>"
-    );
+    for document in drawn_by_any(&content) {
+        let zones = hidden(&document, 0);
+        assert_eq!(zones.len(), 1);
+        let tree = zones[0].mathml().expect("a tree");
+        assert_eq!(
+            canonical(&tree).expect("well formed"),
+            "<math display=\"block\">\
+             <msubsup><mi>x</mi><mi>i</mi><mn>2</mn></msubsup><mo>+</mo>\
+             <msub><mi>a</mi><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>∈</mo>\
+             <msup><mrow><mo>(</mo><msup><mi>y</mi><msup><mi>b</mi><mi>k</mi></msup></msup><mo>)</mo>\
+             </mrow><mi>q</mi></msup><mo>≤</mo>\
+             <msub><mi>U</mi><msub><mi>e</mi><mrow><mi>j</mi><mi>i</mi></mrow></msub></msub>\
+             <mn>3</mn></math>"
+        );
+    }
 }
 
 /// A formula of fractions, a radical, a sum, a line and an accent where TeX puts
@@ -1333,18 +1350,20 @@ fn stacks_another_writer_places_are_read() {
         let (x, y) = (from + 100.0, over + 500.0 - 0.2);
         content += &format!("{x} {y} {} 0.4 re f ", to - from);
     }
-    let zones = hidden(&drawn(&content), 0);
-    assert_eq!(zones.len(), 1);
-    let tree = zones[0].mathml().expect("a tree");
-    assert_eq!(
-        canonical(&tree).expect("well formed"),
-        "<math display=\"block\"><mi>x</mi><mo>≤</mo>\
-         <mfrac><mrow><mi>a</mi><mo>+</mo><msqrt><mi>b</mi></msqrt></mrow>\
-         <mrow><mn>2</mn><mi>n</mi></mrow></mfrac><mo>+</mo><mfrac><mn>1</mn><mn>2</mn></mfrac>\
-         <munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover>\
-         <mover accent=\"true\"><mrow><mi>x</mi><mi>y</mi></mrow><mo>¯</mo></mover><mo>∈</mo>\
-         <mi>U</mi><mover accent=\"true\"><mi>y</mi><mo>ˆ</mo></mover><mo>.</mo></math>"
-    );
+    for document in drawn_by_any(&content) {
+        let zones = hidden(&document, 0);
+        assert_eq!(zones.len(), 1);
+        let tree = zones[0].mathml().expect("a tree");
+        assert_eq!(
+            canonical(&tree).expect("well formed"),
+            "<math display=\"block\"><mi>x</mi><mo>≤</mo>\
+             <mfrac><mrow><mi>a</mi><mo>+</mo><msqrt><mi>b</mi></msqrt></mrow>\
+             <mrow><mn>2</mn><mi>n</mi></mrow></mfrac><mo>+</mo><mfrac><mn>1</mn><mn>2</mn></mfrac>\
+             <munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover>\
+             <mover accent=\"true\"><mrow><mi>x</mi><mi>y</mi></mrow><mo>¯</mo></mover><mo>∈</mo>\
+             <mi>U</mi><mover accent=\"true\"><mi>y</mi><mo>ˆ</mo></mover><mo>.</mo></math>"
+        );
+    }
 }
 
 /// Matrices, cases and binomials where TeX puts them at ten points read as well:
@@ -1417,37 +1436,39 @@ fn grids_another_writer_places_are_read() {
         content += after;
     }
     content += "ET";
-    let zones = hidden(&drawn(&content), 0);
-    let trees: Vec<String> = zones
-        .iter()
-        .map(|zone| canonical(&zone.mathml().expect("a tree")).expect("well formed"))
-        .collect();
-    assert_eq!(
-        trees,
-        [
-            "<math display=\"block\"><mi>x</mi><mo>≤</mo>\
-             <mo>(</mo><mtable><mtr><mtd><mi>a</mi></mtd><mtd><mi>b</mi><mo>+</mo><mn>1</mn></mtd></mtr>\
-             <mtr><mtd><mn>12</mn></mtd><mtd><msub><mi>d</mi><mi>i</mi></msub></mtd></mtr></mtable>\
-             <mo>)</mo><mo>+</mo>\
-             <mo>(</mo><mfrac linethickness=\"0\"><mi>n</mi><mi>k</mi></mfrac><mo>)</mo></math>",
-            "<math display=\"block\"><mi>f</mi><mo>∈</mo>\
-             <mo>{</mo><mtable><mtr><mtd><mi>x</mi></mtd><mtd><mi>y</mi><mo>≤</mo><mn>2</mn></mtd></mtr>\
-             <mtr><mtd><mo>−</mo><mi>x</mi></mtd><mtd><mi>y</mi><mo>∈</mo><mi>U</mi></mtd></mtr>\
-             </mtable></math>",
-            "<math display=\"block\"><mi>x</mi><mo>≤</mo>\
-             <mo>(</mo><mtable><mtr><mtd><mn>1</mn></mtd><mtd><mn>0</mn></mtd>\
-             <mtd><mo>−</mo><mn>2</mn></mtd></mtr></mtable><mo>)</mo><mo>∈</mo>\
-             <mo>(</mo><mfrac linethickness=\"0\"><mi>n</mi><mn>2</mn></mfrac><mo>)</mo><mo>.</mo></math>",
-        ]
-    );
-    // A delimiter goes as far as its parts do: the top one 9.26 over its line and
-    // the last 2.93 under its own.
-    let (_, y0, _, y1) = zones[0].quad.bounds();
-    assert!(
-        (y0 - 490.31).abs() < 0.01 && (y1 - 514.69).abs() < 0.01,
-        "{:?}",
-        zones[0].quad
-    );
+    for document in drawn_by_any(&content) {
+        let zones = hidden(&document, 0);
+        let trees: Vec<String> = zones
+            .iter()
+            .map(|zone| canonical(&zone.mathml().expect("a tree")).expect("well formed"))
+            .collect();
+        assert_eq!(
+            trees,
+            [
+                "<math display=\"block\"><mi>x</mi><mo>≤</mo>\
+                 <mo>(</mo><mtable><mtr><mtd><mi>a</mi></mtd><mtd><mi>b</mi><mo>+</mo><mn>1</mn></mtd></mtr>\
+                 <mtr><mtd><mn>12</mn></mtd><mtd><msub><mi>d</mi><mi>i</mi></msub></mtd></mtr></mtable>\
+                 <mo>)</mo><mo>+</mo>\
+                 <mo>(</mo><mfrac linethickness=\"0\"><mi>n</mi><mi>k</mi></mfrac><mo>)</mo></math>",
+                "<math display=\"block\"><mi>f</mi><mo>∈</mo>\
+                 <mo>{</mo><mtable><mtr><mtd><mi>x</mi></mtd><mtd><mi>y</mi><mo>≤</mo><mn>2</mn></mtd></mtr>\
+                 <mtr><mtd><mo>−</mo><mi>x</mi></mtd><mtd><mi>y</mi><mo>∈</mo><mi>U</mi></mtd></mtr>\
+                 </mtable></math>",
+                "<math display=\"block\"><mi>x</mi><mo>≤</mo>\
+                 <mo>(</mo><mtable><mtr><mtd><mn>1</mn></mtd><mtd><mn>0</mn></mtd>\
+                 <mtd><mo>−</mo><mn>2</mn></mtd></mtr></mtable><mo>)</mo><mo>∈</mo>\
+                 <mo>(</mo><mfrac linethickness=\"0\"><mi>n</mi><mn>2</mn></mfrac><mo>)</mo><mo>.</mo></math>",
+            ]
+        );
+        // A delimiter goes as far as its parts do: the top one 9.26 over its line and
+        // the last 2.93 under its own.
+        let (_, y0, _, y1) = zones[0].quad.bounds();
+        assert!(
+            (y0 - 490.31).abs() < 0.01 && (y1 - 514.69).abs() < 0.01,
+            "{:?}",
+            zones[0].quad
+        );
+    }
 }
 
 /// What nests deeper than a tree does is its tokens side by side, all of them,
@@ -1671,18 +1692,20 @@ fn an_arrow_two_faces_draw_is_one_over_its_letters() {
 /// mathematics but the tree is answered from the tree alone.
 #[test]
 fn a_stated_formula_is_answered_from_the_tree() {
-    let plain = formula(
-        "<mi>x</mi><mo>=</mo><mn>1</mn><mo>+</mo><mn>2</mn>",
-        "x = 1 + 2",
-    );
-    let telling = formula("<mi>x</mi><mo>≤</mo><mn>1</mn>", r"x \leq 1");
+    // An upright letter, in a face that says nothing of what it sets: a build
+    // that carries a mathematics face has characters of its own for the others.
+    let plain = "<mi mathvariant=\"normal\">x</mi><mo>=</mo><mn>1</mn><mo>+</mo><mn>2</mn>";
+    let telling = "<mi mathvariant=\"normal\">x</mi><mo>≤</mo><mn>1</mn>";
+    let math = |inside: &str, display: &str| {
+        format!("<math display=\"{display}\" style=\"font-family: serif\">{inside}</math>")
+    };
     let document = laid_out(
         None,
         &format!(
             "<p>Let {} hold.</p>{}<p>And y ≥ 3.</p>{}",
-            math(&plain, false),
-            math(&telling, true),
-            math(&plain, true),
+            math(plain, "inline"),
+            math(telling, "block"),
+            math(plain, "block"),
         ),
     );
     let page = document.page(0).expect("a page");

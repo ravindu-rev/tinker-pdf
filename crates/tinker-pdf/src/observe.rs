@@ -84,13 +84,14 @@
 //!
 //! # What mathematics reads
 //!
-//! [`read_inked`] is the tee [`crate::Page::math`] reads: [`crate::Page::text`]'s
-//! page with the box of every glyph's outline held beside it, and the rules a
-//! formula draws, a fraction's and a radical's bars. A bar's weight is a share
-//! of the size it is set at, so one in a large formula is heavier than any
-//! rule a table is drawn with, and it is as long as what it divides, which may
-//! be one digit of a script. This reading keeps a filled rectangle or a stroke
-//! of any weight ([`Observer::thickest`]) and shorter ones than a table's
+//! [`read_inked`] is the tee [`crate::Page::math`] reads:
+//! [`crate::Page::text`]'s page with the box of every glyph's outline held
+//! beside it, where the file embeds the face, and the rules a formula draws, a
+//! fraction's and a radical's bars. A bar's weight is a share of the size it is
+//! set at, so one in a large formula is heavier than any rule a table is drawn
+//! with, and it is as long as what it divides, which may be one digit of a
+//! script. This reading keeps a filled rectangle or a stroke of any weight
+//! ([`Observer::thickest`]) and shorter ones than a table's
 //! ([`Observer::shortest`]).
 
 use std::sync::Arc;
@@ -280,7 +281,8 @@ pub(crate) fn read_model(page: &Page, options: &TextOptions) -> (TextPage, HeldB
 pub(crate) struct Inked {
     /// The page's text, [`Page::text`]'s character for character.
     pub text: TextPage,
-    /// The box of each glyph's outline, beside it.
+    /// The box of each glyph's outline, beside it, where the file embeds the
+    /// face.
     pub boxes: HeldBoxes,
     /// The rules the page draws, of any weight; none when it drew more than
     /// [`MAX_TABLE_RULES`].
@@ -303,7 +305,9 @@ pub(crate) fn read_inked(page: &Page) -> Inked {
         &page.doc,
         &page.inner,
         None,
-        resources::Operation::new(None).reporting_no_glyphs(),
+        resources::Operation::new(None)
+            .reporting_no_glyphs()
+            .measuring_own_outlines(),
     );
     let mut observer = Observer::with(
         TextDevice::with_options(&options.extraction(page.crop_box())),

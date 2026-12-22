@@ -48,13 +48,17 @@ box of its outline beside it, and the rules the tee keeps, which are the
 fraction bars and radical overbars a math layout draws. A bar's weight is a
 share of the size it is set at, and it is as long as what it divides, so this
 reading keeps a filled rectangle or a stroke of any weight that is a point long,
-where a table's stops at two points of weight and starts at two of length. A
-glyph of a face the file does not embed has no outline to measure, and what the
-standard face of its name draws (9.6.2.2) is known from that face's metrics; a
-character several glyphs draw, a delimiter or a brace built of parts under one
-`/ActualText`, is as large as all of them, but no taller than the outline of the
-one that has one where the box of another is all that is known of it, and ends
-at its foot and its top where a standard face's parts for it do.
+where a table's stops at two points of weight and starts at two of length.
+
+A glyph of a face the file does not embed has no outline to measure. What the
+standard face of its name draws (9.6.2.2) is known from that face's metrics, by
+which its page was laid out; the face a build carries or its host hands over to
+draw it with is another one and is not asked, so a formula reads the same
+whichever faces are at hand. A character several glyphs draw, a delimiter or a
+brace built of parts under one `/ActualText`, is as large as all of them, but no
+taller than the outline of the one that has one where the box of another is all
+that is known of it, and ends at its foot and its top where a standard face's
+parts for it do.
 
 A tagged page that states a formula's MathML (a `Formula` element carrying it by
 namespace inclusion, as CD-04.8 writes it) is answered from the tree, the zone

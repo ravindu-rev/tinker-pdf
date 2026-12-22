@@ -876,8 +876,11 @@ fn constants_of(table: &MathTable<'_>, own: &MathConstants, scale: f64) -> MathC
     }
 }
 
-#[cfg(test)]
-mod tests {
+/// What a formula is laid out by where no face at hand has a `MATH` table: the
+/// standard faces' published metrics. A build that carries a mathematics face
+/// has one.
+#[cfg(all(test, not(feature = "fallback-math")))]
+mod published {
     use tinker_pdf_css::cascade::ComputedStyle;
     use tinker_pdf_css::property::{Display, FontKerning, FontOpticalSizing};
     use tinker_pdf_layout::math::{MathElement, MathNode};
@@ -905,7 +908,6 @@ mod tests {
     /// to 441, ∈ is Symbol's `element`, 713 wide from 0 to 468, and √ its
     /// `radical`, whose box ends at 515 and reaches from −38 to 917, unless the
     /// serif's stand-in is there, which has one.
-    #[cfg(not(feature = "fallback-math"))]
     #[test]
     fn a_character_no_face_covers_is_measured_as_its_like() {
         let faces = FaceSet::new();
@@ -934,7 +936,6 @@ mod tests {
 
     /// A formula's run is cut where the face that draws it changes, and what
     /// is drawn takes the room that was measured.
-    #[cfg(not(feature = "fallback-math"))]
     #[test]
     fn a_run_is_dressed_in_the_faces_it_was_measured_in() {
         let mut style = ComputedStyle::initial();
@@ -995,7 +996,6 @@ mod tests {
     /// `Symbol.afm`'s boxes (`parenleftbt` −293 to 926, `parenleftex` −85 to
     /// 925, `parenlefttp` −293 to 926), each standing on the last and all of
     /// them as tall as what they stand beside, about its axis.
-    #[cfg(not(feature = "fallback-math"))]
     #[test]
     fn a_tall_fence_is_built_from_symbols_pieces() {
         let styled = |display: Display| {
@@ -1060,7 +1060,6 @@ mod tests {
 
     /// 5.1's constants of a face with no `MATH` table, over what Times-Roman
     /// says of itself: an `x` 450 high and an underline 50 thick.
-    #[cfg(not(feature = "fallback-math"))]
     #[test]
     fn a_face_with_no_table_has_the_fallback_constants() {
         let faces = FaceSet::new();
@@ -1071,6 +1070,11 @@ mod tests {
         assert_eq!(constants.fraction_rule_thickness, 50.0);
         assert_eq!(constants.radical_rule_thickness, 50.0);
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
 
     /// The script offsets the published metrics have no field for are the
     /// stand-ins' own, whose advances are the standard faces'.
