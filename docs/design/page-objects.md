@@ -130,8 +130,8 @@ is in force is a flag.
 
 - **The matrix** is the CTM from the frame of the stream the object is written
   in — the page's default user space, or the form's — kept exactly, by
-  composing each `cm` as the interpreter composes it. A form reports the matrix
-  that carries its children's frame to its own.
+  composing each `cm` as the interpreter composes it. What a form draws carries
+  the transform from its own frame to the page's space beside it.
 - **A run's text matrix** is the one its first glyph is placed by: after the
   line feed of a `'` or a `"`.
 - **A colour** is reported resolved — its light at 8 and 16 bits, its ink, its
@@ -141,20 +141,23 @@ is in force is a flag.
 - **The marked-content scopes** are a list, outermost first, each with its tag,
   its property list, its visibility and its layer.
 
-**The live operators.** Beside the state's values each object knows the
-operators that made them: every state operator of its stream still in force —
-`cm`, each clip, the colour, line, text-state and intent operators, `gs` — in
-order, a `q` marking the list and its `Q` cutting it back. It is one tree of
-operators to a stream, an object holding its place in it. This is what lets an
-edit put a colour back as it was written, which for a `/Separation` or an ICC
-space the resolved colour cannot, and lets an object be drawn elsewhere by the
-operators that set it up rather than by numbers read out of the state.
+**What set the state.** Beside the state's values each object knows the
+operators that made them: for each parameter — the two colours, each line
+parameter, each of the text state's, the intent — the last operator in force to
+set it, and every `gs` in force, each linked to the one before it with the CTM
+it ran under, which a soft mask and a halftone's origin are placed by. A `q`
+keeps the list and its `Q` puts it back. What set a parameter is read off the
+state rather than off the operator: one the interpreter skipped, for want of an
+operand or with one it cannot use, set nothing. This is what lets an edit put a
+colour back as it was written, which for a `/Separation` or an ICC space the
+resolved colour cannot, and lets an object be drawn elsewhere by the operators
+that set it up rather than by numbers read out of the state.
 
 **The gaps.** Between two objects, before the first and after the last, the
 stream has a place where a new one can be drawn. The gap kept is the boundary
 between operations that is least enclosed — outside a text object, a path and a
 marked-content scope before inside one, then at the least `q` depth, then the
-first — with the state, the live operators, the clips and the scopes there.
+first — with the state and what set it, the clips and the scopes there.
 
 ### Reading a page, and the one view
 
@@ -250,11 +253,12 @@ adjustments inside an old `TJ` go with the text they spaced.
 **Insert.** An object read from any page of the document, or operators the
 caller writes, is drawn in a gap as one unit: `q`, the operators that take the
 state in the gap to the object's, its own operators, `Q`, a run in a text object
-of its own. The state is rebuilt from the object's live operators past the ones
-the gap shares, copied byte for byte; what the gap has that the object does not
-is first put back by value. A resource name is kept where the page binds it to
-the same object and otherwise registered afresh through `add_resource`, the
-operand written following it. A caller's operators must read as whole objects
+of its own. The state is rebuilt parameter by parameter, each the gap has
+otherwise than the object: by the bytes of the operator that set it for the
+object, or by value where its stream set it nowhere. A resource name is kept
+where the page binds it to the same object and otherwise registered afresh
+through `add_resource`, the operand written following it. A caller's operators
+must read as whole objects
 over the page's resources: one at least, with every `q`, `BT` and marked-content
 scope they open closed and nothing else closed, no path or operand left over.
 
@@ -324,7 +328,7 @@ had to change.
 
 - **`MAX_OBJECT_BYTES`** (64 MiB, the display list's budget): what one page's
   objects may hold. An object costs a fixed amount and one for each path
-  segment, glyph, clip, scope and live operator, the same on every target, so a
+  segment, glyph, clip, scope and state operator, the same on every target, so a
   page is cut at the same object everywhere. A form may draw a stream thousands
   of times, so without it a few kilobytes would ask for gigabytes. Past it
   objects are counted and not kept, the page says so, and what was kept can

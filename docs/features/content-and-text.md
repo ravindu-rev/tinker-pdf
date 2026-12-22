@@ -1122,6 +1122,53 @@ are told nothing and pay nothing
 (`a_device_without_the_method_sees_what_it_saw`); and a device that reads
 operations has every form interpreted, since a kept drawing holds none.
 
+**Page objects.** `objects.rs` groups what a stream draws into the things an
+editor changes ([design](../design/page-objects.md)). `ObjectDevice` is a device
+over the operation reports and the drawing calls together, so it decides
+nothing the interpreter has decided: a path is what was filled, stroked or
+clipped by, a run what one text-showing operator showed, an image, a shading
+and an inline image what was drawn, a form what was entered — and one passed
+over, for depth, a cycle or a budget, says it was. `finish` gives a
+`StreamObjects` for the page and one inside each form's object, at every
+placement, since a form drawn twice draws under two states:
+
+- **Each `Object` has the spans of its own operators and no others**
+  (`every_kind_is_enumerated_with_its_spans`): the state set between two
+  objects, the clips, the text objects and the comments are nobody's, and an
+  operator written inside a path, which 8.2 does not admit, is told apart from
+  the path's (`operators_inside_a_path_are_not_the_paths`). A path ended by `n`
+  and a string that shows nothing paint nothing and are no objects. What a Type
+  3 glyph's procedure draws is its run's.
+- **Its state is the one it was drawn with**, the whole graphics state a
+  recorder is handed at the same call, inside a transparency group as 11.6.6
+  resets it (`an_objects_state_is_the_state_it_was_drawn_with`); its CTM from
+  its own stream's frame; a run's text and line matrices before it and after,
+  and the one its first glyph is placed by; and the clip and the marked-content
+  scope it stands in, each linked to the one around it, with their operators.
+- **Its state knows the operators that made it** (`SetBy`): for each parameter
+  the last operator in force to set it, put back by a `Q` with the parameter,
+  the operator that chose a colour's space beside the one that chose the
+  colour, and the `gs`s linked back in order, each with the CTM it ran under.
+  An editor puts a `/Separation` colour back by those operators' own bytes,
+  which the resolved colour could not say.
+- **Between two objects there is a `Gap`**, before the first and after the last
+  too: the boundary between operations there that is least enclosed — outside a
+  text object, a path under construction and a marked-content scope, then under
+  the fewest `q`s — with the state, the clip and the scope at it, where another
+  object can be drawn.
+- **A text object says what it reads next** (`TextObject::reads_after`): where
+  the first operator after a point shows from the pen as it stands, and where
+  the first moves from the line matrix, which is all that an edit ending the
+  text object early has to put back.
+
+What the objects of one interpretation hold is bounded by `MAX_OBJECT_BYTES`
+(64 MiB, the display list's budget), counted by constants that are the same on
+every target, so a page is cut at the same object everywhere. A form may draw
+its stream thousands of times, so a few kilobytes could ask for gigabytes; past
+the cap an object is counted (`Objects::drawn` beside `Objects::kept`) and not
+kept, what came before it is whole, and the last gap is still the end of the
+page (`a_stream_past_the_cap_is_counted_and_not_kept`).
+
 **The recording device.** `tinker-pdf-content`'s `record.rs` carries a third
 `Device`, beside the text device here and the rasterising one in
 `tinker-pdf-render`: `RecordingDevice` keeps **every** call, in order, as a

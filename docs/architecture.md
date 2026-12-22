@@ -200,10 +200,12 @@ which depends on nothing.
 validator that reads a file back with the repairs turned off (ruling 13,
 [verification](verification.md)).
 `tinker-pdf-content` is the content-stream interpreter plus `trait Device`,
-and ships two devices: the text device, and the recording device that keeps
+and ships three devices: the text device; the recording device that keeps
 every call in order for the consumers a display list, an SVG writer, a
 structured-text serialiser, a table reconstructor, a reading-order inference
-and a glyph-usage walk each need. The rasterizing device lives in
+and a glyph-usage walk each need; and the object device, which groups a
+stream's operators into the things it draws, for a page's content to be edited.
+The rasterizing device lives in
 `tinker-pdf-render`. Because the drawing device is in a different crate, the
 text-extraction path never links a rasterizer — the seam is load-bearing,
 not decorative (ruling 7). `tinker-pdf` is the facade and the only
@@ -228,7 +230,7 @@ Convenient shortcuts between crates are how seams die.
 | `tinker-pdf-font` | font and CMap parsing, subsetting | [fonts](features/fonts.md) | `cff`, `cff_subset`, `cmap`, `sfnt`, `truetype`, `type1`, `woff` |
 | `tinker-pdf-font-cjk-jp`, `-cn`, `-tw`, `-kr` | one CJK fallback face each, Source Han Sans in WOFF2, and the licence it travels with | [fonts](features/fonts.md), [design/fallback-faces.md](design/fallback-faces.md) | — (no code; `woff` reads the bytes) |
 | `tinker-pdf-font-fallback-scripts`, `-scripts-limited`, `-scripts-historic`, `-emoji`, `-math`, `-music`, `-symbols` | one fallback group's Noto faces each, in WOFF2, and the licence they travel with | [fonts](features/fonts.md), [design/fallback-faces.md](design/fallback-faces.md) | — (no code; `woff` reads the bytes) |
-| `tinker-pdf-content` | interpreter + `Device` seam, text device, recording device | [content-and-text](features/content-and-text.md) | `content_tokenizer`, `regex` |
+| `tinker-pdf-content` | interpreter + `Device` seam, text device, recording device, page objects and the token writer | [content-and-text](features/content-and-text.md) | `content_tokenizer`, `regex` |
 | `tinker-pdf-raster` | deterministic AA rasterizer | [rasterizer](features/rasterizer.md) | — (driven via `render_page`) |
 | `tinker-pdf-render` | the rasterizing `Device` | [rendering](features/rendering.md) | — (driven via `render_page`) |
 | `tinker-pdf-color` | colour spaces and functions | [rendering](features/rendering.md) | `icc_profile` |

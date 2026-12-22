@@ -1,5 +1,13 @@
 //! Gap 29's seven bounds, gap 30's and gap 31's, swept in one place.
 //!
+//! *Amended, page objects (ED-01.5).* **One more row, `MAX_OBJECT_BYTES`**,
+//! output again, beside `MAX_DISPLAY_LIST_BYTES` and `MAX_VECTOR_BYTES`: a page
+//! read into the objects it draws holds each with its operators and its state,
+//! and a form draws its stream again at every placement. Past the cap an object
+//! is counted and not kept. Its `fixtures` is the cap — the firing test places
+//! a form until the count passes what is kept — and its yardsticks are the
+//! drawing of each path at an object's cost.
+//!
 //! *Amended, the structured-text model's vector blocks (FT-18.8).* **One more
 //! row, `MAX_VECTOR_BLOCKS`, the blocks one page's model keeps.** Each path a
 //! page fills or strokes is a block the model holds, and merging the rules
@@ -710,6 +718,7 @@ use tinker_pdf_color::icc::{
     MAX_CLUT_ENTRIES, MAX_ICC_BYTES, MAX_ICC_TAGS, MAX_MPE_ELEMENTS, MAX_NAMED_COLOURS,
     MAX_SPECTRAL_STEPS,
 };
+use tinker_pdf_content::objects;
 use tinker_pdf_css::limits as css_limits;
 use tinker_pdf_filters::{
     MAX_BMP_SAMPLES, MAX_GIF_SAMPLES, MAX_JBIG2_SYMBOLS, MAX_JBIG2_SYMBOL_PAGE_MULTIPLE,
@@ -797,6 +806,9 @@ const FORM_DATA_TESTS: &str = include_str!("form_data.rs");
 const SVG_OUT: &str = include_str!("../src/svg_out.rs");
 const SVG_OUTPUT_TESTS: &str = include_str!("svg_output.rs");
 const RENDER_DISPLAY: &str = include_str!("../../tinker-pdf-render/src/display.rs");
+/// Page objects, which keep their cap and the test that fires it in the module
+/// that spends it.
+const CONTENT_OBJECTS: &str = include_str!("../../tinker-pdf-content/src/objects.rs");
 const DISPLAY_LIST_TESTS: &str = include_str!("display_list.rs");
 const MARKDOWN: &str = include_str!("../src/markdown.rs");
 const MARKDOWN_TESTS: &str = include_str!("markdown.rs");
@@ -3538,7 +3550,58 @@ fn ledger() -> Vec<Bound> {
             declared_in: TABLES,
             fires_in: ("tables_inside_one_another_are_read_to_the_cap", TABLES_TESTS),
         },
+        // ---- page objects: what reading a page to edit it holds ----------
+        //
+        // Output, as a recording is: each thing a page draws is an object with
+        // its state and the operators that set it.
+        Bound {
+            name: "MAX_OBJECT_BYTES",
+            cap: objects::MAX_OBJECT_BYTES as u128,
+            published: "64 MiB",
+            // The cap, for `MAX_PAGE_PIXELS`'s reason: this bound **degrades
+            // rather than refuses** — an object past it is counted — and the
+            // firing test draws past it.
+            fixtures: objects::MAX_OBJECT_BYTES as u128,
+            // A synthesised comic page is `q`, the image's `cm` and `Do`, `Q`:
+            // one object, in a state no operator but the `cm` made.
+            comic: page_object(0, 0),
+            // Gap 30's own yardstick, two thousand drawable elements each in a
+            // state four operators made, and forty thousand path segments,
+            // each an operator.
+            document: 2_000 * page_object(4, 0) + 40_000 * page_segment(),
+            // A 6 x 9 page of text: 2 500 glyphs, each shown by an operator of
+            // its own after a `Tf` and a `Tm`, in a state of its own.
+            book: 2_500 * (page_object(1, 0) + objects::GLYPH_BYTES as u128 + 64),
+            // `0 0 1 1 re f`, thirteen bytes of content, is one object of five
+            // segments, and a content stream may be as long as the ceiling
+            // every stream decodes under — before any form fans it out.
+            reachable: (tinker_pdf_cos::limits::MAX_DECODED_STREAM as u128 / 13)
+                * page_object(0, 5),
+            reachable_because: "a `MAX_DECODED_STREAM` content stream of `0 0 1 1 re f`, one \
+                                five-segment object per thirteen bytes",
+            declared_in: CONTENT_OBJECTS,
+            fires_in: (
+                "a_form_drawn_often_enough_reaches_the_cap",
+                CONTENT_OBJECTS,
+            ),
+        },
     ]
+}
+
+/// What an object costs against `MAX_OBJECT_BYTES` in a state of its own, its
+/// gap in another, `setters` operators having made the one and `segments`
+/// segments drawing the other: by the constants `objects.rs` counts with on
+/// every target.
+fn page_object(setters: u128, segments: u128) -> u128 {
+    let fixed = objects::OBJECT_BYTES + 2 * objects::STATE_BYTES;
+    // An operator's entry, and an operand or two.
+    let setter = objects::ENTRY_BYTES + 2 * objects::ITEM_BYTES;
+    fixed as u128 + setters * setter as u128 + segments * page_segment()
+}
+
+/// What a path segment costs, and the operator that built it.
+fn page_segment() -> u128 {
+    (objects::SEGMENT_BYTES + objects::ITEM_BYTES) as u128
 }
 
 /// What one vector item of `segments` segments costs against
@@ -3621,10 +3684,10 @@ fn segment_size() -> u128 {
 /// vector graphics as data adds `MAX_VECTOR_BYTES`; and the text index adds
 /// `MAX_DOCUMENT_WORDS`, its queries `MAX_PROXIMITY` and its error-tolerant
 /// terms `MAX_EDIT_DISTANCE`; and the structured-text model's vector blocks
-/// add `MAX_VECTOR_BLOCKS`; and a page's viewports add `MAX_MEASURE_BYTES`; and
-/// the tables written out add `MAX_TABLE_SLOTS`, and those inside one another
-/// `MAX_TABLE_DEPTH`.
-/// All **ninety-four** are here, and a bound added without a row fails this.
+/// add `MAX_VECTOR_BLOCKS`; and a page's viewports add `MAX_MEASURE_BYTES`;
+/// and the tables written out add `MAX_TABLE_SLOTS`, and those inside one
+/// another `MAX_TABLE_DEPTH`; and page objects add `MAX_OBJECT_BYTES`. All
+/// **ninety-five** are here, and a bound added without a row fails this.
 #[test]
 fn the_sweep_covers_every_bound_these_three_gaps_added() {
     let names: Vec<&str> = ledger().iter().map(|b| b.name).collect();
@@ -3725,6 +3788,7 @@ fn the_sweep_covers_every_bound_these_three_gaps_added() {
             "MAX_VECTOR_BLOCKS",
             "MAX_TABLE_SLOTS",
             "MAX_TABLE_DEPTH",
+            "MAX_OBJECT_BYTES",
         ],
         "a bound was added or renamed without a row in this sweep"
     );
@@ -3830,7 +3894,7 @@ fn no_bound_refuses_a_dense_fixed_document() {
         "gap 30's yardstick covers {measured} rows and the ledger has {}",
         ledger().len(),
     );
-    assert_eq!(measured, 94, "the ledger is ninety-four rows");
+    assert_eq!(measured, 95, "the ledger is ninety-five rows");
 }
 
 /// Gap 31's yardstick: **a 300-page reflowable book**, on every row.
@@ -3862,7 +3926,7 @@ fn no_bound_refuses_a_real_book() {
         );
     }
     // A sweep that found nothing to sweep is a sweep that does not run.
-    assert_eq!(ledger().len(), 94, "the ledger is ninety-four rows");
+    assert_eq!(ledger().len(), 95, "the ledger is ninety-five rows");
 }
 
 /// **And the yardstick is not a number somebody made up.**

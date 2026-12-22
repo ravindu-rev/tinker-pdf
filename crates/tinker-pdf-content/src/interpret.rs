@@ -1436,6 +1436,26 @@ fn skip_container(body: &[Token], at: usize) -> usize {
     index
 }
 
+/// The matrix an operator's last six operands are (8.3.3): `None` where there
+/// are not six, or one is no finite number.
+pub(crate) fn matrix_operand(operands: &[Token]) -> Option<Matrix> {
+    let [.., a, b, c, d, e, f] = operands else {
+        return None;
+    };
+    let number = |token: &Token| match token {
+        Token::Number(v) if v.is_finite() => Some(*v),
+        _ => None,
+    };
+    Some(Matrix {
+        a: number(a)?,
+        b: number(b)?,
+        c: number(c)?,
+        d: number(d)?,
+        e: number(e)?,
+        f: number(f)?,
+    })
+}
+
 /// How many operands an operator is handed, brackets counted: its last this
 /// many. A longer list — a stream with no operators, or a `TJ` of a few
 /// hundred pieces — loses its earliest, so a writer of content keeps each
@@ -2412,15 +2432,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                 }
             }
             b"cm" => {
-                if let (Some(a), Some(b), Some(c), Some(d), Some(e), Some(f)) = (
-                    self.num(5),
-                    self.num(4),
-                    self.num(3),
-                    self.num(2),
-                    self.num(1),
-                    self.num(0),
-                ) {
-                    let m = Matrix { a, b, c, d, e, f };
+                if let Some(m) = matrix_operand(&self.stack) {
                     let next = m.then(&self.gs.ctm);
                     // A degenerate matrix voids everything after it, so keep
                     // the previous one and carry on.
@@ -2502,20 +2514,10 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                 }
             }
             b"Tm" => {
-                if let (Some(a), Some(b), Some(c), Some(d), Some(e), Some(f)) = (
-                    self.num(5),
-                    self.num(4),
-                    self.num(3),
-                    self.num(2),
-                    self.num(1),
-                    self.num(0),
-                ) {
-                    let m = Matrix { a, b, c, d, e, f };
-                    if m.is_finite() {
-                        self.line_matrix = m;
-                        self.text_matrix = m;
-                        self.set_text(true);
-                    }
+                if let Some(m) = matrix_operand(&self.stack) {
+                    self.line_matrix = m;
+                    self.text_matrix = m;
+                    self.set_text(true);
                 }
             }
             b"T*" => self.next_line(),
@@ -3561,9 +3563,8 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
     }
 
     fn next_line(&mut self) {
-        let leading = self.gs.text.leading;
         self.read_line();
-        self.line_matrix = Matrix::translate(0.0, -leading).then(&self.line_matrix);
+        self.line_matrix = self.gs.text.next_line(&self.line_matrix);
         self.text_matrix = self.line_matrix;
         self.set_text(true);
     }
@@ -4186,12 +4187,8 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
             .rev()
             .collect();
 
-        // 9.4.3: the adjustment is subtracted from "the current horizontal or
-        // vertical coordinate, depending on the writing mode" — so which axis
-        // it moves along is a property of the font, not of the operator. A
-        // vertical run whose adjustments went sideways would step out of its
-        // own column, one kern at a time. `Tf` cannot appear inside a `TJ`
-        // array, so the font is fixed for the whole of it.
+        // `Tf` cannot appear inside a `TJ` array, so the font, and which axis
+        // its numbers move the pen along, is fixed for the whole of it.
         let vertical = self
             .gs
             .text
@@ -4205,17 +4202,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                 Token::Number(adjust) if adjust.is_finite() => {
                     self.read_text();
                     self.set_text(false);
-                    let ts = &self.gs.text;
-                    // 9.4.4's tx carries Th and its ty does not: Th is a
-                    // horizontal scaling and there is no horizontal motion to
-                    // scale in a vertical run.
-                    self.text_matrix = if vertical {
-                        let shift = -adjust / 1000.0 * ts.size;
-                        Matrix::translate(0.0, shift).then(&self.text_matrix)
-                    } else {
-                        let shift = -adjust / 1000.0 * ts.size * ts.horizontal_scale;
-                        Matrix::translate(shift, 0.0).then(&self.text_matrix)
-                    };
+                    self.text_matrix = self.gs.text.adjusted(&self.text_matrix, adjust, vertical);
                 }
                 _ => {}
             }

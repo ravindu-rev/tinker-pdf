@@ -217,6 +217,35 @@ impl Default for TextState {
     }
 }
 
+impl TextState {
+    /// The line matrix, and the text matrix with it, after a `T*` from `line`:
+    /// down by the leading (9.4.2).
+    #[must_use]
+    pub fn next_line(&self, line: &Matrix) -> Matrix {
+        Matrix::translate(0.0, -self.leading).then(line)
+    }
+
+    /// The text matrix after a number of a `TJ` array, from `text` (9.4.3): it
+    /// is subtracted from "the current horizontal or vertical coordinate,
+    /// depending on the writing mode", in thousandths of text space.
+    ///
+    /// Which axis it moves along is a property of the font and not of the
+    /// operator — a vertical run whose adjustments went sideways would step out
+    /// of its own column, one kern at a time — and 9.4.4's `tx` carries `Tz`
+    /// where its `ty` does not: it scales horizontal motion, and a vertical run
+    /// has none.
+    #[must_use]
+    pub fn adjusted(&self, text: &Matrix, number: f64, vertical: bool) -> Matrix {
+        if vertical {
+            let shift = -number / 1000.0 * self.size;
+            Matrix::translate(0.0, shift).then(text)
+        } else {
+            let shift = -number / 1000.0 * self.size * self.horizontal_scale;
+            Matrix::translate(shift, 0.0).then(text)
+        }
+    }
+}
+
 /// A colour, resolved to RGB by the time it reaches a device.
 ///
 /// The interpreter does not know colour spaces — resolving `/CS` names against

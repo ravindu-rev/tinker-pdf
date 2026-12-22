@@ -7,8 +7,9 @@
 //! patterns (`docs/design/regex-search.md`), the grid layout-preserving
 //! plain text is laid out on and the tables it transliterates a character an
 //! encoding lacks by (`docs/design/layout-text.md`), selection between two
-//! points (`docs/design/selection.md`), and the token writer a page's
-//! operators are written back through (`docs/design/page-objects.md`).
+//! points (`docs/design/selection.md`), and what an editor of a page's content
+//! works with (`docs/design/page-objects.md`): the objects a stream draws, each
+//! with its operators, and the token writer operators are written back through.
 //!
 //! Feature documentation: `docs/features/content-and-text.md`.
 
@@ -20,6 +21,7 @@ pub mod device;
 pub mod emit;
 pub mod interpret;
 pub mod layout_text;
+pub mod objects;
 pub mod plain;
 pub mod record;
 pub mod regex;
