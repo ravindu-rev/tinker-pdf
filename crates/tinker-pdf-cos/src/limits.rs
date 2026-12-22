@@ -77,6 +77,15 @@ pub const MAX_OBJECT_DIFFERENCES: usize = 64;
 /// object is told to have changed and not where.
 pub const MAX_MOVED_COMPARED: u64 = 256 << 20;
 
+/// What comparing the things two documents have under one name may cost, as
+/// documents are merged, in bytes compared, beside sixteen for each byte of the
+/// documents.
+///
+/// Every document put in may have something under a name an earlier one has, so
+/// a small one can ask for a large thing to be read again. Past this two things
+/// of one name are taken for two, and the later one is renamed.
+pub const MAX_MERGED_COMPARED: u64 = 256 << 20;
+
 /// Maximum `Ref → Ref → Ref` hops a resolve helper follows before giving up.
 /// Indirect references to indirect references are legal but never deep.
 pub const MAX_RESOLVE_DEPTH: u32 = 32;

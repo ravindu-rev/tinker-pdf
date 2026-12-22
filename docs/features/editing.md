@@ -266,9 +266,10 @@ does not make the three production boxes inheritable and a value on a
 `/Pages` node describes no page.
 
 **Merging** ([design](../design/merge.md)). `Merge` puts whole documents into
-the one an editor edits: `append(&document)` after the last page,
-`insert(&document, index)` before the page at `index`, each handing back the
-indices its pages have, and `finish()`. Every page of every document says of
+the one an editor edits: `append(&document, name)` after the last page,
+`insert(&document, name, index)` before the page at `index`, each handing back
+the indices its pages have, and `finish()`, which hands back what became of them
+(`Merged`). Every page of every document says of
 pages what it said in its own, so a link leads to the page of its document it
 led to, and so do an action, a chain of them, an outline item and the entry the
 document opens by. That holds for a destination that says its page by reference,
@@ -283,6 +284,40 @@ copies (`a_document_merged_into_itself_links_among_its_copies`). What the pages
 of one source share is copied once, and documents whose pages share nothing are
 written as `import_page` writes them, to the byte
 (`pages_merge_to_what_importing_them_gives`).
+
+What a source's catalog names comes with its pages (7.7.4): its destinations,
+those of the name tree and those of the catalog's own `/Dests`, the files
+embedded in it, the scripts it opens with, its renditions, alternate
+presentations, templates, and the pages and appearances it files by name, the
+content sets it took from the web, and any tree the standard does not list. One
+policy serves every name found taken, `MergeOptions::renaming`. A name keeps its
+bytes unless the document, or one put in before, has it for something else. The
+same thing under the same name is one thing, as `difference` has it, but where
+it leads to a page, which is its own document's however alike two are. A taken
+name is renamed in the source and never in the document: `Renaming::Numbered`,
+the default, writes `chapter_2`, or the next number that neither uses, and
+`Renaming::Named` the name its document was put in under, `annex_chapter`; what
+is added is written as the name is, UTF-16 in a string that is UTF-16. Whatever
+says a renamed name says the new one: a link, an outline item or an action its
+destination, by a string or by a name object; an action that goes to an embedded
+file the file's, wherever on its way it comes back to the document; a page the
+template it was made from; a rendition its own
+(`name_trees_merge_and_rename`, `links_land_on_the_right_pages`). A name that
+names nothing in its own document names nothing in the joined one, whichever
+document has something under it (`a_name_that_names_nothing_is_not_anothers`).
+Scripts are not edited: one that says a renamed name says the old one. They run
+in the order of their names, a renamed one in its new name's place.
+
+`Merged` lists every name that is another, `Renamed`, with what it is a name of
+and whose, and what the joined document has not, `MergeWarning`. A tree has as
+many entries as one is read to have (`limits::MAX_TREE_ENTRIES`), and a source's
+past them are `EntriesDropped`; the document's own tree, where it was read to
+that end, is left as it is (`names_past_what_is_read_are_dropped_and_told_of`).
+The catalog's `/Dests` has as many as a dictionary is read to have, and a
+source's past them go to the name tree, said by strings
+(`a_full_dictionary_of_destinations_overflows_into_the_tree`). An entry of the
+name dictionary that is no tree and not the same in both is the document's, and
+the source's is `NotCarried`.
 
 A merge dropped before `finish` leaves the editor as it was
 (`a_merge_not_finished_is_undone`), and what keeps a document from being put in
@@ -1791,9 +1826,11 @@ for set in Watermark::recorded(&editor) {
 }
 ```
 
-`Merge` is on the facade — `new(&mut editor)`, `append(&document)`,
-`insert(&document, index)`, `editor()`, for asking `check_save` of what has been
-put in so far, and `finish()` — with `MergeError`.
+`Merge` is on the facade — `new(&mut editor, MergeOptions)`,
+`append(&document, name)`, `insert(&document, name, index)`, `editor()`, for
+asking `check_save` of what has been put in so far, and `finish()` — with
+`MergeOptions`, `Renaming`, `MergeError`, `Merged`, `Renamed`, `NameKind`,
+`MergeWarning` and `MergeWarningKind`.
 `redact::{Redaction, RedactionReport, RedactionWarning, apply}`
 and the two caps `redact::{MAX_PLACEMENTS, MAX_FORM_COPY_BYTES}` live in the facade
 (`apply` returns `Option<RedactionReport>`, `None` for a page that does not
@@ -1967,7 +2004,7 @@ password that opens it.
 | Subsetting a program a `/FontDescriptor` embeds that **no font dictionary names** | whole face, `NoFontNamesIt` (`a_program_no_font_dictionary_names_is_left_whole_and_reported`) | there is no font, so no encoding and no glyph usage — nothing to subset it against. It is *reported* because a `Rewrite` keeps unreferenced objects unless `garbage_collect` asks otherwise, so every outline is still in the output | 9.8.1 |
 | Running the subsetter automatically from `DocumentEditor::save` | it cannot: `save` takes `&self` and the pass rewrites the editor, and `WriteOptions` is a crate below the interpreter that drives the walk. That door writes every program through as it arrived and does not offer to do otherwise | a flag the crate carrying it cannot act on would read as done and do nothing, on the one path where that is a disclosure. The switch is `tinker_pdf::write::SaveOptions::fonts`, which **defaults to subsetting** | [writing](writing.md) |
 | Dropping every reference to a page `keep_pages` or `delete_page` removed | the page leaves the page tree and nothing else: an outline item, a named destination, a link, the structure tree or `/OpenAction` that names it still does, so a rewrite keeps the page and its content outside the tree, and `garbage_collect` keeps them too, because they are reached — page 6 of `outline-3level.pdf` kept alone still carries the four pages its outline names (`tools/tpdf/src/writing.rs`'s `a_page_the_outline_names_stays_in_a_piece_that_dropped_it`) | which references to null and which entries to drop — an outline item, a link annotation, a structure element — is a sweep over every object the editor has with a decision per kind, and none is made. **Not permanent**: [ROADMAP](../ROADMAP.md) ED-34. A document cut down with `keep_pages` is not a redaction | 7.7.3, 12.3 |
-| Merging what a source's catalog holds of its pages: its named destinations, embedded files and document scripts, its form, its structure, its outline and page labels, its layers and output intents | `Merge` copies the source's pages with what they reach, and leaves these behind: a link that names a destination of the source names none here, and a widget is on its page and in no form | **not permanent**: [ROADMAP](../ROADMAP.md) ED-13 | [design](../design/merge.md) |
+| Merging what a source's catalog holds of its pages beside what it names: its form, its structure, its outline and page labels, its layers and output intents | `Merge` copies the source's pages with what they reach and what the catalog names, and leaves these behind: a widget is on its page and in no form | **not permanent**: [ROADMAP](../ROADMAP.md) ED-13 | [design](../design/merge.md) |
 | Keeping `/Info` and the XMP packet in step | each `/Info` setter and `set_xmp_metadata` returns `MetadataSync::OtherHalfUnchanged` when the other half exists and was left as it was (`a_caller_supplied_packet_is_written_verbatim_and_uncompressed`) | `tinker-pdf-cos` neither parses nor rewrites XML, and deriving `/Info` from a caller's packet would be a second XMP reader; the caller who is told is the one who can make them agree | [document model](document-model.md) |
 | Page labels with no range at page 0, past the last page, numbering from 0, or two at one page | `PageLabelError`, nothing written (`page_label_refusals_write_nothing`) | 12.4.2 requires page 0's entry and Table 159 a `/St` of at least 1; which of two ranges at one page the caller meant is theirs to say | 12.4.2 |
 | Text for the codes of an object that is no font a content stream selects, a composite font's descendant among them; of a composite font whose `/Encoding` is no CMap that reads; or of a font that would state more than 65 536 codes or 2²⁰ UTF-16 units | `ToUnicodeError::NotAFont`, `EncodingUnread`, `TooLarge`, nothing written | only a font that is selected has a `/ToUnicode` a reader looks in; a CMap over codes nobody knows says nothing; and what is written is bounded as what is read is | 9.5, 9.7.5, 9.10.3 |
@@ -2000,7 +2037,9 @@ password that opens it.
   no other, with links, actions, chains, an outline and an opening entry that say
   pages every way there is, put after, before and inside one another: what each
   page says of pages is what it said in its own document, in an update and in a
-  rewrite.
+  rewrite. Documents with something alike, something of their own and something
+  no other has under each kind of name: every tree holds what the policy has it
+  hold, each entry told whose it is by what it says.
 - `crates/tinker-pdf/tests/incremental_reopen.rs` — an edit appended through
   `write::append` reads, page for page, as a fresh open of the file and its
   update ([writing](writing.md) gives the cases); `edit/tests.rs`'s

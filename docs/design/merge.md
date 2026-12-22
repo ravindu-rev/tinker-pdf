@@ -93,7 +93,10 @@ the function knows dictionaries by the entries the standard gives them:
 | --- | --- |
 | `/StructParent`, `/StructParents` | the number the joined parent tree files the entry under, and left out where the source's tree files none: a number left as it was would be claimed by an element of the other document |
 | `/Dest`, and `/D` of a go-to action | a renamed destination's new name; an explicit destination that says its page by number says the page, and one whose number no page has says none |
-| in the target of a go-to-embedded action that starts from its own document (12.6.4.4), `/N`, and `/P` | a renamed embedded file's new name; a renamed destination's, or the number the page has once every page has come: a target says a page by number or by name, and by reference never |
+| in each target of a go-to-embedded action that is a file embedded in the action's own document (12.6.4.4), wherever on its way that comes, `/N`, and `/P` | a renamed embedded file's new name; a renamed destination's, or the number the page has once every page has come: a target says a page by number or by name, and by reference never |
+| `/D` of a go-to-embedded action whose way comes back to its own document | as `/P` of a target |
+| `/TemplateInstantiated` of a page | the renamed template's new name |
+| `/N` of a rendition, which is its name in the tree (Table 266) | the renamed rendition's new name |
 | `/DA` | the operand of `Tf`, `gs`, `cs`, `CS`, `scn` and `SCN` as the joined default resources call it |
 | `/T` of a hide action, `/Fields` of a submit or a reset action and of a signature field's lock | the renamed field's new name, a child's with it |
 | `/V` of a signature field | left out |
@@ -120,7 +123,9 @@ resources, structure types, classes and identifiers.
   are the same (`DocumentEditor::difference`) are one, and nothing is renamed:
   the script every form of one producer carries, `/Helv` in two forms' default
   resources, a role map's `/Body /P`. A value that reaches a page is never the
-  same as another document's, nor is a field's, which has a value to keep.
+  same as another document's, nor is a field's, which has a value to keep. A
+  rendition, which says its own name, is compared as it would be under the name
+  it would share.
 - **A taken name is renamed in the source**, never in the document:
   `Renaming::Numbered` writes `name_2`, or the next number that neither the
   documents merged so far nor the source itself uses; `Renaming::Named` writes
@@ -133,7 +138,12 @@ resources, structure types, classes and identifiers.
   name is written `_` in a field's, where it would say a child (12.7.3.2).
 - **Everything of the source that says the name says the new one**: by the table
   above, and nothing else does. `Merged::renamed` lists each, with what it is a
-  name of.
+  name of and whose: documents are numbered as they are put in, from one, and
+  the one they are put into is none.
+- **A name that names nothing goes on naming nothing.** One that a source says
+  and has nothing under is renamed where the document has something of that name,
+  and one that the document says and has nothing under is not given to a source's
+  thing.
 
 A name is compared by its bytes, which is how a tree is searched (7.9.6), and a
 field's as the text it is.
@@ -144,11 +154,11 @@ field's as the text it is.
 
 | Entry | The joined document has |
 | --- | --- |
-| `/Dests`, and the catalog's own `/Dests` (12.3.2.3) | both documents' entries, each in the kind of table it was in; the two tables are one set of names, because a reader looks a name up in both. A named destination stays named (ruling 6) |
-| `/EmbeddedFiles`, `/JavaScript`, `/AP`, `/Renditions`, `/AlternatePresentations`, `/Pages`, `/Templates` | both documents' entries |
+| `/Dests`, and the catalog's own `/Dests` (12.3.2.3) | both documents' entries, each in the kind of table it was in; the two tables are one set of names, because a reader looks a name up in both. A source's dictionary that has no room in the document's goes to the tree whole, and what says its names by name objects says them by strings. A named destination stays named (ruling 6) |
+| `/EmbeddedFiles`, `/JavaScript`, `/AP`, `/Renditions`, `/AlternatePresentations`, `/Pages`, `/Templates` | both documents' entries. Scripts run in the order of their names, a renamed one in its new name's place |
 | `/URLS` | both documents' entries; a URL both have names both their content sets, in one array (14.10.3) |
 | `/IDS` | both documents' entries; a digest both have is one content set, the document's |
-| any other | the source's, as it stands, where the document has none; otherwise joined as a name tree |
+| any other | joined as a name tree where it is one, having `/Names` or `/Kids`; otherwise the source's, as it stands, where the document has none, and the document's where it has one |
 
 The catalog (ISO 32000-2 Table 29):
 
@@ -160,13 +170,13 @@ The catalog (ISO 32000-2 Table 29):
 | `/Threads`, `/AF` | the source's after the document's |
 | `/Requirements` | the source's after the document's, but those the document has alike |
 | `/AA` | for each event, the document's action and then each source's, chained by `/Next` (12.6.2) |
-| `/ViewerPreferences`, `/URI`, `/SpiderInfo`, `/PieceInfo`, `/Legal`, `/Perms`, `/DSS`, `/Collection`, `/DPartRoot`, and an entry this table does not name | the document's; a source's that is not the same is reported, `MergeWarning::NotCarried` with its key |
+| `/ViewerPreferences`, `/URI`, `/SpiderInfo`, `/PieceInfo`, `/Legal`, `/Perms`, `/DSS`, `/Collection`, `/DPartRoot`, and an entry this table does not name | the document's; a source's that is not the same is reported, `MergeWarningKind::NotCarried` with its key |
 | `/OpenAction` | the document's: a document opens in one place. A source's is reported where it is more than a place to go to |
 | `/PageLayout`, `/PageMode`, `/Metadata`, `/NeedsRendering`, and the trailer's `/Info` | the document's |
 
 A document that says of itself what a source does not say (a PDF/A, PDF/UA or
-PDF/X claim in its metadata) is left saying it, and `MergeWarning::ClaimNotShared`
-names the claim.
+PDF/X claim in its metadata) is left saying it, and
+`MergeWarningKind::ClaimNotShared` names the claim.
 
 A document with no pages of its own says nothing of any: what the sources say of
 theirs, `/Marked` and `/Lang`, is then the joined document's.
@@ -189,13 +199,13 @@ page shows.
 - **`/NeedAppearances`** and `/SigFlags`' first bit are set where either sets
   them. The second, which asks for updates only, is about a signature and stays
   the document's.
-- **A signature field arrives unsigned**, `MergeWarning::SignatureDropped` for
-  each. What it draws stays.
+- **A signature field arrives unsigned**, `MergeWarningKind::SignatureDropped`
+  for each. What it draws stays.
 - **`/XFA`** describes one document's pages and fields. A source's is not
   carried, and the document's stays although it knows none of the fields added:
   either is reported.
 - **A script that names a renamed field** is reported once a field,
-  `MergeWarning::ScriptNamesField`, with how many scripts do. A script names a
+  `MergeWarningKind::ScriptNamesField`, with how many scripts do. A script names a
   field where one of its string literals is the field's name, alone, in a list
   separated by commas, or before a full stop, so that a field called `a` is not
   found in every script with that letter.
@@ -236,9 +246,9 @@ The source's elements hang from the document's root, their `/P` with them.
   (14.8.4.3.5), and a document of each kind joined would be neither. The one with
   `H` is numbered: a heading's level is one more than the number of elements
   around its own whose heading has been read, which starts at `H1` and never
-  skips a level. `MergeWarning::HeadingsNumbered` counts them.
+  skips a level. `MergeWarningKind::HeadingsNumbered` counts them.
 - **`/MarkInfo`.** `/Marked` stays what the document says. A source that says
-  otherwise is reported, `MergeWarning::Tagging`: its pages are not tagged and the
+  otherwise is reported, `MergeWarningKind::Tagging`: its pages are not tagged and the
   document says they are, or the reverse. `/UserProperties` and `/Suspects` are
   set where either sets them.
 
@@ -292,7 +302,7 @@ to `/OCGs`, to `/ON` or `/OFF` as `/BaseState` leaves them wrong, and to
 A source's intent the document has alike is the document's. One of a subtype the
 document has none of is added. One of a subtype the document has another of is
 not, since two would leave what a device colour means undecided:
-`MergeWarning::OutputIntentDiffers` names it, and where the joined document is
+`MergeWarningKind::OutputIntentDiffers` names it, and where the joined document is
 PDF 2.0 the source's pages carry it instead (ISO 32000-2 7.7.3.3), unless they
 state their own.
 
@@ -300,10 +310,11 @@ state their own.
 
 | Bound | Over it |
 | --- | --- |
-| `limits::MAX_TREE_ENTRIES` entries of one joined tree, which is what a reader reads | the entries past it are left out, `MergeWarning::EntriesDropped` |
-| `MAX_COMPARED` entries of a list without names, compared by value with each new one: `/Requirements`, `/OutputIntents` | added without being compared |
+| `limits::MAX_TREE_ENTRIES` entries of one joined tree, which is what a reader reads | the entries past it are left out, `MergeWarningKind::EntriesDropped`; a tree of the document's that was read to it is left as it is |
+| `limits::MAX_DICT_ENTRIES` entries of the catalog's `/Dests` | in the name tree |
+| `limits::MAX_MERGED_COMPARED` bytes compared, and sixteen for each byte of the documents, to tell what two have under one name, or in one list, for one thing | taken for two things |
 | `MAX_LISTED_GROUPS` groups listed by the alternates of all documents | above |
-| `limits::MAX_SCRIPT_TOTAL` bytes of one source's scripts searched for a renamed field | `MergeWarning::ScriptsUnread` |
+| `limits::MAX_SCRIPT_TOTAL` bytes of one source's scripts searched for a renamed field | `MergeWarningKind::ScriptsUnread` |
 
 Every walk of a source keeps its place in a list and visits an object once, so a
 cycle ends and depth costs no stack.

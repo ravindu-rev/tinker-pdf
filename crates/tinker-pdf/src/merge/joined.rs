@@ -1,0 +1,195 @@
+//! The document others are put into, as a merge comes to know it.
+//!
+//! What is read of it is read once, as the first document is put in: where its
+//! pages are, what its catalog names. What the catalog is to hold is kept here
+//! and written once, when the merge ends.
+
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
+use std::sync::Arc;
+
+use tinker_pdf_cos::{CosDocument, DocumentEditor, EditCheckpoint, Name, ObjRef, Object, Resolve};
+
+use super::alike::{Alike, Fuel};
+use super::copying::Copying;
+use super::report::Report;
+use super::rewrite::Rewriting;
+use super::trees::{NameTrees, Source};
+use super::MergeOptions;
+
+/// What a merge knows of the document it puts others in.
+pub(super) struct Joined {
+    /// The editor as it was before the first was put in, which an unfinished
+    /// merge puts back.
+    pub(super) before: EditCheckpoint,
+    /// The document's own pages, by number.
+    own_pages: Arc<[ObjRef]>,
+    /// The first object number that is not one of the document's own.
+    first_new: u32,
+    /// The pages there are by now, by their object numbers.
+    pages: HashSet<u32>,
+    /// Whether the document says its own pages by reference by now.
+    by_reference: bool,
+    /// Whether what the document says by name has been heard.
+    heard: bool,
+    /// What says a page by its number and can say it no other way.
+    counting: Vec<Counting>,
+    names: NameTrees,
+    fuel: Fuel,
+}
+
+/// An object that says a page by its number, which is known once every page has
+/// come.
+struct Counting {
+    /// The object, in the joined document.
+    holder: ObjRef,
+    /// The pages its own document numbers, here.
+    pages: Arc<[ObjRef]>,
+}
+
+impl Joined {
+    /// What there is to know of the document `editor` edits, as it has it.
+    pub(super) fn of(editor: &DocumentEditor) -> Joined {
+        let own_pages = editor.page_refs();
+        Joined {
+            before: editor.checkpoint(),
+            pages: own_pages.iter().map(|page| page.num).collect(),
+            own_pages: own_pages.into(),
+            first_new: editor.upcoming().num,
+            by_reference: false,
+            heard: false,
+            counting: Vec::new(),
+            names: NameTrees::of(editor),
+            fuel: Fuel::of(editor.document()),
+        }
+    }
+
+    /// Puts `source`, whose pages are `pages`, in at `index` under the name
+    /// `label`, and returns the indices its pages have.
+    pub(super) fn put_in(
+        &mut self,
+        editor: &mut DocumentEditor,
+        (source, pages): (&Arc<CosDocument>, Arc<[ObjRef]>),
+        (label, index): (&str, u32),
+        options: &MergeOptions,
+        report: &mut Report<'_>,
+    ) -> Range<u32> {
+        let named = Source::of(source);
+        self.fuel.add(source);
+        let moves = index < editor.page_count() && !self.by_reference;
+        if moves || (named.is_said() && !self.heard) {
+            self.read_own(editor, moves);
+        }
+
+        let theirs = pages.iter().map(|page| page.num).collect();
+        let alike = Alike {
+            editor,
+            source,
+            ours: &self.pages,
+            theirs: &theirs,
+            fuel: &self.fuel,
+        };
+        let call = (options.renaming, &Arc::from(label));
+        let (called, brought) = self.names.settle(&named, call, &alike, report);
+
+        let count = pages.len();
+        let rewriting = Rewriting::new(&**source, false, pages, called);
+        let mut copying = Copying::of(editor, source, rewriting);
+        let copies = copying.pages(count, index);
+        self.names.add(&mut copying, brought, report);
+        self.names.heard(&copying.rewriting.called);
+
+        self.pages.extend(copies.iter().map(|page| page.num));
+        let copies: Arc<[ObjRef]> = copies.into();
+        for holder in copying.end() {
+            let pages = Arc::clone(&copies);
+            self.counting.push(Counting { holder, pages });
+        }
+        index..index + u32::try_from(copies.len()).unwrap_or(u32::MAX - index)
+    }
+
+    /// Reads the document's own objects: hears what they say by name, and where
+    /// its pages are about to have other numbers (`moves`) has what says one by
+    /// its number say it by reference.
+    fn read_own(&mut self, editor: &mut DocumentEditor, moves: bool) {
+        let own = Rewriting::new(editor, true, Arc::clone(&self.own_pages), self.names.own());
+        for num in editor.object_numbers() {
+            if num >= self.first_new {
+                break;
+            }
+            let r = ObjRef::new(num, 0);
+            let Ok(object) = Resolve::get(editor, r) else {
+                continue;
+            };
+            let new = own.object(editor, &object).filter(|_| moves);
+            if moves && own.counts_pages(editor, &object) {
+                let pages = Arc::clone(&self.own_pages);
+                self.counting.push(Counting { holder: r, pages });
+            }
+            if let Some(object) = new {
+                replace(editor, r, object);
+            }
+        }
+        if moves {
+            self.names.change_own(editor, &own);
+        }
+        self.names.heard(&own.called);
+        self.heard = true;
+        self.by_reference |= moves;
+    }
+
+    /// Writes what the document is to hold of them all.
+    pub(super) fn write(mut self, editor: &mut DocumentEditor) {
+        self.count_pages(editor);
+        let root = Resolve::trailer(editor).get_ref(Name::ROOT);
+        let (Some(root), Some(was)) = (root, editor.catalog()) else {
+            return;
+        };
+        let mut catalog = was.clone();
+        let mut replaced = Vec::new();
+        self.names.write(editor, &mut catalog, &mut replaced);
+        if catalog != was {
+            editor.put_dict_stated(root, catalog);
+        }
+        editor.retire_all(&replaced);
+    }
+
+    /// Gives what says a page by its number the number the page has now.
+    fn count_pages(&mut self, editor: &mut DocumentEditor) {
+        if self.counting.is_empty() {
+            return;
+        }
+        let order = editor.page_refs();
+        let mut at: HashMap<u32, i64> = HashMap::with_capacity(order.len());
+        for (index, page) in (0..).zip(&order) {
+            at.entry(page.num).or_insert(index);
+        }
+        // One that was no page's is still none's.
+        let past = order.len() as i64;
+        let ours = Rewriting::new(editor, true, Arc::from([]), NameTrees::default().own());
+        for Counting { holder, pages } in std::mem::take(&mut self.counting) {
+            let now = |number: usize| {
+                let page = pages.get(number);
+                page.and_then(|page| at.get(&page.num))
+                    .map_or(past, |at| *at)
+            };
+            let Ok(object) = Resolve::get(editor, holder) else {
+                continue;
+            };
+            if let Some(object) = ours.recounted(editor, &object, &now) {
+                replace(editor, holder, object);
+            }
+        }
+    }
+}
+
+/// Puts `object` where `r` stands, whose data, where it is a stream, stays.
+/// Every number in it is one a file states.
+fn replace(editor: &mut DocumentEditor, r: ObjRef, object: Object) {
+    match object {
+        Object::Dict(dict) => {
+            editor.put_dict_stated(r, dict);
+        }
+        object => editor.put_stated(r, object),
+    }
+}

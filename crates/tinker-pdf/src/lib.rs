@@ -464,7 +464,10 @@ pub use images::{
 };
 /// Documents put into one, each whole: [`Merge`], which holds the editor of the
 /// document they are put into (`docs/design/merge.md`).
-pub use merge::{Merge, MergeError};
+pub use merge::{
+    Merge, MergeError, MergeOptions, MergeWarning, MergeWarningKind, Merged, NameKind, Renamed,
+    Renaming,
+};
 /// Which member of the Netpbm family [`Bitmap::to_netpbm`] writes, and the
 /// sink that writes one as a page's bands arrive.
 pub use netpbm::{NetpbmKind, NetpbmSink};

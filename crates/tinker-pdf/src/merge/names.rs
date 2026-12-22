@@ -1,0 +1,585 @@
+//! The renaming policy: one for every name a merge finds taken.
+//!
+//! - A name keeps its bytes unless it is taken: unless the joined document has
+//!   it for something else already.
+//! - The same thing under the same name is one thing, and nothing is renamed.
+//! - A taken name is renamed in the source, never in the document.
+//! - A name that something says and that names nothing goes on naming nothing:
+//!   it is not left to another document's thing of that name.
+//!
+//! What a source has is held against the last thing the same name was given to
+//! as well as against the first, so that a hundred documents that agree with
+//! each other and not with the first share one new name.
+
+use std::collections::HashMap;
+use std::fmt;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use tinker_pdf_cos::{decode_text_string, encode_text_string, Object};
+
+/// What a source's name is called in the joined document where the name is
+/// taken.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Renaming {
+    /// Itself with a number after it: `chapter` is `chapter_2`, or has the next
+    /// number that neither the documents put in so far nor its own uses.
+    #[default]
+    Numbered,
+    /// Itself with its document's name before it: `chapter` of a document put
+    /// in as `annex` is `annex_chapter`, and is numbered where that is taken
+    /// too. The names of a document put in under no name are numbered.
+    Named,
+}
+
+/// What a name is a name of.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum NameKind {
+    /// A destination (12.3.2.3), which links, outline items and actions say.
+    Destination,
+    /// An embedded file (7.11.4).
+    EmbeddedFile,
+    /// A script that runs as the document opens (12.6.4.16).
+    Script,
+    /// An appearance stream filed by name.
+    Appearance,
+    /// A page a form names (12.7.6).
+    Page,
+    /// An invisible page a form makes pages of (12.7.6).
+    Template,
+    /// A rendition (13.2.3).
+    Rendition,
+    /// An alternate presentation (13.5).
+    Presentation,
+    /// What another tree of the name dictionary holds (7.7.4), by the
+    /// dictionary's key for it.
+    Other(String),
+}
+
+impl fmt::Display for NameKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            NameKind::Destination => "destination",
+            NameKind::EmbeddedFile => "embedded file",
+            NameKind::Script => "script",
+            NameKind::Appearance => "appearance",
+            NameKind::Page => "page",
+            NameKind::Template => "template",
+            NameKind::Rendition => "rendition",
+            NameKind::Presentation => "presentation",
+            NameKind::Other(key) => return write!(f, "/{key} entry"),
+        })
+    }
+}
+
+/// A name of one document that is another in the joined one, because something
+/// else there had it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Renamed {
+    /// Whose name it is: 1 for the first document put in, 2 for the second.
+    pub document: usize,
+    /// What it is a name of.
+    pub kind: NameKind,
+    /// The name in its own document, by its bytes.
+    pub old: Vec<u8>,
+    /// The name in the joined one.
+    pub new: Vec<u8>,
+}
+
+impl Renamed {
+    /// The name in its own document, as text.
+    #[must_use]
+    pub fn old_text(&self) -> String {
+        Spelled::of(&self.kind).text(&self.old)
+    }
+
+    /// The name in the joined document, as text.
+    #[must_use]
+    pub fn new_text(&self) -> String {
+        Spelled::of(&self.kind).text(&self.new)
+    }
+}
+
+impl fmt::Display for Renamed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (old, new) = (self.old_text(), self.new_text());
+        write!(f, "{} {old:?} is {new:?}", self.kind)
+    }
+}
+
+/// What a name is written as, which what is added to it is written as too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Spelled {
+    /// A string, which a reader shows as text (7.9.2.2).
+    Text,
+    /// A name object, whose bytes are UTF-8 where they are text (7.3.5).
+    Name,
+}
+
+impl Spelled {
+    fn of(kind: &NameKind) -> Spelled {
+        match kind {
+            NameKind::Destination
+            | NameKind::EmbeddedFile
+            | NameKind::Script
+            | NameKind::Appearance
+            | NameKind::Page
+            | NameKind::Template
+            | NameKind::Rendition
+            | NameKind::Presentation
+            | NameKind::Other(_) => Spelled::Text,
+        }
+    }
+
+    fn text(self, name: &[u8]) -> String {
+        match self {
+            Spelled::Text => decode_text_string(name),
+            Spelled::Name => String::from_utf8_lossy(name).into_owned(),
+        }
+    }
+}
+
+/// How a source's names are called where they are taken.
+#[derive(Clone, Debug)]
+pub(super) struct Call {
+    pub(super) renaming: Renaming,
+    /// What the source is called.
+    pub(super) label: Arc<str>,
+    pub(super) spelled: Spelled,
+}
+
+/// The names of one kind that the joined document uses.
+#[derive(Debug, Default)]
+pub(super) struct Names {
+    /// Each, with whether it names anything.
+    used: HashMap<Vec<u8>, bool>,
+    /// What each taken name was last renamed to.
+    given: HashMap<Vec<u8>, Vec<u8>>,
+    /// The number each name is tried with next.
+    next: HashMap<Vec<u8>, u64>,
+}
+
+impl Names {
+    /// Whether `name` names something.
+    fn has(&self, name: &[u8]) -> bool {
+        self.used.get(name) == Some(&true)
+    }
+
+    /// Notes that `name` names something.
+    pub(super) fn take(&mut self, name: &[u8]) {
+        self.used.insert(name.to_vec(), true);
+    }
+
+    /// Notes that something says `name`, whatever it names.
+    pub(super) fn say(&mut self, name: &[u8]) {
+        self.used.entry(name.to_vec()).or_insert(false);
+    }
+
+    /// A name for `name`, which is taken, to be called instead: one that is not
+    /// in use here nor is `theirs`, one that its own document has.
+    fn fresh(&mut self, name: &[u8], call: &Call, theirs: &dyn Fn(&[u8]) -> bool) -> Vec<u8> {
+        let front = match call.renaming {
+            Renaming::Named if !call.label.is_empty() => format!("{}_", call.label),
+            _ => String::new(),
+        };
+        let free = |names: &Names, name: &[u8]| !names.used.contains_key(name) && !theirs(name);
+        let base = extended(name, &front, "", call.spelled);
+        if !front.is_empty() && free(self, &base) {
+            return base;
+        }
+        loop {
+            let next = self.next.entry(base.clone()).or_insert(2);
+            let new = extended(&base, "", &format!("_{next}"), call.spelled);
+            *next += 1;
+            if free(self, &new) {
+                return new;
+            }
+        }
+    }
+
+    /// What `name`, one of a source's, is called here, and whether what it
+    /// names is here already; `same` says of a name here whether that is so.
+    pub(super) fn settle(
+        &mut self,
+        name: &[u8],
+        call: &Call,
+        theirs: &dyn Fn(&[u8]) -> bool,
+        same: &dyn Fn(&[u8]) -> bool,
+    ) -> (Vec<u8>, bool) {
+        if !self.used.contains_key(name) {
+            self.take(name);
+            return (name.to_vec(), false);
+        }
+        let given = self.given.get(name).map(Vec::as_slice);
+        if let Some(here) = [Some(name), given].into_iter().flatten().find(|n| same(n)) {
+            return (here.to_vec(), true);
+        }
+        let new = self.fresh(name, call, theirs);
+        self.take(&new);
+        self.given.insert(name.to_vec(), new.clone());
+        (new, false)
+    }
+}
+
+/// `name` with `front` before it and `back` after, both written as it is: the
+/// bytes of the name stay as they are, but where it is a string that cannot
+/// hold a character added to it, which is then written over in one that can.
+fn extended(name: &[u8], front: &str, back: &str, spelled: Spelled) -> Vec<u8> {
+    const UTF_16: &[u8] = &[0xFE, 0xFF];
+    const UTF_8: &[u8] = &[0xEF, 0xBB, 0xBF];
+    let utf_16 = |text: &str| -> Vec<u8> {
+        let units = text.encode_utf16();
+        units.flat_map(u16::to_be_bytes).collect()
+    };
+    if spelled == Spelled::Name {
+        return [front.as_bytes(), name, back.as_bytes()].concat();
+    }
+    if let Some(text) = name.strip_prefix(UTF_16) {
+        return [UTF_16, &utf_16(front), text, &utf_16(back)].concat();
+    }
+    if let Some(text) = name.strip_prefix(UTF_8) {
+        return [UTF_8, front.as_bytes(), text, back.as_bytes()].concat();
+    }
+    // PDFDocEncoding, where every character added has a code there, which a
+    // string in hexadecimal does not say.
+    let [before, after] = [front, back].map(|text| encode_text_string(text, (1, 7)));
+    if before.hex || after.hex {
+        let text = format!("{front}{}{back}", decode_text_string(name));
+        return encode_text_string(&text, (1, 7)).bytes;
+    }
+    [&before.bytes[..], name, &after.bytes].concat()
+}
+
+/// What a table has under each name: a name tree's entries, or a dictionary's.
+pub(super) type Entries = Vec<(Vec<u8>, Object)>;
+
+/// What the joined document has under each name of one table.
+#[derive(Debug, Default)]
+pub(super) struct Table {
+    /// The document's entries before each source's.
+    entries: Entries,
+    /// Where in them each name's is.
+    at: HashMap<Vec<u8>, usize>,
+    /// How many are the document's.
+    own: usize,
+    /// How many the table can have.
+    most: usize,
+    /// Whether they are other than what the document says.
+    changed: bool,
+}
+
+impl Table {
+    /// The document's, whose reader stops at `most` entries and takes the first
+    /// of two of one name.
+    pub(super) fn of(entries: Entries, most: usize) -> Table {
+        let mut table = Table {
+            most,
+            ..Table::default()
+        };
+        for (name, value) in entries {
+            if !table.at.contains_key(&name) {
+                table.at.insert(name.clone(), table.entries.len());
+                table.entries.push((name, value));
+            }
+        }
+        table.own = table.entries.len();
+        table
+    }
+
+    /// Notes each name it has.
+    pub(super) fn name(&self, names: &mut Names) {
+        for (name, _) in &self.entries {
+            names.take(name);
+        }
+    }
+
+    /// Whether `count` more entries can be added. None can to a table that was
+    /// read to its limit, which may have had more.
+    pub(super) fn has_room(&self, count: usize) -> bool {
+        self.own < self.most && self.entries.len() + count <= self.most
+    }
+
+    /// Adds `value` as `name`, which is not here yet; false where there is no
+    /// room for it.
+    pub(super) fn add(&mut self, name: Vec<u8>, value: Object) -> bool {
+        let room = self.has_room(1);
+        if room {
+            self.changed = true;
+            self.at.insert(name.clone(), self.entries.len());
+            self.entries.push((name, value));
+        }
+        room
+    }
+
+    /// What `name` stands for.
+    pub(super) fn get(&self, name: &[u8]) -> Option<&Object> {
+        let at = self.at.get(name)?;
+        self.entries.get(*at).map(|(_, value)| value)
+    }
+
+    /// Has `name` stand for `value` instead; false where the table was read to
+    /// its limit, so that it cannot be written again.
+    pub(super) fn set(&mut self, name: &[u8], value: Object) -> bool {
+        let entry = self.at.get(name).and_then(|at| self.entries.get_mut(*at));
+        match entry.filter(|_| self.own < self.most) {
+            Some((_, held)) => {
+                *held = value;
+                self.changed = true;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Has each entry of the document's own be what `rule` makes of it, where
+    /// that is not what it is and the table can be written again.
+    pub(super) fn change_own(&mut self, rule: impl Fn(&Object) -> Option<Object>) {
+        if self.own >= self.most {
+            return;
+        }
+        for (_, value) in self.entries.iter_mut().take(self.own) {
+            if let Some(new) = rule(value) {
+                *value = new;
+                self.changed = true;
+            }
+        }
+    }
+
+    /// The entries, where they are not what the document says.
+    pub(super) fn changed(self) -> Option<Entries> {
+        self.changed.then_some(self.entries)
+    }
+}
+
+/// What a document's names of one kind are called here, for what it says by them
+/// as its objects are read.
+#[derive(Debug, Default)]
+pub(super) struct Sayings {
+    /// What each name that names something there is called.
+    here: HashMap<Vec<u8>, Vec<u8>>,
+    /// How the names are called; `None` for the document's own, which stay.
+    call: Option<Call>,
+    held: Mutex<Held>,
+}
+
+/// The names of the joined document while one that is put in it is being read.
+#[derive(Debug, Default)]
+struct Held {
+    names: Names,
+    /// What those that name nothing there are called, where they would name
+    /// something here.
+    lost: HashMap<Vec<u8>, Vec<u8>>,
+}
+
+impl Sayings {
+    /// Those of a source whose names are called as `here` has them, in a
+    /// document that uses `names`.
+    pub(super) fn of(here: HashMap<Vec<u8>, Vec<u8>>, call: Call, names: Names) -> Sayings {
+        let held = Held {
+            names,
+            lost: HashMap::new(),
+        };
+        Sayings {
+            here,
+            call: Some(call),
+            held: Mutex::new(held),
+        }
+    }
+
+    /// Those of the document itself, which only hears what it says.
+    pub(super) fn own(names: Names) -> Sayings {
+        let held = Held {
+            names,
+            lost: HashMap::new(),
+        };
+        Sayings {
+            held: Mutex::new(held),
+            ..Sayings::default()
+        }
+    }
+
+    /// Whether `name` names something there.
+    pub(super) fn names(&self, name: &[u8]) -> bool {
+        self.here.contains_key(name)
+    }
+
+    /// What `name`, which something says there, is called here; `None` where
+    /// that is what it is.
+    pub(super) fn called(&self, name: &[u8]) -> Option<Vec<u8>> {
+        if let Some(here) = self.here.get(name) {
+            return (here != name).then(|| here.clone());
+        }
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let Held { names, lost } = &mut *held;
+        let call = self.call.as_ref().filter(|_| names.has(name));
+        let Some(call) = call else {
+            names.say(name);
+            return None;
+        };
+        if let Some(new) = lost.get(name) {
+            return Some(new.clone());
+        }
+        let new = names.fresh(name, call, &|name| self.here.contains_key(name));
+        names.say(&new);
+        lost.insert(name.to_vec(), new.clone());
+        Some(new)
+    }
+
+    /// The names of the joined document, those said and naming nothing among
+    /// them, once everything has been read.
+    pub(super) fn end(&self) -> Names {
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        std::mem::take(&mut held.names)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn call(renaming: Renaming, label: &str) -> Call {
+        Call {
+            renaming,
+            label: label.into(),
+            spelled: Spelled::Text,
+        }
+    }
+
+    /// `name` renamed as a taken one is.
+    fn renamed(names: &mut Names, name: &[u8], call: &Call, theirs: &[&[u8]]) -> String {
+        let (new, here) = names.settle(name, call, &|name| theirs.contains(&name), &|_| false);
+        assert!(!here);
+        String::from_utf8(new).expect("ASCII")
+    }
+
+    /// The next number neither document uses, a name something says and that
+    /// names nothing among them; and a number once given is not given again.
+    #[test]
+    fn a_taken_name_is_numbered_past_both_documents() {
+        let mut names = Names::default();
+        for name in [&b"a"[..], b"a_2", b"a_4"] {
+            names.take(name);
+        }
+        names.say(b"a_5");
+        let numbered = call(Renaming::Numbered, "annex");
+        assert_eq!(renamed(&mut names, b"a", &numbered, &[b"a_3"]), "a_6");
+        assert_eq!(renamed(&mut names, b"a", &numbered, &[]), "a_7");
+        assert_eq!(renamed(&mut names, b"a_2", &numbered, &[]), "a_2_2");
+        assert_eq!(renamed(&mut names, b"b", &numbered, &[]), "b");
+        assert_eq!(renamed(&mut names, b"b", &numbered, &[]), "b_2");
+    }
+
+    #[test]
+    fn a_taken_name_takes_its_documents_name() {
+        let mut names = Names::default();
+        names.take(b"a");
+        names.take(b"b");
+        let named = call(Renaming::Named, "annex");
+        assert_eq!(renamed(&mut names, b"a", &named, &[]), "annex_a");
+        assert_eq!(renamed(&mut names, b"a", &named, &[]), "annex_a_2");
+        assert_eq!(
+            renamed(&mut names, b"b", &named, &[b"annex_b"]),
+            "annex_b_2"
+        );
+        // One with no name of its own is numbered.
+        let nameless = call(Renaming::Named, "");
+        assert_eq!(renamed(&mut names, b"a", &nameless, &[]), "a_2");
+    }
+
+    /// What is added is written as the name is, and the name's bytes stay but
+    /// where its encoding has no code for what is added.
+    #[test]
+    fn a_name_keeps_its_bytes_and_its_encoding() {
+        let text = |name: &[u8], front: &str| extended(name, front, "_2", Spelled::Text);
+        assert_eq!(text(b"caf\xE9", "\u{e9}t\u{e9}_"), b"\xE9t\xE9_caf\xE9_2");
+        assert_eq!(text(b"\xC3\xA9", ""), b"\xC3\xA9_2");
+        assert_eq!(
+            text(b"\xFE\xFF\x03\xB1", "\u{3b2}"),
+            b"\xFE\xFF\x03\xB2\x03\xB1\0_\x002"
+        );
+        assert_eq!(
+            text(b"\xEF\xBB\xBF\xCE\xB1", "\u{3b2}"),
+            b"\xEF\xBB\xBF\xCE\xB2\xCE\xB1_2"
+        );
+        let wide = text(b"a", "\u{3b2}");
+        assert_eq!(wide, b"\xFE\xFF\x03\xB2\0a\0_\x002");
+        assert_eq!(decode_text_string(&wide), "\u{3b2}a_2");
+        let name = extended(b"P\xCE\xB1", "\u{3b2}", "_2", Spelled::Name);
+        assert_eq!(name, b"\xCE\xB2P\xCE\xB1_2");
+    }
+
+    /// One thing under one name is one, and documents that agree with each
+    /// other and not with the first share the name the first of them was given.
+    #[test]
+    fn documents_that_agree_share_a_name() {
+        let entries = [
+            (b"a".to_vec(), Object::Int(1)),
+            (b"a".to_vec(), Object::Int(9)),
+        ];
+        let mut table = Table::of(entries.to_vec(), 4);
+        let mut names = Names::default();
+        table.name(&mut names);
+        assert_eq!(table.get(b"a"), Some(&Object::Int(1)), "the first of two");
+        let numbered = call(Renaming::Numbered, "");
+        let mut put = |value: i64| {
+            let value = Object::Int(value);
+            let same = |name: &[u8]| table.get(name) == Some(&value);
+            let (name, here) = names.settle(b"a", &numbered, &|_| false, &same);
+            assert!(here || table.add(name.clone(), value));
+            (String::from_utf8(name).expect("ASCII"), here)
+        };
+        let answer = |name: &str, here: bool| (name.to_string(), here);
+        assert_eq!(put(1), answer("a", true));
+        assert_eq!(put(2), answer("a_2", false));
+        assert_eq!(put(2), answer("a_2", true));
+        assert_eq!(put(3), answer("a_3", false));
+        assert_eq!(put(3), answer("a_3", true));
+        assert_eq!(put(1), answer("a", true));
+        assert_eq!(table.changed().map(|entries| entries.len()), Some(3));
+    }
+
+    /// A table takes what it has room for, and one its reader stopped in takes
+    /// nothing and is not written again: what it has past that is not known.
+    #[test]
+    fn a_table_read_to_its_limit_is_left_as_it_is() {
+        let entry = |name: u8| (vec![name], Object::Int(i64::from(name)));
+        let mut table = Table::of(vec![entry(1), entry(2)], 3);
+        assert!(table.has_room(1) && !table.has_room(2));
+        assert!(table.add(vec![3], Object::Null));
+        assert!(!table.add(vec![4], Object::Null));
+        assert!(table.set(&[1], Object::Null) && !table.set(&[4], Object::Null));
+
+        let mut full = Table::of(vec![entry(1), entry(2)], 2);
+        assert!(!full.has_room(0) && !full.set(&[1], Object::Null));
+        full.change_own(|_| Some(Object::Null));
+        assert_eq!(full.changed(), None);
+    }
+
+    /// A name that names nothing where it is said names nothing here, whatever
+    /// another document has under it, and one that no document has stays.
+    #[test]
+    fn a_name_that_names_nothing_goes_on_naming_nothing() {
+        let mut names = Names::default();
+        for name in [&b"ours"[..], b"lost"] {
+            names.take(name);
+        }
+        let here = HashMap::from([(b"ours".to_vec(), b"ours_2".to_vec())]);
+        names.take(b"ours_2");
+        let sayings = Sayings::of(here, call(Renaming::Numbered, ""), names);
+        assert_eq!(sayings.called(b"ours"), Some(b"ours_2".to_vec()));
+        for _ in 0..2 {
+            assert_eq!(sayings.called(b"lost"), Some(b"lost_2".to_vec()));
+            assert_eq!(sayings.called(b"nobody's"), None);
+        }
+        assert_eq!(sayings.called(b"ours_2"), Some(b"ours_2_2".to_vec()));
+        // The next document's are not what these say.
+        let mut names = sayings.end();
+        let numbered = call(Renaming::Numbered, "");
+        assert_eq!(
+            renamed(&mut names, b"nobody's", &numbered, &[]),
+            "nobody's_2"
+        );
+        assert_eq!(renamed(&mut names, b"lost_2", &numbered, &[]), "lost_2_2");
+    }
+}

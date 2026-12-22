@@ -1549,6 +1549,34 @@ fn comparing_two_rings_costs_their_links_and_not_their_product() {
     assert_eq!(found.kind, DifferenceKind::OnlyRight);
 }
 
+/// What two documents have under one name is asked about by the merge of them:
+/// two things are alike as values are, unless they lead to something that is
+/// apart — a page, which is its own document's however alike two are — or what
+/// the question may cost has run out, which is never an answer that they are.
+#[test]
+fn what_is_apart_or_not_compared_to_the_end_is_not_alike() {
+    let titled = |title: &str| graph(&[&format!("[({title}) 5 0 R]"), "<< /D [3 0 R /Fit] >>"]);
+    let (one, other) = (titled("a"), titled("a"));
+    let editor = DocumentEditor::new(Arc::clone(&one));
+    let alike = |theirs: &CosDocument, apart: &dyn Fn(bool, ObjRef) -> bool, fuel: u64| {
+        let mut left = fuel;
+        let answer = editor.is_alike(&START, theirs, &START, apart, &mut left);
+        (answer, fuel - left)
+    };
+    let (answer, cost) = alike(&other, &|_, _| false, u64::MAX);
+    assert!(answer && cost > 0);
+    assert!(!alike(&titled("b"), &|_, _| false, u64::MAX).0);
+    // The page of either, and of neither.
+    assert!(!alike(&other, &|ours, r| ours && r.num == 3, u64::MAX).0);
+    assert!(!alike(&other, &|ours, r| !ours && r.num == 3, u64::MAX).0);
+    assert!(alike(&other, &|_, r| r.num == 9, u64::MAX).0);
+    // It ends where the fuel does.
+    assert_eq!(alike(&other, &|_, _| false, cost + 1), (true, cost));
+    for fuel in [0, 1, cost / 2, cost] {
+        assert_eq!(alike(&other, &|_, _| false, fuel), (false, fuel), "{fuel}");
+    }
+}
+
 /// A value of more keys than a dictionary is looked through for is compared by
 /// a table of them, to the same end.
 #[test]

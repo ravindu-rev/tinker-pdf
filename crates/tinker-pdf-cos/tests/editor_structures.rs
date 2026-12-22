@@ -22,8 +22,8 @@ use std::sync::Arc;
 
 use tinker_pdf_cos::{
     attachments, outline, page_labels, pages, validate, AttachError, CosDocument, Date, DestKind,
-    Dict, DocumentEditor, EmbeddedFile, LabelStyle, Name, ObjRef, Object, OutlineEntry,
-    PageLabelRange, WriteMode, WriteOptions,
+    Destination, Dict, DocumentEditor, EmbeddedFile, LabelStyle, Name, ObjRef, Object,
+    OutlineEntry, PageLabelRange, Resolver, WriteMode, WriteOptions,
 };
 
 const MODES: [WriteMode; 2] = [WriteMode::Incremental, WriteMode::Rewrite];
@@ -388,6 +388,62 @@ fn a_destination_added_leaves_the_others_as_they_are_stated() {
         };
         assert_eq!(left(0), Ok(Object::Real(0.123_456_789)), "{mode:?}");
         assert_eq!(left(1), Ok(Object::Real(0.123_457)), "{mode:?}");
+    }
+}
+
+// ---- several at once --------------------------------------------------------
+
+/// Structures replaced together go together, each by its own links, once the
+/// catalog names none of them; and what it still does stays, though a structure
+/// that went names it too.
+#[test]
+fn structures_replaced_together_go_and_what_is_named_still_stays() {
+    let doc = document(
+        "/PageLabels 60 0 R /Outlines 50 0 R /Names << /Dests << /Kids [62 0 R] >> >>",
+        "50 0 obj
+<< /Type /Outlines /First 51 0 R /Last 51 0 R /Count 1 >>
+endobj
+51 0 obj
+<< /Title (Old) /Parent 50 0 R >>
+endobj
+60 0 obj
+<< /Kids [61 0 R 62 0 R] >>
+endobj
+61 0 obj
+<< /Limits [0 0] /Nums [0 << /S /D >>] >>
+endobj
+62 0 obj
+<< /Limits [(a) (a)] /Names [(a) [3 0 R /Fit]] >>
+endobj",
+    );
+    let mut editor = DocumentEditor::new(doc);
+    let old = |editor: &DocumentEditor, key: &str| {
+        editor
+            .entry_at(&format!("/Root/{key}"))
+            .expect("it is there")
+    };
+    let labels = old(&editor, "PageLabels");
+    let outline = old(&editor, "Outlines");
+    for key in ["PageLabels", "Outlines"] {
+        editor
+            .remove_entry(&format!("/Root/{key}"))
+            .expect("it goes");
+    }
+    let (first, next) = (editor.intern(b"First"), editor.intern(b"Next"));
+    editor.retire_all(&[(labels, &[Name::KIDS]), (outline, &[first, next])]);
+    let gone = |num: u32| editor.get(ObjRef::new(num, 0)) == Some(Object::Null);
+    for num in [50, 51, 60, 61] {
+        assert!(gone(num), "{num} is reached by nothing");
+    }
+    assert!(!gone(62), "the destinations still name it");
+    for mode in MODES {
+        let after = saved(&editor, mode);
+        assert_eq!(pages::collect(&after).len(), 2, "{mode:?}");
+        let there = Resolver::new(&after).resolve_named(b"a");
+        let Some(Destination::Explicit { page_index, .. }) = there else {
+            panic!("{mode:?}: the destination is gone");
+        };
+        assert_eq!(page_index, Some(0), "{mode:?}");
     }
 }
 

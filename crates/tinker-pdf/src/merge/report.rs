@@ -1,0 +1,92 @@
+//! What a merge says of what it did.
+
+use std::fmt;
+
+use super::names::{NameKind, Renamed};
+
+/// What a merge made of the documents put into one, as [`Merge::finish`] says
+/// it.
+///
+/// [`Merge::finish`]: super::Merge::finish
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Merged {
+    /// Every name that is another here, because something else had it, in the
+    /// order the documents were put in.
+    pub renamed: Vec<Renamed>,
+    /// What a document had that the joined one has not, or not as it was.
+    pub warnings: Vec<MergeWarning>,
+}
+
+/// Something of one document that the joined one has not, or not as it was.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MergeWarning {
+    /// Which document: 1 for the first put in, 2 for the second, and 0 for the
+    /// one they were put into.
+    pub document: usize,
+    /// What of it.
+    pub kind: MergeWarningKind,
+}
+
+/// What a joined document has not, or not as it was.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum MergeWarningKind {
+    /// Names whose entries were left out, because their tree has as many as a
+    /// reader reads (`limits::MAX_TREE_ENTRIES`). What says one of them leads
+    /// nowhere.
+    EntriesDropped {
+        /// What they are names of.
+        names: NameKind,
+        /// How many.
+        count: usize,
+    },
+    /// An entry of the catalog that both documents have and only one can: the
+    /// document's stands, and this one's was left out.
+    NotCarried {
+        /// Its key, and the key of the dictionary it is in where that is not the
+        /// catalog itself: `Names/Vendor`.
+        entry: String,
+    },
+}
+
+impl fmt::Display for MergeWarningKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            MergeWarningKind::EntriesDropped { names, count } => {
+                write!(
+                    f,
+                    "{count} {names} names past the most that are read, left out"
+                )
+            }
+            MergeWarningKind::NotCarried { entry } => {
+                write!(f, "/{entry} is not the same in both, and was left out")
+            }
+        }
+    }
+}
+
+/// Where what is done with one document put in is written down.
+pub(super) struct Report<'m> {
+    pub(super) merged: &'m mut Merged,
+    /// Which document it is.
+    pub(super) document: usize,
+}
+
+impl Report<'_> {
+    /// Notes that `old`, a name of `kind`, is called `new`, where it is.
+    pub(super) fn called(&mut self, kind: &NameKind, old: &[u8], new: &[u8]) {
+        if old != new {
+            self.merged.renamed.push(Renamed {
+                document: self.document,
+                kind: kind.clone(),
+                old: old.to_vec(),
+                new: new.to_vec(),
+            });
+        }
+    }
+
+    pub(super) fn warn(&mut self, kind: MergeWarningKind) {
+        let document = self.document;
+        self.merged.warnings.push(MergeWarning { document, kind });
+    }
+}

@@ -267,7 +267,18 @@ impl DocumentEditor {
     /// them is deleted, and none is walked through, since whatever a live
     /// object links to is live too.
     fn retire(&mut self, old: &Object, links: &[Name]) {
-        let push = |dict: &Dict, stack: &mut Vec<(ObjRef, bool)>| {
+        self.retire_all(&[(old.clone(), links)]);
+    }
+
+    /// `retire` for several structures, each with its own links, once every
+    /// one of them has been replaced: what is still reached is found once for
+    /// them all.
+    ///
+    /// Plumbing, hidden as [`DocumentEditor::record_copy`] is and for its
+    /// reason: the facade's merge replaces them.
+    #[doc(hidden)]
+    pub fn retire_all(&mut self, old: &[(Object, &[Name])]) {
+        let push = |dict: &Dict, links: &[Name], stack: &mut Vec<(ObjRef, bool)>| {
             for link in links {
                 match dict.get(*link) {
                     Some(Object::Ref(r)) => stack.push((*r, false)),
@@ -278,34 +289,38 @@ impl DocumentEditor {
                 }
             }
         };
-        let mut stack = Vec::new();
-        match old {
-            Object::Ref(r) => stack.push((*r, true)),
-            Object::Dict(dict) => push(dict, &mut stack),
-            _ => {}
-        }
-        if stack.is_empty() {
-            return;
-        }
-        let live = self.reached(&self.merged_trailer(), &BTreeMap::new());
-        let mut visited = HashSet::new();
-        while let Some((node, root)) = stack.pop() {
-            if visited.len() >= limits::MAX_TREE_ENTRIES || !visited.insert(node.num) {
+        let mut live = None;
+        for (old, links) in old {
+            let mut stack = Vec::new();
+            match old {
+                Object::Ref(r) => stack.push((*r, true)),
+                Object::Dict(dict) => push(dict, links, &mut stack),
+                _ => {}
+            }
+            if stack.is_empty() {
                 continue;
             }
-            if live.contains(&node.num) {
-                continue;
+            let live =
+                live.get_or_insert_with(|| self.reached(&self.merged_trailer(), &BTreeMap::new()));
+            let mut visited = HashSet::new();
+            while let Some((node, root)) = stack.pop() {
+                if visited.len() >= limits::MAX_TREE_ENTRIES || !visited.insert(node.num) {
+                    continue;
+                }
+                if live.contains(&node.num) {
+                    continue;
+                }
+                let Some(Object::Dict(dict)) = self.get(node) else {
+                    continue;
+                };
+                // The root is the structure's because the catalog said so; an
+                // outline's may say `/Type /Outlines`.
+                if !root && dict.contains_key(Name::TYPE) {
+                    continue;
+                }
+                push(&dict, links, &mut stack);
+                self.delete(node);
             }
-            let Some(Object::Dict(dict)) = self.get(node) else {
-                continue;
-            };
-            // The root is the structure's because the catalog said so; an
-            // outline's may say `/Type /Outlines`.
-            if !root && dict.contains_key(Name::TYPE) {
-                continue;
-            }
-            push(&dict, &mut stack);
-            self.delete(node);
         }
     }
 

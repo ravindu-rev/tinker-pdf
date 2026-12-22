@@ -1,28 +1,37 @@
 //! Merging documents: every page of one put into another, each still naming
-//! the pages it named (`docs/design/merge.md`).
+//! the pages it named, and what the catalog of the one holds joined to what the
+//! other's does (`docs/design/merge.md`).
 //!
 //! Feature documentation: `docs/features/editing.md`.
 //!
-//! Everything of a source goes through one [`GraftMap`] that copies it whole. A
-//! reference to a page is then the reference to its copy wherever it stands, so
-//! nothing has to be looked for to land where it did; and what has to read
-//! otherwise in the joined document is changed in the source's object as the
-//! map copies it ([`rewrite`]).
+//! Everything of a source goes through one [`tinker_pdf_cos::GraftMap`] that
+//! copies it whole. A reference to a page is then the reference to its copy
+//! wherever it stands, so nothing has to be looked for to land where it did;
+//! and what has to read otherwise in the joined document is changed in the
+//! source's object as the map copies it ([`rewrite`]). What a catalog holds is
+//! joined in memory ([`joined`]) and written once.
 
+mod alike;
+mod copying;
+mod joined;
+mod names;
+mod report;
 mod rewrite;
+mod trees;
 
-use std::collections::HashMap;
 use std::fmt;
 use std::ops::Range;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use tinker_pdf_cos::{
-    limits, AuthLevel, CosDocument, DocumentEditor, EditCheckpoint, GraftMap, Name, ObjRef, Object,
-    Resolve, SourceMiss,
+    limits, AuthLevel, CosDocument, DocumentEditor, Name, ObjRef, Object, SourceMiss,
 };
 
 use crate::Document;
-use rewrite::{Rewriting, Whose};
+use joined::Joined;
+pub use names::{NameKind, Renamed, Renaming};
+use report::Report;
+pub use report::{MergeWarning, MergeWarningKind, Merged};
 
 /// Documents put into one, each whole.
 ///
@@ -35,11 +44,16 @@ use rewrite::{Rewriting, Whose};
 /// page of that document it led to, by whatever it says the page, and one that
 /// led nowhere leads nowhere. What the pages of one source share is copied once.
 ///
+/// What a document names comes with it: its destinations, the files embedded in
+/// it, the scripts it opens with. A name that is taken for something else is
+/// renamed, with everything of its document that says it, as
+/// [`MergeOptions::renaming`] has it, and [`Merged::renamed`] lists it.
+///
 /// **Nothing is changed until [`Merge::finish`]**: one that is dropped before it
 /// leaves the editor as it was.
 ///
 /// ```
-/// # use tinker_pdf::{Document, DocumentBuilder, Merge};
+/// # use tinker_pdf::{Document, DocumentBuilder, Merge, MergeOptions};
 /// # fn pages(count: u32) -> Document {
 /// #     let mut builder = DocumentBuilder::new();
 /// #     for _ in 0..count {
@@ -49,36 +63,30 @@ use rewrite::{Rewriting, Whose};
 /// # }
 /// let (report, cover, annex) = (pages(4), pages(1), pages(2));
 /// let mut editor = report.editor();
-/// let mut merge = Merge::new(&mut editor);
-/// merge.insert(&cover, 0)?;
-/// assert_eq!(merge.append(&annex)?, 5..7);
-/// merge.finish();
+/// let mut merge = Merge::new(&mut editor, MergeOptions::default());
+/// merge.insert(&cover, "cover", 0)?;
+/// assert_eq!(merge.append(&annex, "annex")?, 5..7);
+/// let merged = merge.finish();
+/// assert!(merged.warnings.is_empty());
 /// assert_eq!(editor.page_count(), 7);
 /// # Ok::<(), tinker_pdf::MergeError>(())
 /// ```
 #[must_use = "a merge that is not finished is undone"]
 pub struct Merge<'e> {
     editor: &'e mut DocumentEditor,
-    /// The editor as it was before the first document was put in, which an
-    /// unfinished merge puts back.
-    before: Option<EditCheckpoint>,
-    /// The document's own pages as the merge found them, by number.
-    own_pages: Arc<[ObjRef]>,
-    /// The first object number that is not one of the document's own.
-    first_new: u32,
-    /// Whether the document says its own pages by reference by now.
-    by_reference: bool,
-    /// What says a page by its number and can say it no other way.
-    counting: Vec<Counting>,
+    options: MergeOptions,
+    /// What is known of the document, from the first that is put in it on.
+    joined: Option<Joined>,
+    /// How many were put in.
+    documents: usize,
+    merged: Merged,
 }
 
-/// An object that says a page by its number, which is known once every page has
-/// come.
-struct Counting {
-    /// The object, in the joined document.
-    holder: ObjRef,
-    /// The pages its own document numbers, here.
-    pages: Arc<[ObjRef]>,
+/// How documents are put into one.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MergeOptions {
+    /// What a name is called that something else in the joined document has.
+    pub renaming: Renaming,
 }
 
 /// Why a document was not put in. Nothing was changed.
@@ -140,18 +148,17 @@ impl From<SourceMiss> for MergeError {
 
 impl<'e> Merge<'e> {
     /// A merge into the document `editor` edits, as the editor has it.
-    pub fn new(editor: &'e mut DocumentEditor) -> Merge<'e> {
+    pub fn new(editor: &'e mut DocumentEditor, options: MergeOptions) -> Merge<'e> {
         Merge {
-            own_pages: editor.page_refs().into(),
-            first_new: editor.upcoming().num,
             editor,
-            before: None,
-            by_reference: false,
-            counting: Vec::new(),
+            options,
+            joined: None,
+            documents: 0,
+            merged: Merged::default(),
         }
     }
 
-    /// The editor, with what has been put in so far: for asking
+    /// The editor, with the pages put in so far: for asking
     /// [`DocumentEditor::check_save`] what a save of it would say.
     #[must_use]
     pub fn editor(&self) -> &DocumentEditor {
@@ -164,8 +171,8 @@ impl<'e> Merge<'e> {
     /// # Errors
     ///
     /// As [`Merge::insert`].
-    pub fn append(&mut self, source: &Document) -> Result<Range<u32>, MergeError> {
-        self.insert(source, self.editor.page_count())
+    pub fn append(&mut self, source: &Document, name: &str) -> Result<Range<u32>, MergeError> {
+        self.insert(source, name, self.editor.page_count())
     }
 
     /// Puts the whole of `source` before the page at `index`, or after the last
@@ -175,57 +182,37 @@ impl<'e> Merge<'e> {
     /// edits, whose pages are then there twice, each copy's links among the
     /// copies.
     ///
+    /// `name` is what the document is called where something here is called
+    /// after it ([`Renaming::Named`]); it may be empty.
+    ///
     /// # Errors
     ///
     /// [`MergeError`], and then nothing was changed.
-    pub fn insert(&mut self, source: &Document, index: u32) -> Result<Range<u32>, MergeError> {
-        let theirs = &source.inner;
-        let pages = self.pages_of(theirs, index)?;
-        if self.before.is_none() {
-            self.before = Some(self.editor.checkpoint());
-        }
-        if index < self.editor.page_count() {
-            self.say_own_pages_by_reference();
-        }
-
-        let counting: Arc<Mutex<Vec<ObjRef>>> = Arc::default();
-        let rewriting = Rewriting::new(&**theirs, Whose::Source, Arc::clone(&pages));
-        let mut map = GraftMap::of_whole(Arc::clone(theirs), {
-            let counting = Arc::clone(&counting);
-            Arc::new(move |source: &CosDocument, r, object: &Object| {
-                if let Some(r) = r.filter(|_| rewriting.counts_pages(source, object)) {
-                    let mut counting = counting.lock().unwrap_or_else(PoisonError::into_inner);
-                    counting.push(r);
-                }
-                rewriting.object(source, object)
-            })
-        });
-
-        let mut copies = Vec::with_capacity(pages.len());
-        let mut at = index;
-        for page in (0..).take(pages.len()) {
-            // Every page of the index was read to be in it, and is there.
-            if let Some(copy) = self.editor.graft_page(&mut map, page, at) {
-                copies.push(copy);
-                at += 1;
-            }
-        }
-
-        let copies: Arc<[ObjRef]> = copies.into();
-        let holders = std::mem::take(&mut *counting.lock().unwrap_or_else(PoisonError::into_inner));
-        for r in holders {
-            if let Object::Ref(holder) = self.editor.graft(&mut map, &Object::Ref(r)) {
-                let pages = Arc::clone(&copies);
-                self.counting.push(Counting { holder, pages });
-            }
-        }
-        Ok(index..at)
+    pub fn insert(
+        &mut self,
+        source: &Document,
+        name: &str,
+        index: u32,
+    ) -> Result<Range<u32>, MergeError> {
+        let source = &source.inner;
+        let pages = self.pages_of(source, index)?;
+        self.documents += 1;
+        let editor = &mut *self.editor;
+        let joined = self.joined.get_or_insert_with(|| Joined::of(editor));
+        let mut report = Report {
+            merged: &mut self.merged,
+            document: self.documents,
+        };
+        let source = (source, pages);
+        Ok(joined.put_in(editor, source, (name, index), &self.options, &mut report))
     }
 
-    /// Ends the merge, keeping what it put in.
-    pub fn finish(mut self) {
-        self.before = None;
-        self.count_pages();
+    /// Ends the merge, keeping what it put in, and says what became of it.
+    pub fn finish(mut self) -> Merged {
+        if let Some(joined) = self.joined.take() {
+            joined.write(self.editor);
+        }
+        std::mem::take(&mut self.merged)
     }
 
     /// The pages of `source`, once nothing keeps it from being put in at
@@ -264,78 +251,12 @@ impl<'e> Merge<'e> {
         }
         Ok(pages.into())
     }
-
-    /// Has what the document says of its own pages by their numbers say it by
-    /// reference, before those numbers change.
-    fn say_own_pages_by_reference(&mut self) {
-        if std::mem::replace(&mut self.by_reference, true) {
-            return;
-        }
-        let own = Rewriting::new(&*self.editor, Whose::Own, Arc::clone(&self.own_pages));
-        for num in self.editor.object_numbers() {
-            if num >= self.first_new {
-                break;
-            }
-            let r = ObjRef::new(num, 0);
-            let Ok(object) = Resolve::get(&*self.editor, r) else {
-                continue;
-            };
-            if own.counts_pages(&*self.editor, &object) {
-                self.counting.push(Counting {
-                    holder: r,
-                    pages: Arc::clone(&self.own_pages),
-                });
-            }
-            if let Some(object) = own.object(&*self.editor, &object) {
-                self.replace(r, object);
-            }
-        }
-    }
-
-    /// Gives what says a page by its number the number the page has now.
-    fn count_pages(&mut self) {
-        if self.counting.is_empty() {
-            return;
-        }
-        let order = self.editor.page_refs();
-        let mut at: HashMap<u32, i64> = HashMap::with_capacity(order.len());
-        for (index, page) in (0..).zip(&order) {
-            at.entry(page.num).or_insert(index);
-        }
-        // One that was no page's is still none's.
-        let past = order.len() as i64;
-        let ours = Rewriting::new(&*self.editor, Whose::Own, Arc::from([]));
-        for Counting { holder, pages } in std::mem::take(&mut self.counting) {
-            let now = |number: usize| {
-                let page = pages.get(number);
-                page.and_then(|page| at.get(&page.num))
-                    .map_or(past, |at| *at)
-            };
-            let Ok(object) = Resolve::get(&*self.editor, holder) else {
-                continue;
-            };
-            if let Some(object) = ours.recounted(&*self.editor, &object, &now) {
-                self.replace(holder, object);
-            }
-        }
-    }
-
-    /// Puts `object` where `r` stands, whose data, where it is a stream, stays.
-    /// Every number in it is one a file states.
-    fn replace(&mut self, r: ObjRef, object: Object) {
-        match object {
-            Object::Dict(dict) => {
-                self.editor.put_dict_stated(r, dict);
-            }
-            object => self.editor.put_stated(r, object),
-        }
-    }
 }
 
 impl Drop for Merge<'_> {
     fn drop(&mut self) {
-        if let Some(before) = self.before.take() {
-            self.editor.restore(&before);
+        if let Some(joined) = self.joined.take() {
+            self.editor.restore(&joined.before);
         }
     }
 }

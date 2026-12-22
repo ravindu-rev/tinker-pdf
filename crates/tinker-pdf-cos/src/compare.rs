@@ -110,6 +110,42 @@ impl DocumentEditor {
     ) -> Option<Difference> {
         difference(self, ours, other, theirs)
     }
+
+    /// Whether `ours`, a value as this editor has it, and `theirs`, one of
+    /// `other`, say the same ([`DocumentEditor::difference`]) and lead to
+    /// nothing that is `apart`: an object of this editor's (`true`) or of the
+    /// other's that is like none, whatever it says. A page is one, where the
+    /// two documents are being joined and each keeps its own.
+    ///
+    /// It costs what two revisions' comparison does, a unit a byte and a few a
+    /// value, and ends with `fuel`: what has not been compared to the end is
+    /// not known to be alike.
+    ///
+    /// Plumbing, hidden as [`DocumentEditor::record_copy`] is and for its
+    /// reason: the facade's merge asks it of what two documents have under one
+    /// name.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn is_alike(
+        &self,
+        ours: &Object,
+        other: &CosDocument,
+        theirs: &Object,
+        apart: &dyn Fn(bool, ObjRef) -> bool,
+        fuel: &mut u64,
+    ) -> bool {
+        if *fuel == 0 {
+            return false;
+        }
+        let sides = Sides::of(self, other, false);
+        sides.fuel.set(*fuel);
+        let found = sides.whole(ours, theirs, false, |one, two| {
+            let one = one.object().is_some_and(|r| apart(true, r));
+            one || two.object().is_some_and(|r| apart(false, r))
+        });
+        *fuel = sides.fuel.get();
+        found.is_none() && *fuel > 0
+    }
 }
 
 /// Two values, `path` on from `base`, that are not the same.
@@ -157,26 +193,8 @@ pub(crate) fn difference<L: Stored + ?Sized, R: Stored + ?Sized>(
     right: &R,
     theirs: &Object,
 ) -> Option<Difference> {
-    let sides = Sides::of(left, right, false);
-    let mut classes = Classes {
-        one_view: std::ptr::addr_eq(std::ptr::from_ref(left), std::ptr::from_ref(right)),
-        ..Classes::default()
-    };
-    let given = (Arc::new(ours.clone()), Arc::new(theirs.clone()));
-    let start = (
-        Vec::new(),
-        Operand::of(ours, Vec::new),
-        Operand::of(theirs, Vec::new),
-    );
-    sides.first(
-        &given,
-        Default::default(),
-        start,
-        |one, other| match classes.join(one, other) {
-            true => Taken::New,
-            false => Taken::Alike,
-        },
-    )
+    let one_view = std::ptr::addr_eq(std::ptr::from_ref(left), std::ptr::from_ref(right));
+    Sides::of(left, right, false).whole(ours, theirs, one_view, |_, _| false)
 }
 
 /// Two revisions of one file, compared object by object.
@@ -609,6 +627,36 @@ impl<'v, L: Stored + ?Sized, R: Stored + ?Sized> Sides<'v, L, R> {
             fuel: Cell::new(u64::MAX),
             undone: RefCell::default(),
         }
+    }
+
+    /// Where `ours` and `theirs` first part, each pair of places they lead to
+    /// joined once ([`Classes`]) and one that is `apart` like none.
+    fn whole(
+        &self,
+        ours: &Object,
+        theirs: &Object,
+        one_view: bool,
+        apart: impl Fn(&Spot, &Spot) -> bool,
+    ) -> Option<Difference> {
+        let mut classes = Classes {
+            one_view,
+            ..Classes::default()
+        };
+        let given = (Arc::new(ours.clone()), Arc::new(theirs.clone()));
+        let start = (
+            Vec::new(),
+            Operand::of(ours, Vec::new),
+            Operand::of(theirs, Vec::new),
+        );
+        self.first(&given, Default::default(), start, |one, other| {
+            if apart(one, other) {
+                return Taken::Unlike(parted(&(one.clone(), other.clone()), Vec::new()));
+            }
+            match classes.join(one, other) {
+                true => Taken::New,
+                false => Taken::Alike,
+            }
+        })
     }
 
     fn spend(&self, fuel: usize) {
