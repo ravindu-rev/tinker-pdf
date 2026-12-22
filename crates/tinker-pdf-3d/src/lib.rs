@@ -9,10 +9,10 @@
 //!
 //! [`Scene::parse`] reads what a file declares: its nodes, and by name the
 //! models, lights, views, shaders, materials, textures and motions they use.
-//! [`Scene::instances`] gives every place a node stands. What a file keeps
-//! compressed is decoded when it is asked for, under a [`Budget`] of the
-//! caller's, since the size of a file bounds neither what it decodes to nor how
-//! long that takes.
+//! [`Scene::instances`] gives every place a node stands, and [`Scene::placed`]
+//! every model where it stands, its mesh decoded. What a file keeps compressed
+//! is decoded when it is asked for, under a [`Budget`] of the caller's, since the
+//! size of a file bounds neither what it decodes to nor how long that takes.
 
 #![forbid(unsafe_code)]
 
@@ -20,6 +20,7 @@ mod bits;
 mod budget;
 mod clod;
 mod scene;
+mod shown;
 mod u3d;
 #[cfg(test)]
 mod write;
@@ -35,3 +36,4 @@ pub use scene::{
     Steps, Subdivision, Texture, TextureBlend, TextureChannels, TextureImage, TextureMapping,
     TextureUse, Track, View, Warning, Weight, Weights, IDENTITY, MAX_INSTANCES,
 };
+pub use shown::{Placed, Placement, Shown};

@@ -799,7 +799,7 @@ fn parent_dict(doc: &CosDocument, popup: &Dict) -> Option<Dict> {
 /// corner first and immediately adds that a reader should normalise it, which
 /// is the same instruction 7.9.5 gives for every rectangle. Producers do get
 /// it backwards.
-fn rect_of(doc: &CosDocument, dict: &Dict) -> (f64, f64, f64, f64) {
+pub(crate) fn rect_of(doc: &CosDocument, dict: &Dict) -> (f64, f64, f64, f64) {
     let value = doc.resolve_key(dict, doc.intern(b"Rect"));
     // Four or it is not a rectangle, and checked before anything is copied:
     // a `/Rect` of a million numbers shared by every annotation on the page

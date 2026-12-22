@@ -1163,9 +1163,10 @@ const ALLOWED: &[(&str, &[&str])] = &[
             // encodes on a builder's page. The edge goes down into a leaf with
             // nothing under it, which ruling 8 allows without argument.
             "tinker-pdf-barcode",
-            // AN-11a. `tests/bounds_ledger.rs` reads the ceilings the 3D crate
-            // decodes under. The edge goes down into a leaf with nothing under
-            // it but the maths, which ruling 8 allows without argument.
+            // AN-11a. `src/three_d.rs` hands the stream of a 3D annotation to
+            // the crate that reads it, and its caller the scene it gives. The
+            // edge goes down into a leaf with nothing under it but the maths,
+            // which ruling 8 allows without argument.
             "tinker-pdf-3d",
             // FT-14.3. Metric matching shears a substituted face by its
             // descriptor's italic angle, and the shear decides where a glyph's

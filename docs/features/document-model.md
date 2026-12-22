@@ -469,7 +469,8 @@ as a `FileSpec` — `/UF` before `/F`, `/Desc`, the embedded stream), `Sound`
 (185), `Movie` (186), `Screen` (187), `Widget` (188), `PrinterMark`,
 `TrapNet`, `Watermark` (190), `Redact` (191), `ThreeD` (13.6.2), and ISO
 32000-2's `Projection` and `RichMedia`. What is referenced rather than read —
-a sound, a movie, 3D artwork, rich media, a redaction's overlay — is a
+a sound, a movie, 3D artwork (`Page::artworks()` reads it,
+[editing](editing.md)), rich media, a redaction's overlay — is a
 `Linked`: the reference, or `Direct` for one written inline. Geometry that is
 not what its table says is not half read: a partial quad, an odd vertex, a
 non-number in an ink path, a `/L` of three numbers each come back as nothing.

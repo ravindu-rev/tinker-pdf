@@ -722,6 +722,7 @@ use tinker_pdf::measure::MAX_MEASURE_BYTES;
 use tinker_pdf::ocr::MAX_IMPORTED_WORDS;
 use tinker_pdf::redact::MAX_FORM_COPY_BYTES;
 use tinker_pdf::structure::{MAX_STRUCTURE_BYTES, MAX_STRUCTURE_VALUES};
+use tinker_pdf::three_d::MAX_ARTWORK_BYTES;
 use tinker_pdf::xps::{
     MAX_XPS_ELEMENTS, MAX_XPS_GLYPHS, MAX_XPS_PAGES, MAX_XPS_PARTS, MAX_XPS_RESOURCE_DEPTH,
     MAX_XPS_SEGMENTS,
@@ -853,6 +854,10 @@ const PDF20_TESTS: &str = include_str!("pdf20.rs");
 /// listing and fired by the suite that reads viewports.
 const MEASURE: &str = include_str!("../src/measure.rs");
 const MEASUREMENT_TESTS: &str = include_str!("measurement.rs");
+/// 3D annotations: their listing's copy budget, declared beside the listing and
+/// fired by the suite that reads them.
+const ARTWORK: &str = include_str!("../src/three_d.rs");
+const ARTWORK_TESTS: &str = include_str!("three_d.rs");
 /// Tier 5's table-reconstruction row: the rule cap, declared beside the
 /// tables it bounds, fired by the suite that reads them.
 const TABLES: &str = include_str!("../src/tables.rs");
@@ -2866,6 +2871,26 @@ fn ledger() -> Vec<Bound> {
             ),
         },
         Bound {
+            name: "MAX_ARTWORK_BYTES",
+            cap: MAX_ARTWORK_BYTES as u128,
+            published: "64 MiB",
+            // The firing test copies to the view the budget runs out at;
+            // `three_d.rs`'s other files are a few views each.
+            fixtures: MAX_ARTWORK_BYTES as u128,
+            // None of the three paths writes a 3D annotation.
+            comic: 0,
+            document: 0,
+            book: 0,
+            reachable: (tinker_pdf_cos::limits::MAX_ARRAY_LEN as u128) * (1u128 << 32),
+            reachable_because: "2^20 /VA entries naming one view whose /XN is as long as a \
+                                4 GiB file",
+            declared_in: ARTWORK,
+            fires_in: (
+                "a_listing_of_artworks_spends_one_budget_and_says_what_it_cut",
+                ARTWORK_TESTS,
+            ),
+        },
+        Bound {
             name: "MAX_TABLE_RULES",
             cap: tinker_pdf::tables::MAX_TABLE_RULES as u128,
             published: "16 384",
@@ -3797,11 +3822,12 @@ fn segment_size() -> u128 {
 /// vector graphics as data adds `MAX_VECTOR_BYTES`; and the text index adds
 /// `MAX_DOCUMENT_WORDS`, its queries `MAX_PROXIMITY` and its error-tolerant
 /// terms `MAX_EDIT_DISTANCE`; and the structured-text model's vector blocks
-/// add `MAX_VECTOR_BLOCKS`; and a page's viewports add `MAX_MEASURE_BYTES`;
+/// add `MAX_VECTOR_BLOCKS`; and a page's viewports add `MAX_MEASURE_BYTES`
+/// and its 3D annotations `MAX_ARTWORK_BYTES`;
 /// and the tables written out add `MAX_TABLE_SLOTS`, and those inside one
 /// another `MAX_TABLE_DEPTH`; and page objects add `MAX_OBJECT_BYTES` and
 /// `MAX_REPLACED_BYTES`; and 3D artwork adds `MAX_INSTANCES`,
-/// `MAX_DECODED_BYTES` and `MAX_DECODE_STEPS`. All **ninety-nine** are
+/// `MAX_DECODED_BYTES` and `MAX_DECODE_STEPS`. All **one hundred** are
 /// here, and a bound added without a row fails this.
 #[test]
 fn the_sweep_covers_every_bound_these_three_gaps_added() {
@@ -3871,6 +3897,7 @@ fn the_sweep_covers_every_bound_these_three_gaps_added() {
             "MAX_ASSOCIATED_FILE_BYTES",
             "MAX_OUTPUT_INTENT_BYTES",
             "MAX_MEASURE_BYTES",
+            "MAX_ARTWORK_BYTES",
             "MAX_TABLE_RULES",
             "MAX_HTML_ACTIVE_FORMATTING",
             "MAX_HTML_CLONE_BYTES",
@@ -4013,7 +4040,7 @@ fn no_bound_refuses_a_dense_fixed_document() {
         "gap 30's yardstick covers {measured} rows and the ledger has {}",
         ledger().len(),
     );
-    assert_eq!(measured, 99, "the ledger is ninety-nine rows");
+    assert_eq!(measured, 100, "the ledger is one hundred rows");
 }
 
 /// Gap 31's yardstick: **a 300-page reflowable book**, on every row.
@@ -4045,7 +4072,7 @@ fn no_bound_refuses_a_real_book() {
         );
     }
     // A sweep that found nothing to sweep is a sweep that does not run.
-    assert_eq!(ledger().len(), 99, "the ledger is ninety-nine rows");
+    assert_eq!(ledger().len(), 100, "the ledger is one hundred rows");
 }
 
 /// **And the yardstick is not a number somebody made up.**

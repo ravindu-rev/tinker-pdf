@@ -1131,7 +1131,7 @@ pub(crate) fn name_of<R: Resolve + ?Sized>(doc: &R, dict: &Dict, key: &[u8]) -> 
 }
 
 /// `dict`'s number at `key`.
-fn number<R: Resolve + ?Sized>(doc: &R, dict: &Dict, key: &[u8]) -> Option<f64> {
+pub(crate) fn number<R: Resolve + ?Sized>(doc: &R, dict: &Dict, key: &[u8]) -> Option<f64> {
     let mut held = None;
     value(doc, dict, key, &mut held)?.as_number()
 }

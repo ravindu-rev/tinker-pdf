@@ -1496,6 +1496,15 @@ impl CosDocument {
         object.as_dict().map(|d| Arc::new(d.clone()))
     }
 
+    /// The version of PDF the document declares: its header's, or its catalog's
+    /// where that is later, and 1.7 where neither states one. What a table has a
+    /// default for by version goes by it.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn declared_version(&self) -> (u8, u8) {
+        crate::outline::text_version(self)
+    }
+
     /// The version from the `%PDF-` header (7.5.2), as "1.7".
     ///
     /// Read from the buffer rather than stored at open, because a document

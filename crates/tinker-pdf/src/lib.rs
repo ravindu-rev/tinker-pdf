@@ -109,6 +109,7 @@ pub mod tables;
 mod text_index;
 mod text_model;
 mod text_order;
+pub mod three_d;
 mod vector;
 pub mod verdict;
 mod word_boxes;

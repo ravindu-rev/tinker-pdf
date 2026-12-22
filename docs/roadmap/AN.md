@@ -146,8 +146,7 @@ rows. Form JavaScript has its own tier, next.
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
 | AN-11a.4 | build | PRC: the file structure, compressed sections through the in-tree inflate, and tessellated entities into meshes. | `crates/tinker-pdf-3d/src/prc.rs` (new) | Unit tests: ISO 14739-1's sample structures parse; their meshes' vertex and face counts equal the stated ones. | AN-11a.2, H-102 |
-| AN-11a.5a | build | `/3DV` views read (camera, projection, render mode, lighting, cross-sections, node states), and a U3D stream's models exported as meshes. | `crates/tinker-pdf/src/three_d.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/three_d.rs` (new), `docs/features/editing.md` | `three_d.rs` (new) `views_read_and_meshes_export`: views read as written; exported meshes' vertex and face counts equal the stated ones. | AN-11a.3 |
-| AN-11a.5b | build | A PRC stream's models exported as meshes, its nodes named as a view's node dictionaries name them. | `crates/tinker-pdf/src/three_d.rs` (new), `crates/tinker-pdf/tests/three_d.rs` (new), `docs/features/editing.md` | `a_prc_stream_hands_out_its_meshes`: vertex and face counts equal the ones the stream states, and a view's node dictionary finds its node by its identifier. | AN-11a.4, AN-11a.5a |
+| AN-11a.5b | build | A PRC stream's models exported as meshes, its nodes named as a view's node dictionaries name them. | `crates/tinker-pdf/src/three_d.rs`, `crates/tinker-pdf/tests/three_d.rs`, `docs/features/editing.md` | `a_prc_stream_hands_out_its_meshes`: vertex and face counts equal the ones the stream states, and a view's node dictionary finds its node by its identifier. | AN-11a.4, AN-11a.5a |
 
 ## AN-11b — 3D views drawn into the page
 
@@ -163,7 +162,7 @@ rows. Form JavaScript has its own tier, next.
 | AN-11b.3 | build | Render modes: solid, wireframe, transparent, illustration and the rest 13.6.4.4 names. | `crates/tinker-pdf-3d/src/raster.rs` (new) | Unit tests: each mode's analytic scene renders as the test computes. | AN-11b.2 |
 | AN-11b.4 | build | Lighting schemes as 13.6.4.5 lists them. | `crates/tinker-pdf-3d/src/lighting.rs` (new) | Unit tests: each scheme's shading of an analytic scene equals the test's computation. | AN-11b.2 |
 | AN-11b.5 | build | Cross-sections and node visibility. | `crates/tinker-pdf-3d/src/raster.rs` (new) | Unit tests: a cut cube and a hidden node render as computed. | AN-11b.3 |
-| AN-11b.6 | build | A 3D annotation's view drawn into its rectangle when the page renders, and a determinism fingerprint of one. | `crates/tinker-pdf/src/three_d.rs` (new), `crates/tinker-pdf/tests/three_d.rs` (new), `crates/tinker-pdf/tests/determinism.rs` | `views_draw_into_the_page`: the page's pixels in the rectangle equal the scene's render; the fingerprint holds on every K-07 target. | AN-11a.5a, AN-11b.4, AN-11b.5, K-07 |
+| AN-11b.6 | build | A 3D annotation's view drawn into its rectangle when the page renders, and a determinism fingerprint of one. | `crates/tinker-pdf/src/three_d.rs`, `crates/tinker-pdf/tests/three_d.rs`, `crates/tinker-pdf/tests/determinism.rs` | `views_draw_into_the_page`: the page's pixels in the rectangle equal the scene's render; the fingerprint holds on every K-07 target. | AN-11a.5a, AN-11b.4, AN-11b.5, K-07 |
 
 ## AN-11c — The 3D scripting API
 
@@ -175,9 +174,9 @@ rows. Form JavaScript has its own tier, next.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-11c.2 | build | The scene, node, camera and material objects bound through FJ-11's host objects. | `crates/tinker-pdf/src/three_d_script.rs` (new), `crates/tinker-pdf/tests/three_d.rs` (new) | `the_3d_object_model_behaves_as_stated`: each member's behaviour holds to the expectations a person wrote under H-70. | AN-11c.1, AN-11b, FJ-11, H-70 |
-| AN-11c.3 | build | Events and the render loop: mouse, key and per-frame events driving AN-11b's renderer. | `crates/tinker-pdf/src/three_d_script.rs` (new), `crates/tinker-pdf/tests/three_d.rs` (new) | `events_drive_the_render`: scripted events change the drawn view as the expectations state. | AN-11c.2 |
-| AN-11c.4 | test | A coverage list of the object model's members: each implemented and held to an expectation, or throwing a typed refusal naming itself. | `crates/tinker-pdf/tests/three_d.rs` (new) | The coverage test counts every listed member, and none is `undefined`. | AN-11c.3 |
+| AN-11c.2 | build | The scene, node, camera and material objects bound through FJ-11's host objects. | `crates/tinker-pdf/src/three_d_script.rs` (new), `crates/tinker-pdf/tests/three_d.rs` | `the_3d_object_model_behaves_as_stated`: each member's behaviour holds to the expectations a person wrote under H-70. | AN-11c.1, AN-11b, FJ-11, H-70 |
+| AN-11c.3 | build | Events and the render loop: mouse, key and per-frame events driving AN-11b's renderer. | `crates/tinker-pdf/src/three_d_script.rs` (new), `crates/tinker-pdf/tests/three_d.rs` | `events_drive_the_render`: scripted events change the drawn view as the expectations state. | AN-11c.2 |
+| AN-11c.4 | test | A coverage list of the object model's members: each implemented and held to an expectation, or throwing a typed refusal naming itself. | `crates/tinker-pdf/tests/three_d.rs` | The coverage test counts every listed member, and none is `undefined`. | AN-11c.3 |
 
 ## AN-12 — The multimedia model
 

@@ -18,6 +18,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use tinker_pdf::three_d::scene::Budget;
 use tinker_pdf::{Document, RenderOptions, ShreddedSource, SliceSource};
 
 mod written_support;
@@ -271,6 +272,14 @@ fn exercise(bytes: Vec<u8>) {
         let _ = page.viewport_at(1.0, 1.0);
         for annotation in page.annotations() {
             let _ = annotation.reference.and_then(|r| doc.measured(r));
+        }
+        // 13.6: what the page's 3D annotations show, and their artwork decoded
+        // within a budget that a small file does not need.
+        for artwork in page.artworks() {
+            let _ = artwork.annotation.and_then(|r| doc.artwork(r));
+            if let Ok(scene) = artwork.scene(&doc) {
+                let _ = scene.placed(&mut Budget::of(1 << 20, 1 << 20));
+            }
         }
 
         let text = page.text();

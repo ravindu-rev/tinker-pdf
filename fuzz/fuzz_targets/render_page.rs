@@ -70,6 +70,14 @@ fuzz_target!(|data: &[u8]| {
     for annotation in page.annotations() {
         let _ = annotation.reference.and_then(|r| doc.measured(r));
     }
+    // 13.6's 3D annotations: the views of their artwork, copied within a budget
+    // of the listing's, and the artwork itself, which the `u3d` target has for
+    // its own.
+    for artwork in page.artworks() {
+        if let Ok(scene) = artwork.scene(&doc) {
+            let _ = scene.placed(&mut tinker_pdf::three_d::scene::Budget::of(1 << 20, 1 << 20));
+        }
+    }
 
     // Image extraction: every image dictionary the page reaches, described
     // rather than drawn, through the same sample decoders the render below

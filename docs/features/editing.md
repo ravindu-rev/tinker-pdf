@@ -706,6 +706,31 @@ one. A question whose answer needs what a map does not say is a `GeoError` of it
 own, and the others are answered all the same
 (`a_system_that_is_not_understood_says_so_and_answers_the_rest`).
 
+**3D artwork** (13.6). `Page::artworks()` reads each of a page's 3D annotations,
+and `Document::artwork(reference)` one of them, as a `three_d::Artwork`: the
+stream of the artwork, by itself or through a reference dictionary that several
+annotations share, the box it is drawn in, when it is brought to life and put
+away, how its motions are played, its views, and which of them it is shown from at
+first. A `View` is where the artwork is seen from, by a matrix or by a camera of
+the artwork's own; how it is projected and clipped; what it is drawn over; its
+render mode, its lighting scheme and the planes it is cut by; and what becomes of
+single nodes. What a dictionary leaves out, or states as something its table does
+not list, is the table's default (`what_is_not_stated_is_its_tables_default`,
+`what_a_table_does_not_list_is_passed_over`). What PDF 2.0 adds is read whatever
+the document declares, and the one default the two versions differ in, whether the
+lines a plane cuts are drawn, goes by the version. A listing copies at most
+`three_d::MAX_ARTWORK_BYTES` (64 MiB) and marks an artwork it cut `incomplete`.
+
+`Artwork::scene(&document)` reads a Universal 3D stream into a
+`three_d::scene::Scene`: its nodes, models, lights, views, shaders, materials,
+textures and motions, each by its name ([design](../design/3d.md)).
+`Scene::placed(&mut Budget::new())` gives every model where it stands in the
+world, with the node that shows it, the matrix that lays it there, the shaders of
+each of its parts and its triangles, points or lines, their counts the ones the
+file states (`views_read_and_meshes_export`). `NodeName::find` finds the node a
+view names among the scene's
+(`a_view_finds_a_node_by_its_name_in_either_encoding`).
+
 **A font's text** (9.10.3). `add_to_unicode(font, texts)` has a font state the
 text of codes it states none of. The font is given a `/ToUnicode` CMap of its
 own, since another may name the one it had, in the codespace of its encoding;
@@ -1226,6 +1251,14 @@ remove_viewport, set_measured, MAX_MEASURE_BYTES}` are on the facade, with
 LinearUnit, AreaUnit, AngularUnit, PointData, PointAxis, Georeference,
 GeoError}`, with `Viewport::georeference()`.
 
+`three_d::{Artwork, ArtworkFormat, ArtworkError, InitialView, View, Camera,
+NodeName, NodeState, Projection, Lens, ConeWidth, BoxSide, Clipping, Background,
+RenderMode, RenderStyle, LightingScheme, CrossSection, Activation, ActivatedBy,
+DeactivatedBy, ArtworkState, Window, WindowSize, WindowPlace, AnimationStyle,
+Playing, Units, Unit, MAX_ARTWORK_BYTES}` are on the facade, with
+`Page::artworks()` and `Document::artwork()`, and what an artwork holds is
+`three_d::scene`.
+
 `subset::{SubsetReport, Subsetted, Type3Subsetted, Untouched, UntouchedReason, apply}` are on
 the facade too. `apply(&mut editor) -> SubsetReport` takes no page: it is
 whole-document by construction. `SubsetReport::subsetted` carries each
@@ -1362,6 +1395,8 @@ encrypted input decrypted; whether the save doors refuse is
 | Changing how a page's object is drawn where it cannot be: under a matrix that draws nothing, or where the one in force cannot be undone; by a number its operator does not admit; in a colour space or a pattern the page's resources do not name, or with another number of components than the space has; and where 64 graphics states are saved already | `EditError::Singular`, `BadNumber`, `NoSuchResource`, `BadColor` and `TooDeep`, each naming the object, and nothing written (`a_state_edit_that_cannot_be_made_is_refused`) | the object would be drawn otherwise than asked, or not at all: the interpreter opens no `q` past the sixty-fourth | 8.4.2, 8.6.8 |
 | Scaling or turning a **stroked** run that cannot leave its text object: one in marked content opened inside the object, or in an object that clips by its outlines | `EditError::SplitsSequence` and `ClippingText`, and nothing written (`a_run_that_cannot_be_set_apart_is_placed_or_refused`) | a text matrix scales no stroke (9.3.6 has its width in user space), and the CTM cannot be changed inside `BT`; ending the object there would cut the sequence in two, or clip what follows by less. Permanent | 8.2, 9.3.6, 14.6.1 |
 | Giving a run a character its font cannot show: one no code of it stands for, or one its own program has no glyph for, left out of a subset or never in the face | `EditError::NoCode` and `NoGlyph`, each naming the character and the font, and nothing written (`a_character_the_font_cannot_draw_is_refused_by_name`) | the run would draw `.notdef`, or a glyph that says something else. **Not permanent**: [ROADMAP](../ROADMAP.md) ED-02 extends the subset, or shows the character in another face | 9.10.2, 9.6.6.4 |
+| The scene of 3D artwork in another format than U3D | `ArtworkError::Format`, naming it (`an_artwork_that_is_not_read_says_why`); the annotation and its views are read all the same | PRC is read by its standard, ISO 14739-1, and the `/STEP` of ISO/TS 24064 by that one. **Not permanent** for PRC: [ROADMAP](../ROADMAP.md) AN-11a | 13.6.3 |
+| A 3D annotation's view drawn on its page | the annotation draws its normal appearance, and nothing where it has none | the scene and the view are handed out, and nothing draws them yet. **Not permanent**: [ROADMAP](../ROADMAP.md) AN-11b | 13.6.2 |
 | Showing a run in another font where a glyph of it has no text, or in another font or size where it is written with more operands than are read | `EditError::NoText` and `PartlyRead`, and nothing written | what the run says is not known whole, so what would be shown again is not what it shows. Either may be given text instead | 9.10.2 |
 | Keeping a structure element's claim on what a form draws where an edit copies the form | the copy keeps the form's marked content, its `/MCID`s with it, and an `/MCR` whose `/Stm` names the form goes on naming it, so what the copy draws is claimed by no element (`a_copy_of_a_form_is_claimed_by_no_element`) | `page_objects::apply` writes no structure tree, and claiming the copy's sequences is an edit to it. **Not permanent**: [ROADMAP](../ROADMAP.md) SD-08 | 14.7.4.2 |
 | Paying for the walk on a save that changed one annotation | `FontPolicy::Keep` on `write::save`, or `DocumentEditor::save`, which does not subset | the pass is whole-document and order-dependent and costs a full interpretation of every page. The default is `Subset`, because forgetting costs a disclosure and paying costs time | [writing](writing.md) |

@@ -118,6 +118,10 @@ tinker-pdf-pool = { workspace = true }
 # they return on a builder's page. The edge goes down into a leaf with nothing
 # under it, which ruling 8 allows without argument.
 tinker-pdf-barcode = { workspace = true }
+# AN-11a: `src/three_d.rs` reads the dictionaries round a stream of 3D artwork
+# and hands the stream to the crate, whose scene it re-exports. The crate has
+# nothing under it but the maths.
+tinker-pdf-3d = { workspace = true }
 # FT-14.3: metric matching shears a substituted face by the descriptor's
 # italic angle, and a sheared glyph is where its ink lands, so its tangent
 # and its degrees-to-radians are the pinned ones (ruling 4,
@@ -151,10 +155,6 @@ tinker-pdf-zip = { workspace = true }
 # all, which is why those tests live here rather than in the leaf — a leaf that
 # reaches sideways to test itself is a leaf with an edge it did not need.
 tinker-pdf-xml = { workspace = true }
-# `tests/bounds_ledger.rs` reads the three ceilings a stream of 3D artwork is
-# read under. The crate has nothing under it but the maths, so the edge brings
-# nothing else.
-tinker-pdf-3d = { workspace = true }
 # `tests/bounds_ledger.rs` reads gap 31 milestone 6's eight CSS constants and
 # the `limits.rs` they publish themselves in, which needs the crate in this one.
 # It is a dev-dependency and not a real one because the facade does not use CSS
