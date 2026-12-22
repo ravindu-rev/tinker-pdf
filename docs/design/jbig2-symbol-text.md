@@ -677,7 +677,7 @@ The encoder lands a step at a time:
 
 | Step | What lands | Exit test |
 | --- | --- | --- |
-| ED-27.2 | Components and the symbols they make | `encode_symbols.rs`: `the_components_are_the_ones_a_flood_fill_finds`, `the_symbols_where_they_were_found_are_the_bitmap` |
+| ED-27.2 | Components and the symbols they make | `encode_symbols.rs`: `the_components_are_the_ones_a_flood_fill_finds`, `components_with_the_same_pixels_are_one_symbol`, `the_symbols_where_they_were_found_are_the_bitmap` |
 | ED-27.3 | `jbig2_symbol_dictionary_segment` | `crates/tinker-pdf-filters/tests/jbig2_annex_h.rs`: `h1s_symbol_dictionary_re_encodes_byte_for_byte`; `encode_symbols.rs`: `a_generated_dictionary_decodes_to_its_symbols` |
 | ED-27.4 | `jbig2_text_region_segment` | `jbig2_annex_h.rs`: `h1s_text_region_re_encodes_byte_for_byte`; `encode_symbols.rs`: `a_generated_text_region_decodes_to_its_placements` |
 | ED-27.5 | `jbig2_page` | `encode_symbols.rs`: `a_scan_of_repeated_glyphs_decodes_to_itself`, `a_page_symbols_do_not_shorten_is_one_region`, `a_hatched_page_is_inside_the_decoders_budget` |
