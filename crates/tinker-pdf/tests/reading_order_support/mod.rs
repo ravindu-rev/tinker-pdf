@@ -30,6 +30,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use tinker_pdf::reading_order::MARGIN_BAND;
 use tinker_pdf::{Document, InferenceOptions, InferredOrder, Role, TextChar};
 
 /// What identifies a character across two extractions of one page.
@@ -197,6 +198,9 @@ pub struct Scored {
     pub stream: Vec<Key>,
     /// The inference, tree hidden.
     pub inferred: InferredOrder,
+    /// Where the page's margin bands end: the foot band at or below the
+    /// first height, the top band at or above the second.
+    pub margins: (f64, f64),
 }
 
 impl Scored {
@@ -225,10 +229,13 @@ impl Scored {
                 hide_structure: true,
             },
         )?;
+        let (_, y0, _, y1) = page.crop_box();
+        let band = (y1 - y0).abs() * MARGIN_BAND;
         Some(Scored {
             answer,
             stream,
             inferred,
+            margins: (y0.min(y1) + band, y0.max(y1) - band),
         })
     }
 
@@ -246,6 +253,29 @@ impl Scored {
     /// The inference's column crossings, walking the tree.
     pub fn crossings(&self) -> usize {
         column_crossings(&self.answer, &self.inferred)
+    }
+
+    /// What the page's producer says of the text in its margin bands.
+    pub fn furniture(&self) -> Furniture {
+        let (foot, top) = self.margins;
+        let in_a_band = |k: &Key| {
+            let y = f64::from_bits(k.1);
+            y <= foot || y >= top
+        };
+        let claimed: BTreeSet<&Key> = self.answer.iter().collect();
+        Furniture {
+            unclaimed: self
+                .stream
+                .iter()
+                .filter(|k| in_a_band(k) && !claimed.contains(k))
+                .cloned()
+                .collect(),
+            marked: self
+                .inferred
+                .chars()
+                .into_iter()
+                .any(|c| c.artifact && in_a_band(&key(c))),
+        }
     }
 
     /// The characters the inference read out of stream order on this page
@@ -375,8 +405,7 @@ impl Moved {
 
 /// The characters of page `index` that only a reading with the tree hidden
 /// extracts: what the producer drew inside `/Artifact` scopes (14.8.2.2), which
-/// `Page::text` drops. Over a page whose producer marks its furniture
-/// `/Pagination`, the truth the running-head score is held to.
+/// `Page::text` drops.
 pub fn artifact_keys(doc: &Document, index: u32) -> BTreeSet<Key> {
     let Some(page) = doc.page(index) else {
         return BTreeSet::new();
@@ -404,29 +433,37 @@ pub fn artifact_keys(doc: &Document, index: u32) -> BTreeSet<Key> {
         .collect()
 }
 
-/// The artifact characters of page `index` ([`artifact_keys`]) that stand in
-/// its margin bands ([`tinker_pdf::reading_order::MARGIN_BAND`]): the truth a
-/// running-head score is held to over a corpus.
+/// What a page's producer says of the text in its margin bands
+/// ([`tinker_pdf::reading_order::MARGIN_BAND`]): the truth a running-head
+/// score is held to over a corpus.
+///
+/// A tagged page tells its furniture by leaving it out of the tree, which
+/// claims the page's real content (14.8.2.2). What the producer marks
+/// `/Artifact` the inference reads where its stream drew it and never calls
+/// furniture, so the text a call can be right or wrong about is the text no
+/// scope marks: right where the tree leaves it out, and wrong where the tree
+/// claims it, since a head the tree claims is body text set aside.
 ///
 /// By position because the device seam carries a property list's `/MCID` and
 /// 14.9's entries and not an artifact's `/Type` or `/Subtype`, so a
-/// `/Pagination` artifact cannot be told from a `/Layout` one by name; one in
-/// the margin band of the page is what a running head, foot or page number
-/// is, and one elsewhere — a watermark, a rule — is left out of the truth.
-pub fn furniture_truth(doc: &Document, index: u32) -> BTreeSet<Key> {
-    let Some(page) = doc.page(index) else {
-        return BTreeSet::new();
-    };
-    let (_, y0, _, y1) = page.crop_box();
-    let band = (y1 - y0).abs() * tinker_pdf::reading_order::MARGIN_BAND;
-    let (low, high) = (y0.min(y1) + band, y0.max(y1) - band);
-    artifact_keys(doc, index)
-        .into_iter()
-        .filter(|k| {
-            let y = f64::from_bits(k.1);
-            y <= low || y >= high
-        })
-        .collect()
+/// `/Pagination` artifact cannot be told from a `/Layout` one by name; text in
+/// a margin band is where a running head, foot or page number stands, and
+/// text elsewhere the tree leaves out — a watermark, a label on a figure — is
+/// left out of the truth.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Furniture {
+    /// The bands' characters that no scope marks and the tree does not claim.
+    pub unclaimed: BTreeSet<Key>,
+    /// Whether an `/Artifact` scope marks any of the bands' text.
+    pub marked: bool,
+}
+
+impl Furniture {
+    /// Whether the producer left any of the bands' text out of the tree,
+    /// marked or not: whether the page says what its furniture is.
+    pub fn told(&self) -> bool {
+        self.marked || !self.unclaimed.is_empty()
+    }
 }
 
 /// The characters page `index`'s structure tree claims for `Note` elements
@@ -459,10 +496,11 @@ pub struct RoleScore {
 }
 
 impl RoleScore {
-    /// Every called block was right, compared by cross-multiplication
-    /// against `num / den`.
+    /// The share of the called blocks that were right, against `num / den`
+    /// by cross-multiplication. No block called is no precision: it is at
+    /// least a zero share and no other.
     pub fn precision_at_least(&self, num: usize, den: usize) -> bool {
-        self.correct * den >= num * self.called
+        self.correct * den >= num * self.called.max(1)
     }
 
     /// The share of the truth that was found, against `num / den`.

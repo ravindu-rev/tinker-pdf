@@ -254,20 +254,26 @@ tree, infer over the same `TextPage`, and compare — that is the roadmap row's
 exit criterion, and it is the only third-party statement about reading order
 that exists at this scale.
 
-**The population is chosen, not summed.** veraPDF's tagged files are
+**The population is the corpus runner's.** The census reads the files the
+runner reads and opens each as the runner's child does: the PDFs under each
+pinned corpus's files directory, its `subdir` in `corpus/corpora.lock`
+included, an encrypted one with the password `corpus/passwords.tsv` states
+for it, or the empty one. The files it then finds a structure tree in are held,
+corpus by corpus, to `corpus/ratchet.json`'s `tagged.files`, so that a walk that
+opened fewer, or read a forge archive's other documents, fails rather than
+scoring another population than its floors stand for.
+
+**And it is chosen, not summed.** veraPDF's tagged files are
 conformance fixtures whose orders agree with one another almost everywhere;
 scoring them would report agreement the inference did nothing to earn. The
 ratchet population is the tagged files of pdfjs and SafeDocs
 (`RATCHET_POPULATION`), and veraPDF's tagged fixtures are the set where the
 inference must not *move* anything (`NOTHING_MAY_MOVE`). The set is not one
 paragraph a file: nearly every fixture is a single page, a few have two, and
-the suite's own manual runs past the census's sixteen-page cap. What moves
-there is artifact text, which the tree does not claim: the manual's running
-feet, read last as the inference reads furniture, its body artifacts and a
-table read where the page shows them, and on a few one-page fixtures lines
-the inference leaves unplaced. No character the tree claims leaves the order
-its stream drew it in, so whether the set holds what the tree claims or
-every character is the owner's ruling (H-165).
+the suite's own manual runs past the census's sixteen-page cap. Its artifact
+text, the manual's running feet and body artifacts among it, is read where its
+stream drew it, so none of it has cause to move, and the census holds every
+character of the set still, whether the tree claims it or not (H-165).
 
 Four scores, each printed per corpus:
 
@@ -282,19 +288,22 @@ Four scores, each printed per corpus:
    one then column two has said where the columns are without saying the
    word.
 3. **Running-head precision.** Of the blocks the inference called a running
-   head, foot or page number, the fraction the producer drew as an artifact
-   in a margin band — by position, because the device seam carries a
-   property list's `/MCID` and 14.9's entries but not an artifact's
-   `/Type`, so `/Pagination` cannot be told from `/Layout` by name. Recall is
-   printed beside it — producers under-mark — but precision is what matters,
-   because calling body text a running head is the mistake that drops a
-   paragraph.
+   head, foot or page number, the fraction whose text the producer's tree
+   leaves out. The tree claims a page's real content (14.8.2.2), so a head it
+   claims is body text set aside, which is the mistake that drops a
+   paragraph. What the producer marks `/Artifact` is read where its stream
+   drew it and called nothing, so a call is always over text no scope marks.
+   Recall is printed beside it — producers under-mark — of the unmarked,
+   unclaimed characters in the margin bands: by position, because the device
+   seam carries a property list's `/MCID` and 14.9's entries but not an
+   artifact's `/Type`, so `/Pagination` cannot be told from `/Layout` by name.
 4. **Footnote precision**, likewise, against the producer's `/Note`
    elements: of the blocks called footnotes, the fraction the producer tagged
    as one.
 
-The two precisions are scored over every page of a file that marks any, not
-only the pages that do. The harness is
+The two precisions are scored over every page of a file whose producer says
+anything of the role — leaves text of a margin band out of the tree, marked or
+not, or tags a `/Note` — and not only over the pages that do. The harness is
 `crates/tinker-pdf/tests/reading_order_support/mod.rs`: pair agreement
 counted as inversions by a merge sort (held to arithmetic by
 `the_pair_score_counts_inversions`), column crossings, and the role scores;
@@ -303,10 +312,15 @@ k-th repeat to the k-th, and `the_score_sees_a_shuffled_page` holds the
 instrument seeing disorder. `reading_order_census.rs` is the corpus census,
 `#[ignore]`d and run locally over the fetched corpora, printing
 `RAN`/`SKIPPED`; it
-asserts what holds whatever the corpus holds — every inferred order a
-permutation, a floor only on the ratchet population, every floor in
-`INFERRED_FLOORS` met by cross-multiplication as `corpus/ratchet.json`'s
-bars are, and **zero characters moved on veraPDF**. It names what moved,
+asserts what holds whatever the corpus holds — the tagged files of each corpus
+the ratchet's, every inferred order a permutation, the inference's pair
+agreement at or above the stream's on every corpus, a floor only on the ratchet
+population, every floor in `INFERRED_FLOORS`, `FURNITURE_FLOORS` and
+`NOTE_FLOORS` — pair agreement, running-head precision and footnote precision —
+met by cross-multiplication as `corpus/ratchet.json`'s bars are, a precision of
+no calls at all meeting none above zero, and **zero characters moved on
+veraPDF**. `the_census_holds_its_invariants` breaks each of these alone. It
+names what moved,
 printed and never held: on every scored page, the characters outside a
 longest increasing subsequence of the permutation — the fewest whose removal
 leaves the rest where the stream drew them (`out_of_stream_order`, held by
