@@ -3760,44 +3760,77 @@ fn stacking_machine() -> Vec<u8> {
     )
 }
 
-/// The component stack holds sixteen glyphs: a push past them is refused
-/// and named, once however often, and the machine goes on, its action
-/// popping the sixteenth.
+/// A run forms every ligature it holds, however many: each one formed is
+/// pushed on the component stack again and nothing pops it, so a stack that
+/// kept its first sixteen glyphs would have no room for the seventeenth
+/// ligature's own components.
 #[test]
-fn a_component_stack_past_its_ceiling_is_refused_and_named() {
-    assert_eq!(COMPONENT_STACK, 16, "the mort chapter's sixteen");
-    let full = Warning::ComponentStackFull { site: site(0) };
-    // Fifteen glyphs and the actor fill the stack exactly.
-    let mut run = vec![10u16; 15];
-    run.push(11);
-    let (out, warnings) = through(stacking_machine(), &run, &Limits::DEFAULT);
-    assert!(warnings.is_empty(), "{warnings:?}");
-    let mut expected: Vec<u16> = vec![10; 15];
-    expected.push(99);
-    assert_eq!(out.iter().map(|(g, _)| *g).collect::<Vec<_>>(), expected);
+fn a_run_forms_every_ligature_it_holds() {
+    let pairs = 40usize;
+    let run: Vec<u16> = (0..pairs).flat_map(|_| [10u16, 11]).collect();
+    for coverage in [ANY_ORIENTATION, ANY_ORIENTATION | DESCENDING] {
+        let (out, warnings) = through(pairing_machine(coverage), &run, &Limits::DEFAULT);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(out.len(), pairs);
+        for (at, (glyph, cluster)) in out.iter().enumerate() {
+            assert_eq!(*glyph, 99, "the ligature of pair {at}");
+            assert_eq!(*cluster, 2 * count32(at), "the cluster of pair {at}");
+        }
+    }
+}
 
-    // Sixteen and the actor: the actor's own push is refused, and its action
-    // pops the sixteenth 10.
+/// The component stack keeps the sixteen glyphs pushed last, a push past them
+/// dropping the deepest without a word, and an action list that reaches past
+/// them, to a glyph dropped, ends there and is named, what it formed
+/// standing.
+#[test]
+fn a_component_stack_keeps_the_sixteen_glyphs_pushed_last() {
+    assert_eq!(COMPONENT_STACK, 16, "the mort chapter's sixteen");
+    // However many glyphs are pushed before it, the actor is the last, and
+    // its one action pops it.
+    for pushed in [15usize, 16, 20, 200] {
+        let mut run = vec![10u16; pushed];
+        run.push(11);
+        let mut expected = vec![10u16; pushed];
+        expected.push(99);
+        assert_eq!(glyphs_through(stacking_machine(), &run), expected);
+    }
+
+    // Seventeen actions, the last storing: over sixteen glyphs and the actor
+    // the last one reaches for the first glyph, dropped at the actor's push.
+    // It is left as it was, the sixteen above it deleted.
+    let mut actions = vec![0u32; 16];
+    actions.push(LAST_ACTION);
+    let deep = ligature_subtable(
+        &[(10, 4), (11, 5)],
+        &[&[0, 0, 0, 0, 1, 2], &[0, 0, 0, 0, 1, 2]],
+        &[[0, 0, 0], [0, 0x8000, 0], [0, 0xA000, 0]],
+        &actions,
+        &[0; 12],
+        &[99],
+    );
     let mut run = vec![10u16; 16];
     run.push(11);
-    let (out, warnings) = through(stacking_machine(), &run, &Limits::DEFAULT);
-    assert_eq!(warnings, vec![full]);
-    let mut expected: Vec<u16> = vec![10; 15];
-    expected.extend([99, 11]);
-    assert_eq!(out.iter().map(|(g, _)| *g).collect::<Vec<_>>(), expected);
-
-    // Twenty and the actor: five pushes refused, named once.
-    let mut run = vec![10u16; 20];
+    let (out, warnings) = through(deep.clone(), &run, &Limits::DEFAULT);
+    assert_eq!(out, vec![(10, 0)]);
+    assert_eq!(
+        warnings,
+        vec![Warning::ComponentStackFull { site: site(0) }],
+        "the glyph it reached for had been dropped"
+    );
+    // One glyph fewer: the last one reaches past the first glyph pushed.
+    let mut run = vec![10u16; 15];
     run.push(11);
-    let (out, warnings) = through(stacking_machine(), &run, &Limits::DEFAULT);
-    assert_eq!(warnings, vec![full]);
-    let mut expected: Vec<u16> = vec![10; 15];
-    expected.push(99);
-    expected.extend([10, 10, 10, 10, 11]);
-    assert_eq!(out.iter().map(|(g, _)| *g).collect::<Vec<_>>(), expected);
+    let (out, warnings) = through(deep, &run, &Limits::DEFAULT);
+    assert_eq!(out, vec![]);
+    assert_eq!(
+        warnings,
+        vec![Warning::ComponentStackEmpty { site: site(0) }],
+        "no glyph was pushed that far down"
+    );
 
-    // A machine that pushes without advancing fills the stack, is refused,
-    // and stops at its transition ceiling, both named.
+    // A machine that pushes without advancing stops at its transition
+    // ceiling, which is what is named.
     let holding = ligature_subtable(
         &[(10, 4)],
         &[&[0, 0, 0, 0, 1], &[0, 0, 0, 0, 1]],
@@ -3814,7 +3847,7 @@ fn a_component_stack_past_its_ceiling_is_refused_and_named() {
     assert_eq!(out, vec![(10, 0), (7, 1)]);
     assert_eq!(
         warnings,
-        vec![full, Warning::TransitionBudgetExceeded { site: site(0) }]
+        vec![Warning::TransitionBudgetExceeded { site: site(0) }]
     );
 }
 

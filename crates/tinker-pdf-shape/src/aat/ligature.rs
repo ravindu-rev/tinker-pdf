@@ -31,13 +31,16 @@
 //!
 //! The readings the design settles where the chapters say no more:
 //!
-//! - A push onto a full stack is refused and named
-//!   ([`Warning::ComponentStackFull`]), the glyph not pushed.
+//! - The stack holds the sixteen glyphs pushed last: a push onto a full stack
+//!   drops the deepest. Every ligature formed is pushed again and nothing need
+//!   ever pop it, so ordinary text fills the stack, and what a later ligature
+//!   is made of is always the newest glyphs on it.
 //! - An action popping an empty stack ends its list there, what it formed
-//!   standing, and is named ([`Warning::ComponentStackEmpty`]); so does an
-//!   action, a component or a ligature the subtable does not hold
-//!   ([`Warning::MalformedAatSubtable`]), the glyph it would have replaced
-//!   standing.
+//!   standing, and is named: [`Warning::ComponentStackFull`] where the glyph it
+//!   reached for had been dropped, [`Warning::ComponentStackEmpty`] where none
+//!   had been pushed. So does an action, a component or a ligature the subtable
+//!   does not hold ([`Warning::MalformedAatSubtable`]), the glyph it would have
+//!   replaced standing.
 //! - The sum starts again after each ligature an action list stores, so each
 //!   ligature of a list that forms several is indexed by its own components,
 //!   which is this engine's reading where the chapters say only that
@@ -55,6 +58,8 @@
 //! clusters from the one to the other are merged as [`Buffer`]'s reordering
 //! merges them, so they stay monotonic. The components it consumed become
 //! deleted glyphs and leave the run when the chain ends.
+
+use std::collections::VecDeque;
 
 use super::state::{Cursor, Entry, StateTable, Traversal, DELETED};
 use super::Site;
@@ -87,8 +92,8 @@ const COMPONENTS: usize = 20;
 const LIGATURES: usize = 24;
 
 /// Runs a ligature machine over `buffer`, walking it `traversal`'s way;
-/// `body` is the subtable's, the state table's header at its start. A push
-/// or an action the subtable cannot make is recorded in `warnings` and the
+/// `body` is the subtable's, the state table's header at its start. An action
+/// the stack or the subtable cannot serve is recorded in `warnings` and the
 /// machine goes on.
 ///
 /// # Errors
@@ -119,16 +124,12 @@ pub(crate) fn run(
         ligatures: section(LIGATURES)?,
         site,
     };
-    let mut stack: Vec<usize> = Vec::with_capacity(COMPONENT_STACK);
+    let mut stack = ComponentStack::default();
     let mut act =
         |buffer: &mut Buffer, entry: &Entry<'_>, cursor: &mut Cursor| -> Result<(), Warning> {
             if entry.flags & SET_COMPONENT != 0 {
                 if let Some(at) = cursor.glyph {
-                    if stack.len() >= COMPONENT_STACK {
-                        warnings.push(Warning::ComponentStackFull { site });
-                    } else {
-                        stack.push(at);
-                    }
+                    stack.push(at);
                 }
             }
             if entry.flags & PERFORM_ACTION != 0 {
@@ -138,6 +139,50 @@ pub(crate) fn run(
             Ok(())
         };
     table.run(buffer, traversal, limits, site, &mut act)
+}
+
+/// The component stack: the positions of the [`COMPONENT_STACK`] glyphs pushed
+/// last, and how many pushed before them were dropped for them.
+#[derive(Debug, Default)]
+struct ComponentStack {
+    /// The glyphs kept, the deepest first.
+    kept: VecDeque<usize>,
+    /// The glyphs dropped from under them, which no pop has reached for yet.
+    dropped: usize,
+}
+
+/// Why a pop of the component stack answered nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Missing {
+    /// The glyph it reached for was dropped for later ones.
+    Dropped,
+    /// No glyph was pushed that far down.
+    NeverPushed,
+}
+
+impl ComponentStack {
+    /// Pushes the glyph at `at`, dropping the deepest where the stack is full.
+    fn push(&mut self, at: usize) {
+        if self.kept.len() >= COMPONENT_STACK {
+            self.kept.pop_front();
+            self.dropped = self.dropped.saturating_add(1);
+        }
+        self.kept.push_back(at);
+    }
+
+    /// Pops the glyph pushed last.
+    fn pop(&mut self) -> Result<usize, Missing> {
+        if let Some(at) = self.kept.pop_back() {
+            return Ok(at);
+        }
+        match self.dropped.checked_sub(1) {
+            Some(left) => {
+                self.dropped = left;
+                Err(Missing::Dropped)
+            }
+            None => Err(Missing::NeverPushed),
+        }
+    }
 }
 
 /// A ligature subtable's three tables, each to the end of the subtable.
@@ -158,7 +203,7 @@ impl Tables<'_> {
     fn perform(
         &self,
         buffer: &mut Buffer,
-        stack: &mut Vec<usize>,
+        stack: &mut ComponentStack,
         first: u16,
         warnings: &mut Vec<Warning>,
     ) {
@@ -174,9 +219,15 @@ impl Tables<'_> {
                 warnings.push(Warning::MalformedAatSubtable { site });
                 break;
             };
-            let Some(at) = stack.pop() else {
-                warnings.push(Warning::ComponentStackEmpty { site });
-                break;
+            let at = match stack.pop() {
+                Ok(at) => at,
+                Err(missing) => {
+                    warnings.push(match missing {
+                        Missing::Dropped => Warning::ComponentStackFull { site },
+                        Missing::NeverPushed => Warning::ComponentStackEmpty { site },
+                    });
+                    break;
+                }
             };
             let Some(glyph) = buffer.glyph_id(at) else {
                 warnings.push(Warning::MalformedAatSubtable { site });
@@ -213,9 +264,7 @@ impl Tables<'_> {
         // the walk met the glyphs in; it has room, every one of them having
         // been popped from it.
         for at in formed.into_iter().rev() {
-            if stack.len() < COMPONENT_STACK {
-                stack.push(at);
-            }
+            stack.push(at);
         }
     }
 

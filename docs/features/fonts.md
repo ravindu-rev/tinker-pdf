@@ -2434,8 +2434,8 @@ What it does:
   wherever the machine moves, and an index past the subtable's tables is
   named (`Warning::SubstitutionTableMissing`). The ligature subtable runs
   too: `setComponent` pushes the current glyph on a component stack sixteen
-  deep (`aat::COMPONENT_STACK`), a push past it refused and named
-  (`Warning::ComponentStackFull`), and `performAction` runs an action list,
+  deep (`aat::COMPONENT_STACK`), which keeps the glyphs pushed last, so a run
+  forms every ligature it holds, and `performAction` runs an action list,
   each action popping a component, adding its glyph to the action's 30-bit
   sign-extended offset to index the component table, and summing the values
   it finds into an index into the ligature list — a component whose action
@@ -2445,8 +2445,10 @@ What it does:
   the first cluster of its components, the clusters between it and the
   component that held that cluster merged where it is stored elsewhere. An
   action that pops an empty stack ends its list, named
-  (`Warning::ComponentStackEmpty`), as does one whose action, component or
-  ligature the subtable does not hold (`Warning::MalformedAatSubtable`). And
+  (`Warning::ComponentStackEmpty`, or `Warning::ComponentStackFull` where the
+  glyph it reached for had been dropped for sixteen later ones), as does one
+  whose action, component or ligature the subtable does not hold
+  (`Warning::MalformedAatSubtable`). And
   the glyph insertion subtable runs: an entry's lists from the insertion
   glyph table go in beside the marked glyph, then the current one, on the
   left where its `markedInsertBefore` or `currentInsertBefore` is set and on

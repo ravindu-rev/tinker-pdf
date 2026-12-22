@@ -377,15 +377,17 @@ pub enum Warning {
         /// The tag.
         tag: Tag,
     },
-    /// A ligature subtable's entry pushed a glyph on a full component
-    /// stack — the `mort` chapter's sixteen, [`aat::COMPONENT_STACK`] — so
-    /// the glyph was not pushed and the machine went on.
+    /// A ligature subtable's action reached past the glyphs the component
+    /// stack keeps — the sixteen pushed last, the `mort` chapter's depth,
+    /// [`aat::COMPONENT_STACK`] — to one dropped for them, so its action list
+    /// ended there, the glyphs it had made standing.
     ComponentStackFull {
         /// The subtable.
         site: aat::Site,
     },
-    /// A ligature subtable's action popped an empty component stack, so its
-    /// action list ended there, the glyphs it had made standing.
+    /// A ligature subtable's action popped a component stack nothing more had
+    /// been pushed on, so its action list ended there, the glyphs it had made
+    /// standing.
     ComponentStackEmpty {
         /// The subtable.
         site: aat::Site,

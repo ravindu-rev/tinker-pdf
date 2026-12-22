@@ -1891,13 +1891,17 @@ skipped and recorded.
   ligature at the sum so far, the sum starting again after each ligature a
   list stores — the chapters say only that "multiple ligatures may be formed
   by setting the store flag on intermediate entries", and this engine indexes
-  each by its own components; the stack holds 16 components, a push past them
-  refused and recorded; after the actions each ligature's position is pushed
-  again, the one stored deepest first so the stack keeps the walk's order,
-  "so that the ligatures can be used as components of other ligatures". An
-  action popping an empty stack ends its list there, what it formed standing,
-  and is recorded; so does an action, a component or a ligature the subtable
-  does not hold, the glyph it would have replaced standing.
+  each by its own components; after the actions each ligature's position is
+  pushed again, the one stored deepest first so the stack keeps the walk's
+  order, "so that the ligatures can be used as components of other
+  ligatures". The stack is the `mort` chapter's "16 deep" and keeps the
+  sixteen glyphs pushed last, a push past them dropping the deepest: nothing
+  need ever pop a ligature pushed again, so a line of ordinary text fills the
+  stack, and a push refused there would leave the seventeenth ligature without
+  its components. An action popping an empty stack ends its list there, what
+  it formed standing, and is recorded, a glyph dropped for later ones apart
+  from one never pushed; so does an action, a component or a ligature the
+  subtable does not hold, the glyph it would have replaced standing.
 - **Noncontextual (4).** One lookup table: each glyph it covers with a value
   other than 0 becomes that value.
 - **Insertion (5).** `currentInsertIndex` and `markedInsertIndex` start a
@@ -2259,7 +2263,8 @@ row here reads.
 7. **FT-07c.8, ligatures.** Exit:
    `ligature_reproduces_the_manuals_worked_examples` (one),
    `a_ligature_keeps_its_first_components_cluster`,
-   `a_component_stack_past_its_ceiling_is_refused_and_named`.
+   `a_run_forms_every_ligature_it_holds`,
+   `a_component_stack_keeps_the_sixteen_glyphs_pushed_last`.
 8. **FT-07c.9, insertion.** Exit:
    `insertion_reproduces_the_manuals_worked_examples` (none),
    `an_inserted_glyph_takes_the_cluster_it_is_inserted_at`,
