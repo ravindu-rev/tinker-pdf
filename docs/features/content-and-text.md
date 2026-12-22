@@ -3725,8 +3725,9 @@ on every target ([determinism](determinism.md)).
 
 The `text` and `optional` determinism render fingerprints in
 `crates/tinker-pdf/tests/determinism.rs` exercise this path directly. The
-`content_tokenizer` and `render_page` fuzz targets have committed seed
-corpora; `hostile_input.rs` sweeps the same shapes on stable. The `regex`
+`content_tokenizer`, `content_objects` and `render_page` fuzz targets have
+committed seed corpora, the second's replayed on stable by
+`crates/tinker-pdf-content/tests/fuzz_seeds.rs`; `hostile_input.rs` sweeps the same shapes on stable. The `regex`
 fuzz target carves a knob byte, a search pattern and a text from its input,
 parses, compiles and matches — the matcher over the text and the page search
 over a page holding it, in the fold the knobs name — and asserts that every

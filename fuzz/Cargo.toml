@@ -131,6 +131,12 @@ test = false
 doc = false
 
 [[bin]]
+name = "content_objects"
+path = "fuzz_targets/content_objects.rs"
+test = false
+doc = false
+
+[[bin]]
 name = "content_tokenizer"
 path = "fuzz_targets/content_tokenizer.rs"
 test = false

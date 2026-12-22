@@ -168,7 +168,8 @@ which genuinely have no magic — and every one of those is listed by name in
 neither table fails the audit**, so a new corpus cannot be silently unchecked.
 
 `unsignatured` is not the same as unmeasured. Replay harnesses such as
-`crates/tinker-pdf-filters/tests/fuzz_seeds.rs` and
+`crates/tinker-pdf-filters/tests/fuzz_seeds.rs`,
+`crates/tinker-pdf-content/tests/fuzz_seeds.rs` and
 `crates/tinker-pdf-font/tests/fuzz_seeds.rs` count how many of a corpus's
 seeds reach the code under test and refuse a corpus that reaches none. They
 assert that **at least one** seed reaches rather than every seed, because a
@@ -240,9 +241,9 @@ for each instruction family and runs past the step budget, the call depth and th
 stack's bound, and
 `the_truetype_hinting_seeds_reach_the_interpreter` replays each to the answer it was
 written for, its prefixes and its single-byte inversions too. `command_stream`,
-`cos_document`, `cos_object`, `content_tokenizer`, `icc_profile` and
-`zip_archive` are covered by the signature check above or have no gate to fail
-at.
+`cos_document`, `cos_object`, `content_tokenizer`, `content_objects`,
+`icc_profile` and `zip_archive` are covered by the signature check above or have
+no gate to fail at.
 
 Two seeds look wrong and are not: `shape/gdef-every-structure` and
 `shape_text/bidi-brackets` carry no readable face, and both targets have a
@@ -347,6 +348,15 @@ reads anyway passes it, which is what the written-files helper's strict
 validation is for. `render_tile` holds ruling 5 over generated pages: every
 region it draws is the whole render's rectangle there, byte for byte, but for
 the pages that may draw two images, which RC-21's image run leaves out.
+
+**`content_objects` asserts that a reading agrees with itself.** The operators
+reported partition each stream they are of, an operation written back reads as
+the tokens it came from, no operator is two objects', a reading under a small
+cap counts what a whole one does and keeps the first of it, and a splice changes
+its spans and no other byte. A build that gave every object its neighbour's
+state would pass it; `objects.rs`'s own tests hold each object to what a
+recorder is handed at its drawing call, and `page_objects.rs` holds edits to
+rendered pages.
 
 `cff_subset` and `type1_subset` are the strongest targets and still not
 exempt: each fuzzes a *writer*, and its round trip goes through **this

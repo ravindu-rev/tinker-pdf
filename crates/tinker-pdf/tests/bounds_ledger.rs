@@ -917,6 +917,7 @@ const FUZZ_GEN_DOCUMENT: &str = include_str!("../../../fuzz/src/document.rs");
 const FUZZ_GEN_GLYF: &str = include_str!("../../../fuzz/src/glyf.rs");
 const FUZZ_GEN_JPX: &str = include_str!("../../../fuzz/src/jpx.rs");
 const FUZZ_GEN_MARKUP: &str = include_str!("../../../fuzz/src/markup.rs");
+const FUZZ_GEN_OBJECTS: &str = include_str!("../../../fuzz/src/objects.rs");
 const FONT_OUTLINE: &str = include_str!("../../tinker-pdf-font/src/outline.rs");
 const FONT_CFF_SUBSET: &str = include_str!("../../tinker-pdf-font/src/cff_subset.rs");
 const FONT_HINT_VM: &str = include_str!("../../tinker-pdf-font/src/hint/vm.rs");
@@ -4765,6 +4766,35 @@ fn fuzz_paths() -> Vec<FuzzPath> {
                 (RENDER, "const MAX_GROUP_DEPTH: usize = 16;"),
                 (RENDER, "const MAX_TILE_AREA: u64 = 1 << 24;"),
                 (RENDER, "const MAX_PATTERN_DEPTH: u32 = 4;"),
+            ],
+        ),
+        written(
+            "content_objects",
+            vec![
+                buffer(
+                    Row("MAX_OBJECT_BYTES"),
+                    1,
+                    2,
+                    "the objects of the first reading, at the cap they are counted against, \
+                     and what a list that grew holds spare",
+                ),
+                buffer(
+                    Value(1 << 16),
+                    16,
+                    2,
+                    "the objects of the second, cut at sixteen times the content read",
+                ),
+                buffer(
+                    Value(1 << 16),
+                    4,
+                    4,
+                    "the content as a form of itself, an operation written back at most four \
+                     bytes to one, and the streams spliced from it",
+                ),
+            ],
+            vec![
+                (FUZZ_GEN_OBJECTS, "const MAX_CONTENT: usize = 1 << 16;"),
+                (FUZZ_GEN_OBJECTS, "content.len().saturating_mul(16)"),
             ],
         ),
         path(

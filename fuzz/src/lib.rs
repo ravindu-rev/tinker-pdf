@@ -18,6 +18,7 @@ pub mod glyf;
 pub mod hinting;
 pub mod jpx;
 pub mod markup;
+pub mod objects;
 pub mod variation;
 
 /// A target's input, read front to back as a sequence of decisions.
