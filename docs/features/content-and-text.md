@@ -2501,6 +2501,27 @@ claim is the file's, and a row of tall cells is a square of slots: past
 opens with `=` is written as the page draws it, which a spreadsheet opening the
 file reads as a formula: import a stranger's table as text.
 
+**A table a page break cut is one table.** `Document::tables(Range<u32>,
+&TableOptions)` reads a run of pages, each once, and is an iterator of
+`TablePage`s, a page handed out with the tables that begin on it once each of
+them has ended. A `DocumentTable` has one `grid`, stated or inferred, and its
+`parts`: the page, rows, rectangle and repeated header rows of each. A stated
+table is joined by its element, whatever its pages show. An inferred one that
+ends low on its page, with nothing under it, takes the table at the head of the
+next where both have the same columns and either the header is repeated — left
+out of the grid and kept in the part — or the first page had no room for the
+next row and no ink sets that row apart as a header
+([design](../design/table-reconstruction.md#tables-across-pages)). Running
+heads, page numbers and a header block are looked through, and so is a caption
+said again, "Table 3 (continued)"; a heading, another caption, a paragraph or
+another title in the last one's place keeps two tables apart
+(`crates/tinker-pdf/tests/tables.rs`'s
+`a_two_page_table_joins_as_its_tagged_twin`,
+`unrelated_tables_on_consecutive_pages_stay_apart` and
+`what_stands_between_two_parts_is_looked_through`). A table that a run of pages
+cuts is `TableWarning::MayContinue`, as a page's own is where nothing under it
+says that it ended.
+
 ### The structured-text model
 
 `Page::text_model(&ModelOptions)` builds a page's model

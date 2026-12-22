@@ -57,12 +57,15 @@
 //! ([`TableWarning::NestedLattice`]) with the outer one returned; two whose
 //! frames overlap with neither inside the other have lines that pass each
 //! other without meeting, which no table draws, and neither is read
-//! ([`TableWarning::LatticesCross`]). So no character is in two tables. A table whose
-//! last rule lies in the page's foot band may continue overleaf
-//! ([`TableWarning::MayContinue`]); joining it to the next page is not done
-//! here. On a page whose structure tree states a table, the stated one is the
-//! answer ([`TableWarning::TreePresent`]): a guess is never preferred to a
-//! statement.
+//! ([`TableWarning::LatticesCross`]). So no character is in two tables. On a
+//! page whose structure tree states a table, the stated one is the answer
+//! ([`TableWarning::TreePresent`]): a guess is never preferred to a statement.
+//!
+//! **A table a page break cut** is two on the pages it lies on. One that ends
+//! in the page's foot band, or in the lowest [`TABLE_FOOT`] of the page with
+//! nothing under it but what lies in that band, may continue overleaf
+//! ([`TableWarning::MayContinue`]), and [`crate::Document::tables`] joins it to
+//! the part on the next page (`across.rs`).
 //!
 //! # Every question is bounded
 //!
@@ -73,22 +76,31 @@
 //! segment tree over the columns answers in a logarithm, so a table whose
 //! every cell spans every row is a sort and not a square.
 //!
+//! # A tree's tables, found once
+//!
+//! A tree is walked once for its tables, each cell noted under every page its
+//! subtree names (`StatedIndex`), so a page's are read from the elements that
+//! name the page, and a table over a run of pages costs its own content and
+//! not its whole grid again on each of them.
+//!
 //! # Tables written out
 //!
 //! [`InferredTable::serialize`] and [`StatedTable::serialize`] write a table
 //! in a [`TableFormat`] (`export.rs`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use tinker_pdf_content::{Quad, TextChar, TextPage};
 use tinker_pdf_cos::{ObjRef, TableScope};
 
 use crate::observe::{Fill, Observed};
-use crate::structure::{self, ElementRun, StructElement, StructKid, TextSource};
+use crate::structure::{self, ElementRun, StructElement, StructKid, StructureTree, TextSource};
 use crate::Page;
 
+mod across;
 mod export;
 
+pub use across::{DocumentTable, DocumentTables, TableGrid, TablePage, TablePart, CAPTION_EMS};
 pub use export::TableFormat;
 
 /// How many rules one page may contribute to table reconstruction.
@@ -164,6 +176,12 @@ pub const ALIGNED_REPEATS: usize = 3;
 /// How many lines apart two rows of an aligned table may stand and still be
 /// one run.
 pub const ALIGNED_ROW_LINES: f64 = 2.0;
+
+/// The share of a page's height, from its foot, in which a table that ends with
+/// nothing under it may continue overleaf ([`TableWarning::MayContinue`]): many
+/// a page's body ends above its foot band, and a row that did not fit leaves
+/// its own height empty besides.
+pub const TABLE_FOOT: f64 = 0.25;
 
 /// The most slots, rows by columns, a stated table's grid is written out slot
 /// by slot at, whatever its cells are; a grid of [`SLOTS_A_CELL`] slots to a
@@ -312,6 +330,9 @@ pub struct InferredTable {
     pub columns: usize,
     /// The cells, row by row in reading order.
     pub cells: Vec<InferredCell>,
+    /// Whether its columns are counted from the right: most of its characters
+    /// are on right-to-left lines.
+    pub right_to_left: bool,
     /// The rectangle the lattice's outer lines bound.
     pub bounds: Quad,
     /// What the table was built from.
@@ -467,8 +488,10 @@ pub enum TableWarning {
         /// How many.
         chars: usize,
     },
-    /// The table's last rule lies in the page's foot band, so it may continue
-    /// on the next page, where it is a second table here.
+    /// The table ends in the page's foot band, or in the lowest [`TABLE_FOOT`]
+    /// of the page with nothing under it but what lies in that band, so it may
+    /// continue on the next page, where it is a second table;
+    /// [`crate::Document::tables`] joins the two.
     MayContinue,
     /// A lattice inside this table's frame — a nested table, in one of its
     /// cells or in a cell merged from several — was not read.
@@ -547,11 +570,7 @@ impl Page {
             };
         }
         let observed = Observed::read(self, options.hide_structure);
-        let mut tables = infer_tables(&observed, self.crop_box());
-        if stated {
-            tables.warnings.insert(0, TableWarning::TreePresent);
-        }
-        tables
+        infer_tables(&observed, self.crop_box(), stated).tables
     }
 
     /// The tables this page's structure tree states, in tree order: every
@@ -565,35 +584,23 @@ impl Page {
         let Some(tree) = structure::bind(&self.doc) else {
             return Vec::new();
         };
-        let text = self.text();
-        let index = self.index();
-        let tables: Vec<(&StructElement, Vec<Vec<&StructElement>>)> = tree
-            .elements()
-            .into_iter()
-            .filter(|e| e.standard_type == "Table")
-            .map(|table| (table, rows_of(table)))
-            .collect();
-        // Every table's cells joined in one call, so the page's characters
-        // are grouped by sequence once for the page and not once a table:
-        // a call a table was the page's characters times its tables.
-        let cells: Vec<&StructElement> = tables
-            .iter()
-            .flat_map(|(_, rows)| rows.iter().flatten().copied())
-            .collect();
-        let mut runs = tree.element_runs(&cells, index, &text).into_iter();
-        let mut lines: Option<Lines> = None;
-        let mut out = Vec::new();
-        for (table, rows) in &tables {
-            let count = rows.iter().map(Vec::len).sum();
-            let runs: Vec<Vec<ElementRun>> = runs.by_ref().take(count).collect();
-            let here = table.page == Some(index)
-                || runs.iter().flatten().any(|run| !run.node.text.is_empty());
-            if here {
-                let lines = lines.get_or_insert_with(|| Lines::of(&text));
-                out.push(stated(table, rows, &runs, lines));
-            }
+        let (index, tables) = (self.index(), StatedIndex::of(tree));
+        if !tables.names(index) {
+            return Vec::new();
         }
-        out
+        let text = self.text();
+        let here = tables.read(index, &text);
+        if here.is_empty() {
+            return Vec::new();
+        }
+        let lines = Lines::of(&text);
+        here.into_iter()
+            .map(|(table, runs)| {
+                let mut grid = tables.grid(table);
+                grid.write(runs, &lines);
+                grid
+            })
+            .collect()
     }
 }
 
@@ -621,42 +628,240 @@ pub(crate) fn rules_of(observed: &Observed) -> TableRules {
     }
 }
 
-/// A table's rows, each its cells, in the tree's order: `TR` elements found
-/// through any grouping element, `TH` and `TD` found through anything but
-/// another row. A `Table` inside a cell is a table of its own and is not
-/// walked into.
-fn rows_of(table: &StructElement) -> Vec<Vec<&StructElement>> {
-    fn rows<'a>(kids: &'a [StructKid], out: &mut Vec<Vec<&'a StructElement>>) {
-        for kid in kids {
-            let StructKid::Element(element) = kid else {
-                continue;
-            };
-            match element.standard_type.as_str() {
-                "TR" => {
-                    let mut cells = Vec::new();
-                    cells_of(&element.kids, &mut cells);
-                    out.push(cells);
+/// The tables a structure tree states, found in one walk of it: each one's
+/// rows and cells, and which of them name which page.
+///
+/// A table's rows are `TR` elements found through any grouping element, and a
+/// row's cells `TH` and `TD` elements found through anything but another row. A
+/// `Table` inside a cell is a table of its own.
+struct StatedIndex {
+    tree: StructureTree,
+    /// Each element of the tree, in the order the walk met it: its parent, by
+    /// its place here, and its own place among its parent's kids.
+    elements: Vec<(u32, u32)>,
+    /// The tables, in the tree's order.
+    tables: Vec<StatedAt>,
+    /// The tables whose subtree names each page.
+    on: BTreeMap<u32, BTreeSet<usize>>,
+}
+
+/// One table of a [`StatedIndex`].
+struct StatedAt {
+    /// The `Table` element.
+    element: u32,
+    /// How many `TR` rows it has.
+    rows: usize,
+    /// Its cells in the tree's order, each with its row.
+    cells: Vec<(usize, u32)>,
+    /// The cells whose subtree names each page, by their places in
+    /// [`StatedAt::cells`].
+    on: BTreeMap<u32, BTreeSet<usize>>,
+}
+
+/// What of a table the walk of a tree is in: nothing a row could be of, the
+/// table of that place, or its row of that number.
+#[derive(Clone, Copy)]
+enum Within {
+    Nothing,
+    Table(usize),
+    Row(usize, usize),
+}
+
+/// The walk [`StatedIndex::of`] makes.
+struct StatedWalk {
+    /// The page a content reference that names none is on
+    /// ([`StructureTree::unpaged`]).
+    unpaged: Option<u32>,
+    elements: Vec<(u32, u32)>,
+    tables: Vec<StatedAt>,
+    on: BTreeMap<u32, BTreeSet<usize>>,
+}
+
+impl StatedWalk {
+    /// Walks `kids`, whose parent is `parent`, and gives the pages their
+    /// subtrees name. As deep as the tree, which is read to a bounded depth.
+    fn kids(&mut self, kids: &[StructKid], parent: u32, within: Within) -> BTreeSet<u32> {
+        let mut pages = BTreeSet::new();
+        for (at, kid) in kids.iter().enumerate() {
+            let element = match kid {
+                StructKid::Content { page, .. } => {
+                    pages.extend(page.or(self.unpaged));
+                    continue;
                 }
-                "Table" | "TH" | "TD" => {}
-                _ => rows(&element.kids, out),
+                StructKid::Object(_) => continue,
+                StructKid::Element(element) => element,
+            };
+            let place = |at: usize| u32::try_from(at).unwrap_or(u32::MAX);
+            let id = place(self.elements.len());
+            self.elements.push((parent, place(at)));
+            let mut table = None;
+            let mut cell = None;
+            let inside = match (element.standard_type.as_str(), within) {
+                ("Table", _) => {
+                    let of = self.tables.len();
+                    self.tables.push(StatedAt {
+                        element: id,
+                        rows: 0,
+                        cells: Vec::new(),
+                        on: BTreeMap::new(),
+                    });
+                    table = Some(of);
+                    Within::Table(of)
+                }
+                ("TR", Within::Table(of)) => {
+                    let row = self.tables.get_mut(of).map_or(0, |table| {
+                        table.rows += 1;
+                        table.rows - 1
+                    });
+                    Within::Row(of, row)
+                }
+                ("TH" | "TD", Within::Row(of, row)) => {
+                    if let Some(table) = self.tables.get_mut(of) {
+                        cell = Some((of, table.cells.len()));
+                        table.cells.push((row, id));
+                    }
+                    Within::Nothing
+                }
+                ("TR" | "TH" | "TD", _) => Within::Nothing,
+                _ => within,
+            };
+            let mut named = self.kids(&element.kids, id, inside);
+            named.extend(element.page);
+            for page in &named {
+                if let Some((of, cell)) = cell {
+                    if let Some(table) = self.tables.get_mut(of) {
+                        table.on.entry(*page).or_default().insert(cell);
+                    }
+                }
+                if let Some(table) = table {
+                    self.on.entry(*page).or_default().insert(table);
+                }
             }
+            // The fewer into the more, so a chain of elements moves one set up
+            // it.
+            if named.len() > pages.len() {
+                std::mem::swap(&mut named, &mut pages);
+            }
+            pages.extend(named);
+        }
+        pages
+    }
+}
+
+impl StatedIndex {
+    fn of(tree: StructureTree) -> StatedIndex {
+        let mut walk = StatedWalk {
+            unpaged: tree.unpaged(),
+            elements: Vec::new(),
+            tables: Vec::new(),
+            on: BTreeMap::new(),
+        };
+        // No element is at the last place there is: the root's kids have no
+        // parent here.
+        walk.kids(&tree.kids, u32::MAX, Within::Nothing);
+        StatedIndex {
+            tree,
+            elements: walk.elements,
+            tables: walk.tables,
+            on: walk.on,
         }
     }
-    fn cells_of<'a>(kids: &'a [StructKid], out: &mut Vec<&'a StructElement>) {
-        for kid in kids {
-            let StructKid::Element(element) = kid else {
+
+    /// Whether some table names page `index`, so that it may hold one.
+    fn names(&self, index: u32) -> bool {
+        self.on.contains_key(&index)
+    }
+
+    /// Whether `table` names page `index`.
+    fn table_names(&self, table: usize, index: u32) -> bool {
+        self.on
+            .get(&index)
+            .is_some_and(|tables| tables.contains(&table))
+    }
+
+    /// The element the walk met `at`th: up to the root by its parents, and
+    /// down again.
+    fn element(&self, at: u32) -> Option<&StructElement> {
+        let mut path = Vec::new();
+        let mut up = at;
+        while let Some(&(parent, kid)) = self.elements.get(up as usize) {
+            path.push(kid);
+            up = parent;
+        }
+        let mut kids = &self.tree.kids;
+        let mut found = None;
+        while let Some(kid) = path.pop() {
+            let StructKid::Element(element) = kids.get(kid as usize)? else {
+                return None;
+            };
+            kids = &element.kids;
+            found = Some(&**element);
+        }
+        found
+    }
+
+    /// The tables on page `index`, whose text is `text`, each with what its
+    /// cells claim there: those with a cell that claims text, and those whose
+    /// `/Pg` is the page. In the tree's order.
+    fn read(&self, index: u32, text: &TextPage) -> Vec<(usize, Vec<CellRuns>)> {
+        let named = self.on.get(&index).into_iter().flatten().copied();
+        let mut found: Vec<(usize, Vec<CellRuns>)> = named.map(|at| (at, Vec::new())).collect();
+        // Every table's cells joined in one call, so the page's characters
+        // are grouped by sequence once for the page and not once a table:
+        // a call a table was the page's characters times its tables.
+        let mut asked: Vec<(usize, usize, &StructElement)> = Vec::new();
+        for (place, (table, _)) in found.iter().enumerate() {
+            let Some(table) = self.tables.get(*table) else {
                 continue;
             };
-            match element.standard_type.as_str() {
-                "TH" | "TD" => out.push(element),
-                "TR" | "Table" => {}
-                _ => cells_of(&element.kids, out),
+            for cell in table.on.get(&index).into_iter().flatten() {
+                let at = table.cells.get(*cell).map(|(_, element)| *element);
+                if let Some(element) = at.and_then(|at| self.element(at)) {
+                    asked.push((place, *cell, element));
+                }
             }
         }
+        let elements: Vec<&StructElement> = asked.iter().map(|(_, _, element)| *element).collect();
+        let runs = self.tree.element_runs(&elements, index, text);
+        for ((place, cell, _), runs) in asked.into_iter().zip(runs) {
+            if let Some((_, cells)) = found.get_mut(place) {
+                cells.push(CellRuns { cell, runs });
+            }
+        }
+        found.retain(|(table, cells)| {
+            let element = self.tables.get(*table).map(|table| table.element);
+            element.and_then(|at| self.element(at)).and_then(|e| e.page) == Some(index)
+                || cells
+                    .iter()
+                    .flat_map(|cell| &cell.runs)
+                    .any(|run| !run.node.text.is_empty())
+        });
+        found
     }
-    let mut out = Vec::new();
-    rows(&table.kids, &mut out);
-    out
+
+    /// `table`'s grid, its cells placed and none of their text read.
+    fn grid(&self, table: usize) -> StatedTable {
+        let Some((at, table)) = self
+            .tables
+            .get(table)
+            .and_then(|at| Some((at, self.element(at.element)?)))
+        else {
+            return placed(None, 0, &[]);
+        };
+        let cells: Vec<(usize, &StructElement)> = at
+            .cells
+            .iter()
+            .filter_map(|(row, element)| Some((*row, self.element(*element)?)))
+            .collect();
+        placed(Some(table), at.rows, &cells)
+    }
+}
+
+/// What one cell of a stated table claims on a page.
+struct CellRuns {
+    /// Its place among the table's cells.
+    cell: usize,
+    runs: Vec<ElementRun>,
 }
 
 /// Which of a page's lines each of its characters is on, by the sequence that
@@ -706,87 +911,77 @@ impl Lines {
     }
 }
 
-/// The stated table, its cells placed.
-fn stated(
-    table: &StructElement,
-    rows: &[Vec<&StructElement>],
-    runs: &[Vec<ElementRun>],
-    lines: &Lines,
+/// `table`'s grid: its cells, each with its row, placed, and none of their
+/// text.
+fn placed(
+    table: Option<&StructElement>,
+    rows: usize,
+    elements: &[(usize, &StructElement)],
 ) -> StatedTable {
-    let cell_count: usize = rows.iter().map(Vec::len).sum();
     // A table of `n` cells has at most `n` columns that any cell starts in.
-    let limit = cell_count.max(1);
+    let limit = elements.len().max(1);
     let mut grid = Occupancy::new(limit);
     let mut warnings = Vec::new();
-    let mut cells = Vec::with_capacity(cell_count);
-    let mut widths = vec![0i64; rows.len() + 1];
-    let mut drawn_in_table: Vec<TextChar> = Vec::new();
-    let mut runs = runs.iter();
-    for (row, elements) in rows.iter().enumerate() {
-        let mut cursor = 0usize;
-        for element in elements {
-            let attributes = element.table.as_ref();
-            let span = |value: Option<u32>| value.map_or(1, |v| (v as usize).max(1));
-            let mut row_span = span(attributes.and_then(|a| a.row_span));
-            let mut col_span = span(attributes.and_then(|a| a.col_span));
-            let column = grid.first_free(cursor, row).unwrap_or(limit);
-            let mut fits = true;
-            // Each span against what is left of the table, never added to
-            // where it starts first: a `/RowSpan` of four billion in the
-            // second row overflows a 32-bit `usize`.
-            let rows_left = rows.len().saturating_sub(row);
-            if row_span > rows_left {
-                row_span = rows_left;
-                fits = false;
-            }
-            if column >= limit || col_span > limit - column {
-                col_span = limit.saturating_sub(column).max(1);
-                fits = false;
-            }
-            if column < limit {
-                if grid.max(column, column + col_span) > row {
-                    fits = false;
-                }
-                grid.assign(column, column + col_span, row + row_span);
-            }
-            if !fits {
-                warnings.push(TableWarning::SpanInconsistent { row, column });
-            }
-            // How many columns each row fills, as a difference array over
-            // the rows, so a span costs two entries whatever its height.
-            let filled = i64::try_from(col_span).unwrap_or(i64::MAX);
-            if let Some(start) = widths.get_mut(row) {
-                *start = start.saturating_add(filled);
-            }
-            if let Some(end) = widths.get_mut(row + row_span) {
-                *end = end.saturating_sub(filled);
-            }
-            cursor = column.saturating_add(col_span);
-
-            let nodes = runs.next().map(Vec::as_slice).unwrap_or_default();
-            let text: String = nodes.iter().map(|run| run.node.text.as_str()).collect();
-            let (chars, drawn) = cell_chars(nodes);
-            let quad = enclosing(drawn.iter());
-            drawn_in_table.extend(drawn);
-            cells.push(StatedCell {
-                row,
-                column,
-                row_span: attributes
-                    .and_then(|a| a.row_span)
-                    .map_or(1, |v| (v as usize).max(1)),
-                col_span: attributes
-                    .and_then(|a| a.col_span)
-                    .map_or(1, |v| (v as usize).max(1)),
-                header: element.standard_type == "TH",
-                scope: attributes.and_then(|a| a.scope),
-                headers: attributes.map(|a| a.headers.clone()).unwrap_or_default(),
-                id: element.id.clone(),
-                quad,
-                text,
-                line_starts: lines.starts(&chars),
-                chars,
-            });
+    let mut cells = Vec::with_capacity(elements.len());
+    let mut widths = vec![0i64; rows + 1];
+    let mut cursor = 0usize;
+    let mut last = 0usize;
+    for (row, element) in elements {
+        let row = *row;
+        if row != last {
+            (cursor, last) = (0, row);
         }
+        let attributes = element.table.as_ref();
+        let span = |value: Option<u32>| value.map_or(1, |v| (v as usize).max(1));
+        let mut row_span = span(attributes.and_then(|a| a.row_span));
+        let mut col_span = span(attributes.and_then(|a| a.col_span));
+        let column = grid.first_free(cursor, row).unwrap_or(limit);
+        let mut fits = true;
+        // Each span against what is left of the table, never added to
+        // where it starts first: a `/RowSpan` of four billion in the
+        // second row overflows a 32-bit `usize`.
+        let rows_left = rows.saturating_sub(row);
+        if row_span > rows_left {
+            row_span = rows_left;
+            fits = false;
+        }
+        if column >= limit || col_span > limit - column {
+            col_span = limit.saturating_sub(column).max(1);
+            fits = false;
+        }
+        if column < limit {
+            if grid.max(column, column + col_span) > row {
+                fits = false;
+            }
+            grid.assign(column, column + col_span, row + row_span);
+        }
+        if !fits {
+            warnings.push(TableWarning::SpanInconsistent { row, column });
+        }
+        // How many columns each row fills, as a difference array over
+        // the rows, so a span costs two entries whatever its height.
+        let filled = i64::try_from(col_span).unwrap_or(i64::MAX);
+        if let Some(start) = widths.get_mut(row) {
+            *start = start.saturating_add(filled);
+        }
+        if let Some(end) = widths.get_mut(row + row_span) {
+            *end = end.saturating_sub(filled);
+        }
+        cursor = column.saturating_add(col_span);
+        cells.push(StatedCell {
+            row,
+            column,
+            row_span: span(attributes.and_then(|a| a.row_span)),
+            col_span: span(attributes.and_then(|a| a.col_span)),
+            header: element.standard_type == "TH",
+            scope: attributes.and_then(|a| a.scope),
+            headers: attributes.map(|a| a.headers.clone()).unwrap_or_default(),
+            id: element.id.clone(),
+            text: String::new(),
+            chars: Vec::new(),
+            line_starts: Vec::new(),
+            quad: None,
+        });
     }
     let columns = cells
         .iter()
@@ -794,7 +989,7 @@ fn stated(
         .max()
         .unwrap_or(0);
     let mut width = 0i64;
-    for (row, delta) in widths.iter().take(rows.len()).enumerate() {
+    for (row, delta) in widths.iter().take(rows).enumerate() {
         width = width.saturating_add(*delta);
         let filled = usize::try_from(width).unwrap_or(0);
         if filled != columns {
@@ -806,20 +1001,74 @@ fn stated(
             break;
         }
     }
-    if sparse_grid(rows.len(), columns, cells.len()) {
-        warnings.push(TableWarning::SparseGrid {
-            rows: rows.len(),
-            columns,
-        });
+    if sparse_grid(rows, columns, cells.len()) {
+        warnings.push(TableWarning::SparseGrid { rows, columns });
     }
     StatedTable {
-        element: table.reference,
-        rows: rows.len(),
+        element: table.and_then(|table| table.reference),
+        rows,
         columns,
-        quad: enclosing(drawn_in_table.iter()),
+        quad: None,
         cells,
-        summary: table.table.as_ref().and_then(|a| a.summary.clone()),
+        summary: table
+            .and_then(|table| table.table.as_ref())
+            .and_then(|a| a.summary.clone()),
         warnings,
+    }
+}
+
+impl StatedTable {
+    /// Puts what its cells claim on one page into them, after what they hold
+    /// of the pages before it, and gives the rows of the cells that claim
+    /// text there and the quad enclosing all they draw there.
+    ///
+    /// A cell keeps the quad of the first page it draws on, and the table the
+    /// first of its own.
+    fn write(
+        &mut self,
+        runs: Vec<CellRuns>,
+        lines: &Lines,
+    ) -> (std::ops::Range<usize>, Option<Quad>) {
+        let mut rows = 0..0usize;
+        let mut drawn_in_table: Vec<TextChar> = Vec::new();
+        for CellRuns { cell, runs } in runs {
+            let Some(cell) = self.cells.get_mut(cell) else {
+                continue;
+            };
+            let text: String = runs.iter().map(|run| run.node.text.as_str()).collect();
+            let (chars, drawn) = cell_chars(&runs);
+            if cell.quad.is_none() {
+                cell.quad = enclosing(drawn.iter());
+            }
+            drawn_in_table.extend(drawn);
+            if text.is_empty() {
+                continue;
+            }
+            rows = if rows.is_empty() {
+                cell.row..cell.row + 1
+            } else {
+                rows.start.min(cell.row)..rows.end.max(cell.row + 1)
+            };
+            // Characters that spell the text of one page and not of another
+            // spell the cell's no more.
+            let spelled = cell.text.is_empty() || !cell.chars.is_empty();
+            cell.text.push_str(&text);
+            if spelled && !chars.is_empty() {
+                let from = cell.chars.len();
+                cell.line_starts.extend((from > 0).then_some(from));
+                let starts = lines.starts(&chars);
+                cell.line_starts.extend(starts.iter().map(|at| from + at));
+                cell.chars.extend(chars);
+            } else {
+                cell.chars.clear();
+                cell.line_starts.clear();
+            }
+        }
+        let quad = enclosing(drawn_in_table.iter());
+        if self.quad.is_none() {
+            self.quad = quad;
+        }
+        (rows, quad)
     }
 }
 
@@ -885,19 +1134,72 @@ pub(crate) fn enclosing<'a>(chars: impl Iterator<Item = &'a TextChar>) -> Option
 // Inferred tables: the lattice
 // ---------------------------------------------------------------------------
 
+/// A page's inferred tables, with what joining one to the next page's reads
+/// beside them.
+struct Inference {
+    tables: InferredTables,
+    /// The lines each table stands on, table for table.
+    shapes: Vec<Shape>,
+    /// The page's median text size.
+    em: f64,
+}
+
+/// The lines a table's grid stands on.
+#[derive(Clone, Debug, Default)]
+struct Shape {
+    /// Its columns' edges, left to right: the lines of a ruled table, and where
+    /// the columns of an aligned one start.
+    edges: Vec<f64>,
+    /// The lines of a ruled table's rows, top first; none for an aligned one.
+    rows: Vec<f64>,
+}
+
 /// Infers the tables of an observed page, whose crop box is `frame`: ruled,
-/// then aligned where no ruled table stands.
-pub(crate) fn infer_tables(observed: &Observed, frame: (f64, f64, f64, f64)) -> InferredTables {
-    tables_of(observed, frame, true)
+/// then aligned where no ruled table stands, each saying whether it may
+/// continue overleaf. `stated` says that the page's structure tree states a
+/// table, which the inference is read beside.
+fn infer_tables(observed: &Observed, frame: (f64, f64, f64, f64), stated: bool) -> Inference {
+    let mut read = tables_of(observed, true);
+    if stated {
+        read.tables.warnings.insert(0, TableWarning::TreePresent);
+    }
+    let foot = foot_of(frame, crate::reading_order::MARGIN_BAND);
+    let low = foot_of(frame, TABLE_FOOT);
+    let bounds: Vec<(f64, f64, f64, f64)> = read
+        .tables
+        .tables
+        .iter()
+        .map(|table| table.bounds.bounds())
+        .collect();
+    // Asked of a page some table of which ends low, and of no other.
+    if bounds.iter().all(|table| table.1 > low) {
+        return read;
+    }
+    let lines = observed.text.lines();
+    let marks: Vec<(f64, f64, f64, f64)> = lines
+        .into_iter()
+        .filter(|line| !line.text.trim().is_empty() && line.quad.is_finite())
+        .map(|line| line.quad.bounds())
+        .chain(observed.images.iter().copied())
+        .filter(|mark| mark.3 > foot)
+        .collect();
+    let under = highest_under(&bounds, &marks);
+    let tables = read.tables.tables.iter_mut();
+    for ((table, bounds), under) in tables.zip(&bounds).zip(under) {
+        if bounds.1 <= foot || (bounds.1 <= low && under.is_none()) {
+            table.warnings.push(TableWarning::MayContinue);
+        }
+    }
+    read
 }
 
 /// The ruled tables of an observed page alone — what the reading-order
 /// inference hands off (`crate::reading_order`).
-pub(crate) fn ruled_tables(observed: &Observed, frame: (f64, f64, f64, f64)) -> Vec<InferredTable> {
-    tables_of(observed, frame, false).tables
+pub(crate) fn ruled_tables(observed: &Observed) -> Vec<InferredTable> {
+    tables_of(observed, false).tables.tables
 }
 
-fn tables_of(observed: &Observed, frame: (f64, f64, f64, f64), aligned: bool) -> InferredTables {
+fn tables_of(observed: &Observed, aligned: bool) -> Inference {
     let read = rules_of(observed);
     let mut warnings = read.warnings.clone();
     let page = &observed.text;
@@ -965,8 +1267,7 @@ fn tables_of(observed: &Observed, frame: (f64, f64, f64, f64), aligned: bool) ->
         warnings.push(TableWarning::LatticesCross { lattices: crossing });
     }
     let centres = Centres::of(&flat);
-    let mut tables = Vec::new();
-    let bands = foot_band(frame);
+    let mut tables: Vec<(InferredTable, Shape)> = Vec::new();
     for (at, lattice) in lattices.drain(..).enumerate() {
         if nested.get(at).copied().unwrap_or(false) || crossed.get(at).copied().unwrap_or(false) {
             continue;
@@ -978,17 +1279,18 @@ fn tables_of(observed: &Observed, frame: (f64, f64, f64, f64), aligned: bool) ->
         if refused_inside.get(at).copied().unwrap_or(0) > 0 {
             table.warnings.push(TableWarning::NestedLattice);
         }
-        if lattice.ys.last().is_some_and(|bottom| *bottom <= bands) {
-            table.warnings.push(TableWarning::MayContinue);
-        }
-        tables.push(table);
+        let shape = Shape {
+            edges: lattice.xs,
+            rows: lattice.ys,
+        };
+        tables.push((table, shape));
     }
     // Aligned text where no ruled table stands: the characters whose centres
     // a ruled table's frame holds are found frame by frame through the same
     // sorted centres, not by asking every character about every frame.
     if aligned {
         let mut ruled = vec![false; flat.len()];
-        for table in &tables {
+        for (table, _) in &tables {
             for at in centres.held(table.bounds.bounds()) {
                 if let Some(flag) = ruled.get_mut(at) {
                     *flag = true;
@@ -1003,14 +1305,19 @@ fn tables_of(observed: &Observed, frame: (f64, f64, f64, f64), aligned: bool) ->
         ));
     }
     // Top to bottom, then left to right, as a page is read.
-    crate::sort::by(&mut tables, |a, b| {
+    crate::sort::by(&mut tables, |(a, _), (b, _)| {
         let (ab, bb) = (a.bounds.bounds(), b.bounds.bounds());
         bb.3.total_cmp(&ab.3).then(ab.0.total_cmp(&bb.0))
     });
-    InferredTables {
-        tables,
-        rules: read.rules,
-        warnings,
+    let (tables, shapes) = tables.into_iter().unzip();
+    Inference {
+        tables: InferredTables {
+            tables,
+            rules: read.rules,
+            warnings,
+        },
+        shapes,
+        em,
     }
 }
 
@@ -1127,11 +1434,127 @@ impl Centres {
     }
 }
 
-/// The `y` at or under which a table's last rule sits in the page's foot
-/// band, where a table continued overleaf ends.
-fn foot_band(frame: (f64, f64, f64, f64)) -> f64 {
+/// The `y` that `share` of the page's height lies under, from its foot.
+fn foot_of(frame: (f64, f64, f64, f64), share: f64) -> f64 {
     let (_, y0, _, y1) = frame;
-    y0.min(y1) + (y1 - y0).abs() * crate::reading_order::MARGIN_BAND
+    y0.min(y1) + (y1 - y0).abs() * share
+}
+
+/// For each of `tables`, the top of the highest of `marks` that stands under
+/// it: one whose middle is below the table's foot, and that shares some of its
+/// width. Both are `(x0, y0, x1, y1)`.
+///
+/// The tables are asked from the lowest up and the marks laid down in the same
+/// order, each over the stretch of the page it covers, so a page of many of
+/// both costs a sort and a logarithm each and not their product.
+fn highest_under(
+    tables: &[(f64, f64, f64, f64)],
+    marks: &[(f64, f64, f64, f64)],
+) -> Vec<Option<f64>> {
+    let middle = |mark: &(f64, f64, f64, f64)| (mark.1 + mark.3) / 2.0;
+    let mut rising: Vec<(f64, f64, f64, f64)> = marks
+        .iter()
+        .copied()
+        .filter(|mark| mark.0 < mark.2 && middle(mark).is_finite())
+        .collect();
+    crate::sort::by(&mut rising, |a, b| middle(a).total_cmp(&middle(b)));
+    let mut edges: Vec<f64> = rising.iter().flat_map(|mark| [mark.0, mark.2]).collect();
+    crate::sort::by(&mut edges, f64::total_cmp);
+    edges.dedup();
+    let mut tops = Tops::new(edges.len().saturating_sub(1));
+    let mut order: Vec<usize> = (0..tables.len()).collect();
+    let foot = |at: &usize| tables.get(*at).map_or(0.0, |table| table.1);
+    crate::sort::by(&mut order, |a, b| foot(a).total_cmp(&foot(b)));
+    let mut rising = rising.iter().peekable();
+    let mut out = vec![None; tables.len()];
+    for at in order {
+        let Some(&(x0, y0, x1, _)) = tables.get(at) else {
+            continue;
+        };
+        while let Some(mark) = rising.next_if(|mark| middle(mark) < y0) {
+            let from = edges.partition_point(|edge| *edge < mark.0);
+            let to = edges.partition_point(|edge| *edge < mark.2);
+            tops.raise(from, to, mark.3);
+        }
+        let from = edges.partition_point(|edge| *edge <= x0).saturating_sub(1);
+        let to = edges.partition_point(|edge| *edge < x1);
+        if let Some(slot) = out.get_mut(at) {
+            *slot = tops.highest(from, to);
+        }
+    }
+    out
+}
+
+/// The highest top laid over each stretch of an axis: a segment tree whose
+/// every node keeps the highest laid over the whole of it and the highest laid
+/// anywhere in it, so laying one down and asking for the highest over a range
+/// are each a logarithm in the stretches.
+struct Tops {
+    n: usize,
+    whole: Vec<f64>,
+    any: Vec<f64>,
+}
+
+impl Tops {
+    fn new(n: usize) -> Tops {
+        let size = 4 * n.max(1);
+        Tops {
+            n: n.max(1),
+            whole: vec![f64::NEG_INFINITY; size],
+            any: vec![f64::NEG_INFINITY; size],
+        }
+    }
+
+    /// Lays `top` over the stretches `lo..hi`.
+    fn raise(&mut self, lo: usize, hi: usize, top: f64) {
+        self.raise_in(1, (0, self.n), (lo, hi), top);
+    }
+
+    fn raise_in(
+        &mut self,
+        node: usize,
+        (from, to): (usize, usize),
+        span: (usize, usize),
+        top: f64,
+    ) {
+        let (lo, hi) = span;
+        if hi <= from || to <= lo {
+            return;
+        }
+        if let Some(any) = self.any.get_mut(node) {
+            *any = any.max(top);
+        }
+        if lo <= from && to <= hi {
+            if let Some(whole) = self.whole.get_mut(node) {
+                *whole = whole.max(top);
+            }
+            return;
+        }
+        let mid = from + (to - from) / 2;
+        self.raise_in(2 * node, (from, mid), span, top);
+        self.raise_in(2 * node + 1, (mid, to), span, top);
+    }
+
+    /// The highest top over any of the stretches `lo..hi`, where one is laid.
+    fn highest(&self, lo: usize, hi: usize) -> Option<f64> {
+        let top = self.highest_in(1, (0, self.n), (lo, hi));
+        (top > f64::NEG_INFINITY).then_some(top)
+    }
+
+    fn highest_in(&self, node: usize, (from, to): (usize, usize), span: (usize, usize)) -> f64 {
+        let (lo, hi) = span;
+        let at = |values: &[f64]| values.get(node).copied().unwrap_or(f64::NEG_INFINITY);
+        if hi <= from || to <= lo {
+            return f64::NEG_INFINITY;
+        }
+        if lo <= from && to <= hi {
+            return at(&self.any);
+        }
+        let mid = from + (to - from) / 2;
+        at(&self.whole)
+            .max(self.highest_in(2 * node, (from, mid), span))
+            .max(self.highest_in(2 * node + 1, (mid, to), span))
+    }
 }
 
 /// The median size of `chars`, or `None` for none.
@@ -1566,6 +1989,7 @@ impl Lattice {
             rows,
             columns,
             cells: out,
+            right_to_left,
             bounds: rect(x0, y0, x1, y1),
             evidence: TableEvidence::Ruled,
             header,
@@ -1754,7 +2178,7 @@ fn infer_aligned(
     flat: &[&TextChar],
     line_of: &[LineOf],
     em: f64,
-) -> Vec<InferredTable> {
+) -> Vec<(InferredTable, Shape)> {
     // Rows: fragments by baseline, top first.
     let mut fragments = fragments;
     crate::sort::by(&mut fragments, |a, b| {
@@ -1811,7 +2235,7 @@ fn aligned_table(
     flat: &[&TextChar],
     line_of: &[LineOf],
     em: f64,
-) -> Option<InferredTable> {
+) -> Option<(InferredTable, Shape)> {
     let total: usize = run.iter().flatten().map(|f| f.chars.len()).sum();
     let rtl_chars: usize = run
         .iter()
@@ -1957,10 +2381,11 @@ fn aligned_table(
             });
         }
     }
-    Some(InferredTable {
+    let table = InferredTable {
         rows,
         columns,
         cells,
+        right_to_left,
         bounds: rect(left, low, right, high),
         evidence: TableEvidence::Aligned,
         header: if rows < 2 {
@@ -1970,7 +2395,12 @@ fn aligned_table(
         },
         permutation,
         warnings: vec![TableWarning::NoRules],
-    })
+    };
+    let shape = Shape {
+        edges: bounds_x,
+        rows: Vec::new(),
+    };
+    Some((table, shape))
 }
 
 /// For each column of a table, the first row at which it is free again — a
@@ -2101,7 +2531,7 @@ impl Occupancy {
 
 #[cfg(test)]
 mod tests {
-    use super::{Centres, Occupancy};
+    use super::{highest_under, Centres, Occupancy};
 
     /// What a frame holds, by the sorted centres, against asking every
     /// character: points on a coarse grid so that edges are hit exactly, a
@@ -2144,6 +2574,48 @@ mod tests {
             expect.sort_unstable();
             got.sort_unstable();
             assert_eq!(got, expect, "{frame:?}");
+        }
+    }
+
+    /// What stands under a table, by the sweep, against asking every mark: on
+    /// a coarse grid, so that edges and feet are hit exactly, with marks of no
+    /// width and one of no height there is, which stand under nothing.
+    #[test]
+    fn what_stands_under_a_table_is_what_asking_every_mark_says() {
+        let mut state = 5u64;
+        let mut next = |modulo: u64| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (state >> 33) % modulo
+        };
+        let mut boxes = |count: usize, wide: u64, least: u64| -> Vec<(f64, f64, f64, f64)> {
+            (0..count)
+                .map(|_| {
+                    let (x, y) = (next(40) as f64, next(40) as f64);
+                    (
+                        x,
+                        y,
+                        x + (least + next(wide)) as f64,
+                        y + 1.0 + next(6) as f64,
+                    )
+                })
+                .collect()
+        };
+        for count in [0, 1, 3, 40, 200] {
+            let mut marks = boxes(count, 9, 0);
+            marks.push((0.0, f64::NAN, 60.0, 1.0));
+            let tables = boxes(60, 20, 1);
+            let expect: Vec<Option<f64>> = tables
+                .iter()
+                .map(|(x0, y0, x1, _)| {
+                    let under = marks
+                        .iter()
+                        .filter(|(a, b, c, d)| a < c && (b + d) / 2.0 < *y0 && a < x1 && c > x0);
+                    under.map(|mark| mark.3).max_by(f64::total_cmp)
+                })
+                .collect();
+            assert_eq!(highest_under(&tables, &marks), expect, "{count} marks");
         }
     }
 

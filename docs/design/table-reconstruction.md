@@ -20,9 +20,10 @@ and HTML (row FT-32).
   enclosing quad — a reader of what the producer said, and the half of this
   design that needs no inference. `Inferred` returns `InferredTable`s.
 - **`InferredTable`**: rows and columns as counts, cells as `{ row, col,
-  row_span, col_span, chars, quad, header: HeaderEvidence }`, the table's
-  bounds, the **evidence** it was built on (`Ruled`, `Aligned`), the
-  permutation of its characters from stream order, and `TableWarning`s.
+  row_span, col_span, chars, quad, header: HeaderEvidence }`, the direction its
+  columns are counted in, the table's bounds, the **evidence** it was built on
+  (`Ruled`, `Aligned`), the permutation of its characters from stream order, and
+  `TableWarning`s.
 - **Ruled tables first**: rules from stroked lines and thin filled
   rectangles, merged into a lattice, cells as the rectangles the lattice
   bounds, spans where an interior rule is missing, text assigned by quad.
@@ -248,29 +249,41 @@ rows and columns.
 
 ### Tables across pages
 
-*FT-32.5.* `Document::tables(pages, &TableOptions)` reads a range of pages in
-order and hands out a `TablePage` for each: the page's index, the tables that
-begin on it and its warnings, once each of those tables is known to have ended.
-A `DocumentTable` is a grid, `TableGrid::Stated` or `TableGrid::Inferred` as
-`Page::tables` answers for the page it begins on, its place among that page's
-tables, and its `parts`: for each page it lies on, the rows it gives the grid
-and its rectangle there.
+`Document::tables(pages, &TableOptions)` (`tables/across.rs`) reads a range of
+pages in order and hands out a `TablePage` for each: the page's index, the
+tables that begin on it and its warnings, once each of those tables is known to
+have ended. A `DocumentTable` is a grid, `TableGrid::Stated` or
+`TableGrid::Inferred` as `Page::tables` answers for the page it begins on, its
+place among that page's tables, and its `parts`: for each page it lies on, the
+rows it gives the grid and its rectangle there. A table that goes on past the
+end of the range is cut there.
 
-**Which tables may go on.** `TableWarning::MayContinue` marks a table whose last
-rule, or an aligned one's last line, lies in the page's foot band
-(`MARGIN_BAND`), and one that ends in the lowest quarter of the page
-(`TABLE_FOOT`) with nothing under it but what lies in that band, since many a
-page's body ends above the band. It says *may*: a table that is whole ends there
-too, and the next page decides.
+**Which tables may go on.** One that ends in the lowest quarter of its page
+(`TABLE_FOOT`), since many a page's body ends above its foot band. A page's own
+table says so with `TableWarning::MayContinue`: its last rule, or an aligned
+one's last line, lies in the foot band (`MARGIN_BAND`), or it ends above the
+band with no line and no image under it, across any of its width, but in that
+band. It says *may*: a table that is whole ends there too, and the next page
+decides.
 
-**What the next page must show.** A table `A` that may go on takes a table `B`
-of the next page as its next part where every one of these holds:
+**What the next page must show.** A table `A` of one page takes a table `B` of
+the next as its next part where every one of these holds:
 
-- **`B` opens the page.** Each line of the page whose middle is above `B`'s top
-  lies in the head band or is furniture: it stands on `A`'s page as well, at the
-  same height and with the same text, digits aside. So a running head, a page
-  number and a header block ruled as a table of its own stand between the two
-  and part nothing, and a heading, a caption or a paragraph does.
+- **`A` ends its page.** Nothing stands under it but furniture and what lies in
+  the foot band; or, where `B` repeats its header, but a line within a line and
+  a half of it as well (`CAPTION_EMS`), "Continued on the next page".
+- **`B` opens the page.** No table lies above it, and every line and image whose
+  middle is above its top is one of three things. It is furniture. Or it is a
+  line over `A` again: it begins with the whole of a line that stands above `A`
+  on its page, or with that line's label, its words as far as its first number —
+  ending there or with a word, digits and all — as "Table 3 (continued)" is
+  "Table 3. Goods by weight" again. Or it is a head of the page's own: in the
+  head band, more than `CAPTION_EMS` above `B`, with no other line in its place
+  on `A`'s page, at the same height with an edge or a centre in common, since a
+  title set where the last page's was and reading otherwise heads another
+  thing. So a running head, a page number and a header block ruled as a table of
+  its own stand between the two and part nothing, and a heading, a caption or a
+  paragraph does.
 - **The same columns.** Both are ruled, or both aligned; both are counted in the
   same direction; and they have as many columns, each edge as far from the
   table's first to within half an em (`LATTICE_MERGE_EMS`), for an aligned table
@@ -279,17 +292,26 @@ of the next page as its next part where every one of these holds:
 - **No header of its own.** `B` repeats `A`'s first rows, or nothing sets its
   first row apart. A first row that is shaded, or has the heavier rule under it,
   and that does not repeat `A`'s is another table's header — but for the shading
-  of a table whose rows are striped, in `A` or in `B`.
+  of a table whose rows are striped, in `A`'s last part or in `B`: one whose
+  rows under the first go from shaded to bare, or back, twice or more.
 - **A reason to have broken.** `B` repeats `A`'s header, or `A` ended for want
-  of room: between `A`'s last line and the lowest line of the body on `A`'s page
-  or on one beside it, furniture aside, there is less than `B`'s first row's
-  height.
+  of room: there is less under it than `B`'s first row is tall, down to what
+  stands under it on its own page, a footnote, or else to where the body of a
+  page ends, the lowest of `A`'s page and the two beside it.
 
-Neither table is furniture itself: one whose every line stands on the other's
-page, at the same height and reading the same, is a page's header or footer
-block and joins nothing. A `B` that may go on is then an `A` for the page after,
-so a table runs over as many pages as it needs. Where several tables of a page
-may go on, set side by side, each takes the first table left that fits it.
+A `B` that may go on is then an `A` for the page after, so a table runs over as
+many pages as it needs. Where several tables of a page may go on, set side by
+side, each takes the first table left that fits it.
+
+**Furniture** is the pages' and not the page's: a line that stands on the page
+beside as well, at the same height to within half an em, reading the same but
+for its digits, a run of them for a run of any length, and a page number alone
+in either numbering; an image of the same size at the same height; and a table
+whose every line is such, all but one of them to the digit, as a header block's
+are and a table of figures' are not. Such a table joins nothing. A line in the
+foot band more than `CAPTION_EMS` under all above it is the page's foot, and
+where the body ends is above it, whether or not another page has it: a first
+page often has none.
 
 **The repeated header.** The rows of `B` that repeat `A`'s are its leading rows
 that match `A`'s leading rows cell for cell, in place, spans and text with white
@@ -303,20 +325,33 @@ repeated rows is a second copy of the table, and is not joined.
 warnings are both tables', a row named in `B`'s counted in the joined grid, and
 `MayContinue` stays only where the last part has it. The cells keep their
 rectangles and the permutation its positions, each on the page of its part, and
-the joined table's `bounds` are the first part's.
+the joined table's `bounds` are the first part's. The header evidence is the
+first part's, or where that is one row alone, which has none, the second's.
 
 **A stated table** over several pages is one element of the tree, and
 `Page::stated_tables` gives its whole grid on each, with the text it claims
 there. `Document::tables` gives it once: the parts of one element on consecutive
-pages are one table, each cell's text and characters its parts' in page order.
+pages are one table, each cell's text and characters its parts' in page order, a
+further line where a page begins, and its rectangle the first page's. With
+`TableOptions::hide_structure` every table is inferred, as
+`Page::inferred_tables` has them.
 
 **What it does not join.** A table whose parts differ in their columns, as one
 does whose rows on a page are all merged across a column line; one with a page
-between its parts that shows none of it; and a row span the break cut, whose
-rest is a cell of its own. Two tables a producer set as one — the same columns,
-the first ended for want of room, the second at the head of its page with
-nothing said between them and no header set apart — are joined, and `parts`
-says where.
+between its parts that shows none of it; one whose second part stands under a
+line of its own that begins with nothing over the first, "Continued from the
+last page" alone; and a row span the break cut, whose rest is a cell of its own.
+Two tables a producer set as one — the same columns, the first ended for want of
+room, the second at the head of its page with nothing said between them and no
+header set apart — are joined, and `parts` says where; so are two whose header
+is the same and whose titles differ in their digits alone.
+
+**What a turn costs** is the text and the tables of the pages beside it, times a
+logarithm: lines are matched by a sorted sweep and down a tree of letters, and
+what stands under a table is asked of a segment tree. A table's shading and its
+first rows are read once a turn, so trying one table against another compares
+numbers alone, a pair of them for every pair of tables at the most, which the
+rule cap bounds as it bounds the lattices' own.
 
 ### Exports
 
@@ -522,11 +557,11 @@ and the scores are over what producers said, which is the honest sentence.
 6. The surface: `tpdf text --tables`, the reading-order handoff
    (`TableSuspected` there, `TreePresent` here). Exit: every `TableWarning`
    variant reached by a fixture.
-7. **FT-32.2, CSV and Markdown.** Exit: `table_export.rs` (new)
+7. CSV and Markdown. Exit: `table_export.rs`
    `csv_and_markdown_read_back_to_the_grid`: each format, re-read by a parser in
    the test, gives the grid's rows, columns and cell text, quotes, commas, pipes
    and newlines in cells included.
-8. **FT-32.5, tables across pages.** Exit: `tables.rs`
+8. Tables across pages. Exit: `tables.rs`
    `a_two_page_table_joins_as_its_tagged_twin`: a table split over two pages,
    with a repeated header and without, is one grid equal to the stated `Table`
    its tagged twin carries; two unrelated tables on consecutive pages stay

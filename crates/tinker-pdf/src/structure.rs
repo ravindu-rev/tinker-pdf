@@ -474,6 +474,13 @@ impl StructureTree {
         count(&self.kids, &|kid| matches!(kid, StructKid::Object(_)))
     }
 
+    /// The page a content reference that names none is on, itself or through
+    /// an ancestor's `/Pg`: the only page of a one-page document, and none of
+    /// a longer one's.
+    pub(crate) fn unpaged(&self) -> Option<u32> {
+        (self.page_count <= 1).then_some(0)
+    }
+
     /// Every element in the tree, depth-first — which 14.8 makes reading
     /// order.
     #[must_use]

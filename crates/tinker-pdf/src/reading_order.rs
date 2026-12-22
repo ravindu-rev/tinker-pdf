@@ -1309,7 +1309,7 @@ impl Batch {
         let frame = page.crop_box();
         // Tables first, then order: the ruled tables' characters, by the same
         // one interpretation, in each table's order.
-        let tables: Vec<Held> = crate::tables::ruled_tables(&observed, frame)
+        let tables: Vec<Held> = crate::tables::ruled_tables(&observed)
             .iter()
             .map(Held::of)
             .collect();
@@ -3008,7 +3008,7 @@ fn margin_roles(here: &[MarginLine], neighbours: &[(i64, &Margins)], em: f64) ->
 /// coordinate that is not finite is within reach of nothing, as
 /// `(a - b).abs() <= reach` says of it, and nothing is within a reach that is
 /// not a number.
-fn within_reach<K: Ord + Copy>(
+pub(crate) fn within_reach<K: Ord + Copy>(
     mut queries: Vec<(K, f64, f64, usize)>,
     mut points: Vec<(K, f64, f64)>,
     (reach_m, reach_x): (f64, f64),
@@ -3080,7 +3080,7 @@ fn ordered(value: f64) -> u64 {
 /// The value of `text` when it is a page number and nothing else: decimal
 /// digits, or a roman numeral in one case, with any of `-–—|()[]` and white
 /// space around it.
-fn numeral(text: &str) -> Option<i64> {
+pub(crate) fn numeral(text: &str) -> Option<i64> {
     let core =
         text.trim_matches(|c: char| c.is_whitespace() || "-\u{2013}\u{2014}|()[].".contains(c));
     if core.is_empty() || core.chars().count() > 9 {

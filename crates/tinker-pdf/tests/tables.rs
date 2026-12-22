@@ -18,8 +18,9 @@ mod written_support;
 use epub_support::book::styled_book;
 use tinker_pdf::tables::MAX_TABLE_RULES;
 use tinker_pdf::{
-    Document, HeaderEvidence, InferredTable, PageTables, StatedTable, TableAttributes,
-    TableEvidence, TableOptions, TableRule, TableRules, TableScope, TableSource, TableWarning, Tag,
+    Document, DocumentTable, HeaderEvidence, InferredTable, PageTables, StatedTable,
+    TableAttributes, TableEvidence, TableGrid, TableOptions, TablePage, TableRule, TableRules,
+    TableScope, TableSource, TableWarning, Tag,
 };
 use tinker_pdf_cos::build::{DocumentBuilder, FormXObject};
 
@@ -1996,6 +1997,785 @@ fn columns_aligned_with_spaces_are_found() {
             "5", "0.10"
         ]
     );
+}
+
+// ---- tables across pages ----------------------------------------------------------
+
+/// A page to lay out: its lines of text, each where it stands and at ten
+/// points, and its ruled grids.
+#[derive(Clone, Default)]
+struct Leaf {
+    lines: Vec<(f64, f64, &'static str)>,
+    grids: Vec<Ruled>,
+}
+
+/// A grid ruled a cell at a time.
+#[derive(Clone)]
+struct Ruled {
+    /// Where its column lines stand, and its top, and how tall its rows are.
+    xs: Vec<f64>,
+    top: f64,
+    height: f64,
+    /// Each row's cells: `<` is covered by the cell to its left, and `^` by
+    /// the one above it.
+    rows: Vec<Vec<String>>,
+    /// The rows a grey fill lies under.
+    shaded: Vec<usize>,
+    /// How heavy a rule lies under the first row, where one does.
+    ruled_off: Option<f64>,
+}
+
+/// Where a cell of a [`Ruled`] grid starts, how far it spans, and its text.
+type Slot = (usize, usize, usize, usize, String);
+
+/// A row of a [`Ruled`] grid.
+fn row(cells: &[&str]) -> Vec<String> {
+    cells.iter().map(ToString::to_string).collect()
+}
+
+impl Ruled {
+    fn new(top: f64, rows: &[[&str; 3]]) -> Ruled {
+        Ruled {
+            xs: vec![72.0, 222.0, 322.0, 472.0],
+            top,
+            height: 20.0,
+            rows: rows.iter().map(|cells| row(cells)).collect(),
+            shaded: Vec::new(),
+            ruled_off: None,
+        }
+    }
+
+    fn cells(&self) -> Vec<Slot> {
+        let marked = |row: usize, column: usize, mark: &str| {
+            let cell = self.rows.get(row).and_then(|row| row.get(column));
+            cell.is_some_and(|cell| cell == mark)
+        };
+        let mut out = Vec::new();
+        for (row, cells) in self.rows.iter().enumerate() {
+            for (column, text) in cells.iter().enumerate() {
+                if matches!(text.as_str(), "<" | "^") {
+                    continue;
+                }
+                let wide = (column + 1..).take_while(|c| marked(row, *c, "<"));
+                let tall = (row + 1..).take_while(|r| marked(*r, column, "^"));
+                out.push((
+                    row,
+                    column,
+                    tall.count() + 1,
+                    wide.count() + 1,
+                    text.clone(),
+                ));
+            }
+        }
+        out
+    }
+
+    /// The content that rules it, and shades it.
+    fn ink(&self) -> String {
+        let mut out = String::from("0.85 g\n");
+        let y = |row: usize| self.top - row as f64 * self.height;
+        let (left, right) = (self.xs[0], self.xs[self.xs.len() - 1]);
+        for row in &self.shaded {
+            out.push_str(&format!(
+                "{left} {} {} {} re f\n",
+                y(row + 1),
+                right - left,
+                self.height
+            ));
+        }
+        out.push_str("0 g 0.5 w\n");
+        for (row, column, tall, wide, _) in self.cells() {
+            let (x0, x1) = (self.xs[column], self.xs[column + wide]);
+            let (y0, y1) = (y(row + tall), y(row));
+            out.push_str(&format!("{x0} {y0} {} {} re S\n", x1 - x0, y1 - y0));
+        }
+        if let Some(weight) = self.ruled_off {
+            out.push_str(&format!(
+                "{weight} w {left} {} m {right} {} l S\n",
+                y(1),
+                y(1)
+            ));
+        }
+        out
+    }
+
+    /// Where a cell's text stands.
+    fn place(&self, cell: &Slot) -> (f64, f64) {
+        (
+            self.xs[cell.1] + 4.0,
+            self.top - cell.0 as f64 * self.height - 14.0,
+        )
+    }
+}
+
+/// The document `leaves` are the pages of. With `twin` the grids are one
+/// tagged `Table`, whose elements run on from page to page, and the first row
+/// of each part after the first is an artifact where it repeats the header.
+fn laid(label: &str, leaves: &[Leaf], twin: bool) -> Document {
+    let mut builder = DocumentBuilder::new();
+    builder.add_base_font(b"F1", b"Helvetica");
+    let mut before = 0usize;
+    let header = leaves
+        .first()
+        .and_then(|leaf| leaf.grids.first())
+        .map(|grid| grid.rows[0].clone());
+    for (page_at, leaf) in leaves.iter().enumerate() {
+        builder.add_page(612.0, 792.0, |page| {
+            for grid in &leaf.grids {
+                page.raw(grid.ink().as_bytes());
+            }
+            for (x, y, text) in &leaf.lines {
+                page.text(b"F1", 10.0, *x, *y, text);
+            }
+            for grid in &leaf.grids {
+                let repeats =
+                    usize::from(twin && page_at > 0 && grid.rows.first() == header.as_ref());
+                for cell in grid.cells() {
+                    let (x, y) = grid.place(&cell);
+                    let (row, column, tall, wide, text) = cell;
+                    if !twin {
+                        page.text(b"F1", 10.0, x, y, &text);
+                    } else if row < repeats {
+                        let drawn =
+                            format!("/Artifact BMC BT /F1 10 Tf {x} {y} Td ({text}) Tj ET EMC\n");
+                        page.raw(drawn.as_bytes());
+                    } else {
+                        let row = (before + row - repeats) as u64;
+                        let mut attributes = TableAttributes::default();
+                        attributes.row_span = (tall > 1).then_some(tall as u32);
+                        attributes.col_span = (wide > 1).then_some(wide as u32);
+                        let place = 1_000 + row * 10 + column as u64;
+                        let mut tag = Tag::new(b"TD").keyed(place, column as u64);
+                        if !attributes.is_empty() {
+                            tag = tag.table(attributes);
+                        }
+                        page.tagged_with(&Tag::new(b"Table").keyed(1, 1), |page| {
+                            page.tagged_with(&Tag::new(b"TR").keyed(10 + row, row), |page| {
+                                page.tagged_with(&tag, |page| {
+                                    page.text(b"F1", 10.0, x, y, &text);
+                                });
+                            });
+                        });
+                    }
+                }
+                before += grid.rows.len() - repeats;
+            }
+        });
+    }
+    open(built(label, builder))
+}
+
+/// A table's grid as a fixture has it, whoever read it.
+fn slots(grid: &TableGrid) -> (usize, usize, Vec<Slot>) {
+    match grid {
+        TableGrid::Stated(table) => {
+            let cells = table.cells.iter();
+            let cells = cells.map(|c| (c.row, c.column, c.row_span, c.col_span, c.plain_text()));
+            (table.rows, table.columns, cells.collect())
+        }
+        TableGrid::Inferred(table) => {
+            let cells = table.cells.iter();
+            let cells = cells.map(|c| (c.row, c.column, c.row_span, c.col_span, c.plain_text()));
+            (table.rows, table.columns, cells.collect())
+        }
+    }
+}
+
+/// The inferred grid of a document's table.
+fn inferred_grid(table: &DocumentTable) -> &InferredTable {
+    match &table.grid {
+        TableGrid::Inferred(grid) => grid,
+        TableGrid::Stated(_) => panic!("a stated table"),
+    }
+}
+
+/// The document's tables, page by page, each table by its first page.
+fn across(doc: &Document, options: &TableOptions) -> Vec<(u32, DocumentTable)> {
+    let pages: Vec<TablePage> = doc.tables(0..doc.page_count(), options).collect();
+    let indices: Vec<u32> = pages.iter().map(|page| page.index).collect();
+    assert_eq!(
+        indices,
+        (0..doc.page_count()).collect::<Vec<_>>(),
+        "each page once, in order"
+    );
+    let tables = |page: TablePage| {
+        page.tables
+            .into_iter()
+            .map(move |table| (page.index, table))
+    };
+    pages.into_iter().flat_map(tables).collect()
+}
+
+/// Fills a page with prose from `top` down to eighty points from its foot.
+fn fill(leaf: &mut Leaf, top: f64) {
+    let lines = (0..).map(|line| top - f64::from(line) * 14.0);
+    let prose = lines.take_while(|y| *y >= 80.0);
+    leaf.lines
+        .extend(prose.map(|y| (72.0, y, "What is said of the goods, line after line.")));
+}
+
+/// How many pages each table of `leaves` lies on.
+fn lengths(label: &str, leaves: &[Leaf]) -> Vec<usize> {
+    let doc = laid(label, leaves, false);
+    let tables = across(&doc, &TableOptions::default());
+    tables.iter().map(|(_, table)| table.parts.len()).collect()
+}
+
+const HEADER: [&str; 3] = ["Item", "Weight", "Price"];
+
+/// The rows of the table the fixtures cut, two of its cells spanning.
+const GOODS: [[&str; 3]; 14] = [
+    ["Apple", "150", "1.20"],
+    ["Apricot", "35", "0.40"],
+    ["Banana", "120", "0.80"],
+    ["Cherry", "5", "0.10"],
+    ["^", "6", "0.12"],
+    ["Currant", "1", "0.02"],
+    ["Date", "8", "0.15"],
+    ["Fig", "50", "0.60"],
+    ["Grape", "4", "0.05"],
+    ["Lemon and lime", "<", "0.90"],
+    ["Mango", "200", "1.75"],
+    ["Orange", "130", "0.70"],
+    ["Peach", "150", "1.10"],
+    ["Quince", "90", "1.30"],
+];
+
+/// The goods over two pages: a header and nine rows under a paragraph, the
+/// last rule eighty points from the foot of the page, and the five left at the
+/// head of the next, under the header again where `repeated` says so.
+fn cut(repeated: bool) -> [Leaf; 2] {
+    let mut first = vec![HEADER];
+    first.extend(GOODS.iter().take(9));
+    let mut second = Vec::new();
+    if repeated {
+        second.push(HEADER);
+    }
+    second.extend(GOODS.iter().skip(9));
+    [
+        Leaf {
+            lines: vec![
+                (
+                    72.0,
+                    700.0,
+                    "The goods of the season, with what each weighs and costs.",
+                ),
+                (72.0, 300.0, "Table 3. Goods by weight"),
+            ],
+            grids: vec![Ruled::new(280.0, &first)],
+        },
+        Leaf {
+            lines: vec![(72.0, 400.0, "Prices are for one of each.")],
+            grids: vec![Ruled::new(720.0, &second)],
+        },
+    ]
+}
+
+/// **A table a page break cut is one, as its tagged twin states it.** Fourteen
+/// rows under a header, nine on the first page and five on the next, with a
+/// span on each: read from the ruling, the two parts are one grid of fifteen
+/// rows equal to the `Table` element the twin carries over both pages, and to
+/// what is inferred over the twin with its tree hidden. Where the header is
+/// repeated on the second page it is left out of the grid and kept in the
+/// part.
+#[test]
+fn a_two_page_table_joins_as_its_tagged_twin() {
+    for repeated in [false, true] {
+        let leaves = cut(repeated);
+        let twin = laid("a table over two pages, tagged", &leaves, true);
+        let stated = across(&twin, &TableOptions::default());
+        assert_eq!(stated.len(), 1, "one element, one table");
+        let (begins, stated) = &stated[0];
+        assert_eq!((*begins, stated.index), (0, 0));
+        assert!(matches!(stated.grid, TableGrid::Stated(_)));
+        let whole = slots(&stated.grid);
+        let mut rows = vec![HEADER];
+        rows.extend(GOODS);
+        assert_eq!(whole, (15, 3, Ruled::new(0.0, &rows).cells()));
+        let parts = |table: &DocumentTable| -> Vec<(u32, std::ops::Range<usize>, usize)> {
+            let parts = table.parts.iter();
+            parts
+                .map(|part| (part.page, part.rows.clone(), part.repeated.len()))
+                .collect()
+        };
+        assert_eq!(parts(stated), [(0, 0..10, 0), (1, 10..15, 0)]);
+        assert_eq!(stated.pages(), 0..2);
+
+        let plain = laid("a table over two pages", &leaves, false);
+        for (doc, options) in [(&plain, TableOptions::default()), (&twin, hidden())] {
+            let tables = across(doc, &options);
+            assert_eq!(tables.len(), 1, "repeated {repeated}");
+            let (begins, table) = &tables[0];
+            assert_eq!((*begins, table.index), (0, 0));
+            assert_eq!(slots(&table.grid), whole, "repeated {repeated}");
+            let dropped = if repeated { 3 } else { 0 };
+            assert_eq!(parts(table), [(0, 0..10, 0), (1, 10..15, dropped)]);
+            let grid = inferred_grid(table);
+            assert_eq!(grid.warnings, [], "it ends on the second page");
+
+            // Each part is the table its own page has, and the permutation its
+            // positions there, the repeated cells' aside.
+            let alone = |index: u32| doc.page(index).expect("a page").inferred_tables(&options);
+            let (first, second) = (&alone(0).tables[0], &alone(1).tables[0]);
+            assert!(first.warnings.contains(&TableWarning::MayContinue));
+            assert!(!second.warnings.contains(&TableWarning::MayContinue));
+            assert_eq!(grid.bounds.bounds(), first.bounds.bounds());
+            let bounds: Vec<_> = table
+                .parts
+                .iter()
+                .map(|part| part.bounds.map(|b| b.bounds()))
+                .collect();
+            assert_eq!(
+                bounds,
+                [Some(first.bounds.bounds()), Some(second.bounds.bounds())]
+            );
+            let left_out: usize = table.parts[1]
+                .repeated
+                .iter()
+                .map(|cell| cell.chars.len())
+                .sum();
+            let texts: Vec<&str> = table.parts[1]
+                .repeated
+                .iter()
+                .map(|cell| cell.text.as_str())
+                .collect();
+            assert_eq!(
+                texts,
+                if repeated {
+                    HEADER.to_vec()
+                } else {
+                    Vec::new()
+                }
+            );
+            let mut permutation = first.permutation.clone();
+            permutation.extend(&second.permutation[left_out..]);
+            assert_eq!(grid.permutation, permutation);
+            let chars: usize = grid.cells.iter().map(|cell| cell.chars.len()).sum();
+            assert_eq!(chars, grid.permutation.len());
+        }
+    }
+}
+
+/// **Two tables on consecutive pages are two.** The goods' table and another
+/// at the head of the next page: with a heading or a caption between them,
+/// other columns, a header of its own the ink sets apart, room left for its
+/// first row under the first, or text under the first; and a page a thing,
+/// each with the same header under a title of its own, set where the last
+/// page's was.
+#[test]
+fn unrelated_tables_on_consecutive_pages_stay_apart() {
+    let joined = [cut(false), cut(true)];
+    for leaves in &joined {
+        assert_eq!(lengths("two parts of a table", leaves), [2]);
+    }
+    type Change = fn(&mut [Leaf; 2]);
+    let changes: [(&str, bool, Change); 13] = [
+        ("a heading over the second", false, |leaves| {
+            leaves[1].grids[0].top = 660.0;
+            leaves[1].lines.push((72.0, 672.0, "Other goods"));
+        }),
+        (
+            "a caption over the second, in the head band",
+            true,
+            |leaves| {
+                leaves[1]
+                    .lines
+                    .push((72.0, 726.0, "Table 4. Goods by price"));
+            },
+        ),
+        ("a column of another width", false, |leaves| {
+            leaves[1].grids[0].xs = vec![72.0, 192.0, 322.0, 472.0];
+        }),
+        ("one column fewer", false, |leaves| {
+            let grid = &mut leaves[1].grids[0];
+            grid.xs = vec![72.0, 222.0, 472.0];
+            grid.rows = vec![row(&["Pear", "110"]), row(&["Plum", "40"])];
+        }),
+        ("a shaded header of its own", false, |leaves| {
+            let grid = &mut leaves[1].grids[0];
+            grid.rows[0] = row(&["Buyer", "Bought", "Paid"]);
+            grid.shaded = vec![0];
+        }),
+        ("a header of its own over a heavy rule", false, |leaves| {
+            let grid = &mut leaves[1].grids[0];
+            grid.rows[0] = row(&["Buyer", "Bought", "Paid"]);
+            grid.ruled_off = Some(1.5);
+        }),
+        // The second page's text runs to its foot, four rows under where the
+        // first page's table ends.
+        ("room for the row under the first", false, |leaves| {
+            leaves[0].grids[0].top = 360.0;
+            fill(&mut leaves[1], 380.0);
+        }),
+        (
+            "a line under the first, and no header repeated",
+            false,
+            |leaves| {
+                leaves[0].grids[0].top = 344.0;
+                leaves[0].lines.push((72.0, 132.0, "Total: 854 grams"));
+            },
+        ),
+        ("a paragraph under the first", true, |leaves| {
+            leaves[0].grids[0].top = 360.0;
+            leaves[0]
+                .lines
+                .push((72.0, 130.0, "That is the whole of them."));
+        }),
+        ("the header and nothing else", true, |leaves| {
+            leaves[1].grids[0].rows.truncate(1);
+        }),
+        ("another title in the same place", true, |leaves| {
+            leaves[0].lines.push((72.0, 760.0, "Goods sold by Ada"));
+            leaves[1].lines.push((72.0, 760.0, "Goods sold by Grace"));
+        }),
+        ("the same table again", true, |leaves| {
+            leaves[1].grids[0].rows = leaves[0].grids[0].rows.clone();
+        }),
+        ("a table between them", false, |leaves| {
+            let over = Ruled {
+                xs: vec![72.0, 272.0, 472.0],
+                rows: vec![row(&["Season", "Autumn"])],
+                ..Ruled::new(740.0, &[])
+            };
+            leaves[1].grids[0].top = 700.0;
+            leaves[1].grids.insert(0, over);
+        }),
+    ];
+    for (label, repeated, change) in changes {
+        let mut leaves = cut(repeated);
+        change(&mut leaves);
+        let parts = lengths(label, &leaves);
+        assert!(
+            parts.len() > 1 && parts.iter().all(|parts| *parts == 1),
+            "{label}: {parts:?}"
+        );
+    }
+}
+
+/// **What is not the tables' is looked through.** Between the two parts stand
+/// a running head and a page number that grows a digit, a head the first page
+/// has none of, a caption continued, a header block ruled as a table of its
+/// own, or a footnote; the second part stands further right, as on the other
+/// page of a book; its first row is shaded as a stripe is; or the first page
+/// ends well above its foot because the row that did not fit is tall.
+#[test]
+fn what_stands_between_two_parts_is_looked_through() {
+    type Change = fn(&mut [Leaf; 2]);
+    let changes: [(&str, bool, Change); 10] = [
+        ("a running head and a page number", false, |leaves| {
+            for (leaf, number) in leaves.iter_mut().zip(["Page 9", "Page 10"]) {
+                leaf.lines.push((72.0, 756.0, "Goods of the season"));
+                leaf.lines.push((290.0, 40.0, number));
+            }
+        }),
+        ("a page number on the second page alone", false, |leaves| {
+            leaves[1].lines.push((300.0, 40.0, "2"));
+        }),
+        ("a head the first page has none of", false, |leaves| {
+            leaves[1].lines.push((400.0, 756.0, "Goods of the season"));
+        }),
+        ("a caption continued", true, |leaves| {
+            leaves[0].lines[1].2 = "Table 3";
+            leaves[1].lines.push((72.0, 726.0, "Table 3 (continued)"));
+        }),
+        // As LaTeX's `longtable` is most often set, over a tall foot margin.
+        (
+            "a note under the first and the label over the second",
+            true,
+            |leaves| {
+                leaves[0].grids[0].top = 344.0;
+                leaves[0].lines[1].1 = 350.0;
+                leaves[0]
+                    .lines
+                    .push((380.0, 132.0, "Continued on next page"));
+                leaves[1]
+                    .lines
+                    .push((72.0, 726.0, "Table 3 -- continued from previous page"));
+            },
+        ),
+        ("a header block of two cells", false, |leaves| {
+            for (leaf, number) in leaves.iter_mut().zip(["Sheet 1 of 2", "Sheet 2 of 2"]) {
+                let block = Ruled {
+                    xs: vec![72.0, 272.0, 472.0],
+                    rows: vec![row(&["Form 27", number])],
+                    ..Ruled::new(770.0, &[])
+                };
+                leaf.grids.insert(0, block);
+            }
+        }),
+        ("a footnote under the first", false, |leaves| {
+            leaves[0].grids[0].top = 300.0;
+            leaves[0].lines[1].1 = 320.0;
+            leaves[0]
+                .lines
+                .push((72.0, 84.0, "* Weights are in grams."));
+        }),
+        ("the second further right", false, |leaves| {
+            for x in &mut leaves[1].grids[0].xs {
+                *x += 36.0;
+            }
+        }),
+        ("rows striped", false, |leaves| {
+            leaves[0].grids[0].shaded = vec![2, 4, 6, 8];
+            leaves[1].grids[0].shaded = vec![0, 2, 4];
+        }),
+        ("a tall row that did not fit", false, |leaves| {
+            leaves[0].grids[0].top = 360.0;
+            leaves[1].grids[0].height = 100.0;
+            leaves[1].lines.clear();
+            fill(&mut leaves[1], 200.0);
+        }),
+    ];
+    for (label, repeated, change) in changes {
+        let mut leaves = cut(repeated);
+        change(&mut leaves);
+        let doc = laid(label, &leaves, false);
+        let tables = across(&doc, &TableOptions::default());
+        let joined: Vec<_> = tables
+            .iter()
+            .filter(|(_, table)| table.parts.len() == 2)
+            .collect();
+        let [(0, table)] = joined.as_slice() else {
+            panic!(
+                "{label}: {:?}",
+                tables
+                    .iter()
+                    .map(|(at, t)| (at, t.parts.len()))
+                    .collect::<Vec<_>>()
+            );
+        };
+        assert_eq!(slots(&table.grid).0, 15, "{label}");
+    }
+}
+
+/// **A table runs over as many pages as it needs**, two of them side by side
+/// each to its own next part: a page is handed out once the tables that begin
+/// on it have ended, and the parts of a run of the pages are joined in it
+/// alone, a table that goes on past its end saying so.
+#[test]
+fn a_table_runs_over_as_many_pages_as_it_needs() {
+    let name = |table: usize, row: usize| format!("{} {}", ["Ash", "Oak"][table], row + 1);
+    // `rows` rows from the `from`th of each table, the last ending at `end`.
+    let page = |rows: usize, from: usize, end: f64| -> Leaf {
+        let grid = |left: f64, table: usize| Ruled {
+            xs: vec![left, left + 100.0, left + 200.0],
+            top: end + rows as f64 * 20.0,
+            rows: (from..from + rows)
+                .map(|at| row(&[&name(table, at), "wood"]))
+                .collect(),
+            ..Ruled::new(0.0, &[])
+        };
+        Leaf {
+            lines: Vec::new(),
+            grids: vec![grid(72.0, 0), grid(320.0, 1)],
+        }
+    };
+    let mut leaves = vec![
+        page(4, 0, 80.0),
+        page(32, 4, 80.0),
+        page(32, 36, 80.0),
+        page(5, 68, 620.0),
+    ];
+    leaves.push(Leaf {
+        lines: vec![(72.0, 700.0, "The end.")],
+        grids: Vec::new(),
+    });
+    let doc = laid("two tables over four pages", &leaves, false);
+    let options = TableOptions::default();
+    let tables = across(&doc, &options);
+    assert_eq!(tables.len(), 2);
+    for (at, (begins, table)) in tables.iter().enumerate() {
+        assert_eq!((*begins, table.index, table.pages()), (0, at, 0..4));
+        let rows: Vec<_> = table.parts.iter().map(|part| part.rows.clone()).collect();
+        assert_eq!(rows, [0..4, 4..36, 36..68, 68..73]);
+        let (rows, columns, cells) = slots(&table.grid);
+        assert_eq!((rows, columns), (73, 2));
+        let names = cells.iter().filter(|cell| cell.1 == 0);
+        let names: Vec<&str> = names.map(|cell| cell.4.as_str()).collect();
+        assert_eq!(names, (0..73).map(|row| name(at, row)).collect::<Vec<_>>());
+        assert_eq!(inferred_grid(table).warnings, []);
+    }
+
+    // The middle two pages alone, a run past the end of the document, and one
+    // of no page.
+    let middle: Vec<TablePage> = doc.tables(1..3, &options).collect();
+    assert_eq!(
+        middle.iter().map(|page| page.index).collect::<Vec<_>>(),
+        [1, 2]
+    );
+    assert_eq!(middle[0].tables.len(), 2);
+    assert!(middle[1].tables.is_empty());
+    for table in &middle[0].tables {
+        assert_eq!(table.pages(), 1..3);
+        assert_eq!(inferred_grid(table).warnings, [TableWarning::MayContinue]);
+    }
+    let last: Vec<u32> = doc
+        .tables(3..u32::MAX, &options)
+        .map(|page| page.index)
+        .collect();
+    assert_eq!(last, [3, 4]);
+    assert_eq!(doc.tables(5..9, &options).count(), 0);
+}
+
+/// **A stated table over two pages is given once**, whatever page its cells
+/// draw on: a cell cut in two by the break has the text of both its halves, a
+/// further line where the second begins, and the rectangle of the first; and
+/// each page alone still gives the whole grid with its own text.
+#[test]
+fn a_stated_table_over_two_pages_is_given_once() {
+    let mut builder = DocumentBuilder::new();
+    builder.add_base_font(b"F1", b"Helvetica");
+    // (page, row, column, y, text): the second row's first cell on both pages.
+    let drawn = [
+        (0, 0, 0, 100.0, "one"),
+        (0, 0, 1, 100.0, "two"),
+        (0, 1, 0, 80.0, "three"),
+        (1, 1, 0, 700.0, "and more"),
+        (1, 1, 1, 700.0, "four"),
+        (1, 2, 0, 680.0, "five"),
+        (1, 2, 1, 680.0, "six"),
+    ];
+    for at in 0..3 {
+        builder.add_page(612.0, 792.0, |page| {
+            page.text(b"F1", 10.0, 72.0, 750.0, "a head");
+            for (_, row, column, y, text) in drawn.iter().filter(|cell| cell.0 == at) {
+                let place = 100 + row * 10 + column;
+                page.tagged_with(&Tag::new(b"Table").keyed(1, 1), |page| {
+                    page.tagged_with(&Tag::new(b"TR").keyed(10 + row, *row), |page| {
+                        page.tagged_with(&Tag::new(b"TD").keyed(place, *column), |page| {
+                            page.text(b"F1", 10.0, 72.0 + *column as f64 * 100.0, *y, text);
+                        });
+                    });
+                });
+            }
+        });
+    }
+    let doc = open(built("a stated table over two pages", builder));
+    let tables = across(&doc, &TableOptions::default());
+    assert_eq!(tables.len(), 1);
+    let (begins, table) = &tables[0];
+    assert_eq!((*begins, table.pages()), (0, 0..2));
+    let TableGrid::Stated(grid) = &table.grid else {
+        panic!("a stated table");
+    };
+    let texts: Vec<String> = grid.cells.iter().map(|cell| cell.plain_text()).collect();
+    assert_eq!(
+        texts,
+        ["one", "two", "three\nand more", "four", "five", "six"]
+    );
+    let rows: Vec<_> = table.parts.iter().map(|part| part.rows.clone()).collect();
+    assert_eq!(rows, [0..2, 1..3]);
+    let cut = &grid.cells[2];
+    assert_eq!(cut.text, "threeand more");
+    assert_eq!(cut.line_starts, [5]);
+    assert!(
+        cut.quad.expect("it draws").bounds().3 < 100.0,
+        "the first page's half"
+    );
+
+    // Page by page the grid is whole, its text the page's.
+    let alone = stated(&doc);
+    assert_eq!(
+        alone.iter().map(|(page, _)| *page).collect::<Vec<_>>(),
+        [0, 1]
+    );
+    for (at, (_, page)) in alone.iter().enumerate() {
+        assert_eq!((page.rows, page.columns), (3, 2));
+        let expected: Vec<&str> = [
+            ["one", "two", "three", "", "", ""],
+            ["", "", "and more", "four", "five", "six"],
+        ][at]
+            .to_vec();
+        let texts: Vec<&str> = page.cells.iter().map(|cell| cell.text.as_str()).collect();
+        assert_eq!(texts, expected);
+        assert_eq!(
+            table.parts[at].bounds.map(|b| b.bounds()),
+            page.quad.map(|q| q.bounds())
+        );
+    }
+}
+
+/// **An unruled table runs overleaf too**: columns aligned at the foot of one
+/// page and at the same places at the head of the next, the header repeated or
+/// not, are one table on the evidence of alignment.
+#[test]
+fn an_unruled_table_joins_across_pages() {
+    for repeated in [false, true] {
+        let rows = |goods: &[[&'static str; 3]], top: f64| -> Vec<(f64, f64, &'static str)> {
+            goods
+                .iter()
+                .enumerate()
+                .flat_map(|(row, cells)| {
+                    let y = top - row as f64 * 14.0;
+                    [72.0, 222.0, 322.0]
+                        .into_iter()
+                        .zip(*cells)
+                        .map(move |(x, text)| (x, y, text))
+                })
+                .collect()
+        };
+        let mut first = vec![HEADER];
+        first.extend(GOODS.iter().take(3));
+        let mut second = if repeated { vec![HEADER] } else { Vec::new() };
+        second.extend(GOODS.iter().skip(10));
+        let leaves = [
+            Leaf {
+                lines: rows(&first, 74.0 + 14.0 * 3.0),
+                grids: Vec::new(),
+            },
+            Leaf {
+                lines: rows(&second, 712.0),
+                grids: Vec::new(),
+            },
+        ];
+        let doc = laid("an unruled table over two pages", &leaves, false);
+        let tables = across(&doc, &TableOptions::default());
+        assert_eq!(tables.len(), 1, "repeated {repeated}");
+        let table = &tables[0].1;
+        assert_eq!(table.pages(), 0..2);
+        let grid = inferred_grid(table);
+        assert_eq!(grid.evidence, TableEvidence::Aligned);
+        assert_eq!(grid.warnings, [TableWarning::NoRules]);
+        let mut expected = vec![HEADER];
+        expected.extend(GOODS.iter().take(3));
+        expected.extend(GOODS.iter().skip(10));
+        assert_eq!(
+            slots(&table.grid),
+            (8, 3, Ruled::new(0.0, &expected).cells())
+        );
+    }
+}
+
+/// **A table may continue where nothing under it says that it ended**: with its
+/// last rule in the lowest quarter of the page, above the foot band, and under
+/// it nothing, a page number, or text in another column; and not over a line of
+/// its own column.
+#[test]
+fn a_table_that_ends_its_page_may_continue() {
+    let under = |lines: &[(f64, f64, &'static str)], end: f64| -> bool {
+        let leaf = Leaf {
+            lines: lines.to_vec(),
+            grids: vec![Ruled {
+                xs: vec![72.0, 172.0, 272.0],
+                rows: vec![row(&["a", "b"]), row(&["c", "d"])],
+                ..Ruled::new(end + 40.0, &[])
+            }],
+        };
+        let doc = laid("a table that ends its page", &[leaf], false);
+        let page = doc.page(0).expect("a page");
+        let found = page.inferred_tables(&TableOptions::default());
+        assert_eq!(found.tables.len(), 1);
+        found.tables[0]
+            .warnings
+            .contains(&TableWarning::MayContinue)
+    };
+    assert!(under(&[], 150.0));
+    assert!(under(&[(150.0, 40.0, "12")], 150.0));
+    assert!(under(&[(320.0, 120.0, "the next column's text")], 150.0));
+    assert!(!under(&[(72.0, 120.0, "the text after it")], 150.0));
+    assert!(!under(&[], 250.0), "above the lowest quarter");
+    // In the foot band a line under it is the page's foot, or a note.
+    assert!(under(&[(72.0, 60.0, "a note")], 90.0));
 }
 
 /// What `builder` writes, held to the validate-on-save helper as a document
