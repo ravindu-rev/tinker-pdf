@@ -181,7 +181,7 @@ parse; and the output intents' and the colour spaces' ICC profiles.
 | What | Typed variant | Why (one line) | See |
 | --- | --- | --- | --- |
 | `add_base_font` / `add_named_font` under a profile | `ArchivalRefusal::UnembeddedFont` | ISO 19005 has no standard-14 exception: a file whose appearance depends on a face the reader happens to own is what the standard exists to prevent | 6.3.4 |
-| A transparent `/ExtGState` or a form `/Group` under part 1 | `ArchivalRefusal::Transparency` | part 1 admits no transparency at all, so the alpha, the blend mode, the soft mask and the group are each refused | 6.4 |
+| A transparent `/ExtGState`, a form `/Group` or an image's own soft mask under part 1 | `ArchivalRefusal::Transparency` | part 1 admits no transparency at all, so the alpha, the blend mode, the soft mask of either and the group are each refused | 6.4 |
 | A device colour the destination profile cannot reproduce | `ArchivalRefusal::DeviceColour` | `DeviceRGB` under a CMYK output intent is a colour nobody can reproduce; grey is admitted under any, being a value on the neutral axis | 6.2.3.3 |
 | An `/Info` entry other than `/ModDate`, under part 4 | `ArchivalRefusal::InfoEntry` | ISO 19005-4 leaves the document information dictionary one entry | 6.1.3 |
 | An `/Info` date this crate's own parser cannot read | `ArchivalRefusal::InfoEntry` | 6.7.3 requires the dictionary and the packet to agree, and a date nobody can parse has nothing to agree with | 6.7.3 |

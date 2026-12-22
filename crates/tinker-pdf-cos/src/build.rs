@@ -9346,6 +9346,12 @@ impl DocumentBuilder {
 
     /// What of the document's profile has it refuse `image`.
     fn image_refusal(&self, image: &ImageData<'_>) -> Option<ArchivalRefusal> {
+        // ISO 19005-1 6.4: part 1 has no transparency, and a soft mask of the
+        // image's own (11.6.5.3) is some.
+        let masked = matches!(image, ImageData::Compressed(image) if image.soft_mask.is_some());
+        if masked && self.forbids_transparency() {
+            return Some(ArchivalRefusal::Transparency { feature: "SMask" });
+        }
         // 6.2.3.3 again, on the other surface a device colour reaches a page
         // through: an image's samples are values in a colour space just as an
         // `rg` operator's operands are.

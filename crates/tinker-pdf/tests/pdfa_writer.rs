@@ -45,7 +45,8 @@ mod written_support;
 use pdfa_support::{cmyk_like, srgb_like};
 use tinker_pdf::{
     ArchivalLevel, ArchivalPart, ArchivalProfile, ArchivalRefusal, BlendMode, BrotliLevel,
-    DocumentBuilder, ExtGState, FindingKind, StateMask, StreamCoding, WriteOptions,
+    CompressedImage, DocumentBuilder, ExtGState, FindingKind, ImageColorSpace, ImageData, SoftMask,
+    StateMask, StreamCoding, WriteOptions,
 };
 use tinker_pdf_cos::{DeviceSpace, FormXObject, MaskKind, TransparencyGroup};
 use written_support::{authored, expecting, Expected};
@@ -730,6 +731,33 @@ fn transparency_is_refused_under_part_one_and_written_under_part_two() {
             ..ExtGState::default()
         }
     ));
+    assert!(two.refusals().is_empty());
+
+    // The fifth: an image with a soft mask of its own.
+    let masked = ImageData::Compressed(CompressedImage {
+        width: 1,
+        height: 1,
+        bits_per_component: 8,
+        color_space: ImageColorSpace::DeviceRgb,
+        filter: None,
+        data: &[255, 0, 0],
+        color_key_mask: None,
+        soft_mask: Some(SoftMask {
+            width: 1,
+            height: 1,
+            bits_per_component: 8,
+            filter: None,
+            data: &[128],
+        }),
+    });
+    let mut one = DocumentBuilder::archival(rgb_profile(ArchivalPart::One, Some(ArchivalLevel::B)));
+    assert!(!one.add_image(b"Im", &masked));
+    assert_eq!(
+        one.refusals(),
+        &[ArchivalRefusal::Transparency { feature: "SMask" }]
+    );
+    let mut two = DocumentBuilder::archival(rgb_profile(ArchivalPart::Two, Some(ArchivalLevel::B)));
+    assert!(two.add_image(b"Im", &masked));
     assert!(two.refusals().is_empty());
 }
 
