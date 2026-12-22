@@ -67,8 +67,8 @@ heading, a list item's label or body, a table's cell, a caption. Its text is wha
 claims itself and what the elements inside it that stand in a line of it claim
 (14.8.4.4: `Span`, `Quote`, `Link`, `Reference`, `Code`, `Em`, `Strong` and their
 like, and whatever else a paragraph or a heading holds), in the order of the tree. A
-note, a figure, a formula and a form field inside it are apart from its lines, and
-their text is a paragraph of their own.
+note, a figure, a formula, a form field, a warichu and the annotation over a ruby are
+apart from its lines, and their text is a paragraph of their own.
 
 **Where no element claims the text**, the lines are the blocks of the region
 segmentation ([reading-order](reading-order.md)): a column is a region, so no block
@@ -80,14 +80,14 @@ paragraph is. So is the text of an element that only groups others, a `Sect` or 
 
 Either way the glyphs of the runs are put on **lines** by where they are drawn. A line
 is what stands along one baseline, by the rule a placeholder is looked for by: `Ts`
-moves no baseline, half an em off it is still on it, and a glyph drawn over another
-is on another line. Runs drawn out of order, or a line drawn in several pieces, come
-to the same lines. Lines follow one another from the top of the text down, a column
-of vertical text from right to left.
+moves no baseline, half an em off that of the largest of its glyphs is still on it, and
+a glyph drawn over another is on another line. Runs drawn out of order, or a line drawn
+in several pieces, come to the same lines. Lines follow one another from the top of the
+text down, a column of vertical text from right to left.
 
-**One box.** Lines whose baselines turn from one another, or a line that begins back
-above the one before it and beside it, are of another box: a `P` that runs from the
-foot of one column to the head of the next is two paragraphs.
+**One box.** Glyphs whose baseline turns from the others', or that go on back above the
+lowest line and more than an em beside all of them, are of another box: a `P` that runs
+from the foot of one column to the head of the next is two paragraphs.
 
 A run belongs to a paragraph by its glyphs and not whole, since one `TJ` may show
 the cells of two columns. What another paragraph or nothing claims of it stays.
@@ -98,20 +98,27 @@ A line reads as extraction reads it (ruling 14): its glyphs as they stand, marks
 their letters, in the logical order the bidi algorithm gives the drawn line, with a
 space where the glyphs stand apart as far as extraction has a space from. Glyphs in a
 sequence that states a text (14.9.4) read one by one where they say as much
-themselves, and are one unit with that text where they do not.
+themselves, and are one unit with that text where they do not. Those on several lines
+that do not are read on the first of them.
 
 Lines are joined into the paragraph's text by what a break between them stood for:
 
 | The line ends | and the next begins | the two are joined by |
 | --- | --- | --- |
-| in white space | with anything | one space |
 | in a soft hyphen | with anything | nothing, the soft hyphen staying in the text |
 | in a hyphen after a letter | with a small letter | nothing, a soft hyphen in the hyphen's place |
-| where a line may break without a space (UAX #14) | so | nothing |
+| in white space | with anything | nothing |
+| with anything | with white space | nothing |
+| in another hyphen, a dash or a slash that no space stands before | with anything | nothing |
+| in a script that sets no space between words, or not | in one, or not in one after a line that is | nothing, where a line may break between the two (UAX #14) |
 | otherwise | | a space |
 
-The hyphen rule is extraction's, `hyphen_join`. A soft hyphen in the text is drawn
-only where a line ends in it, so a text handed back unchanged breaks where it broke.
+The hyphen rule is extraction's, `hyphen_join`. The scripts are the ideographs and the
+kana, Hangul after Hangul, which a line may end inside a word of, and Thai after Thai
+and its like, whose words a dictionary finds and UAX #14 does not. That a line may break
+is not enough by itself: it may after `!` and `}`, and a space stands there in a script
+that has them. A soft hyphen in the text is drawn only where a line ends in it, so a text
+handed back unchanged breaks where it broke.
 
 ### Its box, its leading and its alignment
 

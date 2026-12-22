@@ -1443,6 +1443,39 @@ of a pixel apart elsewhere. The thinnest stroke drawn is 0.6 pixels wide on text
 0.8 on a path; and hinting, stem darkening, stripes and the render options that treat
 text apart reach text alone.
 
+**Paragraphs** ([design](../design/text-editing.md)). `PageObjects::paragraphs()` has
+the text of a tagged page as the paragraphs its structure tree has it in, in the order of
+the tree: a `Paragraph` for what each element with text of its own claims of what one
+stream draws (`a_tagged_paragraph_is_read_with_its_lines`). It has:
+
+- its **element**, by its object, its type as the file has it and the standard type that
+  stands for. A `P`, a heading, the label and the body of a list's item and a table's cell
+  hold text, and so does an element of a type nothing says anything of. A span, a link and
+  what else stands in a line of one is part of it, and a note, a figure and a paragraph
+  inside one are not (`what_is_in_a_line_is_of_the_paragraph`,
+  `text_is_held_by_what_has_its_lines`);
+- its **lines**, from the top down, or from the right where text goes down columns, by
+  where their glyphs stand, whatever order and however many pieces they are drawn in
+  (`lines_are_read_where_they_stand`). Text that goes on at the head of the next column,
+  or turned, is another paragraph of the same element (`a_box_is_a_paragraph`);
+- the **runs** that show each line, in the order they read: the object, which of its
+  glyphs, what those read as, their font and its size, the `/MCID` they are claimed by,
+  and the sequence that states what they read as where one does;
+- its **text**, in logical order (`a_line_reads_the_way_its_script_does`), each line
+  joined to the next by what the break between them stood for: a space; nothing where
+  either has one, after a dash, and in a script that sets none between words; and where a
+  hyphen parts a word a soft hyphen, U+00AD, in its place
+  (`lines_join_as_their_break_says`, `a_break_stands_for_what_its_script_sets`). Glyphs in
+  a sequence that states a text (14.9.4) read as that where they say something else
+  themselves (`a_stated_text_is_read_in_place_of_the_glyphs`).
+
+What a form draws is claimed by the sequence the form stands in, or by one of its own:
+by the stream the `/MCR` names, or where it names none by the only one with a sequence of
+that number, which is how `Document::structure` joins it to the page's text
+(`what_a_form_draws_is_claimed_where_it_is_drawn`). The tree is read once a `Reader`,
+whatever number of its pages are asked, and the paragraphs of a page once. A page whose
+document has no structure tree has none, and text no element claims is in none.
+
 **Transactions.** `transaction(|tx| ...)` snapshots every field an edit
 changes — the objects written and deleted, the object-number counter, the
 page order, the trailer entries, whether anything came from an encrypted

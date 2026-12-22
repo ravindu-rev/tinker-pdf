@@ -8,7 +8,8 @@
 //! inside them — each with its matrix, its colours, its line, its clip and its
 //! marked content. [`Reader`] reads any number of pages from one view of the
 //! editor, and [`apply`] makes a list of edits to one and writes back the
-//! streams they change.
+//! streams they change. [`PageObjects::paragraphs`] has a page's text as the
+//! paragraphs its runs are of (`docs/design/text-editing.md`, ROADMAP row ED-02).
 //!
 //! The objects are the interpreter's own reading
 //! ([`tinker_pdf_content::objects`]), over the resources a render resolves
@@ -18,12 +19,14 @@
 //! [`DocumentEditor`]: crate::DocumentEditor
 
 mod carry;
+mod claims;
 mod clusters;
 mod codes;
 mod cuts;
 mod faces;
 mod forms;
 mod insert;
+mod paragraph;
 mod parameters;
 mod placeholders;
 mod plan;
@@ -45,6 +48,7 @@ use tinker_pdf_cos::{FontKind, ObjRef, OpenError};
 
 pub use faces::FaceWarning;
 pub use insert::ObjectCopy;
+pub use paragraph::{Paragraph, ParagraphElement, ParagraphLine, ParagraphRun};
 pub use placeholders::{
     replace_placeholders, Placeholder, PlaceholderAlign, PlaceholderPlace, Replaced,
 };

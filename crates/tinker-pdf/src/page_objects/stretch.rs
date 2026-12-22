@@ -1,12 +1,15 @@
 //! Text as it stands: the glyphs of one stream's runs gathered along each
 //! baseline in the order they are drawn, and what a stretch of them reads as
-//! (`docs/design/page-objects.md`, "Text found on a line").
+//! (`docs/design/page-objects.md`, "Text found on a line"); and those of a
+//! paragraph put on its lines, whatever order they are drawn in
+//! (`docs/design/text-editing.md`, "What a paragraph is").
 
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
-use std::ops::Range;
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::{Bound, Range};
 
 use tinker_pdf_content::objects::{ObjectKind, StreamObjects, TextRun};
+use tinker_pdf_content::text::INSERTED_SPACE_GAP;
 use tinker_pdf_content::{FontSource, Matrix, TextState, Token};
 use tinker_pdf_cos::{Font, FontKind};
 use tinker_pdf_shape::bidi::{drawn_reading, BaseDirection};
@@ -172,14 +175,22 @@ impl Baseline {
         self.along.0 * x + self.along.1 * y
     }
 
-    /// Whether what stands on `other` stands on this one too.
-    fn holds(&self, other: &Baseline) -> bool {
+    /// Whether text goes on along `other` the way it does along this one.
+    fn is_along(&self, other: &Baseline) -> bool {
         let ((x, y), (other_x, other_y)) = (self.along, other.along);
         let turned = (x * other_y - y * other_x).abs() > TURNED || x * other_x + y * other_y < 0.0;
-        let off = (self.across - other.across).abs();
-        self.vertical == other.vertical
-            && !turned
-            && off <= OFF_BASELINE * self.tall.max(other.tall)
+        self.vertical == other.vertical && !turned
+    }
+
+    /// How far off this one what stands on it may be drawn, by a glyph of
+    /// `other`.
+    fn give(&self, other: &Baseline) -> f64 {
+        OFF_BASELINE * self.tall.max(other.tall)
+    }
+
+    /// Whether what stands on `other` stands on this one too.
+    fn holds(&self, other: &Baseline) -> bool {
+        self.is_along(other) && (self.across - other.across).abs() <= self.give(other)
     }
 }
 
@@ -247,6 +258,8 @@ impl Eq for Along {}
 
 /// A stretch being gathered.
 struct Gathering {
+    /// That of the largest of its glyphs, which what is raised or lowered stands
+    /// off.
     baseline: Baseline,
     /// In the order drawn.
     glyphs: Vec<Stood>,
@@ -261,13 +274,17 @@ impl Gathering {
             glyphs: Vec::new(),
             room: BTreeMap::new(),
         };
-        gathering.take(glyph);
+        gathering.take(&baseline, glyph);
         gathering
     }
 
-    /// Takes in `glyph`, wherever along the baseline it stands; not where it is
-    /// drawn over what stands there, as a line drawn twice is.
-    fn take(&mut self, glyph: Stood) -> bool {
+    /// Takes in `glyph`, which stands on `baseline`, wherever along this one it
+    /// does; not where it is on another line, or drawn over what stands there, as
+    /// a line drawn twice is.
+    fn take(&mut self, baseline: &Baseline, glyph: Stood) -> bool {
+        if !self.baseline.holds(baseline) {
+            return false;
+        }
         if !glyph.marks && glyph.to > glyph.from {
             // Into the one beside it by no more than half of either, as a kern
             // or a tight spacing has it.
@@ -284,6 +301,9 @@ impl Gathering {
                 return false;
             }
             self.room.insert(Along(glyph.from), glyph.to);
+        }
+        if baseline.tall > self.baseline.tall {
+            self.baseline = *baseline;
         }
         self.glyphs.push(glyph);
         true
@@ -340,10 +360,12 @@ pub(super) fn stretches(stream: &Stream<'_>) -> Vec<Stretch> {
         let ObjectKind::Text(run) = &object.kind else {
             continue;
         };
-        for (baseline, glyph) in standing(stream, index, run).unwrap_or_default() {
+        for (baseline, glyph) in
+            standing(stream.read, &stream.names, index, run).unwrap_or_default()
+        {
             let goes_on = open
                 .as_mut()
-                .is_some_and(|open| open.baseline.holds(&baseline) && open.take(glyph));
+                .is_some_and(|open| open.take(&baseline, glyph));
             if !goes_on {
                 let ended = open.replace(Gathering::begin(baseline, glyph));
                 out.extend(ended.map(Gathering::end));
@@ -354,16 +376,136 @@ pub(super) fn stretches(stream: &Stream<'_>) -> Vec<Stretch> {
     out
 }
 
-/// The glyphs of `run`, the object at `index` of `stream`, each where it stands
-/// and on what.
+/// How many of the lines nearest to a glyph's baseline, either side of it, are
+/// asked to take the glyph in: a line drawn over itself a few times, as a bold one
+/// may be.
+const NEAREST_LINES: usize = 4;
+
+/// The lines of one box, being gathered.
+struct Lines {
+    gathered: Vec<Gathering>,
+    /// Which of them stands where across the box.
+    places: BTreeSet<(Along, usize)>,
+    /// The one last drawn on.
+    last: usize,
+    /// From where to where along them they go.
+    room: (f64, f64),
+}
+
+impl Lines {
+    fn begin(baseline: Baseline, glyph: Stood) -> Lines {
+        Lines {
+            gathered: vec![Gathering::begin(baseline, glyph)],
+            places: BTreeSet::from([(Along(baseline.across), 0)]),
+            last: 0,
+            room: (glyph.from, glyph.to),
+        }
+    }
+
+    /// Takes in `glyph`, which stands on `baseline`, on a line there is or on one
+    /// of its own; not where it is in another box.
+    fn take(&mut self, baseline: &Baseline, glyph: Stood) -> bool {
+        let line = if self.on(self.last, baseline, glyph) {
+            Some(self.last)
+        } else if self.is_elsewhere(baseline, &glyph) {
+            return false;
+        } else {
+            let mut near = self.near(baseline).into_iter();
+            near.find(|line| self.on(*line, baseline, glyph))
+        };
+        self.last = line.unwrap_or_else(|| {
+            let line = self.gathered.len();
+            self.gathered.push(Gathering::begin(*baseline, glyph));
+            self.places.insert((Along(baseline.across), line));
+            line
+        });
+        self.room = (self.room.0.min(glyph.from), self.room.1.max(glyph.to));
+        true
+    }
+
+    /// Whether the line at `line` takes `glyph` in.
+    fn on(&mut self, line: usize, baseline: &Baseline, glyph: Stood) -> bool {
+        let Some(gathering) = self.gathered.get_mut(line) else {
+            return false;
+        };
+        let was = gathering.baseline.across;
+        let taken = gathering.take(baseline, glyph);
+        let is = gathering.baseline.across;
+        if is != was {
+            self.places.remove(&(Along(was), line));
+            self.places.insert((Along(is), line));
+        }
+        taken
+    }
+
+    /// Whether `glyph` goes on in another box: its text runs another way, or it is
+    /// back above the lowest line and beside them all, as what goes on at the head
+    /// of the next column is.
+    fn is_elsewhere(&self, baseline: &Baseline, glyph: &Stood) -> bool {
+        let lowest = self
+            .places
+            .first()
+            .and_then(|(_, line)| self.gathered.get(*line));
+        let Some(lowest) = lowest.map(|line| line.baseline) else {
+            return false;
+        };
+        let above = baseline.across - lowest.across > lowest.give(baseline);
+        let beside = glyph.from - self.room.1 > glyph.em || self.room.0 - glyph.to > glyph.em;
+        !lowest.is_along(baseline) || (above && beside)
+    }
+
+    /// The lines nearest to `baseline`, the nearest first.
+    fn near(&self, baseline: &Baseline) -> Vec<usize> {
+        let at = (Along(baseline.across), usize::MAX);
+        let under = self.places.range(..=at).rev().take(NEAREST_LINES);
+        let over = self.places.range((Bound::Excluded(at), Bound::Unbounded));
+        let mut near: Vec<(Along, usize)> = under
+            .chain(over.take(NEAREST_LINES))
+            .map(|(across, line)| (Along((across.0 - baseline.across).abs()), *line))
+            .collect();
+        crate::sort::ascending(&mut near);
+        near.into_iter().map(|(_, line)| line).collect()
+    }
+
+    /// The lines, from the top of the box down.
+    fn end(self) -> Vec<Stretch> {
+        let mut lines: Vec<Stretch> = self.gathered.into_iter().map(Gathering::end).collect();
+        crate::sort::by(&mut lines, |a, b| {
+            b.baseline.across.total_cmp(&a.baseline.across)
+        });
+        lines
+    }
+}
+
+/// `glyphs`, in the order they are to be read as far as anything says one, on the
+/// lines they stand on, and those in the boxes that hold them.
+pub(super) fn boxes(glyphs: impl IntoIterator<Item = (Baseline, Stood)>) -> Vec<Vec<Stretch>> {
+    let mut out: Vec<Vec<Stretch>> = Vec::new();
+    let mut open: Option<Lines> = None;
+    for (baseline, glyph) in glyphs {
+        let goes_on = open
+            .as_mut()
+            .is_some_and(|open| open.take(&baseline, glyph));
+        if !goes_on {
+            let ended = open.replace(Lines::begin(baseline, glyph));
+            out.extend(ended.map(Lines::end));
+        }
+    }
+    out.extend(open.map(Lines::end));
+    out
+}
+
+/// The glyphs of `run`, the object at `index` of `read`, whose names `names` has,
+/// each where it stands and on what.
 pub(super) fn standing(
-    stream: &Stream<'_>,
+    read: &StreamObjects,
+    names: &PageResources,
     index: usize,
     run: &TextRun,
 ) -> Option<Vec<(Baseline, Stood)>> {
-    let drawn = &stream.read.objects.get(index)?.state;
+    let drawn = &read.objects.get(index)?.state;
     let state = &drawn.graphics.text;
-    let (font, _) = stream.names.named_font(state.font.as_deref()?)?;
+    let (font, _) = names.named_font(state.font.as_deref()?)?;
     let written = written(run, state, &font)?;
     let mut out = Vec::with_capacity(written.len());
     for (glyph, (written, shown)) in written.iter().zip(&run.glyphs).enumerate() {
@@ -450,7 +592,8 @@ impl<'s> Stating<'s> {
 /// A character of a stretch, or as many as are drawn as one.
 #[derive(Clone, Debug)]
 pub(super) struct Unit {
-    /// Its glyphs, by their places in the stretch.
+    /// Its glyphs, by their places in the stretch: none for a space that only
+    /// stands between two ([`Stretch::line`]).
     pub(super) glyphs: Range<usize>,
     /// What it reads as.
     pub(super) text: String,
@@ -475,6 +618,36 @@ impl Stretch {
     /// What the stretch reads as, `stating` the sequences of its stream that
     /// state a text.
     pub(super) fn reading(&self, stating: &Stating<'_>) -> Reading {
+        self.in_order(self.units(stating, &BTreeMap::new()))
+    }
+
+    /// What the stretch reads as as a line, as extraction reads one: a space
+    /// stands where the glyphs do apart, and the sequences in `given` read as they
+    /// have it.
+    pub(super) fn line(&self, stating: &Stating<'_>, given: &BTreeMap<usize, &str>) -> Reading {
+        let mut units: Vec<Unit> = Vec::new();
+        for unit in self.units(stating, given) {
+            let parted = units.last().is_some_and(|before| {
+                let blank = before.text.ends_with(char::is_whitespace)
+                    || unit.text.starts_with(char::is_whitespace);
+                !blank && self.gap(before, &unit) > INSERTED_SPACE_GAP
+            });
+            if parted {
+                units.push(Unit {
+                    glyphs: unit.glyphs.start..unit.glyphs.start,
+                    text: " ".to_owned(),
+                    gap: 0.0,
+                    stated: None,
+                });
+            }
+            units.push(unit);
+        }
+        self.in_order(units)
+    }
+
+    /// The characters of the stretch as they stand, what a sequence of `given`
+    /// shows one that reads as it says there.
+    fn units(&self, stating: &Stating<'_>, given: &BTreeMap<usize, &str>) -> Vec<Unit> {
         let mut units: Vec<Unit> = Vec::new();
         let mut at = 0;
         while let Some(first) = self.glyphs.get(at) {
@@ -483,22 +656,30 @@ impl Stretch {
             let end = self.glyphs[at..].iter().position(other);
             let end = end.map_or(self.glyphs.len(), |length| at + length);
             let mut drawn = self.drawn(stating.read, at..end, stated);
+            let mut says = stated.and_then(|scope| given.get(&scope).copied());
             if let Some((_, glyphs, text)) = stated.and_then(|scope| stating.holds(scope)) {
                 // One text for all its glyphs, unless theirs come to it.
                 let order = self.order(&drawn).0;
                 let own: String = order.iter().map(|at| &*drawn[*at].text).collect();
-                if own != text && glyphs == end - at {
-                    drawn = vec![Unit {
-                        glyphs: at..end,
-                        text: text.to_owned(),
-                        gap: 0.0,
-                        stated,
-                    }];
-                }
+                let differs = own != text && glyphs == end - at;
+                says = says.or(differs.then_some(text));
+            }
+            if let Some(text) = says {
+                drawn = vec![Unit {
+                    glyphs: at..end,
+                    text: text.to_owned(),
+                    gap: 0.0,
+                    stated,
+                }];
             }
             units.append(&mut drawn);
             at = end;
         }
+        units
+    }
+
+    /// `units`, as they stand, in the order they read.
+    fn in_order(&self, units: Vec<Unit>) -> Reading {
         let (order, direction) = self.order(&units);
         let mut before: Option<usize> = None;
         let mut read: Vec<Unit> = Vec::with_capacity(units.len());
@@ -571,6 +752,9 @@ impl Stretch {
 
     /// The space between two units that stand side by side, in ems.
     fn gap(&self, before: &Unit, after: &Unit) -> f64 {
+        if before.glyphs.is_empty() || after.glyphs.is_empty() {
+            return 0.0;
+        }
         let of = |unit: &Unit| self.glyphs.get(unit.glyphs.clone()).unwrap_or_default();
         let ends = of(before).iter().map(|glyph| glyph.pen.max(glyph.to));
         let end = ends.fold(f64::NEG_INFINITY, f64::max);

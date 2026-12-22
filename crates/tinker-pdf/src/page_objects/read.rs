@@ -4,7 +4,7 @@
 //! that drew it.
 
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use tinker_pdf_content::objects::{
     self as drawn, ClipSource, ColourSetBy, ObjectDevice, Objects, SetOperator, StreamObjects,
@@ -12,13 +12,15 @@ use tinker_pdf_content::objects::{
 use tinker_pdf_content::{interpret, interpret_counted, GraphicsState, Matrix, Token};
 use tinker_pdf_cos::{pages as cos_pages, CosDocument, ObjRef};
 
+use super::claims::Claims;
 use super::write::Uses;
 use super::{
-    ClipShape, FillRule, ObjectClip, ObjectColor, ObjectId, ObjectKind, ObjectPaint, ObjectScope,
-    PageObject, ReadError, RunFont, ShownGlyph, TextRun,
+    paragraph, ClipShape, FillRule, ObjectClip, ObjectColor, ObjectId, ObjectKind, ObjectPaint,
+    ObjectScope, PageObject, Paragraph, ReadError, RunFont, ShownGlyph, TextRun,
 };
 use crate::resources::{Operation, PageResources};
 use crate::stats::Work;
+use crate::structure;
 use crate::vector::{self, PathSegment};
 use crate::DocumentEditor;
 
@@ -55,9 +57,23 @@ pub(super) struct Shared {
     /// Which streams the pages draw between them, counted when an edit first
     /// asks.
     pub(super) uses: Uses,
+    /// What the structure tree claims of the pages, read when one is first asked
+    /// for its paragraphs.
+    claims: OnceLock<Claims>,
 }
 
 impl Shared {
+    /// What reading the pages counts into.
+    pub(super) fn work(&self) -> Option<&Arc<Work>> {
+        self.work.as_ref()
+    }
+
+    /// What the document's structure tree claims of its pages.
+    pub(super) fn claims(&self) -> &Claims {
+        let read = || Claims::of(structure::bind_counted(&self.view, self.work()));
+        self.claims.get_or_init(read)
+    }
+
     /// Whether nothing at all has changed in `editor` since the pages were read.
     pub(super) fn is_current(&self, editor: &DocumentEditor) -> bool {
         editor.revision() == self.revision
@@ -94,6 +110,8 @@ pub(super) struct Source {
     pub(super) content: cos_pages::Contents,
     /// The interpreter's own objects, whose spans are of that content.
     pub(super) read: Objects,
+    /// Its paragraphs, found when they are first asked for.
+    paragraphs: OnceLock<Vec<Paragraph>>,
 }
 
 impl Source {
@@ -170,6 +188,7 @@ impl Reader {
                 revision: editor.revision(),
                 work: editor.work().cloned(),
                 uses: Uses::default(),
+                claims: OnceLock::new(),
             }),
         })
     }
@@ -250,6 +269,7 @@ impl Reader {
                 page,
                 content,
                 read,
+                paragraphs: OnceLock::new(),
             }),
         }
     }
@@ -346,6 +366,38 @@ impl PageObjects {
     #[must_use]
     pub fn scopes(&self) -> &[ObjectScope] {
         &self.scopes
+    }
+
+    /// The page's text as the paragraphs its structure tree has it in: what each
+    /// element that holds text claims of what one stream draws, in the order of the
+    /// tree. An element inside the lines of another (a span, a link) is part of it,
+    /// and text that goes on in another column is another paragraph.
+    ///
+    /// ```
+    /// use tinker_pdf::page_objects;
+    /// use tinker_pdf::{Document, DocumentBuilder};
+    ///
+    /// let mut builder = DocumentBuilder::new();
+    /// builder.add_base_font(b"F1", b"Helvetica");
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     page.tagged(b"P", |page| {
+    ///         page.raw(b"BT /F1 12 Tf 14 TL 20 60 Td (Two lines of) Tj T* (one text.) Tj ET");
+    ///     });
+    /// });
+    /// let editor = Document::open(builder.finish())?.editor();
+    /// let page = page_objects::read(&editor, 0)?;
+    /// let [paragraph] = page.paragraphs() else {
+    ///     panic!("the page has one paragraph");
+    /// };
+    /// assert_eq!(paragraph.text, "Two lines of one text.");
+    /// assert_eq!(paragraph.lines[1].text, "one text.");
+    /// assert_eq!(paragraph.lines[1].runs[0].mcid, Some(0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn paragraphs(&self) -> &[Paragraph] {
+        let read = || paragraph::paragraphs(self);
+        self.source.paragraphs.get_or_init(read)
     }
 
     /// How many objects the page draws, those of its forms among them.

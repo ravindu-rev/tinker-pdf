@@ -727,6 +727,9 @@ holds what knows a document:
   order it is drawn and the operators that show it, over `clusters.rs`, which
   characters go together, and `faces.rs`, the faces at hand and the fonts made of
   them; and `sequence.rs`, what a sequence states;
+- `paragraph.rs`, the text of a page as paragraphs ([text-editing](text-editing.md)),
+  their lines gathered by `stretch.rs`, over `claims.rs`, what the structure tree claims
+  of each page;
 - `forms.rs`, the order the streams are worked out in and the choice between a
   form and a copy of it;
 - `write.rs`, what reaches the editor.
@@ -735,8 +738,9 @@ holds what knows a document:
 and writes a page back through `write.rs`. `crates/tinker-pdf/src/drawers.rs` is
 the scan of what draws each form, which redaction asks as well. The tests are
 `crates/tinker-pdf/tests/page_objects.rs`,
-`crates/tinker-pdf/tests/placeholders.rs` and
-`crates/tinker-pdf/tests/placeholder_faces.rs`, the unit tests beside each module, and
+`crates/tinker-pdf/tests/placeholders.rs`,
+`crates/tinker-pdf/tests/placeholder_faces.rs` and
+`crates/tinker-pdf/tests/text_editing.rs`, the unit tests beside each module, and
 `crates/tinker-pdf/tests/fuzz_seeds.rs`.
 
 **One view a reader, and it is counted.** A save takes views of its own, so
@@ -771,7 +775,8 @@ builder writes for a composite font maps the glyphs drawn through it, so a
 character no page draws in the font is refused as `NoCode`, whatever its program
 holds. Giving a font more codes is part of extending its subset, ED-02's.
 
-**The structure tree is neither read nor written.** An object that is moved takes
+**The structure tree is not written.** It is read for what it claims of a page's text
+([text-editing](text-editing.md)). An object that is moved takes
 the marked content it stands in with it or is refused. A form copied for some of
 its placements keeps the marked content of the one it was made of, and an `/MCR`
 whose `/Stm` names that form goes on naming it (14.7.4.2), so the copy's content is

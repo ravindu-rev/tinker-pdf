@@ -2416,22 +2416,16 @@ fn chars_by_mcid(
 /// What each marked-content sequence of a page holds.
 struct Sequences<T> {
     held: BTreeMap<SequenceKey, T>,
-    /// The one sequence of the page's own streams with each identifier, and
-    /// `None` for an identifier that several use.
-    numbered: BTreeMap<u32, Option<SequenceKey>>,
+    /// What a reference that names no stream may mean.
+    numbered: Numbered,
 }
 
 impl<T> Sequences<T> {
     fn of(held: BTreeMap<SequenceKey, T>) -> Sequences<T> {
-        let mut numbered = BTreeMap::new();
-        // A reference with no `/Stm` names the page's content, and an
-        // annotation's appearance is the annotation's.
-        for key in held.keys().filter(|key| key.0 == 0) {
-            numbered
-                .entry(key.2)
-                .and_modify(|only| *only = None)
-                .or_insert(Some(*key));
-        }
+        // Of the page's own streams: a reference with no `/Stm` names the
+        // page's content, and an annotation's appearance is the annotation's.
+        let own = held.keys().filter(|(owner, _, _)| *owner == 0);
+        let numbered = Numbered::of(own.map(|(_, stream, mcid)| (*stream, *mcid)));
         Sequences { held, numbered }
     }
 
@@ -2441,8 +2435,7 @@ impl<T> Sequences<T> {
 
     /// The sequence a content reference names by its `/MCID`, its `/Stm` and
     /// its `/StmOwn`, and whether its stream had to be assumed
-    /// ([`Join::resolve`]). Where two streams number a sequence the same way
-    /// and the file did not say which, it is left where the file left it.
+    /// ([`Join::resolve`]).
     fn named(
         &self,
         mcid: u32,
@@ -2457,8 +2450,8 @@ impl<T> Sequences<T> {
         if stream.is_some() || self.held.contains_key(&stated) {
             return (stated, false);
         }
-        let only = self.numbered.get(&mcid).copied().flatten();
-        only.map_or((stated, false), |key| (key, true))
+        let only = self.numbered.only(mcid);
+        only.map_or((stated, false), |stream| ((0, stream, mcid), true))
     }
 }
 
@@ -2495,6 +2488,38 @@ impl Claims {
                 .map(std::mem::take)
                 .unwrap_or_default(),
         )
+    }
+}
+
+/// Which stream of a page numbers a marked-content sequence, for a content
+/// reference that does not say (14.7.4.2).
+///
+/// One with no `/Stm` means the page's own content, and a page whose tagged
+/// content sits in a form XObject is the shape that omits the entry: so where the
+/// page's own content has no sequence of the number and exactly one other stream
+/// does, that is not a guess between candidates but the only reading there is.
+/// Where two do, the file did not say which, and it is left where the file left
+/// it.
+#[derive(Debug, Default)]
+pub(crate) struct Numbered {
+    /// The stream that has a sequence of each number; `None` where several do.
+    only: BTreeMap<u32, Option<u64>>,
+}
+
+impl Numbered {
+    /// Of the sequences `shown`, each a stream and its number there, no two alike.
+    pub(crate) fn of(shown: impl IntoIterator<Item = (u64, u32)>) -> Numbered {
+        let mut only: BTreeMap<u32, Option<u64>> = BTreeMap::new();
+        for (stream, mcid) in shown {
+            let several = |only: &mut Option<u64>| *only = None;
+            only.entry(mcid).and_modify(several).or_insert(Some(stream));
+        }
+        Numbered { only }
+    }
+
+    /// The one stream that has a sequence of the number `mcid`.
+    pub(crate) fn only(&self, mcid: u32) -> Option<u64> {
+        self.only.get(&mcid).copied().flatten()
     }
 }
 
@@ -2611,10 +2636,8 @@ impl Join<'_> {
     /// not hold is a reference to content that is not here; overriding it
     /// would hand the sequence to whatever else happened to share its number,
     /// which is the collision the entry exists to prevent. A producer that
-    /// named none said only "the page's own", and a page whose tagged content
-    /// sits in a form XObject is the shape that omits it — so where exactly
-    /// one stream on the page carries the identifier, that is not a guess
-    /// between candidates but the only reading there is.
+    /// named none said only "the page's own", and [`Numbered`] says what that
+    /// may mean.
     fn resolve(&mut self, mcid: u32, stream: Option<ObjRef>, owner: Option<ObjRef>) -> SequenceKey {
         let (key, assumed) = self.by_mcid.named(mcid, stream, owner);
         if assumed {
