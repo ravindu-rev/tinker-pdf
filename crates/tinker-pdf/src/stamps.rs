@@ -24,7 +24,7 @@
 //! transparency in part 1 — as it refuses it in a document built under the
 //! same profile, and [`DocumentBuilder::refusals`] says what.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use tinker_pdf_cos::pages::{self, Page};
@@ -102,10 +102,7 @@ impl Stamps {
         // looked up in rather than walked to.
         let _ = pages::count(&view);
         let pages = editor.page_refs();
-        let builder = match profile_of(&view) {
-            Some(profile) => DocumentBuilder::archival(profile),
-            None => DocumentBuilder::new(),
-        };
+        let builder = builder_for(&view);
         let marked = view.catalog().is_some_and(|catalog| {
             let info = view.resolve_key(&catalog, view.intern(b"MarkInfo"));
             let marked = info.as_dict().map(|info| {
@@ -204,17 +201,13 @@ impl Stamps {
         let had = told_apart(&self.pages);
         let now = told_apart(&editor.page_refs()).into_iter().zip(0u32..);
         let now: HashMap<(ObjRef, u32), u32> = now.collect();
-        let mut places = Vec::with_capacity(self.drawn.len());
-        for drawn in &self.drawn {
-            let place = had.get(drawn.index as usize);
-            let index = place.and_then(|place| now.get(place)).copied();
-            if let (Some((page, _)), Some(index)) = (place, index) {
-                if now.contains_key(&(*page, 1)) {
-                    editor.part_page(index);
-                }
-            }
-            places.push(index);
-        }
+        let places = self.drawn.iter().map(|drawn| {
+            let place = had.get(drawn.index as usize)?;
+            now.get(place).copied()
+        });
+        let places: Vec<Option<u32>> = places.collect();
+        let drawn: Vec<u32> = places.iter().flatten().copied().collect();
+        part_pages(editor, &drawn);
         let mut how = how(editor).into_iter();
         let mut wanted = Vec::with_capacity(self.drawn.len());
         let mut laid = Vec::with_capacity(self.drawn.len());
@@ -255,6 +248,29 @@ impl Stamps {
     /// The document drawn on, as it was when this was made.
     pub(crate) fn view(&self) -> &CosDocument {
         &self.view
+    }
+}
+
+/// A builder of what is to be drawn on `document`'s pages: under what the
+/// document claims to keep to.
+pub(crate) fn builder_for(document: &Arc<CosDocument>) -> DocumentBuilder {
+    match profile_of(document) {
+        Some(profile) => DocumentBuilder::archival(profile),
+        None => DocumentBuilder::new(),
+    }
+}
+
+/// Makes each page at one of `places` that `editor`'s document has at another
+/// place as well a page of its own there ([`DocumentEditor::part_page`]).
+pub(crate) fn part_pages(editor: &mut DocumentEditor, places: &[u32]) {
+    let pages = told_apart(&editor.page_refs());
+    let again = pages.iter().filter(|(_, before)| *before > 0);
+    let again: HashSet<ObjRef> = again.map(|(page, _)| *page).collect();
+    for index in places {
+        let page = pages.get(*index as usize);
+        if page.is_some_and(|(page, _)| again.contains(page)) {
+            editor.part_page(*index);
+        }
     }
 }
 
@@ -325,4 +341,16 @@ pub(crate) fn as_shown(page: &Page) -> [f64; 6] {
         270 => [0.0, -1.0, 1.0, 0.0, crop.x0, crop.y1],
         _ => [1.0, 0.0, 0.0, 1.0, crop.x0, crop.y0],
     }
+}
+
+/// The box around `bounds`, a left, a bottom, a right and a top, through
+/// `matrix`.
+pub(crate) fn turned(bounds: [f64; 4], [a, b, c, d, e, f]: [f64; 6]) -> [f64; 4] {
+    let [left, bottom, right, top] = bounds;
+    let corners = [(left, bottom), (right, bottom), (right, top), (left, top)];
+    let across = corners.map(|(x, y)| a * x + c * y + e);
+    let up = corners.map(|(x, y)| b * x + d * y + f);
+    let least = |of: [f64; 4]| of.into_iter().fold(f64::INFINITY, f64::min);
+    let most = |of: [f64; 4]| of.into_iter().fold(f64::NEG_INFINITY, f64::max);
+    [least(across), least(up), most(across), most(up)]
 }

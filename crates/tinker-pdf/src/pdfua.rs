@@ -948,6 +948,14 @@ fn claim_of(
     Some(part)
 }
 
+/// The part of ISO 14289 a document claims in its XMP packet, whether or not
+/// it holds to it: `None` for one that claims none, or a part there is not.
+pub(crate) fn claimed_part(document: &tinker_pdf_cos::CosDocument) -> Option<UaPart> {
+    let packet = crate::stats::xmp(document, None)?;
+    let part = identification(&packet).part?;
+    UaPart::from_number(part.trim().parse().ok()?)
+}
+
 /// Whether a name is in the PDF/UA identification schema.
 ///
 /// The prefix **or** the resolved namespace, for the reason `pdfa::is_pdfaid`

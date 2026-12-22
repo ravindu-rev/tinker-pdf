@@ -396,7 +396,9 @@ state in `/D` — out of both `/ON` and `/OFF`, then into whichever disagrees
 with `/BaseState` — replacing an indirect `/D` or `/OCProperties` at its own
 number. The reference is the one `layers()` reports, so a caller lists, picks
 and toggles through one vocabulary — in the file through the editor, or for
-one render through `LayerOptions::overrides` ([rendering](rendering.md)). Under a part 1 archival profile a layer is
+one render through `LayerOptions::overrides` ([rendering](rendering.md)). An
+opened document's layers are added to and taken from with
+`DocumentEditor::{add_layer, remove_layer}` ([editing](editing.md)). Under a part 1 archival profile a layer is
 refused with `ArchivalRefusal::OptionalContent` (ISO 19005-1 6.1.13).
 
 ### Annotations

@@ -46,6 +46,7 @@ pub(crate) struct Mark {
     pub(crate) index: u32,
     /// Which piece of its set it is.
     pub(crate) part: Vec<u8>,
+    pub(crate) form: ObjRef,
     pub(crate) by: DrawnBy,
 }
 
@@ -149,6 +150,7 @@ pub(crate) fn sets(editor: &DocumentEditor, kind: &[u8]) -> Vec<Set> {
                 set.marks.push(Mark {
                     index,
                     part: record.part.clone(),
+                    form,
                     by,
                 });
             }

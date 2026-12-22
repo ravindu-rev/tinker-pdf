@@ -49,7 +49,8 @@ pub struct PageForm {
     /// page's space as it is.
     pub matrix: Option<[f64; 6]>,
     /// What the form's dictionary has besides what makes it one — an `/OC`, a
-    /// `/PieceInfo` — in this document's names and objects.
+    /// `/PieceInfo` — in this document's names and objects, and a `/BBox`
+    /// where the form's is to be another than the page's crop box.
     pub entries: Dict,
 }
 

@@ -1,10 +1,64 @@
-//! Optional content (8.11) on an existing document: which layers the default
-//! configuration shows.
+//! Optional content (8.11) on an existing document: which layers it has, and
+//! which the default configuration shows.
+
+use std::collections::HashMap;
 
 use super::{without, DocumentEditor};
+use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::resolve::Resolve;
 use crate::text_string::encode_text_string;
+
+/// What a layer is for: the entries of its group's usage dictionary (8.11.4.4,
+/// Table 102) that say on which occasions it is shown, whatever a reader has
+/// it as, and what of a page it is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LayerUsage {
+    /// Whether it is shown on a screen, or `None` for as the reader has it.
+    pub view: Option<bool>,
+    /// Whether it is printed.
+    pub print: Option<bool>,
+    /// Whether it is there when the document is saved in a format without
+    /// layers.
+    pub export: Option<bool>,
+    /// What of a page it is.
+    pub element: Option<PageElement>,
+    /// What of a print it is.
+    pub printed: Option<PrintElement>,
+}
+
+/// What of a page a layer is ([`LayerUsage::element`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PageElement {
+    /// Its header or its footer.
+    HeaderFooter,
+    /// Something over what it says: a watermark.
+    Foreground,
+    /// Something under it.
+    Background,
+    /// A logo.
+    Logo,
+}
+
+/// What of a print a layer is ([`LayerUsage::printed`]): what one who prints
+/// is asked about by name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PrintElement {
+    /// The overlaps of neighbouring inks.
+    Trapping,
+    /// Marks for the printer: where to cut, what is in register.
+    PrintersMarks,
+    /// A watermark.
+    Watermark,
+}
+
+/// An occasion a layer's usage speaks of: the name `/AS` gives the event, the
+/// key of the usage dictionary's entry, and the key of the state in it.
+const OCCASIONS: [(&[u8], &[u8]); 3] = [
+    (b"View", b"ViewState"),
+    (b"Print", b"PrintState"),
+    (b"Export", b"ExportState"),
+];
 
 /// The catalog's `/OCProperties` (8.11.4.2) and its default configuration,
 /// taken out to be changed, each with its own number where it has one.
@@ -109,6 +163,280 @@ impl DocumentEditor {
         self.put_optional_content(content);
     }
 
+    /// Adds a layer: an optional content group named `name`, listed after the
+    /// ones the document has, shown by its default configuration or hidden as
+    /// `visible` says. Returns the group, which is what the `/OC` of a form,
+    /// an image or an annotation names (8.11.3.3).
+    ///
+    /// What `usage` says of an occasion the configuration's `/AS` asks a
+    /// reader to follow by itself (8.11.4.4): a layer that is not printed goes
+    /// when the document is printed and comes back after it.
+    ///
+    /// ISO 19005-1 allows no layer in a document that conforms to it, and
+    /// 19005-2 and 19005-3 none with an occasion (6.9); this adds what it is
+    /// asked for.
+    pub fn add_layer(&mut self, name: &str, visible: bool, usage: &LayerUsage) -> ObjRef {
+        let mut group = Dict::new();
+        group.insert(Name::TYPE, Object::Name(self.intern(b"OCG")));
+        let name = encode_text_string(name, self.text_version());
+        group.insert(self.intern(b"Name"), Object::String(name));
+        let states = [usage.view, usage.print, usage.export];
+        let printed = usage.printed.map(|printed| match printed {
+            PrintElement::Trapping => &b"Trapping"[..],
+            PrintElement::PrintersMarks => b"PrintersMarks",
+            PrintElement::Watermark => b"Watermark",
+        });
+        let element = usage.element.map(|element| match element {
+            PageElement::HeaderFooter => &b"HF"[..],
+            PageElement::Foreground => b"FG",
+            PageElement::Background => b"BG",
+            PageElement::Logo => b"L",
+        });
+        let mut entries = Dict::new();
+        let mut entry = |occasion: &[u8], kind: Option<&[u8]>, state: Option<(&[u8], bool)>| {
+            let mut entry = Dict::new();
+            if let Some(kind) = kind {
+                entry.insert(self.intern(b"Subtype"), Object::Name(self.intern(kind)));
+            }
+            if let Some((key, on)) = state {
+                let state = self.intern(if on { b"ON" } else { b"OFF" });
+                entry.insert(self.intern(key), Object::Name(state));
+            }
+            if !entry.is_empty() {
+                entries.insert(self.intern(occasion), Object::Dict(entry));
+            }
+        };
+        for ((occasion, key), state) in OCCASIONS.into_iter().zip(states) {
+            let kind = printed.filter(|_| occasion == b"Print");
+            entry(occasion, kind, state.map(|on| (key, on)));
+        }
+        entry(b"PageElement", element, None);
+        if !entries.is_empty() {
+            group.insert(self.intern(b"Usage"), Object::Dict(entries));
+        }
+        let reference = self.allocate();
+        self.put(reference, Object::Dict(group));
+        self.list_layers(&[(reference, visible)]);
+        if let Some(mut content) = self.optional_content() {
+            for ((occasion, _), state) in OCCASIONS.into_iter().zip(states) {
+                if state.is_some() {
+                    self.follow(&mut content.configuration, occasion, reference);
+                }
+            }
+            if states.iter().any(Option::is_some) {
+                self.put_optional_content(content);
+            }
+        }
+        reference
+    }
+
+    /// Has `configuration`'s `/AS` give `group` the state its usage says for
+    /// `occasion` (8.11.4.4, Table 103): with the groups it does so for
+    /// already, or in an entry of its own.
+    fn follow(&mut self, configuration: &mut Dict, occasion: &[u8], group: ObjRef) {
+        let key = self.intern(b"AS");
+        let had = Resolve::resolve_key(self, configuration, key);
+        let mut entries = had.as_array().unwrap_or_default().to_vec();
+        let occasion = self.intern(occasion);
+        let (event, category) = (self.intern(b"Event"), self.intern(b"Category"));
+        let groups = self.intern(b"OCGs");
+        let joined = entries.iter().position(|entry| {
+            let entry = Resolve::resolve(self, entry);
+            entry.as_dict().is_some_and(|entry| {
+                let categories = Resolve::resolve_key(self, entry, category);
+                entry.get_name(event) == Some(occasion)
+                    && categories.as_array() == Some(&[Object::Name(occasion)][..])
+            })
+        });
+        let had = joined.and_then(|at| self.dict_at(entries.get(at)));
+        let (reference, mut entry) = had.unwrap_or_default();
+        let mut listed = self.refs_in(entry.get(groups));
+        listed.push(group);
+        entry.insert(event, Object::Name(occasion));
+        entry.insert(groups, list(listed));
+        entry.insert(category, Object::Array(vec![Object::Name(occasion)]));
+        match (reference, joined.and_then(|at| entries.get_mut(at))) {
+            (Some(reference), _) => return self.put(reference, Object::Dict(entry)),
+            (None, Some(joined)) => *joined = Object::Dict(entry),
+            (None, None) => entries.push(Object::Dict(entry)),
+        }
+        configuration.insert(key, Object::Array(entries));
+    }
+
+    /// Takes the layer whose group is `group` out of the document's layers and
+    /// out of every configuration it has. A document whose last layer it was
+    /// has no `/OCProperties` any more.
+    ///
+    /// What is drawn in the layer stays where it is, and is shown from now on:
+    /// a group that is not listed hides nothing. The group itself stays too,
+    /// for what names it ([`DocumentEditor::delete_unreached`] deletes it
+    /// where nothing does).
+    ///
+    /// Returns false, changing nothing, where the document has no such layer.
+    pub fn remove_layer(&mut self, group: ObjRef) -> bool {
+        let Some(mut content) = self.optional_content() else {
+            return false;
+        };
+        let groups = self.intern(b"OCGs");
+        let mut listed = self.refs_in(content.properties.get(groups));
+        if !listed.contains(&group) {
+            return false;
+        }
+        listed.retain(|listed| *listed != group);
+        if listed.is_empty() {
+            let key = self.intern(b"OCProperties");
+            let dropped = [content.properties_ref, content.configuration_ref];
+            let dropped: Vec<ObjRef> = dropped.into_iter().flatten().collect();
+            let done = self.update_catalog(|catalog| *catalog = without(catalog, key));
+            self.delete_unreached(&dropped);
+            return done;
+        }
+        content.properties.insert(groups, list(listed));
+        let mut from = Unlisting {
+            group,
+            met: HashMap::new(),
+            gone: Vec::new(),
+        };
+        content.configuration = self.without_layer(&content.configuration, &mut from);
+        let key = self.intern(b"Configs");
+        let others = Resolve::resolve_key(self, &content.properties, key);
+        if let Some(others) = others.as_array() {
+            let mut left = Vec::with_capacity(others.len());
+            for other in others {
+                let Some((reference, configuration)) = self.dict_at(Some(other)) else {
+                    left.push(other.clone());
+                    continue;
+                };
+                let configuration = Object::Dict(self.without_layer(&configuration, &mut from));
+                match reference {
+                    Some(reference) => {
+                        self.put(reference, configuration);
+                        left.push(other.clone());
+                    }
+                    None => left.push(configuration),
+                }
+            }
+            content.properties.insert(key, Object::Array(left));
+        }
+        let done = self.put_optional_content(content);
+        self.delete_unreached(&from.gone);
+        done
+    }
+
+    /// `configuration` with nothing in it that names the group (Table 101): a
+    /// list with no other in it goes, but for `/Order`, without which a reader
+    /// lists what it will.
+    fn without_layer(&mut self, configuration: &Dict, from: &mut Unlisting) -> Dict {
+        let listing: [&[u8]; 4] = [b"ON", b"OFF", b"Locked", b"RBGroups"];
+        let listing = listing.map(|key| self.intern(key));
+        let (order, follows) = (self.intern(b"Order"), self.intern(b"AS"));
+        let mut left = Dict::new();
+        for (key, value) in configuration.iter() {
+            let kept = if listing.contains(key) {
+                self.list_without(value, from, 0)
+            } else if *key == order {
+                let kept = self.list_without(value, from, 0);
+                Some(kept.unwrap_or_else(|| list(Vec::new())))
+            } else if *key == follows {
+                self.follows_without(value, from)
+            } else {
+                Some(value.clone())
+            };
+            if let Some(kept) = kept {
+                left.insert(*key, kept);
+            }
+        }
+        left
+    }
+
+    /// The array `value`, or whatever it is, without the group in it or in an
+    /// array it holds, each array changed where it lives; `None` where that
+    /// leaves none that names a group.
+    fn list_without(&mut self, value: &Object, from: &mut Unlisting, depth: u32) -> Option<Object> {
+        let (reference, members) = match value {
+            Object::Ref(reference) if *reference == from.group => return None,
+            Object::Ref(reference) => {
+                if let Some(stays) = from.met.get(reference) {
+                    return stays.then(|| value.clone());
+                }
+                // Until it is known to go: where arrays name one another in a
+                // circle, it is met again within itself.
+                from.met.insert(*reference, true);
+                match self.get(*reference) {
+                    Some(Object::Array(members)) => (Some(*reference), members),
+                    _ => return Some(value.clone()),
+                }
+            }
+            Object::Array(members) => (None, members.clone()),
+            _ => return Some(value.clone()),
+        };
+        if depth >= MAX_NESTED {
+            return Some(value.clone());
+        }
+        let mut left = Vec::with_capacity(members.len());
+        for member in &members {
+            left.extend(self.list_without(member, from, depth + 1));
+        }
+        if left == members {
+            return Some(value.clone());
+        }
+        // A list in `/Order` may start with a text, the name of the rest of
+        // it, which is no layer by itself.
+        let names = left.iter().any(|member| member.as_string().is_none());
+        match (names, reference) {
+            (true, None) => Some(Object::Array(left)),
+            (true, Some(reference)) => {
+                self.put(reference, Object::Array(left));
+                Some(value.clone())
+            }
+            (false, None) => None,
+            (false, Some(reference)) => {
+                from.met.insert(reference, false);
+                from.gone.push(reference);
+                None
+            }
+        }
+    }
+
+    /// `/AS`, the array `value`, without the group in any of its entries, each
+    /// changed where it lives; an entry with no other goes, and `/AS` with its
+    /// last.
+    fn follows_without(&mut self, value: &Object, from: &mut Unlisting) -> Option<Object> {
+        let resolved = Resolve::resolve(self, value);
+        let entries = resolved.as_array()?;
+        let groups = self.intern(b"OCGs");
+        let mut left = Vec::with_capacity(entries.len());
+        for entry in entries {
+            let Some((reference, mut dict)) = self.dict_at(Some(entry)) else {
+                left.push(entry.clone());
+                continue;
+            };
+            let mut listed = self.refs_in(dict.get(groups));
+            if !listed.contains(&from.group) {
+                left.push(entry.clone());
+                continue;
+            }
+            listed.retain(|listed| *listed != from.group);
+            if listed.is_empty() {
+                from.gone.extend(reference);
+                continue;
+            }
+            dict.insert(groups, list(listed));
+            match reference {
+                Some(reference) => {
+                    self.put(reference, Object::Dict(dict));
+                    left.push(entry.clone());
+                }
+                None => left.push(Object::Dict(dict)),
+            }
+        }
+        if left == entries {
+            return Some(value.clone());
+        }
+        from.gone.extend(value.as_objref());
+        (!left.is_empty()).then_some(Object::Array(left))
+    }
+
     /// Makes `configuration` show `group` or hide it, by `/BaseState` and the
     /// exceptions to it.
     fn show(&self, configuration: &mut Dict, group: ObjRef, visible: bool) {
@@ -211,6 +539,24 @@ impl DocumentEditor {
             .map(|items| items.iter().filter_map(Object::as_objref).collect())
             .unwrap_or_default()
     }
+}
+
+/// How deep the arrays of an `/Order` are read (8.11.4.3): one nested deeper
+/// is left as it is.
+const MAX_NESTED: u32 = 16;
+
+/// A group being taken out of the lists of a document's configurations.
+struct Unlisting {
+    group: ObjRef,
+    /// The references met in them, each looked at once: whether what it names
+    /// is still to be listed.
+    met: HashMap<ObjRef, bool>,
+    /// The objects that were lists of this group alone.
+    gone: Vec<ObjRef>,
+}
+
+fn list(groups: Vec<ObjRef>) -> Object {
+    Object::Array(groups.into_iter().map(Object::Ref).collect())
 }
 
 #[cfg(test)]
@@ -333,6 +679,174 @@ trailer\n<< /Size 30 /Root 1 0 R >>\n%%EOF\n"
             let ordered = content.configuration.get(editor.intern(b"Order")).is_some();
             assert_eq!(ordered, !order.is_empty(), "an order in {entries}");
         }
+    }
+
+    /// The catalog's `/OCProperties` with everything it reaches written out in
+    /// its place, but for the groups; and the objects the editor has.
+    fn stated(editor: &DocumentEditor) -> String {
+        fn direct(editor: &DocumentEditor, value: &Object, depth: u32) -> Object {
+            if let Object::Ref(r) = value {
+                let object = editor.get(*r).unwrap_or(Object::Null);
+                let group = object.as_dict().is_some_and(|dict| {
+                    dict.get_name(Name::TYPE) == Some(editor.intern(b"OCG")) || depth > 6
+                });
+                return match group || object.is_null() {
+                    true => value.clone(),
+                    false => direct(editor, &object, depth + 1),
+                };
+            }
+            match value {
+                Object::Array(items) => {
+                    let items = items.iter().map(|item| direct(editor, item, depth + 1));
+                    Object::Array(items.collect())
+                }
+                Object::Dict(dict) => {
+                    let mut out = Dict::new();
+                    for (key, value) in dict.iter() {
+                        out.insert(*key, direct(editor, value, depth + 1));
+                    }
+                    Object::Dict(out)
+                }
+                _ => value.clone(),
+            }
+        }
+        let catalog = editor.catalog().expect("a catalog");
+        let mut out = Vec::new();
+        if let Some(properties) = catalog.get(editor.intern(b"OCProperties")) {
+            let whole = direct(editor, properties, 0);
+            crate::write::write_object(&mut out, &whole, editor.document().names_table());
+        }
+        String::from_utf8(out).expect("text")
+    }
+
+    /// A layer added is one of the document's with what its usage asks for,
+    /// and taken away it leaves the others as they were.
+    #[test]
+    fn a_layer_is_added_and_taken_away_again() {
+        let usage = LayerUsage {
+            view: Some(false),
+            print: Some(true),
+            export: None,
+            element: Some(PageElement::Background),
+            printed: Some(PrintElement::Watermark),
+        };
+        let following = "/AS [<</Event /View/OCGs [30 0 R]/Category [/View]>> \
+                         <</Event /Print/OCGs [30 0 R]/Category [/Print]>>]";
+        for (entries, extra, added) in [
+            (
+                "",
+                "",
+                format!(
+                    "<</OCGs [30 0 R]/D <</Name (Default)/Order [30 0 R]/OFF [30 0 R]\
+                     {following}>>>>"
+                ),
+            ),
+            (
+                "/OCProperties << /OCGs [10 0 R 11 0 R] /D << /BaseState /OFF /ON [10 0 R] >> >>",
+                "",
+                format!(
+                    "<</OCGs [10 0 R 11 0 R 30 0 R]/D <</BaseState /OFF/ON [10 0 R]\
+                     {following}>>>>"
+                ),
+            ),
+            (
+                "/OCProperties 12 0 R",
+                "12 0 obj\n<< /OCGs 13 0 R /D 14 0 R >>\nendobj\n\
+                 13 0 obj\n[10 0 R 11 0 R]\nendobj\n\
+                 14 0 obj\n<< /Order [(All) 10 0 R] /AS [15 0 R] >>\nendobj\n\
+                 15 0 obj\n<< /Event /View /Category [/View] /OCGs [10 0 R] >>\nendobj\n",
+                "<</OCGs [10 0 R 11 0 R 30 0 R]/D <</Order [(All) 10 0 R 30 0 R]\
+                 /AS [<</Event /View/Category [/View]/OCGs [10 0 R 30 0 R]>> \
+                 <</Event /Print/OCGs [30 0 R]/Category [/Print]>>]/OFF [30 0 R]>>>>"
+                    .to_owned(),
+            ),
+        ] {
+            let mut editor = editor(entries, &format!("{extra}29 0 obj\nnull\nendobj\n"));
+            let had = stated(&editor);
+            let group = editor.add_layer("Entwurf \u{e9}", false, &usage);
+            assert_eq!(group, ObjRef::new(30, 0));
+            assert_eq!(stated(&editor), added, "{entries}");
+            let mut written = Vec::new();
+            let object = editor.get(group).expect("the group");
+            crate::write::write_object(&mut written, &object, editor.document().names_table());
+            assert_eq!(
+                String::from_utf8_lossy(&written),
+                "<</Type /OCG/Name (Entwurf \u{fffd})/Usage <</View <</ViewState /OFF>>\
+                 /Print <</Subtype /Watermark/PrintState /ON>>\
+                 /PageElement <</Subtype /BG>>>>>>"
+            );
+            assert!(editor.set_layer_visible(group, true));
+
+            assert!(editor.remove_layer(group));
+            assert_eq!(stated(&editor), had, "{entries}");
+            assert!(!editor.remove_layer(group));
+            assert_eq!(editor.delete_unreached(&[group]), 1);
+        }
+    }
+
+    /// A layer with nothing to follow is listed and no more.
+    #[test]
+    fn a_layer_of_no_usage_is_listed_alone() {
+        let mut editor = editor("", "29 0 obj\nnull\nendobj\n");
+        let group = editor.add_layer("Notes", true, &LayerUsage::default());
+        assert_eq!(
+            stated(&editor),
+            "<</OCGs [30 0 R]/D <</Name (Default)/Order [30 0 R]>>>>"
+        );
+        let group = editor.get(group).expect("the group");
+        assert!(group
+            .as_dict()
+            .is_some_and(|group| group.get(editor.intern(b"Usage")).is_none()));
+    }
+
+    /// A group is taken out of every list that names it, each changed where it
+    /// lives, whatever the lists hold besides and however they name each
+    /// other.
+    #[test]
+    fn a_group_is_taken_out_of_every_list_that_names_it() {
+        let mut editor = editor(
+            "/OCProperties << /OCGs [10 0 R 11 0 R] /D 12 0 R /Configs [13 0 R << /OFF [11 0 R] \
+             /Name (c) >> 5 99 0 R] >>",
+            "12 0 obj\n<< /Name (d) /ON [11 0 R] /OFF 14 0 R /Locked [11 0 R 10 0 R] \
+             /Order [10 0 R [(Of A) 11 0 R] 15 0 R 16 0 R 15 0 R] \
+             /RBGroups [[11 0 R 10 0 R] [11 0 R]] /AS 17 0 R >>\nendobj\n\
+             13 0 obj\n<< /Order [11 0 R] /BaseState /ON >>\nendobj\n\
+             14 0 obj\n[11 0 R]\nendobj\n\
+             15 0 obj\n[(Of B) 11 0 R 10 0 R 15 0 R]\nendobj\n\
+             16 0 obj\n[(None) 11 0 R]\nendobj\n\
+             17 0 obj\n[18 0 R << /Event /Print /OCGs [11 0 R] /Category [/Print] >> 7]\nendobj\n\
+             18 0 obj\n<< /Event /View /OCGs [11 0 R 10 0 R] /Category [/View /Zoom] >>\nendobj\n",
+        );
+        assert!(editor.remove_layer(ObjRef::new(11, 0)));
+        let written = |number: u32| {
+            let mut out = Vec::new();
+            let object = editor.get(ObjRef::new(number, 0)).unwrap_or(Object::Null);
+            crate::write::write_object(&mut out, &object, editor.document().names_table());
+            String::from_utf8(out).expect("text")
+        };
+        assert_eq!(
+            written(12),
+            "<</Name (d)/Locked [10 0 R]/Order [10 0 R 15 0 R 15 0 R]/RBGroups [[10 0 R]]\
+             /AS [18 0 R 7]>>"
+        );
+        assert_eq!(written(13), "<</Order []/BaseState /ON>>");
+        assert_eq!(written(15), "[(Of B) 10 0 R 15 0 R]");
+        assert_eq!(
+            written(18),
+            "<</Event /View/OCGs [10 0 R]/Category [/View /Zoom]>>"
+        );
+        // What listed the group and nothing else is gone.
+        for gone in [14, 16, 17] {
+            assert_eq!(written(gone), "null", "{gone}");
+        }
+        let catalog = editor.catalog().expect("a catalog");
+        let properties = Resolve::resolve_key(&editor, &catalog, editor.intern(b"OCProperties"));
+        let mut out = Vec::new();
+        crate::write::write_object(&mut out, &properties, editor.document().names_table());
+        assert_eq!(
+            String::from_utf8(out).expect("text"),
+            "<</OCGs [10 0 R]/D 12 0 R/Configs [13 0 R <</Name (c)>> 5 99 0 R]>>"
+        );
     }
 
     /// A list the change empties is removed, since `/OFF []` is a statement

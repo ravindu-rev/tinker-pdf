@@ -249,7 +249,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-16.1 | build | Watermarks and backgrounds from text, image or page sources, with rotation, opacity and front or behind, written as a `/Watermark` annotation with `/FixedPrint` or as layered content, recorded through ED-15's marking so they can be updated or removed. | `crates/tinker-pdf/src/watermark.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/watermark.rs` (new), `docs/features/editing.md` | `watermark.rs` (new) `watermarks_place_and_remove`: each source and placement renders as the test composes it; removal renders byte-identically to the original. | ED-15.3 |
 | ED-16.2 | build | Print and view usage honoured: a watermark marked for print only or view only drawn by RC-13's usage, and `tpdf watermark`. | `crates/tinker-pdf/src/watermark.rs` (new), `crates/tinker-pdf/tests/watermark.rs` (new), `tools/tpdf/src/writing.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/determinism.rs` | `usage_is_honoured`: a print-only watermark renders under print usage and not view, and the reverse; `tpdf watermark` runs over `testdata/` fixtures; a fingerprint holds on every K-07 target. | ED-16.1, RC-13, K-07 |
 
 ## ED-17 — Outline styling and document settings

@@ -53,6 +53,7 @@ pub use forms::{
 };
 
 pub use docops::{AttachError, EmbeddedFile, PageLabelError, PageLabelRange};
+pub use layers::{LayerUsage, PageElement, PrintElement};
 pub use metadata::MetadataSync;
 pub use sanitise::{
     DeletedObject, EntryHolder, PathStep, Removal, RemovedEntry, Sanitise, SanitiseReport,

@@ -126,6 +126,7 @@ pub mod toc;
 pub mod typeset;
 mod vector;
 pub mod verdict;
+pub mod watermark;
 mod word_boxes;
 pub mod write;
 pub mod xps;
@@ -648,10 +649,14 @@ pub use tinker_pdf_cos::{
 /// [`PageBuilder::optional`] takes, so without it the two could not be joined
 /// from outside this workspace.
 ///
-/// [`StampPlacement`] is the argument to [`DocumentEditor::stamp`] and
-/// [`PageForm`] that to [`DocumentEditor::import_pages_as_forms`], for the same
-/// reason.
-pub use tinker_pdf_cos::{CalculatorOp, DeviceNAttributes, LayerId, PageForm, StampPlacement};
+/// [`StampPlacement`] is the argument to [`DocumentEditor::stamp`],
+/// [`PageForm`] that to [`DocumentEditor::import_pages_as_forms`], and
+/// [`LayerUsage`], with its [`PageElement`] and [`PrintElement`], that to
+/// [`DocumentEditor::add_layer`], for the same reason.
+pub use tinker_pdf_cos::{
+    CalculatorOp, DeviceNAttributes, LayerId, LayerUsage, PageElement, PageForm, PrintElement,
+    StampPlacement,
+};
 /// Signing on an incremental save (12.8.1), behind
 /// [`DocumentEditor::save_signed`].
 ///

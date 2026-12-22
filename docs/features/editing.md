@@ -53,6 +53,16 @@ the group leaves both `/ON` and `/OFF` and joins whichever disagrees with
 `/BaseState`, an emptied list is removed, and an indirect `/D` or
 `/OCProperties` is replaced at its own number. A group `/OCGs` does not list
 is refused. `group` is the reference `Document::layers()` reports.
+`add_layer(name, visible, &LayerUsage)` writes a group, lists it after the
+document's own in `/OCGs` and in `/Order`, and returns its reference, which the
+`/OC` of a form, an image or an annotation names (8.11.3.3). A `LayerUsage` is
+the group's usage dictionary (8.11.4.4, Table 102): whether it is shown on a
+screen, printed and exported, and what of a page (`PageElement`) and of a print
+(`PrintElement`) it is. Each occasion it speaks of is entered in the
+configuration's `/AS`, without which a reader leaves the layer as it is.
+`remove_layer(group)` takes a layer out of the document's lists and out of
+every configuration, each changed where it lives, and `/OCProperties` out of
+the catalog with the last: what is drawn in it is shown from then on.
 
 **Trailer entries.** `set_trailer_entry(key, value)` lays an entry over the
 document's trailer (7.5.5), and every save writes the merged trailer —
@@ -829,6 +839,58 @@ on their pages, and the `Paginated` of the texts.
 - **A document numbered twice** has both numbers, one over the other: the
   older ones are to be taken off first.
 
+**Watermarks and backgrounds.** `watermark::Watermark` draws one thing on the
+pages of a document: a text, shaped ([creation](creation.md)), an image, or a
+page of another document or an SVG as vector content (`Artwork`).
+`Watermark::new(date)` is one over all that a page draws, upright in its middle
+and as large as it is by itself, and `Watermark::background(date)` one under
+it, as large as covers the page. `add(&mut editor, source)` puts it on the
+pages its `PageSet` has, and answers with those and with the characters of a
+text no font of its style draws. A page that paints a ground of its own, as a
+scanned one does, hides what is under it.
+
+- **Where it stands** is said of the page as it is shown, whatever its
+  `/Rotate` and crop box: how large it is (`Scale::Times`, so many times as
+  large as by itself, `Within`, as large as fits in a part of the page, or
+  `Cover`), how far it is turned about its middle, `at` which part of the
+  page's width and height, and how far from there in points. Its `opacity` is
+  that of the whole of it: where it draws over itself it is no darker, since it
+  is a transparency group (11.4).
+- **What draws it.** `Carrier::Content` is the page's own content, in which it
+  is an artifact (14.8.2.2.2): a pagination artifact of `/Subtype`
+  `/Watermark`, or, where it covers the page under all that is drawn there, a
+  background one. `Carrier::Annotation` is a watermark annotation
+  (12.5.6.22), whose `/FixedPrint` has a printer put it on paper of another
+  size at the same part of it, as far from there and as large.
+- **When it is seen.** `Occasion::Viewed` is for a screen alone and
+  `Occasion::Printed` for paper alone. In a page's content that is a layer
+  whose usage says so, and an annotation's flags say it (Table 165), so
+  `RenderOptions::usage` draws what the occasion shows
+  ([rendering](rendering.md)). `Carrier::Content` may name the layer it is in,
+  one for all the pages, which a reader can then hide, whatever the occasion.
+- **It is written once.** What it shows is one form for all the pages, and
+  pages that are shown alike share the form that puts it in its place, which
+  has the record.
+- **Found, changed and taken off** as headers and footers are:
+  `Watermark::recorded(&editor)` has a `RecordedWatermark` for each time one
+  was put on the document's pages, with its settings, what it shows and the
+  pages that have it. `replace(&mut editor, &settings, source)` draws it anew,
+  where it was in what its page draws unless it goes from over it to under it,
+  or to an annotation; with `None` for the source it shows what it showed,
+  which the document has, so that neither a font nor an image is given again.
+  `remove(&mut editor)` takes it off, and its layer out of the document if
+  nothing else is in it.
+- **What the document claims of itself stays true.** In PDF/A-1 there is no
+  transparency and no layer, and in no PDF/A without an output intent is there
+  anything to see through (`WatermarkError::Refused`).
+  `WatermarkError::Claim` names the standard and the clause that has no place
+  for the watermark: an annotation in PDF/A-1 (ISO 19005-1, 6.5.2), one for a
+  single occasion in its parts 2 to 4 (6.3.2), a layer for a single occasion in
+  parts 2 and 3 (6.9), and an annotation in PDF/UA-1 (ISO 14289-1, 7.18.1).
+
+A setting that is no number to draw with and a source that shows nothing are
+each a `WatermarkError` too, and nothing is changed.
+
 **Transactions.** `transaction(|tx| ...)` snapshots every field an edit
 changes — the objects written and deleted, the object-number counter, the
 page order, the trailer entries, whether anything came from an encrypted
@@ -1448,7 +1510,7 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `put_stream()`, `delete()`, `intern()`, `stream_bytes()`, `catalog()`,
 `update_catalog()`,
 `add_name_tree()`, `add_number_tree()`, `add_named_destination()`,
-`set_layer_visible()`,
+`set_layer_visible()`, `add_layer()`, `remove_layer()`,
 `set_trailer_entry()`, `set_info()`,
 `view()`,
 `transaction()`, `checkpoint()`, `restore()`, `page_refs()`, `page_count()`,
@@ -1473,7 +1535,8 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `save(&WriteOptions) -> Vec<u8>`. The document operations' types are on the
 facade beside it: `PageLabelRange`, `PageLabelError`, `LabelStyle`,
 `EmbeddedFile`, `AttachError`, `MetadataSync`, `ViewerPreferences` and its
-enums, `PageBoundary`, `TreeWriteError`, `ToUnicodeAdded`, `ToUnicodeError`,
+enums, `PageBoundary`, `LayerUsage` with `PageElement` and `PrintElement`,
+`TreeWriteError`, `ToUnicodeAdded`, `ToUnicodeError`,
 and for sanitising `Sanitise`, `SanitiseReport`, `RemovedEntry`,
 `DeletedObject`, `EntryHolder`, `PathStep` and `Removal`.
 `Stamps` (`new`, `builder`, `page_size`, `draw`, `apply`) draws on the
@@ -1549,6 +1612,28 @@ for document in &documents {
     let range = numbering.number(&mut editor, &TextStyle::new(&font, 9.0))?;
     println!("{} to {}", range.first, range.last);
     // Save the editor's document.
+}
+```
+
+`watermark::Watermark` (`new`, `background`, `add`, `recorded`) with its public
+fields and `Carrier`, `Occasion` and `Scale`, `WatermarkSource`, `Watermarked`,
+`RecordedWatermark` (`replace`, `remove`) with `RecordedSource`, and
+`WatermarkError` draw watermarks and backgrounds:
+
+```rust
+use tinker_pdf::watermark::{Scale, Watermark, WatermarkSource};
+
+let mut watermark = Watermark::new(today);
+watermark.rotation = 45.0;
+watermark.scale = Scale::Within(0.8);
+watermark.opacity = 0.25;
+let style = TextStyle::new(&font, 72.0);
+let source = WatermarkSource::Text { text: "DRAFT", style: &style, color: None };
+watermark.add(&mut editor, source)?;
+
+// Later, in the document that was saved.
+for set in Watermark::recorded(&editor) {
+    set.remove(&mut editor);
 }
 ```
 
@@ -1841,6 +1926,21 @@ encrypted input decrypted; whether the save doors refuse is
   taken off, in both write modes (`removal_restores_the_render`). The
   determinism suite holds the bytes and the pixels of a page with a header and
   a footer and of numbered ones ([determinism](determinism.md)).
+- `crates/tinker-pdf/tests/watermark.rs` — a text, an image, a page and an SVG
+  at every kind of setting, over the page, under it and as an annotation, are
+  the picture of the same thing drawn through a matrix the test works out
+  itself, and taken off leave the original picture to the byte
+  (`watermarks_place_and_remove`). One stands as the page is shown on turned
+  and cropped pages; a background reaches every corner at any angle; an
+  annotation is where 12.5.6.22 has a reader put it on paper of another size; a
+  removal leaves each page its content and the file its objects and its layers;
+  what was put on is read back, changed where it is, and put on the one of a
+  page's places that was asked for; and what a document claims of itself holds
+  after it or the watermark is refused
+  (`a_watermark_keeps_what_the_document_claims`).
+  `crates/tinker-pdf/src/watermark.rs`'s tests hold the geometry, and
+  `crates/tinker-pdf-cos/src/edit/layers.rs`'s the layers that are added and
+  taken out.
 - `crates/tinker-pdf-cos/tests/page_operations.rs` — every way of changing
   the page order over a page tree with a node that hands its pages resources,
   a size, a crop and a turn, each page read afterwards as it was; delete,

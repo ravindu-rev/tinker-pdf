@@ -66,6 +66,33 @@ impl PageSet {
             _ => run / 2,
         }
     }
+
+    /// The entries of a set's dictionary that say which pages it is for.
+    pub(crate) fn write(&self, made: &mut Entries<'_>) {
+        let whole = |place: u32| Object::Int(i64::from(place));
+        made.put(b"First", whole(self.first));
+        if let Some(last) = self.last {
+            made.put(b"Last", whole(last));
+        }
+        match self.parity {
+            Parity::All => {}
+            Parity::Odd => made.name(b"Parity", b"Odd"),
+            Parity::Even => made.name(b"Parity", b"Even"),
+        }
+    }
+
+    /// The same read back.
+    pub(crate) fn read(said: &Said<'_>) -> PageSet {
+        PageSet {
+            first: said.whole(b"First").unwrap_or_default(),
+            last: said.whole(b"Last"),
+            parity: match said.name(b"Parity").as_deref() {
+                Some(b"Odd") => Parity::Odd,
+                Some(b"Even") => Parity::Even,
+                _ => Parity::All,
+            },
+        }
+    }
 }
 
 /// The number a page is known by in a set of documents, whatever document it
@@ -180,15 +207,7 @@ impl Tokens {
     /// (`crate::marks`).
     pub(super) fn write(&self, made: &mut Entries<'_>) {
         let whole = |number: u32| Object::Int(i64::from(number));
-        made.put(b"First", whole(self.pages.first));
-        if let Some(last) = self.pages.last {
-            made.put(b"Last", whole(last));
-        }
-        match self.pages.parity {
-            Parity::All => {}
-            Parity::Odd => made.name(b"Parity", b"Odd"),
-            Parity::Even => made.name(b"Parity", b"Even"),
-        }
+        self.pages.write(made);
         if let Some(start) = self.start {
             made.put(b"Start", whole(start));
         }
@@ -211,15 +230,7 @@ impl Tokens {
     /// The same read back.
     pub(super) fn read(said: &Said<'_>) -> Tokens {
         let mut tokens = Tokens::new(said.date(b"Date").unwrap_or_default());
-        tokens.pages = PageSet {
-            first: said.whole(b"First").unwrap_or_default(),
-            last: said.whole(b"Last"),
-            parity: match said.name(b"Parity").as_deref() {
-                Some(b"Odd") => Parity::Odd,
-                Some(b"Even") => Parity::Even,
-                _ => Parity::All,
-            },
-        };
+        tokens.pages = PageSet::read(said);
         tokens.start = said.whole(b"Start");
         tokens.file = said.text(b"File");
         tokens.bates = said.within(b"Bates", |said| BatesCounter {

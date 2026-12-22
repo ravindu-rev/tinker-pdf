@@ -28,7 +28,7 @@ use tinker_pdf_cos::{
 
 pub use crate::marks::RecordedStyle;
 use crate::marks::{self, DrawnBy, Entries, Mark, Said, Set};
-use crate::stamps::{as_shown, Laying, Stamps};
+use crate::stamps::{as_shown, turned, Laying, Stamps};
 use crate::typeset::{TextBox, TextStyle};
 use crate::Alignment;
 
@@ -701,12 +701,4 @@ fn major_version(document: &CosDocument) -> u32 {
     let digits = version.trim_start_matches(|c: char| !c.is_ascii_digit());
     let major = digits.split('.').next().unwrap_or_default();
     major.parse().unwrap_or_default()
-}
-
-/// `bounds` through `matrix`, which turns by right angles.
-fn turned(bounds: [f64; 4], [a, b, c, d, e, f]: [f64; 6]) -> [f64; 4] {
-    let at = |x: f64, y: f64| (a * x + c * y + e, b * x + d * y + f);
-    let [left, bottom, right, top] = bounds;
-    let ((x0, y0), (x1, y1)) = (at(left, bottom), at(right, top));
-    [x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)]
 }
