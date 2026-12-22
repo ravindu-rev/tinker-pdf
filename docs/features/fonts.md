@@ -2112,6 +2112,10 @@ What it does:
   Unicode Standard's own rule, and a feature mask per glyph so `init` reaches
   the first letter of a word and no other. Seven `GSUB` stages instead of one,
   because a face's `medi` lookup is written expecting `init` not to have run.
+  A part of a run drawn by itself, where a face lacks a letter of the word or
+  a line ends inside it, is shaped by `Shaper::shape_part`: its letters take
+  the forms they have in the whole run, and no ligature, kern or lookup
+  reaches past its ends.
 - **The Universal Shaping Engine, in part.** USE's own character classes and
   subclasses, from `Indic_Syllabic_Category`, `Indic_Positional_Category`,
   `General_Category`, `Joining_Type` and `Script` with the specification's

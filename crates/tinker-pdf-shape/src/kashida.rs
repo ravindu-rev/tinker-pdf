@@ -96,7 +96,7 @@ pub(crate) fn opportunities(
         .char_indices()
         .map(|(at, c)| (base.saturating_add(at), c))
         .collect();
-    let forms = arabic::forms(text);
+    let forms = arabic::forms("", text, "");
     let end = base.saturating_add(text.len());
     // Each word's letters, by their place in `characters`.
     let mut words: Vec<Vec<usize>> = Vec::new();

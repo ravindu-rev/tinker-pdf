@@ -36,8 +36,10 @@
 //! drawn in two. A cluster none of them has is set in the first, which draws
 //! its `.notdef` glyph, and the line names the characters it could not set
 //! ([`Line::missing`], ruling 10). The line is cut into runs of one script,
-//! one embedding level and one font, each shaped with the text either side of
-//! it in view, and laid in the order UAX #9's rule L2 gives them.
+//! one embedding level and one font, and they are laid in the order UAX #9's
+//! rule L2 gives them. A run cut where the font changes, or a line ends,
+//! inside a word is shaped with its letters joined as the word's are
+//! ([`Shaper::shape_part`]).
 //!
 //! # Each line is read back
 //!
@@ -436,17 +438,31 @@ impl Reader<'_> {
         }
     }
 
-    /// Shapes `run` of `text` at `size` points and places its glyphs in the
-    /// order they are drawn, from `pen` on, which is left where the run ends.
-    fn place(&self, text: &str, run: &Run, size: f64, pen: &mut f64) -> Vec<Placed> {
+    /// Shapes `part` of `run`, whose text is `text`'s, at `size` points and
+    /// places its glyphs in the order they are drawn, from `pen` on, which is
+    /// left where the part ends.
+    fn place(
+        &self,
+        text: &str,
+        run: &Run,
+        part: Range<usize>,
+        size: f64,
+        pen: &mut f64,
+    ) -> Vec<Placed> {
         let mut placed = Vec::new();
         match self {
             Reader::Program(program, Some(sfnt)) => {
-                let shaped = program.shaper(sfnt, size).shape(text, run);
+                let shaped = program.shaper(sfnt, size).shape_part(text, run, part);
                 shaping::place_as_drawn(text, &shaped, size, pen, &mut placed);
             }
             Reader::Program(_, None) => {}
-            Reader::Named(font) => place_named(font, text, run, size, pen, &mut placed),
+            Reader::Named(font) => {
+                let run = Run {
+                    text: part,
+                    ..run.clone()
+                };
+                place_named(font, text, &run, size, pen, &mut placed);
+            }
         }
         placed
     }
@@ -612,9 +628,19 @@ struct Runs<'a> {
     readers: &'a [Reader<'a>],
     text: &'a str,
     paragraph: Paragraph,
-    /// The runs, in logical order, and the font each is set in, by its place
-    /// in the style's.
-    runs: Vec<(Run, usize)>,
+    /// The runs, in logical order.
+    runs: Vec<Stretch>,
+}
+
+/// Text of one script, one embedding level and one font.
+#[derive(Clone, Debug)]
+struct Stretch {
+    text: Range<usize>,
+    /// The run of one script and one level it is of: the text its letters
+    /// join within, whatever fonts it is set in.
+    run: Run,
+    /// The font, by its place in the style's.
+    font: usize,
 }
 
 impl<'a> Runs<'a> {
@@ -632,13 +658,11 @@ impl<'a> Runs<'a> {
                 let (end, index) = font.peek().map_or((item.text.end, 0), |(range, index)| {
                     (range.end.min(item.text.end), *index)
                 });
-                runs.push((
-                    Run {
-                        text: at..end,
-                        ..item.clone()
-                    },
-                    index,
-                ));
+                runs.push(Stretch {
+                    text: at..end,
+                    run: item.clone(),
+                    font: index,
+                });
                 at = end;
             }
         }
@@ -680,42 +704,48 @@ impl<'a> Runs<'a> {
         end
     }
 
-    /// The line `range` of the paragraph, its runs shaped with the text
-    /// either side of each in view and laid in visual order.
+    /// The line `range` of the paragraph, its runs laid in visual order.
     fn line(&self, range: Range<usize>) -> Line {
         let end = self.line_end(&range);
         let base = self.paragraph.base_level();
-        let mut cut: Vec<(Run, usize)> = Vec::new();
-        for (run, font) in &self.runs {
-            let from = run.text.start.max(range.start);
-            let to = run.text.end.min(range.end);
-            // The run whole where L1 leaves it at its level, and otherwise its
-            // text and the white space after it.
-            let split = if run.level == base { to } else { to.min(end) };
-            for (piece, level) in [(from..split, run.level), (from.max(split)..to, base)] {
+        let mut cut: Vec<Stretch> = Vec::new();
+        for stretch in &self.runs {
+            let from = stretch.text.start.max(range.start);
+            let to = stretch.text.end.min(range.end);
+            // The stretch whole where L1 leaves it at its level, and otherwise
+            // its text and the white space after it.
+            let level = stretch.run.level;
+            let split = if level == base { to } else { to.min(end) };
+            for (piece, level) in [(from..split, level), (from.max(split)..to, base)] {
                 if piece.start < piece.end {
-                    cut.push((
-                        Run {
-                            text: piece,
+                    cut.push(Stretch {
+                        text: piece,
+                        run: Run {
                             level,
-                            ..run.clone()
+                            ..stretch.run.clone()
                         },
-                        *font,
-                    ));
+                        font: stretch.font,
+                    });
                 }
             }
         }
-        let levels: Vec<Level> = cut.iter().map(|(run, _)| run.level).collect();
+        let levels: Vec<Level> = cut.iter().map(|stretch| stretch.run.level).collect();
         let mut line = Line::empty(self.style, self.text.get(range).unwrap_or(""));
         for index in reorder(&levels) {
-            let Some((run, font)) = cut.get(index) else {
+            let Some(Stretch { text, run, font }) = cut.get(index) else {
                 continue;
             };
             let (Some(face), Some(reader)) = (self.style.fonts.get(*font), self.readers.get(*font))
             else {
                 continue;
             };
-            let placed = reader.place(self.text, run, self.style.size, &mut line.width);
+            let placed = reader.place(
+                self.text,
+                run,
+                text.clone(),
+                self.style.size,
+                &mut line.width,
+            );
             line.add(face, placed);
         }
         line

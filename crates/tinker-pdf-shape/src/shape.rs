@@ -1619,10 +1619,33 @@ impl<'a> Shaper<'a> {
     /// [`Warning::TableNotRun`].
     #[must_use]
     pub fn shape(&self, text: &str, run: &Run) -> ShapedRun {
-        if self.takes_graphite(run) {
-            return self.shape_graphite(text, run);
+        self.shape_part(text, run, run.text.clone())
+    }
+
+    /// Shapes `part`, a byte range of `run`'s text drawn by itself — in a face
+    /// that has the letters another lacks, or on a line that ends inside a
+    /// word — as [`Shaper::shape`] shapes a run, its letters in the joining
+    /// forms they have in the whole of it: a letter at either end of the part
+    /// joins to the letter beyond it, "as if the word were still whole"
+    /// (`css-text-3` §5.5). Nothing else crosses its ends: no ligature, no
+    /// kerning, and no lookup sees what is outside it.
+    ///
+    /// Letters join within one level's run and not across two (UAX #9), so
+    /// what is beyond the part is looked for in the run and no further.
+    #[must_use]
+    pub fn shape_part(&self, text: &str, run: &Run, part: Range<usize>) -> ShapedRun {
+        let start = part.start.max(run.text.start);
+        let part = start..part.end.min(run.text.end).max(start);
+        let around = [run.text.start..part.start, part.end..run.text.end]
+            .map(|range| text.get(range).unwrap_or(""));
+        let run = Run {
+            text: part,
+            ..run.clone()
+        };
+        if self.takes_graphite(&run) {
+            return self.shape_graphite(text, &run);
         }
-        self.prepare(text, run, None).finish()
+        self.prepare(text, &run, around, None).finish()
     }
 
     /// Justifies a shaped run by its face's `JSTF` (`docs/design/shaping.md`,
@@ -1721,7 +1744,7 @@ impl<'a> Shaper<'a> {
                 if changes.is_empty() && max.is_none() {
                     continue;
                 }
-                let pending = self.prepare(text, run, Some(&changes));
+                let pending = self.prepare(text, run, ["", ""], Some(&changes));
                 let gain = pending.advance_within(&within).saturating_sub(original);
                 if (width > 0 && gain > width) || (width < 0 && gain < width) {
                     continue;
@@ -1875,8 +1898,15 @@ impl<'a> Shaper<'a> {
     /// to the plan's lookups (`docs/design/shaping.md`, *The justify call*).
     /// The attachments positioning recorded are left for
     /// [`Pending::finish`] to resolve, so a `JstfMax` lookup run in between
-    /// moves a base with its marks.
-    fn prepare(&self, text: &str, run: &Run, changes: Option<&LookupChanges>) -> Pending<'a> {
+    /// moves a base with its marks. `around` is the text either side that the
+    /// run's letters join to ([`Shaper::shape_part`]).
+    fn prepare(
+        &self,
+        text: &str,
+        run: &Run,
+        around: [&str; 2],
+        changes: Option<&LookupChanges>,
+    ) -> Pending<'a> {
         #[cfg(test)]
         if changes.is_some() {
             crate::jstf::count_reshape();
@@ -1905,7 +1935,7 @@ impl<'a> Shaper<'a> {
         let characters = self.characters(slice, run.text.start, opentype && plan.is_brahmic());
         let from = self.map(&characters, &mut buffer);
         if opentype && plan == Plan::Joining {
-            self.mark_joining_forms(&characters, &from, &mut buffer);
+            self.mark_joining_forms(&characters, &from, around, &mut buffer);
         }
         if opentype && plan.is_brahmic() {
             self.mark_syllables(&characters, &from, &mut buffer, run.script, plan);
@@ -2653,9 +2683,15 @@ impl<'a> Shaper<'a> {
     /// The forms are computed over the **text**, before `cmap`, because that
     /// is where the property lives; the mask then travels with the glyph
     /// through every substitution.
-    fn mark_joining_forms(&self, characters: &[(char, u32)], from: &[usize], buffer: &mut Buffer) {
+    fn mark_joining_forms(
+        &self,
+        characters: &[(char, u32)],
+        from: &[usize],
+        [before, after]: [&str; 2],
+        buffer: &mut Buffer,
+    ) {
         let letters: String = characters.iter().map(|(c, _)| *c).collect();
-        let forms = arabic::forms(&letters);
+        let forms = arabic::forms(before, &letters, after);
         for (at, index) in from.iter().enumerate() {
             if let Some(form) = forms.get(*index) {
                 buffer.set_mask(at, Buffer::GLOBAL | form_mask(*form));

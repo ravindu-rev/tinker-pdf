@@ -2206,3 +2206,78 @@ fn would_substitute_answers_without_substituting() {
     assert!(warnings.is_empty());
     assert_eq!(ids(&buffer), [4]);
 }
+
+/// **A part of a run is drawn in the forms the whole of it has.** A word set
+/// in two parts, as a font that lacks one of its letters or a line that ends
+/// inside it sets it, is joined as it is in one, and no ligature is made
+/// across the cut. A part beside a space joins to nothing there, and a run
+/// that is no more than the part joins to nothing beyond it.
+#[test]
+fn a_part_of_a_run_has_the_joining_forms_of_the_whole() {
+    use tinker_pdf_font::Sfnt;
+    use tinker_pdf_shape::bidi::{BaseDirection, Paragraph};
+    use tinker_pdf_shape::shape::{itemize, Run};
+    use tinker_pdf_shape::Shaper;
+    use variation_face::{layout_table, ligature_subst, lookup, single_subst, Face};
+
+    // Beh, yeh and alef are glyphs 1 to 3, their initial, medial and final
+    // forms the threes after them; 13 is an initial beh and a final yeh in
+    // one, and 14 the space.
+    let forms = |block: u16| -> Vec<(u16, u16)> { (1..=3).map(|g| (g, g + 3 * block)).collect() };
+    let gsub = layout_table(
+        &[*b"arab"],
+        &[
+            (*b"init", vec![0]),
+            (*b"medi", vec![1]),
+            (*b"fina", vec![2]),
+            (*b"rlig", vec![3]),
+        ],
+        &[
+            lookup(1, &[single_subst(&forms(1))]),
+            lookup(1, &[single_subst(&forms(2))]),
+            lookup(1, &[single_subst(&forms(3))]),
+            lookup(4, &[ligature_subst(4, &[11], 13)]),
+        ],
+        None,
+    );
+    let letters = [('\u{628}', 1), ('\u{64A}', 2), ('\u{627}', 3), (' ', 14)];
+    let bytes = Face {
+        gsub: Some(gsub),
+        ..Face::new(15, &letters)
+    }
+    .build();
+    let sfnt = Sfnt::parse(&bytes).expect("the face is an sfnt");
+    let shaper = Shaper::new(&sfnt);
+    // Beh, yeh, a space, beh, yeh, alef.
+    let text = "\u{628}\u{64A} \u{628}\u{64A}\u{627}";
+    let paragraph = Paragraph::new(text, BaseDirection::Auto);
+    let runs = itemize(text, &paragraph);
+    let [run] = &runs[..] else {
+        panic!("one run: {runs:?}");
+    };
+    // Each glyph by the byte its cluster starts at.
+    let part = |part: std::ops::Range<usize>| -> Vec<(u32, u16)> {
+        let shaped = shaper.shape_part(text, run, part);
+        let glyphs = shaped.glyphs().iter();
+        glyphs.map(|glyph| (glyph.cluster, glyph.glyph)).collect()
+    };
+    let whole = [(0, 13), (4, 14), (5, 4), (7, 8), (9, 12)];
+    assert_eq!(part(0..text.len()), whole);
+    // No part is outside its run.
+    assert_eq!(part(0..usize::MAX), whole);
+    assert_eq!(part(20..30), []);
+
+    assert_eq!(part(0..2), [(0, 4)], "initial: a yeh is after it");
+    assert_eq!(part(2..5), [(2, 11), (4, 14)], "final, before the space");
+    assert_eq!(part(5..7), [(5, 4)]);
+    assert_eq!(part(7..9), [(7, 8)], "medial, between two letters");
+    assert_eq!(part(5..9), [(5, 4), (7, 8)]);
+    assert_eq!(part(9..11), [(9, 12)]);
+
+    let alone = Run {
+        text: 7..9,
+        ..run.clone()
+    };
+    let shaped = shaper.shape(text, &alone);
+    assert_eq!(shaped.glyphs()[0].glyph, 2, "a run is all there is of it");
+}

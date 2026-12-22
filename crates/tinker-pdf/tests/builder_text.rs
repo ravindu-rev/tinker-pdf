@@ -14,17 +14,19 @@ mod epub_support;
 mod pdfa_support;
 mod written_support;
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use epub_support::typeface::{Face, Kern, Ligature};
+use epub_support::typeface::{Face, Form, Joining, Kern, Ligature};
 use tinker_pdf::shaping::{write_run, Run};
 use tinker_pdf::typeset::{BaseDirection, SetText, TextFont, TextFontError, TextStyle};
 use tinker_pdf::{
     ArchivalLevel, ArchivalPart, ArchivalProfile, CharacterCollection, CjkFont, Document,
     DocumentBuilder, FontCoordinate, FontInstance, FontKind, RenderOptions, TextOptions,
 };
+use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice};
 use tinker_pdf_cos::DeviceSpace;
 use tinker_pdf_font::Sfnt;
 use tinker_pdf_shape::Shaper;
@@ -382,6 +384,60 @@ fn a_cluster_is_set_in_the_first_font_that_has_it() {
     assert_eq!(programs_of(&doc), 2);
     assert!(first.covers("a\u{200D}b e") && !first.covers("e\u{301}"));
     assert!(second.covers("e\u{301}"));
+}
+
+/// **A word set in two fonts is joined across them**: each font draws the
+/// form its letter has in the word, and not the one it has alone.
+#[test]
+fn a_word_set_in_two_fonts_is_joined_across_them() {
+    let joining = Joining { script: *b"arab" };
+    // Beh and meem, and the seen between them that the first has not.
+    let first = Face::new("First", "\u{628}\u{645}").with_joining(joining);
+    let second = Face::new("Second", "\u{633}").with_joining(joining);
+    let fonts = [&first, &second].map(|face| TextFont::new(face.build()).expect("a face"));
+    let style = TextStyle::new(&fonts[0], 10.0).or(&fonts[1]);
+    let text = "\u{628}\u{633}\u{645}";
+    let mut builder = DocumentBuilder::new();
+    let mut page = builder.begin_page(200.0, 60.0);
+    let line = builder
+        .set_text(&mut page, &style, 20.0, 20.0, text)
+        .expect("the line is drawn");
+    assert!(line.missing().is_empty(), "{:?}", line.missing());
+    builder.push_page(page);
+    let doc = authored("a word in two fonts", builder.finish());
+    assert_eq!(line_of(&doc, 0), text);
+    // Right to left, and in composite fonts, no form having a name, whose
+    // codes are the glyphs.
+    let expected = [
+        first.form_glyph('\u{645}', Form::Final),
+        second.form_glyph('\u{633}', Form::Medial),
+        first.form_glyph('\u{628}', Form::Initial),
+    ];
+    let expected = expected.map(|glyph| glyph.expect("a glyph of the face"));
+    assert_eq!(codes_of(&doc), expected);
+}
+
+/// The two-byte codes the first page's content shows, in the order it does.
+fn codes_of(doc: &Document) -> Vec<u16> {
+    struct Shown(RefCell<Vec<u16>>);
+    impl FontSource for Shown {
+        fn decode(&self, _: &[u8], codes: &[u8]) -> Vec<(u32, String, f64)> {
+            let codes = codes.chunks_exact(2);
+            let codes = codes.map(|code| u16::from_be_bytes([code[0], code[1]]));
+            self.0.borrow_mut().extend(codes);
+            Vec::new()
+        }
+
+        fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+            (500.0, 880.0, -1000.0)
+        }
+    }
+    let cos = doc.cos();
+    let pages = tinker_pdf_cos::pages::collect(cos);
+    let content = tinker_pdf_cos::pages::content_bytes(cos, &pages[0]);
+    let shown = Shown(RefCell::new(Vec::new()));
+    interpret(&content, Matrix::IDENTITY, &mut TextDevice::new(), &shown);
+    shown.0.into_inner()
 }
 
 /// **Lines in one font share one**, on however many pages and from however

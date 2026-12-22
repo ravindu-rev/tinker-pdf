@@ -111,13 +111,31 @@ pub(crate) fn joins(text: &str) -> bool {
     })
 }
 
+/// How many characters past an end of a run are looked at for the one its
+/// letter there joins to: more marks than any letter carries, and a bound, so
+/// that text cut into many runs among its marks reads them once each and not
+/// once a run.
+const REACH: usize = 64;
+
 /// The form each character of `text` is in, one per character, in order.
+///
+/// `before` and `after` are the text either side of it that is drawn apart,
+/// in another font or on another line: a letter at either end of `text` joins
+/// to the letter beyond it as it does to one within.
 ///
 /// The two passes are what make a `T` invisible: the first records every
 /// character's type, the second walks the non-transparent ones and asks each
 /// about the non-transparent characters either side of it.
-pub(crate) fn forms(text: &str) -> Vec<Form> {
+pub(crate) fn forms(before: &str, text: &str, after: &str) -> Vec<Form> {
     let types: Vec<JoiningType> = text.chars().map(joining_type).collect();
+    let opaque_of = |kind: &JoiningType| *kind != JoiningType::T;
+    let beyond_start = before
+        .chars()
+        .rev()
+        .take(REACH)
+        .map(joining_type)
+        .find(opaque_of);
+    let beyond_end = after.chars().take(REACH).map(joining_type).find(opaque_of);
     let mut out = vec![Form::None; types.len()];
     // The indices of the characters that take part, in order. Everything not
     // in here is Transparent and keeps `Form::None`.
@@ -133,11 +151,14 @@ pub(crate) fn forms(text: &str) -> Vec<Form> {
         if kind == JoiningType::U {
             continue;
         }
-        let previous = n
-            .checked_sub(1)
-            .and_then(|before| opaque.get(before))
-            .map(|before| types[*before]);
-        let next = opaque.get(n.saturating_add(1)).map(|after| types[*after]);
+        let previous = match n.checked_sub(1) {
+            Some(before) => opaque.get(before).map(|before| types[*before]),
+            None => beyond_start,
+        };
+        let next = match opaque.get(n.saturating_add(1)) {
+            Some(after) => Some(types[*after]),
+            None => beyond_end,
+        };
         let joined = Joins {
             previous: joins_backward(kind) && previous.is_some_and(joins_forward),
             next: joins_forward(kind) && next.is_some_and(joins_backward),
@@ -159,7 +180,12 @@ const fn form(joined: Joins) -> Form {
 
 #[cfg(test)]
 mod tests {
-    use super::{forms, joins, Form};
+    use super::{joins, Form, REACH};
+
+    /// The forms of text drawn whole.
+    fn forms(text: &str) -> Vec<Form> {
+        super::forms("", text, "")
+    }
 
     /// `لسان`, which is text-rendering-tests SHARAN-1/1, and whose expected
     /// glyph names state the answer outright: `LamIni`, `SeenMed`, `AlefFin`,
@@ -216,6 +242,37 @@ mod tests {
             forms("\u{628}\u{640}\u{628}"),
             vec![Form::Initial, Form::Medial, Form::Final]
         );
+    }
+
+    /// A word cut in two is in the forms it is in whole: `beh yeh`, `beh` and
+    /// `yeh` apart, each joining to the other over a mark, a letter that joins
+    /// to neither side of the cut and an end of the text cutting the join.
+    #[test]
+    fn a_part_of_a_word_joins_to_what_is_beyond_it() {
+        let (beh, yeh, fatha) = ("\u{628}", "\u{64A}", "\u{64E}");
+        assert_eq!(super::forms("", beh, yeh), vec![Form::Initial]);
+        assert_eq!(super::forms(beh, yeh, ""), vec![Form::Final]);
+        assert_eq!(super::forms(beh, yeh, beh), vec![Form::Medial]);
+        assert_eq!(
+            super::forms("\u{628}\u{64E}", yeh, "\u{64E}\u{628}"),
+            vec![Form::Medial]
+        );
+        assert_eq!(super::forms(" ", beh, " "), vec![Form::Isolated]);
+        // Alef joins to nothing after it.
+        assert_eq!(super::forms("\u{627}", beh, ""), vec![Form::Isolated]);
+        // Neither side reaches past the letter nearest it, nor for ever.
+        assert_eq!(super::forms("\u{628} ", beh, ""), vec![Form::Isolated]);
+        let marks = fatha.repeat(REACH - 1);
+        assert_eq!(
+            super::forms(&format!("{beh}{marks}"), yeh, ""),
+            vec![Form::Final]
+        );
+        assert_eq!(
+            super::forms(&format!("{beh}{marks}{fatha}"), yeh, ""),
+            vec![Form::Isolated]
+        );
+        // A part with no letter in it has no form.
+        assert_eq!(super::forms(beh, fatha, yeh), vec![Form::None]);
     }
 
     #[test]

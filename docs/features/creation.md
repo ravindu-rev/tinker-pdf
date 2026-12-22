@@ -107,9 +107,10 @@ font's `.notdef`; `Line::draw` then draws it under any text matrix, and
 
 A line is cut into runs of one script (UAX #24), one embedding level (UAX #9)
 and one font — each grapheme cluster (UAX #29) in the first font that has it,
-so a letter and its marks are never drawn in two — and each run is shaped with
-the text either side of it in view ([fonts](fonts.md)) and drawn in rule L2's
-order, a tab or a line separator set as a space. Each font is registered the
+so a letter and its marks are never drawn in two — and the runs are drawn in
+rule L2's order, a tab or a line separator set as a space. Where the font
+changes inside a word, its letters keep the joining forms they have in the
+word whole ([fonts](fonts.md), *Cursive joining*). Each font is registered the
 first time a line draws in it and found again after, by its bytes, and what a
 line draws in it is drawn in one of two fonts over the one program, whatever
 the pages:
@@ -168,9 +169,8 @@ a character whose glyphs read otherwise, are `tinker_pdf::shaping`'s
 ([fonts](fonts.md), *Shaped runs into a document*). A letter its face draws in
 pieces, `ç` as a c and a cedilla, is drawn in a simple font as the pieces, each
 reading as what it is, inside a span stating the letter. The line is then read
-back
-as it is written, its own operators run through this engine's reader with each
-code's text and width as the finished document gives them
+back as it is written, its own operators run through this engine's reader with
+each code's text and width as the finished document gives them
 (`DocumentBuilder::glyph_readings`), and a line that does not read as typed is
 drawn inside a `/Span` whose `/ActualText` is its text (14.9.4,
 `DocumentBuilder::write_stated`): `Page 5.` in a right-to-left paragraph is
@@ -587,7 +587,9 @@ outside any `/AF` sequence, and the call answers `false`
   `bundled-fonts` builds; a line of two directions reads as typed in a
   paragraph of either, where its glyphs alone would not; a line is drawn as
   wide as it is measured; a cluster is set in the first font that has it, and
-  the characters none has are named; a paragraph and a line of odd letters in
+  the characters none has are named; a word whose letters are in two fonts is
+  joined across them (`a_word_set_in_two_fonts_is_joined_across_them`); a
+  paragraph and a line of odd letters in
   each of the Latin, Greek and Cyrillic alphabets, and all three together, are
   one simple font each, read as typed, draw pixel for pixel what a composite
   font over the same face draws and make the smaller document
