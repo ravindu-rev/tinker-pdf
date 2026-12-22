@@ -9,6 +9,9 @@ use std::borrow::{Borrow, Cow};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::ops::Range;
+use std::sync::OnceLock;
+
+use crate::clod::Reading;
 
 /// The most places the nodes of one scene are listed at.
 ///
@@ -1171,6 +1174,8 @@ pub struct Scene<'a> {
     pub(crate) bytes: Cow<'a, [u8]>,
     /// Whether every number of the file is written plainly.
     pub(crate) plain: bool,
+    /// How the updates of its meshes are read, once that is known.
+    pub(crate) reading: OnceLock<Reading>,
     /// The version of the format and of whatever wrote the file.
     pub version: [i16; 2],
     /// How many metres one unit of the file is, where it says.
@@ -1197,6 +1202,7 @@ impl<'a> Scene<'a> {
         Scene {
             bytes,
             plain: false,
+            reading: OnceLock::new(),
             version: [0; 2],
             units: None,
             metadata: Vec::new(),
@@ -1227,6 +1233,7 @@ impl<'a> Scene<'a> {
         Scene {
             bytes: Cow::Owned(self.bytes.into_owned()),
             plain: self.plain,
+            reading: self.reading,
             version: self.version,
             units: self.units,
             metadata: self.metadata,

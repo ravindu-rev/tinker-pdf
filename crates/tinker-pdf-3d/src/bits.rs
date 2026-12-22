@@ -164,7 +164,6 @@ impl<'b> Bits<'b> {
 
     /// A number under `count`, of the static context of that range: a place in
     /// a list that long.
-    #[cfg_attr(not(test), expect(dead_code, reason = "what a mesh is read with"))]
     pub(crate) fn under(&mut self, count: u32) -> Result<u32, Refused> {
         if self.plain || count > WIDEST {
             let value = self.u32()?;
@@ -194,7 +193,6 @@ impl<'b> Bits<'b> {
     }
 
     /// A number of sixteen bits in an adaptive context.
-    #[cfg_attr(not(test), expect(dead_code, reason = "what a mesh is read with"))]
     pub(crate) fn adaptive_u16(&mut self, context: Context) -> Result<u16, Refused> {
         match self.known(context)? {
             Some(value) => Ok(value as u16),
@@ -216,6 +214,33 @@ impl<'b> Bits<'b> {
                 Ok(value)
             }
         }
+    }
+
+    /// Numbers told by how each differs from what is expected of it: the signs
+    /// of the differences, a bit for each, and then how many steps each is.
+    pub(crate) fn differing<const N: usize>(
+        &mut self,
+        signs: Context,
+        sizes: [Context; N],
+        expected: [f32; N],
+        step: f32,
+    ) -> Result<[f32; N], Refused> {
+        let signs = self.adaptive_u8(signs)?;
+        let mut found = expected;
+        for (at, (one, size)) in found.iter_mut().zip(sizes).enumerate() {
+            let steps = self.adaptive_u32(size)?;
+            *one = stepped(*one, signs >> at & 1 != 0, steps, step);
+        }
+        Ok(found)
+    }
+
+    /// Whether the data ends here, as that of a block of compressed numbers
+    /// does: with a nought of thirty-two bits, which brings out what the coder
+    /// still holds, and no more after it than fills up the last word. Where no
+    /// number is compressed there is nothing to bring out, and the nought may
+    /// be missing.
+    pub(crate) fn ended(&mut self) -> bool {
+        self.plain && self.coder.left() == 0 || self.u32() == Ok(0) && self.coder.left() < 32
     }
 
     /// The next number of a context where it has met it before, and nothing
@@ -257,6 +282,14 @@ impl Numbers for Bits<'_> {
     }
 }
 
+/// A number written as so many steps from where it was expected (clause 5's
+/// inverse quantisation).
+pub(crate) fn stepped(expected: f32, negative: bool, steps: u32, step: f32) -> f32 {
+    let by = f64::from(steps) * f64::from(step);
+    let by = if negative { -by } else { by };
+    (f64::from(expected) + by) as f32
+}
+
 /// The range coder's reading side.
 #[derive(Debug)]
 struct Coder<'b> {
@@ -280,6 +313,11 @@ impl<'b> Coder<'b> {
             high: 0xFFFF,
             put_off: 0,
         }
+    }
+
+    /// How many bits of the data are not read for good.
+    fn left(&self) -> u64 {
+        (self.data.len() as u64 * 8).saturating_sub(self.position)
     }
 
     /// A plain byte read from a state as good as fresh, which writes it as it

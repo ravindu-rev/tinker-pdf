@@ -1187,7 +1187,7 @@ fn seeds() -> Vec<(&'static str, Vec<u8>)> {
     });
     let mut stray = two.clone();
     stray.extend(b"\r\nendstream");
-    vec![
+    let mut seeds = vec![
         ("scene", whole(0)),
         ("scene-not-compressed", whole(4)),
         ("nodes-nested", two.clone()),
@@ -1195,7 +1195,8 @@ fn seeds() -> Vec<(&'static str, Vec<u8>)> {
         ("crowded-nodes-doubled", file(0, &doubled)),
         ("spoilt-motion-without-end", file(0, &[still(200)])),
         ("warned-nodes-of-every-kind", file(0, &every_node())),
-        ("shapes-of-every-kind", file(0, &every_shape())),
+        // Declared, and nothing of them follows.
+        ("short-shapes-of-every-kind", file(0, &every_shape())),
         ("warned-resources-of-every-kind", file(0, &every_resource())),
         ("warned-chains-of-every-kind", file(2, &every_chain())),
         ("warned-extension-and-the-rest", the_rest_of_a_file()),
@@ -1214,7 +1215,9 @@ fn seeds() -> Vec<(&'static str, Vec<u8>)> {
             b"PRC\0 is not this reader's".to_vec(),
         ),
         ("refused-header-cut", two[..30].to_vec()),
-    ]
+    ];
+    seeds.extend(crate::clod::tests::seeds());
+    seeds
 }
 
 /// Writes `fuzz/corpus/u3d` from [`seeds`]. Run with `--ignored` when a seed

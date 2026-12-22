@@ -8,6 +8,9 @@ repository.workspace = true
 authors.workspace = true
 description = "3D artwork: a Universal 3D stream (ECMA-363) read into one scene of nodes, models, lights, views, materials, textures and motions. No PDF types"
 
-# No dependencies, internal or otherwise. `docs/design/3d.md` has the design;
-# `xtask`'s `ALLOWED` table declares the crate with no edge.
+# One internal edge, to the pinned transcendentals: the normals a mesh's updates
+# are written against are merged along great circles, and what a file says of
+# them is a difference from the result. Nothing external. `docs/design/3d.md` has
+# the design, and `xtask`'s `ALLOWED` table declares the edge.
 [dependencies]
+tinker-pdf-math = { workspace = true }

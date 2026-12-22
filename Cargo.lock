@@ -594,6 +594,9 @@ dependencies = [
 [[package]]
 name = "tinker-pdf-3d"
 version = "0.0.1"
+dependencies = [
+ "tinker-pdf-math",
+]
 
 [[package]]
 name = "tinker-pdf-archive"

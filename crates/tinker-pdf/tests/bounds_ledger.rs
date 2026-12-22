@@ -1,17 +1,19 @@
 //! Gap 29's seven bounds, gap 30's and gap 31's, swept in one place.
 //!
-//! *Amended, 3D artwork (AN-11a.2).* **Three more rows.** `MAX_INSTANCES` is
+//! *Amended, 3D artwork (AN-11a.2, AN-11a.3).* **Three more rows.** `MAX_INSTANCES` is
 //! the places a scene's nodes are listed at: a node stands once for each way to
 //! it from the world, so forty nodes that each hang from the one before twice
 //! over have more places than there is time to list, and past the cap the list
 //! is cut and says so. `MAX_DECODED_BYTES` and `MAX_DECODE_STEPS` are what is
 //! decoded under one budget, because a number that a context has learnt to
 //! expect takes next to no bits and the size of a stream therefore bounds
-//! neither. Past either, what was being decoded is refused by name and the rest
-//! of the scene stands; the firing test lowers the budget, which never goes
-//! over the caps. The `fixtures` are the scene built to pass the first and a
-//! hundred bytes that hold three thousand frames, and every yardstick is a
-//! zero, because none of the three formats holds 3D artwork.
+//! neither: a motion's frames and the triangles of a mesh's updates alike. Past
+//! either, what was being decoded is refused by name and the rest of the scene
+//! stands; the firing tests lower the budget, which never goes over the caps.
+//! The `fixtures` are the scene built to pass the first, a hundred bytes that
+//! hold three thousand frames, and a few hundred that hold five thousand
+//! triangles and are read in every way there is; and every yardstick is a zero,
+//! because none of the three formats holds 3D artwork.
 //!
 //! *Amended, the splice that writes an edited page (ED-01.6).* **One more row,
 //! `MAX_REPLACED_BYTES`, what the replacements of one stream may write.** An
@@ -906,6 +908,7 @@ const TEXT_MODEL_TESTS: &str = include_str!("text_model.rs");
 const THREE_D_SCENE: &str = include_str!("../../tinker-pdf-3d/src/scene.rs");
 const THREE_D_BUDGET: &str = include_str!("../../tinker-pdf-3d/src/budget.rs");
 const THREE_D_TESTS: &str = include_str!("../../tinker-pdf-3d/src/u3d/tests.rs");
+const THREE_D_MESH_TESTS: &str = include_str!("../../tinker-pdf-3d/src/clod/tests.rs");
 const FUZZ_MANIFEST: &str = include_str!("../../../fuzz/Cargo.toml");
 const FUZZ_LIMITS: &str = include_str!("../../../fuzz/limits.tsv");
 const FUZZ_ASCII_FILTERS: &str = include_str!("../../../fuzz/fuzz_targets/ascii_filters.rs");
@@ -3679,8 +3682,9 @@ fn ledger() -> Vec<Bound> {
             name: "MAX_DECODE_STEPS",
             cap: u128::from(MAX_DECODE_STEPS),
             published: "268 435 456",
-            // The same frames, fourteen numbers each.
-            fixtures: 42_015,
+            // Five thousand triangles, four numbers each, read in each of the
+            // twenty-four ways there are because the block breaks off after them.
+            fixtures: 480_844,
             comic: 0,
             document: 0,
             book: 0,
@@ -3688,7 +3692,7 @@ fn ledger() -> Vec<Bound> {
             reachable_because: "a track that states 2^32 frames, each fourteen numbers of its \
                                 contexts",
             declared_in: THREE_D_BUDGET,
-            fires_in: ("a_motion_stops_at_its_ceilings", THREE_D_TESTS),
+            fires_in: ("a_mesh_stops_at_its_ceilings", THREE_D_MESH_TESTS),
         },
     ]
 }
@@ -4365,6 +4369,7 @@ fn every_bound_names_a_test_that_exists() {
         TEXT_MODEL_TESTS,
         THREE_D_SCENE,
         THREE_D_TESTS,
+        THREE_D_MESH_TESTS,
     ] {
         assert!(
             !source.contains("Instant::now"),
@@ -5857,10 +5862,10 @@ fn fuzz_paths() -> Vec<FuzzPath> {
                     Value(1 << 26),
                     1,
                     1,
-                    "the tracks and the weights decoded under the target's own budget",
+                    "the meshes, the tracks and the weights decoded under the target's own budget",
                 ),
             ],
-            vec![(FUZZ_U3D, "Budget::of(1 << 26, 1 << 26)")],
+            vec![(FUZZ_U3D, "Budget::of(1 << 26, 1 << 24)")],
         ),
         written(
             "webp",

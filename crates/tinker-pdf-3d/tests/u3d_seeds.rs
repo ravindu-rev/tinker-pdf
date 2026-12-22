@@ -10,7 +10,8 @@
 //! | `refused` | no file of 3D artwork |
 //! | `warned` | a scene something of which was passed over or stands in for another |
 //! | `crowded` | a scene with more places in the world than are listed |
-//! | `spoilt` | a scene a motion of which cannot be decoded |
+//! | `spoilt` | a scene a motion or a shape of which cannot be decoded |
+//! | `short` | a scene a shape of which ends before the file says it does |
 //! | any other | a whole scene, all of it decoded |
 
 use std::path::Path;
@@ -40,6 +41,14 @@ fn every_seed_does_what_its_name_says() {
 
         let mut budget = Budget::new();
         let mut decoded = true;
+        let mut short = false;
+        for (_, model) in scene.models.iter() {
+            match scene.mesh(model, u32::MAX, &mut budget) {
+                Ok(mesh) => short |= mesh.stopped.is_some(),
+                Err(_) => decoded = false,
+            }
+        }
+        assert_eq!(of("short"), short, "{name}");
         for (_, motion) in scene.motions.iter() {
             match scene.tracks(motion, &mut budget) {
                 Ok(tracks) => assert_eq!(tracks.len(), motion.tracks as usize, "{name}"),

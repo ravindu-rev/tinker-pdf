@@ -11,7 +11,10 @@
 //!   it hangs from, a list that was cut is as long as a list may be, and the
 //!   bytes of an image are no more than the file's;
 //! - **what is decoded is what was stated**: a motion has the tracks and a set
-//!   of weights the positions its declaration says, or it is refused by name.
+//!   of weights the positions its declaration says, or it is refused by name;
+//! - **a mesh can be drawn as it is**: every corner names a position, a normal,
+//!   colours and coordinates its lists have, and those its part says it names;
+//!   and at a lower resolution it has no more positions than at the highest.
 //!
 //! # What this target cannot find, and what covers it instead
 //!
@@ -19,18 +22,40 @@
 //! file's writer meant, so a decoder that reads every compressed number one too
 //! high passes here exactly as a right one does. The unit tests of
 //! `tinker-pdf-3d` hold the numbers to the encoder ECMA-363 publishes beside its
-//! decoder, and each declaration to its table.
+//! decoder, each declaration to its table, and each mesh to one that a second
+//! writer keeps as plain lists.
 //!
-//! What is decoded is under a budget lower than the engine's own, since one
-//! input may declare any number of things that each spend a whole one, and a
-//! session gives an input twenty seconds.
+//! What is decoded is under one budget, lower than the engine's own, since one
+//! input may declare any number of things that would each spend a whole one, and
+//! a session gives an input twenty seconds.
 //!
 //! The input is the file, whole: there is no control prefix.
 //! `crates/tinker-pdf-3d/tests/u3d_seeds.rs` replays every committed seed.
 #![no_main]
 use libfuzzer_sys::fuzz_target;
 
-use tinker_pdf_3d::{Budget, ImageSource, Modifier, Scene, MAX_INSTANCES};
+use tinker_pdf_3d::{Budget, Geometry, ImageSource, Mesh, Modifier, Scene, MAX_INSTANCES};
+
+/// Holds every corner of a mesh to its lists and to its part.
+fn drawable(mesh: &Mesh, geometry: &Geometry) {
+    let within = |at: Option<u32>, count: usize| at.is_none_or(|at| (at as usize) < count);
+    for element in 0..mesh.len() {
+        let part = &geometry.parts[mesh.part(element).unwrap() as usize];
+        for corner in 0..mesh.corners() {
+            let corner = mesh.corner(element, corner).unwrap();
+            assert!(within(Some(corner.position), mesh.positions.len()));
+            assert!(within(corner.normal, mesh.normals.len()));
+            assert!(within(corner.diffuse, mesh.diffuse.len()));
+            assert!(within(corner.specular, mesh.specular.len()));
+            for at in corner.texture {
+                assert!(within(Some(*at), mesh.texture.len()));
+            }
+            let named = (corner.diffuse.is_some(), corner.specular.is_some());
+            assert_eq!(named, (part.diffuse, part.specular));
+            assert_eq!(corner.texture.len(), part.layers.len());
+        }
+    }
+}
 
 fuzz_target!(|data: &[u8]| {
     let Ok(scene) = Scene::parse(data) else {
@@ -60,7 +85,18 @@ fuzz_target!(|data: &[u8]| {
         }
     }
 
-    let mut budget = Budget::of(1 << 26, 1 << 26);
+    let mut budget = Budget::of(1 << 26, 1 << 24);
+    for (_, model) in scene.models.iter() {
+        let Ok(mesh) = scene.mesh(model, u32::MAX, &mut budget) else {
+            continue;
+        };
+        drawable(&mesh, &model.geometry);
+        let half = mesh.positions.len() / 2;
+        if let Ok(less) = scene.mesh(model, half as u32, &mut budget) {
+            drawable(&less, &model.geometry);
+            assert!(less.positions.len() <= mesh.positions.len());
+        }
+    }
     for (_, motion) in scene.motions.iter() {
         if let Ok(tracks) = scene.tracks(motion, &mut budget) {
             assert_eq!(tracks.len(), motion.tracks as usize);

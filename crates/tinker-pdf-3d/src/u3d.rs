@@ -11,7 +11,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
-use crate::bits::{Bits, Context, Fields, Numbers};
+use crate::bits::{stepped, Bits, Context, Fields, Numbers};
 use crate::budget::Budget;
 use crate::scene::{
     AlphaTest, Animation, Blend, Bone, BoneWeights, Bounds, Camera, Collision, Content, Extension,
@@ -355,14 +355,6 @@ impl<'a> Scene<'a> {
     }
 }
 
-/// A number the file writes as so many steps from where it was expected
-/// (clause 5's inverse quantisation).
-pub(crate) fn stepped(expected: f32, negative: bool, steps: u32, step: f32) -> f32 {
-    let by = f64::from(steps) * f64::from(step);
-    let by = if negative { -by } else { by };
-    (f64::from(expected) + by) as f32
-}
-
 /// What a step of each number of a track's frames is worth.
 struct FrameSteps {
     time: f32,
@@ -379,24 +371,11 @@ impl FrameSteps {
         const DISPLACEMENT: [Context; 2] = [Context(2), Context(3)];
         const ROTATION: [Context; 2] = [Context(4), Context(5)];
         const SCALE: [Context; 2] = [Context(6), Context(7)];
-        fn moved(
-            bits: &mut Bits<'_>,
-            [sign, size]: [Context; 2],
-            from: [f32; 3],
-            step: f32,
-        ) -> Result<[f32; 3], Refused> {
-            let signs = bits.adaptive_u8(sign)?;
-            let mut to = from;
-            for (axis, one) in to.iter_mut().enumerate() {
-                let steps = bits.adaptive_u32(size)?;
-                *one = stepped(*one, signs >> axis & 1 != 0, steps, step);
-            }
-            Ok(to)
-        }
+        let moved = |bits: &mut Bits<'_>, [signs, size]: [Context; 2], from, step| {
+            bits.differing(signs, [size; 3], from, step)
+        };
 
-        let sign = bits.adaptive_u8(TIME[0])?;
-        let steps = bits.adaptive_u32(TIME[1])?;
-        let time = stepped(before.time, sign & 1 != 0, steps, self.time);
+        let [time] = bits.differing(TIME[0], [TIME[1]], [before.time], self.time)?;
         let displacement = moved(bits, DISPLACEMENT, before.displacement, self.displacement)?;
 
         // The turn from the frame before, whose real part is what the other

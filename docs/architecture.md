@@ -54,7 +54,7 @@ tinker-pdf-xml
 tinker-pdf-css
 tinker-pdf-unicode
 tinker-pdf-barcode
-tinker-pdf-3d
+tinker-pdf-3d       → math
 tinker-pdf-color    → math
 tinker-pdf-raster   → math, color
 tinker-pdf-font     → filters, font-cjk-jp, font-cjk-cn, font-cjk-tw, font-cjk-kr,
@@ -106,9 +106,10 @@ joins, their results joined in index order
 ([design/parallelism.md](design/parallelism.md)) — and has no internal edge.
 `barcode` has none either: a caller's data in, the modules, clear space and
 text of a symbol out, all in whole numbers of a stated unit, so the pinned
-maths is not under it ([design/barcodes.md](design/barcodes.md)). Nor has
-`3d`: a stream of 3D artwork in, a scene of nodes, models, lights, views and
-what they look like out, by name as the file has them
+maths is not under it ([design/barcodes.md](design/barcodes.md)). It is under
+`3d`, and nothing else is: a stream of 3D artwork in, a scene of nodes, models,
+lights, views and what they look like out, by name as the file has them, with
+the normals of its meshes worked out along great circles
 ([design/3d.md](design/3d.md)).
 `filters → pool` is the one edge into it from a leaf: a JPEG 2000 decode
 hands its code-blocks to an executor beside its request, the engine's pool or
@@ -143,8 +144,9 @@ attributes, `style=""` and `<style>` are all CSS values), and
 colour crate's matrices rather than a copy of them).
 
 **An edge into `math` is not counted as leaf-to-leaf**: `color → math`,
-`raster → math` and `svg → math` exist, as do `content → math` for hOCR's
-`textangle` and the facade's for metric matching's shear, and
+`raster → math` and `svg → math` exist, as do `3d → math` for a mesh's normals,
+`content → math` for hOCR's `textangle` and the facade's for metric matching's
+shear, and
 `tinker-pdf-math` is the bottom of the graph rather than a
 peer — `xtask`'s `ALLOWED` table calls the row above it *“nothing internal
 beyond the maths”* — so depending on it is the baseline every leaf starts
@@ -241,7 +243,7 @@ Convenient shortcuts between crates are how seams die.
 | `tinker-pdf-math` | pinned transcendentals, and the earth's datums and map projections worked out with them, `no_std` | [determinism](features/determinism.md), [design/geospatial.md](design/geospatial.md) | `coordinate_system` |
 | `tinker-pdf-pool` | the engine's thread pool: `Parallelism`, `Executor`, index-ordered `map` and `waves`, serial on the caller where no thread starts | [design/parallelism.md](design/parallelism.md) | — (no untrusted input) |
 | `tinker-pdf-barcode` | barcode symbologies: the postal codes whose posts publish them freely, and the Reed-Solomon coding the symbologies share | [design/barcodes.md](design/barcodes.md) | — (no untrusted input) |
-| `tinker-pdf-3d` | 3D artwork: a Universal 3D file read into one scene, where each node stands in the world, and its motions decoded | [design/3d.md](design/3d.md) | `u3d` |
+| `tinker-pdf-3d` | 3D artwork: a Universal 3D file read into one scene, where each node stands in the world, its meshes, points and lines decoded to any resolution, and its motions | [design/3d.md](design/3d.md) | `u3d` |
 | `tinker-pdf-zip` | ZIP reader | [cbz](features/cbz.md) | `zip_archive` |
 | `tinker-pdf-archive` | the containers that are not ZIP: tar, 7z, RAR | [cbz](features/cbz.md), [design/comic-archives.md](design/comic-archives.md) | `tar`, `sevenz`, `rar`, `bzip2`, `ppmd`, `zstd` |
 | `tinker-pdf-xml` | XML pull parser; WHATWG HTML tokenizer and tree builder; the Encoding Standard's single-byte decoders and its legacy encoders | [xps](features/xps.md), [opening](features/opening.md) | `xml`, `html` |
