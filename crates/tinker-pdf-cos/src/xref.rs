@@ -164,6 +164,10 @@ impl XrefTable {
 }
 
 /// One incremental-update revision (7.5.6).
+///
+/// Usually one cross-reference section, and two where the revision wrote two:
+/// a linearized file has one at its front, which leads to another at its end
+/// (F.3.4).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Revision {
     /// The document as of this revision: bytes `0..end`, where `end` is just
@@ -188,7 +192,7 @@ pub struct Revision {
 #[derive(Debug, Default)]
 pub(crate) struct XrefBuild {
     pub table: XrefTable,
-    /// Newest first.
+    /// Newest first ([`revisions_of`]).
     pub revisions: Vec<Revision>,
     /// Every revision's trailer merged newest-first, so a key dropped by a
     /// later incremental update is still found in the one that set it.
@@ -359,12 +363,12 @@ fn build_with(
             limits::XREF_SECTION_WINDOW
         },
         table: XrefTable::new(),
-        revisions: Vec::new(),
+        sections: Vec::new(),
     };
-    let sections = walker.walk(start, max_sections, sink);
+    walker.walk(start, max_sections, sink);
     let mut trailer = Dict::new();
-    for revision in &walker.revisions {
-        for (key, value) in revision.trailer.iter() {
+    for section in &walker.sections {
+        for (key, value) in section.trailer.iter() {
             if !trailer.contains_key(*key) {
                 trailer.insert(*key, value.clone());
             }
@@ -372,10 +376,43 @@ fn build_with(
     }
     XrefBuild {
         table: walker.table,
-        revisions: walker.revisions,
+        sections: walker.sections.len(),
+        revisions: revisions_of(walker.sections),
         trailer,
-        sections,
     }
+}
+
+/// A chain's sections, newest first, as the revisions they are of.
+///
+/// An update is appended to what it updates (7.5.6), so a section of an earlier
+/// revision ends before a later one's begins. Sections that do not stand so
+/// were written together, and are one revision, which ends where the last of
+/// them does: a linearized file's two, the one `startxref` names being at the
+/// front (F.3.4), and a table in two sections before one `%%EOF`. The revision
+/// is chained to by the section read first, and its trailer is that one's.
+fn revisions_of(sections: Vec<Revision>) -> Vec<Revision> {
+    // Each with where the first of its sections in the file begins.
+    let mut revisions: Vec<(Revision, u64)> = Vec::with_capacity(sections.len());
+    for section in sections {
+        let mut begins = section.xref_at;
+        let mut joined = section;
+        while let Some((newer, at)) = revisions.pop() {
+            if joined.byte_range.end <= at {
+                revisions.push((newer, at));
+                break;
+            }
+            begins = begins.min(at);
+            joined = Revision {
+                byte_range: 0..newer.byte_range.end.max(joined.byte_range.end),
+                ..newer
+            };
+        }
+        revisions.push((joined, begins));
+    }
+    revisions
+        .into_iter()
+        .map(|(revision, _)| revision)
+        .collect()
 }
 
 struct Walker<'a> {
@@ -392,7 +429,8 @@ struct Walker<'a> {
     /// read the tail of a small file to parse the front of it.
     first_window: u64,
     table: XrefTable,
-    revisions: Vec<Revision>,
+    /// Every section read, newest first, each as if it were a revision.
+    sections: Vec<Revision>,
 }
 
 /// One subsection header: the first object number, and how many entries
@@ -405,7 +443,7 @@ struct Subsection {
 
 struct Section {
     trailer: Dict,
-    /// Just past this revision's `%%EOF`, or end of buffer.
+    /// Just past the `%%EOF` after it, or end of buffer.
     end: u64,
 }
 
@@ -430,10 +468,9 @@ impl Walker<'_> {
         offset_candidates(self.len, raw, self.shift)
     }
 
-    fn walk(&mut self, start: u64, max_sections: u32, sink: &mut WarningSink) -> usize {
+    fn walk(&mut self, start: u64, max_sections: u32, sink: &mut WarningSink) {
         let mut visited: BTreeSet<u64> = BTreeSet::new();
         let mut next = Some(start);
-        let mut sections = 0usize;
         let mut depth = 0u32;
 
         while let Some(raw) = next.take() {
@@ -455,7 +492,7 @@ impl Walker<'_> {
             else {
                 sink.warn(
                     raw,
-                    if sections == 0 {
+                    if self.sections.is_empty() {
                         WarningKind::StartxrefUnusable
                     } else {
                         WarningKind::XrefUnreadable
@@ -463,7 +500,6 @@ impl Walker<'_> {
                 );
                 break;
             };
-            sections += 1;
 
             // 7.5.8.4: within one revision the classic entries are consulted
             // first, then /XRefStm, and only then /Prev.
@@ -486,13 +522,12 @@ impl Walker<'_> {
                 None => {}
             }
 
-            self.revisions.push(Revision {
+            self.sections.push(Revision {
                 byte_range: 0..section.end,
                 xref_at: found_at,
                 trailer: section.trailer,
             });
         }
-        sections
     }
 
     fn section(&mut self, at: u64, sink: &mut WarningSink) -> Option<Section> {
@@ -1056,6 +1091,62 @@ mod tests {
         assert_eq!(built.trailer.get_ref(Name::ROOT), Some(ObjRef::new(1, 0)));
         assert_eq!(built.revisions.len(), 1);
         assert_eq!(built.revisions[0].byte_range, 0..buf.len() as u64 - 1);
+    }
+
+    /// An update's section begins past the end of every revision before it, and
+    /// sections that do not stand so are one revision's.
+    #[test]
+    fn sections_written_together_are_one_revision() {
+        // Each section as the chain reads it, newest first, by where it begins
+        // and where the `%%EOF` after it ends; and each revision so.
+        type Extents<'a> = &'a [(u64, u64)];
+        let cases: [(&str, Extents<'_>, Extents<'_>); 7] = [
+            (
+                "updates",
+                &[(900, 1000), (500, 600), (100, 200)],
+                &[(900, 1000), (500, 600), (100, 200)],
+            ),
+            (
+                "an update that is a section alone",
+                &[(200, 300), (100, 200)],
+                &[(200, 300), (100, 200)],
+            ),
+            (
+                "a linearized file",
+                &[(100, 1000), (900, 1000)],
+                &[(100, 1000)],
+            ),
+            (
+                "one whose front section has an end marker too",
+                &[(100, 200), (900, 1000)],
+                &[(100, 1000)],
+            ),
+            (
+                "the same, updated twice",
+                &[(1500, 1600), (1200, 1300), (100, 200), (900, 1000)],
+                &[(1500, 1600), (1200, 1300), (100, 1000)],
+            ),
+            (
+                "an update in two sections",
+                &[(900, 1000), (800, 1000), (100, 200)],
+                &[(900, 1000), (100, 200)],
+            ),
+            (
+                "a chain that goes back and then past where it was",
+                &[(500, 600), (300, 400), (100, 200), (700, 800)],
+                &[(500, 800)],
+            ),
+        ];
+        for (what, sections, revisions) in cases {
+            let read = |&(begins, ends): &(u64, u64)| Revision {
+                byte_range: 0..ends,
+                xref_at: begins,
+                trailer: Dict::new(),
+            };
+            let made: Vec<Revision> = sections.iter().map(read).collect();
+            let expected: Vec<Revision> = revisions.iter().map(read).collect();
+            assert_eq!(revisions_of(made), expected, "{what}");
+        }
     }
 
     #[test]

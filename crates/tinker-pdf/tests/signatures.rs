@@ -283,6 +283,54 @@ fn a_signature_survived_by_an_incremental_update_covers_a_revision() {
     );
 }
 
+/// A signature over the front of a file laid out in two sections, as Annex F
+/// lays one out, covers no revision: the file was written whole, and its first
+/// section's own `%%EOF` (F.3.4) is not where any save of it ended.
+#[test]
+fn a_signature_over_the_front_of_a_two_section_file_covers_no_revision() {
+    const PREV: &str = " /Prev 0000000000";
+    let mut file = signed_document("30820102", true, Shape::Separate);
+    let xref_at = find(&file, b"xref\n0 6").expect("its section");
+    let size = find(&file, b"/Size 6").expect("its trailer");
+    file.splice(size..size + 7, format!("/Size 7{PREV}").into_bytes());
+
+    // What the signature covers grows with it, to the front's last byte.
+    let at = find(&file, b"[0000000000").expect("the byte range") + 34;
+    let covered = std::str::from_utf8(&file[at..at + 10]).expect("digits");
+    let covered: usize = covered.parse().expect("a number");
+    file.splice(
+        at..at + 10,
+        format!("{:010}", covered + PREV.len()).into_bytes(),
+    );
+    let front = file.len();
+
+    // The rest, and the section the front one leads to.
+    let object = file.len();
+    file.extend_from_slice(b"6 0 obj\n(never signed)\nendobj\n");
+    let main = file.len();
+    file.extend_from_slice(
+        format!(
+            "xref\n6 1\n{object:010} 00000 n \ntrailer\n<< /Size 7 >>\n\
+             startxref\n{xref_at}\n%%EOF\n"
+        )
+        .as_bytes(),
+    );
+    let prev = find(&file, PREV.as_bytes()).expect("the placeholder");
+    let stated = format!(" /Prev {main:010}");
+    file[prev..prev + stated.len()].copy_from_slice(stated.as_bytes());
+
+    let document = Document::open(file).expect("the fixture opens");
+    assert_eq!(document.warnings(), [], "both sections are read");
+    let signatures = document.signatures();
+    assert_eq!(signatures.len(), 1);
+    assert_eq!(
+        signatures[0].coverage,
+        Coverage::Suspicious(CoverageDefect::EndsMidFile {
+            covered_to: front as u64
+        }),
+    );
+}
+
 /// Writes the `signatures` fuzz target's seed corpus.
 ///
 /// The seeds are written by the test that owns the fixture builder, which is

@@ -192,7 +192,11 @@ types read as references to null (7.5.8.3); hybrid files via `/XRefStm`
 (7.5.8.4); `/Prev` chains with a visited-offset set and a depth cap; and
 incremental updates (7.5.6) recorded per revision — each `Revision` carries
 the byte range a signature covers and the offset its own `startxref` names
-(7.5.5 Table 15). The merged table is built newest-revision-first with
+(7.5.5 Table 15). An update begins where what it updates ends, so sections that
+do not stand so are one revision: a linearized file's two, whose first ends
+nothing though it may have an `%%EOF` of its own (F.3.4;
+`sections_written_together_are_one_revision`,
+`a_signature_over_the_front_of_a_two_section_file_covers_no_revision`). The merged table is built newest-revision-first with
 first-writer-wins, dense to a documented cap and spilling to a map above it,
 because `/Size` is a claim, not a fact. Objects inside object streams (7.5.7)
 are decompressed once and cached; 7.5.7's two rules — generation 0, never

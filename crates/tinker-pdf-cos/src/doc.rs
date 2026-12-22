@@ -334,6 +334,9 @@ pub struct CosDocument {
     completed: OnceLock<XrefTable>,
     trailer: Dict,
     revisions: Vec<Revision>,
+    /// How many cross-reference sections the chain has, which a revision may
+    /// have two of.
+    sections: usize,
     store: SlotStore,
     objstm: ObjStmCache,
     /// The repair scanner's index, when the ladder needed one.
@@ -677,6 +680,7 @@ impl CosDocument {
             xref: table,
             trailer,
             revisions,
+            sections: base.sections.saturating_add(1),
             linearized: None,
             page_hints: Mutex::new(HintState::Untried),
             page_index: Mutex::new(crate::pages::IndexSlot::default()),
@@ -748,7 +752,7 @@ impl CosDocument {
         }
         // A full open walks the update and every section of the base's chain
         // under one cap; a chain the cap would cut is read whole, as it cuts.
-        if base.revisions.len() >= limits::MAX_XREF_CHAIN as usize {
+        if base.sections >= limits::MAX_XREF_CHAIN as usize {
             return None;
         }
         // A full open of the joined bytes looks for the base's last `%%EOF`
@@ -1001,6 +1005,7 @@ impl CosDocument {
             xref: table,
             trailer,
             revisions,
+            sections: built.sections,
             linearized,
             page_hints: Mutex::new(HintState::Untried),
             page_index: Mutex::new(crate::pages::IndexSlot::default()),
