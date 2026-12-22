@@ -132,6 +132,26 @@ fn runs_written_in_one_face_share_its_plans() {
     );
 }
 
+/// **A character drawn by several glyphs reads as typed whatever their numbers**
+/// (FT-02.10): a Tamil vowel sign of two parts, one either side of its letter, in a
+/// face of so few glyphs that the code of the part `/ToUnicode` has no text for is
+/// that of a character of one byte.
+#[test]
+fn a_glyph_of_nothing_with_a_low_number_reads_as_nothing() {
+    let typed = "\u{B95}\u{BCA}\u{B95}";
+    // Glyphs for the letters that come before its parts, so that the codes of these
+    // are of a character a font may show.
+    let letters: String = ('A'..='z')
+        .chain(['\u{B95}', '\u{BC6}', '\u{BBE}'])
+        .collect();
+    for covers in ["\u{B95}\u{BC6}\u{BBE}", &*letters] {
+        let bytes = document(&Face::new("Few", covers), typed, BaseDirection::LeftToRight);
+        let document = authored("a vowel sign of two parts", bytes);
+        let page = document.page(0).expect("a page");
+        assert_eq!(page.text().plain_text().trim(), typed, "{covers}");
+    }
+}
+
 /// The criterion, in one assertion.
 #[test]
 fn an_arabic_string_built_through_the_builder_extracts_back_to_itself() {
