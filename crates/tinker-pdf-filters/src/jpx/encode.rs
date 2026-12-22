@@ -37,11 +37,12 @@
 use super::codestream::{
     marker, Cod, Codestream, CodingStyle, Component, Progression, Quant, QuantStyle, Siz,
 };
+use super::colour::forward_mct;
 use super::tier1;
 use super::tier2::encoder::{PacketWriter, Share};
 use super::tier2::{self, TileComponent};
 use super::wavelet::{
-    analyse, forward_level_shift, from_samples, quantiser, Arith, Band, Exact, Fixed, Plane,
+    analyse, forward_level_shift, from_samples, Analysis, Band, Exact, Fixed, Plane,
 };
 use super::{MAX_JPX_CODE_BLOCKS, MAX_JPX_COMPONENTS, MAX_JPX_LEVELS, MAX_JPX_PRECISION};
 
@@ -117,6 +118,11 @@ pub struct JpxStep {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JpxOptions {
     pub coding: JpxCoding,
+    /// Whether the first three components are turned into a luminance and two
+    /// chrominances before the wavelet (T.800 Annex G), by the reversible
+    /// transform or the irreversible one as `coding` has it. It is worth
+    /// asking for where they are a red, a green and a blue, and needs three.
+    pub component_transform: bool,
     /// Decomposition levels, 0 to 32 (T.800 Table A.15): how many times the
     /// image is halved, and so how many smaller sizes a decoder can stop at.
     pub levels: u8,
@@ -127,11 +133,12 @@ pub struct JpxOptions {
 }
 
 impl Default for JpxOptions {
-    /// Reversible, five levels and 64 by 64 code-blocks, the largest square
-    /// Table A.18 allows.
+    /// Reversible, no component transform, five levels and 64 by 64
+    /// code-blocks, the largest square Table A.18 allows.
     fn default() -> JpxOptions {
         JpxOptions {
             coding: JpxCoding::Reversible,
+            component_transform: false,
             levels: 5,
             code_block: (6, 6),
         }
@@ -164,6 +171,8 @@ pub enum JpxEncodeError {
     BadLevels(u8),
     /// A code-block Table A.18 does not allow, as its two exponents.
     BadCodeBlock { width: u8, height: u8 },
+    /// A component transform asked of fewer than three components.
+    TransformComponents(u16),
     /// A quantisation step whose exponent or mantissa is past what a QCD holds
     /// of either (Table A.30); `band` is its place among the steps.
     BadStep {
@@ -215,6 +224,9 @@ impl core::fmt::Display for JpxEncodeError {
             }
             Self::BadCodeBlock { width, height } => {
                 write!(f, "code-block exponents {width} and {height}")
+            }
+            Self::TransformComponents(count) => {
+                write!(f, "a component transform of {count} components, not three")
             }
             Self::BadStep {
                 band,
@@ -331,7 +343,11 @@ impl Plan {
                 height: cb_height,
             });
         }
-        let (qcd, steps) = quantisation(&options.coding, precision, levels)?;
+        let mct = options.component_transform;
+        if mct && components < 3 {
+            return Err(JpxEncodeError::TransformComponents(components));
+        }
+        let (qcd, steps) = quantisation(options, precision)?;
 
         let components = usize::from(components);
         let stream = Codestream {
@@ -360,7 +376,7 @@ impl Plan {
             cod: Cod {
                 progression: Progression::Lrcp,
                 layers: 1,
-                mct: false,
+                mct,
                 sop: false,
                 eph: false,
                 style: CodingStyle {
@@ -393,13 +409,13 @@ impl Plan {
 /// J.10's guard bits, and the fewest this encoder writes.
 const GUARD_BITS: u8 = 2;
 
-/// The QCD `coding` asks for, and the exponent and mantissa it puts in force in
-/// each sub-band.
+/// The QCD the options ask for, and the exponent and mantissa it puts in force
+/// in each sub-band.
 fn quantisation(
-    coding: &JpxCoding,
+    options: &JpxOptions,
     precision: u8,
-    levels: u8,
 ) -> Result<(Quant, Vec<(u8, u16)>), JpxEncodeError> {
+    let levels = options.levels;
     let checked = |(band, step): (usize, &JpxStep)| {
         let &JpxStep { exponent, mantissa } = step;
         if exponent > 31 || mantissa > 2047 {
@@ -411,9 +427,12 @@ fn quantisation(
         }
         Ok((exponent, mantissa))
     };
-    let (style, written, in_force) = match coding {
+    let (style, written, in_force) = match &options.coding {
         JpxCoding::Reversible => {
-            let exponents = reversible_exponents(precision, levels);
+            // (E-10)'s `zeta`: the RCT makes its two chrominances a bit wider,
+            // and one QCD serves every component.
+            let bits = precision + u8::from(options.component_transform);
+            let exponents = reversible_exponents(bits, levels);
             (QuantStyle::None, exponents.clone(), exponents)
         }
         JpxCoding::Irreversible(JpxSteps::Derived(step)) => {
@@ -457,10 +476,10 @@ fn quantisation(
 }
 
 /// (E-10)'s exponents for the reversible path, a sub-band each in F.3.1's
-/// order: the precision, and Table E.1's gain — a bit for each direction the
-/// band is high-pass in.
-fn reversible_exponents(precision: u8, levels: u8) -> Vec<(u8, u16)> {
-    let of = |gain: u8| (precision + gain, 0);
+/// order: the `bits` a level-shifted sample goes into the wavelet with, and
+/// Table E.1's gain — a bit for each direction the band is high-pass in.
+fn reversible_exponents(bits: u8, levels: u8) -> Vec<(u8, u16)> {
+    let of = |gain: u8| (bits + gain, 0);
     core::iter::once(of(0))
         .chain((0..levels).flat_map(|_| [of(1), of(1), of(2)]))
         .collect()
@@ -584,46 +603,55 @@ struct CodedPrecinct {
 type CodedTile = Vec<Vec<Vec<CodedPrecinct>>>;
 
 fn code_tile(plan: &Plan, raster: &Raster<'_>, t: u32) -> Result<CodedTile, JpxEncodeError> {
+    if plan.stream.cod.style.reversible {
+        code_tile_in::<Exact>(plan, raster, t)
+    } else {
+        code_tile_in::<Fixed>(plan, raster, t)
+    }
+}
+
+/// Tile `t` through every stage up to its packets: each component read and
+/// level-shifted, the component transform across them where there is one, then
+/// each analysed and its code-blocks coded.
+fn code_tile_in<A: Analysis>(
+    plan: &Plan,
+    raster: &Raster<'_>,
+    t: u32,
+) -> Result<CodedTile, JpxEncodeError> {
     let stream = &plan.stream;
     // The whole partition is inside the budget already.
     let mut budget = MAX_JPX_CODE_BLOCKS;
     let tile = tier2::build_tile(stream, t, t as u16, &mut budget)
         .map_err(|_| JpxEncodeError::TooManyCodeBlocks)?;
-    let mut planes = (0..tile.components.len())
-        .map(|c| raster.tile_component(&stream.siz, t, c))
+    let mut planes = (0..)
+        .zip(&stream.siz.components)
+        .map(|(c, component)| {
+            let mut samples = raster.tile_component(&stream.siz, t, c)?;
+            forward_level_shift(&mut samples, component.precision, component.signed);
+            Ok(from_samples::<A>(&samples))
+        })
         .collect::<Result<Vec<_>, _>>()?;
-    for (plane, component) in planes.iter_mut().zip(&stream.siz.components) {
-        forward_level_shift(plane, component.precision, component.signed);
+    if stream.cod.mct {
+        forward_mct(&mut planes);
     }
     Ok(tile
         .components
         .iter()
-        .zip(&planes)
-        .map(|(layout, plane)| code_component(layout, &indices(plan, plane)))
+        .zip(planes)
+        .map(|(layout, plane)| {
+            code_component(plan, layout, &analyse(plane, stream.cod.style.levels))
+        })
         .collect())
 }
 
-/// A tile-component's sub-bands, as the integers tier-1 codes: the 5/3's
-/// coefficients, or the 9/7's in their steps.
-fn indices(plan: &Plan, plane: &Plane) -> Vec<Band<i32>> {
-    let style = &plan.stream.cod.style;
-    if style.reversible {
-        return analyse::<Exact>(from_samples(plane), style.levels)
-            .iter()
-            .map(|band| band.indices(Exact::sample))
-            .collect();
-    }
+/// Every code-block of one tile-component coded, by resolution and precinct.
+fn code_component<A: Analysis>(
+    plan: &Plan,
+    layout: &TileComponent,
+    bands: &[Band<A>],
+) -> Vec<Vec<CodedPrecinct>> {
     // One precision for every component, which is the source's.
     let precision = plan.stream.siz.components[0].precision;
-    analyse::<Fixed>(from_samples(plane), style.levels)
-        .iter()
-        .zip(&plan.steps)
-        .map(|(band, &step)| band.indices(quantiser(precision, step)))
-        .collect()
-}
-
-/// Every code-block of one tile-component coded, by resolution and precinct.
-fn code_component(layout: &TileComponent, bands: &[Band<i32>]) -> Vec<Vec<CodedPrecinct>> {
     let mut first = 0;
     layout
         .resolutions
@@ -645,11 +673,12 @@ fn code_component(layout: &TileComponent, bands: &[Band<i32>]) -> Vec<Vec<CodedP
                             (layout.orientation, layout.level)
                         );
                         let own = &layout.precincts[p];
+                        let coded_as = A::indexer(precision, plan.steps[index]);
                         precinct.grids.push((own.w, own.h));
                         precinct.blocks.extend(
                             own.blocks
                                 .iter()
-                                .map(|block| code_block(index, band, block)),
+                                .map(|block| code_block(index, band, block, &coded_as)),
                         );
                     }
                     precinct
@@ -660,15 +689,20 @@ fn code_component(layout: &TileComponent, bands: &[Band<i32>]) -> Vec<Vec<CodedP
 }
 
 /// The coefficients of `block` out of sub-band `band`, the `index`th of its
-/// tile-component, through tier-1.
-fn code_block(index: usize, band: &Band<i32>, block: &tier2::CodeBlock) -> CodedBlock {
+/// tile-component, as the integers `coded_as` makes of them, through tier-1.
+fn code_block<A: Analysis>(
+    index: usize,
+    band: &Band<A>,
+    block: &tier2::CodeBlock,
+    coded_as: &impl Fn(A) -> i32,
+) -> CodedBlock {
     let (w, h) = (block.width() as usize, block.height() as usize);
     let plane = &band.plane;
     let left = (block.x0 - plane.x0) as usize;
     let mut values = Vec::with_capacity(w * h);
     for y in block.y0..block.y1 {
         let start = (y - plane.y0) as usize * plane.width as usize + left;
-        values.extend_from_slice(&plane.samples[start..start + w]);
+        values.extend(plane.samples[start..start + w].iter().map(|&v| coded_as(v)));
     }
     let largest = values.iter().map(|v| v.unsigned_abs()).max().unwrap_or(0);
     let planes = u32::BITS - largest.leading_zeros();

@@ -2242,10 +2242,11 @@ pub(crate) fn level_shift(plane: &mut Plane, precision: u8, signed: bool) {
 
 // --- the analysis (F.4) ---------------------------------------------------
 
-/// The encoder's half of an arithmetic: F.4's one-dimensional decomposition
-/// of the lines of a plane, in place.
+/// The encoder's half of an arithmetic: Annex G's forward transform of a
+/// pixel, F.4's one-dimensional decomposition of the lines of a plane, in
+/// place, and what tier-1 codes of a coefficient.
 ///
-/// Its two passes run through the walks the synthesis lifts with
+/// The two passes run through the walks the synthesis lifts with
 /// ([`step_line`], [`step_rows`]) and undo it: each lifting step takes away
 /// exactly what the synthesis's adds, on the same operands, so the 5/3 is
 /// inverted to the bit and the 9/7 to the roundings of its two scalings.
@@ -2257,6 +2258,14 @@ pub(crate) trait Analysis: Arith {
     /// F.4.4's HOR_SD along each of a plane's rows, the first sample of each
     /// at absolute index `i0`.
     fn split_rows(rows: &mut [&mut [Self]], i0: u32);
+
+    /// G.2.1's forward RCT or G.3.1's forward ICT over one pixel's three
+    /// level-shifted samples: what [`Arith::inverse_mct`] undoes.
+    fn forward_mct(i0: Self, i1: Self, i2: Self) -> (Self, Self, Self);
+
+    /// The integer a coefficient is coded as: itself, or its index in steps of
+    /// its sub-band's ([`quantiser`]), for a component of `precision` bits.
+    fn indexer(precision: u8, step: (u8, u16)) -> impl Fn(Self) -> i32;
 }
 
 impl Analysis for Exact {
@@ -2285,6 +2294,16 @@ impl Analysis for Exact {
             step_line(line, high, split_high_53);
             step_line(line, low, split_low_53);
         }
+    }
+
+    fn forward_mct(i0: Self, i1: Self, i2: Self) -> (Self, Self, Self) {
+        let (y0, y1, y2) = colour::forward_rct(i64::from(i0.0), i64::from(i1.0), i64::from(i2.0));
+        // Seventeen bits of a sixteen-bit source.
+        (Exact(y0 as i32), Exact(y1 as i32), Exact(y2 as i32))
+    }
+
+    fn indexer(_precision: u8, _step: (u8, u16)) -> impl Fn(Self) -> i32 {
+        Exact::sample
     }
 }
 
@@ -2326,6 +2345,15 @@ impl Analysis for Fixed {
                 *v = halved_product(*v, K);
             }
         }
+    }
+
+    fn forward_mct(i0: Self, i1: Self, i2: Self) -> (Self, Self, Self) {
+        let (y0, y1, y2) = colour::forward_ict(i64::from(i0.0), i64::from(i1.0), i64::from(i2.0));
+        (plane_entry(y0), plane_entry(y1), plane_entry(y2))
+    }
+
+    fn indexer(precision: u8, step: (u8, u16)) -> impl Fn(Self) -> i32 {
+        quantiser(precision, step)
     }
 }
 
@@ -2382,25 +2410,6 @@ pub(crate) struct Band<T> {
     /// highest resolution's three. The LL band's is the number of levels.
     pub(crate) level: u8,
     pub(crate) plane: Plane<T>,
-}
-
-impl<T: Copy> Band<T> {
-    /// The same band with `index` of each coefficient: what the entropy coder
-    /// codes of it.
-    pub(crate) fn indices(&self, index: impl Fn(T) -> i32) -> Band<i32> {
-        let plane = &self.plane;
-        Band {
-            orientation: self.orientation,
-            level: self.level,
-            plane: Plane {
-                x0: plane.x0,
-                y0: plane.y0,
-                width: plane.width,
-                height: plane.height,
-                samples: plane.samples.iter().map(|&v| index(v)).collect(),
-            },
-        }
-    }
 }
 
 /// F.4.1's FDWT: `levels` decompositions of a tile-component's samples, each

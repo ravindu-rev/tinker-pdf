@@ -243,6 +243,7 @@ fn j10_5s_samples_encode_to_j10s_published_codestream() {
         },
         &JpxOptions {
             coding: JpxCoding::Reversible,
+            component_transform: false,
             levels: 1,
             code_block: (6, 6),
         },

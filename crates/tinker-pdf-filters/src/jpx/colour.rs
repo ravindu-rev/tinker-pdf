@@ -25,6 +25,9 @@
 //!   alike, which the RCT's `Y0 - floor((Y1 + Y2) / 4)` then turns into a
 //!   half-shifted green and two fully-shifted chrominances. The picture that
 //!   comes out has a colour cast and nothing else wrong with it.
+//!
+//!   The encoder runs the two forward transforms ([`forward_mct`]) the other
+//!   way about, after its own level shift and before its wavelet.
 //! - **Subsampling, by replication.** A component with `XRsiz` or `YRsiz`
 //!   above one covers the reference grid in blocks, and each block takes the
 //!   sample's value unfiltered. That is the opposite of what
@@ -45,7 +48,7 @@
 
 use super::boxes::{Jp2Header, Palette};
 use super::codestream::Component;
-use super::wavelet::{mul_q24, Arith, Plane};
+use super::wavelet::{mul_q24, Analysis, Arith, Plane};
 use super::Refusal;
 
 // --- G.2.2's constants ----------------------------------------------------
@@ -159,6 +162,63 @@ pub(crate) fn inverse_mct<A: Arith>(
         }
     }
     Ok(())
+}
+
+// --- the forward transforms (G.2.1, G.3.1) --------------------------------
+
+/// The forward ICT's two luminance multipliers, at the same Q24:
+/// `round(0.299 * 2^24)`, red's.
+pub(crate) const ICT_Y_R: i64 = 5_016_388;
+/// `round(0.114 * 2^24)`, blue's.
+pub(crate) const ICT_Y_B: i64 = 1_912_603;
+/// `round(2^24 / 1.772)`, what the first chrominance takes of blue less the
+/// luminance.
+pub(crate) const ICT_CB_B: i64 = 9_467_955;
+/// `round(2^24 / 1.402)`, what the second takes of red less the luminance.
+pub(crate) const ICT_CR_R: i64 = 11_966_631;
+
+/// G.2.1's forward reversible component transform, (G-3) to (G-5), of three
+/// level-shifted samples of one pixel.
+///
+/// The luminance is what its inputs are, and a chrominance is a bit wider,
+/// which is (E-10)'s `zeta`.
+pub(crate) fn forward_rct(i0: i64, i1: i64, i2: i64) -> (i64, i64, i64) {
+    ((i0 + 2 * i1 + i2).div_euclid(4), i2 - i1, i0 - i1)
+}
+
+/// G.3.1's forward irreversible component transform, over a Q12 line.
+///
+/// (G-9) to (G-11) are informative, and print the two chrominances' rows to
+/// five places. What a decoder is held to is the inverse, so this undoes that:
+/// (G-14) gives the first chrominance as `(I2 - Y0) / 1.772` and (G-12) the
+/// second as `(I0 - Y0) / 1.402`, over (G-9)'s luminance, whose three weights
+/// sum to one and so are two multipliers of differences. A grey pixel then has
+/// chrominances of exactly zero, where three rounded products need not cancel.
+///
+/// Each output is bounded by the samples' own bound: a luminance is a mean,
+/// and `0.886 / 1.772` and `0.701 / 1.402` are each a half of the range two
+/// samples can differ by.
+pub(crate) fn forward_ict(i0: i64, i1: i64, i2: i64) -> (i64, i64, i64) {
+    let y0 = i1 + mul_q24(i0 - i1, ICT_Y_R) + mul_q24(i2 - i1, ICT_Y_B);
+    (y0, mul_q24(i2 - y0, ICT_CB_B), mul_q24(i0 - y0, ICT_CR_R))
+}
+
+/// The forward component transform over a tile's first three components, which
+/// the caller has held to one shape. Which of the two runs is the
+/// arithmetic's to say, as [`inverse_mct`]'s is.
+pub(crate) fn forward_mct<A: Analysis>(planes: &mut [Plane<A>]) {
+    let [p0, p1, p2, ..] = planes else {
+        debug_assert!(false, "a component transform needs three components");
+        return;
+    };
+    for ((a, b), c) in p0
+        .samples
+        .iter_mut()
+        .zip(&mut p1.samples)
+        .zip(&mut p2.samples)
+    {
+        (*a, *b, *c) = A::forward_mct(*a, *b, *c);
+    }
 }
 
 // --- Annex I's channels ---------------------------------------------------

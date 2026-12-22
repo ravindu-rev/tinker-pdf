@@ -264,15 +264,30 @@ impl Quantisation {
     }
 }
 
-/// The decode of `codestream`, an irreversible encode of `picture`, is
-/// `picture`'s shape and each sample is within what `Bound` allows for the
-/// steps the codestream carries. Returns the most a sample was allowed to be
-/// off by and the most one was.
-fn assert_within(codestream: &[u8], picture: &Picture, what: &str) -> (i32, i32) {
-    let levels = segment(codestream, COD)[5];
+/// The most each component's samples may be off by in a decode of
+/// `codestream`, an irreversible encode of `picture`: [`Bound`]'s for the steps
+/// it carries, and what the ICT makes of three of them where its COD signals
+/// the component transform.
+fn allowed(codestream: &[u8], picture: &Picture) -> Vec<i32> {
+    // Table A.14 and A.15's fields: Scod, the order, two bytes of layers, the
+    // component transform, the levels.
+    let cod = segment(codestream, COD);
+    let (transformed, levels) = (cod[4] == 1, cod[5]);
     let steps = Quantisation::of(codestream).steps_in_force(picture.precision, levels);
-    let bound = Bound::new(picture.precision, levels, (picture.width, picture.height));
-    let allowed = bound::whole(bound.component(&steps));
+    let each =
+        Bound::new(picture.precision, levels, (picture.width, picture.height)).component(&steps);
+    let mut errors = vec![each; usize::from(picture.components)];
+    if transformed {
+        errors[..3].copy_from_slice(&bound::through_the_ict(picture.precision, [each; 3]));
+    }
+    errors.into_iter().map(bound::whole).collect()
+}
+
+/// The decode of `codestream`, an irreversible encode of `picture`, is
+/// `picture`'s shape and each sample is within [`allowed`]. Returns the most
+/// any sample was allowed to be off by and the most one was.
+fn assert_within(codestream: &[u8], picture: &Picture, what: &str) -> (i32, i32) {
+    let allowed = allowed(codestream, picture);
 
     let image = decoded(codestream, what);
     assert_eq!(
@@ -285,13 +300,14 @@ fn assert_within(codestream: &[u8], picture: &Picture, what: &str) -> (i32, i32)
     let mut furthest = 0;
     for (k, (got, want)) in got.iter().zip(&picture.values).enumerate() {
         let off = (got - want).abs();
+        let allowed = allowed[k % allowed.len()];
         assert!(
             off <= allowed,
             "{what}: sample {k} is {got}, {off} from {want} and past {allowed}"
         );
         furthest = furthest.max(off);
     }
-    (allowed, furthest)
+    (allowed.into_iter().max().unwrap_or(0), furthest)
 }
 
 // --- the reversible path --------------------------------------------------
@@ -515,6 +531,7 @@ fn irreversible_encodes_decode_within_the_bound_the_test_computes() {
                 coding: JpxCoding::Irreversible(steps),
                 levels,
                 code_block: CODE_BLOCKS[ran % CODE_BLOCKS.len()],
+                ..JpxOptions::default()
             };
             let size = [(61, 47), (1, 90), (33, 34), (100, 1), (128, 65)][ran % 5];
             let components = [1, 3, 2, 1, 4][ran % 5];
@@ -619,6 +636,95 @@ fn the_qcd_carries_the_steps_asked_for() {
     );
 }
 
+// --- the component transforms ---------------------------------------------
+
+/// **RGB through the RCT decodes exactly** (G.2, the reversible path's): at
+/// every precision, signed and not, with components past the third left alone,
+/// and with (E-10)'s extra bit for the chrominances in every exponent.
+#[test]
+fn rgb_through_the_rct_decodes_exactly() {
+    let mut seed = 0x5247_425F_5F52_4354;
+    for precision in 1..=16u8 {
+        for (signed, components, levels) in [(false, 3, 3), (true, 5, 2), (false, 4, 0)] {
+            let picture = Picture::generated(&mut seed, (39, 28), components, precision, signed);
+            let options = JpxOptions {
+                component_transform: true,
+                levels,
+                ..JpxOptions::default()
+            };
+            let what = format!("{components} components of {precision} bits, signed {signed}");
+            let codestream = picture.encode(&options).expect("it encodes");
+            assert_eq!(segment(&codestream, COD)[4], 1, "SGcod signals it");
+            assert_eq!(
+                Quantisation::of(&codestream).steps[0].0,
+                precision + 1,
+                "{what}"
+            );
+            assert_exact(&codestream, &picture, &what);
+        }
+    }
+}
+
+/// **RGB through the ICT decodes within the bound** (G.3, the irreversible
+/// path's), which gains what the forward and the inverse transform each round
+/// and combines the three components' errors by the inverse's rows.
+#[test]
+fn rgb_through_the_ict_decodes_within_the_bound() {
+    let mut seed = 0x5247_425F_5F49_4354;
+    for (k, precision) in [1u8, 4, 8, 8, 11, 16].into_iter().enumerate() {
+        for (signed, components, levels) in [(false, 3, 5), (true, 4, 2), (false, 3, 0)] {
+            for fine in [-3i8, 0, 4, 12] {
+                let picture =
+                    Picture::generated(&mut seed, (52, 37), components, precision, signed);
+                let exponent = (precision as i8 + fine).clamp(0, 29) as u8;
+                let options = JpxOptions {
+                    coding: JpxCoding::Irreversible(expounded(exponent, levels)),
+                    component_transform: true,
+                    levels,
+                    code_block: CODE_BLOCKS[k],
+                };
+                let what =
+                    format!("signed {signed}, {components} of {precision} bits, {options:?}");
+                let codestream = picture.encode(&options).expect("it encodes");
+                assert_eq!(segment(&codestream, COD)[4], 1, "SGcod signals it");
+                assert_within(&codestream, &picture, &what);
+            }
+        }
+    }
+}
+
+/// What a component transform is for: a grey picture held as red, green and
+/// blue costs little more than its one component, either way round.
+#[test]
+fn a_grey_picture_through_a_component_transform_is_nearly_one_component() {
+    let mut seed = 0x4752_4559_5F52_4742;
+    let grey = Picture::generated(&mut seed, (90, 70), 1, 8, false);
+    let rgb = Picture {
+        components: 3,
+        values: grey.values.iter().flat_map(|&v| [v; 3]).collect(),
+        ..grey.clone()
+    };
+    for coding in [
+        JpxCoding::Reversible,
+        JpxCoding::Irreversible(expounded(9, 5)),
+    ] {
+        let of = |picture: &Picture, component_transform| {
+            picture
+                .encode(&JpxOptions {
+                    coding: coding.clone(),
+                    component_transform,
+                    ..JpxOptions::default()
+                })
+                .expect("it encodes")
+                .len()
+        };
+        let (one, three, transformed) = (of(&grey, false), of(&rgb, false), of(&rgb, true));
+        assert!(three > 2 * one, "{one} bytes and {three}");
+        // Two chrominances of nothing are an empty packet a resolution each.
+        assert!(transformed < one + 100, "{one} bytes and {transformed}");
+    }
+}
+
 // --- refusals -------------------------------------------------------------
 
 /// The refusal's name. No wildcard: a variant added to the enum does not
@@ -633,6 +739,7 @@ fn name(error: &JpxEncodeError) -> &'static str {
         JpxEncodeError::SampleOutOfRange { .. } => "SampleOutOfRange",
         JpxEncodeError::BadLevels(_) => "BadLevels",
         JpxEncodeError::BadCodeBlock { .. } => "BadCodeBlock",
+        JpxEncodeError::TransformComponents(_) => "TransformComponents",
         JpxEncodeError::BadStep { .. } => "BadStep",
         JpxEncodeError::StepCount { .. } => "StepCount",
         JpxEncodeError::DerivedExponent { .. } => "DerivedExponent",
@@ -641,7 +748,7 @@ fn name(error: &JpxEncodeError) -> &'static str {
     }
 }
 
-const REFUSALS: [&str; 13] = [
+const REFUSALS: [&str; 14] = [
     "BadDimensions",
     "BadComponents",
     "BadPrecision",
@@ -650,6 +757,7 @@ const REFUSALS: [&str; 13] = [
     "SampleOutOfRange",
     "BadLevels",
     "BadCodeBlock",
+    "TransformComponents",
     "BadStep",
     "StepCount",
     "DerivedExponent",
@@ -845,6 +953,14 @@ fn every_refusal_fires_by_its_own_name() {
                 width: 7,
                 height: 6,
             },
+        ),
+        (
+            good,
+            JpxOptions {
+                component_transform: true,
+                ..defaults.clone()
+            },
+            JpxEncodeError::TransformComponents(2),
         ),
         (
             good,

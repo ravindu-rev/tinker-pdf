@@ -34,7 +34,9 @@ use super::wavelet::Reference;
 use super::writer::{boxed, Spec, SIGNATURE};
 use crate::jpx::boxes::{self, ChannelDef, ChannelMap, Jp2Header, Palette};
 use crate::jpx::codestream::{self, Component};
-use crate::jpx::colour::{self, ICT_B_CB, ICT_G_CB, ICT_G_CR, ICT_R_CR};
+use crate::jpx::colour::{
+    self, ICT_B_CB, ICT_CB_B, ICT_CR_R, ICT_G_CB, ICT_G_CR, ICT_R_CR, ICT_Y_B, ICT_Y_R,
+};
 use crate::jpx::wavelet::{into_samples, ladder, level_shift, Fixed, QC};
 use crate::jpx::{jpx_decode, tier1, tier2, JpxColour, Refusal, MAX_JPX_PRECISION};
 use crate::Limits;
@@ -74,6 +76,12 @@ fn g2_ict_constants_are_recomputed_not_restated() {
         ("0.344136 (green from Cb)", G2_G_CB, ICT_G_CB),
         ("0.714136 (green from Cr)", G2_G_CR, ICT_G_CR),
         ("1.772 (blue from Cb)", G2_B_CB, ICT_B_CB),
+        // The forward transform's: (G-9)'s red and blue, and the two divisors
+        // the inverse's own multipliers make of (G-12) and (G-14).
+        ("0.299 (luminance from red)", 0.299, ICT_Y_R),
+        ("0.114 (luminance from blue)", 0.114, ICT_Y_B),
+        ("1 / 1.772 (Cb from blue)", 1.0 / G2_B_CB, ICT_CB_B),
+        ("1 / 1.402 (Cr from red)", 1.0 / G2_R_CR, ICT_CR_R),
     ];
     for &(name, decimal, shipped) in cases {
         let recomputed = (decimal * scale).round() as i64;
@@ -126,6 +134,70 @@ fn the_ict_constants_are_the_ones_g22_assigns_to_each_channel() {
     }
 }
 
+/// G.2.1's forward transform, (G-3) to (G-5), written here from the equations
+/// so that neither shipped transform is held to the other alone.
+fn g2_1s_forward(r: i64, g: i64, b: i64) -> (i64, i64, i64) {
+    ((r + 2 * g + b).div_euclid(4), b - g, r - g)
+}
+
+/// **The encoder's RCT is (G-3) to (G-5)**, over every red, green and blue of
+/// eight bits.
+///
+/// Its inverse is exact over it ([`the_inverse_rct_is_exact_over_the_forward_one`]
+/// has that of the same equations), but a forward and an inverse transform that
+/// both exchanged the chrominances would be too.
+#[test]
+fn the_shipped_rct_is_the_forward_equation_the_test_writes() {
+    for r in -128..=127i64 {
+        for g in -128..=127 {
+            for b in -128..=127 {
+                assert_eq!(
+                    colour::forward_rct(r, g, b),
+                    g2_1s_forward(r, g, b),
+                    "({r}, {g}, {b})"
+                );
+            }
+        }
+    }
+}
+
+/// **The encoder's ICT is (G-9) to (G-11)**, to the places they are printed
+/// to, and it undoes the decoder's inverse to its roundings.
+///
+/// A grey pixel is the case a rounding would show in: its chrominances are
+/// zero and not a unit either side of it, so a grey image through the ICT is
+/// two components of nothing.
+#[test]
+fn the_shipped_ict_is_g_9_to_g_11_and_undoes_the_inverse() {
+    const Q12: i64 = 4096;
+    for r in (-128..=127i64).step_by(5) {
+        for g in (-128..=127).step_by(3) {
+            for b in (-128..=127).step_by(7) {
+                let (y0, y1, y2) = colour::forward_ict(r * Q12, g * Q12, b * Q12);
+                let [fr, fg, fb] = [r, g, b].map(|v| v as f64);
+                for (got, printed) in [
+                    (y0, 0.299 * fr + 0.587 * fg + 0.114 * fb),
+                    (y1, -0.16875 * fr - 0.331_260 * fg + 0.5 * fb),
+                    (y2, 0.5 * fr - 0.41869 * fg - 0.08131 * fb),
+                ] {
+                    // Five places, of samples of up to 128.
+                    let off = (got as f64 / Q12 as f64 - printed).abs();
+                    assert!(off < 0.003, "({r}, {g}, {b}): {off}");
+                }
+                let back = colour::inverse_ict(y0, y1, y2);
+                for (got, want) in [(back.0, r), (back.1, g), (back.2, b)] {
+                    let off = (got - want * Q12).abs();
+                    assert!(off <= 4, "({r}, {g}, {b}): {off} units of Q12");
+                }
+            }
+        }
+    }
+    for grey in -128..=127 {
+        let v = grey * Q12;
+        assert_eq!(colour::forward_ict(v, v, v), (v, 0, 0));
+    }
+}
+
 /// G.2.1's inverse undoes G.2.1's forward, exactly, over the whole 8-bit
 /// range and past it.
 ///
@@ -135,17 +207,11 @@ fn the_ict_constants_are_the_ones_g22_assigns_to_each_channel() {
 /// needing a gate of its own.
 #[test]
 fn the_inverse_rct_is_exact_over_the_forward_one() {
-    // G.2.1's forward transform (the encoder's, written here from the
-    // equations so the round trip is not the shipped code arguing with
-    // itself).
-    let forward = |r: i64, g: i64, b: i64| -> (i64, i64, i64) {
-        ((r + 2 * g + b).div_euclid(4), b - g, r - g)
-    };
     let mut checked = 0;
     for r in (-128..=127).step_by(7) {
         for g in (-128..=127).step_by(5) {
             for b in (-128..=127).step_by(11) {
-                let (y0, y1, y2) = forward(r, g, b);
+                let (y0, y1, y2) = g2_1s_forward(r, g, b);
                 assert_eq!(
                     colour::inverse_rct(y0, y1, y2),
                     (r, g, b),

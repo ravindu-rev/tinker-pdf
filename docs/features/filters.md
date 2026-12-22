@@ -804,7 +804,10 @@ own. `JpxCoding` names the path:
   derives the figure: at eight bits and up to five levels the finest steps
   decode exactly.
 
-The design lists what is never written, with the reasons.
+`component_transform` puts Annex G's transform over the first three
+components in front of either: the RCT, and with it an exact decode still, or
+the ICT, written as the inverse of the decoder's so that a grey pixel has no
+chrominance at all. The design lists what is never written, with the reasons.
 
 **J.10 is what adjudicates it.** T.800's worked example publishes nine samples
 and the hundred bytes its encoder made of them, and `jpx_encode` makes the
@@ -1396,8 +1399,9 @@ wants the reason to survive it.
   precision from 1 to 16 bits, signed and unsigned, decode to their source
   exactly; irreversible ones at every level count, in both forms of QCD,
   decode within the bound `tests/jpx_support/bound.rs` works out from the
-  codestream's own steps, T.800's filters and every rounding; and every
-  refusal fires by its own name with its own figures.
+  codestream's own steps, T.800's filters and every rounding; RGB through the
+  RCT decodes exactly and through the ICT within the bound; and every refusal
+  fires by its own name with its own figures.
 - `crates/tinker-pdf-filters/tests/jpx_reference.rs` — the JPX decoder
   against committed reference decodes: codestreams made with `opj_compress`
   from this repository's own images, lossy references decoded once by
