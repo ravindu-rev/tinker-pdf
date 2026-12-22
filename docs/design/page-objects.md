@@ -730,7 +730,9 @@ holds what knows a document:
 - `paragraph.rs`, the text of a page as paragraphs ([text-editing](text-editing.md)),
   their lines gathered by `stretch.rs`, over `claims.rs`, what the structure tree claims
   of each page, `blocks.rs`, what the lines of the rest say, and `edges.rs`, how a
-  paragraph is set;
+  paragraph is set; and `shaped.rs`, what a paragraph's fonts show another text by, over
+  `words.rs`, which words of the two are the same, and `own.rs`, the glyphs of the
+  program a font embeds;
 - `forms.rs`, the order the streams are worked out in and the choice between a
   form and a copy of it;
 - `write.rs`, what reaches the editor.
@@ -740,8 +742,9 @@ and writes a page back through `write.rs`. `crates/tinker-pdf/src/drawers.rs` is
 the scan of what draws each form, which redaction asks as well. The tests are
 `crates/tinker-pdf/tests/page_objects.rs`,
 `crates/tinker-pdf/tests/placeholders.rs`,
-`crates/tinker-pdf/tests/placeholder_faces.rs` and
-`crates/tinker-pdf/tests/text_editing.rs`, the unit tests beside each module, and
+`crates/tinker-pdf/tests/placeholder_faces.rs`,
+`crates/tinker-pdf/tests/text_editing.rs` and
+`crates/tinker-pdf/tests/paragraph_fonts.rs`, the unit tests beside each module, and
 `crates/tinker-pdf/tests/fuzz_seeds.rs`.
 
 **One view a reader, and it is counted.** A save takes views of its own, so

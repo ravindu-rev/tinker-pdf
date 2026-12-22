@@ -1,14 +1,24 @@
 //! A page's text read and edited as paragraphs (`docs/design/text-editing.md`):
 //! the lines a box of the page holds, as one text.
 
-use tinker_pdf::page_objects::{ObjectId, ObjectKind, PageObject, PageObjects, Paragraph};
-use tinker_pdf::{Alignment, Document, DocumentBuilder, PageBuilder, Quad, Tag, WritingMode};
+use std::collections::BTreeSet;
+use std::sync::LazyLock;
+
+use tinker_pdf::page_objects::{ObjectId, ObjectKind, PageObject, PageObjects, Paragraph, Shaped};
+use tinker_pdf::shaping::{cluster_texts, write_run, Run};
+use tinker_pdf::{
+    Alignment, Document, DocumentBuilder, FontMetrics, PageBuilder, Quad, Tag, WritingMode,
+};
+use tinker_pdf_font::Sfnt;
+use tinker_pdf_shape::bidi::{self, BaseDirection};
+use tinker_pdf_shape::shape::itemize;
+use tinker_pdf_shape::Shaper;
 
 mod content_grammar_support;
 mod render_support;
 mod text_edit_support;
 mod written_support;
-use text_edit_support::{builder, content, down, in_glyphs, open, read, width, BOLD, SANS};
+use text_edit_support::{builder, content, down, in_glyphs, open, read, width, BOLD, SANS, WHOLE};
 use written_support::authored;
 
 /// What a line shows by one operator: the text, the name of its font and its size;
@@ -1439,5 +1449,184 @@ fn an_untagged_paragraph_has_every_glyph_drawn_in_it() {
             page.objects().iter().map(of).sum::<usize>(),
             "{content}"
         );
+    }
+}
+
+/// Noto Sans Arabic and Noto Sans Devanagari, unpacked.
+static ARABIC: LazyLock<Vec<u8>> = LazyLock::new(|| {
+    unpacked(include_bytes!(
+        "../../tinker-pdf-font-fallback-scripts/data/noto/NotoSansArabic-Regular.woff2"
+    ))
+});
+static DEVANAGARI: LazyLock<Vec<u8>> = LazyLock::new(|| {
+    unpacked(include_bytes!(
+        "../../tinker-pdf-font-fallback-scripts/data/noto/NotoSansDevanagari-Regular.woff2"
+    ))
+});
+
+fn unpacked(face: &[u8]) -> Vec<u8> {
+    tinker_pdf_font::woff::decode(face, 1 << 22).expect("the face unpacks")
+}
+
+fn metrics(face: &[u8]) -> FontMetrics {
+    FontMetrics::from_bytes(face.to_vec()).expect("the face reads")
+}
+
+/// The glyphs `face` has for `text`, which goes one way, in the order they read: each
+/// by its number, with what it stands for.
+fn glyphs(face: &[u8], text: &str) -> Vec<(u16, String)> {
+    let sfnt = Sfnt::parse(face).expect("the face reads");
+    let shaper = Shaper::new(&sfnt);
+    let runs = itemize(text, &bidi::Paragraph::new(text, BaseDirection::Auto));
+    let glyphs = runs.iter().flat_map(|run| {
+        let shaped = shaper.shape(text, run);
+        let texts = cluster_texts(text, &shaped).into_iter().map(str::to_owned);
+        let ids = shaped.glyphs().iter().map(|glyph| glyph.glyph);
+        ids.zip(texts).collect::<Vec<_>>()
+    });
+    glyphs.collect()
+}
+
+/// `face` cut to `glyphs`.
+fn cut(face: &[u8], glyphs: &BTreeSet<u16>) -> Vec<u8> {
+    tinker_pdf_font::subset(face, glyphs).expect("the face is cut")
+}
+
+/// A page that shows `text` as `face` has it, in a composite font that embeds
+/// `program`: the face, or what it was cut to.
+#[track_caller]
+fn set(label: &str, program: &[u8], face: &[u8], text: &str) -> PageObjects {
+    let mut builder = DocumentBuilder::new();
+    builder.set_subset_fonts(false);
+    assert!(builder.add_cid_font(b"C0", b"Face", program));
+    let sfnt = Sfnt::parse(face).expect("the face reads");
+    let run = Run {
+        font: b"C0",
+        shaper: Shaper::new(&sfnt),
+        size: 20.0,
+        matrix: [1.0, 0.0, 0.0, 1.0, 20.0, 40.0],
+        text,
+        direction: BaseDirection::Auto,
+        colour: None,
+    };
+    let mut content = Vec::new();
+    assert!(write_run(&mut builder, &mut content, &run));
+    builder.add_page(400.0, 100.0, |page| page.raw(&content));
+    let page = read(&authored(label, builder.finish()).editor(), 0);
+    assert_eq!(texts(page.paragraphs()), [text], "{label}");
+    page
+}
+
+/// The glyphs of `shaped`, in the order they read: each by its number, with what it
+/// stands for.
+fn numbers(shaped: &Shaped) -> Vec<(u16, String)> {
+    let glyphs = shaped.glyphs.iter();
+    let glyphs = glyphs.map(|glyph| (glyph.glyph.expect("its number"), glyph.text.clone()));
+    glyphs.collect()
+}
+
+/// The exit criterion of ED-02.5: **other text for a paragraph is shaped into the
+/// glyphs its font holds**, Latin, Arabic and Devanagari, letters that join and
+/// conjuncts among them, and exactly the characters it holds none for are told. What
+/// says which glyphs those are is the face the font's program was cut from, or the
+/// program itself, where it is a whole one.
+#[test]
+fn new_text_is_shaped_with_the_subset() {
+    /// The text as it was. Then others, each with the characters it has that no glyph is
+    /// held for, and those nothing says a glyph of where no face is handed over.
+    type Case = (
+        &'static str,
+        &'static [u8],
+        &'static str,
+        [(&'static str, &'static str, &'static str); 2],
+    );
+    let cases: [Case; 3] = [
+        (
+            "Latin",
+            WHOLE,
+            "The fine art of the day",
+            [
+                ("The fine craft of the day", "", ""),
+                ("The fine jazz of the day", "jz", "jz"),
+            ],
+        ),
+        // An ain, a lam, a yeh and a meem, each in the shape it has in the word before;
+        // and a seen at the beginning, which stands inside a word there.
+        (
+            "Arabic",
+            &ARABIC,
+            "\u{627}\u{644}\u{633}\u{644}\u{627}\u{645} \u{639}\u{644}\u{64A}\u{643}\u{645}",
+            [
+                (
+                    "\u{627}\u{644}\u{633}\u{644}\u{627}\u{645} \u{639}\u{644}\u{64A}\u{645}",
+                    "",
+                    "\u{639}\u{644}\u{64A}\u{645}",
+                ),
+                (
+                    "\u{627}\u{644}\u{633}\u{644}\u{627}\u{645} \u{633}\u{644}\u{64A}\u{645}",
+                    "\u{633}",
+                    "\u{633}\u{644}\u{64A}\u{645}",
+                ),
+            ],
+        ),
+        // A conjunct, and vowel signs before the consonant they follow; and an na by
+        // itself, where the font has the half of it.
+        (
+            "Devanagari",
+            &DEVANAGARI,
+            "\u{939}\u{93F}\u{928}\u{94D}\u{926}\u{940} \u{92D}\u{93E}\u{937}\u{93E}",
+            [
+                (
+                    "\u{939}\u{93F}\u{928}\u{94D}\u{926}\u{940} \u{915}\u{94D}\u{937}\u{93F}\u{924}\u{93F}",
+                    "",
+                    "\u{915}\u{94D}\u{93F}",
+                ),
+                (
+                    "\u{939}\u{93F}\u{928}\u{94D}\u{926}\u{940} \u{917}\u{93E}\u{928}\u{93E}",
+                    "\u{917}\u{928}",
+                    "\u{917}\u{928}",
+                ),
+            ],
+        ),
+    ];
+    for (script, face, old, new) in cases {
+        let held = [old, new[0].0].map(|text| glyphs(face, text));
+        let held: BTreeSet<u16> = held.iter().flatten().map(|(id, _)| *id).collect();
+        let page = set(script, &cut(face, &held), face, old);
+        let whole = set(script, face, face, old);
+        for (text, lacks, untold) in new {
+            let all = glyphs(face, text);
+            let has = |id: u16| held.contains(&id);
+            let expected: Vec<_> = all.iter().filter(|(id, _)| has(*id)).cloned().collect();
+            assert_eq!(expected.len() < all.len(), !lacks.is_empty(), "{text}");
+            let shaped = page
+                .shaped(0, text, &[metrics(face)])
+                .expect("the paragraph");
+            assert_eq!(numbers(&shaped), expected, "{text}");
+            assert_eq!(shaped.missing.iter().collect::<String>(), lacks, "{text}");
+
+            // Each by the code that selects it, and of a run of the paragraph.
+            let runs = &page.paragraphs()[0].lines[0].runs;
+            for glyph in &shaped.glyphs {
+                assert_eq!(glyph.code, glyph.glyph.map(u32::from), "{text}");
+                assert!(runs.iter().any(|run| run.object == glyph.object), "{text}");
+            }
+
+            // By a whole face the font embeds nothing has to be handed over.
+            let shaped = whole.shaped(0, text, &[]).expect("the paragraph");
+            assert_eq!(numbers(&shaped), all, "{text}");
+            assert!(shaped.missing.is_empty(), "{text}");
+
+            // And what was cut by itself says no more than which glyph a letter has.
+            let shaped = page.shaped(0, text, &[]).expect("the paragraph");
+            assert_eq!(shaped.missing.iter().collect::<String>(), untold, "{text}");
+            let words = text.split(' ').map(|word| -> String {
+                let kept = old.split(' ').any(|was| was == word);
+                let shown = |c: &char| kept || !untold.contains(*c);
+                word.chars().filter(shown).collect()
+            });
+            let says: String = shaped.glyphs.iter().map(|glyph| &*glyph.text).collect();
+            assert_eq!(says, words.collect::<Vec<_>>().join(" "));
+        }
     }
 }

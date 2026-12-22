@@ -28,6 +28,7 @@ mod edges;
 mod faces;
 mod forms;
 mod insert;
+mod own;
 mod paragraph;
 mod parameters;
 mod placeholders;
@@ -38,9 +39,11 @@ mod rewrite;
 pub(crate) mod scope;
 mod sequence;
 mod setting;
+mod shaped;
 mod state;
 mod stretch;
 mod text;
+pub(crate) mod words;
 pub(crate) mod write;
 
 use std::fmt;
@@ -55,6 +58,7 @@ pub use placeholders::{
     replace_placeholders, Placeholder, PlaceholderAlign, PlaceholderPlace, Replaced,
 };
 pub use read::{read, PageObjects, Reader};
+pub use shaped::{ParagraphGlyph, Shaped};
 /// How a run's glyphs are painted (9.3.6): re-exported so a caller can name
 /// what it is handed (ruling 11).
 pub use tinker_pdf_content::TextRenderMode;

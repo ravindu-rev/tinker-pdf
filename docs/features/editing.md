@@ -1503,6 +1503,25 @@ the segmentation reads them, what an artifact draws among them. What a layer tha
 hides is read as extraction reads it, tagged or not, and is a paragraph apart from the
 text that is seen (`what_a_layer_hides_is_a_paragraph_of_its_own`).
 
+`PageObjects::shaped(paragraph, text, faces)` says what the fonts of a paragraph would
+show another text by in its place, and what they lack for it
+(`new_text_is_shaped_with_the_subset`). The two texts are compared word by word. A word
+the paragraph has already keeps the glyphs it is shown by; another is set in the runs of
+what it takes the place of, each of its characters as the one it stands for
+(`a_word_is_of_the_runs_of_the_one_before_it`), and is shaped: by the program its font
+embeds, or by the one of `faces` that program was cut from. So letters join, conjuncts
+form, and a ligature is one glyph where the program has that glyph and its letters where
+it has those (`a_ligature_is_not_asked_of_a_program_without_it`). That a program was cut
+from a face is held glyph by glyph (`every_kind_of_program_says_which_glyph_it_is`), and
+a program is asked by itself only where the codes of the font agree with it on which
+glyph is whose (`a_program_is_believed_where_its_codes_say_the_same`). What no program
+says is shown by the codes that stand for it, those the text around it is shown by first
+(`a_new_character_is_shown_as_the_text_around_it_shows_it`), which is all there is for a
+font that embeds none. Each glyph has its run, its number in the program and its code,
+where it has one (`a_glyph_of_no_code_is_told`); the characters nothing shows are listed
+once each, and white space is never one (`white_space_is_never_missing`). Nothing is
+changed by it.
+
 **Transactions.** `transaction(|tx| ...)` snapshots every field an edit
 changes — the objects written and deleted, the object-number counter, the
 page order, the trailer entries, whether anything came from an encrypted

@@ -428,7 +428,7 @@ impl<'w> Work<'w> {
             // The first takes the form's own object, which nothing else draws.
             let copy = match std::mem::take(&mut own) {
                 true => None,
-                false => Some(self.known.next_object(editor)),
+                false => Some(self.known.next_object()),
             };
             for place in outcome.places {
                 if let Some(copy) = copy {

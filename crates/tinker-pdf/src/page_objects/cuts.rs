@@ -71,7 +71,7 @@ pub(super) fn cut(
     let (known, vertical) = (rewrite.known, run.vertical);
     let language = language_of(rewrite, index, editor);
     let own = &own.glyphs;
-    let setter = Setter::of(resources, text, vertical, own, language, editor, known);
+    let setter = Setter::of(resources, text, vertical, own, language, known);
     let mut setter = setter.ok_or_else(partly)?;
     let mut dress = Dress::default();
     let mut kept = Kept {

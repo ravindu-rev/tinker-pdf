@@ -215,18 +215,23 @@ run's font lacks") with one more way to show text in the run's own font before a
 other face is asked: **by its glyphs**, and not only by the codes something in the
 file says a character of.
 
-The font's **program** has the glyphs. What says which of them a text is drawn by is
-a face with the program's glyph numbers: the program itself, where it has kept the
-tables that say so, or a **full face** the caller hands over that it was cut from.
-Which face that is is proven and never guessed: `extend_subset`'s source test holds
-the two to be one face, glyph by glyph ([subsetting](subsetting.md), "Extension").
-The shaper then has what it needs, so letters join, conjuncts form, marks stand where
-the face puts them and pairs are kerned. A ligature the program lacks where it has the
-letters is not asked for.
+The font's **program** has the glyphs. What says which of them a text is drawn by is a
+face with the program's glyph numbers: the program itself, where it has kept the tables
+that say so, or a **full face** the caller hands over that it was cut from. Which face
+that is is proven and never guessed: `extend_subset`'s source test holds the two to be
+one face, glyph by glyph ([subsetting](subsetting.md), "Extension"). By itself a program
+is asked only where the characters its font has codes for agree with it, at least as
+many of them as not, since a producer may have left it saying which glyph each code has,
+or nothing. The shaper then has what it needs, so letters join, conjuncts form, marks
+stand where the face puts them and pairs are kerned. A ligature the program lacks where
+it has the letters is not asked for.
 
 **A glyph is shown by a code of the font.** One that has a code keeps it: the code that
-shows it already, or in a composite font whose codes are its CIDs the CID of the glyph
-(9.7.4.2). One that has none is given one (ED-02.6):
+stands for what it is to say, or in a composite font whose codes are its CIDs the CID of
+the glyph (9.7.4.2). A character that nothing beside it changes is shown as the text
+around it shows it, by the code its run or else most of the paragraph has for it, so
+among small capitals or old-style figures it is one of those. A glyph that has no code
+is given one (ED-02.6):
 
 | The font | A glyph with no code is given |
 | --- | --- |

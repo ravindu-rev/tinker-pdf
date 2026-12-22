@@ -249,6 +249,11 @@ impl Faces {
         }
     }
 
+    /// The faces the caller handed over.
+    pub(super) fn host(&self) -> impl Iterator<Item = &FontMetrics> {
+        self.host.iter().map(|host| &host.face)
+    }
+
     /// The first face at hand that draws all of the `length` characters at `at` in
     /// `run`: of the ones handed over one as heavy and as upright as `style`, or
     /// any; then the ones the build carries for a font like it and for the script.

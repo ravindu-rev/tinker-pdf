@@ -846,6 +846,29 @@ impl Stretch {
         })
     }
 
+    /// The glyphs of `unit` in the order they read: each letter before what is drawn over
+    /// it, and what reads from the right from its end.
+    pub(super) fn reads(&self, unit: &Unit) -> Vec<&Stood> {
+        let turned = |c| matches!(bidi_class(c), BidiClass::R | BidiClass::AL);
+        let glyphs = self.glyphs.get(unit.glyphs.clone()).unwrap_or_default();
+        if self.baseline.vertical || !unit.text.chars().any(turned) {
+            return glyphs.iter().collect();
+        }
+        let rides = self.rides.get(unit.glyphs.clone()).unwrap_or_default();
+        let mut out = Vec::with_capacity(glyphs.len());
+        let mut over = Vec::new();
+        for (glyph, rides) in glyphs.iter().zip(rides).rev() {
+            if *rides {
+                over.push(glyph);
+            } else {
+                out.push(glyph);
+                out.append(&mut over);
+            }
+        }
+        out.append(&mut over);
+        out
+    }
+
     /// From where to where along the baseline `unit` stands, what is drawn over its
     /// letters apart.
     pub(super) fn room(&self, unit: &Unit) -> (f64, f64) {

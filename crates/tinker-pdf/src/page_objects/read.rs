@@ -13,6 +13,7 @@ use tinker_pdf_content::{interpret, interpret_counted, GraphicsState, Matrix, To
 use tinker_pdf_cos::{pages as cos_pages, CosDocument, ObjRef};
 
 use super::claims::Claims;
+use super::paragraph::Found;
 use super::write::Uses;
 use super::{
     paragraph, ClipShape, FillRule, ObjectClip, ObjectColor, ObjectId, ObjectKind, ObjectPaint,
@@ -115,8 +116,9 @@ pub(super) struct Source {
     pub(super) content: cos_pages::Contents,
     /// The interpreter's own objects, whose spans are of that content.
     pub(super) read: Objects,
-    /// Its paragraphs, found when they are first asked for.
-    paragraphs: OnceLock<Vec<Paragraph>>,
+    /// Its paragraphs, found when they are first asked for, and what each was read
+    /// from.
+    paragraphs: OnceLock<(Vec<Paragraph>, Vec<Found>)>,
 }
 
 impl Source {
@@ -408,6 +410,11 @@ impl PageObjects {
     /// ```
     #[must_use]
     pub fn paragraphs(&self) -> &[Paragraph] {
+        &self.found().0
+    }
+
+    /// Its paragraphs, and what each was read from.
+    pub(super) fn found(&self) -> &(Vec<Paragraph>, Vec<Found>) {
         let read = || paragraph::paragraphs(self);
         self.source.paragraphs.get_or_init(read)
     }

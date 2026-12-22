@@ -19,7 +19,7 @@ use super::blocks::{self, Free};
 use super::claims::{Claimed, Sequence};
 use super::edges::Frame;
 use super::read::scope_of;
-use super::stretch::{boxes, standing, Reading, Stating, Stretch};
+use super::stretch::{boxes, standing, Reading, Stating, Stood, Stretch, Unit};
 use super::{ObjectId, ObjectKind, ObjectScope, PageObject, PageObjects, RunFont};
 use crate::resources::PageResources;
 use crate::{Alignment, Quad, WritingMode};
@@ -111,6 +111,118 @@ pub struct ParagraphRun {
     pub stated: Option<usize>,
 }
 
+/// What a [`Paragraph`] was read from.
+pub(super) struct Found {
+    /// The forms it is drawn inside, outermost first.
+    pub(super) path: Vec<usize>,
+    /// Its lines, each with what it reads as.
+    lines: Vec<(Stretch, Reading)>,
+    /// Where each character of its text begins, and which unit of which line it is of:
+    /// none for the space a break between two lines stood for.
+    characters: Vec<(usize, Option<(usize, usize)>)>,
+}
+
+impl Found {
+    fn of(path: &[usize], lines: Vec<(Stretch, Reading)>, text: &str, of: Vec<Origin>) -> Found {
+        // The unit each character of a line is of.
+        let units = lines.iter().map(|(_, reading)| {
+            let units = reading.units.iter().enumerate();
+            let of = units.flat_map(|(unit, of)| of.text.chars().map(move |_| unit));
+            of.collect()
+        });
+        let units: Vec<Vec<usize>> = units.collect();
+        let characters = text.char_indices().zip(of).map(|((at, _), of)| {
+            let unit = of.and_then(|(line, place)| Some((line, *units.get(line)?.get(place)?)));
+            (at, unit)
+        });
+        Found {
+            path: path.to_vec(),
+            characters: characters.collect(),
+            lines,
+        }
+    }
+
+    fn unit(&self, (line, unit): (usize, usize)) -> Option<(&Stretch, &Unit)> {
+        let (stretch, reading) = self.lines.get(line)?;
+        Some((stretch, reading.units.get(unit)?))
+    }
+
+    /// The characters of its text that begin in its bytes `of`.
+    fn within(&self, of: Range<usize>) -> Range<usize> {
+        let place = |at: usize| self.characters.partition_point(|(byte, _)| *byte < at);
+        place(of.start)..place(of.end)
+    }
+
+    /// Whether what draws the character at the byte `at` of its text draws the one
+    /// before it as well.
+    pub(super) fn goes_on(&self, at: usize) -> bool {
+        let place = self.within(at..at).start;
+        let of = |place: usize| self.characters.get(place).and_then(|(_, of)| *of);
+        let before = place.checked_sub(1).and_then(of);
+        before.is_some() && before == of(place)
+    }
+
+    /// The glyphs that draw the bytes `of` of its text, in the order they read, each
+    /// with what is read by it: all of what draws the last character, and nothing of
+    /// what draws the one before the first. What reads as nothing goes with what is
+    /// read before it, or at the very beginning after it.
+    pub(super) fn draws(&self, of: Range<usize>) -> Vec<(&Stood, &str)> {
+        let within = self.within(of.clone());
+        let characters = self.characters.get(within.clone()).unwrap_or_default();
+        let mut units: Vec<(usize, usize)> = characters.iter().filter_map(|(_, of)| *of).collect();
+        units.dedup();
+        let silent = |at: &(usize, usize)| {
+            let unit = self.unit(*at);
+            unit.is_some_and(|(_, unit)| unit.text.is_empty())
+        };
+        let mut out = Vec::new();
+        if within.start == 0 {
+            out.extend(self.units_from((0, 0)).take_while(silent));
+        }
+        for at in units.into_iter().skip(usize::from(self.goes_on(of.start))) {
+            out.push(at);
+            out.extend(self.units_from(at).skip(1).take_while(silent));
+        }
+        let glyphs = out.into_iter().filter_map(|at| self.unit(at));
+        let glyphs = glyphs.flat_map(|(stretch, unit)| {
+            let texts = std::iter::once(&*unit.text).chain(std::iter::repeat(""));
+            stretch.reads(unit).into_iter().zip(texts)
+        });
+        glyphs.collect()
+    }
+
+    /// Every unit from the one at `at` on, by its line and its place there.
+    fn units_from(
+        &self,
+        (line, unit): (usize, usize),
+    ) -> impl Iterator<Item = (usize, usize)> + '_ {
+        let lines = self.lines.iter().enumerate().skip(line);
+        lines.flat_map(move |(at, (_, reading))| {
+            let begin = if at == line { unit } else { 0 };
+            (begin..reading.units.len()).map(move |unit| (at, unit))
+        })
+    }
+
+    /// The glyph whose style the character at the byte `at` of its text has: the one
+    /// that draws it, or for one nothing draws the one before it, or else the first of
+    /// all.
+    pub(super) fn styled_by(&self, at: usize) -> Option<&Stood> {
+        let drawn = |(_, of): &(usize, Option<(usize, usize)>)| {
+            let (stretch, unit) = self.unit((*of)?)?;
+            stretch.glyphs.get(unit.glyphs.clone())?.first()
+        };
+        let end = self.within(at..at + 1).end;
+        let before = self.characters.get(..end).unwrap_or_default();
+        let first = || self.lines.iter().find_map(|(line, _)| line.glyphs.first());
+        before.iter().rev().find_map(drawn).or_else(first)
+    }
+
+    /// Every glyph of it.
+    pub(super) fn glyphs(&self) -> impl Iterator<Item = &Stood> {
+        self.lines.iter().flat_map(|(line, _)| &line.glyphs)
+    }
+}
+
 /// One drawing of a stream: the page's content, or a form's.
 pub(super) struct Placed<'p> {
     /// The forms it is drawn inside, outermost first, itself the last.
@@ -189,8 +301,9 @@ type Runs = BTreeSet<(usize, usize)>;
 pub(super) type Whose<'p> = (usize, Option<&'p str>);
 
 /// The paragraphs of `page`: those of the structure tree in its order, and after
-/// them the rest of the text as its lines show it, in the order they are read in.
-pub(super) fn paragraphs(page: &PageObjects) -> Vec<Paragraph> {
+/// them the rest of the text as its lines show it, in the order they are read in. Each
+/// with what it was read from.
+pub(super) fn paragraphs(page: &PageObjects) -> (Vec<Paragraph>, Vec<Found>) {
     let drawings = placed(page);
     let sequences = sequences(page.scopes());
     let of = |object: &PageObject| sequences.get(object.scope?).copied().flatten();
@@ -254,40 +367,44 @@ pub(super) fn paragraphs(page: &PageObjects) -> Vec<Paragraph> {
         found.append(&mut blocks::paragraphs(&blocks, &drawings, &free, &stating));
     }
     let found = found.into_iter().filter_map(|(holder, at, lines)| {
-        let paragraph = paragraph(&lines, drawings.get(at)?, stating.get(at)?, &of)?;
+        let (paragraph, found) = paragraph(lines, drawings.get(at)?, stating.get(at)?, &of)?;
         let element = claims
             .holder(holder)
             .and_then(|holder| holder.element.clone());
-        Some(Paragraph {
+        let paragraph = Paragraph {
             element,
             ..paragraph
-        })
+        };
+        Some((paragraph, found))
     });
-    found.collect()
+    found.unzip()
 }
 
 /// The paragraph `lines` are, drawn by `drawing`; `None` where there are none.
 fn paragraph(
-    lines: &[Stretch],
+    lines: Vec<Stretch>,
     drawing: &Placed<'_>,
     stating: &Stating<'_>,
     sequence: &dyn Fn(&PageObject) -> Option<Sequence>,
-) -> Option<Paragraph> {
-    let readings = readings(lines, stating);
-    let frame = Frame::of(lines, &readings)?;
+) -> Option<(Paragraph, Found)> {
+    let readings = readings(&lines, stating);
+    let frame = Frame::of(&lines, &readings)?;
     let vertical = lines.first()?.baseline.vertical;
     let texts: Vec<String> = readings.iter().map(Reading::text).collect();
-    let text = joined(&texts);
+    let (text, of) = joined(&texts);
     let first_scope = drawing.first_scope();
-    let lines = lines.iter().zip(&readings).zip(&frame.lines).zip(texts);
-    let lines = lines.map(|(((stretch, reading), edges), text)| ParagraphLine {
+    let shown = lines.iter().zip(&readings).zip(&frame.lines).zip(texts);
+    let shown = shown.map(|(((stretch, reading), edges), text)| ParagraphLine {
         text,
         runs: runs(stretch, reading, drawing, first_scope, sequence),
         area: edges.area(),
     });
-    Some(Paragraph {
+    let shown = shown.collect();
+    let lines = lines.into_iter().zip(readings).collect();
+    let found = Found::of(&drawing.path, lines, &text, of);
+    let paragraph = Paragraph {
         text,
-        lines: lines.collect(),
+        lines: shown,
         element: None,
         area: frame.area()?,
         leading: frame.leading,
@@ -298,7 +415,8 @@ fn paragraph(
             true => WritingMode::Vertical,
             false => WritingMode::Horizontal,
         },
-    })
+    };
+    Some((paragraph, found))
 }
 
 /// What each of `lines` reads as. The text a sequence states for glyphs on
@@ -446,32 +564,49 @@ impl Part {
 /// space: what UAX #14 looks back through is a few characters.
 const JOINT_CONTEXT: usize = 16;
 
-/// The text `lines` are read as together.
-fn joined(lines: &[String]) -> String {
+/// Which line a character of a text is of, and its place among those of that; none for
+/// the space the break between two lines stood for.
+type Origin = Option<(usize, usize)>;
+
+/// The text `lines` are read as together, and which of their characters each of its
+/// own is.
+fn joined(lines: &[String]) -> (String, Vec<Origin>) {
     let mut out = String::new();
-    for line in lines {
-        if out.is_empty() || line.is_empty() {
-            out.push_str(line);
-            continue;
-        }
-        match hyphen_join(&out, Some(line)) {
-            Some(join) => {
-                out.truncate(out.trim_end().len());
-                if join == HyphenJoin::Hard {
-                    out.pop();
-                    out.push('\u{AD}');
+    let mut of: Vec<Origin> = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        let mut says = &**line;
+        let mut first = 0;
+        if !out.is_empty() && !line.is_empty() {
+            match hyphen_join(&out, Some(line)) {
+                Some(join) => {
+                    let end = out.trim_end().len();
+                    let white = out.get(end..).unwrap_or_default().chars().count();
+                    out.truncate(end);
+                    of.truncate(of.len().saturating_sub(white));
+                    if join == HyphenJoin::Hard {
+                        // In the hyphen's place.
+                        out.pop();
+                        out.push('\u{AD}');
+                    }
+                    says = line.trim_start();
+                    let white = line.get(..line.len() - says.len());
+                    first = white.unwrap_or_default().chars().count();
                 }
-                out.push_str(line.trim_start());
-            }
-            None => {
-                if parted(&out, line) {
+                None if parted(&out, line) => {
                     out.push(' ');
+                    of.push(None);
                 }
-                out.push_str(line);
+                None => {}
             }
         }
+        out.push_str(says);
+        of.extend(
+            (first..)
+                .zip(says.chars())
+                .map(|(place, _)| Some((at, place))),
+        );
     }
-    out
+    (out, of)
 }
 
 /// Whether the line break class of `c` is one of `classes`.
@@ -571,10 +706,22 @@ mod tests {
             ("\u{E20}\u{E32}", "PDF", "\u{E20}\u{E32} PDF"),
         ] {
             let lines = [above, below].map(str::to_owned);
-            assert_eq!(joined(&lines), together, "{above:?} {below:?}");
+            let (text, of) = joined(&lines);
+            assert_eq!(text, together, "{above:?} {below:?}");
+            // Each character is the one of the lines it is said to be, but for the
+            // hyphen a soft one is in the place of.
+            assert_eq!(text.chars().count(), of.len(), "{above:?} {below:?}");
+            for (c, of) in text.chars().zip(of) {
+                let was = of.map(|(line, place)| lines[line].chars().nth(place));
+                match was.map(|was| was.expect("a character of the line")) {
+                    Some(was) if was == c => {}
+                    Some(hyphen) => assert!(c == '\u{AD}' && matches!(hyphen, '-' | '\u{2010}')),
+                    None => assert_eq!(c, ' '),
+                }
+            }
         }
         let lines = ["a line", "", "of nothing", "and on"].map(str::to_owned);
-        assert_eq!(joined(&lines), "a line of nothing and on");
+        assert_eq!(joined(&lines).0, "a line of nothing and on");
     }
 
     /// Glyphs of one run read one after another are one range of its glyphs whichever

@@ -198,8 +198,8 @@ enum Program {
     },
     /// A bare CFF.
     Cff(Vec<u8>),
-    /// A Type 1 program, read.
-    Type1(Box<Type1<'static>>),
+    /// A Type 1 program, read, and its bytes.
+    Type1(Box<Type1<'static>>, Vec<u8>),
 }
 
 /// An sfnt's outline table.
@@ -264,7 +264,7 @@ impl FontMetrics {
         } else if is_cff(&bytes) && Cff::parse(&bytes).is_some() {
             measure_cff(bytes)?
         } else if let Some(program) = Type1::parse(&bytes) {
-            measure_type1(program)
+            measure_type1(program, bytes)
         } else {
             return Err(FontMetricsError::NotAFont);
         };
@@ -423,7 +423,16 @@ impl FontMetrics {
                 face_of_member(bytes, *face).map(Cow::Owned)
             }
             Program::Sfnt { bytes, .. } => Some(Cow::Borrowed(bytes)),
-            Program::Cff(_) | Program::Type1(_) => None,
+            Program::Cff(_) | Program::Type1(..) => None,
+        }
+    }
+
+    /// The face's program by itself: [`FontMetrics::sfnt`], a bare CFF, or a Type 1
+    /// program as it was handed in.
+    pub(crate) fn program(&self) -> Option<Cow<'_, [u8]>> {
+        match &self.inner.program {
+            Program::Sfnt { .. } => self.sfnt(),
+            Program::Cff(bytes) | Program::Type1(_, bytes) => Some(Cow::Borrowed(bytes)),
         }
     }
 
@@ -434,7 +443,7 @@ impl FontMetrics {
             Program::Sfnt { bytes, face, .. } => {
                 Sfnt::parse_face(bytes, *face).map(|sfnt| sfnt.style())
             }
-            Program::Cff(_) | Program::Type1(_) => None,
+            Program::Cff(_) | Program::Type1(..) => None,
         };
         let style = style.unwrap_or_default();
         let selected = |bits: u16| style.selection.is_some_and(|set| set & bits != 0);
@@ -480,7 +489,7 @@ impl KnownFace for FontMetrics {
                 FaceOutlines::of_sfnt(Sfnt::parse_face(bytes, *face)?).map(|(face, _)| face)
             }
             Program::Cff(bytes) => Some(FaceOutlines::Cff(Box::new(Cff::parse(bytes)?))),
-            Program::Type1(program) => Some(FaceOutlines::Type1(program)),
+            Program::Type1(program, _) => Some(FaceOutlines::Type1(program)),
         }
     }
 
@@ -568,7 +577,7 @@ impl Measured {
                     })
                     .collect()
             }
-            Program::Type1(program) => {
+            Program::Type1(program, _) => {
                 let scale = matrix_scale(program.font_matrix[0]);
                 glyphs
                     .map(|glyph| GlyphFacts {
@@ -816,7 +825,7 @@ fn measure_cff(bytes: Vec<u8>) -> Result<Measured, FontMetricsError> {
     })
 }
 
-fn measure_type1(program: Type1<'static>) -> Measured {
+fn measure_type1(program: Type1<'static>, bytes: Vec<u8>) -> Measured {
     let glyph_count = u16::try_from(program.glyph_count()).unwrap_or(u16::MAX);
     let names: Vec<Option<String>> = (0..usize::from(glyph_count))
         .map(|glyph| {
@@ -845,7 +854,7 @@ fn measure_type1(program: Type1<'static>) -> Measured {
         names,
         blocks: blocks(glyph_count),
         index: FaceIndex::new(),
-        program: Program::Type1(Box::new(program)),
+        program: Program::Type1(Box::new(program), bytes),
     }
 }
 

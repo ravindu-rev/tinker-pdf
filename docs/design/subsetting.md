@@ -509,7 +509,8 @@ ED-02 falls back:
   face's at the same identifier, and a glyph that draws nothing in either kept
   where it advances as the face's. A glyph that draws nothing in the subset
   and something in the face is one the subset dropped, whatever charstring a
-  producer wrote for it.
+  producer wrote for it. A bare CFF is held to an `OpenType` face's `CFF `
+  table, which it is one taken out of (9.9), and the answer is a bare CFF.
 - **Type 1**: the same clear-text portion; the subset's charstring names a
   subset of the face's; and every charstring of the subset outlining and
   advancing as the face's of the same name.
@@ -519,6 +520,11 @@ keeps every old glyph as it was by the test and adds nothing else. The test
 outlines both programs' glyphs within a budget of its own (ruling 1). A glyph
 past the face's last is refused, as are two formats and a cut the subsetter
 declines.
+
+`tinker_pdf_font::glyphs_kept(subset, face)` is the test by itself: the glyphs
+of the face that the subset keeps, or the same refusal, with nothing cut. An
+editor asks it which face a font's program was cut from, and which glyphs there
+are to ask for, before it writes anything.
 
 ### What is measured
 

@@ -84,7 +84,8 @@ pub use outline::{Outline, Segment};
 pub use sbix::{Graphic, Sbix, SbixGlyph, SbixRefusal, SbixStrike, StrikeChoice};
 pub use sfnt::{Sfnt, VerticalOrigins};
 pub use subset::{
-    extend_subset, glyphs_for, subset, subset_with, symbol_cmap, ExtendRefusal, Extended, Reshape,
+    extend_subset, glyphs_for, glyphs_kept, subset, subset_with, symbol_cmap, ExtendRefusal,
+    Extended, Reshape,
 };
 pub use svg_table::{SvgDocument, SvgRecord, SvgRefusal, SvgTable, SvgWarning, MAX_SVG_DOCUMENT};
 pub use symbolic::{substitute_glyph, SymbolRoute};

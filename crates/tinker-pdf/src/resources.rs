@@ -8748,6 +8748,41 @@ impl PageResources {
         Some((Arc::clone(&found.font), found.object))
     }
 
+    /// The program the font `name` selects in this scope embeds, where it is in the
+    /// document, and its bytes; `None` for a font that embeds none, and for a Type 42
+    /// program, whose face is inside another program.
+    pub(crate) fn embedded(
+        &self,
+        name: &[u8],
+    ) -> Option<(cos_font::EmbeddedProgram, Arc<Vec<u8>>)> {
+        let found = self.scope_font(name)?;
+        let at = found.font.program()?;
+        let program = self.program(found.id)?;
+        let own = !program.substituted && matches!(program.reading, ProgramReading::Bare);
+        own.then_some((at, program.bytes))
+    }
+
+    /// The glyph of its own program that the font `name` selects in this scope states
+    /// for each of `codes`, as [`PageResources::selection`] has it, the program read
+    /// once: those it states none for are left out.
+    pub(crate) fn stated_glyphs(
+        &self,
+        name: &[u8],
+        codes: impl IntoIterator<Item = u32>,
+    ) -> Vec<(u32, u16)> {
+        let read = || {
+            let found = self.scope_font(name)?;
+            let program = self.program(found.id)?;
+            let own = self.own_program(&program, &found, false)?;
+            let selected = codes.into_iter().filter_map(|code| {
+                let selected = self.selected(&own, &found.name, &found.font, code)?;
+                selected.stated.then_some((code, selected.glyph))
+            });
+            Some(selected.collect())
+        };
+        read().unwrap_or_default()
+    }
+
     /// What a provider is asked for a face that stands in for the font `name`
     /// selects in this scope; `None` where the scope holds no such font.
     pub(crate) fn font_request(&self, name: &[u8]) -> Option<FontRequest> {

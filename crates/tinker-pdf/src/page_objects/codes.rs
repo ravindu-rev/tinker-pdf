@@ -1,14 +1,19 @@
 //! Text in a font's own codes: each character the code the font says stands for
 //! it, read backwards from its `/ToUnicode` or its encoding and checked
-//! forwards, with a glyph of its program to draw it.
+//! forwards, with a glyph of its program to draw it; and the code of a glyph.
 
+use std::cell::{OnceCell, RefCell};
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use tinker_pdf_content::FontSource;
 use tinker_pdf_cos::{Font, FontKind, ProgramKey};
 use tinker_pdf_shape::unicode::default_ignorable;
 
+use super::clusters::leans_on_others;
+use super::own::Program;
 use super::ShownGlyph;
 use crate::fonts::MAX_MAPPED_CODES;
 use crate::resources::PageResources;
@@ -43,17 +48,44 @@ impl Spelled {
     }
 }
 
+/// The code glyphs that are shown already show each text by.
+pub(super) type ShownBy = HashMap<String, Spelled>;
+
 /// How a font shows each text asked of it, looked for once.
 pub(super) struct Finds {
     /// Whether what shows it is to draw it as well.
     pub(super) seen: bool,
+    /// What the run a text is set beside shows already, and what the runs around it do.
+    beside: ShownBy,
+    around: Rc<ShownBy>,
     found: HashMap<String, Shows>,
+}
+
+impl Finds {
+    /// The same, where the runs around the one a text is set beside show what
+    /// `around` has, in the same font.
+    pub(super) fn among(self, around: Rc<ShownBy>) -> Finds {
+        Finds { around, ..self }
+    }
+
+    /// What shows `text` already.
+    pub(super) fn shown(&self, text: &str) -> Option<&Spelled> {
+        self.beside.get(text).or_else(|| self.around.get(text))
+    }
 }
 
 /// The codes of a font that stand for each text, lowest first.
 pub(super) struct Codes {
     font: Arc<Font>,
     standing: BTreeMap<String, Vec<u32>>,
+    /// Those of one byte that select each glyph of its program, lowest first.
+    selecting: OnceCell<HashMap<u16, Vec<u32>>>,
+    /// The one that shows each glyph as each text, once asked.
+    showing: RefCell<HashMap<(u16, String), Option<Spelled>>>,
+    /// Whether its program is believed, where it says itself which glyph is whose.
+    believed: OnceCell<bool>,
+    /// How many ems of any other font one of this one is, once worked out.
+    pub(super) em: OnceCell<f64>,
 }
 
 /// How a font shows a text.
@@ -85,21 +117,65 @@ impl Codes {
                 standing.entry(text).or_default().push(code);
             }
         }
-        Codes { font, standing }
+        Codes {
+            font,
+            standing,
+            selecting: OnceCell::new(),
+            showing: RefCell::default(),
+            believed: OnceCell::new(),
+            em: OnceCell::new(),
+        }
+    }
+
+    /// The code `glyphs`, shown in the font already, show each text by: the one most of
+    /// them do, or the first of those.
+    pub(super) fn shown<'g>(&self, glyphs: impl IntoIterator<Item = &'g ShownGlyph>) -> ShownBy {
+        // How often each code shows each text, in the order they first do.
+        let mut often: Vec<(&ShownGlyph, usize)> = Vec::new();
+        let mut places: HashMap<(&str, u32), usize> = HashMap::new();
+        for glyph in glyphs {
+            match places.entry((&glyph.text, glyph.code)) {
+                Entry::Occupied(place) => often[*place.get()].1 += 1,
+                Entry::Vacant(place) => {
+                    place.insert(often.len());
+                    often.push((glyph, 1));
+                }
+            }
+        }
+        let mut shown: HashMap<String, (Spelled, usize)> = HashMap::new();
+        for (glyph, times) in often {
+            if shown
+                .get(&glyph.text)
+                .is_some_and(|(_, most)| *most >= times)
+            {
+                continue;
+            }
+            if let Some(bytes) = self.spelled(glyph.code, &glyph.text) {
+                let spelled = Spelled {
+                    code: glyph.code,
+                    bytes,
+                    reads: glyph.text.clone(),
+                };
+                shown.insert(glyph.text.clone(), (spelled, times));
+            }
+        }
+        let shown = shown.into_iter().map(|(text, (by, _))| (text, by));
+        shown.collect()
     }
 
     /// What `own`, glyphs already shown in the font, show each text by: their
     /// codes come before any other of the font's for what is set beside them.
-    pub(super) fn finds(&self, own: &[ShownGlyph], seen: bool) -> Finds {
-        let mut found = HashMap::new();
-        for glyph in own {
-            if !found.contains_key(&glyph.text) {
-                if let Some(bytes) = self.spelled(glyph.code, &glyph.text) {
-                    found.insert(glyph.text.clone(), Shows::By(glyph.code, bytes));
-                }
-            }
+    pub(super) fn finds<'g>(
+        &self,
+        own: impl IntoIterator<Item = &'g ShownGlyph>,
+        seen: bool,
+    ) -> Finds {
+        Finds {
+            seen,
+            beside: self.shown(own),
+            around: Rc::default(),
+            found: HashMap::new(),
         }
-        Finds { seen, found }
     }
 
     /// `text` as a string of the font, which is `name` in `resources`: its
@@ -147,14 +223,18 @@ impl Codes {
         name: &[u8],
         resources: &PageResources,
     ) -> Result<Spelled, Lacks> {
-        let Finds { seen, found } = finds;
-        let draws = |code, text: &str| self.draws(code, text, *seen, name, resources);
         let mut shows = |text: &str| -> Shows {
-            if let Some(shows) = found.get(text) {
+            if let Some(shown) = finds.shown(text) {
+                return Shows::By(shown.code, shown.bytes.clone());
+            }
+            if let Some(shows) = finds.found.get(text) {
                 return shows.clone();
             }
-            let shows = self.shows(text, draws);
-            found.insert(text.to_owned(), shows.clone());
+            let seen = finds.seen;
+            let shows = self.shows(text, |code, text| {
+                self.draws(code, text, seen, name, resources)
+            });
+            finds.found.insert(text.to_owned(), shows.clone());
             shows
         };
         let ends = text.char_indices().map(|(at, c)| at + c.len_utf8());
@@ -193,6 +273,105 @@ impl Codes {
             let mut characters = text.chars();
             let character = characters.next().filter(|_| characters.next().is_none())?;
             Some((character, *codes.first()?))
+        })
+    }
+
+    /// The code that shows `glyph` of `program`, which the font, `name` in
+    /// `resources`, embeds: of several the one that stands for `text`, or the
+    /// lowest. `None` where no code selects it.
+    pub(super) fn showing(
+        &self,
+        glyph: u16,
+        text: &str,
+        program: &Program,
+        name: &[u8],
+        resources: &PageResources,
+    ) -> Option<Spelled> {
+        let mut showing = self.showing.borrow_mut();
+        let by = showing.entry((glyph, text.to_owned()));
+        by.or_insert_with(|| self.shows_glyph(glyph, text, program, name, resources))
+            .clone()
+    }
+
+    fn shows_glyph(
+        &self,
+        glyph: u16,
+        text: &str,
+        program: &Program,
+        name: &[u8],
+        resources: &PageResources,
+    ) -> Option<Spelled> {
+        let code = if self.font.kind() == FontKind::Type0 {
+            // 9.7.4.2: by a CFF program's own CIDs, by `/CIDToGIDMap`, or, where the
+            // program has no CIDs, by the glyph's number.
+            let cids = [
+                program.cid(glyph),
+                self.font.cid_for_gid(glyph),
+                Some(u32::from(glyph)),
+            ];
+            let standing = self.standing.get(text).into_iter().flatten().copied();
+            let codes = cids.into_iter().flatten();
+            let codes = codes.filter_map(|cid| Some(self.font.code_for_cid(cid)?.0));
+            let drawn = resources.stated_glyphs(name, standing.chain(codes));
+            drawn.into_iter().find(|(_, drawn)| *drawn == glyph)?.0
+        } else {
+            let selecting = self.selecting.get_or_init(|| {
+                let mut selecting: HashMap<u16, Vec<u32>> = HashMap::new();
+                for (code, glyph) in resources.stated_glyphs(name, 0..=0xFF) {
+                    selecting.entry(glyph).or_default().push(code);
+                }
+                selecting
+            });
+            let codes = selecting.get(&glyph)?;
+            let reads = |code: &&u32| self.font.text_of(**code) == text;
+            *codes.iter().find(reads).or_else(|| codes.first())?
+        };
+        let reads = self.font.text_of(code);
+        Some(Spelled {
+            code,
+            bytes: self.spelled(code, &reads)?,
+            reads,
+        })
+    }
+
+    /// Whether `program`, which the font, `name` in `resources`, embeds, is believed
+    /// where it says itself which glyph a character is drawn by: a producer may have
+    /// left it saying so of its codes, or of nothing. The characters its codes stand
+    /// for say: as many of them or more are drawn by the glyph the program has for them
+    /// as are not.
+    pub(super) fn believes(
+        &self,
+        program: &Program,
+        name: &[u8],
+        resources: &PageResources,
+    ) -> bool {
+        *self.believed.get_or_init(|| {
+            let characters = self.standing.iter().filter_map(|(text, codes)| {
+                let mut characters = text.chars();
+                let character = characters.next().filter(|_| characters.next().is_none())?;
+                Some(codes.iter().map(move |code| (*code, character)))
+            });
+            let characters: HashMap<u32, char> = characters.flatten().collect();
+            let mut codes: Vec<u32> = characters.keys().copied().collect();
+            crate::sort::ascending(&mut codes);
+            let mut drawn: HashMap<char, Vec<u16>> = HashMap::new();
+            for (code, glyph) in resources.stated_glyphs(name, codes) {
+                if let Some(character) = characters.get(&code).filter(|_| glyph != 0) {
+                    drawn.entry(*character).or_default().push(glyph);
+                }
+            }
+            let (mut alike, mut other) = (0usize, 0usize);
+            for (character, glyphs) in drawn {
+                let says = program.glyph_for(character);
+                if says.is_some_and(|says| glyphs.contains(&says)) {
+                    alike += 1;
+                } else if says.is_none() || !leans_on_others(character, false) {
+                    // One that joins those beside it is drawn by other glyphs than its
+                    // own as well.
+                    other += 1;
+                }
+            }
+            alike >= other
         })
     }
 

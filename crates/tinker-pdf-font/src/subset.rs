@@ -932,7 +932,8 @@ const COPIED_CFF: &[u32] = &[
 ///   same names or CIDs, collection, built-in encoding and font matrix of
 ///   every glyph; every glyph that draws in the subset outlining and
 ///   advancing as the face's at the same index, and one that draws nothing
-///   kept where it advances as the face's.
+///   kept where it advances as the face's. A bare one is held to an `OpenType`
+///   face's `CFF ` table, and extended as a bare one.
 /// - **Type 1**: the same clear-text portion; every charstring of the subset
 ///   named in the face, outlining and advancing as the face's of that name.
 ///
@@ -945,11 +946,63 @@ pub fn extend_subset(
     face: &[u8],
     glyphs: &BTreeSet<u16>,
 ) -> Result<Extended, ExtendRefusal> {
+    let Kept { mut keep, of } = kept(subset, face)?;
+    if glyphs.iter().any(|glyph| usize::from(*glyph) >= of) {
+        return Err(ExtendRefusal::NoSuchGlyph);
+    }
+    keep.extend(glyphs.iter().copied());
+    let program = match Sfnt::parse(face) {
+        Some(_) if Sfnt::parse(subset).is_some() => crate::subset::subset(face, &keep),
+        Some(source) => {
+            let table = source.table(TAG_CFF).ok_or(ExtendRefusal::Format)?;
+            crate::cff_subset::subset_cff(table, &keep)
+        }
+        None if crate::Type1::parse(face).is_some() => {
+            let cut = crate::subset_type1(face, &keep);
+            let cut = cut.map_err(|_| ExtendRefusal::NotRebuildable)?;
+            return Ok(Extended {
+                program: cut.program,
+                lengths: Some(cut.lengths),
+                names: Some(cut.names),
+            });
+        }
+        None => crate::cff_subset::subset_cff(face, &keep),
+    };
+    Ok(Extended {
+        program: program.ok_or(ExtendRefusal::NotRebuildable)?,
+        lengths: None,
+        names: None,
+    })
+}
+
+/// The glyphs `subset` keeps of `face`, by [`extend_subset`]'s source test and with
+/// nothing cut: every glyph of the face it draws as the face does and `.notdef`, by
+/// their identifiers in the face, and those that draw nothing in either and advance
+/// alike. What a caller asks before it extends, to know which glyphs there are to
+/// add.
+///
+/// # Errors
+///
+/// An [`ExtendRefusal`], where the subset was not cut from the face.
+pub fn glyphs_kept(subset: &[u8], face: &[u8]) -> Result<BTreeSet<u16>, ExtendRefusal> {
+    Ok(kept(subset, face)?.keep)
+}
+
+/// What a subset keeps of the face it was cut from.
+struct Kept {
+    /// The glyphs, by their identifiers in the face.
+    keep: BTreeSet<u16>,
+    /// How many the face has.
+    of: usize,
+}
+
+/// The source test over `subset` and `face`, whichever format they are.
+fn kept(subset: &[u8], face: &[u8]) -> Result<Kept, ExtendRefusal> {
     let mut budget = EXTEND_BUDGET;
     match (Sfnt::parse(subset), Sfnt::parse(face)) {
         (Some(held), Some(source)) => {
             match (held.table(TAG_GLYF), source.table(TAG_GLYF)) {
-                (Some(_), Some(_)) => return extend_truetype(&held, &source, face, glyphs),
+                (Some(_), Some(_)) => return truetype_kept(&held, &source),
                 (None, None) => {}
                 _ => return Err(ExtendRefusal::Format),
             }
@@ -975,30 +1028,19 @@ pub fn extend_subset(
             if unsummed(held.table(TAG_HEAD)) != unsummed(source.table(TAG_HEAD)) {
                 return Err(ExtendRefusal::NotTheSource);
             }
-            let keep = cff_kept(held_cff, source_cff, glyphs, &mut budget)?;
-            let program =
-                crate::subset::subset(face, &keep).ok_or(ExtendRefusal::NotRebuildable)?;
-            Ok(Extended {
-                program,
-                lengths: None,
-                names: None,
-            })
+            cff_kept(held_cff, source_cff, &mut budget)
+        }
+        // A CFF by itself is the table of an OpenType face taken out of it (ISO
+        // 32000-1, 9.9, Table 126), and has its glyphs.
+        (None, Some(source)) => {
+            let table = source.table(TAG_CFF).ok_or(ExtendRefusal::Format)?;
+            cff_kept(subset, table, &mut budget)
         }
         (None, None) => {
             if crate::Type1::parse(subset).is_some() && crate::Type1::parse(face).is_some() {
-                return extend_type1(subset, face, glyphs, &mut budget);
+                return type1_kept(subset, face, &mut budget);
             }
-            if Cff::parse(subset).is_none() || Cff::parse(face).is_none() {
-                return Err(ExtendRefusal::Format);
-            }
-            let keep = cff_kept(subset, face, glyphs, &mut budget)?;
-            let program =
-                crate::cff_subset::subset_cff(face, &keep).ok_or(ExtendRefusal::NotRebuildable)?;
-            Ok(Extended {
-                program,
-                lengths: None,
-                names: None,
-            })
+            cff_kept(subset, face, &mut budget)
         }
         _ => Err(ExtendRefusal::Format),
     }
@@ -1013,14 +1055,8 @@ fn same_glyph(a: &[u8], b: &[u8]) -> bool {
         && long[short.len()..].iter().all(|byte| *byte == 0)
 }
 
-/// The `glyf` route: the source test, then the face cut to the subset's
-/// glyphs and `glyphs`.
-fn extend_truetype(
-    held: &Sfnt<'_>,
-    source: &Sfnt<'_>,
-    face: &[u8],
-    glyphs: &BTreeSet<u16>,
-) -> Result<Extended, ExtendRefusal> {
+/// The source test over two `glyf` faces.
+fn truetype_kept(held: &Sfnt<'_>, source: &Sfnt<'_>) -> Result<Kept, ExtendRefusal> {
     let count = |sfnt: &Sfnt<'_>| sfnt.table(0x6D61_7870).and_then(|maxp| be16(maxp, 4));
     let glyph_count = count(source).ok_or(ExtendRefusal::NotTheSource)?;
     if count(held) != Some(glyph_count) {
@@ -1039,6 +1075,10 @@ fn extend_truetype(
     for glyph in 0..glyph_count {
         let (start, end) = glyph_range(held, glyph).ok_or(ExtendRefusal::NotTheSource)?;
         if start == end {
+            // Taken out, unless the face draws nothing for it either.
+            if glyph_range(source, glyph).is_some_and(|(from, to)| from == to) {
+                keep.insert(glyph);
+            }
             continue;
         }
         let kept = held_glyf
@@ -1053,26 +1093,14 @@ fn extend_truetype(
         }
         keep.insert(glyph);
     }
-    if glyphs.iter().any(|glyph| *glyph >= glyph_count) {
-        return Err(ExtendRefusal::NoSuchGlyph);
-    }
-    keep.extend(glyphs.iter().copied());
-    let program = subset(face, &keep).ok_or(ExtendRefusal::NotRebuildable)?;
-    Ok(Extended {
-        program,
-        lengths: None,
-        names: None,
+    Ok(Kept {
+        keep,
+        of: usize::from(glyph_count),
     })
 }
 
-/// The CFF source test over two CFF tables, and the glyphs to cut the face
-/// to: those the subset keeps, `.notdef`, and `glyphs`.
-fn cff_kept(
-    held: &[u8],
-    source: &[u8],
-    glyphs: &BTreeSet<u16>,
-    budget: &mut u64,
-) -> Result<BTreeSet<u16>, ExtendRefusal> {
+/// The source test over two CFF tables.
+fn cff_kept(held: &[u8], source: &[u8], budget: &mut u64) -> Result<Kept, ExtendRefusal> {
     let (Some(held), Some(source)) = (Cff::parse(held), Cff::parse(source)) else {
         return Err(ExtendRefusal::Format);
     };
@@ -1120,21 +1148,11 @@ fn cff_kept(
             keep.insert(glyph);
         }
     }
-    if glyphs.iter().any(|glyph| usize::from(*glyph) >= count) {
-        return Err(ExtendRefusal::NoSuchGlyph);
-    }
-    keep.extend(glyphs.iter().copied());
-    Ok(keep)
+    Ok(Kept { keep, of: count })
 }
 
-/// The Type 1 route: the source test, then the face cut by
-/// [`crate::subset_type1`] to the subset's glyphs and `glyphs`.
-fn extend_type1(
-    subset: &[u8],
-    face: &[u8],
-    glyphs: &BTreeSet<u16>,
-    budget: &mut u64,
-) -> Result<Extended, ExtendRefusal> {
+/// The source test over two Type 1 programs, whose glyphs are known by name.
+fn type1_kept(subset: &[u8], face: &[u8], budget: &mut u64) -> Result<Kept, ExtendRefusal> {
     let (Some(held_layout), Some(source_layout)) = (
         crate::type1::Layout::read(subset),
         crate::type1::Layout::read(face),
@@ -1173,18 +1191,9 @@ fn extend_type1(
         }
         keep.insert(own);
     }
-    if glyphs
-        .iter()
-        .any(|glyph| usize::from(*glyph) >= source.glyph_count())
-    {
-        return Err(ExtendRefusal::NoSuchGlyph);
-    }
-    keep.extend(glyphs.iter().copied());
-    let cut = crate::subset_type1(face, &keep).map_err(|_| ExtendRefusal::NotRebuildable)?;
-    Ok(Extended {
-        program: cut.program,
-        lengths: Some(cut.lengths),
-        names: Some(cut.names),
+    Ok(Kept {
+        keep,
+        of: source.glyph_count(),
     })
 }
 
@@ -2155,6 +2164,60 @@ mod tests {
                 &[index(b"C")].into_iter().collect()
             ),
             Err(ExtendRefusal::NotTheSource)
+        );
+    }
+
+    /// **What a subset keeps of its face is told without cutting anything**, by the
+    /// glyphs' numbers in the face: those it draws, `.notdef`, and one the face has
+    /// nothing to draw for either, whichever format the two are.
+    #[test]
+    fn what_a_subset_keeps_is_told() {
+        let set = |glyphs: &[u16]| glyphs.iter().copied().collect::<BTreeSet<u16>>();
+        let face = font(10);
+        let cut = subset(&face, &set(&[2, 5])).expect("it subsets");
+        assert_eq!(glyphs_kept(&cut, &face), Ok(set(&[0, 2, 5])));
+        assert_eq!(
+            glyphs_kept(&cut, &font(11)),
+            Err(ExtendRefusal::NotTheSource)
+        );
+        // A face of three glyphs that draw and six that do not, which stay as they are.
+        let thin = subset(&face, &set(&[2, 3, 5])).expect("it subsets");
+        let cut = subset(&thin, &set(&[3])).expect("it subsets");
+        assert_eq!(glyphs_kept(&cut, &thin), Ok(set(&[0, 1, 3, 4, 6, 7, 8, 9])));
+        assert_eq!(
+            extend_subset(&cut, &thin, &set(&[5])).map(|extended| extended.program),
+            Ok(subset(&thin, &set(&[3, 5])).expect("the cut"))
+        );
+
+        let (face, gids) = cff_face(100);
+        let cut = crate::subset_cff(&face, &set(&[gids["A"], gids["C"]])).expect("it subsets");
+        let kept = set(&[0, gids["A"], gids["C"]]);
+        assert_eq!(glyphs_kept(&cut, &face), Ok(kept));
+
+        // By itself it is the table of an OpenType face, and is extended by itself.
+        let wrapped = assemble(0x4F54_544F, &[(TAG_CFF, face.clone())]);
+        let kept = set(&[0, gids["A"], gids["C"]]);
+        assert_eq!(glyphs_kept(&cut, &wrapped), Ok(kept));
+        let wanted = set(&[gids["D"]]);
+        let extended = extend_subset(&cut, &wrapped, &wanted);
+        assert_eq!(extended, extend_subset(&cut, &face, &wanted));
+        assert!(extended.is_ok());
+        assert_eq!(
+            glyphs_kept(&wrapped, &face),
+            Err(ExtendRefusal::Format),
+            "a face is not cut from its table"
+        );
+
+        // A Type 1 program lists what it kept, and numbers its glyphs as it lists them.
+        let face = type1_face(100);
+        let source = crate::Type1::parse(&face).expect("the face parses");
+        let index = |name: &[u8]| source.glyph_for_name(name).expect("in the face");
+        let cut = crate::subset_type1(&face, &set(&[index(b"D")])).expect("it subsets");
+        let kept = set(&[index(b".notdef"), index(b"D")]);
+        assert_eq!(glyphs_kept(&cut.program, &face), Ok(kept));
+        assert_eq!(
+            glyphs_kept(&cut.program, &font(10)),
+            Err(ExtendRefusal::Format)
         );
     }
 

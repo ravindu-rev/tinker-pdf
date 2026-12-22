@@ -28,6 +28,7 @@ use tinker_pdf_content::{
 use tinker_pdf_cos::{Dict, FontKind, ObjRef, Object, Resolve};
 
 use super::faces::Faces;
+use super::own::Program;
 use super::parameters::{adopt, same, taken, Colour, Parameter, Parameters, Taken, STATES};
 use super::read::{reference, scope_of, Shared, Source};
 use super::remove::neighbours;
@@ -355,7 +356,11 @@ pub(super) struct Known {
     written: RefCell<HashMap<(*const u8, *const StreamObjects), Rc<Written>>>,
     /// The faces there are for what a run's own font does not show.
     pub(super) faces: Faces,
-    /// How many new objects what is planned names.
+    /// The programs of the fonts text was set in, by the stream each is in.
+    programs: RefCell<HashMap<ObjRef, Option<Rc<Program>>>>,
+    /// The number the editor hands out next, and how many new objects what is planned
+    /// names.
+    upcoming: u32,
     named: Cell<u32>,
 }
 
@@ -383,16 +388,36 @@ impl Known {
         Known {
             work: editor.work().cloned(),
             faces: Faces::of(faces),
+            upcoming: editor.upcoming().num,
             ..Known::default()
         }
     }
 
-    /// The object the next new thing planned is to be: the one `editor` hands out
+    /// Nothing yet, for a question of a page as it was read, which counts into `work`
+    /// and names no new object.
+    pub(super) fn reading(work: Option<&Arc<Work>>, faces: &[FontMetrics]) -> Known {
+        Known {
+            work: work.cloned(),
+            faces: Faces::of(faces),
+            ..Known::default()
+        }
+    }
+
+    /// The object the next new thing planned is to be: the one the editor hands out
     /// after the ones named so far.
-    pub(super) fn next_object(&self, editor: &DocumentEditor) -> ObjRef {
+    pub(super) fn next_object(&self) -> ObjRef {
         let named = self.named.get();
         self.named.set(named.saturating_add(1));
-        ObjRef::new(editor.upcoming().num.saturating_add(named), 0)
+        ObjRef::new(self.upcoming.saturating_add(named), 0)
+    }
+
+    /// The program the font `name` of `resources` embeds, and which of the faces at
+    /// hand it was cut from; `None` for a font that embeds none.
+    pub(super) fn program(&self, resources: &PageResources, name: &[u8]) -> Option<Rc<Program>> {
+        let (at, bytes) = resources.embedded(name)?;
+        let mut programs = self.programs.borrow_mut();
+        let read = || Program::of(&bytes, self.faces.host()).map(Rc::new);
+        programs.entry(at.stream).or_insert_with(read).clone()
     }
 
     /// How many new objects what is planned names.
