@@ -80,63 +80,69 @@ impl<'a> Tokenizer<'a> {
 
     /// The next token, or `None` at the end of the stream.
     pub fn next_token(&mut self) -> Option<Token> {
-        self.skip_trivia();
-        let b = *self.data.get(self.pos)?;
+        // A loop and not a call for each byte passed over: a stray delimiter
+        // costs one byte of a hostile stream, and a call for each would be
+        // as deep as the stream is long (ruling 1).
+        loop {
+            self.skip_trivia();
+            let b = *self.data.get(self.pos)?;
 
-        match b {
-            b'(' => Some(Token::String(self.literal_string())),
-            b'<' => {
-                if self.data.get(self.pos + 1) == Some(&b'<') {
-                    self.pos += 2;
-                    Some(Token::DictOpen)
-                } else {
-                    Some(Token::String(self.hex_string()))
+            return Some(match b {
+                b'(' => Token::String(self.literal_string()),
+                b'<' => {
+                    if self.data.get(self.pos + 1) == Some(&b'<') {
+                        self.pos += 2;
+                        Token::DictOpen
+                    } else {
+                        Token::String(self.hex_string())
+                    }
                 }
-            }
-            b'>' => {
-                // A lone `>` is damage; consume it so scanning progresses.
-                self.pos += if self.data.get(self.pos + 1) == Some(&b'>') {
-                    2
-                } else {
-                    1
-                };
-                Some(Token::DictClose)
-            }
-            b'[' => {
-                self.pos += 1;
-                Some(Token::ArrayOpen)
-            }
-            b']' => {
-                self.pos += 1;
-                Some(Token::ArrayClose)
-            }
-            b'/' => {
-                self.pos += 1;
-                Some(Token::Name(self.regular_run_decoded()))
-            }
-            b'{' | b'}' => {
-                // PostScript calculator braces appear in type 4 functions,
-                // never in page content; consume rather than stall.
-                self.pos += 1;
-                self.next_token()
-            }
-            b'+' | b'-' | b'.' | b'0'..=b'9' => {
-                let raw = self.regular_run();
-                Some(Token::Number(parse_number(&raw)))
-            }
-            _ => {
-                let raw = self.regular_run();
-                if raw.is_empty() {
+                b'>' => {
+                    // A lone `>` is damage; consume it so scanning progresses.
+                    self.pos += if self.data.get(self.pos + 1) == Some(&b'>') {
+                        2
+                    } else {
+                        1
+                    };
+                    Token::DictClose
+                }
+                b'[' => {
                     self.pos += 1;
-                    return self.next_token();
+                    Token::ArrayOpen
                 }
-                match raw.as_slice() {
-                    b"true" => Some(Token::Bool(true)),
-                    b"false" => Some(Token::Bool(false)),
-                    b"null" => Some(Token::Null),
-                    _ => Some(Token::Operator(raw)),
+                b']' => {
+                    self.pos += 1;
+                    Token::ArrayClose
                 }
-            }
+                b'/' => {
+                    self.pos += 1;
+                    Token::Name(self.regular_run_decoded())
+                }
+                b'{' | b'}' => {
+                    // PostScript calculator braces appear in type 4 functions,
+                    // never in page content; consume rather than stall.
+                    self.pos += 1;
+                    continue;
+                }
+                b'+' | b'-' | b'.' | b'0'..=b'9' => {
+                    let raw = self.regular_run();
+                    Token::Number(parse_number(&raw))
+                }
+                _ => {
+                    let raw = self.regular_run();
+                    if raw.is_empty() {
+                        // A `)` with no string to end.
+                        self.pos += 1;
+                        continue;
+                    }
+                    match raw.as_slice() {
+                        b"true" => Token::Bool(true),
+                        b"false" => Token::Bool(false),
+                        b"null" => Token::Null,
+                        _ => Token::Operator(raw),
+                    }
+                }
+            });
         }
     }
 
@@ -430,6 +436,18 @@ mod tests {
                 Token::DictClose,
             ]
         );
+    }
+
+    /// Ruling 1: a run of stray braces or closing parentheses is passed over
+    /// in one stack frame however long it is, and what follows it is read.
+    #[test]
+    fn a_run_of_stray_delimiters_is_passed_over_in_one_frame() {
+        for stray in *b"{})" {
+            let mut src = vec![stray; 1 << 20];
+            assert_eq!(tokens(&src), Vec::new(), "{}", char::from(stray));
+            src.extend_from_slice(b"q");
+            assert_eq!(tokens(&src), vec![Token::Operator(b"q".to_vec())]);
+        }
     }
 
     #[test]

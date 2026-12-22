@@ -16,7 +16,9 @@ operators. Literal strings take every escape of 7.3.4.2 (octal above 255 wraps
 mod 256, line continuations join), hex strings pad an odd digit count
 (7.3.4.3), names decode `#xx` (7.3.5), comments run to end of line (7.2.3).
 Numbers parse leniently to their longest sensible prefix — real streams
-contain `--5`, `.5.3` and bare `-`, and none of them stops the page.
+contain `--5`, `.5.3` and bare `-`, and none of them stops the page. A brace
+or a closing parenthesis with nothing to close is passed over, a run of them
+in one frame of the stack however long it is.
 
 **Interpretation (8.2, 9.4).** Operands accumulate on a stack until an
 operator consumes them; an operator with the wrong operand count is skipped
