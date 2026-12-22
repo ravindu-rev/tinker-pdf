@@ -961,24 +961,25 @@ fn fonts(c: &mut Criterion) {
         let text = inputs::store().text("graphite-200.txt", inputs::graphite_paragraph);
         let plans = Plans::new();
         let runs = shape(&face, &plans, &text);
+        let glyphs: Vec<_> = runs.iter().flat_map(|run| run.glyphs()).collect();
         assert!(
-            runs.iter().flat_map(|run| run.glyphs()).count() > 200
-                && runs
-                    .iter()
-                    .flat_map(|run| run.glyphs())
-                    .all(|glyph| glyph.glyph != 0),
+            !glyphs.is_empty() && glyphs.iter().all(|glyph| glyph.glyph != 0),
             "the Graphite paragraph shapes to glyphs and no .notdef"
         );
+        // Run whole, the description gives the paragraph more glyphs than it
+        // has characters.
         #[cfg(not(tinker_planning_baseline))]
         assert!(
-            runs.iter()
-                .flat_map(|run| run.warnings())
-                .all(|warning| matches!(
-                    warning,
-                    Warning::Graphite {
-                        refusal: Refusal::CollisionUnresolved { .. }
-                    }
-                )),
+            glyphs.len() > text.chars().count()
+                && runs
+                    .iter()
+                    .flat_map(|run| run.warnings())
+                    .all(|warning| matches!(
+                        warning,
+                        Warning::Graphite {
+                            refusal: Refusal::CollisionUnresolved { .. }
+                        }
+                    )),
             "the face's description is run whole"
         );
         op.iter(move || black_box(shape(&face, &plans, &text)));
