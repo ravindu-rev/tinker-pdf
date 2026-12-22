@@ -1319,9 +1319,10 @@ fn simple_form_document(program: &[u8]) -> Arc<CosDocument> {
 /// `kern`, without moving the pen. At a thousand units to the em both are
 /// already thousandths of text space, so — computed here, not read back — `B`
 /// is drawn 120 past where `A`'s advance leaves the pen (a `TJ` number of
-/// −120) and raised 0.08 em (`Ts`), and `C` comes back 120 (a number of 120)
-/// with the rise cleared. Each code is one byte, the character's
-/// `WinAnsiEncoding` code.
+/// −120) and raised 0.08 em, which `Ts` is told in unscaled text space units
+/// (9.3.7): 0.96 at the field's twelve points; and `C` comes back 120 (a
+/// number of 120) with the rise cleared. Each code is one byte, the
+/// character's `WinAnsiEncoding` code.
 #[test]
 fn a_simple_font_carries_gpos_positions_into_the_field() {
     let face = Face::new("Fixture Latin", "ABC").with_placement(Placement {
@@ -1335,7 +1336,7 @@ fn a_simple_font_carries_gpos_positions_into_the_field() {
     let (_, content) = filled(&doc, "ABC");
 
     assert_draws(&content, &[(0x41, 1), (0x42, 1), (0x43, 1)]);
-    for operator in ["0.08 Ts", "[-120 <42>] TJ", "0 Ts", "[120 <43>] TJ"] {
+    for operator in ["0.96 Ts", "[-120 <42>] TJ", "0 Ts", "[120 <43>] TJ"] {
         assert!(
             content.contains(operator),
             "the positioned run lacks {operator:?}:\n{content}"

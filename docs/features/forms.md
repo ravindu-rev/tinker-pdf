@@ -152,9 +152,9 @@ computes:
 - **A simple TrueType font** is shaped against its embedded sfnt, and each
   glyph written as the lowest byte that reaches it — the code whose
   `/Encoding` character (9.6.6) the program's `cmap` maps to that glyph — so
-  `GPOS` kerning and placement reach the field as `TJ` numbers and `Ts`. A
-  line that needs a glyph no byte reaches — a ligature, a joined form —
-  keeps the single-byte path whole.
+  `GPOS` kerning and placement reach the field as `TJ` numbers and, off the
+  baseline, a `Ts` at the value's size. A line that needs a glyph no byte
+  reaches — a ligature, a joined form — keeps the single-byte path whole.
 
 Anything else keeps the single-byte path, still draws a `?`, and emits
 `WarningKind::FieldCharacterUnrepresentable { character }` against the
@@ -644,8 +644,9 @@ with no positioning written as one `TJ` of codes; a bare CFF drawn through
 its wrapper at `/W`'s
 advances, naming a character its `/ToUnicode` never mentions and one whose
 CID the program lacks, and refused with no `/ToUnicode`; a simple TrueType
-font carrying a `GPOS` placement as `TJ` numbers and `Ts`, and keeping the
-byte path for a line whose ligature no byte reaches; a face shaped through
+font carrying a `GPOS` placement as `TJ` numbers and a `Ts` of the
+placement at the value's size, and keeping the byte path for a line whose
+ligature no byte reaches; a face shaped through
 its AAT tables — a `morx` ligature, a `kerx` pair and a `trak` — tracked at
 the `/DA`'s size, the `TJ` numbers moving with it, and auto-sized to the
 tracked line (`an_aat_field_value_is_tracked_at_its_size`); and it asserts each

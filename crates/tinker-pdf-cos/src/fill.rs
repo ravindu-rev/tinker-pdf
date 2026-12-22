@@ -752,15 +752,19 @@ fn wrap_for_shaping(map: &[(char, u16, u16)]) -> Vec<u8> {
     out
 }
 
-/// Writes one shaped line as a text run along a baseline at `(x, y)`.
+/// Writes one shaped line as a text run along a baseline at `(x, y)`, in a
+/// font of `size`.
 ///
 /// The `TJ` numbers are the difference between where the *reader's* pen will
 /// be — which advances by `/W`, not by the shaper's own `hmtx` figure — and
 /// where this crate put each glyph. Absorbing the difference glyph by glyph
 /// rather than letting it accumulate is what `DocumentBuilder::glyph_run`
 /// does for the same reason, and it is `docs/design/shaping.md`'s answer to
-/// its own third risk: what was measured is what is drawn.
-fn write_shaped(out: &mut Vec<u8>, font: &Font, line: &ShapedLine, x: f64, y: f64) {
+/// its own third risk: what was measured is what is drawn. A rise is not in
+/// thousandths of an em as those numbers are but in unscaled text space units
+/// (9.3.7), which the text matrix here makes points, so it is taken to the
+/// size.
+fn write_shaped(out: &mut Vec<u8>, font: &Font, line: &ShapedLine, x: f64, y: f64, size: f64) {
     out.extend_from_slice(format!("1 0 0 1 {x:.2} {y:.2} Tm\n").as_bytes());
     let mut pen = 0.0f64;
     let mut rise = 0.0f64;
@@ -769,7 +773,7 @@ fn write_shaped(out: &mut Vec<u8>, font: &Font, line: &ShapedLine, x: f64, y: f6
         if placed.rise != rise {
             close_array(out, &mut open);
             rise = placed.rise;
-            out.extend_from_slice(format!("{} Ts\n", number(rise / 1000.0)).as_bytes());
+            out.extend_from_slice(format!("{} Ts\n", number(rise / 1000.0 * size)).as_bytes());
         }
         if !open {
             out.push(b'[');
@@ -1103,7 +1107,7 @@ pub(crate) fn text_appearance_in<R: Resolve + ?Sized>(
                             unwritable.push(*c);
                         }
                     }
-                    write_shaped(&mut content, font, cell_shaped, x, y);
+                    write_shaped(&mut content, font, cell_shaped, x, y, size);
                 }
                 _ => {
                     content.extend_from_slice(format!("1 0 0 1 {x:.2} {y:.2} Tm\n").as_bytes());
@@ -1174,7 +1178,7 @@ pub(crate) fn text_appearance_in<R: Resolve + ?Sized>(
             .and_then(Option::as_ref)
             .zip(font.as_ref())
         {
-            Some((shaped, font)) => write_shaped(&mut content, font, shaped, x, y),
+            Some((shaped, font)) => write_shaped(&mut content, font, shaped, x, y, size),
             None => {
                 content.extend_from_slice(format!("1 0 0 1 {x:.2} {y:.2} Tm\n").as_bytes());
                 content.push(b'(');
