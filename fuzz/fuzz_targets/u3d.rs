@@ -38,8 +38,8 @@
 use libfuzzer_sys::fuzz_target;
 
 use tinker_pdf_3d::{
-    Budget, Content, Geometry, ImageSource, Mesh, Modifier, Refused, Scene, Shot, Viewpoint,
-    MAX_INSTANCES,
+    Budget, Content, Geometry, ImageSource, Mesh, Modifier, Refused, RenderMode, RenderStyle,
+    Scene, Shot, Viewpoint, MAX_INSTANCES,
 };
 
 /// Holds every corner of a mesh to its lists and to its part.
@@ -63,11 +63,12 @@ fn drawable(mesh: &Mesh, geometry: &Geometry) {
     }
 }
 
-/// Draws the scene from a place, in perspective and not.
-fn draws(scene: &Scene<'_>, viewpoint: Viewpoint) {
+/// Draws the scene from a place in some modes, by turns in perspective and not.
+fn draws(scene: &Scene<'_>, viewpoint: Viewpoint, styles: [RenderStyle; 4]) {
     let mut shot = Shot::new([24, 16], viewpoint);
-    for perspective in [true, false] {
-        shot.perspective = perspective;
+    for style in styles {
+        shot.perspective = !shot.perspective;
+        shot.mode = RenderMode::new(style);
         let mut budget = Budget::of(1 << 24, 1 << 22).drawing(1 << 22);
         match scene.draw(&shot, &mut budget) {
             Ok(picture) => {
@@ -142,9 +143,21 @@ fuzz_target!(|data: &[u8]| {
         matches!(node, Some(Content::View { .. }))
     });
     if let Some(own) = own {
-        draws(&scene, Viewpoint::of_node(&own.to_world));
+        let styles = [
+            RenderStyle::Illustration,
+            RenderStyle::SolidWireframe,
+            RenderStyle::ShadedVertices,
+            RenderStyle::TransparentBoundingBoxOutline,
+        ];
+        draws(&scene, Viewpoint::of_node(&own.to_world), styles);
     }
     let beside = [0.25, -4.0, 0.5];
     let [side, up, forward] = [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]];
-    draws(&scene, Viewpoint::new(side, up, forward, beside));
+    let styles = [
+        RenderStyle::Solid,
+        RenderStyle::TransparentWireframe,
+        RenderStyle::SolidOutline,
+        RenderStyle::ShadedWireframe,
+    ];
+    draws(&scene, Viewpoint::new(side, up, forward, beside), styles);
 });

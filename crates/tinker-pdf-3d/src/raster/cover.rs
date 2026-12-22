@@ -7,7 +7,7 @@
 //! leave none between them.
 
 /// How many parts of a pixel there are across and down.
-const PARTS: i64 = 256;
+pub(super) const PARTS: i64 = 256;
 /// How far a pixel's first sample is from its corner, and from the next.
 const FIRST: i64 = PARTS / 8;
 const NEXT: i64 = PARTS / 4;
@@ -148,20 +148,37 @@ fn place(sample: usize) -> [i64; 2] {
     [(sample % ACROSS) as i64, (sample / ACROSS) as i64]
 }
 
+/// Where a sample is on the picture, in parts of a pixel.
+pub(super) fn sample_at(column: i64, row: i64, sample: usize) -> [i64; 2] {
+    let [right, below] = place(sample);
+    [(column, right), (row, below)].map(|(pixel, step)| pixel * PARTS + FIRST + step * NEXT)
+}
+
 impl Edges {
     /// The pixels of a row that may have a sample of it: none before the first
     /// or from the second on, of those from `columns[0]` up to `columns[1]`.
     pub(super) fn span(&self, row: i64, columns: [i64; 2]) -> [i64; 2] {
+        // From a pixel's first sample to its last.
+        self.pixels(row, columns, [FIRST, FIRST + (ACROSS as i64 - 1) * NEXT])
+    }
+
+    /// The pixels of a row that may have any place of it.
+    pub(super) fn reach(&self, row: i64, columns: [i64; 2]) -> [i64; 2] {
+        self.pixels(row, columns, [0, PARTS])
+    }
+
+    /// The pixels of a row that may have a place of it, of the places from the
+    /// one so many parts from their upper left corner, both ways, to the other.
+    fn pixels(&self, row: i64, columns: [i64; 2], [first, last]: [i64; 2]) -> [i64; 2] {
         let [mut from, mut to] = columns;
-        // From a pixel's first sample to the farthest inside the edge.
-        let furthest = (ACROSS as i64 - 1) * NEXT;
         for corner in 0..3 {
             let (across, down) = (self.across[corner], self.down[corner]);
-            let at_nought = across * FIRST + down * (row * PARTS + FIRST) + self.offset[corner];
-            let most = at_nought + (across.max(0) + down.max(0)) * furthest;
-            // It has to be `least` or more, and grows by this from a pixel to
-            // the next.
-            let wanted = self.least[corner] - most;
+            let at_nought = across * first + down * (row * PARTS + first) + self.offset[corner];
+            // At the one that is farthest inside the edge.
+            let most = at_nought + (across.max(0) + down.max(0)) * (last - first);
+            // It has to be nought or more, and grows by this from a pixel to the
+            // next.
+            let wanted = -most;
             let step = across * PARTS;
             if step > 0 {
                 from = from.max(-(-wanted).div_euclid(step));
@@ -213,6 +230,36 @@ impl Edges {
             (covered.first[corner] + step * NEXT) as f64 * self.nears[corner]
         };
         part(0) + part(1) + part(2)
+    }
+
+    /// How near it is at a place, in parts of a pixel, where that is in it or on
+    /// an edge of it.
+    pub(super) fn at(&self, place: [i32; 2]) -> Option<f64> {
+        let shares = self.shares(place);
+        if shares.iter().any(|share| *share < 0) {
+            return None;
+        }
+        let part = |corner: usize| shares[corner] as f64 * self.nears[corner];
+        Some(part(0) + part(1) + part(2))
+    }
+
+    /// The shares of the three corners at a place, as they are on the picture and
+    /// up to a factor.
+    pub(super) fn shares(&self, place: [i32; 2]) -> [i64; 3] {
+        let [x, y] = place.map(i64::from);
+        [0, 1, 2].map(|corner: usize| {
+            self.across[corner] * x + self.down[corner] * y + self.offset[corner]
+        })
+    }
+
+    /// How much nearer it grows at the most over a pixel to the side and one up
+    /// or down.
+    pub(super) fn slope(&self) -> f64 {
+        let part = |steps: &[i64; 3]| {
+            let part = |corner: usize| steps[corner] as f64 * self.nears[corner];
+            (part(0) + part(1) + part(2)).abs()
+        };
+        (part(&self.across) + part(&self.down)) * PARTS as f64
     }
 
     /// The shares of the three corners in the middle of the samples it has in a

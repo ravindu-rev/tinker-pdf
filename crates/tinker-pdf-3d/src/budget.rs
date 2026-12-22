@@ -49,15 +49,16 @@ pub const MAX_DECODED_BYTES: u64 = 256 << 20;
 pub const MAX_DECODE_STEPS: u64 = 1 << 28;
 
 /// The most samples that drawing under one [`Budget`] may take: one for each
-/// sample of each pixel that a face is laid on or that is shown, and one for
-/// each corner and each face gone past.
+/// sample of each pixel that a face or a line is laid on or that is shown, and
+/// one for each corner, each face, each part of a model and each place along a
+/// line gone past.
 ///
 /// What would pass the cap is refused, [`Refused::TooLong`], and with it the
 /// picture.
 ///
 /// | | Samples |
 /// | --- | --- |
-/// | The most any fixture in this repository takes: a floor on ninety pixels by sixty | 139 112 |
+/// | The most any fixture in this repository takes: a folded strip with its outlines on 200 pixels by 60 | 483 975 |
 /// | A million triangles that lie three deep on a sheet of A4 at 300 dots an inch | about 560 000 000 |
 /// | A 200-page comic archive | 0 |
 /// | A dense fixed document | 0 |

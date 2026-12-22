@@ -28,7 +28,9 @@ use crate::copies::{followed, value, Copies};
 use crate::measure::{name_of, number, numbers, one_of};
 use crate::{Document, Page};
 
-/// What a stream of artwork holds, and what of it can be decoded.
+pub use tinker_pdf_3d::{RenderMode, RenderStyle};
+
+/// What a stream of artwork holds, and what of it can be decoded and drawn.
 pub mod scene {
     pub use tinker_pdf_3d::*;
 }
@@ -431,60 +433,6 @@ pub struct Background {
     /// `/EA`: whether it covers all of the annotation, and not the 3D view box
     /// alone.
     pub whole: bool,
-}
-
-/// How the surfaces and the edges of an artwork are drawn (13.6.4.4).
-#[derive(Clone, Copy, Debug, PartialEq)]
-#[non_exhaustive]
-pub struct RenderMode {
-    /// `/Subtype`.
-    pub style: RenderStyle,
-    /// `/AC`: the colour of edges and vertices, where the style has one.
-    pub edge_colour: [f64; 3],
-    /// `/FC`: the colour of faces, where the style has one, or `None` for the
-    /// background's.
-    pub face_colour: Option<[f64; 3]>,
-    /// `/O`: how opaque faces are in a style that is seen through.
-    pub opacity: f64,
-    /// `/CV`: by how many degrees two faces have to turn from one another for the
-    /// edge between them to be drawn as an outline.
-    pub crease: f64,
-}
-
-/// What a [`RenderMode`] draws (Table 308).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum RenderStyle {
-    /// Faces, textured and lit.
-    Solid,
-    /// The same, with every edge over them.
-    SolidWireframe,
-    /// Faces that are seen through.
-    Transparent,
-    /// The same, with every edge over them.
-    TransparentWireframe,
-    /// The edges of each node's box.
-    BoundingBox,
-    /// The faces of each node's box, seen through.
-    TransparentBoundingBox,
-    /// Both.
-    TransparentBoundingBoxOutline,
-    /// Every edge, in one colour.
-    Wireframe,
-    /// Every edge, lit.
-    ShadedWireframe,
-    /// The edges no face hides.
-    HiddenWireframe,
-    /// Every vertex, in one colour.
-    Vertices,
-    /// Every vertex, lit.
-    ShadedVertices,
-    /// Outlines, over faces of one colour.
-    Illustration,
-    /// Outlines, over faces textured and lit.
-    SolidOutline,
-    /// The same, with nothing left in the dark.
-    ShadedIllustration,
 }
 
 const RENDER_STYLES: [(RenderStyle, &[u8]); 15] = [
@@ -1001,14 +949,21 @@ impl Reader<'_> {
     /// whole (Table 307).
     fn render_mode(&self, dict: &Dict) -> Option<RenderMode> {
         let mut held = None;
-        let mode = value(self.doc, dict, b"RM", &mut held)?.as_dict()?;
-        Some(RenderMode {
-            style: one_of(self.doc, mode, b"Subtype", &RENDER_STYLES)?,
-            edge_colour: self.colour(mode, b"AC").unwrap_or(BLACK),
-            face_colour: self.colour(mode, b"FC"),
-            opacity: number(self.doc, mode, b"O").map_or(0.5, share),
-            crease: number(self.doc, mode, b"CV").unwrap_or(45.0),
-        })
+        let stated = value(self.doc, dict, b"RM", &mut held)?.as_dict()?;
+        let style = one_of(self.doc, stated, b"Subtype", &RENDER_STYLES)?;
+        // It begins with what the table has where nothing is stated.
+        let mut mode = RenderMode::new(style);
+        if let Some(colour) = self.colour(stated, b"AC") {
+            mode.edge_colour = colour;
+        }
+        mode.face_colour = self.colour(stated, b"FC");
+        if let Some(opacity) = number(self.doc, stated, b"O") {
+            mode.opacity = share(opacity);
+        }
+        if let Some(crease) = number(self.doc, stated, b"CV") {
+            mode.crease = crease;
+        }
+        Some(mode)
     }
 
     fn cross_sections(&mut self, view: &Dict) -> Option<Vec<CrossSection>> {
@@ -1253,7 +1208,6 @@ impl Reader<'_> {
 }
 
 const WHITE: [f64; 3] = [1.0; 3];
-const BLACK: [f64; 3] = [0.0; 3];
 
 /// The field of view of a perspective that states none (Table 304's `/P`).
 const FIELD_OF_VIEW: f64 = 90.0;

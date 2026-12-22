@@ -125,6 +125,53 @@ impl Mesh {
         all.get(first..first + layers).unwrap_or(&[])
     }
 
+    /// The box round its positions, along its own axes, by its least corner and
+    /// its greatest. A shape without a position that is somewhere has none.
+    pub(crate) fn bounds(&self) -> Option<[[f32; 3]; 2]> {
+        let mut found: Option<[[f32; 3]; 2]> = None;
+        for at in &self.positions {
+            if !at.iter().all(|part| part.is_finite()) {
+                continue;
+            }
+            let [least, most] = found.get_or_insert([*at; 2]);
+            for ((part, least), most) in at.iter().zip(least).zip(most) {
+                *least = least.min(*part);
+                *most = most.max(*part);
+            }
+        }
+        found
+    }
+
+    /// A box, by its least corner and its greatest: a corner's place among its
+    /// positions has a bit for each axis it is at the greater end of. A side of
+    /// a box without depth is there once.
+    pub(crate) fn cuboid(bounds: [[f32; 3]; 2]) -> Mesh {
+        let corner = |corner: usize| -> [f32; 3] {
+            std::array::from_fn(|axis| bounds[corner >> axis & 1][axis])
+        };
+        let [least, most] = bounds;
+        let depths = least.iter().zip(&most).map(|(least, most)| least != most);
+        let mut at = Vec::new();
+        for (axis, deep) in depths.enumerate() {
+            // The two axes that come after this one, so that the three of them go
+            // round by the right hand.
+            let [u, v] = [(axis + 1) % 3, (axis + 2) % 3].map(|axis| 1u32 << axis);
+            let greater = 1u32 << axis;
+            at.extend([greater, greater | u, greater | u | v]);
+            at.extend([greater, greater | u | v, greater | v]);
+            if deep {
+                at.extend([0, u | v, u]);
+                at.extend([0, v, u | v]);
+            }
+        }
+        Mesh {
+            positions: (0..8).map(corner).collect(),
+            parts: vec![0; at.len() / 3],
+            at,
+            ..Mesh::default()
+        }
+    }
+
     /// What its lists take.
     fn size(&self) -> u64 {
         let threes = [&self.positions, &self.normals].map(Vec::len);

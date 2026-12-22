@@ -75,7 +75,10 @@ fuzz_target!(|data: &[u8]| {
     // its own.
     for artwork in page.artworks() {
         if let Ok(scene) = artwork.scene(&doc) {
-            let _ = scene.placed(&mut tinker_pdf::three_d::scene::Budget::of(1 << 20, 1 << 20));
+            let _ = scene.placed(&mut tinker_pdf::three_d::scene::Budget::of(
+                1 << 20,
+                1 << 20,
+            ));
         }
     }
 

@@ -168,10 +168,11 @@ impl<'p> Paint<'p> {
     }
 }
 
-/// 9.7.5: what draws each part of a mesh, for a model's node or its resource.
-fn shading(name: &str, at: u32, parts: &[&[&str]]) -> Vec<u8> {
+/// 9.7.5: what draws each part of a mesh (1), of a line set (2) or of a point
+/// set (4), for a model's node or its resource.
+fn shading(name: &str, at: u32, of: u32, parts: &[&[&str]]) -> Vec<u8> {
     let mut data = Data::default();
-    data.string(name).words(&[at, 1, parts.len() as u32]);
+    data.string(name).words(&[at, of, parts.len() as u32]);
     for shaders in parts {
         data.words(&[shaders.len() as u32]);
         for shader in *shaders {
@@ -228,7 +229,7 @@ impl Mesh<'_> {
         // Five steps, three numbers for the normals, and no bone.
         data.floats(&[1.0; 5]).floats(&[0.0, 1.0, 0.0]).words(&[0]);
         let declaration = data.block(0xFFFF_FF31);
-        let shading = shading(self.name, 1, self.parts);
+        let shading = shading(self.name, 1, 1, self.parts);
 
         data.string(self.name).words(&[0, faces, positions]);
         data.words(&[normals, colours, 0, 0]);
@@ -250,6 +251,76 @@ impl Mesh<'_> {
         vec![
             chain(self.name, 1, &[declaration, shading]),
             data.block(0xFFFF_FF3B),
+        ]
+    }
+}
+
+/// How far apart the places are that a set's positions may lie at.
+const STEP: f32 = 1.0 / 1024.0;
+
+/// A line set, or a point set where it has no lines, all of it of one part and
+/// without normals.
+pub struct Set<'m> {
+    pub name: &'m str,
+    /// Each a whole number of 1024ths along every axis.
+    pub positions: Vec<[f32; 3]>,
+    /// The ends of each line, the second of them the later position.
+    pub lines: Vec<[u32; 2]>,
+    pub shader: &'m str,
+}
+
+impl Set<'_> {
+    /// Its declaration, in the chain that says what draws it (9.6.2.1, 9.6.3.1),
+    /// and its positions one after another (9.6.2.2, 9.6.3.2).
+    pub fn blocks(&self) -> Vec<Vec<u8>> {
+        let positions = self.positions.len() as u32;
+        let lines = self.lines.len() as u32;
+        // The last of a kind's blocks is its continuation.
+        let [of, kinds, count] = if lines == 0 {
+            [[4, 0], [0xFFFF_FF36, 0xFFFF_FF3E], [positions, 0]]
+        } else {
+            [[2, 0], [0xFFFF_FF37, 0xFFFF_FF3F], [lines, 0]]
+        };
+
+        let mut data = Data::default();
+        // Nothing but positions, for a part of neither colours nor textures.
+        data.string(self.name).words(&[0, 0, count[0], positions]);
+        data.words(&[0, 0, 0, 0, 1]).words(&[0, 0, 0]);
+        // The three factors of quality, the five steps, three numbers of no
+        // meaning, and no bone.
+        data.words(&[1000; 3]).floats(&[STEP, 1.0, 1.0, 1.0, 1.0]);
+        let declaration = data.words(&[0; 4]).block(kinds[0]);
+        let shading = shading(self.name, 1, of[0], &[&[self.shader]]);
+
+        data.string(self.name).words(&[0, 0, positions]);
+        for (new, at) in (0u32..).zip(&self.positions) {
+            // It is told from the first position, which is told from nought: the
+            // signs, a bit each, and how many steps.
+            let from = if new == 0 {
+                [0.0; 3]
+            } else {
+                self.positions[0]
+            };
+            let by = [0, 1, 2].map(|axis: usize| ((at[axis] - from[axis]) / STEP) as i32);
+            let signs = (0..3).map(|axis| u8::from(by[axis] < 0) << axis).sum();
+            data.words(&[0]).0.push(signs);
+            data.words(&by.map(i32::unsigned_abs));
+            // No normal, and each line or point of part nought with the normal
+            // that would be the first at each end.
+            data.words(&[0]);
+            if lines == 0 {
+                data.words(&[1, 0, 0]);
+                continue;
+            }
+            let own = self.lines.iter().filter(|line| line[1] == new);
+            data.words(&[own.clone().count() as u32]);
+            for [first, _] in own {
+                data.words(&[0, *first, 0, 0]);
+            }
+        }
+        vec![
+            chain(self.name, 1, &[declaration, shading]),
+            data.block(kinds[1]),
         ]
     }
 }

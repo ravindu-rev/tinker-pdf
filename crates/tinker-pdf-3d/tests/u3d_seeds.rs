@@ -15,11 +15,30 @@
 //! | `seen` | a whole scene, something of which is in a picture taken of it |
 //! | any other | a whole scene, all of it decoded |
 //!
-//! A picture is drawn of every scene, and has all its models but those.
+//! A picture is drawn of every scene in every render mode, and has all its models
+//! but those.
 
 use std::path::Path;
 
-use tinker_pdf_3d::{Budget, Modifier, Scene, Shot, Viewpoint};
+use tinker_pdf_3d::{Budget, Modifier, RenderMode, RenderStyle, Scene, Shot, Viewpoint};
+
+const STYLES: [RenderStyle; 15] = [
+    RenderStyle::Solid,
+    RenderStyle::SolidWireframe,
+    RenderStyle::Transparent,
+    RenderStyle::TransparentWireframe,
+    RenderStyle::BoundingBox,
+    RenderStyle::TransparentBoundingBox,
+    RenderStyle::TransparentBoundingBoxOutline,
+    RenderStyle::Wireframe,
+    RenderStyle::ShadedWireframe,
+    RenderStyle::HiddenWireframe,
+    RenderStyle::Vertices,
+    RenderStyle::ShadedVertices,
+    RenderStyle::Illustration,
+    RenderStyle::SolidOutline,
+    RenderStyle::ShadedIllustration,
+];
 
 #[test]
 fn every_seed_does_what_its_name_says() {
@@ -70,19 +89,24 @@ fn every_seed_does_what_its_name_says() {
         assert_eq!(of("spoilt"), !decoded, "{name}");
 
         let [side, up, forward] = [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]];
-        let shot = Shot::new(
+        let mut shot = Shot::new(
             [24, 16],
             Viewpoint::new(side, up, forward, [0.25, -4.0, 0.5]),
         );
-        let picture = scene.draw(&shot, &mut Budget::new());
-        let picture = picture.unwrap_or_else(|why| panic!("{name}: {why}"));
-        assert_eq!(picture.cut, of("crowded"), "{name}");
-        assert!(
-            picture.lost.is_empty() || of("spoilt") || of("short"),
-            "{name}"
-        );
-        let shows = picture.pixels.iter().any(|pixel| *pixel != [u16::MAX; 3]);
-        assert!(shows || !of("seen"), "{name}");
+        for style in STYLES {
+            shot.mode = RenderMode::new(style);
+            // In a colour there is nothing else of.
+            shot.mode.face_colour = Some([0.5; 3]);
+            let picture = scene.draw(&shot, &mut Budget::new());
+            let picture = picture.unwrap_or_else(|why| panic!("{name}, {style:?}: {why}"));
+            assert_eq!(picture.cut, of("crowded"), "{name}");
+            assert!(
+                picture.lost.is_empty() || of("spoilt") || of("short"),
+                "{name}"
+            );
+            let shows = picture.pixels.iter().any(|pixel| *pixel != [u16::MAX; 3]);
+            assert!(shows || !of("seen"), "{name}, {style:?}");
+        }
     }
     assert!(seeds > 15, "{seeds} seeds");
 }
