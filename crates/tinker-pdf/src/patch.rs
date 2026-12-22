@@ -295,15 +295,20 @@ fn entries(doc: &CosDocument, page: ObjRef) -> (Vec<Entry>, Option<ObjRef>) {
     (entries, list)
 }
 
+/// The entries of its dictionary any annotation is drawn by ([`annots::prepare`]):
+/// one that names an object of its own changes where the update writes that object
+/// and leaves the dictionary as it was.
+const DRAWN_BY: [&[u8]; 6] = [b"AP", b"AS", b"F", b"OC", b"Rect", b"Subtype"];
+
 /// The annotations the update changed, added or removed, each one's drawn
 /// rectangle on the side it is drawn on, in a render of `options` — its usage
 /// and the magnification `/NoZoom` reads — pushed onto `drawn`, or why the
 /// page must be rendered whole.
 ///
 /// An annotation the array names by reference changed when the update wrote
-/// its dictionary or an object its `/AP` reaches; one written into the array
-/// changed when the update could have rewritten the array — the page or the
-/// array's own object — or wrote an object its `/AP` reaches. One the array
+/// its dictionary or an object an entry it is [`DRAWN_BY`] reaches; one written
+/// into the array changed when the update could have rewritten the array — the
+/// page or the array's own object — or wrote such an object. One the array
 /// names on one side only was added or removed. Where the render may draw the
 /// artwork of a 3D annotation, what that is reached by is looked at too, and
 /// each of them changed when there are more or fewer on the page, since they
@@ -336,12 +341,13 @@ fn changed_annotations(
     let any_artwork = options.artwork != ArtworkRendering::Never;
     let redrawn = |doc: &CosDocument, dict: &Dict| {
         let artwork = any_artwork && is_3d(doc, dict);
-        let keys: &[&[u8]] = if artwork {
-            &[b"AP", b"3DD", b"3DV", b"3DA", b"3DB"]
+        let more: &[&[u8]] = if artwork {
+            &[b"3DD", b"3DV", b"3DA", b"3DB"]
         } else {
-            &[b"AP", b"ExData"]
+            &[b"ExData"]
         };
-        let stated = keys.iter().filter_map(|key| dict.get(doc.intern(key)));
+        let keys = DRAWN_BY.iter().chain(more);
+        let stated = keys.filter_map(|key| dict.get(doc.intern(key)));
         let stated: Vec<&Object> = stated.collect();
         (artwork && recounted) || reaches(doc, &stated, changed, page)
     };

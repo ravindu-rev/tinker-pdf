@@ -2213,9 +2213,10 @@ edits as an update and reopens the document over it
 re-renders page `index` over `previous`, the bitmap of the same page before the
 edit at the same options, by the rectangle the update changed. A page whose
 update changed nothing it draws but annotations is the page before it
-everywhere outside the rectangles of the annotations it changed, added or
-removed, before the edit and after it: each one's `/Rect`, where 12.5.5's fit
-puts an appearance with a `/BBox` and the box clips it, and a 3D annotation's
+everywhere outside the rectangles of the annotations it added, removed or
+changed — in the annotation's own dictionary, or in an object that an entry it
+is drawn by names — before the edit and after it: each one's `/Rect`, where
+12.5.5's fit puts an appearance with a `/BBox` and the box clips it, and a 3D annotation's
 artwork is within (`annots::drawn`), carried through the page's view transform, their hull
 rounded outward and widened by a pixel. That rectangle is rendered through
 `RenderOptions::region` and written over `previous`, and ruling 5 makes it the
@@ -3830,9 +3831,11 @@ walk as it stops a replay, and a host may stop stepping and drop the render
   appearance warns among them — on pages upright, turned every way and
   cropped, at 0.5x to 4x, and over ruling 5's image-run page, each patched
   over the page before the edit, to the full render after it, pixels and
-  warnings; `a_patch_renders_only_its_rectangle` counts the rectangle's pixels
-  and the grown rectangle's; the rest hold an edit no pixel shows and every
-  `PatchFallback`. `tinker-pdf-render`'s
+  warnings; `an_entry_that_is_an_object_of_its_own_changes_its_annotation` does
+  the same for a rectangle, an appearance and a layer that are objects of their
+  own and all the update writes; `a_patch_renders_only_its_rectangle` counts the
+  rectangle's pixels and the grown rectangle's; the rest hold an edit no pixel
+  shows and every `PatchFallback`. `tinker-pdf-render`'s
   `a_tile_reports_where_an_image_meets_a_run_outside_it` holds `RunReach` over
   the image-run page, and the tile grown to what it reports to the page's
   pixels.

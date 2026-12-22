@@ -23,6 +23,7 @@ const A_LOOK: ObjRef = ObjRef { num: 6, gen: 0 };
 /// The page's second annotation, a green one with a diamond, and its
 /// appearance.
 const B: ObjRef = ObjRef { num: 7, gen: 0 };
+const B_LOOK: ObjRef = ObjRef { num: 8, gen: 0 };
 /// The page itself, its tree, its content and the image its content draws.
 const PAGE: ObjRef = ObjRef { num: 3, gen: 0 };
 const TREE: ObjRef = ObjRef { num: 2, gen: 0 };
@@ -133,6 +134,11 @@ fn content(layered: bool) -> String {
 /// 5 and 6 `A` and its appearance, 7 and 8 `B` and its, 9 the image, and 10
 /// the layer, which only the layered page's catalog and content name.
 fn annotated(layout: Layout, layered: bool) -> Vec<u8> {
+    pdf(&annotated_objects(layout, layered))
+}
+
+/// [`annotated`]'s objects.
+fn annotated_objects(layout: Layout, layered: bool) -> Vec<Vec<u8>> {
     let crop = layout
         .crop
         .map(|[x0, y0, x1, y1]| format!("/CropBox [{x0} {y0} {x1} {y1}] "))
@@ -153,7 +159,7 @@ fn annotated(layout: Layout, layered: bool) -> Vec<u8> {
         ("<< /Type /Catalog /Pages 2 0 R >>", "")
     };
     let [x0, y0, x1, y1] = A_RECT;
-    pdf(&[
+    vec![
         object(catalog),
         object("<< /Type /Pages /Count 1 /Kids [3 0 R] >>"),
         object(&format!(
@@ -182,7 +188,7 @@ fn annotated(layout: Layout, layered: bool) -> Vec<u8> {
             b"FF000000FF000000FFFFFFFF>",
         ),
         object("<< /Type /OCG /Name (L1) >>"),
-    ])
+    ]
 }
 
 /// The three images of ruling 5's named exception on a 100 x 100 page — the
@@ -484,6 +490,61 @@ fn a_patched_render_is_the_full_render_after_every_annotation_edit() {
             "{what}: {region:?} holds where the third image meets the run"
         );
         assert!(full.width > 0);
+    }
+}
+
+/// **An entry an annotation is drawn by may be an object of its own**, and an update
+/// that writes that object and nothing else has changed the annotation: its
+/// rectangle moved, its appearance another form, the layer it is in hidden.
+#[test]
+fn an_entry_that_is_an_object_of_its_own_changes_its_annotation() {
+    /// The object the entry is.
+    const ENTRY: ObjRef = ObjRef { num: 11, gen: 0 };
+    type Made = fn(&DocumentEditor) -> Object;
+    // What `A` says, what it says of the object that is the entry, that object, and
+    // what the update writes for it.
+    let cases: [(&str, &str, &str, Made); 3] = [
+        (
+            "/Rect [40 30 100 80]",
+            "/Rect 11 0 R",
+            "[40 30 100 80]",
+            |_| rect_array([77.0, 17.0, 137.0, 67.0]),
+        ),
+        ("/AP << /N 6 0 R >>", "/AP 11 0 R", "<< /N 6 0 R >>", |_| {
+            let mut look = Dict::new();
+            look.insert(Name::N, Object::Ref(B_LOOK));
+            Object::Dict(look)
+        }),
+        (
+            "/F 4",
+            "/F 4 /OC 11 0 R",
+            "<< /Type /OCMD /OCGs 10 0 R /P /AnyOn >>",
+            |editor| {
+                let mut hidden = Dict::new();
+                hidden.insert(Name::TYPE, Object::Name(editor.intern(b"OCMD")));
+                hidden.insert(editor.intern(b"OCGs"), Object::Ref(LAYER));
+                hidden.insert(editor.intern(b"P"), Object::Name(editor.intern(b"AllOff")));
+                Object::Dict(hidden)
+            },
+        ),
+    ];
+    for (says, instead, entry, after) in cases {
+        let mut objects = annotated_objects(LAYOUTS[2], true);
+        let dict = String::from_utf8(objects[4].clone()).expect("text");
+        assert!(dict.contains(says), "{dict}");
+        objects[4] = object(&dict.replace(says, instead));
+        objects.push(object(entry));
+        let original = pdf(&objects);
+        let appended = edited(&original, |editor, _| {
+            let written = after(editor);
+            editor.put(ENTRY, written);
+        });
+        for scale in SCALES {
+            let what = format!("{instead} at {scale}x");
+            let (patch, _) = patched(&original, &appended, &at(scale), &what);
+            assert_eq!(patch.fallback, None, "{what}: patched");
+            assert!(patch.region.is_some(), "{what}: the edit changed pixels");
+        }
     }
 }
 
