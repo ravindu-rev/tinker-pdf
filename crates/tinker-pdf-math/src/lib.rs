@@ -13,16 +13,18 @@
 //!
 //! What is safe to keep from the platform is anything IEEE 754 requires to be
 //! correctly rounded: the four arithmetic operations, `sqrt`, and the
-//! rounding family. Those are identical everywhere by specification, so this
-//! crate does not reimplement them and code on a pixel path may use them
-//! freely. Everything here is built out of nothing else. That is what makes
-//! it deterministic — not the algorithms, which are ordinary range reduction
-//! and polynomial evaluation, but the fact that every step is an operation
-//! the standard pins exactly.
+//! rounding family. Those are identical everywhere by specification, so code
+//! on a pixel path may use them freely and this crate offers none of them.
+//! Everything here is built out of nothing else. That is what makes it
+//! deterministic — not the algorithms, which are ordinary range reduction and
+//! polynomial evaluation, but the fact that every step is an operation the
+//! standard pins exactly.
 //!
 //! The crate is `no_std` for that reason rather than for portability: without
 //! `std` linked, `x.sin()` does not compile inside these walls, so the rule
-//! is enforced by the compiler instead of by remembering it.
+//! is enforced by the compiler instead of by remembering it. `sqrt` does not
+//! either, so [`geo`], which needs it, has the crate's own, to the bit the
+//! platform's.
 //!
 //! One rule the compiler cannot enforce inside these walls is **no
 //! `mul_add`**: it may compile to a fused multiply-add on one target and a
@@ -44,6 +46,8 @@
 
 #[cfg(test)]
 extern crate std;
+
+pub mod geo;
 
 /// π/2, split so that the product with the quadrant count is exact.
 ///
@@ -683,6 +687,45 @@ fn abs(x: f64) -> f64 {
     f64::from_bits(x.to_bits() & !(1u64 << 63))
 }
 
+/// The square root of `x`, correctly rounded, as IEEE 754 has it.
+///
+/// `f64::sqrt` is the hardware's and the same everywhere, but only the
+/// standard library has it, which these walls keep out; so the root is taken
+/// in integers, one bit past a double's own, and rounded by that bit.
+fn sqrt(x: f64) -> f64 {
+    if x.is_nan() || x < 0.0 {
+        return f64::NAN;
+    }
+    if x == 0.0 || x.is_infinite() {
+        return x;
+    }
+    let bits = x.to_bits();
+    let mut mantissa = bits & ((1 << 52) - 1);
+    let mut exponent = (bits >> 52) as i32;
+    if exponent == 0 {
+        // A subnormal's leading bit, brought to where a normal's stands.
+        let short = mantissa.leading_zeros() as i32 - 11;
+        mantissa <<= short;
+        exponent = 1 - short;
+    } else {
+        mantissa |= 1 << 52;
+    }
+    // x is mantissa · 2^(exponent − 1075); with an even power of two over a
+    // number of 107 or 108 bits, the root has 54.
+    let mut power = exponent - 1075 - 54;
+    let mut wide = u128::from(mantissa) << 54;
+    if power & 1 != 0 {
+        wide <<= 1;
+        power -= 1;
+    }
+    let root = wide.isqrt() as u64;
+    // Half way is never met: the square of such a number is odd, and `wide`
+    // is not.
+    let rounded = (root >> 1) + (root & 1);
+    let scale = f64::from_bits(((power / 2 + 1 + 1023) as u64) << 52);
+    rounded as f64 * scale
+}
+
 fn is_negative(x: f64) -> bool {
     x.to_bits() >> 63 == 1
 }
@@ -1009,6 +1052,42 @@ mod tests {
 
     /// The point of the crate: the same input gives the same bits every time,
     /// with no dependence on anything outside these functions.
+    /// IEEE 754 asks for the nearest double, which the hardware gives, so
+    /// this is held to the bit: at every power of two there is, on either side
+    /// of each, among the subnormals, and at sixty-four mantissas of each
+    /// binade besides.
+    #[test]
+    fn square_roots_are_the_platforms_bit_for_bit() {
+        let holds = |x: f64| {
+            assert_eq!(super::sqrt(x).to_bits(), x.sqrt().to_bits(), "sqrt({x:e})");
+        };
+        let mut mantissa = 0x9e37_79b9_7f4a_7c15u64;
+        for exponent in 0..2047u64 {
+            let power = exponent << 52;
+            for bits in [power, power + 1, power + 2, (power + (1 << 52)) - 1] {
+                holds(f64::from_bits(bits));
+            }
+            for _ in 0..64 {
+                mantissa = mantissa.wrapping_mul(0xd134_2543_de82_ef95).wrapping_add(1);
+                holds(f64::from_bits(power | (mantissa >> 12)));
+            }
+        }
+        for shift in 0..52 {
+            for bits in [1u64 << shift, (1 << shift) | 1, (2 << shift) - 1] {
+                holds(f64::from_bits(bits));
+            }
+        }
+        for whole in 0..4096u32 {
+            holds(f64::from(whole) * f64::from(whole));
+        }
+        for edge in [0.0, -0.0, f64::MIN_POSITIVE, f64::MAX, f64::INFINITY] {
+            holds(edge);
+        }
+        for undefined in [-f64::MIN_POSITIVE, -1.0, f64::NEG_INFINITY, f64::NAN] {
+            assert!(super::sqrt(undefined).is_nan(), "sqrt({undefined:e})");
+        }
+    }
+
     #[test]
     fn results_are_reproducible_bit_for_bit() {
         for &x in &[0.1, 1.0, 2.5, -3.75, 12.0, 100.25] {

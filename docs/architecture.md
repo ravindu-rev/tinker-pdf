@@ -234,7 +234,7 @@ Convenient shortcuts between crates are how seams die.
 | `tinker-pdf-raster` | deterministic AA rasterizer | [rasterizer](features/rasterizer.md) | — (driven via `render_page`) |
 | `tinker-pdf-render` | the rasterizing `Device` | [rendering](features/rendering.md) | — (driven via `render_page`) |
 | `tinker-pdf-color` | colour spaces and functions | [rendering](features/rendering.md) | `icc_profile` |
-| `tinker-pdf-math` | pinned transcendentals, `no_std` | [determinism](features/determinism.md) | — |
+| `tinker-pdf-math` | pinned transcendentals, and the earth's datums and map projections worked out with them, `no_std` | [determinism](features/determinism.md), [design/geospatial.md](design/geospatial.md) | — |
 | `tinker-pdf-pool` | the engine's thread pool: `Parallelism`, `Executor`, index-ordered `map` and `waves`, serial on the caller where no thread starts | [design/parallelism.md](design/parallelism.md) | — (no untrusted input) |
 | `tinker-pdf-barcode` | barcode symbologies: the postal codes whose posts publish them freely, and the Reed-Solomon coding the symbologies share | [design/barcodes.md](design/barcodes.md) | — (no untrusted input) |
 | `tinker-pdf-zip` | ZIP reader | [cbz](features/cbz.md) | `zip_archive` |

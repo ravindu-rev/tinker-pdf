@@ -146,7 +146,6 @@ rows. Form JavaScript has its own tier, next.
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
 | AN-10b.2 | build | Coordinate-system text parsed: geographic and projected definitions in well-known text, with their datum, ellipsoid, units and projection parameters. | `crates/tinker-pdf-math/src/geo/wkt.rs` (new), `crates/tinker-pdf-math/src/lib.rs` | Unit tests: published definitions parse to their parameters; malformed text is a typed error. | AN-10b.1 |
-| AN-10b.3 | build | Ellipsoids and datums: geodetic to geocentric and back, and the seven-parameter transformation a definition states. | `crates/tinker-pdf-math/src/geo/datum.rs` (new) | Unit tests: the published worked numbers for each conversion are reproduced to their stated precision. | AN-10b.2 |
 | AN-10b.4 | build | Transverse Mercator forward and inverse. | `crates/tinker-pdf-math/src/geo/projections.rs` (new) | Unit tests: the published worked numbers are reproduced both ways. | AN-10b.3 |
 | AN-10b.5 | build | Lambert conformal conic (one and two standard parallels) and Albers equal-area. | `crates/tinker-pdf-math/src/geo/projections.rs` (new) | Unit tests: the published worked numbers are reproduced both ways. | AN-10b.4 |
 | AN-10b.6 | build | Mercator, polar stereographic and the rest the design lists. | `crates/tinker-pdf-math/src/geo/projections.rs` (new) | Unit tests: the published worked numbers are reproduced both ways for each projection. | AN-10b.4 |
