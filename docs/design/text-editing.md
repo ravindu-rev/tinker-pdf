@@ -1,0 +1,355 @@
+# Text editing
+
+An edit to a page object ([page-objects](page-objects.md)) shows other text in
+the place of one run, and what follows it stays where it was however long the
+new text is. This design edits a **paragraph** (ROADMAP row ED-02): the lines a
+page shows are read as one text, a caller says what the text is to be, and what
+changed is set again in the paragraph's own fonts, broken into lines inside the
+paragraph's own box, aligned as it was, and written back where the old text
+stood. What did not change keeps its glyphs, and where it does not move its
+bytes; the structure tree goes on claiming the words it claimed.
+
+Everything here stands on what other rows built: the page's objects, their
+spans, their writer and their splice (ED-01), a text set in a run's style with
+the faces that show what its font lacks (ED-03), the subset extended by glyphs
+of its source (FT-11), the page's lines grouped into blocks (FT-30), the shaper
+and the bidi algorithm, and the layout crate's line breaking. There is no second
+one of any of these.
+
+## Scope
+
+- **Reading paragraphs**: what an element of the structure tree claims (ED-02.2),
+  or on a page no tree claims the lines the region segmentation groups
+  (ED-02.3), with the text, the lines, the runs, the fonts, the `/MCID`s and the
+  `/ActualText`s; and its box, its leading, its word spacing and its alignment
+  (ED-02.4).
+- **New text in the paragraph's font**: shaped, shown by the codes the font has
+  or is given (ED-02.5), out of a subset extended from its source where it lacks
+  a glyph (ED-02.6), and in another face where it can be shown no other way
+  (ED-02.7).
+- **Reflow** inside the box, justified where the paragraph is (ED-02.8,
+  ED-02.9), written back so that the marked content and the structure hold
+  (ED-02.10).
+- **Every direction**: left to right, right to left and the two mixed
+  (ED-02.11), and down a column (ED-02.12).
+- **Refusal** of what does not fit, with nothing changed (ED-02.13).
+- The surface, the fuzz target, the speed row and the fingerprint (ED-02.14 to
+  ED-02.16).
+
+## Non-goals
+
+- **What is drawn beside the text**: an underline, a highlight, a picture in a
+  line, a rule of a formula, the rectangle of a link's annotation. None of it is
+  text, nothing in the file says that it belongs to the words over it, and it
+  stays where it is. `Edit::Matrix` and `Edit::Remove` move it and take it off.
+- **Text flowing between boxes.** A paragraph that goes on in another column or on
+  another page is a paragraph in each: what one takes on or gives up never moves a
+  line of the other.
+- **Another setting.** The font, the size, the colour, the leading and the
+  alignment are read and kept. A run's font and colour are ED-01's edits.
+- **Hyphenation.** A line breaks inside a word where the text has a soft hyphen or
+  a hyphen, and nowhere else. A dictionary would hyphenate a document that its
+  producer did not.
+- **The bindings.** The surface is of values, so it crosses
+  ([bindings-write](bindings-write.md)); the projections are SU-12.54's.
+
+## Design
+
+### What a paragraph is
+
+A paragraph is a text whose lines one box holds. It is found in one of two ways,
+and is the same thing afterwards.
+
+**On a page a structure tree claims**, it is what one element claims of the text
+one stream draws: the page's own content or, by an `/MCR` whose `/Stm` names it, a
+form's (14.7.4.2). The element is a `P` or any other that holds text of its own: a
+heading, a list item's label or body, a table's cell, a caption. Its text is what it
+claims itself and what the elements inside it that stand in a line of it claim
+(14.8.4.4: `Span`, `Quote`, `Link`, `Reference`, `Code`, `Em`, `Strong` and their
+like, and whatever else a paragraph or a heading holds), in the order of the tree. A
+note, a figure, a formula and a form field inside it are apart from its lines, and
+their text is a paragraph of their own.
+
+**Where no element claims the text**, the lines are the blocks of the region
+segmentation ([reading-order](reading-order.md)): a column is a region, so no block
+spans two, and a wide space or another size begins another block. A block is divided
+again where its lines are not one paragraph's: after a line that ends short of what
+the next one's first word needs, and before one that is indented as the first of a
+paragraph is. So is the text of an element that only groups others, a `Sect` or a
+`Div`. A page may have both, some of its text tagged and some not.
+
+Either way the glyphs of the runs are put on **lines** by where they are drawn. A line
+is what stands along one baseline, by the rule a placeholder is looked for by: `Ts`
+moves no baseline, half an em off it is still on it, and a glyph drawn over another
+is on another line. Runs drawn out of order, or a line drawn in several pieces, come
+to the same lines. Lines follow one another from the top of the text down, a column
+of vertical text from right to left.
+
+**One box.** Lines whose baselines turn from one another, or a line that begins back
+above the one before it and beside it, are of another box: a `P` that runs from the
+foot of one column to the head of the next is two paragraphs.
+
+A run belongs to a paragraph by its glyphs and not whole, since one `TJ` may show
+the cells of two columns. What another paragraph or nothing claims of it stays.
+
+### What it reads as
+
+A line reads as extraction reads it (ruling 14): its glyphs as they stand, marks with
+their letters, in the logical order the bidi algorithm gives the drawn line, with a
+space where the glyphs stand apart as far as extraction has a space from. Glyphs in a
+sequence that states a text (14.9.4) read one by one where they say as much
+themselves, and are one unit with that text where they do not.
+
+Lines are joined into the paragraph's text by what a break between them stood for:
+
+| The line ends | and the next begins | the two are joined by |
+| --- | --- | --- |
+| in white space | with anything | one space |
+| in a soft hyphen | with anything | nothing, the soft hyphen staying in the text |
+| in a hyphen after a letter | with a small letter | nothing, a soft hyphen in the hyphen's place |
+| where a line may break without a space (UAX #14) | so | nothing |
+| otherwise | | a space |
+
+The hyphen rule is extraction's, `hyphen_join`. A soft hyphen in the text is drawn
+only where a line ends in it, so a text handed back unchanged breaks where it broke.
+
+### Its box, its leading and its alignment
+
+All of it is measured in the paragraph's own frame: along the baseline, and across it
+from line to line, so a turned paragraph and a column read as any other.
+
+- The **box** goes from the least place a line begins to the greatest one ends, and
+  from an em box above the first baseline to one below the last: 0.8 of an em over
+  the baseline and 0.2 under it, as extraction has a glyph's.
+- The **leading** is the usual step from one baseline to the next: the middle one of
+  the steps. A line alone has none of its own and is given 1.2 of an em.
+- The **word spacing** is the gap between words that no line stretched: that of the
+  last line of a justified paragraph, or the least gap where there is none there.
+- The **alignment** is read from the edges, which are flush within a quarter of an em,
+  as extraction's block alignment has it. Both edges of every line but the last are
+  flush, and the last begins with them: **justified**, unless every line has the gaps
+  of the last, which is a line that happened to fill its measure. The middles are
+  flush and the edges are not: **centred**. The right edges are flush and the left are
+  not: **right**. All else is **left**, its first line's start apart from the others'
+  being an indent. A line alone is left. Of a paragraph that reads from right to left
+  the sides change places.
+
+### What an edit changes
+
+A caller gives the paragraph's whole text as it is to be, a line feed in it being a
+line that ends there. What differs is found word by word. A word is what stands
+between two places a line may break, the white space after it apart. The words both
+texts begin with and end in are the same; between those, the words that stand once in
+each text and in the same order; and so on between those. It costs what the texts are
+long, and no text costs the product of the two.
+
+- **A word that is the same keeps its glyphs**, their codes and what stood between
+  them, whatever they read as: a ligature stays one, a letter shown by a code of its
+  own keeps it, a kern is kept.
+- **A word that is not is set anew**, whole, since letters join and kern across all
+  of it. Each of its characters has the style of the character it stands for, by what
+  the two begin and end alike with; what stands for nothing has the style of what it
+  is put in the place of, or else of the character before it, or at the very beginning
+  after it.
+- **A style is a run**: its font, its size, its spacing, its colour, its layer and its
+  marked content all at once. No style is made that the paragraph has none of.
+
+### The font a word is set in
+
+A word is set by ED-03's chain ([page-objects](page-objects.md), "A character the
+run's font lacks") with one more way to show text in the run's own font before any
+other face is asked: **by its glyphs**, and not only by the codes something in the
+file says a character of.
+
+The font's **program** has the glyphs. What says which of them a text is drawn by is
+a face with the program's glyph numbers: the program itself, where it has kept the
+tables that say so, or a **full face** the caller hands over that it was cut from.
+Which face that is is proven and never guessed: `extend_subset`'s source test holds
+the two to be one face, glyph by glyph ([subsetting](subsetting.md), "Extension").
+The shaper then has what it needs, so letters join, conjuncts form, marks stand where
+the face puts them and pairs are kerned. A ligature the program lacks where it has the
+letters is not asked for.
+
+**A glyph is shown by a code of the font.** One that has a code keeps it: the code that
+shows it already, or in a composite font whose codes are its CIDs the CID of the glyph
+(9.7.4.2). One that has none is given one (ED-02.6):
+
+| The font | A glyph with no code is given |
+| --- | --- |
+| composite, its CMap `Identity-H` or `Identity-V` | its CID, with the width of it in `/W` and what it stands for in `/ToUnicode` |
+| simple, with an encoding by names | the first code that shows nothing, with the glyph's name in `/Differences`, its width in `/Widths` and what it stands for in `/ToUnicode` |
+| any other | none: the next face is asked |
+
+**A glyph the program lacks is taken from the full face**, and the program written again
+with it: `subset::extend`, which keeps every glyph the subset had and adds exactly the
+ones asked for and what those are composed of, under a new subset tag. All that a list
+of edits asks of a font is asked for at once, and it is worked out whole before
+anything is written. Where the caller hands over no face the program was cut from,
+where the source test fails, or where the licence of the face forbids it to be embedded
+or to be cut (OS/2 `fsType`), the program stays as it is and the next face is asked.
+
+**What is missing is told.** `PageObjects::shaped` answers for a paragraph and a text
+the glyphs its fonts show it by, and exactly the characters they do not, so a host can
+ask for the face before it edits.
+
+**Other faces** follow as ED-03 has them: those handed over, the stand-in of the
+build, its fallback faces by script, and a font of names. What is shown so is its own
+run, in a font of its own, and is named by a `FaceWarning`.
+
+### The lines
+
+**Where a line ends is the layout crate's.** The paragraph is one block as wide as the
+box, white space kept, each word a run of text whose width is known already; `layout`
+breaks it by UAX #14, hangs the white space at a line's end, and keeps room for a hyphen
+at a soft one. A word too wide for the box is not broken: it does not fit.
+
+**Only what the edit reaches is broken again.** Lines before the first word changed
+stay, but for the one before it where that word begins its line, since the word may
+now fit there. Breaking goes on until a line begins with a word that an old line began
+with and every word from there on is the same: the lines from there on are the old ones,
+and are moved by whole lines where there are more or fewer of them than there were.
+
+**Where a line stands.** The first keeps its baseline. A line stands on the baseline of
+the old line of its number, and past the last of those a leading below the one before
+it. Along it, the line begins at the box's start after the first line's indent, ends at
+its end, or has its middle at the middle of it, as the paragraph is aligned; trailing
+white space is outside of it, as every reader has it.
+
+**A justified line is filled by its word spaces** (ED-02.9): each is the paragraph's word
+spacing and an equal share of what is left of the box. A line with no space in it, as a
+line of Chinese has none, shares it between the characters it could break between. The
+last line, and one that ends at a line feed, is set as the last line of the paragraph
+was: at the start, and stretched only where that was.
+
+**What fits.** The box is the paragraph's own, so a text that needs another line does not
+fit unless its last line has room. A caller that knows of more room gives an area, and
+the lines may go as far as that. A text that does not fit is refused, by
+`EditError::Overflow`, which has the text of each line that stands outside, and a word
+wider than the box is such a line. Nothing is written then (ED-02.13).
+
+### Writing it back
+
+**Each word is shown where its run is in the stream**, wherever its line stands on the
+page. What a run sets of colour, font, layer and marked content is in force there and
+nowhere else, and the order of a stream is the order of its structure (14.8.2.3), so
+text that stays with its run stays with its element and in its order. A `Tm` takes the
+pen to the place, by the run's own scale and slant and a translation that the inverse
+of the CTM gives; the words of one line that one run shows are one `TJ` as far as they
+go on.
+
+- A run no word of which changes or moves is not written.
+- A run of which something else shows a part has the paragraph's glyphs cut out of it,
+  as a placeholder is, and what is left of it stays to the bit where it was.
+- What reads the text matrix or the line matrix after a run that was written has them
+  put back, by ED-01's rule.
+- A run with nothing left to show is taken off. The sequence it stood in stays, empty,
+  as ED-01 has it.
+- A place that the clip in force at a run would cut the text at is refused, since no
+  operator enlarges a clip (8.5.4).
+- A form is written as ED-01 has an edit inside a form: in place where nothing else
+  draws it, and in a copy otherwise.
+
+### What states the text
+
+- **A sequence that states a text** (`/ActualText`, 14.9.4) states what is shown in it
+  now, where the edit changed that. One that goes on being right stays as it is.
+- **An element that states a text** — the paragraph's, one inside it, or one around it —
+  is what a reader takes in place of the content, so an edit that left it would not
+  be read. Where what it states is the old text of what it holds, it states the new
+  one. Where it is something else, no longer said of what is there, it states nothing.
+- **What an abbreviation stands for** (`/E`, 14.9.5) goes with the text it was of, where
+  that changed: it would be spoken in place of the new one.
+- A description (`/Alt`, 14.9.3) is of the thing and not of its words, and stays.
+
+A placeholder and a run given other text change the same sequences and elements, so
+they do the same.
+
+### The directions
+
+| Text | Its lines | Its order | Its alignment |
+| --- | --- | --- | --- |
+| Left to right | from the top down | the bidi algorithm's, over the whole paragraph, then line by line (UAX #9 L1, L2) | begins at the left |
+| Right to left, and mixed | from the top down | the same, of a paragraph that goes from right to left; a number and a Latin word keep their own order inside it | begins at the right |
+| Down a column (`Identity-V` and its like, 9.7.4.3) | from right to left | as it reads: a column goes down whatever it holds | begins at the top |
+
+The paragraph's direction is the old text's, so an edit that leaves a line with
+nothing but a number in it does not turn it. Levels are of the paragraph and
+not of a line: a line that begins with a Latin word is not a line of a Latin paragraph.
+Letters join within a word, and are shaped by the paragraph's text around them.
+
+### The surface
+
+```text
+PageObjects::paragraphs() -> &[Paragraph]
+PageObjects::shaped(paragraph, text, faces) -> Shaped { glyphs, missing }
+edit_paragraphs(editor, page, &[ParagraphEdit], faces) -> Result<ParagraphsEdited, EditError>
+```
+
+A `ParagraphEdit` names the paragraph by its index among the page's, or by a text it
+holds, which one paragraph and no other has to hold. It has the new text, and an area
+where the caller gives one. The faces are those a placeholder's value is shown in. The
+answer has what was written and the warnings; an error has nothing written. All of it
+is of values, so it crosses.
+
+### The caps and the counted work
+
+A paragraph costs what its glyphs and its texts are long: glyphs are put on lines by
+sorting, the words are compared by sorting, and the layout crate's own `Limits` bound
+what it breaks. Nothing here has a cap of its own beside ED-01's; a paragraph past the
+layout crate's limits is refused as `TooLarge`. Reading paragraphs and editing them
+count into the reader's tally. The arithmetic is IEEE 754's four operations (ruling
+4), so an edited paragraph is the same bytes on every target.
+
+## Milestones
+
+1. **ED-02.2, tagged paragraphs.** `a_tagged_paragraph_is_read_with_its_lines`:
+   paragraphs the builder tagged `P` read back with the lines, the runs and the
+   `/MCID`s it wrote.
+2. **ED-02.4, box and alignment.** `box_and_alignment_are_read`: for a paragraph of
+   each alignment the box, the leading and the alignment are what the test works out
+   of what it had the builder draw.
+3. **ED-02.3, untagged paragraphs.** `an_untagged_paragraph_is_grouped`: pages of
+   several paragraphs and of two columns group into the paragraphs drawn, none across
+   a column.
+4. **ED-02.5, shaping.** `new_text_is_shaped_with_the_subset`: Latin, Arabic and
+   Devanagari come to the glyphs the test expects where the subset holds them, and to
+   exactly the characters missing where it does not.
+5. **ED-02.6, extension.** `the_subset_gains_exactly_the_new_glyphs`: an edit that
+   needs three glyphs leaves the old ones and those three in the program, by count and
+   by number, and the page draws and reads the new text.
+6. **ED-02.7, fallback.** `missing_glyphs_fall_back`: characters no face handed over
+   has read back in both builds, their runs named by a warning.
+7. **ED-02.8, reflow.** `a_reflowed_paragraph_stays_in_its_box`: longer and shorter
+   texts break into lines whose ink is inside the box, at the places the test works
+   out for each alignment.
+8. **ED-02.9, justification.** `justified_lines_fill_the_box`: every line but the last
+   ends at the edge of the box, and the last is as the last was.
+9. **ED-02.10, write-back.** `an_edited_paragraph_keeps_its_structure`: the paragraph
+   and its element read as the new text, and every other element as it did.
+10. **ED-02.11, right to left.** `right_to_left_paragraphs_edit`: Arabic and Hebrew
+    with numbers and Latin in them read in logical order as the new text and are drawn
+    inside the box, in both builds.
+11. **ED-02.12, vertical.** `vertical_paragraphs_edit`: a Japanese paragraph set down
+    columns reads as the new text and is drawn inside its box.
+12. **ED-02.13, overflow.** `overflow_is_refused_and_changes_nothing`: a text too long
+    is refused by the lines that do not fit, and the page saved is byte for byte the
+    one that was opened.
+13. **ED-02.14, the surface.** The facade's tests reach every path — tagged, untagged,
+    extended, fallback, overflow — by its public functions, by index and by text.
+14. **ED-02.15, the fuzz target.** `cargo xtask fuzz` with `paragraph_edit`: arbitrary
+    content over fixed resources, an edit, and the result read again.
+15. **ED-02.16, speed and determinism.** The write group's operation, one paragraph
+    edited on each of 100 pages, and
+    `an_edited_paragraph_is_the_same_bytes_on_every_target`.
+
+## Risks
+
+| Risk | Mitigation |
+| --- | --- |
+| A producer's lines are not one paragraph, and what is read as one is two | Where the text is tagged, the tree says; where it is not, the segmentation's rules divide it, and a caller sees the text it edits before it does |
+| Breaking lines greedily changes breaks a producer chose over the whole paragraph | Only the lines the edit reaches are broken again, and breaking stops where the old lines go on |
+| A word set anew stands beside one kept, and the two are spaced otherwise | Kept words keep what stood between them, new ones have the shaper's advances and the run's spacing, and a justified line has all of its spaces alike |
+| The program is not the face the caller believes it is | The source test compares the two glyph by glyph; where it fails nothing is extended, and the word is shown in another face, which is told |
+| An extended program changes what another font of the document draws | Every font that names the program goes on drawing the glyphs it did: extension only adds, and codes are given only where they showed nothing |
+| Text moves out from under a clip, or into a hidden layer | A word stays with the state of its run, layer and clip among it, and one its clip would cut is refused |
+| A hostile page asks for the square of its size | Lines and words are found by sorting, each caller's list is planned once, and the layout crate's limits hold what is broken |

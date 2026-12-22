@@ -40,7 +40,8 @@ by operator.
 - **Reflow, shaping with the page's own fonts and subset extension.** A run given
   new text keeps its place and its font's glyphs, a character the font cannot draw
   is refused, and a value shown in the place of a text has one line.
-  [ROADMAP](../ROADMAP.md) ED-02, whose `text-editing.md` builds on this document.
+  [ROADMAP](../ROADMAP.md) ED-02, whose [design](text-editing.md) builds on this
+  document.
 - **Cleaning** a stream: ED-04, a filter as the design below has them.
 - **Another document's objects.** An object is copied between pages of one
   document; one from another needs its resources grafted, through a
