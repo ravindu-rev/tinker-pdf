@@ -2162,11 +2162,14 @@ page's displayed size. Pixel dimensions round *outward* — a page never loses
 its last row or column; A4 at 150 dpi is 1240×1755. A page whose area would
 exceed `MAX_PAGE_PIXELS` (67.1 Mpx) renders whole at a smaller scale and
 says so, because a complete page at lower resolution beats a fragment.
-Annotation appearance streams draw over the content when asked (12.5.5). One
-whose annotation has a `/BM` other than `Normal` (ISO 32000-2, read whatever
-version the document declares) is painted as one transparency group in that blend
-mode, over the page and the annotations before it, isolated or knocking out where
-its form's `/Group` says so (`annots.rs`'s `Appearance::interpret`).
+Annotation appearance streams draw over the content when asked (12.5.5), each as
+the transparency group it is: isolated or a knockout group where its form's
+`/Group` says so, and in the blend mode its annotation's `/BM` names (ISO 32000-2,
+read whatever version the document declares), over the page and the annotations
+before it (`annots.rs`'s `Appearance::interpret`). One that is neither and has no
+mode but `Normal` is its elements, painted one by one. An appearance whose own
+stream selects `Multiply`, as a highlight's does, covers the text it marks where its
+`/Group` is isolated: inside that group there is no page to multiply with.
 `Page::pixel_size` returns that size without rendering, because a caller who
 tiles has to compute a lattice against the same three rules the renderer
 applies — outward rounding, a non-finite or non-positive scale read as 1.0,
@@ -3239,7 +3242,8 @@ the cap, so it lowers the ceiling and cannot raise it). `SvgWarning` is
 `Rasterised::{Shading, TilingPattern, PatternedStroke}` and the shading's or
 pattern's resource name, `SoftMaskRefused { group }` with the mask group's
 `ObjRef`, `BlendModeRefused { mode }`, `KnockoutRefused { form }` with the
-group form's resource name, `Truncated { limit }` and
+group form's resource name, `AppearanceKnockoutRefused { annotation }` with the
+annotation's index, `Truncated { limit }` and
 `Render(RenderWarning)` — each naming what it touched (ruling 10), except
 the blend mode, whose `ExtGState` no device is told: the interpreter hands
 every device the state a `gs` made, never the `gs`.
@@ -3732,7 +3736,7 @@ walk as it stops a replay, and a host may stop stepping and drop the render
 | A 3D annotation whose artwork was to be drawn and is not: no stream, one that cannot be read, a format that is not read, no scene in the stream, or a picture with more pixels a side, more memory or more work than one is allowed | `RenderWarning::UndrawnArtwork { annotation, reason }`, once a render for each annotation, `reason` `NoStream`, `UnreadableStream`, `Prc`, `UnknownFormat`, `NotAScene`, `TooLarge` or `TooLong` | The normal appearance is drawn in its place, and nothing where there is none: a poster picture looks like the artwork, so the caller is told it is not (ruling 10) (`an_artwork_says_what_became_of_it`) | [design/3d.md](../design/3d.md) |
 | A 3D annotation's artwork drawn without something it has: a model whose data are broken, a texture that cannot be had, nodes in more places than are followed, a pixel with more see-through faces than there is room for, a form over a perspective view, a view not read whole | `RenderWarning::IncompleteArtwork { annotation, reason }`, once a render for each annotation and reason, `reason` `LostModel`, `BareTexture`, `TooManyPlaces`, `CrowdedPixel`, `PerspectiveOverlay` or `UnreadView` | What can be drawn is drawn (ruling 2) and what is missing is said (ruling 10). The form over a perspective view is permanent: it lies in the plane the camera stands in, which has no place on such a picture (`a_view_has_its_form_over_it`) | [design/3d.md](../design/3d.md) |
 | A markup annotation made for a view of a 3D annotation whose artwork is no longer the one the markup was made for, by the checksum it has of that (13.6.6, `/MD5`) | `RenderWarning::ChangedArtwork { annotation }`, once a render for each annotation | The markup is drawn, and what it points at may be gone: Table 313 has a reader warn of it (`a_markup_knows_the_artwork_it_was_made_for`) | [design/3d.md](../design/3d.md) |
-| A soft mask, a blend mode other than `Normal`, or a knockout group, on a page written as SVG | `SvgWarning::SoftMaskRefused { group }`, `BlendModeRefused { mode }`, `KnockoutRefused { form }` | SVG 1.1 says the first two only with `<mask>` and `<filter>`'s `feBlend`, and the third not at all; the writer emits neither element — `tinker-pdf-svg` refuses `<filter>` — so what was masked is drawn unmasked, the blend as `Normal`, the group as an ordinary one | [design/svg.md](../design/svg.md) |
+| A soft mask, a blend mode other than `Normal`, or a knockout group, on a page written as SVG | `SvgWarning::SoftMaskRefused { group }`, `BlendModeRefused { mode }`, `KnockoutRefused { form }`, `AppearanceKnockoutRefused { annotation }` | SVG 1.1 says the first two only with `<mask>` and `<filter>`'s `feBlend`, and the third not at all; the writer emits neither element — `tinker-pdf-svg` refuses `<filter>` — so what was masked is drawn unmasked, the blend as `Normal`, the group as an ordinary one | [design/svg.md](../design/svg.md) |
 | A shading no SVG gradient states exactly, a tiling pattern or a patterned stroke, on a page written as SVG | `SvgWarning::Rasterised { what, name }` | Drawn through the renderer at `SvgOptions::raster_scale` and embedded as pixels: a fallback rather than a refusal, named because the file is not vectors there. A `<pattern>` would be exact for a tiling pattern; the writer does not emit one | — |
 | A page whose recording would hold more than `MAX_DISPLAY_LIST_BYTES` (64 MiB) | `DisplayList::is_retained()` is false | Not a warning, because nothing is drawn differently: the list keeps no calls and every render and SVG is a direct one, the same output at a direct render's cost. A fan of forms makes a short file record without bound, which a direct render's one canvas never does | `bounds_ledger.rs` |
 | A page whose SVG would pass `MAX_SVG_BYTES` (256 MiB) of elements, or the smaller `SvgOptions::max_bytes` | `SvgWarning::Truncated { limit }` | Markup grows with what the page does rather than with what the file holds, so it has a budget a render's one canvas does not need; what fits is written, the document is well-formed and ends there, and the replay stops | `bounds_ledger.rs` |
@@ -3968,8 +3972,13 @@ walk as it stops a replay, and a host may stop stepping and drop the render
   formulas over an isolated group and one that is not, and where `/NoZoom` places
   it, and holds every way a page is drawn to the same pixels: on threads, in steps,
   in bands, from a display list and from a command stream;
-  `a_blend_mode_is_read_in_every_version` holds it across versions, and
-  `an_annotations_blend_mode_reaches_every_reading_of_its_page` to what the SVG
+  `an_appearance_is_painted_as_the_group_its_form_says_it_is` does the same for
+  isolated and knockout groups, with a mode and without, over colours worked out
+  by hand; `an_appearance_that_is_no_group_of_its_own_is_its_elements` and
+  `the_looks_this_engine_makes_are_their_elements` hold the rest to their operators
+  painted on the page, byte for byte; `a_blend_mode_is_read_in_every_version` holds
+  the mode across versions, and
+  `the_group_an_appearance_is_reaches_every_reading_of_its_page` both to what the SVG
   writer refuses, vector data's scopes, the analysis and an annotation alone.
 - 3D annotations: `three_d_pages.rs`'s `views_draw_into_the_page` holds a page's
   pixels in an annotation's rectangle to the scene drawn by itself;

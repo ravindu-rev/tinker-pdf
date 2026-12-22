@@ -11,12 +11,17 @@
 //! in the file by a little, which is the kind of bug that survives review
 //! because each individual page still looks plausible.
 //!
-//! # The mode it is painted in
+//! # The group it is, and the mode it is painted in
 //!
 //! The appearance is one transparency group, composited with the page and the
-//! annotations painted before it, and the annotation's `/BM`, an entry of ISO
-//! 32000-2, is the blend mode it is composited in. It is read whatever version the
-//! document declares. This rests on the PDF Association's errata to 32000-2
+//! annotations painted before it. 12.5.5: "If the appearance's stream dictionary does
+//! not contain a Group entry, it shall be treated as a non-isolated, non-knockout
+//! transparency group. Otherwise, the isolated and knockout values specified in the
+//! group dictionary (see 11.6.6) shall be used."
+//!
+//! The annotation's `/BM`, an entry of ISO 32000-2, is the blend mode the group is
+//! composited in. It is read whatever version the document declares. This rests on the
+//! PDF Association's errata to 32000-2
 //! (`github.com/pdf-association/pdf-issues` at `d9b2519`,
 //! `docs/32000-2-2020/clause12.md`): under 12.5.2, issues 23 and 34, which ISO has
 //! approved, take `BM` out of the entries a reader ignores when it renders an
@@ -39,7 +44,7 @@ use crate::annotations::{AnnotationFlags, AnnotationKind};
 use crate::copies::followed;
 use crate::fonts::Faces;
 use crate::render_part::NotDrawn;
-use crate::resources::{Operation, PageResources};
+use crate::resources::{GroupAttributes, Operation, PageResources};
 use crate::three_d::on_page::{is_3d, Artworks, Markup, Normal, OnPage, Scenes, Sitting};
 use crate::three_d::ArtworkRendering;
 use crate::{RenderOptions, Usage};
@@ -735,7 +740,7 @@ fn bounds_through(matrix: &Matrix, rect: Rect) -> (f64, f64, f64, f64) {
 /// `/BBox` clip in front, where 12.5.5's fit puts it, the resources it resolves
 /// names in, the `/Rect` it was fitted onto, whether 12.5.3's `/NoZoom`
 /// and `/NoRotate` place it at render time ([`Placement`]), and how it is painted
-/// where its dictionary has a blend mode for it.
+/// where it is not its elements painted one by one.
 ///
 /// Split out of `draw_one` so that the page and `Page::render_annotation`
 /// draw an annotation with one piece of code: the page ignores why a
@@ -749,11 +754,10 @@ pub(crate) struct Appearance {
     no_rotate: bool,
     /// Whether it has a `/BBox`, so that nothing it draws is outside `rect`.
     bounded: bool,
-    /// ISO 32000-2 12.5.5: "The transparency group shall be composited with a
-    /// backdrop consisting of the page content along with any previously painted
-    /// annotations, using the value of the BM entry in the annotation dictionary".
-    /// `None` for `Normal`, in which the group's elements painted one by one are the
-    /// group, and the box that clips them is in front of the content.
+    /// How the group it is (12.5.5) is painted. `None` for one that is neither
+    /// isolated nor a knockout group and is painted in `Normal`: its elements painted
+    /// one by one are the group, and the box that clips them is in front of the
+    /// content.
     composited: Option<Composited>,
     /// The appearance stream's own reference, packed `num << 16 | gen` as a
     /// form's identity is ([`tinker_pdf_content::Form::stream`]): the stream
@@ -763,7 +767,7 @@ pub(crate) struct Appearance {
 
 /// How an appearance is painted that is painted as one object.
 struct Composited {
-    /// The annotation's `/BM`, which is not `Normal`.
+    /// The annotation's `/BM`, `Normal` where it has none.
     blend: BlendMode,
     /// The form's `/BBox`, which clips it (8.10.2).
     bbox: Option<[f64; 4]>,
@@ -936,8 +940,9 @@ pub(crate) fn prepare(
     })
 }
 
-/// How the appearance `form` of `annotation` is painted where that is in a blend mode
-/// other than `Normal`: as one group, inside `bbox`.
+/// How the appearance `form` of `annotation` is painted where it is as one group,
+/// inside `bbox`: where the annotation's `/BM` is a blend mode other than `Normal`,
+/// and where the form's `/Group` says it is isolated or a knockout group.
 fn composited(
     doc: &CosDocument,
     annotation: &Dict,
@@ -945,7 +950,9 @@ fn composited(
     bbox: Option<Rect>,
 ) -> Option<Composited> {
     let blend = blend_of(doc, annotation);
-    (blend != BlendMode::Normal).then(|| Composited {
+    let apart = blend != BlendMode::Normal
+        || GroupAttributes::of(doc, form).is_some_and(|group| group.isolated || group.knockout);
+    apart.then(|| Composited {
         blend,
         bbox: bbox.map(|bbox| [bbox.x0, bbox.y0, bbox.x1, bbox.y1]),
         form: form.clone(),

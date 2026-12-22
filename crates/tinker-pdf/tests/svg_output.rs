@@ -1233,6 +1233,59 @@ fn what_svg_cannot_say_is_named() {
     );
 }
 
+/// **A knockout group that is an annotation's appearance is named by its annotation**
+/// (12.5.5), which no resource name invokes, and a form its appearance paints by the
+/// name that does: from the page's list, one recorded for a usage, which is written the
+/// direct way, and where `/NoZoom` keeps the appearance to be placed.
+#[test]
+fn a_knockout_appearance_is_named_by_its_annotation() {
+    for flags in [4, 12] {
+        let objects = [
+            "<< /Type /Annot /Subtype /Square /Rect [10 10 50 50] /F 4 /AP << /N 7 0 R >> >>"
+                .to_string(),
+            format!(
+                "<< /Type /Annot /Subtype /Square /Rect [60 10 90 50] /F {flags} \
+                 /AP << /N 8 0 R >> >>"
+            ),
+            stream(
+                "/Type /XObject /Subtype /Form /BBox [0 0 40 40] \
+                 /Group << /S /Transparency /I true >>",
+                "1 0 0 rg 0 0 40 40 re f",
+            ),
+            stream(
+                "/Type /XObject /Subtype /Form /BBox [0 0 40 40] \
+                 /Group << /S /Transparency /K true >> /Resources << /XObject << /In 9 0 R >> >>",
+                "0 1 0 rg 0 0 40 40 re f /In Do",
+            ),
+            stream(
+                "/Type /XObject /Subtype /Form /BBox [0 0 40 40] \
+                 /Group << /S /Transparency /K true >>",
+                "0 0 1 rg 10 10 20 20 re f",
+            ),
+        ];
+        let file = pdf("", 100, 60, "<< >> /Annots [5 0 R 6 0 R]", &objects);
+        let document = Document::open(file).expect("it opens");
+        let page = document.page(0).expect("a page");
+        let options = SvgOptions::default();
+        for svg in [
+            page.to_svg(&options),
+            page.display_list_for(Some(tinker_pdf::Usage::View))
+                .to_svg(&options),
+        ] {
+            assert_eq!(
+                svg.warnings,
+                [
+                    SvgWarning::AppearanceKnockoutRefused { annotation: 1 },
+                    SvgWarning::KnockoutRefused {
+                        form: "In".to_string()
+                    },
+                ],
+                "/F {flags}"
+            );
+        }
+    }
+}
+
 /// A page's SVG is the same bytes every time, and the same whether the page
 /// is written directly or from a display list recorded earlier.
 #[test]

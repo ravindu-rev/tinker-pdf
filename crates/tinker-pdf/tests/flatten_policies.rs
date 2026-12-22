@@ -99,8 +99,8 @@ fn a_flattened_page_draws_what_it_drew() {
 /// is. Annotations share an appearance that paints past its box and over itself, at
 /// rectangles that lie over one another, fitted as they are and turned and scaled: two
 /// in one mode, one in another, and after them one with none and one with `Normal`'s
-/// other name. Those two are painted an object at a time, which a group that is neither
-/// isolated nor knocking out comes to but for how it rounds.
+/// other name. Those two are painted an object at a time where the group is neither
+/// isolated nor a knockout group, which it comes to but for how it rounds.
 #[test]
 fn a_flattened_annotation_keeps_its_blend_mode() {
     const ANNOTATIONS: [(&str, &str); 5] = [
@@ -116,8 +116,8 @@ fn a_flattened_annotation_keeps_its_blend_mode() {
         ("", 5, 2, 0),
         ("/Group << /S /Transparency >>", 3, 1, 0),
         ("/Group << /S /Transparency >>", 5, 1, 2),
-        ("/Group << /S /Transparency /I true >>", 3, 1, 0),
-        ("/Group << /S /Transparency /K true >>", 3, 1, 0),
+        ("/Group << /S /Transparency /I true >>", 5, 1, 0),
+        ("/Group << /S /Transparency /K true >>", 5, 1, 0),
     ];
     for (group, count, forms, levels) in kinds {
         for matrix in ["", "/Matrix [0 2 -2 0 3 1]"] {

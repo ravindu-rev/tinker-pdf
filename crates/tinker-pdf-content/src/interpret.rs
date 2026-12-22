@@ -1518,8 +1518,8 @@ pub fn interpret_stream<D: Device, F: FontSource>(
 }
 
 /// How what a stream draws is painted as one object, a transparency group (11.6.6):
-/// an annotation's appearance, in the blend mode its dictionary gives (ISO 32000-2
-/// 12.5.5).
+/// an annotation's appearance, the group its form's `/Group` makes it, in the blend
+/// mode the annotation's dictionary gives (ISO 32000-2 12.5.5).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Composition {
     /// The group the stream is.

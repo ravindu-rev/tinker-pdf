@@ -106,7 +106,9 @@
 //! - a **blend mode** other than `Normal` needs `<filter>`'s `feBlend`; the
 //!   element is drawn with the normal one — [`SvgWarning::BlendModeRefused`];
 //! - a **knockout group** has no SVG spelling at all; it is drawn as an
-//!   ordinary group — [`SvgWarning::KnockoutRefused`];
+//!   ordinary group — [`SvgWarning::KnockoutRefused`], and
+//!   [`SvgWarning::AppearanceKnockoutRefused`] for one that is an annotation's
+//!   appearance;
 //! - a **tiling pattern** would be a `<pattern>`; it is rasterised instead,
 //!   which is the fallback and not a refusal, and named as one.
 //!
@@ -305,6 +307,13 @@ pub enum SvgWarning {
         /// with.
         form: String,
     },
+    /// An annotation's appearance that is a knockout group (12.5.5), drawn as an
+    /// ordinary one.
+    AppearanceKnockoutRefused {
+        /// The annotation, by its position in the page's `/Annots`: no resource
+        /// name invokes its appearance.
+        annotation: usize,
+    },
     /// The markup reached its budget — [`SvgOptions::max_bytes`], at most
     /// [`MAX_SVG_BYTES`] — and what the page drew from that point on is not
     /// in it. The document is well-formed and ends there.
@@ -392,8 +401,11 @@ impl DisplayList {
         let mut writer = Writer::new(&resources, base, page, options);
         replay(self.content(), &mut writer);
         if options.annotations {
-            let annotations = self.annotation_layers().iter();
-            for kept in annotations.filter_map(annots::Recorded::plain) {
+            for annotation in self.annotation_layers() {
+                let Some(kept) = annotation.plain() else {
+                    continue;
+                };
+                writer.annotation(annotation.index, annotation.widget);
                 match kept {
                     Kept::Calls { scope, events } => {
                         writer.push_resources(resources.bind(scope));
@@ -425,6 +437,10 @@ impl AppearanceDevice for Writer<'_> {
 
     fn pop_scope(&mut self) {
         self.pop_resources();
+    }
+
+    fn annotation(&mut self, index: usize, _widget: bool) {
+        self.annotation = Some(index);
     }
 }
 
@@ -475,6 +491,9 @@ struct Writer<'a> {
     /// The resource name of every form entered and not yet ended, innermost
     /// last, so a refusal about a group can name the form that carries it.
     form_names: Vec<Vec<u8>>,
+    /// The annotation whose appearance is being written, by its position in
+    /// `/Annots`: `None` while the page's content is.
+    annotation: Option<usize>,
     pushed: Vec<Scope<'a>>,
     /// PDF default space to SVG units: displayed points, `y` down.
     base: Matrix,
@@ -523,6 +542,7 @@ impl<'a> Writer<'a> {
             form_scopes: Vec::new(),
             type3_scopes: Vec::new(),
             form_names: Vec::new(),
+            annotation: None,
             pushed: Vec::new(),
             base,
             geometry: Geometry {
@@ -1527,13 +1547,17 @@ impl Device for Writer<'_> {
         self.note_blend(state.blend);
         if group.knockout {
             // The interpreter offers a group as the form that carries it,
-            // so the form most recently entered is this group's.
-            let form = self
-                .form_names
-                .last()
-                .map(|name| String::from_utf8_lossy(name).into_owned())
-                .unwrap_or_default();
-            self.warn(SvgWarning::KnockoutRefused { form });
+            // so the form most recently entered is this group's, and before
+            // any an annotation's appearance is the group itself.
+            let form = self.form_names.last();
+            self.warn(match (form, self.annotation) {
+                (None, Some(annotation)) => SvgWarning::AppearanceKnockoutRefused { annotation },
+                (form, _) => SvgWarning::KnockoutRefused {
+                    form: form
+                        .map(|name| String::from_utf8_lossy(name).into_owned())
+                        .unwrap_or_default(),
+                },
+            });
         }
         let mut element = String::from("<g");
         push_opacity(&mut element, "opacity", state.fill_alpha);

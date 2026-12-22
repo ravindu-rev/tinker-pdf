@@ -3332,6 +3332,42 @@ fn literal_string_end(bytes: &[u8], start: usize) -> usize {
     bytes.len()
 }
 
+/// What a form's `/Group` says of the transparency group it makes the form (11.6.6).
+pub(crate) struct GroupAttributes {
+    /// The group attributes dictionary.
+    dict: Dict,
+    /// `/I`: its elements are composited with nothing under them, and not with what
+    /// is under the group (11.4.5).
+    pub(crate) isolated: bool,
+    /// `/K`: each of its elements is composited with what is under the group, and not
+    /// with the elements before it (11.4.6).
+    pub(crate) knockout: bool,
+}
+
+impl GroupAttributes {
+    /// Those of `form`, or `None` where it is no transparency group.
+    ///
+    /// 11.6.6: `/Group` with `/S /Transparency` makes the form one, which is
+    /// composited as a unit rather than element by element. Any other subtype —
+    /// 8.10.3's `/S /Reference` group — is not one, so the name is checked rather than
+    /// the key's presence. Table 147: `/I` and `/K` default to false, and a value that
+    /// is not a boolean is not a value.
+    pub(crate) fn of(doc: &CosDocument, form: &Dict) -> Option<GroupAttributes> {
+        let group = doc.resolve_key(form, doc.intern(b"Group"));
+        let dict = group.as_dict()?;
+        let subtype = doc.resolve_key(dict, doc.intern(b"S")).as_name()?;
+        if doc.name_bytes(subtype)?.as_ref() != b"Transparency" {
+            return None;
+        }
+        let set = |key: &[u8]| doc.resolve_key(dict, doc.intern(key)).as_bool() == Some(true);
+        Some(GroupAttributes {
+            dict: dict.clone(),
+            isolated: set(b"I"),
+            knockout: set(b"K"),
+        })
+    }
+}
+
 /// 11.6.6's `/CS`, reduced to the blending space a compositor needs.
 ///
 /// By component count, plus `/Lab` named separately because its components are
@@ -7970,49 +8006,23 @@ impl PageResources {
         name: &[u8],
         contents: Contents,
     ) -> Option<tinker_pdf_content::Group> {
-        // 11.6.6: `/Group` with `/S /Transparency` makes the form a
-        // transparency group, which is composited as a unit rather than
-        // element by element. Any other subtype — 8.10.3's `/S /Reference`
-        // group — is not one, so the name is checked rather than the key's
-        // presence.
-        self.doc
-            .resolve_key(dict, self.name(b"Group"))
-            .as_dict()
-            .and_then(|group| {
-                let subtype = self
-                    .doc
-                    .resolve_key(group, self.name(b"S"))
-                    .as_name()
-                    .and_then(|n| self.doc.name_bytes(n))?;
-                if subtype.as_ref() != b"Transparency" {
-                    return None;
-                }
-                // 11.6.6 Table 147: both default to false, and a value that is
-                // not a boolean is not a value.
-                Some(tinker_pdf_content::Group {
-                    isolated: self
-                        .doc
-                        .resolve_key(group, self.name(b"I"))
-                        .as_bool()
-                        .unwrap_or(false),
-                    knockout: self
-                        .doc
-                        .resolve_key(group, self.name(b"K"))
-                        .as_bool()
-                        .unwrap_or(false),
-                    // 11.6.6: `/CS` names the space the group's contents are
-                    // composited in. Resolved through the same seam every
-                    // other colour space goes through — the `/BC` backdrop of
-                    // a luminosity soft mask already read this key, and read
-                    // it this way — then reduced to the shape a compositor
-                    // needs.
-                    space: group
-                        .get(self.name(b"CS"))
-                        .cloned()
-                        .and_then(|cs| self.group_colour_space(&cs, name, contents))
-                        .map(group_space),
-                })
-            })
+        let attributes = GroupAttributes::of(&self.doc, dict)?;
+        Some(tinker_pdf_content::Group {
+            isolated: attributes.isolated,
+            knockout: attributes.knockout,
+            // 11.6.6: `/CS` names the space the group's contents are
+            // composited in. Resolved through the same seam every
+            // other colour space goes through — the `/BC` backdrop of
+            // a luminosity soft mask already read this key, and read
+            // it this way — then reduced to the shape a compositor
+            // needs.
+            space: attributes
+                .dict
+                .get(self.name(b"CS"))
+                .cloned()
+                .and_then(|cs| self.group_colour_space(&cs, name, contents))
+                .map(group_space),
+        })
     }
 
     /// The transparency group an annotation's appearance is, `dict` its dictionary and
