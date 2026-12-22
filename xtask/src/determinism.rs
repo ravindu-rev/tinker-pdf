@@ -208,6 +208,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "the_inferred_order_is_stable_across_targets",
     },
+    // The files the JPEG 2000 encoder writes for a tiled, layered picture in
+    // a position progression, by the 5/3 and by the 9/7 (ED-26.15).
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "jpx_encoding_is_stable_across_targets",
+    },
     // The archival packet's hash.
     Fingerprint {
         file: "crates/tinker-pdf/tests/pdfa_writer.rs",

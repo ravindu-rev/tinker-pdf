@@ -653,6 +653,21 @@ hashes, it holds each file to its kind, the JPEG and the JP2 to their
 codec's input, the TIFF, the JBIG2 file and each PNG to their signatures and
 every placement to a resolution.
 
+**The JPEG 2000 encoder is pinned by its bytes.**
+`jpx_encoding_is_stable_across_targets` writes two generated pictures through
+`tinker_pdf_filters::jpx_encode` ([design](../design/jpx-encoder.md)) — an
+8-bit RGB one by the 5/3 behind the reversible component transform, in
+precincts, as a JP2 file, and a 16-bit one of four components by the 9/7
+behind the irreversible transform, its fourth component subsampled and each
+sub-band in a step of its own — each over four tiles of an image off the
+reference grid's origin, in three quality layers and a position progression,
+and holds the SHA-256 of each file to a committed value (`JPX_ENCODINGS`).
+Everything between a sample and a byte is integer arithmetic, down to which
+coding passes a layer's budget takes. Before it hashes, it holds each file to
+decode, through the engine's decoder, to its picture: exactly by the 5/3, and
+by the 9/7 to near every sample and not to all of them. One table serves both
+builds, and nothing is read at run time.
+
 **A full-text index is pinned by its answers.**
 `text_index_answers_are_stable_across_targets` indexes the five PDFs of
 `testdata/`, included by their bytes and the two encrypted ones opened with
@@ -804,7 +819,7 @@ selection's hits, quads and copied text, the five word-box formats' bytes,
 the links written from a page's detected links, every annotation's text, the
 inferred reading order with its regions, a page's vector data with its
 drawings and a template's values, a page's image listing and its images'
-files, its
+files, the JPEG 2000 encoder's output, its
 display list's replay of every fingerprinted page, the same pages drawn
 progressively and paused every k events, and the same pages drawn
 through a warm and a starved document cache, and under a warm and a starved

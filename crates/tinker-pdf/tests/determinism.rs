@@ -10419,6 +10419,218 @@ fn image_files_are_stable_across_targets() {
     );
 }
 
+// ---- the JPEG 2000 encoder (ED-26.15) ---------------------------------------------
+
+/// What `jpx_encoding_is_stable_across_targets` hashes: the file
+/// `tinker_pdf_filters::jpx_encode` writes for each of [`jpx_encodes`], by its
+/// name, recorded from the first target it runs on, which prints the lines to
+/// paste, and held on every other.
+const JPX_ENCODINGS: [(&str, &str); 2] = [
+    (
+        "reversible",
+        "15ba5ea32888213ad8d8d676c523fc6185be4d60d272859daa938dc4d67c8d84",
+    ),
+    (
+        "irreversible",
+        "e5373f030566bdf5f2c829ec0c58f0e4b04c82d89fe9a0e8e224e7ab8c6bf912",
+    ),
+];
+
+/// The size of the picture each of [`jpx_encodes`] writes.
+const JPX_PICTURE: (u32, u32) = (75, 58);
+
+/// One picture the encoder's fingerprint writes, and how.
+struct JpxEncode {
+    name: &'static str,
+    components: u16,
+    precision: u8,
+    options: tinker_pdf_filters::JpxOptions,
+    /// The furthest a decoded sample may stand from the picture's.
+    within: u32,
+}
+
+/// A 5/3 and a 9/7 encode, each over four tiles of an image off the grid's
+/// origin, in three quality layers and a position progression. Between them
+/// they take both component transforms, precincts, a subsampled component,
+/// steps with a mantissa and the JP2 file's boxes, at eight bits a sample and
+/// at sixteen.
+fn jpx_encodes() -> [JpxEncode; 2] {
+    use tinker_pdf_filters::{
+        JpxCoding, JpxContainer, JpxGrid, JpxOptions, JpxProgression, JpxStep, JpxSteps,
+    };
+    let grid = JpxGrid {
+        image_offset: (5, 3),
+        tile_size: Some((40, 32)),
+        tile_offset: (2, 1),
+    };
+    // Each step between two and four of the 65 536 a sample can be: the lowest
+    // sub-band's exponent, then those of HL, LH and HH at each resolution,
+    // whose gains of a bit and two (T.800 Table E.1) the exponent takes back.
+    let steps = (0..10u16).map(|band| JpxStep {
+        exponent: match band {
+            0 => 15,
+            _ => [16, 16, 17][usize::from(band - 1) % 3],
+        },
+        mantissa: 197 * band,
+    });
+    [
+        JpxEncode {
+            name: "reversible",
+            components: 3,
+            precision: 8,
+            options: JpxOptions {
+                coding: JpxCoding::Reversible,
+                component_transform: true,
+                levels: 3,
+                code_block: (4, 4),
+                precincts: vec![(3, 3), (4, 3), (4, 5), (5, 5)],
+                progression: JpxProgression::Rpcl,
+                layers: vec![2_500, 5_000],
+                grid,
+                container: JpxContainer::Jp2,
+                ..JpxOptions::default()
+            },
+            within: 0,
+        },
+        JpxEncode {
+            name: "irreversible",
+            components: 4,
+            precision: 16,
+            options: JpxOptions {
+                coding: JpxCoding::Irreversible(JpxSteps::Expounded(steps.collect())),
+                component_transform: true,
+                levels: 3,
+                code_block: (5, 4),
+                progression: JpxProgression::Pcrl,
+                layers: vec![4_000, 9_000],
+                grid,
+                subsampling: vec![(1, 1), (1, 1), (1, 1), (2, 2)],
+                ..JpxOptions::default()
+            },
+            // Eight times the four no step reaches.
+            within: 32,
+        },
+    ]
+}
+
+/// The samples of a picture of [`JPX_PICTURE`]'s size, interleaved: a ramp at a
+/// slope of its own in each component, turned over inside a rectangle whose
+/// edges every sub-band sees, under noise of a thirty-second of the range from
+/// a fixed sequence.
+fn jpx_picture(components: u16, precision: u8) -> Vec<u32> {
+    let (width, height) = JPX_PICTURE;
+    let components = u32::from(components);
+    let most = (1u32 << precision) - 1;
+    let mut noise = 0x2545_F491u32;
+    let mut samples = Vec::new();
+    for y in 0..height {
+        for x in 0..width {
+            for component in 0..components {
+                noise ^= noise << 13;
+                noise ^= noise >> 17;
+                noise ^= noise << 5;
+                let along = x * (component + 1) + y * (components - component);
+                let ramp = along * most / ((width + height) * components);
+                let turned = (20..50).contains(&x) && (13..37).contains(&y);
+                let value = if turned { most - ramp } else { ramp };
+                samples.push((value + (noise >> 8) % (most / 32 + 1)).min(most));
+            }
+        }
+    }
+    samples
+}
+
+/// **The JPEG 2000 encoder writes the same bytes on every target** (ED-26.15,
+/// K-07): the file `jpx_encode` writes for each of [`jpx_encodes`], hashed to
+/// its committed value. Everything between a sample and a byte is integer
+/// arithmetic — the component transforms, the wavelets, the quantiser, the
+/// coder's interval, each layer's choice of coding passes — and nothing holds
+/// the filters crate to that but this, so a width assumption or a rounding a
+/// target makes for itself is another hash. Before it hashes, it holds the
+/// budgets to leave the last layer passes of its own and the decode of each
+/// file to its picture, the 5/3's to every sample and the 9/7's to near every
+/// one and not all, so an encoder that stops writing the picture fails rather
+/// than becomes the pin.
+#[test]
+fn jpx_encoding_is_stable_across_targets() {
+    use tinker_pdf_filters::{jpx_decode, jpx_encode, JpxColour, JpxSource, Limits};
+    let (width, height) = JPX_PICTURE;
+    let mut moved = String::new();
+    for (encode, (name, pinned)) in jpx_encodes().iter().zip(JPX_ENCODINGS) {
+        assert_eq!(encode.name, name);
+        let deep = encode.precision > 8;
+        let picture = jpx_picture(encode.components, encode.precision);
+        let data: Vec<u8> = picture
+            .iter()
+            .flat_map(|sample| sample.to_be_bytes()[if deep { 2 } else { 3 }..].to_vec())
+            .collect();
+        let written = jpx_encode(
+            &JpxSource {
+                width,
+                height,
+                components: encode.components,
+                precision: encode.precision,
+                signed: false,
+                colour: JpxColour::Srgb,
+                stride: data.len() / height as usize,
+                data: &data,
+            },
+            &encode.options,
+        )
+        .expect("the picture encodes");
+        let budget = encode.options.layers.last().expect("a budget");
+        assert!(
+            written.len() as u64 > *budget,
+            "{name}: {} bytes leave nothing past a budget of {budget}",
+            written.len()
+        );
+
+        let mut warnings = Vec::new();
+        let decoded = jpx_decode(&written, &Limits::new(1 << 20), &mut warnings)
+            .expect("what the encoder writes decodes");
+        assert!(warnings.is_empty(), "{name}: {warnings:?}");
+        assert_eq!((decoded.width, decoded.height), (width, height));
+        assert_eq!(decoded.samples.len(), data.len(), "{name}");
+        let read = decoded.samples.chunks(if deep { 2 } else { 1 }).map(|at| {
+            at.iter()
+                .fold(0u32, |sample, byte| sample << 8 | u32::from(*byte))
+        });
+        let (left, top) = encode.options.grid.image_offset;
+        let mut furthest = 0;
+        for (at, (sample, read)) in picture.iter().zip(read).enumerate() {
+            let pixel = at as u32 / u32::from(encode.components);
+            let component = at % usize::from(encode.components);
+            let apart = encode.options.subsampling.get(component);
+            let (across, down) = apart.copied().unwrap_or((1, 1));
+            // A subsampled component holds the points its separations divide,
+            // and its decode repeats them over the rest.
+            if (left + pixel % width) % u32::from(across) == 0
+                && (top + pixel / width) % u32::from(down) == 0
+            {
+                furthest = furthest.max(sample.abs_diff(read));
+            }
+        }
+        assert!(
+            furthest <= encode.within && (furthest == 0) == (encode.within == 0),
+            "{name}: a sample {furthest} from the picture's, of {}",
+            encode.within
+        );
+
+        let hash = sha(&written);
+        if hash != pinned {
+            moved.push_str(&format!("    (\"{name}\", \"{hash}\"),\n"));
+        }
+    }
+    assert!(
+        moved.is_empty(),
+        "the JPEG 2000 encoder's output is not what it was. If two targets \
+         disagree, this is a determinism bug -- find the arithmetic that is not \
+         target-stable, do not update the pin. If the encoder writes something \
+         else on purpose, `tinker-pdf-filters`' `tests/jpx_encode.rs` holds what \
+         it writes now; then paste into `JPX_ENCODINGS`:\n\n{moved}"
+    );
+}
+
 // ---- the full-text index (FT-22.5) -------------------------------------------
 
 /// What `text_index_answers_are_stable_across_targets` hashes: the index's
