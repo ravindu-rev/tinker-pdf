@@ -416,25 +416,8 @@ impl DocumentEditor {
     /// The `/Resources` a page draws with: its own, or the nearest
     /// ancestor's (7.7.3.4), resolved. Empty when neither has one.
     fn effective_resources(&self, page: &Dict) -> Dict {
-        // What one node says: its resources, or else which node is above it.
-        let says = |node: &Dict| match node.get(Name::RESOURCES) {
-            Some(value) => {
-                let resources = Resolve::resolve(self, value);
-                Ok(resources.as_dict().cloned().unwrap_or_default())
-            }
-            None => Err(node.get_ref(Name::PARENT)),
-        };
-        let mut said = says(page);
-        for _ in 0..limits::MAX_NEST_DEPTH {
-            let Err(Some(parent)) = said else {
-                break;
-            };
-            let Some(next) = self.reading(parent, says) else {
-                break;
-            };
-            said = next;
-        }
-        said.unwrap_or_default()
+        self.inherited(page, Name::RESOURCES, |value| value.as_dict().cloned())
+            .unwrap_or_default()
     }
 
     /// Whether `form` is a form XObject stream as this editor has it.

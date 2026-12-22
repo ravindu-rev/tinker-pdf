@@ -943,6 +943,275 @@ fn text_in_an_inherited_font_keeps_every_code() {
     );
 }
 
+/// Four pages, the last hanging from the root of the page tree and the others
+/// from a node under it that hands them all 7.7.3.4 lets it: their fonts, their
+/// size, their crop and their turn.
+fn nested() -> Arc<CosDocument> {
+    let mut editor = DocumentEditor::new(document(4, "nested"));
+    let pages = editor.page_refs();
+    let [resources, media, crop, rotate] =
+        [&b"Resources"[..], b"MediaBox", b"CropBox", b"Rotate"].map(|key| editor.intern(key));
+    let (parent, kids) = (editor.intern(b"Parent"), editor.intern(b"Kids"));
+
+    let mut node = Dict::new();
+    let handed = editor.allocate();
+    for page in pages.iter().take(3) {
+        let Some(Object::Dict(own)) = editor.get(*page) else {
+            panic!("a page");
+        };
+        let mut left = Dict::new();
+        for (key, value) in own.iter() {
+            if [resources, media].contains(key) {
+                node.insert(*key, value.clone());
+            } else {
+                left.insert(*key, value.clone());
+            }
+        }
+        left.insert(parent, Object::Ref(handed));
+        editor.put(*page, Object::Dict(left));
+    }
+    let tree = editor.catalog().expect("a catalog");
+    let tree = tree.get_ref(editor.intern(b"Pages")).expect("a page tree");
+    node.insert(
+        editor.intern(b"Type"),
+        Object::Name(editor.intern(b"Pages")),
+    );
+    node.insert(editor.intern(b"Count"), Object::Int(3));
+    node.insert(parent, Object::Ref(tree));
+    let three = pages.iter().take(3).map(|page| Object::Ref(*page));
+    node.insert(kids, Object::Array(three.collect()));
+    let edges = [10, 20, 190, 90].map(Object::Int);
+    node.insert(crop, Object::Array(edges.to_vec()));
+    node.insert(rotate, Object::Int(90));
+    editor.put(handed, Object::Dict(node));
+
+    let Some(Object::Dict(mut root)) = editor.get(tree) else {
+        panic!("the root");
+    };
+    let under = [handed, pages[3]].map(Object::Ref);
+    root.insert(kids, Object::Array(under.to_vec()));
+    editor.put(tree, Object::Dict(root));
+    Arc::new(saved(&editor))
+}
+
+/// Everything a reader takes a page to be, and which of its document's fonts
+/// it can show text in.
+fn reading(doc: &CosDocument, page: &pages::Page) -> (Rect, Rect, u16, usize, String) {
+    let fonts = page.resources.as_ref().map_or(0, |resources| {
+        let fonts = doc.resolve_key(resources, doc.intern(b"Font"));
+        fonts.as_dict().map_or(0, Dict::len)
+    });
+    let content = String::from_utf8_lossy(&pages::content_bytes(doc, page)).into_owned();
+    (page.media_box, page.crop_box, page.rotation, fonts, content)
+}
+
+/// A save that states the page order hangs every page from the root, so what a
+/// node between them handed a page is stated on the page.
+#[test]
+fn a_page_keeps_what_the_tree_hands_it_when_the_order_changes() {
+    let doc = nested();
+    let read = |doc: &CosDocument| -> Vec<_> {
+        let pages = pages::collect(doc);
+        pages.iter().map(|page| reading(doc, page)).collect()
+    };
+    let before = read(&doc);
+    let turned: Vec<u16> = before.iter().map(|page| page.2).collect();
+    assert_eq!(turned, [90, 90, 90, 0]);
+    assert_eq!(before[0].1.x0, 10.0);
+    assert!(before.iter().all(|page| page.3 == 1));
+
+    type Edit = fn(&mut DocumentEditor);
+    let edits: [(&str, Edit, &[Option<usize>]); 5] = [
+        (
+            "a page moved",
+            |editor| assert!(editor.move_page(0, 3)),
+            &[Some(1), Some(2), Some(3), Some(0)],
+        ),
+        (
+            "a page deleted",
+            |editor| assert!(editor.delete_page(1)),
+            &[Some(0), Some(2), Some(3)],
+        ),
+        (
+            "two pages kept",
+            |editor| assert!(editor.keep_pages(&[2, 0])),
+            &[Some(2), Some(0)],
+        ),
+        (
+            "a page inserted",
+            |editor| assert!(editor.insert_page(1, 50.0, 60.0).is_some()),
+            &[Some(0), None, Some(1), Some(2), Some(3)],
+        ),
+        (
+            "a page imported",
+            |editor| {
+                let source = document(1, "source");
+                assert!(editor.import_page(&source, 0, 4).is_some());
+            },
+            &[Some(0), Some(1), Some(2), Some(3), None],
+        ),
+    ];
+    for (label, edit, order) in edits {
+        let mut editor = DocumentEditor::new(Arc::clone(&doc));
+        edit(&mut editor);
+        let incremental = held_save(label, &editor, &WriteOptions::default());
+        let incremental = CosDocument::open(incremental).expect("it reopens");
+        for out in [saved(&editor), incremental] {
+            let after = read(&out);
+            assert_eq!(after.len(), order.len(), "{label}");
+            for (page, was) in after.iter().zip(order) {
+                if let Some(was) = was {
+                    assert_eq!(*page, before[*was], "{label}: page {was}");
+                }
+            }
+        }
+    }
+
+    // The fonts the node holds are written once, for the pages under it to
+    // share as they did.
+    let mut editor = DocumentEditor::new(Arc::clone(&doc));
+    assert!(editor.move_page(3, 0));
+    let out = saved(&editor);
+    let named = pages::collect(&out).into_iter().skip(1).map(|page| {
+        let page = out.get(page.reference).expect("a page");
+        let resources = out.intern(b"Resources");
+        page.as_dict().and_then(|page| page.get_ref(resources))
+    });
+    let named: Vec<_> = named.collect();
+    assert!(named[0].is_some());
+    assert_eq!(named, [named[0]; 3]);
+}
+
+/// A page brought into a document takes neither the crop nor the turn its page
+/// tree's root hands the pages it had, and brings what its own tree handed it.
+#[test]
+fn a_page_brought_in_is_read_as_it_was() {
+    let mut editor = DocumentEditor::new(document(1, "target"));
+    let tree = editor.catalog().expect("a catalog");
+    let tree = tree.get_ref(editor.intern(b"Pages")).expect("a page tree");
+    let Some(Object::Dict(mut root)) = editor.get(tree) else {
+        panic!("the root");
+    };
+    let edges = [5, 5, 45, 45].map(Object::Int);
+    root.insert(editor.intern(b"CropBox"), Object::Array(edges.to_vec()));
+    root.insert(editor.intern(b"Rotate"), Object::Int(180));
+    editor.put(tree, Object::Dict(root));
+    let target = Arc::new(saved(&editor));
+    assert_eq!(pages::collect(&target)[0].rotation, 180);
+
+    let source = nested();
+    let mut editor = DocumentEditor::new(target);
+    assert!(editor.insert_page(1, 300.0, 400.0).is_some());
+    for page in [0, 3] {
+        assert!(editor.import_page(&source, page, page.min(1) + 2).is_some());
+    }
+    let out = saved(&editor);
+    let read = pages::collect(&out);
+    assert_eq!(
+        read[0].rotation, 180,
+        "the document's own page is as it was"
+    );
+    assert_eq!(read[1].rotation, 0);
+    assert_eq!(read[1].crop_box, read[1].media_box);
+    for (at, from) in [(2, 0), (3, 3)] {
+        let from = &pages::collect(&source)[from];
+        assert_eq!(reading(&out, &read[at]), reading(&source, from));
+    }
+}
+
+/// 7.7.3.4: a turn the tree hands the page is the turn it has, and a further
+/// one is from there.
+#[test]
+fn a_page_is_turned_from_the_turn_it_has() {
+    let mut editor = DocumentEditor::new(nested());
+    assert!(editor.rotate_page(0, 90));
+    assert!(editor.rotate_page(3, 90));
+    let read = pages::collect(&saved(&editor));
+    let turned: Vec<u16> = read.iter().map(|page| page.rotation).collect();
+    assert_eq!(turned, [180, 90, 90, 90]);
+}
+
+/// A page's box is that of the page the editor has at the index, as it has it.
+#[test]
+fn a_page_s_box_is_the_one_the_editor_has_there() {
+    let mut editor = DocumentEditor::new(nested());
+    let size = |editor: &DocumentEditor, index| {
+        editor
+            .page_box(index)
+            .map(|rect| (rect.width(), rect.height()))
+    };
+    assert_eq!(size(&editor, 0), Some((200.0, 100.0)), "handed down");
+    assert!(editor.insert_page(0, 50.0, 60.0).is_some());
+    assert_eq!(size(&editor, 0), Some((50.0, 60.0)));
+    assert_eq!(size(&editor, 1), Some((200.0, 100.0)));
+    let media = tinker_pdf_cos::PageBoundary::MediaBox;
+    assert!(editor.set_page_boundary(1, media, 0.0, 0.0, 70.0, 80.0));
+    assert!(editor.move_page(0, 4));
+    assert_eq!(size(&editor, 0), Some((70.0, 80.0)));
+    assert_eq!(size(&editor, 4), Some((50.0, 60.0)));
+    assert_eq!(size(&editor, 5), None);
+}
+
+/// 7.7.3.3: `/Contents` may be an array of streams, and the array an object of
+/// its own.
+#[test]
+fn content_named_by_an_indirect_array_stays_where_more_is_appended() {
+    let mut editor = DocumentEditor::new(document(1, "listed"));
+    let page = editor.page_ref(0).expect("a page");
+    let Some(Object::Dict(mut dict)) = editor.get(page) else {
+        panic!("a page");
+    };
+    let contents = editor.intern(b"Contents");
+    let list = editor.allocate();
+    let stream = dict.get(contents).cloned().expect("content");
+    editor.put(list, Object::Array(vec![stream]));
+    dict.insert(contents, Object::Ref(list));
+    editor.put(page, Object::Dict(dict));
+    let listed = Arc::new(saved(&editor));
+
+    let mut editor = DocumentEditor::new(listed);
+    assert!(editor.append_content(0, b"0 0 5 5 re f"));
+    let text = text_of(&saved(&editor), 0);
+    assert!(text.contains("listed page 0"), "{text}");
+    assert!(text.contains("0 0 5 5 re f"), "{text}");
+}
+
+/// Flattening draws beside what a page has: the fonts its page tree hands it
+/// (7.7.3.4) stay, and so does what an earlier flattening drew.
+#[test]
+fn flattening_keeps_what_the_page_already_draws_with() {
+    let doc = nested();
+    let mut editor = DocumentEditor::new(Arc::clone(&doc));
+    for x0 in [20.0, 90.0] {
+        let rect = Rect {
+            x0,
+            y0: 30.0,
+            x1: x0 + 50.0,
+            y1: 70.0,
+        };
+        let red = annot::Color {
+            r: 1.0,
+            g: 0.0,
+            b: 0.0,
+        };
+        let square = annot::square(&doc, rect, red, 2.0);
+        assert!(editor.add_annotation(0, square).is_some());
+        assert_eq!(editor.flatten_annotations(0), Some(1));
+    }
+    let out = saved(&editor);
+    let page = &pages::collect(&out)[0];
+    let resources = page.resources.as_ref().expect("resources");
+    let fonts = out.resolve_key(resources, out.intern(b"Font"));
+    assert_eq!(fonts.as_dict().map(Dict::len), Some(1));
+    let forms = out.resolve_key(resources, out.intern(b"XObject"));
+    let forms: Vec<_> = forms.as_dict().expect("forms").iter().collect();
+    assert_eq!(forms.len(), 2);
+    assert_ne!(forms[0].1, forms[1].1);
+    let content = text_of(&out, 0);
+    assert!(content.contains("nested page 0"), "{content}");
+    assert_eq!(content.matches(" Do").count(), 2, "{content}");
+}
+
 /// 7.3.10: a page tree whose `/Kids` and `/Count` are objects of their own is
 /// one the strict validator accepts, and every layout this writer has keeps
 /// its pages.

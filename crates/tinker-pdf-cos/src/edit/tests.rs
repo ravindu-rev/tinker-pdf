@@ -578,9 +578,9 @@ fn a_pages_resources_are_the_nearest_nodes_that_has_any() {
     assert_eq!(says(&editor), Some(1), "the nearer");
     editor.put(page, node(Some(saying(&editor, 0)), Some(nodes[0])));
     assert_eq!(says(&editor), Some(0), "its own");
-    // One that is there and says nothing is what there is.
+    // A null is no entry (7.3.7), as the reader of a document has it.
     editor.put(page, node(Some(Object::Null), Some(nodes[0])));
-    assert_eq!(says(&editor), None);
+    assert_eq!(says(&editor), Some(1), "past a null");
 
     editor.put(page, node(None, Some(nodes[0])));
     editor.delete(nodes[0]);

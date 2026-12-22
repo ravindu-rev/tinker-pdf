@@ -6,6 +6,7 @@ use crate::dest::{no_border, uri_action};
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::pages::Rect;
+use crate::resolve::Resolve;
 
 /// 12.5.5's algorithm, reduced to the scale and offset a `cm` needs.
 ///
@@ -68,20 +69,14 @@ impl DocumentEditor {
         };
 
         let annots_key = self.intern(b"Annots");
-        let list: Vec<Object> = match dict.get(annots_key) {
-            Some(Object::Array(items)) => items.clone(),
-            Some(Object::Ref(r)) => self
-                .get(*r)
-                .and_then(|o| o.as_array().map(<[Object]>::to_vec))
-                .unwrap_or_default(),
-            _ => return Some(0),
+        let list = self.resolve_key(&dict, annots_key);
+        let Some(list) = list.as_array() else {
+            return Some(0);
         };
 
         let mut painted = Vec::new();
-        let mut names = Vec::new();
         let mut count = 0usize;
-
-        for entry in &list {
+        for entry in list {
             let Some(annot) = entry
                 .as_objref()
                 .and_then(|r| self.get(r))
@@ -98,7 +93,6 @@ impl DocumentEditor {
             }
 
             let Some(rect) = self
-                .doc
                 .resolve_key(&annot, self.intern(b"Rect"))
                 .as_array()
                 .and_then(Rect::from_array)
@@ -115,9 +109,12 @@ impl DocumentEditor {
             let (bbox, matrix) = self.appearance_box(form);
             let (sx, sy, tx, ty) = fit(bbox, matrix, rect);
 
-            let name = format!("TpdfFlat{count}");
-            names.push((name.clone(), form));
-            painted.push(format!("q {sx} 0 0 {sy} {tx} {ty} cm /{name} Do Q\n"));
+            // The appearance becomes an ordinary XObject resource of the page,
+            // beside whatever the page draws with already.
+            let name = self.add_resource(page, b"XObject", b"TpdfFlat", Object::Ref(form))?;
+            painted.extend_from_slice(format!("q {sx} 0 0 {sy} {tx} {ty} cm ").as_bytes());
+            crate::write::write_name(&mut painted, &name);
+            painted.extend_from_slice(b" Do Q\n");
             count += 1;
         }
 
@@ -125,40 +122,21 @@ impl DocumentEditor {
             return Some(0);
         }
 
-        // The appearances become ordinary XObject resources of the page.
-        let Some(Object::Dict(mut dict)) = self.get(reference) else {
-            return None;
-        };
-        let resources_key = Name::RESOURCES;
-        let mut resources = self
-            .doc
-            .resolve_key(&dict, resources_key)
-            .as_dict()
-            .cloned()
-            .unwrap_or_default();
-        let xobject_key = self.intern(b"XObject");
-        let mut xobjects = resources
-            .get_dict(xobject_key)
-            .cloned()
-            .unwrap_or_else(Dict::new);
-        for (name, form) in names {
-            xobjects.insert(self.intern(name.as_bytes()), Object::Ref(form));
-        }
-        resources.insert(xobject_key, Object::Dict(xobjects));
-        dict.insert(resources_key, Object::Dict(resources));
-
         // The annotations go: a flattened one that stayed would be drawn
         // twice, once as content and once as itself.
-        dict = without(&dict, annots_key);
+        let Some(Object::Dict(dict)) = self.get(reference) else {
+            return None;
+        };
+        let dict = without(&dict, annots_key);
         self.put(reference, Object::Dict(dict));
 
-        self.append_content(page, painted.concat().as_bytes());
+        self.append_content(page, &painted);
         Some(count)
     }
 
     /// The `/AP` `/N` stream of an annotation, when it has one.
     fn normal_appearance(&self, annot: &Dict) -> Option<ObjRef> {
-        let ap = self.doc.resolve_key(annot, self.intern(b"AP"));
+        let ap = self.resolve_key(annot, self.intern(b"AP"));
         let normal = ap.as_dict()?.get(self.intern(b"N"))?.clone();
         match normal {
             Object::Ref(r) => {
@@ -189,13 +167,11 @@ impl DocumentEditor {
         };
 
         let bbox = self
-            .doc
             .resolve_key(dict, self.intern(b"BBox"))
             .as_array()
             .and_then(Rect::from_array);
 
         let matrix = self
-            .doc
             .resolve_key(dict, self.intern(b"Matrix"))
             .as_array()
             .map(|a| a.iter().filter_map(Object::as_number).collect::<Vec<f64>>())

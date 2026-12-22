@@ -102,7 +102,8 @@ over the handle it shares; it is left as it was, and an editor over the
 reopened document makes the next update ([writing](writing.md)).
 
 **Page surgery** (7.7.3). `delete_page`, `move_page`, `rotate_page` (any
-multiple of 90, stored as `/Rotate`; any other turn is refused and changes
+multiple of 90, stored as `/Rotate` and added to the turn the page has, its
+own or the page tree's; any other turn is refused and changes
 nothing — `a_turn_that_is_not_a_quarter_is_refused_and_changes_nothing`),
 `set_crop_box` (14.11.2, written as the
 caller states it and never clipped here — 14.11.2 lets a crop box and a media
@@ -116,12 +117,23 @@ call), `append_content` (operators drawn after a page's content: `/Contents`
 becomes one new stream holding what its streams held between `q` and `Q`, then
 the operators between a `q` and `Q` of their own, and the page's old streams are
 left where they were) and
-`page_box`. `page_contents` lists the streams a page's `/Contents` names, in
+`page_box` (the media box of the page the editor has at an index, its own or
+the page tree's). `page_contents` lists the streams a page's `/Contents` names, in
 order, as the editor has the page, whether the entry is one stream or an array
 and whether either stands behind a reference
 (`appended_content_keeps_what_an_indirect_array_draws`). Page operations apply to whichever object set the save mode
 builds — rewrite or incremental — so a reordered `/Kids` reaches the file
-either way. `page_count` and `page_ref(index)` read the editor's own page
+either way.
+
+A save that states the page order hangs every page from the root of the page
+tree. What the nodes between the two handed a page (7.7.3.4) is then stated on
+the page, so it keeps its resources, its size, its crop and its turn;
+resources a node held directly are written once, for the pages under it to
+share. A page inserted or imported takes no crop box and no turn from the
+root it comes to hang from, and an imported one brings what its own tree
+handed it.
+
+`page_count` and `page_ref(index)` read the editor's own page
 order once an edit has made one, and the document's page index until then —
 which counting the pages builds once
 ([document model](document-model.md)) — so a loop over every page turns,
@@ -1455,8 +1467,10 @@ encrypted input decrypted; whether the save doors refuse is
   resources are copied onto the page and the tree node is not in the update;
   another document's page stamps as a form with its image; every saved file
   is clean under the strict validator.
-- `crates/tinker-pdf-cos/tests/page_operations.rs` — delete, move, rotate,
-  insert, import, keep, append; each saved in both modes.
+- `crates/tinker-pdf-cos/tests/page_operations.rs` — every way of changing
+  the page order over a page tree with a node that hands its pages resources,
+  a size, a crop and a turn, each page read afterwards as it was; delete,
+  move, rotate, insert, import, keep, append; each saved in both modes.
 - `crates/tinker-pdf-cos/tests/editor_to_unicode.rs` — text added to a simple
   font keeps its encoding's and its `/ToUnicode`'s, and to a composite one is
   written in the widths of its codes; a code no string shows is named and left;
